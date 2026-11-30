@@ -1,7 +1,7 @@
 # The site's Xbox room
 
 Status: Partly built. The room, its TV, the dashboard picture, the sound, the imported console and the fallback stills are built.
-Code: `web/src/halo2/room.ts` (`startRoom`), `roomState.ts`, `roomHover.ts`, `bios.ts`, `dashboard.ts`, `crt.ts`, `roomPost.ts`, `roomGrade.ts`, `crtAudio.ts`, `intro.ts`, `introState.ts`, `roomLayout.json`, `roomCredits.json`; `web/scripts/halo2/room.py`, `room_kit.py`, `room_art.py`, `room_cover.py`, `room_look.py`, `room-pack.mjs`, `room-build.mjs`, `xbox_placeholder.py`, `xbox_import.py`, `room-shots.mjs`. Tests: `web/test/halo2/roomState.test.ts`, `roomGrade.test.ts`, `introState.test.ts`, `pageInput.test.ts` (the prompts).
+Code: `web/src/halo2/room.ts` (`startRoom`), `roomState.ts`, `roomHover.ts`, `bios.ts`, `dashboard.ts`, `crt.ts`, `roomPost.ts`, `roomGrade.ts`, `crtAudio.ts`, `intro.ts`, `introState.ts`, `roomLayout.json`, `roomCredits.json`; `web/scripts/halo2/room.py`, `room_kit.py`, `room_art.py`, `room_cover.py`, `room_look.py`, `room-pack.mjs`, `room-build.mjs`, `xbox_placeholder.py`, `xbox_import.py`, `room-shots.mjs`. Tests: `web/test/halo2/roomState.test.ts`, `roomGrade.test.ts`, `introState.test.ts`, `pageInput.test.ts` (the prompts), `couchView.test.ts` (the view control, the aspect's morph).
 Switch: none. The address takes `?tier=high|medium|low`; a dev server also takes `?room=<phase>`.
 
 | Piece | File | What it is |
@@ -71,7 +71,7 @@ the disc's title and the progress.
 | A click on | `title`, `nodisc` | other phases |
 |---|---|---|
 | the Xbox: its box, tray, eject and power buttons, jewel | open your Halo 2 ISO | nothing |
-| the game case | continue with the remembered disc (nothing without one) | nothing |
+| the game case | continue with the remembered disc, the game then playing on the TV with the camera on the couch ("Playing from the couch"; nothing without a disc) | nothing |
 | the TV set | use the dashboard: the keys or the pad drive the TV's menu (not while the TV is off) | nothing |
 | the TV's power button | switch the TV; the console follows it off 3 seconds later (`POWER_DOWN`), and boots again, animation and all, when the TV next comes on | nothing |
 | the TV's first key | mute the room's sound | nothing |
@@ -135,11 +135,22 @@ close-up on a screen holds still.
 Going into the TV, after Halo 2's intro has played on it ([web-intro.md](web-intro.md)): the game's picture fades in on the glass (`Home.tsx`,
 `arrive`), then the camera glides into the glass (`Room.into`, `INTO.glide`)
 until the glass covers the window, the picture growing with it, and then the
-picture is the window's. Back brings the camera out (`into(null)`). In a
+picture is the window's (`whenCovered`). Back brings the camera out
+(`into(null)`). In a
 close view (`tv`, `pc`) the camera takes the slower `ATTENTION.glideTime`,
 keeps `ATTENTION.closeSway` of its sway, and the lens focuses on the glass.
 With reduced motion it cuts between views, holds still, and draws only when
 something changes.
+
+## Playing from the couch
+
+The game plays on the TV from the couch or full screen, and one control
+switches between them: [web-room-tv.md](web-room-tv.md), "Playing from the couch".
+
+## The aspect's morph
+
+Going into or out of the glass, the TV's menu morphs from its 4:3 framing
+to the site's page's: [web-room-tv.md](web-room-tv.md), "The aspect's morph".
 
 ## The room
 
@@ -375,7 +386,8 @@ and right edges burning brighter and greener (`edgeGlow`), flicker, the line tha
 switched on (`warmUp`), and the glass's reflection of the room. The room
 eases the bow to flat over the last of the glide into the glass
 (`flatten` in `room.ts`), so the picture that fills the window, and hands
-over to the site's, has no curve.
+over to the site's, has no curve; over the same stretch the main menu's
+lens morphs to the site's ("The aspect's morph").
 `screen.gain` in the layout sets the picture's brightness against the baked
 room.
 
@@ -406,7 +418,8 @@ it `OUT.hold` seconds, then glides out to the room's rest over `OUT.glide`,
 keeping the focus on the glass. The page's still and its fade are off for
 that load (`.land-tv`, `styles.css`), so the first frame is the room's
 own. The tube's reflection fades with the eye's distance from the glass
-(`crt.ts`), so the close-up shows the picture alone.
+(`crt.ts`), so the close-up shows the picture alone, and the menu on it is
+framed as the site framed it ("The aspect's morph").
 
 Once the dashboard has shown in this tab's session (`keptMenu` in
 `web/src/dash/menu.ts`, which keeps the main menu's item in
@@ -582,3 +595,4 @@ is [`THIRD_PARTIES.md`](../../../THIRD_PARTIES.md).
 - [web-room-cover.md](web-room-cover.md): the game case's cover and the poster, drawn or the owner's own.
 - [web-scene.md](../play-web/web-scene.md): the game's own menu scene, drawn after the boot load.
 - [notes/2026-11-29-web-room-concept.md](notes/2026-11-29-web-room-concept.md): the path-traced concept beside the built room, and what was changed to match its feel.
+- [web-room-tv.md](web-room-tv.md): the game from the couch, and the TV's menu morphing to the site's framing through the glass.

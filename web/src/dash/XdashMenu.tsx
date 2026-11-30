@@ -40,6 +40,9 @@ export default function XdashMenu(props: {
   onMount(() => {
     const dash = createXdash(canvas, props.words);
     x = dash;
+    // The page's clock, which the room's TV keeps too (src/halo2/dashboard.ts),
+    // so the menu sways and drifts alike on either side of the glass.
+    dash.update(performance.now() / 1000);
     dash.select(props.selected);
     if (props.attract && !matchMedia("(prefers-reduced-motion: reduce)").matches) dash.attract();
     props.bind?.({ press: () => dash.press() });
@@ -49,10 +52,9 @@ export default function XdashMenu(props: {
     const watch = new ResizeObserver(fit);
     watch.observe(canvas);
 
-    const t0 = performance.now();
     let raf = 0;
     const frame = (t: number) => {
-      dash.render((t - t0) / 1000);
+      dash.render(t / 1000);
       // The page's buttons follow the bars.
       dash.bars().forEach((b, i) => {
         const el = hits[i];

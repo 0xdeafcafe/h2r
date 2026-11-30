@@ -11,11 +11,11 @@
 // Esc is the game's Start. The panel's Back button leaves the game.
 
 import { ownedPads } from "../lib/pads";
-import { For, Show, createSignal, onCleanup, onMount } from "solid-js";
+import { For, Show, createEffect, createSignal, on, onCleanup, onMount } from "solid-js";
 import { followVisibility } from "./workerFrames";
 import type { Opened } from "./disc";
 import { LIFTER_MODULE, RUNTIME_GLUE, RUNTIME_MODULE, discImage, liftCacheWanted, outcomeName, parseStep, ticksText, type GameReply, type GameRequest } from "./liftedRun";
-import { Held, gameFocused, portNames, portReports } from "./pageInput";
+import { Held, VIEW_KEYS, gameFocused, portNames, portReports } from "./pageInput";
 import { devicePixels, hasWebGpu } from "./sceneFiles";
 import { publicPath, siteFile } from "./siteBlobs";
 import "./liftedGame.css";
@@ -24,6 +24,9 @@ import "./liftedGame.css";
  * fetching the runtime and the lifter, lifting default.xbe, booting the
  * machine, and its first picture. */
 export type GameStage = "fetch" | "lift" | "boot" | "picture";
+
+/** The game's size on the room's tube, in device pixels: the tube's own picture (dashboard.ts, SCREEN_W and SCREEN_H). */
+const TUBE_PIXELS = { width: 640, height: 480 } as const;
 
 /** The stage a worker's log line starts. */
 export function stageOf(line: string): GameStage | null {
@@ -39,6 +42,16 @@ export function LiftedGame(props: {
   onStage?: (stage: GameStage) => void;
   /** The panel starts closed: the room shows how far the game has come. */
   quiet?: boolean;
+  /** The game plays on the room's TV (Home.tsx, the couch view): it draws at
+   * the tube's 640 x 480, and each frame comes back through `onPicture`. */
+  tube?: () => boolean;
+  /** A frame of the game's picture for the tube, the receiver's to close. */
+  onPicture?: (frame: ImageBitmap) => void;
+  /** The room's views take their keys and button (pageInput.ts, `VIEW_KEYS`
+   * and `viewButton`): the game never sees them. */
+  viewTaken?: boolean;
+  /** The page's way to capture the mouse for the game while its canvas is not what was clicked. */
+  bind?: (api: { capture(): void }) => void;
 }) {
   let canvas!: HTMLCanvasElement;
   const [lines, setLines] = createSignal<string[]>([]);
@@ -61,6 +74,7 @@ export function LiftedGame(props: {
   const locked = () => document.pointerLockElement === canvas;
   const key = (down: boolean) => (e: KeyboardEvent) => {
     if (!focused()) return;
+    if (props.viewTaken && VIEW_KEYS.includes(e.code)) return;
     // The game's keys are the game's: no page scroll on Space, no focus
     // walk on Tab.
     e.preventDefault();
@@ -86,7 +100,7 @@ export function LiftedGame(props: {
     if (wasFocused && !now) held.release();
     wasFocused = now;
     const pads = ownedPads();
-    worker?.postMessage({ op: "input", ...held.take(portReports(pads, now), portNames(pads)) } satisfies GameRequest);
+    worker?.postMessage({ op: "input", ...held.take(portReports(pads, now, props.viewTaken), portNames(pads)) } satisfies GameRequest);
     frame = requestAnimationFrame(post);
   };
 
@@ -96,9 +110,16 @@ export function LiftedGame(props: {
     return `${outcomeName(code)} · ${ticksText(s.ticks)} logical · ${s.frames} presents · ${s.slices} slices${s.detail ? ` · ${s.detail}` : ""}`;
   };
   const pixels = () => {
+    if (props.tube?.()) return { ...TUBE_PIXELS };
     const r = canvas.getBoundingClientRect();
     return devicePixels(r.width, r.height, devicePixelRatio);
   };
+  props.bind?.({ capture });
+  // On the room's tube, or back on the canvas: the size and the copies follow.
+  createEffect(on(() => !!props.tube?.(), (on) => {
+    worker?.postMessage({ op: "tube", on } satisfies GameRequest);
+    worker?.postMessage({ op: "size", ...pixels() } satisfies GameRequest);
+  }, { defer: true }));
 
   onMount(() => {
     addEventListener("keydown", keyDown);
@@ -117,7 +138,10 @@ export function LiftedGame(props: {
     onCleanup(followVisibility(worker));
     worker.onmessage = (ev: MessageEvent<GameReply>) => {
       const r = ev.data;
-      if (r.kind === "log") {
+      if (r.kind === "picture") {
+        if (props.onPicture && props.tube?.()) props.onPicture(r.frame);
+        else r.frame.close();
+      } else if (r.kind === "log") {
         add(r.text);
         const stage = stageOf(r.text);
         if (stage) props.onStage?.(stage);
@@ -161,6 +185,7 @@ export function LiftedGame(props: {
         ...pixels(),
       };
       worker?.postMessage(q, offscreen ? [offscreen] : []);
+      if (props.tube?.()) worker?.postMessage({ op: "tube", on: true } satisfies GameRequest);
       props.onStage?.("fetch");
       add("Starting the game worker");
       frame = requestAnimationFrame(post);

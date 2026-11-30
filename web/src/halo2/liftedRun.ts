@@ -42,6 +42,8 @@ export type GameRequest =
       height: number;
     }
   | { op: "size"; width: number; height: number }
+  /** The room's tube wants the picture (Home.tsx, the couch view): after each step a copy of the canvas comes back as a `picture`. */
+  | { op: "tube"; on: boolean }
   | VisibleRequest
   /** Once a frame: the pads, keys, mouse buttons and look (./pageInput.ts). */
   | ({ op: "input" } & FrameInput);
@@ -57,7 +59,9 @@ export type GameReply =
   | { kind: "canvas"; drawing: boolean; text: string }
   | { kind: "step"; step: number; code: number; report: string }
   | { kind: "end"; code: number; report: string }
-  | { kind: "error"; message: string };
+  | { kind: "error"; message: string }
+  /** The canvas as a step left it, flipped bottom row first, for the room's tube (`tube`). */
+  | { kind: "picture"; frame: ImageBitmap };
 
 /** `frame::StepOutcome::code` (crates/runtime/web-runtime/src/frame.rs). */
 export const OUTCOMES = ["presented", "frame deadline", "slice budget", "exited", "stopped", "deadlock", "host stop", "failed"] as const;

@@ -30,14 +30,16 @@ import { BIOS_SECONDS } from "./bios";
 import { canRemember, forget, last, discardLegacyScore, pickFolder, pickIso, reopen, type Remembered } from "./remember";
 import { INTRO, NO_INTRO, canSkip, introDone, introHolds, introStart, introStep, introStopped, tvShows, type IntroEvent } from "./introState";
 import { playIntro, type IntroPlayer } from "./intro";
-import { deviceOf, firstDevice, prompt, type Device } from "./pageInput";
+import { VIEW_KEYS, deviceOf, firstDevice, prompt, viewButton, type Device } from "./pageInput";
 
 /** One action in the page's list; `hint` describes it to a screen reader. */
 type Item = { label: string; hint: string; disabled?: boolean; go: () => void };
 
 const REPO = "https://github.com/0xdeafcafe/h2r";
-/** Seconds the camera takes into the TV's glass before the site takes over (room.ts, INTO.glide). */
-const TV_GLIDE = 1.3;
+/** Seconds at most the camera takes into the TV's glass before the site
+ * takes over; it takes over as soon as the glass covers the window, in
+ * about room.ts's INTO.glide. */
+const TV_GLIDE = 2;
 /** Seconds after the room opens from the orb before the remembered disc goes in: the camera is out of the TV. */
 const OUT_OF_TV_PLAY = 1.5;
 /** The plaque's link: the tool of the trade. */
@@ -95,8 +97,17 @@ export function Home(props: { where: Accessor<Where> }) {
   const [stage, setStage] = createSignal<GameStage | null>(null);
   /** Where the PC's glass is in the window as the page leaves for the editor. */
   const [monitor, setMonitor] = createSignal<(ScreenRect & { picture: string }) | null>(null);
-  /** Where the game's or the editor's picture is: not shown, on the glass, or filling the window. */
-  const [shown, setShown] = createSignal<"off" | "glass" | "full">("off");
+  /** Where the game's or the editor's picture is: not shown, laid on the
+   * glass as the camera goes in, filling the window, or on the tube itself
+   * with the camera on the couch (`couch`) or gliding from there into the
+   * glass (`glide`). */
+  const [shown, setShown] = createSignal<"off" | "glass" | "full" | "couch" | "glide">("off");
+  /** The game's picture is the tube's (the couch view, or the glide from it). */
+  const onTube = () => shown() === "couch" || shown() === "glide";
+  /** The game came from the game case: it plays on the TV with the camera on the couch. */
+  let fromCouch = false;
+  /** The game's way to capture the mouse (LiftedGame `bind`). */
+  let game: { capture(): void } | null = null;
   const [glass, setGlass] = createSignal<ScreenRect | null>(null);
   /** The keys, not the pointer, moved last: the chosen action's words show. */
   /** The input used last, for the prompts' words (pageInput.ts). */
@@ -136,7 +147,7 @@ export function Home(props: { where: Accessor<Where> }) {
           act: (act) => {
             if (busy()) return;
             if (act === "open") void choose(pickIso, isoInput, "Reading the disc image");
-            else if (act === "continue") { const r = kept(); if (r) void resume(r); }
+            else if (act === "continue") { const r = kept(); if (r) fromTheCase(r); }
             else if (act === "dashboard") { if (tvOn) drive(true); }
             else if (act === "tvpower") { tvOn = !tvOn; started.power(tvOn); }
             else if (act === "mute") { started.sound.mute(!quiet()); setQuiet(!quiet()); }
@@ -207,6 +218,40 @@ export function Home(props: { where: Accessor<Where> }) {
       padHeld = { go, back: away };
     };
     padRaf = requestAnimationFrame(introPad);
+    // While the game plays, Tab or ` (keys), the touchpad's click (a
+    // PlayStation pad) or View (any other pad) switch between the couch and
+    // full screen (pageInput.ts, VIEW_KEYS and viewButton). They are the
+    // view's alone: LiftedGame passes none of them to the game. First, in
+    // the capture phase, so no other key handler of the page sees them.
+    const playing = () => lifted() && !!opened();
+    const viewKey = (e: KeyboardEvent) => {
+      if (!playing() || !VIEW_KEYS.includes(e.code) || e.target instanceof HTMLInputElement) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (e.type === "keydown" && !e.repeat) switchView();
+    };
+    let viewHeld: boolean[] = [], viewRaf = 0;
+    const viewPad = () => {
+      viewRaf = requestAnimationFrame(viewPad);
+      const pads = ownedPads();
+      const now = pads.map((p) => !!p && !!p.buttons[viewButton(p)]?.pressed);
+      if (playing() && now.some((down, i) => down && !viewHeld[i])) { setDevice("pad"); switchView(); }
+      viewHeld = now;
+    };
+    viewRaf = requestAnimationFrame(viewPad);
+    // From the couch a click on the room captures the mouse for the game, as a click on its canvas does full screen.
+    const couchPoint = (e: PointerEvent) => {
+      if (onTube() && !(e.target instanceof Element && e.target.closest("button, a"))) game?.capture();
+    };
+    addEventListener("keydown", viewKey, true);
+    addEventListener("keyup", viewKey, true);
+    main.addEventListener("pointerdown", couchPoint);
+    onCleanup(() => {
+      removeEventListener("keydown", viewKey, true);
+      removeEventListener("keyup", viewKey, true);
+      main.removeEventListener("pointerdown", couchPoint);
+      cancelAnimationFrame(viewRaf);
+    });
     addEventListener("keydown", introKey);
     main.addEventListener("pointerdown", introPoint);
     // Back from the editor, the page comes back as it was left: at the PC. Sit back in the room.
@@ -226,6 +271,9 @@ export function Home(props: { where: Accessor<Where> }) {
   });
   onCleanup(() => { gone = true; timers.forEach(clearTimeout); player?.stop(); room()?.stop(); });
   createEffect(() => room()?.cover(report() || scene() || shown() === "full"));
+  // The game gone, the dashboard has the tube back. Full screen keeps the
+  // game's last frame on it, under the canvas fading in over the glass.
+  createEffect(() => { if (shown() === "off") room()?.feed(null); });
   createEffect(() => room()?.sound.hush(shown() !== "off"));
   createEffect(() => room()?.lamp(lampOn()));
   const live = () => roomReady() && !roomErr();
@@ -248,6 +296,8 @@ export function Home(props: { where: Accessor<Where> }) {
       if (id === readId) setErr((e as Error).message);
     } finally {
       if (id === readId) { setBusy(null); setProg(null); }
+      // No disc in after all: the couch is the room's again.
+      if (id === readId && !opened() && fromCouch) { fromCouch = false; room()?.couch(false); }
     }
   }
 
@@ -261,6 +311,16 @@ export function Home(props: { where: Accessor<Where> }) {
     } catch (e) {
       if ((e as Error).name !== "AbortError") setErr((e as Error).message);
     }
+  }
+
+  /** The game case (its click, or Continue in the list): the remembered
+   * disc goes in and the game plays on the TV with the camera staying on
+   * the couch. The TV, the console and the dashboard's orb go into the glass. */
+  function fromTheCase(r: Remembered) {
+    if (busy()) return;
+    fromCouch = true;
+    room()?.couch(true);
+    void resume(r);
   }
 
   async function resume(r: Remembered) {
@@ -307,8 +367,28 @@ export function Home(props: { where: Accessor<Where> }) {
     if (canSkip(intro())) send("skip");
   }
 
-  /** Lay the page's picture on a screen's glass, fade it in, then grow it to fill the window. */
+  /** The glass covers the window: the camera has gone into it. */
+  const covers = (g: ScreenRect) => g.left <= 0.5 && g.top <= 0.5 && g.left + g.width >= innerWidth - 0.5 && g.top + g.height >= innerHeight - 0.5;
+
+  /** Run `then` once the camera's glide into a screen has its glass
+   * covering the window, or after `cap` seconds anyway, while `still` holds. */
+  function whenCovered(which: "tv" | "pc", cap: number, still: () => boolean, then: () => void) {
+    let done = false;
+    const finish = () => { if (done || !still()) return; done = true; then(); };
+    const check = () => {
+      if (done || !still()) return;
+      const g = room()?.screenRect(which);
+      if (!g || covers(g)) finish();
+      else requestAnimationFrame(check);
+    };
+    requestAnimationFrame(check);
+    later(cap, finish);
+  }
+
+  /** Lay the page's picture on a screen's glass, fade it in, then grow it to
+   * fill the window; a game from the case plays on the tube from the couch instead. */
   function arrive(which: "tv" | "pc") {
+    if (which === "tv" && fromCouch) { toCouch(); return; }
     setGlass(room()?.screenRect(which) ?? null);
     setShown("glass");
     // The camera still sways a little: the picture follows the glass each frame until it grows.
@@ -323,15 +403,41 @@ export function Home(props: { where: Accessor<Where> }) {
     later(ARRIVE.fade, () => {
       if (shown() !== "glass") return;
       room()?.into(which);
-      const inside = () => {
-        if (shown() !== "glass") return;
-        const g = room()?.screenRect(which);
-        if (!g || (g.left <= 0.5 && g.top <= 0.5 && g.left + g.width >= innerWidth - 0.5 && g.top + g.height >= innerHeight - 0.5)) setShown("full");
-        else requestAnimationFrame(inside);
-      };
-      requestAnimationFrame(inside);
-      later(ARRIVE.into, () => { if (shown() === "glass") setShown("full"); });
+      whenCovered(which, ARRIVE.into, () => shown() === "glass", () => setShown("full"));
     });
+  }
+
+  /** The couch view: the game's picture on the tube (LiftedGame's `tube`,
+   * Room `feed`), the camera back on the couch. */
+  function toCouch() {
+    viewTurn++;
+    setGlass(null);
+    setShown("couch");
+    const r = room();
+    r?.into(null);
+    r?.couch(true);
+  }
+
+  /** Full screen from the couch: the camera glides into the glass with the
+   * game on the tube, and once the glass covers the window the game's own
+   * canvas takes it. */
+  function toFull() {
+    const turn = ++viewTurn;
+    setShown("glide");
+    const r = room();
+    r?.couch(false);
+    r?.into("tv");
+    whenCovered("tv", ARRIVE.into, () => shown() === "glide" && turn === viewTurn, () => setShown("full"));
+  }
+  /** Each switch of the view, so a glide's wait ends with it. */
+  let viewTurn = 0;
+
+  /** The view control while the game plays (Tab, `, a pad's touchpad click
+   * or View): between the couch and full screen. */
+  function switchView() {
+    const now = shown();
+    if (now === "couch") toFull();
+    else if (now === "glass" || now === "full" || now === "glide") toCouch();
   }
 
   function onStage(next: GameStage) {
@@ -377,6 +483,8 @@ export function Home(props: { where: Accessor<Where> }) {
     timers.length = 0;
     setShown("off");
     setGlass(null);
+    fromCouch = false;
+    room()?.couch(false);
     room()?.into(null);
     setLifted(false);
     setLoading(false);
@@ -408,7 +516,7 @@ export function Home(props: { where: Accessor<Where> }) {
     ];
     if (!r) return list;
     return [
-      { label: `Continue with ${r.name}`, hint: `The ${r.kind === "iso" ? "disc image" : "game folder"} you opened last`, go: () => void resume(r) },
+      { label: `Continue with ${r.name}`, hint: `The ${r.kind === "iso" ? "disc image" : "game folder"} you opened last`, go: () => fromTheCase(r) },
       ...list,
       { label: "Forget it", hint: `Take ${r.name} off Continue (the file itself stays where it is)`, go: () => { void forget(); setKept(null); nav.setSel(0); } },
     ];
@@ -428,8 +536,10 @@ export function Home(props: { where: Accessor<Where> }) {
     if (!r || !id) return;
     keepMenu(id);
     r.into("tv");
-    // PLAY MORE (escape, from the couch) goes in to the site's main menu; the rest to their screens.
-    later(TV_GLIDE, () => { if (!gone) navigate(id === "escape" ? "/" : `/dash/${id}`); });
+    // PLAY MORE (escape, from the couch) goes in to the site's main menu; the
+    // rest to their screens. The site takes over as the glass covers the
+    // window, the menu on it framed as the site frames it (room.ts, `flatten`).
+    whenCovered("tv", TV_GLIDE, () => !gone, () => navigate(id === "escape" ? "/" : `/dash/${id}`));
   }
   const nav = listNav({
     items,
@@ -442,8 +552,9 @@ export function Home(props: { where: Accessor<Where> }) {
       if (r && driving()) return { move: (by) => { tvSel = r.menuMove(by); const id = menuFor(!!identity.me())[tvSel]; if (id) keepMenu(id); }, act: pickOnTv };
       return r && inRoom(phase()) ? { move: (by) => r.steer(by), act: () => void r.choose(), aim: (way) => r.aim(way) } : null;
     },
-    // Waking from idle takes the first key; the game and the editor take theirs once they fill the window.
-    paused: () => idle() || report() || shown() === "full" || (loading() && !!opened()) || scene() || introHolds(intro()),
+    // Waking from idle takes the first key; the game and the editor take
+    // theirs once they fill the window, and the game on the tube takes them from the couch.
+    paused: () => idle() || report() || shown() === "full" || onTube() || (loading() && !!opened()) || scene() || introHolds(intro()),
   });
 
   const phase = (): Phase => phaseOf({ idle: idle(), busy: busy() !== null, opened: !!opened(), booting: loading() || scene() || lifted() || DEMO === "boot", editor: editor() });
@@ -534,7 +645,7 @@ export function Home(props: { where: Accessor<Where> }) {
       <canvas ref={canvas} class="land-room" classList={{ ready: live() }} aria-hidden="true" />
       <Show when={drag()}><p class="land-drop-message">Drop your Halo 2 ISO</p></Show>
       <div class="land-shade" aria-hidden="true" />
-      <Show when={!report() && shown() !== "full" && !(loading() && opened()) && DEMO !== "boot" && !introHolds(intro())}>
+      <Show when={!report() && shown() !== "full" && !onTube() && !(loading() && opened()) && DEMO !== "boot" && !introHolds(intro())}>
         <nav class="land-menu" aria-label="Main menu">
           <h1 class="land-sr-only">H2R</h1>
           <Show when={busy()}>
@@ -589,8 +700,10 @@ export function Home(props: { where: Accessor<Where> }) {
       </Show>
       <Show when={lifted() && opened()}>
         {(o) => (
-          <div class="land-game" classList={{ "land-game-on": shown() !== "off", "land-game-glass": shown() === "glass", "land-game-full": shown() === "full" }} style={placed()}>
-            <LiftedGame opened={o()} quiet onBack={back} onStage={onStage} />
+          <div class="land-game" classList={{ "land-game-on": shown() !== "off", "land-game-glass": shown() === "glass", "land-game-full": shown() === "full", "land-game-tube": onTube() }} style={placed()}>
+            <LiftedGame opened={o()} quiet onBack={back} onStage={onStage}
+              tube={onTube} onPicture={(frame) => { const r = room(); if (r) r.feed(frame); else frame.close(); }}
+              viewTaken bind={(api) => { game = api; }} />
           </div>
         )}
       </Show>

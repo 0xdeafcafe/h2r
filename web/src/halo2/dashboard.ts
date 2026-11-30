@@ -18,7 +18,7 @@ import * as THREE from "three";
 import { ringPlace } from "../../src/dash/shape";
 import { approach, type Phase, type RoomState } from "./roomState";
 // The site's own main menu, the replica of the original dashboard's (docs/live/web/xdash.md).
-import { createXdashScene } from "../xdash/scene";
+import { ASPECT, ASPECT_WIDE, MAIN_MENU, WIDE_FROM, createXdashScene } from "../xdash/scene";
 import { siteUrl } from "./siteBlobs";
 
 export const SCREEN_W = 640, SCREEN_H = 480;
@@ -90,6 +90,23 @@ export function screenOf(phase: Phase): Screen {
   return phase === "reading" || phase === "disc" || phase === "boot" ? "setup" : "home";
 }
 
+/** The replica's lens on the TV (Dashboard `lens`): at `share` 0 its own,
+ * aspect 1.5 across the 4:3 picture; at 1 the site's page's lens for a
+ * window `window` wide per unit high (`createXdash`'s `resize`), spread so
+ * the part of a glass `glass` wide per unit high that fills that window,
+ * once the camera has gone into it, shows exactly the site's frame. Between,
+ * the tangents of the half fields go straight from one to the other.
+ * docs/apps/h2-web/web-room-tv.md, "The aspect's morph". */
+export function tvLens(share: number, window: number, glass: number): { fov: number; aspect: number } {
+  const tall = Math.tan(MAIN_MENU.fov / 2);
+  const site = window >= WIDE_FROM ? ASPECT_WIDE : ASPECT;
+  // How much of the glass's width and height the window shows once the glass just covers it.
+  const across = Math.min(1, window / glass), down = Math.min(1, glass / window);
+  const v = tall + (tall / down - tall) * share;
+  const h = tall * ASPECT + ((tall * site) / across - tall * ASPECT) * share;
+  return { fov: THREE.MathUtils.radToDeg(2 * Math.atan(v)), aspect: h / v };
+}
+
 export interface Dashboard {
   /** The picture, 640 x 480. */
   readonly texture: THREE.Texture;
@@ -102,6 +119,10 @@ export interface Dashboard {
   menu(words: readonly string[], selected: number): void;
   /** Up (-1) or down (+1) the main menu, stopping at the ends; the item now selected. */
   menuMove(by: -1 | 1): number;
+  /** The main menu's lens as the camera goes into the glass (`tvLens`):
+   * `share` 0 is the TV's own framing, 1 the site's in a window `window`
+   * wide per unit high, for a glass `glass` wide per unit high. */
+  lens(share: number, window: number, glass: number): void;
   /** The picture as a PNG data URL. */
   picture(): string;
   dispose(): void;
@@ -425,6 +446,8 @@ export function createDashboard(renderer: THREE.WebGLRenderer, still: boolean): 
   let orbCover: THREE.Texture | null = null;
   /** As on the site: with a disc remembered, its cover in the orb while GAMES is selected. */
   const orbArt = () => xdash.orbArt(orbCover?.image && wanted.remembered && menuWords[menuSel] === "GAMES" ? orbCover : null);
+  /** The lens's share and shapes (Dashboard `lens`). */
+  let lensAt = { share: 0, window: 4 / 3, glass: 4 / 3 };
   const menuTarget = new THREE.WebGLRenderTarget(SCREEN_W, SCREEN_H, { samples: 4, depthBuffer: false });
   const menuQuad = add(new THREE.Mesh(new THREE.PlaneGeometry(SCREEN_W, SCREEN_H), new THREE.ShaderMaterial({
     uniforms: { picture: { value: menuTarget.texture }, bright: shared.bright },
@@ -952,13 +975,24 @@ export function createDashboard(renderer: THREE.WebGLRenderer, still: boolean): 
 
       const before = renderer.getRenderTarget();
       if (menuQuad.visible) {
-        xdash.update(t);
+        // The page's clock, as the site's menu keeps it (XdashMenu.tsx), so
+        // the replica sways and drifts alike on both sides of the glass.
+        xdash.update(still ? 0 : performance.now() / 1000);
+        const lens = tvLens(lensAt.share, lensAt.window, lensAt.glass);
+        if (xdash.camera.fov !== lens.fov || xdash.camera.aspect !== lens.aspect) {
+          xdash.camera.fov = lens.fov;
+          xdash.camera.aspect = lens.aspect;
+          xdash.camera.updateProjectionMatrix();
+        }
         renderer.setRenderTarget(menuTarget);
         renderer.render(xdash.scene, xdash.camera);
       }
       renderer.setRenderTarget(target);
       renderer.render(scene, camera);
       renderer.setRenderTarget(before);
+    },
+    lens(share, window, glass) {
+      lensAt = { share: Math.min(1, Math.max(0, share)), window, glass };
     },
     picture() {
       const bytes = new Uint8Array(SCREEN_W * SCREEN_H * 4);

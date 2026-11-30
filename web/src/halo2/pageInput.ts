@@ -58,11 +58,37 @@ export function padWords(pad: PadLike): PadWords {
   return [buttons, word(analog.slice(0, 4)), word(analog.slice(4)), stick(a(0), a(1)), stick(a(2), a(3))];
 }
 
+/** Whether a pad is a PlayStation pad, by its browser's name: Sony's USB
+ * vendor (`Vendor: 054c` in Chrome, `054c-...` in Firefox) or its name, as
+ * the runtime tells one (crates/platform/input/src/active.rs, `pad_kind`). */
+export function playStation(id: string | undefined): boolean {
+  const n = (id ?? "").toLowerCase();
+  if (n.includes("vendor: 28de") || n.startsWith("28de-") || n.includes("steam controller")) return false;
+  return n.includes("vendor: 054c") || n.startsWith("054c-") || ["dualshock", "dualsense", "playstation", "sony", "ps4", "ps5"].some((s) => n.includes(s));
+}
+
+/** The keys (DOM `code`) that switch the room's views while the game plays
+ * on its TV (Home.tsx): Tab, and the key left of 1 (` or ~). Tab is the
+ * game's Back in the host's default bindings; while the room takes it the
+ * game does not see it. */
+export const VIEW_KEYS: readonly string[] = ["Tab", "Backquote"];
+
+/** The button that switches the room's views while the game plays on its
+ * TV (Home.tsx): the touchpad's click on a PlayStation pad (standard
+ * mapping 17), View or Back on any other (8). */
+export const viewButton = (pad: PadLike): number => (playStation(pad.id) ? 17 : 8);
+
 /** The browser's pads on the runtime's ports: connected ones in order,
  * the first four. `null` is an empty port. Out of focus each reports at
- * rest. */
-export function portReports(pads: readonly (PadLike | null)[], focused: boolean): (PadWords | null)[] {
-  const ports: (PadWords | null)[] = pads.filter((p): p is PadLike => p != null).slice(0, PORTS).map((p) => (focused ? padWords(p) : AT_REST));
+ * rest. With `viewTaken` (the room's views take their button, Home.tsx),
+ * a pad's `viewButton` never reaches the game: Back on a pad that is not a
+ * PlayStation pad. */
+export function portReports(pads: readonly (PadLike | null)[], focused: boolean, viewTaken = false): (PadWords | null)[] {
+  const report = (p: PadLike): PadWords => {
+    const w = padWords(p);
+    return viewTaken && viewButton(p) === 8 ? [w[0] & ~BACK, w[1], w[2], w[3], w[4]] : w;
+  };
+  const ports: (PadWords | null)[] = pads.filter((p): p is PadLike => p != null).slice(0, PORTS).map((p) => (focused ? report(p) : AT_REST));
   while (ports.length < PORTS) ports.push(null);
   return ports;
 }

@@ -72,6 +72,13 @@ export interface Room {
    * it, until `end` gives the dashboard the tube back. One at a time; a new
    * one ends the last. */
   film(): Film;
+  /** The game's picture on the tube in the dashboard's place, a frame at a
+   * time as the game's worker sends them (Home.tsx, the couch view); null
+   * gives the tube back. Each frame is the room's to close. */
+  feed(frame: ImageBitmap | null): void;
+  /** The camera on the couch (true), the TV and the console in frame, while
+   * the game plays on the tube; false gives the phase its own view. */
+  couch(on: boolean): void;
 }
 
 /** A picture the page feeds the tube frame by frame (Room `film`). */
@@ -208,9 +215,12 @@ const PC_AT = new THREE.Vector3(-1.4, 0.9, 0.36);
 const CLOSE = { fov: 30, tv: [1.42, 1.5], pc: [1.5, 1.55] } as const;
 
 /** The camera's way into a screen (Room's `into`): the seconds its glide
- * takes until the glass covers the window, and the seconds the boot
- * animation fades out in when a disc goes in before it has finished. */
-const INTO = { glide: 1.3, animCut: 0.35 } as const;
+ * takes until the glass covers the window, the seconds the boot
+ * animation fades out in when a disc goes in before it has finished, and
+ * how near the glide aims as a share of the distance at which the glass
+ * just covers the window (a little nearer, so the spring crosses that
+ * point in about `glide` rather than creeping up on it). */
+const INTO = { glide: 1.3, animCut: 0.35, past: 0.97 } as const;
 
 /** The camera's way out of the TV, coming from the dashboard (`from: "tv"`,
  * RoomDoor.tsx): the seconds it stays inside while the dashboard crossfades
@@ -315,8 +325,12 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
    * and boots again (its animation) when the TV next comes on. */
   let consoleOn = true;
   let powerTimer: ReturnType<typeof setTimeout> | undefined;
-  /** The view the camera takes: the phase's, or the TV's while it is driven. */
-  const viewNow = () => (driving ? "tv" : viewOf(state.phase));
+  /** The game's picture on the tube (Room's `feed`), if any. */
+  let fed: THREE.Texture | null = null;
+  /** The camera stays on the couch while the game plays on the tube (Room's `couch`). */
+  let onCouch = false;
+  /** The view the camera takes: the phase's, the TV's while it is driven, or the couch's. */
+  const viewNow = () => (driving ? "tv" : onCouch ? "menu" : viewOf(state.phase));
   const animLight = new THREE.Color(...ANIM.light);
   let animTimer: ReturnType<typeof setTimeout> | undefined;
   const targets: { object: THREE.Object3D; target: Target }[] = [];
@@ -539,7 +553,7 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
     anim.done = true;
     clearTimeout(animTimer);
     anim.video?.pause(); // its sound stops with its picture
-    if (anim.started && tube) tube.material.uniforms.picture!.value = film?.texture ?? dashboard.texture;
+    if (anim.started && tube) tube.material.uniforms.picture!.value = fed ?? film?.texture ?? dashboard.texture;
     anim.texture?.dispose();
     anim.video?.remove();
     anim.video = undefined;
@@ -553,7 +567,7 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
     if (!film) return;
     film.texture.dispose();
     film = null;
-    if (tube) tube.material.uniforms.picture!.value = dashboard.texture;
+    if (tube) tube.material.uniforms.picture!.value = fed ?? dashboard.texture;
     wake();
   }
 
@@ -565,14 +579,20 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
 
   /** The glass's bow eases to flat over the last of the glide into it, so
    * the picture that fills the window (and hands over to the site's flat
-   * one) has no curve; from the close-up out it bows in full (CRT.bow). */
-  function flatten() {
-    if (!tube) return;
+   * one) has no curve; from the close-up out it bows in full (CRT.bow).
+   * Over the same stretch the main menu's lens morphs from the TV's 4:3
+   * framing to the site's page's (dashboard.ts, `tvLens`). The eye's place
+   * is the glide's own, so the first frame out of the TV is right too.
+   * Returns how far out: 1 bowed in full, 0 flat and framed as the site. */
+  function flatten(): number {
+    if (!tube) return 1;
     const glass = glassOf("tv"), inside = closeUp("tv", true), near = closeUp("tv", false);
-    if (!glass || !inside || !near) return;
+    if (!glass || !inside || !near) return 1;
     const dIn = vec(inside.pos).distanceTo(glass.centre), dNear = vec(near.pos).distanceTo(glass.centre);
-    const t = THREE.MathUtils.smoothstep(camera.position.distanceTo(glass.centre), dIn, dIn + 0.7 * (dNear - dIn));
+    const t = THREE.MathUtils.smoothstep(eye.distanceTo(glass.centre), dIn, dIn + 0.7 * (dNear - dIn));
     tube.material.uniforms.bow!.value = CRT.bow * t;
+    dashboard.lens(1 - t, camera.aspect, glass.size[0]! / glass.size[1]!);
+    return t;
   }
 
   /** The animation's fade out, a step of it, and the tube's gain back after. */
@@ -681,20 +701,20 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
 
   /** A view square on to a screen, as near as frames the glass and its set
    * (`CLOSE`), or, gone into it, as near as the glass covers the window. */
-  function closeUp(which: "tv" | "pc", inside: boolean): Pose | null {
+  function closeUp(which: "tv" | "pc", inside: boolean, past = 1): Pose | null {
     const glass = glassOf(which);
     if (!glass) return null;
     const [wide, tall] = inside ? [1, 1] : CLOSE[which];
     const half = Math.tan((CLOSE.fov * Math.PI) / 360);
     const fits = [(glass.size[1]! * tall) / 2 / half, (glass.size[0]! * wide) / 2 / (half * camera.aspect)] as const;
-    const far = inside ? Math.min(...fits) : Math.max(...fits);
+    const far = inside ? Math.min(...fits) * past : Math.max(...fits);
     const pos = glass.centre.clone().addScaledVector(glass.facing, far);
     return { fov: CLOSE.fov, pos: [pos.x, pos.y, pos.z], at: [glass.centre.x, glass.centre.y, glass.centre.z] };
   }
 
   function poseOf(view: View): Pose {
     const shaped = (camera.aspect < 0.8 ? layout.portrait : layout.views) as unknown as Record<string, Pose>;
-    if (view === "tv" || view === "pc") return closeUp(view, into === view) ?? shaped.menu!;
+    if (view === "tv" || view === "pc") return closeUp(view, into === view, INTO.past) ?? shaped.menu!;
     return shaped[view]!;
   }
   /** The camera is square on to a screen: it holds still, so a page's canvas can lie over the glass. */
@@ -990,9 +1010,10 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
 
     // The picture, and its light on the room: the boot animation's while it plays.
     const every = TIERS[tier].screenEvery;
-    if (anim.done && !film && frames % every === 0) dashboard.update(seconds, dt * every);
+    // Into or out of the glass the picture is redrawn every frame, for the menu's lens morphs.
+    const morphing = flatten() < 1;
+    if (anim.done && !film && !fed && (morphing || frames % every === 0)) dashboard.update(seconds, morphing ? dt : dt * every);
     tube?.update(seconds, dt);
-    flatten();
     cutting(dt);
     if (pcScreen) bios.update(dt);
     const on = tube?.level ?? 0;
@@ -1174,6 +1195,38 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
         },
       };
     },
+    feed(frame) {
+      const last = fed?.image as ImageBitmap | undefined;
+      if (!frame) {
+        if (!fed) return;
+        fed.dispose();
+        last?.close();
+        fed = null;
+        if (tube) tube.material.uniforms.picture!.value = film?.texture ?? dashboard.texture;
+        wake();
+        return;
+      }
+      if (!fed || last?.width !== frame.width || last.height !== frame.height) {
+        // A new size: a new texture (its storage is sized once). The worker
+        // flips the frame (gameWorker.ts, `picture`), so rows come bottom first as the tube reads them.
+        fed?.dispose();
+        fed = new THREE.Texture(frame);
+        fed.colorSpace = THREE.SRGBColorSpace;
+        fed.minFilter = fed.magFilter = THREE.LinearFilter;
+        fed.generateMipmaps = false;
+        fed.flipY = false;
+        if (tube) tube.material.uniforms.picture!.value = fed;
+      } else {
+        fed.image = frame;
+      }
+      if (last !== frame) last?.close();
+      fed.needsUpdate = true;
+      wake();
+    },
+    couch(on) {
+      onCouch = on;
+      wake();
+    },
     pc(on) {
       if (on) bios.start(); else bios.stop();
       sound.pcPower(on);
@@ -1203,6 +1256,9 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
       clearTimeout(powerTimer);
       film?.texture.dispose();
       film = null;
+      (fed?.image as ImageBitmap | undefined)?.close();
+      fed?.dispose();
+      fed = null;
       anim.texture?.dispose();
       anim.video?.remove();
       surface.removeEventListener("pointermove", onMove);

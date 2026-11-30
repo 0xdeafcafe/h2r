@@ -78,7 +78,11 @@ Up and down stop at the ends, as the original's do.
 
 Escape reads LIFE'S SHORT on the site and PLAY MORE on the room's TV
 (`menuWords`, `ROOM_ESCAPE`): seen from the couch, the slogan's second half. It
-leaves for the room through the TV (`throughTheTv`, `src/RoomDoor.tsx`). Live games and
+leaves for the room through the TV (`throughTheTv`, `src/RoomDoor.tsx`). The
+room's first frame is inside the TV's glass with the menu on it framed as
+this page framed it, and it morphs to the TV's 4:3 framing as the camera
+pulls out; going in from the room it morphs the other way
+([web-room-tv.md](../../apps/h2-web/web-room-tv.md), "The aspect's morph"). Live games and
 sessions sit under games, players and clans under friends, and the
 account, profile and server (`/dash/server`: service admin) under
 settings.

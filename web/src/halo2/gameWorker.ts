@@ -13,7 +13,7 @@
 // kilobytes at a time, as worker.ts reads it for h2-web.
 
 import { cachedLift, entryName, opfsStore } from "./liftCache";
-import { functionImports, functionTable, outcomeName, runnable, type GameReply, type GameRequest } from "./liftedRun";
+import { functionImports, functionTable, outcomeName, parseStep, runnable, type GameReply, type GameRequest } from "./liftedRun";
 import { liveNet } from "./liveNet";
 import { frameClock } from "./workerFrames";
 import type { FrameInput } from "./pageInput";
@@ -90,6 +90,23 @@ let started = false;
 /** The canvas's size the page last sent, and the size the runtime has. */
 let size = { width: 1, height: 1 };
 let sized = "";
+/** The room's tube wants the picture (`{ op: "tube" }`), and a copy is on its way. */
+const tube = { on: false, busy: false };
+
+/** The canvas as this step left it, to the page for the room's tube: one
+ * copy at a time, flipped so its bottom row comes first, as the tube reads
+ * a picture (room.ts, `feed`). The copy stays on the GPU. */
+function picture(canvas: OffscreenCanvas) {
+  if (!tube.on || tube.busy) return;
+  tube.busy = true;
+  createImageBitmap(canvas, { imageOrientation: "flipY" })
+    .then((frame) => {
+      if (tube.on) self.postMessage({ kind: "picture", frame } satisfies GameReply, [frame]);
+      else frame.close();
+    })
+    .catch(() => {})
+    .finally(() => { tube.busy = false; });
+}
 /** The page's input since the last step (./pageInput.ts): the pads as last
  * posted, the events and motion summed until the runtime takes them. */
 const input = { names: [] as FrameInput["names"], pads: null as FrameInput["pads"] | null, events: [] as FrameInput["events"], dx: 0, dy: 0, released: false };
@@ -297,6 +314,8 @@ async function start(q: Extract<GameRequest, { op: "start" }>) {
       return;
     }
     post({ kind: "step", step, code, report });
+    // In the same task as the present, while the frame is still the canvas's.
+    if (drawing && q.canvas && (outcomeName(code) === "presented" || (parseStep(report)?.frames ?? 0) > 0)) picture(q.canvas);
     step++;
     nextFrame(run);
   };
@@ -369,6 +388,10 @@ self.onmessage = (ev: MessageEvent<GameRequest>) => {
   const q = ev.data;
   if (q.op === "size") {
     size = { width: q.width, height: q.height };
+    return;
+  }
+  if (q.op === "tube") {
+    tube.on = q.on;
     return;
   }
   if (q.op === "visible") {

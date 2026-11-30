@@ -19,9 +19,17 @@ was set by eye to match a capture says so where it is set.
 each frame straight to a canvas of its own, and the room's TV draws them
 into its own target. The camera is the main menu's viewpoint (position,
 axis-angle orientation, a vertical field of view of 1.3 radians) with a
-projection whose aspect is fixed at 1.5 whatever the canvas's shape, near
+projection whose aspect is fixed at 1.5 whatever the canvas's shape
+(`ASPECT_WIDE`, 1.875, on a canvas from 1.6 wide per unit high), near
 0.1 and far 1000, as the original's is. Its drift turns it at most 1° in
 yaw, `sin(t/4 · π/2)`, and in pitch, `sin(t/4 · π)`.
+
+The site's page (`src/dash/XdashMenu.tsx`) and the room's TV
+(`web/src/halo2/dashboard.ts`) both run the scene on the page's clock,
+`performance.now()` in seconds, so the sway, drift and pulses agree as one
+hands over to the other through the TV's glass. The TV changes the
+camera's field and aspect as the room's camera goes into or out of its
+glass (`tvLens`, [web-room-tv.md](../../apps/h2-web/web-room-tv.md), "The aspect's morph").
 
 Nothing writes depth, as in the original, where every shape draws with
 z-writes off and SRCALPHA/INVSRCALPHA blending: the draw order is the order
