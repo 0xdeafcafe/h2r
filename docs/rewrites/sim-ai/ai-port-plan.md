@@ -437,8 +437,11 @@ Ported as typed internals with no hook of their own: the tangent geometry (`2c0c
 `2c2910`), the open list (`2c3550` `2c35c0` `2c3cc0`), the search block (`2c3680` `2c3900` `2c39f0` `2c3d40` `2c4030`,
 `path/block.rs`: `Search::{add_node, start, expand, step, run}`) and the route search `2c41b0` (`path/route.rs`:
 `plan`). Retail's 64s (nodes, open list, discs, the four waypoints out) are `Limits` and `RouteLimits` values, and
-the calls that leave the island (`26ccb0` `26c590` `2104b0` `210690` `2c0d60` `2c1fb0`) are the `Cut` and `RouteCut`
-traits the region's entry binds to `x::` wrappers.
+the calls that leave the island (`26ccb0` `26c590` `2104b0` `210690`) are the `Cut` and `RouteCut`
+traits the region's entry binds to `x::` wrappers. The discs round a way (`2c0d60` `RouteCut::build_discs`, with the
+marker collectors `26f930` `26fbf0` `26fe20` and the tests `26f8f0`, `b9ce0`, `b8bd0` and `142570` it uses) are
+`path/obstacles.rs`, a walk over a `Scene` that `Region` implements: guest reads where the data lies, and `x::obj`
+for `bb050`, `ba160`, `b9dd0` and `b8d30`; `2c1fb0` is `discs::refine`.
 
 The smoothing is `path/smooth.rs`: `smooth` (`2c2060`: the route's
 segments to at most four waypoints, by sweeps from the far end of each run of -1 segments and, when a link of the
@@ -449,7 +452,7 @@ borrowed view of the pathfinding element) and leave the island through `Gate` (`
 `2104b0`, `26ccb0` with its found flag, `26c4e0`); the 4 waypoints, the 20 units of reach and the 50 links around a
 vertex are `SmoothLimits`. The head is `path/head.rs`: `270930` (`f270930`), `270d90`, `26f3f0` and `270400`, which only `270930`
 reaches. `path/region.rs` binds `Gate`, `Cut`, `RouteCut` and `SmoothCut` to the `x::path` wrappers
-(`1fa6b0`, `26ccb0`, `26c590`, `26c4e0`, `2104b0`, `210690`, `2c0d60`, `2c1fb0`, `272700`, `270240`, `26d100`;
+(`1fa6b0`, `26ccb0`, `26c590`, `26c4e0`, `2104b0`, `210690`, `272700`, `270240`, `26d100`;
 `322bd8` is `fp::acos`) and reads the pathfinding element, path state and actor from guest memory. The one
 `replaces_guest` entry is `270930` (`AI_PATH_REQUEST`); the other three leave the lift with it. The request's
 cache (`state+0x50`) is a named gap.

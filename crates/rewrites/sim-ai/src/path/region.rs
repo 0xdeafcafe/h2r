@@ -7,12 +7,17 @@
 
 use super::block::{Cut, Sweep, SweepOut, Trace, TraceOut};
 use super::gm::{actor_at, r16, r32, rf, rv3};
+use super::obstacles::{self, Scene};
+use super::discs;
 use super::net::{Gate, Net, NetHint, NetLink, NetSector};
 use super::route::{Actor, BuildDiscs, Context, DiscSet, Extra, Globals, Request, RouteCut, RouteLimits};
 use super::smooth::{SmoothCut, TraceHit, TraceTo};
 use crate::cx::AiCx;
 use crate::fp;
+use crate::x::obj::{self as xo, Marker};
 use crate::x::path as xp;
+use crate::x;
+use sim_world::Handle;
 
 /// The path state's cache pointer, `+0x50`: a request that has one keeps the route search's discs and blocks in
 /// it between calls (a named gap).
@@ -50,11 +55,47 @@ impl RouteCut for Region<'_, '_> {
     }
 
     async fn build_discs(&mut self, call: &mut BuildDiscs<'_>) {
-        xp::f2c0d60(self.cx, call).await;
+        obstacles::build_discs(self, call).await;
     }
 
     async fn refine(&mut self, discs: &mut DiscSet, margin: f32) {
-        xp::f2c1fb0(self.cx, discs, margin).await;
+        discs::refine(discs, margin);
+    }
+}
+
+/// What `2c0d60` reaches: the guest's memory where it is, and the object calls it makes outside the AI.
+impl Scene for Region<'_, '_> {
+    fn read(&mut self, at: u32, out: &mut [u8]) {
+        self.cx.mem_read(at, out);
+    }
+
+    async fn visit(&mut self, location: [u32; 2], centre: [f32; 3], radius: f32) -> Vec<u32> {
+        xo::fbb050(self.cx, 1, 0x8c3, location, centre, radius).await
+    }
+
+    async fn location(&mut self, point: [f32; 3]) -> [u32; 2] {
+        let l = x::coll::f11bed0(self.cx, point).await;
+        [l.leaf, u32::from(l.cluster as u16) | u32::from(l.bsp as u16) << 16]
+    }
+
+    async fn position(&mut self, object: u32) -> [f32; 3] {
+        xo::fb9dd0(self.cx, object).await
+    }
+
+    async fn matrix(&mut self, object: u32) -> [u32; 13] {
+        xo::fba160(self.cx, object).await
+    }
+
+    async fn prop_reference(&mut self, object: u32, actor: u32) -> u32 {
+        x::ai::f25d810(self.cx, object, Handle::from_raw(actor), 0).await
+    }
+
+    async fn apart(&mut self, a: i16, b: i16) -> bool {
+        x::game::f1df560(self.cx, a, b).await
+    }
+
+    async fn markers(&mut self, object: u32, name: u32, capacity: u32) -> Vec<Marker> {
+        xo::fb8d30_list(self.cx, object, name, capacity).await
     }
 }
 

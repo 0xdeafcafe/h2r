@@ -10,66 +10,66 @@ use sim_ai::case::{Case, Cmp, Fixture, RAW_BASE};
 use sim_ai::entry::{Args, Reg};
 
 /// The answer block.
-const OUT: u32 = RAW_BASE;
+pub(super) const OUT: u32 = RAW_BASE;
 /// The pathfinding element, and its arrays.
-const ELEMENT: u32 = RAW_BASE + 0x1000;
-const SECTORS: u32 = RAW_BASE + 0x2000;
-const LINKS: u32 = RAW_BASE + 0x3000;
-const VERTICES: u32 = RAW_BASE + 0x4000;
-const HINTS: u32 = RAW_BASE + 0x5000;
+pub(super) const ELEMENT: u32 = RAW_BASE + 0x1000;
+pub(super) const SECTORS: u32 = RAW_BASE + 0x2000;
+pub(super) const LINKS: u32 = RAW_BASE + 0x3000;
+pub(super) const VERTICES: u32 = RAW_BASE + 0x4000;
+pub(super) const HINTS: u32 = RAW_BASE + 0x5000;
 /// The structure bsp (`[0x4e0348]`): `+0xc4` a count and `+0xc8` the element.
-const BSP: u32 = RAW_BASE + 0x6000;
+pub(super) const BSP: u32 = RAW_BASE + 0x6000;
 /// The path state: `0x14200` bytes.
-const STATE: u32 = RAW_BASE + 0x10000;
-const STATE_BYTES: usize = 0x14200;
-const NONE: u16 = 0xffff;
+pub(super) const STATE: u32 = RAW_BASE + 0x10000;
+pub(super) const STATE_BYTES: usize = 0x14200;
+pub(super) const NONE: u16 = 0xffff;
 
 /// A block of guest bytes with typed puts.
-struct Block {
+pub(super) struct Block {
     at: u32,
     bytes: Vec<u8>,
 }
 
 impl Block {
-    fn new(at: u32, len: usize) -> Self {
+    pub(super) fn new(at: u32, len: usize) -> Self {
         Self { at, bytes: vec![0; len] }
     }
-    fn u8(&mut self, o: usize, v: u8) {
+    pub(super) fn u8(&mut self, o: usize, v: u8) {
         self.bytes[o] = v;
     }
-    fn u16(&mut self, o: usize, v: u16) {
+    pub(super) fn u16(&mut self, o: usize, v: u16) {
         self.bytes[o..o + 2].copy_from_slice(&v.to_le_bytes());
     }
-    fn u32(&mut self, o: usize, v: u32) {
+    pub(super) fn u32(&mut self, o: usize, v: u32) {
         self.bytes[o..o + 4].copy_from_slice(&v.to_le_bytes());
     }
-    fn f32(&mut self, o: usize, v: f32) {
+    pub(super) fn f32(&mut self, o: usize, v: f32) {
         self.u32(o, v.to_bits());
     }
-    fn vec3(&mut self, o: usize, v: [f32; 3]) {
+    pub(super) fn vec3(&mut self, o: usize, v: [f32; 3]) {
         for (i, c) in v.into_iter().enumerate() {
             self.f32(o + 4 * i, c);
         }
     }
-    fn put(self, f: &mut Fixture) {
+    pub(super) fn put(self, f: &mut Fixture) {
         f.raw.push((self.at, self.bytes));
     }
 }
 
 /// What a record of the state's list holds, from `+0xb0 + 0x44 * i`.
 #[derive(Clone, Copy)]
-struct Record {
-    next: u16,
-    tag: u32,
-    kind: u16,
-    index: u32,
-    point: [f32; 3],
-    leg: u16,
+pub(super) struct Record {
+    pub(super) next: u16,
+    pub(super) tag: u32,
+    pub(super) kind: u16,
+    pub(super) index: u32,
+    pub(super) point: [f32; 3],
+    pub(super) leg: u16,
 }
 
 /// The level: one walkable sector, a square of side 40 round the origin, its four vertices and the links
 /// between them, and one hint of kind 3 (which no leg reads).
-fn level(f: &mut Fixture) {
+pub(super) fn level(f: &mut Fixture) {
     let mut e = Block::new(ELEMENT, 0x60);
     e.u32(0, 1);
     e.u32(4, SECTORS);
@@ -122,7 +122,7 @@ fn level(f: &mut Fixture) {
 }
 
 /// The state: awake, the goal 10 units east, no hash entries, and `records` from the first.
-fn state(f: &mut Fixture, awake: bool, limit: f32, first: u16, cost: f32, records: &[Record]) {
+pub(super) fn state(f: &mut Fixture, awake: bool, limit: f32, first: u16, cost: f32, records: &[Record]) {
     let mut b = Block::new(STATE, STATE_BYTES);
     b.f32(0, 0.3);
     b.vec3(0x14, [0.0, 0.0, 0.0]);
@@ -151,7 +151,7 @@ fn state(f: &mut Fixture, awake: bool, limit: f32, first: u16, cost: f32, record
     Block::new(OUT, 0x100).put(f);
 }
 
-fn pad_masks(f: &mut Fixture) {
+pub(super) fn pad_masks(f: &mut Fixture) {
     // The two pad words of each 28-byte waypoint of the answer block.
     for i in 0..4 {
         let w = OUT + 0x30 + 0x1c * i;
@@ -160,7 +160,7 @@ fn pad_masks(f: &mut Fixture) {
     }
 }
 
-fn args() -> Args {
+pub(super) fn args() -> Args {
     Args::none().with_reg(Reg::Eax, STATE).with_stack(0, u32::MAX).with_stack(1, OUT)
 }
 
@@ -178,8 +178,10 @@ fn no_record(f: &mut Fixture) {
 
 pub fn cases() -> Vec<Case> {
     use Cmp::*;
-    vec![
+    let mut cases = vec![
         sim_ai::case!(0x270930, "a state that is not awake leaves the block", seed: asleep, args: args(), compare: [Ret, Raw]),
         sim_ai::case!(0x270930, "no record to start from", seed: no_record, args: args(), compare: [Ret, Raw]),
-    ]
+    ];
+    cases.extend(super::objects::cases());
+    cases
 }

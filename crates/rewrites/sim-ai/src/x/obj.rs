@@ -207,3 +207,47 @@ pub async fn f211640(cx: &mut AiCx<'_>, object: u32) {
 pub async fn fa7bc0(cx: &mut AiCx<'_>, word: u32, object: u32) {
     call(cx, 0xa7bc0, &[(Reg::Eax, word), (Reg::Edx, object)], &[]).await;
 }
+
+/// `bb050` (seven stack words: the list bits, the type mask, a pointer to the location's two words, a
+/// pointer to the centre, the radius, a pointer to the out list of 128 handles, its capacity; `ret 0x1c`):
+/// the handles of the objects of the types in the mask that lie in the clusters round `centre`, in the
+/// order the walk lists them (`ax` their count).
+pub async fn fbb050(cx: &mut AiCx<'_>, bits: u32, types: u32, location: [u32; 2], centre: [f32; 3], radius: f32) -> Vec<u32> {
+    let mut mem = [
+        Some(Mem::new(Slot::Stack(2), &location)),
+        vec3(Slot::Stack(3), centre),
+        Some(Mem::new(Slot::Stack(5), &[0; 0x80])),
+    ];
+    let ret = call_mem(cx, 0xbb050, &[], &[bits, types, 0, 0, radius.to_bits(), 0, 0x80], &mut mem).await;
+    let count = (ret.eax as i16).clamp(0, 0x80) as usize;
+    mem[2].as_ref().expect("the list comes back").words[..count].to_vec()
+}
+
+/// `ba160` (`eax` an object, stack 0 a pointer to the 13-word matrix out, written; `ret 4`): the object's
+/// world matrix, the scale first, then the rows of the rotation and the translation.
+pub async fn fba160(cx: &mut AiCx<'_>, object: u32) -> [u32; 13] {
+    let mut mem = [Some(Mem::new(Slot::Stack(0), &[0; 13]))];
+    call_mem(cx, 0xba160, &[(Reg::Eax, object)], &[0], &mut mem).await;
+    let mut out = [0u32; 13];
+    out.copy_from_slice(&mem[0].as_ref().expect("the matrix comes back").words[..13]);
+    out
+}
+
+/// One marker as `b8d30` writes it: `0x70` bytes.
+pub type Marker = [u32; 28];
+
+/// `b8d30` (`ebx` a pointer to the records out, `cl` zero; stack: an object, the marker group's name, the
+/// capacity; `ret 12`): the object's markers of that name, in 0x70-byte records (`ax` their count).
+pub async fn fb8d30_list(cx: &mut AiCx<'_>, object: u32, name: u32, capacity: u32) -> Vec<Marker> {
+    let mut mem = [Some(Mem::new(Slot::Reg(Reg::Ebx), &vec![0; capacity as usize * 28]))];
+    let ret = call_mem(cx, 0xb8d30, &[(Reg::Ecx, 0)], &[object, name, capacity], &mut mem).await;
+    let count = (ret.eax as i16).clamp(0, capacity as i16) as usize;
+    let words = &mem[0].as_ref().expect("the records come back").words;
+    (0..count)
+        .map(|i| {
+            let mut m = [0u32; 28];
+            m.copy_from_slice(&words[i * 28..i * 28 + 28]);
+            m
+        })
+        .collect()
+}
