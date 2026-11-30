@@ -307,7 +307,12 @@ and stay `UnsupportedCustom`.
 
 `GuestEngine::call` runs `hs_runtime::builtins::run` on the call's evaluator
 address. A hit runs the body over guest memory inside the segment: no parked
-pass, no mirror, no guest call. A miss on a hooked or rebound evaluator
+pass, no mirror, no guest call. A body that needs the object delete
+(`0xb8540`), which makes guest calls, stops at it (`Outcome::Delete`): the
+adapter parks the pass, `hs_runtime::finish` runs `sim_objects::object_delete`
+over the segment's `Cx`, then runs the body again until it ends. Such a body
+is a loop whose passes repeat idempotently up to the delete
+(`cinematic_start`'s sweep). A miss on a hooked or rebound evaluator
 (`builtins::runs_in_guest`: the list under the ported table, and any
 evaluator outside `0x0029ed00..0x002ae000`) parks and runs it in the guest.
 Any other miss is a named gap (`builtins::gap`, `logging::gap!`): it logs
@@ -363,7 +368,7 @@ Ported evaluators (each read against `h2 disasm`):
 | `camera` | `0x2a8bd0` | `camera_time` (the clock times the tick length times 30, `fistp`, low short) |
 | | `0x2a8dc0`, `0x2a8e70`, `0x2a2f50` | `pvs_set_object`, `pvs_clear`, `texture_camera_off` |
 | | `0x2ab400`, `0x2ac620` | `cinematic_set_far_clip_distance`, `rasterizer_bloom_override` |
-| `cinematic` | `0x2a9740`, `0x2a9760`, `0x2a9780`, `0x2a97a0`, `0x2a9810`, `0x2ac3e0` | `cinematic_start` (`0x13bff0`: scene, input, dialogue and cinematic bytes, the projectile sweep `0xf8190`, render and game bytes, ambience on, shadows off; the sweep's delete `0xb8540` is a named panic in the adapter until `sim-objects` owns it), `cinematic_stop` (`0x13ca80`: the reverse, with the camera settings reset and the camera clock words zeroed), `cinematic_skip_start_internal`, `cinematic_skip_stop_internal`, `cinematic_show_letterbox_immediate`, `cinematic_outro_start` |
+| `cinematic` | `0x2a9740`, `0x2a9760`, `0x2a9780`, `0x2a97a0`, `0x2a9810`, `0x2ac3e0` | `cinematic_start` (`0x13bff0`: scene, input, dialogue and cinematic bytes, the projectile sweep `0xf8190`, render and game bytes, ambience on, shadows off; the sweep's delete `0xb8540` is `sim_objects::object_delete`, run between segments: the body stops at it, `engine::hs_runtime::finish` deletes the object over the segment's `Cx` (`hs_runtime/delete.rs`) and runs the body again, which finds the next live projectile), `cinematic_stop` (`0x13ca80`: the reverse, with the camera settings reset and the camera clock words zeroed), `cinematic_skip_start_internal`, `cinematic_skip_stop_internal`, `cinematic_show_letterbox_immediate`, `cinematic_outro_start` |
 | `sound` | `0x2ac9f0` | `sound_suppress_ambience_update_on_revert` |
 | `game` | `0x2a8d30`, `0x2a8d70` | `game_difficulty_get`, `game_difficulty_get_real` |
 | | `0x2a95c0`, `0x2a9a30`, `0x2a9a70` | `structure_bsp_index`, `game_is_cooperative`, `game_is_playtest` |

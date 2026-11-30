@@ -114,11 +114,14 @@ pub struct GuestHost<'a> {
     m: &'a mut dyn GuestMemory,
     /// The first memory fault, whole.
     pub fault: Option<MemFault>,
+    /// The object a body asked to delete, which stopped it
+    /// ([`Self::delete_object`]).
+    pub deleting: Option<u32>,
 }
 
 impl<'a> GuestHost<'a> {
     pub fn new(m: &'a mut dyn GuestMemory) -> Self {
-        Self { m, fault: None }
+        Self { m, fault: None, deleting: None }
     }
 
     fn fail(&mut self, e: MemFault) -> Fault {
@@ -392,15 +395,13 @@ impl ObjectHost for GuestHost<'_> {
             Ok(None)
         })
     }
-    /// The delete (`0x000b8540`) runs as the object system's resumable
-    /// callout, not as a call a body can make: a named gap until
-    /// `sim-objects` owns it (docs/engine/hs_vm.md, "Builtins in Rust").
+    /// The delete (`0x000b8540`) makes guest calls, so it runs between
+    /// segments ([`super::delete`]): the body stops here, the object is
+    /// named in [`Self::deleting`], and the driver deletes it and runs the
+    /// body again (docs/engine/hs_vm.md, "Builtins in Rust").
     fn delete_object(&mut self, object: u32) -> HostResult<()> {
-        // A named gap: the object is not deleted.
-        logging::gap!(
-            Ok(()),
-            "hs builtin gap: object delete (0x000b8540, object {object:#010x}) has no Rust owner; port it in sim-objects"
-        )
+        self.deleting = Some(object);
+        Err(Fault { at: 0, write: false })
     }
     fn body_read(&mut self, object: u32, access: Access, at: u32, width: Width) -> HostResult<Option<u32>> {
         self.at(|m| {

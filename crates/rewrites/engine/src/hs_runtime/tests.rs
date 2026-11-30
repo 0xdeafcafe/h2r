@@ -175,7 +175,7 @@ fn builtin(g: &mut FakeGuest, evaluate: u32, arguments: &[Cell]) -> Cell {
         arguments,
         thread: 0,
     };
-    builtins::run(g, &call).expect("a Rust body").expect("no fault")
+    builtins::run(g, &call).expect("a Rust body").done().expect("no fault")
 }
 
 #[test]

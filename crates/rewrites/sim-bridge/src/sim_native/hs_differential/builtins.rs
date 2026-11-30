@@ -15,7 +15,10 @@ mod generated_cases;
 
 use super::*;
 use engine::hs_guest;
-use engine::hs_runtime::{run_rust_builtin, rust_evaluators};
+use engine::hs_runtime::{Outcome, run_rust_builtin, rust_evaluators};
+
+/// The object delete the Rust copy runs for a body that asks for it.
+const DELETE: u32 = 0x000b_8540;
 use guest_layout::datum::DatumArray;
 use hs::vm::{Answer, EngineCall, PendingCall};
 
@@ -364,6 +367,14 @@ fn populate(o: &mut Oracle) -> World {
     let record = actors.element_addr(&m, actor as i32).unwrap();
     m.set_u8(record + 0xa, 1).unwrap();
     m.set_u8(record + 0xb, 0x55).unwrap();
+    // A projectile `cinematic_start`'s sweep deletes, beside the three
+    // objects: type 5, no link, in no list.
+    let projectile = new_datum(&mut m, objects);
+    let at = objects.element_addr(&m, (projectile & 0xffff) as i32).unwrap();
+    let body = BODIES + 3 * BODY_SIZE;
+    m.set_u8(at + 3, 5).unwrap();
+    m.set_u32(at + 8, body).unwrap();
+    m.set_u8(body + 0xaf, 0xff).unwrap();
     World { objects: handles, lists, ai, players: player_handles }
 }
 
@@ -641,9 +652,14 @@ fn the_rust_builtin_bodies_match_their_lifted_evaluators() {
             arguments: &arguments,
             thread: 0,
         };
-        let got = run_rust_builtin(&mut Shim::new(&mut rust.ram), &call)
-            .expect("a body")
-            .unwrap_or_else(|e| panic!("{what}: {e:?}"));
+        // A body that asks for the object delete stops; the driver
+        // (`engine::hs_runtime::finish`) runs `0xb8540` and the body again.
+        let got = loop {
+            match run_rust_builtin(&mut Shim::new(&mut rust.ram), &call).expect("a body") {
+                Outcome::Delete(object) => rust.call_with(DELETE, &[object]),
+                done => break done.done().unwrap_or_else(|e| panic!("{what}: {e:?}")),
+            }
+        };
 
         assert_eq!(got.0 & mask(ret), want.0 & mask(ret), "{what}: the value");
         let (x, y) = (world_bytes(&mut lifted), world_bytes(&mut rust));
