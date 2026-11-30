@@ -275,7 +275,9 @@ asked for, then up to 15 more (127 more when the batch starts in payload
 state 11 or 12 for one of the shared or menu slots 0–2), each once the
 job before it is done,
 yielding with `SwitchToThread` as the loop does (at most 8 yields a job;
-a job still running is left to the next frame). It stops when the machine
+a job still running is left to the next frame). The loading loop's batch
+also stops after 60 ms of wall time (`FRAME_LIMIT`, at least one step), so a
+slow host still presents a frame and advances the bar between batches. It stops when the machine
 is idle (`0x55bd04` is 0). The machine sees the same calls in the same
 order with the same job results, only with fewer frames drawn between
 them; the game's own flush loop `0x213fa0` steps it back to back with
