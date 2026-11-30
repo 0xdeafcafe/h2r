@@ -79,6 +79,11 @@ pub struct Graph {
     /// a [`Self::stored_at`] word, as (location, value): who points at a
     /// table slot, so whether a library's own data section is shared.
     pub data_pointers: Vec<(u32, u32)>,
+    /// Aligned words outside the metadata sections that hold an address in a
+    /// data section, by location: the pointer arrays that lead to tables of
+    /// code pointers (an object type's definitions), for `h2 graph`'s second
+    /// table hop (`tables::pointer_taken`).
+    pub data_words: BTreeMap<u32, u32>,
     /// Stored code addresses found only in [`METADATA_SECTIONS`]: blobs and
     /// build tables, never code-pointer tables.
     pub blob_only: BTreeSet<u32>,
@@ -269,6 +274,9 @@ impl Graph {
                     }
                     if !blob && g.stored_at.contains_key(&v) {
                         g.data_pointers.push((s.va.wrapping_add(4 * i as u32), v));
+                    }
+                    if !blob && in_data(v) {
+                        g.data_words.insert(s.va.wrapping_add(4 * i as u32), v);
                     }
                 }
             }

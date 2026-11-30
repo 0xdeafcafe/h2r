@@ -34,7 +34,7 @@ const USAGE: &str = "usage:
   h2 graph boundary <@owned|file|a,b,c> [--json]
   h2 graph vital [--root <fn>] [--top N] [--side lifted|rust|dropped|all] [--direct] [--json]
   h2 graph dead [--root <fn>] [--top N] [--json]
-  h2 graph clusters [--min N] [--top N] [--json]
+  h2 graph clusters [--min N] [--top N] [--resolution G] [--max-size N] [--json]
   h2 graph core [--root <fn>] [--top N] [--samples N] [--json]
   h2 graph cut <cluster ids|@owned|file|a,b,c> [--json]
 <fn> is a hex address (inside a function counts) or a point or library name";
@@ -50,6 +50,8 @@ struct Args {
     top: Option<usize>,
     min: Option<usize>,
     samples: Option<usize>,
+    resolution: Option<f64>,
+    max_size: Option<usize>,
     root: Option<String>,
     side: Option<String>,
     json: bool,
@@ -73,6 +75,8 @@ fn parse(args: Vec<String>) -> Result<Args> {
             "--top" => a.top = Some(num(it.next(), "--top")?),
             "--min" => a.min = Some(num(it.next(), "--min")?),
             "--samples" => a.samples = Some(num(it.next(), "--samples")?),
+            "--resolution" => a.resolution = Some(num(it.next(), "--resolution")?),
+            "--max-size" => a.max_size = Some(num(it.next(), "--max-size")?),
             "--root" => a.root = Some(it.next().context("--root needs a function")?),
             "--side" => a.side = Some(it.next().context("--side needs a value")?),
             "--json" => a.json = true,
@@ -128,7 +132,11 @@ pub fn run(args: Vec<String>) -> Result<()> {
             analysis::dead(&m, &extra, a.top.unwrap_or(40))
         }
         "clusters" => {
-            for (addr, id) in analysis::cluster_ids(&m) {
+            let o = analysis::ClusterOptions {
+                resolution: a.resolution.unwrap_or(analysis::DEFAULT_RESOLUTION),
+                max_size: a.max_size.unwrap_or(analysis::DEFAULT_MAX_SIZE),
+            };
+            for (addr, id) in analysis::cluster_ids_with(&m, o) {
                 m.analysis.entry(addr).or_default().cluster = id;
             }
             m.save_analysis(&db)?;
@@ -191,7 +199,7 @@ fn run_build(a: &Args) -> Result<()> {
         }
     }
     let consts = crate::ghidra::scan::scan_consts_in(&repo, "crates/rewrites/sim-bridge/src");
-    let overlay = build::overlay(&x, &k, &facts.replaced, &facts.feature_calls, &consts);
+    let overlay = build::overlay(&x, &k, &facts.replaced, &facts.feature_calls, &facts.tick_edges, &consts);
     let mut m = build::from_analysis(&x, &analysis, &overlay);
     m.meta.insert("image".into(), path.display().to_string());
     m.write(&db)?;
