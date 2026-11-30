@@ -31,6 +31,14 @@ struct Sprite {
     _pad: vec2<f32>,
 }
 
+// The draw's per-system values (particle_system.rs `Look`).
+struct Look {
+    orientation: u32,
+    edge_fade: f32,
+    tint_mix: f32,
+    _pad: f32,
+}
+
 struct Definition {
     flags: u32,
     sequence_first: i32,
@@ -50,6 +58,7 @@ struct Definition {
     size: Property,
     frame: Property,
     colour: ColourProperty,
+    look: Look,
 }
 
 struct Particle {
@@ -70,9 +79,11 @@ struct Particle {
     next_window: vec4<f32>,
     corners: vec4<f32>,
     spin_rate: f32,
-    _pad0: f32,
-    _pad1: f32,
-    _pad2: f32,
+    // The callback's axis (particle_system.rs `Particle::axis`): three
+    // scalars, a vec3 would align to 16.
+    axis_x: f32,
+    axis_y: f32,
+    axis_z: f32,
 }
 
 struct Spawn {
@@ -86,8 +97,8 @@ struct Spawn {
     age: f32,
     spin: f32,
     spin_rate: f32,
-    _pad0: u32,
-    _pad1: u32,
-    _pad2: u32,
+    axis_x: f32,
+    axis_y: f32,
+    axis_z: f32,
 }
 

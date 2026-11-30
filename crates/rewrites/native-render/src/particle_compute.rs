@@ -305,6 +305,12 @@ pub enum Blend {
     /// (`particle_alphatest_fixed_for_glass`): the colour times its own
     /// alpha, then `ONE`, `INVSRCALPHA`, alpha written too.
     Glass,
+    /// `particle_additive_tint` (`effect_shader_additive_tint`): the
+    /// sprite's fourth power blended to the sprite by the colour, mixed
+    /// with the sprite times the colour by the `prt3`'s colour 0 alpha
+    /// (`Look::tint_mix`, the final combiner's `c0.a`), alpha the
+    /// sprite's times the colour's; then `SRCALPHA`, `ONE`.
+    AdditiveTint,
 }
 
 /// What the final combiner does to the sprite times the colour (`s`):
@@ -317,6 +323,10 @@ pub enum Program {
     ColourAlpha,
     /// `rgb = s.rgb * s.a` (`r0.rgb * r0.a`), `a = s.a`.
     OwnAlpha,
+    /// `particle_additive_tint`'s four stages and final combiner: with
+    /// `t` the sprite and `v` the colour, `rgb = c0.a (t v) + (1 - c0.a)
+    /// ((1 - v) t^4 + v t)`, `a = t.a v.a`.
+    TintMix,
 }
 
 /// A blend's pipeline: D3D's `SRCBLEND`/`DESTBLEND`/`BLENDOP` on colour
@@ -335,7 +345,7 @@ pub struct DrawPlan {
 }
 
 impl Blend {
-    pub const ALL: [Blend; 4] = [Blend::Alpha, Blend::Additive, Blend::MultiplyAdd, Blend::Glass];
+    pub const ALL: [Blend; 5] = [Blend::Alpha, Blend::Additive, Blend::MultiplyAdd, Blend::Glass, Blend::AdditiveTint];
 
     /// The pipeline the draw builds for this blend.
     pub fn plan(self) -> DrawPlan {
@@ -359,6 +369,13 @@ impl Blend {
             Blend::Glass => {
                 (add(F::One, F::OneMinusSrcAlpha), W::ALL, Program::OwnAlpha, false, ["fs_own_alpha", "fs_w_own_alpha"])
             }
+            Blend::AdditiveTint => (
+                add(F::SrcAlpha, F::One),
+                W::COLOR,
+                Program::TintMix,
+                false,
+                ["fs_additive_tint", "fs_w_additive_tint"],
+            ),
         };
         DrawPlan { blend, write_mask, program, alpha_test, fragments }
     }
@@ -448,7 +465,8 @@ impl ParticleDraw {
     }
 
     /// Bind `system` for drawing with `view` (a [`crate::particle_system::View`]
-    /// uniform) and its sprite texture.
+    /// uniform), its sprite texture and its definition (whose `look` the
+    /// draw reads).
     pub fn bind(
         &self,
         device: &wgpu::Device,
@@ -467,6 +485,7 @@ impl ParticleDraw {
                     wgpu::BindGroupEntry { binding: 1, resource: view.as_entire_binding() },
                     wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(texture) },
                     wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(sampler) },
+                    wgpu::BindGroupEntry { binding: 8, resource: system.definition.as_entire_binding() },
                 ],
             })
         });

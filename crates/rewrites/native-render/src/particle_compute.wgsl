@@ -323,6 +323,9 @@ fn scatter(@builtin(global_invocation_id) gid: vec3<u32>) {
         p.tint = s.tint;
         p.spin = s.spin;
         p.spin_rate = s.spin_rate;
+        p.axis_x = s.axis_x;
+        p.axis_y = s.axis_y;
+        p.axis_z = s.axis_z;
         evaluate(&p);
         dst[state.alive + i] = p;
     }

@@ -412,9 +412,9 @@ mod tests {
     #[test]
     fn the_mirrors_check_needs_no_host() {
         set_host(Arc::new(Recorder::default()));
-        let mut m = drawn(2);
+        let mut m = drawn(3);
         answer(&mut m, ESP, STATE, 0x1f80, 0x027f);
-        assert!(!crate::gap::once("particle walk 0x00175610 refused: orientation_2"), "logged");
+        assert!(!crate::gap::once("particle walk 0x00175610 refused: orientation_3"), "logged");
     }
 
     /// A host that knows one tag's path.
@@ -436,16 +436,16 @@ mod tests {
     #[test]
     fn a_refusal_names_its_tag_once_and_counts_by_name_every_walk() {
         set_host(Arc::new(Named));
-        let mut m = drawn(2);
+        let mut m = drawn(3);
         for _ in 0..3 {
             answer(&mut m, ESP, STATE, 0x1f80, 0x027f);
         }
         assert!(
-            !crate::gap::once("particle walk 0x00175610 refused: orientation_2 (prt3 effects\\cinematics\\03\\slipspace_core)"),
+            !crate::gap::once("particle walk 0x00175610 refused: orientation_3 (prt3 effects\\cinematics\\03\\slipspace_core)"),
             "logged with the tag's path"
         );
         let s = stats();
-        assert_eq!(s.refused.get("orientation_2"), Some(&3), "each walk counts");
+        assert_eq!(s.refused.get("orientation_3"), Some(&3), "each walk counts");
         assert_eq!((s.taken, s.particles), (0, 0));
         assert_eq!(tested("refused"), 3);
     }

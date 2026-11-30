@@ -11,6 +11,7 @@
 //! | input 0 (life, age over lifetime) | `lifetime` = age / life; life 0 is an unbounded lifetime |
 //! | inputs 2, 3, 14, 15 | `random` (`particle_definition::INPUT_LANES`) |
 //! | input 11 (the spin phase `+0x38`, wrapped) | `spin`; `spin_rate` zero (nothing turns) |
+//! | the callback's `axis` (particle `+0x28`) | `axis`, which orientations 1 and 2 lay the quad on |
 //! | particle `+0x14` (u32) | `words`: bit 0 flips u, `+0x16` bit 0 flips v, `+0x16` picks the sequence |
 //! | particle `+0x3c`, red in bits 16..23 | `tint`, red in the low byte |
 //!
@@ -18,7 +19,7 @@
 //! (`Definition::tint`, `size_scale`), so a [`Key`] groups the particles
 //! one system draws.
 
-use crate::particle_system::{Definition, Spawn, flag};
+use crate::particle_system::{Definition, Spawn, flag, orientation};
 
 /// The particles one system draws together: one definition and bitmap,
 /// one callback `tint` and `size` (their bits).
@@ -33,8 +34,9 @@ pub struct Key {
 /// Why a particle is not mirrored.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refused {
-    /// `0x0023ea80`'s program class (definition `+4`) is not 0, the one
-    /// whose quad faces the view as `ParticleDraw` builds it.
+    /// `0x0023ea80`'s program class (definition `+4`) is past the three
+    /// the draw lays out (`particle_system::orientation`: programs 7 to 9
+    /// of the `particle` `vrtx`). The disc's tags use 0 to 2.
     Orientation(u16),
     /// Flag `0x180`'s tint scale (`BYTE` times `TINT`) is not 1/255, what
     /// `unpack4x8unorm` reads.
@@ -43,12 +45,10 @@ pub enum Refused {
 
 impl Refused {
     /// The refusal's name, with the class for an orientation
-    /// (`orientation_<class>`: the `prt3`'s `+4`, 1 to 4, else
+    /// (`orientation_<class>`: the `prt3`'s `+4`, 3 or 4, else
     /// `orientation_other`), so a log line and a count say which one.
     pub fn name(self) -> &'static str {
         match self {
-            Refused::Orientation(1) => "orientation_1",
-            Refused::Orientation(2) => "orientation_2",
             Refused::Orientation(3) => "orientation_3",
             Refused::Orientation(4) => "orientation_4",
             Refused::Orientation(_) => "orientation_other",
@@ -61,7 +61,7 @@ impl Refused {
 /// `class` has a mirror. `byte` and `tint` are the image's `0x0045dbb4`
 /// and `0x0045dc0c`.
 pub fn check(flags: u32, class: u16, byte: f32, tint: f32) -> Result<(), Refused> {
-    if class != 0 {
+    if u32::from(class) >= orientation::COUNT {
         return Err(Refused::Orientation(class));
     }
     if flags & flag::PARTICLE_TINT != 0 && byte * tint != 1.0 / 255.0 {
@@ -71,9 +71,9 @@ pub fn check(flags: u32, class: u16, byte: f32, tint: f32) -> Result<(), Refused
 }
 
 /// The birth for a particle with the cached `inputs` of its block, at
-/// `position`, with its `+0x14` `words` and `+0x3c` packed tint. `id` is
-/// the particle's address.
-pub fn spawn(inputs: &[f32; 16], position: [f32; 3], words: u32, packed: u32, id: u32) -> Spawn {
+/// `position` with the callback's `axis`, with its `+0x14` `words` and
+/// `+0x3c` packed tint. `id` is the particle's address.
+pub fn spawn(inputs: &[f32; 16], position: [f32; 3], axis: [f32; 3], words: u32, packed: u32, id: u32) -> Spawn {
     let (life, age) = (inputs[0], inputs[1]);
     let lifetime = if life > 0.0 { age / life } else { f32::INFINITY };
     Spawn {
@@ -87,7 +87,7 @@ pub fn spawn(inputs: &[f32; 16], position: [f32; 3], words: u32, packed: u32, id
         age,
         spin: inputs[11],
         spin_rate: 0.0,
-        _pad: [0; 3],
+        axis,
     }
 }
 
@@ -117,35 +117,39 @@ mod tests {
         inputs[14] = 0.3;
         inputs[15] = 0.4;
         inputs[11] = 0.75;
-        let s = spawn(&inputs, [1.0, 2.0, 3.0], 0x0003_0001, 0x00aa_bbcc, 0x4c_1000);
+        let s = spawn(&inputs, [1.0, 2.0, 3.0], [0.0, 0.5, 2.0], 0x0003_0001, 0x00aa_bbcc, 0x4c_1000);
         assert_eq!(s.age, 1.5);
         assert_eq!(s.lifetime, 6.0, "life is age over lifetime");
         assert_eq!(s.random, [0.1, 0.2, 0.3, 0.4], "inputs 2, 3, 14, 15");
         assert_eq!((s.spin, s.spin_rate), (0.75, 0.0), "input 11, not turned");
         assert_eq!(s.tint, 0x00cc_bbaa, "red moves to the low byte");
         assert_eq!((s.words, s.id, s.velocity), (0x0003_0001, 0x4c_1000, [0.0; 3]));
+        assert_eq!(s.axis, [0.0, 0.5, 2.0], "the callback's axis, as it is");
     }
 
     #[test]
     fn a_particle_at_life_zero_has_an_unbounded_lifetime_so_its_life_reads_zero() {
-        let s = spawn(&[0.0; 16], [0.0; 3], 0, 0, 1);
+        let s = spawn(&[0.0; 16], [0.0; 3], [0.0; 3], 0, 0, 1);
         assert_eq!((s.age, s.lifetime), (0.0, f32::INFINITY));
         assert_eq!(s.age / s.lifetime, 0.0);
     }
 
     #[test]
-    fn only_a_view_facing_class_and_an_exact_tint_scale_mirror() {
+    fn the_three_drawn_classes_and_an_exact_tint_scale_mirror() {
         let byte = 1.0 / 255.0;
-        assert_eq!(check(0, 0, byte, 1.0), Ok(()));
-        assert_eq!(check(0, 2, byte, 1.0), Err(Refused::Orientation(2)));
+        for class in 0..3 {
+            assert_eq!(check(0, class, byte, 1.0), Ok(()), "programs 7 to 9");
+        }
+        assert_eq!(check(0, 3, byte, 1.0), Err(Refused::Orientation(3)));
         assert_eq!(check(flag::PARTICLE_TINT, 0, byte, 2.0), Err(Refused::TintScale));
         assert_eq!(check(0, 0, byte, 2.0), Ok(()), "the scale matters only with the particle's tint");
     }
 
     #[test]
     fn an_orientation_refusal_names_its_class() {
-        assert_eq!(Refused::Orientation(2).name(), "orientation_2");
+        assert_eq!(Refused::Orientation(3).name(), "orientation_3");
         assert_eq!(Refused::Orientation(4).name(), "orientation_4");
+        assert_eq!(Refused::Orientation(2).name(), "orientation_other", "a drawn class is never refused");
         assert_eq!(Refused::Orientation(9).name(), "orientation_other");
         assert_eq!(Refused::TintScale.name(), "tint_scale");
     }

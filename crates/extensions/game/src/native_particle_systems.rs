@@ -8,7 +8,8 @@
 //! (`mirror_host::Definitions`): the `Definition` and sprites from the
 //! `prt3` tag and its bitmap in guest memory (`mirror_host::build`), the
 //! blend from the tag's shader template, and the sprites' image decoded
-//! from the map (`SpriteBitmap`). A walk with a system that does not
+//! from the map (`SpriteBitmap`), and the template's constants the draw
+//! reads (`look`). A walk with a system that does not
 //! build is refused by name, a gap the walk logs with the system's `prt3`
 //! path (`Host::tag_name`), and draws nothing. The refusal is kept (`Refused`), so the next
 //! walk of that system is refused at the walk's entry by one lookup
@@ -22,7 +23,7 @@ use native_render::particle_compute::Blend;
 use native_render::particle_definition as pd;
 use native_render::particle_mirror::{self as nm, Key};
 use native_render::particle_set::{self, Set, SpriteBitmap, System};
-use native_render::particle_system::{Definition, Sprite};
+use native_render::particle_system::{Definition, Look, Sprite, orientation};
 use render_bridge::particle_births::Batch;
 use tags::effects::{Ctx, EffectTag};
 use tags::effects::particle::Particle;
@@ -30,14 +31,110 @@ use tags::effects::particle::Particle;
 use crate::native_map::NativeMap;
 use crate::native_particles_admission::mirror_host::{self, Definitions};
 
-/// The particle templates the draw matches exactly, with the blend each
-/// draws with (docs/rewrites/native-render/objects/native-particles.md, "Templates").
-pub const TEMPLATES: [(&str, Blend); 4] = [
-    ("shaders\\shader_templates\\transparent\\particle_alpha_blend", Blend::Alpha),
-    ("shaders\\shader_templates\\transparent\\particle_additive", Blend::Additive),
-    ("shaders\\shader_templates\\transparent\\particle_alpha_multiply_add", Blend::MultiplyAdd),
-    ("shaders\\shader_templates\\transparent\\particle_alpha_test_no_lighting_fixed_for_glass", Blend::Glass),
+/// A particle template the draw matches exactly
+/// (docs/rewrites/native-render/objects/native-particles.md, "Templates"):
+/// the blend it draws with, and what its implementation 0's bindings
+/// (the `stem`'s compiled postprocess) take from the `prt3`'s own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Template {
+    pub name: &'static str,
+    pub blend: Blend,
+    /// Vector 0 to `c[18]` whole (binding `0x01b0`, the sprite window's
+    /// scale and offset) and vector 1's `w` to the vertex default `v15.w`
+    /// (`0x1c6f`, the axis classes' edge fade).
+    pub vectors: bool,
+    /// Colour 0's alpha to the final combiner's `c0.a` (`0x0200`, lane
+    /// mask 3: `0x467068`'s alpha).
+    pub tint: bool,
+}
+
+const fn row(name: &'static str, blend: Blend, vectors: bool, tint: bool) -> Template {
+    Template { name, blend, vectors, tint }
+}
+
+/// The templates the draw matches, one a [`Blend`], from the disc's
+/// `stem` bindings (docs/rewrites/native-render/notes/2026-11-28-particle-routines.md).
+pub const TEMPLATES: [Template; 5] = [
+    row("shaders\\shader_templates\\transparent\\particle_alpha_blend", Blend::Alpha, true, false),
+    row("shaders\\shader_templates\\transparent\\particle_additive", Blend::Additive, true, false),
+    row("shaders\\shader_templates\\transparent\\particle_alpha_multiply_add", Blend::MultiplyAdd, true, false),
+    row(
+        "shaders\\shader_templates\\transparent\\particle_alpha_test_no_lighting_fixed_for_glass",
+        Blend::Glass,
+        false,
+        false,
+    ),
+    row("shaders\\shader_templates\\transparent\\particle_additive_tint", Blend::AdditiveTint, true, true),
 ];
+
+/// The `prt3`'s compiled shader (`+0x8c`, element 0 of 0x7c bytes) and,
+/// in it, the blocks the template's bindings read (defs/prt3.txt).
+mod postprocess {
+    pub const BLOCK: u32 = 0x8c;
+    pub const COLOURS: u32 = 0xc;
+    pub const VECTORS: u32 = 0x14;
+    pub const ANIMATIONS: u32 = 0x54;
+}
+
+/// `c[18]` as the draw takes it: the window as the sprite gives it
+/// (every disc `prt3` of a matched template holds it).
+const UV_IDENTITY: [f32; 4] = [1.0, 1.0, 0.0, 0.0];
+
+/// The draw's [`Look`] for the `prt3` at `definition` of class
+/// `orientation`, drawn with `template`: the values its bindings take
+/// from the tag's compiled shader. A value the draw needs and cannot
+/// read is refused by name: `no_postprocess`, `animated_constants` (an
+/// animation block, which would drive them), `uv_transform` (vector 0 not
+/// the identity, which the draw does not apply), `vector_missing`,
+/// `colour_missing`, `edge_fade_unbound` (an axis class under a template
+/// that binds no `v15`), or `tag_unread`.
+pub fn look(m: &dyn GuestMemory, definition: u32, template: &Template, class: u32) -> Result<Look, &'static str> {
+    let unread = |_| "tag_unread";
+    let block = |at: u32| -> Result<(u32, u32), &'static str> {
+        Ok((m.u32(at).map_err(unread)?, m.u32(at.wrapping_add(4)).map_err(unread)?))
+    };
+    let mut look = Look { orientation: class, ..Look::default() };
+    let axis = class != orientation::VIEW;
+    if axis && !template.vectors {
+        return Err("edge_fade_unbound");
+    }
+    let (count, pp) = block(definition.wrapping_add(postprocess::BLOCK))?;
+    if count == 0 {
+        // Nothing to bind: only a draw that reads none of it goes on.
+        return if axis || template.tint { Err("no_postprocess") } else { Ok(look) };
+    }
+    if block(pp.wrapping_add(postprocess::ANIMATIONS))?.0 != 0 {
+        return Err("animated_constants");
+    }
+    if template.vectors {
+        let (count, at) = block(pp.wrapping_add(postprocess::VECTORS))?;
+        let vector = |i: u32| -> Result<[f32; 4], &'static str> {
+            if i >= count {
+                return Err("vector_missing");
+            }
+            let v = at.wrapping_add(16 * i);
+            let mut out = [0.0; 4];
+            for (k, o) in out.iter_mut().enumerate() {
+                *o = f32::from_bits(m.u32(v.wrapping_add(4 * k as u32)).map_err(unread)?);
+            }
+            Ok(out)
+        };
+        if vector(0)? != UV_IDENTITY {
+            return Err("uv_transform");
+        }
+        if axis {
+            look.edge_fade = vector(1)?[3];
+        }
+    }
+    if template.tint {
+        let (count, at) = block(pp.wrapping_add(postprocess::COLOURS))?;
+        if count == 0 {
+            return Err("colour_missing");
+        }
+        look.tint_mix = (m.u32(at).map_err(unread)? >> 24) as f32 / 255.0;
+    }
+    Ok(look)
+}
 
 /// A built system: all of it but the frame's tint, size and births.
 struct Part {
@@ -97,16 +194,17 @@ impl tags::effects::Memory for Guest<'_> {
     }
 }
 
-/// The blend of a particle drawn with the template named `name`. Another
-/// template is refused by its name's last part (`template_<part>`), one
-/// with no name as `template_unnamed`.
-pub fn blend(name: Option<&str>) -> Result<Blend, &'static str> {
+/// The template named `name`. Another template is refused by its name's
+/// last part (`template_<part>`), one with no name as `template_unnamed`.
+pub fn template(name: Option<&str>) -> Result<&'static Template, &'static str> {
     let name = name.ok_or("template_unnamed")?;
-    TEMPLATES
-        .iter()
-        .find(|(t, _)| name.eq_ignore_ascii_case(t))
-        .map(|&(_, b)| b)
-        .ok_or_else(|| refused_template(name))
+    TEMPLATES.iter().find(|t| name.eq_ignore_ascii_case(t.name)).ok_or_else(|| refused_template(name))
+}
+
+/// The blend of a particle drawn with the template named `name`, or
+/// [`template`]'s refusal.
+pub fn blend(name: Option<&str>) -> Result<Blend, &'static str> {
+    template(name).map(|t| t.blend)
 }
 
 /// `template_<the name's last path part>`, lowercase, made once a name
@@ -180,8 +278,10 @@ impl Systems {
             *opened = Some(Opened { generation, map, files, bitmaps: HashMap::new() });
         }
         let o = opened.as_mut().ok_or("map_unopened")?;
-        let template = o.map.tag(tag.shader_template.id).ok().and_then(|t| t.name.clone());
-        let blend = blend(template.as_deref())?;
+        let name = o.map.tag(tag.shader_template.id).ok().and_then(|t| t.name.clone());
+        let template = template(name.as_deref())?;
+        let mut definition = built.definition;
+        definition.look = look(m, key.definition, template, definition.look.orientation)?;
         let id = o
             .map
             .tags()
@@ -199,7 +299,7 @@ impl Systems {
                 b
             }
         };
-        Ok(Part { definition: built.definition, sprites: built.sprites, blend, bitmap })
+        Ok(Part { definition, sprites: built.sprites, blend: template.blend, bitmap })
     }
 }
 
@@ -297,7 +397,8 @@ mod tests {
         assert_eq!(blend(Some(&t("particle_additive").to_uppercase())), Ok(Blend::Additive));
         assert_eq!(blend(Some(&t("particle_alpha_multiply_add"))), Ok(Blend::MultiplyAdd));
         assert_eq!(blend(Some(&t("particle_alpha_test_no_lighting_fixed_for_glass"))), Ok(Blend::Glass));
-        for part in ["particle_additive_tint", "particle_plasma", "particle_alpha_test_no_lighting"] {
+        assert_eq!(blend(Some(&t("particle_additive_tint"))), Ok(Blend::AdditiveTint));
+        for part in ["particle_plasma", "particle_alpha_test_no_lighting"] {
             assert_eq!(blend(Some(&t(part))), Err(format!("template_{part}").as_str()), "{part}");
         }
         assert_eq!(
@@ -308,7 +409,7 @@ mod tests {
         let a = blend(Some(&t("particle_plasma"))).unwrap_err();
         assert!(std::ptr::eq(a, blend(Some(&t("particle_plasma"))).unwrap_err()), "one name a template");
         assert_eq!(blend(None), Err("template_unnamed"));
-        assert_eq!(TEMPLATES.map(|(_, b)| b), Blend::ALL, "every blend has its template");
+        assert_eq!(TEMPLATES.map(|t| t.blend), Blend::ALL, "every blend has its template");
     }
 
     #[test]
@@ -321,6 +422,67 @@ mod tests {
         assert_eq!(r.get(2, (2, 3)), None, "a new map's addresses are its own");
         r.keep(2, (5, 6), "template_particle_plasma");
         assert_eq!(r.get(2, (2, 3)), None, "the last map's let go");
+    }
+
+    const PRT3: u32 = 0x1400;
+    const PP: u32 = 0x1500;
+    const COLOURS: u32 = 0x1600;
+    const VECTORS: u32 = 0x1610;
+
+    /// A `prt3` at [`PRT3`] whose compiled shader holds `colour` 0 and
+    /// vectors 0 and 1, as slipspace_core's does on the disc.
+    fn compiled(colour: u32, vectors: [[f32; 4]; 2]) -> FlatMemory {
+        let mut m = FlatMemory::new(0x1000, 0x1000);
+        m.set_u32(PRT3 + 0x8c, 1).unwrap();
+        m.set_u32(PRT3 + 0x90, PP).unwrap();
+        m.set_u32(PP + 0xc, 1).unwrap();
+        m.set_u32(PP + 0x10, COLOURS).unwrap();
+        m.set_u32(COLOURS, colour).unwrap();
+        m.set_u32(PP + 0x14, 2).unwrap();
+        m.set_u32(PP + 0x18, VECTORS).unwrap();
+        for (i, v) in vectors.iter().enumerate() {
+            for (k, c) in v.iter().enumerate() {
+                m.set_f32(VECTORS + 16 * i as u32 + 4 * k as u32, *c).unwrap();
+            }
+        }
+        m
+    }
+
+    fn named(part: &str) -> &'static Template {
+        template(Some(&format!("shaders\\shader_templates\\transparent\\{part}"))).unwrap()
+    }
+
+    #[test]
+    fn the_tint_mix_is_colour_0s_alpha_and_the_edge_fade_vector_1s_w() {
+        let m = compiled(0x8000_0000, [[1.0, 1.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0]]);
+        let tint = named("particle_additive_tint");
+        let plane = look(&m, PRT3, tint, orientation::PLANE).unwrap();
+        assert_eq!(plane, Look { orientation: 2, edge_fade: 1.0, tint_mix: 128.0 / 255.0, _pad: 0.0 });
+        let plain = look(&m, PRT3, named("particle_additive"), orientation::AXIS).unwrap();
+        assert_eq!((plain.orientation, plain.edge_fade, plain.tint_mix), (1, 1.0, 0.0), "no c0 binding");
+        let view = look(&m, PRT3, named("particle_alpha_blend"), orientation::VIEW).unwrap();
+        assert_eq!(view.edge_fade, 0.0, "class 0's program reads v15.w to no effect");
+    }
+
+    #[test]
+    fn a_constant_the_draw_cannot_take_is_refused_by_name() {
+        let tint = named("particle_additive_tint");
+        let moved = compiled(0, [[2.0, 1.0, 0.0, 0.0], [0.0; 4]]);
+        assert_eq!(look(&moved, PRT3, tint, 0), Err("uv_transform"));
+        let mut animated = compiled(0, [[1.0, 1.0, 0.0, 0.0], [0.0; 4]]);
+        animated.set_u32(PP + 0x54, 8).unwrap();
+        assert_eq!(look(&animated, PRT3, tint, 0), Err("animated_constants"));
+        let mut one = compiled(0, [[1.0, 1.0, 0.0, 0.0], [0.0; 4]]);
+        one.set_u32(PP + 0x14, 1).unwrap();
+        assert_eq!(look(&one, PRT3, tint, 2), Err("vector_missing"));
+        assert!(look(&one, PRT3, tint, 0).is_ok(), "class 0 reads no vector 1");
+        let glass = named("particle_alpha_test_no_lighting_fixed_for_glass");
+        assert_eq!(look(&one, PRT3, glass, 1), Err("edge_fade_unbound"));
+        let mut bare = compiled(0, [[1.0, 1.0, 0.0, 0.0], [0.0; 4]]);
+        bare.set_u32(PRT3 + 0x8c, 0).unwrap();
+        assert_eq!(look(&bare, PRT3, named("particle_additive"), 0), Ok(Look::default()), "nothing to read");
+        assert_eq!(look(&bare, PRT3, tint, 0), Err("no_postprocess"));
+        assert_eq!(look(&bare, PRT3, named("particle_additive"), 2), Err("no_postprocess"));
     }
 
     const BITMAP: u32 = 0x1000;
