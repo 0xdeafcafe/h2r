@@ -281,8 +281,11 @@ fn run_lifted(
     let seeds = guest_layout::global::RANDOM_SEEDS.base;
     let mut held: Option<[(u32, u32, u16); 2]> = None;
     let mut depth = 0u32;
+    // The open calls (callee, call site), for naming where a fault is.
+    let mut calls: Vec<(u32, u32)> = Vec::new();
     for steps in 0..limit {
         let at = cpu.eip;
+        let regs_now = cpu.gpr;
         let flow = lifted::code::step(code, &mut cpu, m).map_err(|e| {
             let what = match e {
                 StepError::NoCode(pc) => match setup.imports.get(&pc) {
@@ -291,8 +294,21 @@ fn run_lifted(
                 },
                 e => format!("{e} at {at:#010x}"),
             };
-            Stopped(format!("{what}, in row {}", rows.name(m.row)))
+            let chain: Vec<String> = calls.iter().rev().take(8).map(|(f, c)| format!("{f:#x} from {c:#x}")).collect();
+            Stopped(format!(
+                "{what}, in row {}; regs eax..edi {:x?}; calls (innermost first) [{}]",
+                rows.name(m.row),
+                regs_now,
+                chain.join(", ")
+            ))
         })?;
+        match flow {
+            Flow::Call { target, continuation } => calls.push((target, continuation)),
+            Flow::Return { .. } => {
+                calls.pop();
+            }
+            _ => {}
+        }
         match flow {
             Flow::Call { target, continuation } if depth == 0 && Rows::presentation(target) && users == 0 => {
                 // Not called with no local user: back to the body.
