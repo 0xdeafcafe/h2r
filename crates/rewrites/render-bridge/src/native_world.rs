@@ -107,7 +107,9 @@ pub(crate) fn begin_frame() {
 /// consumer in a BSP. They share the activation's single pending load.
 /// The map load starts it too (`crate::map_load`).
 pub fn load_active_bsp(mem: &dyn GuestMemory) {
-    if !BSP_LOAD_PENDING.load(Ordering::Acquire) {
+    // An activation's loading frames wait for its start, which loads the
+    // map's sets once (`native_map_work::activating`).
+    if !BSP_LOAD_PENDING.load(Ordering::Acquire) || native_map_work::activating() {
         return;
     }
     let Ok(bsp) = mem.u32(ACTIVE_BSP) else {
