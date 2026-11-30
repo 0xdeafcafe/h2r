@@ -212,18 +212,18 @@ fn another_clump_of_the_side_holding_the_object_holds_the_prop() {
     let (c0, c1) = (w.clump(3, 0, 0), w.clump(3, 0, 0));
     let (p0, p1) = (w.prop(5), w.prop(5));
     w.ai.clumps.get_mut(Handle::from_raw(c1)).expect("live").set_first_prop(p1);
-    assert!(!with_cx!(w, cx, f26b900(&mut cx, p0, 3, c0)));
+    assert!(!with_cx!(w, cx, f26b900(&mut cx, p0, 3, c0).await));
     w.reference(p1, 9, 1);
-    assert!(with_cx!(w, cx, f26b900(&mut cx, p0, 3, c0)));
+    assert!(with_cx!(w, cx, f26b900(&mut cx, p0, 3, c0).await));
     // The clump's own props do not count, nor do those of a clump of the other side (mode 3: team 1).
-    assert!(!with_cx!(w, cx, f26b900(&mut cx, p0, 3, c1)));
+    assert!(!with_cx!(w, cx, f26b900(&mut cx, p0, 3, c1).await));
     w.ai.clumps.get_mut(Handle::from_raw(c1)).expect("live").set_team(1);
-    assert!(!with_cx!(w, cx, f26b900(&mut cx, p0, 3, c0)));
+    assert!(!with_cx!(w, cx, f26b900(&mut cx, p0, 3, c0).await));
     // `26ba40`: no clump takes it, one that finds it held does not.
-    assert!(with_cx!(w, cx, f26ba40(&mut cx, NONE, 3, p0)));
-    assert!(with_cx!(w, cx, f26ba40(&mut cx, c0, 3, p0)));
+    assert!(with_cx!(w, cx, f26ba40(&mut cx, NONE, 3, p0).await));
+    assert!(with_cx!(w, cx, f26ba40(&mut cx, c0, 3, p0).await));
     w.ai.clumps.get_mut(Handle::from_raw(c1)).expect("live").set_team(3);
-    assert!(!with_cx!(w, cx, f26ba40(&mut cx, c0, 3, p0)));
+    assert!(!with_cx!(w, cx, f26ba40(&mut cx, c0, 3, p0).await));
 }
 
 #[test]
@@ -233,25 +233,25 @@ fn a_clump_off_the_side_takes_what_is_not_held_and_one_on_it_asks_its_actors() {
     let c0 = w.clump(3, 0, 0);
     let p = w.prop(o);
     // Mode 3: a team that is not 1 is not the side.
-    assert!(with_cx!(w, cx, f26ba60(&mut cx, p, 3, c0)));
-    assert!(!with_cx!(w, cx, f26ba60(&mut cx, p, 3, NONE)));
+    assert!(with_cx!(w, cx, f26ba60(&mut cx, p, 3, c0).await));
+    assert!(!with_cx!(w, cx, f26ba60(&mut cx, p, 3, NONE).await));
     w.body(o, 0x10a, &[4]);
-    assert!(!with_cx!(w, cx, f26ba60(&mut cx, p, 3, c0)));
+    assert!(!with_cx!(w, cx, f26ba60(&mut cx, p, 3, c0).await));
     w.body(o, 0x10a, &[0]);
     // Team 1 is the side: the players are quiet, so the clump's actors decide.
     w.ai.clumps.get_mut(Handle::from_raw(c0)).expect("live").set_team(1);
-    assert!(with_cx!(w, cx, f26ba60(&mut cx, p, 3, c0)));
+    assert!(with_cx!(w, cx, f26ba60(&mut cx, p, 3, c0).await));
     let r = w.reference(p, 9, 1);
     let a = w.ai.actors.alloc(Actor::default()).expect("room");
     let rec = w.ai.actors.get_mut(a).expect("live");
     rec.set_next_in_clump(NONE);
     rec.set_o338(r);
     w.ai.clumps.get_mut(Handle::from_raw(c0)).expect("live").set_first_actor(a.raw());
-    assert!(!with_cx!(w, cx, f26ba60(&mut cx, p, 3, c0)));
+    assert!(!with_cx!(w, cx, f26ba60(&mut cx, p, 3, c0).await));
     w.ai.prop_refs.get_mut(Handle::from_raw(r)).expect("live").set_o24(3);
-    assert!(with_cx!(w, cx, f26ba60(&mut cx, p, 3, c0)));
+    assert!(with_cx!(w, cx, f26ba60(&mut cx, p, 3, c0).await));
     w.ai.props.get_mut(Handle::from_raw(p)).expect("live").set_o34(1);
-    assert!(!with_cx!(w, cx, f26ba60(&mut cx, p, 3, c0)));
+    assert!(!with_cx!(w, cx, f26ba60(&mut cx, p, 3, c0).await));
 }
 
 #[test]
@@ -260,13 +260,13 @@ fn the_density_of_a_side_is_a_fifth_or_four_fifths_of_its_words() {
     let c = w.clump(3, 20, 2);
     w.clump(3, 0, 0);
     w.clump(1, 100, 0);
-    assert_eq!(with_cx!(w, cx, f26bc60(&mut cx, c)), 1);
+    assert_eq!(with_cx!(w, cx, f26bc60(&mut cx, c).await), 1);
     w.ai.clumps.get_mut(Handle::from_raw(c)).expect("live").set_o10(10);
-    assert_eq!(with_cx!(w, cx, f26bc60(&mut cx, c)), 0);
+    assert_eq!(with_cx!(w, cx, f26bc60(&mut cx, c).await), 0);
     w.ai.clumps.get_mut(Handle::from_raw(c)).expect("live").set_o10(1);
-    assert_eq!(with_cx!(w, cx, f26bc60(&mut cx, c)), 2);
+    assert_eq!(with_cx!(w, cx, f26bc60(&mut cx, c).await), 2);
     w.ai.globals.set_enabled(0);
-    assert_eq!(with_cx!(w, cx, f26bc60(&mut cx, c)), 2);
+    assert_eq!(with_cx!(w, cx, f26bc60(&mut cx, c).await), 2);
 }
 
 #[test]
@@ -338,14 +338,14 @@ fn the_object_queries_read_the_body_of_the_root() {
 fn a_biped_without_a_cluster_gives_its_own_point() {
     let mut w = World::new();
     let biped = w.object(0);
-    let (word, out) = with_cx!(w, cx, f26bfa0(&mut cx, biped, [1, 2, 3, 0xabcd_0000]));
+    let (word, out) = with_cx!(w, cx, f26bfa0(&mut cx, biped, [1, 2, 3, 0xabcd_0000]).await);
     assert_eq!(word, NONE);
     assert_eq!(out, [0, 0, 0, 0xabcd_ffff]);
     let (addr, args) = &w.probe.calls[0];
     assert_eq!((*addr, args.eax()), (0xdfdb0, biped));
     // A vehicle goes to `f1070`; the probe leaves the cluster none.
     let vehicle = w.object(1);
-    let (word, _) = with_cx!(w, cx, f26bfa0(&mut cx, vehicle, [1, 2, 3, 4]));
+    let (word, _) = with_cx!(w, cx, f26bfa0(&mut cx, vehicle, [1, 2, 3, 4]).await);
     assert_eq!(word, NONE);
     assert_eq!(w.probe.calls[1].0, 0xf1070);
 }
@@ -354,7 +354,7 @@ fn a_biped_without_a_cluster_gives_its_own_point() {
 fn another_kind_without_a_pathfinding_element_has_no_place() {
     let mut w = World::new();
     let object = w.object(6);
-    let (word, out) = with_cx!(w, cx, f26bfa0(&mut cx, object, [1, 2, 3, 4]));
+    let (word, out) = with_cx!(w, cx, f26bfa0(&mut cx, object, [1, 2, 3, 4]).await);
     assert_eq!((word, out), (NONE, [1, 2, 3, 4]));
     assert!(w.probe.calls.is_empty());
     // With one, the cast is made from the object's position.
@@ -362,7 +362,7 @@ fn another_kind_without_a_pathfinding_element_has_no_place() {
     w.probe.write_mem(0x9000 + 0xc4, &1u32.to_le_bytes());
     w.probe.write_mem(0x9000 + 0xc8, &1u32.to_le_bytes());
     w.body(object, 0x30, &7u32.to_le_bytes());
-    let (_, _) = with_cx!(w, cx, f26bfa0(&mut cx, object, [1, 2, 3, 4]));
+    let (_, _) = with_cx!(w, cx, f26bfa0(&mut cx, object, [1, 2, 3, 4]).await);
     let (addr, args) = &w.probe.calls[0];
     assert_eq!(*addr, 0x26d100);
     assert_eq!(args.mem[1].as_ref().map(|m| m.words.clone()), Some(vec![7, 0, 0]));
