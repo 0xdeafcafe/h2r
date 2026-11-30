@@ -56,7 +56,7 @@ pub mod test_maps_recipes;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use timeline::host_clock::Instant;
 
 use anyhow::{Context, Result, bail};
 use runtime::Event;
@@ -205,7 +205,7 @@ pub fn run_theater(
     opts: &RunOpts,
     mut host: Host,
     replay: theater::Replay,
-    child_started: std::time::Instant,
+    child_started: Instant,
 ) -> Result<RunReport> {
     let start = film::file::game_start_of(&replay.path)?.context(theater::NO_GAME_START)?;
     anyhow::ensure!(host.level.is_none(), "a film plays the level its options name");
@@ -274,10 +274,10 @@ fn run_configured(
     mut host: Host,
     (live, publisher): (&LiveConfig, Option<HostPublisher>),
     sim: Option<(sim_glue::Sim, Option<telemetry::TelemetryConfig>)>,
-    replay: Option<(theater::Replay, std::time::Instant)>,
+    replay: Option<(theater::Replay, Instant)>,
 ) -> Result<RunReport> {
     register_image_entries();
-    let boot_started = std::time::Instant::now();
+    let boot_started = Instant::now();
     let (replay, child_started) = match replay {
         Some((replay, start)) => (Some(replay), Some(start)),
         None => (None, None),

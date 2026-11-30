@@ -222,7 +222,7 @@ fn child_with_start(
 ) -> Result<()> {
     #[cfg(feature = "desktop")]
     let media_options = opts.clone();
-    let child_started = std::time::Instant::now();
+    let child_started = timeline::host_clock::Instant::now();
     let header = film::file::header_of(&opts.film)?;
     let xbe = boot::read_xbe(&opts.disc)?;
     let xbe_sha256 = film::xbe_digest(&xbe);
