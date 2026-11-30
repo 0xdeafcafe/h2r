@@ -45,14 +45,15 @@ ATLAS = {"shell": 2048, "furn": 2048, "case": 1024, "art": 1024}
 TV_ATLAS = {"shell": 1024, "furn": 1024, "case": 256, "art": 256}
 
 # The room's own light (docs/apps/h2-web/web-room.md, "The light"): colour, then
-# watts. The table lamp is the key, a second shaded lamp behind the viewer
-# fills, and the dusk in the window only rims the left of the room.
+# watts. The table lamp is the key and pools around itself; a second shaded
+# lamp behind the viewer only lifts the dark, and the dusk in the window only
+# rims the left of the room, so the TV's and the PC's screens draw the eye.
 LIGHT = {
     "lamp": ((1.0, 0.52, 0.22), 110.0),
-    "fill": ((1.0, 0.6, 0.32), 22.0),
-    "window": ((0.36, 0.44, 1.0), 4.0),
+    "fill": ((1.0, 0.6, 0.32), 8.0),
+    "window": ((0.36, 0.44, 1.0), 1.6),
     "shade": 5.0,
-    "sky": 1.6,
+    "sky": 0.8,
     "fstop": 1.6,
     # The display look; web/src/halo2/roomGrade.ts repeats it from room_look.py's table.
     "look": "AgX - Punchy",
@@ -296,6 +297,7 @@ def materials():
     add("glass_dark", (0.015, 0.02, 0.025), rough=0.08, finish="gloss")
     add("tube", (0.012, 0.014, 0.013), rough=0.15)
     speckle(add("cloth", (0.3, 0.16, 0.065), rough=1.0), 400.0, 0.4)
+    speckle(add("cloth_office", (0.15, 0.16, 0.2), rough=1.0), 500.0, 0.35)
     speckle(add("cushion_red", (0.4, 0.09, 0.05), rough=1.0), 300.0, 0.4)
     speckle(add("cushion_ochre", (0.52, 0.32, 0.08), rough=1.0), 300.0, 0.4)
     add("ceramic", (0.08, 0.24, 0.22), rough=0.2, finish="gloss")
@@ -310,6 +312,8 @@ def materials():
     add("case_blue", (0.04, 0.09, 0.3), rough=0.4, finish="satin")
     add("case_white", (0.7, 0.7, 0.68), rough=0.5, finish="satin")
     add("paper", (0.82, 0.8, 0.72), rough=0.8)
+    add("tissue", (0.86, 0.86, 0.84), rough=0.95)
+    add("tissue_box", (0.08, 0.22, 0.32), rough=0.45, finish="satin")
     add("jack_yellow", (0.8, 0.6, 0.02), rough=0.4)
     add("jack_red", (0.6, 0.03, 0.02), rough=0.4)
     add("frame_black", (0.02, 0.018, 0.016), rough=0.5, finish="satin")
@@ -468,7 +472,12 @@ def lamp_and_table(M):
 
 
 def armchair(M):
-    g = k.group("chair", (2.0, 0, 1.8), 3.75)
+    """The armchair in the corner right of the bench, its back to the lamp's
+    table and turned to face across the room toward the rug, with a little
+    side table at its left shoulder, between the bench and the lamp, and a
+    box of tissues on that. Both stand where the title view's right edge
+    still takes them in."""
+    g = k.group("chair", (1.72, 0, 1.12), -0.85)
     parts = [k.box("chair_seat", (0.62, 0.2, 0.62), (0, 0.33, 0.02), M["cloth"], bevel=0.05, segs=3, parent=g),
              k.box("chair_base", (0.78, 0.2, 0.74), (0, 0.19, -0.02), M["cloth"], bevel=0.03, parent=g),
              k.box("chair_back", (0.78, 0.62, 0.2), (0, 0.55, -0.32), M["cloth"], bevel=0.07, segs=3, parent=g)]
@@ -477,6 +486,57 @@ def armchair(M):
         for z in (-0.3, 0.28):
             parts.append(k.cylinder("chair_leg", 0.025, 0.1, (s * 0.33, 0.05, z), M["walnut_dark"], segs=12, radius2=0.018, parent=g))
     tagged(parts, "furn", 0.5)
+    # The side table: a round walnut top on a turned stem and a disc foot.
+    t = k.group("tissue_table", (1.53, 0, 0.35), 0.4)
+    top = 0.5
+    tagged([k.cylinder("tissue_table_top", 0.15, 0.022, (0, top - 0.011, 0), M["walnut"], segs=32, parent=t),
+            k.lathe("tissue_table_stem", [(0.0, 0.03), (0.03, 0.03), (0.022, 0.1), (0.016, 0.3), (0.026, 0.42), (0.02, top - 0.022), (0.0, top - 0.022)], (0, 0, 0), M["walnut_dark"], segs=16, parent=t),
+            k.cylinder("tissue_table_foot", 0.11, 0.03, (0, 0.015, 0), M["walnut_dark"], segs=32, radius2=0.1, parent=t)], "furn", 1.0)
+    # The tissues: a box with an oval slot, one sheet standing out of it.
+    b = k.group("tissues", (0.01, top, 0.02), -0.5, parent=t)
+    BW, BH, BD = 0.23, 0.085, 0.12
+    tagged([k.box("tissue_box", (BW, BH, BD), (0, BH / 2, 0), M["tissue_box"], bevel=0.004, parent=b),
+            k.sphere("tissue_slot", 0.05, (0, BH, 0), M["paper"], scale=(1.0, 0.04, 0.32), segs=16, parent=b)], "furn", 1.2)
+    # The sheet: two creased peaks, pinched in the slot and flared above it.
+    for x, height, radius, lean, turn in ((-0.012, 0.075, 0.042, 0.18, 0.3), (0.018, 0.055, 0.034, -0.32, -0.5)):
+        sheet = k.cylinder("tissue", radius, height, (x, BH + height / 2 - 0.006, 0), M["tissue"], segs=9, radius2=0.008, parent=b)
+        sheet.scale = (1.0, 0.45, 1.0)  # flattened front to back (Blender's Y is the page's depth)
+        sheet.rotation_euler = (0.1, lean, turn)
+        tag(sheet, "furn", 1.2)
+
+
+def desk_chair(M, pc):
+    """A late-nineties office chair at the PC's desk, swung a little out from
+    it toward the room: five-star base on casters, a gas lift, a padded
+    seat and back in charcoal-blue cloth, and T-shaped arms. Its back stays
+    below the monitor's glass in the room's views and out of the camera's way
+    when it goes in close to the PC (room.ts, `closeUp`)."""
+    g = k.group("desk_chair", (-0.28, 0, 0.68), math.pi - 0.5, parent=pc)
+    parts = []
+    for i in range(5):  # the star and its casters
+        a = i * 2 * math.pi / 5 + 0.3
+        parts.append(k.box("chair_star", (0.04, 0.03, 0.27), (math.sin(a) * 0.15, 0.075, math.cos(a) * 0.15), M["plastic_dark"], turn=a, bevel=0.008, parent=g))
+        tip = (math.sin(a) * 0.28, 0, math.cos(a) * 0.28)
+        parts.append(k.box("chair_fork", (0.03, 0.035, 0.04), (tip[0], 0.058, tip[2]), M["plastic_dark"], turn=a, bevel=0.006, parent=g))
+        parts.append(k.cylinder("chair_caster", 0.022, 0.026, (tip[0], 0.022, tip[2]), M["grille"], axis="x", segs=12, turn=a, parent=g))
+    parts += [k.cylinder("chair_hub", 0.04, 0.05, (0, 0.08, 0), M["plastic_dark"], segs=20, parent=g),
+              k.cylinder("chair_shroud", 0.03, 0.17, (0, 0.18, 0), M["plastic_dark"], segs=16, radius2=0.026, parent=g),
+              k.cylinder("chair_lift", 0.018, 0.14, (0, 0.33, 0), M["chrome"], segs=16, parent=g),
+              k.box("chair_mech", (0.2, 0.04, 0.22), (0, 0.405, 0.0), M["plastic_dark"], bevel=0.006, parent=g),
+              k.box("chair_pan", (0.46, 0.02, 0.44), (0, 0.435, 0.01), M["plastic_dark"], bevel=0.008, parent=g),
+              k.box("chair_cushion", (0.46, 0.065, 0.44), (0, 0.474, 0.015), M["cloth_office"], bevel=0.028, segs=3, parent=g)]
+    # The back on its spine: a bar up from behind the seat, the pad leaning back a touch.
+    spine = k.box("chair_spine", (0.06, 0.03, 0.2), (0, 0.42, -0.18), M["plastic_dark"], bevel=0.006, parent=g)
+    rise = k.box("chair_rise", (0.06, 0.26, 0.025), (0, 0.55, -0.27), M["plastic_dark"], bevel=0.006, parent=g)
+    rise.rotation_euler = (-0.1, 0, 0)
+    back = k.box("chair_back", (0.42, 0.3, 0.07), (0, 0.71, -0.255), M["cloth_office"], bevel=0.03, segs=3, parent=g)
+    back.rotation_euler = (-0.12, 0, 0)
+    parts += [spine, rise, back]
+    for s in (-1, 1):  # the arms
+        parts += [k.box("chair_arm_post", (0.025, 0.2, 0.05), (s * 0.255, 0.53, -0.02), M["plastic_dark"], bevel=0.005, parent=g),
+                  k.box("chair_arm_bar", (0.025, 0.02, 0.14), (s * 0.255, 0.44, -0.02), M["plastic_dark"], parent=g),
+                  k.box("chair_arm_pad", (0.06, 0.03, 0.24), (s * 0.255, 0.645, 0.0), M["plastic_dark"], bevel=0.01, parent=g)]
+    tagged(parts, "furn", 0.8)
 
 
 def plant(M):
@@ -499,7 +559,8 @@ def plant(M):
 
 def computer(M):
     """A late-nineties beige PC on a desk between the plant and the bench: the
-    tower, a 15-inch monitor gone to sleep, a keyboard, a mouse and a mug.
+    tower, a 15-inch monitor gone to sleep, a keyboard, a mouse, a mug and
+    the office chair (`desk_chair`).
     The page's sound gives it its fans and its disk (web/src/halo2/crtAudio.ts).
     Returns the monitor's glass (`pc_screen`, which the page draws on; its
     middle, size and facing are `pc` in roomLayout.json) and the click target."""
@@ -557,6 +618,7 @@ def computer(M):
         k.cylinder("hit_pc_foot", 0.125, 0.018, (0, 0.009, 0.02), hit, segs=32, parent=m),
         k.box("hit_pc_keyboard", (0.44, 0.022, 0.155), (0.12, DH + 0.011, 0.19), hit, turn=0.12, bevel=0.004, parent=g),
         k.box("hit_pc_keys", (0.41, 0.006, 0.12), (0.12, DH + 0.025, 0.188), hit, turn=0.12, parent=g)])
+    desk_chair(M, g)
     check_pc(glass, (sw, sh), 0.1 + 0.22)
     return glass, hull
 

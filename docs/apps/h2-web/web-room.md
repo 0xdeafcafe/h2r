@@ -155,9 +155,11 @@ PC monitor's glass (`pc`), the camera views and the lightmap's scales.
 | The walnut bench: a DVD player and tapes in its open bay, slatted doors on the other | `bench` |
 | The CRT, charcoal with a grey shell | `television` |
 | The side table, its lamp and three books | `lamp_and_table` |
-| The armchair, and two floor cushions on the rug | `armchair`, `cushions` |
+| The armchair in the corner right of the bench, its back to the lamp's table and turned to face across the room toward the rug; a small walnut side table at its left shoulder, between the bench and the lamp, with a box of tissues, one sheet standing out of it | `armchair` |
+| Two floor cushions on the rug | `cushions` |
 | The plant in the corner | `plant` |
 | A late-1990s beige PC on a desk between the plant and the bench: tower, monitor, keyboard, mouse, mug; the monitor's glass is `pc_screen` ("The PC's screen") | `computer` |
+| The PC's office chair, swung out from the desk's left end toward the room: five-star base on casters, gas lift, padded seat and back in charcoal-blue cloth, T-shaped arms. Its back stays below the monitor in the room's views and out of the PC close-up's frame (`closeUp` in `room.ts`) | `desk_chair` |
 | The shelf of games and a speaker; three games and the open Halo 2 case by the console; a controller's lead, clearing the bench | `shelf`, `cases`, `lead` |
 | The GitHub print and the plaque over the bench; the click targets | `room_art.py` ("The wall art") |
 
@@ -185,15 +187,18 @@ differ. The TV's glass faces `tv.turn` the same way; its middle is
 ## The light
 
 `LIGHT` in `room.py` holds the room's own light, and it is warm on purpose:
-the lamp does the work and the corners fall away to dark.
+the lamp does the work and pools warmly around itself, the fill and the
+dusk only lift the dark, and the corners fall away to it, so the TV's and
+the PC's screens draw the eye.
 
 | Light | Where | Colour (linear RGB) | Power |
 |---|---|---|---|
 | `lamp` | the table lamp right of the bench, a point at its bulb (`lamp.at` and `lamp.bulb` in `roomLayout.json`) | 1.0, 0.52, 0.22 | 110 W |
-| `fill` | a shaded lamp behind the viewer, an 0.8 m panel aimed at the bench | 1.0, 0.6, 0.32 | 22 W |
-| `window` | the dusk through the window on the left | 0.36, 0.44, 1.0 | 4 W |
+| `fill` | a shaded lamp behind the viewer, an 0.8 m panel aimed at the bench | 1.0, 0.6, 0.32 | 8 W |
+| `window` | the dusk through the window on the left | 0.36, 0.44, 1.0 | 1.6 W |
 
-The lampshade and the sky in the window glow too (`shade`, `sky`). The TV's
+The lampshade and the sky in the window glow too (`shade` at 5 and `sky`
+at 0.8, emission strengths). The TV's
 picture is a small light beside these: `lightmap.tvBoost` scales it, and
 `STYLE.light` in `dashboard.ts` gives its colour by phase, a yellow-green.
 
@@ -243,7 +248,7 @@ in `roomLayout.json` (`art`), and bakes them into the `art` atlas.
 | Piece | Drawn from | A click opens |
 |---|---|---|
 | A black-framed print of the GitHub mark, black on white | the mark's outline in `MARK`, filled and rasterised by the script | `https://github.com/0xdeafcafe/h2r` |
-| A whitewashed plaque of three boards, in script: "Live · Laugh · Langswitch" over "slide your own disc in, we'll do the rest" (`PLAQUE`) | Great Vibes (`web/scripts/halo2/fonts/`, SIL Open Font License 1.1), set by Blender and rasterised into the plaque's picture | `https://en.wikipedia.org/wiki/Cain_and_Abel_(software)` |
+| A whitewashed plaque of three boards, in script: "Live · Laugh · Lagswitch" over "slide your own disc in, we'll do the rest" (`PLAQUE`) | Great Vibes (`web/scripts/halo2/fonts/`, SIL Open Font License 1.1), set by Blender and rasterised into the plaque's picture | `https://en.wikipedia.org/wiki/Cain_and_Abel_(software)` |
 
 Both are pictures on a flat sheet, so no glyph outline ships in the room's
 mesh. The poster left of the TV is a link too: `room_art.py` gives it a
@@ -291,56 +296,8 @@ and `--flip` choose instead. Given `--title`, `--author`, `--licence` and
 
 ## The cover
 
-`room_cover.py` draws the front of the Halo 2 game case: the case's green
-band, a ringed planet against a dusk of blue and amber, and the words
-HALO 2 in letters built from the strokes in `GLYPHS`. `PALETTE` holds its
-colours. It loads no file: no scan of the game's box, no font, no picture
-of the game or its characters. `room.py` bakes it into the `case` atlas and
-writes it as `cover.webp`, which the dashboard's picture orb shows.
-`room.py --cover-only` writes `cover.webp` alone.
-
-The owner can put a picture of their own on the case instead:
-
-```sh
-cd web && bun run room:cover PICTURE
-```
-
-`room.py --cover PICTURE` (`own_cover`) reads any picture Blender reads,
-scales it to cover 540 by 760 and crops it about its middle. That picture is
-baked onto the case and written as `cover.webp`, so the dashboard's orb
-shows it too. `room:cover` runs the whole rebuild with it ("Rebuilding the
-room"). The repository holds no picture for this and downloads none; the
-picture is the owner's to supply and to have the right to publish. The cover
-the site ships is such a picture, the game's box art, and it is what the
-disc's face and the orb carry (THIRD_PARTIES.md).
-
-The game disc's printed face is the same cover: `room.ts` (`coverTheDisc`)
-centre-crops the square of its middle onto the disc's circle and lays it
-over a little of its own light, so it reads in the dim room and leaned in
-close. The drawn print (`discLabel`) shows until it loads.
-
-The case stands open: `room.py` (`cases`) hinges its lid on the spine, the
-case's upright left edge, and swings it 165 degrees about that edge, a
-little toward the viewer, with the tray the DVD sits on inside. Open, the
-lid shows its inside, so the cover's picture is on that face, turned to
-read the right way up from the room: its left edge at the lid's free edge,
-its top up. The disc rests
-visible in it (`case.disc` in `roomLayout.json` says where; `room.ts`
-`stepTray` stands it in the case's own lean) rather than vanishing, flying
-from there to the tray when the console asks for a disc.
-
-The framed poster left of the TV takes a picture the same way:
-
-```sh
-cd web && bun run room:poster PICTURE
-```
-
-`room.py --poster PICTURE` (`own_picture`, which `own_cover` also uses)
-scales it to cover 512 by 720, crops it about its middle and bakes it into
-the poster's frame in place of our drawing; the "H2R" under our drawing is
-left off. To set both in one rebuild, pass both flags:
-`bun scripts/halo2/room-build.mjs --cover A --poster B` in `web/`. Each run starts from the
-drawn defaults, so a run with only one flag puts the other back.
+The game case's cover and the framed poster, drawn or the owner's own, are
+[web-room-cover.md](web-room-cover.md).
 
 ## The picture
 
@@ -621,5 +578,6 @@ is [`THIRD_PARTIES.md`](../../../THIRD_PARTIES.md).
 ## Related
 
 - [web-play.md](web-play.md): the page, its screens and the deploy.
+- [web-room-cover.md](web-room-cover.md): the game case's cover and the poster, drawn or the owner's own.
 - [web-scene.md](../play-web/web-scene.md): the game's own menu scene, drawn after the boot load.
 - [notes/2026-11-29-web-room-concept.md](notes/2026-11-29-web-room-concept.md): the path-traced concept beside the built room, and what was changed to match its feel.
