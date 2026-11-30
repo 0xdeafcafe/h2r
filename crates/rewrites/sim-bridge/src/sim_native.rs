@@ -269,7 +269,7 @@ fn run_pose(
     }
     let mem = ctx.memory();
     let stack = stack_words(|at| mem.u32(at).ok(), cpu.esp);
-    segment_declined(body.point.name, cpu, pc, stack)
+    segment_declined(body.point.name, cpu, &mem, pc, body.point.base, None, stack)
 }
 
 /// The four words at `esp`, as a declined segment's panic prints them.
@@ -288,16 +288,46 @@ pub(crate) fn stack_words(read: impl Fn(u32) -> Option<u32>, esp: u32) -> [Optio
 /// frame: the caller's saved `edi` and `esi`, the return address, then the
 /// key (clip index in the high word, inherited graph in the low); `edx` is
 /// the graph. They are not the entry's registers.
-fn segment_declined(name: &str, cpu: &CpuAbi, pc: u32, stack: [Option<u32>; 4]) -> ! {
+fn segment_declined(
+    name: &str,
+    cpu: &mut CpuAbi,
+    g: &Guest,
+    pc: u32,
+    entry: u32,
+    end: Option<u32>,
+    stack: [Option<u32>; 4],
+) -> Result<TransferAbi, GuestFault> {
     let words = stack.map(|w| w.map_or("?".to_owned(), |w| format!("{w:#x}")));
     let from = format!("esi {:#x}, edx {:#x}, stack at esp [{}]", cpu.esi, cpu.edx, words.join(", "));
-    if !sim::supported(cpu) {
-        unimplemented!("anim {name}: float at {pc:#x} ({from})")
+    let message = if !sim::supported(cpu) {
+        format!("anim {name}: float at {pc:#x} ({from})")
+    } else {
+        match sim::take_decline() {
+            Some((at, why)) if at == pc => format!("anim {name}: fault at {pc:#x}: {why} ({from})"),
+            _ => format!("anim {name}: fault at {pc:#x}: no decline recorded ({from})"),
+        }
+    };
+    // The neutral answer exists at an entry whose `ret N` is known: the
+    // object's animation update is skipped. At a resume site the stack is
+    // the body's own frame, so there is none.
+    let cleanup = (pc == entry).then(|| entry_cleanup(g, entry, end)).flatten();
+    let Some(cleanup) = cleanup else { unimplemented!("{message}") };
+    logging::gap!((), "{message}");
+    cpu.eax = 0;
+    g.ret(cpu, cleanup)
+}
+
+/// The callee's stack cleanup: 1daea0's known `ret 4`, else the `ret N`
+/// that ends the body in the guest image.
+fn entry_cleanup(g: &Guest, entry: u32, end: Option<u32>) -> Option<u32> {
+    if entry == 0x1daea0 {
+        return Some(4);
     }
-    match sim::take_decline() {
-        Some((at, why)) if at == pc => unimplemented!("anim {name}: fault at {pc:#x}: {why} ({from})"),
-        _ => unimplemented!("anim {name}: fault at {pc:#x}: no decline recorded ({from})"),
+    let end = end?;
+    if g.u8(end.wrapping_sub(3)).ok()? == 0xc2 {
+        return Some(u32::from(g.u16(end.wrapping_sub(2)).ok()?));
     }
+    (g.u8(end.wrapping_sub(1)).ok()? == 0xc3).then_some(0)
 }
 
 /// The stream, marker and graph walk points of the animation group.
