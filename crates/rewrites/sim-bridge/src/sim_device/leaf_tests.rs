@@ -166,3 +166,33 @@ fn the_trigger_matches_the_lifted_107980() {
         check(&format!("107980 {name}"), &case, &trigger_entry_fn);
     }
 }
+
+/// Retail `107980` keeps the trigger in `ebx` across its sound start:
+/// `189060` reads the tag from `ebx` (`points::SOUND_START_ON_OBJECT`).
+/// The differential above compares only the registers the typed call sets,
+/// so it passes with `ebx` unset; this one needs no image.
+#[test]
+fn the_device_sound_start_gets_the_trigger_tag_in_ebx() {
+    use crate::lifted_diff::STACK;
+    use guest_layout::entry::testing;
+    use guest_layout::testing::FakeGuest;
+
+    const TRIGGER: u32 = 0xe123_0022;
+    let mut g = FakeGuest::new();
+    g.map(STACK - 0x3000, 0x3800);
+    for (at, bytes) in pool() {
+        g.put(at, &bytes);
+    }
+    g.put_u32(0x004e_3b44, TAG_BASE);
+    g.put_u32(TAG_BASE.wrapping_add((i32::from(TRIGGER as u16 as i16) << 4) as u32), device::GROUP_SOUND);
+    g.put_u32(0x0046_87a8, 0x0071_0001);
+    g.put_u32(0x0046_8788, 0x0071_0002);
+    let regs = Regs { eax: TRIGGER, edx: OBJECT, esp: STACK, ..Default::default() };
+    let run = testing::run(&trigger_entry_fn, g, regs, |_, _| Regs { eax: 0x7878_7878, ..Default::default() });
+    run.result.clone().expect("the trigger entry returns");
+    let [call] = run.calls.as_slice() else { panic!("one callout, got {:?}", run.calls) };
+    assert_eq!(call.target, SOUND_ON_OBJECT);
+    assert_eq!(call.ebx, Some(TRIGGER), "the tag is passed in ebx");
+    assert_eq!(call.edx, Some(OBJECT));
+    assert_eq!(call.args, vec![OBJECT, u32::MAX, 1.0f32.to_bits()]);
+}
