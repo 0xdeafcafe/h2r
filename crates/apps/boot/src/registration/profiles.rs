@@ -487,6 +487,34 @@ impl Case {
         }
     }
 
+    /// The boot that recorded `inputs`: what the game had, nothing else
+    /// (the lift's `window` profile has every Live and co-op feature a
+    /// signed-in game might add, which a played game without them lacks).
+    pub fn from_inputs(inputs: &crate::plan_inputs::PlanInputs) -> Case {
+        Case {
+            settings: inputs.settings,
+            #[cfg(feature = "gpu")]
+            drawing: inputs.drawing,
+            xapi: inputs.xapi,
+            vfs: inputs.vfs,
+            telemetry: inputs.telemetry,
+            level: inputs.level,
+            agent: inputs.agent,
+            lockstep: inputs.lockstep,
+            coop_probe: inputs.coop_probe,
+            // Boot arms co-op over Live only with a Live HLE, and
+            // `register_late` does it then.
+            coop_live: false,
+            theater: inputs.theater,
+            live: inputs.live,
+            takeover: inputs.takeover,
+            light: inputs.light,
+            host_lobby: false,
+            replaying: inputs.replaying,
+            ..Case::none(&inputs.switches)
+        }
+    }
+
     /// Everything a test can supply except the runs that exclude each other
     /// (lockstep, the co-op probe and the light host).
     pub fn full(switches: &str) -> Case {
@@ -552,13 +580,55 @@ pub(crate) fn registry_with_film(
     registry_over(case, profile, film, &rt)
 }
 
-/// The windowed game's registry (the `window` plan of [`profile_cases`],
-/// `H2_FEATURES` as its switches) with every feature built over `rt`: the
-/// sim rig's plan (`crate::sim_rig`, docs/runtime/sim-rig.md).
-pub(crate) fn rig_registry(rt: &Arc<runtime::Runtime>) -> hooks::Registry {
-    let (_, mut case) = profile_cases().into_iter().find(|(name, _)| *name == "window").expect("the window profile");
-    case.switches = std::env::var("H2_FEATURES").unwrap_or_default();
-    registry_over(&case, super::compiled_render_hooks(), None, rt)
+/// The registry of the game that saved a fixture: its recorded plan inputs
+/// (`crate::plan_inputs`, in the snapshot's build key) as the [`Case`] the
+/// plan tests use, with every feature built over `rt`: the sim rig's plan
+/// (`crate::sim_rig`, docs/runtime/sim-rig.md).
+pub(crate) fn rig_registry(
+    rt: &Arc<runtime::Runtime>,
+    inputs: &crate::plan_inputs::PlanInputs,
+) -> Result<hooks::Registry, String> {
+    hooks::Switches::parse(&inputs.switches)?;
+    let film = inputs.film.map(rig_film);
+    Ok(registry_over(&Case::from_inputs(inputs), super::compiled_render_hooks(), film, rt))
+}
+
+/// A recording session standing in for the saved game's: it decides the
+/// plan's film hooks (`player_features`, the Live telemetry hooks) and
+/// writes nothing before a game starts.
+fn rig_film(film: crate::plan_inputs::Film) -> Arc<crate::theater::Session> {
+    let dir = std::env::temp_dir().join(format!("h2-sim-rig-film-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("a directory for the rig's film");
+    let opts = crate::RunOpts {
+        disc: PathBuf::new(),
+        data_root: dir.clone(),
+        max_slices: 1,
+        xapi: true,
+        transfers_per_slice: 5000,
+        stopgaps: true,
+        trace: None,
+        d3d: true,
+        bink: true,
+        dsound: true,
+        movies: crate::movies_glue::Movies::Off,
+    };
+    let facts = crate::theater::Facts {
+        stamp: "sim-rig".into(),
+        title_id: 2,
+        epoch: 0,
+        light: false,
+        bots: false,
+        address: "127.0.0.1:3074".into(),
+        live_service: film.live_service,
+        telemetry_hooks: live_proto::film::TelemetryHooks::UNIFIED,
+        render_hooks: super::compiled_render_hooks(),
+        player_features: film.player_features,
+    };
+    let session = crate::theater::Session::open(Some(dir.join("rig.h2film")), None, facts, b"xbe", &opts)
+        .expect("the rig's film opens")
+        .expect("the rig's film records");
+    let _ = std::fs::remove_dir_all(&dir);
+    session
 }
 
 /// [`registry_with_film`] with its features built over `rt`.

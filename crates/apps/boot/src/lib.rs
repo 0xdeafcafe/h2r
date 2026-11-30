@@ -18,6 +18,9 @@ pub mod store_status;
 // The sim rig: game ticks in a test process on a fixture (sim_rig.rs,
 // docs/runtime/sim-rig.md).
 pub mod sim_rig;
+// What decides a boot's feature plan besides its switches, kept in a
+// snapshot's build key for the sim rig (plan_inputs.rs).
+pub mod plan_inputs;
 /// The feature registration (`game::registration`, shared with the
 /// browser's plan, `game::plan`) and, here, its checks against the lift
 /// (`src/registration/`).
@@ -958,19 +961,36 @@ fn run_configured(
     } else {
         None
     };
+    let telemetry_config = match upload {
+        Some(config) => Ok(config),
+        None if replaying => Ok(telemetry::TelemetryConfig::playback()),
+        None => telemetry::TelemetryConfig::from_live(
+            live.enabled,
+            live.accounts_path.as_deref(),
+            live.server_url.as_deref(),
+        ),
+    };
+    // What decides the plan besides the switches, for the snapshot's build
+    // key (plan_inputs.rs): read before the registrations take the values.
+    let mut plan_inputs = plan_inputs::PlanInputs {
+        settings: host.settings.is_some(),
+        xapi: bots,
+        vfs: k.vfs().is_some(),
+        telemetry: telemetry_config.as_ref().is_ok_and(|c| c.enabled),
+        level: level.is_some() || perf_from == Some(level_boot::PerfFrom::Level),
+        lockstep: lockstep_on,
+        theater: theater.is_some(),
+        live: _live.is_some(),
+        light: host_light,
+        replaying,
+        film: film.as_ref().map(|f| plan_inputs::Film { player_features: f.player_features(), live_service: live.server_url.is_some() }),
+        ..Default::default()
+    };
     let core = registration::register_core_film(
         &mut features,
         registration::CoreInputs {
             rt: &loaded.runtime,
-            telemetry: match upload {
-                Some(config) => Ok(config),
-                None if replaying => Ok(telemetry::TelemetryConfig::playback()),
-                None => telemetry::TelemetryConfig::from_live(
-                    live.enabled,
-                    live.accounts_path.as_deref(),
-                    live.server_url.as_deref(),
-                ),
-            },
+            telemetry: telemetry_config,
             vfs: k.vfs(),
             theater: theater.clone(),
             model,
@@ -1379,6 +1399,12 @@ fn run_configured(
     }
     // The lockstep harness, the agent, our cheats, the render features and
     // the probes (registration.rs, the rest of the plan's features).
+    plan_inputs.agent = !matches!(agent_source, registration::AgentSource::None);
+    plan_inputs.coop_probe = coop_probe.is_some();
+    #[cfg(feature = "gpu")]
+    {
+        plan_inputs.drawing = output_size.is_some();
+    }
     let late = registration::register_late_for_profile(
         &mut features,
         registration::LateInputs {
@@ -1452,6 +1478,7 @@ fn run_configured(
             sim: sim_mode.is_some(),
             replaying,
         });
+        plan_inputs.takeover = !headless || observer_window;
         a.configure_takeover(&mut features, !headless || observer_window, takeover.plan, takeover.accept)
             .context("installing lab takeover consent")?;
     }
@@ -1757,7 +1784,8 @@ fn run_configured(
         features.add(&camera).map_err(anyhow::Error::msg)?;
     }
     // Part of a machine snapshot's build key (snapshot_glue.rs).
-    let switch_spec = features.switches().spec();
+    plan_inputs.switches = features.switches().spec();
+    let switch_spec = plan_inputs.to_string();
     let plan = features.build(&hooks::Base).map_err(|conflicts| {
         let c: Vec<String> = conflicts.iter().map(ToString::to_string).collect();
         anyhow::anyhow!("feature plan refused: {}", c.join("; "))

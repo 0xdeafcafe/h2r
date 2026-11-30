@@ -1843,3 +1843,41 @@ fn census_of_rust_entries() {
     }
     std::fs::write(out, tsv).unwrap();
 }
+
+/// The sim rig plans what the game that saved its fixture planned: the
+/// inputs boot writes into the snapshot's build key come back as the same
+/// case, and the rig's registry holds the same features as that case's
+/// registry (docs/runtime/sim-rig.md). A game with no Live HLE arms no
+/// co-op over Live, which the lift's `window` profile does.
+#[test]
+fn the_rig_plans_from_the_games_recorded_inputs() {
+    let game = crate::plan_inputs::PlanInputs {
+        switches: "render-timing=on".into(),
+        settings: true,
+        #[cfg(feature = "gpu")]
+        drawing: true,
+        xapi: true,
+        vfs: true,
+        level: true,
+        agent: true,
+        theater: true,
+        takeover: true,
+        ..Default::default()
+    };
+    let key = format!("switches {game}; features sim-native; host guest,kernel,features");
+    let read = crate::plan_inputs::PlanInputs::from_build_key(&key).unwrap();
+    assert_eq!(read, game);
+    let case = Case::from_inputs(&read);
+    assert_eq!(case.switches, "render-timing=on");
+    assert!(case.settings && case.xapi && case.vfs && case.level && case.agent && case.theater);
+    assert!(!case.live && !case.coop_live && !case.light && !case.replaying && !case.lockstep);
+    let rt = Arc::new(runtime::Runtime::new(runtime::Guest::new(), runtime::Dispatch::default()));
+    let rig = super::profiles::rig_registry(&rt, &read).unwrap();
+    assert_eq!(on_features(rig), on_features(registry(&case)));
+    let window = super::profiles::profile_cases().into_iter().find(|(n, _)| *n == "window").unwrap().1;
+    assert_ne!(
+        on_features(registry(&window)),
+        on_features(registry(&case)),
+        "the window profile is a superset of what this game planned"
+    );
+}

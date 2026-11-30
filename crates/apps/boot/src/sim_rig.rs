@@ -349,7 +349,7 @@ pub struct Rig {
 }
 
 impl Rig {
-    /// The rig on fixture `name` with the windowed game's plan, or `None`
+    /// The rig on fixture `name` with the plan of the game that saved the fixture, or `None`
     /// when there is no XBE or no fixture (the test skips).
     pub fn find(name: &str) -> Option<Result<Rig, RigError>> {
         lifted::image::xbe_path()?;
@@ -357,9 +357,9 @@ impl Rig {
         Some(fixture.and_then(Rig::new))
     }
 
-    /// The rig over `fixture`: RAM restored, the windowed game's feature
-    /// plan (default switches, `H2_FEATURES` on top) built and installed,
-    /// every feature section loaded.
+    /// The rig over `fixture`: RAM restored, the feature plan of the game
+    /// that saved it (its recorded switches and plan inputs) built and
+    /// installed, every feature section loaded.
     pub fn new(fixture: Fixture) -> Result<Rig, RigError> {
         let image = lifted::image::Image::get().ok_or(RigError::NoXbe)?;
         let text = image
@@ -393,7 +393,12 @@ impl Rig {
         // 2. The plan, over this runtime. Each hooked address gets the
         //    interpreter as its original, and each hook's resume site a
         //    resume, as the generated module would give them.
-        let plan = crate::registration::rig_registry(&rt)
+        // The plan the fixture's game built: its recorded plan inputs, not
+        // this process's environment.
+        let inputs = crate::plan_inputs::PlanInputs::from_build_key(&fixture.header.build.switches)
+            .map_err(|e| RigError::PlanMismatch(format!("{}: {e}", fixture.path.display())))?;
+        let plan = crate::registration::rig_registry(&rt, &inputs)
+            .map_err(RigError::Plan)?
             .build(&hooks::Base)
             .map_err(|c| RigError::Plan(format!("{} conflicts: {c:?}", c.len())))?;
         rt.edit_dispatch(|d| {
