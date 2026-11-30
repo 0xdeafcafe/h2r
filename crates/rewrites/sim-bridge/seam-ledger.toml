@@ -163,14 +163,14 @@ seats = 0
 # The wave of AI lanes 2 to 20 adds the callees its ports leave for: the path build's matrix and trace helpers (fa1a0 10f9b0 141590 1420f0 142a60), a place's f1070 dfdb0 210420, coll 1fa3a0 210310, 29e050, and lanes 16, 19 and 21's (2683f0 2684f0 263d30 25ccd0 baeb0 bba80, the cache and target callees); the counts above are the tables as they stand.
 # The wave of AI lanes 2 to 20 adds the callees its ports leave for: the path build's matrix and trace helpers (fa1a0 10f9b0 141590 1420f0 142a60), a place's f1070 dfdb0 210420, coll 1fa3a0 210310, 29e050, and lanes 16, 19 and 21's (2683f0 2684f0 263d30 25ccd0 baeb0 bba80 26a860 269de0 269e60, the cache and target callees), and lanes 23 and 25's (10f5f0 10f690 20e190 296600, less 267c50, now a port); the counts above are the tables as they stand.
 [callout_rows]
-rng = 344
-objects = 403
+rng = 351
+objects = 410
 physics = 32
 anim = 0
 players = 62
 sound = 0
 effects = 3
-ai = 329
+ai = 336
 scripts = 0
 ext = 0
 lights = 2

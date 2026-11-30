@@ -279,16 +279,17 @@ fn one_position(w: &mut World) {
     w.put(0x1000 + 0x16c, 0x2000);
     w.put(0x2000 + 0x28, 1);
     w.put(0x2000 + 0x2c, 0x3000);
+    // The point's reference is none (the world's own frame), so 210850's port hands the point back as it is.
+    w.put(0x3000 + 0xc, NONE);
 }
 
 #[test]
 fn a_places_world_point_and_up_are_written() {
     let mut w = World::new();
     one_position(&mut w);
-    w.answer(0x210850, |a| {
-        a.mem[0].as_mut().expect("the block").words = vec![bits(1.0), bits(2.0), bits(3.0)];
-        Ret::none()
-    });
+    for (i, v) in [1.0f32, 2.0, 3.0].into_iter().enumerate() {
+        w.put(0x3000 + 4 * i as u32, bits(v));
+    }
     assert!(with_cx!(w, cx, f262af0(&mut cx, 0, 0x8000, 0x8100).await));
     assert_eq!([w.getf(0x8000), w.getf(0x8004), w.getf(0x8008)], [1.0, 2.0, 3.0]);
     assert_eq!([w.getf(0x8100), w.getf(0x8104), w.getf(0x8108)], fp::UP);
@@ -510,7 +511,7 @@ fn an_empty_actor_still_runs_its_prelude_and_counts() {
     let mut w = World::new();
     let a = w.actor();
     with_cx!(w, cx, f262ba0(&mut cx, a).await);
-    assert_eq!(w.calls(), vec![0x265680]);
+    assert!(w.calls().is_empty(), "265680 is a port now: no guest call");
     let act = w.ai.actors.get(a).expect("live");
     assert_eq!((act.o50(), act.o350()), (1, 1), "the floor is 1 and the count of ticks without state 6 goes up");
     // A count that is none stays none.
@@ -525,7 +526,7 @@ fn a_notice_runs_the_slot_refresh_first() {
     let a = w.actor();
     w.ai.actors.get_mut(a).expect("live").set_notice_b(1);
     with_cx!(w, cx, f262ba0(&mut cx, a).await);
-    assert_eq!(w.calls(), vec![0x265680]);
+    assert!(w.calls().is_empty(), "265680 is a port now: no guest call");
     assert_eq!(w.ai.actors.get(a).expect("live").slots_5c(), [NONE; 8]);
 }
 

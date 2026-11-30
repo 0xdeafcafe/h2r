@@ -137,6 +137,8 @@ impl World {
         a.set_character(NONE);
         a.set_team(1);
         a.set_o31c(-1);
+        a.set_command_script(NONE);
+        a.set_squad(NONE);
         h
     }
 
@@ -522,7 +524,7 @@ fn an_actor_with_no_references_runs_the_two_calls_and_leaves_its_tallies_clear()
     assert_eq!(&actor.bytes[0x324..0x328], &[0; 4]);
     assert_eq!((actor.o328(), actor.o32c()), (0, NONE));
     let calls: Vec<u32> = w.probe.calls.iter().map(|c| c.0).collect();
-    assert_eq!(calls, vec![0x266540, 0x2662f0]);
+    assert!(calls.is_empty(), "266540 and 2662f0 are ports now: no guest call");
     // Nothing to face: the lock is let go.
     assert_eq!((actor.o31c(), actor.o31e(), actor.o320()), (-1, 0, 0));
 }
@@ -539,7 +541,7 @@ fn a_hostile_reference_with_a_track_is_graded_and_counted() {
     assert_eq!(w.block16(t, 0), 4);
     // No score above zero, so no target change (`267770` is not run): the two calls only.
     let calls: Vec<u32> = w.probe.calls.iter().map(|c| c.0).collect();
-    assert_eq!(calls, vec![0xcbd50, 0xcbd50, 0x266540, 0x2662f0]);
+    assert_eq!(calls, vec![0xcbd50, 0xcbd50, 0x1a8220]);
 }
 
 #[test]

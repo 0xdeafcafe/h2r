@@ -89,6 +89,13 @@ impl World {
             nav: Nav::default(),
             host: Stub::default(),
         }
+        .with_guest_tag()
+    }
+
+    /// The tests' own character tag is in guest memory with no parent, so a walk of its chain ends.
+    fn with_guest_tag(mut self) -> Self {
+        self.guest_character(CHAR, NONE, 0);
+        self
     }
 
     fn cx(&mut self) -> AiCx<'_> {
@@ -117,6 +124,31 @@ impl World {
         self.host.write_mem(at, &[v]);
     }
 
+    /// The tag `character` in guest memory as `1e4990`'s port reads it (the tag index at `[0x4e3b44]`, 16 bytes a tag,
+    /// the definition at `+8`; the definition's parent at `+8`, block `+0x34`'s count and first element at `+0x34`, `+0x38`).
+    fn guest_character(&mut self, character: u32, parent: u32, count_34: u32) {
+        let mut index = self.get32(0x004e_3b44);
+        if index == 0 {
+            index = 0x0100_0000;
+            self.put32(0x004e_3b44, index);
+        }
+        let entry = index + ((character & 0xffff) << 4) + 8;
+        let mut def = self.get32(entry);
+        if def == 0 {
+            def = 0x0200_0000 + (character & 0xffff) * 0x100;
+            self.put32(entry, def);
+        }
+        self.put32(def + 8, parent);
+        self.put32(def + 0x34, count_34);
+        self.put32(def + 0x38, def + 0x80);
+    }
+
+    fn get32(&mut self, at: u32) -> u32 {
+        let mut b = [0u8; 4];
+        self.host.read_mem(at, &mut b);
+        u32::from_le_bytes(b)
+    }
+
     /// The tag `character` as a character with the blocks `blocks` (by count offset: element bytes), all other
     /// character blocks empty.
     fn character(&mut self, character: u32, parent: u32, blocks: &[(u32, u32, Vec<u8>)]) {
@@ -129,6 +161,7 @@ impl World {
             map.insert(*off, RawBlock { count: *count as i32, stride, data: data.clone() });
         }
         let flags = blocks.iter().find(|b| b.0 == 0x34).map(|b| le32(&b.2, 0));
+        self.guest_character(character, parent, blocks.iter().find(|b| b.0 == 0x34).map_or(0, |b| b.1));
         self.tags.l2 = std::mem::take(&mut self.tags.l2).with_char(character, CharImage { parent, blocks: map });
         // The typed view the actors' own code (`1e3b60`, `1e1a00`) reads.
         let typed = crate::tags::CharacterTag { parent, general_flags: flags, ..Default::default() };
@@ -308,7 +341,7 @@ fn a_swarm_actor_is_placed_on_its_swarm_with_the_team_of_its_kind() {
     let mut w = swarm_world();
     let h = run(f1e02f0(&mut w.cx(), NONE, CHAR, NONE, 5, 0));
     assert_ne!(h, NONE);
-    assert_eq!(w.addrs(), [0x1a80e0, 0x28e090, 0x203f60, 0x1e1150, 0x28f8d0, 0x267370]);
+    assert_eq!(w.addrs(), [0x1a80e0, 0x28e090, 0x203f60, 0x1e1150, 0x28f8d0]);
     assert_eq!(&w.call(0x28e090).args.stack[..2], &[h, 5]);
     assert_eq!(w.call(0x203f60).args.regs[Reg::Ecx as usize], h, "no squad");
     assert_eq!(w.call(0x1e1150).args.regs[Reg::Ecx as usize], 3, "the table's word for kind 3");
@@ -625,6 +658,7 @@ fn unit_world() -> (World, u32) {
     }
     w.put32(0x4e3b44, 0x7000);
     w.put32(0x7000 + 7 * 16 + 8, 0x6000);
+    w.put32(0x6000 + 8, NONE);
     w.put32(0x6000 + 0x10, 0xe0aa_0001);
     w.put32(0x6000 + 0x28, NONE);
     for at in [0x22u32, 0x24] {
