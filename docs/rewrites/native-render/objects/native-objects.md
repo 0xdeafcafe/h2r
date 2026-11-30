@@ -43,13 +43,15 @@ What the producer takes, and what it panics on:
 |---|---|---|
 | Node matrices | the body's block (`+0x116`, `+0x114` bytes) each frame (`scene_extract::layout::objects::read_nodes`); the palette rows from the same block (`palette::object_pose`). The overlay is private, so no palette is reused across frames | a dirty pose with a drawn section in the model's pose-section set (`0x000bd7b2` evaluates it at setup) refuses `Palette` |
 | Sections | one record per region's selected section (`Walk::emit`), the root's then each attachment's | |
-| Parts | each record's parts as the main view's item build makes them (`DisplaySection::parts`, `setup::record_parts`) | a record whose items do not read: `PartItems`; a part with layer 3 and no layer-3 program: `one_frame: model … opaque section … part …: no layer-3 program`; a layer with no stage: `object layer … has no one_frame stage` |
+| Parts | each record's parts as the main view's item build makes them (`DisplaySection::parts`, `setup::record_parts`) | a record whose items do not read: `PartItems`; a part with layer 3 and no layer-3 program (the material's pass did not build): `one_frame: model … opaque section … part …: no layer-3 program`; a layer with no stage: `object layer … has no one_frame stage` |
 | Topology | `ModelCoverage::triangle_lists`, every drawn part (`load_model`) | a part not drawn in the model |
 | Lighting | the record's `+0x44` after `lighting::refresh` (below) | `Refusal::Lighting(LightingRefusal)`, by source |
 
 A root object with neither the default lighting (body `+7` bit 0) nor a BSP light (`+0xd0`) takes its light from its own record's sample. Retail makes that sample in the setup: `0x0003db00` calls `0x0003dfe0` (`0x0003db98`), which paces it by the object's projected size, samples the lightmap at the object's centre (`0x000d1850`), blends or copies it to `+0x1c` and builds the light at `+0x54` from it (`0x000d4080`, `0x000d37f0`).
 
 Nothing in one_frame runs that, and the setup's records are private, so a record is never sampled (`+8` stays -1) and the setup refuses `LightingRefusal::SampleDue` with the object, record, frames and size. Every dynamic object hits it at its first frame (a machine, a weapon on the ground, a vehicle). `0x0003dfe0` and its light build have no Rust port; the object sample it calls, `0x000d1850`, is `engine::sim_lightmap::object::sample`.
+
+Every drawn part an item key can name (index below 256) is lit, with its layer passes (`native_objects_glue::has_part_index`); retail's record walk gives a section any number of parts (Delta Halo's `x05_building_debris` has parts 21 to 24 with layers 1 and 3). A pass that samples engine texture 18 or 27 (a cinematic's `texture_camera` screen in layer 3) binds the rasterizer data's default texture, as the table's cases `0x000198bf` and `0x00019ad5` do while no view is given for them (`object_program::bind_default_engine_textures`, applied by `load_model_tinted`); a requested texture camera view stays a gap of its own (`one_frame::game::texture_camera`).
 
 #### The entry state
 
