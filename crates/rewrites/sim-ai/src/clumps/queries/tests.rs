@@ -77,7 +77,7 @@ impl World {
         let h = self.ai.clumps.alloc(Clump::default()).expect("room");
         let c = self.ai.clumps.get_mut(h).expect("live");
         c.set_team(team);
-        c.set_o10(o10);
+        c.set_count(o10);
         c.set_actors(actors);
         c.set_first_prop(NONE);
         c.set_first_actor(NONE);
@@ -261,9 +261,9 @@ fn the_density_of_a_side_is_a_fifth_or_four_fifths_of_its_words() {
     w.clump(3, 0, 0);
     w.clump(1, 100, 0);
     assert_eq!(with_cx!(w, cx, f26bc60(&mut cx, c).await), 1);
-    w.ai.clumps.get_mut(Handle::from_raw(c)).expect("live").set_o10(10);
+    w.ai.clumps.get_mut(Handle::from_raw(c)).expect("live").set_count(10);
     assert_eq!(with_cx!(w, cx, f26bc60(&mut cx, c).await), 0);
-    w.ai.clumps.get_mut(Handle::from_raw(c)).expect("live").set_o10(1);
+    w.ai.clumps.get_mut(Handle::from_raw(c)).expect("live").set_count(1);
     assert_eq!(with_cx!(w, cx, f26bc60(&mut cx, c).await), 2);
     w.ai.globals.set_enabled(0);
     assert_eq!(with_cx!(w, cx, f26bc60(&mut cx, c).await), 2);

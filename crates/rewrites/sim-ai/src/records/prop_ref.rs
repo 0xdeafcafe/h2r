@@ -21,7 +21,7 @@ guest_layout::record! {
         next @ 0x2c: u32,
         /// The next prop reference to the same prop (`1c9830`), none at the end.
         next_of_prop @ 0x34: u32,
-        /// The one before it in the prop's list (`269250`), none at the head.
+        /// The one before it in the prop's list (`269250`, `26ac60`), none at the head.
         prev_of_prop @ 0x38: u32,
         /// The perception kind: an index into the static table at `0x470f18` (`1e2570`).
         o18 @ 0x18: i16,
@@ -37,7 +37,5 @@ guest_layout::record! {
         o0c @ 0xc: i16,
         /// The previous prop reference of the same actor (`26abd0`), none at the head.
         prev @ 0x30: u32,
-        /// The previous prop reference to the same prop (`26ac60`), none at the head.
-        prev_of_prop @ 0x38: u32,
     }
 }

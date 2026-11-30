@@ -299,7 +299,7 @@ fn the_clump_tallies_its_actors_by_class_and_asks_its_state() {
     {
         let cl = l2::clump_mut(&mut w.ai, c);
         cl.set_first_actor(a);
-        cl.set_o10(2);
+        cl.set_count(2);
         cl.set_o26(1);
         // Stamped more than thirty seconds before the tick (100 at 30 Hz).
         cl.set_o28(100u32.wrapping_sub(1000));

@@ -231,7 +231,7 @@ pub async fn f26bc60(cx: &mut AiCx<'_>, clump: u32) -> u32 {
     if cx.ai.globals.enabled() != 0 {
         for h in clump_handles(cx) {
             let c = l2::clump(&cx.ai, h.raw());
-            let (team, o10, actors) = (u32::from(c.team() as u16), c.o10(), c.actors());
+            let (team, o10, actors) = (u32::from(c.team() as u16), c.count(), c.actors());
             if x::game::f20f040(cx, team).await != own {
                 continue;
             }

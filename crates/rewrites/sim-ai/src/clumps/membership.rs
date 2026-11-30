@@ -151,7 +151,7 @@ async fn judge(cx: &mut AiCx<'_>, object: u32, clump: u32, prop: u32, flag: u8, 
         let at = x::obj::fb9dd0(cx, object).await;
         let (c4, c8, cc, cteam, scale) = {
             let c = l2::clump(&cx.ai, clump);
-            (c.o4(), c.o8(), c.oc(), c.team(), c.o2c())
+            { let [x, y, z] = c.centre(); (x, y, z, c.team(), c.o2c()) }
         };
         let (dx, dy, dz) = (at[0] - c4, at[1] - c8, at[2] - cc);
         let d2 = (dz * dz + dy * dy) + dx * dx;
@@ -907,7 +907,7 @@ pub async fn f26b290(cx: &mut AiCx<'_>, clump: u32) {
     }
     let (n, state) = {
         let c = l2::clump(&cx.ai, clump);
-        (c.o10(), c.o26())
+        (c.count(), c.o26())
     };
     if n > 0 {
         let n = f32::from(n);
