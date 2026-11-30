@@ -513,7 +513,7 @@ impl Dispatch {
     }
     /// Whether any generated function is registered: false on a runtime
     /// built to plan hooks (no image loaded).
-    pub(crate) fn has_generated(&self) -> bool {
+    pub(crate) fn has_any_generated(&self) -> bool {
         !self.generated.is_empty()
     }
     pub(crate) fn resolve_original(&self, addr: u32) -> Option<Handler> {

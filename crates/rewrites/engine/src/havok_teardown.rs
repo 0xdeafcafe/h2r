@@ -1135,6 +1135,7 @@ fn pressure_call(out: crate::havok_pressure::Out) -> RebuildCall {
         }
         Out::Teardown => RebuildCall::new(RebuildCallee::Teardown),
         Out::Rebuild => RebuildCall::new(RebuildCallee::Rebuild),
+        Out::Eviction(call) => panic!("havok_teardown::Rebuild: the rebuild runs the unstaged pressure check, which makes no staged eviction call ({call:?})"),
     }
 }
 

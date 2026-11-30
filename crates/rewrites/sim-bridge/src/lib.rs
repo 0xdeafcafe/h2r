@@ -82,5 +82,5 @@ pub const GUEST_CALL_GROUPS: &[&[(&str, &[u32])]] = &[
 
 pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
     ("sim_bridge::sim_effects_parts", sim_effects_parts::GUEST_CALLS),
-    ("engine::lifecycle_objects", sim_objects::table::lifecycle::GUEST_CALLS),
+    ("engine::lifecycle_objects", ::sim_objects::table::lifecycle::GUEST_CALLS),
 ];

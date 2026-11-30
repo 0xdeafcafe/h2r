@@ -442,7 +442,7 @@ impl Runtime {
     /// built only to plan hooks (`boot::registration::profiles`) has none,
     /// so a wrapper of an original has nothing to wrap there.
     pub fn has_generated(&self) -> bool {
-        self.dispatch.read().unwrap_or_else(|e| e.into_inner()).has_generated()
+        self.dispatch.read().unwrap_or_else(|e| e.into_inner()).has_any_generated()
     }
     pub fn resolve_original(&self, pc: u32) -> Option<OriginalHandler> {
         self.dispatch
