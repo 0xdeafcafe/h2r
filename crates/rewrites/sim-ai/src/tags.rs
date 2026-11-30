@@ -50,6 +50,9 @@ pub struct AiTags {
     f_d0: BTreeMap<u16, f32>,
     /// The words `265290` reads of each biped and vehicle definition.
     unit_words: BTreeMap<u16, UnitWords>,
+    /// The first byte of the first element of the block at `+0x5c` (count) and `+0x60` of each biped and vehicle
+    /// definition (`26d500` tests its bit 2); `None` when the count is not above zero.
+    dynamic_flags: BTreeMap<u16, Option<u8>>,
     /// The word at `+0xe6` of each projectile definition.
     limit_e6: BTreeMap<u16, i16>,
     /// The style tags by slot (`styl`, read at `+0x24` and `+0x32` through `272a00`).
@@ -391,6 +394,7 @@ impl AiTags {
         let mut f238 = BTreeMap::new();
         let mut f_d0 = BTreeMap::new();
         let mut unit_words = BTreeMap::new();
+        let mut dynamic_flags = BTreeMap::new();
         let mut limit_e6 = BTreeMap::new();
         let mut styles = BTreeMap::new();
         let mut datums = BTreeMap::new();
@@ -447,6 +451,8 @@ impl AiTags {
                 f238.insert(index, f32_at(&b, 0));
                 let w = bytes(src, loc.address, 0x248)?;
                 unit_words.insert(index, UnitWords { f4: f32_at(&w, 0x4), d1ec: u32_at(&w, 0x1ec), w244: i16_at(&w, 0x244), wc2: i16_at(&w, 0xc2) });
+                let first = if (u32_at(&w, 0x5c) as i32) > 0 { Some(u8_at(&bytes(src, u32_at(&w, 0x60), 1)?, 0)) } else { None };
+                dynamic_flags.insert(index, first);
             }
             if &loc.group == b"proj" {
                 let b = bytes(src, loc.address + 0xe6, 2)?;
@@ -465,6 +471,7 @@ impl AiTags {
             f238,
             f_d0,
             unit_words,
+            dynamic_flags,
             limit_e6,
             styles,
             style_palette: Some(style_palette),
@@ -717,6 +724,22 @@ impl AiTags {
             Some(w) => *w,
             None => panic!("sim-ai: AiTags::unit_definition_words (0x265290): tag {definition:#010x} is not a biped or vehicle definition"),
         }
+    }
+
+    /// The first byte of the first element of a biped or vehicle definition's block at `+0x5c`/`+0x60` (`26d500`):
+    /// `None` when the block is empty.
+    pub fn unit_definition_dynamic(&self, definition: u32) -> Option<u8> {
+        match self.dynamic_flags.get(&(definition as u16)) {
+            Some(w) => *w,
+            None => panic!("sim-ai: AiTags::unit_definition_dynamic (0x26d500): tag {definition:#010x} is not a biped or vehicle definition"),
+        }
+    }
+
+    /// A biped or vehicle definition's block at `+0x5c`, for a fixture: its first element's first byte, or none.
+    pub fn with_unit_dynamic(mut self, definition: u32, first: Option<u8>) -> Self {
+        self.dynamic_flags.insert(definition as u16, first);
+        self.datums.insert(definition as u16, definition);
+        self
     }
 
     /// A biped or vehicle definition's words, for a fixture.

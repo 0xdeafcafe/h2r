@@ -103,7 +103,7 @@ impl AiTags {
             Some(*b"styl")
         } else if self.vehicles.contains_key(&slot) {
             Some(*b"vehi")
-        } else if self.unit_words.contains_key(&slot) || self.f238.contains_key(&slot) {
+        } else if self.unit_words.contains_key(&slot) || self.f238.contains_key(&slot) || self.dynamic_flags.contains_key(&slot) {
             Some(*b"bipd")
         } else if self.limit_e6.contains_key(&slot) {
             Some(*b"proj")
@@ -204,6 +204,11 @@ impl AiTags {
             w16(&mut b, 0x244, w.w244 as u16);
             w16(&mut b, 0xc2, w.wc2 as u16);
         }
+        if let Some(Some(first)) = self.dynamic_flags.get(&slot) {
+            let element = o.block(&[*first, 0, 0, 0])?;
+            w32(&mut b, 0x5c, 1);
+            w32(&mut b, 0x60, element);
+        }
         if let Some(v) = self.vehicles.get(&slot) {
             w32(&mut b, 0x1ec, v.definition.flags);
             w16(&mut b, 0x1f0, v.definition.kind as u16);
@@ -230,6 +235,7 @@ impl AiTags {
         slots.extend(self.styles.keys());
         slots.extend(self.vehicles.keys());
         slots.extend(self.unit_words.keys());
+        slots.extend(self.dynamic_flags.keys());
         slots.extend(self.f238.keys());
         slots.extend(self.limit_e6.keys());
         slots.extend(self.flags_bc.keys());

@@ -210,7 +210,7 @@ pub async fn f25b120(cx: &mut AiCx<'_>, actor: Handle, reference: u32, flag: boo
 
 /// `26c2d0` (`eax` a prop reference): the reference's observation is taken of its prop's object.
 pub async fn f26c2d0(cx: &mut AiCx<'_>, reference: u32) {
-    call(cx, 0x26c2d0, &[(Reg::Eax, reference)], &[]).await;
+    crate::firing_positions::eval::f26c2d0(cx, reference).await;
 }
 
 /// `25c3a0` (`eax` an actor, `ecx` a prop reference, `edx` a kind): gives the reference a track.
@@ -351,7 +351,13 @@ pub async fn f26b230(cx: &mut AiCx<'_>, clump: impl Word, object: impl Word) -> 
 
 /// `26c120` (`eax` an actor): whether the actor can report a notice (`al`).
 pub async fn f26c120(cx: &mut AiCx<'_>, actor: Handle) -> bool {
-    call(cx, 0x26c120, &[(Reg::Eax, actor.raw())], &[]).await.eax as u8 != 0
+    crate::firing_positions::eval::f26c120(cx, actor).await
+}
+
+/// `26be60` (`eax` an object): whether the unit may be aimed at for a place: false when its byte `+0x3dc` is 1
+/// and the low bit of `+0x348` is set (`al`).
+pub async fn f26be60(cx: &mut AiCx<'_>, object: u32) -> bool {
+    call(cx, 0x26be60, &[(Reg::Eax, object)], &[]).await.eax as u8 != 0
 }
 
 /// `28f8d0` (`eax` an object): the upkeep of the object a swarm-less actor holds in `other` (`1e3b60`).
@@ -550,19 +556,7 @@ pub async fn f26bf10(cx: &mut AiCx<'_>, object: u32) -> bool {
 /// `26c240` (`eax` an observation block of `0x6a` bytes, read and written, `ecx` an object): the
 /// block's firing-position fields (`+0x44` to `+0x57`).
 pub async fn f26c240(cx: &mut AiCx<'_>, block: &mut [u8], object: u32) {
-    let mut words = [0u32; 27];
-    for (i, c) in block.chunks(4).enumerate() {
-        let mut w = [0u8; 4];
-        w[..c.len()].copy_from_slice(c);
-        words[i] = u32::from_le_bytes(w);
-    }
-    let mut mem = [Some(Mem::new(Slot::Reg(Reg::Eax), &words)), None];
-    call_mem(cx, 0x26c240, &[(Reg::Ecx, object)], &[], &mut mem).await;
-    let out = &mem[0].as_ref().expect("the block comes back").words;
-    for (i, c) in block.chunks_mut(4).enumerate() {
-        let n = c.len();
-        c.copy_from_slice(&out[i].to_le_bytes()[..n]);
-    }
+    crate::firing_positions::eval::f26c240(cx, block, object).await;
 }
 
 /// `26ba60` (`eax` a prop, stack 0 an actor, stack 1 a clump): whether the clump takes the prop for
@@ -595,7 +589,12 @@ pub async fn f26c180(cx: &mut AiCx<'_>, actor: Handle) {
 /// both written): the object's place for a firing position; the word is the object's cluster or none.
 /// The point is written when the object has a place.
 pub async fn f26bfa0(cx: &mut AiCx<'_>, object: u32, point: [u32; 4]) -> (u32, [u32; 4]) {
-    let mut mem = [Some(Mem::new(Slot::Stack(0), &[u32::MAX])), Some(Mem::new(Slot::Stack(1), &point))];
+    f26bfa0_with(cx, object, u32::MAX, point).await
+}
+
+/// `26bfa0` as [`f26bfa0`], the word starting as `word` (a caller whose word is its own, which the callee may leave).
+pub async fn f26bfa0_with(cx: &mut AiCx<'_>, object: u32, word: u32, point: [u32; 4]) -> (u32, [u32; 4]) {
+    let mut mem = [Some(Mem::new(Slot::Stack(0), &[word])), Some(Mem::new(Slot::Stack(1), &point))];
     call_mem(cx, 0x26bfa0, &[(Reg::Ecx, object)], &[0, 0], &mut mem).await;
     let word = mem[0].as_ref().expect("the word comes back").words[0];
     let w = &mem[1].as_ref().expect("the point comes back").words;
@@ -626,10 +625,7 @@ pub async fn f1fa7f0(cx: &mut AiCx<'_>) -> u32 {
 /// `26d0e0` (`eax` a pointer to three floats read, `edx` a pointer to a point of four words, written, stack 0
 /// the word `1fa7f0` returned): the place a position has in the structure bsp; `eax` is its cluster word.
 pub async fn f26d0e0(cx: &mut AiCx<'_>, position: [f32; 3], bsp: u32) -> (u32, [u32; 4]) {
-    let mut mem = [Some(Mem::floats(Slot::Reg(Reg::Eax), &position)), Some(Mem::new(Slot::Reg(Reg::Edx), &[0; 4]))];
-    let ret = call_mem(cx, 0x26d0e0, &[], &[bsp], &mut mem).await;
-    let w = &mem[1].as_ref().expect("the point comes back").words;
-    (ret.eax, [w[0], w[1], w[2], w[3]])
+    crate::firing_positions::eval::f26d0e0(cx, position, bsp).await
 }
 
 /// `263810` (`eax` the view of `14` words, `ecx` a point of three floats, stack 0 an actor, stack 1 a pointer to the
