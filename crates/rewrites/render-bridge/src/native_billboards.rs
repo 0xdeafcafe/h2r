@@ -21,7 +21,7 @@ use std::sync::Arc;
 use frame_scene::effect::{Billboard, BillboardPass, EffectItem, EffectMaterial};
 use guest_layout::memory::GuestMemory;
 use guest_layout::points::scene_effects::{FLARE_REFLECTION_DRAW, FLARE_REFLECTION_NEXT};
-use hooks::{Builder, Flow};
+use hooks::Builder;
 
 use crate::native_particles::HOST;
 
@@ -236,20 +236,20 @@ pub(crate) fn build(b: &mut Builder) {
         .implement(&guest_layout::points::LIGHT_VOLUME_SPRITES, "native_light_volume_sprites", sprites_call)
         .context_only().replaces_guest();
     b.raw()
-        .before(&FLARE_REFLECTION_DRAW, "native_flare_reflection", |c| {
-            let rt = Arc::clone(c.ctx.runtime());
+        .implement(&FLARE_REFLECTION_DRAW, "native_flare_reflection", |cpu, ctx, _| {
+            let rt = Arc::clone(ctx.runtime());
             {
                 let mem = rt.memory();
-                let made = reflection(&*mem, c.cpu.esp, c.cpu.ebx, c.cpu.edi).and_then(|b| push(&*mem, vec![b]));
+                let made = reflection(&*mem, cpu.esp, cpu.ebx, cpu.edi).and_then(|b| push(&*mem, vec![b]));
                 if let Err(cause) = made {
                     crate::gap::once(format_args!("flare reflection: {cause}"));
                 }
             }
             // As the guest leaves them past its state writes
             // (`0x0002f073`, `0x0002f17c`): EBP zero, ESI the device.
-            c.cpu.ebp = 0;
-            c.cpu.esi = 0;
-            Ok(Flow::Return(runtime::TransferAbi::resume(FLARE_REFLECTION_NEXT)))
+            cpu.ebp = 0;
+            cpu.esi = 0;
+            Ok(runtime::TransferAbi::resume(FLARE_REFLECTION_NEXT))
         })
         .generated_resumes(&[FLARE_REFLECTION_NEXT])
         .context_only();
