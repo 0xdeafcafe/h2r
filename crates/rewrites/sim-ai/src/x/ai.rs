@@ -1054,3 +1054,24 @@ pub async fn f26b750(cx: &mut AiCx<'_>, clump: u32, counts: &mut [f32; 13], cumu
     let _ = (cx, clump, counts);
     cumulative[5] > 0.0
 }
+
+/// `25f7b0` (stack 0 an actor, stack 1 a context, stack 2 a candidate; `ret 0xc`): the candidate's
+/// extra scoring for a context whose kind word is 5 (lane 19's window).
+pub async fn f25f7b0(cx: &mut AiCx<'_>, actor: Handle, ctx: u32, cand: u32) {
+    call(cx, 0x25f7b0, &[], &[actor.raw(), ctx, cand]).await;
+}
+
+/// The first callback table's row at `function` (`0x44ad94`: `25dd50` `25e430` `25e780` `25e800` `25eb00`
+/// `25eb70` `25ec90` `25ed60` `25edd0` `25eea0` `25f290`, lane 19's), called as `260060` calls it: stack 0 the
+/// actor, stack 1 the context (`edi`), stack 2 the flag, stack 3 the candidate (`ebx`). Lane 19's ports
+/// replace the arms of a `match` here as they land.
+pub async fn props_first_table(cx: &mut AiCx<'_>, function: u32, ctx: u32, cand: u32, actor: Handle, flag: u32) {
+    call(cx, function, &[(Reg::Edi, ctx), (Reg::Ebx, cand)], &[actor.raw(), ctx, flag, cand]).await;
+}
+
+/// `29e050` (`eax` a pointer to the point the look starts at, `ebx` an actor's word `+0x26c`, stack 0 a
+/// pointer to the position record to look at, stack 1 its second word, stack 2 a pointer to the look's
+/// result block; `ret 0xc`): whether the position is seen. Both blocks are in guest memory already.
+pub async fn f29e050(cx: &mut AiCx<'_>, start: u32, ebx: u32, position: u32, second: u32, result: u32) -> bool {
+    call(cx, 0x29e050, &[(Reg::Eax, start), (Reg::Ebx, ebx)], &[position, second, result]).await.eax as u8 != 0
+}

@@ -54,6 +54,9 @@ pub mod action;
 pub mod behaviour;
 pub mod path;
 
+// Props (lanes 19 to 21).
+pub mod props;
+
 // Lane 4 and 5.
 pub mod command_scripts;
 pub mod dialogue;
@@ -93,6 +96,7 @@ pub fn all_ports() -> Vec<(&'static str, &'static [Port])> {
         ("firing_positions", firing_positions::PORTS),
         ("firing_positions::eval", firing_positions::eval::PORTS),
         ("firing_positions::sets", firing_positions::sets::PORTS),
+        ("props::second", props::second::PORTS),
         ("path::refs", path::refs::PORTS),
         ("path::build", path::build::PORTS),
         ("path::build2", path::build2::PORTS),
@@ -135,6 +139,7 @@ pub fn all_entries() -> Vec<(&'static str, &'static [Entry])> {
         ("firing_positions", firing_positions::ENTRIES),
         ("firing_positions::eval", firing_positions::eval::ENTRIES),
         ("firing_positions::sets", firing_positions::sets::ENTRIES),
+        ("props::second", props::second::ENTRIES),
         ("path::refs", path::refs::ENTRIES),
         ("path::build", path::build::ENTRIES),
         ("path::build2", path::build2::ENTRIES),

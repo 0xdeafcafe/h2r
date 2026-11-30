@@ -30,6 +30,7 @@ mod orders;
 mod pair_timers;
 mod path;
 mod perception;
+mod props;
 mod script_commands;
 mod seed;
 mod spawn;
@@ -66,6 +67,7 @@ pub fn all_cases() -> Vec<(&'static str, Vec<Case>)> {
         ("firing_positions", firing_positions::cases()),
         ("firing_positions::eval", firing_positions_eval::cases()),
         ("firing_positions::sets", firing_sets::cases()),
+        ("props::second", props::second::cases()),
         ("path::refs", path::refs::cases()),
         ("path::build", path::build::cases()),
         ("path::build2", path::build2::cases()),
