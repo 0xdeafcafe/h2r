@@ -30,7 +30,7 @@
 use std::collections::BTreeMap;
 use std::ops::Range;
 
-use super::{Bus, MixInId, Mixer, Route, STARVE_WINDOW_MS, begin_taps, route_voice, to_side};
+use super::{Bus, MixInId, Mixer, Route, STARVE_WINDOW_MS, Tap, begin_taps, route_voice, to_side};
 use crate::dsound::{BufferId, Listener, StreamId, VoiceOutput, VoiceParams, mb_to_gain};
 use crate::route::{self, Dest};
 use crate::fx::FxState;
@@ -144,37 +144,17 @@ impl Mixer {
         !self
             .mix_ins
             .values()
-            .any(|m| tapped(m.input_bin()) || self.tap_use(m.params()) != TapUse::Not)
+            .any(|m| tapped(m.input_bin()) || tap_use(&self.taps, m.params()) != TapUse::Not)
             && self
                 .buffers
                 .values()
                 .filter(|b| b.is_playing())
-                .all(|b| self.tap_use(b.params()) != TapUse::Mixed)
+                .all(|b| tap_use(&self.taps, b.params()) != TapUse::Mixed)
             && self
                 .streams
                 .values()
                 .filter(|s| s.is_audible())
-                .all(|s| self.tap_use(s.params()) != TapUse::Mixed)
-    }
-
-    /// How `p`'s mix bins meet the tapped bins.
-    fn tap_use(&self, p: &VoiceParams) -> TapUse {
-        let Some(bins) = &p.mix_bins else {
-            return TapUse::Not;
-        };
-        let (mut tapped, mut other) = (false, false);
-        for &(bin, _) in bins {
-            match route::dest(bin) {
-                Dest::Dropped => {}
-                Dest::Send(b) if self.taps.iter().any(|t| t.bin == b) => tapped = true,
-                _ => other = true,
-            }
-        }
-        match (tapped, other) {
-            (false, _) => TapUse::Not,
-            (true, false) if p.output == VoiceOutput::Main => TapUse::Only,
-            _ => TapUse::Mixed,
-        }
+                .all(|s| tap_use(&self.taps, s.params()) != TapUse::Mixed)
     }
 
     /// The state half of [`render_split`](Self::render_split) for `frames`
@@ -216,7 +196,7 @@ impl Mixer {
             .collect();
         for id in ids {
             scratch.fill(0.0);
-            let tap_only = self.tap_use(self.buffers[&id].params()) == TapUse::Only;
+            let tap_only = tap_use(&taps, self.buffers[&id].params()) == TapUse::Only;
             let b = self.buffers.get_mut(&id).expect("listed above");
             let params = b.params().clone();
             b.set_doppler_pitch(
@@ -267,7 +247,7 @@ impl Mixer {
         let window = STARVE_WINDOW_MS * u64::from(rate) / 1000;
         for id in ids {
             scratch.fill(0.0);
-            let tap_only = self.tap_use(self.streams[&id].params()) == TapUse::Only;
+            let tap_only = tap_use(&taps, self.streams[&id].params()) == TapUse::Only;
             let s = self.streams.get_mut(&id).expect("listed above");
             if let Some(at) = s.dry_at.take() {
                 let gap = self.clock.saturating_sub(at);
@@ -339,6 +319,27 @@ impl Mixer {
         self.scratch = scratch;
         self.clock += frames as u64;
         job
+    }
+}
+
+/// How `p`'s mix bins meet `taps`. It takes the taps, not the mixer:
+/// [`Mixer::prepare_job`] holds them out of `self.taps` while it routes.
+fn tap_use(taps: &[Tap], p: &VoiceParams) -> TapUse {
+    let Some(bins) = &p.mix_bins else {
+        return TapUse::Not;
+    };
+    let (mut tapped, mut other) = (false, false);
+    for &(bin, _) in bins {
+        match route::dest(bin) {
+            Dest::Dropped => {}
+            Dest::Send(b) if taps.iter().any(|t| t.bin == b) => tapped = true,
+            _ => other = true,
+        }
+    }
+    match (tapped, other) {
+        (false, _) => TapUse::Not,
+        (true, false) if p.output == VoiceOutput::Main => TapUse::Only,
+        _ => TapUse::Mixed,
     }
 }
 
@@ -805,21 +806,22 @@ mod tests {
     #[test]
     fn a_voice_on_a_tap_and_elsewhere_keeps_a_mixer_inline() {
         let mut m = Mixer::new(RATE);
-        m.set_taps(&[0x20]);
+        // An FX send, as the voice rings tap (DSMIXBIN_FXSEND_19).
+        m.set_taps(&[0x1e]);
         assert!(m.can_defer(), "no voice, nothing to fill");
         let id = m.add_buffer(buffer(300.0));
-        m.buffer_mut(id).unwrap().set_mix_bins(Some(vec![(0x20, 0)]));
+        m.buffer_mut(id).unwrap().set_mix_bins(Some(vec![(0x1e, 0)]));
         m.buffer_mut(id).unwrap().play(true);
         assert!(m.can_defer());
         m.buffer_mut(id)
             .unwrap()
-            .set_mix_bins(Some(vec![(0x20, 0), (0, 0)]));
+            .set_mix_bins(Some(vec![(0x1e, 0), (0, 0)]));
         assert!(!m.can_defer(), "also on the speakers");
-        m.buffer_mut(id).unwrap().set_mix_bins(Some(vec![(0x20, 0)]));
+        m.buffer_mut(id).unwrap().set_mix_bins(Some(vec![(0x1e, 0)]));
         m.buffer_mut(id).unwrap().set_output(VoiceOutput::Both);
         assert!(!m.can_defer(), "also on the side output");
         m.buffer_mut(id).unwrap().set_output(VoiceOutput::Main);
-        let mut bus = MixIn::new(0x20);
+        let mut bus = MixIn::new(0x1e);
         bus.play();
         m.add_mix_in(bus);
         assert!(!m.can_defer(), "a mix-in reads the tapped bin");
