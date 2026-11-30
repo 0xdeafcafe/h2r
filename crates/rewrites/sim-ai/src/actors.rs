@@ -54,10 +54,10 @@ pub const PORTS: &[Port] = &[
 
 /// Functions of this module called from outside the AI.
 pub const ENTRIES: &[Entry] = &[
-    Entry::new(0x1e1500, Sig::new(&[], 1, RetKind::Al), thunk_1e1500),
-    Entry::new(0x1e23c0, Sig::new(&[], 1, RetKind::None), thunk_1e23c0),
-    Entry::new(0x1e2570, Sig::new(&[], 5, RetKind::None), thunk_1e2570),
-    Entry::new(0x1e4990, Sig::new(&[Reg::Ecx], 0, RetKind::Eax), thunk_1e4990),
+    Entry::new(0x1e1500, Sig::new(&[], 1, RetKind::Al), thunk_1e1500).replaces_guest(),
+    Entry::new(0x1e23c0, Sig::new(&[], 1, RetKind::None), thunk_1e23c0).replaces_guest(),
+    Entry::new(0x1e2570, Sig::new(&[], 5, RetKind::None), thunk_1e2570).replaces_guest(),
+    Entry::new(0x1e4990, Sig::new(&[Reg::Ecx], 0, RetKind::Eax), thunk_1e4990).replaces_guest(),
 ];
 
 type Fut<'a> = std::pin::Pin<Box<dyn std::future::Future<Output = Ret> + Send + 'a>>;

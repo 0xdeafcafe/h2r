@@ -29,8 +29,8 @@ pub const PORTS: &[Port] = &[
 
 /// Functions of this module called from outside the AI.
 pub const ENTRIES: &[Entry] = &[
-    Entry::new(0x1ca2d0, Sig::new(&[], 1, RetKind::Eax), thunk_1ca2d0),
-    Entry::new(0x1ca630, Sig::new(&[], 1, RetKind::Al), thunk_1ca630),
+    Entry::new(0x1ca2d0, Sig::new(&[], 1, RetKind::Eax), thunk_1ca2d0).replaces_guest(),
+    Entry::new(0x1ca630, Sig::new(&[], 1, RetKind::Al), thunk_1ca630).replaces_guest(),
     Entry::new(0x1ca670, Sig::new(&[], 0, RetKind::Al), thunk_1ca670),
 ];
 
