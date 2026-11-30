@@ -4,13 +4,14 @@
 // test/introState.test.ts covers it without a browser; Home.tsx feeds it
 // events and intro.ts plays the movie.
 //
-// When play starts the movie is opened at once and races INTRO.firstFrame:
-// its first frame in time and the TV plays it, the setup screen never
-// showing first; too late, or failed, and the TV shows the setup screen as
-// it would without a movie, and the movie never comes in after.
+// While the disc is read and the game's code is fetched and lifted, the TV
+// shows the setup screen and its progress. Once the code is done and the
+// game boots (LiftedGame's `boot` stage) the movie is opened and races
+// INTRO.firstFrame: its first frame in time and the TV plays it; too late,
+// or failed, and the setup screen stays, and the movie never comes in after.
 
 export const INTRO = {
-  /** Seconds from play's start the movie's first frame has to show the movie instead of the setup screen. */
+  /** Seconds from the game's boot the movie's first frame has to show the movie instead of the setup screen. */
   firstFrame: 1.5,
   /** Frames decoded ahead of the one on the glass. */
   ahead: 6,
@@ -20,13 +21,15 @@ export const INTRO = {
 
 /**
  * Where the movie is:
- * - `racing`: opening, its first frame not in yet; the TV is dark.
+ * - `waiting`: the game's code is not done yet; the setup screen shows its progress.
+ * - `racing`: the game boots and the movie is opening, its first frame not
+ *   in yet; the setup screen stays.
  * - `playing`: on the TV.
  * - `over`: it played and ended, was skipped, or failed part way.
  * - `none`: it never played: lost the race, failed to open, no intro on the
  *   disc, or reduced motion.
  */
-export type Movie = "racing" | "playing" | "over" | "none";
+export type Movie = "waiting" | "racing" | "playing" | "over" | "none";
 
 export interface IntroState {
   movie: Movie;
@@ -34,28 +37,33 @@ export interface IntroState {
   ready: boolean;
 }
 
-/** `frame`: the movie's first frame is in. `late`: INTRO.firstFrame has
- * passed. `failed`: the movie could not open or decode. `ended`: its last
+/** `boot`: the game's code is done and it boots: the race starts.
+ * `frame`: the movie's first frame is in. `late`: INTRO.firstFrame has
+ * passed. `failed`: the movie could not open or decode (or, waiting, could not start). `ended`: its last
  * frame has shown. `skip`: the visitor asked to skip. `ready`: the game's
  * first frame has arrived. */
-export type IntroEvent = "frame" | "late" | "failed" | "ended" | "skip" | "ready";
+export type IntroEvent = "boot" | "frame" | "late" | "failed" | "ended" | "skip" | "ready";
 
-/** The state as play starts: racing when there is a movie to try. */
-export const introStart = (wanted: boolean): IntroState => ({ movie: wanted ? "racing" : "none", ready: false });
+/** The state as play starts: waiting for the boot when there is a movie to try. */
+export const introStart = (wanted: boolean): IntroState => ({ movie: wanted ? "waiting" : "none", ready: false });
 
 /** No movie: what the page is before play, and after Back. */
 export const NO_INTRO: IntroState = { movie: "none", ready: false };
 
 export function introStep(s: IntroState, e: IntroEvent): IntroState {
   switch (e) {
+    case "boot":
+      return s.movie === "waiting" ? { ...s, movie: "racing" } : s;
     case "ready":
+      // A picture with no boot seen: the game is up, and no movie starts over it.
+      if (s.movie === "waiting") return { movie: "none", ready: true };
       return s.ready ? s : { ...s, ready: true };
     case "frame":
       return s.movie === "racing" ? { ...s, movie: "playing" } : s;
     case "late":
       return s.movie === "racing" ? { ...s, movie: "none" } : s;
     case "failed":
-      return s.movie === "racing" ? { ...s, movie: "none" } : s.movie === "playing" ? { ...s, movie: "over" } : s;
+      return s.movie === "racing" || s.movie === "waiting" ? { ...s, movie: "none" } : s.movie === "playing" ? { ...s, movie: "over" } : s;
     case "ended":
       return s.movie === "playing" ? { ...s, movie: "over" } : s;
     case "skip":
@@ -63,9 +71,9 @@ export function introStep(s: IntroState, e: IntroEvent): IntroState {
   }
 }
 
-/** What the TV shows: dark while the race runs, the movie, or the setup screen. */
-export function tvShows(s: IntroState): "dark" | "movie" | "setup" {
-  return s.movie === "racing" ? "dark" : s.movie === "playing" ? "movie" : "setup";
+/** What the TV shows: the movie once its first frame is in, the setup screen otherwise. */
+export function tvShows(s: IntroState): "movie" | "setup" {
+  return s.movie === "playing" ? "movie" : "setup";
 }
 
 /** The movie is on the TV or may yet be: the page's keys skip it, not the menu's. */

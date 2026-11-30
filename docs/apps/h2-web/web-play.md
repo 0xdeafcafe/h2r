@@ -139,7 +139,7 @@ step is short and `Loading.tsx` shows where it is.
 
 Halo 2's own intro, `/bink/intro_60.bik` on the disc (`movie::INTRO`, the
 `d:\bink\intro_60.bik` the game's player asks for), plays on the room's TV
-while the game comes up ([web-intro.md](web-intro.md)).
+once the game's code is done and it boots ([web-intro.md](web-intro.md)).
 A game folder's `bink/intro_60.bik` plays the same way (`introIn` in
 `disc.ts`).
 

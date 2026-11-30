@@ -1,7 +1,7 @@
 // The intro movie's player (docs/apps/h2-web/web-intro.md):
 // the disc's own Bink file, decoded a frame at a time in the page's worker
 // (crates/apps/h2-web/src/movie.rs) and played on the room's TV, its sound
-// from the set. Home.tsx starts it as play starts and stops it when the
+// from the set. Home.tsx starts it as the game boots and stops it when the
 // rules (introState.ts) say the movie is over.
 //
 // The worker decodes INTRO.ahead frames ahead of the glass; each frame's

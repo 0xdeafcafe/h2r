@@ -348,13 +348,22 @@ export function Home(props: { where: Accessor<Where> }) {
     startIntro();
   }
 
-  /** The intro races INTRO.firstFrame from here: its first frame in time
-   * and it plays on the TV; otherwise the setup screen shows as without it.
-   * No movie without the live room, with reduced motion, or without an intro. */
+  /** Whether the intro is wanted, as play starts: not without the live
+   * room, with reduced motion, or without an intro on the disc. It waits
+   * for the boot (`bootIntro`); until then the setup screen shows. */
   function startIntro() {
+    const source = opened()?.intro;
+    setIntro(introStart(!!room() && live() && !!source && !matchMedia("(prefers-reduced-motion: reduce)").matches));
+  }
+
+  /** The game's code is done and it boots: the intro races INTRO.firstFrame
+   * from here. Its first frame in time and it plays on the TV; otherwise the
+   * setup screen stays as without it. */
+  function bootIntro() {
     const r = room(), source = opened()?.intro;
-    if (!r || !live() || !source || matchMedia("(prefers-reduced-motion: reduce)").matches) { setIntro(introStart(false)); return; }
-    setIntro(introStart(true));
+    if (intro().movie !== "waiting") return;
+    if (!r || !source) { send("failed"); return; }
+    send("boot");
     player = playIntro(r, source, { first: () => send("frame"), ended: () => send("ended"), failed: () => send("failed") });
     later(INTRO.firstFrame, () => send("late"));
   }
@@ -449,6 +458,7 @@ export function Home(props: { where: Accessor<Where> }) {
 
   function onStage(next: GameStage) {
     setStage(next);
+    if (next === "boot" || next === "picture") bootIntro();
     if (next === "picture") send("ready");
   }
 

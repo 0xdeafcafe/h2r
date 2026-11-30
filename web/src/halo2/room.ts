@@ -76,7 +76,7 @@ export interface Room {
    * pass in full, `flatten`), or after a moment anyway. */
   whenInside(then: () => void): void;
   /** A film on the tube in the dashboard's place (the intro movie,
-   * intro.ts): dark until its first frame, then each frame the page hands
+   * intro.ts): the tube keeps what it shows until its first frame, then each frame the page hands
    * it, until `end` gives the dashboard the tube back. One at a time; a new
    * one ends the last. */
   film(): Film;
@@ -327,6 +327,8 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
   const anim = { video: undefined as HTMLVideoElement | undefined, texture: undefined as THREE.VideoTexture | undefined, started: false, done: false, cut: 0 };
   /** The film on the tube (Room's `film`): its texture and its light on the room. */
   let film: { texture: THREE.DataTexture; glow: THREE.Color } | null = null;
+  /** The latest film handed out (Room's `film`): an older one never takes the tube. */
+  let filmTurn = 0;
   /** The screen the camera has gone into (Room's `into`), if any. */
   let into: "tv" | "pc" | null = null;
   /** The TV's dashboard is being driven (Room's `drive`): the camera is at the TV. */
@@ -1273,17 +1275,18 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
     },
     film() {
       endFilm();
-      // Dark until the first frame: the setup screen does not show first.
-      const dark = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
-      dark.needsUpdate = true;
-      const mine = { texture: dark, glow: new THREE.Color(0, 0, 0) };
-      film = mine;
-      if (!anim.done) animOver();
-      if (tube) tube.material.uniforms.picture!.value = mine.texture;
-      wake();
+      // The tube keeps what it shows (the setup screen) until the first
+      // frame; a later film, or `end`, before then means it never takes it.
+      const turn = ++filmTurn;
+      let mine: { texture: THREE.DataTexture; glow: THREE.Color } | null = null;
       return {
         frame(rgba, width, height) {
-          if (film !== mine) return;
+          if (turn !== filmTurn || (mine && film !== mine)) return;
+          if (!mine) {
+            mine = { texture: new THREE.DataTexture(new Uint8Array(4), 1, 1), glow: new THREE.Color(0, 0, 0) };
+            film = mine;
+            if (!anim.done) animOver();
+          }
           const img = mine.texture.image as { data: Uint8Array; width: number; height: number };
           if (img.width !== width || img.height !== height) {
             mine.texture.dispose();
@@ -1300,7 +1303,8 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
           wake();
         },
         end() {
-          if (film === mine) endFilm();
+          if (turn === filmTurn) filmTurn++;
+          if (mine && film === mine) endFilm();
         },
       };
     },
