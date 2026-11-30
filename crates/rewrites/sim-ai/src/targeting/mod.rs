@@ -1,5 +1,8 @@
 //! Targeting (lane 2): `25e000` to `268000`.
 
+pub mod scoring;
+pub mod upkeep;
+
 use sim_world::Handle;
 
 use crate::cx::AiCx;

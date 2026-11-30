@@ -103,6 +103,10 @@ impl Fx {
     pub fn fldpi(&mut self) {
         ok(abi::ld_const(&mut self.0, 2));
     }
+    /// `fldl2e`.
+    pub fn fldl2e(&mut self) {
+        ok(abi::ld_const(&mut self.0, 3));
+    }
     /// `fxch st(i)`.
     pub fn fxch(&mut self, i: u32) {
         ok(abi::xch(&mut self.0, i));
