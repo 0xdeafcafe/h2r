@@ -67,11 +67,37 @@ from the eye. The colours are the retail table's:
 | EggGlow | 254,255,188,0 | 254,255,188,228 | clear at rest; a press lights it, fading out over 1.25 s |
 
 The others are their own shaders: TextBacking is black under a round mask
-`1 − d`; GameHilite, the selected bar, is a yellow-green gradient (darker
-across the middle, lighter at its edges and ends) whose alpha pulses as
-`(1 − |sin(t · π/2)|) · 0.25 + 0.75`. `PodHarness` is FlatSrfc/PodParts
+`1 − d`, and GameHilite is described below. `PodHarness` is FlatSrfc/PodParts
 at half the side alpha (26), on the orb's harness sphere only
 (`Main_memory_pod03`): set by eye against the capture.
+
+### GameHilite
+
+`materials.ts` `gameHilite`, `hiliteTextures.ts`. One material, as retail
+has (`materials.cpp:742-761`): it draws its texture's RGB on the mesh's own
+UVs, and its alpha is the pulse `(1 − |sin(t · π/2)|) · 0.25 + 0.75`, one
+uniform every GameHilite shares so all of them pulse in step. Which bar it
+is comes from the texture:
+
+- **GameHilite_01**, the selected bar: green 114 through the middle rising
+  to 190 at the top and bottom rows, the same edge profile in from the ends
+  and along two cuts, the glows combined as a screen; past the top-right
+  and bottom-left cuts a flat 177,207,0. Red is `−2.75 + 0.8688 · green`,
+  blue 0.
+- **outline**, the List's unselected bar: fill 5,34,0 and a four-texel line
+  (core 80,124,32) along the bottom, up the right side and along 45° cuts at
+  the top right and bottom left; none along the top or the left end.
+
+Both are 512 × 64, painted into `DataTexture`s from numbers measured on the
+retail files with `xpr.py`; no retail texture ships. Row 0 is `v = 0`. The
+measurements, the fit and how far the painted texture is from the retail
+one are in [notes/2026-11-30-gamehilite-textures.md](notes/2026-11-30-gamehilite-textures.md).
+
+The main menu's bars (`games_metapanel`, `music_metapanel`,
+`settings_text_metapanel`) carry the retail mesh's UVs (`parts.ts`
+`BAR_UV`): `u` piecewise linear in `x` through the mesh's knots, `v`
+linear in `z`. The kit's bars (`kit.ts` `Builder.bar`) span the texture
+across their extent.
 
 ### The orb
 
@@ -127,8 +153,8 @@ The selection follows the script's `Update4ButtonMainMenu`:
 | Settings | 4 | 0.5 | `game_select_pod_inner05` |
 
 The turn goes to `theMenuItems` and `Rotating_Large_X` about z, and to each
-item about its own y. The selected bar takes GameHilite and the others
-FlatSurfaces2sided. The selected word takes HilightedType and the others
+item about its own y. The selected bar takes GameHilite (GameHilite_01) and the others
+FlatSurfaces2sided: the script swaps the material (`D.xap:1370-1475`). The selected word takes HilightedType and the others
 NavType. Only the selected item's pod is shown.
 
 A move is the engine's: a transform's `SetTranslation` and `SetRotation`

@@ -24,6 +24,9 @@ interface Plate {
   hi: number;
   /** A smooth outline (a spline through the points) rather than straight sides. */
   smooth?: boolean;
+  /** Texture coordinates as the retail mesh has them: u a piecewise line
+   * through (x, u) knots, v = a + b * z. Without it the plate keeps three's. */
+  uv?: { u: readonly V2[]; v: V2 };
 }
 
 /** A lathe: (radius, height) points turned round the y axis, `sides` round. */
@@ -84,6 +87,14 @@ interface Disc {
 }
 
 export type Part = Plate | Lathe | Tube | Shell | Disc | Ball | Ring | Quad;
+
+/** The main menu bars' UVs (mainmenu5.xip games_metapanel, measured with
+ * mesh.py): u runs 0.0266 a unit from the pod end to x -13.26 and from
+ * -43.63 to the far end, and stretches between; v is linear in z. */
+const BAR_UV = {
+  u: [[3.142, 0.0098], [-13.26, 0.4463], [-43.63, 0.9584], [-44.71, 0.9871]],
+  v: [1.3616, 0.149107],
+} as const satisfies Plate["uv"];
 
 const bar = (notch: V2[]): V2[] => [
   [-12.63, -8.88], [-8.06, -8.88], [-7.19, -8.23], [2.82, -8.23], [3.03, -8.01], [3.03, -3.44], [2.6, -2.79], [-1.53, -2.79], [-2.19, -3.44],
@@ -148,9 +159,9 @@ export const PARTS: Record<string, Part> = {
     holes: [[2.14, -3.16, 0.16], [1.52, -2.57, 0.15]],
   },
   // The bars, each with its own notches along the bottom edge.
-  games_metapanel: { kind: "plate", axes: "xz", lo: -0.29, hi: 0.82, outline: bar([[-44.6, -3.44], [-44.6, -8.01], [-44.38, -8.23], [-43.95, -8.01], [-43.73, -8.23], [-36.34, -8.23], [-36.12, -8.01]]) },
-  music_metapanel: { kind: "plate", axes: "xz", lo: -0.29, hi: 0.82, outline: bar([[-32.86, -3.44], [-33.07, -3.66], [-44.6, -3.66], [-44.6, -8.01], [-44.38, -8.23], [-43.95, -8.01], [-43.73, -8.23], [-36.34, -8.23], [-36.12, -8.01]]) },
-  settings_text_metapanel: { kind: "plate", axes: "xz", lo: -0.29, hi: 0.82, outline: bar([[-44.6, -3.44], [-44.6, -7.79], [-44.38, -8.01]]) },
+  games_metapanel: { kind: "plate", axes: "xz", lo: -0.29, hi: 0.82, uv: BAR_UV, outline: bar([[-44.6, -3.44], [-44.6, -8.01], [-44.38, -8.23], [-43.95, -8.01], [-43.73, -8.23], [-36.34, -8.23], [-36.12, -8.01]]) },
+  music_metapanel: { kind: "plate", axes: "xz", lo: -0.29, hi: 0.82, uv: BAR_UV, outline: bar([[-32.86, -3.44], [-33.07, -3.66], [-44.6, -3.66], [-44.6, -8.01], [-44.38, -8.23], [-43.95, -8.01], [-43.73, -8.23], [-36.34, -8.23], [-36.12, -8.01]]) },
+  settings_text_metapanel: { kind: "plate", axes: "xz", lo: -0.29, hi: 0.82, uv: BAR_UV, outline: bar([[-44.6, -3.44], [-44.6, -7.79], [-44.38, -8.01]]) },
   // The wires from each pod to its bar.
   games_tube: { kind: "tube", radius: 0.017, points: [[-0.2, 0.04, -4.16], [-0.2, -0.27, -4.19], [-0.18, -0.55, -4.25], [-0.11, -0.92, -4.48], [-0.17, -1.12, -4.69], [-0.43, -1.41, -4.91], [-0.52, -1.59, -5.06], [-0.48, -1.78, -5.29], [-0.3, -2.02, -5.61], [-0.19, -2.34, -5.91], [-0.25, -2.6, -6.08], [-0.44, -3, -6.27], [-0.76, -3.45, -6.54], [-1.1, -3.6, -6.69], [-1.55, -3.65, -6.79], [-2.03, -3.66, -6.85]] },
   games_tube_0: { kind: "tube", radius: 0.016, points: [[-0.66, 0.05, -3.73], [-0.72, -0.27, -3.76], [-0.83, -0.23, -3.83], [-1.15, 0.44, -4.07], [-1.35, 0.89, -4.31], [-1.41, 0.9, -4.5], [-1.39, 0.66, -4.64], [-1.27, -0.03, -4.82], [-0.99, -1.49, -5.06], [-0.9, -1.99, -5.24], [-1.04, -1.52, -5.34], [-1.27, -0.99, -5.37], [-1.4, -0.95, -5.39], [-1.51, -1.32, -5.4], [-1.56, -1.7, -5.31], [-1.55, -1.8, -5.14], [-1.58, -1.77, -4.91], [-1.71, -1.78, -4.84], [-1.91, -1.92, -4.93], [-2.23, -2.32, -5.49], [-2.47, -2.54, -5.97], [-2.63, -2.43, -6.07], [-2.75, -1.9, -5.68]] },
@@ -255,7 +266,27 @@ function plate(p: Plate): THREE.BufferGeometry {
       }
     }
   }
+  if (p.uv) setPlateUv(g, p.uv);
   return g;
+}
+
+/** Piecewise linear through knots sorted either way, carried on past the ends. */
+export function knotLine(knots: readonly V2[], x: number): number {
+  const k = [...knots].sort((a, b) => a[0] - b[0]);
+  let i = 0;
+  while (i < k.length - 2 && x > k[i + 1]![0]) i++;
+  const [x0, y0] = k[i]!, [x1, y1] = k[i + 1]!;
+  return y0 + ((x - x0) * (y1 - y0)) / (x1 - x0);
+}
+
+function setPlateUv(g: THREE.BufferGeometry, uv: NonNullable<Plate["uv"]>) {
+  const pos = g.attributes.position!;
+  const out = new Float32Array(pos.count * 2);
+  for (let i = 0; i < pos.count; i++) {
+    out[i * 2] = knotLine(uv.u, pos.getX(i));
+    out[i * 2 + 1] = uv.v[0] + uv.v[1] * pos.getZ(i);
+  }
+  g.setAttribute("uv", new THREE.Float32BufferAttribute(out, 2));
 }
 
 function lathe(l: Lathe): THREE.BufferGeometry {

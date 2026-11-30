@@ -13,7 +13,7 @@
 
 import * as THREE from "three";
 import { falloff, type Falloff, MATERIALS, type Rgba } from "./falloff";
-import { gameHilite, pulse, FLASH } from "./materials";
+import { gameHilite, pulseHilites, FLASH } from "./materials";
 import { PARTS } from "./parts";
 import { patch } from "./level";
 import type { Viewpoint } from "./scene";
@@ -67,8 +67,8 @@ export function cutBox(x0: number, y0: number, x1: number, y1: number, cut: read
 /** The kit's materials, by retail name, and the pulses and flashes that run them. */
 export interface KitMaterials {
   get(name: string): THREE.ShaderMaterial;
-  /** A GameHilite for one bar (its own extent on the picture). */
-  hilite(x0: number, y0: number, x1: number, y1: number): THREE.ShaderMaterial;
+  /** GameHilite with GameHilite_01, on the mesh's UVs. */
+  hilite(): THREE.ShaderMaterial;
   /** A solid colour (the table's MK_SOLID and MK_BACKING kinds). */
   solid(rgba: Rgba): THREE.ShaderMaterial;
   /** A falloff of the table's. */
@@ -111,7 +111,6 @@ const v4 = (c: Rgba) => new THREE.Vector4(c[0] / 255, c[1] / 255, c[2] / 255, c[
 
 export function createKitMaterials(): KitMaterials {
   const made = new Map<string, THREE.ShaderMaterial>();
-  const pulses: ((level: number) => void)[] = [];
   const clear = () => { const m = falloff(MATERIALS.eggGlow); m.uniforms.fade!.value = 0; return m; };
   const glows = { A: { m: clear(), at: -Infinity }, B: { m: clear(), at: -Infinity } };
   const api: KitMaterials = {
@@ -125,12 +124,7 @@ export function createKitMaterials(): KitMaterials {
       return m;
     },
     falloff: (f) => falloff(f),
-    hilite(x0, y0, x1, y1) {
-      // The plane's y runs up: the bar spans -y1 to -y0.
-      const { material, set } = gameHilite(new THREE.Vector4(x0, -y1, x1, -y0), "xy");
-      pulses.push(set);
-      return material;
-    },
+    hilite: () => gameHilite(),
     solid(rgba) {
       return new THREE.ShaderMaterial({
         uniforms: { colour: { value: v4(rgba) }, fade: { value: 1 } },
@@ -140,8 +134,7 @@ export function createKitMaterials(): KitMaterials {
     glow: (which) => glows[which].m,
     flash(which, seconds) { glows[which].at = seconds; },
     advance(seconds) {
-      const level = pulse(seconds);
-      for (const p of pulses) p(level);
+      pulseHilites(seconds);
       for (const g of Object.values(glows)) g.m.uniforms.fade!.value = Math.max(0, 1 - (seconds - g.at) / FLASH);
     },
   };
@@ -192,8 +185,17 @@ export class Builder {
     const looks: Record<BarState, THREE.Material> = {
       rest: mesh.material as THREE.Material,
       chosen: this.mats.get(o.chosen ?? "MemoryHeaderHilite"),
-      lit: this.mats.hilite(x0, y0, x1, y1),
+      lit: this.mats.hilite(),
     };
+    // The texture spans the bar's extent: u along it, v down it (the
+    // plane's y runs up, so the bar spans -y1 to -y0).
+    const pos = mesh.geometry.attributes.position!;
+    const uv = new Float32Array(pos.count * 2);
+    for (let i = 0; i < pos.count; i++) {
+      uv[i * 2] = (pos.getX(i) - x0) / (x1 - x0);
+      uv[i * 2 + 1] = (-y0 - pos.getY(i)) / (y1 - y0);
+    }
+    mesh.geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
     for (const m of Object.values(looks)) patch(m, this.alpha);
     let state: BarState = "rest";
     return {

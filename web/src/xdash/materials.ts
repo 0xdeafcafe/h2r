@@ -5,6 +5,7 @@
 import * as THREE from "three";
 import { ballMaterial } from "./ball";
 import { type Falloff, MATERIALS, falloff } from "./falloff";
+import { hiliteTexture } from "./hiliteTextures";
 
 /** The pulse two materials share: 1 at the start of each two second cycle,
  * 0 halfway: 1 - |sin(t * PI / 2)|. */
@@ -36,21 +37,18 @@ const BACKING_FRAG = /* glsl */ `
   }
 `;
 
-// The selected bar: a yellow green, darker across its middle, lighter at its
-// top and bottom edges and at its ends; drawn as is, its alpha pulsing
-// between 0.75 and 1. Painted across the bar's own extent (x, z).
-const hiliteFrag = (plane: "xz" | "xy") => /* glsl */ `
+// GameHilite (materials.cpp:742-761): the bar's texture modulated, its
+// RGB drawn as is on the mesh's own UVs, alpha the pulse (level 1 gives 1,
+// level 0 gives 0.75). Which bar it is comes from the texture
+// (hiliteTextures.ts): GameHilite_01 for the selected bar, outline for the
+// List's others.
+const HILITE_FRAG = /* glsl */ `
   uniform float level;
   uniform float fade;
-  uniform vec4 extent;
-  varying vec3 vLocal;
+  uniform sampler2D map;
+  varying vec2 vUv;
   void main() {
-    vec2 uv = (vLocal.${plane} - extent.xy) / (extent.zw - extent.xy);
-    float across = abs(uv.y * 2.0 - 1.0);
-    vec3 c = mix(vec3(95.0, 114.0, 0.0), vec3(158.0, 185.0, 0.0), smoothstep(0.3, 1.0, across));
-    float end = max(smoothstep(0.985, 1.0, uv.x), 1.0 - smoothstep(0.0, 0.015, uv.x));
-    c = mix(c, vec3(176.0, 206.0, 0.0), end);
-    gl_FragColor = vec4(c / 255.0, (level * 0.25 + 0.75) * fade);
+    gl_FragColor = vec4(texture2D(map, vUv).rgb, (level * 0.25 + 0.75) * fade);
   }
 `;
 const LOCAL_VERT = /* glsl */ `
@@ -66,12 +64,15 @@ const LOCAL_VERT = /* glsl */ `
 export const plain = (frag: string, uniforms: Record<string, THREE.IUniform>, side: THREE.Side = THREE.DoubleSide) =>
   new THREE.ShaderMaterial({ uniforms: { fade: { value: 1 }, ...uniforms }, vertexShader: LOCAL_VERT, fragmentShader: frag, transparent: true, depthWrite: false, side });
 
-/** GameHilite on a bar whose own extent (x0, y0, x1, y1) lies in `plane`
- * (the main menu's bars lie in x and z, the kit's in x and y); `set` takes
- * the pulse. */
-export function gameHilite(extent: THREE.Vector4, plane: "xz" | "xy"): { material: THREE.ShaderMaterial; set: (level: number) => void } {
-  const m = plain(hiliteFrag(plane), { level: { value: 1 }, extent: { value: extent } });
-  return { material: m, set: (level) => { m.uniforms.level!.value = level; } };
+/** The pulse every GameHilite shares, so all of them pulse in step. */
+const HILITE_LEVEL: THREE.IUniform<number> = { value: 1 };
+
+/** Set the shared GameHilite pulse from the clock (seconds). */
+export const pulseHilites = (seconds: number) => { HILITE_LEVEL.value = pulse(seconds); };
+
+/** A GameHilite drawing `texture` on the mesh's UVs. */
+export function gameHilite(texture: "GameHilite_01" | "outline" = "GameHilite_01"): THREE.ShaderMaterial {
+  return plain(HILITE_FRAG, { level: HILITE_LEVEL, map: { value: hiliteTexture(texture) } });
 }
 
 export interface Materials {
@@ -112,11 +113,7 @@ export function createMaterials(): Materials {
     switch (name) {
       case "MainMenuOrb": return (ball = ballMaterial());
       case "TextBacking": return plain(BACKING_FRAG, { colour: { value: new THREE.Vector4(0, 0, 0, 1) } });
-      case "GameHilite": {
-        const { material: m, set } = gameHilite(new THREE.Vector4(-44.6, -8.88, 3.03, -2.79), "xz");
-        pulsing.push({ m, set });
-        return m;
-      }
+      case "GameHilite": return gameHilite();
       // Clear at rest; lit by a press, then fading out (flash).
       case "EggGlow": {
         const m = falloff(MATERIALS.eggGlow);
@@ -135,6 +132,7 @@ export function createMaterials(): Materials {
     },
     advance(seconds) {
       const level = pulse(seconds);
+      pulseHilites(seconds);
       for (const p of pulsing) p.set(level);
       if (glow) glow.uniforms.fade!.value = Math.max(hovered ? HOVER : 0, 1 - (seconds - flashed) / FLASH);
       if (ball) {
