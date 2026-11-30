@@ -69,7 +69,7 @@ export const ATTRACT = {
   } as Record<string, { t: V3; r?: V4 }>,
 };
 
-const axisAngle = (r: V4, into = new THREE.Quaternion()) => {
+export const axisAngle = (r: V4, into = new THREE.Quaternion()) => {
   const axis = new THREE.Vector3(r[0], r[1], r[2]);
   // A zero axis (the script's SetRotation(0,0,0,0)) is no turn.
   return axis.lengthSq() === 0 ? into.identity() : into.setFromAxisAngle(axis.normalize(), r[3]);

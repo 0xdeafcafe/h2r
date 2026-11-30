@@ -1,13 +1,13 @@
 // The dashboard's sounds on the site (docs/live/web/xdash.md, "Sound"): a
-// tick for a move, a chime for A, a fall for B and a rush of air while the
-// camera flies between screens. All made here with Web Audio; no retail
+// tick for a move, a chime for A, a fall for B, a beep as a message closes
+// and a rush of air while the camera flies between screens. All made here with Web Audio; no retail
 // sound ships. The room's mute (src/halo2/crtAudio.ts, `SOUND.key`) mutes
 // these too. A browser plays nothing before the visitor's first key, click
 // or touch, so the context starts on the first one.
 
 import { SOUND } from "../halo2/crtAudio";
 
-export type DashCue = "move" | "select" | "back" | "fly";
+export type DashCue = "move" | "select" | "back" | "fly" | "complete";
 
 /** The cues' levels and shapes. */
 export const DASH_SOUND = {
@@ -19,6 +19,9 @@ export const DASH_SOUND = {
   select: { notes: [784, 1175], gap: 0.06, peak: 0.05, length: 0.18 },
   /** B: a falling note. */
   back: { from: 740, to: 392, peak: 0.05, length: 0.16 },
+  /** A message closing (retail's Global Completion Beep, played by
+   * CloseMessage): one short high note, by ear. */
+  complete: { hz: 1568, peak: 0.05, length: 0.12 },
   /** The flight: noise through a band that sweeps up and back, and a low
    * swell, over the level change's second. */
   fly: { seconds: 1, from: 260, to: 2600, q: 1.4, peak: 0.12, low: [70, 110], lowPeak: 0.05 },
@@ -104,6 +107,7 @@ export function createDashSound(): DashSound {
           break;
         }
         case "back": { const b = DASH_SOUND.back; tone(t, b.from, b.to, b.peak, b.length); break; }
+        case "complete": { const c = DASH_SOUND.complete; tone(t, c.hz, c.hz, c.peak, c.length); break; }
         case "fly": fly(t); break;
       }
     },

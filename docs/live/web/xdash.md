@@ -230,9 +230,9 @@ arrival. `scene.ts` `goTo("games")` and `goTo("menu")` make the move.
 
 ### Overlays
 
-`layer.ts`, `wait.ts`. An overlay is the retail engine's CLayer: it draws
-over whatever level is current, from a fixed viewpoint of its own, and the
-level's camera does not move. Each layer is a scene and camera of its own,
+`layer.ts`, `message.ts`, `messageParts.ts`, `wait.ts`. An overlay is the
+retail engine's CLayer: it draws over whatever level is current, from a
+fixed viewpoint of its own, and the level's camera does not move. Each layer is a scene and camera of its own,
 drawn after the level (`Layers.draw`).
 
 It first lays a full-screen black
@@ -250,7 +250,80 @@ empty so the page hides its pod buttons, `hoverPod` lights nothing, and the
 Games screen's `act` and `point` do nothing. The room's TV draws the scene
 alone, without its layers.
 
-Wait is the first layer: retail's `theWaitCursorLayer` (`default.xap`) over
+The layers draw in the retail file's order: the message, then the wait
+cursor.
+
+#### Message
+
+The message is retail's `theMessageLayer` (`x_default.xap`) over
+`message.xip`'s scene, from the wait cursor's viewpoint at the scene's own
+size (root scale 0.87). It has three calls, as the retail script does:
+
+- `tell(text)`: TellUser, with OK;
+- `ask(text, default)`: AskQuestion, with YES and NO and the highlight on
+  `default`;
+- `block(text)`: BlockUser, with no button, and no input closes it.
+
+`close()` is CloseMessage. ShowProgress and its slider are not built.
+
+Each call turns `MessagePanel` from 1.5 rad about z (its top-left corner)
+to 0 and its alpha from 0 to 1 over its 0.25 s fade, while the wash comes
+up over the same 0.25 s. The turn is a slerp and the alpha a straight lerp,
+each from where it is. Closing turns it back to 1.5 rad and alpha 0.
+
+The scene is built in node order, which is draw order:
+
+- the two supports;
+- the panel backing: PanelBacking_01, (4, 20, 0), under panel8's mask, its
+  20-point contour carried into the mesh's x and z;
+- Rectangle01, black at 128;
+- the outline plate;
+- two wires;
+- the Body text;
+- YES, NO and OK;
+- the text frame;
+- two clips and a third wire;
+- the four arms: Cell_Light/LegSkin outside, FlatSrfc/PodParts inside.
+
+Each node keeps its transform with its scale orientation (`nodeMatrix`,
+T · R · SR · S · SR⁻¹). Flat pieces are plates traced from their face
+rings. Wires are tubes through their rings' centres. The arms are lofts of
+three rings, and the two bent arms are the flat arms' points carried to the
+same vertices of the bent meshes.
+
+The text is grey (170, 170, 170) in the Body face, wrapped at the node's
+width 13 (`bodyText`) at scale 1.65. The lit button is the shared
+GameHilite with GameHilite_01 on the button's planar UVs, its word black at
+192 (Material #133). The other button is FlatSurfaces, its word NavType. OK
+keeps the file's GameHilite and black word.
+
+The input is `messageStep`, retail's `theMessageJoystick`:
+
+- A answers the lit button.
+- B on a question lights NO and answers it. B on OK is A. A blocking
+  message takes nothing.
+- Left and right move between YES and NO and play the scroll beep (the
+  `move` cue).
+
+An answer closes the message, and every close asks for the completion beep
+(the `complete` cue). `act` returns the answer and the cues, and `point`
+lights a button under the pointer (by eye: retail has no pointer).
+
+`web/src/dash/messageDialog.ts` is the page's part: an `alertdialog`,
+`aria-modal`, labelled by the words, with an unseen button over each 3D
+button where it lands once the swing is done (`targets`). Focus moves to the
+lit button on open and follows the highlight, and goes back where it was
+on close. Escape is B, the arrows are left and right, Enter or Space is
+A, a click is A on that button, and hovering lights it.
+
+On a 720 × 540 picture the text frame spans 221..557 across, as f069's
+4:3 picture has it to a pixel, and 127..362 down against retail's
+118..368: 0.94 of retail's height
+([notes/2026-11-30-message.md](notes/2026-11-30-message.md)).
+
+#### Wait
+
+Wait is retail's `theWaitCursorLayer` (`default.xap`) over
 `waitcursor.xip`. Eight segments of a ring, each the same eighth with its
 ends cut off-radial so the eight leave gaps, turned 45° on from the last.
 
@@ -443,8 +516,10 @@ the room goes (`releaseXdash`).
   Games screen;
 - `games()`: the Games screen (`setModel`, `picture`, `act`, `point`,
   `targets`);
-- `layers`: the overlays (`get("wait")`, `show(now)`, `hide(now)`,
-  `owner`);
+- `layers`: the overlays (`get("message")`, `get("wait")`, `show(now)`,
+  `hide(now)`, `owner`);
+- `message`: the message overlay (`tell`, `ask`, `block`, `close`, `act`,
+  `point`, `targets`, `selected`, `onChange`);
 - `canvas`: the canvas it draws to;
 - `warm()`: compiles every level's shaders ahead, and, on a canvas not
   yet in the page, draws a frame with them, so their first use costs
@@ -465,10 +540,14 @@ The dev page `web/xdash.html` (not built) takes:
 ### Sound
 
 `web/src/dash/dashSound.ts`, the site's only: a falling blip for a move, two
-notes a fifth apart for A, a falling note for B, and a band of noise that
+notes a fifth apart for A, a falling note for B, a short high note as a
+message closes (retail's Completion Beep, by ear), and a band of noise that
 sweeps up and back with a low swell while the camera flies between screens
 (`DASH_SOUND`). All made with Web Audio; no retail sound ships. The room's
 mute (`h2r-room-sound`) mutes them, and they start with the visitor's first
+- `?overlay=message` to show the message: by default f069's BlockUser, or
+  `&kind=tell|ask`, `&text=` and `&default=yes|no`. M shows or hides it,
+  and `messageDialog.ts` lays its buttons over the canvas;
 key, click or touch. The room's TV has its own (`crtAudio.ts`).
 
 ## Rules and limits
@@ -490,6 +569,9 @@ key, click or touch. The room's TV has its own (`crtAudio.ts`).
 ## Evidence
 
 - The retail engine's transform, draw state and projection rules come from
+- The message has no progress bar (ShowProgress), and panel8's one-texel
+  bottom rule is not drawn. Its Body words are in the data face, narrower
+  than retail's, so a line holds more before it wraps.
   Theseus's `SceneGroups.md`, and the material colours from its
   `materials_retail.inl` ([THIRD_PARTIES.md](../../../THIRD_PARTIES.md)).
 - The selection and the attract come from the retail `default.xap`

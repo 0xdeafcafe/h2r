@@ -8,7 +8,7 @@
 
 import * as THREE from "three";
 import { falloff, type Falloff, MATERIALS, type Rgba } from "./falloff";
-import { FEATHER_HALF, MASK_POINTS, MASKS } from "./filesMasks";
+import { FEATHER_HALF, type Mask, MASK_POINTS, MASKS } from "./filesMasks";
 import { FLASH, HOVER, pulse } from "./materials";
 
 const FALLOFFS: Record<string, Falloff> = {
@@ -139,7 +139,9 @@ export interface FilesMaterials {
   advance(seconds: number): void;
 }
 
-export function createFilesMaterials(): FilesMaterials {
+/** The materials, a mask backing finding its mask in `masks` by its part
+ * (the Games screen's own unless given: the message overlay has its own). */
+export function createFilesMaterials(masks: Record<string, Mask> = MASKS): FilesMaterials {
   const made = new Map<string, THREE.ShaderMaterial | null>();
   const pulsing: THREE.ShaderMaterial[] = [];
   const clear = () => { const m = falloff(MATERIALS.eggGlow); m.uniforms.fade!.value = 0; return m; };
@@ -157,7 +159,7 @@ export function createFilesMaterials(): FilesMaterials {
     const b = BACKINGS[name];
     if (b?.kind === "round") return shader(BACKING_FRAG, { colour: { value: v4(b.colour) }, extent: { value: extentOf(geo) }, mask: { value: new THREE.Vector2(b.factor, b.max) } });
     if (b?.kind === "mask") {
-      const m = part ? MASKS[part] : undefined;
+      const m = part ? masks[part] : undefined;
       if (!m) throw new Error(`no mask for ${name} on ${part ?? "a shape with no name"}`);
       const poly = Array.from({ length: MASK_POINTS }, (_, i) => new THREE.Vector2(...(m.polygon[i] ?? [0, 0])));
       const feather = Array.from({ length: MASK_POINTS }, (_, i) => m.feather[i] ?? 1);

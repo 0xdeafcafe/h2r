@@ -8,6 +8,7 @@
 
 import * as THREE from "three";
 import { FILES_PARTS } from "./filesParts";
+import { MESSAGE_PARTS } from "./messageParts";
 
 type V2 = readonly [number, number];
 type V3 = readonly [number, number, number];
@@ -20,6 +21,8 @@ interface Plate {
   axes: "xz";
   outline: V2[];
   holes?: (readonly [number, number, number])[];
+  /** Holes of any shape, each a polygon in the outline's plane. */
+  polyHoles?: (readonly V2[])[];
   lo: number;
   hi: number;
   /** A smooth outline (a spline through the points) rather than straight sides. */
@@ -89,7 +92,17 @@ interface Disc {
   r: number;
 }
 
-export type Part = Plate | Lathe | Tube | Shell | Disc | Ball | Ring | Quad;
+/** A loft: rings of the same number of points, bottom to top, joined
+ * point to point into a closed band, and capped at the first and the last
+ * by the triangles of the flat outline `flat` (its points one for one with
+ * the rings'), so a bent shape keeps the caps of its flat one. */
+interface Loft {
+  kind: "loft";
+  flat: V2[];
+  rings: V3[][];
+}
+
+export type Part = Plate | Lathe | Tube | Shell | Disc | Ball | Ring | Quad | Loft;
 
 /** The main menu bars' UVs (mainmenu5.xip games_metapanel, measured with
  * mesh.py): u runs 0.0266 a unit from the pod end to x -13.26 and from
@@ -257,6 +270,7 @@ function plate(p: Plate): THREE.BufferGeometry {
   if (p.smooth) shape.setFromPoints(new THREE.SplineCurve([...p.outline.map(v), v(p.outline[0]!)]).getPoints(p.outline.length * 6));
   else shape.setFromPoints(p.outline.map(v));
   for (const [x, z, r] of p.holes ?? []) shape.holes.push(new THREE.Path().absarc(x, z, r, 0, Math.PI * 2, true));
+  for (const h of p.polyHoles ?? []) shape.holes.push(new THREE.Path(h.map(v)));
   const thick = p.hi - p.lo;
   const round = Math.min(thick * 0.25, 2);
   const g = new THREE.ExtrudeGeometry(shape, {
@@ -321,6 +335,31 @@ function tube(t: Tube): THREE.BufferGeometry {
   return new THREE.TubeGeometry(curve, t.points.length * 8, t.radius, 8, false);
 }
 
+function loft(l: Loft): THREE.BufferGeometry {
+  const pos: number[] = [];
+  const tri = (a: V3, b: V3, c: V3) => pos.push(...a, ...b, ...c);
+  const n = l.flat.length;
+  for (let r = 0; r + 1 < l.rings.length; r++) {
+    const lo = l.rings[r]!, hi = l.rings[r + 1]!;
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      tri(lo[i]!, lo[j]!, hi[j]!);
+      tri(lo[i]!, hi[j]!, hi[i]!);
+    }
+  }
+  const caps = THREE.ShapeUtils.triangulateShape(l.flat.map(([x, z]) => new THREE.Vector2(x, z)), []);
+  const bottom = l.rings[0]!, top = l.rings[l.rings.length - 1]!;
+  for (const t of caps) {
+    const [a, b, c] = t as [number, number, number];
+    tri(top[a]!, top[b]!, top[c]!);
+    tri(bottom[a]!, bottom[c]!, bottom[b]!);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  g.computeVertexNormals();
+  return g;
+}
+
 function ring(r: Ring): THREE.BufferGeometry {
   const shape = new THREE.Shape().absarc(0, 0, r.r1, 0, Math.PI * 2, false);
   shape.holes.push(new THREE.Path().absarc(0, 0, r.r0, 0, Math.PI * 2, true));
@@ -340,7 +379,7 @@ export function partGeometry(key: string): THREE.BufferGeometry | null {
     made.set(key, g);
     return g;
   }
-  const p = PARTS[key] ?? FILES_PARTS[key];
+  const p = PARTS[key] ?? FILES_PARTS[key] ?? MESSAGE_PARTS[key];
   if (!p) return null;
   const g = p.kind === "shell" ? shell(p)
     : p.kind === "plate" ? plate(p)
@@ -349,6 +388,7 @@ export function partGeometry(key: string): THREE.BufferGeometry | null {
     : p.kind === "ball" ? new THREE.SphereGeometry(p.r, 32, 24).translate(...p.at)
     : p.kind === "ring" ? ring(p)
     : p.kind === "quad" ? new THREE.PlaneGeometry(p.w, p.h).rotateX(-Math.PI / 2)
+    : p.kind === "loft" ? loft(p)
     : new THREE.CircleGeometry(p.r, 64).rotateX(-Math.PI / 2);
   made.set(key, g);
   return g;

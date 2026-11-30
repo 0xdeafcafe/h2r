@@ -7,6 +7,7 @@ import { createGamesScreen, type GamesScreen, sampleGames } from "./games";
 import { createLayers, type Layers } from "./layer";
 import { createLevels, fadeWithLevel, type Level } from "./level";
 import { createMainMenu } from "./menu";
+import { createMessage, type Message } from "./message";
 import { createWaitLayer } from "./wait";
 import { createWall } from "./wall";
 
@@ -55,10 +56,12 @@ export interface XdashScene {
   games(): GamesScreen;
   /** Where meshes land on the picture, as a box from 0 to 1 (y down). */
   boxOf(meshes: THREE.Mesh[]): Box;
-  /** The overlay layers over the current level (layer.ts): Wait. While one
-   * is shown it owns the input (moves, presses, pods, the Games screen's
-   * input all do nothing) and the camera stays where it is. */
+  /** The overlay layers over the current level (layer.ts): Message, then
+   * Wait. While one is shown it owns the input (moves, presses, pods, the
+   * Games screen's input all do nothing) and the camera stays where it is. */
   readonly layers: Layers;
+  /** The message overlay (message.ts): TellUser, AskQuestion, BlockUser. */
+  readonly message: Message;
   /** How much taller than the viewpoint's own the view is (1 or more): a
    * window taller than 4:3 sees more above and below, never less across
    * (`lens`). */
@@ -152,6 +155,9 @@ export function createXdashScene(words?: readonly string[]): XdashScene {
   fadeWithLevel(mainGroup, main.alpha);
   const levels = createLevels(camera, main);
   const layers = createLayers();
+  // In the retail file's order (x_default.xap): the message, then the wait cursor.
+  const message = createMessage();
+  layers.add(message.layer);
   layers.add(createWaitLayer());
   const owned = () => layers.owner !== null;
   let games: GamesScreen | null = null;
@@ -251,6 +257,7 @@ export function createXdashScene(words?: readonly string[]): XdashScene {
     attract: () => menu.attract(now),
     tall: 1,
     layers,
+    message,
     update(seconds) {
       now = seconds;
       levels.advance(seconds);
@@ -304,6 +311,7 @@ export function createXdash(canvas: HTMLCanvasElement, words?: readonly string[]
     get camera() { return x.camera; },
     get scene() { return x.scene; },
     get selected() { return x.selected; },
+    get message() { return x.message; },
     get screen() { return x.screen; },
     get moving() { return x.moving; },
     get onArrive() { return x.onArrive; },

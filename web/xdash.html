@@ -1,16 +1,20 @@
 <!doctype html>
-<!-- Dev page for the dashboard scene (src/xdash/): ?w=&h= size; ?attract=1 flies the menu in; ?items=A,B,C,D[,E] sets the bars' words; ?art=<url> holds a picture in the orb; ?screen=games starts on the Games screen; ?overlay=wait shows the wait cursor's layer over it (W shows or hides it); arrows move, Enter or A presses (into Games from the main menu), Escape or B backs out; ?ref=<file in public/_ref/> lays a reference over it (&split=0..1 its share, from the left); ?still=1 stops the clock (window.renderAt(seconds) draws one frame). Not built. -->
+<!-- Dev page for the dashboard scene (src/xdash/): ?w=&h= size; ?attract=1 flies the menu in; ?items=A,B,C,D[,E] sets the bars' words; ?art=<url> holds a picture in the orb; ?screen=games starts on the Games screen; ?overlay=wait shows the wait cursor's layer over it (W shows or hides it); ?overlay=message shows the message (&kind=block|tell|ask, &text=, &default=yes|no; M shows or hides it), whose page buttons and keys (arrows, Enter, Escape) are messageDialog.ts's; arrows move, Enter or A presses (into Games from the main menu), Escape or B backs out; ?ref=<file in public/_ref/> lays a reference over it (&split=0..1 its share, from the left); ?still=1 stops the clock (window.renderAt(seconds) draws one frame). Not built. -->
 <html><head><meta charset="utf-8"><title>xdash</title>
 <style>@font-face { font-family: "Barlow Condensed"; src: url("/src/dash/fonts/BarlowCondensed-Medium.ttf") format("truetype"); font-weight: 500; }
-html,body{margin:0;background:#000}canvas{display:block}#ref{position:absolute;left:0;top:0;pointer-events:none}</style></head>
-<body><canvas id="c"></canvas><img id="ref" alt="">
+html,body{margin:0;background:#000}canvas{display:block}#ref{position:absolute;left:0;top:0;pointer-events:none}#ui{position:absolute;left:0;top:0}</style></head>
+<body><canvas id="c" aria-hidden="true"></canvas><img id="ref" alt=""><div id="ui"></div>
 <script type="module">
 import { createXdash } from "/src/xdash/scene.ts";
 import { TextureLoader } from "three";
+import { mountMessageDialog } from "/src/dash/messageDialog.ts";
+import { createDashSound } from "/src/dash/dashSound.ts";
 const q = new URLSearchParams(location.search);
 const w = +(q.get("w") ?? 1288), h = +(q.get("h") ?? 942);
 const c = document.getElementById("c");
 c.style.width = w + "px"; c.style.height = h + "px";
+const ui = document.getElementById("ui");
+ui.style.width = w + "px"; ui.style.height = h + "px";
 const x = createXdash(c, q.get("items")?.split(","));
 x.resize(w, h);
 window.xdash = x;
@@ -23,6 +27,12 @@ const keys = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: 
 addEventListener("keydown", (e) => {
   const k = keys[e.key];
   if (!k || x.moving) return;
+  // A shown message takes the keys (when its page buttons don't have the focus).
+  if (x.layers.owner === x.message.layer) {
+    const r = x.message.act(k, clock());
+    for (const cue of r.cues) sound.cue(cue);
+    return;
+  }
   if (x.screen === "menu") {
     if (k === "up") x.move(-1);
     else if (k === "down") x.move(1);
@@ -41,7 +51,22 @@ if (q.get("still")) held = 0;
 tick();
 if (q.get("screen") === "games") { x.goTo("games"); x.render(clock()); x.update(clock() + 2); }
 if (q.get("attract")) x.attract();
-if (q.get("overlay")) x.layers.get(q.get("overlay"))?.show(clock());
+const sound = createDashSound();
+mountMessageDialog({ host: ui, x, clock, cue: (cue) => sound.cue(cue) });
+// The f069 capture's message (BlockUser over the Memory screen) unless told otherwise.
+const F069 = "Searching for saved games and accounts...\nPlease wait.";
+const openMessage = () => {
+  const text = q.get("text") ?? F069, kind = q.get("kind") ?? "block";
+  if (kind === "ask") x.message.ask(text, q.get("default") === "no" ? "no" : "yes", clock());
+  else if (kind === "tell") x.message.tell(text, clock());
+  else x.message.block(text, clock());
+};
+if (q.get("overlay") === "message") openMessage();
+else if (q.get("overlay")) x.layers.get(q.get("overlay"))?.show(clock());
+addEventListener("keydown", (e) => {
+  if (e.key !== "m") return;
+  if (x.message.kind) for (const cue of x.message.close(clock())) sound.cue(cue); else openMessage();
+});
 addEventListener("keydown", (e) => {
   if (e.key !== "w") return;
   const l = x.layers.get("wait");
