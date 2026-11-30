@@ -515,6 +515,26 @@ pub(crate) fn registry_with_film(
         runtime::Guest::new(),
         runtime::Dispatch::default(),
     ));
+    registry_over(case, profile, film, &rt)
+}
+
+/// The windowed game's registry (the `window` plan of [`profile_cases`],
+/// `H2_FEATURES` as its switches) with every feature built over `rt`: the
+/// sim rig's plan (`crate::sim_rig`, docs/runtime/sim-rig.md).
+pub(crate) fn rig_registry(rt: &Arc<runtime::Runtime>) -> hooks::Registry {
+    let (_, mut case) = profile_cases().into_iter().find(|(name, _)| *name == "window").expect("the window profile");
+    case.switches = std::env::var("H2_FEATURES").unwrap_or_default();
+    registry_over(&case, super::compiled_render_hooks(), None, rt)
+}
+
+/// [`registry_with_film`] with its features built over `rt`.
+fn registry_over(
+    case: &Case,
+    profile: film::RenderHooks,
+    film: Option<Arc<crate::theater::Session>>,
+    rt: &Arc<runtime::Runtime>,
+) -> hooks::Registry {
+    let rt = Arc::clone(rt);
     let settings = case
         .settings
         .then(|| Arc::new(settings::Store::defaults(crate::setting_defs::ALL)));

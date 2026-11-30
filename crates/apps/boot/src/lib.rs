@@ -15,6 +15,9 @@ mod idle_audio;
 pub mod packages;
 // `store.status`: the tag store and the maps it serves (store_status.rs).
 pub mod store_status;
+// The sim rig: game ticks in a test process on a fixture (sim_rig.rs,
+// docs/runtime/sim-rig.md).
+pub mod sim_rig;
 /// The feature registration (`game::registration`, shared with the
 /// browser's plan, `game::plan`) and, here, its checks against the lift
 /// (`src/registration/`).
@@ -30,6 +33,7 @@ pub mod registration {
         HookRow, HostAnswers, PlanFacts, check_host_answers, check_pruned, host_answers, lift_replaced,
         plan_facts, replaced_entries,
     };
+    pub(crate) use profiles::rig_registry;
 
     #[cfg(test)]
     mod prune_check;
