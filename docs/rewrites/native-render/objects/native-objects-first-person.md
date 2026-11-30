@@ -129,6 +129,27 @@ do (`stage_images::layered_dimension`): the load's stage source
 the stage as that shape, and `LitProgramInput::layered` carries the
 image to `LitObjects::program`, which binds it as a cube or 3D view.
 
+### Shield overlays
+
+The shield and overshield on the arms are not layer 2: `fp_arms` has
+no layer-2 pass. They are variant overlays (`0x0004bf8f`..`0x0004c032`,
+`sections::effects`): the object visit draws the model again with an
+override shader from the hlmt's row `[hlmt+0x64]`.
+
+| Overlay | Active when | First person | Third person | Alpha |
+|---|---|---|---|---|
+| shield impact | body `+0xf4` above 0 | row `+0x80` | row `+0x88` | body `+0xf0` |
+| overshield | body `+0xf0` above `[0x45dbc0]` | row `+0xec` | row `+0xf4` | `[0x45dbc0]` minus body `+0xf0` |
+
+On Lockout they are `materchief_plasma_shield_fp` and
+`materchief_overshield_fp`, both transparent templates with layer-15
+passes only, so they draw in the first person's sorted pass
+`0x00040870` (slot 10). `viewmodels::extract` emits the base records
+(`Walk::emit`) without the visit's overlay passes, and its parts need a
+layer-3 pass, so neither overlay draws. `frame_models` refuses a
+third-person root with a variant overlay (`RootOverlay`): that object
+is skipped as a logged gap.
+
 A part sampling engine texture 3 binds the frame graph's accumulation
 colour target, Game(1), at its logical size.
 
