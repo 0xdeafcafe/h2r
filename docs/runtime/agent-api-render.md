@@ -11,6 +11,7 @@ Status: Built. Part of the [agent API](agent-api.md), which holds the wire, the 
 | `profile.fallbacks` | `{top?}` | where the fallback interpreter runs |
 | `profile.memory` | none | the flat RAM window's counters (below) |
 | `profile.memory.pages` | `{top?, census?}` | the pages outside the window by reason and owner, and the slow-access census (below) |
+| `profile.entries` | `{addrs?, ranges?, reset?}` | how often each lifted function entry in a set is entered (below) |
 | `profile.faults` | `{top?}` | the fault census: every guest memory fault and whether execution went on from it |
 | `profile.sample.start`, `.stop`, `.status` | `{hz?}`, `{inline?, symbols?}`, none | the in-process sampler; `symbols` names the frames |
 
@@ -23,6 +24,7 @@ h2 agent flatmem
 h2 agent slowpages on              # start the slow-access census
 h2 agent slowpages 30              # outside pages and the 30 slowest
 h2 agent faults
+h2 agent profile.entries '{"ranges":[["0x337000","0x388000"]]}'   # the network stack
 ```
 
 - **`profile.capture`** keeps every frame-stats row over the window and
@@ -138,6 +140,23 @@ h2 agent faults
   is the page's fast table entry (`{physical, read, write}`) that the paged
   inline path checks. A page whose `fast` entry allows the access and
   whose calls are mostly `gate_busy` is slow for the gate, not its mapping.
+- **Entry counts.** `profile.entries` (`Act`) tells whether lifted
+  functions ever run, so unreached code can be pruned from the lift.
+  `addrs` is a list of entry addresses (numbers or `"0x..."`); `ranges` is
+  a list of `[start, end)` pairs, each expanding to every lifted function
+  entry inside it (`Dispatch::lifted_entries_in`). The union is counted
+  from this call on (counts already taken are kept) and answered as
+  `rows` of `{addr, entries}`, ascending, with the entries never hit at 0,
+  plus `total`, `entered`, `never`, `watching` and `reset`. `reset: true`
+  zeroes the counts it reads. Neither field reads the set already
+  counted; both empty stops counting and forgets it. A set over 65536
+  addresses is refused. `runtime::entry_count` counts in the runner's
+  `step` for every CALL or JUMP to a watched entry, behind one relaxed
+  load when nothing is watched. A watched entry's entry-table element holds
+  the host-call thunk, as an overridden entry's does, so a direct call from
+  another generated body reaches the runner and is counted; a call between
+  two functions of one body is a C call and is not seen, so an entry only
+  reached from its own body reads 0.
 - **Faults.** `profile.faults {top}` (20 by default, 1 to 500) is the
   fault census (`runtime::fault_census`,
   [block-clock-imprecise-faults.md](block-clock-imprecise-faults.md)):

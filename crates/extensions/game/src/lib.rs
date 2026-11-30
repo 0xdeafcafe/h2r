@@ -25,6 +25,7 @@ pub fn say_once(line: String) {
 pub mod account_screen;
 pub mod actor_net;
 pub mod agent_frames;
+pub mod profile_entries;
 mod agent_spawn_view;
 pub mod spectator_view;
 pub mod tag_arena;

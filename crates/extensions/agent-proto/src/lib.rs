@@ -265,6 +265,10 @@ pub mod method {
     /// raised it, and whether guest execution went on from its state
     /// (`runtime::fault_census`).
     pub const PROFILE_FAULTS: &str = "profile.faults";
+    /// How often each lifted function entry in a set is entered
+    /// (`{addrs?, ranges?, reset?}`; `runtime::entry_count`), with the
+    /// entries never hit listed at 0.
+    pub const PROFILE_ENTRIES: &str = "profile.entries";
     /// The menu screen player one's input goes to (`H2_UI_WATCH=1`,
     /// `boot::ui_watch`): `{"screen", "window", "slot", "live_menu_row",
     /// "mode", "dialog", "age_ms"}`; `dialog` is the first screen on windows

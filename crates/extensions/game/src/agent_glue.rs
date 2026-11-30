@@ -681,6 +681,10 @@ pub fn add_runtime_methods(agent: &agent::Agent, rt: &std::sync::Arc<runtime::Ru
     agent::collision_sources::install(agent, rt);
     let rt = std::sync::Arc::clone(rt);
     let faults = std::sync::Arc::clone(&rt);
+    let entries = std::sync::Arc::clone(&rt);
+    agent.add_method(method::PROFILE_ENTRIES, Access::Act, move |v| {
+        crate::profile_entries::handle(&entries, v)
+    });
     agent.add_method(method::PROFILE_FAULTS, Access::Read, move |v| {
         let top = top_param(&v, 20)?;
         Ok(faults_json(&faults.fault_census().snapshot(), faults.module_features(), top))
@@ -1428,6 +1432,10 @@ mod tests {
         assert_eq!(r["error"]["code"], code::INVALID_PARAMS, "{r}");
         let rt = runtime::Runtime::new(runtime::Guest::new(), runtime::Dispatch::default());
         add_runtime_methods(&a, &rt);
+        let r = call(method::PROFILE_ENTRIES, json!({"addrs": [4096]}));
+        assert_eq!(r["result"]["rows"][0]["entries"], 0, "{r}");
+        let r = call(method::PROFILE_ENTRIES, json!({"addrs": [], "ranges": []}));
+        assert_eq!(r["result"]["watching"], false, "{r}");
         let r = call(method::PROFILE_FAULTS, json!({"top": 3}));
         assert_eq!(r["result"]["generated"], 0, "{r}");
         assert_eq!(r["result"]["precise_exits_needed"], false, "{r}");

@@ -79,6 +79,10 @@ pub struct Dispatch {
     /// The module's left-out code (docs/lifter/lift-pruning.md), if the
     /// lift left any out ([`Dispatch::set_pruned`]).
     pruned: Option<Arc<crate::pruned::Pruned>>,
+    /// Entries whose entries are counted ([`crate::entry_count`]): their
+    /// entry-table elements hold the host-call thunk so direct calls reach
+    /// the runner.
+    watched_entries: std::collections::HashSet<u32>,
 }
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
@@ -468,6 +472,7 @@ impl Dispatch {
             entry_table: self.entry_table.clone(),
             flat_fixups: self.flat_fixups.clone(),
             pruned: self.pruned.clone(),
+            watched_entries: self.watched_entries.clone(),
         }
     }
     /// Use the title's generated functions in an isolated executor. HLE-only
@@ -488,6 +493,29 @@ impl Dispatch {
             .iter()
             .filter(|(_, o)| o.enabled)
             .map(|(&a, _)| a)
+    }
+    /// Count entries to `addrs` too ([`crate::entry_count`]).
+    pub fn watch_entries(&mut self, addrs: impl IntoIterator<Item = u32>) {
+        self.watched_entries.extend(addrs);
+    }
+    /// Stop counting every entry.
+    pub fn clear_watched_entries(&mut self) {
+        self.watched_entries.clear();
+    }
+    pub(crate) fn watched_entries(&self) -> impl Iterator<Item = u32> + '_ {
+        self.watched_entries.iter().copied()
+    }
+    /// The lifted function entries (generated handlers) within any of
+    /// `ranges` (`[start, end)`), ascending.
+    pub fn lifted_entries_in(&self, ranges: &[(u32, u32)]) -> Vec<u32> {
+        let mut v: Vec<u32> = self
+            .generated
+            .keys()
+            .copied()
+            .filter(|a| ranges.iter().any(|&(s, e)| (s..e).contains(a)))
+            .collect();
+        v.sort_unstable();
+        v
     }
     /// The entry-table module's rows, if one is registered.
     pub(crate) fn entry_table(&self) -> Option<&Arc<crate::direct::EntryTable>> {
@@ -591,5 +619,38 @@ mod resume_owner_tests {
         let fork = d.fork(false, |_, _| false, |_, _| Handler::Rust(Arc::new(stop)));
         let (_, selector, owner) = fork.resolve_resume(SITE).unwrap();
         assert_eq!((selector, owner), (SITE, OWNER));
+    }
+}
+
+#[cfg(test)]
+mod entry_watch_tests {
+    use super::*;
+
+    fn stop(_: &mut CpuAbi, _: &mut ExecCtx, _: u32) -> Result<TransferAbi, GuestFault> {
+        Ok(TransferAbi::stop(0))
+    }
+
+    #[test]
+    fn lifted_entries_in_ranges_are_the_generated_ones_ascending() {
+        let mut d = Dispatch::default();
+        for a in [0x3000, 0x1000, 0x1010, 0x2000] {
+            d.register_generated_rust(a, stop).unwrap();
+        }
+        d.register_override(0x1005, "rust only", stop);
+        assert_eq!(d.lifted_entries_in(&[(0x1000, 0x1011), (0x3000, 0x3001)]), [0x1000, 0x1010, 0x3000]);
+        assert!(d.lifted_entries_in(&[]).is_empty());
+        assert!(d.lifted_entries_in(&[(0x1011, 0x2000)]).is_empty());
+    }
+
+    #[test]
+    fn watched_entries_are_kept_by_a_fork_and_cleared_on_request() {
+        let mut d = Dispatch::default();
+        d.watch_entries([0x1000, 0x1000, 0x2000]);
+        let fork = d.fork(false, |_, _| true, |_, _| Handler::Rust(Arc::new(stop)));
+        let mut w: Vec<u32> = fork.watched_entries().collect();
+        w.sort_unstable();
+        assert_eq!(w, [0x1000, 0x2000]);
+        d.clear_watched_entries();
+        assert_eq!(d.watched_entries().count(), 0);
     }
 }

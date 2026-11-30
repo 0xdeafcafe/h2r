@@ -24,6 +24,7 @@ pub struct Runtime {
     /// Shared with every [`SecondExecutor`](crate::executor::SecondExecutor) forked
     /// from this runtime, so what they run is recorded too.
     pub(crate) coverage: OnceLock<Arc<crate::coverage::Coverage>>,
+    pub(crate) entry_counts: crate::entry_count::EntryCounts,
     pub(crate) dispatch_census: Option<crate::entry_stats::DispatchCensus>,
     fault_census: crate::fault_census::FaultCensus,
     /// The registered modules' features, OR-ed
@@ -93,6 +94,7 @@ impl Runtime {
             tsc: Tsc::default(),
             words,
             coverage: OnceLock::new(),
+            entry_counts: Default::default(),
             dispatch_census: (std::env::var("H2_DISPATCH_STATS").as_deref() == Ok("1"))
                 .then(crate::entry_stats::DispatchCensus::default),
             fault_census: Default::default(),
@@ -214,6 +216,27 @@ impl Runtime {
     /// ([`crate::fault_census`]; the agent's `profile.faults`).
     pub fn fault_census(&self) -> &crate::fault_census::FaultCensus {
         &self.fault_census
+    }
+    /// Count entries to `addrs` from now on, adding to those already
+    /// counted ([`crate::entry_count`]; the agent's `profile.entries`).
+    pub fn watch_entries(&self, addrs: &[u32]) {
+        self.entry_counts.watch(addrs);
+        // Edits dispatch so the entry table sends direct calls to the runner.
+        self.edit_dispatch(|d| d.watch_entries(addrs.iter().copied()));
+    }
+    /// Stop counting entries and drop the counts.
+    pub fn clear_watched_entries(&self) {
+        self.entry_counts.clear();
+        self.edit_dispatch(|d| d.clear_watched_entries());
+    }
+    /// `(addr, entries)` for each of `addrs`, 0 where not counted;
+    /// `reset` zeroes the counts read.
+    pub fn entry_counts(&self, addrs: &[u32], reset: bool) -> Vec<(u32, u64)> {
+        self.entry_counts.read(addrs, reset)
+    }
+    /// The addresses counted now, ascending.
+    pub fn watched_entries(&self) -> Vec<u32> {
+        self.entry_counts.watched()
     }
     /// Runtime dispatch counters, enabled when constructed with
     /// `H2_DISPATCH_STATS=1`.
