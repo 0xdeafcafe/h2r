@@ -152,3 +152,87 @@ fn fast_path_values_stay_on_the_host() {
     assert_eq!(x.compare(nan, third, false), None);
     assert_eq!(x.flags() & 1, 1);
 }
+
+/// The CRT's `acos` on the model, by hand: `fpatan(fsqrt((1 + x) * (1 - x)), x)` on the
+/// `x87` crate's steps, one `fadd`, `fsub`, `fmul` and `fsqrt` at a time under the word.
+fn acos_model(control: u16, a: u32) -> (u32, u16) {
+    let mut s = fp::X87Abi {
+        control,
+        tag: 0xffff,
+        ..Default::default()
+    };
+    fp::ld_f32(&mut s, a);
+    fp::ld_const(&mut s, 0);
+    fp::arith(&mut s, fp::arith_op::ADD, 0, fp::src_kind::ST, 1);
+    fp::ld_const(&mut s, 0);
+    fp::arith(&mut s, fp::arith_op::SUB, 0, fp::src_kind::ST, 2);
+    fp::arith(
+        &mut s,
+        fp::arith_op::MUL | fp::ARITH_POP,
+        1,
+        fp::src_kind::ST,
+        0,
+    );
+    fp::unary(&mut s, fp::unary_op::SQRT);
+    fp::xch(&mut s, 1);
+    fp::unary(&mut s, fp::unary_op::PATAN);
+    let (_, store) = fp::st_f32(&s, 0);
+    fp::store_commit(&mut s, store.status, true);
+    (store.value, s.status & 0x3f)
+}
+
+#[test]
+fn acos_under_the_games_word_matches_the_model_steps() {
+    let mut seed = 0x1234_5678_9abc_def1u64;
+    let mut next = || {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        seed
+    };
+    for control in [0x007f, 0x027f, 0x037f] {
+        for i in 0..4000u32 {
+            // Every f32 in (-1, 1) by a random mantissa, plus the ends' neighbours.
+            let r = next();
+            let v = if i % 8 == 0 {
+                [
+                    0.0f32,
+                    -0.0,
+                    0.5,
+                    -0.5,
+                    1e-30,
+                    -1e-30,
+                    0.999_999_94,
+                    -0.999_999_94,
+                ][(r >> 20) as usize % 8]
+            } else {
+                ((r >> 11) as f64 / (1u64 << 53) as f64 * 2.0 - 1.0) as f32
+            };
+            let a = v.to_bits();
+            let x = X87::new(control);
+            let got = x.store32(x.acos(x.load32(a)));
+            let (want, _) = acos_model(control, a);
+            assert_eq!(got, want, "acos({v}) under {control:#x}");
+        }
+    }
+}
+
+#[test]
+fn acos_edges_are_the_crts() {
+    let x = X87::new(0x027f);
+    let at = |v: f32| x.store32(x.acos(x.load32(v.to_bits())));
+    assert_eq!(at(1.0), 0.0f32.to_bits());
+    assert_eq!(at(-1.0), std::f32::consts::PI.to_bits());
+    assert_eq!(at(0.0), std::f32::consts::FRAC_PI_2.to_bits());
+    // Out of the domain, and the infinities: the indefinite.
+    for v in [1.5f32, -2.0, 1.000_000_1, f32::INFINITY, f32::NEG_INFINITY] {
+        assert_eq!(at(v), 0xffc0_0000, "acos({v})");
+    }
+    // A quiet NaN stays a NaN.
+    assert!(f32::from_bits(at(f32::from_bits(0x7fc0_1234))).is_nan());
+    // Another control word is forced to nearest with every exception masked: the same bits.
+    let y = X87::new(0x0e7f);
+    let r = y.store32(y.acos(y.load32(0.25f32.to_bits())));
+    let z = X87::new(0x027f);
+    assert_eq!(r, z.store32(z.acos(z.load32(0.25f32.to_bits()))));
+}

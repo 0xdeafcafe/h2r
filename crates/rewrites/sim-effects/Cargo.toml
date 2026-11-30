@@ -19,6 +19,8 @@ sim-objects.workspace = true
 # The SSE adds and the x87 integer store of the object and sound arms.
 simd.workspace = true
 x87.workspace = true
+# `det::Fp` and `det::X87`: the decal builder's float rules (docs/engine/decal-builder-port.md).
+sim-core.workspace = true
 # `gap!`: a named gap logs once and carries on.
 logging.workspace = true
 
