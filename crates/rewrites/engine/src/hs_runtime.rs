@@ -801,12 +801,12 @@ impl Engine for GuestEngine<'_> {
     }
     /// A builtin with a Rust body ([`builtins`]) answers here, inside the
     /// segment. A hooked or rebound evaluator runs in the guest between
-    /// segments ([`hs_guest`]); any other builtin is a named panic
-    /// ([`builtins::gap`]).
+    /// segments ([`hs_guest`]); any other builtin is a named gap
+    /// ([`builtins::gap`]): logged once, answered as none or zero.
     fn call(&mut self, call: EngineCall<'_>) -> Result<Cell, EngineError> {
         let Some(answer) = builtins::run(&mut *self.m, &call) else {
             if !builtins::runs_in_guest(call.evaluate) {
-                builtins::gap(&call);
+                return Ok(builtins::gap(&call));
             }
             return Err(EngineError::Pending);
         };
