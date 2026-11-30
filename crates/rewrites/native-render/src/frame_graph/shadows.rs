@@ -12,12 +12,17 @@
 //! against the tile at the guest's W-buffer depth. The frame's first
 //! stage plans every view's tiles and draws the changed ones; each stage
 //! then draws its own view's receivers: the structure parts of the
-//! view's clusters (`sun_casters::WorldReceivers::shadow_parts`) and the
-//! view's instances, the caster included, whose spheres meet the tile.
+//! view's clusters (`sun_casters::WorldReceivers::shadow_parts`), and
+//! nothing else. Retail projects an object's shadow on the environment
+//! and never on objects, the caster's own body included; a body re-skinned
+//! as a receiver also differs from the body the frame drew (another
+//! variant, LOD and pose source), so its depth test drew dark streaks and
+//! whole black bodies across characters.
 //!
 //! A scene with no caster models or no world receivers for its map
 //! (`sun_casters::models_for`, `world_for`) draws no object shadow: the
-//! map's objects or BSP have not loaded for it.
+//! map's objects or BSP have not loaded for it. Shadows Off
+//! (`options::Shadows::Off`, Settings graphics.shadows) plans no stage.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -29,7 +34,8 @@ use gfx::external::{ExternalAttachments, ExternalEncoded};
 use super::{Cameras, GUEST, guest_rect, last_stages, nothing, texel_viewport};
 use crate::program::ViewInputs;
 use crate::stage::{FrameOp, Stage, StageWork};
-use crate::sun_casters::{self, CasterMesh, DRAW_THRESHOLD, SharedModels, SharedWorld};
+use crate::options::Shadows;
+use crate::sun_casters::{self, CasterMesh, DRAW_THRESHOLD, ReceiverMesh, SharedModels, SharedWorld, WorldReceivers};
 use crate::sun_tiles::{ATLAS_EDGE, SunCaster, SunPlan, floats_hash};
 use crate::sun_tiles_gpu::{ReceiverPass, SunFrame, SunMesh, SunReceiver, SunShadows, TilePass};
 
@@ -39,10 +45,15 @@ use crate::sun_tiles_gpu::{ReceiverPass, SunFrame, SunMesh, SunReceiver, SunShad
 pub const RECEIVER_DEPTH_BIAS: f32 = 0.005;
 
 /// The object-shadow stage of each game view with casters, by the index
-/// of its last opaque op. Empty when the scene has no caster, or no caster
-/// models or world receivers are offered for its map.
-pub(crate) fn plan(ops: &[FrameOp], cameras: &Cameras, scene: &Arc<FrameScene>) -> Vec<(usize, SlotAt, Box<dyn Stage>)> {
-    if !scene.nearby_casters.iter().any(|(_, c)| casts(c.strength)) {
+/// of its last opaque op. Empty when Shadows is Off, the scene has no
+/// caster, or no caster models or world receivers are offered for its map.
+pub(crate) fn plan(
+    ops: &[FrameOp],
+    cameras: &Cameras,
+    scene: &Arc<FrameScene>,
+    shadows: Shadows,
+) -> Vec<(usize, SlotAt, Box<dyn Stage>)> {
+    if shadows == Shadows::Off || !scene.nearby_casters.iter().any(|(_, c)| casts(c.strength)) {
         return Vec::new();
     }
     let epoch = scene.id.map_epoch;
@@ -217,23 +228,14 @@ impl FrameShadows {
         drop(held);
         let mut receivers = vec![Vec::new(); self.views.len()];
         for (n, caster) in &casters {
-            let Some(tile) = plan.tiles.iter().find(|t| t.id == caster.id) else { continue };
+            if !plan.tiles.iter().any(|t| t.id == caster.id) {
+                continue;
+            }
             let v = &scene.views[self.views[*n].index as usize];
             let mut on = Vec::new();
-            for part in self.world.shadow_parts(scene.clusters_of(v), caster) {
+            for part in receiver_parts(&*self.world, scene, v, caster) {
                 if let Some(mesh) = world_mesh(device, &part.mesh) {
                     on.push((mesh, part.centre, part.radius));
-                }
-            }
-            for i in scene.instances_of(v) {
-                let (centre, radius) = i.sphere;
-                let nodes = scene.nodes_of(i);
-                if !tile.meets(centre, radius) || !posed(nodes) {
-                    continue;
-                }
-                let Some(model) = models.model(i.definition) else { continue };
-                if let Some(mesh) = upload(device, &sun_casters::skin(model, nodes)) {
-                    on.push((mesh, centre, radius));
                 }
             }
             if !on.is_empty() {
@@ -242,6 +244,13 @@ impl FrameShadows {
         }
         Prepared { shadows, plan, tiles, receivers }
     }
+}
+
+/// What `caster`'s tile is multiplied onto in view `v`: the structure
+/// parts of the view's clusters. No object receives, the caster included:
+/// retail projects object shadows on the environment only.
+fn receiver_parts(world: &dyn WorldReceivers, scene: &FrameScene, v: &frame_scene::View, caster: &SunCaster) -> Vec<ReceiverMesh> {
+    world.shadow_parts(scene.clusters_of(v), caster)
 }
 
 /// One view's object shadows; the frame's first also draws the tiles.
@@ -319,9 +328,9 @@ impl ShadowStage {
 mod tests {
     use super::*;
     use crate::model::Model;
-    use crate::sun_casters::{CasterModels, ReceiverMesh, WorldPart, WorldReceivers};
+    use crate::sun_casters::{CasterModels, ReceiverKey, WorldPart};
     use crate::world::Owner;
-    use frame_scene::{NearbyCaster, SceneBuilder, SceneId, Stamp, ViewKey};
+    use frame_scene::{InstanceInput, InstanceKey, NearbyCaster, SceneBuilder, SceneId, Stamp, ViewKey};
 
     struct Named;
     impl Stage for Named {
@@ -385,6 +394,56 @@ mod tests {
         b.seal(Stamp::default()).unwrap()
     }
 
+    /// The ground: one structure part under every caster.
+    struct Ground;
+    impl WorldReceivers for Ground {
+        fn shadow_parts(&self, _: &[u16], _: &SunCaster) -> Vec<ReceiverMesh> {
+            let mesh = Arc::new(CasterMesh { positions: vec![[0.0; 3]; 3], normals: vec![[0.0, 0.0, 1.0]; 3], indices: vec![0, 1, 2] });
+            vec![ReceiverMesh { key: ReceiverKey::World(Owner::Cluster(0), 0), mesh, centre: [4.0, 0.0, -1.0], radius: 3.0 }]
+        }
+        fn part(&self, _: Owner, _: u8) -> Option<WorldPart> {
+            None
+        }
+    }
+
+    /// Retail projects object shadows on the environment only: an object
+    /// the tile reaches, the caster's own body included, receives nothing
+    /// (a re-skinned body drew dark streaks across characters).
+    #[test]
+    fn only_the_structure_receives_an_object_shadow() {
+        let mut b = SceneBuilder::default();
+        b.begin(SceneId::default());
+        b.open_view(ViewKey { kind: ViewKind::Game, player: 0, view: 0 }, camera()).unwrap();
+        b.add_nearby_casters(vec![caster(0.5)]).unwrap();
+        for (key, centre) in [(7, [4.0, 0.0, 0.0]), (8, [4.5, 0.0, 0.0])] {
+            b.push_instance(InstanceInput {
+                key: InstanceKey(key),
+                definition: 1,
+                model: 1,
+                nodes: &[NodeMatrix::IDENTITY],
+                sphere: (centre, 1.0),
+                lighting: None,
+                defaults: None,
+            })
+            .unwrap();
+        }
+        let scene = b.seal(Stamp::default()).unwrap();
+        let v = &scene.views[0];
+        assert_eq!(scene.instances_of(v).len(), 2, "the caster and a biped beside it are in the view");
+        let caster = SunCaster {
+            id: 7,
+            centre: [4.0, 0.0, 0.0],
+            radius: 1.0,
+            screen_diameter: 100.0,
+            towards_light: [0.0, 0.0, 1.0],
+            strength: 0.5,
+            rows: 0,
+        };
+        let parts = receiver_parts(&Ground, &scene, v, &caster);
+        let keys: Vec<_> = parts.iter().map(|p| p.key).collect();
+        assert_eq!(keys, [ReceiverKey::World(Owner::Cluster(0), 0)], "the ground alone receives");
+    }
+
     fn stage(slot: Slot, view: u8) -> FrameOp {
         FrameOp::Stage { slot: SlotAt { slot, view }, stage: Box::new(Named) }
     }
@@ -402,13 +461,13 @@ mod tests {
         let epoch = 0x5ad0_0001;
         let with = scene(epoch, &[(0, 0.5), (1, 0.05)]);
         let cameras = Cameras::of(&with, None);
-        assert!(plan(&ops, &cameras, &with).is_empty(), "no models or world offered for the map");
+        assert!(plan(&ops, &cameras, &with, Shadows::Retail).is_empty(), "no models or world offered for the map");
 
         let models: SharedModels = Arc::new(Models);
         let world: SharedWorld = Arc::new(World);
         sun_casters::set_models(epoch, Some(&models));
         sun_casters::set_world(epoch, Some(&world));
-        let planned = plan(&ops, &cameras, &with);
+        let planned = plan(&ops, &cameras, &with, Shadows::Retail);
         let at: Vec<_> = planned.iter().map(|(i, slot, s)| (*i, *slot, s.name())).collect();
         assert_eq!(
             at,
@@ -416,10 +475,15 @@ mod tests {
             "view 0's caster casts after its last opaque stage; view 1's is under the threshold"
         );
 
+        for on in [Shadows::Retail, Shadows::High, Shadows::Ultra] {
+            assert_eq!(plan(&ops, &cameras, &with, on).len(), 1, "{on:?} draws object shadows");
+        }
+        assert!(plan(&ops, &cameras, &with, Shadows::Off).is_empty(), "Shadows Off: no object shadows");
+
         let without = scene(epoch, &[]);
-        assert!(plan(&ops, &Cameras::of(&without, None), &without).is_empty(), "no caster, no stage");
+        assert!(plan(&ops, &Cameras::of(&without, None), &without, Shadows::Retail).is_empty(), "no caster, no stage");
         let other = scene(epoch + 1, &[(0, 0.5)]);
-        assert!(plan(&ops, &Cameras::of(&other, None), &other).is_empty(), "another map's models are not read");
+        assert!(plan(&ops, &Cameras::of(&other, None), &other, Shadows::Retail).is_empty(), "another map's models are not read");
         sun_casters::set_models(epoch, None);
         sun_casters::set_world(epoch, None);
     }

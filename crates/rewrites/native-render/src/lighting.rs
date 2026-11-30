@@ -26,11 +26,12 @@ pub fn lighting() -> Result<Lighting, String> {
 }
 
 /// The factor shadow maps are made at for render scale `scale`: 1 for the
-/// Shadows row's Retail; for High and Ultra the render scale, at least 2,
+/// Shadows row's Retail and Off (Off draws the lights' maps as Retail and
+/// no object shadow); for High and Ultra the render scale, at least 2,
 /// so a one-tap edge is sharper than retail's filtered one at 1x too.
 pub fn shadow_scale(scale: u32, shadows: Shadows) -> u32 {
     match shadows {
-        Shadows::Retail => 1,
+        Shadows::Retail | Shadows::Off => 1,
         Shadows::High | Shadows::Ultra => scale.clamp(2, MAX_SCALE),
     }
 }
@@ -49,5 +50,6 @@ mod tests {
         assert_eq!(shadow_scale(1, Shadows::High), 2);
         assert_eq!(shadow_scale(4, Shadows::Ultra), 4);
         assert_eq!(shadow_scale(4, Shadows::Retail), 1);
+        assert_eq!(shadow_scale(4, Shadows::Off), 1);
     }
 }

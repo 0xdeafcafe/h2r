@@ -322,19 +322,19 @@ fn video_walks_into_display_and_back() {
     assert_eq!(stack.step(&mut s, Input::Down), ListEffect::None, "two rows");
     assert_eq!(stack.step(&mut s, Input::A), ListEffect::Open(GRAPHICS));
     assert_eq!(StackPage::top(&s), Some(GRAPHICS));
-    // Shadows, the third row, offers three values: A opens the picker
-    // (Retail, High, Ultra), and only choosing one changes it.
+    // Shadows, the third row, offers four values: A opens the picker
+    // (Retail, High, Ultra, Off), and only choosing one changes it.
     assert_eq!(stack.step(&mut s, Input::Down), ListEffect::Focus(1));
     assert_eq!(stack.step(&mut s, Input::Down), ListEffect::Focus(2));
     let shadows = || m.line(m.row(video_screen::GRAPHICS_LIST, 2).unwrap());
     assert_eq!(shadows(), "Shadows: Retail");
-    for (choice, line) in [(1, "Shadows: High"), (2, "Shadows: Ultra"), (0, "Shadows: Retail")] {
+    for (choice, line) in [(1, "Shadows: High"), (2, "Shadows: Ultra"), (3, "Shadows: Off"), (0, "Shadows: Retail")] {
         assert_eq!(
             stack.step(&mut s, Input::A),
             ListEffect::Open(crate::ui_kit::picker::NAME)
         );
         let pick = crate::ui_kit::picker::current().unwrap();
-        assert_eq!(pick.values, ["Retail", "High", "Ultra"]);
+        assert_eq!(pick.values, ["Retail", "High", "Ultra", "Off"]);
         (pick.set)(choice);
         assert_eq!(shadows(), line);
     }

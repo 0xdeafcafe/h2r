@@ -616,7 +616,7 @@ impl CaptureOptions {
     /// (`native_render::options`, which a test holds this table to).
     pub const VALUES: [(&'static str, &'static [&'static str]); 6] = [
         ("lighting", &["retail", "e3", "dynamic", "relight-on", "relight-off"]),
-        ("shadows", &["retail", "high", "ultra"]),
+        ("shadows", &["retail", "high", "ultra", "off"]),
         ("reflections", &["retail", "planar", "full"]),
         ("anti_aliasing", &["off", "edge"]),
         ("texture_filtering", &["retail", "4x", "8x", "16x"]),
