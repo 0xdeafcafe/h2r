@@ -1,6 +1,6 @@
 # World teardown and rebuild in Rust
 
-Status: Design. Nothing here is built; the pressure loop's four callouts and every lifecycle slot not listed under "Stores" are guest calls.
+Status: Design. Nothing here is built; the pressure loop's three callouts and every lifecycle slot not listed under "Stores" are guest calls.
 Code: `crates/rewrites/engine/src/havok_pressure.rs` (`Check`, the caller that exists), `crates/rewrites/engine/src/havok_teardown.rs` (new), `crates/rewrites/engine/src/lifecycle.rs` (new). Tests: `crates/rewrites/engine/tests/sim_havok_differential.rs`, `crates/rewrites/engine/tests/lifecycle_differential.rs` (new).
 Switch: none.
 
@@ -12,7 +12,7 @@ lifecycle table 0x440dd8, 68 rows x 9 words    engine::lifecycle::TABLE, 68 rows
   0x137d00  dispose map    col 3, last..first    lifecycle::dispose_map(&mut World)
   0x137d40  activate BSP   col 4, first..last    lifecycle::activate_bsp(&mut World)
   0x137da0  deactivate BSP col 5, last..first    lifecycle::deactivate_bsp(&mut World)
-pressure loop 0x146bf0                         havok_pressure::Check, no callout
+pressure loop 0x146bf0                         havok_pressure::Check, three callouts
   0x1c27a0 physics' col 5   teardown             havok_teardown::Teardown
   0x1c2690 physics' col 4   rebuild              havok_teardown::Rebuild
   0x1c4040 one eviction                          havok_evict::Evict
@@ -178,10 +178,15 @@ Thiscall, `ecx` the round, `al` the last tier, stack `(step, recent, -1)`,
 ### The report `0x1c4590`
 
 It counts bodies with the iterator `0x2797a0` (the walk depth `[0x51ecb0]`
-goes up one and back), reads the pools' statistics and formats ten lines
-into a stack buffer through `0x1c4560` (`0x321980`), which nothing reads
-(**E**). The Rust loop makes no call for it. **S**: the differential in lane
-T1 shows no byte outside the stack changes.
+goes up one and back), reads the pools' statistics (`0x22cbd0`, `0x22cc30`,
+`0x22cb00`, `0x22c390`, the component sizes `0x1d3880`, each writing only the
+caller's stack buffer) and formats lines into a stack buffer through
+`0x1c4560` (`0x321980`), which nothing reads (**E**). The one virtual it
+calls, `vt[+0x1c]` of `[0x480118]`, is `0x72c70`, `ret 4`. The Rust loop
+makes no call for it: `Check` goes from the level test to the level read.
+`pressure_report_writes_nothing` runs the lifted report over seeded worlds
+with the iterator and the formatter stubbed and finds no byte changed
+outside the stack.
 
 ## Stores
 
@@ -286,7 +291,6 @@ them; T and L run in parallel.
 
 | Lane | Guest entries | Files | Done when |
 |---|---|---|---|
-| **T1** report | `0x1c4590`, `0x1c4560` | `engine/src/havok_pressure.rs`, `havok_bracket.rs`, `havok_shell.rs` (drop `Out::Report`, `Callee::Report`, the `GUEST_CALLS` word), `engine/tests/sim_havok_differential.rs`, `sim-bridge/seam-ledger.toml` | `pressure_report_writes_nothing`: the lifted report with `0x2797a0`, `0x321980` and the pool virtuals stubbed leaves watched memory equal |
 | **T2** teardown frame | `0x1c27a0`, inline `0x30bd50`, `0x1c34a0`, `0x1c2890`, `0x1cec80`, `0x1c29d0` | `engine/src/havok_teardown.rs` (new, `Teardown`), the test file | `havok_teardown_matches_lifted`; callouts: `0x30f800`, `0x278f00`, `0x30c3e0`, `0x279740`, `0x1cf9f0`, `0x321379`, `0x2d7f00`, `0x146ac0`, the destructors |
 | **T3** rebuild frame | `0x1c2690`, inline `0x1c39c0`, `0x30be40`, `0x1c2a10` | `engine/src/havok_teardown.rs` (`Rebuild`), the test file | `havok_world_rebuild_matches_lifted`; callouts: `0x146a20`, `0x2d8780`, `0x3202bb`, `0x277840`, `0x1c2910`, `0x1c2d40`, `0x1c51c0`, `0x30f2d0`, `0x30bc90`, `0x278f00`, `0xbaeb0`, `0x1c35f0`; `Check` and `havok_rebuild::Rebuild` inline |
 | **T4** wire in | the slots of row 59 | `engine/src/havok_pressure.rs` (`Out::Teardown`, `Out::Rebuild` become stages), `havok_bracket.rs`, `havok_shell.rs`, `sim-bridge/src/sim_physics.rs` (entries at `0x1c27a0`, `0x1c2690`), `seam-ledger.toml`, [havok-step.md](havok-step.md) | the pressure differential runs with two stubs fewer; the entries have no lifted caller |
@@ -320,7 +324,7 @@ and joins the lane of the store that ports its tick code.
   `0x1c2600`, `0x1c2670`, the no-op, `0x1c2690`, `0x1c27a0`.
 - **E** Every step of the teardown, rebuild and eviction tables:
   `h2 disasm` at the entry named in the row.
-- **Code** The pressure loop's stages and its four callouts:
+- **Code** The pressure loop's stages and its three callouts:
   `engine::havok_pressure::Check::advance`.
 - **Code** The slots that are Rust: `sim_bridge::sim_sound::entries::map_state`,
   `render_bridge::front_end`, `engine::hs_runtime::dispose`.
@@ -329,7 +333,6 @@ and joins the lane of the store that ports its tick code.
 
 ## Not verified
 
-- Whether the report `0x1c4590` writes any byte outside its stack frame (T1).
 - Columns 6 to 8 have three callbacks (`0xd4e60` in row 57, `0x17d5e0` in
   row 37, `0xb6df0` in row 27); their drivers are not found.
 - The callbacks' bodies past their first `ret` were not read for the rows in
