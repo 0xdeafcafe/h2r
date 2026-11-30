@@ -906,7 +906,9 @@ fn a_codec_one_shot_streams_from_its_start() {
     assert_eq!(*fake.asked.lock().unwrap(), [key], "streamed, not decoded whole");
     h.frame(&scene(0));
     assert_eq!(h.voice(handle(1)).unwrap().volume_mb, 0);
-    assert_eq!((lock(&mixer).stream_count(), lock(&mixer).buffer_count()), (1, 0));
+    let streams = lock(&mixer).stream_count();
+    let buffers = lock(&mixer).buffer_count();
+    assert_eq!((streams, buffers), (1, 0));
     assert_eq!(h.feed_counters().streamed_chunks, 10);
 }
 
