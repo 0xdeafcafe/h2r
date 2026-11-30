@@ -7,6 +7,7 @@ import { createGamesScreen, type GamesScreen, sampleGames } from "./games";
 import { createLayers, type Layers } from "./layer";
 import { createLevels, fadeWithLevel, type Level } from "./level";
 import { createMainMenu } from "./menu";
+import { createKeyboard, type Keyboard } from "./keyboard";
 import { createMessage, type Message } from "./message";
 import { createWaitLayer } from "./wait";
 import { createWall } from "./wall";
@@ -56,10 +57,12 @@ export interface XdashScene {
   games(): GamesScreen;
   /** Where meshes land on the picture, as a box from 0 to 1 (y down). */
   boxOf(meshes: THREE.Mesh[]): Box;
-  /** The overlay layers over the current level (layer.ts): Message, then
-   * Wait. While one is shown it owns the input (moves, presses, pods, the
+  /** The overlay layers over the current level (layer.ts): Keyboard,
+   * Message, then Wait. While one is shown it owns the input (moves, presses, pods, the
    * Games screen's input all do nothing) and the camera stays where it is. */
   readonly layers: Layers;
+  /** The on-screen keyboard overlay (keyboard.ts): ShowKeyboard. */
+  readonly keyboard: Keyboard;
   /** The message overlay (message.ts): TellUser, AskQuestion, BlockUser. */
   readonly message: Message;
   /** How much taller than the viewpoint's own the view is (1 or more): a
@@ -155,7 +158,10 @@ export function createXdashScene(words?: readonly string[]): XdashScene {
   fadeWithLevel(mainGroup, main.alpha);
   const levels = createLevels(camera, main);
   const layers = createLayers();
-  // In the retail file's order (x_default.xap): the message, then the wait cursor.
+  // In the retail file's order (x_default.xap): the keyboard, the message,
+  // then the wait cursor, so a message shows over the keyboard.
+  const keyboard = createKeyboard();
+  layers.add(keyboard.layer);
   const message = createMessage();
   layers.add(message.layer);
   layers.add(createWaitLayer());
@@ -257,6 +263,7 @@ export function createXdashScene(words?: readonly string[]): XdashScene {
     attract: () => menu.attract(now),
     tall: 1,
     layers,
+    keyboard,
     message,
     update(seconds) {
       now = seconds;
@@ -311,6 +318,7 @@ export function createXdash(canvas: HTMLCanvasElement, words?: readonly string[]
     get camera() { return x.camera; },
     get scene() { return x.scene; },
     get selected() { return x.selected; },
+    get keyboard() { return x.keyboard; },
     get message() { return x.message; },
     get screen() { return x.screen; },
     get moving() { return x.moving; },

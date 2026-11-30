@@ -1,13 +1,14 @@
 // The dashboard's sounds on the site (docs/live/web/xdash.md, "Sound"): a
-// tick for a move, a chime for A, a fall for B, a beep as a message closes
-// and a rush of air while the camera flies between screens. All made here with Web Audio; no retail
+// tick for a move, a chime for A, a fall for B, a beep as a message closes,
+// the on-screen keyboard's two keystrokes and its refusal, and a rush of air
+// while the camera flies between screens. All made here with Web Audio; no retail
 // sound ships. The room's mute (src/halo2/crtAudio.ts, `SOUND.key`) mutes
 // these too. A browser plays nothing before the visitor's first key, click
 // or touch, so the context starts on the first one.
 
 import { SOUND } from "../halo2/crtAudio";
 
-export type DashCue = "move" | "select" | "back" | "fly" | "complete";
+export type DashCue = "move" | "select" | "back" | "fly" | "complete" | "stroke1" | "stroke2" | "error";
 
 /** The cues' levels and shapes. */
 export const DASH_SOUND = {
@@ -22,6 +23,16 @@ export const DASH_SOUND = {
   /** A message closing (retail's Global Completion Beep, played by
    * CloseMessage): one short high note, by ear. */
   complete: { hz: 1568, peak: 0.05, length: 0.12 },
+  /** The keyboard's highlight moving (retail's Global Keyboard Stroke 1,
+   * at 0.88 against the scroll beep's 0.85): a light tick, a little noise
+   * through a high band with a short high note, by ear. */
+  stroke1: { band: 5200, q: 3, noise: 0.05, hz: 2350, peak: 0.025, length: 0.035 },
+  /** A key pressed (Global Keyboard Stroke 2, 0.88): a firmer, lower click,
+   * by ear. */
+  stroke2: { band: 2600, q: 2, noise: 0.07, hz: 1180, peak: 0.035, length: 0.06 },
+  /** A key refused (Global Error Message B, 0.85): two short low notes, the
+   * second lower, by ear. */
+  error: { notes: [330, 262], gap: 0.09, peak: 0.05, length: 0.11 },
   /** The flight: noise through a band that sweeps up and back, and a low
    * swell, over the level change's second. */
   fly: { seconds: 1, from: 260, to: 2600, q: 1.4, peak: 0.12, low: [70, 110], lowPeak: 0.05 },
@@ -68,6 +79,21 @@ export function createDashSound(): DashSound {
     osc.stop(at + length + 0.05);
   };
 
+  /** A keystroke: a burst of noise through a band, and a short note. */
+  const stroke = (at: number, k: { band: number; q: number; noise: number; hz: number; peak: number; length: number }) => {
+    const src = ctx!.createBufferSource(), band = ctx!.createBiquadFilter(), gain = ctx!.createGain();
+    src.buffer = noise!;
+    band.type = "bandpass";
+    band.frequency.value = k.band;
+    band.Q.value = k.q;
+    gain.gain.setValueAtTime(k.noise, at);
+    gain.gain.exponentialRampToValueAtTime(0.0001, at + k.length);
+    src.connect(band).connect(gain).connect(out!);
+    src.start(at, Math.random() * 0.5);
+    src.stop(at + k.length + 0.02);
+    tone(at, k.hz, k.hz * 0.9, k.peak, k.length);
+  };
+
   const fly = (at: number) => {
     const F = DASH_SOUND.fly;
     const src = ctx!.createBufferSource(), band = ctx!.createBiquadFilter(), gain = ctx!.createGain();
@@ -109,6 +135,13 @@ export function createDashSound(): DashSound {
         case "back": { const b = DASH_SOUND.back; tone(t, b.from, b.to, b.peak, b.length); break; }
         case "complete": { const c = DASH_SOUND.complete; tone(t, c.hz, c.hz, c.peak, c.length); break; }
         case "fly": fly(t); break;
+        case "stroke1": stroke(t, DASH_SOUND.stroke1); break;
+        case "stroke2": stroke(t, DASH_SOUND.stroke2); break;
+        case "error": {
+          const e = DASH_SOUND.error;
+          e.notes.forEach((hz, i) => tone(t + i * e.gap, hz, hz, e.peak, e.length));
+          break;
+        }
       }
     },
     dispose() {

@@ -8,6 +8,7 @@
 
 import * as THREE from "three";
 import { FILES_PARTS } from "./filesParts";
+import { KEYBOARD_PARTS } from "./keyboardParts";
 import { MESSAGE_PARTS } from "./messageParts";
 
 type V2 = readonly [number, number];
@@ -379,7 +380,7 @@ export function partGeometry(key: string): THREE.BufferGeometry | null {
     made.set(key, g);
     return g;
   }
-  const p = PARTS[key] ?? FILES_PARTS[key] ?? MESSAGE_PARTS[key];
+  const p = PARTS[key] ?? FILES_PARTS[key] ?? MESSAGE_PARTS[key] ?? KEYBOARD_PARTS[key];
   if (!p) return null;
   const g = p.kind === "shell" ? shell(p)
     : p.kind === "plate" ? plate(p)

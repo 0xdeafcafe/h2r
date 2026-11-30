@@ -34,6 +34,8 @@ const FALLOFFS: Record<string, Falloff> = {
 export type Backing = { colour: Rgba } & ({ kind: "round"; factor: number; max: number } | { kind: "mask" });
 export const BACKINGS: Record<string, Backing> = {
   PanelBacking_01: { colour: [4, 20, 0, 255], kind: "mask" },
+  // The keyboard's panel back: black at 255 under keyboard_alpha [data] (mat:153).
+  PanelBacking_02: { colour: [0, 0, 0, 255], kind: "mask" },
   DarkenBacking: { colour: [4, 50, 0, 255], kind: "round", factor: 10, max: 0.8 },
 };
 

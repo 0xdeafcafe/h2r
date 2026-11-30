@@ -239,7 +239,8 @@ arrival. `scene.ts` `goTo("games")` and `goTo("menu")` make the move.
 
 ### Overlays
 
-`layer.ts`, `message.ts`, `messageParts.ts`, `wait.ts`. An overlay is the
+`layer.ts`, `keyboard.ts`, `keyboardParts.ts`, `message.ts`,
+`messageParts.ts`, `wait.ts`. An overlay is the
 retail engine's CLayer: it draws over whatever level is current, from a
 fixed viewpoint of its own, and the level's camera does not move. Each layer is a scene and camera of its own,
 drawn after the level (`Layers.draw`).
@@ -259,8 +260,85 @@ empty so the page hides its pod buttons, `hoverPod` lights nothing, and the
 Games screen's `act` and `point` do nothing. The room's TV draws the scene
 alone, without its layers.
 
-The layers draw in the retail file's order: the message, then the wait
-cursor.
+The layers draw in the retail file's order: the keyboard, the message,
+then the wait cursor, so a message shows over the keyboard.
+
+#### Keyboard
+
+The keyboard is retail's `theKeyboardLayer` (`x_default.xap`) over
+`keyboard.xip`'s scene, from the layer's viewpoint at (10, 6, 150), field of
+view 1.2, no turn. `show({ title, text, max })` is ShowKeyboard: the
+highlight on DONE, the text loaded wholly selected (cursor −1, so the first
+edit replaces it), shift, caps and the page cleared. It grows
+`theKeyboardTransform` from scale 0 and alpha 0 to 1 over its 0.25 s fade
+while the wash comes up; `close()` is CloseKeyboard, the same back, silent.
+
+The model is the engine's Keyboard node (Theseus `Keyboard.md` and
+`keyboard_node.cpp`), as pure functions over `KeyboardState`:
+
+- `PAGES`: alpha, symbols and accents, 5 × 11 cells each. BACKSPACE takes 4
+  cells, SPACE 6, `<` and `>` 2 each, so 45 key nodes cover 55 cells
+  (`NODE_CELLS`), and a wide key lights from any of its cells (`litNode`).
+- Moves: up and down wrap round the rows and keep the column. Left and
+  right wrap round the row; a wide key is one stop, landed on at its first
+  cell going right and at its last going left. On row 4 SYMBOLS, SPACE,
+  `<` and `>` are four stops (`selectLeft`, `selectRight`).
+- `activate`: a character inserts at the cursor, upper case when caps and
+  shift disagree (5960's CharUpperW: sharp s stays), and clears shift. SHIFT
+  and CAPS LOCK are refused on symbols. BACKSPACE, `<`, `>` and SPACE edit;
+  a full string takes no SPACE and raises nothing. DONE trims spaces and is
+  refused on an empty string.
+- The string holds 31 characters, or `max` where a field's limit is
+  shorter; a key past it is refused.
+
+The pad map is `keyboardStep` and `KEYBOARD_PAD`, retail's
+`theKeyboardJoystick` with Q11's stand-ins:
+
+| Pad | Action | Cue |
+|---|---|---|
+| d-pad | move the highlight | `stroke1` |
+| A | press the highlighted key | `stroke2` |
+| B | cancel: close | none |
+| X | next page | none |
+| LB / RB (White / Black) | backspace / insert a space | `stroke2` |
+| LT / RT | caret left / right | none |
+| L3 | shift | none |
+| Start | DONE (retail binds none) | `stroke2` |
+
+A refused edit (OnError) adds the `error` cue before the stroke. `act`
+returns the cues and the outcome: `done` with the trimmed text, or
+`cancel`; either closes the keyboard. `point` moves the highlight to a cell
+under the pointer, silently (by eye), and `targets` gives each key's box on
+the picture.
+
+`mirror(value, caret)` loads a page input's value and caret into the line
+(null for the whole string selected), and `onChange` reports each change
+the keys make, so a hidden `<input>` and the 3D line stay one text.
+
+The scene is built in the order Render draws: the five tubes
+(TubesFade), the panel back (PanelBacking_02, black, under keyboard_alpha's
+26-point contour carried into the mesh's x and z, feathers 0.12 to 0.82
+units), the five frame panels (FlatSurfaces plates with their round
+holes), the title, the edit line, then each key and its word. A key is a
+chamfered slab, a loft of its mesh's four 5-point rings, faces turned out
+and backs culled. The key colours are CKeyMatInfo's falloffs:
+
+| Key | Side | Front | Word |
+|---|---|---|---|
+| Key | 243, 255, 107, 222 | 20, 192, 0, 15 | NavType |
+| BrightKey (the function column) | 243, 255, 107, 255 | 25, 225, 0, 34 | NavType |
+| highlighted | 178, 208, 0, 255 | 178, 208, 0, 190 | black at 192 (Material #133) |
+
+The title is the Heading face, justified middle. The edit line and the key
+words are the Body face in the data face at `BODY_CAP`. The cursor is a
+quad 0.1 wide from −0.1 to 0.75 of the line at the caret, in the line's
+colour; a selection draws none. The line's −16.8 width never wraps, and 31
+characters fit it, so its fade at the end is not built.
+
+On a 1288 × 942 picture the keys and the frame land within 2 px of the
+account design's signed-off mock, which draws the same retail data, and the
+highlight and key fills match it to the unit
+([notes/2026-11-30-keyboard.md](notes/2026-11-30-keyboard.md)).
 
 #### Message
 
@@ -550,10 +628,19 @@ The dev page `web/xdash.html` (not built) takes:
 
 `web/src/dash/dashSound.ts`, the site's only: a falling blip for a move, two
 notes a fifth apart for A, a falling note for B, a short high note as a
-message closes (retail's Completion Beep, by ear), and a band of noise that
+message closes (retail's Completion Beep, by ear), the keyboard's two
+keystrokes (`stroke1` a light tick as the highlight moves, `stroke2` a
+firmer click as a key is pressed, after Global Keyboard Stroke 1 and 2, by
+ear), two low notes for a refused key (`error`, after Global Error Message
+B, by ear), and a band of noise that
 sweeps up and back with a low swell while the camera flies between screens
 (`DASH_SOUND`). All made with Web Audio; no retail sound ships. The room's
 mute (`h2r-room-sound`) mutes them, and they start with the visitor's first
+- `?overlay=keyboard` to show the keyboard: by default the scene file's
+  NAME SOUNDTRACK and "My Mix", or `&title=`, `&text=` and `&max=`. K shows
+  it; while shown, the arrows, Enter (A), Escape (B), Tab (X), Backspace
+  (LB), Space (RB), Shift (L3), `[` and `]` (LT and RT) and End (Start)
+  drive it;
 - `?overlay=message` to show the message: by default f069's BlockUser, or
   `&kind=tell|ask`, `&text=` and `&default=yes|no`. M shows or hides it,
   and `messageDialog.ts` lays its buttons over the canvas;
@@ -569,6 +656,9 @@ key, click or touch. The room's TV has its own (`crtAudio.ts`).
   - the heading's baseline drop, and the hyphen's and the digit 1's
     shapes in the heading face (no capture shows them).
 - The camera's flight eases out where the retail's keeps a constant rate.
+- The keyboard has no Japanese grid, no USB-keyboard path (TIDactivate:
+  slice 7's hidden input stands for it) and no fade at the end of the edit
+  line. Its pointer highlight is by eye.
 - The layer's wash lerps in a straight line: Theseus names the lerper but
   not its curve, and the transform lerps are straight.
 - The Games screen's game picker (the retail device picker, for more than
