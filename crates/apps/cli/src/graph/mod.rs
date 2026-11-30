@@ -13,6 +13,7 @@ use std::path::PathBuf;
 use anyhow::{Context, Result, bail};
 use cli_common::{load_xbe, repo_root};
 
+pub mod analysis;
 pub mod build;
 pub mod model;
 pub mod query;
@@ -32,6 +33,10 @@ const USAGE: &str = "usage:
   h2 graph regions [<filter>] [--json]
   h2 graph boundary <@owned|file|a,b,c> [--json]
   h2 graph vital [--root <fn>] [--top N] [--side lifted|rust|dropped|all] [--direct] [--json]
+  h2 graph dead [--root <fn>] [--top N] [--json]
+  h2 graph clusters [--min N] [--top N] [--json]
+  h2 graph core [--root <fn>] [--top N] [--samples N] [--json]
+  h2 graph cut <cluster ids|@owned|file|a,b,c> [--json]
 <fn> is a hex address (inside a function counts) or a point or library name";
 
 #[derive(Debug, Default)]
@@ -43,6 +48,8 @@ struct Args {
     limit: Option<usize>,
     span: Option<u32>,
     top: Option<usize>,
+    min: Option<usize>,
+    samples: Option<usize>,
     root: Option<String>,
     side: Option<String>,
     json: bool,
@@ -64,6 +71,8 @@ fn parse(args: Vec<String>) -> Result<Args> {
             "--limit" => a.limit = Some(num(it.next(), "--limit")?),
             "--span" => a.span = Some(num(it.next(), "--span")?),
             "--top" => a.top = Some(num(it.next(), "--top")?),
+            "--min" => a.min = Some(num(it.next(), "--min")?),
+            "--samples" => a.samples = Some(num(it.next(), "--samples")?),
             "--root" => a.root = Some(it.next().context("--root needs a function")?),
             "--side" => a.side = Some(it.next().context("--side needs a value")?),
             "--json" => a.json = true,
@@ -84,7 +93,7 @@ pub fn run(args: Vec<String>) -> Result<()> {
         return run_build(&a);
     }
     let db = a.db.clone().unwrap_or_else(build::default_db);
-    let m = Model::load(&db)?;
+    let mut m = Model::load(&db)?;
     let pos = |n: usize, what: &str| positional(&a, n, &cmd, what);
     let report: Report = match cmd.as_str() {
         "callers" | "callees" => {
@@ -111,6 +120,39 @@ pub fn run(args: Vec<String>) -> Result<()> {
             };
             query::vital(&m, root, a.direct, side, a.top.unwrap_or(40))
         }
+        "dead" => {
+            let extra = match &a.root {
+                Some(r) => vec![query::resolve(&m, r)?],
+                None => Vec::new(),
+            };
+            analysis::dead(&m, &extra, a.top.unwrap_or(40))
+        }
+        "clusters" => {
+            for (addr, id) in analysis::cluster_ids(&m) {
+                m.analysis.entry(addr).or_default().cluster = id;
+            }
+            m.save_analysis(&db)?;
+            analysis::clusters_report(&m, a.min.unwrap_or(2), a.top.unwrap_or(40))
+        }
+        "core" => {
+            if m.analysis.values().all(|x| x.cluster == 0) {
+                for (addr, id) in analysis::cluster_ids(&m) {
+                    m.analysis.entry(addr).or_default().cluster = id;
+                }
+            }
+            for (addr, (core, between)) in analysis::core_metrics(&m, a.samples.unwrap_or(256)) {
+                let x = m.analysis.entry(addr).or_default();
+                x.kcore = core;
+                x.between = between;
+            }
+            m.save_analysis(&db)?;
+            let root = match &a.root {
+                Some(r) => query::resolve(&m, r)?,
+                None => query::TICK,
+            };
+            analysis::core_report(&m, root, a.top.unwrap_or(20))
+        }
+        "cut" => analysis::cut(&m, &analysis::parse_cut_set(&m, pos(0, "a set (cluster ids, @owned, a file, or a,b,c)")?)?),
         _ => bail!("unknown graph command {cmd}\n{USAGE}"),
     };
     if a.json {
@@ -149,7 +191,7 @@ fn run_build(a: &Args) -> Result<()> {
         }
     }
     let consts = crate::ghidra::scan::scan_consts_in(&repo, "crates/rewrites/sim-bridge/src");
-    let overlay = build::overlay(&x, &k, &facts.replaced, &consts);
+    let overlay = build::overlay(&x, &k, &facts.replaced, &facts.feature_calls, &consts);
     let mut m = build::from_analysis(&x, &analysis, &overlay);
     m.meta.insert("image".into(), path.display().to_string());
     m.write(&db)?;

@@ -4,7 +4,8 @@
 
 use std::collections::BTreeSet;
 
-use super::model::{Acc, Edge, Func, Indirect, Model, OwnerRow, Region, Side, parse_rows};
+use super::analysis;
+use super::model::{Acc, Edge, Func, Indirect, Metrics, Model, OwnerRow, Region, Side, parse_rows};
 use super::query::{self, SideFilter};
 
 fn func(addr: u32, name: &str, side: Side) -> Func {
@@ -189,7 +190,7 @@ fn the_sql_creates_every_table_and_escapes_text() {
     let mut m = model();
     m.regions[0].doc = "it's quoted".into();
     let sql = m.to_sql();
-    for t in ["meta", "functions", "calls", "indirect_calls", "accesses", "regions", "owners"] {
+    for t in ["meta", "functions", "calls", "indirect_calls", "accesses", "regions", "owners", "analysis"] {
         assert!(sql.contains(&format!("CREATE TABLE {t}(")), "{t}");
     }
     assert!(sql.contains("INSERT INTO functions VALUES(8192,8224,32,'.text','Call','obj_update','lifted');"));
@@ -207,4 +208,216 @@ fn the_sqlite_json_reader_takes_rows_and_no_rows() {
     let rows = parse_rows(br#"[{"addr":4096,"name":"x"},{"addr":8192,"name":"y"}]"#).unwrap();
     assert_eq!(rows.len(), 2);
     assert!(parse_rows(b"{}").is_err());
+}
+
+// ---------------------------------------------------------------------------
+// Structure: dead, clusters, core, cut.
+// ---------------------------------------------------------------------------
+
+/// Two triangles of calls, X (0x1000..) and Y (0x2000..), joined by one call
+/// from X's last function to Y's first. The X functions are named `biped_*`.
+fn two_groups() -> Model {
+    let mut m = Model::default();
+    let x = [0x1000, 0x1100, 0x1200];
+    let y = [0x2000, 0x2100, 0x2200];
+    for (a, n) in x.iter().zip(["biped_update", "biped_think", "biped_post"]) {
+        m.funcs.insert(*a, func(*a, n, Side::Lifted));
+    }
+    for a in y {
+        m.funcs.insert(a, func(a, "", Side::Lifted));
+    }
+    for g in [x, y] {
+        m.edges.push(edge(g[0], g[1], "call"));
+        m.edges.push(edge(g[1], g[2], "call"));
+        m.edges.push(edge(g[2], g[0], "call"));
+    }
+    m.edges.push(edge(0x1200, 0x2000, "call"));
+    m
+}
+
+#[test]
+fn the_edge_kinds_the_code_does_not_make_are_not_direct() {
+    for k in ["declared", "address_taken", "indirect", "ref", "vtable"] {
+        assert!(!edge(A, B, k).is_direct(), "{k}");
+    }
+    let mut m = model();
+    m.edges.push(edge(B, C, "declared"));
+    // A Rust port's declared callee is on a path, but not a direct one.
+    assert!(query::path(&m, TICK, C, true).json["path"].is_null());
+    let p = query::path(&m, B, C, false);
+    assert_eq!(p.json["path"][0]["kind_to_next"], "declared");
+}
+
+#[test]
+fn dead_is_what_no_root_reaches() {
+    let mut m = model();
+    let e = 0x6000;
+    m.funcs.insert(e, func(e, "", Side::Lifted));
+    m.edges.push(edge(D, e, "call"));
+    // D is called by nobody; E only by D. C is a ref target, so a root.
+    let r = analysis::dead(&m, &[], 10);
+    let dead: BTreeSet<u64> = r.json["dead"].as_array().unwrap().iter().map(|v| v["addr"].as_u64().unwrap()).collect();
+    assert_eq!(dead, BTreeSet::from([u64::from(D), u64::from(e)]));
+    assert_eq!(r.json["dead_bytes"], 0x40);
+    assert_eq!(r.json["by_side"]["lifted"]["functions"], 2);
+    // Name D a root and nothing is dead.
+    assert_eq!(analysis::dead(&m, &[D], 10).json["dead_functions"], 0);
+    // A function found as an address in data is a root.
+    m.funcs.get_mut(&e).unwrap().source = "DataPointer".into();
+    assert_eq!(analysis::dead(&m, &[], 10).json["dead_functions"], 1);
+}
+
+#[test]
+fn louvain_splits_two_cliques_joined_by_one_edge() {
+    let mut edges = Vec::new();
+    for g in [0usize, 4] {
+        for i in 0..4 {
+            for j in i + 1..4 {
+                edges.push((g + i, g + j, 1.0));
+            }
+        }
+    }
+    edges.push((3, 4, 1.0));
+    let c = analysis::louvain(8, &edges);
+    assert!(c[..4].iter().all(|&x| x == c[0]));
+    assert!(c[4..].iter().all(|&x| x == c[4]));
+    assert_ne!(c[0], c[4]);
+    assert!(analysis::modularity(8, &edges, &c) > 0.4);
+    // No edges: every node alone. Same input, same answer.
+    assert_eq!(analysis::louvain(3, &[]), vec![0, 1, 2]);
+    assert_eq!(analysis::louvain(8, &edges), c);
+}
+
+#[test]
+fn clusters_follow_the_calls_and_a_shared_region_ties_them_weakly() {
+    let m = two_groups();
+    let ids = analysis::cluster_ids(&m);
+    assert_eq!(ids[&0x1000], ids[&0x1100]);
+    assert_eq!(ids[&0x1100], ids[&0x1200]);
+    assert_eq!(ids[&0x2000], ids[&0x2200]);
+    assert_ne!(ids[&0x1000], ids[&0x2000]);
+    // Equal sizes: the lower address is cluster 1.
+    assert_eq!((ids[&0x1000], ids[&0x2000]), (1, 2));
+    // A region both groups read does not merge them: it is weaker than a call.
+    let mut shared = two_groups();
+    shared.regions.push(Region { name: "SHARED".into(), addr: STORE, size: 0, kind: "global".into(), doc: String::new() });
+    for f in [0x1000, 0x2000] {
+        shared.accesses.push(acc(f, STORE, 0, false, true, false));
+    }
+    let ids = analysis::cluster_ids(&shared);
+    assert_ne!(ids[&0x1000], ids[&0x2000]);
+    // Functions with no calls between them that share a region are one cluster.
+    let mut loose = Model::default();
+    for a in [0x1000, 0x2000, 0x3000] {
+        loose.funcs.insert(a, func(a, "", Side::Lifted));
+        loose.accesses.push(acc(a, STORE, 0, false, true, true));
+    }
+    let ids = analysis::cluster_ids(&loose);
+    assert_eq!(ids[&0x1000], ids[&0x2000]);
+    assert_eq!(ids[&0x2000], ids[&0x3000]);
+}
+
+fn with_clusters(mut m: Model) -> Model {
+    for (a, id) in analysis::cluster_ids(&m) {
+        m.analysis.entry(a).or_default().cluster = id;
+    }
+    m
+}
+
+#[test]
+fn the_cluster_report_names_sizes_sides_and_regions() {
+    let mut m = two_groups();
+    m.regions.push(Region { name: "BIPED_TABLE".into(), addr: STORE, size: 0, kind: "global".into(), doc: String::new() });
+    m.accesses.push(acc(0x1000, STORE, 0, false, true, false));
+    m.accesses.push(acc(0x1100, STORE, 0, false, true, false));
+    m.funcs.get_mut(&0x1100).unwrap().side = Side::Rust;
+    let m = with_clusters(m);
+    let r = analysis::clusters_report(&m, 2, 10);
+    let c = &r.json["clusters"][0];
+    assert_eq!((c["id"].as_u64(), c["size"].as_u64(), c["lifted"].as_u64(), c["rust"].as_u64()), (Some(1), Some(3), Some(2), Some(1)));
+    assert!(c["name"].as_str().unwrap().contains("biped"));
+    assert_eq!(c["regions"][0]["region"], "BIPED_TABLE");
+    assert_eq!(c["regions"][0]["functions"], 2);
+    assert_eq!(r.json["clusters"].as_array().unwrap().len(), 2);
+    // A group with no names and no regions is unnamed.
+    assert_eq!(r.json["clusters"][1]["name"], "unnamed");
+    // Nothing stored: the report says so.
+    assert!(analysis::clusters_report(&two_groups(), 2, 10).text.contains("no clusters stored"));
+}
+
+#[test]
+fn kcore_numbers_a_triangle_with_a_pendant() {
+    let nbr = vec![BTreeSet::from([1, 2, 3]), BTreeSet::from([0, 2]), BTreeSet::from([0, 1]), BTreeSet::from([0])];
+    assert_eq!(analysis::kcore(&nbr), vec![2, 2, 2, 1]);
+    assert_eq!(analysis::kcore(&[BTreeSet::new()]), vec![0]);
+}
+
+#[test]
+fn betweenness_counts_the_paths_through_a_node() {
+    // 0 -> 1 -> 2 and 0 -> 3 -> 2, then 2 -> 4. The two shortest paths 0->2 and
+    // 0->4 split between 1 and 3; 2 carries 0->4, 1->4 and 3->4.
+    let fwd = vec![vec![1, 3], vec![2], vec![4], vec![2], vec![]];
+    let b = analysis::betweenness(&fwd, 100);
+    assert!((b[1] - 1.0).abs() < 1e-9 && (b[3] - 1.0).abs() < 1e-9, "{b:?}");
+    assert!((b[2] - 3.0).abs() < 1e-9, "{b:?}");
+    assert!(b[0].abs() < 1e-9 && b[4].abs() < 1e-9);
+    // A chain: the middle two carry two paths each; sampling every other source scales back up.
+    let chain = vec![vec![1], vec![2], vec![3], vec![]];
+    let full = analysis::betweenness(&chain, 4);
+    assert!((full[1] - 2.0).abs() < 1e-9);
+    assert!(analysis::betweenness(&chain, 2)[1] > 0.0);
+    assert!(analysis::betweenness(&[], 5).is_empty());
+}
+
+#[test]
+fn core_metrics_cover_every_function() {
+    let m = two_groups();
+    let c = analysis::core_metrics(&m, 100);
+    assert_eq!(c.len(), 6);
+    assert_eq!(c[&0x1000].0, 2); // in a triangle
+    assert!(c[&0x1200].1 > 0 && c[&0x2000].1 > 0); // the bridge's ends carry paths
+}
+
+#[test]
+fn clusters_rank_by_tick_reach_times_centrality() {
+    let mut m = model();
+    for (a, cluster, between) in [(TICK, 1, 0), (A, 1, 4000), (B, 2, 0), (C, 2, 0), (D, 3, 0)] {
+        m.analysis.insert(a, Metrics { cluster, kcore: 1, between });
+    }
+    let ranked = analysis::rank_clusters(&m, TICK);
+    // Cluster 1: the tick and A, both reached, A central. Cluster 2 is reached
+    // but not central; cluster 3 is not reached.
+    assert_eq!(ranked[0].id, 1);
+    assert_eq!(ranked[0].reach, 2);
+    assert!((ranked[0].score - 2.0).abs() < 1e-9);
+    assert!(ranked.iter().all(|r| r.id == 1 || r.score == 0.0));
+    let r = analysis::core_report(&m, TICK, 5);
+    assert_eq!(r.json["clusters"][0]["id"], 1);
+    assert_eq!(r.json["functions"][0]["addr"], A);
+    assert_eq!(r.json["functions"][0]["betweenness"], 4.0);
+    assert!(m.to_sql().contains(&format!("INSERT INTO analysis VALUES({A},1,1,4000);")));
+}
+
+#[test]
+fn cut_lists_the_edges_crossing_a_cluster_and_the_boundary() {
+    let m = with_clusters(two_groups());
+    let set = analysis::parse_cut_set(&m, "1").unwrap();
+    assert_eq!(set, BTreeSet::from([0x1000, 0x1100, 0x1200]));
+    assert_eq!(analysis::parse_cut_set(&m, "c2").unwrap(), BTreeSet::from([0x2000, 0x2100, 0x2200]));
+    assert_eq!(analysis::parse_cut_set(&m, "1,c2").unwrap().len(), 6);
+    assert!(analysis::parse_cut_set(&m, "9").is_err());
+    // Not an id: an address still goes the way `boundary` takes it.
+    assert_eq!(analysis::parse_cut_set(&m, "0x2000").unwrap(), BTreeSet::from([0x2000]));
+    let r = analysis::cut(&m, &set);
+    assert_eq!(r.json["edges_out"].as_array().unwrap().len(), 1);
+    assert_eq!(r.json["edges_out"][0]["from"], 0x1200);
+    assert_eq!(r.json["edges_out"][0]["to"], 0x2000);
+    assert_eq!(r.json["edges_out"][0]["kinds"], serde_json::json!(["call"]));
+    assert!(r.json["edges_in"].as_array().unwrap().is_empty());
+    assert_eq!(r.json["calls_out"][0]["callee"]["addr"], 0x2000);
+    // The other side of the same cut sees the edge coming in.
+    let rev = analysis::cut(&m, &analysis::parse_cut_set(&m, "2").unwrap());
+    assert_eq!(rev.json["edges_in"][0]["from"], 0x1200);
+    // @owned goes through the same parser as `boundary`.
+    assert_eq!(analysis::parse_cut_set(&model(), "@owned").unwrap(), BTreeSet::from([B]));
 }

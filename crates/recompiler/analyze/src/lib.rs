@@ -23,6 +23,7 @@ pub mod compare;
 pub mod dispatch;
 pub mod fpstats;
 pub mod prune;
+pub mod tables;
 mod codec;
 mod image;
 mod pointer_seeds;

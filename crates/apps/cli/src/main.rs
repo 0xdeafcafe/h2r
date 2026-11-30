@@ -341,7 +341,7 @@ const USAGE: &str = "usage: h2 <command> [disc]
                           import default.xbe into the Ghidra project if it lacks it,
                           analyse, apply the JSON and write disc/ghidra/h2.gzf
   graph build <xbe|iso> | callers|callees <fn> | path <a> <b> | reach <fn> | touches <region|addr>
-        | regions | boundary <set> | vital   [--json] [--direct] [--db <file>]
+        | regions | boundary <set> | vital | dead | clusters | core | cut <set>   [--json] [--direct] [--db <file>]
                           the image's call and global-data graph in SQLite, and
                           queries over it (docs/tools/graph.md; `h2 graph` lists options)
   lift [--stats] [--histogram] [--run-entry] [--dump <addr>]...
