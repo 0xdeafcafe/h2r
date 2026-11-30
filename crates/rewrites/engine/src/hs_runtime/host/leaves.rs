@@ -16,7 +16,7 @@ const LIGHT_FALLOFF: u32 = 0x0044_ae88;
 /// bytes a slot, the body pointer at `+8`), the function variable table
 /// pointer (`[0x005107f4]`), the game time block pointer (`[0x00510c54]`,
 /// the tick rate word at `+2` and the tick at `+8`) and one thirtieth.
-const OBJECTS: u32 = 0x004e_0300;
+pub(super) const OBJECTS: u32 = 0x004e_0300;
 const FUNCTION_VARIABLES: u32 = 0x0051_07f4;
 const GAME_TIME: u32 = 0x0051_0c54;
 const THIRTIETH: u32 = 0x0045_dc6c;
@@ -24,7 +24,7 @@ const THIRTIETH: u32 = 0x0045_dc6c;
 /// (`[0x004e8c24]`), the profile table, the bink movie block pointer
 /// (`[0x004e9194]`) and its two scale reals.
 const CONTROLS: u32 = 0x004e_8c20;
-const PLAYERS: u32 = 0x004e_8c24;
+pub(super) const PLAYERS: u32 = 0x004e_8c24;
 const PROFILES: u32 = 0x0051_ea18;
 const BINK: u32 = 0x004e_9194;
 const BINK_SCALE: u32 = 0x0045_dc70;
@@ -241,7 +241,7 @@ const SEAT_VALUES_END: u32 = 0x0046_7444;
 /// The body pointer of the object slot of `handle` (`[0x004e0300]`: the data
 /// at `+0x44`, twelve bytes a slot, the body at `+8`), as `0x0010f5f0`,
 /// `0x000c7070` and the parent read of `0x00155810` take it.
-fn object_body(m: &mut dyn GuestMemory, handle: u32) -> Result<u32, MemFault> {
+pub(super) fn object_body(m: &mut dyn GuestMemory, handle: u32) -> Result<u32, MemFault> {
     let data = m.u32(m.u32(OBJECTS)?.wrapping_add(0x44))?;
     m.u32(data.wrapping_add((handle & 0xffff).wrapping_mul(12)).wrapping_add(8))
 }
@@ -1080,9 +1080,12 @@ pub use object_leaves::*;
 
 /// The object, device, vehicle and unit leaves of the generated builtins
 /// (`list_count_not_dead` to `device_set_overlay_track`). A submodule of its
-/// own: its helpers and constants are private to it. A callee not ported is a
-/// `logging::gap!` that names it, with the answer the leaf gives without it.
-mod object_leaves {
+/// own: its constants are private to it, and the helpers the seat entry
+/// (`super::super::unit_enter`) shares — `tag_data`, `mark_chain`,
+/// `seat_occupant`, `unit_request`, `unit_action`, `effect_flag` — are
+/// `pub(crate)`. A callee not ported is a `logging::gap!` that names it, with
+/// the answer the leaf gives without it.
+pub(super) mod object_leaves {
     use super::{CONTROL, MXCSR, OBJECTS, SCENARIO, TAG_INDEX, THIRTIETH, object_body, typed_body};
     use guest_layout::memory::{GuestMemory, MemFault};
     use sim_core::det::{self, Fp, X87};
@@ -1124,7 +1127,7 @@ mod object_leaves {
 
     /// The tag data of a tag handle (`[0x004e3b44]`, 16 bytes an entry, the
     /// address at `+8`).
-    fn tag_data(m: &mut dyn GuestMemory, tag: u32) -> Result<u32, MemFault> {
+    pub(crate) fn tag_data(m: &mut dyn GuestMemory, tag: u32) -> Result<u32, MemFault> {
         let entries = m.u32(TAG_INDEX)?;
         m.u32(entries.wrapping_add((tag & 0xffff) << 4).wrapping_add(8))
     }
@@ -1196,7 +1199,7 @@ mod object_leaves {
 
     /// `0x000b7360(handle)`: set bit 1 of the slot flag byte (`+2`) of the
     /// object and each parent (body `+0x14`), unless the object has it.
-    fn mark_chain(m: &mut dyn GuestMemory, handle: u32) -> Result<(), MemFault> {
+    pub(crate) fn mark_chain(m: &mut dyn GuestMemory, handle: u32) -> Result<(), MemFault> {
         if handle == u32::MAX {
             return Ok(());
         }
@@ -1594,7 +1597,7 @@ mod object_leaves {
     /// object: the first of its children (body `+0x10`, then each one's `+0xc`)
     /// that is a unit or vehicle (type mask 3) with the seat word (`+0x1fc`)
     /// `seat`; `-1` when none (or no child).
-    pub(super) fn seat_occupant(m: &mut dyn GuestMemory, handle: u32, seat: u16) -> Result<u32, MemFault> {
+    pub(crate) fn seat_occupant(m: &mut dyn GuestMemory, handle: u32, seat: u16) -> Result<u32, MemFault> {
         let first = object_body(m, handle)?.wrapping_add(0x10);
         let mut child = m.u32(first)?;
         while child != u32::MAX {
@@ -1707,18 +1710,23 @@ mod object_leaves {
     /// `0x000e6900(unit: eax, request: edi)`: the unit action request. The
     /// unit and its parents are woken (`0xb7360`), then the handler the
     /// descriptor `[0x004677c8 + kind * 4]` names runs on the request: kind
-    /// `0x1c` (seat entry `0xea830`, with `0xea1f0`, `0xea6b0`, `0xd1360`),
-    /// `0x1d` (seat exit `0xeab80`, with `0xe69c0`, `0xeaad0`, `0x1bba20`) and
-    /// `0x1e` (`0xeaea0`, the exit `0xea8e0`) are not ported, so the request
-    /// is refused (answer 0) and its answer is not logged (`0x1e77c0`).
-    fn unit_request(m: &mut dyn GuestMemory, unit: u32, request: &[u32; 8]) -> Result<bool, MemFault> {
+    /// `0x1c` (seat entry `0xea830`) is [`super::super::unit_enter::enter`]; the
+    /// kinds around it — `0x1d` (seat exit `0xeab80`, with `0xe69c0`,
+    /// `0xeaad0`, `0x1bba20`), `0x1e` (`0xeaea0`, the exit `0xea8e0`),
+    /// `0x1f` (`0xeb3c0`) and `0x20` (`0xeb5d0`) — are not ported, so those
+    /// requests are refused (answer 0) and no answer is logged
+    /// (`0x1e77c0`).
+    pub(crate) fn unit_request(m: &mut dyn GuestMemory, unit: u32, request: &[u32; 8]) -> Result<bool, MemFault> {
         mark_chain(m, unit)?;
-        logging::gap!(Ok(false), "unit action request {:#x} on unit {unit:#x}: the descriptor's handler (0xea830 enter, 0xeab80 exit, 0xeaea0 leave) is not ported: no lifted fallback; the request is refused", request[0])
+        if request[0] == 0x1c {
+            return super::super::unit_enter::enter(m, unit, request);
+        }
+        logging::gap!(Ok(false), "unit action request {:#x} on unit {unit:#x}: the descriptor's handler (0xeab80 exit, 0xeaea0 leave, 0xeb5d0 eject) is not ported: no lifted fallback; the request is refused", request[0])
     }
 
     /// `0x000e68c0(action: ecx, unit: stack)`: the request `{action, 0...}`
     /// to [`unit_request`].
-    fn unit_action(m: &mut dyn GuestMemory, action: u32, unit: u32) -> Result<bool, MemFault> {
+    pub(crate) fn unit_action(m: &mut dyn GuestMemory, action: u32, unit: u32) -> Result<bool, MemFault> {
         unit_request(m, unit, &[action, 0, 0, 0, 0, 0, 0, 0])
     }
 
@@ -1729,7 +1737,8 @@ mod object_leaves {
     /// offered each empty seat in turn that it may take ([`seat_compatible`]):
     /// a unit that has a parent first leaves it (action `0x1e`), then takes
     /// the seat by request `0x1c` ([`unit_request`]); the seat taken is
-    /// struck from the free seats. Both requests are refused for now.
+    /// struck from the free seats. The leave is refused for now; the entry
+    /// runs, its unported callees gaps ([`super::super::unit_enter`]).
     pub fn leaf_0011b0c0(m: &mut dyn GuestMemory, seats: u32, list: u32, vehicle: u32) -> Result<u32, MemFault> {
         if vehicle == u32::MAX {
             return Ok(0);
@@ -1802,7 +1811,7 @@ mod object_leaves {
     /// 4, and the effect's slot (`& 0x3ff`; the table at the block's `+0x20a4`,
     /// 8 bytes a slot, flag 4 at `+0x44`) in use, `flags` is or-ed into the
     /// effect's dword at `+0x20` of its 32-byte record (from block `+0x2098`).
-    fn effect_flag(m: &mut dyn GuestMemory, effect: u32, flags: u32) -> Result<(), MemFault> {
+    pub(crate) fn effect_flag(m: &mut dyn GuestMemory, effect: u32, flags: u32) -> Result<(), MemFault> {
         let globals = m.u32(EFFECT_GLOBALS)?;
         if m.u32(globals.wrapping_add(8))? != 4 {
             return Ok(());
