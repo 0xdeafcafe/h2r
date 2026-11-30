@@ -137,7 +137,7 @@ guest_layout::record! {
         o2cc @ 0x2cc: f32,
         /// A word `266640` counts up while the player it picked faces the actor, and takes two from while it still does.
         o320 @ 0x320: i16,
-        /// `266640`'s tallies over the actor's prop references (cleared with `+0x328` and `+0x32c` each pass).
+        /// `266640`'s tallies over the actor's prop references (cleared with `+0x328` and `+0x32c` each pass); `266540` requires 2 or more.
         o324 @ 0x324: u8,
         o325 @ 0x325: u8,
         o326 @ 0x326: u8,
@@ -229,7 +229,7 @@ guest_layout::record! {
         o3f2 @ 0x3f2: u8,
         /// The count word of the four position keys at `+0x402`; 3 when they are cleared (`260670`).
         o3fe @ 0x3fe: u16,
-        /// A place `260670` aims a path request at when `o358` is positive (`+0x370`, with `+0x36c` and `+0x360`).
+        /// A place `260670` aims a path request at when `o358` is positive (`+0x370`, with `+0x36c` and `+0x360`); the target's object position (`265680`).
         o370 @ 0x370: [f32; 3],
         /// The tries `260670` counts without a path, reset to 0 when it settles or gives up.
         o5e8 @ 0x5e8: u16,
@@ -279,10 +279,6 @@ guest_layout::record! {
         o2d8 @ 0x2d8: f32,
         /// A float `267c50` compares with the character's second threshold.
         o2dc @ 0x2dc: f32,
-        /// A signed byte `266540` requires 2 or more.
-        o324 @ 0x324: u8,
-        /// The target's object position (`265680`).
-        o370 @ 0x370: [f32; 3],
         /// The target's object velocity (`265680`).
         o37c @ 0x37c: [f32; 3],
         /// The position the target is expected at: the object position plus 1.5 velocities (`265680`).
@@ -308,8 +304,6 @@ guest_layout::record! {
         o3e0 @ 0x3e0: u16,
         /// Ticks `267c50` holds `o3dd` for.
         o3e2 @ 0x3e2: u16,
-        /// The key `267c50` gives `262800` (the actor's position key).
-        o418 @ 0x418: u32,
         /// A byte `2662f0` sets when the level reaches 7.
         o8c @ 0x8c: u8,
     }

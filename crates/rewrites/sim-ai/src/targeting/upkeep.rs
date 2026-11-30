@@ -253,7 +253,8 @@ async fn look(cx: &mut AiCx<'_>, actor: Handle) {
         }
     }
     if made {
-        let key = cx.actor(actor).o418();
+        // The actor's position key `+0x418`, inside the key table `o402` covers.
+        let key = rd32(&cx.actor(actor).bytes, 0x418);
         props::third::f262800(cx, actor, 1, key);
         x::ai::f1f86a0(cx, actor).await;
         let ticks = l2::ticks(cx, 1.0) as u16;

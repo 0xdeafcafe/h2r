@@ -146,7 +146,7 @@ fn an_actor_with_no_team_lets_its_looks_go() {
         x.set_o3e2(5);
         x.set_level2(3);
     }
-    with_cx!(w, cx, f267c50(&mut cx, a));
+    with_cx!(w, cx, f267c50(&mut cx, a).await);
     let x = w.actor_ref(a);
     assert_eq!((x.o3dc(), x.o3dd(), x.o3de(), x.o3df(), x.o3e0(), x.o3e2()), (0, 0, 0, 0, 0, 0));
     assert_eq!(x.update_level(), 4);
@@ -159,7 +159,7 @@ fn the_update_level_follows_the_level() {
         let mut w = World::new();
         let a = w.actor();
         w.actor_mut(a).set_level2(level);
-        with_cx!(w, cx, f267c50(&mut cx, a));
+        with_cx!(w, cx, f267c50(&mut cx, a).await);
         assert_eq!(w.actor_ref(a).update_level(), step, "level {level}");
     }
 }
@@ -170,7 +170,7 @@ fn with_no_globals_the_threat_is_nothing_and_the_smoothed_threat_falls() {
     let a = w.actor();
     w.actor_mut(a).set_o328(9);
     w.actor_mut(a).set_o3d8(2.0);
-    with_cx!(w, cx, f267c50(&mut cx, a));
+    with_cx!(w, cx, f267c50(&mut cx, a).await);
     let x = w.actor_ref(a);
     assert_eq!(x.o3d4(), 0.0);
     assert!((x.o3d8() - follows(2.0, 0.0, 30.0)).abs() < 1e-5, "{}", x.o3d8());
@@ -183,7 +183,7 @@ fn the_alertness_names_the_float_of_the_globals() {
         w.tags = AiTags::default().with_globals_floats(Some([10.0, 20.0, 30.0, 40.0, 50.0, 60.0, 70.0, 80.0]));
         let a = w.actor();
         w.actor_mut(a).set_o328(alert);
-        with_cx!(w, cx, f267c50(&mut cx, a));
+        with_cx!(w, cx, f267c50(&mut cx, a).await);
         assert_eq!(w.actor_ref(a).o3d4(), want, "alertness {alert}");
     }
 }
@@ -194,7 +194,7 @@ fn a_rising_threat_is_followed_over_a_quarter_of_the_rate() {
     w.tags = AiTags::default().with_globals_floats(Some([10.0, 20.0, 30.0, 40.0, 50.0, 60.0, 70.0, 80.0]));
     let a = w.actor();
     w.actor_mut(a).set_o328(9);
-    with_cx!(w, cx, f267c50(&mut cx, a));
+    with_cx!(w, cx, f267c50(&mut cx, a).await);
     // 30 * 0.25 is 7.5, which `fist` rounds to 8.
     let got = w.actor_ref(a).o3d8();
     assert!((got - follows(0.0, 20.0, 8.0)).abs() < 1e-4, "{got}");
