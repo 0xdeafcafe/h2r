@@ -49,14 +49,21 @@ impl ActiveDevice {
     }
 }
 
-/// The kind of a physical pad, from the name its backend reports.
+/// The kind of a physical pad, from the name its backend reports. A
+/// browser's name (`Gamepad.id`) may carry only the USB vendor: Sony's
+/// `054c` and Valve's `28de`, as Chrome (`Vendor: 054c`) and Firefox
+/// (`054c-0ce6-...`) write it.
 pub fn pad_kind(name: &str) -> DeviceKind {
     let n = name.to_ascii_lowercase();
+    let vendor = |id: &str| n.contains(&format!("vendor: {id}")) || n.starts_with(&format!("{id}-"));
     if n == "apple tv remote" || n.contains("siri remote") {
         return DeviceKind::Remote;
     }
-    if n.contains("steam controller") {
+    if n.contains("steam controller") || vendor("28de") {
         return DeviceKind::Steam;
+    }
+    if vendor("054c") {
+        return DeviceKind::PlayStation;
     }
     let sony = [
         "dualshock",
@@ -160,6 +167,25 @@ mod tests {
         }
         for name in ["Steam Controller", "Steam Controller (2026)"] {
             assert_eq!(pad_kind(name), DeviceKind::Steam, "{name}");
+        }
+    }
+
+    /// A browser's `Gamepad.id`: Chrome's and Firefox's forms, where a
+    /// Sony pad may be named only by its vendor.
+    #[test]
+    fn browser_pads_are_recognised_by_vendor() {
+        for name in [
+            "Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 09cc)",
+            "054c-0ce6-Wireless Controller",
+        ] {
+            assert_eq!(pad_kind(name), DeviceKind::PlayStation, "{name}");
+        }
+        assert_eq!(pad_kind("Steam Deck (Vendor: 28de Product: 1205)"), DeviceKind::Steam);
+        for name in [
+            "Xbox Wireless Controller (STANDARD GAMEPAD Vendor: 045e Product: 0b13)",
+            "045e-0b13-Xbox Wireless Controller",
+        ] {
+            assert_eq!(pad_kind(name), DeviceKind::Xbox, "{name}");
         }
     }
 

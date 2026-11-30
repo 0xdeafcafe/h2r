@@ -19,9 +19,17 @@ pub const PORTS: usize = 4;
 
 /// Cloneable handle to the page's four pads: one clone goes into the
 /// [`InputManager`](crate::InputManager) as a backend, the page's side
-/// keeps another and sets each port's report every frame.
+/// keeps another and sets each port's report every frame, and each pad's
+/// name (the browser's `Gamepad.id`) when it changes: the name is what
+/// [`crate::active::pad_kind`] reads to pick the button icons.
 #[derive(Clone, Default)]
-pub struct PagePads(Arc<Mutex<[Option<Gamepad>; PORTS]>>);
+pub struct PagePads(Arc<Mutex<Slots>>);
+
+#[derive(Default)]
+struct Slots {
+    pads: [Option<Gamepad>; PORTS],
+    names: [Option<String>; PORTS],
+}
 
 impl PagePads {
     pub fn new() -> Self {
@@ -31,17 +39,25 @@ impl PagePads {
     /// Port `port`'s report for this frame; `None` unplugs the pad. A port
     /// past [`PORTS`] is ignored.
     pub fn set(&self, port: usize, pad: Option<Gamepad>) {
-        if let Some(slot) = self.lock().get_mut(port) {
+        if let Some(slot) = self.lock().pads.get_mut(port) {
             *slot = pad;
+        }
+    }
+
+    /// Port `port`'s pad's name (the browser's `Gamepad.id`); `None` is
+    /// `page pad N`. A port past [`PORTS`] is ignored.
+    pub fn set_name(&self, port: usize, name: Option<String>) {
+        if let Some(slot) = self.lock().names.get_mut(port) {
+            *slot = name;
         }
     }
 
     /// Port `port`'s report as last set.
     pub fn get(&self, port: usize) -> Option<Gamepad> {
-        self.lock().get(port).copied().flatten()
+        self.lock().pads.get(port).copied().flatten()
     }
 
-    fn lock(&self) -> MutexGuard<'_, [Option<Gamepad>; PORTS]> {
+    fn lock(&self) -> MutexGuard<'_, Slots> {
         self.0.lock().unwrap_or_else(|e| e.into_inner())
     }
 }
@@ -52,13 +68,16 @@ impl HostBackend for PagePads {
     }
 
     fn poll(&mut self) -> Vec<HostPad> {
-        self.lock()
+        let slots = self.lock();
+        slots
+            .pads
             .iter()
+            .zip(&slots.names)
             .enumerate()
-            .filter_map(|(port, pad)| {
+            .filter_map(|(port, (pad, name))| {
                 pad.map(|g| HostPad {
                     id: HostPadId(port as u64),
-                    name: format!("page pad {}", port + 1),
+                    name: name.clone().unwrap_or_else(|| format!("page pad {}", port + 1)),
                     state: HostPadState::from_gamepad(g),
                     physical: false,
                     supports_rumble: false,
@@ -108,6 +127,21 @@ mod tests {
         pads.set(2, None);
         m.sync();
         assert_eq!(m.connected_mask(), 0);
+    }
+
+    /// The browser's name for the pad is the pad's, so its kind (and the
+    /// button icons) follow it.
+    #[test]
+    fn a_named_port_reports_its_name() {
+        let mut pads = PagePads::new();
+        pads.set(0, Some(pad()));
+        pads.set(1, Some(pad()));
+        pads.set_name(0, Some("DualSense Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 0ce6)".into()));
+        let polled = pads.poll();
+        assert_eq!(crate::active::pad_kind(&polled[0].name), crate::active::DeviceKind::PlayStation);
+        assert_eq!(polled[1].name, "page pad 2");
+        pads.set_name(0, None);
+        assert_eq!(pads.poll()[0].name, "page pad 1");
     }
 
     #[test]

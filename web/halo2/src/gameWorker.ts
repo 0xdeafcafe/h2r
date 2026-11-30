@@ -48,6 +48,7 @@ interface Runtime {
   /** Feature `services`: the page's input for the next service (src/services.rs). */
   h2rt_pad?(port: number, connected: number, buttons: number, analogLo: number, analogHi: number, left: number, right: number): number;
   h2rt_key?(code: number, len: number, down: number): number;
+  h2rt_pad_name?(port: number, name: number, len: number): number;
   h2rt_mouse_button?(button: number, down: number): number;
   h2rt_mouse_motion?(dx: number, dy: number): number;
   h2rt_input_release?(): number;
@@ -87,7 +88,7 @@ let size = { width: 1, height: 1 };
 let sized = "";
 /** The page's input since the last step (./pageInput.ts): the pads as last
  * posted, the events and motion summed until the runtime takes them. */
-const input = { pads: null as FrameInput["pads"] | null, events: [] as FrameInput["events"], dx: 0, dy: 0, released: false };
+const input = { names: [] as FrameInput["names"], pads: null as FrameInput["pads"] | null, events: [] as FrameInput["events"], dx: 0, dy: 0, released: false };
 const encoder = new TextEncoder();
 
 const post = (r: GameReply) => self.postMessage(r);
@@ -299,6 +300,18 @@ async function start(q: Extract<GameRequest, { op: "start" }>) {
   nextFrame(run);
 }
 
+/** Each port's pad name as the runtime has it. */
+const named: (string | null)[] = [];
+
+/** `bytes` in a block of the runtime's for `use`, freed after. */
+function withBytes(m: Runtime, bytes: Uint8Array, use: (ptr: number, len: number) => void) {
+  if (!bytes.length) return use(0, 0);
+  const ptr = m.h2rt_alloc(bytes.length);
+  new Uint8Array(m.memory.buffer, ptr >>> 0, bytes.length).set(bytes);
+  use(ptr, bytes.length);
+  m.h2rt_free(ptr, bytes.length);
+}
+
 /** Steps a press is held at least: the game reads A, B, X and Y as
  * pressure over more than one poll, and a tap can come and go between two
  * steps. Three steps is 50 ms at 60 Hz, under a typed key's hold. */
@@ -329,13 +342,7 @@ function give(m: Runtime) {
   input.events = input.events.slice(n);
   for (const e of now) {
     if (e.kind === "button") m.h2rt_mouse_button?.(e.button, e.down ? 1 : 0);
-    else {
-      const bytes = encoder.encode(e.code);
-      const ptr = m.h2rt_alloc(bytes.length);
-      new Uint8Array(m.memory.buffer, ptr >>> 0, bytes.length).set(bytes);
-      m.h2rt_key?.(ptr, bytes.length, e.down ? 1 : 0);
-      m.h2rt_free(ptr, bytes.length);
-    }
+    else withBytes(m, encoder.encode(e.code), (ptr, len) => m.h2rt_key?.(ptr, len, e.down ? 1 : 0));
   }
   if (input.dx || input.dy) m.h2rt_mouse_motion?.(input.dx, input.dy);
   input.dx = input.dy = 0;
@@ -343,6 +350,12 @@ function give(m: Runtime) {
     m.h2rt_input_release?.();
     input.released = false;
   }
+  // A pad's name when it changes: the runtime picks its icons by it.
+  input.names.forEach((name, port) => {
+    if (named[port] === name) return;
+    named[port] = name;
+    withBytes(m, encoder.encode(name ?? ""), (ptr, len) => m.h2rt_pad_name?.(port, ptr, len));
+  });
   input.pads?.forEach((p, port) => {
     if (p) m.h2rt_pad!(port, 1, p[0], p[1], p[2], p[3], p[4]);
     else m.h2rt_pad!(port, 0, 0, 0, 0, 0, 0);
@@ -357,6 +370,7 @@ self.onmessage = (ev: MessageEvent<GameRequest>) => {
   }
   if (q.op === "input") {
     input.pads = q.pads;
+    input.names = q.names;
     input.events.push(...q.events);
     input.dx += q.dx;
     input.dy += q.dy;

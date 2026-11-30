@@ -55,6 +55,13 @@ pub struct IconOptions {
     pub gamepads: bool,
 }
 
+impl IconOptions {
+    /// `auto`: the last-used device's set (`docs/input/button-icons.md`).
+    pub fn auto(gamepads: bool) -> Self {
+        IconOptions { choice: IconChoice::Auto, gamepads }
+    }
+}
+
 /// `H2_ICONS`: `auto`, `xbox`, `xbox360`, `playstation`, `keyboard`, `remote` or `steam`.
 /// `Ok(None)` when unset.
 pub fn choice_from_env() -> anyhow::Result<Option<IconChoice>> {
@@ -284,6 +291,33 @@ static SHOWING: std::sync::Mutex<Option<Arc<Icons>>> = std::sync::Mutex::new(Non
 pub fn shown_unit_now(unit: u16) -> u16 {
     let showing = SHOWING.lock().unwrap_or_else(|e| e.into_inner());
     showing.as_ref().map_or(unit, |icons| icons.shown(unit))
+}
+
+/// The fonts' part on a VFS of its own: wraps a disc backend
+/// (`vfs::RewriteBackend::new(disc, FontIcons(icons))`) so every font file
+/// under `maps\fonts` (not the `.txt` table) is served with the icon sets
+/// [`Icons::patch_font`] adds; everything else passes through. For a host
+/// with no `workspace` kits (the browser's web runtime); boot's `glyphs`
+/// kit does the same through its rewrite.
+pub struct FontIcons(pub Arc<Icons>);
+
+impl FontIcons {
+    const FONTS: &'static str = "maps\\fonts\\";
+
+    fn is_font_file(path: &str) -> bool {
+        let p = path.to_ascii_lowercase();
+        p.starts_with(Self::FONTS) && !p.ends_with(".txt")
+    }
+}
+
+impl vfs::Rewrite for FontIcons {
+    fn wants(&self, path: &str) -> bool {
+        Self::is_font_file(path)
+    }
+
+    fn rewrite(&mut self, _path: &str, original: &[u8]) -> Option<Vec<u8>> {
+        self.0.patch_font(original)
+    }
 }
 
 /// Hook the glyph lookups so a button's code unit draws the showing set's

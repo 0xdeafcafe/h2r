@@ -13,7 +13,7 @@
 import { For, Show, createSignal, onCleanup, onMount } from "solid-js";
 import type { Opened } from "./disc";
 import { LIFTER_MODULE, RUNTIME_GLUE, RUNTIME_MODULE, discImage, liftCacheWanted, outcomeName, parseStep, ticksText, type GameReply, type GameRequest } from "./liftedRun";
-import { Held, gameFocused, portReports } from "./pageInput";
+import { Held, gameFocused, portNames, portReports } from "./pageInput";
 import { devicePixels, hasWebGpu } from "./sceneFiles";
 import { siteFile } from "./siteBlobs";
 import "./liftedGame.css";
@@ -64,7 +64,7 @@ export function LiftedGame(props: { opened: Opened; onBack: () => void }) {
     if (wasFocused && !now) held.release();
     wasFocused = now;
     const pads = typeof navigator.getGamepads === "function" ? [...navigator.getGamepads()] : [];
-    worker?.postMessage({ op: "input", ...held.take(portReports(pads, now)) } satisfies GameRequest);
+    worker?.postMessage({ op: "input", ...held.take(portReports(pads, now), portNames(pads)) } satisfies GameRequest);
     frame = requestAnimationFrame(post);
   };
 

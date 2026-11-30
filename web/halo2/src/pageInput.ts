@@ -27,6 +27,8 @@ const START = 0x10, BACK = 0x20, LEFT_THUMB = 0x40, RIGHT_THUMB = 0x80;
 
 /** What `padWords` reads of a `Gamepad`. */
 export interface PadLike {
+  /** The browser's name for it: the runtime picks the button icons by it. */
+  readonly id?: string;
   readonly buttons: readonly { readonly value: number; readonly pressed: boolean }[];
   readonly axes: readonly number[];
 }
@@ -65,6 +67,15 @@ export function portReports(pads: readonly (PadLike | null)[], focused: boolean)
   return ports;
 }
 
+/** Each port's pad's name, the browser's `Gamepad.id` (`null` for an
+ * empty port), in `portReports`' order: the runtime tells a PlayStation
+ * pad by it, and shows its button icons. */
+export function portNames(pads: readonly (PadLike | null)[]): (string | null)[] {
+  const names = pads.filter((p): p is PadLike => p != null).slice(0, PORTS).map((p) => p.id ?? null);
+  while (names.length < PORTS) names.push(null);
+  return names;
+}
+
 /** Whether input goes to the game: the tab shown, the window focused, and
  * focus on the game (its canvas, nothing, or the mouse captured), not on
  * a control of the page's own. */
@@ -83,6 +94,8 @@ export type InputEvent = { kind: "key"; code: string; down: boolean } | { kind: 
  * the last post, and the pointer-lock motion summed over them. */
 export interface FrameInput {
   pads: (PadWords | null)[];
+  /** Each port's pad's name (`portNames`). */
+  names: (string | null)[];
   events: InputEvent[];
   dx: number;
   dy: number;
@@ -131,8 +144,8 @@ export class Held {
   }
 
   /** This frame's events and motion, taken. */
-  take(pads: (PadWords | null)[]): FrameInput {
-    const frame = { pads, events: this.events, dx: this.dx, dy: this.dy, released: this.released };
+  take(pads: (PadWords | null)[], names: (string | null)[] = []): FrameInput {
+    const frame = { pads, names, events: this.events, dx: this.dx, dy: this.dy, released: this.released };
     this.events = [];
     this.dx = this.dy = 0;
     this.released = false;

@@ -123,6 +123,9 @@ impl WebMachine {
             },
         )
         .map_err(|e| format!("kernel: {e:?}"))?;
+        // The fonts get the button icon sets (`services::disc_fonts`).
+        #[cfg(feature = "services")]
+        let disc = crate::services::disc_fonts(disc);
         kernel
             .set_vfs(store.vfs(disc)?)
             .map_err(|e| format!("kernel: storage: {e:?}"))?;

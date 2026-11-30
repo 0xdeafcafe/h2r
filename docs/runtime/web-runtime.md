@@ -125,6 +125,7 @@ The page (`src/exports.rs`):
 | `h2rt_service()` | after a step (feature `services`): the pads into XInput, audio time up to the kernel's; returns the samples waiting, `u32::MAX` on an error |
 | `h2rt_pad(port, connected, buttons, analog_lo, analog_hi, left, right)` | port 0 to 3's report for the next service (`services::gamepad_from_words`); `connected` 0 unplugs it |
 | `h2rt_key(code, len, down)` | a key by its DOM `code` (UTF-8 at `code`) down or up for the keyboard (`services::key`); 2 for a key the bindings do not know |
+| `h2rt_pad_name(port, name, len)` | port 0 to 3's pad name, the browser's `Gamepad.id` (UTF-8; empty for none): its kind picks the button icons (`services::set_pad_name`) |
 | `h2rt_mouse_button(button, down)` | a mouse button by its DOM `button` (`services::mouse_button`) |
 | `h2rt_mouse_motion(dx, dy)` | pointer-lock motion in CSS pixels, +y down: the right stick (`services::mouse_motion`) |
 | `h2rt_input_release()` | the game lost focus: every key and button let go (`services::release_input`) |
@@ -344,6 +345,15 @@ step (`give` in `web/halo2/src/gameWorker.ts`):
   page's own has it. When focus goes, every held key and button is let go
   (`h2rt_input_release`), and connected pads report at rest, so the game
   sees no pad come or go.
+- **Button icons.** The prompts follow the device in use, as on the host
+  ([button-icons.md](../input/button-icons.md), `auto`): the disc's fonts
+  are served with every icon set (`services::disc_fonts`, a
+  `vfs::RewriteBackend` over the disc with `game::icons::FontIcons`), and
+  `game::icons::install` hooks the glyph lookups with the page's keyboard
+  as its last-used device. Each pad's name is the browser's `Gamepad.id`
+  (`h2rt_pad_name`, `PagePads::set_name`), so `input::active::pad_kind`
+  tells a PlayStation pad, by name or by Sony's USB vendor `054c`, from
+  an Xbox one.
 - **Short taps.** The worker holds a press at least three steps (50 ms at
   60 Hz) before it passes the release: the game reads A, B, X and Y over
   more than one poll, and a tap can begin and end between two steps.
@@ -484,7 +494,8 @@ Two seams are this crate's to fill:
   Start (the title screen opens the profile list) and Space is A ("Create
   New Profile" opens the name keyboard), each as a tap of under a frame;
   with focus on the panel's Back button, ArrowDown leaves the game's menu
-  as it was.
+  as it was. With the keyboard last used, the profile screen's prompts
+  are keycaps ("SPACE Select", "V Back").
 - **Test**: `web/halo2/test/pageInput.test.ts`: the standard mapping's
   report, the ports, the focus rule, and held keys let go on focus loss.
 
