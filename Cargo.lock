@@ -2087,6 +2087,7 @@ dependencies = [
  "runtime",
  "sim-ai",
  "sim-anim",
+ "sim-bridge",
  "sim-collision",
  "sim-core",
  "sim-effects",

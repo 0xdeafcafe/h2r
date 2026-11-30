@@ -10,9 +10,12 @@
 //! end, the node matrices and the sound phase fall between ticks, with the
 //! input and the frame, in the next entry's delta.
 //!
+//! Each entry and exit also carries the sound table's snapshot section
+//! ([`sound_section`]): the Rust-owned pools are no part of RAM.
+//!
 //! `sim.parity.capture` arms it ([`arm`]), `sim.parity.status` reads it
 //! ([`status`]) and `sim.parity.stop` ends it early ([`stop`]). It reads
-//! RAM only; it writes nothing the game reads.
+//! RAM and the sound table only; it writes nothing the game reads.
 
 use std::fs::File;
 use std::io::BufWriter;
@@ -20,7 +23,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use engine::parity_trace::{Header, Mapping, Recorder};
+use engine::parity_trace::{Header, Mapping, Recorder, SoundSection};
 use guest_layout::entry::Cx;
 use guest_layout::memory::GuestMemory;
 
@@ -141,6 +144,12 @@ fn mappings(g: &runtime::Guest) -> Vec<Mapping> {
         .collect()
 }
 
+/// The sound table's snapshot section now: what the world's sound store
+/// encodes (`crate::world::SoundStore`), for the oracle's sound entries.
+fn sound_section(table: &crate::sim_sound::entries::Shared) -> SoundSection {
+    SoundSection { version: sim_sound::instances::Sounds::VERSION, bytes: crate::sim_sound::entries::lock(table).sounds.encode() }
+}
+
 fn game_tick(m: &dyn GuestMemory) -> u32 {
     m.u32(guest_layout::points::GAME_TIME.base)
         .and_then(|t| m.u32(t.wrapping_add(engine::sim_tick::TIME_TICK)))
@@ -174,7 +183,7 @@ fn with(cx: &Cx, f: impl FnOnce(&mut Capture, &runtime::Guest, u32) -> Result<bo
 }
 
 /// The tick's entry, before the sim's rows.
-pub fn entry(cx: &Cx) {
+pub fn entry(cx: &Cx, sound: &crate::sim_sound::entries::Shared) {
     let r = cx.entry();
     let regs = [r.eax, r.ecx, r.edx, r.ebx, r.esp, r.ebp, r.esi, r.edi];
     with(cx, |c, g, tick| {
@@ -186,17 +195,17 @@ pub fn entry(cx: &Cx) {
             c.first_tick = Some(tick);
         }
         let rec = c.recorder.as_mut().expect("the recorder");
-        rec.entry(ram, &mappings(g), tick, regs).map_err(|e| e.to_string())?;
+        rec.entry(ram, &mappings(g), tick, regs, &sound_section(sound)).map_err(|e| e.to_string())?;
         Ok(false)
     });
 }
 
 /// The tick's exit, after the frame's services. Ends the capture at its
 /// last tick.
-pub fn exit(cx: &Cx) {
+pub fn exit(cx: &Cx, sound: &crate::sim_sound::entries::Shared) {
     with(cx, |c, g, tick| {
         let Some(rec) = c.recorder.as_mut() else { return Ok(false) };
-        rec.exit(g.physical_ram(), tick).map_err(|e| e.to_string())?;
+        rec.exit(g.physical_ram(), tick, &sound_section(sound)).map_err(|e| e.to_string())?;
         let mut last = lock(&LAST);
         last.ticks = rec.ticks();
         last.bytes = rec.bytes();
