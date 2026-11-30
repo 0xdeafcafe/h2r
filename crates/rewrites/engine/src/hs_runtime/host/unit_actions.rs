@@ -98,3 +98,22 @@ fn seat_request(
     Ok(())
 }
 
+/// `0x001bba20(actor: eax)`: order the actor's unit out of its seat. The
+/// AI globals' enabled byte (`[0x004f55d0] + 1`) gates it; the actor is the
+/// `0x888`-byte record the handle's slot names (`[[0x004f55f0] + 0x44]`),
+/// its unit at `+0x18`. The order itself (`0x0020ba60`, order `0x69` with
+/// the actor's `+0x26c` word) is not ported: a named gap.
+fn actor_exit_order(m: &mut dyn GuestMemory, actor: u32) -> Result<(), MemFault> {
+    if m.u8(m.u32(AI_GLOBALS)?.wrapping_add(1))? == 0 {
+        return Ok(());
+    }
+    let data = m.u32(m.u32(ACTORS)?.wrapping_add(0x44))?;
+    let record = data.wrapping_add((actor & 0xffff).wrapping_mul(0x888));
+    let unit = m.u32(record.wrapping_add(0x18))?;
+    if unit == u32::MAX {
+        return Ok(());
+    }
+    let word = m.u32(record.wrapping_add(0x26c))?;
+    logging::gap!((), "seat exit: the actor order 0x20ba60 (order 69h, unit {unit:#x}, word {word:#x}) of 0x1bba20 is not ported: no lifted fallback; the order is not given");
+}
+
