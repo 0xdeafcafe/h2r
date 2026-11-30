@@ -265,12 +265,17 @@ word that is none of these is a named panic. `f2360` is a typed kernel
 `sim_objects::xmm::Xmm`, the slide `2053c0` as `vehicle_leaves::slide`, the
 orientation leaves `141590`, `142a60`, `141f60` and `11d790` and the
 solver `2056e0` as callouts, checked by `sim_vehicle::physics_tests`).
-The others stay callouts, so the Halo 1 drive model's hooks on them run as
-before.
+`f3010` is a typed kernel too (`sim_objects::vehicle_physics::f3010`, the
+integer flags in `sim_objects::x86::Fl`; the normaliser `2b400` and the clamp
+`a75d0` are `vehicle_physics::leaves`; the root velocity `ba1d0`, `d1210`,
+`30bf0` and the solver stay callouts; checked by `sim_vehicle::type_tests`).
+`f4800` is a typed kernel too (`sim_objects::vehicle_physics::f4800`, over its
+guest callees; `sim_vehicle::type_tests`). `f1cd0`, `f1f80` and `2056e0` stay
+callouts, so the Halo 1 drive model's hooks on them run as before.
 
 **Not ported.** The rest of the tree stays guest: the type physics
-`f1cd0`, `f1f80`, `f3010` (162 samples on Waterworks),
-`f4800`, `2056e0`. The contact gather `205be0` (`vehicle_gather`), the contact
+`f1cd0`, `f1f80`,
+`2056e0`. The contact gather `205be0` (`vehicle_gather`), the contact
 effects `f6060`, `f62f0` (`vehicle_effects`) and the contact sound `f6670`
 (`vehicle_contact_sound`, over the `1dceb0` iterator, `b8d30`, `11f470`,
 `189060`, `182800`, `168f40`) are typed kernels over the retail frames, each

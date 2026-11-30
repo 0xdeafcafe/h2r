@@ -3409,10 +3409,10 @@ fn dress_weapon(g: &mut Guest, case: u32) {
 /// lists, with the bytes its `ret` pops (docs/engine/object-update.md,
 /// "Slice 10 body"). These are the lifted root's own callees, so the stubs
 /// stay at the retail addresses: the contact sound `f6670`, the gather
-/// `205be0`, the effects dispatch `f6010` and the physics type `f2360` are
+/// `205be0`, the effects dispatch `f6010` and the physics types `f2360`, `f3010` and `f4800` are
 /// typed kernels in the live host, and each has its own lifted differential
 /// (`sim_bridge::sim_vehicle::{sound_tests, gather_tests, effect_tests,
-/// physics_tests}`) that runs the kernel against the retail body; this root
+/// physics_tests, type_tests}`) that runs the kernel against the retail body; this root
 /// differential compares the update around them with every one of them
 /// stubbed on both sides. `1d24a0`, `ba1d0` and `d6660` are slice 11's,
 /// `ba7f0` slice 8's; `bba20` and `111650` (slice 6c) are bodies.
