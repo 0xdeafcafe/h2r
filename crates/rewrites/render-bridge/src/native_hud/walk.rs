@@ -621,7 +621,7 @@ mod tests {
             let glyphs = text[..end]
                 .iter()
                 .enumerate()
-                .filter(|(_, &u)| u != u16::from(b' '))
+                .filter(|&(_, &u)| u != u16::from(b' '))
                 .map(|(i, &u)| {
                     let x = rect[0] + 10.0 * i as f32;
                     frame_scene::OverlayGlyph {
