@@ -198,7 +198,7 @@ struct Log {
 
 impl Seams for Log {
     type Error = ();
-    fn bind(&mut self, _: &mut PlayersState, user: i32, unit: u32) -> Result<(), ()> {
+    async fn bind(&mut self, _: &mut PlayersState, user: i32, unit: u32) -> Result<(), ()> {
         self.calls.push(Call::Bind { user, unit });
         Ok(())
     }

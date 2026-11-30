@@ -46,7 +46,8 @@
 # (`engine::sim_tick::ENVELOPE`, outside `SYSTEMS`) declares the callees of
 # `engine::envelope`. The run gate `0x68250` is Rust (`envelope::run_gate`). The gather change `0x68350` is Rust too (`engine::record_callees`). The build's other gather callees, the edit point `0x683a0` and the
 # close's one callee, the send `0x860b0`, touches no store. The apply is `sim_players::apply_input`
-# over `TickInput`; its guest callees are the player-set change `0x14c630` and
+# over `TickInput`; the player-set change `0x14c630` is `sim_players::membership`, whose
+# guest callees are the control bind `0x1872d0`, the block refresh `0x1682bf` (each the players only: players +2) and the player removal `0x152df0`; its other guest callees are
 # the five event applies, each reading the players and objects and writing
 # them and the game (one line each in those three stores), and the save
 # table (the four pre-save entries and the callback), each reading the

@@ -33,7 +33,12 @@ pub trait Seams {
 
     /// `0x1872d0` (`eax` user, `ecx` unit): the user's control block bound to
     /// `unit`.
-    fn bind(&mut self, players: &mut PlayersState, user: i32, unit: u32) -> Result<(), Self::Error>;
+    fn bind(
+        &mut self,
+        players: &mut PlayersState,
+        user: i32,
+        unit: u32,
+    ) -> impl Future<Output = Result<(), Self::Error>> + Send;
     /// `0x1682bf` (`eax` unit; user, mode on the stack): the first-person
     /// block refreshed.
     fn refresh(
@@ -100,7 +105,7 @@ async fn unset_user<S: Seams>(players: &mut PlayersState, s: &mut S, handle: u32
     if user == NONE {
         return Ok(());
     }
-    s.bind(players, user, u32::MAX)?;
+    s.bind(players, user, u32::MAX).await?;
     let user = user_of(player(players, handle));
     s.refresh(players, u32::MAX, user, u32::MAX).await?;
     let at = table(0xc, user, "local user");
@@ -132,7 +137,7 @@ pub async fn set_user<S: Seams>(
         let p = player(players, handle);
         (user_of(p), p.unit(), i32::from(p.state() as i8))
     };
-    s.bind(players, user, unit)?;
+    s.bind(players, user, unit).await?;
     // Mode 2 maps the HUD state 0 to 2 and 1 to 3.
     let mode = match (s.engine_mode()? == 2, state) {
         (true, 0) => 2,
