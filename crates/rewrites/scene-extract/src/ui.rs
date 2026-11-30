@@ -301,6 +301,27 @@ pub trait UiText {
         self.shape(font, text, rect, justify)
     }
 
+    /// As [`UiText::shape_buttons`] for a string whose font state has the
+    /// wrap bit clear (`0x004e73a4`): the line never breaks, so a glyph
+    /// past the rectangle's right edge is drawn where it falls and is not
+    /// counted in the width a right or centred string is placed by
+    /// (`0x0013ef40`, `0x0013f089`). The default is exact for a left
+    /// justified string, laid out in a rectangle too wide to break; the
+    /// other justifications are `None` unless the fonts place them.
+    fn shape_unwrapped(
+        &self,
+        font: u16,
+        text: &[u16],
+        rect: [f32; 4],
+        justify: Justify,
+    ) -> Option<Vec<OverlayGlyph>> {
+        if justify != Justify::Left {
+            return None;
+        }
+        let [l, t, r, b] = rect;
+        self.shape_buttons(font, text, [l, t, r + 16384.0, b], justify)
+    }
+
     /// As [`UiText::shape_buttons`], laid out by `layout`'s scale, tab
     /// stops, indents and the scanner's alignment units (U+E405 to
     /// U+E407). Each glyph carries its face tint selection. Fonts that
