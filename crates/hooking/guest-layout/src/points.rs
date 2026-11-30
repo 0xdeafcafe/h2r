@@ -685,6 +685,24 @@ points! { ALL;
     CACHE_FLUSH_SECOND @ 0x0012_e0c0: [fn() ret 0]; "docs/graphics/d3d-nv2a.md";
     /// The caches' unload of one owner's resources (the owner in EBX).
     CACHE_UNLOAD_OWNER @ 0x0012_e150: [fn(owner: ebx) ret 0]; "docs/graphics/d3d-nv2a.md";
+    /// The four palette stages cleared and the scene's palette slots filled from its shaders' palettes (`engine::native_cache_flush`).
+    SCENE_PALETTES_RESET @ 0x0001_5b70: [fn() ret 0]; "docs/graphics/d3d-entries.md";
+    /// Palette slot `index` recorded as bound to `stage`, once per change.
+    PALETTE_BIND @ 0x0001_5c90: [fn(index: esi, stage: edi) ret 0]; "docs/graphics/d3d-entries.md";
+    /// Whether the first cache's entry for a handle is still in use (`al`).
+    CACHE_ENTRY_BLOCKED @ 0x0012_d1a0: [fn(handle: stack 0) -> al ret 4]; "docs/graphics/d3d-entries.md";
+    /// The first cache's entry for a handle released once nothing uses it, then deleted.
+    CACHE_ENTRY_RELEASE @ 0x0012_d200: [fn(handle: stack 0) ret 4]; "docs/graphics/d3d-entries.md";
+    /// Whether any resource of the list in `esi` is still in use (`al`).
+    RESOURCE_LIST_BUSY @ 0x0022_3d80: [fn(this: esi, base: stack 0) -> al ret 4]; "docs/graphics/d3d-entries.md";
+    /// Every resource of the list in `esi` waited for (`eax` the base).
+    RESOURCE_LIST_BLOCK @ 0x0022_3e00: [fn(base: eax, this: esi) ret 0]; "docs/graphics/d3d-entries.md";
+    /// The held render-target resource dropped and its owner's close called.
+    TARGET_HOLD_RELEASE @ 0x0017_d2a0: [fn() ret 0]; "docs/graphics/d3d-entries.md";
+    /// A target cache slot's resources waited out and its fields cleared.
+    TARGET_SLOT_FREE @ 0x0001_db90: [fn(unused: stack 0, slot: stack 1) -> eax ret 8]; "docs/graphics/d3d-entries.md";
+    /// The resource `0x1cfb0` returns, locked with `0x3fdbc0` (no wait for the GPU first): the locked bits (`flags` is their slot) returned, and the lock's fifth argument stored through `out`; 0 when `0x1cfb0` names none.
+    RESOURCE_LOCK @ 0x0001_d5e0: [fn(flags: stack 0, out: stack 1) -> eax ret 8]; "docs/graphics/d3d-entries.md";
     /// Reserve the physical arena the tag cache loads into and set its
     /// cursors (once, at startup); the `tag-arena` feature grows it.
     PHYSICAL_ARENA_INITIALIZE @ 0x0012_b400: [opaque]; "docs/formats/map-format.md";
