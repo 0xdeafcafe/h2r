@@ -318,3 +318,27 @@ fn sound_environment(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
     c.eax = block;
     run(h, c)
 }
+
+/// Every retail function this module's bodies hand the host: the lift keeps
+/// these (see [`super::calls::GUEST_CALLS`]).
+pub const GUEST_CALLS: &[u32] = &[
+    0x0029_fc00,
+    0x0011_b6b0,
+    0x0027_5d10,
+    0x0027_6160,
+    0x0027_61d0,
+    0x0029_2080,
+    0x0029_1b40,
+    0x0022_3aa8,
+    0x002a_05f0,
+    0x000b_9a90,
+    0x000d_8a40,
+    0x0003_0e30,
+    0x000b_7360,
+    0x000d_5c90,
+    0x0027_35c0,
+    0x0027_4140,
+    0x0027_4a50,
+    0x0022_0fd0,
+    0x0015_6090,
+];

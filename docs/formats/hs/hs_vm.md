@@ -306,6 +306,12 @@ and stay `UnsupportedCustom`.
 
 ### Builtins in Rust
 
+The evaluators with a body are replaced, so the lift keeps their guest
+callees only through `sim_script::natives::GUEST_CALLS`: every `SoundCall`
+entry, `ThenIfZero` entry and pushed callback. The `hs-runtime` feature
+declares them (`engine::hs_runtime::guest_calls`), and
+`natives::tests::guest_calls` holds the lists to the bodies.
+
 `GuestEngine::call` runs `hs_runtime::builtins::run` on the call's evaluator
 address. A hit runs the body over guest memory inside the segment: no parked
 pass, no mirror, no guest call. A body that needs the object delete

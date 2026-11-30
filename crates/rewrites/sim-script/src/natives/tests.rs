@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 mod calls;
 mod campaign;
 mod cinematic_calls;
+mod declared_calls;
 mod cs_commands;
 mod guest_calls;
 mod hand_calls;

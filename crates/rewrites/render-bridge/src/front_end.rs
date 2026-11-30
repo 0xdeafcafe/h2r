@@ -194,6 +194,12 @@ pub const GUEST_CALLS: &[u32] = &[
     OBJECT_CACHE_CREATE,
     DEVICE_TABLES_RESET,
     DATUM_ARRAY_RESET,
+    // Stored, not called: `decal_callbacks` writes them into the decal
+    // pool's record and the guest calls them through it. Their only holder
+    // in the image is the replaced `0x43970`, so undeclared they are left
+    // out of the lift.
+    DECAL_CALLBACK_A,
+    DECAL_CALLBACK_B,
 ];
 
 /// The guest's scene chain, declared replaced: the functions that held the

@@ -102,7 +102,15 @@ counts it like a marked implement, and a call into it stops by name like
 any other left-out entry.
 
 Keep each Rust module's finite guest targets in its `GUEST_CALLS` list
-beside the address constants. The installing feature declares the list
+beside the address constants.
+
+The list covers more than direct calls: a call a
+Rust body hands a driver to make later (a HaloScript builtin's `SoundCall`,
+`sim_script::natives::GUEST_CALLS`), a callback it pushes for a guest loop,
+and a code address it stores in guest memory for the guest to call (the
+decal pool's callbacks, `render_bridge::front_end::GUEST_CALLS`). When the
+replaced entry was their only holder, an undeclared one is dropped and the
+call lands in pruned code (`pruned code hit ... interpreting the original`). The installing feature declares the list
 with `Builder::calls_guest_slice`. For the Rust tick phases, the tick
 driver declares the lists in `declare_guest`. The registration test
 `every_guest_call_list_is_declared_in_a_boot_plan` checks the inventories
@@ -382,6 +390,7 @@ The addresses come from two places:
   `generated_resumes` site;
 - a scan of the non-test source under `crates/` (comment lines and
   `#[cfg(test)]` modules skipped). It reads `GuestCall::new(X)`,
+  a HaloScript body's `SoundCall::new(X, then)`,
   `TransferAbi::resume(X)` and `jump(X)`, the callee `X` of
   `g.call(c, X, ret)` (its return site is a Rust segment boundary,
   finished by `port_callout::finish`, so it is no resume) and the elements

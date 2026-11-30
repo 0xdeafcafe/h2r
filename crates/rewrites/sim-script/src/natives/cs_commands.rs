@@ -420,3 +420,23 @@ fn face_player(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
 fn face_object(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
     face_call(h, a, 0x0027_7060, true)
 }
+
+/// Every retail function this module's bodies hand the host: the lift keeps
+/// these (see [`super::calls::GUEST_CALLS`]).
+pub const GUEST_CALLS: &[u32] = &[
+    0x0027_68d0,
+    0x0027_69d0,
+    0x0027_7120,
+    0x0027_7250,
+    0x0027_72b0,
+    0x0029_1ea0,
+    0x0027_73d0,
+    0x0025_9e70,
+    0x0027_6b40,
+    0x0027_6c00,
+    0x0027_6cc0,
+    0x0027_6d50,
+    0x0027_6f80,
+    0x0027_6fd0,
+    0x0027_7060,
+];
