@@ -5,6 +5,7 @@
 
 import type { Opened } from "./disc";
 import type { FrameInput } from "./pageInput";
+import type { VisibleRequest } from "./workerFrames";
 
 /** What scripts/game-web.sh builds into web/public/halo2/game/: the web runtime's wasm-bindgen glue
  * (`--target web`, a static asset the worker imports), its module (a blob on live.forbes.red,
@@ -41,6 +42,7 @@ export type GameRequest =
       height: number;
     }
   | { op: "size"; width: number; height: number }
+  | VisibleRequest
   /** Once a frame: the pads, keys, mouse buttons and look (./pageInput.ts). */
   | ({ op: "input" } & FrameInput);
 

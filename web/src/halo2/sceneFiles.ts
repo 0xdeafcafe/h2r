@@ -7,6 +7,7 @@
 import { bootSources } from "./boot";
 import type { Opened } from "./disc";
 import type { Held } from "./protocol";
+import type { VisibleRequest } from "./workerFrames";
 
 /** A map as the module's `start` reads it (h2_web::boot::Place): a file of the worker's, and the path in it for a disc image. */
 export interface ScenePlace {
@@ -25,7 +26,8 @@ export interface SceneSpec {
  * `wasm` is the glue's module when it isn't beside the glue (a blob, siteBlobs.ts). */
 export type SceneRequest =
   | { op: "start"; canvas: OffscreenCanvas; files: File[]; spec: string; module: string; wasm?: string; width: number; height: number }
-  | { op: "size"; width: number; height: number };
+  | { op: "size"; width: number; height: number }
+  | VisibleRequest;
 
 /** The worker to the page: the scene is drawing, or it stopped. */
 export type SceneReply = { kind: "ready"; stats: string } | { kind: "error"; message: string };

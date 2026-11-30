@@ -5,6 +5,7 @@
 // (./menuScene.css).
 
 import { Show, createSignal, onCleanup, onMount } from "solid-js";
+import { followVisibility } from "./workerFrames";
 import type { Opened } from "./disc";
 import { devicePixels, hasWebGpu, sceneSources, statsLine, type SceneReply, type SceneRequest, type SceneStats } from "./sceneFiles";
 import { publicPath, siteFile } from "./siteBlobs";
@@ -54,6 +55,7 @@ export function MenuScene(props: { opened: Opened; onBack: () => void }) {
     }
     const offscreen = canvas.transferControlToOffscreen();
     worker = new Worker(new URL("./menuSceneWorker.ts", import.meta.url), { type: "module" });
+    onCleanup(followVisibility(worker));
     worker.onmessage = (ev: MessageEvent<SceneReply>) => {
       if (ev.data.kind === "ready") {
         setStatus(null);

@@ -11,6 +11,7 @@
 // Esc is the game's Start. The panel's Back button leaves the game.
 
 import { For, Show, createSignal, onCleanup, onMount } from "solid-js";
+import { followVisibility } from "./workerFrames";
 import type { Opened } from "./disc";
 import { LIFTER_MODULE, RUNTIME_GLUE, RUNTIME_MODULE, discImage, liftCacheWanted, outcomeName, parseStep, ticksText, type GameReply, type GameRequest } from "./liftedRun";
 import { Held, gameFocused, portNames, portReports } from "./pageInput";
@@ -112,6 +113,7 @@ export function LiftedGame(props: {
     // The canvas goes to the worker only where WebGPU can draw on it.
     const offscreen = hasWebGpu(navigator) ? canvas.transferControlToOffscreen() : undefined;
     worker = new Worker(new URL("./gameWorker.ts", import.meta.url), { type: "module" });
+    onCleanup(followVisibility(worker));
     worker.onmessage = (ev: MessageEvent<GameReply>) => {
       const r = ev.data;
       if (r.kind === "log") {

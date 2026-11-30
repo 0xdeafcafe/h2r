@@ -15,6 +15,7 @@
 import { cachedLift, entryName, opfsStore } from "./liftCache";
 import { functionImports, functionTable, outcomeName, runnable, type GameReply, type GameRequest } from "./liftedRun";
 import { liveNet } from "./liveNet";
+import { frameClock } from "./workerFrames";
 import type { FrameInput } from "./pageInput";
 
 interface Runtime {
@@ -156,12 +157,9 @@ function block(m: Runtime, bytes: Uint8Array): number {
 
 const seconds = (since: number) => `${((performance.now() - since) / 1000).toFixed(1)} s`;
 
-// A dedicated worker has requestAnimationFrame in the browsers with
-// OffscreenCanvas; a timer stands in elsewhere.
-const nextFrame = (f: () => void) => {
-  if (typeof self.requestAnimationFrame === "function") self.requestAnimationFrame(() => f());
-  else setTimeout(f, 1000 / 60);
-};
+// The frame clock stops while the page is hidden (./workerFrames.ts).
+const clock = frameClock();
+const nextFrame = (f: () => void) => clock.next(() => f());
 
 /** The runtime through its glue: the raw `h2rt_*` exports, its memory and its function table. */
 async function loadRuntime(q: Extract<GameRequest, { op: "start" }>): Promise<{ glue: RuntimeGlue; m: Runtime }> {
@@ -371,6 +369,10 @@ self.onmessage = (ev: MessageEvent<GameRequest>) => {
   const q = ev.data;
   if (q.op === "size") {
     size = { width: q.width, height: q.height };
+    return;
+  }
+  if (q.op === "visible") {
+    clock.visible(q.visible);
     return;
   }
   if (q.op === "input") {

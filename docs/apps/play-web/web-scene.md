@@ -139,7 +139,8 @@ the site, and Esc returns to the menu.
   limits are read from the sources, not compiled.
 - WebGPU in a dedicated worker on an OffscreenCanvas: expected in Chrome
   and Edge; Safari and Firefox untested. `requestAnimationFrame` in a
-  worker falls back to a timer where it is missing.
+  worker falls back to a timer where it is missing, and either parks while
+  the page is hidden (`frameClock`, `web/src/halo2/workerFrames.ts`).
 - No retail main menu has been drawn: what the orbit shows of it, its
   load time, its texture memory, and whether its base maps and pages
   decode, are unknown. The host tests draw the invented textured floor of

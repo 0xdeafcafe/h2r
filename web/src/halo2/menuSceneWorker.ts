@@ -6,6 +6,7 @@
 // for h2-web, then draws a frame on every animation frame.
 
 import type { SceneReply, SceneRequest } from "./sceneFiles";
+import { frameClock } from "./workerFrames";
 
 interface Viewer {
   frame(timeMs: number, width: number, height: number): void;
@@ -35,12 +36,9 @@ const reader = new FileReaderSync();
 const post = (r: SceneReply) => self.postMessage(r);
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-// A dedicated worker has requestAnimationFrame where it has OffscreenCanvas;
-// a timer stands in elsewhere.
-const nextFrame = (draw: (t: number) => void) => {
-  if (typeof self.requestAnimationFrame === "function") self.requestAnimationFrame(draw);
-  else setTimeout(() => draw(performance.now()), 1000 / 60);
-};
+// The frame clock stops while the page is hidden (./workerFrames.ts).
+const clock = frameClock();
+const nextFrame = (draw: (t: number) => void) => clock.next(draw);
 
 let size = { width: 1, height: 1 };
 let started = false;
@@ -49,6 +47,10 @@ self.onmessage = async (ev: MessageEvent<SceneRequest>) => {
   const q = ev.data;
   if (q.op === "size") {
     size = { width: q.width, height: q.height };
+    return;
+  }
+  if (q.op === "visible") {
+    clock.visible(q.visible);
     return;
   }
   if (started) return;
