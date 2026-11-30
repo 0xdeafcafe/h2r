@@ -275,6 +275,11 @@ reads it from the disc.
 one line a row, with no description block or picture: the layout and its art
 are the main menu map's (`ListClass::menu_pane`,
 `list_class::tests::a_main_menu_layout_and_pane_are_not_served_in_a_game`).
+A row that opens another screen of ours (Video's Display and Graphics) pushes it over
+the pressing screen on that screen's window and slot (`list_class::opens_by_push`,
+`list_class::push`), not on the main menu's window 5 (`list_class::open`), so B
+closes it back to the screen beneath
+(`list_class::tests::in_a_game_an_open_row_pushes_so_back_closes_it`).
 
 Display's rows:
 
