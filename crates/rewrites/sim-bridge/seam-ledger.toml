@@ -140,14 +140,14 @@ input = 0
 seats = 0
 
 [callout_rows]
-rng = 227
-objects = 287
+rng = 226
+objects = 286
 physics = 34
 anim = 1
 players = 64
 sound = 2
 effects = 4
-ai = 212
+ai = 211
 scripts = 1
 ext = 3
 lights = 2
