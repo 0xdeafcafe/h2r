@@ -55,7 +55,7 @@ import { crossTo, crossing } from "./Veil";
 import "../styles/dash-pages.css";
 import SocialScreen from "./Social";
 import SignInsScreen from "./SignIns";
-import GamesScreen from "./Games";
+import { sampleGames } from "../xdash/games";
 import { NotificationSettingsPlate, notificationRows, NotificationSession } from "./Notifications";
 import { notifications } from "../state/notifications";
 import "../styles/social.css";
@@ -407,10 +407,23 @@ export default function Dashboard() {
     } finally { setServerBusy(false); }
   }
 
+  /** Input on the Games screen (the replica's, XdashMenu): B goes back to the
+   *  menu the way it came, A on the disc into the game. */
+  function gamesAct(a: Action): boolean {
+    const input = a === "up" || a === "down" || a === "left" || a === "right" || a === "select" || a === "back" ? a : null;
+    if (!input || !xdash) return false;
+    const out = xdash.games(input);
+    if (out.kind === "back") navigate("/");
+    // The disc: into the game, or into the room to set one up.
+    else if (out.kind === "pick" && out.list === "disc") { if (disc()) void playDisc(); else throughTheTv(navigate, ROOMS[0]); }
+    return out.kind !== "none";
+  }
+
   function back() {
     (document.activeElement as HTMLElement | null)?.blur();
     const s = section();
     if (screen() === "menu") return;
+    if (screen() === "games") { gamesAct("back"); return; }
     if (screen() === "recovery" && recovery.confirming()) recovery.cancelReset();
     else if (screen() === "recovery" || screen() === "recover") go(s === "signup" ? "/dash/signup" : "/", "back");
     else if (screen() === "player" && s !== "signup") go(`/dash/${s}`, "back");
@@ -426,12 +439,16 @@ export default function Dashboard() {
 
   function select() {
     switch (screen()) {
-      case "games": case "social": case "signins": screenAct?.("select"); break;
+      case "social": case "signins": screenAct?.("select"); break;
+      case "games": gamesAct("select"); break;
       case "menu": {
         const id = items()[menu()]!;
         xdash?.press();
         // Escape: out of the TV, the camera pulling back to the couch.
         if (id === "escape") throughTheTv(navigate, ROOMS[0]);
+        // Games is the replica's own level behind the menu: the canvas stays
+        // and the camera flies there (XdashMenu), so no page transition.
+        else if (id === "games") navigate("/dash/games");
         else go(`/dash/${id}`, "deeper");
         break;
       }
@@ -453,6 +470,7 @@ export default function Dashboard() {
   /** One step of input, from the keyboard or a gamepad. Says whether it meant anything here. */
   function act(a: Action): boolean {
     if (leaving()) return false;
+    if (screen() === "games") return gamesAct(a);
     if (ownInput()) return screenAct?.(a) ?? false;
     const n = items().length;
     switch (screen()) {
@@ -525,6 +543,14 @@ export default function Dashboard() {
     if (!(await grant(r).catch(() => false))) return;
     intoTheGame(navigate, ROOMS[0]);
   }
+  // The Games screen's model: Halo 2 and its lists. The lists' contents are
+  // the sample's until each is wired to its data; the disc is the one remembered.
+  const gamesModel = createMemo(() => {
+    const m = sampleGames();
+    const d = disc();
+    m.disc = d ? { ...m.disc, lines: [d.name, "A to play", ""] } : { ...m.disc, lines: ["No disc set up", "A to set one up", ""] };
+    return m;
+  });
   const server = () => live.wellKnown()?.id ?? new URL(live.server().base).host;
   onCleanup(() => document.removeEventListener("keydown", onKey));
 
@@ -584,9 +610,11 @@ export default function Dashboard() {
 
       <main class="dx-stage">
         <Switch>
-          <Match when={screen() === "menu"}>
+          <Match when={screen() === "menu" || screen() === "games"}>
             <div class="dx-screen dx-menu" onWheel={onWheel}>
               <XdashMenu
+                screen={screen() === "games" ? "games" : "menu"}
+                games={gamesModel()}
                 words={items().map((id) => MENU_WORDS[id])}
                 labels={items().map((id) => MENU_WORDS[id].toLowerCase())}
                 selected={menu()}
@@ -610,10 +638,6 @@ export default function Dashboard() {
               <Plate small="messages" title="messages" main><p>No messages yet.</p></Plate>
               <Prompts onB={back} />
             </div>
-          </Match>
-
-          <Match when={screen() === "games"}>
-            <GamesScreen back={back} bind={(f) => { screenAct = f; }} />
           </Match>
 
           <Match when={notificationScreen()}>
