@@ -1884,8 +1884,14 @@ impl LitObjects {
         let rows = scene.rows.get(item.rows.start as usize..item.rows.end as usize)
             .ok_or(LayerPlanRefusal::Model("the item's rows are not in the scene"))?;
         let view = scene.view_of_pass(pass);
-        self.plan_layer_record(index, layer, pass, item, rows, entry,
-            view.and_then(|v| v.aux_depth.as_ref()), view.and_then(|v| v.structure_parameters.as_ref()), LayerState::GuestPrefix)
+        let mut draws = self.plan_layer_record(index, layer, pass, item, rows, entry,
+            view.and_then(|v| v.aux_depth.as_ref()), view.and_then(|v| v.structure_parameters.as_ref()), LayerState::GuestPrefix)?;
+        // The display frame binds the item's blended pose
+        // ([`PlannedDraw::set_model_rows`]), as its layer-3 part's.
+        for draw in &mut draws {
+            draw.scene_rows = item_scene_rows(item);
+        }
+        Ok(draws)
     }
 
     /// The material `c[18]` row after `draws`, planned for model `index`:
@@ -2475,6 +2481,18 @@ fn marked(flags: PartFlags, draw: &mut PlannedDraw) {
 /// `aux`: all of them with [`PartFlags::AUX_DEPTH`], none without.
 fn toggled(flags: PartFlags, aux: Option<&AuxDepth>) -> Option<AuxDepth> {
     aux.filter(|_| flags.contains(PartFlags::AUX_DEPTH)).copied()
+}
+
+/// The scene rows a layer item's draws rebind at the display frame
+/// ([`PlannedDraw::set_model_rows`]): all of its own, a PRT item's only
+/// below its stream's constants, which overwrite the rest (`c[68]` on).
+fn item_scene_rows(item: &LayerItem) -> Range<u32> {
+    let mut rows = item.rows.clone();
+    if item.prt.is_some() {
+        let below = (usize::from(frame_scene::PRT_FIRST_CONSTANT) - crate::program::MODEL_ROWS) as u32;
+        rows.end = rows.end.min(rows.start + below);
+    }
+    rows
 }
 
 /// A first-person item's inputs: its frame's, and the topology and
@@ -5445,6 +5463,17 @@ mod tests {
         assert_eq!(drawn(&d), [(0, 0)], "pass 0's only implementation, and not pass 1");
         assert!(d.iter().all(|d| d.state.blend.is_some() && !d.state.depth_write && d.ranges == std::slice::from_ref(&(0..3))));
         assert_eq!(d[0].vertex.constants[50], [1.0; 4], "its record's rows");
+        // The display frame rebinds the item's own scene rows, as layer
+        // 3's parts' (layer 3's `Equal` passes test layer 1's depth); a
+        // PRT item's only below its stream's constants at `c[68]`.
+        let mut d = d;
+        d[0].scene_rows = item_scene_rows(&LayerItem { rows: 6..9, ..item(1) });
+        let mut scene = vec![[0.0f32; 4]; 9];
+        scene[6] = [2.0; 4];
+        d[0].set_model_rows(&scene);
+        assert_eq!(d[0].vertex.constants[50], [2.0; 4], "the display frame's pose");
+        let prt = frame_scene::PrtStream { kind: 0x39, stride: 10, data: 0, constants: Vec::new() };
+        assert_eq!(item_scene_rows(&LayerItem { rows: 6..90, prt: Some(prt), ..item(1) }), 6..24);
         assert_eq!(drawn(&plan(Some(0), 7, &seven, &at(1, 1), &e).unwrap()), [(1, 1)], "pass 1 alone, the item's implementation");
         assert_eq!(drawn(&plan(Some(0), 7, &seven, &at(1, 0), &e).unwrap()), [(0, 0)]);
         assert_eq!(drawn(&plan(Some(0), 7, &seven, &item(2), &e).unwrap()), [(0, 0)], "pass 0 has one implementation");

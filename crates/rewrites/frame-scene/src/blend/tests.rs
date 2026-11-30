@@ -315,6 +315,58 @@ fn the_first_person_stays_locked_to_the_blended_camera() {
     assert!((len(out.nodes[0].position) - 0.5f32.sqrt()).abs() < 1e-4);
 }
 
+/// `s` with a layer-1 item of its object over the part's rows, as the
+/// first person's arms take one (`viewmodels::extract`).
+fn with_layer_item(mut s: FrameScene) -> FrameScene {
+    use crate::layer::{LayerInputs, LayerItem, LayerOwner, LayerPass};
+    let rows = s.rows[0..3].to_vec();
+    s.layer_passes.push(LayerPass {
+        layer: 1, stencil_off: true, texaccum: true, items: 0..1, remainder: 0, inputs: LayerInputs::default(),
+    });
+    s.views[0].layers = 0..1;
+    let r = s.rows.len() as u32;
+    s.rows.extend(rows);
+    s.layer_items.push(LayerItem {
+        slot: 0,
+        key: part_key(),
+        level: 0,
+        pass: 0,
+        owner: LayerOwner::Object(InstanceKey(7)),
+        model: 2,
+        rows: r..r + 3,
+        lighting: None,
+        flags: PartFlags::NONE,
+        subparts: None,
+        refusal: None,
+        prt: None,
+    });
+    s
+}
+
+/// Layer 3's `Equal` passes test the depth layer 1 wrote: an object's
+/// layer item draws the very rows its part does at every display time,
+/// in the first person's camera space too.
+#[test]
+fn a_layer_item_blends_to_the_same_rows_as_its_part() {
+    let ahead = |yaw: f32| node([yaw.cos(), yaw.sin(), 0.0], yaw);
+    let quarter = std::f32::consts::FRAC_PI_2;
+    for kind in [ViewKind::FirstPerson, ViewKind::Game] {
+        let a = with_layer_item(scene(kind, looking(0.0, [0.0; 3]), ahead(0.0), 1));
+        let b = with_layer_item(scene(kind, looking(quarter, [0.0; 3]), ahead(quarter), 2));
+        for t in [0.0, 0.25, 0.5, 0.9] {
+            let out = blend(&a, &b, t);
+            assert_ne!(out.rows[3..6], b.rows[3..6], "{kind:?} at {t}: the item blended");
+            assert_eq!(out.rows[3..6], out.rows[0..3], "{kind:?} at {t}: bit for bit the part's");
+        }
+    }
+    // A teleported owner snaps its items to B with its parts.
+    let a = with_layer_item(scene(ViewKind::Game, camera(), ahead(0.0), 1));
+    let mut b = with_layer_item(scene(ViewKind::Game, camera(), ahead(quarter), 2));
+    b.instances[0].teleported = true;
+    let out = blend(&a, &b, 0.5);
+    assert_eq!(out.rows, b.rows);
+}
+
 #[test]
 fn jump_display_frames_use_the_observer_eye_height_for_world_and_weapon() {
     // Sealed observer samples for standing, rising, the apex, falling and landing.

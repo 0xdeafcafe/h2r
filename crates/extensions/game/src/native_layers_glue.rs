@@ -297,6 +297,18 @@ impl Stage for LayerViewPass {
         "layers"
     }
 
+    /// The object draws bind the display frame's pose, as layer 3's do:
+    /// its `Equal` passes test the depth layer 1 wrote.
+    fn set_model_rows(&mut self, rows: &[frame_scene::Row]) {
+        for run in &mut self.runs {
+            if let LayerRun::Objects(draws) = run {
+                for (_, draw) in draws {
+                    draw.set_model_rows(rows);
+                }
+            }
+        }
+    }
+
     /// The layer the stage draws: the frame graph's reflection copy goes
     /// before layer 8's first stage of a view.
     fn layer(&self) -> Option<u8> {
