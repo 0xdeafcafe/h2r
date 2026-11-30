@@ -1,9 +1,9 @@
 //! The unit action handlers the request `0x000e6900` dispatches over the
-//! descriptor table at `0x004677c8` (docs/engine/hs_vm.md, "The gaps left"):
-//! the seat exit `0x000eab80` (kind `0x1d`) and the leave `0x000eaea0`
-//! (kind `0x1e`), with the exit core `0x000ea8e0` they share and the
-//! callees the exit path needs. A callee not ported is a `logging::gap!`
-//! that names it; the request itself never falls back to lifted code.
+//! descriptor table at `0x004677c8` (docs/engine/hs_vm.md): the seat exit
+//! `0x000eab80` (kind `0x1d`) and the leave `0x000eaea0` (kind `0x1e`),
+//! with the exit core `0x000ea8e0` they share and the callees the exit path
+//! needs. A callee not ported is a `logging::gap!` that names it; the
+//! request itself never falls back to lifted code.
 //!
 //! The bodies and blocks are the object pool's (`[0x004e0300]`, its data at
 //! `+0x44`, twelve bytes a slot, the body pointer at `+8`) and the fields

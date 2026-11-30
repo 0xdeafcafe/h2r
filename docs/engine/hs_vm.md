@@ -456,11 +456,25 @@ apart. The object, device, vehicle and unit leaves are a submodule of
 `leaves.rs`; a callee in them that is not ported is a `logging::gap!` naming
 it. `object_model_targets_destroyed` finds markers (`0xb8d30`: `0xb8ca0`,
 `0x10cf50`, `0x1d8f00`, the filter of `0x1d8f50`) and `device_group_set`
-sets the effect flag (`0xb58c0`). The gaps left:
+sets the effect flag (`0xb58c0`). The unit action handlers the request
+`0xe6900` dispatches over the table at `0x4677c8` are a module of their own
+(`hs_runtime/host/unit_actions.rs`): the seat exit `0xeab80` (kind `0x1d`)
+and the leave `0xeaea0` (kind `0x1e`), over the exit core `0xea8e0` with the
+exit try `0xeaad0`, the exit animation `0x10eef0` (with `0x10f630`), the
+animation transition `0x10f430`, the attach flag `0xb9c60` (with `0xb9d20`),
+the seat request builders `0xd12b0`/`0xd1360`, the pending-bit clear
+`0xe69c0`, the action cancel `0xce040`, the seat event `0xa8b10` and the
+actor exit order `0x1bba20`; the teardown around them (the detach
+`0xb9a90`/`0xb9b90`, the touches `0xbef30`/`0xb8b70`, the animation state
+machine `0x1cd070` and its calls, the lookups `0xcbd50`/`0xcdeb0`, the calls
+`0xe8720`, `0xee460`, `0xcc810`, `0xe0070`, `0xbd020`, `0x1bba70`,
+`0x1bbcc0`, `0xdb670`, `0xd1000`, `0x114240`, the event record `0xb5a70`,
+the AI order `0x20ba60` and the notice `0x1ce180`) are named gaps. The gaps
+left:
 
 | Builtin | Callee not ported |
 |---|---|
-| `vehicle_load_magic`, `vehicle_unload` | the seat collector `0x2116f0` with its filter `0x211830`, `0xc8f60`, `0xc8200` and the requests `0xe6900`/`0xe68c0` (wake `0xb7360`) are ported; the handlers of the table at `0x4677c8` for kinds `0x1c` (`0xea830`), `0x1d` (`0xeab80`) and `0x1e` (`0xeaea0`) and the notice `0x1ce180` of `0x1cb920` are not, so no unit enters or leaves |
+| `vehicle_load_magic`, `vehicle_unload` | the seat collector `0x2116f0` with its filter `0x211830`, `0xc8f60`, `0xc8200`, the requests `0xe6900`/`0xe68c0` (wake `0xb7360`) and the exit and leave handlers of the table at `0x4677c8` (kinds `0x1d` `0xeab80`, `0x1e` `0xeaea0`, with the exit core `0xea8e0`) are ported; the seat entry handler of kind `0x1c` (`0xea830`) and the notice `0x1ce180` of `0x1cb920` are not, so no unit enters a seat, and the exit's teardown callees are named gaps in `unit_actions.rs` |
 | `objects_can_see_object`, `objects_can_see_flag` | the marker frame of `0xb8d30` (`0x142a60` node matrices) and the angle test `0xcc2b0` |
 | `device_set_position_track` | `0x1420f0`, `0x1cbf50`, `0x1cbde0`, `0xb8bd0`, `0x142a60` |
 | `device_set_overlay_track` | `0x1087c0` (`0x1cb4c0`, `0x1dbc80`, `0x1c6470`) |
