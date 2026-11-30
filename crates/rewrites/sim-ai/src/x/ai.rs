@@ -542,9 +542,10 @@ pub async fn f1a6fe0(cx: &mut AiCx<'_>, actor: Handle, behaviour: u32) -> u16 {
     call(cx, 0x1a6fe0, &[(Reg::Ecx, actor.raw()), (Reg::Edi, behaviour)], &[]).await.eax as u16
 }
 
-/// `26bf10` (`ecx` an object): whether the object's root takes part in the firing positions (`al`).
+/// `26bf10` (`ecx` an object): whether the object's root takes part in the firing positions (`al`)
+/// (`clumps::queries::f26bf10`).
 pub async fn f26bf10(cx: &mut AiCx<'_>, object: u32) -> bool {
-    call(cx, 0x26bf10, &[(Reg::Ecx, object)], &[]).await.eax as u8 != 0
+    crate::clumps::queries::f26bf10(cx, object)
 }
 
 /// `26c240` (`eax` an observation block of `0x6a` bytes, read and written, `ecx` an object): the
@@ -566,14 +567,15 @@ pub async fn f26c240(cx: &mut AiCx<'_>, block: &mut [u8], object: u32) {
 }
 
 /// `26ba60` (`eax` a prop, stack 0 an actor, stack 1 a clump): whether the clump takes the prop for
-/// the actor to report (`al`).
+/// the actor to report (`al`) (`clumps::queries::f26ba60`).
 pub async fn f26ba60(cx: &mut AiCx<'_>, prop: u32, actor: Handle, clump: u32) -> bool {
-    call(cx, 0x26ba60, &[(Reg::Eax, prop)], &[actor.raw(), clump]).await.eax as u8 != 0
+    crate::clumps::queries::f26ba60(cx, prop, actor.raw(), clump).await
 }
 
-/// `26ba40` (`ecx` a clump, stack 0 an actor, stack 1 a prop): whether the clump takes the prop for the actor (`al`).
+/// `26ba40` (`ecx` a clump, stack 0 an actor, stack 1 a prop): whether the clump takes the prop for the actor (`al`)
+/// (`clumps::queries::f26ba40`).
 pub async fn f26ba40(cx: &mut AiCx<'_>, clump: u32, actor: Handle, prop: u32) -> bool {
-    call(cx, 0x26ba40, &[(Reg::Ecx, clump)], &[actor.raw(), prop]).await.eax as u8 != 0
+    crate::clumps::queries::f26ba40(cx, clump, actor.raw(), prop).await
 }
 
 /// `1f8660` (`ecx` an actor): whether the actor's byte `+0x50c` is set and its word `+0x504` is 1 (`al`).
@@ -593,13 +595,52 @@ pub async fn f26c180(cx: &mut AiCx<'_>, actor: Handle) {
 
 /// `26bfa0` (`ecx` an object, stack 0 a pointer to a word, stack 1 a pointer to a point of four words,
 /// both written): the object's place for a firing position; the word is the object's cluster or none.
-/// The point is written when the object has a place.
+/// The point is written when the object has a place (`clumps::queries::f26bfa0`).
 pub async fn f26bfa0(cx: &mut AiCx<'_>, object: u32, point: [u32; 4]) -> (u32, [u32; 4]) {
-    let mut mem = [Some(Mem::new(Slot::Stack(0), &[u32::MAX])), Some(Mem::new(Slot::Stack(1), &point))];
-    call_mem(cx, 0x26bfa0, &[(Reg::Ecx, object)], &[0, 0], &mut mem).await;
-    let word = mem[0].as_ref().expect("the word comes back").words[0];
-    let w = &mem[1].as_ref().expect("the point comes back").words;
-    (word, [w[0], w[1], w[2], w[3]])
+    crate::clumps::queries::f26bfa0(cx, object, point).await
+}
+
+/// `f1070` (`ebx` an object, stack 0 zero, stack 1 a pointer to a word, stack 2 a pointer to a point of three words,
+/// stack 3 and 4 pointers to words, all written, `ret 0x14`): a vehicle's place for `26bfa0`: the cluster word, the point,
+/// and the two words `210420` takes. Each word comes in as none; the point is the callee's to fill.
+pub async fn ff1070(cx: &mut AiCx<'_>, object: u32) -> ([u32; 4], [u32; 3]) {
+    let mut mem = [
+        Some(Mem::new(Slot::Stack(1), &[u32::MAX])),
+        Some(Mem::new(Slot::Stack(2), &[0; 3])),
+        Some(Mem::new(Slot::Stack(3), &[u32::MAX])),
+        Some(Mem::new(Slot::Stack(4), &[u32::MAX])),
+    ];
+    call_mem(cx, 0xf1070, &[(Reg::Ebx, object)], &[0, 0, 0, 0, 0], &mut mem).await;
+    place_blocks(&mem)
+}
+
+/// `dfdb0` (`eax` an object, stack 0 zero, stack 1 to 4 as `f1070`'s, `ret 0x14`): a biped's place for `26bfa0`.
+pub async fn fdfdb0(cx: &mut AiCx<'_>, object: u32) -> ([u32; 4], [u32; 3]) {
+    let mut mem = [
+        Some(Mem::new(Slot::Stack(1), &[u32::MAX])),
+        Some(Mem::new(Slot::Stack(2), &[0; 3])),
+        Some(Mem::new(Slot::Stack(3), &[u32::MAX])),
+        Some(Mem::new(Slot::Stack(4), &[u32::MAX])),
+    ];
+    call_mem(cx, 0xdfdb0, &[(Reg::Eax, object)], &[0, 0, 0, 0, 0], &mut mem).await;
+    place_blocks(&mem)
+}
+
+/// The four blocks of `f1070` and `dfdb0` as `([cluster word, stack 3's word, stack 4's word, 0], point)`.
+fn place_blocks(mem: &[Option<Mem>]) -> ([u32; 4], [u32; 3]) {
+    let w = |i: usize| mem[i].as_ref().expect("the block comes back").words.clone();
+    let p = w(1);
+    ([w(0)[0], w(2)[0], w(3)[0], 0], [p[0], p[1], p[2]])
+}
+
+/// `210420` (`eax` a pointer to a point of four words, written, `ecx` a word, `esi` a pointer to a point of three
+/// words, stack 0 a word, `ret 4`): puts the point in the place the words name, or the point itself and word none
+/// when they name no place (`al` set, unused).
+pub async fn f210420(cx: &mut AiCx<'_>, out: [u32; 4], word: u32, point: [u32; 3], at: u32) -> [u32; 4] {
+    let mut mem = [Some(Mem::new(Slot::Reg(Reg::Eax), &out)), Some(Mem::new(Slot::Reg(Reg::Esi), &point))];
+    call_mem(cx, 0x210420, &[(Reg::Ecx, word)], &[at], &mut mem).await;
+    let w = &mem[0].as_ref().expect("the point comes back").words;
+    [w[0], w[1], w[2], w[3]]
 }
 
 /// `1f4460` (`ebx` an actor, stack 0 a pointer to a point of four words, stack 1 the word `26bfa0` found,
