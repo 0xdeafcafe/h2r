@@ -465,11 +465,14 @@ apart. The object, device, vehicle and unit leaves are a submodule of
 `leaves.rs`; a callee in them that is not ported is a `logging::gap!` naming
 it. `object_model_targets_destroyed` finds markers (`0xb8d30`: `0xb8ca0`,
 `0x10cf50`, `0x1d8f00`, the filter of `0x1d8f50`) and `device_group_set`
-sets the effect flag (`0xb58c0`). The gaps left:
+sets the effect flag (`0xb58c0`). The kind `0x1c` seat entry (the handler
+`0xea830`, the flow `0xea1f0`, the post-enter sync `0xea6b0`) is
+`hs_runtime/host/unit_enter.rs`, called by the request leaf `0xe6900` for
+that kind. The gaps left:
 
 | Builtin | Callee not ported |
 |---|---|
-| `vehicle_load_magic`, `vehicle_unload` | the seat collector `0x2116f0` with its filter `0x211830`, `0xc8f60`, `0xc8200` and the requests `0xe6900`/`0xe68c0` (wake `0xb7360`) are ported; the handlers of the table at `0x4677c8` for kinds `0x1c` (`0xea830`), `0x1d` (`0xeab80`) and `0x1e` (`0xeaea0`) and the notice `0x1ce180` of `0x1cb920` are not, so no unit enters or leaves |
+| `vehicle_load_magic`, `vehicle_unload` | the seat collector `0x2116f0` with its filter `0x211830`, `0xc8f60`, `0xc8200` and the requests `0xe6900`/`0xe68c0` (wake `0xb7360`) are ported, and kind `0x1c` of the table at `0x4677c8` (`0xea830`) runs (`unit_enter.rs`); the permission walk `0xc92c0` still refuses an unforced entry, and the entry's own callees are named gaps there (the placement `0xb8d30`/`0x141590`/`0x142a60`/`0xb8ee0`/`0x141f60`, the animations `0xe8de0`/`0xe8460`/`0xe8620`, the notices `0x10f430`/`0x15e7f0`/`0xbb570`/`0xbbc00`, the state resets `0xce040`'s `0x114240`, `0xcc810`, `0xc86e0`, `0xd1000`, `0xbd020`, the control `0xb9c60`/`0xba690`/`0x1874b0`, `0xcd6a0`, `0xe6f90`, `0xe5930`, `0xc7160`, `0xbbe60`, `0xd1360`), so no unit attaches; the kind `0x1d` (`0xeab80`), `0x1e` (`0xeaea0`), `0x1f` (`0xeb3c0`) and `0x20` (`0xeb5d0`) handlers and the notice `0x1ce180` of `0x1cb920` are not ported, so no unit leaves |
 | `objects_can_see_object`, `objects_can_see_flag` | the marker frame of `0xb8d30` (`0x142a60` node matrices) and the angle test `0xcc2b0` |
 | `device_set_position_track` | `0x1420f0`, `0x1cbf50`, `0x1cbde0`, `0xb8bd0`, `0x142a60` |
 | `device_set_overlay_track` | `0x1087c0` (`0x1cb4c0`, `0x1dbc80`, `0x1c6470`) |
