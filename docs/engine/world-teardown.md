@@ -1,7 +1,7 @@
 # World teardown and rebuild in Rust
 
-Status: Partly built. The four lifecycle drivers are Rust entries over `engine::lifecycle::TABLE` with every row a `Slot::Guest` (lane L1, `sim-bridge/src/lifecycle.rs`); the pool reset, `Lifecycle`, the map epoch and `drop_derived` are built (lane L2). `havok_teardown::Teardown` is the physics teardown's stage machine, not yet called by the pressure loop (lane T4); `sim_havok::mem` holds the memory system's init and quit (T6). The pressure loop's three callouts and every lifecycle slot not listed under "Stores" are guest calls.
-Code: `crates/rewrites/engine/src/havok_pressure.rs` (`Check`, the caller that exists), `crates/rewrites/engine/src/havok_teardown.rs` (`Teardown` built; `Rebuild` new), `crates/rewrites/engine/src/lifecycle.rs` (new). Tests: `crates/rewrites/engine/tests/sim_havok_differential.rs`, `crates/rewrites/engine/tests/lifecycle_differential.rs` (new).
+Status: Partly built. The four lifecycle drivers are Rust entries over `engine::lifecycle::TABLE` with every row a `Slot::Guest` (lane L1, `sim-bridge/src/lifecycle.rs`); the pool reset, `Lifecycle`, the map epoch and `drop_derived` are built (lane L2). `havok_teardown::Teardown` and `Rebuild` are the physics teardown's and rebuild's stage machines, not yet called by the pressure loop (lane T4); `sim_havok::mem` holds the memory system's init and quit (T6). The pressure loop's three callouts and every lifecycle slot not listed under "Stores" are guest calls.
+Code: `crates/rewrites/engine/src/havok_pressure.rs` (`Check`, the caller that exists), `crates/rewrites/engine/src/havok_teardown.rs` (`Teardown` and `Rebuild` built), `crates/rewrites/engine/src/lifecycle.rs` (new). Tests: `crates/rewrites/engine/tests/sim_havok_differential.rs`, `crates/rewrites/engine/tests/lifecycle_differential.rs` (new).
 Switch: none.
 
 ```text
@@ -14,7 +14,7 @@ lifecycle table 0x440dd8, 68 rows x 9 words    engine::lifecycle::TABLE, 68 rows
   0x137da0  deactivate BSP col 5, last..first    lifecycle::deactivate_bsp(&mut World)
 pressure loop 0x146bf0                         havok_pressure::Check, three callouts
   0x1c27a0 physics' col 5   teardown             havok_teardown::Teardown (built)
-  0x1c2690 physics' col 4   rebuild              havok_teardown::Rebuild
+  0x1c2690 physics' col 4   rebuild              havok_teardown::Rebuild (built)
   0x1c4040 one eviction                          havok_evict::Evict
   0x1c4590 level 3 report                        nothing (it writes no state)
 ```
@@ -145,18 +145,23 @@ Every step, in retail's order (**E**, `h2 disasm 0x1c27a0 60`). `havok_teardown:
 
 | # | Retail | Creates | Rust today |
 |---:|---|---|---|
-| 1 | `0x146a20` | the memory system: last-rebuild tick `[0x479884]` = -1, mode 1, the directory pool, the class pool (`0x22c3e0`) | none |
-| 2 | `[0x461df0]` = `0x2d8780` | Havok's base system | none |
-| 3 | `[0x47f04c]` = 0; `0x3202bb(0x28)` then `0x277840` into `[0x51eca8]`; `0x3202bb(4)` with vtable `0x45a72c` into `[0x51ecac]` | the step record and the listener | none |
-| 4 | pools `[0x51ebfc]`, `[0x51ec00]`, `[0x51e9b8]`: `+0x29` = 1, `0x16b7a0`; `[0x502138]` = -1 | empty activity and component pools | `guest_layout::datum::DatumArray::delete_all` |
-| 5 | `[0x47f058]` = 1; `0x1c2910` | the profile section `0x4558f0` (`0x1e95d0`, `0x1e9650`); the object-record handle table `[0x51e9cc]` (`0x1edc10`, skipped when `[0x47f05a]` is set); the level body `[0x47f048]` from the active BSP's collision (`0x1c3b70`, wrapper `0x1c3b20`); the level shape `[0x4f55b0]` (`0x2df760`) when `[bsp + 0x204]` is above 0 | `engine::havok_level_body::LevelBody` |
-| 6 | `0x1c2d40` | the world, its broadphase, listeners and agent table | `engine::havok_world_build::Build` (below) |
-| 7 | `[0x510c58]` clear: mode `[0x479890]` = 2 | | none |
-| 8 | `[0x47989c]` is 0: `0x146b80` | the borrowed pool | `havok_pressure::rebuild_pool` |
-| 9 | `0x1c39c0(level body, 0)` | the level body enters the world (`0x30f2d0`), `[0x47f050]` up one | none |
-| 10 | `0x30be40(level body, listener)` | the listener appended to the body's array `+0x60` (growth `0x2d91d0`) | `engine::havok_array` has the growth |
-| 11 | `0x1c2a10` | every object's body handle `+0xb4` set to -1, then each object rebuilt (`0x146bf0`, `0x1c35f0`, `0x278f00`, `0x146bf0`); `0x1c50c0`; `[0x47f054]` = the tick | `0x1c50c0` is `engine::havok_rebuild`; `0x146bf0` is `Check` |
-| 12 | `[0x5021c0]` = `[0x51e9b8]`; `[0x5021c4]`, `[0x5021c8]` = -1 | | none |
+| 1 | `0x146a20` | the memory system: last-rebuild tick `[0x479884]` = -1, mode 1, the directory pool, the class pool (`0x22c3e0`) | `Rebuild`, inline over `sim_havok::mem::init` |
+| 2 | `[0x461df0]` = `0x2d8780` | Havok's base system | `RebuildCallee::BaseInit` |
+| 3 | `[0x47f04c]` = 0; `0x3202bb(0x28)` then `0x277840` into `[0x51eca8]`; `0x3202bb(4)` with vtable `0x45a72c` into `[0x51ecac]` | the step record and the listener | `RebuildCallee::Alloc`, `Record`; the listener's two stores inline |
+| 4 | pools `[0x51ebfc]`, `[0x51ec00]`, `[0x51e9b8]`: `+0x29` = 1, `0x16b7a0`; `[0x502138]` = -1 | empty activity and component pools | `Rebuild`, inline over `guest_layout::datum::DatumArray::make_valid` |
+| 5 | `[0x47f058]` = 1; `0x1c2910` | the profile section `0x4558f0` (`0x1e95d0`, `0x1e9650`); the object-record handle table `[0x51e9cc]` (`0x1edc10`, skipped when `[0x47f05a]` is set); the level body `[0x47f048]` from the active BSP's collision (`0x1c3b70`, wrapper `0x1c3b20`); the level shape `[0x4f55b0]` (`0x2df760`) when `[bsp + 0x204]` is above 0 | `engine::havok_level_body::LevelBody`, inline in `Rebuild::new`; `RebuildCallee::Level` under `with_callouts` |
+| 6 | `0x1c2d40` | the world, its broadphase, listeners and agent table | `engine::havok_world_build::Build` (below), inline in `Rebuild::new`; `RebuildCallee::Build` under `with_callouts` |
+| 7 | `[0x510c58]` clear: mode `[0x479890]` = 2 | | `Rebuild` |
+| 8 | `[0x47989c]` is 0: `0x146b80` | the borrowed pool | `Rebuild`, over `havok_pressure::rebuild_pool` |
+| 9 | `0x1c39c0(level body, 0)` | the level body enters the world (`0x30f2d0`), `[0x47f050]` up one | `Rebuild`; `RebuildCallee::Shrink` (`0x1c51c0`, when the count is at least `0x352`), `Enter`, `Notify`, `Overflow` |
+| 10 | `0x30be40(level body, listener)` | the listener appended to the body's array `+0x60` (growth `0x2d91d0`) | `Rebuild`, over `engine::havok_array::ArrayOp::grow` (`RebuildStep::Array`) |
+| 11 | `0x1c2a10` | every object's body handle `+0xb4` set to -1, then each object rebuilt (`0x146bf0`, `0x1c35f0`, `0x278f00`, `0x146bf0`); `0x1c50c0`; `[0x47f054]` = the tick | `Rebuild`: `RebuildCallee::Next`, `Object`, `Overflow`; `0x1c50c0` is `engine::havok_rebuild::Rebuild` (`RebuildStep::Pass`, or `RebuildCallee::Deactivate`); `0x146bf0` is `Check`, its eviction, teardown and rebuild `RebuildCallee` calls |
+| 12 | `[0x5021c0]` = `[0x51e9b8]`; `[0x5021c4]`, `[0x5021c8]` = -1 | | `Rebuild` |
+
+`havok_world_rebuild_matches_lifted` runs the lifted `0x1c2690` against
+`Rebuild::with_callouts`; the level body, the world builder and the
+deactivation pass are stubbed whole on both sides, as each has its own
+differential, and the listener array has room, so its regrowth is not run.
 
 Inside the pressure loop the pressure byte is 1 for both calls, so step 11's
 checks return at once. From `BSP_SWITCH` the byte is clear after step 14 of
