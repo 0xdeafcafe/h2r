@@ -370,6 +370,7 @@ fn run_case(image: &Image, module: &str, c: &Case) -> bool {
             Cmp::Mem => assert_eq!(pargs.mem, oargs.mem, "{name}: the pointer blocks"),
             Cmp::Rng => assert_eq!(f.rng.state(), orng.state(), "{name}: the stream"),
             Cmp::Objects => assert_eq!(f.objects.encode(), oobjects.encode(), "{name}: the object table"),
+            Cmp::Valid => assert_eq!(f.ai.valid_flags(), oai.valid_flags(), "{name}: the arrays' valid bytes"),
             _ => assert_eq!(f.ai.encode(), oai.encode(), "{name}: the AI's store ({cmp:?}; compared whole)"),
         }
     }

@@ -644,6 +644,12 @@ points! { ALL;
     AI_SWARM_OBJECT_DROP @ 0x0028_fc50: [fn(object: eax, swarm: edi, flag: stack 0) ret 4]; "docs/engine/ai-port-plan.md";
     /// Sets every swarm object's `+0x20` word to none.
     AI_SWARM_OBJECTS_CLEAR @ 0x0028_fdf0: [fn(swarm: eax) ret 0]; "docs/engine/ai-port-plan.md";
+    /// Row 58's dispose map: the AI's arrays stop being valid and the AI is disabled.
+    AI_MAP_DISPOSE @ 0x001c_7b20: [fn() ret 0]; "docs/engine/world-teardown.md";
+    /// Row 55's new map: the recorded animation's array is made valid and emptied.
+    AI_RECORDED_NEW_MAP @ 0x001f_b330: [fn() ret 0]; "docs/engine/world-teardown.md";
+    /// Row 55's dispose map: the recorded animation's array stops being valid.
+    AI_RECORDED_DISPOSE_MAP @ 0x001f_b350: [fn() ret 0]; "docs/engine/world-teardown.md";
     /// Enters native postcombat behavior.
     AI_POSTCOMBAT_ENTER @ 0x001b_4240: [fn(actor: stack 0, state: stack 1) -> al ret 8]; "docs/halo1/ai.md";
     HS_CONVERSATION_MAP_DISPOSE @ 0x0020_9290: [fn() ret 0]; "docs/halo1/ai.md";

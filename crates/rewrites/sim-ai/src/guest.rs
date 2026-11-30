@@ -12,8 +12,11 @@
 //! | `[0x4f55e0]`, `[0x4f55e5]`, `[0x4686c4]` | the bytes and the word (set outside the AI) | none |
 //! | The flock tables (`0x5044d8` to `0x5047f4`) | the floats the guest's init built | none |
 //!
-//! Not mirrored: the sight cache (`[0x557c6c]`, a `13e1a0` cache the AI never reads typed) and the
-//! recorded animation (`[0x4f5724]`, `sim_players::screen::Playbacks`). They stay the guest's.
+//! Every array's valid byte (`+0x29`) is mirrored too: the map's disposal clears it (`1c7b20`).
+//!
+//! Not mirrored: the sight cache (`[0x557c6c]`, a `13e1a0` cache the AI never reads typed). The
+//! recorded animation (`[0x4f5724]`) is imported and scattered for its valid byte and the slots a
+//! reset frees, but never marked dirty by a restore: `sim_players::screen::Playbacks` fills it.
 //!
 //! A pointer global that is zero is an array or block the guest has not made (no map loaded): the
 //! import leaves the Rust side empty and the scatter writes nothing there.
@@ -77,6 +80,8 @@ pub mod at {
     pub const WORD_4686C4: u32 = 0x0046_86c4;
     pub const CURRENT_ACTOR: u32 = 0x0046_fc80;
     pub const WORD_4F5768: u32 = 0x004f_5768;
+    /// The recorded animation's array (one slot).
+    pub const RECORDED: u32 = 0x004f_5724;
     /// The flock direction tables, contiguous.
     pub const FLOCK_TABLES: u32 = 0x0050_44d8;
 }
@@ -126,19 +131,27 @@ fn import_pool<T: RecordImage, M: Mem + ?Sized>(
             parts.push((salt, Some(T::from_retail(element))));
         }
     }
-    Pool::from_parts(capacity, next_salt, scan, parts).map(Some).map_err(corrupt)
+    let mut pool = Pool::from_parts(capacity, next_salt, scan, parts).map_err(corrupt)?;
+    // The header's valid byte: `data_make_valid` sets it, the map's disposal clears it.
+    pool.set_valid(Off::<u8>::new(VALID).read(m, addr)? != 0);
+    Ok(Some(pool))
 }
+
+/// The datum header's valid byte.
+const VALID: u32 = 0x29;
 
 /// The dirty slots of `pool` into the guest's array at `at`, then the header words; the pool is
 /// clean after. A pool whose array the guest has not made is left as it is.
 fn scatter_pool<T: RecordImage + Record, M: MemMut + ?Sized>(m: &mut M, at: u32, pool: &Pool<T>) -> Result<(), Fault> {
     let dirty = pool.dirty_slots();
-    if dirty.is_empty() {
-        return Ok(());
-    }
     let addr = global(&*m, at)?;
     if addr == 0 {
         pool.clear_dirty();
+        return Ok(());
+    }
+    // The valid byte goes every time: it is neither a slot nor dirty-tracked.
+    m.write_bytes(addr.wrapping_add(VALID), &[u8::from(pool.is_valid())])?;
+    if dirty.is_empty() {
         return Ok(());
     }
     let array = DatumArray::at(addr);
@@ -239,6 +252,7 @@ fn lay_pool<T: RecordImage, M: MemMut + ?Sized>(m: &mut M, heap: &mut u32, at: u
     let bitmap = bump(heap, cap.div_ceil(32) * 4);
     put_u32(m, header + 0x20, cap)?;
     put_u32(m, header + 0x24, T::SIZE as u32)?;
+    m.write_bytes(header + VALID, &[u8::from(pool.is_valid())])?;
     put_u32(m, header + 0x2c, 0x6440_7440)?;
     put_u32(m, header + 0x34, 0)?;
     put_u32(m, header + 0x38, 0)?;
@@ -274,6 +288,7 @@ impl Ai {
         lay_pool(m, heap, at::COMMAND_SCRIPTS, &self.command_scripts)?;
         lay_pool(m, heap, at::CS_RECORDS, &self.cs_records)?;
         lay_pool(m, heap, at::VOCALISATIONS, &self.vocalisations)?;
+        lay_pool(m, heap, at::RECORDED, &self.recorded)?;
         lay_block::<AiGlobals, M>(m, heap, at::GLOBALS)?;
         lay_block::<PlayerSlots, M>(m, heap, at::PLAYER_SLOTS)?;
         lay_block::<DialogueGlobals, M>(m, heap, at::DIALOGUE)?;
@@ -318,6 +333,7 @@ impl Ai {
         pool!(command_scripts, "command scripts", name::COMMAND_SCRIPT, at::COMMAND_SCRIPTS);
         pool!(cs_records, "command script records", name::JOINT, at::CS_RECORDS);
         pool!(vocalisations, "vocalisations", name::VOCALISATION, at::VOCALISATIONS);
+        pool!(recorded, "recorded animation", name::RECORDED, at::RECORDED);
         block!(dialogue, at::DIALOGUE);
         block!(path_refs, at::PATH_REFS);
         block!(swarm_globals, at::SWARM_GLOBALS);
@@ -365,6 +381,7 @@ impl Ai {
         scatter_pool(m, at::COMMAND_SCRIPTS, &self.command_scripts)?;
         scatter_pool(m, at::CS_RECORDS, &self.cs_records)?;
         scatter_pool(m, at::VOCALISATIONS, &self.vocalisations)?;
+        scatter_pool(m, at::RECORDED, &self.recorded)?;
         scatter_block(m, at::GLOBALS, &self.globals)?;
         scatter_block(m, at::PLAYER_SLOTS, &self.player_slots)?;
         scatter_block(m, at::DIALOGUE, &self.dialogue)?;
@@ -385,6 +402,28 @@ impl Ai {
         m.write_bytes(at::CURRENT_ACTOR, &self.current_actor.to_le_bytes())?;
         m.write_bytes(at::WORD_4F5768, &self.word_4f5768.to_le_bytes())?;
         Ok(())
+    }
+
+    /// Each array's valid byte, in the order of [`Ai::encode`]'s pools: what the map's disposal
+    /// clears and the new map sets (`1c7b20`, `1c79e0`).
+    pub fn valid_flags(&self) -> [bool; 15] {
+        [
+            self.actors.is_valid(),
+            self.props.is_valid(),
+            self.prop_refs.is_valid(),
+            self.tracks.is_valid(),
+            self.clumps.is_valid(),
+            self.joints.is_valid(),
+            self.firing_sets.is_valid(),
+            self.squads.is_valid(),
+            self.squad_groups.is_valid(),
+            self.swarms.is_valid(),
+            self.flocks.is_valid(),
+            self.command_scripts.is_valid(),
+            self.cs_records.is_valid(),
+            self.vocalisations.is_valid(),
+            self.recorded.is_valid(),
+        ]
     }
 
     /// Whether any array holds a slot the guest has not seen.

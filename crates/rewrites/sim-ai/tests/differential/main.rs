@@ -18,6 +18,7 @@ mod dialogue;
 mod firing_positions;
 mod flocks;
 mod friendly;
+mod lifecycle;
 mod oracle;
 mod notices;
 mod orders;
@@ -37,6 +38,7 @@ pub fn all_cases() -> Vec<(&'static str, Vec<Case>)> {
         ("store", store::cases()),
         ("update", update::cases()),
         ("notices", notices::cases()),
+        ("lifecycle", lifecycle::cases()),
         ("actors", actors::cases()),
         ("swarms", swarms::cases()),
         ("flocks", flocks::cases()),

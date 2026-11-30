@@ -25,11 +25,13 @@ use sim_world::{Rng, Tick};
 
 use crate::sim_ai_host::GuestHost;
 
-/// The entries the AI row or a lifted allocation keeps: not hooked.
-const NOT_INSTALLED: [u32; 2] = [0x001c_83c0, 0x0025_c170];
+/// The entries the AI row, a lifted allocation or a guest-side feature keeps: not hooked. `1c79e0`
+/// stays the guest's because the Firefight feature hooks inside it (`0x1c79e9`,
+/// `guest_layout::points::ai_gates`); its port is `sim_ai::lifecycle::f1c79e0`.
+const NOT_INSTALLED: [u32; 3] = [0x001c_83c0, 0x0025_c170, 0x001c_79e0];
 
 /// The point of each installed entry, by address.
-const POINTS: [&Point; 16] = [
+const POINTS: [&Point; 19] = [
     &points::AI_ACTOR_FOUND,
     &points::AI_SCRIPT_TIMER,
     &points::AI_TARGET_REPORT,
@@ -46,6 +48,9 @@ const POINTS: [&Point; 16] = [
     &points::AI_PROP_REFS_SWEEP,
     &points::AI_SWARM_OBJECT_DROP,
     &points::AI_SWARM_OBJECTS_CLEAR,
+    &points::AI_MAP_DISPOSE,
+    &points::AI_RECORDED_NEW_MAP,
+    &points::AI_RECORDED_DISPOSE_MAP,
 ];
 
 fn point_of(addr: u32) -> &'static Point {
@@ -145,6 +150,7 @@ pub async fn run_entry(cx: Cx, sig: Sig, thunk: Thunk) -> EntryResult {
 pub(crate) fn install(b: &mut Builder) {
     // The functions the ports call that stay the guest's.
     b.calls_guest_slice(engine::ai_update::callees::ADDRESSES);
+    b.calls_guest_slice(sim_ai::lifecycle::GUEST_CALLS);
     for (_, entries) in sim_ai::all_entries() {
         for e in entries {
             if NOT_INSTALLED.contains(&e.addr) {
