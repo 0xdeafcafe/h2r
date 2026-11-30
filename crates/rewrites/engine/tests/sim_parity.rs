@@ -8,6 +8,9 @@
 //! a copy of physical RAM. What it leaves is compared with what the Rust
 //! tick left, byte for byte, over every mapped page but the dead stack
 //! and the declared dead scratch ([`DEAD_SCRATCH`]).
+//! A call into an entry over a Rust-owned store ([`RUST_OWNED`]) is not run
+//! lifted: it is answered as the Rust entry answers, or it stops the oracle
+//! with the entry's name and the store.
 //! The first difference is reported with the tick, the address, the region
 //! that owns it and the lifted row that last wrote it.
 //!
@@ -30,6 +33,7 @@ use std::ops::Range;
 use engine::parity_trace::{self, Mapping, PAGE, Tick, Trace};
 use engine::sim_tick::{self, SYSTEMS};
 use guest_layout::memory::GuestMemory;
+use guest_layout::points::{self, Point};
 use ir::interp::{Cpu, Flow, MemFault, Memory};
 use lifted::code::{Code, StepError};
 
@@ -71,6 +75,82 @@ const DEAD_SCRATCH: &[(Range<u32>, &str)] = &[(0x0050_4410..0x0050_44c4, "anim s
 /// The [`DEAD_SCRATCH`] ranges.
 fn dead_scratch() -> Vec<Range<u32>> {
     DEAD_SCRATCH.iter().map(|(r, _)| r.clone()).collect()
+}
+
+/// How the oracle answers a call into an entry over a Rust-owned store.
+#[derive(Clone, Copy)]
+enum Oracle {
+    /// The Rust entry's whole effect is its answer: `eax` and `pop`
+    /// argument bytes, no guest write. Nothing else is run or changed.
+    Answer { eax: u32, pop: u32 },
+    /// The Rust entry reads or writes a store the trace's RAM does not
+    /// hold, so neither the lifted body nor a stand-in is right: the oracle
+    /// stops with the entry's name and the store.
+    Stop,
+}
+
+/// An entry the game's plan replaces whose lifted body reads a Rust-owned
+/// store. Where the game runs the Rust entry, the oracle must not run the
+/// lifted body (it reads a guest pointer the Rust side leaves null): see
+/// [`Oracle`].
+struct RustOwned {
+    point: &'static Point,
+    how: Oracle,
+    /// The store the entry reads.
+    store: &'static str,
+}
+
+const fn owned(point: &'static Point, how: Oracle, store: &'static str) -> RustOwned {
+    RustOwned { point, how, store }
+}
+
+/// The sound manager's entries (`sim_bridge::sim_sound::entries::ENTRIES`,
+/// installed on every run). The instance pool `[0x4e637c]` is 0 in guest
+/// memory after `0x1253d0`'s Rust body: "a guest function that still reads
+/// the pool faults at once with its address", and 47 functions read it
+/// (docs/engine/sound-instances.md, "The table", "Design", and "E"). The
+/// instance, loop and start pools and the chooser's history are the table's
+/// `Sounds`, which is no part of the trace's RAM.
+///
+/// - `0x21d110`: the fault the oracle met on cyclotron-walk tick 1:
+///   `0x126000` (`SOUND_IMPULSE_ALLOCATE`, called from `0x21d2af`, inside
+///   `0x21d110`) reads `[0x4e637c]`.
+/// - A start, a stop, the frame service, the loops and the chooser read
+///   and write the table, and draw from the guest's seed words through it:
+///   they stop the oracle.
+/// - `0x219c30` (loop source) has the Rust body `Ret::new(0, 4)`; the loop's
+///   source lives in the table, so the answer is the whole effect.
+///
+/// The sound entries that read guest state only (`0x125f10`, `0x125d60`,
+/// `0x125360`, `0x125a90`, `0x1272c0`, `0x126660`, `0x127400`, `0x219430`,
+/// `0x2194a0`) are not here: their lifted bodies run, and one that reads
+/// the pool still faults with its address. `0x18c8c0` (the dialogue finish
+/// callback) and the pool's other readers are reached only through the
+/// entries above. A store that leaves guest memory later (the actor and
+/// squad arrays, sim-rewrite.md section 5) joins this table with its entries.
+static RUST_OWNED: &[RustOwned] = &[
+    owned(&points::SOUND_START_RECORD, Oracle::Stop, "instance pool, start pool, chooser"),
+    owned(&points::SOUND_STARTS_UPDATE, Oracle::Stop, "start pool"),
+    owned(&points::SOUND_START_LAYER_NEW, Oracle::Stop, "start pool"),
+    owned(&points::SOUND_START_LAYER_PLAY, Oracle::Stop, "start pool"),
+    owned(&points::SOUND_START_LAYER_RUN, Oracle::Stop, "start pool, instance pool"),
+    owned(&points::SOUND_STOP_INSTANCE, Oracle::Stop, "instance pool"),
+    owned(&points::SOUND_STOP_ALL, Oracle::Stop, "instance pool"),
+    owned(&points::SOUND_STOP_FLAGS, Oracle::Stop, "instance pool, start pool"),
+    owned(&points::SOUND_MAP_DISPOSE, Oracle::Stop, "instance, loop and start pools"),
+    owned(&points::SOUND_BSP_LOADED, Oracle::Stop, "instance pool"),
+    owned(&points::SOUND_MANAGER_CREATE, Oracle::Stop, "instance pool, channels"),
+    owned(&points::SOUND_MANAGER_DISPOSE, Oracle::Stop, "instance pool, channels"),
+    owned(&points::SOUND_UPDATE, Oracle::Stop, "instance and loop pools"),
+    owned(&points::SOUND_LOOP_UPDATE, Oracle::Stop, "loop pool"),
+    owned(&points::SOUND_LOOP_SOURCE, Oracle::Answer { eax: 0, pop: 4 }, "loop pool"),
+    owned(&points::SOUND_CHOOSE, Oracle::Stop, "chooser history"),
+    owned(&points::SOUND_PICK, Oracle::Stop, "chooser history"),
+];
+
+/// The [`RUST_OWNED`] row for a call target.
+fn rust_owned(target: u32) -> Option<&'static RustOwned> {
+    RUST_OWNED.iter().find(|r| r.point.base == target)
 }
 
 /// The rows the lifted tick runs, by id: 0 is no writer, 1 the body.
@@ -286,6 +366,15 @@ fn run_lifted(
     for steps in 0..limit {
         let at = cpu.eip;
         let regs_now = cpu.gpr;
+        let stop = |what: String, calls: &[(u32, u32)], row: u16| {
+            let chain: Vec<String> = calls.iter().rev().take(8).map(|(f, c)| format!("{f:#x} from {c:#x}")).collect();
+            Stopped(format!(
+                "{what}, in row {}; regs eax..edi {:x?}; calls (innermost first) [{}]",
+                rows.name(row),
+                regs_now,
+                chain.join(", ")
+            ))
+        };
         let flow = lifted::code::step(code, &mut cpu, m).map_err(|e| {
             let what = match e {
                 StepError::NoCode(pc) => match setup.imports.get(&pc) {
@@ -294,14 +383,30 @@ fn run_lifted(
                 },
                 e => format!("{e} at {at:#010x}"),
             };
-            let chain: Vec<String> = calls.iter().rev().take(8).map(|(f, c)| format!("{f:#x} from {c:#x}")).collect();
-            Stopped(format!(
-                "{what}, in row {}; regs eax..edi {:x?}; calls (innermost first) [{}]",
-                rows.name(m.row),
-                regs_now,
-                chain.join(", ")
-            ))
+            stop(what, &calls, m.row)
         })?;
+        // A call into an entry over a Rust-owned store is not run lifted.
+        if let Flow::Call { target, continuation } = flow {
+            if let Some(r) = rust_owned(target) {
+                match r.how {
+                    Oracle::Answer { eax, pop } => {
+                        let sp = cpu.gpr[4];
+                        cpu.eip = continuation;
+                        cpu.gpr[0] = eax;
+                        cpu.gpr[4] = sp.wrapping_add(4 + pop);
+                        continue;
+                    }
+                    Oracle::Stop => {
+                        calls.push((target, continuation));
+                        let what = format!(
+                            "{} ({target:#010x}) reads a Rust-owned store ({}) that the trace's RAM does not hold; the oracle runs neither its lifted body nor a stand-in",
+                            r.point.name, r.store
+                        );
+                        return Err(stop(what, &calls, m.row));
+                    }
+                }
+            }
+        }
         match flow {
             Flow::Call { target, continuation } => calls.push((target, continuation)),
             Flow::Return { .. } => {
@@ -845,4 +950,72 @@ fn the_kpcr_is_found_by_its_self_pointers() {
     assert_eq!(find_kpcr(&m), Some(kpcr));
     assert_eq!(dead_stack(&m, kpcr, 0x1_9000), Ok(0x1_8000..0x1_9000));
     assert!(dead_stack(&m, kpcr, 0x1_7000).is_err());
+}
+
+/// `call target` at `at` in a body assembled at [`BASE`].
+fn call(code: &mut [u8], at: usize, target: u32) {
+    code[at] = 0xe8;
+    let rel = target.wrapping_sub(BASE + at as u32 + 5);
+    code[at + 1..at + 5].copy_from_slice(&rel.to_le_bytes());
+}
+
+/// [`run_lifted`] on `code` from [`BASE`] over a zeroed RAM, the entry's
+/// return address at [`ESP`]. The machine comes back with its RAM.
+fn run_body(code: &[u8]) -> (Result<u64, Stopped>, Vec<u8>) {
+    let maps = vec![Mapping { virtual_start: 0, len: RAM as u32, physical_start: 0, perms: 7 }];
+    let mut ram = vec![0u8; RAM];
+    ram[ESP as usize..ESP as usize + 4].copy_from_slice(&0xdead_0000u32.to_le_bytes());
+    let mut m = Machine::new(&ram, &maps);
+    let mut asm = lifted::code::Assembled::new(BASE, code);
+    let setup = Setup { fs_base: 0, imports: HashMap::new() };
+    let r = run_lifted(&mut asm, &mut m, &mut Rows::new(), &setup, [0, 0, 0, 0, ESP, 0, 0, 0], BASE, 1000);
+    (r, m.ram)
+}
+
+fn word_at(ram: &[u8], addr: u32) -> u32 {
+    u32::from_le_bytes(ram[addr as usize..addr as usize + 4].try_into().unwrap())
+}
+
+/// An entry the table answers returns what the Rust entry does and pops
+/// its argument bytes, without running a body (there is no code at
+/// `0x219c30`); one the table stops names itself and its store.
+#[test]
+fn a_call_into_a_rust_owned_entry_is_answered_or_stops_the_oracle() {
+    let loop_source = points::SOUND_LOOP_SOURCE.base;
+    // mov eax, 7; push 0; call SOUND_LOOP_SOURCE; mov [STORE], eax;
+    // mov eax, esp; mov [STORE + 4], eax; ret
+    let mut code = vec![0x90u8; 0x40];
+    code[0..5].copy_from_slice(&[0xb8, 7, 0, 0, 0]);
+    code[5..7].copy_from_slice(&[0x6a, 0]);
+    call(&mut code, 7, loop_source);
+    code[12] = 0xa3;
+    code[13..17].copy_from_slice(&STORE.to_le_bytes());
+    code[17..19].copy_from_slice(&[0x89, 0xe0]);
+    code[19] = 0xa3;
+    code[20..24].copy_from_slice(&(STORE + 4).to_le_bytes());
+    code[24] = 0xc3;
+    let (r, ram) = run_body(&code);
+    r.expect("the answer is not a stop");
+    assert_eq!(word_at(&ram, STORE), 0, "the Rust body's eax");
+    assert_eq!(word_at(&ram, STORE + 4), ESP, "its four argument bytes and the return address are popped");
+
+    // The fault the oracle met: a start record reads the instance pool.
+    let mut code = vec![0x90u8; 0x20];
+    call(&mut code, 0, points::SOUND_START_RECORD.base);
+    let (r, _) = run_body(&code);
+    let Stopped(why) = r.expect_err("a start reads the Rust-owned pool");
+    assert!(why.contains("SOUND_START_RECORD (0x0021d110)"), "{why}");
+    assert!(why.contains("instance pool"), "{why}");
+    assert!(why.contains("0x21d110 from 0x1005"), "{why}");
+}
+
+/// Every row names an entry the sound table installs, once, and its store.
+#[test]
+fn the_rust_owned_table_holds_together() {
+    for (i, a) in RUST_OWNED.iter().enumerate() {
+        assert!(!a.store.is_empty(), "{}", a.point.name);
+        assert!(RUST_OWNED[i + 1..].iter().all(|b| b.point.base != a.point.base), "{} twice", a.point.name);
+        assert!(a.point.name.starts_with("SOUND_"), "{}", a.point.name);
+    }
+    assert!(rust_owned(0x0021_d110).is_some() && rust_owned(0x0012_6000).is_none());
 }

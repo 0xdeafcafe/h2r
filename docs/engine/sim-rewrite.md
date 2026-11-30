@@ -339,6 +339,18 @@ films and goldens get re-recorded per build.
    | compare | every mapped byte of physical RAM against the Rust tick's exit, less the dead stack (the current thread's stack limit up to the entry `esp`) and the declared dead scratch: retail scratch the Rust ports leave unwritten, each range with its no-reader-before-the-next-writer evidence (the anim stream family's `0x504410..0x5044c4`, [anim-sampling.md](anim-sampling.md#writes)) | `compare`, `DEAD_SCRATCH` |
    | report | the first tick and lowest address that differ, the owner (a named global, a datum array and slot from the globals, the game-state arena, an image section, else the mapping), the lifted row that last wrote it, whether the Rust tick wrote it, and the owners of the rest | `scripts/sim-parity.sh` prints one row per map and scenario |
 
+   Where the game runs a Rust entry over a Rust-owned store (the sound
+   table's instance, loop and start pools and chooser history, which are no
+   part of the trace's RAM and whose guest pointers are 0), the oracle does
+   not run the lifted body. `RUST_OWNED` names each such entry with its
+   store: an entry whose Rust body has no guest effect beyond its answer
+   (the loop source `0x219c30`) is answered as the Rust body answers, its
+   `eax` and its popped argument bytes; every other one (a start, a stop,
+   the frame service, the loops, the chooser) stops the trace with
+   `oracle`, the entry's name and the store. No value is made up. A store
+   that leaves guest memory joins the table with the entries that replace
+   its readers.
+
    The oracle never runs in the game. It follows the driver's two declared
    presentation rules ([sim-rewrite-tick.md](sim-rewrite-tick.md),
    "Presentation phases"): with no local user it does not call phases 26,
