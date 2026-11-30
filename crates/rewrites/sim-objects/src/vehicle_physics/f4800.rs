@@ -449,218 +449,85 @@ pub async fn f4800<H: Callout>(h: &mut H, entry: u32, object: u32, buffer: u32) 
         x.r[4] = 0.0;
     }
 
+    // Block 16: the blend. The velocity's flat speed (`a - 0xbc`, the x87
+    // square root), the larger of the body's reach cells `+354`/`+358` over
+    // it, ramped between the constants `[4678c8]` and `[4678c4]`, and for a
+    // body whose reach is zero and not attached, eased by the lean in `z`.
+    f.ld(h.read_u32(l(0xcc)));
+    let reach_cell = h.f32_at(body.wrapping_add(0x354));
+    f.op_mem(arith_op::MUL, h.read_u32(l(0xcc)));
+    f.ld(h.read_u32(l(0xc8)));
+    f.op_mem(arith_op::MUL, h.read_u32(l(0xc8)));
+    f.faddp();
+    f.sqrt();
+    h.write_u32(l(0xbc), f.store(true));
+    let zero = x.r[4];
+    let reach_size = abs_of(&mut s, reach_cell);
+    let cap_cell = h.f32_at(body.wrapping_add(0x358));
+    let cap_size = abs_of(&mut s, cap_cell);
+    let speed = h.f32_at(l(0xbc));
+    let bigger = if s.above(cap_size, speed) { cap_size } else { speed };
+    let reach_limit = if s.above(reach_size, bigger) {
+        reach_size
+    } else if s.above(cap_size, speed) {
+        cap_size
+    } else {
+        speed
+    };
+    let ramp_low = h.f32_at(0x0046_78c8);
+    let shifted = s.sub(reach_limit, ramp_low);
+    let floor = if s.above(zero, shifted) { zero } else { shifted };
+    let ramp_high = h.f32_at(0x0046_78c4);
+    let held = if s.above(floor, ramp_high) {
+        ramp_high
+    } else if s.above(zero, shifted) {
+        zero
+    } else {
+        shifted
+    };
+    let span = s.sub(ramp_high, ramp_low);
+    let one = h.f32_at(0x0045_dbc0);
+    let fraction = s.div(held, span);
+    let fraction = if s.above(zero, fraction) {
+        zero
+    } else if s.above(fraction, one) {
+        one
+    } else {
+        fraction
+    };
+    let fraction = if !s.differs(h.f32_at(body.wrapping_add(0x354)), zero) && h.read_u8(l(0xcd)) == 0 {
+        let lean = x.r[6];
+        let lean = if s.above(zero, lean) {
+            zero
+        } else if s.above(lean, one) {
+            one
+        } else {
+            lean
+        };
+        let eased = s.mul(lean, h.f32_at(0x0045_dc5c));
+        let rest = s.sub(one, eased);
+        s.mul(rest, fraction)
+    } else {
+        fraction
+    };
+    let blend = if s.above(zero, fraction) {
+        zero
+    } else if s.above(fraction, one) {
+        one
+    } else {
+        fraction
+    };
+    x.r[0] = blend;
+    x.r[7] = one;
+
     // The registers the unconverted blocks read.
     let mut args = [object, buffer];
     let mut fl = Fl::default();
     let (mut eax, mut ecx, mut edx, mut ebx, mut ebp, mut esi, mut edi) =
         (object, u32::from(hover_bit), 0u32, def, body, axis, slot);
-    let mut pc: u32 = 0xf502e;
+    let mut pc: u32 = 0xf51ad;
     loop {
         match pc {
-            0xf502e => {
-                f.ld(h.read_u32(entry.wrapping_sub(0xcc)));  // f502e
-                x.r[0] = h.f32_at(ebp.wrapping_add(0x354));  // f5032
-                fl = Fl::from_compare(x.cmp(x.r[0], x.r[4]));  // f503a
-                f.op_mem(arith_op::MUL, h.read_u32(entry.wrapping_sub(0xcc)));  // f503d
-                f.ld(h.read_u32(entry.wrapping_sub(0xc8)));  // f5041
-                f.op_mem(arith_op::MUL, h.read_u32(entry.wrapping_sub(0xc8)));  // f5045
-                f.faddp();  // f5049
-                f.sqrt();  // f504b
-                h.write_u32(entry.wrapping_sub(0xbc), f.store(true));  // f504d
-                pc = if fl.cf { 0xf5058 } else { 0xf5053 };
-            }
-            0xf5053 => {
-                x.r[2] = x.r[0];  // f5053
-                pc = 0xf5063;
-            }
-            0xf5058 => {
-                x.r[2] = x.r[4];  // f5058
-                x.sub(2, h.f32_at(ebp.wrapping_add(0x354)));  // f505b
-                pc = 0xf5063;
-            }
-            0xf5063 => {
-                x.r[0] = h.f32_at(ebp.wrapping_add(0x358));  // f5063
-                fl = Fl::from_compare(x.cmp(x.r[0], x.r[4]));  // f506b
-                pc = if fl.cf { 0xf5075 } else { 0xf5070 };
-            }
-            0xf5070 => {
-                x.r[1] = x.r[0];  // f5070
-                pc = 0xf5080;
-            }
-            0xf5075 => {
-                x.r[1] = x.r[4];  // f5075
-                x.sub(1, h.f32_at(ebp.wrapping_add(0x358)));  // f5078
-                pc = 0xf5080;
-            }
-            0xf5080 => {
-                x.r[0] = h.f32_at(entry.wrapping_sub(0xbc));  // f5080
-                fl = Fl::from_compare(x.cmp(x.r[1], x.r[0]));  // f5086
-                pc = if fl.jbe() { 0xf50a7 } else { 0xf508b };
-            }
-            0xf508b => {
-                x.r[1] = h.f32_at(ebp.wrapping_add(0x358));  // f508b
-                fl = Fl::from_compare(x.cmp(x.r[1], x.r[4]));  // f5093
-                pc = if fl.cf { 0xf509a } else { 0xf5098 };
-            }
-            0xf5098 => {
-                pc = 0xf50aa;
-            }
-            0xf509a => {
-                x.r[1] = x.r[4];  // f509a
-                x.sub(1, h.f32_at(ebp.wrapping_add(0x358)));  // f509d
-                pc = 0xf50aa;
-            }
-            0xf50a7 => {
-                x.r[1] = x.r[0];  // f50a7
-                pc = 0xf50aa;
-            }
-            0xf50aa => {
-                fl = Fl::from_compare(x.cmp(x.r[2], x.r[1]));  // f50aa
-                pc = if fl.jbe() { 0xf50cb } else { 0xf50af };
-            }
-            0xf50af => {
-                x.r[0] = h.f32_at(ebp.wrapping_add(0x354));  // f50af
-                fl = Fl::from_compare(x.cmp(x.r[0], x.r[4]));  // f50b7
-                pc = if fl.cf { 0xf50be } else { 0xf50bc };
-            }
-            0xf50bc => {
-                pc = 0xf5104;
-            }
-            0xf50be => {
-                x.r[0] = x.r[4];  // f50be
-                x.sub(0, h.f32_at(ebp.wrapping_add(0x354)));  // f50c1
-                pc = 0xf5104;
-            }
-            0xf50cb => {
-                x.r[1] = h.f32_at(ebp.wrapping_add(0x358));  // f50cb
-                fl = Fl::from_compare(x.cmp(x.r[1], x.r[4]));  // f50d3
-                pc = if fl.cf { 0xf50da } else { 0xf50d8 };
-            }
-            0xf50d8 => {
-                pc = 0xf50e5;
-            }
-            0xf50da => {
-                x.r[1] = x.r[4];  // f50da
-                x.sub(1, h.f32_at(ebp.wrapping_add(0x358)));  // f50dd
-                pc = 0xf50e5;
-            }
-            0xf50e5 => {
-                fl = Fl::from_compare(x.cmp(x.r[1], x.r[0]));  // f50e5
-                pc = if fl.jbe() { 0xf5104 } else { 0xf50ea };
-            }
-            0xf50ea => {
-                x.r[0] = h.f32_at(ebp.wrapping_add(0x358));  // f50ea
-                fl = Fl::from_compare(x.cmp(x.r[0], x.r[4]));  // f50f2
-                pc = if fl.cf { 0xf50f9 } else { 0xf50f7 };
-            }
-            0xf50f7 => {
-                pc = 0xf5104;
-            }
-            0xf50f9 => {
-                x.r[0] = x.r[4];  // f50f9
-                x.sub(0, h.f32_at(ebp.wrapping_add(0x358)));  // f50fc
-                pc = 0xf5104;
-            }
-            0xf5104 => {
-                x.r[7] = h.f32_at(0x4678c8);  // f5104
-                x.sub(0, x.r[7]);  // f510c
-                fl = Fl::from_compare(x.cmp(x.r[4], x.r[0]));  // f5110
-                x.r[2] = x.r[4];  // f5113
-                pc = if fl.ja() { 0xf511b } else { 0xf5118 };
-            }
-            0xf5118 => {
-                x.r[2] = x.r[0];  // f5118
-                pc = 0xf511b;
-            }
-            0xf511b => {
-                x.r[1] = h.f32_at(0x4678c4);  // f511b
-                fl = Fl::from_compare(x.cmp(x.r[2], x.r[1]));  // f5123
-                pc = if fl.jbe() { 0xf512d } else { 0xf5128 };
-            }
-            0xf5128 => {
-                x.r[0] = x.r[1];  // f5128
-                pc = 0xf5135;
-            }
-            0xf512d => {
-                fl = Fl::from_compare(x.cmp(x.r[4], x.r[0]));  // f512d
-                pc = if fl.jbe() { 0xf5135 } else { 0xf5132 };
-            }
-            0xf5132 => {
-                x.r[0] = x.r[4];  // f5132
-                pc = 0xf5135;
-            }
-            0xf5135 => {
-                x.sub(1, x.r[7]);  // f5135
-                x.r[7] = h.f32_at(0x45dbc0);  // f5139
-                x.div(0, x.r[1]);  // f5141
-                fl = Fl::from_compare(x.cmp(x.r[4], x.r[0]));  // f5145
-                pc = if fl.jbe() { 0xf514f } else { 0xf514a };
-            }
-            0xf514a => {
-                x.r[0] = x.r[4];  // f514a
-                pc = 0xf5157;
-            }
-            0xf514f => {
-                fl = Fl::from_compare(x.cmp(x.r[0], x.r[7]));  // f514f
-                pc = if fl.jbe() { 0xf5157 } else { 0xf5154 };
-            }
-            0xf5154 => {
-                x.r[0] = x.r[7];  // f5154
-                pc = 0xf5157;
-            }
-            0xf5157 => {
-                x.r[1] = h.f32_at(ebp.wrapping_add(0x354));  // f5157
-                fl = Fl::from_compare(x.ucmp(x.r[1], x.r[4]));  // f515f
-                eax = (eax & 0xffff_00ff) | (fl.ah() << 8);  // f5162
-                let (r, nf) = x86::logic(((eax >> 8) & 0xff) & 0x44, 8); fl = nf;  // f5163
-                pc = if fl.pf { 0xf519b } else { 0xf5168 };
-            }
-            0xf5168 => {
-                eax = (eax & 0xffff_ff00) | ((u32::from(h.read_u8(entry.wrapping_sub(0xcd)))) & 0xff);  // f5168
-                let (r, nf) = x86::logic((eax & 0xff) & (eax & 0xff), 8); fl = nf;  // f516c
-                pc = if !fl.zf { 0xf519b } else { 0xf5170 };
-            }
-            0xf5170 => {
-                fl = Fl::from_compare(x.cmp(x.r[4], x.r[6]));  // f5170
-                pc = if fl.jbe() { 0xf517a } else { 0xf5175 };
-            }
-            0xf5175 => {
-                x.r[1] = x.r[4];  // f5175
-                pc = 0xf5185;
-            }
-            0xf517a => {
-                fl = Fl::from_compare(x.cmp(x.r[6], x.r[7]));  // f517a
-                x.r[1] = x.r[7];  // f517d
-                pc = if fl.ja() { 0xf5185 } else { 0xf5182 };
-            }
-            0xf5182 => {
-                x.r[1] = x.r[6];  // f5182
-                pc = 0xf5185;
-            }
-            0xf5185 => {
-                x.mul(1, h.f32_at(0x45dc5c));  // f5185
-                x.r[2] = x.r[7];  // f518d
-                x.sub(2, x.r[1]);  // f5190
-                x.mul(2, x.r[0]);  // f5194
-                x.r[0] = x.r[2];  // f5198
-                pc = 0xf519b;
-            }
-            0xf519b => {
-                fl = Fl::from_compare(x.cmp(x.r[4], x.r[0]));  // f519b
-                pc = if fl.jbe() { 0xf51a5 } else { 0xf51a0 };
-            }
-            0xf51a0 => {
-                x.r[0] = x.r[4];  // f51a0
-                pc = 0xf51ad;
-            }
-            0xf51a5 => {
-                fl = Fl::from_compare(x.cmp(x.r[0], x.r[7]));  // f51a5
-                pc = if fl.jbe() { 0xf51ad } else { 0xf51aa };
-            }
-            0xf51aa => {
-                x.r[0] = x.r[7];  // f51aa
-                pc = 0xf51ad;
-            }
             0xf51ad => {
                 eax = args[1];  // f51ad
                 x.r[1] = h.f32_at(ebx.wrapping_add(0x2e0));  // f51b4
