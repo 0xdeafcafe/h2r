@@ -196,6 +196,125 @@ pub(super) fn cases(w: &World, game: (u32, u16, u8, u16), cases: &mut Vec<Case>)
     add(0x002a22d0, &[0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000001]);
     add(0x002a22d0, &[0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x42c80000]);
     add(0x002a22d0, &[0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x3fc90fdb]);
+    // ai_vitality_pinned
+    add(0x002a5120, &[w.ai[0]]);
+    add(0x002a5120, &[w.ai[1]]);
+    add(0x002a5120, &[w.ai[2]]);
+    add(0x002a5120, &[w.ai[3]]);
+    add(0x002a5120, &[w.ai[4]]);
+    add(0x002a5120, &[w.ai[5]]);
+    // ai_fighting_count
+    add(0x002a58f0, &[w.ai[0]]);
+    add(0x002a58f0, &[w.ai[1]]);
+    add(0x002a58f0, &[w.ai[2]]);
+    add(0x002a58f0, &[w.ai[3]]);
+    add(0x002a58f0, &[w.ai[4]]);
+    add(0x002a58f0, &[w.ai[5]]);
+    // ai_swarm_count
+    add(0x002a5a70, &[w.ai[0]]);
+    add(0x002a5a70, &[w.ai[1]]);
+    add(0x002a5a70, &[w.ai[2]]);
+    add(0x002a5a70, &[w.ai[3]]);
+    add(0x002a5a70, &[w.ai[4]]);
+    add(0x002a5a70, &[w.ai[5]]);
+    // ai_spawn_count
+    add(0x002a5c60, &[w.ai[0]]);
+    add(0x002a5c60, &[w.ai[1]]);
+    add(0x002a5c60, &[w.ai[2]]);
+    add(0x002a5c60, &[w.ai[3]]);
+    add(0x002a5c60, &[w.ai[4]]);
+    add(0x002a5c60, &[w.ai[5]]);
+    // ai_vehicle_reserve_seat
+    add(0x002a5e00, &[w.objects[0], 0, 0]);
+    add(0x002a5e00, &[w.objects[0], 1, 2]);
+    add(0x002a5e00, &[w.objects[1], 0xffffffff, 0x102]);
+    add(0x002a5e00, &[w.objects[2], 0x7fffffff, 0]);
+    add(0x002a5e00, &[u32::MAX, 0x80000000, 1]);
+    add(0x002a5e00, &[w.objects[0] ^ 0x0001_0000, 0x1e, 2]);
+    add(0x002a5e00, &[0x8000_0040, 2, 0x102]);
+    add(0x002a5e00, &[w.objects[1], 1, 1]);
+    add(0x002a5e00, &[w.objects[2], 0xffffffff, 2]);
+    add(0x002a5e00, &[u32::MAX, 0x7fffffff, 0x102]);
+    add(0x002a5e00, &[w.objects[1], 0, 0]);
+    add(0x002a5e00, &[w.objects[2], 0, 0]);
+    add(0x002a5e00, &[u32::MAX, 0, 0]);
+    add(0x002a5e00, &[w.objects[0] ^ 0x0001_0000, 0, 0]);
+    add(0x002a5e00, &[0x8000_0040, 0, 0]);
+    add(0x002a5e00, &[w.objects[0], 1, 0]);
+    add(0x002a5e00, &[w.objects[0], 0xffffffff, 0]);
+    add(0x002a5e00, &[w.objects[0], 0x7fffffff, 0]);
+    add(0x002a5e00, &[w.objects[0], 0x80000000, 0]);
+    add(0x002a5e00, &[w.objects[0], 0x1e, 0]);
+    add(0x002a5e00, &[w.objects[0], 2, 0]);
+    add(0x002a5e00, &[w.objects[0], 0, 1]);
+    add(0x002a5e00, &[w.objects[0], 0, 2]);
+    add(0x002a5e00, &[w.objects[0], 0, 0x102]);
+    // ai_vehicle_reserve
+    add(0x002a5e60, &[w.objects[0], 0]);
+    add(0x002a5e60, &[w.objects[0], 1]);
+    add(0x002a5e60, &[w.objects[1], 2]);
+    add(0x002a5e60, &[w.objects[2], 0x102]);
+    add(0x002a5e60, &[u32::MAX, 0]);
+    add(0x002a5e60, &[w.objects[0] ^ 0x0001_0000, 1]);
+    add(0x002a5e60, &[0x8000_0040, 2]);
+    add(0x002a5e60, &[w.objects[0], 0x102]);
+    add(0x002a5e60, &[w.objects[1], 0]);
+    add(0x002a5e60, &[w.objects[2], 1]);
+    add(0x002a5e60, &[w.objects[2], 0]);
+    add(0x002a5e60, &[w.objects[0] ^ 0x0001_0000, 0]);
+    add(0x002a5e60, &[0x8000_0040, 0]);
+    add(0x002a5e60, &[w.objects[0], 2]);
+    // ai_combat_status
+    add(0x002a61b0, &[w.ai[0]]);
+    add(0x002a61b0, &[w.ai[1]]);
+    add(0x002a61b0, &[w.ai[2]]);
+    add(0x002a61b0, &[w.ai[3]]);
+    add(0x002a61b0, &[w.ai[4]]);
+    add(0x002a61b0, &[w.ai[5]]);
+    // cs_command_script_running
+    add(0x002a6810, &[w.ai[0], 0]);
+    add(0x002a6810, &[w.ai[0], 1]);
+    add(0x002a6810, &[w.ai[1], 0xffffffff]);
+    add(0x002a6810, &[w.ai[2], 0x7fffffff]);
+    add(0x002a6810, &[w.ai[3], 0x80000000]);
+    add(0x002a6810, &[w.ai[4], 0x1e]);
+    add(0x002a6810, &[w.ai[5], 2]);
+    add(0x002a6810, &[w.ai[1], 1]);
+    add(0x002a6810, &[w.ai[2], 0xffffffff]);
+    add(0x002a6810, &[w.ai[3], 0x7fffffff]);
+    add(0x002a6810, &[w.ai[1], 0]);
+    add(0x002a6810, &[w.ai[2], 0]);
+    add(0x002a6810, &[w.ai[3], 0]);
+    add(0x002a6810, &[w.ai[4], 0]);
+    add(0x002a6810, &[w.ai[5], 0]);
+    add(0x002a6810, &[w.ai[0], 0xffffffff]);
+    add(0x002a6810, &[w.ai[0], 0x7fffffff]);
+    add(0x002a6810, &[w.ai[0], 0x80000000]);
+    add(0x002a6810, &[w.ai[0], 0x1e]);
+    add(0x002a6810, &[w.ai[0], 2]);
+    // cs_command_script_queued
+    add(0x002a6870, &[w.ai[0], 0]);
+    add(0x002a6870, &[w.ai[0], 1]);
+    add(0x002a6870, &[w.ai[1], 0xffffffff]);
+    add(0x002a6870, &[w.ai[2], 0x7fffffff]);
+    add(0x002a6870, &[w.ai[3], 0x80000000]);
+    add(0x002a6870, &[w.ai[4], 0x1e]);
+    add(0x002a6870, &[w.ai[5], 2]);
+    add(0x002a6870, &[w.ai[1], 1]);
+    add(0x002a6870, &[w.ai[2], 0xffffffff]);
+    add(0x002a6870, &[w.ai[3], 0x7fffffff]);
+    add(0x002a6870, &[w.ai[1], 0]);
+    add(0x002a6870, &[w.ai[2], 0]);
+    add(0x002a6870, &[w.ai[3], 0]);
+    add(0x002a6870, &[w.ai[4], 0]);
+    add(0x002a6870, &[w.ai[5], 0]);
+    add(0x002a6870, &[w.ai[0], 0xffffffff]);
+    add(0x002a6870, &[w.ai[0], 0x7fffffff]);
+    add(0x002a6870, &[w.ai[0], 0x80000000]);
+    add(0x002a6870, &[w.ai[0], 0x1e]);
+    add(0x002a6870, &[w.ai[0], 2]);
+    // cs_stop_custom_animation
+    add(0x002a7cd0, &[]);
     // camera_control
     add(0x002a8970, &[0]);
     add(0x002a8970, &[1]);

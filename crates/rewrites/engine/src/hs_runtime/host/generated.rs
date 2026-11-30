@@ -13,6 +13,36 @@ impl GeneratedHost for GuestHost<'_> {
     fn leaf_000bc070(&mut self, a0: u32, a1: u32, a2: u32, a3: u32, a4: u32) -> HostResult<()> {
         self.at(|m| super::leaves::leaf_000bc070(m, a0, a1, a2, a3, a4))
     }
+    fn leaf_002732e0(&mut self, a0: u32) -> HostResult<u32> {
+        self.at(|m| super::leaves::leaf_002732e0(m, a0))
+    }
+    fn leaf_00274090(&mut self, a0: u32) -> HostResult<u32> {
+        self.at(|m| super::leaves::leaf_00274090(m, a0))
+    }
+    fn leaf_00273f30(&mut self, a3: u32) -> HostResult<u32> {
+        self.at(|m| super::leaves::leaf_00273f30(m, a3))
+    }
+    fn leaf_00275d70(&mut self, a0: u32) -> HostResult<u32> {
+        self.at(|m| super::leaves::leaf_00275d70(m, a0))
+    }
+    fn leaf_00275eb0(&mut self, a0: u32, a1: u8, a2: u32) -> HostResult<u32> {
+        self.at(|m| super::leaves::leaf_00275eb0(m, a0, a1, a2))
+    }
+    fn leaf_00275fc0(&mut self, a0: u8, a1: u32) -> HostResult<u32> {
+        self.at(|m| super::leaves::leaf_00275fc0(m, a0, a1))
+    }
+    fn leaf_00276050(&mut self, a0: u32) -> HostResult<u32> {
+        self.at(|m| super::leaves::leaf_00276050(m, a0))
+    }
+    fn leaf_002766f0(&mut self, a0: u16, a1: u32) -> HostResult<u32> {
+        self.at(|m| super::leaves::leaf_002766f0(m, a0, a1))
+    }
+    fn leaf_00276770(&mut self, a0: u32, a1: u16) -> HostResult<u32> {
+        self.at(|m| super::leaves::leaf_00276770(m, a0, a1))
+    }
+    fn leaf_00277380(&mut self) -> HostResult<()> {
+        self.at(|m| super::leaves::leaf_00277380(m))
+    }
     fn leaf_00155a30(&mut self, a0: u8) -> HostResult<()> {
         self.at(|m| super::leaves::leaf_00155a30(m, a0))
     }

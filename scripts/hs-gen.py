@@ -200,7 +200,7 @@ def analyse(lines):
                 answer = regs["eax"]
             else:
                 args = [v for v in stack if v != ("slot",)]
-                inputs = {r: regs[r] for r in ("ecx", "edx", "eax") + XMM if r in dirty and regs[r][0] in ("arg", "const")}
+                inputs = {r: regs[r] for r in ("ecx", "edx", "eax", "ebx", "esi", "edi") + XMM if r in dirty and regs[r][0] in ("arg", "const")}
                 calls.append({"to": target, "stack": args, "regs": inputs})
                 regs["eax"] = ("res",)
                 regs["ecx"] = regs["edx"] = ("unk",)
@@ -308,12 +308,12 @@ def ported_leaves():
 
 def leaf_signature(a):
     """The leaf's inputs in call order: stack arguments from the last push (the
-    first parameter of a stdcall) then the register inputs (ecx, edx, eax, then
-    xmm0..7; a leaf's Rust parameters follow this order). Returns a list of
+    first parameter of a stdcall) then the register inputs (ecx, edx, eax, ebx,
+    esi, edi, then xmm0..7; a leaf's Rust parameters follow this order). Returns a list of
     ("arg", off, width, signed) | ("const", v)."""
     call = a["calls"][0]
     ins = list(reversed(call["stack"]))
-    for r in ("ecx", "edx", "eax") + XMM:
+    for r in ("ecx", "edx", "eax", "ebx", "esi", "edi") + XMM:
         if r in call["regs"]:
             ins.append(call["regs"][r])
     return ins
