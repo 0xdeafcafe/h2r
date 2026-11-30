@@ -112,7 +112,7 @@ pub fn decode_breakable(out: &mut Breakable, r: &mut Stream) -> u32 {
     if !r.read_bit() {
         return 0;
     }
-    let mut raw = [0; 4];
+    let mut raw = out.bits.to_le_bytes();
     r.read_raw(32, &mut raw);
     out.bits = u32::from_le_bytes(raw);
     1

@@ -41,6 +41,10 @@ pub struct Stream {
     pub last_rollback_bits: i32,
     /// Rollbacks that cleared something (`stream + 0x30`).
     pub rollbacks: i32,
+    /// A read met a face code past retail's table, where retail reads the
+    /// words that follow it in the image (`quantize::BadFace`): its result
+    /// from there is not reproducible, and a differential skips the case.
+    pub bad_face: bool,
 }
 
 impl Stream {
@@ -59,7 +63,7 @@ impl Stream {
     fn new(mut data: Vec<u8>, mode: Mode) -> Self {
         let size = data.len();
         data.resize(size + Self::SLACK, 0);
-        Self { data, size, mode, pos: 0, markers: Vec::new(), last_rollback_bits: 0, rollbacks: 0 }
+        Self { data, size, mode, pos: 0, markers: Vec::new(), last_rollback_bits: 0, rollbacks: 0, bad_face: false }
     }
 
     pub fn size_bytes(&self) -> usize {
@@ -112,12 +116,14 @@ impl Stream {
         v
     }
 
-    /// `0x195820`: `n` bits into `out` (`ceil(n / 8)` bytes, bits past what
-    /// was left are zero; retail leaves the rest of `out` as it was).
+    /// `0x195820`: `n` bits into `out`. Only the bytes that hold what was
+    /// left of the stream are written (`ceil(min(n, left) / 8)` of them, the
+    /// bits past it in the last one zero); retail leaves the rest of `out`
+    /// as it was.
     pub fn read_raw(&mut self, n: u32, out: &mut [u8]) {
         assert!(out.len() * 8 >= n as usize, "sim-net: read_raw of {n} bits into {} bytes", out.len());
         let k = self.remaining().min(n as i32);
-        for b in out.iter_mut().take((n as usize).div_ceil(8)) {
+        for b in out.iter_mut().take((k.max(0) as usize).div_ceil(8)) {
             *b = 0;
         }
         for i in 0..k.max(0) {

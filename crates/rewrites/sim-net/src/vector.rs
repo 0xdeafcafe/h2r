@@ -143,6 +143,7 @@ pub fn read_magnitude_vector(r: &mut Stream, min: f32, max: f32, bits: u32) -> R
     let p = match p {
         Ok(p) => p,
         Err(e) => {
+            r.bad_face = true;
             log_scale_read(r, min, max, bits);
             return Err(e);
         }

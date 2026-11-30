@@ -7,8 +7,12 @@ use sim_players::Player;
 const HOST: [u8; 6] = [9; 6];
 const GUEST: [u8; 6] = [1, 2, 3, 4, 5, 6];
 
+/// One node whose two children are leaf 1: the whole world is inside.
+static NODES: [[u8; 8]; 1] = [[0, 0, 1, 0, 0x80, 1, 0, 0x80]];
+static PLANES: [[f32; 4]; 1] = [[0.0, 0.0, 1.0, 0.0]];
+
 fn space() -> Space<'static> {
-    Space { bounds: [[-1000.0, 1000.0]; 3], bsp: Bsp { nodes: &[], planes: &[] } }
+    Space { bounds: [[-1000.0, 1000.0]; 3], bsp: Bsp { nodes: &NODES, planes: &PLANES } }
 }
 
 fn body(kind: u8, x: f32) -> ObjectRecord {

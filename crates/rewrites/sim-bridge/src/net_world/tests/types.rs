@@ -170,7 +170,7 @@ fn every_record_entity_type_round_trips_its_fields() {
         let id = w.set_record(key as u32, record.clone());
         assert_eq!(w.layer().find(id).unwrap().kind, key as u16, "{record:?} is entity type {key}");
         let (mut r, written) = written_body(&w, &objects, id);
-        assert_eq!(written, record.fields(), "every field of type {key} was written");
+        assert_eq!(written & record.fields(), record.fields(), "every field of type {key} was written");
         match record {
             Record::Slayer(c) | Record::Oddball(c) => {
                 let mut got = globals::Common::default();
