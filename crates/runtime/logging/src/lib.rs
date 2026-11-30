@@ -7,6 +7,7 @@
 //! target in snake case: `logging::info!(target: "native_lights", "...")`.
 //! A message that should show once a run uses [`warn_once!`].
 
+pub mod gap;
 mod init;
 pub mod once;
 pub mod ring;
