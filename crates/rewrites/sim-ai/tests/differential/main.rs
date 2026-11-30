@@ -10,6 +10,7 @@
 use sim_ai::case::Case;
 
 mod action;
+mod actor_tail;
 mod actors;
 mod behaviour;
 mod clumps;
@@ -29,6 +30,7 @@ mod seed;
 mod squads;
 mod store;
 mod swarms;
+mod top_tail;
 mod targeting;
 mod update;
 
@@ -38,6 +40,8 @@ pub fn all_cases() -> Vec<(&'static str, Vec<Case>)> {
         ("store", store::cases()),
         ("update", update::cases()),
         ("notices", notices::cases()),
+        ("top_tail", top_tail::cases()),
+        ("actor_tail", actor_tail::cases()),
         ("lifecycle", lifecycle::cases()),
         ("actors", actors::cases()),
         ("swarms", swarms::cases()),

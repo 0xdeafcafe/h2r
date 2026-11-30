@@ -674,3 +674,61 @@ pub async fn f26a210(cx: &mut AiCx<'_>, clump: u32) {
 pub async fn f26b290(cx: &mut AiCx<'_>, clump: u32) {
     call(cx, 0x26b290, &[], &[clump]).await;
 }
+
+/// `1e18f0` (`ecx` and `edx` two words, stack 0 and 1 two words, `ret 8`): the unit-side notice `1ca260` forwards.
+pub async fn f1e18f0(cx: &mut AiCx<'_>, ecx: u32, edx: u32, stack: [u32; 2]) {
+    call(cx, 0x1e18f0, &[(Reg::Ecx, ecx), (Reg::Edx, edx)], &stack).await;
+}
+
+/// `290250` (seven stack words, `ret 0x1c`): the swarm table's entry `1ca290` forwards its call to.
+pub async fn f290250(cx: &mut AiCx<'_>, words: [u32; 7]) {
+    call(cx, 0x290250, &[], &words).await;
+}
+
+/// `1fc350` (`ebx` an object, stack 0 a pointer to the payload of a control link, written; `ret 4`): lets go of
+/// what a link of kind 4 or 5 holds.
+pub async fn f1fc350(cx: &mut AiCx<'_>, object: u32, payload: &mut [u32]) {
+    let mut mem = [Some(Mem::new(Slot::Stack(0), payload))];
+    call_mem(cx, 0x1fc350, &[(Reg::Ebx, object)], &[], &mut mem).await;
+    payload.copy_from_slice(&mem[0].expect("the block comes back").words[..payload.len()]);
+}
+
+/// `1f03e0` (`eax` a pointer to the payload of a control link, written): the payload of a kind 1 link.
+pub async fn f1f03e0(cx: &mut AiCx<'_>, payload: &mut [u32]) {
+    payload_call(cx, 0x1f03e0, payload).await;
+}
+
+/// `1ec570` (`eax` a pointer to the payload of a control link, written): the payload of a kind 3 link.
+pub async fn f1ec570(cx: &mut AiCx<'_>, payload: &mut [u32]) {
+    payload_call(cx, 0x1ec570, payload).await;
+}
+
+/// `1eb640` (`eax` a pointer to the payload of a control link, written): the payload of a kind 6 link.
+pub async fn f1eb640(cx: &mut AiCx<'_>, payload: &mut [u32]) {
+    payload_call(cx, 0x1eb640, payload).await;
+}
+
+async fn payload_call(cx: &mut AiCx<'_>, addr: u32, payload: &mut [u32]) {
+    let mut mem = [Some(Mem::new(Slot::Reg(Reg::Eax), payload))];
+    call_mem(cx, addr, &[], &[], &mut mem).await;
+    payload.copy_from_slice(&mem[0].expect("the block comes back").words[..payload.len()]);
+}
+
+/// `1fc2f0` (`eax` a pointer to the payload of a control link, written, `edx` a pointer to three floats, stack 0 a
+/// flag byte, `ret 4`): the payload of a kind 4 (flag clear) or kind 5 link at the position.
+pub async fn f1fc2f0(cx: &mut AiCx<'_>, payload: &mut [u32], position: [f32; 3], flag: bool) {
+    let mut mem = [Some(Mem::new(Slot::Reg(Reg::Eax), payload)), Some(Mem::floats(Slot::Reg(Reg::Edx), &position))];
+    call_mem(cx, 0x1fc2f0, &[], &[u32::from(flag)], &mut mem).await;
+    payload.copy_from_slice(&mem[0].expect("the block comes back").words[..payload.len()]);
+}
+
+/// `1c3770` (stack 0 an object, stack 1 a flag, `ret 8`): the object's attachment is refreshed after its control link
+/// changed to or from kind 3, 4 or 5.
+pub async fn f1c3770(cx: &mut AiCx<'_>, object: u32, flag: bool) {
+    call(cx, 0x1c3770, &[], &[object, u32::from(flag)]).await;
+}
+
+/// `200240` (`eax` a word, stack 0 a word, `ret 4`): what `1ca9f0` forwards to with the AI on.
+pub async fn f200240(cx: &mut AiCx<'_>, first: u32, second: u32) {
+    call(cx, 0x200240, &[(Reg::Eax, first)], &[second]).await;
+}

@@ -115,3 +115,11 @@ pub async fn fba1d0(cx: &mut AiCx<'_>, object: impl Word) -> [f32; 3] {
     call_mem(cx, 0xba1d0, &[(Reg::Eax, object.word())], &[0], &mut mem).await;
     mem[0].expect("the block comes back").to_floats::<3>()
 }
+
+/// `b9ef0` (`eax` an object, `ecx` a pointer to three floats, written): the object's position taken from its
+/// outermost parent's frame.
+pub async fn fb9ef0(cx: &mut AiCx<'_>, object: u32) -> [f32; 3] {
+    let mut mem = [Some(Mem::new(Slot::Reg(Reg::Ecx), &[0; 3]))];
+    call_mem(cx, 0xb9ef0, &[(Reg::Eax, object)], &[], &mut mem).await;
+    mem[0].expect("the block comes back").to_floats::<3>()
+}

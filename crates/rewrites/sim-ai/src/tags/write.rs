@@ -243,6 +243,9 @@ impl AiTags {
                         let s = &self.styles[&slot];
                         let mut b = vec![0u8; 0x40];
                         w16(&mut b, 0x24, s.word_24);
+                        for (i, pick) in s.picks.iter().enumerate() {
+                            w8(&mut b, 0x29 + i, *pick);
+                        }
                         w8(&mut b, 0x31, s.byte_31);
                         w8(&mut b, 0x32, s.byte_32);
                         b
