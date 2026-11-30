@@ -98,6 +98,11 @@ fn body_of(g: &Guest, data: u32, handle: u32) -> Result<u32> {
     ld(g, data, (handle & 0xffff).wrapping_mul(12).wrapping_add(8))
 }
 
+/// Whether a handle's slot index is inside an array of `maximum` slots.
+fn index_in_range(handle: u32, maximum: u32) -> bool {
+    (handle & 0xffff) < maximum
+}
+
 /// `b9dd0 (object: eax, out: esi) -> eax`; `ret`.
 pub(super) fn world_position(cx: &mut Cx<'_>, pc: u32) -> Result<Next> {
     let (c, g) = (&mut *cx.cpu, &mut *cx.g);
@@ -342,6 +347,18 @@ pub(super) fn set_velocity(cx: &mut Cx<'_>, pc: u32) -> Result<Next> {
     if pc != points::OBJECT_SET_VELOCITY.base {
         return Err(unowned(pc));
     }
+    {
+        let array = g.u32(points::OBJECTS.base)?;
+        let maximum = ld(g, array, 0x20)?;
+        if !index_in_range(c.eax, maximum) {
+            // Retail's callers never pass a handle outside the array.
+            let handle = c.eax;
+            return logging::gap!(
+                Ok(Next::Ret { pop: 4 }),
+                "b7740: object handle {handle:#x} is outside the object array ({maximum:#x} slots); velocity not written"
+            );
+        }
+    }
     c.eax &= 0xffff;
     push(c, g, c.ebx)?;
     c.ebx = g.u32(points::OBJECTS.base)?;
@@ -581,3 +598,15 @@ fn in_world(c: &mut CpuAbi, g: &Guest) -> Result<bool> {
     Ok(true)
 }
 
+
+#[cfg(test)]
+mod handle_tests {
+    use super::index_in_range;
+
+    #[test]
+    fn a_garbage_handle_is_out_of_range() {
+        assert!(index_in_range(0x1234_0010, 0x800));
+        assert!(!index_in_range(0x0009_6660, 0x800));
+        assert!(!index_in_range(0xffff_ffff, 0x800));
+    }
+}
