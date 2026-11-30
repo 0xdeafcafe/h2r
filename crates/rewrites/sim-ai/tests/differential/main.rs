@@ -42,6 +42,7 @@ mod top;
 mod targeting;
 mod targeting_selection;
 mod targeting_refresh;
+mod targeting_scoring;
 mod update;
 
 /// Every module's cases, by module name (the names `sim_ai::all_ports` uses).
@@ -65,6 +66,8 @@ pub fn all_cases() -> Vec<(&'static str, Vec<Case>)> {
         ("targeting", targeting::cases()),
         ("targeting::selection", targeting_selection::cases()),
         ("targeting::refresh", targeting_refresh::cases()),
+        ("targeting::scoring", targeting_scoring::cases()),
+        ("targeting::upkeep", targeting_scoring::upkeep_cases()),
         ("clumps", clumps::cases()),
         ("clumps::queries", clumps::queries::cases()),
         ("clumps::membership", clumps_membership::cases()),

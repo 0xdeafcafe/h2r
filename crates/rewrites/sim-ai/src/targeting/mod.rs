@@ -1,6 +1,8 @@
 //! Targeting (lane 2): `25e000` to `268000`.
 
 pub mod refresh;
+pub mod scoring;
+pub mod upkeep;
 
 use sim_world::Handle;
 

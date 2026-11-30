@@ -198,3 +198,18 @@ pub async fn fc8b80(cx: &mut AiCx<'_>, unit: u32, max: u16) -> Vec<(u32, u16)> {
 pub async fn fc8f60(cx: &mut AiCx<'_>, unit: u32, seat: u16) -> u32 {
     call(cx, 0xc8f60, &[(Reg::Eax, unit)], &[u32::from(seat)]).await.eax
 }
+
+/// `10f5f0` (`eax` an object): the dword at `+0x7c` of the object's animation state (the block at the body offset the
+/// word `+0x12a` holds), none (all ones) when that block's dword `+0x68`, dword `+0` or word `+6` is none.
+pub async fn f10f5f0(cx: &mut AiCx<'_>, object: u32) -> u32 {
+    call(cx, 0x10f5f0, &[(Reg::Eax, object)], &[]).await.eax
+}
+
+/// `10f690` (`eax` an object, `edi` a pointer to a float written; the float in `xmm0`): two times of the same animation
+/// state: the one written (a length, 0 when the state has no animation) and the one returned (the state's float `+0x1c`
+/// scaled, 0 when it has none). The AI takes their difference as the time left.
+pub async fn f10f690(cx: &mut AiCx<'_>, object: u32) -> (f32, f32) {
+    let mut mem = [Some(Mem::floats(Slot::Reg(Reg::Edi), &[0.0]))];
+    let ret = call_mem(cx, 0x10f690, &[(Reg::Eax, object)], &[], &mut mem).await;
+    (mem[0].as_ref().expect("the block comes back").to_floats::<1>()[0], ret.float)
+}

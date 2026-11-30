@@ -353,17 +353,52 @@ pub async fn f266640(cx: &mut AiCx<'_>, actor: Handle) {
 
 /// `266540` (stack 0 an actor, `ret 4`): lane 23's; `266640` runs it once it has chosen the target.
 pub async fn f266540(cx: &mut AiCx<'_>, actor: Handle) {
-    call(cx, 0x266540, &[], &[actor.raw()]).await;
+    crate::targeting::scoring::f266540(cx, actor).await;
 }
 
 /// `2662f0` (stack 0 an actor, `ret 4`): lane 23's; `266640` runs it after `266540`.
 pub async fn f2662f0(cx: &mut AiCx<'_>, actor: Handle) {
-    call(cx, 0x2662f0, &[], &[actor.raw()]).await;
+    crate::targeting::scoring::f2662f0(cx, actor).await;
 }
 
-/// `267c50` (stack 0 an actor).
+/// `267c50` (stack 0 an actor): the actor's threat and the looks of its props, one step of its update
+/// (`targeting::upkeep`'s port).
 pub async fn f267c50(cx: &mut AiCx<'_>, actor: Handle) {
-    call(cx, 0x267c50, &[], &[actor.raw()]).await;
+    crate::targeting::upkeep::f267c50(cx, actor).await;
+}
+
+/// `296600` (`eax` a prop reference, `ecx` an actor; the float in `xmm0`): the actor's weight for the reference.
+pub async fn f296600(cx: &mut AiCx<'_>, reference: u32, actor: Handle) -> f32 {
+    call(cx, 0x296600, &[(Reg::Eax, reference), (Reg::Ecx, actor.raw())], &[]).await.float
+}
+
+/// `20e190` (`eax` a unit's object; the float in `xmm0`): a measure of the unit the AI tests above zero.
+pub async fn f20e190(cx: &mut AiCx<'_>, unit: u32) -> f32 {
+    call(cx, 0x20e190, &[(Reg::Eax, unit)], &[]).await.float
+}
+
+/// `267a80` (`edx` a pointer to a point, `esi` a pointer to a start, `edi` a pointer to a direction, three floats each,
+/// read; `ecx` a pointer to a float written, here none; stack 0 a pointer to a vector written, or none, `ret 4`): how
+/// the point lies against the line from the start along the direction, the code in `eax` (0 to 2), and the vector when
+/// one is asked for (it comes in as `out`).
+pub async fn f267a80_out(
+    cx: &mut AiCx<'_>,
+    point: [f32; 3],
+    start: [f32; 3],
+    direction: [f32; 3],
+    out: Option<[f32; 3]>,
+) -> (u32, [f32; 3]) {
+    let mut mem = vec![
+        Some(Mem::floats(Slot::Reg(Reg::Edx), &point)),
+        Some(Mem::floats(Slot::Reg(Reg::Esi), &start)),
+        Some(Mem::floats(Slot::Reg(Reg::Edi), &direction)),
+    ];
+    if let Some(o) = out {
+        mem.push(Some(Mem::floats(Slot::Stack(0), &o)));
+    }
+    let ret = call_mem(cx, 0x267a80, &[(Reg::Ecx, 0)], &[0], &mut mem).await;
+    let out = mem.get(3).and_then(Option::as_ref).map_or([0.0; 3], |m| m.to_floats::<3>());
+    (ret.eax, out)
 }
 
 /// `268510` (no arguments): the squads' second tick pass.
@@ -1342,13 +1377,12 @@ pub async fn f1f9240(cx: &mut AiCx<'_>, actor: Handle) -> [u32; 7] {
 /// the observed, `14` words; `ret 0x10`): the actor scores the reference's track against the two views (lane 23's).
 /// It reads both blocks.
 pub async fn f264b50(cx: &mut AiCx<'_>, actor: Handle, reference: u32, eye: &[u32; 14], view: &[u32; 14]) {
-    let mut mem = [Some(Mem::new(Slot::Stack(2), eye)), Some(Mem::new(Slot::Stack(3), view))];
-    call_mem(cx, 0x264b50, &[], &[actor.raw(), reference, 0, 0], &mut mem).await;
+    crate::targeting::scoring::f264b50(cx, actor, reference, eye, view).await;
 }
 
 /// `265680` (stack 0 an actor; `ret 4`): the actor's target-follow step, run before its references (lane 23's).
 pub async fn f265680(cx: &mut AiCx<'_>, actor: Handle) {
-    call(cx, 0x265680, &[], &[actor.raw()]).await;
+    crate::targeting::scoring::f265680(cx, actor).await;
 }
 
 /// `29d6c0` (`eax` a pointer to three floats, written, stack 0 a position key; `ret 4`): the facing of the

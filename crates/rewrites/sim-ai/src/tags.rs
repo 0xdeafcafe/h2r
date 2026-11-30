@@ -63,6 +63,8 @@ pub struct AiTags {
     /// The word at `+0x20` of each element of the scenario's squad block (`scnr+0x240`, stride
     /// `0x7c`): an index into the style palette.
     squad_styles: Vec<i16>,
+    /// The word at `+0x28` of each element of the same block: the level `2662f0` holds an actor of the squad to.
+    squad_levels: Vec<i16>,
     /// The full datum (with its salt) of each tag a view came from, by slot: read from the index by
     /// [`AiTags::load`], set by a fixture's `with_*`. [`AiTags::write_guest`] puts them in the index.
     datums: BTreeMap<u16, u32>,
@@ -79,6 +81,8 @@ pub struct StyleTag {
     pub byte_32: u8,
     /// `+0x24`: the stance index when `byte_32` is zero.
     pub word_24: u16,
+    /// `+0x20`: an index (0 to 3) into the table at `0x470fe0` that `2662f0` reads (a level the style holds the actor at).
+    pub word_20: i16,
     /// `+0x29` to `+0x30`: eight signed bytes, each the one-based pick (zero for none) into one of the character's
     /// blocks (`1e4c70` to `1e50c0`, in the order of the blocks at `+0x84`, `+0x8c`, `+0x9c`, `+0xa4`, `+0x94`,
     /// `+0x7c`, `+0x6c`, `+0xac`).
@@ -109,14 +113,14 @@ impl Decode for PaletteDatum {
     }
 }
 
-/// One element of the scenario's squad block: the style palette index at `+0x20`.
-struct SquadStyle(i16);
+/// One element of the scenario's squad block: the style palette index at `+0x20` and the level at `+0x28`.
+struct SquadStyle(i16, i16);
 
 impl Decode for SquadStyle {
     const SIZE: u32 = 0x7c;
 
     fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
-        Ok(Self(i16_at(&bytes(r, at + 0x20, 2)?, 0)))
+        Ok(Self(i16_at(&bytes(r, at + 0x20, 2)?, 0), i16_at(&bytes(r, at + 0x28, 2)?, 0)))
     }
 }
 
@@ -379,7 +383,9 @@ impl AiTags {
         let root = bytes(src, scenario, 0x358)?;
         let flocks = block::<ScenarioFlock>(src, &root, 0x350)?;
         let style_palette = block::<PaletteDatum>(src, &root, 0x150)?.into_iter().map(|d| d.0).collect();
-        let squad_styles = block::<SquadStyle>(src, &root, 0x240)?.into_iter().map(|d| d.0).collect();
+        let squads = block::<SquadStyle>(src, &root, 0x240)?;
+        let squad_styles = squads.iter().map(|d| d.0).collect();
+        let squad_levels = squads.iter().map(|d| d.1).collect();
 
         let head = bytes(src, bsp, 0xa4)?;
         let region_planes = block::<BspCluster>(src, &head, 0x9c)?.into_iter().map(|c| c.0).collect();
@@ -451,7 +457,7 @@ impl AiTags {
                 }
                 b"styl" => {
                     let b = bytes(src, loc.address, 0x34)?;
-                    styles.insert(index, StyleTag { byte_31: u8_at(&b, 0x31), byte_32: u8_at(&b, 0x32), word_24: i16_at(&b, 0x24) as u16, picks: std::array::from_fn(|i| u8_at(&b, 0x29 + i)) });
+                    styles.insert(index, StyleTag { byte_31: u8_at(&b, 0x31), byte_32: u8_at(&b, 0x32), word_24: i16_at(&b, 0x24) as u16, word_20: i16_at(&b, 0x20), picks: std::array::from_fn(|i| u8_at(&b, 0x29 + i)) });
                 }
                 _ => {}
             }
@@ -493,6 +499,7 @@ impl AiTags {
             styles,
             style_palette: Some(style_palette),
             squad_styles,
+            squad_levels,
             datums,
             l2,
         })
@@ -528,6 +535,12 @@ impl AiTags {
     pub fn with_globals_floats(mut self, floats: Option<[f32; 8]>) -> Self {
         self.globals_floats = Some(floats);
         self
+    }
+
+    /// Whether `[0x4e034c]` is loaded and its block at `+0xc8` has an element: `267c50` reads the floats of
+    /// [`AiTags::globals_float`] (and the character's thresholds that choose among them) only then.
+    pub fn has_globals_floats(&self) -> bool {
+        matches!(self.globals_floats, Some(Some(_)))
     }
 
     /// `1c9e50`: the float `index` (1 to 8) names in `[0x4e034c]`'s first block element (at
@@ -677,6 +690,21 @@ impl AiTags {
             return None;
         }
         Some(self.style(datum))
+    }
+
+    /// `2662f0`: the word at `+0x28` of the scenario's squad `squad` (its level). A squad outside the block stops by
+    /// name (retail reads past it).
+    pub fn squad_level(&self, squad: i16) -> i16 {
+        match usize::try_from(squad).ok().and_then(|i| self.squad_levels.get(i)) {
+            Some(&l) => l,
+            None => panic!("sim-ai: AiTags::squad_level (0x2662f0): squad {squad} is outside the scenario's squad block"),
+        }
+    }
+
+    /// The levels of the scenario's squads, for a fixture.
+    pub fn with_squad_levels(mut self, levels: Vec<i16>) -> Self {
+        self.squad_levels = levels;
+        self
     }
 
     /// The scenario's style views, for a fixture: the palette's tag datums, each squad's palette

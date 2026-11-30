@@ -43,6 +43,8 @@ guest_layout::record! {
         o30 @ 0x30: u8,
         /// A byte `264940` sets once the unit has been told the prop faces it.
         o31 @ 0x31: u8,
+        /// A byte `266540` sets once the unit has been told the prop is in the open (`1fb7e0`, 0xb7).
+        o35 @ 0x35: u8,
         /// The word of the observation block `+0x3c` (`+0x94`) that holds an object (`26ae30` lets go of it).
         o94 @ 0x94: u32,
         /// Two bytes of the observation block `26ae30` clears with it.

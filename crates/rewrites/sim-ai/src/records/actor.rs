@@ -273,6 +273,45 @@ guest_layout::record! {
         control_d @ 0x84c: [f32; 3],
         /// The command script the actor runs (`272a00`), a datum or -1.
         command_script @ 0x858: u32,
+        /// The state byte `2662f0` and `267c50` read (`264b50` and `25c9d0` test it for the actor's look).
+        o228 @ 0x228: u8,
+        /// A float `267c50` compares with the character's first thresholds (the target's closeness).
+        o2d8 @ 0x2d8: f32,
+        /// A float `267c50` compares with the character's second threshold.
+        o2dc @ 0x2dc: f32,
+        /// A signed byte `266540` requires 2 or more.
+        o324 @ 0x324: u8,
+        /// The target's object position (`265680`).
+        o370 @ 0x370: [f32; 3],
+        /// The target's object velocity (`265680`).
+        o37c @ 0x37c: [f32; 3],
+        /// The position the target is expected at: the object position plus 1.5 velocities (`265680`).
+        o388 @ 0x388: [f32; 3],
+        /// The square of the distance from `o3a0` to the actor's eye (`265680`).
+        o398 @ 0x398: f32,
+        /// The distance from the object position to `o3a0`, plus `o36c` (`265680`).
+        o39c @ 0x39c: f32,
+        /// The point half way between the object position and where it is expected (`265680`).
+        o3a0 @ 0x3a0: [f32; 3],
+        /// A word `265680` sets by the target's kind: the ticks until the target lets go, none when it has no end.
+        o3ac @ 0x3ac: u16,
+        /// The threat `267c50` takes from the globals' floats by the actor's level (`+0x328`).
+        o3d4 @ 0x3d4: f32,
+        /// `o3d4` smoothed over the seconds (`267c50`).
+        o3d8 @ 0x3d8: f32,
+        /// Bytes `267c50` sets when the actor's props are seen (`o3dc`), near (`o3dd`), listed (`o3de`) or ahead (`o3df`).
+        o3dc @ 0x3dc: u8,
+        o3dd @ 0x3dd: u8,
+        o3de @ 0x3de: u8,
+        o3df @ 0x3df: u8,
+        /// Ticks `267c50` holds the bytes `o3dc` to `o3df` for.
+        o3e0 @ 0x3e0: u16,
+        /// Ticks `267c50` holds `o3dd` for.
+        o3e2 @ 0x3e2: u16,
+        /// The key `267c50` gives `262800` (the actor's position key).
+        o418 @ 0x418: u32,
+        /// A byte `2662f0` sets when the level reaches 7.
+        o8c @ 0x8c: u8,
     }
 }
 

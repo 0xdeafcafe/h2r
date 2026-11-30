@@ -254,6 +254,7 @@ impl AiTags {
                         let s = &self.styles[&slot];
                         let mut b = vec![0u8; 0x40];
                         w16(&mut b, 0x24, s.word_24);
+                        w16(&mut b, 0x20, s.word_20 as u16);
                         for (i, pick) in s.picks.iter().enumerate() {
                             w8(&mut b, 0x29 + i, *pick);
                         }
@@ -296,7 +297,12 @@ impl AiTags {
                 w32(&mut root, 0x154, if data.is_empty() { 0 } else { o.block(&data)? });
             }
             if !self.squad_styles.is_empty() {
-                let data = elements(&self.squad_styles, 0x7c, |b, s| w16(b, 0x20, *s as u16));
+                let levels = &self.squad_levels;
+                let rows: Vec<(i16, i16)> = self.squad_styles.iter().enumerate().map(|(i, s)| (*s, levels.get(i).copied().unwrap_or(0))).collect();
+                let data = elements(&rows, 0x7c, |b, (s, l)| {
+                    w16(b, 0x20, *s as u16);
+                    w16(b, 0x28, *l as u16);
+                });
                 w32(&mut root, 0x240, self.squad_styles.len() as u32);
                 w32(&mut root, 0x244, o.block(&data)?);
             }
