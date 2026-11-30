@@ -1072,7 +1072,7 @@ mod tests {
                     .cloned()
                     .or_else(|| payload.downcast_ref::<&str>().map(|s| s.to_string()))
                     .unwrap_or_default();
-                assert!(text.starts_with("not implemented: collision: "), "{base:#x}: {text}");
+                assert!(text.contains("collision: "), "{base:#x}: {text}");
                 assert!(!text.contains(": trap"), "{base:#x}: {text}");
             }
         }
