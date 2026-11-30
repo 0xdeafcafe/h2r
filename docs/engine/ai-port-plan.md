@@ -432,10 +432,14 @@ Report in 12 lines: ported, gaps by name, entries marked, questions.
 ```
 
 The path request under `270930` (21 functions, `1f8a70` its only caller: the route search `2c41b0`, its open list, the
-smoothing `2c2060` and the disc tangent geometry) is documented in the header of `sim-ai/src/path/search.rs`. Ported:
-the tangent geometry (`2c0c40` `2c1c00` `2c1d90` `2c2740` `2c2910`) and the open list (`2c3550` `2c35c0` `2c3cc0`) as
-typed internals; they take no hook of their own, the region's one `replaces_guest` entry is `270930`, installed when its
-head and the search `2c3680`..`2c41b0` are ported.
+smoothing `2c2060` and the disc tangent geometry) is documented in the header of `sim-ai/src/path/search.rs`.
+Ported as typed internals with no hook of their own: the tangent geometry (`2c0c40` `2c1c00` `2c1d90` `2c2740`
+`2c2910`), the open list (`2c3550` `2c35c0` `2c3cc0`), the search block (`2c3680` `2c3900` `2c39f0` `2c3d40` `2c4030`,
+`path/block.rs`: `Search::{add_node, start, expand, step, run}`) and the route search `2c41b0` (`path/route.rs`:
+`plan`). Retail's 64s (nodes, open list, discs, the four waypoints out) are `Limits` and `RouteLimits` values, and
+the calls that leave the island (`26ccb0` `26c590` `2104b0` `210690` `2c0d60` `2c1fb0`) are the `Cut` and `RouteCut`
+traits the region's entry binds to `x::` wrappers. Not ported yet: the smoothing `2c2060` `2c2a70` `2c3030` and the
+head `270930` `270d90` `26f3f0` `270400`; the one `replaces_guest` entry is `270930`, installed when they are.
 
 ### Lane 4: aim, fire, dialogue
 
