@@ -81,6 +81,7 @@ connection to hold `session.claim`.
 | `edit.collision.stage`, `edit.collision.commit` | act | [Collision edits](agent-api-edit.md#collision-edits) |
 | `log.read` | read | [Reading the log](../../runtime/logging/logging.md#reading-the-log) |
 | `load.timeline` | read | [Load timeline](agent-api-host.md#load-timeline) |
+| `load.progress` | read | [Load progress](agent-api-host.md#load-progress) |
 | `game.menu` | act | [Returning to the main menu](agent-api-host.md#returning-to-the-main-menu) |
 | `game.load`, `game.levels` | act, read | [Loading a level](agent-api-host.md#loading-a-level) |
 | `game.code`, `game.code.restart` | read, act | [Game code](agent-api-host.md#game-code-full-speed-or-the-slower-start) |

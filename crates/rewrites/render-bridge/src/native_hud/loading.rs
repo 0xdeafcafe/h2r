@@ -641,7 +641,10 @@ fn draw_art(mem: &mut dyn GuestMemory, screen: u32, rect: Option<[f32; 4]>) -> R
     // also preserves a sweep across a snapshot restore or a render handoff.
     let mut timers = Timers { smooth: mem.f32(SMOOTH)?, sweep: mem.f32(SWEEP_START)? };
     let i = inputs(mem)?;
-    let fade = timers.fade_in(progress(&i), mem.f32(SMOOTH - 4)?);
+    let share = progress(&i);
+    // The host's progress reads the share (display only, `crate::load_progress`).
+    crate::load_progress::guest_share(share);
+    let fade = timers.fade_in(share, mem.f32(SMOOTH - 4)?);
     timers.start_sweep(fade, i.now);
     mem.set_f32(SMOOTH, timers.smooth)?;
     mem.set_f32(SWEEP_START, timers.sweep)?;
