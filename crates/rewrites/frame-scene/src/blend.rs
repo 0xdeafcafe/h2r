@@ -410,11 +410,28 @@ fn blend_affine(a: &Affine, b: &Affine, t: f32, space: Option<&Space>) -> Option
     })
 }
 
+/// `ib`'s instance in `A`'s view `va`: the `nth` of `A`'s instances with
+/// its key and model, as `ib` is the `nth` of `B`'s. One object can hold
+/// several instances: the first person's owner draws its arms and its
+/// look-down body as two models under one key, and the walk opens a new
+/// instance each time the records switch model. Without one of that model,
+/// the first of the key (a re-modelled object, which snaps).
+fn matching<'a>(a: &'a FrameScene, va: &View, ib: &Instance, nth: usize) -> Option<&'a Instance> {
+    a.instances_of(va)
+        .iter()
+        .filter(|i| i.key == ib.key && i.model == ib.model)
+        .nth(nth)
+        .or_else(|| a.instance(va, ib.key))
+}
+
 fn blend_instances(a: &FrameScene, b: &FrameScene, va: &View, vb: &View, camera: &Camera, out: &mut Blended) {
     let space = space(va, vb, camera);
     let t = out.alpha;
+    let mut seen: Vec<(crate::InstanceKey, u32)> = Vec::new();
     for ib in b.instances_of(vb) {
-        let Some(ia) = a.instance(va, ib.key) else {
+        let nth = seen.iter().filter(|&&s| s == (ib.key, ib.model)).count();
+        seen.push((ib.key, ib.model));
+        let Some(ia) = matching(a, va, ib, nth) else {
             out.counts.instances_snapped += 1;
             continue;
         };
