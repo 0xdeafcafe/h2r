@@ -2563,17 +2563,25 @@ fn solve_island(m: &mut dyn GuestMemory, args: &island_solve::Args) -> Result<()
         let words = SolveWords(&*m);
         let mut journal = sim_havok::mem::Journal::new(&words);
         let fpu = sim_havok::jacobian::Fpu { mxcsr: MXCSR_MASKS, control: X87_CONTROL };
+        // The shell is the solve's only caller, so it counts each island for `havok.islands`
+        // (`solved`, `fallbacks`); without the counts every island reads 0 there.
         match island_solve::solve(&mut journal, args, fpu) {
-            Ok(_) => journal.finish(),
+            Ok(_) => {
+                island_solve::count_solved();
+                journal.finish()
+            }
             // A named gap: the journal holds the solve's writes until `finish`, so a decline
             // leaves the guest's words untouched and the island is left unsolved this step.
-            Err(reason) => logging::gap!(
-                std::collections::BTreeMap::new(),
-                "physics.solve: the island solve declined ({}: {}): 0x31c100 has no lifted fallback, the island {:#x} is left unsolved",
-                reason.name(),
-                island_solve::take_detail(),
-                args.island
-            ),
+            Err(reason) => {
+                island_solve::count(reason);
+                logging::gap!(
+                    std::collections::BTreeMap::new(),
+                    "physics.solve: the island solve declined ({}: {}): 0x31c100 has no lifted fallback, the island {:#x} is left unsolved",
+                    reason.name(),
+                    island_solve::take_detail(),
+                    args.island
+                )
+            }
         }
     };
     for (at, word) in writes {
@@ -3190,6 +3198,27 @@ mod tests {
         let mut shell = Shell::new(BLOCK);
         (shell.step_world, shell.stage, shell.after_int) = (WORLD_OBJECT, Stage::IntegratePairs { island, input: WORLD_OBJECT + 0x800 }, Stage::Finished);
         while let Next::Call(_) = shell.advance(&mut g, 0).unwrap() {}
+    }
+
+    /// The shell is the island solve's only caller, so a decline is counted for `havok.islands`
+    /// before its named stop. The counters are process-wide and only grow, so the test asks for
+    /// growth, not a value.
+    #[test]
+    fn the_shell_counts_an_island_solve_decline_for_the_agent_api() {
+        let declined = || island_solve::fallbacks().0.iter().map(|(_, n)| n).sum::<u64>();
+        let before = declined();
+        let stopped = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let mut g = guest(WORLD_OBJECT);
+            g.map(0x0061_0000, 0x1000);
+            let island = 0x0061_0000;
+            g.put_u32(island + 0x20, WORLD_OBJECT).put_u32(island + 0x5c, 3);
+            let mut shell = Shell::new(BLOCK);
+            (shell.step_world, shell.stage, shell.after_int) = (WORLD_OBJECT, Stage::IntegratePairs { island, input: WORLD_OBJECT + 0x800 }, Stage::Finished);
+            while let Next::Call(_) = shell.advance(&mut g, 0).unwrap() {}
+        }));
+        // Tests run with gaps as panics; a release build logs the gap and carries on.
+        let _ = stopped;
+        assert!(declined() > before, "the decline was not counted");
     }
 
     /// `0x316b30`: the island's times grow by `dt`; past the first limit it falls by it and the
