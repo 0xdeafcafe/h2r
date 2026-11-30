@@ -34,6 +34,10 @@ import { deviceOf, firstDevice, prompt, type Device } from "./pageInput";
 type Item = { label: string; hint: string; disabled?: boolean; go: () => void };
 
 const REPO = "https://github.com/0xdeafcafe/h2r";
+/** The plaque's link: the tool of the trade. */
+const LAGSWITCH = "https://en.wikipedia.org/wiki/Cain_and_Abel_(software)";
+/** The poster's link. */
+const IN_THE_END = "https://en.wikipedia.org/wiki/In_the_End";
 /** A link out of the page, in a new tab. */
 const visit = (href: string) => { window.open(href, "_blank", "noopener"); };
 /** In development, `?room=title|reading|disc|boot|editor` shows the room in that phase with a stand-in disc. */
@@ -125,7 +129,8 @@ export function Home(props: { where: Accessor<Where> }) {
             else if (act === "editor") startEditor();
             else if (act === "lamp") setLampOn(!lampOn());
             else if (act === "github") visit(REPO);
-            else if (act === "readme") visit(`${REPO}#readme`);
+            else if (act === "lagswitch") visit(LAGSWITCH);
+            else if (act === "poster") visit(IN_THE_END);
           },
         }, fromTv ? "tv" : keptMenu() ? "on" : undefined);
         setQuiet(started.sound.muted);

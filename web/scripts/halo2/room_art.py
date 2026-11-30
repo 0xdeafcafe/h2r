@@ -262,7 +262,7 @@ def targets(layout, built=()):
     hulls = list(built)
     lx, _, lz = layout["lamp"]["at"]
     hulls.append(k.lathe("hit_lamp", [(0.0, 0.575), (0.086, 0.575), (0.086, 0.6), (0.045, 0.86), (0.19, 0.915), (0.13, 1.155), (0.0, 1.155)], (lx, 0, lz), mat, segs=24))
-    for name in ("github", "plaque"):
+    for name in ("github", "plaque", "poster"):
         (x, y), (w, h) = layout["art"][name]["at"], layout["art"][name]["size"]
         hulls.append(k.box("hit_" + name, (w, h, 0.024), (x, y, 0.012), mat, bevel=0.003))
     for o in hulls:

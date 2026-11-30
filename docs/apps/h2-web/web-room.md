@@ -75,7 +75,8 @@ the disc's title and the progress.
 | the PC | open the editor | nothing |
 | the lamp | switch the lamp | nothing |
 | the GitHub print | open the repository | nothing |
-| the plaque | open the README | nothing |
+| the plaque | open Cain and Abel on Wikipedia ("learn from the masters") | nothing |
+| the poster | open "In the End" on Wikipedia ("in the eeeeeend") | nothing |
 
 `actFor` holds that table. `room.ts` raycasts the pointer against the
 console's parts, the case, the screen and the room's click targets, and
@@ -229,10 +230,12 @@ in `roomLayout.json` (`art`), and bakes them into the `art` atlas.
 | Piece | Drawn from | A click opens |
 |---|---|---|
 | A black-framed print of the GitHub mark, black on white | the mark's outline in `MARK`, filled and rasterised by the script | `https://github.com/0xdeafcafe/h2r` |
-| A whitewashed plaque of three boards, in script: "Live · Laugh · Langswitch" over "slide your own disc in, we'll do the rest" (`PLAQUE`) | Great Vibes (`web/scripts/halo2/fonts/`, SIL Open Font License 1.1), set by Blender and rasterised into the plaque's picture | the repository's README |
+| A whitewashed plaque of three boards, in script: "Live · Laugh · Langswitch" over "slide your own disc in, we'll do the rest" (`PLAQUE`) | Great Vibes (`web/scripts/halo2/fonts/`, SIL Open Font License 1.1), set by Blender and rasterised into the plaque's picture | `https://en.wikipedia.org/wiki/Cain_and_Abel_(software)` |
 
 Both are pictures on a flat sheet, so no glyph outline ships in the room's
-mesh. GitHub's logo guidelines permit the mark as a link to GitHub.
+mesh. The poster left of the TV is a link too: `room_art.py` gives it a
+click target from `art.poster`, and `room.ts` builds the same box when the
+room was baked without one. GitHub's logo guidelines permit the mark as a link to GitHub.
 
 The room's click targets are five hulls named `hit_tv`, `hit_pc`,
 `hit_lamp`, `hit_github` and `hit_plaque`, exported with the room and never

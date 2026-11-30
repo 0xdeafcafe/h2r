@@ -353,10 +353,11 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
 
     // The room: each baked material by its finish; the tube and the TV's lamp are ours.
     const made = new Map<THREE.Material, THREE.Material>();
+    const found = new Set<string>();
     room.scene.traverse((o) => {
       if (!(o instanceof THREE.Mesh)) return;
       disposables.push(o.geometry);
-      if (o.name.startsWith("hit_")) { adoptHit(o); return; }
+      if (o.name.startsWith("hit_")) { found.add(o.name); adoptHit(o); return; }
       const from = o.material as THREE.MeshStandardMaterial;
       if (o.name === "screen" || from.name === "screen") {
         tube = createTube(dashboard.texture, around, layout.screen.gain, layout.lightmap.range, still);
@@ -436,6 +437,17 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
     centres.console = vec(layout.xbox.at).add(new THREE.Vector3(0, 0.05, 0.04));
     centres.tray = centres.eject = centres.console;
     centres.power = centres.jewel = centres.console;
+    // A room baked before the poster was a link has no hull for it: one from the layout.
+    if (!found.has("hit_poster")) {
+      const { at: [x, y], size: [w, h] } = layout.art.poster;
+      const hull = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.024), new THREE.MeshBasicMaterial());
+      hull.name = "hit_poster";
+      hull.position.set(x!, y!, 0.012);
+      hull.updateMatrixWorld();
+      scene.add(hull);
+      disposables.push(hull.geometry);
+      adoptHit(hull);
+    }
     gatherShapes();
     dimRoom = roomDimmer(scene, scene, lamp);
 
