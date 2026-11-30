@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { discImage, functionImports, liftedGameRequested, outcomeName, parseStep, runnable, ticksText } from "../src/liftedRun";
+import { discImage, functionImports, menuSceneRequested, outcomeName, parseStep, runnable, ticksText } from "../src/liftedRun";
 import type { DiscReport, MapReport } from "../src/report";
 
 const map = (name: string): MapReport => ({ path: `/maps/${name}`, bytes: 1, name, kind: "", scenario: "", tags: 1, groups: [] });
@@ -27,11 +27,11 @@ test("the outcome codes are the runtime's", () => {
   expect(ticksText(16_666_670)).toBe("1.67 s");
 });
 
-test("?boot=lifted asks for the lifted game", () => {
-  expect(liftedGameRequested("?boot=lifted")).toBe(true);
-  expect(liftedGameRequested("?x=1&boot=lifted")).toBe(true);
-  expect(liftedGameRequested("")).toBe(false);
-  expect(liftedGameRequested("?boot=load")).toBe(false);
+test("Play boots the lifted game; ?boot=scene asks for the menu's scene instead", () => {
+  expect(menuSceneRequested("?boot=scene")).toBe(true);
+  expect(menuSceneRequested("?x=1&boot=scene")).toBe(true);
+  expect(menuSceneRequested("")).toBe(false);
+  expect(menuSceneRequested("?boot=lifted")).toBe(false);
 });
 
 test("only a disc image boots", () => {

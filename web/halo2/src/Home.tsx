@@ -14,7 +14,7 @@ import { open, type Opened, type Progress } from "./disc";
 import { canBoot, check } from "./report";
 import { Loading } from "./Loading";
 import { LiftedGame } from "./LiftedGame";
-import { liftedGameRequested } from "./liftedRun";
+import { menuSceneRequested } from "./liftedRun";
 import { MenuScene } from "./MenuScene";
 import { Report } from "./DiscReport";
 import { canRemember, forget, last, discardLegacyScore, pickFolder, pickIso, reopen, type Remembered } from "./remember";
@@ -145,7 +145,7 @@ export function Home() {
     const o = opened();
     if (!o) return before();
     return [
-      { label: "Play", row: DISC_ROWS.play, tip: "play Halo 2", hint: canBoot(o.report) ? "Load the game from your disc" : "This disc can't boot yet (see below)", disabled: !canBoot(o.report), go: () => (liftedGameRequested(location.search) ? setLifted(true) : setLoading(true)) },
+      { label: "Play", row: DISC_ROWS.play, tip: "play Halo 2", hint: canBoot(o.report) ? "Load the game from your disc" : "This disc can't boot yet (see below)", disabled: !canBoot(o.report), go: () => (menuSceneRequested(location.search) ? setLoading(true) : setLifted(true)) },
       { label: "Browse tags", row: DISC_ROWS.tags, tip: "browse the disc's tags", hint: `${o.report.maps.length} maps on this disc`, go: () => setReport(true) },
       { label: "h2 live", row: DISC_ROWS.live, tip: "visit h2 live", hint: "Games, players and maps at live.forbes.red", go: () => { location.href = "https://live.forbes.red/"; } },
       { label: "Open another disc", row: DISC_ROWS.another, tip: "open another disc", hint: "Pick a different image or folder", go: eject },

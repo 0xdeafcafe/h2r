@@ -9,9 +9,10 @@ import type { Opened } from "./disc";
 export const RUNTIME_MODULE = "game/web_runtime.wasm";
 export const LIFTER_MODULE = "game/lift_web.wasm";
 
-/** `?boot=lifted` on the page's address: Play boots the lifted game instead of the boot load. */
-export function liftedGameRequested(search: string): boolean {
-  return new URLSearchParams(search).get("boot") === "lifted";
+/** `?boot=scene` on the page's address: Play runs the boot load and the main menu's scene
+ * (MenuScene.tsx) instead of the lifted game. */
+export function menuSceneRequested(search: string): boolean {
+  return new URLSearchParams(search).get("boot") === "scene";
 }
 
 /** The page to the worker. `liftCache: false` lifts even when this browser kept the module (liftCache.ts).

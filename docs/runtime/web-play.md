@@ -14,9 +14,9 @@ visitor’s machine. The room behind the menu loads its own files from `web/halo
 |---|---|---|
 | Home | `web/halo2/src/Home.tsx` | Press Start, Enter, Space or A to open the menu, or drop a disc directly on the title screen. Open or resume a remembered disc, or open the Editor. After opening a disc: Play, browse tags, toggle the music, open live.forbes.red or open another disc; the tray or its eject button forgets the disc. The menu is the dashboard on the room's TV ([web-room.md](web-room.md)). Problems appear below the menu. |
 | Report, over Home | `web/halo2/src/DiscReport.tsx` | Disc check results, the XBE's certificate, sections and XDK libraries, each map, and a tag browser |
-| Loading, over Home | `web/halo2/src/Loading.tsx`, `loading.css` | The boot load: each stage with its count and what it read last, then the summary of what loaded |
+| Loading, over Home | `web/halo2/src/Loading.tsx`, `loading.css` | Play with `?boot=scene` on the address: the boot load, each stage with its count and what it read last, then the summary of what loaded |
 | The main menu's scene, over the page | `web/halo2/src/MenuScene.tsx`, `menuScene.css` | Once the boot load finishes: the main menu's BSP from the disc, drawn on WebGPU with a slow orbit; Esc returns ([web-scene.md](web-scene.md)) |
-| The lifted game, over Home | `web/halo2/src/LiftedGame.tsx`, `liftedGame.css` | Play with `?boot=lifted` on the address, for a disc image: the visitor's `default.xbe` lifted in the tab and stepped on the web runtime, with the worker's log and how far the boot got; nothing is drawn ([web-runtime.md](web-runtime.md), "In the page") |
+| The lifted game, over Home | `web/halo2/src/LiftedGame.tsx`, `liftedGame.css` | Play, for a disc image: the visitor's `default.xbe` lifted in the tab and stepped on the web runtime, with the worker's log and how far the boot got; nothing is drawn ([web-runtime.md](web-runtime.md), "In the page") |
 
 ## The room
 
