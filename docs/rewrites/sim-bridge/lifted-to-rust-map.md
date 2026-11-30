@@ -6,6 +6,8 @@ Switch: none.
 
 Measured at: `6ec925a2e`, on the fast-tier module built 2026-11-29 and the clang tier's C shards built 2026-11-28 ("Evidence").
 
+What runs on top of retail today, by group and seam: [overlay.md](../overlay.md).
+
 ```text
  lifted: 18,607 functions, 4,041 KB of guest code      left out of the lift: 193 ranges, 50 KB (1.2%)
 
