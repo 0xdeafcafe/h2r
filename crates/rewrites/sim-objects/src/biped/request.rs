@@ -11,8 +11,8 @@ use guest_layout::{Off, points};
 
 /// Body `+13c`: the object's actor, none when it has none.
 pub const ACTOR: Off<u32> = Off::new(0x13c);
-/// The pointer `[4e8c24]` to the actors' data (a datum array: `+44` the
-/// first record, `0x21c` bytes each).
+/// The pointer `[4e8c24]` to the actors' datum array: its `+44` holds the
+/// pointer to the first record, `0x21c` bytes each.
 pub const ACTORS: u32 = 0x004e_8c24;
 /// An actor's `+28` half-word: the index of its request log, all ones when
 /// it has none.
@@ -46,8 +46,9 @@ pub async fn request<H: BipedHost>(host: &mut H, object: u32, request: [u32; 8])
 /// `1e77c0 (actor: eax, kind, answer: stack)`: when the actor has a log
 /// (its half-word `+28` is not all ones), `1e6980` records the request there.
 pub fn log_request(host: &mut impl BipedHost, actor: u32, kind: u32, answer: u8) {
-    let actors = host.read32(ACTORS);
-    let record = actors.wrapping_add(0x44).wrapping_add((actor & 0xffff).wrapping_mul(0x21c));
+    // `1e77c0`: `mov ecx, [4e8c24]; mov edx, [ecx+44h]`, the data pointer.
+    let records = host.read32(host.read32(ACTORS).wrapping_add(guest_layout::datum::layout::DATA));
+    let record = records.wrapping_add((actor & 0xffff).wrapping_mul(0x21c));
     let index = host.read16(record.wrapping_add(ACTOR_LOG));
     if index == 0xffff {
         return;
@@ -80,7 +81,8 @@ mod tests {
     /// An actor `3` with the log index `2`, the logs at `0x9000`.
     fn world(f: &mut Fake, o: u32) {
         f.put(ACTORS, 0x8000);
-        f.put(0x8000 + 0x44 + 3 * 0x21c + ACTOR_LOG, 2);
+        f.put(0x8000 + 0x44, 0x8100);
+        f.put(0x8100 + 3 * 0x21c + ACTOR_LOG, 2);
         f.put(LOGS, 0x9000);
         f.put(points::GAME_TIME.base, 0xa000);
         f.put(0xa000 + 8, 77);
@@ -115,7 +117,7 @@ mod tests {
         block_on(request(&mut f, o, [5, 0, 0, 0, 0, 0, 0, 0]));
         assert_eq!(f.read32(0x9000 + 2 * 0x1b0 + LOG_ENTRIES), 0);
         set_core(&mut f, o, ACTOR, 3);
-        f.put(0x8000 + 0x44 + 3 * 0x21c + ACTOR_LOG, 0xffff);
+        f.put(0x8100 + 3 * 0x21c + ACTOR_LOG, 0xffff);
         block_on(request(&mut f, o, [5, 0, 0, 0, 0, 0, 0, 0]));
         assert_eq!(f.read32(0x9000 + 2 * 0x1b0 + LOG_ENTRIES), 0);
     }

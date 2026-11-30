@@ -818,10 +818,46 @@ mod biped {
     }
 
     pub(super) fn notice_answers(seed: u64) -> impl Fn(usize, &Raw, &mut dyn Ram) -> u32 {
-        move |n, s, _| match s.target {
-            0x1cd070 | 0x1cc0a0 => mix(seed, n, s.target) & 3,
-            _ => 0,
+        move |n, s, ram| {
+            if pose_answer(seed, n, s, ram) {
+                return 0;
+            }
+            match s.target {
+                0x1cd070 | 0x1cc0a0 => mix(seed, n, s.target) & 3,
+                _ => 0,
+            }
         }
+    }
+
+    /// The pose unwake `bfa40` is typed (`sim_objects::biped::local_pose`)
+    /// and runs as the lifted body on the other side, with its leaves
+    /// `b8bd0`, `141f60` and `142360`; what both call are its frame
+    /// callees: the root frame `bdc40` (out: the fifth argument), the
+    /// inverse `141590` (in `ecx`, out `eax`) and the composition `142a60`
+    /// (in `ecx` and `edx`, out the argument). Their frames are each side's
+    /// own: the pointers are not compared, the matrices behind them are.
+    pub(super) fn pose_callees() -> [Callee; 3] {
+        [
+            Callee { target: 0xbdc40, args: 5, regs: &[EAX, ECX, BL], masks: &[(4, 0)], reads: &[] },
+            Callee { target: 0x141590, args: 0, regs: &[], masks: &[], reads: &[(Src::Reg(ECX), 13)] },
+            Callee { target: 0x142a60, args: 1, regs: &[], masks: &[(0, 0)], reads: &[(Src::Reg(ECX), 13), (Src::Reg(EDX), 13)] },
+        ]
+    }
+
+    /// A frame callee's out matrix, the same on both sides; false for any
+    /// other callee.
+    pub(super) fn pose_answer(seed: u64, n: usize, s: &Raw, ram: &mut dyn Ram) -> bool {
+        let out = match s.target {
+            0xbdc40 => s.args[4],
+            0x141590 => s.regs[EAX],
+            0x142a60 => s.args[0],
+            _ => return false,
+        };
+        let mut r = Rng(u64::from(mix(seed, n, s.target)) | 1);
+        for i in 0..13 {
+            ram.put(out + 4 * i, r.float());
+        }
+        true
     }
 
     /// The state systems: the action request `e68c0`, the timer update
@@ -891,11 +927,13 @@ mod biped {
                     put(&mut mem, DESCRIPTORS + 16 * k, HANDLER);
                 }
                 put(&mut mem, 0x004e_8c24, ACTORS);
+                // The datum array's `+44`: the pointer to its first record.
+                put(&mut mem, ACTORS + 0x44, ACTORS + 0x100);
                 put(&mut mem, 0x0051_e9c0, LOGS);
                 put(&mut mem, guest_layout::points::GAME_TIME.base, TIME);
                 put(&mut mem, TIME + 8, r.next());
                 for (actor, index) in [(0u32, 0u16), (1, 0xffff), (2, 0xfffe)] {
-                    put8(&mut mem, ACTORS + 0x44 + actor * 0x21c + 0x28, &index.to_le_bytes());
+                    put8(&mut mem, ACTORS + 0x100 + actor * 0x21c + 0x28, &index.to_le_bytes());
                 }
                 for w in 0..(4 * 0x1b0 / 4u32) {
                     let any = r.next();
@@ -913,7 +951,8 @@ mod biped {
             let Some(ram) = image_ram() else { return };
             let f = |cx: entry::Cx| -> EntryFuture { Box::pin(typed::timer_update(cx)) };
             let [start, reset, busy, rate, update] = notice_callees();
-            let callees = [callee(0x1e54d0, 1, &[EDI]), callee(0xbfa40, 1, &[EAX]), start, reset, busy, rate, update];
+            let [root, inverse, compose] = pose_callees();
+            let callees = [callee(0x1e54d0, 1, &[EDI]), root, inverse, compose, start, reset, busy, rate, update];
             for seed in 1..=400u64 {
                 let mut r = Rng(seed * 0x9e37_79b9 + 1);
                 let mut mem = ram.clone();
@@ -959,7 +998,10 @@ mod biped {
         fn the_fall_update_matches_lifted() {
             let Some(ram) = image_ram() else { return };
             let f = |cx: entry::Cx| -> EntryFuture { Box::pin(typed::fall_update(cx)) };
-            let callees = [callee(0xba1d0, 1, &[EAX]), callee(0xe4d90, 3, &[EDX])];
+            // The fall impact `e4d90` is typed (`sim_objects::biped::impact`)
+            // and runs as the lifted body on the other side; the body's state
+            // byte (`+3dc`) is not 1 here, so it calls nothing.
+            let callees = [callee(0xba1d0, 1, &[EAX])];
             for seed in 1..=400u64 {
                 let mut r = Rng(seed * 0x9e37_79b9 + 1);
                 let mut mem = ram.clone();
@@ -975,7 +1017,9 @@ mod biped {
         fn the_animation_state_matches_lifted() {
             let Some(ram) = image_ram() else { return };
             let f = |cx: entry::Cx| -> EntryFuture { Box::pin(typed::animation_state(cx)) };
-            let callees = [callee(0xe4d90, 3, &[EDX])];
+            // The fall impact `e4d90` runs typed and lifted, as in the fall
+            // update: no callee is left.
+            let callees: [Callee; 0] = [];
             let names = [ram.read_u32(0xe4c9a).unwrap(), ram.read_u32(0xe4ca2).unwrap()];
             for seed in 1..=600u64 {
                 let mut r = Rng(seed * 0x9e37_79b9 + 1);
@@ -1145,7 +1189,6 @@ mod biped {
             vec![
                 // The timer update.
                 c(0x1e54d0, 1, &[EDI], &[], &[]),
-                c(0xbfa40, 1, &[EAX], &[], &[]),
                 c(0x1cd070, 5, &[EAX, ECX], &[], &[]),
                 c(0x113740, 0, &[EAX], &[], &[]),
                 c(0x1cc0a0, 0, &[ESI], &[], &[]),
@@ -1155,7 +1198,7 @@ mod biped {
                 // Every action descriptor names this handler (`dress`).
                 c(0x001c_9500, 2, &[], &[(1, 0)], &[(Src::Arg(1), 8)]),
                 c(0xba1d0, 1, &[EAX], &[], &[]),
-                c(0xe4d90, 3, &[EDX], &[], &[]),
+                // The fall impact `e4d90` runs typed and lifted (no callee).
                 // The look update.
                 // `b8d30` overwrites `eax` and `esi` before reading them,
                 // and at its second call the lifted `eax` is the first
@@ -1180,12 +1223,18 @@ mod biped {
                 c(0x111650, 2, &[], &[(1, 0)], &[(Src::Arg(1), 3)]),
                 c(0xbba20, 0, &[EAX], &[], &[]),
             ]
+            .into_iter()
+            .chain(pose_callees())
+            .collect()
         }
 
         fn answer(seed: u64) -> impl Fn(usize, &Raw, &mut dyn Ram) -> u32 {
             let marker = points::SIM_MARKER_TRANSFORMS.base;
             let clamp = points::UNIT_CLAMP_DIRECTION.base;
             move |n, s, ram| {
+                if pose_answer(seed, n, s, ram) {
+                    return 0;
+                }
                 let mut r = Rng(u64::from(mix(seed, n, s.target)) | 1);
                 match s.target {
                     0xba1d0 => {
@@ -1289,8 +1338,10 @@ mod biped {
                 put(mem, 0x0063_2000 + 16 * k, 0x001c_9500);
             }
             put(mem, 0x004e_8c24, 0x0063_0800);
+            // The datum array's `+44`: the pointer to its first record.
+            put(mem, 0x0063_0800 + 0x44, 0x0063_0a00 - 7 * 0x21c);
             put(mem, 0x0051_e9c0, 0x0063_3000);
-            put8(mem, 0x0063_0800 + 0x44 + 7 * 0x21c + 0x28, &(r.pick(&[0, 1, 0xffff, 0xfffe]) as u16).to_le_bytes());
+            put8(mem, 0x0063_0a00 + 0x28, &(r.pick(&[0, 1, 0xffff, 0xfffe]) as u16).to_le_bytes());
             for w in 0..0x200u32 {
                 let any = r.next();
                 put(mem, 0x0063_3000 - 0x400 + 4 * w, r.pick(&[0, 3, 0xffff_fff0, any]));
