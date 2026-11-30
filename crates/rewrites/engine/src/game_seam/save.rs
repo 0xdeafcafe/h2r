@@ -11,7 +11,8 @@
 //! `[[0x51ebf8]]`), and [`env`] is what the row reads from the clock, the
 //! constants and the guest's flags. The seams of the row's body are the
 //! other subsystems' work, its callees ([`super::rows`]): the AI's
-//! `0x1ca2d0` and eight subsystems' safety queries, each told `0x4701fc`,
+//! `0x1ca2d0` and four of eight subsystems' safety queries (`queries`
+//! answers the other four over the objects and players), each told `0x4701fc`,
 //! which they write; and the save module (`0x12b790`, retail's checkpoint,
 //! until the hash and save cutover). The shield top-up of every player's
 //! unit (`0x2262d0`) is [`top_up`], a write into the players' and objects'

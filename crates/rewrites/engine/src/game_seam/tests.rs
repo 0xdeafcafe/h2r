@@ -447,12 +447,15 @@ fn three_safe_checks_save_and_stamp() {
     let mut g = policy_guest(1);
     g.put_u16(save::SAFE, 2);
     let r = policy_run(g, safe_answers);
+    // The objects', projectiles', units' and second players' queries
+    // (0, 1, 3 and 5) are Rust: over a world with no objects or players
+    // they find nothing, and make no call.
     let mut want = vec![save::AI_BLOCKER];
-    want.extend(save::QUERIES);
+    want.extend([2, 4, 6, 7].map(|n| save::QUERIES[n]));
     want.push(save::SAVE);
     assert_eq!(targets(&r), want);
-    assert_eq!(r.calls[3].args, Vec::<u32>::new(), "the effects query takes nothing");
-    assert_eq!(r.calls[1].args, [save::BLOCKER]);
+    assert_eq!(r.calls[1].args, Vec::<u32>::new(), "the effects query takes nothing");
+    assert_eq!(r.calls[2].args, [save::BLOCKER]);
     let g = &r.guest;
     assert_eq!((g.u32(save::KIND).unwrap(), g.u32(save::WAIT).unwrap(), g.u32(0x0064_3000).unwrap()), (0, 15, 1000));
 }
@@ -461,8 +464,8 @@ fn three_safe_checks_save_and_stamp() {
 fn an_unsafe_check_resets_the_run_and_waits() {
     let mut g = policy_guest(1);
     g.put_u16(save::SAFE, 2);
-    let r = policy_run(g, |t| if t == save::AI_BLOCKER { u32::MAX } else { u32::from(t == save::QUERIES[1]) });
-    assert_eq!(targets(&r), [save::AI_BLOCKER, save::QUERIES[0], save::QUERIES[1]]);
+    let r = policy_run(g, |t| if t == save::AI_BLOCKER { u32::MAX } else { u32::from(t == save::QUERIES[4]) });
+    assert_eq!(targets(&r), [save::AI_BLOCKER, save::QUERIES[2], save::QUERIES[4]]);
     assert_eq!(
         (r.guest.u16(save::SAFE).unwrap(), r.guest.u32(save::WAIT).unwrap(), r.guest.u32(save::KIND).unwrap()),
         (0, 15, 1)

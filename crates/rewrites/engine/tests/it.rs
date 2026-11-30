@@ -101,6 +101,8 @@ mod sim_havok_halo_effects_differential;
 mod sim_havok_halo_hold_differential;
 #[path = "sim_havok_halo_pool_differential.rs"]
 mod sim_havok_halo_pool_differential;
+#[path = "safe_queries_differential.rs"]
+mod safe_queries_differential;
 #[path = "sim_lightmap_differential.rs"]
 mod sim_lightmap_differential;
 #[path = "sim_native_differential.rs"]
