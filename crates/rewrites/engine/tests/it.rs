@@ -23,6 +23,8 @@ mod first_person_leaves_differential;
 mod glow_differential;
 #[path = "layer_differential.rs"]
 mod layer_differential;
+#[path = "player_leave_differential.rs"]
+mod player_leave_differential;
 #[path = "player_set_differential.rs"]
 mod player_set_differential;
 #[path = "lifecycle_differential.rs"]
