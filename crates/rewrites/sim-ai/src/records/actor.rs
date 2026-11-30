@@ -131,8 +131,19 @@ guest_layout::record! {
         o31c @ 0x31c: i16,
         /// Ticks `1e2570` adds when it notes a player.
         o31e @ 0x31e: i16,
+        /// A float `267700` takes from `267370`'s number for the prop's actor or object.
+        o2cc @ 0x2cc: f32,
+        /// A word `266640` counts up while the player it picked faces the actor, and takes two from while it still does.
+        o320 @ 0x320: i16,
+        /// `266640`'s tallies over the actor's prop references (cleared with `+0x328` and `+0x32c` each pass).
+        o324 @ 0x324: u8,
+        o325 @ 0x325: u8,
+        o326 @ 0x326: u8,
+        o327 @ 0x327: u8,
         o32c @ 0x32c: u32,
         o338 @ 0x338: u32,
+        /// Cleared by `266640` before it runs `2662f0`.
+        o340 @ 0x340: u8,
         o344 @ 0x344: u32,
         /// A byte `265d30` tests for the target's bonus.
         o354 @ 0x354: u8,
