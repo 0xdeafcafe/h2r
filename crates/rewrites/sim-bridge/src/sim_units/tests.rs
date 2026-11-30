@@ -877,7 +877,7 @@ fn the_typed_movement_matches_c60c0() {
 
 /// What the lifted aim update runs inline: its three callees (`c7300`
 /// calls itself), the normalise, and the CRT's `acos` with its helpers.
-const AIM_CALLEES: [u32; 8] = [0xc7300, 0xc75d0, 0xc7750, 0x30bf0, 0x322bd8, 0x322bf5, 0x32800c, 0x32802f];
+const AIM_CALLEES: [u32; 9] = [0xc7300, 0xc75d0, 0xc7750, 0x30bf0, 0x322bd8, 0x322bf5, 0x32800c, 0x32802f, 0x327fb0];
 
 /// The aim update's inputs: a block in the pool's free page.
 const AIM_AT: u32 = 0x0060_4000;
