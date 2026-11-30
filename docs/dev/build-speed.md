@@ -262,6 +262,16 @@ reports (kache, 24 hours to 2026-11-20):
 
 ### 1. Cache hits across worktrees
 
+**Setting kache up.** kache is
+[kunobi-ninja/kache](https://github.com/kunobi-ninja/kache): download the
+release for the machine, put `kache` on `PATH` (`~/.cargo/bin`), then run
+`kache init --yes`. That writes `rustc-wrapper = "kache"` into
+`~/.cargo/config.toml` and installs its daemon as a login service. The
+store's cap is `kache config set cache.local_max_size 30GiB`. `kache doctor`
+checks the setup and `kache stats` shows the hit rate. Without it, every
+worktree compiles everything into its own target directory and keeps
+rustc's incremental state, about 10 GB a worktree.
+
 **The checkout's path is not what misses.** Cargo's artifact names do
 not carry it: the shared target directory has one path hash for `boot`
 across every checkout built into it. The cache does serve one worktree
