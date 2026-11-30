@@ -406,9 +406,12 @@ impl membership::Seams for SetSeams<'_, '_, '_> {
 /// The callees below the player's leaving ([`leaving::Seams`]). The objects
 /// are the world's store; the entity update, the user view, the peer list
 /// and Juggernaut's slot are Rust over guest memory, as are the target walk,
-/// the engine hook and the event post's announcements. The unit release, the
-/// quit announcement's HUD text, the event flush, and the engines' slots
-/// other than Juggernaut's and the empty `72c70` are not ported: each is a named gap that logs once and is skipped (no lifted
+/// the engine hook, the event post's announcements and the unit release
+/// `cbf60` (with `10ccc0` and the seat walk `cc810` over the objects store,
+/// the tag definitions and the engine's globals). The release's seat-claim
+/// notice `1bbdf0`, the quit announcement's HUD text, the event flush, and
+/// the engines' slots other than Juggernaut's and the empty `72c70` are not
+/// ported: each is a named gap that logs once and is skipped (no lifted
 /// fallback).
 impl leaving::Seams for SetSeams<'_, '_, '_> {
     fn tick(&mut self) -> Result<u32, EntryError> {
@@ -440,9 +443,17 @@ impl leaving::Seams for SetSeams<'_, '_, '_> {
         Ok(self.c.write(|m| leaves::entity_queue(m, entity, flags))?)
     }
 
-    fn release_unit(&mut self, unit: u32, _flag: u32) -> Result<(), EntryError> {
-        logging::gap!((), "players.leave: the unit release 0xcbf60({unit:#x}) is not ported; no lifted fallback; skipped");
-        Ok(())
+    fn release_unit(&mut self, unit: u32, flag: u32) -> Result<(), EntryError> {
+        let world = self.a.write(S::Objects);
+        let mut objects = lock_objects(&world.get::<ObjectStore>().0);
+        // `cbf60`, with `10ccc0` and the seat walk `cc810`, over the objects
+        // store and the guest's tags and engine globals.
+        Ok(self.c.write(|m| {
+            leaving::release_unit(&mut objects, m, unit, flag, &mut |unit, old| {
+                logging::gap!((), "players.leave: the seat-claim notice 0x1bbdf0({unit:#x}, {old:#x}) below the unit release 0xcbf60 is not ported; no lifted fallback; skipped");
+                Ok(())
+            })
+        })?)
     }
 
     fn user_released(&mut self, user: i32) -> Result<(), EntryError> {
