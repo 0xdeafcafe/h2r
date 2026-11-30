@@ -76,5 +76,7 @@ h2 graph build disc/halo2.iso          # needs scripts/setup-xbsymboldb.sh for l
 h2 graph islands --limit 30
 python3 -I scripts/islands-treemap.py ~/Library/Caches/h2recomp/graph/h2.db \
   docs/images/engine/islands-retail-and-now.svg islands.html islands-table.md
+# the zoomable page: retail/now toggle, search, tooltips, named regions (template scripts/islands-treemap.html)
+python3 -I scripts/islands-treemap.py ~/Library/Caches/h2recomp/graph/h2.db --html islands-v2.html [--ledger FILE]
 h2 agent profile.entries '{"ranges":[["0x337000","0x389000"]]}'   # on a running game
 ```

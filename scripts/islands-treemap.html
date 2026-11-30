@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Halo 2 code islands</title>
+<!-- Template for `scripts/islands-treemap.py <graph db> --html OUT`; the script fills in DATA. -->
+<style>
+:root{color-scheme:light;--surface:#fff;--panel:#f4f4f2;--line:#dcdcd8;--ink:#191919;--ink2:#666;
+  --original:#b8b8b8;--rust:#257de0;--pruned:#f47230;--retail:#b8b8b8;--accent:#191919}
+@media (prefers-color-scheme:dark){:root:where(:not([data-theme=light])){color-scheme:dark;--surface:#191919;--panel:#232323;--line:#3a3a3a;--ink:#efefef;--ink2:#9c9c9c;
+  --original:#7a7a7a;--rust:#338ced;--pruned:#e76624;--retail:#7a7a7a;--accent:#efefef}}
+:root[data-theme=dark]{color-scheme:dark;--surface:#191919;--panel:#232323;--line:#3a3a3a;--ink:#efefef;--ink2:#9c9c9c;
+  --original:#7a7a7a;--rust:#338ced;--pruned:#e76624;--retail:#7a7a7a;--accent:#efefef}
+*{box-sizing:border-box}
+body{margin:0;background:var(--surface);color:var(--ink);font:13px/1.4 system-ui,sans-serif;display:flex;flex-direction:column;height:100vh}
+header{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;padding:10px 16px;border-bottom:1px solid var(--line)}
+h1{font-size:15px;margin:0 8px 0 0;font-weight:650}
+button,input{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:5px 10px}
+button{cursor:pointer} button:hover{border-color:var(--ink2)} button:focus-visible,input:focus-visible,.chip:focus-visible{outline:2px solid var(--rust);outline-offset:1px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.seg button{border:0;border-radius:0;background:transparent} .seg button[aria-pressed=true]{background:var(--ink);color:var(--surface)}
+#search{width:240px} .sw{position:relative}
+#results{position:absolute;top:100%;left:0;z-index:20;width:420px;max-height:300px;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:6px;margin-top:2px;display:none}
+#results div{padding:5px 10px;cursor:pointer;display:flex;justify-content:space-between;gap:10px} #results div:hover,#results div.on{background:var(--line)}
+#results small{color:var(--ink2);white-space:nowrap}
+.strip{display:flex;flex-wrap:wrap;align-items:center;gap:8px 20px;padding:8px 16px;border-bottom:1px solid var(--line)}
+.stat{display:flex;gap:6px;align-items:baseline} .stat b{font-size:18px;font-weight:650;font-variant-numeric:tabular-nums} .stat span{color:var(--ink2)}
+.key{width:10px;height:10px;border-radius:2px;display:inline-block;align-self:center}
+#bar{flex:1 1 280px;min-width:240px;height:14px;display:flex;gap:2px}
+#bar i{display:block;height:100%;border-radius:2px;transition:flex-grow .7s ease,background-color .7s ease}
+.crumbs{padding:8px 16px 0;display:flex;gap:6px;align-items:center;min-height:34px;flex-wrap:wrap}
+.crumbs a{color:var(--ink);cursor:pointer;text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:3px} .crumbs a:hover{text-decoration-color:var(--ink)}
+.crumbs span.sep{color:var(--ink2)} .crumbs .cur{font-weight:600}
+.chips{display:flex;gap:6px;flex-wrap:wrap;padding:6px 16px 0;align-items:center} .chips .l{color:var(--ink2)}
+.chip{border:1px dashed var(--ink2);border-radius:99px;padding:2px 10px;cursor:pointer;background:transparent;font-size:12px}
+.chip:hover{border-style:solid;border-color:var(--ink)} .chip[disabled]{opacity:.4;cursor:default}
+main{flex:1;min-height:0;margin:8px 16px 10px;position:relative}
+svg{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:manipulation}
+svg .t{transition:fill .7s ease;cursor:pointer;stroke:var(--surface);stroke-width:.6}
+svg .t:hover{stroke:var(--ink);stroke-width:1.5}
+svg .bg{fill:var(--panel);stroke:var(--surface);stroke-width:2;cursor:pointer}
+svg .bg:hover{stroke:var(--ink2)}
+svg .call{fill:none;stroke:var(--ink);stroke-width:1.6;stroke-dasharray:5 3;pointer-events:none}
+svg .hit{fill:none;stroke:var(--ink);stroke-width:2.5;pointer-events:none}
+svg text{font:11px system-ui,sans-serif;fill:var(--ink);paint-order:stroke;stroke:var(--surface);stroke-width:3px;stroke-linejoin:round;pointer-events:none}
+svg text.sys{font-weight:600} svg text.cal{font-weight:700}
+#g{opacity:1;transition:opacity .22s ease} #g.out{opacity:0}
+#tip{position:fixed;z-index:30;pointer-events:none;background:var(--panel);border:1px solid var(--ink2);border-radius:8px;padding:8px 10px;max-width:340px;display:none;box-shadow:0 4px 18px #0003}
+#tip .v{font-size:15px;font-weight:650;font-variant-numeric:tabular-nums} #tip .s{color:var(--ink2)} #tip .row{display:flex;gap:8px;align-items:center}
+#tip .k{width:14px;height:3px;border-radius:2px;display:inline-block}
+.note{padding:0 16px 8px;color:var(--ink2);font-size:12px}
+#table{display:none;position:absolute;inset:0;padding:8px 0;overflow:auto}
+table{border-collapse:collapse;font-variant-numeric:tabular-nums} th,td{padding:3px 12px;text-align:right;border-bottom:1px solid var(--line)} th:first-child,td:first-child{text-align:left}
+</style>
+</head>
+<body data-palette="#257de0,#f47230,#b8b8b8">
+<header>
+  <h1>Halo 2 code islands</h1>
+  <div class="seg" role="group" aria-label="Era"><button id="b-retail" aria-pressed="false">Retail</button><button id="b-now" aria-pressed="true">Now</button></div>
+  <div class="sw"><input id="search" type="search" placeholder="Search address or name (0x17ee20, havok)" aria-label="Search functions"><div id="results" role="listbox"></div></div>
+  <div class="seg" role="group" aria-label="View"><button id="b-map" aria-pressed="true">Map</button><button id="b-tab" aria-pressed="false">Table</button></div>
+  <button id="b-theme" aria-label="Toggle dark and light">Dark / light</button>
+</header>
+<div class="strip" id="strip">
+  <div class="stat"><i class="key" style="background:var(--rust)"></i><b id="s-rust">0</b><span>KB Rust</span></div>
+  <div class="stat"><i class="key" style="background:var(--pruned)"></i><b id="s-pruned">0</b><span>KB pruned</span></div>
+  <div class="stat"><i class="key" style="background:var(--original)"></i><b id="s-orig">0</b><span>KB original</span></div>
+  <div id="bar" role="img" aria-label="Share of Rust, pruned and original code"><i id="p-rust"></i><i id="p-pruned"></i><i id="p-orig"></i></div>
+  <div class="stat"><span id="s-scope"></span></div>
+</div>
+<div class="crumbs" id="crumbs"></div>
+<div class="chips" id="chips"></div>
+<main id="main"><svg id="svg" role="img" aria-label="Treemap of Halo 2 code: systems, islands, functions"><g id="g"></g></svg><div id="table"></div></main>
+<div class="note">Tile area is bytes. Outer blocks are systems (graph clusters), inner blocks are islands (code reachable through one entry), tiles are functions. Click to zoom, Esc or the breadcrumb to go back.</div>
+<div id="tip"></div>
+<script>
+const DATA=/*DATA*/null;
+const NAMES=DATA.names, SIDES=['Original','Rust','Pruned'], CSS=['var(--original)','var(--rust)','var(--pruned)'];
+const $=id=>document.getElementById(id), NS='http://www.w3.org/2000/svg';
+const kb=b=>b>=1e4?Math.round(b/1024).toLocaleString():(b/1024).toFixed(1);
+const hex=a=>'0x'+a.toString(16);
+// Index the tree: sums per node, cluster/island ids.
+for(const [ci,c] of DATA.tree.entries()){c.id=ci;c.s=[0,0,0];
+  for(const [ii,i] of c.i.entries()){i.id=ii;i.c=c;i.s=[0,0,0];for(const f of i.f)i.s[f[2]]+=f[1];i.size=i.s[0]+i.s[1]+i.s[2];for(let k=0;k<3;k++)c.s[k]+=i.s[k];}
+  c.size=c.s[0]+c.s[1]+c.s[2];}
+const ALL={n:'All code',s:[0,1,2].map(k=>DATA.tree.reduce((a,c)=>a+c.s[k],0))};ALL.size=ALL.s[0]+ALL.s[1]+ALL.s[2];
+let retail=false,view=ALL,hl=null,rects=[];
+// squarify
+function squarify(items,x,y,w,h){const out=[];items=items.filter(i=>i.v>0);let tot=items.reduce((a,i)=>a+i.v,0);if(!tot||w<=0||h<=0)return out;
+  const sc=w*h/tot;items=items.map(i=>({r:i.v*sc,d:i.d}));
+  const worst=(row,side)=>{const s=row.reduce((a,r)=>a+r.r,0);let m=0;for(const r of row){m=Math.max(m,side*side*r.r/(s*s),s*s/(side*side*r.r))}return m};
+  while(items.length){const side=Math.min(w,h);const row=[items.shift()];
+    while(items.length&&worst([...row,items[0]],side)<=worst(row,side))row.push(items.shift());
+    const s=row.reduce((a,r)=>a+r.r,0),th=s/side;let off=0;
+    for(const r of row){const ln=r.r/th;out.push(w>=h?{x,y:y+off,w:th,h:ln,d:r.d}:{x:x+off,y,w:ln,h:th,d:r.d});off+=ln}
+    if(w>=h){x+=th;w-=th}else{y+=th;h-=th}}
+  return out}
+const el=(t,a,p)=>{const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);p&&p.appendChild(e);return e};
+function sideOf(f){return retail?0:f[2]}
+function leaf(g,f,r,W,pos){const e=el('rect',{x:r.x,y:r.y,width:Math.max(r.w,0),height:Math.max(r.h,0),class:'t'},g);
+  e.style.fill=CSS[sideOf(f)];e.style.transitionDelay=Math.round(r.x/W*500)+'ms';e._k={t:'f',f,i:pos};e.dataset.side=f[2];rects.push(e);return e}
+function tileBody(g,isl,x,y,w,h,W){ // functions inside an island
+  const fs=isl.f;const items=fs.map(f=>({v:f[1],d:f}));
+  for(const t of squarify(items,x+1,y+1,w-2,h-2)){if(t.w*t.h<1.2)continue;const e=leaf(g,t.d,t,W,isl);if(t.w*t.h<4)e.style.strokeWidth=0}}
+function render(fade){const g0=$('g');const run=()=>{
+  const svg=$('svg'),W=svg.clientWidth,H=svg.clientHeight;svg.setAttribute('viewBox',`0 0 ${W} ${H}`);g0.replaceChildren();rects=[];
+  const g=g0,labels=[],calls=[];
+  const inner=(c,x,y,w,h,withF)=>{ // islands of one cluster
+    const top=h>40?16:0;
+    for(const t of squarify(c.i.map(i=>({v:i.size,d:i})),x+2,y+2+top,w-4,h-4-top)){const i=t.d;
+      if(t.w*t.h<2)continue;
+      const bg=el('rect',{x:t.x,y:t.y,width:t.w,height:t.h,class:'bg'},g);bg._k={t:'i',i};rects.push(bg);
+      if(withF)tileBody(g,i,t.x,t.y,t.w,t.h,W);
+      if(i.tag&&t.w*t.h>600)calls.push({tag:i.tag,x:t.x,y:t.y,w:t.w,h:t.h,i});
+      if(t.w>110&&t.h>30&&!i.tag)labels.push({s:i.n,x:t.x+4,y:t.y+12,w:t.w-6,c:'',pri:1})}
+    return top};
+  if(view===ALL){
+    for(const t of squarify(DATA.tree.map(c=>({v:c.size,d:c})),0,0,W,H)){const c=t.d;if(t.w*t.h<2)continue;
+      const bg=el('rect',{x:t.x,y:t.y,width:t.w,height:t.h,class:'bg'},g);bg._k={t:'c',c};rects.push(bg);
+      inner(c,t.x,t.y,t.w,t.h,true);
+      if(t.w>90&&t.h>24)labels.push({s:c.n,x:t.x+5,y:t.y+13,w:t.w-8,c:'sys',pri:2})}
+  }else if(view.f){ // island
+    const i=view;tileBody(g,i,0,0,W,H,W);if(i.tag)calls.push({tag:i.tag,x:1,y:1,w:W-2,h:H-2,i});
+  }else{ // cluster
+    const c=view;inner(c,0,0,W,H,true);
+    labels.push({s:c.n,x:6,y:13,w:W-12,c:'sys',pri:3});
+  }
+  for(const c of calls)el('rect',{x:c.x+1,y:c.y+1,width:Math.max(c.w-2,1),height:Math.max(c.h-2,1),class:'call'},g);
+  const placed=[];const put=(L)=>{const maxc=Math.floor(L.w/6.2);if(maxc<4)return false;const s=L.s.length>maxc?L.s.slice(0,maxc-1)+'…':L.s;
+    const bw=s.length*6.4+6,box=[L.x,L.y-11,L.x+bw,L.y+3];
+    if(placed.some(b=>!(box[2]<b[0]||box[0]>b[2]||box[3]<b[1]||box[1]>b[3])))return false;
+    placed.push(box);const t=el('text',{x:L.x,y:L.y,class:L.c},g);t.textContent=s;return true};
+  // callout labels first (never dropped for collision: nudge down), then system, then island labels.
+  const seen=new Set();
+  for(const c of calls.sort((a,b)=>b.w*b.h-a.w*a.h)){if(seen.has(c.tag)&&view===ALL)continue;seen.add(c.tag);
+    let y=c.y-3,x=c.x+3;if(y<12||view!==ALL)y=c.y+13;let tries=0;
+    const s=c.tag,bw=s.length*7+6;if(x+bw>W)x=Math.max(2,W-bw-2);
+    const hit=()=>placed.some(b=>!(x+bw<b[0]||x>b[2]||y+3<b[1]||y-11>b[3]));
+    while(hit()&&tries++<12)y+=14;if(y>H-2)y=H-4;
+    placed.push([x,y-11,x+bw,y+3]);const t=el('text',{x,y,class:'cal'},g);t.textContent=s}
+  for(const L of labels.sort((a,b)=>b.pri-a.pri))put(L);
+  if(hl&&hl.f){const r=rects.find(e=>e._k.t==='f'&&e._k.f===hl.f);if(r){const b=r.getBBox();const cx=b.x+b.width/2,cy=b.y+b.height/2,rr=Math.max(8,Math.max(b.width,b.height)/2+3);
+      el('circle',{cx,cy,r:rr,class:'hit',fill:'none'},g);const left=cx>W/2,t=el('text',{x:left?cx-rr-4:cx+rr+4,y:cy+4,class:'cal','text-anchor':left?'end':'start'},g);t.textContent=(NAMES[hex(hl.f[0])]||hex(hl.f[0]))}}
+  g0.classList.remove('out')};
+  if(fade){g0.classList.add('out');setTimeout(run,200)}else run()}
+// view
+function strip(){const n=view,s=n.s,tot=n.size||1;const sh=retail?[s[0]+s[1]+s[2],0,0]:s;
+  $('s-rust').textContent=kb(s[1]);$('s-pruned').textContent=kb(s[2]);$('s-orig').textContent=kb(retail?tot:s[0]);
+  $('p-rust').style.flexGrow=sh[1]||0.0001;$('p-pruned').style.flexGrow=sh[2]||0.0001;$('p-orig').style.flexGrow=sh[0]||0.0001;
+  $('p-rust').style.background='var(--rust)';$('p-pruned').style.background='var(--pruned)';$('p-orig').style.background='var(--original)';
+  $('s-scope').textContent=(retail?'Retail: all ':'Now: ')+kb(tot)+' KB in '+n.n+(retail?'':'  ('+Math.round(100*s[1]/tot)+'% Rust, '+Math.round(100*s[2]/tot)+'% pruned)');
+  if(retail){$('s-rust').textContent=kb(s[1])+' (after)';$('s-pruned').textContent=kb(s[2])+' (after)'}}
+function crumbs(){const c=$('crumbs');c.replaceChildren();const path=[ALL];if(view.f){path.push(view.c,view)}else if(view!==ALL)path.push(view);
+  path.forEach((n,k)=>{if(k)c.appendChild(Object.assign(document.createElement('span'),{className:'sep',textContent:'›'}));
+    if(k<path.length-1){const a=document.createElement('a');a.textContent=n.n;a.tabIndex=0;a.onclick=()=>go(n);a.onkeydown=e=>e.key==='Enter'&&go(n);c.appendChild(a)}
+    else c.appendChild(Object.assign(document.createElement('span'),{className:'cur',textContent:n.n}))});}
+function go(n,keepHl){view=n;if(!keepHl)hl=null;hideTip();crumbs();strip();render(true);table()}
+function setRetail(v){retail=v;$('b-retail').setAttribute('aria-pressed',v);$('b-now').setAttribute('aria-pressed',!v);strip();
+  for(const e of rects)if(e._k.t==='f')e.style.fill=CSS[sideOf(e._k.f)]}
+$('b-retail').onclick=()=>setRetail(true);$('b-now').onclick=()=>setRetail(false);
+$('b-theme').onclick=()=>{const r=document.documentElement,d=r.dataset.theme?r.dataset.theme==='dark':matchMedia('(prefers-color-scheme:dark)').matches;r.dataset.theme=d?'light':'dark'};
+// table view (everything the map shows, without hover)
+function table(){const t=$('table');t.replaceChildren();
+  const rows=view===ALL?DATA.tree:view.f?view.f.slice(0,300).map(f=>({n:NAMES[hex(f[0])]||hex(f[0]),s:[f[2]==0?f[1]:0,f[2]==1?f[1]:0,f[2]==2?f[1]:0]})):view.i;
+  const tb=document.createElement('table');tb.innerHTML='<tr><th>Name</th><th>KB</th><th>Original</th><th>Rust</th><th>Pruned</th></tr>';
+  for(const r of rows){const s=r.s,tot=s[0]+s[1]+s[2];const tr=document.createElement('tr');
+    for(const v of [r.n,kb(tot),kb(s[0]),kb(s[1]),kb(s[2])]){const td=document.createElement('td');td.textContent=v;tr.appendChild(td)}tb.appendChild(tr)}
+  t.appendChild(tb)}
+function showTab(v){$('table').style.display=v?'block':'none';$('svg').style.display=v?'none':'block';$('b-tab').setAttribute('aria-pressed',v);$('b-map').setAttribute('aria-pressed',!v);if(!v)render(false)}
+$('b-tab').onclick=()=>showTab(true);$('b-map').onclick=()=>showTab(false);
+// tooltip
+const tip=$('tip');
+function row(label,val,col){const d=document.createElement('div');d.className='row';if(col){const k=document.createElement('i');k.className='k';k.style.background=col;d.appendChild(k)}
+  const b=document.createElement('b');b.textContent=val;const s=document.createElement('span');s.className='s';s.textContent=label;d.append(b,s);return d}
+function tipFor(k){tip.replaceChildren();const h=document.createElement('div');h.className='v';
+  if(k.t==='f'){const f=k.f,nm=NAMES[hex(f[0])];h.textContent=nm?nm:hex(f[0]);tip.appendChild(h);
+    if(nm){const a=document.createElement('div');a.className='s';a.textContent=hex(f[0]);tip.appendChild(a)}
+    tip.appendChild(row('bytes ('+SIDES[retail?0:f[2]]+(retail?', as retail':'')+')',f[1].toLocaleString(),CSS[sideOf(f)]));
+    tip.appendChild(row('callers in',f[3]));tip.appendChild(row('callees out',f[4]));
+    tip.appendChild(row(f[5]<0?'ran: no coverage data'+(DATA.ledger?' for this address':' (no ledger)'):f[5]===0?'ran: never entered':'entries when played',f[5]>0?f[5].toLocaleString():'' ));
+    const p=document.createElement('div');p.className='s';p.textContent=k.i.c.n+' › '+k.i.n;tip.appendChild(p)}
+  else{const n=k.t==='c'?k.c:k.i;h.textContent=n.n+(n.tag?'  ('+n.tag+')':'');tip.appendChild(h);
+    tip.appendChild(row('KB total',kb(n.size)));
+    [1,2,0].forEach(j=>tip.appendChild(row(SIDES[j]+' KB',kb(n.s[j]),CSS[j])));
+    if(n.f)tip.appendChild(row('functions',n.f.length.toLocaleString()));else tip.appendChild(row('islands',n.i.length));
+    const p=document.createElement('div');p.className='s';p.textContent=k.t==='c'?'click to zoom in':'click to zoom in';tip.appendChild(p)}}
+function hideTip(){tip.style.display='none'}
+const svgEl=$('svg');
+svgEl.addEventListener('pointermove',e=>{const k=e.target._k;if(!k){hideTip();return}tipFor(k);tip.style.display='block';
+  const w=tip.offsetWidth,h=tip.offsetHeight;let x=e.clientX+14,y=e.clientY+14;if(x+w>innerWidth-4)x=e.clientX-w-14;if(y+h>innerHeight-4)y=e.clientY-h-14;tip.style.left=x+'px';tip.style.top=y+'px'});
+svgEl.addEventListener('pointerleave',hideTip);
+svgEl.addEventListener('click',e=>{const k=e.target._k;if(!k)return;
+  if(k.t==='c')go(k.c);else if(k.t==='i')go(k.i);else if(k.t==='f'&&view===ALL)go(k.i);else if(k.t==='f'){hl=k;render(false)}});
+addEventListener('keydown',e=>{if(e.key==='Escape'){if(document.activeElement===$('search')){$('search').blur();$('results').style.display='none'}else if(view.f)go(view.c);else if(view!==ALL)go(ALL)}});
+// search
+const IDX=[];for(const c of DATA.tree)for(const i of c.i)for(const f of i.f)IDX.push({f,i,nm:(NAMES[hex(f[0])]||'').toLowerCase(),h:hex(f[0])});
+let hits=[],sel=0;
+function search(){const q=$('search').value.trim().toLowerCase(),R=$('results');R.replaceChildren();hits=[];if(!q){R.style.display='none';return}
+  const qh=q.replace(/^0x/,'');
+  for(const x of IDX){if(x.nm.includes(q)||x.h.slice(2).includes(qh)&&/^[0-9a-f]+$/.test(qh)){hits.push(x);if(hits.length>=60)break}}
+  hits.sort((a,b)=>(b.nm.startsWith(q)||b.h===('0x'+qh))-(a.nm.startsWith(q)||a.h===('0x'+qh))||b.f[1]-a.f[1]);hits=hits.slice(0,12);sel=0;
+  hits.forEach((x,k)=>{const d=document.createElement('div');if(!k)d.className='on';const a=document.createElement('span');a.textContent=(x.nm?NAMES[x.h]+'  ':'')+x.h;const s=document.createElement('small');s.textContent=SIDES[x.f[2]]+' · '+x.f[1]+' B';d.append(a,s);d.onmousedown=e=>{e.preventDefault();pick(x)};R.appendChild(d)});
+  if(!hits.length){const d=document.createElement('div');d.textContent='no match';R.appendChild(d)}R.style.display='block'}
+function pick(x){$('results').style.display='none';hl={f:x.f};go(x.i,true)}
+$('search').addEventListener('input',search);$('search').addEventListener('focus',search);
+$('search').addEventListener('blur',()=>setTimeout(()=>$('results').style.display='none',120));
+$('search').addEventListener('keydown',e=>{const R=[...$('results').children];if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();sel=(sel+(e.key==='ArrowDown'?1:-1)+R.length)%R.length;R.forEach((d,k)=>d.classList.toggle('on',k===sel))}
+  else if(e.key==='Enter'&&hits[sel])pick(hits[sel])});
+// callout chips
+const ch=$('chips');{const l=document.createElement('span');l.className='l';l.textContent='Named regions:';ch.appendChild(l);
+  const seen=new Set();for(const r of DATA.regions){if(seen.has(r.tag))continue;seen.add(r.tag);
+    let best=null;for(const c of DATA.tree)for(const i of c.i)if(i.tag===r.tag&&(!best||i.size>best.size))best=i;
+    const b=document.createElement('button');b.className='chip';b.textContent=r.tag+(best?'  '+kb(best.size)+' KB':'');if(!best)b.disabled=true;else b.onclick=()=>go(best);ch.appendChild(b)}}
+let rt;addEventListener('resize',()=>{clearTimeout(rt);rt=setTimeout(()=>render(false),120)});
+crumbs();strip();table();render(false);
+window.__islands={go,setRetail,ALL,DATA,get view(){return view}};
+</script>
+</body>
+</html>
