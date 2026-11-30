@@ -17,7 +17,7 @@ import { gameHilite, pulse, FLASH } from "./materials";
 import { PARTS } from "./parts";
 import { patch } from "./level";
 import type { Viewpoint } from "./scene";
-import { CAP, type Face, type Justify, TYPE_COLOURS, textMesh } from "./text";
+import { BODY_CAP, type BodyLine, CAP, type Face, type Justify, layoutBody, TYPE_COLOURS, textMesh } from "./text";
 
 /** The original's frame, the picture's pixels. */
 export const PICTURE = { w: 640, h: 480 } as const;
@@ -409,4 +409,31 @@ export function dataText(words: string, colour: string, justify: Justify = "begi
     if (c) (mat.uniforms.colour!.value as THREE.Vector4).set(...c.map((v) => v / 255) as [number, number, number, number]);
   };
   return mesh;
+}
+
+let measureCtx: CanvasRenderingContext2D | null = null;
+/** A string's width in data-face cap heights, as `dataText` paints it. */
+export function measureData(s: string): number {
+  if (!measureCtx) {
+    if (typeof document === "undefined") return s.length * 0.5;
+    measureCtx = document.createElement("canvas").getContext("2d");
+    if (!measureCtx) return s.length * 0.5;
+  }
+  measureCtx.font = `${DATA_FONT.weight} ${DATA_PX / DATA_FONT.cap}px "${DATA_FONT.family}", "Arial Narrow", sans-serif`;
+  return measureCtx.measureText(s).width / DATA_PX;
+}
+
+/** A Body Text node's words in the data face, in the node's units: lines
+ * from text.ts `layoutBody` (wrapped at a positive `width`), each a
+ * `dataText` at `BODY_CAP`, the first baseline at y 0. */
+export function bodyText(text: string, colour: string, o: { justify?: Justify; width?: number } = {}): THREE.Group & { lines: BodyLine[] } {
+  const g = new THREE.Group() as THREE.Group & { lines: BodyLine[] };
+  g.lines = layoutBody(text, o.width, measureData);
+  for (const line of g.lines) {
+    const m = dataText(line.text, colour, o.justify ?? "begin");
+    m.scale.setScalar(BODY_CAP);
+    m.position.y = line.y;
+    g.add(m);
+  }
+  return g;
 }

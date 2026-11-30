@@ -75,8 +75,46 @@ const BODY_STROKE = 0.13;
 /** The words the Text nodes' `translate` looks up, by their key. */
 const TRANSLATE: Record<string, string> = { XONLINE: "XBOX LIVE" };
 
-/** The cap height of each face in its Text node's units. */
+/** The cap height of each glyph face in its Text node's units. `body` is
+ * the stroked face's, on the main menu's SELECT: by eye, and the retail
+ * capture there measures 0.62 (docs/live/web/xdash.md, "The type"). */
 export const CAP = { heading: 0.54, body: 0.74 } as const;
+
+/** The Body face's cap height in a Text node's units, drawn in the data
+ * face (kit.ts `bodyText`): 0.58 of a line, measured against the retail
+ * captures of a message (video frame 34.0 s) and of the Games screen's meta
+ * lines (35.0 s). */
+export const BODY_CAP = 0.58;
+
+/** How far a Body Text node's next line drops, in the node's units: one
+ * line, for a wrap and for a newline alike (the 34.0 s message, where TX's
+ * 1.5 for a paragraph does not match). */
+export const LINE_DROP = 1.0;
+
+/** One line of a Body Text node: its words and its baseline's y. */
+export interface BodyLine { text: string; y: number }
+
+/** Lay a Body Text node's words out in lines, as the node draws them: each
+ * newline starts a line, and with a positive `width` (node units) a line
+ * wraps at the last space before it would pass it; a word wider than the
+ * width keeps a line to itself. Each line's baseline is `LINE_DROP` under
+ * the one before, the first at y 0. `measure` is a string's width in cap
+ * heights. */
+export function layoutBody(text: string, width: number | undefined, measure: (s: string) => number): BodyLine[] {
+  const lines: BodyLine[] = [];
+  const max = width && width > 0 ? width / BODY_CAP : Infinity;
+  let y = 0;
+  const push = (s: string) => { lines.push({ text: s, y }); y -= LINE_DROP; };
+  for (const para of text.replace(/\r\n?/g, "\n").split("\n")) {
+    let line = "";
+    for (const word of para.split(" ")) {
+      const next = line ? `${line} ${word}` : word;
+      if (line && measure(next) > max) { push(line); line = word; } else line = next;
+    }
+    push(line);
+  }
+  return lines;
+}
 
 /** How far below its Text node's origin each face's baseline sits, in the
  * node's units: matched to the retail capture's spacing above the words. */

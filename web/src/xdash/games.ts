@@ -19,7 +19,7 @@ import { fadeWithLevel, type Level, patch } from "./level";
 import { transformMatrix } from "./menu";
 import { partGeometry } from "./parts";
 import type { Viewpoint } from "./scene";
-import { textMesh } from "./text";
+import { BODY_CAP, textMesh } from "./text";
 import { createWall, type Shell, WALL } from "./wall";
 
 /** The retail files level (x_memory3.xap, theFilesMenu): its viewpoint
@@ -55,11 +55,6 @@ export const INLINE_FADE = 0.5;
  * header's word and line, the meta panel's lines, and a grid name's
  * (GetTextNode's -11.2). A word wider than its width is squeezed to it. */
 export const TEXT_WIDTH = { heading: 14, line: 17, meta: [8.7, 8.7, 9, 9], name: 11.2 } as const;
-
-/** The data face's cap height in a Body Text node's units, set by eye
- * against the Memory screen's capture (video frame 35.0 s): the TOTAL line,
- * the meta panel's lines and the grid's names. */
-export const DATA_CAP = 0.7;
 
 /** One of a list's things: an icon on the grid, and the meta panel's lines
  * when it is selected (its name first). */
@@ -495,8 +490,8 @@ export function createGamesScreen(model: GamesModel, firstOrder = 1000): GamesSc
           continue;
         }
         const width = name === "MEM_L2_text_total/freememory" ? TEXT_WIDTH.line : TEXT_WIDTH.meta[Number(name.slice(-1)) - 1] ?? 9;
-        const mesh = dataText("", k.mat, "begin", width / DATA_CAP) as Word;
-        mesh.scale.setScalar(DATA_CAP);
+        const mesh = dataText("", k.mat, "begin", width / BODY_CAP) as Word;
+        mesh.scale.setScalar(BODY_CAP);
         track(mesh);
         out.push(mesh);
         o.add(mesh);
@@ -595,8 +590,8 @@ export function createGamesScreen(model: GamesModel, firstOrder = 1000): GamesSc
     nameHolder.matrixAutoUpdate = false;
     nameHolder.visible = false;
     root.add(nameHolder);
-    const name = dataText(disc ? current.disc.name : list!.name, "XBOXgreen", "begin", TEXT_WIDTH.name / DATA_CAP) as Word & { holder: THREE.Object3D };
-    name.scale.setScalar(DATA_CAP);
+    const name = dataText(disc ? current.disc.name : list!.name, "XBOXgreen", "begin", TEXT_WIDTH.name / BODY_CAP) as Word & { holder: THREE.Object3D };
+    name.scale.setScalar(BODY_CAP);
     name.holder = nameHolder;
     track(name);
     nameHolder.add(name);

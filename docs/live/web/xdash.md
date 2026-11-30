@@ -160,13 +160,23 @@ plane (x right, y up from the baseline), coloured by its material:
 - XBoxGreen 139,200,24,255.
 
 `translate` maps the script's keys to their words (XONLINE is "XBOX
-LIVE"). The cap heights (`CAP`: 0.54 for heading, 0.74 for body) and the
-heading's baseline drop (`DROP`) are set by eye against the capture. The
-Text nodes don't give them.
+LIVE"). The glyph faces' cap heights (`CAP`: 0.54 for heading, 0.74 for
+body) and the heading's baseline drop (`DROP`) are set by eye against the
+capture. The Text nodes don't give them. The main menu's SELECT, the one
+word drawn in the stroked body face, measures 0.62 on the retail capture
+([notes/2026-11-30-xdash-body-cap.md](notes/2026-11-30-xdash-body-cap.md)).
 
 Names and numbers the glyph faces don't cover are drawn in a data face
 (`kit.ts` `dataText`): Barlow Condensed, the site's own, painted to a canvas
 at one unit to the cap height.
+
+A Body Text node drawn in the data face has a cap height of `BODY_CAP`,
+0.58 of the node's line, measured on the retail captures of a message and
+of the Games screen's meta panel (the same note). `layoutBody` lays its
+words out: each newline starts a line, a positive `width` wraps at the last
+space that fits, a word wider than the width keeps a line to itself, and
+every line's baseline is `LINE_DROP` (1.0 line) under the one before, for a
+wrap and a newline alike. `kit.ts` `bodyText` draws those lines.
 
 ### Levels
 
@@ -287,7 +297,9 @@ smoothstep over its last units to the edge, so it fades alike on every
 side however long the shape. PanelBacking_01's mask is a texture of the
 retail's that this project doesn't have: it is a soft one, set by eye
 against the capture, where the header shows no shadow of its own and the
-rows that scroll up behind it show through dimmed. So is `DATA_CAP`, the data face's cap height on this screen.
+rows that scroll up behind it show through dimmed. The screen's data words
+(the TOTAL line, the meta panel's lines and the grid's names) are Body Text
+nodes at `BODY_CAP`.
 
 ### The frame
 
@@ -347,8 +359,8 @@ key, click or touch. The room's TV has its own (`crtAudio.ts`).
   - the wall's tile counts;
   - the harness sphere's alpha;
   - the type's cap heights and baseline drop;
-  - on the Games screen, PanelBacking_01's mask, the data face's cap
-    height and the disc row panel's width.
+  - on the Games screen, PanelBacking_01's mask and the disc row panel's
+    width.
 - The camera's flight eases out where the retail's keeps a constant rate.
 - The Games screen's game picker (the retail device picker, for more than
   one game), its per-list screens, sign-in, Settings and the Theseus-only
