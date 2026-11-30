@@ -89,7 +89,8 @@ fn seat_request(
     }
     let body = object_body(m, unit)?;
     let tag = m.u32(body)?;
-    let seats = m.u32(object_leaves::tag_data(m, tag)?.wrapping_add(0x1cc))?;
+    let data = object_leaves::tag_data(m, tag)?;
+    let seats = m.u32(data.wrapping_add(0x1cc))?;
     let at = seats.wrapping_add((seat as u32).wrapping_mul(0xb0));
     if m.u32(at)? >> 15 & 1 == 0 {
         return Ok(());
@@ -115,6 +116,7 @@ fn actor_exit_order(m: &mut dyn GuestMemory, actor: u32) -> Result<(), MemFault>
     }
     let word = m.u32(record.wrapping_add(0x26c))?;
     logging::gap!((), "seat exit: the actor order 0x20ba60 (order 69h, unit {unit:#x}, word {word:#x}) of 0x1bba20 is not ported: no lifted fallback; the order is not given");
+    Ok(())
 }
 
 /// `0x0010f630(unit: eax)`: the animation state pair of the unit's
@@ -122,7 +124,8 @@ fn actor_exit_order(m: &mut dyn GuestMemory, actor: u32) -> Result<(), MemFault>
 /// (its `+0x68` and `+0` not `-1`, its `+6` word not `-1`); else `(-1, -1)`
 /// and no.
 fn animation_state(m: &mut dyn GuestMemory, unit: u32) -> Result<(bool, u32, u32), MemFault> {
-    let anim = animation_block(m, object_body(m, unit)?)?;
+    let unit_body = object_body(m, unit)?;
+    let anim = animation_block(m, unit_body)?;
     if m.u32(anim.wrapping_add(0x68))? == u32::MAX
         || m.u32(anim)? == u32::MAX
         || m.u16(anim.wrapping_add(6))? == 0xffff
@@ -279,6 +282,7 @@ fn set_attached(m: &mut dyn GuestMemory, unit: u32, on: bool) -> Result<(), MemF
         }
     }
     logging::gap!((), "seat exit: the prediction record 0xb8b70 (unit {unit:#x}) is not ported: no lifted fallback");
+    Ok(())
 }
 
 /// `0x000a8b10(unit: edx)`: record the seat the unit left, when the state
@@ -294,6 +298,7 @@ fn record_seat_event(m: &mut dyn GuestMemory, unit: u32) -> Result<(), MemFault>
             logging::gap!((), "seat exit: the event record 0xb5a70 (event 0bh, unit {unit:#x}, seat {seat:#x}) of 0xa8b10 is not ported: no lifted fallback; the event is not recorded");
         }
     }
+    Ok(())
 }
 
 /// `0x000ea8e0(unit: eax, immediate)`: take the unit out of the seat it
@@ -365,6 +370,7 @@ fn exit_seat(m: &mut dyn GuestMemory, unit: u32, immediate: bool) -> Result<(), 
     }
     logging::gap!((), "seat exit: the unit call 0xdb670 (unit {unit:#x}, parent {parent:#x}) is not ported: no lifted fallback");
     logging::gap!((), "seat exit: the unit call 0xd1000 (unit {unit:#x}) is not ported: no lifted fallback");
+    Ok(())
 }
 
 /// `0x000ce040(unit: esi)`: cancel the unit's pending actions — the bits
@@ -376,6 +382,7 @@ fn cancel_pending_actions(m: &mut dyn GuestMemory, unit: u32) -> Result<(), MemF
     }
     object_leaves::unit_request(m, unit, &[0x13, 0, 0, 0, 0, 0, 0, 0])?;
     logging::gap!((), "seat exit: the action cancel 0x114240 (unit {unit:#x}) of 0xce040 is not ported: no lifted fallback");
+    Ok(())
 }
 
 /// `0x000eaad0(unit: eax)`: try to take the unit out of the seat it
