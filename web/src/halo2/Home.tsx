@@ -37,6 +37,10 @@ import { VIEW_KEYS, deviceOf, firstDevice, prompt, viewButton, type Device } fro
 type Item = { label: string; hint: string; disabled?: boolean; go: () => void };
 
 const REPO = "https://github.com/0xdeafcafe/h2r";
+/** The room has opened once in this page: a later visit (back from the
+ * site's dashboard) finds the console on, while a page load, a refresh
+ * included, boots it with its animation, whatever menu the tab remembers. */
+let roomOpened = false;
 /** Seconds at most the camera takes into the TV's glass before the site
  * takes over; it takes over as soon as the glass covers the window, in
  * about room.ts's INTO.glide. */
@@ -165,7 +169,8 @@ export function Home(props: { where: Accessor<Where> }) {
             else if (act === "lagswitch") visit(LAGSWITCH);
             else if (act === "poster") visit(IN_THE_END);
           },
-        }, fromTv ? "tv" : keptMenu() ? "on" : undefined);
+        }, fromTv ? "tv" : roomOpened && keptMenu() ? "on" : undefined);
+        roomOpened = true;
         setQuiet(started.sound.muted);
         // The TV shows the site's main menu as the site has it: its items, and the one left selected.
         runWithOwner(owner, () => createEffect(() => {

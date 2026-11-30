@@ -421,13 +421,13 @@ own. The tube's reflection fades with the eye's distance from the glass
 (`crt.ts`), so the close-up shows the picture alone, and the menu on it is
 framed as the site framed it ("The aspect's morph").
 
-Once the dashboard has shown in this tab's session (`keptMenu` in
-`web/src/dash/menu.ts`, which keeps the main menu's item in
-`sessionStorage`), the console has booted: a room opened any other way
-(a reload, a typed address) gets `from: "on"`, the set on at once and the
-boot animation passed. The dashboard reads the same key, so coming back to
-it (Back, a reload) lands on the main menu where it was left, with no
-boot.
+A page load, a reload included, boots the console with its animation. A
+room opened later in the same page, once the dashboard has shown
+(`keptMenu` in `web/src/dash/menu.ts`, which keeps the main menu's item in
+`sessionStorage`), gets `from: "on"`: the set on at once and the boot
+animation passed (`roomOpened`, `Home.tsx`). The dashboard reads the same
+key, so coming back to it (Back, a reload) lands on the main menu where it
+was left.
 
 ## Depth of field
 
