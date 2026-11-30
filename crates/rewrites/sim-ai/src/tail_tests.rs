@@ -33,7 +33,7 @@ struct Probe {
 
 impl Host for Probe {
     fn callout<'a>(&'a mut self, addr: u32, args: &'a mut Args, _st: Stores<'a>) -> HostFuture<'a> {
-        self.calls.push((addr, *args));
+        self.calls.push((addr, args.clone()));
         Box::pin(async { Ret::none() })
     }
 
@@ -126,7 +126,7 @@ impl World {
     }
 
     fn words(&self, call: usize) -> [u32; 48] {
-        self.probe.calls[call].1.mem[0].expect("a block").words
+        self.probe.calls[call].1.mem[0].as_ref().expect("a block").words.as_slice().try_into().unwrap()
     }
 }
 
@@ -187,7 +187,7 @@ fn a_first_noise_makes_an_entry_and_is_told() {
     assert_eq!(f32_at(&e, 8), 1.5);
     assert_eq!(i32::from_le_bytes(e[0x14..0x18].try_into().unwrap()), 100);
     assert_eq!(w.probe.calls.len(), 1);
-    let (addr, args) = w.probe.calls[0];
+    let (addr, args) = w.probe.calls[0].clone();
     assert_eq!(addr, 0x1fbac0);
     assert_eq!((args.stack[0], args.stack[1], args.stack[2], args.stack[3]), (NONE, o.raw(), 3, 1));
     let words = w.words(0);
@@ -332,7 +332,7 @@ fn an_object_without_a_parent_is_noticed_at_its_own_position() {
 fn a_notice_forwards_only_with_the_ai_on() {
     let mut w = World::new();
     with_cx!(w, cx, top_tail::f1ca260(&mut cx, 1, 2, 3, 4).await);
-    let (addr, args) = w.probe.calls[0];
+    let (addr, args) = w.probe.calls[0].clone();
     assert_eq!(addr, 0x1e18f0);
     assert_eq!((args.regs[1], args.regs[2], args.stack[0], args.stack[1]), (2, 3, 1, 4));
     w.ai.globals.set_enabled(0);
@@ -458,7 +458,7 @@ fn a_position_kind_releases_the_old_payload_and_takes_the_object_position() {
     let mut l = link(4, o.raw());
     with_cx!(w, cx, actor_tail::f1e54d0(&mut cx, &mut l, 5).await);
     assert_eq!(addrs(&w), vec![0x1fc350, 0xb9dd0, 0x1fc2f0, 0x1c3770]);
-    let last = w.probe.calls[2].1;
+    let last = w.probe.calls[2].1.clone();
     assert_eq!(last.stack[0], 1, "kind 5 sets the flag");
 
     let mut w = World::new();

@@ -121,5 +121,5 @@ pub async fn fba1d0(cx: &mut AiCx<'_>, object: impl Word) -> [f32; 3] {
 pub async fn fb9ef0(cx: &mut AiCx<'_>, object: u32) -> [f32; 3] {
     let mut mem = [Some(Mem::new(Slot::Reg(Reg::Ecx), &[0; 3]))];
     call_mem(cx, 0xb9ef0, &[(Reg::Eax, object)], &[], &mut mem).await;
-    mem[0].expect("the block comes back").to_floats::<3>()
+    mem[0].as_ref().expect("the block comes back").to_floats::<3>()
 }

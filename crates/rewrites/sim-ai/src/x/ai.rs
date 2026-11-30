@@ -690,7 +690,7 @@ pub async fn f290250(cx: &mut AiCx<'_>, words: [u32; 7]) {
 pub async fn f1fc350(cx: &mut AiCx<'_>, object: u32, payload: &mut [u32]) {
     let mut mem = [Some(Mem::new(Slot::Stack(0), payload))];
     call_mem(cx, 0x1fc350, &[(Reg::Ebx, object)], &[], &mut mem).await;
-    payload.copy_from_slice(&mem[0].expect("the block comes back").words[..payload.len()]);
+    payload.copy_from_slice(&mem[0].as_ref().expect("the block comes back").words[..payload.len()]);
 }
 
 /// `1f03e0` (`eax` a pointer to the payload of a control link, written): the payload of a kind 1 link.
@@ -711,7 +711,7 @@ pub async fn f1eb640(cx: &mut AiCx<'_>, payload: &mut [u32]) {
 async fn payload_call(cx: &mut AiCx<'_>, addr: u32, payload: &mut [u32]) {
     let mut mem = [Some(Mem::new(Slot::Reg(Reg::Eax), payload))];
     call_mem(cx, addr, &[], &[], &mut mem).await;
-    payload.copy_from_slice(&mem[0].expect("the block comes back").words[..payload.len()]);
+    payload.copy_from_slice(&mem[0].as_ref().expect("the block comes back").words[..payload.len()]);
 }
 
 /// `1fc2f0` (`eax` a pointer to the payload of a control link, written, `edx` a pointer to three floats, stack 0 a
@@ -719,7 +719,7 @@ async fn payload_call(cx: &mut AiCx<'_>, addr: u32, payload: &mut [u32]) {
 pub async fn f1fc2f0(cx: &mut AiCx<'_>, payload: &mut [u32], position: [f32; 3], flag: bool) {
     let mut mem = [Some(Mem::new(Slot::Reg(Reg::Eax), payload)), Some(Mem::floats(Slot::Reg(Reg::Edx), &position))];
     call_mem(cx, 0x1fc2f0, &[], &[u32::from(flag)], &mut mem).await;
-    payload.copy_from_slice(&mem[0].expect("the block comes back").words[..payload.len()]);
+    payload.copy_from_slice(&mem[0].as_ref().expect("the block comes back").words[..payload.len()]);
 }
 
 /// `1c3770` (stack 0 an object, stack 1 a flag, `ret 8`): the object's attachment is refreshed after its control link
