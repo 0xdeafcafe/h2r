@@ -22,6 +22,7 @@
 
 use super::AimConstants;
 use super::fx::{Fx, jbe, normalise};
+use crate::sse::Sse;
 
 type V3 = [f32; 3];
 
@@ -292,31 +293,40 @@ pub struct AimOut {
     pub velocity: V3,
 }
 
+/// `a * b + c * d + e * f`, summed left to right under SSE's rules (an
+/// invalid operation gives SSE's NaN, not the host's).
+fn sum3(a: (f32, f32), b: (f32, f32), c: (f32, f32)) -> f32 {
+    let mut s = Sse::new();
+    let (p, q, r) = (s.mul(a.0, a.1), s.mul(b.0, b.1), s.mul(c.0, c.1));
+    let pq = s.add(p, q);
+    s.add(pq, r)
+}
+
 /// A vector into the frame's basis, the sums in retail's order: the
 /// current direction's.
 fn project_current(m: &[f32; 13], [x, y, z]: V3) -> V3 {
     [
-        ((m[1] * x) + (m[3] * z)) + (m[2] * y),
-        ((m[5] * y) + (x * m[4])) + (m[6] * z),
-        ((m[7] * x) + (m[9] * z)) + (m[8] * y),
+        sum3((m[1], x), (m[3], z), (m[2], y)),
+        sum3((m[5], y), (x, m[4]), (m[6], z)),
+        sum3((m[7], x), (m[9], z), (m[8], y)),
     ]
 }
 
 /// The desired direction's, whose second component sums in another order.
 fn project_desired(m: &[f32; 13], [x, y, z]: V3) -> V3 {
     [
-        ((m[1] * x) + (m[3] * z)) + (m[2] * y),
-        ((x * m[4]) + (m[6] * z)) + (m[5] * y),
-        ((m[7] * x) + (m[9] * z)) + (m[8] * y),
+        sum3((m[1], x), (m[3], z), (m[2], y)),
+        sum3((x, m[4]), (m[6], z), (m[5], y)),
+        sum3((m[7], x), (m[9], z), (m[8], y)),
     ]
 }
 
 /// A vector out of the frame's basis into the world.
 fn to_world(m: &[f32; 13], [x, y, z]: V3) -> V3 {
     [
-        ((m[7] * z) + (m[4] * y)) + (m[1] * x),
-        ((m[8] * z) + (m[5] * y)) + (m[2] * x),
-        ((m[9] * z) + (m[6] * y)) + (m[3] * x),
+        sum3((m[7], z), (m[4], y), (m[1], x)),
+        sum3((m[8], z), (m[5], y), (m[2], x)),
+        sum3((m[9], z), (m[6], y), (m[3], x)),
     ]
 }
 
@@ -484,13 +494,20 @@ pub fn aim_update(c: &AimConstants, i: &AimIn) -> AimOut {
     x.fsin();
     let bz = x.fstp_f32();
     let [dx, dy_, dz] = step;
-    let mut dot = ((bx * dx) + (bz * dz)) + (by * dy_);
+    let mut dot = sum3((bx, dx), (bz, dz), (by, dy_));
     if c.neg_one > dot {
         dot = c.neg_one;
     } else if dot > c.one {
         dot = c.one;
     }
-    let axis = [(bz * dy_) - (by * dz), (dz * bx) - (bz * dx), (by * dx) - (dy_ * bx)];
+    let axis = {
+        let mut s = Sse::new();
+        let mut cross = |a: f32, b: f32, c: f32, d: f32| {
+            let (p, q) = (s.mul(a, b), s.mul(c, d));
+            s.sub(p, q)
+        };
+        [cross(bz, dy_, by, dz), cross(dz, bx, bz, dx), cross(by, dx, dy_, bx)]
+    };
     let axis = normalise(axis, c.small).0;
     let angle = {
         let mut f = Fx::new();
@@ -508,7 +525,10 @@ pub fn aim_update(c: &AimConstants, i: &AimIn) -> AimOut {
     };
     AimOut {
         aim: normalise(to_world(m, step), c.small).0,
-        velocity: [axis[0] * limit, axis[1] * limit, axis[2] * limit],
+        velocity: {
+            let mut s = Sse::new();
+            [s.mul(axis[0], limit), s.mul(axis[1], limit), s.mul(axis[2], limit)]
+        },
     }
 }
 
