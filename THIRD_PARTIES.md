@@ -19,6 +19,12 @@ and maps come from each visitor's own disc.
 |---|---|---|
 | The room's Xbox console (`xbox.glb`, its tray, eject, power, ring and jewel cut from it) | `web/public/halo2/room/xbox.glb` | "XBOX (first generation)" by Marsoft (https://sketchfab.com/bear59814), CC BY 4.0; imported with `xbox_import.py`, which writes the credit into `roomCredits.json` |
 
+## The controller, a model under CC BY
+
+| What | Where | Whose |
+|---|---|---|
+| The room's Duke controllers, one on the bench for each pad plugged in | `web/public/halo2/room/duke.glb` | "Xbox DUKE Controller" by focca (https://sketchfab.com/focca), CC BY 4.0, from https://sketchfab.com/3d-models/xbox-duke-controller-a2bef8cc6712479faac881110dcb9bcf; imported with `duke_import.mjs`, which writes the credit into `roomCredits.json` |
+
 ## The recreated console media, the owner's recordings
 
 | What | Where |

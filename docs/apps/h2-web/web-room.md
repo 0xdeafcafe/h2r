@@ -1,13 +1,14 @@
 # The site's Xbox room
 
-Status: Partly built. The room, its TV, the dashboard picture, the sound, the imported console and the fallback stills are built.
-Code: `web/src/halo2/room.ts` (`startRoom`), `roomState.ts`, `roomHover.ts`, `bios.ts`, `dashboard.ts`, `crt.ts`, `roomPost.ts`, `roomGrade.ts`, `crtAudio.ts`, `intro.ts`, `introState.ts`, `roomLayout.json`, `roomCredits.json`; `web/scripts/halo2/room.py`, `room_kit.py`, `room_art.py`, `room_cover.py`, `room_look.py`, `room-pack.mjs`, `room-build.mjs`, `xbox_placeholder.py`, `xbox_import.py`, `room-shots.mjs`. Tests: `web/test/halo2/roomState.test.ts`, `roomGrade.test.ts`, `introState.test.ts`, `pageInput.test.ts` (the prompts), `couchView.test.ts` (the view control, the aspect's morph).
-Switch: none. The address takes `?tier=high|medium|low`; a dev server also takes `?room=<phase>`.
+Status: Partly built. The room, its TV, the dashboard picture, the sound, the imported console, the controllers and the fallback stills are built.
+Code: `web/src/halo2/room.ts` (`startRoom`), `roomState.ts`, `roomHover.ts`, `bios.ts`, `dashboard.ts`, `crt.ts`, `roomPost.ts`, `roomGrade.ts`, `crtAudio.ts`, `intro.ts`, `introState.ts`, `roomLayout.json`, `roomCredits.json`, `roomPads.ts`, `padPorts.ts`; `web/scripts/halo2/room.py`, `room_kit.py`, `room_art.py`, `room_cover.py`, `room_look.py`, `room-pack.mjs`, `room-build.mjs`, `xbox_placeholder.py`, `xbox_import.py`, `duke_import.mjs`, `room-shots.mjs`. Tests: `web/test/halo2/roomState.test.ts`, `roomGrade.test.ts`, `introState.test.ts`, `pageInput.test.ts` (the prompts), `couchView.test.ts` (the view control, the aspect's morph).
+Switch: none. The address takes `?tier=high|medium|low`; a dev server also takes `?room=<phase>` and `?pads=N` ([web-room-pads.md](web-room-pads.md)).
 
 | Piece | File | What it is |
 |---|---|---|
 | The room | `web/public/halo2/room/room.glb` | A living room by lamplight around a CRT on a walnut bench, with a beige PC on a desk, its light baked into textures |
 | The console | `web/public/halo2/room/xbox.glb` | The Xbox, from Marsoft's CC BY model through `xbox_import.py`, with the tray, eject button, power button, ring and jewel as nodes of their own |
+| The controllers | `web/public/halo2/room/duke.glb` | The Duke, from focca's CC BY model through `duke_import.mjs`, one on the bench for each pad on a port ([web-room-pads.md](web-room-pads.md)) |
 | The console's boot animation | `web/public/halo2/room/xbox-boot.mp4` | The owner's recreated boot animation, the 16:9 original letterboxed to the tube's 640 x 480, played once on the tube as the page loads, its own audio with it |
 | The console's sounds | `web/public/halo2/room/sound/` | The owner's recreated sounds: three dashboard ambience beds and the drive's buzz, looped mixed once the console has booted |
 | What the console reflects | `web/public/halo2/room/env.webp` | A panorama of the room from the console's place |
