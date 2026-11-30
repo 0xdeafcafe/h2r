@@ -74,6 +74,8 @@ pub enum Cmp {
     FlockTables,
     ScriptGlobals,
     Recorded,
+    /// Every array's valid byte (`Ai::valid_flags`): the map's disposal clears them, the new map sets them.
+    Valid,
 }
 
 /// One differential case.
