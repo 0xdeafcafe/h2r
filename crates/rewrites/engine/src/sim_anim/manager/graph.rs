@@ -51,8 +51,28 @@ fn element(c: &mut CpuAbi, g: &mut Bus<'_>, pc: u32) -> sim_native::Result {
             let mgr = g.u32(at(c.esp, 0x10)).unwrap_or(0);
             let words: Vec<u32> = (0..10).map(|i| g.u32(at(mgr, i * 4)).unwrap_or(0xdead_dead)).collect();
             let graph = g.u32(at(mgr, 0x68)).unwrap_or(0xdead_dead);
+            // `bdb60` keeps the object handle in `ebx` (pushed at `[esp+0x14]`
+            // here) and the manager in `ebp` (`[esp+0x10]`): name the object
+            // the manager belongs to, so the manager's offset in its body is
+            // visible.
+            let handle = g.u32(at(c.esp, 0x14)).unwrap_or(0);
+            let owner = (|| -> Option<String> {
+                let objects = g.u32(guest_layout::points::OBJECTS.base).ok()?;
+                let slot = at(g.u32(at(objects, 0x44)).ok()?, (handle & 0xffff) * 12);
+                let body = g.u32(at(slot, 8)).ok()?;
+                let kind = g.u8(at(slot, 3)).ok()?;
+                let size = g.u16(at(slot, 6)).ok()?;
+                let offset = g.u16(at(body, 0x12a)).ok()?;
+                let flags = g.u32(at(body, 4)).ok()?;
+                let def = g.u32(body).ok()?;
+                Some(format!(
+                    "object {handle:#x} kind {kind} body {body:#x} size {size:#x} def {def:#x} flags {flags:#x} +12a {offset:#x} (manager at body {:+#x})",
+                    mgr.wrapping_sub(body) as i32
+                ))
+            })()
+            .unwrap_or_else(|| format!("object {handle:#x} unreadable"));
             unimplemented!(
-                "anim 1daea0 from bdb60: graph {:#x} does not read; manager {mgr:#x} words 0..0x28 {words:x?}, +68 {graph:#x}, esi {:#x}",
+                "anim 1daea0 from bdb60: graph {:#x} does not read; manager {mgr:#x} words 0..0x28 {words:x?}, +68 {graph:#x}, esi {:#x}; {owner}",
                 c.edx,
                 c.esi
             );
