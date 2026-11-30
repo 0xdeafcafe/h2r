@@ -357,10 +357,12 @@ impl Host for Glue {
                             planned.extend(made.into_iter().map(|draw| (item.model, draw)));
                         }
                         // A render gap: logged once, the item drawn as nothing.
-                        Err(why) => render_bridge::gap::once(format_args!(
-                            "one_frame: first-person model {:#x} section {} part {} shader {:#x} layer {} pass {}: {why:?}",
-                            item.model, item.key.section, item.key.part, item.key.shader, pass.layer, item.pass
-                        )),
+                        Err(why) => {
+                            render_bridge::gap::once(format_args!(
+                                "one_frame: first-person model {:#x} section {} part {} shader {:#x} layer {} pass {}: {why:?}",
+                                item.model, item.key.section, item.key.part, item.key.shader, pass.layer, item.pass
+                            ));
+                        }
                     }
                 }
                 layered.push((pass.layer, planned));
