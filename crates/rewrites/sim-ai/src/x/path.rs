@@ -103,7 +103,6 @@ pub async fn f210690_to(cx: &mut AiCx<'_>, sector: i16, src: [f32; 3], dst: u32)
     call_mem(cx, 0x210690, &[(Reg::Eax, u32::from(sector as u16)), (Reg::Ebx, dst)], &[], &mut mem).await.eax as u8 != 0
 }
 
-}
 
 /// `26ccb0` (fourteen stack words: the world, a pointer to the disc set, the disc it leaves, a pointer to the
 /// origin, the aux word, the end's tag, a pointer to the direction, the margin, the reach, two flag bytes, the

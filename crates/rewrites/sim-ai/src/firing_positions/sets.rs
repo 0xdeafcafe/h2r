@@ -319,7 +319,7 @@ pub fn f26e030<'a>(cx: &'a AiCx<'_>, reference: u32) -> Option<&'a [u8]> {
 /// then `0x6c2`, each into the records after those before and each asked for what is left of `max`. The kind
 /// words are 2, 1 and 3 for the markers of each name. The count found is returned in `ax`.
 pub async fn f26e090(cx: &mut AiCx<'_>, object: u32, records: u32, kinds: u32, max: i16) -> i16 {
-    let mut found = x::obj::fb8d30_list(cx, object, 0x1000_06c0, i32::from(max) as u32, records).await;
+    let mut found = x::obj::fb8d30_into(cx, object, 0x1000_06c0, i32::from(max) as u32, records).await;
     if kinds != 0 && found > 0 {
         cx.mem_write(kinds, &[2, 0].repeat(found as usize));
     }
@@ -328,7 +328,7 @@ pub async fn f26e090(cx: &mut AiCx<'_>, object: u32, records: u32, kinds: u32, m
             break;
         }
         let at = records.wrapping_add((i32::from(found) * 0x70) as u32);
-        let n = x::obj::fb8d30_list(cx, object, flags, (i32::from(max) - i32::from(found)) as u32, at).await;
+        let n = x::obj::fb8d30_into(cx, object, flags, (i32::from(max) - i32::from(found)) as u32, at).await;
         if kinds != 0 {
             let from = i32::from(found);
             for k in from..from + i32::from(n) {

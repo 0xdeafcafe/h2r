@@ -63,7 +63,7 @@ pub async fn fb8d30(cx: &mut AiCx<'_>, unit: u32, flags: u32) -> ([u32; 27], i16
 
 /// `b8d30` with room for `count` results (`ebx` a guest pointer to `count` records of `0x70` bytes, written; `cl` zero;
 /// stack: a unit, the flags, the count): the markers of the unit the flags name, `eax` how many it found.
-pub async fn fb8d30_list(cx: &mut AiCx<'_>, unit: u32, flags: u32, count: u32, buffer: u32) -> i16 {
+pub async fn fb8d30_into(cx: &mut AiCx<'_>, unit: u32, flags: u32, count: u32, buffer: u32) -> i16 {
     call(cx, 0xb8d30, &[(Reg::Ecx, 0), (Reg::Ebx, buffer)], &[unit, flags, count]).await.eax as i16
 }
 

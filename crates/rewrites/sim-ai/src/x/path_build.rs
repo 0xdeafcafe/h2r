@@ -86,6 +86,7 @@ pub async fn f26c4e0_at(cx: &mut AiCx<'_>, from_at: u32, to_at: u32, world: u32,
 fn matrix_of(m: &Option<Mem>) -> [u32; MATRIX] {
     let m = m.as_ref().expect("the block comes back");
     std::array::from_fn(|i| m.words[i])
+}
 
 /// `272740` (`eax` a pointer to the segment's start, `edx` a pointer to its end, `esi` a pointer to a point, `ecx` a
 /// pointer to the vector out): the point of the segment nearest the point (the end when the segment is a point).

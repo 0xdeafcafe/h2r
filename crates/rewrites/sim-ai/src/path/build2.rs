@@ -597,7 +597,8 @@ async fn expand(cx: &mut AiCx<'_>, b: u32, s: &Step, e: &[u32; 12]) {
     let two = match i32::from(kind_word as i16) - 1 {
         0 | 4 | 5 => true,
         1 => {
-            let hints = r32(cx, r32(cx, b + 0x8c) + 0x3c);
+            let table = r32(cx, b + 0x8c);
+            let hints = r32(cx, table + 0x3c);
             r16(cx, hints.wrapping_add(e[3].wrapping_mul(20)).wrapping_add(0xa)) == 0
         }
         _ => false,
