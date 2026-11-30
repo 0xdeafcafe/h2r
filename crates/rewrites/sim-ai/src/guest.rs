@@ -388,12 +388,14 @@ fn put_u32<M: MemMut + ?Sized>(m: &mut M, at: u32, v: u32) -> Result<(), Fault> 
 }
 
 /// Makes the guest array `pool` stands for at `heap` and points the global `at` at it: the header
-/// words `datum_new` leaves, empty.
-fn lay_pool<T: RecordImage, M: MemMut + ?Sized>(m: &mut M, heap: &mut u32, at: u32, pool: &Pool<T>) -> Result<(), Fault> {
+/// words `datum_new` leaves, empty, and the name `seed` stands for.
+fn lay_pool<T: RecordImage, M: MemMut + ?Sized>(m: &mut M, heap: &mut u32, at: u32, seed: u16, pool: &Pool<T>) -> Result<(), Fault> {
     let cap = pool.capacity();
     let header = bump(heap, 0x4c);
     let data = bump(heap, cap * T::SIZE as u32);
     let bitmap = bump(heap, cap.div_ceil(32) * 4);
+    // The name's first two bytes, which `datum_delete_all` seeds the next salt from.
+    m.write_bytes(header, &seed.to_le_bytes())?;
     put_u32(m, header + 0x20, cap)?;
     put_u32(m, header + 0x24, T::SIZE as u32)?;
     m.write_bytes(header + VALID, &[u8::from(pool.is_valid())])?;
@@ -418,21 +420,21 @@ impl Ai {
     /// (`tests/differential/lifted.rs`). The caller maps the memory and calls
     /// [`Self::mark_all_dirty`] before the scatter.
     pub fn lay_out<M: MemMut + ?Sized>(&self, m: &mut M, heap: &mut u32) -> Result<(), Fault> {
-        lay_pool(m, heap, at::ACTORS, &self.actors)?;
-        lay_pool(m, heap, at::PROPS, &self.props)?;
-        lay_pool(m, heap, at::PROP_REFS, &self.prop_refs)?;
-        lay_pool(m, heap, at::TRACKS, &self.tracks)?;
-        lay_pool(m, heap, at::CLUMPS, &self.clumps)?;
-        lay_pool(m, heap, at::JOINTS, &self.joints)?;
-        lay_pool(m, heap, at::FIRING_SETS, &self.firing_sets)?;
-        lay_pool(m, heap, at::SQUADS, &self.squads)?;
-        lay_pool(m, heap, at::SQUAD_GROUPS, &self.squad_groups)?;
-        lay_pool(m, heap, at::SWARMS, &self.swarms)?;
-        lay_pool(m, heap, at::FLOCKS, &self.flocks)?;
-        lay_pool(m, heap, at::COMMAND_SCRIPTS, &self.command_scripts)?;
-        lay_pool(m, heap, at::CS_RECORDS, &self.cs_records)?;
-        lay_pool(m, heap, at::VOCALISATIONS, &self.vocalisations)?;
-        lay_pool(m, heap, at::RECORDED, &self.recorded)?;
+        lay_pool(m, heap, at::ACTORS, name::ACTOR, &self.actors)?;
+        lay_pool(m, heap, at::PROPS, name::PROP, &self.props)?;
+        lay_pool(m, heap, at::PROP_REFS, name::PROP, &self.prop_refs)?;
+        lay_pool(m, heap, at::TRACKS, name::TRACK, &self.tracks)?;
+        lay_pool(m, heap, at::CLUMPS, name::CLUMP, &self.clumps)?;
+        lay_pool(m, heap, at::JOINTS, name::JOINT, &self.joints)?;
+        lay_pool(m, heap, at::FIRING_SETS, name::FIRING_SET, &self.firing_sets)?;
+        lay_pool(m, heap, at::SQUADS, name::SQUAD, &self.squads)?;
+        lay_pool(m, heap, at::SQUAD_GROUPS, name::SQUAD, &self.squad_groups)?;
+        lay_pool(m, heap, at::SWARMS, name::SWARM, &self.swarms)?;
+        lay_pool(m, heap, at::FLOCKS, name::FLOCK, &self.flocks)?;
+        lay_pool(m, heap, at::COMMAND_SCRIPTS, name::COMMAND_SCRIPT, &self.command_scripts)?;
+        lay_pool(m, heap, at::CS_RECORDS, name::JOINT, &self.cs_records)?;
+        lay_pool(m, heap, at::VOCALISATIONS, name::VOCALISATION, &self.vocalisations)?;
+        lay_pool(m, heap, at::RECORDED, name::RECORDED, &self.recorded)?;
         lay_block::<AiGlobals, M>(m, heap, at::GLOBALS)?;
         lay_block::<PlayerSlots, M>(m, heap, at::PLAYER_SLOTS)?;
         lay_block::<DialogueGlobals, M>(m, heap, at::DIALOGUE)?;
