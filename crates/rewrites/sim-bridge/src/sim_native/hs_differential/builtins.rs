@@ -662,7 +662,11 @@ fn the_rust_builtin_bodies_match_their_lifted_evaluators() {
                 // lifted evaluator answers it on the Rust side's world, so the
                 // body up to the request is what is compared; the kernel itself
                 // is not run here.
-                Outcome::Animate(_) => {
+                // A sound system call (`engine::hs_runtime::sound`) runs guest
+                // calls too: only the cases that make none are run here (the
+                // predict, the none-tag loops), the rest stay in
+                // `SOUND_CALLS`, whose entries the sound tests cover.
+                Outcome::Animate(_) | Outcome::Sound(_) => {
                     let guest = {
                         let mut m = Shim::new(&mut rust.ram);
                         hs_guest::provision(&mut m, &pending, 0, 0, &[]).unwrap()
@@ -686,9 +690,19 @@ fn the_rust_builtin_bodies_match_their_lifted_evaluators() {
     }
     for (evaluate, name) in rust_evaluators() {
         println!("{name}: {} cases match", ran.get(&evaluate).copied().unwrap_or(0));
-        assert!(ran.contains_key(&evaluate), "{name} has no case");
+        assert!(ran.contains_key(&evaluate) || SOUND_CALLS.contains(&evaluate), "{name} has no case");
     }
 }
+
+/// The sound builtins that call into the sound system, or set a class row:
+/// the harness has no sound manager or class rows to answer them, so no case
+/// runs them (`sim_script::natives::tests` checks each call, and
+/// `tick_phases::sound_classes` the class targets against `0x221980`).
+const SOUND_CALLS: [u32; 18] = [
+    0x002a_9db0, 0x002a_9e00, 0x002a_9e60, 0x002a_9ed0, 0x002a_9f30, 0x002a_9f70, 0x002a_9fe0, 0x002a_a020,
+    0x002a_a060, 0x002a_a0b0, 0x002a_a0f0, 0x002a_a140, 0x002a_a180, 0x002a_a3a0, 0x002a_a3f0, 0x002a_a1c0,
+    0x002a_a2c0, 0x002a_a330,
+];
 
 /// The cases of the `sim_script::natives` bodies: each evaluator over the
 /// argument values that reach each branch, in the order the stateful ones
@@ -830,6 +844,10 @@ fn ported_cases(w: &World, game: (u32, u16, u8, u16), cases: &mut Vec<Case>) {
     for evaluate in [0x002a_8e70, 0x002a_2f50, 0x002a_9780, 0x002a_97a0, 0x002a_c3e0, 0x002a_c9f0] {
         add(evaluate, &[], vec![(0x004b_9970, vec![0x55; 0x30]), (0x0050_93fc, vec![1])], game);
     }
+    // The sound builtins that call nothing: the predict, the none-tag loops.
+    add(0x002a_9d70, &[7], none(), game);
+    add(0x002a_a1c0, &[u32::MAX, 1.0f32.to_bits()], none(), game);
+    add(0x002a_a240, &[u32::MAX, 1], none(), game);
     for settings in [SETTINGS_BLOCK, 0] {
         for distance in [1.5f32, 0.0, -3.0] {
             add(0x002a_b400, &[distance.to_bits()], vec![word(0x0050_93e0, settings)], game);

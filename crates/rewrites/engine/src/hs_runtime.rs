@@ -40,6 +40,7 @@ mod animation;
 mod builtins;
 mod delete;
 mod host;
+mod sound;
 pub(crate) use builtins::volume_marker;
 
 pub use animation::Animation;
@@ -180,6 +181,10 @@ static DELETING: AtomicU32 = AtomicU32::new(u32::MAX);
 /// The custom animation a parked body asked the driver to run, set and
 /// taken as [`DELETING`] is.
 static ANIMATING: Mutex<Option<animation::Animation>> = Mutex::new(None);
+
+/// The sound system call a parked body asked the driver to run
+/// ([`sound`]), set and taken as [`ANIMATING`] is.
+static SOUNDING: Mutex<Option<sim_script::natives::sound::SoundCall>> = Mutex::new(None);
 
 /// A hook run when a global is stored (`0x0020a490`'s entry): the guest
 /// cell already holds the value. The word is `eax`.
@@ -612,6 +617,11 @@ async fn finish(cx: &Cx, reserve: u32, mut pass: Pass) -> Result<(), EntryError>
             pass = animate_and_resume(cx, reserve, animation).await?;
             continue;
         }
+        let sounding = SOUNDING.lock().unwrap_or_else(|e| e.into_inner()).take();
+        if let Some(call) = sounding {
+            pass = sound_and_resume(cx, reserve, call).await?;
+            continue;
+        }
         let guest = cx.write(|m| {
             if let Some(view) = with(|r| (hs_guest::mirror(m, &r.vm), sync_globals(m, &r.vm, r.strings))) {
                 view.0?;
@@ -674,6 +684,7 @@ async fn delete_and_resume(
             builtins::Outcome::Delete(next) => object = next,
             builtins::Outcome::Done(value) => break value?,
             builtins::Outcome::Animate(a) => panic!("hs builtin: a delete re-run asks for {a:?}"),
+            builtins::Outcome::Sound(c) => panic!("hs builtin: a delete re-run asks for {c:?}"),
         }
     };
     Ok(cx.write(|m| {
@@ -688,6 +699,22 @@ async fn delete_and_resume(
 /// resume the pass with its value (none for the stop).
 async fn animate_and_resume(cx: &Cx, reserve: u32, animation: animation::Animation) -> Result<Pass, EntryError> {
     let value = Cell(animation::run(cx, reserve, animation).await);
+    Ok(cx.write(|m| {
+        let mut e = GuestEngine::new(m)?;
+        let Some(pass) = with(|r| r.vm.resume(&mut e, Answer::Returned(value))) else { return Ok(Pass::Done) };
+        let pass = pass.unwrap_or_else(|er| panic!("hs_runtime: resume: {er}"));
+        e.finish(pass)
+    })?)
+}
+
+/// A parked body asked for a sound system call ([`builtins::Outcome`]): run
+/// it and resume the pass with the value its answer names.
+async fn sound_and_resume(
+    cx: &Cx,
+    reserve: u32,
+    call: sim_script::natives::sound::SoundCall,
+) -> Result<Pass, EntryError> {
+    let value = Cell(sound::run(cx, reserve, call).await);
     Ok(cx.write(|m| {
         let mut e = GuestEngine::new(m)?;
         let Some(pass) = with(|r| r.vm.resume(&mut e, Answer::Returned(value))) else { return Ok(Pass::Done) };
@@ -908,6 +935,12 @@ impl Engine for GuestEngine<'_> {
             // the driver runs it and resumes with its value ([`finish`]).
             builtins::Outcome::Animate(animation) => {
                 *ANIMATING.lock().unwrap_or_else(|e| e.into_inner()) = Some(animation);
+                return Err(EngineError::Pending);
+            }
+            // A sound system call makes guest calls: park the pass and the
+            // driver runs it ([`finish`]).
+            builtins::Outcome::Sound(call) => {
+                *SOUNDING.lock().unwrap_or_else(|e| e.into_inner()) = Some(call);
                 return Err(EngineError::Pending);
             }
         };

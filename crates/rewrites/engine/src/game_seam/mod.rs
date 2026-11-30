@@ -43,10 +43,9 @@ pub mod save;
 pub mod timers;
 
 /// The guest functions the rows call that are not another module's list
-/// ([`rounds::GUEST_CALLS`], [`policy::GUEST_CALLS`]): the AI's notice, the
-/// end fade, the results' two calls.
-pub const GUEST_CALLS: &[u32] =
-    &[timers::AI_NOTICE, crate::tick_phases::sound_classes::END_FADE, results::TIME, results::STANDINGS];
+/// ([`rounds::GUEST_CALLS`], [`policy::GUEST_CALLS`]): the AI's notice and
+/// the results' two calls.
+pub const GUEST_CALLS: &[u32] = &[timers::AI_NOTICE, results::TIME, results::STANDINGS];
 
 /// Every row entry this module serves.
 pub const ENTRIES: &[u32] =

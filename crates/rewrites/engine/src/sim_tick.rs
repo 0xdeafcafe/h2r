@@ -343,10 +343,11 @@ const fn set(ids: &[StoreId]) -> StoreSet {
 
 const NONE: StoreSet = StoreSet::EMPTY;
 /// The stores no seam carries: the world's typed input ([`StoreId::Input`],
-/// set by the envelope) and the anim, scripts and ext stores, which have no
+/// set by the envelope), the anim, scripts and ext stores, and the sound table
+/// (`sim_sound::instances::Sounds`, reached through its entries), which have no
 /// guest mirror to scatter or import (`sim_bridge::world::seam_held` is false
 /// for each). A row names none of them: what it touches of them is not a seam.
-pub const RUST_OWNED: StoreSet = StoreSet::of(&[StoreId::Anim, StoreId::Scripts, StoreId::Input, StoreId::Ext]);
+pub const RUST_OWNED: StoreSet = StoreSet::of(&[StoreId::Anim, StoreId::Scripts, StoreId::Input, StoreId::Ext, StoreId::Sound]);
 /// Every store a seam can carry: what a row whose sets are still unmapped declares.
 pub const EVERY: StoreSet = StoreSet::EVERY.without(RUST_OWNED);
 
@@ -388,8 +389,9 @@ pub const SYSTEMS: &[System] = &[
     ),
     // crate::tick_phases::recording_playback.
     rust(0x001f_b510, "pool_walk_4f5724", EVERY, EVERY),
-    // crate::tick_phases::sound_history.
-    rust(0x0020_b660, "periodic_sound_walk", set(&[S::Game]), set(&[S::Sound])),
+    // crate::tick_phases::sound_history: the history cells are its own typed
+    // store (sim_sound::history::HISTORY), imported and scattered by the phase.
+    rust(0x0020_b660, "periodic_sound_walk", set(&[S::Game]), NONE),
     // The engine's update, a Port row (crate::game_shared): the shared steps in Rust over
     // guest memory, the rules host's rules beside them; the engine object's virtuals and the
     // steps no module owns yet are its guest calls.
@@ -415,7 +417,7 @@ pub const SYSTEMS: &[System] = &[
         0x000b_7060,
         "objects_after_physics",
         set(&[S::Physics, S::Players, S::Game]),
-        set(&[S::Objects, S::Effects, S::Lights, S::Sound, S::Rng, S::Physics]),
+        set(&[S::Objects, S::Effects, S::Lights, S::Rng, S::Physics]),
     ),
     guest(0x000b_7150, "objects_final", NONE, set(&[S::Objects])),
     // crate::tick_phases::physics_activity.
@@ -451,9 +453,9 @@ pub const SYSTEMS: &[System] = &[
     world(0x001d_f500, "state_4f55ec_update", NONE, set(&[S::Game, S::Ai]), crate::game_seam::rows::TIMERS),
     // The game-over check, a World row.
     world(0x0013_8e40, "game_over_check", set(&[S::Players]), set(&[S::Game]), crate::game_seam::rows::CHECK),
-    // The after-game countdown, a World row. The end fade (0x188cd0, a write
-    // into the sound classes) is its callee.
-    world(0x0013_8eb0, "script_globals_step", NONE, set(&[S::Game, S::Sound]), crate::game_seam::rows::FADE),
+    // The after-game countdown, a World row. The end fade (0x188cd0, the sound
+    // classes' targets in guest memory) is Rust, tick_phases::sound_classes.
+    world(0x0013_8eb0, "script_globals_step", NONE, set(&[S::Game]), crate::game_seam::rows::FADE),
     // The checkpoint policy, a World row (crate::game_seam::policy): the AI's
     // blocker, the safety queries and retail's save are its callees.
     world(0x0022_6050, "game_save_policy", EVERY, set(&[S::Game]), crate::game_seam::rows::SAVE),

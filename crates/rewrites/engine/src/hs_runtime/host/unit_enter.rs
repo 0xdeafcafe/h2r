@@ -32,15 +32,19 @@ fn clear_request(m: &mut dyn GuestMemory, unit: u32, kind: u32) -> Result<(), Me
     if callback != 0 {
         logging::gap!((), "unit enter: the request callback {callback:#x} of kind {kind:#x} (0x4677c8 table) is not ported: no lifted fallback; it does not run");
     }
-    let block = type_block(m, object_body(m, unit)?)?;
+    let body = object_body(m, unit)?;
+    let block = type_block(m, body)?;
     let word = block.wrapping_add(4).wrapping_add((kind >> 5).wrapping_mul(4));
-    m.set_u32(word, m.u32(word)? & !(1u32 << (kind & 31)))
+    let value = m.u32(word)? & !(1u32 << (kind & 31));
+    m.set_u32(word, value)
 }
 
 /// `0x00101240(weapon)`: bit 3 of the weapon definition's `+0x12c` flags —
 /// the weapon is mounted to its seat.
-fn weapon_mounted(m: &dyn GuestMemory, weapon: u32) -> Result<bool, MemFault> {
-    let definition = tag_data(m, m.u32(object_body(m, weapon)?)?)?;
+fn weapon_mounted(m: &mut dyn GuestMemory, weapon: u32) -> Result<bool, MemFault> {
+    let body = object_body(m, weapon)?;
+    let tag = m.u32(body)?;
+    let definition = tag_data(m, tag)?;
     Ok((m.u32(definition.wrapping_add(0x12c))? >> 3) & 1 != 0)
 }
 
@@ -154,7 +158,8 @@ fn enter_flow(
     // The seat's marker: the owner's definition (`+0x1cc`) holds the
     // `0xb0`-byte markers, its `+4` the seat's name.
     let owner_body = object_body(m, owner)?;
-    let definition = tag_data(m, m.u32(owner_body)?)?;
+    let owner_tag = m.u32(owner_body)?;
+    let definition = tag_data(m, owner_tag)?;
     let marker = m.u32(definition.wrapping_add(0x1cc))?.wrapping_add((seat as i16 as i32 as u32).wrapping_mul(0xb0));
     if m.u32(body.wrapping_add(0x13c))? != u32::MAX {
         logging::gap!((), "unit enter: the player unlink 0x000bbe60 of unit {unit:#x} is not ported: no lifted fallback; the player stays linked");
@@ -258,7 +263,8 @@ fn reset_requests(m: &mut dyn GuestMemory, unit: u32) -> Result<(), MemFault> {
         clear_request(m, unit, kind)?;
     }
     unit_request(m, unit, &[0x13, 0, 0, 0, 0, 0, 0, 0])?;
-    logging::gap!((), "unit enter: the script state reset 0x00114240 of unit {unit:#x} is not ported: no lifted fallback; it does not run")
+    logging::gap!((), "unit enter: the script state reset 0x00114240 of unit {unit:#x} is not ported: no lifted fallback; it does not run");
+    Ok(())
 }
 
 /// `0x000ea6b0(unit, kind)`: the post-enter sync. A unit without a parent
@@ -278,7 +284,8 @@ fn seat_sync(m: &mut dyn GuestMemory, unit: u32) -> Result<(), MemFault> {
         return Ok(());
     }
     let parent_body = object_body(m, parent)?;
-    let definition = tag_data(m, m.u32(parent_body)?)?;
+    let parent_tag = m.u32(parent_body)?;
+    let definition = tag_data(m, parent_tag)?;
     let marker = m.u32(definition.wrapping_add(0x1cc))?.wrapping_add((seat as i16 as i32 as u32).wrapping_mul(0xb0));
     let flags = m.u32(marker)?;
     logging::gap!((), "unit enter: the control flags 0x000b9c60 (unit {unit:#x}, seat flags {flags:#x}) are not ported: no lifted fallback; they are not set");
@@ -288,7 +295,8 @@ fn seat_sync(m: &mut dyn GuestMemory, unit: u32) -> Result<(), MemFault> {
             logging::gap!((), "unit enter: the control flags 0x000b9c60 of the playback are not ported: no lifted fallback; they are not set");
         }
     }
-    logging::gap!((), "unit enter: the seat walk 0x000d1360 (parent {parent:#x}, seat {seat}) is not ported: no lifted fallback; the seat state is not walked")
+    logging::gap!((), "unit enter: the seat walk 0x000d1360 (parent {parent:#x}, seat {seat}) is not ported: no lifted fallback; the seat state is not walked");
+    Ok(())
 }
 
 #[cfg(test)]
@@ -347,9 +355,9 @@ mod tests {
         g.map(0x004e_3b44, 8).put_u32(0x004e_3b44, TAGS);
         g.map(TAGS + 0x50, 0x10).put_u32(TAGS + 0x58, ENTRY);
         g.map(ENTRY, 0x200).put_u32(ENTRY + 0x12c, 1 << 3);
-        assert!(weapon_mounted(&g, WEAPON).unwrap());
+        assert!(weapon_mounted(&mut g, WEAPON).unwrap());
         g.put_u32(ENTRY + 0x12c, 1 << 4);
-        assert!(!weapon_mounted(&g, WEAPON).unwrap());
+        assert!(!weapon_mounted(&mut g, WEAPON).unwrap());
     }
 
     /// A forced request for a unit that has a parent is refused (`0xea252`)

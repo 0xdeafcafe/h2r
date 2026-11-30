@@ -17,9 +17,11 @@
 # Callout seams (a guest call a `World` row makes, docs/engine/sim-world.md,
 # "World rows and callouts") are `[callout_rows]`: per store, the callees the
 # `World` rows of `SYSTEMS` declare whose `reads` or `writes` name it, one per
-# callee per row. Rows 19 and 21 are `World` rows with a callee each: the
-# AI's notice `0x1c9830` (reads the game store, writes the AI's) and the end
-# fade `0x188cd0` (writes the sound classes). Row 15, the effects, declares
+# callee per row. Row 19 is a `World` row with a callee: the
+# AI's notice `0x1c9830` (reads the game store, writes the AI's). The end fade
+# `0x188cd0` of row 21 is Rust over the class rows (`tick_phases::sound_classes`).
+# The sound store is at 0 in all three tables: `Sounds` is Rust's alone.
+# Row 15, the effects, declares
 # 3: the alive test's function value `0xbab40` and render-state record `0x3ddd0` and the
 # event clock `0x1792b0` (`engine::effects_seam::rows`; the cluster and seen
 # tests are `sim_effects::visibility`, the delete's salt check is
@@ -121,7 +123,7 @@ objects = 3
 physics = 3
 anim = 0
 players = 5
-sound = 3
+sound = 0
 effects = 2
 ai = 2
 scripts = 0
@@ -137,7 +139,7 @@ objects = 3
 physics = 2
 anim = 0
 players = 1
-sound = 1
+sound = 0
 effects = 1
 ai = 0
 scripts = 0
@@ -153,7 +155,7 @@ objects = 284
 physics = 28
 anim = 0
 players = 61
-sound = 2
+sound = 0
 effects = 4
 ai = 211
 scripts = 0

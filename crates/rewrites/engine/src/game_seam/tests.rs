@@ -168,16 +168,19 @@ fn a_client_is_not_asked_for_the_game_over_check() {
 }
 
 #[test]
-fn the_fade_row_calls_the_end_fade_once_when_due_and_records_it() {
+fn the_fade_row_runs_the_end_fade_in_rust_once_when_due_and_records_it() {
     let mut g = base();
     g.map(0x0063_4000, 0x2000).map(0x0045_d000, 0x1000).map(0x004e_3000, 0x4000);
     g.map(0x004f_5000, 0x1000).map(0x0054_7000, 0x1000);
+    // The end fade reads the game's engine slot (none here: it does nothing).
+    g.map(0x004e_9000, 0x1000).map(0x0055_e000, 0x1000).map(0x0064_0000, 0x1000);
+    g.put_u32(engine::GAME, 0x0064_0000);
     let e = 0x0063_4000;
     g.put_u32(check::ENGINE, e).put_u32(e + 8, 1).put_u8(e + 0xc, 4);
     g.put_u8(e + fade::OVER, 1).put_u32(e + fade::LEFT, 9).put_f32(fade::FADE_AT, 2.0);
     // 0.25 s a tick: 8 ticks left is 2 s, the threshold.
     let (calls, guest, game) = run_entry(g, fade::ENTRY, 0.25);
-    assert_eq!(calls, [rows::END_FADE.entry]);
+    assert!(calls.is_empty(), "the end fade is Rust: no guest call");
     assert_eq!((guest.u8(e + fade::FADED).unwrap(), guest.u32(e + fade::LEFT).unwrap()), (1, 8));
     assert!(!sim_game::lock(&game).dirty.any(), "scattered and clean");
 }
