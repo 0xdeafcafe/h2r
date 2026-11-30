@@ -134,9 +134,11 @@ export class Sessions {
   }
 
   /** Accounts free to be in a session: not hosting one and not on a roster. */
+  /** Idle accounts the mock can sign for: a visitor's own account keeps its
+   * private key in the browser, so it never hosts a simulated session. */
   private free() {
     const busy = new Set(this.open().flatMap((s) => Object.keys(s.players)));
-    return [...this.world.accounts.values()].filter((a) => !busy.has(a.xuid));
+    return [...this.world.accounts.values()].filter((a) => !busy.has(a.xuid) && a.key.privateKey);
   }
 
   private tag(xuid: string): Who {
@@ -213,7 +215,7 @@ export class Sessions {
 
   /** Finished co-op games from before the mock started, oldest last. */
   private seedCoopHistory(n: number): void {
-    const accounts = [...this.world.accounts.values()];
+    const accounts = [...this.world.accounts.values()].filter((a) => a.key.privateKey);
     if (accounts.length < 2) return;
     let ended = this.world.now;
     for (let i = 0; i < n; i++) {
