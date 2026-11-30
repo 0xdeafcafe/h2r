@@ -238,6 +238,11 @@ impl Host for Glue {
         *self.entry.lock().unwrap_or_else(|e| e.into_inner()) = Some(entry);
         Some(set)
     }
+    fn layer_pass_count(&self, model: u32, layer: u8, level: u8, section: u16, part: u8, shader: u32) -> Option<usize> {
+        let models = self.state.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|s| Arc::clone(&s.models))?;
+        let lit = models.lit.lock().unwrap_or_else(|e| e.into_inner());
+        lit.as_ref()?.layer_pass_count(model, layer, level, section, part, shader)
+    }
     fn resident(&self) -> Option<Arc<NativeSet>> {
         let generation = render_bridge::native_map_work::generation();
         let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
@@ -312,6 +317,14 @@ impl Host for Glue {
         let states = crate::native_objects_glue::opaque_states();
         let time = native_render::layer_pass::render_time(&Ro(mem));
         let mut draws = Vec::new();
+        // The view's layers besides 3 (`FIRST_PERSON_ITEM_LAYERS`), each
+        // with its items' draws. Layers 1 and 17 bind the material bank's
+        // c[18] row, as the scene's objects' do.
+        let mut layered: Vec<(u8, Vec<(u32, PlannedDraw)>)> = Vec::new();
+        let mut layer_entry = native_render::object_program_gpu::ObjectLayerEntry {
+            states: crate::native_objects_glue::opaque_states(),
+            c18: crate::native_objects_glue::entry_states(mem).0.c18,
+        };
         {
             let mut lit = models.lit.lock().unwrap_or_else(|e| e.into_inner());
             for instance in scene.instances_of(view) {
@@ -334,22 +347,56 @@ impl Host for Glue {
                     draws.push((instance.model, draw));
                 }
             }
-            if !draws.is_empty() {
-                let (gpu, colour, depth) = crate::native_world_glue::pipeline_target();
-                if !lit.as_mut().expect("one_frame: first-person geometry unavailable")
-                    .frame_pipelines_ready(&gpu, colour, depth, &draws)
-                    .unwrap_or_else(|why| panic!("one_frame: first-person pipeline: {why}"))
+            let lit = lit.as_mut().expect("one_frame: first-person geometry unavailable");
+            for pass in scene.layers_of(view) {
+                let mut planned = Vec::new();
+                for item in scene.items_of(pass) {
+                    match lit.plan_layer_item(item.model, pass.layer, scene, pass, item, &layer_entry) {
+                        Ok(made) => {
+                            layer_entry.c18 = lit.c18_after(item.model, layer_entry.c18, &made);
+                            planned.extend(made.into_iter().map(|draw| (item.model, draw)));
+                        }
+                        // A render gap: logged once, the item drawn as nothing.
+                        Err(why) => render_bridge::gap::once(format_args!(
+                            "one_frame: first-person model {:#x} section {} part {} shader {:#x} layer {} pass {}: {why:?}",
+                            item.model, item.key.section, item.key.part, item.key.shader, pass.layer, item.pass
+                        )),
+                    }
+                }
+                layered.push((pass.layer, planned));
+            }
+            let (gpu, colour, depth) = crate::native_world_glue::pipeline_target();
+            for set in std::iter::once(&draws).chain(layered.iter().map(|(_, planned)| planned)) {
+                if !set.is_empty()
+                    && !lit.frame_pipelines_ready(&gpu, colour, depth, set)
+                        .unwrap_or_else(|why| panic!("one_frame: first-person pipeline: {why}"))
                 {
                     return;
                 }
             }
         }
+        // Layer 1 before layer 3: it writes the depth layer 3's `Equal`
+        // passes test (the arms, part of the weapon) and the accumulation
+        // target layer 3 samples; the rest after. All in the view's
+        // transparents slot, where the first person draws over the world.
+        let slot = frame_types::SlotAt { slot: frame_types::Slot::Transparents, view: view.key.view };
+        let token = crate::native_world_glue::view_token(scene.id.frame, u32::from(view.key.view));
+        let layer_models: Arc<dyn crate::native_layers_glue::LayerModels> = Arc::<Models>::clone(&models);
+        let (first, later): (Vec<_>, Vec<_>) = layered.into_iter().filter(|(_, p)| !p.is_empty()).partition(|(layer, _)| *layer == 1);
+        for (layer, planned) in first {
+            let texaccum = crate::native_objects_glue::frame_accumulation(&planned);
+            crate::native_layers_glue::push_object_layer_at(slot, token, layer, Arc::clone(&layer_models), planned, texaccum);
+        }
         if !draws.is_empty() {
             let texaccum = crate::native_objects_glue::frame_accumulation(&draws);
             native_render::frame_builder().push(native_render::stage::FrameOp::Stage {
-                slot: frame_types::SlotAt { slot: frame_types::Slot::Transparents, view: view.key.view },
+                slot,
                 stage: Box::new(FirstPersonPass { models, draws, texaccum }),
             });
+        }
+        for (layer, planned) in later {
+            let texaccum = crate::native_objects_glue::frame_accumulation(&planned);
+            crate::native_layers_glue::push_object_layer_at(slot, token, layer, Arc::clone(&layer_models), planned, texaccum);
         }
     }
 

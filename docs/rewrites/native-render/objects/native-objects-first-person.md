@@ -66,7 +66,11 @@ selected sections and their palette offsets for this view.
 `first_person_items::mounted_records` reads the private record indices, selects
 the visible parts and their shader levels, and returns their layer masks.
 The scene stores the base parts, their owners, subparts and matrix rows
-under the view's player and viewport.
+under the view's player and viewport. A part whose layer word holds
+layer 1, 8, 20 or 7 (`viewmodels::FIRST_PERSON_ITEM_LAYERS`) also takes
+one item per pass of that layer (`Host::layer_pass_count`) in the view's
+layer pass. The view holds no auxiliary rows and clip, so these items
+draw without `PartFlags::AUX_DEPTH`, with the same rows as layer 3.
 
 ## Effects
 
@@ -104,8 +108,16 @@ gate that closed, `first_person_gather_<why>` in `render.scene`
 
 `native_first_person_load` mounts the requested render model. Each
 part's program inherits the native opaque pass state. The host plans
-the frame scene's parts through `LitObjects::plan_part_of`, warms their
-pipelines and appends a `FirstPersonPass` at the view's transparent slot.
+the frame scene's parts through `LitObjects::plan_part_of` and the
+view's layer items through `LitObjects::plan_layer_item`, warms their
+pipelines and pushes them at the view's transparents slot in call 0's
+order:
+
+| Order | Stage | Why |
+|---|---|---|
+| 1 | layer 1 (`native_layers_glue::push_object_layer_at`), into Game(1) and the scene depth | writes the depth that layer-3 passes testing `Equal` without writes need (`fp_arms`, part of each weapon), and the accumulation layer 3 samples |
+| 2 | layer 3, `FirstPersonPass` | the base parts |
+| 3 | layers 8, 20, 7 | as the scene's objects |
 A part sampling engine texture 3 binds the frame graph's accumulation
 colour target, Game(1), at its logical size.
 

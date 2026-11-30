@@ -147,6 +147,13 @@ pub trait Host: Send + Sync {
         mode: u32,
         parts: &[u32],
     ) -> Outcome;
+    /// How many passes first-person model `model` holds of `layer` at
+    /// `level` for a part (`section`, `part`, `shader`): one item each in
+    /// the view's layer (`native_scene_lists::append_viewmodels`). `None`
+    /// when the model is not resident or holds none.
+    fn layer_pass_count(&self, _model: u32, _layer: u8, _level: u8, _section: u16, _part: u8, _shader: u32) -> Option<usize> {
+        None
+    }
     /// Submit the open first-person view to the native graph.
     fn draw_frame(&self, _mem: &mut dyn GuestMemory, _scene: &FrameScene, _view: &View) {
         panic!("one_frame: first-person scene host unavailable");
@@ -495,9 +502,10 @@ pub(crate) fn frame_draw(mem: &mut dyn GuestMemory, key: frame_scene::ViewKey, c
             found
         };
         let mounted = crate::native_scene_lists::DisplayGeometry::Mounted(&maps);
+        let passes = |model, layer, level, section, part, shader| host.layer_pass_count(model, layer, level, section, part, shader);
         // The owner and its weapon are the sim's objects (`crate::sim_view`).
         let appended = crate::sim_view::with_sim_owned(&*mem, |m| {
-            crate::native_scene_lists::append_viewmodels(m, camera, mounted, parts, builder)
+            crate::native_scene_lists::append_viewmodels(m, camera, mounted, parts, &passes, builder)
         });
         if let Err(why) = appended {
             let Some(model) = missing.get() else {

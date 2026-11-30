@@ -1561,7 +1561,7 @@ mod setup_tests {
         let mut builder = SceneBuilder::default();
         builder.begin(SceneId::default());
         builder.open_view(ViewKey { player: 0, view: 0, kind: ViewKind::FirstPerson }, camera).unwrap();
-        append_viewmodels(&mem, camera, TEST_MOUNTED, &parts, &mut builder).unwrap();
+        append_viewmodels(&mem, camera, TEST_MOUNTED, &parts, &|_, _, _, _, _, _| None, &mut builder).unwrap();
         let (scene, view) = builder.open().unwrap();
         let instances = scene.instances_of(view);
         assert_eq!(instances.len(), 1);
