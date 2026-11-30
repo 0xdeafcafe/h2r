@@ -75,6 +75,14 @@ pub fn offset() -> u32 {
     lock().offset()
 }
 
+/// The offset set to `ticks` with no wall time pending: the state a
+/// recorded tick had (the parity oracle's, `parity_trace::Tick::frame_offset`).
+pub fn set_offset(ticks: u32) {
+    let mut c = lock();
+    c.offset = ticks;
+    c.carry = 0;
+}
+
 /// Back to zero, with no frame seen (a fresh run).
 pub fn reset() {
     *lock() = FrameClock::new();

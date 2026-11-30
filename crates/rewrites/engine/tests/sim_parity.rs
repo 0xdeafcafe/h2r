@@ -890,6 +890,7 @@ fn check_tick(
         },
     };
     let regions = regions(&m, xbe);
+    sim_bridge::sim_sound::frame_clock::set_offset(tick.frame_offset);
     let mut sound = match Sound::new(&tick.sound_entry) {
         Ok(s) => s,
         Err(e) => return Outcome::Oracle(e),
@@ -1113,7 +1114,7 @@ fn one_tick_sound(rust: u32, sound_entry: &SoundSection, sound_exit: &SoundSecti
     let mut r = parity_trace::Recorder::new(Vec::new(), &header, RAM).unwrap();
     let mut ram = vec![0u8; RAM];
     ram[ESP as usize..ESP as usize + 4].copy_from_slice(&0xdead_0000u32.to_le_bytes());
-    r.entry(&ram, &maps, 7, [0, 0, 0, 0, ESP, 0, 0, 0], sound_entry).unwrap();
+    r.entry(&ram, &maps, 7, 0, [0, 0, 0, 0, ESP, 0, 0, 0], sound_entry).unwrap();
     ram[STORE as usize..STORE as usize + 4].copy_from_slice(&rust.to_le_bytes());
     r.exit(&ram, 8, sound_exit).unwrap();
     parity_trace::read(&r.finish().unwrap()[..]).unwrap()
