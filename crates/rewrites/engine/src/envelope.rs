@@ -26,7 +26,7 @@
 //! of it; the record leaves guest memory when the last of those callees is
 //! Rust.
 
-use guest_layout::entry::EntryError;
+use guest_layout::entry::{EntryError, GuestCall};
 use guest_layout::memory::{GuestMemory, MemFault};
 use sim_objects::store::{ObjectStore, lock_objects};
 use sim_players::apply::{self, ApplySeams, PRE_SAVE};
