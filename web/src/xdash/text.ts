@@ -76,9 +76,9 @@ const BODY_STROKE = 0.13;
 const TRANSLATE: Record<string, string> = { XONLINE: "XBOX LIVE" };
 
 /** The cap height of each glyph face in its Text node's units. `body` is
- * the stroked face's, on the main menu's SELECT: by eye, and the retail
- * capture there measures 0.62 (docs/live/web/xdash.md, "The type"). */
-export const CAP = { heading: 0.54, body: 0.74 } as const;
+ * the stroked face's, on the main menu's SELECT, measured on the retail
+ * capture (docs/live/web/notes/2026-11-30-xdash-body-cap.md). */
+export const CAP = { heading: 0.54, body: 0.62 } as const;
 
 /** The Body face's cap height in a Text node's units, drawn in the data
  * face (kit.ts `bodyText`): 0.58 of a line, measured against the retail

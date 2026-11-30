@@ -471,6 +471,7 @@ Reading and converting Halo 1 data:
 - [Netcode map](live/notes/2026-11-29-netcode-map.md): retail's multiplayer networking from the disassembly, what ours replaces, and the modernisation options for dedicated hosts.
 - [Telemetry cost](live/live-telemetry/notes/2026-11-19-telemetry-cost.md): frame sizes and CPU per version, with the benchmark commands.
 - [Replay: the original 1 Hz recording](live/web/notes/2026-11-18-replay-original-1hz.md): stage rates, fields and sizes of the first recording.
+- [xdash: the Body face's cap height](live/web/notes/2026-11-30-xdash-body-cap.md): the Body and SELECT caps measured on the retail captures.
 - [Live Worker rehearsal](live/live-worker/notes/2026-11-18-worker-rehearsal.md): the migration rehearsal on a copy of the real log.
 - [Live Worker slice measurements](live/live-worker/notes/2026-11-18-worker-slice-results.md): cold start, stream, ingest, upload and relay timings under local `wrangler dev`.
 - [MOTD first reading](live/live-hle/notes/2026-11-16-motd-first-reading.md): the superseded XONLINE call-chain reading, kept for its addresses.

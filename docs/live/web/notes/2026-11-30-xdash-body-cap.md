@@ -22,9 +22,9 @@ The f069 text's newline ("accounts..." to "Please wait.") drops the same
 At `BODY_CAP` 0.58 the replica's Games meta line 1 measures 58 px against
 retail's 58.5 px.
 
-The main menu's SELECT keeps `CAP.body` 0.74: its 0.62 differs from the
-data face's 0.58 by more than the 3% this capture's resolution allows, so
-it is not moved to 0.58.
+The main menu's SELECT measures 0.62, which differs from the data face's
+0.58 by more than the 3% this capture's resolution allows, so the stroked
+face keeps its own cap (`CAP.body`, set to the 0.62 measured here).
 
 Reproduce: `xdash.html?w=1920&h=1080&screen=games&ref=video/f071-35.0s.jpg&split=0.5`
 and `xdash.html?w=1477&h=1080&ref=retail-web-mainmenu.png&split=0.5`,

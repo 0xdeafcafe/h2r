@@ -160,10 +160,10 @@ plane (x right, y up from the baseline), coloured by its material:
 - XBoxGreen 139,200,24,255.
 
 `translate` maps the script's keys to their words (XONLINE is "XBOX
-LIVE"). The glyph faces' cap heights (`CAP`: 0.54 for heading, 0.74 for
-body) and the heading's baseline drop (`DROP`) are set by eye against the
-capture. The Text nodes don't give them. The main menu's SELECT, the one
-word drawn in the stroked body face, measures 0.62 on the retail capture
+LIVE"). The Text nodes don't give the glyph faces' cap heights. `CAP`'s heading
+0.54 and the heading's baseline drop (`DROP`) are set by eye against the
+capture; its body 0.62, for the main menu's SELECT (the one word drawn in
+the stroked body face), is measured on the retail capture
 ([notes/2026-11-30-xdash-body-cap.md](notes/2026-11-30-xdash-body-cap.md)).
 
 Names and numbers the glyph faces don't cover are drawn in a data face
