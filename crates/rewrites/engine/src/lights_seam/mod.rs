@@ -22,7 +22,7 @@ use std::sync::{Arc, Mutex};
 
 use guest_layout::entry::{Cx, EntryError};
 use guest_layout::memory::{GuestMemory, MemFault};
-use sim_objects::store::{SharedLights, SharedObjects, import_lights, scatter_lights, scatter_objects};
+use sim_objects::store::{SharedLights, SharedObjects, import_lights, scatter_lights, scatter_objects_at};
 use sim_world::{StoreId, Tick, World};
 
 use crate::sim_tick::{Ledger, Rows, SYSTEMS, Seam, System, WorldLend, WorldRow};
@@ -57,7 +57,7 @@ pub struct RowSeam {
 impl Seam for RowSeam {
     fn before(&self, _: &System, m: &mut dyn GuestMemory) -> Result<(), MemFault> {
         scatter_lights(m, &self.lights)?;
-        scatter_objects(m, &self.objects)
+        scatter_objects_at(m, &self.objects, "lights_seam RowSeam::before")
     }
 
     fn after(&self, row: &System, m: &dyn GuestMemory) -> Result<(), MemFault> {
@@ -104,7 +104,7 @@ pub async fn run_row(
     done?;
     cx.write(|m| {
         scatter_lights(m, lights)?;
-        scatter_objects(m, objects)
+        scatter_objects_at(m, objects, "lights_seam run_row end")
     })?;
     Ok(ledger.into_inner().unwrap_or_else(|e| e.into_inner()))
 }

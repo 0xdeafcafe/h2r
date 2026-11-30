@@ -208,7 +208,7 @@ impl BipedCalls {
             return;
         }
         self.cx
-            .write(|m| self.table.scatter_slots(m, &dirty))
+            .write(|m| self.table.scatter_slots_at(m, &dirty, "sim_biped flush"))
             .unwrap_or_else(|e| panic!("biped: the changed slots do not scatter: {e:?}"));
         self.table.clear_dirty();
     }

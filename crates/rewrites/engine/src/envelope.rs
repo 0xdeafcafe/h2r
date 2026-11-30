@@ -317,7 +317,7 @@ impl ApplySeams for Seams<'_, '_, '_> {
         // or integrates from a stale body).
         let world = self.a.write(S::Objects);
         let objects = &world.get::<ObjectStore>().0;
-        Ok(self.c.write(|m| sim_objects::store::scatter_objects(m, objects))?)
+        Ok(self.c.write(|m| sim_objects::store::scatter_objects_at(m, objects, "envelope controls_landed"))?)
     }
 
     async fn set_change(&mut self, id: u32) -> Result<(), EntryError> {
