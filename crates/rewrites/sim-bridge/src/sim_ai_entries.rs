@@ -31,7 +31,7 @@ use crate::sim_ai_host::GuestHost;
 const NOT_INSTALLED: [u32; 3] = [0x001c_83c0, 0x0025_c170, 0x001c_79e0];
 
 /// The point of each installed entry, by address.
-const POINTS: [&Point; 20] = [
+const POINTS: [&Point; 27] = [
     &points::AI_ACTOR_FOUND,
     &points::AI_SCRIPT_TIMER,
     &points::AI_TARGET_REPORT,
@@ -52,6 +52,13 @@ const POINTS: [&Point; 20] = [
     &points::AI_RECORDED_NEW_MAP,
     &points::AI_RECORDED_DISPOSE_MAP,
     &points::AI_PATH_REQUEST,
+    &points::AI_FRIENDLY_RAY,
+    &points::AI_FRIENDLY_ARC,
+    &points::AI_UNIT_OF_OTHER_TEAM,
+    &points::AI_PROPS_REFRESH,
+    &points::AI_TEAM_RELATION,
+    &points::AI_INJURY_NOTICE,
+    &points::AI_KILL_NOTICE,
 ];
 
 fn point_of(addr: u32) -> &'static Point {

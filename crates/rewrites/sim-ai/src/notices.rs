@@ -5,7 +5,7 @@ use sim_world::{Handle, Pool};
 
 use crate::cx::AiCx;
 use crate::foreign;
-use crate::entry::{Args, Entry, Port, Ret, RetKind, Sig};
+use crate::entry::{Args, Entry, Port, Reg, Ret, RetKind, Sig};
 use crate::records::{AiGlobals, PLAYER_SLOTS};
 use crate::store::name;
 
@@ -33,7 +33,38 @@ pub const ENTRIES: &[Entry] = &[
     Entry::new(0x1ca2d0, Sig::new(&[], 1, RetKind::Eax), thunk_1ca2d0).replaces_guest(),
     Entry::new(0x1ca630, Sig::new(&[], 1, RetKind::Al), thunk_1ca630).replaces_guest(),
     Entry::new(0x1ca670, Sig::new(&[], 0, RetKind::Al), thunk_1ca670),
+    Entry::new(0x1c9500, Sig::new(&[Reg::Ecx], 2, RetKind::Al), thunk_1c9500).replaces_guest(),
+    Entry::new(0x1c95d0, Sig::new(&[], 4, RetKind::None), thunk_1c95d0).replaces_guest(),
+    Entry::new(0x1c9a00, Sig::new(&[], 0, RetKind::None), thunk_1c9a00).replaces_guest(),
+    Entry::new(0x1c9c80, Sig::new(&[Reg::Eax, Reg::Edx], 4, RetKind::None), thunk_1c9c80).replaces_guest(),
 ];
+
+type Fut<'a> = std::pin::Pin<Box<dyn std::future::Future<Output = Ret> + Send + 'a>>;
+
+fn thunk_1c9500<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+    Box::pin(async move { Ret::al(f1c9500(cx, args.ecx(), Handle::from_raw(args.stack(0)), args.stack(1) as u8 != 0).await) })
+}
+
+fn thunk_1c95d0<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+    Box::pin(async move {
+        f1c95d0(cx, args.stack(0), args.stack(1), args.stack(2) as u16 as i16, args.stack_f32(3)).await;
+        Ret::none()
+    })
+}
+
+fn thunk_1c9a00<'a>(cx: &'a mut AiCx<'_>, _: &'a Args) -> Fut<'a> {
+    Box::pin(async move {
+        f1c9a00(cx).await;
+        Ret::none()
+    })
+}
+
+fn thunk_1c9c80<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+    Box::pin(async move {
+        f1c9c80(cx, args.eax(), args.edx(), args.stack(0) as u16 as i16, args.stack_f32(1), args.stack(2), args.stack(3) as u8 != 0).await;
+        Ret::none()
+    })
+}
 
 fn thunk_1ca2d0<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> std::pin::Pin<Box<dyn std::future::Future<Output = Ret> + Send + 'a>> {
     Box::pin(async move { Ret::eax(f1ca2d0(cx, args.stack(0) as u8 != 0).await) })

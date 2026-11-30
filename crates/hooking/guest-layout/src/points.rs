@@ -646,6 +646,16 @@ points! { ALL;
     AI_SWARM_OBJECTS_CLEAR @ 0x0028_fdf0: [fn(swarm: eax) ret 0]; "docs/rewrites/sim-ai/ai-port-plan.md";
     /// An actor's path request: the legs, their smoothing and the route search, into the caller's answer block.
     AI_PATH_REQUEST @ 0x0027_0930: [fn(path: eax, actor: stack 0, out: stack 1) -> al ret 8]; "docs/rewrites/sim-ai/ai-port-plan.md";
+    /// Whether a ray from `origin` along `direction` misses the friendlies in an actor's way; the friendly's prop reference goes to `out` when it is not null.
+    AI_FRIENDLY_RAY @ 0x001c_8d20: [fn(direction: eax, actor: ecx, leave_out: stack 0, origin: stack 1, out: stack 2) -> al ret 12]; "docs/rewrites/sim-ai/ai-port-plan.md";
+    /// Whether a thrown arc is clear of the level, the objects and the friendlies in an actor's way.
+    AI_FRIENDLY_ARC @ 0x001c_9290: [fn(velocity: eax, actor: ecx, start: edx, time: stack 0, gravity: stack 1, pass: stack 2, flag: stack 3) -> al ret 16]; "docs/rewrites/sim-ai/ai-port-plan.md";
+    /// Whether an object is a unit driven by an actor of another team; with the flag that actor is told of the actor.
+    AI_UNIT_OF_OTHER_TEAM @ 0x001c_9500: [fn(object: ecx, actor: stack 0, flag: stack 1) -> al ret 8]; "docs/rewrites/sim-ai/ai-port-plan.md";
+    /// Each active actor refreshes the props it holds references to.
+    AI_PROPS_REFRESH @ 0x001c_9a00: [fn() ret 0]; "docs/rewrites/sim-ai/ai-port-plan.md";
+    /// Whether two teams stand in the game's relation (`cx` and `si`, words).
+    AI_TEAM_RELATION @ 0x001d_f5d0: [fn(a: ecx, b: esi) -> al ret 0]; "docs/rewrites/sim-ai/ai-port-plan.md";
     /// Row 58's dispose map: the AI's arrays stop being valid and the AI is disabled.
     AI_MAP_DISPOSE @ 0x001c_7b20: [fn() ret 0]; "docs/rewrites/engine/world-teardown.md";
     /// Row 55's new map: the recorded animation's array is made valid and emptied.

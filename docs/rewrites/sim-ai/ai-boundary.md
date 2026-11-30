@@ -235,6 +235,8 @@ Stage 1, the frame and the island (option A):
 | 9 | Actors, update helpers | `1e0dc0` to `1e4be0` (holds `1e4390`) | 5.8 KB, 39 fn | |
 | 10 | Limits | a `Limits` value into the allocators `1c7790` `1dfae0` `25c170` `28d930`, and hooks on the retail ones `200930` (squads) and `257d00` (command scripts); list every retail loop bound or mask that repeats a count | design, then code | `Limits::RETAIL` passes the differentials; the list of fixed counts is in the port plan |
 
+Lane 2's seven are `replaces_guest` entries (`sim-bridge/src/sim_ai_entries.rs`, points `AI_FRIENDLY_RAY` `AI_FRIENDLY_ARC` `AI_UNIT_OF_OTHER_TEAM` `AI_KILL_NOTICE` `AI_INJURY_NOTICE` `AI_PROPS_REFRESH` `AI_TEAM_RELATION`). `1c89b0` and `1c8940` have only written callers; hooked `1c8d20` and `1c9290` reach them. `1c7790` has no direct caller (a lifecycle-table slot), so `1c7790`, `1c7fa0` and `1dfae0` are two-copy readers until lane 10 hooks the allocators; the guest copy allocates and the Rust copy is proved by its differential.
+
 Stage 2, senses and routes:
 
 | # | Lane | Functions | Size |
