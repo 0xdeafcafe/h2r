@@ -17,8 +17,8 @@ const HANDLE: Answer = Answer { eax: 0x0002_5678, effect: None };
 
 #[test]
 fn install_slot_matches() {
-    // Selectors 0 to 5 (the table), and the junk above the low word.
-    for selector in [0u32, 1, 2, 3, 4, 5, 0xabcd_0001, 0xabcd_0003] {
+    // Selectors 0 to 6 (the table), and the junk above the low word.
+    for selector in [0u32, 1, 2, 3, 4, 5, 6, 0xabcd_0001, 0xabcd_0003] {
         for slot in [0u32, 1, 0xffff_0001] {
             for armed in [0u16, 1, 0x8000] {
                 for rate in [0u16, 30, 0xffff] {

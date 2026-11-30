@@ -374,7 +374,7 @@ impl Feature for TickDriver {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use guest_layout::entry::{self, Regs};
     use engine::sim_tick::{Owner, SYSTEMS};
@@ -422,7 +422,7 @@ mod tests {
     const CLOCK: u32 = 0x0052_0100;
     const RECORD: u32 = STACK - sim_tick::RECORD_SIZE;
 
-    fn guest(tick: u32) -> FakeGuest {
+    pub(crate) fn guest(tick: u32) -> FakeGuest {
         let mut g = FakeGuest::new();
         g.map(STACK - 0x8000, 0x10000).map(0x0051_0000, 0x1000).map(TIME, 0x1000);
         // The Havok memory system's globals: a tick reads the heap in at its exit (no heap: base 0).
@@ -441,6 +441,8 @@ mod tests {
         g.map(0x004d_0000, 0x2_0000);
         for page in [
             0x0045_d000, 0x0045_e000, 0x0047_0000, 0x004c_f000, 0x004e_0000, 0x004e_6000, 0x004e_8000, 0x004e_9000,
+            // The AI store's pointer globals (`sim_ai::guest::at`), all null.
+            0x0046_8000, 0x0046_f000, 0x004f_9000, 0x0050_2000, 0x0050_4000,
             0x0051_0000, 0x0051_1000, 0x0051_e000, 0x0055_e000,
         ] {
             g.map(page, 0x1000);
@@ -541,7 +543,7 @@ mod tests {
     /// The engine of the test guests: type 2, whose close sends the update to
     /// each peer of kind 2: one, a view of that kind in the network block's
     /// peer table.
-    fn engine_two(g: &mut FakeGuest) {
+    pub(crate) fn engine_two(g: &mut FakeGuest) {
         const VIEW: u32 = engine::envelope::TEST_NETWORK + 0x400;
         engine::envelope::test_globals(g);
         g.put_u32(engine::envelope::TEST_NETWORK + 8, 2);

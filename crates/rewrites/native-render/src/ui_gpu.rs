@@ -2157,7 +2157,9 @@ mod tests {
         let view = plain.create_view(&Default::default());
         let (encoded, stats) = gpu.prepare(&ctx.device, &view, &plan, &NoTextures).unwrap();
         assert_eq!((stats.batches, stats.refused_blur), (2, 1));
-        assert_eq!((encoded.draws, encoded.passes), (2, 1));
+        // The refused blur is not drawn, but its place in the list still ends
+        // the pass before it: the batches run in order, in two passes.
+        assert_eq!((encoded.draws, encoded.passes), (2, 2));
 
         // The same blur with the combiner leaning all the way: each pair
         // takes its brighter tap (0.5 over 0), so the pixel keeps half
