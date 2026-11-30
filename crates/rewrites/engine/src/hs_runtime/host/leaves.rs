@@ -816,6 +816,8 @@ pub fn leaf_00277380(m: &mut dyn GuestMemory) -> Result<(), MemFault> {
         logging::gap!((), "cs_stop_custom_animation: the animation stop 0x11b710 (unit {unit:#x}, name 0x7000101) is not ported; the custom animation keeps playing");
     }
     Ok(())
+}
+
 pub use object_leaves::*;
 
 /// The object, device, vehicle and unit leaves of the generated builtins

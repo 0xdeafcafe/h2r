@@ -1595,7 +1595,7 @@ mod tests {
     #[test]
     fn a_16_9_menu_keeps_widgets_4_3_and_spans_background_art() {
         use crate::ui_fit::fit_overlay;
-        use frame_scene::{OverlayBlend, OverlayMaterial, OverlayVertex};
+        use frame_scene::{ClipRect, Overlay, OverlayBlend, OverlayMaterial, OverlayVertex};
         let output = (1920u32, 1080u32);
         let fit = canvas_fit::window_fit(output, [320.0, 240.0]).unwrap();
         let quad = |overlay: &mut Overlay, [x0, y0, x1, y1]: [f32; 4], u: [f32; 2]| {
