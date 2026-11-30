@@ -1,6 +1,6 @@
 # E3 lighting: stencil shadows and dynamic lighting
 
-Status: Partly built. The native frame graph accepts the Lighting mode, draws the guest's shadow maps as tiles with the Sharp edge, plans and draws sun tiles from objects onto their receivers, chooses its own lights and draws those beyond the guest's. One atlas shared by the sun and the local lights is Design. The scaled D3D backend draws harder retail shadows.
+Status: Partly built. The native frame graph accepts the Lighting mode, draws the guest's shadow maps as tiles with the Sharp edge, plans and draws sun tiles from objects onto their receivers, chooses its own lights and draws those beyond the guest's. One atlas shared by the sun and the local lights is Design.
 Code: `crates/rewrites/native-render/src/frame_graph.rs` (display and private lighting), `crates/formats/shaders/src/psh/shadow.rs` (the shadow comparison), `crates/rewrites/engine/src/render.rs` (views of the light record), `crates/rewrites/native-render/src/light_look.rs` (retail's light passes, native). The sun, light-choice and cone files are named on the sub-pages. Tests: `crates/rewrites/native-render/tests/world_layers_gpu/frame_graph.rs`, `crates/formats/shaders/tests/shadow.rs`.
 Switch: `H2_LIGHTING` (`retail`), listed in [switches.md](../../../runtime/switches.md).
 
@@ -18,7 +18,7 @@ It is not a recovery of Bungie's renderer. Retail has no shadow-volume path ("St
 | [e3-lighting-setting.md](../../../graphics/e3-lighting-setting.md) | the Lighting row on the D3D path |
 | [notes/e3-lighting.md](../notes/e3-lighting.md) | measurements and research records |
 
-No setting or Video row selects the lighting ([settings-menu.md](../../../formats/settings/settings-menu.md)). `H2_LIGHTING=e3` at launch reaches the scaled D3D path alone ([e3-lighting-setting.md](../../../graphics/e3-lighting-setting.md)). The history of the cut renderer is in [pstencil-history.md](../post/pstencil-history.md), the Digsite tag set's lights in [pstencil.md](../post/pstencil.md), and the review this design answers in [2026-11-20-e3-lighting.md](../../../reviews/2026-11-20-e3-lighting.md). No leaked build, source or archive is used for this work, and none may be.
+The Graphics page's Lighting row (`graphics.lighting`, [graphics-options.md](../post/graphics-options.md)) or `H2_LIGHTING=e3` selects the mode; the native frame graph reads it from `RenderOptions::lighting` each frame (`frame_graph::walk`, `ExternalAttachments::lighting`), and `render.capture {"lighting": "e3"}` draws it privately. The D3D path is deleted. The history of the cut renderer is in [pstencil-history.md](../post/pstencil-history.md), the Digsite tag set's lights in [pstencil.md](../post/pstencil.md), and the review this design answers in [2026-11-20-e3-lighting.md](../../../reviews/2026-11-20-e3-lighting.md). No leaked build, source or archive is used for this work, and none may be.
 
 Evidence labels (**P**, **C**, **R**, **S**, **Design**, **Estimate**) are defined in [e3-lighting-target.md](../../../graphics/e3-lighting-target.md).
 

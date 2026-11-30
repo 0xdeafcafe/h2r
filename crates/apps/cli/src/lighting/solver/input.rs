@@ -25,7 +25,8 @@ use tags::{
 
 mod mesh;
 mod objects;
-use mesh::{ClusterLookup, append_triangles, vertex_run};
+use mesh::{append_triangles, vertex_run};
+pub(in crate::lighting) use mesh::ClusterLookup;
 
 pub(super) struct Inputs {
     pub pages: Vec<Page>,

@@ -1,0 +1,320 @@
+//! The transport cache file: one per BSP, keyed by map, structure
+//! checksum and bake version, little-endian, written outside the
+//! repository. It holds every product of "Transport, offline" and the
+//! fitted baseline; the fit's report is a JSON file beside it.
+use super::V3;
+use super::transport::{At, Cell, Footprint, Links, Probe, Receiver, Surfel, Transport};
+use anyhow::{Context, Result, bail, ensure};
+
+pub(super) const MAGIC: &[u8; 4] = b"H2GI";
+/// Bumped whenever the trace or the layout changes; a cache of another
+/// version is refused by name and baked again.
+pub(super) const VERSION: u32 = 1;
+pub(super) const FILE: &str = "transport.h2gi";
+
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Key {
+    pub map: String,
+    pub map_checksum: u32,
+    pub bsp: u32,
+    pub structure_checksum: u32,
+}
+
+/// The converged solve with the fitted static sources and the fill.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(super) struct Baseline {
+    pub transfer_gamma: bool,
+    pub surfels: Vec<V3>,
+    pub receivers: Vec<V3>,
+    pub probes: Vec<[V3; 9]>,
+}
+
+pub(super) fn write(key: &Key, t: &Transport, b: &Baseline) -> Vec<u8> {
+    let mut w = Writer(Vec::new());
+    w.0.extend_from_slice(MAGIC);
+    w.u32(VERSION);
+    w.str(&key.map);
+    w.u32(key.map_checksum);
+    w.u32(key.bsp);
+    w.u32(key.structure_checksum);
+    w.u32(t.skies);
+    w.u32(t.sky_dirs.len() as u32);
+    t.sky_dirs.iter().for_each(|d| w.v3(*d));
+    w.u32(t.surfels.len() as u32);
+    for s in &t.surfels {
+        w.v3(s.position);
+        w.v3(s.normal);
+        w.f32(s.area);
+        w.v3(s.albedo);
+        w.v3(s.emission);
+        w.u32(s.glow.map_or(u32::MAX, |g| g));
+        w.u32(s.cluster);
+        w.0.push(s.cell.facing);
+        s.cell.at.iter().for_each(|&x| w.u32(x as u32));
+    }
+    w.links(&t.surfel_links);
+    w.u32(t.receivers.len() as u32);
+    for r in &t.receivers {
+        w.v3(r.position);
+        w.v3(r.normal);
+        w.u32(r.cluster);
+        w.u32(r.chart);
+        match r.at {
+            At::Texel { page, x, y } => {
+                w.0.push(0);
+                w.u32(page);
+                w.u32(u32::from(x) | u32::from(y) << 16);
+            }
+            At::Vertex { run, index } => {
+                w.0.push(1);
+                w.u32(run);
+                w.u32(index);
+            }
+        }
+    }
+    w.links(&t.receiver_links);
+    w.u32(t.probes.len() as u32);
+    for p in &t.probes {
+        w.v3(p.position);
+        w.u32(p.cluster);
+        p.distance.iter().for_each(|&d| w.f32(d));
+    }
+    w.links(&t.probe_links);
+    t.probe_dirs.iter().for_each(|d| {
+        d.iter()
+            .for_each(|&x| w.0.extend_from_slice(&x.to_le_bytes()))
+    });
+    w.u32(t.footprints.len() as u32);
+    for f in &t.footprints {
+        w.u32(f.light);
+        w.u32(f.entries.len() as u32);
+        for &(s, v) in &f.entries {
+            w.u32(s);
+            w.f32(v);
+        }
+    }
+    w.0.extend_from_slice(&t.back_rays.to_le_bytes());
+    w.0.extend_from_slice(&t.lost_rays.to_le_bytes());
+    w.0.push(u8::from(b.transfer_gamma));
+    w.u32(b.surfels.len() as u32);
+    b.surfels.iter().for_each(|v| w.v3(*v));
+    w.u32(b.receivers.len() as u32);
+    b.receivers.iter().for_each(|v| w.v3(*v));
+    w.u32(b.probes.len() as u32);
+    b.probes
+        .iter()
+        .for_each(|p| p.iter().for_each(|v| w.v3(*v)));
+    w.0
+}
+
+pub(super) fn read(bytes: &[u8]) -> Result<(Key, Transport, Baseline)> {
+    let mut r = Reader { b: bytes, at: 0 };
+    ensure!(r.take(4)? == MAGIC, "not a live GI transport cache");
+    let version = r.u32()?;
+    ensure!(
+        version == VERSION,
+        "transport cache version {version}, this build reads {VERSION}: bake it again"
+    );
+    let key = Key {
+        map: r.str()?,
+        map_checksum: r.u32()?,
+        bsp: r.u32()?,
+        structure_checksum: r.u32()?,
+    };
+    let skies = r.u32()?;
+    let sky_dirs = r.many(|r| r.v3())?;
+    let surfels = r.many(|r| {
+        let (position, normal, area, albedo, emission) =
+            (r.v3()?, r.v3()?, r.f32()?, r.v3()?, r.v3()?);
+        let glow = Some(r.u32()?).filter(|&g| g != u32::MAX);
+        let cluster = r.u32()?;
+        let facing = r.take(1)?[0];
+        let at = [r.u32()? as i32, r.u32()? as i32, r.u32()? as i32];
+        Ok(Surfel {
+            position,
+            normal,
+            area,
+            albedo,
+            emission,
+            glow,
+            cluster,
+            cell: Cell {
+                cluster,
+                facing,
+                at,
+            },
+        })
+    })?;
+    let surfel_links = r.links()?;
+    let receivers = r.many(|r| {
+        let (position, normal, cluster, chart) = (r.v3()?, r.v3()?, r.u32()?, r.u32()?);
+        let at = match r.take(1)?[0] {
+            0 => {
+                let page = r.u32()?;
+                let xy = r.u32()?;
+                At::Texel {
+                    page,
+                    x: xy as u16,
+                    y: (xy >> 16) as u16,
+                }
+            }
+            1 => At::Vertex {
+                run: r.u32()?,
+                index: r.u32()?,
+            },
+            k => bail!("unknown receiver kind {k}"),
+        };
+        Ok(Receiver {
+            position,
+            normal,
+            cluster,
+            chart,
+            at,
+        })
+    })?;
+    let receiver_links = r.links()?;
+    let probes = r.many(|r| {
+        let (position, cluster) = (r.v3()?, r.u32()?);
+        let mut distance = [0.0; 16];
+        for d in &mut distance {
+            *d = r.f32()?;
+        }
+        Ok(Probe {
+            position,
+            cluster,
+            distance,
+        })
+    })?;
+    let probe_links = r.links()?;
+    let probe_dirs = (0..probe_links.packed.len())
+        .map(|_| {
+            let b = r.take(4)?;
+            Ok([
+                i16::from_le_bytes([b[0], b[1]]),
+                i16::from_le_bytes([b[2], b[3]]),
+            ])
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let footprints = r.many(|r| {
+        let light = r.u32()?;
+        let entries = r.many(|r| Ok((r.u32()?, r.f32()?)))?;
+        Ok(Footprint { light, entries })
+    })?;
+    let back_rays = u64::from_le_bytes(r.take(8)?.try_into()?);
+    let lost_rays = u64::from_le_bytes(r.take(8)?.try_into()?);
+    let transfer_gamma = r.take(1)?[0] != 0;
+    let baseline = Baseline {
+        transfer_gamma,
+        surfels: r.many(|r| r.v3())?,
+        receivers: r.many(|r| r.v3())?,
+        probes: r.many(|r| {
+            let mut p = [[0.0; 3]; 9];
+            for v in &mut p {
+                *v = r.v3()?;
+            }
+            Ok(p)
+        })?,
+    };
+    ensure!(
+        r.at == bytes.len(),
+        "{} trailing bytes in the transport cache",
+        bytes.len() - r.at
+    );
+    let t = Transport {
+        surfels,
+        surfel_links,
+        receivers,
+        receiver_links,
+        probes,
+        probe_links,
+        probe_dirs,
+        skies,
+        sky_dirs,
+        footprints,
+        back_rays,
+        lost_rays,
+    };
+    ensure!(
+        t.surfel_links.len() == t.surfels.len()
+            && t.receiver_links.len() == t.receivers.len()
+            && t.probe_links.len() == t.probes.len(),
+        "link rows disagree with their points"
+    );
+    ensure!(
+        t.surfel_links
+            .packed
+            .iter()
+            .chain(&t.receiver_links.packed)
+            .chain(&t.probe_links.packed)
+            .all(|&l| super::transport::sender(l) < t.senders()),
+        "a link names a sender outside the cache"
+    );
+    Ok((key, t, baseline))
+}
+
+struct Writer(Vec<u8>);
+impl Writer {
+    fn u32(&mut self, v: u32) {
+        self.0.extend_from_slice(&v.to_le_bytes());
+    }
+    fn f32(&mut self, v: f32) {
+        self.0.extend_from_slice(&v.to_le_bytes());
+    }
+    fn v3(&mut self, v: V3) {
+        v.iter().for_each(|&x| self.f32(x));
+    }
+    fn str(&mut self, s: &str) {
+        self.u32(s.len() as u32);
+        self.0.extend_from_slice(s.as_bytes());
+    }
+    fn links(&mut self, l: &Links) {
+        self.u32(l.offsets.len() as u32);
+        l.offsets.iter().for_each(|&o| self.u32(o));
+        self.u32(l.packed.len() as u32);
+        l.packed.iter().for_each(|&p| self.u32(p));
+    }
+}
+
+struct Reader<'a> {
+    b: &'a [u8],
+    at: usize,
+}
+impl<'a> Reader<'a> {
+    fn take(&mut self, n: usize) -> Result<&'a [u8]> {
+        let s = self
+            .b
+            .get(self.at..self.at + n)
+            .context("transport cache is truncated")?;
+        self.at += n;
+        Ok(s)
+    }
+    fn u32(&mut self) -> Result<u32> {
+        Ok(u32::from_le_bytes(self.take(4)?.try_into()?))
+    }
+    fn f32(&mut self) -> Result<f32> {
+        Ok(f32::from_le_bytes(self.take(4)?.try_into()?))
+    }
+    fn v3(&mut self) -> Result<V3> {
+        Ok([self.f32()?, self.f32()?, self.f32()?])
+    }
+    fn str(&mut self) -> Result<String> {
+        let n = self.u32()? as usize;
+        Ok(String::from_utf8(self.take(n)?.to_vec())?)
+    }
+    fn many<T>(&mut self, mut f: impl FnMut(&mut Self) -> Result<T>) -> Result<Vec<T>> {
+        let n = self.u32()? as usize;
+        ensure!(n <= self.b.len(), "transport cache count {n} is impossible");
+        (0..n).map(|_| f(self)).collect()
+    }
+    fn links(&mut self) -> Result<Links> {
+        let offsets = self.many(|r| r.u32())?;
+        let packed = self.many(|r| r.u32())?;
+        ensure!(
+            offsets.first() == Some(&0)
+                && offsets.windows(2).all(|w| w[0] <= w[1])
+                && offsets.last().is_some_and(|&l| l as usize == packed.len()),
+            "malformed link rows"
+        );
+        Ok(Links { offsets, packed })
+    }
+}

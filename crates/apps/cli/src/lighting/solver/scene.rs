@@ -503,6 +503,63 @@ fn scenery_geometry<R: Read + Seek>(
     Ok(objects)
 }
 
+/// One render triangle for live GI's transport (`lighting::gi`): its
+/// material index (see [`GiGeometry::shaders`]) and the cluster that draws
+/// it (`None` for a placement, whose cluster the caller looks up).
+pub(in crate::lighting) struct GiTri {
+    pub positions: [Vec3; 3],
+    pub uv: [[f32; 2]; 3],
+    pub material: usize,
+    pub cluster: Option<usize>,
+}
+
+/// The BSP's render geometry with each material's cutout, read as the
+/// split's casters are (`world_geometry`), keeping each triangle's cluster.
+pub(in crate::lighting) struct GiGeometry {
+    pub tris: Vec<GiTri>,
+    /// The shader of each material index.
+    pub shaders: Vec<TagId>,
+    pub warnings: Vec<String>,
+    coverage: Vec<Coverage>,
+}
+
+impl GiGeometry {
+    pub fn covers(&self, material: usize, uv: [f32; 2]) -> bool {
+        self.coverage.get(material).is_some_and(|c| c.covers(uv))
+    }
+}
+
+pub(in crate::lighting) fn gi_geometry<R: Read + Seek>(
+    map: &mut Map<R>,
+    files: &mut ResourceFiles,
+    bsp: &StructureRender,
+) -> Result<GiGeometry> {
+    let shaders = bsp_shaders(map, bsp.tag)?;
+    let mut materials = Materials::new(map)?;
+    let mut tris = Vec::new();
+    let mut out = Vec::new();
+    let take = |tris: &mut Vec<GiTri>, out: &mut Vec<Triangle>, cluster: Option<usize>| {
+        tris.extend(out.drain(..).map(|t| GiTri { positions: t.positions, uv: t.uv, material: t.material, cluster }));
+    };
+    for (c, cluster) in bsp.clusters.iter().enumerate() {
+        if let Some(section) = cluster.geometry.load(&mut Raw(files), Some(shaders.len()))? {
+            let v = section.vertices(None)?;
+            add_section(map, files, &mut materials, &section, &v, &shaders, false, &v.positions, &mut out)?;
+            take(&mut tris, &mut out, Some(c));
+        }
+    }
+    for (i, instance) in bsp.instances.iter().enumerate() {
+        let def = usize::try_from(instance.definition).context("negative placement definition")?;
+        let d = bsp.instance_definitions.get(def).with_context(|| format!("placement {i} has no definition {def}"))?;
+        let Some(section) = d.geometry.load(&mut Raw(files), Some(shaders.len()))? else { continue };
+        let v = section.vertices(None)?;
+        let positions = v.positions.iter().map(|&p| placed_position(instance, p)).collect::<Vec<_>>();
+        add_section(map, files, &mut materials, &section, &v, &shaders, false, &positions, &mut out)?;
+        take(&mut tris, &mut out, None);
+    }
+    Ok(GiGeometry { tris, shaders: materials.shaders(), warnings: materials.warnings, coverage: materials.coverage })
+}
+
 #[cfg(test)]
 /// Geometric shadow caster for the forward model's independent area fixture.
 pub(super) fn test_roof(x_edge: f32, z: f32) -> impl Fn(Vec3, Vec3, f32) -> [bool; 2] {
