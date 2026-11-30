@@ -343,7 +343,7 @@ each phase one of two screens; a change of screen fades through black
 
 | Screen | Phases | Shows |
 |---|---|---|
-| `home` | `title`, `nodisc`, `editor` | the site's main menu itself: the replica of the original dashboard (`createXdashScene`, [xdash.md](../../live/web/xdash.md)) drawn into a target of its own and laid on the picture, with the site's items (`menuWords`) and the item the site left selected (`keptMenu`), which `Home.tsx` passes through `Room.menu`. `title` dims it |
+| `home` | `title`, `nodisc`, `editor` | the site's main menu itself: the replica of the original dashboard (`createXdashScene`, [xdash.md](../../live/web/xdash.md)) drawn into a target of its own and laid on the picture, with the site's items (`menuWords`) and the item the site left selected (`keptMenu`), which `Home.tsx` passes through `Room.menu`; with a disc remembered, the orb holds its cover while GAMES is selected, as on the site. `title` dims it |
 | `setup` | `reading`, `disc`, `boot` | a header plate with the game's title in capitals (`heading`'s `caps`; every other heading is lower case, as on live.forbes.red) and "LOADING · STEP 3 OF 4"; the big glass pod holding the case's cover (a turning wire sphere while the disc is read); a "now" plate with the step under way, the note and the progress bar; a "steps" plate with a round tile per step, each with its glyph and short label: finished ones ticked, the current one lit with a breathing ring, later ones dim |
 
 The ground is a shader (`GROUND_FRAG`) after the site's `.dx-bg`: a dark

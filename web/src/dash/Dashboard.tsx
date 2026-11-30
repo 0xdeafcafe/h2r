@@ -510,8 +510,8 @@ export default function Dashboard() {
   // The server's message-of-the-day header, under the orb's count, as the
   // game shows it on its Live main menu. Hidden when there is none.
   const motd = useMotd();
-  // A disc remembered from the room: its cover in the orb's glass, and the
-  // orb a way straight into the game, through the TV.
+  // A disc remembered from the room: its cover in the orb's glass while
+  // GAMES is selected, and the orb a way straight into the game, through the TV.
   const [disc, setDisc] = createSignal<Remembered | null>(null);
   const [cover, setCover] = createSignal<string | null>(null);
   void last().then((r) => { setDisc(r); if (r) void siteUrl("room/cover.webp").then(setCover); });
@@ -591,7 +591,7 @@ export default function Dashboard() {
                 onFocus={setMenu}
                 onPick={pickItem}
                 bind={(api) => { xdash = api; }}
-                art={cover()}
+                art={items()[menu()] === "games" ? cover() : null}
                 orb={disc() ? { label: `play ${disc()!.name}`, onPick: () => void playDisc() } : null}
               >
                 <div class="dx-orb-count" title={server()}>
