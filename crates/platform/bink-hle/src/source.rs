@@ -149,6 +149,11 @@ pub type Mp4Source = TranscodedSource;
 /// Monotonic milliseconds, injectable so pacing is testable.
 pub trait Clock: Send + Sync {
     fn now_ms(&self) -> u64;
+    /// The same clock in microseconds, for what the player charges to the
+    /// guest's logical time (`BinkWait`'s spin, `BinkDoFrame`'s decode).
+    fn now_us(&self) -> u64 {
+        self.now_ms().saturating_mul(1000)
+    }
 }
 /// The host's monotonic clock (`timeline::host_clock`): std's natively, the
 /// page's `performance.now()` in the browser, where std's panics.
@@ -161,6 +166,9 @@ impl Default for SystemClock {
 impl Clock for SystemClock {
     fn now_ms(&self) -> u64 {
         self.0.elapsed().as_millis() as u64
+    }
+    fn now_us(&self) -> u64 {
+        self.0.elapsed().as_micros() as u64
     }
 }
 

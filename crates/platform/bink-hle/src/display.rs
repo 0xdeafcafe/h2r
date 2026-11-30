@@ -130,14 +130,19 @@ impl DrawInputs {
 impl crate::BinkHle {
     /// `0x001568d0` in Rust: `BinkDoFrame` and
     /// `BinkNextFrame` on the open movie, as the guest calls them; no lock
-    /// and no copy. EAX 0, the guest's after a copy that wrote.
+    /// and no copy. EAX 0, the guest's after a copy that wrote. The decode's
+    /// wall time is charged to the guest, as `BinkDoFrame`'s is.
     pub(crate) fn decode_native(&self, cpu: &mut runtime::CpuAbi, ctx: &mut runtime::ExecCtx) -> R {
-        let mut mem = ctx.memory();
-        let h = mem.u32(ST_BINK)?;
-        self.do_frame_at(&mem, h)?;
-        self.next_frame_at(&mut mem, h)?;
+        let accesses = {
+            let mut mem = ctx.memory();
+            let h = mem.u32(ST_BINK)?;
+            let accesses = self.do_frame_at(&mem, h)?;
+            self.next_frame_at(&mut mem, h)?;
+            accesses
+        };
+        ctx.charge_accesses(accesses);
         cpu.eax = 0;
-        mem.ret(cpu, 0)
+        ctx.memory().ret(cpu, 0)
     }
 
     /// `0x00156960` in Rust: the guest's quad and the movie's picture to
