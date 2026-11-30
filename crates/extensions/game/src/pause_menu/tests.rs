@@ -208,9 +208,10 @@ fn voice_contains_mute_button_and_uses_the_live_host_settings() {
 }
 
 /// Video is a menu of its pages: A on Display opens the Display page, whose
-/// rows step as they did on Video, and Graphics opens the Graphics page.
+/// rows open select dialogs that change their settings live, and Graphics
+/// opens the Graphics page.
 #[test]
-fn video_opens_display_which_still_steps_its_settings_live() {
+fn video_opens_display_which_still_changes_its_settings_live() {
     let m = model();
     let video = page(&m, VIDEO);
     assert_eq!(
@@ -226,8 +227,9 @@ fn video_opens_display_which_still_steps_its_settings_live() {
     let mut focus = Focus(2);
     assert_eq!(
         p.step(&mut focus, Input::A),
-        ListEffect::Stepped("graphics.fov: 75".into())
+        ListEffect::Open(crate::ui_kit::picker::NAME)
     );
+    (crate::ui_kit::picker::current().unwrap().set)(1);
     assert_eq!(m.store().handle::<u32>(FOV.key).get(), 75);
     assert_eq!(
         m.line(m.row(video_screen::DISPLAY_LIST, 2).unwrap()),
