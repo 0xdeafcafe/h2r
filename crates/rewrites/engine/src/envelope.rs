@@ -30,6 +30,7 @@ use guest_layout::entry::EntryError;
 use guest_layout::memory::{GuestMemory, MemFault};
 use sim_objects::store::{ObjectStore, lock_objects};
 use sim_players::apply::{self, ApplySeams, PRE_SAVE};
+use sim_players::{PlayersState, membership};
 use sim_world::{Access, CONTROL_BYTES, EVENT_BYTES, StoreId as S, StoreSet, Tick};
 
 use crate::record_callees;
@@ -70,6 +71,8 @@ const ENTRIES_AT: u32 = 0xc;
 const SYNC_PEERS: u32 = 4;
 
 const NONE: StoreSet = StoreSet::EMPTY;
+/// The user control table and the first-person block, which the players store holds.
+const PLAYERS: StoreSet = StoreSet::of(&[S::Players]);
 /// What the apply's callees may read and write: the players, the objects
 /// and the game (the join and leave events change all three).
 const APPLY_READS: StoreSet = StoreSet::of(&[S::Players, S::Objects]);
@@ -91,8 +94,17 @@ pub const GATHER_EVENTS: Callee = callee(0x0008_3610, "record_gather_events", NO
 pub const GATHER_LOCAL: Callee = callee(0x0006_9110, "record_gather_local", NONE, NONE);
 /// The edit point, `0x683a0(record)`: film and co-op hooks wrap its body.
 pub const EDIT: Callee = callee(RECORD_BEFORE, "record_edit", NONE, NONE);
-/// `14c630(id, R+0xdd8)`: the player-set change.
-pub const SET_CHANGE: Callee = callee(0x0014_c630, "record_set_change", APPLY_READS, APPLY_WRITES);
+/// `14c630(mask, R+0xdd8)`: the player-set change is
+/// `sim_players::membership::set_change` over the players store; these are
+/// the callees it calls on the guest: the user control bind `1872d0`
+/// (`eax` user, `ecx` unit), the first-person block refresh `1682bf`
+/// (`eax` unit; user and mode on the stack) and the player removal `152df0`
+/// (the player on the stack).
+pub const SET_BIND: Callee = callee(0x0018_72d0, "set_change_bind", PLAYERS, PLAYERS);
+pub const SET_REFRESH: Callee = callee(0x0016_82bf, "set_change_refresh", PLAYERS, PLAYERS);
+pub const SET_REMOVE: Callee = callee(0x0015_2df0, "set_change_remove_player", APPLY_READS, APPLY_WRITES);
+/// `[0x4e6948]`: the game engine's block, whose `+8` is its mode.
+const GAME_ENGINE: u32 = 0x004e_6948;
 /// The event applies by kind: `84f30(eax)`, `84fb0(event)`, `850c0(eax)`,
 /// `85140(event)`, `854c0(event)`.
 pub const EVENT: [Callee; 5] = [
@@ -124,7 +136,9 @@ pub const OPEN_CALLEES: &[Callee] = &[
     GATHER_EVENTS,
     GATHER_LOCAL,
     EDIT,
-    SET_CHANGE,
+    SET_BIND,
+    SET_REFRESH,
+    SET_REMOVE,
     EVENT[0],
     EVENT[1],
     EVENT[2],
@@ -148,7 +162,9 @@ pub const GUEST_CALLS: &[u32] = &[
     GATHER_QUEUED.entry,
     GATHER_EVENTS.entry,
     GATHER_LOCAL.entry,
-    SET_CHANGE.entry,
+    SET_BIND.entry,
+    SET_REFRESH.entry,
+    SET_REMOVE.entry,
     EVENT[0].entry,
     EVENT[1].entry,
     EVENT[2].entry,
@@ -282,9 +298,19 @@ impl ApplySeams for Seams<'_, '_, '_> {
     }
 
     async fn set_change(&mut self, id: u32) -> Result<(), EntryError> {
-        let call = self.c.guest_call(&SET_CHANGE).args([id, self.record.wrapping_add(CHANGE_DATA)]);
-        self.c.call(&mut *self.a, &SET_CHANGE, call).await?;
-        Ok(())
+        let at = self.record.wrapping_add(CHANGE_DATA);
+        let machines = self.c.read(|m| {
+            let mut bytes = [0u8; 0x60];
+            m.read(at, &mut bytes)?;
+            Ok::<_, MemFault>(bytes)
+        })?;
+        // The store leaves the world for the port and goes back in around
+        // each guest call, which the seam scatters and imports.
+        let mut players = std::mem::take(self.a.write(S::Players).get_mut::<PlayersState>());
+        let mut set = SetSeams { a: &mut *self.a, c: self.c };
+        let done = membership::set_change(&mut players, &mut set, id, &machines).await;
+        *self.a.write(S::Players).get_mut::<PlayersState>() = players;
+        done
     }
 
     async fn event(&mut self, index: usize, kind: u32) -> Result<bool, EntryError> {
@@ -322,6 +348,48 @@ impl ApplySeams for Seams<'_, '_, '_> {
         self.expect(SAVE_CALLBACK_AT, &SAVE_CALLBACK)?;
         self.c.call(&mut *self.a, &SAVE_CALLBACK, self.c.guest_call(&SAVE_CALLBACK).args([0])).await?;
         Ok(())
+    }
+}
+
+/// The player set's callees below the store ([`membership::Seams`]): the
+/// guest runs each over the store put back in the world.
+struct SetSeams<'x, 'y, 'z> {
+    a: &'x mut Access<'y>,
+    c: &'x Callouts<'z>,
+}
+
+impl SetSeams<'_, '_, '_> {
+    /// One guest call with the players store back in the world.
+    async fn call(&mut self, players: &mut PlayersState, callee: &Callee, call: GuestCall) -> Result<(), EntryError> {
+        std::mem::swap(players, self.a.write(S::Players).get_mut::<PlayersState>());
+        let done = self.c.call(&mut *self.a, callee, call).await;
+        std::mem::swap(players, self.a.write(S::Players).get_mut::<PlayersState>());
+        done.map(|_| ())
+    }
+}
+
+impl membership::Seams for SetSeams<'_, '_, '_> {
+    type Error = EntryError;
+
+    async fn bind(&mut self, players: &mut PlayersState, user: i32, unit: u32) -> Result<(), EntryError> {
+        let call = self.c.guest_call(&SET_BIND).eax(user as u32).ecx(unit);
+        self.call(players, &SET_BIND, call).await
+    }
+
+    async fn refresh(&mut self, players: &mut PlayersState, unit: u32, user: i32, mode: u32) -> Result<(), EntryError> {
+        let call = self.c.guest_call(&SET_REFRESH).eax(unit).args([user as u32, mode]);
+        self.call(players, &SET_REFRESH, call).await
+    }
+
+    fn engine_mode(&mut self) -> Result<u32, EntryError> {
+        Ok(self.c.read(|m| m.u32(m.u32(GAME_ENGINE)?.wrapping_add(8)))?)
+    }
+
+    async fn remove_player(&mut self, players: &mut PlayersState, player: u32) -> Result<(), EntryError> {
+        // `152df0` (the leaving player, with `14cad0` and the engine's notice
+        // `157de0` below it) stays a guest call until its port lands.
+        let call = self.c.guest_call(&SET_REMOVE).args([player]);
+        self.call(players, &SET_REMOVE, call).await
     }
 }
 
