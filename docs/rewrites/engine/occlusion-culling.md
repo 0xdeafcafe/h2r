@@ -164,6 +164,9 @@ The setting changes only what is drawn, on every path. The record reset at
 `0x0002cb30` samples LOD Distance into the render context's two words: the
 guest word the record walks read, and the display word the substituting
 render paths read. The guest word is always the retail/sim selection.
+The one_frame game view never calls that reset, so its objects
+(`native_objects::frame_objects`) sample the setting themselves at each
+frame (`LodDistance::display_sampler`, `native_objects::DisplayLod`).
 
 Whatever the setting, the walk's records, its pose evaluation, the live
 node matrices the marker lookup reads, and the lockstep and film digests
