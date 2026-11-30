@@ -67,7 +67,7 @@ pub use load::{LoadParams, LoadRecord, LoadSegment, Loads};
 pub use pad::{AtTick, Now, PAD_BUTTONS, PadParams, PadStep};
 pub use render::{
     CaptureCamera, CaptureLighting, CaptureOptions, CaptureReply, CaptureSource, CompareParams, CompareReply,
-    CurrentView, CurrentViewParams, DisplayRateStats, DrawRecord,
+    CurrentView, CurrentViewParams, DisplayRateStats, DrawRecord, EffectFlareStats, EffectParticleStats, EffectStats,
     FRAME_STAGE_PREFIX, FRAME_STAGES_COUNTED, FrameCaptureParams, FrameParams, FrameRecord,
     FrameReply, FrameTotals, MarkerRow, MarkersParams, OpRecord, ParityParams,
     ParityReply, PassRecord, RenderStats, SceneCarried, SceneCarriedCensus, SceneCensusActivation,

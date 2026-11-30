@@ -84,6 +84,15 @@ fn render_frame_and_stats_through_the_socket() {
                     atlas_page: 2048,
                 })
             }),
+            effects: Box::new(|| {
+                let mut e = agent_proto::EffectStats { views: 4, system_updates: 9, ..Default::default() };
+                e.particles.live = 2;
+                e.particles.drawn = 5;
+                e.particles.refused.insert("orientation_2".into(), 3);
+                e.particles.skipped.insert("capacity".into(), 1);
+                e.flares.lenses = 7;
+                Some(e)
+            }),
             counters: Box::new(|| None),
         },
     );
@@ -108,6 +117,13 @@ fn render_frame_and_stats_through_the_socket() {
     assert_eq!(s["ui"]["scale"], serde_json::json!([0.75, 1.0]));
     assert_eq!(s["ui"]["anchor"], "pinned");
     assert_eq!(s["ui"]["atlas_scale"], 3);
+    let e = &s["effects"];
+    assert_eq!((&e["views"], &e["system_updates"]), (&json!(4), &json!(9)));
+    assert_eq!(e["particles"]["live"], 2);
+    assert_eq!(e["particles"]["drawn"], 5);
+    assert_eq!(e["particles"]["refused"], json!({"orientation_2": 3}), "refusals by name");
+    assert_eq!(e["particles"]["skipped"], json!({"capacity": 1}));
+    assert_eq!(e["flares"]["lenses"], 7);
 
     let r = c.call(method::RENDER_FRAME, Value::Null).unwrap();
     assert_eq!(r["armed"], false);

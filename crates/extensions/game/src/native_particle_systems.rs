@@ -9,8 +9,8 @@
 //! `prt3` tag and its bitmap in guest memory (`mirror_host::build`), the
 //! blend from the tag's shader template, and the sprites' image decoded
 //! from the map (`SpriteBitmap`). A walk with a system that does not
-//! build is refused by name (`layer_plan_15_particle_walk_refused_<name>`)
-//! and the guest walks it. The refusal is kept (`Refused`), so the next
+//! build is refused by name, a gap the walk logs with the system's `prt3`
+//! path (`Host::tag_name`), and draws nothing. The refusal is kept (`Refused`), so the next
 //! walk of that system is refused at the walk's entry by one lookup
 //! (`Host::refused`), before the walk is modelled.
 
@@ -220,6 +220,25 @@ impl render_bridge::native_particle_walk::Host for Systems {
     fn refused(&self, definition: u32, bitmap: u32) -> Option<&'static str> {
         let generation = render_bridge::native_map_work::generation();
         self.refused.lock().unwrap_or_else(|e| e.into_inner()).get(generation, (definition, bitmap))
+    }
+
+    /// The running map's `prt3` whose data is at `definition`, by its
+    /// path: the map is opened here when no system has been built yet
+    /// (a refusal at the walk's entry comes before any build).
+    fn tag_name(&self, m: &dyn GuestMemory, definition: u32) -> Option<String> {
+        let generation = render_bridge::native_map_work::generation();
+        let mut opened = self.map.lock().unwrap_or_else(|e| e.into_inner());
+        if opened.as_ref().is_none_or(|o| o.generation != generation) {
+            let (map, files) = crate::native_map::open(&map_name(m).ok()?).ok()?;
+            *opened = Some(Opened { generation, map, files, bitmaps: HashMap::new() });
+        }
+        opened
+            .as_ref()?
+            .map
+            .tags()
+            .iter()
+            .find(|t| t.group == map::FourCC(*b"prt3") && t.location.is_some_and(|l| l.address == definition))
+            .and_then(|t| t.name.clone())
     }
 
     fn publish(&self, batches: Vec<Batch>) {
