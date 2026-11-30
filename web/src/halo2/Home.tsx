@@ -20,7 +20,7 @@ import { prepareXdash, releaseXdash } from "../dash/xdashReady";
 import { identity } from "../state/identity";
 import type { Room, ScreenRect } from "./room";
 import { IDLE_SECONDS, inRoom, leaveBy, phaseOf, viewSeat, wheelStep, type Phase, type Seat } from "./roomState";
-import { listNav } from "./nav";
+import { BACK_KEYS, listNav } from "./nav";
 import { open, type Opened, type Progress } from "./disc";
 import { canBoot, check } from "./report";
 import { Loading } from "./Loading";
@@ -301,7 +301,7 @@ export function Home(props: { where: Accessor<Where> }) {
       if (!inRoom(phase())) setClock(performance.now() / 1000);
     }, 500);
     // Away from the couch, until Halo 2 is running, the ways back are the
-    // natural ones, with no button for it: Escape or Backspace, a pad's B,
+    // natural ones, with no button for it: Escape, Backspace or b, a pad's B,
     // or the wheel turned out (`mayGoBack`). While the intro holds the TV
     // the menu's keys are paused: Enter and Space skip it (once they may);
     // a click or tap off the page's buttons skips; on a pad, A or Start skips.
@@ -309,7 +309,7 @@ export function Home(props: { where: Accessor<Where> }) {
       if (e.target instanceof HTMLInputElement) return;
       const holds = introHolds(intro());
       if (holds && (e.key === "Enter" || e.key === " ")) skip();
-      else if ((holds || mayGoBack()) && (e.key === "Escape" || e.key === "Backspace")) goBack();
+      else if ((holds || mayGoBack()) && BACK_KEYS.includes(e.key)) goBack();
       else return;
       e.preventDefault();
     };

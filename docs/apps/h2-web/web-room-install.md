@@ -92,7 +92,7 @@ While the game comes up the camera is the visitor's to step (`seat`,
   Back to the room (`mayGoBack`). Turned in at the TV, it steps into the
   glass. One step a turn: the rest of the turn is held (`WHEEL_HOLD`, 0.7 s).
 - ` or the DS4 touchpad steps to the couch and back to the view it left.
-- Escape, Backspace and a pad's B go Back to the room from any of them.
+- Escape, Backspace, b and a pad's B go Back to the room from any of them.
 
 The game's picture arrives in the view in force: on the tube from the
 couch, filling the window from the TV or the glass.

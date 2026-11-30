@@ -1,10 +1,14 @@
 // One list moved through with the keyboard or a pad: up and down move,
-// A (Enter, Space) picks, B (Escape, Backspace) goes back. The screen that
+// A (Enter, Space) picks, B (Escape, Backspace, b) goes back. The screen that
 // is showing owns the input; it calls `listNav` and gets the selection.
 
 import { ownedPads } from "../lib/pads";
 import { createSignal, onCleanup, type Accessor } from "solid-js";
 import type { Way } from "./roomState";
+
+/** The keys that are B: the same as the dashboard's (dash/input.ts), so the
+ * key that left the dashboard for the TV goes on back to the sofa. */
+export const BACK_KEYS: readonly string[] = ["Escape", "Backspace", "b", "B"];
 
 export interface ListNav {
   sel: Accessor<number>;
@@ -56,7 +60,7 @@ export function listNav(opts: {
     else if (e.key === "ArrowDown" || e.key === "s" || (across && (e.key === "ArrowRight" || e.key === "d"))) move(1);
     else if (e.key === "ArrowUp" || e.key === "w" || (across && (e.key === "ArrowLeft" || e.key === "a"))) move(-1);
     else if (e.key === "Enter" || e.key === " ") act();
-    else if ((e.key === "Escape" || e.key === "Backspace") && opts.back) opts.back();
+    else if (BACK_KEYS.includes(e.key) && opts.back) opts.back();
     else return;
     e.preventDefault();
   };
