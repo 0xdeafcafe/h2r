@@ -621,3 +621,4 @@ docs/graphics/e3-lighting-setting.md	docs/rewrites/native-render/lighting/e3-lig
 docs/graphics/retire-d3d-remainders.md	docs/rewrites/native-render/native-renderer.md	repoint
 docs/graphics/notes/2026-11-28-d3d-live-callers.md	-	repoint
 docs/dev/render-parity.md	-	repoint
+docs/engine/decal-builder-port.md	docs/rewrites/sim-effects/decal-builder-port.md	move
