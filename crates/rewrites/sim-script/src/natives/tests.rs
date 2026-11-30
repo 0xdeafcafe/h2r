@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 
 mod calls;
 mod campaign;
+mod cinematic_calls;
 
 /// A host holding every field the bodies touch.
 #[derive(Default)]

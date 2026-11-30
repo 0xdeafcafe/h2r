@@ -71,6 +71,12 @@ pub async fn run(cx: &Cx, reserve: u32, call: SoundCall) -> u32 {
         .edi(call.edi)
         .args(call.stack.iter().copied())
         .reserve(reserve);
+    let guest = call.xmm.iter().fold(guest, |g, &(n, bits)| match n {
+        0 => g.xmm0(u128::from(bits)),
+        1 => g.xmm1(u128::from(bits)),
+        2 => g.xmm2(u128::from(bits)),
+        n => g.xmm(n, u128::from(bits)),
+    });
     let guest = match call.ecx {
         Some(ecx) => guest.ecx(ecx),
         None => guest,

@@ -692,7 +692,7 @@ fn the_rust_builtin_bodies_match_their_lifted_evaluators() {
         println!("{name}: {} cases match", ran.get(&evaluate).copied().unwrap_or(0));
         assert!(
             ran.contains_key(&evaluate) || SOUND_CALLS.contains(&evaluate) || CAMPAIGN_UNCASED.contains(&evaluate)
-                || CALL_ONLY.contains(&evaluate),
+                || CALL_ONLY.contains(&evaluate) || CINEMATIC_CALL_ONLY.contains(&evaluate),
             "{name} has no case"
         );
     }
@@ -715,6 +715,17 @@ const SOUND_CALLS: [u32; 18] = [
 /// against the disassembly.
 const CALL_ONLY: [u32; 8] = [
     0x002a_12f0, 0x002a_26c0, 0x002a_2400, 0x002a_c4b0, 0x002a_c500, 0x002a_8c20, 0x002a_3c30, 0x002a_3070,
+];
+
+/// The `sim_script::natives::cinematic_calls` bodies: the camera, title,
+/// fade and depth-of-field calls into the camera, HUD and render systems
+/// (and the two unported stubs), which this harness's world cannot answer;
+/// `sim_script::natives::tests::cinematic_calls` checks each call's
+/// registers and stack against the disassembly.
+const CINEMATIC_CALL_ONLY: [u32; 18] = [
+    0x002a_8a00, 0x002a_8a50, 0x002a_8aa0, 0x002a_8af0, 0x002a_8b40, 0x002a_8c70, 0x002a_8cc0, 0x002a_9640,
+    0x002a_9870, 0x002a_98c0, 0x002a_9960, 0x002a_99b0, 0x002a_99d0, 0x002a_b210, 0x002a_b4e0, 0x002a_b620,
+    0x002a_b130, 0x002a_b6c0,
 ];
 
 /// The `sim_script::natives::campaign` bodies that have no case yet: the

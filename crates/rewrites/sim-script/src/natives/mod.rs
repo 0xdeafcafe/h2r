@@ -49,6 +49,7 @@ pub mod calls;
 pub mod camera;
 pub mod campaign;
 pub mod cinematic;
+pub mod cinematic_calls;
 pub mod cs;
 pub mod game;
 pub mod generated;
@@ -151,6 +152,7 @@ pub fn specs() -> impl Iterator<Item = &'static Spec> {
         generated::SPECS,
         campaign::SPECS,
         calls::SPECS,
+        cinematic_calls::SPECS,
     ]
     .into_iter()
     .flatten()
