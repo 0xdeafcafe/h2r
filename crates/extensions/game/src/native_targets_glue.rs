@@ -174,9 +174,13 @@ pub fn palette_entries(mem: &dyn GuestMemory, header: u32) -> Option<Vec<u32>> {
 /// `D3DDevice_Clear`'s flags and values as a frame clear: target bits
 /// `0xf0` (all four channels or none), depth `1`, stencil `2`.
 fn clear(flags: u32, colour: u32, z: u32, stencil: u32) -> gfx::Clear {
-    let channels = flags & 0xf0;
+    let mut channels = flags & 0xf0;
     if channels != 0 && channels != 0xf0 {
-        unimplemented!("targets: a clear of colour channels {channels:#x}");
+        // A masked colour clear (Delta Halo clears alpha alone, 0x80) needs
+        // a write-masked draw the frame clear cannot make: the colour part
+        // is a draw gap; depth and stencil still clear.
+        logging::gap!((), "targets: a clear of colour channels {channels:#x} alone; the colour part is skipped");
+        channels = 0;
     }
     let c = |s: u32| ((colour >> s) & 0xff) as f32 / 255.0;
     gfx::Clear {
