@@ -91,9 +91,8 @@ each leaf has a lifted differential (`engine/tests/particle_emitter_differential
 
 Inputs 12 and 13 read the view's position, forward and up through
 `inputs::Source`; the stepper's `Scene` carries them from the frame scene's
-`RenderCamera`. Not ported: the effect's location walk `178c80` (how long a
-system is ticked; the stepper's `EmitterSpec::emit_ticks` stands in for it)
-and the effect-owner pair bookkeeping (`178af0`, `178b30`).
+`RenderCamera`. The effect's location walk and the owner pairs are in
+"Effect location walk and owner pairs" below.
 
 ### System clock and emission fade
 
@@ -109,9 +108,53 @@ and the effect-owner pair bookkeeping (`178af0`, `178b30`).
 The distance is the x87's sum of squares (z, y, x) and root at binary64,
 times the observer's `+0x50`. The observers are the stepper `Env::lod`'s: the
 default has none (emission stays 0); Theater passes its camera at scale 1.
-A director that is not set (`[0x4686c4]` is -1) is a named panic, where retail
-reads page zero. Differential: `engine/tests/particle_clock_differential.rs`
+A director that is not set (`[0x4686c4]` is -1) is a logged gap (`logging::gap!`)
+that takes one observer at zero with scale zero, where retail reads page zero.
+Differential: `engine/tests/particle_clock_differential.rs`
 (`0x248620` with `0x248d90`, and `0x248970` with no emitter blocks).
+
+### Effect location walk and owner pairs
+
+`walk.rs` is `178c80`, the call that ticks one system over its effect's
+locations; `owner.rs` is the effect's 16 `(key, system)` pairs.
+
+```text
+Stepper::tick, per start system         event time (Clock)            0x1792b0
+  step = min(dt, duration - time); a = time before     the tick that reaches the duration ends the event
+  walk::run(a, step)                                    0x178c80
+    node copy to the system and its children            0x175180
+    each location the filter takes (mode = entry +0x12)  0x17ae50
+      entry +0xe: 0 tick, 1 not below, 2 below, 3 skip   surface test over [0x4e0348]
+      clock::system_tick(always = location flagged)      0x175270
+```
+
+| Port | Retail | Notes |
+|---|---|---|
+| `walk::run` | `178c80` | the loop and its four-way jump table at `178e98`; an index past it is a logged gap that skips the location |
+| `walk::accepts`, `flagged` | `17ae50` | mode 1 the flagged locations (node word not `ffff`, bit 15), 3 every one, else the unflagged |
+| `walk::below_surface` | `178d3b`, `178db7` | the effect's node picks a `b0`-byte record, its byte `+70` a `18`-byte plane (bit 7 to use it); below is `dot - d < 0` |
+| `walk::copy_node` | `175180` | the effect's `+1c` and `+20` words to the system and its children |
+| `owner::Pairs::has_free`, `add`, `forget` | `178af0`, `178b30`, `178b80` | 16 pairs, free is system -1 with key 0; the stepper's `Owners` holds one per start and `emitter::create` and `Stepper::make` test and take a pair |
+| `stepper::Clock` | the time step of `1792b0`, `17add0` | the duration is the event's `+8` when it equals `+c`, else a draw; the system's age is 0 and its rate `1 / duration` (1 for none) |
+
+A start's systems share one event, so one duration. Retail draws it from the
+effect's stream (`177c20` picks word 0 or `+4` of the world's); playback draws
+it from the start's own birth stream at the first tick. A child lives with its
+particle and is ticked with its age as it was.
+
+Named gaps, each logged once and carried on: the place record `178bc0`
+builds from the effect and the location (the stepper gives each location's
+place, `Place::record`), the system colour `175a80` that the tag interface's
+vtable slots `+44` and `+48` decide (the system keeps its colour), and a
+mode-1 system with no flagged location (playback has no marker locations, so
+it takes the start's own). Differential: `particle_clock_differential.rs`
+runs the pairs, the node copy and the filter against the lifted leaves; the
+surface test and the loop are the typed code's.
+
+Gaps in this crate that name a missing piece (an interface vtable not seen,
+an input the typed evaluator does not hold, a curve kind the typed curve
+declines) are `logging::gap!` with a carry-on value, and panic under
+`H2_GAPS=panic`; faults (a handle that is not live, an x87 refusal) panic.
 
 ### Birth: the shape stage
 

@@ -19,6 +19,8 @@ sim-objects.workspace = true
 # The SSE adds and the x87 integer store of the object and sound arms.
 simd.workspace = true
 x87.workspace = true
+# `gap!`: a named gap logs once and carries on.
+logging.workspace = true
 
 [lints]
 workspace = true

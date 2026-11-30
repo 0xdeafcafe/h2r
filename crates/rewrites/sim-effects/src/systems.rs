@@ -338,7 +338,9 @@ pub fn interface(m: &mut dyn GuestMemory, tag: u32) -> Result<u32, MemFault> {
         _ => return Ok(0),
     };
     let method = m.u32(m.u32(object)?.wrapping_add(SET_TAG_SLOT))?;
-    assert!(method == SET_TAG, "effects: particle interface {object:#x}: vtable +50 is {method:#x}, not the tag set {SET_TAG:#x}");
+    if method != SET_TAG {
+        return Ok(logging::gap!(0, "effects: particle interface {object:#x}: vtable +50 is {method:#x}, not the tag set {SET_TAG:#x} (0x137bd0): no interface"));
+    }
     m.set_u32(object.wrapping_add(4), tag)?;
     let data = m.u32(m.u32(TAGS)?.wrapping_add((tag & 0xffff) << 4).wrapping_add(8))?;
     m.set_u32(object.wrapping_add(8), data)?;

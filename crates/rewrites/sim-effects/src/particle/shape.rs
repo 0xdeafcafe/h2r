@@ -148,8 +148,8 @@ pub fn sample(r: &dyn Retail, values: &[u32], prop: u32) -> f32 {
     let answer = curve::evaluate(&image, super::update::MXCSR, event::CONTROL, prop.wrapping_add(8), input, range, word, byte).unwrap_or_else(|e| match e {});
     let bits = match answer {
         Answer::Value(v) => v,
-        Answer::Declined(Decline::Kind) => panic!("particles: shape: property {prop:#x} has an exponent or spline-2 function (kinds 9 and 10), which the typed curve does not carry"),
-        Answer::Declined(Decline::Float) => panic!("particles: shape: the typed curve declined property {prop:#x} on the float environment"),
+        Answer::Declined(Decline::Kind) => logging::gap!(0, "particles: shape: property {prop:#x} has an exponent or spline-2 function (kinds 9 and 10), which the typed curve does not carry (0x246cd0)"),
+        Answer::Declined(Decline::Float) => logging::gap!(0, "particles: shape: the typed curve declined property {prop:#x} on the float environment (0x246cd0)"),
     };
     let blob = r.word(prop.wrapping_add(0xc));
     assert!(blob != 0, "particles: shape: property {prop:#x} has no function blob (retail dereferences it)");
@@ -278,7 +278,7 @@ pub fn shape(r: &dyn Retail, p: &mut Particle, params: u32, inputs: &Inputs<'_>,
     let values = inputs.values;
     let sample_at = |off: u32| sample(r, values, params.wrapping_add(off));
     birth::finish(p, sample_at(at::LIFESPAN), sample_at(at::SPIN));
-    let basis = || inputs.basis.map(|b| [f(b[0]), f(b[1])]).unwrap_or_else(|| panic!("particles: shape: shape 6 or 7 without the effect's two basis floats"));
+    let basis = || inputs.basis.map(|b| [f(b[0]), f(b[1])]).unwrap_or_else(|| logging::gap!([0.0, 0.0], "particles: shape: shape 6 or 7 without the effect's two basis floats (0x249170)"));
     let mut x = Fpu::new();
     match kind(r, params) {
         0 => {

@@ -452,6 +452,10 @@ fn cases(image: &FlatMemory, mut l: Lifted<'_>) {
             let mut tail = TypedTail { world: &world, trace: Trace::default() };
             let mut spawned: Vec<Spawned> = Vec::new();
             let mut unborn = 0u64;
+            let mut owners = sim_effects::particle::owner::Owners::default();
+            if owner_effect {
+                owners.open(sys.owner());
+            }
             let effect = owner_effect.then(|| {
                 let slot = (sys.owner() & 0xffff) * 0x190;
                 let w = |o: u32| word(&typed_mem, EFFECT_ARRAY + slot + o);
@@ -475,6 +479,7 @@ fn cases(image: &FlatMemory, mut l: Lifted<'_>) {
                     frame: &frame,
                     spawned: &mut spawned,
                     unborn: &mut unborn,
+                    owners: &mut owners,
                 };
                 emitter::step(&mut c, &call);
             }));

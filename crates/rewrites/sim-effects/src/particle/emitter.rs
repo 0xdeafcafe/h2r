@@ -37,6 +37,7 @@ use sim_world::Handle;
 
 use super::birth::{self, BIRTH_EPSILON, UNIT_SCALE};
 use super::inputs::{self, Source};
+use super::owner::Owners;
 use super::place::{self, Placement};
 use super::records::{Image, NONE, System};
 use super::shape::{self, Inputs, Retail};
@@ -162,7 +163,7 @@ impl Source for Subject<'_> {
         Some(match off {
             0x6c => e.inputs[0],
             0x70 => e.inputs[1],
-            _ => panic!("particles: an input reads effect word {off:#x}, which the typed evaluator does not hold"),
+            _ => logging::gap!(0, "particles: an input reads effect word {off:#x}, which the typed evaluator does not hold (0x248df0)"),
         })
     }
     fn view_word(&self, i: usize) -> u32 {
@@ -272,6 +273,8 @@ pub struct Ctx<'a> {
     pub spawned: &'a mut Vec<Spawned>,
     /// Births the pool or the owner stopped.
     pub unborn: &'a mut u64,
+    /// The effect owners' system pairs (`0x178af0`, `0x178b30`).
+    pub owners: &'a mut Owners,
 }
 
 /// One call of `0x247470`.
@@ -436,7 +439,8 @@ fn born(c: &mut Ctx<'_>, k: &StepCall, frac: f32, dt: f32, scale: f32) {
     // The tail: the particle tag's child systems and its birth event.
     let tag = r.word(k.entry.wrapping_add(4));
     let Some(interface) = c.tail.interface(tag) else {
-        panic!("particles: birth: particle tag {tag:#x} has no interface (retail calls through its null object)");
+        logging::gap!((), "particles: birth: particle tag {tag:#x} has no interface (retail calls through its null object): no children and no event");
+        return;
     };
     for (index, &child) in interface.children.iter().enumerate() {
         if let Some(made) = create(c, &system, child, tag, index as u32) {
@@ -457,8 +461,8 @@ pub fn system_flags(byte: u8) -> u16 {
 }
 
 /// `0x173fd0(edi = entry; stack: owner, tag, index, -1)`: a child system for
-/// `entry`, or none. The owner's free pair (`0x178af0`) is the effect
-/// datum's, which the stepper does not hold: an owner has one.
+/// `entry`, or none. The owner's free pair (`0x178af0`) is the stepper's
+/// [`Owners`]; a made system takes a pair (`0x178b30`) when `tag` is an effect.
 fn create(c: &mut Ctx<'_>, parent: &System, entry: u32, tag: u32, index: u32) -> Option<Handle> {
     let r = c.r;
     let byte = r.byte(entry.wrapping_add(0x16));
@@ -470,6 +474,11 @@ fn create(c: &mut Ctx<'_>, parent: &System, entry: u32, tag: u32, index: u32) ->
         return None;
     }
     if (r.word(entry.wrapping_add(0x30)) as i32) <= 0 {
+        return None;
+    }
+    // `0x178af0`: an owner with every pair in use makes no system.
+    let owner = parent.owner();
+    if !c.owners.has_free(owner) {
         return None;
     }
     let mut s = System::default();
@@ -489,7 +498,18 @@ fn create(c: &mut Ctx<'_>, parent: &System, entry: u32, tag: u32, index: u32) ->
     s.set_word(0x14, NONE);
     s.set_word(0x48, 0);
     s.set_colour(DEFAULT_COLOUR);
-    c.table.systems.alloc(s)
+    let made = c.table.systems.alloc(s)?;
+    // `0x178b30`: an owner whose tag is an effect pairs the entry with the system.
+    if owner != NONE && effect_tag(r, tag) {
+        c.owners.add(owner, entry, made.raw());
+    }
+    Some(made)
+}
+
+/// Whether tag `tag` is of the effect group: `[[0x4e3b44] + (tag as i16) * 16]`.
+fn effect_tag(r: &dyn Retail, tag: u32) -> bool {
+    let index = i32::from(tag as u16 as i16) as u32;
+    r.word(r.word(0x004e_3b44).wrapping_add(index << 4)) == crate::systems::EFFECT_GROUP
 }
 
 /// `0x175070` and the lines after it in `0x247950`: the child at the end

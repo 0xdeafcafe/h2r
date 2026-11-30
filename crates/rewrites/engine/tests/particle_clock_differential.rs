@@ -16,6 +16,13 @@
 //!   three observers, the director word, the no-LOD block and the
 //!   `always` byte.
 //!
+//! - the owner's pairs (`owner::Pairs`) against `0x178af0`, `0x178b30` and
+//!   `0x178b80`, the node copy (`walk::copy_node`) against `0x175180`, and
+//!   the walk's location filter (`walk::accepts`, `walk::flagged`) against
+//!   `0x17ae50`, over seeded effect, system and location pools. The walk's
+//!   surface test and loop (`0x178c80`) are the typed code's over those
+//!   leaves and `clock::system_tick`.
+//!
 //! The emitter step `0x247470` inside `0x248970` and `0x175270` itself are
 //! not run here: the step has its own differential
 //! (`particle_emitter_differential.rs`) and the tick's own words are the
@@ -452,4 +459,225 @@ impl guest_layout::MemMut for RamMut<'_> {
         self.0.bytes[r].copy_from_slice(data);
         Ok(())
     }
+}
+
+// ---------------------------------------------------------------------------
+// The owner's pairs, the node copy and the location filter of the walk
+// `0x178c80` (`particle::owner`, `particle::walk`) against `0x178af0`,
+// `0x178b30`, `0x178b80`, `0x175180` and `0x17ae50`, lifted.
+// ---------------------------------------------------------------------------
+
+const EFFECT_POOL: u32 = 0x004e_a93c;
+const LOCATION_POOL: u32 = 0x004e_a938;
+const HAS_FREE: u32 = 0x0017_8af0;
+const ADD_PAIR: u32 = 0x0017_8b30;
+const FORGET_PAIR: u32 = 0x0017_8b80;
+const NODE_COPY: u32 = 0x0017_5180;
+const FILTER: u32 = 0x0017_ae50;
+const WORDS: u32 = 0x0300_0a00;
+const CURSOR: u32 = 0x0300_0b00;
+
+fn pairs_at(mem: &FlatMemory, base: u32) -> [(u32, u32); 16] {
+    std::array::from_fn(|i| (word(mem, base + 8 * i as u32), word(mem, base + 8 * i as u32 + 4)))
+}
+
+#[test]
+fn the_owner_pairs_match_the_lifted_original() {
+    if !with_image(owner_pairs) {
+        eprintln!("SKIPPED the_owner_pairs_match_the_lifted_original: no XBE (set H2_XBE)");
+    }
+}
+
+fn owner_pairs(image: &FlatMemory, mut l: Lifted<'_>) {
+    use sim_effects::particle::owner::Pairs;
+    for f in [HAS_FREE, ADD_PAIR, FORGET_PAIR] {
+        l.lift(f);
+    }
+    let mut seen: BTreeMap<String, u32> = BTreeMap::new();
+    for seed in seeds() {
+        for n in 0..256u32 {
+            let mut r = Rng(seed.wrapping_mul(0x2545_f491_4f6c_dd1d) ^ u64::from(n));
+            let at = format!("seed {seed} case {n}");
+            let mut mem = image.clone();
+            let header = ARRAYS + 0x1_0000;
+            array(&mut mem, EFFECT_POOL, header, 4, 0x190);
+            let slot = r.below(4);
+            let handle = slot | (r.below(0x7fff) + 1) << 16;
+            let base = header + 0x100 + slot * 0x190 + 0x110;
+            // Free, in use, a system with key 0, a key with no system.
+            let mut slots = [(0, NONE); 16];
+            let free_bias = r.below(4);
+            for pair in &mut slots {
+                *pair = match r.below(4 + free_bias) {
+                    0 => (r.u32() | 1, r.below(0x100)),
+                    1 => (0, r.below(0x100)),
+                    2 => (r.u32() | 1, NONE),
+                    _ => (0, NONE),
+                };
+            }
+            for (i, s) in slots.iter().enumerate() {
+                put(&mut mem, base + 8 * i as u32, s.0);
+                put(&mut mem, base + 8 * i as u32 + 4, s.1);
+            }
+            let typed = Pairs::from_slots(slots);
+
+            // 0x178af0 (eax: the effect) -> al.
+            let mut m = mem.clone();
+            let esp = STACK_TOP - 0x400;
+            put(&mut m, esp, HARNESS_EXIT);
+            let mut c = cpu(&mut r, HAS_FREE, esp);
+            c.gpr[0] = handle;
+            l.run(&mut c, &mut m, &[HARNESS_EXIT]).unwrap_or_else(|e| panic!("{at}: the original stopped at {e}"));
+            assert_eq!(c.gpr[0] & 0xff, u32::from(typed.has_free()), "{at}: the free pair test");
+            *seen.entry(format!("free {}", typed.has_free())).or_default() += 1;
+
+            // 0x178b30 (eax: the effect; stack: key, system), ret 8.
+            let (key, system) = (r.u32(), r.below(0x100));
+            let mut m = mem.clone();
+            put(&mut m, esp, HARNESS_EXIT);
+            put(&mut m, esp + 4, key);
+            put(&mut m, esp + 8, system);
+            let mut c = cpu(&mut r, ADD_PAIR, esp);
+            c.gpr[0] = handle;
+            l.run(&mut c, &mut m, &[HARNESS_EXIT]).unwrap_or_else(|e| panic!("{at}: the original stopped at {e}"));
+            assert_eq!(c.gpr[4], esp + 4 + 8, "{at}: ret 8");
+            let mut added = typed;
+            added.add(key, system);
+            assert_eq!(pairs_at(&m, base), added.slots(), "{at}: the pairs after the add");
+
+            // 0x178b80 (eax: the effect, edx: the system).
+            let wanted = if r.chance(2) { slots[r.below(16) as usize].1 } else { r.below(0x100) };
+            let mut m = mem.clone();
+            put(&mut m, esp, HARNESS_EXIT);
+            let mut c = cpu(&mut r, FORGET_PAIR, esp);
+            c.gpr[0] = handle;
+            c.gpr[2] = wanted;
+            l.run(&mut c, &mut m, &[HARNESS_EXIT]).unwrap_or_else(|e| panic!("{at}: the original stopped at {e}"));
+            let mut gone = typed;
+            gone.forget(wanted);
+            assert_eq!(pairs_at(&m, base), gone.slots(), "{at}: the pairs after the forget");
+        }
+    }
+    eprintln!("owner pairs: all equal; {seen:#?}");
+}
+
+#[test]
+fn the_node_copy_matches_the_lifted_original() {
+    if !with_image(node_copy) {
+        eprintln!("SKIPPED the_node_copy_matches_the_lifted_original: no XBE (set H2_XBE)");
+    }
+}
+
+fn node_copy(image: &FlatMemory, mut l: Lifted<'_>) {
+    use sim_effects::particle::walk;
+    l.lift(NODE_COPY);
+    for seed in seeds() {
+        for n in 0..128u32 {
+            let mut r = Rng(seed.wrapping_mul(0x2545_f491_4f6c_dd1d) ^ u64::from(n));
+            let at = format!("seed {seed} case {n}");
+            let mut mem = image.clone();
+            // Four systems; s0's children are s1 then s2, s1's child is s3 (or fewer).
+            let mut table = ParticleTable::with_capacity(4, 4, 4);
+            let mut handles = Vec::new();
+            for _ in 0..4 {
+                let mut sys = System::default();
+                for o in (0..0x54).step_by(4) {
+                    sys.set_word(o, r.u32());
+                }
+                for link in [0x38, 0x40] {
+                    sys.set_word(link, NONE);
+                }
+                handles.push(table.systems.alloc(sys).unwrap());
+            }
+            let shape = r.below(3);
+            if shape < 2 {
+                table.systems.get_mut(handles[0]).unwrap().set_word(0x40, handles[1].raw());
+                if shape == 0 {
+                    table.systems.get_mut(handles[1]).unwrap().set_word(0x38, handles[2].raw());
+                }
+                table.systems.get_mut(handles[1]).unwrap().set_word(0x40, handles[3].raw());
+            }
+            array(&mut mem, SYSTEMS, ARRAYS, 4, 0x54);
+            table.scatter(&mut RamMut(&mut mem)).unwrap();
+            let words = [r.u32(), r.u32()];
+            put(&mut mem, WORDS, words[0]);
+            put(&mut mem, WORDS + 4, words[1]);
+
+            let mut typed = ParticleTable::import(&RamRef(&mem)).unwrap();
+            walk::copy_node(&mut typed, handles[0], words);
+
+            let esp = STACK_TOP - 0x400;
+            put(&mut mem, esp, HARNESS_EXIT);
+            put(&mut mem, esp + 4, WORDS);
+            let mut c = cpu(&mut r, NODE_COPY, esp);
+            c.gpr[1] = word(&mem, ARRAYS + 0x44) + (handles[0].raw() & 0xffff) * 0x54;
+            l.run(&mut c, &mut mem, &[HARNESS_EXIT]).unwrap_or_else(|e| panic!("{at}: the original stopped at {e}"));
+            assert_eq!(c.gpr[4], esp + 4 + 4, "{at}: ret 4");
+            let guest = ParticleTable::import(&RamRef(&mem)).unwrap_or_else(|e| panic!("{at}: the guest's arrays: {e:?}"));
+            assert_eq!(guest.systems.encode(), typed.systems.encode(), "{at}: the systems");
+        }
+    }
+}
+
+#[test]
+fn the_location_filter_matches_the_lifted_original() {
+    if !with_image(location_filter) {
+        eprintln!("SKIPPED the_location_filter_matches_the_lifted_original: no XBE (set H2_XBE)");
+    }
+}
+
+fn location_filter(image: &FlatMemory, mut l: Lifted<'_>) {
+    use sim_effects::particle::walk;
+    l.lift(FILTER);
+    let mut seen: BTreeMap<String, u32> = BTreeMap::new();
+    for seed in seeds() {
+        for n in 0..256u32 {
+            let mut r = Rng(seed.wrapping_mul(0x2545_f491_4f6c_dd1d) ^ u64::from(n));
+            let at = format!("seed {seed} case {n}");
+            let mut mem = image.clone();
+            let header = ARRAYS + 0x2_0000;
+            array(&mut mem, LOCATION_POOL, header, 8, 0x3c);
+            let data = header + 0x100;
+            // A chain of locations 0..count with random node words.
+            let count = r.below(5) + 1;
+            let mut nodes: Vec<u16> = Vec::new();
+            for i in 0..count {
+                let node = match r.below(3) {
+                    0 => 0xffff,
+                    1 => 0x8000 | r.u32() as u16,
+                    _ => r.u32() as u16 & 0x7fff,
+                };
+                nodes.push(node);
+                put16(&mut mem, data + i * 0x3c + 2, node);
+                put(&mut mem, data + i * 0x3c + 4, if i + 1 < count { i + 1 } else { NONE });
+            }
+            let mode = [0i16, 1, 2, 3, -1, 5][r.below(6) as usize];
+            let first = if r.chance(8) { NONE } else { r.below(count) };
+            put(&mut mem, CURSOR, first);
+
+            // The typed filter over the same chain.
+            let (mut found, mut cursor) = (None, first);
+            while cursor != NONE && found.is_none() {
+                let i = cursor;
+                cursor = if i + 1 < count { i + 1 } else { NONE };
+                if walk::accepts(mode, walk::flagged(nodes[i as usize])) {
+                    found = Some(i);
+                }
+            }
+
+            // 0x17ae50 (stack: effect, &cursor, mode), ret 12.
+            let esp = STACK_TOP - 0x400;
+            put(&mut mem, esp, HARNESS_EXIT);
+            put(&mut mem, esp + 4, r.u32());
+            put(&mut mem, esp + 8, CURSOR);
+            put(&mut mem, esp + 12, (r.u32() & 0xffff_0000) | u32::from(mode as u16));
+            let mut c = cpu(&mut r, FILTER, esp);
+            l.run(&mut c, &mut mem, &[HARNESS_EXIT]).unwrap_or_else(|e| panic!("{at}: the original stopped at {e}"));
+            assert_eq!(c.gpr[4], esp + 4 + 12, "{at}: ret 12");
+            assert_eq!(c.gpr[0], found.map_or(0, |i| data + i * 0x3c), "{at}: the location (mode {mode}, nodes {nodes:x?}, from {first:#x})");
+            assert_eq!(word(&mem, CURSOR), cursor, "{at}: the cursor");
+            *seen.entry(format!("mode {mode} {}", if found.is_some() { "found" } else { "none" })).or_default() += 1;
+        }
+    }
+    eprintln!("location filter: all equal; {seen:#?}");
 }
