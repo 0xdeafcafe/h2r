@@ -64,6 +64,7 @@ const PREDICTED_BLOCK: u32 = 0xb4;
 /// "Reachability"). The evaluators that held them are replaced, so without
 /// the declaration the lift leaves them out and the call lands in pruned code.
 pub const GUEST_CALLS: &[u32] = &[
+    0x0027_42f0, // ai_allegiance: the pending-allegiance append
     0x002a_0650, // effect_new_on_object_marker
     0x000b_b670, // object create by name
     0x0029_fd80, // object create anew; also a containing callback
