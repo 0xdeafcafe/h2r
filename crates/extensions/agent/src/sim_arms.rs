@@ -307,7 +307,11 @@ mod tests {
         assert_eq!(seats.arms[n].name, "seats.aim");
         assert_eq!(seats.arms[n + 1].name, "seats.respawn");
         assert_eq!(seats.arms[n + 2].name, "seats.leaf.visible");
-        assert!(r.subsystems[5].arms.is_empty());
+        // The effects arms name every port, at zero in an idle process.
+        let ports: Vec<&str> = engine::sim_effects::ports().map(|p| p.point.name).collect();
+        let effects: Vec<&str> = r.subsystems[5].arms.iter().map(|a| a.name.as_str()).collect();
+        assert!(!ports.is_empty());
+        assert_eq!(effects, ports);
     }
 
     #[test]

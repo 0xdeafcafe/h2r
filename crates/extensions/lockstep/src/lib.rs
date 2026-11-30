@@ -681,6 +681,18 @@ pub fn install_tick_observer(
     hook: TickHook,
     recorder: Arc<Recorder>,
 ) -> Result<(), String> {
+    // The observer is a tick row, which places nothing at the tick, so the
+    // plan cannot see a tick it would never reach: the generated tick runs
+    // the rows, and an override in its place runs instead of it.
+    if rt.resolve_original(hook.entry).is_none() {
+        return Err(format!("lockstep: the tick ({:#010x}) has no generated original", hook.entry));
+    }
+    if let Some(existing) = rt.edit_dispatch(|d| d.override_name(hook.entry).map(str::to_owned)) {
+        return Err(format!(
+            "lockstep: the tick ({:#010x}) is already overridden by {existing:?}, so its rows would not run",
+            hook.entry
+        ));
+    }
     let mut r = hooks::Registry::new(hooks::Switches::defaults());
     r.add(&TickObserver(recorder))
         .map_err(|e| format!("lockstep: {e}"))?;

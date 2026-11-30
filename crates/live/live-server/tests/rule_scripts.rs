@@ -70,7 +70,7 @@ async fn run_traces_a_scenario_on_the_fake_game() {
         "ticks": 30,
         "timeline": [
             {"tick": 3, "events": [{"type": "kill", "victim": 1, "killer": 0}]},
-            {"tick": 9, "events": [{"type": "kill", "victim": 0}, {"type": "spawn", "player": 1}]},
+            {"tick": 9, "events": [{"type": "kill", "victim": 0, "killer": 0}, {"type": "spawn", "player": 1}]},
         ],
     });
     let body = json!({"source": rules::builtin::SLAYER, "scenario": scenario});
