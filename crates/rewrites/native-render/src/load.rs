@@ -58,25 +58,45 @@ pub fn scenario_bsps<R: Read + Seek>(map: &mut Map<R>) -> Result<Vec<(TagId, Opt
         .collect())
 }
 
-/// The shader of the BSP's first water definition (`+0x214` the count,
+/// What a BSP's first water definition draws with (`+0x214` the count,
 /// `+0x218` the elements; the definition's `+4` the shader, as the water
-/// end `0x0003c3ff` reads it), or `None` for a BSP with no water.
-pub fn ocean_shader<R: Read + Seek>(map: &mut Map<R>, bsp: TagId) -> Result<Option<TagId>, Error> {
+/// end `0x0003c3ff` reads it).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OceanShader {
+    /// No water definition: the water end's gate `0x0003c3c0` returns.
+    NoWater,
+    /// A definition whose shader is -1: the body skips the draw
+    /// (`0x0003c42c`) and stamps nothing.
+    NoShader,
+    Shader(TagId),
+}
+
+impl OceanShader {
+    /// Whether the BSP has a water definition (`render.stats`' found
+    /// `oceans`).
+    pub fn found(self) -> bool {
+        self != Self::NoWater
+    }
+}
+
+/// The shader of the BSP's first water definition ([`OceanShader`]).
+pub fn ocean_shader<R: Read + Seek>(map: &mut Map<R>, bsp: TagId) -> Result<OceanShader, Error> {
     let location = map.tag(bsp)?.location.ok_or("BSP has no payload")?;
     let bytes = map.read_tag_bytes(bsp)?;
     let view = TagView::new(&bytes, location.address);
     ocean_shader_of(&view)
 }
 
-fn ocean_shader_of(view: &TagView<'_>) -> Result<Option<TagId>, Error> {
+fn ocean_shader_of(view: &TagView<'_>) -> Result<OceanShader, Error> {
     let pair = view.at(0x214, 8)?;
     let word = |b: &[u8], o: usize| u32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]);
-    if word(pair, 0) == 0 {
-        return Ok(None);
+    // `0x0003c3c0`'s `jle`: a count at or below 0 is no water.
+    if word(pair, 0) as i32 <= 0 {
+        return Ok(OceanShader::NoWater);
     }
     let first = view.range(word(pair, 4), 8)?;
     let shader = word(first, 4);
-    Ok((shader != u32::MAX).then_some(TagId(shader)))
+    Ok(if shader == u32::MAX { OceanShader::NoShader } else { OceanShader::Shader(TagId(shader)) })
 }
 
 /// The ocean's geometry: the first water definition's section, read from
@@ -663,14 +683,18 @@ mod tests {
         const AT: u32 = 0x1000;
         let mut bytes = vec![0u8; 0x240];
         let put = |b: &mut Vec<u8>, o: usize, v: u32| b[o..o + 4].copy_from_slice(&v.to_le_bytes());
-        assert_eq!(ocean_shader_of(&TagView::new(&bytes, AT)).unwrap(), None, "no definitions");
+        assert_eq!(ocean_shader_of(&TagView::new(&bytes, AT)).unwrap(), OceanShader::NoWater, "no definitions");
+        put(&mut bytes, 0x214, u32::MAX);
+        assert_eq!(ocean_shader_of(&TagView::new(&bytes, AT)).unwrap(), OceanShader::NoWater, "a negative count");
         put(&mut bytes, 0x214, 2);
         put(&mut bytes, 0x218, AT + 0x220);
         put(&mut bytes, 0x224, 0xe1a0_0042);
         put(&mut bytes, 0x22c, 0x0bad_0001);
-        assert_eq!(ocean_shader_of(&TagView::new(&bytes, AT)).unwrap(), Some(TagId(0xe1a0_0042)));
+        assert_eq!(ocean_shader_of(&TagView::new(&bytes, AT)).unwrap(), OceanShader::Shader(TagId(0xe1a0_0042)));
         put(&mut bytes, 0x224, u32::MAX);
-        assert_eq!(ocean_shader_of(&TagView::new(&bytes, AT)).unwrap(), None, "a null shader");
+        let none = ocean_shader_of(&TagView::new(&bytes, AT)).unwrap();
+        assert_eq!(none, OceanShader::NoShader, "a null shader");
+        assert!(none.found() && !OceanShader::NoWater.found(), "a definition is found whatever its shader");
         put(&mut bytes, 0x218, AT + 0x23c);
         assert!(ocean_shader_of(&TagView::new(&bytes, AT)).is_err(), "past the payload");
     }

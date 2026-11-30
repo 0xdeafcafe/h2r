@@ -637,12 +637,31 @@ pub fn animated_blocks<'a>(
     time: Option<f64>,
     lighting: Option<&Lighting>,
 ) -> Result<(std::borrow::Cow<'a, VertexUniforms>, PixelUniforms, [Option<u32>; 4]), String> {
+    match lighting.map(|l| &l.functions).filter(|f| !f.is_empty()) {
+        Some(functions) => {
+            let inputs: crate::layer_pass::ObjectInputs<'_> = &|name| functions.get(name);
+            animated_blocks_with(pass, time, Some(inputs))
+        }
+        None => animated_blocks_with(pass, time, None),
+    }
+}
+
+/// [`animated_blocks`] with the input provider `inputs` given directly:
+/// `None` is no provider (`[0x00485a58]` null, only game-time properties
+/// read), `Some` answers each function name as `0x0001b230`'s two
+/// provider calls do. The ocean's draw gives one answering 0 for every
+/// name (`crate::ocean_gpu::OCEAN_LIGHTING`).
+pub fn animated_blocks_with<'a>(
+    pass: &'a ObjectPass,
+    time: Option<f64>,
+    inputs: Option<crate::layer_pass::ObjectInputs<'_>>,
+) -> Result<(std::borrow::Cow<'a, VertexUniforms>, PixelUniforms, [Option<u32>; 4]), String> {
     use timeline::native::ShaderAnimation;
     let Some(animation) = &pass.animation else {
         return Ok((std::borrow::Cow::Borrowed(&pass.program.vertex), pass.program.pixel, [None; 4]));
     };
-    let sampled = match lighting.map(|l| &l.functions).filter(|f| !f.is_empty()) {
-        Some(functions) => animation.sample_with_inputs(time, &|name| functions.get(name)),
+    let sampled = match inputs {
+        Some(inputs) => animation.sample_with_inputs(time, inputs),
         None => animation.sample_with_frames(time),
     }
     .map_err(|r| format!("animated constants: {}: {r:?}", r.name()));
@@ -2287,6 +2306,25 @@ pub(crate) mod tests {
         assert!(e.contains("object_animation"), "a value the object does not give: {e}");
         let e = animated_blocks(&p, Some(1.0), None).unwrap_err();
         assert!(e.contains("object_animation"), "no lighting: {e}");
+    }
+
+    /// An object pass whose `c[23].z` animates over 0..2 (a 4 s period),
+    /// its property's input the function `input` (0: game time).
+    pub(crate) fn driven_pass(input: u32) -> ObjectPass {
+        use gfx::state::RenderStateType as R;
+        let table = gfx::xdk::RenderStateTable::for_build(gfx::xdk::HALO2_BUILD);
+        let slot = |t: R| (0..=255u8).find(|&s| R::from_guest_index(&table, u32::from(s)) == Some(t)).unwrap();
+        let (mut target, mut props) = crate::layer_pass::tests::animated_z();
+        target.binding.target = 0x55; // c[23].z
+        props[0].input = input;
+        let mut imp = lit();
+        imp.render_states = [(R::ColorWriteEnable, 0x0101_0101), (R::AlphaBlendEnable, 0), (R::ZWriteEnable, 1)]
+            .iter()
+            .map(|&(t, value)| tags::shader::RenderStateValue { state: slot(t), value })
+            .collect();
+        imp.animated = vec![target];
+        object_pass(map::TagId(0xe000_0001), &imp, &props, &rigid_program(), WORLD, [shaders::vsh::InputFetch::Float; 16], true)
+            .unwrap_or_else(|e| panic!("{e}"))
     }
 
     /// An object pass whose stage 0 takes an animated frame of slot 5

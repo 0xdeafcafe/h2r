@@ -484,9 +484,10 @@ pub struct WaterStats {
     /// (layer 6), `pool_shaders` (sorted layer 15), `oceans` (1 when the
     /// BSP has a water definition).
     pub found: BTreeMap<String, u64>,
-    /// Draws made since the start: `edge_views`, `oceans`, and
-    /// `oceans_block_cold` (oceans past a geometry block the guest's cache
-    /// had not loaded).
+    /// Draws made since the start: `edge_views`, `ocean_stages` (an ocean
+    /// stage pushed), `oceans` (one per frame the ocean's pass records),
+    /// and `oceans_block_cold` (oceans past a geometry block the guest's
+    /// cache had not loaded).
     pub drawn: BTreeMap<String, u64>,
     /// Draws not made since the start, by reason: retail's gates
     /// (`ocean_still`, `ocean_not_drawn`, `ocean_occluded`,

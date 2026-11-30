@@ -409,7 +409,8 @@ h2 agent render.stats | jq .effects.particles.refused
 
 `water` counts the water since the start: `found` (the loaded BSP's
 `edge_materials`, `edge_parts`, `pool_shaders`, `oceans`), `drawn`
-(`edge_views`, `oceans`, `oceans_block_cold`) and `refused` (each draw not
+(`edge_views`, `ocean_stages`, `oceans` one per frame the ocean's pass
+records, `oceans_block_cold`) and `refused` (each draw not
 made, by reason: retail's gates `ocean_still`, `ocean_not_drawn`,
 `ocean_occluded`, `ocean_empty_block`, `ocean_no_shader`, and the gaps
 `ocean_gap:<name>`, `ocean_load`, `edge_load:<cause>`, `edge_upload`). It is absent
