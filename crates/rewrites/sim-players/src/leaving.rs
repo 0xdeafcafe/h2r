@@ -532,7 +532,7 @@ fn seat_walk(
             steps += 1;
             let Some(child) = objects.handle_at(cur as u16) else { break };
             let body = &objects.get(child).expect("a live slot").body;
-            if (1u32 << (body.get(0xaa).unwrap_or(0) & 31)) & 3 != 0 {
+            if (1u32 << (body.get(0xaa).copied().unwrap_or(0) & 31)) & 3 != 0 {
                 let seat = half(body, CHILD_SEAT);
                 if seat == 0xffff {
                     let cdef = definition(m, body)?;
