@@ -9,7 +9,8 @@
 //!
 //! A gap is something not yet ported. A broken invariant is a bug, and
 //! stays a panic. A generated access to unmapped guest memory logs and
-//! carries on the same way (`runtime`'s `ffi/unmapped.rs`).
+//! carries on the same way, in generated code and Rust handlers
+//! (`runtime`'s `ffi/unmapped.rs`).
 
 use std::sync::OnceLock;
 

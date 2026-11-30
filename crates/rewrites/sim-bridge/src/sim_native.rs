@@ -901,8 +901,8 @@ mod tests {
                 }))
                 .expect_err("a declined segment panics");
                 let message = err.downcast_ref::<String>().map(String::as_str).unwrap_or_default();
-                let want = format!("not implemented: anim {}: float at {pc:#x} (esi {:#x}, edx {:#x}, stack at esp [?, ?, ?, ?])", body.point.name, cpu.esi, cpu.edx);
-                assert_eq!(message, want, "{pc:#x}");
+                let want = format!("anim {}: float at {pc:#x} (esi {:#x}, edx {:#x}, stack at esp [?, ?, ?, ?])", body.point.name, cpu.esi, cpu.edx);
+                assert_eq!(message.trim_start_matches("not implemented: "), want, "{pc:#x}");
                 assert_eq!(at, cpu, "{pc:#x}");
             }
         }

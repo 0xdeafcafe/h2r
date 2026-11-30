@@ -55,9 +55,14 @@ pub(crate) fn execute_dispatched<const DIAG: bool>(
                 crate::ffi::sync_accesses(ctx);
                 ctx.spend_accesses(crate::preempt::HLE_COST);
             }
+            // An unmapped access in the body carries on (ffi/unmapped.rs).
+            let _scope = crate::ffi::unmapped::RustScope::enter(selector);
             f(cpu, ctx, selector)
         }
-        Invocation::Continuation(f) => f(cpu, ctx),
+        Invocation::Continuation(f) => {
+            let _scope = crate::ffi::unmapped::RustScope::enter(cpu.eip);
+            f(cpu, ctx)
+        }
     };
     // The first memory/access fault has priority over malformed output.
     if let Some(id) = ctx.pending_fault.take() {

@@ -1,5 +1,6 @@
-//! A generated access to unmapped memory carries on unless `H2_GAPS=panic`
-//! (src/ffi/unmapped.rs). One test: the override is process-wide.
+//! A generated or Rust-handler access to unmapped memory carries on unless
+//! `H2_GAPS=panic` (src/ffi/unmapped.rs). One test: the override is
+//! process-wide.
 mod common;
 use common::*;
 use runtime::{CpuAbi, Event, ExecCtxOpaque, Runner, TransferAbi, abi, cpu::ABI_VERSION, ffi, load_xbe};
@@ -38,7 +39,30 @@ fn unmapped_reads_yield_zero_and_writes_drop_unless_gaps_panic() {
         d.register_generated(ENTRY, ABI_VERSION, null_body_field).unwrap();
     });
 
+    // A Rust handler (a ported body): the access completes in place and the
+    // body goes on to its next statement.
+    image.runtime.edit_dispatch(|d| {
+        d.register_generated_rust(WRAPPER, |cpu, ctx, _| {
+            let mut g = ctx.memory();
+            cpu.ebx = g.u32(0x88)?;
+            g.set_u32(0x88, 0x0403_0201)?;
+            cpu.ecx = 7;
+            Ok(TransferAbi::stop(0))
+        })
+        .unwrap();
+    });
+
     ffi::set_unmapped_carry_on(Some(true));
+    let mut ctx = image.context();
+    let mut cpu = image.cpu;
+    cpu.ebx = 0xabab_abab;
+    let t = Runner::default().run(&mut cpu, &mut ctx, WRAPPER);
+    assert_eq!(t.kind, abi::STOP);
+    assert_eq!((cpu.ebx, cpu.ecx), (0, 7));
+    assert!(ctx.events().is_empty());
+    // Outside a handler the host still sees the fault.
+    assert!(image.runtime.memory().u32(0x88).is_err());
+
     let mut ctx = image.context();
     let mut cpu = image.cpu;
     let t = Runner::default().run(&mut cpu, &mut ctx, ENTRY);
@@ -59,6 +83,15 @@ fn unmapped_reads_yield_zero_and_writes_drop_unless_gaps_panic() {
     assert!(matches!(
         ctx.event(t.event_id),
         Some(Event::MemoryFault { pc: ENTRY, .. })
+    ));
+    let mut ctx = image.context();
+    let mut cpu = image.cpu;
+    let t = Runner::default().run(&mut cpu, &mut ctx, WRAPPER);
+    assert_eq!(t.kind, abi::FAULT);
+    assert_ne!(cpu.ecx, 7);
+    assert!(matches!(
+        ctx.event(t.event_id),
+        Some(Event::MemoryFault { .. })
     ));
     ffi::set_unmapped_carry_on(None);
 }
