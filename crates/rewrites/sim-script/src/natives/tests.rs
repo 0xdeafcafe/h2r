@@ -47,6 +47,8 @@ struct Mock {
     cs: BTreeMap<u32, Vec<u8>>,
     cs_moving: bool,
     flavours: [u8; 15],
+    state_byte: u8,
+    projectiles: Vec<u32>,
 }
 
 impl Mock {
@@ -56,6 +58,9 @@ impl Mock {
 }
 
 impl game::GameHost for Mock {
+    fn game_state_byte(&mut self) -> HostResult<u8> {
+        Ok(self.state_byte)
+    }
     fn game_mode(&mut self) -> HostResult<u32> {
         Ok(self.mode)
     }
@@ -132,6 +137,15 @@ impl game::GameHost for Mock {
 }
 
 impl object::ObjectHost for Mock {
+    fn object_next(&mut self, types: u32, cursor: u16) -> HostResult<Option<(u32, u16)>> {
+        assert_eq!(types, 1 << 5);
+        Ok(self.projectiles.iter().find(|&&o| (o & 0xffff) as u16 >= cursor).map(|&o| (o, (o & 0xffff) as u16 + 1)))
+    }
+    fn delete_object(&mut self, object: u32) -> HostResult<()> {
+        self.note(format!("delete {object:#x}"));
+        self.projectiles.retain(|&o| o != object);
+        Ok(())
+    }
     fn list_objects(&mut self, list: u32) -> HostResult<Vec<u32>> {
         Ok(self.lists.get(&list).cloned().unwrap_or_default())
     }
@@ -299,6 +313,14 @@ impl ai::AiHost for Mock {
 }
 
 impl camera::CameraHost for Mock {
+    fn reset_camera_settings(&mut self) -> HostResult<()> {
+        self.note("settings reset");
+        Ok(())
+    }
+    fn clear_camera_clock_words(&mut self) -> HostResult<()> {
+        self.note("clock words");
+        Ok(())
+    }
     fn camera_clock(&mut self) -> HostResult<i32> {
         Ok(self.clock)
     }
@@ -331,6 +353,18 @@ impl camera::CameraHost for Mock {
 }
 
 impl cinematic::CinematicHost for Mock {
+    fn set_in_cinematic(&mut self, on: bool) -> HostResult<()> {
+        self.note(format!("in cinematic {on}"));
+        Ok(())
+    }
+    fn set_game_cinematic(&mut self, on: bool) -> HostResult<()> {
+        self.note(format!("game cinematic {on}"));
+        Ok(())
+    }
+    fn set_render_cinematic(&mut self, on: bool) -> HostResult<()> {
+        self.note(format!("render cinematic {on}"));
+        Ok(())
+    }
     fn set_skip(&mut self, skipping: bool) -> HostResult<()> {
         self.note(format!("skip {skipping}"));
         Ok(())
@@ -714,6 +748,60 @@ fn cinematic_and_misc_stores() {
         m.log,
         ["skip true", "skip false", "letterbox 1 1", "letterbox 0 0", "outro", "suppress ambience", "dialogue 1"],
         "the letterbox byte is the argument's low byte"
+    );
+}
+
+#[test]
+fn cinematic_start_enters_in_the_retail_order() {
+    let mut m = Mock { projectiles: vec![0x9_0001, 0x7_0003], ..Mock::default() };
+    call(&mut m, 0x002a_9740, &[]);
+    assert_eq!(
+        m.log,
+        [
+            "scene 0x81 1",
+            "scene 0x80 1",
+            "input_disabled 1",
+            "dialogue 0",
+            "shown 1",
+            "in cinematic true",
+            "delete 0x90001",
+            "delete 0x70003",
+            "render cinematic true",
+            "game cinematic true",
+            "ambience 1",
+            "shadows 0",
+        ],
+        "every projectile is deleted, in pool order, before the render bytes"
+    );
+}
+
+#[test]
+fn cinematic_start_skips_the_sweep_at_state_four() {
+    let mut m = Mock { state_byte: 4, projectiles: vec![0x7_0003], ..Mock::default() };
+    call(&mut m, 0x002a_9740, &[]);
+    assert!(m.log.iter().all(|l| !l.starts_with("delete")));
+    assert_eq!(m.projectiles, [0x7_0003]);
+}
+
+#[test]
+fn cinematic_stop_leaves_in_the_retail_order() {
+    let mut m = Mock::default();
+    call(&mut m, 0x002a_9760, &[]);
+    assert_eq!(
+        m.log,
+        [
+            "scene 0x81 0",
+            "scene 0x80 0",
+            "game cinematic false",
+            "shown 0",
+            "input_disabled 0",
+            "dialogue 1",
+            "in cinematic false",
+            "settings reset",
+            "render cinematic false",
+            "clock words",
+            "shadows 0",
+        ]
     );
 }
 

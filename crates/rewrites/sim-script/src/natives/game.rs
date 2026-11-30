@@ -21,7 +21,9 @@ pub trait GameHost {
     fn playtest(&mut self) -> HostResult<u8>;
     /// The structure BSP index word (`0x004686c4`).
     fn bsp_index(&mut self) -> HostResult<u16>;
-    /// The tick rate short, `game_time + 2`.
+    /// The game globals' state byte (`+0xc`), as stored.
+    fn game_state_byte(&mut self) -> HostResult<u8>;
+    /// The tick rate short,`game_time + 2`.
     fn ticks_per_second(&mut self) -> HostResult<i16>;
     /// The tick count, `game_time + 8`.
     fn game_time(&mut self) -> HostResult<i32>;
