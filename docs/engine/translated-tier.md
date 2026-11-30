@@ -1,7 +1,7 @@
 # Hybrid porting: cut, rewrite, port, prove
 
-Status: Partly built. `h2 graph cut` and `h2 graph brief` are built; the rewrite tool, `ports/clusters.toml`, `ports/names.toml` and the per-function differential are designs.
-Code: `crates/apps/cli/src/graph/` (`analysis.rs` `cut`, `brief.rs`), `crates/rewrites/engine/tests/sim_parity.rs` (tick parity). Tests: `crates/apps/cli/src/graph/tests.rs`.
+Status: Partly built. `h2 graph cut`, `h2 graph brief` and the rewrite tool `h2 port plumb` are built; `ports/clusters.toml` and `ports/names.toml` have their formats here but no committed file yet, and the per-function differential is a design.
+Code: `crates/apps/cli/src/graph/` (`analysis.rs` `cut`, `brief.rs`), `crates/apps/cli/src/port/` (the rewrite tool), `crates/rewrites/engine/tests/sim_parity.rs` (tick parity). Tests: `crates/apps/cli/src/graph/tests.rs`, `crates/apps/cli/src/port/tests.rs`.
 Switch: none.
 
 Lifted code moves to Rust one graph cluster at a time, in the area the graph
@@ -138,6 +138,15 @@ in a new `port` module beside `graph` in `crates/apps/cli/src/`, parsing with `s
 | a report: per rule, sites rewritten and sites left with the reason | always; `--json` for the coordinator |
 | `ports/registration/<cluster>.rs`: one `replaces_guest_at` (or `implement_async` for a point) per member the cut's `calls_in` enters | rule 1 |
 
+`ports/clusters.toml` is `[[cluster]]` rows of `id` (`12` or `"c12"`),
+`module` (a directory, or a file stem, relative to the repository) and `tier`
+(`"lifted"`, the default, or `"rust"`). `ports/names.toml` has a
+`[functions]` table (`"0x000c4410" = "NAME"`) and a `[views]` table
+(`"fn.var" = "Unit"`, or `"*.var"` for any function). `--ports <dir>` moves
+both, and `ports/registration/`, off `ports/`. A field's size is read from
+primitive types only (`u8` to `u64`, `i8` to `i64`, `f32`, `f64`, `bool`); a
+field of another type never matches.
+
 A site the tool can't rewrite stays as written and is a report row, never a
 guess: `no point at 0x..`, `Sig has ecx, call sets none`, `no field at
 Unit+0x3dc size 1`.
@@ -149,7 +158,13 @@ Unit+0x3dc size 1`.
 | a member of this cluster, or of a `tier = "rust"` cluster | `h.call("..", GuestCall::new(0xe5d50).ecx(u).args(vec![a, b])).await` | `biped::step_facing(h, u, a, b).await`: arguments in the order of the callee's port signature, values from the registers and stack slots its `Sig` names; `eax`, `al` or `st0` of the answer is the return value |
 | a member, called by lifted code (`calls_in`) | nothing | a registration row in `ports/registration/<cluster>.rs` naming the point and the port function |
 
-The callee's port signature comes from its `Sig`. A member with no point
+The port function is named by its point: the lower-cased point name, bare
+inside the cluster's own module and `module_leaf::name` for a member of
+another `tier = "rust"` cluster. Registration rows read
+`reg.implement_async(&points::NAME, "NAME", |cx| Box::pin(leaf::name(cx)));`,
+one per member that lifted code (a caller whose side is `lifted`) enters.
+Only the call expression changes; what the draft does with its answer is
+the agent's. The callee's port signature comes from its `Sig`. A member with no point
 gets none and its calls stay guest calls until it has one (the report names
 it).
 

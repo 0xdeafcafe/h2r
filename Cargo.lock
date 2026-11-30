@@ -1096,6 +1096,8 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "perf",
  "png",
+ "proc-macro2",
+ "quote",
  "ring",
  "rules",
  "rustls",

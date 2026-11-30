@@ -567,6 +567,7 @@ Reading and converting Halo 1 data:
 
 - [ghidra.md](tools/ghidra.md): the Ghidra project of the retail XBE with the repo's knowledge applied: `h2 ghidra export` (the JSON), `h2 ghidra build` and the apply script (`crates/apps/cli/src/ghidra`, `scripts/ghidra-scripts`)
 - [graph.md](tools/graph.md): the retail XBE's call and global-data graph in SQLite with the Rust/lifted ownership overlay, and `h2 graph` queries (`callers`, `path`, `reach`, `touches`, `boundary`, `vital`, `dead`, `clusters`, `core`, `cut`) for choosing what to port (`crates/recompiler/analyze/src/access.rs`, `crates/apps/cli/src/graph`)
+- [port.md](tools/port.md): `h2 port plumb <cluster>`, the static rewrite tool of hybrid porting: calls across the cut, guest calls and raw field access into one form, plus the cluster's registration rows (`crates/apps/cli/src/port`)
 
 ## Reviews
 
