@@ -222,3 +222,25 @@ mod tests {
         assert_eq!((r, f.cf, f.zf), (0, true, true));
     }
 }
+
+/// `adc`: `a + b + CF`.
+pub fn adc(a: u32, b: u32, old: Fl, bits: u32) -> (u32, Fl) {
+    let (a, b) = (a & mask(bits), b & mask(bits));
+    let wide = u64::from(a) + u64::from(b) + u64::from(old.cf);
+    let r = wide as u32 & mask(bits);
+    let of = sign(a, bits) == sign(b, bits) && sign(r, bits) != sign(a, bits);
+    result(r, bits, wide >> bits != 0, of)
+}
+
+/// `sbb`: `a - b - CF`.
+pub fn sbb(a: u32, b: u32, old: Fl, bits: u32) -> (u32, Fl) {
+    let (a, b) = (a & mask(bits), b & mask(bits));
+    let r = a.wrapping_sub(b).wrapping_sub(u32::from(old.cf)) & mask(bits);
+    let of = sign(a, bits) != sign(b, bits) && sign(r, bits) != sign(a, bits);
+    result(r, bits, u64::from(a) < u64::from(b) + u64::from(old.cf), of)
+}
+
+/// `not`.
+pub fn not(a: u32, bits: u32) -> u32 {
+    !a & mask(bits)
+}

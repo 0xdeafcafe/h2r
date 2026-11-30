@@ -150,7 +150,6 @@ const PHYSICS_PREPARE: u32 = 0x001e_68a0;
 const BODY_VELOCITY: u32 = 0x001d_0870;
 const SEAT_UPDATE: u32 = 0x000e_3380;
 const SEAT_EXIT: u32 = 0x000e_3700;
-const FACING_UPDATE: u32 = 0x000e_01d0;
 const MOVEMENT_INPUT: u32 = 0x000d_c5c0;
 const MOVE_VECTORS: u32 = 0x001e_5af0;
 const MOVEMENT_STEP: u32 = 0x000e_24f0;
@@ -575,7 +574,14 @@ impl BipedHost for BipedCalls {
         self.go("biped normalize 30bf0", GuestCall::new(NORMALIZE).eax(vector)).await.xmm0 as u32
     }
     async fn facing_update(&mut self, object: u32, record: u32) -> bool {
-        self.go("biped facing update e01d0", GuestCall::new(FACING_UPDATE).args([object, record])).await.eax as u8 != 0
+        // `e01d0`: the kernel over guest memory
+        // (`sim_objects::biped::facing_update`), as `e0ef0` below.
+        self.flush();
+        let entry = self.cx.entry().esp.wrapping_sub(self.held).wrapping_sub(16);
+        let mut rt = Rt::new(&self.cx, entry);
+        let al = sim_objects::biped::facing_update::facing_update(&mut rt, entry, object, record).await;
+        self.reload();
+        al != 0
     }
     async fn movement_input(&mut self, object: u32, out: u32) {
         self.go("biped movement input dc5c0", GuestCall::new(MOVEMENT_INPUT).args([object, out])).await;
@@ -734,7 +740,17 @@ const CALLS: &[u32] = &[
     SEAT_UPDATE,
     SEAT_EXIT,
     NORMALIZE,
-    FACING_UPDATE,
+    sim_objects::biped::facing_update::addr::F_2B400,
+    sim_objects::biped::facing_update::addr::F_BF5D0,
+    sim_objects::biped::facing_update::addr::F_CBD50,
+    sim_objects::biped::facing_update::addr::F_E5D50,
+    sim_objects::biped::facing_update::addr::F_E63B0,
+    sim_objects::biped::facing_update::addr::F_1012C0,
+    sim_objects::biped::facing_update::addr::F_11D090,
+    sim_objects::biped::facing_update::addr::F_11DBB0,
+    sim_objects::biped::facing_update::addr::F_1417B0,
+    sim_objects::biped::facing_update::addr::F_142360,
+    sim_objects::biped::facing_update::addr::F_1FAF80,
     MOVEMENT_INPUT,
     MOVE_VECTORS,
     MOVEMENT_STEP,
@@ -805,3 +821,5 @@ pub(crate) fn install(b: &mut Builder) {
     b.raw().implement_async(&points::BIPED_POST_UPDATE, LABEL, |cx| -> EntryFuture { Box::pin(post_update(cx)) }).replaces_guest();
     b.raw().implement_async(&points::BIPED_UPDATE, LABEL, |cx| -> EntryFuture { Box::pin(update(cx)) }).replaces_guest();
 }
+#[cfg(test)]
+mod facing_update_tests;
