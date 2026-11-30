@@ -194,6 +194,10 @@ pub enum Callee {
     Teardown,
     /// `0x1c2690`: the world's rebuild of the pressure loop.
     Rebuild,
+    /// `0x31c7d0`: Havok's product key check (cdecl, no arguments), which sets the solver's ready
+    /// byte `[0x480c60]` to 1 when the key matches. The solver `0x31c940` calls it while the byte
+    /// is 0; the island solve is Rust, so the shell calls it before the first solve.
+    SolverKey,
 }
 
 const PHYSICS: StoreSet = StoreSet::of(&[StoreId::Physics]);
@@ -207,7 +211,7 @@ const fn declared(entry: u32, name: &'static str, reads: StoreSet, writes: Store
 /// The callees the row declares, indexed by [`Callee`]. The step, the
 /// overflow handling and the destructor may run any Halo callback, so they
 /// read and write both stores; the sync writes the object it names.
-pub const CALLEES: [Declared; 30] = [
+pub const CALLEES: [Declared; 31] = [
     declared(0x0032_12d6, "controlfp", StoreSet::EMPTY, StoreSet::EMPTY),
     // Not a function: the target is the listener's table's, read at the call.
     declared(0, "havok_listener", BOTH, BOTH),
@@ -248,7 +252,13 @@ pub const CALLEES: [Declared; 30] = [
     declared(0x001c_4040, "pressure_evict", BOTH, BOTH),
     declared(0x001c_27a0, "pressure_teardown", BOTH, BOTH),
     declared(0x001c_2690, "pressure_rebuild", BOTH, BOTH),
+    declared(SOLVER_KEY, "havok_solver_key", StoreSet::EMPTY, StoreSet::EMPTY),
 ];
+
+/// Havok's product key check, `0x31c7d0` ([`Callee::SolverKey`]).
+pub const SOLVER_KEY: u32 = 0x0031_c7d0;
+/// The solver's ready byte, which the key check sets (`sim_havok::island_solve`'s `Tables`).
+const SOLVER_READY: u32 = 0x0048_0c60;
 
 /// Every fixed function the row calls, for the lift (`calls_guest_slice`).
 pub const GUEST_CALLS: &[u32] = &[
@@ -263,6 +273,7 @@ pub const GUEST_CALLS: &[u32] = &[
     0x001c_4040,
     0x001c_27a0,
     0x001c_2690,
+    SOLVER_KEY,
 ];
 
 /// One guest call the shell makes.
@@ -598,6 +609,9 @@ pub struct Shell {
     /// Where the releases loop returns to, when a removal ran it (else the integrate phase's walk).
     rel_after: Option<Stage>,
     saved_pass: Option<Stage>,
+    /// The key check ran this step: a solve after it does not call it again (a key that fails
+    /// leaves the byte 0, and the solve declines by name).
+    key_checked: bool,
     /// `0x279740`'s answer for the object whose count just fell to 0.
     kept: bool,
     after_walk: Stage,
@@ -668,7 +682,7 @@ enum Pass {
 impl Shell {
     /// A shell whose locals ([`FRAME`] bytes) are at `block`.
     pub fn new(block: u32) -> Self {
-        Shell { block, stage: Stage::Start, world: 0, record: 0, step_world: 0, edit: None, walk: Walk::CollideStep, walk_arg: 0, kept: false, after_remove: Stage::Finished, after_merge: Stage::Finished, after_wake: Stage::Finished, after_int: Stage::Finished, quiet_skip: false, agents_next: Stage::Finished, saved_pass: None, rel_after: None, after_walk: Stage::Finished, after_pass: Stage::Finished, constraints: false, step_only: false, divide_flags: 0, check: None, after_check: Stage::Finished, pass: None, integrated: None, deact_island: 0, deact_entity: 0, after_deact: Stage::Finished, op: None, chain: VecDeque::new(), defer: None }
+        Shell { block, stage: Stage::Start, world: 0, record: 0, step_world: 0, edit: None, walk: Walk::CollideStep, walk_arg: 0, kept: false, after_remove: Stage::Finished, after_merge: Stage::Finished, after_wake: Stage::Finished, after_int: Stage::Finished, quiet_skip: false, agents_next: Stage::Finished, saved_pass: None, key_checked: false, rel_after: None, after_walk: Stage::Finished, after_pass: Stage::Finished, constraints: false, step_only: false, divide_flags: 0, check: None, after_check: Stage::Finished, pass: None, integrated: None, deact_island: 0, deact_entity: 0, after_deact: Stage::Finished, op: None, chain: VecDeque::new(), defer: None }
     }
 
     /// The step alone, from `_controlfp(0x9001f, 0x8001f)` to the
@@ -1979,6 +1993,12 @@ impl Shell {
                 }
                 Stage::IntegratePairs { island, input } => {
                     let pairs = m.u32(island.wrapping_add(0x5c))?;
+                    if pairs != 0 && !self.key_checked && m.u8(SOLVER_READY)? == 0 {
+                        // `0x31c940`'s first test: the key check while the ready byte is clear,
+                        // then the same stage again.
+                        self.key_checked = true;
+                        return Ok(self.call(Want::new(Callee::SolverKey)));
+                    }
                     if pairs != 0 {
                         // `0x31c100(step, info, pairs, gravity, island, entities, n, constraints, m)`.
                         let w = m.u32(island.wrapping_add(0x20))?.wrapping_add(0xe0);
