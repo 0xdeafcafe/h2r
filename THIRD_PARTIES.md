@@ -11,6 +11,7 @@ and maps come from each visitor's own disc.
 |---|---|---|
 | The room's game case cover, the disc's face and the dashboard's orb | `web/public/halo2/room/cover.webp` | The retail Halo 2 box art: the owner's own picture, supplied with `room:cover` |
 | The browser menu's score | `web/src/halo2/assets/menu-score.mp3` | The retail `mainmenu.map` cue, extracted from the owner's disc |
+| The Games screen's badge pictures (controller, helmet, crowned skull, difficulty emblems, ladder, Xbox) | Not in the repo: the server's game art (`menu/*` keys), extracted from each owner's own disc by `h2 live assets extract` | The retail `mainmenu.map` menu screens' pictures |
 
 ## The console, a model under CC BY
 
@@ -32,7 +33,7 @@ and maps come from each visitor's own disc.
 | Michroma, the dashboard's type | Vernon Adams | SIL Open Font License 1.1 |
 | Great Vibes, the plaque's script | the Great Vibes Pro Project Authors | SIL Open Font License 1.1; `web/scripts/halo2/fonts/GreatVibes-OFL.txt` |
 | The editor's fonts | each font's own authors | their own licences, alongside them in `crates/apps/studio/assets/fonts` |
-| Lucide, the Games screen's icons (the editor's own subset) | Lucide Icons and Contributors | ISC; `web/src/dash/fonts/Lucide-LICENSE.txt` |
+| Lucide, the Games screen's badge glyphs where the game's pictures are absent (the editor's own subset) | Lucide Icons and Contributors | ISC; `web/src/dash/fonts/Lucide-LICENSE.txt` |
 | The GitHub mark, on the room's framed print | GitHub | GitHub's logo guidelines (https://github.com/logos): the mark may link to GitHub |
 
 `web/src/halo2/roomCredits.json` mirrors the room's rows for the build

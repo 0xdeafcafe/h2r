@@ -3,6 +3,7 @@
 // box art. Its first line: badges to open an ISO (or play the one remembered
 // in this browser), to use the editor and to open h2 Uplink. Its next lines,
 // read only: the signed-in player's cloud saves, or what the cloud keeps.
+// Each badge shows its kind's picture from Halo 2's menus (`GLYPH_ART`).
 
 import { createMemo, type Accessor } from "solid-js";
 import { blocks } from "../api/cloudsaves";
@@ -38,6 +39,21 @@ export const CLOUD_KINDS = [
   { key: "settings", name: "Skulls and choices", badge: "SKULLS", glyph: "settings", lines: ["Collected skulls and", "per-profile choices"] },
 ] as const satisfies readonly { key: string; name: string; badge: string; glyph: Glyph; lines: readonly string[] }[];
 
+/** Each kind's picture from Halo 2's own menus, as the server's game art
+ * keys it (crates/apps/cli/src/live_art.rs `MENU_PICTURES`): drawn on the
+ * kind's badges in place of its glyph when the server has the art. The
+ * editor has no counterpart in the game's menus and keeps its glyph.
+ * (docs/live/web/xdash/games.md, "The badges".) */
+export const GLYPH_ART: Partial<Record<Glyph, string>> = {
+  disc: "menu/profile/controller",
+  stats: "menu/live_menu/standings",
+  profile: "menu/profile/appearance",
+  variant: "menu/live/variants",
+  campaign: "menu/difficulty/heroic",
+  settings: "menu/difficulty/legendary",
+  save: "menu/live_menu/download",
+};
+
 /** A cloud save as the grid shows it: a game variant (its one payload is the
  * variant's 0x144 bytes) or another save. */
 export interface SaveSlot { key: string; title: string | null; size: number; modified: number; picture: string | null; variant: boolean }
@@ -68,7 +84,13 @@ export function gamesModelFrom(input: {
   playedMs: number | null;
   saves: SaveSlot[];
   day: (ms: number) => string;
+  /** A kind's picture from the game (`GLYPH_ART`), or null. */
+  art?: (glyph: Glyph) => string | null;
 }): GamesModel {
+  const withArt = (it: GamesItem): GamesItem => {
+    const url = it.glyph && input.art ? input.art(it.glyph) : null;
+    return url ? { ...it, art: url } : it;
+  };
   const items: GamesItem[] = [
     input.disc
       ? { key: PICK.play, name: "Play Halo 2", lines: ["in the browser", input.disc.name], badge: "PLAY", glyph: "disc" }
@@ -98,7 +120,7 @@ export function gamesModelFrom(input: {
       picture: input.boxArt,
       crop: BOX_ART_CROP,
       lines: input.disc ? DISC_LINES.ready(input.disc.name) : DISC_LINES.none,
-      items: [...items, ...cloud],
+      items: [...items, ...cloud].map(withArt),
     },
     lists: [],
   };
@@ -128,6 +150,10 @@ export function createGamesModel(disc: Accessor<{ name: string } | null>, boxArt
         variant: r.files.filter((f) => f !== r.meta && f !== r.image).length === 1 && r.files.some((f) => f !== r.meta && f !== r.image && f.size === VARIANT_BYTES),
       })),
       day,
+      art: (glyph) => {
+        const key = GLYPH_ART[glyph];
+        return key ? gameImage(key)?.url ?? null : null;
+      },
     });
   });
 }

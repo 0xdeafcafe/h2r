@@ -50,6 +50,10 @@ to the manifest. Keys (a client looks a key up in
 | `gametype/<0..10>` | game-type icons; aliases `gametype/slayer`, `king_of_the_hill`, `oddball`, `juggernaut`, `ctf`, `assault`, `territories` (identified by eye; the others have only an index) |
 | `weapon/<0..18>` | weapon silhouettes (small, single-mask: blue channel with matching alpha); aliases `weapon/energy_sword`, `plasma_pistol`, `plasma_rifle`, `sniper_rifle`, `rocket_launcher`, `smg`, `beam_rifle`, `sentinel_beam` (by eye; the others have only an index) |
 | `medal/<0..31>` | medals, full colour; aliases `medal/double_kill`, `triple_kill`, `killtacular`, `kill_frenzy`, `killtrocity`, `killimanjaro`, `killing_spree`, `running_riot`, `rampage`, `berserker`, `overkill`, `sniper_kill`, `splatter`, `bone_cracker`, `assassin`, `stick_it`, `flag_carrier_kill`, `bomb_carrier_kill`, `flag_returned`, `bomb_returned` (by eye; the spree order is inferred from the medals' growing number of points) |
+| `menu/profile/<0..5>` | the profile editor's pictures (256x256 line drawings, the main menu map's first tag of six 256x256 images); aliases `menu/profile/controller`, `appearance` (by eye) |
+| `menu/difficulty/<0..3>` | the difficulty emblems (256x256, the tag of four); aliases `menu/difficulty/easy`, `normal`, `heroic`, `legendary` |
+| `menu/live/<0..7>` | the online menu's pictures (256x256; 3 and 5 are 4x4 blanks); alias `menu/live/variants` (the crowned skull and flags; by eye) |
+| `menu/live_menu/<0..7>` | the online menu's second set (256x256, 4 to 6 4x4 blanks, 7 a 512x256 banner); aliases `menu/live_menu/standings` (the matchmaking ladder), `download` (an Xbox with an arrow into it) (by eye) |
 | `map/<map>/preview` | a multiplayer map's preview picture; `<map>` is the map file name without `.map` |
 | `title/image` | the game's title image, from the executable's `$$XTIMAGE` section (128x128): what the original dashboard showed as the game's tile |
 | `title/save-image` | the game's save image, from `$$XSIMAGE` (64x64): the picture of a save that has no `SaveImage.xbx` of its own |
