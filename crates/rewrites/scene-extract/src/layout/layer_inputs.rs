@@ -269,7 +269,10 @@ fn read_i16(mem: &dyn GuestRead, at: u32) -> Option<i16> {
 /// (the shader's), 6 (the shader cache's), one it does not assign, or
 /// words that do not read.
 pub fn integer(mem: &dyn GuestRead, input: u32) -> Option<u32> {
-    let definition = || mem.read_u32(LIGHT_DEFINITION);
+    // No light definition (the menus, a scene with no light yet): the
+    // guest's own read would be null plus a field offset (`+0x8a` reads the
+    // word at `0x88`), so the inputs that read it are not given.
+    let definition = || mem.read_u32(LIGHT_DEFINITION).filter(|&at| at != 0);
     Some(match input {
         0 | 1 => mem.read_u32(LIGHT_INTEGER)?,
         2 | 3 => {
@@ -390,6 +393,22 @@ mod tests {
         assert_eq!((i.int(0), i.int(2), i.int(3), i.int(7)), (Some(3), Some(-2), Some(7), Some(0)));
         assert_eq!(i.int(4), None, "the shader's own");
         assert_eq!(i.defaults.map(|d| d.colour), Some([0.5f32.to_bits(); 3]));
+    }
+
+    /// No light definition (the menus): the inputs that read it are not
+    /// given, and nothing near address 0 is read for them (a live guest
+    /// logs an unmapped read at `0x88`).
+    #[test]
+    fn a_null_light_definition_gives_no_definition_inputs() {
+        let mut m = context();
+        m.w(LIGHT_DEFINITION, 0);
+        // Words a null-based read would find: they must not be used.
+        for (at, word) in [(0x88, 0xfffe_0000), (0x80, 7), (0, 2)] {
+            m.w(at, word);
+        }
+        let i = read(&m);
+        assert_eq!((i.int(2), i.int(3), i.int(7)), (None, None, None));
+        assert_eq!((i.int(0), i.int(1)), (Some(3), Some(3)), "the light's own integers still read");
     }
 
     #[test]

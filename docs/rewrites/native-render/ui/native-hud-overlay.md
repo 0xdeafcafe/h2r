@@ -104,6 +104,8 @@ The engine inputs a retail HUD or menu pass reads (`shared.map`, `mainmenu.map`;
 | vectors 33, 34, 36..38 | `waypoint_arrow`, `waypoint_arrow_meter`, `waypoint_icon_meter`, `shield_test`, `widget_meter_custom`, `widget_simple_custom` | `[0x004e6950]` from `+0` (33, 34) and `+0x40` (36..39) (`layer_inputs::vector`) |
 | vectors 3, 4, 21, 22 | `waypoint_emblem` (`ui_small_emblem`, `ui_med_emblem`, `ui_emblem`) | colour slots 0..3 of the lighting `0x005021d0` (`hud_material::HUD_LIGHTING`), which the quad makes current (`0x0001bd50`); `0x001392f8` packs the emblem's four colours there and sets the count byte `+0x74` to 4 (`object_lighting::vector_input`) |
 
+The render context's light definition `[0x004858c4]` is null where no light has drawn (the menus). The inputs that read it (integers 2, 3 and 7, `layer_inputs::integer`) are then not given, so no read lands near address 0; a pass that reads one refuses.
+
 The emblem's bitmaps are instance bitmaps whose frame (component 0) its animated properties set through the provider: a stage binds `frame_image(frame, images)` of its bitmap (`HudSample::stages`).
 
 An emblem widget (types 1 and 2) draws its own sprite (`0x0022ae21`) as any widget does. Its shader's emblem stages take their frames from the provider's UI values (`0x170005fa`, `0x170005fb`: appearance bytes 5 and 6, the foreground and background), read from the UI's player's appearance while `+0x1b4` names one (`hud_inputs::ui_value`), and their colours from the lighting's slots. The widget's globals (`walk::bitmap_widget`) are all the emblem needs.
