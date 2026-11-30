@@ -1,4 +1,5 @@
 # islands-treemap.py <graph db> <out.svg> <out.html> <out table.md>
+# islands-treemap.py <graph db> --poster OUT.svg   (the one-glance graphic in docs/tools/notes/islands.md)
 # The treemap in docs/tools/notes/islands.md.
 # Nested treemap of the dominator tree: L1 top-level islands, L2 their child
 # islands, L3 functions. Two panels, same layout: retail Halo 2 (all original
@@ -6,14 +7,15 @@
 import sqlite3, collections, sys, html, json
 # --html OUT [--ledger F]: the zoomable page (islands-treemap.html is its template);
 # then only <graph db> is needed. Otherwise the four positionals make the SVG, HTML and table.
-args = sys.argv[1:]; HTML_OUT = LEDGER = None
-for flag in ('--html', '--ledger'):
+args = sys.argv[1:]; HTML_OUT = LEDGER = POSTER = None
+for flag in ('--html', '--ledger', '--poster'):
     if flag in args:
         i = args.index(flag); val = args[i + 1]; del args[i:i + 2]
         if flag == '--html': HTML_OUT = val
+        elif flag == '--poster': POSTER = val
         else: LEDGER = val
 db = args[0]
-if not HTML_OUT: out_svg, out_html, out_tab = args[1:4]
+if not (HTML_OUT or POSTER): out_svg, out_html, out_tab = args[1:4]
 c = sqlite3.connect(db)
 F = {a: dict(side=s, bytes=b or 0, name=n or '', src=src, lib=lib) for a, s, b, n, src, lib in
      c.execute("select addr,side,bytes,coalesce(name,''),source,lib from functions")}
@@ -127,6 +129,92 @@ if HTML_OUT:
     tpl = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'islands-treemap.html')).read()
     open(HTML_OUT, 'w').write(tpl.replace('/*DATA*/null', json.dumps(data, separators=(',', ':'))))
     print('wrote', HTML_OUT, 'ledger' if lp else 'no ledger', sum(len(i['f']) for c in tree for i in c['i']), 'functions')
+    sys.exit(0)
+
+if POSTER:
+    # Static poster: the game code in address order (link order, so slices are modules),
+    # 20 slices of equal bytes, each split Rust / pruned / original. Names are the
+    # commonest first words of the functions we have named in the slice.
+    import re
+    PAL = {'light': dict(rust='#257de0', pruned='#f47230', orig='#c4c4c4', surface='#ffffff', ink='#191919', ink2='#5a5a5a', rule='#e4e4e4'),
+           'dark': dict(rust='#338ced', pruned='#e76624', orig='#5e5e5e', surface='#191919', ink='#efefef', ink2='#a8a8a8', rule='#333333')}
+    rows = sorted((a, f['bytes'], f['side'], f['name']) for a, f in F.items() if not f['lib'] and f['bytes'])
+    rows = [r for r in rows if r[2] in STATE]
+    total = sum(r[1] for r in rows); NB = 20; per = total / NB
+    bands = []; cur = []; acc = 0
+    for r in rows:
+        cur.append(r); acc += r[1]
+        if acc >= per and len(bands) < NB - 1: bands.append(cur); cur = []; acc = 0
+    if cur: bands.append(cur)
+    SKIP = {'FIRST', 'FUNCTION', 'SCENE', 'SIM', 'TICK', 'VIEW', 'WORLD', 'VIRTUAL', 'CS', 'CRT', 'THE'}
+    def bname(b):
+        t = collections.Counter()
+        for a, by, sd, n in b:
+            w = re.split(r'[_ ]', n)[0].upper() if n else ''
+            if w and w not in SKIP and len(w) > 1: t[w] += by
+        top = [w for w, _ in t.most_common(2)]
+        nm = {'HS': 'Scripts', 'UI': 'UI', 'AI': 'AI', 'HUD': 'HUD', 'CTF': 'CTF'}
+        return ', '.join(nm.get(w, w.capitalize()) for w in top) or 'No names yet'
+    def split(b):
+        c = collections.Counter()
+        for a, by, sd, n in b: c[sd] += by
+        return c['rust'], c['dropped'], c['lifted']
+    T = collections.Counter()
+    for r in rows: T[r[2]] += r[1]
+    pct = lambda v: round(100 * v / total)
+    kb = lambda v: f"{v/1024:,.0f}"
+    W = 1200; X0 = 40; BW = 1120
+    BX, BWID = 400, 600
+    o = []
+    A = o.append
+    A(f'<text x="{X0}" y="64" class="title">Retail Halo 2 was all original code. Today {pct(T["lifted"])}% still is.</text>')
+    A(f'<text x="{X0}" y="104" class="sub">{pct(T["rust"])}% has moved to Rust and {pct(T["dropped"])}% has been pruned from the lift. Game code only: {kb(total)} KB, library code left out.</text>')
+    y = 150
+    for lab, parts in (('Retail', [('orig', total)]), ('Now', [('rust', T['rust']), ('pruned', T['dropped']), ('orig', T['lifted'])])):
+        A(f'<text x="{X0}" y="{y+38}" class="bar">{lab}</text>')
+        x = X0 + 110; full = BW - 110
+        for k, v in parts:
+            w = full * v / total
+            A(f'<rect x="{x:.1f}" y="{y}" width="{max(w-2,1):.1f}" height="54" rx="3" fill="var(--{k})"/>')
+            x += w
+        y += 70
+    y += 14
+    for i, (k, nm, v) in enumerate((('rust', 'Rust', T['rust']), ('pruned', 'Pruned', T['dropped']), ('orig', 'Original', T['lifted']))):
+        x = X0 + i * 380
+        A(f'<rect x="{x}" y="{y}" width="14" height="14" rx="3" fill="var(--{k})"/>')
+        A(f'<text x="{x+24}" y="{y+13}" class="lab">{nm}, {kb(v)} KB</text>')
+        A(f'<text x="{x}" y="{y+68}" class="big">{pct(v)}%</text>')
+    y += 124
+    A(f'<line x1="{X0}" x2="{X0+BW}" y1="{y}" y2="{y}" stroke="var(--rule)"/>')
+    A(f'<text x="{X0}" y="{y+40}" class="head">Where it moved</text>')
+    A(f'<text x="{X0}" y="{y+66}" class="sub">The code in address order, in {len(bands)} slices of about {total/NB/1024:.0f} KB. Each bar is one slice.</text>')
+    A(f'<text x="{X0+270}" y="{y+92}" class="addr">starts at</text>')
+    y += 96; RH = 30
+    for b in bands:
+        r, d, l = split(b); n = r + d + l
+        moved = round(100 * (r + d) / n)
+        hot = moved >= 25
+        A(f'<text x="{X0}" y="{y+17}" class="{"row hot" if hot else "row"}">{html.escape(bname(b))}</text>')
+        A(f'<text x="{X0+270}" y="{y+17}" class="addr">{b[0][0]:#x}</text>')
+        x = BX
+        for k, v in (('rust', r), ('pruned', d), ('orig', l)):
+            w = BWID * v / n
+            if w > 0: A(f'<rect x="{x:.1f}" y="{y}" width="{max(w-2,1):.1f}" height="22" rx="2" fill="var(--{k})"/>')
+            x += w
+        if moved >= 10:
+            A(f'<text x="{BX+BWID+14}" y="{y+17}" class="{"row hot" if hot else "row"}">{moved}% moved</text>')
+        y += RH
+    A(f'<text x="{X0}" y="{y+30}" class="note">Slices are consecutive stretches of the executable, laid out module by module by the linker; names come from the functions we have named in each. Moved = Rust or pruned.</text>')
+    H = y + 56
+    css = """.title{font:700 40px system-ui,sans-serif;fill:var(--ink)}.sub{font:20px system-ui,sans-serif;fill:var(--ink2)}
+.bar{font:600 22px system-ui,sans-serif;fill:var(--ink)}.lab{font:600 20px system-ui,sans-serif;fill:var(--ink)}.big{font:700 56px system-ui,sans-serif;fill:var(--ink)}
+.head{font:700 28px system-ui,sans-serif;fill:var(--ink)}.row{font:17px system-ui,sans-serif;fill:var(--ink2)}.row.hot{font-weight:700;fill:var(--ink)}
+.addr{font:13px ui-monospace,Menlo,monospace;fill:var(--ink2)}.note{font:13px system-ui,sans-serif;fill:var(--ink2)}"""
+    def vv(m): return ';'.join(f'--{k}:{v}' for k, v in PAL[m].items())
+    open(POSTER, 'w').write(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" role="img" aria-label="Halo 2 game code: {pct(T["lifted"])} percent original, {pct(T["rust"])} percent Rust, {pct(T["dropped"])} percent pruned, by address slice">'
+        f'<style>:root{{{vv("light")}}}@media (prefers-color-scheme:dark){{:root{{{vv("dark")}}}}}{css}</style>'
+        f'<rect width="{W}" height="{H}" fill="var(--surface)"/>' + '\n'.join(o) + '</svg>')
+    print('wrote', POSTER, f"{total//1024} KB", {k: pct(v) for k, v in T.items()})
     sys.exit(0)
 # Squarify.
 def squarify(items, x, y, w, h):

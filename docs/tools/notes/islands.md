@@ -8,10 +8,12 @@ An island is the code reachable only through one entry (its dominator
 subtree over direct calls). One entry means one call to rewire when the
 island moves to Rust or leaves the lift.
 
-![Treemap of the game's code: retail Halo 2, all original, above; now, coloured by lifted, Rust and pruned, below](../../images/engine/islands-retail-and-now.svg)
+![Retail Halo 2 against now: one bar of all-original code above one split into Rust, pruned and original, then 20 address slices each split the same way](../../images/engine/islands-retail-and-now.svg)
 
-Outer blocks are systems (graph clusters), inner blocks islands, tiles
-functions sized by bytes. Library code (XDK, CRT) is left out.
+The two bars are the whole game; each row below is one 195 KB slice of
+the executable in address order (the linker laid it out module by
+module), split into Rust, pruned and original. Library code (XDK, CRT)
+is left out.
 
 | | KB |
 |---|---:|
@@ -75,7 +77,9 @@ functions sized by bytes. Library code (XDK, CRT) is left out.
 h2 graph build disc/halo2.iso          # needs scripts/setup-xbsymboldb.sh for library names
 h2 graph islands --limit 30
 python3 -I scripts/islands-treemap.py ~/Library/Caches/h2recomp/graph/h2.db \
-  docs/images/engine/islands-retail-and-now.svg islands.html islands-table.md
+  --poster docs/images/engine/islands-retail-and-now.svg
+# the dense treemap and table (no longer in the doc)
+python3 -I scripts/islands-treemap.py ~/Library/Caches/h2recomp/graph/h2.db islands.svg islands.html islands-table.md
 # the zoomable page: retail/now toggle, search, tooltips, named regions (template scripts/islands-treemap.html)
 python3 -I scripts/islands-treemap.py ~/Library/Caches/h2recomp/graph/h2.db --html islands-v2.html [--ledger FILE]
 h2 agent profile.entries '{"ranges":[["0x337000","0x389000"]]}'   # on a running game
