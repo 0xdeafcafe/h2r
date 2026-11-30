@@ -96,6 +96,11 @@ impl StoreSet {
         StoreSet(self.0 | other.0)
     }
 
+    /// The set without the stores in `other`.
+    pub const fn without(self, other: StoreSet) -> StoreSet {
+        StoreSet(self.0 & !other.0)
+    }
+
     pub const fn contains(self, id: StoreId) -> bool {
         self.0 & id.bit() != 0
     }
