@@ -222,7 +222,36 @@ pub fn object_pass(
     fetch: [shaders::vsh::InputFetch; 16],
     lightmap: bool,
 ) -> Result<ObjectPass, String> {
-    object_pass_with(pass, imp, properties, microcode, provided, fetch, lightmap, false, false)
+    object_pass_shaped(pass, imp, properties, microcode, provided, fetch, lightmap, &mut flat_stages)
+}
+
+/// What shape a bitmap stage's image (bitmap, image index) is sampled
+/// as: a cube or a volume is bound as one, as the structure layers bind
+/// theirs (`crate::stage_images::layered_dimension`). Within one load a
+/// bitmap's shape does not change, so the pass memo ([`PassMemo`]) keeps
+/// the result without it in its key.
+pub type StageShape<'s> = dyn FnMut(map::TagId, u32) -> Result<crate::light_gpu::TextureDim, String> + 's;
+
+/// A [`StageShape`] for which every bitmap is 2D (the tests' maps, and
+/// hosts that decode no layered images).
+pub fn flat_stages(_: map::TagId, _: u32) -> Result<crate::light_gpu::TextureDim, String> {
+    Ok(crate::light_gpu::TextureDim::D2)
+}
+
+/// [`object_pass`] with each bitmap stage compiled for the shape `shape`
+/// gives its image: a cube reflection (`dot_rflct_spec`) samples a cube.
+#[allow(clippy::too_many_arguments)]
+pub fn object_pass_shaped(
+    pass: map::TagId,
+    imp: &ResolvedImplementation,
+    properties: &[AnimatedProperty],
+    microcode: &[u8],
+    provided: u16,
+    fetch: [shaders::vsh::InputFetch; 16],
+    lightmap: bool,
+    shape: &mut StageShape<'_>,
+) -> Result<ObjectPass, String> {
+    object_pass_with(pass, imp, properties, microcode, provided, fetch, lightmap, false, false, shape)
 }
 
 /// The passes of an object material's world layer `layer` at shader
@@ -270,12 +299,14 @@ pub fn object_layer_pass(
     provided: u16,
     fetch: [shaders::vsh::InputFetch; 16],
 ) -> Result<ObjectPass, String> {
-    object_pass_with(pass, imp, properties, microcode, provided, fetch, false, true, false)
+    object_pass_with(pass, imp, properties, microcode, provided, fetch, false, true, false, &mut flat_stages)
 }
 
 /// [`object_layer_pass`] for a pass of world layer `layer`: in the marched
 /// layer ([`crate::frame_graph::reflections::LAYER`]) its cube reflections
 /// are marked for the screen-space march ([`crate::program::march_scope`]).
+/// Each bitmap stage takes the shape `shape` gives it ([`StageShape`]).
+#[allow(clippy::too_many_arguments)]
 pub fn object_layer_pass_in(
     layer: u8,
     pass: map::TagId,
@@ -284,9 +315,10 @@ pub fn object_layer_pass_in(
     microcode: &[u8],
     provided: u16,
     fetch: [shaders::vsh::InputFetch; 16],
+    shape: &mut StageShape<'_>,
 ) -> Result<ObjectPass, String> {
     let march = layer == crate::frame_graph::reflections::LAYER;
-    object_pass_with(pass, imp, properties, microcode, provided, fetch, false, true, march)
+    object_pass_with(pass, imp, properties, microcode, provided, fetch, false, true, march, shape)
 }
 
 /// [`compile_object_pass`] once per distinct input: a map's models repeat
@@ -305,10 +337,11 @@ fn object_pass_with(
     lightmap: bool,
     blends: bool,
     march: bool,
+    shape: &mut StageShape<'_>,
 ) -> Result<ObjectPass, String> {
     let key = PassInputs { pass, imp, properties, microcode, provided, fetch, lightmap, blends, march };
     PASS_MEMO.get_or_compile(&key, || {
-        compile_object_pass(pass, imp, properties, microcode, provided, fetch, lightmap, blends, march)
+        compile_object_pass(pass, imp, properties, microcode, provided, fetch, lightmap, blends, march, shape)
     })
 }
 
@@ -492,6 +525,7 @@ fn compile_object_pass(
     lightmap: bool,
     blends: bool,
     march: bool,
+    shape: &mut StageShape<'_>,
 ) -> Result<ObjectPass, String> {
     let _march = crate::program::march_scope(if march { crate::frame_graph::reflections::LAYER } else { 0 });
     let (baseline, animation) = PassAnimation::baseline_with_frames(imp, properties, true, 0)
@@ -515,6 +549,13 @@ fn compile_object_pass(
         }
         return Err("a stage samples the lightmap, and the object's (the globals' default) is not uniform or does not load".into());
     }
+    let mut layered = [None; 4];
+    for (n, (slot, stage)) in layered.iter_mut().zip(look.textures).enumerate() {
+        if let crate::look::Stage::Bitmap { bitmap, image } = stage {
+            let dim = shape(bitmap, image).map_err(|why| format!("stage {n}: {why}"))?;
+            *slot = (dim != crate::light_gpu::TextureDim::D2).then_some(dim);
+        }
+    }
     let (mut program, inherits_c18, inherits_c20, structure_reads) = compile_with_layer_constants(
         &look,
         EngineBound {
@@ -523,11 +564,16 @@ fn compile_object_pass(
             view,
             scene_copy,
         },
+        layered,
         microcode,
         state.alpha_test,
         provided,
         fetch,
         blends,
+        // Every object draw holds the bank's register 2 in hardware
+        // `c[20]`: the layer passes' entry and layer 3's parts
+        // (`PartInputs::row20`) put it in.
+        true,
         true,
         receives_sun(imp, lightmap, blends),
     )?;
@@ -801,7 +847,7 @@ pub fn compile_object_stages(
     provided_inputs: u16,
     input_fetch: [shaders::vsh::InputFetch; 16],
 ) -> Result<MaterialProgram, String> {
-    compile_with_layer_constants(look, engine, microcode, alpha_test, provided_inputs, input_fetch, false, false, false)
+    compile_with_layer_constants(look, engine, [None; 4], microcode, alpha_test, provided_inputs, input_fetch, false, false, false, false)
         .map(|(program, ..)| program)
 }
 
@@ -829,19 +875,24 @@ pub fn stipple_module(module: &str, program: &MaterialProgram) -> Result<String,
 
 /// [`compile_object_stages`] for an object pass: with
 /// `inherits_material_constants`, a read of `c[18]` the pass does not set
-/// is the device's (the second value), and likewise `c[20]` (the third);
+/// is the device's (the second value); with `inherits_bank_c20`, a read of
+/// `c[20]` is the material bank's register 2 (the third), in every layer,
+/// layer 3's opaque passes included;
 /// with `structure_constants`, reads
 /// of `c[21..25]` it does not set are the structure parameters' (the fourth
-/// value, [`ObjectPass::structure_reads`]).
+/// value, [`ObjectPass::structure_reads`]). `layered`: the bitmap stages
+/// whose image is a cube or a volume, sampled as that shape.
 #[allow(clippy::too_many_arguments)]
 fn compile_with_layer_constants(
     look: &PassLook,
     engine: EngineBound,
+    layered: [Option<shaders::psh::TextureDim>; 4],
     microcode: &[u8],
     alpha_test: Option<(wgpu::CompareFunction, u8)>,
     provided_inputs: u16,
     input_fetch: [shaders::vsh::InputFetch; 16],
     inherits_material_constants: bool,
+    inherits_bank_c20: bool,
     structure_constants: bool,
     sun_receive: bool,
 ) -> Result<(MaterialProgram, bool, bool, u8), String> {
@@ -887,7 +938,7 @@ fn compile_with_layer_constants(
         let c = usize::from(index);
         if c == 18 && inherits_material_constants {
             inherits_c18 = true;
-        } else if c == 20 && inherits_material_constants {
+        } else if c == 20 && inherits_bank_c20 {
             // Hardware `c[20]` is bank 1 register 2 (`0x00018e80` uploads
             // bank 1 at `c[18 + i]`): a material that does not declare the
             // row leaves what the bank holds.
@@ -910,6 +961,8 @@ fn compile_with_layer_constants(
                     Some(shaders::psh::TextureDim::Cube)
                 } else if engine.texaccum[n] || engine.view[n] || engine.scene_copy[n] {
                     Some(shaders::psh::TextureDim::D2)
+                } else if let Some(dim) = layered[n] {
+                    Some(dim)
                 } else {
                     (look.textures[n] != crate::look::Stage::Empty)
                         .then_some(shaders::psh::TextureDim::D2)
@@ -1988,6 +2041,29 @@ pub(crate) mod tests {
         );
     }
 
+    /// A layer-3 pass whose program reads `c[20]` its material does not
+    /// declare (`lightmap_dynamic_tex_detail` under `bush_vine`'s
+    /// implementation 2) compiles: hardware `c[20]` is the material bank's
+    /// register 2, which the draw puts in. `c[18]` stays the pass's.
+    #[test]
+    fn a_layer_3_pass_reading_an_undeclared_c20_takes_the_banks_register() {
+        let code = program(&[
+            Inst::mac(MacOp::Dp4, Some(O::v(0)), Some(O::c(20)), None).to_out(false, OutReg::Pos, 0xf),
+        ]);
+        let fetch = [shaders::vsh::InputFetch::Float; 16];
+        // `lit()` declares `c[20]` (an instance register); this material does not.
+        let mut undeclared = lit();
+        undeclared.vertex_constants.retain(|r| r.index != 20);
+        let declared = object_pass(map::TagId(0xe000_0001), &lit(), &[], &code, WORLD, fetch, true).unwrap();
+        assert!(!declared.inherits_c20, "a material that declares c[20] sets it itself");
+        let p = object_pass(map::TagId(0xe000_0001), &undeclared, &[], &code, WORLD, fetch, true)
+            .unwrap_or_else(|e| panic!("{e}"));
+        assert!(p.inherits_c20);
+        assert!(!p.inherits_c18);
+        let plain = object_pass(map::TagId(0xe000_0001), &lit(), &[], &rigid_program(), WORLD, fetch, true).unwrap();
+        assert!(!plain.inherits_c20, "a program that does not read it");
+    }
+
     #[test]
     fn object_templates_can_leave_blend_and_depth_writes_to_the_device() {
         let mut imp = lit();
@@ -2196,6 +2272,52 @@ pub(crate) mod tests {
     /// program: the second compile of equal inputs is the first's result
     /// and compiles nothing, a refusal included; a different input
     /// compiles on its own.
+    /// `lit` sampling `bitmap` at stage 0 with a cube-map mode, as an
+    /// object reflection stage does (`fp_arms`' layer 8 stage 3,
+    /// `dot_rflct_spec`).
+    pub(crate) fn cube_reflection(bitmap: map::TagId) -> ResolvedImplementation {
+        use tags::material::{StageTexture, TextureSource};
+        let mut imp = lit();
+        imp.textures[0] = Some(StageTexture {
+            source: TextureSource::Bitmap { bitmap, image: 0, lod_offset: 0.0 },
+            size: None,
+            stage_size: None,
+        });
+        // Stage 0: `CUBEMAP` (5 bits a stage).
+        imp.pixel_shader = shaders::PixelShaderDef { texture_modes: 3, ..Default::default() }.to_bytes();
+        imp
+    }
+
+    /// A bitmap stage compiles with the shape its image has: a cube bitmap
+    /// is sampled as a cube (the structure layers' `layered_dimension`),
+    /// a source that knows only 2D images keeps it 2D, and a shape that
+    /// does not read refuses the pass with its stage named. Compiled
+    /// outside the process memo, which keys on the inputs alone.
+    #[test]
+    fn a_cube_bitmap_stage_compiles_as_the_cube_its_image_is() {
+        use shaders::psh::TextureDim;
+        let cube = map::TagId(0xe010_0010);
+        let (imp, code, tag) = (cube_reflection(cube), rigid_program(), map::TagId(0xe000_0001));
+        let fetch = [shaders::vsh::InputFetch::Float; 16];
+        let mut asked = Vec::new();
+        let mut shape = |b: map::TagId, i: u32| {
+            asked.push((b, i));
+            Ok::<_, String>(TextureDim::Cube)
+        };
+        let p = compile_object_pass(tag, &imp, &[], &code, WORLD, fetch, true, false, false, &mut shape).unwrap();
+        assert_eq!(asked, vec![(cube, 0)], "the stage's bitmap image is asked once");
+        assert_eq!(p.program.stages[0], Stage::Bitmap { bitmap: cube, image: 0 });
+        assert_eq!(p.program.dims[0], Some(TextureDim::Cube));
+        assert_eq!(p.normalization, [false; 4], "a bitmap, not the engine's cube");
+        let flat = compile_object_pass(tag, &imp, &[], &code, WORLD, fetch, true, false, false, &mut flat_stages).unwrap();
+        assert_eq!(flat.program.dims[0], Some(TextureDim::D2));
+        let e = compile_object_pass(tag, &imp, &[], &code, WORLD, fetch, true, false, false, &mut |_, _| {
+            Err("layered bitmap requires a stage palette".into())
+        })
+        .unwrap_err();
+        assert_eq!(e, "stage 0: layered bitmap requires a stage palette");
+    }
+
     #[test]
     fn equal_pass_inputs_compile_once_per_load() {
         let memo = PassMemo::new();
@@ -2208,7 +2330,7 @@ pub(crate) mod tests {
             };
             memo.get_or_compile(&key, || {
                 made.set(made.get() + 1);
-                compile_object_pass(tag, &imp, &[], &code, provided, fetch, true, false, false)
+                compile_object_pass(tag, &imp, &[], &code, provided, fetch, true, false, false, &mut flat_stages)
             })
         };
         let first = compile(WORLD).unwrap();

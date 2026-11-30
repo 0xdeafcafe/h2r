@@ -103,7 +103,7 @@ pub fn item_refusal(
     None
 }
 
-use crate::native_scene_lists::{LodDetail, ViewLodScale};
+use crate::native_scene_lists::LodDetail;
 
 /// A model projection planned before the opaque draw, recorded after transparents.
 pub struct MarkerDraw {
@@ -230,8 +230,7 @@ pub(crate) fn frame_objects(mem: &dyn GuestMemory, handles: &[u32]) -> Option<Ma
                 handles
             };
             if !handles.is_empty() {
-                let lod = VIEW_LOD.lock().unwrap_or_else(|e| e.into_inner()).map_or(LodDetail::Retail, |setting| setting.display(mem));
-                host.frame_objects(mem, handles, lod, scene);
+                host.frame_objects(mem, handles, view_lod(), scene);
             }
             markers
         })
@@ -291,7 +290,21 @@ pub fn kept_site(kind: ViewKind) -> &'static str {
     }
 }
 
-static VIEW_LOD: Mutex<Option<ViewLodScale>> = Mutex::new(None);
+/// Samples LOD Distance's display choice for a game view: the local
+/// setting at the rendered output (`lod_distance`), as the record reset
+/// `0x0002cb30` sampled it into the display word for a world view. The
+/// one_frame game view never calls that reset, so the word it would read
+/// keeps whatever an earlier view left (none: retail).
+pub type DisplayLod = Arc<dyn Fn() -> LodDetail + Send + Sync>;
+
+static VIEW_LOD: Mutex<Option<DisplayLod>> = Mutex::new(None);
+
+/// The game view's display LOD, sampled now ([`DisplayLod`]); retail with
+/// no sampler (no output or LOD Distance feature).
+fn view_lod() -> LodDetail {
+    let sample = VIEW_LOD.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    sample.map_or(LodDetail::Retail, |sample| sample())
+}
 static HOST: Mutex<Option<Arc<dyn Host>>> = Mutex::new(None);
 /// Installs the host (boot). Without one nothing is skipped.
 pub fn set_host(host: Arc<dyn Host>) {
@@ -305,7 +318,8 @@ pub(crate) fn retire_map() {
 pub struct NativeObjects;
 
 impl NativeObjects {
-    pub fn with_lod_scale(lod: Option<ViewLodScale>) -> impl Feature {
+    /// With the game view's display LOD taken from `lod` at each frame.
+    pub fn with_display_lod(lod: Option<DisplayLod>) -> impl Feature {
         SceneObjects(lod)
     }
 }
@@ -321,7 +335,7 @@ impl Feature for NativeObjects {
     }
 }
 
-struct SceneObjects(Option<ViewLodScale>);
+struct SceneObjects(Option<DisplayLod>);
 
 impl Feature for SceneObjects {
     fn manifest(&self) -> Manifest {
@@ -344,7 +358,7 @@ impl Feature for SceneObjects {
                 }
             })
             .after_feature(crate::native_map_work::ID);
-        *VIEW_LOD.lock().unwrap_or_else(|e| e.into_inner()) = self.0;
+        *VIEW_LOD.lock().unwrap_or_else(|e| e.into_inner()) = self.0.clone();
         Ok(())
     }
 }

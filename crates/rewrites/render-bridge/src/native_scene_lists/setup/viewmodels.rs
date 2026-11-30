@@ -1,20 +1,52 @@
 //! Build the per-seat arms, weapon and look-down body sections in private record scratch.
 use super::*;
 use engine::render::light_gather::first_person_items as items;
-use frame_scene::{InstanceInput, InstanceKey, ItemKey, SceneBuilder};
+use frame_scene::{InstanceInput, InstanceKey, ItemKey, LayerItem, LayerOwner, LayerPass, PartFlags, SceneBuilder};
 use native_render::{object_nodes, objects, object_walk, skip};
 use scene_extract::GuestRead;
 
+/// The first person's layers besides 3 whose object items its view draws,
+/// in the order their stages are pushed: 1 before layer 3 (it writes the
+/// depth layer 3's `Equal` tests and the accumulation target it samples),
+/// then 8, 20 and 7 after it, as the scene's objects
+/// (`native_objects_glue::frame::ITEM_LAYERS`), and last the transparents'
+/// 15 of its sorted pass `0x00040870`, where the shield overlays draw.
+pub const FIRST_PERSON_ITEM_LAYERS: [u8; 5] = [1, 8, 20, 7, SORTED_LAYER];
+
+/// The transparents' layer, drawn at its template's level 0 (`0x00040fbe`).
+const SORTED_LAYER: u8 = 15;
+
+/// How many passes model `model` holds of layer `layer` at `level` for a
+/// part (`section`, `part`, `shader`): `None` when it holds none, which
+/// still takes one item so the plan names why.
+pub type LayerPassCount<'a> = &'a dyn Fn(u32, u8, u8, u16, u8, u32) -> Option<usize>;
+
 /// `mounted` holds the first-person models' section node maps: one_frame
-/// never fills the guest's geometry cache.
+/// never fills the guest's geometry cache. Each part draws in layer 3 and
+/// takes one item per pass (`passes`) in each of its
+/// [`FIRST_PERSON_ITEM_LAYERS`].
 pub(crate) fn append(
     m: &dyn GuestMemory,
     camera: frame_scene::Camera,
     mounted: DisplayGeometry<'_>,
     parts: &items::MountedParts,
+    passes: LayerPassCount<'_>,
     builder: &mut SceneBuilder,
 ) -> std::result::Result<(), String> {
-    extract(m, camera, mounted, parts, builder).map_err(|why| format!("{why:?}"))
+    extract(m, camera, mounted, parts, passes, builder).map_err(|why| format!("{why:?}"))
+}
+
+/// One part's item of a layer besides 3.
+struct Candidate {
+    layer: u8,
+    handle: u32,
+    model: u32,
+    key: ItemKey,
+    level: u8,
+    lighting: Option<frame_scene::Lighting>,
+    flags: PartFlags,
+    subparts: Option<frame_scene::Subparts>,
+    rows: Vec<frame_scene::Row>,
 }
 
 fn extract(
@@ -22,6 +54,7 @@ fn extract(
     camera: frame_scene::Camera,
     mounted: DisplayGeometry<'_>,
     parts: &items::MountedParts,
+    passes: LayerPassCount<'_>,
     builder: &mut SceneBuilder,
 ) -> Result<()> {
     let owner = m.u32(sections::FIRST_PERSON_OWNER)?;
@@ -45,8 +78,22 @@ fn extract(
     scratch.set_u32(palette::PALETTE_CURSOR, 0)?;
     let prepared = sections::prepare(&mut scratch, scene, owner, state)?;
     scratch.set_u32(records::COUNT, 0)?;
+    scratch.set_u32(records::ATTACHMENT_COUNT, 0)?;
     scratch.set_u32(records::CURRENT_VIS, MAIN_VIS)?;
-    Walk { scene, ancestors: Vec::new() }.emit(&mut scratch, &prepared, state, true)?;
+    let walk = Walk { scene, ancestors: Vec::new() };
+    // The shield impact and overshield: the visit draws the arms' model
+    // again with each overlay's shader on records with bit 15, before
+    // the base records (`Walk::visit`, `0x0004bf8f`..`0x0004c032`).
+    for overlay in prepared.variant_overlays.iter().flatten() {
+        let pass = ObjectState {
+            flags: state.flags | 0x8000,
+            attachment: overlay.attachment,
+            effect_alpha: overlay.alpha,
+            ..state
+        };
+        walk.emit(&mut scratch, &prepared, pass, false)?;
+    }
+    walk.emit(&mut scratch, &prepared, state, true)?;
     let count = scratch.u32(records::COUNT)?.min(32);
     scratch.set_u32(items::RECORD_COUNT, count)?;
     for i in 0..count {
@@ -56,10 +103,13 @@ fn extract(
         .map_err(|_| Refusal::ObjectModel(ObjectModelRefusal::FirstPersonItems))?;
     let mem = crate::native_world::Mem(&mut scratch);
     let mut last = None;
+    let mut candidates = Vec::new();
     for (slot, part) in selected.made.into_iter().enumerate() {
-        if part.layers & (1 << 3) == 0 {
+        // A shield overlay's part draws in layer 15 alone.
+        let drawn = FIRST_PERSON_ITEM_LAYERS.iter().any(|&l| part.layers & (1 << l) != 0);
+        if part.layers & (1 << 3) == 0 && !drawn {
             crate::gap::once(format_args!(
-                "first-person: shader {:#x} layers {:#x} has no layer-3 pass; the part draws nothing",
+                "first-person: shader {:#x} layers {:#x} has no layer-3 or item layer pass; the part draws nothing",
                 part.shader, part.layers
             ));
             continue;
@@ -71,8 +121,8 @@ fn extract(
                 record: part.record,
             }));
         };
-        let instance = match last {
-            Some((previous, id)) if previous == (model, handle) => id,
+        let (instance, lighting) = match last {
+            Some((previous, id, lighting)) if previous == (model, handle) => (id, lighting),
             _ => {
                 let object = objects::read_object(&mem, handle).ok_or(Refusal::ObjectModel(
                     ObjectModelRefusal::OwnerRead { object: handle },
@@ -81,8 +131,8 @@ fn extract(
                     key: InstanceKey(handle), model, definition: object.definition,
                     nodes: &object.nodes, sphere: object.sphere, lighting: object.lighting, defaults: object.defaults,
                 }).map_err(|_| Refusal::Layout)?;
-                last = Some(((model, handle), id));
-                id
+                last = Some(((model, handle), id, object.lighting));
+                (id, object.lighting)
             }
         };
         let flags = mem.read_u32(address).ok_or(Refusal::Layout)?;
@@ -91,22 +141,75 @@ fn extract(
             part: u8::try_from(part.part).map_err(|_| Refusal::Layout)?, implementation: object_nodes::record_implementation(flags) };
         let section = parts.get(&model).and_then(|sections| sections.get(usize::from(key.section)))
             .ok_or(Refusal::ObjectModel(ObjectModelRefusal::FirstPersonItems))?;
-        let (flags, subparts) = object_walk::mounted_layer_part(&mem, 3, address, key, section).map_err(|_| {
-            Refusal::ObjectModel(ObjectModelRefusal::FirstPersonLayer {
-                record: part.record.into(),
-            })
-        })?;
         let rows = object_nodes::node_rows(&mem, address)
             .map_err(|_| Refusal::Palette(PaletteRefusal::NodeRows { record: address }))?;
-        let emissions = match &subparts {
-            Some(chosen) => Some(
-                object_walk::mounted_emissions(chosen, &section.subparts, flags.contains(frame_scene::PartFlags::STRIP))
-                    .map_err(|_| Refusal::Layout)?,
-            ),
-            None => None,
-        };
-        builder.push_part_emitted(instance, slot as u32, key, 3, flags, subparts, emissions, &rows)
+        if part.layers & (1 << 3) != 0 {
+            let (flags, subparts) = object_walk::mounted_layer_part(&mem, 3, address, key, section).map_err(|_| {
+                Refusal::ObjectModel(ObjectModelRefusal::FirstPersonLayer {
+                    record: part.record.into(),
+                })
+            })?;
+            let emissions = match &subparts {
+                Some(chosen) => Some(
+                    object_walk::mounted_emissions(chosen, &section.subparts, flags.contains(frame_scene::PartFlags::STRIP))
+                        .map_err(|_| Refusal::Layout)?,
+                ),
+                None => None,
+            };
+            builder.push_part_emitted(instance, slot as u32, key, 3, flags, subparts, emissions, &rows)
+                .map_err(|_| Refusal::Layout)?;
+        }
+        for layer in FIRST_PERSON_ITEM_LAYERS {
+            if part.layers & (1 << layer) == 0 {
+                continue;
+            }
+            // A layer item that does not read is a gap: it draws nothing,
+            // and the part's layer 3 and other layers still draw.
+            let (flags, subparts) = match object_walk::mounted_layer_part(&mem, layer, address, key, section) {
+                Ok(read) => read,
+                Err(why) => {
+                    crate::gap::once(format_args!(
+                        "first-person: shader {:#x} layer {layer} item does not read ({why:?}); it draws nothing",
+                        part.shader
+                    ));
+                    continue;
+                }
+            };
+            // The view holds no auxiliary rows and clip (`View::aux_depth`):
+            // its layer 3 draws with the view's rows, so its other layers
+            // do too, or layer 3's `Equal` test misses layer 1's depth.
+            let flags = PartFlags(flags.0 & !PartFlags::AUX_DEPTH.0);
+            let level = if layer == SORTED_LAYER { 0 } else { u8::try_from(part.level).map_err(|_| Refusal::Layout)? };
+            candidates.push(Candidate { layer, handle, model, key, level, lighting, flags, subparts, rows: rows.clone() });
+        }
+    }
+    let inputs = crate::native_layers::layer_inputs(m);
+    for layer in FIRST_PERSON_ITEM_LAYERS {
+        let of_layer: Vec<&Candidate> = candidates.iter().filter(|c| c.layer == layer).collect();
+        if of_layer.is_empty() {
+            continue;
+        }
+        builder.push_layer(LayerPass { layer, stencil_off: true, texaccum: true, items: 0..0, remainder: 0, inputs })
             .map_err(|_| Refusal::Layout)?;
+        for (slot, c) in of_layer.into_iter().enumerate() {
+            let count = passes(c.model, layer, c.level, c.key.section, c.key.part, c.key.shader).unwrap_or(1);
+            for pass in 0..count {
+                builder.push_layer_item(LayerItem {
+                    slot: slot as u32,
+                    owner: LayerOwner::Object(InstanceKey(c.handle)),
+                    key: c.key,
+                    level: c.level,
+                    pass: u8::try_from(pass).map_err(|_| Refusal::Layout)?,
+                    model: c.model,
+                    rows: 0..0,
+                    lighting: c.lighting,
+                    flags: c.flags,
+                    subparts: c.subparts.clone(),
+                    refusal: None,
+                    prt: None,
+                }, &c.rows).map_err(|_| Refusal::Layout)?;
+            }
+        }
     }
     Ok(())
 }

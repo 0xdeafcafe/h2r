@@ -33,7 +33,9 @@ The first-person owner goes through the first-person producer. The frame produce
 
 #### The entry and the run
 
-Each record's parts come with the layers their items draw in ("The layers a part draws in" below). The producer pushes a part's layer 3 as a scene part, reads the scene's instances in view order and calls `LitObjects::plan_part_of`; its other layers are layer items planned with `LitObjects::plan_layer_item`. Unsupported model extraction, a layer with no stage and a part or pass that does not plan panic with the object or material gap.
+Each record's parts come with the layers their items draw in ("The layers a part draws in" below). The item walk (`setup::record_parts`, `first_person_items::mounted_records_by`) reads each record's section parts from the mounted model (`ModelCoverage::section_parts`, built by `native_scene_lists::section_parts`), not from the guest's geometry cache at `mode` section `+0x34`, which `one_frame` never fills: a model only the native loader read, such as a weapon on the ground or a grenade, has no parts there. A record of a model with no coverage takes no parts, and the producer names the model.
+
+The producer pushes a part's layer 3 as a scene part, reads the scene's instances in view order and calls `LitObjects::plan_part_of`; its other layers are layer items planned with `LitObjects::plan_layer_item`. Unsupported model extraction, a layer with no stage and a part or pass that does not plan panic with the object or material gap.
 
 What the producer takes, and what it panics on:
 
@@ -185,10 +187,10 @@ A call the setup cannot build (a refusal of `Refusal`: memory, layout, x87 or MX
 | a gather's view that is neither the main view (kind 0) nor the light view (1, 2) | `View`, `ViewAddress` | |
 | the model chooser's inputs or a fade byte out of range; a projection that is not finite | `LodInputs`, `LodByte`, `Projection` | |
 | a render record with the auxiliary-state or stencil bit | `RecordWord` | |
-| a root with camouflage, a function overlay or a variant overlay under `private` | `Overlay` | draws the overlay passes (`Walk::visit`) |
+| a root with camouflage under `private` | `Overlay` | draws the overlay passes (`Walk::visit`) |
 | the record writer's model or section flags | `RecordModel`, `Quantize`, `Rect`, `RectLimits` | |
 | a model that has a parent (root only), is hidden by the view's flags or body `+7` bit 7; in the display views also one that is not opaque (`frame_models` draws a fading one: each record's fade byte, `DisplaySection::fade`, masks its layer 1 and 3 draws with the stipple, [native-objects-fade.md](native-objects-fade.md)) | `Presentation` | |
-| a first-person root, or a root with a first-person, camouflage or variant overlay, in `frame_models` (a function overlay draws through `Walk::visit`) | `RootOverlay` | |
+| a first-person root, or a root with a first-person or camouflage overlay, in `frame_models` (function and variant overlays draw through `Walk::visit`) | `RootOverlay` | |
 | more model slots than the table, an extra resource that is already resident, an unmounted model's node maps | `ModelSlots`, `ModelResource`, `NodeMaps` | |
 | a saved LOD byte over 5; a chooser limit or fraction out of range; no tier that draws every active region (`Highest`) | `SavedLod`, `LodInputs`, `LodFraction`, `NoTier` | picks by distance and draws what the tier has |
 | region, permutation, section, variant or blend-group indices past their tables | `RegionCount`, `PermutationBytes`, `Permutation`, `Section`, `VariantIndex`, `VariantRegion`, `SectionIndex`, `BlendLod`, `BlendGroup` | reads the table as is |
@@ -205,7 +207,13 @@ A biped or vehicle whose dialogue state `S` (body `+i16 [+0x33e]`) passes `0x001
 
 A shader property whose input is not game time (`input` non-zero) or whose range input is named reads the object's function value: `0x0001b230` calls the current lighting's callback (record `+0x48`, `0x000be8b0`) with its context (`+0x44`, the object) and the name. The callback is `0x000bab40`'s value of the name, or 0 when `bab40` answers false. The cutscene bipeds' skin and hair constants (layers 1, 7, 15, 17) are driven this way.
 
-The draw has no guest memory, so the setup evaluates the names (`native_scene_lists::setup::functions`): the distinct non-zero inputs and range inputs of the properties of the shaders the object's parts draw with (`shad +0x20` postprocess, its `+0x3c` properties), through the object-function evaluator (`engine::sim_objects::functions::arm::function_value`), plus the zero name. The values go in the lighting copy (`frame_scene::Lighting::functions`, 24 names at most). The pass compiles from a baseline where every value is 0; each draw samples with the object's values (`object_program::animated_blocks`, `PassAnimation::sample_with_inputs`). A name the evaluator declines (a scripted override, a type-level import) is left out, and a draw that reads it keeps its refusal `animated constants: object_animation`. A lighting whose callback is not `0x000be8b0`, or no lighting, gives no values: only game-time properties read.
+The draw has no guest memory, so the setup evaluates the names (`native_scene_lists::setup::functions`): the distinct non-zero inputs and range inputs of the properties of the shaders the object's parts draw with (`shad +0x20` postprocess, its `+0x3c` properties), through the object-function evaluator (`engine::sim_objects::functions::arm::function_value`), plus the zero name.
+
+The evaluator runs at the setup's MXCSR with the precision flag sticky (`0x1fa0`): its exact path needs it, and the setup keeps no MXCSR, so the values are the ones retail computes at `0x1f80`.
+
+The values go in the lighting copy (`frame_scene::Lighting::functions`, 24 names at most). The pass compiles from a baseline where every value is 0; each draw samples with the object's values (`object_program::animated_blocks`, `PassAnimation::sample_with_inputs`).
+
+The evaluator answers the base level's imports and the weapon's (`ff5f0`) and machine and crate levels' (`11bd60`, through the physics component's `1d3550`; `sim_objects::functions::evaluator::levels`). A name it declines (a scripted override, another type level's import, the weapon's game type 9 value) is left out, and a draw that reads it keeps its refusal `animated constants: object_animation`. A lighting whose callback is not `0x000be8b0`, or no lighting, gives no values: only game-time properties read.
 
 #### Unit node adjustments
 

@@ -1,0 +1,804 @@
+//! The transport cache's products (live-gi.md, "Transport, offline"):
+//! surfels, receivers, probes, their links, the sky senders and the light
+//! footprints. Traced once per BSP with no random number: ray sets are
+//! low-discrepancy sequences turned by a hash of the point's index.
+use super::{Sources, Tri, V3, World, add, dot, length, scale, sub, unit};
+use anyhow::{Result, ensure};
+use std::collections::{BTreeMap, HashMap};
+
+/// Surfel grid cell, world units.
+pub(super) const CELL: f32 = 0.3;
+/// Rays per surfel, receiver and probe.
+pub(super) const RAYS: u32 = 256;
+/// Links kept per point; the weakest are dropped and their weight shared.
+pub(super) const MAX_LINKS: usize = 48;
+pub(super) const SKY_BINS: usize = 32;
+pub(super) const MAX_SURFELS: usize = 150_000;
+pub(super) const MAX_RECEIVERS: usize = 500_000;
+pub(super) const MAX_PROBES: usize = 8_000;
+pub(super) const PROBE_SPACING: f32 = 1.0;
+/// Ray origins leave the surface by this much (world units).
+const LIFT: f32 = 1e-3;
+const SENDER_BITS: u32 = 20;
+
+/// One link: a sender, a weight in 1/256 steps and a gate, in 32 bits.
+pub(super) fn pack(sender: u32, units: u32, gate: u8) -> u32 {
+    debug_assert!(sender < 1 << SENDER_BITS && (1..=256).contains(&units) && gate < 16);
+    sender | (units - 1) << SENDER_BITS | u32::from(gate) << 28
+}
+pub(super) fn sender(link: u32) -> usize {
+    (link & ((1 << SENDER_BITS) - 1)) as usize
+}
+pub(super) fn weight(link: u32) -> f32 {
+    (((link >> SENDER_BITS) & 0xff) + 1) as f32 / RAYS as f32
+}
+pub(super) fn gate(link: u32) -> u8 {
+    (link >> 28) as u8
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Surfel {
+    pub position: V3,
+    pub normal: V3,
+    pub area: f32,
+    pub albedo: V3,
+    pub emission: V3,
+    pub glow: Option<u32>,
+    pub cluster: u32,
+    pub cell: Cell,
+}
+
+/// A surfel's grid cell: cluster, facing (the normal's major axis and
+/// sign, 0..6) and the integer cell.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub(super) struct Cell {
+    pub cluster: u32,
+    pub facing: u8,
+    pub at: [i32; 3],
+}
+
+impl Cell {
+    pub fn of(cluster: u32, normal: V3, p: V3) -> Self {
+        let k = (0..3)
+            .max_by(|&i, &j| normal[i].abs().total_cmp(&normal[j].abs()))
+            .unwrap();
+        let facing = (k * 2 + usize::from(normal[k] < 0.0)) as u8;
+        Self {
+            cluster,
+            facing,
+            at: p.map(|x| (x / CELL).floor() as i32),
+        }
+    }
+}
+
+/// Where a receiver's result is read: a texel of a lightmap page, or a
+/// vertex lit per vertex.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub(super) enum At {
+    Texel { page: u32, x: u16, y: u16 },
+    Vertex { run: u32, index: u32 },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Receiver {
+    pub position: V3,
+    pub normal: V3,
+    pub cluster: u32,
+    pub chart: u32,
+    pub at: At,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Probe {
+    pub position: V3,
+    pub cluster: u32,
+    /// Mean hit distance in 16 octahedral bins (4 by 4).
+    pub distance: [f32; 16],
+}
+
+/// Links in compressed rows: point `i`'s are `packed[offsets[i]..offsets[i + 1]]`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(super) struct Links {
+    pub offsets: Vec<u32>,
+    pub packed: Vec<u32>,
+}
+
+impl Links {
+    pub fn of(&self, i: usize) -> &[u32] {
+        &self.packed[self.offsets[i] as usize..self.offsets[i + 1] as usize]
+    }
+    pub fn len(&self) -> usize {
+        self.offsets.len().saturating_sub(1)
+    }
+    fn from_rows(rows: Vec<Vec<u32>>) -> Self {
+        let mut l = Links {
+            offsets: vec![0],
+            packed: Vec::new(),
+        };
+        for r in rows {
+            l.packed.extend(r);
+            l.offsets.push(l.packed.len() as u32);
+        }
+        l
+    }
+}
+
+/// Per placed light, the surfels it reaches and the share of its unit
+/// strength each takes (falloff times facing, shadowed by the level).
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Footprint {
+    pub light: u32,
+    pub entries: Vec<(u32, f32)>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Transport {
+    pub surfels: Vec<Surfel>,
+    pub surfel_links: Links,
+    pub receivers: Vec<Receiver>,
+    pub receiver_links: Links,
+    pub probes: Vec<Probe>,
+    pub probe_links: Links,
+    /// Each probe link's mean direction, octahedral, in snorm16 pairs.
+    pub probe_dirs: Vec<[i16; 2]>,
+    pub skies: u32,
+    pub sky_dirs: Vec<V3>,
+    pub footprints: Vec<Footprint>,
+    /// What the trace found: rays that met a back face, and those whose
+    /// hit had no surfel (both dark).
+    pub back_rays: u64,
+    pub lost_rays: u64,
+}
+
+impl Transport {
+    /// Index of sky sender `bin` of sky `sky`.
+    pub fn sky_sender(&self, sky: u32, bin: usize) -> usize {
+        self.surfels.len() + sky as usize * SKY_BINS + bin
+    }
+    pub fn senders(&self) -> usize {
+        self.surfels.len() + self.skies as usize * SKY_BINS
+    }
+
+    /// The surfel a point of a surface with `normal` in `cluster` belongs to.
+    pub fn surfel_at(
+        &self,
+        index: &HashMap<Cell, u32>,
+        cluster: u32,
+        normal: V3,
+        p: V3,
+    ) -> Option<u32> {
+        nearest_surfel(&self.surfels, index, Cell::of(cluster, normal, p), p)
+    }
+
+    pub fn cell_index(&self) -> HashMap<Cell, u32> {
+        self.surfels
+            .iter()
+            .enumerate()
+            .map(|(i, s)| (s.cell, i as u32))
+            .collect()
+    }
+}
+
+fn nearest_surfel(
+    surfels: &[Surfel],
+    index: &HashMap<Cell, u32>,
+    cell: Cell,
+    p: V3,
+) -> Option<u32> {
+    if let Some(&i) = index.get(&cell) {
+        return Some(i);
+    }
+    let mut best: Option<(f32, u32)> = None;
+    for dx in -1..=1 {
+        for dy in -1..=1 {
+            for dz in -1..=1 {
+                let at = [cell.at[0] + dx, cell.at[1] + dy, cell.at[2] + dz];
+                if let Some(&i) = index.get(&Cell { at, ..cell }) {
+                    let d = length(sub(surfels[i as usize].position, p));
+                    if best.is_none_or(|(bd, bi)| d < bd || (d == bd && i < bi)) {
+                        best = Some((d, i));
+                    }
+                }
+            }
+        }
+    }
+    best.map(|(_, i)| i)
+}
+
+/// What the bake needs to trace: the level, its sources and receivers,
+/// and where a point's cluster is (for probes; `None` takes every point).
+pub(super) struct Inputs<'a, 'w> {
+    pub world: &'a World<'w>,
+    pub sources: &'a Sources,
+    pub receivers: Vec<Receiver>,
+    pub cluster_of: Option<&'a (dyn Fn(V3) -> Option<u32> + Sync)>,
+}
+
+pub(super) fn build(inputs: Inputs<'_, '_>) -> Result<Transport> {
+    let Inputs {
+        world,
+        sources,
+        receivers,
+        cluster_of,
+    } = inputs;
+    ensure!(
+        receivers.len() <= MAX_RECEIVERS,
+        "{} receivers, over the cap of {MAX_RECEIVERS}",
+        receivers.len()
+    );
+    let surfels = surfels(world)?;
+    let index: HashMap<Cell, u32> = surfels
+        .iter()
+        .enumerate()
+        .map(|(i, s)| (s.cell, i as u32))
+        .collect();
+    let sky_dirs = fibonacci(SKY_BINS);
+    let tracer = Tracer {
+        world,
+        sources,
+        surfels: &surfels,
+        index: &index,
+        sky_dirs: &sky_dirs,
+    };
+    let surfel_rows = par_map(surfels.len(), |i| {
+        let s = &surfels[i];
+        tracer.gather(
+            s.position,
+            Some(s.normal),
+            s.cluster,
+            i as u32 ^ 0x5u32 << 28,
+        )
+    });
+    let receiver_rows = par_map(receivers.len(), |i| {
+        let r = &receivers[i];
+        tracer.gather(
+            r.position,
+            Some(r.normal),
+            r.cluster,
+            i as u32 ^ 0xau32 << 28,
+        )
+    });
+    let (probes, probe_rows) = probes(world, &tracer, cluster_of);
+    let mut back_rays = 0;
+    let mut lost_rays = 0;
+    let mut rows = |gathered: Vec<Gathered>| -> (Links, Vec<[i16; 2]>) {
+        let mut dirs = Vec::new();
+        let rows = gathered
+            .into_iter()
+            .map(|g| {
+                back_rays += u64::from(g.back);
+                lost_rays += u64::from(g.lost);
+                let (links, d) = g.links();
+                dirs.extend(d);
+                links
+            })
+            .collect();
+        (Links::from_rows(rows), dirs)
+    };
+    let (surfel_links, _) = rows(surfel_rows);
+    let (receiver_links, _) = rows(receiver_rows);
+    let (probe_links, probe_dirs) = rows(probe_rows);
+    let footprints = footprints(world, sources, &surfels);
+    Ok(Transport {
+        surfels,
+        surfel_links,
+        receivers,
+        receiver_links,
+        probes,
+        probe_links,
+        probe_dirs,
+        skies: sources.skies,
+        sky_dirs,
+        footprints,
+        back_rays,
+        lost_rays,
+    })
+}
+
+#[derive(Default)]
+struct Acc {
+    area: f64,
+    p: [f64; 3],
+    n: [f64; 3],
+    albedo: [f64; 3],
+    emission: [f64; 3],
+    glow: BTreeMap<u32, f64>,
+}
+
+/// One sample per occupied cell of the grid, per facing and cluster, over
+/// every static triangle; each is the area-weighted mean of what fell in it.
+fn surfels(world: &World) -> Result<Vec<Surfel>> {
+    let mut cells: BTreeMap<Cell, Acc> = BTreeMap::new();
+    for t in &world.tris {
+        let Some(n) = t.normal() else { continue };
+        let m = &world.materials[t.material as usize];
+        let longest = (0..3)
+            .map(|i| length(sub(t.p[(i + 1) % 3], t.p[i])))
+            .fold(0.0f32, f32::max);
+        let k = ((longest / (CELL * 0.5)).ceil() as usize).clamp(1, 96);
+        let area = f64::from(t.area()) / (k * k) as f64;
+        for (b1, b2) in sub_centroids(k) {
+            let p = point(t, b1, b2);
+            let a = cells.entry(Cell::of(t.cluster, n, p)).or_default();
+            a.area += area;
+            for c in 0..3 {
+                a.p[c] += area * f64::from(p[c]);
+                a.n[c] += area * f64::from(n[c]);
+                a.albedo[c] += area * f64::from(m.albedo[c]);
+                a.emission[c] += area * f64::from(m.emission[c]);
+            }
+            if let Some(g) = m.glow {
+                *a.glow.entry(g).or_default() += area;
+            }
+        }
+    }
+    ensure!(
+        cells.len() <= MAX_SURFELS,
+        "{} surfels, over the cap of {MAX_SURFELS}",
+        cells.len()
+    );
+    Ok(cells
+        .into_iter()
+        .filter(|(_, a)| a.area > 0.0)
+        .map(|(cell, a)| {
+            let mean = |v: [f64; 3]| v.map(|x| (x / a.area) as f32);
+            Surfel {
+                position: mean(a.p),
+                normal: unit(mean(a.n)).unwrap_or([0., 0., 1.]),
+                area: a.area as f32,
+                albedo: mean(a.albedo),
+                emission: mean(a.emission),
+                glow: a
+                    .glow
+                    .iter()
+                    .max_by(|x, y| x.1.total_cmp(y.1).then(y.0.cmp(x.0)))
+                    .map(|(&g, _)| g),
+                cluster: cell.cluster,
+                cell,
+            }
+        })
+        .collect())
+}
+
+/// Barycentrics `(b1, b2)` of the centroids of a triangle cut into `k * k`.
+fn sub_centroids(k: usize) -> impl Iterator<Item = (f32, f32)> {
+    let kf = k as f32;
+    (0..k).flat_map(move |i| {
+        (0..k - i).flat_map(move |j| {
+            let up = Some(((i as f32 + 1.0 / 3.0) / kf, (j as f32 + 1.0 / 3.0) / kf));
+            let down =
+                (j + 1 < k - i).then(|| ((i as f32 + 2.0 / 3.0) / kf, (j as f32 + 2.0 / 3.0) / kf));
+            up.into_iter().chain(down)
+        })
+    })
+}
+
+fn point(t: &Tri, b1: f32, b2: f32) -> V3 {
+    std::array::from_fn(|c| t.p[0][c] * (1.0 - b1 - b2) + t.p[1][c] * b1 + t.p[2][c] * b2)
+}
+
+/// Rays from one point, their hits merged by sender.
+#[derive(Default)]
+pub(super) struct Gathered {
+    senders: BTreeMap<u32, (u32, V3)>,
+    back: u32,
+    lost: u32,
+    distance: [(f32, u32); 16],
+}
+
+impl Gathered {
+    /// The links (weakest dropped past [`MAX_LINKS`], their weight shared
+    /// by the rest in proportion) and each link's mean direction.
+    fn links(&self) -> (Vec<u32>, Vec<[i16; 2]>) {
+        let total: u32 = self.senders.values().map(|v| v.0).sum();
+        let mut kept: Vec<(u32, u32, V3)> =
+            self.senders.iter().map(|(&s, &(n, d))| (s, n, d)).collect();
+        kept.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+        kept.truncate(MAX_LINKS);
+        let kept_total: u32 = kept.iter().map(|k| k.1).sum();
+        if kept_total == 0 {
+            return (Vec::new(), Vec::new());
+        }
+        // Largest remainder: the units sum to the rays that found a sender.
+        let exact: Vec<f64> = kept
+            .iter()
+            .map(|k| f64::from(k.1) * f64::from(total) / f64::from(kept_total))
+            .collect();
+        let mut units: Vec<u32> = exact.iter().map(|e| e.floor() as u32).collect();
+        let mut left = total - units.iter().sum::<u32>();
+        let mut order: Vec<usize> = (0..kept.len()).collect();
+        order.sort_by(|&a, &b| {
+            (exact[b] - exact[b].floor())
+                .total_cmp(&(exact[a] - exact[a].floor()))
+                .then(a.cmp(&b))
+        });
+        for i in order {
+            if left == 0 {
+                break;
+            }
+            units[i] += 1;
+            left -= 1;
+        }
+        let mut links = Vec::new();
+        let mut dirs = Vec::new();
+        for (k, u) in kept.iter().zip(units) {
+            if u > 0 {
+                links.push(pack(k.0, u.min(RAYS), 0));
+                dirs.push(oct_encode(unit(k.2).unwrap_or([0., 0., 1.])));
+            }
+        }
+        (links, dirs)
+    }
+
+    fn distances(&self) -> [f32; 16] {
+        self.distance
+            .map(|(sum, n)| if n == 0 { 0.0 } else { sum / n as f32 })
+    }
+}
+
+/// Distance kept for a ray that leaves the level.
+const SKY_DISTANCE: f32 = 1.0e4;
+
+struct Tracer<'a, 'w> {
+    world: &'a World<'w>,
+    sources: &'a Sources,
+    surfels: &'a [Surfel],
+    index: &'a HashMap<Cell, u32>,
+    sky_dirs: &'a [V3],
+}
+
+impl Tracer<'_, '_> {
+    /// [`RAYS`] rays from `p`: cosine-weighted about `normal`, or uniform
+    /// over the sphere with none (probes).
+    fn gather(&self, p: V3, normal: Option<V3>, cluster: u32, seed: u32) -> Gathered {
+        let mut g = Gathered::default();
+        let shift = [
+            hash01(seed),
+            hash01(seed.wrapping_mul(0x9e37_79b9) ^ 0x7f4a_7c15),
+        ];
+        let frame = normal.map(basis);
+        let origin = match normal {
+            Some(n) => add(p, scale(n, LIFT)),
+            None => p,
+        };
+        let sky = self
+            .sources
+            .cluster_sky
+            .get(cluster as usize)
+            .copied()
+            .flatten();
+        let first_sky = self.surfels.len() as u32;
+        for i in 0..RAYS {
+            let u = [
+                ((i as f32 + 0.5) / RAYS as f32 + shift[0]).fract(),
+                (radical(i) + shift[1]).fract(),
+            ];
+            let dir = match frame {
+                Some((t, b, n)) => {
+                    let r = u[0].sqrt();
+                    let (s, c) = (std::f32::consts::TAU * u[1]).sin_cos();
+                    let z = (1.0 - u[0]).max(0.0).sqrt();
+                    std::array::from_fn(|k| t[k] * r * c + b[k] * r * s + n[k] * z)
+                }
+                None => {
+                    let z = 1.0 - 2.0 * u[0];
+                    let r = (1.0 - z * z).max(0.0).sqrt();
+                    let (s, c) = (std::f32::consts::TAU * u[1]).sin_cos();
+                    [r * c, r * s, z]
+                }
+            };
+            let bin = oct_bin(dir);
+            match self.world.closest(origin, dir, f32::INFINITY) {
+                None => {
+                    g.distance[bin].0 += SKY_DISTANCE;
+                    g.distance[bin].1 += 1;
+                    let Some(sky) = sky else {
+                        g.lost += 1;
+                        continue;
+                    };
+                    let b = (0..self.sky_dirs.len())
+                        .max_by(|&x, &y| {
+                            dot(dir, self.sky_dirs[x])
+                                .total_cmp(&dot(dir, self.sky_dirs[y]))
+                                .then(y.cmp(&x))
+                        })
+                        .unwrap();
+                    let e = g
+                        .senders
+                        .entry(first_sky + sky * SKY_BINS as u32 + b as u32)
+                        .or_insert((0, [0.; 3]));
+                    e.0 += 1;
+                    e.1 = add(e.1, dir);
+                }
+                Some(hit) => {
+                    g.distance[bin].0 += hit.t;
+                    g.distance[bin].1 += 1;
+                    if !hit.front {
+                        g.back += 1;
+                        continue;
+                    }
+                    let tri = &self.world.tris[hit.tri as usize];
+                    let at = add(origin, scale(dir, hit.t));
+                    let n = tri.normal().unwrap_or([0., 0., 1.]);
+                    match nearest_surfel(self.surfels, self.index, Cell::of(tri.cluster, n, at), at)
+                    {
+                        Some(s) => {
+                            let e = g.senders.entry(s).or_insert((0, [0.; 3]));
+                            e.0 += 1;
+                            e.1 = add(e.1, dir);
+                        }
+                        None => g.lost += 1,
+                    }
+                }
+            }
+        }
+        g
+    }
+}
+
+/// Probes on a grid inside each cluster's bounds, less those that see
+/// mostly back faces (inside solid). The grid widens until under the cap.
+fn probes(
+    world: &World,
+    tracer: &Tracer,
+    cluster_of: Option<&(dyn Fn(V3) -> Option<u32> + Sync)>,
+) -> (Vec<Probe>, Vec<Gathered>) {
+    let clusters = world.tris.iter().map(|t| t.cluster + 1).max().unwrap_or(0) as usize;
+    let mut bounds = vec![([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]); clusters];
+    for t in &world.tris {
+        let (lo, hi) = &mut bounds[t.cluster as usize];
+        for p in t.p {
+            for k in 0..3 {
+                lo[k] = lo[k].min(p[k]);
+                hi[k] = hi[k].max(p[k]);
+            }
+        }
+    }
+    let mut spacing = PROBE_SPACING;
+    let points = loop {
+        let mut points = Vec::new();
+        for (c, (lo, hi)) in bounds.iter().enumerate() {
+            if lo[0] > hi[0] {
+                continue;
+            }
+            // Cell centres: the grid stays off the bounds' own surfaces.
+            let n = std::array::from_fn::<usize, 3, _>(|k| {
+                ((hi[k] - lo[k]) / spacing).floor().max(1.0) as usize
+            });
+            for i in 0..n[0] {
+                for j in 0..n[1] {
+                    for l in 0..n[2] {
+                        let p = [i, j, l].map(|x| x as f32);
+                        let p: V3 = std::array::from_fn(|k| {
+                            let span = hi[k] - lo[k];
+                            lo[k] + (span - (n[k] - 1) as f32 * spacing) * 0.5 + p[k] * spacing
+                        });
+                        if cluster_of.is_none_or(|f| f(p) == Some(c as u32)) {
+                            points.push((p, c as u32));
+                        }
+                    }
+                }
+            }
+        }
+        if points.len() <= MAX_PROBES {
+            break points;
+        }
+        spacing *= 1.26;
+    };
+    let gathered = par_map(points.len(), |i| {
+        tracer.gather(points[i].0, None, points[i].1, i as u32 ^ 0xcu32 << 28)
+    });
+    let mut probes = Vec::new();
+    let mut rows = Vec::new();
+    for ((p, cluster), g) in points.into_iter().zip(gathered) {
+        if g.back * 2 > RAYS {
+            continue;
+        }
+        probes.push(Probe {
+            position: p,
+            cluster,
+            distance: g.distances(),
+        });
+        rows.push(g);
+    }
+    (probes, rows)
+}
+
+fn footprints(world: &World, sources: &Sources, surfels: &[Surfel]) -> Vec<Footprint> {
+    sources
+        .lights
+        .iter()
+        .enumerate()
+        .map(|(l, light)| Footprint {
+            light: l as u32,
+            entries: surfels
+                .iter()
+                .enumerate()
+                .filter_map(|(i, s)| {
+                    point_share(world, light.position, light.radius, s.position, s.normal)
+                        .map(|v| (i as u32, v))
+                })
+                .collect(),
+        })
+        .collect()
+}
+
+/// A point light's unit-strength share at a surface point: linear radial
+/// falloff times facing, zero where the level is in the way.
+pub(super) fn point_share(world: &World, light: V3, radius: f32, p: V3, n: V3) -> Option<f32> {
+    let o = add(p, scale(n, LIFT));
+    let d = sub(light, o);
+    let distance = length(d);
+    if !(distance > 0.0 && distance < radius) {
+        return None;
+    }
+    let l = scale(d, 1.0 / distance);
+    let facing = dot(n, l);
+    (facing > 0.0 && !world.blocked(o, l, distance)).then(|| facing * (1.0 - distance / radius))
+}
+
+/// The sun's unit-strength share at a surface point: facing, zero where
+/// the level is in the way.
+pub(super) fn sun_share(world: &World, direction: V3, p: V3, n: V3) -> f32 {
+    let facing = dot(n, direction);
+    if facing <= 0.0 || world.blocked(add(p, scale(n, LIFT)), direction, f32::INFINITY) {
+        0.0
+    } else {
+        facing
+    }
+}
+
+/// An orthonormal frame about `n` (Duff et al. 2017).
+fn basis(n: V3) -> (V3, V3, V3) {
+    let s = 1.0f32.copysign(n[2]);
+    let a = -1.0 / (s + n[2]);
+    let b = n[0] * n[1] * a;
+    (
+        [1.0 + s * n[0] * n[0] * a, s * b, -s * n[0]],
+        [b, s + n[1] * n[1] * a, -n[1]],
+        n,
+    )
+}
+
+fn radical(mut i: u32) -> f32 {
+    i = i.reverse_bits();
+    i as f32 * (1.0 / 4_294_967_296.0)
+}
+
+fn hash01(mut x: u32) -> f32 {
+    x ^= x >> 16;
+    x = x.wrapping_mul(0x7feb_352d);
+    x ^= x >> 15;
+    x = x.wrapping_mul(0x846c_a68b);
+    x ^= x >> 16;
+    (x >> 8) as f32 / (1u32 << 24) as f32
+}
+
+/// `n` directions spread evenly over the sphere.
+pub(super) fn fibonacci(n: usize) -> Vec<V3> {
+    (0..n)
+        .map(|i| {
+            let z = 1.0 - (2.0 * i as f32 + 1.0) / n as f32;
+            let r = (1.0 - z * z).max(0.0).sqrt();
+            let (s, c) = (i as f32 * 2.399_963_2).sin_cos();
+            [r * c, r * s, z]
+        })
+        .collect()
+}
+
+fn oct(d: V3) -> [f32; 2] {
+    let l1 = d[0].abs() + d[1].abs() + d[2].abs();
+    let (x, y) = (d[0] / l1, d[1] / l1);
+    if d[2] >= 0.0 {
+        [x, y]
+    } else {
+        [(1.0 - y.abs()) * x.signum(), (1.0 - x.abs()) * y.signum()]
+    }
+}
+
+fn oct_bin(d: V3) -> usize {
+    let [u, v] = oct(d).map(|x| (((x + 1.0) * 2.0) as usize).min(3));
+    v * 4 + u
+}
+
+pub(super) fn oct_encode(d: V3) -> [i16; 2] {
+    oct(d).map(|x| (x.clamp(-1.0, 1.0) * 32767.0).round() as i16)
+}
+
+pub(super) fn oct_decode(e: [i16; 2]) -> V3 {
+    let [x, y] = e.map(|v| f32::from(v) / 32767.0);
+    let z = 1.0 - x.abs() - y.abs();
+    let (x, y) = if z < 0.0 {
+        ((1.0 - y.abs()) * x.signum(), (1.0 - x.abs()) * y.signum())
+    } else {
+        (x, y)
+    };
+    unit([x, y, z]).unwrap_or([0., 0., 1.])
+}
+
+/// `f(0..n)` over the machine's cores, in order.
+pub(super) fn par_map<T: Send>(n: usize, f: impl Fn(usize) -> T + Sync) -> Vec<T> {
+    let threads = std::thread::available_parallelism()
+        .map_or(1, |n| n.get())
+        .min(n.max(1));
+    if threads <= 1 || n < 64 {
+        return (0..n).map(f).collect();
+    }
+    let chunk = n.div_ceil(threads);
+    std::thread::scope(|s| {
+        let f = &f;
+        let handles: Vec<_> = (0..threads)
+            .map(|t| {
+                s.spawn(move || {
+                    (t * chunk..((t + 1) * chunk).min(n))
+                        .map(f)
+                        .collect::<Vec<T>>()
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .flat_map(|h| h.join().expect("transport worker panicked"))
+            .collect()
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::cross;
+    use super::*;
+
+    #[test]
+    fn links_pack_and_their_units_keep_the_rays_that_found_a_sender() {
+        let l = pack(123_456, 256, 15);
+        assert_eq!((sender(l), weight(l), gate(l)), (123_456, 1.0, 15));
+        assert_eq!(weight(pack(0, 1, 0)), 1.0 / 256.0);
+        let mut g = Gathered::default();
+        for s in 0..100u32 {
+            g.senders
+                .insert(s, (if s < 10 { 10 } else { 1 }, [0., 0., 1.]));
+        }
+        let (links, dirs) = g.links();
+        assert_eq!(links.len(), MAX_LINKS);
+        assert_eq!(dirs.len(), MAX_LINKS);
+        let units: u32 = links
+            .iter()
+            .map(|&l| (weight(l) * 256.0).round() as u32)
+            .sum();
+        assert_eq!(units, 190, "the dropped weight is shared, not lost");
+        assert!(links[..10].iter().all(|&l| sender(l) < 10));
+    }
+
+    #[test]
+    fn octahedral_directions_round_trip_and_bins_cover_the_sphere() {
+        let mut seen = [false; 16];
+        for d in fibonacci(200) {
+            let back = oct_decode(oct_encode(d));
+            assert!(dot(back, d) > 0.9999, "{d:?} {back:?}");
+            seen[oct_bin(d)] = true;
+        }
+        assert!(seen.iter().all(|&s| s));
+    }
+
+    #[test]
+    fn sub_triangles_cover_the_triangle_evenly() {
+        for k in [1, 2, 5] {
+            let c: Vec<_> = sub_centroids(k).collect();
+            assert_eq!(c.len(), k * k);
+            let mean = c.iter().fold((0.0, 0.0), |a, b| (a.0 + b.0, a.1 + b.1));
+            assert!((mean.0 / c.len() as f32 - 1.0 / 3.0).abs() < 1e-5);
+            assert!(c.iter().all(|&(a, b)| a > 0.0 && b > 0.0 && a + b < 1.0));
+        }
+    }
+
+    #[test]
+    fn the_frame_is_orthonormal() {
+        for n in fibonacci(50) {
+            let (t, b, n) = basis(n);
+            assert!(
+                dot(t, b).abs() < 1e-5 && dot(t, n).abs() < 1e-5 && (length(t) - 1.0).abs() < 1e-5
+            );
+            assert!(dot(cross(t, b), n).abs() > 0.999);
+        }
+    }
+}

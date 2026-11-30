@@ -16,6 +16,8 @@ guest_layout::record! {
         near_word @ 0x8: i16,
         /// Ticks left before `near_object` is dropped.
         near_timer @ 0xa: i16,
+        /// A tick `26ba60` ages against the tick rate: a slot noticed within a second keeps a clump from taking a prop.
+        o0c @ 0xc: u32,
         /// The tick the player was last noticed (`1c9c80`).
         noticed_at @ 0x10: u32,
         /// A value `0xbaf40` derives from the noticed unit (`1c9c80`).

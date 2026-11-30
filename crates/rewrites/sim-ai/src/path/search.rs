@@ -9,11 +9,11 @@
 //! at most four 28-byte way points of a point, a sector and a flag), and leaves the answer in the
 //! caller's block: a found byte (`+0`), the first way point (`+4`, `+0x14`), a cost (`+0x18`), the
 //! way points (`+0x30`, counts `+0x2c`/`+0x2d`) and a retry counter (`+0xa8`, wrapping above 32).
-//! Read from the disassembly; the head of the region is not ported yet. The 21 functions are:
+//! Read from the disassembly. The 21 functions are:
 //!
 //! | Part | Functions | Here |
 //! |---|---|---|
-//! | the request and its set-up | `270930`, `270d90`, `26f3f0`, `270400` | not yet |
+//! | the request and its set-up | `270930`, `270d90`, `26f3f0`, `270400` | [`super::head::f270930`], [`super::head::f270d90`], [`super::head::f26f3f0`], [`super::head::f270400`] |
 //! | the route's smoothing | `2c2060`, `2c2a70`, `2c3030` | [`super::smooth::smooth`], [`super::smooth::prefers_first`], [`super::smooth::find_corner`] |
 //! | tangent geometry over discs | `2c0c40`, `2c1c00`, `2c1d90`, `2c2740`, `2c2910` | [`tangent_frame`], [`first_disc_within`], [`tangent_directions`], [`tangent_point`], [`tangent_apex`] |
 //! | the search's open list | `2c3550`, `2c35c0`, `2c3cc0` | [`OpenList::sift_up`], [`OpenList::sift_down`], [`Nodes::close_chain`] |
@@ -37,13 +37,22 @@ use crate::entry::Port;
 use crate::fp;
 
 /// Guest address to Rust path, one row per ported function of this module that the guest calls
-/// across the AI's cut. The functions below are the region's internals: a hook per function would
-/// import the whole AI per call, so they are installed through the region's one entry once its
-/// head `270930` is ported, and have no row until then.
-pub const PORTS: &[Port] = &[];
+/// across the AI's cut. The region's internals (`270d90`, `26f3f0`, `270400` and the functions of
+/// [`super::block`], [`super::route`] and [`super::smooth`]) are reached only from `270930`: a hook per
+/// function would import the whole AI per call, so the region has the one entry and they have no row.
+pub const PORTS: &[Port] = &[(0x270930, "path::head::f270930")];
 
 /// Functions of this module called from outside the AI.
-pub const ENTRIES: &[crate::entry::Entry] = &[];
+pub const ENTRIES: &[crate::entry::Entry] =
+    &[crate::entry::Entry::new(0x270930, crate::entry::Sig::new(&[crate::entry::Reg::Eax], 2, crate::entry::RetKind::Al), thunk_270930)
+        .replaces_guest()];
+
+fn thunk_270930<'a>(
+    cx: &'a mut crate::cx::AiCx<'_>,
+    args: &'a crate::entry::Args,
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = crate::entry::Ret> + Send + 'a>> {
+    Box::pin(async move { crate::entry::Ret::al(super::head::f270930(cx, args.eax(), args.stack(0), args.stack(1)).await) })
+}
 
 /// `[0x45dbdc]`: `1e-4`, the length under which a direction is taken as none.
 pub(crate) const CLOSE_BITS: u32 = 0x38d1_b717;

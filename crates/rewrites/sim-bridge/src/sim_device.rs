@@ -15,7 +15,7 @@
 //! | Callee | Registers in (all others dead) | Out |
 //! |---|---|---|
 //! | `176780` effect at the marker | `edx` object, `ebx` the marker, `xmm0` the power, stack: trigger, `+134`, 0, 0 | none |
-//! | `189060` sound on the object | `eax`, `ecx` the globals `[4687a8]`, `[468788]`, `edx` object, stack: object, -1, `1.0` | none |
+//! | `189060` sound on the object | `eax`, `ecx` the globals `[4687a8]`, `[468788]`, `ebx` the trigger tag, `edx` object, stack: object, -1, `1.0` | none |
 //! | `107520` notify | stack: object | none |
 //! | `1c6620` animation set | `esi` the record, stack: the value | none |
 //! | `1c6920` animation play | `esi` the record, stack: value, animation block, `0xbf600`, object | none |
@@ -143,6 +143,7 @@ impl DeviceCalls {
                 let g = GuestCall::new(SOUND_ON_OBJECT)
                     .eax(self.u32_at(SOUND_ARG_A))
                     .ecx(self.u32_at(SOUND_ARG_B))
+                    .ebx(trigger)
                     .edx(object)
                     .args([object, NONE, 1.0f32.to_bits()]);
                 call(&self.cx, "device trigger sound 189060", g).await.eax

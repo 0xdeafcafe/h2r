@@ -3,7 +3,9 @@
 //! still carries the dirty-pose bit (flags bit 30) without the hold bit
 //! (bit 29) has its shared node matrices built by `0x000bd090`, the tick's
 //! own build (`sim_objects/pose.rs` when the native walk holds it), which
-//! clears bit 30. The object setup then finds no dirty pose, so its pose
+//! clears bit 30, then, if that build set bit 30 again for a model with
+//! render-only nodes, the setup's own evaluation of them ([`render_only`]).
+//! The object setup then finds no dirty pose, so its pose
 //! request (`0x000bd610`) never evaluates at `0x000bd7b2`, and marker
 //! lookup (`sim_native/marker.rs`) reads the same matrices on a host, in a
 //! 640x480 window and in a 32:9 one.
@@ -35,11 +37,21 @@ const MAX_SLOTS: u32 = 0x1_0000;
 /// The longest parent chain followed; a longer one is a loop.
 const MAX_DEPTH: usize = 32;
 
-pub const GUEST_CALLS: &[u32] = &[points::OBJECT_NODE_MATRICES.base];
+/// The animate (`0x000bdb60`) the render-only evaluation calls, as
+/// `0x000bd7b5` does.
+const ANIMATE: u32 = 0x000b_db60;
+
+pub const GUEST_CALLS: &[u32] = &[
+    points::OBJECT_NODE_MATRICES.base,
+    ANIMATE,
+    points::OBJECT_POSE_MATRIX.base,
+    points::OBJECT_TRANSFORM_COMPOSE.base,
+];
 
 static PHASES: AtomicU64 = AtomicU64::new(0);
 static BUILT: AtomicU64 = AtomicU64::new(0);
 static LEFT_DIRTY: AtomicU64 = AtomicU64::new(0);
+static RENDER_ONLY: AtomicU64 = AtomicU64::new(0);
 
 /// The phase's counters since start.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -48,12 +60,21 @@ pub struct Stats {
     pub phases: u64,
     /// `0x000bd090` calls made.
     pub built: u64,
-    /// Of those, objects whose bit 30 was still set after the call.
+    /// Of those, objects whose bit 30 was still set after the call and
+    /// after the render-only evaluation ([`render_only`]).
     pub left_dirty: u64,
+    /// Render-only evaluations made: `0x000bd090` set bit 30 again for
+    /// a model with render-only nodes.
+    pub render_only: u64,
 }
 
 pub fn stats() -> Stats {
-    Stats { phases: PHASES.load(Relaxed), built: BUILT.load(Relaxed), left_dirty: LEFT_DIRTY.load(Relaxed) }
+    Stats {
+        phases: PHASES.load(Relaxed),
+        built: BUILT.load(Relaxed),
+        left_dirty: LEFT_DIRTY.load(Relaxed),
+        render_only: RENDER_ONLY.load(Relaxed),
+    }
 }
 
 /// A body's flags say its matrices are to be built.
@@ -132,12 +153,143 @@ pub async fn run(cx: &Cx, reserve: u32) -> Result<usize, EntryError> {
         cx.call(GuestCall::new(points::OBJECT_NODE_MATRICES.base).reserve(reserve).args([handle])).await?;
         built += 1;
         BUILT.fetch_add(1, Relaxed);
+        // `0x000bd090` sets bit 30 again (`0x000bd365`) when its node
+        // mask left the model's render-only nodes out; retail's setup
+        // builds those at `0x000bd7b2`. Build them here, as it does.
+        if let Some(eval) = cx.read(|m| render_only(m, handle)) {
+            eval.run(cx, reserve).await?;
+            RENDER_ONLY.fetch_add(1, Relaxed);
+        }
         let still = cx.read(|m| flags_at(m).and_then(|at| m.u32(at).ok()));
         if still.is_some_and(|f| f & DIRTY != 0) {
             LEFT_DIRTY.fetch_add(1, Relaxed);
         }
     }
     Ok(built)
+}
+
+/// Tag data of `handle` (`[TAG_ENTRIES] + index * 16 + 8`).
+fn tag_data(m: &dyn GuestMemory, handle: u32) -> Result<u32, MemFault> {
+    let tags = m.u32(points::TAG_ENTRIES.base)?;
+    m.u32(tags.wrapping_add((handle & 0xffff) << 4).wrapping_add(8))
+}
+
+fn signed(m: &dyn GuestMemory, at: u32) -> Result<u32, MemFault> {
+    Ok(m.u16(at)? as i16 as i32 as u32)
+}
+
+/// The setup's pose evaluation (`0x000bd610`, `0x000bd790`..`0x000bd907`)
+/// for one object: animate the model's render-only nodes (the node mask
+/// at the model definition's `+0xa4`, the nodes `0x000bd090` left out)
+/// into the object's orientation block, then build each of those nodes'
+/// matrices and compose it with its parent's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RenderOnly {
+    handle: u32,
+    body: u32,
+    /// The model definition's render-only node mask (`+0xa4`, 8 words).
+    mask: u32,
+    /// The render model's tag data (pushed `[esp+0x18]`).
+    render_model: u32,
+    /// The manager (`body + [body+0x12a]`).
+    manager: u32,
+    /// The orientation block (`body + [body+0x112]`), `0x20` bytes a node.
+    orientations: u32,
+    /// The shared node matrices (`body + [body+0x116]`), `0x34` a node.
+    matrices: u32,
+    /// Nodes in the orientation block (`[body+0x110] >> 5`).
+    count: u32,
+}
+
+/// What `0x000bd610` checks before its evaluation, for an object whose
+/// build left bit 30 set: an orientation block (`0x000bd635`), `+0xb3`
+/// clear (`0x000bd654`), a model (`0x000bd682`), bit 30 set and bit 29
+/// clear (`0x000bd6f1`, `0x000bd711`), and not a biped holding `+0x34b`
+/// (`0x000bd72d`). The section test (`0x000bd750`) is the view's; every
+/// such object is built, as a setup that drew a render-only section would.
+/// `None` for anything that does not read.
+pub fn render_only(m: &dyn GuestMemory, handle: u32) -> Option<RenderOnly> {
+    let header = m.u32(points::OBJECTS.base).ok()?;
+    let body = body(m, header, handle).ok()??;
+    let flags = m.u32(body.wrapping_add(BODY_FLAGS)).ok()?;
+    if !pending(flags) || m.u16(body.wrapping_add(0x112)).ok()? == 0xffff || m.u8(body.wrapping_add(0xb3)).ok()? != 0 {
+        return None;
+    }
+    let definition = tag_data(m, m.u32(body).ok()?).ok()?;
+    let model = m.u32(definition.wrapping_add(0x38)).ok()?;
+    if model == u32::MAX {
+        return None;
+    }
+    let model = tag_data(m, model).ok()?;
+    let render_model = tag_data(m, m.u32(model.wrapping_add(4)).ok()?).ok()?;
+    let kind = u32::from(m.u8(definition).ok()?);
+    if 1u32.wrapping_shl(kind) & 1 != 0 && m.u8(body.wrapping_add(0x34b)).ok()? != 0 {
+        return None;
+    }
+    let at = |field: u32| signed(m, body.wrapping_add(field)).map(|o| body.wrapping_add(o)).ok();
+    Some(RenderOnly {
+        handle,
+        body,
+        mask: model.wrapping_add(0xa4),
+        render_model,
+        manager: at(0x12a)?,
+        orientations: at(0x112)?,
+        matrices: at(0x116)?,
+        count: signed(m, body.wrapping_add(0x110)).ok()? >> 5,
+    })
+}
+
+impl RenderOnly {
+    /// `0x000bd7a5`..`0x000bd907`. The speaking path (`0x000bd7e1`) builds
+    /// into a static copy instead; the display overlay
+    /// (`native_scene_lists/setup/overlay.rs`) makes that copy from these
+    /// matrices, so they are always built here.
+    pub async fn run(self, cx: &Cx, reserve: u32) -> Result<(), EntryError> {
+        let flags = self.body.wrapping_add(BODY_FLAGS);
+        cx.write(|m| -> Result<(), MemFault> { m.set_u32(flags, m.u32(flags)? & !DIRTY) })?;
+        cx.call(
+            GuestCall::new(ANIMATE)
+                .reserve(reserve)
+                .eax(self.count)
+                .ecx(self.mask)
+                .edx(self.handle)
+                .args([self.render_model, self.manager, self.orientations]),
+        )
+        .await?;
+        let (mask, nodes) = cx.read(|m| -> Result<_, MemFault> {
+            let mut mask = [0u32; 8];
+            for (i, w) in mask.iter_mut().enumerate() {
+                *w = m.u32(self.mask.wrapping_add(i as u32 * 4))?;
+            }
+            Ok((mask, m.u32(self.render_model.wrapping_add(0x4c))?))
+        })?;
+        for node in 1..self.count.min(256) {
+            if mask[(node >> 5) as usize] & 1 << (node & 31) == 0 {
+                continue;
+            }
+            let out = self.matrices.wrapping_add(node * 0x34);
+            let def = nodes.wrapping_add(node * 0x60);
+            let orientation = self.orientations.wrapping_add(node * 0x20);
+            cx.call(
+                GuestCall::new(points::OBJECT_POSE_MATRIX.base)
+                    .reserve(reserve)
+                    .esi(def)
+                    .edx(out)
+                    .args([out, orientation]),
+            )
+            .await?;
+            let parent = cx.read(|m| signed(m, def.wrapping_add(4)))?;
+            cx.call(
+                GuestCall::new(points::OBJECT_TRANSFORM_COMPOSE.base)
+                    .reserve(reserve)
+                    .ecx(self.matrices.wrapping_add(parent.wrapping_mul(0x34)))
+                    .edx(out)
+                    .args([out]),
+            )
+            .await?;
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]

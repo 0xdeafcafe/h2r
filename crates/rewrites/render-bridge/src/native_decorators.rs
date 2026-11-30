@@ -79,8 +79,7 @@ fn open_materials() -> Vec<Material> {
 /// The host's mounted decorator records ([`Host::records`]); `None` until
 /// the world's decorator load is ready.
 pub(crate) fn records(mem: &dyn GuestMemory) -> Option<Arc<MountedRecords>> {
-    let host = HOST.lock().unwrap_or_else(|e| e.into_inner()).clone().expect("one_frame: decorator host");
-    host.records(mem)
+    HOST.lock().unwrap_or_else(|e| e.into_inner()).clone()?.records(mem)
 }
 
 pub(crate) fn draw_scene(mem: &dyn GuestMemory) {
@@ -88,7 +87,8 @@ pub(crate) fn draw_scene(mem: &dyn GuestMemory) {
     if materials.is_empty() {
         return;
     }
-    let host = HOST.lock().unwrap_or_else(|e| e.into_inner()).clone().expect("one_frame: decorator host");
+    // No host when native rendering is off (headless): nothing to draw.
+    let Some(host) = HOST.lock().unwrap_or_else(|e| e.into_inner()).clone() else { return };
     let ready = host.prepare(mem, &materials);
     let plan = crate::scene_step::with_open(|open| {
         let (scene, view) = open.expect("one_frame: decorator view");

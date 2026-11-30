@@ -195,7 +195,7 @@ fn resync<M: Mem + ?Sized>(m: &M, table: &mut ObjectTable, touch: &[Handle]) -> 
 /// Write the slots the writer (and earlier Rust edits) changed, and mark
 /// the table level with the arena.
 fn flush<M: MemMut + ?Sized>(m: &mut M, table: &ObjectTable) -> Result<(), WriterError> {
-    table.scatter_slots(m, &table.dirty_slots())?;
+    table.scatter_slots_at(m, &table.dirty_slots(), "writers flush")?;
     table.clear_dirty();
     Ok(())
 }

@@ -521,6 +521,8 @@ mod tests {
         let mut g = Guest::new();
         g.map_zeroed(0x000b_0000, 0x0010_0000, Permissions::RW).unwrap();
         g.map_zeroed(0x0041_0000, 0x0020_0000, Permissions::RW).unwrap();
+        // The physics component's names (`1d3550`'s immediates), read when the arm builds its library.
+        g.map_zeroed(0x001d_3000, 0x1000, Permissions::RW).unwrap();
         g.map_zeroed(0x007f_0000, 0x1000, Permissions::RW).unwrap();
         g.set_u32(engine::function_eval::constant::ONE, 1.0f32.to_bits()).unwrap();
         g.set_u32(points::OBJECTS.base, POOL).unwrap();

@@ -322,3 +322,37 @@ fn the_section_carries_the_pool_and_restores_it() {
     assert_eq!(back.section_hash(), t.section_hash());
     assert!(back.is_dirty());
 }
+
+/// Words the guest wrote into a body after `bc280` returned (the animation
+/// manager's `-1`, `1cafc0`) survive the writers that run next: a nested
+/// allocation, a compaction that moves the body, and a free of another
+/// object. The writers keep the World's table across calls, so the body the
+/// table holds is as old as the allocation; none of them may write it back.
+#[test]
+fn a_body_word_the_guest_set_after_alloc_survives_alloc_compact_and_free() {
+    const MGR: u32 = 0x20;
+    let mut ram = guest();
+    put(&mut ram, HEAP_AT + 0x28, block(0));
+    put(&mut ram, HEAP_AT + 0x2c, 0x2000);
+    let mut t = table(&ram);
+    // object_new: the body comes zeroed, then the guest initialises it.
+    let x = alloc_synced(&mut ram, &mut t, 0x80).unwrap().unwrap();
+    let at = |ram: &FlatRam| word(ram, synth::DATA + u32::from(x.index()) * 12 + 8);
+    let first = at(&ram);
+    put(&mut ram, first + MGR, NONE);
+    // A nested object_new (a child), the fixture objects freed, then the
+    // pool compacted: X's body moves down to the pool's base.
+    let y = alloc_synced(&mut ram, &mut t, 0x40).unwrap().unwrap();
+    assert_eq!(word(&ram, first + MGR), NONE);
+    for (slot, salt) in [(0, 0xef62), (1, 0xef63), (2, 0xef64), (3, 0xef65)] {
+        free_synced(&mut ram, &mut t, handle(slot, salt)).unwrap();
+        assert_eq!(word(&ram, first + MGR), NONE);
+    }
+    compact_synced(&mut ram, &mut t).unwrap();
+    let moved = at(&ram);
+    assert_ne!(moved, first, "the compaction moved the body");
+    assert_eq!(word(&ram, moved + MGR), NONE);
+    free_synced(&mut ram, &mut t, y).unwrap();
+    assert_eq!(word(&ram, at(&ram) + MGR), NONE);
+    assert_eq!(table(&ram).encode(), t.encode());
+}

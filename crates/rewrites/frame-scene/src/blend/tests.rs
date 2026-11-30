@@ -315,6 +315,96 @@ fn the_first_person_stays_locked_to_the_blended_camera() {
     assert!((len(out.nodes[0].position) - 0.5f32.sqrt()).abs() < 1e-4);
 }
 
+/// `s` with a layer-1 item of its object over the part's rows, as the
+/// first person's arms take one (`viewmodels::extract`).
+fn with_layer_item(mut s: FrameScene) -> FrameScene {
+    use crate::layer::{LayerInputs, LayerItem, LayerOwner, LayerPass};
+    let rows = s.rows[0..3].to_vec();
+    s.layer_passes.push(LayerPass {
+        layer: 1, stencil_off: true, texaccum: true, items: 0..1, remainder: 0, inputs: LayerInputs::default(),
+    });
+    s.views[0].layers = 0..1;
+    let r = s.rows.len() as u32;
+    s.rows.extend(rows);
+    s.layer_items.push(LayerItem {
+        slot: 0,
+        key: part_key(),
+        level: 0,
+        pass: 0,
+        owner: LayerOwner::Object(InstanceKey(7)),
+        model: 2,
+        rows: r..r + 3,
+        lighting: None,
+        flags: PartFlags::NONE,
+        subparts: None,
+        refusal: None,
+        prt: None,
+    });
+    s
+}
+
+/// Layer 3's `Equal` passes test the depth layer 1 wrote: an object's
+/// layer item draws the very rows its part does at every display time,
+/// in the first person's camera space too.
+#[test]
+fn a_layer_item_blends_to_the_same_rows_as_its_part() {
+    let ahead = |yaw: f32| node([yaw.cos(), yaw.sin(), 0.0], yaw);
+    let quarter = std::f32::consts::FRAC_PI_2;
+    for kind in [ViewKind::FirstPerson, ViewKind::Game] {
+        let a = with_layer_item(scene(kind, looking(0.0, [0.0; 3]), ahead(0.0), 1));
+        let b = with_layer_item(scene(kind, looking(quarter, [0.0; 3]), ahead(quarter), 2));
+        for t in [0.0, 0.25, 0.5, 0.9] {
+            let out = blend(&a, &b, t);
+            assert_ne!(out.rows[3..6], b.rows[3..6], "{kind:?} at {t}: the item blended");
+            assert_eq!(out.rows[3..6], out.rows[0..3], "{kind:?} at {t}: bit for bit the part's");
+        }
+    }
+    // A teleported owner snaps its items to B with its parts.
+    let a = with_layer_item(scene(ViewKind::Game, camera(), ahead(0.0), 1));
+    let mut b = with_layer_item(scene(ViewKind::Game, camera(), ahead(quarter), 2));
+    b.instances[0].teleported = true;
+    let out = blend(&a, &b, 0.5);
+    assert_eq!(out.rows, b.rows);
+}
+
+/// The first person's owner draws its arms (model 2) and its look-down
+/// body (model 3) as two instances under one key. Each blends with its
+/// own model's instance in A, so the body stays locked to the blended
+/// camera like the arms, rather than matching the arms, failing the model
+/// test and snapping to B's world pose while the camera is between.
+#[test]
+fn two_models_under_one_key_each_blend_with_their_own() {
+    let ahead = |yaw: f32, d: f32| node([d * yaw.cos(), d * yaw.sin(), 0.0], yaw);
+    let make = |yaw: f32, tick| {
+        let mut s = scene(ViewKind::FirstPerson, looking(yaw, [0.0; 3]), ahead(yaw, 1.0), tick);
+        s.views[0].camera.position = [0.0; 3];
+        let body = ahead(yaw, 2.0);
+        s.nodes.push(body);
+        s.rows.extend(rows_of(&body));
+        s.instances.push(Instance { model: 3, nodes: 1..2, parts: 1..2, ..s.instances[0].clone() });
+        s.parts.push(PartDraw { instance: 1, rows: 3..6, ..s.parts[0].clone() });
+        s.views[0].instances = 0..2;
+        s
+    };
+    let (a, b) = (make(0.0, 1), make(std::f32::consts::FRAC_PI_2, 2));
+    let out = blend(&a, &b, 0.5);
+    let cam = out.cameras[0];
+    assert_eq!((out.counts.instances_blended, out.counts.instances_snapped), (2, 0));
+    assert_eq!((out.counts.parts_blended, out.counts.parts_snapped), (2, 0));
+    let twice = cam.forward.map(|v| 2.0 * v);
+    assert!(close(out.nodes[1].position, twice), "the body ahead of the blended camera: {:?}", out.nodes[1].position);
+    assert!(close(Affine::from_rows(&out.rows[3..6]).unwrap().t, twice), "its rows too");
+    assert!(close(out.nodes[0].position, cam.forward), "the arms as before");
+
+    // A second instance of the same key and model matches A's second.
+    let (mut a, mut b) = (a, b);
+    for s in [&mut a, &mut b] {
+        s.instances[1].model = 2;
+    }
+    let out = blend(&a, &b, 0.5);
+    assert!(close(out.nodes[1].position, twice), "the second, not the first: {:?}", out.nodes[1].position);
+}
+
 #[test]
 fn jump_display_frames_use_the_observer_eye_height_for_world_and_weapon() {
     // Sealed observer samples for standing, rising, the apex, falling and landing.

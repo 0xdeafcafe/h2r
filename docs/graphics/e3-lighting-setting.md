@@ -1,6 +1,6 @@
 # The Lighting row on the D3D path
 
-Status: Built, D3D path only. This page describes the scaled D3D backend (`d3d::scaled`), which FrameScene slice R10 deletes. No setting, file key or Video row selects the lighting; `H2_LIGHTING=e3` at launch reaches this backend alone. The native frame graph draws the game's retail light passes.
+Status: Superseded. `d3d::scaled` is deleted: the Lighting row and `H2_LIGHTING` reach the native frame graph, whose E3 mode is [e3-lighting.md](../rewrites/native-render/lighting/e3-lighting.md). Of this page, the one-tap comparison (`PixelOptions::hard_shadow`) stands; the Shadows row's Sharp edge uses it.
 Code: `crates/formats/shaders/src/psh/shadow.rs` (`PixelOptions::hard_shadow`). Tests: `crates/formats/shaders/tests/shadow.rs`.
 Switch: `H2_LIGHTING` (`retail`), listed in [switches.md](../runtime/switches.md).
 

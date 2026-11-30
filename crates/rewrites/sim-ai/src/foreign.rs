@@ -99,3 +99,24 @@ pub fn block_word(block: u32, at: u32) -> Off<u32> {
 /// Body `+70` and `+7c`: the vectors `28e770` copies into a swarm block.
 pub const OBJECT_70: Off<[f32; 3]> = Off::new(0x70);
 pub const OBJECT_7C: Off<[f32; 3]> = Off::new(0x7c);
+
+/// Body `+10`: the first child of an object, none when it has none (`1ca130`).
+pub const OBJECT_FIRST_CHILD: Off<u32> = Off::new(0x10);
+/// Body `+c`: the next sibling of an object, none at the end of the list (`1ca130`).
+pub const OBJECT_NEXT_SIBLING: Off<u32> = Off::new(0xc);
+/// Body `+b4`: a word `1caa40` compares with none.
+pub const OBJECT_B4: Off<u32> = Off::new(0xb4);
+/// Body `+30`: the object's own position (`1caa40`).
+pub const OBJECT_POSITION_30: Off<[f32; 3]> = Off::new(0x30);
+/// Body `+13a`: the last notice's value (`1ca130`).
+pub const OBJECT_NOTICE_13A: Off<i16> = Off::new(0x13a);
+/// Body `+144`: the tick of the last notice (`1ca130`).
+pub const OBJECT_NOTICE_TICK_144: Off<i32> = Off::new(0x144);
+/// Body `+b1`: the signed variant type byte a unit of a character is counted by (`1e06b0`).
+pub const OBJECT_B1: Off<i8> = Off::new(0xb1);
+/// Body `+130`: the word `1c9f30` hands `a7bc0` when it deletes a unit.
+pub const OBJECT_130: Off<u32> = Off::new(0x130);
+/// Body `+b2`: flag bits; bit 1 `1c9f30` tests.
+pub const OBJECT_B2: Off<u8> = Off::new(0xb2);
+/// Vehicle body `+3a0`: a handle `1c9f30` hands `201a50` when it deletes a vehicle.
+pub const VEHICLE_3A0: Off<u32> = Off::new(0x3a0);

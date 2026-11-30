@@ -1,11 +1,13 @@
 //! The `Ai` store and the guest's AI arrays (docs/rewrites/sim-ai/ai-port-plan.md, "The store";
-//! docs/rewrites/sim-world/sim-world.md, "The phase stores"): [`Ai::import`] reads every array and block the
-//! guest holds, [`Ai::scatter`] writes what the Rust side changed back, for the guest functions
-//! that remain.
+//! docs/rewrites/sim-world/sim-world.md, "The phase stores"; docs/rewrites/sim-ai/ai-boundary.md,
+//! "Two copies, one state"): [`Ai::refresh`] reads what a crossing into the AI needs, the arrays
+//! staying in the guest, [`Ai::scatter`] writes what the Rust side changed back, for the guest
+//! functions that remain. [`Ai::import`] reads every record now, for harnesses whose memory is gone
+//! after the read.
 //!
-//! | Part | Import | Scatter |
+//! | Part | Refresh | Scatter |
 //! |---|---|---|
-//! | A datum array (actors, props, ..., vocalisations) | the whole array up to its high water, with its allocation state (`next_salt`, `free_scan_start`) | the dirty slots, their salts and bitmap bits, then the header words |
+//! | A datum array (actors, props, ..., vocalisations) | the header (allocation state: `next_salt`, `free_scan_start`, high water), the bitmap and each set bit's salt; a record is read through the [`GuestReader`] the first time a port touches its slot (`sim_world::Pool::in_place`) | the dirty slots the store holds, their salts and bitmap bits, then the header words |
 //! | A block (globals, player slots, dialogue, ..., script globals, the swarm spawners) | the block's bytes | the block's bytes |
 //! | The command script context words | four words | four words |
 //! | `[0x46fc80]`, `[0x4f5768]` | the words | the words |
@@ -93,11 +95,123 @@ fn global<M: Mem + ?Sized>(m: &M, at: u32) -> Result<u32, Fault> {
     Off::<u32>::new(0).read(m, at)
 }
 
+/// Reads guest memory from outside a memory closure: what an in-place pool loads a slot through.
+/// A crossing into the AI installs one for its length ([`reading`]); a harness sets its own
+/// ([`set_reader`]).
+pub type GuestReader = Arc<dyn Fn(u32, &mut [u8]) -> Result<(), Fault> + Send + Sync>;
+
+static READER: Mutex<Option<GuestReader>> = Mutex::new(None);
+
+fn reader_slot() -> MutexGuard<'static, Option<GuestReader>> {
+    READER.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The reader an in-place slot is loaded through, from here on: a harness's, over memory it
+/// keeps for the process.
+pub fn set_reader(r: GuestReader) {
+    *reader_slot() = Some(r);
+}
+
+/// The reader of a crossing, held while the crossing runs ([`reading`]).
+#[must_use = "the reader is the crossing's only while this is held"]
+pub struct Reading {
+    /// The reader to put back when the crossing ends: `Some` when the crossing's reader is over
+    /// memory the entry owns, which nothing may keep after it.
+    restore: Option<Option<GuestReader>>,
+}
+
+impl Drop for Reading {
+    fn drop(&mut self) {
+        if let Some(prev) = self.restore.take() {
+            *reader_slot() = prev;
+        }
+    }
+}
+
+/// Installs the reader of a crossing over `cx`'s memory, each read taking the memory for itself
+/// (so a slot is never loaded inside another memory closure: the crossings' own closures touch
+/// no unloaded slot). When `cx` runs on the process's memory ([`Cx::process_memory`]: the game's
+/// runtime) the reader is over that handle and stays after the crossing, for a load outside one
+/// (a save of the world). Otherwise the entry owns the memory: the reader holds the entry's `Cx`
+/// only until the returned [`Reading`] drops, which puts the previous reader back, so no entry
+/// handle outlives its entry.
+///
+/// [`Cx::process_memory`]: guest_layout::entry::Cx::process_memory
+pub fn reading(cx: &guest_layout::entry::Cx) -> Reading {
+    match cx.process_memory() {
+        Some(mem) => {
+            set_reader(Arc::new(move |addr, buf| {
+                let mut out = Ok(());
+                guest_layout::entry::Mem::with(&*mem, &mut |m| out = m.read(addr, buf));
+                out
+            }));
+            Reading { restore: None }
+        }
+        None => {
+            let cx = cx.clone();
+            let prev = reader_slot().replace(Arc::new(move |addr, buf| cx.read(|m| m.read(addr, buf))));
+            Reading { restore: Some(prev) }
+        }
+    }
+}
+
+thread_local! {
+    /// Set while a crossing's own memory closure runs: a slot loaded then would take the memory
+    /// twice (a deadlock in the runtime), so it panics by name instead.
+    static CROSSING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Runs `f` with [`CROSSING`] set.
+fn crossing<R>(f: impl FnOnce() -> R) -> R {
+    let was = CROSSING.with(|c| c.replace(true));
+    let r = f();
+    CROSSING.with(|c| c.set(was));
+    r
+}
+
+/// The records of one guest array, read in place (docs/rewrites/sim-ai/ai-boundary.md, "Two
+/// copies, one state"): slot `i` is the element at `data + i * T::SIZE`, read when it is first
+/// touched.
+struct InPlace<T> {
+    array: &'static str,
+    data: u32,
+    _record: std::marker::PhantomData<fn() -> T>,
+}
+
+impl<T: RecordImage> sim_world::Source<T> for InPlace<T> {
+    fn load(&self, index: u16) -> T {
+        assert!(
+            !CROSSING.with(|c| c.get()),
+            "sim-ai: {} slot {index} was first touched inside a crossing's memory closure",
+            self.array
+        );
+        let reader = READER
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+            .unwrap_or_else(|| panic!("sim-ai: {} slot {index} is in place and no guest reader is set", self.array));
+        let mut bytes = vec![0u8; T::SIZE];
+        let at = self.data.wrapping_add(u32::from(index) * T::SIZE as u32);
+        reader(at, &mut bytes).unwrap_or_else(|f| panic!("sim-ai: {} slot {index}: {f:?}", self.array));
+        T::from_retail(&bytes)
+    }
+}
+
+/// How a pool takes the guest's records.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Take {
+    /// Every live record, decoded now: the harnesses' import.
+    Whole,
+    /// The header, the bitmap and the salts; each record when it is first touched.
+    InPlace,
+}
+
 /// The array `at` names, read in: `None` while the guest has not made it.
-fn import_pool<T: RecordImage, M: Mem + ?Sized>(
+fn import_pool<T: RecordImage + 'static, M: Mem + ?Sized>(
     m: &M,
     array_name: &'static str,
     at: u32,
+    take: Take,
 ) -> Result<Option<Pool<T>>, ImportError> {
     let addr = global(m, at)?;
     if addr == 0 {
@@ -114,24 +228,44 @@ fn import_pool<T: RecordImage, M: Mem + ?Sized>(
         return Err(corrupt("element size is not the record's"));
     }
     let (data, bitmap) = (array.data(m)?, array.bitmap(m)?);
-    let mut elements = vec![0u8; (high * stride) as usize];
     let mut words = vec![0u8; (high.div_ceil(32) * 4) as usize];
     if high > 0 {
-        m.read_bytes(data, &mut elements)?;
         m.read_bytes(bitmap, &mut words)?;
     }
-    let mut parts = Vec::with_capacity(high as usize);
-    for slot in 0..high {
-        let element = &elements[(slot * stride) as usize..][..stride as usize];
-        let salt = u16::from_le_bytes([element[0], element[1]]);
+    let bit = |slot: u32| {
         let word = u32::from_le_bytes(words[(slot >> 5) as usize * 4..][..4].try_into().expect("four bytes"));
-        if salt == 0 || word & (1 << (slot & 31)) == 0 {
-            parts.push((0, None));
-        } else {
-            parts.push((salt, Some(T::from_retail(element))));
+        word & (1 << (slot & 31)) != 0
+    };
+    let mut pool = match take {
+        Take::Whole => {
+            let mut elements = vec![0u8; (high * stride) as usize];
+            if high > 0 {
+                m.read_bytes(data, &mut elements)?;
+            }
+            let mut parts = Vec::with_capacity(high as usize);
+            for slot in 0..high {
+                let element = &elements[(slot * stride) as usize..][..stride as usize];
+                let salt = u16::from_le_bytes([element[0], element[1]]);
+                if salt == 0 || !bit(slot) {
+                    parts.push((0, None));
+                } else {
+                    parts.push((salt, Some(T::from_retail(element))));
+                }
+            }
+            Pool::from_parts(capacity, next_salt, scan, parts).map_err(corrupt)?
         }
-    }
-    let mut pool = Pool::from_parts(capacity, next_salt, scan, parts).map_err(corrupt)?;
+        Take::InPlace => {
+            // A slot is live when its bit is set and its salt is not 0, as the whole read has it;
+            // only a set bit's salt is read.
+            let mut salts = Vec::with_capacity(high as usize);
+            for slot in 0..high {
+                let salt = if bit(slot) { Off::<u16>::new(0).read(m, data.wrapping_add(slot * stride))? } else { 0 };
+                salts.push(salt);
+            }
+            let source = Arc::new(InPlace::<T> { array: array_name, data, _record: std::marker::PhantomData });
+            Pool::in_place(capacity, next_salt, scan, salts, source).map_err(corrupt)?
+        }
+    };
     // The header's valid byte: `data_make_valid` sets it, the map's disposal clears it.
     pool.set_valid(Off::<u8>::new(VALID).read(m, addr)? != 0);
     Ok(Some(pool))
@@ -162,7 +296,12 @@ fn scatter_pool<T: RecordImage + Record, M: MemMut + ?Sized>(m: &mut M, at: u32,
         let element = data.wrapping_add(slot * stride);
         let word_at = bitmap.wrapping_add((slot >> 5) * 4);
         let mut word = Off::<u32>::new(0).read(&*m, word_at)?;
-        match pool.handle_at(slot as u16).and_then(|h| pool.get(h).map(|r| (h, r))) {
+        let live = pool.handle_at(slot as u16);
+        if live.is_some_and(|h| pool.get_loaded(h).is_none()) {
+            // A live slot never loaded is the guest's record already.
+            continue;
+        }
+        match live.and_then(|h| pool.get_loaded(h).map(|r| (h, r))) {
             Some((h, record)) => {
                 let mut bytes = record.to_retail();
                 bytes[..2].copy_from_slice(&h.salt().to_le_bytes());
@@ -300,13 +439,28 @@ impl Ai {
         put_u32(m, at::SWARM_SPAWNERS, spawners)
     }
 
-    /// Reads every array and block the guest holds into the store, replacing what the Rust side
-    /// holds: the guest's writers are authoritative until a port owns them. A part the guest has
-    /// not made keeps its empty form.
+    /// Reads every array and block the guest holds into the store, every live record decoded:
+    /// the harnesses' import (`tests/differential/oracle.rs`), whose memory is gone after it. A
+    /// crossing in the game is [`Self::refresh`].
     pub fn import<M: Mem + ?Sized>(&mut self, m: &M) -> Result<(), ImportError> {
+        crossing(|| self.read_in(m, Take::Whole))
+    }
+
+    /// A crossing into the AI (docs/rewrites/sim-ai/ai-boundary.md, "Two copies, one state"):
+    /// each array's header, bitmap and live salts, and the blocks, replacing what the Rust side
+    /// holds (a crossing out scattered it). No record is read: a slot is read through the
+    /// process's [`GuestReader`] the first time a port touches it.
+    pub fn refresh<M: Mem + ?Sized>(&mut self, m: &M) -> Result<(), ImportError> {
+        crossing(|| self.read_in(m, Take::InPlace))
+    }
+
+    /// The guest's arrays and blocks into the store, replacing what it holds: the guest's
+    /// writers are authoritative until a port owns them. A part the guest has not made keeps its
+    /// empty form.
+    fn read_in<M: Mem + ?Sized>(&mut self, m: &M, take: Take) -> Result<(), ImportError> {
         macro_rules! pool {
             ($field:ident, $name:literal, $seed:expr, $at:expr) => {
-                self.$field = match import_pool(m, $name, $at)? {
+                self.$field = match import_pool(m, $name, $at, take)? {
                     Some(p) => p,
                     None => Pool::new(self.$field.capacity(), $seed),
                 };
@@ -361,12 +515,37 @@ impl Ai {
         let mut tables = vec![0u8; FLOCK_TABLE_BYTES];
         m.read_bytes(at::FLOCK_TABLES, &mut tables)?;
         self.flock_tables = tables_from(&tables);
+        self.limits_from_pools();
         Ok(())
+    }
+
+    /// The array counts of [`Ai::limits`] become the pools' capacities: after an import the
+    /// guest's arrays are the store's, whatever counts its allocators made.
+    fn limits_from_pools(&mut self) {
+        let l = &mut self.limits;
+        l.actors = self.actors.capacity();
+        l.props = self.props.capacity();
+        l.prop_refs = self.prop_refs.capacity();
+        l.tracks = self.tracks.capacity();
+        l.clumps = self.clumps.capacity();
+        l.joints = self.joints.capacity();
+        l.firing_sets = self.firing_sets.capacity();
+        l.squads = self.squads.capacity();
+        l.squad_groups = self.squad_groups.capacity();
+        l.swarms = self.swarms.capacity();
+        l.flocks = self.flocks.capacity();
+        l.command_scripts = self.command_scripts.capacity();
+        l.cs_records = self.cs_records.capacity();
+        l.vocalisations = self.vocalisations.capacity();
     }
 
     /// Writes what the Rust side changed into the guest: the dirty slots of each array with its
     /// header words, and every block and word the AI writes.
     pub fn scatter<M: MemMut + ?Sized>(&self, m: &mut M) -> Result<(), Fault> {
+        crossing(|| self.scatter_in(m))
+    }
+
+    fn scatter_in<M: MemMut + ?Sized>(&self, m: &mut M) -> Result<(), Fault> {
         scatter_pool(m, at::ACTORS, &self.actors)?;
         scatter_pool(m, at::PROPS, &self.props)?;
         scatter_pool(m, at::PROP_REFS, &self.prop_refs)?;
@@ -484,7 +663,7 @@ impl Ai {
             return Err(RestoreError::SectionVersion { kind: kind::AI, version });
         }
         let mut r = Reader::new(body);
-        let mut ai = Ai::with_squad_capacity(self.squads.capacity());
+        let mut ai = Ai::with_limits(self.limits);
         macro_rules! pool {
             ($($p:ident: $name:expr),*) => {$({
                 let n = r.u32()? as usize;
@@ -608,5 +787,88 @@ impl Store for AiStore {
     }
     fn handle(&self) -> Option<&dyn Any> {
         Some(&self.0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use guest_layout::FlatRam;
+
+    use super::*;
+
+    /// Guest memory with an `Ai` of three clumps (the middle one freed) laid out and scattered,
+    /// and the process's reader over it.
+    fn laid() -> Arc<Mutex<FlatRam>> {
+        let mut ai = Ai::new();
+        let mut handles = Vec::new();
+        for first in [7u32, 8, 9] {
+            let mut c = Clump::default();
+            c.set_first_actor(first);
+            handles.push(ai.clumps.alloc(c).expect("room"));
+        }
+        ai.clumps.free(handles[1]).expect("live");
+        let mut ram = FlatRam::new(0x0040_0000, 0x0040_0000);
+        let mut heap = 0x0060_0000;
+        ai.lay_out(&mut ram, &mut heap).expect("lay out");
+        ai.mark_all_dirty();
+        ai.scatter(&mut ram).expect("scatter");
+        let mem = Arc::new(Mutex::new(ram));
+        let read = Arc::clone(&mem);
+        set_reader(Arc::new(move |addr, buf| read.lock().unwrap().read_bytes(addr, buf)));
+        mem
+    }
+
+    #[test]
+    fn a_refresh_reads_no_record_and_holds_what_a_whole_import_does() {
+        let mem = laid();
+        let mut lazy = Ai::new();
+        lazy.refresh(&*mem.lock().unwrap()).expect("refresh");
+        assert_eq!((lazy.clumps.len(), lazy.clumps.high_water(), lazy.clumps.loaded_count()), (2, 3, 0));
+        let mut whole = Ai::new();
+        whole.import(&*mem.lock().unwrap()).expect("import");
+        assert_eq!(lazy.encode(), whole.encode());
+        assert_eq!(lazy.clumps.loaded_count(), 2, "the encode read each live clump");
+    }
+
+    #[test]
+    fn a_scatter_after_a_refresh_writes_the_touched_slot_alone() {
+        let mem = laid();
+        let mut ai = Ai::new();
+        ai.refresh(&*mem.lock().unwrap()).expect("refresh");
+        let last = ai.clumps.handle_at(2).expect("slot 2 is live");
+        ai.clumps.get_mut(last).expect("live").set_first_actor(42);
+        assert_eq!(ai.clumps.loaded_count(), 1);
+        ai.scatter(&mut *mem.lock().unwrap()).expect("scatter");
+        let mut back = Ai::new();
+        back.import(&*mem.lock().unwrap()).expect("import");
+        let firsts: Vec<u32> = back.clumps.iter().map(|(_, c)| c.first_actor()).collect();
+        assert_eq!(firsts, vec![7, 42]);
+    }
+
+    #[test]
+    fn a_crossing_over_entry_memory_keeps_no_handle_after_it() {
+        use guest_layout::entry::{Cx, Regs};
+        let _laid = laid();
+        let before = reader_slot().clone().expect("laid set a reader");
+        let owned = Arc::new(Mutex::new(guest_layout::testing::FakeGuest::new()));
+        let cx = Cx::new(Arc::clone(&owned), Regs::default());
+        assert!(cx.process_memory().is_none(), "a harness's memory is the entry's own");
+        {
+            let _reading = reading(&cx);
+            assert!(!Arc::ptr_eq(&before, reader_slot().as_ref().expect("the crossing's reader")));
+        }
+        drop(cx);
+        assert!(Arc::ptr_eq(&before, reader_slot().as_ref().expect("put back")), "the previous reader is back");
+        assert_eq!(Arc::strong_count(&owned), 1, "no reader keeps the entry's memory");
+    }
+
+    #[test]
+    #[should_panic(expected = "inside a crossing's memory closure")]
+    fn a_slot_first_touched_inside_a_crossing_panics_by_name() {
+        let mem = laid();
+        let mut ai = Ai::new();
+        ai.refresh(&*mem.lock().unwrap()).expect("refresh");
+        let h = ai.clumps.handle_at(0).expect("live");
+        crossing(|| ai.clumps.get(h).map(|c| c.first_actor()));
     }
 }

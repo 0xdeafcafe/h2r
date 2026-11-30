@@ -111,13 +111,13 @@ fn with_track(f: &mut Fixture) {
 fn bsp_fine(f: &mut Fixture) {
     use sim_ai::tags_l2::{BspSound, FineAudibility, Lane2Tags};
     let fine = FineAudibility { near: 2.0, far: 40.0, bits: vec![0b101], distance: vec![0, 0xff, 7] };
-    f.tags.l2 = Lane2Tags::default().with_bsp_sound(BspSound { clusters: 3, fine: Some(fine), coarse: Some(vec![0x00, 0x85, 0x03]) });
+    f.tags.l2 = Lane2Tags::default().with_bsp_sound(BspSound { clusters: 3, fine: Some(fine), coarse: Some(vec![0x00, 0x85, 0x03]), rows: Vec::new() });
 }
 
 /// As `bsp_fine`, with no audibility element.
 fn bsp_coarse(f: &mut Fixture) {
     use sim_ai::tags_l2::{BspSound, Lane2Tags};
-    f.tags.l2 = Lane2Tags::default().with_bsp_sound(BspSound { clusters: 3, fine: None, coarse: Some(vec![0x00, 0x85, 0x03]) });
+    f.tags.l2 = Lane2Tags::default().with_bsp_sound(BspSound { clusters: 3, fine: None, coarse: Some(vec![0x00, 0x85, 0x03]), rows: Vec::new() });
 }
 
 /// The handle of the first object a fresh fixture allocates.
@@ -209,6 +209,31 @@ fn with_script(f: &mut Fixture, set: fn(&mut [u8])) {
     f.ai.actors.get_mut(a).expect("live").set_command_script(0);
 }
 
+/// A view of `0x69c` bytes as words with one disc (radius 2) at the origin, the candidates not retired.
+fn view_disc() -> Vec<u32> {
+    let mut b = vec![0u8; 0x69c];
+    b[0x14] = 1;
+    b[0x70..0x74].copy_from_slice(&1u32.to_le_bytes());
+    b[0x74..0x78].copy_from_slice(&2.0f32.to_le_bytes());
+    b.chunks_exact(4).map(|c| u32::from_le_bytes(c.try_into().expect("four bytes"))).collect()
+}
+
+/// As `view_disc`, the disc's place far from the candidate.
+fn view_far_disc() -> Vec<u32> {
+    let mut w = view_disc();
+    w[0x78 / 4] = 100.0f32.to_bits();
+    w
+}
+
+/// One candidate of `0x78` bytes as words: live (`+0x4c`), its key none and its place (1, 0, 0).
+fn live_candidate() -> Vec<u32> {
+    let mut b = vec![0u8; 0x78];
+    b[0x4c] = 1;
+    b[4..8].copy_from_slice(&u32::MAX.to_le_bytes());
+    b[0xc..0x10].copy_from_slice(&1.0f32.to_le_bytes());
+    b.chunks_exact(4).map(|c| u32::from_le_bytes(c.try_into().expect("four bytes"))).collect()
+}
+
 pub fn cases() -> Vec<Case> {
     use Cmp::*;
     vec![
@@ -261,6 +286,10 @@ pub fn cases() -> Vec<Case> {
         sim_ai::case!(0x25da40, "no track", seed: with_ref, args: Args::none().with_reg(Reg::Eax, 0), compare: [Ret]),
         sim_ai::case!(0x25dac0, "reference with a track", seed: with_track, args: Args::none().with_stack(0, 0), compare: [Ret, Actors, PropRefs, Tracks]),
         sim_ai::case!(0x25dd20, "the low byte", seed: |_| {}, args: Args::none().with_stack(0, 0x1234), compare: [Ret]),
+        sim_ai::case!(0x25dd50, "no candidates", seed: lone, args: Args::none().with_stack(0, 0).with_stack(2, 0).with_mem(Slot::Stack(1), &[0; 0x69c / 4]).with_mem(Slot::Stack(3), &[0; 30]), compare: [Mem]),
+        sim_ai::case!(0x25dd50, "a dead candidate is left alone", seed: lone, args: Args::none().with_stack(0, 0).with_stack(2, 1).with_mem(Slot::Stack(1), &[0; 0x69c / 4]).with_mem(Slot::Stack(3), &[0; 30]), compare: [Mem]),
+        sim_ai::case!(0x25dd50, "a live candidate and a disc", seed: lone, args: Args::none().with_stack(0, 0).with_stack(2, 1).with_mem(Slot::Stack(1), &view_disc()).with_mem(Slot::Stack(3), &live_candidate()), compare: [Mem]),
+        sim_ai::case!(0x25dd50, "a live candidate outside every disc", seed: lone, args: Args::none().with_stack(0, 0).with_stack(2, 1).with_mem(Slot::Stack(1), &view_far_disc()).with_mem(Slot::Stack(3), &live_candidate()), compare: [Mem]),
         sim_ai::case!(0x25dd30, "equal keys", seed: |_| {}, args: Args::none().with_stack(0, 7).with_stack(1, 7), compare: [Ret]),
         sim_ai::case!(0x249c20, "the same cluster", seed: bsp_fine, args: Args::none().with_reg(Reg::Eax, 1).with_reg(Reg::Ecx, 1).with_reg(Reg::Edx, 0), compare: [Ret]),
         sim_ai::case!(0x249c20, "a deafened pair", seed: bsp_fine, args: Args::none().with_reg(Reg::Eax, 2).with_reg(Reg::Ecx, 0).with_reg(Reg::Edx, 0), compare: [Ret]),

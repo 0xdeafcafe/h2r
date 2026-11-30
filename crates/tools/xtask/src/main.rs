@@ -328,7 +328,13 @@ fn doc_command(ws: &Workspace, packages: &BTreeSet<String>) -> Command {
 /// extra environment). Each runs when its package is being tested.
 const DISC_STEPS: &[(&str, &str, &[&str], &[(&str, &str)])] = &[
     ("lift oracle", "lift", &["test", "--locked", "-p", "lift", "--features", "oracle-fixtures", "--test", "oracle"], &[]),
-    ("engine differentials", "engine", &["test", "--locked", "-p", "engine", "--features", "differential"], &[]),
+    // It runs the engine's unit tests too, and those expect a named gap to panic, as under nextest.
+    (
+        "engine differentials",
+        "engine",
+        &["test", "--locked", "-p", "engine", "--features", "differential"],
+        &[("H2_GAPS", "panic")],
+    ),
     (
         "native-render differentials",
         "native-render",

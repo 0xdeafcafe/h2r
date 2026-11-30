@@ -31,7 +31,8 @@ pub(super) fn run(
     let Some(transfer) = transfer? else {
         let mem = ctx.memory();
         let stack = super::stack_words(|at| mem.u32(at).ok(), cpu.esp);
-        super::segment_declined(name, cpu, pc, stack);
+        let end = manager::bodies().find(|b| b.entry == entry).map(|b| b.end);
+        return super::segment_declined(name, cpu, &mem, pc, entry, end, stack);
     };
     arm::answered(pc);
     Ok(transfer)

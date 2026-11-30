@@ -17,7 +17,7 @@ Measured at: `5348c1698`, on the clang tier's C shards built 2026-11-28 ([the ce
  lane 5 squads, scripts       █████████████                61 KB  236 fn   85 HaloScript entries
 ```
 
-Slice A of [lifted-to-rust-map.md](../sim-bridge/lifted-to-rust-map.md) as six lanes that
+[ai-boundary.md](ai-boundary.md) sets which of these lanes are ported and which stay retail. Slice A of [lifted-to-rust-map.md](../sim-bridge/lifted-to-rust-map.md) as six lanes that
 write at once and wait for nobody. `sim-ai` owns store kind 8, `Ai`, and row
 3 of the schedule. The one rule: a call that leaves a lane's own function
 list is written against a name the coordinator binds, so no lane needs
@@ -107,7 +107,8 @@ rows lie in AI windows and are already Rust: row 4, the recorded animation
 
 `Ai` is one `Pool` per retail datum array plus the fixed blocks, in retail's
 slot order with retail's salts. Sizes and counts are the arguments of the
-allocator calls (**E**, `h2 disasm` at the store address). The datum
+allocator calls (**E**, `h2 disasm` at the store address); the counts are
+fields of `sim_ai::Limits`, which the store is built with ("Fixed counts"). The datum
 array primitive `16b5f0` takes the element size in `edx` and the count in
 `ebx` (`16b650` stores them at the array's `+0x24` and `+0x20`); a block
 from `163ba0` is one fixed size at `[esp+0x10]`.
@@ -437,8 +438,11 @@ Ported as typed internals with no hook of their own: the tangent geometry (`2c0c
 `2c2910`), the open list (`2c3550` `2c35c0` `2c3cc0`), the search block (`2c3680` `2c3900` `2c39f0` `2c3d40` `2c4030`,
 `path/block.rs`: `Search::{add_node, start, expand, step, run}`) and the route search `2c41b0` (`path/route.rs`:
 `plan`). Retail's 64s (nodes, open list, discs, the four waypoints out) are `Limits` and `RouteLimits` values, and
-the calls that leave the island (`26ccb0` `26c590` `2104b0` `210690` `2c0d60` `2c1fb0`) are the `Cut` and `RouteCut`
-traits the region's entry binds to `x::` wrappers.
+the calls that leave the island (`26ccb0` `26c590` `2104b0` `210690`) are the `Cut` and `RouteCut`
+traits the region's entry binds to `x::` wrappers. The discs round a way (`2c0d60` `RouteCut::build_discs`, with the
+marker collectors `26f930` `26fbf0` `26fe20` and the tests `26f8f0`, `b9ce0`, `b8bd0` and `142570` it uses) are
+`path/obstacles.rs`, a walk over a `Scene` that `Region` implements: guest reads where the data lies, and `x::obj`
+for `bb050`, `ba160`, `b9dd0` and `b8d30`; `2c1fb0` is `discs::refine`.
 
 The smoothing is `path/smooth.rs`: `smooth` (`2c2060`: the route's
 segments to at most four waypoints, by sweeps from the far end of each run of -1 segments and, when a link of the
@@ -447,8 +451,12 @@ to try first, by turning angles or by path length) and `find_corner` (`2c3030`: 
 round, by walking links, hints and the ring of links at a vertex). They read the graph through `path/net.rs` (`Net`, a
 borrowed view of the pathfinding element) and leave the island through `Gate` (`1fa6b0`) and `SmoothCut` (`322bd8`
 `2104b0`, `26ccb0` with its found flag, `26c4e0`); the 4 waypoints, the 20 units of reach and the 50 links around a
-vertex are `SmoothLimits`. Not ported yet: the head `270930` `270d90` `26f3f0` `270400`; the one `replaces_guest`
-entry is `270930`, installed when they are.
+vertex are `SmoothLimits`. The head is `path/head.rs`: `270930` (`f270930`), `270d90`, `26f3f0` and `270400`, which only `270930`
+reaches. `path/region.rs` binds `Gate`, `Cut`, `RouteCut` and `SmoothCut` to the `x::path` wrappers
+(`1fa6b0`, `26ccb0`, `26c590`, `26c4e0`, `2104b0`, `210690`, `272700`, `270240`, `26d100`;
+`322bd8` is `fp::acos`) and reads the pathfinding element, path state and actor from guest memory. The one
+`replaces_guest` entry is `270930` (`AI_PATH_REQUEST`); the other three leave the lift with it. The request's
+cache (`state+0x50`) is a named gap.
 
 ### Lane 4: aim, fire, dialogue
 
@@ -549,13 +557,54 @@ Report in 12 lines: behaviours ported by index, gaps by name, questions.
 - The lane windows are the port's unit, not ownership forever: after G4 a function lives where its data does.
 - AI entries and kernels are `async` behind host traits, as the sim-objects ports are, so any of them can reach a `Callouts::call` seam.
 - `AiHooks` are handed the tables they read (as `UnitHost` is) and never lock a store themselves; a hook re-entering a held `Arc<Mutex>` is a bug.
-- An entry is marked `replaces_guest` when no `gap!` remains under it. The Halo 1 raw hooks on `1a7cc0` and `1e4390` stay raw until those functions are ported. `265d30` (`AI_TARGET_SCORE`) is ported (`targeting::f265d30`, with `265050`, `265290`, `2651e0`, `265550`, `264940` and `265c30`; `28fb50` in `swarms`, `25d810` in `perception`); its entry is `replaces_guest`, and the Halo 1 `after` hook on that point runs over the port's result. The perception chain is ported for `264330` (`targeting`), `25d020`, `25c230`, `25c3a0`, `25bcb0`, `25bcf0`, `25ae40` and `25d420` (`perception`); `25b6b0`, `25b120`, `25b440`, `25a380`, `25b9f0`, `25c9d0` and `25cb60` are ported in `perception` (their `x::ai` wrappers run the Rust bodies), as are `1e4500` (`actors`) and the clump maintenance `268510` (`clumps`), and `26c180` (`perception`, with `26be90`). `268510` still calls `268700`, `268840`, `269870`, `26a210` and `26b290` as guest callouts, and the perception ports call `263810`, `26bfa0`, `26c2d0`, `26d0e0`, `1f4460` and `210850` the same way; the entries above them stay off `replaces_guest` until those are ported. The Halo 1 `after` hook on `265d30` runs over guest callers and over the entry; a Rust caller goes through `targeting::f265d30_scored`, which asks the host for the same hooks (`Host::target_score_after`, set for the guest by `sim_bridge::sim_ai_host::TARGET_SCORE_AFTER`, which `h1_ai_control` fills with the preference bonus). The differential oracle writes a case's `Fixture::tags` into the guest's memory with `AiTags::write_guest` (`sim-ai/src/tags/write.rs`), the inverse of `AiTags::load`: a tag's datum salt is kept when a fixture or the load gave it, and a slot's group is taken from the views that name it. `15e020` takes the reference word whole (its salt in the high half) at the `265d30` bonus site.
+- An entry is marked `replaces_guest` when no `gap!` remains under it. The Halo 1 raw hooks on `1a7cc0` and `1e4390` stay raw until those functions are ported. `265d30` (`AI_TARGET_SCORE`) is ported (`targeting::f265d30`, with `265050`, `265290`, `2651e0`, `265550`, `264940` and `265c30`; `28fb50` in `swarms`, `25d810` in `perception`); its entry is `replaces_guest`, and the Halo 1 `after` hook on that point runs over the port's result. The perception chain is ported for `264330` (`targeting`), `25d020`, `25c230`, `25c3a0`, `25bcb0`, `25bcf0`, `25ae40` and `25d420` (`perception`); `25b6b0`, `25b120`, `25b440`, `25a380`, `25b9f0`, `25c9d0` and `25cb60` are ported in `perception` (their `x::ai` wrappers run the Rust bodies), as are `1e4500` (`actors`) and the clump maintenance `268510` (`clumps`), and `26c180` (`perception`, with `26be90`). The clump queries `26b660` to `26bfa0` (less `26b7a0`, `26b230` and `26be90`, ported in `perception`) are ported in `clumps::queries`, with `20f040` as `x::game::f20f040`; the `x::ai` wrappers of `26ba40`, `26ba60`, `26bf10` and `26bfa0` run those ports, and `26bfa0` still calls `dfdb0`, `f1070`, `26d100` and `210420` as guest callouts. `268510` still calls `268700`, `268840`, `269870`, `26a210` and `26b290` as guest callouts, and the perception ports call `263810`, `26bfa0`, `26c2d0`, `26d0e0`, `1f4460` and `210850` the same way; the entries above them stay off `replaces_guest` until those are ported. The Halo 1 `after` hook on `265d30` runs over guest callers and over the entry; a Rust caller goes through `targeting::f265d30_scored`, which asks the host for the same hooks (`Host::target_score_after`, set for the guest by `sim_bridge::sim_ai_host::TARGET_SCORE_AFTER`, which `h1_ai_control` fills with the preference bonus). The differential oracle writes a case's `Fixture::tags` into the guest's memory with `AiTags::write_guest` (`sim-ai/src/tags/write.rs`), the inverse of `AiTags::load`: a tag's datum salt is kept when a fixture or the load gave it, and a slot's group is taken from the views that name it. `15e020` takes the reference word whole (its salt in the high half) at the `265d30` bonus site.
 - `sim_ai::ENTRIES` is data (`Sig` rows); `sim-bridge/src/sim_ai_entries.rs` installs each as an `implement_async` hook that builds the `AiCx` of one call (the AI imported from the guest, the objects, the players, the tags, the stream, a `GuestHost`) and writes the stores back after. Not installed: `1c83c0`, which the AI row owns, `1c79e0` (the new map: the Firefight gate hooks inside it, `guest_layout::points::ai_gates`) and `25c170`, whose Rust body makes Rust arrays only while lifted readers of the guest's prop arrays remain. A new entry needs a `points::AI_*` point (the hook panics by name without one). Every other entry is installed with its point (`AI_PLAYER_NOTICE` `1ca2d0`, `AI_PLAYER_NOTICE_ACTOR` `1ca630`, `AI_ACTOR_RESET` `1e1500`, `AI_ACTOR_CLEAR_REFS` `1e23c0`, `AI_ACTOR_DAMAGE_NOTE` `1e2570`, `AI_CHARACTER_FLAGS` `1e4990`, `AI_PROP_REF_TAKE` `25c570`, `AI_PROP_REFS_SWEEP` `25db60`, `AI_SWARM_OBJECT_DROP` `28fc50`, `AI_SWARM_OBJECTS_CLEAR` `28fdf0`), each `replaces_guest` (the map lifecycle's `AI_MAP_DISPOSE` `1c7b20`, `AI_RECORDED_NEW_MAP` `1fb330` and `AI_RECORDED_DISPOSE_MAP` `1fb350` are installed without it, as `sim_ai::lifecycle`) with differential cases. The perception-kind table's out-of-range rows (`actors::position_record`, `f1e2570`) stay named `gap!`s that log and carry on.
-- The AI row (`engine/src/ai_update/row.rs`) imports the AI at `enter`, runs the six systems over the `Ai` in the shared `sim_ai::guest::AI` handle and scatters at `leave`; its callees are `ai_update::callees::TABLE` (generated: the 131 behaviour callbacks of the descriptor table and the groups the update reaches). Each AI callout scatters the dirty AI, objects and stream, calls the guest and imports them again, so a callout costs a whole-array import; a per-array dirty import is the cost cut for a later pass.
+- The AI row (`engine/src/ai_update/row.rs`) refreshes the AI at `enter`, runs the six systems over the `Ai` in the shared `sim_ai::guest::AI` handle and scatters at `leave`; its callees are `ai_update::callees::TABLE` (generated: the 131 behaviour callbacks of the descriptor table and the groups the update reaches). Each AI callout scatters the dirty AI, objects and stream, calls the guest and refreshes them again; the AI's records stay in the guest and load on first touch ([ai-boundary.md](ai-boundary.md), "Two copies, one state").
 - The `Players` and `Game` stores are read, not written, by the callees in the set; a callee that writes them leaves them stale until a later row imports them.
 - Tests: `sim-ai/tests/differential/oracle.rs` runs each case against the lifted function (the guest's arrays laid out by `Ai::lay_out` above the image, callees answered by the lifted image). The object table is laid out the way the sim-objects differentials lay it (`lay_objects`: the array header behind `global::OBJECTS`, the headers, the bitmap, a body address for each seeded body, scattered with `ObjectTable::scatter`); the oracle's table and every callout's result are read back with `ObjectTable::import`, and `Cmp::Objects` compares the two tables' canonical bytes. The object memory pool (`[4de2ec]`) is laid out empty (`OBJECT_POOL_BYTES`, header with the region behind it, gap filling on), so a callee that allocates an object body (`18e2b0`) runs and its blocks come back with `ObjectTable::import`. A case whose function has no `Entry` is skipped (counted); it needs `H2_XBE`.
 - Each actor block is its own `record!` file (`storage = bytes`, `salt_bytes = 2`, as `sim-effects/src/table.rs`), so lanes never share one actor file.
 - Ports take code addresses as values where retail passes them (`259430`, `259d90`, `258cf0` into `258b60`).
+
+### Fixed counts
+
+`sim_ai::Limits` (`sim-ai/src/limits.rs`) holds every count retail writes as
+an immediate; `Limits::RETAIL` is retail's and is what the differentials
+prove. `Ai::with_limits` builds the store from it, and the ported
+allocators `1c7790`, `1dfae0`, `25c170` and `28d930` size their pools from
+`Ai::limits`. The retail allocators `200930` and `257d00` are hooked in their
+`x::ai` wrappers (`limits::after_retail_allocation`): the guest's arrays
+become the store's, the limit takes the guest's count, and a guest array
+shorter than its limit is a named gap. An import sets the array limits to
+the guest's counts (`campaign_squad_pool`'s reservation included).
+
+A count raised past retail is safe only where no retail function repeats it.
+These do (**E**: `h2 graph touches <global>`, then `h2 disasm` of each
+toucher for the count, its `count - 1` mask and `count x element`; contexts
+read by hand):
+
+| Count | Retail | Allocated at | Repeated by | Owner |
+|---|---:|---|---|---|
+| `actors` | 256 | `1dfb09` | none in the 783 touchers | |
+| `tidy_items` | 256 | | `1c875c`, `1c8816` (`cmp dx, 0x100`) | ported (`top::f1c8700`) |
+| `props`, `prop_refs`, `tracks` | 256, 1024, 100 | `25c198`, `25c1d1`, `25c20a` | none | |
+| `clumps` | 20 | `1c786f` | `269bcb`: `cmp word [esp+0x14], 0x14`, a count of clumps in `269870` (**S**) | lane 16 |
+| `joints`, `firing_sets` | 20, 15 | `1c78a8`, `1c78ea` | none | |
+| `squads`, `squad_groups` | 335, 100 | `200974`, `2009ad` (retail, hooked) | none | |
+| `swarms` | 32 | `28d959` | none (the `and 0x1f` hits are bitmap words) | |
+| `swarm_spawners` | 5 | `28d9aa`, block `0x190` at `28d994` | `28e27f` (loop of 5 in `28e200`), `290272` (`cmp ax, 5` in `290250`), `290ba2` (loop of 5 in `290b90`), `2902b9` (a `0x190`-byte local copy of the block in `2902b0`) | swarms: 23 written functions, no lane |
+| `flocks` | 10 | `1c796e` | none | |
+| `command_scripts` | 40 | `257d28` (retail, hooked) | none | |
+| `cs_records` | 10 | `257d61` (retail, hooked) | `258128`: `min(n, 10)` of a scenario count in `2580c0` (**S**: may be a participant bound, not the array's) | lane 5 |
+| `vocalisations` | 15 | `20b992` | none | |
+| `pair_timers` | 8 | | `1df70b` (`cmp bp, 8`) | ported (`pair_timers::f1df6c0`); `sim_game::timers::MAX_TIMERS` is the guest table's size |
+| player slots | 2 | `1c77f9` (block `0x38`) | ported: `1c7fa0`, `1c7fe0`, `1c8010`, `1c80f0`, `1c8150`, `1c8180`, `1c81c0`, `1c8390`; retail: `1b8e7a` (`1b8d80`), `1bbcf8` (`1bbcc0`), `26692d` and `266b8b` (`266640`) | not in `Limits`: `records::PLAYER_SLOTS` until the retail four are ported |
+| teams | 16 | | `pair_timers::SIDE` (the 16 x 16 matrices) | `rules::Limits` holds the team count |
+
+Not counts (checked): the `0xff` and `-1` bytes among the actor touchers,
+`0x14` stack adjustments, `1b404a` (`rep stosd` of `0x14` words, a clump-sized
+local), `1b87b5` (`100` into a local of `1b85a0`, **S**), `20fc50` (`cmp si,
+0xf`, a kind). The scan finds only functions that load the array's global; a
+count repeated in a function that is handed a pointer is not found.
 
 ### Risks
 
@@ -604,6 +653,7 @@ Report in 12 lines: behaviours ported by index, gaps by name, questions.
 
 ## Related
 
+- [ai-boundary.md](ai-boundary.md): where the port ends: the subsystems by side, three boundaries, the recommended one and its lanes.
 - [lifted-to-rust-map.md](../sim-bridge/lifted-to-rust-map.md): the AI rows and "The order" this page implements.
 - [sim-world-design.md](../sim-world/sim-world-design.md): the stores, `record!`, the seams and the seam ledger.
 - [sim-rewrite.md](../sim-rewrite.md): the float rules, the verification ladder and the built six systems.

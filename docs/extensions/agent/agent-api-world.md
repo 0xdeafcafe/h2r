@@ -226,6 +226,10 @@ A game method, read only, no claim (`agent::raw::install`; reader
 `crates/live/live-telemetry/src/raw.rs`). It exists to look for state a forced
 crouch leaves behind ([superbounce.md](../../live/superbounce/superbounce.md)).
 
+`id` is a `world.query` id or a bare object handle (`0xe54d02cd`, as
+`sim.objects` and the log name one), which also reaches objects
+`world.query` does not list, such as a cinematic's actors
+(`raw.rs::handle`).
 `world.raw {id, parts?, len?}` returns `id`, `datum` and `parts`, each
 `{part, base, hex}` or `{part, missing}` (why: an unset pointer, a fault).
 Each part is found through the one before it ([havok-runtime.md](../../rewrites/sim-havok/havok-runtime.md)):

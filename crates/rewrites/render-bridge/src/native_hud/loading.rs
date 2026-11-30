@@ -6,6 +6,7 @@
 
 mod bitmap_draw;
 mod composite;
+pub mod host;
 pub mod screen;
 
 use bitmap_draw::{bands, ring_item, sprite};
@@ -491,6 +492,44 @@ pub fn note_loop() {
     bump(1);
 }
 
+/// The movie wrapper's words at a loading frame, for the one-shot
+/// `loading: first frame` line: the intro-pending byte `0x547f28` (set at
+/// boot, cleared by the boot intro `0x12bf90` or the loading loop
+/// `0x163890` when it starts the movie), the wrapper-initialised byte
+/// `0x4e9188` (the movie start `0x156090` refuses while it is clear), the
+/// handle `0x4e9194` (non-zero once our player opened a movie) and the
+/// start flags `0x4e9190`. `which` names the view that ran.
+pub fn first_frame_line(mem: &dyn GuestMemory, which: &str) -> String {
+    let pending = mem.u8(INTRO_PENDING).ok();
+    let active = mem.u8(MOVIE_WRAPPER).ok();
+    let handle = mem.u32(MOVIE_HANDLE).ok();
+    let flags = mem.u32(MOVIE_FLAGS).ok();
+    let live = handle.is_some_and(|h| h != 0) && active.is_some_and(|a| a != 0);
+    let verdict = match (live, active, pending) {
+        (true, _, _) => "intro movie live in our player: the loading frames draw it",
+        (_, Some(0), _) => "movie wrapper not initialised: every movie start is refused",
+        (_, _, Some(0)) => "no intro pending and no movie: the boot intro did not start one",
+        _ => "intro pending, no movie yet: the loading loop starts it",
+    };
+    format!(
+        "loading: first frame ({which}): intro_pending={pending:?} wrapper_init={active:?} \
+         movie_handle={handle:#x?} movie_flags={flags:#x?} movie_live={live}: {verdict}"
+    )
+}
+
+/// Say [`first_frame_line`] once, at the first loading frame of either view.
+pub fn say_first_frame(mem: &dyn GuestMemory, which: &str) {
+    if !FIRST_SAID.swap(true, Ordering::Relaxed) {
+        eprintln!("{}", first_frame_line(mem, which));
+    }
+}
+
+const INTRO_PENDING: u32 = 0x0054_7f28;
+const MOVIE_WRAPPER: u32 = 0x004e_9188;
+const MOVIE_FLAGS: u32 = 0x004e_9190;
+const MOVIE_HANDLE: u32 = 0x004e_9194;
+static FIRST_SAID: AtomicBool = AtomicBool::new(false);
+
 /// Every loading counter, zero or not.
 pub fn counters() -> impl Iterator<Item = (String, u64)> {
     NAMES.iter().zip(&COUNTS).map(|(k, v)| ((*k).to_owned(), v.load(Ordering::Relaxed)))
@@ -541,6 +580,7 @@ fn art(mem: &dyn GuestMemory, handle: u32) -> Result<Option<Art>, MemFault> {
 /// The end of the screen (`0x00029008`..`0x00029060`): the state words
 /// zeroed, the screen no longer loading.
 pub fn finish(mem: &mut dyn GuestMemory) -> Result<(), MemFault> {
+    host::forget();
     for at in STATE_WORDS {
         mem.set_u32(at, 0)?;
     }
@@ -603,7 +643,10 @@ fn draw_art(mem: &mut dyn GuestMemory, screen: u32, rect: Option<[f32; 4]>) -> R
     // also preserves a sweep across a snapshot restore or a render handoff.
     let mut timers = Timers { smooth: mem.f32(SMOOTH)?, sweep: mem.f32(SWEEP_START)? };
     let i = inputs(mem)?;
-    let fade = timers.fade_in(progress(&i), mem.f32(SMOOTH - 4)?);
+    let share = progress(&i);
+    // The host's progress reads the share (display only, `crate::load_progress`).
+    crate::load_progress::guest_share(share);
+    let fade = timers.fade_in(share, mem.f32(SMOOTH - 4)?);
     timers.start_sweep(fade, i.now);
     mem.set_f32(SMOOTH, timers.smooth)?;
     mem.set_f32(SWEEP_START, timers.sweep)?;
@@ -633,6 +676,20 @@ fn draw_art(mem: &mut dyn GuestMemory, screen: u32, rect: Option<[f32; 4]>) -> R
         note(Ui::LoadingSkippedEmpty);
         return Ok(());
     };
+    // What the host redraws the screen from while the guest is away.
+    host::keep(host::Kept {
+        bitmaps: bitmaps.clone(),
+        tint: rgb,
+        rect,
+        timers,
+        offset: mem.f32(SMOOTH - 4)?,
+        fade,
+        start: i.start,
+        clock: i.now,
+        share,
+        step: host::STEP_DEFAULT,
+        at: timeline::host_clock::Instant::now(),
+    });
     let plan = screen::draw(package, &frame, &bitmaps, first_frame, rect);
     match plan {
         Ok(list) if !list.is_empty() => {

@@ -1,47 +1,16 @@
 //! The AI store, kind 8 (docs/rewrites/sim-ai/ai-port-plan.md, "The store"): one
 //! `Pool` per retail datum array and the fixed blocks, in retail's slot
-//! order with retail's salts. Sizes and slot counts are the arguments of the
-//! allocator calls (`1c7790`, `1dfae0`, `28d930`, `25c170`, `200930`,
-//! `257d00`, `20b930`, `1fb2f0`); the name seeds are the first two bytes of
-//! each array's name string, as `data_initialize` ORs them with `0x8000`.
+//! order with retail's salts. Slot counts are the store's [`Limits`]
+//! ([`Limits::RETAIL`] holds the arguments of the allocator calls `1c7790`,
+//! `1dfae0`, `28d930`, `25c170`, `200930`, `257d00`, `20b930`); the name seeds
+//! are the first two bytes of each array's name string, as `data_initialize`
+//! ORs them with `0x8000`.
 
 use sim_world::Pool;
 
 use crate::entry::Port;
+use crate::limits::Limits;
 use crate::records::*;
-
-/// Slots of the actor array (`1dfb09`: `ebx = 0x100`).
-pub const ACTOR_CAPACITY: u32 = 256;
-/// Slots of the prop array (`25c198`).
-pub const PROP_CAPACITY: u32 = 256;
-/// Slots of the prop reference array (`25c1d1`).
-pub const PROP_REF_CAPACITY: u32 = 1024;
-/// Slots of the track array (`25c20a`).
-pub const TRACK_CAPACITY: u32 = 100;
-/// Slots of the clump array (`1c786f`: `ebx`; the element is `0x50`).
-pub const CLUMP_CAPACITY: u32 = 20;
-/// Slots of the joint array (`1c78a8`: `ebx`; the element is `0xbc`).
-pub const JOINT_CAPACITY: u32 = 20;
-/// Slots of the firing set array (`1c78ea`).
-pub const FIRING_SET_CAPACITY: u32 = 15;
-/// Slots of the squad array in retail (`200974`); `campaign_squad_pool` raises it.
-pub const SQUAD_CAPACITY: u32 = 335;
-/// Slots of the squad group array (`2009ad`).
-pub const SQUAD_GROUP_CAPACITY: u32 = 100;
-/// Slots of the swarm array (`28d959`).
-pub const SWARM_CAPACITY: u32 = 32;
-/// Spawners in the swarm spawner block (`28d9aa`).
-pub const SWARM_SPAWNERS: usize = 5;
-/// Slots of the flock array (`1c796e`).
-pub const FLOCK_CAPACITY: u32 = 10;
-/// Slots of the command script array (`257d28`).
-pub const COMMAND_SCRIPT_CAPACITY: u32 = 40;
-/// Slots of the command-script record array (`257d61`).
-pub const CS_RECORD_CAPACITY: u32 = 10;
-/// Slots of the vocalisation array (`20b992`).
-pub const VOCALISATION_CAPACITY: u32 = 15;
-/// Slots of the recorded-animation array (`1fb318`).
-pub const RECORDED_CAPACITY: u32 = 1;
 
 /// Name seeds: the array name's bytes 0 and 1, little-endian.
 pub mod name {
@@ -71,8 +40,13 @@ pub mod name {
     pub const RECORDED: u16 = 0x7265;
 }
 
+/// Slots of the recorded-animation array (`1fb318`): the one playback `sim_players::screen::Playbacks` fills.
+pub const RECORDED_CAPACITY: u32 = 1;
+
 /// Store kind 8: every record and block the AI owns.
 pub struct Ai {
+    /// The counts the store is built with; the allocators read them.
+    pub limits: Limits,
     /// `[0x4f55d0]`.
     pub globals: AiGlobals,
     /// `[0x4f55cc]`.
@@ -98,7 +72,7 @@ pub struct Ai {
     /// `[0x5044c8]`.
     pub swarms: Pool<Swarm>,
     /// `[0x5044c4]`.
-    pub swarm_spawners: [SwarmSpawner; SWARM_SPAWNERS],
+    pub swarm_spawners: Vec<SwarmSpawner>,
     /// `[0x51ecb4]`.
     pub flocks: Pool<Flock>,
     /// `[0x502408]`.
@@ -135,37 +109,40 @@ pub struct Ai {
     pub word_4f5768: i16,
     /// `0x5044d8` to `0x5047f4`: the flock direction tables `292130` fills in at init.
     pub flock_tables: crate::flocks::FlockTables,
+    /// `0x4f55b4` to `0x4f55cc` and `[0x51e9b0]`, `[0x51e9b4]`: the scratch buffers the path search borrows
+    /// (`1caae0`, `1cab80`).
+    pub scratch: crate::top_tail::ScratchPool,
 }
 
 impl Ai {
-    /// The store as the allocators leave it before the init calls: every
-    /// array empty, every block zero, the squad array at retail's capacity.
+    /// The store as the allocators leave it before the init calls, at retail's counts: every
+    /// array empty, every block zero.
     pub fn new() -> Self {
-        Self::with_squad_capacity(SQUAD_CAPACITY)
+        Self::with_limits(Limits::RETAIL)
     }
 
-    /// As [`Ai::new`], with the squad array `squads` slots long
-    /// (`engine/src/campaign_squad_pool.rs` raises retail's).
-    pub fn with_squad_capacity(squads: u32) -> Self {
+    /// As [`Ai::new`], each array and the spawner block `limits` long.
+    pub fn with_limits(limits: Limits) -> Self {
         Self {
+            limits,
             globals: AiGlobals::default(),
             player_slots: PlayerSlots::default(),
-            actors: Pool::new(ACTOR_CAPACITY, name::ACTOR),
-            props: Pool::new(PROP_CAPACITY, name::PROP),
-            prop_refs: Pool::new(PROP_REF_CAPACITY, name::PROP),
-            tracks: Pool::new(TRACK_CAPACITY, name::TRACK),
-            clumps: Pool::new(CLUMP_CAPACITY, name::CLUMP),
-            joints: Pool::new(JOINT_CAPACITY, name::JOINT),
-            firing_sets: Pool::new(FIRING_SET_CAPACITY, name::FIRING_SET),
-            squads: Pool::new(squads, name::SQUAD),
-            squad_groups: Pool::new(SQUAD_GROUP_CAPACITY, name::SQUAD),
-            swarms: Pool::new(SWARM_CAPACITY, name::SWARM),
-            swarm_spawners: std::array::from_fn(|_| SwarmSpawner::default()),
-            flocks: Pool::new(FLOCK_CAPACITY, name::FLOCK),
-            command_scripts: Pool::new(COMMAND_SCRIPT_CAPACITY, name::COMMAND_SCRIPT),
-            cs_records: Pool::new(CS_RECORD_CAPACITY, name::JOINT),
+            actors: Pool::new(limits.actors, name::ACTOR),
+            props: Pool::new(limits.props, name::PROP),
+            prop_refs: Pool::new(limits.prop_refs, name::PROP),
+            tracks: Pool::new(limits.tracks, name::TRACK),
+            clumps: Pool::new(limits.clumps, name::CLUMP),
+            joints: Pool::new(limits.joints, name::JOINT),
+            firing_sets: Pool::new(limits.firing_sets, name::FIRING_SET),
+            squads: Pool::new(limits.squads, name::SQUAD),
+            squad_groups: Pool::new(limits.squad_groups, name::SQUAD),
+            swarms: Pool::new(limits.swarms, name::SWARM),
+            swarm_spawners: (0..limits.swarm_spawners).map(|_| SwarmSpawner::default()).collect(),
+            flocks: Pool::new(limits.flocks, name::FLOCK),
+            command_scripts: Pool::new(limits.command_scripts, name::COMMAND_SCRIPT),
+            cs_records: Pool::new(limits.cs_records, name::JOINT),
             cs_context: CsContext::default(),
-            vocalisations: Pool::new(VOCALISATION_CAPACITY, name::VOCALISATION),
+            vocalisations: Pool::new(limits.vocalisations, name::VOCALISATION),
             dialogue: DialogueGlobals::default(),
             path_refs: PathRefs::default(),
             sight_cache: SightCache::default(),
@@ -179,6 +156,7 @@ impl Ai {
             current_actor: u32::MAX,
             word_4f5768: 0,
             flock_tables: Default::default(),
+            scratch: Default::default(),
         }
     }
 }
@@ -202,10 +180,10 @@ pub const ENTRIES: &[crate::entry::Entry] = &[];
 /// `1c7790`: the AI's allocation for a map: every array and block of the store is made (the
 /// arrays empty, the blocks zero), then the init calls of each group. The retail allocator's
 /// memory is the store's own here, so the array makers (`16b5f0` and the block allocations) are
-/// the pools `Ai::new` builds, and what is left of each call is its init.
+/// the pools `Ai::with_limits` builds at the store's [`Limits`], and what is left of each call is
+/// its init.
 pub async fn f1c7790(cx: &mut crate::cx::AiCx<'_>) {
-    let squads = cx.ai.squads.capacity();
-    *cx.ai = Ai::with_squad_capacity(squads);
+    *cx.ai = Ai::with_limits(cx.ai.limits);
     f1c7fa0(cx);
     f1dfae0(cx);
     crate::swarms::f28d930(cx);
@@ -233,7 +211,7 @@ pub fn f1c7fa0(cx: &mut crate::cx::AiCx) {
 
 /// `1dfae0`: the actor array, the path references block and the sight cache are made.
 pub fn f1dfae0(cx: &mut crate::cx::AiCx) {
-    cx.ai.actors = Pool::new(ACTOR_CAPACITY, name::ACTOR);
+    cx.ai.actors = Pool::new(cx.ai.limits.actors, name::ACTOR);
     cx.ai.path_refs = PathRefs::default();
     cx.ai.sight_cache = SightCache::default();
 }

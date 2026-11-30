@@ -104,6 +104,33 @@ fn status_is_answered_between_slices_when_the_game_is_not_ticking() {
 }
 
 #[test]
+fn status_is_answered_at_once_during_a_load_and_keeps_its_place_in_line() {
+    let a = Agent::new();
+    a.set_load_probe(|| true);
+    let (c, rx) = client(&a);
+    // No boundary is reached: the connection's own thread answers.
+    ask(&a, c, 1, method::STATUS, Value::Null);
+    let v = next(&rx);
+    assert_eq!(v["id"], 1);
+    assert_eq!(v["result"]["protocol"], PROTOCOL);
+    assert_eq!(v["result"]["controller"], false);
+    assert_eq!(v["result"]["at"]["phase"], "loading");
+    // With a request of the connection's own queued, the status takes its
+    // place in the queue as it does outside a load.
+    ask(&a, c, 2, method::WORLD_COUNT, Value::Null);
+    ask(&a, c, 3, method::STATUS, Value::Null);
+    none(&rx);
+    a.between_slices(&mut Fake::default(), 5);
+    // The queued world read goes first at the slice, then the status.
+    assert_eq!(next(&rx)["id"], 2, "the queued read first");
+    assert_eq!(next(&rx)["id"], 3, "answered at the slice");
+    // Another connection with nothing queued gets its answer at once.
+    let (other, other_rx) = client(&a);
+    ask(&a, other, 9, method::STATUS, Value::Null);
+    assert_eq!(next(&other_rx)["id"], 9);
+}
+
+#[test]
 fn world_reads_wait_for_a_tick_while_the_game_is_ticking() {
     let a = Agent::new();
     let (c, rx) = client(&a);

@@ -41,8 +41,56 @@ fn clip_addr(c: &mut CpuAbi, base: u32, index: u32) -> u32 {
     arithmetic(c, index.wrapping_mul(CLIP_BYTES as u32), base, false)
 }
 
+/// Offset from `esp` at `1daea0` entry (from `bdbb7`) to `bd090`'s handle
+/// argument: `bdb60`'s return slot is at `+0x18`, `bd090`'s `esp` before the
+/// three pushed arguments at `+0x28`, and the handle at `[esp+0xfc]` there.
+const BD090_HANDLE: u32 = 0x18 + 0x10 + 0xfc;
+
 fn element(c: &mut CpuAbi, g: &mut Bus<'_>, pc: u32) -> sim_native::Result {
     if pc == 0x1daea0 {
+        // `bdb60` (node matrices) calls with `edx` the graph its manager's
+        // channel handle (`[mgr]`) names. A graph that does not read means the
+        // manager's channel was never set up (`1cafc0` leaves `-1`; zeros read
+        // as handle 0, clip 0), so stop naming the manager and its words.
+        if !logging::gap::panics() && g.u32(at(c.edx, 0x4c)).is_err() {
+            let mgr = g.u32(at(c.esp, 0x10)).unwrap_or(0);
+            let words: Vec<u32> = (0..10).map(|i| g.u32(at(mgr, i * 4)).unwrap_or(0xdead_dead)).collect();
+            let graph = g.u32(at(mgr, 0x68)).unwrap_or(0xdead_dead);
+            // At `1daea0` entry (called from `bdbb7`, `bdb60` having pushed
+            // `ebx ebp esi edi` and the clip) `[esp+0x14]` is `bd090`'s saved
+            // `ebx`, its object BODY, not a handle; `[esp+0x10]` is its
+            // manager (`ebp` = body + movsx [body+0x12a]). The handle is
+            // `bd090`'s argument at `[esp + BD090_HANDLE]`.
+            let body_in_bd090 = g.u32(at(c.esp, 0x14)).unwrap_or(0);
+            let handle = g.u32(at(c.esp, BD090_HANDLE)).unwrap_or(0);
+            let owner = (|| -> Option<String> {
+                let objects = g.u32(guest_layout::points::OBJECTS.base).ok()?;
+                let slot = at(g.u32(at(objects, 0x44)).ok()?, (handle & 0xffff) * 12);
+                let body = g.u32(at(slot, 8)).ok()?;
+                let kind = g.u8(at(slot, 3)).ok()?;
+                let size = g.u16(at(slot, 6)).ok()?;
+                let offset = g.u16(at(body, 0x12a)).ok()?;
+                let flags = g.u32(at(body, 4)).ok()?;
+                let def = g.u32(body).ok()?;
+                Some(format!(
+                    "object {handle:#x} kind {kind} slot body {body:#x} vs bd090 body {body_in_bd090:#x} size {size:#x} def {def:#x} flags {flags:#x} +12a {offset:#x} (manager at body {:+#x})",
+                    mgr.wrapping_sub(body) as i32
+                ))
+            })()
+            .unwrap_or_else(|| format!("object {handle:#x} unreadable"));
+            // The object has no usable animation graph: answer as the
+            // no-clip path does (eax 0, ret 4) and skip this node update.
+            logging::gap!(
+                (),
+                "anim 1daea0 from bdb60: graph {:#x} does not read; manager {mgr:#x} words 0..0x28 {words:x?}, +68 {graph:#x}, esi {:#x}; {owner}",
+                c.edx,
+                c.esi
+            );
+            c.ecx = u32::from(NO_INDEX);
+            c.eax = 0;
+            sub_flags(c, c.ecx, u32::from(NO_INDEX), 16);
+            return g.ret(c, 4);
+        }
         c.ecx = g.u32(at(c.esp, 4))? >> 16;
         c.eax = 0;
         sub_flags(c, c.ecx, u32::from(NO_INDEX), 16);
@@ -640,3 +688,16 @@ pub(super) fn find_record_with(
 
 #[cfg(test)]
 mod preload_tests;
+
+#[cfg(test)]
+mod diagnostic_layout_tests {
+    use super::BD090_HANDLE;
+
+    /// `1daea0` entry: ret, clip, then bdb60's edi esi ebp ebx and its return
+    /// slot (`bd33b`'s `ecx, ebp, eax` pushes sit above it).
+    #[test]
+    fn the_bd090_handle_sits_above_the_return_and_three_pushed_arguments() {
+        let (ret_to_bd090, pushed_args) = (0x18u32, 0x10u32);
+        assert_eq!(BD090_HANDLE, ret_to_bd090 + pushed_args + 0xfc);
+    }
+}

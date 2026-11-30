@@ -169,7 +169,11 @@ pub async fn map_dispose(cx: &Cx, table: &Shared) -> Result<u64, EntryError> {
         lock(table).outbox.extend(events);
     }
     calls += stop_sounds(cx, table, 0).await?;
-    lock(table).sounds.loops_delete_all();
+    {
+        let mut t = lock(table);
+        t.ledger.loops_deleted += t.sounds.loops().len() as u64;
+        t.sounds.loops_delete_all();
+    }
     let (loops, companions) = cx.read(|m| -> Result<(u32, u32), MemFault> { Ok((m.u32(LOOPS)?, m.u32(COMPANIONS)?)) })?;
     cx.write(|m| -> Result<(), MemFault> {
         let g = m.u32(points::SOUND_GLOBALS.base)?;

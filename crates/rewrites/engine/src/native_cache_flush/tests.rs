@@ -230,8 +230,12 @@ fn a_palette_bind_stores_a_new_slot_once() {
     run(body(&points::PALETTE_BIND), &mut c, &mut g, &|_, _| false);
     assert_eq!(g.u32(PALETTE_STAGES + 8).unwrap(), 1);
     assert_eq!(g.u32(PALETTE_LAST).unwrap(), 1);
-    // The same slot again, a slot past the count and a negative one change nothing.
-    for slot in [1u32, 3, u32::MAX] {
+    // The same slot again changes nothing.
+    c.esp = STACK;
+    run(body(&points::PALETTE_BIND), &mut c, &mut g, &|_, _| false);
+    assert_eq!((g.u32(PALETTE_STAGES + 8).unwrap(), g.u32(PALETTE_LAST).unwrap()), (1, 1));
+    // A slot past the count and a negative one change nothing either.
+    for slot in [3u32, u32::MAX] {
         c.esi = slot;
         c.esp = STACK;
         g.set_u32(PALETTE_STAGES + 8, 7).unwrap();

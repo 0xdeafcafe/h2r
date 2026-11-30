@@ -1,7 +1,7 @@
 # Decal builder port
 
-Status: Stopped after lane A. The types, the two traits and the kernels are built (`Limits`, `Tuning`, `Fpu`, `Frame`, `Soup`, `DecalWorld`, `DecalSink`, `clip_polygon`, `surface_plane_reach`, `frame_build`, `basis_from_plane`, `plane_point`, `sprite_rect`, `pack_vertex_word`, the four absorbed leaves, `X87::acos`), with their differential cases. Lanes B to E are not scheduled: the decal builder stays lifted until decals need to behave differently. The game runs no Rust decal code.
-Code: `crates/rewrites/sim-effects/src/decal_build/`, the entry goes in `sim-bridge` (lane E). Tests: `crates/rewrites/engine/tests/decal_build_differential.rs`.
+Status: Plan, not built. Lane A was written and then removed, because nothing ran it; only `X87::acos` (`sim_core::det::guest87`) stays. Lanes A to E are not scheduled: the decal builder stays lifted until decals need to behave differently, and a later port starts from this page.
+Code: none (the port would go in `crates/rewrites/sim-effects/src/decal_build/`, the entry in `sim-bridge`). Tests: `X87::acos` in `crates/rewrites/sim-core/src/det/guest87/tests.rs`.
 Switch: none.
 
 The decal builder is the single-entry island under `0x17ee20`: 18 lifted functions, about 16 KB, called only by `DECAL_CREATE` (`0x17e670`), from four sites. Given a `deca` tag and a hit on a collision BSP surface, it projects the decal's sprite quad onto that surface and its neighbours, clips it to each surface's edges, and writes the result as quads into the decal vertex pool with one record per cluster the decal touches. It then follows the tag's `next_decal` chain. The port replaces the island whole under the method of [translated-tier.md](../../apps/cli/translated-tier.md); the one rule is bar E, the same bits as the lifted code for every guest-visible write.
@@ -310,7 +310,7 @@ Each lane takes the brief of its own functions only (`h2 graph brief --island 0x
 | D. Emit and shade | `0x180d80`, `0x0d47d0`, `0x0d16d0` | 3,137 | `emit.rs`, `engine::sim_lightmap::decal` on the existing bodies |
 | E. Entry and bridge | `0x17ee20` | 240 | `add_chain`, `sim_decal_build.rs` (the point, the hook, both traits over guest memory, the stack rule), the `sim_parity.rs` interception and `DEAD_SCRATCH` row, the two scenario rows, the doc updates |
 
-Only A is built; B to E are not scheduled (see Status). When they run, A's types are the base: B, C and D run in parallel on A's types; D calls B's record functions through the signatures A wrote. E lands last and flips the entry. The coordinator captures the traces and runs rungs 1b to 3.
+None of the lanes is scheduled (see Status). When they run, A goes first and fixes the interfaces. B, C and D run in parallel on A's types; D calls B's record functions through the signatures A wrote. E lands last and flips the entry. The coordinator captures the traces and runs rungs 1b to 3.
 
 ## Rules and limits
 

@@ -53,25 +53,34 @@ pub enum SoundThen {
     LoopScale { scale: u32 },
     /// The same index: the loop row's `+4` bit `0x10` is set or cleared.
     LoopFlag { on: bool },
+    /// The entry's `al` is a test (`0xbeb30`): when it is zero, `entry` runs
+    /// with the one stack word `arg` (`0xb8540`, `0x2a14d0`); void.
+    ThenIfZero { entry: u32, arg: u32 },
 }
 
-/// One call into the sound system's functions.
+/// One call into a guest function: the sound system's, and the cache and
+/// object entries the builtins in [`super::calls`] make the same way.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SoundCall {
     pub entry: u32,
     pub eax: u32,
+    /// Set only by a call whose entry reads `ecx` (`None` leaves it as it is).
+    pub ecx: Option<u32>,
     pub ebx: u32,
     pub edx: u32,
     pub esi: u32,
     pub edi: u32,
     /// The stack words, the first the one nearest the return address.
     pub stack: Vec<u32>,
+    /// XMM registers the entry reads, as (register 0-7, the low single's
+    /// bits); the rest of the register is zero.
+    pub xmm: Vec<(usize, u32)>,
     pub then: SoundThen,
 }
 
 impl SoundCall {
     pub fn new(entry: u32, then: SoundThen) -> Self {
-        Self { entry, eax: 0, ebx: 0, edx: 0, esi: 0, edi: 0, stack: Vec::new(), then }
+        Self { entry, eax: 0, ecx: None, ebx: 0, edx: 0, esi: 0, edi: 0, stack: Vec::new(), xmm: Vec::new(), then }
     }
 }
 

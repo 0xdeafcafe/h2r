@@ -99,7 +99,7 @@ pub async fn run_hosted(
     // never builds them, so each frame until the next tick would refuse the
     // object (`native-objects: ... until a tick builds its pose`): build
     // what the rows left, as the body's own phase does.
-    engine::tick_poses::run(&cx, sim_tick::GUEST_RESERVE).await?;
+    build_poses(&cx, &crate::world::objects()).await?;
     if let Some(flow) = end {
         return answer(cx, flow).await;
     }
@@ -129,9 +129,56 @@ async fn body(
     crate::parity::entry(&cx, &sound);
     let ret = sim_tick::run_rows(cx.clone(), &LEDGER, present, bodies, &seamed).await?;
     crate::parity::exit(&cx, &sound);
-    engine::tick_poses::run(&cx, sim_tick::GUEST_RESERVE).await?;
+    build_poses(&cx, &crate::world::objects()).await?;
     crate::sim_sound::entries::phase(&cx, &sound).await?;
     Ok(ret)
+}
+
+/// The tick-end node matrices ([`engine::tick_poses`]) inside the objects
+/// store's seam, as a `Port` row's: the table's dirty slots go to the arena
+/// before the builds, and the table reads the arena back after them. The
+/// render reads the bodies from the table (`render_bridge::sim_view`), so
+/// without the read-back it saw bit 30 still set, and the matrices from
+/// before the build, on every object a row after the objects update dirtied
+/// (a cinematic's actors): those drew nothing.
+async fn build_poses(
+    cx: &guest_layout::entry::Cx,
+    objects: &Mutex<sim_objects::ObjectTable>,
+) -> Result<usize, guest_layout::entry::EntryError> {
+    cx.write(|m| crate::world::scatter_object_table(m, objects))?;
+    let built = engine::tick_poses::run(cx, sim_tick::GUEST_RESERVE).await?;
+    if built > 0 {
+        cx.read(|m| crate::world::import_object_table(m, objects));
+    }
+    Ok(built)
+}
+
+/// The frame's poses, built after the frame's import of the arena
+/// (`render_bridge::one_frame`) and before anything in it reads a pose.
+/// Guest code between the tick's end and the frame sets bit 30 again on
+/// objects the tick end built (Cairo's opening: Hood, the Chief, the
+/// marines), and the import brings that into the table the render reads.
+/// The frame step reads matrices and never builds them, so each of those
+/// drew nothing; retail's setup evaluates such a pose at `0x000bd7b2`.
+/// Built here, as the tick end builds them, the frame step finds none.
+/// Counted in `sim.render_writes` (`frame_pose_builds`). A map that has not
+/// ticked yet (a load, the menu) is left to its first tick.
+pub async fn build_frame_poses(
+    cx: &guest_layout::entry::Cx,
+    objects: &Mutex<sim_objects::ObjectTable>,
+) -> Result<usize, guest_layout::entry::EntryError> {
+    let ticked = cx
+        .read(|m| -> Result<bool, guest_layout::memory::MemFault> {
+            let time = m.u32(points::GAME_TIME.base)?;
+            Ok(time != 0 && m.u32(time.wrapping_add(sim_tick::TIME_TICK))? > 0)
+        })
+        .unwrap_or(false);
+    if !ticked {
+        return Ok(0);
+    }
+    let built = build_poses(cx, objects).await?;
+    engine::render_census::frame_pose_builds(built as u64);
+    Ok(built)
 }
 
 /// The row seams over the process's stores (docs/rewrites/sim-world/sim-world-design.md,
@@ -615,11 +662,12 @@ pub(crate) mod tests {
         for c in &run.calls {
             let callout = PLAYERS_CALLOUTS.contains(&c.target);
             let hud = hud_callouts().contains(&c.target);
-            // The HUD keeps the saved `esi` under its return address.
+            // The HUD keeps the saved `esi` (a 4 byte frame) under its return
+            // address; its reserve covers the frame rounded up to 16, as scratch does.
             let reserve = if callout {
                 sim_tick::GUEST_RESERVE + 0x200
             } else if hud {
-                sim_tick::GUEST_RESERVE + 4
+                sim_tick::below(4)
             } else {
                 sim_tick::GUEST_RESERVE
             };
@@ -711,6 +759,103 @@ pub(crate) mod tests {
         let bd090 = points::OBJECT_NODE_MATRICES.base;
         assert_eq!(tail, [(bd090, vec![7 << 16]), (bd090, vec![7 << 16 | 2])]);
         assert_eq!(engine::tick_poses::plan(&r.guest), Some(vec![]));
+    }
+
+    /// The tick-end build runs in the objects store's seam: a pose the
+    /// table holds dirty reaches the arena before the build, and the table
+    /// (what the render reads, `render_bridge::sim_view`) reads back the
+    /// cleared bit 30 after it.
+    #[test]
+    fn the_tick_end_build_leaves_the_table_level_with_the_arena() {
+        use engine::tick_poses::{BODY_FLAGS, DIRTY, PARENT};
+        let (pool, slots, bitmap, body) = (0x0060_0000, 0x0060_1000, 0x0060_2000, 0x0061_0000);
+        let mut g = guest(5);
+        g.put_u32(points::OBJECTS.base, pool).put_u32(pool + 0x20, 1).put_u32(pool + 0x24, 12);
+        g.put_u32(pool + 0x38, 1).put_u32(pool + 0x44, slots).put_u32(pool + 0x48, bitmap).put_u32(bitmap, 1);
+        g.put_u16(pool + 0x40, 0x8001);
+        g.put_u16(slots, 7).put_u16(slots + 6, 0x20).put_u32(slots + 8, body);
+        g.put_u32(body + BODY_FLAGS, 0).put_u32(body + PARENT, u32::MAX);
+        let handle = 7 << 16;
+        let flags_of = |t: &sim_objects::ObjectTable| {
+            let r = t.by_raw(handle).expect("the object");
+            u32::from_le_bytes(r.body[BODY_FLAGS as usize..][..4].try_into().unwrap())
+        };
+        let mut table = sim_objects::ObjectTable::import(&g as &dyn GuestMemory).unwrap().expect("a pool");
+        // A Rust writer dirtied the pose in the table, not yet in the arena.
+        let record = table.get_mut(sim_world::Handle::from_raw(handle)).expect("the object");
+        record.body[BODY_FLAGS as usize..][..4].copy_from_slice(&DIRTY.to_le_bytes());
+        let table = Arc::new(Mutex::new(table));
+        let t = Arc::clone(&table);
+        let f = move |cx: guest_layout::entry::Cx| -> EntryFuture {
+            let t = Arc::clone(&t);
+            Box::pin(async move {
+                let built = build_poses(&cx, &t).await?;
+                Ok(guest_layout::entry::Ret::new(built as u32, 0))
+            })
+        };
+        let callee = |c: &guest_layout::entry::GuestCall, m: &mut dyn GuestMemory| {
+            assert_eq!((c.target, c.args.as_slice()), (points::OBJECT_NODE_MATRICES.base, &[handle][..]));
+            let v = m.u32(body + BODY_FLAGS).unwrap();
+            assert_eq!(v & DIRTY, DIRTY, "the table's dirty pose reached the arena before the build");
+            m.set_u32(body + BODY_FLAGS, v & !DIRTY).unwrap();
+            Regs::default()
+        };
+        let r = entry::testing::run(&f, g, Regs { esp: STACK, ..Default::default() }, callee);
+        assert_eq!(r.result, Ok(hooks::Ret::new(1, 0)));
+        let table = table.lock().unwrap();
+        assert_eq!(flags_of(&table) & DIRTY, 0, "the table reads the build's cleared bit back");
+        assert!(!table.is_dirty());
+    }
+
+    /// Guest code between ticks set bit 30 in the arena after the tick
+    /// end's build, and the frame's import took it into the table (Cairo's
+    /// opening). The frame's build clears it before the render reads the
+    /// table, so the object draws, and the census counts the build.
+    #[test]
+    fn the_frame_builds_a_pose_dirtied_between_ticks() {
+        use engine::tick_poses::{BODY_FLAGS, DIRTY, HOLD, PARENT};
+        let (pool, slots, bitmap) = (0x0060_0000, 0x0060_1000, 0x0060_2000);
+        let mut g = guest(5);
+        g.put_u32(points::OBJECTS.base, pool).put_u32(pool + 0x20, 3).put_u32(pool + 0x24, 12);
+        g.put_u32(pool + 0x38, 3).put_u32(pool + 0x44, slots).put_u32(pool + 0x48, bitmap).put_u32(bitmap, 0b111);
+        g.put_u16(pool + 0x40, 0x8001);
+        // Clean, dirtied between ticks, held.
+        for (i, flags) in [0, DIRTY, DIRTY | HOLD].into_iter().enumerate() {
+            let (slot, body) = (slots + 12 * i as u32, 0x0061_0000 + 0x100 * i as u32);
+            g.put_u16(slot, 7).put_u16(slot + 6, 0x20).put_u32(slot + 8, body);
+            g.put_u32(body + BODY_FLAGS, flags).put_u32(body + PARENT, u32::MAX);
+        }
+        let dirtied = 7 << 16 | 1;
+        // The frame's import: the table is the arena, bit 30 and all.
+        let table = sim_objects::ObjectTable::import(&g as &dyn GuestMemory).unwrap().expect("a pool");
+        let flags_of = |t: &sim_objects::ObjectTable, raw: u32| {
+            let r = t.by_raw(raw).expect("the object");
+            u32::from_le_bytes(r.body[BODY_FLAGS as usize..][..4].try_into().unwrap())
+        };
+        assert_eq!(flags_of(&table, dirtied), DIRTY, "the render would refuse it");
+        let table = Arc::new(Mutex::new(table));
+        let t = Arc::clone(&table);
+        let f = move |cx: guest_layout::entry::Cx| -> EntryFuture {
+            let t = Arc::clone(&t);
+            Box::pin(async move {
+                let built = build_frame_poses(&cx, &t).await?;
+                Ok(guest_layout::entry::Ret::new(built as u32, 0))
+            })
+        };
+        let callee = |c: &guest_layout::entry::GuestCall, m: &mut dyn GuestMemory| {
+            assert_eq!((c.target, c.args.as_slice()), (points::OBJECT_NODE_MATRICES.base, &[dirtied][..]));
+            let flags = 0x0061_0000 + 0x100 * (c.args[0] & 0xffff) + BODY_FLAGS;
+            let v = m.u32(flags).unwrap();
+            m.set_u32(flags, v & !DIRTY).unwrap();
+            Regs::default()
+        };
+        let before = engine::render_census::snapshot().frame_pose_builds;
+        let r = entry::testing::run(&f, g, Regs { esp: STACK, ..Default::default() }, callee);
+        assert_eq!(r.result, Ok(hooks::Ret::new(1, 0)), "one build: the clean and the held object are left");
+        assert!(engine::render_census::snapshot().frame_pose_builds > before);
+        let table = table.lock().unwrap();
+        assert_eq!(flags_of(&table, dirtied) & DIRTY, 0, "the render reads the built pose");
+        assert_eq!(flags_of(&table, 7 << 16 | 2), DIRTY | HOLD, "a held pose stays as it was");
     }
 
     /// The tick steps the sound phase after the 29 and
@@ -843,6 +988,11 @@ pub(crate) mod tests {
         );
         assert_eq!(expected.len(), 2 * called().len());
         for row in SYSTEMS {
+            // The sound history is its own typed store, imported and scattered by
+            // its phase: the row writes no store a seam would copy back.
+            if row.name == "periodic_sound_walk" {
+                continue;
+            }
             assert!(!row.writes.is_empty(), "{}: a seam imports what the row writes", row.name);
         }
     }

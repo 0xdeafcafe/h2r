@@ -13,12 +13,12 @@ use crate::sim_objects::{Cx, Next, Result};
 
 pub const GUEST_CALLS: &[u32] = &[COMPONENT_IMPORT];
 
-const ENTRY: u32 = 0x0011_bd60;
+pub(super) const ENTRY: u32 = 0x0011_bd60;
 /// The component array global; data at `+44`, `a0` bytes each.
-const COMPONENTS: u32 = 0x0051_e9b8;
+pub(super) const COMPONENTS: u32 = 0x0051_e9b8;
 /// The component's import: `(record: esi, name: ecx, value: edx, active:
 /// stack 0) -> al`, `ret 4`.
-const COMPONENT_IMPORT: u32 = 0x001d_3550;
+pub(super) const COMPONENT_IMPORT: u32 = 0x001d_3550;
 
 pub(in crate::sim_objects) const MACHINE_SITES: [u32; 1] = [0x11bdaf];
 

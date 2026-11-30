@@ -32,6 +32,7 @@ use native_render::program::ViewInputs;
 
 use crate::native_map::{self, NativeMap};
 use crate::native_world_glue::{Raw, StageDecoder, StageImages, StagePalettes, palettes_hold, scene_load_palettes, stage_palette};
+use native_render::stage_images::{LayeredImages, MapStageSource};
 
 mod display;
 mod hologram;
@@ -87,6 +88,10 @@ struct ModelCoverage {
     /// it (`native_objects_glue/frame.rs`).
     triangle_lists: HashMap<(u16, u8), bool>,
     node_maps: Vec<Vec<u8>>,
+    /// Each section's parts in disc order: what one_frame's record walk
+    /// makes the parts' items from (`native_scene_lists::frame_models`),
+    /// since it never fills the guest's geometry cache.
+    section_parts: Vec<engine::render::light_gather::first_person_items::SectionParts>,
     nodes: usize,
     assets: Arc<palette::GpuAssets>,
     all_parts: bool,
@@ -1085,6 +1090,9 @@ fn plan_walk(
     let read_bytes = |at: u32, len: usize| mem.bytes(at, len).ok();
     let mut draws = Vec::with_capacity(run.len());
     let tint = crate::h1_cinematics::reflection_tint(mem);
+    // Hardware `c[20]` through the run: the bank's register 2, then
+    // what each drawn pass that declares it leaves.
+    let mut row20 = bank_row20(mem);
     for (slot, item) in (first..).zip(run) {
         let (handle, part) = match item {
             Entry::Excluded => continue,
@@ -1125,7 +1133,7 @@ fn plan_walk(
             .map_err(|_| ObjectWalk::Inputs)?;
         let placement = (key_word >> 18 & 0x7ff) as u16;
         let structure_lit = native_render::structure_lit::adds_streams(part.key.implementation, placement);
-        let mut draw = lit.plan_part_of(model, scene, instance, scene_part, &entry.states, time, structure, structure_lit).map_err(|why| {
+        let mut draw = lit.plan_part_of(model, scene, instance, scene_part, &entry.states, time, structure, structure_lit, row20).map_err(|why| {
             count_refusal(&why);
             ObjectWalk::Inputs
         })?;
@@ -1164,6 +1172,7 @@ fn plan_walk(
         // above, else the one bound.
         draw.stipple = draw_stipple(mem, part.key.record, scene_part.flags.contains(PartFlags::FADE))
             .map_err(|()| ObjectWalk::State)?;
+        row20 = lit.row20_after(model, row20, &draw);
         draws.push((model, draw));
     }
     let lit = lit.ok_or(ObjectWalk::Model)?;
@@ -1536,17 +1545,20 @@ pub(crate) fn entry_states_with(
     let Some(row) = bank else {
         unimplemented!("objects: the material bank's c[18] row at the setup context does not read");
     };
-    // Register 2 of the same bank is hardware `c[20]`: a program that
-    // reads it without its material declaring it sees this row.
-    let row20 = (|| {
-        let mut row = [0; 4];
-        for (lane, word) in row.iter_mut().enumerate() {
-            *word = mem.u32(SETUP_CONTEXT + 0x1630 + 0x20 + lane as u32 * 4).ok()?;
-        }
-        Some(row)
-    })();
-    let c18 = MaterialConstant18::new(row.map(f32::from_bits), bank, dirty).with_row20(row20);
+    let c18 = MaterialConstant18::new(row.map(f32::from_bits), bank, dirty).with_row20(bank_row20(mem));
     (ObjectLayerEntry { states: entry.states, c18 }, entry.w_buffered)
+}
+
+/// Register 2 of the material bank (`SETUP_CONTEXT + 0x1650`), hardware
+/// `c[20]`: a program that reads it without its material declaring it
+/// sees this row. `None` when it does not read.
+pub(crate) fn bank_row20(mem: &dyn GuestMemory) -> Option<[u32; 4]> {
+    use engine::render_loop::layer::SETUP_CONTEXT;
+    let mut row = [0; 4];
+    for (lane, word) in row.iter_mut().enumerate() {
+        *word = mem.u32(SETUP_CONTEXT + 0x1630 + 0x20 + lane as u32 * 4).ok()?;
+    }
+    Some(row)
 }
 
 /// `D3DZB_USEW`: the `ZENABLE` a layer's first shader begin sets before any
@@ -1903,6 +1915,9 @@ struct Opened {
     /// through the stage's palette), shared by every model of the map.
     decoder: StageDecoder,
     images: StageImages,
+    /// Cube and volume stage bitmaps, decoded whole
+    /// (`native_render::stage_images::MapStageSource`).
+    layered: LayeredImages,
     /// Resolves shader tags against the same metadata as `ctx`.
     lib: tags::material::ShaderLibrary,
     /// The vector normalization cube, loaded as the lights load it at the
@@ -1932,6 +1947,7 @@ fn open(name: &str, palettes: StagePalettes, formats: Option<StreamFormats>) -> 
         raw: Raw(files),
         decoder: StageDecoder::new(palettes),
         images: StageImages::new(),
+        layered: LayeredImages::new(),
         lib,
         normalization: None,
         lightmap: None,
@@ -1942,6 +1958,36 @@ fn open(name: &str, palettes: StagePalettes, formats: Option<StreamFormats>) -> 
 }
 
 const SHAD: map::FourCC = map::FourCC(*b"shad");
+const HLMT: map::FourCC = map::FourCC(*b"hlmt");
+
+/// The fields of an `hlmt`'s first variant overlay row (`[hlmt+0x64]`,
+/// when `hlmt+0x60` counts any) holding the shaders the object visit
+/// draws its model again with (`0x0004bf8f`..`0x0004c032`,
+/// `render_bridge::native_scene_lists` `sections::effects`): the shield
+/// impact (first person `+0x80`, third `+0x88`) and the overshield
+/// (`+0xec`, `+0xf4`).
+const VARIANT_OVERLAY_FIELDS: [u32; 4] = [0x80, 0x88, 0xec, 0xf4];
+
+/// Every shader a model's variant overlay row names, for the `hlmt` tags
+/// at `models` (metadata addresses) in `meta`: their layer-15 passes are
+/// compiled over every part as overrides ([`override_materials`]). A tag
+/// whose row does not read names none.
+pub(crate) fn variant_overlay_shaders(meta: &tags::object::Metadata, models: impl Iterator<Item = u32>) -> HashSet<u32> {
+    let word = |address: u32| {
+        meta.slice(address, 4).ok().map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+    };
+    let mut out = HashSet::new();
+    for hlmt in models {
+        if word(hlmt + 0x60).is_none_or(|count| count as i32 <= 0) {
+            continue;
+        }
+        let Some(row) = word(hlmt + 0x64) else { continue };
+        out.extend(
+            VARIANT_OVERLAY_FIELDS.iter().filter_map(|&field| word(row.wrapping_add(field))).filter(|&shader| shader != u32::MAX),
+        );
+    }
+    out
+}
 
 /// The shaders the game may put on an object's record in place of its
 /// part's material: every shader of the map with passes (at every level:
@@ -1958,13 +2004,19 @@ fn override_materials(o: &mut Opened) -> Vec<HashMap<u16, LitMaterial>> {
         return found;
     }
     let ids: Vec<TagId> = o.map.tags().iter().filter(|t| t.group == SHAD).map(|t| t.id).collect();
+    let models = o.ctx.catalog.tags.values().filter(|t| t.group == HLMT).filter_map(|t| t.location.map(|l| l.0));
+    let variants = variant_overlay_shaders(&o.ctx.meta, models);
     let mut found = Vec::new();
     for id in ids {
         let Ok(mut m) = o.lib.material(id, None) else { continue };
-        // The shader is substituted only by these sorted handlers. Its
-        // other layers can still compile when it is a part's own material.
+        // The shader is substituted only by these sorted handlers, and
+        // a variant overlay's (the shield's) by the transparents' layer
+        // 15. Its other layers can still compile when it is a part's own
+        // material.
+        let variant = variants.contains(&id.0);
         m.layers.retain(|l| !l.passes.is_empty()
-            && OVERRIDE_LAYERS.iter().any(|&x| usize::from(x) == l.layer));
+            && (OVERRIDE_LAYERS.iter().any(|&x| usize::from(x) == l.layer)
+                || (variant && l.layer == usize::from(frame::SORTED_LAYER))));
         if m.layers.is_empty() { continue; }
         match lit_material(o, m) {
             Ok(lit) => found.push(HashMap::from([(OVERRIDE_MATERIAL, lit)])),
@@ -2165,9 +2217,10 @@ fn load_model_tinted(
         })
     }).collect();
     let node_maps = geo.sections.iter().map(|section| section.node_map.clone()).collect();
+    let section_parts = render_bridge::native_scene_lists::section_parts(&geo);
     let cover = ModelCoverage {
         hologram: hologram::Geometry::from_model(&geo, &lit),
-        display_parts, layer15_parts, triangle_lists, node_maps, nodes: geo.nodes.len(), assets, all_parts, ranges, reflective,
+        display_parts, layer15_parts, triangle_lists, node_maps, section_parts, nodes: geo.nodes.len(), assets, all_parts, ranges, reflective,
     };
     let cpu = CpuModel { lit, normalization: o.normalization.clone().flatten() };
     Ok((cpu, cover, geo))
@@ -2348,15 +2401,18 @@ fn lit_parts(o: &mut Opened, geo: &RenderModelGeometry, materials: &HashMap<u16,
     let mut vertex = |vs: TagId, geometry: u16, influences: u8| {
         programs.get(&(vs, geometry, influences)).cloned().unwrap_or_else(|| Err("its vertex program was not read".into()))
     };
-    let mut image = |stage: usize, bitmap: TagId, image: u32| -> Option<Image> {
-        o.decoder.decode(&mut o.map, &mut o.raw.0, &mut o.images, bitmap, image, stage, true).ok()?;
-        o.images.get(&o.decoder.stage_key((bitmap, image), stage)).cloned()
-    };
     let engine = object_engine_stages(
         o.normalization.as_ref().is_some_and(Option::is_some),
         o.lightmap.clone().and_then(Result::ok),
         SortedHandlers::Drawn,
     );
+    let mut image = MapStageSource {
+        map: &mut o.map,
+        files: &mut o.raw.0,
+        decoder: &mut o.decoder,
+        images: &mut o.images,
+        layered: &mut o.layered,
+    };
     let mut build = lit_model(&sections, materials, &formats, &engine, &mut vertex, &mut image);
     // A taken material that lost an implementation: a record picking it
     // is a logged gap (`frame.rs`), so the reason is named here.
@@ -2656,6 +2712,29 @@ pub(crate) fn accumulation_target(mem: &dyn GuestMemory) -> Option<native_render
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Lockout's masterchief hlmt: its row names the plasma shield and the
+    /// overshield shaders for both views; a model without a row names none.
+    #[test]
+    fn variant_overlay_shaders_come_from_each_hlmt_row() {
+        const BASE: u32 = 0x8000_0000;
+        let mut bytes = vec![0u8; 0x400];
+        let mut put = |at: u32, v: u32| bytes[(at - BASE) as usize..][..4].copy_from_slice(&v.to_le_bytes());
+        // The player's hlmt at +0, its row at +0x100; a crate's at +0x80.
+        put(BASE + 0x60, 1);
+        put(BASE + 0x64, BASE + 0x100);
+        for (field, shader) in [(0x80, 0xe1), (0x88, 0xe2), (0xec, 0xe3), (0xf4, u32::MAX)] {
+            put(BASE + 0x100 + field, shader);
+        }
+        put(BASE + 0x80 + 0x64, BASE + 0x100);
+        // A row past the metadata reads nothing.
+        put(BASE + 0x300 + 0x60, 2);
+        put(BASE + 0x300 + 0x64, 0x9000_0000);
+        let meta = tags::object::Metadata::new(BASE, bytes);
+        let found = variant_overlay_shaders(&meta, [BASE, BASE + 0x80, BASE + 0x300].into_iter());
+        assert_eq!(found, HashSet::from([0xe1, 0xe2, 0xe3]));
+        assert!(variant_overlay_shaders(&meta, [BASE + 0x80].into_iter()).is_empty(), "no row counted");
+    }
 
     #[test]
     fn sun_model_bytes_counts_a_shared_model_once() {

@@ -71,6 +71,7 @@ pub const PORTS: &[Port] = &[
     (0x25dac0, "perception::f25dac0"),
     (0x25dd20, "perception::f25dd20"),
     (0x25dd30, "perception::f25dd30"),
+    (0x25dd50, "perception::f25dd50"),
     (0x25b120, "perception::f25b120"),
     (0x25b440, "perception::f25b440"),
     (0x25a380, "perception::f25a380"),
@@ -91,6 +92,31 @@ pub const ENTRIES: &[Entry] = &[
     Entry::new(0x25d770, Sig::new(&[Reg::Eax], 1, RetKind::Eax), thunk_25d770).replaces_guest(),
     Entry::new(0x25db60, Sig::new(&[], 0, RetKind::Al), thunk_25db60).replaces_guest(),
     Entry::new(0x26b230, Sig::new(&[Reg::Ecx, Reg::Edi], 0, RetKind::Eax), thunk_26b230).replaces_guest(),
+    // The written senses (docs/rewrites/sim-ai/ai-boundary.md, lane 3); the thunks are in `sense` at the end of the file.
+    // `25bcb0` and `25bcf0` are not `replaces_guest`: `25d020` under them holds two named gaps.
+    // `25d670` is not hooked: it answers a guest pointer into the prop or track array, which the Rust
+    // copy cannot give; it is a two-copy reader (the lifted copy runs, `f25d670` serves the ports).
+    Entry::new(0x249c20, Sig::new(&[Reg::Eax, Reg::Ecx], 0, RetKind::Al), sense::thunk_249c20).replaces_guest(),
+    Entry::new(0x249d60, Sig::new(&[Reg::Eax, Reg::Ecx], 0, RetKind::Float), sense::thunk_249d60).replaces_guest(),
+    Entry::new(0x25a130, Sig::new(&[Reg::Eax, Reg::Ecx, Reg::Edx], 0, RetKind::None), sense::thunk_25a130).replaces_guest(),
+    Entry::new(0x25aa10, Sig::new(&[Reg::Eax], 1, RetKind::None), sense::thunk_25aa10).replaces_guest(),
+    Entry::new(0x25aba0, Sig::new(&[Reg::Eax], 0, RetKind::None), sense::thunk_25aba0).replaces_guest(),
+    Entry::new(0x25ac00, Sig::new(&[Reg::Eax, Reg::Ebx], 0, RetKind::None), sense::thunk_25ac00).replaces_guest(),
+    Entry::new(0x25bba0, Sig::new(&[Reg::Eax], 1, RetKind::None), sense::thunk_25bba0).replaces_guest(),
+    Entry::new(0x25bc20, Sig::new(&[Reg::Eax], 1, RetKind::None), sense::thunk_25bc20).replaces_guest(),
+    Entry::new(0x25bcb0, Sig::new(&[Reg::Eax, Reg::Ecx], 0, RetKind::None), sense::thunk_25bcb0),
+    Entry::new(0x25bcf0, Sig::new(&[Reg::Ecx, Reg::Edx], 1, RetKind::None), sense::thunk_25bcf0),
+    Entry::new(0x25bf10, Sig::new(&[Reg::Eax, Reg::Edx], 1, RetKind::None), sense::thunk_25bf10).replaces_guest(),
+    Entry::new(0x25c3e0, Sig::new(&[Reg::Eax], 0, RetKind::None), sense::thunk_25c3e0).replaces_guest(),
+    Entry::new(0x25c440, Sig::new(&[Reg::Eax], 0, RetKind::None), sense::thunk_25c440).replaces_guest(),
+    Entry::new(0x25c9d0, Sig::new(&[Reg::Eax, Reg::Ebx], 5, RetKind::Eax), sense::thunk_25c9d0).replaces_guest(),
+    Entry::new(0x25cb60, Sig::new(&[Reg::Eax, Reg::Edx], 5, RetKind::Eax), sense::thunk_25cb60).replaces_guest(),
+    Entry::new(0x25cca0, Sig::new(&[Reg::Ecx], 0, RetKind::Eax), sense::thunk_25cca0).replaces_guest(),
+    Entry::new(0x25d420, Sig::new(&[Reg::Ecx, Reg::Ebx], 1, RetKind::None), sense::thunk_25d420).replaces_guest(),
+    Entry::new(0x25d610, Sig::new(&[Reg::Ecx], 0, RetKind::Al), sense::thunk_25d610).replaces_guest(),
+    Entry::new(0x25d970, Sig::new(&[Reg::Eax], 0, RetKind::Al), sense::thunk_25d970).replaces_guest(),
+    Entry::new(0x25da00, Sig::new(&[Reg::Eax], 0, RetKind::Al), sense::thunk_25da00).replaces_guest(),
+    Entry::new(0x263ed0, Sig::new(&[Reg::Eax, Reg::Ecx, Reg::Edx], 3, RetKind::Eax), sense::thunk_263ed0).replaces_guest(),
 ];
 
 type Fut<'a> = std::pin::Pin<Box<dyn std::future::Future<Output = Ret> + Send + 'a>>;
@@ -499,13 +525,14 @@ pub async fn f25c050(cx: &mut AiCx<'_>, player: u32, actor: Handle) {
     cx.ai.player_slots.set_slot(i, &s);
 }
 
-/// `25c170`: the prop, prop reference and track arrays are made (`0xc4`, `0x3c` and `0x124` bytes, 256,
-/// 1024 and 100 slots).
+/// `25c170`: the prop, prop reference and track arrays are made (`0xc4`, `0x3c` and `0x124` bytes;
+/// `limits.props`, `limits.prop_refs` and `limits.tracks` slots, retail 256, 1024 and 100).
 pub fn f25c170(cx: &mut AiCx) {
-    use crate::store::{PROP_CAPACITY, PROP_REF_CAPACITY, TRACK_CAPACITY, name};
-    cx.ai.props = sim_world::Pool::new(PROP_CAPACITY, name::PROP);
-    cx.ai.prop_refs = sim_world::Pool::new(PROP_REF_CAPACITY, name::PROP);
-    cx.ai.tracks = sim_world::Pool::new(TRACK_CAPACITY, name::TRACK);
+    use crate::store::name;
+    let limits = cx.ai.limits;
+    cx.ai.props = sim_world::Pool::new(limits.props, name::PROP);
+    cx.ai.prop_refs = sim_world::Pool::new(limits.prop_refs, name::PROP);
+    cx.ai.tracks = sim_world::Pool::new(limits.tracks, name::TRACK);
 }
 
 /// `25c3e0` (`eax` a guest pointer to a block of `0x6a` bytes): the empty observation: its handles
@@ -518,7 +545,7 @@ pub fn f25c3e0(cx: &mut AiCx, at: u32) {
     cx.mem_write(at, &image);
 }
 
-fn empty_observation(block: &mut [u8]) {
+pub(crate) fn empty_observation(block: &mut [u8]) {
     wr32(block, 0x40, NONE);
     for at in [0x66, 0x62, 0x5e, 0x64, 0x61, 0x5f] {
         wr8(block, at, 0);
@@ -968,30 +995,34 @@ pub fn f25c570(cx: &mut AiCx, actor: Handle, reference: u32, level: i16) -> u32 
     l2::prop_ref_mut(&mut cx.ai, reference).set_track(made);
     slots[index] = reference;
     cx.actor_mut(actor).set_slots_5c(slots);
-    {
-        let t = l2::track_mut(&mut cx.ai, made);
-        let b = &mut t.bytes;
-        wr32(b, 0x44, NONE);
-        wr8(b, 0x6a, 0);
-        wr8(b, 0x66, 0);
-        wr8(b, 0x62, 0);
-        wr8(b, 0x68, 0);
-        wr8(b, 0x65, 0);
-        wr8(b, 0x63, 0);
-        wr32(b, 4, NONE);
-        wr8(b, 0x64, 1);
-        wr8(b, 0x67, 0);
-        wr8(b, 0x6d, 0);
-        wr8(b, 0x69, 0);
-        wr32(b, 0x40, NONE);
-        wr8(b, 0x6b, 0);
-        l2::wr_vec(b, 0x4c, fp::ZERO);
-        wr16(b, 0x58, 0xffff);
-        wr32(b, 0x48, NONE);
-        wr8(b, 0x5c, 0);
-        empty_track_block(&mut b[0x70..0x70 + 0xb4]);
-    }
+    init_new_track(l2::track_mut(&mut cx.ai, made));
     made
+}
+
+/// A track `25c570` and `263210` have just made, as retail fills it: no object (`+0x40`, `+0x44`, `+0x48`), the
+/// observation's first word none (`+4`), the flags and counters cleared with `+0x64` set, the zero vector at
+/// `+0x4c`, the word `+0x58` none, and the block at `+0x70` empty (`25c440`).
+pub fn init_new_track(t: &mut crate::records::Track) {
+    let b = &mut t.bytes;
+    wr32(b, 0x44, NONE);
+    wr8(b, 0x6a, 0);
+    wr8(b, 0x66, 0);
+    wr8(b, 0x62, 0);
+    wr8(b, 0x68, 0);
+    wr8(b, 0x65, 0);
+    wr8(b, 0x63, 0);
+    wr32(b, 4, NONE);
+    wr8(b, 0x64, 1);
+    wr8(b, 0x67, 0);
+    wr8(b, 0x6d, 0);
+    wr8(b, 0x69, 0);
+    wr32(b, 0x40, NONE);
+    wr8(b, 0x6b, 0);
+    l2::wr_vec(b, 0x4c, fp::ZERO);
+    wr16(b, 0x58, 0xffff);
+    wr32(b, 0x48, NONE);
+    wr8(b, 0x5c, 0);
+    empty_track_block(&mut b[0x70..0x70 + 0xb4]);
 }
 
 /// `25db60` (no arguments): the AI makes room in the tracks. Unless it ran within the last tick
@@ -2602,7 +2633,7 @@ pub async fn f25cb60(
 /// until none), may be aimed at for a place: a biped (kind 0) is not when its byte `+0x3dc` is 1 and
 /// the low bit of `+0x348` is set, a vehicle (kind 0xc) is not when `+0x17c` is 1 and the high bit of
 /// `+0x12c` is set; any other kind is. A none object stops by name (retail indexes slot `0xffff`).
-fn f26be90(cx: &AiCx, object: u32) -> bool {
+pub(crate) fn f26be90(cx: &AiCx, object: u32) -> bool {
     let mut root = NONE;
     let mut at = object;
     while at != NONE {
@@ -2660,4 +2691,396 @@ pub async fn f26c180(cx: &mut AiCx<'_>, actor: Handle) {
         wr32(&mut a.bytes, 0x27c + 4 * i, *w);
     }
     wr32(&mut a.bytes, 0x28c, word);
+}
+
+/// The thunks of the written senses' entries: each reads its registers and stack words, and the
+/// blocks its pointer arguments name, and calls the typed port. A null pointer reads as zeros (the
+/// callee's early exits never look at it).
+mod sense {
+    use super::{Eye, Fut};
+    use crate::cx::AiCx;
+    use crate::entry::{Args, Ret};
+    use sim_world::Handle;
+
+    fn words(cx: &mut AiCx<'_>, at: u32, n: usize) -> Vec<u32> {
+        if at == 0 {
+            return vec![0; n];
+        }
+        (0..n).map(|i| cx.mem_u32(at.wrapping_add(4 * i as u32))).collect()
+    }
+
+    fn point(cx: &mut AiCx<'_>, at: u32) -> [f32; 3] {
+        let w = words(cx, at, 3);
+        [f32::from_bits(w[0]), f32::from_bits(w[1]), f32::from_bits(w[2])]
+    }
+
+    fn eye(cx: &mut AiCx<'_>, at: u32) -> Eye {
+        let w = words(cx, at, 14);
+        std::array::from_fn(|i| w[i])
+    }
+
+    /// A location: the leaf word, then the cluster and bsp words.
+    fn location(cx: &mut AiCx<'_>, at: u32) -> crate::x::coll::Location {
+        let w = words(cx, at, 2);
+        crate::x::coll::Location { leaf: w[0], cluster: w[1] as u16 as i16, bsp: (w[1] >> 16) as u16 as i16 }
+    }
+
+    pub fn thunk_249c20<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+        Box::pin(async move { Ret::al(super::f249c20(cx, args.eax() as i32, args.ecx() as i32)) })
+    }
+
+    pub fn thunk_249d60<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+        Box::pin(async move { Ret::float(super::f249d60(cx, args.eax() as i32, args.ecx() as i32)) })
+    }
+
+    pub fn thunk_25a130<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+        Box::pin(async move {
+            super::f25a130(cx, Handle::from_raw(args.eax()), args.ecx(), args.edx()).await;
+            Ret::none()
+        })
+    }
+
+    pub fn thunk_25aa10<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+        Box::pin(async move {
+            super::f25aa10(cx, Handle::from_raw(args.eax()), args.stack(0));
+            Ret::none()
+        })
+    }
+
+    pub fn thunk_25aba0<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+        Box::pin(async move {
+            super::f25aba0(cx, Handle::from_raw(args.eax()));
+            Ret::none()
+        })
+    }
+
+    pub fn thunk_25ac00<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+        Box::pin(async move {
+            super::f25ac00(cx, args.eax(), Handle::from_raw(args.ebx())).await;
+            Ret::none()
+        })
+    }
+
+    pub fn thunk_25bba0<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+        Box::pin(async move {
+            super::f25bba0(cx, Handle::from_raw(args.eax()), args.stack(0));
+            Ret::none()
+        })
+    }
+
+    pub fn thunk_25bc20<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+        Box::pin(async move {
+            super::f25bc20(cx, Handle::from_raw(args.eax()), args.stack(0));
+            Ret::none()
+        })
+    }
+
+    pub fn thunk_25bcb0<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+        Box::pin(async move {
+            super::f25bcb0(cx, args.eax(), Handle::from_raw(args.ecx())).await;
+            Ret::none()
+        })
+    }
+
+    pub fn thunk_25bcf0<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+        Box::pin(async move {
+            super::f25bcf0(cx, args.ecx(), args.edx(), Handle::from_raw(args.stack(0))).await;
+            Ret::none()
+        })
+    }
+
+    pub fn thunk_25bf10<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+        Box::pin(async move {
+            super::f25bf10(cx, Handle::from_raw(args.eax()), args.edx(), Handle::from_raw(args.stack(0))).await;
+            Ret::none()
+        })
+    }
+
+    pub fn thunk_25c3e0<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+        Box::pin(async move {
+            super::f25c3e0(cx, args.eax());
+            Ret::none()
+        })
+    }
+
+    pub fn thunk_25c440<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+        Box::pin(async move {
+            super::f25c440(cx, args.eax());
+            Ret::none()
+        })
+    }
+
+    pub fn thunk_25c9d0<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+        Box::pin(async move {
+            let (p, e) = (point(cx, args.stack(2)), eye(cx, args.stack(3)));
+            let r = super::f25c9d0(cx, args.eax(), args.ebx() as u8 != 0, Handle::from_raw(args.stack(0)), args.stack(1), p, &e, args.stack(4)).await;
+            Ret::eax(r)
+        })
+    }
+
+    pub fn thunk_25cb60<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+        Box::pin(async move {
+            let (e, p, t) = (eye(cx, args.stack(1)), point(cx, args.stack(2)), location(cx, args.stack(3)));
+            let r = super::f25cb60(cx, args.eax(), args.edx() as u16 as i16, Handle::from_raw(args.stack(0)), &e, p, t, args.stack(4) as u16 as i16).await;
+            Ret::eax(u32::from(r))
+        })
+    }
+
+    pub fn thunk_25cca0<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+        Box::pin(async move { Ret::eax(super::f25cca0(cx, args.ecx())) })
+    }
+
+    pub fn thunk_25d420<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+        Box::pin(async move {
+            super::f25d420(cx, args.ecx(), args.ebx() as u16 as i16, Handle::from_raw(args.stack(0))).await;
+            Ret::none()
+        })
+    }
+
+    pub fn thunk_25d610<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+        Box::pin(async move { Ret::al(super::f25d610(cx, args.ecx())) })
+    }
+
+    pub fn thunk_25d970<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+        Box::pin(async move { Ret::al(super::f25d970(cx, args.eax())) })
+    }
+
+    pub fn thunk_25da00<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+        Box::pin(async move { Ret::eax(u32::from(super::f25da00(cx, args.eax()))) })
+    }
+
+    pub fn thunk_263ed0<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+        Box::pin(async move {
+            let (p, e, t) = (point(cx, args.ecx()), eye(cx, args.edx()), location(cx, args.stack(0)));
+            let r = super::f263ed0(cx, Handle::from_raw(args.eax()), p, &e, t, args.stack(1) as u16 as i16, args.stack(2) as u16 as i16).await;
+            Ret::eax(u32::from(r))
+        })
+    }
+}
+
+/// `[0x45dbc0]`: `1.0`.
+const ONE: f32 = 1.0;
+
+/// `25dd50` (stack 0 an actor, stack 1 a pointer to the view of `0x69c` bytes, stack 2 a count, stack 3 a pointer to
+/// `count` candidate records of `0x78` bytes, written): scores each live candidate (byte `+0x4c`) for the actor in the
+/// float at `+0x54`, and may retire it (clear `+0x4c`) when the view's byte `+0x14` is clear.
+///
+/// A candidate is a firing position: `+0` a pointer to it (its flags word is `+0xe` there), `+4` its reference, `+0xc`
+/// its place and `+0x1c` its direction, `+0x4d` a byte set when the position is taken for good, `+0x5a` a byte. In
+/// the order retail runs them, for each live candidate:
+/// - when `262890` says the reference is one of the actor's own, `+0x4d` is set (and the candidate retired unless
+///   `+0x14`);
+/// - with the view's `+0x51` set, a candidate within `r + 2.5` of the actor's reference place (`+0x3a0`, `r` the float
+///   at `+0x39c`) is inside the actor's own space: the squared distance to the segment (`+0x370` along `+0x388 -
+///   +0x370`, `11e000`) is under `[+0x36c]` squared (taken, `+0x4d`), or scores up to `20` by how far outside it is;
+///   then when the actor's reach (`+0x394`, `+0x398`) allows, a segment test of the position of the actor
+///   (`+0x238`) against the direction (`11e000`, `11e130`) may take it too;
+/// - the view's list of discs (count `+0x70`, `16` bytes each from `+0x74`: a radius and a place) adds up to `10` for the
+///   nearest disc's closeness;
+///
+/// then a flags pass (`+0x698`: `4` for a position whose flags hold the mask at `+0x69a`; `+0x5a` with no target:
+/// `4`), a facing pass against the unit's place and the object at the actor's target (when `+0x5b`: a weight `+0x60`
+/// scaled by how nearly the direction faces the object), and a flat `10` for the candidate whose reference is the
+/// view's (`+0x694`, when `+0x692`).
+pub async fn f25dd50(cx: &mut AiCx<'_>, actor: Handle, view: u32, count: i16, entries: u32) {
+    const ENTRY: usize = 0x78;
+    const SCORE: usize = 0x54;
+    let n = usize::try_from(count).unwrap_or(0);
+    let mut e = vec![0u8; n * ENTRY];
+    if n > 0 {
+        cx.mem_read(entries, &mut e);
+    }
+    let mut s = vec![0u8; 0x69c];
+    cx.mem_read(view, &mut s);
+    let a: Vec<u8> = cx.actor(actor).bytes.to_vec();
+    let af = |o: usize| rdf(&a, o);
+    let (target, unit) = (rd32(&a, 0x26c), rd32(&a, 0x18));
+    let origin = [af(0x370), af(0x374), af(0x378)];
+    let at = [af(0x238), af(0x23c), af(0x240)];
+    let dir = [af(0x388) - af(0x370), af(0x38c) - af(0x374), af(0x390) - af(0x378)];
+    let add = |e: &mut [u8], b: usize, v: f32| {
+        let score = rdf(e, b + SCORE);
+        wrf(e, b + SCORE, score + v);
+    };
+
+    for i in 0..n {
+        let b = i * ENTRY;
+        if e[b + 0x4c] == 0 {
+            continue;
+        }
+        if x::ai::f262890(cx, actor, rd32(&e, b + 4)).await {
+            e[b + 0x4d] = 1;
+            if s[0x14] == 0 {
+                e[b + 0x4c] = 0;
+                continue;
+            }
+        }
+        let pos = [rdf(&e, b + 0xc), rdf(&e, b + 0x10), rdf(&e, b + 0x14)];
+        if s[0x51] != 0 {
+            let reach = af(0x39c) + 2.5;
+            let (dz, dy, dx) = (pos[2] - af(0x3a8), pos[1] - af(0x3a4), pos[0] - af(0x3a0));
+            let near = (dz * dz + dy * dy) + dx * dx;
+            if reach * reach > near {
+                let d2 = if f25dd50_segment(dir) {
+                    x::math::f11e000(cx, dir, origin, pos).await
+                } else {
+                    f25dd50_apart(origin, pos)
+                };
+                let ra = af(0x36c);
+                let more = if ra * ra > d2 {
+                    e[b + 0x4d] = 1;
+                    if s[0x14] == 0 {
+                        e[b + 0x4c] = 0;
+                        continue;
+                    }
+                    0.0
+                } else if (ra + 2.5) * (ra + 2.5) > d2 {
+                    f25dd50_outside(d2, ra)
+                } else {
+                    20.0
+                };
+                add(&mut e, b, more);
+            }
+            let top = af(0x39c) + 3.0;
+            if top * top > af(0x398) && af(0x394) > af(0x36c) {
+                let ra = af(0x36c);
+                if x::math::f11e000(cx, dir, origin, at).await > ra * ra {
+                    let v = [rdf(&e, b + 0x1c) * 3.0, rdf(&e, b + 0x20) * 3.0, rdf(&e, b + 0x24) * 3.0];
+                    if (v[2] * v[2] + v[1] * v[1]) + v[0] * v[0] > 1e-4f32 {
+                        let apart = x::math::f11e130(cx, dir, v, origin, at).await;
+                        if ra * ra > apart {
+                            e[b + 0x4d] = 1;
+                            if s[0x14] == 0 {
+                                e[b + 0x4c] = 0;
+                                continue;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let discs = rd32(&s, 0x70) as i32;
+        if discs > 0 {
+            let mut best = ONE;
+            for j in 0..discs {
+                let o = 0x74 + 16 * usize::from(j as i16 as u16);
+                let radius = rdf(&s, o);
+                let mut v = f32::MAX;
+                if radius > 0.0 {
+                    let (dx, dy, dz) = (rdf(&s, o + 4) - pos[0], rdf(&s, o + 8) - pos[1], rdf(&s, o + 12) - pos[2]);
+                    v = ((dz * dz + dy * dy) + dx * dx) / (radius * radius);
+                }
+                if best > v {
+                    best = v;
+                }
+            }
+            let more = if ONE > best { f25dd50_closeness(best) } else { 10.0 };
+            add(&mut e, b, more);
+        }
+    }
+
+    for i in 0..n {
+        let b = i * ENTRY;
+        if e[b + 0x4c] == 0 {
+            continue;
+        }
+        if s[0x698] != 0 {
+            let mut word = [0u8; 2];
+            cx.mem_read(rd32(&e, b).wrapping_add(0xe), &mut word);
+            let flags = i16::from_le_bytes(word);
+            let mask = rd16(&s, 0x69a) as i16;
+            if mask & flags == flags {
+                add(&mut e, b, 4.0);
+            }
+        }
+        if e[b + 0x5a] != 0 && target == NONE {
+            add(&mut e, b, 4.0);
+        }
+    }
+
+    if s[0x5b] != 0 && n > 0 {
+        let object = if target == NONE { unit } else { target };
+        let upos = x::obj::fb9dd0(cx, unit).await;
+        let o = |off: u32| l2::body_f32(cx, object, off);
+        let facing = [o(0x70), o(0x74), o(0x78)];
+        let speed = [o(0x88), o(0x8c), o(0x90)];
+        for i in 0..n {
+            let b = i * ENTRY;
+            if e[b + 0x4c] == 0 {
+                continue;
+            }
+            let (dx, dy, dz) = (rdf(&e, b + 0xc) - upos[0], rdf(&e, b + 0x10) - upos[1], rdf(&e, b + 0x14) - upos[2]);
+            let d2 = (dx * dx + dz * dz) + dy * dy;
+            if 1e-4f32 > d2.abs() || !(900.0 > d2) {
+                continue;
+            }
+            let c = f25dd50_cosine([dx, dy, dz], facing, d2);
+            let still = (speed[0] * speed[0] + speed[1] * speed[1]) + speed[2] * speed[2];
+            if (s[0x5c] != 0 || still > 6.25) && 64.0 > d2 && f32::from_bits(0x3f35_04f3) > c {
+                e[b + 0x4d] = 1;
+                if s[0x14] == 0 {
+                    e[b + 0x4c] = 0;
+                    continue;
+                }
+            }
+            let mut w = rdf(&s, 0x60);
+            w = if w > 0.0 { w * 0.5 } else { 5.0 };
+            if 0.0 > c {
+                w -= (w * c) * -1.0;
+            } else if c > f32::from_bits(0x3f5d_b3d7) {
+                w = ((c - f32::from_bits(0x3f5d_b3d7)) * f32::from_bits(0x40ee_d9ea) + ONE) * w;
+            }
+            add(&mut e, b, w);
+        }
+    }
+
+    if s[0x692] != 0 {
+        for i in 0..n {
+            let b = i * ENTRY;
+            if rd32(&e, b + 4) == rd32(&s, 0x694) && e[b + 0x4c] != 0 {
+                add(&mut e, b, 10.0);
+            }
+        }
+    }
+    if n > 0 {
+        cx.mem_write(entries, &e);
+    }
+}
+
+/// `25dd50`: whether the segment's vector is longer than nothing: `sqrt(z*z + y*y + x*x)` on the x87 is above zero.
+fn f25dd50_segment(v: [f32; 3]) -> bool {
+    let x = fp::x87();
+    let l = |f: f32| fp::ld(&x, f);
+    let root = x.sqrt(x.add(x.add(x.mul(l(v[2]), l(v[2])), x.mul(l(v[1]), l(v[1]))), x.mul(l(v[0]), l(v[0]))));
+    fp::above(&x, root, l(0.0))
+}
+
+/// `25dd50`: the squared distance between two places on the x87, `dz*dz + dy*dy + dx*dx` of `a - b`, stored as a float.
+fn f25dd50_apart(a: [f32; 3], b: [f32; 3]) -> f32 {
+    let x = fp::x87();
+    let l = |f: f32| fp::ld(&x, f);
+    let (dx, dy, dz) = (x.sub(l(a[0]), l(b[0])), x.sub(l(a[1]), l(b[1])), x.sub(l(a[2]), l(b[2])));
+    f32::from_bits(x.store32(x.add(x.add(x.mul(dz, dz), x.mul(dy, dy)), x.mul(dx, dx))))
+}
+
+/// `25dd50`: `(sqrt(d2) - r) * 8` on the x87, stored as a float.
+fn f25dd50_outside(d2: f32, r: f32) -> f32 {
+    let x = fp::x87();
+    let l = |f: f32| fp::ld(&x, f);
+    f32::from_bits(x.store32(x.mul(x.sub(x.sqrt(l(d2)), l(r)), l(8.0))))
+}
+
+/// `25dd50`: `sqrt(best) * 10` on the x87, stored as a float.
+fn f25dd50_closeness(best: f32) -> f32 {
+    let x = fp::x87();
+    let l = |f: f32| fp::ld(&x, f);
+    f32::from_bits(x.store32(x.mul(x.sqrt(l(best)), l(10.0))))
+}
+
+/// `25dd50`: `(dz*f.z + dy*f.y + dx*f.x) / sqrt(d2)` on the x87, stored as a float.
+fn f25dd50_cosine(d: [f32; 3], f: [f32; 3], d2: f32) -> f32 {
+    let x = fp::x87();
+    let l = |v: f32| fp::ld(&x, v);
+    let dot = x.add(x.add(x.mul(l(d[2]), l(f[2])), x.mul(l(d[1]), l(f[1]))), x.mul(l(d[0]), l(f[0])));
+    f32::from_bits(x.store32(x.div(dot, x.sqrt(l(d2)))))
 }

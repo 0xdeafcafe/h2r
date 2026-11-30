@@ -28,14 +28,20 @@ guest_layout::record! {
         active @ 0x9: u8,
         /// A flag `1e1a00` picks its release by.
         oa @ 0xa: u8,
+        /// A byte `268c90` skips an actor without.
+        oc @ 0xc: u8,
         /// Set: the unit-less path of `1e2f50`.
         flag_d @ 0xd: u8,
         /// The game tick the actor went inactive (`1e35f0`).
         inactive_since @ 0x10: u32,
+        /// The game tick the squad hand-off (`1c7bb0`) put the actor on the detached list.
+        detached_at @ 0x14: u32,
         /// The driven unit (object handle).
         unit @ 0x18: u32,
         /// A second object handle `1e2f50` uses when `unit` is none (a swarm).
         other @ 0x1c: u32,
+        /// The next actor of the actor's squad, or of the detached list (`1c7bb0`, `1c8700`), none at the end.
+        next_in_squad @ 0x20: u32,
         /// Team index.
         team @ 0x24: i16,
         /// Squad handle.
@@ -54,6 +60,8 @@ guest_layout::record! {
         counter_b @ 0x46: i16,
         /// Picked for the full update this tick.
         selected @ 0x48: u8,
+        /// The best level of a prop reference `262ba0` found this tick: the next tick's floor for a reference's level.
+        o50 @ 0x50: i16,
         /// The character tag datum.
         character @ 0x54: u32,
         /// The first of the actor's prop references, none when it has none (`1e1a00`).
@@ -77,7 +85,11 @@ guest_layout::record! {
         joint_refs @ 0x194: [u8; 0x30],
         /// A byte `25bcb0` and `25bcf0` clear.
         o223 @ 0x223: u8,
+        /// Set by `1e0850` when the unit's held weapon has a word at `+0x2f4` other than none.
+        o22a @ 0x22a: u8,
         o225 @ 0x225: u8,
+        /// The point the actor looks from: the origin of `25f7b0`'s sight line.
+        o22c @ 0x22c: [f32; 3],
         /// The actor's position (`1ca2d0`).
         o238 @ 0x238: [f32; 3],
         /// The location `1e1500` finds for the actor: leaf (none), cluster, bsp.
@@ -121,9 +133,24 @@ guest_layout::record! {
         o31c @ 0x31c: i16,
         /// Ticks `1e2570` adds when it notes a player.
         o31e @ 0x31e: i16,
+        /// A float `267700` takes from `267370`'s number for the prop's actor or object.
+        o2cc @ 0x2cc: f32,
+        /// A word `266640` counts up while the player it picked faces the actor, and takes two from while it still does.
+        o320 @ 0x320: i16,
+        /// `266640`'s tallies over the actor's prop references (cleared with `+0x328` and `+0x32c` each pass); `266540` requires 2 or more.
+        o324 @ 0x324: u8,
+        o325 @ 0x325: u8,
+        o326 @ 0x326: u8,
+        o327 @ 0x327: u8,
         o32c @ 0x32c: u32,
         o338 @ 0x338: u32,
+        /// Cleared by `266640` before it runs `2662f0`.
+        o340 @ 0x340: u8,
         o344 @ 0x344: u32,
+        /// A byte `262ba0` sets once the actor's prop reference `+0x338` has a track block at state 5 or above.
+        o34c @ 0x34c: u8,
+        /// How many ticks the reference `+0x338` has gone without reaching state 6 (`262ba0`), none when not counting.
+        o350 @ 0x350: u32,
         /// A byte `265d30` tests for the target's bonus.
         o354 @ 0x354: u8,
         o358 @ 0x358: u16,
@@ -179,7 +206,59 @@ guest_layout::record! {
         o722 @ 0x722: i16,
         o724 @ 0x724: u32,
         o764 @ 0x764: f32,
+        /// The factor `1c8440` scales a damage by, when positive.
+        o7c0 @ 0x7c0: f32,
         o7e0 @ 0x7e0: u32,
+        /// Set from a notice's bit 8 (`1e4570`, lane 9).
+        o224 @ 0x224: u8,
+        /// Cleared when `o225` is written (`1e4650`).
+        o226 @ 0x226: u8,
+        /// Cleared by `1e4570`.
+        o227 @ 0x227: u8,
+        /// Tested by `1e3920` and `1e4290` for the target.
+        o229 @ 0x229: u8,
+        /// A byte `2605d0` tests: set, it puts `o3f2` up.
+        o220 @ 0x220: u8,
+        /// A byte `260670` tests before it counts a try (`o5e8`).
+        o264 @ 0x264: u8,
+        /// A byte `260670` copies into the path request it builds (`+4`).
+        o3e4 @ 0x3e4: u8,
+        /// A byte `261280` and `260670` test with `+0x418`: the actor holds a position.
+        o3f0 @ 0x3f0: u8,
+        /// Set by `2605d0`; `260670` clears it when the chosen candidate's byte `+0x5b` is clear and `o220` is.
+        o3f2 @ 0x3f2: u8,
+        /// The count word of the four position keys at `+0x402`; 3 when they are cleared (`260670`).
+        o3fe @ 0x3fe: u16,
+        /// A place `260670` aims a path request at when `o358` is positive (`+0x370`, with `+0x36c` and `+0x360`); the target's object position (`265680`).
+        o370 @ 0x370: [f32; 3],
+        /// The tries `260670` counts without a path, reset to 0 when it settles or gives up.
+        o5e8 @ 0x5e8: u16,
+        /// Cleared by `1e17d0` with the target reference's `+0x266`.
+        o270 @ 0x270: u16,
+        /// A reference `1e17d0` lets go of.
+        o348 @ 0x348: u32,
+        /// A float `1e3920` answers when it is not zero.
+        o4cc @ 0x4cc: f32,
+        /// A position record `1e3370` reads when `o50c` is set (`+0x4ec`, with a word at `+0xc`).
+        o4ec @ 0x4ec: [f32; 4],
+        /// Tested by `1e3370`.
+        o5d0 @ 0x5d0: u8,
+        /// A position `1e3370` hands out when `o5d0` is set.
+        o5ec @ 0x5ec: [f32; 3],
+        /// Set by `1e4220`; bit 27 of `o810` follows it.
+        o6d0 @ 0x6d0: u8,
+        /// A vector `1e1e50` hands out.
+        o758 @ 0x758: [f32; 3],
+        /// A reference `1e17d0` lets go of.
+        o7e4 @ 0x7e4: u32,
+        /// The tick the unit command `1e4310` last got taken.
+        o7c8 @ 0x7c8: u32,
+        /// A word `1e1de0` compares with 2.
+        o328 @ 0x328: i16,
+        /// The amount `1e28b0` set (`o3b8` is its flag).
+        o3bc @ 0x3bc: f32,
+        /// The direction `1e28b0` set, normalised.
+        o3c0 @ 0x3c0: [f32; 3],
         /// The animation mode the unit control hands the unit (`1e4390`).
         animation_mode @ 0x7fc: u32,
         o800 @ 0x800: u32,
@@ -194,10 +273,228 @@ guest_layout::record! {
         control_d @ 0x84c: [f32; 3],
         /// The command script the actor runs (`272a00`), a datum or -1.
         command_script @ 0x858: u32,
+        /// The state byte `2662f0` and `267c50` read (`264b50` and `25c9d0` test it for the actor's look).
+        o228 @ 0x228: u8,
+        /// A float `267c50` compares with the character's first thresholds (the target's closeness).
+        o2d8 @ 0x2d8: f32,
+        /// A float `267c50` compares with the character's second threshold.
+        o2dc @ 0x2dc: f32,
+        /// The target's object velocity (`265680`).
+        o37c @ 0x37c: [f32; 3],
+        /// The position the target is expected at: the object position plus 1.5 velocities (`265680`).
+        o388 @ 0x388: [f32; 3],
+        /// The square of the distance from `o3a0` to the actor's eye (`265680`).
+        o398 @ 0x398: f32,
+        /// The distance from the object position to `o3a0`, plus `o36c` (`265680`).
+        o39c @ 0x39c: f32,
+        /// The point half way between the object position and where it is expected (`265680`).
+        o3a0 @ 0x3a0: [f32; 3],
+        /// A word `265680` sets by the target's kind: the ticks until the target lets go, none when it has no end.
+        o3ac @ 0x3ac: u16,
+        /// The threat `267c50` takes from the globals' floats by the actor's level (`+0x328`).
+        o3d4 @ 0x3d4: f32,
+        /// `o3d4` smoothed over the seconds (`267c50`).
+        o3d8 @ 0x3d8: f32,
+        /// Bytes `267c50` sets when the actor's props are seen (`o3dc`), near (`o3dd`), listed (`o3de`) or ahead (`o3df`).
+        o3dc @ 0x3dc: u8,
+        o3dd @ 0x3dd: u8,
+        o3de @ 0x3de: u8,
+        o3df @ 0x3df: u8,
+        /// Ticks `267c50` holds the bytes `o3dc` to `o3df` for.
+        o3e0 @ 0x3e0: u16,
+        /// Ticks `267c50` holds `o3dd` for.
+        o3e2 @ 0x3e2: u16,
+        /// A byte `2662f0` sets when the level reaches 7.
+        o8c @ 0x8c: u8,
     }
 }
 
+/// What `1dfb90` takes from the world to set a new actor up.
+#[derive(Clone, Copy, Debug)]
+pub struct SpawnInit {
+    /// The character tag.
+    pub character: u32,
+    /// The first dword of the character's block at `+0x34` (`1e4990`): bit 0 is the mounted flag, bit 1 another.
+    pub flags: u32,
+    /// The word at `+4` of that element.
+    pub word4: i16,
+    /// The game tick (`[[0x510c54]+8]`).
+    pub time: u32,
+    /// `[0x4686c4]`.
+    pub word_4686c4: i16,
+    /// `[0x470fa0]`.
+    pub word_470fa0: u32,
+}
+
 impl Actor {
+    fn put8(&mut self, at: usize, v: u8) {
+        self.bytes[at] = v;
+    }
+
+    fn put16(&mut self, at: usize, v: u16) {
+        self.bytes[at..at + 2].copy_from_slice(&v.to_le_bytes());
+    }
+
+    fn put32(&mut self, at: usize, v: u32) {
+        self.bytes[at..at + 4].copy_from_slice(&v.to_le_bytes());
+    }
+
+    fn put_vec(&mut self, at: usize, v: [f32; 3]) {
+        for (i, f) in v.iter().enumerate() {
+            self.put32(at + 4 * i, f.to_bits());
+        }
+    }
+
+    /// The stores of `1dfb90` from the actor's character to the call of `1a80e0`, in the order retail makes them.
+    pub fn spawn_init_before_behaviour(&mut self, w: SpawnInit) {
+        const NONE: u32 = u32::MAX;
+        self.put32(0x54, w.character);
+        self.put8(0x7, (w.flags & 1) as u8);
+        self.put16(0x4, w.word4 as u16);
+        for at in [0x18, 0x1c, 0x30, 0x28, 0x34] {
+            self.put32(at, NONE);
+        }
+        self.put16(0x2c, 0xffff);
+        self.put8(0x8, 1);
+        self.put32(0x10, NONE);
+        self.put32(0x14, NONE);
+        for at in [0xa, 0x3c, 0x9, 0xc] {
+            self.put8(at, 0);
+        }
+        self.put32(0x4c, w.time);
+        self.put16(0x42, 0);
+        self.put16(0x46, 0);
+        self.put32(0x58, NONE);
+        for at in (0x5c..=0x78).step_by(4) {
+            self.put32(at, NONE);
+        }
+        self.put16(0x3e, w.word_4686c4 as u16);
+        self.put32(0x7c, NONE);
+        self.put32(0x32c, NONE);
+        self.put32(0x418, w.word_470fa0);
+        self.put8(0x3f2, 0);
+        self.put32(0x3f4, NONE);
+        self.put32(0x3f8, NONE);
+        self.put16(0x3fc, 0xffff);
+        self.put16(0x3fe, 3);
+        for k in 0..4 {
+            self.put32(0x402 + 6 * k, w.word_470fa0);
+        }
+        self.put16(0x84, 3);
+        self.put16(0x86, 1);
+        self.put32(0x88, 0);
+        self.put8(0x220, 0);
+        self.put8(0x221, 0);
+        self.put8(0x229, (w.flags >> 1 & 1) as u8);
+        for at in [0x227, 0x228, 0x222, 0x22a, 0x223, 0x225, 0x226, 0x224] {
+            self.put8(at, 0);
+        }
+        self.bytes[STACK..STACK + 4 * LAYER].fill(0);
+        for k in 0..4 {
+            self.put16(STACK + LAYER * k, 0xffff);
+            self.put32(STACK + 8 + LAYER * k, NONE);
+        }
+        self.put16(0x190, 0xffff);
+    }
+
+    /// The stores of `1dfb90` after the call of `1a80e0`. `rate` is the game time's ticks per second and `forward`
+    /// and `zero` the vectors at `[0x4687a8]` and `[0x468788]`.
+    pub fn spawn_init_after_behaviour(&mut self, rate: i16, forward: [f32; 3], zero: [f32; 3]) {
+        const NONE: u32 = u32::MAX;
+        for at in (0x1e8..=0x21c).step_by(4) {
+            self.put32(at, NONE);
+        }
+        for k in 0..3 {
+            self.put16(0x1c4 + 12 * k, 0xffff);
+        }
+        for k in 0..4 {
+            self.put16(0x194 + 12 * k, 0xffff);
+        }
+        for at in [0x858, 0x85c, 0x28c, 0x26c, 0x274] {
+            self.put32(at, NONE);
+        }
+        for at in [0x2e0, 0x266, 0x268, 0x267] {
+            self.put8(at, 0);
+        }
+        self.put16(0x270, 0);
+        self.bytes[0x3d4..0x3f0].fill(0);
+        self.put32(0x3e8, NONE);
+        self.put8(0x3e4, 0);
+        self.put8(0x50c, 0);
+        self.put32(0x5ac, NONE);
+        self.put16(0x5b0, 0xffff);
+        self.put16(0x5b4, 0);
+        self.put16(0x5b6, 0);
+        self.put16(0x4ac, 0);
+        self.put16(0x504, 0);
+        self.put16(0x6fe, 1);
+        self.put8(0x714, 1);
+        self.put8(0x5d0, 0);
+        self.put8(0x5d1, 0);
+        self.put32(0x634, NONE);
+        self.put16(0x6fc, 0);
+        self.put16(0x700, 0);
+        self.put32(0x718, NONE);
+        self.put32(0x71c, 0.0f32.to_bits());
+        for at in [0x720, 0x702, 0x704, 0x706] {
+            self.put16(at, 0);
+        }
+        self.put32(0x734, 0);
+        self.put32(0x724, NONE);
+        self.put16(0x7c4, 0);
+        self.put32(0x7c8, NONE);
+        self.put32(0x7e0, NONE);
+        self.put8(0x7cc, 0);
+        self.put32(0x7ac, 0.0f32.to_bits());
+        self.put32(0x710, 1.0f32.to_bits());
+        self.put8(0x6d0, 0);
+        self.put16(0x686, 0);
+        self.put8(0x6c0, 0);
+        self.put32(0x6c4, NONE);
+        self.put_vec(0x6e0, forward);
+        self.put_vec(0x6d4, forward);
+        self.put_vec(0x6ec, forward);
+        self.put8(0x6f8, 1);
+        self.put16(0x6fa, 0);
+        self.put8(0x605, 0);
+        self.put16(0x61e, 0);
+        self.put32(0x6c8, 0);
+        self.put8(0x6cc, 0);
+        self.bytes[0x654..0x67c].fill(0);
+        self.put8(0x5d8, 0);
+        self.put16(0x5da, 0);
+        self.put_vec(0x5dc, zero);
+        self.put32(0x7f8, NONE);
+        self.put16(0x5e8, 0);
+        self.put8(0x604, 0);
+        self.put32(0x338, NONE);
+        self.put32(0x33c, 0);
+        self.put8(0x340, 0);
+        for at in [0x350, 0x344, 0x348] {
+            self.put32(at, NONE);
+        }
+        self.put8(0x354, 0);
+        self.put32(0x2e8, NONE);
+        self.put16(0x2ec, 0xffff);
+        self.put16(0x2ee, 0xffff);
+        self.put8(0x2f0, 0);
+        self.put16(0x2f4, (rate as u16).wrapping_mul(10));
+        self.put16(0x2f2, 0xffff);
+        self.put32(0x2f8, 0);
+        self.put32(0x2fc, NONE);
+        self.put32(0x300, NONE);
+        self.put16(0x304, 0);
+        self.put16(0x306, 0);
+        self.put32(0x308, NONE);
+        self.put8(0x30c, 0);
+        self.put16(0x30e, 0);
+        self.put16(0x310, 0xffff);
+        self.put32(0x318, 0.0f32.to_bits());
+        self.put16(0x31c, 0xffff);
+        self.put16(0x31e, 0);
+        self.put16(0x320, 0);
+    }
+
     /// The behaviour index of layer `i` (its first word).
     pub fn layer_behaviour(&self, i: i16) -> i16 {
         let at = STACK + LAYER * i as usize;

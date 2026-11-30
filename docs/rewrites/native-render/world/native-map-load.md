@@ -1,7 +1,7 @@
 # Native renderer: the map load
 
 Status: Built. Sub-page of [native-renderer.md](../native-renderer.md). First-person models and decorator materials still load at first draw.
-Code: `crates/rewrites/render-bridge/src/map_load.rs` (`finish`, `Set`, `not_resident`). Tests: `map_load::tests`, `native_objects_glue::tests::the_map_load_waits_for_the_object_models`, `native_world_glue::tests::the_map_load_waits_for_the_whole_world`.
+Code: `crates/rewrites/render-bridge/src/map_load.rs` (`finish`, `Set`, `not_resident`), `crates/rewrites/render-bridge/src/load_progress.rs`. Tests: `map_load::tests`, `load_progress::tests`, `native_objects_glue::tests::the_map_load_waits_for_the_object_models`, `native_world_glue::tests::the_map_load_waits_for_the_whole_world`.
 Switch: none.
 
 Retail has every resource of a map resident before the first game frame:
@@ -50,10 +50,120 @@ that poll only, so other threads read it in between.
   decorator materials (uploaded as their sets first draw) and first-person
   models (loaded as the player first holds each).
 
+## Progress off the guest thread
+
+A map load runs inside one guest frame. Nothing presents between the
+activation and the first game frame, and the agent's game-thread methods
+wait until it ends. The aim is a guest thread that does only guest and sim
+work, with the rest of the load on workers, a loading screen that keeps
+drawing and moving, and an agent that keeps answering.
+
+### Where the time goes
+
+| Step | Thread | Work | Presents |
+|---|---|---|---|
+| Copy | guest, kernel job worker | the cache-slot copy machine, boosted up to 60 ms of steps per loading frame (`map_copy::FRAME_LIMIT`) | each loading frame |
+| `GAME_ACTIVATE` | guest | the scenario and its tags through the guest's file reads (synchronous host reads: `read_bytes`, `file_io_us`), the guest's fix-ups and table builds, then the `on_start` listeners | no |
+| `map_load::finish` | guest waits, polling every 2 ms | the sets load on workers: `native-world load`, `native-objects load`, `native-post load` and the lights' loader (decode, upload, programs) | no |
+| First game frames | render thread | pipelines still compiling, held and drawn when ready | yes |
+
+The guest's own scenario load is sim data and stays on the guest thread.
+The load's host-side bulk work already runs on workers. The guest thread
+only waits for it, and nothing presents while it waits. `load.timeline`'s
+`stall` segment splits that frame by phase and by counter (`read_bytes`,
+`uploads`, `pipelines`): see
+[agent-api-host.md](../../../extensions/agent/agent-api-host.md#load-timeline).
+
+### The progress value
+
+`render_bridge::load_progress` holds the load's progress in Rust, readable
+from any thread. The guest thread writes it at points it already passes.
+Readers call `snapshot()`.
+
+```text
+copy (guest share)    activation        native sets           done
+0 ........... 0.5 | 0.5 ...... 0.7 | 0.7 ......... 1.0 |   1.0
+loading::draw_art   GAME_ACTIVATE      map_load::wait_for    map_load::finish
+```
+
+- **Copy.** Each loading-screen draw records the share it draws with
+  (`loading_share::progress`). The value never falls within a load.
+- **Activation.** `native_map_work` records the start and end of
+  `GAME_ACTIVATE`. The start fills the copy part, because a map that is
+  already in its slot has nothing to copy.
+- **Sets.** Each poll records how many of the sets with work are resident.
+  `finish` ends the load at 1.
+- **Display only.** Nothing writes it to guest memory and no sim input
+  comes from it, so how long a load takes cannot change the game.
+
+`load.progress` answers it on the connection's own thread
+([agent-api-host.md](../../../extensions/agent/agent-api-host.md#load-progress)).
+
+### Threads
+
+```text
+guest thread   copy steps | GAME_ACTIVATE (guest) | finish: poll, sleep ... | ticks
+workers                     world, objects, lights, post: read, decode, upload
+load-screen    host loading frames every 16 ms once no guest frame for 100 ms
+render thread  draws what the mailbox holds ........................... | game frames
+agent conns    connection reads (load.progress, host.*) answered throughout
+```
+
+### The host-drawn loading screen
+
+```text
+guest draw     draw_art keeps Kept (art, tint, rect, timers, clock, share)
+guest sealed   no frame for 100 ms, load_progress not idle
+load-screen    every 16 ms: Replay::frame -> screen::draw -> Frame -> mailbox
+guest sealed   the next sealed frame replaces it; the loop sees it and rests
+```
+
+1. `loading::draw_art` keeps a `loading::host::Kept` for each draw, none of
+   it in guest memory: the five bitmaps' sizes, the tint, the view
+   rectangle, `Timers`, the widget's offset, the fade, the screen's start
+   and the game clock, the share it drew with, the host clock, and the
+   step between its last two draws. `loading::finish` forgets it.
+2. `game::hud_overlay::place_menu` hands the assets it resolved for a
+   loading pass (the one that samples the back buffer's hold) to
+   `game::loading_host`, which keeps them.
+3. `game::loading_host` runs on a thread of its own (`load-screen`, not in
+   locked runs, which take every frame in order). Once `load_progress` is
+   not idle, a guest frame has not sealed for `QUIET` (100 ms) and a
+   `Kept` exists, `Replay` plans the screen again: the host clock takes the
+   place of the game clock, the share is `max(guest share, load_progress
+   fraction)`, `Timers::fade_in` takes one step per guest frame length
+   passed (the guest's own step, measured between its last two draws),
+   the sweep starts when the fade does, and `row_phase`, `Frame::new` and
+   `screen::draw` build the overlay (not the first frame).
+4. The overlay goes out as a frame of its own scene with no view, cut from
+   the guest's (nothing blends toward it), whose one op is the same
+   `OverlayPass` the guest's loading draw places, in the rasterizer's
+   pixels. It is published to the frame owner's mailbox. The next sealed
+   guest frame replaces it, and the loop rests.
+
+The loop never writes guest memory (`write_draw_state` stays with the
+guest's draw), so the guest's next loading frame finds the state its last
+one left. Its own fade state is the guest's from before the stall, so
+when the guest draws again the bar can step back to it from where the
+host's had moved. A pass whose bitmap images are not decoded in the kept
+assets is skipped with a named gap.
+
+### The agent during a load
+
+`session.status` is answered on the connection's thread while a load is
+running (`load_progress` not idle) and the connection has no request of its
+own queued, from the state last published at a boundary (`at` is that
+boundary's). Other core methods (`session.*` reads of the game,
+`load.timeline`) run on the game thread and wait until the frame ends.
+Connection reads (`load.progress`, `host.*`) do not wait.
+
 ## Not verified
 
-- The loading screen's last frame staying up in a window while `finish`
-  waits, and the load's length on a cold map.
+- The host-drawn loading screen on a live game: that its frames present
+  during `GAME_ACTIVATE` and `finish`, that the bar advances, and how the
+  hand back to the guest's frames looks.
+- The load's length on a cold map.
+- `load.progress` advancing through a load on a live game.
 
 ## Related
 

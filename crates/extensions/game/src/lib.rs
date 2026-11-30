@@ -129,6 +129,8 @@ pub mod hud;
 pub mod hud_native;
 #[cfg(feature = "gpu")]
 pub mod hud_overlay;
+#[cfg(feature = "gpu")]
+pub mod loading_host;
 pub mod hud_kit;
 pub mod hud_kit_world;
 pub mod hud_swap;
@@ -158,7 +160,6 @@ mod menu_music;
 pub mod loaded_map;
 pub mod lockstep_glue;
 pub mod map_bases;
-pub mod intro_skip;
 pub mod map_copy;
 pub mod map_override;
 pub mod map_modes;

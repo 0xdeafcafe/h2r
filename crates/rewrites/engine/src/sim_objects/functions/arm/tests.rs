@@ -24,6 +24,8 @@ fn call() -> (CpuAbi, Guest) {
         .unwrap();
     g.map_zeroed(0x0041_0000, 0x0020_0000, Permissions::RW)
         .unwrap();
+    // The physics component's names (`1d3550`'s immediates).
+    g.map_zeroed(0x001d_3000, 0x1000, Permissions::RW).unwrap();
     g.map_zeroed(STACK, 0x1000, Permissions::RW).unwrap();
     g.set_u32(ONE, ONE_BITS).unwrap();
     g.set_u32(OBJECTS, POOL).unwrap();

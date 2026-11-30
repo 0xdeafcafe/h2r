@@ -26,6 +26,8 @@ pub mod havok;
 pub mod hs;
 pub mod math;
 pub mod obj;
+pub mod path;
+pub mod path_build;
 pub mod players;
 pub mod seat;
 pub mod sound;
@@ -155,10 +157,10 @@ pub(crate) async fn call_mem(
     }
     args.stack[..stack.len()].copy_from_slice(stack);
     assert!(mem.len() <= MEMS, "sim-ai: a call passes at most {MEMS} pointers");
-    args.mem[..mem.len()].copy_from_slice(mem);
+    args.mem[..mem.len()].clone_from_slice(mem);
     let st = Stores { ai: &mut *cx.ai, objects: &mut *cx.objects, rng: &mut *cx.rng };
     let ret = cx.host.callout(addr, &mut args, st).await;
-    mem.copy_from_slice(&args.mem[..mem.len()]);
+    mem.clone_from_slice(&args.mem[..mem.len()]);
     ret
 }
 

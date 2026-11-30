@@ -1007,7 +1007,7 @@ fn unit_release_matches_lifted() {
             .collect();
         assert_eq!(notices, want_notices, "release case {case}: the seat-claim notices");
         for i in 0..16u16 {
-            let o = objects.at_slot_of(i).unwrap().1;
+            let o = objects.at_slot_of(u32::from(i)).unwrap().1;
             assert_eq!(
                 o.body,
                 bytes(&mut mem, BODIES + (BODY * usize::from(i)) as u32, BODY),

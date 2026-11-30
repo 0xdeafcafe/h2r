@@ -67,7 +67,6 @@ pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
     ("lobby_options", crate::lobby_options::GUEST_CALLS),
     ("lobby_tabs::header", crate::lobby_tabs::header::GUEST_CALLS),
     ("lobby_tabs::switch", crate::lobby_tabs::switch::GUEST_CALLS),
-    ("intro_skip", crate::intro_skip::GUEST_CALLS),
     ("map_copy", crate::map_copy::GUEST_CALLS),
     ("map_select", crate::map_select::GUEST_CALLS),
     ("pause_change_map", crate::pause_change_map::GUEST_CALLS),

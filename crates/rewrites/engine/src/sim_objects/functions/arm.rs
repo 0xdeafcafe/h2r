@@ -32,13 +32,14 @@
 //! prediction's end. An entry the stack passes over (its return was taken
 //! by the original, or the frame was unwound) is dropped, counted.
 
-use super::{OBJECTS, ONE, TAGS, TYPES, ZERO, base, value};
+use super::{OBJECTS, ONE, TAGS, TYPES, ZERO, base, machine, value, weapon};
 use crate::function_eval::constant::{
     BYTE, SHAPE_BIAS, SHAPE_SCALE, SHAPES, WAVE_SCALE, WAVES, WRAP_HIGH, WRAP_LOW,
 };
 use guest_layout::points;
 use crate::sim_physics::ARITH;
 use ::sim_objects::functions::curve::Image;
+use ::sim_objects::functions::evaluator::levels::{ComponentNames, WeaponNames};
 use ::sim_objects::functions::evaluator::{
     Answer, BaseNames, Constants, Decline, Env, Globals, Hash, Library, Memory, Tables,
 };
@@ -342,6 +343,9 @@ fn load(m: &impl Memory) -> Option<Library> {
             game: base::GAME,
             game_time: value::GAME_TIME,
             base_import: points::BASE_OBJECT_IMPORT.base,
+            weapon_import: weapon::ENTRY,
+            machine_import: machine::ENTRY,
+            components: machine::COMPONENTS,
         },
         one: w(ONE)?,
         zero: w(ZERO)?,
@@ -358,6 +362,11 @@ fn load(m: &impl Memory) -> Option<Library> {
         },
         random_scale: w(base::RANDOM_SCALE)?,
         base: names,
+        weapon: weapon_names(m)?,
+        component: ComponentNames {
+            flag: w(machine::COMPONENT_IMPORT + 2)?,
+            step: w(machine::COMPONENT_IMPORT + 0x0f)?,
+        },
         curve: Image {
             one: w(ONE)?,
             shape_scale: w(SHAPE_SCALE)?,
@@ -371,6 +380,47 @@ fn load(m: &impl Memory) -> Option<Library> {
         },
     };
     Some(Library::new(constants, Tables::read(m, SHAPES, WAVES)?))
+}
+
+/// `ff5f0`'s string IDs, from the immediates `weapon` reads them at.
+fn weapon_names(m: &impl Memory) -> Option<WeaponNames> {
+    use weapon::*;
+    let w = |at: u32| m.u32(at);
+    let step = |at: u32| m.u8(at).map(|b| b as i8 as i32 as u32);
+    Some(WeaponNames {
+        ff632: w(NAME_FF632)?,
+        ff649: w(NAME_FF649)?,
+        ff655: w(NAME_FF655)?,
+        ff661: w(NAME_FF661)?,
+        ff66d: w(NAME_FF66D)?,
+        ff7b2: w(NAME_FF7B2)?,
+        ff7c4: w(NAME_FF7C4)?,
+        ff7ce: w(NAME_FF7CE)?,
+        ff7d6: w(NAME_FF7D6)?,
+        ff7de: w(NAME_FF7DE)?,
+        ff82d: w(NAME_FF82D)?,
+        ff835: w(NAME_FF835)?,
+        ff8d8: w(NAME_FF8D8)?,
+        ff8e2: w(NAME_FF8E2)?,
+        ff8ee: w(NAME_FF8EE)?,
+        ff8f6: w(NAME_FF8F6)?,
+        ff90c: w(NAME_FF90C)?,
+        ff918: w(NAME_FF918)?,
+        ff9d2: w(NAME_FF9D2)?,
+        ffa17: w(NAME_FFA17)?,
+        ffa29: w(NAME_FFA29)?,
+        ffa31: w(NAME_FFA31)?,
+        ffa39: w(NAME_FFA39)?,
+        ffa8a: w(NAME_FFA8A)?,
+        ffab3: w(NAME_FFAB3)?,
+        ffafe: w(NAME_FFAFE)?,
+        ffb37: w(NAME_FFB37)?,
+        ffb43: w(NAME_FFB43)?,
+        ffba4: w(NAME_FFBA4)?,
+        ffbff: w(NAME_FFBFF)?,
+        step_ffb0a: step(STEP_FFB0A)?,
+        step_ffb3f: step(STEP_FFB3F)?,
+    })
 }
 
 #[cfg(test)]

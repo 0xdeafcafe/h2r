@@ -13,12 +13,18 @@ guest_layout::record! {
         o1a @ 0x1a: i16,
         /// A word `25cca0` tests for 3.
         o1c @ 0x1c: i16,
+        /// A countdown `263670` runs down; at zero it sets `+0x1c` to none.
+        o1e @ 0x1e: i16,
         /// The object of the prop (`1c9a00`).
         object @ 0x20: u32,
         /// The track the reference holds, none when it has none (`1e1a00`).
         track @ 0x14: u32,
         /// The next prop reference of the same actor (`1e1a00`).
         next @ 0x2c: u32,
+        /// The next prop reference to the same prop (`1c9830`), none at the end.
+        next_of_prop @ 0x34: u32,
+        /// The one before it in the prop's list (`269250`, `26ac60`), none at the head.
+        prev_of_prop @ 0x38: u32,
         /// The perception kind: an index into the static table at `0x470f18` (`1e2570`).
         o18 @ 0x18: i16,
         /// A kind of the reference (`295bd0`: 1 and 2 count the same).
@@ -29,5 +35,9 @@ guest_layout::record! {
         o27 @ 0x27: u8,
         /// A time the reference has run (`295bd0`).
         o28 @ 0x28: f32,
+        /// A word `26a8d0` clears.
+        o0c @ 0xc: i16,
+        /// The previous prop reference of the same actor (`26abd0`), none at the head.
+        prev @ 0x30: u32,
     }
 }

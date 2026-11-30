@@ -1211,13 +1211,27 @@ fn run_configured(
     } else {
         match (opts.dsound, host.audio_sink.take()) {
             (false, _) => None,
-            (true, Some(open)) => Some(dsound_glue::install_with_sinks(
-                &loaded.runtime,
-                &k,
-                xbe_bytes,
-                open,
-                pad,
-            )?),
+            (true, Some(open)) => {
+                // A played session renders audio on the output's own clock,
+                // so a slow frame never runs the device dry. Runs that
+                // compare or record the machine (lockstep, a replay, a sim
+                // match, a theater export's sound) keep logical time
+                // (docs/platform/dsound/dsound.md, "Real-time output").
+                let compared = lockstep_on || replaying || sim_mode.is_some();
+                let clock = if compared || host.film_capture.is_some() {
+                    dsound_glue::AudioClock::Logical
+                } else {
+                    dsound_glue::AudioClock::from_env()
+                };
+                Some(dsound_glue::install_with_sinks(
+                    &loaded.runtime,
+                    &k,
+                    xbe_bytes,
+                    open,
+                    pad,
+                    clock,
+                )?)
+            }
             (true, None) => Some(dsound_glue::install(&loaded.runtime, &k, xbe_bytes)?),
         }
     };
@@ -1661,7 +1675,7 @@ fn run_configured(
     #[cfg(feature = "gpu")]
     if opts.d3d
         && !headless
-        && film.is_none()
+        && film.as_ref().is_none_or(|f| f.player_features())
         && !lockstep_on
         && let Some(screen) = host.return_to_menu.take()
     {

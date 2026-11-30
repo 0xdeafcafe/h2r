@@ -17,6 +17,8 @@ pub const LIFECYCLE: &str = "sim.native.lifecycle";
 /// Declares the drivers' own guest calls and installs the four entries.
 pub fn install(b: &mut Builder) {
     b.calls_guest_slice(&[engine::lifecycle::CONTROLFP, engine::lifecycle::COPY_OPTIONS]);
+    // The objects row's four native slots call these themselves.
+    b.calls_guest_slice(::sim_objects::table::lifecycle::GUEST_CALLS);
     b.raw().implement_async(&points::GAME_NEW_MAP, LIFECYCLE, engine::lifecycle::new_map);
     b.raw().implement_async(&points::GAME_DISPOSE_MAP, LIFECYCLE, engine::lifecycle::dispose_map);
     b.raw().implement_async(&points::STRUCTURE_BSP_ACTIVATE, LIFECYCLE, engine::lifecycle::activate_bsp);

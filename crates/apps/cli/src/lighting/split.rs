@@ -97,7 +97,7 @@ pub(super) fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
     Ok(())
 }
 
-fn publish<T>(out: &Path, work: impl FnOnce(&Path) -> Result<T>) -> Result<T> {
+pub(super) fn publish<T>(out: &Path, work: impl FnOnce(&Path) -> Result<T>) -> Result<T> {
     let absolute = std::env::current_dir()?.join(out);
     let parent = absolute.parent().context("--out needs a named directory")?;
     let name = absolute

@@ -7,6 +7,7 @@
 //! Every method names the guest field it reads or writes in its comment.
 //! A fault is kept whole and answered as `sim_script::natives::Fault`;
 //! [`super::builtins::run`] hands the memory fault back to the segment.
+mod campaign;
 mod generated;
 mod leaves;
 mod unit_actions;
@@ -26,6 +27,13 @@ use sim_script::natives::{
 const TIME: u32 = 0x0051_0c54;
 /// The cinematic block, the camera clock, the flashlight record.
 const CINEMATIC: u32 = 0x0051_0c50;
+/// The HUD fade block pointer (words `+0x1d8` from, `+0x1dc` to, `+0x1e0` step).
+const HUD_FADE: u32 = 0x0051_0c4c;
+/// The scenario pointer (`+0x210`: the structure BSP count), and the pending
+/// structure BSP switch: the request word and the pending byte.
+const SCENARIO: u32 = 0x004e_0350;
+const BSP_REQUEST: u32 = 0x0054_7f78;
+const BSP_PENDING: u32 = 0x0054_7f73;
 const CAMERA_CLOCK: u32 = 0x0051_0c6c;
 const FLASHLIGHT: u32 = 0x0051_07e8;
 /// The scene block pointer.
@@ -70,7 +78,6 @@ const FADE_COLOUR: u32 = 0x004e_8c28;
 const RUMBLE: u32 = 0x0050_2120;
 const PHYSICS: u32 = 0x0051_e9c4;
 const KILL_VOLUMES: u32 = 0x0051_e9c8;
-const SCENARIO: u32 = 0x004e_0350;
 /// The single bytes the render and sound flags live in.
 const SCREEN_EFFECT_STOP_FLAG: u32 = 0x004b_5690;
 const SCREEN_EFFECT_STOP_DONE: u32 = 0x004b_569d;
@@ -282,6 +289,22 @@ impl GameHost for GuestHost<'_> {
     fn set_flashlight_mode(&mut self, value: u8) -> HostResult<()> {
         self.at(|m| m.set_u8(record(m, FLASHLIGHT, 8)?, value))
     }
+    fn bsp_count(&mut self) -> HostResult<i32> {
+        self.at(|m| m.i32(record(m, SCENARIO, 0x210)?))
+    }
+    fn bsp_switch_pending(&mut self) -> HostResult<u8> {
+        self.at(|m| m.u8(BSP_PENDING))
+    }
+    fn set_bsp_switch(&mut self, bsp: u16, pending: u8) -> HostResult<()> {
+        self.at(|m| {
+            m.set_u16(BSP_REQUEST, bsp)?;
+            m.set_u8(BSP_PENDING, pending)
+        })
+    }
+    fn bsp_switch_notice(&mut self, bsp: u16, pending: u8) -> HostResult<()> {
+        logging::gap!((), "bsp switch request ({bsp}, pending {pending}): the player notice 0x24cdaf, 0x1a0180 and 0x24cbee of 0x12b850 is not ported: no lifted fallback; no notice is sent");
+        Ok(())
+    }
     fn finish_objectives(&mut self, count: usize) -> HostResult<()> {
         self.at(|m| {
             let block = m.u32(OBJECTIVES)?;
@@ -333,6 +356,9 @@ impl ObjectHost for GuestHost<'_> {
     }
     fn object_parent(&mut self, object: u32) -> HostResult<u32> {
         self.at(|m| m.u32(unchecked_body(m, object)?.wrapping_add(BODY_PARENT)))
+    }
+    fn set_hidden(&mut self, object: u32, hidden: bool) -> HostResult<()> {
+        self.at(|m| unit_actions::set_attached(m, object, hidden))
     }
     fn set_phantom_power(&mut self, object: u32, on: bool) -> HostResult<()> {
         self.at(|m| {
@@ -602,6 +628,21 @@ impl CameraHost for GuestHost<'_> {
 }
 
 impl CinematicHost for GuestHost<'_> {
+    fn hud_fade(&mut self, target: u32, seconds: u32) -> HostResult<()> {
+        self.at(|m| {
+            let block = m.u32(HUD_FADE)?;
+            if f32::from_bits(seconds) == 0.0 {
+                m.set_u32(block.wrapping_add(0x1d8), target)?;
+                m.set_u32(block.wrapping_add(0x1dc), target)?;
+                return m.set_u32(block.wrapping_add(0x1e0), 0);
+            }
+            let ticks = crate::players_phases::leaves::seconds_to_ticks(&*m, seconds)? as i32;
+            let from = f32::from_bits(m.u32(block.wrapping_add(0x1d8))?);
+            m.set_u32(block.wrapping_add(0x1dc), target)?;
+            let step = (f32::from_bits(target) - from) / ticks.max(1) as f32;
+            m.set_u32(block.wrapping_add(0x1e0), step.to_bits())
+        })
+    }
     fn set_skip(&mut self, skipping: bool) -> HostResult<()> {
         self.at(|m| m.set_u8(record(m, CINEMATIC, 6)?, u8::from(skipping)))
     }

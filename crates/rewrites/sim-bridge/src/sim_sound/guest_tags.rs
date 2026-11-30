@@ -13,7 +13,8 @@
 //! | scale rows | gestalt `+0xc`, 20 bytes: pitch `+8`, `+0xa` |
 //! | bounds rows | gestalt `+0x1c`, 10 bytes: natural `+2`, `+4`, playable `+6`, `+8` (`0x218f50`) |
 //! | pitch ranges | gestalt `+0x24`, 12 bytes: bounds row `+2`, first permutation `+8`, count `+0xa` |
-//! | permutations | gestalt `+0x2c`, 16 bytes: skip `+2`, length in ms `+6` (`0x218c60`) |
+//! | permutations | gestalt `+0x2c`, 16 bytes: skip `+2`, encoded size `+8`, the length from it ([`length_ms`], `0x218ca0`) |
+//! | rate | the tag's definition: sample rate `+3`, encoding `+4`, compression `+5` (`0x218b80`) |
 //! | promotion banks | gestalt `+0x4c`, `0x1c` bytes: rows at `+4`, 16 bytes a row, its range `+0` (`0x218f10`) |
 //! | looping sound (`lsnd`) | the tag's definition: flags `+0` (bit 7 one loop a tag), tracks `+0x1c` (count, rows), details `+0x24` |
 //! | loop tracks | `0x58` bytes: flags `+4`, fade in `+0xc`, fade out `+0x10`, segment references at [`SEGMENT_REFS`] (the index at `+4`), crossfade `+0x50` (`0x21a250`) |
@@ -112,6 +113,42 @@ pub fn class_holds(m: &dyn GuestMemory, tag: TagIndex) -> Result<bool, MemFault>
     Ok(m.u16(row.wrapping_add(8))? & 0b1010 != 0 || m.u16(row.wrapping_add(0xa))? & 0x800 != 0)
 }
 
+/// `0x218ca0(range, permutation, 0.0)` truncated to whole milliseconds:
+/// how long a permutation plays, worked out from its encoded size
+/// (permutation `+8`) as `0x20b3c0` does for every sound but campaign
+/// dialogue with language timing. `+6` (the "language neutral time" that
+/// `0x218c60` reads) is 0 on every class but dialogue, so it is no length.
+///
+/// `0x218b80` gives `size * 1000 * per byte[+5] * per channel[+4] *
+/// 2^(natural / 1200) / (rate[+3] * 2^(lowest / 1200))`, the lowest pitch
+/// the sum of the playback row's (`+0x18`, `+0x1a`) and the scale row's
+/// (`+8`, `+0xa`) smaller bounds; `0x218ca0` scales it by
+/// `2^((0 - natural) / 1200)`, so the natural pitch cancels. `None` for a
+/// rate, encoding or compression index outside retail's tables.
+pub fn length_ms(m: &dyn GuestMemory, def: u32, playback_pitch: [i16; 2], permutation: u16) -> Result<Option<u32>, MemFault> {
+    /// `0x44a054`: samples a second by the tag's `+3`.
+    const RATE: [f32; 3] = [22050.0, 44100.0, 32000.0];
+    /// `0x44a060`: by encoding `+4` (mono, stereo, codec).
+    const PER_CHANNEL: [f32; 3] = [1.0, 0.5, 1.0];
+    /// `0x44a06c`: samples a byte by compression `+5` (16-bit big endian,
+    /// Xbox ADPCM, IMA ADPCM, 16-bit little endian, WMA).
+    const PER_BYTE: [f32; 5] = [0.5, 64.0 / 36.0, 0.5, 0.5, 1.0];
+    let gestalt = m.u32(GESTALT)?;
+    let size = m.u32(m.u32(gestalt.wrapping_add(0x2c))?.wrapping_add(16 * u32::from(permutation)).wrapping_add(8))?;
+    let index = |at: u32| -> Result<usize, MemFault> { Ok(usize::try_from(m.u8(def.wrapping_add(at))? as i8).unwrap_or(usize::MAX)) };
+    let (Some(rate), Some(channel), Some(per_byte)) =
+        (RATE.get(index(3)?), PER_CHANNEL.get(index(4)?), PER_BYTE.get(index(5)?))
+    else {
+        return Ok(None);
+    };
+    // Retail reads the scale row at the tag's index, -1 included.
+    let scale = m.u32(gestalt.wrapping_add(0xc))?.wrapping_add((i32::from(m.u8(def.wrapping_add(0xb))? as i8) * 20) as u32);
+    let scale_low = i16_at(m, scale.wrapping_add(8))?.min(i16_at(m, scale.wrapping_add(0xa))?);
+    let lowest = f64::from(playback_pitch[0].min(playback_pitch[1])) + f64::from(scale_low);
+    let ms = f64::from(size) * 1000.0 * f64::from(*per_byte) * f64::from(*channel) / (f64::from(*rate) * (lowest / 1200.0).exp2());
+    Ok(Some(ms as f32 as u32))
+}
+
 /// A block's rows: its count (none below 1) and its first row.
 fn block(m: &dyn GuestMemory, at: u32) -> Result<(u32, u32), MemFault> {
     Ok(((m.u32(at)? as i32).max(0) as u32, m.u32(at.wrapping_add(4))?))
@@ -184,7 +221,8 @@ impl Snapshot {
         for i in 0..count.max(0) {
             let index = (i32::from(first) + i32::from(i)) as u16;
             let p = perms.wrapping_add(16 * u32::from(index));
-            let permutation = Permutation { skip: m.u16(p.wrapping_add(2))?, length_ms: Some(u32::from(m.u16(p.wrapping_add(6))?)) };
+            // The length needs the tag's rate and pitch: `read_tag` adds it.
+            let permutation = Permutation { skip: m.u16(p.wrapping_add(2))?, length_ms: None };
             self.permutations.insert(index, permutation);
         }
         self.ranges.insert(absolute as u16, range);
@@ -217,7 +255,16 @@ impl Snapshot {
             distance: distance(m, def, p)?,
         };
         for i in 0..i32::from(sound.range_count).max(0) {
-            self.read_range(m, i32::from(sound.first_range) + i)?;
+            let absolute = i32::from(sound.first_range) + i;
+            self.read_range(m, absolute)?;
+            let Some(range) = self.ranges.get(&(absolute as u16)).copied() else { continue };
+            for k in 0..range.count.max(0) {
+                let index = (i32::from(range.first_permutation) + i32::from(k)) as u16;
+                let length = length_ms(m, def, sound.playback.pitch, index)?;
+                if let Some(p) = self.permutations.get_mut(&index) {
+                    p.length_ms = length;
+                }
+            }
         }
         if sound.scale >= 0 {
             let s = m.u32(gestalt.wrapping_add(0xc))?.wrapping_add(20 * sound.scale as u32);
@@ -315,7 +362,7 @@ mod tests {
         assert_eq!(t.playback, Playback { gain: -2.0, gain_range: 1.5, pitch: [-100, 100] });
         assert_eq!(s.range(2), Some(&PitchRange { natural: [1, 2], playable: [3, 4], first_permutation: 5, count: 2 }));
         assert_eq!(s.range(3).map(|r| (r.first_permutation, r.count)), Some((7, 1)));
-        assert_eq!(s.permutation(6), Some(&Permutation { skip: 0x8000, length_ms: Some(250) }));
+        assert_eq!(s.permutation(6).map(|p| p.skip), Some(0x8000));
         assert_eq!(s.scale(1), Some(&Scale { pitch: [10, 20] }));
         assert_eq!(s.promotion(0, 2), Some(1));
         assert!(t.history_off(), "class flag bit 5");
@@ -358,6 +405,78 @@ mod tests {
         assert!(loop_shared(&g, looping).unwrap());
         assert!(!loop_shared(&g, TAG).unwrap());
         assert_eq!(Snapshot::of_loop(&g, TagIndex(0xe200_0004)).unwrap(), Snapshot::default());
+    }
+
+    /// Every permutation of the fixture's tag `size` bytes, its pitch
+    /// bounds 0: the length is the size's alone.
+    fn sized(rate: u8, encoding: u8, compression: u8, size: u32) -> FakeGuest {
+        let mut g = guest();
+        g.put_u8(DEF + 3, rate).put_u8(DEF + 4, encoding).put_u8(DEF + 5, compression);
+        g.put_u16(PLAYBACK + 0x38 + 0x18, 0).put_u16(PLAYBACK + 0x38 + 0x1a, 0);
+        g.put_u16(SCALES + 20 + 8, 0).put_u16(SCALES + 20 + 0xa, 0);
+        for p in 5..=7 {
+            g.put_u32(PERMS + 16 * p + 8, size);
+        }
+        g
+    }
+
+    #[test]
+    fn a_permutations_length_comes_from_its_size_not_the_dialogue_time() {
+        let lengths = |g: &FakeGuest| {
+            let s = Snapshot::of_tag(g, TAG, -1).unwrap();
+            [5, 6, 7].map(|p| s.permutation(p).unwrap().length_ms)
+        };
+        // 16-bit mono at 22050 Hz: 44100 bytes are a second. The fixture's
+        // `+6` (1000, 250, 40 ms) is dialogue timing and is not read.
+        assert_eq!(lengths(&sized(0, 0, 0, 44100)), [Some(1000); 3]);
+        // Xbox ADPCM stereo at 44100 Hz: 36 bytes a 64-sample channel block.
+        assert_eq!(lengths(&sized(1, 1, 1, 72000)), [Some(1451); 3]);
+        // The lowest pitch an octave down plays twice as long.
+        let mut g = sized(1, 1, 1, 72000);
+        g.put_u16(PLAYBACK + 0x38 + 0x18, (-1000i16) as u16).put_u16(SCALES + 20 + 0xa, (-200i16) as u16);
+        assert_eq!(lengths(&g), [Some(2902); 3]);
+        // A rate outside retail's table gives no length.
+        assert_eq!(lengths(&sized(3, 0, 0, 44100)), [None; 3]);
+    }
+
+    /// Menu music's shape: a looping sound whose in and loop are retail
+    /// sounds with a dialogue time of 0. Read from the map, the in holds
+    /// its track across the ticks of its length, then the loop follows it.
+    #[test]
+    fn a_looping_sounds_in_segment_holds_across_ticks() {
+        use sim_sound::instances::{Flat, Rng, Sounds, SourceParams};
+        use sim_sound::owners::NullOwners;
+        // One second of 16-bit mono at 22050 Hz: 30 ticks.
+        let mut g = sized(0, 0, 0, 44100);
+        for p in 5..=7 {
+            g.put_u16(PERMS + 16 * p + 6, 0);
+        }
+        let (def, tracks) = (ENTRIES + 0xc00, ENTRIES + 0xd00);
+        let looping = TagIndex(0xe200_0005);
+        g.put_u32(ENTRIES + 5 * 16 + 8, def);
+        g.put_u32(def + 0x1c, 1).put_u32(def + 0x20, tracks);
+        for at in SEGMENT_REFS {
+            g.put_u32(tracks + at + 4, u32::MAX);
+        }
+        g.put_u32(tracks + SEGMENT_REFS[usize::from(Segment::IN.0)] + 4, TAG.0);
+        g.put_u32(tracks + SEGMENT_REFS[usize::from(Segment::LOOP.0)] + 4, TAG.0);
+        let tags = Snapshot::of_loop(&g, looping).unwrap();
+        let mut s = Sounds::new();
+        let mut rng = Rng::new(1);
+        let h = s.loop_start(&mut rng, &tags, &Flat(0.0), looping, 7, SourceParams::default(), false, 0).unwrap();
+        let first = s.loops().get(h).unwrap().tracks[0].primary.expect("the in plays");
+        for tick in 1..30 {
+            s.step_loops(&mut rng, &tags, &Flat(0.0), tick);
+            s.step(tick, &mut NullOwners);
+            let t = &s.loops().get(h).unwrap().tracks[0];
+            assert_eq!((t.current, t.primary), (Segment::IN, Some(first)), "tick {tick}: the in still plays");
+        }
+        s.step_loops(&mut rng, &tags, &Flat(0.0), 30);
+        s.step(30, &mut NullOwners);
+        let t = &s.loops().get(h).unwrap().tracks[0];
+        assert_eq!(t.current, Segment::LOOP, "the in's end moves the chain on");
+        assert!(t.primary.is_some_and(|p| p != first && s.live(p)), "the loop plays");
+        assert_eq!(s.counters().zero_length, 0);
     }
 
     #[test]

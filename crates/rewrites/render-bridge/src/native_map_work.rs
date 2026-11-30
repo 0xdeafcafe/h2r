@@ -150,6 +150,40 @@ pub fn reset() {
     request_bsp_load();
 }
 
+/// Set while `GAME_ACTIVATE` runs. Activation switches to the first BSP
+/// (`BSP_SWITCH` at `0x0018f02f`) and may draw loading frames before it
+/// returns; the game start then resets the native state and loads the
+/// map's sets once ([`NativeMapWork`]). A BSP load started inside the
+/// activation would be thrown away by that reset and done again.
+static ACTIVATING: AtomicBool = AtomicBool::new(false);
+
+/// Whether a map activation is running ([`ACTIVATING`]): the BSP loads
+/// wait for its start.
+pub(crate) fn activating() -> bool {
+    ACTIVATING.load(Ordering::Acquire)
+}
+
+fn activation_begins() {
+    ACTIVATING.store(true, Ordering::Release);
+    crate::load_progress::activation_begins();
+}
+
+fn activation_ends() {
+    ACTIVATING.store(false, Ordering::Release);
+    crate::load_progress::activation_ends();
+}
+
+/// A BSP switch or a revert returned: the active BSP's sets reload
+/// ([`reload_bsp`]), except inside an activation, whose start loads them.
+/// Whether they reload now.
+fn bsp_changed() -> bool {
+    if activating() {
+        return false;
+    }
+    reload_bsp();
+    true
+}
+
 pub(crate) fn request_bsp_load() {
     BSP_LOAD_PENDING.store(true, Ordering::Release);
 }
@@ -216,7 +250,11 @@ impl Feature for NativeMapWork {
         b.snapshot(SnapshotPolicy::Stateless);
         // The map load ends with the native sets in (`map_load::finish`),
         // as retail's ends with the whole cache file read.
+        b.raw().observe_before(&points::GAME_ACTIVATE, "native_map_activation", |_| activation_begins());
+        // A failed activation has no start: the flag still clears.
+        b.raw().observe_after(&points::GAME_ACTIVATE, "native_map_activation_end", |_| activation_ends());
         b.game().on_start("native_map_reset", |o| {
+            activation_ends();
             reset();
             crate::map_load::finish(o.runtime);
         });
@@ -229,8 +267,9 @@ impl Feature for NativeMapWork {
             for point in [&points::BSP_SWITCH, &points::GAME_STATE_REVERT] {
                 b.raw()
                     .observe_after(point, "native_bsp_reload", |o| {
-                        reload_bsp();
-                        crate::map_load::finish(o.runtime);
+                        if bsp_changed() {
+                            crate::map_load::finish(o.runtime);
+                        }
                     })
                     .optional();
             }
@@ -242,6 +281,20 @@ impl Feature for NativeMapWork {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_activations_bsp_switch_leaves_the_load_to_the_start() {
+        activation_begins();
+        let before = bsp_generation();
+        BSP_LOAD_PENDING.store(false, Ordering::Release);
+        assert!(!bsp_changed(), "inside the activation the start loads the sets");
+        assert_eq!(bsp_generation(), before);
+        assert!(!bsp_load_pending());
+        activation_ends();
+        assert!(bsp_changed(), "a switch in a running game reloads");
+        assert!(bsp_generation() > before);
+        assert!(bsp_load_pending());
+    }
 
     #[test]
     fn a_map_change_resets_stages_and_rejects_old_workers() {

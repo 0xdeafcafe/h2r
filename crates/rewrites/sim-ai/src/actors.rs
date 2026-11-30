@@ -19,7 +19,7 @@ use crate::x;
 
 const NONE: u32 = u32::MAX;
 /// `[0x470fa0]`: a `.data` word, all ones as loaded, that `1e22d0` writes into an actor's table.
-const WORD_470FA0: u32 = u32::MAX;
+pub(crate) const WORD_470FA0: u32 = u32::MAX;
 
 /// Guest address to Rust path, one row per ported function of this module.
 pub const PORTS: &[Port] = &[
@@ -58,9 +58,14 @@ pub const ENTRIES: &[Entry] = &[
     Entry::new(0x1e23c0, Sig::new(&[], 1, RetKind::None), thunk_1e23c0).replaces_guest(),
     Entry::new(0x1e2570, Sig::new(&[], 5, RetKind::None), thunk_1e2570).replaces_guest(),
     Entry::new(0x1e4990, Sig::new(&[Reg::Ecx], 0, RetKind::Eax), thunk_1e4990).replaces_guest(),
+    Entry::new(0x1df5d0, Sig::new(&[Reg::Ecx, Reg::Esi], 0, RetKind::Al), thunk_1df5d0).replaces_guest(),
 ];
 
 type Fut<'a> = std::pin::Pin<Box<dyn std::future::Future<Output = Ret> + Send + 'a>>;
+
+fn thunk_1df5d0<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+    Box::pin(async move { Ret::al(f1df5d0(cx, args.ecx() as u16 as i16, args.reg(Reg::Esi) as u16 as i16).await) })
+}
 
 fn thunk_1e1500<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
     Box::pin(async move { Ret::al(f1e1500(cx, Handle::from_raw(args.stack(0))).await) })
@@ -753,7 +758,7 @@ pub async fn f1e1a00(cx: &mut AiCx<'_>, actor: Handle, flag: u32) {
     }
     x::ai::f2628f0(cx, actor).await;
     if cx.actor(actor).o3f4() != NONE {
-        x::ai::f26dc20(cx, actor).await;
+        crate::firing_positions::sets::f26dc20(cx, actor).await;
     }
     if cx.actor(actor).o7() != 0 {
         if cx.actor(actor).other() != NONE {
@@ -1092,7 +1097,7 @@ pub async fn f1e34e0(cx: &mut AiCx<'_>, actor: Handle) {
     f1e3790(cx, actor).await;
     x::ai::f262ba0(cx, actor).await;
     x::ai::f204ca0(cx, actor).await;
-    x::ai::f26dde0(cx, actor).await;
+    crate::firing_positions::sets::f26dde0(cx, actor).await;
     x::ai::f266640(cx, actor).await;
     x::ai::f267c50(cx, actor).await;
     f1e36d0(cx, actor);
@@ -1589,7 +1594,7 @@ pub async fn f1e1500(cx: &mut AiCx<'_>, actor: Handle) -> bool {
         };
         if o3f8 != NONE {
             if o3f4 != NONE {
-                x::ai::f26dc20(cx, actor).await;
+                crate::firing_positions::sets::f26dc20(cx, actor).await;
             }
             let a = cx.actor_mut(actor);
             a.set_o3f8(NONE);

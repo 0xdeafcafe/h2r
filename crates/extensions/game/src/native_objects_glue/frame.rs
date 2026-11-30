@@ -204,11 +204,19 @@ impl Glue {
                 .map(|cover| cover.node_maps.as_slice())
         };
         let mounted = render_bridge::native_scene_lists::DisplayGeometry::Mounted(&maps);
+        // The records' parts, from the same mounted models: a model only
+        // the native loader read (a weapon on the ground) has no parts in
+        // the guest's cache.
+        let section_parts = |model: u32| {
+            coverage
+                .get(&TagId(model))
+                .map(|cover| cover.section_parts.as_slice())
+        };
         let mut extracted = Vec::new();
         let mut seen = HashSet::new();
         for &handle in &drawn {
             let records =
-                match render_bridge::native_scene_lists::frame_models(mem, handle, lod, mounted) {
+                match render_bridge::native_scene_lists::frame_models(mem, handle, lod, mounted, &section_parts) {
                     Ok(records) => records,
                     // No tick has built this pose yet (the first frames of a
                     // level, before a tick's end): a named gap, drawn when a
@@ -450,6 +458,9 @@ impl Glue {
             let read = crate::native_world_glue::ReadMemory(mem);
             let mut formats = None;
             let bytes = |at: u32, len: usize| mem.bytes(at, len).ok();
+            // Hardware `c[20]` through the parts: the bank's register 2,
+            // then what each drawn pass that declares it leaves.
+            let mut row20 = layer_entry.c18.row20();
             for instance in scene.instances_of(view) {
                 let model = Some(models.drawn_model(instance.model, tint))
                     .filter(|&m| lit.has(m))
@@ -471,6 +482,7 @@ impl Glue {
                             time,
                             view.structure_parameters.as_ref(),
                             structure_lit,
+                            row20,
                         )
                         .and_then(|mut draw| {
                             if structure_lit {
@@ -488,6 +500,7 @@ impl Glue {
                         }
                     };
                     draw.stipple = fade_rows(mem, &fades, instance.key, part.key.section, 3);
+                    row20 = lit.row20_after(model, row20, &draw);
                     draws.push((model, draw));
                 }
             }
@@ -544,6 +557,11 @@ impl Glue {
         let mut sorted_planned = Vec::new();
         let mut sorted_from = Vec::new();
         for (layer, planned, from) in layered {
+            // Every item of the pass refused (each logged above): no
+            // stage, as the first person's layers.
+            if planned.is_empty() {
+                continue;
+            }
             if is_sorted(layer) {
                 sorted_planned.extend(planned);
                 sorted_from.extend(from);

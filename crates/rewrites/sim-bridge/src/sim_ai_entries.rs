@@ -31,7 +31,7 @@ use crate::sim_ai_host::GuestHost;
 const NOT_INSTALLED: [u32; 3] = [0x001c_83c0, 0x0025_c170, 0x001c_79e0];
 
 /// The point of each installed entry, by address.
-const POINTS: [&Point; 19] = [
+const POINTS: [&Point; 27] = [
     &points::AI_ACTOR_FOUND,
     &points::AI_SCRIPT_TIMER,
     &points::AI_TARGET_REPORT,
@@ -51,11 +51,47 @@ const POINTS: [&Point; 19] = [
     &points::AI_MAP_DISPOSE,
     &points::AI_RECORDED_NEW_MAP,
     &points::AI_RECORDED_DISPOSE_MAP,
+    &points::AI_PATH_REQUEST,
+    &points::AI_FRIENDLY_RAY,
+    &points::AI_FRIENDLY_ARC,
+    &points::AI_UNIT_OF_OTHER_TEAM,
+    &points::AI_PROPS_REFRESH,
+    &points::AI_TEAM_RELATION,
+    &points::AI_INJURY_NOTICE,
+    &points::AI_KILL_NOTICE,
+];
+
+/// The points of the written senses' entries (lane 3), by address.
+const SENSE_POINTS: [&Point; 23] = [
+    &points::AI_SENSE_CLUSTERS_DEAF,
+    &points::AI_SENSE_CLUSTERS_DISTANCE,
+    &points::AI_SENSE_RECORD_DIRECTION,
+    &points::AI_SENSE_SCRIPTS_RELEASE,
+    &points::AI_SENSE_IMPULSES_AGE,
+    &points::AI_SENSE_PROP_NOTICE,
+    &points::AI_SENSE_STATE_ONE,
+    &points::AI_SENSE_STATE_SIX,
+    &points::AI_SENSE_OBJECT_NOTICE,
+    &points::AI_SENSE_REFERENCE_NOTICE,
+    &points::AI_SENSE_PAIR_TELL,
+    &points::AI_SENSE_OBSERVATION_EMPTY,
+    &points::AI_SENSE_TRACK_EMPTY,
+    &points::AI_SENSE_LOOK,
+    &points::AI_SENSE_OBJECT_POINT,
+    &points::AI_SENSE_REFERENCE_LEVEL,
+    &points::AI_SENSE_REFERENCE_TELL,
+    &points::AI_SENSE_REFERENCE_COUNTS,
+    &points::AI_SENSE_TRACK_CLEAR,
+    &points::AI_SENSE_TRACK_BYTE,
+    &points::AI_SENSE_POINT_NOTICE,
+    &points::AI_SENSE_FIRING_SET_TAKE,
+    &points::AI_SENSE_FIRING_POSITION_SET,
 ];
 
 fn point_of(addr: u32) -> &'static Point {
     POINTS
         .iter()
+        .chain(SENSE_POINTS.iter())
         .copied()
         .find(|p| p.base == addr)
         .unwrap_or_else(|| panic!("sim-ai entry {addr:#x} has no point in guest_layout::points (add one, or list it in NOT_INSTALLED)"))
@@ -90,8 +126,11 @@ pub async fn run_entry(cx: Cx, sig: Sig, thunk: Thunk, needs_tags: bool) -> Entr
     let mut objects = ObjectTable::default();
     let mut players = PlayersState::default();
     let mut game = GameState::default();
+    // The AI's arrays stay in the guest: the headers and salts now, each record when the port
+    // first touches it, through this entry's memory while `_reading` is held.
+    let _reading = sim_ai::guest::reading(&cx);
     let (rng, tick) = cx.read(|m| {
-        ai.import(m).unwrap_or_else(|e| panic!("sim-ai entry import the AI: {e:?}"));
+        ai.refresh(m).unwrap_or_else(|e| panic!("sim-ai entry: refresh the AI: {e:?}"));
         match ObjectTable::import(m) {
             Ok(Some(t)) => objects = t,
             Ok(None) | Err(sim_objects::ImportError::Fault(_)) => {}

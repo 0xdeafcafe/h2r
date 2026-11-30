@@ -94,6 +94,11 @@ pub struct ObjectTable {
     /// The guest array's data address (where slot 0's header is), which a
     /// block's owner word is an offset into; 0 until an import reads it.
     data_addr: u32,
+    /// Each live slot's body as the guest last had it when this table read it
+    /// (an import, a refresh, an in-place resync). A scatter compares the
+    /// guest's body with it to name a stale write ([`Self::note_stale`]);
+    /// nothing else reads it, and it is not state.
+    imported: std::collections::HashMap<u16, Vec<u8>>,
 }
 
 impl Default for ObjectTable {
@@ -109,7 +114,7 @@ impl ObjectTable {
     /// An empty table of `capacity` slots whose first salt is
     /// `name | 0x8000`.
     pub fn new(capacity: u32, name: u16) -> Self {
-        Self { pool: Pool::new(capacity, name), name, heap: BlockPool::default(), data_addr: 0 }
+        Self { pool: Pool::new(capacity, name), name, heap: BlockPool::default(), data_addr: 0, imported: Default::default() }
     }
 
     pub fn capacity(&self) -> u32 {
@@ -181,12 +186,17 @@ impl ObjectTable {
     /// `datum_new`: the first free slot at or after the scan start, else
     /// the high water. `None` when the array is full.
     pub fn alloc(&mut self, record: ObjectRecord) -> Option<Handle> {
-        self.pool.alloc(record)
+        let h = self.pool.alloc(record)?;
+        // A Rust-made object has no guest copy to be stale against.
+        self.imported.remove(&h.index());
+        Some(h)
     }
 
     /// `datum_delete`, refusing a handle whose salt is not the slot's.
     pub fn delete(&mut self, h: Handle) -> Result<ObjectRecord, StaleHandle> {
-        self.pool.free(h)
+        let r = self.pool.free(h)?;
+        self.imported.remove(&h.index());
+        Ok(r)
     }
 
     pub fn get(&self, h: Handle) -> Option<&ObjectRecord> {
@@ -315,8 +325,9 @@ impl ObjectTable {
         let mut heap_bytes = Reader::new(r.take(len)?);
         let heap = BlockPool::decode(&mut heap_bytes)?;
         heap_bytes.end(KIND)?;
-        let pool = Pool::decode(KIND, self.pool.capacity(), self.name, self.pool.version(), &body[8 + len..])?;
-        Ok(Self { pool, name: self.name, heap, data_addr })
+        let pool: Pool<ObjectRecord> = Pool::decode(KIND, self.pool.capacity(), self.name, self.pool.version(), &body[8 + len..])?;
+        let imported = pool.iter().map(|(h, r)| (h.index(), r.body.clone())).collect();
+        Ok(Self { pool, name: self.name, heap, data_addr, imported })
     }
 
     /// The table the guest's objects array holds now (`global::OBJECTS`):
@@ -371,7 +382,8 @@ impl ObjectTable {
             Err(HeapError::Fault(_)) => BlockPool::default(),
             Err(HeapError::Corrupt(what)) => return Err(ImportError::Corrupt(what)),
         };
-        Ok(Some(Self { pool, name: OBJECT_NAME, heap, data_addr: data }))
+        let imported = pool.iter().map(|(h, r)| (h.index(), r.body.clone())).collect();
+        Ok(Some(Self { pool, name: OBJECT_NAME, heap, data_addr: data, imported }))
     }
 
     /// Re-read object `h`'s header fields and body from the guest, for a
@@ -403,6 +415,7 @@ impl ObjectTable {
             body,
         };
         let Some(slot) = self.pool.get_mut(h) else { return Ok(false) };
+        self.imported.insert(h.index(), record.body.clone());
         *slot = record;
         Ok(true)
     }
@@ -518,8 +531,10 @@ impl ObjectTable {
             if (held.flags, held.kind, held.cluster, held.body_size, held.body_addr) == (flags, kind, cluster, body_size, body_addr)
                 && held.body == scratch
             {
+                self.imported.entry(handle.index()).or_default().clone_from(&scratch);
                 continue;
             }
+            self.imported.insert(handle.index(), scratch.clone());
             let Some(slot) = self.pool.get_mut(handle) else { return Ok(false) };
             *slot = ObjectRecord { flags, kind, cluster, body_size, body_addr, body: std::mem::take(&mut scratch) };
         }
@@ -638,6 +653,12 @@ impl ObjectTable {
     /// whole pool, for the few slots a writer changed. A slot past the
     /// guest's capacity is skipped.
     pub fn scatter_slots<M: MemMut + ?Sized>(&self, m: &mut M, slots: &[u16]) -> Result<(), Fault> {
+        self.scatter_slots_at(m, slots, "scatter_slots")
+    }
+
+    /// [`Self::scatter_slots`], naming the seam that asked for it in the
+    /// stale-write diagnostic ([`Self::note_stale`]).
+    pub fn scatter_slots_at<M: MemMut + ?Sized>(&self, m: &mut M, slots: &[u16], site: &'static str) -> Result<(), Fault> {
         let Some(addr) = guest_layout::global::OBJECTS.pointer(&*m)? else {
             return Ok(());
         };
@@ -655,6 +676,21 @@ impl ObjectTable {
             }
             let mut header = [0u8; STRIDE as usize];
             let live = self.pool.handle_at(slot).and_then(|h| self.pool.get(h).map(|r| (h, r)));
+            if let Some((h, _)) = live {
+                if self.guest_reallocated(&*m, data, h)? {
+                    // The guest freed this slot and made another object in it
+                    // since the table read it: the table's copy is of an
+                    // object that is gone, and writing it would clobber the
+                    // new one. The next resync imports the new state.
+                    logging::log_once!(
+                        error,
+                        target: "gap",
+                        key: site,
+                        "objects: {site}: slot {slot} was reallocated by the guest since the table read it; its stale copy is not written"
+                    );
+                    continue;
+                }
+            }
             if let Some((h, r)) = live {
                 header[..2].copy_from_slice(&h.salt().to_le_bytes());
                 header[2] = r.flags;
@@ -663,7 +699,7 @@ impl ObjectTable {
                 header[6..8].copy_from_slice(&r.body_size.to_le_bytes());
                 header[8..12].copy_from_slice(&r.body_addr.to_le_bytes());
                 if r.body_addr != 0 {
-                    m.write_bytes(r.body_addr, &r.body)?;
+                    self.write_body(m, slot, r, site)?;
                 }
             }
             m.write_bytes(data.wrapping_add(u32::from(slot) * STRIDE), &header)?;
@@ -679,12 +715,76 @@ impl ObjectTable {
         self.heap.scatter_dirty(m)
     }
 
+    /// Whether the table read slot `h` from the guest and the guest's header
+    /// there now carries another salt (the guest deleted the object and made a
+    /// new one, or freed the slot). A slot the table made itself is never
+    /// reallocated by the guest this way.
+    fn guest_reallocated<M: Mem + ?Sized>(&self, m: &M, data: u32, h: Handle) -> Result<bool, Fault> {
+        if !self.imported.contains_key(&h.index()) {
+            return Ok(false);
+        }
+        let header = ObjectHeader::at(data.wrapping_add(u32::from(h.index()) * STRIDE));
+        Ok(header.salt(m)? != h.salt())
+    }
+
+    /// Write `r`'s body at its address, naming the first word the guest
+    /// changed since the table read it ([`Self::note_stale`]). A word merge
+    /// is wrong here: a compacted or decoded record's address holds another
+    /// body than the one imported.
+    fn write_body<M: MemMut + ?Sized>(&self, m: &mut M, slot: u16, r: &ObjectRecord, site: &'static str) -> Result<(), Fault> {
+        self.note_stale(&*m, slot, r, site);
+        m.write_bytes(r.body_addr, &r.body)
+    }
+
+    /// Diagnostic before a body is written over the guest's: logs once per
+    /// `site` (target `gap`) when the guest changed a word since this table
+    /// read the body and the record did not, so the write puts the table's
+    /// stale word over the guest's newer one. It logs and carries on; it is
+    /// not a gap panic under `H2_GAPS=panic`, because the write is the
+    /// existing behaviour being measured.
+    fn note_stale<M: Mem + ?Sized>(&self, m: &M, slot: u16, r: &ObjectRecord, site: &'static str) {
+        if let Some((offset, guest, copy)) = self.stale_word(m, slot, r) {
+            logging::log_once!(
+                error,
+                target: "gap",
+                key: site,
+                "objects: stale body write at {site}: object slot {slot} (body {:#x}) offset {offset:#x}: guest has {guest:#010x}, the table's copy {copy:#010x} (unchanged since import) overwrites it",
+                r.body_addr
+            );
+        }
+    }
+
+    /// The first word (offset, guest's value, copy's value) of `r`'s body
+    /// the guest changed since this table read it while the copy did not.
+    fn stale_word<M: Mem + ?Sized>(&self, m: &M, slot: u16, r: &ObjectRecord) -> Option<(usize, u32, u32)> {
+        let base = self.imported.get(&slot)?;
+        if base.len() != r.body.len() || r.body.is_empty() {
+            return None;
+        }
+        let mut guest = vec![0u8; r.body.len()];
+        m.read_bytes(r.body_addr, &mut guest).ok()?;
+        let word = |x: &[u8]| x.iter().rev().fold(0u32, |a, &v| a << 8 | u32::from(v));
+        guest
+            .chunks(4)
+            .zip(base.chunks(4))
+            .zip(r.body.chunks(4))
+            .enumerate()
+            .find(|(_, ((g, b), c))| g != b && c == b)
+            .map(|(i, ((g, _), c))| (i * 4, word(g), word(c)))
+    }
+
     /// Write the pool to the guest's objects array and bodies: the array's
     /// allocation state, every header and bitmap word up to the larger of
     /// the old and new high water (so a freed slot's salt and bit clear),
     /// and each live body at its address. The array's own storage
     /// (`data`, `bitmap`, `maximum_count`) is the guest's and stays.
     pub fn scatter<M: MemMut + ?Sized>(&self, m: &mut M) -> Result<(), Fault> {
+        self.scatter_at(m, "scatter")
+    }
+
+    /// [`Self::scatter`], naming the seam that asked for it in the
+    /// stale-write diagnostic ([`Self::note_stale`]).
+    pub fn scatter_at<M: MemMut + ?Sized>(&self, m: &mut M, site: &'static str) -> Result<(), Fault> {
         let Some(addr) = guest_layout::global::OBJECTS.pointer(&*m)? else {
             return Ok(());
         };
@@ -699,9 +799,9 @@ impl ObjectTable {
             let len = if at == 0x40 { 2 } else { 4 };
             m.write_bytes(addr.wrapping_add(at as u32), &image[at..at + len])?;
         }
-        for (_, r) in self.pool.iter() {
+        for (h, r) in self.pool.iter() {
             if r.body_addr != 0 {
-                m.write_bytes(r.body_addr, &r.body)?;
+                self.write_body(m, h.index(), r, site)?;
             }
         }
         self.heap.scatter(m)

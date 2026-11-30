@@ -142,13 +142,23 @@ pub(crate) fn push_object_layer(
     view: u8, token: u64, layer: u8, models: Arc<dyn LayerModels>, draws: Vec<(u32, PlannedDraw)>,
     texaccum: Option<(u32, u32)>,
 ) {
+    push_object_layer_at(SlotAt { slot: layer_slot(layer), view }, token, layer, models, draws, texaccum);
+}
+
+/// [`push_object_layer`] in `slot`: the first person's layers draw in its
+/// view's transparents slot, around its layer 3
+/// (`native_first_person_glue`).
+pub(crate) fn push_object_layer_at(
+    slot: SlotAt, token: u64, layer: u8, models: Arc<dyn LayerModels>, draws: Vec<(u32, PlannedDraw)>,
+    texaccum: Option<(u32, u32)>,
+) {
     use frame_types::TargetRef;
     let frames = frame_builder();
     if layer == 1 {
         frames.push(FrameOp::Bind { colour: TargetRef::Game(1), depth: TargetRef::SceneDepth });
     }
     frames.push(FrameOp::Stage {
-        slot: SlotAt { slot: layer_slot(layer), view },
+        slot,
         stage: Box::new(LayerViewPass {
             ready: None, objects: Some(models), texaccum, layer, runs: vec![LayerRun::Objects(draws)],
             samples: LayerSamples::new(), fogs: HashMap::new(), stencil: gfx::state::StencilState::default(),
@@ -285,6 +295,18 @@ impl LayerViewPass {
 impl Stage for LayerViewPass {
     fn name(&self) -> &'static str {
         "layers"
+    }
+
+    /// The object draws bind the display frame's pose, as layer 3's do:
+    /// its `Equal` passes test the depth layer 1 wrote.
+    fn set_model_rows(&mut self, rows: &[frame_scene::Row]) {
+        for run in &mut self.runs {
+            if let LayerRun::Objects(draws) = run {
+                for (_, draw) in draws {
+                    draw.set_model_rows(rows);
+                }
+            }
+        }
     }
 
     /// The layer the stage draws: the frame graph's reflection copy goes

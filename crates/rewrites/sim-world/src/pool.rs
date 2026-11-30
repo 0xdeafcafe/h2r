@@ -43,9 +43,30 @@ impl Handle {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StaleHandle(pub Handle);
 
+/// Where a pool's records live when it does not hold them: retail's array in guest memory
+/// (docs/rewrites/sim-ai/ai-boundary.md, "Two copies, one state"). A pool made with
+/// [`Pool::in_place`] knows each slot's salt and reads a live slot's record through its source the
+/// first time the slot is touched.
+pub trait Source<T>: Send + Sync {
+    /// The record in slot `index`, as the source holds it now.
+    fn load(&self, index: u16) -> T;
+}
+
+/// A slot: free when its salt is 0. A live slot's record is empty until it is loaded from the
+/// pool's [`Source`]; a pool without one holds every live record.
 struct Slot<T> {
     salt: u16,
-    value: Option<T>,
+    value: std::sync::OnceLock<T>,
+}
+
+impl<T> Slot<T> {
+    fn new(salt: u16, value: Option<T>) -> Self {
+        let cell = std::sync::OnceLock::new();
+        if let Some(v) = value {
+            let _ = cell.set(v);
+        }
+        Self { salt, value: cell }
+    }
 }
 
 pub struct Pool<T> {
@@ -68,6 +89,9 @@ pub struct Pool<T> {
     /// stays `Sync`), so a scatter that takes `&self` can clear it. Not state: never saved or
     /// hashed.
     dirty: std::sync::Mutex<Vec<u64>>,
+    /// Where a live slot's record is read from the first time it is touched ([`Pool::in_place`]);
+    /// `None` for a pool that holds every record.
+    source: Option<std::sync::Arc<dyn Source<T>>>,
 }
 
 const SALT_FLOOR: u16 = 0x8000;
@@ -94,7 +118,22 @@ impl<T> Pool<T> {
             valid: true,
             hash: std::sync::OnceLock::new(),
             dirty: std::sync::Mutex::new(Vec::new()),
+            source: None,
         }
+    }
+
+    /// The record of the live slot `i`, read from the source the first time.
+    fn value(&self, i: usize) -> &T {
+        self.slots[i].value.get_or_init(|| match &self.source {
+            Some(src) => src.load(i as u16),
+            None => panic!("pool: live slot {i} holds no record and the pool has no source"),
+        })
+    }
+
+    /// As [`Self::value`], mutably.
+    fn value_mut(&mut self, i: usize) -> &mut T {
+        self.value(i);
+        self.slots[i].value.get_mut().expect("loaded above")
     }
 
     fn mark(&self, index: usize) {
@@ -178,9 +217,9 @@ impl<T> Pool<T> {
             self.next_salt = SALT_FLOOR;
         }
         if slot == high {
-            self.slots.push(Slot { salt, value: Some(value) });
+            self.slots.push(Slot::new(salt, Some(value)));
         } else {
-            self.slots[slot as usize] = Slot { salt, value: Some(value) };
+            self.slots[slot as usize] = Slot::new(salt, Some(value));
         }
         self.active += 1;
         self.free_scan_start = slot + 1;
@@ -222,6 +261,7 @@ impl<T> Pool<T> {
         self.hash = std::sync::OnceLock::new();
         let i = u32::from(h.index());
         self.mark(i as usize);
+        self.value(i as usize);
         let slot = &mut self.slots[i as usize];
         slot.salt = 0;
         let value = slot.value.take().ok_or(StaleHandle(h))?;
@@ -236,11 +276,13 @@ impl<T> Pool<T> {
     fn live(&self, h: Handle) -> Option<usize> {
         let i = usize::from(h.index());
         let s = self.slots.get(i)?;
-        (s.salt != 0 && s.salt == h.salt() && s.value.is_some()).then_some(i)
+        (s.salt != 0 && s.salt == h.salt()).then_some(i)
     }
 
+    /// The live record `h` names; a pool made [`in place`](Self::in_place) reads it from its
+    /// source the first time.
     pub fn get(&self, h: Handle) -> Option<&T> {
-        self.slots[self.live(h)?].value.as_ref()
+        Some(self.value(self.live(h)?))
     }
 
     /// Borrowing mutably clears the cached section hash.
@@ -248,7 +290,18 @@ impl<T> Pool<T> {
         let i = self.live(h)?;
         self.hash = std::sync::OnceLock::new();
         self.mark(i);
-        self.slots[i].value.as_mut()
+        Some(self.value_mut(i))
+    }
+
+    /// The live record `h` names if the pool holds it, without reading the source: what a
+    /// scatter writes (a slot never loaded is the source's already).
+    pub fn get_loaded(&self, h: Handle) -> Option<&T> {
+        self.slots[self.live(h)?].value.get()
+    }
+
+    /// The live slots whose records the pool holds.
+    pub fn loaded_count(&self) -> usize {
+        self.slots.iter().filter(|s| s.salt != 0 && s.value.get().is_some()).count()
     }
 
     /// The handle of a live slot by index, for walks that hold an absolute
@@ -260,7 +313,11 @@ impl<T> Pool<T> {
 
     /// Live records in slot order.
     pub fn iter(&self) -> impl Iterator<Item = (Handle, &T)> {
-        self.slots.iter().enumerate().filter_map(|(i, s)| s.value.as_ref().map(|v| (Handle::new(s.salt, i as u16), v)))
+        self.slots
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| s.salt != 0)
+            .map(|(i, s)| (Handle::new(s.salt, i as u16), self.value(i)))
     }
 
     /// The salt the next `alloc` takes (the header's `next_salt`).
@@ -301,13 +358,51 @@ impl<T> Pool<T> {
         let active = parts.iter().filter(|(salt, _)| *salt != 0).count() as u32;
         Ok(Self {
             capacity,
-            slots: parts.into_iter().map(|(salt, value)| Slot { salt, value }).collect(),
+            slots: parts.into_iter().map(|(salt, value)| Slot::new(salt, value)).collect(),
             free_scan_start,
             next_salt,
             active,
             valid: true,
             hash: std::sync::OnceLock::new(),
             dirty: std::sync::Mutex::new(Vec::new()),
+            source: None,
+        })
+    }
+
+    /// A pool over records that stay where `source` holds them (retail's array in guest memory):
+    /// `salts` are the slots below the high water, 0 for a free one. No record is read here; a
+    /// live slot's record is loaded the first time it is touched, and a slot never touched is
+    /// never read. The same checks as [`Self::from_parts`].
+    pub fn in_place(
+        capacity: u32,
+        next_salt: u16,
+        free_scan_start: u32,
+        salts: Vec<u16>,
+        source: std::sync::Arc<dyn Source<T>>,
+    ) -> Result<Self, &'static str> {
+        if next_salt < SALT_FLOOR || next_salt == SALT_END {
+            return Err("next salt out of range");
+        }
+        if salts.len() as u32 > capacity || free_scan_start as usize > salts.len() {
+            return Err("counts exceed the pool");
+        }
+        if salts.last().is_some_and(|salt| *salt == 0) {
+            return Err("high water sits on a free slot");
+        }
+        if salts[..free_scan_start as usize].contains(&0) {
+            return Err("free slot below the scan start");
+        }
+        let active = salts.iter().filter(|salt| **salt != 0).count() as u32;
+        Ok(Self {
+            capacity,
+            slots: salts.into_iter().map(|salt| Slot::new(salt, None)).collect(),
+            free_scan_start,
+            next_salt,
+            active,
+            valid: true,
+            hash: std::sync::OnceLock::new(),
+            dirty: std::sync::Mutex::new(Vec::new()),
+            source: Some(source),
         })
     }
 
@@ -333,10 +428,10 @@ impl<T: Record> Pool<T> {
         w.u32(self.free_scan_start);
         w.u32(self.slots.len() as u32);
         w.u32(self.active);
-        for s in &self.slots {
+        for (i, s) in self.slots.iter().enumerate() {
             w.u16(s.salt);
-            if let Some(v) = &s.value {
-                v.write(&mut w);
+            if s.salt != 0 {
+                self.value(i).write(&mut w);
             }
         }
         w.finish()
@@ -377,7 +472,7 @@ impl<T: Record> Pool<T> {
                 live += 1;
                 Some(T::read(&mut r)?)
             };
-            slots.push(Slot { salt, value });
+            slots.push(Slot::new(salt, value));
         }
         if live != active {
             return Err(bad("active count disagrees with live slots"));
@@ -398,8 +493,93 @@ impl<T: Record> Pool<T> {
             valid: true,
             hash: std::sync::OnceLock::new(),
             dirty: std::sync::Mutex::new(Vec::new()),
+            source: None,
         };
         pool.mark_all_dirty();
         Ok(pool)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use super::*;
+
+    #[derive(Debug, PartialEq, Eq)]
+    struct V(u32);
+
+    impl Record for V {
+        fn write(&self, w: &mut Writer) {
+            w.u32(self.0);
+        }
+        fn read(r: &mut Reader<'_>) -> Result<Self, RestoreError> {
+            Ok(V(r.u32()?))
+        }
+    }
+
+    /// Slot `i` holds `i * 10`; every load is counted.
+    struct Counted(AtomicUsize);
+
+    impl Source<V> for Counted {
+        fn load(&self, index: u16) -> V {
+            self.0.fetch_add(1, Ordering::Relaxed);
+            V(u32::from(index) * 10)
+        }
+    }
+
+    fn lazy() -> (Pool<V>, Arc<Counted>) {
+        let src = Arc::new(Counted(AtomicUsize::new(0)));
+        let pool = Pool::in_place(8, 0x8001, 1, vec![0x8000, 0, 0x8002], src.clone()).expect("a pool");
+        (pool, src)
+    }
+
+    fn loads(src: &Counted) -> usize {
+        src.0.load(Ordering::Relaxed)
+    }
+
+    #[test]
+    fn an_in_place_pool_reads_a_slot_once_and_only_when_touched() {
+        let (mut pool, src) = lazy();
+        assert_eq!((pool.len(), pool.high_water(), pool.loaded_count()), (2, 3, 0));
+        let h = pool.handle_at(2).expect("slot 2 is live");
+        assert_eq!(pool.get(h), Some(&V(20)));
+        assert_eq!(pool.get(h), Some(&V(20)));
+        assert_eq!(loads(&src), 1);
+        assert_eq!(pool.get_loaded(pool.handle_at(0).unwrap()), None, "slot 0 was never touched");
+        pool.get_mut(h).unwrap().0 = 7;
+        assert_eq!(pool.dirty_slots(), vec![2]);
+        assert_eq!(pool.get_loaded(h), Some(&V(7)));
+        assert_eq!(loads(&src), 1);
+    }
+
+    #[test]
+    fn an_in_place_pool_allocates_and_frees_as_a_held_one() {
+        let (mut pool, src) = lazy();
+        let h = pool.alloc(V(5)).expect("room");
+        assert_eq!(h.index(), 1);
+        assert_eq!(pool.get(h), Some(&V(5)));
+        assert_eq!(loads(&src), 0, "an allocated slot is the pool's own");
+        let last = pool.handle_at(2).unwrap();
+        assert_eq!(pool.free(last), Ok(V(20)), "a free hands back the record, read in");
+        assert_eq!(pool.high_water(), 2);
+        let all: Vec<u32> = pool.iter().map(|(_, v)| v.0).collect();
+        assert_eq!(all, vec![0, 5]);
+    }
+
+    #[test]
+    fn an_in_place_pool_encodes_as_the_held_pool_of_the_same_records() {
+        let (lazy, _) = lazy();
+        let held = Pool::from_parts(8, 0x8001, 1, vec![(0x8000, Some(V(0))), (0, None), (0x8002, Some(V(20)))]).unwrap();
+        assert_eq!(lazy.encode(), held.encode());
+    }
+
+    #[test]
+    fn an_in_place_pool_checks_its_salts_as_from_parts_does() {
+        let src: Arc<dyn Source<V>> = Arc::new(Counted(AtomicUsize::new(0)));
+        assert!(Pool::in_place(8, 0x8001, 0, vec![0x8000, 0], src.clone()).is_err());
+        assert!(Pool::in_place(8, 0x8001, 2, vec![0x8000, 0, 0x8001], src.clone()).is_err());
+        assert!(Pool::in_place(2, 0x8001, 0, vec![0x8000; 3], src).is_err());
     }
 }

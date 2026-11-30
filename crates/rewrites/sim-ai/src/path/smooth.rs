@@ -122,25 +122,29 @@ pub struct TraceTo {
 /// What `26c4e0` leaves in the record `esi` names, and in `al`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TraceHit {
-    /// `+0` and `al`: the trace was stopped.
+    /// `+0`: the trace was stopped (the first trace of a corner tests this byte).
     pub hit: bool,
+    /// `al`: the trace was stopped (the second trace tests this; `26c590` can answer true without
+    /// writing the record's `+0`).
+    pub stopped: bool,
     /// `+0x10`: the sector the trace ended in.
     pub sector: u32,
 }
 
 /// The calls the smoothing makes outside the island.
+#[allow(async_fn_in_trait)]
 pub trait SmoothCut: Gate {
     /// `322bd8`: the CRT's `acos` of an `f32`, stored as an `f32` by the caller.
     fn acos(&mut self, x: f32) -> f32;
     /// `2104b0` (`eax` a sector, `edi` a vector out, stack: a point): the point moved into the
     /// sector's frame, or none ([`super::route::RouteCut::project`]).
-    fn project(&mut self, sector: i16, from: [f32; 3]) -> Option<[f32; 3]>;
+    async fn project(&mut self, sector: i16, from: [f32; 3]) -> Option<[f32; 3]>;
     /// `26ccb0` as `2c2060` calls it: [`super::block::Cut::sweep`]'s sweep with the word `filter` as
     /// its 13th stack word, and `al`, which is set when the ray was stopped (a ray with no start sector
     /// answers true).
-    fn sweep_blocked(&mut self, call: &Sweep<'_>, filter: u32) -> (bool, SweepOut);
+    async fn sweep_blocked(&mut self, call: &Sweep<'_>, filter: u32) -> (bool, SweepOut);
     /// `26c4e0`.
-    fn trace_to(&mut self, call: &TraceTo) -> TraceHit;
+    async fn trace_to(&mut self, call: &TraceTo) -> TraceHit;
 }
 
 /// `2b400` (`eax` a 2D vector, normalised in place): the vector over its length, left as it is when
@@ -311,7 +315,7 @@ pub fn prefers_first<C: SmoothCut>(
 /// stopping when it is back at the link it began on) becomes the new `v10` and the search starts over
 /// from the link the walk ended on. The first call has no `v10`; a link whose hint leads to a passable
 /// sector answers the current `v10`.
-pub fn find_corner<G: Gate>(
+pub async fn find_corner<G: Gate>(
     gate: &mut G,
     net: &Net<'_>,
     point: [f32; 2],
@@ -326,9 +330,9 @@ pub fn find_corner<G: Gate>(
     let mut v14: i32 = -1;
     'restart: loop {
         let l = net.links[cur as usize];
-        let left_ok = net.passable(gate, l.left);
+        let left_ok = net.passable(gate, l.left).await;
         let side_sector = if left_ok { l.left } else { l.right };
-        if !net.passable(gate, side_sector) {
+        if !net.passable(gate, side_sector).await {
             return None;
         }
 
@@ -341,7 +345,7 @@ pub fn find_corner<G: Gate>(
             } else {
                 partner.left
             };
-            if net.passable(gate, other) {
+            if net.passable(gate, other).await {
                 return Some(net.point(v10 as u32));
             }
         }
@@ -410,7 +414,7 @@ pub fn find_corner<G: Gate>(
                 let h = net.hints[at as usize];
                 if h.kind == 0 && h.ends[usize::from(!want)] == cur {
                     let target = net.links[h.partner as usize];
-                    if net.passable(gate, target.left) || net.passable(gate, target.right) {
+                    if net.passable(gate, target.left).await || net.passable(gate, target.right).await {
                         let from = net.links[h.link as usize];
                         cur = h.partner;
                         v10 = i32::from(if want { from.v1 } else { from.v2 });
@@ -437,7 +441,7 @@ pub fn find_corner<G: Gate>(
             } else {
                 ring_link.right
             };
-            if net.passable(gate, across) == want {
+            if net.passable(gate, across).await == want {
                 v10 = c32;
                 continue 'restart;
             }
@@ -500,7 +504,7 @@ fn after_sweeps(segments: &[Waypoint], i0: i32, ax: i32) -> Step {
 
 /// The part of one pass that handles a run of segments marked -1 from `i0` (`217d` to `24ef`).
 /// `at` and `tag` are where the last waypoint ended.
-fn run_step<C: SmoothCut>(
+async fn run_step<C: SmoothCut>(
     cx: &mut C,
     world: &World<'_>,
     req: &SmoothRequest,
@@ -558,7 +562,8 @@ fn run_step<C: SmoothCut>(
                 strict: 0,
             },
             req.filter,
-        );
+        )
+        .await;
         if !blocked {
             break;
         }
@@ -581,8 +586,8 @@ fn run_step<C: SmoothCut>(
 
     // A link stopped the ray: the corners on both sides of it.
     let net = &world.net;
-    let first = find_corner(cx, net, at, req.clearance, link_word, true, limits.ring);
-    let second = find_corner(cx, net, at, req.clearance, link_word, false, limits.ring);
+    let first = find_corner(cx, net, at, req.clearance, link_word, true, limits.ring).await;
+    let second = find_corner(cx, net, at, req.clearance, link_word, false, limits.ring).await;
     let (Some(first), Some(second)) = (first, second) else {
         return after_sweeps(segments, i0, hit_k);
     };
@@ -606,7 +611,8 @@ fn run_step<C: SmoothCut>(
             filter: req.filter,
             from: at,
             target: apex,
-        });
+        })
+        .await;
         if !to_apex.hit {
             let onward = cx.trace_to(&TraceTo {
                 world: world.handle,
@@ -615,8 +621,9 @@ fn run_step<C: SmoothCut>(
                 filter: req.filter,
                 from: apex,
                 target: end,
-            });
-            if !onward.hit {
+            })
+            .await;
+            if !onward.stopped {
                 return Step::Emit {
                     at: apex,
                     tag: to_apex.sector,
@@ -632,19 +639,20 @@ fn run_step<C: SmoothCut>(
 
 /// The squared distance from the request's start to a new waypoint: both points moved into their
 /// sector's frame by `2104b0` when the sectors differ.
-fn distance_squared<C: SmoothCut>(cx: &mut C, req: &SmoothRequest, waypoint: &Waypoint) -> f32 {
+async fn distance_squared<C: SmoothCut>(cx: &mut C, req: &SmoothRequest, waypoint: &Waypoint) -> f32 {
     let (end, start) = if req.start_sector == waypoint.sector {
         (waypoint.point, req.start)
     } else {
         let start = if req.start_sector == -1 {
             req.start
         } else {
-            cx.project(req.start_sector, req.start).unwrap_or(req.start)
+            cx.project(req.start_sector, req.start).await.unwrap_or(req.start)
         };
         let end = if waypoint.sector == -1 {
             waypoint.point
         } else {
             cx.project(waypoint.sector, waypoint.point)
+                .await
                 .unwrap_or(waypoint.point)
         };
         (end, start)
@@ -673,7 +681,7 @@ fn distance_squared<C: SmoothCut>(cx: &mut C, req: &SmoothRequest, waypoint: &Wa
 /// ended on the last segment. A waypoint carries the flags and extra word of the ordinary segment it
 /// came from (-1 for a run's), the kind and the `z` of the segment the pass began on, and the sector of
 /// the segment it stands on.
-pub fn smooth<C: SmoothCut>(
+pub async fn smooth<C: SmoothCut>(
     cx: &mut C,
     world: Option<&World<'_>>,
     req: &SmoothRequest,
@@ -709,7 +717,7 @@ pub fn smooth<C: SmoothCut>(
                 next: i0 + 1,
             }
         } else {
-            run_step(cx, world, req, segments, limits, radius, at, tag, i0)
+            run_step(cx, world, req, segments, limits, radius, at, tag, i0).await
         };
         match step {
             Step::Last => {
@@ -737,7 +745,7 @@ pub fn smooth<C: SmoothCut>(
                 if out.waypoints.len() >= limits.waypoints {
                     break;
                 }
-                if distance_squared(cx, req, &waypoint) > limits.reach_squared {
+                if distance_squared(cx, req, &waypoint).await > limits.reach_squared {
                     break;
                 }
                 if next >= n {
@@ -757,6 +765,29 @@ mod tests {
     use super::super::net::{NetLink, NetSector};
     use super::*;
 
+    fn smooth<C: SmoothCut>(
+        cx: &mut C,
+        world: Option<&World<'_>>,
+        req: &SmoothRequest,
+        segments: &[Waypoint],
+        limits: &SmoothLimits,
+        out: &mut Smoothed,
+    ) {
+        crate::path::block_on(super::smooth(cx, world, req, segments, limits, out))
+    }
+
+    fn find_corner<G: Gate>(
+        gate: &mut G,
+        net: &Net<'_>,
+        point: [f32; 2],
+        margin: f32,
+        link: u32,
+        want: bool,
+        ring: u32,
+    ) -> Option<[f32; 2]> {
+        crate::path::block_on(super::find_corner(gate, net, point, margin, link, want, ring))
+    }
+
     /// A cut with a list of shut sectors and of sweep targets that are blocked.
     #[derive(Default)]
     struct Stub {
@@ -766,7 +797,7 @@ mod tests {
     }
 
     impl Gate for Stub {
-        fn sector_closed(&mut self, sector: u16) -> bool {
+        async fn sector_closed(&mut self, sector: u16) -> bool {
             self.closed.contains(&sector)
         }
     }
@@ -775,19 +806,20 @@ mod tests {
         fn acos(&mut self, x: f32) -> f32 {
             f64::from(x).acos() as f32
         }
-        fn project(&mut self, _sector: i16, _from: [f32; 3]) -> Option<[f32; 3]> {
+        async fn project(&mut self, _sector: i16, _from: [f32; 3]) -> Option<[f32; 3]> {
             None
         }
-        fn sweep_blocked(&mut self, call: &Sweep<'_>, _filter: u32) -> (bool, SweepOut) {
+        async fn sweep_blocked(&mut self, call: &Sweep<'_>, _filter: u32) -> (bool, SweepOut) {
             self.sweeps.push(call.to);
             (
                 self.blocked_to.contains(&call.to),
                 SweepOut::miss(call.reach),
             )
         }
-        fn trace_to(&mut self, _call: &TraceTo) -> TraceHit {
+        async fn trace_to(&mut self, _call: &TraceTo) -> TraceHit {
             TraceHit {
                 hit: false,
+                stopped: false,
                 sector: 0,
             }
         }

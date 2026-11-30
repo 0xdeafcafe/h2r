@@ -40,6 +40,10 @@ const SURFACE_32RA: u32 = 6;
 const AUDIO_LEAD_MS: u64 = 500;
 /// Sound is handed over in packets this long.
 const AUDIO_PACKET_MS: u64 = 10;
+/// Guest memory accesses per microsecond of logical time: the kernel
+/// charges one 100 ns tick per 100 accesses (`kernel::threads::ACCESSES_PER_TICK`),
+/// so an access is 1 ns.
+const ACCESSES_PER_US: u64 = 1000;
 
 /// A movie's sound: the voice it plays on and how much has been fed.
 struct Sound {
@@ -62,6 +66,9 @@ struct Slot {
     frame_visible: bool,
     /// Wall time (the [`Clock`]) at which the movie position was 0.
     anchor_ms: u64,
+    /// The wall time (us) of the last `BinkWait` that answered "not yet",
+    /// while the guest spins; `None` once a frame was due.
+    spin_from_us: Option<u64>,
     sound: Option<Sound>,
     /// One destination row, reused by CopyToBuffer when it must convert.
     row: Vec<u8>,
@@ -75,6 +82,10 @@ impl Slot {
     fn due_ms(&self, n: u32) -> u64 {
         n.saturating_sub(1) as u64 * 1000 * self.info.fps_den as u64 / self.info.fps_num as u64
     }
+    /// One frame's time, us: the most one call charges the guest.
+    fn frame_us(&self) -> u64 {
+        1_000_000 * self.info.fps_den as u64 / u64::from(self.info.fps_num.max(1))
+    }
     /// The 1-based frame whose time has come at movie time `pos`.
     fn frame_at(&self, pos: u64) -> u64 {
         pos * self.info.fps_num as u64 / (1000 * self.info.fps_den as u64) + 1
@@ -87,8 +98,9 @@ impl Slot {
     /// due. A spin charges a few ns of logical time per call, so a clock
     /// that waits for the sound needs millions of calls per frame (the
     /// 0.3 fps of the first playback build). The sound plays at its own
-    /// rate from the same start; in a paced run (`h2 play`) logical time
-    /// keeps to the wall, and the two stay together.
+    /// rate from the same start; the spin and the decode charge their wall
+    /// time to the guest ([`BinkHle::wait`], [`BinkHle::do_frame_at`]), so
+    /// logical time, and the sound with it, keeps up with the picture.
     fn position_ms(&self, now: u64) -> u64 {
         now.saturating_sub(self.anchor_ms)
     }
@@ -265,6 +277,9 @@ impl BinkHle {
     }
 
     fn record_request(&self, path: String, flags: u32, failure: Option<MovieOpenError>) {
+        if let Some(why) = &failure {
+            eprintln!("movies: start refused: {path} (flags {flags:#x}): {why}");
+        }
         let mut inner = self.lock();
         let sequence = inner.requests.len() + 1;
         inner.requests.push(RequestOutcome {
@@ -380,6 +395,7 @@ impl BinkHle {
             frame_visible: false,
             shown: None,
             anchor_ms: now,
+            spin_from_us: None,
             sound,
             row: Vec::new(),
         };
@@ -423,34 +439,70 @@ impl BinkHle {
     /// yet due on the movie's clock. The wrapper's service calls this in a
     /// tight loop until it returns 0, so it only reads the clock: no sound
     /// feeding, no mixer lock (DoFrame and NextFrame feed, once a frame).
+    ///
+    /// The spin costs the guest the wall time it took, as it costs the
+    /// Xbox's CPU: each "not yet" after the first of a spin charges the
+    /// wall time since the one before ([`ACCESSES_PER_US`], at most a frame
+    /// a call). Without it the spin moves logical time about 4 ns a call,
+    /// the mixer renders the movie's sound at a fraction of real time, and
+    /// the output plays its first note and then runs dry.
     pub(crate) fn wait(&self, cpu: &mut CpuAbi, ctx: &mut ExecCtx) -> R {
-        let mem = ctx.memory();
-        let h = mem.u32(cpu.esp.wrapping_add(4))?;
-        let now = self.clock.now_ms();
-        cpu.eax = 0;
-        if let Some(i) = self.slot_index(h) {
-            let n = mem.u32(h + F_FRAME_NUM)?;
-            let inner = self.lock();
-            if let Some(s) = inner.slots[i].as_ref()
-                && s.position_ms(now) < s.due_ms(n)
-            {
-                cpu.eax = 1;
+        let (eax, accesses) = {
+            let mem = ctx.memory();
+            let h = mem.u32(cpu.esp.wrapping_add(4))?;
+            match self.slot_index(h) {
+                Some(_) => self.wait_at(h, mem.u32(h + F_FRAME_NUM)?),
+                None => (0, 0),
             }
+        };
+        if accesses > 0 {
+            ctx.charge_accesses(accesses);
         }
-        mem.ret(cpu, 4)
+        cpu.eax = eax;
+        ctx.memory().ret(cpu, 4)
+    }
+
+    /// `BinkWait`'s answer for handle `h` at frame `n`, and the guest
+    /// accesses its spin is charged.
+    fn wait_at(&self, h: u32, n: u32) -> (u32, u64) {
+        let Some(i) = self.slot_index(h) else {
+            return (0, 0);
+        };
+        let now = self.clock.now_ms();
+        let now_us = self.clock.now_us();
+        let mut inner = self.lock();
+        let Some(s) = inner.slots[i].as_mut() else {
+            return (0, 0);
+        };
+        if s.position_ms(now) >= s.due_ms(n) {
+            s.spin_from_us = None;
+            return (0, 0);
+        }
+        let spun = s
+            .spin_from_us
+            .map_or(0, |from| now_us.saturating_sub(from).min(s.frame_us()));
+        s.spin_from_us = Some(now_us);
+        (1, spun * ACCESSES_PER_US)
     }
 
     /// `BinkDoFrame(bnk)`: decode the current frame into the host buffer.
     pub(crate) fn do_frame(&self, cpu: &mut CpuAbi, ctx: &mut ExecCtx) -> R {
-        let mem = ctx.memory();
-        let h = mem.u32(cpu.esp.wrapping_add(4))?;
-        self.do_frame_at(&mem, h)?;
+        let accesses = {
+            let mem = ctx.memory();
+            let h = mem.u32(cpu.esp.wrapping_add(4))?;
+            self.do_frame_at(&mem, h)?
+        };
+        ctx.charge_accesses(accesses);
         cpu.eax = 0;
-        mem.ret(cpu, 4)
+        ctx.memory().ret(cpu, 4)
     }
 
-    /// `BinkDoFrame`'s body for handle `h`.
-    pub(crate) fn do_frame_at(&self, mem: &runtime::Guest, h: u32) -> Result<(), GuestFault> {
+    /// `BinkDoFrame`'s body for handle `h`: the guest accesses to charge
+    /// for it, the wall time the decode and the sound feed took
+    /// ([`ACCESSES_PER_US`]). On the Xbox the decode runs on the game's CPU,
+    /// so its time is the game's.
+    pub(crate) fn do_frame_at(&self, mem: &runtime::Guest, h: u32) -> Result<u64, GuestFault> {
+        let start_us = self.clock.now_us();
         if let Some(i) = self.slot_index(h) {
             let n = mem.u32(h + F_FRAME_NUM)?;
             let mut inner = self.lock();
@@ -464,9 +516,12 @@ impl BinkHle {
                     s.frame_visible = true;
                 }
                 s.feed();
+                // At most a frame: a host stall is not the game's.
+                let spent = self.clock.now_us().saturating_sub(start_us).min(s.frame_us());
+                return Ok(spent * ACCESSES_PER_US);
             }
         }
-        Ok(())
+        Ok(0)
     }
 
     /// `BinkNextFrame(bnk)`: advance one frame, or, when the clock has run

@@ -256,12 +256,114 @@ fn animation_transition(
     Ok(true)
 }
 
+/// `0x000b9ce0(object: ecx)`: whether the object or any ancestor on its
+/// parent chain (`+0x14`) is marked for deletion (slot flag byte `+2`,
+/// bit 4) or hidden (body `+4`, bit 0).
+fn marked(m: &mut dyn GuestMemory, object: u32) -> Result<bool, MemFault> {
+    let data = m.u32(m.u32(OBJECTS)?.wrapping_add(0x44))?;
+    let mut handle = object;
+    for _ in 0..=u16::MAX as u32 {
+        let slot = data.wrapping_add((handle & 0xffff).wrapping_mul(12));
+        let body = m.u32(slot.wrapping_add(8))?;
+        if m.u8(slot.wrapping_add(2))? & 0x10 != 0 || m.u8(body.wrapping_add(4))? & 1 != 0 {
+            return Ok(true);
+        }
+        handle = m.u32(body.wrapping_add(0x14))?;
+        if handle == u32::MAX {
+            return Ok(false);
+        }
+    }
+    Ok(false)
+}
+
+/// `0x000bef30(object, lights, light lists, recurse, ignore removal)`: the
+/// attachment refresh. Unless it ignores removal, an object that
+/// [`marked`] answers for ends it; with it, an object whose slot is marked
+/// for deletion or whose body is hidden does. With body `+4` bit 4, each of
+/// the attachment records (`+0x11e`, count `+0x11c >> 3`, 8 bytes: a type
+/// byte, a light datum) of type 0 with a light unlinks it from the light
+/// lists (`0xc3220`, with `lights`) and links it back (`0xc2d00`, with
+/// `lists`); bit 6 is the object lights `0xc1720`; those three callees are
+/// named gaps, reached only by a body that has the bit. Then the first child
+/// (`+0x10`) recursively with `(lights, lists, 1, ignore)` and, with
+/// `recurse`, the next sibling (`+0xc`) in the same call.
+pub(super) fn refresh_attachments(
+    m: &mut dyn GuestMemory,
+    object: u32,
+    lights: bool,
+    lists: bool,
+    recurse: bool,
+    ignore: bool,
+) -> Result<(), MemFault> {
+    let data = m.u32(m.u32(OBJECTS)?.wrapping_add(0x44))?;
+    let mut object = object;
+    for _ in 0..=u16::MAX as u32 {
+        let slot = data.wrapping_add((object & 0xffff).wrapping_mul(12));
+        let body = m.u32(slot.wrapping_add(8))?;
+        if ignore {
+            if m.u8(slot.wrapping_add(2))? & 0x10 != 0 || m.u8(body.wrapping_add(4))? & 1 != 0 {
+                return Ok(());
+            }
+        } else if marked(m, object)? {
+            return Ok(());
+        }
+        let flags = m.u32(body.wrapping_add(4))?;
+        if flags >> 4 & 1 != 0 {
+            let count = (i32::from(m.u16(body.wrapping_add(0x11c))? as i16) as u32) >> 3;
+            let mut record = body.wrapping_add(i32::from(m.u16(body.wrapping_add(0x11e))? as i16) as u32);
+            for _ in 0..(count as i32).max(0) {
+                let light = m.u32(record.wrapping_add(4))?;
+                if m.u8(record)? == 0 && light != u32::MAX {
+                    if lights {
+                        logging::gap!((), "attachment refresh: the light unlink 0xc3220 (light {light:#x}) of 0xbef30 is not ported: no lifted fallback");
+                    }
+                    if lists {
+                        logging::gap!((), "attachment refresh: the light link 0xc2d00 (light {light:#x}) of 0xbef30 is not ported: no lifted fallback");
+                    }
+                }
+                record = record.wrapping_add(8);
+            }
+        }
+        if flags >> 6 & 1 != 0 {
+            logging::gap!((), "attachment refresh: the object lights 0xc1720 (object {object:#x}) of 0xbef30 is not ported: no lifted fallback");
+        }
+        let child = m.u32(body.wrapping_add(0x10))?;
+        if child != u32::MAX {
+            refresh_attachments(m, child, lights, lists, true, true)?;
+        }
+        if !recurse {
+            return Ok(());
+        }
+        let next = m.u32(body.wrapping_add(0xc))?;
+        if next == u32::MAX {
+            return Ok(());
+        }
+        object = next;
+    }
+    Ok(())
+}
+
+/// `0x000b8b70(unit: esi)`: the prediction record. It does nothing unless
+/// the root-flag bit `6` of the slot's flag byte (`+2`) and body `+4` bit 9
+/// are both set; the record itself (`0xb88e0` into `0xb8b70`'s buffer, then
+/// `0x1cadf0` over the table `0x4de2e0`) is a named gap.
+fn record_prediction(m: &mut dyn GuestMemory, unit: u32) -> Result<(), MemFault> {
+    let data = m.u32(m.u32(OBJECTS)?.wrapping_add(0x44))?;
+    let slot = data.wrapping_add((unit & 0xffff).wrapping_mul(12));
+    let body = m.u32(slot.wrapping_add(8))?;
+    if m.u8(slot.wrapping_add(2))? >> 6 & 1 != 0 && m.u32(body.wrapping_add(4))? >> 9 & 1 != 0 {
+        logging::gap!((), "seat exit: the prediction record 0xb8b70 (unit {unit:#x}) is not ported: no lifted fallback");
+    }
+    Ok(())
+}
+
 /// `0x000b9c60(unit: eax, on)`: set or clear bit 0 of the body's `+0x4`
 /// flags — the attached-to-parent bit. Setting it on a unit that has it,
 /// or clearing it on one without, answers nothing; the touches the change
-/// makes (`0xbef30`, `0xb8b70`) are named gaps, the first gated on the
-/// root of the unit's chain being present ([`root_present`]).
-fn set_attached(m: &mut dyn GuestMemory, unit: u32, on: bool) -> Result<(), MemFault> {
+/// makes are [`refresh_attachments`] (`0xbef30`), gated on the root of the
+/// unit's chain being present ([`root_present`]), and [`record_prediction`]
+/// (`0xb8b70`).
+pub(super) fn set_attached(m: &mut dyn GuestMemory, unit: u32, on: bool) -> Result<(), MemFault> {
     let body = object_body(m, unit)?;
     let flags = m.u32(body.wrapping_add(4))?;
     if on {
@@ -269,7 +371,7 @@ fn set_attached(m: &mut dyn GuestMemory, unit: u32, on: bool) -> Result<(), MemF
             return Ok(());
         }
         if root_present(m, unit)? {
-            logging::gap!((), "seat exit: the attach touch 0xbef30 (unit {unit:#x}, 1, 0, 0, 0) is not ported: no lifted fallback");
+            refresh_attachments(m, unit, true, false, false, false)?;
         }
         m.set_u32(body.wrapping_add(4), flags | 1)?;
     } else {
@@ -278,11 +380,10 @@ fn set_attached(m: &mut dyn GuestMemory, unit: u32, on: bool) -> Result<(), MemF
         }
         m.set_u32(body.wrapping_add(4), flags & !1)?;
         if root_present(m, unit)? {
-            logging::gap!((), "seat exit: the detach touch 0xbef30 (unit {unit:#x}, 0, 1, 0, 0) is not ported: no lifted fallback");
+            refresh_attachments(m, unit, false, true, false, false)?;
         }
     }
-    logging::gap!((), "seat exit: the prediction record 0xb8b70 (unit {unit:#x}) is not ported: no lifted fallback");
-    Ok(())
+    record_prediction(m, unit)
 }
 
 /// `0x000a8b10(unit: edx)`: record the seat the unit left, when the state
@@ -338,9 +439,9 @@ fn exit_seat(m: &mut dyn GuestMemory, unit: u32, immediate: bool) -> Result<(), 
     if attached & 1 != 0 {
         m.set_u32(body.wrapping_add(4), attached & !1)?;
         if root_present(m, unit)? {
-            logging::gap!((), "seat exit: the detach touch 0xbef30 (unit {unit:#x}, 0, 1, 0, 0) is not ported: no lifted fallback");
+            refresh_attachments(m, unit, false, true, false, false)?;
         }
-        logging::gap!((), "seat exit: the prediction record 0xb8b70 (unit {unit:#x}) is not ported: no lifted fallback");
+        record_prediction(m, unit)?;
     }
     let effect = m.u32(body.wrapping_add(0xd4))?;
     if effect != u32::MAX {
@@ -530,7 +631,7 @@ mod tests {
         g.put_u32(TAGS + (1 << 4) + 8, 0x0053_1000);
         g.put_u32(0x0053_1000 + 0x1cc, seats);
         // Seat 3's definition lacks bit 15: no request leaves, so no gap.
-        g.put_u32(seats + 3 * 0xb0, 0x7fff_ffff);
+        g.put_u32(seats + 3 * 0xb0, 0xffff_7fff);
         seat_request(&mut g, 0x17, 0, 3, 0, 0).unwrap();
         seat_request(&mut g, 0x18, 0, 3, 0, 0).unwrap();
         seat_request(&mut g, 0x17, u32::MAX, 3, 0, 0).unwrap();
@@ -573,5 +674,75 @@ mod tests {
         g.put_u32(BODY + 0x14, 0x8000_0009);
         g.put_u16(BODY + 0x1fc, 0xffff);
         assert!(!try_exit_seat(&mut g, 0).unwrap());
+    }
+
+    /// The unit (slot 0, `BODY`) with one child (slot 1, `BODY + 0x400`)
+    /// whose attachment records lie in unmapped memory, so a refresh that
+    /// reaches them faults: the way to see how far the refresh went.
+    fn parent_with_a_child_that_faults(g: &mut FakeGuest) {
+        g.put_u32(SLOTS + 12 + 8, BODY + 0x400);
+        g.put_u32(BODY + 0x14, u32::MAX).put_u32(BODY + 0x10, 1).put_u32(BODY + 0xc, u32::MAX);
+        g.put_u32(BODY + 0x400 + 0x14, u32::MAX).put_u32(BODY + 0x400 + 0x10, u32::MAX);
+        g.put_u32(BODY + 0x400 + 0xc, u32::MAX).put_u32(BODY + 0x400 + 4, 0x10);
+        g.put_u16(BODY + 0x400 + 0x11c, 8).put_u16(BODY + 0x400 + 0x11e, 0x7fff);
+    }
+
+    #[test]
+    fn the_attachment_refresh_reaches_the_children_unless_the_object_is_hidden_or_deleted() {
+        let mut g = guest();
+        parent_with_a_child_that_faults(&mut g);
+        assert!(refresh_attachments(&mut g, 0, true, false, false, false).is_err(), "the child's records are read");
+        g.put_u8(BODY + 4, 1);
+        assert!(refresh_attachments(&mut g, 0, true, false, false, false).is_ok(), "a hidden object ends it");
+        assert!(refresh_attachments(&mut g, 0, true, false, false, true).is_ok(), "also when removal is ignored");
+        g.put_u8(BODY + 4, 0).put_u8(SLOTS + 2, 0x10);
+        assert!(refresh_attachments(&mut g, 0, true, false, false, true).is_ok(), "a deleted slot ends it");
+        assert!(refresh_attachments(&mut g, 0, true, false, false, false).is_ok());
+    }
+
+    #[test]
+    fn the_attachment_refresh_asks_the_whole_parent_chain_unless_removal_is_ignored() {
+        let mut g = guest();
+        g.put_u32(SLOTS + 12 + 8, BODY + 0x400);
+        g.put_u32(BODY + 0x400 + 0x14, 0).put_u32(BODY + 0x14, u32::MAX);
+        g.put_u32(BODY + 0x400 + 0x10, u32::MAX).put_u32(BODY + 0x400 + 0xc, u32::MAX);
+        g.put_u32(BODY + 0x400 + 4, 0x10).put_u16(BODY + 0x400 + 0x11c, 8).put_u16(BODY + 0x400 + 0x11e, 0x7fff);
+        assert!(refresh_attachments(&mut g, 1, true, false, false, true).is_err(), "ignoring removal reads the records");
+        assert!(refresh_attachments(&mut g, 1, true, false, false, false).is_err());
+        g.put_u8(BODY + 4, 1);
+        assert!(refresh_attachments(&mut g, 1, true, false, false, false).is_ok(), "a hidden parent ends it");
+        assert!(refresh_attachments(&mut g, 1, true, false, false, true).is_err(), "unless removal is ignored");
+    }
+
+    #[test]
+    fn the_attachment_refresh_walks_the_siblings_only_when_asked() {
+        let mut g = guest();
+        parent_with_a_child_that_faults(&mut g);
+        // Slot 1 is the unit's sibling instead of its child.
+        g.put_u32(BODY + 0x10, u32::MAX).put_u32(BODY + 0xc, 1);
+        assert!(refresh_attachments(&mut g, 0, true, false, false, false).is_ok());
+        assert!(refresh_attachments(&mut g, 0, true, false, true, false).is_err());
+    }
+
+    #[test]
+    fn hiding_a_unit_touches_the_attachments_when_the_root_is_present_and_sets_the_bit() {
+        let mut g = guest();
+        parent_with_a_child_that_faults(&mut g);
+        assert!(set_attached(&mut g, 0, true).is_ok(), "no root, no touch");
+        assert_eq!(g.u8(BODY + 4).unwrap() & 1, 1);
+        g.put_u8(BODY + 4, 0).put_u8(SLOTS + 2, 0x40);
+        assert!(set_attached(&mut g, 0, true).is_err(), "the touch reaches the child");
+        g.put_u8(BODY + 4, 1).put_u8(SLOTS + 2, 0x40);
+        assert!(set_attached(&mut g, 0, false).is_err(), "the unhide touches the child too");
+        assert_eq!(g.u8(BODY + 4).unwrap() & 1, 0, "the bit is cleared before the touch");
+    }
+
+    #[test]
+    fn the_prediction_record_waits_for_the_root_bit_and_the_net_bit() {
+        let mut g = guest();
+        record_prediction(&mut g, 0).unwrap();
+        g.put_u8(SLOTS + 2, 0x40).put_u32(BODY + 4, 0x200);
+        let gap = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| record_prediction(&mut g, 0)));
+        assert!(gap.is_err(), "both bits set reach the named gap");
     }
 }

@@ -67,6 +67,10 @@ const COPY_SLOT: u32 = 0x0055_bd10;
 const BOOT_STEPS: u32 = 128;
 /// Yields to wait for one job before leaving the rest to the next frame.
 pub const YIELDS: u32 = 8;
+/// Wall time one boosted loading-frame call may spend stepping the copy
+/// before it hands back for the frame to draw: a batch of 64 MiB on a slow
+/// host took 11 s in one frame, with the bar at 0% and nothing presented.
+pub const FRAME_LIMIT: std::time::Duration = std::time::Duration::from_millis(60);
 
 fn step_budget(ret: u32, fast_boot: bool, state: Option<u32>, slot: Option<u32>) -> u32 {
     if ret == LOADING_LOOP_RETURN
@@ -109,9 +113,26 @@ fn plan_call(
 /// Stops when the machine is idle or a job is still running after `yields`
 /// yields. Returns the last step's AL.
 pub async fn steps(cx: Cx, steps: u32, yields: u32) -> EntryResult {
+    steps_within(cx, steps, yields, None).await
+}
+
+/// [`steps`] that also stops once `limit` of wall time has passed since the
+/// first step, so a slow host still presents a loading frame (and advances
+/// the bar) every [`FRAME_LIMIT`] rather than once per whole batch. The
+/// first step always runs, so the copy always moves.
+pub async fn steps_within(
+    cx: Cx,
+    steps: u32,
+    yields: u32,
+    limit: Option<std::time::Duration>,
+) -> EntryResult {
     let copy = GuestCall::new(guest_layout::points::CACHE_COPY_STEP.base);
+    let began = std::time::Instant::now();
     let mut eax = cx.call(copy.clone()).await?.eax;
     for _ in 1..steps {
+        if limit.is_some_and(|l| began.elapsed() >= l) {
+            break;
+        }
         if cx.read(|m| m.u32(crate::map_slots::STATE))? == 0 {
             break;
         }
@@ -164,9 +185,12 @@ impl hooks::Feature for MapCopy {
                     return Ok(Flow::Continue);
                 };
                 drop(mem);
+                // Only the loading screen's call is time-bounded: it must
+                // present; the main loop's batches stay step-counted.
+                let limit = (ret == LOADING_LOOP_RETURN).then_some(FRAME_LIMIT);
                 // The steps it calls return to the body, not to the loop,
                 // so they run the machine itself.
-                c.answer_async(move |cx| -> EntryFuture { Box::pin(steps(cx, budget, YIELDS)) })
+                c.answer_async(move |cx| -> EntryFuture { Box::pin(steps_within(cx, budget, YIELDS, limit)) })
             },
         );
         // No state of its own: the copy is the game's, in guest memory.
@@ -389,6 +413,19 @@ mod tests {
             boosted_frames < plain_frames,
             "{boosted_frames} vs {plain_frames}"
         );
+    }
+
+    #[test]
+    fn a_spent_time_limit_hands_back_after_the_first_step() {
+        let mut m = Machine::new(4 * MIB, MIB);
+        let mut g = m.guest();
+        g.put_u32(STATE, 1);
+        let f = |cx| -> EntryFuture {
+            Box::pin(steps_within(cx, STEPS, YIELDS, Some(std::time::Duration::ZERO)))
+        };
+        let run = testing::run(&f, g, Regs::default(), |c, mem| m.callee(c, mem));
+        assert_eq!(run.result, Ok(Ret::new(1, 0)));
+        assert_eq!(m.trace, vec![1], "one step, the rest left to the next frame");
     }
 
     #[test]

@@ -2,6 +2,9 @@
 //! by the handle's low word with no salt compare. A free slot is where retail reads whatever
 //! the array holds: a named crash.
 
+use std::any::TypeId;
+use std::sync::Mutex;
+
 use sim_world::{Handle, Pool};
 
 use crate::records::{Clump, CommandScript, FiringSet, Joint, Prop, PropRef, Track};
@@ -10,25 +13,75 @@ use crate::store::Ai;
 /// The all-ones word retail uses for none.
 pub const NONE: u32 = u32::MAX;
 
-fn slot<'a, T>(pool: &'a Pool<T>, raw: u32, what: &str) -> &'a T {
+/// A free slot, or an index beyond the pool, is a named gap logged once per array (`what`): retail
+/// reads whatever the array holds there. A pool keeps no record of a freed slot, so the answer is
+/// the record's zeroed default, as a never-used slot reads.
+fn free_slot<T>(pool: &Pool<T>, raw: u32, what: &str) {
+    static SEEN: Mutex<Vec<String>> = Mutex::new(Vec::new());
+    let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+    if seen.iter().any(|w| w == what) && !logging::gap::panics() {
+        return;
+    }
+    seen.push(what.to_string());
+    drop(seen);
+    let index = raw & 0xffff;
+    let why = if index >= pool.capacity() { "beyond the pool's capacity" } else { "free" };
+    logging::gap!(
+        (),
+        "sim-ai gap: {what} slot {index:#x} is {why} (capacity {:#x}, handle {raw:#x}); reading a zeroed record",
+        pool.capacity()
+    );
+}
+
+/// The leaked record of type `T`, reset to its default: what a free slot reads.
+fn scratch<T: Default + Send + 'static>() -> *mut T {
+    static MAP: Mutex<Vec<(TypeId, usize)>> = Mutex::new(Vec::new());
+    let mut map = MAP.lock().unwrap_or_else(|e| e.into_inner());
+    let id = TypeId::of::<T>();
+    let p = match map.iter().find(|(t, _)| *t == id) {
+        Some(&(_, p)) => p as *mut T,
+        None => {
+            let p = Box::into_raw(Box::new(T::default()));
+            map.push((id, p as usize));
+            p
+        }
+    };
+    // SAFETY: `p` is a live leaked `T`; the game thread is the only caller and holds no
+    // reference to the previous free-slot answer across a call.
+    unsafe { *p = T::default() };
+    p
+}
+
+fn slot<'a, T: Default + Send + 'static>(pool: &'a Pool<T>, raw: u32, what: &str) -> &'a T {
     match pool.handle_at(raw as u16).and_then(|h| pool.get(h)) {
         Some(r) => r,
-        None => panic!("sim-ai: {what} slot {:#x} is free", raw & 0xffff),
+        None => {
+            free_slot(pool, raw, what);
+            // SAFETY: the leaked default is never freed.
+            unsafe { &*scratch::<T>() }
+        }
     }
 }
 
-fn slot_mut<'a, T>(pool: &'a mut Pool<T>, raw: u32, what: &str) -> &'a mut T {
+fn slot_mut<'a, T: Default + Send + 'static>(pool: &'a mut Pool<T>, raw: u32, what: &str) -> &'a mut T {
     let Some(h) = pool.handle_at(raw as u16) else {
-        panic!("sim-ai: {what} slot {:#x} is free", raw & 0xffff);
+        free_slot(pool, raw, what);
+        // SAFETY: a throwaway record the caller's writes land in; the next free-slot read resets
+        // it, and the game thread holds one such answer at a time.
+        return unsafe { &mut *scratch::<T>() };
     };
     pool.get_mut(h).expect("a handle just read is live")
 }
 
-/// The handle of the slot `raw` names (the low word), for a call that takes a handle.
+/// The handle of the slot `raw` names (the low word), for a call that takes a handle. A free slot
+/// is a named gap and answers none, which every call that takes it refuses as stale.
 pub fn handle<T>(pool: &Pool<T>, raw: u32, what: &str) -> Handle {
     match pool.handle_at(raw as u16) {
         Some(h) => h,
-        None => panic!("sim-ai: {what} slot {:#x} is free", raw & 0xffff),
+        None => {
+            free_slot(pool, raw, what);
+            Handle::NONE
+        }
     }
 }
 
@@ -212,4 +265,32 @@ pub fn body_u32(cx: &crate::cx::AiCx, object: u32, off: u32) -> u32 {
 /// A float of an object's body.
 pub fn body_f32(cx: &crate::cx::AiCx, object: u32, off: u32) -> f32 {
     cx.obj(object).field(guest_layout::Off::<f32>::new(off))
+}
+
+#[cfg(test)]
+mod free_slot_tests {
+    use super::*;
+
+    fn reads(pool: &mut Pool<PropRef>) {
+        assert_eq!(*slot(pool, 0, "test prop reference"), PropRef::default());
+        assert_eq!(*slot(pool, 0x18b0, "test prop reference"), PropRef::default());
+        slot_mut(pool, 0x18b0, "test prop reference").bytes[8] = 7;
+        assert_eq!(*slot(pool, 0x18b0, "test prop reference"), PropRef::default());
+        assert_eq!(handle(pool, 0x18b0, "test prop reference"), Handle::NONE);
+    }
+
+    /// A free slot and an index beyond the capacity read a zeroed record (logged once); under
+    /// `H2_GAPS=panic` (every xtask run) the same read panics.
+    #[test]
+    fn a_free_slot_reads_a_zeroed_record_or_panics_under_gaps_panic() {
+        let mut pool: Pool<PropRef> = Pool::new(16, 0x1234);
+        let h = pool.alloc(PropRef::default()).unwrap();
+        pool.free(h).unwrap();
+        if logging::gap::panics() {
+            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| reads(&mut pool)));
+            assert!(r.is_err());
+        } else {
+            reads(&mut pool);
+        }
+    }
 }

@@ -13,6 +13,8 @@ guest_layout::record! {
         o10 @ 0x10: u32,
         /// The next prop of the clump (`26b230`).
         next @ 0x14: u32,
+        /// The first prop reference to the prop (`1c9830`); the rest follow each reference's `next_of_prop`.
+        first_ref @ 0x18: u32,
         /// The actor the prop belongs to, none when it has none (`1e1a00` clears it when the actor goes).
         actor @ 0x1c: u32,
         /// The prop's object (`1ca2d0`).
@@ -35,9 +37,20 @@ guest_layout::record! {
         o2c @ 0x2c: f32,
         /// A byte `25ac00` clears once the unit has been told (`1fb7e0`, 0xc2).
         o3c @ 0x3c: u8,
+        /// A byte `26ba60` tests: set, no clump takes the prop.
+        o34 @ 0x34: u8,
         /// A byte `26b7a0` sets once the clump has been told.
         o30 @ 0x30: u8,
         /// A byte `264940` sets once the unit has been told the prop faces it.
         o31 @ 0x31: u8,
+        /// A byte `266540` sets once the unit has been told the prop is in the open (`1fb7e0`, 0xb7).
+        o35 @ 0x35: u8,
+        /// The word of the observation block `+0x3c` (`+0x94`) that holds an object (`26ae30` lets go of it).
+        o94 @ 0x94: u32,
+        /// Two bytes of the observation block `26ae30` clears with it.
+        obd @ 0xbd: u8,
+        /// The observation block's byte `26a210` sets from the object's flag bit 8.
+        obf @ 0xbf: u8,
+        obe @ 0xbe: u8,
     }
 }

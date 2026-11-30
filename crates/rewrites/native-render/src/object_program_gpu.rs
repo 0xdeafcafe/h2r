@@ -24,7 +24,7 @@ use crate::light_gpu::{StaticLightTexture, uniforms_layout};
 use crate::look::Stage;
 use crate::object_lighting::ShaderValues;
 use crate::object_program::{
-    IMPLEMENTATIONS, ObjectInputs, ObjectPass, Row, animated_blocks, object_layer3, object_pass, object_pixel_uniforms,
+    IMPLEMENTATIONS, ObjectInputs, ObjectPass, Row, animated_blocks, object_layer3, object_pass_shaped, object_pixel_uniforms,
     object_vertex_uniforms,
 };
 use crate::object_program::{object_layer_levels, object_layer_pass, object_layer_pass_in, object_layer_passes, texaccum_dimensions};
@@ -182,10 +182,18 @@ pub struct LitProgramInput {
     pub source_map: Option<&'static str>,
     pub pass: ObjectPass,
     pub images: [Option<Image>; 4],
+    /// The stages whose bitmap is a cube or a volume, decoded whole
+    /// ([`crate::stage_images::layered_dimension`]): bound as that shape,
+    /// in place of an image in [`Self::images`].
+    pub layered: [Option<crate::light_gpu::LayeredImage>; 4],
     /// Every image of a stage an animated bitmap frame reaches, in image
     /// order (empty for the others): a draw binds the one its frame
     /// selects ([`PlannedDraw::frames`]).
     pub frames: [Vec<Image>; 4],
+    /// The same for a cube or volume stage an animated frame reaches: each
+    /// of its bitmap's images whole, in image order, the shape the stage
+    /// samples (`0x0001b0a0` binds the frame's image whatever its shape).
+    pub layered_frames: [Vec<crate::light_gpu::LayeredImage>; 4],
 }
 
 /// The most images a stage with an animated frame preloads.
@@ -195,7 +203,7 @@ pub const MAX_FRAME_IMAGES: u32 = 256;
 /// animated frame reaches it ([`crate::layer_pass::PassAnimation::frame_counts`]),
 /// for the draw to pick from (`0x0001b0a0` binds the frame's image of the
 /// bitmap); empty when none does.
-fn frame_images(compiled: &ObjectPass, k: usize, bitmap: map::TagId, image: &mut StageSource<'_>) -> Result<Vec<Image>, String> {
+fn frame_images(compiled: &ObjectPass, k: usize, bitmap: map::TagId, image: &mut dyn StageSource) -> Result<Vec<Image>, String> {
     let Some(count) = compiled.animation.as_ref().and_then(|a| a.frame_counts()[k]) else {
         return Ok(Vec::new());
     };
@@ -206,8 +214,67 @@ fn frame_images(compiled: &ObjectPass, k: usize, bitmap: map::TagId, image: &mut
         return Err(format!("stage {k}'s animated frame wraps {count} images, above {MAX_FRAME_IMAGES}"));
     }
     (0..count)
-        .map(|i| image(k, bitmap, i).ok_or_else(|| format!("stage {k}'s image {i} of its animated frame does not decode")))
+        .map(|i| image.image(k, bitmap, i).ok_or_else(|| format!("stage {k}'s image {i} of its animated frame does not decode")))
         .collect()
+}
+
+/// Every image of the cube or volume stage `k` (bitmap `bitmap`) of
+/// `compiled` when an animated frame reaches it, whole, for the draw to
+/// pick from as [`frame_images`] does for a 2D stage; empty when none
+/// does. Each image must have the shape the program samples.
+fn layered_frame_images(
+    compiled: &ObjectPass,
+    k: usize,
+    bitmap: map::TagId,
+    image: &mut dyn StageSource,
+) -> Result<Vec<crate::light_gpu::LayeredImage>, String> {
+    let Some(count) = compiled.animation.as_ref().and_then(|a| a.frame_counts()[k]) else {
+        return Ok(Vec::new());
+    };
+    if count == 0 {
+        return Err(format!("stage {k}'s animated frame wraps a slot with no instance bitmap"));
+    }
+    if count > MAX_FRAME_IMAGES {
+        return Err(format!("stage {k}'s animated frame wraps {count} images, above {MAX_FRAME_IMAGES}"));
+    }
+    let want = compiled.program.dims[k];
+    (0..count)
+        .map(|i| {
+            let dim = image
+                .dimension(bitmap, i)
+                .map_err(|why| format!("stage {k}'s image {i} of its animated frame: {why}"))?;
+            if Some(dim) != want {
+                return Err(format!("stage {k}'s image {i} of its animated frame is {dim:?}, the stage samples {want:?}"));
+            }
+            image.layered(bitmap, i).ok_or_else(|| format!("stage {k}'s image {i} of its animated frame does not decode"))
+        })
+        .collect()
+}
+
+/// Stage `k`'s image (image `i` of `bitmap`) for `compiled`, as its
+/// program samples it: a cube or a volume whole into `layered`, a 2D
+/// image into `images`; every image an animated frame reaches into
+/// `frames` (2D) or `layered_frames` (cube, volume).
+#[allow(clippy::too_many_arguments)]
+fn bitmap_stage(
+    compiled: &ObjectPass,
+    k: usize,
+    bitmap: map::TagId,
+    i: u32,
+    image: &mut dyn StageSource,
+    images: &mut [Option<Image>; 4],
+    layered: &mut [Option<crate::light_gpu::LayeredImage>; 4],
+    frames: &mut [Vec<Image>; 4],
+    layered_frames: &mut [Vec<crate::light_gpu::LayeredImage>; 4],
+) -> Result<(), String> {
+    if compiled.program.dims[k] != Some(shaders::psh::TextureDim::D2) {
+        layered[k] = Some(image.layered(bitmap, i).ok_or_else(|| format!("stage {k}'s bitmap does not decode"))?);
+        layered_frames[k] = layered_frame_images(compiled, k, bitmap, image)?;
+        return Ok(());
+    }
+    images[k] = Some(image.image(k, bitmap, i).ok_or_else(|| format!("stage {k}'s bitmap does not decode"))?);
+    frames[k] = frame_images(compiled, k, bitmap, image)?;
+    Ok(())
 }
 
 /// One lit part of a model: its mode section and its index among the
@@ -1165,6 +1232,70 @@ impl Shared {
         }
         view
     }
+
+    /// Image `i` of stage `n`'s cube or volume bitmap, for an animated
+    /// frame ([`LitProgram::frame_views`]): kept as the stage's texture of
+    /// that image would be.
+    #[allow(clippy::too_many_arguments)]
+    fn layered_frame_image(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        program: &crate::program::MaterialProgram,
+        n: usize,
+        source_map: Option<&'static str>,
+        i: u32,
+        image: &crate::light_gpu::LayeredImage,
+    ) -> wgpu::TextureView {
+        let key = StageImage::of(program, n, source_map).map(|k| StageImage { bitmap: k.bitmap.map(|(b, _)| (b, i)), ..k });
+        self.keyed_layered(device, queue, program, n, key, image)
+    }
+
+    /// Stage `n`'s cube or volume texture of `program` from `image`, or the
+    /// one made from an equal stage before, its signed channels biased as
+    /// the structure layers bias theirs ([`crate::program::layered_stage_texture`]).
+    fn layered_image(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        program: &crate::program::MaterialProgram,
+        n: usize,
+        source_map: Option<&'static str>,
+        image: &crate::light_gpu::LayeredImage,
+    ) -> wgpu::TextureView {
+        let key = StageImage::of(program, n, source_map);
+        self.keyed_layered(device, queue, program, n, key, image)
+    }
+
+    fn keyed_layered(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        program: &crate::program::MaterialProgram,
+        n: usize,
+        key: Option<StageImage>,
+        image: &crate::light_gpu::LayeredImage,
+    ) -> wgpu::TextureView {
+        if let Some(view) = key.and_then(|k| self.images.get(&k)) {
+            return view.clone();
+        }
+        self.created.textures += 1;
+        let view = crate::program::layered_stage_texture(device, queue, image, program.signed[n], "native object program stage");
+        if let Some(key) = key {
+            self.images.insert(key, view.clone());
+        }
+        view
+    }
+}
+
+/// The view a stage of shape `dim` binds: the bind layout's entry for
+/// its texture.
+fn view_dimension(dim: shaders::psh::TextureDim) -> wgpu::TextureViewDimension {
+    match dim {
+        shaders::psh::TextureDim::Cube => wgpu::TextureViewDimension::Cube,
+        shaders::psh::TextureDim::D3 => wgpu::TextureViewDimension::D3,
+        shaders::psh::TextureDim::D2 => wgpu::TextureViewDimension::D2,
+    }
 }
 
 /// One accepted item's draw, resolved at the hook ([`LitObjects::plan`]):
@@ -1510,25 +1641,22 @@ impl LitObjects {
     }
 
     fn program(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, input: LitProgramInput) -> Option<LitProgram> {
-        let LitProgramInput { source_map, mut pass, mut images, frames } = input;
+        let LitProgramInput { source_map, mut pass, mut images, mut layered, frames, layered_frames } = input;
         let p = &pass.program;
         let mut layout_entries = Vec::new();
         let mut views = Vec::new();
         let samplers: Vec<wgpu::Sampler> = (0..4).map(|n| self.shared.sampler(device, sampler_descriptor(p.samplers[n].as_ref()))).collect();
         for (n, d) in p.dims.iter().enumerate() {
-            if d.is_none() {
+            let Some(d) = d else {
                 continue;
-            }
+            };
             layout_entries.push(wgpu::BindGroupLayoutEntry {
                 binding: 2 * n as u32,
                 visibility: wgpu::ShaderStages::FRAGMENT,
                 ty: wgpu::BindingType::Texture {
                     sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                    view_dimension: if pass.normalization[n] {
-                        wgpu::TextureViewDimension::Cube
-                    } else {
-                        wgpu::TextureViewDimension::D2
-                    },
+                    // The normalization cube, a cube or volume bitmap, or 2D.
+                    view_dimension: view_dimension(*d),
                     multisampled: false,
                 },
                 count: None,
@@ -1548,6 +1676,10 @@ impl LitObjects {
                 // The pass's level or the view's copy, bound per encode.
                 continue;
             }
+            if let Some(image) = layered[n].take() {
+                views.push((n, self.shared.layered_image(device, queue, p, n, source_map, &image)));
+                continue;
+            }
             // Checked at load: every sampled stage has its image.
             views.push((n, self.shared.image(device, queue, p, n, source_map, images[n].take())));
         }
@@ -1557,6 +1689,16 @@ impl LitObjects {
                 .into_iter()
                 .enumerate()
                 .map(|(i, image)| self.shared.frame_image(device, queue, p, n, source_map, i as u32, image))
+                .collect();
+        }
+        for (n, list) in layered_frames.into_iter().enumerate() {
+            if list.is_empty() {
+                continue;
+            }
+            frame_views[n] = list
+                .iter()
+                .enumerate()
+                .map(|(i, image)| self.shared.layered_frame_image(device, queue, p, n, source_map, i as u32, image))
                 .collect();
         }
         let textures_layout = self.shared.layout(device, &layout_entries);
@@ -1627,7 +1769,9 @@ impl LitObjects {
             for program in m.programs.iter().filter(|p| p.source_map.is_none()) {
                 let p = &program.pass.program;
                 for (n, view) in &program.views {
-                    if program.pass.normalization[*n] || p.stages.get(*n) != Some(&want) {
+                    // The normalization cube and cube or volume bitmaps are
+                    // not rewritten: an edit's decode is 2D.
+                    if program.pass.normalization[*n] || p.dims[*n] != Some(shaders::psh::TextureDim::D2) || p.stages.get(*n) != Some(&want) {
                         continue;
                     }
                     let t = view.texture().clone();
@@ -1757,10 +1901,13 @@ impl LitObjects {
     /// ([`with_structure_parameters`]). `structure_lit`: the record is
     /// lit by the structure, so the item draws the implementation's
     /// structure-lit programs and the caller gathers their streams
-    /// ([`Self::fill_structure_lit`]).
+    /// ([`Self::fill_structure_lit`]). `row20`: the material bank's
+    /// register 2 at the draw, which a pass reading `c[20]` undeclared
+    /// takes ([`Self::row20_after`] carries it from draw to draw).
+    #[allow(clippy::too_many_arguments)]
     pub fn plan_part_of(
         &self, index: u32, scene: &FrameScene, instance: &Instance, part: &PartDraw, entry: &EntryStates,
-        time: Option<f64>, structure: Option<&StructureParameters>, structure_lit: bool,
+        time: Option<f64>, structure: Option<&StructureParameters>, structure_lit: bool, row20: Option<[u32; 4]>,
     ) -> Result<PlannedDraw, String> {
         let structure = uploaded(part.flags, structure)?;
         let inputs = PartInputs {
@@ -1772,6 +1919,7 @@ impl LitObjects {
             subparts: part.subparts.as_ref(),
             strip: Some(part.flags.contains(PartFlags::STRIP)),
             time,
+            row20,
         };
         let mut draw = self.plan_inputs(index, inputs, &part.key, scene.rows_of(part), entry, true)?;
         draw.scene_rows = part.rows.clone();
@@ -1816,8 +1964,23 @@ impl LitObjects {
         let rows = scene.rows.get(item.rows.start as usize..item.rows.end as usize)
             .ok_or(LayerPlanRefusal::Model("the item's rows are not in the scene"))?;
         let view = scene.view_of_pass(pass);
-        self.plan_layer_record(index, layer, pass, item, rows, entry,
-            view.and_then(|v| v.aux_depth.as_ref()), view.and_then(|v| v.structure_parameters.as_ref()), LayerState::GuestPrefix)
+        let mut draws = self.plan_layer_record(index, layer, pass, item, rows, entry,
+            view.and_then(|v| v.aux_depth.as_ref()), view.and_then(|v| v.structure_parameters.as_ref()), LayerState::GuestPrefix)?;
+        // The display frame binds the item's blended pose
+        // ([`PlannedDraw::set_model_rows`]), as its layer-3 part's.
+        for draw in &mut draws {
+            draw.scene_rows = item_scene_rows(item);
+        }
+        Ok(draws)
+    }
+
+    /// The material bank's register 2 after `draw`, planned for model
+    /// `index`: a pass that declares `c[20]` leaves its written lanes
+    /// there ([`MaterialConstant18::after`]), for the draws after it that
+    /// read the row undeclared.
+    pub fn row20_after(&self, index: u32, row20: Option<[u32; 4]>, draw: &PlannedDraw) -> Option<[u32; 4]> {
+        let c = MaterialConstant18::new([0.0; 4], None, None).with_row20(row20);
+        self.c18_after(index, c, std::slice::from_ref(draw)).row20()
     }
 
     /// The material `c[18]` row after `draws`, planned for model `index`:
@@ -2409,6 +2572,18 @@ fn toggled(flags: PartFlags, aux: Option<&AuxDepth>) -> Option<AuxDepth> {
     aux.filter(|_| flags.contains(PartFlags::AUX_DEPTH)).copied()
 }
 
+/// The scene rows a layer item's draws rebind at the display frame
+/// ([`PlannedDraw::set_model_rows`]): all of its own, a PRT item's only
+/// below its stream's constants, which overwrite the rest (`c[68]` on).
+fn item_scene_rows(item: &LayerItem) -> Range<u32> {
+    let mut rows = item.rows.clone();
+    if item.prt.is_some() {
+        let below = (usize::from(frame_scene::PRT_FIRST_CONSTANT) - crate::program::MODEL_ROWS) as u32;
+        rows.end = rows.end.min(rows.start + below);
+    }
+    rows
+}
+
 /// A first-person item's inputs: its frame's, and the topology and
 /// subparts its record draws. One toggling the auxiliary state refuses
 /// unless the toggle's values are given (`aux`).
@@ -2591,6 +2766,10 @@ struct PartInputs<'a> {
     /// implementation's structure-lit program where it has one and the
     /// caller gathers them ([`LitObjects::fill_structure_lit`]).
     structure_lit: bool,
+    /// The material bank's register 2, hardware `c[20]` at the draw
+    /// (`MaterialConstant18::row20`), for a pass that reads it undeclared
+    /// ([`ObjectPass::inherits_c20`]); `None` refuses one.
+    row20: Option<[u32; 4]>,
 }
 
 impl<'a> PartInputs<'a> {
@@ -2604,6 +2783,7 @@ impl<'a> PartInputs<'a> {
             time: None,
             structure: None,
             structure_lit: false,
+            row20: None,
         }
     }
 }
@@ -2745,6 +2925,12 @@ fn plan_indexed_part<'a>(
     let mut vertex = object_vertex_uniforms(&vertex_base, &pass.implementation, &inputs, rows, p.decompression)?;
     let mut pixel = object_pixel_uniforms(&pixel_base, &pass.implementation, &inputs)?;
     with_structure_parameters(pass, frame.structure, &mut vertex, &mut pixel)?;
+    if pass.inherits_c20 {
+        // Hardware `c[20]` is the bank's register 2, which the material
+        // leaves as it was (`0x00018e80` uploads only declared rows).
+        let row = frame.row20.ok_or("an inherited c[20] needs the material bank's register 2, which does not read")?;
+        vertex.constants[20] = row.map(f32::from_bits);
+    }
     let compiled = pass.program.state.as_ref().ok_or("its pass has no state")?.alpha_test;
     let resolve = if scene { object_state::resolve_scene } else { object_state::resolve };
     let mut cached = inherited.map(|s| s.lock().unwrap_or_else(|e| e.into_inner()));
@@ -3018,8 +3204,7 @@ pub struct LitBuild {
 /// classification and that classification's input semantics.
 pub type VertexSource<'s> = dyn FnMut(map::TagId, u16, u8) -> Result<(Vec<u8>, Vec<u16>), String> + 's;
 
-/// A stage's image as the D3D path samples it (stage, bitmap, image).
-pub type StageSource<'s> = dyn FnMut(usize, map::TagId, u32) -> Option<Image> + 's;
+pub use crate::stage_images::StageSource;
 
 /// Builds the lit parts of `sections` for `materials` (model-local
 /// material -> what it draws with): per material, each implementation of
@@ -3039,7 +3224,7 @@ pub fn lit_model(
     formats: &StreamFormats,
     engine: &EngineStages,
     vertex: &mut VertexSource<'_>,
-    image: &mut StageSource<'_>,
+    image: &mut dyn StageSource,
 ) -> LitBuild {
     let mut out = LitBuild { implementations: u8::MAX, ..LitBuild::default() };
     // (section, declaration) -> buffer.
@@ -3148,7 +3333,7 @@ pub fn lit_model(
                     let (microcode, semantics) = vertex(vs, s.geometry, s.influences).map_err(|e| format!("section {}: {e}", s.index))?;
                     let full = declaration(&semantics, &streams);
                     let decl: Vec<Element> = full.iter().filter(|e| e.stream < own.len()).cloned().collect();
-                    let mut compiled = object_pass(pass.pass, imp, &lit.properties, &microcode, registers(&full), input_fetch(&full), engine.lightmap.is_some())
+                    let mut compiled = object_pass_shaped(pass.pass, imp, &lit.properties, &microcode, registers(&full), input_fetch(&full), engine.lightmap.is_some(), &mut |b, i| image.dimension(b, i))
                         .map_err(|e| format!("section {} implementation {n}: {}", s.index, name_unsupplied(e, &semantics, registers(&full))))?;
                     if structure_lit {
                         compiled.prt = Some(PrtInput {
@@ -3176,7 +3361,9 @@ pub fn lit_model(
                         }
                     };
                     let mut images: [Option<Image>; 4] = Default::default();
+                    let mut layered: [Option<crate::light_gpu::LayeredImage>; 4] = Default::default();
                     let mut frames: [Vec<Image>; 4] = Default::default();
+                    let mut layered_frames: [Vec<crate::light_gpu::LayeredImage>; 4] = Default::default();
                     for (k, d) in compiled.program.dims.iter().enumerate() {
                         if d.is_none() {
                             continue;
@@ -3206,10 +3393,10 @@ pub fn lit_model(
                         let Stage::Bitmap { bitmap, image: i } = compiled.program.stages[k] else {
                             return Err(format!("implementation {n} stage {k} samples no bitmap"));
                         };
-                        images[k] = Some(image(k, bitmap, i).ok_or_else(|| format!("implementation {n} stage {k}'s bitmap does not decode"))?);
-                        frames[k] = frame_images(&compiled, k, bitmap, &mut *image).map_err(|e| format!("implementation {n} {e}"))?;
+                        bitmap_stage(&compiled, k, bitmap, i, &mut *image, &mut images, &mut layered, &mut frames, &mut layered_frames)
+                            .map_err(|e| format!("implementation {n} {e}"))?;
                     }
-                    got.push((LitProgramInput { source_map: None, pass: compiled, images, frames }, buffer));
+                    got.push((LitProgramInput { source_map: None, pass: compiled, images, layered, frames, layered_frames }, buffer));
                 }
                 Ok(got)
             };
@@ -3453,7 +3640,7 @@ fn compile_layer_sections(
     engine: &EngineStages,
     layer: u8,
     vertex: &mut VertexSource<'_>,
-    image: &mut StageSource<'_>,
+    image: &mut dyn StageSource,
     buffers: &mut HashMap<(u16, Vec<Element>), usize>,
     out: &mut Vec<LitBufferInput>,
     index_list: &dyn Fn(u16) -> Vec<u32>,
@@ -3480,7 +3667,7 @@ fn compile_layer_sections(
             all.push(p.to_vec());
         }
         let full = declaration(&semantics, &all);
-        let mut compiled = object_layer_pass_in(layer, pass, imp, properties, &microcode, registers(&full), input_fetch(&full))
+        let mut compiled = object_layer_pass_in(layer, pass, imp, properties, &microcode, registers(&full), input_fetch(&full), &mut |b, i| image.dimension(b, i))
             .map_err(|e| format!("section {}: {}", s.index, name_unsupplied(e, &semantics, registers(&full))))?;
         if compiled.inherits_c18 && !matches!(layer, 1 | crate::layer_pass::BLOOM_LAYER) {
             return Err(format!("section {}: layer {layer} does not capture inherited c[18]", s.index));
@@ -3512,7 +3699,9 @@ fn compile_layer_sections(
             }
         };
         let mut images: [Option<Image>; 4] = Default::default();
+        let mut layered: [Option<crate::light_gpu::LayeredImage>; 4] = Default::default();
         let mut frames: [Vec<Image>; 4] = Default::default();
+        let mut layered_frames: [Vec<crate::light_gpu::LayeredImage>; 4] = Default::default();
         for (k, d) in compiled.program.dims.iter().enumerate() {
             if d.is_none() {
                 continue;
@@ -3544,10 +3733,9 @@ fn compile_layer_sections(
             let Stage::Bitmap { bitmap, image: i } = compiled.program.stages[k] else {
                 return Err(format!("stage {k} samples no bitmap"));
             };
-            images[k] = Some(image(k, bitmap, i).ok_or_else(|| format!("stage {k}'s bitmap does not decode"))?);
-            frames[k] = frame_images(&compiled, k, bitmap, &mut *image)?;
+            bitmap_stage(&compiled, k, bitmap, i, &mut *image, &mut images, &mut layered, &mut frames, &mut layered_frames)?;
         }
-        got.push((LitProgramInput { source_map: None, pass: compiled, images, frames }, buffer));
+        got.push((LitProgramInput { source_map: None, pass: compiled, images, layered, frames, layered_frames }, buffer));
     }
     Ok(got)
 }
@@ -3557,6 +3745,7 @@ fn compile_layer_sections(
 #[allow(clippy::single_range_in_vec_init)]
 mod tests {
     use super::*;
+    use crate::object_program::object_pass;
 
     #[test]
     fn programs_with_one_module_share_one_source_copy() {
@@ -3913,6 +4102,76 @@ mod tests {
         assert_eq!(asked[0], (map::TagId(0xe000_0002), 0, 0));
     }
 
+    /// A stage source whose one bitmap is a cube (`fp_arms`' reflection).
+    struct CubeSource {
+        cube: map::TagId,
+        flat_asks: usize,
+    }
+
+    impl StageSource for CubeSource {
+        fn image(&mut self, _: usize, _: map::TagId, _: u32) -> Option<Image> {
+            self.flat_asks += 1;
+            None
+        }
+
+        fn dimension(&mut self, bitmap: map::TagId, _: u32) -> Result<shaders::psh::TextureDim, String> {
+            Ok(if bitmap == self.cube { shaders::psh::TextureDim::Cube } else { shaders::psh::TextureDim::D2 })
+        }
+
+        fn layered(&mut self, bitmap: map::TagId, image: u32) -> Option<crate::light_gpu::LayeredImage> {
+            (bitmap == self.cube && image == 0)
+                .then(|| crate::light_gpu::LayeredImage::cube((0..6).map(|f| (f, 1, 1, vec![255, 128, 0, 255])).collect()))
+                .flatten()
+        }
+    }
+
+    /// A lit part whose stage samples a cube bitmap takes the cube whole
+    /// in its program's layered images, never a 2D image of it, and its
+    /// program samples a cube there; the GPU set binds it as one.
+    #[test]
+    fn a_cube_bitmap_stage_carries_its_cube_to_the_program() {
+        use crate::object_program::tests::{cube_reflection, rigid_program};
+        // A cube no other test's implementation names: the pass memo keys
+        // on the implementation.
+        let cube = map::TagId(0xe010_0c0b);
+        let mut bytes = Vec::new();
+        for k in 0..3 {
+            for v in [k as f32, 0.0, 0.0, 0.5, 0.5, 0.0, 0.0, 1.0] {
+                bytes.extend(v.to_le_bytes());
+            }
+        }
+        let section = LitSection {
+            index: 0,
+            geometry: 0,
+            influences: 0,
+            decompression: [[1.0; 4]; 3],
+            streams: vec![Some((1, StreamData { bytes: &bytes, stride: 32 }))],
+            vertex_count: 3,
+            parts: vec![(0, 0, vec![[0, 1, 2]])],
+            subparts: HashMap::new(),
+            listed: HashMap::new(),
+        };
+        let mut imp = cube_reflection(cube);
+        imp.render_states = vec![state(RenderStateType::AlphaBlendEnable, 0), state(RenderStateType::ZWriteEnable, 1)];
+        let materials = HashMap::from([(
+            0,
+            LitMaterial { material: material(vec![imp]), shader: ShaderValues::default(), properties: Vec::new() },
+        )]);
+        let mut vertex = |_: map::TagId, _: u16, _: u8| Ok::<_, String>((rigid_program(), vec![0u16, 3, 2]));
+        let mut source = CubeSource { cube, flat_asks: 0 };
+        let LitBuild { input, taken, refused, .. } =
+            lit_model(&[section], &materials, &formats(), &EngineStages::default(), &mut vertex, &mut source);
+        assert_eq!(taken, vec![0], "refused: {refused:?}");
+        let program = &input.programs[0];
+        assert_eq!(program.pass.program.dims[0], Some(shaders::psh::TextureDim::Cube));
+        assert!(program.layered[0].is_some(), "the cube rides with the program");
+        assert_eq!(program.images[0], None);
+        assert_eq!(source.flat_asks, 0, "no 2D decode of a cube");
+        let Ok(ctx) = gfx::GfxContext::headless() else { return };
+        let mut set = LitObjects::new(&ctx.device);
+        assert!(set.add_model(&ctx.device, &ctx.queue, 1, input), "the cube binds as a cube");
+    }
+
     #[test]
     fn a_buffers_registers_are_slots_in_order_read_as_the_d3d_path_fetches_them() {
         let formats = [Attribute::NormShort(3), Attribute::Float(2), Attribute::NormPacked3];
@@ -4027,6 +4286,61 @@ mod tests {
         }
         let mut missing = |_: usize, _: map::TagId, i: u32| (i != 1).then(|| Image::solid([0; 4]));
         assert!(frame_images(&p, 0, bitmap, &mut missing).unwrap_err().contains("image 1"));
+    }
+
+    /// A stage source whose one bitmap has `count` cube images, image
+    /// `flat` (if any) 2D, each face of image `i` the colour `i`.
+    struct CubeFrames {
+        cube: map::TagId,
+        count: u32,
+        flat: Option<u32>,
+    }
+
+    impl StageSource for CubeFrames {
+        fn image(&mut self, _: usize, _: map::TagId, _: u32) -> Option<Image> {
+            None
+        }
+
+        fn dimension(&mut self, _: map::TagId, image: u32) -> Result<shaders::psh::TextureDim, String> {
+            Ok(if self.flat == Some(image) { shaders::psh::TextureDim::D2 } else { shaders::psh::TextureDim::Cube })
+        }
+
+        fn layered(&mut self, bitmap: map::TagId, image: u32) -> Option<crate::light_gpu::LayeredImage> {
+            (bitmap == self.cube && image < self.count)
+                .then(|| crate::light_gpu::LayeredImage::cube((0..6).map(|f| (f, 1, 1, vec![image as u8, 0, 0, 255])).collect()))
+                .flatten()
+        }
+    }
+
+    /// A cube stage an animated frame reaches (the overshield's orb,
+    /// `objects\powerups\over_shield\shaders\over_shield` stage 0) takes
+    /// its stage image whole and every image of its bitmap whole for the
+    /// frame to pick from, as `0x0001b0a0` binds the frame's image of any
+    /// shape; an image of another shape, or one that does not decode,
+    /// refuses by name.
+    #[test]
+    fn an_animated_frame_on_a_cube_stage_preloads_every_cube() {
+        use crate::object_program::tests::frame_pass;
+        let cube = map::TagId(0xe000_0041);
+        let mut p = frame_pass(3);
+        p.program.dims[0] = Some(shaders::psh::TextureDim::Cube);
+        let mut images: [Option<Image>; 4] = Default::default();
+        let mut layered: [Option<crate::light_gpu::LayeredImage>; 4] = Default::default();
+        let mut frames: [Vec<Image>; 4] = Default::default();
+        let mut layered_frames: [Vec<crate::light_gpu::LayeredImage>; 4] = Default::default();
+        let mut source = CubeFrames { cube, count: 3, flat: None };
+        bitmap_stage(&p, 0, cube, 0, &mut source, &mut images, &mut layered, &mut frames, &mut layered_frames).unwrap();
+        assert!(layered[0].is_some(), "the stage's own image, whole");
+        assert_eq!(images[0], None);
+        assert!(frames[0].is_empty(), "no 2D frame images");
+        let want: Vec<_> = (0..3).map(|i| source.layered(cube, i).unwrap()).collect();
+        assert_eq!(layered_frames[0], want, "every cube, in image order");
+        let mut short = CubeFrames { cube, count: 1, flat: None };
+        let e = bitmap_stage(&p, 0, cube, 0, &mut short, &mut images, &mut layered, &mut frames, &mut layered_frames).unwrap_err();
+        assert!(e.contains("image 1") && e.contains("does not decode"), "{e}");
+        let mut mixed = CubeFrames { cube, count: 3, flat: Some(2) };
+        let e = bitmap_stage(&p, 0, cube, 0, &mut mixed, &mut images, &mut layered, &mut frames, &mut layered_frames).unwrap_err();
+        assert!(e.contains("image 2") && e.contains("D2"), "{e}");
     }
 
     /// An opaque implementation `index` of the lit fixture, setting depth
@@ -5130,6 +5444,25 @@ mod tests {
         assert!(MaterialConstant18::new([0.0; 4], None, None).apply_c20(&compiled, &mut vertex).is_err());
     }
 
+    /// A layer-3 part whose pass reads `c[20]` undeclared draws with the
+    /// bank's register 2 it is given (`PartInputs::row20`), and refuses
+    /// by name without one.
+    #[test]
+    fn a_layer_3_part_reading_an_undeclared_c20_takes_the_row_it_is_given() {
+        let passes = [ObjectPass { inherits_c20: true, ..equal_pass(0) }];
+        let pass_of = |i: usize| passes.get(i).map(|p| (p, None::<&InheritedState>));
+        let parts = [part(4, 0, [Some((0, 0)), None, None, None, None])];
+        let f = frame();
+        let rows = [[1.0f32; 4]; 3];
+        let row20: Row = [1.0, 2.0, 3.0, 4.0];
+        let inputs = PartInputs { row20: Some(row20.map(f32::to_bits)), ..PartInputs::of(&f) };
+        let d = plan_indexed_part(&parts, Some(0), &pass_of, inputs, &key(4, 0, 0), &rows, &entry(), false).unwrap();
+        assert_eq!(d.vertex.constants[20], row20);
+        let e = plan_indexed_part(&parts, Some(0), &pass_of, PartInputs::of(&f), &key(4, 0, 0), &rows, &entry(), false)
+            .unwrap_err();
+        assert!(e.contains("inherited c[20]"), "{e}");
+    }
+
     #[test]
     fn a_bound_material_row_can_only_be_skipped_if_hardware_and_bank_already_match() {
         use crate::object_program::tests::rigid_program;
@@ -5306,6 +5639,17 @@ mod tests {
         assert_eq!(drawn(&d), [(0, 0)], "pass 0's only implementation, and not pass 1");
         assert!(d.iter().all(|d| d.state.blend.is_some() && !d.state.depth_write && d.ranges == std::slice::from_ref(&(0..3))));
         assert_eq!(d[0].vertex.constants[50], [1.0; 4], "its record's rows");
+        // The display frame rebinds the item's own scene rows, as layer
+        // 3's parts' (layer 3's `Equal` passes test layer 1's depth); a
+        // PRT item's only below its stream's constants at `c[68]`.
+        let mut d = d;
+        d[0].scene_rows = item_scene_rows(&LayerItem { rows: 6..9, ..item(1) });
+        let mut scene = vec![[0.0f32; 4]; 9];
+        scene[6] = [2.0; 4];
+        d[0].set_model_rows(&scene);
+        assert_eq!(d[0].vertex.constants[50], [2.0; 4], "the display frame's pose");
+        let prt = frame_scene::PrtStream { kind: 0x39, stride: 10, data: 0, constants: Vec::new() };
+        assert_eq!(item_scene_rows(&LayerItem { rows: 6..90, prt: Some(prt), ..item(1) }), 6..24);
         assert_eq!(drawn(&plan(Some(0), 7, &seven, &at(1, 1), &e).unwrap()), [(1, 1)], "pass 1 alone, the item's implementation");
         assert_eq!(drawn(&plan(Some(0), 7, &seven, &at(1, 0), &e).unwrap()), [(0, 0)]);
         assert_eq!(drawn(&plan(Some(0), 7, &seven, &item(2), &e).unwrap()), [(0, 0)], "pass 0 has one implementation");
@@ -5482,7 +5826,7 @@ mod tests {
         let mut input = LitModelInput {
             layer_refused: Default::default(),
             parts: vec![part(0, 0, [Some((0, 0)), None, None, None, None])],
-            programs: vec![LitProgramInput { source_map: None, pass: equal_pass(0), images: Default::default(), frames: Default::default() }],
+            programs: vec![LitProgramInput { source_map: None, pass: equal_pass(0), images: Default::default(), layered: Default::default(), frames: Default::default(), layered_frames: Default::default() }],
             buffers: vec![LitBufferInput { indices: vec![0, 1, 2], ..Default::default() }],
             layers: Vec::new(),
         };
@@ -5506,7 +5850,7 @@ mod tests {
         let mut input = LitModelInput {
             layer_refused: Default::default(),
             parts: vec![part(0, 0, [Some((0, 0)), Some((0, 2)), None, None, None])],
-            programs: vec![LitProgramInput { source_map: None, pass: equal_pass(0), images: Default::default(), frames: Default::default() }],
+            programs: vec![LitProgramInput { source_map: None, pass: equal_pass(0), images: Default::default(), layered: Default::default(), frames: Default::default(), layered_frames: Default::default() }],
             buffers: vec![geometry.clone(), unused, geometry],
             layers: Vec::new(),
         };
@@ -5533,7 +5877,7 @@ mod tests {
             let mut pass = equal_pass(0);
             pass.program.dims[0] = Some(shaders::psh::TextureDim::D2);
             pass.program.stages[0] = stage;
-            LitProgramInput { source_map: None, pass, images: [image, None, None, None], frames: Default::default() }
+            LitProgramInput { source_map: None, pass, images: [image, None, None, None], layered: Default::default(), frames: Default::default(), layered_frames: Default::default() }
         };
         let solid = || Some(Image::solid([200, 100, 50, 255]));
         let model = |programs: Vec<LitProgramInput>| {
@@ -5615,7 +5959,7 @@ mod tests {
         };
         objects.add_model(&ctx.device, &ctx.queue, 7, LitModelInput {
             layer_refused: Default::default(),
-            programs: vec![LitProgramInput { source_map: None, pass, images: Default::default(), frames: Default::default() }],
+            programs: vec![LitProgramInput { source_map: None, pass, images: Default::default(), layered: Default::default(), frames: Default::default(), layered_frames: Default::default() }],
             buffers: vec![buffer],
             parts: vec![part(0, 0, [Some((0, 0)), None, None, None, None])],
             layers: Vec::new(),

@@ -65,8 +65,16 @@ selected sections and their palette offsets for this view.
 
 `first_person_items::mounted_records` reads the private record indices, selects
 the visible parts and their shader levels, and returns their layer masks.
+
 The scene stores the base parts, their owners, subparts and matrix rows
-under the view's player and viewport.
+under the view's player and viewport. A part whose layer word holds
+layer 1, 8, 20, 7 or 15 (`viewmodels::FIRST_PERSON_ITEM_LAYERS`) also
+takes one item per pass of that layer (`Host::layer_pass_count`) in the
+view's layer pass, layer 15's at level 0. A part with no layer 3 takes
+only its items. The view holds no auxiliary rows and clip, so these items
+draw without `PartFlags::AUX_DEPTH`, with the same rows as layer 3, and
+the display frame blends and rebinds both alike
+([framescene-display-rate.md](../../../graphics/framescene-display-rate.md)).
 
 ## Effects
 
@@ -104,8 +112,53 @@ gate that closed, `first_person_gather_<why>` in `render.scene`
 
 `native_first_person_load` mounts the requested render model. Each
 part's program inherits the native opaque pass state. The host plans
-the frame scene's parts through `LitObjects::plan_part_of`, warms their
-pipelines and appends a `FirstPersonPass` at the view's transparent slot.
+the frame scene's parts through `LitObjects::plan_part_of` and the
+view's layer items through `LitObjects::plan_layer_item`, warms their
+pipelines and pushes them at the view's transparents slot in call 0's
+order:
+
+| Order | Stage | Why |
+|---|---|---|
+| 1 | layer 1 (`native_layers_glue::push_object_layer_at`), into Game(1) and the scene depth | writes the depth that layer-3 passes testing `Equal` without writes need (`fp_arms`, part of each weapon), and the accumulation layer 3 samples |
+| 2 | layer 3, `FirstPersonPass` | the base parts |
+| 3 | layers 8, 20, 7 | as the scene's objects |
+
+The layer items compile as the scene's objects' do, so they share its
+gaps. `fp_arms`' layer-8 pass (`default_environment_map_tangent_space`)
+reflects through a cube bitmap on stage 3 (`dot_rflct_spec`). Each
+bitmap stage compiles with its image's shape, as the structure's layers
+do (`stage_images::layered_dimension`): the load's stage source
+(`stage_images::MapStageSource`) decodes a cube or volume whole,
+`object_program::object_pass_shaped` and `object_layer_pass_in` compile
+the stage as that shape, and `LitProgramInput::layered` carries the
+image to `LitObjects::program`, which binds it as a cube or 3D view.
+
+### Shield overlays
+
+The shield and overshield on the arms are not layer 2: `fp_arms` has
+no layer-2 pass. They are variant overlays (`0x0004bf8f`..`0x0004c032`,
+`sections::effects`): the object visit draws the model again with an
+override shader from the hlmt's row `[hlmt+0x64]`.
+
+| Overlay | Active when | First person | Third person | Alpha |
+|---|---|---|---|---|
+| shield impact | body `+0xf4` above 0 | row `+0x80` | row `+0x88` | body `+0xf0` |
+| overshield | body `+0xf0` above `[0x45dbc0]` | row `+0xec` | row `+0xf4` | `[0x45dbc0]` minus body `+0xf0` |
+
+On Lockout they are `materchief_plasma_shield_fp` and
+`materchief_overshield_fp`, both transparent templates with layer-15
+passes only, so they draw in the first person's sorted pass
+`0x00040870` (slot 10).
+
+| Step | Third person | First person |
+|---|---|---|
+| records | `frame_models`: `Walk::visit` emits each active overlay's records (flags bit 15, the shader in the override table, alpha into the lighting's `+0x77`) before the base ones | `viewmodels::extract` does the same for the first owner's model, the arms |
+| parts | the override shader's layer word, 15 alone: a sorted entry each (`record_parts`) | an item of the view's layer-15 pass, level 0 |
+| compile | `override_materials`: the layer-15 passes of every shader an `hlmt` row names (`variant_overlay_shaders`) over every part | `native_first_person_load::overlay_materials`, the same set |
+| draw | the scene's sorted list in slot 9 (`native_objects_glue::frame`) | a layer stage after layer 3 in the view's transparents slot, in record order |
+
+A pass that reads an input the object path does not give (`object_program::inputs_supported`) is a logged gap and draws nothing.
+
 A part sampling engine texture 3 binds the frame graph's accumulation
 colour target, Game(1), at its logical size.
 

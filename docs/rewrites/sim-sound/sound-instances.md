@@ -475,12 +475,14 @@ One ledger, `sim_sound::entries::SoundLedger` beside `Sounds::counters`, read by
 | `sound.pool_reads` | our reads of the guest pool | 0 from D1 |
 | `sound.unported_entries` | an entry reached with no named body (the call is refused with its address) | 0 |
 | `sound.refused_unknown_owner` | a request whose callback table is not one of the known tables | 0 |
-| `sound.refused_no_length` | a permutation with no length in the tag | 0 |
+| `sound.refused_no_length` | a permutation with no length in the tag: a rate, encoding or compression index outside `0x218b80`'s tables | 0 |
+| `sound.zero_length` | admissions whose length rounds to 0 ticks: they play out on their first step, and a loop segment of one moves its chain on at once | near 0; a climb is lengths read from the wrong field |
 | `sound.refused_unknown_tag`, `sound.refused_no_level`, `sound.refused_unreadable`, `sound.refused_choose` | a start whose tag is not in `SoundTags`, whose levels source names itself in `Levels::refused` (`0x1251e0` until the guest port), whose record faulted, or that the chooser could not choose for | 0 once the map's tags and levels are wired |
 | `sound.refused_entry`, `sound.refused_entry.<address>` | calls to a body that refuses by name | 0 |
 | `sound.entry_guest_calls` | the guest calls the bodies make: the create, dispose and listener originals | falls as bodies move to Rust |
 | `sound.mouth_calls`, `sound.level_faults` | mouths made; levels a guest read fault left at the floor | `level_faults` 0 |
 | `sound.loops_full` | loop starts the full loop pool (128) refused | 0 |
+| `sound.loop_calls`, `sound.loop_starts`, `sound.loops_freed_stale`, `sound.loops_deleted` | `0x21a250` calls with a tag; loops they started; loops the stale test (`0x21b0e0`) freed because no owner reached them in a pass; loops a map's dispose deleted | a held loop: `loop_calls` climbs every frame, `loop_starts` once |
 | `sound.service_events`, `sound.phase_runs`, `sound.phase_ns` | events handed to the host, sound phase runs and their time | `phase_runs` one a tick |
 | `dsound.manager_calls` | DirectSound entries whose return address is sound code | 0 from D1 |
 | `feed.started`, `feed.culled` | starts given a voice (playing or waiting for its clip); starts past the voice limit | any |

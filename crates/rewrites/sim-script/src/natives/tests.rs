@@ -7,6 +7,10 @@ use super::*;
 use hs::vm::Cell;
 use std::collections::BTreeMap;
 
+mod calls;
+mod campaign;
+mod cinematic_calls;
+
 /// A host holding every field the bodies touch.
 #[derive(Default)]
 pub(super) struct Mock {
@@ -51,6 +55,9 @@ pub(super) struct Mock {
     projectiles: Vec<u32>,
     sound_calls: Vec<sound::SoundCall>,
     class_targets: Vec<(u32, u32, u32)>,
+    bsp_count: i32,
+    bsp_pending: u8,
+    campaign: campaign::State,
 }
 
 impl Mock {
@@ -136,6 +143,20 @@ impl game::GameHost for Mock {
         self.note(format!("flashlight mode {value}"));
         Ok(())
     }
+    fn bsp_count(&mut self) -> HostResult<i32> {
+        Ok(self.bsp_count)
+    }
+    fn bsp_switch_pending(&mut self) -> HostResult<u8> {
+        Ok(self.bsp_pending)
+    }
+    fn set_bsp_switch(&mut self, bsp: u16, pending: u8) -> HostResult<()> {
+        self.note(format!("bsp switch {bsp} {pending}"));
+        Ok(())
+    }
+    fn bsp_switch_notice(&mut self, bsp: u16, pending: u8) -> HostResult<()> {
+        self.note(format!("bsp notice {bsp} {pending}"));
+        Ok(())
+    }
 }
 
 impl object::ObjectHost for Mock {
@@ -179,6 +200,10 @@ impl object::ObjectHost for Mock {
     }
     fn set_deleted_when_deactivated(&mut self, object: u32) -> HostResult<()> {
         self.note(format!("deleted {object:#x}"));
+        Ok(())
+    }
+    fn set_hidden(&mut self, object: u32, hidden: bool) -> HostResult<()> {
+        self.note(format!("hidden {object:#x} {hidden}"));
         Ok(())
     }
     fn shield_maximum(&mut self, _: u32) -> HostResult<u32> {
@@ -367,6 +392,10 @@ impl cinematic::CinematicHost for Mock {
         self.note(format!("render cinematic {on}"));
         Ok(())
     }
+    fn hud_fade(&mut self, target: u32, seconds: u32) -> HostResult<()> {
+        self.note(format!("hud fade {} {}", f32::from_bits(target), f32::from_bits(seconds)));
+        Ok(())
+    }
     fn set_skip(&mut self, skipping: bool) -> HostResult<()> {
         self.note(format!("skip {skipping}"));
         Ok(())
@@ -402,6 +431,9 @@ impl sound::SoundHost for Mock {
         Ok(match at {
             sound::START_WORD => 0xaaaa,
             sound::CLASS_SECONDS => 0.5f32.to_bits(),
+            super::calls::TAG_ENTRIES => 0x1000,
+            // Tag 0x1_0005's entry (`0x1000 + 5 * 16 + 8`): its data.
+            0x1058 => 0x7000,
             _ => 0,
         })
     }
@@ -1216,4 +1248,61 @@ fn the_class_gains_set_targets_in_rust_over_half_the_ticks_in_seconds() {
     call(&mut m, 0x002a_a3f0, &[6]);
     assert_eq!((m.sound_calls[0].entry, m.sound_calls[0].ebx, m.sound_calls[0].stack.clone()), (0x221a20, 1, vec![6]));
     assert_eq!((m.sound_calls[1].entry, m.sound_calls[1].ebx), (0x225ef0, 6));
+}
+
+#[test]
+fn object_hide_skips_none_and_takes_the_flag_byte() {
+    let mut m = Mock::default();
+    call(&mut m, 0x002a_1610, &[NONE, 1]);
+    assert!(m.log.is_empty());
+    call(&mut m, 0x002a_1610, &[7, 0x0100]);
+    call(&mut m, 0x002a_1610, &[7, 1]);
+    assert_eq!(m.log, ["hidden 0x7 false", "hidden 0x7 true"]);
+}
+
+#[test]
+fn damage_immunity_sets_the_word_bit_on_the_list_and_flagged_children() {
+    let mut m = Mock::default();
+    m.lists.insert(0x40, vec![1, 2, NONE, 9]);
+    // Object 1 has children 3 (follows the parent) then 4 (does not).
+    m.body.insert((1, 0x10), 3);
+    m.body.insert((3, 4), 1 << 26);
+    m.body.insert((3, 0xc), 4);
+    m.body.insert((4, 0xc), NONE);
+    m.body.insert((2, 0x10), NONE);
+    m.body.insert((1, 0x108), 0x0001_0000);
+    call(&mut m, 0x002a_20c0, &[0x40]);
+    let word = |m: &Mock, o: u32| m.body.get(&(o, 0x108)).copied().unwrap_or(0);
+    assert_eq!(word(&m, 1), 0x0001_0000 | 0x80 << 16, "the word at +0x10a keeps the bytes beside it");
+    assert_eq!(word(&m, 2), 0x80 << 16);
+    assert_eq!(word(&m, 3), 0x80 << 16);
+    assert_eq!(word(&m, 4), 0, "a child without bit 26 is skipped");
+    assert_eq!(word(&m, 9), 0, "a none node ends the walk");
+    call(&mut m, 0x002a_2100, &[0x40]);
+    assert_eq!((word(&m, 1), word(&m, 2), word(&m, 3)), (0x0001_0000, 0, 0));
+    call(&mut m, 0x002a_20c0, &[NONE]);
+}
+
+#[test]
+fn hud_cinematic_fade_hands_both_reals_to_the_fade() {
+    let mut m = Mock::default();
+    call(&mut m, 0x002a_a590, &[1.0f32.to_bits(), 0.5f32.to_bits()]);
+    assert_eq!(m.log, ["hud fade 1 0.5"]);
+}
+
+#[test]
+fn switch_bsp_stores_a_request_and_cancels_the_current_one() {
+    let mut m = Mock { bsp_count: 3, bsp: 1, mode: 1, ..Mock::default() };
+    call(&mut m, 0x002a_9580, &[0xffff]);
+    call(&mut m, 0x002a_9580, &[3]);
+    call(&mut m, 0x002a_9580, &[1]);
+    assert!(m.log.is_empty(), "negative, past the count, and the current one with nothing pending");
+    call(&mut m, 0x002a_9580, &[2]);
+    m.bsp_pending = 1;
+    call(&mut m, 0x002a_9580, &[1]);
+    assert_eq!(m.log, ["bsp switch 2 1", "bsp notice 2 1", "bsp switch 1 0", "bsp notice 1 0"]);
+    m.log.clear();
+    m.mode = 2;
+    call(&mut m, 0x002a_9580, &[0]);
+    assert_eq!(m.log, ["bsp switch 0 1"], "the notice is the campaign's");
 }

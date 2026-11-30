@@ -319,6 +319,9 @@ struct State {
     /// Methods the host answers, by name.
     host: BTreeMap<String, (Access, HostMethod)>,
     connection_reads: BTreeMap<String, ConnectionRead>,
+    /// Whether a map load is running, when a test says so in place of
+    /// `render_bridge::load_progress`.
+    load_probe: Option<fn() -> bool>,
     /// Methods answered with the game at hand, by name.
     game_methods: BTreeMap<String, (Access, GameMethod)>,
     /// The tick observer isn't installed (switched off, or the plan left
@@ -517,6 +520,13 @@ impl Agent {
                     );
                 }
             }
+            Ok(r) if r.method == method::STATUS && s.status_now(conn) => {
+                if let Some(id) = r.id {
+                    let value = s.status_value(conn);
+                    s.send(conn, Response::ok(id, value));
+                }
+                return;
+            }
             Ok(r) if s.connection_reads.contains_key(&r.method) => {
                 let read = s.connection_reads[&r.method].clone();
                 let running = &self.shared.connection_reads_running;
@@ -553,6 +563,13 @@ impl Agent {
         }
         drop(s);
         self.shared.wake.notify_all();
+    }
+
+    /// Says whether a map load is running in place of
+    /// `render_bridge::load_progress` (the status answer's test).
+    #[cfg(test)]
+    pub(crate) fn set_load_probe(&self, probe: fn() -> bool) {
+        self.lock().load_probe = Some(probe);
     }
 
     /// The tick observer isn't installed: control methods are refused and
@@ -1051,6 +1068,30 @@ impl State {
         }
     }
 
+    /// `session.status`'s answer for `conn`, from the state last published
+    /// at a boundary.
+    fn status_value(&self, conn: ConnId) -> Value {
+        to_value(Status {
+            at: self.at(),
+            protocol: PROTOCOL,
+            fps: timeline::phase::window_summary().map(|s| s.fps),
+            controller: self.controller == Some(conn),
+            claimed: self.controller.is_some(),
+        })
+    }
+
+    /// Whether `session.status` from `conn` is answered on the connection's
+    /// own thread: a map load is running (the game thread reaches no
+    /// boundary until it ends, `render_bridge::load_progress`) and the
+    /// connection has no request ahead of it that the answer would pass.
+    fn status_now(&self, conn: ConnId) -> bool {
+        let loading = match self.load_probe {
+            Some(probe) => probe(),
+            None => render_bridge::load_progress::snapshot().phase != render_bridge::load_progress::Phase::Idle,
+        };
+        loading && !self.pending.iter().any(|q| q.conn == conn)
+    }
+
     fn at(&self) -> At {
         At {
             tick: self.game.tick,
@@ -1533,13 +1574,7 @@ impl State {
                 let dir = input::lock(&self.input).output_dir();
                 params(p).and_then(|p| crate::outputs::input_read(&dir, p))
             }
-            method::STATUS => Ok(to_value(Status {
-                at: self.at(),
-                protocol: PROTOCOL,
-                fps: timeline::phase::window_summary().map(|s| s.fps),
-                controller: self.controller == Some(conn),
-                claimed: self.controller.is_some(),
-            })),
+            method::STATUS => Ok(self.status_value(conn)),
             method::METHODS => Ok(Value::from(
                 method::ALL
                     .iter()

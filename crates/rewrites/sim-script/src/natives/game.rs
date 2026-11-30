@@ -58,6 +58,15 @@ pub trait GameHost {
     fn set_scene_byte(&mut self, at: u32, value: u8) -> HostResult<()>;
     /// The flashlight record's mode byte (`[[0x005107e8] + 8]`).
     fn set_flashlight_mode(&mut self, value: u8) -> HostResult<()>;
+    /// The scenario's structure BSP count (`[[0x004e0350] + 0x210]`).
+    fn bsp_count(&mut self) -> HostResult<i32>;
+    /// The pending-switch byte (`0x00547f73`), as stored.
+    fn bsp_switch_pending(&mut self) -> HostResult<u8>;
+    /// The requested BSP (`0x00547f78`) then the pending byte (`0x00547f73`).
+    fn set_bsp_switch(&mut self, bsp: u16, pending: u8) -> HostResult<()>;
+    /// What `0x0012b850` does in the campaign after it records a request:
+    /// the player notice (`0x0024cdaf`, `0x001a0180`, `0x0024cbee`).
+    fn bsp_switch_notice(&mut self, bsp: u16, pending: u8) -> HostResult<()>;
 
 }
 
@@ -71,6 +80,7 @@ pub const SPECS: &[Spec] = &[
     Spec::new(0x002a_8d30, "game_difficulty_get", difficulty_get as Body),
     Spec::new(0x002a_8d70, "game_difficulty_get_real", difficulty_get_real),
     Spec::new(0x002a_95c0, "structure_bsp_index", structure_bsp_index),
+    Spec::new(0x002a_9580, "switch_bsp_by_name", switch_bsp),
     Spec::new(0x002a_9a30, "game_is_cooperative", is_cooperative),
     Spec::new(0x002a_9a70, "game_is_playtest", is_playtest),
     Spec::new(0x002a_9a10, "game_revert", revert),
@@ -109,6 +119,31 @@ fn difficulty_get_real(h: &mut dyn Host, _: &[Cell]) -> HostResult<Cell> {
 /// `0x002a95c0` (`structure_bsp_index`).
 fn structure_bsp_index(h: &mut dyn Host, _: &[Cell]) -> HostResult<Cell> {
     Ok(Cell(u32::from(h.bsp_index()?)))
+}
+
+/// `0x002a9580` (`switch_bsp_by_name`, `0x0012b850` on the short): a
+/// negative index or one at the scenario's BSP count is dropped. The
+/// current BSP is a cancel: nothing unless a switch is pending, and then
+/// the request is stored with the pending byte 0. Any other BSP is stored
+/// with the pending byte 1. In the campaign the notice follows either.
+fn switch_bsp(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
+    let bsp = args[0].0 as u16;
+    if (bsp as i16) < 0 || i32::from(bsp as i16) >= h.bsp_count()? {
+        return Ok(VOID);
+    }
+    let pending = if bsp == h.bsp_index()? {
+        if h.bsp_switch_pending()? == 0 {
+            return Ok(VOID);
+        }
+        0
+    } else {
+        1
+    };
+    h.set_bsp_switch(bsp, pending)?;
+    if h.game_mode()? == MODE_CAMPAIGN {
+        h.bsp_switch_notice(bsp, pending)?;
+    }
+    Ok(VOID)
 }
 
 /// `0x002a9a30` (`game_is_cooperative`): the campaign with its co-op byte

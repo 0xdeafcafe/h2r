@@ -5,9 +5,12 @@
 //! (`dsound::xwma`). Audio time is logical (docs/platform/dsound/dsound.md "Boot
 //! integration"): an output thread with `Pacing::Logical` into a
 //! `NullSink`, which the runner drives with [`advance`] between slices, so
-//! a run stays deterministic. When every guest thread waits and only
-//! audio is still due to finish something, [`wake_idle`] moves logical
-//! time on to the next audio quantum instead of reporting a deadlock.
+//! a run stays deterministic. A played session (`h2 play`) renders on the
+//! output's own real-time clock instead ([`AudioClock::Realtime`],
+//! `Pacing::Realtime`), so a slow frame never runs the device dry. When
+//! every guest thread waits and only audio is still due to finish
+//! something, [`wake_idle`] moves logical time on to the next audio
+//! quantum instead of reporting a deadlock.
 
 use std::sync::{Arc, Mutex};
 
@@ -163,6 +166,35 @@ pub struct Audio {
     mixer: Arc<Mutex<audio::Mixer>>,
     /// The controller-speaker sound index, while one runs.
     _pad_index: Option<crate::pad_speaker::PadIndex>,
+    /// The output renders on its own clock ([`AudioClock::Realtime`]).
+    realtime: bool,
+}
+
+/// The clock a played output's mixer renders on (docs/platform/dsound/dsound.md,
+/// "Real-time output").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AudioClock {
+    /// The kernel's logical time, rendered by [`advance`] between slices:
+    /// guest-visible audio state is the same as a headless run's, and a
+    /// frame slower than real time is heard as a dry device.
+    Logical,
+    /// The output thread's own clock (`dsound::Pacing::Realtime`): the
+    /// device never waits on a frame, and packets complete on host time.
+    Realtime,
+}
+
+impl AudioClock {
+    /// Real time unless `H2_AUDIO_CLOCK=logical` (docs/runtime/switches.md).
+    pub fn from_env() -> Self {
+        Self::from_setting(std::env::var("H2_AUDIO_CLOCK").ok().as_deref())
+    }
+
+    fn from_setting(v: Option<&str>) -> Self {
+        match v.map(str::trim) {
+            Some("logical") => Self::Logical,
+            _ => Self::Realtime,
+        }
+    }
 }
 
 /// The controller speaker for [`install_with_sinks`]: its settings (routes,
@@ -238,6 +270,11 @@ pub fn wake_idle(
     if *idle >= IDLE_LIMIT_TICKS || !a.pending() {
         return Ok(false);
     }
+    // The real-time output finishes things on host time: wait out the
+    // quantum on the wall clock rather than spin logical time ahead.
+    if a.realtime {
+        std::thread::sleep(std::time::Duration::from_nanos(QUANTUM_TICKS * 100));
+    }
     k.advance_time(rt, QUANTUM_TICKS)
         .map_err(|e| format!("advance_time: {e:?}"))?;
     *idle += QUANTUM_TICKS;
@@ -304,13 +341,14 @@ pub fn install_with_sink(
     xbe: &[u8],
     open: SinkOpener,
 ) -> anyhow::Result<Audio> {
-    install_with_sinks(rt, k, xbe, open, None)
+    install_with_sinks(rt, k, xbe, open, None, AudioClock::Logical)
 }
 
 /// [`install_with_sink`] with the controller speaker: a side output for the
 /// routed sounds, and the sound index ([`crate::pad_speaker`]) built from
 /// every map the game opens. With `pad` `None`, or its device absent, every
-/// sound plays on `open`'s sink.
+/// sound plays on `open`'s sink. `clock` picks who renders: the runner on
+/// logical time, or the output on its own ([`AudioClock`]).
 #[cfg(feature = "local-io")]
 pub fn install_with_sinks(
     rt: &Arc<runtime::Runtime>,
@@ -318,8 +356,9 @@ pub fn install_with_sinks(
     xbe: &[u8],
     open: SinkOpener,
     pad: Option<PadSpeaker>,
+    clock: AudioClock,
 ) -> anyhow::Result<Audio> {
-    install_parts(rt, k, Some(xbe), Some(open), pad)
+    install_parts(rt, k, Some(xbe), Some(open), pad, clock)
 }
 
 /// [`install_with_sink`] without the native WMA codec (it needs the retail
@@ -331,7 +370,7 @@ pub fn install_without_wma(
     k: &Arc<kernel::Kernel>,
     open: SinkOpener,
 ) -> anyhow::Result<Audio> {
-    install_parts(rt, k, None, Some(open), None)
+    install_parts(rt, k, None, Some(open), None, AudioClock::Logical)
 }
 
 /// Installs the guest sound API and its logical completion clock.
@@ -340,7 +379,7 @@ pub fn install_clock_only(
     k: &Arc<kernel::Kernel>,
     xbe: &[u8],
 ) -> anyhow::Result<Audio> {
-    install_parts(rt, k, Some(xbe), None, None)
+    install_parts(rt, k, Some(xbe), None, None, AudioClock::Logical)
 }
 
 fn install_parts(
@@ -349,6 +388,7 @@ fn install_parts(
     xbe: Option<&[u8]>,
     open: Option<SinkOpener>,
     pad: Option<PadSpeaker>,
+    clock: AudioClock,
 ) -> anyhow::Result<Audio> {
     let mixer = Arc::new(Mutex::new(audio::Mixer::new(RATE as u32)));
     let hle = Hle::new(
@@ -381,17 +421,20 @@ fn install_parts(
     }
     let origin = k.clock().counter();
     #[cfg(feature = "local-io")]
-    let pacing = if open.is_some() {
-        dsound::Pacing::Logical {
+    let pacing = match (open.is_some(), clock) {
+        (true, AudioClock::Realtime) => dsound::Pacing::Realtime {
+            playout: playout_from_env(),
+        },
+        (true, AudioClock::Logical) => dsound::Pacing::Logical {
             origin,
             max_queued: std::time::Duration::from_millis(250),
             playout: Some(playout_from_env()),
-        }
-    } else {
-        dsound::Pacing::Completions { origin }
+        },
+        (false, _) => dsound::Pacing::Completions { origin },
     };
     #[cfg(not(feature = "local-io"))]
     let pacing = dsound::Pacing::Completions { origin };
+    let realtime = matches!(clock, AudioClock::Realtime) && open.is_some();
     let mut output = hle
         .spawn_output(
             Arc::clone(rt),
@@ -437,10 +480,12 @@ fn install_parts(
         wma,
         mixer,
         _pad_index,
+        realtime,
     })
 }
 
-/// The jitter buffer a device plays through: `dsound::Playout::default()`,
+/// The jitter buffer a device plays through (or, on the real-time clock,
+/// how far the output renders ahead of it): `dsound::Playout::default()`,
 /// with `H2_AUDIO_LATENCY_MS` (10..=500) as the starting target.
 #[cfg(feature = "local-io")]
 pub fn playout_from_env() -> dsound::Playout {
@@ -579,6 +624,15 @@ pub fn describe(a: &Audio) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_audio_clock_is_real_time_unless_set_logical() {
+        use super::AudioClock;
+        assert_eq!(AudioClock::from_setting(None), AudioClock::Realtime);
+        assert_eq!(AudioClock::from_setting(Some("logical")), AudioClock::Logical);
+        assert_eq!(AudioClock::from_setting(Some(" logical ")), AudioClock::Logical);
+        assert_eq!(AudioClock::from_setting(Some("realtime")), AudioClock::Realtime);
+    }
+
     #[cfg(feature = "local-io")]
     #[test]
     fn audio_voices_reports_the_positioned_bus_and_its_input_stream() {

@@ -76,6 +76,7 @@ async fn outside(cx: Cx, fpu: Fpu) -> Result<Ret, EntryError> {
     if cx.read(|m| m.u32(MOVIE))? != 0 {
         cx.call(GuestCall::new(MOVIE_TICK)).await?;
     }
+    cx.read(|m| crate::native_hud::loading::say_first_frame(m, "outside view"));
     crate::native_hud::loading::note_outside();
     ui(&cx, 4, u32::MAX, scratch + record::VIEWPORT).await?;
     let loading = cx.read(|m| m.u32(LOADING))?;
@@ -108,6 +109,7 @@ async fn loop_view(cx: Cx, fpu: Fpu) -> Result<Ret, EntryError> {
         };
         open(m, camera, colour, camera, fpu, false)
     })?;
+    cx.read(|m| loading::say_first_frame(m, "loop view"));
     loading::note_loop();
     match callback {
         0 => {}

@@ -30,6 +30,31 @@ h2 agent wait '{"phase":"gameplay","map_ticks":30}' && h2 agent loads 1
 - Seeks and cache hits are not counted (the kernel's file I/O counts bytes
   and the host time of each file call: `read_bytes` and `file_io_us`).
 
+## Load progress
+
+`load.progress` (read, no params) returns the map load's progress as the
+host tracks it. The method is a connection read
+(`crates/extensions/agent/src/loads.rs`, `install_load_progress`), so the
+connection's own thread answers it and a load does not hold the reply.
+
+```sh
+h2 agent load.progress
+# {"phase":"sets","fraction":0.85,"guest_share":1.0,"sets_resident":2,"sets_total":4,"elapsed_ms":6120,"loads":1}
+```
+
+| Field | Meaning |
+|---|---|
+| `phase` | `idle`, `copy` (loading screen up, map copying), `activate` (`GAME_ACTIVATE` running), `sets` (`map_load::finish` waiting for the native sets) |
+| `fraction` | 0 to 1. It never falls within a load, and reads 1 once the load ends |
+| `guest_share` | the highest share the guest's loading screen drew this load |
+| `sets_resident`, `sets_total` | native sets in, of those with work |
+| `elapsed_ms` | time since the load began, or the last load's length while idle |
+| `loads` | loads ended since the process started |
+
+The weights and the points where the value moves are in
+[native-map-load.md](../../rewrites/native-render/world/native-map-load.md#progress-off-the-guest-thread).
+The value is for display only and the game never reads it.
+
 ## Game code: full speed or the slower start
 
 `game.code` (read, no params) says which game code this start of `h2 play`

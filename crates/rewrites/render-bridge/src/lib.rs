@@ -22,6 +22,8 @@ pub mod native_fog_fans;
 pub mod native_fog_quad;
 pub mod gap;
 pub mod loading_share;
+/// Not gated: the agent reads it without the native renderer.
+pub mod load_progress;
 #[cfg(feature = "native-render")]
 pub mod native_hud;
 #[cfg(feature = "native-render")]

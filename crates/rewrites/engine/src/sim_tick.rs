@@ -127,6 +127,12 @@ impl Callouts<'_> {
         self.cx.entry().esp
     }
 
+    /// The row's memory handle, for a reader that takes the memory itself, outside any closure
+    /// here: the AI's in-place slots load through it (`sim_ai::guest::reading`).
+    pub fn memory(&self) -> Cx {
+        self.cx.clone()
+    }
+
     /// A read of guest memory the World does not hold: the state a callee's
     /// registers name (a tag's data, a record the render step owns). The
     /// row's declared callees are still the only way it writes the guest.
@@ -1058,6 +1064,16 @@ pub async fn run_with(cx: Cx, ledger: &'static Mutex<Ledger>, present: Present, 
     run_rows(cx, ledger, present, bodies, &Rows::NONE).await
 }
 
+/// A row's error, named on stderr before it ends the tick: the tick entry's
+/// own report names only `game_tick`, so this line says which row faulted.
+fn row_failed<T, E: Into<EntryError>>(index: usize, phase: &System, r: Result<T, E>) -> Result<T, EntryError> {
+    r.map_err(|e| {
+        let e = e.into();
+        eprintln!("tick: row {index} `{}` ({:#010x}) failed: {e}", phase.name, phase.entry);
+        e
+    })
+}
+
 /// [`run_with`] at the rows' tick rate, running the rows after each `SYSTEMS` row.
 pub async fn run_rows(
     cx: Cx,
@@ -1116,7 +1132,7 @@ pub async fn run_table(
             // the cache's tick has just stepped. The lifted reference
             // keeps them in its own table.
             if phase.entry == FIRST_PERSON && bodies.rust {
-                crate::frame_services::step(&cx, GUEST_RESERVE).await?;
+                crate::frame_services::step(&cx, GUEST_RESERVE).await.inspect_err(|e| eprintln!("tick: the frame services before row {i} failed: {e}"))?;
             }
             if views == 0 && is_presentation(i) {
                 if let Some(answer) = (rows.after)(phase.name) {
@@ -1132,21 +1148,21 @@ pub async fn run_table(
             // slots go to the arena before it, and what it wrote comes back
             // after. A `World` row has none; it runs below over the World.
             if let Run::World(world_row) = phase.run {
-                run_world_row(&cx, rows, ledger, i, phase, world_row, &Tick::new(tick_number(), rows.rate_hz)).await?;
+                row_failed(i, phase, run_world_row(&cx, rows, ledger, i, phase, world_row, &Tick::new(tick_number(), rows.rate_hz)).await)?;
             } else {
-                cx.write(|m| rows.seam.before(phase, m))?;
+                row_failed(i, phase, cx.write(|m| rows.seam.before(phase, m)))?;
                 let guest = !bodies.runs(phase)
                     || match phase.entry {
                         crate::ai_update::ENTRY => {
-                            crate::ai_update::run(&cx, GUEST_RESERVE).await?;
+                            row_failed(i, phase, crate::ai_update::run(&cx, GUEST_RESERVE).await)?;
                             false
                         }
                         crate::hs_update::ENTRY => {
-                            crate::hs_update::run(&cx, GUEST_RESERVE).await?;
+                            row_failed(i, phase, crate::hs_update::run(&cx, GUEST_RESERVE).await)?;
                             false
                         }
                         entry if crate::tick_phases::owns(entry) => {
-                            crate::tick_phases::run(&cx, GUEST_RESERVE, record, entry).await?;
+                            row_failed(i, phase, crate::tick_phases::run(&cx, GUEST_RESERVE, record, entry).await)?;
                             false
                         }
                         _ => true,
@@ -1158,9 +1174,9 @@ pub async fn run_table(
                         Form::StackRecordEcx => c.args([record]).ecx(record),
                         Form::EbxRecord => c.ebx(record),
                     };
-                    cx.call(c).await?;
+                    row_failed(i, phase, cx.call(c).await)?;
                 }
-                cx.read(|m| rows.seam.after(phase, m))?;
+                row_failed(i, phase, cx.read(|m| rows.seam.after(phase, m)))?;
             }
             if let Some(sim) = sim {
                 cx.write(|m| PRESENT_SEEDS.swap_out(m, sim));
@@ -1550,7 +1566,7 @@ mod tests {
         assert_eq!(callout_rows(ENVELOPE_TABLE, S::Objects), 5, "the envelope's object callouts (seam ledger)");
         assert_eq!((callout_rows(WORLD_TABLE, S::Objects), callout_rows(WORLD_TABLE, S::Rng)), (1, 1));
         assert_eq!(callout_rows(WORLD_TABLE, S::Players), 0);
-        assert_eq!(callout_rows(SYSTEMS, S::Rng), 226, "the real table's World rows call out into the RNG 226 times (seam-ledger.toml)");
+        assert_eq!(callout_rows(SYSTEMS, S::Rng), 351, "the real table's World rows call out into the RNG 351 times (seam-ledger.toml)");
     }
 
     /// The anim, scripts, ext and input stores have no seam: no `Port` or

@@ -348,3 +348,44 @@ fn resync_in_place_refuses_a_table_the_guest_left_behind() {
     let empty = FlatRam::new(synth::BASE, 0x10_0000);
     assert!(!t.resync_in_place(&empty).unwrap());
 }
+
+/// A body the guest moved on in, while the table's copy is as it was read,
+/// is named by [`ObjectTable::stale_word`]; a word the record changed itself
+/// is not.
+#[test]
+fn a_stale_copy_of_a_guest_word_is_named() {
+    let mut p = counted();
+    let mut t = ObjectTable::import(&p.ram).unwrap().unwrap();
+    let h = t.handle_at(1).unwrap();
+    assert_eq!(t.stale_word(&p.ram, 1, t.get(h).unwrap()), None);
+    let b = p.body(1);
+    b.set(&mut p.ram, Object::HEALTH, 0.25).unwrap();
+    let (offset, guest, copy) = t.stale_word(&p.ram, 1, t.get(h).unwrap()).expect("the guest moved on");
+    assert_eq!((guest, copy), (0.25f32.to_bits(), 0.5f32.to_bits()));
+    // The table changed that word too: a write, not a stale copy.
+    t.get_mut(h).unwrap().body[offset..offset + 4].copy_from_slice(&0.75f32.to_bits().to_le_bytes());
+    assert_eq!(t.stale_word(&p.ram, 1, t.get(h).unwrap()), None);
+    // Read again, the copy is the guest's.
+    assert!(t.refresh(&p.ram, h).unwrap());
+    assert_eq!(t.stale_word(&p.ram, 1, t.get(h).unwrap()), None);
+}
+
+/// The guest deleted slot 1's object and made another in it after the table
+/// read it; a scatter of the slot (a dirty slot at a writers flush) leaves
+/// the new object's header and body alone.
+#[test]
+fn a_slot_the_guest_reallocated_is_not_overwritten() {
+    let mut p = counted();
+    let mut t = ObjectTable::import(&p.ram).unwrap().unwrap();
+    let h = t.handle_at(1).unwrap();
+    t.get_mut(h).unwrap().flags ^= 0x80; // a Rust edit marks the slot dirty
+    p.free(1);
+    p.add(1, 0xef70, ObjectType::Weapon, header::ACTIVE);
+    p.header(1).set(&mut p.ram, ObjectHeader::BODY_SIZE, 0x130).unwrap();
+    p.body(1).set(&mut p.ram, Object::HEALTH, 0.125).unwrap();
+    let (before, body) = (p.header(1).salt(&p.ram).unwrap(), guest_body(&p, 1));
+    t.scatter_slots_at(&mut p.ram, &t.dirty_slots(), "test").unwrap();
+    assert_eq!(p.header(1).salt(&p.ram).unwrap(), before);
+    assert_eq!(guest_body(&p, 1), body);
+}
+

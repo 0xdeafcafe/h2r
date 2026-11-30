@@ -53,6 +53,9 @@ pub trait ObjectHost {
     fn set_shield(&mut self, object: u32, bits: u32) -> HostResult<()>;
     /// Unchecked store: the shield-stun short (`+0x104`).
     fn set_shield_stun(&mut self, object: u32, ticks: u16) -> HostResult<()>;
+    /// `0x000b9c60(object, hidden)`: set or clear body flag bit 0 (`+4`),
+    /// by the unchecked handle, with the attach touches it makes.
+    fn set_hidden(&mut self, object: u32, hidden: bool) -> HostResult<()>;
     /// `0x001ded60` then `0x001dedb0` for each: a new object list holding
     /// `objects`, each put at the head in turn. A full list pool is swept
     /// once; none when it stays full.
@@ -134,6 +137,9 @@ pub const SPECS: &[Spec] = &[
     Spec::new(0x002a_1850, "object_set_phantom_power", set_phantom_power),
     Spec::new(0x002a_1f90, "object_cannot_die", cannot_die),
     Spec::new(0x002a_1e20, "object_set_deleted_when_deactivated", set_deleted_when_deactivated),
+    Spec::new(0x002a_1610, "object_hide", object_hide),
+    Spec::new(0x002a_20c0, "object_cannot_take_damage", cannot_take_damage),
+    Spec::new(0x002a_2100, "object_can_take_damage", can_take_damage),
     Spec::new(0x002a_2580, "object_set_shield", object_set_shield),
     Spec::new(0x002a_2660, "object_set_shield_stun_infinite", set_shield_stun_infinite),
     Spec::new(0x002a_2820, "objects_distance_to_object", distance_to_object),
@@ -296,6 +302,60 @@ fn get_parent(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
         return Ok(Cell(NONE));
     }
     Ok(Cell(h.object_parent(object)?))
+}
+
+/// `0x002a1610` (`object_hide`): a none object is skipped; the byte
+/// argument is the flag (`0x000b9c60`).
+fn object_hide(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
+    let object = handle(args, 0);
+    if object != NONE {
+        h.set_hidden(object, args[1].0 as u8 != 0)?;
+    }
+    Ok(VOID)
+}
+
+/// The cannot-take-damage bit of the body word `+0x10a`.
+const CANNOT_TAKE_DAMAGE: u32 = 0x80;
+/// Body flags `+4` bit 26: a child that takes the parent's damage setting.
+const FOLLOWS_PARENT: u32 = 1 << 26;
+
+/// `0x000d87e0(list, on)`: for each object of the list (a none list is
+/// skipped; the node values are read unchecked), set (`on`) or clear the
+/// cannot-take-damage bit of the word `+0x10a`, then of each object of its
+/// child chain (`+0x10`, next sibling `+0xc`) whose flags `+4` have bit 26.
+fn set_damage_immunity(h: &mut dyn Host, list: u32, on: bool) -> HostResult<()> {
+    if list == NONE {
+        return Ok(());
+    }
+    let unchecked = Access::Unchecked;
+    for object in h.list_objects(list)? {
+        if object == NONE {
+            break;
+        }
+        set_bits(h, object, unchecked, 0x10a, CANNOT_TAKE_DAMAGE, on, Width::Short)?;
+        let mut child = h.body_read(object, unchecked, 0x10, Width::Long)?.unwrap_or(NONE);
+        while child != NONE {
+            if h.body_read(child, unchecked, 4, Width::Long)?.unwrap_or(0) & FOLLOWS_PARENT != 0 {
+                set_bits(h, child, unchecked, 0x10a, CANNOT_TAKE_DAMAGE, on, Width::Short)?;
+            }
+            child = h.body_read(child, unchecked, 0xc, Width::Long)?.unwrap_or(NONE);
+        }
+    }
+    Ok(())
+}
+
+/// `0x002a20c0` (`object_cannot_take_damage`): `0x000d87e0(list, 0)`, which
+/// sets the bit.
+fn cannot_take_damage(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
+    set_damage_immunity(h, handle(args, 0), true)?;
+    Ok(VOID)
+}
+
+/// `0x002a2100` (`object_can_take_damage`): `0x000d87e0(list, 1)`, which
+/// clears the bit.
+fn can_take_damage(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
+    set_damage_immunity(h, handle(args, 0), false)?;
+    Ok(VOID)
 }
 
 /// `0x002a1850` (`object_set_phantom_power`).

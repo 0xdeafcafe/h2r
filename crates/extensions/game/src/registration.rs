@@ -300,11 +300,6 @@ pub fn register_core_film(
     }
     // Maps copy to their cache slots several steps a loading frame, not one
     // (docs/runtime/cache-slots.md, "Copy speed on the loading screen").
-    // The intro movie skips only once the load shows 100%
-    // (docs/platform/bink-hle/bink-hle.md, "Intro skip").
-    features
-        .add(&crate::intro_skip::IntroSkip)
-        .map_err(|e| anyhow::anyhow!("intro skip: {e}"))?;
     features
         .add(&map_copy::MapCopy)
         .map_err(|e| anyhow::anyhow!("map copy: {e}"))?;
@@ -973,14 +968,14 @@ pub fn register_late_for_profile(
     if render_hooks == film::RenderHooks::Gpu {
         use render_bridge::native_scene_lists::NativeSceneLists;
 
-        let view_scale = if let Some(output) = i.output.clone() {
+        let (view_scale, display_lod) = if let Some(output) = i.output.clone() {
             let lod = crate::lod_distance::LodDistance::new(
                 i.settings.as_deref(), Some(output), i.viewer_lod,
             )?;
             features.add(&lod).map_err(|e| anyhow::anyhow!("LOD distance: {e}"))?;
-            lod.view_scale()
+            (lod.view_scale(), Some(lod.display_sampler()))
         } else {
-            None
+            (None, None)
         };
         features
             .add(&render_bridge::native_map_work::NativeMapWork)
@@ -1026,7 +1021,7 @@ pub fn register_late_for_profile(
         // layer draw sit inside render-timing's and the world's; the models
         // load per map through native_objects_glue.
         features
-            .add(&render_bridge::native_objects::NativeObjects::with_lod_scale(view_scale))
+            .add(&render_bridge::native_objects::NativeObjects::with_display_lod(display_lod))
             .map_err(|e| anyhow::anyhow!("native objects: {e}"))?;
         // The first-person arms and weapon on the native GPU renderer
         // (on by default since 2026-11-20): both 0x0003fdf0 layer-3

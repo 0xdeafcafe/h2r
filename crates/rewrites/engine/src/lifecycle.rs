@@ -589,7 +589,9 @@ mod tests {
                 g.put_u32(BLOCK + table + 4 * i, 0xaaaa_aaaa);
             }
         }
-        g.put_u32(BLOCK + G_CLEARED[0] + 4 * CLEARED_DWORDS, 0xbbbb_bbbb);
+        // The tables are 0x40 apart, so the first word past the last one is the guard.
+        let guard = BLOCK + G_CLEARED[2] + 4 * CLEARED_DWORDS;
+        g.put_u32(guard, 0xbbbb_bbbb);
         let calls = walk(Walk::activate_bsp(), &mut g);
         let rows: Vec<u32> = TABLE.iter().filter_map(|r| r.activate_bsp.address()).collect();
         assert_eq!(targets(&calls), rows);
@@ -599,7 +601,7 @@ mod tests {
                 assert_eq!(g.u32(BLOCK + table + 4 * i).unwrap(), 0);
             }
         }
-        assert_eq!(g.u32(BLOCK + G_CLEARED[0] + 4 * CLEARED_DWORDS).unwrap(), 0xbbbb_bbbb, "the clear stops at 0x40 bytes");
+        assert_eq!(g.u32(guard).unwrap(), 0xbbbb_bbbb, "the clear stops at 0x40 bytes");
     }
 
     #[test]
@@ -661,6 +663,8 @@ mod tests {
         g.put(NAME, b"ab\0");
         let array = DatumArray::at(ARRAY);
         array.initialize_contiguous(&mut g, NAME, 8, 8, 2, 0).unwrap();
+        // Retail's callers follow it with `data_make_valid`, which seeds the salt.
+        array.make_valid(&mut g).unwrap();
         let mut pool = Pool::<Probe>::new(8, u16::from_le_bytes(*b"ab"));
 
         let mut handles = Vec::new();

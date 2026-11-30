@@ -210,7 +210,7 @@ impl Run {
                 .args([unit, 0, 0]);
             self.call("animation stop b75a0", c).await;
             let pose = self.u32(POSE_D);
-            self.call("animation stop b77d0", GuestCall::new(0xb77d0).args([pose])).await;
+            self.call("animation stop b77d0", GuestCall::new(0xb77d0).esi(unit).eax(pose).args([pose])).await;
             self.call("animation stop b8890", GuestCall::new(0xb8890).args([unit])).await;
         }
     }
@@ -304,7 +304,7 @@ impl Run {
                 .args([unit, 0, 0]);
             self.call("custom animation b75a0", c).await;
             let pose = self.u32(POSE_D);
-            self.call("custom animation b77d0", GuestCall::new(0xb77d0).args([pose])).await;
+            self.call("custom animation b77d0", GuestCall::new(0xb77d0).esi(unit).eax(pose).args([pose])).await;
             self.call("custom animation b7360", GuestCall::new(0xb7360).eax(unit)).await;
             let object = self.object(unit);
             let flags = self.u32(object.wrapping_add(4)) & !0x80;

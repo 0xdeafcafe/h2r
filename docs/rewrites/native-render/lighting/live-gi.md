@@ -1,7 +1,7 @@
 # Live GI: the bounce computed every frame
 
-Status: Design. Nothing is built. Slices G0 and G1 decide whether the rest is.
-Code: none. It reads what `crates/formats/tags/src/lighting.rs` and `crates/formats/tags/src/structure.rs` decode and `crates/rewrites/native-render/src/load.rs` loads. Tests: none.
+Status: Partly built. G0's census and G1 (the offline transport, CPU solve, fit, fill and report) have implementations and unit tests on invented rooms, not yet run; `gilab` and G0's M3 numbers are not built, and no runtime slice (G2 on) is. The checkpoint has not been run.
+Code: `crates/apps/cli/src/lighting/gi/` (`transport.rs` the trace and products, `bvh.rs`, `solve.rs` the CPU solve, `fit.rs` calibration and fill, `cache.rs` the file, `disc.rs` the BSP's inputs, `bake.rs` the verb), `crates/apps/cli/src/lighting/solver/gi_inputs.rs` (receivers), `solver/scene.rs` (`gi_geometry`), `solver/lamp.rs` (`baked`), the census in `crates/apps/cli/src/lighting/census.rs`. Tests: `gi/tests.rs`, and the unit tests in `gi/bvh.rs`, `gi/transport.rs`, `gi/disc.rs` and `census.rs`.
 Switch: none. It is what the `dynamic` value of the Lighting row (`H2_LIGHTING`, listed in [switches.md](../../../runtime/switches.md)) computes for indirect light.
 
 The indirect light of the opt-in `dynamic` lighting mode, solved every
@@ -104,17 +104,22 @@ above rests on a number.
 
 ## How it works
 
-Nothing in this section is built. It is the design, in the present tense.
+The offline half ("Transport, offline", "Calibration and the fill") is
+built as slice G1 describes, with the choices named in "The bake's
+choices"; the rest is the design, in the present tense.
 
 ### Transport, offline
 
-`h2 lighting bake <map>` (the verb dynamic-lighting.md adds) reads the
-owner's disc and writes one transport cache per BSP into the cache
-directory, keyed by map, structure checksum and bake version. Nothing it
-writes is committed. It traces with the CPU BVH of the level's render
-geometry (clusters and placements, each material's alpha test applied at
-the hit), the same on every host. A ray that meets a back face is dark;
-a ray that leaves the level is sky.
+`h2 lighting bake <map> --bsp N --out DIR` reads the owner's disc and
+writes one transport cache per BSP (`transport.h2gi`, keyed by map, map
+checksum, BSP, structure checksum and bake version, `gi::cache::VERSION`),
+with `fit.json` and `report.md`, to a directory outside Git; slice G3
+installs it into the cache directory.
+
+It traces with the CPU BVH of the level's render geometry (clusters and
+placements, each material's alpha test applied at the hit), the same on
+every host. A ray that meets a back face is dark; a ray that leaves the
+level is sky.
 
 | Product | What it is | Size (**Design** caps; G0 counts the levels) |
 |---|---|---|
@@ -129,6 +134,26 @@ a ray that leaves the level is sky.
 
 Tracing is about 170 M rays for a BSP at the caps: a minute or two on
 the owner's machine (**Guess**; G1 measures it).
+
+### The bake's choices
+
+How `crates/apps/cli/src/lighting/gi/` makes each product, and what it
+does not do yet:
+
+| Part | Choice | Not done |
+|---|---|---|
+| Rays | 256 a point, Hammersley, turned by a hash of the point's index: no random number, the same on every host. Cosine-weighted for surfels and receivers, uniform for probes | |
+| Links | merged by sender, the strongest 48 kept; the dropped rays' weight is shared over the kept links by largest remainder, so a point's weights still sum to the rays that found a sender | |
+| Bounce colour | each material's base map mean, from its smallest 2D level, luminance held in 0.05 to 0.85 | the mean over each surfel's footprint, and the tint of a pass that multiplies one |
+| Emission | `shad +0x0c`: colour times the self-illumination map's mean, times `scalar_1c` when set | |
+| Sky senders | 32 per sky at unit radiance; the fit gives each sky one colour | the sky model's map |
+| Sun at points | a shadow ray per surfel and receiver, standing in for the level sun map | |
+| Probes | 1 unit grid of cell centres in each cluster's bounds, kept where the collision BSP names that cluster and under half the rays meet a back face; the grid widens until under 8,000 | |
+| Receivers | every covered texel of each bound page's level 0, and every vertex lit per vertex, each in the cluster the collision BSP names a hundredth of a unit off its surface | page level 1 when over the cap (the bake refuses by name instead) |
+| Fit | per channel, projected coordinate descent on the normal equations inside 8 reweighted passes; gains 0.5, 0.7, 0.85, 1.0 and 1.15; the held-out median picks gain and transfer; texels with a neighbour of another chart are left out | the split's `k` in the report |
+| Fill | the gap less the fill's own bounce at receivers, the mean of a surfel's receivers emitted by it, low-passed over its 26 neighbour cells; 4 passes | the sun's edge bands |
+| Baseline | per receiver the fitted light less the sun's direct term, plus the fill; surfels and probes the same | |
+| Gates, footprints | gates are written as 0; a footprint per baked placed sphere (`solver::lamp::baked`) | doors (G7) |
 
 ### The solve, once per scene
 
@@ -403,8 +428,8 @@ need FrameScene slice 6.
 
 | | Slice | Testable result | Measure |
 |---|---|---|---|
-| G0 | **Measure.** A census in `h2 lighting --all`: per BSP the triangles, lit vertices, lightmap texels and their size in world units, surface area, clusters, glowing materials and their area, light placements. `gilab`, a new tool, built like the removed `shadowlab` prototype (`25c47e967`): the solve's passes on invented scenes at set counts; a 16-tap probe lookup at 4x; ray queries through wgpu and a BVH in compute | Tests of the census on invented maps; `gilab`'s passes equal a CPU reference | On the M3 lab laptop ([lab.md](../../../apps/cli/lab.md)): ms per million link reads, the lookup, rays per second; the retail frame's GPU time at 4x from `render.stats` (the time per pass group dynamic-lighting.md's slice 0 adds). A note under `notes/` |
-| G1 | **Transport, the CPU solve and the fit**, offline: every product of "Transport, offline", "Calibration and the fill" and the report, written outside the repository | Invented rooms: form factors of a box against the closed form; a red wall tints the floor; a sealed room with no source is black; a thin wall passes nothing; the fit recovers known scales; the fill closes a hidden emitter. **The checkpoint** | Bake time and cache size per BSP |
+| G0 | **Measure.** Census built; `gilab` not built. A census in `h2 lighting --all`: per BSP the triangles, lit vertices, lightmap texels and their size in world units, surface area, clusters, glowing materials and their area, light placements. `gilab`, a new tool, built like the removed `shadowlab` prototype (`25c47e967`): the solve's passes on invented scenes at set counts; a 16-tap probe lookup at 4x; ray queries through wgpu and a BVH in compute | Tests of the census on invented maps; `gilab`'s passes equal a CPU reference | On the M3 lab laptop ([lab.md](../../../apps/cli/lab.md)): ms per million link reads, the lookup, rays per second; the retail frame's GPU time at 4x from `render.stats` (the time per pass group dynamic-lighting.md's slice 0 adds). A note under `notes/` |
+| G1 | **Transport, the CPU solve and the fit**, offline (built, `h2 lighting bake`): every product of "Transport, offline", "Calibration and the fill" and the report, written outside the repository | Invented rooms: form factors of a box against the closed form; a red wall tints the floor; a sealed room with no source is black; a thin wall passes nothing; the fit recovers known scales; the fill closes a hidden emitter. **The checkpoint** | Bake time and cache size per BSP |
 | G2 | **The solve on the GPU**, in `gilab`, on a real cache | Pages equal the CPU solve's to one step of 255; two runs are bit-equal | ms per pass at real counts on the M3, against "Budget" |
 | G3 | **Live pages in layer 3**, static sources and fill only: the loader, the pages, the translator option, `render.gi` and the capture options | A page from `render.gi` equals the bake's baseline page. `render.compare` of `retail` against `dynamic` at one tick: mean under 6 of 255 and each cluster's mean luminance within 10% (**Design**); `sim.hashes` equal | `gi.*` from `render.frame` |
 | G4 | **The sun**: level sun map, `I + sun · alpha · S`, the lighting vector; shared with dynamic-lighting.md's slices 3 and 4 | An invented wall and occluder; captures differ from G3's only in sunlit clusters; the `alpha = 1` frame equals the 30 fps frame | cascades and lookup at 4x |
@@ -462,7 +487,7 @@ Risks, largest first:
 
 ## Not verified
 
-- Every cost on this page. Nothing was run.
+- Every cost on this page. Nothing was run, the bake and its tests included.
 - That the retail lightmaps can be reproduced from the sources the disc
   holds, on any level.
 - The role of the sky light's flags, colour and power in the bake; that

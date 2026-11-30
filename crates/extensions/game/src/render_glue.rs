@@ -97,6 +97,15 @@ pub fn install_game(
         *PAGE_FRAMES.lock().unwrap_or_else(|e| e.into_inner()) = Some(owner.into_page());
         None
     };
+    // While a load keeps the guest thread from sealing frames, the host
+    // draws the loading screen (`crate::loading_host`). A locked run
+    // (captures, films) takes every frame in order: it has none.
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        if !locked {
+            crate::loading_host::spawn(|frame| FRAMES.get().is_some_and(|frames| frames.publish(frame).is_ok()));
+        }
+    }
     if profile == film::RenderHooks::Gpu {
         crate::native_world_glue::install();
         crate::native_objects_glue::install();
@@ -169,6 +178,7 @@ pub fn capture_with(size: (u32, u32), options: native_render::RenderOptions) -> 
 /// pushed, goes to the owner.
 #[cfg(feature = "gpu")]
 fn sealed(_: u64, scene: Arc<frame_scene::FrameScene>) {
+    crate::loading_host::note_guest_frame();
     let image = crate::world_lines::take_mark_image().map(Arc::new);
     let present = gfx::present_camera::Present::Guest {
         image,

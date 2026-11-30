@@ -25,6 +25,8 @@ x87.workspace = true
 lifted = { path = "../../runtime/lifted" }
 ir.workspace = true
 runtime.workspace = true
+# tests/differential/path/objects.rs: the cluster lists and the portal graph `bb050` walks.
+sim-collision = { workspace = true, features = ["synth"] }
 
 [lints]
 workspace = true

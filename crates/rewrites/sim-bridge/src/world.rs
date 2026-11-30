@@ -112,7 +112,7 @@ fn assert_resync_is_import(m: &(impl guest_layout::Mem + ?Sized), held: &ObjectT
 /// loaded (a fault reading the pointer globals) leaves the store as it is; an array that
 /// disagrees with itself is a bug in the writer that left it so.
 pub fn import_ai(m: &(impl guest_layout::Mem + ?Sized)) {
-    match sim_ai::guest::lock(&sim_ai::guest::AI).import(m) {
+    match sim_ai::guest::lock(&sim_ai::guest::AI).refresh(m) {
         Ok(()) | Err(sim_ai::guest::ImportError::Fault(_)) => {}
         Err(e) => panic!("ai: the guest's AI arrays are corrupt: {e:?}"),
     }
@@ -414,17 +414,7 @@ fn scatter_stores(
     note(scatter_lights(m, &LIGHTS));
     for store in stores.iter() {
         match store {
-            StoreId::Objects => {
-                let shared = objects();
-                let t = lock_objects(&shared);
-                if t.is_dirty() {
-                    let sent = t.scatter(&mut *m);
-                    if sent.is_ok() {
-                        t.clear_dirty();
-                    }
-                    note(sent);
-                }
-            }
+            StoreId::Objects => note(scatter_object_table(&mut *m, &objects())),
             StoreId::Ai => {
                 // The blocks go with the arrays: a row that names the AI hands the guest all of it.
                 let sent = sim_ai::guest::lock(&sim_ai::guest::AI)
@@ -461,6 +451,19 @@ fn scatter_stores(
         }
     }
     first
+}
+
+/// The objects store's half of [`scatter_dirty`]: when the table has
+/// dirty slots, write it to the arena and mark it clean. A guest call made
+/// outside a row seam (the tick-end node matrices, `crate::tick`) brackets
+/// itself with this and [`import_object_table`].
+pub fn scatter_object_table(m: &mut dyn guest_layout::memory::GuestMemory, objects: &Mutex<ObjectTable>) -> Result<(), MemFault> {
+    let t = lock_objects(objects);
+    if t.is_dirty() {
+        t.scatter(&mut *m)?;
+        t.clear_dirty();
+    }
+    Ok(())
 }
 
 /// After a row: read each held store in `stores` back from the arena. An

@@ -482,7 +482,9 @@ mod tests {
     #[test]
     fn a_world_with_no_islands_evicts_nothing() {
         let mut g = FakeGuest::new();
-        g.put_u32(WORLD, 0x0060_0000);
+        // A world whose fixed island and both island arrays hold nothing.
+        g.put_u32(WORLD, 0x0060_0000).put_u32(0x0060_0000 + FIXED_ISLAND, 0x0060_0100);
+        g.put_u32(0x0060_0100 + ISLAND_COUNT, 0).put_u32(0x0060_0000 + ACTIVE_ARRAY + ARRAY_COUNT, 0).put_u32(0x0060_0000 + INACTIVE_ARRAY + ARRAY_COUNT, 0);
         for last in [false, true] {
             let mut evict = Evict::new(0, last, false, false, u32::MAX);
             assert_eq!(evict.advance(&mut g, 0).unwrap(), Step::Done(false));

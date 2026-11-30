@@ -164,17 +164,25 @@ def xbe_stubs(path):
     n, = struct.unpack_from("<I", x, 0x11C)
     sh, = struct.unpack_from("<I", x, 0x120)
     secs = [struct.unpack_from("<5I", x, sh - base + i * 56)[1:] for i in range(n)]
-    unevaluated = bytes.fromhex("8b4c240833c0e8")
-    evaluated = bytes.fromhex("0fbf4424048b0485e0444700")
+    # The whole stub, the rel32 of each call masked (`hs::vm::image::UNEVALUATED`
+    # and `EVALUATED`). The evaluated prologue also opens every real evaluator,
+    # so a prefix match would call each of them a stub.
+    unevaluated = bytes.fromhex("8b4c240833c0e8") + b"\0" * 4 + bytes.fromhex("c20c00")
+    evaluated_head = bytes.fromhex("0fbf4424048b0485e04447008b4c240c568b74240c518d500e0fbf400c525056e8")
+    evaluated_tail = bytes.fromhex("85c0740933c08bcee8")
     out = {}
     for ev in range(RETAIL[0], RETAIL[1], 16):
         for va, vs, ra, _rs in secs:
             if va <= ev < va + vs:
-                b = x[ra + ev - va: ra + ev - va + 16]
-                if b.startswith(unevaluated):
+                b = x[ra + ev - va: ra + ev - va + 64]
+                if b[:7] == unevaluated[:7] and b[11:14] == unevaluated[11:]:
                     out[ev] = "discarded"
-                elif b.startswith(evaluated):
-                    out[ev] = "discarded (args evaluated)"
+                else:
+                    n = len(evaluated_head)
+                    m = n + 4 + len(evaluated_tail)
+                    if (b.startswith(evaluated_head) and b[n + 4:m] == evaluated_tail
+                            and b[m + 4:m + 8] == bytes.fromhex("5ec20c00")):
+                        out[ev] = "discarded (args evaluated)"
                 break
     return out
 

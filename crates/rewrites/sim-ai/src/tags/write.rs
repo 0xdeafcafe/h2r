@@ -103,7 +103,7 @@ impl AiTags {
             Some(*b"styl")
         } else if self.vehicles.contains_key(&slot) {
             Some(*b"vehi")
-        } else if self.unit_words.contains_key(&slot) || self.f238.contains_key(&slot) {
+        } else if self.unit_words.contains_key(&slot) || self.f238.contains_key(&slot) || self.dynamic_flags.contains_key(&slot) {
             Some(*b"bipd")
         } else if self.limit_e6.contains_key(&slot) {
             Some(*b"proj")
@@ -148,11 +148,14 @@ impl AiTags {
                     data: elements(&c.weapons, 0xcc, |b, (key, w)| {
                         w32(b, 0x8, *key);
                         w8(b, 0x0, w.flags);
-                        for (at, v) in [(0xc, w.f0c), (0x58, w.f58), (0x5c, w.f5c), (0x8c, w.f8c), (0x90, w.f90)] {
+                        for (at, v) in [(0xc, w.f0c), (0x14, w.f14), (0x18, w.f18), (0x24, w.f24), (0x28, w.f28), (0x2c, w.f2c), (0x30, w.f30), (0x58, w.f58), (0x5c, w.f5c), (0x8c, w.f8c), (0x90, w.f90)] {
                             wf(b, at, v);
                         }
                         w16(b, 0x94, w.s94 as u16);
                         w16(b, 0x96, w.s96 as u16);
+                        for (i, v) in w.v60.iter().enumerate() {
+                            wf(b, 0x60 + 4 * i, *v);
+                        }
                     }),
                 }),
                 (0xdc, Some(c)) if !c.grenades.is_empty() => Some(RawBlock {
@@ -160,6 +163,8 @@ impl AiTags {
                     stride: 0x3c,
                     data: elements(&c.grenades, 0x3c, |b, (key, g)| {
                         w16(b, 0x4, *key as u16);
+                        w16(b, 0x34, g.s34 as u16);
+                        w16(b, 0x36, g.s36 as u16);
                         wf(b, 0x38, g.f38);
                     }),
                 }),
@@ -202,6 +207,11 @@ impl AiTags {
             w16(&mut b, 0x244, w.w244 as u16);
             w16(&mut b, 0xc2, w.wc2 as u16);
         }
+        if let Some(Some(first)) = self.dynamic_flags.get(&slot) {
+            let element = o.block(&[*first, 0, 0, 0])?;
+            w32(&mut b, 0x5c, 1);
+            w32(&mut b, 0x60, element);
+        }
         if let Some(v) = self.vehicles.get(&slot) {
             w32(&mut b, 0x1ec, v.definition.flags);
             w16(&mut b, 0x1f0, v.definition.kind as u16);
@@ -228,6 +238,7 @@ impl AiTags {
         slots.extend(self.styles.keys());
         slots.extend(self.vehicles.keys());
         slots.extend(self.unit_words.keys());
+        slots.extend(self.dynamic_flags.keys());
         slots.extend(self.f238.keys());
         slots.extend(self.limit_e6.keys());
         slots.extend(self.flags_bc.keys());
@@ -243,6 +254,10 @@ impl AiTags {
                         let s = &self.styles[&slot];
                         let mut b = vec![0u8; 0x40];
                         w16(&mut b, 0x24, s.word_24);
+                        w16(&mut b, 0x20, s.word_20 as u16);
+                        for (i, pick) in s.picks.iter().enumerate() {
+                            w8(&mut b, 0x29 + i, *pick);
+                        }
                         w8(&mut b, 0x31, s.byte_31);
                         w8(&mut b, 0x32, s.byte_32);
                         b
@@ -282,7 +297,12 @@ impl AiTags {
                 w32(&mut root, 0x154, if data.is_empty() { 0 } else { o.block(&data)? });
             }
             if !self.squad_styles.is_empty() {
-                let data = elements(&self.squad_styles, 0x7c, |b, s| w16(b, 0x20, *s as u16));
+                let levels = &self.squad_levels;
+                let rows: Vec<(i16, i16)> = self.squad_styles.iter().enumerate().map(|(i, s)| (*s, levels.get(i).copied().unwrap_or(0))).collect();
+                let data = elements(&rows, 0x7c, |b, (s, l)| {
+                    w16(b, 0x20, *s as u16);
+                    w16(b, 0x28, *l as u16);
+                });
                 w32(&mut root, 0x240, self.squad_styles.len() as u32);
                 w32(&mut root, 0x244, o.block(&data)?);
             }
@@ -362,6 +382,10 @@ impl AiTags {
                     w32(&mut head, 0x224, 1);
                     w32(&mut head, 0x228, o.block(&e)?);
                 }
+                if !s.rows.is_empty() {
+                    let rows: Vec<u8> = s.rows.iter().flat_map(|w| w.to_le_bytes()).collect();
+                    w32(&mut head, 0x58, o.block(&rows)?);
+                }
                 if let Some(c) = &s.coarse {
                     let mut coarse = c.clone();
                     coarse.resize(coarse.len().max(pairs), 0);
@@ -373,16 +397,22 @@ impl AiTags {
         }
 
         // The globals tag.
-        if self.hold.is_some() || self.ai_block.is_some() {
+        if self.hold.is_some() || self.ai_block.is_some() || self.globals_floats.is_some() {
             let mut root = vec![0u8; 0x100];
             let at = o.alloc(root.len());
             let hold = self.hold.flatten();
             let block = self.ai_block.flatten();
-            if hold.is_some() || block.is_some() {
+            let floats = self.globals_floats.flatten();
+            if hold.is_some() || block.is_some() || floats.is_some() {
                 let mut first = vec![0u8; 0x160];
                 if let Some((a, b)) = hold {
                     wf(&mut first, 0x158, a);
                     wf(&mut first, 0x15c, b);
+                }
+                if let Some(f) = floats {
+                    for (at, v) in crate::tags::GLOBALS_FLOAT_OFFSETS.iter().zip(f) {
+                        wf(&mut first, *at, v);
+                    }
                 }
                 if let Some(s) = block {
                     let mut w = vec![0u8; 0xc];

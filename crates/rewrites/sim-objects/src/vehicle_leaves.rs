@@ -10,7 +10,7 @@
 //!
 //! | Callee | Registers in | Stack | Out |
 //! |---|---|---|---|
-//! | `b7740` | `eax` object, `ecx` the first vector or null | 0 | |
+//! | `b7740` | `eax` object, `ecx` the first vector or null, `edi` the second or null | 0 | |
 //! | `1c4b00` | `eax` object | the second vector or null, 1 | |
 //! | `b9b90` | `dl` 0 | object | |
 //! | `b7360`, `bba20` | `eax` object | | |
@@ -162,8 +162,8 @@ pub struct VecRef {
 pub trait ImpulseHost {
     /// Writes the vectors the callees read through their pointers.
     fn place(&mut self, first: Option<&VecRef>, second: Option<&VecRef>);
-    /// `b7740(object, first, 0)`; `first` is the pointer or null.
-    fn b7740(&mut self, body: &mut ObjectRecord, object: u32, first: u32) -> impl Future<Output = ()> + Send;
+    /// `b7740(object, first: ecx, second: edi, 0)`; each is a pointer or null (`b77d0` hands its `eax` on in `edi`).
+    fn b7740(&mut self, body: &mut ObjectRecord, object: u32, first: u32, second: u32) -> impl Future<Output = ()> + Send;
     /// `1c4b00(object, second, 1)`; `second` is the pointer or null.
     fn b1c4b00(&mut self, body: &mut ObjectRecord, object: u32, second: u32) -> impl Future<Output = ()> + Send;
     /// `b9b90(object)` with `dl` 0.
@@ -196,7 +196,7 @@ pub async fn impulse<H: ImpulseHost>(
     threshold: f32,
 ) {
     host.place(first.as_ref(), second.as_ref());
-    host.b7740(body, object, first.map_or(0, |v| v.addr)).await;
+    host.b7740(body, object, first.map_or(0, |v| v.addr), second.map_or(0, |v| v.addr)).await;
     host.b1c4b00(body, object, second.map_or(0, |v| v.addr)).await;
     let wake = first.as_ref().is_some_and(|v| heavy(v, threshold)) || second.as_ref().is_some_and(|v| heavy(v, threshold));
     if wake {

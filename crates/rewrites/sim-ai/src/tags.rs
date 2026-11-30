@@ -20,6 +20,10 @@ use sim_tags::{Decode, Fault, TagBytes};
 
 mod write;
 
+/// Where the floats of [`AiTags::globals_float`] lie in the globals tag's first block element: the jump table
+/// of `1c9e50` (`0x1c9ebc`) maps the indices 1 to 8 to them.
+pub const GLOBALS_FLOAT_OFFSETS: [usize; 8] = [0x0, 0x8, 0x10, 0x18, 0x20, 0x24, 0x28, 0x2c];
+
 /// The AI's static tag data.
 #[derive(Clone, Debug, Default)]
 pub struct AiTags {
@@ -36,6 +40,8 @@ pub struct AiTags {
     /// The first element of the globals tag's block at `+0xc8` (count) and `+0xcc`: its floats at `+0x158` and
     /// `+0x15c`; outer `None` before a globals tag is loaded, inner `None` when the count is not above zero.
     hold: Option<Option<(f32, f32)>>,
+    /// The eight floats `1c9e50` indexes in that first element, at [`GLOBALS_FLOAT_OFFSETS`]; the nesting is `hold`'s.
+    globals_floats: Option<Option<[f32; 8]>>,
     /// The dword at `+0xbc` of each biped, vehicle, weapon, equipment and projectile definition.
     flags_bc: BTreeMap<u16, u32>,
     /// The float at `+0x238` of each biped and vehicle definition.
@@ -44,6 +50,9 @@ pub struct AiTags {
     f_d0: BTreeMap<u16, f32>,
     /// The words `265290` reads of each biped and vehicle definition.
     unit_words: BTreeMap<u16, UnitWords>,
+    /// The first byte of the first element of the block at `+0x5c` (count) and `+0x60` of each biped and vehicle
+    /// definition (`26d500` tests its bit 2); `None` when the count is not above zero.
+    dynamic_flags: BTreeMap<u16, Option<u8>>,
     /// The word at `+0xe6` of each projectile definition.
     limit_e6: BTreeMap<u16, i16>,
     /// The style tags by slot (`styl`, read at `+0x24` and `+0x32` through `272a00`).
@@ -54,6 +63,8 @@ pub struct AiTags {
     /// The word at `+0x20` of each element of the scenario's squad block (`scnr+0x240`, stride
     /// `0x7c`): an index into the style palette.
     squad_styles: Vec<i16>,
+    /// The word at `+0x28` of each element of the same block: the level `2662f0` holds an actor of the squad to.
+    squad_levels: Vec<i16>,
     /// The full datum (with its salt) of each tag a view came from, by slot: read from the index by
     /// [`AiTags::load`], set by a fixture's `with_*`. [`AiTags::write_guest`] puts them in the index.
     datums: BTreeMap<u16, u32>,
@@ -70,6 +81,12 @@ pub struct StyleTag {
     pub byte_32: u8,
     /// `+0x24`: the stance index when `byte_32` is zero.
     pub word_24: u16,
+    /// `+0x20`: an index (0 to 3) into the table at `0x470fe0` that `2662f0` reads (a level the style holds the actor at).
+    pub word_20: i16,
+    /// `+0x29` to `+0x30`: eight signed bytes, each the one-based pick (zero for none) into one of the character's
+    /// blocks (`1e4c70` to `1e50c0`, in the order of the blocks at `+0x84`, `+0x8c`, `+0x9c`, `+0xa4`, `+0x94`,
+    /// `+0x7c`, `+0x6c`, `+0xac`).
+    pub picks: [u8; 8],
 }
 
 /// The words of a biped or vehicle definition `265290` reads.
@@ -96,14 +113,14 @@ impl Decode for PaletteDatum {
     }
 }
 
-/// One element of the scenario's squad block: the style palette index at `+0x20`.
-struct SquadStyle(i16);
+/// One element of the scenario's squad block: the style palette index at `+0x20` and the level at `+0x28`.
+struct SquadStyle(i16, i16);
 
 impl Decode for SquadStyle {
     const SIZE: u32 = 0x7c;
 
     fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
-        Ok(Self(i16_at(&bytes(r, at + 0x20, 2)?, 0)))
+        Ok(Self(i16_at(&bytes(r, at + 0x20, 2)?, 0), i16_at(&bytes(r, at + 0x28, 2)?, 0)))
     }
 }
 
@@ -173,12 +190,19 @@ impl Decode for KeyedWeapon {
             CharWeapon {
                 flags: u8_at(&b, 0x0),
                 f0c: f32_at(&b, 0xc),
+                f14: f32_at(&b, 0x14),
+                f18: f32_at(&b, 0x18),
+                f24: f32_at(&b, 0x24),
+                f28: f32_at(&b, 0x28),
+                f2c: f32_at(&b, 0x2c),
+                f30: f32_at(&b, 0x30),
                 f58: f32_at(&b, 0x58),
                 f5c: f32_at(&b, 0x5c),
                 f8c: f32_at(&b, 0x8c),
                 f90: f32_at(&b, 0x90),
                 s94: i16_at(&b, 0x94),
                 s96: i16_at(&b, 0x96),
+                v60: [f32_at(&b, 0x60), f32_at(&b, 0x64), f32_at(&b, 0x68)],
             },
         ))
     }
@@ -191,7 +215,7 @@ impl Decode for KeyedGrenade {
 
     fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
         let b = bytes(r, at, Self::SIZE)?;
-        Ok(Self(i16_at(&b, 0x4), CharBlock3c { f38: f32_at(&b, 0x38) }))
+        Ok(Self(i16_at(&b, 0x4), CharBlock3c { s34: i16_at(&b, 0x34), s36: i16_at(&b, 0x36), f38: f32_at(&b, 0x38) }))
     }
 }
 
@@ -258,6 +282,14 @@ pub struct CharWeapon {
     pub flags: u8,
     /// `+0xc`: the range the weapon adds to it.
     pub f0c: f32,
+    /// `+0x14` and `+0x18`: the pair `25eea0` starts from (`+0x18` is also `265d30`'s for stance 0).
+    pub f14: f32,
+    pub f18: f32,
+    /// `+0x24` and `+0x28`: the pair it takes for stance 1; `+0x2c` and `+0x30`: the pair for stance 2.
+    pub f24: f32,
+    pub f28: f32,
+    pub f2c: f32,
+    pub f30: f32,
     /// `+0x58`: the firing chance, clamped to `0.1..=0.6`.
     pub f58: f32,
     /// `+0x5c`: the reload speed scale, clamped to `0.8..=1.3`; zero draws one.
@@ -270,11 +302,17 @@ pub struct CharWeapon {
     pub s94: i16,
     /// `+0x96`: its high end.
     pub s96: i16,
+    /// `+0x60`: three floats `261510` reads: a vector it hands the query when its squared length is above `1e-4`.
+    pub v60: [f32; 3],
 }
 
 /// One element of a character's block at tag `+0xdc` (stride `0x3c`, key `+4`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CharBlock3c {
+    /// `+0x34`: the low end of a count of grenades.
+    pub s34: i16,
+    /// `+0x36`: its high end.
+    pub s36: i16,
     /// `+0x38`: a chance.
     pub f38: f32,
 }
@@ -345,7 +383,9 @@ impl AiTags {
         let root = bytes(src, scenario, 0x358)?;
         let flocks = block::<ScenarioFlock>(src, &root, 0x350)?;
         let style_palette = block::<PaletteDatum>(src, &root, 0x150)?.into_iter().map(|d| d.0).collect();
-        let squad_styles = block::<SquadStyle>(src, &root, 0x240)?.into_iter().map(|d| d.0).collect();
+        let squads = block::<SquadStyle>(src, &root, 0x240)?;
+        let squad_styles = squads.iter().map(|d| d.0).collect();
+        let squad_levels = squads.iter().map(|d| d.1).collect();
 
         let head = bytes(src, bsp, 0xa4)?;
         let region_planes = block::<BspCluster>(src, &head, 0x9c)?.into_iter().map(|c| c.0).collect();
@@ -355,9 +395,11 @@ impl AiTags {
         // at `+0x120` and `+0x124`, whose first element is three floats.
         let g = bytes(src, globals, 0xd0)?;
         let mut hold = None;
+        let mut globals_floats = None;
         let ai_block = if i32_at(&g, 0xc8) > 0 {
             let first = bytes(src, u32_at(&g, 0xcc), 0x160)?;
             hold = Some((f32_at(&first, 0x158), f32_at(&first, 0x15c)));
+            globals_floats = Some(GLOBALS_FLOAT_OFFSETS.map(|at| f32_at(&first, at)));
             if i32_at(&first, 0x120) > 0 {
                 let at = u32_at(&first, 0x124);
                 let w = bytes(src, at, 0xc)?;
@@ -375,6 +417,7 @@ impl AiTags {
         let mut f238 = BTreeMap::new();
         let mut f_d0 = BTreeMap::new();
         let mut unit_words = BTreeMap::new();
+        let mut dynamic_flags = BTreeMap::new();
         let mut limit_e6 = BTreeMap::new();
         let mut styles = BTreeMap::new();
         let mut datums = BTreeMap::new();
@@ -414,7 +457,7 @@ impl AiTags {
                 }
                 b"styl" => {
                     let b = bytes(src, loc.address, 0x34)?;
-                    styles.insert(index, StyleTag { byte_31: u8_at(&b, 0x31), byte_32: u8_at(&b, 0x32), word_24: i16_at(&b, 0x24) as u16 });
+                    styles.insert(index, StyleTag { byte_31: u8_at(&b, 0x31), byte_32: u8_at(&b, 0x32), word_24: i16_at(&b, 0x24) as u16, word_20: i16_at(&b, 0x20), picks: std::array::from_fn(|i| u8_at(&b, 0x29 + i)) });
                 }
                 _ => {}
             }
@@ -431,6 +474,8 @@ impl AiTags {
                 f238.insert(index, f32_at(&b, 0));
                 let w = bytes(src, loc.address, 0x248)?;
                 unit_words.insert(index, UnitWords { f4: f32_at(&w, 0x4), d1ec: u32_at(&w, 0x1ec), w244: i16_at(&w, 0x244), wc2: i16_at(&w, 0xc2) });
+                let first = if (u32_at(&w, 0x5c) as i32) > 0 { Some(u8_at(&bytes(src, u32_at(&w, 0x60), 1)?, 0)) } else { None };
+                dynamic_flags.insert(index, first);
             }
             if &loc.group == b"proj" {
                 let b = bytes(src, loc.address + 0xe6, 2)?;
@@ -444,14 +489,17 @@ impl AiTags {
             characters,
             ai_block: Some(ai_block),
             hold: Some(hold),
+            globals_floats: Some(globals_floats),
             flags_bc,
             f238,
             f_d0,
             unit_words,
+            dynamic_flags,
             limit_e6,
             styles,
             style_palette: Some(style_palette),
             squad_styles,
+            squad_levels,
             datums,
             l2,
         })
@@ -481,6 +529,29 @@ impl AiTags {
     pub fn with_hold(mut self, hold: Option<(f32, f32)>) -> Self {
         self.hold = Some(hold);
         self
+    }
+
+    /// The globals tag's eight floats of `1c9e50` (`None`: its block is empty), for a fixture.
+    pub fn with_globals_floats(mut self, floats: Option<[f32; 8]>) -> Self {
+        self.globals_floats = Some(floats);
+        self
+    }
+
+    /// Whether `[0x4e034c]` is loaded and its block at `+0xc8` has an element: `267c50` reads the floats of
+    /// [`AiTags::globals_float`] (and the character's thresholds that choose among them) only then.
+    pub fn has_globals_floats(&self) -> bool {
+        matches!(self.globals_floats, Some(Some(_)))
+    }
+
+    /// `1c9e50`: the float `index` (1 to 8) names in `[0x4e034c]`'s first block element (at
+    /// [`GLOBALS_FLOAT_OFFSETS`]); 0.0 for any other index, for an empty block and, as retail does, when no
+    /// globals tag is loaded (`[0x4e034c]` is null).
+    pub fn globals_float(&self, index: i16) -> f32 {
+        let Some(Some(floats)) = self.globals_floats else { return 0.0 };
+        match u32::try_from(index) {
+            Ok(i @ 1..=8) => floats[i as usize - 1],
+            _ => 0.0,
+        }
     }
 
     /// `[0x4e034c]`'s first block element's floats at `+0x158` and `+0x15c` (`267550`, `2675f0`); `None` when
@@ -621,6 +692,21 @@ impl AiTags {
         Some(self.style(datum))
     }
 
+    /// `2662f0`: the word at `+0x28` of the scenario's squad `squad` (its level). A squad outside the block stops by
+    /// name (retail reads past it).
+    pub fn squad_level(&self, squad: i16) -> i16 {
+        match usize::try_from(squad).ok().and_then(|i| self.squad_levels.get(i)) {
+            Some(&l) => l,
+            None => panic!("sim-ai: AiTags::squad_level (0x2662f0): squad {squad} is outside the scenario's squad block"),
+        }
+    }
+
+    /// The levels of the scenario's squads, for a fixture.
+    pub fn with_squad_levels(mut self, levels: Vec<i16>) -> Self {
+        self.squad_levels = levels;
+        self
+    }
+
     /// The scenario's style views, for a fixture: the palette's tag datums, each squad's palette
     /// index, and the style tags by datum.
     pub fn with_styles(mut self, palette: Vec<u32>, squad_styles: Vec<i16>, styles: Vec<(u32, StyleTag)>) -> Self {
@@ -683,6 +769,22 @@ impl AiTags {
             Some(w) => *w,
             None => panic!("sim-ai: AiTags::unit_definition_words (0x265290): tag {definition:#010x} is not a biped or vehicle definition"),
         }
+    }
+
+    /// The first byte of the first element of a biped or vehicle definition's block at `+0x5c`/`+0x60` (`26d500`):
+    /// `None` when the block is empty.
+    pub fn unit_definition_dynamic(&self, definition: u32) -> Option<u8> {
+        match self.dynamic_flags.get(&(definition as u16)) {
+            Some(w) => *w,
+            None => panic!("sim-ai: AiTags::unit_definition_dynamic (0x26d500): tag {definition:#010x} is not a biped or vehicle definition"),
+        }
+    }
+
+    /// A biped or vehicle definition's block at `+0x5c`, for a fixture: its first element's first byte, or none.
+    pub fn with_unit_dynamic(mut self, definition: u32, first: Option<u8>) -> Self {
+        self.dynamic_flags.insert(definition as u16, first);
+        self.datums.insert(definition as u16, definition);
+        self
     }
 
     /// A biped or vehicle definition's words, for a fixture.

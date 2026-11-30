@@ -877,7 +877,7 @@ fn registry_over(
         }
     }
     #[cfg(feature = "gpu")]
-    if windowed && !lockstep_on && film.is_none() {
+    if windowed && !lockstep_on && film.as_ref().is_none_or(|f| f.player_features()) {
         features
             .add(&crate::return_to_menu::ReturnToMenu(Arc::new(|_| {})))
             .unwrap();

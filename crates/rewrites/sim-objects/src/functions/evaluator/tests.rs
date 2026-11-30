@@ -69,6 +69,11 @@ const BLOBS: u32 = 0x3_0000;
 const REF: u32 = 0x4_0000;
 const BASE_IMPORT: u32 = 0x000b_cc20;
 const UNIT_IMPORT: u32 = 0x000c_6b90;
+const WEAPON_IMPORT: u32 = 0x000f_f5f0;
+const MACHINE_IMPORT: u32 = 0x0011_bd60;
+const COMPONENTS_PTR: u32 = 0x114;
+const COMPONENT_POOL: u32 = 0xa000;
+const COMPONENT_DATA: u32 = 0xa100;
 
 /// The object (slot 1), its parent (slot 2) and the null handle's slot.
 const OBJECT: u32 = 0xabcd_0001;
@@ -117,6 +122,44 @@ const NAMES: BaseNames = BaseNames {
     component_hi_b: 84,
 };
 
+/// `ff5f0`'s names, made up in the order its search tree needs (each
+/// subtree's names below the key that leads to it), with each barrel,
+/// trigger and magazine pair's index name the first of the two.
+const WEAPON: levels::WeaponNames = levels::WeaponNames {
+    ff7de: 100,
+    ff7d6: 101,
+    ff7ce: 102,
+    ff7c4: 103,
+    ff82d: 104,
+    ff835: 105,
+    ff7b2: 110,
+    ff8e2: 111,
+    ff8ee: 112,
+    ff8f6: 113,
+    ff8d8: 114,
+    ff90c: 115,
+    ff918: 116,
+    ff632: 120,
+    ffa29: 121,
+    ffa31: 122,
+    ffa39: 123,
+    ffa17: 124,
+    ffafe: 130,
+    step_ffb0a: 8,
+    ff649: 140,
+    ffb37: 141,
+    step_ffb3f: 8,
+    ffb43: 2,
+    ff655: 160,
+    ff661: 170,
+    ff66d: 171,
+    ffbff: 170,
+    ffba4: 130,
+    ff9d2: 120,
+    ffa8a: 115,
+    ffab3: 124,
+};
+
 const NAME_ONE: u32 = 1000;
 const NAME_ZERO: u32 = 1001;
 /// Export names.
@@ -153,6 +196,9 @@ fn constants() -> Constants {
             game: GAME_PTR,
             game_time: TIME_PTR,
             base_import: BASE_IMPORT,
+            weapon_import: WEAPON_IMPORT,
+            machine_import: MACHINE_IMPORT,
+            components: COMPONENTS_PTR,
         },
         one: 1.0f32.to_bits(),
         zero: 0,
@@ -169,6 +215,8 @@ fn constants() -> Constants {
         },
         random_scale: RANDOM_SCALE.to_bits(),
         base: NAMES,
+        weapon: WEAPON,
+        component: levels::ComponentNames { flag: 200, step: 10 },
         curve: IMAGE,
     }
 }
@@ -229,6 +277,19 @@ fn world() -> (Ram, Library) {
     ram.set32(0x828c, 0);
     ram.set32(0x8100 + 0x4c, BASE_IMPORT);
     ram.set32(0x8300 + 0x4c, UNIT_IMPORT);
+    // Type 2: [base, weapon]; type 3: [base, crate].
+    ram.set32(TYPES + 8, 0x8400);
+    ram.set32(TYPES + 12, 0x8600);
+    ram.set32(0x8484, 0x8100);
+    ram.set32(0x8488, 0x8500);
+    ram.set32(0x848c, 0);
+    ram.set32(0x8500 + 0x4c, WEAPON_IMPORT);
+    ram.set32(0x8684, 0x8100);
+    ram.set32(0x8688, 0x8700);
+    ram.set32(0x868c, 0);
+    ram.set32(0x8700 + 0x4c, MACHINE_IMPORT);
+    ram.set32(COMPONENTS_PTR, COMPONENT_POOL);
+    ram.set32(COMPONENT_POOL + 0x44, COMPONENT_DATA);
     // The image's tables run on into memory past them, as the image's do.
     for sub in 0..(SHAPES as u32 + 2) {
         for i in 0..TABLE as u32 {
@@ -961,4 +1022,139 @@ fn blob_lengths_cover_what_the_curve_reads() {
         Decline::ALL.map(Decline::name),
         ["float", "override", "import", "curve", "fault", "depth"]
     );
+}
+
+/// No level answered and no export has the name.
+const UNANSWERED: Answer = Answer { value: 0, al: 0, active: 0, xmm0: Some(0) };
+
+/// The object as a weapon (type 2) with its body and definition zeroed
+/// as far as `ff5f0` reads.
+fn weapon_world() -> (Ram, Library) {
+    let (mut ram, lib) = world();
+    ram.zero(BODY, 0x300);
+    ram.set32(BODY, 0xe000_0000 | DEF_TAG);
+    ram.set32(BODY + 0x14, NONE);
+    ram.set8(BODY + 0xaa, 2);
+    ram.zero(DEF, 0x300);
+    ram.set32(DEF + 0x68, RECORDS);
+    (ram, lib)
+}
+
+#[test]
+fn a_weapons_magazine_and_its_rounds_digits() {
+    let (mut ram, mut lib) = weapon_world();
+    let tenth = f32::from_bits(levels::TENTH);
+    // No magazine: zero.
+    assert_eq!(value(&mut lib, &ram, OBJECT, 124), Ok(base(0.0)));
+    assert_eq!(value(&mut lib, &ram, OBJECT, 160), Ok(base(0.0)));
+    ram.set32(DEF + 0x2c0, 2);
+    ram.set32(DEF + 0x2c4, 0xb000);
+    ram.zero(0xb000, 0xc0);
+    ram.set16(0xb000 + 0x0a, 40);
+    ram.set16(BODY + 0x22c, 23);
+    assert_eq!(value(&mut lib, &ram, OBJECT, 124), Ok(base(23.0 / 40.0)));
+    // Magazine 1 holds no rounds at most: zero.
+    assert_eq!(value(&mut lib, &ram, OBJECT, 122), Ok(base(0.0)));
+    assert_eq!(value(&mut lib, &ram, OBJECT, 160), Ok(base(2.0 * tenth)), "tens");
+    assert_eq!(value(&mut lib, &ram, OBJECT, 151), Ok(base(3.0 * tenth)), "ones");
+    // More than the most: clamped to 1.
+    ram.set16(BODY + 0x22c, 50);
+    assert_eq!(value(&mut lib, &ram, OBJECT, 124), Ok(base(1.0)));
+}
+
+#[test]
+fn a_weapons_barrels_bits_and_body_floats() {
+    let (mut ram, mut lib) = weapon_world();
+    ram.set32(DEF + 0x2d0, 1);
+    ram.setf(BODY + 0x1b8, 0.25);
+    ram.setf(BODY + 0x1b4, 1.5);
+    assert_eq!(value(&mut lib, &ram, OBJECT, 170), Ok(base(0.25)), "barrel 0 at +1b8");
+    assert_eq!(value(&mut lib, &ram, OBJECT, 140), Ok(base(0.0)), "past the barrel count");
+    assert_eq!(value(&mut lib, &ram, OBJECT, 130), Ok(base(1.0)), "barrel 0 at +1b4, clamped");
+    // The aged barrel: zero unless its tick is at most one old.
+    ram.set32(BODY + 0x248, 1233);
+    assert_eq!(value(&mut lib, &ram, OBJECT, 120), Ok(base(1.0)));
+    ram.set32(BODY + 0x248, 1200);
+    assert_eq!(value(&mut lib, &ram, OBJECT, 120), Ok(base(0.0)));
+    ram.set8(BODY + 0x16e, 2);
+    assert_eq!(value(&mut lib, &ram, OBJECT, 138), Ok(base(1.0)), "+16e bit 1");
+    assert_eq!(value(&mut lib, &ram, OBJECT, 149), Ok(base(0.0)), "+16e bit 2");
+    ram.setf(BODY + 0x184, 0.375);
+    assert_eq!(value(&mut lib, &ram, OBJECT, 102), Ok(base(0.375)));
+    ram.set8(BODY + 0x175, 51);
+    assert_eq!(value(&mut lib, &ram, OBJECT, 110), Ok(base(51.0 * (1.0 / 255.0))));
+    // `10cf50`: +12c bit 0 set and bit 1 clear.
+    assert_eq!(value(&mut lib, &ram, OBJECT, 100), Ok(base(0.0)));
+    ram.set8(BODY + 0x12c, 1);
+    assert_eq!(value(&mut lib, &ram, OBJECT, 100), Ok(base(1.0)));
+    ram.set8(BODY + 0x12c, 3);
+    assert_eq!(value(&mut lib, &ram, OBJECT, 100), Ok(base(0.0)));
+    // A name the weapon does not know: no level answers.
+    assert_eq!(value(&mut lib, &ram, OBJECT, 172), Ok(UNANSWERED));
+}
+
+#[test]
+fn a_weapons_triggers_and_the_most_of_its_values() {
+    let (mut ram, mut lib) = weapon_world();
+    ram.set32(DEF + 0x2d0, 2);
+    ram.setf(BODY + 0x1bc, 0.2);
+    ram.setf(BODY + 0x1f0, 0.6);
+    ram.set32(DEF + 0x2c8, 1);
+    ram.set32(DEF + 0x2cc, 0xb100);
+    ram.zero(0xb100, 0x40);
+    ram.setf(0xb100 + 0x1c, 2.0);
+    ram.setf(0xb100 + 0x28, 0.5);
+    ram.set8(BODY + 0x20c, 1);
+    ram.set16(BODY + 0x20e, 15);
+    ram.setf(BODY + 0x180, 0.25);
+    ram.setf(DEF + 0x164, 2.0);
+    let trigger: f32 = 1.0 - 15.0 / 2.0 * (1.0f32 / 30.0);
+    assert_eq!(value(&mut lib, &ram, OBJECT, 115), Ok(base(trigger)), "trigger 0");
+    assert_eq!(value(&mut lib, &ram, OBJECT, 121), Ok(base(0.0)), "past the trigger count");
+    assert_eq!(value(&mut lib, &ram, OBJECT, 171), Ok(base(0.6)), "the most: barrel 1");
+    ram.setf(BODY + 0x180, 0.4);
+    assert_eq!(value(&mut lib, &ram, OBJECT, 111), Ok(base(0.8)), "the most: the heat");
+    // A trigger in state 2 counts f + (1 - f) x body +188.
+    ram.set8(BODY + 0x20c, 2);
+    ram.setf(BODY + 0x188, 1.0);
+    assert_eq!(value(&mut lib, &ram, OBJECT, 111), Ok(base(1.0)));
+    // The world's byte +82 makes it zero.
+    ram.set8(WORLD + 0x82, 1);
+    assert_eq!(value(&mut lib, &ram, OBJECT, 171), Ok(base(0.0)));
+}
+
+#[test]
+fn a_weapons_multiplayer_value_is_zero_unless_it_needs_the_game_type() {
+    let (mut ram, mut lib) = weapon_world();
+    assert_eq!(value(&mut lib, &ram, OBJECT, 114), Ok(base(0.0)), "not multiplayer");
+    ram.set32(GAME + 8, 2);
+    ram.set32(GAME + 0x180, 0);
+    ram.set16(DEF + 0x290, 1);
+    assert_eq!(value(&mut lib, &ram, OBJECT, 123), Ok(base(0.0)), "game type not 9");
+    ram.set32(GAME + 0x180, 9);
+    assert_eq!(value(&mut lib, &ram, OBJECT, 116), Err(Decline::Import), "162b70 is the guest's");
+    ram.set16(BODY + 0x17e, 0xffff);
+    assert_eq!(value(&mut lib, &ram, OBJECT, 116), Ok(base(0.0)));
+}
+
+#[test]
+fn a_crate_answers_through_its_physics_component() {
+    let (mut ram, mut lib) = world();
+    ram.set8(BODY + 0xaa, 3);
+    ram.set32(BODY + 0xb4, NONE);
+    assert_eq!(value(&mut lib, &ram, OBJECT, 200), Ok(UNANSWERED), "no component");
+    let record = COMPONENT_DATA + 3 * 0xa0;
+    ram.zero(record, 0xa0);
+    ram.set32(BODY + 0xb4, 0x0005_0003);
+    assert_eq!(value(&mut lib, &ram, OBJECT, 200), Ok(base(0.0)));
+    ram.set32(record + 4, 0x2000);
+    assert_eq!(value(&mut lib, &ram, OBJECT, 200), Ok(base(1.0)), "+4 bit 13");
+    ram.set8(record + 0x1b, 51);
+    ram.set8(record + 0x1a, 255);
+    assert_eq!(value(&mut lib, &ram, OBJECT, 210), Ok(base(51.0 * (1.0 / 255.0))));
+    assert_eq!(value(&mut lib, &ram, OBJECT, 211), Ok(base(255.0 * (1.0 / 255.0))));
+    assert_eq!(value(&mut lib, &ram, OBJECT, 212), Ok(UNANSWERED));
+    // The base level is still first.
+    ram.setf(BODY + 0xf0, 0.5);
+    assert_eq!(value(&mut lib, &ram, OBJECT, 42), Ok(base(0.5)));
 }

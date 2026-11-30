@@ -566,6 +566,11 @@ impl FrameScene {
         slice(&self.rows, &part.rows)
     }
 
+    /// A layer item's palette rows (empty for the structure's).
+    pub fn rows_of_item(&self, item: &LayerItem) -> &[Row] {
+        slice(&self.rows, &item.rows)
+    }
+
     pub fn lights_of(&self, view: &View) -> &[Light] {
         slice(&self.lights, &view.lights)
     }

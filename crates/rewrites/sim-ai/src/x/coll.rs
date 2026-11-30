@@ -1,6 +1,6 @@
 //! `x::coll`: collision (`0x11b....`), as the AI calls it.
 
-use super::{call_mem, vec3};
+use super::{call, call_mem, vec3};
 use crate::cx::AiCx;
 use crate::entry::{Mem, Reg, Slot};
 
@@ -22,7 +22,7 @@ pub async fn f11bed0(cx: &mut AiCx<'_>, point: [f32; 3]) -> Location {
     let bits = point.map(f32::to_bits);
     let mut mem = [Some(Mem::new(Slot::Reg(Reg::Esi), &[0; 2])), Some(Mem::new(Slot::Reg(Reg::Edx), &bits))];
     call_mem(cx, 0x11bed0, &[], &[], &mut mem).await;
-    let out = mem[0].expect("the block comes back");
+    let out = mem[0].as_ref().expect("the block comes back");
     Location { leaf: out.words[0], cluster: out.words[1] as u16 as i16, bsp: (out.words[1] >> 16) as u16 as i16 }
 }
 
@@ -89,4 +89,103 @@ pub async fn f11c120(cx: &mut AiCx<'_>, location: Location, flag: u32) -> bool {
     let words = [location.leaf, u32::from(location.cluster as u16) | (u32::from(location.bsp as u16) << 16)];
     let mut mem = [Some(Mem::new(Slot::Reg(Reg::Ecx), &words))];
     call_mem(cx, 0x11c120, &[], &[flag], &mut mem).await.eax as u8 != 0
+}
+
+/// `1697c0` as [`f1697c0`], the whole result record (`0x5c` bytes, 23 words) in and out: `26d100` reads its `+8`
+/// (the point), `+0x3c`, `+0x40`, `+0x48` and `+0x50`. The caller presets the record.
+pub async fn f1697c0_record(
+    cx: &mut AiCx<'_>,
+    flags: u32,
+    origin: [f32; 3],
+    vector: [f32; 3],
+    pass: u32,
+    record: &mut [u32; 24],
+) -> bool {
+    let mut mem = [vec3(Slot::Stack(1), origin), vec3(Slot::Stack(2), vector), Some(Mem::new(Slot::Stack(5), &record[..]))];
+    let hit = call_mem(cx, 0x1697c0, &[], &[flags, 0, 0, pass, u32::MAX, 0], &mut mem).await.eax as u8 != 0;
+    record.copy_from_slice(&mem[2].as_ref().expect("the block comes back").words);
+    hit
+}
+
+/// `1fa3a0` (`eax` and `ecx` two words, stack 0 and 1 two words, stack 2 a pointer to a point of three floats,
+/// read): the structure bsp's cluster word for a hit of `1697c0` (its record's `+0x3c`, `+0x40`, `+0x50`, `+0x48`
+/// and the point the vector started at); all ones for none.
+pub async fn f1fa3a0(cx: &mut AiCx<'_>, a: u32, b: u32, s0: u32, s1: u32, point: [f32; 3]) -> u32 {
+    let mut mem = [vec3(Slot::Stack(2), point)];
+    call_mem(cx, 0x1fa3a0, &[(Reg::Eax, a), (Reg::Ecx, b)], &[s0, s1, 0], &mut mem).await.eax
+}
+
+/// `210310` (`eax` a word, `ecx` an object): the sector word of the object's region for the word, `0xffff` for none (`ax`).
+pub async fn f210310(cx: &mut AiCx<'_>, word: u32, object: u32) -> u16 {
+    call(cx, 0x210310, &[(Reg::Eax, word), (Reg::Ecx, object)], &[]).await.eax as u16
+}
+
+/// What `1697c0` leaves in its result record that the AI reads: the fraction of the vector the hit
+/// is at (`+4`) and the object it hit (`+0x40`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Hit {
+    pub fraction: f32,
+    pub object: u32,
+}
+
+/// `1697c0` as [`f1697c0`], with the fields of its result record `1c8df0` reads: `None` when it did not hit.
+pub async fn f1697c0_hit(cx: &mut AiCx<'_>, flags: u32, origin: [f32; 3], vector: [f32; 3], pass: u32) -> Option<Hit> {
+    let mut result = [0u32; 24];
+    result[9] = 0xffff;
+    let mut mem = [
+        vec3(Slot::Stack(1), origin),
+        vec3(Slot::Stack(2), vector),
+        Some(Mem::new(Slot::Stack(5), &result)),
+    ];
+    let hit = call_mem(cx, 0x1697c0, &[], &[flags, 0, 0, pass, u32::MAX, 0], &mut mem).await.eax as u8 != 0;
+    let out = mem[2].as_ref().expect("the block comes back");
+    hit.then(|| Hit { fraction: f32::from_bits(out.words[1]), object: out.words[16] })
+}
+
+/// `16a040` (`eax` the start, `ecx` the end: three floats each, read; `edx` the object to pass, none
+/// here; stack 0 the test flags, stack 1 a second object to pass, stack 2 the result record): the
+/// collision test from the start to the end (`COLLISION_SEGMENT_QUERY`), which builds the vector and
+/// calls `1697c0`; the fields of the result `1c8df0` reads when it hit.
+pub async fn f16a040(cx: &mut AiCx<'_>, start: [f32; 3], end: [f32; 3], flags: u32, pass: u32) -> Option<Hit> {
+    let mut result = [0u32; 24];
+    result[9] = 0xffff;
+    let mut mem = [
+        vec3(Slot::Reg(Reg::Eax), start),
+        vec3(Slot::Reg(Reg::Ecx), end),
+        Some(Mem::new(Slot::Stack(2), &result)),
+    ];
+    let hit = call_mem(cx, 0x16a040, &[(Reg::Edx, u32::MAX)], &[flags, pass, 0], &mut mem).await.eax as u8 != 0;
+    let out = mem[2].as_ref().expect("the block comes back");
+    hit.then(|| Hit { fraction: f32::from_bits(out.words[1]), object: out.words[16] })
+}
+
+/// `11c010` (`ecx` a cluster, stack 0 a second cluster): whether the cluster matrix of the structure bsp has the
+/// bit for the pair (`COLLISION_CLUSTER_MATRIX_BIT`; `al`).
+pub async fn f11c010(cx: &mut AiCx<'_>, column: i16, row: i16) -> bool {
+    super::call(cx, 0x11c010, &[(Reg::Ecx, column as u32)], &[row as u32]).await.eax as u8 != 0
+}
+
+/// `14a280` (`eax` the start node 0, `ecx` the collision tree `[0x4e0340]`, `edx` a pointer to a point of three
+/// floats, read): the leaf of the structure bsp the point is in, none (`u32::MAX`) when it is in none.
+pub async fn f14a280(cx: &mut AiCx<'_>, point: [f32; 3]) -> u32 {
+    let tree = cx.mem_u32(0x004e_0340);
+    let mut mem = [vec3(Slot::Reg(Reg::Edx), point)];
+    super::call_mem(cx, 0x14a280, &[(Reg::Eax, 0), (Reg::Ecx, tree)], &[], &mut mem).await.eax
+}
+
+/// The cluster word of a leaf: the first word of the leaf's eight bytes in the table at `+0x30` of the structure
+/// bsp (`[0x4e0348]`), as `1fa7f0`'s callers read it (`26d9c0`). None is `0xffff`.
+pub fn bsp_leaf_cluster(cx: &mut AiCx<'_>, leaf: u32) -> u16 {
+    let bsp = cx.mem_u32(0x004e_0348);
+    let table = cx.mem_u32(bsp.wrapping_add(0x30));
+    let mut word = [0u8; 2];
+    cx.mem_read(table.wrapping_add(leaf.wrapping_mul(8)), &mut word);
+    u16::from_le_bytes(word)
+}
+
+/// `14a280` as [`f14a280`], from a given node and table (`eax` a node word, `ecx` a bsp's node table, `edx` a pointer to three floats, read): walks the table from
+/// the node to the leaf the point falls in; the leaf's index, all ones when it is in none.
+pub async fn f14a280_in(cx: &mut AiCx<'_>, node: u32, table: u32, point: [f32; 3]) -> u32 {
+    let mut mem = [Some(Mem::floats(Slot::Reg(Reg::Edx), &point))];
+    call_mem(cx, 0x14a280, &[(Reg::Eax, node), (Reg::Ecx, table)], &[], &mut mem).await.eax
 }

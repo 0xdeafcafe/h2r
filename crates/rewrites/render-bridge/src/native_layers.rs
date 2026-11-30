@@ -22,7 +22,9 @@ pub trait Host: Send + Sync {
 }
 
 pub(crate) fn frame_layer(mem: &dyn GuestMemory, scene: &mut SceneBuilder, placements: &[u16], layer: u8) {
-    let host = HOST.lock().unwrap_or_else(|e| e.into_inner()).clone().expect("one_frame: no world layer producer");
+    // No host when native rendering is off (headless `h2 serve`, the
+    // slim profile): the layer draws nothing, as `native_lights` does.
+    let Some(host) = HOST.lock().unwrap_or_else(|e| e.into_inner()).clone() else { return };
     host.frame_layer(mem, scene, placements, layer, layer_inputs(mem));
 }
 

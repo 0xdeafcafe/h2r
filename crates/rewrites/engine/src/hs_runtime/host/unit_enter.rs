@@ -316,7 +316,7 @@ mod tests {
 
     fn guest() -> FakeGuest {
         let mut g = FakeGuest::new();
-        g.map(ARRAY, 0x100).put_u32(ARRAY + 0x44, DATA);
+        g.map(ARRAY, 0x100).put_u32(ARRAY + 0x44, DATA).put_u32(OBJECTS, ARRAY);
         g.map(DATA, 0x100).put_u32(DATA + 8, BODY);
         g.map(BODY, 0x400);
         g.put_u16(BODY + 0x346, (TYPE - BODY) as u16);

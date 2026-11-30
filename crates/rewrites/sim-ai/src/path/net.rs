@@ -69,11 +69,12 @@ pub struct NetHint {
 
 /// The runtime state of a sector's gate: `1fa6b0` (a lifted function of the AI's door and
 /// zone tests), which a sector with flag bit 1 asks.
+#[allow(async_fn_in_trait)]
 pub trait Gate {
     /// `1fa6b0` (`ecx` the sector, `edx` the pathfinding element): whether the sector's gate is shut,
     /// from its first hint of kind 7 and the bit that hint names in the BSP's table. A sector with no
     /// such hint is not shut.
-    fn sector_closed(&mut self, sector: u16) -> bool;
+    async fn sector_closed(&mut self, sector: u16) -> bool;
 }
 
 /// A borrowed view of the pathfinding element.
@@ -89,7 +90,7 @@ pub struct Net<'a> {
 impl Net<'_> {
     /// The test `2c3030` repeats before every sector it uses: the sector exists, is walkable (bit 0)
     /// and, when bit 1 is set, its gate is not shut.
-    pub fn passable<G: Gate>(&self, gate: &mut G, sector: u16) -> bool {
+    pub async fn passable<G: Gate>(&self, gate: &mut G, sector: u16) -> bool {
         if sector == 0xffff {
             return false;
         }
@@ -97,7 +98,7 @@ impl Net<'_> {
         if flags & 1 == 0 {
             return false;
         }
-        flags & 2 == 0 || !gate.sector_closed(sector)
+        flags & 2 == 0 || !gate.sector_closed(sector).await
     }
 
     /// A vertex's `x` and `y`.

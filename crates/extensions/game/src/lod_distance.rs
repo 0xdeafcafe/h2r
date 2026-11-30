@@ -65,6 +65,14 @@ impl LodDistance {
         self.view_scale.get().copied()
     }
 
+    /// The display choice for the one_frame game view, sampled each time
+    /// it is called (`native_objects::DisplayLod`): that view never runs
+    /// the record reset whose hook writes the display word.
+    pub fn display_sampler(&self) -> render_bridge::native_objects::DisplayLod {
+        let setting = self.clone();
+        Arc::new(move || setting.detail())
+    }
+
     /// Sample the display geometry once at the view boundary.
     fn detail(&self) -> LodDetail {
         match self.distance.as_ref().map_or(self.startup_distance, settings::Setting::get) {
@@ -237,6 +245,21 @@ mod tests {
         assert_eq!(lod.detail(), LodDetail::Scaled(5.0));
         store.set(LOD_DISTANCE.key, LOD_DISTANCE.parse("retail").unwrap()).unwrap();
         assert_eq!(lod.detail(), LodDetail::Retail);
+    }
+
+    /// The one_frame game view's sampler gives the setting's choice at
+    /// each call, with no record reset run: the default is Highest, and a
+    /// live change reaches the next frame.
+    #[test]
+    fn the_game_views_display_sampler_follows_the_live_setting() {
+        let store = settings::Store::defaults(crate::setting_defs::ALL);
+        let output: crate::run_opts::NativeSize = Arc::new(|| (2560, 1600));
+        let sample = LodDistance::new(Some(&store), Some(output), None).unwrap().display_sampler();
+        assert_eq!(sample(), LodDetail::Highest, "the default, not the stale retail word");
+        store.set(LOD_DISTANCE.key, LOD_DISTANCE.parse("1").unwrap()).unwrap();
+        assert_eq!(sample(), LodDetail::Scaled(1600.0 / 480.0));
+        store.set(LOD_DISTANCE.key, LOD_DISTANCE.parse("retail").unwrap()).unwrap();
+        assert_eq!(sample(), LodDetail::Retail);
     }
 
     #[test]

@@ -10,26 +10,39 @@
 use sim_ai::case::Case;
 
 mod action;
+mod actor_helpers;
+mod actor_tail;
 mod actors;
 mod behaviour;
 mod clumps;
+mod clumps_membership;
 mod command_scripts;
 mod dialogue;
 mod firing_positions;
+mod firing_positions_eval;
+mod firing_sets;
 mod flocks;
 mod friendly;
 mod lifecycle;
 mod oracle;
 mod notices;
 mod orders;
+mod props;
+mod pair_timers;
 mod path;
 mod perception;
 mod script_commands;
 mod seed;
+mod spawn;
 mod squads;
 mod store;
 mod swarms;
+mod top_tail;
+mod top;
 mod targeting;
+mod targeting_selection;
+mod targeting_refresh;
+mod targeting_scoring;
 mod update;
 
 /// Every module's cases, by module name (the names `sim_ai::all_ports` uses).
@@ -38,17 +51,35 @@ pub fn all_cases() -> Vec<(&'static str, Vec<Case>)> {
         ("store", store::cases()),
         ("update", update::cases()),
         ("notices", notices::cases()),
+        ("top_tail", top_tail::cases()),
+        ("actor_tail", actor_tail::cases()),
         ("lifecycle", lifecycle::cases()),
+        ("pair_timers", pair_timers::cases()),
+        ("spawn", spawn::cases()),
         ("actors", actors::cases()),
+        ("actor_helpers", actor_helpers::cases()),
         ("swarms", swarms::cases()),
         ("flocks", flocks::cases()),
         ("friendly", friendly::cases()),
+        ("top", top::cases()),
         ("perception", perception::cases()),
         ("targeting", targeting::cases()),
+        ("targeting::selection", targeting_selection::cases()),
+        ("targeting::refresh", targeting_refresh::cases()),
+        ("targeting::scoring", targeting_scoring::cases()),
+        ("targeting::upkeep", targeting_scoring::upkeep_cases()),
         ("clumps", clumps::cases()),
+        ("clumps::queries", clumps::queries::cases()),
+        ("clumps::membership", clumps_membership::cases()),
+        ("clumps::upkeep", clumps::upkeep::cases()),
         ("firing_positions", firing_positions::cases()),
+        ("firing_positions::eval", firing_positions_eval::cases()),
+        ("firing_positions::sets", firing_sets::cases()),
+        ("props::second", props::second::cases()),
+        ("props::third", props::third::cases()),
         ("path::refs", path::refs::cases()),
         ("path::build", path::build::cases()),
+        ("path::build2", path::build2::cases()),
         ("path::search", path::search::cases()),
         ("action::movement", action::movement::cases()),
         ("action::aim", action::aim::cases()),
@@ -60,6 +91,7 @@ pub fn all_cases() -> Vec<(&'static str, Vec<Case>)> {
         ("script_commands", script_commands::cases()),
         ("behaviour::table", behaviour::table::cases()),
         ("behaviour::joint", behaviour::joint::cases()),
+        ("props::first", props::first::cases()),
         ("behaviour::action", behaviour::action::cases()),
     ]
 }

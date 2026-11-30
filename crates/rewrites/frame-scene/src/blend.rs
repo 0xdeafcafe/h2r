@@ -17,7 +17,8 @@ use serde::Serialize;
 use crate::camera::Camera;
 use crate::light::LightCandidate;
 use crate::node::NodeMatrix;
-use crate::scene::{FrameScene, Row, View, ViewKey, ViewKind};
+use crate::layer::LayerOwner;
+use crate::scene::{FrameScene, Instance, InstanceKey, Row, View, ViewKey, ViewKind};
 
 /// Scenes published further apart than this are never blended.
 pub const MAX_GAP: Duration = Duration::from_millis(45);
@@ -368,6 +369,7 @@ pub fn blend(a: &FrameScene, b: &FrameScene, alpha: f32) -> Blended {
             None => out.counts.cameras_snapped += 1,
         }
         blend_instances(a, b, va, vb, &out.cameras[vi].clone(), &mut out);
+        blend_layer_items(a, b, va, vb, &out.cameras[vi].clone(), &mut out);
         blend_lights(a, b, va, vb, &mut out);
     }
     out
@@ -408,11 +410,28 @@ fn blend_affine(a: &Affine, b: &Affine, t: f32, space: Option<&Space>) -> Option
     })
 }
 
+/// `ib`'s instance in `A`'s view `va`: the `nth` of `A`'s instances with
+/// its key and model, as `ib` is the `nth` of `B`'s. One object can hold
+/// several instances: the first person's owner draws its arms and its
+/// look-down body as two models under one key, and the walk opens a new
+/// instance each time the records switch model. Without one of that model,
+/// the first of the key (a re-modelled object, which snaps).
+fn matching<'a>(a: &'a FrameScene, va: &View, ib: &Instance, nth: usize) -> Option<&'a Instance> {
+    a.instances_of(va)
+        .iter()
+        .filter(|i| i.key == ib.key && i.model == ib.model)
+        .nth(nth)
+        .or_else(|| a.instance(va, ib.key))
+}
+
 fn blend_instances(a: &FrameScene, b: &FrameScene, va: &View, vb: &View, camera: &Camera, out: &mut Blended) {
     let space = space(va, vb, camera);
     let t = out.alpha;
+    let mut seen: Vec<(crate::InstanceKey, u32)> = Vec::new();
     for ib in b.instances_of(vb) {
-        let Some(ia) = a.instance(va, ib.key) else {
+        let nth = seen.iter().filter(|&&s| s == (ib.key, ib.model)).count();
+        seen.push((ib.key, ib.model));
+        let Some(ia) = matching(a, va, ib, nth) else {
             out.counts.instances_snapped += 1;
             continue;
         };
@@ -448,6 +467,50 @@ fn blend_instances(a: &FrameScene, b: &FrameScene, va: &View, vb: &View, camera:
             match rows {
                 Some(rows) => {
                     let start = pb.rows.start as usize;
+                    out.rows[start..start + rows.len()].copy_from_slice(&rows);
+                    out.counts.parts_blended += 1;
+                }
+                None => out.counts.parts_snapped += 1,
+            }
+        }
+    }
+}
+
+/// An object's layer items (layers 1, 5, 7, 8, 20, ...) blend their rows
+/// as its layer-3 parts do, with the same-keyed item of the same layer
+/// (owner, key, pass and level) under the same snap rules: layer 3's
+/// `Equal` passes test the depth layer 1 wrote, so both must draw the
+/// same pose at every display time. Counted with the parts.
+fn blend_layer_items(a: &FrameScene, b: &FrameScene, va: &View, vb: &View, camera: &Camera, out: &mut Blended) {
+    use std::collections::HashMap;
+    let space = space(va, vb, camera);
+    let t = out.alpha;
+    type Key = (u8, InstanceKey, crate::object::ItemKey, u8, u8);
+    let mut earlier: HashMap<Key, &[Row]> = HashMap::new();
+    for pass in a.layers_of(va) {
+        for item in a.items_of(pass) {
+            if let LayerOwner::Object(owner) = item.owner {
+                earlier.insert((pass.layer, owner, item.key, item.pass, item.level), a.rows_of_item(item));
+            }
+        }
+    }
+    for pass in b.layers_of(vb) {
+        for item in b.items_of(pass) {
+            let LayerOwner::Object(owner) = item.owner else { continue };
+            if item.rows.is_empty() {
+                continue;
+            }
+            let moved = |ib: &Instance| {
+                a.instance(va, owner).is_some_and(|ia| !ib.teleported && ia.model == ib.model)
+            };
+            let rows = b
+                .instance(vb, owner)
+                .filter(|ib| moved(ib))
+                .and_then(|_| earlier.get(&(pass.layer, owner, item.key, item.pass, item.level)))
+                .and_then(|ra| blend_rows(ra, b.rows_of_item(item), t, space.as_ref()));
+            match rows {
+                Some(rows) => {
+                    let start = item.rows.start as usize;
                     out.rows[start..start + rows.len()].copy_from_slice(&rows);
                     out.counts.parts_blended += 1;
                 }

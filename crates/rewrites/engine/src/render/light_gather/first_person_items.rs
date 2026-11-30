@@ -223,7 +223,7 @@ impl Part {
 
 /// `0x000449e0` (DL 0). Native views own their section data in the
 /// mounted model. Retail stores a pointer to that data at section +0x34.
-fn geometry<'a>(m: &dyn GuestMemory, record: u32, mounted: Option<&'a MountedParts>) -> Result<Option<(u32, Parts<'a>)>> {
+fn geometry<'a>(m: &dyn GuestMemory, record: u32, mounted: Option<Mounted<'_, 'a>>) -> Result<Option<(u32, Parts<'a>)>> {
     let model = m.u32(record + 4)?;
     if model == NONE {
         return Err(Refusal::Unsupported);
@@ -231,7 +231,16 @@ fn geometry<'a>(m: &dyn GuestMemory, record: u32, mounted: Option<&'a MountedPar
     let definition = tag_data(m, model)?;
     let index = (m.u32(record + 0xc)? >> 9) & 0x1ff;
     let parts = if let Some(mounted) = mounted {
-        let section = mounted.get(&model).and_then(|s| s.get(index as usize)).ok_or(Refusal::Layout)?;
+        let sections = match mounted {
+            Mounted::Map(map) => map.get(&model).map(Vec::as_slice).ok_or(Refusal::Layout)?,
+            // A model the caller has not mounted gives the record no
+            // parts; the caller names the model (its coverage gap).
+            Mounted::By(of) => match of(model) {
+                Some(sections) => sections,
+                None => return Ok(None),
+            },
+        };
+        let section = sections.get(index as usize).ok_or(Refusal::Layout)?;
         if section.parts.len() > 0x1_0000 {
             return Err(Refusal::Unsupported);
         }
@@ -342,7 +351,29 @@ pub fn records(m: &dyn GuestMemory, mode: u32) -> Result<Items> {
 
 /// The same item walk using the native renderer's mounted section parts.
 pub fn mounted_records(m: &dyn GuestMemory, mode: u32, mounted: &MountedParts) -> Result<Items> {
-    record_loop(m, mode, Writes::new(), List::read(m, 0)?, m.u32(SORTED_COUNT)?, Some(mounted))
+    record_loop(m, mode, Writes::new(), List::read(m, 0)?, m.u32(SORTED_COUNT)?, Some(Mounted::Map(mounted)))
+}
+
+/// [`mounted_records`] with each model's sections from `of` (by model
+/// datum): the world objects' walk (`native_scene_lists::frame_models`),
+/// whose models one_frame mounts and never makes resident in the guest's
+/// geometry cache. A model `of` does not hold makes no items.
+pub fn mounted_records_by<'a>(
+    m: &dyn GuestMemory,
+    mode: u32,
+    of: &(dyn Fn(u32) -> Option<&'a [SectionParts]> + 'a),
+) -> Result<Items> {
+    record_loop(m, mode, Writes::new(), List::read(m, 0)?, m.u32(SORTED_COUNT)?, Some(Mounted::By(of)))
+}
+
+/// Where [`record_loop`] reads a record's section parts, when not from
+/// the guest's geometry cache: `'a` the parts', `'f` the lookup's.
+#[derive(Clone, Copy)]
+enum Mounted<'f, 'a> {
+    /// A map of models; one missing is a refusal (the first person's).
+    Map(&'a MountedParts),
+    /// A lookup; a model it does not hold makes no items.
+    By(&'f (dyn Fn(u32) -> Option<&'a [SectionParts]> + 'a)),
 }
 
 fn record_loop(
@@ -351,7 +382,7 @@ fn record_loop(
     writes: Writes,
     mut list: List,
     sorted_count: u32,
-    mounted: Option<&MountedParts>,
+    mounted: Option<Mounted<'_, '_>>,
 ) -> Result<Items> {
     let mut out = Items { writes, ..Items::default() };
     let filter = filter(mode);

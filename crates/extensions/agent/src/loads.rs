@@ -232,11 +232,55 @@ impl LoadTracker {
     }
 }
 
+/// `load.progress`'s answer: the host's progress through the map load
+/// (`render_bridge::load_progress`), which the guest thread writes as it
+/// passes the load's steps and nothing in the game reads.
+pub fn progress_reply(p: render_bridge::load_progress::Progress) -> serde_json::Value {
+    serde_json::json!({
+        "phase": p.phase.name(),
+        "fraction": p.fraction,
+        "guest_share": p.guest_share,
+        "sets_resident": p.sets_resident,
+        "sets_total": p.sets_total,
+        "elapsed_ms": p.elapsed_ms,
+        "loads": p.loads,
+    })
+}
+
+impl crate::Agent {
+    /// Registers `load.progress` as a connection read: answered on the
+    /// connection's own thread, so a client asking during a load gets an
+    /// answer while the guest thread is still inside it.
+    pub fn install_load_progress(&self) {
+        self.add_connection_read(agent_proto::method::LOAD_PROGRESS, |_| {
+            Ok(progress_reply(render_bridge::load_progress::snapshot()))
+        });
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use timeline::phase::Counter;
 
     use super::*;
+
+    #[test]
+    fn the_progress_reply_names_the_phase_and_counts() {
+        use render_bridge::load_progress::{Phase, Progress};
+        let v = progress_reply(Progress {
+            phase: Phase::Sets,
+            fraction: 0.75,
+            guest_share: 1.0,
+            sets_resident: 2,
+            sets_total: 4,
+            elapsed_ms: 1200,
+            loads: 3,
+        });
+        assert_eq!(v["phase"], "sets");
+        assert_eq!(v["fraction"], 0.75);
+        assert_eq!((v["sets_resident"].as_u64(), v["sets_total"].as_u64()), (Some(2), Some(4)));
+        assert_eq!((v["elapsed_ms"].as_u64(), v["loads"].as_u64()), (Some(1200), Some(3)));
+    }
 
     fn totals(frames: u64, read: u64, shaders: u64) -> Option<Totals> {
         let mut t = Totals {

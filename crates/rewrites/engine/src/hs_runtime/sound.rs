@@ -71,6 +71,16 @@ pub async fn run(cx: &Cx, reserve: u32, call: SoundCall) -> u32 {
         .edi(call.edi)
         .args(call.stack.iter().copied())
         .reserve(reserve);
+    let guest = call.xmm.iter().fold(guest, |g, &(n, bits)| match n {
+        0 => g.xmm0(u128::from(bits)),
+        1 => g.xmm1(u128::from(bits)),
+        2 => g.xmm2(u128::from(bits)),
+        n => g.xmm(n, u128::from(bits)),
+    });
+    let guest = match call.ecx {
+        Some(ecx) => guest.ecx(ecx),
+        None => guest,
+    };
     let regs = match cx.call(guest).await {
         Ok(r) => r,
         Err(e) => panic!("hs sound builtin {:#x}: the guest call failed: {e}", call.entry),
@@ -90,6 +100,14 @@ pub async fn run(cx: &Cx, reserve: u32, call: SoundCall) -> u32 {
                 let at = loop_row(cx, eax).wrapping_add(LOOP_SCALE);
                 let value = clamp_scale(f32::from_bits(scale), max).to_bits();
                 cx.write(|m| m.set_u32(at, value)).unwrap_or_else(|e| panic!("hs sound builtin: write {at:#x}: {e:?}"));
+            }
+            0
+        }
+        SoundThen::ThenIfZero { entry, arg } => {
+            if eax & 0xff == 0 {
+                if let Err(e) = cx.call(GuestCall::new(entry).args([arg]).reserve(reserve)).await {
+                    panic!("hs sound builtin {:#x}: the guest call {entry:#x} failed: {e}", call.entry);
+                }
             }
             0
         }

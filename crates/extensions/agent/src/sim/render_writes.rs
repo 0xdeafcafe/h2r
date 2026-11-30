@@ -25,6 +25,8 @@ pub fn reply(s: Snapshot) -> RenderWritesReply {
         pending_sum: s.sum_pending,
         // The frame guard (slice 1) fills this.
         guarded_pages_dirtied: 0,
+        frame_pose_builds: s.frame_pose_builds,
+        pose_builds_left_dirty: s.pose_builds_left_dirty,
     }
 }
 
@@ -50,10 +52,13 @@ mod tests {
             last_pending: 3,
             max_pending: 6,
             sum_pending: 20,
+            frame_pose_builds: 5,
+            pose_builds_left_dirty: 1,
             ..Snapshot::default()
         };
         let r = reply(s);
         assert_eq!((r.selector_in_frame, r.gameplay_draws_in_frame, r.setup_pose_refusals), (4, 2, 1));
         assert_eq!((r.pending_objects, r.pending_max, r.pending_sum, r.guarded_pages_dirtied), (3, 6, 20, 0));
+        assert_eq!((r.frame_pose_builds, r.pose_builds_left_dirty), (5, 1));
     }
 }

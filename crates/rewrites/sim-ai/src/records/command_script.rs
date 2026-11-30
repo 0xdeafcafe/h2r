@@ -7,6 +7,8 @@ guest_layout::record! {
         style_set @ 0x86: u8,
         /// `272a00`: the style tag's slot (the low word).
         style_tag @ 0x88: u32,
+        /// The level the script holds the actor at, plus one (`2662f0`); zero or less for none.
+        o84 @ 0x84: i16,
         o46 @ 0x46: u8,
         o48 @ 0x48: i16,
         o4c @ 0x4c: u32,

@@ -121,16 +121,20 @@ fn the_host_paces_feeds_and_stops_the_run() {
         on_vfs: None,
         ..boot::Host::default()
     };
+    let started = std::time::Instant::now();
     let r = boot::run_hosted(&xbe, &dylib, &opts, host).unwrap();
+    let wall = started.elapsed().as_secs_f64();
     let _ = std::fs::remove_dir_all(&data);
     assert_eq!(r.outcome, "HostStop");
     assert_eq!(slices.load(Ordering::Relaxed), 400);
     let ticks = clock.load(Ordering::Relaxed);
     assert!(ticks > 0, "guest time never moved");
     assert_eq!(opened.load(Ordering::Relaxed), 1);
-    // Logical pacing renders on the guest's clock (48 kHz, resampled to the
-    // sink's 44.1 kHz); allow for the queue and the last quantum.
-    let due = ticks * 44_100 / 10_000_000;
+    // A played session renders on the output's own clock (48 kHz,
+    // resampled to the sink's 44.1 kHz). This sink reports nothing queued,
+    // so the output runs at most `MAX_AHEAD` and its lead past wall time.
+    let ahead = dsound::output::MAX_AHEAD.as_secs_f64() + 0.5;
+    let due = ((wall + ahead) * 44_100.0) as u64;
     let got = written.load(Ordering::Relaxed);
-    assert!(got > 0 && got <= due + 4096, "wrote {got} frames for {due} due");
+    assert!(got > 0 && got <= due, "wrote {got} frames for {due} due");
 }
