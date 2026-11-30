@@ -31,7 +31,7 @@ through it: the renderer crates, `assets`, the editors, the converters,
 
 ## Docs
 
-- [docs/formats/tag-definitions.md](../../../docs/formats/tag-definitions.md)
-- [docs/formats/tag-schema.md](../../../docs/formats/tag-schema.md)
-- [docs/formats/tag-repo.md](../../../docs/formats/tag-repo.md)
-- [docs/formats/objects.md](../../../docs/formats/objects.md)
+- [docs/formats/tags/tag-definitions.md](../../../docs/formats/tags/tag-definitions.md)
+- [docs/formats/tags/tag-schema.md](../../../docs/formats/tags/tag-schema.md)
+- [docs/formats/tags/tag-repo.md](../../../docs/formats/tags/tag-repo.md)
+- [docs/formats/tags/objects.md](../../../docs/formats/tags/objects.md)

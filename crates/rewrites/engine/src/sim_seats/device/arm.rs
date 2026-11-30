@@ -1,4 +1,4 @@
-//! The bound controller's device read (docs/engine/sim-rewrite.md, "Seats
+//! The bound controller's device read (docs/rewrites/sim-rewrite.md, "Seats
 //! and rules (phase 7)"). At `185be0`'s bound branch (`0x185c6c`, a seat
 //! whose port has a controller), the seat body copies the read's inputs
 //! out of guest memory into a [`Device`], runs the kernel [`super::read_guest`]

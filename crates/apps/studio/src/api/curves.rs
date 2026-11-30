@@ -7,8 +7,8 @@
 //! keeps the type is a same-length byte write; a type change rebuilds
 //! the blob at the new type's length with its defaults
 //! (`Function::with_kind`) and goes through `TagDoc::resize_data`
-//! (rich-editors.md's F2). docs/editor/rich-editors.md,
-//! docs/editor/agent-api.md.
+//! (rich-editors.md's F2). docs/apps/studio/rich-editors.md,
+//! docs/apps/studio/agent-api/agent-api.md.
 
 use map::TagId;
 use serde_json::{Map, Value, json};

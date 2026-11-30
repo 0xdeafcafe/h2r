@@ -1,4 +1,4 @@
-//! The element model (docs/game/hud-kit.md, "The model"): a [`Hud`] is a
+//! The element model (docs/tools/hud-kit/hud-kit.md, "The model"): a [`Hud`] is a
 //! name and a fixed list of [`Element`]s; a state of it is a [`Values`],
 //! one [`Value`] per element. One layout per HUD: a state never adds,
 //! removes or moves an element.
@@ -631,7 +631,7 @@ pub enum Style {
     /// and is not drawn.
     Go,
     /// Team `n`'s colour (`0..world::TEAMS`), as the game gives it
-    /// (docs/game/hud-kit.md, "Colours"), for a world mark alone: a
+    /// (docs/tools/hud-kit/hud-kit.md, "Colours"), for a world mark alone: a
     /// widget or a text channel in it, or a team outside the game's, is a
     /// finding of the `world` check. Where the game has no colour for the
     /// team the mark is in the user's HUD colour.
@@ -782,9 +782,9 @@ impl Values {
 
 /// The retail bitmap widgets, by name string, a user in monitor mode
 /// still draws: the motion tracker's background (V: `ui\hud\masterchief`
-/// bitmap widgets 5 and 7, docs/halo1/hud.md, "The motion sensor's
+/// bitmap widgets 5 and 7, docs/extensions/h1-runtime/hud.md, "The motion sensor's
 /// centre"). Its blips are the game's own draw (`0x1a2823`), not a widget,
-/// and stay with it (docs/game/forge-firefight-ui.md, decision 3).
+/// and stay with it (docs/extensions/forge/forge-firefight-ui.md, decision 3).
 pub const MONITOR_KEEPS: &[&str] = &["motion_sensor"];
 
 /// A HUD of ours and the named states its preview sheet draws.
@@ -808,7 +808,7 @@ pub trait Describe {
         &[]
     }
     /// The HUD is a monitor's: shown only for a user in monitor mode
-    /// (docs/game/forge-firefight-ui.md, "The monitor HUD"). The retail
+    /// (docs/extensions/forge/forge-firefight-ui.md, "The monitor HUD"). The retail
     /// widgets are off for that user but the ones named in
     /// [`MONITOR_KEEPS`] (the runtime's `Handle::retail`), so the HUD is
     /// compiled and checked against those alone, and its grenade row

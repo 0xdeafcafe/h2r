@@ -1,4 +1,4 @@
-//! The Dear ImGui shell (docs/editor/studio-redesign.md, "The shell"):
+//! The Dear ImGui shell (docs/apps/studio/studio-redesign.md, "The shell"):
 //! the menu with the project chip, the bar with the tab strip (Home and the
 //! open documents), the dockspace, the status line and the modals. The tab
 //! in front picks the layout (`layout`, [`App::scope`]), which has its own
@@ -98,7 +98,7 @@ impl MapTab {
 }
 
 /// Commands held back a frame, so the window says what it is about to do
-/// before it stops to do it (docs/editor/studio-redesign.md, "States").
+/// before it stops to do it (docs/apps/studio/studio-redesign.md, "States").
 struct Held {
     actions: Vec<Action>,
     /// The notice's step: `Opening coagulation`.
@@ -458,7 +458,7 @@ impl Studio {
         let panels = self.keys.panels(scope);
         // A game that appears, the one this editor started or one paired
         // to it, plays in the central area: a tab beside the viewport and
-        // in front (docs/editor/game-view.md, "Editing in the panel"), in a
+        // in front (docs/apps/studio/game-view.md, "Editing in the panel"), in a
         // layout that has both. The tab can be dragged anywhere after.
         let link = self.play.play.displayed_link(app);
         let own = link.own.is_some();
@@ -602,7 +602,7 @@ impl Studio {
                     });
                 }
                 // The seam for sound audition until the tag view tabs exist
-                // (docs/editor/rich-editors.md, "One seam for every rich
+                // (docs/apps/studio/rich-editors.md, "One seam for every rich
                 // view"), and the same seam for model poses (that page's
                 // slice M1): centre tabs beside the viewport.
                 {
@@ -837,7 +837,7 @@ impl Studio {
     fn shortcuts(&mut self, ui: &Ui, app: &App, actions: &mut Vec<Action>) {
         use shortcuts::Command as C;
         // The game has the keyboard: only the release (the Game panel's
-        // Escape) is Studio's (docs/editor/game-view.md, "Input").
+        // Escape) is Studio's (docs/apps/studio/game-view.md, "Input").
         if app.pairing.input.captured() {
             return;
         }
@@ -979,7 +979,7 @@ impl Studio {
             return;
         }
         // Edit mode has the keys: the Blender preset on the open mesh
-        // (docs/editor/modeling.md, "Keys").
+        // (docs/tools/mesh-edit/modeling.md, "Keys").
         if self.viewport.mesh_keys(ui, app, actions) {
             return;
         }
@@ -1186,7 +1186,7 @@ impl Studio {
     /// the edit target is a file under the data root.
     const PROJECT_NAME_FRAMES: u32 = 120;
 
-    /// The project chip at the end of the menu bar (docs/editor/studio-redesign.md,
+    /// The project chip at the end of the menu bar (docs/apps/studio/studio-redesign.md,
     /// "The shell"): the package edits land in, with a menu to switch it,
     /// start a new one and reach Manage packages.
     fn project_chip(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
@@ -1709,7 +1709,7 @@ impl Studio {
             .flags(WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE)
             .build(|| {
                 // One row over the picture: the document's chip, the tools
-                // and the preview switch (docs/editor/studio-redesign.md,
+                // and the preview switch (docs/apps/studio/studio-redesign.md,
                 // "The shell").
                 let source = app.front_doc().filter(|&doc| app.source_asset(doc).is_some());
                 ui.dummy([0.0, 1.0]);
@@ -2417,7 +2417,7 @@ fn volume_outliner(
 }
 
 /// The Scene tab's AI and objectives group
-/// (docs/game/game-types-without-carriers.md, "In Studio"): each ground
+/// (docs/formats/rules/game-types-without-carriers.md, "In Studio"): each ground
 /// label with how many are placed, a **Place new with the mouse** row for
 /// it, and the placed ones as rows that select their flag. **Build AI
 /// ground** and where the ground stands are at its head. Answers the label

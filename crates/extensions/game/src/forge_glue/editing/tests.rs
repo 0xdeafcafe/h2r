@@ -963,7 +963,7 @@ fn spawn_goal_and_item_properties_write_their_fields() {
     assert_eq!(field(&thing, "respawn time"), forge_doc::Value::Int(45));
 }
 
-// ---- AI ground: the build runs on a worker (docs/game/forge-map-variants.md, "AI ground") ----
+// ---- AI ground: the build runs on a worker (docs/extensions/forge/forge-map-variants.md, "AI ground") ----
 
 mod ground {
     use super::*;
@@ -1341,7 +1341,7 @@ fn the_overlays_page_turns_overlays_off() {
     assert_eq!(e.session.head(), head, "no op was made");
 }
 
-// ---- Generate nav: the generation runs on a worker (docs/game/forge-nav.md) ----
+// ---- Generate nav: the generation runs on a worker (docs/tools/forge-nav/forge-nav.md) ----
 
 mod nav {
     use super::*;
@@ -1830,7 +1830,7 @@ fn live_forge_row_starts_in_the_monitor_with_the_hud() {
 }
 
 // ---- Rebuild map and the reload after an AI ground build
-// (docs/game/forge-design.md, "Rebuild map") ----
+// (docs/extensions/forge/forge-design.md, "Rebuild map") ----
 
 mod rebuild {
     use super::*;

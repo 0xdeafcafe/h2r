@@ -1,4 +1,4 @@
-//! Packed local hosts (docs/live/dedicated-host.md#packed-hosts): the same
+//! Packed local hosts (docs/live/live-server/dedicated-host/dedicated-host.md#packed-hosts): the same
 //! [`Pool`] routing and `h2 host pack` supervisor as a Cloudflare container,
 //! with one local supervisor process per pack. On when `LIVE_HOST_PACK_MATCHES`
 //! is set.

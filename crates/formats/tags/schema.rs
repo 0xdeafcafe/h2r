@@ -1,6 +1,6 @@
 //! Minimal Xbox retail wire schema: offsets, types and names established by
 //! the engine's code, disc checks and our decoders (noted per record).
-//! Verification limits: docs/formats/map-format.md.
+//! Verification limits: docs/formats/map/map-format.md.
 //! Range checks alone do not establish provenance or semantic accuracy.
 
 #[derive(Clone, Copy, Debug)]
@@ -127,7 +127,7 @@ pub fn records() -> Vec<Record> {
     // Bitmap root: D (both block extents, the 0x4c prefix). The scalars are
     // the fields the Halo 1 converter (h1_assets::bitmaps::convert) fills from the
     // Halo 1 bitmap's field of the same role, offset for offset; converted
-    // bitmaps load and draw in game (docs/halo1/bitmaps.md). Their names
+    // bitmaps load and draw in game (docs/tools/h1/assets/bitmaps.md). Their names
     // follow that role; what the Halo 2 engine does with each is not
     // established here.
     let bitmap = record(
@@ -257,7 +257,7 @@ pub fn records() -> Vec<Record> {
     // (nine slots, file extents); the count, size and offsets are what our
     // text loader reads (localization, checked on every disc language); the
     // two runtime words and the loaded flag are what the engine's loader
-    // writes (E `0x1a01c3`, docs/formats/localization.md).
+    // writes (E `0x1a01c3`, docs/formats/tags/localization.md).
     let locale = record(
         "LocaleDescriptor",
         0x1c,
@@ -320,7 +320,7 @@ pub fn records() -> Vec<Record> {
 // the shared src/geometry.rs. Kept as one self-contained section so other tag
 // groups can be added above without touching it.
 //
-// Evidence (details: docs/formats/map-format.md, "Render-model geometry").
+// Evidence (details: docs/formats/map/map-format.md, "Render-model geometry").
 // Every field carries one or more tags:
 //   E = read by the engine's own code (XBE disassembly, address given);
 //   D = disc evidence, checked on every mode tag of every map by
@@ -396,7 +396,7 @@ fn model_geometry_records() -> Vec<Record> {
         // +0x30..+0x38: the runtime section block (count, pointer) the
         // engine's fixup fills; empty on disc (D).
         // +0x38..+0x5c: the shared 0x24-byte geometry block info, decoded by
-        // src/geometry.rs (E 0x00223c70; see docs/formats/structure-bsp.md). Owner =
+        // src/geometry.rs (E 0x00223c70; see docs/formats/tags/structure-bsp.md). Owner =
         // this tag and runtime offset = -8 on every section (D).
         record(
             "ModeSection",

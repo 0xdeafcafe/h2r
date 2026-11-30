@@ -5,13 +5,13 @@
 //!
 //! `boot` is the composition root above this crate and re-exports it,
 //! so `boot::build`, `boot::tier` and `boot::load_module` resolve as
-//! before (docs/runtime/BOOT.md, docs/dev/crate-structure.md).
+//! before (docs/runtime/boot.md, docs/dev/crate-structure.md).
 
 pub mod fallback;
 pub mod host_coverage;
 pub mod host_report;
 // Loading the module is the host service: a dylib natively, the page's
-// lifted wasm module in the browser (docs/runtime/wasm32-port.md).
+// lifted wasm module in the browser (docs/runtime/web-runtime/wasm32-port.md).
 #[cfg(not(target_arch = "wasm32"))]
 mod native_load;
 #[cfg(not(target_arch = "wasm32"))]
@@ -67,7 +67,7 @@ pub fn host_triple() -> &'static str {
 }
 
 /// Read `default.xbe` from an XISO, a raw XBE, or a directory holding the
-/// disc's files (the tvOS bundle, docs/runtime/tvos.md).
+/// disc's files (the tvOS bundle, docs/apps/h2host/tvos.md).
 pub fn read_xbe(path: &Path) -> Result<Vec<u8>> {
     use std::io::Read;
     if path.is_dir() {

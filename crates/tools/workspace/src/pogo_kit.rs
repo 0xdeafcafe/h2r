@@ -1,4 +1,4 @@
-//! The Pogo Stick as a step of a project build (docs/editor/tag-workspace.md,
+//! The Pogo Stick as a step of a project build (docs/tools/workspace/tag-workspace.md,
 //! "Kits are build steps"): `kits = ["stage", "pogo"]` puts the three looks
 //! in the built map.
 //!

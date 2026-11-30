@@ -1,4 +1,4 @@
-// The lifted game on screen (docs/runtime/web-runtime.md, "In the page"):
+// The lifted game on screen (docs/runtime/web-runtime/web-runtime.md, "In the page"):
 // a full-screen canvas the game worker draws the game on, with the worker's
 // log, the step it is on and how the machine ended in a panel over it.
 // Self-contained: it starts the worker when it mounts and ends it when it

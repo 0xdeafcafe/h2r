@@ -1,9 +1,9 @@
 //! The lobby's Quick Options dialog for a variant whose record names a
-//! rules script (docs/game/rules-variants.md, "Quick Options in the
+//! rules script (docs/formats/variants/rules-variants.md, "Quick Options in the
 //! lobby"; switch [`super::FEATURE`]).
 //!
 //! **The page** is the shared settings dialog
-//! (docs/game/ui-builder.md "The settings dialog") from
+//! (docs/extensions/game/ui-builder.md "The settings dialog") from
 //! `content/ui/screens/variant-quick.yaml`: Quick Options' own panel, the
 //! variant's name in the header (`settings.name: "{variant}"`), eight row
 //! slots bound `quick.0` to `quick.7` and the focused row's help under
@@ -42,7 +42,7 @@
 //!
 //! **Greyed.** No research names how retail draws a Game Setup row
 //! disabled, so the greyed row keeps retail's text and its press does
-//! nothing (docs/game/rules-variants.md, "Not verified").
+//! nothing (docs/formats/variants/rules-variants.md, "Not verified").
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -507,7 +507,7 @@ impl hooks::Feature for SetupRow {
             ROW_FEATURE,
             "Quick Options for a script variant on Game Setup",
         )
-        .doc("docs/game/rules-variants.md")
+        .doc("docs/formats/variants/rules-variants.md")
     }
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
         b.calls_guest_slice(GUEST_CALLS);

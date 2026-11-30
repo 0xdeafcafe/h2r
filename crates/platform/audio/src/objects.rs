@@ -1,7 +1,7 @@
 //! Positioned mix-ins as spatial audio objects, for an output that renders
 //! them itself (`spatial_out`, AVAudioEngine's environment node on macOS).
 //!
-//! Halo 2 positions its world sounds through 3D mix-ins (`docs/audio/dsound.md`,
+//! Halo 2 positions its world sounds through 3D mix-ins (`docs/platform/dsound/dsound.md`,
 //! "Positioned sound"). In the stereo mix each is panned or filtered
 //! binaurally into the left/right pair. With objects on
 //! ([`crate::Mixer::set_object_slots`]) a playing, positioned mix-in that

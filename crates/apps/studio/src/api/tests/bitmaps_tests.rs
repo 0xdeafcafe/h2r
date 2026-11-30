@@ -1,5 +1,5 @@
 //! The `bitmap.*` methods and the Textures tool's actions over the
-//! invented textured map (docs/editor/modeling.md, slice 5): its floor
+//! invented textured map (docs/tools/mesh-edit/modeling.md, slice 5): its floor
 //! bitmap is 4 by 4 pixels of one `A8R8G8B8` colour, (200, 60, 20, 255).
 
 use super::*;
@@ -206,7 +206,7 @@ fn a_drag_in_the_canvas_is_one_undo_step() {
     assert!(!app.tool_dirty(crate::ToolKind::Textures));
 }
 
-/// A bitmap's tab is its document (docs/editor/studio-flow.md, "Shared
+/// A bitmap's tab is its document (docs/apps/studio/studio-flow.md, "Shared
 /// patterns"): the Textures window's Undo and Redo, and Cmd+Z in the tool,
 /// take its own steps, the newest first, and the map's placements are
 /// another document's stack.
@@ -1460,7 +1460,7 @@ fn editing_a_stored_sequence_moves_the_tag_and_undo_restores_it() {
     assert_ne!(first, src);
 }
 
-/// The viewport follows the Textures tool (docs/editor/realtime-edits.md,
+/// The viewport follows the Textures tool (docs/apps/studio/realtime-edits.md,
 /// R15): filling the floor bitmap, the base map of the level's one
 /// material, changes `view.snapshot` of the flat level to the new colour,
 /// and undoing the fill brings the saved colour back. Skipped without a

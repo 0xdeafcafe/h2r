@@ -1,4 +1,4 @@
-//! Rust bodies for engine builtins (docs/engine/hs_vm.md, "Builtins in
+//! Rust bodies for engine builtins (docs/formats/hs/hs_vm.md, "Builtins in
 //! Rust"). A builtin with a body here runs in Rust; every other
 //! engine-facing builtin still goes to the engine adapter's `call` (the
 //! guest, for now).
@@ -19,7 +19,7 @@
 //! - [`Native`]s, closures bound by catalog name, for a test or a tool.
 //!
 //! Skipped on purpose: the console, debug-print and debug-draw builtins
-//! (docs/engine/lifted-to-rust-map.md, "HaloScript").
+//! (docs/rewrites/sim-bridge/lifted-to-rust-map.md, "HaloScript").
 use hs::Catalog;
 use hs::vm::{Cell, Engine, EngineCall, EngineError, Override, Vm};
 

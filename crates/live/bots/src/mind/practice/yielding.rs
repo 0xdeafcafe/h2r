@@ -1,4 +1,4 @@
-//! Who is using a site (docs/game/bots.md, "Letting players go first"):
+//! Who is using a site (docs/live/bots/bots.md, "Letting players go first"):
 //! the floor a bounce or a prime takes up, the other players as the
 //! practice tracks them, and whether one of them is on it, on the way
 //! onto it, or about to walk into the bot. Pure: the practice feeds it the

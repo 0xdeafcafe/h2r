@@ -102,7 +102,7 @@ pub enum Apply {
     Restart,
 }
 
-/// What a setting can change (docs/engine/feature-engine.md "Determinism").
+/// What a setting can change (docs/hooking/hooks/feature-engine.md "Determinism").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Scope {
     /// Never on the guest thread, never writes guest memory.
@@ -159,7 +159,18 @@ pub struct Def {
     pub menu: Option<Menu>,
 }
 
+/// Settings whose choices are the devices the host lists this run
+/// (`game::voice_settings`). The file may name a device that is not
+/// plugged in; it is kept for the next run, not reset.
+pub const HOST_LISTED: &[&str] = &["voice.microphone", "voice.output"];
+
 impl Def {
+    /// Whether the file's value may name something the host does not list
+    /// now ([`HOST_LISTED`]): shown as the default, kept in the file.
+    pub fn host_listed(&self) -> bool {
+        HOST_LISTED.contains(&self.key)
+    }
+
     /// The scalar key and variable a resolution setting can read.
     pub(crate) fn legacy_scale(&self) -> Option<LegacyScale> {
         match self.kind {

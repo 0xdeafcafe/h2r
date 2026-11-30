@@ -1,6 +1,6 @@
 //! Halo 1's unit HUD (`unhi`) as a Halo 2 HUD (`nhdt`), written from
 //! scratch: every byte of the `nhdt` and its widgets is set here, none is a
-//! template's (docs/halo1/hud.md).
+//! template's (docs/extensions/h1-runtime/hud.md).
 //!
 //! Halo 2 draws an `nhdt`'s bitmap widgets one by one (`0x13a532`), each a
 //! sprite of its bitmap through a HUD shader, placed by anchor, offset and
@@ -138,7 +138,7 @@ pub fn sensor_centre(b: &[u8]) -> Result<[i16; 2]> {
     // The scale does not move the point: Halo 1 places it from the offset
     // alone (`0x000e07a0`) and applies the factors to the sprite basis. It
     // would size the sweep, which the converted HUD does not carry
-    // (docs/halo1/hud.md, "The motion sensor's centre").
+    // (docs/extensions/h1-runtime/hud.md, "The motion sensor's centre").
     let scale = [f32_at(b, at + 4), f32_at(b, at + 8)];
     check_scale(scale).map_err(|e| Error::Invalid(format!("motion sensor: {e}")))?;
     let (x, y) = to_halo2_offset(Anchor::BottomLeft, (i16_at(b, at), i16_at(b, at + 2)));
@@ -301,7 +301,7 @@ pub fn grenade_huds(map: &H1Map) -> Result<Vec<Option<H1TagId>>> {
 /// anchor's corner (E `0x000e07a0`: x times -1 when anchor bit 0, the right
 /// edge, is set; y times -1 when bit 1, the bottom, is set; centre as
 /// is); Halo 2 adds it in screen directions (the health strip's -108 is
-/// up from a bottom anchor, docs/halo1/health.md).
+/// up from a bottom anchor, docs/extensions/h1-runtime/health.md).
 pub fn to_halo2_offset(anchor: Anchor, (x, y): (i16, i16)) -> (i16, i16) {
     let right = matches!(anchor, Anchor::TopRight | Anchor::BottomRight);
     let bottom = matches!(anchor, Anchor::BottomLeft | Anchor::BottomRight);
@@ -1437,7 +1437,7 @@ pub fn halo2_rect(w: &Widget, (sw, sh): (i32, i32)) -> Rect {
 /// HUD pixels (the 640 x 480 frame) per display pixel's inverse: the
 /// display pixels one HUD pixel covers, `min(w / 640, h / 480)` for a
 /// `screen` of `w` x `h` display pixels (`render_bridge::ui_layout`'s
-/// uniform scale, docs/graphics/high-resolution.md "HUD and UI").
+/// uniform scale, docs/rewrites/native-render/post/high-resolution.md "HUD and UI").
 pub fn hud_scale((w, h): (f32, f32)) -> f32 {
     (w / 640.0).min(h / 480.0)
 }
@@ -1738,7 +1738,7 @@ pub const TEXT_FONT: u8 = 0;
 /// text's rectangle top at the widget's point (`+0x10` the y, the
 /// measured height under it, `0x22ac83`); a glyph's bitmap top is at the
 /// baseline less its y offset, which is the ascent on every glyph
-/// (docs/formats/fonts.md), so its first row is the rectangle's top. The
+/// (docs/formats/font/fonts.md), so its first row is the rectangle's top. The
 /// digits' ink is rows 5 to 16 of their 21-row bitmaps (V: `0`..`9` of
 /// `conduit-13`, ascent 16, descent 4; `hud_layout_disc` reads them).
 pub const TEXT_DIGIT_INK: (i16, i16) = (5, 17);

@@ -6184,7 +6184,7 @@ fn scenario_scripts_open_as_a_working_copy_and_its_saves_read_back() {
     assert!(v["summary"].as_str().unwrap().contains("invented_added added"), "{v}");
 }
 
-/// `workspace.*` over an invented disc (docs/editor/agent-api.md, "The
+/// `workspace.*` over an invented disc (docs/apps/studio/agent-api/agent-api.md, "The
 /// tag workspace"): no game data, and the tree goes under the test's
 /// data root, never the checkout.
 #[test]
@@ -6242,7 +6242,7 @@ fn the_workspace_reports_the_start_page_and_extracts_an_invented_disc() {
     assert_eq!(pruned["outputs_removed"], json!([]));
 }
 
-/// `project.*` and `edits.*` over an invented tree (docs/editor/agent-api.md,
+/// `project.*` and `edits.*` over an invented tree (docs/apps/studio/agent-api/agent-api.md,
 /// "Projects and edit files"): a local package's map item onto the invented map, an
 /// edit written by the API and the check that names the tag no layer holds.
 #[test]
@@ -6319,7 +6319,7 @@ fn own_lines(t: &Temp) -> Vec<::workspace::TagEdit> {
         .collect()
 }
 
-/// `doc.open {project}` (docs/editor/tag-workspace.md, "Interfaces"): the
+/// `doc.open {project}` (docs/tools/workspace/tag-workspace.md, "Interfaces"): the
 /// project is built and its output opened; a field written as the Tags tool
 /// writes it is a line in the project's own edit file, over the line the
 /// build was made with; an undo to the build's bytes keeps that line, and
@@ -6394,7 +6394,7 @@ fn doc_open_project_opens_the_build_and_edits_are_its_edit_lines() {
     assert_eq!(e.code, code::INVALID_PARAMS);
 }
 
-/// `project.play` (docs/editor/tag-workspace.md, "Running built maps in
+/// `project.play` (docs/tools/workspace/tag-workspace.md, "Running built maps in
 /// the game"): refused by name with no paired game and nothing built;
 /// paired, the build is written and the game's `maps.load` gets its map id.
 #[cfg(unix)]

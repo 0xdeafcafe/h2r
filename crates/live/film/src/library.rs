@@ -31,7 +31,7 @@ impl LibraryEntry {
     }
 
     /// A recorded film: `<id>.h2film`, the film file, with `<id>.h2stats`
-    /// beside it (docs/game/film-format.md). The row is the film file's
+    /// beside it (docs/live/film/film-format.md). The row is the film file's
     /// header and seed, read with its game start's block; no tick chunk is
     /// inflated. A sealed stats container of the same film adds its final
     /// header (the map, players and scores) and its scoreboard. An unsealed

@@ -1,4 +1,4 @@
-//! The Theater's playback HUD (docs/game/theater.md, "The playback HUD"):
+//! The Theater's playback HUD (docs/live/theater-state/theater.md, "The playback HUD"):
 //! the film's transport as kit elements, in Halo 2's HUD font and with its
 //! battery strip, centred at the top of the frame (anchored to its centre).
 //!

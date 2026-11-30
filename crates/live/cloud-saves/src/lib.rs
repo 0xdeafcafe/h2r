@@ -1,4 +1,4 @@
-//! Cloud saves (docs/live/live-cloud-saves.md): a signed-in account's save
+//! Cloud saves (docs/live/cloud-saves/live-cloud-saves.md): a signed-in account's save
 //! storage follows it to any machine.
 //!
 //! - [`local`]: what this machine has. U: (`<data>/disk/Partition1/UDATA/

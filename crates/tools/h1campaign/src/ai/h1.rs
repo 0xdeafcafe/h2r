@@ -3,7 +3,7 @@
 //! and the `actr` (actor) and `actv` (actor variant) tags.
 //!
 //! Offsets and strides are in [`layout`]; evidence per field is in
-//! `docs/halo1/ai.md`. Strides were confirmed on every campaign map by
+//! `docs/tools/h1/ai/ai.md`. Strides were confirmed on every campaign map by
 //! tiling (a block's elements end where the next block starts) and the
 //! values by the range checks in the disc test.
 

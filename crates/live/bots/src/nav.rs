@@ -1,4 +1,4 @@
-//! The nav mesh (docs/game/bots.md, section 3.2 and stage 2).
+//! The nav mesh (docs/live/bots/bots.md, section 3.2 and stage 2).
 //!
 //! Built offline per map from the structure BSP's collision: the
 //! `pathfind` generator makes one sector per walkable collision surface and
@@ -152,7 +152,7 @@ fn penalty(k: Kind) -> f32 {
     }
 }
 
-// masterchief_mp capsule heights: docs/game/superbounce.md.
+// masterchief_mp capsule heights: docs/live/superbounce/superbounce.md.
 pub(crate) const STANDING: f32 = 0.725;
 const CROUCHED: f32 = 0.5;
 const CROUCH_GAIN: f32 = STANDING - CROUCHED;
@@ -1008,7 +1008,7 @@ impl NavMesh {
     }
 
     /// [`NavMesh::corridor`] never taking an edge `skip` rules out (one a
-    /// bot got stuck on, docs/game/bots.md section 3.2).
+    /// bot got stuck on, docs/live/bots/bots.md section 3.2).
     pub fn corridor_avoiding(
         &self,
         start: u32,

@@ -263,7 +263,7 @@ pub struct RawAppend {
 /// A tag written whole to the end of the metadata, its index entry
 /// pointed at the copy (`map::MapEditor::move_tag`); the old bytes stay as
 /// dead data. A bitmap that gained images or sequences
-/// (`tags::bitmap_grow`, docs/editor/modeling.md, "Adding images").
+/// (`tags::bitmap_grow`, docs/tools/mesh-edit/modeling.md, "Adding images").
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TagMove {
     pub tag: map::TagId,
@@ -287,7 +287,7 @@ pub struct MovedRaw {
     pub pointer: u32,
 }
 
-/// What the Modeling tool hands the save (docs/editor/modeling-targets.md,
+/// What the Modeling tool hands the save (docs/tools/mesh-edit/modeling-targets.md,
 /// "The session and the save"): tag patches in the ordinary metadata and
 /// BSP regions, raw block patches, new raw blocks, or the reason it cannot
 /// be written.
@@ -474,7 +474,7 @@ pub struct Scenario {
     sound: GeometryChanges,
     /// The area of each netgame flag that has one, by placement, so a
     /// swap-removal or an append moves nothing
-    /// (docs/game/gametype-markers.md, "In the document"). Edited through
+    /// (docs/formats/game-markers/gametype-markers.md, "In the document"). Edited through
     /// [`Self::set_area`]; an entry whose flag is gone waits for its undo.
     areas: std::collections::BTreeMap<PlacementId, game_markers::Area>,
     /// The areas record the map was opened with, as it encodes now (empty
@@ -788,7 +788,7 @@ impl Scenario {
     }
 
     /// Whether flag `index` is one of three or more corners of one hill:
-    /// the same hill type and identifier (docs/game/gametype-markers.md,
+    /// the same hill type and identifier (docs/formats/game-markers/gametype-markers.md,
     /// "A hill is one flag or its corners").
     pub fn is_hill_corner(&self, index: usize) -> bool {
         let flags = BlockKind::NetgameFlags;
@@ -1160,7 +1160,7 @@ impl Scenario {
 
     /// Replace the Sound window's writes (all of them, not a delta): raw
     /// block patches inside a sound's extra-info resource
-    /// (docs/editor/rich-editors.md, "Sounds and facial animation"). Only
+    /// (docs/apps/studio/rich-editors.md, "Sounds and facial animation"). Only
     /// `raw_patches` and `refusal` are taken; any other write is refused,
     /// because a mouth curve edit never changes a length or a tag. The
     /// `refusal` makes the save fail before it writes.

@@ -1,4 +1,4 @@
-//! The biped's walking move `e4450` (docs/engine/sim-world-design.md, slice
+//! The biped's walking move `e4450` (docs/rewrites/sim-world/sim-world-design.md, slice
 //! K3): the landing that is running as the biped walks, over the biped's
 //! record and the update's three-word request record.
 

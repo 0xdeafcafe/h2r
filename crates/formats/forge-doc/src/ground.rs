@@ -1,5 +1,5 @@
-//! AI ground in a document (docs/game/game-types-without-carriers.md, "Maps
-//! for scripted games"; docs/game/forge-map-variants.md, "AI ground").
+//! AI ground in a document (docs/formats/rules/game-types-without-carriers.md, "Maps
+//! for scripted games"; docs/extensions/forge/forge-map-variants.md, "AI ground").
 //!
 //! A document keeps the *places* the ground is built from and the recipe it
 //! is built with, and nothing the build makes: the ground is derived from
@@ -82,7 +82,7 @@ impl GroundLabel {
     ];
 
     /// The Siege layout recipe's labels, in the order Forge's Siege page
-    /// lists them (docs/game/rules-engine.md, "Siege layouts").
+    /// lists them (docs/formats/rules/rules-engine.md, "Siege layouts").
     pub const SIEGE: [GroundLabel; 4] = [Self::Site, Self::Goal, Self::Line, Self::Barrier];
 
     /// Whether the label is one of [`GroundLabel::SIEGE`].

@@ -1,4 +1,4 @@
-//! Block-out units: one hundredth of a world unit (docs/game/forge-blockout.md,
+//! Block-out units: one hundredth of a world unit (docs/extensions/forge/forge-blockout.md,
 //! "Units and the grid").
 
 /// The smallest size of a piece on an axis, in units.

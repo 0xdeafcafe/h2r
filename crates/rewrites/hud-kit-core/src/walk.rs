@@ -1,6 +1,6 @@
 //! The engine's HUD walk over one definition (`nhdt`), computed from the
 //! definition's bytes and the HUD state the game keeps for a player
-//! (docs/graphics/native-hud-overlay.md, "The walk in Rust").
+//! (docs/rewrites/native-render/ui/native-hud-overlay.md, "The walk in Rust").
 //!
 //! (Code, `h2 disasm`.) The walk `0x0013a532` asks `0x0013a050` for four
 //! state words and the weapon record, then goes through the definition's

@@ -1,5 +1,5 @@
 //! Static checks that catch a pruning crash before a boot
-//! (docs/lifter/lift-pruning.md, "Static checks").
+//! (docs/recompiler/emit/lift-pruning.md, "Static checks").
 //!
 //! Three crashes each needed a boot to find: Rust called a guest function
 //! that was left out with the replaced root that alone reached it; a port

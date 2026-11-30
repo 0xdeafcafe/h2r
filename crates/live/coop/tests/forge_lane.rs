@@ -1,4 +1,4 @@
-//! The Forge lane of the co-op datagram (docs/game/forge-design.md, F5): a
+//! The Forge lane of the co-op datagram (docs/extensions/forge/forge-design.md, F5): a
 //! reliable ordered byte stream each way and the machines' beats, over a
 //! link that drops, delays and reorders.
 

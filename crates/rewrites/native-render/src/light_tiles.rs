@@ -1,4 +1,4 @@
-//! Light tiles (docs/graphics/native-light-tiles.md): a run of
+//! Light tiles (docs/rewrites/native-render/lighting/native-light-tiles.md): a run of
 //! consecutive lights' layers 12 and 13 drawn as one pass over screen
 //! tiles, in place of one sequence per light.
 //!
@@ -313,7 +313,7 @@ pub const PROVEN: u64 = 4;
 /// Once proven, one run in this many is still compared.
 pub const COMPARE_EVERY: u64 = 64;
 
-/// What a run of held lights draws (docs/graphics/native-light-tiles.md,
+/// What a run of held lights draws (docs/rewrites/native-render/lighting/native-light-tiles.md,
 /// "The compare arm").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Decision {

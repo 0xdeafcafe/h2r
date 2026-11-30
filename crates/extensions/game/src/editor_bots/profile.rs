@@ -1,5 +1,5 @@
 //! Controller 0's profile in Studio's game with bots
-//! (docs/editor/game-view.md, "Bots"): a lobby seats only a signed-in
+//! (docs/apps/studio/game-view.md, "Bots"): a lobby seats only a signed-in
 //! profile, so the host signs one in before Create, with the profile UI's
 //! own calls, as a person picking it on the players screen does.
 //!

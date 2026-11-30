@@ -1,5 +1,5 @@
 //! The superbounce fall assist: hold X while falling and the stick is
-//! steered so the player lands on a bounce strip (docs/game/superbounce.md,
+//! steered so the player lands on a bounce strip (docs/live/superbounce/superbounce.md,
 //! "Hold X: the fall assist").
 //!
 //! It works on input, not on physics. An input tap ([`AssistTap`]) sits at
@@ -277,7 +277,7 @@ pub fn stand_near(spot: &Spot, xy: [f32; 2]) -> Vec3 {
 
 /// The point to come down on, X and Y, for `point` of `spot`'s stand line
 /// ([`stand_near`]): the one landing point the assist steers to and the
-/// readout's line-up points at (docs/game/superbounce.md, "The landing
+/// readout's line-up points at (docs/live/superbounce/superbounce.md, "The landing
 /// point").
 ///
 /// - A measured landing (`Spot::landed`: the verified file's, or a
@@ -641,7 +641,7 @@ pub fn plan(spots: &[Spot], body: &Body) -> Option<Plan> {
 }
 
 /// The landing an airborne `body` is headed for, for the HUD and the
-/// world marker (docs/game/superbounce.md, "Landings"), rising or
+/// world marker (docs/live/superbounce/superbounce.md, "Landings"), rising or
 /// falling: of the bounce strips its flight comes down onto (at or under
 /// its apex, within [`MAX_TIME`], on the flight model with the stick held
 /// as it is, `superbounce_flight::hold`) with no floor between
@@ -821,11 +821,11 @@ impl Report {
 
 /// The player's input settings records (`0x51ea18 + 0x1c × player`), whose
 /// bytes 8 to 0x17 map each action slot to the physical button that drives
-/// it (docs/input/controller-layouts.md, "The action table").
+/// it (docs/platform/input/controller-layouts.md, "The action table").
 const ACTION_TABLE: u32 = 0x0051_ea18;
 const ACTION_TABLE_STRIDE: u32 = 0x1c;
 const ACTION_SLOTS: u32 = 8;
-/// Crouch is action slot 10 (docs/game/bots.md, "The action from a pad").
+/// Crouch is action slot 10 (docs/live/bots/bots.md, "The action from a pad").
 const CROUCH_SLOT: u32 = 10;
 /// The Default layout's crouch button: the left stick's click.
 const DEFAULT_CROUCH_BUTTON: u8 = 14;
@@ -1391,7 +1391,7 @@ impl hooks::Feature for SuperbounceAssist {
             FEATURE,
             "Superbounce fall assist: hold X to steer onto a strip",
         )
-        .doc("docs/game/superbounce.md")
+        .doc("docs/live/superbounce/superbounce.md")
     }
 
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {

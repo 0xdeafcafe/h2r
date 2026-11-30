@@ -1,5 +1,5 @@
 //! `sim-frame`: sim mode's world frames without the render front-end
-//! (docs/runtime/sim.md §2 and §4). Off unless the boot's sim glue adds it.
+//! (docs/live/sim-bench/sim.md §2 and §4). Off unless the boot's sim glue adds it.
 //!
 //! At `render_frame_and_present` (`0x00223240`) on the game thread:
 //!
@@ -126,7 +126,7 @@ pub fn skip(kind: FrameKind, world_index: u64, render_every: u32) -> bool {
 }
 
 /// The stubs after the frame wait of a skipped frame: what the render
-/// would have left that the sim reads (docs/runtime/sim.md §2), and nothing
+/// would have left that the sim reads (docs/live/sim-bench/sim.md §2), and nothing
 /// else. A fault writes nothing.
 pub fn after_wait(a: &Addrs, g: &mut dyn GuestMemory) -> Result<(), MemFault> {
     tick_writes::frame(&a.ticks, g)
@@ -206,7 +206,7 @@ impl SimFrame {
         }
     }
 
-    /// The headless host's frame (docs/live/dedicated-host.md, "Light
+    /// The headless host's frame (docs/live/live-server/dedicated-host/dedicated-host.md, "Light
     /// host"): menu, loading and movie frames skip like world frames, so
     /// the original frame step never runs, and the view entries the guest
     /// frame loops reach (`RENDER_GAME_VIEWS`, `RENDER_OUTSIDE_VIEW`,
@@ -328,7 +328,7 @@ impl SimFrame {
 impl Feature for SimFrame {
     fn manifest(&self) -> Manifest {
         Manifest::new(ID, "Sim mode: world frames without the render front-end")
-            .doc("docs/runtime/sim.md")
+            .doc("docs/live/sim-bench/sim.md")
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {

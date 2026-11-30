@@ -1,5 +1,5 @@
 //! `state.save`, `state.load` and the rest in the boot
-//! (docs/runtime/snapshots.md, phase 5).
+//! (docs/runtime/snapshot/snapshots.md, phase 5).
 //!
 //! The agent queues a save or load and, while the game ticks, ends the
 //! slice right after the next tick (crates/extensions/agent's `snap`). The boot loop

@@ -1,6 +1,6 @@
 //! Effects function entries and guest callout returns against the XBE.
 //! Each case checks the next transfer, registers and memory. Skipped
-//! without the image (docs/engine/shadow-exec.md).
+//! without the image (docs/runtime/lifted/shadow-exec.md).
 #![cfg(feature = "differential")]
 
 use guest_layout::points;
@@ -154,7 +154,7 @@ fn read32(m: &FlatMemory, a: u32) -> u32 {
 /// The part switch's `jpt!` arm on the lifted original, from seeded
 /// effects, parts and locations: the record and the excepted object it
 /// passes to the area damage `0xd6c80` equal `sim_effects::damage::record`
-/// over the inputs the bridge decodes (docs/engine/effects-parts.md).
+/// over the inputs the bridge decodes (docs/rewrites/sim-effects/effects-parts.md).
 #[test]
 fn damage_parts_match_lifted() {
     use sim_effects::damage::{self, Inputs};

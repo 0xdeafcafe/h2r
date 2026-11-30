@@ -1,5 +1,5 @@
 //! The overheat effect `ba7f0` as a typed kernel
-//! (docs/engine/lifted-to-rust-map.md, "Weapon update callees"), read at
+//! (docs/rewrites/sim-bridge/lifted-to-rust-map.md, "Weapon update callees"), read at
 //! its address with `h2 disasm`.
 //!
 //! `ba7f0 (stack: owner, a, b, c) -> eax`; `ret 10`. The owner's definition

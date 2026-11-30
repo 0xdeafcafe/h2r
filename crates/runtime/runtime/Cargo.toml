@@ -16,7 +16,7 @@ xbe.workspace = true
 # The tag arena's layout and guest RAM size (map::arena), dependency-light.
 map.workspace = true
 x87.workspace = true
-# Interrupt and HLE-call events (docs/perf/profiling.md); dependency-free.
+# Interrupt and HLE-call events (docs/tools/perf/profiling.md); dependency-free.
 timeline = { path = "../timeline" }
 rustc-hash = { workspace = true }
 # mmap of guest RAM and its copy-on-write bases (src/cow.rs); as the

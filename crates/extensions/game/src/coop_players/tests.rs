@@ -1132,7 +1132,7 @@ fn the_checkpoint_lines_are_logged_once_per_change() {
     assert_eq!(save::verdict_note(&last, &[2, 3], &[2], true), None);
 }
 
-/// docs/runtime/snapshots.md: a snapshot waits while co-op is armed or a
+/// docs/runtime/snapshot/snapshots.md: a snapshot waits while co-op is armed or a
 /// spawn of ours is running; disarmed and idle it doesn't.
 #[test]
 fn players_block_snapshots_while_armed_or_spawning() {

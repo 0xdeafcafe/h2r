@@ -1,4 +1,4 @@
-//! The film's action columns (docs/game/input-film.md, "The encoding").
+//! The film's action columns (docs/live/film/input-film.md, "The encoding").
 //!
 //! A chunk is up to 256 ticks. For each seat that is in the game on any of
 //! them, the 92-byte retail action is split into its fields, each field

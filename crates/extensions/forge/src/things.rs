@@ -1,5 +1,5 @@
 //! The things of a session: every entry of the loaded map's placement
-//! blocks, own and added (docs/game/forge-map-variants.md, "Things" and
+//! blocks, own and added (docs/extensions/forge/forge-map-variants.md, "Things" and
 //! "Applying an edit in a session").
 //!
 //! The host reads the loaded scenario's rows once, when the session opens
@@ -21,7 +21,7 @@ use map::scenario_layout::{self as layout, Role};
 
 use crate::{Frame, World};
 
-/// What a thing is to a player (docs/game/forge-map-variants.md, "Things").
+/// What a thing is to a player (docs/extensions/forge/forge-map-variants.md, "Things").
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum ThingKind {
     /// A scenery, crate, machine, weapon, vehicle or equipment placement.
@@ -35,7 +35,7 @@ pub enum ThingKind {
     /// A netgame flag of the teleporter sender or receiver type.
     Teleporter,
     /// A block-out piece: a crate placement that holds the piece tag and
-    /// has a definition (docs/game/forge-blockout.md). Only an added crate
+    /// has a definition (docs/extensions/forge/forge-blockout.md). Only an added crate
     /// can be one, and [`ThingKind::of`] cannot tell it from any other
     /// crate: the session names it from the document's piece ops.
     Piece,

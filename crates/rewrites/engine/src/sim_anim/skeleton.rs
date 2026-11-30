@@ -1,6 +1,6 @@
 //! The guest side of `sim_anim::build_matrices`: the skeleton walk of
 //! `bd090` as one gather, one kernel call and one scatter
-//! (docs/engine/skeleton-walk.md; phase 1b of docs/engine/sim-rewrite.md).
+//! (docs/rewrites/engine/skeleton-walk.md; phase 1b of docs/rewrites/sim-rewrite.md).
 //!
 //! `bd090` builds the root matrix, calls the after-root dispatcher, and
 //! then, for nodes 1 to `count - 1`, calls the pose matrix `1421f0` and

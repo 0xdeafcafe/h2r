@@ -1,5 +1,5 @@
 //! Block-out pieces: a crate placement with a definition
-//! (docs/game/forge-blockout.md, "In the document").
+//! (docs/extensions/forge/forge-blockout.md, "In the document").
 //!
 //! A piece is a `Placement::Add` on [`BlockKind::Crates`] whose palette
 //! index is the placeholder key [`PIECE_TAG`], and a [`Forge::Piece`] that

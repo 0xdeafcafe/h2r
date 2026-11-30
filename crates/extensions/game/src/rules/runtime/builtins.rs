@@ -1,7 +1,7 @@
 //! The compiled-in scripts a record can name by its hash prefix: the
 //! built-in ports, the examples, the listed community scripts and the
 //! default Live lineup, each compiled once
-//! (docs/game/rules-engine.md, "The host runtime").
+//! (docs/formats/rules/rules-engine.md, "The host runtime").
 
 use std::sync::OnceLock;
 
@@ -64,7 +64,7 @@ pub fn examples() -> &'static [Builtin] {
 /// community variants), compiled once, each with its carrier as
 /// `engine`. A built-in entry's record names one by its prefix
 /// (`crate::community_variants::write_blocks`), so a game on it, or on a
-/// copy of it, runs it (docs/game/rules-variants.md, "Built-in list
+/// copy of it, runs it (docs/formats/variants/rules-variants.md, "Built-in list
 /// entries"). Superbounce and Siege are examples too; [`compiled_in`]
 /// finds them there first.
 pub fn listed() -> &'static [Builtin] {

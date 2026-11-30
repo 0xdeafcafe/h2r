@@ -1,5 +1,5 @@
 //! The weapon update's state callees as typed entries
-//! (docs/engine/lifted-to-rust-map.md, "Weapon fire"), over
+//! (docs/rewrites/sim-bridge/lifted-to-rust-map.md, "Weapon fire"), over
 //! `sim_objects::weapon_fire::states`. Their guest callees are the holder's
 //! notice `c86e0`, the state setter `1058b0` and the effect start `1039a0`
 //! (the last two typed entries, reached through their hooks).

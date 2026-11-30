@@ -4,7 +4,7 @@
 //! `0x000ea6b0` the handler calls itself on an answer at once). `0x000ea1f0`
 //! is the entry flow in full; the small leaves it and `0x000ea6b0` use are
 //! ported here, and every callee too deep for this module is a named
-//! `logging::gap!` stub, never the lifted code (docs/engine/hs_vm.md, "The
+//! `logging::gap!` stub, never the lifted code (docs/formats/hs/hs_vm.md, "The
 //! gaps left").
 
 use guest_layout::memory::{GuestMemory, MemFault};

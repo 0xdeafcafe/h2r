@@ -1,6 +1,6 @@
 //! Pickup time belongs to an event. The placement table holds a countdown.
 //! Both observers run before the engine detaches the object from its pad
-//! or destroys it. See docs/game/bots.md §3.6.
+//! or destroys it. See docs/live/bots/bots.md §3.6.
 use super::{DatumHandle, GuestMemory, R, game_tick, objects, players};
 use crate::decisions::supplies::Take;
 use std::sync::Mutex;

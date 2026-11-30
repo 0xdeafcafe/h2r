@@ -1,5 +1,5 @@
 //! The device update `106790` as typed Rust over typed guest callouts
-//! (docs/engine/object-update.md, "Typed guest callouts"), replacing the
+//! (docs/rewrites/sim-objects/object-update.md, "Typed guest callouts"), replacing the
 //! register-level body that was `engine::sim_objects::device`.
 //!
 //! The kernel is `sim_objects::device::update`, `async` over
@@ -364,7 +364,7 @@ pub const REPLACED: [&points::Point; 1] = [&points::DEVICE_UPDATE];
 
 /// The guest functions the entry calls out to, and the callback it hands
 /// the animation play. Declared so the lift keeps them
-/// (docs/lifter/lift-pruning.md, "The replaced list").
+/// (docs/recompiler/emit/lift-pruning.md, "The replaced list").
 pub const GUEST_CALLS: &[u32] = &[
     NOTIFY,
     EFFECT_AT,

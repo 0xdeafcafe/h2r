@@ -1,4 +1,4 @@
-//! Modeling's edit-mode tools as plain values (docs/editor/modeling.md,
+//! Modeling's edit-mode tools as plain values (docs/tools/mesh-edit/modeling.md,
 //! "The tools in the window"): the keymap, what each key and panel button
 //! applies, picking a vertex, edge or face under a ray, box and loop
 //! selection, the component gizmo's matrix, and the overlay's geometry.
@@ -209,7 +209,7 @@ const fn shift(key: &'static str) -> Chord {
     }
 }
 
-/// The Blender preset (docs/editor/modeling.md, "Keys"). A chord matches
+/// The Blender preset (docs/tools/mesh-edit/modeling.md, "Keys"). A chord matches
 /// only with exactly its modifiers held.
 pub const KEYMAP: [(Chord, ToolKey); 25] = [
     (plain("1"), ToolKey::Vert),

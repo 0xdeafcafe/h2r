@@ -1,5 +1,5 @@
 //! A model shown on its own on the GPU, as a menu picture
-//! (docs/game/skulls.md, "The model picture"): the model's opaque parts at
+//! (docs/extensions/game/skulls.md, "The model picture"): the model's opaque parts at
 //! rest, uploaded once, drawn into a multisampled target of its own with
 //! the lighting, tint, engraved glyph and silhouette of `showcase.wgsl`,
 //! then composited into the menu's colour target at a rectangle. The

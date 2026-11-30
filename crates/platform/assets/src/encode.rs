@@ -1,6 +1,6 @@
 //! RGBA8 pixels back into a bitmap's stored bytes: the inverse of
 //! [`crate::bitmap::decode_image`] for the formats the Textures tool edits
-//! (docs/editor/modeling.md, "Texture editing").
+//! (docs/tools/mesh-edit/modeling.md, "Texture editing").
 //!
 //! # What is written
 //!
@@ -35,7 +35,7 @@
 //! mip 0 maps to the rectangle of texels that read it at each mip; a block
 //! is re-encoded whole from the pixels it covers. Nothing else in the
 //! stored bytes changes, which is what lets an edit be written in place
-//! (`MapEditor::patch_raw`) or sent live (docs/editor/realtime-edits.md)
+//! (`MapEditor::patch_raw`) or sent live (docs/apps/studio/realtime-edits.md)
 //! with a few bytes.
 
 use std::collections::BTreeMap;

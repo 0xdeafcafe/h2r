@@ -1,4 +1,4 @@
-//! Co-op over Live (docs/live/live-coop.md, "Co-op over Live (built)"): the
+//! Co-op over Live (docs/live/coop/live-coop.md, "Co-op over Live (built)"): the
 //! Xbox Live menu's Co-op Campaign row, the host's co-op screen, its friends
 //! list, the guest's join screen, and the arming of the retail synchronous
 //! campaign path (`crate::coop_probe`) for these sessions only.
@@ -80,7 +80,7 @@ pub const INVITE_FIRST: &str = "Invite a friend first: co-op over Xbox Live\r\n\
                                 needs at least 2 consoles. Press Y for Friends.";
 /// The host alone in its lobby with join in progress on: Start Game
 /// starts ([`lift_solo_start`]), and friends join the running game
-/// (docs/live/live-coop-join.md 13.4).
+/// (docs/live/coop/live-coop-join.md 13.4).
 pub const SOLO_LINE: &str = "Start Game to play now; friends join in progress.\r\n\
                              Press Y in the lobby to invite a friend.";
 /// A guest's lobby: the host starts.
@@ -160,7 +160,7 @@ impl Level {
 
 /// `matg +0x178`: the level select's element; its block `+8` holds
 /// `0xb50`-byte level records: `+0` campaign id, `+4` map id, `+0x10` nine
-/// names of 32 UTF-16 units, English first (docs/halo1/campaign-picker.md).
+/// names of 32 UTF-16 units, English first (docs/extensions/h1-runtime/campaign-picker.md).
 const MATG_UI: usize = 0x178;
 const UI_LEVELS: usize = 8;
 const UI_LEVEL_LEN: u32 = 0xb50;
@@ -258,7 +258,7 @@ pub fn disc_levels(disc: &Path) -> anyhow::Result<Vec<Level>> {
 /// It is never opened itself: in the Xbox app's container, opening a
 /// directory handle is refused (ERROR_ACCESS_DENIED), even for the app's
 /// own package, while listing it and opening its files work
-/// (docs/runtime/xbox.md, "Files").
+/// (docs/apps/uwp-host/xbox.md, "Files").
 fn open_mainmenu(disc: &Path) -> anyhow::Result<map::Map<std::io::BufReader<std::fs::File>>> {
     use anyhow::Context;
     if disc.is_dir() {
@@ -393,7 +393,7 @@ const LINE_SLOT: u32 = 96;
 const FOOTER_SLOTS: [u32; 3] = [97, 98, 99];
 
 /// A co-op screen's button legend, for its footer (as the game's own
-/// screens give theirs, docs/game/ui-screens.md): Start (or X) for the
+/// screens give theirs, docs/extensions/game/ui-screens.md): Start (or X) for the
 /// host or guest action, and B back. List rows use the native A action.
 pub fn prompts(screen: &str) -> Vec<crate::ui_kit::input::Prompt> {
     use crate::ui_kit::input::{Glyph, Prompt};
@@ -619,7 +619,7 @@ fn squad_slots(s: coop_probe::Session, coop_limit: Option<u32>) -> Option<live_h
     })
 }
 
-/// Ping (docs/live/live-coop.md, "Ping"): the guest pings the host's QoS
+/// Ping (docs/live/coop/live-coop.md, "Ping"): the guest pings the host's QoS
 /// responder every [`PING_EVERY`], waiting up to [`PING_TIMEOUT`]; each
 /// ping carries its last round trip, so the host shows the same number; a
 /// report older than [`PING_FRESH`] is gone (no guest).
@@ -1030,7 +1030,7 @@ impl Lobby {
             .map_or(coop_probe::MAX_PLAYERS, |a| a.limit_for(s))
     }
     /// Why the co-op screens can't be snapshotted now
-    /// (docs/runtime/snapshots.md): hosting or joined (the role, the
+    /// (docs/runtime/snapshot/snapshots.md): hosting or joined (the role, the
     /// invites, the friends read and the ping are host state shaped by
     /// Live; the texts the tick writes follow them), the join screen is
     /// due, or the hooks are armed. Idle, the level and difficulty chosen
@@ -1560,7 +1560,7 @@ fn auto_join_screen() -> bool {
 /// Our list screens (host, friends, join) instead of the game's own co-op
 /// lobby: `H2_COOP_LIST_UI=1`. Off, the Co-op Campaign row opens the
 /// retail pregame lobby in co-op mode on a Live session
-/// (docs/live/live-coop.md, "The retail lobby").
+/// (docs/live/coop/live-coop.md, "The retail lobby").
 pub fn list_ui() -> bool {
     std::env::var("H2_COOP_LIST_UI").is_ok_and(|v| v == "1")
 }
@@ -1647,7 +1647,7 @@ pub fn lift_coop_check(state: u32, s: Option<&coop_probe::Session>, max: u32) ->
 /// alone: a networked campaign session of one console with one player.
 /// With one present and local player the check (`0x19a3ed`, two wanted)
 /// fails; with `solo` ([`Arm::solo_start`]) the lift lets the host start,
-/// and friends join the running game (docs/live/live-coop-join.md 13.4).
+/// and friends join the running game (docs/live/coop/live-coop-join.md 13.4).
 /// A second local player is retail's split screen and passes by itself.
 pub fn lift_solo_start(state: u32, s: Option<&coop_probe::Session>, solo: bool) -> bool {
     solo && state == START_COOP_OR_TEAMS
@@ -1677,7 +1677,7 @@ impl hooks::Feature for CoopScreens {
             FEATURE,
             "Co-op over Live: texts, the lobby read, the join screen",
         )
-        .doc("docs/live/live-coop.md")
+        .doc("docs/live/coop/live-coop.md")
     }
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
         b.calls_guest_slice(crate::ui_kit::lifecycle::GUEST_CALLS);

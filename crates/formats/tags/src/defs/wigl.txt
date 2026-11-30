@@ -1,5 +1,5 @@
 # wigl: shared UI globals; one per map, named by wgtz +0.
-# Evidence: crates/formats/tags/src/ui.rs (SharedGlobals), docs/formats/ui.md (E engine read, V disc-checked).
+# Evidence: crates/formats/tags/src/ui.rs (SharedGlobals), docs/formats/tags/ui.md (E engine read, V disc-checked).
 group wigl 0x1c4 align 4
   0x0 unknown 0x44
   0x44 f32 covered_screen_opacity doc="Scales the opacity of the screen beneath an overlay."

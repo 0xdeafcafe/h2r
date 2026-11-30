@@ -1,5 +1,5 @@
 //! What the guest read, by path: the report's `wall.reads`
-//! (docs/runtime/sim.md §6). A small map keyed by the object's path, bumped
+//! (docs/live/sim-bench/sim.md §6). A small map keyed by the object's path, bumped
 //! on each read the VFS serves, so a run says which files its bytes came from
 //! and why a map read was copied rather than mapped.
 

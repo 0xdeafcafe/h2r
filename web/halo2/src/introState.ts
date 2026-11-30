@@ -1,4 +1,4 @@
-// The intro movie's rules (docs/runtime/web-intro.md):
+// The intro movie's rules (docs/apps/h2-web/web-intro.md):
 // what the TV shows while the game comes up, when the movie can be skipped
 // and when the game's picture takes the glass. Pure, so
 // test/introState.test.ts covers it without a browser; Home.tsx feeds it

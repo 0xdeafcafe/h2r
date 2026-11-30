@@ -1,4 +1,4 @@
-//! The Graphics page's settings (docs/graphics/graphics-options.md, "The
+//! The Graphics page's settings (docs/rewrites/native-render/post/graphics-options.md, "The
 //! rows" and "The preset"): the Defs of the seven rows, the preset kept
 //! equal to what the rows below it make, and the names the renderer's
 //! options are read from (`render_glue::render_options`).
@@ -121,7 +121,7 @@ pub static AMBIENT_OCCLUSION: Def = row!(
 );
 
 /// `H2_LIGHTING` also takes the relight review values
-/// (docs/graphics/relighting-review.md): launch values with no row, read
+/// (docs/rewrites/native-render/lighting/relighting-review.md): launch values with no row, read
 /// by `native_render::lighting`; here they leave the row at Retail.
 fn lighting_env(text: &str) -> Result<Value, String> {
     let t = text.trim();
@@ -156,7 +156,7 @@ pub static DEFS: [&Def; 7] = [
 ];
 
 /// The Graphics page's file: its rows in order, each with the values whose
-/// stage is built (docs/graphics/graphics-options.md, "Menu, schema and
+/// stage is built (docs/rewrites/native-render/post/graphics-options.md, "Menu, schema and
 /// variables").
 const PAGE_FILE: &str = include_str!("../../../../content/ui/settings/graphics.yaml");
 
@@ -285,7 +285,7 @@ pub fn choice_name(def: &Def, value: i64) -> Option<&'static str> {
 
 /// The name of `value`, or of the row's default when `value` is none of
 /// its values: a value the game does not know runs as the default
-/// (docs/graphics/graphics-options.md, "Known values").
+/// (docs/rewrites/native-render/post/graphics-options.md, "Known values").
 pub fn name_or_default(def: &Def, value: i64) -> &'static str {
     choice_name(def, value)
         .or_else(|| def.default.as_int().and_then(|d| choice_name(def, d)))
@@ -437,7 +437,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("settings.toml");
-        std::fs::write(&path, "[graphics]\nreflections = \"mirror\"\nshadows = 1\n").unwrap();
+        std::fs::write(&path, "[graphics]\nreflections = \"mirror\"\nshadows = \"high\"\n").unwrap();
         let (s, problems) = Store::load(&crate::setting_defs::defs(), Some(&path), &|_| None, &[]);
         assert_eq!(get(&s, &REFLECTIONS), 0);
         assert_eq!(get(&s, &SHADOWS), 1, "a known value stays");

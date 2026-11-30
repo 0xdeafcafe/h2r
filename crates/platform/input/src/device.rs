@@ -33,7 +33,7 @@
 //! * A [`PadGate`] ([`InputManager::set_gate`]) sees every pad's host state
 //!   after the backends report it and before the ports convert it, and may
 //!   change it: the debug menu reads its touchpad gestures there and hands
-//!   the game neutral pads while it is open (docs/runtime/debug-menu.md).
+//!   the game neutral pads while it is open (docs/extensions/debug-menu/debug-menu.md).
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -539,7 +539,7 @@ impl InputManager {
     }
 
     /// What a machine snapshot keeps of the device on `port`
-    /// (docs/runtime/snapshots.md): its published state, whose packet
+    /// (docs/runtime/snapshot/snapshots.md): its published state, whose packet
     /// number the guest compares, and its polling parameters. `None` when
     /// the port is empty.
     pub fn port_snapshot(&self, port: PortIndex) -> Option<PortSnapshot> {

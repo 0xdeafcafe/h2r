@@ -1,4 +1,4 @@
-//! The sculpt brush in the viewport (docs/editor/modeling.md,
+//! The sculpt brush in the viewport (docs/tools/mesh-edit/modeling.md,
 //! "Sculpting"). While Modeling's brush is on and a structure cluster is
 //! in edit mode, the cursor's hit on the edit mesh carries the brush ring
 //! and its falloff rings; a left drag collects the stroke's path (a point

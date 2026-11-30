@@ -3,7 +3,7 @@
 //! return address. Seeded child answers exercise callback clobbers and
 //! changes to the live set before the next bitmap read.
 //! The lifted original, the image and the register conversion are
-//! `lifted`'s (docs/engine/shadow-exec.md).
+//! `lifted`'s (docs/runtime/lifted/shadow-exec.md).
 #![cfg(feature = "differential")]
 
 use guest_layout::points;
@@ -436,7 +436,7 @@ const PASS_REMOVE_CONSTRAINT: u32 = 0x0030_ca30;
 const PASS_DESTROY: u32 = 0x0060_0f40;
 const PASS_LISTENER: u32 = 0x0060_0f44;
 
-/// The world passes (docs/engine/havok-collide.md, "The world passes"):
+/// The world passes (docs/rewrites/sim-havok/havok-collide.md, "The world passes"):
 /// the pending merges with equal and different islands and a count of -1
 /// to 3; both removal lists with objects in and out of islands and
 /// reference counts that reach zero or not; both listener arrays with
@@ -1241,7 +1241,7 @@ fn first_person_filter_body() {
 }
 
 
-// ---- the memory system's four entries (docs/engine/havok-step.md, "Allocator") ----
+// ---- the memory system's four entries (docs/rewrites/sim-havok/havok-step.md, "Allocator") ----
 //
 // The heap is built the way `0x00146a20` builds it: a directory pool, the
 // class pool made by the lifted constructor `0x0022c3e0`, a borrowed

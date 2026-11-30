@@ -1,5 +1,5 @@
-//! A collision BSP decoded from guest memory (docs/formats/collision.md,
-//! "BSP element"; the queries are docs/engine/collision-queries.md).
+//! A collision BSP decoded from guest memory (docs/formats/tags/collision.md,
+//! "BSP element"; the queries are docs/rewrites/sim-collision/collision-queries.md).
 //!
 //! The engine names a BSP by a pointer to its eight tag blocks, each a
 //! `{count, pointer}` pair: nodes, planes, leaves, references, 2D nodes,

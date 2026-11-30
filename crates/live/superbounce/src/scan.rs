@@ -1,5 +1,5 @@
 //! What [`crate::scan`] shares between its two searches
-//! (docs/game/superbounce.md, "Spots in the geometry"): polygons with
+//! (docs/live/superbounce/superbounce.md, "Spots in the geometry"): polygons with
 //! their bounds, the grid that buckets them, and the cap on the output.
 //! The bounce search is in `bounce.rs`, the forced-crouch search in
 //! `crouch.rs`.

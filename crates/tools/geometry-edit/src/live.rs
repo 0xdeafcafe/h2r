@@ -1,10 +1,10 @@
 //! The collision a geometry edit swaps into a running game
-//! (docs/editor/modeling.md, "In a running game"; docs/editor/live-mirror.md,
+//! (docs/tools/mesh-edit/modeling.md, "In a running game"; docs/apps/live-mirror/live-mirror.md,
 //! "How an edit applies").
 //!
 //! A [`LiveCollision`] is one BSP's blocks as the save compiles them and as
 //! the file holds them, for `edit.collision.stage` and
-//! `edit.collision.commit` (docs/runtime/agent-api-edit.md, "Collision
+//! `edit.collision.commit` (docs/extensions/agent/agent-api-edit.md, "Collision
 //! edits"):
 //!
 //! - a sculpted structure's level collision ([`LiveCollision::structure`],

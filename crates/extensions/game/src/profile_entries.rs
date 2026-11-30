@@ -1,4 +1,4 @@
-//! `profile.entries` (docs/runtime/agent-api-render.md, "Entry counts"): how
+//! `profile.entries` (docs/extensions/agent/agent-api-render.md, "Entry counts"): how
 //! often each lifted function entry in a set is entered, over the wire.
 //! `runtime::entry_count` does the counting; this parses the set, expands
 //! ranges to the lifted entries in them, and lists every one, hit or not.
@@ -70,7 +70,7 @@ pub fn handle(rt: &Runtime, v: Value) -> Result<Value, RpcError> {
     if addrs.len() > MAX_ADDRS {
         return Err(invalid(format!("the set holds {} addresses; at most {MAX_ADDRS}", addrs.len())));
     }
-    rt.watch_entries(&addrs);
+    rt.watch_entries(&addrs).map_err(invalid)?;
     Ok(answer(rt, &addrs, p.reset))
 }
 

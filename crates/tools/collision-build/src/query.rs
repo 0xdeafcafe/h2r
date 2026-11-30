@@ -1,6 +1,6 @@
 //! The engine's walks over a Halo 2 collision BSP: the vector test with
 //! its surface lookup, point location and the 2D point walk
-//! (docs/formats/collision.md, "What the engine does with a BSP"). The
+//! (docs/formats/tags/collision.md, "What the engine does with a BSP"). The
 //! compiler is accepted against these.
 //!
 //! The same model is `h1convert::surface_query`, which also reads Halo 1's

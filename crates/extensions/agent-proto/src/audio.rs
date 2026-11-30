@@ -1,5 +1,5 @@
 //! `audio.meter`: the level of the host mixer's output bus
-//! (docs/runtime/agent-api.md, "audio.meter"; docs/audio/audio.md,
+//! (docs/extensions/agent/agent-api.md, "audio.meter"; docs/platform/audio/audio.md,
 //! "Metering the mixer"). Wire types only; the game registers the method
 //! (`game::mixer_meter`).
 

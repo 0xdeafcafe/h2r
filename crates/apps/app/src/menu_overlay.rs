@@ -1,4 +1,4 @@
-//! The debug menu over the game (docs/runtime/debug-menu.md "Layout"):
+//! The debug menu over the game (docs/extensions/debug-menu/debug-menu.md "Layout"):
 //! the lines `debug_menu::layout` makes, in the watermark's font and
 //! drawing path (CPU rasterised into one texture when the text changes,
 //! one alpha blended quad), on a dark panel in the top left of the game

@@ -1,4 +1,4 @@
-//! The one registry of our string-id families (docs/game/ui-screens.md
+//! The one registry of our string-id families (docs/extensions/game/ui-screens.md
 //! "Ids"). A screen asks for its ids by name ([`family`]); the registry is
 //! checked at compile time so no two families share an id, and no family
 //! whose lookup compares fewer than 32 bits (`mask`) claims another's.

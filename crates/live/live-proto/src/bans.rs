@@ -1,4 +1,4 @@
-//! Account bans (docs/live/live-admin.md "Bans"): an admin bars an account
+//! Account bans (docs/live/live-server/admin/live-admin.md "Bans"): an admin bars an account
 //! from writing to the service, for a while or until lifted. Both events
 //! are server-signed, on the banned account's [`stream`]; admins, the
 //! operator and the banned player read them, nobody else.

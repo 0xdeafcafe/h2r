@@ -1,6 +1,6 @@
 //! Sound audition: decode a `snd!` tag's permutations, play them through
 //! the host's audio output, show their waveform, and read their mouth
-//! curves. docs/editor/rich-editors.md, "Sounds and facial animation"
+//! curves. docs/apps/studio/rich-editors.md, "Sounds and facial animation"
 //! (slices A1 and A2).
 //!
 //! **What plays.** A sound's permutation is the concatenation of its
@@ -338,7 +338,7 @@ pub struct PlayState {
 }
 
 /// One `snd!` of the shown map and its header's class byte (`+2`, not
-/// named: docs/formats/sound.md), for `sound.measure`'s reference set.
+/// named: docs/formats/tags/sound.md), for `sound.measure`'s reference set.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SoundTag {
     pub id: TagId,

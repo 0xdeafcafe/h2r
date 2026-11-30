@@ -1,4 +1,4 @@
-//! On-screen touch controls (the iOS app's overlay, docs/runtime/ios.md):
+//! On-screen touch controls (the iOS app's overlay, docs/apps/h2host/ios.md):
 //! what a touch host reports, turned into the pad player one sees.
 //!
 //! The host (Swift) only tracks fingers and draws. Each update it reports a

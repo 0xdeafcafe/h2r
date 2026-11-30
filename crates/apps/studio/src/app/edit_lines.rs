@@ -1,5 +1,5 @@
-//! The open map's changes as edit lines (docs/editor/studio-redesign.md,
-//! "Editing a disc asset"; the format is docs/editor/tag-workspace.md,
+//! The open map's changes as edit lines (docs/apps/studio/studio-redesign.md,
+//! "Editing a disc asset"; the format is docs/tools/workspace/tag-workspace.md,
 //! "Edits are data"). The tag editor holds the bytes; this is the same
 //! change said by field path, as `tag.set` takes it. The window's field
 //! rows and `tag.set` both write bytes through `TagDoc`, so the lines come

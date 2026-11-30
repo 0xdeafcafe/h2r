@@ -1,5 +1,5 @@
 //! The frame body of `0x00031c80`, `render_dynamic_lights`
-//! (docs/graphics/native-light-gather.md, "The dynamic lights, step by
+//! (docs/rewrites/native-render/lighting/native-light-gather.md, "The dynamic lights, step by
 //! step", slice L2).
 //!
 //! [`plan`] reads and refuses before any write: the float state, the
@@ -212,7 +212,7 @@ pub struct Gathered {
 /// Step 16's call of `0x00031170`: its registers and stack words, as
 /// the body hands them (`0x00031f0e`..`0x00031f2b`). The scene's light
 /// is made from these and the light's item lists
-/// (docs/graphics/native-light-gather.md, slice L5).
+/// (docs/rewrites/native-render/lighting/native-light-gather.md, slice L5).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Passes {
     /// EAX: the `ligh` datum, the record's `+4`.

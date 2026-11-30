@@ -1,4 +1,4 @@
-//! Contract 9 of docs/live/dedicated-host-build.md.
+//! Contract 9 of docs/live/live-server/dedicated-host/dedicated-host-build.md.
 
 use serde::{Deserialize, Serialize};
 

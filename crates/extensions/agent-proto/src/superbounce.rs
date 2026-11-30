@@ -1,5 +1,5 @@
-//! `superbounce.*`: the superbounce game type's state (docs/runtime/agent-api.md,
-//! "superbounce"; docs/game/superbounce.md, "The superbounce game type"
+//! `superbounce.*`: the superbounce game type's state (docs/extensions/agent/agent-api.md,
+//! "superbounce"; docs/live/superbounce/superbounce.md, "The superbounce game type"
 //! and "Spots in the geometry").
 //! Wire types only. A game method: `session.methods` lists it where the game
 //! registered it (`game::agent_glue`).
@@ -119,7 +119,7 @@ pub struct Options {
 }
 
 /// `superbounce.state`'s `guide`: the approach guide on the seam the
-/// player is going for (docs/game/superbounce.md, "The approach guide").
+/// player is going for (docs/live/superbounce/superbounce.md, "The approach guide").
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Guide {
     /// The seam's landing point: the box's centre.
@@ -192,7 +192,7 @@ pub struct Guide {
 }
 
 /// `superbounce.state`'s `guide.takeoff`: the takeoff line
-/// (docs/game/superbounce.md, "The jump cue").
+/// (docs/live/superbounce/superbounce.md, "The jump cue").
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct TakeoffLine {
     /// The line's centre on the ground: the middle of the band of places
@@ -225,7 +225,7 @@ pub struct Targets {
     /// ones, nearest first; in the flight after a bounce, `second`'s.
     pub marked: Vec<[f64; 3]>,
     /// In the flight after a bounce, the seams it can reach, the best
-    /// first (two at most; docs/game/superbounce.md, "The second
+    /// first (two at most; docs/live/superbounce/superbounce.md, "The second
     /// bounce").
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub second: Vec<SecondBounce>,
@@ -290,11 +290,11 @@ pub struct State {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub velocity: Option<[f64; 3]>,
     /// The HUD's pieces this game: the Superbounce script's options, as
-    /// the variant set them (docs/game/superbounce.md, "The HUD's
+    /// the variant set them (docs/live/superbounce/superbounce.md, "The HUD's
     /// options").
     #[serde(default)]
     pub options: Options,
-    /// The seam targets (docs/game/superbounce.md, "Targets").
+    /// The seam targets (docs/live/superbounce/superbounce.md, "Targets").
     #[serde(default)]
     pub targets: Targets,
     /// The charge meter; absent while hidden (not primed, and not crouched
@@ -317,7 +317,7 @@ pub struct State {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub nav_target: Option<NavTarget>,
     /// Where to jump from for the chosen strip, while primed: the floor
-    /// mark's place (docs/game/superbounce.md, "Floor marks"); absent
+    /// mark's place (docs/live/superbounce/superbounce.md, "Floor marks"); absent
     /// when none is found.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub takeoff: Option<[f64; 3]>,
@@ -344,7 +344,7 @@ pub struct State {
     /// the scan is ready.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub standing_fits: Option<bool>,
-    /// The medals this game, every player's (docs/game/superbounce.md,
+    /// The medals this game, every player's (docs/live/superbounce/superbounce.md,
     /// "Medals").
     #[serde(default)]
     pub medals: Medals,
@@ -765,7 +765,7 @@ pub struct SpotRecord {
     #[serde(default = "slot")]
     pub shape: String,
     /// Bounce: the spot's line of the map's learned file, when it has one
-    /// (docs/game/bounce-search.md).
+    /// (docs/live/bots/training/bounce-search.md).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub learned: Option<crate::bot_bounce::SpotLearned>,
 }
@@ -793,7 +793,7 @@ pub struct Spots {
 // ---- superbounce.assist, superbounce.assist_test (the fall assist) ----
 //
 // The hold-X assist (crates/extensions/game/src/superbounce_assist.rs;
-// docs/game/superbounce.md, "Hold X: the fall assist").
+// docs/live/superbounce/superbounce.md, "Hold X: the fall assist").
 
 /// `superbounce.assist`: whether the fall assist is steering the player,
 /// and where to. A read; no params.
@@ -922,7 +922,7 @@ pub struct AssistTest {
 // ---- superbounce.verify (trials of the spots in the game) ----
 //
 // The verifier (crates/extensions/game/src/superbounce_verify.rs;
-// docs/game/superbounce.md, "Verifying spots").
+// docs/live/superbounce/superbounce.md, "Verifying spots").
 
 /// `superbounce.verify`: starts a batch of trials of the loaded map's spots,
 /// run in the game tick by tick on one seat. An act.
@@ -1285,7 +1285,7 @@ pub struct VerifyReport {
 // ---- superbounce.ghosts, superbounce.ghost_show (ghost runs) ----
 //
 // Recorded runs that bounced off a spot, shown on request
-// (crates/extensions/game/src/superbounce_ghost.rs; docs/game/superbounce.md,
+// (crates/extensions/game/src/superbounce_ghost.rs; docs/live/superbounce/superbounce.md,
 // "Ghost runs").
 
 /// `superbounce.ghosts`: the loaded map's ghost runs, the one the player

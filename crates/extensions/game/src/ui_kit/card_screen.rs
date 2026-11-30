@@ -1,4 +1,4 @@
-//! A card carousel as the game draws it (docs/game/ui-screens.md, "Cards
+//! A card carousel as the game draws it (docs/extensions/game/ui-screens.md, "Cards
 //! and the card row"): the class of every screen whose doc declares
 //! `cards:` with `layout: carousel`.
 //!

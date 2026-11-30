@@ -21,6 +21,6 @@ Halo 1 sandbox objects as Halo 2 tags: weapons, projectiles, equipment, bipeds a
 
 ## Docs
 
-- [halo1/objects.md](../../../docs/halo1/objects.md)
-- [halo1/rebuild.md](../../../docs/halo1/rebuild.md)
-- [halo1/README.md](../../../docs/halo1/README.md)
+- [halo1/objects.md](../../../docs/tools/h1/objects/objects.md)
+- [halo1/rebuild.md](../../../docs/tools/h1/objects/rebuild.md)
+- [halo1/README.md](../../../docs/tools/h1/README.md)

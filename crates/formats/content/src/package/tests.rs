@@ -1,4 +1,4 @@
-//! PK1 (docs/editor/studio-redesign.md): golden ids on invented hashes,
+//! PK1 (docs/apps/studio/studio-redesign.md): golden ids on invented hashes,
 //! refusals by name, display fields outside the id, a stable order.
 use std::collections::BTreeMap;
 

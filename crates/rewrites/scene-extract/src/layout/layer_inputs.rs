@@ -1,6 +1,6 @@
 //! The material inputs a layer draw's items read alike
 //! ([`frame_scene::LayerInputs`]), read when the draw begins
-//! (docs/graphics/framescene.md, slice 4).
+//! (docs/rewrites/frame-scene/frame-scene.md, slice 4).
 //!
 //! Research points (Code, `h2 disasm`; the evaluator of record is the
 //! port `engine::render_loop::world_registers`):

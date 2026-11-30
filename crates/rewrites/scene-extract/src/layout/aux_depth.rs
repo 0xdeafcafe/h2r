@@ -2,7 +2,7 @@
 //! 0 for the current one at `0x0048568c`; one stack word, 0 for its own
 //! buffer), which the geometry draw's prologue `0x0004d640` calls on and
 //! its epilogue `0x0004d720` off for a render record with bit 11
-//! (docs/graphics/framescene.md, slice 3). **Code**, `h2 disasm`:
+//! (docs/rewrites/frame-scene/frame-scene.md, slice 3). **Code**, `h2 disasm`:
 //!
 //! - **The clip range.** The device's program clip range (`+0x1c10`,
 //!   `+0x1c14`) becomes `[near · k, far]`, `near` and `far` the game's

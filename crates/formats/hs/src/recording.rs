@@ -1,7 +1,7 @@
 //! Recorded animations: the scenario's block of named unit control streams
 //! (`recorded_animation`, scenario `+0x110`), the walker that frames a
 //! stream into events, and a typed read of what each event and each field
-//! of the initial state holds (docs/editor/rich-editors.md, "Recordings").
+//! of the initial state holds (docs/apps/studio/rich-editors.md, "Recordings").
 //!
 //! The stream layout, its evidence and the handler tables are written up
 //! with the converter that rewrites Halo 1's streams

@@ -1,5 +1,5 @@
 //! Sparse keys for a decoded clip: the key reduction of the animation
-//! editor (docs/editor/studio-redesign.md, "The animation editor").
+//! editor (docs/apps/studio/studio-redesign.md, "The animation editor").
 //!
 //! A retail animation decodes to dense frames ([`crate::anim_sample`]).
 //! [`reduce`] turns those into the fewest keys per channel that

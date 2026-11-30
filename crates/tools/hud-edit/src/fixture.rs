@@ -104,7 +104,7 @@ fn bitmap_widget(
     b
 }
 
-/// The frag grenade widgets' state flags (retail, V; docs/halo1/hud.md).
+/// The frag grenade widgets' state flags (retail, V; docs/extensions/h1-runtime/hud.md).
 pub const FRAG_STATE: [u8; 20] = [0x04, 0, 0, 0, 0, 0, 0, 0, 0x2a, 0x06, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 /// Shown on word A `0x1000` (the retail shield meter's show word).
 pub const ALWAYS: [u8; 20] = [0x00, 0x10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];

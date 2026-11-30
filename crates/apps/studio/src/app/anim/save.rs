@@ -1,5 +1,5 @@
 //! Save an animation document as source for the package animation builder.
-//! See docs/editor/studio-redesign.md, "The animation editor".
+//! See docs/apps/studio/studio-redesign.md, "The animation editor".
 
 use std::fs;
 use std::io::ErrorKind;

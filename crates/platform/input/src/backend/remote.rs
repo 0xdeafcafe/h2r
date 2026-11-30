@@ -1,6 +1,6 @@
 //! A pad driven from outside the game: the agent API's `input.pad`
-//! (docs/runtime/agent-api.md, "Input"), for a console nobody is holding a
-//! pad at (docs/runtime/xbox.md, "Remote control") and for `h2 serve`.
+//! (docs/extensions/agent/agent-api.md, "Input"), for a console nobody is holding a
+//! pad at (docs/apps/uwp-host/xbox.md, "Remote control") and for `h2 serve`.
 //!
 //! [`Remote`] is a queue of timed steps for one controller port. The
 //! agent's input tap (`crates/extensions/agent`, at `xapi`'s `XInputGetState`) merges

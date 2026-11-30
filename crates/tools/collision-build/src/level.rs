@@ -1,9 +1,9 @@
 //! A structure BSP's level collision with a solid added
-//! (docs/editor/modeling.md, slice 11; docs/editor/modeling-targets.md,
+//! (docs/tools/mesh-edit/modeling.md, slice 11; docs/tools/mesh-edit/modeling-targets.md,
 //! "Structure collision", step 2), as plain data: no map is read or
 //! written here. `geometry_edit::level_collision` reads a [`Level`] out of
 //! a map and writes an [`Added`] back; the live path stages
-//! [`Added::stage`] (docs/editor/realtime-edits.md, "Collision").
+//! [`Added::stage`] (docs/apps/studio/realtime-edits.md, "Collision").
 //!
 //! What changes when a solid is added:
 //!

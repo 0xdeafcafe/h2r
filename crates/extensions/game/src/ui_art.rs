@@ -1,5 +1,5 @@
 //! The art our screens add to retail bitmaps: which ids, in which order
-//! (docs/game/adding-ui.md, "Art for a new screen").
+//! (docs/extensions/game/adding-ui.md, "Art for a new screen").
 //!
 //! The UI package (`content/ui/package.toml`) lists each bitmap's PNGs as
 //! one `bitmap-images` item, `inputs = ["art/<id>.png", ...]`. The package

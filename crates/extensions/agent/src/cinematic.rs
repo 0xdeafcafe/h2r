@@ -1,6 +1,6 @@
 //! `cinematic.*`: the loaded map's cutscenes listed, played and stopped,
-//! and a camera point moved (docs/runtime/agent-api-input.md,
-//! "`cinematic`: play a cutscene"; docs/editor/cinematics.md).
+//! and a camera point moved (docs/extensions/agent/agent-api-input.md,
+//! "`cinematic`: play a cutscene"; docs/apps/studio/cinematics.md).
 //!
 //! A cutscene is a script (`hs::cinematic`): `cinematic.list` decompiles
 //! the scripts the VM holds and names the ones whose own source takes the

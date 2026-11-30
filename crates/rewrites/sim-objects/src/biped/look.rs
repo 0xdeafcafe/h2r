@@ -1,4 +1,4 @@
-//! The biped's look update `de190` (docs/engine/sim-world-design.md, slice
+//! The biped's look update `de190` (docs/rewrites/sim-world/sim-world-design.md, slice
 //! K3), called by the update for every biped.
 //!
 //! With a target (the unit's controlling player, body `+13c`) and `10f820`

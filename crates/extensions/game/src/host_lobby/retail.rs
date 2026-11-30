@@ -1,5 +1,5 @@
 //! The System Link Create row and Live Custom Game row, followed by the
-//! lobby setters. See docs/live/dedicated-host.md, "Playerless lobby".
+//! lobby setters. See docs/live/live-server/dedicated-host/dedicated-host.md, "Playerless lobby".
 
 use super::{Command, Config, Variant, unavailable};
 use crate::variant_ext::SESSION_NETWORK_CLASS;

@@ -1,4 +1,4 @@
-//! Point to leaf, `0x0014a280` (docs/engine/collision-queries.md, entry A).
+//! Point to leaf, `0x0014a280` (docs/rewrites/sim-collision/collision-queries.md, entry A).
 use super::{BAD_CHILD, BAD_PLANE, Bsp, LEAF, MAX_DEPTH, NONE, block, non_negative};
 use crate::Bail;
 use sim_core::det::Fp;

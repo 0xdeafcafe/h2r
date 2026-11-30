@@ -1,4 +1,4 @@
-// The server screen's endpoints for the mock (docs/live/live-admin.md §5):
+// The server screen's endpoints for the mock (docs/live/live-server/admin/live-admin.md §5):
 // GET /v1/server, GET /v1/admin/status, and admin invites (GET/POST
 // /v1/invites, POST /v1/invites/{jti}/revoke). Invite codes are short:
 // generated ones 25 characters in five groups, or the admin's own (sent as
@@ -223,7 +223,7 @@ export class Admin {
   }
 }
 
-/** The usage endpoints (docs/live/live-api.md "Usage") on the deck's fixed
+/** The usage endpoints (docs/live/live-server/api/live-api.md "Usage") on the deck's fixed
  *  sample, ending today: plausible numbers to lay the screen out against,
  *  not this mock's own traffic. */
 export function usageReply(path: string, q: URLSearchParams, today = new Date().toISOString().slice(0, 10)): Reply {

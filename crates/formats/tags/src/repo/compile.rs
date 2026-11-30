@@ -1,4 +1,4 @@
-//! Extraction on compile (docs/engine/asset-store.md, "Extraction on
+//! Extraction on compile (docs/tools/workspace/asset-store.md, "Extraction on
 //! compile"): bring a store up to date with the disc and this build, the
 //! one call `h2 build`, the pre-boot step of `h2 play`/`run`/`serve` and
 //! Studio's workspace all make.

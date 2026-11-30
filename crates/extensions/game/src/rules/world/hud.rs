@@ -1,5 +1,5 @@
-//! A script's HUD on the HUD kit (docs/game/rules-world-api.md, "HUD";
-//! docs/game/game-types-without-carriers.md, "The display"): the show
+//! A script's HUD on the HUD kit (docs/formats/rules/rules-world-api.md, "HUD";
+//! docs/formats/rules/game-types-without-carriers.md, "The display"): the show
 //! state the VM keeps (`rules::vm::RulesExt::show`) feeds the objective
 //! HUDs (`hud_kit_core::views::objective`: `ctf`, `assault`, `oddball`,
 //! `koth`, `territories`, `siege`) for each local user.
@@ -17,7 +17,7 @@
 //!
 //! A waypoint marks an object: the navpoint is over it and its text is the
 //! distance from the user's unit, in metres (a world unit is 3.048 metres,
-//! 10 feet: docs/game/film-format.md, "Tag 3 presentation records"). The place is a zone's
+//! 10 feet: docs/live/film/film-format.md, "Tag 3 presentation records"). The place is a zone's
 //! middle (a labelled flag's area), else the unit of the player carrying the
 //! objective (a carried flag, bomb or ball), else the object's own origin
 //! (a dropped one): [`place`].
@@ -67,7 +67,7 @@ const SLOT_WORDS: [(&str, &str); 6] = [
 ];
 
 /// Metres in a world unit: 304.8 cm, 10 feet
-/// (docs/game/film-format.md, "Tag 3 presentation records"; the guest's
+/// (docs/live/film/film-format.md, "Tag 3 presentation records"; the guest's
 /// world unit; `superbounce_mode::METRES_PER_UNIT` is the same).
 const METRES_PER_UNIT: f32 = 3.048;
 

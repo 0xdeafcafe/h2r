@@ -1,4 +1,4 @@
-//! The Forge screens in the game (docs/game/forge-firefight-ui.md "The
+//! The Forge screens in the game (docs/extensions/forge/forge-firefight-ui.md "The
 //! screens"): the object menu, Properties, Tools, Tool settings, the Link
 //! dialog, the questions, the Forge menu and Controls, each a list class
 //! of ours on a retail screen tag ([`sheet::Look`]), drawn by the game's
@@ -640,7 +640,7 @@ fn manifest() -> Manifest {
         "forge-screens",
         "Forge screens in the game",
     )
-    .doc("docs/game/forge-firefight-ui.md")
+    .doc("docs/extensions/forge/forge-firefight-ui.md")
 }
 
 impl Feature for Driver {

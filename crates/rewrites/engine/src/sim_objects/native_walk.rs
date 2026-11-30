@@ -1,4 +1,4 @@
-//! The walks in Rust (docs/engine/object-update.md, "The walks in Rust"):
+//! The walks in Rust (docs/rewrites/sim-objects/object-update.md, "The walks in Rust"):
 //! pre-physics `b6f10`, post-physics `b7060` and finalize `b7150`, the
 //! per-object updates `bc470` and `bc820` with the node matrices `bd090`,
 //! the four type dispatchers, the wake leaves, the early-mover wake

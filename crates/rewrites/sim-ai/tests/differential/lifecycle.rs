@@ -1,4 +1,4 @@
-//! Differential cases for `lifecycle`: the AI's map slots (docs/engine/world-teardown.md, lane L4).
+//! Differential cases for `lifecycle`: the AI's map slots (docs/rewrites/engine/world-teardown.md, lane L4).
 //! Each compares the whole store and, through `Valid`, every array's valid byte.
 
 use sim_ai::case::{Case, Cmp, Fixture};

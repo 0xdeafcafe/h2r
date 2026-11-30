@@ -1,4 +1,4 @@
-// Damage on the 2D map and 3D tags (docs/live/viewer-effects.md, "Damage").
+// Damage on the 2D map and 3D tags (docs/live/web/viewer-effects.md, "Damage").
 // The damage report identifies a hit. The observed vitality change sizes it.
 
 import type { SampledHit, SampledPlayer, SampledVehicle } from "../state/frames";

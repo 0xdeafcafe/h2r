@@ -1,4 +1,4 @@
-//! Package document and item authoring controls (docs/editor/studio-flow.md).
+//! Package document and item authoring controls (docs/apps/studio/studio-flow.md).
 
 use dear_imgui_rs::{Ui, WindowKey};
 use serde_json::{Value, json};

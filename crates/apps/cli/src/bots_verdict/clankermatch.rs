@@ -1,5 +1,5 @@
 //! The verdict of a Clankermatch run (`h2 bots test --clankermatch`,
-//! docs/game/bots.md §8 and §13, "Clankermatch"): the Xbox Live menu's
+//! docs/live/bots/bots.md §8 and §13, "Clankermatch"): the Xbox Live menu's
 //! Clankermatch row, a clanker playlist, the HLE's empty search, the lobby
 //! this console hosts filled by phantoms (so it reaches the
 //! playlist's fewest players and starts), the game record, and the bots
@@ -448,7 +448,7 @@ pub fn verdict(l: &Log, plan: CmPlan) -> Verdict {
     });
 
     // 7. No bot in the party: every bot is a phantom, so none signs in
-    // on a controller port (docs/game/bots.md §8.4).
+    // on a controller port (docs/live/bots/bots.md §8.4).
     {
         let signed: Vec<String> = l
             .texts

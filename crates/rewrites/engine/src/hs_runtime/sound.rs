@@ -1,6 +1,6 @@
 //! The sound builtins' calls into the sound system (`0x189a50`, `0x189b20`,
 //! `0x189cd0`, `0x18a1c0`..`0x18a530`, `0x18d1c0`, `0x221a20`, `0x225ef0`;
-//! docs/engine/hs_vm.md, "Builtins in Rust"; the bodies are
+//! docs/formats/hs/hs_vm.md, "Builtins in Rust"; the bodies are
 //! `sim_script::natives::sound`).
 //!
 //! Each makes guest calls (the line table's stamp `0x189ee0`, the start

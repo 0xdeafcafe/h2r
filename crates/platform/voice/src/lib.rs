@@ -1,5 +1,5 @@
 //! The communicator under the title's own voice engine
-//! (docs/live/live-voice.md, 3.1 and 3.3).
+//! (docs/platform/voice/live-voice.md, 3.1 and 3.3).
 //!
 //! On an Xbox a headset is two USB media objects (XMOs) per port that XPP
 //! makes through XVoiceCreateMediaObjectEx (`0x411143`): a microphone

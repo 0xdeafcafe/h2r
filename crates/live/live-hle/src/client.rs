@@ -35,7 +35,7 @@ pub struct ServerOptions {
     pub publisher: Option<HostPublisher>,
     pub request_timeout: Duration,
     pub heartbeat_interval: Duration,
-    /// Custom maps (docs/game/maps.md §5): sessions on a map that cannot be had
+    /// Custom maps (docs/formats/content/maps.md §5): sessions on a map that cannot be had
     /// are left out of searches, and finding one by id (a join) downloads
     /// its missing layers first. None: sessions are taken as they come.
     pub maps: Option<Arc<crate::maps::MapGate>>,
@@ -49,7 +49,7 @@ pub struct ServerOptions {
     pub connection_grace: Duration,
     /// This console's build (its git short hash, [`live_proto::valid_build`])
     /// and what it can do ([`live_proto::capability`]), sent with every
-    /// presence set (docs/game/game-options.md section 3, "Older builds").
+    /// presence set (docs/extensions/game/game-options.md section 3, "Older builds").
     /// A build that isn't valid is left out, as are bad capabilities.
     pub build: Option<String>,
     pub capabilities: Vec<String>,
@@ -122,15 +122,15 @@ pub(crate) enum Reply {
     /// A mute list, oldest first.
     Mutes(Vec<u64>),
     Ranks(Vec<live_proto::rank::LeaderboardRow>),
-    /// A bot roster for the host's session (docs/game/bots.md §9.1), not
+    /// A bot roster for the host's session (docs/live/bots/bots.md §9.1), not
     /// yet checked.
     Roster(live_proto::bots::Roster),
     BotCard(live_proto::bots::PlayerCard),
     /// Everyone's presence, as `GET /v1/presence` shows this console.
     Presence(Vec<live_proto::Presence>),
-    /// A page of the mod repository (docs/game/maps.md §5, "Mod downloads").
+    /// A page of the mod repository (docs/formats/content/maps.md §5, "Mod downloads").
     Mods(crate::mods::ModPage),
-    /// The served hopper file's clanker hoppers (docs/game/bots.md §8).
+    /// The served hopper file's clanker hoppers (docs/live/bots/bots.md §8).
     ClankerHoppers(live_proto::hopper::clankers::ClankerHoppers),
     /// A rules IR blob as the server sent it, or why there is none
     /// (`NotFound` kept apart from the other refusals).
@@ -340,7 +340,7 @@ enum Work {
         xuids: Vec<u64>,
         game_session: Option<String>,
     },
-    /// `POST /games/bots` (docs/game/bots.md §9.1), as the host of the
+    /// `POST /games/bots` (docs/live/bots/bots.md §9.1), as the host of the
     /// request's session.
     Bots(live_proto::bots::RosterRequest),
     BotCard(Xuid),
@@ -351,14 +351,14 @@ enum Work {
     Mods { limit: u32, cursor: Option<String> },
     /// The API base and map gate, for a mod download.
     ContentApi,
-    /// `GET /v1/hoppers/clankers` (docs/game/bots.md §8), as the first
+    /// `GET /v1/hoppers/clankers` (docs/live/bots/bots.md §8), as the first
     /// account signed in on this console.
     ClankerHoppers,
     /// `GET /v1/rules/{hash}/ir`, as the first account signed in.
     RulesIr(String),
     /// `GET /v1/variants?author=<xuid>`, the first signed-in account's.
     GameVariants,
-    /// The co-op relay of a session (docs/live/live-api.md, "Co-op relay"):
+    /// The co-op relay of a session (docs/live/live-server/api/live-api.md, "Co-op relay"):
     /// the WebSocket URL and a `sessions.relay` token for its upgrade,
     /// both made locally; nothing is sent to the server.
     CoopRelay(String),
@@ -380,8 +380,8 @@ pub(crate) struct Service {
     sender: SyncSender<Command>,
     metrics: Arc<Metrics>,
     /// The sessions the worker read most recently: what their hosts advertised
-    /// (the skulls, docs/game/skulls.md "In multiplayer"; a co-op
-    /// campaign, docs/live/live-coop.md) and who is in it.
+    /// (the skulls, docs/extensions/game/skulls.md "In multiplayer"; a co-op
+    /// campaign, docs/live/coop/live-coop.md) and who is in it.
     pub seen: Seen,
 }
 pub(crate) type Seen = Arc<Mutex<SessionCache>>;
@@ -527,7 +527,7 @@ impl Service {
         Ok(result)
     }
     /// Asks the server for a bot roster for the host's session
-    /// (`POST /games/bots`, docs/game/bots.md §9.1); `then` gets the
+    /// (`POST /games/bots`, docs/live/bots/bots.md §9.1); `then` gets the
     /// answer on the worker.
     pub fn bots(
         &self,
@@ -563,7 +563,7 @@ impl Service {
     pub fn social(&self, s: &Session, user: u64, request: SocialRequest) -> Result<Pending, u32> {
         self.submit(s, Work::Social { user, request })
     }
-    /// Reports `target` for `user` (docs/live/live-api.md "Player reports").
+    /// Reports `target` for `user` (docs/live/live-server/api/live-api.md "Player reports").
     pub fn report(
         &self,
         s: &Session,
@@ -583,13 +583,13 @@ impl Service {
         };
         self.submit(s, Work::Report { user, request })
     }
-    /// An arbitration call (docs/live/live-matchmaking.md §8.4), posted
+    /// An arbitration call (docs/live/live-hle/live-matchmaking.md §8.4), posted
     /// for every account signed in on this console: `path` under
     /// `/arbitration/`.
     pub fn arbitrate(&self, s: &Session, path: String, body: String) -> Result<Pending, u32> {
         self.submit(s, Work::Arbitration { path, body })
     }
-    /// `user`'s mute list (docs/live/live-voice.md §3.6).
+    /// `user`'s mute list (docs/platform/voice/live-voice.md §3.6).
     pub fn mute_list(&self, s: &Session, user: u64) -> Result<Pending, u32> {
         self.submit(s, Work::MuteList { user })
     }
@@ -598,7 +598,7 @@ impl Service {
         self.submit(s, Work::Mute { user, target, mute })
     }
     /// The standings the game's stats read asks for: every player on every
-    /// leaderboard (docs/live/live-matchmaking.md §8.3). `game_session`,
+    /// leaderboard (docs/live/live-hle/live-matchmaking.md §8.3). `game_session`,
     /// the Live session this console is in (hex), lets made-up bots answer
     /// with the level their roster showed (§8.4).
     pub fn ranks(
@@ -741,7 +741,7 @@ enum Error {
     TooLarge,
     Team(live_proto::team::TeamError),
     /// The server refused the account: it is banned
-    /// (docs/live/live-admin.md "Bans").
+    /// (docs/live/live-server/admin/live-admin.md "Bans").
     Banned,
     /// 409 "nonce already used": the server already has this signed event.
     Replayed,
@@ -1594,7 +1594,7 @@ impl Worker {
             seen.remember(s);
         }
     }
-    /// Whether a session's map can be had (docs/game/maps.md §5): checked for a
+    /// Whether a session's map can be had (docs/formats/content/maps.md §5): checked for a
     /// search result, made ready (downloaded) for a join. A refusal is
     /// printed with its reason and the session is dropped.
     fn map_ready(&self, s: &live_proto::session::Session, join: bool) -> bool {
@@ -2304,7 +2304,7 @@ impl Worker {
                     };
                     if let Err(e) = sent {
                         // The title ends a matchmaking lobby whose
-                        // registration failed (docs/live/live-matchmaking.md
+                        // registration failed (docs/live/live-hle/live-matchmaking.md
                         // "Arbitration (built)"), so say which call and why.
                         eprintln!(
                             "live: arbitration {path} for {} failed: {}",

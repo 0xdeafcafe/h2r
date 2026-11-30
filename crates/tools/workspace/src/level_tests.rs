@@ -1,4 +1,4 @@
-//! AS4 (docs/engine/asset-store.md, "Build slices"): level images on an
+//! AS4 (docs/tools/workspace/asset-store.md, "Build slices"): level images on an
 //! invented map kept in an invented store. No disc bytes.
 use std::collections::BTreeSet;
 use std::io::Read;

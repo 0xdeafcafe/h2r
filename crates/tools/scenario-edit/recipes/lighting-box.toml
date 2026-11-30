@@ -1,6 +1,6 @@
 # An enclosed room of the base with one spawn, a weapon and a piece of the
 # base's scenery in front of it as shadow casters. The light is the base's
-# own. docs/game/test-maps.md
+# own. docs/tools/scenario-edit/test-maps.md
 name = "lighting-box"
 title = "Lighting box"
 purpose = "An indoor spot with one spawn, a weapon on the floor and a piece of scenery ahead: lightmap and dynamic-object lighting under the base's own lights."

@@ -1,5 +1,5 @@
 //! `GuestLevels`: the table's [`Levels`] while sound tags and class state
-//! live in guest memory (docs/engine/sound-instances.md, "Levels").
+//! live in guest memory (docs/rewrites/sim-sound/sound-instances.md, "Levels").
 //!
 //! It reads what `0x1251e0` and its callees read, in their order, and
 //! hands the inputs to [`sim_sound::levels::level`]. It writes nothing and

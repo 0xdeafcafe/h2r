@@ -1,6 +1,6 @@
 //! The structure's portal graph and potentially visible set, decoded from
 //! its tag data into Rust-owned arrays once per structure
-//! (docs/graphics/native-visibility.md, "The graph"). Nothing here is read
+//! (docs/rewrites/native-render/world/native-visibility.md, "The graph"). Nothing here is read
 //! per frame: the flood and the object set work on these arrays.
 
 use super::read::required;
@@ -18,7 +18,7 @@ pub const MAX_PORTALS: usize = 512;
 /// 64-entry frame array (`0x00173520`).
 pub const MAX_PORTAL_VERTICES: usize = 64;
 
-/// Structure tag offsets (docs/formats/structure-bsp.md; the reads of
+/// Structure tag offsets (docs/formats/tags/structure-bsp.md; the reads of
 /// `0x00172840`, `0x00173520` and `0x0016de20`).
 pub mod layout {
     /// The structure's own collision BSP header; its plane block is at `+8`

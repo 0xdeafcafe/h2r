@@ -25,7 +25,7 @@ use std::{
 };
 
 /// Addresses in the retail Halo 2 XBE (title 4D530064, XDK 5849). See
-/// docs/runtime/xapi.md for how each one was identified.
+/// docs/platform/xapi/xapi.md for how each one was identified.
 pub mod addr {
     pub const XLAUNCH_NEW_IMAGE_A: u32 = 0x002d_07f2;
     pub const XMOUNT_UTILITY_DRIVE: u32 = 0x002d_5b77;
@@ -65,7 +65,7 @@ pub mod addr {
     pub const XDEVICE_TYPE_GAMEPAD: u32 = 0x0040_86f8;
     /// The communicator's microphone `XPP_DEVICE_TYPE`, as the engine's
     /// hot-plug poll passes it (`0x332bb0`) and XVoiceCreateMediaObjectEx
-    /// (`0x411143`) takes it (docs/live/live-voice.md, 3.3).
+    /// (`0x411143`) takes it (docs/platform/voice/live-voice.md, 3.3).
     pub const XDEVICE_TYPE_VOICE_MICROPHONE: u32 = 0x0040_88b0;
     /// The communicator's headphone `XPP_DEVICE_TYPE` (`0x332bbf`).
     pub const XDEVICE_TYPE_VOICE_HEADPHONE: u32 = 0x0040_88bc;
@@ -338,7 +338,7 @@ impl Registration {
 /// Install every override in [`OVERRIDES`], or nothing. Fails closed with
 /// [`RegisterError::Occupied`] if any address already has an override
 /// (including this crate's own, so registering twice is reported). The
-/// power-down pair is part of the same edit, as docs/runtime/xapi.md requires.
+/// power-down pair is part of the same edit, as docs/platform/xapi/xapi.md requires.
 pub fn register<S: Storage + Send + 'static>(
     dispatch: &mut Dispatch,
     xapi: &Arc<Mutex<Xapi<S>>>,

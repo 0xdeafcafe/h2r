@@ -1,6 +1,6 @@
 //! A player leaving the game: the player removal `0x152df0`, the unit's
 //! detach `0x14cad0` and the engine's notice `0x157de0`, over the players
-//! store (read from `h2 disasm`; docs/engine/notes/2026-11-23-round-start-and-player-quit.md,
+//! store (read from `h2 disasm`; docs/formats/rules/notes/2026-11-23-round-start-and-player-quit.md,
 //! "The player leaving"). `G` is the globals block `[0x4e8c20]`.
 //!
 //! | Entry | Port | What it does |

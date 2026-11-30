@@ -1,4 +1,4 @@
-//! The web build's window loop (docs/editor/web-editor.md, "How it
+//! The web build's window loop (docs/apps/studio-web/web-editor.md, "How it
 //! runs"): winit on the page's canvas, wgpu on WebGPU, Dear ImGui through
 //! the `imgui-sys-v1` provider, and the shell's frame. It follows
 //! `h2-editor`'s own loop (`src/main.rs`, `Win`) with the parts the browser

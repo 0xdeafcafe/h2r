@@ -1,7 +1,7 @@
 //! The solver kernel (`sim_havok::solver::Stream::solve`) against the
 //! register-level port of the island solver (`0x0031c940`, the oracle
 //! `engine::sim_physics::ORACLES`' `HAVOK_SOLVER`), bit for bit
-//! (docs/engine/sim-rewrite-havok.md section 9.3).
+//! (docs/rewrites/sim-havok/sim-rewrite-havok.md section 9.3).
 //!
 //! A seeded generator builds a typed `Stream`. The test encodes the same
 //! stream as the guest's schema, rows, accumulators and impulse array in

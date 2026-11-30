@@ -1,4 +1,4 @@
-//! Objects in motion (docs/game/rules-world-api.md, "Objects"): the `vec`
+//! Objects in motion (docs/formats/rules/rules-world-api.md, "Objects"): the `vec`
 //! front-end type, position reads, `teleport`, movers and `on arrive`, on
 //! the fake game. Every invented fixture; no game data.
 

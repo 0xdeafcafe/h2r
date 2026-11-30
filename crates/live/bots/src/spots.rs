@@ -1,5 +1,5 @@
 //! The superbounce and forced-crouch spots the bots know for a map
-//! (docs/game/bots.md, "Superbounce routes").
+//! (docs/live/bots/bots.md, "Superbounce routes").
 //!
 //! Three sources, measured first:
 //!
@@ -14,7 +14,7 @@
 //!   tried the spots in a game. A spot it proved is preferred, with the
 //!   offset that worked; one it failed is left out.
 //! - the map's learned file (`<map>.learned` beside them,
-//!   [`superbounce::learned`], docs/game/bounce-search.md): the knobs a
+//!   [`superbounce::learned`], docs/live/bots/training/bounce-search.md): the knobs a
 //!   training run's search found for each bounce site ([`Site::knobs`]).
 //!   A site it found dead is left out unless a game run proved it.
 //!
@@ -44,15 +44,15 @@ pub const MIN_SCORE: f32 = 0.3;
 /// A scanned bounce within this of a measured one is the same place.
 pub const SAME_SPOT: f32 = 1.0;
 /// The launch speed assumed for a measured spot (world units a second):
-/// the player's own launch from docs/game/superbounce.md ("The pair word",
+/// the player's own launch from docs/live/superbounce/superbounce.md ("The pair word",
 /// +12.3 to +12.45).
 pub const MEASURED_LAUNCH: f32 = 12.3;
 /// The touchdown speed the measured Ascension landing came in at (world
-/// units a second): docs/game/superbounce.md, "The forced crouch leaves state", the recipe, step 4.
+/// units a second): docs/live/superbounce/superbounce.md, "The forced crouch leaves state", the recipe, step 4.
 pub const MEASURED_NEED: f32 = 5.4;
 /// The fall onto a measured spot that has a takeoff (world units): the
 /// recipe's jump off the upper level (z -0.76) onto the patch (z -3.19),
-/// docs/game/superbounce.md, "The forced crouch leaves state". A standing
+/// docs/live/superbounce/superbounce.md, "The forced crouch leaves state". A standing
 /// jump falls 0 and lands at -3: never a bounce.
 pub const MEASURED_FALL: f32 = 2.43;
 /// The most a bounce site may need to fall onto it (world units) for a
@@ -82,7 +82,7 @@ pub struct Site {
     /// The verified drop height over the strip (world units).
     pub height: Option<f32>,
     /// What the map's learned file says of it
-    /// (docs/game/bounce-search.md): the knobs the route plays here
+    /// (docs/live/bots/training/bounce-search.md): the knobs the route plays here
     /// (none set: the route's own, `bounce_route::flown`), and its line's
     /// state, `None` with no line.
     pub knobs: Knobs,
@@ -105,11 +105,11 @@ pub struct Site {
 }
 
 /// A seam scoring this or more has at least two creases converging on
-/// its line (docs/game/superbounce.md, "Monster bounces"): a Monster's
+/// its line (docs/live/superbounce/superbounce.md, "Monster bounces"): a Monster's
 /// shape.
 pub const MONSTER_SCORE: f32 = 0.85;
 /// A launch over this (world units a second) is a Monster Bounce
-/// (docs/game/superbounce.md, "The rule"; the game's
+/// (docs/live/superbounce/superbounce.md, "The rule"; the game's
 /// `superbounce_chain::MONSTER_VZ`).
 pub const MONSTER_VZ: f32 = 16.0;
 
@@ -171,7 +171,7 @@ impl Site {
     }
 
     /// A V's arm approached from its own side instead of the mirror: the
-    /// training's control (docs/game/bounce-search.md, "Vs: the mirror
+    /// training's control (docs/live/bots/training/bounce-search.md, "Vs: the mirror
     /// and its control"). The approach side and the drift turn round, and
     /// the learned knobs go (they are the mirror's: the control's search
     /// keeps its own line). Any other site as it is.
@@ -228,7 +228,7 @@ impl Site {
     /// Whether a route or a show-off may bounce here: anything but a
     /// candidate (a single crease or a V), which only plays once a game run
     /// proved it. A learned line proves nothing (the training writes the
-    /// word, docs/game/bounce-search.md, "Rules and limits").
+    /// word, docs/live/bots/training/bounce-search.md, "Rules and limits").
     pub fn plays(&self) -> bool {
         !self.candidate || self.proven()
     }
@@ -281,7 +281,7 @@ impl Site {
         self.status == Status::Proven
     }
 
-    /// Whether it has a Monster's shape or launch (docs/game/superbounce.md,
+    /// Whether it has a Monster's shape or launch (docs/live/superbounce/superbounce.md,
     /// "Monster bounces"): lines converging on it (a seam scoring
     /// [`MONSTER_SCORE`] or more, a V, a busy point), or a launch over
     /// [`MONSTER_VZ`] (a verified best, or the scan's estimate).
@@ -729,7 +729,7 @@ pub fn write_learned(
     Ok((path, all))
 }
 
-/// A training run's round is over (docs/game/bounce-search.md,
+/// A training run's round is over (docs/live/bots/training/bounce-search.md,
 /// "Scheduling a batch"): `lines` replace the lines about their sites in
 /// `map`'s learned file, written (atomic) when there is a verified
 /// directory, and the [`generation`] is bumped so brains read their spots

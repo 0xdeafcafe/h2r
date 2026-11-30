@@ -1,4 +1,4 @@
-// The mute list (docs/live/live-api.md "Mute list"): the players an account
+// The mute list (docs/live/live-server/api/live-api.md "Mute list"): the players an account
 // muted, kept by the server so it follows the player between the game and
 // here. The game builds its voice mute matrix from it, and a mute holds both
 // ways. The list is read with the account's `read` token and changed with

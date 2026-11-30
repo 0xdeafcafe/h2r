@@ -1,4 +1,4 @@
-//! Pacing and speed-up (docs/runtime/sim.md §3).
+//! Pacing and speed-up (docs/live/sim-bench/sim.md §3).
 //!
 //! The kernel clock is logical: it advances by what guest code costs and
 //! jumps idle waits to their deadline, so an unpaced run goes as fast as the

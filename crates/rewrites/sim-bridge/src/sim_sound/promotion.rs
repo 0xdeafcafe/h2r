@@ -1,6 +1,6 @@
 //! `0x126ec0`: a sound's promotion rule and whether its cooldown refuses
 //! the start, over the promotion state in the gestalt
-//! (docs/engine/sound-instances.md, "The start layer").
+//! (docs/rewrites/sim-sound/sound-instances.md, "The start layer").
 //!
 //! | Data | Where |
 //! |---|---|
@@ -36,7 +36,7 @@ fn truncate(v: f32) -> u32 {
 
 /// A source's promotion: the tag to start in place of `tag`, or `None` when
 /// the source's rate limit refuses the start. Halo 1's sounds carry their
-/// rules in their own tags (`docs/halo1/sounds.md`, "Impulse promotion").
+/// rules in their own tags (`docs/tools/h1/assets/sounds.md`, "Impulse promotion").
 pub type SourcePromotion = fn(&mut dyn GuestMemory, u32) -> Result<Option<u32>, MemFault>;
 
 static SOURCE: std::sync::RwLock<Option<SourcePromotion>> = std::sync::RwLock::new(None);

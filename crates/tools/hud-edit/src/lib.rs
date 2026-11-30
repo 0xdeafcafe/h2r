@@ -1,4 +1,4 @@
-//! The HUD editor's logic, with no UI toolkit (docs/editor/hud-editor.md):
+//! The HUD editor's logic, with no UI toolkit (docs/tools/hud-edit/hud-editor.md):
 //!
 //! - [`layout`]: the `nhdt` widget bytes the engine reads, and the field
 //!   table the property panel is drawn from;

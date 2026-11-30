@@ -41,7 +41,7 @@ pub fn agent_endpoint() -> String {
 
 /// A file of this name in LocalState sets the game's environment before it
 /// starts: `KEY=VALUE` lines (`H2_LEVEL=03a_oldmombasa` to boot straight
-/// into a level, docs/runtime/level-boot.md), `#` comments. Only `H2_*`
+/// into a level, docs/apps/app/level-boot.md), `#` comments. Only `H2_*`
 /// names; a variable already set wins.
 pub const ENV_FILE: &str = "h2env";
 

@@ -1,6 +1,6 @@
 //! `d9b60`, `dc230`, `d9490`, `d82e0` and `db210`, the damage instance's
 //! callees, as typed entries over `sim_objects::damage::{scale, weight,
-//! report_build, apply, notice}` (docs/engine/lifted-to-rust-map.md, "Damage
+//! report_build, apply, notice}` (docs/rewrites/sim-bridge/lifted-to-rust-map.md, "Damage
 //! instance callees"). One live host, [`Rt`], serves the five kernels and is
 //! what `d7b80` runs them on directly.
 //!

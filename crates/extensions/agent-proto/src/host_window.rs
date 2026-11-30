@@ -1,4 +1,4 @@
-//! `host.window.resize` (docs/runtime/agent-api.md, "Resize the window"):
+//! `host.window.resize` (docs/extensions/agent/agent-api.md, "Resize the window"):
 //! set the game window's size, or take it in or out of fullscreen, over the
 //! agent API, so an aspect or field-of-view check can drive a live window
 //! through the shapes it covers.

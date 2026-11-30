@@ -2,7 +2,7 @@
 //! rows on Halo 2's own Settings, Controls, Button Layout screen.
 //!
 //! The design, addresses and what is still unverified are in
-//! docs/input/controller-layouts.md. In short: the profile's layout byte selects a
+//! docs/platform/input/controller-layouts.md. In short: the profile's layout byte selects a
 //! 16-slot action table at `0x190c34`; the game treats a byte it does not know
 //! as Default. This module (1) rewrites the table after the original runs for
 //! bytes 4 to 6, (2) grows the screen's list from four rows to seven and
@@ -52,7 +52,7 @@ use runtime::exec::OriginalHandler;
 use runtime::guest::Permissions;
 use runtime::{CpuAbi, ExecCtx, Guest, GuestFault, TransferAbi};
 
-// ---- guest addresses (hook points; see docs/input/controller-layouts.md) ----
+// ---- guest addresses (hook points; see docs/platform/input/controller-layouts.md) ----
 
 pub const GUEST_CALLS: &[u32] = &[
     video_screen::OPEN_SCREEN,
@@ -1671,7 +1671,7 @@ pub fn install(
                 });
                 // Custom Games, Forge and Firefight ask for their mode, which
                 // the custom lobby switches to once it is up
-                // (docs/game/party-lobby.md); any other row drops one asked
+                // (docs/extensions/game/party-lobby.md); any other row drops one asked
                 // for and not taken.
                 match kind.mode() {
                     Some(mode) => crate::lobby_tabs::request(mode),
@@ -1912,7 +1912,7 @@ pub fn install(
             })
             .map_err(|e| anyhow::anyhow!("skulls page: {e}"))?;
         // The multiplayer screen, an instance and class of its own, opened
-        // from the game variant editor (docs/game/skulls.md "In multiplayer").
+        // from the game variant editor (docs/extensions/game/skulls.md "In multiplayer").
         let mp = Arc::new(skulls_menu::SkullsScreen::multiplayer(Arc::clone(
             model.store(),
         )));
@@ -1983,7 +1983,7 @@ pub struct LayoutValueText;
 impl hooks::Feature for LayoutValueText {
     fn manifest(&self) -> hooks::Manifest {
         hooks::Manifest::new("layouts-value", "Added layouts' names on the Controls list")
-            .doc("docs/input/controller-layouts.md")
+            .doc("docs/platform/input/controller-layouts.md")
     }
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
         b.raw()
@@ -2025,7 +2025,7 @@ pub struct StringsFeature;
 
 impl hooks::Feature for StringsFeature {
     fn manifest(&self) -> hooks::Manifest {
-        hooks::Manifest::new("ui-strings", "Our menu strings").doc("docs/game/settings-menu.md")
+        hooks::Manifest::new("ui-strings", "Our menu strings").doc("docs/formats/settings/settings-menu.md")
     }
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
         b.locale().source("our strings", |id| {

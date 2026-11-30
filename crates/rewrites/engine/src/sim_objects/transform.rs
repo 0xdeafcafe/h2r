@@ -1,6 +1,6 @@
 //! The transform setters and getters of slice 4
-//! (docs/engine/sim-rewrite-objects.md section 12; contract in
-//! docs/engine/object-update.md, "Slice 4 bodies"): `b7430` sets an
+//! (docs/rewrites/sim-objects/sim-rewrite-objects.md section 12; contract in
+//! docs/rewrites/sim-objects/object-update.md, "Slice 4 bodies"): `b7430` sets an
 //! object's position and basis, `b7740` its velocities, `b9dd0` reads its
 //! world position, `b9fc0` its world basis and `ba1d0` its root
 //! ancestor's velocities.

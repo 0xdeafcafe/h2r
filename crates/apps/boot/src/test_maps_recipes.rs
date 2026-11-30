@@ -1,5 +1,5 @@
 //! The recipes behind `maps.test.*`: `game::test_maps::Recipes` over the
-//! scenario editor and the Firefight kit (docs/game/test-maps.md). `game` may
+//! scenario editor and the Firefight kit (docs/tools/scenario-edit/test-maps.md). `game` may
 //! not use `tools`, so the composition root supplies this.
 
 use std::path::{Path, PathBuf};
@@ -29,7 +29,7 @@ fn recipe_of(recipe: &Value, base: Option<&str>) -> Result<Recipe, String> {
     }
 }
 
-/// A placement recipe as a package (docs/editor/studio-redesign.md, "Each
+/// A placement recipe as a package (docs/apps/studio/studio-redesign.md, "Each
 /// content path as a package"): the recipe runs on `base`, the base map's
 /// bytes, and the package is an `onto` map with the `edits` that make the
 /// same scenario, so the build that makes the map is the one the game runs
@@ -122,7 +122,7 @@ impl Recipes for ScenarioRecipes {
             }
             Builder::FirefightProbe => {
                 let bytes = source.read_base().map_err(|e| e.to_string())?;
-                // The ground is a build step (docs/game/game-types-without-carriers.md,
+                // The ground is a build step (docs/formats/rules/game-types-without-carriers.md,
                 // "Maps for scripted games"): the kit's own, no labels placed.
                 let recipe = firefight_kit::ground::Recipe::new(firefight_kit::Mode::Probe);
                 // The Elite's rows are the campaign Elite's tag in the tag

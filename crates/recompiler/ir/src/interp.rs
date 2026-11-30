@@ -317,7 +317,7 @@ pub fn sse_op(mxcsr: &mut u32, op: SseOp, args: &[u128]) -> Result<u128, simd::X
 const SHIM_SIMD_EXCEPTION: u32 = 13;
 const SHIM_UNMODELLED: u32 = 12;
 
-/// The Cranelift fast tier's SSE helper (docs/lifter/cranelift-tier.md
+/// The Cranelift fast tier's SSE helper (docs/recompiler/clif/cranelift-tier.md
 /// section 3.9), which the host installs into the module with
 /// `h2clif_install_v1`: operation `op` ([`SseOp::ALL`]'s index) by
 /// [`sse_op`], the same code the interpreter runs. Operand `k` is at

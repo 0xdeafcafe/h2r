@@ -1,6 +1,6 @@
 //! A light's item lists and the first-person table: `0x00040e90` in a
 //! light's kind, with the record walk `0x00044ac0`
-//! (docs/graphics/native-light-gather.md, "One light's passes" step 1 and
+//! (docs/rewrites/native-render/lighting/native-light-gather.md, "One light's passes" step 1 and
 //! slice L4).
 //!
 //! [`plan`] reads and refuses before any write; the main view's kind

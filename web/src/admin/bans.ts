@@ -1,4 +1,4 @@
-// Account bans (docs/live/live-admin.md, "Bans"): an admin bans a player,
+// Account bans (docs/live/live-server/admin/live-admin.md, "Bans"): an admin bans a player,
 // for a while or until lifted, often from a report in the queue, and lifts
 // it again; a banned player can still read their own notice. While a ban
 // is in force the server refuses the player's every write as `banned`

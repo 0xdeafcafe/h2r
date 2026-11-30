@@ -65,7 +65,7 @@ impl GfxContext {
     }
 
     /// The web build's context and surface, on a Web Worker's
-    /// `OffscreenCanvas` (docs/runtime/wasm32-port.md, `gfx`): the WebGPU
+    /// `OffscreenCanvas` (docs/runtime/web-runtime/wasm32-port.md, `gfx`): the WebGPU
     /// instance ([`web_instance`]), an adapter that can present to the
     /// canvas and its device, all awaited on the browser's event loop, as
     /// `play-web`'s `start` makes its own. Hand the surface to
@@ -103,7 +103,7 @@ pub enum GpuHost {
     Apple,
     /// A Windows desktop window: every backend.
     Windows,
-    /// The UWP app (Xbox Dev Mode, docs/runtime/windows.md): DX12 alone, and
+    /// The UWP app (Xbox Dev Mode, docs/apps/app/windows.md): DX12 alone, and
     /// no `WGPU_BACKEND`. wgpu's GL backend imports `opengl32.dll`, which an
     /// Xbox app container lacks: it is delay-loaded (platform/xbox/build.sh)
     /// and must never be called.
@@ -153,7 +153,7 @@ pub fn instance_for(host: GpuHost) -> wgpu::Instance {
     }
     if host == GpuHost::WindowsApp {
         // The swap chain kind and whether acquire waits on DXGI's frame
-        // latency object, once (the Xbox's frame pacing, docs/runtime/xbox.md).
+        // latency object, once (the Xbox's frame pacing, docs/apps/uwp-host/xbox.md).
         eprintln!(
             "app: dx12 presentation {:?}, frame latency waitable object {:?}",
             desc.backend_options.dx12.presentation_system, desc.backend_options.dx12.latency_waitable_object

@@ -3,7 +3,7 @@
 // running runs stream live at the sim's own pace. A batch shows as a grid
 // of map tiles or as One map, every run of a map drawn together in one
 // viewer; the training page shows One map for the runs it lists
-// (docs/runtime/sim.md, "Watching in Uplink").
+// (docs/live/sim-bench/sim.md, "Watching in Uplink").
 
 import { A } from "@solidjs/router";
 import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount, type Accessor, type JSX } from "solid-js";

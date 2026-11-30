@@ -1,5 +1,5 @@
-//! The weapon update `fdfb0` as typed Rust (docs/engine/sim-world-design.md,
-//! slice K5; the guest contract is docs/engine/object-update-bodies-types.md,
+//! The weapon update `fdfb0` as typed Rust (docs/rewrites/sim-world/sim-world-design.md,
+//! slice K5; the guest contract is docs/rewrites/sim-objects/object-update-bodies-types.md,
 //! "Slice 9 body"): the `weap` descriptor's slot `+40`, which the type
 //! dispatcher runs after the item update ([`crate::item`]). [`update`] is
 //! `async` over [`WeaponHost`], which answers the reads of the game's data

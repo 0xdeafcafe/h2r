@@ -2,7 +2,7 @@
 //! resident set, and the CPU time and largest peak of the child processes
 //! it has waited for (clang). `h2 build` prints one [`Stage::cost`] per
 //! phase and `wasmgen::lift_xbe` records the peak per stage
-//! (docs/lifter/BUILD-CACHE.md, "Profiles and timing"), so a change to the
+//! (docs/recompiler/emit/build-cache.md, "Profiles and timing"), so a change to the
 //! build is measured by the build itself.
 //!
 //! Always on: one `getrusage` call per sample, a few microseconds. Peaks

@@ -1,6 +1,6 @@
 //! A structure BSP's level collision with a solid added, read from and
-//! written to a map (docs/editor/modeling.md, slice 11, and
-//! docs/editor/modeling-targets.md, "Structure collision", step 2).
+//! written to a map (docs/tools/mesh-edit/modeling.md, slice 11, and
+//! docs/tools/mesh-edit/modeling-targets.md, "Structure collision", step 2).
 //!
 //! [`read`] takes the structure's collision BSP (`sbsp+0x14`, one 0x40
 //! element of eight block pairs), its per-leaf block (`sbsp+0x2c`), its
@@ -28,7 +28,7 @@
 //! The map's header checksum is repaired by the writer
 //! (`map::MapEditor::write_to`). The structure checksum (`sbsp+0x08`) is
 //! kept. [`LevelEdit::stage`] gives the same bytes for
-//! `edit.collision.stage` (docs/editor/realtime-edits.md, "Collision"), so
+//! `edit.collision.stage` (docs/apps/studio/realtime-edits.md, "Collision"), so
 //! the live game and a saved map agree.
 
 use tags::bytes::u32_at;
@@ -117,7 +117,7 @@ pub struct LevelEdit {
 }
 
 /// The id a refusal names: `structure_collision:<tag>:0`, the target kind
-/// docs/editor/modeling.md lists.
+/// docs/tools/mesh-edit/modeling.md lists.
 fn target_id(tag: TagId) -> String {
     format!("structure_collision:{:08x}:0", tag.0)
 }

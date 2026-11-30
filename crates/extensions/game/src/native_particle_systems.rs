@@ -1,4 +1,4 @@
-//! The particle walk's host (docs/graphics/native-particles.md, "The
+//! The particle walk's host (docs/rewrites/native-render/objects/native-particles.md, "The
 //! frame graph's particle stage"): each batch the walk answered in Rust
 //! (`render_bridge::native_particle_walk`) as one GPU particle system,
 //! published for the frame graph's slot 9 stage
@@ -31,7 +31,7 @@ use crate::native_map::NativeMap;
 use crate::native_particles_admission::mirror_host::{self, Definitions};
 
 /// The particle templates the draw matches exactly, with the blend each
-/// draws with (docs/graphics/native-particles.md, "Templates").
+/// draws with (docs/rewrites/native-render/objects/native-particles.md, "Templates").
 pub const TEMPLATES: [(&str, Blend); 4] = [
     ("shaders\\shader_templates\\transparent\\particle_alpha_blend", Blend::Alpha),
     ("shaders\\shader_templates\\transparent\\particle_additive", Blend::Additive),

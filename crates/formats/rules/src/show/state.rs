@@ -1,5 +1,5 @@
 //! The show state: what a script's HUD and waypoints hold until the script
-//! changes them (docs/game/rules-world-api.md, "The show channel"). It is
+//! changes them (docs/formats/rules/rules-world-api.md, "The show channel"). It is
 //! part of the VM's state (`vm::RulesExt::show`), so a checkpoint, a film's
 //! keyframe and the sim hash carry it on every machine that runs the VM,
 //! and it encodes to at most [`MAX_BYTES`] bytes for the actor channel's

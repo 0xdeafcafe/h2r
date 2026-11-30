@@ -27,7 +27,7 @@ The C11 back end: planned semantic IR in, disposable C out, written against the 
 
 ## Docs
 
-- [lifter/LIFTER.md](../../../docs/lifter/LIFTER.md)
-- [lifter/BUILD-CACHE.md](../../../docs/lifter/BUILD-CACHE.md)
-- [lifter/FLOAT-ABI.md](../../../docs/lifter/FLOAT-ABI.md)
-- [lifter/cranelift-tier.md](../../../docs/lifter/cranelift-tier.md)
+- [lifter/LIFTER.md](../../../docs/recompiler/README.md)
+- [lifter/BUILD-CACHE.md](../../../docs/recompiler/emit/build-cache.md)
+- [lifter/FLOAT-ABI.md](../../../docs/recompiler/x87/float-abi.md)
+- [lifter/cranelift-tier.md](../../../docs/recompiler/clif/cranelift-tier.md)

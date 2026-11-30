@@ -1,4 +1,4 @@
-//! The wake leaves (docs/engine/object-update.md, "Slice 1: walks and
+//! The wake leaves (docs/rewrites/sim-objects/object-update.md, "Slice 1: walks and
 //! dispatchers"): `b7360` wake, `baf80` root ancestor, `bba20` wake for
 //! the post walk and `bc7b0` wake children. None calls guest code, so each
 //! is a plain function over guest memory.
@@ -7,7 +7,7 @@
 //! store stays a byte store), and returns the registers retail leaves in
 //! `eax`, `ecx` and `edx` and how its last flag-setting instruction ended
 //! ([`Exit`]): the caller may be guest code, which can read any of them
-//! (the callout contract, docs/engine/sim-rewrite-objects.md section 5).
+//! (the callout contract, docs/rewrites/sim-objects/sim-rewrite-objects.md section 5).
 //! Every leaf here saves and restores `ebx`, `ebp`, `esi` and `edi`, or
 //! never writes them.
 //!

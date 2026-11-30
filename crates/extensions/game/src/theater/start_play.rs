@@ -1,5 +1,5 @@
 //! Playing a film that begins at a start point instead of at boot
-//! (docs/game/input-film.md, "Start points"; docs/game/theater-design.md,
+//! (docs/live/film/input-film.md, "Start points"; docs/live/theater-state/theater-design.md,
 //! slice 15). A film with `FLAG_START_POINT` holds one start point block
 //! before its first tick chunk. [`plan`] reads and checks it; [`apply`]
 //! puts its state into the running game, at the tick the player stands
@@ -11,7 +11,7 @@
 //! film's first tick chunk; the film's tick axis then starts at
 //! [`StartPlan::first_tick`]. Both are the player's wiring, which waits on
 //! the engine film reader (the film crate's list is in the slice 15 report
-//! in docs/game/theater-design.md).
+//! in docs/live/theater-state/theater-design.md).
 use super::start_point::StartPoint;
 use super::start_point_state::{self as state, ExtRecords};
 use anyhow::{Result, bail, ensure};

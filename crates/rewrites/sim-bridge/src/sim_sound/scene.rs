@@ -1,5 +1,5 @@
 //! The mixer feed's scene: the active listeners, read from the sound
-//! globals once a frame (docs/engine/sound-instances.md, "Mixer feed").
+//! globals once a frame (docs/rewrites/sim-sound/sound-instances.md, "Mixer feed").
 //! Where each sound plays comes from the table
 //! ([`sim_sound::instances::Sounds::sources`]), not guest memory.
 

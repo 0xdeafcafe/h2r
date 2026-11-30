@@ -1,5 +1,5 @@
 //! The seam rich editors join the field panel by
-//! (`docs/editor/rich-editors.md`, "One seam for every rich view").
+//! (`docs/apps/studio/rich-editors.md`, "One seam for every rich view").
 //!
 //! A rich view is one of two shapes. A **field view** is a `view=<word>`
 //! on a field's definition line ([`tags::defs::FieldView`]); the row keeps

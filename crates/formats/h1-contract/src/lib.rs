@@ -10,13 +10,13 @@
 //! the same constant.
 //!
 //! - [`hud`]: the converted `hmt ` tag's runtime fields and the controller
-//!   glyphs of a mission message (docs/halo1/text.md).
+//!   glyphs of a mission message (docs/tools/h1/campaign/text.md).
 //! - [`hud_builtins`]: the retired Halo 2 script slots the HUD controls
 //!   and the scenario help list are installed on.
 //! - [`cinematics`]: the checkpointed scenario globals of the cinematic
 //!   effects.
 //! - [`unit_builtins`]: the retail slots the host answers for converted
-//!   campaigns (docs/halo1/script-builtins.md).
+//!   campaigns (docs/extensions/h1-runtime/script-builtins.md).
 //! - [`script_fields`]: the Halo 2 scenario fields the script tables go in.
 //! - [`shader`]: object function names and the model reflection marker.
 //! - [`campaign`]: the campaign's levels in play order.

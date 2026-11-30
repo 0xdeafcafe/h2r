@@ -1,4 +1,4 @@
-//! `h2 agent maps ...`: test maps (docs/game/test-maps.md). Lists the
+//! `h2 agent maps ...`: test maps (docs/tools/scenario-edit/test-maps.md). Lists the
 //! built-in recipes and the maps built, builds one from a recipe (a
 //! built-in's name, or a TOML or JSON file read here), loads one as the
 //! next game and waits for it, and removes one. Each verb may be a line of

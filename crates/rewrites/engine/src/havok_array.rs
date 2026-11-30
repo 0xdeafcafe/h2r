@@ -1,5 +1,5 @@
 //! The base library's array regrowth, `0x002d9160` and `0x002d91d0`, as a stage machine
-//! (docs/engine/havok-integrate.md, "The split pass"). An array is `{data, count, capacity}`
+//! (docs/rewrites/sim-havok/havok-integrate.md, "The split pass"). An array is `{data, count, capacity}`
 //! with the top bit of the capacity set while the storage is borrowed (the inline slots of a stack
 //! array, an island's own words).
 //!
@@ -227,7 +227,7 @@ pub fn entity_bytes(m: &mut dyn GuestMemory, body: u32) -> Result<u32, MemFault>
 }
 
 /// An island's `+0x4c` array holds actions, whose `vt[+0x18](array)` fills the entities they bind.
-/// No action class exists in the image (docs/engine/havok-step.md, "Actions": no record descends
+/// No action class exists in the image (docs/rewrites/sim-havok/havok-step.md, "Actions": no record descends
 /// from the action record `0x00480b68`, and no `vt[+0x0c]` returns it), so the set of functions that
 /// can sit in the slot is empty: an island that holds an action is a named gap (it binds none).
 pub fn action_entities(m: &mut dyn GuestMemory, action: u32, _array: u32) -> Result<(), MemFault> {

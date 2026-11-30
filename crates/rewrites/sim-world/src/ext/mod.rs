@@ -1,5 +1,5 @@
 //! `SimExt`: the side arena for simulation state with no retail home
-//! (docs/engine/sim-rewrite.md section 2, the **Extension** kind).
+//! (docs/rewrites/sim-rewrite.md section 2, the **Extension** kind).
 //!
 //! A container of named, versioned records. Each feature registers its own
 //! [`Kind`] (`RulesExt` is [`RULES`], `ForgeExt` is [`FORGE`]) and keeps its
@@ -71,16 +71,16 @@ impl Kind {
 }
 
 /// `RulesExt`: the rules VM's variables, timers and generator state
-/// (docs/game/rules-engine.md, "Carrying a script": VM state 16 KiB):
+/// (docs/formats/rules/rules-engine.md, "Carrying a script": VM state 16 KiB):
 /// `rules::RulesExt::encode`, set by the rules host runtime
 /// (`game::rules::runtime`) at a script game's start and removed at its
 /// end.
 pub const RULES: Kind = Kind::new("rules", 1, 64 * 1024);
 /// `ForgeExt`: emitter timers, logic node state, volume occupancy
-/// (docs/game/forge-design.md, slice F7). Opaque until F7 lands.
+/// (docs/extensions/forge/forge-design.md, slice F7). Opaque until F7 lands.
 pub const FORGE: Kind = Kind::new("forge", 1, 64 * 1024);
 /// `HsExt`: the HaloScript VM's threads, frames, globals and engine text
-/// (docs/engine/hs_vm.md, "Guest adapter"): `hs::vm::VmState::encode`, put
+/// (docs/formats/hs/hs_vm.md, "Guest adapter"): `hs::vm::VmState::encode`, put
 /// here by `game::hs_runtime` after each script step, so checkpoint saves,
 /// snapshots and film keyframes carry it and a revert puts it back.
 pub const HS: Kind = Kind::new("hs", 1, 96 * 1024);

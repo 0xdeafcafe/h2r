@@ -1,4 +1,4 @@
-//! Voice chat's communicator in boot (docs/live/live-voice.md, 3 and 5).
+//! Voice chat's communicator in boot (docs/platform/voice/live-voice.md, 3 and 5).
 //!
 //! [`install`] registers `voice::hle` (XVoiceCreateMediaObjectEx, the XMO's
 //! Process and Release, and the engine DPC). [`Link::pump`] runs between

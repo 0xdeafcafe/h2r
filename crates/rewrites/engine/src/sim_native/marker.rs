@@ -1,4 +1,4 @@
-//! `b8d30`: a marker lookup, whole in Rust (docs/engine/markers.md). The
+//! `b8d30`: a marker lookup, whole in Rust (docs/rewrites/engine/markers.md). The
 //! parent resolver `b8ca0` and its attached test `10cf50` are read-only
 //! and run here; the scan and transform fill are the kernel in
 //! `sim_anim::markers`; the count test, the root-marker fill and the

@@ -1,4 +1,4 @@
-//! The two sources the preview draws from (docs/game/hud-kit.md, "The
+//! The two sources the preview draws from (docs/tools/hud-kit/hud-kit.md, "The
 //! preview and the checks"): [`Source::disc`] reads a map, the fonts and
 //! the XBE's colour constants from the user's disc; [`Source::synthetic`]
 //! uses the invented map of [`crate::synthetic`], flat boxes and the

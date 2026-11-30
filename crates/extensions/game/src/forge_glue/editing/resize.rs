@@ -1,6 +1,6 @@
 //! A block-out piece in hand: the Resize draft, the Size page and the
 //! changes a Properties row makes to the definition
-//! (docs/game/forge-blockout.md, "In the monitor"). The draft's state and
+//! (docs/extensions/forge/forge-blockout.md, "In the monitor"). The draft's state and
 //! its steps are `forge::tool::Draft`; this is its screens and its write.
 //! Only A writes: one `Forge::Piece`, and a `Placement::Set` when the origin
 //! moved, in one undo step (`Session::set_piece`).

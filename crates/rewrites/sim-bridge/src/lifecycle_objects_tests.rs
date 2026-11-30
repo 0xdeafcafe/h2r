@@ -1,5 +1,5 @@
 //! The object system's four lifecycle slots (`0xb69d0`, `0xb6ab0`, `0xb6bb0`,
-//! `0xb6c50`; docs/engine/world-teardown.md, lane L3) against the lifted
+//! `0xb6c50`; docs/rewrites/engine/world-teardown.md, lane L3) against the lifted
 //! originals on one memory (`crate::lifted_diff`): the callout log (target,
 //! registers, stack arguments), the bytes popped and the memory the slots
 //! write. Every callee is a stub that writes nothing, so the objects the

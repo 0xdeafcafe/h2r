@@ -1,4 +1,4 @@
-//! In-place edits of the shape fields documented in docs/formats/collision.md.
+//! In-place edits of the shape fields documented in docs/formats/tags/collision.md.
 
 use super::{
     Error, HULL_TOLERANCE, MAX_HULL_ELEMENTS, PHMO_ROOT_SIZE, Payload, PhysicsModel, Polyhedron,

@@ -2,7 +2,7 @@
 //! capsule hits the geometry and the crouched one doesn't, wide and long
 //! enough to stand in, reachable on foot, then cut by the stricter rules:
 //! in play, by a bounce strip, spread out, measured places first
-//! (docs/game/superbounce.md, "Spots in the geometry", "Crouch", "Crouch
+//! (docs/live/superbounce/superbounce.md, "Spots in the geometry", "Crouch", "Crouch
 //! spots: the stricter rule").
 //!
 //! The measured spot on Ascension is a corner, not a low ceiling: the
@@ -62,7 +62,7 @@ const COVER: f32 = STANDING + 2.0 * RADIUS;
 const BOUNCE_NEAR: f32 = 15.0;
 /// In play: a stand more than this below the lowest starting location is
 /// under the map (5 of Ascension's spots were, at z −5.4 to −21.1;
-/// docs/game/notes/superbounce-spots.md).
+/// docs/live/superbounce/notes/superbounce-spots.md).
 const IN_PLAY_BELOW: f32 = 1.0;
 /// By a strip: a bounce strip's stand within this (straight line).
 const STRIP_NEAR: f32 = 8.0;
@@ -333,7 +333,7 @@ struct Judged {
     spread: Option<Verdict>,
 }
 
-/// The stricter rules (docs/game/superbounce.md, "Crouch spots: the
+/// The stricter rules (docs/live/superbounce/superbounce.md, "Crouch spots: the
 /// stricter rule"): measured places first and always; then, of the
 /// spots in play, those by a strip best first, spread out and capped;
 /// then, while fewer than [`MIN_KEPT`] are kept, the nearest a strip of
@@ -721,7 +721,7 @@ fn cells_near(o: &Face, lo: V2, hi: V2, cells: &mut HashSet<(i32, i32)>) {
 
 /// Whether a capsule of `height` (bottom at `origin`, so its segment runs
 /// from origin + r to origin + height − r, as the engine builds it:
-/// docs/game/superbounce.md, "The crouch height term") is in any of the
+/// docs/live/superbounce/superbounce.md, "The crouch height term") is in any of the
 /// faces `near` deeper than [`HIT_EPS`].
 fn capsule_hits(faces: &[Face], near: &[u32], origin: Vec3, height: f32) -> bool {
     near.iter()

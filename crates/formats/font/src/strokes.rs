@@ -1,5 +1,5 @@
 //! Each skull's glyph, the mark pressed into the model picture's forehead
-//! (docs/game/skulls.md, "The model picture"), and the HUD's skull gauges
+//! (docs/extensions/game/skulls.md, "The model picture"), and the HUD's skull gauges
 //! ([`crate::skulls`]): our own line art, a simple
 //! geometric sign for what the skull does, one per skull in the game's
 //! skull list order (`game::skulls::ABOUT`). None copies a Halo

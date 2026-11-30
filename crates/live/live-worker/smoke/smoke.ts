@@ -734,7 +734,7 @@ if (busy > 0) {
 
   type Relay = { ws: WebSocket; text: any[]; got: number; closed: { code: number; reason: string } | null; onBinary?: (d: ArrayBuffer) => void };
   const relay = async (who: typeof a) => {
-    // The upgrade carries the relay token (docs/live/live-api.md, "Co-op relay").
+    // The upgrade carries the relay token (docs/live/live-server/api/live-api.md, "Co-op relay").
     const token = await issueToken(who!, aud, "sessions.relay");
     const ws = new WebSocket(`${base.replace(/^http/, "ws")}/v1/sessions/${sessionId}/relay`, {
       headers: { authorization: `Bearer ${token}` },

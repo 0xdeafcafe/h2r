@@ -1,6 +1,6 @@
 //! `player.goto`: drive the local player to a point or a spot with the
-//! bots' route brain (docs/runtime/agent-api.md, "`player.goto`: drive the
-//! player somewhere"; docs/game/bots.md, "Driving a player"), so an agent
+//! bots' route brain (docs/extensions/agent/agent-api.md, "`player.goto`: drive the
+//! player somewhere"; docs/live/bots/bots.md, "Driving a player"), so an agent
 //! gets somewhere in one call instead of stepping the pad bit by bit.
 //!
 //! The autopilot is [`bots::goto::Goto`]: the bots' planner and route

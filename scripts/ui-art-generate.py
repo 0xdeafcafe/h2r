@@ -6,7 +6,7 @@
     scripts/ui-art-generate.py icon-video # only these ids
 
 Calls `h2 studio image.generate` with `review:` set; the owner's Accept in
-Studio's Review panel writes the slot (docs/game/adding-ui.md, "Art for a
+Studio's Review panel writes the slot (docs/extensions/game/adding-ui.md, "Art for a
 new screen"). A job whose review is accepted or still open is skipped; one
 with changes asked is regenerated with the owner's comment added.
 Studio must run with H2_IMAGEGEN=codex and H2_IMAGEGEN_CODEX_MODEL=gpt-6.2-astra.
@@ -115,7 +115,7 @@ def main():
     comp = man.get("composites", {})
     if comp:
         print(f'{len(comp.get("skulls", {}))} skull composites are listed, not run: '
-              'they are a package build step (docs/game/adding-ui.md)')
+              'they are a package build step (docs/extensions/game/adding-ui.md)')
     print(f"{queued} queued")
 
 

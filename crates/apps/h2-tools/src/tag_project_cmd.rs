@@ -1,5 +1,5 @@
 //! `h2 tags project` and `h2 tags edits`: the tag workspace's projects and
-//! edit files over the tree (docs/editor/tag-workspace.md, "Projects",
+//! edit files over the tree (docs/tools/workspace/tag-workspace.md, "Projects",
 //! "Edits are data"), the same calls as Studio's `project.*` and `edits.*`
 //! (crates/apps/studio/src/api/projects.rs).
 use std::path::PathBuf;

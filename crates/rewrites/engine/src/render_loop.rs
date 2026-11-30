@@ -1,5 +1,5 @@
-//! Port-grade reads of the rasterizer front-end (docs/engine/feature-engine.md,
-//! "7. Rasterizer front-end"; the read is in docs/graphics/render-loop.md):
+//! Port-grade reads of the rasterizer front-end (docs/hooking/hooks/feature-engine.md,
+//! "7. Rasterizer front-end"; the read is in docs/rewrites/engine/render-loop.md):
 //! the addresses and record layouts the native renderer reads, and the
 //! shader draw's render-state list ([`states`]) as a state machine the
 //! native world's walk runs. [`states::RenderStates::start`] and
@@ -12,7 +12,7 @@
 //! Stage 7a also ported `render_views`, the layer draw and its entry loop,
 //! `render_game_view` and `render_scene_passes` as placed implementations.
 //! None saved measurable time and each cost a hooked call; they were
-//! removed (docs/graphics/render-loop.md).
+//! removed (docs/rewrites/engine/render-loop.md).
 //!
 //! Every address here is a research point from the read; no game data.
 

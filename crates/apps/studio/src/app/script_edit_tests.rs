@@ -270,7 +270,7 @@ fn the_tools_compile_action_reports_in_the_tab_and_undoes() {
     assert!(!app.session.is_dirty());
 
     // The compiles are the map document's steps while the Scripts surface
-    // shows it (docs/editor/studio-flow.md, "Shared patterns"): the button's
+    // shows it (docs/apps/studio/studio-flow.md, "Shared patterns"): the button's
     // `UndoDoc` and the shortcut's `Undo` both take the compile.
     app.dispatch(Action::Script(crate::app::ScriptAction::CompileUndo {
         redo: true,

@@ -1,4 +1,4 @@
-//! Cinematics as the scripts spell them (docs/editor/cinematics.md, "What
+//! Cinematics as the scripts spell them (docs/apps/studio/cinematics.md, "What
 //! a cinematic is"): a script's decompiled source read back as forms, the
 //! calls that drive a cutscene picked out by name, and the tick each one
 //! runs at when the script is walked from its top.
@@ -465,7 +465,7 @@ pub fn timeline(
 
 /// The scenario data a cutscene's calls name: cutscene flags, camera
 /// points and titles, as elements of the scenario root's blocks
-/// (docs/halo1/scripts.md, "Level data the scripts name";
+/// (docs/tools/h1/campaign/scripts.md, "Level data the scripts name";
 /// `h1campaign::scripts::level::h2` writes the same layout).
 pub mod level {
     /// Cutscene flags: (root offset, element size). Name (32 bytes) `+4`,

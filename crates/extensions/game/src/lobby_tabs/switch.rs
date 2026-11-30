@@ -1,4 +1,4 @@
-//! What a switch does (docs/game/party-lobby.md, "Switching"): the GAME
+//! What a switch does (docs/extensions/game/party-lobby.md, "Switching"): the GAME
 //! MODE picker's pick and the Xbox Live menu's Custom Games, Forge and
 //! Firefight rows ([`run_to`]). In this order: the start state checked (no switch while
 //! the game loads or counts down, nor once a search has hosted its lobby),
@@ -78,7 +78,7 @@ pub const LOBBY_DIFFICULTY_HOLD: u32 = 0x0014_8d42;
 pub const CO_OP_CLEARED: u32 = 0x0054_e7cc;
 /// The byte that gates Switch To: Co-Op Game: set, the press raises error
 /// `0x32` and changes nothing. Its meaning is not traced
-/// (docs/live/live-coop.md §11.1); the switch refuses the same way.
+/// (docs/live/coop/live-coop.md §11.1); the switch refuses the same way.
 pub const CO_OP_GATE: u32 = 0x0054_d5a0;
 /// The playlist press's call after `LOBBY_MODE_SET(3)`. No arguments.
 pub const MATCHMAKING_COMMIT: u32 = 0x0006_3fb0;

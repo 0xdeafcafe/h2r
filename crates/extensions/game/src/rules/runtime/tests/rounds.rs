@@ -1,4 +1,4 @@
-//! `next_round` on the host (docs/game/rules-engine.md, "The engine API"):
+//! `next_round` on the host (docs/formats/rules/rules-engine.md, "The engine API"):
 //! the call at the boundary goes to the engine's `ROUND_END` while a round
 //! is in play, is refused by name otherwise, and the round reset that
 //! follows clears the VM's round state before `on round_start`.

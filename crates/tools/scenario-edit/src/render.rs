@@ -1373,7 +1373,7 @@ impl Viewport {
 
     /// Move the vertices of one section of BSP `bsp`'s native world, in
     /// the section's own space (the Modeling tool's live preview of an
-    /// in-place edit; docs/editor/modeling.md). Returns whether a world
+    /// in-place edit; docs/tools/mesh-edit/modeling.md). Returns whether a world
     /// drew that section.
     pub fn set_native_section(
         &mut self,

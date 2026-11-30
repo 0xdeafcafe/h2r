@@ -1,4 +1,4 @@
-//! Voice chat's settings (docs/game/settings-menu.md "Voice screen"): one
+//! Voice chat's settings (docs/formats/settings/settings-menu.md "Voice screen"): one
 //! [`Def`] each, every one naming the Voice screen, and the handles the
 //! voice chat reads ([`VoiceHandles`]). Capture and playback are the voice
 //! chat's own; this is the settings and menu side.

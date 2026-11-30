@@ -1,4 +1,4 @@
-//! Input recording and replay at the guest's own reads (docs/game/high-framerate.md,
+//! Input recording and replay at the guest's own reads (docs/extensions/game/high-framerate.md,
 //! phase 1).
 //!
 //! An [`InputTap`] sees every `XInputGetState` result just before it is
@@ -63,7 +63,7 @@ pub trait InputTap: Send {
     fn closed(&mut self, _handle: u32) {}
 
     /// Where this tap is in its log, for a machine snapshot's input cursor
-    /// (docs/runtime/snapshots.md): a recorder's read count, a replayer's
+    /// (docs/runtime/snapshot/snapshots.md): a recorder's read count, a replayer's
     /// next read. `None` for a tap that keeps no log.
     fn cursor(&self) -> Option<u64> {
         None

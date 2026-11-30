@@ -1,5 +1,5 @@
 //! The AI skulls' campaign gate, answered outside the campaign
-//! (docs/game/skulls.md, "In Firefight").
+//! (docs/extensions/game/skulls.md, "In Firefight").
 //!
 //! Every reader of an AI skull's byte tests the options mode for the
 //! campaign first (`[[0x4e6948]+8] == 1`). A Firefight host runs actors in

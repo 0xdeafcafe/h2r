@@ -81,7 +81,7 @@ pub enum Lighting {
     /// E3: shadow maps at `shadow_scale` times their
     /// size in the view, compared with one tap.
     E3,
-    /// The live sun (docs/graphics/dynamic-lighting.md): the world's
+    /// The live sun (docs/rewrites/native-render/lighting/dynamic-lighting.md): the world's
     /// layer-3 lightmap fetch is the split's indirect page plus its direct
     /// page under the sun's cascade shadow, `I + D * S`.
     Dynamic,
@@ -487,7 +487,7 @@ pub struct ExternalAttachments {
     pub lighting: Lighting,
     /// The Shadows row is High or Ultra: a receiver that compares a
     /// light's shadow map takes the Sharp edge instead of retail's 2x2
-    /// filter (docs/graphics/graphics-options.md, "Shadows").
+    /// filter (docs/rewrites/native-render/post/graphics-options.md, "Shadows").
     pub sharp_shadows: bool,
     /// The Reflections row is Full and these attachments are the scene's:
     /// the copies a cube fetch in layer 8 marches (docs/graphics/
@@ -495,7 +495,7 @@ pub struct ExternalAttachments {
     pub reflections: Option<ReflectionCopies>,
     /// The texel edges of a renderer-shadowed cone's tile in target 9:
     /// `[an ordinary cone's, the flashlight's]`; `[0, 0]` where the frame
-    /// shadows no cones (docs/graphics/e3-lighting-cones.md, "Drawing").
+    /// shadows no cones (docs/rewrites/native-render/lighting/e3-lighting-cones.md, "Drawing").
     pub tile_edges: [u32; 2],
     pub copy: TargetCopy,
 }
@@ -521,7 +521,7 @@ pub struct ReflectionCopies {
 
 
 /// How many vertex constants a view's block holds: the per-view constants
-/// the game uploads before a view's draws (docs/graphics/native-world.md,
+/// the game uploads before a view's draws (docs/rewrites/native-render/world/native-world.md,
 /// "What a world pass reads").
 pub const VIEW_CONSTANTS: usize = 18;
 

@@ -1,4 +1,4 @@
-//! Precision variants on converted Halo 1 maps (docs/halo1/multiplayer.md,
+//! Precision variants on converted Halo 1 maps (docs/tools/h1/multiplayer/multiplayer.md,
 //! "Precision variants").
 //!
 //! In the Halo 2 sandbox Halo 1's assault rifle becomes the SMG; in a
@@ -134,7 +134,7 @@ struct Precision {
 impl hooks::Feature for Precision {
     fn manifest(&self) -> hooks::Manifest {
         hooks::Manifest::new(FEATURE, "Precision variants on converted Halo 1 maps")
-            .doc("docs/halo1/multiplayer.md")
+            .doc("docs/tools/h1/multiplayer/multiplayer.md")
     }
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
         use hooks::Flow;

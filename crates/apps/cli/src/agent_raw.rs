@@ -1,7 +1,7 @@
 //! `h2 agent raw <id> [parts]` (`world.raw`) and `h2 agent raw-diff <a>
 //! <b>`: an object's raw state at two moments, and what changed between
 //! them. `h2 agent poke` writes bytes within one part
-//! (docs/runtime/agent-api.md, "world.poke").
+//! (docs/extensions/agent/agent-api.md, "world.poke").
 
 use agent_proto::raw::{self, Raw, method};
 use anyhow::{Context, Result, bail};

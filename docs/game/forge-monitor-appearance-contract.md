@@ -1,10 +1,10 @@
 # Forge monitor appearance: interfaces, slices and evidence
 
-Interfaces, rules, slices, decisions, evidence and open items. Part of [forge-monitor-appearance.md](forge-monitor-appearance.md).
+Interfaces, rules, slices, decisions, evidence and open items. Part of [forge-monitor-appearance.md](../extensions/forge/forge-monitor-appearance.md).
 
 ## Interfaces
 
-**Agent API** (game), in [agent-api.md](../runtime/agent-api.md),
+**Agent API** (game), in [agent-api.md](../extensions/agent/agent-api.md),
 "Local Forge session". Every look test, lane and tool reads and sets
 looks through these. They are in `crates/extensions/agent/src/forge/local.rs`
 and ride the `forge` feature, like the rest of that section.
@@ -34,12 +34,12 @@ preview forge.look` draws the page's states.
 fields, in the F5 transport.
 
 **Film.** Subtypes 1 and 2 of the Forge tag, in
-[film-format.md](film-format.md) when built.
+[film-format.md](../live/film/film-format.md) when built.
 
 **Renderer.** A host model list beside the map's models (a model named
 by census entry, not by tag datum), presentation instances and light
 candidates appended to the `FrameScene` after extraction
-([framescene.md](../graphics/framescene.md) 4.5), and the offscreen
+([framescene.md](../rewrites/frame-scene/frame-scene.md) 4.5), and the offscreen
 preview target.
 
 **Live.** None. No roster field, event or route carries a look.
@@ -57,7 +57,7 @@ preview target.
   than the chosen look has a named reason shown to the affected player:
   the refusals above, the join reset, the saved look this install
   cannot draw, and the Theater reason.
-- Imported models ([forge-features.md](forge-features.md), "Character
+- Imported models ([forge-features.md](../extensions/forge/forge-features.md), "Character
   import") are not look sources in this design. They are skins on a
   chassis, and a monitor has no chassis until F10.
 - The census asks only campaign maps, so it never offers a model from a
@@ -115,7 +115,7 @@ The owner's choices, each with the alternative not taken.
    not taken.
 4. **Default colours.** The seat's colour. The profile's own colours,
    pending validation of their location
-   ([live-gamestate.md](../live/live-gamestate.md), "Local player slots
+   ([live-gamestate.md](../retail/live-gamestate.md), "Local player slots
    and profile appearance"), are not used.
 5. **The light.** A real light on the world (ML5). A glow on the body
    only is not taken.
@@ -153,7 +153,7 @@ The owner's choices, each with the alternative not taken.
   The census reports it for each model; a model without one keeps its
   disc colours and offers tint only.
 - **S**: which shader parameters take the change colours in the native
-  object path ([agent-api.md](../editor/agent-api.md), "`model.*`", "To
+  object path ([agent-api.md](../apps/studio/agent-api/agent-api.md), "`model.*`", "To
   establish first"). ML4 needs it; without it colours are locked and
   tint stands in by the player's choice, not by default.
 - **S**: that the two monitor characters differ by a variant, a
@@ -214,19 +214,19 @@ Gaps, named:
 
 ## Related
 
-- [forge-design.md](forge-design.md): the session, the log, the two
+- [forge-design.md](../extensions/forge/forge-design.md): the session, the log, the two
   network modes, films, the slices F5, F10, F14 and F15.
-- [forge-features.md](forge-features.md): "Monitor mode and bodies",
+- [forge-features.md](../extensions/forge/forge-features.md): "Monitor mode and bodies",
   "Character import".
-- [forge.md](forge.md): retail evidence.
-- [ui-builder.md](ui-builder.md): pages, the Dialog kind, the value
+- [forge.md](../extensions/forge/forge.md): retail evidence.
+- [ui-builder.md](../extensions/game/ui-builder.md): pages, the Dialog kind, the value
   picker.
-- [settings-menu.md](settings-menu.md): per-profile settings.
-- [objects.md](../formats/objects.md): object models and variants.
-- [framescene.md](../graphics/framescene.md),
-  [native-objects.md](../graphics/native-objects.md): the scene and the
+- [settings-menu.md](../formats/settings/settings-menu.md): per-profile settings.
+- [objects.md](../formats/tags/objects.md): object models and variants.
+- [framescene.md](../rewrites/frame-scene/frame-scene.md),
+  [native-objects.md](../rewrites/native-render/objects/native-objects.md): the scene and the
   object path.
-- [film-format.md](film-format.md), [theater-design.md](theater-design.md):
+- [film-format.md](../live/film/film-format.md), [theater-design.md](../live/theater-state/theater-design.md):
   tagged records and the player.
-- [live-art.md](../live/live-art.md): the per-species models and
+- [live-art.md](../live/live-server/art/live-art.md): the per-species models and
   change-colour rules.

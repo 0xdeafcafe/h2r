@@ -1,6 +1,6 @@
 //! `h2 live store check` (and `h2-live-server store check`): tries a blob
 //! store with the operations the server uses, in a scratch prefix, and says
-//! pass or fail for each (docs/live/live-hosting.md, "Check the bucket").
+//! pass or fail for each (docs/live/live-server/live-hosting.md, "Check the bucket").
 //! Meant to be run once with real Cloudflare R2 credentials before pointing
 //! a server at a bucket.
 //!
@@ -376,7 +376,7 @@ pub async fn run_with(
         .collect();
         if !missing.is_empty() {
             bail!(
-                "not set: {} (see docs/live/live-hosting.md, \"Check the bucket\")",
+                "not set: {} (see docs/live/live-server/live-hosting.md, \"Check the bucket\")",
                 missing.join(", ")
             );
         }

@@ -1,4 +1,4 @@
-// Game variants on Live (docs/live/live-api.md, "Game variants"): what
+// Game variants on Live (docs/live/live-server/api/live-api.md, "Game variants"): what
 // players play, a name, description, base game type and the 0x130-byte
 // record, with the rules script it uses when it has one. Live keeps each
 // as a self-contained `.h2variant` file (a bundle). Here: the answers read

@@ -1,6 +1,6 @@
 //! The seams of the light leaves: each reads the guest function's
 //! registers and stack, calls the leaf in `engine::render::light_gather`
-//! (docs/graphics/native-light-gather.md, slice L1) and publishes its
+//! (docs/rewrites/native-render/lighting/native-light-gather.md, slice L1) and publishes its
 //! writes.
 
 use super::*;

@@ -1,6 +1,6 @@
 //! The aim-assist cone `1a50a0` (`AIM_ASSIST_PARAMS`) as an idiomatic
-//! kernel over Rust-owned data (docs/engine/sim-rewrite.md, "Seats and
-//! rules (phase 7)"; the guest contract is docs/game/aim-assist.md).
+//! kernel over Rust-owned data (docs/rewrites/sim-rewrite.md, "Seats and
+//! rules (phase 7)"; the guest contract is docs/extensions/game/aim-assist.md).
 //!
 //! `1a50a0 (unit: ecx, out: esi, zoom: stack 0) -> al`, `ret 4`: the
 //! cone the input search `1a4900` and the shot aim `1a4c00` bend towards,

@@ -1,7 +1,7 @@
 //! This machine's side: the U: drive's files on the host, and our
 //! per-profile settings.
 //!
-//! U: is `<data>/disk/Partition1/UDATA/4D530064` (docs/runtime/storage.md):
+//! U: is `<data>/disk/Partition1/UDATA/4D530064` (docs/runtime/vfs/storage.md):
 //! a directory per XAPI save container (`<12 hex digits>/SaveMeta.xbx` and
 //! the game's payload: profiles, saved variants, campaign saves), plus the
 //! title's files at the top. Every file is a `save` item named by its path

@@ -1,5 +1,5 @@
 //! Havok's array header: data pointer, count, then capacity with bit 31
-//! set when the array does not own its data (docs/engine/havok-runtime.md).
+//! set when the array does not own its data (docs/rewrites/sim-havok/havok-runtime.md).
 //! `grow` is `0x002d91d0` (cdecl: header, element size).
 
 use crate::layout::{ARRAY_CAPACITY, ARRAY_COUNT, ARRAY_DATA, ARRAY_NOT_OWNED, MEMORY_SYSTEM};

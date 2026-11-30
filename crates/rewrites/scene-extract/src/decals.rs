@@ -1,5 +1,5 @@
 //! The decals of the open view, from the decal datums
-//! (docs/graphics/native-decals-research.md, "The dynamic decal path"):
+//! (docs/rewrites/native-render/objects/native-decals.md, "The dynamic decal path"):
 //! what the guest's decal callback `0x00044040` draws, as
 //! [`frame_scene::DecalItem`]s in its order.
 //!

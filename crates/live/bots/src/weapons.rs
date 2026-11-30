@@ -1,4 +1,4 @@
-//! Weapon skill beyond the trigger (docs/game/bots.md, "Built: weapon
+//! Weapon skill beyond the trigger (docs/live/bots/bots.md, "Built: weapon
 //! skill"): how far each gun is good to ([`reach`], from its role and its
 //! tag's aim assist and projectile reach), the noob combo and the melee
 //! finish ([`Combo`]), and the left hand when dual wielding ([`LeftHand`]).
@@ -89,7 +89,7 @@ pub fn reach(p: &Profile) -> Reach {
         _ => hi,
     };
     // Plasma bolts are slow: past a few metres a strafing target walks
-    // out of their path (docs/game/notes/2026-11-23-bots-natural-round1.md:
+    // out of their path (docs/live/bots/notes/2026-11-23-bots-natural-round1.md:
     // 0.42 of plasma rifle shots hit under 3 units, 0.17 from 3 to 12,
     // almost none beyond).
     if role == Role::Spray && slow_bolts(p) {
@@ -152,7 +152,7 @@ pub fn class(g: &Gun) -> Class {
 
 /// A plasma pistol's overcharge takes this long held (ticks). Not read:
 /// the trigger's charging time is in the `weap` trigger block, not traced
-/// (docs/game/bots.md, section 3.6).
+/// (docs/live/bots/bots.md, section 3.6).
 pub const CHARGE_TICKS: u32 = 24;
 /// Released by this long past [`CHARGE_TICKS`] even off target: a held
 /// overcharge drains the battery.

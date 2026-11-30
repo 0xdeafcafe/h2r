@@ -110,7 +110,7 @@ pub struct PixelOptions {
     /// default) leaves the program as it was, byte for byte.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub glyph: u8,
-    /// Hard shadows (E3 lighting, docs/graphics/e3-lighting.md, "The edge"):
+    /// Hard shadows (E3 lighting, docs/rewrites/native-render/lighting/e3-lighting.md, "The edge"):
     /// per shadow stage, the stages that sample the same shadow map, as a
     /// mask (bit `n` for stage `n`). A shadow stage with a non-zero mask
     /// compares once, at the nearest texel, at the mean of those stages'
@@ -135,7 +135,7 @@ pub struct PixelOptions {
     #[serde(default, skip_serializing_if = "is_zero")]
     pub ssr: u8,
     /// The stage that fetches the world's lightmap, when the pass draws
-    /// the live sun (docs/graphics/dynamic-lighting.md, "The frame"). Its
+    /// the live sun (docs/rewrites/native-render/lighting/dynamic-lighting.md, "The frame"). Its
     /// plain 2D fetch is the indirect page `I`; the program also reads
     /// the direct page `D` and the sun's cascades ([`SUN_BINDINGS`]) and
     /// puts `I + D * S` in its place, `S` the cascade lookup at the
@@ -144,7 +144,7 @@ pub struct PixelOptions {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sun_stage: Option<u8>,
     /// The pass is an object's lit pass that receives the live sun's
-    /// shadow (docs/graphics/dynamic-lighting.md, slice 5): the vertex-lit
+    /// shadow (docs/rewrites/native-render/lighting/dynamic-lighting.md, slice 5): the vertex-lit
     /// diffuse `v0` is scaled by [`sun_receive_wgsl`]'s `xps_sun_receive`
     /// of the object's direct share (`xps.eye.w`). The sun's block,
     /// cascades and sampler are bound as group [`SUN_RECEIVE_GROUP`]. A
@@ -154,7 +154,7 @@ pub struct PixelOptions {
     #[serde(default, skip_serializing_if = "is_false")]
     pub sun_receive: bool,
     /// The pass is a light's receiver (layer 11) in Lighting Dynamic
-    /// (docs/graphics/dynamic-lighting.md, slice 6): each shadow stage
+    /// (docs/rewrites/native-render/lighting/dynamic-lighting.md, slice 6): each shadow stage
     /// (`shadow[i]`) is [`local_receive_wgsl`]'s `xps_local_receive` of the
     /// light's slot (`xps.eye.w`, the slot plus one, 0 for none) at the
     /// fragment's world position, in place of the depth-map compare. The
@@ -224,7 +224,7 @@ fn xps_sun_receive(p: vec4f, share: f32) -> f32 {
     s
 }
 
-/// The live sun's lookup (docs/graphics/dynamic-lighting.md, "The frame"),
+/// The live sun's lookup (docs/rewrites/native-render/lighting/dynamic-lighting.md, "The frame"),
 /// added to a program whose [`PixelOptions::sun_stage`] is set.
 ///
 /// The fragment's world position is rebuilt from `position.xy` and `w`
@@ -305,7 +305,7 @@ pub const LOCAL_SHADOW_BINDINGS: [u32; 4] = [0, 1, 2, 3];
 /// ([`SUN_BINDINGS`], 8 to 11).
 pub const LOCAL_RECEIVE_BINDINGS: [u32; 4] = [12, 13, 14, 15];
 
-/// The local lights' shadow lookup (docs/graphics/dynamic-lighting.md,
+/// The local lights' shadow lookup (docs/rewrites/native-render/lighting/dynamic-lighting.md,
 /// "Slice 6"), as a module fragment whose four resources are in bind group
 /// `group` ([`LOCAL_SHADOW_BINDINGS`]). `xps_local_lit(i, world, n)` is the
 /// lit fraction, `0..1`, of light `i` at the world point `world`, `n` the
@@ -1242,7 +1242,7 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
         s.push_str("    // final combiner\n    var color: vec4f;\n    {\n");
         // Each operand is unsigned-mapped (clamped to [0, 1], inverted when
         // complemented) before the add: NV_register_combiners, and the
-        // V1R0_SUM cases in nxdk_pgraph_tests (see docs/graphics/shaders.md).
+        // V1R0_SUM cases in nxdk_pgraph_tests (see docs/formats/shaders/shaders.md).
         let un = |reg: &str, invert: bool| {
             let x = format!("clamp({reg}.rgb, vec3f(0.0), vec3f(1.0))");
             if invert { format!("(1.0 - {x})") } else { x }
@@ -1376,7 +1376,7 @@ fn fs_main(v: XboxVaryings, @builtin(front_facing) front: bool) -> @location(0) 
     }
     // A `discard` the program can never take still changes how Apple GPUs
     // shade the draw's edges when it shares a render pass with earlier
-    // draws (docs/graphics/graphics.md, "Merged passes"), so none is emitted.
+    // draws (docs/platform/gfx/graphics.md, "Merged passes"), so none is emitted.
     if kills {
         s.push_str("    if (r.kill) { discard; }\n");
     }

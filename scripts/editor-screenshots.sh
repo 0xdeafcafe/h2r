@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Renders the editor guide's screenshots (docs/editor/editor-guide.md) with
+# Renders the editor guide's screenshots (docs/apps/studio/guide/editor-guide.md) with
 # h2-editor's headless --screenshot mode against your own disc image, and
 # writes them to docs/images/editor/. No window opens and the game does not
 # run.

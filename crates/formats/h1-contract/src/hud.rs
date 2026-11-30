@@ -1,7 +1,7 @@
 //! The converted HUD text tag (`hmt `): the runtime fields the converter
 //! appends after Halo 1's legacy fields, and the controller glyphs of a
 //! mission message. `h1text` writes them; `boot::h1_hud_text` reads them.
-//! See docs/halo1/text.md for the two engines' readers.
+//! See docs/tools/h1/campaign/text.md for the two engines' readers.
 
 use map::FourCC;
 

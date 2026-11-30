@@ -48,7 +48,7 @@ pub fn sort<T: Copy>(mut slots: &mut [T], after: &impl Fn(T, T) -> bool) {
 /// A transparent list entry's key, as the comparator `0x0001e700` reads
 /// it: `+0` the class, `+4` the view depth, `+8` the tie word, the plane
 /// at `+0x10` when `+0xc` is set, and `+0x64` the position
-/// (docs/graphics/native-transparents.md, "The list").
+/// (docs/rewrites/native-render/world/native-transparents.md, "The list").
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SortKey {
     pub class: i32,

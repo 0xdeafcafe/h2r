@@ -1,6 +1,6 @@
 /// <reference lib="webworker" />
 // The web runtime's network imports (crates/runtime/web-runtime/src/net.rs;
-// docs/runtime/web-runtime.md, "The network"): what every Live client in the
+// docs/runtime/web-runtime/web-runtime.md, "The network"): what every Live client in the
 // browser sends its bytes through. The game worker spreads them into its
 // `h2rt` object.
 //

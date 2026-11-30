@@ -1,4 +1,4 @@
-// The site's heavy files (docs/runtime/web-play.md, "Heavy files"). On
+// The site's heavy files (docs/apps/h2-web/web-play.md, "Heavy files"). On
 // live.forbes.red the deploy moves every heavy file out of the static
 // assets into R2, content-addressed (scripts/site-blobs.ts), and lists it in
 // `<base>blobs.json`: logical path -> { sha256, size, type }. The Worker

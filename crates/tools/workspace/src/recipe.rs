@@ -1,4 +1,4 @@
-//! A test map as a package (docs/editor/studio-redesign.md, "Each content
+//! A test map as a package (docs/apps/studio/studio-redesign.md, "Each content
 //! path as a package"): a `map` item (`onto`) and an `edits` item that
 //! changes the base's scenario.
 //!

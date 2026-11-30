@@ -1,5 +1,5 @@
 //! `h2 host pack`: several leases' matches in one container
-//! (docs/live/dedicated-host.md#packed-hosts).
+//! (docs/live/live-server/dedicated-host/dedicated-host.md#packed-hosts).
 //!
 //! The pack starts with no match. Live adds and removes matches over a
 //! private HTTP control port. Each match is its own `h2 host run` child in

@@ -1,4 +1,4 @@
-//! Ranked-game arbitration (docs/live/live-matchmaking.md §8.4, live-api.md
+//! Ranked-game arbitration (docs/live/live-hle/live-matchmaking.md §8.4, live-api.md
 //! "Arbitration"). A console's Live HLE posts each `XOnlineArbitration`
 //! call as the signed-in account; the server writes it, server-signed, on
 //! the round's `round-<session>-<round>` stream with that account's xuid.

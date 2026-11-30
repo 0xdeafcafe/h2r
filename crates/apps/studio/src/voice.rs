@@ -7,7 +7,7 @@
 //! ([`sidecar`]). The pipeline that ties them to the open map's sounds is
 //! `app::announcer` (and `app::voices` for the clone's datasets and
 //! jobs); the agent API's `voice.*` and the Voices window both go through
-//! it. docs/editor/announcer.md, docs/editor/voice-cloning.md.
+//! it. docs/apps/studio/announcer.md, docs/apps/studio/voice-cloning.md.
 //!
 //! Nothing here touches the network except [`fish`] and the clone's
 //! one-time install ([`sidecar::Managed`]), and nothing in a test reaches

@@ -1,4 +1,4 @@
-// Mute lists for the mock (docs/live/live-api.md "Mute list"), so the
+// Mute lists for the mock (docs/live/live-server/api/live-api.md "Mute list"), so the
 // dashboard's Mute and Unmute run without a server: `GET`, `PUT` and
 // `DELETE /v1/accounts/by-xuid/{xuid}/mutes[/{target}]`, for the account's
 // own token (admins as in mock/admin.ts may read). Lists start empty.

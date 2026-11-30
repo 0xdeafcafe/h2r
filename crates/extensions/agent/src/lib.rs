@@ -1,4 +1,4 @@
-//! The agent API server (docs/runtime/agent-api.md): a Unix socket (or a
+//! The agent API server (docs/extensions/agent/agent-api.md): a Unix socket (or a
 //! TCP port, for the Xbox app) in the game process that answers JSON-RPC
 //! requests about the running game.
 //!
@@ -22,7 +22,7 @@
 //! * [`hostpads`] answers `input.host`: the host controllers as the input
 //!   layer and the debug menu's gate see them.
 //! * [`menu`] connects the debug menu as an in-process client, and adds
-//!   `settings.*` and `perf.overlay` for it (docs/runtime/debug-menu.md).
+//!   `settings.*` and `perf.overlay` for it (docs/extensions/debug-menu/debug-menu.md).
 //! * [`Reader`] is what it reads: [`GuestReader`] over `live-telemetry`'s
 //!   readers in the game, a fake in tests.
 //! * [`collision`] answers `collision.stats`: the native collision
@@ -127,7 +127,7 @@ pub struct AgentFeature(pub Agent);
 impl hooks::Feature for AgentFeature {
     fn manifest(&self) -> hooks::Manifest {
         hooks::Manifest::new("agent", "Agent API: answers requests at tick boundaries")
-            .doc("docs/runtime/agent-api.md")
+            .doc("docs/extensions/agent/agent-api.md")
     }
 
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
@@ -176,7 +176,7 @@ pub struct EditLifecycleFeature(pub sim::calls::Shared, pub Agent, pub Option<Ed
 impl hooks::Feature for EditLifecycleFeature {
     fn manifest(&self) -> hooks::Manifest {
         hooks::Manifest::new(EDIT_LIFECYCLE, "Track the active game for queued editor writes")
-            .doc("docs/runtime/agent-api.md")
+            .doc("docs/extensions/agent/agent-api.md")
     }
 
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {

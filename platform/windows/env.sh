@@ -1,5 +1,5 @@
 # Cross-compilation environment for x86_64-pc-windows-msvc from a Mac
-# (docs/runtime/windows.md). Source it:
+# (docs/apps/app/windows.md). Source it:
 #
 #   . platform/windows/env.sh
 #

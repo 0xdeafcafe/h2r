@@ -1,5 +1,5 @@
 //! The contract between a module `wasmgen` makes and the runtime that runs
-//! it in the browser (docs/lifter/wasm-tier.md, "Interfaces"). Both sides
+//! it in the browser (docs/recompiler/wasmgen/wasm-tier.md, "Interfaces"). Both sides
 //! depend on this crate; nothing here depends on the lifter.
 //!
 //! A generated module:

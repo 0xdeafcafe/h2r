@@ -1,5 +1,5 @@
 //! The vehicle's attach follow `eec90`, as typed Rust over the body's
-//! working copy (docs/engine/object-update-bodies-units.md, "Slice 10
+//! working copy (docs/rewrites/sim-objects/object-update-bodies-units.md, "Slice 10
 //! body"). Read at its address with `h2 disasm`; compared with the lifted
 //! original by `sim_bridge::sim_vehicle::body_tests`.
 //!

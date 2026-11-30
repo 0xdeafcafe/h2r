@@ -1,5 +1,5 @@
 //! Cloud saves: an account's private, versioned item store
-//! (docs/live/live-cloud-saves.md, docs/live/live-api.md "Cloud saves").
+//! (docs/live/cloud-saves/live-cloud-saves.md, docs/live/live-server/api/live-api.md "Cloud saves").
 //!
 //! An item is `(kind, name)`: a file of the account's save storage. Each
 //! write gives it the next version, and its bytes are named by their
@@ -27,7 +27,7 @@ pub const IF_MATCH: &str = "if-match";
 /// body that hashes to anything else.
 pub const SHA256_HEADER: &str = "x-h2-sha256";
 /// When the writer last changed the item: Unix milliseconds, its own clock.
-/// Conflict resolution compares these (docs/live/live-cloud-saves.md).
+/// Conflict resolution compares these (docs/live/cloud-saves/live-cloud-saves.md).
 pub const MODIFIED_HEADER: &str = "x-h2-modified";
 /// The version of the item a download or write answers with.
 pub const VERSION_HEADER: &str = "x-h2-version";

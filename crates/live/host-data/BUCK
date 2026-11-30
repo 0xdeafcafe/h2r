@@ -32,7 +32,7 @@ workspace_library(
     name = "host-data",
     crate = "host_data",
     crate_root = "crates/live/host-data/src/lib.rs",
-    description = "The dedicated host's game data: build the owner's bundle from their disc, and fetch, verify and cache it on a host (docs/live/dedicated-host.md, Game data bundle)",
+    description = "The dedicated host's game data: build the owner's bundle from their disc, and fetch, verify and cache it on a host (docs/live/live-server/dedicated-host/dedicated-host.md, Game data bundle)",
     features = [
         "default",
         "firefight",
@@ -62,7 +62,7 @@ workspace_test(
     name = "unit-tests",
     crate = "host_data",
     crate_root = "crates/live/host-data/src/lib.rs",
-    description = "The dedicated host's game data: build the owner's bundle from their disc, and fetch, verify and cache it on a host (docs/live/dedicated-host.md, Game data bundle)",
+    description = "The dedicated host's game data: build the owner's bundle from their disc, and fetch, verify and cache it on a host (docs/live/live-server/dedicated-host/dedicated-host.md, Game data bundle)",
     features = [
         "default",
         "firefight",

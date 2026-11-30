@@ -1,5 +1,5 @@
 //! The adapter from `superbounce_mode::State` to the HUD's view, and the
-//! values each state gives (docs/game/hud-kit.md, "States").
+//! values each state gives (docs/tools/hud-kit/hud-kit.md, "States").
 
 use hud_kit_core::views::superbounce::{
     self as sb, ARM, LOW_CHARGE, Lost, MESSAGE, MESSAGE_LOST_CROUCHED,

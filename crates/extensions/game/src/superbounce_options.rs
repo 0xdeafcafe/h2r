@@ -1,4 +1,4 @@
-//! The superbounce HUD's options (docs/game/superbounce.md, "The HUD's
+//! The superbounce HUD's options (docs/live/superbounce/superbounce.md, "The HUD's
 //! options"): which pieces of the HUD a game shows. They are options of
 //! the Superbounce rules script
 //! (`content/modes/rules/superbounce.rules`), carried in the
@@ -7,7 +7,7 @@
 //! ([`crate::variant_ext::in_game`]), its script reference, the script's
 //! IR ([`crate::rules::header::superbounce_options`]).
 //!
-//! The Pogo Stick's two options (docs/game/pogo-stick.md) are read the
+//! The Pogo Stick's two options (docs/live/superbounce/pogo-stick.md) are read the
 //! same way and kept with them: [`Options::pogo`] and
 //! [`Options::pogo_style`].
 //!
@@ -32,7 +32,7 @@ pub const MEDALS: &str = "medals";
 pub const SECOND_BOUNCE: &str = "second_bounce";
 pub const APPROACH_GUIDE: &str = "approach_guide";
 pub const CHARGE_SEGMENTS: &str = "charge_segments";
-/// The Pogo Stick as the secondary weapon (docs/game/pogo-stick.md).
+/// The Pogo Stick as the secondary weapon (docs/live/superbounce/pogo-stick.md).
 pub const POGO: &str = "pogo";
 /// Which stick: the script's `PogoStyle` enum, in [`Style`]'s order.
 pub const POGO_STYLE: &str = "pogo_style";

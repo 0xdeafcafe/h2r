@@ -1,4 +1,4 @@
-"""The cover on the room's Halo 2 game case, drawn here (docs/runtime/web-room.md,
+"""The cover on the room's Halo 2 game case, drawn here (docs/apps/h2-web/web-room.md,
 "The cover"). Nothing is loaded: no scan, no font, no picture of the game.
 
 `cover()` returns a (760, 540, 3) array in sRGB, its first row at the top: a

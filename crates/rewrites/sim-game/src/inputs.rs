@@ -1,5 +1,5 @@
 //! What the rows of the game store read from stores the world does not hold
-//! yet (docs/engine/sim-world.md, "Store slots"): the engine's globals
+//! yet (docs/rewrites/sim-world/sim-world.md, "Store slots"): the engine's globals
 //! and table, the players' data and the network session, the game time and
 //! the save module's cell. Derived state, neither saved nor hashed; the
 //! engine's seam imports it (`engine::game_seam`) at the points it imports

@@ -1,4 +1,4 @@
-//! The page's network transport (docs/runtime/web-runtime.md, "The
+//! The page's network transport (docs/runtime/web-runtime/web-runtime.md, "The
 //! network"): what every Live client in the browser sends its bytes through
 //! (`live_net::page::Transport`). HTTP is the worker's synchronous
 //! `XMLHttpRequest`, answered whole inside the call; a WebSocket is the
@@ -312,7 +312,7 @@ impl Sockets {
 /// `https://host/v1/sessions/<id>/relay/ticket`), or `None` for any other
 /// URL. A browser's WebSocket cannot send an `Authorization` header, so the
 /// transport spends the bearer on the ticket route and opens the relay with
-/// the ticket (docs/live/live-worker.md, "The co-op relay").
+/// the ticket (docs/live/live-worker/live-worker.md, "The co-op relay").
 pub fn ticket_url(ws_url: &str) -> Option<String> {
     let (scheme, rest) = ws_url.split_once("://")?;
     let http = match scheme.to_ascii_lowercase().as_str() {

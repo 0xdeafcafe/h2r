@@ -1,5 +1,5 @@
 //! One light's passes, `0x00031170` `render_light_passes`
-//! (docs/graphics/native-light-gather.md, "One light's passes", slice L5).
+//! (docs/rewrites/native-render/lighting/native-light-gather.md, "One light's passes", slice L5).
 //!
 //! [`plan`] reads and refuses before any write. [`run`] then makes the
 //! guest's steps in its order (**E** `0x00031170`..`0x00031518`), each
@@ -122,7 +122,7 @@ pub const CONSTANTS_ARGS: u32 = 0x10;
 /// body makes (whose return slot holds a continuation token). A hook on
 /// the item lists' return site `site::ITEMS` would never run: a return to
 /// a call continuation resumes generated code without applying entry
-/// overrides (docs/lifter/LIFTER.md, section 2).
+/// overrides (docs/recompiler/README.md, section 2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ConstantsCall {
     /// The entry `ESP` of the invocation that made the call.

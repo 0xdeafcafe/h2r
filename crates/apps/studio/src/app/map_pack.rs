@@ -1,4 +1,4 @@
-//! The Multiplayer Map Pack in the Maps list (docs/game/map-pack.md).
+//! The Multiplayer Map Pack in the Maps list (docs/formats/content/map-pack.md).
 //! Two places hold its maps: the map pack disc (or a folder of it), opened
 //! beside the Halo 2 disc (`editor_core::mappack`), and the copy the game
 //! installed under the data root (`h2 import-mappack`, or `h2 play`'s

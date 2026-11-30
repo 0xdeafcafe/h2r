@@ -3,7 +3,7 @@
 //! (`STRUCTURE_SECTION`, `MODEL_SECTION`): a section struct and its
 //! resources framed as a raw block (`blkh`, struct, `rsrc` resources,
 //! `blkf`), with its resource table. Design and the write classes it serves
-//! are in docs/editor/modeling-targets.md ("The session and the save").
+//! are in docs/tools/mesh-edit/modeling-targets.md ("The session and the save").
 //!
 //! The rule it keeps: a block read with [`SectionData::from_block`] and
 //! encoded again is the same bytes, and a resource that keeps its size

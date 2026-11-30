@@ -1,4 +1,4 @@
-//! `log.read`: the recent log lines (docs/runtime/logging.md, "Reading the
+//! `log.read`: the recent log lines (docs/runtime/logging/logging.md, "Reading the
 //! log"). The lines are `logging`'s bounded ring; a read changes nothing.
 
 use std::sync::Arc;

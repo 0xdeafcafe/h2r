@@ -1,6 +1,6 @@
 //! Geometry and pixels live: the Modeling tool's section patches and the
 //! Textures tool's painted pixels sent to a paired game as `edit.batch`
-//! raw entries (docs/editor/realtime-edits.md, "The editor").
+//! raw entries (docs/apps/studio/realtime-edits.md, "The editor").
 //!
 //! The model is [`super::tag_sync`]'s, over raw blocks:
 //!
@@ -56,7 +56,7 @@ const WAS_INLINE: usize = 64;
 /// Ids of raw requests: apart from the tag batches' (`Purpose::Edit`).
 const ID_BASE: u64 = 1 << 48;
 
-/// What a grown section's Pending row says (docs/editor/realtime-edits.md,
+/// What a grown section's Pending row says (docs/apps/studio/realtime-edits.md,
 /// "The editor": `now`, with a note).
 pub(crate) const GROWN_NOTE: &str = "a grown section: the level rebuilds for a moment";
 
@@ -71,7 +71,7 @@ pub enum SectionKind {
 }
 
 /// A raw entry's owner: the record whose raw pointer locates the bytes
-/// (docs/runtime/agent-api.md, "Raw edits").
+/// (docs/extensions/agent/agent-api.md, "Raw edits").
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Owner {
     Section { tag: u32, kind: SectionKind, index: u32 },
@@ -617,7 +617,7 @@ fn pixel_want(app: &App, cache: &mut PixelCache, want: &mut Want) {
 }
 
 /// One image's painted tiles in every LOD chain and mip it stores, as
-/// `assets::encode::encode_tiles` writes them (docs/editor/modeling.md,
+/// `assets::encode::encode_tiles` writes them (docs/tools/mesh-edit/modeling.md,
 /// "Texture editing"): the bytes a save patches in place. During a stroke
 /// the levels below mip 0 wait for its end.
 #[allow(clippy::too_many_arguments)]

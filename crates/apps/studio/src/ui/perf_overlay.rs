@@ -1,5 +1,5 @@
 //! View > Performance: the frame timing `studio.perf` reads, over the
-//! window (crate::perf, docs/editor/agent-api.md, "studio.perf").
+//! window (crate::perf, docs/apps/studio/agent-api/agent-api.md, "studio.perf").
 
 use dear_imgui_rs::{Condition, Ui, WindowFlags};
 

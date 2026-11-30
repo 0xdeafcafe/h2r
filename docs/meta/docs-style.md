@@ -8,16 +8,27 @@ without checking whether it is still true.
 
 | Kind | Where | States | Changes |
 |---|---|---|---|
-| Design | `docs/<area>/<topic>.md` | how our code works, or an unbuilt design (the status line says which) | in the same branch as the code |
-| Reference | `docs/<area>/<topic>.md` | facts that don't move: the retail binary, disc formats, a CLI or API contract | when a new fact is established |
-| Guide | `docs/<area>/<topic>.md` | how to do a task: build, deploy, run a check | when the steps change |
-| Notes | `docs/<area>/notes/<topic>.md` | dated evidence: measurements, experiments, research | appended; old entries are never rewritten |
+| Design | `docs/<group>/<crate>/<topic>.md` | how our code works, or an unbuilt design (the status line says which) | in the same branch as the code |
+| Reference | `docs/<group>/<crate>/<topic>.md` | facts that don't move: the retail binary, disc formats, a CLI or API contract | when a new fact is established |
+| Guide | `docs/<group>/<crate>/<topic>.md` | how to do a task: build, deploy, run a check | when the steps change |
+| Notes | `docs/<group>/<crate>/notes/<topic>.md` | dated evidence: measurements, experiments, research | appended; old entries are never rewritten |
 | Review | `docs/reviews/<yyyy-mm-dd>-<name>.md` | one dated review | never, after its date |
 | Index | `docs/README.md` | every page, one line each | when a page is added or removed |
 
-Areas are the existing folders: `lifter`, `runtime`, `perf`, `engine`,
-`formats`, `graphics`, `audio`, `input`, `game`, `halo1`, `live`, `editor`,
-`dev`. `docs/reviews` holds reviews and `docs/meta` holds this page.
+### Where a page lives
+
+The tree mirrors the crates: a page goes under the crate that owns the model
+it describes, `docs/<group>/<crate>/<topic>.md` for `crates/<group>/<crate>`.
+A page that spans a group's crates sits at `docs/<group>/<topic>.md`.
+`docs/tools/h1/` (the `h1*` converter crates) and `docs/live/web/` (`web/`)
+are the two family folders.
+
+- A crate with more than about 20 pages groups them in topic folders below
+  its folder (`docs/rewrites/native-render/lighting/`). Topic folders are free;
+  `docs-check.py` checks only the `<group>/<crate>` level (the `tree` check).
+- Retail-binary maps with no single owner go in `docs/retail/`.
+- `docs/dev` holds build and repository guides, `docs/reviews` holds reviews
+  and `docs/meta` holds this page.
 
 A design page never holds a logbook and a note never states the design. A
 page with both gets split: the design keeps the path, the dated material
@@ -30,7 +41,7 @@ the machine or method, and how to reproduce it. The page opens with one line
 naming the design page it supports. Nothing in `notes/` says what the code
 does today.
 
-Each area keeps one `notes/not-adopted.md`: one row per experiment that lost
+Each group keeps one `docs/<group>/notes/not-adopted.md`: one row per experiment that lost
 (what it was, the result, the commit that removed it), so nobody builds it
 twice.
 
@@ -61,14 +72,17 @@ open: short, plain, direct.
 
 ## Paths and headings are an interface
 
-Code comments cite docs by path and often by section (`docs/game/maps.md §2`,
-`docs/halo1/sky.md, "Indoor fog"`): about 2,500 citations of 157 pages, 680
+Code comments cite docs by path and often by section (`docs/formats/content/maps.md §2`,
+`docs/tools/h1/assets/sky.md, "Indoor fog"`): about 2,500 citations of 157 pages, 680
 naming a section.
 
-- Don't rename or move a design, reference or guide page. To split one, keep
-  its path and add new files beside it.
+- A page moves only when its crate does, or when its topic changes crates.
+  Move it with `scripts/docs-move.py` (dry run first, `--apply` after): it
+  runs `git mv` and repoints every relative link and every `docs/...md`
+  citation in code and docs. Don't rename a page for style. To split one,
+  keep its path and add new files beside it.
 - Before removing or renaming a heading, find its citations:
-  `git grep -n 'docs/<area>/<page>.md' -- crates platform scripts web`. Keep a
+  `git grep -n 'docs/<group>/<crate>/<page>.md' -- crates platform scripts web`. Keep a
   cited heading's exact text, or fix the comment in the same branch.
 - New pages don't number their headings. A numbered page keeps the numbers
   code cites.

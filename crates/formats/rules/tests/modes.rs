@@ -134,7 +134,7 @@ fn siege_attackers_take_the_sites_then_the_flag_stand() {
 
 /// Each site and the final stand show their boundary in the defenders'
 /// colour, and a site the attackers take turns to theirs
-/// (docs/game/gametype-markers.md, "In a script").
+/// (docs/formats/game-markers/gametype-markers.md, "In a script").
 #[test]
 fn siege_shows_each_site_in_its_holders_colour() {
     let (ir, _) = siege(&[]);
@@ -259,7 +259,7 @@ fn siege_with_no_flag_stands_leaves_those_lines_to_the_engine() {
 /// while one team is on it alone, and the phase clock runs out. The attacker
 /// is still on the site then, so the phase runs on for the overtime, and a
 /// contested front does not hold it open past that: the defenders win when
-/// the overtime runs out (docs/game/rules-engine.md, "Phases: attack and
+/// the overtime runs out (docs/formats/rules/rules-engine.md, "Phases: attack and
 /// defend").
 #[test]
 fn siege_defenders_hold_a_contested_site_until_the_clock_runs_out() {
@@ -1433,7 +1433,7 @@ fn siege_sends_the_attackers_bots_at_the_site_and_the_defenders_to_hold_it() {
 }
 
 /// The built-in layouts the Siege recipe made (`h2 siege layout`;
-/// docs/game/rules-engine.md, "Siege layouts"), each with the scenario
+/// docs/formats/rules/rules-engine.md, "Siege layouts"), each with the scenario
 /// `--scenario` wrote for it.
 const RECIPE_LAYOUTS: &[(&str, &str)] = &[
     ("zanzibar", include_str!("scenarios/siege_zanzibar.json")),
@@ -1743,7 +1743,7 @@ fn every_game_type_scores_what_its_retail_trace_scores() {
 fn each_retail_game_type_has_a_trace() {
     let games: Vec<&str> = ORACLES.iter().map(|(g, _)| *g).collect();
     assert_eq!(games, ["slayer", "ctf", "assault", "oddball", "koth", "juggernaut", "territories"]);
-    // The seven retail engine indices the built-ins answer (docs/game/rules-engine-ports.md).
+    // The seven retail engine indices the built-ins answer (docs/formats/rules/rules-engine-ports.md).
     for engine in [1u8, 2, 3, 4, 7, 8, 9] {
         assert!(rules::builtin::builtin(engine).is_some(), "engine {engine} has a script");
     }

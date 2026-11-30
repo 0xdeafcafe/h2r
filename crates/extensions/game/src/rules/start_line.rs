@@ -1,6 +1,6 @@
 //! Round-start announcements. The game's event initializer makes a broadcast
 //! event. Its post routine delivers it locally and through the simulation.
-//! See docs/game/notes/2026-11-24-game-type-engine-reads.md, "The start line".
+//! See docs/formats/rules/notes/2026-11-24-game-type-engine-reads.md, "The start line".
 
 use ::rules::types::{StartLine, Type};
 use guest_layout::entry::{Cx, GuestCall};

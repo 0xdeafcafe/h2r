@@ -72,7 +72,7 @@ impl Feature for SimExtFeature {
             ID,
             "Extension sim state saved with checkpoints, snapshots and films",
         )
-        .doc("docs/engine/sim-rewrite.md")
+        .doc("docs/rewrites/sim-rewrite.md")
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {

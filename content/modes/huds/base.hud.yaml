@@ -1,4 +1,4 @@
-# The base score and time HUD (docs/game/game-types-without-carriers.md, "The display"):
+# The base score and time HUD (docs/formats/rules/game-types-without-carriers.md, "The display"):
 # two lines at the frame's bottom right, above Halo 2's score plate, its
 # lowest where the Firefight block's and the Siege block's lowest is: the
 # score under the type's `points` label, and the clock a line's height

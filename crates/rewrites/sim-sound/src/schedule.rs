@@ -1,5 +1,5 @@
 //! A sound's end tick: `start + duration_ticks(duration_ms)`, the engine's
-//! own rounding (docs/engine/sound-instances.md).
+//! own rounding (docs/rewrites/sim-sound/sound-instances.md).
 
 use crate::events::TICKS_PER_SECOND;
 

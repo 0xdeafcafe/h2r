@@ -1,7 +1,7 @@
 //! The retail class table: for each Firefight class the kit's stage two
 //! can copy, the `char` tag that is that class and the campaign maps that
 //! carry it, from a census of the retail disc's tag names
-//! (docs/game/notes/2026-11-26-firefight-class-census.md). Names only: the
+//! (docs/formats/firefight/notes/2026-11-26-firefight-class-census.md). Names only: the
 //! tags themselves are read from the owner's own disc when the kit is
 //! built (`h2 firefight kit MAP --retail-classes`).
 
@@ -60,14 +60,14 @@ pub const CLASSES: [RetailClass; 5] = [
 
 /// The Flood and human classes. **V** throughout: the `char` names and the
 /// donors come from the design's reading of the campaign maps' tag names
-/// (docs/game/firefight.md, "Factions"), not from a census of the disc.
+/// (docs/formats/firefight/firefight.md, "Factions"), not from a census of the disc.
 /// The census step (P1, `h2 firefight kit MAP --classes ... --cost`) settles
 /// each tag and its donor, and the table changes with it. A class whose
 /// tag or donor is not there is a refusal that names it
 /// ([`choose_factions`]); nothing falls back to another class.
 pub mod donors {
     /// `char` tag of the Flood combat form that keeps the Elite's body. **V**:
-    /// docs/formats/tag-schema.md says `transplant` refuses its tree (a
+    /// docs/formats/tags/tag-schema.md says `transplant` refuses its tree (a
     /// `jmad` of `sentinel_aggressor`), so this class may be refused as
     /// uncopyable until P1 settles it.
     pub const FLOOD_COMBAT_ELITE: &str =

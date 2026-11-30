@@ -1,5 +1,5 @@
 //! `h2 map testbuild`: write builder load-test maps for `H2_MAP_DIR`.
-//! See docs/formats/map-builder.md, "Load tests".
+//! See docs/formats/map/map-builder.md, "Load tests".
 use std::fs::File;
 use std::io::{BufReader, Cursor};
 use std::path::PathBuf;
@@ -14,7 +14,7 @@ const USAGE: &str = "usage: h2 map testbuild [disc.iso] --out DIR [--map NAME] [
   DIR/<fresh variant>/NAME.map (index tail cleared, header from scratch);
   with --keep-tail or --keep-header only the fresh variant is written;
   with --relocate-all only DIR/relocated/NAME.map (every tag the inferred
-  schema can relocate rebuilt at a new address, docs/formats/tag-schema.md);
+  schema can relocate rebuilt at a new address, docs/formats/tags/tag-schema.md);
   load one with H2_MAP_DIR=DIR/<variant> h2 play <disc> --level NAME";
 
 #[derive(Debug, PartialEq, Eq)]

@@ -1,4 +1,4 @@
-//! The edit arena (docs/editor/realtime-edits.md, "Four write primitives"): guest
+//! The edit arena (docs/apps/studio/realtime-edits.md, "Four write primitives"): guest
 //! memory for tag blocks that outgrow their place in the metadata.
 //!
 //! A tag block is a `(count, address)` pair and a run of elements with

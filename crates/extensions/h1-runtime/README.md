@@ -18,5 +18,5 @@ Hooks that only converted Halo 1 maps need. It holds two today: the projectile v
 
 ## Docs
 
-- [README.md](../../../docs/halo1/README.md)
+- [README.md](../../../docs/tools/h1/README.md)
 - [crate-structure.md](../../../docs/dev/crate-structure.md)

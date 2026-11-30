@@ -1,5 +1,5 @@
 //! Entries G (`0x0014a5b0`, the sphere cluster flood) and H (`0x000bb050`,
-//! the object spatial visit). See docs/engine/collision-queries.md.
+//! the object spatial visit). See docs/rewrites/sim-collision/collision-queries.md.
 //!
 //! Both read their arguments and the live words they need, run the kernel
 //! over the structure's decoded portal graph, and only then write what the

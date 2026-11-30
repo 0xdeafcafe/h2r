@@ -1,4 +1,4 @@
-//! PK10 (docs/editor/studio-redesign.md, "Conversions"): `convert` items
+//! PK10 (docs/apps/studio/studio-redesign.md, "Conversions"): `convert` items
 //! with an invented converter. No disc bytes: the converter's "disc" is a
 //! word and its outputs are small files it writes.
 use std::cell::RefCell;

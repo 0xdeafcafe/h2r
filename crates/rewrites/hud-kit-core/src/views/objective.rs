@@ -1,4 +1,4 @@
-//! The display of a scripted game (docs/game/game-types-without-carriers.md,
+//! The display of a scripted game (docs/formats/rules/game-types-without-carriers.md,
 //! "The display"): a base HUD, shown in a Party game alone
 //! (`game::rules::base_hud`), with the score under the type's `points`
 //! label and the clock, and one HUD for each objective type, fed by the

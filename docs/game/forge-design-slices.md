@@ -1,6 +1,6 @@
 # Forge design: slices, decisions and evidence
 
-The build slices, decisions, evidence and open items. Part of [forge-design.md](forge-design.md).
+The build slices, decisions, evidence and open items. Part of [forge-design.md](../extensions/forge/forge-design.md).
 
 ## Slices
 
@@ -16,22 +16,22 @@ and the game. Sizes as under Features.
 | **F5** | Synchronous mode: the log on the network, roles, holding, join in progress, the film record | M | F3's results, F4 | two fake peers and a host converge to one head under reordered proposals; a second hold is refused; a late joiner's document equals the host's; a film with entries replays to the same `ForgeExt` hash. **Built** (below), except the `ForgeExt` hash, which waits for F7; the co-op link offers its lanes (`game/src/forge_glue/link.rs`) and the game's run of it is unproven; the lobby still refuses Start Game with a remote member (`lobby_mode::REMOTE_REFUSAL`) until that run is proved ([notes/forge-probes.md](notes/forge-probes.md), "The synchronous Forge link in a real game") |
 | **F6** | Teleporters and retail links: the Links tool, channels, device groups | M | F4 | a linked pair writes two flags with one identifier on a fixture; the bots' generator finds the link; unlink restores the bytes. **Built**, for the map's own flags and the flags a kit session adds (`link_tests`, `kit_tests`); the generator half is `bots::autonav::teleporter_flags` and `link_teleporters`, checked over a linked pair in `crates/tools/forge-build/tests/links.rs` |
 | **F7** | `ForgeExt`: volumes, the graph, emitters. Not needed for a Firefight map | L | F4; sim-rewrite's blob hooks | the blob round-trips and enters the hash; a graph fixture's outputs per tick match a table; one, two and eight workers give the same bits; an emitter fires on the scheduled ticks and stops at its limit; a graph's squad sink makes the director's `SquadOp` |
-| **F8** | Barriers and block-out: pieces from a definition in the document, the natural set, the dev textures, sizing on a grid, slots, the Structure and Natural groups. Its slices are BO1 to BO12 of [forge-blockout.md](forge-blockout.md) | L | F2, modeling slice 8; BO12's enable input needs F7 | each generated `coll` passes `collision_build::verify::check` and random segment tests against brute force; the same definition gives the same bytes twice; a barrier's enable input switches it over a fake game; the rest in that page's slice table |
-| **F9** | Nav: Forge objects as generator input, **Generate nav**, the overlay, problems | M | F4 | a fixture with a block-out ramp gains the sectors and link that make a ledge reachable; a spawn off the mesh is reported. **Built**: the Nav tool draws the sectors and links in the game, and the bots take the generated mesh in a match ([forge-nav.md](forge-nav.md)) |
+| **F8** | Barriers and block-out: pieces from a definition in the document, the natural set, the dev textures, sizing on a grid, slots, the Structure and Natural groups. Its slices are BO1 to BO12 of [forge-blockout.md](../extensions/forge/forge-blockout.md) | L | F2, modeling slice 8; BO12's enable input needs F7 | each generated `coll` passes `collision_build::verify::check` and random segment tests against brute force; the same definition gives the same bytes twice; a barrier's enable input switches it over a fake game; the rest in that page's slice table |
+| **F9** | Nav: Forge objects as generator input, **Generate nav**, the overlay, problems | M | F4 | a fixture with a block-out ramp gains the sectors and link that make a ledge reachable; a spawn off the mesh is reported. **Built**: the Nav tool draws the sectors and links in the game, and the bots take the generated mesh in a match ([forge-nav.md](../tools/forge-nav/forge-nav.md)) |
 | **F10** | Transplant recipes and monitor bodies (the bodies are built: "The monitor body"). Enemy classes do not wait for it: they are the AI ground's (FA6) | L | F2, F3's headroom | on invented maps, a transplanted closure reads back and references resolve; a recipe over the headroom is refused with its cost; the census and the body runs go in notes |
-| **F11** | AI: Firefight maps. Markers and the ground build are **built**; the rest is slices FA1 to FA8 of [forge-firefight.md](forge-firefight.md): the lobby's pick of a map variant with ground, the wave set in the document, a wave test in the session, Map Waves, the Waves screens, enemy classes, the AI tool, other machines | L | F4; `firefight-kit`, the Firefight runtime | a variant with markers and a recipe materialises to the kit's build of the same labels (`crates/tools/forge-build/src/ground.rs`); each FA slice's named tests |
+| **F11** | AI: Firefight maps. Markers and the ground build are **built**; the rest is slices FA1 to FA8 of [forge-firefight.md](../extensions/forge/forge-firefight.md): the lobby's pick of a map variant with ground, the wave set in the document, a wave test in the session, Map Waves, the Waves screens, enemy classes, the AI tool, other machines | L | F4; `firefight-kit`, the Firefight runtime | a variant with markers and a recipe materialises to the kit's build of the same labels (`crates/tools/forge-build/src/ground.rs`); each FA slice's named tests |
 | **F12** | `asset-import`: glTF props, then skins on a chassis, then FBX | L | modeling slices 2, 6, 8 | invented glTF files in, tags out that `tags` decodes to the same mesh within quantisation; a mapping that drops a chassis node is refused; a missing bundle materialises with aliases and equal tag indices |
 | **F13** | Shape and Paint in game: instance moves, face push and pull, strokes, previews | L | F4, modeling slices 1 to 3, 5 to 7, 11 | a face pull over a fake game is one Mesh op and one preview; replaying the document gives the editor's bytes for the same ops |
-| **F14** | Live: `ForgePublished`, the gate, Game Setup's **Players can edit** row and the published maps under **Change Map > Forge** ([map-select.md](map-select.md)), prefabs as a shared kind, both homes | M | F2 | the server refuses a non-document and an oversize one; a joiner without the base is refused before load; the parity suite passes in both homes |
-| **F15** | Host-replicated mode: the definition and world split, mirrors, shared schedules, actor puppets (the actor channel of [ai-networking.md](ai-networking.md), slices AN2 to AN5), the `ForgeExt` definition hash, the per-map capability mark | L | F5, F7, F11, F3's replication results, AN2 to AN5 | a fake host and two fake clients: a mirror follows its host object within one correction; an emitter's shots fall on the same ticks on all three; a client's `ForgeExt` definition hash equals the host's after reordered delivery; a puppet's pose matches the host actor's; a map with AI is refused in this mode while puppets are off |
+| **F14** | Live: `ForgePublished`, the gate, Game Setup's **Players can edit** row and the published maps under **Change Map > Forge** ([map-select.md](../extensions/game/map-select.md)), prefabs as a shared kind, both homes | M | F2 | the server refuses a non-document and an oversize one; a joiner without the base is refused before load; the parity suite passes in both homes |
+| **F15** | Host-replicated mode: the definition and world split, mirrors, shared schedules, actor puppets (the actor channel of [ai-networking.md](../live/actor-net/ai-networking.md), slices AN2 to AN5), the `ForgeExt` definition hash, the per-map capability mark | L | F5, F7, F11, F3's replication results, AN2 to AN5 | a fake host and two fake clients: a mirror follows its host object within one correction; an emitter's shots fall on the same ticks on all three; a client's `ForgeExt` definition hash equals the host's after reordered delivery; a puppet's pose matches the host actor's; a map with AI is refused in this mode while puppets are off |
 | **F16** | Full vertex editing in game: vert, edge and face modes, loop and ring select, loop cut, merge and weld, bevel and inset, texture coordinates, on a pad and with mouse and keyboard | L | F13, modeling slice 4 | every pad gesture is one `MeshOp` equal to the editor's for the same edit; `Page` tables for the radial menu and each tool's options; a session's ops replay to the editor's bytes |
 | **F17** | Custom models on Live: the `model_uploads` flag and request, the `model-bundle` kind, the upload and publish checks in both homes, reports with `third_party_asset`, the Models queue in Halo Admin, the gate's bundle download, **Show other players' models** | M | F12, F14 | each refusal in the check's table, in both homes through the parity suite; approval and revocation replay from the log; three reports hide a bundle; a taken-down bundle makes a joiner draw the chassis; an unapproved account's publish naming a bundle is refused |
 
 | **P1** | Precision in `forge::tool`: the settings (movement snap, rotation snap, axes, fine movement) in the profile's store, thrust, Halo 3's manipulate (push, pull, roll), Coordinates with typed numbers and nudges, Reset orientation, Duplicate; their rows and the Coordinates screen; `forge.input` and `forge.status` carry them | M | F4, U4 | `tool_tests` tables: a held frame rounds to each grid in World and Local axes; the turn since pickup rounds and pickup never turns an object; a Coordinates visit is one `Placement::Set` and one undo step; a typed number outside the bounds is refused; Duplicate is one `Placement::Add`; `Page` tables for Tool settings and Coordinates |
 | **P2** | Kit sessions (**built**: `forge::kit`, `forge::session::entries`, `map_variant::pick_kit`): a Forge-mode start materialises the draft with `forge_kit` and loads the package; netgame equipment entries, starting locations, netgame flags and teleporter flags as Kit edits; the Weapons, Vehicles, Equipment, Teleporters, Spawns and Goals groups; Team, Role and Order rows; goals listed by the session's game type | L | F2, F3's kit and capacity results, U2 | over a fake game on a kit fixture: an added entry raises the root count and writes the reserved row; a goal of a type the game type does not read is not offered; undo restores the count and the bytes; a map without the kit refuses the add with the reason; the materialised start resolves to the package |
-| **P3** | Item properties: Respawn time; Game types and Place at start once their fields are decoded in [scenario-editor.md](../editor/scenario-editor.md) | S | P2 | a table of `properties(kind)`; each row's write is one typed `FieldWrite` with its `was`; a row whose field is not decoded is absent |
+| **P3** | Item properties: Respawn time; Game types and Place at start once their fields are decoded in [scenario-editor.md](../tools/scenario-edit/scenario-editor.md) | S | P2 | a table of `properties(kind)`; each row's write is one typed `FieldWrite` with its `was`; a row whose field is not decoded is absent |
 | **P4** (built) | The Forge menu has Placed objects over `Session::objects` and Map limits over the live counts shared with `forge.capacity` | S | U4 | `Page` tables; browser group order and fly-to; a synthetic guest supplies pool and block counts to the read-only limits page |
-| **P5** (built) | Selection (Properties and Hold A), groups with a local pivot picker and a lock, prefabs as local files, labels ([rules-engine.md](rules-engine.md#forge-labels)): one step of `forge_doc::FORMAT` for groups and labels, and a prefab file with its own number | M | P1 | golden vectors for the group ops and the prefab file; a pivot change or group move is one undo step; a member's removal is refused while grouped; a prefab naming a tag the map lacks is refused by name; the seeded fuzz covers the ops; a document of the older format still reads; gate, tool and picker tests cover the selection gesture and pivot choice |
+| **P5** (built) | Selection (Properties and Hold A), groups with a local pivot picker and a lock, prefabs as local files, labels ([rules-engine.md](../formats/rules/rules-engine.md#forge-labels)): one step of `forge_doc::FORMAT` for groups and labels, and a prefab file with its own number | M | P1 | golden vectors for the group ops and the prefab file; a pivot change or group move is one undo step; a member's removal is refused while grouped; a prefab naming a tag the map lacks is refused by name; the seeded fuzz covers the ops; a document of the older format still reads; gate, tool and picker tests cover the selection gesture and pivot choice |
 | **P6** | Lights: a generated light piece in the kit, the Lights group, Colour, Size and Brightness as tag field writes | M | F8, P2 | the generated tags decode through `tags`; each property is one `TagWrite`; a light over the per-map cap is refused |
 
 F2 and F3 can proceed independently of each other. F4 needs F2 and
@@ -42,15 +42,15 @@ F13 then F16. F17 follows F12 and F14. P1 and P4 follow the screens of
 slice U4 and can run beside each other; P2 waits for F3's measurements;
 P5 is the only slice that changes the document's format before F7. The
 UI slices (U1 to U7, K1 to K4) are in
-[forge-firefight-ui.md](forge-firefight-ui.md), "Slices". The slices
+[forge-firefight-ui.md](../extensions/forge/forge-firefight-ui.md), "Slices". The slices
 that edit the map's own entries and build map variants (M1 to M10, D1
 to D5, V1 to V9, G1) are in
-[forge-map-variants.md](forge-map-variants.md), "Slices", and their UI
+[forge-map-variants.md](../extensions/forge/forge-map-variants.md), "Slices", and their UI
 (K5, H1 to H3, S1 to S6) in
-[forge-map-variants-ui.md](forge-map-variants-ui.md), "Slices". F8's
-slices (BO1 to BO12) are in [forge-blockout.md](forge-blockout.md),
+[forge-map-variants-ui.md](../extensions/forge/forge-map-variants-ui.md), "Slices". F8's
+slices (BO1 to BO12) are in [forge-blockout.md](../extensions/forge/forge-blockout.md),
 "Slices", and the markers' icons and play forms (MK10 to MK16) in
-[gametype-marker-forms.md](gametype-marker-forms.md), "Slices".
+[gametype-marker-forms.md](../formats/game-markers/gametype-marker-forms.md), "Slices".
 
 **F1 in detail.** `crates/formats/forge-doc` defines `ForgeDoc`, `Op`,
 `OpId`, `Recipe`, `ImportSlot`, `Entry`, `Proposal` and `Refusal`.
@@ -76,7 +76,7 @@ canonical document and the locally built map. They resolve through
 and recipe contract.
 
 **F3 in detail.** Methods in `crates/extensions/agent` with their
-`agent-proto` types and fake-game tests. The [Forge probes](../runtime/agent-api-modes.md#forge-probes) read the arena
+`agent-proto` types and fake-game tests. The [Forge probes](../extensions/agent/agent-api-modes.md#forge-probes) read the arena
 cursors, object pool, block counts and candidate kit tails.
 `forge.probe {what: "replication", group}` makes one object on an
 `mp_host` so the client can check for it through `sim.objects`.
@@ -86,7 +86,7 @@ AI flags and the actor count. `{what: "kit"}` gives a runtime census
 alongside the block counts for comparison with the base map. The
 [measurement procedure](notes/forge-probes.md) covers all four probes.
 The replication and AI questions can also be read with `net.replication`
-and `world.ai` ([ai-networking.md](ai-networking.md), probes P1 and P2).
+and `world.ai` ([ai-networking.md](../live/actor-net/ai-networking.md), probes P1 and P2).
 
 **F4 in detail.** `forge_map` reads the active cache, validates the
 base map and constructs the palette, placement counts, object budget,
@@ -154,7 +154,7 @@ set, so a refused one leaves nothing behind.
 | `NoRoom` | 2 | the map has no room for it |
 
 The Forge record keeps each refusal (field 3,
-[forge-map-variants.md](forge-map-variants.md)). The game reads it back
+[forge-map-variants.md](../extensions/forge/forge-map-variants.md)). The game reads it back
 (`forge_map::kit_bodies`) and refuses that body by name. A kit with no
 Monitor refuses Forge: "Forge needs the Monitor, and this map's kit has
 none: ...". No body stands in for another.
@@ -188,7 +188,7 @@ runs at each game tick of an admitted session:
 
 The park clears the bit only where it set it, and only on the same object.
 The biped is left out of the main view by the "not drawn" exit at
-`OBJECT_RENDER_SETUP` ([occlusion-culling.md](../graphics/occlusion-culling.md),
+`OBJECT_RENDER_SETUP` ([occlusion-culling.md](../rewrites/engine/occlusion-culling.md),
 "Where to skip"). The hook runs first, ahead of the native scene lists'
 setup, so the biped has no layer-3 items. It stays in the visibility
 list, so its shadow is still chosen as a caster. The tool's camera is the
@@ -197,7 +197,7 @@ drawn view of seat 0 (`spectator_view::drawn_view`).
 Start Game in a Forge lobby swaps into the body as soon as the player has
 a unit. A local level boot starts in the biped. `forge.status` gives
 `body`, `body_choice`, `bodies` and `parked`
-([agent-api.md](../runtime/agent-api.md)).
+([agent-api.md](../extensions/agent/agent-api.md)).
 
 The `private-view-overlay` skip (`spectator_view::skips_black_overlay`)
 is for the agent camera, the Pogo chase camera and Theater's cameras,
@@ -318,11 +318,11 @@ shared session proposes one op per edit: a command that makes several
 (a move that unlinks) is as many proposals, and another seat's edit may
 fall between them. `forge.status`, `forge.propose`, `forge.log`,
 `forge.doc` and `forge.things` answer from the node's state
-([agent-api.md](../runtime/agent-api.md), "Shared Forge session").
+([agent-api.md](../extensions/agent/agent-api.md), "Shared Forge session").
 
 The film's `FRGE` extension records open with the welcome and then
 carry each stream item the machine applied, at the tick it applied it
-(`forge::net::film`, [film-format.md](film-format.md)). Watermarks are
+(`forge::net::film`, [film-format.md](../live/film/film-format.md)). Watermarks are
 not recorded. The editor leaves each record with
 `forge_glue::net::record_edit`, and the recorder writes them with
 `forge_glue::net::take_edits` before the game tick's first film tick
@@ -361,7 +361,7 @@ at the teleporter flags the session added and at placed machines. A
 starts a link on the first and makes it on
 the second; the delete action removes the aimed thing's latest link, and
 the Properties action opens the Link question with **Remove link**
-(the buttons: [forge-editing.md](forge-editing.md), "Controls"). A teleporter pair takes the
+(the buttons: [forge-editing.md](../extensions/forge/forge-editing.md), "Controls"). A teleporter pair takes the
 channel either flag already has through a link, the sender's first, else
 the sender's own, else the lowest no teleporter uses. The session writes
 each changed identifier of the map's own flags into the loaded scenario
@@ -378,7 +378,7 @@ Rebuild edits in the HUD title and `forge.status`. Deleting a linked
 machine or flag ends its links in the same undo step.
 
 **F7 in detail.** `ForgeExt` is the `FORGE` record of the `SimExt` blob
-([sim-rewrite.md](../engine/sim-rewrite.md), "The `SimExt` blob"),
+([sim-rewrite.md](../rewrites/sim-rewrite.md), "The `SimExt` blob"),
 which registers the kind and holds no record until this slice. It
 carries what Forge adds that retail has no home for: emitter timers,
 logic node state, barrier switches and volume occupancy ("Who owns
@@ -399,20 +399,20 @@ cost when the map has no room. The monitor bodies ("The monitor
 body") use `firefight_kit::copy_unit`, not the recipe. The
 one transplant a Firefight map needs is narrower and does not use the
 recipe: the AI ground's class list
-([forge-firefight.md](forge-firefight.md), "Enemy classes") goes
+([forge-firefight.md](../extensions/forge/forge-firefight.md), "Enemy classes") goes
 through `firefight_kit::Classes`, which has the cost report, the cut
 order and the sound gestalt merge, and whose donors are the kit's
 retail class table.
 
 **F11 in detail.** Forge adds no AI machinery of its own.
-[forge-firefight.md](forge-firefight.md) is the design and the slice
+[forge-firefight.md](../extensions/forge/forge-firefight.md) is the design and the slice
 table. In brief:
 
 - **Where squads arrive, and what they walk on.** The author places
   `ff_drop`, `ff_base` and `ff_cover` markers; **Build AI ground**
   hands them to `firefight_kit::ground::build`, which makes the
   sectors, zones, firing positions, sixteen squad slots and hunt
-  orders a kit map has ([forge-map-variants.md](forge-map-variants.md),
+  orders a kit map has ([forge-map-variants.md](../extensions/forge/forge-map-variants.md),
   "AI ground"). This is built.
 - **What arrives.** The document carries one wave set, a
   `firefight::Def` as the built-in sets are written. The Waves screens
@@ -424,7 +424,7 @@ table. In brief:
 - **Enemy classes** past the Elite come with the ground recipe, from
   the player's campaign maps.
 - **Networking** is Firefight's: the distributed model with host actors
-  ([ai-networking.md](ai-networking.md)). No synchronous session is
+  ([ai-networking.md](../live/actor-net/ai-networking.md)). No synchronous session is
   needed.
 
 ## Decisions
@@ -435,7 +435,7 @@ The owner's choices, which the sections above follow.
    well. Both are planned: F5, then F15.
 2. **Imported models.** They may be shared on Live, but only by accounts
    an admin has approved, with a report path and review in Live Admin
-   ([forge-features.md](forge-features.md), "Custom models on Live").
+   ([forge-features.md](../extensions/forge/forge-features.md), "Custom models on Live").
 3. **Geometry on a pad.** Block-out with face push and pull first (F8,
    F13), then full vertex editing in game (F16).
 4. **Monitor bodies.** Forge sessions only. They are not player models
@@ -446,14 +446,14 @@ The owner's choices, which the sections above follow.
    `expect.map_id` checks the resulting ID at build and load.
 7. **The model is Halo 3's and Reach's Forge**, with the advanced
    features of Halo Infinite's that fit Halo 2's engine
-   ([forge-editing.md](forge-editing.md), "What it takes after"). The
+   ([forge-editing.md](../extensions/forge/forge-editing.md), "What it takes after"). The
    look stays Halo 2's.
 8. **Forge is a lobby mode**, not a main menu row. It is a mode of the
    party lobby in Split Screen, System Link and Xbox Live custom games
-   ([party-lobby.md](party-lobby.md)); Theater is the main menu's sixth
+   ([party-lobby.md](../extensions/game/party-lobby.md)); Theater is the main menu's sixth
    row.
 9. **Halo 3's buttons**, the axis gizmo and the motion tracker in the
-   monitor ([forge-firefight-ui.md](forge-firefight-ui.md),
+   monitor ([forge-firefight-ui.md](../extensions/forge/forge-firefight-ui.md),
    "Decisions").
 
 ## Evidence
@@ -469,8 +469,8 @@ The owner's choices, which the sections above follow.
 - **Code**: `bots::autonav::build_map` (`crates/live/bots/src/autonav.rs`)
   and the generator version `cache::GENERATOR`.
 - **Code**: `Converted::install` puts a built tag into a `TagSet`
-  ([models.md](../halo1/models.md), "API"); converted Halo 1 maps built
-  this way load and play ([map-builder.md](../formats/map-builder.md)).
+  ([models.md](../tools/h1/objects/models.md), "API"); converted Halo 1 maps built
+  this way load and play ([map-builder.md](../formats/map/map-builder.md)).
 - **Code**: `forge-doc` defines the portable document, recipes, and log
   validation and folding.
 - **Code**: `forge-build` materialises the document, including its kit
@@ -484,7 +484,7 @@ The owner's choices, which the sections above follow.
 ## Not verified
 
 - Everything marked **S** here and in
-  [forge-features.md](forge-features.md). The first to settle, in F3: tag
+  [forge-features.md](../extensions/forge/forge-features.md). The first to settle, in F3: tag
   headroom on each multiplayer map; which object groups replicate from a
   host; the synchronous protocol on a multiplayer map; the AI flag in
   multiplayer; that kit entries are inert.
@@ -502,35 +502,35 @@ The owner's choices, which the sections above follow.
   replication, and the bandwidth of corrections and poses.
 - Whether a placement's scale reaches collision and physics.
 - Materialise and nav build times on real maps.
-- Everything [forge-editing.md](forge-editing.md) and
-  [forge-firefight-ui.md](forge-firefight-ui.md) list as not verified.
+- Everything [forge-editing.md](../extensions/forge/forge-editing.md) and
+  [forge-firefight-ui.md](../extensions/forge/forge-firefight-ui.md) list as not verified.
 
 ## Related
 
-- [forge-features.md](forge-features.md): each feature in detail.
-- [forge-firefight.md](forge-firefight.md): Firefight maps built in a
+- [forge-features.md](../extensions/forge/forge-features.md): each feature in detail.
+- [forge-firefight.md](../extensions/forge/forge-firefight.md): Firefight maps built in a
   session: the wave set, the test, the lobby, slices FA1 to FA8.
-- [forge-editing.md](forge-editing.md): the monitor's controls, tools
+- [forge-editing.md](../extensions/forge/forge-editing.md): the monitor's controls, tools
   and properties.
-- [forge-firefight-ui.md](forge-firefight-ui.md): the screens and HUD.
-- [forge-map-variants.md](forge-map-variants.md),
-  [forge-map-variants-ui.md](forge-map-variants-ui.md): editing the
+- [forge-firefight-ui.md](../extensions/forge/forge-firefight-ui.md): the screens and HUD.
+- [forge-map-variants.md](../extensions/forge/forge-map-variants.md),
+  [forge-map-variants-ui.md](../extensions/forge/forge-map-variants-ui.md): editing the
   map's own placements, the map variant file, the lobby and Live, and
   the editor's readout, world marks and screens.
-- [notes/forge-prior-art.md](notes/forge-prior-art.md): Halo 3, Reach
+- [notes/forge-prior-art.md](../extensions/forge/notes/forge-prior-art.md): Halo 3, Reach
   and Infinite Forge, with sources.
-- [forge.md](forge.md): retail evidence.
-- [scenario-editor.md](../editor/scenario-editor.md),
-  [modeling.md](../editor/modeling.md),
-  [modeling-targets.md](../editor/modeling-targets.md),
-  [live-mirror.md](../editor/live-mirror.md): the editor's commands,
+- [forge.md](../extensions/forge/forge.md): retail evidence.
+- [scenario-editor.md](../tools/scenario-edit/scenario-editor.md),
+  [modeling.md](../tools/mesh-edit/modeling.md),
+  [modeling-targets.md](../tools/mesh-edit/modeling-targets.md),
+  [live-mirror.md](../apps/live-mirror/live-mirror.md): the editor's commands,
   writes and live apply.
-- [maps.md](maps.md): packages, `MapId`, sharing.
-- [sim-rewrite.md](../engine/sim-rewrite.md): state kinds and `SimExt`.
-- [film-format.md](film-format.md), [theater.md](theater.md): films and
+- [maps.md](../formats/content/maps.md): packages, `MapId`, sharing.
+- [sim-rewrite.md](../rewrites/sim-rewrite.md): state kinds and `SimExt`.
+- [film-format.md](../live/film/film-format.md), [theater.md](../live/theater-state/theater.md): films and
   the director camera.
-- [bots.md](bots.md), [pathfinding.md](../formats/pathfinding.md): the
+- [bots.md](../live/bots/bots.md), [pathfinding.md](../formats/tags/pathfinding.md): the
   two nav meshes.
-- [ui-builder.md](ui-builder.md), [ui-screens.md](ui-screens.md): the
+- [ui-builder.md](../extensions/game/ui-builder.md), [ui-screens.md](../extensions/game/ui-screens.md): the
   screens.
-- [live-coop.md](../live/live-coop.md): the synchronous protocol.
+- [live-coop.md](../live/coop/live-coop.md): the synchronous protocol.

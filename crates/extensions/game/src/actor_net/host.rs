@@ -203,7 +203,7 @@ impl Host {
         offers.extend_from_slice(&self.lines);
         offers.extend_from_slice(&self.cues);
         // The set after this tick's changes, which the client checks once
-        // the whole packet is applied (docs/game/ai-networking.md,
+        // the whole packet is applied (docs/live/actor-net/ai-networking.md,
         // "Determinism and digests"), with the show state's hash beside
         // the actor set's.
         if Self::digest_due(tick) {

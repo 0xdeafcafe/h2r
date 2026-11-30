@@ -2,8 +2,8 @@
 //! [`map::build`] block trees for a built BSP section.
 //!
 //! What every field is and why it may be empty is in
-//! docs/halo1/multiplayer.md, "The converted structure BSP"; the render
-//! geometry layout is docs/formats/structure-bsp.md. In short: each of
+//! docs/tools/h1/multiplayer/multiplayer.md, "The converted structure BSP"; the render
+//! geometry layout is docs/formats/tags/structure-bsp.md. In short: each of
 //! Halo 1's clusters becomes one, with its rendered triangles, its portals
 //! and its own lightmap page ([`crate::clusters`]), and each collision leaf
 //! names its Halo 1 cluster. Materials name shaders the base map already
@@ -116,7 +116,7 @@ pub const AUDIBILITY: usize = 0x34;
 pub const SECTION_MAX: usize = 0xffff;
 
 /// Vertex stream types written, with their strides
-/// (docs/formats/structure-bsp.md, "Section struct and its blocks").
+/// (docs/formats/tags/structure-bsp.md, "Section struct and its blocks").
 /// Every retail multiplayer structure section has these five (0x30 in all
 /// but the unlit ones).
 pub const STREAMS: [(u8, u8); 5] = [(0x01, 12), (0x18, 8), (0x1b, 12), (0x1f, 4), (0x30, 4)];
@@ -230,7 +230,7 @@ fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
 }
 
 /// Puts triangles in Halo 2's winding: counter-clockwise about the first
-/// vertex's normal (docs/formats/structure-bsp.md, "Section struct and its blocks"). The
+/// vertex's normal (docs/formats/tags/structure-bsp.md, "Section struct and its blocks"). The
 /// order is decided once for the whole level, by majority, and every
 /// triangle is flipped if most disagree. Returns whether it flipped.
 pub fn fix_winding(meshes: &mut [Mesh]) -> bool {
@@ -411,7 +411,7 @@ fn fourcc(s: &[u8; 4]) -> [u8; 4] {
 
 /// A section's raw block (`blkh`, size, section struct, resources,
 /// `blkf`) and its resource table (16-byte entries), as
-/// docs/formats/structure-bsp.md, "Raw block" and "Block resource".
+/// docs/formats/tags/structure-bsp.md, "Raw block" and "Block resource".
 /// `kind` gives a part's kind from its material.
 pub fn raw_block(s: &Section, kind: impl Fn(u16) -> u16) -> (Vec<u8>, Vec<[u8; 16]>) {
     if s.indices.is_empty() {

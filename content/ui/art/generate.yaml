@@ -1,6 +1,6 @@
 # Art for our own screens, made with Studio's image.generate
-# (docs/editor/agent-api-media.md, "Generating images" and "Reviews";
-# docs/game/adding-ui.md, "Art for a new screen"). Run it with
+# (docs/apps/studio/agent-api/agent-api-media.md, "Generating images" and "Reviews";
+# docs/extensions/game/adding-ui.md, "Art for a new screen"). Run it with
 # scripts/ui-art-generate.py. One job per picture.
 #
 # A job's fields:
@@ -299,7 +299,7 @@ jobs:
 # Skulls: one composite per skull on its tier's base. Studio has no call
 # that composites two images (image.edit is generative: a mask and
 # references, not a paste), so the composite is a package build step
-# (docs/game/adding-ui.md, slice 5): a pixel composite of the skull's glyph
+# (docs/extensions/game/adding-ui.md, slice 5): a pixel composite of the skull's glyph
 # (font::strokes, skulls::ABOUT's order) onto the base, inside the
 # forehead rect, tinted per tier. The script lists these; it does not run them.
 composites:

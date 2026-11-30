@@ -1,5 +1,5 @@
 //! Opening and closing screens of ours, and work that waits for a closed
-//! screen to be freed (docs/game/ui-screens.md "Lifecycle").
+//! screen to be freed (docs/extensions/game/ui-screens.md "Lifecycle").
 //!
 //! - **Open**: `0x149f1e(player mask, loader)` ([`crate::list_class::open`]).
 //! - **Close**: `0x14800c` with EAX the screen's slot (`+0x78`) and ECX its

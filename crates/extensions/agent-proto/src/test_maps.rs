@@ -1,5 +1,5 @@
 //! `maps.test.*`: test maps built from recipes on the user's own disc and
-//! loaded by the running game (docs/game/test-maps.md). The recipe itself is
+//! loaded by the running game (docs/tools/scenario-edit/test-maps.md). The recipe itself is
 //! `scenario_edit::recipe::Recipe`; here it travels as JSON.
 
 use serde::{Deserialize, Serialize};

@@ -1,5 +1,5 @@
 //! Which map a tag's raw data lives in. Every tag a map uses has its
-//! metadata in that map (docs/formats/map-builder.md); its raw resources
+//! metadata in that map (docs/formats/map/map-builder.md); its raw resources
 //! (bitmap pixels, geometry, sound) are reached through raw pointers whose
 //! top two bits pick the map: this one, `mainmenu.map`, `shared.map` or
 //! `single_player_shared.map` (`map::RawPointer`). The game resolves them

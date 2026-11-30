@@ -1,5 +1,5 @@
 //! `h2 agent run <script>`: a scripted scenario on one connection, with
-//! assertions, answered as one JSON verdict (docs/runtime/agent-api.md,
+//! assertions, answered as one JSON verdict (docs/extensions/agent/agent-api.md,
 //! phase 5).
 //!
 //! A script is the `h2 agent -` script (one call per line, `sleep <ms>`,

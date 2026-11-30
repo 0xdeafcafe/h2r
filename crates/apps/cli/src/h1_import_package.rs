@@ -1,4 +1,4 @@
-//! The `halo1` converter of `convert` items (docs/editor/studio-redesign.md,
+//! The `halo1` converter of `convert` items (docs/apps/studio/studio-redesign.md,
 //! "Conversions"): the import above as a [`workspace::Converter`]. A unit
 //! is one job ([`Job::key`]: `a10`, `bloodgulch/h2`), and the recipe's
 //! settings pick the jobs ([`Picks`]). The import's own stamp

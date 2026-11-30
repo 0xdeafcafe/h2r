@@ -1,4 +1,4 @@
-//! The level body `0x001c2910`, in Rust (docs/engine/world-teardown.md,
+//! The level body `0x001c2910`, in Rust (docs/rewrites/engine/world-teardown.md,
 //! "Physics rebuild `0x1c2690`" step 5 and lane T8). The physics rebuild
 //! calls it once, at `[0x47f058]` = 1, to give the world its level: the
 //! body that stands for the active BSP's collision, and the level's

@@ -1,5 +1,5 @@
 //! Draws the HUD style [`crate::hud`] picks on converted Halo 1 maps
-//! (docs/halo1/hud.md).
+//! (docs/extensions/h1-runtime/hud.md).
 //!
 //! A converted map carries both HUDs for its player biped: Halo 1's
 //! (`h1objects::h1hud`, which the biped names as built) and Halo 2's with
@@ -131,7 +131,7 @@ impl Sensor {
     }
 
     /// Halo 2's own table, as a machine snapshot keeps it
-    /// (docs/runtime/snapshots.md): after a Halo 1 map the guest's table
+    /// (docs/runtime/snapshot/snapshots.md): after a Halo 1 map the guest's table
     /// holds Halo 1's centre, so a load must not read it again as retail.
     pub fn save_state(&self) -> Vec<u8> {
         let w = &mut snapshot::codec::Writer::new();
@@ -293,7 +293,7 @@ fn locked(s: &std::sync::Mutex<Sensor>) -> std::sync::MutexGuard<'_, Sensor> {
 impl hooks::Feature for HudSwap {
     fn manifest(&self) -> hooks::Manifest {
         hooks::Manifest::new(FEATURE, "Halo 1's or Halo 2's HUD on converted Halo 1 maps")
-            .doc("docs/halo1/hud.md")
+            .doc("docs/extensions/h1-runtime/hud.md")
     }
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
         use hooks::Flow;

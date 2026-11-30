@@ -1,4 +1,4 @@
-//! The game's content packages (docs/editor/studio-redesign.md, "How the
+//! The game's content packages (docs/apps/studio/studio-redesign.md, "How the
 //! game consumes packages"): the baked ones (`content/<id>/`, baked by
 //! `build.rs`), then `<data>/packages/<id>/`, ordered and switched by
 //! `<data>/packages/set.toml`, with a package whose game feature is off left
@@ -9,7 +9,7 @@
 //! `packages.list` on the agent lists the set and each map read. With the
 //! maps served from the tag store (`store-maps`), they reach it as level
 //! images instead (`workspace::level::StoreLevels`, under
-//! `<data>/store/images/`; docs/engine/asset-store.md, "Runtime assembly"),
+//! `<data>/store/images/`; docs/tools/workspace/asset-store.md, "Runtime assembly"),
 //! and the rewrite rebuilds no map.
 use std::cell::RefCell;
 use std::collections::BTreeSet;

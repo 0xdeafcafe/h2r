@@ -10,7 +10,7 @@
 //! entry refuses the access (the rest; [`crate::Guest::page_view`] says why).
 //!
 //! Off until armed ([`arm`]): the agent's `profile.memory.pages {census}`
-//! (docs/runtime/agent-api-render.md, "Flat RAM window"). Off, a helper
+//! (docs/extensions/agent/agent-api-render.md, "Flat RAM window"). Off, a helper
 //! call pays one relaxed load. Armed, one table per process, made on first
 //! use (five words per guest page, 20 MiB) and kept for reuse.
 

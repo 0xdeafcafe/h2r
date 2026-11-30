@@ -1,6 +1,6 @@
 //! The vehicle pose's channels `f0760` and their callback `f06e0` as typed
-//! entries (docs/engine/object-update.md, "Typed guest callouts"; slice K4
-//! of docs/engine/sim-world-design.md), replacing the register-level bodies
+//! entries (docs/rewrites/sim-objects/object-update.md, "Typed guest callouts"; slice K4
+//! of docs/rewrites/sim-world/sim-world-design.md), replacing the register-level bodies
 //! of `engine::sim_objects::vehicle_channels`.
 //!
 //! The kernels are `sim_objects::vehicle_pose::{channels, sample}`;

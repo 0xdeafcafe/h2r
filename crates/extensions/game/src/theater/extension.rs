@@ -1,4 +1,4 @@
-//! Extension records (docs/game/film-format.md, "The film file"): input a
+//! Extension records (docs/live/film/film-format.md, "The film file"): input a
 //! feature of ours gives the simulation from outside the update, written
 //! into the film on the tick the feature applied it and handed back to the
 //! feature before that tick in playback. The film file keeps each as an

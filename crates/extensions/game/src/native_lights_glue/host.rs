@@ -1,8 +1,8 @@
 //! The scene's lights drawn as spheres over the structure
 //! ([`Glue::frame_light_items`]): the guest's chosen lights
-//! (`render_bridge::native_lights::chosen`, docs/graphics/e3-lighting.md)
+//! (`render_bridge::native_lights::chosen`, docs/rewrites/native-render/lighting/e3-lighting.md)
 //! and the host's own (`render_bridge::native_lights::host`,
-//! docs/game/forge-monitor-appearance.md, ML5), sphere lights with no guest
+//! docs/extensions/forge/forge-monitor-appearance.md, ML5), sphere lights with no guest
 //! record. Each draws its layers 12 and 13 over the world's structure
 //! parts its sphere meets and the open view's object parts, in the view's
 //! target, as one external pass a light. A chosen light the view step
@@ -102,7 +102,7 @@ impl Glue {
     ) {
         let Some(ready) = scene_drawn(self.ready(mem)) else { return };
         // Lighting Dynamic shadows each light the guest draws that has a
-        // source (docs/graphics/dynamic-lighting.md, slice 6): the view's
+        // source (docs/rewrites/native-render/lighting/dynamic-lighting.md, slice 6): the view's
         // world stage plans them, ranked for the view, and its receivers
         // look each up instead of the guest's map or the atlas tile.
         let dynamic = native_render::sun_world::receive_enabled();

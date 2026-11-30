@@ -1,4 +1,4 @@
-//! Elements to `nhdt` widget records (docs/game/hud-kit.md, "The model"):
+//! Elements to `nhdt` widget records (docs/tools/hud-kit/hud-kit.md, "The model"):
 //! a `0x64`-byte bitmap widget per meter, icon and pointer, a `0x54`-byte
 //! text widget per text and gauge, written at the field offsets of the game's
 //! widget draw ([`bitmap`], [`text`]; `crates/formats/tags/src/defs/nhdt.txt`

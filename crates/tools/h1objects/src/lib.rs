@@ -20,7 +20,7 @@
 //! [`convert::Tree`] installs the resulting [`h1_assets::models::Converted`] tags
 //! together into the destination [`map::build::TagSet`].
 //!
-//! Layouts, evidence and the tuning table: `docs/halo1/objects.md`. No
+//! Layouts, evidence and the tuning table: `docs/tools/h1/objects/objects.md`. No
 //! game data is in this crate or its tests; real maps are read only by the
 //! `#[ignore]` tests.
 #![forbid(unsafe_code)]

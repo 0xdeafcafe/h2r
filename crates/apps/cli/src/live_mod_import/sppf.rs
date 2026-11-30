@@ -1,5 +1,5 @@
 //! Super PPF patches compare four regions independently. Their boundaries
-//! move with the map header. See docs/game/maps.md, "Patch formats".
+//! move with the map header. See docs/formats/content/maps.md, "Patch formats".
 
 use anyhow::{Context, Result, bail, ensure};
 

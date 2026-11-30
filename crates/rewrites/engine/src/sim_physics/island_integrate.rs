@@ -1,5 +1,5 @@
 //! The island integrate `0x00316a20` as a take-over arm (`parity`,
-//! docs/engine/havok-integrate.md, "The island integrate"). The model is
+//! docs/rewrites/sim-havok/havok-integrate.md, "The island integrate"). The model is
 //! `sim_havok::island_integrate`: [`capture`] runs it on a journal and
 //! holds the stores and the registers the entry leaves; [`Prediction::apply`]
 //! answers the call with them, [`Prediction::matches`] compares them with

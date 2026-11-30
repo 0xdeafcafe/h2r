@@ -23,5 +23,5 @@ Domain `formats`, so every other domain may use it. `content`, `movies`,
 
 ## Docs
 
-- [docs/runtime/storage.md](../../../docs/runtime/storage.md), "Host
+- [docs/runtime/vfs/storage.md](../../../docs/runtime/vfs/storage.md), "Host
   directories": the path table.

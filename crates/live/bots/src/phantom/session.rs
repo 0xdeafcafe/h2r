@@ -1,5 +1,5 @@
 //! A phantom's machine and player, written into the host's session the way
-//! the game's own join path writes them (docs/game/bots.md §5.1), and its
+//! the game's own join path writes them (docs/live/bots/bots.md §5.1), and its
 //! actions written into its simulation slot. Pure memory work on
 //! [`GuestMemory`], so the tests run on synthetic sessions.
 //!
@@ -138,7 +138,7 @@ pub mod at {
     /// The configuration's handicap: 0 none, 1 to 3 the shields scaled to
     /// 0.75, 0.5 and 0.25 (`0x1588b0`'s table at `0x15897c`). The local
     /// builder `0x18fd94` takes it from slot `+0x200`, which the handicap
-    /// screen sets (`0x2b4c45`); docs/game/bots.md §5.1, "A phantom's
+    /// screen sets (`0x2b4c45`); docs/live/bots/bots.md §5.1, "A phantom's
     /// player configuration".
     pub const CONFIG_HANDICAP: usize = 0x7d;
     pub const HANDICAP_NONE: u8 = 0;
@@ -153,7 +153,7 @@ pub mod at {
 use at::*;
 
 /// The lobby state, which a running game keeps too (states 6 to 8 tear the
-/// simulation down; docs/game/bots.md §5.1).
+/// simulation down; docs/live/bots/bots.md §5.1).
 pub const STATE_LIVE: u32 = 5;
 /// The game's mode for the distributed server: what `0x6ec80` puts in the
 /// game options (`+4`) and the game globals (`[0x4e6948]+0xc`): 1 local,
@@ -478,7 +478,7 @@ pub fn live_session(m: &dyn GuestMemory) -> Option<u32> {
 }
 
 /// The pregame lobby this console hosts, when a phantom can join it now
-/// (docs/game/bots.md §5.1, "Phantoms in the pregame lobby"): a pregame
+/// (docs/live/bots/bots.md §5.1, "Phantoms in the pregame lobby"): a pregame
 /// lobby's squad session ([`crate::lobby::pregame`]: session type 1 or 2,
 /// a lobby state), or a matchmaking lobby's target session this console
 /// hosts ([`crate::lobby::matchmaking_host`]: type 6 or 7, a Clankermatch
@@ -545,7 +545,7 @@ pub fn owned_session(m: &dyn GuestMemory) -> Option<u32> {
 /// advertisement going and the first frame this console serves the game
 /// ([`serves_game`]) the session leaves state 5 for arbitration and the
 /// handoff (state 7) while the map loads: a Clankermatch's phantoms are
-/// still its peers then, and its fill holds (docs/game/bots.md §8.4).
+/// still its peers then, and its fill holds (docs/live/bots/bots.md §8.4).
 pub fn hosts_match(m: &dyn GuestMemory) -> bool {
     if !crate::lobby::matchmaking_cycle(m) {
         return false;
@@ -755,7 +755,7 @@ impl Rank {
 const CONFIG_HOPPER: usize = 0x84;
 /// The two `i16`s after it: the best level (`+0x88`) and the level
 /// (`+0x8a`); then the experience dword (`+0x8c`)
-/// (docs/live/live-matchmaking.md §8.1, "Into the lobby").
+/// (docs/live/live-hle/live-matchmaking.md §8.1, "Into the lobby").
 const CONFIG_BEST_LEVEL: usize = 0x88;
 const CONFIG_RANK_LEVEL: usize = 0x8a;
 const CONFIG_EXPERIENCE: usize = 0x8c;
@@ -802,7 +802,7 @@ pub fn fresh_config() -> [u8; CONFIG_SIZE] {
 /// (`0x66050`) refuses a player whose level is below the hopper's, and the
 /// host's passes it. Nothing else of the host's profile reaches a bot, so
 /// a host's handicap, then or later, is never a bot's
-/// (docs/game/bots.md §5.1, "A phantom's player configuration").
+/// (docs/live/bots/bots.md §5.1, "A phantom's player configuration").
 pub fn bot_config(name: &str, team: u8, level: u8) -> [u8; CONFIG_SIZE] {
     let mut c = fresh_config();
     set_identity(&mut c, name);
@@ -843,7 +843,7 @@ fn players_teams(m: &dyn GuestMemory, s: u32) -> R<Vec<(u32, u32, u8)>> {
 
 /// The team for a new phantom in a team game: the one with the fewest
 /// players of red, blue and any other a player is on, the lowest on a tie
-/// (docs/game/bots.md §5.1). The host's configuration pass (`0x65cb0`)
+/// (docs/live/bots/bots.md §5.1). The host's configuration pass (`0x65cb0`)
 /// takes a requested team as it is in a team game (clamped to 0..7), so
 /// the bots keep the teams even. In a Firefight lobby only the player
 /// teams count ([`crate::firefight::seat_team`]): never the AI's.
@@ -944,7 +944,7 @@ pub(super) fn rebalance_teams(
 /// The world's state while a server's game starts ([`SIM_STATE`]).
 pub const SIM_STARTING: u32 = 3;
 
-/// The game's start stops waiting for phantom machines (docs/game/bots.md
+/// The game's start stops waiting for phantom machines (docs/live/bots/bots.md
 /// §5.1, "Phantoms in the game"). A server's world, starting (state 3),
 /// waits until every machine in its wait mask (`+0x20`) but its own has a
 /// joined view, or until the timeout `[0x4ced4c]` (`0x69c80`); a phantom

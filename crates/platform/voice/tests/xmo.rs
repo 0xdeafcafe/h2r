@@ -1,5 +1,5 @@
 //! The communicator's media objects against a fake microphone and output,
-//! driven the way the engine drives them (docs/live/live-voice.md, 3.3):
+//! driven the way the engine drives them (docs/platform/voice/live-voice.md, 3.3):
 //! two 640-byte packets in flight per object, resubmitted from the
 //! completion, one tick per 20 ms.
 

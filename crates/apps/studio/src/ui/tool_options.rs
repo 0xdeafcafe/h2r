@@ -1,4 +1,4 @@
-//! The Level viewport's tool options (docs/editor/scenario-editor.md,
+//! The Level viewport's tool options (docs/tools/scenario-edit/scenario-editor.md,
 //! "Tool options"): the Options popover on the toolbar, the nudge keys,
 //! and the footer's pointer, camera and speed readout. The switches and
 //! what they do are [`crate::viewport::placing`]; `tool.*` drives the

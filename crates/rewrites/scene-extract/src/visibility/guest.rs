@@ -1,5 +1,5 @@
 //! What the Rust visibility reads of the running game, and nothing it
-//! writes (docs/graphics/native-visibility.md, "Interfaces"): the main view's
+//! writes (docs/rewrites/native-render/world/native-visibility.md, "Interfaces"): the main view's
 //! mode, start cluster and flags, the open portals, three tuning values
 //! from the image's data, and the sim's object references and spheres.
 //! Every address and offset is a research point from the read of the 1.0

@@ -1,5 +1,5 @@
 //! The flare state in the render-private store
-//! (docs/engine/sim-render-split.md, "4. The flare visibility byte",
+//! (docs/rewrites/sim-bridge/sim-render-split.md, "4. The flare visibility byte",
 //! slice 6). The flare state at `0x0051f408..0x005234c8` (the enable
 //! bytes, the 32-byte entries at `0x0051f40c`, their count, the three
 //! ended bitmaps and the frames) is written only by the frame step: the
@@ -222,7 +222,7 @@ pub struct FlareStore;
 
 impl Feature for FlareStore {
     fn manifest(&self) -> Manifest {
-        Manifest::new(ID, "The flare state in the render-private store").doc("docs/engine/sim-render-split.md")
+        Manifest::new(ID, "The flare state in the render-private store").doc("docs/rewrites/sim-bridge/sim-render-split.md")
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), hooks::BuildError> {

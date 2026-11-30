@@ -7,7 +7,7 @@
 //! whole messages between steps. Until the tunnel runs over that seam,
 //! [`connect_tunnel`] reports [`live_net::NOT_CONNECTED`], so a join falls
 //! back as it does when the tunnel host cannot be reached
-//! (docs/runtime/wasm32-port.md, "Host services").
+//! (docs/runtime/web-runtime/wasm32-port.md, "Host services").
 
 use std::net::{Ipv4Addr, SocketAddrV4, UdpSocket};
 

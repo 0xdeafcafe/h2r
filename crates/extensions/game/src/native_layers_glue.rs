@@ -1,4 +1,4 @@
-//! The host of the one frame's BSP layers (docs/graphics/framescene.md,
+//! The host of the one frame's BSP layers (docs/rewrites/frame-scene/frame-scene.md,
 //! slice 4): `one_frame` asks it for a layer's pass ([`Host::frame_layer`],
 //! `native_layers_glue/frame.rs`); the plan takes each visible cluster's and
 //! placement's parts from the layer sets the world's worker loaded
@@ -8,7 +8,7 @@
 //! and layer) and one stage records them ([`LayerViewPass`], pushed at the
 //! layer's slot). A scene view's structure runs are culled on the GPU
 //! instead (`LayerViewPass::encoded`, `GpuWorld::culled_layer_draws`;
-//! docs/graphics/native-world.md, "Cull"): recorded as commands, the layer
+//! docs/rewrites/native-render/world/native-world.md, "Cull"): recorded as commands, the layer
 //! cull, then the passes of its segments ([`layer_segments`]).
 //!
 //! Each layer's outcomes are counted by layer and cause
@@ -35,7 +35,7 @@ use crate::native_fog_glue::fog_of;
 use crate::native_world_glue::{Ready, State};
 
 // The load moved to native-render, so the editor loads the same layers
-// (docs/editor/editor.md).
+// (docs/apps/studio/editor.md).
 pub use native_render::layers_load::{LayerData, LayersView, load, upload_layers};
 // The plan's view of the load's shaders and the refusal names, shared with
 // the editor's game-free plan.

@@ -1,7 +1,7 @@
 //! A model widget (type 7, `0x002b0baa`) at the sorted draw: the objects
 //! its names select and the view its camera call `0x0002c560` would take,
-//! read in Rust (docs/graphics/native-menus-overlay.md, "Model views";
-//! the dated note `docs/graphics/notes/2026-11-24-menu-model-selection.md`).
+//! read in Rust (docs/rewrites/native-render/ui/native-menus-overlay.md, "Model views";
+//! the dated note `docs/rewrites/native-render/notes/2026-11-24-menu-model-selection.md`).
 //! The overlay's model view stage draws it; the game's draw does not run.
 use scene_extract::{
     GuestRead,

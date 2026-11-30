@@ -39,7 +39,7 @@ pub enum LayerId {
     /// ([`crate::nav_view::BotSpot`]).
     BotSpots,
     /// What headless bot matches measured on the map
-    /// (docs/editor/playtest.md, "What is measured").
+    /// (docs/apps/studio/playtest.md, "What is measured").
     Playtest(PlaytestLayer),
     Halo1,
     Live,

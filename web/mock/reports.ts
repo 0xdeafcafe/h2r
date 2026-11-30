@@ -1,4 +1,4 @@
-// Made-up player reports for the mock (docs/live/live-admin.md §8), so the
+// Made-up player reports for the mock (docs/live/live-server/admin/live-admin.md §8), so the
 // dashboard's report queue (/dash/server/reports) runs without a server:
 // `GET /v1/admin/reports?state=`, dismiss and note, and a player's own
 // `POST /v1/accounts/by-xuid/{xuid}/report` with the server's dedupe. The

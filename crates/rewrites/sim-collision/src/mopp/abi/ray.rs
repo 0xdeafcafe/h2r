@@ -1,4 +1,4 @@
-//! Entry I, `0x00301800`: the general MOPP ray (docs/engine/collision-queries.md,
+//! Entry I, `0x00301800`: the general MOPP ray (docs/rewrites/sim-collision/collision-queries.md,
 //! "Entry I"), answered in Rust by [`CollectorCast`].
 //!
 //! The setup and the float interpreter `0x003009e0` are the kernel walk

@@ -1,4 +1,4 @@
-# Helpers for the root justfile (docs/runtime/building.md). Sourced by its
+# Helpers for the root justfile (docs/apps/cli/building.md). Sourced by its
 # recipes, from the repository root; not run on its own.
 #
 # Recipes take key=value arguments (`just tvos maps=all module=skip`).

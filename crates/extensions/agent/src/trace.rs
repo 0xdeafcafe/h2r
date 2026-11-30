@@ -1,4 +1,4 @@
-//! `trace.*` and `flight.*` (docs/runtime/agent-api.md, "Tick traces and
+//! `trace.*` and `flight.*` (docs/extensions/agent/agent-api.md, "Tick traces and
 //! the flight recorder"): rows of chosen objects taken inside the game at
 //! every tick boundary, so none is lost to a slow client.
 //!

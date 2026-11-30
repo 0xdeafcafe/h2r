@@ -1,13 +1,13 @@
 //! The kind registry: for each tag group, which editor opens it, what
 //! draws its preview, where its subject stands in the game, and the
-//! classes its edits take (docs/editor/live-editors.md, "The registry"
+//! classes its edits take (docs/apps/studio/live-editors.md, "The registry"
 //! and "The kinds").
 //!
 //! A group with no row gets [`DEFAULT`]: the field panel, no preview, and
 //! Field and Shape routes. `tag.kinds` lists the table and every group
 //! with the row it gets, so which kinds lack an editor or a preview is a
 //! query. How far each group's edits reach into a running game is the
-//! realtime survey's (docs/editor/notes/2026-11-23-realtime-survey.md),
+//! realtime survey's (docs/apps/studio/notes/2026-11-23-realtime-survey.md),
 //! not this table's.
 use map::FourCC;
 use serde_json::{Value, json};
@@ -34,7 +34,7 @@ pub enum Editor {
     /// The Scripts tool, read only.
     Scripts,
     /// The animation editor: the Animation window's pick, pose and
-    /// timeline (docs/editor/studio-redesign.md, "The animation editor").
+    /// timeline (docs/apps/studio/studio-redesign.md, "The animation editor").
     Animation,
 }
 
@@ -88,7 +88,7 @@ impl Preview {
 }
 
 /// Where the subject stands in Studio's own game
-/// (docs/editor/live-editors.md, "The subject").
+/// (docs/apps/studio/live-editors.md, "The subject").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Subject {
     /// Not a subject of its own: the level is open, or the tag is read

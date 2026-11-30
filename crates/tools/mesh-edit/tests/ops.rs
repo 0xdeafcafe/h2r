@@ -1,4 +1,4 @@
-//! Each operation's counts (docs/editor/modeling.md, "Operations") on a
+//! Each operation's counts (docs/tools/mesh-edit/modeling.md, "Operations") on a
 //! cube, a plane grid, an open shell and a three-face edge, with the mesh
 //! valid after every op.
 

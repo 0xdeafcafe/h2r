@@ -28,5 +28,5 @@ also reads `H2_XBE`, `H2_HS_MAP` and `H2_HS_TICKS`
 
 ## Docs
 
-- [docs/formats/haloscript.md](../../../docs/formats/haloscript.md)
-- [docs/engine/hs_vm.md](../../../docs/engine/hs_vm.md)
+- [docs/formats/hs/haloscript.md](../../../docs/formats/hs/haloscript.md)
+- [docs/formats/hs/hs_vm.md](../../../docs/formats/hs/hs_vm.md)

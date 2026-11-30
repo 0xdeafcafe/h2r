@@ -1,6 +1,6 @@
 //! `siege.layout`: the Siege layout recipe over the open map
-//! (`forge_doc::siege_layout`; docs/game/rules-engine.md, "Siege layouts";
-//! docs/editor/agent-api.md, "Siege layouts"). It plans from the map as
+//! (`forge_doc::siege_layout`; docs/formats/rules/rules-engine.md, "Siege layouts";
+//! docs/apps/studio/agent-api/agent-api.md, "Siege layouts"). It plans from the map as
 //! edited (its CTF flag stands, territories and starting locations) and
 //! answers the labels-only document `h2 siege layout` writes, and with
 //! `out` writes it there. Nothing in the open map changes.

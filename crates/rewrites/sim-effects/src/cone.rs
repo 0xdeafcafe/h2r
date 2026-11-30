@@ -1,5 +1,5 @@
 //! `0x146320`, the random direction in a cone, typed
-//! (docs/engine/effects-parts.md, "The update's leaves"): the effect
+//! (docs/rewrites/sim-effects/effects-parts.md, "The update's leaves"): the effect
 //! update's acceleration step `0x179fb0` turns each acceleration's
 //! direction by it.
 //!

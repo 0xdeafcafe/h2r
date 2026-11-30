@@ -1,6 +1,6 @@
 [package]
 name = "live-proto"
-description = "Wire types, signing and verification shared by the Xbox Live replacement's clients and server (docs/live/live-api.md, docs/live/live-security.md)"
+description = "Wire types, signing and verification shared by the Xbox Live replacement's clients and server (docs/live/live-server/api/live-api.md, docs/live/live-security.md)"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
@@ -10,9 +10,9 @@ publish = false
 live-floor-bench = []
 
 [dependencies]
-# MapId and the map package manifest (docs/game/maps.md §5).
+# MapId and the map package manifest (docs/formats/content/maps.md §5).
 content.workspace = true
-# The start gate's census (docs/game/rules-start-gate.md): a map's labelled
+# The start gate's census (docs/formats/rules/rules-start-gate.md): a map's labelled
 # placements and tags, which `MapCensusSet` carries.
 rules.workspace = true
 # A built-in matchmaking variant is the record of its script

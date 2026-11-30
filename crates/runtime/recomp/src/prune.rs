@@ -1,4 +1,4 @@
-//! Leaving replaced guest code out of the lift (docs/lifter/lift-pruning.md):
+//! Leaving replaced guest code out of the lift (docs/recompiler/emit/lift-pruning.md):
 //! the replaced list the composition root registers, the keep set both
 //! tiers' builds lift, and the pruned table a loaded module carries.
 

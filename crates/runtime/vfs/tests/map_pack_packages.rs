@@ -1,7 +1,7 @@
 //! Map packages over the Multiplayer Map Pack's installed maps, through the
 //! whole VFS: a synthetic map installed where `h2 import-mappack` puts it
 //! (`<data>/disk/Partition1/TDATA/4D530064/$c/<offer>/<map>.map`), packages
-//! under `<data>/maps`, and the game's view through `T:` (docs/game/maps.md,
+//! under `<data>/maps`, and the game's view through `T:` (docs/formats/content/maps.md,
 //! "Importing a mod"). Every byte is invented.
 use std::{
     fs,

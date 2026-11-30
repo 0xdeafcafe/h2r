@@ -15,4 +15,4 @@ The maths of Studio's curve tool: a bezier path with a recipe, and the placement
 - `src/fit.rs`: `PathRecipe::place`, the piece fitting.
 - `tests/`: a straight line, a closed loop, a figure of eight, tilt and scale, fitting options, the serde shape.
 
-Design: [docs/editor/studio-path-tool.md](../../../docs/editor/studio-path-tool.md).
+Design: [docs/tools/path-array/studio-path-tool.md](../../../docs/tools/path-array/studio-path-tool.md).

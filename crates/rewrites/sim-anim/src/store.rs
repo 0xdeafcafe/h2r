@@ -8,7 +8,7 @@
 //! a main menu that never looks one up. A lookup also drops it when the
 //! [`Epoch`] has moved, and when it grows past [`BUDGET`]. A live edit of
 //! a `jmad` tag drops that tag's clips ([`ClipStore::flush_range`],
-//! docs/editor/realtime-edits.md, "Realtime coverage"). A clip never changes a
+//! docs/apps/studio/realtime-edits.md, "Realtime coverage"). A clip never changes a
 //! result, only whether the blob is read again, so flushing is always
 //! safe.
 use crate::clip::{Clip, Layout, Shape};

@@ -47,7 +47,7 @@ const RESOURCES: MethodDef = MethodDef {
 };
 const EXPORT: MethodDef = MethodDef {
     name: m::TAG_EXPORT,
-    summary: "Write a tag of the map shown as a tag bundle (.h2tag, JSON: bytes, references by name, string IDs by text, blocks, data; docs/editor/editor.md): to `out`, else under the data root's tag-bundles/; never into a Git checkout. `dependencies`: the tags it references too; `resources`: raw resources as blobs",
+    summary: "Write a tag of the map shown as a tag bundle (.h2tag, JSON: bytes, references by name, string IDs by text, blocks, data; docs/apps/studio/editor.md): to `out`, else under the data root's tag-bundles/; never into a Git checkout. `dependencies`: the tags it references too; `resources`: raw resources as blobs",
     params: r#"{"tag":"string","out?":"string","dependencies?":"boolean","resources?":"boolean"}"#,
     result: r#"{"path":"string","tags":"[group:name]","blobs":"integer","blob_bytes":"integer","left_out":"[string]"}"#,
     example: r#"{"tag":"itmc","out":"$OUT/kit.h2tag"}"#,

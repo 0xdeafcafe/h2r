@@ -1,5 +1,5 @@
 //! A GPU particle system's [`Definition`] built from the `prt3` tag
-//! (docs/graphics/native-particles.md, "GPU particle systems"). Pure: the
+//! (docs/rewrites/native-render/objects/native-particles.md, "GPU particle systems"). Pure: the
 //! tag, the bitmap's sprite sequences and the values the guest reads from
 //! its image go in, the uniform comes out, or a named [`Refused`].
 //!

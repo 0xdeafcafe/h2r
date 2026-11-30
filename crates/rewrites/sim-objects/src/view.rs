@@ -1,4 +1,4 @@
-//! Typed views over the objects pool (docs/engine/sim-rewrite-objects.md
+//! Typed views over the objects pool (docs/rewrites/sim-objects/sim-rewrite-objects.md
 //! section 4): the pool's header, a live slot, a handle resolved to its
 //! header and body, and the child links.
 //!

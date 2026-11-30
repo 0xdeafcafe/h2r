@@ -3,7 +3,7 @@
 //! h1campaign/src/scenario.rs (trigger_volumes and the kill-trigger list).
 //! Starting locations and netgame flags are `map::scenario_layout`'s
 //! blocks; the nav lines are the BSP's pathfinding links
-//! (`tags::pathfinding`, docs/formats/pathfinding.md).
+//! (`tags::pathfinding`, docs/formats/tags/pathfinding.md).
 use std::collections::HashSet;
 use std::io::{Read, Seek};
 
@@ -32,7 +32,7 @@ const MAX_DECODE_BYTES: u64 = 128 << 20;
 // an output slot and would otherwise evade the line limit.
 const MAX_PLACED_LINES: usize = 4 * MAX_LINES;
 
-const INVISIBLE: u8 = 1 << 1; // docs/halo1/map-format.md, collision surface flags
+const INVISIBLE: u8 = 1 << 1; // docs/tools/h1/assets/map-format.md, collision surface flags
 
 /// Static debug edges for one map's active BSP.
 #[derive(Clone, Default)]
@@ -224,7 +224,7 @@ impl StaticViews {
 
     /// The structure's level collision lines replaced by `bsp`'s, its
     /// instances' kept: what the game reads after a live collision commit
-    /// (`edit.collision.commit`, docs/editor/realtime-edits.md,
+    /// (`edit.collision.commit`, docs/apps/studio/realtime-edits.md,
     /// "Collision"), which the map file these were built from does not
     /// hold.
     pub(super) fn replace_structure(&mut self, bsp: &Bsp) {
@@ -264,7 +264,7 @@ impl StaticViews {
             if self.collision.len() == MAX_LINES && self.barriers.len() == MAX_LINES {
                 break;
             }
-            // docs/engine/collision-queries.md, entry E: the per-definition
+            // docs/rewrites/sim-collision/collision-queries.md, entry E: the per-definition
             // collision test receives the eight-block descriptor at +0x70.
             let at = base + i * InstancedGeometryDefinition::SIZE + 0x70;
             let mesh = CollisionMesh::read(view, at, &mut bytes_left)?;

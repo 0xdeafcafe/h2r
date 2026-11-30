@@ -1,7 +1,7 @@
 //! Every write the game tick can make, by where it lands
 //! (`emit::sim::census`), and how much of the tick the sim tier compiles.
 //! Needs the user's own XBE; prints markdown for
-//! `docs/engine/sim-tier-writes.md` and writes it under Cargo's test
+//! `docs/recompiler/emit/sim-tier-writes.md` and writes it under Cargo's test
 //! scratch directory.
 //!
 //! `H2_XBE=<path>/default.xbe cargo test -p emit --release --test sim_tier_writes -- --ignored --nocapture`

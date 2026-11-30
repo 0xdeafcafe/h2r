@@ -1,7 +1,7 @@
 //! A phantom is local user zero in a private copy of the host world.
 //! Only its pad history, player-control history and returned record survive.
 //!
-//! The private copy is one of two paths (docs/perf/sim-phantom-build.md),
+//! The private copy is one of two paths (docs/live/sim-bench/sim-phantom-build.md),
 //! picked by `impl.sim.phantom-alias` ([`path_for`]): on by default, the
 //! build runs on live RAM through [`SecondExecutor::alias`] and its write
 //! journal puts every byte back after each seat; off, and on a flat-RAM
@@ -36,7 +36,7 @@ use animation::AnimationRead;
 
 /// Game-thread nanoseconds in [`Builder::sample`] since the process
 /// began: every seat's build, snapshot and reverts included. `h2 sim` reports the delta over a match
-/// as `wall.phantom_build_ms_per_tick` (docs/runtime/sim.md §6).
+/// as `wall.phantom_build_ms_per_tick` (docs/live/sim-bench/sim.md §6).
 static BUILD_NS: AtomicU64 = AtomicU64::new(0);
 /// The part of [`BUILD_NS`] in [`SecondExecutor::snapshot`].
 static SNAPSHOT_NS: AtomicU64 = AtomicU64::new(0);
@@ -47,7 +47,7 @@ static SNAPSHOTS_COPIED: AtomicU64 = AtomicU64::new(0);
 /// those whose outcome, action or history differed.
 static CHECKED: AtomicU64 = AtomicU64::new(0);
 static MISMATCHES: AtomicU64 = AtomicU64::new(0);
-/// The per-seat split of [`BUILD_NS`] (docs/runtime/sim.md §6): the setup
+/// The per-seat split of [`BUILD_NS`] (docs/live/sim-bench/sim.md §6): the setup
 /// writes, each guest call (`sim_bench::metrics::PHANTOM_CALLS` order)
 /// with its guest accesses, `written` plus `revert`, and the read back.
 static SETUP_NS: AtomicU64 = AtomicU64::new(0);

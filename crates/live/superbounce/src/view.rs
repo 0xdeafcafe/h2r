@@ -1,4 +1,4 @@
-//! The bounce view's geometry (docs/game/superbounce.md, "The bounce
+//! The bounce view's geometry (docs/live/superbounce/superbounce.md, "The bounce
 //! view"): what the collision says about the spots from where the player
 //! stands, kept apart from the guest.
 //!

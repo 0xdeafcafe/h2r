@@ -1,4 +1,4 @@
-//! The native override seam of the HUD walk (docs/graphics/native-hud-overlay.md,
+//! The native override seam of the HUD walk (docs/rewrites/native-render/ui/native-hud-overlay.md,
 //! "The override seam"): where a feature changes what the Rust walk
 //! ([`super::walk`]) shows and lays out, as it used to change the guest's
 //! helpers.

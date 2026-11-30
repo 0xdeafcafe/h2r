@@ -1,5 +1,5 @@
 //! The show channel's cues: one-shot events with a tick that the engine
-//! does not replicate (docs/game/rules-world-api.md, "The show channel").
+//! does not replicate (docs/formats/rules/rules-world-api.md, "The show channel").
 //! A cue is made by the `Authority` (and identically by every `Replica`),
 //! rides the actor channel's `Cue` record in three consecutive packets and
 //! is shown by a `Viewer` to its own players in the audience. A cue is not
@@ -139,7 +139,7 @@ pub enum Cue {
     /// offers change, a picker taken away included as an empty one, and
     /// again every [`PICK_REPEAT`] ticks while any stands, so a machine
     /// that joins late has it; its players pick from it there and their
-    /// picks go back up the channel (docs/game/rules-world-api.md,
+    /// picks go back up the channel (docs/formats/rules/rules-world-api.md,
     /// "Pickers").
     Pick(crate::vm::PickOffer),
 }

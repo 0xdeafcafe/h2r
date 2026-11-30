@@ -7,7 +7,7 @@ license.workspace = true
 [features]
 default = ["zstd"]
 # Compressed snapshot sections. The browser build turns default features
-# off: zstd is C (docs/runtime/web-runtime.md).
+# off: zstd is C (docs/runtime/web-runtime/web-runtime.md).
 zstd = ["snapshot/zstd"]
 
 [dependencies]
@@ -17,7 +17,7 @@ thiserror.workspace = true
 vfs = { path = "../vfs" }
 # Machine snapshots: the kcore and machine sections (src/snapshot.rs).
 snapshot = { path = "../snapshot", default-features = false }
-# Slice, wait, DPC and idle events (docs/perf/profiling.md).
+# Slice, wait, DPC and idle events (docs/tools/perf/profiling.md).
 timeline = { path = "../timeline" }
 
 [target.'cfg(unix)'.dependencies]

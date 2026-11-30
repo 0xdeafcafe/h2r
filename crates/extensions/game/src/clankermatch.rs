@@ -1,4 +1,4 @@
-//! Clankermatch (docs/game/bots.md §8): matchmaking where every other
+//! Clankermatch (docs/live/bots/bots.md §8): matchmaking where every other
 //! player is a Clanker this console runs.
 //!
 //! **The row.** The Xbox Live menu's Clankermatch row, after OptiMatch
@@ -13,7 +13,7 @@
 //! the [`Scope`] the opening press set: Clankermatch only the server's
 //! clanker hoppers (`live_hle::Hle::clanker_hoppers`), OptiMatch and the
 //! party lobby's MULTIPLAYER mode both kinds on one page
-//! (docs/game/party-lobby.md, "The modes"). A hopper it lets through
+//! (docs/extensions/game/party-lobby.md, "The modes"). A hopper it lets through
 //! still goes to the game's own check.
 //!
 //! **Quickmatch** searches the playlist the player last picked in
@@ -78,7 +78,7 @@ pub enum Scope {
     /// To: Clankermatch".
     Clankers,
     /// Both, on one page: the party lobby's MULTIPLAYER mode and its Change
-    /// Playlist... row (docs/game/party-lobby.md, "The modes").
+    /// Playlist... row (docs/extensions/game/party-lobby.md, "The modes").
     All,
     /// First-time Quickmatch opens the combined picker under its own title.
     QuickMatch,
@@ -303,7 +303,7 @@ impl hooks::Feature for SwitchRow {
             "Clankermatch: a \"Switch To: Clankermatch\" row under a Live lobby's \
              \"Switch To: Matchmaking\"",
         )
-        .doc("docs/game/bots.md")
+        .doc("docs/live/bots/bots.md")
     }
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
         b.calls_guest_slice(GUEST_CALLS);
@@ -459,7 +459,7 @@ impl hooks::Feature for PlaylistFilter {
             "Clankermatch: the OptiMatch playlists split into human and clanker hoppers; \
              Quickmatch keeps to the human ones",
         )
-        .doc("docs/game/bots.md")
+        .doc("docs/live/bots/bots.md")
     }
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
         use guest_layout::points::{HOPPER_LISTED, PLAYLIST_REMEMBER, QUICKMATCH_HOPPER};

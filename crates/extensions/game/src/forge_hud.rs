@@ -1,4 +1,4 @@
-//! The monitor HUD's runtime (docs/game/forge-firefight-ui.md, "The
+//! The monitor HUD's runtime (docs/extensions/forge/forge-firefight-ui.md, "The
 //! monitor HUD", slice U3): what the session shows each tick as the HUD
 //! kit's `forge` HUD, drawn by the game's own HUD.
 //!
@@ -161,7 +161,7 @@ impl Resolved {
     }
 }
 
-/// A button's glyph in the fonts (docs/input/button-icons.md). The host
+/// A button's glyph in the fonts (docs/platform/input/button-icons.md). The host
 /// pad's bumpers are the game's White (left) and Black (right).
 pub const fn glyph(b: HostButton) -> char {
     match b {

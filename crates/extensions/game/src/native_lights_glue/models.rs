@@ -1,5 +1,5 @@
 //! The light passes' model parts, loaded once per map on a worker
-//! (docs/graphics/native-lights.md, "Gathered groups in the scene"):
+//! (docs/rewrites/native-render/lighting/native-lights.md, "Gathered groups in the scene"):
 //! every `mode` tag's drawn parts through
 //! [`native_render::light_models::light_model`], with the vertex
 //! programs of the classifications their sections take and the stage
@@ -83,7 +83,7 @@ pub struct Loader {
 impl Loader {
     /// Forgets the loaded models: the next [`Loader::get`] loads them
     /// again from the map file, which the raw overlay serves edited (a
-    /// live edit of a `mode`, docs/editor/realtime-edits.md). Until that
+    /// live edit of a `mode`, docs/apps/studio/realtime-edits.md). Until that
     /// load is done the lights that draw them wait.
     pub fn invalidate(&self) {
         let old = self.state.lock().unwrap_or_else(|e| e.into_inner()).take();

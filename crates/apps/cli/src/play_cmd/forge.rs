@@ -1,6 +1,6 @@
 //! The play window hands its keys and mouse to the Forge session. The
 //! monitor HUD and the Forge screens are the game's, so the window draws
-//! no Forge page (docs/game/forge-firefight-ui.md).
+//! no Forge page (docs/extensions/forge/forge-firefight-ui.md).
 
 use std::sync::Arc;
 

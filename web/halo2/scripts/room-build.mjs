@@ -1,4 +1,4 @@
-// Every step of rebuilding the Xbox room, in order (docs/runtime/web-room.md,
+// Every step of rebuilding the Xbox room, in order (docs/apps/h2-web/web-room.md,
 // "Rebuilding the room"): the console's stand-in, the bake, the pack into
 // public/room/, the dashboard's pictures from the page, and the fallback
 // stills into docs/images/web-room/. Run from web/:

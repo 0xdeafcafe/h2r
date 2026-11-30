@@ -1,10 +1,10 @@
 //! A solid added to a level's collision BSP by appending
-//! (docs/editor/modeling-targets.md, "Structure collision", step 2):
+//! (docs/tools/mesh-edit/modeling-targets.md, "Structure collision", step 2):
 //! every plane, surface, edge, vertex, 2D node, 2D reference and leaf the
 //! level has keeps its index, so everything that holds one (pathfinding's
 //! surface references, objects' leaves, Havok's cached keys, the per-leaf
 //! cluster block) stays valid. This is the `append` mode of
-//! `edit.collision.commit` (docs/editor/realtime-edits.md, "Collision").
+//! `edit.collision.commit` (docs/apps/studio/realtime-edits.md, "Collision").
 //!
 //! The method is `h1convert::scenery_collision::merge`'s, on this crate's
 //! types and limits, without a dependency on the converter:

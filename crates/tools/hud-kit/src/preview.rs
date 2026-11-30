@@ -1,4 +1,4 @@
-//! The preview (docs/game/hud-kit.md, "The preview and the checks"): on
+//! The preview (docs/tools/hud-kit/hud-kit.md, "The preview and the checks"): on
 //! `hud_edit::render`'s 640 by 480 canvas, the player's retail `nhdt` at a
 //! `HudState`, then the compiled kit widgets through the same draw with
 //! the values answered as the runtime's hooks answer them, then the
@@ -257,7 +257,7 @@ pub fn style_colour(base: [u8; 4], style: Style, colours: &Colours) -> [u8; 4] {
 
 /// The colours the preview draws `Style::Team(n)` in: stand-ins of ours,
 /// one per team, apart enough to tell on the sheet. S: not the game's
-/// (docs/game/hud-kit.md, "Colours"; the runtime reads the map's own).
+/// (docs/tools/hud-kit/hud-kit.md, "Colours"; the runtime reads the map's own).
 pub const PREVIEW_TEAMS: [[u8; 3]; world::TEAMS as usize] = [
     [220, 70, 60],
     [70, 110, 230],

@@ -3,8 +3,8 @@
 //! PNG export and import, strokes (a clone stamp with `source`), fills,
 //! adjustments, channel copy and the turns, and a read of pixels. Every
 //! edit goes through `Action::Bitmap`, so an agent's edit is the
-//! window's undo step; docs/editor/modeling.md ("Texture editing"),
-//! docs/editor/agent-api.md.
+//! window's undo step; docs/tools/mesh-edit/modeling.md ("Texture editing"),
+//! docs/apps/studio/agent-api/agent-api.md.
 //!
 //! Edits stay in the editor until a save: `doc.save` and `doc.save_as` on
 //! the `bitmaps` document are the map's, and encode every edited image

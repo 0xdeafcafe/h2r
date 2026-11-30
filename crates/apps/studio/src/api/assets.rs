@@ -1,6 +1,6 @@
 //! `asset.*`: the browser's rows, its link views (Where used, Show
 //! edits), thumbnails and Copy into a package
-//! (docs/editor/studio-redesign.md, "The browser"). The rows are
+//! (docs/apps/studio/studio-redesign.md, "The browser"). The rows are
 //! `app::assets`'s, the ones the browser panel reads.
 
 use std::path::PathBuf;

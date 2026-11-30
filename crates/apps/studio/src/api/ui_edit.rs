@@ -2,8 +2,8 @@
 //! `ui.undo`, `ui.redo`, `ui.edits`, `ui.save` and `ui.animate`: the UI
 //! Screens tool's editing as the agent API ([`super::Provider`], registered
 //! in [`super::seams`]). Edits go through `Action::UiEdit`, so an agent's
-//! edit is the window's undo step and save (docs/game/ui-builder.md
-//! "Editing in the editor", docs/editor/agent-api.md). Each edit answers
+//! edit is the window's undo step and save (docs/extensions/game/ui-builder.md
+//! "Editing in the editor", docs/apps/studio/agent-api/agent-api.md). Each edit answers
 //! with the widget as it is now and the checks' findings on the edited
 //! view; `ui.render` after it draws it. A retail screen's tag edits past
 //! a rect (`ui.hide`, `ui.duplicate`, `ui.set_string`) are

@@ -1,4 +1,4 @@
-//! Retail screen tag edits as data (docs/game/ui-in-maps.md, "Retail
+//! Retail screen tag edits as data (docs/extensions/game/ui-in-maps.md, "Retail
 //! edits as data").
 //!
 //! A change to a retail screen (a block moved, hidden or copied, a string
@@ -81,7 +81,7 @@ pub const MAX_SKIN: i16 = 255;
 /// `[top, left, bottom, right]` in UI units, Y up.
 pub type Rect = [i16; 4];
 
-/// The kinds of pane block an edit reaches (docs/formats/ui.md, "Pane").
+/// The kinds of pane block an edit reaches (docs/formats/tags/ui.md, "Pane").
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum BlockKind {
     Text,

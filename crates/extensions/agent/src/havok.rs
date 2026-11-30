@@ -1,4 +1,4 @@
-//! `havok.*` methods (docs/runtime/agent-api.md, "havok"):
+//! `havok.*` methods (docs/extensions/agent/agent-api.md, "havok"):
 //! bodies, contact constraints and collision-agent caches, with
 //! bodies named by the agent ids of their objects, and `havok.pair.set`,
 //! which overwrites one pair's word. Game methods, answered at a tick boundary.

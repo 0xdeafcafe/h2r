@@ -1,6 +1,6 @@
 [package]
 name = "superbounce"
-description = "Superbounce and forced-crouch spots found in a map's collision geometry (docs/game/superbounce.md)"
+description = "Superbounce and forced-crouch spots found in a map's collision geometry (docs/live/superbounce/superbounce.md)"
 edition.workspace = true
 version.workspace = true
 license.workspace = true

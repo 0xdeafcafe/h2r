@@ -3,7 +3,7 @@
 //! fields (`0x000c15a0`), the pixel scales (`0x0001beb0`), the movie
 //! overlay's list (`0x0002bc48..0x0002bc5c`), the first-person item reset
 //! (`0x0003fd70`) and the visible-cluster bits (`0x0003f3f0`). The audit
-//! that found them is docs/graphics/notes/2026-11-28-one-frame-audit.md.
+//! that found them is docs/rewrites/native-render/notes/2026-11-28-one-frame-audit.md.
 //!
 //! Every address here is a research point from the read of the 1.0 XBE;
 //! no game data.

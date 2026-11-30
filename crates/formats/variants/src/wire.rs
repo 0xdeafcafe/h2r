@@ -1,10 +1,10 @@
 //! The variant record's wire codec: what the game's encode (`0x7cc50`) and
 //! decode (`0x7d520`) put in and take from a bit stream when a variant
-//! travels in a parameters update (docs/game/game-options.md, "How a
+//! travels in a parameters update (docs/extensions/game/game-options.md, "How a
 //! variant reaches other machines"), with the script index's empty type
-//! area (docs/game/game-types-without-carriers.md, "No retail engine
+//! area (docs/formats/rules/game-types-without-carriers.md, "No retail engine
 //! object"). The layout and the bit stream's rules are read from the image
-//! (docs/game/notes/2026-11-24-game-type-engine-reads.md, "GE1 and GE3"
+//! (docs/formats/rules/notes/2026-11-24-game-type-engine-reads.md, "GE1 and GE3"
 //! and "GE2"); `crates/rewrites/engine/tests/variant_record_differential.rs`
 //! checks both directions against the lifted original.
 //!

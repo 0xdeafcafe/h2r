@@ -1,5 +1,5 @@
 //! The list data point: rows a settings page has only at run time, such as
-//! a script's options (docs/game/adding-ui.md, "Rows that vary").
+//! a script's options (docs/extensions/game/adding-ui.md, "Rows that vary").
 //!
 //! A page file's `lists:` entry ([`crate::ui_kit::inject::settings::ListDoc`])
 //! is a repeat over a list: the package build writes `max` setting slots

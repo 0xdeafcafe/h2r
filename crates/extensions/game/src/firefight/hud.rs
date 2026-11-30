@@ -1,4 +1,4 @@
-//! The Firefight HUD (docs/game/firefight.md, "The HUD"): the round, the
+//! The Firefight HUD (docs/formats/firefight/firefight.md, "The HUD"): the round, the
 //! wave banner, the enemies left and the lives, from the mode blob alone.
 //!
 //! **The blob.** [`Mode`] is what the HUD needs of the director's state:
@@ -6,7 +6,7 @@
 //! boss wave, the enemies left, the lives, and with two teams each team's
 //! points and which roster slots are on the second. It encodes to at most
 //! [`MAX_BLOB`] bytes, the actor channel's mode state (`State` and `Key`
-//! records, docs/game/ai-networking.md), so a distributed client holding
+//! records, docs/live/actor-net/ai-networking.md), so a distributed client holding
 //! nothing but those bytes draws what the host draws. The host builds it
 //! after each tick ([`Mode::of`], published through [`slot`]); the
 //! channel's capture sends it (`actor_net::host::Host::set_mode`) and a
@@ -15,7 +15,7 @@
 //! **The view.** [`view_on`] is a pure function of a [`Mode`], the viewing
 //! player's roster slot, the [`Scope`], the [`layout::Screen`] and the
 //! banner up: a match, or a wave test in a Forge session seen from the
-//! biped or from the monitor (docs/game/forge-firefight-ui.md, "The
+//! biped or from the monitor (docs/extensions/forge/forge-firefight-ui.md, "The
 //! Firefight HUD", while editing). It reads no game memory and no clock,
 //! so the host and a client agree by construction, and a test can show it.
 //!
@@ -127,7 +127,7 @@ pub mod layout;
 /// Every skull Firefight turns on, by its session skull index: nine with an
 /// engine effect, and Iron, the bonus round's director rule. Envy, Grunt
 /// Birthday Party, IWHBYD, Blind, Sputnik and Bandana have no Halo 2 effect
-/// a Firefight match can apply (docs/game/skulls-modes.md, "In Firefight"),
+/// a Firefight match can apply (docs/extensions/game/skulls-modes.md, "In Firefight"),
 /// so none is in the set.
 pub const FIREFIGHT_SKULLS: [Skull; 10] = [
     Skull::Assassins,
@@ -841,7 +841,7 @@ struct FeedFeature {
 impl hooks::Feature for FeedFeature {
     fn manifest(&self) -> hooks::Manifest {
         hooks::Manifest::new(FEED, "Firefight HUD on the HUD kit")
-            .doc("docs/game/firefight.md")
+            .doc("docs/formats/firefight/firefight.md")
             .presentation_only()
     }
 

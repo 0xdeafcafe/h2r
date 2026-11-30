@@ -1,4 +1,4 @@
-//! What a seat runs per tick (docs/engine/sim-rewrite.md, "The tick
+//! What a seat runs per tick (docs/rewrites/sim-rewrite.md, "The tick
 //! driver" and "Seats and rules (phase 7)").
 //!
 //! **`impl.sim.present`** (on): the tick driver leaves out phases 26

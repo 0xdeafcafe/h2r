@@ -1,5 +1,5 @@
 //! The view's lighting (docs/graphics/e3-lighting-setting.md). The
-//! Lighting row (`graphics.lighting`, docs/graphics/graphics-options.md)
+//! Lighting row (`graphics.lighting`, docs/rewrites/native-render/post/graphics-options.md)
 //! holds `retail`, `e3` and `dynamic`; `H2_LIGHTING` also takes the relight review
 //! values, which are launch values with no row.
 

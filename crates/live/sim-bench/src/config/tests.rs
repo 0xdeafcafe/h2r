@@ -1038,7 +1038,7 @@ fn a_batch_detail_applies_to_every_run_over_the_match_files() {
     assert!(e.contains("detail"), "{e}");
 }
 
-// ---- Firefight (docs/runtime/sim.md, "Firefight") ----
+// ---- Firefight (docs/live/sim-bench/sim.md, "Firefight") ----
 
 fn firefight(text: &str) -> Result<Match, String> {
     resolve(parse_match(text, false).unwrap(), &no_files)

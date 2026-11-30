@@ -1,7 +1,7 @@
 //! The retired Halo 2 script slots a converted mission HUD is driven
 //! through. `h1scripts` compiles Halo 1's HUD calls onto these slots;
 //! `boot::h1_hud_text::controls` installs their runtime handling. The
-//! evaluators and signatures are verified in docs/halo1/text.md.
+//! evaluators and signatures are verified in docs/tools/h1/campaign/text.md.
 
 /// Retired Halo 2 slots with the original Boolean signatures. Runtime
 /// handling is installed only for maps with a converted mission HUD.

@@ -1,4 +1,4 @@
-//! Where a tag is used (docs/editor/click-to-edit.md, "Where is this
+//! Where a tag is used (docs/apps/studio/click-to-edit.md, "Where is this
 //! used"): the reverse reference index over the map's tags, cached in
 //! [`TagDoc`] by its revision, and the placements whose palette entry
 //! reaches the tag.

@@ -1,5 +1,5 @@
 //! The push-buffer callback `0x00024970` never runs on the retail image
-//! (docs/engine/sim-render-split.md, coupling 5).
+//! (docs/rewrites/sim-bridge/sim-render-split.md, coupling 5).
 //!
 //! `0x000245c0` inserts it (`0x0002460e`) only for a mode in `BX` of 1 to
 //! 3. Its one caller, `render_screen_effects` at `0x000138a8`, clears EBX

@@ -1,5 +1,5 @@
 //! The island collide's three passes as stage machines in the Havok shell
-//! (docs/engine/havok-world-design.md, slice HV3; docs/engine/havok-collide.md,
+//! (docs/engine/havok-world-design.md, slice HV3; docs/rewrites/sim-havok/havok-collide.md,
 //! "The island's broadphase pass", "The agent pass", "The pair passes"):
 //! the broadphase pass `0x003175e0`, the agent pass `0x003173f0` it ends
 //! with, and the two pair passes `0x00317950` (adaptive) and `0x00317c00`

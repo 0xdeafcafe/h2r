@@ -1,6 +1,6 @@
 //! M3 acceptance on the invented scenario-edit fixture: entry ops
 //! materialise through their running indices, and every base entry they
-//! name is checked by print first (docs/game/forge-map-variants.md).
+//! name is checked by print first (docs/extensions/forge/forge-map-variants.md).
 use std::io::Cursor;
 
 use content::Sha256;

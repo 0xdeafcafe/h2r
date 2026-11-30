@@ -1,5 +1,5 @@
 //! The `h2 graph` queries: pure functions over a [`Model`], each returning
-//! its text and its JSON (docs/tools/graph.md).
+//! its text and its JSON (docs/apps/cli/graph.md).
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt::Write as _;

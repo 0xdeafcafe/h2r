@@ -296,8 +296,14 @@ impl Store {
                 Ok(v) => v,
                 Err(e) => {
                     let path = file.map(|p| p.display().to_string()).unwrap_or_default();
-                    report(format!("{path}: {e}; {reset_to}"));
-                    rewrite.push(def);
+                    if def.host_listed() {
+                        // A device that is not plugged in: shown as the
+                        // default, kept in the file for the next run.
+                        report(format!("{path}: {e}; shown as the default, {}", def.name(def.default)));
+                    } else {
+                        report(format!("{path}: {e}; {reset_to}"));
+                        rewrite.push(def);
+                    }
                     Some(def.default)
                 }
             });
@@ -452,7 +458,7 @@ impl Store {
     /// Returns the value the run was using; giving it back to `run_as`
     /// puts the setting as it was. A film plays under the settings it was
     /// recorded with and hands the viewer's back afterwards
-    /// (docs/game/theater-design.md, "Starting a film in the running game").
+    /// (docs/live/theater-state/theater-design.md, "Starting a film in the running game").
     pub fn run_as(&self, key: &str, v: Value) -> Result<Value, SetError> {
         let (before, fire) = {
             let mut g = self.lock();

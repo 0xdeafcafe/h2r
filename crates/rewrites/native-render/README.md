@@ -25,7 +25,7 @@ The native GPU renderer: the static world and the objects, lights, shadows and e
 
 ## Docs
 
-- [graphics/native-renderer.md](../../../docs/graphics/native-renderer.md)
-- [graphics/framescene.md](../../../docs/graphics/framescene.md)
-- [graphics/native-lights.md](../../../docs/graphics/native-lights.md)
-- [graphics/native-decorators.md](../../../docs/graphics/native-decorators.md)
+- [graphics/native-renderer.md](../../../docs/rewrites/native-render/native-renderer.md)
+- [graphics/framescene.md](../../../docs/rewrites/frame-scene/frame-scene.md)
+- [graphics/native-lights.md](../../../docs/rewrites/native-render/lighting/native-lights.md)
+- [graphics/native-decorators.md](../../../docs/rewrites/native-render/objects/native-decorators.md)

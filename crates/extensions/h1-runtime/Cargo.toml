@@ -1,6 +1,6 @@
 [package]
 name = "h1-runtime"
-description = "Hooks that only converted Halo 1 maps need: projectile velocity curves and the scope zoom (docs/halo1/README.md); the rest of Halo 1 in the game is game's h1_* modules"
+description = "Hooks that only converted Halo 1 maps need: projectile velocity curves and the scope zoom (docs/tools/h1/README.md); the rest of Halo 1 in the game is game's h1_* modules"
 edition.workspace = true
 version.workspace = true
 license.workspace = true

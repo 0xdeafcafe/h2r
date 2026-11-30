@@ -1,5 +1,5 @@
 //! The base calls: edits of the map's own entries in a running game
-//! (docs/game/forge-map-variants.md, "Applying an edit in a session").
+//! (docs/extensions/forge/forge-map-variants.md, "Applying an edit in a session").
 //!
 //! An own entry is a row of one of the loaded scenario's placement blocks.
 //! The calls name it by `(block, index)`, the index the base map has it at;
@@ -27,7 +27,7 @@
 //!   next spare row, which is written and the block's root count raised past
 //!   it; a drop writes the spare form back and lowers the count. A row that
 //!   does not read as spare is a map without the kit, `forge_no_kit`, and
-//!   nothing is written (docs/game/forge-design.md, "The kit").
+//!   nothing is written (docs/extensions/forge/forge-design.md, "The kit").
 //!
 //! The host stages a [`BaseStep`] on the call queue ([`ForgeWorld`]'s
 //! `base_*` methods); at the tick boundary [`plan`] checks every step
@@ -224,7 +224,7 @@ pub fn row_address(
 
 /// The spare form of a row of `block`: the bytes the Forge kit gives its
 /// reserved rows, which the engine's readers skip (`forge-build`'s
-/// `kit.rs`, `Block::entry`; docs/game/forge-design.md, F3's kit probe).
+/// `kit.rs`, `Block::entry`; docs/extensions/forge/forge-design.md, F3's kit probe).
 pub fn inert_row(block: BlockKind) -> Vec<u8> {
     ::forge::kit::inert_row(block)
 }

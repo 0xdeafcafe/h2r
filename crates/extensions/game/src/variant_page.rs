@@ -1,6 +1,6 @@
 //! The game variant editor's "More Options" row and page: our options the
 //! record has no field for, kept in its extension block
-//! ([`variants::ext`], docs/game/game-options.md section 3, "The variant
+//! ([`variants::ext`], docs/extensions/game/game-options.md section 3, "The variant
 //! editor's page list").
 //!
 //! **Where.** The editor's category list (screen 178, list handler
@@ -22,7 +22,7 @@
 //!
 //! **Script options.** A record that names a rules script (the block's
 //! mode 2 and hash prefix) gets one row per option of the script after the
-//! fixed rows ([`OptionRow`]; docs/game/rules-variants.md, "Editors and the
+//! fixed rows ([`OptionRow`]; docs/formats/variants/rules-variants.md, "Editors and the
 //! IDE"). A step writes that option's field in the block's 32 option bits
 //! and keeps every other byte of the block. A record with no script, or a
 //! script this machine lacks, has the fixed rows only.
@@ -690,7 +690,7 @@ impl hooks::Feature for MoreRow {
             ROW_FEATURE,
             "The More Options row in the game variant editor",
         )
-        .doc("docs/game/game-options.md")
+        .doc("docs/extensions/game/game-options.md")
     }
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
         use guest_layout::points::{VARIANT_OPTIONS_ROW_CHOSEN, VARIANT_OPTIONS_ROW_TEXT};

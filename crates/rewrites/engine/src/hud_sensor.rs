@@ -1,5 +1,5 @@
 //! The motion sensor's draw calls, instruction for instruction
-//! (docs/graphics/native-hud-overlay.md, "The motion sensor in Rust"):
+//! (docs/rewrites/native-render/ui/native-hud-overlay.md, "The motion sensor in Rust"):
 //! where the HUD render `0x0013954b` puts the sensor (`0x00139614`..
 //! `0x00139685`), and what `0x001a2823` then asks to be drawn: one blip
 //! draw `0x00254490` (through `0x001a2197`) for each blip of the ring's

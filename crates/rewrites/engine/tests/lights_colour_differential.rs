@@ -1,5 +1,5 @@
 //! The light colour functions against the lifted originals on the IR
-//! interpreter over the image's RAM (docs/engine/lifted-to-rust-map.md,
+//! interpreter over the image's RAM (docs/rewrites/sim-bridge/lifted-to-rust-map.md,
 //! "Objects, units, weapons, vehicles"):
 //!
 //! - `hsv_matches_lifted`: `0x1318d0` (RGB to HSV) and `0x00131a00` (HSV to

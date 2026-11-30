@@ -1,4 +1,4 @@
-//! The path a played recording's unit takes (docs/editor/rich-editors.md,
+//! The path a played recording's unit takes (docs/apps/studio/rich-editors.md,
 //! "Recordings", slice K2). A recording holds control input, not
 //! positions, so the editor draws no path of its own: after
 //! `recording.play` it keeps the position of that player's unit from each

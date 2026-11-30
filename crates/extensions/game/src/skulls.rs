@@ -1,4 +1,4 @@
-//! Campaign skulls kept per profile (docs/game/skulls.md).
+//! Campaign skulls kept per profile (docs/extensions/game/skulls.md).
 //!
 //! Halo 2 turns a skull on when a level script runs
 //! `(ice_cream_flavor_stock <n>)`, after the player picks up the skull
@@ -35,7 +35,7 @@
 //! - **Menu**: [`ABOUT`] says what each skull does and where it is found;
 //!   [`state`] is a profile's Locked, On or Off for it and [`toggle`] is a
 //!   press. `crate::skulls_menu` lists all fifteen on its own screen, opened
-//!   from the difficulty screen's "Skulls" row (docs/game/skulls.md "Menu").
+//!   from the difficulty screen's "Skulls" row (docs/extensions/game/skulls.md "Menu").
 //!
 //! The logic is over [`Gm`] and the store, so it is tested without a guest.
 
@@ -51,7 +51,7 @@ use crate::layout_glue::Gm;
 /// functions check).
 pub const COUNT: usize = 15;
 /// Every skull we list: the engine's fifteen, then ours from index
-/// [`COUNT`] on (`crate::skulls_custom`, docs/game/skulls.md "Our skulls"). Ours
+/// [`COUNT`] on (`crate::skulls_custom`, docs/extensions/game/skulls.md "Our skulls"). Ours
 /// have no byte in the engine's array: their effects are our own hooks.
 pub const TOTAL: usize = COUNT + crate::skulls_custom::OURS;
 /// The skull-on array: one byte per skull.
@@ -149,7 +149,7 @@ pub struct About {
     pub tier: SkullTier,
 }
 
-/// A skull's kind, as MCC sorts its skulls (docs/game/skulls.md "Gold and
+/// A skull's kind, as MCC sorts its skulls (docs/extensions/game/skulls.md "Gold and
 /// silver"): gold ones make the game harder (MCC scores them above 1.00x),
 /// silver ones are for fun (1.00x or below).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -193,7 +193,7 @@ pub fn by_tier() -> Vec<usize> {
 }
 
 /// [`SKULLS`]' skulls, in the same order. Levels and the Legendary test are
-/// read from each level's scripts (`h2 hs <map>`, docs/game/skulls.md "Where each
+/// read from each level's scripts (`h2 hs <map>`, docs/extensions/game/skulls.md "Where each
 /// skull is"): every retail skull but Blind is placed on Legendary only.
 /// Ours (from [`COUNT`]) are placed by us on any difficulty; their levels
 /// are `crate::skulls_custom::SPOTS`'.
@@ -617,7 +617,7 @@ impl Tracker {
         *self.lock() = now;
     }
     /// The last look as a machine snapshot keeps it
-    /// (docs/runtime/snapshots.md): a byte per skull. Without it a load
+    /// (docs/runtime/snapshot/snapshots.md): a byte per skull. Without it a load
     /// would compare the loaded array with this run's last look and record
     /// the difference as pickups.
     pub fn save_state(&self) -> Vec<u8> {
@@ -872,7 +872,7 @@ pub struct Skulls {
 impl hooks::Feature for Skulls {
     fn manifest(&self) -> hooks::Manifest {
         hooks::Manifest::new(FEATURE, "Campaign skulls kept per profile")
-            .doc("docs/game/skulls.md")
+            .doc("docs/extensions/game/skulls.md")
     }
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
         use hooks::points::{OPTIONS_QUEUE as QUEUE, SKULL_STOCK};
@@ -979,7 +979,7 @@ fn apply_selection(rt: &runtime::Runtime, store: &Store, tracker: &Tracker, opti
         let mem = rt.memory();
         (options_mode(&*mem, options), profiles_or_default(&*mem))
     };
-    // A co-op guest plays the host's skulls (docs/live/live-coop.md,
+    // A co-op guest plays the host's skulls (docs/live/coop/live-coop.md,
     // "Co-op over Live").
     let host = crate::coop_live::guest_skulls();
     let start = match &host {
@@ -1239,7 +1239,7 @@ mod tests {
     }
 
     /// Where each skull is and whether it needs Legendary, as the level
-    /// scripts say (docs/game/skulls.md "Where each skull is").
+    /// scripts say (docs/extensions/game/skulls.md "Where each skull is").
     #[test]
     fn the_catalogue_follows_the_level_scripts() {
         let names: Vec<_> = ABOUT.iter().map(|a| a.name).collect();
@@ -1735,7 +1735,7 @@ mod tests {
         assert_eq!(pickup_live(&pending), None);
     }
 
-    /// Gold and silver as MCC scores them (docs/game/skulls.md "Gold and
+    /// Gold and silver as MCC scores them (docs/extensions/game/skulls.md "Gold and
     /// silver"): gold above 1.00x.
     #[test]
     fn gold_skulls_make_it_harder_and_come_first() {

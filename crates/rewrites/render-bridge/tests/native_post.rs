@@ -1,5 +1,5 @@
-//! The `native-post` feature (docs/graphics/native-post-hud.md, stage 5;
-//! docs/graphics/retire-d3d-display.md, "The post and the screen
+//! The `native-post` feature (docs/rewrites/native-render/post/native-post-hud.md, stage 5;
+//! docs/rewrites/render-bridge/display.md, "The post and the screen
 //! effects"): the colour pass and the screen effect as Rust bodies, the
 //! guest's writes they make, and what they hand the host.
 #![cfg(feature = "native-render")]

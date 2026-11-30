@@ -1,5 +1,5 @@
 //! `10496c..104c12`: the aiming error of the one projectile the seed picks
-//! (docs/engine/lifted-to-rust-map.md, "Weapon fire"). Two random angles from
+//! (docs/rewrites/sim-bridge/lifted-to-rust-map.md, "Weapon fire"). Two random angles from
 //! the shot's generator, `seed * 0x19660d + 0x3c6ef35f` twice, the record's
 //! minimum and maximum error (`+40`, `+44`) scaled by `[45dc54]`: the first
 //! angle `A = min + (max - min) * r1` turns the marker record's vector `u`

@@ -1,4 +1,4 @@
-//! A tag reference's row (docs/editor/editor-tags.md, "The form"): the
+//! A tag reference's row (docs/apps/studio/editor-tags.md, "The form"): the
 //! referenced tag's kind chip and name, then **>** and **...**. **...** holds
 //! Pick, which opens the
 //! pick dialog ([`super::picker`]) on every tag of the allowed kinds;

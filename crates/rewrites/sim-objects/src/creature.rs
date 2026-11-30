@@ -1,5 +1,5 @@
 //! The creature update `118700` and post-physics update `118b80`
-//! (docs/engine/sim-world-design.md, slice K3): the `crea` descriptor's
+//! (docs/rewrites/sim-world/sim-world-design.md, slice K3): the `crea` descriptor's
 //! slots `+40` and `+44`, each `async` over [`CreatureHost`]. The host
 //! reads and writes the guest's memory (a creature's body is read in place,
 //! byte for byte as retail does) and answers the guest functions a system

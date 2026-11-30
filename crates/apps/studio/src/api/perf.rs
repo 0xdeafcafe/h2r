@@ -1,5 +1,5 @@
 //! `studio.perf`: the window's frame timing (`crate::perf`,
-//! docs/editor/agent-api.md, "studio.perf").
+//! docs/apps/studio/agent-api/agent-api.md, "studio.perf").
 
 use serde_json::Value;
 use studio_proto::{code, method as m};

@@ -7,30 +7,30 @@ What it adds:
 
 - Xbox Live menu rows for the custom lobby's modes: **Custom Games** and
   **Forge** each open the custom game lobby in that
-  mode ([party-lobby.md](../game/party-lobby.md), "The modes").
+  mode ([party-lobby.md](../extensions/game/party-lobby.md), "The modes").
 - An Xbox Live menu row, **Custom Game Browser**, directly above Mods. It
   opens Halo 2's own System Link game browser in the Live mode the title
   shipped with but never opened. The list fills with the custom games the
   server lists for you (§5).
 - **Mods**, retail's Content Download renamed, opens the Mods screen, or
   without the mod repository a short dialog saying how to install the
-  Multiplayer Map Pack ([map-pack.md](../game/map-pack.md) §4) instead of
+  Multiplayer Map Pack ([map-pack.md](../formats/content/map-pack.md) §4) instead of
   leaving for the dashboard's download area, which does not exist here.
 - A **visibility** on every session: `public`, `friends` or `invite`. The
   host sets it with the party privacy screen the title already has.
 
 Joining uses the browser's own join and the existing XNet path: direct UDP to
-the host, as described in [live-matchmaking.md](live-matchmaking.md) §3.6.
+the host, as described in [live-matchmaking.md](live-hle/live-matchmaking.md) §3.6.
 Invitations keep working whatever the visibility.
 
 A custom game hosted with Clankers shows **Setting up bots…** at the
 end of the countdown while their seats are being prepared. The match
 scoreboard rates connections from measured packet RTT. The lobby roster
 and each player's rating are available through
-[`ui.lobby.players`](../runtime/agent-api-host.md#ui-what-the-menus-show).
-See [phantom peers and connection bars](../game/bots.md#5-way-in-2-phantom-peers).
+[`ui.lobby.players`](../extensions/agent/agent-api-host.md#ui-what-the-menus-show).
+See [phantom peers and connection bars](bots/bots.md#5-way-in-2-phantom-peers).
 
-Labels follow [live-boundary.md](live-boundary.md): **confirmed** means read
+Labels follow [live-boundary.md](../retail/live-boundary.md): **confirmed** means read
 statically in the retail code, **likely** means consistent with that code but
 not proven. Addresses are guest VAs in the retail 5849 image.
 
@@ -53,7 +53,7 @@ to the browser. The browser header shows how many filters are active.
 | Difficulty | Easy, Normal, Heroic, Legendary |
 
 Game type is the game type the session advertises, so a variant listed
-under one of our rows ([Tweakers](../game/community-gametypes.md#tweakers)),
+under one of our rows ([Tweakers](../formats/variants/community-gametypes.md#tweakers)),
 such as Superbounce or Zombies, is a Slayer game here; the Variant row
 finds it by name.
 
@@ -72,17 +72,17 @@ empty filtered search shows **No games match. Press X to clear filters**.
 
 Choices are saved in `<data>/live-browser-filters.toml`. The agent can
 read them with
-[`ui.browser.filters`](../runtime/agent-api-host.md#ui-what-the-menus-show).
+[`ui.browser.filters`](../extensions/agent/agent-api-host.md#ui-what-the-menus-show).
 
 The filter page is the shared settings dialog, `browser.filters`
-(`content/ui/screens/browser.filters.yaml`; [ui-builder.md](../game/ui-builder.md)
+(`content/ui/screens/browser.filters.yaml`; [ui-builder.md](../extensions/game/ui-builder.md)
 "The settings dialog"): its rows' labels, helps and the X button are
 the doc's, each row's values a binding in
 `crates/extensions/game/src/custom_games/browser_filters.rs`. The
 browser's own text lives in its `guest` module. The Live HLE sends the choices with its custom browser
 search.
 
-The [session API](live-api-sessions.md#sessions) serves them through the
+The [session API](live-server/api/live-api-sessions.md#sessions) serves them through the
 shared router in native Live and the Cloudflare Worker.
 
 ## Join in Halo 2
@@ -97,7 +97,7 @@ open, the page offers installation instructions.
 On macOS, install the desktop CLI from the checkout, then run
 `just mac-install iso=/path/to/halo2.iso`. The bundle uses the player's own
 disc and registers the `h2recomp` scheme with Launch Services.
-[CLI installation](../../README.md) · [Build recipes](../runtime/building.md)
+[CLI installation](../../README.md) · [Build recipes](../apps/cli/building.md)
 
 Clicking a link starts the app or delivers it to its open window. The CLI accepts
 the same URL on platforms that support `h2 play`.
@@ -130,8 +130,8 @@ Session links are available in Live player runs outside film playback and
 films named with `--film`.
 
 A link joined during a session's
-[default recording](../game/film-format.md#recording-every-game) discards
-the recording of the game in play; films of games already ended stay. The agent exposes the request and its outcome. [Game agent API](../runtime/agent-api-host.md#live-session-links)
+[default recording](film/film-format.md#recording-every-game) discards
+the recording of the game in play; films of games already ended stay. The agent exposes the request and its outcome. [Game agent API](../extensions/agent/agent-api-host.md#live-session-links)
 
 ## 1. How the System Link browser works
 
@@ -207,7 +207,7 @@ needs. Phase 1 already implemented each piece it calls:
 | Browser step | Already implemented by |
 |---|---|
 | Search: procedure 1, seven integer columns for IDs 1, 2, 3, 5, 6, 7, 8 | `GET /v1/sessions` ([live.md](live.md), "Client HLE: sessions and server discovery") |
-| Each row's XNADDR | The HLE writes the session's endpoint into it, so the QoS probe and the join go to the advertised address. When the server saw this console at the host's public address, `ina` holds the host's LAN address (the read's `lan`) and `inaOnline` the public one; the probe tries the LAN address first and the join goes where the probe was answered ([live-matchmaking.md](live-matchmaking.md) §3.6) |
+| Each row's XNADDR | The HLE writes the session's endpoint into it, so the QoS probe and the join go to the advertised address. When the server saw this console at the host's public address, `ina` holds the host's LAN address (the read's `lan`) and `inaOnline` the public one; the probe tries the LAN address first and the join goes where the probe was answered ([live-matchmaking.md](live-hle/live-matchmaking.md) §3.6) |
 | QoS listener data | Answered between HLE peers on UDP base+2 ([live.md](live.md), sockets) |
 | XNKID | The server's session ID. The host registered the same ID through `XOnlineMatchSessionGetInfo` (`0x72f39`), so its find-by-XNKID matches |
 
@@ -231,7 +231,7 @@ Rejected alternatives:
 | Value | Who `GET /v1/sessions` lists it for |
 |---|---|
 | `public` | everyone (the default, and how every older session reads) |
-| `friends` | the host and the host's friends (the friends graph of [live-api.md](live-api.md)) |
+| `friends` | the host and the host's friends (the friends graph of [live-api.md](live-server/api/live-api.md)) |
 | `invite` | the host only |
 
 - Joining by ID (`GET /v1/sessions/{id}`, `XOnlineMatchSessionFindFromID`,
@@ -283,7 +283,7 @@ endpoint. The server picks the endpoint as follows:
 - **Listed sessions (`public`, `friends`) take the observed address.** When
   the server sees the host from a non-loopback IPv4
   (`PublicUrl::client_ip`, so a configured Cloudflare tunnel's
-  `CF-Connecting-IP`, [live-hosting.md](live-hosting.md)), that address is
+  `CF-Connecting-IP`, [live-hosting.md](live-server/live-hosting.md)), that address is
   the endpoint, with `source: "observed"`. Any declared address is ignored.
   This also fixes the common case of a host behind NAT declaring its LAN
   address.
@@ -317,8 +317,8 @@ row hooks show them in this order (`custom_games::Menu::layout`):
 |---:|---|---|---|---|
 | 0 | Quickmatch | retail | Search the saved human playlist, or open the playlist picker without a usable selection | retail 0 |
 | 1 | OptiMatch | retail | Open the full playlist picker | retail 1 |
-| 2 | Clankermatch | ours | OptiMatch's ([bots.md](../game/bots.md) §8.3) | 4 |
-| 3 | Co-op Campaign (with Live) | ours | co-op ([live-coop.md](live-coop.md) §10) | 6 |
+| 2 | Clankermatch | ours | OptiMatch's ([bots.md](bots/bots.md) §8.3) | 4 |
+| 3 | Co-op Campaign (with Live) | ours | co-op ([live-coop.md](coop/live-coop.md) §10) | 6 |
 | 4 | Custom Games | ours | retail row 2's, CUSTOM GAMES asked for | 7 |
 | 5 | Forge (with `forge`) | ours | retail row 2's, FORGE asked for | 8 |
 | 6 | Custom Game Browser | ours | Live browser (§2) | 5 |
@@ -488,12 +488,12 @@ label is not shortened.
 | Web Open Games and its filters | `web/src/stats/Home.tsx`, `web/src/stats/OpenGameFilters.tsx` | `web/test/sessions.test.ts`, `web/test/http.test.ts`, `web/test/stats-home-render.test.ts` |
 
 With Live on, the **Co-op Campaign** row sits directly above Custom Games,
-with its own pane ([live-coop.md](live-coop.md) section 10).
+with its own pane ([live-coop.md](coop/live-coop.md) section 10).
 `H2_NO_COOP_ROW=1` takes it out (eight rows).
 
 With the mod repository on (Live and the map gate), Mods reads "Mod Downloader" or
 "Mod Downloader (N new)", its pane's help text is the repository's, and it opens the
-Mods screen instead of the Map Pack dialog ([maps.md](../game/maps.md) §5,
+Mods screen instead of the Map Pack dialog ([maps.md](../formats/content/maps.md) §5,
 "Mod downloads (in game)").
 
 ## 7. To check in game

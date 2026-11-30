@@ -1,4 +1,4 @@
-//! Studio in the browser (docs/editor/web-editor.md): the `web` feature's
+//! Studio in the browser (docs/apps/studio-web/web-editor.md): the `web` feature's
 //! build of the editor, run by `crates/apps/studio-web` on
 //! wasm32-unknown-unknown at /editor/.
 //!

@@ -1,5 +1,5 @@
 //! The unit leaves other trees call, as typed entries over [`UnitCalls`]
-//! (docs/engine/lifted-to-rust-map.md, slice K): the import fraction `d1210`,
+//! (docs/rewrites/sim-bridge/lifted-to-rust-map.md, slice K): the import fraction `d1210`,
 //! the idle test `c85c0`, the
 //! direction clamp `cba50` and the seat iterator `d0620`, `d0690`. Each runs
 //! the kernel the update runs (`sim_objects::unit_update::{idle, clamp,

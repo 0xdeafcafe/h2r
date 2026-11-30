@@ -21,7 +21,7 @@ pub const GUEST_CALLS: &[u32] = &[
 const BIRTH: Point = Point::new("PARTICLE_BIRTH", 0x247950, Sig::Fn {
     args: &[("properties", Loc::Eax), ("emitter", Loc::Ecx), ("system", Loc::Stack(0))],
     ret: None, pop: 24,
-}, "docs/engine/sim-rewrite.md");
+}, "docs/rewrites/sim-rewrite.md");
 const AFTER_ALLOCATE: u32 = 0x2479a5;
 const AFTER_SYSTEM_DEF: u32 = 0x2479c9;
 const AFTER_PROPERTIES: u32 = 0x247b74;

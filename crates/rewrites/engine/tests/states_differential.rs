@@ -1,7 +1,7 @@
 //! The shader draw's render-state list (`engine::render_loop::states`,
 //! `0x0001a170`) against the original, lifted and run on the IR
 //! interpreter, from the same seeded 64 MB state
-//! (docs/graphics/render-loop.md, "The render-state list").
+//! (docs/rewrites/engine/render-loop.md, "The render-state list").
 //!
 //! Callees are stubs on both sides: `SetRenderState_Simple` writes its value
 //! into a model of the GPU's registers (method to value), seeded to agree

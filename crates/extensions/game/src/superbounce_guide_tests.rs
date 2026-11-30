@@ -1,6 +1,6 @@
 //! The approach guide's rules: the impact against the sim's fall model,
 //! the depth rule against the note's cut, the call, the chance, the fade
-//! and the seam it is on (docs/game/superbounce.md, "The approach
+//! and the seam it is on (docs/live/superbounce/superbounce.md, "The approach
 //! guide").
 
 use sim_bench::drops::{FALL_OFFSET, FALL_STILL_ROWS, FALL_V0, fall_model};
@@ -9,7 +9,7 @@ use super::*;
 
 /// Ascension's proven seam: its edge at y 4.0 and z −3.2, drifting +Y,
 /// its landing measured at y 3.976
-/// (docs/game/notes/2026-11-22-seam-drop-depth.md).
+/// (docs/live/superbounce/notes/2026-11-22-seam-drop-depth.md).
 fn ascension() -> Spot {
     Spot {
         kind: Kind::Bounce,

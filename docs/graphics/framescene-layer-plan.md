@@ -10,15 +10,15 @@ The scene carries typed layer items and their material inputs. Native stages dra
 
 ## Layer 3
 
-Layer 3 is the base world and object path. Its details are in [native-world.md](native-world.md) and [native-objects.md](native-objects.md).
+Layer 3 is the base world and object path. Its details are in [native-world.md](../rewrites/native-render/world/native-world.md) and [native-objects.md](../rewrites/native-render/objects/native-objects.md).
 
 ## The light passes and the shadow layers
 
-Light and shadow geometry is gathered into typed scene groups and drawn by the native light and shadow stages. See [native-lights.md](native-lights.md) and [native-shadows.md](native-shadows.md).
+Light and shadow geometry is gathered into typed scene groups and drawn by the native light and shadow stages. See [native-lights.md](../rewrites/native-render/lighting/native-lights.md) and [native-shadows.md](../rewrites/native-render/lighting/native-shadows.md).
 
 ## The entry census
 
-The renderer follows the producer and consumer paths described in [framescene.md](framescene.md). There is no separate layer-plan counter family.
+The renderer follows the producer and consumer paths described in [framescene.md](../rewrites/frame-scene/frame-scene.md). There is no separate layer-plan counter family.
 
 ## Replacing an entry
 

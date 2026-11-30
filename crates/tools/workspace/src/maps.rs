@@ -1,4 +1,4 @@
-//! `map` and `map-patch` items (docs/editor/studio-redesign.md, "Contents";
+//! `map` and `map-patch` items (docs/apps/studio/studio-redesign.md, "Contents";
 //! "How the game consumes packages", Prepare): whole maps, built to map
 //! packages under `<data>/maps/` before the game boots.
 //!
@@ -65,7 +65,7 @@ pub enum Mode {
 }
 
 /// A `map` item's `map.toml`: also the tag workspace's project
-/// (docs/editor/tag-workspace.md, "Projects"), one file per map.
+/// (docs/tools/workspace/tag-workspace.md, "Projects"), one file per map.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MapSpec {
@@ -168,7 +168,7 @@ impl MapSpec {
 }
 
 /// The package's shared assets, `project.toml` beside `package.toml`
-/// (docs/editor/tag-workspace.md, "Projects"): the edit files and import
+/// (docs/tools/workspace/tag-workspace.md, "Projects"): the edit files and import
 /// layers every `map` item of the package (every level) applies, below the
 /// level's own. It is read from the package directory when there is one
 /// ([`crate::Loaded::from_dir`] keeps it in `files` under

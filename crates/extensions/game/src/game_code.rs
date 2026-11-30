@@ -1,10 +1,10 @@
-//! Which game code a start runs (docs/lifter/cranelift-tier.md): clang's
+//! Which game code a start runs (docs/recompiler/clif/cranelift-tier.md): clang's
 //! full-speed module, or the Cranelift fast tier while clang's build runs
 //! in the background for the next start. `game.code` says which, where the
 //! module is, and how the background build is going; `game.code.restart`
 //! starts the game again so the next start picks the full-speed module.
 //! The debug menu's Game > Game code page lists both
-//! (docs/runtime/debug-menu.md); `h2 play`'s banner reads the same build
+//! (docs/extensions/debug-menu/debug-menu.md); `h2 play`'s banner reads the same build
 //! state ([`build_state`], [`banner_text`]).
 
 use std::path::PathBuf;
@@ -18,7 +18,7 @@ use serde_json::{Value, json};
 pub use debug_menu::sources::method::{GAME_CODE, GAME_CODE_RESTART};
 
 /// How long clang's background build usually takes from cold, for the
-/// banner's estimate (docs/lifter/BUILD-CACHE.md: about 16 min at
+/// banner's estimate (docs/recompiler/emit/build-cache.md: about 16 min at
 /// `H2_OPT=2` without the object cache; much less with it).
 pub const TYPICAL_BUILD: Duration = Duration::from_secs(15 * 60);
 

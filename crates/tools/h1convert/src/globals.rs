@@ -378,7 +378,7 @@ fn word_at(b: &[u8], at: usize) -> Result<u32> {
 /// 11 entries: the warthog, ghost, scorpion, wraith, banshee and spectre,
 /// none, `h_turret_ap`, none, none, `c_turret_ap`. The game variant's
 /// vehicle options swap a netgame vehicle for another of its class
-/// (`0x0015a4d0`, E; docs/halo1/multiplayer.md, "Vehicles"); this is the
+/// (`0x0015a4d0`, E; docs/tools/h1/multiplayer/multiplayer.md, "Vehicles"); this is the
 /// only list in the map that names every vehicle a swap can give (S: the
 /// swap reads it, by its shape; its reader is not traced). It is
 /// also what keeps every retail vehicle in a pinned map: the multiplayer

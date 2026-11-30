@@ -1,5 +1,5 @@
 //! Playing the own game from the Game panel: the captured keyboard, mouse
-//! and gamepad as the game's pad (docs/editor/game-view.md, "Input").
+//! and gamepad as the game's pad (docs/apps/studio/game-view.md, "Input").
 //!
 //! The bindings are the game window's: [`input::bindings::Bindings`] (the
 //! desktop table the game's own window plays by) held by the same

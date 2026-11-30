@@ -48,7 +48,7 @@ workspace_library(
     buildscript = ":build-script",
     crate = "web_runtime",
     crate_root = "crates/runtime/web-runtime/src/lib.rs",
-    description = "The runtime the lifted game needs in the browser: guest RAM in linear memory, the cooperative kernel stepped a frame at a time, the disc and saves through the page (docs/runtime/web-runtime.md)",
+    description = "The runtime the lifted game needs in the browser: guest RAM in linear memory, the cooperative kernel stepped a frame at a time, the disc and saves through the page (docs/runtime/web-runtime/web-runtime.md)",
     features = [
         "default",
         "machine",
@@ -75,7 +75,7 @@ workspace_test(
     buildscript = ":build-script",
     crate = "web_runtime",
     crate_root = "crates/runtime/web-runtime/src/lib.rs",
-    description = "The runtime the lifted game needs in the browser: guest RAM in linear memory, the cooperative kernel stepped a frame at a time, the disc and saves through the page (docs/runtime/web-runtime.md)",
+    description = "The runtime the lifted game needs in the browser: guest RAM in linear memory, the cooperative kernel stepped a frame at a time, the disc and saves through the page (docs/runtime/web-runtime/web-runtime.md)",
     features = [
         "default",
         "machine",
@@ -106,7 +106,7 @@ workspace_test(
     buildscript = ":build-script",
     crate = "retail_boot",
     crate_root = "crates/runtime/web-runtime/tests/retail_boot.rs",
-    description = "The runtime the lifted game needs in the browser: guest RAM in linear memory, the cooperative kernel stepped a frame at a time, the disc and saves through the page (docs/runtime/web-runtime.md)",
+    description = "The runtime the lifted game needs in the browser: guest RAM in linear memory, the cooperative kernel stepped a frame at a time, the disc and saves through the page (docs/runtime/web-runtime/web-runtime.md)",
     features = [
         "default",
         "machine",

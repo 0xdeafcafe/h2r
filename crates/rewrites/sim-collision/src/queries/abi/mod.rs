@@ -1,7 +1,7 @@
 //! Guest adapters for the query entries: E (the instanced-geometry trace
 //! `0x00244980`), J (the whole segment query `0x001697c0`) and the
 //! object-reference sphere pretest `0x0011e5e0`. See
-//! docs/engine/collision-queries-entries.md.
+//! docs/rewrites/sim-collision/collision-queries-entries.md.
 pub mod instance;
 pub mod object_flags;
 pub mod placement_test;

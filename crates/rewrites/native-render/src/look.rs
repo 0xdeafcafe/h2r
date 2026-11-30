@@ -1,8 +1,8 @@
 //! A world material's layer-3 pass as the game draws it: the pass
 //! implementation, its vertex program and pixel shader definition, stage
 //! textures, sampler states and instance constants, from `tags::material`
-//! (docs/formats/shader-instances.md). The native pass runs these through
-//! `shaders` instead of a program of ours (docs/graphics/native-world.md,
+//! (docs/formats/tags/shader-instances.md). The native pass runs these through
+//! `shaders` instead of a program of ours (docs/rewrites/native-render/world/native-world.md,
 //! "What a world pass reads"). A material that does not fit the rules here
 //! stays on the D3D path, with the reason.
 
@@ -28,7 +28,7 @@ pub const WORLD_CLASSIFICATION: u32 = 0;
 /// [`crate::program::compile_rigid`] checks that it reads the rows.
 pub const RIGID_CLASSIFICATION: u32 = 1;
 /// `vrtx` classification stride; `+0xc` the compiled shader's size, `+0x10`
-/// its address (docs/graphics/shaders.md).
+/// its address (docs/formats/shaders/shaders.md).
 const CLASSIFICATION: u32 = 0x1c;
 
 /// What a texture stage samples, for the native pass.

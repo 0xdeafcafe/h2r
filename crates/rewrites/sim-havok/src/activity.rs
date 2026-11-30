@@ -1,5 +1,5 @@
 //! The physics activity pool (tick phase 14, `0x2268e0`;
-//! docs/engine/sim-world.md, "The phase stores"): each entry stands for a
+//! docs/rewrites/sim-world/sim-world.md, "The phase stores"): each entry stands for a
 //! physics component, and the phase counts idle time on the entries whose
 //! component is asleep, releases those idle long enough, keeps each
 //! entry's squared distance to the nearest player, and ranks the live

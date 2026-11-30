@@ -2,7 +2,7 @@
 //! `0x1cae40`) and the animation manager's record initialisers (`0x1caed0`,
 //! `0x1cafc0`): each body replays retail register for register; its guest
 //! calls run as runner continuations resumed at the retail site after each
-//! (docs/engine/collision-queries.md).
+//! (docs/rewrites/sim-collision/collision-queries.md).
 use crate::sim_native::COLLISION;
 use guest_layout::points;
 use hooks::Builder;

@@ -1,4 +1,4 @@
-//! A view's late passes, typed (docs/graphics/framescene.md, slice 5):
+//! A view's late passes, typed (docs/rewrites/frame-scene/frame-scene.md, slice 5):
 //! the planar fog (layer 16), the water edge blend (layer 6) and the post
 //! passes (`render_screen_effects` `0x00013870` and its callees). Each is
 //! read where its guest entry runs into the scene's last view of the
@@ -86,7 +86,7 @@ pub struct WaterComposite {
 
 
 /// The BSP ocean the water end draws in a view (`0x0003c3ff`; Code,
-/// docs/graphics/retire-d3d-display.md, "The water end"), as words: no
+/// docs/rewrites/render-bridge/display.md, "The water end"), as words: no
 /// handle, header or device state. The pass is compiled from the map
 /// (`native_render::ocean_gpu`); the quads are the view's
 /// [`WaterComposite`].

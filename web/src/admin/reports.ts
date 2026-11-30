@@ -1,4 +1,4 @@
-// Player reports for admins (docs/live/live-admin.md, "Player reports"): the
+// Player reports for admins (docs/live/live-server/admin/live-admin.md, "Player reports"): the
 // queue of complaints players filed about each other from the game's
 // player-details screens, each with the reported player's record, and the
 // two things an admin does with one: dismiss it, or close it with a note

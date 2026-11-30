@@ -3,7 +3,7 @@
 // disc of samples around each pixel, as wide as that pixel is out of focus.
 // A sample only counts where its own blur reaches the pixel, so a sharp
 // console does not smear over the soft wall behind it. The same pass tone
-// maps and lays film grain over the result. See docs/runtime/web-room.md,
+// maps and lays film grain over the result. See docs/apps/h2-web/web-room.md,
 // "Depth of field".
 
 import * as THREE from "three";

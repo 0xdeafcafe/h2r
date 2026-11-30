@@ -1,7 +1,7 @@
 //! `h2 maps install`, which runs the game's own installer
 //! (`boot::new_maps`), and the disc map readers `ui` shares with the
 //! tools. The other map and tag commands are in `h2-tools`
-//! (crates/apps/h2-tools/src/maps.rs, docs/runtime/cli-tools.md).
+//! (crates/apps/h2-tools/src/maps.rs, docs/apps/h2-tools/cli-tools.md).
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};

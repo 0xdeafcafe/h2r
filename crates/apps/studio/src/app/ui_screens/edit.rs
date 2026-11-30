@@ -1,4 +1,4 @@
-//! The UI Screens tool's edits (docs/game/ui-builder.md "Editing in the
+//! The UI Screens tool's edits (docs/extensions/game/ui-builder.md "Editing in the
 //! editor"): the selected widget, and edits of the screen shown as a
 //! rect or a text by widget id, sent to the screen's sink.
 //!

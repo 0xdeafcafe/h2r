@@ -19,7 +19,7 @@
 //!
 //! The arena is allocated at run time, so whether a `Field` or `Reachable`
 //! store lands inside it is a run-time question; this pass names the roots
-//! to check. `docs/engine/sim-tier-writes.md` explains the method and
+//! to check. `docs/recompiler/emit/sim-tier-writes.md` explains the method and
 //! holds the output.
 //!
 //! The pass is an abstract interpretation per function, joined at blocks.

@@ -1,5 +1,5 @@
 //! The nav generator Forge's **Generate nav** row runs
-//! (docs/game/forge-nav.md): `forge_build::build` over the document's play
+//! (docs/tools/forge-nav/forge-nav.md): `forge_build::build` over the document's play
 //! form, over the maps of this machine's disc, then `forge_nav` over the
 //! built map with the placements the document adds as solids. `game` may
 //! not use `tools`, so the composition root supplies this, through

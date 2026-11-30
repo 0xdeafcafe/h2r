@@ -1,5 +1,5 @@
 //! The lobby's pick over a fake library and a temporary store
-//! (docs/game/forge-map-variants.md, slice V2).
+//! (docs/extensions/forge/forge-map-variants.md, slice V2).
 use std::{
     fs,
     sync::atomic::{AtomicUsize, Ordering},

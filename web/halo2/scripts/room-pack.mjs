@@ -1,4 +1,4 @@
-// Pack the Xbox room for the page (docs/runtime/web-room.md, "Rebuilding the
+// Pack the Xbox room for the page (docs/apps/h2-web/web-room.md, "Rebuilding the
 // room"): meshopt-compressed geometry, KTX2 (Basis Universal) textures, one
 // GLB each for the room and the console. Run from web/:
 //

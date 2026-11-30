@@ -683,7 +683,7 @@ fn layout_pins() {
     assert_eq!(pin(&l::BIPD, "flags"), (0x1f0, 0, none));
     assert_eq!(pin(&l::VEHI, "flags"), (0x1ec, 0, none));
     assert_eq!(pin(&l::VEHI, "vehicle_type"), (0x1f0, 0, none));
-    // Weapon aim assist (docs/game/aim-assist.md), read by 0x001a50a0.
+    // Weapon aim assist (docs/extensions/game/aim-assist.md), read by 0x001a50a0.
     assert_eq!(pin(&l::WEAP, "cone_angle"), (0x208, 0, none));
     assert_eq!(pin(&l::WEAP, "cone_range"), (0x20c, 0, none));
     assert_eq!(pin(&l::WEAP, "pull_angle"), (0x210, 0, none));

@@ -1,4 +1,4 @@
-//! Projects over the tag tree (docs/editor/tag-workspace.md, "Projects"
+//! Projects over the tag tree (docs/tools/workspace/tag-workspace.md, "Projects"
 //! and "Layers").
 //!
 //! A project is a package; each of its `map` items is a level. A level's
@@ -687,7 +687,7 @@ pub fn edit_files(roots: &Roots, file: &ProjectFile) -> Result<Vec<EditFile>, Pr
 }
 
 /// A map of the tree a level can be built over: the Halo 2 disc's, or the
-/// Multiplayer Map Pack's (docs/formats/tag-repo.md, "The Map Pack"). Both
+/// Multiplayer Map Pack's (docs/formats/tags/tag-repo.md, "The Map Pack"). Both
 /// are `base` values of a `map.toml` alike: a level over a Map Pack map
 /// reads that map's tags and variants from the same tree.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]

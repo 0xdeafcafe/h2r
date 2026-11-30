@@ -1,9 +1,9 @@
 //! The effects' per-view update: `0x00174220` with its argument 1 (the
 //! first-person effects, the call `0x0003fdf0` makes after its prologue and
-//! before its record loop, `0x0003fe43`; docs/graphics/native-objects.md,
+//! before its record loop, `0x0003fe43`; docs/rewrites/native-render/objects/native-objects.md,
 //! "First person") or 0 (the main view's, from the visibility pass
 //! `0x00040e90` at `0x00040f2a`, after `0x00176bb0`; [`run_view`],
-//! docs/graphics/native-particles.md, "The per-view update").
+//! docs/rewrites/native-render/objects/native-particles.md, "The per-view update").
 //!
 //! `0x00174220` walks the particle systems (`[0x00510c74]`, a data array
 //! of `0x54`-byte systems) in index order and, for each one it selects,

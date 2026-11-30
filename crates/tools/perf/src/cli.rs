@@ -32,7 +32,7 @@ profile.json. `h2 bench list` names the scenarios.
 
 Any run can be profiled without this command: set H2_PROFILE=<dir>
 and/or H2_TIMELINE=<file.json> for a binary that opens a perf::Session
-(docs/perf/profiling.md).";
+(docs/tools/perf/profiling.md).";
 
 pub const BENCH_USAGE: &str = "usage:
   h2 bench [run] [--out DIR] [--label NAME] [--only PATTERN]... [--samples N]
@@ -74,7 +74,7 @@ pub const BUDGET_USAGE: &str = "usage: h2 profile budget <trace.json> [--json]
 Split each frame of a timeline trace (H2_TIMELINE, or --timeline) into
 the self time of the game thread's spans, with logical time, idle
 advances, slices, accesses and vblanks per frame and the contended guest
-memory lock waits (docs/perf/notes/menu-budget.md). Record it with the default
+memory lock waits (docs/live/sim-bench/notes/menu-budget.md). Record it with the default
 categories (all but hle) or `all` to split HLE calls out of guest slices.";
 
 /// `h2 profile budget`.
@@ -282,7 +282,7 @@ pub fn bench(args: Vec<String>) -> Result<i32> {
 pub const REMOTE_USAGE: &str = "usage: h2 profile remote <dump.h2prof> [options]
 
 Symbolise a profile the Xbox app took (agent `profile.sample.stop`,
-docs/runtime/xbox.md \"Profiling on the console\") against the binaries
+docs/apps/uwp-host/xbox.md \"Profiling on the console\") against the binaries
 that were deployed, and print the top functions by self time; write
 profile.folded, profile.txt and profile.json too.
 

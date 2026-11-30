@@ -1,4 +1,4 @@
-//! Contract D for the lightmap sample (docs/engine/sim-render-split.md,
+//! Contract D for the lightmap sample (docs/rewrites/sim-bridge/sim-render-split.md,
 //! "6. Render scratch and stamps"): `0x000d1e10` lifted and run on the IR
 //! interpreter against `engine::sim_lightmap::sample::run`, over the same
 //! random worlds, with every block the sample asks for resident.

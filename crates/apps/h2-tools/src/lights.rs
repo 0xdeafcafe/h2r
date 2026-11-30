@@ -1,6 +1,6 @@
 //! `h2 lights`: the `ligh` tags a map defines, where each comes from, and
-//! their shape, colour and shadow flag (docs/formats/effects.md, "ligh";
-//! docs/graphics/e3-lighting.md, "Lights: which, and how many"). Writes nothing.
+//! their shape, colour and shadow flag (docs/formats/tags/effects.md, "ligh";
+//! docs/rewrites/native-render/lighting/e3-lighting.md, "Lights: which, and how many"). Writes nothing.
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::BufReader;
@@ -29,7 +29,7 @@ type M = Map<BufReader<File>>;
 const LIGH: FourCC = FourCC(*b"ligh");
 
 /// The scenario's light placements and their palette (`scnr +0xe8` and
-/// `+0xf0`; docs/formats/effects.md "ligh (light)").
+/// `+0xf0`; docs/formats/tags/effects.md "ligh (light)").
 const PLACEMENTS: usize = 0xe8;
 const PALETTE: usize = 0xf0;
 const PALETTE_STRIDE: usize = 0x28;

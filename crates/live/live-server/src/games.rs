@@ -1,4 +1,4 @@
-//! Games (docs/live/live-api.md): starting one, appending its signed event
+//! Games (docs/live/live-server/api/live-api.md): starting one, appending its signed event
 //! batches, live telemetry frames, recorded frame chunks (and the
 //! `GameFrame`s older games recorded), map outlines, and
 //! the presence and game managers that write `PresenceExpired` and
@@ -39,7 +39,7 @@ const FRAME_INTERVAL: Duration = Duration::from_millis(1000 / 15);
 pub const FRAMES_PAGE: usize = 600;
 
 /// Where a game's frame chunks live in the private blob store:
-/// `frames/<game id>/<first tick>` (docs/live/live-api.md, "Frame chunks").
+/// `frames/<game id>/<first tick>` (docs/live/live-server/api/live-api.md, "Frame chunks").
 pub fn chunk_key(game_id: &str, from_tick: u64) -> String {
     format!("{}{game_id}/{from_tick}", crate::blobs::FRAMES_PREFIX)
 }
@@ -62,7 +62,7 @@ pub struct IngestState {
 }
 
 /// A live frame as stream readers get it: the frame for JSON readers, and
-/// its record in the game's packed stream (docs/live/live-telemetry.md, Packed
+/// its record in the game's packed stream (docs/live/live-telemetry/live-telemetry.md, Packed
 /// frames) for packed ones.
 #[derive(Debug)]
 pub struct LiveFrame {
@@ -474,7 +474,7 @@ pub const SNAPSHOT_TAIL: u64 = 300;
 /// The most accounts `GET /v1/snapshot` lists.
 const SNAPSHOT_LIST: usize = 1000;
 
-/// Which map `GET /v1/games` keeps (docs/live/live-api.md).
+/// Which map `GET /v1/games` keeps (docs/live/live-server/api/live-api.md).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct GameFilter {
     /// The map's name: games on the base map and every mod of it.
@@ -604,7 +604,7 @@ impl Live {
             new.playlist = self.playlist_name(new.playlist_id.as_deref()).await;
         }
         game::validate_new(&new).map_err(invalid)?;
-        // Bots (docs/game/bots.md §9.3): the session's roster as it is now,
+        // Bots (docs/live/bots/bots.md §9.3): the session's roster as it is now,
         // which is the one in force when GameStarted lands.
         author.check_players(
             &self.model.read(),
@@ -716,7 +716,7 @@ impl Live {
             return Err(conflict("nonce already used"));
         }
         // Validate in order against the players as the batch changes them.
-        // The host's record is trusted (docs/live/live-matchmaking.md
+        // The host's record is trusted (docs/live/live-hle/live-matchmaking.md
         // §8.4): it adds anyone and ends the game. A player only joins as
         // itself, and leaves rather than ending the game.
         let by_host = author.to_string() == game.started.host;
@@ -785,20 +785,20 @@ impl Live {
                     )));
                 }
                 // The console that records the game reports every
-                // player's bounces (docs/game/superbounce.md, "Recording").
+                // player's bounces (docs/live/superbounce/superbounce.md, "Recording").
                 game::SUPERBOUNCE | game::BOUNCED if !by_host => {
                     return Err(forbidden(format!(
                         "event {i}: only the host reports superbounces"
                     )));
                 }
-                // And every player's teabags (docs/game/teabag.md,
+                // And every player's teabags (docs/extensions/game/teabag.md,
                 // "Recording"): a guest would report its own player's.
                 game::TEABAG if !by_host => {
                     return Err(forbidden(format!(
                         "event {i}: only the host reports teabags"
                     )));
                 }
-                // And the medals the game awards there (docs/live/live-api.md,
+                // And the medals the game awards there (docs/live/live-server/api/live-api.md,
                 // "Medals"): a guest's game counts none.
                 game::GAME_MEDAL if !by_host => {
                     return Err(forbidden(format!(

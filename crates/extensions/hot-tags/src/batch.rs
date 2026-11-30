@@ -24,7 +24,7 @@ pub enum MoveRoot {
     At(u32),
 }
 
-/// One `moves` entry of `edit.batch` (docs/editor/realtime-edits.md,
+/// One `moves` entry of `edit.batch` (docs/apps/studio/realtime-edits.md,
 /// "Four write primitives"): the block's new elements, copied into an
 /// arena extent with room for `capacity` of them, and the root repointed
 /// at it with the new count.
@@ -116,7 +116,7 @@ impl Editor {
     }
 
     /// [`Self::batch`] with raw writes, evictions and block moves
-    /// (docs/editor/realtime-edits.md, "Four write primitives"): every
+    /// (docs/apps/studio/realtime-edits.md, "Four write primitives"): every
     /// field, raw and move `was` is checked, and every move's arena extent
     /// allocated, before the first write; tag bytes are written first, then
     /// the moved blocks and their roots, then the raw entries, then the

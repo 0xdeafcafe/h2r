@@ -2,8 +2,8 @@
 //! fifty), declared labels in the label table, handlers by label, `is`
 //! and `T?` narrowing, the weapon tag group, and time, constants, `match`
 //! and value functions, and the settings block, the quick line and the
-//! scorer. See `docs/game/rules-language-types.md`, "Stronger typing" and
-//! "Diagnostics", and `docs/game/rules-variants.md`.
+//! scorer. See `docs/formats/rules/rules-language-types.md`, "Stronger typing" and
+//! "Diagnostics", and `docs/formats/variants/rules-variants.md`.
 
 use rules::fake::FakeGame;
 use rules::ir::{LabelKind, Quick, Setting, TagGroup, label_flags};

@@ -1,4 +1,4 @@
-// Query fields for Live's open session list (docs/live/live-api.md, "Sessions").
+// Query fields for Live's open session list (docs/live/live-server/api/live-api.md, "Sessions").
 export const SESSION_KINDS = [
   ["multiplayer", "Multiplayer"],
   ["coop", "Campaign Co-op"],

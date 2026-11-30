@@ -1,5 +1,5 @@
 //! The modal dialog in game, as far as it can be made without a run
-//! (docs/game/ui-builder.md "The modal dialog in game"): the tag pieces a
+//! (docs/extensions/game/ui-builder.md "The modal dialog in game"): the tag pieces a
 //! dialog's [`View`] needs, the tag copy that holds them, and the screen
 //! request that opens it the way the game opens its own dialogs.
 //!
@@ -207,7 +207,7 @@ pub(crate) const PANE_ANIMATION: u32 = 0x02;
 const BLOCK_ANIMATION: usize = 0x04;
 
 /// Animation collection slots as native text, bitmap and list definitions
-/// store them (docs/formats/ui.md "Animations and transitions").
+/// store them (docs/formats/tags/ui.md "Animations and transitions").
 #[derive(Clone, Copy)]
 pub(crate) struct PaneTracks {
     pub(crate) pane: u16,
@@ -492,7 +492,7 @@ pub fn write_base_tag(
     Ok(Some((at, base_tag_size(n, texts.len() as u32))))
 }
 
-/// A text block's and a bitmap block's render depth bias (docs/formats/ui.md
+/// A text block's and a bitmap block's render depth bias (docs/formats/tags/ui.md
 /// "Text block", "Bitmap block").
 pub const TEXT_BIAS: u32 = 0x28;
 const BITMAP_BIAS: u32 = 0x20;
@@ -502,7 +502,7 @@ const BITMAP_BIAS: u32 = 0x20;
 /// line's ([`DialogBase::help_block`]), and above every backing bitmap the
 /// copy keeps (one more than the highest). The draw sorts a pane's widgets
 /// by depth, then by bias, then by type, text (6) before bitmap (8)
-/// (docs/formats/ui.md "What a screen, pane and widget are"), so a text
+/// (docs/formats/tags/ui.md "What a screen, pane and widget are"), so a text
 /// block at bias 0 over a backing at bias 0 or more is drawn first and
 /// the backing covers it: a help line of ours at bias 0 can draw nothing
 /// over Quick Options' `fs_dialog`.

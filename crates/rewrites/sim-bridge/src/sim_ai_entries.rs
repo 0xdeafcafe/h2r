@@ -1,4 +1,4 @@
-//! The AI's ported functions as hooks (docs/engine/ai-port-plan.md, "How `x::` is bound"): each
+//! The AI's ported functions as hooks (docs/rewrites/sim-ai/ai-port-plan.md, "How `x::` is bound"): each
 //! [`sim_ai::Entry`] the guest calls from outside the AI runs its typed port, with the AI, the
 //! objects and the shared stream imported from the guest first and written back after.
 //!

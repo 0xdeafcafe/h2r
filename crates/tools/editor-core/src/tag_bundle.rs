@@ -1,5 +1,5 @@
 //! The tag bundle: tags taken out of a map into a self-describing JSON
-//! file (`.h2tag`), and put back into one. docs/editor/editor.md, "Tag
+//! file (`.h2tag`), and put back into one. docs/apps/studio/editor.md, "Tag
 //! bundles".
 //!
 //! A tag is stored as its root element: the element's bytes as the map

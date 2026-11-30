@@ -1,4 +1,4 @@
-//! The animation notice `10f430` (docs/engine/sim-world-design.md, slice
+//! The animation notice `10f430` (docs/rewrites/sim-world/sim-world-design.md, slice
 //! K3): the request the biped's timer, its state 3 move and others make of
 //! the animation block, over the biped's record and the guest functions it
 //! still needs ([`BipedHost::animation_start`], [`BipedHost::channels_reset`],

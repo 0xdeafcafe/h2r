@@ -1,5 +1,5 @@
 //! `render.picture`: the game's presented frames, live, for a client to
-//! show (docs/runtime/agent-api.md, "Picture feed"; docs/editor/game-view.md).
+//! show (docs/extensions/agent/agent-api.md, "Picture feed"; docs/apps/studio/game-view.md).
 //!
 //! Two transports share one set of params and one per-frame stamp
 //! ([`PictureEvent`]):
@@ -35,7 +35,7 @@ pub const METHODS: &[&str] = &[OPEN, CLOSE];
 /// Ring defaults: the asked rate and width when none is given.
 pub const RING_FPS: u32 = 60;
 pub const RING_WIDTH: u32 = 1280;
-/// Stream defaults (docs/editor/game-view.md, "Frames").
+/// Stream defaults (docs/apps/studio/game-view.md, "Frames").
 pub const STREAM_FPS: u32 = 15;
 pub const STREAM_WIDTH: u32 = 640;
 /// Accepted `width` and `fps`.

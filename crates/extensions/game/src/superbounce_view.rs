@@ -1,4 +1,4 @@
-//! The bounce view (docs/game/superbounce.md, "The bounce view"): the
+//! The bounce view (docs/live/superbounce/superbounce.md, "The bounce view"): the
 //! superbounce spots across the level on the flashlight, and on the
 //! motion tracker.
 //!
@@ -34,7 +34,7 @@
 //! same picture however many presents there are.
 //!
 //! **The tracker's place** is the retail one, `rects::TRACKER` of the HUD
-//! kit (V, docs/game/hud-kit.md, "Anchors, the safe area and scaling"),
+//! kit (V, docs/tools/hud-kit/hud-kit.md, "Anchors, the safe area and scaling"),
 //! from the HUD frame's bottom-left corner, moved as the host moves the
 //! HUD's bottom-left group ([`crate::render_aspect::hud_bottom_left_fit`]).
 //! The marks over it are host marks ([`gfx::world_lines::HudMark`]), not
@@ -58,7 +58,7 @@ use crate::superbounce_mode::METRES_PER_UNIT;
 pub const UNIT_CONTROL_FLAGS: u32 = 0x148;
 /// The flashlight action's bit in [`UNIT_CONTROL_FLAGS`] (the control
 /// record's `0x02100004` while the flashlight's button is down,
-/// docs/game/bots.md, the pad table).
+/// docs/live/bots/bots.md, the pad table).
 pub const CONTROL_FLASHLIGHT: u32 = 0x4;
 /// A press let go within this many ticks is a tap (a pulse); held this
 /// long it is a hold (the marks and the map) until let go. 8 ticks is
@@ -196,7 +196,7 @@ impl Grow {
 
 // ---- the motion tracker ----
 
-/// The HUD frame (i16 top, left, bottom, right), docs/game/hud-kit.md,
+/// The HUD frame (i16 top, left, bottom, right), docs/tools/hud-kit/hud-kit.md,
 /// "Anchors".
 pub const HUD_FRAME: u32 = 0x004b_9dd8;
 /// The fullscreen HUD frame's bottom-left corner (V).

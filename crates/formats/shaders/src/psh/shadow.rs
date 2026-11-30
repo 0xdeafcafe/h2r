@@ -5,7 +5,7 @@
 //! Sampling compares the stored depth with a reference under `SHADOWCTL`'s
 //! function (D3D's `D3DRS_SHADOWFUNC`) and gives 1 or 0 in every channel.
 //! The behaviour follows xemu's `psh_append_shadowmap` (read for facts
-//! only, see docs/graphics/shaders.md):
+//! only, see docs/formats/shaders/shaders.md):
 //!
 //! * the comparison is `stored OP reference`, with `OP` the function's
 //!   value (`0x204`, `GREATER`, passes where the stored depth is greater);
@@ -34,7 +34,7 @@
 //! (wrap, mirror, clamp) is applied to the texel indices; `BORDER` is
 //! treated as clamp. Only mip level 0 is read.
 //!
-//! **Hard shadows** (E3 lighting, docs/graphics/e3-lighting.md, "The edge"):
+//! **Hard shadows** (E3 lighting, docs/rewrites/native-render/lighting/e3-lighting.md, "The edge"):
 //! [`super::PixelOptions::hard_shadow`] makes a stage compare once, at the
 //! nearest texel, with no percentage-closer filter. When several stages of
 //! the program sample the same shadow map (taps a pass spreads over

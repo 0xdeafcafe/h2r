@@ -1,7 +1,7 @@
-//! The game type script editor (docs/editor/editor-guide.md, "Game type
+//! The game type script editor (docs/apps/studio/guide/editor-guide.md, "Game type
 //! scripts"): one `.rules` file open, its language intelligence from
 //! `rules::ide` and its check report from `rules::workbench`, and its
-//! reload into the paired game (`rules.reload`, docs/game/rules-engine.md,
+//! reload into the paired game (`rules.reload`, docs/formats/rules/rules-engine.md,
 //! "Reloading a running script").
 //!
 //! No toolkit here: `ui::game_script` draws it, the agent API's `rules.*`
@@ -1084,7 +1084,7 @@ pub const VSCODE_EXTENSION: &str = "h2recomp.h2-rules";
 pub const ZED_EXTENSION: &str = "h2-rules";
 
 /// Whether `editor` (`code` or `zed`) has the rules extension
-/// (docs/editor/rules-editors.md): VS Code keeps each extension in
+/// (docs/formats/rules/rules-editors.md): VS Code keeps each extension in
 /// `~/.vscode/extensions/<id>-<version>`; Zed keeps each, a dev extension
 /// as a link to its folder, in `extensions/installed/<id>` under its data
 /// directory (`~/Library/Application Support/Zed` on macOS,

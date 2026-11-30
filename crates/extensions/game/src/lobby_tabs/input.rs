@@ -1,4 +1,4 @@
-//! X in the pregame lobby (docs/game/party-lobby.md, "Changing mode").
+//! X in the pregame lobby (docs/extensions/game/party-lobby.md, "Changing mode").
 //!
 //! A `before` on `PREGAME_LOBBY_INPUT` (the lobby's input handler: ECX the
 //! screen, the event on the stack, AL handled, `ret 4`) takes X, button 2

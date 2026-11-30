@@ -5,8 +5,8 @@
 //! map for the teams in play and returns every problem, each with the text
 //! a player or an admin reads. [`minimal`] gives the smallest census the
 //! check accepts. The lobby, the host, Live's hopper builder and the
-//! workbench call the same check. See `docs/game/rules-start-gate.md`, "The
-//! check", and `docs/game/rules-language-types.md`, "The start gate".
+//! workbench call the same check. See `docs/formats/rules/rules-start-gate.md`, "The
+//! check", and `docs/formats/rules/rules-language-types.md`, "The start gate".
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -128,7 +128,7 @@ pub struct Census {
 
 /// The text a ground label reads when the map places none of its own: a
 /// script's `siege_site` is the map's `territory` flags when no
-/// `siege_site` is placed (docs/game/game-types-without-carriers.md,
+/// `siege_site` is placed (docs/formats/rules/game-types-without-carriers.md,
 /// "Maps for scripted games"). Every other label has none.
 pub fn fallback(text: &str) -> Option<&'static str> {
     match text {

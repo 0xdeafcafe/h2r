@@ -14,4 +14,4 @@ The `tools` domain. It uses `bots` for the nav mesh and its generator,
 `collision-build` to compile and merge each solid, and `scenario-edit`
 to read the built map's placements, flags and object collision. The app
 runs it for the Forge session's **Generate nav**
-(`crates/apps/boot/src/nav_builder.rs`). Design: docs/game/forge-nav.md.
+(`crates/apps/boot/src/nav_builder.rs`). Design: docs/tools/forge-nav/forge-nav.md.

@@ -1,5 +1,5 @@
 //! The vehicle's contact gather `205be0`, as a typed kernel
-//! (docs/engine/object-update-bodies-units.md, "Vehicle contact gather"),
+//! (docs/rewrites/sim-objects/object-update-bodies-units.md, "Vehicle contact gather"),
 //! transcribed from `h2 disasm`. Every guest callee stays one [`Callout`]
 //! with the registers and stack arguments retail sets; the frame is
 //! retail's, so a callee handed a pointer into it (the velocity, the marker

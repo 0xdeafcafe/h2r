@@ -1,5 +1,5 @@
 //! What the fetch handler does when a call to a Durable Object throws
-//! (docs/live/live-worker.md "Deploys and retries").
+//! (docs/live/live-worker/live-worker.md "Deploys and retries").
 //!
 //! A deploy resets every Durable Object: calls in flight throw ("Durable
 //! Object reset because its code was updated", "Network connection lost"),

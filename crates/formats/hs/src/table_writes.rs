@@ -1,5 +1,5 @@
 //! The writes that turn a map's script tables into another set of tables
-//! (docs/editor/rich-editors.md, "Scripts"; slice H3).
+//! (docs/apps/studio/rich-editors.md, "Scripts"; slice H3).
 //!
 //! The scenario tag's header holds five `(count, address)` pairs: the
 //! nodes, the string data (one-byte elements), the scripts, the globals and

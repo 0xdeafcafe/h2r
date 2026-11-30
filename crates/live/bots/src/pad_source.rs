@@ -1,5 +1,5 @@
 //! Pad sources: where a bot's controller input comes from
-//! (docs/game/bots.md, "Library surface").
+//! (docs/live/bots/bots.md, "Library surface").
 //!
 //! A [`PadSource`] gives one pad per frame: the brain ([`crate::Brain`]), a
 //! script ([`Scripted`]) or a recording ([`Recorded`]). Phantom peers
@@ -35,7 +35,7 @@ pub enum Sampled {
 /// Where a bot's pad comes from: one pad per frame.
 ///
 /// A sample can also be taken in three phases (`crate::think`,
-/// docs/game/bots.md §5.5): [`PadSource::observe`] on the game thread,
+/// docs/live/bots/bots.md §5.5): [`PadSource::observe`] on the game thread,
 /// in seat order, reads everything from the guest and the host;
 /// [`PadSource::think`] on any thread touches only the source's own state
 /// and read-only shared data; [`PadSource::conclude`] on the game thread,
@@ -67,14 +67,14 @@ pub trait PadSource: Send {
         None
     }
 
-    /// Asks the source for a bounce route to `to` (docs/game/bots.md,
+    /// Asks the source for a bounce route to `to` (docs/live/bots/bots.md,
     /// "Superbounce routes"); `false` when it takes no orders.
     fn order_bounce(&mut self, to: crate::brain::Vec3, mode: crate::bounce_route::Mode) -> bool {
         let _ = (to, mode);
         false
     }
 
-    /// Gives the source an outside order (docs/game/rules-world-api.md,
+    /// Gives the source an outside order (docs/formats/rules/rules-world-api.md,
     /// "Bots"), or frees it (`None`); `false` when it takes no orders.
     fn order(&mut self, order: Option<crate::brain::Order>) -> bool {
         let _ = order;

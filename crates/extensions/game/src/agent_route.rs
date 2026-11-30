@@ -202,7 +202,7 @@ fn load_mesh(path: PathBuf, map: &str, bsp: u16, stamp: Stamp) -> Result<Arc<Map
 impl hooks::Feature for Routes {
     fn manifest(&self) -> hooks::Manifest {
         hooks::Manifest::new("agent-routes", "Agent API controller routes")
-            .doc("docs/runtime/agent-api.md")
+            .doc("docs/extensions/agent/agent-api.md")
     }
 
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {

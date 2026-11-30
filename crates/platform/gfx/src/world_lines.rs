@@ -126,7 +126,7 @@ impl Default for LineStyle {
 }
 
 /// One glyph of a [`LabelFont`]: its metrics as the disc font gives them
-/// (`docs/formats/fonts.md`) and where its pixels are in the atlas.
+/// (`docs/formats/font/fonts.md`) and where its pixels are in the atlas.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LabelGlyph {
     /// The UTF-16 code unit it draws.
@@ -353,7 +353,7 @@ pub fn hud_font() -> Option<Arc<LabelFont>> {
 /// guest pixels of the 640 by 480 image, with the host's HUD fit already
 /// applied by the source. The window scales them with the image as it
 /// scales the guest's own HUD. A source that draws over the motion
-/// tracker uses these (docs/game/superbounce.md, "The bounce view").
+/// tracker uses these (docs/live/superbounce/superbounce.md, "The bounce view").
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum HudMark<'a> {
     /// A line through `points`, `width` guest pixels wide (scaled by the

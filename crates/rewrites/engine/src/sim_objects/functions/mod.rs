@@ -1,6 +1,6 @@
 //! Slice 3: object function values and change colours
-//! (docs/engine/object-update.md, "Slice 3 bodies"; design
-//! docs/engine/sim-rewrite-objects.md section 12).
+//! (docs/rewrites/sim-objects/object-update.md, "Slice 3 bodies"; design
+//! docs/rewrites/sim-objects/sim-rewrite-objects.md section 12).
 //!
 //! - [`value`]: `bab40` OBJECT_FUNCTION_VALUE, the export evaluator
 //!   `ba8c0`, and the import dispatcher `108d90` (slot `+4c` of every
@@ -15,7 +15,7 @@
 //! with all eight integer registers retail's at each call and return.
 //! Arithmetic flags are left undefined at every transfer
 //! ([`undefined_flags`]): no caller or callee of these functions reads
-//! them (docs/engine/object-update.md, "Register liveness": every slice 3
+//! them (docs/rewrites/sim-objects/object-update.md, "Register liveness": every slice 3
 //! entry and site reads no flag). The SSE registers and the x87 state are
 //! kept as retail leaves them where a caller reads them (results in
 //! `xmm0`), and through every operation the bodies make.

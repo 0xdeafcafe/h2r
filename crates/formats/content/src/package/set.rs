@@ -104,7 +104,7 @@ impl Problem {
 }
 
 /// A package left out of one level, whole, and why
-/// (docs/engine/asset-store.md, "Conflicts"): a `from`, `was` or `replaces`
+/// (docs/tools/workspace/asset-store.md, "Conflicts"): a `from`, `was` or `replaces`
 /// that does not match what the level holds, a clash with an earlier
 /// package, a key the level lacks, or a `requires` that is off for it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

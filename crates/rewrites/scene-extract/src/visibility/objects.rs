@@ -1,7 +1,7 @@
 //! The view's object set (`0x00132220` with its per-object test
 //! `0x00133050` and its clip `0x00132e60`, and the player append
 //! `0x0003f33c`;
-//! docs/graphics/native-visibility.md, "Objects"), over the object
+//! docs/rewrites/native-render/world/native-visibility.md, "Objects"), over the object
 //! references and spheres read into [`ObjectWorld`].
 
 use std::collections::{HashMap, HashSet};

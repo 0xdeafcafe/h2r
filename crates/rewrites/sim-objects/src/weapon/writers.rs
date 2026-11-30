@@ -1,5 +1,5 @@
 //! The weapon group's barrel and magazine writers as typed kernels
-//! (docs/engine/lifted-to-rust-map.md, slice K): `100390` and `1003e0` mark a
+//! (docs/rewrites/sim-bridge/lifted-to-rust-map.md, slice K): `100390` and `1003e0` mark a
 //! barrel, `102a80` starts a magazine's reload, `102b90` fills a magazine
 //! and `102cc0` begins its reload state. Each is read at its address with
 //! `h2 disasm`. They write the body through the typed

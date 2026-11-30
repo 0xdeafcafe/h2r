@@ -19,4 +19,4 @@ The simulation's typed tag store: Rust structs generated from the tag definition
 
 ## Docs
 
-- [engine/tag-store.md](../../../docs/engine/tag-store.md)
+- [engine/tag-store.md](../../../docs/rewrites/sim-tags/tag-store.md)

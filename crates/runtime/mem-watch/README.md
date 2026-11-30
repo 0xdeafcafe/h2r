@@ -20,4 +20,4 @@ A process-local memory watchdog shared by `h2`, the editor and the lab daemon: f
 ## Docs
 
 - [runtime/switches.md](../../../docs/runtime/switches.md): `H2_MEM_SOFT`, `H2_MEM_HARD`, `H2_MEM_SAMPLE` and `H2_MEM_REPORT_DIR`
-- [runtime/agent-api.md](../../../docs/runtime/agent-api.md): "Finding a leak after the fact"
+- [runtime/agent-api.md](../../../docs/extensions/agent/agent-api.md): "Finding a leak after the fact"

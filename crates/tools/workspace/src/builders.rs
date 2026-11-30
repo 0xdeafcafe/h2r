@@ -1,5 +1,5 @@
 //! The builder registry: the closed list of what turns a package's source
-//! into tags (docs/editor/studio-redesign.md, "The model"). A package names
+//! into tags (docs/apps/studio/studio-redesign.md, "The model"). A package names
 //! a builder by an item's `kind`; it cannot add one.
 use std::collections::BTreeMap;
 
@@ -185,7 +185,7 @@ pub fn builder(kind: Kind) -> Option<&'static Builder> {
 }
 
 /// Whether an item of this `kind` overrides an asset whole under
-/// `replaces` (docs/engine/asset-store.md, "Mods and packages"): a `tag`
+/// `replaces` (docs/tools/workspace/asset-store.md, "Mods and packages"): a `tag`
 /// item does. The manifest lets `model`, `bitmap`, `sound` and `animation`
 /// items carry one too, and the build refuses them by name: their builders
 /// write their tags through the map.

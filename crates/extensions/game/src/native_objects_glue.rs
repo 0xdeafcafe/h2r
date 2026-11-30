@@ -248,7 +248,7 @@ impl LayerEntry {
 /// the object, layer and first-person plans check and inherit. There is
 /// no device behind it: the render-state and texture-stage shadows, the
 /// vertex-constant shadow and the device object's stored fields are the
-/// state (docs/graphics/native-objects.md, "The entry state"). Each read
+/// state (docs/rewrites/native-render/objects/native-objects.md, "The entry state"). Each read
 /// is of guest memory; `None` where a word does not read.
 pub(crate) mod device_state {
     use guest_layout::memory::GuestMemory;
@@ -487,7 +487,7 @@ impl Glue {
     }
 
     /// Starts a live edit's refresh of the resident models
-    /// (docs/editor/realtime-edits.md, "The native refresh") when edits
+    /// (docs/apps/studio/realtime-edits.md, "The native refresh") when edits
     /// are queued and no refresh is running: on a worker
     /// ([`refresh_models`]), with the stage palettes and stream formats
     /// bound now, as a load reads them.
@@ -669,7 +669,7 @@ fn leave_native(models: &Models, mode: TagId) {
 }
 
 /// Applies one drain of live edits to the resident `models` of map `name`
-/// (docs/editor/realtime-edits.md, "The native refresh"). Each edited
+/// (docs/apps/studio/realtime-edits.md, "The native refresh"). Each edited
 /// render model is loaded again from the map file, which the raw overlay
 /// serves edited, as the map's load does ([`load_model`]), uploaded into
 /// a staging set, then moved into the draw set under its lock with its
@@ -1453,7 +1453,7 @@ impl crate::native_layers_glue::LayerModels for Models {
 }
 
 /// The current map's resident models for the object items of a scene
-/// world layer (docs/graphics/framescene.md, slice 4): the ones layer 3
+/// world layer (docs/rewrites/frame-scene/frame-scene.md, slice 4): the ones layer 3
 /// draws from, once the load has published them (the objects host's own
 /// walk starts the load; this never does), and only while the stage
 /// palettes they were expanded through hold.
@@ -1825,7 +1825,7 @@ fn load_objects(
 }
 
 /// Each definition's model for E3's sun tiles
-/// (docs/graphics/e3-lighting.md, "Sun shadows from objects"): its render
+/// (docs/rewrites/native-render/lighting/e3-lighting.md, "Sun shadows from objects"): its render
 /// model with its default variant (`model_load::default_model`), the CPU
 /// mesh the sun's casters are skinned from. Definitions of one render
 /// model that choose the same regions share one model. A definition whose
@@ -2564,7 +2564,7 @@ impl ObjectsPass {
         let view = ViewInputs { size: t.size, ..*request };
         // The Lighting row's Dynamic value: the world stage of this view
         // wrote the sun's block ahead of its draws, so the objects' lit
-        // passes take the cascades' shadow (docs/graphics/dynamic-lighting.md,
+        // passes take the cascades' shadow (docs/rewrites/native-render/lighting/dynamic-lighting.md,
         // slice 5). Anywhere else their share is zero: retail's colour.
         lit.set_sun_live(t.lighting == gfx::external::Lighting::Dynamic);
         let draws = lit.draws(&t.device, &t.queue, &t.uploads, t.color_format, t.depth_format, t.size, &view,

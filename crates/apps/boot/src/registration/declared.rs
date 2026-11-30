@@ -1,5 +1,5 @@
 //! The library entries the host answers without a hook point: the
-//! `declared` set of the lift's library cuts (docs/lifter/lift-pruning.md,
+//! `declared` set of the lift's library cuts (docs/recompiler/emit/lift-pruning.md,
 //! "Library cuts"). Each address counts only while its library (XOnline,
 //! XNet) is cut, so the set changes nothing for a library that stays.
 //!

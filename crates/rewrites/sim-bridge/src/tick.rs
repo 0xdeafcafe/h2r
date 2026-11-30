@@ -1,5 +1,5 @@
 //! The game tick from Rust (`impl` of `GAME_TICK`, `0x00137fe0`;
-//! docs/engine/sim-rewrite.md, "The tick driver"). [`engine::sim_tick::run`]
+//! docs/rewrites/sim-rewrite.md, "The tick driver"). [`engine::sim_tick::run`]
 //! is the body: the control word, the update record, the 29 phases in retail
 //! order and the tick count. There is no switch: this is the tick.
 //!
@@ -11,7 +11,7 @@
 //! skipped the original.
 //!
 //! Particles age as if seen (`engine::particle_seen`,
-//! docs/engine/sim-render-split.md, "6. Render scratch and stamps"): at
+//! docs/rewrites/sim-bridge/sim-render-split.md, "6. Render scratch and stamps"): at
 //! each particle location's per-frame move the driver's observer sets the
 //! stamp the move reads, so no system moves by what a view drew. It is on
 //! wherever the tick is, rendered or not.
@@ -41,10 +41,10 @@ pub struct TickDriver;
 pub const AS_SEEN: &str = "particles age as if seen";
 
 /// The tick: the 29 phases, then the node matrices of every object left
-/// with a dirty pose ([`engine::tick_poses`], docs/engine/sim-render-split.md,
+/// with a dirty pose ([`engine::tick_poses`], docs/rewrites/sim-bridge/sim-render-split.md,
 /// "2. Node matrices"), so the frame step reads matrices and never builds
 /// them. Then the sound phase
-/// (`crate::sim_sound::entries::phase`, docs/engine/sound-instances.md,
+/// (`crate::sim_sound::entries::phase`, docs/rewrites/sim-sound/sound-instances.md,
 /// "The sound phase"). It runs once per tick number, so a tick whose
 /// run flag held the count does not step the sounds again.
 pub async fn run(
@@ -56,7 +56,7 @@ pub async fn run(
     body(cx, &sim_tick::Rows::NONE, present, bodies, sound).await
 }
 
-/// [`run`] with the tick rows (docs/engine/sim-rewrite-tick.md): the
+/// [`run`] with the tick rows (docs/rewrites/sim-bridge/sim-rewrite-tick.md): the
 /// rows at the start, one after each `SYSTEMS` row that has any, and the
 /// rows at the end. A row's answer ends the tick, as a `before` hook's did.
 pub async fn run_hosted(
@@ -134,7 +134,7 @@ async fn body(
     Ok(ret)
 }
 
-/// The row seams over the process's stores (docs/engine/sim-world-design.md,
+/// The row seams over the process's stores (docs/rewrites/sim-world/sim-world-design.md,
 /// "Guest memory and the seams"). Before a `Port` or `Guest` row it scatters
 /// the dirty slots of the row's `reads` and `writes`; after it, it imports
 /// the row's `writes`. The envelope's build, the tick's first seam, also reads [`crate::world::TICK_ENTRY`]
@@ -300,7 +300,7 @@ pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
     ("sim_bridge::unit_mouth", crate::unit_mouth::GUEST_CALLS),
 ];
 
-/// What the driver replaces and calls (docs/lifter/lift-pruning.md): the
+/// What the driver replaces and calls (docs/recompiler/emit/lift-pruning.md): the
 /// phases whose Rust body runs are replaced, with no hook at their entries
 /// (`SYSTEMS` rows owned by Rust), and the guest functions the driver and
 /// those bodies call stay in the lift.
@@ -338,7 +338,7 @@ fn declare_guest(b: &mut Builder) {
 
 impl Feature for TickDriver {
     fn manifest(&self) -> Manifest {
-        Manifest::new(ID, "The game tick, run from Rust").doc("docs/engine/sim-rewrite.md")
+        Manifest::new(ID, "The game tick, run from Rust").doc("docs/rewrites/sim-rewrite.md")
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {

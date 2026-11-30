@@ -1,5 +1,5 @@
 //! Reading and putting back the state a start point holds: the game-state
-//! arena and the `SimExt` records (docs/game/input-film.md, "Start
+//! arena and the `SimExt` records (docs/live/film/input-film.md, "Start
 //! points"). The envelope itself is [`super::start_point`].
 //!
 //! The arena is read and written as the bytes behind `SimRegion::HALO2`'s

@@ -3,9 +3,9 @@
 //! one per retail game type,
 //! found by type (a `uses` line) and by engine index (a record with no
 //! mode), and the payoff modes as example scripts. See
-//! `docs/game/rules-engine.md`, "A record with no mode", "Porting the
+//! `docs/formats/rules/rules-engine.md`, "A record with no mode", "Porting the
 //! seven engines" and "Payoff", and
-//! `docs/game/game-types-without-carriers.md`.
+//! `docs/formats/rules/game-types-without-carriers.md`.
 
 use crate::types::Type;
 
@@ -46,7 +46,7 @@ pub const ASSAULT: &str = concat!(assault_header!(), include_str!("../../../../.
 /// The script sources a file of this directory makes, given its name and
 /// its text now (an edited checkout's, not the baked one): `ctf.rules`
 /// makes [`CTF`] and [`ASSAULT`], any other file itself. `h2 play --watch`
-/// reloads these into a running game (docs/runtime/app.md, "Watching the
+/// reloads these into a running game (docs/apps/app/app.md, "Watching the
 /// checkout").
 pub fn sources_of(file_name: &str, text: &str) -> Vec<String> {
     if file_name == "ctf.rules" {
@@ -141,7 +141,7 @@ pub struct Builtin {
 /// A built-in map layout: the labels a script reads on one map, as a
 /// labels-only Forge document (`Tier::Variant`, label ops on base entries)
 /// the host applies to the map's census when the lobby picked no map
-/// variant of its own. See `docs/game/rules-engine.md`, "Map layouts".
+/// variant of its own. See `docs/formats/rules/rules-engine.md`, "Map layouts".
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Layout {
     /// The script it serves, as [`layout`] names it (`siege`).
@@ -155,7 +155,7 @@ pub struct Layout {
 /// Every built-in layout, files of `builtin/layouts/<script>/<map>.json`.
 pub const LAYOUTS: &[Layout] = &[
     Layout { script: "siege", map: "zanzibar", json: include_str!("layouts/siege/zanzibar.json") },
-    // Scaffolded by `h2 siege layout` (docs/game/rules-engine.md, "Siege layouts").
+    // Scaffolded by `h2 siege layout` (docs/formats/rules/rules-engine.md, "Siege layouts").
     Layout { script: "siege", map: "coagulation", json: include_str!("layouts/siege/coagulation.json") },
     Layout { script: "siege", map: "headlong", json: include_str!("layouts/siege/headlong.json") },
     Layout { script: "siege", map: "waterworks", json: include_str!("layouts/siege/waterworks.json") },
@@ -196,7 +196,7 @@ pub const ALL: &[Builtin] = &[
 ];
 
 /// The scripts that are built-in variants, in list order: the entries the
-/// game's variant list gets at load (`docs/game/rules-variants.md`,
+/// game's variant list gets at load (`docs/formats/variants/rules-variants.md`,
 /// "Built-in list entries"). `engine` is its record's engine index. The
 /// scripted modes after the settings scripts (Superbounce, Siege, Gun Game, Race, VIP) are
 /// examples too, so `examples()` names them by key.
@@ -354,11 +354,11 @@ mod tests {
 
     #[test]
     fn each_retail_game_fits_its_type_area_in_the_option_bits() {
-        // GT7 of docs/game/game-types-without-carriers.md reads a retail
+        // GT7 of docs/formats/rules/game-types-without-carriers.md reads a retail
         // record's type-area settings into the script's options. Each
         // type-area row of the settings table, at the record's own range,
         // and the built-in's options must fit the record's 32 option bits
-        // together (docs/game/notes/2026-11-24-game-type-engine-reads.md).
+        // together (docs/formats/rules/notes/2026-11-24-game-type-engine-reads.md).
         // A row a built-in has an option for (`RETAIL_OPTIONS`, by the row's name and
         // the option's) is that option's bits, counted once.
         let width = |(lo, hi): (i32, i32)| 64 - ((hi - lo).max(0) as u64).leading_zeros();

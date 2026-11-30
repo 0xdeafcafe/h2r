@@ -5,7 +5,7 @@
 //! loads the definition as data for the handwritten director, which the
 //! rules runtime runs to turn what the game shows into host commands
 //! (`game::rules::firefight::FirefightHost`). See
-//! [the design](../../../../docs/game/firefight.md).
+//! [the design](../../../../docs/formats/firefight/firefight.md).
 #![forbid(unsafe_code)]
 
 pub mod builtin;

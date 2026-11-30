@@ -1,4 +1,4 @@
-//! The superbounce approach guide's rules (docs/game/superbounce.md, "The
+//! The superbounce approach guide's rules (docs/live/superbounce/superbounce.md, "The
 //! approach guide"): where the player's path touches down, whether that
 //! is lined up with the seam they are going for, and, in a fall, whether
 //! the landing will bounce. All of it is pure; the mode runs it each tick
@@ -20,10 +20,10 @@
 //! - **Depth** ([`depth`]): the one function that says whether the last
 //!   free row ends low enough over the seam for the next tick to go deep
 //!   into it. Its constants are measured on one seam
-//!   (docs/game/notes/2026-11-22-seam-drop-depth.md).
+//!   (docs/live/superbounce/notes/2026-11-22-seam-drop-depth.md).
 //! - **The call** ([`phase_call`]): what the box says of the landing. In
 //!   a primed fall it is the bounce rule's verdict
-//!   (`superbounce::rule::predict`, docs/game/superbounce.md, "The
+//!   (`superbounce::rule::predict`, docs/live/superbounce/superbounce.md, "The
 //!   bounce rule"), stepped over the floor polygons near the body
 //!   ([`Air`]). [`call`] keeps the depth rule's estimate for takeoff
 //!   placement and the agent API's legacy chance.
@@ -79,7 +79,7 @@ pub const PIPPER_RANGE: f32 = 3.0;
 /// edge along the drift the body is stopped this much higher. Measured
 /// at Ascension's proven seam, where the cut between the last free rows
 /// that bounced and those that did not runs along `z − 0.75·y`
-/// (docs/game/notes/2026-11-22-seam-drop-depth.md).
+/// (docs/live/superbounce/notes/2026-11-22-seam-drop-depth.md).
 pub const SEAM_SLOPE: f32 = 0.75;
 /// The depth cut: a last free row bounces when its height over the edge,
 /// less [`SEAM_SLOPE`] times its place past the edge, is under this. The
@@ -128,7 +128,7 @@ pub const FLOORS_REACH: f32 = 4.0;
 /// A press of jump leaves the floor this many ticks later: the drill
 /// runs' jumps left it 4 to 6 ticks after the press
 /// (`bots::bounce_route::INPUT_LAG`,
-/// docs/game/notes/2026-11-21-bot-bounce-sim.md). A jump's takeoff line
+/// docs/live/bots/notes/2026-11-21-bot-bounce-sim.md). A jump's takeoff line
 /// is where to press, the ground of this many ticks short of where the
 /// body leaves the floor.
 pub const PRESS_LEAD: u32 = bots::bounce_route::INPUT_LAG;
@@ -540,7 +540,7 @@ pub fn phase(body: &Body, air: &Air) -> Option<Phase> {
 }
 
 /// The jump cue on the box before the jump: what to do to reach the
-/// takeoff and leave it (docs/game/superbounce.md, "The jump cue"). Its
+/// takeoff and leave it (docs/live/superbounce/superbounce.md, "The jump cue"). Its
 /// words are [`Cue::text`]; the HUD kit's box names the same five
 /// (`hud_kit_core::views::superbounce_guide`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -848,7 +848,7 @@ fn lands(seam: &Seam, need: f32, i: &Impact) -> bool {
 /// down, for a body whose centre is `lift` over its origin (the mode
 /// passes [`CENTRE_LIFT`]), with `floor(xy, top)` the height of the
 /// highest floor under `xy` at or below `top`
-/// (`superbounce_capsule::Room::floor_at`) (docs/game/superbounce.md,
+/// (`superbounce_capsule::Room::floor_at`) (docs/live/superbounce/superbounce.md,
 /// "The takeoff").
 ///
 /// The lip is put on the real floor under it; `None` when there is none
@@ -1012,7 +1012,7 @@ pub fn chance(seam: &Seam, body: &Body, impact: Option<&Impact>) -> Option<Chanc
 
 /// How strongly the guide draws: 1 while primed, else 0. The guide is
 /// for a primed player alone: not primed, there is nothing to land yet
-/// (docs/game/superbounce.md, "The approach guide").
+/// (docs/live/superbounce/superbounce.md, "The approach guide").
 pub fn strength(primed: bool) -> f32 {
     if primed { 1.0 } else { 0.0 }
 }

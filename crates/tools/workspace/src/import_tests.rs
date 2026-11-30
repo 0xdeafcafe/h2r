@@ -1,4 +1,4 @@
-//! SN2 (docs/editor/studio-redesign.md): a `sound` item with a `tag` builds
+//! SN2 (docs/apps/studio/studio-redesign.md): a `sound` item with a `tag` builds
 //! to a `snd!` and rows of the map's gestalt. The clips are invented
 //! sines made here; no disc bytes.
 use audio::adpcm;

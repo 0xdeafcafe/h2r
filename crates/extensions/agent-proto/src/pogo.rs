@@ -1,5 +1,5 @@
 //! `pogo.state` and `pogo.test`: Superbounce's Pogo Stick
-//! (docs/runtime/agent-api.md, "pogo"; docs/game/pogo-stick.md).
+//! (docs/extensions/agent/agent-api.md, "pogo"; docs/live/superbounce/pogo-stick.md).
 //! Wire types only. Game methods: `session.methods` lists them where the
 //! game registered them (`game::pogo_agent::install`).
 

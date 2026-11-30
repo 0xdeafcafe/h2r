@@ -1,4 +1,4 @@
-//! A block-out definition as tags (docs/game/forge-blockout.md, "A
+//! A block-out definition as tags (docs/extensions/forge/forge-blockout.md, "A
 //! definition as tags").
 //!
 //! [`install`] adds one definition's tags to a map's tag set, all at the

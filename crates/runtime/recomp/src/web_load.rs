@@ -4,7 +4,7 @@
 //! the runtime's dispatch (`web_runtime::lifted::register`). Whatever runs
 //! the boot there installs that loader with [`set_loader`]; until one is
 //! installed [`load_module`] answers an error, as the native loader does
-//! for a missing dylib (docs/runtime/wasm32-port.md, "Host services").
+//! for a missing dylib (docs/runtime/web-runtime/wasm32-port.md, "Host services").
 
 use std::path::Path;
 use std::sync::OnceLock;

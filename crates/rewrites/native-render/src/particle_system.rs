@@ -1,4 +1,4 @@
-//! A particle system's data as the GPU holds it (docs/graphics/native-particles.md,
+//! A particle system's data as the GPU holds it (docs/rewrites/native-render/objects/native-particles.md,
 //! "GPU particle systems"). Pure: the `#[repr(C)]` records here are the
 //! WGSL structs of `particle_common.wgsl` byte for byte, and
 //! [`crate::particle_compute`] owns the buffers they live in.

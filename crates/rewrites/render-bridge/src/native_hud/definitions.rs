@@ -1,4 +1,4 @@
-//! The HUD's walks of its definitions in Rust (docs/graphics/native-hud-overlay.md,
+//! The HUD's walks of its definitions in Rust (docs/rewrites/native-render/ui/native-hud-overlay.md,
 //! "The definitions in Rust"): the work of `HUD_DEFINITIONS`
 //! (`0x001394b9`), which the HUD draw in Rust does
 //! (`native_hud::walk_definitions`): the definitions the HUD record names

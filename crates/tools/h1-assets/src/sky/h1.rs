@@ -4,7 +4,7 @@
 //! retail disc (24 maps): the sizes add up exactly as
 //! `0xd0 + functions × 0x24 + lights × 0x74`, and the reference and block
 //! fields resolve as described. Evidence and value ranges:
-//! `docs/halo1/sky.md`.
+//! `docs/tools/h1/assets/sky.md`.
 //!
 //! Names are ours. The disc fixes the layout; the meanings of the ambient
 //! scalars are inferred from their values (colour-sized triples, fractions
@@ -246,7 +246,7 @@ impl Sky {
     /// colour black, density 1, start and opaque 0) is no fog. V: the menu
     /// level's every cluster names `sky_ui`, and x10's space BSP's names
     /// `space_x10`, and neither draws black
-    /// (docs/halo1/sky.md, "Fog A is the outdoor fog").
+    /// (docs/tools/h1/assets/sky.md, "Fog A is the outdoor fog").
     pub fn outdoor_fog(&self) -> Option<Fog> {
         self.fogs()[0].filter(|f| f.opaque_distance > f.start_distance)
     }

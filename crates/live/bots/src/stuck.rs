@@ -1,4 +1,4 @@
-//! Getting unstuck (docs/game/bots.md, section 3.2): progress toward where
+//! Getting unstuck (docs/live/bots/bots.md, section 3.2): progress toward where
 //! the bot is trying to go, measured from its position, and what to do
 //! when there is none. Pure: positions and ticks in, an [`Unstick`] out.
 //!
@@ -155,7 +155,7 @@ impl Stuck {
 
     /// Where the bot is going in the end, as the last [`Stuck::step`] was
     /// told; `None` with no goal (the sim's spatial trace,
-    /// docs/runtime/sim.md).
+    /// docs/live/sim-bench/sim.md).
     pub fn goal(&self) -> Option<Vec3> {
         self.goal.map(|(g, _, _)| g)
     }

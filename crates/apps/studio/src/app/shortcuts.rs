@@ -1,4 +1,4 @@
-//! The one shortcut table (docs/editor/studio-redesign.md, "Interaction").
+//! The one shortcut table (docs/apps/studio/studio-redesign.md, "Interaction").
 //!
 //! Every key Studio answers is a row of [`TABLE`] (the mesh keymap's rows
 //! come from [`mesh_tool::KEYMAP`], its own list): the chord, the context
@@ -407,7 +407,7 @@ fn mesh_chord(c: mesh_tool::Chord) -> Chord {
 }
 
 /// Every shortcut: [`TABLE`], then edit mode's keymap. Edit mode has the
-/// keys while a mesh is open (docs/editor/modeling.md, "Keys"), so its
+/// keys while a mesh is open (docs/tools/mesh-edit/modeling.md, "Keys"), so its
 /// rows hide the level's on purpose.
 pub fn all() -> Vec<Row> {
     let table = TABLE.iter().map(|s| Row {

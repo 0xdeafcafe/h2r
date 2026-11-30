@@ -49,7 +49,7 @@ pub struct LiveOpts {
     /// `--live-tunnel` (alias `--tunnel`), with `--live-tunnel-name NAME`
     /// (`--tunnel-name`) and `--live-tunnel-url https://HOST` (or
     /// `--hostname HOST`): publish the embedded server through cloudflared
-    /// so friends can join it (docs/live/live-hosting.md).
+    /// so friends can join it (docs/live/live-server/live-hosting.md).
     pub tunnel: bool,
     pub tunnel_name: Option<String>,
     pub hostname: Option<String>,
@@ -280,7 +280,7 @@ pub struct Session {
     pub api: String,
     pub server_id: String,
     /// The embedded server's one-use, this-machine-only link signing a
-    /// browser in as `account` (docs/live/live-admin.md §4).
+    /// browser in as `account` (docs/live/live-server/admin/live-admin.md §4).
     pub signin: Option<String>,
     /// `--tunnel`: cloudflared publishing the embedded server (stopped on
     /// drop), and the lines to print about it.

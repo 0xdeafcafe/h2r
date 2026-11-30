@@ -214,7 +214,7 @@ pub(super) fn gather_view(
 }
 
 /// The visible roots' light samples (`0x0003dfe0`), before the objects'
-/// setup reads their records (docs/graphics/native-objects.md, "Object
+/// setup reads their records (docs/rewrites/native-render/objects/native-objects.md, "Object
 /// setup"). The centre sample's rays query the collision world, so this
 /// runs on the runtime's guest, between the entry's memory closures.
 pub(super) fn sample_lighting(

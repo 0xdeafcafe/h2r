@@ -1,4 +1,4 @@
-//! Sculpt brushes: `MeshOp::Sculpt` (docs/editor/modeling.md,
+//! Sculpt brushes: `MeshOp::Sculpt` (docs/tools/mesh-edit/modeling.md,
 //! "Sculpting").
 //!
 //! A stroke is a path of brush centres. Its **footprint** is the path

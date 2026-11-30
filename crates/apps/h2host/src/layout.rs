@@ -6,8 +6,8 @@
 //! boot cache's analysis, so the first launch need not analyse the XBE.
 //! Caches (the boot cache, built pipelines) go under the app's Caches
 //! directory. The hard disk, saves and settings go under Documents where
-//! the platform has one that lasts (iOS, docs/runtime/ios.md); tvOS has none, so
-//! there they go in Caches too, which tvOS may purge (docs/runtime/tvos.md).
+//! the platform has one that lasts (iOS, docs/apps/h2host/ios.md); tvOS has none, so
+//! there they go in Caches too, which tvOS may purge (docs/apps/h2host/tvos.md).
 
 use std::path::{Path, PathBuf};
 
@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 pub const FRAMEWORK: &str = "Frameworks/h2game.framework/h2game";
 
 /// The generated module in the Xbox app's package (crates/apps/uwp-host,
-/// docs/runtime/xbox.md): a DLL at the package root, its stamp beside it as
+/// docs/apps/uwp-host/xbox.md): a DLL at the package root, its stamp beside it as
 /// `h2game.dll.stamp`.
 pub const DLL: &str = "h2game.dll";
 
@@ -24,7 +24,7 @@ pub const DLL: &str = "h2game.dll";
 /// XBE, the menu, the shared maps, The Heretic (`00a_introduction`),
 /// Zanzibar, the fonts, the dashboard media and the intro movie. About
 /// 1 GB of the disc's 7 GB; the other levels and multiplayer maps are left
-/// out, and choosing one stops the game (docs/runtime/tvos.md, "Known gaps").
+/// out, and choosing one stops the game (docs/apps/h2host/tvos.md, "Known gaps").
 pub const DISC_FILES: &[&str] = &[
     "default.xbe",
     "maps/mainmenu.map",

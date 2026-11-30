@@ -23,7 +23,7 @@ env:
   RUSTC_WRAPPER: ""
 
 jobs:
-  # The Linux desktop host (docs/runtime/linux.md): the workspace and its
+  # The Linux desktop host (docs/apps/app/linux.md): the workspace and its
   # tests check with the lockfile as committed, and the tests that need no
   # GPU, audio device or disc run, as the Windows desktop job does.
   linux:

@@ -1,4 +1,4 @@
-//! The Pogo Stick's chase camera (docs/game/pogo-stick.md, "The camera"):
+//! The Pogo Stick's chase camera (docs/live/superbounce/pogo-stick.md, "The camera"):
 //! while the first local player holds a stick, the world is drawn from
 //! behind and above that player, along the player's aim, pulled in by
 //! walls.

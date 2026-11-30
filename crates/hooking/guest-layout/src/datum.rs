@@ -1,5 +1,5 @@
 //! Datum arrays: the engine's fixed-capacity, salted object tables
-//! (`0x16b570`-`0x16bd10`). See `docs/engine/datum_new.md`.
+//! (`0x16b570`-`0x16bd10`). See `docs/hooking/guest-layout/datum_new.md`.
 //!
 //! A datum array is a `0x4c`-byte header followed (usually) by element
 //! storage and an occupancy bitmap. Objects, players, script threads, UI

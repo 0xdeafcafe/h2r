@@ -1,4 +1,4 @@
-//! The movie's draw as an overlay item (docs/graphics/retire-d3d-display.md,
+//! The movie's draw as an overlay item (docs/rewrites/render-bridge/display.md,
 //! "Movies"): the quad `0x00156960` would push through the screen-quad
 //! batch its record begins, placed as that batch's transform places it,
 //! over the movie's upload. Pure: the host places the pass.

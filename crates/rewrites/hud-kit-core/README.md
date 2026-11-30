@@ -23,4 +23,4 @@ The HUD kit's shared core: the element model (`Hud`, its elements and their stat
 
 ## Docs
 
-- [game/hud-kit.md](../../../docs/game/hud-kit.md)
+- [game/hud-kit.md](../../../docs/tools/hud-kit/hud-kit.md)

@@ -1,5 +1,5 @@
 //! The simulation hash per pool, the co-op probe's hash log, and the diff
-//! of two such logs (docs/live/live-coop.md section 9).
+//! of two such logs (docs/live/coop/live-coop.md section 9).
 //!
 //! [`hash_sim`](crate::hash_sim) gives one word over the whole game-state
 //! block. Two peers that part need more than "they differ": they need the
@@ -133,7 +133,7 @@ pub fn hash_block(block: &[u8]) -> u64 {
 /// `page` bytes long), and how many of those pages each overlaps: the
 /// pools in block order, a page that spans two pools counted for both. A
 /// start hash that does not reproduce names its differing pages by these
-/// (docs/game/theater-design.md, "Starting a film in the running game").
+/// (docs/live/theater-state/theater-design.md, "Starting a film in the running game").
 pub fn page_owners(block: &[u8], page: usize, offsets: &[usize]) -> Vec<(String, usize)> {
     page_owners_of(&find_pools(block), page, offsets)
 }

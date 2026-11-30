@@ -2,7 +2,7 @@
 //! setting schema from the source's `mainmenu` map (the built-in model
 //! without one), save names from the XBE (`H2_XBE`, else `default.xbe`
 //! beside the disc image), and the runtime's save storage under the data
-//! root (docs/editor/variants.md).
+//! root (docs/formats/variants/variants.md).
 
 use std::path::{Path, PathBuf};
 

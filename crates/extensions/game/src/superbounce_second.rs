@@ -1,4 +1,4 @@
-//! The second bounce's targets (docs/game/superbounce.md, "The second
+//! The second bounce's targets (docs/live/superbounce/superbounce.md, "The second
 //! bounce"): in the flight after a bounce, which seams that flight can
 //! come down on, the best first.
 //!

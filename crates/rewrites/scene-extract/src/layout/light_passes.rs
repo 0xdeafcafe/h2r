@@ -1,5 +1,5 @@
 //! The light passes `0x00031170`, per light, as steps
-//! (docs/graphics/framescene.md, slice 3). **Code**, `h2 disasm`: after
+//! (docs/rewrites/frame-scene/frame-scene.md, slice 3). **Code**, `h2 disasm`: after
 //! the flag code sets `[0x004ba014]` ([`SHADOW`], [`SPECULAR`],
 //! [`CONTEXT_ZERO`]), the passes run, in this order:
 //!
@@ -132,7 +132,7 @@ pub fn steps(i: &Inputs) -> Steps {
     out
 }
 
-/// The first-person lights' table (`0x000404b0`, docs/graphics/native-lights.md):
+/// The first-person lights' table (`0x000404b0`, docs/rewrites/native-render/lighting/native-lights.md):
 /// an entry per light the gather records for them, at most eight, each
 /// [`FIRST_PERSON_LIGHT_SIZE`] bytes: the light's render records
 /// (`0x20` bytes each), then the light datum at

@@ -1,6 +1,6 @@
 //! `native-post`: the view's post passes drawn by the native renderer
-//! (docs/graphics/native-post-hud.md, "Stage 5: post and HUD";
-//! docs/graphics/retire-d3d-display.md, "The post and the screen
+//! (docs/rewrites/native-render/post/native-post-hud.md, "Stage 5: post and HUD";
+//! docs/rewrites/render-bridge/display.md, "The post and the screen
 //! effects"). On with the native renderer (`impl.render.native`, on by
 //! default).
 //!
@@ -339,7 +339,7 @@ pub struct NativePost;
 
 impl Feature for NativePost {
     fn manifest(&self) -> Manifest {
-        Manifest::new(ID, "The view's post passes drawn by the native GPU renderer").always_on().doc("docs/graphics/native-renderer.md")
+        Manifest::new(ID, "The view's post passes drawn by the native GPU renderer").always_on().doc("docs/rewrites/native-render/native-renderer.md")
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {

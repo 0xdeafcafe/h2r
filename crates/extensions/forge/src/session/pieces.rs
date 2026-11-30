@@ -1,4 +1,4 @@
-//! Block-out pieces in a session (docs/game/forge-blockout.md, "In the
+//! Block-out pieces in a session (docs/extensions/forge/forge-blockout.md, "In the
 //! document" and "Reaching the game"; the types are `crate::piece`).
 //!
 //! Placing a piece is two ops in one undo step: a `Placement::Add` on the

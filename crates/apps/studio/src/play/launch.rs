@@ -2,8 +2,8 @@
 //! with the agent socket on, the editor's map served through a map
 //! override, and the level booted straight in.
 //!
-//! The command (docs/runtime/level-boot.md, docs/editor/scenario-editor.md
-//! §5, docs/runtime/agent-api.md "Connecting"):
+//! The command (docs/apps/app/level-boot.md, docs/tools/scenario-edit/scenario-editor.md
+//! §5, docs/extensions/agent/agent-api.md "Connecting"):
 //!
 //! ```text
 //! H2_AGENT=<socket> H2_MAP_DIR=<dir with <map>.map> h2 play <disc> --data <data> --level <map>
@@ -21,7 +21,7 @@ use agent_proto::discover::is_socket;
 /// beside the editor's own executable (a checkout's `target/<profile>/h2`
 /// after `cargo build -p cli --bin h2`), else cargo's install directory
 /// (`~/.cargo/bin/h2`, where `cargo install` puts it), else `h2` on the
-/// `PATH`, else the copy the lab host keeps (`docs/runtime/lab.md`).
+/// `PATH`, else the copy the lab host keeps (`docs/apps/cli/lab.md`).
 pub fn find_h2(given: Option<&Path>) -> Option<PathBuf> {
     find_h2_from(given, std::env::current_exe().ok().as_deref())
 }
@@ -176,15 +176,15 @@ pub struct Launch {
     /// A directory holding `<level>.map`, the editor's bytes.
     pub map_dir: Option<PathBuf>,
     /// `--editor`: the game Studio holds, with no window of its own
-    /// (docs/editor/game-view.md, "Own mode").
+    /// (docs/apps/studio/game-view.md, "Own mode").
     pub editor: bool,
     pub variant_file: Option<PathBuf>,
     /// `--bots N --bot-difficulty X`: Clankers in the editor-mode game,
     /// each a phantom peer of the loopback System Link lobby it then hosts
-    /// (docs/editor/game-view.md, "Bots"). Only with `editor`.
+    /// (docs/apps/studio/game-view.md, "Bots"). Only with `editor`.
     pub bots: Option<boot::editor_bots::Request>,
     /// `--forge`: the editor-mode level boots as a Forge session
-    /// (docs/editor/game-view.md, "Forge in the own game").
+    /// (docs/apps/studio/game-view.md, "Forge in the own game").
     pub forge: bool,
     /// `--map-variant`: the `.h2mapvariant` the Forge session opens with.
     pub map_variant_file: Option<PathBuf>,

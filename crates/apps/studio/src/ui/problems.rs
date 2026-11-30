@@ -1,4 +1,4 @@
-//! The Problems panel in the bottom dock (docs/editor/studio-redesign.md,
+//! The Problems panel in the bottom dock (docs/apps/studio/studio-redesign.md,
 //! "The shell"): one list over every check and build error, the rows
 //! `problems.list` answers (`app::problems`). **Check** reads the list
 //! again ([`Action::RefreshProblems`]); the source buttons narrow it; a

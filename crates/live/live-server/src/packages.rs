@@ -1,5 +1,5 @@
-//! Packages on Live (docs/live/live-api.md, "Packages";
-//! docs/editor/studio-redesign.md, "Live: sharing, signing and credit").
+//! Packages on Live (docs/live/live-server/api/live-api.md, "Packages";
+//! docs/apps/studio/studio-redesign.md, "Live: sharing, signing and credit").
 //!
 //! - **Files** go up as content (`PUT /v1/content/{sha256}`), with that
 //!   route's caps, quota and retail check.

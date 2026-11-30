@@ -1,6 +1,6 @@
 //! `recording.play`'s reads of the loaded scenario: a recorded animation
 //! found by name in the block at `scnr +0x110` and the player's flags for
-//! how it ends (docs/runtime/agent-api.md, "recording.play"; the player
+//! how it ends (docs/extensions/agent/agent-api.md, "recording.play"; the player
 //! and its arguments are in [`super::calls::addr::RECORDING_PLAYER`]).
 
 use agent_proto::{RpcError, code};

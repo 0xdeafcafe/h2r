@@ -1,5 +1,5 @@
 //! `audio.meter`: the level of the host mixer's output bus
-//! (docs/audio/audio.md, "Metering the mixer"; docs/runtime/agent-api.md,
+//! (docs/platform/audio/audio.md, "Metering the mixer"; docs/extensions/agent/agent-api.md,
 //! "audio.meter").
 //!
 //! Boot hands [`feed`] every block DirectSound's output renders

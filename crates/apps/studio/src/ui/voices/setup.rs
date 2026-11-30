@@ -1,6 +1,6 @@
 //! The voice document's **Setup** pane: the model that says the voice's
 //! lines, its dataset built from the user's own disc, the fine-tune and
-//! the progress of the jobs that make them (docs/editor/studio-flow.md,
+//! the progress of the jobs that make them (docs/apps/studio/studio-flow.md,
 //! "Voices and the announcer"). The work is the app's
 //! ([`crate::app::voices`]); the agent API's `voice.dataset.*` and
 //! `voice.clone.*` run the same calls.

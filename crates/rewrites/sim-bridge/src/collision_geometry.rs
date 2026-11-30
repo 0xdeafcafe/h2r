@@ -3,7 +3,7 @@
 //! (`0x11e800`), the cone flood (`0x14a6d0`) and the model hit
 //! (`0x14a8e0`). Each body replays retail register for register; its guest
 //! calls run as runner continuations resumed at the retail site after each
-//! (docs/engine/collision-queries.md).
+//! (docs/rewrites/sim-collision/collision-queries.md).
 use crate::sim_native::COLLISION;
 use guest_layout::points;
 use hooks::Builder;

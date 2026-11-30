@@ -1,5 +1,5 @@
 //! `0x126c30`: the start gate, whether a sound request starts at all and
-//! which listener hears it (docs/engine/sound-instances.md, "The start
+//! which listener hears it (docs/rewrites/sim-sound/sound-instances.md, "The start
 //! layer"). It reads the tag, the gestalt, the class rows, the listeners
 //! and the BSP's cluster distances, and writes only the random seed.
 //!

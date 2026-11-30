@@ -1,4 +1,4 @@
-//! The frame graph (docs/graphics/native-renderer.md, "How a frame
+//! The frame graph (docs/rewrites/native-render/native-renderer.md, "How a frame
 //! flows"): walks a [`Frame`]'s ops in order on [`Targets`]. A bind sets
 //! the attachments, a clear and a copy are their own commands, and each
 //! [`Stage`] records on the bound attachments with its view's inputs. The
@@ -67,7 +67,7 @@ pub struct E3Counts {
     /// Draws of the lights only E3 records: the beyond-guest lights and
     /// the first-person set.
     pub light_draws: u32,
-    /// Shadows Ultra (docs/graphics/e3-lighting-cones.md): the cones the
+    /// Shadows Ultra (docs/rewrites/native-render/lighting/e3-lighting-cones.md): the cones the
     /// renderer shadows itself, of which the content flagged off, the
     /// views whose flashlight holds a slot, the lit cones the four slots
     /// left unshadowed, and the frustums that make no projection.

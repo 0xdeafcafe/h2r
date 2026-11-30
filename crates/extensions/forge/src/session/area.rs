@@ -1,4 +1,4 @@
-//! Centre flags for authored goals (docs/game/gametype-markers.md).
+//! Centre flags for authored goals (docs/formats/game-markers/gametype-markers.md).
 use std::collections::BTreeMap;
 
 use forge_doc::{

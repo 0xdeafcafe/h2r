@@ -1,4 +1,4 @@
-//! The superbounce HUD in the game (docs/game/hud-kit.md, "The runtime,
+//! The superbounce HUD in the game (docs/tools/hud-kit/hud-kit.md, "The runtime,
 //! for this HUD"): `hud_kit_core`'s superbounce HUD, registered with the
 //! HUD kit ([`crate::hud_kit`]) and fed each tick from
 //! [`superbounce_mode`]'s state through one adapter, [`view`], with the
@@ -122,7 +122,7 @@ pub fn charge(s: &State) -> Option<Charge> {
 /// `v` as it is shown in the air: the notification and the medal stay;
 /// the arming bar, the prompt line, the navpoint and the tutorial step
 /// go. In the air the screen is the readout's and
-/// the tracker's (docs/game/superbounce.md, "In the air").
+/// the tracker's (docs/live/superbounce/superbounce.md, "In the air").
 pub fn in_air(v: View) -> View {
     View {
         charge: None,
@@ -301,9 +301,9 @@ pub fn hidden() -> Values {
 /// The HUD widget input Halo 2's unit lists as "autoaimed": the third
 /// unit input, after shield (16) and body (17), before the grenade
 /// counts (20, 21) and shield low (22) that are decoded
-/// (docs/halo1/health.md). From Assembly's `nhdt` plugin's list and that
+/// (docs/extensions/h1-runtime/health.md). From Assembly's `nhdt` plugin's list and that
 /// order; S: that the weapon reticles read it and their shader turns red
-/// on it (docs/game/superbounce.md, "Lock-on").
+/// on it (docs/live/superbounce/superbounce.md, "Lock-on").
 pub const AUTOAIMED: u8 = 18;
 /// The widget loop's return from a bitmap widget's inputs (E
 /// `0x0013a532`): the reticles are bitmaps.
@@ -474,7 +474,7 @@ struct SuperbounceHud {
 impl hooks::Feature for SuperbounceHud {
     fn manifest(&self) -> hooks::Manifest {
         hooks::Manifest::new(FEATURE, "Superbounce HUD on the HUD kit")
-            .doc("docs/game/hud-kit.md")
+            .doc("docs/tools/hud-kit/hud-kit.md")
             .presentation_only()
     }
 

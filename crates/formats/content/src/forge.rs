@@ -11,17 +11,17 @@ pub const DOCUMENT_FORMAT: u32 = 1;
 /// The document version a document with Forge labels takes.
 pub const DOCUMENT_FORMAT_LABELS: u32 = 2;
 /// The document version a document with an entry edit or an entry print
-/// takes (docs/game/forge-map-variants.md, "The ops").
+/// takes (docs/extensions/forge/forge-map-variants.md, "The ops").
 pub const DOCUMENT_FORMAT_ENTRIES: u32 = 3;
 /// The document version a document with an object group takes
-/// (docs/game/forge-editing.md, "Selection, groups and prefabs").
+/// (docs/extensions/forge/forge-editing.md, "Selection, groups and prefabs").
 pub const DOCUMENT_FORMAT_GROUPS: u32 = 4;
 /// The document version a document with a wave set takes
-/// (docs/game/forge-firefight.md, "The wave set"). A package may carry any
+/// (docs/extensions/forge/forge-firefight.md, "The wave set"). A package may carry any
 /// of the five versions.
 pub const DOCUMENT_FORMAT_WAVES: u32 = 5;
 /// The document version a document with a block-out piece takes
-/// (docs/game/forge-blockout.md, "In the document").
+/// (docs/extensions/forge/forge-blockout.md, "In the document").
 pub const DOCUMENT_FORMAT_PIECES: u32 = 6;
 
 /// Whether a package's resolver reads documents of this version.

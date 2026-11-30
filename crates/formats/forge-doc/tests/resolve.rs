@@ -1,5 +1,5 @@
 //! Entry ops lowered to placement ops by running index
-//! (docs/game/forge-map-variants.md, slice M2), against hand replays and
+//! (docs/extensions/forge/forge-map-variants.md, slice M2), against hand replays and
 //! the editor on its invented cache.
 mod support;
 

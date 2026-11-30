@@ -1,5 +1,5 @@
 //! The guest's object list as rows (`0x00132220` with its per-object test
-//! `0x00133050`; docs/graphics/native-visibility.md, "Objects"): what the
+//! `0x00133050`; docs/rewrites/native-render/world/native-visibility.md, "Objects"): what the
 //! guest writes besides the handles [`super::objects::object_set`] lists.
 //! Per row the flags (clip sides, first and second side, wholly inside,
 //! the sky's skip, the forced sky pass) and the cluster clip mask, then

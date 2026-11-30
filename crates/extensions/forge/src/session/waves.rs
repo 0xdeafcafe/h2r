@@ -1,4 +1,4 @@
-//! The wave set in a session (docs/game/forge-firefight.md, "The wave set").
+//! The wave set in a session (docs/extensions/forge/forge-firefight.md, "The wave set").
 //!
 //! The session keeps the set beside its document, as it keeps the ground
 //! recipe: a save writes it into the document ([`Session::variant_form`])

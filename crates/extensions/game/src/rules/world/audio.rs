@@ -1,4 +1,4 @@
-//! `sound_to`, `sound_to_team` and `sound_to_all` (docs/game/rules-world-api.md,
+//! `sound_to`, `sound_to_team` and `sound_to_all` (docs/formats/rules/rules-world-api.md,
 //! "Audio"): a sound of the map, played in the ears of an audience.
 //!
 //! On the authority, [`publish`] turns each sound the VM made since the last
@@ -127,7 +127,7 @@ pub fn refusal(ir: &Ir) -> Option<String> {
     }) {
         return Some(format!(
             "the script plays the announcer line {}, which is not one of ours \
-             (art/announcer/, docs/game/rules-world-api.md, \"Audio\")",
+             (art/announcer/, docs/formats/rules/rules-world-api.md, \"Audio\")",
             t.path
         ));
     }
@@ -146,7 +146,7 @@ pub fn refusal(ir: &Ir) -> Option<String> {
             .find(|t| t.group == TagGroup::Sound && !t.path.starts_with(ANNOUNCER))?;
         return Some(format!(
             "the script plays the sound {}, and this host has not read the loaded map's sound tags \
-             (docs/game/rules-world-api.md, \"Audio\")",
+             (docs/formats/rules/rules-world-api.md, \"Audio\")",
             sound.path
         ));
     };

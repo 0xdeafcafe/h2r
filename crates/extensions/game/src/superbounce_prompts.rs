@@ -1,4 +1,4 @@
-//! The superbounce prompts drawn in the world (docs/game/superbounce.md,
+//! The superbounce prompts drawn in the world (docs/live/superbounce/superbounce.md,
 //! "The superbounce game type", "Hold X: the fall assist"): `Hold X` (the
 //! X button's glyph) growing on the strip a falling player can be steered
 //! onto, `Guiding` once the assist has it, and on the ground `Jump` /
@@ -190,7 +190,7 @@ fn raised(p: Vec3) -> Vec3 {
 }
 
 /// The prompts for one frame. The mode draws none of them
-/// (docs/game/superbounce.md, "In the air"): in the air the screen is the
+/// (docs/live/superbounce/superbounce.md, "In the air"): in the air the screen is the
 /// readout's and the tracker's, and on the ground the floor mark says
 /// where to land. This is the rule table (`prompt_for`) and its labels,
 /// kept with their tests. `target` is the assist's pick (the strip a

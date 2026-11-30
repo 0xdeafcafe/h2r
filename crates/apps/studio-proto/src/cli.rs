@@ -31,7 +31,7 @@ or a short form:
 The socket is --socket, else $H2_STUDIO, else studio.sock in the cache
 directory (beside the game's agent.sock). Results print as JSON, one per line
 in scripts; an error prints to stderr and exits 1 (a script stops at its
-first error). docs/editor/agent-api.md has every method.",
+first error). docs/apps/studio/agent-api/agent-api.md has every method.",
     );
     s
 }

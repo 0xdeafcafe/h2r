@@ -1,6 +1,6 @@
 //! `store.status` on the agent: the tag store at `<data>/tags`, the maps it
 //! can serve and whether this boot serves them (`store-maps`;
-//! docs/engine/asset-store.md, docs/runtime/agent-api.md "The tag store").
+//! docs/tools/workspace/asset-store.md, docs/extensions/agent/agent-api.md "The tag store").
 use std::path::{Path, PathBuf};
 
 use agent::{Access, Agent};
@@ -19,7 +19,7 @@ pub const FIRST_MAPS: [&str; 3] = ["shared", "single_player_shared", "mainmenu"]
 /// Whether the disc at `disc` has map files of its own. An image is taken
 /// to (its entries are read when it is mounted); a directory has them when
 /// `maps/` holds a `.map` file. The copy of the disc's other files that an
-/// extraction makes, `<data>/disc/` (docs/engine/asset-store.md, "The rest
+/// extraction makes, `<data>/disc/` (docs/tools/workspace/asset-store.md, "The rest
 /// of the disc"), has none.
 pub fn disc_has_maps(disc: &Path) -> bool {
     if !disc.is_dir() {

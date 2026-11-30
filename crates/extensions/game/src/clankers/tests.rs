@@ -96,7 +96,7 @@ fn the_driver_seats_that_many_phantoms() {
 
 /// The page's bots sit only in a custom game's lobby: a co-op campaign
 /// lobby keeps its seats for people, and a matchmaking lobby's session is
-/// not one a phantom joins (docs/game/party-lobby.md, "Clankers by tab").
+/// not one a phantom joins (docs/extensions/game/party-lobby.md, "Clankers by tab").
 #[test]
 fn the_page_bots_stand_down_outside_a_custom_lobby() {
     use crate::lobby_tabs::RetailMode;
@@ -757,7 +757,7 @@ fn the_row_goes_after_the_halo1_row_on_the_plan() {
     }
 }
 
-/// A matchmade session's bots are its playlist's (docs/game/bots.md §9.4,
+/// A matchmade session's bots are its playlist's (docs/live/bots/bots.md §9.4,
 /// §9.5): the roster asks with the playlist, so the server fills it with
 /// the persistent bot accounts nearest the humans' level.
 #[test]
@@ -771,7 +771,7 @@ fn a_matchmade_session_asks_for_its_playlists_bots() {
     assert_eq!(r[0].count, 2);
 }
 
-// ---- Clankermatch (docs/game/bots.md §8.4) ----
+// ---- Clankermatch (docs/live/bots/bots.md §8.4) ----
 
 /// A Clankermatch hosted by this console for `mark`, with Clankers off on
 /// the page: the playlist decides.

@@ -1,7 +1,7 @@
 //! The save policy's effects safety query `0x1778d0` (`safe_effects`) with
 //! its two callees, the location search `0x17ae50` ([`find_location`]) and
 //! the node matrix copy `0x17aec0` ([`node_matrix`]), over the effects and
-//! objects stores (docs/engine/effects-parts.md, "The safety query").
+//! objects stores (docs/rewrites/sim-effects/effects-parts.md, "The safety query").
 //!
 //! Retail answers whether any live effect that is not stopped and whose
 //! definition has a reach (the float at `+8` of its tag data) has a

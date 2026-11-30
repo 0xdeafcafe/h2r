@@ -1,5 +1,5 @@
 //! `player.bot`: hand `player.0`, the local human seat, to a Clanker brain
-//! and back (docs/runtime/agent-api-sim.md, "`player.bot`: a Clanker plays
+//! and back (docs/extensions/agent/agent-api-sim.md, "`player.bot`: a Clanker plays
 //! the player's seat"; the glue is `game::player_bot`). Wire types only.
 
 use serde::{Deserialize, Serialize};

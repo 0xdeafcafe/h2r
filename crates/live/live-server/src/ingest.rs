@@ -1,8 +1,8 @@
-//! `GET /v1/ingest`: the game's WebSocket (docs/live/live-api.md, Streams). The
+//! `GET /v1/ingest`: the game's WebSocket (docs/live/live-server/api/live-api.md, Streams). The
 //! first message is `{kind: "auth", token}` or `{kind: "auth_batched", token}`
 //! with `games.write` for accounts or `telemetry.ingest` for a leased host. It then accepts
 //! `frame`, private training `sim_combat`, `events` (one batch JWS) and `ping` messages, and binary
-//! messages of packed frames (docs/live/live-telemetry.md, Packed frames). Each `events`
+//! messages of packed frames (docs/live/live-telemetry/live-telemetry.md, Packed frames). Each `events`
 //! batch is answered with `appended` or `error`; frames are answered only
 //! when refused. The socket closes when the token expires unless the client
 //! sends a fresh `auth`.
@@ -183,7 +183,7 @@ impl IngestSession {
         }
     }
 
-    /// A binary message: packed frames (docs/live/live-telemetry.md, Packed
+    /// A binary message: packed frames (docs/live/live-telemetry/live-telemetry.md, Packed
     /// frames), a container of this socket's stream, oldest first. Only
     /// refusals reply. A frame that does not decode (a gap after a refused
     /// or lost frame) is refused until the sender's next keyframe.

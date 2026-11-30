@@ -1,7 +1,7 @@
 //! **Game Setup** on the multiplayer pause menu (GAME MENU, screen 195),
 //! for the party leader of a custom game: change the map, the rules and
 //! the Quick Options for the next game, and the Clankers at once
-//! (docs/game/settings-menu.md "Game Setup from the pause menu").
+//! (docs/formats/settings/settings-menu.md "Game Setup from the pause menu").
 //!
 //! - **The row.** Retail shows End Game (action 5) only on the console
 //!   that leads the party (`0x592f0`) outside matchmaking (lobby mode
@@ -417,7 +417,7 @@ pub fn setup_rows(a: Avail) -> Vec<SetupRow> {
 /// game's own copy (`G+0x13c`); `None` when neither reads as a variant of
 /// a listed game type.
 pub fn lobby_variant(m: &dyn GuestMemory) -> Option<GameVariant> {
-    /// The game's options' variant (docs/game/game-options.md).
+    /// The game's options' variant (docs/extensions/game/game-options.md).
     const GAME_VARIANT: u32 = 0x13c;
     let session = m
         .u32(bots::lobby::SESSION)
@@ -646,7 +646,7 @@ pub const SETTLE: Duration = Duration::from_secs(2);
 /// The least time between two of our guest calls.
 pub const RETRY: Duration = Duration::from_millis(500);
 /// What the countdown is asked with: the lobby's Start Game's arguments
-/// (docs/live/dedicated-host.md, "Playerless lobby").
+/// (docs/live/live-server/dedicated-host/dedicated-host.md, "Playerless lobby").
 pub const COUNTDOWN_ARGS: [u32; 2] = [10, 3];
 
 /// The lobby as the driver reads it each UI update.
@@ -953,7 +953,7 @@ pub struct PauseChangeMap(pub Arc<Visit>);
 impl Feature for PauseChangeMap {
     fn manifest(&self) -> Manifest {
         Manifest::new(FEATURE, "Game Setup on the multiplayer pause menu")
-            .doc("docs/game/settings-menu.md")
+            .doc("docs/formats/settings/settings-menu.md")
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {

@@ -3,7 +3,7 @@
 //! targets, edit mode on one, its mesh, mesh operations as one undo step
 //! each and the write check. Every edit goes through `Action::Model`, so
 //! an agent's edit is the window's undo step and saves with the map;
-//! docs/editor/modeling.md, docs/editor/agent-api.md.
+//! docs/tools/mesh-edit/modeling.md, docs/apps/studio/agent-api/agent-api.md.
 
 use agent_proto::RpcError;
 use geometry_edit::Target;

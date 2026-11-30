@@ -1,5 +1,5 @@
 //! The HUD's and the UI's screen draws as the native renderer sees them
-//! (docs/graphics/native-post-hud.md, "Stage 5: post and HUD", "The UI and
+//! (docs/rewrites/native-render/post/native-post-hud.md, "Stage 5: post and HUD", "The UI and
 //! HUD"). Pure: what the hooks read out of guest memory and the plan a
 //! native draw would take. The GPU side is not here.
 //!
@@ -468,7 +468,7 @@ pub fn glyph_ring(mem: &dyn GuestRead) -> Option<[u32; GLYPH_RING_WORDS]> {
 }
 
 /// The glyph cache's texels: `LIN_A4R4G4B4`, `GLYPH_SIZE` square, one
-/// level (`0x0001eff0`; `docs/formats/fonts.md`).
+/// level (`0x0001eff0`; `docs/formats/font/fonts.md`).
 pub const GLYPH_SIZE: u32 = 256;
 
 /// One corner of a native text quad: where the D3D path's vertex program
@@ -489,7 +489,7 @@ pub const FAN_INDICES: [u32; 6] = [0, 1, 2, 0, 2, 3];
 
 /// `0x000363a0`'s four corners as the batch draws them.
 ///
-/// S, the screen-transform assumption (docs/graphics/native-renderer.md,
+/// S, the screen-transform assumption (docs/rewrites/native-render/native-renderer.md,
 /// "Native text"): the batch's vertex program takes `oPos` from the
 /// begin's rows ([`ScreenTransform`]) and then to the viewport `(x, y,
 /// width, height)` (guest pixels) as Xbox D3D's viewport constants do,

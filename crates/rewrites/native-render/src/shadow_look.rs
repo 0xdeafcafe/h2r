@@ -1,5 +1,5 @@
 //! Layer-10 caster materials compiled without a guest geometry handler
-//! (docs/graphics/native-shadow-layers.md, "The compiler"). The pass uses
+//! (docs/rewrites/native-render/lighting/native-shadow-layers.md, "The compiler"). The pass uses
 //! the material's instance inputs, its own bitmap stages, and the shadow
 //! projection in `c[40..48]`. Light-only inputs and engine textures keep
 //! the layer on its resolved-draw path.

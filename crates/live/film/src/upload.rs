@@ -17,7 +17,7 @@ pub const UPLOAD_TIMEOUT: Duration = Duration::from_secs(20 * 60);
 /// A completed host match, sent after it using its telemetry.ingest token:
 /// the stats container beside the film ([`crate::file::stats_of`]), then
 /// the film file at `film` when the recording wrote one. Live stores the
-/// two as separate objects (docs/live/live-api.md, "Theater").
+/// two as separate objects (docs/live/live-server/api/live-api.md, "Theater").
 pub fn upload(live_url: &str, token: &str, game_id: &str, film: impl AsRef<Path>) -> Result<()> {
     let film = film.as_ref();
     upload_object(live_url, token, game_id, &crate::file::stats_of(film), None)?;

@@ -4,7 +4,7 @@ The Xbox Live replacement service ([docs/live/live.md](../../../docs/live/live.m
 signed events in an append-only log (SQLite by default, Postgres if asked
 for), projected into memory and
 served as HTTP + JSON and a WebSocket, so the game-side HLE never speaks
-Kerberos or XSP. The contract is [docs/live/live-api.md](../../../docs/live/live-api.md);
+Kerberos or XSP. The contract is [docs/live/live-server/api/live-api.md](../../../docs/live/live-server/api/live-api.md);
 identity, signing and tokens are
 [docs/live/live-security.md](../../../docs/live/live-security.md). Everything clients
 share with the server (wire types, signing, the MOTD builder) is in
@@ -14,7 +14,7 @@ share with the server (wire types, signing, the MOTD builder) is in
 
 ```
 h2 live serve                                   # 127.0.0.1:8074, sqlite://<data>/live.db
-h2 live serve --blobs s3://h2live               # content and saves in R2 (docs/live/live-hosting.md)
+h2 live serve --blobs s3://h2live               # content and saves in R2 (docs/live/live-server/live-hosting.md)
 h2 live store copy --from postgres://localhost/h2live --to sqlite://<data>/live.db
 h2 live store check --blobs s3://h2live         # try the bucket's S3 API with your credentials
 h2 live serve --db postgres://localhost/other --id live.example.net \
@@ -25,12 +25,12 @@ h2 live serve --invite-only & h2 live invite create
 h2 live q games --live                          # JSON off a terminal
 h2 play disc.iso --live-local                   # an embedded server, signed in
 h2 play disc.iso --live                         # signed in to live.forbes.red
-h2 live serve --tunnel                          # public via cloudflared (docs/live/live-hosting.md)
+h2 live serve --tunnel                          # public via cloudflared (docs/live/live-server/live-hosting.md)
 ```
 
 `h2-live-server` (`src/bin`, flags in `standalone.rs`) is the same server
 without the rest of `h2`, for a machine that only serves
-([live-hosting.md](../../../docs/live/live-hosting.md)):
+([live-hosting.md](../../../docs/live/live-server/live-hosting.md)):
 `--data` (or `H2_LIVE_DATA`), the web app from `H2_LIVE_WEB`, and no
 tunnel of its own; `--public-url https://HOST --behind-cloudflared` says a
 cloudflared beside it delivers the requests.
@@ -56,22 +56,22 @@ invite from `h2 live invite create`.
 
 ## API
 
-What is built of [live-api.md](../../../docs/live/live-api.md):
+What is built of [live-api.md](../../../docs/live/live-server/api/live-api.md):
 
 | request | notes |
 |---|---|
 | `GET /healthz` | `{ok, position}`, position = log head |
-| `GET /.well-known/h2live.json` | `{id, api: "/v1", keys, software, federation: false, url?}`; `url` is the public base URL when tunnelled or `--public-url` ([live-hosting.md](../../../docs/live/live-hosting.md)) |
+| `GET /.well-known/h2live.json` | `{id, api: "/v1", keys, software, federation: false, url?}`; `url` is the public base URL when tunnelled or `--public-url` ([live-hosting.md](../../../docs/live/live-server/live-hosting.md)) |
 | `POST /v1/accounts` | body: compact JWS by the new key over `{gamertag, jwk, invite?, aud, iat}` (`aud` = server id, `iat` within 5 min); 201 `{xuid, gamertag, id}` |
 | `GET /v1/accounts` | list of accounts with `xuid`, `gamertag`, `created_at`, `online`, `admin` and optional `invite_grant` |
 | `GET /v1/accounts/{gamertag}` | plus `id`, `recent_games` (the 10 latest) |
 | `GET /v1/accounts/{gamertag}/keys`, `/v1/accounts/by-xuid/{xuid}/keys` | `{keys: [{kid, jwk, valid_from, valid_to}]}` |
-| `GET /v1/accounts/{gamertag}/friends` | friends with presence, pending requests in and out ([live-api.md, Friends](../../../docs/live/live-api.md#friends)) |
+| `GET /v1/accounts/{gamertag}/friends` | friends with presence, pending requests in and out ([live-api.md, Friends](../../../docs/live/live-server/api/live-api.md#friends)) |
 | `GET /v1/presence` | list of `{xuid, gamertag, state, game_id?, since}` |
 | `POST /v1/presence/ping` | `events.write`; refreshes the 90 s deadline, writes nothing; `{ok, expires_in}` |
 | `POST /v1/invites?days=&code=` | operator, admin or granted account (`invites.write`). An account sends a signed `InviteCreated` event. 201 `{invite, custom, jti, exp, position}` |
 | `GET /v1/invites/mine` | the caller's open invites (`invites.read`) |
-| `POST` or `DELETE /v1/accounts/{gamertag}/invite-grant` | grants, updates or revokes invite access ([Server invites](../../../docs/live/live-api.md#server-invites)) |
+| `POST` or `DELETE /v1/accounts/{gamertag}/invite-grant` | grants, updates or revokes invite access ([Server invites](../../../docs/live/live-server/api/live-api.md#server-invites)) |
 | `POST /v1/accounts/{gamertag}/recover` | `{request, code}`: add a new device key with a recovery code (src/recovery.rs) |
 | `GET`/`POST /v1/accounts/by-xuid/{xuid}/recovery` | the account's own token: its recovery secret and current code; `POST` resets it |
 | `GET /v1/events?from=&cursor=&type=&exclude=&stream=&limit=` | the log, oldest first, `from` exclusive |
@@ -89,7 +89,7 @@ What is built of [live-api.md](../../../docs/live/live-api.md):
 | `PUT /v1/maps/{map}/outline` | admin or operator's `games.write`, ≤ 2 MiB, stores or replaces the outline |
 | `GET /v1/maps/{map}/outline` | the outline JSON |
 
-Also built, in [live-api.md](../../../docs/live/live-api.md): teams
+Also built, in [live-api.md](../../../docs/live/live-server/api/live-api.md): teams
 (`/v1/teams`), sessions and game invitations (`/v1/sessions`, mailboxes),
 co-op games and the relay (`/v1/coop/games`, `/v1/sessions/{id}/relay`),
 custom maps and content (`/v1/maps/{map}`, `/v1/hoppers/pins`), cloud saves

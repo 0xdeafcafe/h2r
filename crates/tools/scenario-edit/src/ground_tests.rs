@@ -1,4 +1,4 @@
-//! Ground labels on netgame flags (docs/game/game-types-without-carriers.md,
+//! Ground labels on netgame flags (docs/formats/rules/game-types-without-carriers.md,
 //! "In Studio"), on the invented cache: the op and its undo, a label
 //! following its flag through a swap-removal, placing one as one step, and
 //! the collision stamp.

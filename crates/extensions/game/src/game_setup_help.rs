@@ -1,6 +1,6 @@
 //! Our Game Setup rows' picture and description (Clanker Options, Halo 1
 //! Options), shown while the row has the focus as retail's rows show
-//! theirs (docs/game/ui-builder.md "Game Setup's picture and
+//! theirs (docs/extensions/game/ui-builder.md "Game Setup's picture and
 //! description").
 //!
 //! **Retail's** (read from the XBE, 2026-11-19). The Game Setup dialog
@@ -172,7 +172,7 @@ impl hooks::Feature for GameSetupHelp {
             FEATURE,
             "A picture and a description for our Game Setup rows",
         )
-        .doc("docs/game/ui-builder.md")
+        .doc("docs/extensions/game/ui-builder.md")
     }
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
         b.calls_guest_slice(GUEST_CALLS);

@@ -1,4 +1,4 @@
-//! The authored layer (docs/editor/tag-workspace.md, "Layers"): our own
+//! The authored layer (docs/tools/workspace/tag-workspace.md, "Layers"): our own
 //! tags, committed as sources only and generated on each machine.
 //!
 //! The sources are the `tag` items (`<path>.<group>.yaml`, the `tag`

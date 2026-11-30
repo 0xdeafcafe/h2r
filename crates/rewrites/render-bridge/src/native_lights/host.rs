@@ -1,5 +1,5 @@
-//! A host light's passes (docs/game/forge-monitor-appearance.md, ML5,
-//! "Colours, tint and light"; docs/graphics/e3-lighting.md). A host light
+//! A host light's passes (docs/extensions/forge/forge-monitor-appearance.md, ML5,
+//! "Colours, tint and light"; docs/rewrites/native-render/lighting/e3-lighting.md). A host light
 //! has no light datum and no `ligh` tag, so no guest record reads its
 //! constants and no guest list holds its geometry. Its constants are the
 //! guest's own code run on a light made here ([`constants`]): the volume,

@@ -1,7 +1,7 @@
 //! The shared "function" (curve) data embedded in effects, particles and
 //! particle movement, and a port of the engine's evaluator.
 //!
-//! Evidence labels (see `docs/formats/effects.md`): **E** the engine's evaluator
+//! Evidence labels (see `docs/formats/tags/effects.md`): **E** the engine's evaluator
 //! (`0x0013b390`, with the helpers `0x0013bec0`, `0x0017c900`, `0x0017ca10` and
 //! the property wrapper `0x00246cd0`) reads this; **V** checked on every
 //! instance of the retail disc; **S** a name taken from public vocabulary only.
@@ -162,9 +162,9 @@ pub struct Key {
 
 /// One set of a function's per-type payload, typed: the words the engine's
 /// evaluator reads, named as the curve editor's handles
-/// (docs/editor/rich-editors.md, "Curves"). Word indexes are the
+/// (docs/apps/studio/rich-editors.md, "Curves"). Word indexes are the
 /// evaluator's own ([`Function::evaluate_with`]; the table in
-/// docs/formats/effects.md). Words the evaluator does not read (a
+/// docs/formats/tags/effects.md). Words the evaluator does not read (a
 /// constant's, a linear's first four, a spline's first eight, a linear
 /// key's first nine and word 12) are not part of the typed value:
 /// [`Function::write_set`] keeps them, so a typed edit round-trips

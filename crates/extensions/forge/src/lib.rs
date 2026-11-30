@@ -73,7 +73,7 @@ pub struct PlacedObject {
 /// Handles are local to the current map and never enter the document or log.
 ///
 /// The base calls edit the map's own entries
-/// (docs/game/forge-map-variants.md, "Applying an edit in a session"). They
+/// (docs/extensions/forge/forge-map-variants.md, "Applying an edit in a session"). They
 /// name an entry by its block and the index the base map has it at: a
 /// loaded block is never reordered under a running game, so the index holds
 /// for the session. A world without them refuses each by name.
@@ -84,7 +84,7 @@ pub trait World {
     fn respawn(&mut self, item: &PaletteItem, frame: Frame) -> Result<u32, String>;
     /// Whether the loaded map holds the block-out definition `name`
     /// (`PieceDef::name`), that is a `bloc` at `forge\blockout\<name>`
-    /// (docs/game/forge-blockout.md, "Reaching the game"). A piece whose
+    /// (docs/extensions/forge/forge-blockout.md, "Reaching the game"). A piece whose
     /// definition is not loaded makes no engine call: it is pending until
     /// the map is rebuilt. A world that cannot tell holds none.
     fn piece_loaded(&self, name: &str) -> bool {
@@ -100,14 +100,14 @@ pub trait World {
     /// Give netgame item entry `index` of the loaded scenario spare clips,
     /// or none: each weapon the entry makes from now on, and the one it has
     /// out, takes `clips` clips in reserve
-    /// (docs/engine/notes/2026-11-27-forge-spawner-rows.md).
+    /// (docs/extensions/forge/notes/2026-11-27-forge-spawner-rows.md).
     fn spare_clips(&mut self, index: u32, clips: Option<u8>) -> Result<(), String> {
         let _ = (index, clips);
         Err("This game cannot give a spawner spare clips.".into())
     }
     /// Give starting location `index` of the loaded scenario a weight, or
     /// Normal: the spawn chooser adds its bias to the location's weight
-    /// (docs/engine/notes/2026-11-27-forge-spawner-rows.md).
+    /// (docs/extensions/forge/notes/2026-11-27-forge-spawner-rows.md).
     fn spawn_weight(
         &mut self,
         index: u32,
@@ -119,7 +119,7 @@ pub trait World {
     /// Hold netgame item entry `index` of the loaded scenario back at a
     /// round's start, or place it: the game zeroes a held entry's countdown
     /// after each round reset
-    /// (docs/engine/notes/2026-11-27-forge-spawner-rows.md).
+    /// (docs/extensions/forge/notes/2026-11-27-forge-spawner-rows.md).
     fn place_at_start(&mut self, index: u32, held: bool) -> Result<(), String> {
         let _ = (index, held);
         Err("This game cannot hold a spawner back at the start.".into())

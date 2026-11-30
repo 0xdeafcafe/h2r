@@ -1,4 +1,4 @@
-//! The content stage (docs/editor/content-stage.md): a multiplayer map of
+//! The content stage (docs/apps/studio/content-stage.md): a multiplayer map of
 //! ours that Studio builds on the user's machine and puts content on.
 //!
 //! - [`layout`]: the layout from `content/stage/layout.yaml` (bays, pads,
@@ -53,7 +53,7 @@ pub use layout::{Layout, Lights, Player, SubjectPlace};
 /// The subject pad of the bay `bay` in the shipped layout. The pad does
 /// not depend on the player's size, so a stand-in player parses the
 /// layout; a caller that needs the pad (Studio's subject placement,
-/// docs/editor/live-editors.md) does not need a disc to ask for it.
+/// docs/apps/studio/live-editors.md) does not need a disc to ask for it.
 pub fn subject_place(bay: &str) -> Result<SubjectPlace> {
     const STAND_IN: Player = Player {
         height: 0.7,

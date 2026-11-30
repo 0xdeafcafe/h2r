@@ -1,4 +1,4 @@
-//! The voice document (`Doc::Voice`, docs/editor/studio-flow.md, "Voices
+//! The voice document (`Doc::Voice`, docs/apps/studio/studio-flow.md, "Voices
 //! and the announcer"): one voice, a game character's local clone or the
 //! announcer's Fish Audio voice, in two panes. **Setup** is the model, the
 //! dataset built from the user's own disc, the fine-tune and the jobs'

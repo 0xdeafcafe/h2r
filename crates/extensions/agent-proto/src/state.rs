@@ -1,5 +1,5 @@
-//! `state.*`: machine snapshots of the running game (docs/runtime/agent-api.md
-//! "`state`", docs/runtime/snapshots.md).
+//! `state.*`: machine snapshots of the running game (docs/extensions/agent/agent-api.md
+//! "`state`", docs/runtime/snapshot/snapshots.md).
 //!
 //! `state.save` and `state.load` run between two scheduler slices, at the
 //! first slice boundary after a game tick where nothing the snapshot cannot
@@ -59,7 +59,7 @@ pub struct SaveParams {
     pub replace: bool,
     /// Also write the raw RAM image `<name>.ram` beside it, for loads that
     /// map guest RAM copy-on-write over the file (shared between processes;
-    /// docs/runtime/snapshots.md).
+    /// docs/runtime/snapshot/snapshots.md).
     #[serde(default)]
     pub cow: bool,
     /// Ticks to retry while something is live ([`DEFAULT_TICKS`]).

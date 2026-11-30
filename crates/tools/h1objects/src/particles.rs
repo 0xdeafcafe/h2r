@@ -511,7 +511,7 @@ pub(crate) fn particle_with_mask(
 // particles (`+0x38`, `0xe8` each; `tests/particles_disc.rs`
 // `halo1_effect_particle_survey`, V) become the event's Halo 2 particle
 // systems, one emitter each, on the engine's emitter slots (E,
-// docs/formats/effects.md "Emitter"):
+// docs/formats/tags/effects.md "Emitter"):
 //
 // - `+0x8` spawn rate: the engine creates `rate x 30 x dt` particles per
 //   step, `dt` the event's step in seconds (the game tick's length,

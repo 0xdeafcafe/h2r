@@ -1,5 +1,5 @@
 //! A marker's two forms and its parts
-//! (docs/game/gametype-marker-forms.md, "The parts of a marker"): the
+//! (docs/formats/game-markers/gametype-marker-forms.md, "The parts of a marker"): the
 //! edit form an author sees from the monitor, and the play form players
 //! see in a match. The play form is a part of the edit form, at the same
 //! place and size: [`crate::Kind::mesh_in`] draws one list of pieces and

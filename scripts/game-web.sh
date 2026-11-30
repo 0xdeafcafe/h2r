@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build the lifted game's modules for the browser
-# (docs/runtime/web-runtime.md, "Building it") into web/halo2/public/game/,
+# (docs/runtime/web-runtime/web-runtime.md, "Building it") into web/halo2/public/game/,
 # where the game worker (web/halo2/src/gameWorker.ts) loads them:
 #
 #   1. crates/runtime/web-runtime for wasm32-unknown-unknown (release) with

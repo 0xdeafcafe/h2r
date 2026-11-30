@@ -1,6 +1,6 @@
 //! What the HUD walk (`hud_kit_core::walk`) reads from the guest: the
 //! definition's widget blocks, the player's HUD record, the view, the aim
-//! point and the bitmap tag (docs/graphics/native-hud-overlay.md, "The
+//! point and the bitmap tag (docs/rewrites/native-render/ui/native-hud-overlay.md, "The
 //! walk in Rust"). Reads only; the addresses are the ones the guest's
 //! walk loads (Code, `h2 disasm`, cited at each).
 

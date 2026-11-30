@@ -1,6 +1,6 @@
 //! `theater.start_point.capture` and `theater.start_point.load`
-//! (docs/runtime/agent-api.md, "Theater transport"): the experiments of
-//! slice 15 in docs/game/theater-design.md. Capture writes the running
+//! (docs/extensions/agent/agent-api.md, "Theater transport"): the experiments of
+//! slice 15 in docs/live/theater-state/theater-design.md. Capture writes the running
 //! game's arena and extension records as a tagged start point file; load
 //! reads one, puts the arena back and reports whether the loaded state
 //! hashes as the tag says.

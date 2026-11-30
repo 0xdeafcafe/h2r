@@ -1,6 +1,6 @@
 //! The game's list widget as a model: item widgets, rows, focus, scroll and
-//! arrows, as the retail list code moves them (docs/formats/ui.md "Item
-//! widgets, scrolling and spacing", docs/game/ui-builder.md "Item
+//! arrows, as the retail list code moves them (docs/formats/tags/ui.md "Item
+//! widgets, scrolling and spacing", docs/extensions/game/ui-builder.md "Item
 //! count"). Its tests hold every list of ours to it: what the game is
 //! given, it places; the focus never leaves the rows; nothing scrolls
 //! when every row fits.

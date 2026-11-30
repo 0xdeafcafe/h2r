@@ -1,6 +1,6 @@
 //! The query kernels: the whole segment query's object model rays, the
 //! instanced-geometry placement, the segment–sphere pretest and the
-//! ordered visit batches (docs/engine/sim-rewrite-collision.md).
+//! ordered visit batches (docs/rewrites/sim-collision/sim-rewrite-collision.md).
 
 #[cfg(feature = "runtime-glue")]
 pub mod abi;

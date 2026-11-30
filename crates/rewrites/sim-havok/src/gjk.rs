@@ -1,5 +1,5 @@
 //! The leaves of the convex agent's closest-feature query
-//! (docs/engine/havok-convex.md, "The query path"), each one guest
+//! (docs/rewrites/sim-havok/havok-convex.md, "The query path"), each one guest
 //! function on a [`Journal`], every float operation one guest
 //! instruction: packed and scalar SSE under the MXCSR, x87 under the
 //! control word.

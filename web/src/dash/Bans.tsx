@@ -1,4 +1,4 @@
-// Bans on the dashboard (docs/live/live-admin.md "Bans"), over
+// Bans on the dashboard (docs/live/live-server/admin/live-admin.md "Bans"), over
 // ../admin/bans.ts:
 //   - BansList, at /dash/server/bans: the bans in force (or every ban),
 //     newest first, with lift on each;

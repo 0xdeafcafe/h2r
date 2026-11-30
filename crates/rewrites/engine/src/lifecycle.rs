@@ -1,4 +1,4 @@
-//! The game lifecycle drivers and their table (docs/engine/world-teardown.md,
+//! The game lifecycle drivers and their table (docs/rewrites/engine/world-teardown.md,
 //! "The drivers" and "The table"): new map `0x137ca0`, dispose map
 //! `0x137d00`, activate BSP `0x137d40` and deactivate BSP `0x137da0`, each a
 //! walk over the 68-row table at `0x440dd8`.
@@ -189,7 +189,7 @@ const fn row(name: &'static str, new_map: Slot, dispose_map: Slot, activate_bsp:
 
 /// The lifecycle table, rows 0 to 67 of `0x440dd8`, every callback retail's.
 /// Names come from the globals a row's callbacks touch
-/// (docs/engine/world-teardown.md, "The table"); a row with no known system
+/// (docs/rewrites/engine/world-teardown.md, "The table"); a row with no known system
 /// is `row N`.
 pub const TABLE: &[Row] = &[
     row("row 0", N, N, N, N),

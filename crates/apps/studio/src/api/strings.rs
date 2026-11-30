@@ -1,5 +1,5 @@
 //! `strings.list`: every `unic` string of the open map by name and
-//! language, searched (docs/editor/rich-editors.md, "Other editors worth
+//! language, searched (docs/apps/studio/rich-editors.md, "Other editors worth
 //! building", slice N1). A read of `tags::Localization`: the text lives in
 //! the cache's per-language tables, and each `unic` tag selects a span of
 //! them per language.

@@ -242,7 +242,7 @@ pub(crate) fn map_read_only(file: &File) -> Option<memmap2::Mmap> {
 /// A whole-file read-only mapping whose bulk reads drop their pages after
 /// the copy out: every byte the title takes from the disc lands in guest
 /// RAM or in its cache-partition copy, so the mapped pages need not stay
-/// resident (a container host is charged for them; docs/live/dedicated-host.md,
+/// resident (a container host is charged for them; docs/live/live-server/dedicated-host/dedicated-host.md,
 /// "Light host"). Small reads keep their pages.
 pub(crate) struct MappedDisc {
     map: memmap2::Mmap,

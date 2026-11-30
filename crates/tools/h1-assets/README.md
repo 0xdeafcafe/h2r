@@ -19,9 +19,9 @@ Halo 1 assets as Halo 2 tags: bitmaps, models, sounds, skies and text, read from
 
 ## Docs
 
-- [halo1/README.md](../../../docs/halo1/README.md)
-- [halo1/bitmaps.md](../../../docs/halo1/bitmaps.md)
-- [halo1/models.md](../../../docs/halo1/models.md)
-- [halo1/sounds.md](../../../docs/halo1/sounds.md)
-- [halo1/sky.md](../../../docs/halo1/sky.md)
-- [halo1/text.md](../../../docs/halo1/text.md)
+- [halo1/README.md](../../../docs/tools/h1/README.md)
+- [halo1/bitmaps.md](../../../docs/tools/h1/assets/bitmaps.md)
+- [halo1/models.md](../../../docs/tools/h1/objects/models.md)
+- [halo1/sounds.md](../../../docs/tools/h1/assets/sounds.md)
+- [halo1/sky.md](../../../docs/tools/h1/assets/sky.md)
+- [halo1/text.md](../../../docs/tools/h1/campaign/text.md)

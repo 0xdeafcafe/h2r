@@ -1,5 +1,5 @@
 //! E3 sun tiles' casters from a sealed scene
-//! (docs/graphics/e3-lighting.md, "Sun shadows from objects").
+//! (docs/rewrites/native-render/lighting/e3-lighting.md, "Sun shadows from objects").
 //!
 //! Each object shadow the guest drew in a view (`FrameScene::object_shadows`,
 //! the calls to `0x00032350`) is a candidate. A candidate becomes a

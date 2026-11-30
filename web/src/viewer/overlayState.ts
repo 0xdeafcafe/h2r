@@ -1,4 +1,4 @@
-// The map uplink's load and progress states. See docs/live/viewer-overlay.md, "The overlay".
+// The map uplink's load and progress states. See docs/live/web/viewer-overlay.md, "The overlay".
 export type OverlayState = "boot" | "loading" | "decoding" | "reveal" | "ready" | "none" | "error" | "unsupported";
 
 export interface OverlayFacts {

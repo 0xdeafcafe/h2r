@@ -1,5 +1,5 @@
 //! Firefight on the rules runtime: the wave director's VM, built from a
-//! definition, and the host that runs it (docs/game/rules-engine-modes.md,
+//! definition, and the host that runs it (docs/formats/rules/rules-engine-modes.md,
 //! "Firefight: waves of AI").
 //!
 //! The director is a rules script (`content/modes/rules/firefight.rules`)
@@ -350,7 +350,7 @@ pub struct GameState {
     pub pods: PodsSeen,
 }
 
-/// The drop pods as the kit has them (docs/game/firefight.md, "Drop
+/// The drop pods as the kit has them (docs/formats/firefight/firefight.md, "Drop
 /// pods"). A map without pods reads as the default: none free, no fall.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PodsSeen {
@@ -367,7 +367,7 @@ pub struct PodsSeen {
     pub flood_classes: BTreeSet<String>,
 }
 
-/// The drop ships as the kit has them (docs/game/firefight.md, "The drop
+/// The drop ships as the kit has them (docs/formats/firefight/firefight.md, "The drop
 /// ship"). A map without a ship reads as the default: none ready, no path.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ShipSeen {

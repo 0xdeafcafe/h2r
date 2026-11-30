@@ -1,4 +1,4 @@
-// Review and report gallery screenshots by content hash (docs/live/live-api.md).
+// Review and report gallery screenshots by content hash (docs/live/live-server/api/live-api.md).
 import { requireOk } from "../api/http";
 import { isMapId } from "../lib/maps";
 import type { LocalAccount } from "../state/account";

@@ -1,5 +1,5 @@
 //! Added and removed placements as one `world.placement.edit` per block
-//! (docs/editor/realtime-edits.md, "Placements"). The game's block is the
+//! (docs/apps/studio/realtime-edits.md, "Placements"). The game's block is the
 //! baseline's (`sync::Baseline::transaction`): a block whose layout revision
 //! differs from it goes to the game as one transaction, and the receipt
 //! advances the baseline to the document's layout, so add, remove, undo and

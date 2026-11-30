@@ -1,5 +1,5 @@
 //! The three object leaves the alive test `1794e0` used to call
-//! (docs/engine/effects-parts.md, "The per-effect bodies"), over the
+//! (docs/rewrites/sim-effects/effects-parts.md, "The per-effect bodies"), over the
 //! objects store: `badc0` with every kind allowed, the root ancestor
 //! `baf80` and the function-values test `1794a0` (with its owner test
 //! `b9ce0`). The walk's host answers them from the store; no guest call is

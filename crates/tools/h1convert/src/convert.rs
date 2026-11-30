@@ -1,6 +1,6 @@
 //! A whole conversion: one Halo 1 multiplayer map onto a Halo 2 base map,
 //! as the bytes of `h1_<map>.map` and its package manifest
-//! (docs/halo1/multiplayer.md, "Converting a map").
+//! (docs/tools/h1/multiplayer/multiplayer.md, "Converting a map").
 //!
 //! [`prepare`] does everything that needs no MOPP code and reports it;
 //! [`Prepared::build`] writes the map from it with given MOPP bytes;
@@ -35,7 +35,7 @@ pub const COLLECTION_ENTRY: usize = 0x10;
 pub enum Sandbox {
     /// Halo 1's weapons, vehicles and equipment (phase 4; not built).
     Halo1,
-    /// Halo 2's nearest equivalents (docs/halo1/multiplayer.md).
+    /// Halo 2's nearest equivalents (docs/tools/h1/multiplayer/multiplayer.md).
     Halo2,
 }
 
@@ -680,7 +680,7 @@ impl Prepared {
     /// Adds the vehicle collections the placements name but the base lacks
     /// ([`Applied::collections`]): a `0xc` root whose block at `+0` holds one
     /// `0x10` entry (weight `+0`, vehicle reference `+4`, variant string ID
-    /// `+0xc`; docs/formats/objects.md), and the base's own collection
+    /// `+0xc`; docs/formats/tags/objects.md), and the base's own collection
     /// root's `+0x8` word (each retail `vehc` and `itmc` has one). Each
     /// takes the slot and datum of a tag the converted map no longer uses
     /// ([`crate::slots`]), which the scenario already names.

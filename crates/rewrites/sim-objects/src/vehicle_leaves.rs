@@ -1,5 +1,5 @@
 //! The vehicle update's callees `efb60`, `f6bd0`, `b77d0` and `ef870`, as
-//! typed Rust over the body's working copy (docs/engine/object-update-bodies-units.md,
+//! typed Rust over the body's working copy (docs/rewrites/sim-objects/object-update-bodies-units.md,
 //! "Slice 10 body"; the update itself is [`crate::vehicle::update`]). Each is
 //! read at its address with `h2 disasm` and compared with the lifted original
 //! by `sim_bridge::sim_vehicle::body_tests`.

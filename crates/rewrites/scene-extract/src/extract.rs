@@ -1,4 +1,4 @@
-//! Guest memory to a view (docs/graphics/framescene.md, section 4.3):
+//! Guest memory to a view (docs/rewrites/frame-scene/frame-scene.md, section 4.3):
 //! slice 1 extracts the camera, the visible clusters and the world state
 //! at a view's base layer 3, and the objects at the object walk, from the
 //! same reads the stages made there before; slice 3 the items of the

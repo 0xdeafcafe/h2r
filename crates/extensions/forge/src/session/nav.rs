@@ -1,4 +1,4 @@
-//! **Generate nav** in a session (docs/game/forge-nav.md).
+//! **Generate nav** in a session (docs/tools/forge-nav/forge-nav.md).
 //!
 //! The bots' nav mesh is made from the structure BSP; a Forge map's solid
 //! objects are not in it. **Generate nav** asks the game's

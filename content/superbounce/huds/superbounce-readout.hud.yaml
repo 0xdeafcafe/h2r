@@ -1,4 +1,4 @@
-# The superbounce readout (docs/game/hud-kit.md, "The superbounce readout"):
+# The superbounce readout (docs/tools/hud-kit/hud-kit.md, "The superbounce readout"):
 # the fall bar, the charge segments round the motion tracker, the rows of
 # text beside them, the navpoints and the approach guide's world marks.
 # Elements in draw order. Rows are at x 101 from the frame's bottom-left

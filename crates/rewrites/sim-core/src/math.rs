@@ -12,7 +12,7 @@ pub struct Quat(pub [u32; 4]);
 #[repr(C)]
 pub struct Vec3(pub [u32; 3]);
 
-/// The guest's `real_matrix4x3`, 0x34 bytes (docs/graphics/native-renderer.md):
+/// The guest's `real_matrix4x3`, 0x34 bytes (docs/rewrites/native-render/native-renderer.md):
 /// scale `+0`, forward `+4`, left `+0x10`, up `+0x1c`, position `+0x28`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(C)]

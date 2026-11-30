@@ -8,7 +8,7 @@
 //! one compression record, packed tangent frames, and one or two node
 //! indices (through a per-section node map) with u8 weights.
 //!
-//! Field layouts and their evidence are in `docs/halo1/models.md`.
+//! Field layouts and their evidence are in `docs/tools/h1/objects/models.md`.
 
 use map::TagId;
 use map::build::{Block, RawId, RawRef};
@@ -38,7 +38,7 @@ pub const PART_TRIANGLE_LIST: u16 = 0x8;
 pub const PART_KIND_OPAQUE: u16 = 2;
 pub const PART_KIND_TRANSPARENT: u16 = 4;
 
-/// Vertex buffer types (docs/formats/map-format.md, "Vertex-buffer types").
+/// Vertex buffer types (docs/formats/map/map-format.md, "Vertex-buffer types").
 const VB_ONE_NODE: u8 = 0x04;
 const VB_TWO_NODES: u8 = 0x06;
 const VB_TEXCOORD16: u8 = 0x19;
@@ -63,7 +63,7 @@ pub struct ModelOptions {
 
 /// The marker names Halo 2's engine looks up by string IDs written in its
 /// code, each through the marker lookup `0x000b8d30` (E, every use of the
-/// string ID in the XBE; `docs/halo1/models.md`, "Marker names"):
+/// string ID in the XBE; `docs/tools/h1/objects/models.md`, "Marker names"):
 /// `left_hand` is where a thrown grenade leaves the hand (`0x000e7730`);
 /// the others' call sites are listed there.
 pub const ENGINE_MARKERS: &[&str] = &[
@@ -560,7 +560,7 @@ fn build_section(
         }
         parts.extend(part);
         // A strip part keeps an empty placeholder subpart, as retail's do
-        // (docs/formats/map-format.md, `MODEL_SECTION`).
+        // (docs/formats/map/map-format.md, `MODEL_SECTION`).
         let mut sub = vec![0u8; SUBPART_LEN];
         if !strips {
             put16(&mut sub, 0, first_index as u16);

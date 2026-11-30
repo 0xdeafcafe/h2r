@@ -1,5 +1,5 @@
 //! The second object of a Live game's upload: the host's film file
-//! (`H2FILM4!`, docs/game/input-film.md "Layout"), beside the stats stream
+//! (`H2FILM4!`, docs/live/film/input-film.md "Layout"), beside the stats stream
 //! the rest of this module ingests. Live stores it as the bytes it was sent.
 //! It reads the 64-byte header, inflates the seed once to tie the file to
 //! its game, and walks the block lengths and the trailer. No tick chunk,

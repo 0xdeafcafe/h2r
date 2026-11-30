@@ -1,5 +1,5 @@
 //! The action builder's body in Rust, in the phantom executor only
-//! (docs/perf/sim-phantom-build.md, "The builder body in Rust"), always
+//! (docs/live/sim-bench/sim-phantom-build.md, "The builder body in Rust"), always
 //! on.
 //!
 //! Every seat of `engine::sim_seats::phantom_body` goes into the

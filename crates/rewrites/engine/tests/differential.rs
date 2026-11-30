@@ -53,7 +53,7 @@ use ir::interp::{self, Cpu, Exit, FlatMemory};
 
 mod common;
 use common::{IMAGE_SHA256, sha256, xbe_path};
-/// Seeds used for the recorded runs (see `docs/engine/README.md`).
+/// Seeds used for the recorded runs (see `docs/rewrites/engine/README.md`).
 const DEFAULT_SEEDS: &[u64] = &[1, 7, 99, 2026, 31337];
 const RAM: usize = 64 << 20;
 const HARNESS_EXIT: u32 = 0xFFFF_FFFC;

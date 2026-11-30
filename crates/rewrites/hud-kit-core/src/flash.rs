@@ -1,4 +1,4 @@
-//! A `hudg` flash record and its curve (docs/game/hud-kit.md, "Colours"):
+//! A `hudg` flash record and its curve (docs/tools/hud-kit/hud-kit.md, "Colours"):
 //! Halo 1's interpolation (`0x000e04b0`), which Halo 2's help text is
 //! drawn with on converted maps (`game::h1_hud_text::flash`). That Halo
 //! 2's own curve is the same is S.

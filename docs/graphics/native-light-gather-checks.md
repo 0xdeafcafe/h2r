@@ -4,7 +4,7 @@ Status: Partly built. The checks of L1 to L8 exist; those of L9 and the live par
 Code: `crates/rewrites/engine/tests/light_gather.rs`, `light_gather_differential.rs`, `crates/rewrites/render-bridge/tests/native_lights.rs`.
 Switch: `impl.render.native` (on), listed in [switches.md](../runtime/switches.md).
 
-This page is the check list for the slices of [native-light-gather.md](native-light-gather.md): the counters that report each body, and per slice the tests, the live check and the refusal. Every slice's gate starts with the hash gate: `sim.hashes` equal row by row on two launches, `impl.render.native=off` against the default (framescene.md 9.3). "Differential" means the lifted original on the IR interpreter from seeded states, compared as `crates/rewrites/engine/tests/sim_objects_differential.rs` compares: the callout transcript (target, return site, registers, all memory outside the dead stack) and the final state.
+This page is the check list for the slices of [native-light-gather.md](../rewrites/native-render/lighting/native-light-gather.md): the counters that report each body, and per slice the tests, the live check and the refusal. Every slice's gate starts with the hash gate: `sim.hashes` equal row by row on two launches, `impl.render.native=off` against the default (framescene.md 9.3). "Differential" means the lifted original on the IR interpreter from seeded states, compared as `crates/rewrites/engine/tests/sim_objects_differential.rs` compares: the callout transcript (target, return site, registers, all memory outside the dead stack) and the final state.
 
 | Slice | Differential | Unit tests in |
 |---|---|---|
@@ -37,7 +37,7 @@ Counters follow the scene lists' scheme (`timeline::native::SceneList`). Each st
 
 L8 counts one `native_scene_lists_typed_light_passes_native` per committed dynamic sequence and `native_scene_lists_typed_first_person_native` per committed final first-person slot; the `_fallback` and reason columns count refused typed offers. On the layer route, `native_scene_lists_light_additional_casters_native` counts an empty additional-caster loop and its `_fallback` a loop left to the guest.
 
-`render.scene` reports the filter and layer draws ([agent-api.md](../runtime/agent-api.md)).
+`render.scene` reports the filter and layer draws ([agent-api.md](../extensions/agent/agent-api.md)).
 
 ## L1: the model and the built leaves
 
@@ -96,4 +96,4 @@ L8 counts one `native_scene_lists_typed_light_passes_native` per committed dynam
 
 ## Related
 
-[native-light-gather.md](native-light-gather.md), [retire-d3d.md](retire-d3d.md), [native-lights.md](native-lights.md), [native-shadow-layers.md](native-shadow-layers.md).
+[native-light-gather.md](../rewrites/native-render/lighting/native-light-gather.md), [retire-d3d.md](retire-d3d.md), [native-lights.md](../rewrites/native-render/lighting/native-lights.md), [native-shadow-layers.md](../rewrites/native-render/lighting/native-shadow-layers.md).

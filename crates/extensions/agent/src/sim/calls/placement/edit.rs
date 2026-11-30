@@ -1,5 +1,5 @@
 //! `world.placement.edit`: one transaction on one scenario placement block
-//! (docs/editor/realtime-edits.md, "Placements").
+//! (docs/apps/studio/realtime-edits.md, "Placements").
 //!
 //! The editor computes the transaction from its document diff, so an add, a
 //! remove and their undos are the same call. At the tick boundary, in this
@@ -34,7 +34,7 @@
 //!   record it refuses is still written, and its index is reported with
 //!   `created: false` and the reason.
 //! - **Peers.** A count change is refused with other machines in the game
-//!   (docs/editor/scenario-editor.md section 6: network object creation sends
+//!   (docs/tools/scenario-edit/scenario-editor.md section 6: network object creation sends
 //!   the placement index, which a client checks against its own count).
 
 use std::collections::{BTreeMap, BTreeSet};

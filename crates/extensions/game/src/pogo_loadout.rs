@@ -1,5 +1,5 @@
 //! The Pogo Stick as Superbounce's secondary weapon
-//! (docs/game/pogo-stick.md, "The loadout").
+//! (docs/live/superbounce/pogo-stick.md, "The loadout").
 //!
 //! The spawn's weapon pass (`0x19ef40`) maps the variant's primary and
 //! secondary weapon bytes to tags through one routine

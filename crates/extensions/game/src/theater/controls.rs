@@ -210,7 +210,7 @@ impl LibraryLaunch {
 
 /// `theater.watch`: check the film, queue its options as the next game and
 /// arm it once the game's calls have queued them
-/// (docs/game/theater-design.md, "Starting a film in the running game").
+/// (docs/live/theater-state/theater-design.md, "Starting a film in the running game").
 fn watch_film(
     film: &Arc<Session>,
     launch: &LibraryLaunch,

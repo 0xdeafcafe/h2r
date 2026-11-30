@@ -788,3 +788,70 @@ fn a_brief_can_be_scoped_to_an_island() {
     m.funcs.insert(0x8000, func(0x8000, "", Side::Lifted));
     assert!(brief::island_scope(&m, "0x8000").is_err());
 }
+
+// ---------------------------------------------------------------------------
+// the coverage ledger: `ran` and `unused`
+// ---------------------------------------------------------------------------
+
+use super::ran;
+use boot::coverage_ledger::{Ledger, Session};
+
+/// A ledger of `sessions` sessions that all counted `cover`; the first one
+/// entered `entered`.
+fn ledger(cover: (u32, u32), sessions: u64, entered: &[(u32, u64)]) -> Ledger {
+    let mut l = Ledger::default();
+    for i in 0..sessions {
+        let mut s = Session::new(i + 1, vec![cover]);
+        l.merge(&mut s, i + 1, if i == 0 { entered } else { &[] });
+    }
+    l
+}
+
+#[test]
+fn grade_gains_a_ran_column_only_with_a_ledger() {
+    let m = graded();
+    let plain = grade::grade(&m, 10);
+    assert!(plain.json["functions"][0].get("ran").is_none());
+    assert!(!plain.text.contains(" ran "));
+    // Sessions counted everything below the render library's address; the
+    // tick's library function was entered 7 times.
+    let l = ledger((0, L_RENDER), 3, &[(L_TICK, 7)]);
+    let r = grade::grade_with(&m, 10, Some(&l));
+    assert!(r.text.contains(" ran "), "{}", r.text);
+    let ran_of = |a: u32| r.json["functions"].as_array().unwrap().iter().find(|f| f["addr"] == a).unwrap()["ran"].clone();
+    assert_eq!(ran_of(L_TICK), 7);
+    assert_eq!(ran_of(L_DEAD), "never");
+    assert!(ran_of(L_RENDER).is_null(), "no session counted it");
+}
+
+#[test]
+fn islands_count_entries_into_the_whole_region() {
+    let m = island_model();
+    assert!(!islands::islands(&m, 10).text.contains("| ran |"));
+    let l = ledger((0, 0x100000), 2, &[(P, 4), (Q, 1)]);
+    let r = islands::islands_with(&m, 10, Some(&l));
+    assert!(r.text.contains("| ran |"));
+    assert_eq!(r.json["islands"][0]["ran"], 5);
+    let l = ledger((0, 0x100000), 2, &[]);
+    assert_eq!(islands::islands_with(&m, 10, Some(&l)).json["islands"][0]["ran"], "never");
+    let l = ledger((0x90000, 0x91000), 2, &[]);
+    assert!(islands::islands_with(&m, 10, Some(&l)).json["islands"][0]["ran"].is_null());
+}
+
+#[test]
+fn unused_lists_lifted_functions_never_entered_over_enough_sessions_by_region() {
+    let mut m = model();
+    // A lifted function close to C joins C's region.
+    m.funcs.insert(0x4100, func(0x4100, "near_c", Side::Lifted));
+    // Three sessions counted 0..0x10000 (the tick is outside); A ran.
+    let l = ledger((0, 0x10000), 3, &[(A, 9)]);
+    let regions = ran::unused_regions(&m, &l, 3);
+    let shape: Vec<(u32, usize, u32, u64)> = regions.iter().map(|u| (u.start, u.functions.len(), u.bytes, u.sessions)).collect();
+    assert_eq!(shape, [(C, 2, 0x40, 3), (D, 1, 0x20, 3)], "A ran, B is Rust, the tick was not counted");
+    assert!(ran::unused_regions(&m, &l, 4).is_empty(), "only three sessions counted them");
+    assert_eq!(ran::unused_regions(&m, &l, 0).len(), 2, "zero means one");
+    let report = ran::unused(&m, std::path::Path::new("/x/l.json"), &l, 3, 10);
+    assert_eq!(report.json["functions"], 3);
+    assert_eq!(report.json["regions"][0]["functions"], serde_json::json!([C, 0x4100]));
+    assert!(report.text.contains("3 lifted functions"), "{}", report.text);
+}

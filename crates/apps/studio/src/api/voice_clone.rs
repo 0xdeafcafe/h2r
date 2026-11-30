@@ -4,8 +4,8 @@
 //! batch (`voice.say_batch`, `voice.batch.status`, `voice.batch.run`,
 //! `voice.batch.save`), over
 //! `app::voices` and `app::announcer`, so the Voices window and the API
-//! are one path. docs/editor/agent-api.md, "Voices";
-//! docs/editor/voice-cloning.md.
+//! are one path. docs/apps/studio/agent-api/agent-api.md, "Voices";
+//! docs/apps/studio/voice-cloning.md.
 
 use std::path::PathBuf;
 

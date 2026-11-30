@@ -1,6 +1,6 @@
 //! The relay path: co-op datagrams through the Live server.
 //!
-//! `GET /v1/sessions/{id}/relay` is a WebSocket (docs/live/live-api.md, "Co-op
+//! `GET /v1/sessions/{id}/relay` is a WebSocket (docs/live/live-server/api/live-api.md, "Co-op
 //! relay"). Its upgrade request authenticates with a `sessions.relay`
 //! bearer token; every binary message after that is one datagram,
 //! handed to the session's other member. The server never looks inside one.

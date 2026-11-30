@@ -1,4 +1,4 @@
-//! Screen docs and retail edit files (docs/game/ui-in-maps.md).
+//! Screen docs and retail edit files (docs/extensions/game/ui-in-maps.md).
 
 use std::collections::BTreeMap;
 use std::io::{Cursor, Read, Seek};
@@ -80,7 +80,7 @@ fn apply_plan(cx: &mut Cx<'_>, plan: Plan) -> Result<(), Failure> {
     };
     // A streamed set is laid out over the file it was decomposed from and
     // pinned again with its prefix left there; the snapshot is that file,
-    // as an overlay over the base (docs/runtime/storage.md).
+    // as an overlay over the base (docs/runtime/vfs/storage.md).
     let (file, _) = crate::onto::lay_over(cx.set, base, cx.state.snapshot_over.as_ref())
         .map_err(|e| format!("laying out UI templates: {e}"))?;
     let mut source = base;

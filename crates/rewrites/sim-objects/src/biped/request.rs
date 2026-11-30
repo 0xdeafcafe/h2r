@@ -1,4 +1,4 @@
-//! The unit action request `e6900` (docs/engine/sim-world-design.md, slice
+//! The unit action request `e6900` (docs/rewrites/sim-world/sim-world-design.md, slice
 //! K3), over the action descriptors the action update reads too
 //! ([`super::actions::DESCRIPTORS`]): the object woken, the request's
 //! handler (word `+0` of the descriptor the request's kind names) run on

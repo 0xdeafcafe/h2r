@@ -1,4 +1,4 @@
-//! Match files, bot tuning files and batch files (docs/runtime/sim.md §5,
+//! Match files, bot tuning files and batch files (docs/live/sim-bench/sim.md §5,
 //! §7). TOML, or JSON when the file name ends in `.json`. Every file is
 //! read whole and checked before anything runs: [`load_match`] and
 //! [`load_batch`] answer a list of problems, not the first one.
@@ -178,7 +178,7 @@ impl Skill {
     }
 }
 
-/// What a bot is tuned by (docs/runtime/sim.md, "Bot parameters from a
+/// What a bot is tuned by (docs/live/sim-bench/sim.md, "Bot parameters from a
 /// file"). Every field is optional: one left out keeps the built-in value
 /// for the bot's skill.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -309,7 +309,7 @@ macro_rules! bounce_params {
     (@whole f32) => { false };
     ($( $(#[$m:meta])* $name:ident : $ty:ident = $default:expr, $lo:expr, $hi:expr ;)*) => {
         /// The bounce route's numbers (`bots::tuning::BounceTuning`;
-        /// docs/game/bots.md, "Tuning the bounce"), each optional: one left
+        /// docs/live/bots/bots.md, "Tuning the bounce"), each optional: one left
         /// out keeps the built-in value. `[bounce]` in a tuning file.
         #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
         #[serde(deny_unknown_fields)]
@@ -731,7 +731,7 @@ impl BotThreads {
     }
 }
 
-/// A match file (docs/runtime/sim.md, "Match file").
+/// A match file (docs/live/sim-bench/sim.md, "Match file").
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MatchConfig {
@@ -778,7 +778,7 @@ pub struct MatchConfig {
     pub detail: Option<String>,
     /// Bot think workers for this process (`H2_BOT_THREADS`'s values): a
     /// count, `"auto"` or `"off"`. Unset: `h2 sim run` picks
-    /// (docs/runtime/sim.md, "Bot thinking across cores"). The
+    /// (docs/live/sim-bench/sim.md, "Bot thinking across cores"). The
     /// environment variable wins.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bot_threads: Option<BotThreads>,
@@ -791,29 +791,29 @@ pub struct MatchConfig {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub settings: BTreeMap<String, i32>,
     /// The rules script the match plays, as a lobby choosing that game
-    /// type would (docs/runtime/sim.md, "Rules scripts"). `script =
+    /// type would (docs/live/sim-bench/sim.md, "Rules scripts"). `script =
     /// "superbounce"` is the bounce practice.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rules: Option<RulesConfig>,
     /// The bounce drill: with `[rules] script = "superbounce"`, the bots try one site
     /// only, each try from a start near it with the word already at -3
-    /// (docs/runtime/sim.md, "The bounce drill").
+    /// (docs/live/sim-bench/sim.md, "The bounce drill").
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drill: Option<DrillConfig>,
     /// Bounce site training: this run is one shard of a batch
-    /// (docs/runtime/sim.md, "Training the bounce sites").
+    /// (docs/live/sim-bench/sim.md, "Training the bounce sites").
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub train: Option<crate::train::TrainConfig>,
     /// Seam drops: every seat dropped onto candidate collision edges with
-    /// the pair word held at -3 (docs/runtime/sim.md, "Seam drops").
+    /// the pair word held at -3 (docs/live/sim-bench/sim.md, "Seam drops").
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drops: Option<crate::drops::DropsConfig>,
     /// The forked bounce search: trials on each seam from a saved machine
-    /// (docs/runtime/bounce-search.md).
+    /// (docs/live/bots/training/bounce-search-fork.md).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bounces: Option<crate::bounces::BouncesConfig>,
     /// With `game_type = "firefight"`: the wave set, difficulty, teams,
-    /// lives and skulls (docs/runtime/sim.md, "Firefight").
+    /// lives and skulls (docs/live/sim-bench/sim.md, "Firefight").
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub firefight: Option<crate::firefight::FirefightConfig>,
     #[serde(default, rename = "bot")]
@@ -1052,7 +1052,7 @@ pub fn resolve(
         problems.push("map: empty".to_string());
     }
     // Firefight is a Slayer game with team play on and no time limit
-    // unless the file sets one (docs/runtime/sim.md, "Firefight").
+    // unless the file sets one (docs/live/sim-bench/sim.md, "Firefight").
     let is_firefight = crate::firefight::is_game_type(&config.game_type);
     if let Some(r) = &config.rules {
         if r.script.trim().is_empty() {
@@ -1349,7 +1349,7 @@ impl Mode {
     }
 }
 
-/// A batch file (docs/runtime/sim.md §7).
+/// A batch file (docs/live/sim-bench/sim.md §7).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BatchConfig {

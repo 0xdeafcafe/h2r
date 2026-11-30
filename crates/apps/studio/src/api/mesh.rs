@@ -1,6 +1,6 @@
 //! Read and edit the active render section's selected texture
 //! coordinates, unwrap them, and retopologise the mesh
-//! (docs/editor/modeling.md, "Retopology, unwrap and LODs").
+//! (docs/tools/mesh-edit/modeling.md, "Retopology, unwrap and LODs").
 use super::*;
 
 pub(super) const GET: MethodDef = def(

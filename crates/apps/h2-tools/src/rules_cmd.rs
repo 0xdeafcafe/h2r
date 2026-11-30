@@ -1,5 +1,5 @@
 //! `h2 rules check|build|run|sim|settings|caps|builtin|lsp|editors`: the rules language's tooling
-//! (docs/game/rules-engine.md, "Security and usability"). Every command is pure over its
+//! (docs/formats/rules/rules-engine.md, "Security and usability"). Every command is pure over its
 //! inputs: no game, no disc. The `*_text` functions build what a command
 //! prints, so tests read it without a process.
 

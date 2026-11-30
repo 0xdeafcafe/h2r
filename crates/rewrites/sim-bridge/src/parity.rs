@@ -1,4 +1,4 @@
-//! The sim parity capture (docs/engine/sim-rewrite.md, "Verification
+//! The sim parity capture (docs/rewrites/sim-rewrite.md, "Verification
 //! ladder", rung 2b): the machine's RAM at the entry and exit of the next
 //! N Rust ticks, written as an [`engine::parity_trace`] for
 //! `tests/sim_parity.rs` (engine) to run the lifted tick against.
@@ -195,7 +195,7 @@ pub fn entry(cx: &Cx, sound: &crate::sim_sound::entries::Shared) {
             c.first_tick = Some(tick);
         }
         let rec = c.recorder.as_mut().expect("the recorder");
-        rec.entry(ram, &mappings(g), tick, regs, &sound_section(sound)).map_err(|e| e.to_string())?;
+        rec.entry(ram, &mappings(g), tick, crate::sim_sound::frame_clock::offset(), regs, &sound_section(sound)).map_err(|e| e.to_string())?;
         Ok(false)
     });
 }

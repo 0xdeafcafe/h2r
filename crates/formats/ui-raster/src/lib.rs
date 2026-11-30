@@ -1,5 +1,5 @@
 //! The software canvas of the UI preview: fills, alpha blending, bitmap
-//! images, text runs and PNG output (docs/game/ui-screens.md),
+//! images, text runs and PNG output (docs/extensions/game/ui-screens.md),
 //! and [`backdrop`], the blur under a dialog. What to draw is the game's
 //! `ui_kit::preview`; this crate only puts pixels down.
 
@@ -172,7 +172,7 @@ impl Canvas {
             self.line(fonts, &font, index, line, x, top + n as i32 * line_h, rgb, alpha);
         }
     }
-    /// `text` as the game draws a text widget in `r` (docs/formats/ui.md
+    /// `text` as the game draws a text widget in `r` (docs/formats/tags/ui.md
     /// "Text layout"): broken into lines at the rectangle's width
     /// ([`Typeface::wrap`]), each justified in it, and only the lines whose
     /// baseline is above its bottom ([`Typeface::lines_drawn`]).

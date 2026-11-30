@@ -1,5 +1,5 @@
 //! `h2 port plumb`: the static rewrite tool of hybrid porting
-//! (docs/engine/translated-tier.md, "The rewrite tool"). It turns a draft
+//! (docs/apps/cli/translated-tier.md, "The rewrite tool"). It turns a draft
 //! port's plumbing (calls across the cut, guest calls, raw field access) into
 //! the one form each kind has, and writes the registration rows lifted code
 //! needs to enter the port. A site it cannot rewrite is reported by file and
@@ -260,7 +260,7 @@ pub fn run(args: Vec<String>) -> Result<()> {
     let Some(id) = scope.cluster else { bail!("{spec} is not a stored cluster (h2 graph clusters)") };
 
     let clusters_toml = ports.join("clusters.toml");
-    let specs = parse_clusters(&std::fs::read_to_string(&clusters_toml).with_context(|| format!("{} (see h2 port plumb in docs/engine/translated-tier.md)", clusters_toml.display()))?)?;
+    let specs = parse_clusters(&std::fs::read_to_string(&clusters_toml).with_context(|| format!("{} (see h2 port plumb in docs/apps/cli/translated-tier.md)", clusters_toml.display()))?)?;
     let me = specs.iter().find(|s| s.id == id).with_context(|| format!("cluster c{id} is not in {}", clusters_toml.display()))?;
     let names = match std::fs::read_to_string(ports.join("names.toml")) {
         Ok(t) => parse_names(&t)?,

@@ -1,5 +1,5 @@
 //! The object function values a model's shaders animate their constants
-//! by (docs/graphics/native-objects.md, "Object function inputs").
+//! by (docs/rewrites/native-render/objects/native-objects.md, "Object function inputs").
 //!
 //! A shader property with a non-zero input reads the object's function
 //! value: `0x0001b230` calls the current lighting's callback (`+4`, with

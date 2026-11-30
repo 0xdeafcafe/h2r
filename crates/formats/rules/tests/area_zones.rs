@@ -1,4 +1,4 @@
-//! A zone with an area on the fake game (docs/game/gametype-markers.md,
+//! A zone with an area on the fake game (docs/formats/game-markers/gametype-markers.md,
 //! "In a script"): `koth.rules` scores a player inside a path hill and
 //! not one in its notch, and a zone with no area is moved by `enter` and
 //! `leave` alone.
@@ -102,7 +102,7 @@ fn hills() -> Scenario {
 }
 
 /// The hill in play shows its boundary, one area at a time: the last
-/// hill's comes off as the hill moves (docs/game/gametype-markers.md,
+/// hill's comes off as the hill moves (docs/formats/game-markers/gametype-markers.md,
 /// "The boundary in play").
 #[test]
 fn koth_shows_the_hill_in_play_and_one_area_at_a_time_as_it_moves() {

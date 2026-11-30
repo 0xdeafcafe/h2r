@@ -1,6 +1,6 @@
 //! The viewport's editing tools, driven by a pointer on any picture of
 //! the level: Studio's viewport and the Game panel's picture of the game
-//! (docs/editor/game-view.md, "Editing in the panel"). Each surface turns
+//! (docs/apps/studio/game-view.md, "Editing in the panel"). Each surface turns
 //! its mouse into a [`Pointer`] (the camera its picture was drawn from
 //! and the ray under the cursor) and a [`Press`], and hands both to
 //! [`ViewportView::tool_input`]: select, place an entry or a ground label

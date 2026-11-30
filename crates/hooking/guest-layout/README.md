@@ -28,5 +28,5 @@ Typed guest layouts: every Halo 2 structure offset and global address, written o
 
 ## Docs
 
-- [guest-layout.md](../../../docs/engine/guest-layout.md)
-- [feature-engine.md](../../../docs/engine/feature-engine.md)
+- [guest-layout.md](../../../docs/hooking/guest-layout/guest-layout.md)
+- [feature-engine.md](../../../docs/hooking/hooks/feature-engine.md)

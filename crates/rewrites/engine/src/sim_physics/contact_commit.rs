@@ -1,5 +1,5 @@
 //! The contact commit `0x00318c10` as a take-over arm (`parity`,
-//! docs/engine/havok-convex.md, "The commit arm"). The model is
+//! docs/rewrites/sim-havok/havok-convex.md, "The commit arm"). The model is
 //! `sim_havok::commit::head`: [`capture`] runs the call on a journal up to
 //! its world listener walk (`0x00318320`), and holds every store it makes
 //! (the constraint's point, property and ID, the island's sizes, the

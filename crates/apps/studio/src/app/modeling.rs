@@ -1,4 +1,4 @@
-//! The Modeling tool on the app (docs/editor/modeling.md): the open map's
+//! The Modeling tool on the app (docs/tools/mesh-edit/modeling.md): the open map's
 //! geometry session, its undo, the writes it hands the save and the live
 //! preview the viewport redraws.
 
@@ -28,7 +28,7 @@ pub struct Modeling {
     pub level_collision: std::collections::BTreeMap<map::TagId, geometry_edit::level_collision::LevelEdit>,
     /// Bumped on every change to [`Self::level_collision`].
     pub level_collision_rev: u64,
-    /// The sculpt brush's settings (docs/editor/modeling.md, "Sculpting").
+    /// The sculpt brush's settings (docs/tools/mesh-edit/modeling.md, "Sculpting").
     pub brush: BrushSettings,
     /// Edit mode's tool panel: each op's parameters, the overlays, and
     /// the last op for the redo panel ([`super::mesh_tool`]).

@@ -1,5 +1,5 @@
 //! `h2 bots test`: Clankers in a Live custom game, end to end, with no one
-//! at the controller (docs/game/bots.md, "Testing"). A Live server in this
+//! at the controller (docs/live/bots/bots.md, "Testing"). A Live server in this
 //! process with a throwaway store, a signed-in test account, one `h2 play`
 //! game with Clankers On at the count asked for (`--set`, so no menu work
 //! for that), the menus pressed through to a hosted custom game and Start
@@ -8,7 +8,7 @@
 //! ([`crate::bots_verdict`]).
 //!
 //! `h2 bots test --clankermatch [--playlist slayer|teams|doubles]` runs
-//! Clankermatch instead (docs/game/bots.md §8 and §13): Clankers off, the
+//! Clankermatch instead (docs/live/bots/bots.md §8 and §13): Clankers off, the
 //! Live menu's Clankermatch row, a clanker playlist, the empty search, the
 //! lobby the phantoms fill, the game, and out again
 //! ([`crate::bots_drive::clankermatch`],
@@ -42,7 +42,7 @@ const USAGE: &str = "usage:
   h2 bots verdict <bots.log>
 
 Clankers in a Live custom game on this Mac, with no one at the controller
-(docs/game/bots.md, \"Testing\"). Starts a Live server in this process on
+(docs/live/bots/bots.md, \"Testing\"). Starts a Live server in this process on
 127.0.0.1:--server-port (8077) with a throwaway store, makes the account
 Tester on it, and opens one `h2 play` window signed in as Tester with
 Clankers On and Count --count (5 by default: phantoms all, peers of this

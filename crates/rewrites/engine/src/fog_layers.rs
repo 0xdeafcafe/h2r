@@ -1,6 +1,6 @@
 //! The second fog's scrolling layers (`0x00027aa0`, called from
 //! `0x00025a10`, which the view setup `0x000132d0` calls at `0x0001344a`;
-//! docs/graphics/native-water-fog.md, "The fog layers").
+//! docs/rewrites/native-render/world/native-water-fog.md, "The fog layers").
 //!
 //! Each view setup advances four drifting images of the fog patch's
 //! bitmap: which image each layer shows, its blend fraction, its colour

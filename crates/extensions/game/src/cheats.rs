@@ -1,4 +1,4 @@
-//! Our cheats, for the debug menu and `h2 agent` (docs/runtime/debug-menu.md).
+//! Our cheats, for the debug menu and `h2 agent` (docs/extensions/debug-menu/debug-menu.md).
 //!
 //! The retail game ships no usable cheat commands, so these are our own
 //! effects, applied after each game tick to the local players' units with
@@ -71,9 +71,9 @@
 //!   to 1 at `0x1391a1`);
 //! * the AI globals at `[0x4f55d0]` (`guest_layout::points::AI_GLOBALS`): `+0`
 //!   the on byte. `ai_update` checks it at `0x1c83d8` before running any
-//!   actor (docs/game/bots.md 2.4, docs/engine/engine-map.md), and the
+//!   actor (docs/live/bots/bots.md 2.4, docs/retail/engine-map.md), and the
 //!   script's `ai` switch stores its boolean there at `0x2a4d31`
-//!   (docs/game/firefight.md, `firefight::guest::switch_ai_on`); `world.ai`
+//!   (docs/formats/firefight/firefight.md, `firefight::guest::switch_ai_on`); `world.ai`
 //!   reads it as `globals.on` (`agent::ai`).
 
 pub mod flight;
@@ -688,7 +688,7 @@ fn lock(c: &Mutex<Cheats>) -> std::sync::MutexGuard<'_, Cheats> {
     c.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Why `cheats` can't be snapshotted now (docs/runtime/snapshots.md): a
+/// Why `cheats` can't be snapshotted now (docs/runtime/snapshot/snapshots.md): a
 /// cheat is on or has something left to undo (units we flagged, a game
 /// speed we set, the HUD flag we hold, a flight). That is host state a
 /// load would not put back. With nothing on and nothing to undo the tick
@@ -705,7 +705,7 @@ impl hooks::Feature for CheatsFeature {
             FEATURE,
             "Our cheats: god mode, ammo, game speed, fly, noclip, HUD, AI (debug menu)",
         )
-        .doc("docs/runtime/debug-menu.md")
+        .doc("docs/extensions/debug-menu/debug-menu.md")
     }
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
         let c = Arc::clone(&self.0);

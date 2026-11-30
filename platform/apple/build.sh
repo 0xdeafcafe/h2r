@@ -1,6 +1,6 @@
 #!/bin/sh
-# Fills platform/<tvos|ios>/build/ for that Xcode project (docs/runtime/tvos.md,
-# docs/runtime/ios.md):
+# Fills platform/<tvos|ios>/build/ for that Xcode project (docs/apps/h2host/tvos.md,
+# docs/apps/h2host/ios.md):
 #
 #   platform/apple/build.sh tvos|ios /abs/path/to/disc/halo2.iso [--no-module]
 #       [--maps demo|all] [--mappack /abs/path/to/mappack.iso]

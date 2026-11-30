@@ -1,5 +1,5 @@
 //! The Codex CLI as an image source: ChatGPT's image generation on the
-//! user's own ChatGPT sign-in, with no API key (docs/editor/agent-api.md,
+//! user's own ChatGPT sign-in, with no API key (docs/apps/studio/agent-api/agent-api.md,
 //! "Generating images").
 //!
 //! A generation is one non-interactive run:

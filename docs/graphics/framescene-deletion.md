@@ -1,6 +1,6 @@
 # FrameScene: order of deletion and open questions
 
-Status: Design. Sections 11 and 13 of [framescene.md](framescene.md): what is deleted in which slice, and what is not yet known.
+Status: Design. Sections 11 and 13 of [framescene.md](../rewrites/frame-scene/frame-scene.md): what is deleted in which slice, and what is not yet known.
 Code: `crates/platform/d3d/src`, `crates/rewrites/native-render/src`, `crates/extensions/game/src/native_*_glue.rs`, `crates/extensions/boot/src/native_*_glue.rs`.
 
 | When | What goes | About (lines) |

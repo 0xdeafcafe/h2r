@@ -1,5 +1,5 @@
 //! The structure's clusters: the portal-graph flood, the object spatial
-//! visit and the leaf-to-cluster table (docs/engine/sim-rewrite-collision.md).
+//! visit and the leaf-to-cluster table (docs/rewrites/sim-collision/sim-rewrite-collision.md).
 
 #[cfg(feature = "runtime-glue")]
 pub mod abi;

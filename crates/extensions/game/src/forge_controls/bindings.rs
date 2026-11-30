@@ -1,5 +1,5 @@
 //! The monitor's controls: one table, [`BINDINGS`], Halo 3's layout
-//! (docs/game/forge-editing.md "Controls"). The pad gate, the keyboard map,
+//! (docs/extensions/forge/forge-editing.md "Controls"). The pad gate, the keyboard map,
 //! the Controls page and the HUD's prompts all read it, so none can
 //! disagree: change a row here and they follow.
 //!

@@ -1,5 +1,5 @@
 //! The main view's visible-light gather in Rust, equal to the list the
-//! guest leaves at `[0x00547f88 + 0x10]` (docs/graphics/native-lights.md,
+//! guest leaves at `[0x00547f88 + 0x10]` (docs/rewrites/native-render/lighting/native-lights.md,
 //! "The visible-light gather"). Nothing here reads a front-end product:
 //! the inputs are the light datums, the light reference partition per
 //! cluster, the tag table and the visibility sets of

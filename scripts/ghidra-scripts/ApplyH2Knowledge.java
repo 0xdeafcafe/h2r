@@ -1,4 +1,4 @@
-// Applies what `h2 ghidra export` wrote (docs/tools/ghidra.md) to the open
+// Applies what `h2 ghidra export` wrote (docs/apps/cli/ghidra.md) to the open
 // program: the functions the repo's analyser finds, names (namespace h2),
 // signatures with custom storage, plate and EOL comments naming the Rust
 // owner, docs and prune state, data labels, data types and bookmarks.

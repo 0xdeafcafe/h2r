@@ -1,4 +1,4 @@
-//! The Windows x86-64 sampler (the Xbox app; docs/runtime/xbox.md, "Where
+//! The Windows x86-64 sampler (the Xbox app; docs/apps/uwp-host/xbox.md, "Where
 //! frame time goes").
 //!
 //! While the target is suspended: `GetThreadContext`, then a copy of its

@@ -1,4 +1,4 @@
-//! Join in progress (docs/live/live-coop.md section 14): a friend joins a
+//! Join in progress (docs/live/coop/live-coop.md section 14): a friend joins a
 //! running co-op campaign without anyone reverting.
 //!
 //! The newcomer has already loaded the host's level. It asks; the host

@@ -1,5 +1,5 @@
 //! A dedicated System Link host job (`h2 lab run --dedicated`,
-//! docs/runtime/lab.md, "Dedicated System Link host"): headless
+//! docs/apps/cli/lab.md, "Dedicated System Link host"): headless
 //! `h2 serve --system-link --host-light` on the lab's image, its XNet bound
 //! to this Mac's LAN IPv4 so a player on another Mac can join (at
 //! `proto::LAB_BASE_PORT`, off the player's own ports), and its agent socket

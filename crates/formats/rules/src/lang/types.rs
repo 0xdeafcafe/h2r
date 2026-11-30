@@ -1,6 +1,6 @@
 //! The front end's types: what the checker gives every expression. They
 //! live in the front end only and are erased before the IR
-//! ([`Type::erase`]). See `docs/game/rules-language-types.md`, "Front-end
+//! ([`Type::erase`]). See `docs/formats/rules/rules-language-types.md`, "Front-end
 //! types".
 
 use crate::ty::Ty;

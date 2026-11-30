@@ -1,5 +1,5 @@
 // Effects a level's scripts play (`asset.extras.spawners` in the map glb,
-// docs/live/live-art.md "Scripted spawns"): where, which effect, and how
+// docs/live/live-server/art/live-art.md "Scripted spawns"): where, which effect, and how
 // often a looping script plays it. A mod's turret salvo every few seconds,
 // say. The 3D view marks each with a burst that repeats at its period
 // (level3d.ts); the effect itself (particles, projectiles) is not drawn.

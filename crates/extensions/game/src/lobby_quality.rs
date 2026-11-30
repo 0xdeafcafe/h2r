@@ -203,7 +203,7 @@ pub(crate) struct ConnectionBars;
 impl hooks::Feature for ConnectionBars {
     fn manifest(&self) -> hooks::Manifest {
         hooks::Manifest::new("connection-bars", "Scoreboard connection bars from measured RTT")
-            .doc("docs/game/bots.md")
+            .doc("docs/live/bots/bots.md")
     }
 
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {

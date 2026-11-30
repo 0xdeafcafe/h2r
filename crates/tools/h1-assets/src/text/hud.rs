@@ -1,5 +1,5 @@
 //! Rebuild Halo 2's legacy HUD message list and translate its controller
-//! substitutions. See docs/halo1/text.md for the two engines' readers.
+//! substitutions. See docs/tools/h1/campaign/text.md for the two engines' readers.
 
 use crate::models::Converted;
 use map::TagId;

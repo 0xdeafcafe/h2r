@@ -1,7 +1,7 @@
 //! Tag-index slots a conversion may reuse.
 //!
 //! A map built from a retail one (`TagSet::from_map`) can't grow its tag
-//! index: uninterpreted bytes follow the entries (docs/formats/map-builder.md,
+//! index: uninterpreted bytes follow the entries (docs/formats/map/map-builder.md,
 //! "Pinned maps"). New tags (a vehicle collection the base lacks, the
 //! converted lightmap bitmap) therefore take the slot of a tag the converted
 //! map no longer uses. Those are the tags only the base's structure BSP and

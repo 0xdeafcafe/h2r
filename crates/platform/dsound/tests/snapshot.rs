@@ -1,5 +1,5 @@
 //! The `dsound`, `audio` and guest RAM sections together
-//! (docs/runtime/snapshots.md, phase 4): a game's DirectSound objects play
+//! (docs/runtime/snapshot/snapshots.md, phase 4): a game's DirectSound objects play
 //! through the registered overrides, are saved with a packet half played,
 //! an event pinned and a stream callback queued, and play on. A second
 //! world loads the save and plays on the same way: the same PCM, packet

@@ -24,13 +24,13 @@
 //! a shorter payload is written in place with its size patched (the tail
 //! stays as dead bytes); a longer one is copied past the end of the
 //! metadata, grown like a block of one-byte elements, and saved with
-//! `MapEditor::append_metadata`. See docs/editor/rich-editors.md, "Data
+//! `MapEditor::append_metadata`. See docs/apps/studio/rich-editors.md, "Data
 //! that changes length".
 //!
 //! Every write, block change, resize, string add, undo and redo reports a
 //! [`Change`] with its class (Field, or Shape where the layout or the
 //! strings change), which the fan-out takes each frame
-//! ([`TagDoc::take_changes`], docs/editor/live-editors.md, "One write,
+//! ([`TagDoc::take_changes`], docs/apps/studio/live-editors.md, "One write,
 //! three deliveries").
 //!
 //! Every step is numbered as it is made ([`TagDoc::next_step`]), and the
@@ -38,7 +38,7 @@
 //! mouth curve, a bitmap's pixels, an animation graph's documents) number
 //! theirs on the same counter. A tag's tab undoes and redoes all of them in
 //! the order they were made, whichever stack holds them
-//! (docs/editor/studio-flow.md, "Shared patterns").
+//! (docs/apps/studio/studio-flow.md, "Shared patterns").
 //!
 //! [`App`]: crate::App
 use std::collections::{BTreeMap, HashMap};
@@ -65,12 +65,12 @@ pub const TOO_SHORT: &str = "shorter than its group's root layout";
 /// Why a block may not grow past the elements it had in the source.
 pub const GROWTH_REFUSAL: &str = "the block is full: it has as many elements as in the source. \
      Growing it appends a copy to the map's metadata, and the engine's headroom for more tag \
-     memory is not established (docs/editor/scenario-editor.md §6): turn on Edit > Allow \
+     memory is not established (docs/tools/scenario-edit/scenario-editor.md §6): turn on Edit > Allow \
      growing full blocks to do it";
 /// Why a data reference may not grow past the length it had in the source.
 pub const DATA_GROWTH_REFUSAL: &str = "the data is longer than it was in the source. Growing it \
      appends a copy to the map's metadata, and the engine's headroom for more tag memory is not \
-     established (docs/editor/scenario-editor.md §6): turn on Edit > Allow growing full blocks \
+     established (docs/tools/scenario-edit/scenario-editor.md §6): turn on Edit > Allow growing full blocks \
      to do it";
 /// Why a data reference in a BSP region does not change length.
 pub const DATA_BSP_REFUSAL: &str =
@@ -218,7 +218,7 @@ impl TagEntry {
 }
 
 /// A block a block operation changed, and whether a running game can be
-/// given the result by an `edit.batch` move (docs/editor/realtime-edits.md,
+/// given the result by an `edit.batch` move (docs/apps/studio/realtime-edits.md,
 /// "The editor"): the tag is a live one, the pair lies in the
 /// loaded metadata, and the operation shifts no element another block may
 /// index (an append, or the removal or copy of the last element).
@@ -1420,7 +1420,7 @@ impl TagDoc {
 
     /// Undo `tag`'s last step, leaving every other tag's edits as they
     /// are: each tag's document has its own undo stack over the map's
-    /// one overlay (docs/editor/studio-redesign.md, "The shell"). Refused
+    /// one overlay (docs/apps/studio/studio-redesign.md, "The shell"). Refused
     /// while a later step of another tag writes the same bytes, or adds a
     /// string after one this step added: that one is undone first.
     /// `Ok(None)` when the tag has nothing to undo.

@@ -497,7 +497,7 @@ fn the_full_case_plans_every_feature_boot_adds_outside_the_registration_function
     assert!(!no_forge.features.iter().any(|f| f.id == "forge"));
 }
 
-/// The headless host draws nothing (docs/live/dedicated-host.md, "Light
+/// The headless host draws nothing (docs/live/live-server/dedicated-host/dedicated-host.md, "Light
 /// host"): its plan has no render frame step, and every entry a guest frame
 /// reaches a view or a present through is replaced by Rust, so no guest
 /// render code runs on it.
@@ -876,13 +876,13 @@ static CLASH_POINT: hooks::points::Point = hooks::points::Point::new(
         ret: None,
         pop: 0,
     },
-    "docs/engine/feature-engine.md",
+    "docs/hooking/hooks/feature-engine.md",
 );
 static CLASH_ALIAS: hooks::points::Point = hooks::points::Point::new(
     "TEST_CLASH_ALIAS",
     0x00ff_e000,
     hooks::points::Sig::Opaque,
-    "docs/engine/feature-engine.md",
+    "docs/hooking/hooks/feature-engine.md",
 );
 
 impl hooks::Feature for Clasher {
@@ -1335,7 +1335,7 @@ fn hooked_at(registry: hooks::Registry, point: &str) -> Vec<&'static str> {
 /// A default play (autorecorded, signed in to Live, in a window) fits the
 /// guest camera to the window and renders on the private random stream:
 /// neither the film nor the Live HLE turns either off. Lockstep keeps the
-/// retail camera and takes the private stream (docs/graphics/high-resolution.md,
+/// retail camera and takes the private stream (docs/rewrites/native-render/post/high-resolution.md,
 /// "Widescreen projection" and "Determinism").
 #[cfg(feature = "gpu")]
 #[test]
@@ -1354,7 +1354,7 @@ fn a_default_play_fits_the_guest_camera_and_renders_on_its_own_stream() {
     assert!(hooked_at(registry_for_profile(&lockstep, profile), "VIEW_PROJECTION_TERMS").is_empty());
     assert!(hooked_at(registry_for_profile(&lockstep, profile), "RENDER_FRAME").contains(&crate::render_rng::ID));
     // The render's arena scratch is its own copy in every rendering
-    // session too (docs/engine/sim-render-split.md, slice 8).
+    // session too (docs/rewrites/sim-bridge/sim-render-split.md, slice 8).
     for case in [&play, &lockstep] {
         assert!(hooked_at(registry_for_profile(case, profile), "RENDER_FRAME").contains(&crate::render_scratch::ID));
     }
@@ -1363,7 +1363,7 @@ fn a_default_play_fits_the_guest_camera_and_renders_on_its_own_stream() {
 
 /// Every rendering session holds the flare state in the render's store,
 /// lockstep and replays included, so its bytes in the arena are the
-/// simulation's alone (docs/engine/sim-render-split.md, slice 6).
+/// simulation's alone (docs/rewrites/sim-bridge/sim-render-split.md, slice 6).
 #[test]
 fn every_rendering_session_keeps_the_flare_state_out_of_the_arena() {
     let profile = super::compiled_render_hooks();
@@ -1387,7 +1387,7 @@ fn a_replay_renders_on_the_stream_its_recording_did() {
     }
 }
 
-/// The lift's replaced list (docs/lifter/lift-pruning.md): the ported
+/// The lift's replaced list (docs/recompiler/emit/lift-pruning.md): the ported
 /// Controls row text replaces its entry in every profile.
 #[test]
 fn the_controls_row_text_is_replaced_in_every_profile() {
@@ -1483,7 +1483,7 @@ fn every_guest_call_list_is_declared_in_a_boot_plan() {
 
 /// A pruned module whose cut root's feature is switched off refuses the
 /// boot, naming the point, the feature and `H2_LIFT_PRUNE=0`
-/// (docs/lifter/lift-pruning.md, "Boot safety").
+/// (docs/recompiler/emit/lift-pruning.md, "Boot safety").
 #[test]
 fn a_pruned_root_whose_feature_is_off_refuses_the_boot_by_name() {
     let entry = guest_layout::points::CONTROLS_ROW_TEXT.base;
@@ -1503,7 +1503,7 @@ fn a_pruned_root_whose_feature_is_off_refuses_the_boot_by_name() {
 }
 
 /// The retail image's lift pruning through the real plan
-/// (docs/lifter/lift-pruning.md, "Measuring the win"): how many entries
+/// (docs/recompiler/emit/lift-pruning.md, "Measuring the win"): how many entries
 /// the profiles replace and what the keep walk leaves out. Prints the
 /// numbers; needs the disc's `default.xbe` in `$H2_XBE`.
 #[test]
@@ -1529,7 +1529,7 @@ fn the_retail_image_leaves_out_most_of_what_rust_replaces() {
 
 /// Writes the plan's replaced entries to `$H2_REPLACED_OUT`, one
 /// `0xENTRY NAME` line each: the list `h2 analyze --prune-report --replaced
-/// FILE [--why ADDR]` reads (docs/lifter/lift-pruning.md, "Reachability").
+/// FILE [--why ADDR]` reads (docs/recompiler/emit/lift-pruning.md, "Reachability").
 /// Needs no disc; entries the analyser does not find report as unknown.
 #[test]
 #[ignore = "writes the file named by $H2_REPLACED_OUT"]
@@ -1586,7 +1586,7 @@ fn the_host_answers_name_their_layer() {
 const MIN_REPLACED: usize = 72;
 const MIN_DROPPED_BYTES: u32 = 50_000;
 
-/// Every full replacement counts (docs/lifter/lift-pruning.md, "The
+/// Every full replacement counts (docs/recompiler/emit/lift-pruning.md, "The
 /// replaced list"): the render and sim pieces' implementations and the tick
 /// driver's Rust phases are replaced in every profile, not only the
 /// Controls row text. Needs no disc: every address a chain or a phase row
@@ -1716,7 +1716,7 @@ fn every_resume_site_belongs_to_one_implementation_at_its_entry() {
 }
 
 /// Every native continuation a profile's hooks resume at lies in a function
-/// the lift keeps (docs/lifter/lift-pruning.md, "Boot safety"): otherwise
+/// the lift keeps (docs/recompiler/emit/lift-pruning.md, "Boot safety"): otherwise
 /// the install refuses with `requires image resume`. Needs `$H2_XBE`.
 #[test]
 #[ignore = "needs the retail default.xbe in $H2_XBE"]
@@ -1747,7 +1747,7 @@ fn every_hook_resume_site_is_in_a_kept_function() {
     assert!(missing.is_empty(), "resume sites in dropped code:\n{}", missing.join("\n"));
 }
 
-/// The census of guest entries Rust implements (docs/lifter/lift-pruning.md,
+/// The census of guest entries Rust implements (docs/recompiler/emit/lift-pruning.md,
 /// "The census"): one row per entry that an `implement` hook or a
 /// `replaces_guest_at` declaration names in any boot profile, with the
 /// state in each profile (window, Theater playback, headless host), whether
@@ -1847,7 +1847,7 @@ fn census_of_rust_entries() {
 /// The sim rig plans what the game that saved its fixture planned: the
 /// inputs boot writes into the snapshot's build key come back as the same
 /// case, and the rig's registry holds the same features as that case's
-/// registry (docs/runtime/sim-rig.md). A game with no Live HLE arms no
+/// registry (docs/apps/boot/sim-rig.md). A game with no Live HLE arms no
 /// co-op over Live, which the lift's `window` profile does.
 #[test]
 fn the_rig_plans_from_the_games_recorded_inputs() {

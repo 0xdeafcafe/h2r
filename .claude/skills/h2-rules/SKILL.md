@@ -10,7 +10,7 @@ to a verified IR blob whose SHA-256 names it. Its `type` line names its
 game type (the list row it is filed in and its start line); a `uses` line
 plays a built-in game's rules under the script's settings. You write it, check it, run it over a scenario
 on a fake game, then ship it as a game variant. The design is
-[docs/game/rules-engine.md](../../../docs/game/rules-engine.md); this
+[docs/formats/rules/rules-engine.md](../../../docs/formats/rules/rules-engine.md); this
 skill is the working loop.
 
 Don't build or run the game to test a script. The scenario is the test:
@@ -78,7 +78,7 @@ quick fixes, rename). A person edits scripts in VS Code or Zed through
 it: `h2 rules editors install` installs the VS Code extension and prints
 the Zed steps, and `h2 rules editors status` says what is installed and
 whether the server starts
-([docs/editor/rules-editors.md](../../../docs/editor/rules-editors.md)).
+([docs/formats/rules/rules-editors.md](../../../docs/formats/rules/rules-editors.md)).
 The extensions live in `editors/`; their tests and packaging run in CI
 (`.github/workflows/editors.yml`), not in a lane.
 
@@ -321,7 +321,7 @@ options for this form. A published `Variant` lists `eligible`, the kinds
 of game its script may play in. A variant name is 1 to 31 characters with no
 leading or trailing space and no `|`; a description is at most 150; an
 account publishes at most 200. Full reference:
-[docs/live/live-api.md](../../../docs/live/live-api.md#rules-scripts).
+[docs/live/live-server/api/live-api.md](../../../docs/live/live-server/api/live-api.md#rules-scripts).
 
 ## Edit it in Studio, reload it into a game
 
@@ -335,7 +335,7 @@ second after typing stops. The extension's **H2: Reload Script in Game** and
 in VS Code or Zed when one has the rules extension (else `$VISUAL`,
 `$EDITOR`, `code`, `zed`, `open -t`); each save there comes back into
 Studio, and into the paired game while Reload on save is ticked. Agents drive the same state over the editor
-socket (`h2 studio`, [docs/editor/agent-api.md](../../../docs/editor/agent-api.md)):
+socket (`h2 studio`, [docs/apps/studio/agent-api/agent-api.md](../../../docs/apps/studio/agent-api/agent-api.md)):
 
 ```sh
 h2 studio rules.open '{"starter":"slayer"}'      # or {"path":...} / {"source":...}
@@ -370,7 +370,7 @@ h2 agent rules.state     # last_reload: mode, hash, tick, reasons
   only. In place leaves the record naming the old script, so the next
   game start runs the old one; save it as a variant to keep it.
 
-Design: [rules-engine.md, "Reloading a running script"](../../../docs/game/rules-engine.md#reloading-a-running-script).
+Design: [rules-engine.md, "Reloading a running script"](../../../docs/formats/rules/rules-engine.md#reloading-a-running-script).
 
 ## Pitfalls
 
@@ -396,7 +396,7 @@ Design: [rules-engine.md, "Reloading a running script"](../../../docs/game/rules
   Slayer's, and a variant file's record must be that
   engine. `carrier`, `list` and `scoring` lines are refused
   (`header.retired`), each naming its replacement
-  ([docs/game/game-types-without-carriers.md](../../../docs/game/game-types-without-carriers.md)). Retail settings (score and time limits, lives, team play) stay in
+  ([docs/formats/rules/game-types-without-carriers.md](../../../docs/formats/rules/game-types-without-carriers.md)). Retail settings (score and time limits, lives, team play) stay in
   the record: read them as `variant.score_limit` and so on rather than
   re-implementing them. `score(p, n)` already adds the team score and
   tests the score limit.
@@ -435,14 +435,14 @@ Design: [rules-engine.md, "Reloading a running script"](../../../docs/game/rules
   (a `bot_*` order to a seat no phantom holds is a refused call), and
   `message`, `message_team` and `message_all`, which it shows to the host's
   own players and sends to clients as a show cue
-  (docs/game/rules-world-api.md, "The show channel"); reads only
+  (docs/formats/rules/rules-world-api.md, "The show channel"); reads only
   `variant.team_play`, `score_limit`, `time_limit`
   and `lives`; and refuses Forge labels and any `grant`. A zone is a
   labelled netgame flag (`game::rules::world::zones`). Calls land at the
   next tick boundary, so a score read back in the same handler is the
   old one; a script that ends on a total counts it in a variable. While
   a mode 2 script scores, the engine's own scoring is answered in place
-  (docs/game/rules-engine.md, "One scorer"). The listed scripted modes
+  (docs/formats/rules/rules-engine.md, "One scorer"). The listed scripted modes
   (Superbounce, Siege, Gun Game, Race, VIP) run on a host; the rest is
   proven by scenario. Name the entries
   your script waits on in a comment at the top, as the built-ins do.
@@ -453,7 +453,7 @@ Design: [rules-engine.md, "Reloading a running script"](../../../docs/game/rules
   `place_squad_in(s, class, n, ship)` and `vehicle_riders` and
   `vehicle_driver` load and read it. All of them run on the fake game and
   a host refuses a script that calls one, by name, until the research in
-  docs/game/rules-world-api.md ("Vehicles and drop ships") names them.
+  docs/formats/rules/rules-world-api.md ("Vehicles and drop ships") names them.
   A vehicle entry on an object that is no vehicle is a refused call.
 - **`message(to, text)`.** `to` is a player, a team or `all`; `h2 rules
   caps` lists the three forms under the one name. The text may hold up

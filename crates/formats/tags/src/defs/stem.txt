@@ -1,6 +1,6 @@
 # stem: shader template. The engine draws from the compiled postprocess (+0x58)
 # only: which passes run per LOD and layer, and how instance parameters bind to
-# each pass's inputs (docs/formats/shader-instances.md "stem"; crates/formats/tags/src/shader.rs).
+# each pass's inputs (docs/formats/tags/shader-instances.md "stem"; crates/formats/tags/src/shader.rs).
 # Ranges are packed u16: first element in the low 9 bits, count in the high 7.
 group stem 0x60 align 4
   0x0 unknown 0xe

@@ -14,7 +14,7 @@
 //! runtime's `qsort` (`0x00321460`, [`crt_qsort`]) with the comparator
 //! `0x002356d8` ([`compare`]), drawn when their depth is inside the
 //! window ([`in_window`]). A dialog's screen first fills the target with
-//! the backdrop colour and blurs it (`0x0023029a`, docs/formats/ui.md,
+//! the backdrop colour and blurs it (`0x0023029a`, docs/formats/tags/ui.md,
 //! "What a screen, pane and widget are").
 //!
 //! The values a frame holds (colours, blends, the blur's steps and tap)
@@ -29,7 +29,7 @@ use frame_scene::{
 };
 
 /// The UI's canvas, guest pixels: its rectangles are a 640 by 480 frame
-/// about the centre (docs/formats/ui.md, "Coordinates").
+/// about the centre (docs/formats/tags/ui.md, "Coordinates").
 pub const CANVAS: [u32; 2] = [640, 480];
 
 /// How a text block sits in its rectangle.
@@ -369,7 +369,7 @@ pub const BUTTON_GLYPHS: std::ops::RangeInclusive<u16> = 0xe100..=0xe131;
 /// emoticons and symbols (`0xe000` to `0xe008`), the colour swatches the
 /// Choose Color rows start with (`0xe010` to `0xe027`) and the medals
 /// (`0xe033` to `0xe099`). They are laid out as any character is, each
-/// with its own record (docs/input/button-icons.md).
+/// with its own record (docs/platform/input/button-icons.md).
 pub const ICON_GLYPHS: std::ops::RangeInclusive<u16> = 0xe000..=0xe099;
 
 /// No fonts: no text is listed.
@@ -646,7 +646,7 @@ pub mod draws {
     pub const BUTTON: u32 = 0x0025_3ea8;
 }
 
-/// The widget header (`0x0022e27b`, docs/formats/ui.md).
+/// The widget header (`0x0022e27b`, docs/formats/tags/ui.md).
 mod header {
     pub const KIND: u32 = 0x04;
     pub const RECT: u32 = 0x20;

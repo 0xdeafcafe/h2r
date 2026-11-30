@@ -1,6 +1,6 @@
 //! Halo 2 AI pathfinding data: generate it from a structure BSP's collision
 //! geometry, compare it against retail data, and emit it as a
-//! `map::build` block tree. Format: docs/formats/pathfinding.md.
+//! `map::build` block tree. Format: docs/formats/tags/pathfinding.md.
 //!
 //! ```no_run
 //! # fn f(bsp: &tags::collision::Bsp) {

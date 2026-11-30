@@ -1,6 +1,6 @@
 //! The wake leaves of `wake.rs` (`b7360` wake, `baf80` root ancestor,
 //! `bba20` wake for the post walk, `bc7b0` wake children) on the object
-//! table through [`ObjectCore`] accessors (docs/engine/sim-world-design.md,
+//! table through [`ObjectCore`] accessors (docs/rewrites/sim-world/sim-world-design.md,
 //! slice O2): no guest memory, no registers, no stack stores. The guest
 //! leaves keep the register contract for the lifted callers; a `World`
 //! row's Rust callers use these.

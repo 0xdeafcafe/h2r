@@ -22,5 +22,5 @@ Domain `platform`; it depends on `shaders`. `d3d` reads the hub, and `boot`,
 
 ## Docs
 
-- [docs/graphics/hot-iteration.md](../../../docs/graphics/hot-iteration.md)
-- [docs/runtime/agent-api.md](../../../docs/runtime/agent-api.md)
+- [docs/platform/hot-render/hot-iteration.md](../../../docs/platform/hot-render/hot-iteration.md)
+- [docs/extensions/agent/agent-api.md](../../../docs/extensions/agent/agent-api.md)

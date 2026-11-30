@@ -1,5 +1,5 @@
 // The stats site's banner: which shots of which maps, and how they are laid
-// side by side into one picture (docs/live/live-art.md, "Stats banners").
+// side by side into one picture (docs/live/live-server/art/live-art.md, "Stats banners").
 //
 // Only the rules are here. The pictures are drawn from the owner's own
 // extracted maps by `bun run banner` (banner/run.ts) and written next to the

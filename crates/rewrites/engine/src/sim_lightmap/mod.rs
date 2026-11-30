@@ -1,4 +1,4 @@
-//! The simulation's lightmap sample (docs/engine/sim-render-split.md,
+//! The simulation's lightmap sample (docs/rewrites/sim-bridge/sim-render-split.md,
 //! "6. Render scratch and stamps", the effect tint).
 //!
 //! The tick reads lighting into an effect's `+0x104` and `+0x108`: from
@@ -58,7 +58,7 @@ pub const OBJECT_SAMPLE: u32 = 0x000d_1850;
 /// record's handle or -1; `ret 4`.
 pub const RECORD: u32 = 0x0003_ddd0;
 
-/// The active structure and lightmap (docs/formats/structure-bsp.md).
+/// The active structure and lightmap (docs/formats/tags/structure-bsp.md).
 const ACTIVE_BSP: u32 = 0x004e_0348;
 const ACTIVE_LIGHTMAP: u32 = 0x004e_0344;
 const TAG_INDEX: u32 = guest_layout::tags::TAG_INDEX_GLOBAL;

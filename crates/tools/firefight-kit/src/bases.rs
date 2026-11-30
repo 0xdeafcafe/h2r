@@ -1,4 +1,4 @@
-//! The two bases a kit arms (docs/game/firefight.md, "The kit"): base 0 is
+//! The two bases a kit arms (docs/formats/firefight/firefight.md, "The kit"): base 0 is
 //! the home base, the players' base in one-team Firefight and team 0's with
 //! two teams; base 1 is the other. They come from the map's own scenario
 //! rows, never from coordinates of ours.

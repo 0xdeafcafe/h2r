@@ -1,5 +1,5 @@
 #!/bin/sh
-# Drives the Xbox app from the Mac (docs/runtime/xbox.md, "Remote control"
+# Drives the Xbox app from the Mac (docs/apps/uwp-host/xbox.md, "Remote control"
 # and "Profiling on the console"): the Device Portal for files and
 # launching, the app's agent API (tcp://<console>:4720) for everything
 # while it runs.

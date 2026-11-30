@@ -196,7 +196,7 @@ pub fn notice(games: &[&Found], app: &crate::App) -> Option<Notice> {
     }
 }
 
-/// Which game the Game panel shows (docs/editor/game-view.md).
+/// Which game the Game panel shows (docs/apps/studio/game-view.md).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PanelMode {
     /// The game Studio started.
@@ -231,7 +231,7 @@ pub enum Request {
     /// `game.start {forge: true}`, the Game panel's Forge start: the own
     /// game, in editor mode and in Forge, on the open map, opening with
     /// the open Forge document when it is a variant of that map
-    /// (docs/editor/game-view.md, "Forge in the own game").
+    /// (docs/apps/studio/game-view.md, "Forge in the own game").
     StartOwnForge,
     /// A Forge document edit for the own game in Forge: `forge.propose`.
     ForgePropose(forge_doc::Op),

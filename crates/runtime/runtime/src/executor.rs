@@ -213,7 +213,7 @@ impl SecondExecutor {
             .expect("all of RAM is a valid watch range");
         let runtime = Runtime::new(guest, dispatch);
         // A host audit counts what the executor runs as the main runtime's
-        // (docs/runtime/sim.md, "Host audit corpus"): it runs the same generated
+        // (docs/live/sim-bench/sim.md, "Host audit corpus"): it runs the same generated
         // handlers. Shared before the context is built, so the context
         // routes direct calls through the runner as an audited one does.
         runtime.share_coverage(main);

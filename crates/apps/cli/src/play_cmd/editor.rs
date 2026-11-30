@@ -1,12 +1,12 @@
 //! `h2 play --editor`: the game started for a tool to hold (Studio's own
-//! game). docs/editor/game-view.md, "Own mode: the game in editor mode".
+//! game). docs/apps/studio/game-view.md, "Own mode: the game in editor mode".
 //!
 //! The flag is a start-up choice. It boots one level with one default
 //! player, shows no window unless `--window` asks for one, and keeps the
 //! session local so every edit method is allowed: Live, a session link, a
 //! film and scripted input are refused here, before the disc is read.
 //! `--forge` (with `--map-variant FILE`) boots the level as a Forge
-//! session (docs/game/forge-editing.md, "Starting in Forge").
+//! session (docs/extensions/forge/forge-editing.md, "Starting in Forge").
 
 use anyhow::{Result, bail};
 use input::host::HostButton;
@@ -18,7 +18,7 @@ pub struct EditorMode {
     /// `--window`: the game also gets a window of its own.
     pub window: bool,
     /// `--forge`: the level boots as a Forge session
-    /// (docs/game/forge-editing.md, "Starting in Forge").
+    /// (docs/extensions/forge/forge-editing.md, "Starting in Forge").
     pub forge: bool,
 }
 
@@ -104,7 +104,7 @@ pub fn start_in_forge(
 
 /// `--bots N [--bot-difficulty X]`: Clankers in the editor-mode game, each a
 /// phantom peer of the System Link lobby the game then hosts on loopback
-/// (docs/editor/game-view.md, "Bots"). Only with `--editor`; the level must
+/// (docs/apps/studio/game-view.md, "Bots"). Only with `--editor`; the level must
 /// be a multiplayer one ([`bots_level`]).
 pub fn bots(
     editor: bool,

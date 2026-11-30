@@ -1,6 +1,6 @@
 //! `engine::view_projection` against the original `0x0002fb70`, lifted and
 //! run on the IR interpreter from the same seeded 64 MB state
-//! (docs/graphics/native-visibility.md, "The view records"). Each case
+//! (docs/rewrites/native-render/world/native-visibility.md, "The view records"). Each case
 //! seeds a render camera (field of view, viewport), null or given extents,
 //! the camera override (none, its lens test held or not), the widescreen
 //! byte and the display settings (none, flag off or on), under several

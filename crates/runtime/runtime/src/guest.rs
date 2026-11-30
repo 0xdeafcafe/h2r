@@ -18,7 +18,7 @@ pub use state::{ClaimRecord, GuestLayout, ReservationRecord, RestoreError};
 pub use view::{FrozenRam, HandBack, LINE_SIZE, WrittenPage};
 
 /// Guest RAM: a retail Xbox's 64 MiB plus the tag arena's growth
-/// (`map::arena::RAM`, docs/formats/map-format.md "The tag arena").
+/// (`map::arena::RAM`, docs/formats/map/map-format.md "The tag arena").
 pub const RAM_SIZE: usize = map::arena::RAM as usize;
 pub const PAGE_SIZE: u32 = 4096;
 const MMIO_START: u64 = 0xfd00_0000;
@@ -360,7 +360,7 @@ impl Guest {
         &self.mappings
     }
     /// All of physical RAM, read-only, for whole-machine observers such as
-    /// the lockstep per-tick hash (docs/game/high-framerate.md). Reading it is
+    /// the lockstep per-tick hash (docs/extensions/game/high-framerate.md). Reading it is
     /// uncharged and changes no guest-visible state.
     pub fn physical_ram(&self) -> &[u8] {
         &self.ram

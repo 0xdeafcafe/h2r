@@ -102,7 +102,7 @@ fn run_phase(t: &Shared, g: FakeGuest) -> entry::testing::Run {
 
 /// The addresses in the first column of the doc's "Entries" table.
 fn doc_entries() -> Vec<u32> {
-    let doc = include_str!("../../../../../../docs/engine/sound-instances.md");
+    let doc = include_str!("../../../../../../docs/rewrites/sim-sound/sound-instances.md");
     let start = doc.find("\n## Entries").expect("the Entries section");
     let section = &doc[start..];
     let end = section.find("\nTag readers").expect("the end of the table");

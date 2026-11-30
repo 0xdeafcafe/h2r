@@ -1,6 +1,6 @@
 # Pipeline compile cost
 
-Evidence for [graphics.md](../graphics.md), "Pipeline compiles
+Evidence for [graphics.md](../../platform/gfx/graphics.md), "Pipeline compiles
 (`compile.rs`) and the pipeline cache". Nothing here states what the code
 does today; the design page does.
 
@@ -20,7 +20,7 @@ them; release build, load average about 75.
 | of which the Metal compiler (`newLibraryWithSource`, `newRenderPipelineState`) | 68.7 |
 
 About 97% is Metal's. The 220 ms per pipeline in
-[gameplay-budget.md](../../perf/notes/gameplay-budget.md)'s worst frame is
+[gameplay-budget.md](../../live/sim-bench/notes/gameplay-budget.md)'s worst frame is
 the same compile on a busier machine with real combiners. On 4 threads the
 same 24 take 0.70 s of wall time against 1.99 s on one, so the compiler
 scales across threads. wgpu 30's pipeline cache is a no-op on Metal

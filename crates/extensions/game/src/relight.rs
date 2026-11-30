@@ -26,7 +26,7 @@ pub(crate) fn load(
 }
 
 /// What a sky light's split gives the live sun
-/// (docs/graphics/dynamic-lighting.md): the indirect and direct pages for
+/// (docs/rewrites/native-render/lighting/dynamic-lighting.md): the indirect and direct pages for
 /// every lightmap page of the BSP, and the light's direction.
 pub(crate) struct SunBake {
     /// The pages `I` and `D`, in that order.

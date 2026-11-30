@@ -1,4 +1,4 @@
-# A two-round Siege on Zanzibar (docs/runtime/sim.md, "Rules scripts" and
+# A two-round Siege on Zanzibar (docs/live/sim-bench/sim.md, "Rules scripts" and
 # "Rounds"): `h2 sim run` this file. Two phantoms a side play the Siege
 # script with a minute for each phase, so a round ends on the objective or
 # the clock in minutes, and the sides swap for the second. The report's

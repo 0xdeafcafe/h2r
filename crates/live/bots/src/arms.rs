@@ -1,4 +1,4 @@
-//! What a bot carries and what lies about (docs/game/bots.md, section 3.6):
+//! What a bot carries and what lies about (docs/live/bots/bots.md, section 3.6):
 //! the held and the other weapon's ammunition, the grenades, the weapons on
 //! the ground, and the pure decision of what to do about them ([`plan`]).
 //!
@@ -42,11 +42,11 @@ pub const UNIT_WEAPON_INDEX: u32 = 0x212;
 pub const UNIT_WEAPONS: u32 = 0x218;
 pub const UNIT_WEAPON_SLOTS: u32 = 4;
 /// Unit `+0x213`: the left-hand weapon's slot when dual wielding (`i8`,
-/// -1 for none; docs/live/live-gamestate.md, `crates/extensions/game/src/touch_glue.rs`,
+/// -1 for none; docs/retail/live-gamestate.md, `crates/extensions/game/src/touch_glue.rs`,
 /// `0x186bd4`).
 pub const UNIT_LEFT_WEAPON_INDEX: u32 = 0x213;
 /// Unit `+0x23c`: the grenade type selected (`i8`, an index into
-/// [`UNIT_GRENADES`]: 0 frag, 1 plasma; docs/live/live-gamestate.md).
+/// [`UNIT_GRENADES`]: 0 frag, 1 plasma; docs/retail/live-gamestate.md).
 pub const UNIT_GRENADE_SELECTED: u32 = 0x23c;
 /// Unit `+0x23e`: the frag and plasma grenade counts (`i8` each).
 pub const UNIT_GRENADES: u32 = 0x23e;
@@ -83,7 +83,7 @@ const MAX_BARRELS: u32 = 8;
 /// `boot::touch_glue`).
 pub const WEAP_ZOOM_LEVELS: u32 = 0x1fe;
 /// `weap` `+0x20c`, `+0x214`: the aim assist's `cone_range` and
-/// `pull_range` (`f32`, world units; docs/game/aim-assist.md).
+/// `pull_range` (`f32`, world units; docs/extensions/game/aim-assist.md).
 pub const WEAP_CONE_RANGE: u32 = 0x20c;
 pub const WEAP_PULL_RANGE: u32 = 0x214;
 /// `weap` `+0x2c8`: the triggers block's count, then its pointer (none on

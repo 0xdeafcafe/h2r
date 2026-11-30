@@ -1,6 +1,6 @@
 # nhdt: new HUD definition. The widget layouts the HUD draw reads (E: the
 # retail default.xbe, read with h2 disasm), gathered in
-# docs/editor/hud-editor.md and crates/tools/hud-edit/src/layout.rs (whose tests
+# docs/tools/hud-edit/hud-editor.md and crates/tools/hud-edit/src/layout.rs (whose tests
 # check these offsets). +0x18 in both widget kinds holds three threshold
 # bytes the inferred schema once took for a raw-resource pointer (and the
 # text widgets' +0x2c, the justification, for its size); the schema now

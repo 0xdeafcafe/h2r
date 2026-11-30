@@ -1,5 +1,5 @@
 //! The machine update `1152e0` (the `mach` descriptor's slot `+40`;
-//! docs/engine/object-update.md, "Slice 11: small types") as a typed
+//! docs/rewrites/sim-objects/object-update.md, "Slice 11: small types") as a typed
 //! system over [`MachineHost`].
 //!
 //! `(object: stack 0) -> al`; `ret 4`. A machine is a device whose power

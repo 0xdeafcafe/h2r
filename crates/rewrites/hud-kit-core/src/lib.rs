@@ -1,4 +1,4 @@
-//! The HUD kit's shared core (docs/game/hud-kit.md, "The runtime, for this
+//! The HUD kit's shared core (docs/tools/hud-kit/hud-kit.md, "The runtime, for this
 //! HUD"): what both the offline preview (`hud-kit`, a tool) and the game's
 //! runtime (`game::hud_kit`) need, so the bytes the preview checks are the
 //! bytes the game is given.

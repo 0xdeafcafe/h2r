@@ -1,5 +1,5 @@
 //! The local store of game variants and their scripts
-//! (docs/game/rules-engine.md, "Live game variants in the game"):
+//! (docs/formats/rules/rules-engine.md, "Live game variants in the game"):
 //!
 //! | Path under the store root | What |
 //! |---|---|

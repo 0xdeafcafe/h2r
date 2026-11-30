@@ -30,7 +30,7 @@ The composition root. It runs a built module on the runtime with the kernel HLE 
 
 ## Docs
 
-- [BOOT.md](../../../docs/runtime/BOOT.md)
-- [feature-engine.md](../../../docs/engine/feature-engine.md)
+- [BOOT.md](../../../docs/runtime/boot.md)
+- [feature-engine.md](../../../docs/hooking/hooks/feature-engine.md)
 - [crate-structure.md](../../../docs/dev/crate-structure.md)
 - [build-speed.md](../../../docs/dev/build-speed.md)

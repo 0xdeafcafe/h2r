@@ -32,7 +32,7 @@ workspace_library(
     name = "agent",
     crate = "agent",
     crate_root = "crates/extensions/agent/src/lib.rs",
-    description = "The agent API server: a Unix socket in the game process, answered at tick boundaries (docs/runtime/agent-api.md)",
+    description = "The agent API server: a Unix socket in the game process, answered at tick boundaries (docs/extensions/agent/agent-api.md)",
     features = [
         "default",
         "render-overrides",
@@ -90,7 +90,7 @@ workspace_test(
     name = "unit-tests",
     crate = "agent",
     crate_root = "crates/extensions/agent/src/lib.rs",
-    description = "The agent API server: a Unix socket in the game process, answered at tick boundaries (docs/runtime/agent-api.md)",
+    description = "The agent API server: a Unix socket in the game process, answered at tick boundaries (docs/extensions/agent/agent-api.md)",
     features = [
         "default",
         "render-overrides",
@@ -153,7 +153,7 @@ workspace_test(
     name = "loads",
     crate = "loads",
     crate_root = "crates/extensions/agent/tests/loads.rs",
-    description = "The agent API server: a Unix socket in the game process, answered at tick boundaries (docs/runtime/agent-api.md)",
+    description = "The agent API server: a Unix socket in the game process, answered at tick boundaries (docs/extensions/agent/agent-api.md)",
     features = [
         "default",
         "render-overrides",
@@ -217,7 +217,7 @@ workspace_test(
     name = "render",
     crate = "render",
     crate_root = "crates/extensions/agent/tests/render.rs",
-    description = "The agent API server: a Unix socket in the game process, answered at tick boundaries (docs/runtime/agent-api.md)",
+    description = "The agent API server: a Unix socket in the game process, answered at tick boundaries (docs/extensions/agent/agent-api.md)",
     features = [
         "default",
         "render-overrides",
@@ -281,7 +281,7 @@ workspace_test(
     name = "sim",
     crate = "sim",
     crate_root = "crates/extensions/agent/tests/sim.rs",
-    description = "The agent API server: a Unix socket in the game process, answered at tick boundaries (docs/runtime/agent-api.md)",
+    description = "The agent API server: a Unix socket in the game process, answered at tick boundaries (docs/extensions/agent/agent-api.md)",
     features = [
         "default",
         "render-overrides",
@@ -345,7 +345,7 @@ workspace_test(
     name = "socket",
     crate = "socket",
     crate_root = "crates/extensions/agent/tests/socket.rs",
-    description = "The agent API server: a Unix socket in the game process, answered at tick boundaries (docs/runtime/agent-api.md)",
+    description = "The agent API server: a Unix socket in the game process, answered at tick boundaries (docs/extensions/agent/agent-api.md)",
     features = [
         "default",
         "render-overrides",
@@ -409,7 +409,7 @@ workspace_test(
     name = "tcp",
     crate = "tcp",
     crate_root = "crates/extensions/agent/tests/tcp.rs",
-    description = "The agent API server: a Unix socket in the game process, answered at tick boundaries (docs/runtime/agent-api.md)",
+    description = "The agent API server: a Unix socket in the game process, answered at tick boundaries (docs/extensions/agent/agent-api.md)",
     features = [
         "default",
         "render-overrides",

@@ -22,7 +22,7 @@ Ops:
               and writes the weights under `out`
 
 No audio leaves this machine: nothing here uploads, and the weights are
-read from HF_HOME. docs/editor/voice-cloning.md.
+read from HF_HOME. docs/apps/studio/voice-cloning.md.
 """
 
 import argparse
@@ -225,7 +225,7 @@ class F5Mlx:
         try:
             from f5_tts_mlx.audio import log_mel_spectrogram
         except ImportError as e:
-            raise Failure(f"this f5-tts-mlx has no log_mel_spectrogram ({e}): docs/editor/voice-cloning.md, 'The fine-tune'")
+            raise Failure(f"this f5-tts-mlx has no log_mel_spectrogram ({e}): docs/apps/studio/voice-cloning.md, 'The fine-tune'")
 
         lines = manifest_lines(params["manifest"])
         steps = int(params.get("steps") or max(2000, 4 * len(lines)))
@@ -256,7 +256,7 @@ class F5Mlx:
             except (TypeError, ValueError) as e:
                 raise Failure(
                     f"this f5-tts-mlx's model did not take (mel_spec, text, lens) for training ({e}); "
-                    "docs/editor/voice-cloning.md, 'The fine-tune'"
+                    "docs/apps/studio/voice-cloning.md, 'The fine-tune'"
                 )
             grads, _ = optim.clip_grad_norm(grads, 1.0)
             opt.update(model, grads)

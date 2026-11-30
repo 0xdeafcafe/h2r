@@ -1,4 +1,4 @@
-//! The Forge record a built map carries (docs/game/forge-map-variants.md,
+//! The Forge record a built map carries (docs/extensions/forge/forge-map-variants.md,
 //! "The Forge record"): the properties with no retail field that the game
 //! acts on in play, in a table at the map's tail, as the areas record is
 //! (`game_markers::record`).

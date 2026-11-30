@@ -1,6 +1,6 @@
 //! `problems.list`: the Problems panel's list (`app::problems`), over
 //! `check.run`'s checks, `ui.check`, `hud.check`, the packages' manifest
-//! checks and the game's package load. docs/editor/agent-api.md.
+//! checks and the game's package load. docs/apps/studio/agent-api/agent-api.md.
 
 use studio_proto::{code, method as m};
 

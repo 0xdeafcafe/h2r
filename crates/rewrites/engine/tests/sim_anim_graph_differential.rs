@@ -1,7 +1,7 @@
 //! `engine::sim_anim::graph_walk` against the lifted guest: `1dd1c0` and
 //! its two leaves (`1421f0`, `142a60`) run on the IR interpreter with
 //! nothing stubbed. Private XBE as the oracle (`H2_XBE`, skipped without
-//! it), synthetic graphs (docs/engine/skeleton-walk.md, "The graph walk
+//! it), synthetic graphs (docs/rewrites/engine/skeleton-walk.md, "The graph walk
 //! `1dd1c0`").
 //!
 //! Three arms from the same entry state, each compared with the guest in

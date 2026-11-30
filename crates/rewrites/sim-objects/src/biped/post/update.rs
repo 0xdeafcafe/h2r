@@ -1,4 +1,4 @@
-//! The biped post-physics update `dd990` (docs/engine/sim-world-design.md,
+//! The biped post-physics update `dd990` (docs/rewrites/sim-world/sim-world-design.md,
 //! slice K3; the `bipd` descriptor's slot `+44`), over the step systems of
 //! [`super`], the ground probe and the physics input.
 //!

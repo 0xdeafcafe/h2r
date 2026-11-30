@@ -1,4 +1,4 @@
-//! The bounce search (docs/game/bounce-search.md): a practising bot flies a
+//! The bounce search (docs/live/bots/training/bounce-search.md): a practising bot flies a
 //! bounce site with varied knobs, each try is scored, and the best knobs
 //! are kept in the map's learned file (`superbounce::learned`).
 //!
@@ -234,7 +234,7 @@ impl Try {
     }
 }
 
-/// A try's one number (docs/game/bounce-search.md, "A try and its
+/// A try's one number (docs/live/bots/training/bounce-search.md, "A try and its
 /// score"): a bounce 1 to 1.5 by its launch; a landing that did not bounce
 /// up to 0.8 as the miss shrinks and the landing speeds up toward `need`
 /// (unknown, 0: the speed term is full); no touchdown 0; a death takes 1
@@ -303,7 +303,7 @@ pub struct Setup {
     /// The site's `need` (0 unknown).
     pub need: f32,
     /// A V's arm flown from its own side, not the mirror: the control
-    /// (docs/game/bounce-search.md, "Vs: the mirror and its control").
+    /// (docs/live/bots/training/bounce-search.md, "Vs: the mirror and its control").
     /// Its id is [`learned::control_id`] and its line a control line.
     pub control: bool,
 }

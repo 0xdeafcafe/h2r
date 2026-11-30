@@ -24,6 +24,6 @@ Wire types, signing and verification shared by the Xbox Live replacement's clien
 
 ## Docs
 
-- [live-api.md](../../../docs/live/live-api.md)
+- [live-api.md](../../../docs/live/live-server/api/live-api.md)
 - [live-security.md](../../../docs/live/live-security.md)
 - [live-custom-games.md](../../../docs/live/live-custom-games.md)

@@ -1,4 +1,4 @@
-//! `h2 lab sim`: sim benchmarks on the lab host (docs/runtime/lab.md, "Sim
+//! `h2 lab sim`: sim benchmarks on the lab host (docs/apps/cli/lab.md, "Sim
 //! benchmarks").
 //!
 //! The client half parses the command line and gathers the match or batch

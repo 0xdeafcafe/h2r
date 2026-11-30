@@ -285,7 +285,7 @@ impl Art {
 }
 
 /// The disc's fonts by `font_table.txt` line (the engine's font index:
-/// docs/game/ui-builder.md, `boot::ui_kit::preview::Fonts`).
+/// docs/extensions/game/ui-builder.md, `boot::ui_kit::preview::Fonts`).
 pub struct Fonts {
     pub table: Vec<String>,
     files: HashMap<String, Vec<u8>>,
@@ -332,7 +332,7 @@ impl Fonts {
     }
     /// Font file `name` as the game's font rewrite serves it: the message
     /// fonts with the superbounce medals added (`font::medals`,
-    /// docs/game/hud-kit.md, "The medals"), and every font with the
+    /// docs/tools/hud-kit/hud-kit.md, "The medals"), and every font with the
     /// HUD's direction arrows (`font::arrows`, "Direction arrows") and
     /// the charge ring's arcs (`font::ring`, "The charge segments") and the
     /// Firefight HUD's skull pictures (`font::skulls`).
@@ -367,7 +367,7 @@ impl Fonts {
     /// `text` in engine font `index`: its picture and the line height. A
     /// glyph in colour (a medal) keeps its own colours and the rest takes
     /// `colour`, as the game's font draw leaves them (S: that the engine
-    /// keeps a coloured glyph's colours; docs/game/hud-kit.md, "Not
+    /// keeps a coloured glyph's colours; docs/tools/hud-kit/hud-kit.md, "Not
     /// verified"): a pixel whose own colour is not white is drawn in it.
     pub fn render(&self, index: i16, text: &str, colour: [u8; 4]) -> Option<(font::Bitmap, i32)> {
         let f = self.font(index)?;
@@ -439,7 +439,7 @@ pub(crate) fn shown_and_point(
 /// The fill a bitmap widget shows when it is a meter, 0 to 1: a meter
 /// shader reads `hud_input1`; the shield meter (special type 5) the
 /// shield, through its shader's span of the arc's gradient
-/// (docs/halo1/health.md). `None` for a widget that is not a meter.
+/// (docs/extensions/h1-runtime/health.md). `None` for a widget that is not a meter.
 pub(crate) fn meter_fill<R: Read + Seek>(
     map: &Map<R>,
     w: &Widget,
@@ -478,7 +478,7 @@ pub fn text_size(fonts: Option<&Fonts>, font: i16, text: &str) -> [f32; 2] {
 
 /// What the game's hooks answer for a widget in place of its bytes: the
 /// HUD kit's runtime answers its own widgets' gate, input, string, colour
-/// and turn (docs/game/hud-kit.md, "The runtime"), and its preview draws
+/// and turn (docs/tools/hud-kit/hud-kit.md, "The runtime"), and its preview draws
 /// them through [`draw_answered`] with the same answers. `hud` is the
 /// widget's HUD's index in the list drawn. `None` keeps what the bytes
 /// and the [`HudState`] say.

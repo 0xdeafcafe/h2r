@@ -14,7 +14,7 @@ pub const NHDT: FourCC = FourCC(*b"nhdt");
 pub const BITM: FourCC = FourCC(*b"bitm");
 
 /// `unit +0x1a0`: a unit's HUD interfaces, a block of 8-byte `nhdt`
-/// references (docs/halo1/health.md; E `0x13954b` draws them).
+/// references (docs/extensions/h1-runtime/health.md; E `0x13954b` draws them).
 pub const UNIT_HUD_INTERFACES: usize = 0x1a0;
 /// `weap +0x2b0`: a weapon's HUD (E `0x13b071` reads the datum at
 /// `+0x2b4`).

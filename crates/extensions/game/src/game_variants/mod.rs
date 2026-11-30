@@ -1,6 +1,6 @@
 //! Game variants as self-contained bundles, in the game
-//! (docs/game/rules-engine.md, "Live game variants in the game";
-//! docs/game/community-gametypes.md, "The merged block"):
+//! (docs/formats/rules/rules-engine.md, "Live game variants in the game";
+//! docs/formats/variants/community-gametypes.md, "The merged block"):
 //!
 //! - [`store`]: the local store of bundles (imported `.h2variant` files, the
 //!   signed-in player's Live variants, ported saves) and the scripts they
@@ -312,7 +312,7 @@ impl hooks::Feature for StartHook {
             FEATURE,
             "Game variants from the store: their options and script on the game",
         )
-        .doc("docs/game/rules-engine.md")
+        .doc("docs/formats/rules/rules-engine.md")
     }
 
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {

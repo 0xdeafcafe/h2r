@@ -73,7 +73,7 @@
 //!   the scenario tool has open, or a named one, with the Pogo Stick's kit
 //!   when asked ([`super::models`]); read-only, so no actions.
 //!   `model.colors`, `model.emblem` and `custom.*` are planned
-//!   (docs/editor/agent-api.md).
+//!   (docs/apps/studio/agent-api/agent-api.md).
 //! - **model poses**: `anim.list` and `anim.pose` over the Tags tool's
 //!   own pose reading (`app::anim`), one path with the Animation window
 //!   ([`super::anim`]); read-only.
@@ -140,7 +140,7 @@ pub fn register(api: &mut Api) {
     // The Recordings tool (read): recording.list and recording.read.
     api.register(Box::new(super::recordings::Recordings));
     // The Cinematics panel: the open map's cutscenes, camera points and
-    // their play in the paired game (docs/editor/cinematics.md).
+    // their play in the paired game (docs/apps/studio/cinematics.md).
     api.register(Box::new(super::cinematics::Cinematics));
     // strings.list: every unic string by name and language, searched.
     api.register(Box::new(super::strings::Strings));

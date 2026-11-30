@@ -32,7 +32,7 @@ workspace_library(
     name = "sim-objects",
     crate = "sim_objects",
     crate_root = "crates/rewrites/sim-objects/src/lib.rs",
-    description = "The object update in Rust: typed views over the object pool, the definition table and the object kernels (docs/engine/sim-rewrite-objects.md)",
+    description = "The object update in Rust: typed views over the object pool, the definition table and the object kernels (docs/rewrites/sim-objects/sim-rewrite-objects.md)",
     features = [
         "synth",
     ],
@@ -54,7 +54,7 @@ workspace_test(
     name = "unit-tests",
     crate = "sim_objects",
     crate_root = "crates/rewrites/sim-objects/src/lib.rs",
-    description = "The object update in Rust: typed views over the object pool, the definition table and the object kernels (docs/engine/sim-rewrite-objects.md)",
+    description = "The object update in Rust: typed views over the object pool, the definition table and the object kernels (docs/rewrites/sim-objects/sim-rewrite-objects.md)",
     features = [
         "synth",
     ],

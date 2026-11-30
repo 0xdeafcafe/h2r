@@ -1,4 +1,4 @@
-//! The Havok heap as the world's physics store (docs/engine/sim-world.md,
+//! The Havok heap as the world's physics store (docs/rewrites/sim-world/sim-world.md,
 //! "The physics heap"). Havok is ported bit for bit, so its state is the
 //! heap's bytes at their retail addresses, in retail's allocation order:
 //! the memory system `0x00146a20` builds there, its pools and every

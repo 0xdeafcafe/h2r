@@ -1,4 +1,4 @@
-//! UI primitives (docs/game/ui-primitives.md): a widget or a whole screen
+//! UI primitives (docs/rewrites/ui-prim/ui-primitives.md): a widget or a whole screen
 //! a package defines in YAML from a fixed set of base ops and data points,
 //! laid out by one pure function and lowered to the overlay items the
 //! native renderer already draws. The engine has one interpreter for every

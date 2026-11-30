@@ -1,4 +1,4 @@
-//! The materialiser's print check (docs/game/forge-map-variants.md,
+//! The materialiser's print check (docs/extensions/forge/forge-map-variants.md,
 //! "Naming an entry"). `forge_doc::replay` hands every base entry the
 //! document names with a print to `Apply::prints` before the first edit;
 //! the materialiser reads that entry's typed fields from the disc's
@@ -10,7 +10,7 @@
 //!
 //! An object with a `games` property is in the map built for an engine
 //! its set has and left out of the rest ([`game`],
-//! `forge_doc::for_game`; docs/game/forge-map-variants.md, "Game types").
+//! `forge_doc::for_game`; docs/extensions/forge/forge-map-variants.md, "Game types").
 use std::io::{Read, Seek};
 
 use forge_doc::{BlockKind, F32, ForgeDoc, Print, Printed, TagKey, Value, games::ENGINES};

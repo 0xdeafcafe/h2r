@@ -1,4 +1,4 @@
-//! Normal forms (docs/engine/asset-store.md, "Normal forms"): a tag's
+//! Normal forms (docs/tools/workspace/asset-store.md, "Normal forms"): a tag's
 //! content with what ties it to the one map it was read from taken out,
 //! and the asset hash over it.
 //!

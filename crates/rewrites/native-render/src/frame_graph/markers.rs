@@ -1,4 +1,4 @@
-//! The marker skin in the frame graph (docs/game/gametype-markers.md, "The
+//! The marker skin in the frame graph (docs/formats/game-markers/gametype-markers.md, "The
 //! game"). The game publishes a [`Batch`] of the frame's markers
 //! ([`crate::markers::publish`]); each game view of the frame gets one
 //! stage after its last stage, which is after the transparents and the

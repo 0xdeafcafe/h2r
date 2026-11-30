@@ -1,6 +1,6 @@
 //! The start gate's census: one fixture map, built from its file and from
 //! the rows a game would read, gives one census
-//! (docs/game/rules-start-gate.md, "The check").
+//! (docs/formats/rules/rules-start-gate.md, "The check").
 use std::collections::BTreeMap;
 use std::io::Cursor;
 

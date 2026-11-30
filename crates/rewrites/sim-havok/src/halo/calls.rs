@@ -1,5 +1,5 @@
 //! The calls out of the contact commit and the manifold, answered by the
-//! Rust ports of Halo's contact callback (docs/engine/havok-convex.md,
+//! Rust ports of Halo's contact callback (docs/rewrites/sim-havok/havok-convex.md,
 //! "Halo's contact callback"): the world's contact listener `0x00277a00`
 //! ([`callback::listener`]) and the contact manager's removal `vt[+8]`
 //! `0x00318e60` ([`removal::remove`]). [`Halo`] implements both

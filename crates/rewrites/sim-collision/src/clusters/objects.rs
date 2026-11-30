@@ -1,4 +1,4 @@
-//! The object spatial visit, `0x000bb050` (docs/engine/collision-queries.md,
+//! The object spatial visit, `0x000bb050` (docs/rewrites/sim-collision/collision-queries.md,
 //! entry H), with the list heads `0x000b8940` and `0x000b8a10`.
 //!
 //! The visit floods the clusters a sphere reaches ([`crate::clusters::flood`]), then

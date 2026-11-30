@@ -7,7 +7,7 @@
 //! expression's type is `Checked::ty`, a handler argument's is the event's
 //! front-end signature (`lang::sig`), a declared label's is its kind.
 //! Nothing here works out a type of its own, so the editor and the
-//! compiler cannot disagree (docs/game/rules-language-types.md, "The
+//! compiler cannot disagree (docs/formats/rules/rules-language-types.md, "The
 //! front end"). Scoping follows the checker: a handler sees its arguments,
 //! `let`s and set members in scope, and the script's globals, options,
 //! tables, enums, functions and labels; a `fn` body sees its parameters

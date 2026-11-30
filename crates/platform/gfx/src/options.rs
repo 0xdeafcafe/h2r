@@ -6,7 +6,7 @@
 //! A host reads them from the environment ([`GfxOptions::from_env`]); the
 //! web build has no environment, so the page's caller passes them in with
 //! [`set`] before the first device is made, and without it gets
-//! [`GfxOptions::web`] (docs/runtime/wasm32-port.md, `gfx`).
+//! [`GfxOptions::web`] (docs/runtime/web-runtime/wasm32-port.md, `gfx`).
 
 use std::path::PathBuf;
 use std::sync::OnceLock;

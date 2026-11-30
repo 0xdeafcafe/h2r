@@ -345,7 +345,7 @@ fn a_script_naming_a_weapon_off_the_list_is_refused_by_its_path() {
 }
 
 /// For the remaining vehicle entries, a host refuses a script
-/// that calls one, by name and by why (docs/game/rules-world-api.md,
+/// that calls one, by name and by why (docs/formats/rules/rules-world-api.md,
 /// "Vehicles and drop ships"), before its game starts.
 #[test]
 fn a_script_that_flies_a_ship_is_refused_by_the_entry_it_calls() {

@@ -24,5 +24,5 @@ the owner's disc: the tests are `#[ignore]`d and need `H2_DISC`
 
 ## Docs
 
-- [docs/formats/pathfinding.md](../../../docs/formats/pathfinding.md)
-- [docs/formats/collision.md](../../../docs/formats/collision.md)
+- [docs/formats/tags/pathfinding.md](../../../docs/formats/tags/pathfinding.md)
+- [docs/formats/tags/collision.md](../../../docs/formats/tags/collision.md)

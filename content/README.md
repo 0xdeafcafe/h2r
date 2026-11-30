@@ -1,7 +1,7 @@
 # Our content packages
 
 Each folder here that holds a `package.toml` is one of our packages
-(docs/editor/studio-redesign.md, "Packages"). `boot`'s build script bakes
+(docs/apps/studio/studio-redesign.md, "Packages"). `boot`'s build script bakes
 every file of each into `h2` (`crates/apps/boot/build.rs`,
 `boot::packages`), and the game loads them before the user's own under
 `<data>/packages/`.
@@ -22,4 +22,4 @@ package together.
 `halo1` and `map-pack` hold recipes (`convert` items), not maps: the
 converters read the user's own Halo 1 and Map Pack discs at prepare time
 and write under the data root (`h2 package prepare`;
-docs/editor/studio-redesign.md, "Conversions").
+docs/apps/studio/studio-redesign.md, "Conversions").

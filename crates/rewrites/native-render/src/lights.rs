@@ -1,6 +1,6 @@
 //! Stage 4, dynamic lights and shadows: what the native renderer takes of
 //! one dynamic light, and the runs it draws lights in
-//! (docs/graphics/native-lights.md, "Stage 4: lights and shadows").
+//! (docs/rewrites/native-render/lighting/native-lights.md, "Stage 4: lights and shadows").
 //!
 //! Research points (Code, `h2 disasm`):
 //!

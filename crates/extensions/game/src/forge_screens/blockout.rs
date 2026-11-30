@@ -1,4 +1,4 @@
-//! The block-out screens (docs/game/forge-blockout.md, "In the monitor"):
+//! The block-out screens (docs/extensions/forge/forge-blockout.md, "In the monitor"):
 //! the object menu's Structure and Natural groups, and a piece's Properties
 //! rows (Resize, Size, Material, Reroll). Every row is a value picker, a
 //! typed number or an action; none draws arrows.

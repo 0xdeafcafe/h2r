@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds the Xbox app's signed package, platform/xbox/build/h2recomp.msix
-# (docs/runtime/xbox.md):
+# (docs/apps/uwp-host/xbox.md):
 #
 #   platform/xbox/build.sh /abs/path/to/disc/halo2.iso [--no-module]
 #       [--maps demo|all] [--mappack /abs/path/to/mappack.iso]
@@ -76,7 +76,7 @@ stage=$out/package
 keys=${H2_XBOX_KEYS:-${RUSH_KEEP:+$RUSH_KEEP/xbox-signing}}
 keys=${keys:-$HOME/Library/Application Support/h2recomp/xbox-signing}
 makemsix=${H2_MAKEMSIX:-$(command -v makemsix || echo "${TMPDIR%/}/msix-tools/bin/makemsix")}
-[ -x "$makemsix" ] || { echo "build.sh: no makemsix (set H2_MAKEMSIX; docs/runtime/xbox.md)" >&2; exit 1; }
+[ -x "$makemsix" ] || { echo "build.sh: no makemsix (set H2_MAKEMSIX; docs/apps/uwp-host/xbox.md)" >&2; exit 1; }
 command -v osslsigncode >/dev/null || { echo "build.sh: no osslsigncode (brew install osslsigncode)" >&2; exit 1; }
 # Each part increases, so an install over an earlier build is an update:
 # 1.0.<yyddd>.<minute of the day>.

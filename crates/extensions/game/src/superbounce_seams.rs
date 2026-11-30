@@ -1,4 +1,4 @@
-//! The seams of the targeting set on the map (docs/game/superbounce.md,
+//! The seams of the targeting set on the map (docs/live/superbounce/superbounce.md,
 //! "Seam lines" and "The faced seam"): which seam of the set the player
 //! is facing, and the line drawn along each seam's collision edge.
 //!

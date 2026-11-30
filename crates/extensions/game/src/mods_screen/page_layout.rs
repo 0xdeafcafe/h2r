@@ -1,4 +1,4 @@
-//! Where a mod's page puts things (docs/game/maps.md "A mod's page"): the
+//! Where a mod's page puts things (docs/formats/content/maps.md "A mod's page"): the
 //! pregame lobby's layout (`pregame_lobby`, screen 14), the retail screen
 //! that shows a chosen map's details. In the lobby only Start Game and
 //! Game Setup at the top are selectable; everything under them (the

@@ -1,5 +1,5 @@
 //! The ground a hill, a territory or a site covers
-//! (docs/game/gametype-markers.md, "Areas"): a radius round the centre
+//! (docs/formats/game-markers/gametype-markers.md, "Areas"): a radius round the centre
 //! marker, a box on the marker's axes, a ball round it, or a path of
 //! points dropped round it. All but the ball lie between two heights.
 //!

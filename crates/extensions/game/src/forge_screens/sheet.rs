@@ -1,5 +1,5 @@
-//! What each Forge screen shows, as data (docs/game/forge-firefight-ui.md
-//! "The screens", docs/game/forge-editing.md "The object menu" and
+//! What each Forge screen shows, as data (docs/extensions/forge/forge-firefight-ui.md
+//! "The screens", docs/extensions/forge/forge-editing.md "The object menu" and
 //! "Properties"). A [`Sheet`] is a screen's title, body, rows and focus.
 //! The builders here make one from the session's facts, and tables decide
 //! the rows: the object menu's groups ([`GROUPS`]), the Properties rows
@@ -43,7 +43,7 @@ pub enum Kind {
     /// One map variant's actions, a dialog over [`Kind::Variants`].
     Variant,
     /// WAVES: the wave set's settings, its rounds and its problems
-    /// (docs/game/forge-firefight-ui.md, "The Waves screens").
+    /// (docs/extensions/forge/forge-firefight-ui.md, "The Waves screens").
     Waves,
     /// The rounds of the set, each opening [`Kind::Round`].
     Rounds,
@@ -61,7 +61,7 @@ pub enum Kind {
     /// The classes the AI ground builds, each On or Off.
     EnemyTypes,
     /// The aimed or held object's actions, a floating menu at the object
-    /// (docs/game/ui-screens.md, "The floating menu"; [`super::object_menu`]).
+    /// (docs/extensions/game/ui-screens.md, "The floating menu"; [`super::object_menu`]).
     ObjectActions,
 }
 
@@ -457,7 +457,7 @@ pub enum Choice {
     /// group and look at it.
     FlyToGroup(forge::OpId),
     /// Add a thing to the selection, or take it out
-    /// (docs/game/forge-editing.md, "Selection, groups and prefabs").
+    /// (docs/extensions/forge/forge-editing.md, "Selection, groups and prefabs").
     ToggleSelected(forge::Endpoint),
     /// **Group selection**: one group of everything selected.
     GroupSelection,
@@ -470,7 +470,7 @@ pub enum Choice {
     /// **Clear label**: take the label off a thing.
     ClearLabel(forge::Endpoint),
     /// **Reset orientation**: pitch and roll to zero, the yaw to the
-    /// rotation snap (docs/game/forge-map-variants-ui.md, "The Properties
+    /// rotation snap (docs/extensions/forge/forge-map-variants-ui.md, "The Properties
     /// page").
     ResetOrientation,
     /// **Delete** the thing (asks first when it has links).
@@ -647,7 +647,7 @@ pub enum Group {
     Spawns,
     Goals,
     /// Block-out pieces: Block, Wall, Floor plate and the rest
-    /// (docs/game/forge-blockout.md, "In the monitor").
+    /// (docs/extensions/forge/forge-blockout.md, "In the monitor").
     Structure,
     /// The five rocks, eight seeds each.
     Natural,
@@ -661,7 +661,7 @@ pub struct GroupDef {
     pub one: &'static str,
 }
 
-/// The object menu's groups, in order (docs/game/forge-editing.md "The
+/// The object menu's groups, in order (docs/extensions/forge/forge-editing.md "The
 /// object menu"). A group with nothing on this map is absent. Structure,
 /// Lights, Prefabs and My imports join with the slices that make them.
 pub const GROUPS: &[GroupDef] = &[
@@ -842,7 +842,7 @@ pub fn objects(items: &[Item], selected: usize) -> Option<Sheet> {
 }
 
 /// The name of the object menu's page of ground labels
-/// (docs/game/game-types-without-carriers.md, "In Forge").
+/// (docs/formats/rules/game-types-without-carriers.md, "In Forge").
 pub const AI_PAGE: &str = "AI and objectives";
 
 /// A ground label on the AI and objectives page, and how many are placed.
@@ -862,7 +862,7 @@ pub fn ai_line(item: &AiItem) -> String {
 }
 
 /// The name of the object menu's page of the Siege layout recipe: Site,
-/// Flag stand, Spawn line and Barrier (docs/game/rules-engine.md, "Siege
+/// Flag stand, Spawn line and Barrier (docs/formats/rules/rules-engine.md, "Siege
 /// layouts").
 pub const SIEGE_PAGE: &str = "Siege";
 
@@ -1276,7 +1276,7 @@ pub(super) fn int_of(thing: &Thing, name: &str) -> i64 {
 /// What the Properties page reads from the session and not from the thing
 /// itself: its label, and how many objects Save as prefab would take. With
 /// the default the page has no Label or Save as prefab rows
-/// (docs/game/forge-editing.md, "Properties").
+/// (docs/extensions/forge/forge-editing.md, "Properties").
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Extras {
     /// The thing can be labelled.
@@ -1371,7 +1371,7 @@ pub struct ToolDef {
     pub description: &'static str,
 }
 
-/// The tools that are built, in order (docs/game/forge-editing.md
+/// The tools that are built, in order (docs/extensions/forge/forge-editing.md
 /// "Tools"). A tool that is not built is absent.
 pub const TOOLS: &[ToolDef] = &[
     ToolDef {
@@ -1427,7 +1427,7 @@ pub const HEADINGS: [f32; 8] = [0., 45., 90., 135., 180., 225., 270., 315.];
 /// Movement snap choices, world units; 0 is off.
 pub const MOVE_STEPS: &[f32] = &[0.0, 0.05, 0.1, 0.25, 0.5, 1.0, 2.0];
 
-/// The tool settings, in order (docs/game/forge-editing.md "Precision").
+/// The tool settings, in order (docs/extensions/forge/forge-editing.md "Precision").
 pub const SETTINGS: &[SettingDef] = &[
     SettingDef {
         prop: Prop::RotationSnap,
@@ -1552,7 +1552,7 @@ pub struct OverlayDef {
     pub description: &'static str,
 }
 
-/// The overlays, in order (docs/game/forge-editing.md "Overlays"). An
+/// The overlays, in order (docs/extensions/forge/forge-editing.md "Overlays"). An
 /// overlay that is not built is absent.
 pub const OVERLAYS: &[OverlayDef] = &[
     OverlayDef {

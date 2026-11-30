@@ -1,0 +1,152 @@
+# Native objects: the first person
+
+Status: The Rust game frame gathers each local player's pose and submits
+its opaque weapon, arm and body parts to the graph. Part of stage 2
+([native-objects.md](native-objects.md)).
+Code: `crates/rewrites/render-bridge/src/native_first_person.rs` (`frame_prepare`, `frame_draw`), `crates/extensions/game/src/native_first_person_glue.rs`, `native_first_person_load.rs`, `crates/rewrites/engine/src/render/light_gather/{first_person_items,first_person_effects}.rs`. Tests: `crates/rewrites/render-bridge/tests/native_first_person.rs`, `crates/rewrites/engine/tests/light_gather_differential.rs`.
+Switch: `impl.render.native` (on), listed in [switches.md](../../../runtime/switches.md).
+
+| Piece | Value |
+|---|---|
+| Guest entry | `0x0003fdf0` (`points::FIRST_PERSON_DRAW`), `ret 4`, AL = 1; the call (0 or 1) is the stack argument, the mode is in `eax` |
+| Cut row | `first_person` in `render_bridge::cut::CUTS`; producer `feature::native_first_person` (`cut::OWN_PRODUCER`); census row `partial` |
+| Slot | `native_first_person::SLOT`, `ViewSlot::FirstPerson` (slot 10), after the world's transparents (slot 9), before the flare query |
+| View | the frame step's `ViewKind::FirstPerson`; its parts, in the view's order, are the arms and weapon |
+| Split | the guest's: `0x0003fdf0` tests the stack argument at `0x0003ffa0` |
+| Other slot-10 entries | the first-person lights (`0x000404b0`, [native-lights.md](../lighting/native-lights.md)) and the sorted pass `0x00040870` |
+| Call 0 | layers 1, 3, 8, 20 and 7, then layer 2 when `0x00044370` says so (`0x00040284`) |
+| Call 1 | layer 16 only (`0x0003ffbf` sets it, `0x00040010` jumps to the same draw at `0x00040284`); `native_first_person::LATE_LAYER` is 16 |
+
+Viewmodel requests draw once the map worker publishes their definition and the pipeline is ready on a following frame. A failed model reports its datum and load error. A stopped worker and a refused pipeline each report their own error.
+
+## Third person and first person
+
+The first-person weapon and arms are drawn by `0x0003fdf0`, called twice from `render_scene_passes` (`0x0002c2b3` with argument 0, `0x0002c2c2` with argument 1, the first-person lights `0x000404b0` between them), after the transparents. They are not drawn by the base layers' layer-3 call, which the caller check pins.
+
+They have no camera of their own: `0x0003fdf0` and its call site (`0x0002c1d0`..`0x0002c2c2`) set none, so they draw with the render camera record (`0x004b9da0`) and the projection the game view drew with. In first person that record is the player's: the first-person camera update `0x0023c110` takes its field of view from `0x00187130` (its only caller), so the weapon and the world share one field of view. The arms and weapon sit in front of it in world space, posed by their node matrices.
+
+The look-down body is a separate first-person model. `0x00166198`
+checks the representation's body model against the unit's model node
+count and checksum and tests its camera pitch threshold. At
+`0x0016621f` it writes a row using the unit's world-space node matrices.
+The arm row at `0x001660d8` and the weapon rows at `0x0016617a`
+use camera-relative poses.
+
+## The cut
+
+The game frame calls `native_first_person::frame_prepare` for each view.
+The pose gather selects the camera unit and composes the weapon and arm
+matrices. Private section and palette scratch supplies the frame scene
+with the selected parts and shader rows. `frame_draw` queues the mounted
+models in the existing first-person pass; a missing non-base shader pass
+panics with the shader and its layer mask.
+
+`frame_draw` runs when the gather's model count (`0x004c1bd4`) is
+non-zero and opens the view before it walks the models. It requests
+missing models through `Host::want` and leaves the view empty that frame.
+
+The loaded set supplies each section's node map and disc-ordered part
+headers. Retail reads these parts through the resident section pointer
+at `0x00044a33`. The native item and layer walks read the mounted
+headers for part kind, material, size, topology and subpart range.
+
+The loader's set is used from the frame after its
+load finished (`MapState::activate`): `timeline::frames()` must pass the
+load's frame, and the frame step's swap (`frame_wait::swapped`) counts
+it. Without that count the view waits on its models forever.
+
+## Items
+
+The pose gather fills the camera unit and its model rows at
+`0x004c1bd0`. Each row names its model and lighting owner and supplies
+its posed matrices. The section chooser uses the highest first-person
+LOD and the model's section remaps. A private record table holds the
+selected sections and their palette offsets for this view.
+
+`first_person_items::mounted_records` reads the private record indices, selects
+the visible parts and their shader levels, and returns their layer masks.
+The scene stores the base parts, their owners, subparts and matrix rows
+under the view's player and viewport.
+
+## Effects
+
+`0x00174220` with argument 1, which the body calls after its prologue, is ported (`engine::render::light_gather::first_person_effects`). It walks the particle systems (`[0x00510c74]`) in index order and selects each one that meets all of:
+
+- its effect's owner is the current user (`[0x004b9ed8]`) with the first-person camera (`0x00155760` answers 0);
+- its location reads (`+0x30`);
+- it has no parent (`+0x4c`);
+- it is in a visible cluster or has the definition's bit 9.
+
+The per-view update `0x00174420` of each selected system stays a guest call (its stamps, which the effects shadow keeps render-private, and particle draws, [framescene.md](../../frame-scene/frame-scene.md)). It is made at the stack depth the guest makes it (`RESERVE`), with the selection bytes' upper stack bytes as the guest pushes them.
+
+The selection is read again after each update. A particle model's definition (`PRTM`, `prt3`) is the guest's `0x001751d0`, called once per system. A system whose definition does not read stops the walk: the drop `effects`.
+
+## Drops
+
+A model still loading can draw on a later frame. An unreadable section
+or palette or unsupported part names its
+cause on the Rust frame.
+
+A view whose pose gather leaves the model count `0x004c1bd4` at 0 counts the
+gate that closed, `first_person_gather_<why>` in `render.scene`
+(`native_first_person::gather_gate`, over the gates of `0x0003d2c0`):
+
+| `<why>` | Gate |
+|---|---|
+| `observer_unit` | the observer record `[0x00510c6c]` selects a unit |
+| `view_unit_word` | `[0x004b72c0]` is not -1 |
+| `no_user` | the view's user `[0x004b9ed8]` is -1 |
+| `camera_kind_<kind>`, `camera_blend` | the user's camera is not the first person's (`0x0023c110`), or its blend is not `[0x0045dbd8]` (`0x00155760` not 0) |
+| `no_player` | the user's player in `[[0x004e8c20] + 0xc]` is -1 |
+| `pose_zero_block_empty`, `pose_zero_block_unit_differs`, `pose_zero_after_block` | `0x00165f16` returned 0: the user's block at `[0x004e9bc8]` holds no unit, another unit than the player's, or the unit the player has |
+
+## Host
+
+`native_first_person_load` mounts the requested render model. Each
+part's program inherits the native opaque pass state. The host plans
+the frame scene's parts through `LitObjects::plan_part_of`, warms their
+pipelines and appends a `FirstPersonPass` at the view's transparent slot.
+A part sampling engine texture 3 binds the frame graph's accumulation
+colour target, Game(1), at its logical size.
+
+The load compiles with the world objects' supplies, from
+`native_objects_glue`: one source for the engine stages
+(`object_engine_stages`), the lightmap stage (`engine_lightmap`) and the
+vertex programs (`vertex_program`).
+
+| Supply | World objects | First person |
+|---|---|---|
+| Engine texture 3 (texture accumulation) | bound | bound |
+| View and scene copies (engine texture 17) | bound for the sorted handlers' layers | none: no sorted handler draws them |
+| Normalisation cube, uniform lightmap | as loaded | as loaded |
+
+A record's layer-3 implementation comes from the record writer's
+lighting choice `0x0002d000`. A model record whose `+0xc` bits 18..28
+are `0x7ff` gets 2 or 3 (1 is a BSP lightmap instance, 0 the BSP, 4
+never). On Lockout's `fp_arms` (`h2 shader lockout
+'objects\characters\masterchief\fp\shaders\fp_arms'`), both sample engine
+texture 3 at stage 0 (`lightmap_dynamic`).
+
+Implementations 0 and 1 read
+`v7` and `v8`, which only a placed record's lightmap streams give, and
+implementation 4 (`sh_dynamic`) reads `c[29]`, which no layer-3 draw
+sets: a first-person record draws none of them
+([native-objects-programs.md](native-objects-programs.md), "The vertex
+streams"). The part publishes only the implementations that compile. A record that
+picks another one panics with the part and the implementation
+(`one_frame: first-person model ... the part has no implementation n`).
+
+## Tests
+
+| Test | Shows |
+|---|---|
+| `the_plan_keeps_the_pose_gather_for_the_frame` | the frame retains the pose gather |
+| `a_swap_counts_the_frame_a_loaded_set_waits_on` | the swap advances the frame a loaded set waits on |
+| `first_person_draws_after_the_world_transparents` | slot order |
+| `each_call_draws_its_layers` | the call split |
+| `an_unreadable_part_is_a_named_drop` | the drop name |
+| `the_first_persons_view_takes_the_render_camera_the_game_view_drew_with` | the camera |
+| `a_committed_pass_draws_every_planned_part_and_names_each_drop` (`native_first_person_glue`) | the host's pass |
+| `first_person_items_match_the_lifted_original` (`engine/tests/light_gather_differential.rs`) | runs `0x0003fdf0` lifted to the end of its record loop against the item build, byte for byte |
+
+The tests down to `the_first_persons_view_takes_the_render_camera_the_game_view_drew_with`, and the cut row's, are in `render-bridge/tests/native_first_person.rs`. The unit tests of `first_person_effects` drive the walk with `entry::testing::run` (index order, an update that retires a later system, a third-person camera, a particle model's guest definition). The first-person lights are the lights stage's ([native-lights.md](../lighting/native-lights.md)).

@@ -220,7 +220,7 @@ fn converted_blood_gulch_graphs_read_as_the_engine_reads_them() {
 
     let mut set = TagSet::new(CacheType::Multiplayer, "h1test", "invented\\h1test");
     // The graphs name what they play: the first-person graphs' sound
-    // events name converted sounds (docs/halo1/models.md, "Animation
+    // events name converted sounds (docs/tools/h1/objects/models.md, "Animation
     // sounds"). Those go in first, with their gestalt, and the graphs'
     // placeholders point at them; a graph naming another converted tag
     // (a `local` placeholder) would need it in the map too, so none may.

@@ -1,5 +1,5 @@
 //! Entry I's callbacks in Rust, chosen by the address each vtable slot
-//! resolves to (docs/engine/collision-queries-entries.md, "Entry I").
+//! resolves to (docs/rewrites/sim-collision/collision-queries-entries.md, "Entry I").
 //! [`call`] runs one [`GuestCall`] that [`super::CollectorCast::next`]
 //! returns, with the registers and stack words it names, and gives back
 //! the callee's EAX. A target with no port is

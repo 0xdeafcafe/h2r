@@ -1,5 +1,5 @@
 //! The sound manager's outside entries as Rust bodies over the table
-//! (docs/engine/sound-instances.md, "Entries", "The sound phase",
+//! (docs/rewrites/sim-sound/sound-instances.md, "Entries", "The sound phase",
 //! "Counters").
 //!
 //! [`ENTRIES`] is the doc's table: one [`Entry`] per guest function a
@@ -751,7 +751,7 @@ impl LoopCall {
                 *word = m.u32(args[4].wrapping_add(4 * i as u32))?;
             }
         }
-        Ok(Self { tag: TagIndex(args[0]), owner: args[2], source, mode: args[5], flags: args[6], fade: f32::from_bits(args[7]) })
+        Ok(Self { tag: TagIndex(args[0]), owner: args[2], source: source.canonical(), mode: args[5], flags: args[6], fade: f32::from_bits(args[7]) })
     }
 
     /// The source's spatial type (word 0's byte 3, low half): a shared loop
@@ -1191,7 +1191,7 @@ impl Feature for SoundTable {
     fn manifest(&self) -> Manifest {
         Manifest::new(ID, "Sound table: the sound entries over the Rust table")
             .always_on()
-            .doc("docs/engine/sound-instances.md")
+            .doc("docs/rewrites/sim-sound/sound-instances.md")
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {

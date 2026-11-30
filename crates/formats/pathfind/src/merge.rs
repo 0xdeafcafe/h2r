@@ -2,7 +2,7 @@
 //! larger convex sectors, as retail data covers several collision surfaces
 //! with one sector. Fewer sectors and the links between them go, so the
 //! data is smaller; every surface's ref names its merged sector directly.
-//! See docs/formats/pathfinding.md, "Merging".
+//! See docs/formats/tags/pathfinding.md, "Merging".
 use std::collections::HashMap;
 
 use crate::geom::{V3, dot, is_convex_xy, newell, signed_area_xy};

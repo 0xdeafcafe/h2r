@@ -1,5 +1,5 @@
 //! **From render**: collision polygons from a render section's triangles
-//! (docs/editor/modeling-targets.md, "Collision and physics models").
+//! (docs/tools/mesh-edit/modeling-targets.md, "Collision and physics models").
 //!
 //! Positions are welded; triangles left degenerate, and repeats of a
 //! triangle already taken, are dropped. A triangle whose three vertices

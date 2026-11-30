@@ -35,5 +35,5 @@ refusals and canonical hash vectors, including Forge F1's authored entry.
 
 ## Docs
 
-- [AI over the network](../../../docs/game/ai-networking.md)
-- [Forge design](../../../docs/game/forge-design.md)
+- [AI over the network](../../../docs/live/actor-net/ai-networking.md)
+- [Forge design](../../../docs/extensions/forge/forge-design.md)

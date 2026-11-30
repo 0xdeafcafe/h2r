@@ -208,45 +208,45 @@ const USAGE: &str = "usage: h2 <command>
   sim <run|batch|compare> run or compare bot matches
   agent <call>            call a running game's agent API
   rules, variants, ...    the offline tools, run in h2-tools beside h2
-                          (docs/runtime/cli-tools.md)";
+                          (docs/apps/h2-tools/cli-tools.md)";
 
 #[cfg(feature = "desktop")]
 const USAGE: &str = "usage: h2 <command> [disc]
 
   complete [--tag-index FILE] [--repo DIR] -- WORD...  print shell completion candidates
-  build <disc> [--arch TARGET]  lift, emit and compile the whole XBE (docs/runtime/BOOT.md)
+  build <disc> [--arch TARGET]  lift, emit and compile the whole XBE (docs/runtime/boot.md)
   run <disc>              build if needed, then boot it natively on the kernel HLE
-  play <disc>             build if needed, then play it in a window (docs/runtime/app.md)
+  play <disc>             build if needed, then play it in a window (docs/apps/app/app.md)
   mem postmortem [--pid N | FILE]  explain a recorded process memory increase
   server-map strip|verify ORIGINAL.map SERVER.map
   serve <disc>            run headless with the agent API; --system-link [--host-light]
-                          (docs/runtime/agent-api.md)
-  theater play FILM       watch a film in its own window (docs/game/theater.md)
+                          (docs/extensions/agent/agent-api.md)
+  theater play FILM       watch a film in its own window (docs/live/theater-state/theater.md)
   agent <call>            call a running game's agent API: status, count, query,
                           object, counters, wait, pause/step in a `-` script
   studio <call>           call h2-editor's agent API (the open window, or
                           `h2-editor --serve`): maps, tags, placements,
-                          variants, playlists, UI screens (docs/editor/agent-api.md)
+                          variants, playlists, UI screens (docs/apps/studio/agent-api/agent-api.md)
   lab <command>           run levels on another Mac over the LAN: replays, frame
-                          stats, profiles (`h2 lab --help`, docs/runtime/lab.md)
+                          stats, profiles (`h2 lab --help`, docs/apps/cli/lab.md)
   play --follow <disc>    play, rebuilding each new commit of master in the
-                          background; F5 restarts into it (docs/runtime/app.md)
+                          background; F5 restarts into it (docs/apps/app/app.md)
   settings list|get|set   our settings (field of view, frame rate, ...) in
-                          <data>/settings.toml (docs/game/settings-menu.md)
+                          <data>/settings.toml (docs/formats/settings/settings-menu.md)
   sim run <match.toml>    a bot match without rendering, faster than real time,
-                          ending in a JSON report (docs/runtime/sim.md)
+                          ending in a JSON report (docs/live/sim-bench/sim.md)
   sim batch <batch.toml>  many matches in parallel, A/B tuning compared;
                           sim compare <dir> prints the comparison again
   lockstep <a> <b>        compare two H2_LOCKSTEP traces; exit 1 if they differ
-                          (docs/game/high-framerate.md)
+                          (docs/extensions/game/high-framerate.md)
   film stat FILE          report a stats container's keyframes
   film stat --fields FILE...
                           report each action field's change rate and stored bytes
   coop-probe diff <a> <b> compare two H2_COOP_PROBE hash logs: first tick and pool
-                          that differ (docs/live/live-coop.md section 9)
+                          that differ (docs/live/coop/live-coop.md section 9)
   coop test [--auto]      co-op over Live on this Mac: a Live server, two
                           accounts that are friends, two game windows, one
-                          log and a checklist (docs/live/live-coop.md section 12)
+                          log and a checklist (docs/live/coop/live-coop.md section 12)
   play <disc> --live      play signed in to Xbox Live at live.forbes.red (or
                           --live-server URL, or --live-local for a service in
                           the process; offline without one; docs/live/live.md)
@@ -255,7 +255,7 @@ const USAGE: &str = "usage: h2 <command> [disc]
   strings, effect, lights, shader, hs, extract-shaders
                           the offline map, tag and script tools: h2 runs
                           h2-tools beside it with the same words (`h2-tools
-                          --help` lists them; docs/runtime/cli-tools.md)
+                          --help` lists them; docs/apps/h2-tools/cli-tools.md)
   maps install [--data DIR] [--disc disc.iso]
                           write the content offers for installed map packages
   info                    title, sections, libraries
@@ -271,10 +271,10 @@ const USAGE: &str = "usage: h2 <command> [disc]
   bitmap <map> <tag>      decode a bitmap tag to PNG (--image N --out DIR --mips)
   bitmap --all <map>      bulk decode check of every bitmap in a map
   bots nav <map|all>      build the bots' nav mesh and walls into <data>/bots
-                          (docs/game/bots.md)
+                          (docs/live/bots/bots.md)
   bots test               Clankers in a Live custom game, unattended: a local
                           server, the menus pressed, a verdict (--count N, --map,
-                          --keep, --timeout; docs/game/bots.md, Testing)
+                          --keep, --timeout; docs/live/bots/bots.md, Testing)
   bots verdict <bots.log> print a bots test's verdict again
   lighting <map>          lighting/atmosphere summary; --bsp N; --page N --out DIR
   lighting split <map>    compare retail and reconstructed lamp-on/off lightmap pages
@@ -289,20 +289,20 @@ const USAGE: &str = "usage: h2 <command> [disc]
                           convert the Halo 1 disc (default disc/halo1.iso): its ten
                           campaign levels and its multiplayer maps, into the data
                           root `h2 play` reads; `h2 play` does it by itself when
-                          halo1.iso is next to the disc (docs/halo1/campaign.md)
+                          halo1.iso is next to the disc (docs/tools/h1/campaign/campaign.md)
   parity <h1.iso> <data root> <case> <socket>   compare a running level with its Halo 1 source
   h1 info <iso|map> [map] Halo 1 map header, tag index and tag counts by group
   h1 tags <iso|map> [map] [--group G]
-                          Halo 1 map's tags (docs/halo1/map-format.md)
+                          Halo 1 map's tags (docs/tools/h1/assets/map-format.md)
   h1 bitmap <iso|map> [map] <tag> --out DIR [--mips]
-                          Halo 1 bitmap's images as PNGs (docs/halo1/bitmaps.md)
+                          Halo 1 bitmap's images as PNGs (docs/tools/h1/assets/bitmaps.md)
   import-mappack <iso> [--data DIR]
                           install the Multiplayer Map Pack disc's maps into the
-                          emulated hard disk (docs/game/map-pack.md)
+                          emulated hard disk (docs/formats/content/map-pack.md)
   package prepare [--disc ISO] [--data DIR] [--force] [--no-halo1] [--no-mappack]
                           run the packages' convert items (the Halo 1 and Map Pack
                           discs beside the game disc), as h2 play, run and serve do
-                          before they boot (docs/editor/studio-redesign.md)
+                          before they boot (docs/apps/studio/studio-redesign.md)
   movies <iso> [--out DIR] [--ffmpeg PATH] [--force]
                           convert the Bink movies to MP4 with your own ffmpeg
                           (optional; exit 3 if ffmpeg is missing, 4 if unusable)
@@ -322,7 +322,7 @@ const USAGE: &str = "usage: h2 <command> [disc]
                           function discovery and coverage
   analyze --prune-report [--replaced <entries.txt>] [--libraries [--declared <entries.txt>]] [--why <addr>]...
                           TSV of what leaving the replaced entries out of the lift
-                          would drop (docs/lifter/lift-pruning.md); drops nothing.
+                          would drop (docs/recompiler/emit/lift-pruning.md); drops nothing.
                           --libraries drops each library section whose entries
                           from kept code are all replaced or declared, and
                           lists the entries that keep the others
@@ -338,18 +338,18 @@ const USAGE: &str = "usage: h2 <command> [disc]
   ghidra export [--out <json>] [--xbe <default.xbe>] [--no-symbols] [--db <dir>]
                           everything the repo knows about the image as JSON for
                           Ghidra (default disc/ghidra/h2-knowledge.json;
-                          docs/tools/ghidra.md)
+                          docs/apps/cli/ghidra.md)
   ghidra build [--project <dir>] [--json <json>] [--gzf <file>] [--no-symbols] [--db <dir>] [--verbose]
                           import default.xbe into the Ghidra project if it lacks it,
                           analyse, apply the JSON and write disc/ghidra/h2.gzf
   graph build <xbe|iso> | callers|callees <fn> | path <a> <b> | reach <fn> | touches <region|addr>
         | regions | boundary <set> | vital | dead | clusters | core | cut <set>   [--json] [--direct] [--db <file>]
                           the image's call and global-data graph in SQLite, and
-                          queries over it (docs/tools/graph.md; `h2 graph` lists options)
+                          queries over it (docs/apps/cli/graph.md; `h2 graph` lists options)
   port plumb <cluster id> [--check] [--json] [--db <file>] [--ports <dir>]
                           rewrite a draft port's plumbing (calls across the cut, guest
                           calls, raw field access) into its one form and write the
-                          cluster's registration rows (docs/tools/port.md)
+                          cluster's registration rows (docs/apps/cli/port.md)
   lift [--stats] [--histogram] [--run-entry] [--dump <addr>]...
                           lower discovered functions to IR: coverage (--stats,
                           the default), mnemonic counts, one function's IR, or
@@ -384,7 +384,7 @@ const USAGE: &str = "usage: h2 <command> [disc]
 
   profile <scenario> [--out DIR] [--seconds S] [--timeline FILE] ...   (--features perf)
                           sample a benchmark scenario: guest-aware folded stacks,
-                          top-N table, optional Chrome/Perfetto timeline (docs/perf/profiling.md)
+                          top-N table, optional Chrome/Perfetto timeline (docs/tools/perf/profiling.md)
   bench [run|list|compare] [--out DIR] [--only PATTERN] ...   (--features perf)
                           repeatable benchmarks as JSON; compare flags regressions
 
@@ -407,7 +407,7 @@ fn perf_cmd(cmd: &str, _: Vec<String>) -> Result<()> {
     )
 }
 
-// Heap profiling (docs/perf/profiling.md, "Heap profile"): every allocation
+// Heap profiling (docs/tools/perf/profiling.md, "Heap profile"): every allocation
 // goes through dhat, which writes dhat-heap.json when `main` returns.
 #[cfg(feature = "dhat-heap")]
 #[global_allocator]
@@ -430,7 +430,7 @@ fn main() -> Result<()> {
     let _heap = dhat::Profiler::new_heap();
     // Before any command builds, stamps or analyses the image.
     boot::register_image_entries();
-    // Live presence says which build this is (docs/game/game-options.md 3).
+    // Live presence says which build this is (docs/extensions/game/game-options.md 3).
     #[cfg(feature = "desktop")]
     boot::live_glue::set_build(app::BuildInfo::baked().sha);
     #[cfg(all(feature = "desktop", target_os = "macos"))]
@@ -972,7 +972,7 @@ fn run_fpstats(path: &Path, roots: &[String]) -> Result<()> {
     Ok(())
 }
 
-/// `h2 analyze --prune-report`: slice 1 of docs/lifter/lift-pruning.md.
+/// `h2 analyze --prune-report`: slice 1 of docs/recompiler/emit/lift-pruning.md.
 /// The replaced list is hand-given until the plan names its replaced points.
 #[cfg(feature = "desktop")]
 fn run_prune_report(
@@ -1242,7 +1242,7 @@ fn run_emit(path: &Path, opts: &LiftOpts) -> Result<()> {
         let (a, _) = boot::analyze_cached(&x, None)?;
         println!("analyze: {:.3}s", t.elapsed().as_secs_f64());
         let t = Instant::now();
-        // What the lift leaves out (docs/lifter/lift-pruning.md).
+        // What the lift leaves out (docs/recompiler/emit/lift-pruning.md).
         let prune = boot::prune::plan(&x, &a)?;
         let owners = emit::plan_image(&a, &x, passes, prune.as_ref().map(|p| &p.keep))?;
         println!(

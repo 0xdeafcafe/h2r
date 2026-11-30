@@ -1,4 +1,4 @@
-//! Console jobs, shared with the window (docs/editor/studio-console.md).
+//! Console jobs, shared with the window (docs/apps/studio/studio-console.md).
 
 use serde_json::{Value, json};
 use studio_proto::{code, method as m};

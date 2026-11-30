@@ -1,4 +1,4 @@
-// The dashboard's server screen (docs/live/live-admin.md §5): the public facts
+// The dashboard's server screen (docs/live/live-server/admin/live-admin.md §5): the public facts
 // every visitor sees (GET /v1/server), the admin status (GET
 // /v1/admin/status, an `admin.read` token) and invites made by an admin
 // account: a signed `InviteCreated` event POSTed to /v1/invites with an
@@ -306,7 +306,7 @@ export type ServerView = "overview" | "invites" | "accounts" | "import" | "repor
  *  dashboard. */
 export const HALO_ADMIN = statsPath("/admin");
 
-/** The Live admin's usage screen (docs/live/web-boundary.md §5), in the dense style. */
+/** The Live admin's usage screen (docs/live/web/web-boundary.md §5), in the dense style. */
 export const LIVE_ADMIN_USAGE = `${LIVE_ADMIN}/usage`;
 
 /** The pods of each server screen. Admin tools only for an admin

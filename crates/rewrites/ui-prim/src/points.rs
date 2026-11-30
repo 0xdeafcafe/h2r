@@ -1,5 +1,5 @@
 //! The data points a feature registers by name for UI data to read and
-//! write (docs/game/ui-primitives.md, "Data points"; slice B2).
+//! write (docs/rewrites/ui-prim/ui-primitives.md, "Data points"; slice B2).
 //!
 //! A point is a name and a function the feature owns. A screen, a row's
 //! `when` or a primitive reads it by name; a name no feature registered

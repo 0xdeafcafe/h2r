@@ -1,4 +1,4 @@
-//! The action side stream (docs/game/input-film.md, "The action side
+//! The action side stream (docs/live/film/input-film.md, "The action side
 //! stream"): a Live host forwards its film file to each client as it is
 //! written, so a client's film is the host's, byte for byte.
 //!

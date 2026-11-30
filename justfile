@@ -1,5 +1,5 @@
 # h2recomp: one front door for building every target from your own disc
-# (docs/runtime/building.md). Install just with `brew install just`, then
+# (docs/apps/cli/building.md). Install just with `brew install just`, then
 # `just` lists the recipes and `just doctor` says what is missing.
 #
 # Recipes take key=value arguments: `just tvos maps=all module=skip`,

@@ -1,5 +1,5 @@
 //! The unit's after-root slot `112dc0` as a typed entry
-//! (docs/engine/object-update-bodies-units.md): the matrix the pose
+//! (docs/rewrites/sim-objects/object-update-bodies-units.md): the matrix the pose
 //! dispatcher `1090d0` hands the slot is composed in place with the unit's
 //! parent's root node matrix, through `sim_anim::skeleton::compose` (the
 //! typed `142a60`).

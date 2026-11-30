@@ -14,7 +14,7 @@ mod memory;
 mod motion;
 mod pipeline;
 pub mod raw;
-// The Live sink: its transport is a host service (docs/runtime/wasm32-port.md).
+// The Live sink: its transport is a host service (docs/runtime/web-runtime/wasm32-port.md).
 #[cfg_attr(target_arch = "wasm32", path = "server_web.rs")]
 mod server;
 mod session;

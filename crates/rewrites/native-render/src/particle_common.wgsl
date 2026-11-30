@@ -1,6 +1,6 @@
 // Particle records, shared by the update kernels and the draw.
 // native_render::particle_system mirrors every struct byte for byte
-// (docs/graphics/native-particles.md, "GPU particle systems").
+// (docs/rewrites/native-render/objects/native-particles.md, "GPU particle systems").
 
 struct Property {
     input: u32,

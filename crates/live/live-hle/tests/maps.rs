@@ -1,6 +1,6 @@
 //! Joining a custom map end to end: a package published on a real server
 //! (its HTTP API, in memory) is downloaded, checked and written by the
-//! client's `MapGate` (docs/game/maps.md §5). Every byte is invented.
+//! client's `MapGate` (docs/formats/content/maps.md §5). Every byte is invented.
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
@@ -146,7 +146,7 @@ fn a_published_package_is_fetched_over_http_and_installed() {
     let _ = std::fs::remove_dir_all(&data);
 }
 
-/// The Mods screen's install counts a download (docs/live/live-api.md "The
+/// The Mods screen's install counts a download (docs/live/live-server/api/live-api.md "The
 /// mod repository"): the manifest asked for with a fresh `read` token once
 /// the map is written. The server counts an account once per package, so a
 /// second install leaves the count at 1; a GET with no token counts nothing.

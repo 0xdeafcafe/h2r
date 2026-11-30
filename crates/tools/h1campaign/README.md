@@ -21,7 +21,7 @@ Halo 1 campaign levels as Halo 2 v8 maps: a level is converted onto a pinned ret
 
 ## Docs
 
-- [halo1/campaign.md](../../../docs/halo1/campaign.md)
-- [halo1/ai.md](../../../docs/halo1/ai.md)
-- [halo1/scripts.md](../../../docs/halo1/scripts.md)
-- [formats/pathfinding.md](../../../docs/formats/pathfinding.md)
+- [halo1/campaign.md](../../../docs/tools/h1/campaign/campaign.md)
+- [halo1/ai.md](../../../docs/tools/h1/ai/ai.md)
+- [halo1/scripts.md](../../../docs/tools/h1/campaign/scripts.md)
+- [formats/pathfinding.md](../../../docs/formats/tags/pathfinding.md)

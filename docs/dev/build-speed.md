@@ -3,8 +3,8 @@
 How long `cargo check` and `cargo test` take on this workspace, what was
 changed to shorten them, how to measure it, and what is left. The game
 image's clang build is a separate pipeline with its own notes:
-[BUILD-CACHE.md](../lifter/BUILD-CACHE.md),
-[build-perf.md](../lifter/notes/build-perf.md) and the unmerged `build-speed-2`
+[BUILD-CACHE.md](../recompiler/emit/build-cache.md),
+[build-perf.md](../recompiler/emit/notes/build-perf.md) and the unmerged `build-speed-2`
 branch (optimisation tiers for the generated C).
 
 Status: the changes below are committed but **not measured**. They were
@@ -214,7 +214,7 @@ The map, tag and script tools (`firefight kit`, `forge build`, `rules`,
 `variants`, `tags`, `hud`, `shader` and the rest) are a second binary,
 `crates/apps/h2-tools`, which depends on format and tool crates only: no
 runtime, renderer, audio or agent server
-([cli-tools.md](../runtime/cli-tools.md)). `h2 <tool>` runs it with the
+([cli-tools.md](../apps/h2-tools/cli-tools.md)). `h2 <tool>` runs it with the
 same words. A change to a tool, or to a crate only the tools use
 (`firefight-kit`, `forge-build`, `hud-kit`, `superbounce`, `lsp-server`),
 relinks `h2-tools` and leaves `h2` alone.
@@ -511,7 +511,7 @@ and records nothing in the ledger, since it proves only some tests.
 ### 4. The test ledger
 
 xtask records passes in `xtask-ledger` in the cache directory
-([storage.md](../runtime/storage.md#host-directories);
+([storage.md](../runtime/vfs/storage.md#host-directories);
 `~/Library/Caches/h2recomp/xtask-ledger` on a Mac), one file per key
 (`crates/tools/xtask/src/ledger.rs`). A package's key covers what its
 test run can depend on:

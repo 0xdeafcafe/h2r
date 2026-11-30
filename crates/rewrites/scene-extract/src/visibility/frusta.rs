@@ -1,5 +1,5 @@
 //! The window frusta of mode 0 and the object test against them
-//! (docs/graphics/native-visibility.md, "Objects").
+//! (docs/rewrites/native-render/world/native-visibility.md, "Objects").
 //!
 //! For each window left after the merge, `0x00172ee0` builds a frustum with
 //! `0x00163db0` from the window's rectangle, not its polygon: a box and six

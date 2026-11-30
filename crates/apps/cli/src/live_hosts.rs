@@ -1,4 +1,4 @@
-//! `h2 live hosts start|list|stop` (docs/live/dedicated-host.md): an admin
+//! `h2 live hosts start|list|stop` (docs/live/live-server/dedicated-host/dedicated-host.md): an admin
 //! starts a custom dedicated host by hand, lists running and recent hosts,
 //! or stops one. Dispatched from `live_cmd.rs`.
 //!
@@ -21,7 +21,7 @@ const USAGE: &str = "usage: h2 live hosts start --map MAP [--variant VARIANT]
        [--transport udp|tunnel] [--no-launch] [--live URL]
        [--data DIR | --as GAMERTAG]";
 
-/// The parsed command: the `POST /v1/admin/hosts` body (docs/live/live-api.md).
+/// The parsed command: the `POST /v1/admin/hosts` body (docs/live/live-server/api/live-api.md).
 pub(crate) struct HostStart {
     map: String,
     variant: Option<String>,

@@ -1,4 +1,4 @@
-//! A script's objective on the HUD kit (docs/game/hud-kit.md, "The scripted
+//! A script's objective on the HUD kit (docs/tools/hud-kit/hud-kit.md, "The scripted
 //! objective HUD"): the objective, marks, meter and countdown a script sets
 //! with the `hud.objective` capability (`objective`, `objective_mark`,
 //! `meter`, `countdown`) are kept per team in the VM's state

@@ -1,4 +1,4 @@
-//! Block-out pieces in a session (docs/game/forge-blockout.md, "In the
+//! Block-out pieces in a session (docs/extensions/forge/forge-blockout.md, "In the
 //! document" and "Reaching the game"; the session's methods are
 //! `session/pieces.rs`).
 //!
@@ -164,7 +164,7 @@ pub fn drop(
 }
 
 /// The setting keys of the monitor's block-out grid and dev view
-/// (docs/game/forge-blockout.md, "In the monitor").
+/// (docs/extensions/forge/forge-blockout.md, "In the monitor").
 pub const GRID_KEY: &str = "forge.blockout.grid";
 pub const DEV_VIEW_KEY: &str = "forge.blockout.dev_view";
 

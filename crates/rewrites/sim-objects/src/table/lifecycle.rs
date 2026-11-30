@@ -1,5 +1,5 @@
 //! The object system's four lifecycle slots over the Rust-owned objects
-//! table (docs/engine/world-teardown.md, lane L3, row 27 of the table):
+//! table (docs/rewrites/engine/world-teardown.md, lane L3, row 27 of the table):
 //! new map `0xb69d0`, dispose map `0xb6ab0`, activate BSP `0xb6bb0` and
 //! deactivate BSP `0xb6c50`. Written from `h2 disasm`; the order of every
 //! call and store is retail's.
@@ -21,7 +21,7 @@
 //! [`Host::gather`] after), so the guest callee sees the pool and the pool
 //! sees the callee's writes.
 //!
-//! Headroom (docs/engine/sim-rewrite.md section 1): the walk's cursor is a
+//! Headroom (docs/rewrites/sim-rewrite.md section 1): the walk's cursor is a
 //! `u32` over the pool's own high water, not retail's 16-bit word; the
 //! capacity comes from the table; no object count appears here.
 //!

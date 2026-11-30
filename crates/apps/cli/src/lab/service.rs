@@ -1,4 +1,4 @@
-//! The per-user macOS LaunchAgent for the lab host (docs/runtime/lab.md).
+//! The per-user macOS LaunchAgent for the lab host (docs/apps/cli/lab.md).
 
 mod log;
 
@@ -593,7 +593,7 @@ pub(super) fn stage_update(cfg: &HostConfig) -> Result<()> {
 
         // The checkout's new HEAD builds in the worktree and Cargo target
         // that image jobs use, so a commit both of them build compiles
-        // once (docs/runtime/lab.md, "Running and updating the LaunchAgent").
+        // once (docs/apps/cli/lab.md, "Running and updating the LaunchAgent").
         let commit = super::transfer::resolve_commit(&cfg.repo, "HEAD")?
             .context("the checkout has no HEAD commit")?;
         let checkout = super::build_cache::checkout_command(cfg, &commit)?;

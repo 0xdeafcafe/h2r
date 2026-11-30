@@ -4,7 +4,7 @@
 //! ours built on screen 200 in a game; and the value picker
 //! (`crate::ui_kit::picker`, the large dialog in a game) for the maps, the
 //! variants, the Quick Options values and the Clankers' settings
-//! (docs/game/settings-menu.md "Game Setup from the pause menu").
+//! (docs/formats/settings/settings-menu.md "Game Setup from the pause menu").
 //!
 //! - A on Change Map opens the categories (or one category's maps
 //!   straight away in the picker); A on a category opens its maps in the
@@ -105,7 +105,7 @@ pub fn map_pick(visit: &Arc<Visit>, c: Category, from_list: bool) -> Option<Pick
     let set = Arc::new(move |i: usize| match maps.get(i) {
         Some(m) => {
             // With Clankers on, the map's nav mesh is asked for now, as
-            // Game Setup's Change Map does (docs/game/bots.md §10 stage 2).
+            // Game Setup's Change Map does (docs/live/bots/bots.md §10 stage 2).
             crate::clankers::map_picked(&m.short_name());
             v.with(|s| s.draft.pick_map(m.id, &m.name));
             format!("pause game setup: the next game's map is {} ({:#x})", m.name, m.id)

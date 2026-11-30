@@ -4,7 +4,7 @@
 //! scene and renderer draw the result the way they draw Halo 2's BSP.
 //!
 //! Halo 1's shader groups name their base map at different offsets; the
-//! reads below are the smallest the viewport needs (docs/editor/editor.md,
+//! reads below are the smallest the viewport needs (docs/apps/studio/editor.md,
 //! "Halo 1 maps").
 //!
 //! The field offsets are checked on the owner's disc by

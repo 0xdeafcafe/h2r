@@ -8,7 +8,7 @@ Switch: `-c build_mode.mode=debug|release`, `-c build_mode.steamos=true|false`, 
 the SteamOS package. Cargo manifests still declare crates, features and
 dependencies: `scripts/update-buck.py` turns them into BUCK files, and the
 generated files are never edited by hand. Running the game is in
-[steamos.md](../runtime/steamos.md).
+[steamos.md](../apps/app/steamos.md).
 
 ## Setup
 
@@ -40,7 +40,7 @@ and any of the keys below.
 | `[steamos] device` | The Steam Machine's host name or address. Found over mDNS when unset. |
 | `[build_mode] mode` | `debug` (default, Cargo's dev profile) or `release`. |
 | `[build_mode] steamos` | Compile and link against the Steam Runtime 4 sysroot, so binaries run on SteamOS and on any newer glibc. On by default when the toolchain has the sysroot (devenv). A Nix-glibc `h2` cannot load the host's Vulkan driver. |
-| `[build_mode] dhat` | `true` builds binaries that declare a `dhat-heap` feature (`h2`) with the dhat heap profiler as their allocator ([profiling.md](../perf/profiling.md#heap-profile)). |
+| `[build_mode] dhat` | `true` builds binaries that declare a `dhat-heap` feature (`h2`) with the dhat heap profiler as their allocator ([profiling.md](../tools/perf/profiling.md#heap-profile)). |
 | `[build_mode] lto` | `off`, `thin` or `fat`: cross-crate LTO when linking binaries. `thin` by default in release (it doubles the `h2` link to about a minute), `off` in debug. `fat` ran out of memory on a 64 GB host. |
 
 ## Targets
@@ -134,8 +134,8 @@ the workflow (`BUCK2_TAG`, `BUCK2_SHA256`, installed by
   `third-party/rust/` fails.
 - `build` runs `buck2 build -c build_mode.mode=release //crates/apps/cli:h2
   //crates/apps/h2-tools:h2-tools`, the Linux and SteamOS desktop binary
-  and the tools it runs ([linux.md](../runtime/linux.md),
-  [cli-tools.md](../runtime/cli-tools.md)).
+  and the tools it runs ([linux.md](../apps/app/linux.md),
+  [cli-tools.md](../apps/h2-tools/cli-tools.md)).
 
 The game module (`//platform/linux:module`) and the SteamOS package
 (`//platform/steamos:run`) read the disc, so CI never builds them.
@@ -155,6 +155,6 @@ The game module (`//platform/linux:module`) and the SteamOS package
 
 ## Related
 
-- [steamos.md](../runtime/steamos.md): playing on Linux and on a Steam Machine
-- [linux.md](../runtime/linux.md): the Linux game module and desktop host
+- [steamos.md](../apps/app/steamos.md): playing on Linux and on a Steam Machine
+- [linux.md](../apps/app/linux.md): the Linux game module and desktop host
 - [build-speed.md](build-speed.md): Cargo build speed

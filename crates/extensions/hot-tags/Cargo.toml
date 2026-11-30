@@ -1,6 +1,6 @@
 [package]
 name = "hot-tags"
-description = "Live edits of the running game's tags in guest memory, by field path from the tag definitions, with a journal to list and revert them (docs/graphics/hot-iteration.md)"
+description = "Live edits of the running game's tags in guest memory, by field path from the tag definitions, with a journal to list and revert them (docs/platform/hot-render/hot-iteration.md)"
 edition.workspace = true
 version.workspace = true
 license.workspace = true

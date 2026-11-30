@@ -1,6 +1,6 @@
 //! The field panel's row model: one element of a tag as rows a person can
 //! read, with no UI calls. The panel draws these rows and `tag.fields`
-//! returns them, so the two never disagree (`docs/editor/tag-editing.md`,
+//! returns them, so the two never disagree (`docs/apps/studio/tag-editing.md`,
 //! "One row model").
 use std::collections::BTreeMap;
 

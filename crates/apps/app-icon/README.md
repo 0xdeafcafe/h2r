@@ -16,4 +16,4 @@ The app icon for the unbundled Mac windows (`h2 play`, `h2-editor`), built from 
 
 ## Docs
 
-- [app.md](../../../docs/runtime/app.md)
+- [app.md](../../../docs/apps/app/app.md)

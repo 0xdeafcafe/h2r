@@ -1,4 +1,4 @@
-//! The players state as a store the `World` holds by value (docs/engine/sim-world.md,
+//! The players state as a store the `World` holds by value (docs/rewrites/sim-world/sim-world.md,
 //! "The players store"): no static and no lock. A system reaches it through
 //! the world's typed lookup, `World::get::<PlayersState>()`.
 

@@ -1,5 +1,5 @@
-//! Every marker and its shape (docs/game/gametype-markers.md, "The
-//! markers"; docs/game/gametype-marker-forms.md, "The kinds"). The
+//! Every marker and its shape (docs/formats/game-markers/gametype-markers.md, "The
+//! markers"; docs/formats/game-markers/gametype-marker-forms.md, "The kinds"). The
 //! numbers are ours, in world units; a player stands 0.7 tall.
 use crate::LIFT;
 use crate::area::Area;
@@ -35,7 +35,7 @@ pub enum Volume {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum SpawnUse {
     /// Any spawn in a round: every starting location until a document
-    /// says otherwise (docs/game/gametype-marker-forms.md, slice MK16).
+    /// says otherwise (docs/formats/game-markers/gametype-marker-forms.md, slice MK16).
     #[default]
     Respawn,
     /// The round's first spawn only.
@@ -485,7 +485,7 @@ impl Kind {
 
     /// The boundary of `area` alone, in the centre marker's own space, in
     /// `c`: the wall a game draws for a zone in play
-    /// (docs/game/gametype-marker-forms.md, "Boundaries"), with none of a
+    /// (docs/formats/game-markers/gametype-marker-forms.md, "Boundaries"), with none of a
     /// hill's or a site's pip, post or plate ([`shapes::wall`]).
     pub fn wall(area: &Area, c: [f32; 3]) -> Mesh {
         let mut m = Mesh::default();
@@ -494,7 +494,7 @@ impl Kind {
     }
 
     /// The parts the kind draws in `form`
-    /// (docs/game/gametype-marker-forms.md, "The kinds"). Empty for a
+    /// (docs/formats/game-markers/gametype-marker-forms.md, "The kinds"). Empty for a
     /// kind with no play form.
     pub fn parts(&self, form: Form) -> Parts {
         self.build(keep_of(form), None).parts

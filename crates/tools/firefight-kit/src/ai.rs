@@ -34,7 +34,7 @@ const COVENANT_TEAM: u16 = Faction::Covenant.team() as u16;
 /// 0x275cb0): `ff_hunt_NN` sends a squad at base NN.
 pub(crate) const HUNT_PREFIX: &str = "ff_hunt_";
 /// The orders an allied squad is given: `ff_hold_NN` keeps a squad at
-/// base NN (docs/game/firefight.md, "Allies").
+/// base NN (docs/formats/firefight/firefight.md, "Allies").
 pub(crate) const HOLD_PREFIX: &str = "ff_hold_";
 
 pub(crate) fn hunt_name(base: usize) -> String {

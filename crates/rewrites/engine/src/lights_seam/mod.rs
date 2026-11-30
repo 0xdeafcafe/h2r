@@ -1,5 +1,5 @@
-//! The lights as a `World` row (docs/engine/sim-world.md, "Store slots";
-//! docs/engine/sim-world-design.md, slice L1). The tick's light walk `c1400`
+//! The lights as a `World` row (docs/rewrites/sim-world/sim-world.md, "Store slots";
+//! docs/rewrites/sim-world/sim-world-design.md, slice L1). The tick's light walk `c1400`
 //! is [`rows::WALK`]: `sim_objects::lights::walk` over the world's light and
 //! object stores, with the guest functions it still needs as declared
 //! callees. [`host::RowHost`] answers the kernels' questions: the definitions
@@ -35,7 +35,7 @@ pub mod rows;
 /// The row's guest entry.
 pub const ENTRY: u32 = guest_layout::points::LIGHTS_UPDATE.base;
 
-/// The guest functions the row calls (docs/lifter/lift-pruning.md): they
+/// The guest functions the row calls (docs/recompiler/emit/lift-pruning.md): they
 /// stay in the lift.
 pub const GUEST_CALLS: &[u32] = &[
     rows::LINK.entry,

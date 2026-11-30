@@ -6,7 +6,7 @@
 //! `game.stop` start and end the editor's own game (`h2 play --editor`) as
 //! a request the window or `h2-editor --serve` takes once a frame, and
 //! `game.mode` picks which game the panel follows, and `game.camera` the
-//! own game's camera (`play::camera`). docs/editor/game-view.md, docs/editor/agent-api.md.
+//! own game's camera (`play::camera`). docs/apps/studio/game-view.md, docs/apps/studio/agent-api/agent-api.md.
 
 use std::path::PathBuf;
 use std::time::Instant;

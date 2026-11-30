@@ -1137,7 +1137,7 @@ fn the_start_state_line_names_the_consoles_once() {
     );
 }
 
-/// docs/live/live-coop-join.md 13.4: a Live co-op host alone in a
+/// docs/live/coop/live-coop-join.md 13.4: a Live co-op host alone in a
 /// networked campaign lobby starts; nothing else that one console does.
 #[test]
 fn a_host_alone_lifts_the_co_op_check_with_the_solo_start() {
@@ -1352,7 +1352,7 @@ fn the_retail_co_op_lobby_on_live_drawn_from_the_disc() {
     }
 }
 
-/// docs/runtime/snapshots.md: the screens block a snapshot while this
+/// docs/runtime/snapshot/snapshots.md: the screens block a snapshot while this
 /// console hosts or joined a co-op campaign, while the join screen is due
 /// and while the hooks are armed; idle they don't.
 #[test]

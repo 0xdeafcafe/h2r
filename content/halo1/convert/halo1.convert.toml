@@ -1,6 +1,6 @@
 # The Halo 1 converter (crates/apps/cli/src/h1_import.rs): every level of
 # the campaign and its Halo 2-assets variant, and every multiplayer map in
-# both sandboxes (docs/halo1/campaign.md, "Importing").
+# both sandboxes (docs/tools/h1/campaign/campaign.md, "Importing").
 converter = "halo1"
 
 [settings]

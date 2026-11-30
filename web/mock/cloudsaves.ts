@@ -1,4 +1,4 @@
-// Cloud saves for the mock (docs/live/live-api.md "Cloud saves"), so the
+// Cloud saves for the mock (docs/live/live-server/api/live-api.md "Cloud saves"), so the
 // dashboard's Games screen lists and deletes saves without a server:
 // `GET /v1/accounts/{xuid}/storage`, `GET` and `DELETE .../storage/{kind}/{name}`,
 // for the account's own token only. Each account starts with a few invented

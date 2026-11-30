@@ -478,7 +478,7 @@ fn the_follower_jumps_at_a_jump() {
 /// ledge, a narrow gap and a wide one), as counts, links and coordinates
 /// to the millimetre. When this changes, the maps' `.bots` files built
 /// before are wrong: bump `cache::GENERATOR` (so every map is built again,
-/// docs/game/bots.md §10 stage 2) and record the new pair here.
+/// docs/live/bots/bots.md §10 stage 2) and record the new pair here.
 #[test]
 fn generator_output_is_pinned() {
     let bsp = floors_bsp(&[

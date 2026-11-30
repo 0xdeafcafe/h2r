@@ -1,5 +1,5 @@
 //! A light layer's sorted entries into the scene
-//! (docs/graphics/framescene.md, slice 4, "The light passes and the
+//! (docs/rewrites/frame-scene/frame-scene.md, slice 4, "The light passes and the
 //! shadow layers"): what the guest's first geometry handler `0x0004d0b0`
 //! supplies for a gathered group, read at the layer build instead, so
 //! the native light and shadow stages can draw the layer from the scene
@@ -67,7 +67,7 @@ pub const ACTIVE_BSP: u32 = 0x004e_0348;
 /// before its layers: `0x00032912` is `movss [0x00485a30], xmm0`, the
 /// product loaded from `[esp+0x14]` at `0x0003290a`. It is the word layer
 /// inputs 16 and 17 read (`layout::layer_inputs::LIGHT_WEIGHT`;
-/// docs/graphics/e3-lighting.md, "Sun shadows from objects").
+/// docs/rewrites/native-render/lighting/e3-lighting.md, "Sun shadows from objects").
 pub const OBJECT_SHADOW_WEIGHT: u32 = crate::layout::layer_inputs::LIGHT_WEIGHT;
 /// The shadow projection block, 36 words.
 pub const SHADOW_PROJECTION: u32 = 0x004c_9798;

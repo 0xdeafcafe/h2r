@@ -2,7 +2,7 @@
 //! edits past a rect, as the agent API ([`super::Provider`], registered
 //! in [`super::seams`]). Each is a write of the screen's `wgit` tag in
 //! the open menu map's tag document (`app::ui_screens::edit::retail_tag`,
-//! docs/game/ui-builder.md "Retail tag edits"): an undo step of the
+//! docs/extensions/game/ui-builder.md "Retail tag edits"): an undo step of the
 //! window's, saved with the map as a patch by `ui.save`. They answer as
 //! the other edits do ([`super::ui_edit`]); a screen of ours is refused.
 

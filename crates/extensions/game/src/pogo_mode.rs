@@ -1,4 +1,4 @@
-//! Superbounce's Pogo Stick (docs/game/pogo-stick.md): the feature.
+//! Superbounce's Pogo Stick (docs/live/superbounce/pogo-stick.md): the feature.
 //!
 //! **When it is on.** The feature is on by default and `H2_FEATURES=-pogo`
 //! leaves it out. Installed, it acts only in a game whose rules script is
@@ -27,7 +27,7 @@ pub struct Pogo;
 
 impl hooks::Feature for Pogo {
     fn manifest(&self) -> hooks::Manifest {
-        hooks::Manifest::new(FEATURE, "Superbounce's Pogo Stick").doc("docs/game/pogo-stick.md")
+        hooks::Manifest::new(FEATURE, "Superbounce's Pogo Stick").doc("docs/live/superbounce/pogo-stick.md")
     }
 
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
@@ -52,7 +52,7 @@ impl hooks::Feature for PogoView {
             VIEW_FEATURE,
             "The Pogo Stick's chase camera and riding pose",
         )
-        .doc("docs/game/pogo-stick.md")
+        .doc("docs/live/superbounce/pogo-stick.md")
         // Render hooks on private views only: a recorded film's hook
         // digest does not include it.
         .presentation_only()

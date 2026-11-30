@@ -1,5 +1,5 @@
 //! Tell the host window to show its loading picture before the guest starts
-//! dismantling the match and loading the main menu (docs/runtime/level-boot.md).
+//! dismantling the match and loading the main menu (docs/apps/app/level-boot.md).
 
 use std::sync::{Arc, Mutex};
 
@@ -75,7 +75,7 @@ impl Feature for ReturnToMenu {
             ID,
             "Show the host loading picture during the return to the menu",
         )
-        .doc("docs/runtime/level-boot.md")
+        .doc("docs/apps/app/level-boot.md")
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {

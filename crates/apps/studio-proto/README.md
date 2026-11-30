@@ -19,5 +19,5 @@ The studio agent API's names, short forms and client: JSON-RPC 2.0 over a local 
 
 ## Docs
 
-- [agent-api.md](../../../docs/editor/agent-api.md)
-- [agent-api.md](../../../docs/runtime/agent-api.md)
+- [agent-api.md](../../../docs/apps/studio/agent-api/agent-api.md)
+- [agent-api.md](../../../docs/extensions/agent/agent-api.md)

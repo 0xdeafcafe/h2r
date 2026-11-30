@@ -1,5 +1,5 @@
 //! The convex hull of integer points by exact arithmetic
-//! (docs/game/forge-blockout.md, "The natural set").
+//! (docs/extensions/forge/forge-blockout.md, "The natural set").
 //!
 //! Every test is an integer sign, so the hull of a point set is the same on
 //! every host and a face is exactly planar: its vertices are the points of

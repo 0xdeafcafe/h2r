@@ -1,5 +1,5 @@
 // /dash/admin/style: the dense dashboard's components on fixed data, laid
-// out as the Live admin's usage screen is (docs/live/web-boundary.md §3).
+// out as the Live admin's usage screen is (docs/live/web/web-boundary.md §3).
 // Nothing is fetched and nothing needs signing in.
 
 import { createMemo, createSignal } from "solid-js";

@@ -1,4 +1,4 @@
-//! Seam drops in sim mode (docs/runtime/sim.md, "Seam drops"): the glue
+//! Seam drops in sim mode (docs/live/sim-bench/sim.md, "Seam drops"): the glue
 //! between the game and the pure job ([`sim_bench::drops::Job`]).
 //!
 //! A `before` on the game tick (`sim: drops`, last in the chain, so after

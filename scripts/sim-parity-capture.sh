@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Capture one sim parity trace from the running game (docs/engine/sim-rewrite.md,
-# "Verification ladder", rung 2b; docs/runtime/agent-api-sim.md, "sim.parity").
+# Capture one sim parity trace from the running game (docs/rewrites/sim-rewrite.md,
+# "Verification ladder", rung 2b; docs/extensions/agent/agent-api-sim.md, "sim.parity").
 #
 #   scripts/sim-parity-capture.sh SCENARIO [TICKS] [NAME]
 #

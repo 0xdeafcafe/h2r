@@ -524,7 +524,7 @@ async fn optimatch_searches_filter_by_playlist_window_and_room() {
         StatusCode::BAD_REQUEST
     );
 }
-/// A host's variant options for its next game (docs/game/game-options.md
+/// A host's variant options for its next game (docs/extensions/game/game-options.md
 /// section 3) are kept on its session and listed; an update replaces them,
 /// and a malformed block is refused at create and at update. The Worker
 /// runs these routes too.
@@ -578,7 +578,7 @@ async fn sessions_carry_the_hosts_variant_options() {
     );
 }
 
-/// A host's rules IR hash (docs/game/rules-engine.md, "Carrying a script")
+/// A host's rules IR hash (docs/formats/rules/rules-engine.md, "Carrying a script")
 /// is kept on its session and listed beside the variant options; an update
 /// replaces it, and a malformed hash is refused at create and at update.
 /// The Worker runs these routes too.
@@ -617,7 +617,7 @@ async fn sessions_carry_the_hosts_rules_hash() {
     );
 }
 
-/// A host's Firefight match (docs/game/firefight.md, "Live") is kept on
+/// A host's Firefight match (docs/formats/firefight/firefight.md, "Live") is kept on
 /// its session and listed; an update replaces it, `clear_firefight` drops
 /// it, and a malformed one is refused at create and at update. The Worker
 /// runs these routes too (`a_firefight_session_seats_balanced_clankers_on_the_worker`).
@@ -711,7 +711,7 @@ async fn sessions_carry_the_hosts_firefight_match() {
     );
 }
 
-/// A map variant's own wave set (docs/game/forge-firefight.md, "Other
+/// A map variant's own wave set (docs/extensions/forge/forge-firefight.md, "Other
 /// machines"): a session's `firefight` whose id no built-in has, under a
 /// name no built-in has, is kept, listed, replaced by another and cleared as
 /// a built-in's is. The Worker runs the same routes

@@ -1,6 +1,6 @@
 [package]
 name = "bitmap-edit"
-description = "The Textures tool's canvas of h2-editor: tiled RGBA8 layers with shared-tile undo snapshots, brush, fill and adjust tools, resampling, PNG in and out and dirty-rectangle tracking (docs/editor/modeling.md)"
+description = "The Textures tool's canvas of h2-editor: tiled RGBA8 layers with shared-tile undo snapshots, brush, fill and adjust tools, resampling, PNG in and out and dirty-rectangle tracking (docs/tools/mesh-edit/modeling.md)"
 edition.workspace = true
 version.workspace = true
 license.workspace = true

@@ -1,5 +1,5 @@
 //! Writing a scene: the one writer is the sim thread, during the frame
-//! step (docs/graphics/framescene.md, section 4.5). Views are written one
+//! step (docs/rewrites/frame-scene/frame-scene.md, section 4.5). Views are written one
 //! at a time, so each view's ranges are contiguous; a view is sealed when
 //! the next opens or the scene seals; a sealed scene is immutable
 //! (`Arc<FrameScene>`), and its arrays come back through a [`FreeList`]
@@ -966,7 +966,7 @@ mod tests {
         assert!(bad.check().is_err());
     }
 
-    /// Host lights (docs/game/forge-monitor-appearance.md, ML5) join the
+    /// Host lights (docs/extensions/forge/forge-monitor-appearance.md, ML5) join the
     /// open view after its candidates, one a seat even with no datum to
     /// tell them apart; they have no steps and no shadow, and a game
     /// light's candidate still merges by its datum.

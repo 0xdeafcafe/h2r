@@ -1,5 +1,5 @@
 //! `h2 graph brief`: the one markdown page an agent ports a cluster from
-//! (docs/engine/translated-tier.md, "The brief"): its functions and names,
+//! (docs/apps/cli/translated-tier.md, "The brief"): its functions and names,
 //! their disassembly, the cut with each far side marked Rust or lifted, the
 //! globals they touch and the Rust ports that already exist.
 
@@ -165,8 +165,8 @@ pub fn brief(m: &Model, s: &Scope, code: Option<CodeBytes<'_>>, max: usize) -> R
     let _ = writeln!(
         text,
         "{} functions. Port each as structured Rust; calls across the cut stay as the rewrite tool writes them; \
-         tick parity proves the cluster before its lifted code goes (docs/engine/translated-tier.md). \
-         Write for headroom (docs/engine/sim-rewrite.md, section 1 \"Headroom\").\n",
+         tick parity proves the cluster before its lifted code goes (docs/apps/cli/translated-tier.md). \
+         Write for headroom (docs/rewrites/sim-rewrite.md, section 1 \"Headroom\").\n",
         inside.len()
     );
 

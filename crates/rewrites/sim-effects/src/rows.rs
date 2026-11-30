@@ -1,5 +1,5 @@
 //! What the effect walk's row reaches in the `World`
-//! (docs/engine/sim-world-design.md, "End-state rows", row 15): the
+//! (docs/rewrites/sim-world/sim-world-design.md, "End-state rows", row 15): the
 //! effects store it writes and the objects store it reads, behind the
 //! row's `Access`. Each panics by name when the world holds no such store.
 //! The row's body is `engine::effects_seam::rows`.

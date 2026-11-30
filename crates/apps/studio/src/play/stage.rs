@@ -1,4 +1,4 @@
-//! The content stage on Studio's own game (docs/editor/content-stage.md,
+//! The content stage on Studio's own game (docs/apps/studio/content-stage.md,
 //! "The game is a separate process", "The agent flow"): the checks before
 //! anything is built or started, the own game's start on the stage's
 //! package, and what `stage.open`, `stage.shoot` and `stage.listen` do
@@ -24,7 +24,7 @@ use crate::App;
 use crate::app::subject::{STAGE_BAY, STAGE_MAP};
 
 /// The map tick every shot is taken at: the stage has nothing moving, so
-/// two runs draw the same pictures (docs/editor/content-stage.md,
+/// two runs draw the same pictures (docs/apps/studio/content-stage.md,
 /// "Determinism and references").
 pub const SHOT_TICK: u64 = 90;
 /// The lightings every shot is taken in, from the same sealed scene.

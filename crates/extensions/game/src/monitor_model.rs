@@ -18,7 +18,7 @@ pub mod gpu;
 
 /// The screen ids (`ui_watch::Top::id`) known to be the Appearance page.
 /// Empty until one is read from a running game (`ui.stack` with the page
-/// open; docs/game/forge-monitor-appearance.md, "Not verified"): while it
+/// open; docs/extensions/forge/forge-monitor-appearance.md, "Not verified"): while it
 /// is, [`appearance_screen`] answers by [`OTHER_SCREENS`].
 pub const APPEARANCE_SCREENS: &[u32] = &[];
 

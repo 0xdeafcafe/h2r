@@ -1,4 +1,4 @@
-//! The communicator's device types (docs/live/live-voice.md, 2.1): the
+//! The communicator's device types (docs/platform/voice/live-voice.md, 2.1): the
 //! microphone and headphone types answer with the voice port mask, each
 //! with its own change state, and nothing changes while the mask is 0.
 mod common;

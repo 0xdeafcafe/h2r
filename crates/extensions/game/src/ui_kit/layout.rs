@@ -1,4 +1,4 @@
-//! Layout checks over a [`View`] (docs/game/ui-builder.md "The checks").
+//! Layout checks over a [`View`] (docs/extensions/game/ui-builder.md "The checks").
 //!
 //! Each runs on what a [`Source`] gives: text widths and line heights,
 //! and, for the checks on art, the images' own pixels. The synthetic

@@ -1,4 +1,4 @@
-//! `h2uwp.exe`, the Xbox app (docs/runtime/xbox.md).
+//! `h2uwp.exe`, the Xbox app (docs/apps/uwp-host/xbox.md).
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 #[cfg(windows)]

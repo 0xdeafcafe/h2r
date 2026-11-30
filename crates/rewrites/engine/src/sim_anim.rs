@@ -1,5 +1,5 @@
 //! The guest side of `sim_anim`: one animation stream evaluated natively at
-//! `0x2798a0` (docs/engine/anim-sampling.md).
+//! `0x2798a0` (docs/rewrites/sim-anim/anim-sampling.md).
 //!
 //! `0x2798a0` is the call the three evaluation wrappers (`0x279d80`,
 //! `0x279e40`, `0x27a060`) make once they hold a resolved view of the
@@ -21,20 +21,20 @@
 //!
 //! [`skeleton`] is phase 1b: the skeleton walk of `bd090`, the node records
 //! turned into node matrices by `sim_anim::build_matrices`
-//! (docs/engine/skeleton-walk.md).
+//! (docs/rewrites/engine/skeleton-walk.md).
 //!
 //! [`markers`](markers) is phase 1c's marker slice: `b8d30`'s marker lookup
 //! with the group scan and transform fill of `1d8f00` and `1d8f50` by
-//! `sim_anim::model_markers` (docs/engine/markers.md).
+//! `sim_anim::model_markers` (docs/rewrites/engine/markers.md).
 //! [`palette`](palette) is phase 1c's first-person slice: the bone
-//! palette of `16760c` by `sim_anim::palette` (docs/engine/palette.md).
+//! palette of `16760c` by `sim_anim::palette` (docs/rewrites/engine/palette.md).
 //! [`unit_aim`] and [`first_person_filters`] run the complete caller
 //! segments at `c7840` and `166d75`. The latter inlines the [`filter`]
 //! step `11eed0` for the seat axes and weapon slots.
 //!
 //! [`graph_walk`] is phase 1b's other loop: the animation graph's node
 //! walk `1dd1c0` by `sim_anim::graph_matrices`, checked against the guest
-//! at every call by its arm (docs/engine/skeleton-walk.md, "The graph walk
+//! at every call by its arm (docs/rewrites/engine/skeleton-walk.md, "The graph walk
 //! `1dd1c0`").
 mod segments;
 pub use segments::{FIRST_PERSON_FILTER_SITES, UNIT_AIM_SITES, first_person_filters, unit_aim};
@@ -231,7 +231,7 @@ struct Plan {
 /// One `0x2798a0` call's inputs as its wrapper leaves them: the frame in
 /// XMM1, the weight in XMM4, the stack arguments and the 12-byte view at
 /// ESI. A caller with no guest frame (the render setup's display overlay,
-/// docs/graphics/native-objects.md "Object setup") builds it in Rust.
+/// docs/rewrites/native-render/objects/native-objects.md "Object setup") builds it in Rust.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StreamCall {
     /// The MXCSR the setup and the evaluators run under.
@@ -629,7 +629,7 @@ fn skeleton_link(
     Ok(i32::from(read(g.u16(at.wrapping_add(field)))? as i16))
 }
 
-/// The direct test's inputs (`0x27a100`, docs/engine/anim-sampling.md
+/// The direct test's inputs (`0x27a100`, docs/rewrites/sim-anim/anim-sampling.md
 /// "Direct test"): the element's entries, each resolved through the remap
 /// to its record, with the records of its ancestors and of its children
 /// below the node cap, walked through the skeleton's links as retail walks
@@ -732,7 +732,7 @@ fn read_direct(
     Ok(::sim_anim::Direct { constants, entries })
 }
 
-/// The remap as the evaluators read it (docs/engine/anim-sampling.md
+/// The remap as the evaluators read it (docs/rewrites/sim-anim/anim-sampling.md
 /// "Remapped skeletons").
 struct Table {
     targets: Vec<Option<u16>>,

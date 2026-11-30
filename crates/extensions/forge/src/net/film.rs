@@ -1,4 +1,4 @@
-//! A Forge session in a film (docs/game/forge-design.md, "Films and
+//! A Forge session in a film (docs/extensions/forge/forge-design.md, "Films and
 //! determinism"): the session's welcome at its start, and each item of the
 //! host's stream at the tick the machine applied it. The records are the
 //! messages' bytes; the film's tag and framing are the game's

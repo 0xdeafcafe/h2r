@@ -1,6 +1,6 @@
 //! The four lifecycle drivers `0x137ca0`, `0x137d00`, `0x137d40` and
 //! `0x137da0` (`engine::lifecycle`) against the lifted original
-//! (docs/engine/world-teardown.md, "Comparison strategy", lane L1).
+//! (docs/rewrites/engine/world-teardown.md, "Comparison strategy", lane L1).
 //!
 //! The lifted driver runs over the image's own table at `0x440dd8`; every
 //! callback it reaches (the table's, `0x137dd0`, `_controlfp`) is a stub

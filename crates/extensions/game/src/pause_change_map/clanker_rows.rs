@@ -1,6 +1,6 @@
 //! Clanker Options on the pause menu's Game Setup: the Clankers page's
 //! settings (`crate::clankers::DEFS`) as a list of ours, one line a row,
-//! A on a row opening the value picker (docs/game/settings-menu.md "Game
+//! A on a row opening the value picker (docs/formats/settings/settings-menu.md "Game
 //! Setup from the pause menu").
 //!
 //! The lobby's page is a dialog on Quick Options' tag, which is in

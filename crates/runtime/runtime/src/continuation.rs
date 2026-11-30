@@ -20,7 +20,7 @@ pub type Continuation =
     Box<dyn FnOnce(&mut CpuAbi, &mut ExecCtx) -> Result<TransferAbi, GuestFault> + Send>;
 
 /// One slot of a context's continuation pool, for machine snapshots
-/// (docs/runtime/snapshots.md). Every slot's generation is kept, live or
+/// (docs/runtime/snapshot/snapshots.md). Every slot's generation is kept, live or
 /// not, so tokens made after a load are the tokens the original would have
 /// made: they land on the guest stack, so they are guest-visible.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -58,7 +58,7 @@ pub enum LayoutError {
 }
 
 /// A live continuation, for snapshot quiescence checks
-/// (docs/runtime/snapshots.md): what made it and which guest call it waits
+/// (docs/runtime/snapshot/snapshots.md): what made it and which guest call it waits
 /// on. A continuation is a Rust closure, so a machine holding one cannot be
 /// saved unless its maker knows how to rebuild it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

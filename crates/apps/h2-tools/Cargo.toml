@@ -1,6 +1,6 @@
 [package]
 name = "h2-tools"
-description = "The h2-tools binary: the offline map, tag and script tools `h2 <tool>` runs, linked without the game (docs/runtime/cli-tools.md)"
+description = "The h2-tools binary: the offline map, tag and script tools `h2 <tool>` runs, linked without the game (docs/apps/h2-tools/cli-tools.md)"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
@@ -11,7 +11,7 @@ name = "h2-tools"
 path = "src/main.rs"
 
 # Only crates that read or write map, tag, script and disc files: no
-# runtime, renderer, audio or agent server (docs/runtime/cli-tools.md).
+# runtime, renderer, audio or agent server (docs/apps/h2-tools/cli-tools.md).
 [dependencies]
 anyhow.workspace = true
 # The default disc, disc maps and no-clobber output, shared with h2.
@@ -30,21 +30,21 @@ shaders = { path = "../../formats/shaders" }
 # `h2 extract-shaders`: the corpus's content hashes.
 sha2.workspace = true
 serde_json.workspace = true
-# `h2 firefight kit` (docs/game/firefight.md).
+# `h2 firefight kit` (docs/formats/firefight/firefight.md).
 firefight-kit = { path = "../../tools/firefight-kit" }
 # `h2 testmap`, `h2 firefight kit --probe`, `h2 forge build|check`.
 scenario-edit = { path = "../../tools/scenario-edit" }
 forge-doc.workspace = true
 forge-build.workspace = true
-# `h2 hud preview` and `h2 hud sheet` (docs/game/hud-kit.md).
+# `h2 hud preview` and `h2 hud sheet` (docs/tools/hud-kit/hud-kit.md).
 hud-kit = { path = "../../tools/hud-kit" }
-# `h2 package check|build`: the package build (docs/editor/studio-redesign.md).
+# `h2 package check|build`: the package build (docs/apps/studio/studio-redesign.md).
 workspace = { path = "../../tools/workspace" }
-# `h2 tags build --project`: the content stage (docs/editor/content-stage.md).
+# `h2 tags build --project`: the content stage (docs/apps/studio/content-stage.md).
 content-kit = { path = "../../tools/content-kit" }
-# `h2 superbounce scan` (docs/game/superbounce.md, "Spots in the geometry").
+# `h2 superbounce scan` (docs/live/superbounce/superbounce.md, "Spots in the geometry").
 superbounce = { path = "../../live/superbounce" }
-# `h2 rules`: the scripted game types' tooling (docs/game/rules-engine.md).
+# `h2 rules`: the scripted game types' tooling (docs/formats/rules/rules-engine.md).
 rules.workspace = true
 settings = { path = "../../formats/settings" }
 # `h2 variants port`: self-contained .h2variant files (variants_cmd.rs).

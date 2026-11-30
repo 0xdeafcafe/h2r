@@ -1,5 +1,5 @@
 //! A ship's flights on the host: the keyed path the host flies a vehicle
-//! along with no AI pilot (docs/game/rules-world-api.md, "Vehicles and
+//! along with no AI pilot (docs/formats/rules/rules-world-api.md, "Vehicles and
 //! drop ships"). The pose each tick is `rules::vehicles::Flight`'s, the
 //! same integer math the fake runs, so a machine that replays the entry
 //! and a film put the ship at the same place on the same tick.

@@ -1,6 +1,6 @@
 //! What a mod contains, in detail: the report `h2 live maps analyze`
 //! writes and `h2 live maps details` sends (live_proto::maps::Contents,
-//! docs/game/maps.md §5, "Details"). Where [`crate::live_mod_features`]
+//! docs/formats/content/maps.md §5, "Details"). Where [`crate::live_mod_features`]
 //! ticks a checklist, this says what changed:
 //!
 //! - **tag classes**: per group (weapons, render models, shaders,

@@ -1,6 +1,6 @@
 //! The desktop input the Forge session consumes. The window draws no Forge
 //! page: the monitor HUD and the Forge screens are the game's
-//! (docs/game/forge-firefight-ui.md).
+//! (docs/extensions/forge/forge-firefight-ui.md).
 
 use std::sync::Arc;
 

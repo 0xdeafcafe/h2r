@@ -1,4 +1,4 @@
-//! Sculpt brushes on synthetic grids (docs/editor/modeling.md,
+//! Sculpt brushes on synthetic grids (docs/tools/mesh-edit/modeling.md,
 //! "Sculpting"): each brush's shape, refinement, the cut's clean rim, the
 //! op as a replayable value, and refusals that change nothing.
 

@@ -1,5 +1,5 @@
 //! The co-op test's log and checklist (`h2 coop test`, `h2 coop verdict`;
-//! docs/live/live-coop.md section 12): which lines of each game go into the
+//! docs/live/coop/live-coop.md section 12): which lines of each game go into the
 //! merged log, how a merged line reads, and which checklist steps a log
 //! shows.
 //!
@@ -136,7 +136,7 @@ struct Step {
     rule: Rule,
 }
 
-/// docs/live/live-coop.md sections 11.3 and 9.2, in the order a run passes
+/// docs/live/coop/live-coop.md sections 11.3 and 9.2, in the order a run passes
 /// them.
 const STEPS: &[Step] = &[
     Step {
@@ -307,11 +307,11 @@ pub struct StepResult {
 pub struct Verdict {
     pub steps: Vec<StepResult>,
     /// One line per late guest: whether and when it joined in progress
-    /// (docs/live/live-coop.md section 14), then the host's admissions.
+    /// (docs/live/coop/live-coop.md section 14), then the host's admissions.
     pub joins: Vec<Join>,
     /// A run whose host started alone (`--solo-start`: no lobby guests,
     /// every guest late): the solo start's steps
-    /// (docs/live/live-coop-join.md 13.4). Empty otherwise.
+    /// (docs/live/coop/live-coop-join.md 13.4). Empty otherwise.
     pub solo: Vec<Join>,
     /// Merged lines that look like trouble, as they are.
     pub trouble: Vec<String>,
@@ -800,7 +800,7 @@ impl Verdict {
 
     pub fn render(&self) -> String {
         let mut s =
-            String::from("co-op over Live, as the logs show it (docs/live/live-coop.md 11.3):\n");
+            String::from("co-op over Live, as the logs show it (docs/live/coop/live-coop.md 11.3):\n");
         for step in &self.steps {
             let (mark, note) = match &step.seen {
                 Seen::Yes => ("x", String::new()),
@@ -1052,7 +1052,7 @@ mod tests {
             kept,
             [
                 "live: playing as Alpha (0009d7e882ecd47d) on http://127.0.0.1:8075",
-                "agent: listening on /Users/u/Library/Caches/h2recomp/coop-alpha.sock (docs/runtime/agent-api.md)",
+                "agent: listening on /Users/u/Library/Caches/h2recomp/coop-alpha.sock (docs/extensions/agent/agent-api.md)",
                 "coop-live: co-op takes up to 3 players (coop.max_players)",
                 "coop-live: 15 campaign levels (15 named)",
             ]

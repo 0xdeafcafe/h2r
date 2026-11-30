@@ -7,9 +7,9 @@
 //! back what a save there changed (`app::external`); `script.compile`
 //! compiles source into the map's script tables and `script.undo` takes
 //! it back (`app::script_edit`). Selection and following go through
-//! `Action::Script`, the window's path. docs/editor/rich-editors.md, "Scripts";
-//! docs/editor/editor-guide.md, "Scripts in VS Code and Zed";
-//! docs/editor/agent-api.md.
+//! `Action::Script`, the window's path. docs/apps/studio/rich-editors.md, "Scripts";
+//! docs/apps/studio/guide/editor-guide.md, "Scripts in VS Code and Zed";
+//! docs/apps/studio/agent-api/agent-api.md.
 
 use std::path::PathBuf;
 use std::time::Instant;

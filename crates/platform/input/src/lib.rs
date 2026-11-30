@@ -12,20 +12,20 @@
 //! * [`bindings`]: the TOML binding table for the keyboard+mouse backend.
 //! * [`layouts`]: Halo 2 button layouts (retail and added) as action tables.
 //! * [`dualsense`]: DualSense HID reports for the mute button, mute LED and
-//!   speaker path (`docs/audio/playstation-audio.md`).
+//!   speaker path (`docs/platform/audio/playstation-audio.md`).
 //! * [`pad_hid`]: the DualSense opened over raw HID next to the gamepad
 //!   backends, sending those reports (IOKit on macOS).
 //! * [`steam`], [`steam_pad`], [`trackpad`], [`haptics`]: Steam Controllers
 //!   over raw HID as pads of their own, the right trackpad aiming through
 //!   [`look`] (the mouse-look path), and the trackpad actuators as rumble
-//!   and a speaker (`docs/input/steam-controller.md`).
+//!   and a speaker (`docs/platform/input/steam-controller.md`).
 //! * [`report`]: the host pads as backends and the gate see them
 //!   (`h2 agent hostpads`).
 //! * [`touchpad`]: swipes, clicks and two-finger taps on a PlayStation
 //!   touchpad, and [`device::PadGate`], which lets the debug menu see pads
-//!   first and hide them from the game (`docs/runtime/debug-menu.md`).
+//!   first and hide them from the game (`docs/extensions/debug-menu/debug-menu.md`).
 //!
-//! See `docs/input/input.md`.
+//! See `docs/platform/input/input.md`.
 
 pub mod active;
 pub mod backend;

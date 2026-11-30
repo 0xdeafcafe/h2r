@@ -42,7 +42,7 @@ pub fn build(
     Some((velocities, accumulator))
 }
 
-/// A constraint class with a ported `vt[+0x24]` (docs/engine/havok-step.md,
+/// A constraint class with a ported `vt[+0x24]` (docs/rewrites/sim-havok/havok-step.md,
 /// "Constraints"), told apart by that slot's target: the contact class
 /// and the joint classes [`crate::joint`] covers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

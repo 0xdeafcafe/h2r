@@ -32,7 +32,7 @@ workspace_library(
     name = "sim-collision",
     crate = "sim_collision",
     crate_root = "crates/rewrites/sim-collision/src/lib.rs",
-    description = "The native collision world: BSPs decoded once, queries as single Rust calls (docs/engine/sim-rewrite-collision.md)",
+    description = "The native collision world: BSPs decoded once, queries as single Rust calls (docs/rewrites/sim-collision/sim-rewrite-collision.md)",
     features = [
         "runtime-glue",
         "synth",
@@ -60,7 +60,7 @@ workspace_test(
     name = "unit-tests",
     crate = "sim_collision",
     crate_root = "crates/rewrites/sim-collision/src/lib.rs",
-    description = "The native collision world: BSPs decoded once, queries as single Rust calls (docs/engine/sim-rewrite-collision.md)",
+    description = "The native collision world: BSPs decoded once, queries as single Rust calls (docs/rewrites/sim-collision/sim-rewrite-collision.md)",
     features = [
         "runtime-glue",
         "synth",

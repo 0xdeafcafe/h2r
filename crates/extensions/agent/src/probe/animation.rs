@@ -98,7 +98,7 @@ pub(crate) async fn lookup(
 }
 
 /// A channel's playback rate, `f32`: the frame setter advances the frame
-/// by the tick length times it (docs/runtime/agent-api.md,
+/// by the tick length times it (docs/extensions/agent/agent-api.md,
 /// `world.object.animate`).
 const CHANNEL_RATE: u32 = 0x18;
 /// The jmad root's animation block: a count (`i32`) and a pointer.

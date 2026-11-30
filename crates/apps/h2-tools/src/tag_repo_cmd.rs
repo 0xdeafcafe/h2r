@@ -1,6 +1,6 @@
 //! `h2 tags extract`, `h2 tags build`, `h2 tags reassemble` and `h2 tags
-//! catalogue`: the loose tag repository (docs/formats/tag-repo.md), the
-//! maps it gives back and the assets it holds (docs/engine/asset-store.md).
+//! catalogue`: the loose tag repository (docs/formats/tags/tag-repo.md), the
+//! maps it gives back and the assets it holds (docs/tools/workspace/asset-store.md).
 use std::collections::BTreeSet;
 use std::fs::File;
 use std::io::BufReader;
@@ -50,10 +50,10 @@ const USAGE: &str = "usage:
       written when missing or stale (--force: always), then one line per
       group that has variants: the keys, the files and the variant
       readings as the store keeps them, and the assets by asset hash
-      after the normal forms (docs/engine/asset-store.md, 'Normal forms')
+      after the normal forms (docs/tools/workspace/asset-store.md, 'Normal forms')
   h2 tags import FILE --into PACKAGE|TREE [--tag PATH] [--class CLASS] [--json]
       a WAV (as a snd!) or a PNG (as a bitm) into a package, by the
-      importer its extension names (docs/editor/tag-workspace.md,
+      importer its extension names (docs/tools/workspace/tag-workspace.md,
       'Authoring and importing'): the file is checked as the build will
       read it, copied under sounds/ or bitmaps/, and added as a package
       item that writes the tag, the lock following. PACKAGE is a package
@@ -633,7 +633,7 @@ fn build_onto(
 const PROJECT_USAGE: &str = "usage:
   h2 tags build --project FILE [--disc ISO | --repo DIR] [--data DIR] [--out FILE.map] [--report FILE.json] [--force]
       the map a map.toml names (content/stage/map.toml: the content
-      stage, docs/editor/content-stage.md), built fresh over its base map,
+      stage, docs/apps/studio/content-stage.md), built fresh over its base map,
       read from the disc (default: the default disc) or from a tag tree
       `h2 tags extract` wrote (--repo); written as the map package
       <data>/maps/<name>/ (default <data>: the user's data directory),
@@ -767,7 +767,7 @@ fn mb(b: u64) -> String {
 }
 
 /// `h2 tags reassemble`: one map out of the store, or every map checked
-/// (the coordinator's disc check for docs/engine/asset-store.md, AS1).
+/// (the coordinator's disc check for docs/tools/workspace/asset-store.md, AS1).
 fn reassemble(args: &[String]) -> Result<()> {
     let mut repo_dir = None;
     let mut out = None;
@@ -934,7 +934,7 @@ fn reassemble(args: &[String]) -> Result<()> {
 }
 
 /// `h2 tags catalogue`: the store's asset catalogue
-/// (docs/engine/asset-store.md, "The catalogue"), built and written when
+/// (docs/tools/workspace/asset-store.md, "The catalogue"), built and written when
 /// it is missing or stale, then the variants by group as the store keeps
 /// the files and as the catalogue holds the assets.
 fn catalogue_cmd(args: &[String]) -> Result<()> {

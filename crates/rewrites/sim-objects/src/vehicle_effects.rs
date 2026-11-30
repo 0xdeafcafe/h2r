@@ -1,6 +1,6 @@
 //! The vehicle's contact effect updates `f6060` (definition type 3) and
 //! `f62f0` (type 4), the two callees of the host's dispatch `f6010`, as
-//! typed kernels (docs/engine/object-update-bodies-units.md, "Vehicle
+//! typed kernels (docs/rewrites/sim-objects/object-update-bodies-units.md, "Vehicle
 //! contact effects"), transcribed from `h2 disasm`. Every guest callee
 //! stays one [`Callout`] with the registers and stack arguments retail
 //! sets; the frames are retail's, so a callee that is handed a pointer into

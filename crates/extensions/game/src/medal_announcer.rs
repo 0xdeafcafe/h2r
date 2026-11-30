@@ -1,4 +1,4 @@
-//! The announcer speaks our medals (docs/audio/audio.md, "Our medals'
+//! The announcer speaks our medals (docs/platform/audio/audio.md, "Our medals'
 //! announcer lines"): when the HUD shows one of our medal lines
 //! ([`announce`], from `superbounce_hud`), its clip from `art/announcer`
 //! is queued and played the way the game's announcer plays a multi-kill.
@@ -29,10 +29,10 @@ use hud_kit_core::views::superbounce::{MEDALS, Medal};
 /// The feature's id.
 pub const FEATURE: &str = "medal-announcer";
 
-/// Our medals, game types and Firefight's lines (docs/game/firefight.md,
+/// Our medals, game types and Firefight's lines (docs/formats/firefight/firefight.md,
 /// "The announcer"), by id: the file `art/announcer/<id>.wav`.
 /// Bounced has none, so it is silent. `incel.wav` is not embedded: no line
-/// in the game shows the Incel medal (docs/game/teabag.md), so nothing
+/// in the game shows the Incel medal (docs/extensions/game/teabag.md), so nothing
 /// would speak it.
 pub const CLIPS: [(&str, &[u8]); 41] = [
     ("superbounce", include_bytes!("../../../../art/announcer/superbounce.wav")),
@@ -454,7 +454,7 @@ pub struct MedalAnnouncer;
 impl hooks::Feature for MedalAnnouncer {
     fn manifest(&self) -> hooks::Manifest {
         hooks::Manifest::new(FEATURE, "The announcer speaks our medals")
-            .doc("docs/audio/audio.md")
+            .doc("docs/platform/audio/audio.md")
             // A tick observer and a hold on the announcer's sound queue,
             // which is this console's alone: nothing the simulation reads.
             .presentation_only()

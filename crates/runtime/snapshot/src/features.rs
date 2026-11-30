@@ -19,7 +19,7 @@ pub fn save_features(out: &mut SnapshotWriter, sections: &[(&str, Vec<u8>)]) -> 
 
 /// The `allocs` section: the game plan's guest allocation table, so the sim
 /// rig builds its plan with every feature's allocations at the recorded
-/// addresses (docs/runtime/sim-rig.md).
+/// addresses (docs/apps/boot/sim-rig.md).
 pub const ALLOCS: Tag = Tag::new("allocs");
 const ALLOCS_VERSION: u32 = 1;
 

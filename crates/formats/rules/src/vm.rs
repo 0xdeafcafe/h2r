@@ -5,7 +5,7 @@
 //! uses integers and 16.16 fixed point only, draws from its own SplitMix64
 //! generator, and visits players by slot, teams by index and objects by
 //! placement id, so the same blob, options, seed and inputs give the same
-//! calls on every machine. See `docs/game/rules-engine.md`, "The IR and the
+//! calls on every machine. See `docs/formats/rules/rules-engine.md`, "The IR and the
 //! VM".
 
 use std::collections::BTreeMap;
@@ -505,7 +505,7 @@ impl Mover {
 }
 
 /// A team's spawn rule: the starting locations its players' spawns may
-/// use (docs/game/rules-engine.md, "The engine API").
+/// use (docs/formats/rules/rules-engine.md, "The engine API").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Spawns {
     /// `spawn_areas(team, label, n)`: the starting locations of the IR's
@@ -545,7 +545,7 @@ impl MarkKind {
     }
 }
 
-/// One team's objective HUD state (docs/game/hud-kit.md, "The scripted
+/// One team's objective HUD state (docs/tools/hud-kit/hud-kit.md, "The scripted
 /// objective HUD"): the line a script sets, the zones it marks, the gauge
 /// and the clock.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -3431,7 +3431,7 @@ mod tests {
     #[test]
     fn a_bot_order_changes_no_rulesext_byte() {
         // One script, its kill handler ordering the killer to follow the
-        // victim (docs/game/rules-world-api.md, "Bots"): after the order's
+        // victim (docs/formats/rules/rules-world-api.md, "Bots"): after the order's
         // queue entry drains at the next tick's flush, the state is
         // byte-identical to the run whose killer was `none` and made no
         // order. The runs share one IR, so the rng (`seed`, from the IR's

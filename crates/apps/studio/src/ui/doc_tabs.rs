@@ -1,4 +1,4 @@
-//! The tab strip on the bar (docs/editor/studio-redesign.md, "The shell"):
+//! The tab strip on the bar (docs/apps/studio/studio-redesign.md, "The shell"):
 //! **Home** first, then one tab per open document in the order they
 //! opened, the one in front in the accent colour. Home has no close
 //! button. Document tabs have one, and a click on either becomes

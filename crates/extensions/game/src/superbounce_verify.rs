@@ -1,6 +1,6 @@
 //! `superbounce.verify`: trials of the loaded map's spots in the running
-//! game (docs/game/superbounce.md, "Verifying spots"; the methods in
-//! docs/runtime/agent-api.md).
+//! game (docs/live/superbounce/superbounce.md, "Verifying spots"; the methods in
+//! docs/extensions/agent/agent-api.md).
 //!
 //! A batch is planned from the scan ([`plan`]), then run one trial at a
 //! time on one seat by an agent ticker (`Agent::add_ticker`), a tick at a

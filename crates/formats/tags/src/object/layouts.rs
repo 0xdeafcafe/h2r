@@ -3,12 +3,12 @@
 //! every instance on the retail disc, `D` a naming or interpretation choice
 //! made here. Unlisted bytes are opaque and preserved. Names that are not
 //! backed by engine code are `unknown_*`, apart from a few `D`-labelled names
-//! whose role is argued in `docs/formats/objects.md`.
+//! whose role is argued in `docs/formats/tags/objects.md`.
 //!
 //! No community tag definition was used: offsets, strides, classes and names
-//! come from the disc and the XBE, see `docs/formats/objects.md`. The weapon
+//! come from the disc and the XBE, see `docs/formats/tags/objects.md`. The weapon
 //! aim-assist fields (`weap +0x208` to `+0x218`) are named after what the
-//! engine reader does with them (docs/game/aim-assist.md).
+//! engine reader does with them (docs/extensions/game/aim-assist.md).
 use super::{Evidence::*, Field, Kind::*, Layout};
 
 const fn f(
@@ -451,7 +451,7 @@ pub static WEAP: Layout = Layout {
         f(0x1e4, "unknown_jpt_ref_1e4", TagRef(&["jpt!"]), Disc, ""),
         f(0x1ec, "unknown_jpt_ref_1ec", TagRef(&["jpt!"]), Disc, ""),
         f(0x1f4, "unknown_jpt_ref_1f4", TagRef(&["jpt!"]), Disc, ""),
-        // Weapon aim assist (docs/game/aim-assist.md). The engine's
+        // Weapon aim assist (docs/extensions/game/aim-assist.md). The engine's
         // aim-assist parameters (0x001a50a0) read these through the tag
         // entry table; named after that use.
         f(

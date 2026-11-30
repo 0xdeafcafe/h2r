@@ -63,8 +63,8 @@ rules are the section "Keep the docs current" in [AGENTS.md](AGENTS.md) and
 code reads is listed in [docs/runtime/switches.md](docs/runtime/switches.md).
 Run `python3 scripts/docs-check.py` before you push; it needs only git and
 python3. To see or drive the running game or the editor, use the agent API
-(`h2 agent`, [docs/runtime/agent-api.md](docs/runtime/agent-api.md);
-[docs/editor/agent-api.md](docs/editor/agent-api.md)) rather than screen
+(`h2 agent`, [docs/extensions/agent/agent-api.md](docs/extensions/agent/agent-api.md);
+[docs/apps/studio/agent-api/agent-api.md](docs/apps/studio/agent-api/agent-api.md)) rather than screen
 scraping or one-off debug hooks.
 
 ## Checks

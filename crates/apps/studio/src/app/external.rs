@@ -1,4 +1,4 @@
-//! Scripts in VS Code and Zed (docs/editor/editor-guide.md, "Scripts in
+//! Scripts in VS Code and Zed (docs/apps/studio/guide/editor-guide.md, "Scripts in
 //! VS Code and Zed"): the scenario's HaloScript as a working copy on disk,
 //! and the polling that keeps both kinds of script in step with their
 //! files.
@@ -11,7 +11,7 @@
 //! map and executable and stay in the data root. A save there is read
 //! back and checked here; which definitions differ from the map is
 //! [`Changes`]. The map itself is not written: that needs the script
-//! compiler (docs/editor/rich-editors.md, "Scripts", slices H2 and H3).
+//! compiler (docs/apps/studio/rich-editors.md, "Scripts", slices H2 and H3).
 //! When the map's scripts or names change in Studio, the context is
 //! written again, and the working copy too while it holds no edits
 //! ([`WorkingCopy::written`]); with edits it is left alone and marked

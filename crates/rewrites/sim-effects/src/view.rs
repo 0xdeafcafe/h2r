@@ -1,5 +1,5 @@
 //! The two view tests the update's particle systems make, typed
-//! (docs/engine/effects-parts.md, "The update's leaves"): the camera kind
+//! (docs/rewrites/sim-effects/effects-parts.md, "The update's leaves"): the camera kind
 //! of a local user `0x155760` and whether an event's particle system is for
 //! this view `0x17b270`. Both read guest memory only; neither writes.
 //!

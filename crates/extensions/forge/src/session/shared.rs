@@ -1,4 +1,4 @@
-//! A session in a synchronous network game (docs/game/forge-design.md, F5).
+//! A session in a synchronous network game (docs/extensions/forge/forge-design.md, F5).
 //!
 //! The same tools drive it, but an edit is not applied where it is made: it
 //! is queued as a proposal for the host ([`Outgoing`]), and every entry the

@@ -1,6 +1,6 @@
 //! Choosing a host output device by name, without touching a device (the
 //! cpal half is `output::DeviceSink::open_named`). Used for the PlayStation
-//! controller speaker; see `docs/audio/playstation-audio.md`.
+//! controller speaker; see `docs/platform/audio/playstation-audio.md`.
 
 /// Names macOS gives a wired DualSense's USB audio function
 /// (`DualSense Wireless Controller`) and a wired DualShock 4's
@@ -35,7 +35,7 @@ pub fn pick_controller<S: AsRef<str>>(names: &[S], pattern: &str) -> Option<usiz
 pub enum Speaker {
     /// The output device at this index (a DualSense or DualShock 4's audio).
     Device(usize),
-    /// A Steam Controller's trackpad actuators (`docs/input/steam-controller.md`):
+    /// A Steam Controller's trackpad actuators (`docs/platform/input/steam-controller.md`):
     /// no audio device, a haptic rendition of the sound.
     Haptics,
 }

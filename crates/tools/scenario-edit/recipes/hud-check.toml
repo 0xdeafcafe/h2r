@@ -1,6 +1,6 @@
 # One spawn, a rifle and a second weapon to pick up, and a vehicle to
 # enter: the HUD on foot, its pickup and swap prompts, and a seat's HUD.
-# docs/game/test-maps.md
+# docs/tools/scenario-edit/test-maps.md
 name = "hud-check"
 title = "HUD check"
 purpose = "One spawn, two weapons to pick up and a vehicle to enter: the HUD on foot, the pickup and swap prompts and a seat's HUD."

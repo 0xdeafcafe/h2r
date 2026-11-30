@@ -24,4 +24,4 @@ The modeling kernel of `h2-editor`: an editable radial-edge mesh in index arenas
 
 ## Docs
 
-- [editor/modeling.md](../../../docs/editor/modeling.md)
+- [editor/modeling.md](../../../docs/tools/mesh-edit/modeling.md)

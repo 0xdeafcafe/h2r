@@ -45,7 +45,7 @@ const USAGE: &str = "usage: h2 live <command> [options]
                           using it, with a notice); --blobs (content, cloud
                           saves) to --data, or s3://BUCKET for R2, and
                           --public-blobs publishes shared game art to a
-                          public bucket (docs/live/live-hosting.md, Free
+                          public bucket (docs/live/live-server/live-hosting.md, Free
                           hosting). --listen defaults to
                           127.0.0.1:8074; a non-loopback address needs TLS or
                           --insecure-http. --id (fixed on first start) names
@@ -58,7 +58,7 @@ const USAGE: &str = "usage: h2 live <command> [options]
                           --tunnel-name runs a named tunnel at https://HOST,
                           first logging in to Cloudflare, creating the tunnel
                           and routing HOST to it if needed (not with
-                          --no-tunnel-setup; docs/live/live-hosting.md).
+                          --no-tunnel-setup; docs/live/live-server/live-hosting.md).
                           --public-url names the URL
                           a proxy of your own serves it at; with
                           --behind-cloudflared that proxy is a cloudflared
@@ -134,7 +134,7 @@ const USAGE: &str = "usage: h2 live <command> [options]
                           try a bucket with real credentials: write, read,
                           list, range read, conditional write, multipart
                           upload and delete in a scratch prefix, pass or fail
-                          for each (docs/live/live-hosting.md)
+                          for each (docs/live/live-server/live-hosting.md)
   assets extract [--disc PATH] [--out DIR] [--mappack ISO] [--installed DATA]
                  [--halo1 ISO]
                           decode the stats site's art (emblems, ranks, game
@@ -154,7 +154,7 @@ const USAGE: &str = "usage: h2 live <command> [options]
                           share the art: upload it to a public bucket that
                           anyone reads at URL (its custom domain or r2.dev
                           address), then print the address the Worker's
-                          H2_LIVE_GAME_ART_URL takes (docs/live/live-worker.md)
+                          H2_LIVE_GAME_ART_URL takes (docs/live/live-worker/live-worker.md)
   mods import DIR_OR_ARCHIVE --pack NAME --author NAME ... --source-url URL
               [--year YYYY] [--cheating-pack | --not-for-online]
               [--description TEXT] [--version VERSION] [--disc ISO] [--mappack ISO]
@@ -163,14 +163,14 @@ const USAGE: &str = "usage: h2 live <command> [options]
   mods capture PACK_ID|MAP_ID [--server URL] [--as GAMERTAG] [--disc ISO] [--out IMAGE_DIR]
                           capture modded maps and upload their screenshots
   maps publish DIR [--server URL] [--as GAMERTAG]
-                          upload a map package and publish it (docs/game/maps.md §5)
+                          upload a map package and publish it (docs/formats/content/maps.md §5)
   maps list [--server URL] [--base MAP] [--author GAMERTAG] [--json]
                           the map packages the server has
   hosts start --map MAP [--variant VARIANT] [--max-players N] [--bots N]
                  [--class small|large] [--region R] [--transport udp|tunnel]
                  [--no-launch] [--live URL] [--data DIR | --as GAMERTAG]
                           start a custom dedicated host as an admin
-                          (docs/live/dedicated-host.md): launched on the
+                          (docs/live/live-server/dedicated-host/dedicated-host.md): launched on the
                           server's provider, or with --no-launch print
                           H2_LEASE, H2_HOST_LEASE_JSON, H2_TOKEN and H2_LIVE
                           lines to eval before a manual docker run;

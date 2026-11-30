@@ -20,7 +20,7 @@
 //! [`Builder`], a [`HotRunner`], a [`Launcher`] and a [`StatusSink`], which
 //! the tests replace with fakes. The process plumbing (the child, the
 //! status file, build steps, signals and the lock) is `--follow`'s. See
-//! docs/runtime/app.md, "Watching the checkout".
+//! docs/apps/app/app.md, "Watching the checkout".
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -52,7 +52,7 @@ merge, rebase or cherry-pick), it looks at what changed:
 A rebuild shows \"Update ready\" in the game window: F5 restarts into it,
 F6 hides the banner. A failed build shows its first error and the game keeps
 running. Logs and builds live in the cache dir (default `watch/<checkout>`
-in the cache directory, docs/runtime/storage.md).";
+in the cache directory, docs/runtime/vfs/storage.md).";
 
 /// How long the files must be quiet before a change set is taken.
 pub const QUIET: Duration = Duration::from_millis(1500);
@@ -160,7 +160,7 @@ fn is_test(parts: &[&str], name: &str) -> bool {
         || name.ends_with("_test.rs")
 }
 
-/// What a changed path asks for (the table in docs/runtime/app.md,
+/// What a changed path asks for (the table in docs/apps/app/app.md,
 /// "Watching the checkout").
 pub fn classify(rel: &str) -> Kind {
     let rel = rel.trim_start_matches("./");
@@ -1076,7 +1076,7 @@ impl Builder for LocalBuilder {
 
 /// The running game's agent socket: `$H2_AGENT` when it names one, none
 /// when it is off, else the per-process socket `h2 play` opens
-/// (`agents/<pid>.sock`, docs/runtime/agent-api.md, "Finding a game").
+/// (`agents/<pid>.sock`, docs/extensions/agent/agent-api.md, "Finding a game").
 fn game_endpoint(pid: u32) -> Option<agent_proto::Endpoint> {
     use agent_proto::discover;
     match std::env::var(agent_proto::ENV) {

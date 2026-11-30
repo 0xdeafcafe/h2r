@@ -12,7 +12,7 @@ pub const MAX_RECORDS: usize = 64;
 pub const MAX_ACTORS: usize = 32;
 pub const MAX_STATE_BYTES: usize = 63;
 /// The most bytes a `Cue` record's payload holds
-/// (docs/game/rules-world-api.md, "The show channel").
+/// (docs/formats/rules/rules-world-api.md, "The show channel").
 pub const MAX_CUE_BYTES: usize = 24;
 /// The most bytes of show state a `Show` record carries: the script
 /// state's own bound (`rules::show::MAX_BYTES`).
@@ -135,13 +135,13 @@ pub enum Record {
         /// carries the state whole.
         show_hash: u64,
     },
-    /// The show channel's state record (docs/game/rules-world-api.md,
+    /// The show channel's state record (docs/formats/rules/rules-world-api.md,
     /// "The show channel"): the script's HUD and waypoint state, as the
     /// script state encodes it (`rules::show::State::encode`), at most
     /// [`MAX_SHOW_BYTES`] bytes. Rides every key whole and otherwise only
     /// when it changes, at most five times a second.
     Show(Vec<u8>),
-    /// A show-channel cue (docs/game/rules-world-api.md, "The show
+    /// A show-channel cue (docs/formats/rules/rules-world-api.md, "The show
     /// channel"): the tick it happened, its per-tick sequence and its
     /// kind, then its payload. Repeated in three consecutive packets; the
     /// copies share `(tick, sequence)`.

@@ -1,4 +1,4 @@
-//! Squads that arrive by pod in the director's script (docs/game/firefight.md,
+//! Squads that arrive by pod in the director's script (docs/formats/firefight/firefight.md,
 //! "Drop pods"): a pod class falls where a zone has a fall and a pod is
 //! free, and every other case is on foot.
 

@@ -1,4 +1,4 @@
-//! The AI's map lifecycle slots (docs/engine/world-teardown.md, lane L4): the new map `0x1c79e0` and
+//! The AI's map lifecycle slots (docs/rewrites/engine/world-teardown.md, lane L4): the new map `0x1c79e0` and
 //! the dispose map `0x1c7b20` of row 58, and row 55's new map `0x1fb330` and dispose map `0x1fb350`
 //! (the recorded animation's array, `[0x4f5724]`). The BSP slots of row 58 are lane L5.
 //!

@@ -19,4 +19,4 @@ Live edits of the running game's tags in guest memory, by field path from the ta
 
 ## Docs
 
-- [hot-iteration.md](../../../docs/graphics/hot-iteration.md)
+- [hot-iteration.md](../../../docs/platform/hot-render/hot-iteration.md)

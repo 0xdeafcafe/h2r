@@ -1,4 +1,4 @@
-/* Sim tier support (crates/recompiler/emit/src/sim.rs, docs/engine/sim-tier-experiment.md).
+/* Sim tier support (crates/recompiler/emit/src/sim.rs, docs/recompiler/emit/sim-tier-experiment.md).
  * Pasted after `#include "h2gen.h"` into the one generated tier source. Not
  * derived from any disc.
  *
@@ -166,7 +166,7 @@ static inline uint32_t h2t_cvtss2si(uint32_t a) { return h2t_f2i(__builtin_rintf
 
 /* ---- x87 as binary64 ------------------------------------------------------
  * The tier keeps an x87 value only while it is +-0 or a normal binary64 with
- * unbiased exponent in [-400, 400] (docs/lifter/x87-native.md has the proof
+ * unbiased exponent in [-400, 400] (docs/recompiler/emit/x87-native.md has the proof
  * that PC=53 arithmetic on such values is binary64 arithmetic, and the PE/C1
  * reconstruction used here). Anything else is a rare event. */
 

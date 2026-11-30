@@ -1,4 +1,4 @@
-//! Account bans (docs/live/live-api.md "Bans"): an admin bans an account;
+//! Account bans (docs/live/live-server/api/live-api.md "Bans"): an admin bans an account;
 //! while it is in force every write token the account presents is refused
 //! with `banned` (403) and reads still work; it ends when lifted, when its
 //! end date passes or when a newer ban replaces it; only admins, the

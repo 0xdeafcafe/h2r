@@ -30,6 +30,6 @@ The collision world decodes BSPs, MOPP programs and portal graphs for segment, p
 
 ## Docs
 
-- [engine/sim-rewrite-collision.md](../../../docs/engine/sim-rewrite-collision.md)
-- [engine/collision-queries.md](../../../docs/engine/collision-queries.md)
-- [engine/sim-rewrite.md](../../../docs/engine/sim-rewrite.md)
+- [engine/sim-rewrite-collision.md](../../../docs/rewrites/sim-collision/sim-rewrite-collision.md)
+- [engine/collision-queries.md](../../../docs/rewrites/sim-collision/collision-queries.md)
+- [engine/sim-rewrite.md](../../../docs/rewrites/sim-rewrite.md)

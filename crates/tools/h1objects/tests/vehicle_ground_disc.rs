@@ -140,7 +140,7 @@ fn rotate(q: &[f32], v: [f32; 3]) -> [f32; 3] {
 
 /// A marker in object space at the rest pose: its position and forward
 /// (first axis). The node's model-space rotation is the transpose of its
-/// inverse basis (`mode` node `+0x2c..+0x50`, docs/halo1/models.md).
+/// inverse basis (`mode` node `+0x2c..+0x50`, docs/tools/h1/objects/models.md).
 #[derive(Clone, Copy, Debug)]
 struct Frame {
     at: [f32; 3],

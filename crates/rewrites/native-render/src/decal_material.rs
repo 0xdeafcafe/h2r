@@ -1,5 +1,5 @@
 //! The decal material in Rust: what the guest's state wrapper `0x00043a40`
-//! sets for each of the seven modes (docs/graphics/native-decals-research.md,
+//! sets for each of the seven modes (docs/rewrites/native-render/objects/native-decals.md,
 //! "Effective render state"), as data. A render state is a call of
 //! `0x000222d0` (`edi` the value, `esi` the index into the device's render
 //! words, so `raw.render[index]` of a draw snapshot); the combiner is the

@@ -1,4 +1,4 @@
-//! Tick phase 29, `0x0016f200`, in Rust (docs/engine/sim-rewrite.md, "The
+//! Tick phase 29, `0x0016f200`, in Rust (docs/rewrites/sim-rewrite.md, "The
 //! tick driver"): the two one-shot requests that restart the frame
 //! countdowns the render reads before it presents
 //! ([`crate::view_records::COUNTDOWN`], [`crate::view_records::SPLIT_COUNTDOWN`]).

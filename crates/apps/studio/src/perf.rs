@@ -1,4 +1,4 @@
-//! Studio's frame timing (docs/editor/agent-api.md, "studio.perf"): how
+//! Studio's frame timing (docs/apps/studio/agent-api/agent-api.md, "studio.perf"): how
 //! long each frame took, what it spent it on, and how many heap
 //! allocations it made.
 //!

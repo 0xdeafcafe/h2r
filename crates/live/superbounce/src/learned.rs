@@ -1,5 +1,5 @@
 //! What the bots' bounce search learned of each bounce site: a map's
-//! learned file (docs/game/bounce-search.md, "The file: `<map>.learned`").
+//! learned file (docs/live/bots/training/bounce-search.md, "The file: `<map>.learned`").
 //!
 //! The search (`bots::learn`) keeps one line a bounce site: the best knobs
 //! it has found ([`Knobs`]), the evidence for them, and where the search
@@ -103,7 +103,7 @@ impl How {
     }
 }
 
-/// Where a site's search stands (docs/game/bounce-search.md, the stop
+/// Where a site's search stands (docs/live/bots/training/bounce-search.md, the stop
 /// rules).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum State {
@@ -355,7 +355,7 @@ pub struct Entry {
     pub why: Option<String>,
     /// A control line (`control=1`): a V's arm flown from its own side,
     /// not the mirror side its spot is approached from
-    /// (docs/game/bounce-search.md, "Vs: the mirror and its control"). It
+    /// (docs/live/bots/training/bounce-search.md, "Vs: the mirror and its control"). It
     /// is a site of its own beside the arm's line at the same `at`, and
     /// evidence only: [`entry_for`], [`knobs_for`] and [`apply`] never
     /// take it.

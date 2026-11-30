@@ -1,4 +1,4 @@
-// The particle draw (docs/graphics/native-particles.md, "GPU particle
+// The particle draw (docs/rewrites/native-render/objects/native-particles.md, "GPU particle
 // systems"): one instance a particle, read straight from the system's
 // buffer, six vertices a quad. The instance count is the update's, in the
 // indirect arguments; no vertex buffer. The structs are
@@ -155,7 +155,7 @@ fn fs_w_own_alpha(in: Out) -> Stored {
     return w_stored(in, shaded(in, 2u));
 }
 
-// The strip draw (docs/graphics/native-particles.md, "Contrails and effect
+// The strip draw (docs/rewrites/native-render/objects/native-particles.md, "Contrails and effect
 // quads"): world-space vertices of a strip, the bitmap times the vertex
 // colour, combined as the setup's blend mode builds the combiner
 // (contrail_material.rs `material`) or as the flare pass builds it, and

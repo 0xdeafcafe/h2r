@@ -1,5 +1,5 @@
 //! A definition's render mesh: the drawn faces of its shell as triangles,
-//! one part a shader (docs/game/forge-blockout.md, "The dev textures").
+//! one part a shader (docs/extensions/forge/forge-blockout.md, "The dev textures").
 //!
 //! A face draws with the material of its role: `Dev` the tile of the
 //! role's family, `Map` the named shader, `Nodraw` and `Clip` not at all.

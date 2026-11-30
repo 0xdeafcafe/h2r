@@ -1,4 +1,4 @@
-//! The grown tag arena (docs/formats/map-format.md, "The tag arena").
+//! The grown tag arena (docs/formats/map/map-format.md, "The tag arena").
 //!
 //! Retail `0x0012b400` reserves the physical arena the tag cache loads
 //! into with two immediates: the high cursor `0x3145000` (`mov eax` at
@@ -36,7 +36,7 @@ impl hooks::Feature for TagArena {
     fn manifest(&self) -> Manifest {
         Manifest::new(FEATURE, "Tag arena grown past retail's")
             .always_on()
-            .doc("docs/formats/map-format.md")
+            .doc("docs/formats/map/map-format.md")
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {

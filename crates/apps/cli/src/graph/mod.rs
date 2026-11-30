@@ -1,6 +1,6 @@
 //! `h2 graph`: the retail image's functions, calls and global data in one
 //! database, and queries over it to decide what to port to Rust and what stays
-//! lifted behind generated interop (docs/tools/graph.md).
+//! lifted behind generated interop (docs/apps/cli/graph.md).
 //!
 //! - `build` analyses an XBE or disc image, adds the ownership overlay (the
 //!   boot plans' replaced functions and declared guest callees, the named
@@ -20,6 +20,7 @@ pub mod grade;
 pub mod islands;
 pub mod model;
 pub mod query;
+pub mod ran;
 
 #[cfg(test)]
 mod tests;
@@ -37,18 +38,21 @@ const USAGE: &str = "usage:
   h2 graph boundary <@owned|file|a,b,c> [--json]
   h2 graph vital [--root <fn>] [--top N] [--side lifted|rust|dropped|all] [--direct] [--json]
   h2 graph dead [--root <fn>] [--top N] [--json]
-  h2 graph grade [--limit N] [--json] [--db <file>]
+  h2 graph grade [--limit N] [--ledger <file>] [--json] [--db <file>]
   h2 graph clusters [--min N] [--top N] [--resolution G] [--max-size N] [--json]
   h2 graph core [--root <fn>] [--top N] [--samples N] [--json]
   h2 graph cut <cluster ids|@owned|file|a,b,c> [--json]
   h2 graph brief <cluster id|fn> | --island <entry> [--image <xbe|iso>] [--limit N] [--json]
-  h2 graph islands [--limit N] [--json] [--db <file>]
+  h2 graph islands [--limit N] [--ledger <file>] [--json] [--db <file>]
+  h2 graph unused [--min-sessions N] [--limit N] [--ledger <file>] [--json] [--db <file>]
 <fn> is a hex address (inside a function counts) or a point or library name";
 
 #[derive(Debug, Default)]
 struct Args {
     pos: Vec<String>,
     db: Option<PathBuf>,
+    ledger: Option<PathBuf>,
+    min_sessions: Option<u64>,
     image: Option<PathBuf>,
     symbols_db: Option<PathBuf>,
     depth: Option<u32>,
@@ -76,6 +80,8 @@ fn parse(args: Vec<String>) -> Result<Args> {
     while let Some(s) = it.next() {
         match s.as_str() {
             "--db" => a.db = Some(it.next().context("--db needs a file")?.into()),
+            "--ledger" => a.ledger = Some(it.next().context("--ledger needs a file")?.into()),
+            "--min-sessions" => a.min_sessions = Some(num(it.next(), "--min-sessions")?),
             "--image" => a.image = Some(it.next().context("--image needs an xbe or iso")?.into()),
             "--symbols-db" => a.symbols_db = Some(it.next().context("--symbols-db needs a directory")?.into()),
             "--depth" => a.depth = Some(num(it.next(), "--depth")?),
@@ -141,8 +147,20 @@ pub fn run(args: Vec<String>) -> Result<()> {
             };
             analysis::dead(&m, &extra, a.top.unwrap_or(40))
         }
-        "islands" => islands::islands(&m, a.limit.unwrap_or(islands::DEFAULT_LIMIT)),
-        "grade" => grade::grade(&m, a.limit.unwrap_or(40)),
+        "islands" => {
+            let ledger = ran::load(a.ledger.as_deref())?;
+            islands::islands_with(&m, a.limit.unwrap_or(islands::DEFAULT_LIMIT), ledger.as_ref().map(|l| &l.1))
+        }
+        "grade" => {
+            let ledger = ran::load(a.ledger.as_deref())?;
+            grade::grade_with(&m, a.limit.unwrap_or(40), ledger.as_ref().map(|l| &l.1))
+        }
+        "unused" => {
+            let Some((path, l)) = ran::load(a.ledger.as_deref())? else {
+                bail!("no coverage ledger: run the game with H2_COVERAGE=all (docs/apps/cli/graph.md, \"Coverage\"), or pass --ledger")
+            };
+            ran::unused(&m, &path, &l, a.min_sessions.unwrap_or(1), a.limit.unwrap_or(40))
+        }
         "clusters" => {
             let o = analysis::ClusterOptions {
                 resolution: a.resolution.unwrap_or(analysis::DEFAULT_RESOLUTION),

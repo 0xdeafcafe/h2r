@@ -1,5 +1,5 @@
 //! The loaded map's tag index, as the game holds it in guest memory
-//! (docs/engine/tag_get_checked.md, docs/formats/map-format.md "Index,
+//! (docs/hooking/guest-layout/tag_get_checked.md, docs/formats/map/map-format.md "Index,
 //! root tags and address translation").
 //!
 //! * `TAG_INDEX` (`0x00547f00`) holds the address of the 0x20-byte index

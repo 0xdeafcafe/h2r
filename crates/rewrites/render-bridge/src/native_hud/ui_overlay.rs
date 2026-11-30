@@ -1,4 +1,4 @@
-//! The menus on the overlay stage (docs/graphics/native-post-hud.md, "The
+//! The menus on the overlay stage (docs/rewrites/native-render/post/native-post-hud.md, "The
 //! menus on the overlay"; docs/graphics/retire-d3d.md, slice R7): which of
 //! a screen's sorted widgets the host draws from the scene's overlay, where
 //! in the frame, and which of the game's widget draws it then leaves out.

@@ -1,4 +1,4 @@
-# A sim match (docs/runtime/sim.md, "Match file"): `h2 sim run` this file.
+# A sim match (docs/live/sim-bench/sim.md, "Match file"): `h2 sim run` this file.
 # Two against two on Lockout, team Slayer, five minutes of game time.
 map = "lockout"
 game_type = "slayer"

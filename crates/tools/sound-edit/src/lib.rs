@@ -1,5 +1,5 @@
 //! Waveform edits as a list over a source WAV that is never rewritten
-//! (docs/editor/studio-redesign.md, "The sound editor"). See the README.
+//! (docs/apps/studio/studio-redesign.md, "The sound editor"). See the README.
 mod doc;
 mod edit;
 mod wave;

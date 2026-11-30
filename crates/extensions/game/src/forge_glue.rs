@@ -69,7 +69,7 @@ pub fn request_draft(name: Option<String>) {
 }
 
 /// Asks the next session to load the map variant file `path` as it opens
-/// (`h2 play --forge --map-variant FILE`; docs/game/forge-editing.md,
+/// (`h2 play --forge --map-variant FILE`; docs/extensions/forge/forge-editing.md,
 /// "Starting in Forge"). The file is read now. Its base map's name is
 /// returned, for the caller to check against the level it boots.
 pub fn request_draft_file(path: &Path) -> Result<String, String> {
@@ -142,7 +142,7 @@ pub fn can_draw() -> forge::look::session::CanDraw {
 }
 
 /// The bodies a film's monitor records give at the film tick Theater plays
-/// (docs/game/forge-monitor-appearance.md, "Theater"): the seats' looks and
+/// (docs/extensions/forge/forge-monitor-appearance.md, "Theater"): the seats' looks and
 /// poses drawn by the code the live session uses, from this machine's
 /// catalogue. Empty outside a film that recorded monitors.
 pub fn playback_bodies(m: &dyn guest_layout::GuestMemory) -> Vec<forge::look::body::Draw> {
@@ -162,7 +162,7 @@ pub fn playback_bodies(m: &dyn guest_layout::GuestMemory) -> Vec<forge::look::bo
 }
 
 /// The monitor the game's Appearance page draws beside the Spartan in
-/// `widget` (docs/game/forge-monitor-appearance.md, ML4b): the saved look
+/// `widget` (docs/extensions/forge/forge-monitor-appearance.md, ML4b): the saved look
 /// of the profile on local slot 0, as this machine's catalogue can draw
 /// it. `None` leaves the page as retail draws it.
 pub fn appearance_body(
@@ -255,7 +255,7 @@ fn admitted(m: &dyn guest_layout::GuestMemory, generation: u64) -> bool {
 
 struct Driver {
     /// The monitor looks: this machine's catalogue and, while a session is
-    /// open, the local seat's look (docs/game/forge-monitor-appearance.md).
+    /// open, the local seat's look (docs/extensions/forge/forge-monitor-appearance.md).
     looks: Looks,
     store: Option<Arc<settings::Store>>,
     calls: calls::Shared,
@@ -379,7 +379,7 @@ impl Driver {
         why: Option<String>,
     ) -> Editor {
         // The map's own entries, read once from the running scenario before
-        // any edit (docs/game/forge-map-variants.md, "Applying an edit in a
+        // any edit (docs/extensions/forge/forge-map-variants.md, "Applying an edit in a
         // session").
         let rows = forge_map::rows::read(m, loaded.scenario, &|datum: u32| {
             opened.names.get(&datum).cloned()
@@ -441,7 +441,7 @@ impl Driver {
                 return;
             }
             // The monitor is a Forge lobby's (or the level boot's) only
-            // (docs/game/forge-firefight-ui.md, "The lobbies").
+            // (docs/extensions/forge/forge-firefight-ui.md, "The lobbies").
             if !crate::lobby_start::forge_session() {
                 self.reason = "The lobby's mode is not Forge.".into();
                 return;
@@ -543,7 +543,7 @@ impl Driver {
                 }
             }
             // The session's game type decides which things the tool aims
-            // at (docs/game/forge-map-variants.md, "Game types").
+            // at (docs/extensions/forge/forge-map-variants.md, "Game types").
             let game = GameGlobals::current(m)
                 .ok()
                 .flatten()
@@ -641,7 +641,7 @@ impl Drop for Driver {
 }
 
 fn manifest() -> Manifest {
-    Manifest::new("forge", "Local Forge monitor and Objects tool").doc("docs/game/forge-design.md")
+    Manifest::new("forge", "Local Forge monitor and Objects tool").doc("docs/extensions/forge/forge-design.md")
 }
 
 /// Whether the `forge` feature is on under `switches`, by its manifest's

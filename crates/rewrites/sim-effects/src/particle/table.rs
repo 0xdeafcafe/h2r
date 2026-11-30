@@ -1,5 +1,5 @@
 //! The particle store: the particle, emitter and system pools as Rust
-//! data, and the world's section for them (docs/engine/sim-world.md,
+//! data, and the world's section for them (docs/rewrites/sim-world/sim-world.md,
 //! "Store slots"). [`ParticleTable`] is the truth for the three guest
 //! arrays (`[0x51ec84]`, `[0x51ec88]`, `[0x510c74]`) when a guest runs:
 //! [`ParticleTable::import`] reads them and [`ParticleTable::scatter`]

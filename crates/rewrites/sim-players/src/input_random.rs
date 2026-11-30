@@ -1,5 +1,5 @@
 //! Tick row 2, `input_random` (`0x00138db0`), as a system over the World
-//! (docs/engine/sim-world-design.md, "End-state rows"): it reads the tick's
+//! (docs/rewrites/sim-world/sim-world-design.md, "End-state rows"): it reads the tick's
 //! input and writes the shared random stream, so its sets are `input` and
 //! `rng`. In mode 1 with the game running, each of the update record's 16
 //! action slots whose bit is set steps the stream once per its stick code

@@ -1,5 +1,5 @@
-//! `map.new`: File > New map over the API (docs/editor/agent-api.md, "New
-//! maps"; docs/editor/editor.md, "New maps"). The build is the window's
+//! `map.new`: File > New map over the API (docs/apps/studio/agent-api/agent-api.md, "New
+//! maps"; docs/apps/studio/editor.md, "New maps"). The build is the window's
 //! (`App::start_new_map`); the call waits for it and answers what it wrote,
 //! with the new map open.
 

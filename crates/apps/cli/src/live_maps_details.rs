@@ -1,5 +1,5 @@
 //! `h2 live maps details` and `h2 live maps analyze`: an admin's details
-//! of published packages (docs/game/maps.md §5, "Details";
+//! of published packages (docs/formats/content/maps.md §5, "Details";
 //! live_proto::maps::Details) without touching what their publishers
 //! signed, and the contents report that goes in them.
 //!

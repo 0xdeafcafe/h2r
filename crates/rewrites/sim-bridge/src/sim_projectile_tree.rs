@@ -1,5 +1,5 @@
 //! The rest of the projectile step's callees as typed entries
-//! (docs/engine/lifted-to-rust-map.md, "Projectile tree"), over
+//! (docs/rewrites/sim-bridge/lifted-to-rust-map.md, "Projectile tree"), over
 //! `sim_objects::projectile_sync`: the replica settle `b9b90` and the
 //! component sync `1c4b00` and, over `sim_objects::projectile_collide`, the collision test `fc030`,
 //! and over `sim_objects::trail_spawn` the contrail point spawn `17c0e0`. Each is also what the lifted callers reach

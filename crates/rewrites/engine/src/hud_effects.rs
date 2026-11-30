@@ -1,6 +1,6 @@
 //! `0x0022bcaf`, the HUD widget effects, instruction for instruction: a
 //! widget's first effects element turns, moves and scales the basis its
-//! art is laid out on (docs/graphics/native-hud-overlay.md, "The walk in
+//! art is laid out on (docs/rewrites/native-render/ui/native-hud-overlay.md, "The walk in
 //! Rust").
 //!
 //! (Code, `h2 disasm 0x22bcaf 150`.) EAX points at the widget's effects

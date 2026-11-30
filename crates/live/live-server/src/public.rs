@@ -1,4 +1,4 @@
-//! Serving through a proxy or tunnel (docs/live/live-hosting.md): the public
+//! Serving through a proxy or tunnel (docs/live/live-server/live-hosting.md): the public
 //! base URL the server is reached at, and how to tell a request a proxy
 //! forwarded from one made on this machine.
 //!
@@ -44,7 +44,7 @@ impl PublicUrl {
     }
 
     /// Sets the URL of a server running at Cloudflare's edge (the Worker,
-    /// docs/live/live-worker.md). There is no peer address and no way
+    /// docs/live/live-worker/live-worker.md). There is no peer address and no way
     /// around Cloudflare, so `CF-Connecting-IP` always names the client.
     pub fn set_edge(&self, url: &str) {
         *self.inner.write().unwrap() = Some(Public {

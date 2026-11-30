@@ -1,4 +1,4 @@
-//! Advanced data on the host (docs/game/rules-world-api.md, "Advanced
+//! Advanced data on the host (docs/formats/rules/rules-world-api.md, "Advanced
 //! data"): an object's vitality, `on damage` and the field resolver of the
 //! tag reads.
 //!

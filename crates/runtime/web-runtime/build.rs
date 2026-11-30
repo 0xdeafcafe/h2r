@@ -3,7 +3,7 @@
 //! package, so the browser's game carries our packages as the native one
 //! does, with no file read (`web_runtime::content`; the table is the one
 //! `crates/apps/boot/build.rs` writes for `boot::packages`,
-//! docs/runtime/web-runtime.md, "Content"). Only a `services` build
+//! docs/runtime/web-runtime/web-runtime.md, "Content"). Only a `services` build
 //! includes it.
 
 use std::path::{Path, PathBuf};

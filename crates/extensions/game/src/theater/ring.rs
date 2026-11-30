@@ -1,4 +1,4 @@
-//! The session ring (docs/game/theater-design.md, "The session ring"):
+//! The session ring (docs/live/theater-state/theater-design.md, "The session ring"):
 //! snapshots of the film being played, taken as the player passes them, so
 //! a seek behind the tick shown loads the latest one at or before its
 //! target and runs forward from there instead of queueing the film's game

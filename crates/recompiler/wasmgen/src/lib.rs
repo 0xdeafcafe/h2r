@@ -1,6 +1,6 @@
 //! The WebAssembly tier: planned IR (`emit::Owner`) to one wasm module per
 //! image, so a browser can lift the visitor's own XBE and run it
-//! (docs/lifter/wasm-tier.md). The third backend beside the C tier
+//! (docs/recompiler/wasmgen/wasm-tier.md). The third backend beside the C tier
 //! (`crates/recompiler/emit`) and the Cranelift tier (`crates/recompiler/clif`).
 //!
 //! The module's imports, frame, exports and sections are the contract in
@@ -53,7 +53,7 @@ pub struct Output {
 }
 
 /// The module's bytes by section, and its largest handler: what to shrink
-/// first (docs/lifter/notes/2026-11-29-perf-drive.md).
+/// first (docs/recompiler/emit/notes/2026-11-29-perf-drive.md).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Sizes {
     /// The code section: every handler's body.

@@ -1,7 +1,7 @@
 //! `h2 variants port|from-script`: makes self-contained `.h2variant` files
 //! (version 2). `port` makes them from the variants people already have
 //! (`variants::portable::port`), `from-script` from a rules script's own
-//! variant (`variants::portable::from_script`; docs/editor/variants.md,
+//! variant (`variants::portable::from_script`; docs/formats/variants/variants.md,
 //! "Portable files"). Pure over their inputs except `--all-builtins`,
 //! which reads the retail built-ins from the disc's main menu map.
 //! [`port_text`] and [`from_script_bundle`] do the work, so tests run

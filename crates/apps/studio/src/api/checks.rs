@@ -1,6 +1,6 @@
 //! `check.run`: every content check over the open document, map and our
 //! own content, in one list ([`super::Provider`], registered in
-//! [`super::seams`]). docs/editor/agent-api.md, "Content checks".
+//! [`super::seams`]). docs/apps/studio/agent-api/agent-api.md, "Content checks".
 //!
 //! A check is a row of [`CHECKS`]: its area (`models`, `sounds`, `ui`,
 //! `hud`, `markers`, `stage`), its name (the method that shows the same findings in detail)

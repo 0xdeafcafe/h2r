@@ -1,4 +1,4 @@
-//! The per-function differential cases of sim-ai (docs/engine/ai-port-plan.md,
+//! The per-function differential cases of sim-ai (docs/rewrites/sim-ai/ai-port-plan.md,
 //! "Rules for every lane" 8 and 9), one file per module. Each file has
 //! `cases() -> Vec<Case>`; a case names a function by its guest address.
 //!

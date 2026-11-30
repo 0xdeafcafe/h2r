@@ -1,4 +1,4 @@
-//! `studio.perf` (docs/editor/agent-api.md, "studio.perf"): the frames
+//! `studio.perf` (docs/apps/studio/agent-api/agent-api.md, "studio.perf"): the frames
 //! this thread recorded, summed, and a reset for before and after.
 
 use std::time::{Duration, Instant};

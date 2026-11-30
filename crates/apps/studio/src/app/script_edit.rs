@@ -1,4 +1,4 @@
-//! Scripts, write (docs/editor/rich-editors.md, "Scripts", slice H3): the
+//! Scripts, write (docs/apps/studio/rich-editors.md, "Scripts", slice H3): the
 //! Scripts tool's source compiled into the open map's tables.
 //!
 //! [`App::script_compile`] hands source to `hs::compile` with the tool's

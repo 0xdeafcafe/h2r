@@ -96,7 +96,7 @@ pub(super) fn hull(m: &dyn GuestMemory, mode: u32) -> R<Option<[f32; 2]>> {
 /// The rendered camera marker of a unit in its current world pose. When a
 /// model has no camera marker or head node pose (common on playerless
 /// hosts), use the centre of its upper collision cap. The two biped heights
-/// and radius at +0x268 are verified in docs/formats/tag-definitions.md.
+/// and radius at +0x268 are verified in docs/formats/tags/tag-definitions.md.
 /// The cap moves with the biped's crouch amount and its parent vehicle.
 pub fn unit_eye(m: &dyn GuestMemory, handle: DatumHandle, crouch: f32) -> R<Option<Vec3>> {
     let Some((objects::BIPED, body)) = objects::get(m, handle)? else {

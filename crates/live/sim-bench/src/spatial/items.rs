@@ -1,4 +1,4 @@
-//! Weapon use (docs/editor/playtest.md, "What is measured"): per netgame
+//! Weapon use (docs/apps/studio/playtest.md, "What is measured"): per netgame
 //! equipment placement, its pickups a minute, the time to its first
 //! pickup, and the kills made with what was taken from it; the placements
 //! never picked from.

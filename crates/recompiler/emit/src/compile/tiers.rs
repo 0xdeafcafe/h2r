@@ -3,7 +3,7 @@
 //!
 //! Clang's time on a shard is mostly the optimiser and the register
 //! allocator, and both grow faster than linearly with a function's size
-//! (docs/lifter/notes/build-perf.md). `-O0` compiles a shard about eight times
+//! (docs/recompiler/emit/notes/build-perf.md). `-O0` compiles a shard about eight times
 //! faster than `-O2`, `-O1` about a sixth faster. The game does the same
 //! thing at any level; only how fast cold code runs changes.
 //!
@@ -31,7 +31,7 @@ pub const HOT_LIST: &str = include_str!("hot.txt");
 
 /// The cold level when `H2_OPT` is `2` or `3` and `H2_OPT_COLD` is unset:
 /// `-O1` costs 84% of `-O2`'s clang time, and leaves cold code about a
-/// sixth more instructions (notes/build-perf.md, docs/runtime/xbox.md).
+/// sixth more instructions (notes/build-perf.md, docs/apps/uwp-host/xbox.md).
 pub const DEFAULT_COLD: &str = "1";
 
 /// Which sources compile at which level.

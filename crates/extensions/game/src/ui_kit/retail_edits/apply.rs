@@ -1,4 +1,4 @@
-//! Applies edit files to a map (docs/game/ui-in-maps.md, "Retail edits as
+//! Applies edit files to a map (docs/extensions/game/ui-in-maps.md, "Retail edits as
 //! data").
 //!
 //! The map is decomposed (`map::build::TagSet::from_map`, every tag pinned
@@ -40,7 +40,7 @@ const LIST_SIZE: usize = 0x18;
 const LIST_ROWS: usize = 6;
 /// A list's skin index (`tags::ui::List::skin`).
 const LIST_SKIN: usize = 4;
-/// A bitmap block's image index (docs/formats/ui.md, "Bitmap block").
+/// A bitmap block's image index (docs/formats/tags/ui.md, "Bitmap block").
 pub(crate) const BITMAP_IMAGE: usize = 0x0a;
 
 /// What one file did.

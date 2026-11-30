@@ -1,7 +1,7 @@
 //! The physical arena the tag cache loads into, and how far ours is grown
 //! past retail's. One table for the runtime that reserves it, the hook that
 //! moves the game's cursors, and the writer's metadata bounds. See
-//! docs/formats/map-format.md, "The tag arena".
+//! docs/formats/map/map-format.md, "The tag arena".
 //!
 //! Retail `0x0012b400` stores the arena's cursors (low `0x61000`, high
 //! `0x3145000`, at `0x004e6424..`) and calls `XPhysicalAlloc(0x30e4000,

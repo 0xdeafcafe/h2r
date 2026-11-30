@@ -2,7 +2,7 @@
 //! legend, the description block and its help line, a dialog's body and
 //! status, its texts, art and HUD widgets, its fixed rows' labels, and a
 //! settings dialog's header and rows' helps, each as the doc has them
-//! (docs/game/ui-builder.md "Screens in YAML").
+//! (docs/extensions/game/ui-builder.md "Screens in YAML").
 //!
 //! A text that is one slot alone (`{title}`) is the screen's dynamic
 //! value: it stays as Rust set it. A template with words around its slots
@@ -167,7 +167,7 @@ pub fn present(s: &ScreenSpec, doc: &ScreenDoc, design: &DesignDoc) -> Result<Sc
 }
 
 /// A settings dialog's `settings:` block and rows' helps over spec `s`
-/// (docs/game/ui-builder.md "The settings dialog"): the header's name and
+/// (docs/extensions/game/ui-builder.md "The settings dialog"): the header's name and
 /// about lines, its icon, and each row's help, so an edited doc shows as
 /// the game would build it.
 fn settings_over(s: &mut ScreenSpec, doc: &ScreenDoc) {

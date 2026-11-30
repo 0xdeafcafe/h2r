@@ -2,7 +2,7 @@
 //! A map's materials repeat a few hundred generated programs across models,
 //! sets and passes; naga parses, validates and translates each source on
 //! `create_shader_module`, so the load threads made the same module over
-//! and over (docs/graphics/native-objects.md, "Shared program resources").
+//! and over (docs/rewrites/native-render/objects/native-objects.md, "Shared program resources").
 //! Pipelines still differ per layout and live in `pipelines`.
 
 use std::sync::atomic::{AtomicU64, Ordering};

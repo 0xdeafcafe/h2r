@@ -1,4 +1,4 @@
-# The Territories HUD (docs/game/game-types-without-carriers.md, "The display"):
+# The Territories HUD (docs/formats/rules/game-types-without-carriers.md, "The display"):
 # rows of text from the frame's bottom left, as the superbounce readout's,
 # a navpoint over the objective and the timed banner. Elements in draw order.
 name: territories

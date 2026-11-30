@@ -1,5 +1,5 @@
 //! Oddball, King of the Hill and Territories played as people play them
-//! (docs/game/bots.md, section 3.7): the ball's team screens its carrier
+//! (docs/live/bots/bots.md, section 3.7): the ball's team screens its carrier
 //! and the other team hunts it together and rushes a loose ball; on the
 //! hill they crowd in, clear it and play its edges; in Territories a team
 //! spreads over the sites, takes and holds what is near and relieves a
@@ -7,7 +7,7 @@
 //! its teammates' HUD markers and its name's temper.
 //!
 //! The fallbacks read the scenario's netgame flags alone, for a rules
-//! script that keeps no engine globals (docs/game/rules-engine.md,
+//! script that keeps no engine globals (docs/formats/rules/rules-engine.md,
 //! "Porting the seven engines").
 
 use guest_layout::memory::{GuestMemory, MemFault};

@@ -39,5 +39,5 @@ and is `#[ignore]`d.
 
 ## Docs
 
-- [docs/audio/audio.md](../../../docs/audio/audio.md)
-- [docs/audio/dsound.md](../../../docs/audio/dsound.md)
+- [docs/platform/audio/audio.md](../../../docs/platform/audio/audio.md)
+- [docs/platform/dsound/dsound.md](../../../docs/platform/dsound/dsound.md)

@@ -1,5 +1,5 @@
 //! The ocean's resource and texture cache calls in Rust
-//! (docs/graphics/retire-d3d-display.md, "The water end"): the texture
+//! (docs/rewrites/render-bridge/display.md, "The water end"): the texture
 //! block's residency `0x0012de70(ecx definition + 0x10, eax 3)` and the
 //! stamp `0x0003bcb0(eax image)` of each image, with the texture cache's
 //! lookup `0x0012ccf0` for the flags `0xe` it passes.

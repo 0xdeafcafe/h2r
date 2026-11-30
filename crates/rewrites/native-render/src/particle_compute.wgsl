@@ -1,4 +1,4 @@
-// The particle update on the GPU (docs/graphics/native-particles.md, "GPU
+// The particle update on the GPU (docs/rewrites/native-render/objects/native-particles.md, "GPU
 // particle systems"). Three kernels a frame, all over the system's own
 // buffers, no CPU readback between them:
 //

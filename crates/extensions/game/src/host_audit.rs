@@ -202,7 +202,7 @@ impl Audit {
 impl Feature for Audit {
     fn manifest(&self) -> Manifest {
         Manifest::new("host-audit", "Light host coverage, tag reads and tick attribution")
-            .doc("docs/runtime/sim.md")
+            .doc("docs/live/sim-bench/sim.md")
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {

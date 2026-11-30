@@ -1,4 +1,4 @@
-//! The traced draw order of one game view as data (docs/graphics/framescene.md,
+//! The traced draw order of one game view as data (docs/rewrites/frame-scene/frame-scene.md,
 //! section 4.2.1; native-only design section 2). `render_scene_passes`
 //! `0x0002bcd0` is straight-line, so its call sites give the order. A slot is a
 //! place in that order; what draws in it is the pass graph's business.
@@ -122,7 +122,7 @@ impl ViewSlot {
 
     /// The slot a sorted handler's layer 18, 19 or 21 draws in: the sorted
     /// list `0x0001e370` runs in slot 9, and again for the first person
-    /// (`0x00040870`) in slot 10 (docs/graphics/notes/2026-11-27-snapshot-slot.md).
+    /// (`0x00040870`) in slot 10 (docs/rewrites/native-render/notes/2026-11-27-snapshot-slot.md).
     /// `None` for any other layer.
     pub fn sorted_layer(layer: u8, first_person: bool) -> Option<Self> {
         match layer {

@@ -1,5 +1,5 @@
 //! `h2 lab`: start levels on another Mac over the LAN, replay input recordings
-//! and bring back frame stats, profiles and logs (docs/runtime/lab.md).
+//! and bring back frame stats, profiles and logs (docs/apps/cli/lab.md).
 //!
 //! `h2 lab host` runs on the machine that plays, in the user's GUI session,
 //! and owns a lab root. Clients speak [`proto`]'s JSON lines over paired TLS
@@ -234,7 +234,7 @@ fn parse_host_config(
                     .filter(|&n| n > 0)
                     .context("--max-jobs needs a positive integer")?;
                 // One build or game at a time keeps runs measurable and the
-                // one image and checkout consistent (docs/runtime/lab.md).
+                // one image and checkout consistent (docs/apps/cli/lab.md).
                 ensure!(
                     max_jobs == DEFAULT_MAX_JOBS,
                     "--max-jobs {max_jobs}: the lab runs one job at a time; later jobs queue"

@@ -1,5 +1,5 @@
 //! The after-root slot `+70` callee `scen` (`10a390`) the dispatcher
-//! `1090d0` calls (docs/engine/object-update-bodies-core.md). The `unit`
+//! `1090d0` calls (docs/rewrites/sim-objects/object-update-bodies-core.md). The `unit`
 //! slot `112dc0` is a typed entry (`sim_bridge::sim_units::after_root`).
 //!
 //! **`(object: stack 0, matrix: stack 1)`; `ret 8`.** Both save `esi` (the

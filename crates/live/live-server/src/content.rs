@@ -1,5 +1,5 @@
-//! The content store for custom and modded maps (docs/game/maps.md §5,
-//! docs/live/live-api.md "Custom maps", docs/live/live-admin.md "Custom content").
+//! The content store for custom and modded maps (docs/formats/content/maps.md §5,
+//! docs/live/live-server/api/live-api.md "Custom maps", docs/live/live-server/admin/live-admin.md "Custom content").
 //!
 //! - **Blobs** (patches, packs, user-made maps, preview images) are kept by
 //!   SHA-256 as `content/<aa>/<sha256>` in the server's private blob store
@@ -98,7 +98,7 @@ pub const EDGE_BODY_BYTES: u64 = 100_000_000;
 /// download cap (`live_hle::maps::MAX_DOWNLOAD`, 100 MiB).
 pub const DEFAULT_UPLOAD_BYTES: u64 = EDGE_BODY_BYTES / MIB * MIB;
 
-/// Sizes and rates for uploads (docs/live/live-admin.md, "Custom content").
+/// Sizes and rates for uploads (docs/live/live-server/admin/live-admin.md, "Custom content").
 #[derive(Debug, Clone, PartialEq)]
 pub struct ContentLimits {
     /// A patch, pack or image.
@@ -1367,7 +1367,7 @@ impl Live {
         }
     }
 
-    /// `GET /v1/maps`: published maps by `query` (docs/live/live-api.md
+    /// `GET /v1/maps`: published maps by `query` (docs/live/live-server/api/live-api.md
     /// "Custom maps"), newest first or most downloaded first.
     pub fn maps(&self, query: &MapQuery) -> Page<MapSummary> {
         let position = self.position();
@@ -1669,7 +1669,7 @@ impl Live {
 
     /// `PUT /v1/maps/{map}/census`: an admin sets (or, with None, clears) a
     /// map's census for the hopper gate (a server-signed `MapCensusSet`;
-    /// docs/game/rules-start-gate.md). `map_id` is the level id a hopper
+    /// docs/formats/rules/rules-start-gate.md). `map_id` is the level id a hopper
     /// entry names. The answer lists the published hopper entries on this
     /// map that the new census blocks; the census is kept either way.
     pub async fn set_census(
@@ -1823,7 +1823,7 @@ impl Live {
         Ok(recorded[0].position)
     }
 
-    /// Whether a session may advertise `map_id` (docs/game/maps.md §5): not on
+    /// Whether a session may advertise `map_id` (docs/formats/content/maps.md §5): not on
     /// content an admin took down, and with ranked flags only a retail map
     /// (from [`RETAIL_FILE`]) or one pinned on the hopper.
     pub(crate) fn check_session_map(

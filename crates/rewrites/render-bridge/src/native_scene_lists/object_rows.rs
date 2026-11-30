@@ -1,7 +1,7 @@
 //! The view's object and light lists (`SCENE_CLUSTER_GATHER` `0x001320f0`'s
 //! objects and lights): the guest's reads become `scene_extract`'s inputs
 //! and its rows, clip masks, stamps and light list become the guest's
-//! writes (docs/graphics/native-visibility.md, "Objects"). The walk is
+//! writes (docs/rewrites/native-render/world/native-visibility.md, "Objects"). The walk is
 //! `scene_extract::visibility::object_rows`, the lights are
 //! `scene_extract::lights::gather`; nothing here decides what is listed.
 

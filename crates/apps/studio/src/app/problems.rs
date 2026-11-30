@@ -1,4 +1,4 @@
-//! Problems (docs/editor/studio-redesign.md, "The shell"): one list over
+//! Problems (docs/apps/studio/studio-redesign.md, "The shell"): one list over
 //! every check and build error, read by the Problems panel
 //! (`ui/problems.rs`) and `problems.list` (`api/problems.rs`).
 //!

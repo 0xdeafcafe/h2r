@@ -1,4 +1,4 @@
-//! Server invites (docs/live/live-admin.md §5 and live-security.md §3).
+//! Server invites (docs/live/live-server/admin/live-admin.md §5 and live-security.md §3).
 //!
 //! The operator can mint invites directly. An admin or an account with an
 //! invite grant sends an `invites.write` token and an [`CREATED`] event

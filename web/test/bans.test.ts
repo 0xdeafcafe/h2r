@@ -1,4 +1,4 @@
-// Bans (docs/live/live-admin.md, "Bans"): the list's parsing, the ban
+// Bans (docs/live/live-server/admin/live-admin.md, "Bans"): the list's parsing, the ban
 // rules, the calls with their token scopes and bodies, the player's notice,
 // the commendation counts, and the mock's routes. Every gamertag, id and
 // reason is invented.

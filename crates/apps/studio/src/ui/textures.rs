@@ -1,4 +1,4 @@
-//! The Textures tool's windows (docs/editor/modeling.md, "The tools in the
+//! The Textures tool's windows (docs/tools/mesh-edit/modeling.md, "The tools in the
 //! window"): the map's bitmaps on the left, the 2D canvas in the centre
 //! (zoom, the scrollbars and a drag with the middle button to pan, face
 //! and slice pickers, the tools) and the tool's settings, the image's
@@ -871,7 +871,7 @@ pub fn inspector(
     }
     ui.separator();
     // The bitmap's document: its paint and shape steps beside the bitmap's
-    // own writes, as Cmd+Z takes them (docs/editor/studio-flow.md, "Shared
+    // own writes, as Cmd+Z takes them (docs/apps/studio/studio-flow.md, "Shared
     // patterns").
     let (can_undo, can_redo) = app.doc_can(Doc::Tag(tag));
     let d = ui.begin_disabled_with_cond(!can_undo);

@@ -1,4 +1,4 @@
-//! Account bans (docs/live/live-api.md "Bans", docs/live/live-admin.md
+//! Account bans (docs/live/live-server/api/live-api.md "Bans", docs/live/live-server/admin/live-admin.md
 //! "Bans"): an admin bans an account, for a while or until lifted, and
 //! while the ban is in force [`Live::authenticate`] refuses the account's
 //! tokens for every write scope ([`live_proto::bans::bars`]) with

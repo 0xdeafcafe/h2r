@@ -1,4 +1,4 @@
-//! The main menu's scene in the browser (docs/runtime/web-scene.md): the
+//! The main menu's scene in the browser (docs/apps/play-web/web-scene.md): the
 //! first thing the site draws of Halo 2 itself. After the visitor presses
 //! Play and the boot load finishes, the page's scene worker loads this
 //! module, which reads the main menu scenario's structure BSPs, their

@@ -1,4 +1,4 @@
-//! The BSP area picker (docs/editor/modeling.md, "Picking an area"): the
+//! The BSP area picker (docs/tools/mesh-edit/modeling.md, "Picking an area"): the
 //! open map's structure BSPs, each with its clusters and instanced
 //! geometry by friendly name and face count. Picking a row selects the
 //! area and frames the camera on it, without clicking in 3D; in the

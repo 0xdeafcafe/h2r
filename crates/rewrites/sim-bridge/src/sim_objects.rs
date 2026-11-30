@@ -1,5 +1,5 @@
 //! The object update, phase 3 of the simulation rewrite
-//! (docs/engine/object-update.md; design docs/engine/sim-rewrite-objects.md),
+//! (docs/rewrites/sim-objects/object-update.md; design docs/rewrites/sim-objects/sim-rewrite-objects.md),
 //! always installed, with no switch.
 //!
 //! Every body in `engine::sim_objects::BODIES` but the aim update `c7840`
@@ -11,7 +11,7 @@
 //! shell, lights and the machine's slot `+48` query. At either, the Rust
 //! runs the body and every body it reaches ([`objects::drive_with`]); a
 //! true callout to code with no body is made in place where the runtime
-//! can (`ExecCtx::call_inline`, docs/perf/sim-10x-callouts.md) and the
+//! can (`ExecCtx::call_inline`, docs/runtime/sim-10x-callouts.md) and the
 //! Rust frame carries on at its site. No body hands a call to its
 //! original: one entered outside the float environment its arithmetic
 //! assumes is counted (`float_env`, `native_walk::Refusal`) and still
@@ -26,7 +26,7 @@
 //!
 //! The tick's combat events (`sim_state::events`) are recorded by
 //! observers at the damage report and the player kill credit, and the
-//! buffer is emptied at the tick's entry (docs/engine/object-update.md,
+//! buffer is emptied at the tick's entry (docs/rewrites/sim-objects/object-update.md,
 //! "Slice 8 body"); finalize records its `ObjectDeleted` events into the
 //! same buffer.
 //!
@@ -225,7 +225,7 @@ fn segment(
 
 /// Run `drive` from `pc` (an entry, or a site when `site`) under a memory
 /// guard, then make the true callout it ends with in place
-/// (`ExecCtx::call_inline`, docs/perf/sim-10x-callouts.md) and carry on
+/// (`ExecCtx::call_inline`, docs/runtime/sim-10x-callouts.md) and carry on
 /// at its site, until a transfer leaves for the runner: a return or tail
 /// jump out of the table, or a callout the runtime left to it (`note`
 /// hears each callout's site and why). Where `admit` refuses the Rust at

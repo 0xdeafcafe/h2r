@@ -1,7 +1,7 @@
 //! `bots.add`, `bots.remove`: seat Clankers in a multiplayer game this
-//! console hosts, and take them off again (docs/runtime/agent-api-sim.md,
+//! console hosts, and take them off again (docs/extensions/agent/agent-api-sim.md,
 //! "Seating bots"; the glue is `game::editor_bots`). Every bot is a phantom
-//! peer (docs/game/bots.md, "1. Decision"). Wire types only.
+//! peer (docs/live/bots/bots.md, "1. Decision"). Wire types only.
 
 use serde::{Deserialize, Serialize};
 

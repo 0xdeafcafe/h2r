@@ -1,7 +1,7 @@
 //! The in-process sampling profiler on demand (`profile.sample.*` through
 //! the agent API, or `H2_SAMPLE_SECONDS` with `H2_PERF_FROM`): for a
 //! device that can't symbolise its own samples, the Xbox app
-//! (docs/runtime/xbox.md, "Profiling on the console"). Stopping writes a
+//! (docs/apps/uwp-host/xbox.md, "Profiling on the console"). Stopping writes a
 //! module-relative dump (`perf::remote`) to `H2_SAMPLE_DIR` (the app's
 //! LocalState) as `profile.h2prof`; `h2 profile remote` resolves it on the
 //! Mac against the deployed `h2game.dll` and `h2uwp.exe`.

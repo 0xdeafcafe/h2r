@@ -1,5 +1,5 @@
 //! One guest call for the kernels that transcribe a whole retail function
-//! and keep its callees as guest calls (docs/engine/lifted-to-rust-map.md,
+//! and keep its callees as guest calls (docs/rewrites/sim-bridge/lifted-to-rust-map.md,
 //! "Projectile detonation and hit"). The live host makes the call below the
 //! lowest frame the kernels entered; the differential's stubs answer it.
 

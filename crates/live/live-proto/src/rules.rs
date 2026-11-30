@@ -1,5 +1,5 @@
-//! Saved game-type scripts (docs/live/live-api.md "Rules scripts",
-//! docs/game/rules-engine.md "Workbench"): a script that verifies is kept
+//! Saved game-type scripts (docs/live/live-server/api/live-api.md "Rules scripts",
+//! docs/formats/rules/rules-engine.md "Workbench"): a script that verifies is kept
 //! by its IR's SHA-256, as a server-signed [`RULES_SAVED`] event on the
 //! script's [`stream`]. The server compiles the source again on read, so
 //! the event holds the source alone.

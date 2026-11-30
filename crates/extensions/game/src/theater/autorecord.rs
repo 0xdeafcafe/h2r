@@ -1,5 +1,5 @@
 //! Films of the games a player plays, recorded by default
-//! (docs/game/film-format.md, "Recording every game").
+//! (docs/live/film/film-format.md, "Recording every game").
 //!
 //! `h2 play` records each session's games into the film library when no
 //! `--film` or `H2_FILM_OUT` names a destination. Each game is a film of

@@ -3,7 +3,7 @@
 //! The engine walks a surface's ring from its first edge: on an edge whose
 //! right surface it is, it takes the end vertex and goes on at the reverse
 //! edge, otherwise the start vertex and the forward edge
-//! (docs/formats/collision.md, "Ring rule"). So the surface that runs an
+//! (docs/formats/tags/collision.md, "Ring rule"). So the surface that runs an
 //! edge from start to end is its left surface and names the next edge of
 //! its ring as the forward edge; a surface that runs it from end to start
 //! is its right surface and names its next edge as the reverse edge. An

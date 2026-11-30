@@ -3,7 +3,7 @@
 //! The keys are buttons and the name box a text widget, each its own list
 //! entry (`list::button_art`, `text::read_widget`); what is left is a
 //! highlight under the typed text and a pulsing bar over it. See
-//! docs/graphics/native-menus-overlay.md.
+//! docs/rewrites/native-render/ui/native-menus-overlay.md.
 use frame_scene::{Combiner, OverlayBlend, OverlayGlyph, OverlayTexture, Sampler};
 use scene_extract::{
     GuestRead,

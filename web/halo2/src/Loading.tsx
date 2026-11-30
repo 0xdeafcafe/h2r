@@ -1,4 +1,4 @@
-// The boot load on screen (docs/runtime/web-play.md, "The boot load"): each
+// The boot load on screen (docs/apps/h2-web/web-play.md, "The boot load"): each
 // stage with a mark, the one running with its count and what it read last,
 // then what the load read. Self-contained: it runs the load when it mounts
 // and stops it when it goes; its styles are its own (./loading.css).

@@ -1,5 +1,5 @@
 //! The stage texture commits `0x0001cf50` and `0x0001cf80` in Rust
-//! (docs/graphics/render-loop.md, "One frame"), for every caller outside
+//! (docs/rewrites/engine/render-loop.md, "One frame"), for every caller outside
 //! the cut frame. The flares' pass setup `0x0002dd30` and draw pass
 //! `0x0002df00` that also made them are cut with the guest render loop
 //! (`crate::one_frame`).

@@ -11,7 +11,7 @@ import solid from "vite-plugin-solid";
 // `bun run wasm` or the workflow; the page loads it at run time.
 // One page: the site (index.html). Studio in the browser at /editor/ is a
 // static page in public/editor/ over the module scripts/studio-web.sh builds
-// into public/studio/ (docs/editor/web-editor.md); Vite copies both as they are.
+// into public/studio/ (docs/apps/studio-web/web-editor.md); Vite copies both as they are.
 // Static files all, so Pages needs no SPA fallback.
 //
 // The base path is a build input: H2_PLAY_BASE. A build defaults to "/halo2/"

@@ -28,6 +28,6 @@ and `tests/checkpoints.rs` are `#[ignore]`d and need `H2_XBE` set to your
 
 ## Docs
 
-- [docs/runtime/xapi.md](../../../docs/runtime/xapi.md)
-- [docs/runtime/storage.md](../../../docs/runtime/storage.md)
+- [docs/platform/xapi/xapi.md](../../../docs/platform/xapi/xapi.md)
+- [docs/runtime/vfs/storage.md](../../../docs/runtime/vfs/storage.md)
 - [docs/runtime/checkpoints.md](../../../docs/runtime/checkpoints.md)

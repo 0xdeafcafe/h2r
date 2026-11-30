@@ -1,5 +1,5 @@
 //! The channel codecs: what each of the guest's codec functions computes
-//! for one track, in its operation order (docs/engine/anim-sampling.md
+//! for one track, in its operation order (docs/rewrites/sim-anim/anim-sampling.md
 //! "Codec functions"). The adapter picks the operation from the function
 //! pointer the guest's codec table holds, so a codec byte never has to be
 //! trusted to mean what the table says.

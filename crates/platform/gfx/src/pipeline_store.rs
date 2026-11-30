@@ -1,6 +1,6 @@
 //! The persistent pipeline cache: the render pipelines the game needed,
 //! recorded so the next run can build the likely ones before they are
-//! needed (docs/graphics/graphics.md, "Pipeline compiles (`compile.rs`) and
+//! needed (docs/platform/gfx/graphics.md, "Pipeline compiles (`compile.rs`) and
 //! the pipeline cache", "Persisted keys, prewarmed").
 //!
 //! wgpu's pipeline cache does nothing on Metal, so what persists is the

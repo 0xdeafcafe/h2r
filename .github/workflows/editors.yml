@@ -1,7 +1,7 @@
 name: Editors
 
 # The rules language's and HaloScript's editor extensions
-# (docs/editor/rules-editors.md): the tree-sitter grammar, the VS Code
+# (docs/formats/rules/rules-editors.md): the tree-sitter grammar, the VS Code
 # extension and the Zed extension. The language servers they start and the
 # ide modules those answer from are tested with the workspace (ci.yml). A
 # push to master also attaches the .vsix and the Zed extension to the
@@ -141,7 +141,7 @@ jobs:
           else
             gh release create editors-latest --target "$GITHUB_SHA" --prerelease \
               --title "Editor extensions (latest)" \
-              --notes "The rules language's VS Code and Zed extensions, rebuilt on each push to master that touches them. Install with h2 rules editors install (docs/editor/rules-editors.md)."
+              --notes "The rules language's VS Code and Zed extensions, rebuilt on each push to master that touches them. Install with h2 rules editors install (docs/formats/rules/rules-editors.md)."
           fi
       - name: Upload the assets
         run: gh release upload editors-latest dist/* --clobber

@@ -1,4 +1,4 @@
-//! The Content tree's model (docs/editor/studio-redesign.md, "The
+//! The Content tree's model (docs/apps/studio/studio-redesign.md, "The
 //! browser"; ui-v3 proposal, "The Content tree"): rows in, visible lines
 //! out. It has no UI and draws nothing.
 //!

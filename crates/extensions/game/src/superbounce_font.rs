@@ -1,18 +1,18 @@
 //! The disc's HUD font and colour for the superbounce world labels
-//! (docs/game/superbounce.md, "Charge, crouch spots and landings").
+//! (docs/live/superbounce/superbounce.md, "Charge, crouch spots and landings").
 //!
 //! The font is the one the HUD draws messages and prompts in: engine font
-//! 6, line 6 of `font_table.txt` counted from 0 (docs/game/hud-kit.md,
+//! 6, line 6 of `font_table.txt` counted from 0 (docs/tools/hud-kit/hud-kit.md,
 //! "Fonts"). [`Capture`] is a VFS rewrite that changes nothing: it keeps a
 //! copy of the table and of that font as the game reads them, after the
 //! icon and bot-mark rewrites, so the copy is the font the HUD has. The
 //! first [`look`] after that packs the font's printable ASCII and button
-//! glyphs (U+E100 to U+E111, docs/input/button-icons.md) into an atlas and
+//! glyphs (U+E100 to U+E111, docs/platform/input/button-icons.md) into an atlas and
 //! publishes it ([`gfx::world_lines::set_hud_font`]) for the window to
 //! draw [`LabelFace::Hud`] labels with.
 //!
 //! The colour is the user's HUD text colour, the first of the two RGB
-//! triples `0x0013927e` returns (docs/game/hud-kit.md, "Colours"), read
+//! triples `0x0013927e` returns (docs/tools/hud-kit/hud-kit.md, "Colours"), read
 //! from the guest.
 //!
 //! No quiet fallback: without the font the window draws the labels in its
@@ -36,9 +36,9 @@ pub const HUD_FONT_LINE: usize = 6;
 pub const HUD_COLOUR_ADDR: u32 = 0x0046_8c84;
 /// The labels' colour when the HUD colour cannot be read.
 pub const UNREAD_COLOUR: [f32; 3] = [1.0, 1.0, 1.0];
-/// The X button's glyph (docs/input/button-icons.md).
+/// The X button's glyph (docs/platform/input/button-icons.md).
 pub const X_GLYPH: char = '\u{e102}';
-/// The A button's glyph (docs/input/button-icons.md): jump.
+/// The A button's glyph (docs/platform/input/button-icons.md): jump.
 pub const A_GLYPH: char = '\u{e100}';
 /// The button glyphs packed with the letters: A to the right stick click.
 pub const BUTTONS: std::ops::RangeInclusive<u16> = 0xe100..=0xe111;

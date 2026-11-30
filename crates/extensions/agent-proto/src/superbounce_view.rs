@@ -1,6 +1,6 @@
 //! `superbounce.view` and `superbounce.view_test`: the superbounce bounce
-//! view on the flashlight and the motion tracker (docs/runtime/agent-api.md,
-//! "superbounce"; docs/game/superbounce.md, "The bounce view").
+//! view on the flashlight and the motion tracker (docs/extensions/agent/agent-api.md,
+//! "superbounce"; docs/live/superbounce/superbounce.md, "The bounce view").
 //! Wire types only. Game methods: `session.methods` lists them where the
 //! game registered them (`game::superbounce_view::install`).
 

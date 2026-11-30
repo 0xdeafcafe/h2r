@@ -1,7 +1,7 @@
 //! The consistency drive: every screen of
 //! [`crate::ui_kit::screens::NAMES`] in every named state, drawn without a
 //! disc, held to the design system in `content/ui/design.yaml`
-//! (docs/game/ui-builder.md "Consistency").
+//! (docs/extensions/game/ui-builder.md "Consistency").
 //!
 //! The rules, each a finding's `rule`:
 //!
@@ -32,7 +32,7 @@
 //!   above its list. An area left empty is dead space; a page with
 //!   nothing to say there has no description block.
 //! - **settings**: a settings dialog (a doc with a `settings:` block,
-//!   docs/game/ui-builder.md "The settings dialog"), drawn at every focus
+//!   docs/extensions/game/ui-builder.md "The settings dialog"), drawn at every focus
 //!   and not only its named states: its top (title, icon, name, about) is
 //!   the same at every focus; the about line says something and is no
 //!   row's label, help or explain; the block under the rows is the

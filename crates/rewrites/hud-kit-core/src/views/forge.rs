@@ -1,4 +1,4 @@
-//! The monitor's HUD (docs/game/forge-firefight-ui.md, "The monitor HUD"):
+//! The monitor's HUD (docs/extensions/forge/forge-firefight-ui.md, "The monitor HUD"):
 //! what the Forge monitor shows of its tool, as kit elements the game's own
 //! HUD draws.
 //!
@@ -19,7 +19,7 @@
 //!   place, the edits Rebuild map has still to apply; hidden at 0.
 //! - `forge.enemies.pill`, `.pill.end`, `.count`: the grenade row's third
 //!   place, the enemies left while a wave test's wave is on
-//!   (docs/game/forge-firefight-ui.md, "The Firefight HUD", while
+//!   (docs/extensions/forge/forge-firefight-ui.md, "The Firefight HUD", while
 //!   editing); hidden with no test.
 //! - `forge.nav.target`, `forge.nav.from`, `forge.nav.monitor.1` and `.2`:
 //!   the game's navpoints ([`Kind::Navpoint`](crate::model::Kind::Navpoint)), with the distance in metres
@@ -113,7 +113,7 @@ pub const NOTICE_LONGEST: &str = "Item spawners are full (100) in this map.";
 /// The strip's top below the pill's: the pill's 19 rows and 2 more.
 pub const METER_DOWN: i16 = 21;
 /// The budget used from which the pill and strip flash the time warning
-/// (docs/game/forge-design.md: from 90%).
+/// (docs/extensions/forge/forge-design.md: from 90%).
 pub const FLASH_FROM: f32 = 0.9;
 /// The widest name a prompt carries; a longer one is left out whole (no
 /// text is cut with "...").
@@ -188,7 +188,7 @@ pub enum Hand {
 /// held.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Cue {
-    /// The glyph's code point (docs/input/button-icons.md).
+    /// The glyph's code point (docs/platform/input/button-icons.md).
     pub glyph: char,
     /// The control is held, not pressed.
     pub hold: bool,

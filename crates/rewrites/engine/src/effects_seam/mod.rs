@@ -1,5 +1,5 @@
 //! Row 15, `effects` (`0x176e40`), as a `World` row
-//! (docs/engine/effects-parts.md; docs/engine/sim-world-design.md, slice
+//! (docs/rewrites/sim-effects/effects-parts.md; docs/rewrites/sim-world/sim-world-design.md, slice
 //! E1). The walk is `sim_effects::walk` over the World's effects store;
 //! its four Rust callees are the typed kernels `sim_effects::bodies::{alive,
 //! culled, delete, retire, unlink}` over [`host::Host`], which keeps the effect's fields in
@@ -33,7 +33,7 @@ pub const RESERVE: u32 = crate::sim_tick::below(FRAME);
 
 /// The guest functions the row calls (its callees and the entries the
 /// typed cull and delete still make for lifted callers), for the lift's
-/// pruning (docs/lifter/lift-pruning.md).
+/// pruning (docs/recompiler/emit/lift-pruning.md).
 pub const GUEST_CALLS: &[u32] = &[
     rows::FUNCTION_VALUE.entry,
     rows::RENDER_STATE.entry,

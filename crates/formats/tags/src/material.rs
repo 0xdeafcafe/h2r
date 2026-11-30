@@ -6,7 +6,7 @@
 //! from an [`EngineInputs`] snapshot; the defaults are zero except the three
 //! inputs the instance root supplies. Animated instance parameters are listed
 //! with their targets but not evaluated (the mapping-function evaluator
-//! `0x0013b390` is not reimplemented here). See `docs/formats/shader-instances.md`.
+//! `0x0013b390` is not reimplemented here). See `docs/formats/tags/shader-instances.md`.
 use crate::bytes::u32_at;
 use crate::shader::*;
 use crate::{Error, Result};
@@ -268,7 +268,7 @@ impl Material {
     /// template, a pass or an implementation's vertex shader. Matched by
     /// tag index (the datum's low half), as a guest datum and the map's
     /// index entry name one tag whatever their salts
-    /// (docs/editor/realtime-edits.md, "The native refresh").
+    /// (docs/apps/studio/realtime-edits.md, "The native refresh").
     pub fn uses(&self, tag: TagId) -> bool {
         let same = |t: TagId| t.0 & 0xffff == tag.0 & 0xffff;
         same(self.shader)

@@ -1,6 +1,6 @@
 //! `PARTICLE_SYSTEM_UPDATE` `0x247140` over the particle store: one
 //! emitter's particles advanced a tick, in retail's order and with its
-//! float operations (docs/engine/sim-effects.md, "Particle store, update and stepper").
+//! float operations (docs/rewrites/sim-effects/sim-effects.md, "Particle store, update and stepper").
 //!
 //! The retail call is `0x247140(eax = definition, emitter, system,
 //! location, definition tag, dt, bounds)`, `ret 0x18`. In order:

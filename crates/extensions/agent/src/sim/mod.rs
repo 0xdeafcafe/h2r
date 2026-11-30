@@ -1,4 +1,4 @@
-//! `sim.*` (docs/runtime/agent-api.md, "sim"): simulated players and
+//! `sim.*` (docs/extensions/agent/agent-api.md, "sim"): simulated players and
 //! direct game state, so an agent can test co-op, multiplayer and Live
 //! flows from one running game.
 //!

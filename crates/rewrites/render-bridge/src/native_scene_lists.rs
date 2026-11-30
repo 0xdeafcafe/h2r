@@ -109,7 +109,7 @@ struct ScaledSceneLists(Option<ViewLodScale>);
 
 impl Feature for NativeSceneLists {
     fn manifest(&self) -> Manifest {
-        Manifest::new(ID, "Rust scene list builders").always_on().doc("docs/graphics/native-renderer.md")
+        Manifest::new(ID, "Rust scene list builders").always_on().doc("docs/rewrites/native-render/native-renderer.md")
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
@@ -230,7 +230,7 @@ enum Refusal {
 
 /// Why the object setup cannot build an object's lighting: the source and
 /// its values, as a refused call's counter cause and as the one_frame
-/// panic names it (docs/graphics/native-objects.md, "Object setup").
+/// panic names it (docs/rewrites/native-render/objects/native-objects.md, "Object setup").
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum LightingRefusal {
     /// `0x0003ddd0` gives no record for `object`: the cache is full and no
@@ -391,7 +391,7 @@ impl std::fmt::Debug for LightingRefusal {
 /// Why the object setup cannot build a palette (`0x00487b1c`'s rows) or
 /// the pose it composes: the source and its values, as a refused call's
 /// counter cause and as the one_frame panic names it
-/// (docs/graphics/native-objects.md, "Object setup").
+/// (docs/rewrites/native-render/objects/native-objects.md, "Object setup").
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum PaletteRefusal {
     /// `palette::size`: more than 127 nodes or 255 blend weights at `lod`.
@@ -740,7 +740,7 @@ enum Seam {
     CallSite(&'static Point, u32, SceneList),
 }
 
-/// `OBJECT_RENDER_SETUP` (docs/graphics/native-objects.md, "Object setup").
+/// `OBJECT_RENDER_SETUP` (docs/rewrites/native-render/objects/native-objects.md, "Object setup").
 /// A built call publishes its records, stamps and residency requests. A
 /// call the setup cannot build panics with its cause ([`install`]); the
 /// guest's setup never runs. The causes: a root object's due light sample

@@ -1,7 +1,7 @@
 //! A clip: one animation's resource blob, copied out of guest memory once,
 //! with each stream's flag arrays turned into node lists.
 //!
-//! The blob is what the guest's evaluation reads (docs/engine/anim-sampling.md
+//! The blob is what the guest's evaluation reads (docs/rewrites/sim-anim/anim-sampling.md
 //! "Data"): a static stream at offset 0, an animated stream after it, then
 //! the per-stream flag arrays (rotation, translation, scale; one bit per
 //! node, `((nodes + 31) >> 3) & !3` bytes each). The clip keeps the bytes

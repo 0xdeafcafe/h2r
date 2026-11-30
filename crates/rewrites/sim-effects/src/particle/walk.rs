@@ -1,6 +1,6 @@
 //! The effect's location walk `0x178c80`, with the location filter
 //! `0x17ae50`, the surface test and the node copy `0x175180`
-//! (docs/engine/sim-effects.md, "Effect location walk and owner pairs").
+//! (docs/rewrites/sim-effects/sim-effects.md, "Effect location walk and owner pairs").
 //!
 //! ```text
 //! walk(effect, system, entry, a, b)                                  0x178c80

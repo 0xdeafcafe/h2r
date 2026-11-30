@@ -1,5 +1,5 @@
 //! GE4's acceptance on the fake game
-//! (docs/game/game-types-without-carriers.md, "Slices"): a script game on
+//! (docs/formats/rules/game-types-without-carriers.md, "Slices"): a script game on
 //! the script index starts with its engine object in the engine table, and
 //! a kill reaches `on kill` and scores through `SCORE_ADD` with no engine
 //! slot called.

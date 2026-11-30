@@ -1,4 +1,4 @@
-//! Block-out pieces in a session (docs/game/forge-blockout.md, slice BO7):
+//! Block-out pieces in a session (docs/extensions/forge/forge-blockout.md, slice BO7):
 //! placing, changing and dropping, the states, pending, and the document
 //! they leave. Invented definitions, an invented crates block and a fake
 //! game that holds the definitions it is told of; no map, no tags.

@@ -1,4 +1,4 @@
-//! A layer draw's items, typed (docs/graphics/framescene.md, slice 3):
+//! A layer draw's items, typed (docs/rewrites/frame-scene/frame-scene.md, slice 3):
 //! the scene's world layers 1, 5, 7, 8 and 20 and the first person's
 //! layers, each item with what it draws and, for an object's, its
 //! palette rows and its owner's lighting. `scene_extract::extract::layer`
@@ -157,7 +157,7 @@ pub const INTEGER_INPUTS: usize = 8;
 
 /// What a layer draw's material passes read that is the same for every
 /// item of the draw, by value, read when the draw begins
-/// (docs/graphics/framescene.md, section 4.3 and slice 4):
+/// (docs/rewrites/frame-scene/frame-scene.md, section 4.3 and slice 4):
 ///
 /// - **Material animation.** An animated instance property driven by
 ///   game time (`shad +0x3c`, input 0) takes [`Self::time`] over its

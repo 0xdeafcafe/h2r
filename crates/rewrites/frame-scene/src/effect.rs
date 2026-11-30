@@ -1,4 +1,4 @@
-//! The effects a view draws, typed (docs/graphics/framescene.md, 5.2 and
+//! The effects a view draws, typed (docs/rewrites/frame-scene/frame-scene.md, 5.2 and
 //! 10): particles, effect quads, contrail ribbons and billboards (light
 //! volumes, lens-flare reflections) as items of one list
 //! in the guest's visit order. An item carries the sim-owned state it was
@@ -323,7 +323,7 @@ mod tests {
 }
 
 /// What a visual effect part made, as the sim's effects phase reports it
-/// (docs/engine/effects-parts.md): a decal, a light or a lens flare.
+/// (docs/rewrites/sim-effects/effects-parts.md): a decal, a light or a lens flare.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub enum PartKind {
     Decal,

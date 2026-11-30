@@ -1,4 +1,4 @@
-//! XAPI: crates/platform/xapi through `xapi::register` (docs/runtime/xapi.md "Boot
+//! XAPI: crates/platform/xapi through `xapi::register` (docs/platform/xapi/xapi.md "Boot
 //! integration"), over `xapi::VfsStorage` on the kernel's VFS and a
 //! headless InputManager with the keyboard pad. crates/platform/xapi owns the N:
 //! cache drive at 0x2d5d0a. With `--no-xapi` the boot's old
@@ -36,7 +36,7 @@ pub fn register_with(rt: &runtime::Runtime, k: &Arc<kernel::Kernel>, input: inpu
     let storage = xapi::VfsStorage::new(k.vfs().context("VFS not attached")?);
     let mut config = xapi::Config::for_gamepad(xapi::register::addr::XDEVICE_TYPE_GAMEPAD);
     // The communicator types answer, with no port until the media objects
-    // are wired (docs/live/live-voice.md, 5): the same answers as before.
+    // are wired (docs/platform/voice/live-voice.md, 5): the same answers as before.
     config.devices.voice = Some(xapi::VoiceTypes::RETAIL);
     let x = xapi::Xapi::new(config, input, storage).map_err(|e| anyhow::anyhow!("xapi: {e}"))?;
     let x = Arc::new(Mutex::new(x));
@@ -261,7 +261,7 @@ impl InputScript {
     }
 }
 
-/// `BOOL XMountUtilityDrive(BOOL fFormatClean)` at 0x002d5b77 (docs/runtime/xapi.md),
+/// `BOOL XMountUtilityDrive(BOOL fFormatClean)` at 0x002d5b77 (docs/platform/xapi/xapi.md),
 /// only with `--no-xapi`: the retail body selects a cache partition by
 /// reading the raw disk. Native policy: Z: is the configured utility
 /// partition; a format request is ignored.

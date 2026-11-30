@@ -69,7 +69,7 @@ pub enum Event {
         code: u32,
         arg: u32,
     },
-    /// A transfer to code the lift left out (docs/lifter/lift-pruning.md,
+    /// A transfer to code the lift left out (docs/recompiler/emit/lift-pruning.md,
     /// "Boot safety"): `target` lies in a range of the module's pruned
     /// table, owned by the replaced entry `root` at `point`. `caller` is
     /// the return address of a call, else the EIP the transfer left. A

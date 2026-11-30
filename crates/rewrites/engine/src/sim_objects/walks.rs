@@ -1,5 +1,5 @@
-//! The three object walks (docs/engine/object-update.md, "Slice 1: walks
-//! and dispatchers"; design docs/engine/sim-rewrite-objects.md section 2):
+//! The three object walks (docs/rewrites/sim-objects/object-update.md, "Slice 1: walks
+//! and dispatchers"; design docs/rewrites/sim-objects/sim-rewrite-objects.md section 2):
 //! pre-physics `b6f10`, post-physics `b7060` and finalize `b7150`.
 //!
 //! The pre- and post-physics bodies are the per-function ports

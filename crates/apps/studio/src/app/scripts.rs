@@ -1,4 +1,4 @@
-//! The Scripts tool (docs/editor/rich-editors.md, "Scripts"): the open
+//! The Scripts tool (docs/apps/studio/rich-editors.md, "Scripts"): the open
 //! map's globals and scripts decompiled with the source's executable,
 //! each name in the source a link, and the builtins' names. Compiling a
 //! definition's source into the map is `app::script_edit`.

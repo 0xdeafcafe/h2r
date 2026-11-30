@@ -1,5 +1,5 @@
 //! A shared Forge session (a synchronous network game) over the agent API
-//! (docs/runtime/agent-api.md, "Shared Forge session").
+//! (docs/extensions/agent/agent-api.md, "Shared Forge session").
 //!
 //! The methods are the local session's: `forge.status`, `forge.log`,
 //! `forge.doc`, `forge.things` and `forge.propose`. The game's

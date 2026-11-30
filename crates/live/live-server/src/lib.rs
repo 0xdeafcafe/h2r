@@ -1,4 +1,4 @@
-//! The Xbox Live replacement service (docs/live/live.md §4.3, docs/live/live-api.md,
+//! The Xbox Live replacement service (docs/live/live.md §4.3, docs/live/live-server/api/live-api.md,
 //! docs/live/live-security.md): signed events in an append-only log (SQLite
 //! or Postgres), projected into memory, served over HTTP and WebSocket.
 //!

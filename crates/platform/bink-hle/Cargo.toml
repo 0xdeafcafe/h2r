@@ -26,7 +26,7 @@ audio = { path = "../audio", default-features = false, optional = true }
 # Licence: GPL-3.0-or-later (it and its `infinitier_datasource` dependency).
 # A binary that links this crate with `playback` (the native game, the apps,
 # the browser's module) is GPL-3.0-or-later as distributed; this crate's own
-# source stays under the workspace licence. See docs/audio/bink-hle.md,
+# source stays under the workspace licence. See docs/platform/bink-hle/bink-hle.md,
 # "Decoders", and THIRD_PARTIES.md.
 infinitier_bik_decoder = { version = "0.1", optional = true }
 

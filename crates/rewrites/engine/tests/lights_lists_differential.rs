@@ -1,6 +1,6 @@
 //! The light cluster lists' removal `0x001cae40` (with the datum free
 //! `0x0016ba40` inside) against [`engine::lights_seam::lists::remove`], on
-//! the IR interpreter over the image's RAM (docs/engine/lifted-to-rust-map.md,
+//! the IR interpreter over the image's RAM (docs/rewrites/sim-bridge/lifted-to-rust-map.md,
 //! "Objects, units, weapons, vehicles"). The lists are seeded: lights in
 //! several clusters, chains pushed at the head or the tail of each cluster,
 //! slots in shuffled order. Every light is removed in turn from a fresh copy

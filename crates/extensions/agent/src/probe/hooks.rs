@@ -122,7 +122,7 @@ fn direction_angle(a: [f32; 3], b: [f32; 3]) -> Option<f64> {
 
 impl Feature for Probes {
     fn manifest(&self) -> Manifest {
-        Manifest::new("agent-probes", "Agent behaviour probes").doc("docs/runtime/agent-api.md")
+        Manifest::new("agent-probes", "Agent behaviour probes").doc("docs/extensions/agent/agent-api.md")
     }
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
         let round = self.round.clone();

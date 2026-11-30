@@ -1,6 +1,6 @@
 //! A weapon spawner's spare clips in the game
-//! (docs/game/forge-map-variants.md, "Properties without a retail field";
-//! the reading is docs/engine/notes/2026-11-27-forge-spawner-rows.md).
+//! (docs/extensions/forge/forge-map-variants.md, "Properties without a retail field";
+//! the reading is docs/extensions/forge/notes/2026-11-27-forge-spawner-rows.md).
 //!
 //! The spawner keeps 8 bytes of state per netgame item entry at
 //! `[GAME_ENGINE]+0x7dc`, the object's handle first. A spawner with spare

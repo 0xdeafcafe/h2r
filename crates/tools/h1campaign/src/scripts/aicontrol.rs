@@ -1,5 +1,5 @@
 //! Halo 1 encounter script operations and their Halo 2 evaluator bindings.
-//! Addresses are from the retail Xbox executables (docs/halo1/ai-control.md).
+//! Addresses are from the retail Xbox executables (docs/extensions/h1-runtime/ai-control.md).
 
 use crate::scripts::translate::{H2Builtin, Target};
 use std::collections::HashMap;

@@ -1,7 +1,7 @@
 //! Extra list items for Halo 2's Controls screen (screen 39), and the
 //! added rows on its in-game Controller Settings screen (screen 200).
-//! See docs/game/settings-menu.md "Pause menu" and
-//! docs/audio/playstation-audio.md "In-game setting".
+//! See docs/formats/settings/settings-menu.md "Pause menu" and
+//! docs/platform/audio/playstation-audio.md "In-game setting".
 //!
 //! The Controls list has six rows, built by its screen constructor through
 //! the datum array constructor with the count in EAX. The row text function

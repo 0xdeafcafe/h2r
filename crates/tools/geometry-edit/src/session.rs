@@ -1,6 +1,6 @@
 //! `GeometrySession`: the open targets, their meshes with snapshot undo,
 //! the op log, write classes and the patches a save writes
-//! (docs/editor/modeling-targets.md, "The session and the save").
+//! (docs/tools/mesh-edit/modeling-targets.md, "The session and the save").
 
 use tags::bytes::u32_at;
 use std::fmt;
@@ -31,7 +31,7 @@ use crate::target::{Target, TargetKind};
 use crate::write::{SectionSource, block_runs, rewrite};
 
 /// Alignment of an appended section block in the file (`map::build` places
-/// local raw resources at least 0x200-aligned, docs/formats/map-builder.md).
+/// local raw resources at least 0x200-aligned, docs/formats/map/map-builder.md).
 pub const RAW_ALIGN: u32 = 0x200;
 /// Offset of the block info in a structure record (after the 0x28-byte
 /// section info) and in a model section record.
@@ -111,7 +111,7 @@ impl From<map::Error> for Error {
     }
 }
 
-/// The write class of a target's edit (docs/editor/modeling-targets.md).
+/// The write class of a target's edit (docs/tools/mesh-edit/modeling-targets.md).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WriteClass {
     /// Nothing a save would write.
@@ -146,7 +146,7 @@ pub struct RegionWrite {
     pub bytes: Vec<u8>,
     /// The bytes the map holds there, as long as `bytes`: what a live
     /// write sends as `was`, and what undo sends back
-    /// (docs/editor/realtime-edits.md, "The editor").
+    /// (docs/apps/studio/realtime-edits.md, "The editor").
     pub was: Vec<u8>,
 }
 
@@ -170,7 +170,7 @@ pub struct RawWrite {
 ///
 /// A save appends `bytes`, writes the new raw pointer word at `pointer`
 /// (the owner's block info `+0`), then `writes`. The live path sends the
-/// same bytes in the same order (docs/editor/realtime-edits.md,
+/// same bytes in the same order (docs/apps/studio/realtime-edits.md,
 /// "Geometry"): `edit.raw.append` with `bytes` and `align`, then one
 /// `edit.batch` with the pointer word it returned and `writes`, evicting
 /// `target`'s section. The old block stays in the file, unreferenced.
@@ -428,7 +428,7 @@ fn record_at<R: Read + Seek>(
 
 /// Why a lightmap bucket reaches structure target `t`, if one does: a
 /// bucket-lit section keeps its vertex count and order
-/// (docs/editor/modeling-targets.md, "Structure BSP render geometry"). A
+/// (docs/tools/mesh-edit/modeling-targets.md, "Structure BSP render geometry"). A
 /// definition is reached through its placements' instance references; a
 /// cluster's reference is chosen by a render-key field this reader does
 /// not map, so any cluster reference with an offset reaches every cluster
@@ -595,7 +595,7 @@ impl GeometrySession {
     /// **Use for lower LODs**: point every lower level of detail of each
     /// permutation that draws model section `t` at `t` (`on`), or leave
     /// them as they were (`!on`). One undo step; saved as fixed patches of
-    /// the permutations' LOD indices (docs/editor/modeling-targets.md,
+    /// the permutations' LOD indices (docs/tools/mesh-edit/modeling-targets.md,
     /// "Render models"). Returns whether anything changed.
     pub fn set_use_for_lower_lods(&mut self, t: Target, on: bool) -> Result<bool, Error> {
         if t.kind != TargetKind::ModeSection {
@@ -913,7 +913,7 @@ impl GeometrySession {
         Ok(last)
     }
 
-    /// The collision a stroke rewrites with it (docs/editor/modeling.md,
+    /// The collision a stroke rewrites with it (docs/tools/mesh-edit/modeling.md,
     /// "Sculpting"). A `coll` BSP compiles as its save compiles it
     /// (`CollSource::writes`: the limits and the tag's materials). A
     /// structure cluster's level collision, portals and pathfinding are
@@ -1348,7 +1348,7 @@ impl GeometrySession {
     }
 
     /// The collision a running game swaps for the edits
-    /// (docs/editor/modeling.md, "In a running game"): each edited `coll`
+    /// (docs/tools/mesh-edit/modeling.md, "In a running game"): each edited `coll`
     /// BSP compiled again, and each sculpted structure's rebuilt level.
     /// Refused, naming the target, when a `coll` BSP does not compile.
     pub fn live_collision(&self) -> Result<Vec<LiveCollision>, Error> {

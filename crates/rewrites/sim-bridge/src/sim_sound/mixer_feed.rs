@@ -1,7 +1,7 @@
 //! The host mixer as the table's host ([`TableHost`]): each started sound
 //! becomes a voice in the shared `audio::Mixer`, playing the permutation
 //! the table drew at the gain and pitch it drew, placed by the scene
-//! (docs/engine/sound-instances.md, "Mixer feed").
+//! (docs/rewrites/sim-sound/sound-instances.md, "Mixer feed").
 //!
 //! | Sound | Voice |
 //! |---|---|
@@ -156,7 +156,7 @@ fn flat_bins(mix: FlatMix, channels: u16) -> Vec<(u32, i32)> {
 
 /// Halo 2's routing for a 3D submix: the crosstalk bins, the front pair then
 /// the back pair, which the mixer weights by the source's direction
-/// (docs/audio/dsound.md, "Positioned sound"). The I3DL2 send is left out:
+/// (docs/platform/dsound/dsound.md, "Positioned sound"). The I3DL2 send is left out:
 /// the feed has no room to send to.
 const SUBMIX_BINS: [(u32, i32); 4] = [(6, 0), (8, 0), (7, 0), (9, 0)];
 
@@ -164,7 +164,7 @@ const SUBMIX_BINS: [(u32, i32); 4] = [(6, 0), (8, 0), (7, 0), (9, 0)];
 /// to a 3D submix of its own, a mix-in on a host bin, and the submix holds
 /// the position. That puts it where the mixer's binaural filter and the
 /// spatial output's object slots look for positioned sound
-/// (docs/audio/spatial-output.md). The submix is made with the first
+/// (docs/platform/audio/spatial-output.md). The submix is made with the first
 /// position and goes when the sound stops being positioned.
 ///
 /// Returns the voice's mix bins: its channels into the submix, mono-summed
@@ -205,7 +205,7 @@ fn route_bus(
 
 /// The mixer listener's right, up and front axes, built as the mixer builds
 /// them (right = top x front, up = front x right; `Listener::axes`). The
-/// guest sets that listener to face +x (docs/audio/dsound.md, "Whose ears"),
+/// guest sets that listener to face +x (docs/platform/dsound/dsound.md, "Whose ears"),
 /// not the default +z, so a head-relative position must be given in these
 /// axes: `heard` answers right, up and front, and the mixer would read them
 /// as x, y and z.

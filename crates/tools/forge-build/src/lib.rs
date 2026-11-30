@@ -85,7 +85,7 @@ pub enum Error {
     /// A block-out piece's definition does not install on this map: a
     /// `Map` material names a shader the base lacks, the map has nothing
     /// the pieces draw with, or a definition does not generate
-    /// (docs/game/forge-blockout.md, "Materialising").
+    /// (docs/extensions/forge/forge-blockout.md, "Materialising").
     #[error("forge_piece: {0}")]
     Piece(String),
     /// A definition the document needs does not fit the map's tag memory
@@ -105,7 +105,7 @@ pub enum Error {
     #[error("forge_ground: {0}")]
     Ground(String),
     /// The disc's entry is not the one an edit was made on: its typed
-    /// fields give another print (docs/game/forge-map-variants.md, "Rules
+    /// fields give another print (docs/extensions/forge/forge-map-variants.md, "Rules
     /// and limits"). Nothing is built.
     #[error(
         "variant_print: the map's {} entry {index} is not the one this edit was made on",
@@ -189,7 +189,7 @@ pub fn build(
 
 /// The `MapId` of `doc` built for the engine at variant index `engine`:
 /// the engine is in it only when the document's objects have game types
-/// (docs/game/forge-map-variants.md, "Game types").
+/// (docs/extensions/forge/forge-map-variants.md, "Game types").
 pub fn map_id(doc: &ForgeDoc, engine: Option<i32>) -> Result<MapId, Error> {
     Ok(MapId::forge_game(
         doc.base.sha256,

@@ -1,4 +1,4 @@
-//! The mind with vehicles (docs/game/bots.md, Vehicles): going to take
+//! The mind with vehicles (docs/live/bots/bots.md, Vehicles): going to take
 //! one and holding X beside its seat, boarding, driving and shooting from
 //! a seat, getting out, and the rocket launcher's lock.
 //!

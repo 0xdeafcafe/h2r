@@ -1,6 +1,6 @@
 //! The tick phases ported from the lifted bodies one phase at a time
-//! (docs/engine/notes/2026-11-28-sim-guest-calls.md, "Per tick";
-//! docs/engine/sim-rewrite.md, "The tick driver"). Each module is one
+//! (docs/rewrites/sim-bridge/notes/2026-11-28-sim-guest-calls.md, "Per tick";
+//! docs/rewrites/sim-rewrite.md, "The tick driver"). Each module is one
 //! phase: its own body and the callees ported with it, over guest memory,
 //! with the guest's reads, writes and calls in retail order.
 //!

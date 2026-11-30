@@ -93,7 +93,7 @@ pub fn palette_variant(image: u32, stage: usize) -> u32 {
 /// Image `image` of `bitmap` decoded again as each of `stages` samples it
 /// through `palettes` (a fresh decode per stage, nothing cached), by
 /// stage: a live edit's pixels for `GpuWorld::rewrite_image` and
-/// `LitObjects::rewrite_image` (docs/editor/realtime-edits.md, "The native
+/// `LitObjects::rewrite_image` (docs/apps/studio/realtime-edits.md, "The native
 /// refresh"). A stage whose decode fails is absent, which the rewrite
 /// refuses.
 pub fn decode_stages<R: std::io::Read + std::io::Seek>(

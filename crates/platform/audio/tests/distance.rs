@@ -1,5 +1,5 @@
 //! The DirectSound 3D model, per voice against the listener
-//! (docs/audio/audio.md, "Positional model"). Synthetic sources only.
+//! (docs/platform/audio/audio.md, "Positional model"). Synthetic sources only.
 
 use std::f32::consts::TAU;
 

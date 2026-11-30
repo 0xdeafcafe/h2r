@@ -1,4 +1,4 @@
-//! The `native-fog` feature (docs/graphics/native-water-fog.md): on with
+//! The `native-fog` feature (docs/rewrites/native-render/world/native-water-fog.md): on with
 //! the empty switch string.
 #![cfg(feature = "native-render")]
 

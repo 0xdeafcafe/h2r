@@ -1,6 +1,6 @@
 //! Where the server keeps bytes that are not events: custom content,
 //! cloud saves and their indexes, and (when published) game art. One
-//! interface, two places (docs/live/live-hosting.md, "Free hosting"):
+//! interface, two places (docs/live/live-server/live-hosting.md, "Free hosting"):
 //!
 //! - **The data directory** (the default): `<data>/content/<aa>/<sha256>`,
 //!   `<data>/storage/<xuid>/...`, the layout servers always had.

@@ -2,7 +2,7 @@
 //! engine's side of the post-game results. While the results are shown
 //! (`0x510ca0` set, `0x510cb1` clear), the results block at `0x510cb0`
 //! takes this tick's teams, players, standings and machines. The block is
-//! `sim_game::results::State` (docs/engine/sim-world.md, "Store slots"),
+//! `sim_game::results::State` (docs/rewrites/sim-world/sim-world.md, "Store slots"),
 //! and the row's steps are `sim_game::rows::results_*`.
 //!
 //! This module is the retail layout: [`read`] and [`scatter`] move the

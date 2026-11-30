@@ -1,5 +1,5 @@
 //! The Game panel's overlays on the own game's picture
-//! (docs/editor/game-view.md, "Overlays"): the editor's marks drawn by the
+//! (docs/apps/studio/game-view.md, "Overlays"): the editor's marks drawn by the
 //! game itself, as `debug.view` world lines (trigger and kill volumes,
 //! barriers, spawn points, netgame flags, nav) and as `editor.marks`
 //! (the selection, `play::presence`).

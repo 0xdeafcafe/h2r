@@ -1,5 +1,5 @@
 //! Records a decorator [`Plan`](crate::decorators::Plan)
-//! (docs/graphics/native-decorators.md): the plan's instances staged once
+//! (docs/rewrites/native-render/objects/native-decorators.md): the plan's instances staged once
 //! per copy as an instance-rate vertex buffer ([`instance_layout`],
 //! locations 11 to 15), then each batch one `draw_indexed` over the set's
 //! u16 triangle list, its instance range drawing what the guest draws one

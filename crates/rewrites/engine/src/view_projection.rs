@@ -1,5 +1,5 @@
 //! The view projection builder `0x0002fb70`, bit for bit
-//! (docs/graphics/native-visibility.md, "The view records").
+//! (docs/rewrites/native-render/world/native-visibility.md, "The view records").
 //!
 //! Its one caller, `0x0002fd90` at `0x0002fd99`, passes the render camera
 //! in ECX, the tangent extents in EDX (null for the default

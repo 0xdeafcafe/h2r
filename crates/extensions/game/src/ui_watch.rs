@@ -2,7 +2,7 @@
 //! every UI update and printed when it changes (`ui: screen 0x09 (window
 //! 5, slot 4)`), and answered over the agent API as `ui.screen`. `h2 coop
 //! test --drive` sets it and presses through the menus on what it says
-//! (docs/live/live-coop.md section 12.6).
+//! (docs/live/coop/live-coop.md section 12.6).
 //!
 //! **The read** (static, from the input dispatcher `0x147dbe` and the push
 //! `0x147f6d`). Screens sit on six windows of channels; each channel has
@@ -88,7 +88,7 @@ const MASK: u32 = 8;
 const ID: u32 = 0x70;
 /// Where the Xbox Live menu keeps the row it restores.
 const LIVE_MENU_ROW: u32 = 0x0051_0a18;
-/// The main menu's screen id (docs/live/live-coop.md 12.1). [guess] Runs
+/// The main menu's screen id (docs/live/coop/live-coop.md 12.1). [guess] Runs
 /// read it as no screen (run 20261118-092343); see the module docs.
 pub const MAIN_MENU: u32 = 9;
 /// The players' screen (constructor `0x2524cc`, vtable `0x45a490`) and
@@ -366,7 +366,7 @@ pub struct Dialog {
 pub const ACCOUNT_PICKER: u32 = 0x14;
 
 /// A dialog screen's tag name, by id, for the ones read off `mainmenu.map`
-/// (docs/game/ui-builder.md, "The modal dialog"). `None` for the others
+/// (docs/extensions/game/ui-builder.md, "The modal dialog"). `None` for the others
 /// (the new profile's boot dialogs `0x0a` and `0xa7` are not named yet).
 pub fn dialog_name(id: u32) -> Option<&'static str> {
     Some(match id {
@@ -530,7 +530,7 @@ impl hooks::Feature for UiWatch {
             FEATURE,
             "H2_UI_WATCH=1: the menu screen player one's input goes to, a line when it changes, and ui.screen",
         )
-        .doc("docs/live/live-coop.md")
+        .doc("docs/live/coop/live-coop.md")
     }
 
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {

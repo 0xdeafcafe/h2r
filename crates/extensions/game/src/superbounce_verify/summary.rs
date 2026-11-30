@@ -1,5 +1,5 @@
 //! A batch's trials summed up by spot: the verdicts, one line a spot and
-//! the verified file's entries (docs/game/superbounce.md, "Verifying
+//! the verified file's entries (docs/live/superbounce/superbounce.md, "Verifying
 //! spots"). Pure.
 
 use std::collections::BTreeMap;

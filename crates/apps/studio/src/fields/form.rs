@@ -1,4 +1,4 @@
-//! The one-page form (docs/editor/editor-tags.md, "The form"): the Tags
+//! The one-page form (docs/apps/studio/editor-tags.md, "The form"): the Tags
 //! tool's shape of the field panel. Every list of the element shown is a
 //! bar on the page ([`super::block_bar`]) that folds, with the element it
 //! shows picked from a drop-down and the fields of that element under it,

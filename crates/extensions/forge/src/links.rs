@@ -1,5 +1,5 @@
 //! What the Links tool joins: the loaded map's teleporter flags and the
-//! session's machines (docs/game/forge-design.md, "Teleporters and retail
+//! session's machines (docs/extensions/forge/forge-design.md, "Teleporters and retail
 //! links"). Both are written as retail data, so the document's link ops
 //! name them as scenario entries.
 use std::collections::BTreeMap;

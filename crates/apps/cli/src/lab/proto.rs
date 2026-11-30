@@ -1,4 +1,4 @@
-//! The lab protocol: one JSON object per line each way (docs/runtime/lab.md).
+//! The lab protocol: one JSON object per line each way (docs/apps/cli/lab.md).
 //!
 //! A request is `{"cmd": "...", ...}`; the answer is `{"ok": true, ...}` or
 //! `{"ok": false, "error": "..."}`. Everything a request names is checked
@@ -169,7 +169,7 @@ pub struct RunReq {
     /// Free text kept in the run's metadata.
     pub note: Option<String>,
     /// Driven through the agent API (`h2 lab agent`) until `stop`: the game
-    /// never stops by itself, so `frames` can't be set (docs/runtime/lab.md).
+    /// never stops by itself, so `frames` can't be set (docs/apps/cli/lab.md).
     pub serve: bool,
     /// A benchmark (`h2 lab bench`): its numbers need a quiet machine, so
     /// the player's consent doesn't offer Start alongside. Absent when
@@ -178,13 +178,13 @@ pub struct RunReq {
     pub bench: bool,
     /// A dedicated System Link host instead of a game window: headless
     /// `h2 serve --system-link --host-light` until `stop`, driven through
-    /// `h2 lab agent` like a `serve` run (docs/runtime/lab.md, "Dedicated
+    /// `h2 lab agent` like a `serve` run (docs/apps/cli/lab.md, "Dedicated
     /// System Link host"). Absent is never sent, so an ordinary run is the
     /// same bytes an older host expects.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dedicated: Option<Dedicated>,
     /// A rendered Clankers custom game on the host Mac, the flow of
-    /// `h2 bots test` (docs/runtime/lab.md, "Bot games"). Absent is never
+    /// `h2 bots test` (docs/apps/cli/lab.md, "Bot games"). Absent is never
     /// sent, so an ordinary run is the same bytes an older host expects.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bots: Option<Bots>,
@@ -293,7 +293,7 @@ pub struct SimArm {
     pub features: Option<String>,
 }
 
-/// A sim benchmark job (`h2 lab sim`, docs/runtime/lab.md, "Sim
+/// A sim benchmark job (`h2 lab sim`, docs/apps/cli/lab.md, "Sim
 /// benchmarks"): `h2 sim run` or `h2 sim batch` of one uploaded file, once
 /// per arm and repeat.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]

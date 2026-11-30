@@ -1,6 +1,6 @@
 //! A HUD widget's shader as the overlay draws it, resolved from the tags
 //! with no guest shader setup (docs/graphics/retire-d3d.md, slice R6;
-//! docs/graphics/native-hud-overlay.md, "The material in Rust").
+//! docs/rewrites/native-render/ui/native-hud-overlay.md, "The material in Rust").
 //!
 //! The HUD shader quad `0x0022a664` sets the HUD's input provider
 //! (`0x0001bd50` with `0x005021d0`: context, callback `0x0022ace7`) and

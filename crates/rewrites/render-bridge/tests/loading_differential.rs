@@ -275,7 +275,7 @@ fn tutorial_loading_draws_match_the_original_frame() {
 /// The identity check on the disc: the package's loading screen
 /// (`content/ui/primitives/loading.yaml`) laid out and lowered through the
 /// UI primitives, against retail's `0x289e0` run by the interpreter on the
-/// disc's tutorial art (docs/game/ui-primitives.md, "The loading screen").
+/// disc's tutorial art (docs/rewrites/ui-prim/ui-primitives.md, "The loading screen").
 #[test]
 #[ignore = "uses the owner's retail XBE and ISO (H2_XBE, H2_DISC)"]
 fn package_loading_screen_matches_the_original_frame() {

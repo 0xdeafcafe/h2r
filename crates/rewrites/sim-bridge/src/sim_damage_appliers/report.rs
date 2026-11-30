@@ -1,5 +1,5 @@
 //! `d9640`, the damage report's application to one object, as a typed entry
-//! over `sim_objects::damage::report` (docs/engine/object-update.md). The
+//! over `sim_objects::damage::report` (docs/rewrites/sim-objects/object-update.md). The
 //! frame is retail's: `sub esp, 3c` and three pushes, so the four vectors
 //! lie where the callees saw them: the normalised direction at `+18`, the
 //! doubled-and-lifted impulse at `+24`, the first at `+30`, the raw one at

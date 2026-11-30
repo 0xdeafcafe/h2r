@@ -5,7 +5,7 @@
 //! frame is worth at the chosen speed. The hook writes the count into the
 //! register and the frame's elapsed seconds beside it, and nothing else, so
 //! no game state moves and the digests do not change
-//! (docs/game/theater-design.md "Pause, speed and step"). The one
+//! (docs/live/theater-state/theater-design.md "Pause, speed and step"). The one
 //! exception is a ring jump: the frame's start is the tick boundary its
 //! entry loads at, before the count is answered (`ring.rs`).
 use std::sync::Arc;

@@ -7,7 +7,7 @@
 //! `chain` is the chain's count, its `flying` is the chain's `live`, and
 //! it scored exactly what the chain's award is worth (a bounce
 //! `min(chain, 6)`, doubled for a Monster; a Bounced -1).
-//! docs/game/rules-world-api.md, "Physics".
+//! docs/formats/rules/rules-world-api.md, "Physics".
 
 use std::sync::OnceLock;
 

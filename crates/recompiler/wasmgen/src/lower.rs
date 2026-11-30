@@ -1,4 +1,4 @@
-//! One owner's IR to one wasm function (docs/lifter/wasm-tier.md, "How it
+//! One owner's IR to one wasm function (docs/recompiler/wasmgen/wasm-tier.md, "How it
 //! works"), construct by construct after `crates/recompiler/clif/src/lower.rs`:
 //! registers and flags in locals, one shared exit that spills them and
 //! writes the transfer, a selector dispatch on entry, polls at loop

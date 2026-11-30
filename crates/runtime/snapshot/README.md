@@ -26,4 +26,4 @@ Domain `runtime`; it depends on `runtime`. `kernel`, `d3d`, `dsound`,
 
 ## Docs
 
-- [docs/runtime/snapshots.md](../../../docs/runtime/snapshots.md)
+- [docs/runtime/snapshot/snapshots.md](../../../docs/runtime/snapshot/snapshots.md)

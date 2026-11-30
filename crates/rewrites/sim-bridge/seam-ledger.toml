@@ -7,7 +7,7 @@
 # `engine::lifecycle::TABLE`, not tick rows: no line below counts them. Their callouts scatter and gather the objects table, which
 # is `sim_objects::table::lifecycle`'s seam (`Host::scatter`, `Host::gather`), outside this ratchet.
 # The ratchet for the tick's row seams (src/tick.rs `WorldSeam`,
-# docs/engine/sim-world-design.md, "Guest memory and the seams"): per store,
+# docs/rewrites/sim-world/sim-world-design.md, "Guest memory and the seams"): per store,
 # the `Port` rows and the `Guest` rows of `engine::sim_tick::SYSTEMS` whose
 # `reads` or `writes` name it. Each is a seam that scatters the store's dirty
 # slots before the row and imports it after. A number only falls; a slice that
@@ -17,7 +17,7 @@
 # `seam_ratchet_does_not_grow` fails when a count is above its line. A store at 0 in both tables has no import, no scatter and no memory
 # view, and those functions are deleted in that commit.
 #
-# Callout seams (a guest call a `World` row makes, docs/engine/sim-world.md,
+# Callout seams (a guest call a `World` row makes, docs/rewrites/sim-world/sim-world.md,
 # "World rows and callouts") are `[callout_rows]`: per store, the callees the
 # `World` rows of `SYSTEMS` declare whose `reads` or `writes` name it, one per
 # callee per row. Row 19 is a `World` row with a callee: the

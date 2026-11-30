@@ -1,5 +1,5 @@
 //! The game engine's globals the tick's rows read and write (tick row 6's
-//! engine and the rows after it; docs/engine/sim-world.md, "The game
+//! engine and the rows after it; docs/rewrites/sim-world/sim-world.md, "The game
 //! store"): `G` is the game globals `[0x4e9ae8]`, `E` the engine globals
 //! `[0x4e6948]`. Neither is a contiguous record this store owns whole (`G`
 //! is the game's, a few thousand bytes of which a handful of words are the

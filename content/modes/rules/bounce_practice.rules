@@ -3,7 +3,7 @@
 // example, and Superbounce is the list's bounce-scoring game. `requires
 // hud.superbounce` turns the superbounce mode on (the HUD, the marks, the
 // medals, and the bots practising), as it does for Superbounce.
-// docs/game/community-gametypes.md.
+// docs/formats/variants/community-gametypes.md.
 rules "Bounce Practice" 1
 type party
 requires hud.superbounce

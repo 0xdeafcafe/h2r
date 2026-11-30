@@ -119,7 +119,7 @@ The modelled bodies do not run:
 
 | Body | Made by |
 |---|---|
-| particle walk `0x00175610` | [`native_particle_walk`](native-particles.md#walking-a-systems-particles) answers the whole walk and a refusal is a gap, logged once by name (`particle walk ... refused: <name>`), the walk drawing no particles; the callback `0x00224550` and the emitter never run |
+| particle walk `0x00175610` | [`native_particle_walk`](../rewrites/native-render/objects/native-particles.md#walking-a-systems-particles) answers the whole walk and a refusal is a gap, logged once by name (`particle walk ... refused: <name>`), the walk drawing no particles; the callback `0x00224550` and the emitter never run |
 | contrail builder `0x00042cf0` | the ribbon from `contrail_ribbon` written at its first argument, its writes, AL; `ret 0xc`. The polygon handler draws it by the native effect path |
 
 The handlers' material setups run unless [R2's materials](#r2s-materials)
@@ -167,7 +167,7 @@ Tests: `mirror_host.rs`
 Built (**Code**): the material each handler's setup leaves on the device,
 made in Rust as data (`native_render::effect_material::Material`): the
 state every cut setup's draws take
-(`game/src/native_particles_admission/material_proof.rs`). The routines: [notes/2026-11-28-particle-routines.md](notes/2026-11-28-particle-routines.md).
+(`game/src/native_particles_admission/material_proof.rs`). The routines: [notes/2026-11-28-particle-routines.md](../rewrites/native-render/notes/2026-11-28-particle-routines.md).
 
 | | Particles | Contrails |
 |---|---|---|

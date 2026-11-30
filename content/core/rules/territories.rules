@@ -1,7 +1,7 @@
 // Territories (engine index 8): markers (flag type 10, label "territory")
 // registered by territory, capture by standing in one uncontested for the
 // contest time, an owner per territory, and points for territories held.
-// docs/game/rules-engine.md, "Porting the seven engines".
+// docs/formats/rules/rules-engine.md, "Porting the seven engines".
 //
 // The script owns its territories: it tracks which are in play itself, so
 // no retail objective is registered, and the record's type area is zero, so
@@ -20,7 +20,7 @@ const most_territories = 8
 
 label territory: zones 1..most_territories
 
-// The HUD (docs/game/game-types-without-carriers.md, "The display"): the
+// The HUD (docs/formats/rules/game-types-without-carriers.md, "The display"): the
 // territories held of those in play, a banner for a capture and a mark over
 // the first one nobody holds. The count is each viewer's own: those its
 // side holds (hud_value_for).

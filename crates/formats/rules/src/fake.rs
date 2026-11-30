@@ -71,7 +71,7 @@ pub struct FakeGame {
     /// zone. `inside` and the zone test read the living ones.
     pub inside: BTreeSet<(u8, u32)>,
     /// The area of each zone object a scenario shapes, with its centre
-    /// marker (docs/game/gametype-markers.md, "In a script"):
+    /// marker (docs/formats/game-markers/gametype-markers.md, "In a script"):
     /// [`FakeGame::move_to`] puts a player inside the zones whose area
     /// holds it. A zone with no area is moved in and out by `enter` and
     /// `leave` alone.
@@ -254,7 +254,7 @@ pub enum FakeSpawns {
 }
 
 /// A message the script showed: to whom, its audience as a mask of player
-/// slots (`docs/game/rules-world-api.md`, "The show channel"), its stored
+/// slots (`docs/formats/rules/rules-world-api.md`, "The show channel"), its stored
 /// template, the values of its holes, and the line a player reads (a
 /// player as `player 2`, a team as `team 1`, a time as `m:ss`).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -745,7 +745,7 @@ impl FakeGame {
     }
 
     /// The next round begins, as the engine's round reset makes it
-    /// (docs/engine/notes/2026-11-27-next-round.md): one more round played,
+    /// (docs/formats/rules/notes/2026-11-27-next-round.md): one more round played,
     /// the round's clock from the start, every player alive with the
     /// variant's lives and out of every zone, nothing carried. Scores,
     /// kills and deaths carry on.

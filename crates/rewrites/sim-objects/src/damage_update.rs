@@ -1,4 +1,4 @@
-//! The object damage update `d5de0` (docs/engine/object-update.md, "Slice
+//! The object damage update `d5de0` (docs/rewrites/sim-objects/object-update.md, "Slice
 //! 8 body") as a typed system over [`DamageHost`]. The event readers of
 //! the same slice are `crate::damage`.
 //!

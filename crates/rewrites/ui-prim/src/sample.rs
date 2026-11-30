@@ -1,5 +1,5 @@
 //! A primitive's `samples:` as [`Values`]: what `ui.render {primitive,
-//! state}` and `hud.render` draw a state with (docs/game/ui-primitives.md,
+//! state}` and `hud.render` draw a state with (docs/rewrites/ui-prim/ui-primitives.md,
 //! "States"). A state's samples sit over the `rest` samples.
 
 use std::collections::BTreeMap;

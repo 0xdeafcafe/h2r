@@ -319,7 +319,7 @@ pub const GUEST_CALLS: &[u32] = &[points::GAME_TICK.base];
 impl Feature for Lobby {
     fn manifest(&self) -> Manifest {
         Manifest::new("host-lobby", "Playerless dedicated network lobby")
-            .doc("docs/live/dedicated-host.md")
+            .doc("docs/live/live-server/dedicated-host/dedicated-host.md")
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {

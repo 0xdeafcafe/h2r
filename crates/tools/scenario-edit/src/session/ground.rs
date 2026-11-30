@@ -1,4 +1,4 @@
-//! Ground labels in the session (docs/game/game-types-without-carriers.md,
+//! Ground labels in the session (docs/formats/rules/game-types-without-carriers.md,
 //! "In Studio"): placing one, and showing the pathfinding of AI ground in
 //! the Navigation layers.
 use super::*;

@@ -3,7 +3,7 @@
 //! the view's frustum, and every one outside it whose shadow can reach the
 //! view. The root, sphere and lighting sample reads follow the mask draw
 //! (0x32350) and 0x3dc90. The frame graph's object-shadow stage draws them
-//! (`native_render::frame_graph`, docs/graphics/native-renderer.md).
+//! (`native_render::frame_graph`, docs/rewrites/native-render/native-renderer.md).
 use super::{object_nodes::TAG_INSTANCES, objects};
 use crate::GuestRead;
 use frame_scene::{Camera, NearbyCaster};

@@ -1,4 +1,4 @@
-//! Seam targets (docs/game/superbounce.md, "Targets"): which seams of the
+//! Seam targets (docs/live/superbounce/superbounce.md, "Targets"): which seams of the
 //! scan get one of the game's navpoints, and the one the player tagged.
 //!
 //! - Every scanned bounce spot has one [`Class`], from what is known

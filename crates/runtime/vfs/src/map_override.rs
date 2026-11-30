@@ -15,10 +15,10 @@
 //! that leaves the directory, anything that is not a regular file, an
 //! ambiguous name (two host names differing only in case), a file too large
 //! for XDVDFS, or one that cannot be opened is refused with a warning, and
-//! the disc's map is served. Explicit reloads use read-only private copies. See docs/runtime/storage.md
-//! ("Map overrides") and docs/editor/scenario-editor.md.
+//! the disc's map is served. Explicit reloads use read-only private copies. See docs/runtime/vfs/storage.md
+//! ("Map overrides") and docs/tools/scenario-edit/scenario-editor.md.
 //!
-//! The raw overlay ([`RawOverlay`], docs/editor/realtime-edits.md, "The
+//! The raw overlay ([`RawOverlay`], docs/apps/studio/realtime-edits.md, "The
 //! edit overlay") lives here beside the map layers but is not applied by
 //! them: the guest copies a map into a cache slot before it reads raw
 //! data, and an overlay applied to that copy's source would be written
@@ -353,7 +353,7 @@ impl ReservedMapRebind {
         shared.update_flags(&state);
         drop(state);
         // The overlay's offsets are the old file's: none of them holds in
-        // the reloaded copy (docs/editor/realtime-edits.md, "The edit overlay").
+        // the reloaded copy (docs/apps/studio/realtime-edits.md, "The edit overlay").
         RawOverlay::global().clear();
         drop(old);
     }

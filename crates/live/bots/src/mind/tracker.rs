@@ -1,4 +1,4 @@
-//! The motion tracker as a player reads it (docs/game/bots.md, "The
+//! The motion tracker as a player reads it (docs/live/bots/bots.md, "The
 //! motion tracker"): the dots a glance showed, each remembered for
 //! [`KEEP_TICKS`] after the last glance that showed it, so a missed glance
 //! does not wipe them. A dot has no identity and no height: it can turn

@@ -1,5 +1,5 @@
 //! `h2 agent trace ...` and `h2 agent flight ...`: per-tick rows taken in
-//! the game (docs/runtime/agent-api.md, "Tick traces and the flight
+//! the game (docs/extensions/agent/agent-api.md, "Tick traces and the flight
 //! recorder"), and `flight show`, which prints rows from a local file or
 //! pages them from a running game.
 

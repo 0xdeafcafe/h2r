@@ -230,7 +230,7 @@ pub fn apply_forces(input: ForceInput, one: f32, zero: f32, control: u16) -> Opt
     })
 }
 
-/// The solver-side virtuals of a motion (docs/engine/havok-step.md,
+/// The solver-side virtuals of a motion (docs/rewrites/sim-havok/havok-step.md,
 /// "Motions"): `vt[+0x0c]` builds its accumulator in the solver buffer,
 /// `vt[+0x10]` integrates from it after the solve
 /// ([`crate::motion_solve`]). Classes are told apart by those two slots'

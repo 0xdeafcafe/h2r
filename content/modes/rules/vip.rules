@@ -2,7 +2,7 @@
 // scores `vip_points`, and the first team to the score limit wins. When a
 // VIP dies or quits the role passes to a teammate, living ones first; a
 // team left with no VIP crowns the next of its players to spawn.
-// docs/game/rules-engine.md, "Payoff".
+// docs/formats/rules/rules-engine.md, "Payoff".
 //
 // Entries a host cannot make yet (`verify::unhostable`): none.
 // Not covered: the VIP has no mark over its head and no traits of its own

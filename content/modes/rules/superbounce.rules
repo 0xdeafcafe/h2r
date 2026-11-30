@@ -12,8 +12,8 @@
 // host judges a bounce, `on grounded` when the ground (or a teleport, a
 // new unit, a fall through a strip) ends the run. The medals on the HUD,
 // the HUD's pieces (the eight options after the scoring ones) and the Pogo
-// Stick (the last two) are the host's. docs/game/superbounce.md, "The
-// superbounce game type", and docs/game/rules-world-api.md, "Physics".
+// Stick (the last two) are the host's. docs/live/superbounce/superbounce.md, "The
+// superbounce game type", and docs/formats/rules/rules-world-api.md, "Physics".
 //
 // Entries a host cannot make yet (`verify::unhostable`): none.
 rules "Superbounce" 1
@@ -42,7 +42,7 @@ option monster_double: bool = true "Monster double" "A Monster Bounce scores dou
 
 // The HUD's pieces: the host reads these from the variant record by name
 // (`superbounce_options`), the script does not. Each is on unless a
-// variant turns it off. docs/game/superbounce.md, "The HUD's options".
+// variant turns it off. docs/live/superbounce/superbounce.md, "The HUD's options".
 enum Targets { common, likely, all }
 
 option targets: Targets = Targets.likely "Seam targets" "Which seams get a navpoint: the proven ones, those likely to work, or every one the scan found"
@@ -56,7 +56,7 @@ option charge_segments: bool = true "Charge segments" "Round the motion tracker:
 
 // The Pogo Stick: the host gives it as the secondary weapon and draws its
 // ride (`pogo_loadout`, `superbounce_options`); the script does not read
-// either option. docs/game/pogo-stick.md.
+// either option. docs/live/superbounce/pogo-stick.md.
 enum PogoStyle { unsc, covenant, forerunner }
 
 option pogo: bool = true "Pogo Stick" "Everyone spawns with a pogo stick as the secondary weapon, and rides it through a bounce"

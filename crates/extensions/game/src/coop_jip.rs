@@ -1,4 +1,4 @@
-//! Join in progress over the retail synchronous join (docs/live/live-coop.md
+//! Join in progress over the retail synchronous join (docs/live/coop/live-coop.md
 //! section 14): a friend joins a running co-op campaign and nobody reverts.
 //!
 //! The retail engine already carries the whole path (14.1): the host's
@@ -48,7 +48,7 @@ pub const LOBBY: u32 = 5;
 /// the start, 7 and 8 in game; all three are past the lobby.
 pub const RUNNING: std::ops::RangeInclusive<u32> = 6..=8;
 
-/// Guest layouts read here (docs/live/live-coop.md 14.1).
+/// Guest layouts read here (docs/live/coop/live-coop.md 14.1).
 pub mod at {
     /// The players' globals pointer (`0x4e8c20`): the player-set mask at
     /// `+0x2C`.
@@ -326,13 +326,13 @@ impl hooks::Feature for CoopJip {
             FEATURE,
             "Co-op over Live: a friend joins a running campaign through the retail synchronous join",
         )
-        .doc("docs/live/live-coop.md")
+        .doc("docs/live/coop/live-coop.md")
     }
 
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
         b.calls_guest_slice(GUEST_CALLS);
         let stages = self.stages;
-        // docs/runtime/snapshots.md: armed, a join is a conversation with
+        // docs/runtime/snapshot/snapshots.md: armed, a join is a conversation with
         // a peer no snapshot holds; disarmed, the track only shapes log
         // lines and `ENABLED` is the settings' value read at boot. The
         // lifted check's call is a continuation the machine check sees.

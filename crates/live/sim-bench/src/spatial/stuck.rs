@@ -1,4 +1,4 @@
-//! Stuck spots and nav holes (docs/editor/playtest.md, "What is
+//! Stuck spots and nav holes (docs/apps/studio/playtest.md, "What is
 //! measured"): the bots' stuck spells and repaths by bin, and the islands
 //! of the mesh no starting location reaches along its links.
 

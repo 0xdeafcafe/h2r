@@ -1,5 +1,5 @@
 //! `datum_new` `0x0016b840` and `datum_delete` `0x0016ba40` on a journal
-//! (docs/engine/datum_new.md). See [`super`].
+//! (docs/hooking/guest-layout/datum_new.md). See [`super`].
 //!
 //! Both take the array's header in `edx` and keep every other register but
 //! `eax` and `ecx`: `edx` survives, which callers such as `0x00205680`
@@ -11,7 +11,7 @@ use super::*;
 /// The handle `datum_new` returns when the array is full.
 pub const NONE: u32 = 0xffff_ffff;
 
-/// Header fields (docs/engine/datum_new.md, "Header layout").
+/// Header fields (docs/hooking/guest-layout/datum_new.md, "Header layout").
 mod at {
     pub const MAXIMUM: u32 = 0x20;
     pub const SIZE: u32 = 0x24;

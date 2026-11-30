@@ -1,5 +1,5 @@
 //! `h2 bots nav`: build the bots' nav mesh and walls for disc maps, cached
-//! under the data root (docs/game/bots.md, stage 2). Derived from the
+//! under the data root (docs/live/bots/bots.md, stage 2). Derived from the
 //! user's disc, so the files stay on this machine. The game builds the
 //! same files by itself (`bots::autonav`); this is the same worker, run in
 //! the foreground.

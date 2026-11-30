@@ -14,7 +14,7 @@
 //!   materials: the manifest's `material` where the map has it.
 //!
 //! **The object is a vehicle**, the class Halo 2's own insertion pod is
-//! (docs/game/firefight.md, "The Flood pod"), so the arrival code that
+//! (docs/formats/firefight/firefight.md, "The Flood pod"), so the arrival code that
 //! parks, moves and reparks a pod treats ours as it would that one. It is
 //! the stationary kind (`h1objects::rebuild::ROLE_VEHICLE_TYPE`, the
 //! turrets') with no seats, no weapons and no drive, written by the

@@ -1,4 +1,4 @@
-//! Sign-ins (docs/live/live-api.md "Sign-ins"): an account lists the
+//! Sign-ins (docs/live/live-server/api/live-api.md "Sign-ins"): an account lists the
 //! devices it is signed in on (its keys) and signs any other one out; a
 //! signed-out key's next request is refused.
 

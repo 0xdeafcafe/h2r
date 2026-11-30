@@ -1,5 +1,5 @@
-//! Training the bounce sites (docs/game/bounce-search.md, "Scheduling a
-//! batch" and "The CLI and the sim"; docs/runtime/sim.md, "Training the
+//! Training the bounce sites (docs/live/bots/training/bounce-search.md, "Scheduling a
+//! batch" and "The CLI and the sim"; docs/live/sim-bench/sim.md, "Training the
 //! bounce sites"): `h2 sim train` plays one run a map and shard, each on
 //! its own copy of the map's `.learned`, and reports what the sites
 //! learned.
@@ -268,7 +268,7 @@ pub fn plan(
 /// The states a `.learned` line has, in the order the report lists them.
 pub const STATES: [&str; 5] = ["learned", "partial", "open", "dead", "blocked"];
 
-/// The knob keys (docs/game/bounce-search.md, "The knobs"), `how` first.
+/// The knob keys (docs/live/bots/training/bounce-search.md, "The knobs"), `how` first.
 pub const KNOBS: [&str; 14] = [
     "how", "fx", "fy", "fz", "ax", "ay", "yaw", "back", "run", "early", "gain", "letgo", "drift",
     "still",

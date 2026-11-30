@@ -1,4 +1,4 @@
-//! The view records in Rust (docs/graphics/native-visibility.md, "The view
+//! The view records in Rust (docs/rewrites/native-render/world/native-visibility.md, "The view
 //! records"): `render_game_views` `0x002234e0` up to its call of
 //! `render_views` (`0x00223714`), with each view's `0x00223080` and its
 //! callees `0x0002f600` (the grid), `0x0002f640` (the view's cell and

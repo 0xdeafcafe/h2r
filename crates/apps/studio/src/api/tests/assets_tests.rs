@@ -1,5 +1,5 @@
 //! `asset.*` over an invented tags tree of two maps and one local package,
-//! `kit-test` (docs/editor/studio-redesign.md, "The browser"): no game
+//! `kit-test` (docs/apps/studio/studio-redesign.md, "The browser"): no game
 //! data. The tree's files hold placeholder bytes, which the browser never
 //! decodes. The baked packages (`pogo`) are in the set too, so a count of
 //! every row is taken of a package or a map, not of the whole tree.

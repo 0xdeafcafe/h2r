@@ -1,5 +1,5 @@
 //! The object damage update `d5de0` as typed Rust over typed guest
-//! callouts (docs/engine/object-update.md, "Typed guest callouts"),
+//! callouts (docs/rewrites/sim-objects/object-update.md, "Typed guest callouts"),
 //! replacing the register-level body that was `engine::sim_objects::damage`
 //! (its event recorders are `engine::sim_objects::damage_events`).
 //!
@@ -531,7 +531,7 @@ pub const GUEST_CALLS: &[u32] = &[
 pub const REPLACED: [&points::Point; 1] = [&points::OBJECT_DAMAGE_UPDATE];
 
 pub(crate) fn install(b: &mut Builder) {
-    // The entry never transfers to the guest body (docs/lifter/lift-pruning.md,
+    // The entry never transfers to the guest body (docs/recompiler/emit/lift-pruning.md,
     // "The replaced list"). Another feature's `before` and `after` on the
     // point (the Halo 1 health model's) run around it in the point's chain.
     b.calls_guest_slice(GUEST_CALLS);

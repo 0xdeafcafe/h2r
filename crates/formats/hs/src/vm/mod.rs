@@ -6,7 +6,7 @@
 //! that are re-entered once per loop iteration and keep their progress in
 //! frame locals, value slots converted through the retail cast table, and
 //! the scheduler's slot-order tick. Evidence and addresses are in
-//! `docs/engine/hs_vm.md`.
+//! `docs/formats/hs/hs_vm.md`.
 //!
 //! Host policies that the retail engine does not have (and that therefore
 //! report a [`Fault`] instead of corrupting memory): the 1,024-byte frame
@@ -48,7 +48,7 @@ pub const STEP_LIMIT: usize = 1 << 20;
 
 /// What bounds a script run: retail's numbers are [`Self::RETAIL`], and a
 /// larger value is a parameter of the VM ([`Vm::with_limits`]), not new
-/// code (docs/engine/sim-rewrite.md, "Headroom").
+/// code (docs/rewrites/sim-rewrite.md, "Headroom").
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct VmLimits {
     /// Thread pool slots (retail `0x140`).

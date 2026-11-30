@@ -71,7 +71,7 @@ struct LayerEntry {
 }
 
 /// A live shader edit (`native_edits::Edit::Shader`;
-/// docs/editor/realtime-edits.md, "The native refresh") drops the
+/// docs/apps/studio/realtime-edits.md, "The native refresh") drops the
 /// viewmodels' map state: the next ask starts a new load of map `name`,
 /// whose open reads the edited shaders through the metadata overlay, and
 /// its parts are not drawn until it publishes. Their programs are
@@ -445,7 +445,7 @@ impl Glue {
     }
 
     /// Applies the queued live edits to the first-person models
-    /// (docs/editor/realtime-edits.md, "The native refresh"): an edited
+    /// (docs/apps/studio/realtime-edits.md, "The native refresh"): an edited
     /// `mode` that was asked for is asked of the loader again, which
     /// reads it from the map file the raw overlay serves edited and
     /// replaces it in the draw set; each edited image is decoded again
@@ -547,7 +547,7 @@ impl crate::native_layers_glue::LayerModels for Models {
 }
 
 /// The current map's first-person models for the object items of the
-/// first person's layers (docs/graphics/framescene.md, slice 4): the
+/// first person's layers (docs/rewrites/frame-scene/frame-scene.md, slice 4): the
 /// ones its layer 3 draws from (its call loads them; this never does),
 /// only while the stage palettes they were expanded through hold.
 pub(crate) fn layer_models(mem: &dyn GuestMemory) -> Option<Arc<dyn crate::native_layers_glue::LayerModels>> {

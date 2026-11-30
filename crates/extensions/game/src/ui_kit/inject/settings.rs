@@ -1,6 +1,6 @@
 //! Our setting pages as tags in the main menu map: a `sily` per setting
 //! and a `goof` page per file of `content/ui/settings/`
-//! (docs/game/adding-ui.md, "Add a setting row").
+//! (docs/extensions/game/adding-ui.md, "Add a setting row").
 //!
 //! A file names a page and its settings:
 //!

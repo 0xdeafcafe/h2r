@@ -245,7 +245,7 @@ pub fn plan_with(funcs: Vec<IrFunction>, passes: opt::Passes) -> Vec<Owner> {
 
 /// Lift every discovered function `keep` does not drop and plan its
 /// owner, running `passes`. `None` lifts everything
-/// (docs/lifter/lift-pruning.md). A kept call of a dropped entry has no
+/// (docs/recompiler/emit/lift-pruning.md). A kept call of a dropped entry has no
 /// handler to call directly, so it is emitted as a dispatched call.
 pub fn plan_image(
     analysis: &analyze::Analysis,

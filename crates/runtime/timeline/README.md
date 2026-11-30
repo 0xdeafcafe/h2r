@@ -25,6 +25,6 @@ and `live-telemetry` use it too.
 
 ## Docs
 
-- [docs/perf/profiling.md](../../../docs/perf/profiling.md): `H2_FRAME_STATS`
+- [docs/tools/perf/profiling.md](../../../docs/tools/perf/profiling.md): `H2_FRAME_STATS`
   and the trace.
-- [docs/runtime/xbox.md](../../../docs/runtime/xbox.md)
+- [docs/apps/uwp-host/xbox.md](../../../docs/apps/uwp-host/xbox.md)

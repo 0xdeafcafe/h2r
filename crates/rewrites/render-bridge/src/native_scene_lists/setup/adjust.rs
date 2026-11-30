@@ -1,6 +1,6 @@
 //! A unit's node adjustments: the pose tail `0x000bd934` of the pose
 //! request `0x000bd610`, which calls `0x001132f0` once `0x00113260` holds
-//! (`palette::adjusts_unit_nodes`; docs/graphics/native-objects.md,
+//! (`palette::adjusts_unit_nodes`; docs/rewrites/native-render/objects/native-objects.md,
 //! "Object setup").
 //!
 //! The tail turns up to two of the unit's nodes (the node bytes at body

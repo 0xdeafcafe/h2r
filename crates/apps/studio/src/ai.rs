@@ -1,4 +1,4 @@
-//! Studio's shared AI layer (docs/editor/agent-api-media.md, "AI jobs").
+//! Studio's shared AI layer (docs/apps/studio/agent-api/agent-api-media.md, "AI jobs").
 //!
 //! One place for every generator: a [`provider::Provider`] trait with a
 //! privacy class, keys read from the Keychain at send time ([`keys`]), a

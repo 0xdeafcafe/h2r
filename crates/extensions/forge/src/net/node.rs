@@ -1,5 +1,5 @@
 //! One machine's whole end of a synchronous Forge session
-//! (docs/game/forge-design.md, F5): the host's authority or a guest's
+//! (docs/extensions/forge/forge-design.md, F5): the host's authority or a guest's
 //! uplink, the peer that orders the stream, and the proposals the machine
 //! has made and not yet seen settled.
 //!
@@ -173,7 +173,7 @@ pub struct Node<A: Admit, L: Lane> {
 }
 
 /// A look or pose message off the session's channel, beside the edit log
-/// (docs/game/forge-monitor-appearance.md, "Other players"): what the
+/// (docs/extensions/forge/forge-monitor-appearance.md, "Other players"): what the
 /// game's monitor glue drains each tick ([`Node::take_monitors`]) and
 /// what it sends ([`Node::send_look`] and the rest). A look is never a
 /// log entry and edits no map.

@@ -1,4 +1,4 @@
-//! The tick's simulation events (docs/engine/sim-rewrite-objects.md
+//! The tick's simulation events (docs/rewrites/sim-objects/sim-rewrite-objects.md
 //! section 8): appended only on the game thread, at the retail moment of
 //! the event (by the serial bodies, and by `sim_bridge::sim_objects`' observers
 //! at the guest functions that apply damage and credit kills), and read at

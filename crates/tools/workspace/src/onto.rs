@@ -3,7 +3,7 @@
 //! both write the same bytes for the same inputs.
 //!
 //! [`build_map_settled`] is the same build for the game
-//! (docs/engine/asset-store.md, "Conflicts"): a package refused for this map
+//! (docs/tools/workspace/asset-store.md, "Conflicts"): a package refused for this map
 //! is off for it, whole, and the rest still apply. [`build_map_streamed`]
 //! is that build on a map read by offset, whose raw data and BSP regions
 //! stay in the source.
@@ -76,7 +76,7 @@ pub fn build_map_laid_out(
 }
 
 /// [`build_map_laid_out`] with the conflict table
-/// (docs/engine/asset-store.md, "Conflicts"). An item that is refused (a
+/// (docs/tools/workspace/asset-store.md, "Conflicts"). An item that is refused (a
 /// `from`, `was` or `replaces` that does not match what the base holds, a
 /// key the map lacks, a second override of one asset, a patch of an asset
 /// an earlier package overrides whole without naming its hash) turns its

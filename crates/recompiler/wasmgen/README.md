@@ -18,5 +18,5 @@ The WebAssembly tier: it turns planned IR (`emit::Owner`) into one wasm module p
 
 ## Docs
 
-- [lifter/wasm-tier.md](../../../docs/lifter/wasm-tier.md)
-- [lifter/cranelift-tier.md](../../../docs/lifter/cranelift-tier.md)
+- [lifter/wasm-tier.md](../../../docs/recompiler/wasmgen/wasm-tier.md)
+- [lifter/cranelift-tier.md](../../../docs/recompiler/clif/cranelift-tier.md)

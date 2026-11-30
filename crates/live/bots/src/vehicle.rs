@@ -1,4 +1,4 @@
-//! Vehicles (docs/game/bots.md, section 3.9): what a bot knows about the
+//! Vehicles (docs/live/bots/bots.md, section 3.9): what a bot knows about the
 //! vehicles in the world ([`Sight`], read by [`read::sight`]), and the
 //! pure planners that use it:
 //!

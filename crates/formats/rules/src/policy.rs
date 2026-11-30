@@ -1,5 +1,5 @@
 //! Which scripts a kind of game takes, by the capabilities their headers
-//! declare (docs/game/rules-engine.md, "Roles, powers and capabilities").
+//! declare (docs/formats/rules/rules-engine.md, "Roles, powers and capabilities").
 //!
 //! One rule for every party that reads a header: Live when a hopper entry
 //! or a ranked session names a script, Live's publish routes when they

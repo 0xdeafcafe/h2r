@@ -1,5 +1,5 @@
 //! The one layout function: a doc and this tick's values to shapes
-//! (docs/game/ui-primitives.md, the flowchart's "layout"). Pure: the same
+//! (docs/rewrites/ui-prim/ui-primitives.md, the flowchart's "layout"). Pure: the same
 //! shapes feed the overlay ([`crate::lower`]) and the CPU previews.
 
 use serde_yaml_ng::Value;

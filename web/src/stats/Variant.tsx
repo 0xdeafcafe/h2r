@@ -1,4 +1,4 @@
-// A game variant's page (docs/live/live-api.md, "Game variants"): its
+// A game variant's page (docs/live/live-server/api/live-api.md, "Game variants"): its
 // name, description, author and game type, the server's settings summary,
 // the script it uses (opened read-only in the workbench), its
 // `.h2variant` file, and Delete for its author. The pure half is

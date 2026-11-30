@@ -4,7 +4,7 @@
 //! a job; the lab then closes this game with `host.quit` for the first and
 //! leaves it open for the second. While a job runs, a game the
 //! player opens asks what the job should do (`Ask::Running`,
-//! docs/runtime/lab.md "When the player opens a game").
+//! docs/apps/cli/lab.md "When the player opens a game").
 
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -491,7 +491,7 @@ fn add_consent(agent: &agent::Agent, dialog: &Arc<Dialog>) {
 
 /// The same pause latch the campaign pause menu uses. Keep ownership only
 /// if this dialog set it in an initialized local campaign.
-/// See docs/game/settings-menu.md, "What pausing means".
+/// See docs/formats/settings/settings-menu.md, "What pausing means".
 struct CampaignPause(u32);
 
 impl CampaignPause {
@@ -540,7 +540,7 @@ struct Driver(Arc<Dialog>);
 
 impl Feature for Driver {
     fn manifest(&self) -> Manifest {
-        Manifest::new("lab-takeover", "Ask the player before a lab job").doc("docs/runtime/lab.md")
+        Manifest::new("lab-takeover", "Ask the player before a lab job").doc("docs/apps/cli/lab.md")
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {

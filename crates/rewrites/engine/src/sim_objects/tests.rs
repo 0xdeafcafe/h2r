@@ -6,7 +6,7 @@ use super::*;
 use guest_layout::points::Sig;
 use runtime::guest::Permissions;
 
-const DOC: &str = "docs/engine/object-update.md";
+const DOC: &str = "docs/rewrites/sim-objects/object-update.md";
 static OUTER: Point = Point::new("TEST_OUTER", 0x1000, Sig::Opaque, DOC);
 static INNER: Point = Point::new("TEST_INNER", 0x2000, Sig::Opaque, DOC);
 static TAIL: Point = Point::new("TEST_TAIL", 0x3000, Sig::Opaque, DOC);

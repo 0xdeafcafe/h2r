@@ -1,5 +1,5 @@
 //! The ocean's reflection `0x0003bd00(height, colour)` (Code,
-//! `0x0003bd00..0x0003be97`; docs/graphics/retire-d3d-display.md, "The
+//! `0x0003bd00..0x0003be97`; docs/rewrites/render-bridge/display.md, "The
 //! water end"), in Rust: the sky drawn into `Game(0x15)` from the camera
 //! mirrored about the water's height. It calls no guest helper.
 //!

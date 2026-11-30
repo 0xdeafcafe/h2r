@@ -6,7 +6,7 @@
 //! (`GameState`). It reads no clock, touches no game memory and draws only
 //! from its own generator, so the same definition, settings and game
 //! sequence always give the same commands.
-//! See `docs/game/firefight.md`, "The director as a rules script".
+//! See `docs/formats/firefight/firefight.md`, "The director as a rules script".
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -159,7 +159,7 @@ pub enum Command {
         ticks: u32,
     },
     /// The HUD's mode blob after the host's step
-    /// (docs/game/firefight.md, "The HUD"), when it changed. The host's
+    /// (docs/formats/firefight/firefight.md, "The HUD"), when it changed. The host's
     /// runtime appends it, not the director (no script makes it), so a
     /// replica and a film's playback draw the host's HUD from the log.
     ModeState {

@@ -1,4 +1,4 @@
-//! `host.screenshot` (docs/runtime/agent-api.md, "Window screenshots"):
+//! `host.screenshot` (docs/extensions/agent/agent-api.md, "Window screenshots"):
 //! the window's newest frame written as a PNG, asked for over the agent
 //! API.
 //!

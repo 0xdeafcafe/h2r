@@ -1,6 +1,6 @@
 //! The 80-bit x87 register format at a typed guest call's edge: what a
 //! callee that takes or returns `st(0)` (the CRT's `pow` `372d48`) is
-//! handed and answers (docs/engine/object-update.md, "Typed guest
+//! handed and answers (docs/rewrites/sim-objects/object-update.md, "Typed guest
 //! callouts"). `fld qword` and `fld dword` widen exactly; `fstp dword`
 //! rounds to nearest even.
 

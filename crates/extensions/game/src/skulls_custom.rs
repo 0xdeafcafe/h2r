@@ -1,4 +1,4 @@
-//! Skulls of our own, hidden in the campaign (docs/game/skulls.md "Our skulls").
+//! Skulls of our own, hidden in the campaign (docs/extensions/game/skulls.md "Our skulls").
 //!
 //! Retail's skulls are fifteen bytes at `0x4f55dc` and its stock function
 //! (`0x1df3e0`) takes only `n < 15`, so ours have no byte there: each is an
@@ -78,7 +78,7 @@ pub const INVINCIBLE: usize = COUNT + 5;
 /// The feature id in the plan and `H2_FEATURES`.
 pub const FEATURE: &str = "skulls-custom";
 
-// ---- addresses (docs/game/skulls.md "Our skulls" has the evidence) ----
+// ---- addresses (docs/extensions/game/skulls.md "Our skulls" has the evidence) ----
 
 /// The game globals pointer: the options mode at `+8` (1 campaign, 2
 /// multiplayer) and the active structure BSP (`i16`) at `+2`.
@@ -475,7 +475,7 @@ pub fn top_grenades(m: &mut dyn GuestMemory, body: u32) -> Result<bool, MemFault
     Ok(want != now)
 }
 
-/// A variant's Unlimited Grenades (docs/game/game-options.md section 2):
+/// A variant's Unlimited Grenades (docs/extensions/game/game-options.md section 2):
 /// every player's unit, not only the local ones, since the host's counts
 /// are the game's and they replicate. How many units changed.
 pub fn variant_grenades(m: &mut dyn GuestMemory) -> Result<usize, MemFault> {
@@ -860,7 +860,7 @@ impl Custom {
     }
 
     /// The run's state as a machine snapshot keeps it
-    /// (docs/runtime/snapshots.md): the campaign's set, what was said and
+    /// (docs/runtime/snapshot/snapshots.md): the campaign's set, what was said and
     /// found this game, the tick count, the level's skull and the effects'
     /// gravity and falls. The variant decision is only for the log.
     fn save_state(&self) -> Vec<u8> {
@@ -1265,7 +1265,7 @@ pub struct SkullsCustom(pub Arc<Custom>);
 impl hooks::Feature for SkullsCustom {
     fn manifest(&self) -> hooks::Manifest {
         hooks::Manifest::new(FEATURE, "Our own skulls, hidden in the campaign")
-            .doc("docs/game/skulls.md")
+            .doc("docs/extensions/game/skulls.md")
     }
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
         b.calls_guest_slice(GUEST_CALLS);

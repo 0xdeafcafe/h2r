@@ -1,4 +1,4 @@
-//! The UI Screens tool's animation transport (docs/game/ui-builder.md
+//! The UI Screens tool's animation transport (docs/extensions/game/ui-builder.md
 //! "Editing in the editor"): one of the kit's transitions
 //! ([`Transition`]) played, paused, looped or scrubbed by tick, at 0.25 to
 //! 2 times the builder's rate, with an optional onion skin of the

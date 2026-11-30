@@ -9,7 +9,7 @@
 //! `limits::MAX_RAW_DISK_SECTORS` distinct sectors; a write that would retain
 //! more fails with STATUS_DISK_FULL before any byte of it is stored. The
 //! kernel keeps a handle on them ([`RawSectors`]) so a machine snapshot saves
-//! and restores them (docs/runtime/snapshots.md).
+//! and restores them (docs/runtime/snapshot/snapshots.md).
 //!
 //! Cache database layout, derived from the code at 0x2d59af..0x2d5b5e:
 //!

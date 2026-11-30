@@ -1,4 +1,4 @@
-//! Cards, the card row and the carousel (docs/game/ui-screens.md, "Cards
+//! Cards, the card row and the carousel (docs/extensions/game/ui-screens.md, "Cards
 //! and the card row").
 //!
 //! A card is a framed tile: a name, an art well (a map's picture, or
@@ -554,7 +554,7 @@ pub fn spec_of(doc: &ScreenDoc, row: &Row, state: State) -> ScreenSpec {
 }
 
 /// What a card screen shows now, for `ui.stack`
-/// (docs/runtime/agent-api.md, "ui: what the menus show").
+/// (docs/extensions/agent/agent-api.md, "ui: what the menus show").
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Shown {
     pub screen: String,

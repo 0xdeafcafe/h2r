@@ -1,10 +1,10 @@
 //! Quick Options on the pause menu's Game Setup: a few of the variant's
-//! settings, changed for the next game (docs/game/settings-menu.md "Game
+//! settings, changed for the next game (docs/formats/settings/settings-menu.md "Game
 //! Setup from the pause menu").
 //!
 //! **Why at the restart, never live.** A game plays the copy of the
 //! variant made at its start (`G+0x13c`, `G = [0x4e6948]`;
-//! docs/game/game-options.md "The record and its limits"). The host sends
+//! docs/extensions/game/game-options.md "The record and its limits"). The host sends
 //! the record to the other consoles only with the game's parameters
 //! (messages `0x21` and `0x22`, "How a variant reaches other machines"),
 //! and which code reads each setting from the copy during a game (the
@@ -80,7 +80,7 @@ impl Setting {
     }
 
     /// The values offered when the disc's were not read: the steps the
-    /// retail editor offers as far as docs/game/game-options.md lists them,
+    /// retail editor offers as far as docs/extensions/game/game-options.md lists them,
     /// each inside the clean-up's limits. Time in seconds.
     pub fn fallback(self) -> &'static [i32] {
         match self {

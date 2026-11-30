@@ -12,7 +12,7 @@ name = "h2-editor"
 path = "src/main.rs"
 required-features = ["native"]
 
-# Two builds of one crate (docs/editor/web-editor.md). `native` is
+# Two builds of one crate (docs/apps/studio-web/web-editor.md). `native` is
 # `h2-editor`, the whole suite. `web` is Studio in the browser
 # (`src/web.rs`, built to wasm32-unknown-unknown through `crates/apps/studio-web`
 # with `--no-default-features --features web`): the shell, the theme, the
@@ -78,13 +78,13 @@ workspace = { path = "../../tools/workspace", optional = true }
 editor-core = { path = "../../tools/editor-core", optional = true }
 scenario-edit = { path = "../../tools/scenario-edit", optional = true }
 starter-map = { path = "../../tools/starter-map", optional = true }
-# The Modeling tool's targets, undo and in-place writes (docs/editor/modeling.md).
+# The Modeling tool's targets, undo and in-place writes (docs/tools/mesh-edit/modeling.md).
 geometry-edit = { path = "../../tools/geometry-edit", optional = true }
-# The Textures tool's canvas, brush, fill and PNG in and out (docs/editor/modeling.md).
+# The Textures tool's canvas, brush, fill and PNG in and out (docs/tools/mesh-edit/modeling.md).
 bitmap-edit = { path = "../../tools/bitmap-edit", optional = true }
-# The HUD tool's logic (docs/editor/hud-editor.md).
+# The HUD tool's logic (docs/tools/hud-edit/hud-editor.md).
 hud-edit = { path = "../../tools/hud-edit", optional = true }
-# The HUD kit's checks over our kit HUDs (check.run; docs/game/hud-kit.md).
+# The HUD kit's checks over our kit HUDs (check.run; docs/tools/hud-kit/hud-kit.md).
 hud-kit = { path = "../../tools/hud-kit", optional = true }
 # model.* on a map with the Pogo Stick's kit added as the game serves it
 # (api/models.rs). `boot` already depends on it.
@@ -112,18 +112,18 @@ sound-clips = { path = "../../platform/sound-clips", optional = true }
 # The tag editor's field registry (schema structure + definition names),
 # and the tags tree the workspace keeps (src/app/workspace.rs).
 tags.workspace = true
-# Sparse animation documents and edit history (docs/editor/studio-redesign.md).
+# Sparse animation documents and edit history (docs/apps/studio/studio-redesign.md).
 anim-edit = { workspace = true, optional = true }
 # Waveform edits and the permutation list of a package sound (api/sound_edit.rs).
 sound-edit = { workspace = true, optional = true }
 # The tag workspace's disc images (src/app/workspace.rs).
 xiso = { workspace = true, optional = true }
 # The Scripts tool: the scenario's script tables, decompiled with the
-# source's own default.xbe (docs/editor/rich-editors.md, "Scripts").
+# source's own default.xbe (docs/apps/studio/rich-editors.md, "Scripts").
 hs = { workspace = true, optional = true }
 xbe = { workspace = true, optional = true }
 # The UI Screens tool: our game screens' pages, preview and checks
-# (boot::ui_kit; docs/game/ui-builder.md).
+# (boot::ui_kit; docs/extensions/game/ui-builder.md).
 boot = { workspace = true, optional = true }
 # The Navigation layers (src/app/bot_nav.rs): the bots' nav cache files,
 # their builder, their spot files and the superbounce formats. `boot`
@@ -140,11 +140,11 @@ serde_json.workspace = true
 sha2 = { workspace = true, optional = true }
 base64 = { version = "0.22", optional = true }
 # Playtest's static checks (src/app/playtest_static.rs): the start gate's
-# census of the open scenario (docs/game/rules-start-gate.md).
+# census of the open scenario (docs/formats/rules/rules-start-gate.md).
 forge-doc = { workspace = true, optional = true }
 # blockout.render and blockout.describe: a definition's shell, its render
 # mesh with the dev plates and the dev rasters they are drawn from
-# (api/blockout.rs; docs/game/forge-blockout.md).
+# (api/blockout.rs; docs/extensions/forge/forge-blockout.md).
 forge-shapes = { path = "../../formats/forge-shapes", optional = true }
 dev-texture = { path = "../../formats/dev-texture", optional = true }
 # The map variants on this machine a game variant may suggest

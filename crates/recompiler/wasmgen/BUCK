@@ -33,7 +33,7 @@ workspace_library(
     name = "wasmgen",
     crate = "wasmgen",
     crate_root = "crates/recompiler/wasmgen/src/lib.rs",
-    description = "The WebAssembly tier: planned IR to one wasm module per image, built in the visitor's browser (docs/lifter/wasm-tier.md)",
+    description = "The WebAssembly tier: planned IR to one wasm module per image, built in the visitor's browser (docs/recompiler/wasmgen/wasm-tier.md)",
     features = [
         "default",
         "validate",
@@ -58,7 +58,7 @@ workspace_test(
     name = "unit-tests",
     crate = "wasmgen",
     crate_root = "crates/recompiler/wasmgen/src/lib.rs",
-    description = "The WebAssembly tier: planned IR to one wasm module per image, built in the visitor's browser (docs/lifter/wasm-tier.md)",
+    description = "The WebAssembly tier: planned IR to one wasm module per image, built in the visitor's browser (docs/recompiler/wasmgen/wasm-tier.md)",
     features = [
         "default",
         "validate",
@@ -87,7 +87,7 @@ workspace_test(
     name = "differential",
     crate = "differential",
     crate_root = "crates/recompiler/wasmgen/tests/differential.rs",
-    description = "The WebAssembly tier: planned IR to one wasm module per image, built in the visitor's browser (docs/lifter/wasm-tier.md)",
+    description = "The WebAssembly tier: planned IR to one wasm module per image, built in the visitor's browser (docs/recompiler/wasmgen/wasm-tier.md)",
     features = [
         "default",
         "validate",
@@ -117,7 +117,7 @@ workspace_test(
     name = "image",
     crate = "image",
     crate_root = "crates/recompiler/wasmgen/tests/image.rs",
-    description = "The WebAssembly tier: planned IR to one wasm module per image, built in the visitor's browser (docs/lifter/wasm-tier.md)",
+    description = "The WebAssembly tier: planned IR to one wasm module per image, built in the visitor's browser (docs/recompiler/wasmgen/wasm-tier.md)",
     features = [
         "default",
         "validate",

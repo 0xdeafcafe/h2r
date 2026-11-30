@@ -2,7 +2,7 @@
 //! ranked playlist, and the rules that move them after a game.
 //!
 //! The mechanism follows Halo 2's, as traced in the retail game
-//! (docs/live/live-matchmaking.md §8); the numbers are our own, chosen for
+//! (docs/live/live-hle/live-matchmaking.md §8); the numbers are our own, chosen for
 //! this server, not the game's tuning tables:
 //!
 //! - Experience is a points total per playlist. After a ranked game each
@@ -18,7 +18,7 @@
 //!   below the midpoint of the level below.
 //!
 //! Every player starts each ranked playlist at level 1 with no experience.
-//! Bots rank through exactly the same rules (docs/game/bots.md §9). The
+//! Bots rank through exactly the same rules (docs/live/bots/bots.md §9). The
 //! server applies them once per finished ranked game and records each
 //! change as a `RankChanged` event on the player's `rank-<xuid>` stream.
 use crate::Xuid;
@@ -88,7 +88,7 @@ pub struct Changed {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub bot: bool,
     /// The arbitration round that ranked the game: `{session_id}-{round_id}`
-    /// (docs/live/live-matchmaking.md §8.4). A round ranks one game.
+    /// (docs/live/live-hle/live-matchmaking.md §8.4). A round ranks one game.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub round: Option<String>,
 }
@@ -99,7 +99,7 @@ pub fn threshold(level: u8) -> u32 {
     25 * k * k + 75 * k
 }
 
-/// A bot's skill (0 to 1) for a level (docs/game/bots.md §8.2 and §9.4):
+/// A bot's skill (0 to 1) for a level (docs/live/bots/bots.md §8.2 and §9.4):
 /// `(level - 1) / 49`, continuous, 0 at level 1 and 1 at level 50. The
 /// roster's `skill` when bots are matched to the humans' rank.
 pub fn bot_skill(level: u8) -> f32 {
@@ -203,7 +203,7 @@ pub fn apply(game: &[(Entrant, Standing)]) -> Vec<Standing> {
 }
 
 /// The stats the game reads per playlist leaderboard (ids 1..=6,
-/// docs/live/live-matchmaking.md §8.1).
+/// docs/live/live-hle/live-matchmaking.md §8.1).
 pub const LIVE_STATS: std::ops::RangeInclusive<u16> = 1..=6;
 /// Stat 1: experience.
 pub const STAT_EXPERIENCE: u16 = 1;

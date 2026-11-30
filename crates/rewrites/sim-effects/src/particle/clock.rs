@@ -1,6 +1,6 @@
 //! The system clock `0x175270`, the location it makes (`0x248620`, linked by
 //! `0x248d90`) and the emission fade `0x248970` over the particle store
-//! (docs/engine/sim-effects.md, "System clock and emission fade").
+//! (docs/rewrites/sim-effects/sim-effects.md, "System clock and emission fade").
 //!
 //! ```text
 //! system_tick(system, a, b, cursor, place, always)                 0x175270

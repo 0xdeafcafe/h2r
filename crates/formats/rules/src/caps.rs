@@ -1,5 +1,5 @@
 //! The capability list and the engine API entry table, fixed per API
-//! version. See `docs/game/rules-engine.md`, "The engine API" and "Roles,
+//! version. See `docs/formats/rules/rules-engine.md`, "The engine API" and "Roles,
 //! powers and capabilities".
 
 use crate::ty::Ty;
@@ -186,7 +186,7 @@ const fn act(
 }
 
 /// A message hole's value ("Messages" in
-/// `docs/game/rules-language-types.md`): a VM built-in with no result
+/// `docs/formats/rules/rules-language-types.md`): a VM built-in with no result
 /// that queues its argument for the next `message`.
 const fn fmt(id: u16, name: &'static str, args: &'static [Ty]) -> Entry {
     Entry {
@@ -430,13 +430,13 @@ pub const ENTRIES: &[Entry] = &[
     // (`0x23bb70`, called only from `PLAYER_SPAWN_LOCATION` `0x14ef00`)
     // with "blocked" for every other location, so the chooser's own
     // weighing picks among the live ones (`game::rules::world::spawns`;
-    // docs/game/notes/2026-11-24-siege-spawns-and-bodies.md).
+    // docs/formats/rules/notes/2026-11-24-siege-spawns-and-bodies.md).
     act(id::SPAWN_AREAS, "spawn_areas", &[Team, Label, Int], Some("player.spawn"), Now, Named),
     // `message(to, text)`: the language picks this entry for a player,
     // `message_team` for a team and `message_all` for `all` ([`spelled`]).
     // The host shows it to its local users through the notification insert
     // (`hud_kit::NOTIFY`, E `0x24cbee`) and sends it to clients as a show
-    // cue (docs/game/rules-world-api.md, "The show channel").
+    // cue (docs/formats/rules/rules-world-api.md, "The show channel").
     act(id::MESSAGE, "message", &[Player, Text], Some("hud.message"), Now, Named),
     act(id::FORGE_MOVE, "forge_move", &[Object, Object], Some("forge.move"), Queued, Named),
     act(id::FORGE_DELETE, "forge_delete", &[Object], Some("forge.delete"), Queued, Named),
@@ -471,7 +471,7 @@ pub const ENTRIES: &[Entry] = &[
     // objective return the engines share, `OBJECTIVE_RETURN` `0x15e360`
     // (CTF's `0x242b41`, Oddball's `0x2bc361`): it drops the object from
     // its carrier and moves it there
-    // (docs/engine/notes/2026-11-22-script-scoring-and-roles.md).
+    // (docs/formats/rules/notes/2026-11-22-script-scoring-and-roles.md).
     act(id::RESET_OBJECTIVE, "reset_objective", &[Object], None, Queued, Named),
     // The VM records membership. The host answers the trait query for role holders.
     act(id::ROLE_TRAITS, "role_traits", &[Player, Bool], None, Now, Named),
@@ -508,7 +508,7 @@ pub const ENTRIES: &[Entry] = &[
     fmt(id::FMT_INT, "fmt_int", &[Int]),
     fmt(id::FMT_TIME, "fmt_time", &[Int]),
     fmt(id::FMT_ENUM, "fmt_enum", &[Ty::Enum(0)]),
-    // Bot orders (docs/game/rules-world-api.md, "Bots"): a hint to a
+    // Bot orders (docs/formats/rules/rules-world-api.md, "Bots"): a hint to a
     // phantom's brain on the host, delivered through the phantom registry
     // (`game::rules::world::bots`). The whole path is ours — a phantom's
     // pad is a player's input — so there is no guest point to name; named
@@ -520,7 +520,7 @@ pub const ENTRIES: &[Entry] = &[
     act(id::BOT_FOLLOW, "bot_follow", &[Player, Player], Some("bots.orders"), Queued, Named),
     act(id::BOT_ATTACK, "bot_attack", &[Player, Player], Some("bots.orders"), Queued, Named),
     act(id::BOT_FREE, "bot_free", &[Player], Some("bots.orders"), Queued, Named),
-    // Firefight with two player teams (docs/game/firefight.md, "Two
+    // Firefight with two player teams (docs/formats/firefight/firefight.md, "Two
     // teams"): a drop zone's distance from one team's players
     // (`ZoneSeen::team_distance`), the team a placed squad is sent at
     // (`Command::Target`), a team's pool (`Command::TeamLives`), a player
@@ -548,7 +548,7 @@ pub const ENTRIES: &[Entry] = &[
     // (`game::rules::world::walls`). A display only, so no capability.
     act(id::SHOW_AREA, "show_area", &[Object, Team], None, Now, Named),
     act(id::HIDE_AREA, "hide_area", &[Object], None, Now, Named),
-    // Audio (docs/game/rules-world-api.md, "Audio"). A sound is a `sound`
+    // Audio (docs/formats/rules/rules-world-api.md, "Audio"). A sound is a `sound`
     // tag of the map; a `sound_to*` plays it at each audience player's own
     // unit, by the game's own sound start at the unit's head marker (the
     // path a replicated dialogue line takes), and rides the show channel as
@@ -568,7 +568,7 @@ pub const ENTRIES: &[Entry] = &[
     act(id::MUSIC, "music", &[Tag], Some("audio.play"), Queued, Untraced),
     act(id::MUSIC_STOP, "music_stop", &[], Some("audio.play"), Queued, Untraced),
     act(id::ANNOUNCE, "announce", &[Int, Player], Some("audio.play"), Queued, Traced),
-    // The script's HUD (docs/game/rules-world-api.md, "HUD"): a widget is
+    // The script's HUD (docs/formats/rules/rules-world-api.md, "HUD"): a widget is
     // a `hud` declaration's number (a name in the language), a waypoint a
     // `waypoint` declaration's. The VM keeps both in the show state
     // (`vm::RulesExt::show`), which every machine that runs the VM draws
@@ -587,7 +587,7 @@ pub const ENTRIES: &[Entry] = &[
     // that player's name. None (-1) for no player.
     read(id::SIDE_OF, "side_of", &[Player], Int, Named),
     read(id::SLOT_OF, "slot_of", &[Player], Int, Named),
-    // Objects in motion (docs/game/rules-world-api.md, "Objects"). An
+    // Objects in motion (docs/formats/rules/rules-world-api.md, "Objects"). An
     // object's position and velocity, one axis (0 x, 1 y, 2 z) a read, in
     // world units as 16.16: `o.position` and `o.velocity` are three of
     // each (`game::rules::world::objects`). `vec_length` is the VM's own:
@@ -605,7 +605,7 @@ pub const ENTRIES: &[Entry] = &[
     act(id::TELEPORT, "teleport", &[Object, Fixed, Fixed, Fixed], Some("objects.move"), Queued, Named),
     act(id::MOVE_TO, "move_to", &[Object, Fixed, Fixed, Fixed, Int], Some("objects.move"), Now, Named),
     act(id::STOP, "stop", &[Object], Some("objects.move"), Now, Named),
-    // Vehicles and drop ships (docs/game/rules-world-api.md, "Vehicles and
+    // Vehicles and drop ships (docs/formats/rules/rules-world-api.md, "Vehicles and
     // drop ships"). The vehicle is an `object` a host checks at the call:
     // one that is no vehicle is a refused call. The fake models the whole group.
     //
@@ -634,7 +634,7 @@ pub const ENTRIES: &[Entry] = &[
     // `0xd0620`, `UNIT_SEATS_NEXT` `0xd0690`). A non-vehicle has none.
     read(id::VEHICLE_RIDERS, "vehicle_riders", &[Object], Int, Traced),
     read(id::VEHICLE_DRIVER, "vehicle_driver", &[Object], Player, Traced),
-    // Advanced data (docs/game/rules-world-api.md, "Advanced data"). A
+    // Advanced data (docs/formats/rules/rules-world-api.md, "Advanced data"). A
     // unit's body and shield as a fraction of full, 0 to 1, from the unit
     // datum (`game::rules::world::data`); an object that is no unit, or is
     // gone, reads 0.
@@ -658,7 +658,7 @@ pub const ENTRIES: &[Entry] = &[
     // viewer; the show state keeps the table (`show::PerViewer`).
     act(id::HUD_VALUE_FOR, "hud_value_for", &[Int, Player, Int], Some("hud.widgets"), Now, Named),
     // The host answers these reads from the superbounce medal chain's
-    // biped snapshot (docs/game/rules-world-api.md, "Physics").
+    // biped snapshot (docs/formats/rules/rules-world-api.md, "Physics").
     read(id::AIRBORNE, "airborne", &[Player], Bool, Named),
     read(id::CROUCHING, "crouching", &[Player], Bool, Named),
     read(id::PRIMED, "primed", &[Player], Bool, Named),
@@ -678,7 +678,7 @@ pub const ENTRIES: &[Entry] = &[
     // `mark(wp, at, p)` and `mark(wp, at, t)`: the waypoint's audience,
     // the player's slot's bit or the bits of the team's seated players,
     // resolved in the VM from the roster every machine holds
-    // (docs/game/rules-world-api.md, "HUD"). `mark(wp, at)` is every
+    // (docs/formats/rules/rules-world-api.md, "HUD"). `mark(wp, at)` is every
     // viewer; `mark(wp, at, all)` is spelled the same and is `mark`.
     act(id::MARK_PLAYER, "mark_player", &[Int, Object, Player], Some("hud.waypoints"), Now, Named),
     act(id::MARK_TEAM, "mark_team", &[Int, Object, Team], Some("hud.waypoints"), Now, Named),
@@ -705,7 +705,7 @@ pub const ENTRIES: &[Entry] = &[
     // open. The state holds both, so a film replays them.
     act(id::OFFER, "offer", &[Player, Int, Int], Some("player.pick"), Now, Named),
     vm(id::CHOICE, "choice", &[Player], Int),
-    // The scripted objective HUD (docs/game/hud-kit.md, "The scripted
+    // The scripted objective HUD (docs/tools/hud-kit/hud-kit.md, "The scripted
     // objective HUD"), per team. `objective(to, text)` is the line the HUD
     // keeps; `objective_mark(to, zone, kind)` marks a zone, kind 1 attack,
     // 2 defend, 0 lifts it (at most `vm::MAX_OBJECTIVE_MARKS`);
@@ -721,7 +721,7 @@ pub const ENTRIES: &[Entry] = &[
     // `firefight::Command::Bonus`: the bonus round begins (`on`, for `ticks`)
     // or ends. A director rule's host log entry, queued like the rest.
     act(id::FF_BONUS, "ff_bonus", &[Bool, Int], Some("firefight.director"), Queued, Named),
-    // Firefight's drop ships (docs/game/firefight.md, "The drop ship"),
+    // Firefight's drop ships (docs/formats/firefight/firefight.md, "The drop ship"),
     // each by its kind (0 the Phantom, 1 the Pelican; `firefight::ShipKind`):
     // whether the kit's zone `n` has a path for the kind
     // (`firefight::director::ShipSeen`) and whether the kit's ship of the
@@ -741,7 +741,7 @@ pub const ENTRIES: &[Entry] = &[
     // (`Command::Ally`): the player team it serves, whose team the actors
     // join and whose `ff_hold_NN` order they are given (`game::firefight`).
     act(id::FF_ALLY, "ff_ally", &[Squad, Team], Some("firefight.director"), Queued, Named),
-    // Firefight's drop pods (docs/game/firefight.md, "Drop pods"): whether
+    // Firefight's drop pods (docs/formats/firefight/firefight.md, "Drop pods"): whether
     // kit zone `n` has a fall, how many squad pods are parked and free,
     // and whether a class's `auto` arrival is a pod
     // (`firefight::director::PodsSeen`). `ff_drop_squad`'s arrival is
@@ -754,10 +754,10 @@ pub const ENTRIES: &[Entry] = &[
     // The round ends and the game goes on: `ROUND_END` (`0x15b980`) asks the
     // engine's round state machine for the round's end, and the machine
     // starts the next round through its round reset, where `on round_start`
-    // runs again (docs/engine/notes/2026-11-27-next-round.md). The winner is
+    // runs again (docs/formats/rules/notes/2026-11-27-next-round.md). The winner is
     // the script's to score; the engine is not told it.
     act(id::NEXT_ROUND, "next_round", &[Team], Some("game.rounds"), Now, Named),
-    // A team's bot goals (docs/game/rules-world-api.md, "Bots"): the
+    // A team's bot goals (docs/formats/rules/rules-world-api.md, "Bots"): the
     // places a script says matter to a side, which every phantom of the
     // team plays as its objective (`bots::objective::script`). The host
     // keeps the table (`game::rules::world::bots::goal`); like an order it
@@ -990,7 +990,7 @@ pub fn entry_named(name: &str) -> Option<&'static Entry> {
 /// The per-engine fields read the type area (`+0xf0..+0x10c`), whose
 /// meaning depends on the engine; each names its `record::SettingId` and
 /// offset. Meanings marked inferred come from the editor's page labels
-/// against `record::field` (docs/editor/variants.md), not from a reader.
+/// against `record::field` (docs/formats/variants/variants.md), not from a reader.
 pub const VARIANT_FIELDS: &[(&str, Ty)] = &[
     ("team_play", Ty::Bool),
     ("score_limit", Ty::Int),
@@ -1028,7 +1028,7 @@ pub const VARIANT_FIELDS: &[(&str, Ty)] = &[
 /// The retail engines by name and index (`variants::record::GameType`):
 /// the engine a script's record is on (`ir::Header::engine`) and the
 /// engines an entry is made on (`Entry::hosts`). No script names one; see
-/// `docs/game/game-types-without-carriers.md`.
+/// `docs/formats/rules/game-types-without-carriers.md`.
 pub const CARRIERS: &[(&str, u8)] = &[
     ("ctf", 1),
     ("slayer", 2),

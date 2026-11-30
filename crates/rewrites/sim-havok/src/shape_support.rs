@@ -1,6 +1,6 @@
 //! The convex shapes' support virtuals, `vt[+0x30]`, that the
 //! closest-feature query calls for new support points
-//! (docs/engine/havok-convex.md, "Support virtuals"). Each is thiscall
+//! (docs/rewrites/sim-havok/havok-convex.md, "Support virtuals"). Each is thiscall
 //! on the shape with the direction and the output vertex, `ret 8`, and
 //! each is one guest function on a [`Journal`], every float operation one
 //! guest instruction: packed and scalar SSE under the MXCSR, x87 through

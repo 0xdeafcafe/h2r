@@ -1,5 +1,5 @@
 //! `input.host` (`h2 agent hostpads`): the host's controllers as the input
-//! layer sees them, and the debug menu's gate (docs/runtime/agent-api.md).
+//! layer sees them, and the debug menu's gate (docs/extensions/agent/agent-api.md).
 //!
 //! Three views, so one call made while pressing a button shows where the
 //! press stops:

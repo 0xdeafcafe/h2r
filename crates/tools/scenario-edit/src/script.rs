@@ -1,5 +1,5 @@
 //! Edit scripts: a test map from an existing one, headless, as JSON
-//! (`h2 testmap`, docs/runtime/agent-api.md phase 5).
+//! (`h2 testmap`, docs/extensions/agent/agent-api.md phase 5).
 //!
 //! A script is a list of operations run through a [`Session`], so every
 //! edit is validated exactly as the editor's are, then saved as a new map.

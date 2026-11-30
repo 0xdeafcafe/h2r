@@ -86,7 +86,7 @@ pub struct FlatMix {
     pub side_bins: [u32; 3],
 }
 
-/// The host's side of the table's events (docs/engine/sound-instances.md,
+/// The host's side of the table's events (docs/rewrites/sim-sound/sound-instances.md,
 /// "Mixer feed"). Each frame the service hands it the events since the
 /// last frame, in the order the table made them, then the scene: the
 /// guest frame's order (`0x125b40`: the loops' update, the instances'

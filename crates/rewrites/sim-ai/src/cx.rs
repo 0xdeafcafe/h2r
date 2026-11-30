@@ -1,5 +1,5 @@
 //! `AiCx`: everything a ported AI function reads and writes
-//! (docs/engine/ai-port-plan.md, "The skeleton"), and `gap!`.
+//! (docs/rewrites/sim-ai/ai-port-plan.md, "The skeleton"), and `gap!`.
 
 use sim_world::{Rng, Tick};
 
@@ -105,7 +105,7 @@ impl AiCx<'_> {
         }
     }
 
-    /// The skull byte `index` of the array at `0x4f55dc` (docs/game/skulls.md): one byte a skull, set by
+    /// The skull byte `index` of the array at `0x4f55dc` (docs/extensions/game/skulls.md): one byte a skull, set by
     /// `1df3e0`, which no store of the native sim holds yet, so it is read where the game keeps it.
     pub fn skull(&mut self, index: u32) -> bool {
         let mut b = [0u8; 1];
@@ -122,7 +122,7 @@ impl AiCx<'_> {
     }
 }
 
-/// A case a port cannot do yet (docs/engine/sim-rewrite.md, "Named gaps"). The
+/// A case a port cannot do yet (docs/rewrites/sim-rewrite.md, "Named gaps"). The
 /// only body an unported case may have: it logs `sim-ai gap: <name> (<addr>)`
 /// once and evaluates to `$default`, the safest carry-on value (a skipped call,
 /// none, zero); `H2_GAPS=panic` makes it a panic. Never a call to lifted code.

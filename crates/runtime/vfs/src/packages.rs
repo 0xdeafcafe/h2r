@@ -1,4 +1,4 @@
-//! A backend that serves map files from map packages (docs/game/maps.md,
+//! A backend that serves map files from map packages (docs/formats/content/maps.md,
 //! `crates/formats/content`), read-only for those files.
 //!
 //! [`PackageBackend`] wraps one of two volumes, by its [`Scope`]:
@@ -26,7 +26,7 @@
 //! volume's own map is served. A served map cannot be written or
 //! truncated (`AccessDenied`); nothing is ever written to a package.
 //!
-//! **Changes while the game runs** (docs/game/maps.md §3, "Realtime: Now"):
+//! **Changes while the game runs** (docs/formats/content/maps.md §3, "Realtime: Now"):
 //! before a map path is looked up (`stat`, so every open) and before a
 //! listing of `maps`, the backend compares a cheap stamp of the maps
 //! directory (its own modification time, `active.toml`'s, and each package

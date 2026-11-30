@@ -1,7 +1,7 @@
 //! `h2 superbounce scan`: the bounce slots and forced-crouch ceilings the
-//! `superbounce` crate finds in a map's collision (docs/game/superbounce.md,
+//! `superbounce` crate finds in a map's collision (docs/live/superbounce/superbounce.md,
 //! "Spots in the geometry"). The superbounce HUD is previewed with
-//! `h2 hud preview superbounce` (docs/game/hud-kit.md).
+//! `h2 hud preview superbounce` (docs/tools/hud-kit/hud-kit.md).
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};

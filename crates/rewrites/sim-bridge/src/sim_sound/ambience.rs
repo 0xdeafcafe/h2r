@@ -1,5 +1,5 @@
 //! `0x126660`: the two background ambience slots blended toward their
-//! candidates over guest memory (docs/engine/sound-instances.md, "Entries").
+//! candidates over guest memory (docs/rewrites/sim-sound/sound-instances.md, "Entries").
 //!
 //! | Data | Where |
 //! |---|---|

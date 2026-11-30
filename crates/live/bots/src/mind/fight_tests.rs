@@ -1,4 +1,4 @@
-//! The combat boost in the mind (docs/game/bots.md, "Built: combat
+//! The combat boost in the mind (docs/live/bots/bots.md, "Built: combat
 //! boost"): the trigger per weapon, no dry fire, no re-reaction after a
 //! moment out of view, retargeting a close threat, careful grenades, and
 //! the movement's signals.

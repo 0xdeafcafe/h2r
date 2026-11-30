@@ -2,13 +2,13 @@ name: Live deploy
 
 # Deploys the Live Worker, the web, h2r in the browser at /halo2/ and the
 # dedicated host image to production once the Linux workflow has passed on a
-# push to master (docs/live/live-worker.md, "Deploy from CI"). It deploys
+# push to master (docs/live/live-worker/live-worker.md, "Deploy from CI"). It deploys
 # the commit that workflow tested, not the branch tip.
 # The host image holds public code only: this job builds the Linux h2
 # (deploy/host/build.sh --h2, glibc 2.36 through cargo-zigbuild) and
 # deploy.sh pushes the image by content tag. The game module compiled from
 # the owner's disc never comes near CI: hosts take it from the private
-# host-data bundle (docs/live/dedicated-host-build.md#the-game-module).
+# host-data bundle (docs/live/live-server/dedicated-host/dedicated-host-build.md#the-game-module).
 # Skips until the CLOUDFLARE_API_TOKEN secret is set.
 
 # workflow_run jobs get the repository's secrets, so the job runs only for a
@@ -99,7 +99,7 @@ jobs:
           cache-on-failure: true
       - name: Stage the Linux h2
         run: deploy/host/build.sh --h2
-      # h2r in the browser at live.forbes.red/halo2/ (docs/runtime/web-play.md,
+      # h2r in the browser at live.forbes.red/halo2/ (docs/apps/h2-web/web-play.md,
       # "On live.forbes.red"): the modules the Pages workflow builds into
       # web/halo2/public/, which deploy.sh's halo2 build (`bun run build`,
       # base /halo2/) copies into web/dist/halo2/. Each is continue-on-error:

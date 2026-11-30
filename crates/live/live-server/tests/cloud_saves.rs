@@ -1,4 +1,4 @@
-//! Cloud saves through the router (docs/live/live-cloud-saves.md): owner
+//! Cloud saves through the router (docs/live/cloud-saves/live-cloud-saves.md): owner
 //! only, versions and conflicts, content checks and caps. Every byte here
 //! is invented.
 mod common;

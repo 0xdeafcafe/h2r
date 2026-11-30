@@ -1,5 +1,5 @@
 //! Superbounce and forced-crouch spots, found in a map's collision
-//! geometry (docs/game/superbounce.md, "Spots in the geometry").
+//! geometry (docs/live/superbounce/superbounce.md, "Spots in the geometry").
 //!
 //! A superbounce needs two things: the player's level pair word at -3
 //! (a forced crouch, [`Kind::Crouch`] spots), then a landing on a seam in
@@ -37,10 +37,10 @@ pub use vee::facing;
 pub type Vec3 = [f32; 3];
 
 /// The player's capsule radius: the biped's Havok shape (`+0x0c`, 0.175 for
-/// `masterchief_mp`; docs/game/superbounce.md, "Looking for state a forced
+/// `masterchief_mp`; docs/live/superbounce/superbounce.md, "Looking for state a forced
 /// crouch leaves behind").
 pub const RADIUS: f32 = 0.175;
-/// `masterchief_mp` standing and crouching heights (docs/game/superbounce.md,
+/// `masterchief_mp` standing and crouching heights (docs/live/superbounce/superbounce.md,
 /// "The crouch height term"; `crates/live/bots/src/nav.rs` uses the same).
 pub const STANDING: f32 = 0.725;
 /// See [`STANDING`].
@@ -50,7 +50,7 @@ pub const CROUCHED: f32 = 0.5;
 /// horizontally, a landing's origin still counts as on it. The one
 /// tolerance a bounce spot has, used only for the hit or miss verdict
 /// ([`catch_miss`]): marks, the aligner and the assist aim at the edge
-/// itself (docs/game/superbounce.md, "The target: the collision edge").
+/// itself (docs/live/superbounce/superbounce.md, "The target: the collision edge").
 // TODO(sim): unmeasured. Measure how far off the edge a primed landing
 // still launches with the sim's training (`h2 sim train`) and replace
 // this. 0.1 holds the measured Ascension origin (y 4.04, 0.04 off the
@@ -154,7 +154,7 @@ pub enum Shape {
     /// One concave crease between two walkable floors (a flat floor at the
     /// foot of a ramp): a candidate for the sim's training to test
     /// ([`Spot::candidate`]), with a launch estimate from its own dihedral
-    /// and no speed (docs/game/superbounce.md, "Bounce", "Single
+    /// and no speed (docs/live/superbounce/superbounce.md, "Bounce", "Single
     /// creases"). Not marked for play until proved.
     Crease,
     /// A V: two ramps meeting at the bottom (Sanctuary's), a single
@@ -163,12 +163,12 @@ pub enum Shape {
     /// groove's bottom line or the tip (`arm` none), and each arm (`arm`
     /// set, approached from the mirror side, [`Arm`]). Candidates like
     /// [`Shape::Crease`], ranked over every other single crease
-    /// (docs/game/superbounce.md, "Vs").
+    /// (docs/live/superbounce/superbounce.md, "Vs").
     Vee,
     /// A busy point: one floor vertex where many collision edges meet,
     /// coplanar triangulation edges counted too. The vertex itself is the
     /// target (`edge` is it twice). A candidate like [`Shape::Crease`],
-    /// scored by its edges and planes (docs/game/superbounce.md, "Busy
+    /// scored by its edges and planes (docs/live/superbounce/superbounce.md, "Busy
     /// points").
     Busy,
 }
@@ -188,7 +188,7 @@ impl Shape {
 /// A V's arm: the side of the V's bisector it is approached from. The
 /// landing arm mirrors the approach: a player coming in from one side of
 /// the V lands on the arm across the bisector, not on the tip
-/// (docs/game/superbounce.md, "Vs").
+/// (docs/live/superbounce/superbounce.md, "Vs").
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Arm {
     /// A point on the bisector: the converging creases' tip, or the middle
@@ -212,7 +212,7 @@ impl Arm {
     }
 
     /// The same arm approached from its own side: the control the sim's
-    /// training flies once beside the mirror (docs/game/bounce-search.md,
+    /// training flies once beside the mirror (docs/live/bots/training/bounce-search.md,
     /// "Vs: the mirror and its control").
     pub fn same_side(self) -> Arm {
         Arm {
@@ -285,7 +285,7 @@ pub struct Spot {
 impl Spot {
     /// A single crease, V or busy point nothing has proved: a candidate
     /// the sim's training tests (`h2 sim train`), never marked for play,
-    /// the HUD or the assist (docs/game/superbounce.md, "Single creases",
+    /// the HUD or the assist (docs/live/superbounce/superbounce.md, "Single creases",
     /// "Busy points").
     pub fn candidate(&self) -> bool {
         self.kind == Kind::Bounce
@@ -315,7 +315,7 @@ pub struct Prime {
 /// first, and is [`Status::Proven`]. A place no region is near (its lip
 /// is an object the scan doesn't read, or a piece of breakable glass left
 /// after a break) becomes a proven crouch spot of
-/// its own, standing at `at` (docs/game/superbounce.md, "Crouch spots:
+/// its own, standing at `at` (docs/live/superbounce/superbounce.md, "Crouch spots:
 /// the stricter rule").
 pub static PROVEN: &[Prime] = &[
     Prime {
@@ -325,8 +325,8 @@ pub static PROVEN: &[Prime] = &[
         at: [-10.91, 0.72, -1.16],
         out: [0.0, 0.0],
         note: "",
-        source: "docs/game/superbounce.md, \"The pair word\"; \
-                 docs/game/notes/superbounce-spots.md",
+        source: "docs/live/superbounce/superbounce.md, \"The pair word\"; \
+                 docs/live/superbounce/notes/superbounce-spots.md",
     },
     Prime {
         map: "zanzibar",
@@ -340,12 +340,12 @@ pub static PROVEN: &[Prime] = &[
         // The way out to standing room: back into the room (+x), the
         // sill's inner edge at x 5.40. A crouched walk in from there
         // passes the pane at x 5.30, which the bots break first
-        // (docs/game/bots.md, "Breaking the glass"). The jump both tries
+        // (docs/live/bots/bots.md, "Breaking the glass"). The jump both tries
         // took went the other way, out of the window, (-0.69, -0.72).
         out: [1.0, 0.0],
         note: "break the glass first; crouch under the shard on its left, \
                let go, turn right and jump: the word turns on the jump",
-        source: "docs/game/notes/superbounce-spots.md, \"Zanzibar's window, \
+        source: "docs/live/superbounce/notes/superbounce-spots.md, \"Zanzibar's window, \
                  played\" (lab job 0043, recording zanzibar-window)",
     },
     Prime {
@@ -358,7 +358,7 @@ pub static PROVEN: &[Prime] = &[
         out: [0.80, 0.60],
         note: "crouch in, let go, walk out (+y, then +x): the word turns \
                on the walk out, 2 tries of 3",
-        source: "docs/game/notes/superbounce-spots.md, \"Zanzibar's window, \
+        source: "docs/live/superbounce/notes/superbounce-spots.md, \"Zanzibar's window, \
                  played\" (lab job 0043, the same log)",
     },
 ];

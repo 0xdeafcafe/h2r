@@ -1,5 +1,5 @@
 //! The native stages' part of the map load
-//! (docs/graphics/native-map-load.md).
+//! (docs/rewrites/native-render/world/native-map-load.md).
 //!
 //! Retail has every resource of a map resident before the game's first
 //! frame: activation (`GAME_ACTIVATE`, `0x0018f000`) reads the cache file
@@ -124,7 +124,7 @@ fn wait_for(
 ) -> Result<(), Vec<&'static str>> {
     // Read on the first poll that finds a set loading: a load with nothing
     // loading never reads the clock, which the web worker does not have
-    // (docs/runtime/wasm32-port.md).
+    // (docs/runtime/web-runtime/wasm32-port.md).
     let mut start = None;
     loop {
         let mut loading = Vec::new();
@@ -142,7 +142,7 @@ fn wait_for(
             return Err(loading);
         }
         // The page's one thread can't sleep, and its loaders run only when
-        // it runs them (docs/runtime/background-work.md): it runs them.
+        // it runs them (docs/runtime/background/background-work.md): it runs them.
         #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
         background::run_queued();
         #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]

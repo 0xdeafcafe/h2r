@@ -1,4 +1,4 @@
-//! The retail sink (docs/game/ui-builder.md "Editing in the editor"): a
+//! The retail sink (docs/extensions/game/ui-builder.md "Editing in the editor"): a
 //! retail screen is a `wgit` tag of the user's `mainmenu.map`, so moving
 //! one of its widgets writes a field of that tag through the map's tag
 //! document ([`App::tags`], [`tag_api::set_field`]): the Tags tool's

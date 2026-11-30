@@ -1,4 +1,4 @@
-//! The Firefight host runtime (docs/game/firefight.md, "The host runtime").
+//! The Firefight host runtime (docs/formats/firefight/firefight.md, "The host runtime").
 //!
 //! [`Host::start`] runs at map load: it refuses a map without the kit,
 //! admits the definition against the kit's classes, and picks a team for
@@ -13,7 +13,7 @@
 //! [`Game`] entry.
 //!
 //! [`Host::start_test`] starts a wave test in a Forge session
-//! (docs/game/forge-firefight.md, "Test waves"): the host of a match over
+//! (docs/extensions/forge/forge-firefight.md, "Test waves"): the host of a match over
 //! the same game, whose `apply` has a test arm. `Lives`, `TeamLives` and
 //! `Respawn` are not applied (the session's variant respawns players as it
 //! does), and `Finish` ends the test, not the game ([`Host::take_test_end`]).
@@ -75,7 +75,7 @@ pub struct AiGlobals {
     pub initialised: bool,
 }
 
-/// What the loaded map's kit provides (docs/game/firefight.md, "The kit").
+/// What the loaded map's kit provides (docs/formats/firefight/firefight.md, "The kit").
 #[derive(Clone, Debug, PartialEq)]
 pub struct Kit {
     /// The drop zones in kit order.
@@ -119,7 +119,7 @@ pub struct KillSeen {
 }
 
 /// The running game, as the host runtime reads and changes it. Each write is
-/// one engine entry; docs/game/firefight.md, "Guest boundary", lists the
+/// one engine entry; docs/formats/firefight/firefight.md, "Guest boundary", lists the
 /// entries and which are traced.
 pub trait Game: SquadEntry {
     /// The loaded map's kit, or none on a map without it.
@@ -264,7 +264,7 @@ impl std::fmt::Display for ApplyError {
 }
 
 /// One `Score` command as the host's director credited it, with the class
-/// of the actor a kill was for (docs/game/firefight.md, "Scoring and
+/// of the actor a kill was for (docs/formats/firefight/firefight.md, "Scoring and
 /// stats"). The host reports each to Live and the film.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Credit {
@@ -533,7 +533,7 @@ impl Host {
     }
 
     /// The mode blob the last applied `ModeState` entry carried: what a
-    /// replica or a film's playback draws (docs/game/firefight.md, "The
+    /// replica or a film's playback draws (docs/formats/firefight/firefight.md, "The
     /// HUD").
     pub fn mode_state(&self) -> Option<&[u8]> {
         self.mode.as_deref()
@@ -832,7 +832,7 @@ impl Host {
     }
 
     /// Switch AI on once its globals are initialised, only if it is off
-    /// (probe P2, docs/game/ai-networking.md).
+    /// (probe P2, docs/live/actor-net/ai-networking.md).
     fn check_ai(&mut self, game: &mut impl Game) -> anyhow::Result<()> {
         if self.ai_checked {
             return Ok(());
@@ -1053,7 +1053,7 @@ impl Host {
                 Ok(())
             }
             Command::Set { .. } => Ok(()),
-            // The bonus round is a director rule (docs/game/firefight.md,
+            // The bonus round is a director rule (docs/formats/firefight/firefight.md,
             // "The bonus round"): the host keeps whether it is on, and
             // [`Command::Respawn`] is refused while it is. Its enemies are
             // ordinary `PlaceSquad`s and its skulls ordinary `Skull`s.

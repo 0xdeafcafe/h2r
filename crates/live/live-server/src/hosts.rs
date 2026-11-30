@@ -303,7 +303,7 @@ impl Hosts {
     }
 }
 
-/// The `POST /v1/admin/hosts` body (docs/live/live-api.md): a custom
+/// The `POST /v1/admin/hosts` body (docs/live/live-server/api/live-api.md): a custom
 /// dedicated host an admin starts by hand, either launched on the
 /// configured provider (`launch`, the default) or reserved for a container
 /// the operator runs.

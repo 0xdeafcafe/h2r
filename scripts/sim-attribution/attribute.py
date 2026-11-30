@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Attribute every sample of an `H2_PROFILE` run to a code family.
 
-The method is in docs/perf/sim-attribution.md. Inputs are all local:
+The method is in docs/live/sim-bench/sim-attribution.md. Inputs are all local:
 
   --xbe        your own default.xbe (read only; a scratch ELF and its
                disassembly go under --work, never into the repository)

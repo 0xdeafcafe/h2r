@@ -5,7 +5,7 @@
 //! [`check`] returns a [`Checked`] script: the tree, a type per expression,
 //! the declared labels and the diagnostics. Lowering (`lower.rs`) reads a
 //! `Checked` script with no errors and makes no type decision. See
-//! `docs/game/rules-language-types.md`, "The front end", "Labels" and
+//! `docs/formats/rules/rules-language-types.md`, "The front end", "Labels" and
 //! "Stronger typing".
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -90,7 +90,7 @@ pub struct Checked<'s> {
 }
 
 /// A message's text as the IR stores it, and its holes ("Messages" in
-/// `docs/game/rules-language-types.md`).
+/// `docs/formats/rules/rules-language-types.md`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Template {
     /// The text with each hole as its type's word (`{player} scored`), and
@@ -351,7 +351,7 @@ struct Cx<'s> {
 }
 
 /// The message for a retired header line, naming the line to write
-/// instead (`docs/game/game-types-without-carriers.md`, "The header").
+/// instead (`docs/formats/rules/game-types-without-carriers.md`, "The header").
 fn retired_line(word: &str, arg: &str, s: &Script) -> String {
     // A retired `carrier` word as a type: `king` became `koth`.
     let as_type = |c: &str| game::Type::named(if c == "king" { "koth" } else { c }).filter(|t| t.is_retail());
@@ -380,7 +380,7 @@ fn retired_line(word: &str, arg: &str, s: &Script) -> String {
 }
 
 /// What a name of the world API's objects slice that is not built waits
-/// for, to say with the refusal (docs/game/rules-world-api.md, "Objects").
+/// for, to say with the refusal (docs/formats/rules/rules-world-api.md, "Objects").
 fn world_refusal(name: &str) -> Option<&'static str> {
     Some(match name {
         "move_along" => "it needs a `path` label, which the drop-ship slice builds; move_to takes one point",
@@ -782,7 +782,7 @@ impl<'s> Cx<'s> {
 
     /// The `settings` block: each name in [`settings::TABLE`], applying to
     /// the script's game, named once, with a value of the row's kind in its
-    /// range. See `docs/game/rules-variants.md`, "The settings block".
+    /// range. See `docs/formats/variants/rules-variants.md`, "The settings block".
     fn settings_block(&mut self) {
         let s = self.script;
         let Some(block) = &s.settings else { return };
@@ -3309,7 +3309,7 @@ impl<'s> Cx<'s> {
                 return ok.then_some(Some(t));
             }
             // A point or an offset: `vec(x, y, z)`, the length of one, and
-            // the distance between two (docs/game/rules-world-api.md,
+            // the distance between two (docs/formats/rules/rules-world-api.md,
             // "Objects"). Three fixed values, never stored.
             "vec" => {
                 if !arity(self, 3) {

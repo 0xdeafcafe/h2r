@@ -4,7 +4,7 @@ The pieces of Forge's block-out: a definition (`PieceDef`: a shape, a size in
 units, a param and materials), its canonical name, and the generators that turn
 it into a `Solid`, a closed shell of convex faces and the convex hulls
 Havok collides with. The design is
-[docs/game/forge-blockout.md](../../../docs/game/forge-blockout.md).
+[docs/extensions/forge/forge-blockout.md](../../../docs/extensions/forge/forge-blockout.md).
 
 ## Where it sits
 

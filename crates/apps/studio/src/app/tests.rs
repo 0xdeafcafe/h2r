@@ -1766,7 +1766,7 @@ fn items_app(t: &Temp) -> App {
 /// An item row's double-click (`Action::OpenAsset`, the way in the
 /// browser and Go to anything push) opens the editor of what the item
 /// builds, and the tab carries the item's id
-/// (docs/editor/studio-flow.md, "Everything is an asset").
+/// (docs/apps/studio/studio-flow.md, "Everything is an asset").
 #[test]
 fn an_items_double_click_opens_the_editor_of_what_it_builds() {
     let t = Temp::new("items-open");

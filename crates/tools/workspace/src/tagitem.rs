@@ -1,5 +1,5 @@
 //! The `tag` builder: a new tag from `<path>.<group>.yaml`
-//! (docs/editor/tag-workspace.md, "Authoring and importing").
+//! (docs/tools/workspace/tag-workspace.md, "Authoring and importing").
 //!
 //! The group is the file name's second extension, the tag's path the item's
 //! `tag`. The file starts the tag from a tag already in the map (`like`) or
@@ -36,7 +36,7 @@
 //! the first such tag in the map's order. No match stops the build.
 //!
 //! With `replaces = "<asset hash>"` the item overrides whole the asset its
-//! `tag` names (docs/engine/asset-store.md, "Mods and packages"): the asset
+//! `tag` names (docs/tools/workspace/asset-store.md, "Mods and packages"): the asset
 //! is in the map and hashes to it, else the item is a refusal
 //! ([`crate::Cx::replace_target`]). `like` may name that same asset, so an
 //! override is the asset with fields changed. The asset's hash as the item
@@ -300,7 +300,7 @@ pub fn apply(cx: &mut Cx<'_>, job: &Job<'_>) -> Result<(), Failure> {
 }
 
 /// A `tag` item made a loose tag over the layers below it, for the tag
-/// workspace's authored layer (docs/editor/tag-workspace.md, "Layers"):
+/// workspace's authored layer (docs/tools/workspace/tag-workspace.md, "Layers"):
 /// `like` reads the tag from `below`, `borrow` looks at `candidates` (the
 /// base map's tags of the group, in its order). A reference names a tag by
 /// key, so the closure finds it. `replaces` (an override of an asset whole,

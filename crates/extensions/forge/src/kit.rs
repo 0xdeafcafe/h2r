@@ -1,5 +1,5 @@
-//! The kit's rows in a session (docs/game/forge-design.md, "The kit";
-//! docs/game/forge-editing.md, "The object menu").
+//! The kit's rows in a session (docs/extensions/forge/forge-design.md, "The kit";
+//! docs/extensions/forge/forge-editing.md, "The object menu").
 //!
 //! A map materialised with the `forge_kit` recipe has spare rows after the
 //! active entries of the starting location, netgame flag and netgame

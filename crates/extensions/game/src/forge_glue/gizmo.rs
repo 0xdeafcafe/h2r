@@ -1,5 +1,5 @@
 //! The Objects tool's three axes at the held or aimed object
-//! (docs/game/forge-firefight-ui.md, "Markers in the world"): the ends of
+//! (docs/extensions/forge/forge-firefight-ui.md, "Markers in the world"): the ends of
 //! the three segments the HUD kit's `forge.gizmo.x`, `.y` and `.z` world
 //! marks draw, in world space, in the world's or the object's own basis as
 //! the Axes setting says. The window's world-line pass projects them with

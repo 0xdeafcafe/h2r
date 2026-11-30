@@ -1,5 +1,5 @@
 // Jousting: pairs in Warthogs charge each other.
-// docs/game/community-gametypes.md.
+// docs/formats/variants/community-gametypes.md.
 rules "Jousting" 1
 type party
 points "Kills"

@@ -1,4 +1,4 @@
-// The main menu's scene on screen (docs/runtime/web-scene.md, "In the
+// The main menu's scene on screen (docs/apps/play-web/web-scene.md, "In the
 // page"): a full-screen canvas the scene worker draws into, the load's
 // status over it, and Esc or Back to return. Self-contained: it starts the
 // worker when it mounts and ends it when it goes; its styles are its own

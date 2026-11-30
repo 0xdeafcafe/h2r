@@ -1,6 +1,6 @@
 //! `h2 build`, `h2 run` and `h2 serve`: the boot tracer (crates/apps/boot,
-//! docs/runtime/BOOT.md); `serve` is `run` with the agent API on and no
-//! building (docs/runtime/agent-api.md).
+//! docs/runtime/boot.md); `serve` is `run` with the agent API on and no
+//! building (docs/extensions/agent/agent-api.md).
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -35,7 +35,7 @@ const USAGE: &str = "usage:
   select clang's native owners. Use a separate --out directory.
 --tier (or H2_TIER): `build` builds clang's optimised module by default, or
   with `fast` the Cranelift fast tier in --out/fast/ in seconds
-  (docs/lifter/cranelift-tier.md). `run` defaults to `auto`: clang's module,
+  (docs/recompiler/clif/cranelift-tier.md). `run` defaults to `auto`: clang's module,
   built in the foreground when it is not current (after a background build
   of it already running, if one is). `bridge` runs the fast tier (built
   first if need be) with clang's build started in the background at low
@@ -43,20 +43,20 @@ const USAGE: &str = "usage:
   runs the fast tier only; `clang` is `auto` by name. `build --background`
   is that background build: low priority, and gone at once when another
   holds --out.
---data defaults to `data` in the app data directory (docs/runtime/storage.md), or $H2_DATA (host root of the hard-disk partitions).
+--data defaults to `data` in the app data directory (docs/runtime/vfs/storage.md), or $H2_DATA (host root of the hard-disk partitions).
 --fresh-data empties it first: the cache partitions, profiles and saves a
   run leaves behind change what the next run does, so runs compared frame
   for frame need it (and must not share a data directory while running).
   It refuses to when the disc, image or --out lies inside what it would empty.
 `run` installs a mappack.iso found next to the disc into --data (once; a warning
-never stops the run). --no-mappack or H2_MAPPACK=0 skips it (docs/game/map-pack.md).
+never stops the run). --no-mappack or H2_MAPPACK=0 skips it (docs/formats/content/map-pack.md).
 `run` and `serve` convert a halo1.iso found next to the disc into --data when
 it is new or the converter changed (a warning never stops the run);
---no-halo1 or H2_HALO1=0 skips it (docs/halo1/campaign.md).
+--no-halo1 or H2_HALO1=0 skips it (docs/tools/h1/campaign/campaign.md).
 The intro, attract and credits movies are skipped: `run` and `serve` are
 headless, and a level boot (H2_LEVEL) has no intro. --movies DIR plays those
 `h2 movies` installed there for this disc. The run logs which
-(`movies: playback (...)` or `movies: skip (...)`; docs/audio/bink-hle.md).
+(`movies: playback (...)` or `movies: skip (...)`; docs/platform/bink-hle/bink-hle.md).
 `run` builds first when the dylib is missing or was built from another
 image or generator (its .stamp). `build --check` builds nothing: it exits 0
 when --out's dylib is current for this h2 and the image, 3 otherwise.
@@ -68,7 +68,7 @@ when --out's dylib is current for this h2 and the image, 3 otherwise.
   `--settings` with the --data directory uses the same file `h2 play` does.
 `serve` runs headless with the agent API listening on --socket (default
 $H2_AGENT, else the cache directory's h2recomp/agent.sock) until the game
-exits, for `h2 agent` and other clients (docs/runtime/agent-api.md). It never
+exits, for `h2 agent` and other clients (docs/extensions/agent/agent-api.md). It never
 builds: when --out's dylib isn't current it stops and says so. Use the same
 H2_OPT the image was built with.
 --system-link enables the XNet sockets for a headless LAN game. Choose System
@@ -262,7 +262,7 @@ pub fn run(cmd: &str, args: Vec<String>) -> Result<()> {
             boot::build_for(&xbe, &out, jobs, arch)?;
         }
         // The store is extracted on compile, once the image is built
-        // (docs/engine/asset-store.md, "Extraction on compile"). A host
+        // (docs/tools/workspace/asset-store.md, "Extraction on compile"). A host
         // slim build has no data root of its own to fill.
         if !slim {
             crate::store_prepare::on_build(&disc, &data)?;
@@ -309,7 +309,7 @@ pub fn run(cmd: &str, args: Vec<String>) -> Result<()> {
         }
     }
     // The packages' convert items: the Map Pack and Halo 1 discs beside
-    // the game disc (docs/editor/studio-redesign.md, "Conversions").
+    // the game disc (docs/apps/studio/studio-redesign.md, "Conversions").
     #[cfg(feature = "desktop")]
     crate::package_prepare::before_boot(&disc, &data, no_halo1, no_mappack);
     // The built-in Firefight kits build on a worker while the game boots.
@@ -346,7 +346,7 @@ pub fn run(cmd: &str, args: Vec<String>) -> Result<()> {
     );
     // The kernel's storage may outlive the run (or never drop): store its
     // pending write metadata now. Signals and other abnormal exits fall
-    // under the bounded loss in docs/runtime/storage.md "Write metadata".
+    // under the bounded loss in docs/runtime/vfs/storage.md "Write metadata".
     vfs::flush_pending_metadata();
     let r = r?;
     for l in &r.kernel_log {

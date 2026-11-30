@@ -1,5 +1,5 @@
 //! What a ring entry keeps of the Forge monitor looks and poses
-//! (docs/game/theater-design.md, "The session ring"): the playback read so
+//! (docs/live/theater-state/theater-design.md, "The session ring"): the playback read so
 //! far and the tick it stands at, taken with the entry and put back when
 //! the entry is loaded, so the monitors shown after a ring jump are the
 //! ones the film showed at the entry's tick. The camera's hidden seat is

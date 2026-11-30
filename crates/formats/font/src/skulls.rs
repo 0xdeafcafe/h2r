@@ -1,4 +1,4 @@
-//! The Firefight HUD's skull pictures (docs/game/firefight.md, "The HUD"):
+//! The Firefight HUD's skull pictures (docs/formats/firefight/firefight.md, "The HUD"):
 //! seven slots, two pictures each, off and on, at spare private-use code
 //! points, so a gauge of the HUD kit (`hud_kit_core::model::Glyphs`) draws
 //! one in the HUD's own text colour as it draws a letter. Each is the

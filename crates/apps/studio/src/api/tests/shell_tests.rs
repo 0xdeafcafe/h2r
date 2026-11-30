@@ -1,6 +1,6 @@
 //! `shell.*` over the invented map: the document tabs as the agent API
 //! opens, focuses and closes them, and the same state from the window's
-//! commands (docs/editor/studio-redesign.md, "The shell").
+//! commands (docs/apps/studio/studio-redesign.md, "The shell").
 
 use super::*;
 use crate::app::Doc;
@@ -219,7 +219,7 @@ source = "scripts/hill.variant.rules"
 /// `shell.open {asset}` for a package item runs the way in the window's
 /// double-click runs ([`Action::OpenAsset`]), so both leave the same
 /// tabs, with the item's id as the tab's id
-/// (docs/editor/studio-flow.md, "One way in").
+/// (docs/apps/studio/studio-flow.md, "One way in").
 #[test]
 fn shell_open_of_an_item_leaves_the_windows_tabs() {
     let (ta, tb) = (

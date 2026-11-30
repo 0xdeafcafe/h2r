@@ -19,4 +19,4 @@ Superbounce and forced-crouch spots found in a map's collision geometry. The sca
 
 ## Docs
 
-- [game/superbounce.md](../../../docs/game/superbounce.md)
+- [game/superbounce.md](../../../docs/live/superbounce/superbounce.md)

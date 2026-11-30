@@ -1,5 +1,5 @@
 # skin: list skin, the widgets drawn for one list item or table cell, relative to its origin (0x002bacbc).
-# Evidence: crates/formats/tags/src/ui.rs (Skin, widget codecs), docs/formats/ui.md (E engine read, V disc-checked).
+# Evidence: crates/formats/tags/src/ui.rs (Skin, widget codecs), docs/formats/tags/ui.md (E engine read, V disc-checked).
 group skin 0x3c align 4
   0x0 flags32 list_options doc="Options shared by items that use this skin."
   0x4 tagref bitmap groups=bitm -- V; ui.rs:1060; ui.md skin table
@@ -14,7 +14,7 @@ group skin 0x3c align 4
       0x8 f32[3] offset -- E 0x0022e3cd: x, y, z added to the widget position, interpolated linearly; ui.rs:499
   0x1c block text_blocks 0x2c align 4 -- E 0x002bacbc; V; ui.rs:1063
     0x0 flags32 flags bits=justification_0|justification_1|font_option|force_font_1|large_widget -- E 0x0022f9bf, 0x00253765: bits 0/1 justification as buttons, bit 2 font option, bit 3 forces font 1 and applies wigl +0x4c, bit 4 larger widget allocation; ui.rs:651
-    0x4 u16 animation -- E 1-based index into wigl animations (+0x120), 0 none (0x0022e65e); docs/formats/ui.md; ui.rs:670
+    0x4 u16 animation -- E 1-based index into wigl animations (+0x120), 0 none (0x0022e65e); docs/formats/tags/ui.md; ui.rs:670
     0x6 i16 intro_delay_ms doc="Time in milliseconds before this widget starts its entry animation."
     0x8 unknown 0x2
     0xa i16 font -- E font index; ui.rs:673
@@ -26,7 +26,7 @@ group skin 0x3c align 4
     0x2a unknown 0x2
   0x24 block bitmaps 0x38 align 4 -- E; V; ui.rs:1064
     0x0 flags32 flags bits=_|_|meter -- E 0x002b0a68: bit 2 makes a meter bounded by extent, width scaled by a runtime 0..1 value; ui.rs:687,710
-    0x4 u16 animation -- E 1-based index into wigl animations (+0x120), 0 none (0x0022e65e); docs/formats/ui.md; ui.rs:738
+    0x4 u16 animation -- E 1-based index into wigl animations (+0x120), 0 none (0x0022e65e); docs/formats/tags/ui.md; ui.rs:738
     0x6 i16 intro_delay_ms doc="Time in milliseconds before this widget starts its entry animation."
     0x8 i16 draw_mode -- E 0x002b0565: value 1 selects the second draw mode (clamps texture scale to 1); other values not distinguished; ui.rs:692
     0xa i16 image -- E 0x002b01eb, 0x002b0b19: bitmap image used for the size, ignored if out of range; ui.rs:695

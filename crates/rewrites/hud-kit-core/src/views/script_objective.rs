@@ -1,4 +1,4 @@
-//! The scripted objective HUD (docs/game/hud-kit.md, "The scripted
+//! The scripted objective HUD (docs/tools/hud-kit/hud-kit.md, "The scripted
 //! objective HUD"): what a script's `objective`, `objective_mark`,
 //! `meter` and `countdown` (capability `hud.objective`) show of the
 //! viewer's team.

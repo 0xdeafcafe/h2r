@@ -1,4 +1,4 @@
-//! The `fits` table (docs/editor/content-stage.md, "The agent flow", the
+//! The `fits` table (docs/apps/studio/content-stage.md, "The agent flow", the
 //! `fits` check; "Rules and limits"): whether the tag memory a content's
 //! build takes would fit each multiplayer map on the user's disc.
 //!

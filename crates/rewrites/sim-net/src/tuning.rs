@@ -6,7 +6,7 @@
 use crate::retail_block::RETAIL_BLOCK;
 
 /// The entity types in retail's registry (`0x82240`;
-/// docs/game/ai-networking.md, "What retail's replication carries").
+/// docs/live/actor-net/ai-networking.md, "What retail's replication carries").
 pub const ENTITY_TYPES: usize = 17;
 /// The unit entity type: the viewer's own unit takes its own priority.
 pub const TYPE_UNIT: u16 = 9;

@@ -1,5 +1,5 @@
 //! `game.status` and `game.snapshot` over an invented picture ring
-//! (docs/editor/agent-api.md, "Game picture").
+//! (docs/apps/studio/agent-api/agent-api.md, "Game picture").
 #![cfg(unix)]
 
 use std::time::Instant;

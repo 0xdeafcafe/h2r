@@ -39,7 +39,7 @@ impl Timestamp {
             Self::from_system(SystemTime::now()).fatx()
         }
         // `SystemTime::now` panics in the browser: the web runtime sets
-        // the page's wall clock before each step (docs/runtime/web-runtime.md).
+        // the page's wall clock before each step (docs/runtime/web-runtime/web-runtime.md).
         #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
         {
             Self(WEB_NOW.load(std::sync::atomic::Ordering::Relaxed)).fatx()
@@ -100,12 +100,12 @@ pub enum FileSource {
     Host(HostFile),
     Memory(std::sync::Arc<[u8]>),
     /// A host region with an overlay over it: a map a rewrite streamed
-    /// (`docs/runtime/storage.md`, "Filesystem implementations"), whose
+    /// (`docs/runtime/vfs/storage.md`, "Filesystem implementations"), whose
     /// unchanged bytes stay in the base.
     Spliced(SplicedFile),
     /// A region of a file read through a shared reader, not opened by a
     /// host path: a file on the browser's disc, which the page reads
-    /// (`docs/runtime/web-runtime.md`, "Host services").
+    /// (`docs/runtime/web-runtime/web-runtime.md`, "Host services").
     Stream(crate::StreamFile),
 }
 

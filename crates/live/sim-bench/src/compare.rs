@@ -1,4 +1,4 @@
-//! A/B comparison of a batch's reports (docs/runtime/sim.md §7).
+//! A/B comparison of a batch's reports (docs/live/sim-bench/sim.md §7).
 //!
 //! Each run gives one sample per arm: the mean over that arm's bots in the
 //! run (per bot, so 2 v 2 and 1 v 1 compare). Per arm: the mean and the
@@ -16,10 +16,10 @@ use crate::metrics::{Report, Winner};
 /// when the reports have them: the time to kill (seconds), the aim motion
 /// (the mean error in radians, the flick overshoot ratio, the settle time
 /// in seconds, the stick travel a tick and its reversals a second;
-/// docs/runtime/sim.md §6), and the superbounce practice's (a bot's tries,
+/// docs/live/sim-bench/sim.md §6), and the superbounce practice's (a bot's tries,
 /// its bounce rate, primes, chain bounces, mean and best launch height in
 /// world units, Bounced deaths, and seconds to its first bounce;
-/// docs/runtime/sim.md, "Bounce practice").
+/// docs/live/sim-bench/sim.md, "Bounce practice").
 pub const METRICS: [&str; 23] = [
     "kills",
     "deaths",
@@ -295,7 +295,7 @@ pub struct Comparison {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub by_skill: BTreeMap<String, SkillComparison>,
     /// The superbounce practice pooled over the runs, per arm, when the
-    /// reports have it (docs/runtime/sim.md, "Bounce practice").
+    /// reports have it (docs/live/sim-bench/sim.md, "Bounce practice").
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub bounce: BTreeMap<String, BounceArm>,
 }

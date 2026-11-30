@@ -1,5 +1,5 @@
 //! `h2 agent edit ...` and `h2 agent render ...`: short forms of the hot
-//! iteration methods (`agent_proto::hot`, docs/graphics/hot-iteration.md).
+//! iteration methods (`agent_proto::hot`, docs/platform/hot-render/hot-iteration.md).
 
 use agent_proto::hot::method;
 use anyhow::{Result, bail};

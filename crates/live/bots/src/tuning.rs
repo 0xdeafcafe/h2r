@@ -1,5 +1,5 @@
 //! A bot's input, aim, awareness and personality tuning. Each field is
-//! optional over the built-in values for its skill (docs/runtime/sim.md,
+//! optional over the built-in values for its skill (docs/live/sim-bench/sim.md,
 //! "Bot parameters from a file").
 //!
 //! The aim table and awareness are read deep in the mind, through
@@ -49,7 +49,7 @@ impl Default for PhantomLatency {
 }
 
 /// Which model turns the hand's view of a tracked target into the right
-/// stick (docs/game/bots.md §3.4.1). Everything around it is shared.
+/// stick (docs/live/bots/bots.md §3.4.1). Everything around it is shared.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum AimModel {
     /// The hand-written tracking in `mind::look`.
@@ -116,12 +116,12 @@ impl Default for WorkRates {
     }
 }
 
-/// The numbers the bounce route plays by (docs/game/bots.md, "Tuning the
+/// The numbers the bounce route plays by (docs/live/bots/bots.md, "Tuning the
 /// bounce"): the approach, the prime's timing, the jump, the drop and the
 /// steering in the air. [`Default`] is the built-in route, each field the
 /// constant it replaces, so a brain with no bounce tuning plays exactly as
 /// before (`bounce_defaults_are_the_constants`). The sim's bot parameters
-/// set it (`[bounce]` in a tuning file, docs/runtime/sim.md), so `h2 sim
+/// set it (`[bounce]` in a tuning file, docs/live/sim-bench/sim.md), so `h2 sim
 /// sweep` can search it without a rebuild.
 ///
 /// **The built-in route is this `Default`.** A tuning the sims show is

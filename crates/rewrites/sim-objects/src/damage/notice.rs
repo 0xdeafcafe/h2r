@@ -1,5 +1,5 @@
 //! `db210`, a damage record's notice of the passengers of a unit, as a typed
-//! kernel (docs/engine/lifted-to-rust-map.md, "Damage instance callees"). Read at
+//! kernel (docs/rewrites/sim-bridge/lifted-to-rust-map.md, "Damage instance callees"). Read at
 //! its address with `h2 disasm`: two stack words (`ret 8`), the record
 //! (`0x88` bytes) and the object; `eax` is not defined.
 //!

@@ -76,7 +76,7 @@ fn is_open(app: &App, t: ToolKind) -> bool {
 
 fn can(app: &App, t: ToolKind) -> (bool, bool) {
     match t {
-        // A target in edit mode takes the map's undo (docs/editor/modeling.md).
+        // A target in edit mode takes the map's undo (docs/tools/mesh-edit/modeling.md).
         ToolKind::Scenario if app.modeling.session.active.is_some() => {
             let g = &app.modeling.session;
             (g.can_undo(), g.can_redo())
@@ -337,7 +337,7 @@ fn open(app: &mut App, p: &P) -> Reply {
     let (doc, log) = match what {
         // The project built and written, its output opened, and the map's
         // edits sent to the project's own edit file
-        // (docs/editor/tag-workspace.md, "Interfaces").
+        // (docs/tools/workspace/tag-workspace.md, "Interfaces").
         "project" => {
             if app.tool_dirty(ToolKind::Scenario) && !discard {
                 return Err(err(
@@ -488,7 +488,7 @@ pub fn game_type(t: &str) -> Result<GameType, RpcError> {
         })
 }
 
-/// The Scripts tool writes nothing (docs/editor/rich-editors.md, slice H3).
+/// The Scripts tool writes nothing (docs/apps/studio/rich-editors.md, slice H3).
 const SCRIPTS_READ_ONLY: &str = "the Scripts tool is read only: it saves nothing";
 
 /// Tag edits save and diff with the map: the session writes them.

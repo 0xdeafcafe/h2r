@@ -1,5 +1,5 @@
-//! `set_body` on the host (docs/game/rules-engine.md, "The engine API";
-//! the evidence is docs/game/notes/2026-11-24-siege-spawns-and-bodies.md).
+//! `set_body` on the host (docs/formats/rules/rules-engine.md, "The engine API";
+//! the evidence is docs/formats/rules/notes/2026-11-24-siege-spawns-and-bodies.md).
 //!
 //! The VM keeps each team's body in its state (`rules::vm::RulesExt::bodies`).
 //! A multiplayer player's body is the map's player representation that the
@@ -23,7 +23,7 @@ use guest_layout::{GuestMemory, MemFault};
 use crate::firefight::guest as ff;
 
 /// The active configuration's model byte in a player datum (configuration
-/// `+0x44`, model `+0x44` within it; docs/game/bots.md, "A phantom's
+/// `+0x44`, model `+0x44` within it; docs/live/bots/bots.md, "A phantom's
 /// player configuration"), as the representation pick reads it
 /// (`0x14f05b`).
 pub const PLAYER_MODEL: u32 = 0x88;

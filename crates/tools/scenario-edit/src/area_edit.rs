@@ -1,4 +1,4 @@
-//! Editing an area with handles (docs/game/gametype-markers.md,
+//! Editing an area with handles (docs/formats/game-markers/gametype-markers.md,
 //! "Studio"): where the handles of a marker's area are, and the area a
 //! drag of one makes. Pure: the viewport finds the handle under the
 //! cursor and the point it was dragged to, and the session stores what

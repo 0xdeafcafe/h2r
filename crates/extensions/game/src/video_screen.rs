@@ -4,7 +4,7 @@
 //! Rate, Field of View, HUD Position and LOD Distance) and Graphics (the
 //! rows of `content/ui/settings/graphics.yaml`, `crate::graphics_options`).
 //! Each row of the four screens of ours says what it does under the list
-//! while it has the focus. See docs/game/settings-menu.md "Video screen" for the trace.
+//! while it has the focus. See docs/formats/settings/settings-menu.md "Video screen" for the trace.
 //!
 //! **The rows.** The Settings list (screen id 19, list handler `0x2b1cca` at
 //! `screen + 0x614`, vtable `0x45b060`) builds its datum array named
@@ -20,7 +20,7 @@
 //! retail row only, so the pane hook keeps the shown pane for rows 2 and
 //! up (as the Skulls row does).
 //!
-//! **The screen** is our own list class (`crate::list_class`, docs/formats/ui.md
+//! **The screen** is our own list class (`crate::list_class`, docs/formats/tags/ui.md
 //! "Screen and list classes"): the row calls `0x149f1e(player mask,
 //! loader)` with the class's loader, an entry of ours. It builds the screen
 //! with the Controls constructor (so the Controls tag's layout), then points
@@ -158,7 +158,7 @@ pub const GRAPHICS_NAME: &str = "Graphics";
 pub const GRAPHICS_SCREEN: &str = "video.graphics";
 pub const GRAPHICS_LIST: List = List::Screen(GRAPHICS_SCREEN);
 /// That file's `goof` page id, the page the map carries
-/// (docs/game/adding-ui.md, "Open a settings page from a row").
+/// (docs/extensions/game/adding-ui.md, "Open a settings page from a row").
 pub const GRAPHICS_PAGE: u32 = 4608;
 pub const VOICE_NAME: &str = "Voice";
 /// What the Settings list's pane says for each (the pane keeps the title
@@ -201,7 +201,7 @@ pub static DISPLAY_HELP: [(&str, &str); 5] = [
 ];
 
 /// What each Graphics row says under the list, by its setting's key: what
-/// the values the page offers do and cost (docs/graphics/graphics-options.md,
+/// the values the page offers do and cost (docs/rewrites/native-render/post/graphics-options.md,
 /// "The rows"; the costs are that page's estimates).
 pub static GRAPHICS_HELP: [(&str, &str); 7] = [
     (
@@ -402,7 +402,7 @@ pub fn model_with_native_target(
                 .bool_ids(speaker_row::LIGHTBAR_TEAM_ID, speaker_row::OFF_ID),
         );
     }
-    // The Steam Controller's rows (docs/input/steam-controller.md) sit with
+    // The Steam Controller's rows (docs/platform/input/steam-controller.md) sit with
     // the controller and speaker options.
     if on.steam_rows {
         controls = controls
@@ -410,7 +410,7 @@ pub fn model_with_native_target(
             .row(Row::setting(STEAM_SENSITIVITY.key))
             .row(Row::setting(STEAM_LEFT_PAD.key));
     }
-    // The iOS touch controls' rows (docs/runtime/ios.md).
+    // The iOS touch controls' rows (docs/apps/h2host/ios.md).
     if on.touch_rows {
         controls = controls
             .row(Row::setting(TOUCH_LOOK.key))
@@ -422,7 +422,7 @@ pub fn model_with_native_target(
             )
             .row(Row::setting(AIM_ASSIST.key));
     }
-    // The superbounce fall assist, opt in (docs/game/superbounce.md, "Hold
+    // The superbounce fall assist, opt in (docs/live/superbounce/superbounce.md, "Hold
     // X: the fall assist"): a press turns it on or off.
     if on.fall_assist_row {
         controls = controls.row(

@@ -1,5 +1,5 @@
 //! The system keyboard on iOS (and tvOS) typing into the game's virtual
-//! keyboard (docs/input/host-keyboard.md, docs/runtime/ios.md).
+//! keyboard (docs/platform/input/host-keyboard.md, docs/apps/h2host/ios.md).
 //!
 //! The game side is the Mac's: a guest-thread hook notices when the
 //! virtual keyboard screen has an editable, focused field

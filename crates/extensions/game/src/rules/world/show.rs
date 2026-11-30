@@ -1,4 +1,4 @@
-//! The show channel's messages and state (docs/game/rules-world-api.md,
+//! The show channel's messages and state (docs/formats/rules/rules-world-api.md,
 //! "The show channel"): a script's `message(to, text)` on the host, the
 //! cues a distributed client receives, and the script's show state that
 //! rides the channel's `Show` record.
@@ -242,7 +242,7 @@ fn script_ir(m: &dyn GuestMemory) -> Option<Arc<Ir>> {
 
 /// The `Show` records a client received this tick, newest last: the
 /// newest one that passes every check is the state held
-/// (docs/game/rules-world-limits.md, "The show channel on a client"), an
+/// (docs/formats/rules/rules-world-limits.md, "The show channel on a client"), an
 /// empty record retracts it, and the HUDs the script feeds are drawn
 /// from what is held. A record that fails a check is dropped whole and
 /// logged.
@@ -543,7 +543,7 @@ fn script_context(m: &dyn GuestMemory) -> Option<(Type, Vec<String>, Vec<::rules
 /// The cues a client received this tick: each decoded against the running
 /// script's blob, checked, and shown to the local users in its audience.
 /// A cue that fails any check is dropped whole and logged
-/// (docs/game/rules-world-limits.md, "The show channel on a client").
+/// (docs/formats/rules/rules-world-limits.md, "The show channel on a client").
 pub async fn present(cx: &Cx, cues: &[ReceivedCue]) {
     for cue in cues {
         if let Err(why) = present_one(cx, cue).await {
@@ -796,7 +796,7 @@ mod tests {
 
     /// A record is used only when the state it holds answers the blob: a
     /// widget or waypoint past the declarations, or a text outside the
-    /// string table, is dropped whole (docs/game/rules-world-limits.md,
+    /// string table, is dropped whole (docs/formats/rules/rules-world-limits.md,
     /// "The show channel on a client").
     #[test]
     fn a_show_state_is_checked_against_the_blob_it_names() {

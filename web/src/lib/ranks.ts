@@ -1,4 +1,4 @@
-// Per-playlist ranks (docs/live/live-matchmaking.md §8): a player's level
+// Per-playlist ranks (docs/live/live-hle/live-matchmaking.md §8): a player's level
 // 1..50 and experience in each ranked playlist, as the server works them
 // out after every ranked game. Parsers for the rank reads, the playlist
 // menu (which playlists the served hopper file holds, in three groups),
@@ -121,7 +121,7 @@ export function winRate(s: Standing): string {
   return s.games ? `${Math.round((100 * s.wins) / s.games)}%` : "–";
 }
 
-// ---- The playlist menu (docs/live/live-matchmaking.md §6): which
+// ---- The playlist menu (docs/live/live-hle/live-matchmaking.md §6): which
 // playlists the served hopper file holds, in the side menu's three
 // groups. ----
 

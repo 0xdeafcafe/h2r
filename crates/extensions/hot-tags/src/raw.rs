@@ -1,13 +1,13 @@
 //! Live writes to raw data: section vertices and indices, bitmap pixels
 //! and the metadata region of a structure BSP that is not loaded
-//! (docs/editor/realtime-edits.md, "Four write primitives" and "Inactive
+//! (docs/apps/studio/realtime-edits.md, "Four write primitives" and "Inactive
 //! BSPs").
 //!
 //! A raw write names its **owner**, the record whose raw pointer locates
 //! the bytes in a map file: a section (`sbsp` cluster or instanced
 //! definition, `mode` section), one LOD chain of a bitmap image, or one
 //! sample chunk of a `snd!` permutation (its record in the map's `ugh!`
-//! gestalt; docs/formats/sound.md), or one of the scenario's structure BSP
+//! gestalt; docs/formats/tags/sound.md), or one of the scenario's structure BSP
 //! descriptors, whose file offset and size
 //! locate that BSP's region. The
 //! editor resolves the pointer from the guest's own tag bytes, then at one
@@ -105,7 +105,7 @@ impl SectionKind {
     }
     /// The owning tag's group, its section block's offset and stride, and
     /// the geometry block info's offset in an element
-    /// (docs/formats/structure-bsp.md; `tags::model`).
+    /// (docs/formats/tags/structure-bsp.md; `tags::model`).
     fn layout(self) -> (&'static [u8; 4], u32, u32, u32) {
         match self {
             SectionKind::Cluster => (b"sbsp", 0x9c, 0xb0, 0x28),
@@ -124,7 +124,7 @@ const IMAGE_LOD_SIZES: u32 = 0x34;
 
 /// The sound gestalt's (`ugh!`) blocks: pitch ranges `[4]`,
 /// permutations `[5]` and chunks `[8]`, each an 8-byte `{count, address}`
-/// in the header, and their strides (docs/formats/sound.md, "Tables").
+/// in the header, and their strides (docs/formats/tags/sound.md, "Tables").
 const GESTALT_RANGES: (u32, u32) = (4 * 8, 12);
 const GESTALT_PERMUTATIONS: (u32, u32) = (5 * 8, 16);
 const GESTALT_CHUNKS: (u32, u32) = (8 * 8, 12);
@@ -141,7 +141,7 @@ const PERMUTATION_FIRST_CHUNK: u32 = 12;
 const CHUNK_SIZE: u32 = 4;
 const CHUNK_RUNTIME: u32 = 8;
 
-/// Geometry block info fields (docs/formats/structure-bsp.md, "Geometry
+/// Geometry block info fields (docs/formats/tags/structure-bsp.md, "Geometry
 /// block info").
 const INFO_RUNTIME_OFFSET: u32 = 0x1c;
 const INFO_LOADED: u32 = 0x1e;
@@ -151,7 +151,7 @@ const INFO_HANDLE: u32 = 0x20;
 const BLOCK_HEADER: u32 = 8;
 
 /// The scenario's structure BSP block and its descriptors: file offset at
-/// `+0`, size at `+4`, virtual base at `+8` (docs/formats/map-format.md,
+/// `+0`, size at `+4`, virtual base at `+8` (docs/formats/map/map-format.md,
 /// "BSP and lightmap metadata").
 const SCENARIO_BSPS: u32 = 0x210;
 const BSP_STRIDE: u32 = 0x44;
@@ -877,7 +877,7 @@ pub(crate) struct Planned {
 /// Marks a section not loaded: the loaded flag, the runtime section block
 /// and the cache handle, so the guest's next resource lookup misses and
 /// pages the block in again from the file view
-/// (docs/editor/realtime-edits.md, "Geometry"; **S**: the cache's own
+/// (docs/apps/studio/realtime-edits.md, "Geometry"; **S**: the cache's own
 /// entry for the old buffer is left to its eviction).
 fn evict_section(g: &mut Guest, info: u32) -> Result<()> {
     let rel = g.u16(info + INFO_RUNTIME_OFFSET).map_err(fault)? as i16;
@@ -891,7 +891,7 @@ fn evict_section(g: &mut Guest, info: u32) -> Result<()> {
 /// Marks a sound chunk not loaded: its runtime word, the sound cache's
 /// handle, back to the file's `0xffffffff`, so the guest's next play of
 /// the permutation misses and reads the chunk from the file view
-/// (docs/editor/realtime-edits.md, "Sound samples"; **S**: the handle
+/// (docs/apps/studio/realtime-edits.md, "Sound samples"; **S**: the handle
 /// and the cache's own entry for the old samples, left to its eviction).
 /// A voice already playing keeps its buffer.
 fn evict_sound(g: &mut Guest, handle: u32) -> Result<()> {

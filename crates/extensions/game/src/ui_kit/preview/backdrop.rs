@@ -1,5 +1,5 @@
 //! The blur the game draws under a dialog: the raster is
-//! `ui_raster::backdrop` (docs/game/ui-builder.md "A dialog is an overlay
+//! `ui_raster::backdrop` (docs/extensions/game/ui-builder.md "A dialog is an overlay
 //! on its opener"); this module keeps the test that needs the screens.
 
 pub use ui_raster::backdrop::*;

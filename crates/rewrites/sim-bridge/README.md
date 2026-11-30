@@ -20,7 +20,7 @@ The guest side of the native simulation: adapters from hook entries to the sim c
 
 ## Docs
 
-- [engine/sim-rewrite.md](../../../docs/engine/sim-rewrite.md)
-- [engine/sim-rewrite-objects.md](../../../docs/engine/sim-rewrite-objects.md)
-- [engine/sim-rewrite-collision.md](../../../docs/engine/sim-rewrite-collision.md)
-- [engine/object-update.md](../../../docs/engine/object-update.md)
+- [engine/sim-rewrite.md](../../../docs/rewrites/sim-rewrite.md)
+- [engine/sim-rewrite-objects.md](../../../docs/rewrites/sim-objects/sim-rewrite-objects.md)
+- [engine/sim-rewrite-collision.md](../../../docs/rewrites/sim-collision/sim-rewrite-collision.md)
+- [engine/object-update.md](../../../docs/rewrites/sim-objects/object-update.md)

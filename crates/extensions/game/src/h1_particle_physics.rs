@@ -35,7 +35,7 @@ impl Feature for H1ParticlePhysics {
             "h1-particle-physics",
             "Halo 1 physics for attached particle systems",
         )
-        .doc("docs/halo1/objects.md")
+        .doc("docs/tools/h1/objects/objects.md")
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {

@@ -1,5 +1,5 @@
-// The game type script workbench (docs/game/rules-engine.md "Workbench",
-// docs/live/live-api.md "Rules scripts"): answers read defensively, the
+// The game type script workbench (docs/formats/rules/rules-engine.md "Workbench",
+// docs/live/live-server/api/live-api.md "Rules scripts"): answers read defensively, the
 // scenario built into the run request, the trace as lines, errors mapped
 // onto the text, the editor's tab key, drafts, the calls with their token
 // scope, times as typed, the scenario's quick edits, the results as a

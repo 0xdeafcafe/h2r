@@ -1,4 +1,4 @@
-//! A text widget's lines as the game lays them out (docs/formats/ui.md
+//! A text widget's lines as the game lays them out (docs/formats/tags/ui.md
 //! "Text layout"): where a line breaks in its rectangle and which lines
 //! are drawn. From the line measure `0x13ef40`, its break test `0x13fd20`
 //! and the draw loop `0x13f0e0`; a UI text widget asks for wrapping

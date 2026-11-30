@@ -1,6 +1,6 @@
 //! The object update for the simulation rewrite, phase 3
-//! (docs/engine/sim-rewrite-objects.md; the guest contract is
-//! docs/engine/object-update.md).
+//! (docs/rewrites/sim-objects/sim-rewrite-objects.md; the guest contract is
+//! docs/rewrites/sim-objects/object-update.md).
 //!
 //! The object table is a Rust pool ([`table::ObjectTable`], held by the
 //! `World`); guest memory is a scatter of it for the guest readers that

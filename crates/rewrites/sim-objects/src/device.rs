@@ -1,5 +1,5 @@
 //! The device update `106790` (the `devi` descriptor's slot `+40`, which
-//! machines, controls and light fixtures inherit; docs/engine/object-update.md,
+//! machines, controls and light fixtures inherit; docs/rewrites/sim-objects/object-update.md,
 //! "Slice 11: small types") as a typed system over [`DeviceHost`].
 //!
 //! `(object: stack 0) -> al`; `ret 4`. A device holds a power and a

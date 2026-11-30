@@ -13,7 +13,7 @@ stage cannot draw keeps its guest draw in its place, counted
 ## What is kept
 
 Each counter is in `render.scene` (**Code**; causes in
-[native-world-walk.md](native-world-walk.md), "What the scene cannot draw
+[native-world-walk.md](../rewrites/native-render/world/native-world-walk.md), "What the scene cannot draw
 keeps its guest draw").
 
 | Stage | Counter | Kept |
@@ -60,7 +60,7 @@ leaving the sky and every object undrawn.
 
 | Wait | Until | Otherwise |
 |---|---|---|
-| Loader running | it publishes, inside the map load ([native-renderer.md](native-map-load.md)) | it finished with nothing: `sky loader ... finished without resident models`; after the map load: `sky: ... not resident after the map load` |
+| Loader running | it publishes, inside the map load ([native-renderer.md](../rewrites/native-render/world/native-map-load.md)) | it finished with nothing: `sky loader ... finished without resident models`; after the map load: `sky: ... not resident after the map load` |
 | Published, not resident | the next `Swap` | the clock is behind the `Swap`s: `published but never resident` |
 | Pipeline building | the frame after it is built | it failed: `sky pipeline` |
 | No transparent part with a layer-15 pass | never: nothing to draw, as on the Xbox; the load says so once | |
@@ -159,6 +159,6 @@ Tests: `the_strips_rows_are_made_from_the_skys_tag_and_the_rest_pose`,
 ## Related
 
 - [retire-d3d.md](retire-d3d.md): the plan and the other slices.
-- [native-renderer.md](native-renderer.md): the sky and residual geometry stages.
-- [layer-draw.md](layer-draw.md): the entry loop and its build.
-- [native-water-fog.md](native-water-fog.md): the fog and water passes.
+- [native-renderer.md](../rewrites/native-render/native-renderer.md): the sky and residual geometry stages.
+- [layer-draw.md](../rewrites/engine/layer-draw.md): the entry loop and its build.
+- [native-water-fog.md](../rewrites/native-render/world/native-water-fog.md): the fog and water passes.

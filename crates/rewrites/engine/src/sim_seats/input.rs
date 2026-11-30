@@ -1,4 +1,4 @@
-//! The phantom action build's input stage (docs/perf/sim-phantom-build.md,
+//! The phantom action build's input stage (docs/live/sim-bench/sim-phantom-build.md,
 //! "The input stage in Rust"): the four guest calls around the camera
 //! origin that turn a seat's pad and history into the records the action
 //! builder `0x186ab0` reads.

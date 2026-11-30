@@ -1,5 +1,5 @@
 //! `pair.preview`, `pair.audio` and `pair.result`: content put into the
-//! paired game and read back from it (docs/editor/agent-api.md, "Previewing
+//! paired game and read back from it (docs/apps/studio/agent-api/agent-api.md, "Previewing
 //! content in the paired game").
 //!
 //! A preview is a job. `pair.preview` and `pair.audio` check their params,
@@ -11,7 +11,7 @@
 //! is asked. Then a thread of its own ([`run`]) opens a second connection
 //! to the paired game's agent socket and makes the game calls in order:
 //! `sim.give`, `sim.spawn`, `cheat.set`, `session.wait`, the reads and
-//! `render.capture` (docs/runtime/agent-api.md). The window never waits on
+//! `render.capture` (docs/extensions/agent/agent-api.md). The window never waits on
 //! the game.
 
 use std::path::PathBuf;

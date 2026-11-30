@@ -12,7 +12,7 @@ use hooks::{BuildError, Builder, Feature, Manifest, SnapshotPolicy};
 
 /// Publishes the name in the loaded cache header, if it can be read: to
 /// the panel, and to the D3D pipeline cache, which records and prewarms
-/// programs by map (docs/graphics/graphics.md, "Pipeline compiles
+/// programs by map (docs/platform/gfx/graphics.md, "Pipeline compiles
 /// (`compile.rs`) and the pipeline cache").
 pub fn republish(m: &dyn GuestMemory) {
     if let Ok(name) = crate::health::loaded_map_name(m) {
@@ -113,7 +113,7 @@ impl Feature for LoadedMap {
             FEATURE,
             "Publishes the loaded map's name to the host panel",
         )
-        .doc("docs/runtime/level-boot.md")
+        .doc("docs/apps/app/level-boot.md")
     }
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
         // The recorder samples these existing host-side publications. A game
@@ -144,7 +144,7 @@ impl Feature for LoadedMap {
             .on_start("publish the loaded map", |o| republish(&*o.guest()))
             .after_feature("hud");
         // Nothing saved: a load publishes the loaded map's name again, so
-        // the panel shows the snapshot's map (docs/runtime/snapshots.md).
+        // the panel shows the snapshot's map (docs/runtime/snapshot/snapshots.md).
         b.snapshot(SnapshotPolicy::section(Vec::new, |_, rt| {
             republish(&*rt.memory());
             Ok(())

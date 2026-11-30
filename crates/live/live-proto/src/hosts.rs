@@ -76,7 +76,7 @@ pub struct HostLease {
     /// The mod package hash. Retail maps have none.
     pub map_id: Option<String>,
     pub variant: Option<String>,
-    /// The Firefight match the host plays (docs/game/firefight.md, "Live").
+    /// The Firefight match the host plays (docs/formats/firefight/firefight.md, "Live").
     /// Its pack runs no other match ([`crate::host_pack::SlotClass::Whole`]),
     /// and its game data must carry the map's kit at this kit version.
     #[serde(default, skip_serializing_if = "Option::is_none")]

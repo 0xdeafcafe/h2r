@@ -1,6 +1,6 @@
 //! `GET /v1/sessions/{id}/relay` on the Worker: one `CoopRelay` Durable
 //! Object per co-op session, so a session's datagrams never pass through
-//! the hub (docs/live/live-worker.md, The co-op relay).
+//! the hub (docs/live/live-worker/live-worker.md, The co-op relay).
 //!
 //! The client's protocol is the machine's (`live_server::relay`): its
 //! upgrade request carries a `sessions.relay` bearer token, or, from a

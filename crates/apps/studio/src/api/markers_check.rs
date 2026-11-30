@@ -1,4 +1,4 @@
-//! `check.run`'s markers area (docs/game/gametype-markers.md, "Agent
+//! `check.run`'s markers area (docs/formats/game-markers/gametype-markers.md, "Agent
 //! API"): the game type markers of the open map against their rules.
 //!
 //! - `markers.area.invalid` (error): a stored area `Area::validate`

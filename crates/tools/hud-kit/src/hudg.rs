@@ -3,7 +3,7 @@
 //! field name in the `hudg` definition (`tags/src/defs/hudg.txt`), so no
 //! offset is written twice. The engine reads a tag reference's datum, four
 //! bytes in: the training shader the draw reads at `hudg +0x444` is the
-//! reference `tutorial_material` at `+0x440` (docs/game/hud-kit.md,
+//! reference `tutorial_material` at `+0x440` (docs/tools/hud-kit/hud-kit.md,
 //! "Training").
 
 use std::io::{Read, Seek};
@@ -304,7 +304,7 @@ pub fn rgba(argb: u32) -> [u8; 4] {
 mod tests {
     use super::*;
 
-    /// The offsets the engine reads (docs/game/hud-kit.md) are where the
+    /// The offsets the engine reads (docs/tools/hud-kit/hud-kit.md) are where the
     /// definition puts these fields (a reference's datum four bytes in).
     #[test]
     fn the_definition_has_the_fields_where_the_engine_reads_them() {

@@ -1,4 +1,4 @@
-//! The bounce search in sim mode (docs/runtime/bounce-search.md): the
+//! The bounce search in sim mode (docs/live/bots/training/bounce-search-fork.md): the
 //! glue between the game and the pure job ([`sim_bench::bounces::Job`]).
 //!
 //! Two halves:
@@ -16,7 +16,7 @@
 //!   so a slice that ends there leaves the ask waiting.
 //! - [`between_slices`], called by the boot loop with the machine at
 //!   hand, a few transfers after that tick. It saves the whole machine
-//!   into a ring entry, or puts one back (docs/runtime/bounce-search.md,
+//!   into a ring entry, or puts one back (docs/live/bots/training/bounce-search-fork.md,
 //!   "The fork"): guest RAM by the ring's page pool over the write
 //!   watch (`sim_bounces::ring`), every other part by its snapshot
 //!   section, in the fork's scope ([`fork_scope`]).

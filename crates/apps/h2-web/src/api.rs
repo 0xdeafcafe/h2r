@@ -1,7 +1,7 @@
-//! The web editor's command set (docs/editor/web-editor.md, "One command
+//! The web editor's command set (docs/apps/studio-web/web-editor.md, "One command
 //! set"): a method name and JSON params in, a JSON result out, over a
 //! [`WebDoc`]. The names, params and value forms are Studio's agent API's
-//! (docs/editor/agent-api.md; `crates/apps/studio/src/app/tag_api.rs`), so
+//! (docs/apps/studio/agent-api/agent-api.md; `crates/apps/studio/src/app/tag_api.rs`), so
 //! a script written against one reads the same against the other. A test
 //! checks every name against `studio_proto::method`.
 //!

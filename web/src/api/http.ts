@@ -36,7 +36,7 @@ export async function getJson<T>(url: string, signal?: AbortSignal, bearer?: str
   return (await r.json()) as T;
 }
 
-/** The packed frames container's content type (docs/live/live-telemetry.md). */
+/** The packed frames container's content type (docs/live/live-telemetry/live-telemetry.md). */
 export const PACKED_FRAMES = "application/x-h2-frames";
 
 /** Recorded frames, packed: one keyframe record each, the cursor in
@@ -189,7 +189,7 @@ export function api(t: ServerTarget, reader: Reader = async () => null) {
     simRun: async (id: string, s?: AbortSignal) =>
       getJson<SimDetail>(u("/admin/sim-runs/" + encodeURIComponent(id)), s, await who()),
     /** All recorded frames in a tick range: from the game's frame chunks
-     *  (docs/live/live-api.md, "Frame chunks"), or, for a game recorded
+     *  (docs/live/live-server/api/live-api.md, "Frame chunks"), or, for a game recorded
      *  before them (its index is empty, or the server has none), its
      *  recorded keyframes from `/frames`, following cursors. */
     frames: async (id: string, from_tick?: number, to_tick?: number, s?: AbortSignal, knownIndex?: ChunkIndex | null): Promise<Frame[]> => {
@@ -217,7 +217,7 @@ export function api(t: ServerTarget, reader: Reader = async () => null) {
         throw e;
       }
     },
-    /** Published map packages (docs/game/maps.md §5); one page. `sort`
+    /** Published map packages (docs/formats/content/maps.md §5); one page. `sort`
      *  is `new` (the default) or `popular`; `q` matches name, description,
      *  credit, author and base map. Sent without a token. */
     maps: async (q: { sort?: "new" | "popular"; base?: string; author?: string; category?: string; q?: string; limit?: number; cursor?: string | null } = {}, s?: AbortSignal) =>
@@ -242,7 +242,7 @@ export function api(t: ServerTarget, reader: Reader = async () => null) {
     },
     /** A package's preview image (only when its summary has `image`). */
     mapImageUrl: (id: string) => u("/maps/" + encodeURIComponent(id) + "/image"),
-    /** Open session advertisements (docs/live/live-api.md "Sessions"), following cursors.
+    /** Open session advertisements (docs/live/live-server/api/live-api.md "Sessions"), following cursors.
      *  A browser query also reads the visible variant choices from the first page. */
     sessions: async (s?: AbortSignal, filters?: SessionFilters) => {
       let variants: string[] | undefined;
@@ -258,21 +258,21 @@ export function api(t: ServerTarget, reader: Reader = async () => null) {
       });
       return { ...result, variants };
     },
-    /** Finished co-op campaign games, newest first (docs/live/live-api.md "Co-op games"); one page.
+    /** Finished co-op campaign games, newest first (docs/live/live-server/api/live-api.md "Co-op games"); one page.
      *  `player` is a gamertag or XUID. A server without the endpoint answers 404. `bearer`, a
      *  `read` token, says who reads: friends-only games show to their players and the host's
      *  friends, invite-only ones to their players; without it only public ones. */
     coopGames: async (q: { player?: string; limit?: number; cursor?: string } = {}, s?: AbortSignal, bearer?: string | null) =>
       page<unknown>(await getJson(u("/coop/games", q), s, bearer === undefined ? await who() : bearer)),
-    /** A player's level and experience per ranked playlist (docs/live/live-api.md "Ranks"); the raw body. */
+    /** A player's level and experience per ranked playlist (docs/live/live-server/api/live-api.md "Ranks"); the raw body. */
     ranks: async (player: string, s?: AbortSignal) => getJson<unknown>(u("/accounts/" + encodeURIComponent(player) + "/ranks"), s, await who()),
     /** An account's medals over every game it played, all time
-     *  (docs/live/live-api.md "Medals"); `player` is a gamertag or XUID. 404
+     *  (docs/live/live-server/api/live-api.md "Medals"); `player` is a gamertag or XUID. 404
      *  for no such account. */
     accountMedals: async (player: string, s?: AbortSignal) =>
       getJson<AccountMedals>(u("/accounts/" + encodeURIComponent(player) + "/medals"), s, await who()),
     /** How many players commended `player` (a gamertag or XUID), by kind
-     *  (docs/live/live-api.md "Bans"); the raw body. Older servers answer 404. */
+     *  (docs/live/live-server/api/live-api.md "Bans"); the raw body. Older servers answer 404. */
     commendations: async (player: string, s?: AbortSignal) =>
       getJson<unknown>(u("/accounts/" + encodeURIComponent(player) + "/commendations"), s, await who()),
     /** One playlist's standing and its history, newest first; the raw body. */
@@ -298,7 +298,7 @@ export function api(t: ServerTarget, reader: Reader = async () => null) {
         throw e;
       }
     },
-    /** Server-wide stats over a window (docs/live/live-api.md "Stats summary"); the raw body. */
+    /** Server-wide stats over a window (docs/live/live-server/api/live-api.md "Stats summary"); the raw body. */
     statsSummary: async (window: string, s?: AbortSignal) => getJson<unknown>(u("/stats/summary", { window }), s, await who()),
     /** What a page load needs, in one read (`GET /v1/snapshot`); a server
      *  without it answers 404. */

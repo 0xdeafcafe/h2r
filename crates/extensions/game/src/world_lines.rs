@@ -83,7 +83,7 @@ pub fn present_observer(
     Arc::new(CaptureLines { editor, sources, horizontal_factor })
 }
 
-/// `render.marks` (docs/runtime/agent-api.md, "render.marks"): where the
+/// `render.marks` (docs/extensions/agent/agent-api.md, "render.marks"): where the
 /// window drew the world marks on its last presents. The first call arms
 /// the window's probe ([`gfx::world_lines::probe`]); every call returns
 /// the presents kept since.

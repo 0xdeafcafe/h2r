@@ -1,4 +1,4 @@
-// Place the viewer's projected name tags. See docs/live/viewer-overlay.md, "Name tags".
+// Place the viewer's projected name tags. See docs/live/web/viewer-overlay.md, "Name tags".
 export interface TagIn {
   id: number;
   x: number;

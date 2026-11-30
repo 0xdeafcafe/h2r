@@ -1,4 +1,4 @@
-//! The frame's tick-visible writes (docs/graphics/framescene.md, 5.2): the
+//! The frame's tick-visible writes (docs/rewrites/frame-scene/frame-scene.md, 5.2): the
 //! three words the guest's frame leaves once per frame that the next tick
 //! reads, made in Rust.
 //!

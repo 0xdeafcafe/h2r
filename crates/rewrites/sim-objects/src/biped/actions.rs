@@ -1,4 +1,4 @@
-//! The unit action callbacks `e6830` (docs/engine/sim-world-design.md,
+//! The unit action callbacks `e6830` (docs/rewrites/sim-world/sim-world-design.md,
 //! slice K3): each active action of the unit's action record (a bitmap at
 //! `+4`, found by the unit part's signed `record_offset`, body `+0x346`) has
 //! a descriptor whose `+4` is a callback. A callback that answers true is

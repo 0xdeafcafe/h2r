@@ -1,5 +1,5 @@
 //! Large files open for writing, carried by reference in machine snapshots
-//! (docs/runtime/snapshots.md, "vfs and storage"). The game keeps its map
+//! (docs/runtime/snapshot/snapshots.md, "vfs and storage"). The game keeps its map
 //! cache slots (`cache00N.map`, 180 MB) open for writing all the time it
 //! plays, and writes one only while it copies a map in. A snapshot records
 //! such a file by its length, a write generation and a content

@@ -2,7 +2,7 @@
 // honour rules stay in `about`: the game does not switch a team for a
 // kill. `infection.rules` enforces them but waits on `set_team` (untraced,
 // `verify::unhostable`).
-// docs/game/community-gametypes.md.
+// docs/formats/variants/community-gametypes.md.
 rules "Zombies" 1
 type party
 points "Kills"

@@ -86,7 +86,7 @@ registers the retail image's hooked interior sites with the builder
 The host composition is in `crates/apps/boot/src/lib.rs`. The feature
 registration is in `crates/extensions/game/src/registration.rs`, beside
 the features it adds, so the browser's runtime builds the same plan from
-the same functions (`game::plan`, [web-runtime.md](../runtime/web-runtime.md),
+the same functions (`game::plan`, [web-runtime.md](../runtime/web-runtime/web-runtime.md),
 "The feature plan"); boot re-exports it as `boot::registration` with its
 checks against the lift (`crates/apps/boot/src/registration/`). In-game
 extensions and their UI helpers live in `crates/extensions/game`. Command
@@ -98,7 +98,7 @@ implementations live with the `h2` binary in `crates/apps/cli`.
 Features declare their hooks through `hooks::Feature` and
 `hooks::Builder` in `crates/hooking/hooks/src/lib.rs`.
 `Registry::build` checks the plan, and the chain orders operations at
-their named hook points. See [the feature engine](../engine/feature-engine.md).
+their named hook points. See [the feature engine](../hooking/hooks/feature-engine.md).
 
 ## Gates
 
@@ -125,4 +125,4 @@ or changing its purpose, then regenerate the table. The script's
 ## Related
 
 [Architecture](../ARCHITECTURE.md), [developer checks](build-speed.md),
-[feature engine](../engine/feature-engine.md).
+[feature engine](../hooking/hooks/feature-engine.md).

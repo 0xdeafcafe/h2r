@@ -1,4 +1,4 @@
-//! Player reports (docs/live/live-api.md "Player reports"): what a player
+//! Player reports (docs/live/live-server/api/live-api.md "Player reports"): what a player
 //! tells the admins about another player, from the game's player-details
 //! screens (`XOnlineFeedbackSend`) or the web, and what the admins did with
 //! it. Both events are server-signed, on the reported player's
@@ -28,7 +28,7 @@ pub const MAX_TEXT: usize = 500;
 
 /// What a report says about the player: the title's feedback types, by
 /// the public XDK's `XONLINE_FEEDBACK_TYPE` values. Halo 2 offers ten of
-/// them (the `XOnlineFeedbackSend` row of docs/live/live-boundary.md); the public
+/// them (the `XOnlineFeedbackSend` row of docs/retail/live-boundary.md); the public
 /// header's names for 10, 11 and 12 are not confirmed here, so they keep
 /// their numbers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]

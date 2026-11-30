@@ -104,7 +104,7 @@ pub fn refusal_name(message: &str) -> &'static str {
 }
 
 /// `forge.status`'s `variant`: the session's document as a map variant
-/// would save it (docs/game/forge-map-variants.md, "The map variant
+/// would save it (docs/extensions/forge/forge-map-variants.md, "The map variant
 /// file"). `name` is the file it was last saved or loaded as, `dirty` that
 /// it has edits since. `id` is the play form's identity and `tier` its
 /// tier; a document whose identity does not compute has `id` null and

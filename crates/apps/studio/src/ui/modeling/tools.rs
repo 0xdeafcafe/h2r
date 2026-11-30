@@ -1,4 +1,4 @@
-//! Edit mode's tool panel (docs/editor/modeling.md, "The tools in the
+//! Edit mode's tool panel (docs/tools/mesh-edit/modeling.md, "The tools in the
 //! window"): the selection mode, the selection commands, each op with
 //! its parameters and its key, the clean-up ops (retopo, simplify,
 //! unwrap and a model section's lower LODs), the overlays, and the last

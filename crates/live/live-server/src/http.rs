@@ -1,4 +1,4 @@
-//! The HTTP and WebSocket API (docs/live/live-api.md) over [`Live`].
+//! The HTTP and WebSocket API (docs/live/live-server/api/live-api.md) over [`Live`].
 
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv6Addr, SocketAddr};
@@ -307,7 +307,7 @@ fn api_router(live: Arc<Live>, facts: crate::status::SiteFacts) -> Router {
             "/v1/content/{sha256}",
             get(crate::content::get_content).put(crate::content::put_content),
         )
-        // Cloud saves (docs/live/live-cloud-saves.md). The segment is
+        // Cloud saves (docs/live/cloud-saves/live-cloud-saves.md). The segment is
         // `{gamertag}` as on the other /v1/accounts routes (the router
         // wants one name per position); these take a xuid there.
         .route(
@@ -512,7 +512,7 @@ fn api_router(live: Arc<Live>, facts: crate::status::SiteFacts) -> Router {
 
 /// The WebSocket routes: the event stream, the co-op relay and the game's
 /// ingest. On a Worker these are Durable Objects instead
-/// (docs/live/live-worker.md), so without `native` there are none here.
+/// (docs/live/live-worker/live-worker.md), so without `native` there are none here.
 #[cfg(feature = "native")]
 fn sockets() -> Router<Arc<Live>> {
     Router::new()
@@ -824,7 +824,7 @@ async fn keys_by_tag(
     Ok(json(StatusCode::OK, &live.keys_by_tag(&gamertag(&tag)?)?))
 }
 
-/// `GET /v1/accounts/{gamertag}/friends` (docs/live/live-api.md, Friends).
+/// `GET /v1/accounts/{gamertag}/friends` (docs/live/live-server/api/live-api.md, Friends).
 async fn account_friends(
     State(live): Shared,
     headers: HeaderMap,
@@ -953,7 +953,7 @@ async fn get_file(
 
 /// `POST /v1/sessions/{id}/relay/ticket`: with a `sessions.relay` token, a
 /// signed ticket for the session's relay; with `{"ticket"}` and no token,
-/// a renewal of a ticket that has (nearly) run out (docs/live/live-worker.md,
+/// a renewal of a ticket that has (nearly) run out (docs/live/live-worker/live-worker.md,
 /// The co-op relay).
 async fn relay_ticket(
     State(live): Shared,
@@ -1225,7 +1225,7 @@ async fn ping(State(live): Shared, headers: HeaderMap) -> ApiResult<Response> {
 /// request, every account as the `events.write` token its single ping
 /// would bear. The answer is one outcome per token, in their order; a
 /// failed account (unknown, banned, not signed in) does not fail the rest
-/// (docs/live/live-api.md, Presence heartbeats).
+/// (docs/live/live-server/api/live-api.md, Presence heartbeats).
 async fn ping_batch(State(live): Shared, body: Result<Bytes, BytesRejection>) -> ApiResult<Response> {
     use live_proto::{MAX_PING_BATCH, PingBatch, PingBatchReply, PingOutcome};
 
@@ -1475,7 +1475,7 @@ async fn game_frames(
 }
 
 /// `GET /v1/games/{id}/chunks`: the game's frame chunk index, oldest first
-/// (docs/live/live-api.md, "Frame chunks").
+/// (docs/live/live-server/api/live-api.md, "Frame chunks").
 async fn game_chunks(
     State(live): Shared,
     headers: HeaderMap,

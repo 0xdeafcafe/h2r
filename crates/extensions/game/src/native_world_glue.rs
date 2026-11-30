@@ -1,4 +1,4 @@
-//! The native world's host (docs/graphics/native-world.md, stage 1):
+//! The native world's host (docs/rewrites/native-render/world/native-world.md, stage 1):
 //! loads the active BSP's world from the loaded map's file when the BSP
 //! changes, on a worker, and pushes each view's world pass as a frame
 //! stage at its layer 3 (`render_bridge::native_world`). Inert with
@@ -43,7 +43,7 @@ use native_render::load::{self, LoadedWorld};
 pub use native_render::load::{decode_first, decode_image, decode_lightmap};
 pub use native_render::world::keep_draws;
 // The stage decoder moved to native-render, so the editor decodes stage
-// images the same way (docs/editor/editor.md).
+// images the same way (docs/apps/studio/editor.md).
 pub use native_render::stage_images::{StageDecoder, StageImages, StagePalettes};
 #[cfg(test)]
 use native_render::stage_images::StageRefusal;
@@ -441,7 +441,7 @@ impl Glue {
 
 impl Glue {
     /// Starts a live edit's refresh of the current world
-    /// (docs/editor/realtime-edits.md, "The native refresh") once the
+    /// (docs/apps/studio/realtime-edits.md, "The native refresh") once the
     /// world is resident and no refresh is running: the queued edits are
     /// decoded again from the map file, which the raw overlay serves
     /// edited, on a worker, and applied under the world's GPU lock
@@ -741,7 +741,7 @@ fn edited_materials(shaders: &[TagId], edited: &mut dyn FnMut(TagId) -> bool) ->
 
 /// Refreshes the world's material programs built from the edited
 /// `tags` (`Edit::Shader`: shaders, templates, passes, vertex shaders;
-/// docs/editor/realtime-edits.md, "The native refresh"). The shaders are
+/// docs/apps/studio/realtime-edits.md, "The native refresh"). The shaders are
 /// read again from the map file, which the metadata overlay serves
 /// edited; each native material built from an edited tag is compiled
 /// again as the load compiled it and put in place
@@ -1339,13 +1339,13 @@ fn load_ready(
         ..Default::default()
     };
     // Every opaque part, before the layer-3 filter: E3's sun tiles draw
-    // object shadows on the structure (docs/graphics/e3-lighting.md, "Sun
+    // object shadows on the structure (docs/rewrites/native-render/lighting/e3-lighting.md, "Sun
     // shadows from objects"). Retail never reads it.
     let sun_world = native_render::sun_casters::SunWorld::new(&world);
     let layer3 = Layer3Materials::group(&mut world, &shaders, lightmap_bitmap.is_some(), &per_vertex_placements);
     let declared = world.materials().len();
     // The sky light's split for the Lighting row's Dynamic value
-    // (docs/graphics/dynamic-lighting.md): installed for this map and BSP
+    // (docs/rewrites/native-render/lighting/dynamic-lighting.md): installed for this map and BSP
     // or not. A bake that is installed and refused says why, once.
     let sun_bake = {
         let header = map.header();

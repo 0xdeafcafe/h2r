@@ -1,4 +1,4 @@
-//! The walks' working set (docs/engine/sim-rewrite-objects.md section 4,
+//! The walks' working set (docs/rewrites/sim-objects/sim-rewrite-objects.md section 4,
 //! "Transient SoA sets"): one row per live object, gathered at a walk's
 //! entry, in slot order, as columns.
 //!

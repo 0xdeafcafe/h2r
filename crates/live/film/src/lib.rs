@@ -122,7 +122,7 @@ pub struct Header {
     pub features: String,
     /// A player session's default recording: the player features stayed
     /// on, and the replay installs them the same way
-    /// (docs/game/film-format.md, "Recording every game").
+    /// (docs/live/film/film-format.md, "Recording every game").
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub player_features: bool,
     /// The stats stream holds no actions: every tick's are in the film

@@ -1,4 +1,4 @@
-//! The frame step's scene (docs/graphics/framescene.md): a `FrameScene`
+//! The frame step's scene (docs/rewrites/frame-scene/frame-scene.md): a `FrameScene`
 //! begun at `render_views`, a game view opened from its Rust-built record
 //! ([`game_record`]) with its visible clusters and BSP sections, the items
 //! of its layers, its lights and its late passes (fog and water,
@@ -154,7 +154,7 @@ pub enum VisibilityLens {
     /// horizontal terms (the smaller, the wider): `projection` the
     /// window's, `gather` the fixed gather lens's and `frustum` the one
     /// the guest's tangent bounds took, the wider of the two
-    /// (docs/graphics/high-resolution.md, "Widescreen projection").
+    /// (docs/rewrites/native-render/post/high-resolution.md, "Widescreen projection").
     Guest { projection: f32, frustum: f32, gather: f32 },
     /// Extra visible space on the exact-mode display copy.
     Display(f32),
@@ -461,7 +461,7 @@ fn layer_items(mem: &dyn GuestMemory, kind: ViewKind, layer: u32) {
 
 /// The host's own lights for a view: lights with no datum and no `ligh`
 /// tag that the scene carries after the game's candidates
-/// (docs/game/forge-monitor-appearance.md, ML5, the Forge monitors'
+/// (docs/extensions/forge/forge-monitor-appearance.md, ML5, the Forge monitors'
 /// bodies). Called once a game view, outside the step's lock.
 pub type HostLights = fn(&dyn GuestMemory) -> Vec<frame_scene::Light>;
 
@@ -750,7 +750,7 @@ fn part_event(e: sim_effects::scene::PartEvent) -> frame_scene::effect::PartEven
 /// The seal's publish time: the host's clock. The web worker
 /// (wasm32-unknown-unknown) has no `Instant`, and its page draws each
 /// frame whole with no display-rate blend to time, so its scenes carry
-/// none (docs/runtime/wasm32-port.md, `native-render`).
+/// none (docs/runtime/web-runtime/wasm32-port.md, `native-render`).
 #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
 fn published_now() -> Option<Instant> {
     Some(Instant::now())
@@ -766,7 +766,7 @@ pub fn seal() {
     // The guest's `Swap`, for the vblank record (`crate::frame_wait`).
     crate::frame_wait::swapped();
     // The frame's GPU particle systems, published before the frame graph
-    // plans this scene's slot 9 (docs/graphics/native-particles.md).
+    // plans this scene's slot 9 (docs/rewrites/native-render/objects/native-particles.md).
     crate::native_particle_walk::frame_end();
     let sealed = with_step(|step| {
         let id = step.builder.scene()?.id;
@@ -778,7 +778,7 @@ pub fn seal() {
             .tick
             .map_or(0, |t| tick.wrapping_sub(t).min(u32::from(u8::MAX)) as u8);
         // The visual effect parts the sim made since the last scene
-        // (docs/engine/effects-parts.md).
+        // (docs/rewrites/sim-effects/effects-parts.md).
         let _ = step.builder.push_part_events(sim_effects::scene::take().into_iter().map(part_event));
         let scene = step.builder.seal(Stamp {
             published: published_now(),
@@ -816,7 +816,7 @@ fn announce(sequence: u64, scene: Arc<FrameScene>, old: Option<Arc<FrameScene>>,
 
 /// A scene the caller builds from its own state, published as the frame's
 /// in place of the guest-read step: Theater's playback of a film's state
-/// track (docs/game/theater.md). `build` is given the step's builder and
+/// track (docs/live/theater-state/theater.md). `build` is given the step's builder and
 /// the scene's id (the map epoch and the next frame; it sets the tick) and
 /// returns the sealed scene. Nothing of the guest is read.
 pub fn publish_with(build: impl FnOnce(&mut SceneBuilder, SceneId) -> Option<Arc<FrameScene>>) -> bool {
@@ -953,7 +953,7 @@ impl Feature for FrameSceneStep {
             ID,
             "The frame step's scene: camera, world and objects extracted for the native renderer",
         ).always_on()
-        .doc("docs/graphics/framescene.md")
+        .doc("docs/rewrites/frame-scene/frame-scene.md")
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {

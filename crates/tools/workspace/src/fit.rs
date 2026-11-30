@@ -1,5 +1,5 @@
 //! A generated picture made to fit a bitmap slot: its size, its pixel
-//! format and its alpha (docs/editor/agent-api.md, "Generating images").
+//! format and its alpha (docs/apps/studio/agent-api/agent-api.md, "Generating images").
 //!
 //! [`fit`] resamples with the Textures tool's own filter
 //! ([`bitmap_edit::resample`]: box down, bilinear up, in linear light,

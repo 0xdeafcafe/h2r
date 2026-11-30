@@ -53,7 +53,7 @@ fn named<T, E: std::fmt::Debug>(what: &str, r: Result<Option<T>, E>) -> Option<T
 }
 
 impl Record {
-    /// The entity type (`docs/game/notes/ai-networking.md`, "Entity types").
+    /// The entity type (`docs/live/actor-net/notes/ai-networking.md`, "Entity types").
     pub fn entity_type(&self) -> u16 {
         match self {
             Record::Slayer(_) => 0,

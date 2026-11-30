@@ -2,7 +2,7 @@
 //! block of four channel records and a tail) and `0x1caed0` (the same, with
 //! its own earlier stores, then a tail jump to `0x1cafc0`). Not collision
 //! code: `object_new` (`0x000b80e0`) builds the manager's block with them
-//! (`docs/live/replay-fidelity.md`, "manager"); they live with the other
+//! (`docs/live/web/replay-fidelity.md`, "manager"); they live with the other
 //! register-level leaf ports because the ABI layer is here.
 //!
 //! Both leave `ecx` all ones, `edx` zero, `xmm0` zero and `xmm1` the

@@ -1,7 +1,7 @@
-//! Test-map recipes (docs/game/test-maps.md): a declarative description of
+//! Test-map recipes (docs/tools/scenario-edit/test-maps.md): a declarative description of
 //! a purpose-built test map, turned into placement edits on a base map
 //! through a [`Session`], so every edit is checked as the editor checks it,
-//! and saved as a map package (docs/game/maps.md).
+//! and saved as a map package (docs/formats/content/maps.md).
 //!
 //! A recipe names a base map, an anchor (a placement of the base, or a point
 //! given here), the blocks to clear and what to place. Positions are given
@@ -47,7 +47,7 @@ pub const BUILT_IN: &[(&str, &str)] = &[
 ];
 
 /// The game variants a test map loads with. The load builds the variant
-/// with the game's own defaults for Slayer (docs/runtime/level-boot.md).
+/// with the game's own defaults for Slayer (docs/apps/app/level-boot.md).
 pub const VARIANTS: &[&str] = &["slayer"];
 
 /// Floors this far above a placement's point still count as under it.

@@ -1,4 +1,4 @@
-//! Background work in the game process (docs/runtime/background-work.md).
+//! Background work in the game process (docs/runtime/background/background-work.md).
 //!
 //! Work nobody is waiting on this frame (bot nav meshes and visibility
 //! grids, hashing a map for a film, indexing sounds, uploads) runs on

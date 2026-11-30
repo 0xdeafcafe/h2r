@@ -1,4 +1,4 @@
-//! The decorators a view draws, typed (docs/graphics/native-decorators.md):
+//! The decorators a view draws, typed (docs/rewrites/native-render/objects/native-decorators.md):
 //! each placement's draw as the model decorator draw `0x0004e260` makes it,
 //! one item of the layer's list, with its instances in the guest's order
 //! and, per instance, the model it draws and the five vertex registers

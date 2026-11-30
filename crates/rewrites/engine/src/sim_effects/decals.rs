@@ -19,7 +19,7 @@ pub const GUEST_CALLS: &[u32] = &[
     FLOAT_TO_INTEGER,
 ];
 
-const DOC: &str = "docs/engine/sim-rewrite.md";
+const DOC: &str = "docs/rewrites/sim-rewrite.md";
 const DECALS: u32 = 0x004e_a950;
 const GROUPS: u32 = 0x004e_a94c;
 const GEOMETRY: u32 = 0x0050_9448;

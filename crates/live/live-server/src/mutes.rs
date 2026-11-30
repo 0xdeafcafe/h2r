@@ -1,4 +1,4 @@
-//! The mute list (docs/live/live-api.md "Mute list", docs/live/live-voice.md
+//! The mute list (docs/live/live-server/api/live-api.md "Mute list", docs/platform/voice/live-voice.md
 //! §3.6): the players an account muted, from the game's player-details
 //! screen (`XOnlineMutelistAdd` and `Remove` in the Live HLE) or the web.
 //! The game builds its voice mute matrix from it, both ways.

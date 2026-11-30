@@ -2,42 +2,42 @@
 
 Status: built, with the sections below marking what is not. The server
 (`crates/live/live-proto`, `crates/live/live-server`, `h2 live ...` in
-[4.2](live-pieces.md#42-cli) and [4.3](live-pieces.md#43-service)) has accounts with recovery codes,
+[4.2](live-server/live-pieces.md#42-cli) and [4.3](live-server/live-pieces.md#43-service)) has accounts with recovery codes,
 title files, friends, teams, sessions, invites, stats, cloud saves, custom
 maps, co-op sessions and a relay, and the client HLE (`crates/live/live-hle`)
-starts at [Client HLE: sign-in](live-client-hle.md#client-hle-sign-in). It is on in the app
+starts at [Client HLE: sign-in](live-hle/live-client-hle.md#client-hle-sign-in). It is on in the app
 builds and opt-in for `h2 play` (`--live`). Sections 1 to 3 and 6 are the
 original design and investigation; the HLE sections say what the game does
 now. Not built: the in-game Create/Recover account menu
-([In-game account setup](live-client-hle-offline.md#in-game-account-setup)) and federation.
+([In-game account setup](live-hle/live-client-hle-offline.md#in-game-account-setup)) and federation.
 
 Players sign in with a gamertag, see the message of the day, join
 friends, and play Custom Games, campaign co-op, OptiMatch and
 Clankermatch. Accounts are created in the CLI or web app. The native
 service uses SQLite or Postgres, and the Cloudflare deployment shares
 its router with a Durable Object event log and R2 blobs.
-[Worker architecture](live-worker.md)
+[Worker architecture](live-worker/live-worker.md)
 
 - **Matchmaking and Ranked.** Served hoppers supply the playlist menu
   and rules. The web Ranked page shows standings, levels, XP and bot
   marks. Game results use the server's arbitration rules.
-  [Matchmaking](live-matchmaking-ranks.md#8-ranks-what-the-game-does-and-what-the-server-does)
+  [Matchmaking](live-hle/live-matchmaking-ranks.md#8-ranks-what-the-game-does-and-what-the-server-does)
 - **Mods.** Browse releases by pack, expand their maps and install them
   together. Choosing a map in a pack selects its installed map slot. The
   lobby advertises the member's exact package ID so joining consoles
   can fetch its missing layers.
-  [Maps](../game/maps.md#5-sharing-live)
+  [Maps](../formats/content/maps.md#5-sharing-live)
 - **Spectating and replays.** Live ingest negotiates v8 in discovery.
   V7 readers and recordings remain supported. The viewer opens the
   pre-rendered game header, watches live frames or seeks into a verified
-  archive for a finished match. [Telemetry](live-telemetry.md) ·
-  [Replay fidelity](replay-fidelity.md)
+  archive for a finished match. [Telemetry](live-telemetry/live-telemetry.md) ·
+  [Replay fidelity](web/replay-fidelity.md)
 - **Clankers.** Bot looks follow the gamertag, and the Live player options
   card shows a Clanker's emblem, skill and style when available. Sim runs
-  can upload to Uplink's Clanker Training. [Bots](../game/bots.md#clanker-appearance-and-live-player-options) ·
-  [Training](../runtime/sim.md#watching-in-uplink)
+  can upload to Uplink's Clanker Training. [Bots](bots/bots.md#clanker-appearance-and-live-player-options) ·
+  [Training](sim-bench/sim.md#watching-in-uplink)
 - **Game hosting.** The dedicated-host and light-host work is in progress.
-  [Dedicated host](dedicated-host.md)
+  [Dedicated host](live-server/dedicated-host/dedicated-host.md)
 
 ## 1. What the title links
 
@@ -51,7 +51,7 @@ lives in two code sections plus a read-only data section:
 | `XON_RD`  | `0x0056ade0` |   8,616 | data |
 
 Signatures name only 13 `XOnline` and 10 `XNet` functions
-([xdk-libraries.md](../lifter/xdk-libraries.md)). Everything else has to be named by
+([xdk-libraries.md](../recompiler/symbols/xdk-libraries.md)). Everything else has to be named by
 hand.
 
 **Boundary size.** A scan for direct `call rel32` from game code (`.text`,
@@ -66,7 +66,7 @@ receive, select).
 **With Live off.** The kernel reports no cable (`crates/runtime/kernel/src/net.rs`,
 `PhyGetLinkState` returns 0), so the title skips `XNetStartup` and every
 Live path reports "network cable unplugged". Nothing in `XONLINE` runs.
-With Live on, the HLE ([4.1](live-pieces.md#41-client-recomp-side)) sets the link up and
+With Live on, the HLE ([4.1](live-server/live-pieces.md#41-client-recomp-side)) sets the link up and
 answers the entry points instead.
 
 ## 2. What the real service looked like
@@ -136,7 +136,7 @@ all and proves the socket layer.
 
 ## 4. Pieces
 
-Moved to [Live: the pieces](live-pieces.md#4-pieces).
+Moved to [Live: the pieces](live-server/live-pieces.md#4-pieces).
 
 ### 4.1 Client (recomp side)
 
@@ -153,57 +153,57 @@ Moved to [Live: the pieces](live-pieces.md#4-pieces).
 ## 6. Open questions
 
 - The `.data` tables at `0x004672b8` and `0x0046dd5c` are answered in
-  [live-motd.md](live-motd.md) §1 and §2.
+  [live-motd.md](live-hle/live-motd.md) §1 and §2.
 - What `XOnlineLogon` failures the game checks for (title update required,
   service down) and which ones send it to the dashboard (`xonlinedash.xbe`
   is referenced from the image).
 - Whether Halo 2 needs `XOnlineTitleUpdate`-style checks to pass before
   matchmaking; title updates themselves are covered in
-  [title-updates.md](../runtime/title-updates.md).
+  [title-updates.md](../formats/map/title-updates.md).
 - NAT: direct UDP works on a LAN. Across the internet the service will have
   to relay or punch holes; not needed for the first milestones.
 
 ## Client HLE: sign-in
 
-Moved to [Live: client HLE, sign-in, sockets and logon](live-client-hle.md#client-hle-sign-in).
+Moved to [Live: client HLE, sign-in, sockets and logon](live-hle/live-client-hle.md#client-hle-sign-in).
 
 ## Client HLE: sockets and System Link
 
-Moved to [Live: client HLE, sign-in, sockets and logon](live-client-hle.md#client-hle-sockets-and-system-link).
+Moved to [Live: client HLE, sign-in, sockets and logon](live-hle/live-client-hle.md#client-hle-sockets-and-system-link).
 
 ## Client HLE: service logon and title resources
 
-Moved to [Live: client HLE, sign-in, sockets and logon](live-client-hle.md#client-hle-service-logon-and-title-resources).
+Moved to [Live: client HLE, sign-in, sockets and logon](live-hle/live-client-hle.md#client-hle-service-logon-and-title-resources).
 
 ### Outages
 
 ## Client HLE: menu polling and remaining stops
 
-Moved to [Live: client HLE, sign-in, sockets and logon](live-client-hle.md#client-hle-menu-polling-and-remaining-stops).
+Moved to [Live: client HLE, sign-in, sockets and logon](live-hle/live-client-hle.md#client-hle-menu-polling-and-remaining-stops).
 
 ## Client HLE: player feedback
 
-Moved to [Live: client HLE, player services](live-client-hle-services.md#client-hle-player-feedback).
+Moved to [Live: client HLE, player services](live-hle/live-client-hle-services.md#client-hle-player-feedback).
 
 ## Client HLE: mute list
 
-Moved to [Live: client HLE, player services](live-client-hle-services.md#client-hle-mute-list).
+Moved to [Live: client HLE, player services](live-hle/live-client-hle-services.md#client-hle-mute-list).
 
 ## Client HLE: bans
 
-Moved to [Live: client HLE, player services](live-client-hle-services.md#client-hle-bans).
+Moved to [Live: client HLE, player services](live-hle/live-client-hle-services.md#client-hle-bans).
 
 ## Client HLE: title storage and profile fallback
 
-Moved to [Live: client HLE, player services](live-client-hle-services.md#client-hle-title-storage-and-profile-fallback).
+Moved to [Live: client HLE, player services](live-hle/live-client-hle-services.md#client-hle-title-storage-and-profile-fallback).
 
 ## Client HLE: local stats
 
-Moved to [Live: client HLE, player services](live-client-hle-services.md#client-hle-local-stats).
+Moved to [Live: client HLE, player services](live-hle/live-client-hle-services.md#client-hle-local-stats).
 
 ## Client HLE: Live not set up
 
-Moved to [Live: client HLE, offline, sessions and teams](live-client-hle-offline.md#client-hle-live-not-set-up).
+Moved to [Live: client HLE, offline, sessions and teams](live-hle/live-client-hle-offline.md#client-hle-live-not-set-up).
 
 ### In-game account setup
 
@@ -213,19 +213,19 @@ Moved to [Live: client HLE, offline, sessions and teams](live-client-hle-offline
 
 ## Client HLE: outgoing messages
 
-Moved to [Live: client HLE, player services](live-client-hle-services.md#client-hle-outgoing-messages).
+Moved to [Live: client HLE, player services](live-hle/live-client-hle-services.md#client-hle-outgoing-messages).
 
 ## Client HLE: game invitations and joining
 
-Moved to [Live: client HLE, player services](live-client-hle-services.md#client-hle-game-invitations-and-joining).
+Moved to [Live: client HLE, player services](live-hle/live-client-hle-services.md#client-hle-game-invitations-and-joining).
 
 ## Client HLE: sessions and server discovery
 
-Moved to [Live: client HLE, offline, sessions and teams](live-client-hle-offline.md#client-hle-sessions-and-server-discovery).
+Moved to [Live: client HLE, offline, sessions and teams](live-hle/live-client-hle-offline.md#client-hle-sessions-and-server-discovery).
 
 ## Client HLE: Teams
 
-Moved to [Live: client HLE, offline, sessions and teams](live-client-hle-offline.md#client-hle-teams).
+Moved to [Live: client HLE, offline, sessions and teams](live-hle/live-client-hle-offline.md#client-hle-teams).
 
 ### Server-backed Teams
 

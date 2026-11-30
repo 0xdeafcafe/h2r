@@ -3,7 +3,7 @@
 //! The retail block is one flat record per user. It holds the unit and
 //! selection the user's view is built from, two weapon slots of `0x1010`
 //! bytes each, and the filtered seat axes. Its fields are typed here at the
-//! offsets the phase reads (docs/engine/lifted-to-rust-map.md, "Players,
+//! offsets the phase reads (docs/rewrites/sim-bridge/lifted-to-rust-map.md, "Players,
 //! input, camera, first person"); the bytes no port reads yet stay in the
 //! image, so an import and an export round-trip the whole record.
 //!

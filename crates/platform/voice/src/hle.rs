@@ -1,4 +1,4 @@
-//! The media objects in the runtime (docs/live/live-voice.md, 3.3).
+//! The media objects in the runtime (docs/platform/voice/live-voice.md, 3.3).
 //!
 //! [`register`] puts the host's [`MediaObjects`] under the title's own XPP
 //! code at four addresses:

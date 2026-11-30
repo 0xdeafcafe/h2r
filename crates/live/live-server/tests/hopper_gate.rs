@@ -1,4 +1,4 @@
-//! The hopper gate (docs/game/rules-start-gate.md, "Hoppers, System Link,
+//! The hopper gate (docs/formats/rules/rules-start-gate.md, "Hoppers, System Link,
 //! offline and Theater"): a hopper edit that pairs a script with a map it
 //! does not fit is refused by name, a map's census is an admin's
 //! `PUT /v1/maps/{map}/census`, and a new census lists the published

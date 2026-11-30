@@ -1,5 +1,5 @@
 //! The machine update `1152e0` as typed Rust over typed guest callouts
-//! (docs/engine/object-update.md, "Typed guest callouts"), replacing the
+//! (docs/rewrites/sim-objects/object-update.md, "Typed guest callouts"), replacing the
 //! register-level body that was `engine::sim_objects::machine`.
 //!
 //! The kernel is `sim_objects::machine::update`, `async` over
@@ -82,7 +82,7 @@ const AWAKE: u32 = 0x0011_5b10;
 const ASLEEP: u32 = 0x0011_5c70;
 
 /// Every guest function the entry calls: the lift keeps them although the
-/// replaced body was their caller (docs/lifter/lift-pruning.md).
+/// replaced body was their caller (docs/recompiler/emit/lift-pruning.md).
 pub const GUEST_CALLS: &[u32] = &[
     COMPONENT_UPDATE, DRIVER_RESET, DRIVER_PLAY, ATTACH_EFFECT, NOTIFY, MARKER_GET, BASIS, GROUP_SET,
     OBJECT_RESET, AWAKE, ASLEEP,
@@ -450,7 +450,7 @@ pub async fn update_entry(cx: Cx) -> EntryResult {
 pub const REPLACED: [&points::Point; 1] = [&points::MACHINE_UPDATE];
 
 pub(crate) fn install(b: &mut Builder) {
-    // The entry never transfers to the guest body (docs/lifter/lift-pruning.md,
+    // The entry never transfers to the guest body (docs/recompiler/emit/lift-pruning.md,
     // "The replaced list").
     b.calls_guest_slice(GUEST_CALLS);
     b.raw()

@@ -1,4 +1,4 @@
-//! The HUD kit's world marks in the game (docs/game/hud-kit.md, "World
+//! The HUD kit's world marks in the game (docs/tools/hud-kit/hud-kit.md, "World
 //! marks"): the marks of the registered HUDs that draw now
 //! ([`hud_kit::world_marks_now`]) as lines for the window's world-line
 //! pass, which draws them under the HUD with no depth test, from each
@@ -51,7 +51,7 @@ pub struct MarkLines {
 }
 
 /// The game's colour of each team (`0..world::TEAMS`), `None` for a team
-/// it gives none (docs/game/hud-kit.md, "Colours").
+/// it gives none (docs/tools/hud-kit/hud-kit.md, "Colours").
 pub type Teams = [Option<[f32; 3]>; world::TEAMS as usize];
 
 /// A mark's colour and alpha for its style on the HUD colour `hud`:

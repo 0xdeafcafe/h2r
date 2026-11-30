@@ -1,5 +1,5 @@
 //! Rows 7, 17, 19, 20, 21, 22 and 23 as the driver's `World` rows
-//! (docs/engine/sim-world.md, "World rows and callouts"). The steps are
+//! (docs/rewrites/sim-world/sim-world.md, "World rows and callouts"). The steps are
 //! `sim_game::rows` and `sim_game::rounds`, pure over the game store; these
 //! bodies run them over the `Access` the driver builds and make the guest
 //! calls the rows still need as declared callees:

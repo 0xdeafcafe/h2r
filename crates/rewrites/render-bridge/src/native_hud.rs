@@ -201,7 +201,7 @@ pub trait Host: Send + Sync {
     /// The UI walk is about to draw `widget` (a validated sorted item):
     /// true when the host has drawn it itself, in order, so the game's
     /// draw is skipped (the Skulls page's model picture,
-    /// docs/game/skulls.md "The model picture").
+    /// docs/extensions/game/skulls.md "The model picture").
     fn replace_widget(&self, _mem: &mut dyn GuestMemory, _widget: u32) -> bool {
         false
     }
@@ -211,7 +211,7 @@ pub trait Host: Send + Sync {
     /// and objects it draws (`ui_overlay::model::view`). The overlay draws
     /// the widget; the host may queue a pass of its own beside it (the
     /// Forge monitor on the Appearance page,
-    /// docs/game/forge-monitor-appearance.md, ML4b).
+    /// docs/extensions/forge/forge-monitor-appearance.md, ML4b).
     fn model_view(
         &self,
         _mem: &mut dyn GuestMemory,
@@ -473,7 +473,7 @@ fn place_strings(b: &mut Builder) {
 
 /// The screen-quad batch (`0x00035b90` begin, `0x000363a0` one quad,
 /// and the end's state reset `0x0001e930`;
-/// docs/graphics/native-ui-producers.md). Their callers are the string
+/// docs/rewrites/native-render/ui/native-ui-producers.md). Their callers are the string
 /// draw ([`place_strings`]) and the movie's draw (`0x00156960`,
 /// `bink_hle`), both Rust's, so these bodies and the state helpers below
 /// them (`0x000142f0`, `0x00015180`, `0x0001ef70`, `0x0001cf50`,
@@ -593,7 +593,7 @@ impl Feature for NativeHud {
             ID,
             "The HUD's and the UI's screen draws met by the native GPU renderer",
         ).always_on()
-        .doc("docs/graphics/native-renderer.md")
+        .doc("docs/rewrites/native-render/native-renderer.md")
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {

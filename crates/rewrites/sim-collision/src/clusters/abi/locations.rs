@@ -1,7 +1,7 @@
 //! The structure-BSP location helpers beside `COLLISION_LOCATION`
 //! (`0x11bed0`): small register-exact bodies, each with the guest calls it
 //! makes as call transfers resumed at the retail site after each
-//! (`docs/engine/collision-queries.md`; the points are in
+//! (`docs/rewrites/sim-collision/collision-queries.md`; the points are in
 //! `guest_layout::points`). Every exit leaves the registers, the final flag
 //! producer and the stack writes retail leaves.
 use crate::glue::{Memory, Result, add_flags, call, inc_flags, logic_flags, pop, push, ret, sub_flags};

@@ -1,4 +1,4 @@
-//! The bounce rule (docs/game/superbounce.md, "The bounce rule"): whether
+//! The bounce rule (docs/live/superbounce/superbounce.md, "The bounce rule"): whether
 //! a primed body comes down into a superbounce, stepped a game tick at a
 //! time over the floor polygons under it, with no game.
 //!
@@ -19,7 +19,7 @@
 //! far from its edges), a level pinch (on an edge with no drift across
 //! it), or a landing.
 //!
-//! [`predict`] is the predictor of docs/game/notes/2026-11-23-why-bounces-work.md
+//! [`predict`] is the predictor of docs/live/superbounce/notes/2026-11-23-why-bounces-work.md
 //! ("The predictor"), with two changes: the speed across the edge is the
 //! horizontal velocity across the edge's horizontal line (the note's took
 //! the in-plane direction, which on a ramp counts the fall itself), and
@@ -66,7 +66,7 @@ pub const DRIFT_MIN: f32 = 0.1;
 /// leaves +6.2, 0.20 +9.4, 0.30 +13.0.
 pub const DRIFT_FULL: f32 = 0.15;
 /// What the solver adds to the vertical speed on a full launch, by the
-/// speed the body falls in at (Trace, docs/game/notes/2026-11-23-why-bounces-work.md,
+/// speed the body falls in at (Trace, docs/live/superbounce/notes/2026-11-23-why-bounces-work.md,
 /// "Faster falls bounce from above"): 18.5 at 5.4, 19.8 at 9, 21.9 at 13.
 /// The fall speed comes off it, so the launch is the sum less the speed.
 pub const PUSH: [(f32, f32); 3] = [(5.4, 18.5), (9.0, 19.8), (13.0, 21.9)];
@@ -124,7 +124,7 @@ pub fn launch(speed: f32, across: f32) -> f32 {
 
 /// The contact solver's constants for a body against the level (the
 /// world constructor `0x003101c0` from the info Halo builds in
-/// `0x001c2d40`; docs/game/superbounce.md, "The launch").
+/// `0x001c2d40`; docs/live/superbounce/superbounce.md, "The launch").
 pub mod solver {
     /// Passes of the island solve (`W+0x17c`, info `+0x4c`).
     pub const ITERATIONS: usize = 8;
@@ -161,7 +161,7 @@ fn dot3(a: [f64; 3], b: [f64; 3]) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
-/// The contact solver (docs/game/superbounce.md, "The launch") on a body
+/// The contact solver (docs/live/superbounce/superbounce.md, "The launch") on a body
 /// of [`solver::INVERSE_MASS`] against the fixed level, touching two
 /// faces at once. `normals` point from each face to the body, `sep` is
 /// each contact's separation (negative in the floor) and `v` the body's

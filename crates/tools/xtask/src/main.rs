@@ -216,7 +216,7 @@ fn describe(ws: &Workspace, o: &Opts, sel: &Selection) {
 }
 
 /// Generate `sim-tags`'s structs from the definitions: `tags`'s `tags_gen`
-/// example (docs/engine/tag-store.md). With `--check`, only check the file.
+/// example (docs/rewrites/sim-tags/tag-store.md). With `--check`, only check the file.
 fn cmd_tags_gen(ws: &Workspace, o: &Opts) -> Result<bool> {
     let file = ws.root.join("crates/rewrites/sim-tags/src/generated.rs");
     let mut c = proc::cargo(&ws.root);

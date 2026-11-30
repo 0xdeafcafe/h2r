@@ -1,4 +1,4 @@
-//! The superbounce HUD on the kit (docs/game/hud-kit.md, "The superbounce
+//! The superbounce HUD on the kit (docs/tools/hud-kit/hud-kit.md, "The superbounce
 //! HUD on the kit"), made of things Halo 2 already draws:
 //!
 //! - the arming bar, Assault's own (`ui\hud\scoreboard`'s
@@ -54,7 +54,7 @@ pub const SAMPLE_DROP_M: f32 = 3.0;
 /// before it sleeps, where the prompt line warns ([`PROMPT_KEEP_MOVING`]).
 pub const LOW_CHARGE: f32 = 0.5;
 /// The arming bar's fill at each recipe step before the word is -3
-/// (docs/game/hud-kit.md, "The arming bar").
+/// (docs/tools/hud-kit/hud-kit.md, "The arming bar").
 pub const FILL_NEAR: f32 = 0.0;
 pub const FILL_UNDER: f32 = 1.0 / 3.0;
 pub const FILL_HELD: f32 = 2.0 / 3.0;
@@ -74,7 +74,7 @@ pub const FRAME_HEIGHT: i16 = 408;
 /// [`RETAIL_ARM_FULL`], from the centre: a centre-anchored widget stays
 /// mid-screen when the host pins the HUD's corners to a wide window's
 /// edges, and the tracker does not
-/// (docs/graphics/high-resolution.md, "HUD and UI").
+/// (docs/rewrites/native-render/post/high-resolution.md, "HUD and UI").
 pub const ARM_FULL: (i16, i16) = (160, 325);
 /// The retail widget's fullscreen place: centre, 110 down (V).
 pub const RETAIL_ARM_FULL: (i16, i16) = (0, 110);
@@ -87,7 +87,7 @@ pub const RETAIL_ARM_SPLIT: (i16, i16) = (0, 27);
 /// under it the training box and the reticle take the rest of a 204-high
 /// frame. 35 up is clear of the prompt's first line (the frame's top
 /// plus 35, a line of font 5) and under the navpoint's arrow at its
-/// sample (docs/game/hud-kit.md, "The arming bar").
+/// sample (docs/tools/hud-kit/hud-kit.md, "The arming bar").
 pub const ARM_SPLIT: (i16, i16) = (272, 67);
 /// In a quarter view (272 by 204), [`ARM_SPLIT`]'s height, 7 left of the
 /// centre: the quarter frame has no row free between the navpoint's
@@ -100,7 +100,7 @@ pub const ARM_QUARTER: (i16, i16) = (129, 67);
 pub const ASSAULT_ARMING_D: u16 = 0x400;
 
 /// The default crouch button's glyph, the left stick click (U+E110,
-/// docs/input/button-icons.md).
+/// docs/platform/input/button-icons.md).
 pub const CROUCH: &str = "\u{e110}";
 /// The prompt line's verbs: the recipe's steps, the warning while primed
 /// and still, and the new charge after a loss.
@@ -131,7 +131,7 @@ pub const MESSAGE_LOST_CROUCHED: &str = "Charge lost: you crouched";
 /// The widest notification: the most characters, all of them plain.
 pub const MESSAGE_LONGEST: &str = MESSAGE_LOST_STOOD_STILL;
 
-/// A superbounce medal (docs/game/superbounce.md, "Medals"): the chain's
+/// A superbounce medal (docs/live/superbounce/superbounce.md, "Medals"): the chain's
 /// tiers, then Bounced, then Monster Bounce. Which bounce earns which is the chain's rule
 /// (`game::superbounce_chain::bounce_medals`); this is how each shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -170,7 +170,7 @@ pub const MEDALS: [Medal; 8] = [
 
 /// Each medal's glyph in the HUD message fonts: new art added at spare
 /// private-use code points by the font rewrite (`font::medals`,
-/// docs/game/hud-kit.md, "The medals"). New art changes the pictures, not
+/// docs/tools/hud-kit/hud-kit.md, "The medals"). New art changes the pictures, not
 /// these.
 pub const MEDAL_GLYPHS: [(Medal, char); 8] = [
     (Medal::Superbounce, '\u{e2a0}'),
@@ -256,7 +256,7 @@ pub enum Scan {
     Failed,
 }
 
-/// Where the player is in the recipe, then the charge (docs/game/hud-kit.md,
+/// Where the player is in the recipe, then the charge (docs/tools/hud-kit/hud-kit.md,
 /// "The charge meter").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Phase {
@@ -316,7 +316,7 @@ impl Verb {
     }
 }
 
-/// Why the charge went (docs/game/superbounce.md, "Charge").
+/// Why the charge went (docs/live/superbounce/superbounce.md, "Charge").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Lost {
     /// The body stood still until it slept.
@@ -791,7 +791,7 @@ mod tests {
         assert_eq!(state("under").get(NAVPOINT).unwrap().text, "1");
     }
 
-    /// The verbs on the prompt line by phase (docs/game/hud-kit.md, "The
+    /// The verbs on the prompt line by phase (docs/tools/hud-kit/hud-kit.md, "The
     /// charge meter"); the charge itself is the readout's segments'.
     #[test]
     fn the_prompts_follow_the_recipe() {

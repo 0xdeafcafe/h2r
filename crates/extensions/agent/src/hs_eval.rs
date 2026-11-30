@@ -1,15 +1,15 @@
 //! `hs.eval`: one HaloScript expression, compiled against the loaded map's
-//! scripts and evaluated at a tick boundary (docs/runtime/agent-api.md,
-//! "HaloScript state"; docs/editor/rich-editors.md, "Scripts").
+//! scripts and evaluated at a tick boundary (docs/extensions/agent/agent-api.md,
+//! "HaloScript state"; docs/apps/studio/rich-editors.md, "Scripts").
 //!
 //! The expression is wrapped in a static script of a copy of the loaded
 //! scenario's tables (`hs::compile`, with the builtin catalog read from the
 //! running image and the names the map's own calls give them), then run
 //! on `hs::vm`, the native evaluator that mirrors the retail one
-//! (docs/engine/hs_vm.md), over a snapshot: the scenario's tables and the
+//! (docs/formats/hs/hs_vm.md), over a snapshot: the scenario's tables and the
 //! live cells of its globals, read at this boundary. Nothing is written
 //! back to the game. A builtin that reaches the game's objects, AI or sound
-//! needs the guest-backed engine (docs/engine/hs_vm.md, "Not verified") and
+//! needs the guest-backed engine (docs/formats/hs/hs_vm.md, "Not verified") and
 //! is refused by name; control flow, arithmetic, comparison, `set` of a
 //! global (in the snapshot) and reads of scenario globals run.
 use agent_proto::{RpcError, code};

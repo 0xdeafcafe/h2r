@@ -1,7 +1,7 @@
 //! The raw-offset ratchet: guest field offsets belong in this crate, so
 //! the crates that read guest structures may not add more hand-written
 //! `+ 0x..` or `wrapping_add(0x..)` than they have today
-//! (docs/engine/guest-layout.md, review section 3.4).
+//! (docs/hooking/guest-layout/guest-layout.md, review section 3.4).
 //!
 //! The count is textual (every such addition in a crate's `src`, comment
 //! lines aside), so it also counts arithmetic that is not a guest field;

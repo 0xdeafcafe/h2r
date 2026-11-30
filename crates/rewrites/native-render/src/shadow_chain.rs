@@ -1,4 +1,4 @@
-//! A private object-shadow chain (docs/graphics/native-shadow-layers.md,
+//! A private object-shadow chain (docs/rewrites/native-render/lighting/native-shadow-layers.md,
 //! "A private chain"): the mask the casters draw, the filter's partner and
 //! the casters' depth, owned by the stage instead of the guest's targets
 //! 10 and 11. The casters record into the mask with the begin's clear, the

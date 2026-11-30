@@ -88,7 +88,7 @@ pub fn style() -> HudStyle {
 }
 
 /// The style in force, as a machine snapshot keeps it
-/// (docs/runtime/snapshots.md): one byte, 0 before any game. It is not
+/// (docs/runtime/snapshot/snapshots.md): one byte, 0 before any game. It is not
 /// picked again from the loaded map at a load, because the choice counts
 /// only from a game start and may have changed since the saved one.
 pub fn save_state() -> Vec<u8> {
@@ -111,7 +111,7 @@ pub struct Hud;
 impl hooks::Feature for Hud {
     fn manifest(&self) -> Manifest {
         Manifest::new("hud", "Which HUD a game shows: Halo 1's or Halo 2's")
-            .doc("docs/halo1/multiplayer.md")
+            .doc("docs/tools/h1/multiplayer/multiplayer.md")
     }
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
         b.game().on_start(

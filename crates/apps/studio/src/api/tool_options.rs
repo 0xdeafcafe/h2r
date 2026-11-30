@@ -1,4 +1,4 @@
-//! `tool.*` (docs/editor/scenario-editor.md, "Tool options"): the Level
+//! `tool.*` (docs/tools/scenario-edit/scenario-editor.md, "Tool options"): the Level
 //! viewport's Sapien-style tool options as the agent API. `tool.options`
 //! reads and sets them, `tool.nudge` presses a nudge key on the selection,
 //! `tool.drop` rests the selection on the surface below it, `tool.place`

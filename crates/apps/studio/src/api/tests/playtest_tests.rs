@@ -2,7 +2,7 @@
 //! (`fixture::fixture_with_pathfinding`: the room at `ROOM_AT`, walled at
 //! its low and high x) and an invented bots' mesh: two floor halves
 //! walked between, and an island past the room's far wall
-//! (docs/editor/playtest.md, "Static checks", slice PT1).
+//! (docs/apps/studio/playtest.md, "Static checks", slice PT1).
 
 use super::*;
 

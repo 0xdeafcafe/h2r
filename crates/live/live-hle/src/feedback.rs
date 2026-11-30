@@ -1,6 +1,6 @@
 //! `XOnlineFeedbackSend` (`0x003a0890`): a player's complaint about another
 //! player, or a commendation, sent to the server as a player report
-//! (docs/live/live-api.md "Player reports").
+//! (docs/live/live-server/api/live-api.md "Player reports").
 //!
 //! The entry takes eight stack words: the controller, the target's XUID by
 //! value (its 64-bit id and its flags, three words), the XDK feedback type,

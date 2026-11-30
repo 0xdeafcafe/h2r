@@ -1,4 +1,4 @@
-//! A model of the engine's MOPP interpreters (docs/formats/mopp.md).
+//! A model of the engine's MOPP interpreters (docs/formats/mopp/mopp.md).
 //!
 //! The XBE carries three interpreters with one opcode table between them
 //! (E: the byte tables at `0x00300860`, `0x003016a8`, `0x0030284c` map

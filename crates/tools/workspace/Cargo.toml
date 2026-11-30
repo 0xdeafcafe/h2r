@@ -1,6 +1,6 @@
 [package]
 name = "workspace"
-description = "The package build: the builder registry, Layered tag sources and the build of a package set onto a map's TagSet (docs/editor/studio-redesign.md, \"Packages\")"
+description = "The package build: the builder registry, Layered tag sources and the build of a package set onto a map's TagSet (docs/apps/studio/studio-redesign.md, \"Packages\")"
 edition.workspace = true
 version.workspace = true
 license.workspace = true

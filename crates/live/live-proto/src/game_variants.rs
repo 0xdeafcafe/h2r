@@ -1,4 +1,4 @@
-//! Published game variants (docs/live/live-api.md "Game variants"): a
+//! Published game variants (docs/live/live-server/api/live-api.md "Game variants"): a
 //! game variant is a whole `.h2variant` file (`variants::portable`,
 //! version 2), kept by the SHA-256 of its canonical bytes as a
 //! server-signed [`PUBLISHED`] event on the variant's [`stream`], and taken
@@ -99,7 +99,7 @@ pub struct Variant {
     #[serde(default)]
     pub settings: Vec<Setting>,
     /// The kinds of game the variant may play in, by the script policy
-    /// (docs/game/rules-engine.md, "Roles, powers and capabilities"):
+    /// (docs/formats/rules/rules-engine.md, "Roles, powers and capabilities"):
     /// `custom`, `hopper` and `ranked`, in that order, those its script's
     /// capabilities allow. Every kind with no script.
     #[serde(default)]

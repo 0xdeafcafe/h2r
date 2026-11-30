@@ -1,4 +1,4 @@
-# A two-team Firefight sim match (docs/runtime/sim.md, "Firefight"):
+# A two-team Firefight sim match (docs/live/sim-bench/sim.md, "Firefight"):
 # `h2 sim run` this file. Crossfire on Beaver Creek: two Clankers on each
 # player team, each team fighting the waves and the other team. The AI is
 # a team of its own and never a seat. The map is the kit package

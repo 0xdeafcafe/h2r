@@ -1,4 +1,4 @@
-// The workbench editor's Monaco half (docs/game/rules-engine.md,
+// The workbench editor's Monaco half (docs/formats/rules/rules-engine.md,
 // "Workbench"), loaded only by RulesEditor's dynamic import so Monaco is a
 // chunk of its own: the core editor (no bundled languages, one editor
 // worker), the `h2rules` language with its Monarch grammar, the providers

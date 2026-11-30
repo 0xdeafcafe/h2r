@@ -1,5 +1,5 @@
 //! The joint constraint builders, `vt[+0x24]` of the six classes Halo's
-//! `0x001d77d0` builds (docs/engine/havok-step.md, "Constraints"):
+//! `0x001d77d0` builds (docs/rewrites/sim-havok/havok-step.md, "Constraints"):
 //! `thiscall` on the constraint with the pair words and the cursor
 //! (`ret 8`). Each writes a header (`0x0031e770`) and then its rows and
 //! schemas at the cursor: linear rows (`0x30` bytes, schema

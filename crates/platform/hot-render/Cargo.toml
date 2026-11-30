@@ -1,6 +1,6 @@
 [package]
 name = "hot-render"
-description = "Hot iteration on the host renderer: WGSL overrides of translated programs from a watched directory, tunable parameters and toggles (docs/graphics/hot-iteration.md)"
+description = "Hot iteration on the host renderer: WGSL overrides of translated programs from a watched directory, tunable parameters and toggles (docs/platform/hot-render/hot-iteration.md)"
 edition.workspace = true
 version.workspace = true
 license.workspace = true

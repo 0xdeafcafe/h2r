@@ -1,6 +1,6 @@
 //! The guest's side of `sim_script::natives`: the area host traits over
 //! guest memory, with the retail offsets each body's evaluator uses
-//! (docs/engine/hs_vm.md, "Builtins in Rust"). A store that gets a typed
+//! (docs/formats/hs/hs_vm.md, "Builtins in Rust"). A store that gets a typed
 //! API takes its methods from here, one trait at a time; the bodies do not
 //! change.
 //!
@@ -400,7 +400,7 @@ impl ObjectHost for GuestHost<'_> {
     /// The delete (`0x000b8540`) makes guest calls, so it runs between
     /// segments ([`super::delete`]): the body stops here, the object is
     /// named in [`Self::deleting`], and the driver deletes it and runs the
-    /// body again (docs/engine/hs_vm.md, "Builtins in Rust").
+    /// body again (docs/formats/hs/hs_vm.md, "Builtins in Rust").
     fn delete_object(&mut self, object: u32) -> HostResult<()> {
         self.deleting = Some(object);
         Err(Fault { at: 0, write: false })

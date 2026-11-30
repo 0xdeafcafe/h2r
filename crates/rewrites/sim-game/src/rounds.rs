@@ -1,6 +1,6 @@
 //! Tick row 17 (`0x15ca10`, `post_game`) and the round state machine under
 //! it (`0x15c550`): the steps between the guest calls the rows make, over
-//! [`engine::State`] and [`engine::Env`] (docs/engine/sim-world.md, "The
+//! [`engine::State`] and [`engine::Env`] (docs/rewrites/sim-world/sim-world.md, "The
 //! game store"). `G` is the game globals, `E` the engine globals, `T` the
 //! game time:
 //!

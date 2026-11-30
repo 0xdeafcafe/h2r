@@ -1,4 +1,4 @@
-//! Map pack maps for the stats site's art (docs/live/live-art.md, "Map pack"):
+//! Map pack maps for the stats site's art (docs/live/live-server/art/live-art.md, "Map pack"):
 //! found on the Multiplayer Map Pack disc itself or where `h2
 //! import-mappack` installed them, each with what its map list record
 //! says (map id, English name and description). The extractor then draws
@@ -7,9 +7,9 @@
 //! build invented records and files.
 //!
 //! - **The disc**: every `/demos/dlc/<package>/` directory's `.map` files,
-//!   named by the package's `patch_v3.lvl` records (docs/game/map-pack.md 1).
+//!   named by the package's `patch_v3.lvl` records (docs/formats/content/map-pack.md 1).
 //! - **Installed**: `<data>/disk/Partition1/TDATA/4D530064/$c/<offer>/`,
-//!   one map and its version 2 `patch.lvl` per package (docs/game/map-pack.md 5).
+//!   one map and its version 2 `patch.lvl` per package (docs/formats/content/map-pack.md 5).
 
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};

@@ -1,4 +1,4 @@
-//! Packing extracted game art for the web (docs/live/live-art.md,
+//! Packing extracted game art for the web (docs/live/live-server/art/live-art.md,
 //! "Packing"): the last step of `h2 live assets extract`, so both homes
 //! (this server's `/art/game/` and the published bucket the Worker
 //! redirects to) send the same bytes.

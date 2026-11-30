@@ -1,5 +1,5 @@
 //! The loaded map's placement rows, read from the running scenario
-//! (docs/game/forge-map-variants.md, "Things" and "Naming an entry").
+//! (docs/extensions/forge/forge-map-variants.md, "Things" and "Naming an entry").
 //!
 //! [`read`] walks every block `map::scenario_layout` names: the block's
 //! `(count, address)` pair in the loaded scenario root, then each row's
@@ -63,7 +63,7 @@ pub(crate) struct MapRows {
 }
 
 /// What a thing is to a player: the session's own kinds
-/// (docs/game/forge-map-variants.md, "Things").
+/// (docs/extensions/forge/forge-map-variants.md, "Things").
 pub(crate) use forge::ThingKind;
 
 /// One thing of the loaded map: an entry of a block, named by its index

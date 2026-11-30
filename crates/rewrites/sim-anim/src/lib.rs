@@ -1,7 +1,7 @@
 //! Animation sampling and node matrices for the simulation rewrite
-//! (docs/engine/sim-rewrite.md phases 1a to 1d; the contracts are
-//! docs/engine/anim-sampling.md, docs/engine/skeleton-walk.md and
-//! docs/engine/markers.md and docs/engine/animation-manager.md).
+//! (docs/rewrites/sim-rewrite.md phases 1a to 1d; the contracts are
+//! docs/rewrites/sim-anim/anim-sampling.md, docs/rewrites/engine/skeleton-walk.md and
+//! docs/rewrites/engine/markers.md and docs/rewrites/sim-anim/animation-manager.md).
 //!
 //! The guest evaluates an animation at a frame by walking per-node flag
 //! arrays and calling a codec function per channel per node. Here each

@@ -1,5 +1,5 @@
 //! What the built-in objective scripts put on the show state for the HUD
-//! (docs/game/rules-world-api.md, "The HUDs a script feeds"): the mark over
+//! (docs/formats/rules/rules-world-api.md, "The HUDs a script feeds"): the mark over
 //! a thing that moves, and the Territories count that is each viewer's own.
 //! Run on the fake game, read the way a viewer's HUD reads it
 //! (`rules::show::view`).

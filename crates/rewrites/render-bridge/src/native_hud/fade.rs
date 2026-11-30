@@ -1,5 +1,5 @@
 //! The fade `0x00040890` made in Rust (native-only plan, `nor-10c`;
-//! docs/graphics/native-menus-overlay.md, "The fade in Rust"). The guest
+//! docs/rewrites/native-render/ui/native-menus-overlay.md, "The fade in Rust"). The guest
 //! body never runs.
 //!
 //! | Guest | Rust |

@@ -1,5 +1,5 @@
 //! The guest's Direct3D entries with no device behind them
-//! (docs/graphics/d3d-entries.md).
+//! (docs/rewrites/render-bridge/guest-entries.md).
 //!
 //! Every entry the retail D3D library exposes to game code (88 of them) and
 //! its static initialiser is overridden, and [`answer`] says how each one

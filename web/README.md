@@ -5,7 +5,7 @@ The web front end for h2recomp's Xbox Live replacement
 online, the games they are playing as they happen (live top-down map,
 scoreboard, kill feed), replays of finished games, and the raw event log with
 signature checks. It is built against the contract in
-[live-api.md](../docs/live/live-api.md) and
+[live-api.md](../docs/live/live-server/api/live-api.md) and
 [live-security.md](../docs/live/live-security.md).
 
 Stack: TypeScript, SolidJS, @solidjs/router, Vite, plain CSS, three.js for the
@@ -39,7 +39,7 @@ with `?server=https://live.example.net`.
 | `bun run preview`, `bun run preview:halo2` | serve a production build |
 | `bun test` | unit tests (reducer, interpolation, replay, reconnect, signatures, derived stats, sign-up JWS, player models and shots; the halo2 page's too) |
 | `bun run typecheck` | `tsc --noEmit`, strict, for the Live app and the halo2 page (`typecheck:app`, `typecheck:halo2`) |
-| `bun run wasm`, `bun run room`, `room:cover`, `room:poster` | the halo2 page's Rust module and its room ([web-play.md](../docs/runtime/web-play.md), [web-room.md](../docs/runtime/web-room.md)) |
+| `bun run wasm`, `bun run room`, `room:cover`, `room:poster` | the halo2 page's Rust module and its room ([web-play.md](../docs/apps/h2-web/web-play.md), [web-room.md](../docs/apps/h2-web/web-room.md)) |
 | `bun run banner` | draw the stats banners from extracted game art |
 | `bun run brand` | draw the favicons, app icons and link-preview card into `public/` |
 | `bun run bench:telemetry`, `bun run bench:viewer` | benchmarks |
@@ -49,15 +49,15 @@ with `?server=https://live.example.net`.
 - `src/state/`: the live store, the stream client, the pure reducer, frames and replays, signature verification.
 - `src/dash/`: the dashboard (the "live" side). `src/stats/`: the stats site. `src/map/`, `src/viewer/`: the 2D map and the 3D viewer.
 - `src/lib/`, `src/styles/`: pure helpers, CSS. `src/shared/`: what the halo2 page shares (the theme tokens, the Michroma face, the brand mark).
-- `halo2/`: h2r in the browser at `/halo2/`, a page of its own with its own Vite build ([web-play.md](../docs/runtime/web-play.md)).
+- `halo2/`: h2r in the browser at `/halo2/`, a page of its own with its own Vite build ([web-play.md](../docs/apps/h2-web/web-play.md)).
 - `mock/`: the Bun mock server, with real Ed25519 signing and a simulated world.
 - `public/art/`: original raster art ([ART.md](public/art/ART.md)).
 - `banner/`, `brand/`, `bench/`, `test/`: generators, benchmarks and tests.
 
 ## Docs
 
-- [web-app.md](../docs/live/web-app.md): the pages, mock server knobs (`H2_MOCK_*`), stats and derived numbers, sign-up, social features, link previews, and the architecture.
-- [web-viewer.md](../docs/live/web-viewer.md): the optional game art and the 3D game viewer.
-- [web-boundary.md](../docs/live/web-boundary.md): what goes on the dashboard and what on the stats site.
-- [live-admin.md](../docs/live/live-admin.md): the Halo admin area.
+- [web-app.md](../docs/live/web/web-app.md): the pages, mock server knobs (`H2_MOCK_*`), stats and derived numbers, sign-up, social features, link previews, and the architecture.
+- [web-viewer.md](../docs/live/web/web-viewer.md): the optional game art and the 3D game viewer.
+- [web-boundary.md](../docs/live/web/web-boundary.md): what goes on the dashboard and what on the stats site.
+- [live-admin.md](../docs/live/live-server/admin/live-admin.md): the Halo admin area.
 - [live.md](../docs/live/live.md): the service this app talks to.

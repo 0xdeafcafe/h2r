@@ -120,19 +120,19 @@ pub struct Drag {
 
 /// Why the editor refuses to grow a block while growth is off.
 pub const GROWTH_REFUSAL: &str = "the block is full: growing it needs more tag memory, and the \
-     engine's headroom for that is not established (docs/editor/scenario-editor.md §6)";
+     engine's headroom for that is not established (docs/tools/scenario-edit/scenario-editor.md §6)";
 
 /// Why a script table may not outgrow the map's.
 pub const SCRIPT_GROWTH_REFUSAL: &str = "a script table is longer than the map's: growing it \
      appends a copy to the map's metadata, and the engine's headroom for more tag memory is not \
-     established (docs/editor/scenario-editor.md §6): turn on Edit > Allow growing full blocks \
+     established (docs/tools/scenario-edit/scenario-editor.md §6): turn on Edit > Allow growing full blocks \
      to do it";
 
 /// Why a scenario data reference may not grow past the room its source
 /// had while growth is off.
 pub const DATA_GROWTH_REFUSAL: &str = "the data is longer than it was in the source. Growing it \
      appends a copy to the map's metadata, and the engine's headroom for more tag memory is not \
-     established (docs/editor/scenario-editor.md §6): turn on Edit > Allow growing full blocks \
+     established (docs/tools/scenario-edit/scenario-editor.md §6): turn on Edit > Allow growing full blocks \
      to do it";
 
 /// The editor state over one map.
@@ -168,7 +168,7 @@ pub struct Session {
     next_key: u64,
     /// Whether adding may grow a block past its source size (appending it
     /// to the map's metadata). Off: the engine's headroom for more tag
-    /// memory is not established (docs/editor/scenario-editor.md §6).
+    /// memory is not established (docs/tools/scenario-edit/scenario-editor.md §6).
     allow_growth: bool,
     /// The runtime data root; packages live in `<data>/maps`.
     data_root: PathBuf,
@@ -1057,7 +1057,7 @@ impl Session {
 
     /// Give the scenario's data reference at `pair` the payload `bytes`,
     /// of any length, as one undo step: the session's form of the tag
-    /// editor's `TagDoc::resize_data` (docs/editor/rich-editors.md, "Data
+    /// editor's `TagDoc::resize_data` (docs/apps/studio/rich-editors.md, "Data
     /// that changes length"). The save writes it in place or appends it
     /// ([`Scenario::changes`]).
     pub fn resize_data(&mut self, pair: u32, bytes: Vec<u8>, label: &str) -> Result<()> {

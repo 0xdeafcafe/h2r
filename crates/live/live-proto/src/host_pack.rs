@@ -1,5 +1,5 @@
 //! Several dedicated-host matches in one container
-//! (docs/live/dedicated-host.md#packed-hosts).
+//! (docs/live/live-server/dedicated-host/dedicated-host.md#packed-hosts).
 //!
 //! A pack is one container (or one local supervisor process) running up to
 //! [`Limits::max_matches`] matches, each a separate `h2 host run` child with
@@ -159,7 +159,7 @@ pub enum SlotClass {
     #[default]
     Shared,
     /// The whole pack: a Firefight match runs every actor's AI on the host
-    /// (docs/game/ai-networking.md, "CPU on the host"), so it starts only
+    /// (docs/live/actor-net/ai-networking.md, "CPU on the host"), so it starts only
     /// in an empty pack and the pack admits nothing beside it. On a small
     /// pack that is one whole vCPU.
     Whole,

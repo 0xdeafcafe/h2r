@@ -1,5 +1,5 @@
 // The lifted module, kept in the visitor's browser between visits
-// (docs/runtime/web-runtime.md, "In the page"): the game worker
+// (docs/runtime/web-runtime/web-runtime.md, "In the page"): the game worker
 // (gameWorker.ts) lifts default.xbe once and later visits take the module
 // from the origin's private file system instead of lifting again. The lift
 // is a pure function of the XBE's bytes and the lifter's (crates/apps/lift-web

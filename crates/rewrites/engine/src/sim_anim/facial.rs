@@ -1,6 +1,6 @@
 //! A speaking unit's facial sequence over guest memory: the unit's entry
 //! `0x10e480`, the custom-state test `0x11b930` and the channel blend
-//! `0x10de40` (docs/engine/sound-instances.md, "Owners").
+//! `0x10de40` (docs/rewrites/sim-sound/sound-instances.md, "Owners").
 //!
 //! The sequence is a run of key tracks the sound's extra-info resource
 //! holds; the blend samples every track at the line's time, mixes it with

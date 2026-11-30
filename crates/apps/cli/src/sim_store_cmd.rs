@@ -1,6 +1,6 @@
 //! `h2 sim store`: builds the per-map stores a sim or light host can
 //! serve instead of the disc (crates/runtime/vfs/src/sim_store.rs,
-//! docs/runtime/sim.md "Sim stores").
+//! docs/live/sim-bench/sim.md "Sim stores").
 //!
 //! One recording covers the build: run the sim once with
 //! `H2_SIM_STORE_RECORD=<file>` (each run merges into the file), then
@@ -25,7 +25,7 @@ read of it through the VFS during a run with H2_SIM_STORE_RECORD=<FILE>
 verified byte for byte against the disc. A sim or light host with
 H2_SIM_STORE=<DIR> then serves the map from the store, never the disc;
 a read of unrecorded bytes is an error naming the range. `all` builds
-every map the recording holds (docs/runtime/sim.md, \"Sim stores\").";
+every map the recording holds (docs/live/sim-bench/sim.md, \"Sim stores\").";
 
 pub fn run(args: Vec<String>) -> Result<()> {
     let mut it = args.into_iter();

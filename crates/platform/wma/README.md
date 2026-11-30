@@ -33,4 +33,4 @@ it xWMA streams, and `cli` runs it.
 
 ## Docs
 
-- [docs/audio/wma.md](../../../docs/audio/wma.md)
+- [docs/platform/wma/wma.md](../../../docs/platform/wma/wma.md)

@@ -1,5 +1,5 @@
 //! The island split pass `0x0030e720` as a stage machine in the Havok shell
-//! (docs/engine/havok-integrate.md, "The split pass"; slice HV5). The
+//! (docs/rewrites/sim-havok/havok-integrate.md, "The split pass"; slice HV5). The
 //! integrate phase calls it, thiscall on the world, when the world's split
 //! byte `W+0x23c` is set. It walks the world's islands from the last, and
 //! for each:

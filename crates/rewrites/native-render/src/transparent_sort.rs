@@ -1,5 +1,5 @@
 //! The back-to-front sort of the transparent items on the GPU
-//! (docs/graphics/native-transparents.md, "The sort on the GPU").
+//! (docs/rewrites/native-render/world/native-transparents.md, "The sort on the GPU").
 //!
 //! The guest sorts the live entries by `(class, depth, tie)` with
 //! `0x0013df80` (comparator `0x0001e700`; the Rust twin is

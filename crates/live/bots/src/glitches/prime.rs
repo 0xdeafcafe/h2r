@@ -1,4 +1,4 @@
-//! Priming a super bounce (docs/game/superbounce.md, "The pair word"):
+//! Priming a super bounce (docs/live/superbounce/superbounce.md, "The pair word"):
 //! standing up out of a forced crouch leaves the player's level-pair word
 //! at -3, and only a landing with the word at -3 bounces.
 //!
@@ -10,7 +10,7 @@
 //! crouch again until it has bounced.
 //!
 //! With the crouch spot's way out known ([`PrimeRun::at`]) the bot does it
-//! as the measured recipe does (docs/game/superbounce.md, "The forced crouch leaves state", the recipe):
+//! as the measured recipe does (docs/live/superbounce/superbounce.md, "The forced crouch leaves state", the recipe):
 //! crouch, walk in, release, walk out. From a start outside the lip, a
 //! little out along the way out, it presses crouch and waits for the
 //! crouch to go down, crouch-walks in under the lip, holds, lets go while

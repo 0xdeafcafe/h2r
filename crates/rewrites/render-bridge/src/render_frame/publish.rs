@@ -1,4 +1,4 @@
-//! The present `0x00013f10` in Rust (docs/graphics/retire-d3d-display.md,
+//! The present `0x00013f10` in Rust (docs/rewrites/render-bridge/display.md,
 //! "The final display"): what the guest's body leaves in guest memory, with
 //! the swap made by the native scene's seal, so no frame enters the
 //! guest's present (which calls `D3DDevice_Swap`).

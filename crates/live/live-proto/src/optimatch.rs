@@ -7,7 +7,7 @@
 //! which attribute each parameter is compared with, and how. Values are the
 //! title's own (hopper ids, Halo 2's 1..50 skill levels, party sizes), so the
 //! server can filter and order sessions without knowing anything else about
-//! the game. See docs/live/live-matchmaking.md §7.
+//! the game. See docs/live/live-hle/live-matchmaking.md §7.
 use crate::session::AttributeValue;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;

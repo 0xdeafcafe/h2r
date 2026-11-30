@@ -1,4 +1,4 @@
-//! Areas on netgame flags in the editor (docs/game/gametype-markers.md,
+//! Areas on netgame flags in the editor (docs/formats/game-markers/gametype-markers.md,
 //! "Studio"), on the invented cache: the op, its undo and merging, the
 //! refusals, an area following its flag through a swap-removal, and
 //! converting a retail hill's corners.
@@ -174,7 +174,7 @@ fn a_lone_hill_flag_edits_the_default_area_and_a_bomb_spawn_has_none() {
 
 /// A saved map carries its areas at the end of its file, and the next open
 /// reads them back onto the flags they belong to, as no edit
-/// (docs/game/gametype-markers.md, "Areas saved with a map").
+/// (docs/formats/game-markers/gametype-markers.md, "Areas saved with a map").
 #[test]
 fn areas_are_saved_in_the_map_and_read_back_onto_their_flags() {
     let dir = std::env::temp_dir().join(format!("scenario-edit-saved-areas-{}", std::process::id()));

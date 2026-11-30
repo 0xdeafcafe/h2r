@@ -1,5 +1,5 @@
 //! Tiers, play and session forms, and a variant's name
-//! (docs/game/forge-map-variants.md, "The map variant file"). All inputs
+//! (docs/extensions/forge/forge-map-variants.md, "The map variant file"). All inputs
 //! are invented.
 use forge_doc::{
     BlockKind, BuilderVersions, Edit, Endpoint, EntryOp, Expected, FieldWrite, Forge, ForgeDoc,

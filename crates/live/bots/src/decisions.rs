@@ -62,7 +62,7 @@ pub struct Decisions {
     hit: Option<u32>,
     withdrew: Option<u32>,
     /// An outside order a rules script gave this bot
-    /// (docs/game/rules-world-api.md, "Bots"): the bot's goal while it
+    /// (docs/formats/rules/rules-world-api.md, "Bots"): the bot's goal while it
     /// stands. It survives a death; only `bot_free` clears it.
     order: Option<Order>,
 }
@@ -103,7 +103,7 @@ impl Decisions {
     }
 
     /// Gives the bot an outside order, or frees it (`None`)
-    /// (docs/game/rules-world-api.md, "Bots").
+    /// (docs/formats/rules/rules-world-api.md, "Bots").
     pub fn set_order(&mut self, order: Option<Order>) {
         self.order = order;
     }

@@ -1,4 +1,4 @@
-//! How a name plays the flag and the bomb (docs/game/bots.md, section 3.7,
+//! How a name plays the flag and the bomb (docs/live/bots/bots.md, section 3.7,
 //! "Roles"): the continuous leanings the CTF and Assault plans read from
 //! the bot's personality, itself a stable draw from its name within the
 //! difficulty's band (`name_profile`). The same name leans the same way in

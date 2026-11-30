@@ -1,6 +1,6 @@
 //! Our extension block: the options the game's record has no field for,
 //! kept in the record's spare bytes at `+0x10c..+0x12f`, which the game's
-//! clean-up never reads or clears (docs/game/game-options.md section 3).
+//! clean-up never reads or clears (docs/extensions/game/game-options.md section 3).
 //!
 //! All zero means "no extension", which is every retail variant. A block
 //! with a bad magic, version or CRC is ignored, so a record whose spare
@@ -18,7 +18,7 @@ const MAGIC: [u8; 2] = *b"hx";
 const VERSION: u8 = 1;
 /// Flag bit 1 is unlimited grenades; the other bits are reserved and read
 /// as off (the superbounce game type comes from a rules script, not a flag:
-/// docs/game/superbounce.md, "The superbounce game type").
+/// docs/live/superbounce/superbounce.md, "The superbounce game type").
 const UNLIMITED_GRENADES: u8 = 1 << 1;
 const CRC_AT: usize = LEN - 4;
 
@@ -30,7 +30,7 @@ pub const GRAVITY: RangeInclusive<u16> = 10..=400;
 pub const TEAM_SIZE: RangeInclusive<u8> = 0..=16;
 
 /// What the record's script reference names
-/// (docs/game/rules-engine.md, "Carrying a script").
+/// (docs/formats/rules/rules-engine.md, "Carrying a script").
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Mode {
     /// No script: the record plays as its own game type.

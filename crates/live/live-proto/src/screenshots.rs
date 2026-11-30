@@ -1,4 +1,4 @@
-//! Capture evidence for the Live mod galleries (docs/live/live-api.md).
+//! Capture evidence for the Live mod galleries (docs/live/live-server/api/live-api.md).
 
 use content::{MapId, Sha256};
 use serde::{Deserialize, Serialize};

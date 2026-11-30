@@ -1,5 +1,5 @@
 //! **Rebuild map** and the reload after **Build AI ground**
-//! (docs/game/forge-design.md, "Rebuild map"; docs/game/forge-map-variants.md,
+//! (docs/extensions/forge/forge-design.md, "Rebuild map"; docs/extensions/forge/forge-map-variants.md,
 //! "AI ground").
 //!
 //! A play copy is built from the document off the game thread, written as

@@ -1,4 +1,4 @@
-//! Map packages (docs/game/maps.md): a map is a base plus layers.
+//! Map packages (docs/formats/content/maps.md): a map is a base plus layers.
 //!
 //! - [`Manifest`]: a package's `manifest.toml`.
 //! - [`MapId`]: the identity of a map, the SHA-256 of its manifest's
@@ -9,9 +9,9 @@
 //!   turns a map name into the bytes to serve.
 //! - [`store`]: writing packages and `active.toml` (the editor's side).
 //! - [`campaign_list`]: campaigns past Halo 2's own, as 1.0's campaign level
-//!   list records (docs/halo1/campaign-picker.md).
+//!   list records (docs/extensions/h1-runtime/campaign-picker.md).
 //! - [`package`]: Studio's packages: manifest, lock, id and the load order
-//!   (docs/editor/studio-redesign.md).
+//!   (docs/apps/studio/studio-redesign.md).
 //! - [`playlist`]: a hopper fragment, what a `playlist` item holds.
 //! - [`map_pack`]: the Multiplayer Map Pack's maps, which packages can
 //!   take as their base.

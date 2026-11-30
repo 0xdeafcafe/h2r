@@ -1,7 +1,7 @@
 //! Which passes a light draws: the per-light flags `render_light_passes`
 //! (`0x00031170`) computes after the light's constants, and the
 //! implementation each lit material's layer-12 and layer-13 passes take
-//! under them (docs/graphics/native-lights-constants.md,
+//! under them (docs/rewrites/native-render/lighting/native-lights-constants.md,
 //! "Implementations").
 //!
 //! The path in the original:

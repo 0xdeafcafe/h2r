@@ -7,7 +7,7 @@ license.workspace = true
 [features]
 default = ["zstd"]
 # Compressed snapshot sections (snapshot's `zstd`, C). The web runtime
-# builds without it (docs/runtime/web-runtime.md).
+# builds without it (docs/runtime/web-runtime/web-runtime.md).
 zstd = ["snapshot/zstd"]
 # Exposes `Tables::synthetic` for other crates' tests (no retail data).
 synthetic = []

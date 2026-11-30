@@ -1,4 +1,4 @@
-//! The game engine's seam (docs/engine/sim-world.md, "Store slots"): the
+//! The game engine's seam (docs/rewrites/sim-world/sim-world.md, "Store slots"): the
 //! words of the game globals `G` (`[0x4e9ae8]`) that `sim_game::engine::State`
 //! holds, and the inputs rows 7, 17 and 22 read from the engine globals `E`
 //! (`[0x4e6948]`), the engine table and the game time

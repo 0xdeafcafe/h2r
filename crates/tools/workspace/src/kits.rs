@@ -1,4 +1,4 @@
-//! The `kit` builder: a named code builder of ours (docs/editor/studio-redesign.md,
+//! The `kit` builder: a named code builder of ours (docs/apps/studio/studio-redesign.md,
 //! "Contents"; "Each content path as a package").
 //!
 //! A `kit` item's `source` is its settings, `kits/<name>.kit.yaml`; the file's
@@ -119,7 +119,7 @@ pub fn apply(_cx: &mut Cx<'_>, job: &Job<'_>) -> Result<(), Failure> {
 // ---- the kits' steps ----
 //
 // What each kit does to the files it is for. The rewrite runs them
-// (`PackageRewrite`; docs/editor/tag-workspace.md, "Kits are build
+// (`PackageRewrite`; docs/tools/workspace/tag-workspace.md, "Kits are build
 // steps"); the transforms are the game's (`game::campaign_cards`,
 // `game::icons`, `game::bot_mark`).
 

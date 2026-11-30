@@ -6,7 +6,7 @@
 //! so the checker and lowering see no module and the blob is the blob of
 //! that text. Diagnostics are mapped back through the line map to a file
 //! and a line in it (`lang::diagnose_files`). See
-//! `docs/game/rules-engine.md`, "Modules".
+//! `docs/formats/rules/rules-engine.md`, "Modules".
 //!
 //! The rules:
 //!

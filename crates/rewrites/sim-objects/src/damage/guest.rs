@@ -1,5 +1,5 @@
 //! What the damage instance's callees `d9b60`, `dc230`, `db210`, `d9490`
-//! and `d82e0` (docs/engine/lifted-to-rust-map.md, "Damage instance callees")
+//! and `d82e0` (docs/rewrites/sim-bridge/lifted-to-rust-map.md, "Damage instance callees")
 //! read and write: live guest memory by address, the object table and the
 //! tag table. One trait, so one live host serves all five kernels.
 

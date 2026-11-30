@@ -1,5 +1,5 @@
 //! Machine::quiescent over synthetic guests that really run: what a
-//! snapshot probe sees between slices (docs/runtime/snapshots.md).
+//! snapshot probe sees between slices (docs/runtime/snapshot/snapshots.md).
 mod common;
 use common::*;
 use kernel::quiesce::{Blocker, THREAD_RETURN};

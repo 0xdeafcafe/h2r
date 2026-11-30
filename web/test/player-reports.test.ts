@@ -1,4 +1,4 @@
-// Player reports for admins (docs/live/live-admin.md, "Player reports"): the
+// Player reports for admins (docs/live/live-server/admin/live-admin.md, "Player reports"): the
 // queue's parsing, the review rules and the two calls, with the token's
 // scope checked. Every gamertag, id and note is invented.
 

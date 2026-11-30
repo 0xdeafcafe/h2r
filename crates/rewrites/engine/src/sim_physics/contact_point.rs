@@ -1,5 +1,5 @@
 //! The add-point call `0x00302c70` as a take-over arm (`parity`,
-//! docs/engine/havok-convex.md, "The add-point arm"). The model is
+//! docs/rewrites/sim-havok/havok-convex.md, "The add-point arm"). The model is
 //! `sim_havok::contact_point::answer`: [`capture`] runs the call on a
 //! journal when the new point moves the slot it matches, which makes no
 //! call out, and holds the slot's stores with the registers the call

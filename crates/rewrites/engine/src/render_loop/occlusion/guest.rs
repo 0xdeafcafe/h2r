@@ -1,7 +1,7 @@
 //! The game's view and object state as the render front-end holds it
 //! while it builds a view's object render records: the visibility struct,
 //! the object datum array, the render camera, the view index and the frame
-//! counter (docs/graphics/occlusion-culling.md, "The read"). The native
+//! counter (docs/rewrites/engine/occlusion-culling.md, "The read"). The native
 //! renderer's stages, the scene step and the camera readers use them.
 //!
 //! Every address and offset is a research point from the read of the 1.0

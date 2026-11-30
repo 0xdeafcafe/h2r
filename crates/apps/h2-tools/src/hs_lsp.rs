@@ -1,5 +1,5 @@
 //! `h2 hs lsp`: a language server for a scenario's HaloScript working
-//! copy (`.hsc`) on stdin and stdout (docs/editor/rules-editors.md,
+//! copy (`.hsc`) on stdin and stdout (docs/formats/rules/rules-editors.md,
 //! "HaloScript"). Every answer comes from `hs::ide`, over the context
 //! Studio writes beside the file (`h2hs.json`, read again when it
 //! changes). Incremental sync in UTF-16 positions, as `h2 rules lsp`.

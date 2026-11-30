@@ -3,7 +3,7 @@ name = "sim-state"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
-description = "Typed, read-only views of the simulation for theater, stats, Live and the agent API (docs/engine/sim-rewrite-objects.md section 8)"
+description = "Typed, read-only views of the simulation for theater, stats, Live and the agent API (docs/rewrites/sim-objects/sim-rewrite-objects.md section 8)"
 
 [dependencies]
 # The layouts and the `Mem` trait the views read through.

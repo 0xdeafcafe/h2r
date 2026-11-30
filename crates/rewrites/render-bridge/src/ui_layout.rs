@@ -1,4 +1,4 @@
-//! The one UI layout rule (docs/graphics/high-resolution.md, "The game's
+//! The one UI layout rule (docs/rewrites/native-render/post/high-resolution.md, "The game's
 //! 640x480 assumptions"): the menus and the HUD place every draw with the
 //! same transform from the guest's 640x480 canvas to the window. Pure
 //! arithmetic, no guest reads; the hooks in `game::render_aspect` call it

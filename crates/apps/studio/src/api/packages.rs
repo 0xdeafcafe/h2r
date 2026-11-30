@@ -1,5 +1,5 @@
-//! `package.*`: the package document (docs/editor/agent-api.md, "Packages";
-//! docs/editor/studio-redesign.md, "Studio's side"). The reads and writes
+//! `package.*`: the package document (docs/apps/studio/agent-api/agent-api.md, "Packages";
+//! docs/apps/studio/studio-redesign.md, "Studio's side"). The reads and writes
 //! are `app::package_doc`'s; this file is the wire: params, the edit target
 //! as the default `id`, and the paired game for `package.play`.
 

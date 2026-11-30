@@ -22,7 +22,7 @@ export type OfficialMedalId =
   | "killing-spree" | "running-riot" | "rampage" | "berserker" | "overkill"
   | "flag-taken" | "flag-save" | "flag-returned" | "bomb-planted" | "bomb-save" | "bomb-diffused";
 
-/** The superbounce medals (docs/game/superbounce.md, "Medals"), which Live
+/** The superbounce medals (docs/live/superbounce/superbounce.md, "Medals"), which Live
  *  works out from a game's bounces and bounce deaths. */
 export type BounceMedalId =
   | "superbounce" | "double-bounce" | "triple-bounce" | "quad-bounce" | "chain-bounce" | "bouncetacular"
@@ -331,7 +331,7 @@ export function nextRankAt(exp: number): number | null {
 /** Multiplayer totals for an account (campaign games never count); `only`
  *  narrows them to some of its games (a map, a playlist). */
 /** The knockouts of `g` a career counts: none with a Clanker bot on either
- *  side (docs/game/bots.md §6). The game record keeps them all; a kill of a
+ *  side (docs/live/bots/bots.md §6). The game record keeps them all; a kill of a
  *  bot, or a death to one, is game-only. */
 export function careerKills(g: GameState): Kill[] {
   const bot = (i: number | null) => i !== null && g.players[i]?.bot === true;
@@ -346,7 +346,7 @@ export function serviceRecord(s: LiveState, xuid: Xuid, only?: (g: GameState) =>
     firstPlayed: null, lastPlayed: null, exp: 0, rank: RANKS[0]![1], weapons: [], weaponsAgainst: [], medals: new Map(), killsSeen: 0,
   };
   // A bot account's own career counts everything it did, against humans and
-  // bots alike (docs/game/bots.md §6); a human's leaves every bot out.
+  // bots alike (docs/live/bots/bots.md §6); a human's leaves every bot out.
   const botAcct = s.accounts[xuid]?.bot === true;
   const weapons: WeaponRow[][] = [];
   const against: WeaponRow[][] = [];

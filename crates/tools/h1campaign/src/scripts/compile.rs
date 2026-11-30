@@ -26,7 +26,7 @@ mod aicontrol_compile;
 mod conversations;
 
 /// Halo 2 scenario fields the tables go in, kept in `h1-contract`
-/// (docs/formats/haloscript.md).
+/// (docs/formats/hs/haloscript.md).
 pub use h1_contract::script_fields as field;
 
 /// Halo 2 value types the compiler writes by number (from Halo 2's type
@@ -53,7 +53,7 @@ const GLOBAL: u16 = 13;
 pub const NONE: u32 = u32::MAX;
 /// Most nodes a converted scenario holds. Retail Halo 2's syntax pool
 /// covers [`hs::RETAIL_NODES`]; the runtime gives a larger scenario a larger
-/// occupancy bitmap (`engine::hs_syntax`, docs/halo1/scripts.md).
+/// occupancy bitmap (`engine::hs_syntax`, docs/tools/h1/campaign/scripts.md).
 pub const MAX_NODES: usize = hs::MAX_NODES;
 /// First opcode of [`Missing::Extension`] calls: one past Halo 2's table.
 pub const EXTENSION_BASE: u16 = 0x8000;
@@ -1211,7 +1211,7 @@ impl Compiler<'_> {
     /// `(sleep -1)`-separated lines that `flavor_intercom` wakes one at a
     /// time, and a50's `kill_all_continuous` is `(sleep -1 <script>)` once
     /// per continuous script). Halo 2's `sleep` takes a negative duration
-    /// as no sleep at all (E `0x002087e0`, docs/engine/hs_vm.md), so the
+    /// as no sleep at all (E `0x002087e0`, docs/formats/hs/hs_vm.md), so the
     /// call fell through: a continuous script restarted every tick and
     /// a10's captain started all eight lines thirty times a second, a
     /// loud whirr over the whole level and its cutscenes. Halo 2's

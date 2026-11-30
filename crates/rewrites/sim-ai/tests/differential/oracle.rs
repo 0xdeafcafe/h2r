@@ -1,5 +1,5 @@
 //! The harness: every case against the lifted function it ports
-//! (docs/engine/ai-port-plan.md, "Rules for every lane" 8).
+//! (docs/rewrites/sim-ai/ai-port-plan.md, "Rules for every lane" 8).
 //!
 //! One case starts both sides from the same typed seed. The oracle side scatters the seed into
 //! a clone of the image's RAM (the guest's arrays laid out above the image by

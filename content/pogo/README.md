@@ -1,7 +1,7 @@
 # The Pogo Stick
 
 Three looks of one stick, the weapon a Superbounce player carries
-(docs/game/superbounce.md): `unsc`, a stamped olive field spring with a coil
+(docs/live/superbounce/superbounce.md): `unsc`, a stamped olive field spring with a coil
 and a chromed piston; `covenant`, a curved shell over a plasma column and
 cushion; `forerunner`, a six-sided alloy strut over a core of light and three
 rings. Each look is a model source, `models/<look>.yaml`, and a texture atlas,
@@ -76,7 +76,7 @@ The PNGs are stored in Git LFS (`.gitattributes`).
 
 `compress.wav`, `spring.wav` and `settle.wav`: the piston going in on a
 touchdown, springing out on a bounce, and easing out after a landing with
-no bounce (docs/game/pogo-stick.md, "Sounds"). Each is 44.1 kHz mono 16-bit
+no bounce (docs/live/superbounce/pogo-stick.md, "Sounds"). Each is 44.1 kHz mono 16-bit
 PCM, synthesised by `scripts/pogo-sounds.py` from sine partials and
 filtered noise: no recording or sample goes in.
 
@@ -91,7 +91,7 @@ are stored in Git LFS (`.gitattributes`).
 
 `poses.yaml` holds the rider's poses: the bone names by role with their
 aliases, the mounted pose's numbers and each trick's
-(docs/game/pogo-stick.md, "The pose"). They are hand-keyed and have not
+(docs/live/superbounce/pogo-stick.md, "The pose"). They are hand-keyed and have not
 been seen in a game; its header documents every field.
 
 `kit.yaml` is the item manifest (`crates/tools/content-kit`, `atlas`): the atlas size and the regions a part names, and the stick's kit version, tag paths, material, region, bounding and physics spheres, rig points, node and marker names, and the weapon class it is held as. The kit reads them; it holds no stick-specific value of its own.

@@ -9,7 +9,7 @@
 //! The tag has one material (`collision_material.as_str()`), one region and permutation
 //! (`region` in `content/blockout/kit.yaml`), one node (`node`) and no BSP physics slots:
 //! the `phmo` beside it stands in front of Havok
-//! (docs/formats/collision.md, "BSP physics").
+//! (docs/formats/tags/collision.md, "BSP physics").
 
 use anyhow::{Result, bail};
 use collision_build::{Compiled, Polygon, verify};

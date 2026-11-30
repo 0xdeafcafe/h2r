@@ -1,5 +1,5 @@
 //! Every way a monitor look is turned down, each with a code and a
-//! sentence for the player (docs/game/forge-monitor-appearance.md,
+//! sentence for the player (docs/extensions/forge/forge-monitor-appearance.md,
 //! "Other players").
 use std::fmt;
 

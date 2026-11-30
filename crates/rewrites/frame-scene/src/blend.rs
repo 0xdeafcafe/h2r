@@ -1,5 +1,5 @@
 //! Blending two scenes for display frames between ticks
-//! (docs/graphics/framescene.md, section 7 and slice 8).
+//! (docs/rewrites/frame-scene/frame-scene.md, section 7 and slice 8).
 //!
 //! Pure: no clock of its own, no guest, no GPU. [`plan`] decides from the
 //! two scenes' stamps whether a display frame draws the newer scene `B`

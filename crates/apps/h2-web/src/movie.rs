@@ -1,4 +1,4 @@
-//! The intro movie (docs/runtime/web-play.md, "The intro movie"): the disc's
+//! The intro movie (docs/apps/h2-web/web-play.md, "The intro movie"): the disc's
 //! own Bink file, decoded a frame at a time for the page to play on the
 //! room's TV while the game comes up.
 //!

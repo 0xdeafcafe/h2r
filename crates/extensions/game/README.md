@@ -31,7 +31,7 @@ Our additions to the game: menus and settings screens, skulls, variants, the cam
 
 ## Docs
 
-- [settings-menu.md](../../../docs/game/settings-menu.md)
-- [feature-engine.md](../../../docs/engine/feature-engine.md)
+- [settings-menu.md](../../../docs/formats/settings/settings-menu.md)
+- [feature-engine.md](../../../docs/hooking/hooks/feature-engine.md)
 - [crate-structure.md](../../../docs/dev/crate-structure.md)
-- [test-maps.md](../../../docs/game/test-maps.md)
+- [test-maps.md](../../../docs/tools/scenario-edit/test-maps.md)

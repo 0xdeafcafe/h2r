@@ -1,5 +1,5 @@
 //! The blur the game draws under a dialog, after the overlay colour's
-//! fill (docs/game/ui-builder.md "A dialog is an overlay on its opener"):
+//! fill (docs/extensions/game/ui-builder.md "A dialog is an overlay on its opener"):
 //! the window stack's render calls `0x235756` with the screen's
 //! transition fraction, which runs the Kawase blur `0x211a0` on the
 //! screen.

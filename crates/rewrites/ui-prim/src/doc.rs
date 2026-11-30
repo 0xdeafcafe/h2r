@@ -1,4 +1,4 @@
-//! A primitive as its package YAML says it (docs/game/ui-primitives.md,
+//! A primitive as its package YAML says it (docs/rewrites/ui-prim/ui-primitives.md,
 //! "Base ops", "Data points"). Parsing checks every field by its YAML path
 //! (`parts.0.fill.rect`): an unknown op or field is refused, never skipped.
 
@@ -25,7 +25,7 @@ fn finding(path: &str, message: impl Into<String>) -> Finding {
     Finding { path: path.to_owned(), message: message.into() }
 }
 
-/// What a data point carries (docs/game/ui-primitives.md, "Data points").
+/// What a data point carries (docs/rewrites/ui-prim/ui-primitives.md, "Data points").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PointKind {
     Value,
@@ -183,7 +183,7 @@ pub struct Primitive {
     pub states: BTreeMap<String, BTreeMap<String, Mapping>>,
 }
 
-/// The states a primitive has (docs/game/ui-primitives.md, "States").
+/// The states a primitive has (docs/rewrites/ui-prim/ui-primitives.md, "States").
 pub const STATES: [&str; 5] = ["rest", "focus", "disabled", "item.rest", "item.focus"];
 
 impl Primitive {

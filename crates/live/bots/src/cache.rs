@@ -1,5 +1,5 @@
 //! A map's bot data, built offline from its structure BSP's collision and
-//! cached under the data root (docs/game/bots.md, stage 2): the nav mesh
+//! cached under the data root (docs/live/bots/bots.md, stage 2): the nav mesh
 //! and the walls for line of sight. Derived from the disc, so never
 //! committed.
 
@@ -23,7 +23,7 @@ pub(crate) fn replace_current(d: Option<std::sync::Arc<MapData>>) -> Option<std:
     std::mem::replace(&mut *CURRENT.write().unwrap_or_else(|e| e.into_inner()), d)
 }
 
-/// A live edit (docs/editor/realtime-edits.md, "Realtime coverage") wrote
+/// A live edit (docs/apps/studio/realtime-edits.md, "Realtime coverage") wrote
 /// a tag the loaded data was built from (the structure BSP's collision):
 /// the bots keep using it, and [`stale`] says why until the next map's
 /// data replaces it. The first reason is kept.

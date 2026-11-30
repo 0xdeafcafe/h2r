@@ -1,6 +1,6 @@
 //! An invented multiplayer cache: every byte below is made up here. No
 //! layout value, name or data comes from a game file. Used by this crate's
-//! tests and by the editor's screenshot generator (docs/editor/editor-guide.md).
+//! tests and by the editor's screenshot generator (docs/apps/studio/guide/editor-guide.md).
 use map::{FourCC, TagId};
 
 pub const INDEX: usize = 0x1000;
@@ -481,7 +481,7 @@ pub const PATHFINDING_AT: usize = 0x400;
 pub const SECTOR_FLAGS: [u16; 2] = [0x0019, 0x0008];
 
 /// [`fixture_with_collision`] with invented pathfinding data
-/// (`sbsp+0xc4`, docs/formats/pathfinding.md) over [`collision_room`]'s
+/// (`sbsp+0xc4`, docs/formats/tags/pathfinding.md) over [`collision_room`]'s
 /// floor: sector 0 its low-x half, sector 1 its high-x half, both
 /// counter-clockwise from above, sharing link 1. Links 0 to 6 ring the two
 /// sectors; link 7 is an orphan (no sector either side). The floor's ref

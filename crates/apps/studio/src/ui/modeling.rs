@@ -1,4 +1,4 @@
-//! The Modeling section of the map inspector (docs/editor/modeling.md):
+//! The Modeling section of the map inspector (docs/tools/mesh-edit/modeling.md):
 //! pick a cluster or instanced definition, open it in edit mode, and add
 //! a collision box to its structure's level collision. In edit mode it is
 //! the tool panel (`tools`): the selection mode, every op with its
@@ -199,7 +199,7 @@ pub fn section(ui: &Ui, app: &mut App, st: &mut ModelingPanel, gpu: &mut crate::
     sculpt(ui, &mut app.modeling.brush, t.kind);
     ui.separator();
     // The map document's own stack, as Cmd+Z takes it in edit mode: every
-    // editor's steps are steps of its document (docs/editor/studio-flow.md,
+    // editor's steps are steps of its document (docs/apps/studio/studio-flow.md,
     // "Shared patterns").
     let (can_undo, can_redo) = app.doc_can(Doc::Map);
     let off = ui.begin_disabled_with_cond(!can_undo);
@@ -231,7 +231,7 @@ pub fn section(ui: &Ui, app: &mut App, st: &mut ModelingPanel, gpu: &mut crate::
 
 /// The structure's level collision: a box solid between two corners
 /// added to it (`ModelAction::AddCollisionBox`), and the edit cleared.
-/// A paired game gets each change live (docs/editor/realtime-edits.md,
+/// A paired game gets each change live (docs/apps/studio/realtime-edits.md,
 /// "Collision").
 fn collision_box(ui: &Ui, app: &App, st: &mut ModelingPanel, structure: map::TagId, actions: &mut Vec<Action>) {
     ui.separator();
@@ -271,7 +271,7 @@ fn collision_box(ui: &Ui, app: &App, st: &mut ModelingPanel, structure: map::Tag
     ui.separator();
 }
 
-/// The sculpt brush's settings (docs/editor/modeling.md, "Sculpting"):
+/// The sculpt brush's settings (docs/tools/mesh-edit/modeling.md, "Sculpting"):
 /// on, it turns a left drag in the viewport into a stroke
 /// (`viewport::sculpt`). Brush and falloff are pickers.
 fn sculpt(ui: &Ui, b: &mut BrushSettings, kind: TargetKind) {

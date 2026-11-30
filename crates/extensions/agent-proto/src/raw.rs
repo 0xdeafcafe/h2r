@@ -1,6 +1,6 @@
 //! `world.raw`: an object's state as raw guest bytes, for diffing one
 //! moment against another. `world.poke` replaces bytes in one part
-//! (docs/runtime/agent-api.md). Wire types and the diff `h2 agent raw-diff` prints.
+//! (docs/extensions/agent/agent-api.md). Wire types and the diff `h2 agent raw-diff` prints.
 
 use serde::{Deserialize, Serialize};
 

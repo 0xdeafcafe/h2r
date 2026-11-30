@@ -16,4 +16,4 @@ tools:
 - `halo1`, `halo1_art`: Halo 1 maps opened read-only (a disc or a folder),
   their triangles and placements, and their base maps and lightmap pages.
 
-See [docs/editor/editor.md](../../../docs/editor/editor.md).
+See [docs/apps/studio/editor.md](../../../docs/apps/studio/editor.md).

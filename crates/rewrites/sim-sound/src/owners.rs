@@ -1,5 +1,5 @@
 //! Who a sound belongs to, and what the sim tells them
-//! (docs/engine/sound-instances.md, "Owners").
+//! (docs/rewrites/sim-sound/sound-instances.md, "Owners").
 //!
 //! Retail keeps a pointer to a table of callbacks per instance (`+0x14`)
 //! with the owner at `+0x10` and a payload at `+0x5C`. The tables are a

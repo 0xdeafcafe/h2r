@@ -1,4 +1,4 @@
-//! Havok MOPP code for Halo 2 structure BSPs (docs/formats/mopp.md).
+//! Havok MOPP code for Halo 2 structure BSPs (docs/formats/mopp/mopp.md).
 //!
 //! - [`code`]: the `sbsp+0x1e0` block (header and bytecode).
 //! - [`vm`]: the engine's interpreter semantics as a query model.

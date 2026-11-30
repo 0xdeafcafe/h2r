@@ -1,5 +1,5 @@
 //! The inspector's **Area** rows for a netgame flag
-//! (docs/game/gametype-markers.md, "Studio"): the shape (Radius, Box,
+//! (docs/formats/game-markers/gametype-markers.md, "Studio"): the shape (Radius, Box,
 //! Sphere or Path), the radius or half lengths, Below and Above (a sphere
 //! has none), the path's points as typed numbers, Clear,
 //! and **Convert to area** for a retail hill's corners. Every edit goes

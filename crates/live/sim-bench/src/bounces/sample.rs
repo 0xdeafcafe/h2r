@@ -1,4 +1,4 @@
-//! The bounce search's samplers (docs/runtime/bounce-search.md,
+//! The bounce search's samplers (docs/live/bots/training/bounce-search-fork.md,
 //! "Sampling"): a seeded generator, a Latin hypercube and a grid over the
 //! seven axes, and the refinement that puts new points between the
 //! nearest points of opposite outcome.

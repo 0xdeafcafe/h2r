@@ -1,5 +1,5 @@
 //! `asset.links` over an invented tags tree and two local packages
-//! (docs/editor/studio-flow.md, "Links"): a weapon that names a model, a
+//! (docs/apps/studio/studio-flow.md, "Links"): a weapon that names a model, a
 //! sound and a projectile, a dialogue sound under an invented character's
 //! folder, a tag file that does not decode, the assets_tests package
 //! `kit-test` (which edits the weapon) and a package `modes-test` whose

@@ -1,6 +1,6 @@
 //! Register arguments and results, `Sig`, `Entry` and `Port`: how a ported
 //! function is named, called from outside the AI and listed
-//! (docs/engine/ai-port-plan.md, "The skeleton").
+//! (docs/rewrites/sim-ai/ai-port-plan.md, "The skeleton").
 
 use crate::cx::AiCx;
 

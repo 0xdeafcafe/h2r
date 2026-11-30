@@ -1,4 +1,4 @@
-//! The view's render options (docs/graphics/graphics-options.md, "The
+//! The view's render options (docs/rewrites/native-render/post/graphics-options.md, "The
 //! rows" and "Interfaces"): one field per Graphics row, read by the render
 //! thread at a frame's start and passed to `frame_graph::walk`. Every
 //! option is render-only: nothing of it reaches the guest, the scene or
@@ -216,7 +216,7 @@ impl RenderOptions {
     }
 
     /// Whether the renderer shadows the cones it chose
-    /// (docs/graphics/e3-lighting-cones.md): E3 lighting, whose chosen
+    /// (docs/rewrites/native-render/lighting/e3-lighting-cones.md): E3 lighting, whose chosen
     /// lights exist, with Shadows Ultra.
     pub fn cones_shadowed(&self) -> bool {
         self.lighting == Lighting::E3 && self.shadows == Shadows::Ultra
@@ -230,7 +230,7 @@ impl RenderOptions {
         let rows: [(&str, bool, &str); 0] = [];
         rows.into_iter()
             .find(|(_, set, _)| *set)
-            .map(|(row, _, value)| format!("{row} {value}: no stage draws it yet (docs/graphics/graphics-options.md, \"Slices\")"))
+            .map(|(row, _, value)| format!("{row} {value}: no stage draws it yet (docs/rewrites/native-render/post/graphics-options.md, \"Slices\")"))
     }
 }
 

@@ -2,7 +2,7 @@
 //! their dialogue sounds found by tag path, decoded, cut to clean speech
 //! and paired with their subtitle (or marked for a local Whisper), written
 //! as 24 kHz mono WAVs and a JSONL manifest under
-//! `<data root>/voices/<character>`. docs/editor/voice-cloning.md,
+//! `<data root>/voices/<character>`. docs/apps/studio/voice-cloning.md,
 //! "The dataset".
 //!
 //! Pure over a [`LineSource`]: Studio's is `app::voices::AppLines` (the
@@ -54,7 +54,7 @@ pub struct Character {
 /// naming Halo 2's dialogue tags are believed to use; they are not yet
 /// checked against a disc. `voice.characters` lists the speaker codes and
 /// folders a disc has, so this table can be put right from the first live
-/// run (docs/editor/voice-cloning.md, "Naming a character").
+/// run (docs/apps/studio/voice-cloning.md, "Naming a character").
 pub const CHARACTERS: &[Character] = &[
     Character {
         id: "announcer",
@@ -309,7 +309,7 @@ pub trait LineSource {
 
 /// The subtitles of a map: every `unic` tag's English entries, by string
 /// id name. Cutscene and mission subtitles are believed to be named as the
-/// dialogue sound they caption (docs/editor/voice-cloning.md, "Pairing a
+/// dialogue sound they caption (docs/apps/studio/voice-cloning.md, "Pairing a
 /// line with its text"); an entry whose name does not resolve is left out.
 pub fn subtitles_of<R: Read + Seek>(
     map: &mut map::Map<R>,

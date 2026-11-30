@@ -19,5 +19,5 @@ The game's in-game debug menu: a tree of rows over the agent API's registries, i
 
 ## Docs
 
-- [debug-menu.md](../../../docs/runtime/debug-menu.md)
-- [agent-api.md](../../../docs/runtime/agent-api.md)
+- [debug-menu.md](../../../docs/extensions/debug-menu/debug-menu.md)
+- [agent-api.md](../../../docs/extensions/agent/agent-api.md)

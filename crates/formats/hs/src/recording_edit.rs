@@ -1,4 +1,4 @@
-//! Recorded animations, written (docs/editor/rich-editors.md,
+//! Recorded animations, written (docs/apps/studio/rich-editors.md,
 //! "Recordings", slice K3): a stream parsed into events that encode back
 //! to the same bytes, the edits on it, and the block's edits as the byte
 //! patches a save writes.

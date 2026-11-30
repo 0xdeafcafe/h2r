@@ -37,7 +37,7 @@ enum Event {
 fn event(m: &impl Gm, at: u32, filtered: bool) -> Option<Event> {
     match ui_back::request_input(m, at)? {
         // The screen event's word at +4 is the local controller index
-        // (docs/game/skulls.md, "The press that opened it").
+        // (docs/extensions/game/skulls.md, "The press that opened it").
         Input::Y => {
             let player = m.u32(at.wrapping_add(4))?;
             (player < 4).then(|| Event::Open {

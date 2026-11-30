@@ -1,4 +1,4 @@
-//! The Cinematics panel in the bottom dock (docs/editor/cinematics.md,
+//! The Cinematics panel in the bottom dock (docs/apps/studio/cinematics.md,
 //! slices 1 and 2): the open map's cutscenes, the shown one's timeline
 //! with a playhead, play and stop in the paired game, and the camera
 //! points' fields. [`bars`] and [`tick_at`] place the timeline from the

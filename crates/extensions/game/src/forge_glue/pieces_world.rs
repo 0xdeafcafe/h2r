@@ -1,5 +1,5 @@
 //! Block-out pieces the world has no object for, drawn by the markers' pass
-//! (docs/game/forge-blockout.md, "In the session" and "Dev view"): a pending
+//! (docs/extensions/forge/forge-blockout.md, "In the session" and "Dev view"): a pending
 //! piece's shell as lines and a skin in the pending tint, the ghost of a
 //! piece being placed or resized, and with the Block-out overlay on the
 //! barriers and `Nodraw` faces in their family's colour.

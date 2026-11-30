@@ -1,4 +1,4 @@
-# The superbounce practice over maps and seeds (docs/runtime/sim.md,
+# The superbounce practice over maps and seeds (docs/live/sim-bench/sim.md,
 # "Bounce practice"): `h2 sim batch` this file. One arm, every bot on it:
 # compare.txt's "bounce practice" table pools each map. Four maps by
 # three seeds: twelve runs.

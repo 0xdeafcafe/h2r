@@ -1,5 +1,5 @@
 //! `guest.watch*`: which guest functions ran, in what order, with what
-//! registers (docs/runtime/agent-api-checks.md, "Guest call watch").
+//! registers (docs/extensions/agent/agent-api-checks.md, "Guest call watch").
 //!
 //! `guest.watch` arms a watch on guest entry addresses; the runtime
 //! appends a [`Hit`] to a bounded ring each time the runner dispatches an

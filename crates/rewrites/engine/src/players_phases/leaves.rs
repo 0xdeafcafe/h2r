@@ -1,5 +1,5 @@
 //! The first-person phase's small guest leaves, as Rust
-//! (docs/engine/sim-rewrite-tick.md, row 26). Each is a function of guest
+//! (docs/rewrites/sim-bridge/sim-rewrite-tick.md, row 26). Each is a function of guest
 //! memory (the seats' and the engine's globals it reads) with no guest call
 //! left under it; the callers ([`super::finish`], [`super::slot`]) use them in
 //! place of the guest call.

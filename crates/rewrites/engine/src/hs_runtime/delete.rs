@@ -1,6 +1,6 @@
 //! The object delete `0xb8540` for a script builtin: [`sim_objects::object_delete`]
 //! run over the segment's [`Cx`], its callees guest calls
-//! (docs/engine/hs_vm.md, "Builtins in Rust").
+//! (docs/formats/hs/hs_vm.md, "Builtins in Rust").
 //!
 //! A builtin body runs inside one `Cx::write` segment and cannot make a guest
 //! call. [`super::host::GuestHost`]'s `delete_object` stops the body and names

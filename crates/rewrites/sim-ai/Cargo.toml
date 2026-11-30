@@ -3,7 +3,7 @@ name = "sim-ai"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
-description = "The AI of the native simulation: store kind 8, the Ai record store and the ports of the AI's functions (docs/engine/ai-port-plan.md)"
+description = "The AI of the native simulation: store kind 8, the Ai record store and the ports of the AI's functions (docs/rewrites/sim-ai/ai-port-plan.md)"
 
 [package.metadata.h2]
 status = "in progress"

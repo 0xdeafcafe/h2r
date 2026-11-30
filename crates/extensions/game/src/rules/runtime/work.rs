@@ -1,4 +1,4 @@
-//! The tick boundary's async body (docs/game/rules-engine.md, "The host
+//! The tick boundary's async body (docs/formats/rules/rules-engine.md, "The host
 //! runtime"): the authority check, the calls the handlers made, in order,
 //! and the sight traces, then the tick itself.
 

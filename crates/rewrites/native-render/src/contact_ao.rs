@@ -1,4 +1,4 @@
-//! Ambient Occlusion: Contact (docs/graphics/graphics-options.md, "Ambient
+//! Ambient Occlusion: Contact (docs/rewrites/native-render/post/graphics-options.md, "Ambient
 //! Occlusion"): screen-space occlusion of the scene's W-buffer depth,
 //! masked to the neighbourhood of each object's bounding sphere and
 //! multiplied into the colour after the base layers (1 to 5), before the

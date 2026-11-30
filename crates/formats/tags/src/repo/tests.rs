@@ -738,7 +738,7 @@ fn settling_puts_the_first_content_in_the_main_file() {
     assert_eq!(snapshot(&dir.0), before);
 }
 
-// --- Skeletons and extent tables (docs/engine/asset-store.md, AS1) ---
+// --- Skeletons and extent tables (docs/tools/workspace/asset-store.md, AS1) ---
 
 use skeleton::{Extents, Part, Skeleton, StoreFile, partition};
 use std::io::{Read as _, Seek as _};
@@ -1307,7 +1307,7 @@ fn compile_without_a_disc_names_what_needs_one() {
     assert_eq!(snapshot(&root), before);
 }
 
-// --- Normal forms and the catalogue (docs/engine/asset-store.md, AS5) ---
+// --- Normal forms and the catalogue (docs/tools/workspace/asset-store.md, AS5) ---
 
 /// An invented sound: the playback row it uses (by a marker byte), its
 /// permutations as the chunk bytes of each, and whether a dialogue's extra
@@ -2083,7 +2083,7 @@ fn prepare_writes_the_catalogue_and_leaves_a_current_one_alone() {
     assert!(!root.join(catalogue::CATALOGUE_FILE).exists());
 }
 
-// --- The Map Pack's maps (docs/formats/tag-repo.md, "The Map Pack") ---
+// --- The Map Pack's maps (docs/formats/tags/tag-repo.md, "The Map Pack") ---
 
 const GLOBALS: &str = "globals\\globals";
 

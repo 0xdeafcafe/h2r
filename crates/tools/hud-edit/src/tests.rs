@@ -270,7 +270,7 @@ fn a_save_changes_only_the_edited_bytes() {
 }
 
 /// The owner's disc: every HUD of a multiplayer map draws, and the
-/// retail `ui\hud\masterchief` lands where docs/halo1/health.md says:
+/// retail `ui\hud\masterchief` lands where docs/extensions/h1-runtime/health.md says:
 /// its shield meter (special type 5) at x 47..175, y 346..378 and its
 /// motion tracker at x 47..130, y 360..443; every drawn widget of every
 /// HUD stays on the screen.
@@ -422,7 +422,7 @@ fn the_registry_names_the_widget_fields() {
 
 /// What a hook answers takes the place of the bytes: the gate, a meter's
 /// fill, a text's string and colour, a sprite's turn (the HUD kit's
-/// preview draws its widgets this way, docs/game/hud-kit.md).
+/// preview draws its widgets this way, docs/tools/hud-kit/hud-kit.md).
 #[test]
 fn answers_take_the_place_of_the_bytes() {
     use crate::model::Widget;

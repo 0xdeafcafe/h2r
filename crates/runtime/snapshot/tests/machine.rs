@@ -1,6 +1,6 @@
 //! A synthetic machine saved to the store and loaded into a second machine
 //! booted the same way: the post-load determinism check is lockstep's
-//! whole-RAM hash, as `state.load` will use it (docs/runtime/snapshots.md).
+//! whole-RAM hash, as `state.load` will use it (docs/runtime/snapshot/snapshots.md).
 use runtime::guest::{Permissions, RAM_SIZE};
 use runtime::{Dispatch, Guest, Runtime};
 use snapshot::{Base, BuildKey, Header, Snapshot, SnapshotWriter, Store, guest};

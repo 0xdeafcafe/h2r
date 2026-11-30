@@ -1,4 +1,4 @@
-//! The three visibility leaves the cull `179730` asks (docs/engine/effects-parts.md):
+//! The three visibility leaves the cull `179730` asks (docs/rewrites/sim-effects/effects-parts.md):
 //! the cluster test `3eb20` and the two seen tests `11c050` and `11c080`; and
 //! the surface test `11c120` with its mode switch `178020`, which the
 //! update's particle systems ask. They read the render side's globals and

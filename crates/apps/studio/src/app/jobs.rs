@@ -1,4 +1,4 @@
-//! Studio's job forms, runners and retained output (docs/editor/studio-console.md).
+//! Studio's job forms, runners and retained output (docs/apps/studio/studio-console.md).
 mod catalog;
 mod log;
 mod task;

@@ -1,4 +1,4 @@
-//! The Mods list's state marks (docs/game/maps.md "Mod downloads (in
+//! The Mods list's state marks (docs/formats/content/maps.md "Mod downloads (in
 //! game)"): a star for a mod that is new, a tick for one that is
 //! installed, a down arrow for one downloading (with its percentage after
 //! it). Halo 2's fonts have none of the three, so [`replacements`] draws

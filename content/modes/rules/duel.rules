@@ -1,5 +1,5 @@
 // Duel: one on one, a magnum and a random weapon.
-// docs/game/community-gametypes.md.
+// docs/formats/variants/community-gametypes.md.
 rules "Duel" 1
 type slayer
 uses slayer

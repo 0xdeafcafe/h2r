@@ -1,4 +1,4 @@
-//! The AI ground as a build step (docs/game/game-types-without-carriers.md,
+//! The AI ground as a build step (docs/formats/rules/game-types-without-carriers.md,
 //! "Maps for scripted games"): the nav mesh, the sectors, the zones and the
 //! sixteen squad slots, built over a map's placed labels and only when
 //! asked. Nothing here runs at boot.

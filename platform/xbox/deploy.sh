@@ -1,6 +1,6 @@
 #!/bin/sh
 # Installs and launches the Xbox package through the console's Device
-# Portal (docs/runtime/xbox.md):
+# Portal (docs/apps/uwp-host/xbox.md):
 #
 #   H2_XBOX=192.168.1.50 platform/xbox/deploy.sh [build/h2recomp.msix] [--no-launch]
 #

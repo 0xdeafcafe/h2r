@@ -1,4 +1,4 @@
-//! The intro, attract and credits movies (docs/audio/bink-hle.md): one
+//! The intro, attract and credits movies (docs/platform/bink-hle/bink-hle.md): one
 //! decision for every host (`h2 run`, `h2 serve`, `h2 play`, the apps),
 //! logged as one line (`movies: playback (3 from the disc: ...)`,
 //! `movies: skip (...)`). Each movie plays from the disc's own `.bik`,

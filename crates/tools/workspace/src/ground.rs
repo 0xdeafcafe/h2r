@@ -1,5 +1,5 @@
-//! The ground file of a `map` item (docs/editor/studio-redesign.md,
-//! "Contents": `map`; docs/game/game-types-without-carriers.md, "In
+//! The ground file of a `map` item (docs/apps/studio/studio-redesign.md,
+//! "Contents": `map`; docs/formats/rules/game-types-without-carriers.md, "In
 //! Studio"): the AI ground labels a map is made with, as YAML.
 //!
 //! ```yaml

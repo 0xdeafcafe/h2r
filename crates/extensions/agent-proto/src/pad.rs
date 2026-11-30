@@ -1,4 +1,4 @@
-//! `input.pad`: timed pad steps for a player (docs/runtime/agent-api.md,
+//! `input.pad`: timed pad steps for a player (docs/extensions/agent/agent-api.md,
 //! "Input"). Plain data: the agent's input tap turns them into what the
 //! game's controller reads return.
 

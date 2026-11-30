@@ -1,5 +1,5 @@
 //! Choices of ours: values the game's record keeps and plays but its editor
-//! never offers (docs/game/game-options.md, "The options"). Each is inside
+//! never offers (docs/extensions/game/game-options.md, "The options"). Each is inside
 //! the clean-up's limits (`record::check`), so it saves, loads and reaches
 //! every player in a networked game like a retail value; an older build
 //! plays it too. Studio shows them beside the disc's choices, and the game's
@@ -33,7 +33,7 @@ pub const OPTIONS: &[Extra] = &[
     // for the secondary weapon, which the editor already offers it for.
     x(89, 1, "None"),
     // Respawn time: retail starts at 3 s. The death code never waits
-    // less than one second (docs/game/game-options.md), so 1 s is as fast
+    // less than one second (docs/extensions/game/game-options.md), so 1 s is as fast
     // as it goes; 0 is not offered (with cycling it divides by zero).
     x(17, 1, "1 Second"),
     x(17, 2, "2 Seconds"),

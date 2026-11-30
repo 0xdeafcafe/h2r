@@ -11,7 +11,7 @@
 //!
 //! [`Supervisor`] is the pure state machine (idle, building, ready, failed,
 //! restart); [`drive`] runs it against a [`Builder`], a [`Launcher`] and a
-//! [`StatusSink`], which the tests replace with fakes. See docs/runtime/app.md
+//! [`StatusSink`], which the tests replace with fakes. See docs/apps/app/app.md
 //! "Following a branch".
 
 use std::fs;
@@ -35,7 +35,7 @@ const USAGE: &str = "usage:
 Runs `h2 play` as a child and follows a branch: every --poll seconds (45)
 it fetches <remote>/<branch> (or reads the local <branch> with --no-fetch),
 builds each new commit in its own worktree under the cache dir (default
-`follow` in the cache directory, docs/runtime/storage.md), and shows a
+`follow` in the cache directory, docs/runtime/vfs/storage.md), and shows a
 banner in the game window.
 F5 on \"Update ready\" restarts into the new build; F6 hides the banner.
 The game's data dir stays the same unless --fresh-data. Closing the window

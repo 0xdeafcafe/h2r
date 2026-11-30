@@ -1,4 +1,4 @@
-//! Our debug menu in the game (docs/runtime/debug-menu.md): connects the
+//! Our debug menu in the game (docs/extensions/debug-menu/debug-menu.md): connects the
 //! menu to the agent as an in-process client, and adds the host methods
 //! it lists beside `render.*` and `edit.*`: `settings.*` over the
 //! settings store and `perf.overlay` over the watermark's switch. Also
@@ -42,7 +42,7 @@ pub fn install(
     if let Some(menu) = menu {
         agent::menu::connect(menu, agent);
         logging::info!(
-            target: "debug_menu", "touchpad click, hold Back + D-pad down, or ` on the keyboard (docs/runtime/debug-menu.md)"
+            target: "debug_menu", "touchpad click, hold Back + D-pad down, or ` on the keyboard (docs/extensions/debug-menu/debug-menu.md)"
         );
     }
 }

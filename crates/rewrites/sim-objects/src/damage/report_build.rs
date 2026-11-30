@@ -1,5 +1,5 @@
 //! `d9490`, the damage report built from a record and an instance's frame,
-//! as a typed kernel (docs/engine/lifted-to-rust-map.md, "Damage instance
+//! as a typed kernel (docs/rewrites/sim-bridge/lifted-to-rust-map.md, "Damage instance
 //! callees"). Read at its address with `h2 disasm`: `eax` the report
 //! (`0x54` bytes), `edi` the frame, `esi` the record; one stack word, the
 //! victim. `eax` is whatever the last callee left.

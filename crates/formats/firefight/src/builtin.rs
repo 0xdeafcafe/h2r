@@ -6,7 +6,7 @@
 //! The sets are the `rules` items of the `modes` package
 //! (`content/modes/firefight/*.firefight.json` and
 //! `content/modes/firefight/maps/<map>/*.firefight.json`,
-//! docs/game/firefight.md, "The definition" and "Map-specific sets");
+//! docs/formats/firefight/firefight.md, "The definition" and "Map-specific sets");
 //! the game and the tools read the same files the package carries.
 
 use std::collections::BTreeSet;
@@ -133,7 +133,7 @@ pub fn variant(prefix: [u8; 8]) -> Option<&'static Variant> {
 }
 
 /// The name of the Map Waves entry: the Firefight game variant that plays
-/// the running map variant's own wave set (docs/game/forge-firefight.md,
+/// the running map variant's own wave set (docs/extensions/forge/forge-firefight.md,
 /// "Playing it").
 pub const MAP_WAVES_NAME: &str = "Map Waves";
 
@@ -144,7 +144,7 @@ pub const MAP_WAVES_NAME: &str = "Map Waves";
 pub const MAP_WAVES: [u8; 8] = [0x82, 0x42, 0xf8, 0x47, 0x54, 0xfb, 0x3e, 0x5d];
 
 /// The built-in definition whose id ([`Def::id`]) starts with `prefix`:
-/// what a mode-1 variant extension names (docs/game/firefight.md, "Live").
+/// what a mode-1 variant extension names (docs/formats/firefight/firefight.md, "Live").
 pub fn by_prefix(prefix: [u8; 8]) -> Option<Def> {
     variant(prefix).map(|v| v.def.clone())
 }

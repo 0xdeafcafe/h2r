@@ -1,4 +1,4 @@
-//! `gfx::timing` through the frame graph (docs/graphics/graphics-options.md,
+//! `gfx::timing` through the frame graph (docs/rewrites/native-render/post/graphics-options.md,
 //! "Slices" 2): per-stage GPU times, read a few frames late.
 
 use frame_types::{Slot, SlotAt, TargetRef};

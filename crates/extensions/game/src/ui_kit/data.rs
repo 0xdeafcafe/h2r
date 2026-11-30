@@ -1,4 +1,4 @@
-//! Our screens' presentation as data (docs/game/ui-builder.md "Screens in
+//! Our screens' presentation as data (docs/extensions/game/ui-builder.md "Screens in
 //! YAML"): the design system's tokens in `content/ui/design.yaml`
 //! ([`DesignDoc`]) and each screen's widgets, texts, places and components
 //! in `content/ui/screens/<name>.yaml` ([`ScreenDoc`]). Rust keeps
@@ -112,7 +112,7 @@ pub struct ComponentDoc {
     pub specimen: Option<String>,
     /// The Halo 2 pattern its widgets keep, which the consistency drive
     /// holds them to (`button`: drawn on a list skin's art or as a row,
-    /// never bare text; docs/game/ui-builder.md "Consistency").
+    /// never bare text; docs/extensions/game/ui-builder.md "Consistency").
     pub pattern: Option<String>,
     /// The widget ids it draws (`button.*`: a prefix and a star), for the
     /// pattern rules.
@@ -254,7 +254,7 @@ pub struct ScreenDoc {
     #[serde(default)]
     pub states: IndexMap<String, StateDoc>,
     /// A settings dialog's host, header and caller (`layout: settings`
-    /// only, docs/game/ui-builder.md "The settings dialog"): the shared
+    /// only, docs/extensions/game/ui-builder.md "The settings dialog"): the shared
     /// component lays out its title, header, rows, help and legend, so the
     /// doc gives none of their places.
     pub settings: Option<SettingsDoc>,
@@ -265,14 +265,14 @@ pub struct ScreenDoc {
     #[serde(default)]
     pub rows: IndexMap<String, RowDoc>,
     /// A Forge page's rows bound to a property of the thing it shows, by
-    /// id (`prop.0`), in order (docs/game/forge-map-variants-ui.md, "The
+    /// id (`prop.0`), in order (docs/extensions/forge/forge-map-variants-ui.md, "The
     /// Properties page"). Apart from `rows`, which are fixed by position.
     #[serde(default)]
     pub props: IndexMap<String, PropDoc>,
-    /// A row of cards (docs/game/ui-screens.md, "Cards and the card
+    /// A row of cards (docs/extensions/game/ui-screens.md, "Cards and the card
     /// row"): a `list` on `layout: moved` with no rows of its own.
     pub cards: Option<CardsDoc>,
-    /// A floating menu (docs/game/ui-screens.md, "The floating menu"): a
+    /// A floating menu (docs/extensions/game/ui-screens.md, "The floating menu"): a
     /// `list` on `layout: moved` with `backing: none`, its rows the
     /// block's actions.
     pub floating: Option<FloatingDoc>,
@@ -773,7 +773,7 @@ impl ScreenDoc {
     }
 
     /// The `cards:` and `floating:` blocks' own rules
-    /// (docs/game/ui-screens.md, "Cards and the card row", "The floating
+    /// (docs/extensions/game/ui-screens.md, "Cards and the card row", "The floating
     /// menu"): each on a moved list with no rows of its own, its ids in
     /// order, its names real.
     fn validate_primitives(&self) -> Result<(), DataError> {
@@ -867,7 +867,7 @@ impl ScreenDoc {
         Ok(())
     }
 
-    /// A settings dialog's own rules (docs/game/ui-builder.md "The
+    /// A settings dialog's own rules (docs/extensions/game/ui-builder.md "The
     /// settings dialog"): the block on `layout: settings` and nowhere
     /// else, a host and a header for it, no place for what the component
     /// places, and each row attached and with its help.

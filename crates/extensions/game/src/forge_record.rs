@@ -1,4 +1,4 @@
-//! The Forge record a built map carries (docs/game/forge-map-variants.md,
+//! The Forge record a built map carries (docs/extensions/forge/forge-map-variants.md,
 //! "The Forge record"): read when the map is activated, into the tables
 //! the Forge features play from, so a match on a built variant has its
 //! spawners' spare clips and place at start and its starting points'
@@ -61,7 +61,7 @@ pub struct Record {
 impl hooks::Feature for Record {
     fn manifest(&self) -> hooks::Manifest {
         hooks::Manifest::new(FEATURE, "A built Forge map's record of its spawners")
-            .doc("docs/game/forge-map-variants.md")
+            .doc("docs/extensions/forge/forge-map-variants.md")
     }
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
         use hooks::points::GAME_ACTIVATE;

@@ -86,9 +86,9 @@ fn strip_icon(name: &str) -> String {
 }
 
 /// The hopper record of a built-in Firefight wave set
-/// (docs/game/firefight.md, "Live"): Slayer's stock record named after the
+/// (docs/formats/firefight/firefight.md, "Live"): Slayer's stock record named after the
 /// set, with the extension's script reference at mode 1 and the first 8
-/// bytes of the definition's SHA-256 (docs/game/rules-engine.md, "Carrying
+/// bytes of the definition's SHA-256 (docs/formats/rules/rules-engine.md, "Carrying
 /// a script"). A two-team set (Crossfire) has team play on. The lives
 /// setting is 1, so the engine holds each respawn for the director, and
 /// neither a score nor a time limit ends the round before the director's

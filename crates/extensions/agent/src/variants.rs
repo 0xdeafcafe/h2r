@@ -1,4 +1,4 @@
-//! `variants.quick` and `variants.quick.set` (docs/runtime/agent-api.md,
+//! `variants.quick` and `variants.quick.set` (docs/extensions/agent/agent-api.md,
 //! "Game variants"): the lobby variant's Quick Options as a rules script
 //! marks them, read at a tick boundary, and one row's value changed as
 //! the lobby's Quick Options dialog changes it.

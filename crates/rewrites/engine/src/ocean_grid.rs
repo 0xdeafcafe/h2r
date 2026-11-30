@@ -1,7 +1,7 @@
 //! The ocean's grid setup `0x0003ca90` (EAX the water definition), with
 //! its basis `0x0003c9a0` and the normalise `0x00030bf0` it calls, as one
-//! Rust function (docs/graphics/retire-d3d-display.md, "The water end";
-//! docs/graphics/high-resolution-widescreen.md for the aspect).
+//! Rust function (docs/rewrites/render-bridge/display.md, "The water end";
+//! docs/rewrites/native-render/post/high-resolution-widescreen.md for the aspect).
 //!
 //! The water end's ocean calls it first ([`grid`]). With the definition's
 //! angle `+0x7c` zero it returns at once. Otherwise it writes three blocks

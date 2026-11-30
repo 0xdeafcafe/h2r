@@ -544,7 +544,7 @@ fn write_block_levels(queue: &wgpu::Queue, t: &wgpu::Texture, b: &Blocks, unit: 
 
 /// Why a texture's pixels cannot be rewritten in place
 /// ([`check_rewrite`]). The texture keeps its pixels; the edit shows
-/// after a map reload (docs/editor/realtime-edits.md, "Textures").
+/// after a map reload (docs/apps/studio/realtime-edits.md, "Textures").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ImageRefusal {
     /// Not one 2D layer (a cube, volume or layered texture).
@@ -614,7 +614,7 @@ pub fn held_stages(held: &[Held]) -> Vec<usize> {
 /// Rewrites every texture of `held` in place with `decoded` (by stage),
 /// biased for its signed channels as at upload. Every texture is checked
 /// before the first write; a size, level count or format change refuses
-/// them all (docs/editor/realtime-edits.md, "The native refresh"). A
+/// them all (docs/apps/studio/realtime-edits.md, "The native refresh"). A
 /// texture listed twice is written once. Returns how many were written.
 pub fn rewrite_held(queue: &wgpu::Queue, held: &[Held], decoded: &HashMap<usize, Image>) -> Result<usize, ImageRefusal> {
     // `wgpu::Texture` hashes and compares by its id, not its interior state.
@@ -742,7 +742,7 @@ impl GpuWorld {
         })
     }
 
-    /// The view's local lights (docs/graphics/dynamic-lighting.md, slice 6):
+    /// The view's local lights (docs/rewrites/native-render/lighting/dynamic-lighting.md, slice 6):
     /// `lights` ranked for `camera`'s eye, given layers until the depth
     /// array's are used, the frame published for the light passes
     /// ([`crate::local_shadows::publish`]) and the faces to draw after the
@@ -981,7 +981,7 @@ impl GpuWorld {
 
     /// Move `owner`'s section to `positions` (and `normals`), in its own
     /// space, and write its run of both vertex buffers: the editor's
-    /// live preview of a geometry edit (docs/editor/modeling.md, "The
+    /// live preview of a geometry edit (docs/tools/mesh-edit/modeling.md, "The
     /// tools in the window"). False when the world has no such section
     /// or the counts differ. Culling bounds stay as uploaded.
     pub fn set_section_vertices(
@@ -1001,7 +1001,7 @@ impl GpuWorld {
 
     /// Replace `owner`'s section with `section`, decoded again from the
     /// edited map, and write its run of both vertex buffers: a live
-    /// edit's native refresh (docs/editor/realtime-edits.md, "The native
+    /// edit's native refresh (docs/apps/studio/realtime-edits.md, "The native
     /// refresh"). The draw and world bounds the culling and the guest's
     /// admission read are recomputed ([`World::replace_section`]). A
     /// refusal changes nothing; the host reloads the world.
@@ -1251,7 +1251,7 @@ impl GpuWorld {
     }
 
     /// [`GpuWorld::layer_draws`] for a later layer's structure runs, culled
-    /// on the GPU (docs/graphics/native-world.md, "Cull"): each run's
+    /// on the GPU (docs/rewrites/native-render/world/native-world.md, "Cull"): each run's
     /// packets draw their parts' slots of the layer cull, which
     /// [`GuestDispatch::record`] writes from `Frustum::sides` of `camera`
     /// over every run's parts. With `occlusion` (the depth target, the

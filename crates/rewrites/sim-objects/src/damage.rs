@@ -1,4 +1,4 @@
-//! The damage update's events (docs/engine/object-update.md, "Slice 8
+//! The damage update's events (docs/rewrites/sim-objects/object-update.md, "Slice 8
 //! body"): [`Damage`] and [`Kill`] as read from guest memory at the two
 //! guest functions that apply them, the damage report `d9640` and the
 //! kill credit `15ce70`. The object damage update `d5de0` applies damage

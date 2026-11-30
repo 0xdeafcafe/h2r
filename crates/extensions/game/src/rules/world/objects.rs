@@ -1,4 +1,4 @@
-//! Objects in motion on the host (docs/game/rules-world-api.md,
+//! Objects in motion on the host (docs/formats/rules/rules-world-api.md,
 //! "Objects"): `o.position` and `o.velocity`, `teleport`, and the steps of
 //! a mover.
 //!

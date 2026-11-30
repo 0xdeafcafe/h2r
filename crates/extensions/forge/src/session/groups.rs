@@ -1,4 +1,4 @@
-//! Object groups in a session (docs/game/forge-editing.md, "Selection,
+//! Object groups in a session (docs/extensions/forge/forge-editing.md, "Selection,
 //! groups and prefabs").
 //!
 //! A group is a Forge-family op ([`forge_doc::Group`]); the session reads

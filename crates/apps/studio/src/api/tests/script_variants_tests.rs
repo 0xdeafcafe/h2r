@@ -1,6 +1,6 @@
 //! `doc.open {variant: {script}}`, `variant.get`'s `script` and
 //! `variant.set {option}`: a variant of a game type script, through the
-//! API (docs/game/rules-variants.md, slice 11).
+//! API (docs/formats/variants/rules-variants.md, slice 11).
 
 use super::*;
 

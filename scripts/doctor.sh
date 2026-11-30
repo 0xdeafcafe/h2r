@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # `just doctor`: what each build target needs, what is missing, and the
-# command that installs it (docs/runtime/building.md). Reads only; changes
+# command that installs it (docs/apps/cli/building.md). Reads only; changes
 # nothing. Exits 0 even when something is missing: a target you don't
 # build doesn't need its tools.
 set -uo pipefail
@@ -113,7 +113,7 @@ section "Xbox (just xbox, xbox-deploy)"
 if [ -d platform/xbox ]; then ok "platform/xbox"; else note "platform/xbox is not on this checkout yet; the recipes say so until it is merged"; fi
 makemsix=${H2_MAKEMSIX:-$(command -v makemsix || echo "${TMPDIR%/}/msix-tools/bin/makemsix")}
 if [ -x "$makemsix" ]; then ok "makemsix ($makemsix)"; else
-  miss "makemsix" "build microsoft/msix-packaging with pack support and set H2_MAKEMSIX (docs/runtime/building.md)"
+  miss "makemsix" "build microsoft/msix-packaging with pack support and set H2_MAKEMSIX (docs/apps/cli/building.md)"
 fi
 if have osslsigncode; then ok "osslsigncode"; else miss "osslsigncode" "brew install osslsigncode"; fi
 if have openssl; then ok "openssl"; else miss "openssl" "brew install openssl"; fi

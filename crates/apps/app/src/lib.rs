@@ -1,4 +1,4 @@
-//! The host shell the recompiled game runs inside (see docs/runtime/app.md).
+//! The host shell the recompiled game runs inside (see docs/apps/app/app.md).
 //!
 //! [`run`] owns the macOS main thread: it opens the window, creates the wgpu
 //! device on a Metal surface, opens the audio device, then starts the guest
@@ -105,7 +105,7 @@ pub struct AppConfig {
     pub mouse_capture: bool,
     /// Add physical controllers (GameController on macOS, gilrs elsewhere).
     pub gamepads: bool,
-    /// Steam Controllers over raw HID (docs/input/steam-controller.md), added
+    /// Steam Controllers over raw HID (docs/platform/input/steam-controller.md), added
     /// beside the platform's pads when `gamepads` is on. The caller starts
     /// the thread, so it can share it with the controller speaker.
     pub steam_pads: Option<input::steam_pad::SteamPads>,
@@ -135,12 +135,12 @@ pub struct AppConfig {
     /// banner is configured.
     pub banner: Option<Banner>,
     /// The development-build watermark along the bottom of the game image
-    /// (docs/runtime/app.md "Watermark"). F3 toggles it; F3 does not reach the
+    /// (docs/apps/app/app.md "Watermark"). F3 toggles it; F3 does not reach the
     /// guest while one is configured.
     pub watermark: Option<Watermark>,
     /// The paired editor's leased plate and window focus requests.
     pub editor_link: Option<Arc<dyn EditorPlateSource>>,
-    /// Our debug menu (docs/runtime/debug-menu.md), drawn over the game
+    /// Our debug menu (docs/extensions/debug-menu/debug-menu.md), drawn over the game
     /// image while open. Backquote opens and closes it; while it is open
     /// the arrows, Enter, Space, Escape and Backspace drive it and no key
     /// press reaches the guest.

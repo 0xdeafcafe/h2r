@@ -1,7 +1,7 @@
 // Bounce Hunt: a point for each superbounce, three for the first
 // bounce anyone lands on a spot, and low gravity if the variant asks.
 // Bounces are observed, never made.
-// docs/game/rules-engine.md, "Firefight, AI and bounces" and "Payoff".
+// docs/formats/rules/rules-engine.md, "Firefight, AI and bounces" and "Payoff".
 //
 // Entries a host cannot make yet (`verify::unhostable`): none. `on bounce`
 // waits on the bounce detector (roadmap phase 8).

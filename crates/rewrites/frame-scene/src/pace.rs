@@ -1,5 +1,5 @@
 //! When display frames between two sealed scenes are shown and what
-//! fraction of a tick each one is at (docs/graphics/framescene.md, section
+//! fraction of a tick each one is at (docs/rewrites/frame-scene/frame-scene.md, section
 //! 7, "Pacing"). Times are nanoseconds on one host clock; a scene's time
 //! is its publish stamp (`Stamp::published`, taken on the sim thread), so
 //! the render thread's lag does not move it. [`crate::display`] runs these

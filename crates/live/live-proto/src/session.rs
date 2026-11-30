@@ -144,13 +144,13 @@ pub struct NewSession {
     /// older servers and logs read the same bytes.
     #[serde(default, skip_serializing_if = "Visibility::is_public")]
     pub visibility: Visibility,
-    /// Exactly which map (docs/game/maps.md §5): the base plus layers the host
+    /// Exactly which map (docs/formats/content/maps.md §5): the base plus layers the host
     /// has loaded, beside `map`, its name. None for a host that does not
     /// say (every one before this field); omitted on the wire then, so
     /// older servers and logs read the same bytes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub map_id: Option<MapId>,
-    /// The skulls the host has on for its next game (docs/game/skulls.md "In
+    /// The skulls the host has on for its next game (docs/extensions/game/skulls.md "In
     /// multiplayer"): engine indices, ascending, only
     /// [`crate::skulls::MULTIPLAYER`] ones. Guests read it to apply the
     /// same set at game start. Left out when none, and by every host before
@@ -162,19 +162,19 @@ pub struct NewSession {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub campaign: Option<Campaign>,
     /// The round trip in milliseconds between the host and its farthest
-    /// guest, as the host last measured it (docs/live/live-coop.md, "Ping").
+    /// guest, as the host last measured it (docs/live/coop/live-coop.md, "Ping").
     /// Left out until there is a guest and a measurement.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ping_ms: Option<u16>,
     /// The game variant's h2recomp options for the game the host starts
-    /// next (docs/game/game-options.md section 3): the record's extension
+    /// next (docs/extensions/game/game-options.md section 3): the record's extension
     /// block and the key of the variant it belongs to. Guests write it into
     /// their own copy when their variant has the same key. Left out by a
     /// host that sends none (System Link, every build before this field).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub variant_ext: Option<VariantExt>,
     /// The SHA-256 of the rules IR blob the host's next game runs, 64
-    /// lowercase hex digits (docs/game/rules-engine.md, "Carrying a
+    /// lowercase hex digits (docs/formats/rules/rules-engine.md, "Carrying a
     /// script"). Guests fetch the blob by this hash. Left out by a host
     /// that sends none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -299,10 +299,10 @@ pub const PING_MAX_MS: u16 = 9_999;
 fn custom() -> String {
     "custom".into()
 }
-/// The session flag of a co-op campaign session (docs/live/live-coop.md,
+/// The session flag of a co-op campaign session (docs/live/coop/live-coop.md,
 /// "Co-op over Live").
 pub const COOP: &str = "coop";
-/// The session flag of a Forge-mode lobby (docs/game/forge-design.md):
+/// The session flag of a Forge-mode lobby (docs/extensions/forge/forge-design.md):
 /// a custom game whose shared Forge session's machines may use the co-op
 /// relay.
 pub const FORGE: &str = "forge";

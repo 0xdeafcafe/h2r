@@ -32,7 +32,7 @@ workspace_library(
     name = "guest-layout",
     crate = "guest_layout",
     crate_root = "crates/hooking/guest-layout/src/lib.rs",
-    description = "Typed guest layouts: every Halo 2 structure offset and global address, written once; the guest-memory boundary, typed views and the named points (docs/engine/guest-layout.md)",
+    description = "Typed guest layouts: every Halo 2 structure offset and global address, written once; the guest-memory boundary, typed views and the named points (docs/hooking/guest-layout/guest-layout.md)",
     features = [
         "runtime-glue",
     ],
@@ -50,7 +50,7 @@ workspace_test(
     name = "unit-tests",
     crate = "guest_layout",
     crate_root = "crates/hooking/guest-layout/src/lib.rs",
-    description = "Typed guest layouts: every Halo 2 structure offset and global address, written once; the guest-memory boundary, typed views and the named points (docs/engine/guest-layout.md)",
+    description = "Typed guest layouts: every Halo 2 structure offset and global address, written once; the guest-memory boundary, typed views and the named points (docs/hooking/guest-layout/guest-layout.md)",
     features = [
         "runtime-glue",
     ],
@@ -69,7 +69,7 @@ workspace_test(
     name = "raw_offsets",
     crate = "raw_offsets",
     crate_root = "crates/hooking/guest-layout/tests/raw_offsets.rs",
-    description = "Typed guest layouts: every Halo 2 structure offset and global address, written once; the guest-memory boundary, typed views and the named points (docs/engine/guest-layout.md)",
+    description = "Typed guest layouts: every Halo 2 structure offset and global address, written once; the guest-memory boundary, typed views and the named points (docs/hooking/guest-layout/guest-layout.md)",
     features = [
         "runtime-glue",
     ],

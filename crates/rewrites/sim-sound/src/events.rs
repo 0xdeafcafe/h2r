@@ -1,6 +1,6 @@
 //! What the sound table says happened, in the order it happened. The
 //! host's mixer is fed from these and nothing else
-//! (docs/engine/sound-instances.md, "Mixer feed").
+//! (docs/rewrites/sim-sound/sound-instances.md, "Mixer feed").
 
 /// Sim ticks per second: the retail tick rate the end ticks are computed at.
 pub const TICKS_PER_SECOND: u32 = 30;

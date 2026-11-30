@@ -337,7 +337,7 @@ pub struct Step {
 }
 
 /// `theater.keyframes`: the session ring of the film playing
-/// (docs/game/theater-design.md, "The session ring").
+/// (docs/live/theater-state/theater-design.md, "The session ring").
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Keyframes {
     /// The film ticks the ring holds an entry for, oldest first.

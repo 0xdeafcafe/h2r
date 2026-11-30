@@ -1,5 +1,5 @@
 //! What each panel shows before its own content
-//! (docs/editor/studio-redesign.md, "States"): loading, empty, an error,
+//! (docs/apps/studio/studio-redesign.md, "States"): loading, empty, an error,
 //! or stale. A state is read from [`App`] alone, so the window draws it
 //! (`ui::states`) and `shell.state` answers it without a frame.
 //!

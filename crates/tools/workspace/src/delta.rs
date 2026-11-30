@@ -1,5 +1,5 @@
 //! The `tag-delta` builder: a copy-and-insert delta of one asset
-//! (docs/engine/asset-store.md, "Mods and packages").
+//! (docs/tools/workspace/asset-store.md, "Mods and packages").
 //!
 //! The item's source is a BPS patch (`content::patch::Bps`) from the base
 //! asset's **image** to the changed asset's. An image is the asset as the

@@ -1,5 +1,5 @@
 //! The sim rig: game ticks in a test process, with no window, renderer,
-//! audio, kernel or image build (docs/runtime/sim-rig.md).
+//! audio, kernel or image build (docs/apps/boot/sim-rig.md).
 //!
 //! A [`Rig`] is a [`runtime::Runtime`] over a fixture's guest RAM with the
 //! played game's feature plan installed on it. Guest code runs on the IR
@@ -10,7 +10,7 @@
 //! any build's snapshot loads ([`Fixture`]).
 //!
 //! A frame is the main loop's pieces that feed and run the tick
-//! (`0x0012b450`, docs/game/high-framerate.md, "In the guest"): the input
+//! (`0x0012b450`, docs/extensions/game/high-framerate.md, "In the guest"): the input
 //! poll `0x00124950` and the remap `0x00217c40` (the rig answers the XAPI
 //! pad calls from [`Pad`]), the player-control preparation `0x001870a0`
 //! and `GAME_TICK`. The frame timing, the network and the render are not
@@ -104,7 +104,7 @@ impl Fixture {
         let path = Self::path(name);
         if !path.is_file() {
             eprintln!(
-                "SKIPPED: no sim rig fixture {} (save one with `h2 agent state save {name}` and copy it there; docs/runtime/sim-rig.md)",
+                "SKIPPED: no sim rig fixture {} (save one with `h2 agent state save {name}` and copy it there; docs/apps/boot/sim-rig.md)",
                 path.display()
             );
             return None;

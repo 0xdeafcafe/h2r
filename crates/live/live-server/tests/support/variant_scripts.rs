@@ -1,6 +1,6 @@
 //! Both homes execute these requests against their own event store: the
 //! script view of `/v1/rules/check` and a variant made from a script
-//! (docs/game/rules-variants.md, "Copies, saves, files and Live"). The
+//! (docs/formats/variants/rules-variants.md, "Copies, saves, files and Live"). The
 //! native server runs it on SQLite, the Worker on its SQL store, and both
 //! must answer the same fields.
 use axum::{

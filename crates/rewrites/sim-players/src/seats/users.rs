@@ -1,4 +1,4 @@
-//! The local users' mapping to players (docs/engine/sim-world-design.md, S1):
+//! The local users' mapping to players (docs/rewrites/sim-world/sim-world-design.md, S1):
 //! the two leaves every seat reads first, over the players' globals block
 //! (`[0x4e8c20]`, the user-to-player array at `+0xc`, `u32::MAX` for an
 //! unmapped user). `h2 disasm` of each:

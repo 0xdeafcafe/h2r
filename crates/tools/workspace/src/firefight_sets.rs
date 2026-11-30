@@ -1,5 +1,5 @@
-//! Firefight's wave sets as `rules` items (docs/game/firefight.md, the built-in
-//! sets; docs/editor/studio-redesign.md, "Contents").
+//! Firefight's wave sets as `rules` items (docs/formats/firefight/firefight.md, the built-in
+//! sets; docs/apps/studio/studio-redesign.md, "Contents").
 //!
 //! A set is a [`firefight::Def`] as JSON, in a file ending
 //! [`SUFFIX`] (`content/modes/firefight/holdout.firefight.json`). The

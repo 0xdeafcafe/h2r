@@ -1,4 +1,4 @@
-//! Image generation on the app (docs/editor/editor-guide.md, "Generating
+//! Image generation on the app (docs/apps/studio/guide/editor-guide.md, "Generating
 //! an image"): the slot and the references read from the open map, a job
 //! started on [`crate::imagegen::ImageGen`], and the picture applied,
 //! accepted or discarded through the Textures tool's own edits, so the

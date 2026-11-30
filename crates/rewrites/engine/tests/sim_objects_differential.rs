@@ -1,4 +1,4 @@
-//! The object update's harness (docs/engine/object-update.md,
+//! The object update's harness (docs/rewrites/sim-objects/object-update.md,
 //! "Verification"): a root (a walk or a per-object update) runs over
 //! synthetic object pools once on the lifted original alone, and again
 //! with `engine::sim_objects` fusing every body it owns, and again with
@@ -22,7 +22,7 @@
 //!
 //! Roots: the three walks, the two per-object updates, the four type
 //! dispatchers, the wake leaves and the early-mover wake (slice 1 of
-//! docs/engine/sim-rewrite-objects.md); function values, the export
+//! docs/rewrites/sim-objects/sim-rewrite-objects.md); function values, the export
 //! evaluator, the import dispatcher, every import handler and change
 //! colours (slice 3), over synthetic object definitions whose exports,
 //! imports and colour functions ask for the image's own function names
@@ -320,14 +320,14 @@ const SPLITS: &[u32] = &[0xde336];
 /// Guest leaves a body runs inline, with the push, frame and return
 /// address the guest call makes: the node matrices `bd090` runs the root
 /// transform `bdc40`, the pose matrix `1421f0` and the composition
-/// `142a60` through `sim_native` (docs/engine/object-update.md, "Slice 4
+/// `142a60` through `sim_native` (docs/rewrites/sim-objects/object-update.md, "Slice 4
 /// bodies"). The lifted side steps through them as part of the tree, as
 /// `sim_physics_differential.rs` does, so neither side makes them a
 /// callout.
 const INLINED: &[u32] = &[0xbdc40, 0x1421f0, 0x142a60, 0xf1320, 0xf06c0];
 
 /// The type callbacks the dispatchers reach through the descriptors'
-/// slots (docs/engine/sim-rewrite-objects.md section 2): `+40` and `+44`
+/// slots (docs/rewrites/sim-objects/sim-rewrite-objects.md section 2): `+40` and `+44`
 /// take `(object)`, `+6c` four arguments, `+70` two.
 const SLOT_UPDATE: &[u32] = &[
     0xc6b30, 0xdd360, 0xefde0, 0x10b4d0, 0xfdfb0, 0xf8de0, 0x10a2f0, 0x106790, 0x1152e0, 0x11bce0, 0x118700,
@@ -905,7 +905,7 @@ fn seed_x87(x: &mut ir::interp::X87) {
     x.data_selector = 0x10;
 }
 
-/// Callees that answer in a float register (docs/engine/object-update.md,
+/// Callees that answer in a float register (docs/rewrites/sim-objects/object-update.md,
 /// "Slice 11 bodies"): the length `30bf0` leaves in `xmm0` after
 /// normalising, the engine scale `1e9700` returns in `xmm0`, and the
 /// vector length `24590` pushes on the x87 stack; the actor speed
@@ -1780,7 +1780,7 @@ fn the_harness_sees_a_difference() {
 // and walks above reach them too.
 
 /// Every guest function a slice 11 body calls, with the bytes its `ret`
-/// pops (docs/engine/object-update.md, "Slice 11 bodies").
+/// pops (docs/rewrites/sim-objects/object-update.md, "Slice 11 bodies").
 const SLICE_11_CALLEES: &[(u32, u32)] = &[
     // Item `10b4d0` (the typed lookup `badc0` is a body).
     (0x184000, 0),
@@ -2162,7 +2162,7 @@ fn dressed_with_in(point: &points::Point, cases: u32, extra: fn(&mut Guest, u32)
 // take; the walks and `bc820` reach the shell bodies through the table.
 
 /// Every guest function a slice 4 body calls that no earlier table names,
-/// with the bytes its `ret` pops (docs/engine/object-update.md, "Slice 4
+/// with the bytes its `ret` pops (docs/rewrites/sim-objects/object-update.md, "Slice 4
 /// bodies").
 const SLICE_4_CALLEES: &[(u32, u32)] = &[
     // `bdef0`.
@@ -2517,7 +2517,7 @@ fn shell_in(point: &points::Point, cases: u32, table: &Table, mxcsr: Option<u32>
     }
 }
 
-// Slice L1: lights (docs/engine/sim-world-design.md). A synthetic light
+// Slice L1: lights (docs/rewrites/sim-world/sim-world-design.md). A synthetic light
 // datum array of eight elements whose owners and marker parents are pool
 // objects, one light definition with the three modulation blocks, and a
 // game-time record; the roots are the walk `c1400` and the record update
@@ -2532,7 +2532,7 @@ fn shell_in(point: &points::Point, cases: u32, table: &Table, mxcsr: Option<u32>
 // otherwise), so the `bab40` path is reached once.
 
 /// Every guest function a light root calls that no earlier table
-/// lists, with the bytes its `ret` pops (docs/engine/object-update.md,
+/// lists, with the bytes its `ret` pops (docs/rewrites/sim-objects/object-update.md,
 /// "Slice 5 bodies").
 const SLICE_5_CALLEES: &[(u32, u32)] = &[
     // The light update, its modulation step, the link and the unlink and
@@ -3155,7 +3155,7 @@ fn light_record_update() {
 // with a unit's rates, directions, limits and held weapons.
 
 /// Every guest function a slice 6a body calls and is not stubbed above,
-/// with the bytes its `ret` pops (docs/engine/object-update.md, "Slice 6a
+/// with the bytes its `ret` pops (docs/rewrites/sim-objects/object-update.md, "Slice 6a
 /// bodies"). `b9fc0` is slice 11's, `e6fe0` slice 3's.
 const SLICE_6A_CALLEES: &[(u32, u32)] = &[
     // The shell `c6b30`.
@@ -3255,7 +3255,7 @@ fn unit_actor(g: &mut Guest, case: u32) {
 // every root, comparing the float state at every callout.
 
 /// Every guest function `fdfb0` calls, with the bytes its `ret` pops
-/// (docs/engine/object-update.md, "Slice 9 body"). `1cb710` and
+/// (docs/rewrites/sim-objects/object-update.md, "Slice 9 body"). `1cb710` and
 /// `1daea0` are slice 11's; `badc0` is a body.
 const SLICE_9_CALLEES: &[(u32, u32)] = &[
     (0x101690, 4),
@@ -3406,7 +3406,7 @@ fn dress_weapon(g: &mut Guest, case: u32) {
 // the guest registers, and callees read `xmm0` to `xmm7` as it leaves them.
 
 /// Every guest function the slice 10 body calls that no table above
-/// lists, with the bytes its `ret` pops (docs/engine/object-update.md,
+/// lists, with the bytes its `ret` pops (docs/rewrites/sim-objects/object-update.md,
 /// "Slice 10 body"). These are the lifted root's own callees, so the stubs
 /// stay at the retail addresses: the contact sound `f6670`, the gather
 /// `205be0`, the effects dispatch `f6010` and the physics types `f2360`, `f3010` and `f4800` are
@@ -4564,7 +4564,7 @@ fn type_update_dispatch_reaches_the_vehicle() {
 // the roots that still run as bodies.
 
 /// Every guest function a slice 6b body calls, with the bytes its `ret`
-/// pops (docs/engine/object-update.md, "Slice 6b bodies"). `cc380` is
+/// pops (docs/rewrites/sim-objects/object-update.md, "Slice 6b bodies"). `cc380` is
 /// slice 10's, `138880` the damage update's; `e68c0` and `e4050` are
 /// slice 7a's bodies.
 const SLICE_6B_CALLEES: &[(u32, u32)] = &[
@@ -4644,7 +4644,7 @@ fn slice_6b_answer(cpu: &mut Cpu, g: &mut Guest, target: u32, n: usize, case: u3
 /// Every guest function a slice 6c body calls that no table above lists
 /// (`b58c0` and `1cb710` are slice 11's, `bfc90` and `1c6440` slice 4's,
 /// `10f5f0` and `c7070` slice 6b's),
-/// with the bytes its `ret` pops (docs/engine/object-update.md, "Slice 6c
+/// with the bytes its `ret` pops (docs/rewrites/sim-objects/object-update.md, "Slice 6c
 /// bodies").
 const SLICE_6C_CALLEES: &[(u32, u32)] = &[
     // The timers `c6740`.
@@ -4721,7 +4721,7 @@ fn slice_6c_answer(cpu: &mut Cpu, _g: &mut Guest, target: u32, n: usize, case: u
 // float state at every callout like every root.
 
 /// Every guest function a slice 7a body calls that no table above lists,
-/// with the bytes its `ret` pops (docs/engine/object-update.md, "Slice 7a
+/// with the bytes its `ret` pops (docs/rewrites/sim-objects/object-update.md, "Slice 7a
 /// bodies"). `1e5af0`, `b58c0` and `b8d30` are slice 11's, `30bf0` slice
 /// 6a's, `113e40` slice 10's, `10f430` slice 6c's; `ba1d0`,
 /// `cba50`, `bba20` and `111650` are bodies.
@@ -5029,7 +5029,7 @@ fn after_root_slots() {
     }
 }
 
-// The walks' callouts (docs/engine/object-update.md, "Walk callouts"):
+// The walks' callouts (docs/rewrites/sim-objects/object-update.md, "Walk callouts"):
 // the replicated transform `a9570`, the type new dispatch `108a90`, the
 // deferred fire `fd910`, the delete `b8540`, the tree passes `b83b0` and
 // `b8460`, the collector `bf380`, the spatial visit `bb050`

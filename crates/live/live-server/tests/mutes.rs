@@ -1,4 +1,4 @@
-//! The mute list (docs/live/live-api.md "Mute list"): an account mutes and
+//! The mute list (docs/live/live-server/api/live-api.md "Mute list"): an account mutes and
 //! unmutes players; repeats change nothing; the list is capped at the
 //! game's 250; only the account itself changes it, and only it, admins and
 //! the operator read it, in the list or the log. Run with the server's own

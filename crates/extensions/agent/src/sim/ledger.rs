@@ -1,4 +1,4 @@
-//! `sim.ledger` (docs/runtime/agent-api.md, "sim"): the guest phases of the
+//! `sim.ledger` (docs/extensions/agent/agent-api.md, "sim"): the guest phases of the
 //! game tick the Rust driver still calls. Read from `sim_bridge::tick`'s
 //! process ledger, so it needs no guest reads and answers on the
 //! connection's thread.

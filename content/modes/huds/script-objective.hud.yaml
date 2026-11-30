@@ -1,4 +1,4 @@
-# The scripted objective HUD (docs/game/hud-kit.md, "The scripted objective
+# The scripted objective HUD (docs/tools/hud-kit/hud-kit.md, "The scripted objective
 # HUD"): what a script's `objective`, `objective_mark`, `meter` and
 # `countdown` show. The banner and the clock show in every screen mode; the
 # line, the gauge and the navpoints in fullscreen alone. Elements in draw

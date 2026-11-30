@@ -110,7 +110,7 @@ impl Game {
         disc: &Path,
         image: &Path,
     ) -> Result<Self> {
-        // A sim child builds no nav meshes (docs/runtime/sim.md): without
+        // A sim child builds no nav meshes (docs/live/sim-bench/sim.md): without
         // the bundle's, its phantoms would stand still all match.
         sim_run::require_nav(&host_data::bundled_bot_files(disc)?, &lease.map)?;
         Self::spawn_with(opts, live, lease, disc, |cmd, data, socket| {
@@ -162,12 +162,12 @@ impl Game {
         configure_agent_tcp(&mut cmd, std::env::var_os(agent_proto::ENV).as_deref())?;
         configure(&mut cmd, data, &socket)?;
         // The bundle's nav meshes and visibility grids go where the game
-        // loads them (docs/live/dedicated-host.md, Game data bundle).
+        // loads them (docs/live/live-server/dedicated-host/dedicated-host.md, Game data bundle).
         host_data::install_bot_data(disc, data).context("placing the host data's bot nav data")?;
         if let Some(firefight) = &lease.firefight {
             // A Firefight match plays the map's kit package: the bundle's,
             // built from the owner's disc as each player builds theirs
-            // (docs/game/firefight.md, "Live").
+            // (docs/formats/firefight/firefight.md, "Live").
             firefight.validate().map_err(anyhow::Error::msg)?;
             host_data::install_firefight_kit(disc, data, &lease.map, firefight.kit, lease.map_id.as_deref())
                 .context("placing the host data's Firefight kit")?;

@@ -1,5 +1,5 @@
 // `bun run scripts/site-blobs.ts <build dir> <blob dir>`: take the heavy
-// files out of a built site (docs/runtime/web-play.md, "Heavy files").
+// files out of a built site (docs/apps/h2-web/web-play.md, "Heavy files").
 // crates/live/live-worker/deploy.sh runs it on web/dist/halo2 after the
 // /halo2/ build, then uploads the blob dir to R2.
 //

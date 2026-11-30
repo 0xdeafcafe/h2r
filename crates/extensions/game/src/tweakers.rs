@@ -1,6 +1,6 @@
 //! Our game type rows at the bottom of the custom game's game type list,
 //! under Territories: Party Games, Firefight and Siege ([`community::Row`];
-//! docs/game/community-gametypes.md "Tweakers").
+//! docs/formats/variants/community-gametypes.md "Tweakers").
 //!
 //! **The list** (read from the XBE, 2026-11-21, static). Change Rules on
 //! Game Setup and Settings, Game Variants open the "SELECT GAME" screen
@@ -732,7 +732,7 @@ pub struct Tweakers;
 impl hooks::Feature for Tweakers {
     fn manifest(&self) -> Manifest {
         Manifest::new(FEATURE, "Game type rows and variant lists filed by script type")
-            .doc("docs/game/community-gametypes.md")
+            .doc("docs/formats/variants/community-gametypes.md")
     }
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
         b.calls_guest_slice(GUEST_CALLS);

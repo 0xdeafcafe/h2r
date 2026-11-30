@@ -1,4 +1,4 @@
-//! The native decorators' host (docs/graphics/native-decorators.md, "The
+//! The native decorators' host (docs/rewrites/native-render/objects/native-decorators.md, "The
 //! glue"): over the native world's load (`native_world_glue`), the
 //! decorator passes read from the map's tags; at layer 3, each material
 //! the open view draws made ready from guest memory; and one external
@@ -99,7 +99,7 @@ pub struct DecoratorLooks {
 
 impl DecoratorLooks {
     /// The shaders the decorator passes were compiled from, by tag index:
-    /// a live edit of one reloads the world (docs/editor/realtime-edits.md,
+    /// a live edit of one reloads the world (docs/apps/studio/realtime-edits.md,
     /// "The native refresh").
     pub fn shaders(&self) -> std::collections::BTreeSet<u16> {
         self.looks.keys().map(|&(shader, _, _, _)| shader).collect()
@@ -450,7 +450,7 @@ impl Glue {
     }
 
     /// Applies the queued live edits to the decorators
-    /// (docs/editor/realtime-edits.md, "The native refresh"): an edited
+    /// (docs/apps/studio/realtime-edits.md, "The native refresh"): an edited
     /// model or section makes every prepared material stale, so each is
     /// prepared again ([`Prepared::settle`]; a set's geometry is the
     /// load's, so an edit of it applies at the next map load);

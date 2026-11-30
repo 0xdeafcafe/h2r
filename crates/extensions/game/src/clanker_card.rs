@@ -1,4 +1,4 @@
-//! Xbox Live player options for a selected Clanker. See docs/game/bots.md.
+//! Xbox Live player options for a selected Clanker. See docs/live/bots/bots.md.
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -367,7 +367,7 @@ impl hooks::Feature for Options {
             "clanker-options-route",
             "Xbox Live player options for Clankers",
         )
-        .doc("docs/game/bots.md")
+        .doc("docs/live/bots/bots.md")
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {

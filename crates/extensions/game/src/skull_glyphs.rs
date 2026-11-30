@@ -1,4 +1,4 @@
-//! Each skull's glyph (docs/game/skulls.md, "The model picture"): our own
+//! Each skull's glyph (docs/extensions/game/skulls.md, "The model picture"): our own
 //! line art, one per skull in [`skulls::ABOUT`](crate::skulls::ABOUT)'s
 //! order. The strokes and their sampling live in `font::strokes`, a crate
 //! with no game in it, so the HUD kit's offline tools draw the Firefight

@@ -730,7 +730,7 @@ pub fn empty_card(ui: &Ui, fonts: &Fonts, title: &str, contents: impl FnOnce()) 
 /// of commands): one child that takes the height left under them, never
 /// less than four lines, so a short window scrolls the panel instead of
 /// squeezing the body. A panel with nothing pinned draws straight into its
-/// window and does not call this. docs/editor/editor.md, "Panels on short
+/// window and does not call this. docs/apps/studio/editor.md, "Panels on short
 /// windows".
 pub fn panel_body(ui: &Ui, id: &str, body: impl FnOnce()) {
     panel_body_with(ui, id, ChildFlags::NONE, body);
@@ -852,7 +852,7 @@ pub mod icon {
     pub const MAXIMIZE: &str = "\u{e112}";
 
     /// The glyph of a tag group's family, for the Content tree and tab
-    /// strips (docs/editor/studio-redesign.md, "The browser"). Every glyph
+    /// strips (docs/apps/studio/studio-redesign.md, "The browser"). Every glyph
     /// is in the bundled Lucide subset; a group with no family gets FILE.
     pub fn for_group(group: map::FourCC) -> &'static str {
         match &group.0 {

@@ -1,4 +1,4 @@
-//! Machine snapshots (docs/runtime/snapshots.md): the `xapi` section.
+//! Machine snapshots (docs/runtime/snapshot/snapshots.md): the `xapi` section.
 //!
 //! Saved: the guest's open pad handles (token, port, last state read),
 //! `next_handle`, so tokens made after a load are the saved run's, the

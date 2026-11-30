@@ -5,7 +5,7 @@ named points, the lifecycle table and observed callers. No game data.
 Each entry is (start, family, confidence, note); a range runs to the next
 start. Confidence: H = named anchors from docs, points.rs or a type table
 inside the range; M = structural (lifecycle slot, callers); L = neighbourhood.
-See docs/perf/sim-attribution.md.
+See docs/live/sim-bench/sim-attribution.md.
 """
 R=[
 (0x012000,'render','H','rasterizer, render passes, scene (12000-52000)'),

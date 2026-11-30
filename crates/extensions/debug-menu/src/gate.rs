@@ -3,7 +3,7 @@
 //!
 //! * **Opening, any pad.** Back (View) and D-pad down held together for
 //!   [`HOLD`] open it. The game has no use for that pair in any layout
-//!   (docs/input/controller-layouts.md); the pair stays in the game's
+//!   (docs/platform/input/controller-layouts.md); the pair stays in the game's
 //!   hands until the menu opens, and is hidden from it after.
 //! * **Opening, touchpad pads.** A touchpad click on a DualSense or DualShock 4 opens the
 //!   menu (the game has no use for the click). Touchpad click and Options

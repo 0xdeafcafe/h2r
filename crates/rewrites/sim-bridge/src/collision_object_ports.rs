@@ -4,7 +4,7 @@
 //! curve point (`0x212100`), the variant finder (`0x212c20`) and the
 //! variant defaults (`0x212f40`). Each body replays retail register for
 //! register; its guest calls run as runner continuations resumed at the
-//! retail site after each (docs/engine/collision-queries.md).
+//! retail site after each (docs/rewrites/sim-collision/collision-queries.md).
 use crate::sim_native::COLLISION;
 use guest_layout::points;
 use hooks::Builder;

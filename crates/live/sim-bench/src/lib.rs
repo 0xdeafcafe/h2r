@@ -1,10 +1,10 @@
-//! Sim mode's pure parts (docs/runtime/sim.md): match, batch and bot
+//! Sim mode's pure parts (docs/live/sim-bench/sim.md): match, batch and bot
 //! tuning files ([`config`]), pacing and speed-up ([`clock`]), the metrics
 //! tally and the match report ([`metrics`]), the superbounce practice's
 //! tally ([`bounce`]), the A/B comparison of a batch ([`compare`]) and
 //! the bounce tuning sweep ([`sweep`]), the bounce site training's
 //! plan and report ([`train`]), the seam drops ([`drops`]) and the forked
-//! bounce search ([`bounces`]; docs/runtime/bounce-search.md), a
+//! bounce search ([`bounces`]; docs/live/bots/training/bounce-search-fork.md), a
 //! Firefight match's table, seat rule and report section ([`firefight`]),
 //! the spatial trace of a `detail = "spatial"` match ([`spatial`]), and
 //! the render-blind gate's comparison ([`blind`]).

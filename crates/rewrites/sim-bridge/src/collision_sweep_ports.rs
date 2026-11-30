@@ -1,7 +1,7 @@
 //! Register-level ports of the slide sweep (`0x211060`) and the variant
 //! dispatcher (`0x212380`). Each body replays retail register for register;
 //! its guest calls run as runner continuations resumed at the retail site
-//! after each (docs/engine/collision-queries.md).
+//! after each (docs/rewrites/sim-collision/collision-queries.md).
 use crate::sim_native::COLLISION;
 use guest_layout::points;
 use hooks::Builder;

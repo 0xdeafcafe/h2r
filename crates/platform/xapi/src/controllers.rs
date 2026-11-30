@@ -167,7 +167,7 @@ impl<StorageBackend: Storage> Xapi<StorageBackend> {
     /// insertion or removal on both the microphone and the headphone type
     /// at its next XGetDeviceChanges. Ignored without
     /// [`DeviceTypes::voice`](crate::DeviceTypes); 0 until the media
-    /// objects work (docs/live/live-voice.md, 5).
+    /// objects work (docs/platform/voice/live-voice.md, 5).
     pub fn set_voice_ports(&mut self, ports: u32) {
         let ports = if self.config.devices.voice.is_some() {
             ports & 0xf

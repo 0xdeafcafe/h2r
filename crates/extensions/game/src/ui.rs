@@ -1,4 +1,4 @@
-//! The `ui` subsystem's Rust model (docs/engine/feature-engine.md "UI"): our list
+//! The `ui` subsystem's Rust model (docs/hooking/hooks/feature-engine.md "UI"): our list
 //! screens and the rows we add to retail lists, as data over the settings
 //! [`Store`].
 //!
@@ -42,7 +42,7 @@ pub enum RowKind {
     /// Opens one of our screens.
     Open(&'static str),
     /// Opens the retail page screen on a `goof` page of ours, by its page
-    /// id (`content/ui/settings/<page>.yaml`, docs/game/adding-ui.md,
+    /// id (`content/ui/settings/<page>.yaml`, docs/extensions/game/adding-ui.md,
     /// "Open a settings page from a row").
     Page(u32),
 }
@@ -296,7 +296,7 @@ pub enum Chosen {
     /// Open this screen of ours on the pressing screen's own window and
     /// slot, above it, so B comes back to it. [`Chosen::Open`] goes through
     /// `0x149f1e`, which always says window 5: from a lobby's dialog (window
-    /// 3) the screen would open under the lobby (docs/game/skulls.md "Why
+    /// 3) the screen would open under the lobby (docs/extensions/game/skulls.md "Why
     /// the Game Setup row broke").
     Push(&'static str),
     /// Run the screen's own action (`list_class::ListClass::action`), as X

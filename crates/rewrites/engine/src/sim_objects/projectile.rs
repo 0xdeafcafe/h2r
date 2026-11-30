@@ -1,5 +1,5 @@
-//! The projectile update `f8de0` (slice 11 of docs/engine/sim-rewrite-objects.md;
-//! contract in docs/engine/object-update.md, "Slice 11 bodies"): the `proj`
+//! The projectile update `f8de0` (slice 11 of docs/rewrites/sim-objects/sim-rewrite-objects.md;
+//! contract in docs/rewrites/sim-objects/object-update.md, "Slice 11 bodies"): the `proj`
 //! descriptor's slot `+40`. The projectile step it calls, `f8eb0`, is a
 //! body of its own (`projectile_step.rs`), so `drive` fuses the call.
 //!
@@ -31,7 +31,7 @@ use crate::sim_physics::{arithmetic, byte, logic, pop, push};
 pub const GUEST_CALLS: &[u32] = &[STEP, MOVER_DISPLACEMENT];
 
 const FRAME: u32 = 0x18;
-/// The early-mover reader (docs/engine/object-update.md, "Who reads it,
+/// The early-mover reader (docs/rewrites/sim-objects/object-update.md, "Who reads it,
 /// and when"): the displacement of the mover that woke an object.
 const MOVER_DISPLACEMENT: u32 = 0x0010_9a00;
 /// The projectile step (`projectile_step.rs`).

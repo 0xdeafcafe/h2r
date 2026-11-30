@@ -1,6 +1,6 @@
 //! Xbox object-manager storage, independent of guest memory and kernel ABI packing.
 //!
-//! See `docs/runtime/storage.md` for mappings, supported semantics, and the integration contract.
+//! See `docs/runtime/vfs/storage.md` for mappings, supported semantics, and the integration contract.
 #![deny(unsafe_code)]
 
 mod backend;
@@ -98,7 +98,7 @@ pub struct Config {
     pub content_maps: ContentMaps,
     /// Map packages (normally `<data>/maps`) served over the Multiplayer
     /// Map Pack's maps installed on the data partition
-    /// ([`PackageBackend::over_map_pack`], docs/game/maps.md "Importing a
+    /// ([`PackageBackend::over_map_pack`], docs/formats/content/maps.md "Importing a
     /// mod"); `None` serves the partition as it is.
     pub map_packages: Option<PathBuf>,
     /// Use read-only mappings for the immutable DVD, when possible.
@@ -111,7 +111,7 @@ pub struct Config {
     /// directory's `<map>.h2store` files instead of the disc. Maps with no
     /// store come from the disc as usual.
     pub sim_store: Option<PathBuf>,
-    /// The tag store ([`store_map`], docs/engine/asset-store.md) whose maps
+    /// The tag store ([`store_map`], docs/tools/workspace/asset-store.md) whose maps
     /// are served as `maps\<name>.map` in place of the disc's, which are
     /// never read; a map the store lacks is a named error. `None` serves
     /// the disc's maps.
@@ -160,7 +160,7 @@ impl Config {
             .join(format!("{:08X}", self.title_id))
     }
     /// Host directory of one installed content package, `T:\$c\<offer id>`.
-    /// See [`content_dir_name`] and docs/game/map-pack.md.
+    /// See [`content_dir_name`] and docs/formats/content/map-pack.md.
     pub fn content_dir(&self, offer_id: u64) -> PathBuf {
         self.title_data_dir()
             .join(CONTENT_DIR)
@@ -237,7 +237,7 @@ pub struct Vfs {
     /// [`Vfs::set_raw_overlay`] gave another).
     raw_overlay: Option<RawOverlay>,
     /// Large files open for writing that snapshots carry by reference
-    /// (docs/runtime/snapshots.md, "vfs and storage").
+    /// (docs/runtime/snapshot/snapshots.md, "vfs and storage").
     journals: journal::Journals,
 }
 impl Vfs {
@@ -273,7 +273,7 @@ impl Vfs {
 
     /// The map `path` on `mount` is served as through the raw overlay: an
     /// alias the hot-edit glue set for a cache slot file, while the overlay
-    /// holds that map (docs/editor/realtime-edits.md, "The edit overlay").
+    /// holds that map (docs/apps/studio/realtime-edits.md, "The edit overlay").
     fn overlaid(&self, mount: usize, path: &str) -> Option<String> {
         let overlay = self.raw_overlay();
         if overlay.is_empty() {
@@ -292,7 +292,7 @@ impl Vfs {
             return Err(Error::InvalidParameter);
         }
         // Before anything opens U:'s files: a profile whose SaveMeta.xbx
-        // was left damaged is made visible again (docs/runtime/xapi.md
+        // was left damaged is made visible again (docs/platform/xapi/xapi.md
         // "Damaged save metadata").
         let udata = config
             .data_root
@@ -460,7 +460,7 @@ impl Vfs {
     /// writes a private copy of itself under `scratch` until
     /// [`Vfs::end_guard`], and its real files, records and times are never
     /// written (a film plays without touching the player's profile or
-    /// saves, docs/game/theater-design.md "What the guest is given while a
+    /// saves, docs/live/theater-state/theater-design.md "What the guest is given while a
     /// film plays"). Call it with no guest running. On a failure no volume
     /// stays guarded and `scratch` is gone.
     pub fn guard_writes(&mut self, scratch: &std::path::Path) -> Result<()> {
@@ -558,7 +558,7 @@ impl Vfs {
     /// Calls `observer` after every successful open of a file (not a
     /// directory), with the guard on this `Vfs` held: it must be quick and
     /// must not call back into the VFS. The controller-speaker sound index
-    /// uses it to see which maps the game loads (docs/audio/playstation-audio.md).
+    /// uses it to see which maps the game loads (docs/platform/audio/playstation-audio.md).
     /// `None` removes it.
     pub fn set_open_observer(&mut self, observer: Option<OpenObserver>) {
         self.observer = observer;
@@ -569,7 +569,7 @@ impl Vfs {
     /// created, overwrote, wrote or truncated a file (after its cleanup,
     /// so the bytes are on the host), and [`ChangeKind::Removed`] when a
     /// deletion is carried out. Cloud saves watch U: with it
-    /// (docs/live/live-cloud-saves.md). `None` removes it.
+    /// (docs/live/cloud-saves/live-cloud-saves.md). `None` removes it.
     pub fn set_change_observer(&mut self, observer: Option<ChangeObserver>) {
         self.change_observer = observer;
     }

@@ -1,9 +1,9 @@
 //! Desktop and pad input to the local Forge tick. The bridge carries host
 //! presentation data only. What each button and key does is the bindings
-//! table's ([`bindings::BINDINGS`]; docs/game/forge-editing.md "Controls").
+//! table's ([`bindings::BINDINGS`]; docs/extensions/forge/forge-editing.md "Controls").
 //! While a screen is up, ours or the game's, the pad and the keys go to the
 //! game's UI and the monitor takes none of them
-//! (docs/game/forge-firefight-ui.md "The screens").
+//! (docs/extensions/forge/forge-firefight-ui.md "The screens").
 use forge::{
     camera::Camera,
     tool::{Action, Input, TURN_RATE},

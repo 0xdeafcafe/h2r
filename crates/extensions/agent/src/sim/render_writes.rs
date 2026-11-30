@@ -1,5 +1,5 @@
-//! `sim.render_writes` (docs/runtime/agent-api-sim.md): the render-writes
-//! census of docs/engine/sim-render-split.md, slice 0. Read from
+//! `sim.render_writes` (docs/extensions/agent/agent-api-sim.md): the render-writes
+//! census of docs/rewrites/sim-bridge/sim-render-split.md, slice 0. Read from
 //! `engine::render_census`'s process counters, so it needs no guest reads
 //! and answers on the connection's thread.
 

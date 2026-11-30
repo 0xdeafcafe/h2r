@@ -409,7 +409,7 @@ impl Session {
         Ok(id)
     }
 
-    /// Duplicate an object (docs/game/forge-map-variants-ui.md, "The
+    /// Duplicate an object (docs/extensions/forge/forge-map-variants-ui.md, "The
     /// Properties page"): one `Placement::Add` with the source's fields —
     /// the palette tag it places, at `frame` — and the copy's op id. The
     /// fields a placement cannot carry yet (its flags and scale) wait for
@@ -732,7 +732,7 @@ impl Session {
 
     /// Give an item spawner spare clips, or none: one `EntryOp::Property`,
     /// which the world follows with [`World::spare_clips`] on the entry's
-    /// row (docs/engine/notes/2026-11-27-forge-spawner-rows.md). A thing
+    /// row (docs/extensions/forge/notes/2026-11-27-forge-spawner-rows.md). A thing
     /// that is no spawner is refused by the sentence of the property's rule.
     pub fn set_spare_clips(
         &mut self,

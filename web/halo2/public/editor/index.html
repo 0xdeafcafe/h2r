@@ -1,13 +1,13 @@
 <!doctype html>
 <!--
-  live.forbes.red/halo2/editor/: Studio in the browser (docs/editor/web-editor.md).
+  live.forbes.red/halo2/editor/: Studio in the browser (docs/apps/studio-web/web-editor.md).
   A static page Vite copies as it is. The modules are scripts/studio-web.sh's
   output in /studio/: studio-web.js and studio-web_bg.wasm (crates/apps/studio-web,
   wasm-bindgen) and the Dear ImGui provider, imgui-sys-v1.js, imgui-sys-v1.wasm
   and imgui-sys-v1-wrapper.js. Both modules share the wrapper's memory.
   Without them the page says so. On live.forbes.red
   studio-web_bg.wasm is a blob: ../blobs.json names it, ../blob/<sha256> serves it
-  (docs/runtime/web-play.md, "Heavy files").
+  (docs/apps/h2-web/web-play.md, "Heavy files").
   Every URL here is relative to /editor/ (a Vite public file is copied as it
   is, so it can't take the build's base): the page works at /editor/ on
   any base path alike.

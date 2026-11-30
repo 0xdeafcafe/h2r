@@ -1,4 +1,4 @@
-//! A HUD as data (docs/game/hud-kit.md, "HUDs as data"): the YAML of a
+//! A HUD as data (docs/tools/hud-kit/hud-kit.md, "HUDs as data"): the YAML of a
 //! package's `hud` item read into a [`Hud`].
 //!
 //! ```yaml

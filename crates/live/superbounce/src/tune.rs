@@ -1,4 +1,4 @@
-//! Live overrides for the model's global constants (docs/runtime/agent-api.md,
+//! Live overrides for the model's global constants (docs/extensions/agent/agent-api.md,
 //! `superbounce.tune`): [`speed::BOUNCE_SPEED`](crate::speed::BOUNCE_SPEED),
 //! [`speed::EXCESS_GAIN`](crate::speed::EXCESS_GAIN) and
 //! [`CATCH`](crate::CATCH). Each constant is the default; the model reads

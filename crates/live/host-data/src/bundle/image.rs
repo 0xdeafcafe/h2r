@@ -1,7 +1,7 @@
 //! The Linux game module a dedicated host runs: `libh2game.so` and its
 //! `.stamp`, compiled from the owner's disc (`deploy/host/build.sh
 //! --module`), as `image/` in the archive. The host checks the stamp
-//! against its own h2 before it starts a game (docs/live/dedicated-host.md,
+//! against its own h2 before it starts a game (docs/live/live-server/dedicated-host/dedicated-host.md,
 //! Game data bundle). The module is the owner's: it never goes into the
 //! container image or the repository.
 

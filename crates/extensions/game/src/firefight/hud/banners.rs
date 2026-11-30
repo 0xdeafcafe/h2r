@@ -1,4 +1,4 @@
-//! The Firefight HUD's banners (docs/game/firefight.md, "The HUD"): the
+//! The Firefight HUD's banners (docs/formats/firefight/firefight.md, "The HUD"): the
 //! centred line that names a set, a round, a skull or a wave when it
 //! starts, and the ends that stay up.
 //!
@@ -157,7 +157,7 @@ pub fn events(
 
 /// The announcer's clips for what began between `before` and `now`, as
 /// `events` (from [`events`]) for the player at roster slot `local`
-/// (docs/game/firefight.md, "The announcer"), in their order: the skulls
+/// (docs/formats/firefight/firefight.md, "The announcer"), in their order: the skulls
 /// that switched off, then each banner's line (a wave or boss wave is
 /// `new-wave`, a cleared wave `wave-complete`, and so on, [`banner_clip`]),
 /// and lives added to the player's pool. When every skull with an engine effect

@@ -1,7 +1,7 @@
 //! Point and ray queries on a collision BSP's 3D tree, in either game's
 //! form, so a converted `coll` can be checked against Halo 1's answer.
 //!
-//! The walk is the engine's (docs/formats/collision.md, nodes): at a node
+//! The walk is the engine's (docs/formats/tags/collision.md, nodes): at a node
 //! with plane `(n, d)` a point goes to the front child when `n.p - d >= 0`,
 //! else to the back. A leaf is open space; a missing child (Halo 1's
 //! `-1`, Halo 2's `0xffffff`) is solid, inside the object.

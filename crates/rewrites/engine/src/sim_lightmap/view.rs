@@ -1,4 +1,4 @@
-//! What the sampler reads (docs/engine/sim-render-split.md, "6. Render
+//! What the sampler reads (docs/rewrites/sim-bridge/sim-render-split.md, "6. Render
 //! scratch and stamps", the effect tint): guest memory for the tags and
 //! the simulation, and the lightmap store for every byte the guest reads
 //! out of its geometry and texture caches.
@@ -49,7 +49,7 @@ impl<'a, M: Memory> View<'a, M> {
     /// - a block the store holds: the token of its fixed-up section;
     /// - an in-tag section (no raw block, `+0` -1, with the loaded flag
     ///   `+0x1e` set, as the lightmap's own sections are on the disc,
-    ///   docs/formats/structure-bsp.md): the guest's pointer, which
+    ///   docs/formats/tags/structure-bsp.md): the guest's pointer, which
     ///   points into the tag and so is always resident (`0x0012de7b`
     ///   returns true at once for it);
     /// - otherwise `None`, the guest's false for a block it cannot have.

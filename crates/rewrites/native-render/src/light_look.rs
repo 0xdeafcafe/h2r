@@ -1,5 +1,5 @@
 //! Stage 4: a lit material's layer-12 (diffuse) and layer-13 (specular)
-//! pass as the game draws it for one light (docs/graphics/native-lights-constants.md,
+//! pass as the game draws it for one light (docs/rewrites/native-render/lighting/native-lights-constants.md,
 //! "Implementations" and "Engine constants").
 //!
 //! The engine picks the implementation per light (`engine::light_passes`:
@@ -453,7 +453,7 @@ pub fn compile_light(look: &LightLook, microcode: &[u8]) -> Result<LightProgram,
     )
 }
 
-/// Translates `look` for a model's part (docs/graphics/native-lights.md,
+/// Translates `look` for a model's part (docs/rewrites/native-render/lighting/native-lights.md,
 /// "Gathered groups in the scene"): `microcode` the program of the
 /// classification the sorted entry names, over a section's declaration
 /// supplying `provided` (bit `n`: `v<n>`) fetched as `fetch`

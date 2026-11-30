@@ -1,5 +1,5 @@
 //! Where the window drew the marks on its last presents, for the agent's
-//! `render.marks` (docs/runtime/agent-api.md, "render.marks"). The window
+//! `render.marks` (docs/extensions/agent/agent-api.md, "render.marks"). The window
 //! writes one [`Presented`] per present while the probe is armed; the
 //! agent reads them. Unarmed, a present costs one atomic load.
 

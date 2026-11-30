@@ -1,6 +1,6 @@
 //! The vehicle pose's channels `f0760` and their callback `f06e0` as typed
-//! Rust (docs/engine/sim-world-design.md, slice K4; the guest contract is
-//! docs/engine/object-update.md, "Slot pose callees"). [`channels`] is
+//! Rust (docs/rewrites/sim-world/sim-world-design.md, slice K4; the guest contract is
+//! docs/rewrites/sim-objects/object-update.md, "Slot pose callees"). [`channels`] is
 //! `f0760 (object, callback, frame)`, which the vehicle pose slot `f0f50`
 //! calls with the per-channel callback; [`sample`] is `f06e0`.
 //!

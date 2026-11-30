@@ -2,7 +2,7 @@
 //! profile-guided optimisation (`H2_PGO`) and the target CPU (`H2_CPU`).
 //! Each adds flags to [`super::cflags`], so each is in every object's
 //! cache key and in the boot stamp: `h2 run` rebuilds when one changes, and
-//! needs the same values the build had (docs/lifter/BUILD-CACHE.md).
+//! needs the same values the build had (docs/recompiler/emit/build-cache.md).
 //!
 //! `H2_PGO=gen` compiles the objects with clang's instrumentation and
 //! [`super::host_dylib`] links clang's profile runtime (compiler-rt's

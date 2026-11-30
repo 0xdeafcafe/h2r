@@ -1,6 +1,6 @@
 [package]
 name = "agent"
-description = "The agent API server: a Unix socket in the game process, answered at tick boundaries (docs/runtime/agent-api.md)"
+description = "The agent API server: a Unix socket in the game process, answered at tick boundaries (docs/extensions/agent/agent-api.md)"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
@@ -13,7 +13,7 @@ render-overrides = ["dep:hot-render"]
 mem-watch.workspace = true
 render-bridge = { path = "../../rewrites/render-bridge", default-features = false }
 sim-bridge = { path = "../../rewrites/sim-bridge" }
-# The effects phase's counters for sim.arms (docs/engine/effects-parts.md).
+# The effects phase's counters for sim.arms (docs/rewrites/sim-effects/effects-parts.md).
 sim-effects.workspace = true
 agent-proto = { path = "../agent-proto" }
 forge = { path = "../forge" }

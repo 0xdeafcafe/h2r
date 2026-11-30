@@ -1,5 +1,5 @@
 //! The particle walk `0x00175610` answered in Rust
-//! (docs/graphics/native-particles.md, "Walking a system's particles"):
+//! (docs/rewrites/native-render/objects/native-particles.md, "Walking a system's particles"):
 //! with the callback `0x00224550`, [`particle_births::births`] makes the
 //! walk's births and the input block's writes. The host takes the batches
 //! ([`Host::accept`]), the writes go to the guest and the walk returns
@@ -39,7 +39,7 @@ pub const WALK: Point = Point::new(
         ret: None,
         pop: POP as u16,
     },
-    "docs/graphics/native-particles.md",
+    "docs/rewrites/native-render/objects/native-particles.md",
 );
 /// What the walk pops: its four arguments.
 pub const POP: u32 = 0x10;

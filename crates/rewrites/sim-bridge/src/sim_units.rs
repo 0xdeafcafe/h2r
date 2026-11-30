@@ -1,5 +1,5 @@
 //! The unit update as typed Rust over typed guest callouts
-//! (docs/engine/sim-world-design.md, slice K1): `c6b30` and everything
+//! (docs/rewrites/sim-world/sim-world-design.md, slice K1): `c6b30` and everything
 //! under it that is typed (`sim_objects::unit_update`), replacing the
 //! register-level bodies of `engine::sim_objects::{unit,
 //! unit_state::seats}` that only `c6b30` called, and (`anim`, slice K2) the
@@ -385,7 +385,7 @@ impl UnitCalls {
     }
 
     /// The `T` record of definition `tag` from the typed tag store
-    /// (docs/engine/tag-store.md). A tag that is not a `T` stops by name.
+    /// (docs/rewrites/sim-tags/tag-store.md). A tag that is not a `T` stops by name.
     fn record<T: sim_tags::Record>(&self, tag: Datum) -> std::sync::Arc<T> {
         crate::tag_store::record::<T>(&self.cx, tag)
             .unwrap_or_else(|| panic!("units: {:#010x} is not a {} tag", tag.raw(), std::any::type_name::<T>()))
@@ -910,7 +910,7 @@ pub const GUEST_CALLS: &[u32] = &[
 ];
 
 /// Both entries run no guest body, whatever a case: [`REPLACED`]'s guest
-/// code is left out of the lift (docs/lifter/lift-pruning.md).
+/// code is left out of the lift (docs/recompiler/emit/lift-pruning.md).
 pub(crate) fn install(b: &mut Builder) {
     b.calls_guest_slice(GUEST_CALLS);
     b.raw()

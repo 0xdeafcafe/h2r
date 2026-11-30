@@ -1,5 +1,5 @@
 // Writes the open program as a Ghidra archive (.gzf), the file `h2 ghidra
-// build` leaves beside the project (docs/tools/ghidra.md). Argument: the
+// build` leaves beside the project (docs/apps/cli/ghidra.md). Argument: the
 // output path. The archive holds bytes of the disc, so it stays under disc/.
 // @category h2recomp
 import java.io.File;

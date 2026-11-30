@@ -1,4 +1,4 @@
-//! The menu's sections, each over agent methods (docs/runtime/debug-menu.md
+//! The menu's sections, each over agent methods (docs/extensions/debug-menu/debug-menu.md
 //! "Sections"). A section lists its page with read calls and turns the
 //! answers into rows; each row that changes something carries the write
 //! call. The first page is organised by what a tester does, not by agent

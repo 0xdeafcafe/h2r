@@ -1,6 +1,6 @@
 //! A start point: the arena and the extension blob at the end of a tick,
 //! tagged so a joiner or a player can refuse a changed byte before it
-//! inflates anything (docs/game/input-film.md, "Start points").
+//! inflates anything (docs/live/film/input-film.md, "Start points").
 //!
 //! Layout, little endian: magic `H2SP`, version (u8), tick (u32), arena
 //! length (u32), extension length (u32), arena hash (u64), identifier length

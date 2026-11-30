@@ -1,6 +1,6 @@
 //! A phantom's weapon accuracy, from the game's own multiplayer shot credits.
 //! The shooter, weapon and range at fire stay attached to the shot ID until
-//! the game credits its first hostile hit. See docs/runtime/sim.md §6.
+//! the game credits its first hostile hit. See docs/live/sim-bench/sim.md §6.
 
 use std::collections::BTreeMap;
 use std::sync::{Mutex, MutexGuard, OnceLock};

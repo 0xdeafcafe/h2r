@@ -1,4 +1,4 @@
-//! Reflections: Full in the frame graph (docs/graphics/graphics-options.md,
+//! Reflections: Full in the frame graph (docs/rewrites/native-render/post/graphics-options.md,
 //! "Reflections"). With the row at Full, each game view that draws layer 8
 //! gets one stage, `reflection_copy`, before its first layer-8 stage
 //! ([`Stage::layer`]): the bound colour and depth are copied into the

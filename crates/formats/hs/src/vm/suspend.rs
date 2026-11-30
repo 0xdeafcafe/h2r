@@ -1,5 +1,5 @@
 //! Parking a pass at an engine call and finishing it later
-//! (docs/engine/hs_vm.md, "Guest adapter"). An [`Engine::call`] that
+//! (docs/formats/hs/hs_vm.md, "Guest adapter"). An [`Engine::call`] that
 //! returns [`EngineError::Pending`] leaves its frame on the thread with
 //! every argument evaluated; the pass (an update or a map initialization)
 //! stops there, and [`Vm::resume`] completes that same dispatch with the

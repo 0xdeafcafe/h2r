@@ -1,5 +1,5 @@
 # MGS2: light volume. Evidence: crates/formats/tags/src/lighting.rs (LightVolume) and lighting_tests.rs,
-# docs/formats/lighting.md "Atmosphere groups" (E 0x0004f010, 0x0004f061..0x0004f115).
+# docs/formats/tags/lighting.md "Atmosphere groups" (E 0x0004f010, 0x0004f061..0x0004f115).
 # Referenced by ligh +0x9c and created by the effect part switch (0x0017a8db).
 group MGS2 0x10 align 4
   0x0 f32[2] distance_fade -- E camera-distance fade [near, far]: 0x0004f061..0x0004f115 clamp((far-d)/(far-near), 0, 1) when far > near (lighting.rs:237-241,253-260; lighting.md:154)

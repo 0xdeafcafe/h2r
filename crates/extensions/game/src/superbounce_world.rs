@@ -1,4 +1,4 @@
-//! The superbounce marks drawn on the map (docs/game/superbounce.md,
+//! The superbounce marks drawn on the map (docs/live/superbounce/superbounce.md,
 //! "Floor marks" and "Lock-on"): one marker, on the one spot the player
 //! is going for, in the HUD's colour, its label in the HUD's font
 //! ([`Look`]). No other spot is drawn.
@@ -193,7 +193,7 @@ pub struct Scene {
 }
 
 /// What the scanner's spots and the mode's state carry, read in one
-/// place (docs/game/superbounce.md, "Crouch spots: the stricter rule",
+/// place (docs/live/superbounce/superbounce.md, "Crouch spots: the stricter rule",
 /// "Charge", "Landings").
 pub mod contract {
     use super::*;
@@ -843,7 +843,7 @@ pub fn frame(guest: &dyn GuestMemory, s: &State, spots: &[Spot]) -> Vec<Callout>
         .collect();
     let mut out = figures(&targets(&all, primed, chosen, next), &scene, &look);
     // Primed, every seam of the set has a line on its collision edge
-    // (docs/game/superbounce.md, "Seam lines").
+    // (docs/live/superbounce/superbounce.md, "Seam lines").
     if primed {
         out.extend(seam_callouts(
             &crate::superbounce_seams::lines(&shown, at, chosen),
@@ -907,7 +907,7 @@ pub fn lock_target(s: &State) -> Option<LockBox> {
 /// The lock-on's target box as drawn: [`lock_target`], and none while the
 /// approach guide is on a seam and the screen is `full` (the guide's
 /// marks are fullscreen's): its box is on the seam then, and red for a
-/// landing that will bounce (docs/game/superbounce.md, "The approach
+/// landing that will bounce (docs/live/superbounce/superbounce.md, "The approach
 /// guide").
 pub fn lock_shown(s: &State, full: bool) -> Option<LockBox> {
     lock_target(s).filter(|_| !(full && s.guide.is_some()))

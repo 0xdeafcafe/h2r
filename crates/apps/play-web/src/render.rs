@@ -1,4 +1,4 @@
-//! The scene on the GPU (docs/runtime/web-scene.md, "How it works"): one
+//! The scene on the GPU (docs/apps/play-web/web-scene.md, "How it works"): one
 //! vertex and index buffer, a texture per base map and lightmap page, a
 //! bind group per pair, and two pipelines, opaque then blended. The same
 //! code draws to the browser's canvas through WebGPU and to a texture in

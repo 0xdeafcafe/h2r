@@ -1,5 +1,5 @@
-//! GPU time per frame-graph stage (docs/graphics/graphics-options.md,
-//! "Slices" 2; docs/runtime/agent-api-render.md, "GPU time per stage").
+//! GPU time per frame-graph stage (docs/rewrites/native-render/post/graphics-options.md,
+//! "Slices" 2; docs/extensions/agent/agent-api-render.md, "GPU time per stage").
 //!
 //! A [`StageTimer`] owns a ring of [`RING`] query sets. A walk takes one
 //! slot ([`StageTimer::begin`]), gives each stage a pair of query indices

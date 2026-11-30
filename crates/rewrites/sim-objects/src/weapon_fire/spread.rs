@@ -1,5 +1,5 @@
 //! The shot spread's rotation `1055b0` as a typed kernel
-//! (docs/engine/lifted-to-rust-map.md, "Weapon fire"), read at its address
+//! (docs/rewrites/sim-bridge/lifted-to-rust-map.md, "Weapon fire"), read at its address
 //! with `h2 disasm`. It calls no guest code.
 //!
 //! `1055b0 (vector: eax, axis: ecx, index: edx; stack: mode, scale, flags)`;

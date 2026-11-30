@@ -1,4 +1,4 @@
-//! Hot iteration as host methods (docs/graphics/hot-iteration.md): live
+//! Hot iteration as host methods (docs/platform/hot-render/hot-iteration.md): live
 //! tag edits (`edit.*`, over `hot-tags`) and the host renderer's overrides,
 //! parameters and toggles (`render.*`, over `hot-render`'s hub). Names are
 //! in `agent_proto::hot::method`.
@@ -10,7 +10,7 @@
 //!
 //! Raw edits (`raw` and `evict` in `edit.batch`, for sections, pixels and
 //! sound chunks; `edit.raw.append`, `edit.stage.put`, `edit.overlay`;
-//! docs/editor/realtime-edits.md) go through the editor's `hot_tags::RawFiles`, which the game's glue
+//! docs/apps/studio/realtime-edits.md) go through the editor's `hot_tags::RawFiles`, which the game's glue
 //! installs; bytes are base64 or `{stage, at, len}` naming staged bytes.
 //!
 //! Block moves (`moves` in `edit.batch`, `edit.arena`) copy a grown tag

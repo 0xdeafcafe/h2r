@@ -1,5 +1,5 @@
 //! A built map carries its spawners' properties with no retail field in
-//! the Forge record at its tail (docs/game/forge-map-variants.md, "The
+//! the Forge record at its tail (docs/extensions/forge/forge-map-variants.md, "The
 //! Forge record"), before the areas record, so a match on the variant reads
 //! them with no document.
 use std::io::Cursor;

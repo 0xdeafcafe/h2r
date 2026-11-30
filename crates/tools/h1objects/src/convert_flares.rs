@@ -2,7 +2,7 @@
 //! fixtures' lights: `lens` from the `lens` definition
 //! ([`h1convert::lens`]), `garb` from the `garb` definition, and a light
 //! fixture's attachments on the machine it becomes. A child of `convert`,
-//! for the converter's caches. Evidence: docs/formats/tag-definitions.md,
+//! for the converter's caches. Evidence: docs/formats/tags/tag-definitions.md,
 //! "Lens flares, debris and light fixtures".
 
 use h1map::Tag;
@@ -15,7 +15,7 @@ use super::Converter;
 use crate::{Error, Result, h1};
 
 /// `obje +0` for garbage: its index in the engine's object type table
-/// (E `0x00468630`, docs/formats/objects.md).
+/// (E `0x00468630`, docs/formats/tags/objects.md).
 pub const GARBAGE_TYPE: u32 = 4;
 
 fn def(group: &[u8; 4]) -> Result<&'static StructDef> {

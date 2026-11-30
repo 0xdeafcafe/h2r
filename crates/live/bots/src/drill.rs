@@ -1,4 +1,4 @@
-//! The bounce drill (docs/runtime/sim.md, "The bounce drill"): a sim
+//! The bounce drill (docs/live/sim-bench/sim.md, "The bounce drill"): a sim
 //! match's practising bots try one site only, each try from a start near
 //! it with the word already at -3, so a run shows the final approach and
 //! the jump alone.

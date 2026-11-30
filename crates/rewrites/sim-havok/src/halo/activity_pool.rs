@@ -1,5 +1,5 @@
 //! The physics activity pool's creation and release calls, each one guest
-//! function on a [`Journal`] (docs/engine/sim-world.md, "The phase
+//! function on a [`Journal`] (docs/rewrites/sim-world/sim-world.md, "The phase
 //! stores"; the pool is the datum array at `[0x0051ebfc]`, `0xa0`-byte
 //! entries, the lists at `[0x0051ec00]`).
 //!

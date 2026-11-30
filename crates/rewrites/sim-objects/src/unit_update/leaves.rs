@@ -1,5 +1,5 @@
 //! The unit update's guest leaves that need the host for the one thing
-//! outside the table (docs/engine/sim-world-design.md, slice K1): each is
+//! outside the table (docs/rewrites/sim-world/sim-world-design.md, slice K1): each is
 //! retail's function written over the unit's record ([`crate::kinds::unit`]
 //! holds the parts that read only records), with the host answering the
 //! animation graph, the tag data and the image's constants, and the guest

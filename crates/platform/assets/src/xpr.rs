@@ -1,6 +1,6 @@
 //! Xbox packed resources (`XPR0`) holding one texture: what an XBE's
 //! `$$XTIMAGE` and `$$XSIMAGE` sections hold, and what `TitleImage.xbx` and
-//! `SaveImage.xbx` are on the hard disk (docs/runtime/storage.md). The
+//! `SaveImage.xbx` are on the hard disk (docs/runtime/vfs/storage.md). The
 //! original dashboard drew a game's title image and its saves' save image
 //! from these.
 //!

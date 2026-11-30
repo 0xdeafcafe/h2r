@@ -1,4 +1,4 @@
-//! The stage as a package's `map` item (docs/editor/studio-redesign.md,
+//! The stage as a package's `map` item (docs/apps/studio/studio-redesign.md,
 //! "Contents": `map`): [`StageFresh`] is the `workspace::Fresh` that turns
 //! a `fresh` map's `map.toml` into the stage, through [`content_kit::stage::map::build`].
 //!

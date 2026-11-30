@@ -1,5 +1,5 @@
 //! A unit's animation channels, read in place from its body
-//! (docs/engine/sim-world-design.md, slice K2): two blocks the body names
+//! (docs/rewrites/sim-world/sim-world-design.md, slice K2): two blocks the body names
 //! by signed offsets from its start.
 //!
 //! - The **animation block** (the core's `animation_manager` offset): three

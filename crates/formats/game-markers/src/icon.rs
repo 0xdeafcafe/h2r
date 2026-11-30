@@ -1,4 +1,4 @@
-//! The icons on the markers' plates (docs/game/gametype-marker-forms.md,
+//! The icons on the markers' plates (docs/formats/game-markers/gametype-marker-forms.md,
 //! "The kinds"): drawings of lines and filled triangles in a unit square,
 //! u to the right and v up, 0 to 1, so they need no texture. Every stroke
 //! is written here; none is copied from a game.

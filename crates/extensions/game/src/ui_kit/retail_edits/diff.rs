@@ -1,5 +1,5 @@
 //! The edits that turn one pane into another: the editor's
-//! `ui.export_edits` (docs/game/ui-in-maps.md, "Retail edits as data").
+//! `ui.export_edits` (docs/extensions/game/ui-in-maps.md, "Retail edits as data").
 //!
 //! The editor holds a retail screen's edits as writes in the map's tag
 //! document. Its pane's text, button and bitmap blocks and the screen's

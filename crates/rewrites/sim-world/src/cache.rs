@@ -1,5 +1,5 @@
 //! The resource cache's tick state and its system (phase 24, `0x123430`;
-//! docs/engine/sim-world.md, "The phase stores"), as typed records the world
+//! docs/rewrites/sim-world/sim-world.md, "The phase stores"), as typed records the world
 //! saves under `kind::CACHE`. Pure: retail's layout appears only at the
 //! engine's import and scatter (`engine::frame_services::resource_cache`).
 //!

@@ -1,5 +1,5 @@
 //! What a player looks like while they fly as a Forge monitor: the model,
-//! its colours, its tint and its light (docs/game/forge-monitor-appearance.md).
+//! its colours, its tint and its light (docs/extensions/forge/forge-monitor-appearance.md).
 //!
 //! A look is presentation. Nothing here reads guest memory, a GPU or the
 //! disc, and nothing here is read by the tick. [`MonitorLook`] owns the

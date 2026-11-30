@@ -1,4 +1,4 @@
-//! Players (docs/live/live-gamestate.md "Players", docs/game/bots.md §5.1).
+//! Players (docs/retail/live-gamestate.md "Players", docs/live/bots/bots.md §5.1).
 
 use crate::field::Datum;
 use crate::mem::{Fault, Mem};

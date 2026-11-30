@@ -1,4 +1,4 @@
-//! The skeleton a rider is posed on (docs/game/pogo-stick.md, "The
+//! The skeleton a rider is posed on (docs/live/superbounce/pogo-stick.md, "The
 //! pose"): a biped's render model's nodes, by name, read from the map file.
 //!
 //! The game keeps no node names in memory, so the names come from the map

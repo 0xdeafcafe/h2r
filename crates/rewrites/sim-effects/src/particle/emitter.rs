@@ -1,5 +1,5 @@
 //! The emitter step `0x247470` and the particle birth `0x247950` over the
-//! particle store (docs/engine/sim-effects.md, "Emitter step and birth
+//! particle store (docs/rewrites/sim-effects/sim-effects.md, "Emitter step and birth
 //! tail"); the shape stage and the property evaluator they call are
 //! [`super::shape`] and [`super::inputs`], the leaves [`super::place`].
 //!

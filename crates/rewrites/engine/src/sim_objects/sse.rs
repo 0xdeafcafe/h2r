@@ -1,5 +1,5 @@
 //! Scalar SSE and the flag idioms of the type updates, on the guest's own
-//! registers (docs/engine/sim-rewrite-objects.md section 7, "Floats and
+//! registers (docs/rewrites/sim-objects/sim-rewrite-objects.md section 7, "Floats and
 //! SIMD"). Each helper is one retail instruction: it reads and writes the
 //! `xmm` registers, MXCSR and EFLAGS as the instruction does, so a body
 //! hands the lifted code, or a callee, the same float state retail has.

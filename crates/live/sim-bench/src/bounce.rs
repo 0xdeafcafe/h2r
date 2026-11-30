@@ -1,5 +1,5 @@
 //! The superbounce practice's tally and its part of the report
-//! (docs/runtime/sim.md, "Bounce practice").
+//! (docs/live/sim-bench/sim.md, "Bounce practice").
 //!
 //! Pure, as the rest of the tally: the game's glue feeds plain events. Two
 //! sources, per game tick:
@@ -92,7 +92,7 @@ pub enum Event {
     Monster,
 }
 
-/// How the bots practised (docs/runtime/sim.md, "Bounce practice"): the
+/// How the bots practised (docs/live/sim-bench/sim.md, "Bounce practice"): the
 /// practice's own account of its variety, fumbles, chains, Monsters and
 /// yielding.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

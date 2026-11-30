@@ -1,4 +1,4 @@
-//! What a compiled element takes from the loaded map (docs/game/hud-kit.md,
+//! What a compiled element takes from the loaded map (docs/tools/hud-kit/hud-kit.md,
 //! "The model"): for each [`Art`] the bitmap and shader datums and the
 //! sequences, and for the texts the shader and string of a retail text
 //! widget of the same `nhdt`. A missing template is named; nothing falls
@@ -20,7 +20,7 @@ pub const NHDT: FourCC = FourCC(*b"nhdt");
 
 /// The energy sword's battery strip: its bitmap and shader, as retail
 /// `ui\hud\plasma_sword`'s battery meter names them, 92 by 8, filled where
-/// the texture's blue is below `hud_input1` (docs/halo1/health.md; the
+/// the texture's blue is below `hud_input1` (docs/extensions/h1-runtime/health.md; the
 /// same pair as `h1objects::health_hud::STRIP_BITMAP` and `STRIP_SHADER`).
 pub const STRIP_BITMAP: &str = "ui\\hud\\bitmaps\\new_hud\\meters\\disintegrator_meter";
 pub const STRIP_SHADER: &str = "ui\\hud\\shaders\\ammo_meter";

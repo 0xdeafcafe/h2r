@@ -1,4 +1,4 @@
-//! The one-page form over the agent API (docs/editor/editor-tags.md, "The
+//! The one-page form over the agent API (docs/apps/studio/editor-tags.md, "The
 //! form"): `tag.block.insert`, `tag.block.clear`, `tag.reference` and
 //! `tag.form`, on the invented weapon of `app/tag_tests.rs` (two parts in
 //! a block with room for two: the kit with value 7, no tag with 9).

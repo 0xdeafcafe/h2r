@@ -1,5 +1,5 @@
 //! The bottom Console shares the PTY, job selection and form across scopes.
-//! Each scope docks its own window. See docs/editor/studio-console.md.
+//! Each scope docks its own window. See docs/apps/studio/studio-console.md.
 
 mod completion;
 mod form;

@@ -1,4 +1,4 @@
-//! The respawn countdown's callees (docs/engine/sim-rewrite-sketches.md,
+//! The respawn countdown's callees (docs/rewrites/sim-rewrite-sketches.md,
 //! "Seats and rules (phase 7): kernels"): the entity dirty mark `a7840` with its network
 //! entity queue `b58c0`, and the death event `19eb90` with its post
 //! `a7c50` (`b5a70`) and its announcement walk `19eb30` -> `19de80` ->

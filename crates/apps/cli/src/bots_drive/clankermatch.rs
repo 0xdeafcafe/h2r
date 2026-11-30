@@ -1,5 +1,5 @@
 //! The drive's Clankermatch path (`h2 bots test --clankermatch`,
-//! docs/game/bots.md §8 and §13): the same boot, sign-in and Xbox Live
+//! docs/live/bots/bots.md §8 and §13): the same boot, sign-in and Xbox Live
 //! menu as the custom game's, then
 //!
 //! * the Live menu's Clankermatch row (row 2), A. The game says

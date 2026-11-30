@@ -1,4 +1,4 @@
-//! The walks' callouts in Rust (docs/engine/object-update.md, "Walk
+//! The walks' callouts in Rust (docs/rewrites/sim-objects/object-update.md, "Walk
 //! callouts"): the replicated transform `a9570` the pre-update calls, the
 //! type new dispatch `108a90`, the deferred weapon fire `fd910`, the
 //! delete `b8540` and the two tree passes finalize runs per deleted object

@@ -2,7 +2,7 @@ import UIKit
 
 /// An invisible first responder that brings up the system keyboard while the
 /// game's virtual keyboard has a field open, and hands what is typed to the
-/// game (docs/input/host-keyboard.md). Shared by the tvOS and iOS apps.
+/// game (docs/platform/input/host-keyboard.md). Shared by the tvOS and iOS apps.
 ///
 /// Plain `UIKeyInput`, not `UITextInput`: the system then never shows marked
 /// (composing) text here, and only committed text arrives, as on the Mac.

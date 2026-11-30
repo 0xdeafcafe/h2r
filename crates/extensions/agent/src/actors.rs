@@ -1,5 +1,5 @@
-//! `actors.net` (docs/runtime/agent-api.md, "actors.net"): the actor
-//! channel of docs/game/ai-networking.md as this machine runs it. On a
+//! `actors.net` (docs/extensions/agent/agent-api.md, "actors.net"): the actor
+//! channel of docs/live/actor-net/ai-networking.md as this machine runs it. On a
 //! distributed host, each connected peer's budget; on a distributed
 //! client, its puppets, what waits for a body and its digest check.
 //!

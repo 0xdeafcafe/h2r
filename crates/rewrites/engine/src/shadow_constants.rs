@@ -1,5 +1,5 @@
 //! The shadow pass's constants: `0x00048ee0`, as one function that
-//! returns what it stores (docs/graphics/native-lights-constants.md,
+//! returns what it stores (docs/rewrites/native-render/lighting/native-lights-constants.md,
 //! "The light's constants").
 //!
 //! `render_light_passes` (`0x00031170`, for a light that casts a shadow)

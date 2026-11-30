@@ -1,6 +1,6 @@
 //! The Halo 1 / Halo 2 options a game on a Halo 1 map is played with, as
-//! rows on a pre-game screen (docs/halo1/multiplayer.md "Halo 1
-//! options", docs/halo1/campaign.md §5).
+//! rows on a pre-game screen (docs/tools/h1/multiplayer/multiplayer.md "Halo 1
+//! options", docs/tools/h1/campaign/campaign.md §5).
 //!
 //! - **Campaign:** on the Skulls page between the difficulty and a Halo 1
 //!   level (`crate::skulls_screen`), under Start Level and above the
@@ -15,7 +15,7 @@
 //!   (icon, name and what the window is for) stays whatever has the
 //!   focus; the focused row's help is under the rows, and the value picker
 //!   A opens says what the option does and what each choice means
-//!   (docs/game/ui-builder.md "The settings dialog").
+//!   (docs/extensions/game/ui-builder.md "The settings dialog").
 //!
 //! Each row is one setting of the store with two choices, Halo 1's and
 //! Halo 2's ([`OptionRow`]). A opens the value picker on either page. Left

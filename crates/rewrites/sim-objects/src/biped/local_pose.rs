@@ -1,5 +1,5 @@
 //! `bfa40`, the node pose unwake, and its leaves `b8bd0`, `141f60` and
-//! `142360` as typed Rust (docs/engine/object-update-bodies-units.md, "Slice
+//! `142360` as typed Rust (docs/rewrites/sim-objects/object-update-bodies-units.md, "Slice
 //! 7a body"). Read at the addresses with `h2 disasm`; the live host is
 //! `sim_bridge::sim_biped`, whose differential runs them against the lifted
 //! originals.

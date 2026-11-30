@@ -1,4 +1,4 @@
-//! The two module tiers (docs/lifter/cranelift-tier.md): clang's optimised
+//! The two module tiers (docs/recompiler/clif/cranelift-tier.md): clang's optimised
 //! build in `<out>/libh2game.dylib` ([`crate::build`]), and the Cranelift
 //! fast tier in `<out>/fast/libh2game.dylib` ([`build_fast`]), built in
 //! in seconds. Each carries its own stamp. A start uses clang's module,

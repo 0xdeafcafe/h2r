@@ -6,7 +6,7 @@
 //! ```
 //!
 //! `<root>` is `$H2_SNAPSHOTS`, else `snapshots` in the cache directory
-//! ([`host_dirs::cache`], docs/runtime/storage.md): the same directory the
+//! ([`host_dirs::cache`], docs/runtime/vfs/storage.md): the same directory the
 //! pipeline cache and the agent socket use. A build's
 //! snapshots are useless to any other build, so a rebuilt image starts with
 //! an empty list and old directories can be deleted wholesale.

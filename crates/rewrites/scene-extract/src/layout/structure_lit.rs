@@ -1,5 +1,5 @@
 //! The streams the object draw adds for a model record lit by the
-//! structure's lightmap (Code, `h2 disasm`; docs/graphics/native-objects-programs.md,
+//! structure's lightmap (Code, `h2 disasm`; docs/rewrites/native-render/objects/native-objects-programs.md,
 //! "The vertex streams").
 //!
 //! - **The class.** The record writer (`0x0002cf29`) stores `0x0002d000`'s

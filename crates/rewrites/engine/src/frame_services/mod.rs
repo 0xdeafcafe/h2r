@@ -1,5 +1,5 @@
 //! The services the frame steps, not the simulation's rows
-//! (docs/engine/sim-world-design.md, "Outside the World"): the resource
+//! (docs/rewrites/sim-world/sim-world-design.md, "Outside the World"): the resource
 //! cache's tick ([`resource_cache`], retail's tick phase 24 `0x123430`) and
 //! the net levels' fall ([`net_levels`], phase 25 `0x225730`). Both read
 //! the wall clock or the cache's age, not the simulation's state, so the

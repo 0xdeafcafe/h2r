@@ -1,6 +1,6 @@
 //! Data references in the scenario that change length: the session's form
 //! of the tag editor's `TagDoc::resize_data`
-//! (docs/editor/rich-editors.md, "Data that changes length").
+//! (docs/apps/studio/rich-editors.md, "Data that changes length").
 //!
 //! A data reference is an 8-byte `(size, address)` pair. Each edited one
 //! keeps its whole current payload here, by the pair's virtual address;

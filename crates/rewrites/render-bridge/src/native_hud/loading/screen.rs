@@ -1,5 +1,5 @@
 //! The loading screen as package data (`content/ui/primitives/loading.yaml`,
-//! docs/game/ui-primitives.md, "The loading screen"): a UI primitive doc
+//! docs/rewrites/ui-prim/ui-primitives.md, "The loading screen"): a UI primitive doc
 //! whose one part is the `loading.composite` engine effect. The package
 //! places the effect and gives its placement values (the wordmark's
 //! offset, the bands' table); this module lays the doc out through

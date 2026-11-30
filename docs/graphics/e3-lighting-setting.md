@@ -4,19 +4,19 @@ Status: Built, D3D path only. This page describes the scaled D3D backend (`d3d::
 Code: `crates/formats/shaders/src/psh/shadow.rs` (`PixelOptions::hard_shadow`). Tests: `crates/formats/shaders/tests/shadow.rs`.
 Switch: `H2_LIGHTING` (`retail`), listed in [switches.md](../runtime/switches.md).
 
-With `H2_LIGHTING=e3`, the scaled backend ([high-resolution.md](high-resolution.md)) draws the guest's own shadow maps larger and compares them with one tap, in the shown image only.
+With `H2_LIGHTING=e3`, the scaled backend ([high-resolution.md](../rewrites/native-render/post/high-resolution.md)) draws the guest's own shadow maps larger and compares them with one tap, in the shown image only.
 
 | Changes | Does not change |
 |---|---|
 | the edge of retail's own dynamic-light shadows, in the view | the lights drawn, object shadows, the lightmaps, the guest, the simulation |
 
-The design for E3 lighting as a whole, on the native renderer, is in [e3-lighting.md](e3-lighting.md). The scaled shadow maps live on the path FrameScene removes ([framescene.md](framescene.md), section 11: `scaled.rs` goes in slice 10), so no further work lands here. In E3 the native shadow stand-down applies to the scaled copies ([native-shadows.md](native-shadows.md), "Rules and limits").
+The design for E3 lighting as a whole, on the native renderer, is in [e3-lighting.md](../rewrites/native-render/lighting/e3-lighting.md). The scaled shadow maps live on the path FrameScene removes ([framescene.md](../rewrites/frame-scene/frame-scene.md), section 11: `scaled.rs` goes in slice 10), so no further work lands here. In E3 the native shadow stand-down applies to the scaled copies ([native-shadows.md](../rewrites/native-render/lighting/native-shadows.md), "Rules and limits").
 
 ## How it works
 
-Retail shadows are depth textures: the shadow-generate layer (10) draws the casters into a depth level, and the shadow-apply layer (11) samples it as `LIN_D24S8` with the NV2A's hardware comparison and a 2x2 percentage-closer filter ([e3-lighting.md](e3-lighting.md), "Phase 0 findings"). E3 lighting makes that edge hard in the view only.
+Retail shadows are depth textures: the shadow-generate layer (10) draws the casters into a depth level, and the shadow-apply layer (11) samples it as `LIN_D24S8` with the NV2A's hardware comparison and a 2x2 percentage-closer filter ([e3-lighting.md](../rewrites/native-render/lighting/e3-lighting.md), "Phase 0 findings"). E3 lighting makes that edge hard in the view only.
 
-The scaled backend ([high-resolution.md](high-resolution.md)) keeps a 1x reference that answers every read the guest makes, and a scaled view draws what is shown. In-place depth sampling (`Backend::depth_level_texture`,
+The scaled backend ([high-resolution.md](../rewrites/native-render/post/high-resolution.md)) keeps a 1x reference that answers every read the guest makes, and a scaled view draws what is shown. In-place depth sampling (`Backend::depth_level_texture`,
 `gfx::depth_bits`) means a depth level
 is sampled with no read-back. The shadow comparison indexes texels by the
 bound texture's real size (`textureDimensions`) and takes the coordinate in
@@ -80,7 +80,7 @@ the scaled backend; the inner view draws retail and the outer draws E3 from
 the same calls, and each captured frame is written as `frame-N-retail.png`
 and `frame-N-e3.png`. The report ends with `lighting A/B: K of M shadow-map
 frames differ between the views (first: ...)`. Results of such runs are in
-[notes/e3-lighting.md](notes/e3-lighting.md).
+[notes/e3-lighting.md](../rewrites/native-render/notes/e3-lighting.md).
 
 ## Rules and limits
 
@@ -91,6 +91,6 @@ shadows baked into a level are unchanged.
 
 ## Related
 
-[e3-lighting.md](e3-lighting.md), [high-resolution.md](high-resolution.md),
-[d3d.md](d3d.md), [settings-menu.md](../game/settings-menu.md),
-[notes/e3-lighting.md](notes/e3-lighting.md).
+[e3-lighting.md](../rewrites/native-render/lighting/e3-lighting.md), [high-resolution.md](../rewrites/native-render/post/high-resolution.md),
+[d3d.md](d3d.md), [settings-menu.md](../formats/settings/settings-menu.md),
+[notes/e3-lighting.md](../rewrites/native-render/notes/e3-lighting.md).

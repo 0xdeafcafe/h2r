@@ -1,4 +1,4 @@
-//! One Forge screen as our list class (docs/game/forge-firefight-ui.md
+//! One Forge screen as our list class (docs/extensions/forge/forge-firefight-ui.md
 //! "The screens"): a [`Sheet`] shown on the
 //! retail tag its [`Look`] names, drawn by the game's widgets, with the
 //! retail list, skin, sounds and animation tracks of that tag.
@@ -6,7 +6,7 @@
 //! The sheet is set before the screen opens ([`ForgeScreen::show`]); the
 //! loader asks [`Rows::count`] first, which writes every text into the
 //! screen's slots, so each `TEXT_SET` reads a filled slot (the value
-//! picker's rule, docs/game/ui-builder.md "Strings are in guest memory
+//! picker's rule, docs/extensions/game/ui-builder.md "Strings are in guest memory
 //! before the screen is built"). A press sends its [`Choice`] to the
 //! screen's outbox, which the session drains ([`super::take_choices`]).
 //!

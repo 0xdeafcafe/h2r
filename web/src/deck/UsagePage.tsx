@@ -1,5 +1,5 @@
-// /dash/admin/usage: the Live admin's usage screen (docs/live/web-boundary.md
-// §5, docs/live/live-api.md "Usage"). Who uploads and stores the most, what
+// /dash/admin/usage: the Live admin's usage screen (docs/live/web/web-boundary.md
+// §5, docs/live/live-server/api/live-api.md "Usage"). Who uploads and stores the most, what
 // is written and sent, per day, for an admin of this server. Two reads of
 // the overview (the range, and twice it for the tiles' change) and one of
 // the accounts, signed as the browser's admin account; a refetch keeps the

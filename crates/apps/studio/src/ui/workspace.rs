@@ -1,4 +1,4 @@
-//! The tag workspace's window pieces (docs/editor/tag-workspace.md,
+//! The tag workspace's window pieces (docs/tools/workspace/tag-workspace.md,
 //! "First start"): the start page of a first run — choose the disc, see
 //! the size and the time, extract every map — and the bar the status
 //! line shows while an extraction runs in the background. The page is

@@ -1,4 +1,4 @@
-//! The sphere cluster flood, `0x0014a5b0` (docs/engine/collision-queries.md,
+//! The sphere cluster flood, `0x0014a5b0` (docs/rewrites/sim-collision/collision-queries.md,
 //! entry G), with the portal test `0x0014a370`, the dominant axis
 //! `0x00120850` and the polygon test `0x0023a160` folded in.
 //!
@@ -32,7 +32,7 @@ pub const MAX_SIDES: u32 = 128;
 /// Portal entries one cluster may list: the guest counts them in an `i16`.
 pub const MAX_PORTALS: u32 = 0x7fff;
 
-/// Structure tag offsets the flood reads (docs/formats/structure-bsp.md).
+/// Structure tag offsets the flood reads (docs/formats/tags/structure-bsp.md).
 pub mod layout {
     /// The pointer to the structure's own collision BSP header.
     pub const COLLISION_BSP: u32 = 0x18;

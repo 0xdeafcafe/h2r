@@ -1,5 +1,5 @@
 //! The per-object updates and the type dispatchers
-//! (docs/engine/object-update.md, "Slice 1: walks and dispatchers"):
+//! (docs/rewrites/sim-objects/object-update.md, "Slice 1: walks and dispatchers"):
 //! pre-update `bc470`, post-update `bc820`, and the dispatchers
 //! `108c60` (slot `+40`), `108cd0` (`+44`), `109050` (`+6c`) and `1090d0`
 //! (`+70`).

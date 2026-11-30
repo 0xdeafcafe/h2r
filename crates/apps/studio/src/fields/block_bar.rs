@@ -1,4 +1,4 @@
-//! A list's bar on the form (docs/editor/editor-tags.md, "The form"): a
+//! A list's bar on the form (docs/apps/studio/editor-tags.md, "The form"): a
 //! framed line that folds, `Parts  [0  kit]  1 of 2`, where the button is
 //! the element drop-down (a popup of the list's element rows, with a
 //! filter past [`FILTER_AFTER`] elements). Open, the bar has its commands

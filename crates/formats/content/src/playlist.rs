@@ -1,6 +1,6 @@
 //! A hopper fragment: the playlists a `playlist` item of a package adds to
-//! the default hopper (docs/editor/studio-redesign.md, "Contents";
-//! docs/live/live-matchmaking.md, "6.8 The default set").
+//! the default hopper (docs/apps/studio/studio-redesign.md, "Contents";
+//! docs/live/live-hle/live-matchmaking.md, "6.8 The default set").
 //!
 //! A fragment is TOML: named lists of maps, then `[[playlist]]` tables with
 //! their `[[playlist.entry]]` rows. A map is its level-list name or its

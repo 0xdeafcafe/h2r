@@ -1,7 +1,7 @@
 //! `shader.read`, `shader.set`, `shader.preview` and `shader.code` over the scenario
 //! crate's invented material (`fixture::fixture_with_shader_colour`: the
 //! floor shader with one colour its template's one pass reads at the
-//! final combiner; no game data). docs/editor/rich-editors.md, slice S1.
+//! final combiner; no game data). docs/apps/studio/rich-editors.md, slice S1.
 
 use super::*;
 

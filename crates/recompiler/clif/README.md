@@ -20,5 +20,5 @@ The Cranelift fast tier: it turns planned IR (`emit::Owner`) straight into host 
 
 ## Docs
 
-- [lifter/cranelift-tier.md](../../../docs/lifter/cranelift-tier.md)
-- [lifter/LIFTER.md](../../../docs/lifter/LIFTER.md)
+- [lifter/cranelift-tier.md](../../../docs/recompiler/clif/cranelift-tier.md)
+- [lifter/LIFTER.md](../../../docs/recompiler/README.md)

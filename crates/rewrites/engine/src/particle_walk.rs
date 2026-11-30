@@ -1,6 +1,6 @@
 //! The particle walk `0x00175610` in Rust: one system's emitters and
 //! their particles, in the guest's order, each as the five arguments it
-//! hands the per-particle callback (docs/graphics/native-particles.md,
+//! hands the per-particle callback (docs/rewrites/native-render/objects/native-particles.md,
 //! "Walking a system's particles"). [`walk`] makes them, and the input
 //! block's writes on the way, without calling the callback: a GPU
 //! particle system takes its births from them.

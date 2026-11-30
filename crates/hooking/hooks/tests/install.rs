@@ -769,7 +769,7 @@ static CONTINUATION: Point = Point::new(
     "TEST_CONTINUATION",
     0x0050_0105,
     points::Sig::Site,
-    "docs/engine/feature-engine.md",
+    "docs/hooking/hooks/feature-engine.md",
 );
 
 /// An image (its header's magic mapped) where a `call rel32` ends at

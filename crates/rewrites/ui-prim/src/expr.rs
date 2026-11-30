@@ -1,4 +1,4 @@
-//! Lengths and values (docs/game/ui-primitives.md, "Lengths and values"):
+//! Lengths and values (docs/rewrites/ui-prim/ui-primitives.md, "Lengths and values"):
 //! a number, a percentage of the parent's extent, a bound `$point`, and
 //! `+ - * /`, `min`, `max` and `clamp` over them (Decisions on the base set,
 //! row 3).

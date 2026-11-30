@@ -18,6 +18,6 @@ Typed, read-only views of the simulation for consumers that are not the simulati
 
 ## Docs
 
-- [engine/sim-rewrite-objects.md](../../../docs/engine/sim-rewrite-objects.md)
-- [engine/object-update.md](../../../docs/engine/object-update.md)
-- [runtime/agent-api.md](../../../docs/runtime/agent-api.md)
+- [engine/sim-rewrite-objects.md](../../../docs/rewrites/sim-objects/sim-rewrite-objects.md)
+- [engine/object-update.md](../../../docs/rewrites/sim-objects/object-update.md)
+- [runtime/agent-api.md](../../../docs/extensions/agent/agent-api.md)

@@ -1,4 +1,4 @@
-// The dashboard's server screens (/dash/server, docs/live/live-admin.md §5).
+// The dashboard's server screens (/dash/server, docs/live/live-server/admin/live-admin.md §5).
 // Everything about running the service is here, on the dashboard; the stats
 // site's admin area keeps only Halo's own things (message of the day,
 // playlists, custom content), reached from the "halo admin" pod.

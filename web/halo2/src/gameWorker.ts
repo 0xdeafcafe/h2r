@@ -1,5 +1,5 @@
 /// <reference lib="webworker" />
-// The game worker (docs/runtime/web-runtime.md, "In the page"): lifts the
+// The game worker (docs/runtime/web-runtime/web-runtime.md, "In the page"): lifts the
 // visitor's default.xbe in the browser, runs it and draws it on the canvas
 // the page hands it. It loads the web runtime (crates/runtime/web-runtime,
 // a wasm-bindgen module built with feature `draw`: its glue,

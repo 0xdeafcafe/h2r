@@ -2,7 +2,7 @@
 //! layer's passes into the frame scene ([`frame_layer`], [`frame_late`];
 //! `one_frame` calls them for layers 1, 2, 15 and 17), and the counters
 //! `render.scene` reports for the layers' items ([`count`],
-//! [`count_kept_as`], [`counters`]; docs/graphics/framescene.md, slice 4).
+//! [`count_kept_as`], [`counters`]; docs/rewrites/frame-scene/frame-scene.md, slice 4).
 //! No guest hook is placed here: the layer draw's guest body does not run
 //! under `one_frame`.
 

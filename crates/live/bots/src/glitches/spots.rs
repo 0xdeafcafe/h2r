@@ -1,5 +1,5 @@
 //! Super bounce spots: where on which map a landing can come down on a
-//! seam that throws the player up (docs/game/superbounce.md).
+//! seam that throws the player up (docs/live/superbounce/superbounce.md).
 //!
 //! Only measured spots go here: a place a game run bounced from, with the
 //! trace that shows it. Community guides describe spots by landmarks
@@ -53,7 +53,7 @@ pub static SPOTS: &[Bounce] = &[Bounce {
     // Every traced bounce came in moving slowly toward +y (0.27 to 1.29
     // units a second); the "caught" landings rest on the ramp side (-y).
     drift: [0.0, 1.0],
-    source: "docs/game/superbounce.md, Traces and \"The forced crouch leaves state\": every \
+    source: "docs/live/superbounce/superbounce.md, Traces and \"The forced crouch leaves state\": every \
              traced bounce fell onto it at -5.26 to -5.40 units/s, from the recipe's running \
              jump off the upper level; a standing jump lands at -3 and never bounces",
     // The recipe's step 3: a running jump from about (-8.4, 2.5, -0.76),

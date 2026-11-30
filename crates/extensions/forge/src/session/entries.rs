@@ -1,6 +1,6 @@
 //! Kit sessions: entries added to the starting location, netgame flag and
-//! netgame equipment blocks (docs/game/forge-editing.md, "The object
-//! menu"; docs/game/forge-design.md, "The kit").
+//! netgame equipment blocks (docs/extensions/forge/forge-editing.md, "The object
+//! menu"; docs/extensions/forge/forge-design.md, "The kit").
 //!
 //! A session started on a map materialised with the kit ([`Session::with_kit`])
 //! has room for a few more entries in each of those blocks. An add is one

@@ -1,5 +1,5 @@
-//! The projectile step `f8eb0` (slice 11 of docs/engine/sim-rewrite-objects.md;
-//! contract in docs/engine/object-update.md, "Slice 11 bodies"), called by
+//! The projectile step `f8eb0` (slice 11 of docs/rewrites/sim-objects/sim-rewrite-objects.md;
+//! contract in docs/rewrites/sim-objects/object-update.md, "Slice 11 bodies"), called by
 //! the projectile update `f8de0` once a tick. Read at its address with
 //! `h2 disasm`; the arms below are retail's basic blocks, keyed by
 //! address, one statement per instruction in retail order, so the lifted
@@ -116,7 +116,7 @@ const GRAVITY_OWNER: u32 = 0x0051_e9c4;
 const EFFECT_OWNER: u32 = 0x004e_a944;
 
 // The callees (names ours, L), each a callout with its `ret`: see
-// docs/engine/object-update.md, "Slice 11 bodies".
+// docs/rewrites/sim-objects/object-update.md, "Slice 11 bodies".
 const ATTACHMENT: u32 = 0x000f_d410;
 const ATTACHMENT_STOP: u32 = 0x0017_c880;
 const ATTACHMENT_FREE: u32 = 0x0016_ba40;

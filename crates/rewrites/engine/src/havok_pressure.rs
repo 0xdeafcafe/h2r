@@ -1,5 +1,5 @@
 //! `0x00146bf0`, the physics memory pressure check, and its level read
-//! `0x00146fd0` with the pool usage `0x0022cb90` (docs/engine/sim-rewrite-havok.md).
+//! `0x00146fd0` with the pool usage `0x0022cb90` (docs/rewrites/sim-havok/sim-rewrite-havok.md).
 //!
 //! Retail's check:
 //!
@@ -246,7 +246,7 @@ impl Check {
                     }
                     self.evicted = 0;
                     // At level 3 retail calls the report `0x1c4590(1)` here; it writes nothing outside its
-                    // own stack (docs/engine/world-teardown.md, "The report"), so there is no call.
+                    // own stack (docs/rewrites/engine/world-teardown.md, "The report"), so there is no call.
                     self.stage = Stage::Reported;
                 }
                 Stage::Reported => {

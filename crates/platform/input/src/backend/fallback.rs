@@ -134,7 +134,7 @@ impl HostBackend for KeyboardFallback {
         let mut state = HostPadState::from_gamepad(merge(gamepad, keyboard));
         // The merge goes through the guest's pad, which has no touchpad, so
         // carry the primary pad's across: the debug menu's gate opens on
-        // its click and reads its swipes (docs/runtime/debug-menu.md).
+        // its click and reads its swipes (docs/extensions/debug-menu/debug-menu.md).
         state.touchpad = primary.as_ref().and_then(|p| p.state.touchpad);
         let mut out = vec![HostPad {
             id: HostPadId(0),

@@ -1,4 +1,4 @@
-//! The Shader tab's read of a `shad` (docs/editor/rich-editors.md,
+//! The Shader tab's read of a `shad` (docs/apps/studio/rich-editors.md,
 //! "Shaders", slice S1): its bitmap, colour and vector parameters as
 //! slots, each with the `tag.set` path that writes it and a `Used by` line
 //! from the template's bindings, its animated properties and what they

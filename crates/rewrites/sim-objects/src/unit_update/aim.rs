@@ -1,5 +1,5 @@
 //! `c7840`, the aim update, and its callees `c7300`, `c75d0` and `c7750`,
-//! as the values retail computes (docs/engine/sim-world-design.md, slice
+//! as the values retail computes (docs/rewrites/sim-world/sim-world-design.md, slice
 //! K1). The movement ([`super::movement`]) turns a unit's aim or look
 //! toward its desired one in the unit's frame with it: both are taken into
 //! the frame, their yaw and pitch are held inside the limits record, and

@@ -6,7 +6,7 @@
 //!
 //! Two kinds of visibility struct are walked: the main view's
 //! (`0x00547f88`, `[vis+0x2a78]` 0) and a light's (`0x0054aa68`,
-//! `[vis+0x2a78]` not 0; docs/graphics/native-light-gather.md, L3). In the
+//! `[vis+0x2a78]` not 0; docs/rewrites/native-render/lighting/native-light-gather.md, L3). In the
 //! light's kind the writer advances the record cursor `[0x004c0b78]` only,
 //! never the main view's count `[0x004c0b7c]` (`0x0002cf64`), so a light's
 //! records follow the main view's.
@@ -483,7 +483,7 @@ pub fn publish_slice(
 
 /// The whole walk of `vis`'s list, as [`publish`], with the reason when it
 /// is left to the guest. The light frame body calls it for a light's
-/// records (docs/graphics/native-light-gather.md, L3).
+/// records (docs/rewrites/native-render/lighting/native-light-gather.md, L3).
 pub fn records(
     m: &mut dyn GuestMemory,
     vis: u32,

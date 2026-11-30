@@ -1,5 +1,5 @@
 """Modelling helpers shared by the Xbox room's Blender scripts (room.py,
-xbox_placeholder.py, xbox_import.py; docs/runtime/web-room.md).
+xbox_placeholder.py, xbox_import.py; docs/apps/h2-web/web-room.md).
 
 Callers work in the page's frame: +X right, +Y up, +Z toward the viewer,
 metres. `V` turns a point of that frame into Blender's (+Z up, -Y toward

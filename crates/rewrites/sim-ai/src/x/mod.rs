@@ -1,5 +1,5 @@
 //! `x`: every call that leaves a lane's own function list
-//! (docs/engine/ai-port-plan.md, "How `x::` is bound").
+//! (docs/rewrites/sim-ai/ai-port-plan.md, "How `x::` is bound").
 //!
 //! `x::<group>::f<addr>(cx, ..)` takes the arguments the callee's own prologue
 //! shows, in the order of "Rules for every lane" 3: each wrapper's doc comment

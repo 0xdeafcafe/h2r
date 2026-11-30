@@ -173,7 +173,7 @@ pub fn shortcut(code: KeyCode) -> Option<Shortcut> {
     }
 }
 
-/// What a key does with the debug menu (docs/runtime/debug-menu.md).
+/// What a key does with the debug menu (docs/extensions/debug-menu/debug-menu.md).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MenuKey {
     /// The menu takes it (the guest never sees the press); `None` is a key
@@ -184,7 +184,7 @@ pub enum MenuKey {
 }
 
 /// Backquote opens and closes the menu (it is bound to nothing and not in
-/// docs/input/host-keyboard.md). While open: the arrows move and change,
+/// docs/platform/input/host-keyboard.md). While open: the arrows move and change,
 /// PageUp/PageDown page, Home/End jump, Enter or Space selects, Escape
 /// goes back (clearing a search first), Backspace erases a search letter
 /// or goes back, `f` stars the selected row, and any other letter, digit

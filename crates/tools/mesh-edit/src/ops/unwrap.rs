@@ -1,5 +1,5 @@
 //! Automatic texture coordinates: `MeshOp::UvUnwrap`, the agent API's
-//! `mesh.uv.unwrap` (docs/editor/modeling.md, "Retopology, unwrap and
+//! `mesh.uv.unwrap` (docs/tools/mesh-edit/modeling.md, "Retopology, unwrap and
 //! LODs").
 //!
 //! 1. **Seams**: an edge of the selected faces is a seam when it is on the

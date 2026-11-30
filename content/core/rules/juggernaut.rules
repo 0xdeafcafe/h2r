@@ -1,6 +1,6 @@
 // Juggernaut (engine index 7): one Juggernaut, the role passing to whoever
 // kills it (0x192970), Juggernaut traits, and scoring by role.
-// docs/game/rules-engine.md, "Porting the seven engines".
+// docs/formats/rules/rules-engine.md, "Porting the seven engines".
 //
 // Entries a host cannot make yet (`verify::unhostable`): none.
 // Not reproduced: who takes the role after a suicide or a quit is not

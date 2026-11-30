@@ -1,4 +1,4 @@
-//! One crouch or drop trial, tick by tick (docs/game/superbounce.md,
+//! One crouch or drop trial, tick by tick (docs/live/superbounce/superbounce.md,
 //! "Verifying spots"). Pure: each tick takes what the seat reads
 //! ([`Read`]) and gives what to do ([`Act`]); the job does the teleports,
 //! the pad and the word writes.

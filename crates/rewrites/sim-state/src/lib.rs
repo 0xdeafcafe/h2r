@@ -1,6 +1,6 @@
 //! Typed, read-only views of the simulation for consumers that are not
 //! the simulation: theater, stats, Live, the agent API
-//! (docs/engine/sim-rewrite-objects.md section 8, docs/engine/sim-rewrite.md
+//! (docs/rewrites/sim-objects/sim-rewrite-objects.md section 8, docs/rewrites/sim-rewrite.md
 //! section 7).
 //!
 //! Read on the game thread at tick end, never from a worker and never
@@ -380,7 +380,7 @@ impl<'a, M: Mem + ?Sized> Iterator for Children<'a, M> {
     }
 }
 
-/// A unit's fields (bipeds and vehicles; docs/live/live-gamestate.md
+/// A unit's fields (bipeds and vehicles; docs/retail/live-gamestate.md
 /// "Unit aim, held weapon").
 pub struct UnitView<'a, M: ?Sized> {
     m: &'a M,

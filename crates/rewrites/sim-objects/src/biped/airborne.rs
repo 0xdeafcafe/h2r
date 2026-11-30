@@ -1,4 +1,4 @@
-//! The airborne move `e40d0` (docs/engine/sim-world-design.md, slice K3),
+//! The airborne move `e40d0` (docs/rewrites/sim-world/sim-world-design.md, slice K3),
 //! over the biped's record and the update's three-word request record. The
 //! random draws are the image's generator; the angle's sine and cosine and the
 //! scalings run on the `x87` model under the game's control word, in retail's

@@ -1,10 +1,10 @@
 //! Interior sites the `rules` feature hooks for the script index
-//! (docs/game/game-types-without-carriers.md, "No retail engine object").
+//! (docs/formats/rules/game-types-without-carriers.md, "No retail engine object").
 //! Each must be an entry of the generated image, as the render sites are
 //! ([`super::scene_effects`]), so both image tiers expose them.
 use super::{Point, Sig};
 
-const DOC: &str = "docs/game/game-types-without-carriers.md";
+const DOC: &str = "docs/formats/rules/game-types-without-carriers.md";
 
 /// In the starting-location gather `0x23b170` (called from
 /// `0x23bc40`, which `PLAYER_SPAWN_LOCATION` calls at `0x14ef6c`): ESI

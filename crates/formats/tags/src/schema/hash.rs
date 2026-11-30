@@ -1,6 +1,6 @@
 //! A hash of each group's layout, so a tag tree extracted under one schema
 //! knows which groups a later schema describes differently
-//! (`docs/formats/tag-repo.md`, "Versions").
+//! (`docs/formats/tags/tag-repo.md`, "Versions").
 //!
 //! A group's hash covers its own layout in [`Schema::to_text`] form. A
 //! group with a raw field also covers every group's raw fields: a raw

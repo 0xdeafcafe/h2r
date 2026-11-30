@@ -233,7 +233,7 @@ fn structure_key(e: &LightEntry) -> Option<(Owner, u8)> {
 
 impl Glue {
     /// Applies the queued live edits to what the lights hold
-    /// (docs/editor/realtime-edits.md, "The native refresh") once the
+    /// (docs/apps/studio/realtime-edits.md, "The native refresh") once the
     /// world's lights are resident and no refresh is running: an edited
     /// `mode` makes the model parts load again from the map file, which
     /// the raw overlay serves edited; each edited image is decoded again
@@ -723,7 +723,7 @@ pub struct LightsWorld {
 impl LightsWorld {
     /// A gathered structure entry's draws: its part's triangles in the
     /// record's topology, or each of its visible subparts' native ranges
-    /// (docs/graphics/native-lights.md, "Visible subparts"), each with
+    /// (docs/rewrites/native-render/lighting/native-lights.md, "Visible subparts"), each with
     /// whether it winds the other way round than the buffer holds it
     /// (a strip span at an odd start).
     fn structure_entry(&self, e: &LightEntry) -> Result<Vec<(WorldDraw, bool)>, Keep> {
@@ -754,7 +754,7 @@ impl LightsWorld {
     }
 
     /// Whether the lights draw world material `material`'s passes: a
-    /// live shader edit of it reloads the world (docs/editor/realtime-edits.md,
+    /// live shader edit of it reloads the world (docs/apps/studio/realtime-edits.md,
     /// "The native refresh").
     pub fn draws_material(&self, material: u16) -> bool {
         self.materials.contains_key(&material)

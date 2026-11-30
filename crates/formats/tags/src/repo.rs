@@ -14,12 +14,12 @@
 //! [`map::build::TagSet`] the builder lays out from scratch, through each
 //! tag's [`laid`] tree, which a caller may keep and give back
 //! ([`build::to_tag_set_reusing`]). The file format
-//! and the repository layout are in `docs/formats/tag-repo.md`.
+//! and the repository layout are in `docs/formats/tags/tag-repo.md`.
 //!
 //! An asset's identity is two things: its key, and its content as
 //! [`normal`] gives it without the map it was read from, hashed into the
 //! asset hash. [`catalogue`] lists, for a store, each asset by that hash
-//! and the maps reading it (docs/engine/asset-store.md).
+//! and the maps reading it (docs/tools/workspace/asset-store.md).
 
 use map::FourCC;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};

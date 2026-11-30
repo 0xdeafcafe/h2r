@@ -8,7 +8,7 @@ final class MetalView: UIView {
     var metalLayer: CAMetalLayer { layer as! CAMetalLayer }
 }
 
-/// Hosts the game full screen, landscape (docs/runtime/ios.md).
+/// Hosts the game full screen, landscape (docs/apps/h2host/ios.md).
 ///
 /// Input is a paired pad through GameController, or, with none, our own
 /// on-screen touch controls (TouchControlsView), which feed player one

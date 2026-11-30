@@ -1,6 +1,6 @@
 //! The combiner set `0x0001ccf0`, the vertex program block's load
 //! `0x0001c590` and its commit `0x0001c710` in Rust
-//! (docs/graphics/render-loop.md, "One frame"), for every caller outside
+//! (docs/rewrites/engine/render-loop.md, "One frame"), for every caller outside
 //! the cut frame. The scene pass's setup `0x00043a40` that also made them is
 //! cut with the guest render loop (`crate::one_frame`).
 //!

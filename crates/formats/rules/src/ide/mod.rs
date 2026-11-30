@@ -11,8 +11,8 @@
 //! (`lex::lex_tolerant`, `parse::parse_recovering`) and the features work
 //! from what parsed. Types, labels and diagnostics are the checker's
 //! (`lang::check::Checked`), read once per request in `model`. See
-//! `docs/game/rules-engine.md`, "Tooling", and
-//! `docs/game/rules-language-types.md`, "Diagnostics and the editor".
+//! `docs/formats/rules/rules-engine.md`, "Tooling", and
+//! `docs/formats/rules/rules-language-types.md`, "Diagnostics and the editor".
 
 use serde::ser::SerializeStruct;
 use serde::{Deserialize, Serialize, Serializer};

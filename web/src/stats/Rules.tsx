@@ -1,4 +1,4 @@
-// Game type scripts: the rules workbench (docs/game/rules-engine.md,
+// Game type scripts: the rules workbench (docs/formats/rules/rules-engine.md,
 // "Workbench"). One screen: the script in the editor with its problems
 // (and their quick fixes in the editor), what a map needs, its budget and
 // capabilities beside it, and under them the test: generated

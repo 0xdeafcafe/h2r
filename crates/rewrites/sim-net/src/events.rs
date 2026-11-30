@@ -1,5 +1,5 @@
 //! The 26 event types' codecs (the event half of the type table the routine
-//! at `0x82240` fills; docs/game/notes/ai-networking.md lists them). An event
+//! at `0x82240` fills; docs/live/actor-net/notes/ai-networking.md lists them). An event
 //! is a payload record: its encode (vtable slot 9) writes the payload to a
 //! stream, its decode (slot 10) reads one into a record and says whether the
 //! values are acceptable. There is no mask or frame: every field goes out.

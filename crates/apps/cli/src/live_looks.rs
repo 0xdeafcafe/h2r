@@ -1,6 +1,6 @@
 //! The pictures on a level's surfaces in `map.glb`: base maps and plasma
 //! maps for BSPs and placed models. Pictures are shared across surfaces
-//! and kept within a byte budget (docs/live/live-art.md, "Textures").
+//! and kept within a byte budget (docs/live/live-server/art/live-art.md, "Textures").
 
 use std::collections::HashMap;
 use std::sync::Arc;

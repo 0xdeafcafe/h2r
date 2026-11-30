@@ -2,7 +2,7 @@
 //! (they lean on the base game's `shared` and `mainmenu` caches) but sit in
 //! content packages, `/demos/dlc/<8 hex>/<name>.map`, not under `/maps/`.
 //! The layout reader is `xiso::mappack`, the one `h2 import-mappack`'s
-//! disc layout is described by (docs/game/map-pack.md section 1).
+//! disc layout is described by (docs/formats/content/map-pack.md section 1).
 //!
 //! A map pack is an XISO, or a folder holding the same tree (an extracted
 //! disc, or just its `dlc` directory). Read-only; nothing is copied.
@@ -105,7 +105,7 @@ impl MapPack {
     /// The pack's maps as extraction inputs (`tags::repo::compile`): each
     /// map's name in lower case, where its bytes are, and the Map Pack set,
     /// in name order. The tag tree extracts them beside the disc's maps
-    /// (docs/formats/tag-repo.md, "The Map Pack").
+    /// (docs/formats/tags/tag-repo.md, "The Map Pack").
     pub fn disc_maps(&self) -> Result<Vec<tags::repo::compile::DiscMap>> {
         let mut out = Vec::new();
         for name in self.map_names() {

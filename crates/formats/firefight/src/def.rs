@@ -166,7 +166,7 @@ pub struct SquadSpec {
     pub arrival: Arrival,
 }
 
-/// How a squad reaches its zone (docs/game/firefight.md, "The drop ship"
+/// How a squad reaches its zone (docs/formats/firefight/firefight.md, "The drop ship"
 /// and "Drop pods"). Whatever the kit or the zone cannot do becomes the
 /// next arrival on this list: pod, then ship, then foot, so a wave never
 /// waits.
@@ -200,7 +200,7 @@ impl Arrival {
 
 /// Which side of the players a squad is on. An ally takes the team of the
 /// players it serves, is not counted for a wave's clear, scores nothing
-/// and is not scored for killing (docs/game/firefight.md, "Allies").
+/// and is not scored for killing (docs/formats/firefight/firefight.md, "Allies").
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Side {
@@ -247,7 +247,7 @@ pub enum Drop {
 /// Who a class fights for. The kit writes it on the class's record squad
 /// as that faction's team, the game reads it back, and a squad is placed
 /// on that team, so each faction is hostile to every other by the engine's
-/// own "teams differ" test (docs/game/firefight.md, "Factions").
+/// own "teams differ" test (docs/formats/firefight/firefight.md, "Factions").
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Faction {
@@ -256,7 +256,7 @@ pub enum Faction {
     Human,
 }
 
-/// A kind of drop ship the kit parks, `ff_ship_<kind>` (docs/game/firefight.md,
+/// A kind of drop ship the kit parks, `ff_ship_<kind>` (docs/formats/firefight/firefight.md,
 /// "The drop ship"). A squad arrives by the kind its faction rides.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -300,7 +300,7 @@ impl ShipKind {
     }
 }
 
-/// The engine's own team numbers (docs/halo1/ai.md, **S**).
+/// The engine's own team numbers (docs/tools/h1/ai/ai.md, **S**).
 pub mod teams {
     /// Enemy humans (allied humans take the player team they serve).
     pub const HUMAN: u8 = 2;

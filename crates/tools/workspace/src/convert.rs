@@ -1,4 +1,4 @@
-//! `convert` items (docs/editor/studio-redesign.md, "Contents"; "How the
+//! `convert` items (docs/apps/studio/studio-redesign.md, "Contents"; "How the
 //! game consumes packages", Prepare; "Conversions"): a recipe that names a
 //! converter and its settings. The input is the user's own disc, found at
 //! prepare time; the outputs stay under the data root. The converters are
@@ -178,7 +178,7 @@ pub struct Stamp {
     pub items: Vec<ItemStamp>,
 }
 
-const STAMP_HEAD: &str = "# What this package's convert items made (docs/editor/studio-redesign.md,\n\
+const STAMP_HEAD: &str = "# What this package's convert items made (docs/apps/studio/studio-redesign.md,\n\
      # \"Conversions\"). Delete it, or run `h2 package prepare --force`, to convert again.\n";
 
 impl Stamp {

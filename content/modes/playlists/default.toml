@@ -1,6 +1,6 @@
 # The default hopper's playlists: a classic Halo 2 lineup written as data
 # (crates/live/live-proto/src/hopper/defaults.rs builds the same lineup in
-# Rust; docs/live/live-matchmaking.md, "6.8 The default set"). A map is
+# Rust; docs/live/live-hle/live-matchmaking.md, "6.8 The default set"). A map is
 # named as the level list names it; the server resolves each name to its
 # map id. An entry's `variant` is the key of a matchmaking script
 # (`rules/matchmaking/<key>.rules`) and `maps` is a list or the name of one

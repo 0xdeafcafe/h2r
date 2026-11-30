@@ -1,6 +1,6 @@
 //! `ff5f0` the weapon import handler `(object: stack 0, name: stack 1,
 //! value out: stack 2, active out: stack 3) -> al; ret 10`
-//! (docs/engine/object-update.md, "Slice 3 bodies"): slot `+4c` of the
+//! (docs/rewrites/sim-objects/object-update.md, "Slice 3 bodies"): slot `+4c` of the
 //! `weap` descriptor, also called directly by the unit import `c6b90`
 //! (at `c6dc8`) for the held weapon.
 //!

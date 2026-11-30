@@ -1,11 +1,11 @@
 //! Havok guest offsets: the world, islands, entities, motions, shapes,
 //! constraints and the memory system's pool. Addresses are retail's, with
-//! the function that shows each (docs/engine/havok-runtime.md,
-//! docs/engine/havok-step.md). Telemetry re-exports these as
+//! the function that shows each (docs/rewrites/sim-havok/havok-runtime.md,
+//! docs/rewrites/sim-havok/havok-step.md). Telemetry re-exports these as
 //! `live_telemetry::layout`; no runtime dependency.
 
 // The Havok world as `havok.bodies` and `havok.contacts` walk it
-// (docs/engine/havok-runtime.md; addresses there). Arrays are Havok's
+// (docs/rewrites/sim-havok/havok-runtime.md; addresses there). Arrays are Havok's
 // (pointer, count, capacity with bit 31 "not owned").
 /// Active simulation islands (`0x0030ccd0` moves one here from the
 /// inactive array).
@@ -74,7 +74,7 @@ pub const CAPSULE_B: u32 = 0x20;
 pub const TRANSFORM_CHILD: u32 = 0x0c;
 pub const TRANSFORM_TRANSLATION: u32 = 0x40;
 
-// The memory system (docs/engine/havok-step.md, "Allocator").
+// The memory system (docs/rewrites/sim-havok/havok-step.md, "Allocator").
 /// The dispatcher `[0x00480118]` points at (`0x001473b0`), the directory
 /// pool, the class pool, the borrowed block's directory pool, and the
 /// overflow object's slot. `0x00146a20` builds the first three.

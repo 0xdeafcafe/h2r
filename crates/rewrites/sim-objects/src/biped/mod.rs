@@ -1,4 +1,4 @@
-//! The biped update's typed systems (docs/engine/sim-world-design.md,
+//! The biped update's typed systems (docs/rewrites/sim-world/sim-world-design.md,
 //! slice K3), each `async` over [`BipedHost`]. A biped's body is an
 //! [`ObjectRecord`] in the host's [`ObjectTable`]: the systems read and
 //! write it through typed fields ([`BipedPart`], the unit part, the core)

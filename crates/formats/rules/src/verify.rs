@@ -4,7 +4,7 @@
 //! and types, forward jumps inside their region, set bounds, label, tag,
 //! string and table indices, API entry numbers and their capabilities
 //! against the header's `requires`. It also reports the worst-tick
-//! estimate. See `docs/game/rules-engine.md`, "Compiler and verifier" and
+//! estimate. See `docs/formats/rules/rules-engine.md`, "Compiler and verifier" and
 //! "Budget".
 
 use crate::caps::{self, Kind, VARIANT_FIELDS};
@@ -520,7 +520,7 @@ fn message_text(op: &Op) -> Option<Reg> {
     }
 }
 
-/// The message rule ("Messages" in `docs/game/rules-language-types.md`).
+/// The message rule ("Messages" in `docs/formats/rules/rules-language-types.md`).
 /// Each run of `fmt_*` calls directly follows the `Const` that writes the
 /// text of the `message` call directly after it, nothing jumps or loops
 /// into the run or onto the message, and the text is a template whose
@@ -598,7 +598,7 @@ fn message_runs(ir: &Ir, hd: &Handler) -> Result<(), (usize, Fault)> {
     Ok(())
 }
 
-/// The tag read rule ("Advanced data" in `docs/game/rules-world-api.md`).
+/// The tag read rule ("Advanced data" in `docs/formats/rules/rules-world-api.md`).
 /// A `tag_int` or `tag_fixed` call is directly after the two constants that
 /// write its tag and its field, nothing jumps or loops into them or onto
 /// the call, and the field is a valid path ([`crate::fields::valid_path`]),
@@ -649,7 +649,7 @@ fn enum_known(t: Ty, sizes: &Sizes) -> bool {
 /// meet.
 /// The description, the settings, the quick marks and the scorer: what the
 /// compiler holds a `settings` block, a `quick` line and a `uses` line
-/// to (`docs/game/rules-variants.md`, "The IR").
+/// to (`docs/formats/variants/rules-variants.md`, "The IR").
 fn settings_and_marks(ir: &Ir) -> Result<(), Refusal> {
     let h = &ir.header;
     let units = h.about.encode_utf16().count();

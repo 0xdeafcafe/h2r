@@ -1,4 +1,4 @@
-//! Pads a web page fills (docs/runtime/web-runtime.md, "Input"): the
+//! Pads a web page fills (docs/runtime/web-runtime/web-runtime.md, "Input"): the
 //! browser's Gamepad API and keyboard, which the page maps to an Xbox
 //! report once per animation frame and hands over with [`PagePads::set`].
 //! The four slots are the guest's four controller ports; a slot with a

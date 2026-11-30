@@ -1,5 +1,5 @@
 //! A dynamic light's visibility in Rust beside the guest's
-//! (docs/graphics/native-visibility.md): the clusters and objects the
+//! (docs/rewrites/native-render/world/native-visibility.md): the clusters and objects the
 //! light's gather lists in its visibility struct `0x0054aa68`, computed
 //! from the struct's inputs and compared with its lists as sets. A
 //! differential only: nothing here is carried into the scene.

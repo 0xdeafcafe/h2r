@@ -1,4 +1,4 @@
-//! The host's start gate (docs/game/rules-start-gate.md): over invented
+//! The host's start gate (docs/formats/rules/rules-start-gate.md): over invented
 //! guest memory, a script that names a label its map lacks blocks the game
 //! with every problem, no VM and one `end_round` at the first boundary; a
 //! map that has it starts; a film skips the check; a Forge session refuses

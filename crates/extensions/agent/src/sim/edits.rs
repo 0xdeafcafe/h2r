@@ -73,7 +73,7 @@ impl MapReload {
 }
 
 /// `map.reload {file}` for a caller on the game thread (Forge's **Rebuild
-/// map**; docs/game/forge-design.md): the same reload
+/// map**; docs/extensions/forge/forge-design.md): the same reload
 /// ([`Sim::start_reload`]), with the checks the method makes read from the
 /// guest at the caller's tick.
 #[derive(Clone)]
@@ -404,9 +404,9 @@ impl Sim {
 
     /// A placement count that changes while other people are in the game: a
     /// client checks the placement index in a network object creation against
-    /// its own count (docs/editor/scenario-editor.md section 6), so the machines
+    /// its own count (docs/tools/scenario-edit/scenario-editor.md section 6), so the machines
     /// would disagree. Bots are not other people: each is a phantom peer
-    /// (docs/game/bots.md section 5), a seat on the host, which the host's
+    /// (docs/live/bots/bots.md section 5), a seat on the host, which the host's
     /// own simulation serves. The peers that are people are the session's
     /// peers less the host and the phantoms that have joined. A matchmade or
     /// Live game never reaches here: `edit` refuses an external Live session
@@ -529,7 +529,7 @@ impl Sim {
 }
 
 /// GAME_ACTIVATE publishes the active options at globals +8. OPTIONS_QUEUE
-/// takes a complete options block in EAX (docs/runtime/level-boot.md).
+/// takes a complete options block in EAX (docs/apps/app/level-boot.md).
 pub fn active_options(m: &dyn GuestMemory) -> Result<Vec<u8>, RpcError> {
     use guest_layout::game::{GameGlobals, MODE_CAMPAIGN, MODE_MULTIPLAYER};
     let fault = |e: guest_layout::MemFault| {

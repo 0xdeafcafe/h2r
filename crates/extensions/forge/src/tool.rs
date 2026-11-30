@@ -2,7 +2,7 @@
 //! a link's second end produces an edit.
 //!
 //! The Objects tool aims at every thing of the session
-//! (docs/game/forge-map-variants.md, "Things"): the map's own objects and
+//! (docs/extensions/forge/forge-map-variants.md, "Things"): the map's own objects and
 //! the added ones, and the marks of starting points, goals, teleporters and
 //! item spawners. The nearest thing along the view within its pick radius
 //! wins. A thing of another game type than the session's is aimed at only
@@ -45,7 +45,7 @@ pub const LINK_RADIUS: f32 = 0.25;
 pub const RETICLE_SPREAD: f32 = 0.012;
 
 /// What the Objects tool aims at besides the things of the session's game
-/// type (`forge.show`, docs/game/forge-map-variants.md, "Game types").
+/// type (`forge.show`, docs/extensions/forge/forge-map-variants.md, "Game types").
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Show {
     /// Only the things the session's game type has.
@@ -84,7 +84,7 @@ impl Axes {
 }
 
 /// A drawing the monitor adds over the world, which the monitor's player
-/// turns on or off (docs/game/forge-editing.md, "Overlays"). Presentation
+/// turns on or off (docs/extensions/forge/forge-editing.md, "Overlays"). Presentation
 /// only: never in the document, the log or the sim.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Overlay {
@@ -95,10 +95,10 @@ pub enum Overlay {
     Monitors,
     /// The axes and outline at the held or aimed object.
     Gizmo,
-    /// The last **Generate nav**'s problems (docs/game/forge-nav.md).
+    /// The last **Generate nav**'s problems (docs/tools/forge-nav/forge-nav.md).
     Nav,
     /// Barriers and `Nodraw` faces, drawn in their family's colour
-    /// (docs/game/forge-blockout.md, "The dev textures").
+    /// (docs/extensions/forge/forge-blockout.md, "The dev textures").
     Blockout,
 }
 
@@ -490,7 +490,7 @@ pub const DRAFT_REPEAT: f32 = 0.18;
 /// How far the stick leans before it steps a Resize.
 pub const DRAFT_DEAD: f32 = 0.3;
 
-/// A piece being resized (docs/game/forge-blockout.md, "In the monitor"):
+/// A piece being resized (docs/extensions/forge/forge-blockout.md, "In the monitor"):
 /// tool state until A writes it, never in the document.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Draft {
@@ -572,14 +572,14 @@ pub struct Tool {
     /// The Nav tool is selected: it aims at nothing and draws the nav.
     pub nav: bool,
     /// The AI tool is selected: the Objects tool's gestures, aiming at
-    /// ground markers only (docs/game/forge-firefight-ui.md, "The AI tool").
+    /// ground markers only (docs/extensions/forge/forge-firefight-ui.md, "The AI tool").
     pub ai: bool,
     /// What the Links tool aims at.
     pub aimed_link: Option<Linkable>,
     /// The first end of a link being made.
     pub link_from: Option<Linkable>,
     /// The things chosen to be grouped, in the order chosen: tool state,
-    /// never in the document (docs/game/forge-editing.md, "Selection,
+    /// never in the document (docs/extensions/forge/forge-editing.md, "Selection,
     /// groups and prefabs").
     selection: Vec<Endpoint>,
     /// Degrees between turn snaps.
@@ -1232,7 +1232,7 @@ impl Tool {
     }
 
     /// The Nav tool: fly, and A generates the nav; the generated sectors
-    /// and links are drawn while it is selected (docs/game/forge-nav.md).
+    /// and links are drawn while it is selected (docs/tools/forge-nav/forge-nav.md).
     /// It aims at nothing and edits nothing in the document.
     fn update_nav(&mut self, input: Input) -> Option<Command> {
         use Action as A;

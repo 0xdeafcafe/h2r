@@ -1,4 +1,4 @@
-//! Row 15 as the driver's `World` row (docs/engine/effects-parts.md, "How it
+//! Row 15 as the driver's `World` row (docs/rewrites/sim-effects/effects-parts.md, "How it
 //! works"). The walk is `sim_effects::walk`; each effect goes through the
 //! alive test, the cull, and then the delete or the update, in retail's
 //! order. The first three are `sim_effects::bodies` kernels over

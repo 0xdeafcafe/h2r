@@ -1,4 +1,4 @@
-//! `shell.*`: the document tabs (docs/editor/studio-redesign.md, "The
+//! `shell.*`: the document tabs (docs/apps/studio/studio-redesign.md, "The
 //! shell"). Every call runs the window's own command
 //! ([`Action::OpenDoc`], [`Action::FocusDoc`], [`Action::CloseDoc`],
 //! [`Action::ShowHome`]), so a click on the tab strip and the call leave
@@ -8,7 +8,7 @@
 //! or a document, and brings another forward as a click does; the layout
 //! follows the tab and no call sets it. `shell.state` lists each panel the
 //! window draws with its state ([`App::panel_states`];
-//! docs/editor/studio-redesign.md, "States").
+//! docs/apps/studio/studio-redesign.md, "States").
 
 use agent_proto::RpcError;
 use serde_json::{Value, json};

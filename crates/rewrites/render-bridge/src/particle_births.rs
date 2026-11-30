@@ -1,4 +1,4 @@
-//! A particle walk's births (docs/graphics/native-particles.md, "Walking a
+//! A particle walk's births (docs/rewrites/native-render/objects/native-particles.md, "Walking a
 //! system's particles"): what [`engine::particle_walk`] hands each
 //! callback, as GPU particle system births
 //! ([`native_render::particle_mirror`]), batched by [`Key`] in the guest's

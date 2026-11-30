@@ -1,5 +1,5 @@
 //! Input on a screen of ours, and the glyphs its prompts name
-//! (docs/game/ui-screens.md "Input").
+//! (docs/extensions/game/ui-screens.md "Input").
 //!
 //! **Events.** The screen's event slot (screen slot 10) is handed an event
 //! whose kind word (`+0`) is a direction or a button: the controller update
@@ -102,7 +102,7 @@ impl Input {
     }
 }
 
-/// A button picture in the fonts' icon range (docs/input/button-icons.md:
+/// A button picture in the fonts' icon range (docs/platform/input/button-icons.md:
 /// every disc font maps the same pictures at the same code points; the
 /// runner swaps the pictures for the device in use).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize)]
@@ -220,7 +220,7 @@ fn glyphs(gs: &[Glyph]) -> String {
 
 /// The legend as the design system writes it, wherever it is drawn (the
 /// footer, a panel's edge, a HUD): [`footer_legend`]'s form, so the same
-/// prompts read the same on every screen (docs/game/ui-builder.md "The
+/// prompts read the same on every screen (docs/extensions/game/ui-builder.md "The
 /// design system", `content/ui/design.yaml` `legend`).
 pub fn legend(prompts: &[Prompt]) -> String {
     footer_legend(prompts)

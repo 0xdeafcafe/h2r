@@ -1,5 +1,5 @@
 //! How hard a named bot pushes the stick, and when it hops on the way
-//! (docs/game/bots.md, "Pace and hops"). Both come from the name's
+//! (docs/live/bots/bots.md, "Pace and hops"). Both come from the name's
 //! [`Weights`]: a bot without a profile keeps its thumb's own pace and
 //! never hops on a run.
 

@@ -1,5 +1,5 @@
 //! The screen records and the recording playbacks, as the native
-//! simulation holds them (docs/engine/sim-world.md, "The phase stores"):
+//! simulation holds them (docs/rewrites/sim-world/sim-world.md, "The phase stores"):
 //! the per-user screen-shake state of phase 27 (`screen_shake_players`
 //! `0x153950`) and the unit recording playbacks of phase 4
 //! (`pool_walk_4f5724` `0x1fb510`), each a typed record with `Record`

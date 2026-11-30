@@ -1,5 +1,5 @@
 //! Host capture and playback through cpal (CoreAudio on macOS), feature
-//! `device` (docs/live/live-voice.md, 3.2).
+//! `device` (docs/platform/voice/live-voice.md, 3.2).
 //!
 //! The device callbacks only move samples: capture downmixes to mono,
 //! converts to 48 kHz and pushes into a [`Fifo`]; playback pops 48 kHz

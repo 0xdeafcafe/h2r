@@ -27,7 +27,7 @@ type Edge = [Point; 2];
 const MAX_LINES: usize = 2048;
 
 /// Level collision a live commit replaced (`edit.collision.commit`,
-/// docs/editor/realtime-edits.md, "Collision"), by structure BSP datum.
+/// docs/apps/studio/realtime-edits.md, "Collision"), by structure BSP datum.
 /// The views are built from the map file, which does not hold it, so a
 /// built BSP layer has its structure collision lines replaced by these
 /// ([`StaticViews::replace_structure`]) instead of being read again.

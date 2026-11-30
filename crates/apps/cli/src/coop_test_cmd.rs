@@ -1,5 +1,5 @@
 //! `h2 coop test`: co-op over Live on one Mac with one command
-//! (docs/live/live-coop.md section 12). A Live server in this process, an
+//! (docs/live/coop/live-coop.md section 12). A Live server in this process, an
 //! account per game (friends with the host), and two (or more) `h2 play`
 //! games with their own data, Live directory, XNet ports and agent socket.
 //! Their co-op lines go into one timestamped log, and the checklist of
@@ -30,7 +30,7 @@ const USAGE: &str = "usage:
                [--extras] [--fresh] [--dry-run] [-- <more h2 play arguments>]
   h2 coop verdict <coop.log> [--auto]
 
-Co-op over Live on this Mac (docs/live/live-coop.md section 12). Starts a
+Co-op over Live on this Mac (docs/live/coop/live-coop.md section 12). Starts a
 Live server in this process on 127.0.0.1:--server-port (8075), keeping its
 data under --root; makes an account per game (Alpha hosts; Bravo, then
 Charlie, Delta and on to Papa, join) that are friends with the host; and opens one
@@ -59,12 +59,12 @@ invite from the host's lobby (Y, the friends list) and accept on the guest.
 
 --late (with --auto, 3 players or more): the last guest accepts 120 s after
 its invitation (H2_COOP_AUTO_ACCEPT_DELAY), so it arrives while the host is
-in the level and joins in progress (docs/live/live-coop.md section 14); the
+in the level and joins in progress (docs/live/coop/live-coop.md section 14); the
 checklist then says whether and at which tick it joined.
 
 --solo-start (with --auto): the host starts the campaign alone and every
 guest joins in progress: each accepts 120 s after its invitation, as
---late's guest does (docs/live/live-coop-join.md 13.4). The checklist adds
+--late's guest does (docs/live/coop/live-coop-join.md 13.4). The checklist adds
 a \"solo start\" part: the host started alone as a co-op game, stayed
 joinable, and each guest joined and was placed next to the squad.
 
@@ -76,7 +76,7 @@ host picks Co-op Campaign and, once every lobby guest has joined, Start
 Game; each guest goes back to the main menu for the invitation and, if the
 game hasn't taken it 20 s after accepting, joins through the Custom Game
 Browser (the late guest no sooner than 120 s after its invitation). Every
-press is a `coop-drive:` line in coop.log (docs/live/live-coop.md 12.6).
+press is a `coop-drive:` line in coop.log (docs/live/coop/live-coop.md 12.6).
 
 Every game's whole stderr goes to <root>/logs/<time>/<gamertag>.log, and
 their co-op lines (coop-live, coop-probe, coop-auto, skulls, session) to

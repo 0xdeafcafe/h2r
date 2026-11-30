@@ -1,4 +1,4 @@
-//! Typed guest callouts (docs/engine/object-update.md, "Typed guest
+//! Typed guest callouts (docs/rewrites/sim-objects/object-update.md, "Typed guest
 //! callouts"): the one mechanism by which a typed Rust kernel (an `async`
 //! fn over the sim crates' types) calls the guest functions it still needs.
 //!

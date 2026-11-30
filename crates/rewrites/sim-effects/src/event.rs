@@ -1,4 +1,4 @@
-//! The effect event clock's four leaves, typed (docs/engine/effects-parts.md,
+//! The effect event clock's four leaves, typed (docs/rewrites/sim-effects/effects-parts.md,
 //! "The event clock"): the stream chooser `0x177c20`, the next event
 //! `0x179190`, the event start `0x1782a0` and the particle systems' clock
 //! `0x17add0`. The update `0x1792b0` (`engine::sim_effects::events`) calls

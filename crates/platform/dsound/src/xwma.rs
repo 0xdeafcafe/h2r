@@ -6,7 +6,7 @@
 //! replaces those six with [`wma::boundary::Session`] (the clean-room
 //! decoder in `crates/platform/wma`), so the container, its file reads and its XMO
 //! packets stay the game's own while the codec runs natively. See
-//! `docs/audio/wma.md` "Runtime boundary" for the ABI and the status contract.
+//! `docs/platform/wma/wma.md` "Runtime boundary" for the ABI and the status contract.
 //!
 //! The codec tables are read from the retail XBE when the [`WmaHle`] is
 //! built ([`WmaHle::from_xbe`]); none are compiled in.
@@ -99,7 +99,7 @@ impl WmaHle {
     }
 
     /// Reads the codec tables out of the retail `default.xbe` bytes (the
-    /// SHA-256 is checked first, see `docs/audio/wma.md`).
+    /// SHA-256 is checked first, see `docs/platform/wma/wma.md`).
     pub fn from_xbe(xbe: &[u8]) -> Result<Arc<Self>, wma::Error> {
         let image = wma::VerifiedImage::load(xbe)?;
         Ok(Self::new(Arc::new(wma::Tables::load(&image)?)))
@@ -133,7 +133,7 @@ pub const SECTION: snapshot::Tag = snapshot::Tag::new("wma");
 const SECTION_VERSION: u32 = 1;
 
 impl WmaHle {
-    /// Adds the `wma` section (docs/runtime/snapshots.md, phase 4): every
+    /// Adds the `wma` section (docs/runtime/snapshot/snapshots.md, phase 4): every
     /// live instance under its handle, with the game's input callback and
     /// context and the whole session (decoder overlap, held packet, partial
     /// input, queued PCM), and the next handle. A begin packet that is

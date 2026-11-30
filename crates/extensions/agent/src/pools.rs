@@ -1,4 +1,4 @@
-//! `world.pools` (docs/runtime/agent-api.md, "world.pools"): how many
+//! `world.pools` (docs/extensions/agent/agent-api.md, "world.pools"): how many
 //! actors, decals and particles the game has live, read from the headers of
 //! their data arrays. Cheap enough to poll every present, which the
 //! watermark's `full` level does.

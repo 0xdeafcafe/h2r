@@ -1,5 +1,5 @@
 //! The 0x130-byte game variant record (the variant at `G+0x13c` in
-//! docs/live/live-gamestate.md, the payload of a saved variant, the tail of a
+//! docs/retail/live-gamestate.md, the payload of a saved variant, the tail of a
 //! hopper record slot).
 //!
 //! The record's bytes are the source of truth: [`GameVariant`] wraps them and
@@ -14,7 +14,7 @@
 //! is our encoding of those answers; the `#[ignore]` test
 //! `descriptors_match_the_xbe` decodes the descriptors from `$H2_XBE` and
 //! checks it entry by entry. The limits in [`check`] are what the game's
-//! record clean-up (`0x19d650`) leaves alone (docs/editor/variants.md).
+//! record clean-up (`0x19d650`) leaves alone (docs/formats/variants/variants.md).
 
 use std::fmt;
 
@@ -267,12 +267,12 @@ pub fn all_settings() -> impl Iterator<Item = SettingId> {
 
 /// Our names for the settings we can identify (from the community variant
 /// settings table in `crates/formats/rules/src/settings.rs` and the engine fields
-/// in docs/live/live-gamestate.md; the CTF, Assault, Oddball and
+/// in docs/retail/live-gamestate.md; the CTF, Assault, Oddball and
 /// Territories type-area names are the editor's page labels against
 /// [`field`], as `rules::caps::VARIANT_FIELDS` notes them). The editor
 /// shows the disc's own labels when it has them; these are the fallback.
 /// Every setting a script may name (`rules::settings::TABLE`) has one
-/// (docs/game/rules-variants.md, "Rules and limits").
+/// (docs/formats/variants/rules-variants.md, "Rules and limits").
 pub fn symbolic_name(id: SettingId) -> Option<&'static str> {
     Some(match id.0 {
         0 => "Rounds",
@@ -664,7 +664,7 @@ pub struct Problem {
     pub what: String,
 }
 
-/// The clean-up's limits (`0x19d650`; docs/editor/variants.md lists them with
+/// The clean-up's limits (`0x19d650`; docs/formats/variants/variants.md lists them with
 /// their evidence). Returns every broken rule; empty means the game keeps
 /// the record as it is.
 pub fn check(v: &GameVariant) -> Vec<Problem> {
@@ -767,7 +767,7 @@ pub fn check(v: &GameVariant) -> Vec<Problem> {
 pub const SCRIPT_INDEX: i32 = rules::SCRIPT_INDEX as i32;
 
 /// What the record clean-up (`0x19d650`) does with a record, answered
-/// natively for the script index (docs/game/game-types-without-carriers.md,
+/// natively for the script index (docs/formats/rules/game-types-without-carriers.md,
 /// "No retail engine object"). The game's own body clamps every field,
 /// clamps the index to 1..9, and when anything changed overwrites the whole
 /// record with a default Slayer record and returns AL 0; otherwise AL 1. It
@@ -846,7 +846,7 @@ pub fn onto_script_index(raw: &mut [u8; RECORD_SIZE]) -> bool {
 pub const CLEAN_UP_EXIT: [u32; 3] = [1, 0, 0];
 
 /// The distributed lobby protocol, which the protocol map (`0x161c90`,
-/// docs/live/live-coop.md section 1.1) gives every engine that shipped.
+/// docs/live/coop/live-coop.md section 1.1) gives every engine that shipped.
 /// The game gives the synchronous one to the two deprecated indexes (5,
 /// and 6, the script index) and to anything out of 1..9; the native
 /// answer gives the script index distributed.
@@ -885,7 +885,7 @@ pub fn content_category(engine: i32) -> Option<u32> {
 /// team set builder (`0x157790`) reads it from the active record
 /// (`G+0x1f0`), takes 0 as 8, caps it at the teams the map allows
 /// (`[[0x4e9ae8]+4]`, a mask) and fills the lowest unused teams up to it.
-/// The retail editor has no row for it (docs/game/game-options.md).
+/// The retail editor has no row for it (docs/extensions/game/game-options.md).
 pub const TEAM_COUNT: SettingId = SettingId(93);
 /// The team counts our editors offer: 0 (the map's own, up to 8), then 2
 /// to 8. One team is storable but not offered.
@@ -899,7 +899,7 @@ pub const RESPAWN_MODIFIER: SettingId = SettingId(25);
 pub const CYCLING: i32 = 1;
 
 /// Our own rules, beyond the game's clean-up: records the clean-up keeps
-/// but the game cannot play (docs/game/game-options.md). Cycling rounds
+/// but the game cannot play (docs/extensions/game/game-options.md). Cycling rounds
 /// each wait up to a multiple of the respawn time, dividing by it
 /// (`0x15d11f`): with a respawn time of 0 the host divides by zero.
 pub fn ours(v: &GameVariant) -> Vec<Problem> {
@@ -1127,7 +1127,7 @@ mod tests {
         assert_eq!(check(&r)[0].offset, 0);
     }
 
-    /// docs/game/game-options.md, "The options to add": values the editor
+    /// docs/extensions/game/game-options.md, "The options to add": values the editor
     /// never offers but the clean-up keeps. They load, save and travel
     /// like any other value; one past each limit is refused.
     #[test]
@@ -1190,7 +1190,7 @@ mod tests {
         );
     }
 
-    /// docs/game/game-options.md, "Where the extension lives": the bytes
+    /// docs/extensions/game/game-options.md, "Where the extension lives": the bytes
     /// the clean-up never looks at, for every game type. Anything written
     /// there passes the clean-up and survives a byte round trip.
     #[test]

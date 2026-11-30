@@ -12,7 +12,7 @@ use crate::Error;
 const SPARES: u32 = 8;
 const INDEX_LIMIT: u32 = i16::MAX as u32 + 1;
 
-/// The kit's block-out starter set (docs/game/forge-blockout.md,
+/// The kit's block-out starter set (docs/extensions/forge/forge-blockout.md,
 /// "Materialising"): `forge_shapes::STARTER` in order, followed by the
 /// collision-only barrier. `crate::blockout` installs each after the document's own
 /// definitions and gives it a crate palette row after theirs, so a session
@@ -50,7 +50,7 @@ struct Block {
     spare: Spare,
 }
 
-// Layouts match the Forge capacity probe's blocks (docs/game/forge-design.md).
+// Layouts match the Forge capacity probe's blocks (docs/extensions/forge/forge-design.md).
 const EXTRA: &[Block] = &[
     Block {
         name: "object_names",

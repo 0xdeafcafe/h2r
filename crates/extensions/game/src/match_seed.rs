@@ -1,4 +1,4 @@
-//! The match seed the rules VMs start with (docs/game/rules-engine-host.md,
+//! The match seed the rules VMs start with (docs/formats/rules/rules-engine-host.md,
 //! "The match seed"): `film::start::match_seed` of the game's two shared
 //! random words, which the VM mixes with its script's hash
 //! (`rules::vm::seed`).

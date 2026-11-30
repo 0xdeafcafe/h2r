@@ -1,5 +1,5 @@
 # unic: compiled multilingual string list; per language a (start, count) range of rows in the global locale index (matg +0x188).
-# Evidence: crates/formats/tags/src/localization.rs (Unic), docs/formats/localization.md (E executable, D measured on disc).
+# Evidence: crates/formats/tags/src/localization.rs (Unic), docs/formats/tags/localization.md (E executable, D measured on disc).
 # Slot 8 (Portuguese in our enum) is empty on the disc, so its language is unverified and it is named by slot.
 group unic 0x34 align 4
   0x0 unknown 0x10

@@ -4,7 +4,7 @@
 //!
 //! Self-contained (hand-written codecs, no schema/build.rs involvement), like
 //! [`crate::sound`]. Every interpreted field names the engine instruction that
-//! reads it; `docs/formats/shader-instances.md` has the full provenance table and the
+//! reads it; `docs/formats/tags/shader-instances.md` has the full provenance table and the
 //! disc results. Fields that no reached engine code reads are kept as raw
 //! bytes or undereferenced [`RawBlock`]s, never guessed.
 //!
@@ -985,7 +985,7 @@ impl Implementation {
     /// it (`0x0004d561`..`0x0004d572`), which the first time a frame
     /// clears the shader cache and, when the active structure has a
     /// parameter block, copies and binds the structure's target
-    /// (docs/graphics/native-objects.md, "Fade, the shader flag and the
+    /// (docs/rewrites/native-render/objects/native-objects.md, "Fade, the shader flag and the
     /// item's argument").
     pub fn copies_target(&self) -> bool {
         self.unknown_118 >> 20 & 1 != 0

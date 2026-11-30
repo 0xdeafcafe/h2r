@@ -1,7 +1,7 @@
 //! Expectations: a JSON pointer into an answer, an op and a wanted value,
 //! judged into a verdict entry. One format for `h2 agent run`'s `expect`
 //! lines and for `sim.expect`, which judges the same checks in the game
-//! over `sim.view`'s view (docs/runtime/agent-api.md).
+//! over `sim.view`'s view (docs/extensions/agent/agent-api.md).
 //!
 //! Ops: `==`, `!=` (JSON equality), `<`, `<=`, `>`, `>=` (numbers),
 //! `contains` (a string's substring, an array's element, an object's key),

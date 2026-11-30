@@ -1,4 +1,4 @@
-// Game variants for the mock (docs/live/live-api.md "Game variants"), so
+// Game variants for the mock (docs/live/live-server/api/live-api.md "Game variants"), so
 // the variant page, the player page's Game Types and the workbench's
 // "Make a game variant" run with `bun run dev` and no server. Kept in
 // memory, two seeded for Sneaky Pete (one plain, one scripted):

@@ -1,4 +1,4 @@
-//! The Pogo Stick's riders in a game (docs/game/pogo-stick.md, "Phases
+//! The Pogo Stick's riders in a game (docs/live/superbounce/pogo-stick.md, "Phases
 //! and tricks"): every player's [`Rider`](crate::pogo::Rider), stepped
 //! once a tick from the superbounce mode's own reads.
 //!

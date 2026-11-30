@@ -1,5 +1,5 @@
 //! `0x3314b0`: the system time the sound pause records
-//! (docs/engine/sound-instances.md, "Entries").
+//! (docs/rewrites/sim-sound/sound-instances.md, "Entries").
 //!
 //! The guest reads the kernel's `KeTickCount` through its import slot; the
 //! kernel keeps that word current in guest memory, so the read is the call.

@@ -1,5 +1,5 @@
 // `bun run banner`: draws the stats site's banners from the owner's own
-// extracted game art (docs/live/live-art.md, "Stats banners").
+// extracted game art (docs/live/live-server/art/live-art.md, "Stats banners").
 //
 //   bun run banner [--art DIR] [--chrome PATH] [--shots DIR]
 //

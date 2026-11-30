@@ -1,4 +1,4 @@
-// Game variants on Live (docs/live/live-api.md "Game variants"): the name
+// Game variants on Live (docs/live/live-server/api/live-api.md "Game variants"): the name
 // and description rules, the file name, option values coerced to what the
 // script declares, answers read defensively, the calls with their token
 // scope, the Blob download, the check's options and carrier, and the

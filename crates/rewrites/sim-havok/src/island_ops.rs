@@ -1,4 +1,4 @@
-//! The island bookkeeping the integrate phase calls (docs/engine/havok-integrate.md,
+//! The island bookkeeping the integrate phase calls (docs/rewrites/sim-havok/havok-integrate.md,
 //! "Island bookkeeping"): the release of a pending entity `0x0030d400`,
 //! the deactivation of an island `0x0030cc60` and its listener walk
 //! `0x00318620`, the islands to deactivate first `0x0030ce20`, the removal

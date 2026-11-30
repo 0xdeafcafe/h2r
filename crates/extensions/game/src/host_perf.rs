@@ -1,5 +1,5 @@
 //! The host perf line: where a device's frame time goes, one line every
-//! 100 guest frames or 5 s (docs/runtime/xbox.md, "Where frame time
+//! 100 guest frames or 5 s (docs/apps/uwp-host/xbox.md, "Where frame time
 //! goes"). `H2_HOST_PERF=1` turns it on for any host (`h2 run`, `h2 play`,
 //! the Apple apps); the Xbox app sets it itself, since a UWP app gets no
 //! environment (`uwp_host::switches`).

@@ -1,5 +1,5 @@
 //! Tick phase 18, `players_after` `0x0014d8b0`, as a system over the stores
-//! (docs/engine/sim-world.md, "Systems"). The body is read from `h2
+//! (docs/rewrites/sim-world/sim-world.md, "Systems"). The body is read from `h2
 //! disasm`; it takes no argument. `P` is a valid player's datum (`+2` and
 //! `+3` flag bytes, `+0x28` slot, `+0x2c` unit), `h` its handle, `G` the
 //! players' globals block:

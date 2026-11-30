@@ -49,7 +49,7 @@ fn skull_text(id: u32) -> Option<String> {
 }
 
 impl Describe for SkullsScreen {
-    /// Both pages, one design (docs/game/skulls.md "The page"): Start
+    /// Both pages, one design (docs/extensions/game/skulls.md "The page"): Start
     /// Level (campaign), the options, then the skulls; a row A changes is
     /// `components::row::pick` on the one-text skin ("Mythic: On"), a
     /// locked skull `components::row::disabled` (its name alone), each
@@ -365,7 +365,7 @@ pub const NAMES: [&str; 91] = [
 pub const MAP_VARIANT_PICKER: &str = "kit.picker.map-variant";
 
 /// The GAME MODE picker X opens in the pregame lobby, over the lobby
-/// (docs/game/party-lobby.md, "Changing mode"; `crate::lobby_tabs::picker`).
+/// (docs/extensions/game/party-lobby.md, "Changing mode"; `crate::lobby_tabs::picker`).
 pub const MODE_PICKER: &str = "kit.picker.mode";
 
 /// The Select Map picker as Game Setup opens it: the groups (Halo 2, Map
@@ -410,7 +410,7 @@ pub fn sample(name: &str) -> Option<ScreenSpec> {
 /// file.
 pub fn live(name: &str) -> Option<Box<dyn Live>> {
     // A screen whose doc declares a card row or a floating menu is that
-    // primitive's own page (docs/game/ui-screens.md, "Cards and the card
+    // primitive's own page (docs/extensions/game/ui-screens.md, "Cards and the card
     // row", "The floating menu").
     if let Some(page) = crate::ui_kit::card::live(name).or_else(|| crate::ui_kit::floating::live(name)) {
         return Some(page);
@@ -444,7 +444,7 @@ pub fn live(name: &str) -> Option<Box<dyn Live>> {
     }
 }
 
-/// The kit's choice rows as a dialog (docs/game/ui-builder.md "The Dialog
+/// The kit's choice rows as a dialog (docs/extensions/game/ui-builder.md "The Dialog
 /// kind"): on the game's own settings dialog (the lobby's Quick Options,
 /// `quick_options`) as the shared settings dialog its doc declares
 /// (`kit.dialog`, `crate::ui_kit::settings`), as the Clankers and Halo 1

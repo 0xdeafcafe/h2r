@@ -1,4 +1,4 @@
-//! The playtest layers as viewport overlays (docs/editor/playtest.md,
+//! The playtest layers as viewport overlays (docs/apps/studio/playtest.md,
 //! "What is measured"; slice PT5): each measure of the shown result
 //! ([`crate::app::playtest_shown::Shown`]) drawn over the map. A hidden
 //! layer uploads nothing, a measure refused for too few events draws

@@ -35,7 +35,7 @@ pub(crate) fn custom_game_text(m: &mut dyn GuestMemory, return_pc: u32, id: u32)
         return Some(reason.id());
     }
     // The start gate holds Start Game: the map lacks what the variant's
-    // script needs (docs/game/rules-start-gate.md, "What a blocked start
+    // script needs (docs/formats/rules/rules-start-gate.md, "What a blocked start
     // shows").
     if let Some(gate) = crate::lobby_mode::gate_text_id(m) {
         return Some(gate);
@@ -120,7 +120,7 @@ pub(crate) struct MatchCountdown;
 impl hooks::Feature for MatchCountdown {
     fn manifest(&self) -> hooks::Manifest {
         hooks::Manifest::new("match-countdown-text", "Matchmaking's bot setup status")
-            .doc("docs/game/bots.md")
+            .doc("docs/live/bots/bots.md")
     }
 
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {

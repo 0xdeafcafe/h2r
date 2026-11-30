@@ -1,4 +1,4 @@
-//! Thumbnails (docs/editor/studio-redesign.md, "The browser"): the small
+//! Thumbnails (docs/apps/studio/studio-redesign.md, "The browser"): the small
 //! picture a Browser row draws and `asset.thumb` writes.
 //!
 //! | Asset | Picture | Read from |

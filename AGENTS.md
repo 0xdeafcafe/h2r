@@ -6,8 +6,8 @@ When you need to see, drive or check the running game or the editor, use
 the agent API. Don't screen-scrape, read process memory by hand, drive the
 UI with synthetic input, or add one-off debug hooks.
 
-- The game: `h2 agent` ([docs/runtime/agent-api.md](docs/runtime/agent-api.md)).
-- The editor: `h2-editor`'s socket API ([docs/editor/agent-api.md](docs/editor/agent-api.md)).
+- The game: `h2 agent` ([docs/extensions/agent/agent-api.md](docs/extensions/agent/agent-api.md)).
+- The editor: `h2-editor`'s socket API ([docs/apps/studio/agent-api/agent-api.md](docs/apps/studio/agent-api/agent-api.md)).
 
 `session.methods` lists every method each API offers.
 
@@ -44,11 +44,11 @@ Use the agent API whenever it can do the job, before anything else.
   shards (about 16 minutes at `H2_OPT=2`); with it, only the shards whose
   C changed are rebuilt. Reuse the same `--out` for repeated builds too, so
   the emit receipt skips lifting and C emission
-  ([docs/lifter/BUILD-CACHE.md](docs/lifter/BUILD-CACHE.md)).
+  ([docs/recompiler/emit/build-cache.md](docs/recompiler/emit/build-cache.md)).
 - **Game checks run on the fast tier.** `.claude/settings.json` sets
   `H2_TIER=fast` for every agent command, so `h2 run`, `h2 sim`, `h2 serve`
   and `h2 build` use the Cranelift module, built in under a minute, and
-  never wait on or start a clang build ([docs/lifter/cranelift-tier.md](docs/lifter/cranelift-tier.md)).
+  never wait on or start a clang build ([docs/recompiler/clif/cranelift-tier.md](docs/recompiler/clif/cranelift-tier.md)).
   Pass `--tier clang` only when the check is about frame time or clang's
   code itself; perf numbers come from `h2 lab`, which builds on its host.
   Agents in other harnesses set `H2_TIER=fast` themselves.
@@ -83,9 +83,12 @@ path that a doc names, update that doc in the same branch.
   `docs/<area>/notes/`, dated, with the commit and how to reproduce them.
   A design page links to the note for its numbers. An experiment that
   lost gets a row in the area's `notes/not-adopted.md`.
-- Don't rename or move a doc, or a heading that code comments cite. For a
-  new page, copy the template in `docs/meta/docs-style.md` and add one
-  line to `docs/README.md`.
+- A page lives at `docs/<group>/<crate>/` for the crate that owns it, with
+  topic folders below a crate that has many pages. Move one only with
+  `scripts/docs-move.py` (dry run, then `--apply`), which repoints every
+  citation. Don't rename a heading that code comments cite. For a new
+  page, copy the template in `docs/meta/docs-style.md` and add one line
+  to `docs/README.md`.
 - Switches and environment variables are listed once, in
   `docs/runtime/switches.md`.
 - A lane's contract, handoff or checklist for the coordinator goes in

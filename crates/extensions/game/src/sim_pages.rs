@@ -1,4 +1,4 @@
-//! The page census of a sim run (docs/runtime/sim.md §6,
+//! The page census of a sim run (docs/live/sim-bench/sim.md §6,
 //! `wall.guest_pages_written_4k` and `_16k`; switch `impl.sim.page-census`):
 //! how many guest RAM pages the counted match wrote, by comparing one hash
 //! per 4 KiB page at the first counted tick with the same at the end. A page

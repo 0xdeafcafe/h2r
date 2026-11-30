@@ -1,4 +1,4 @@
-//! The build of a project into a map (docs/editor/tag-workspace.md,
+//! The build of a project into a map (docs/tools/workspace/tag-workspace.md,
 //! "Projects" and "Kits are build steps").
 //!
 //! [`build`] in order:

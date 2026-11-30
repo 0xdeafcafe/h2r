@@ -1,4 +1,4 @@
-//! The browser panel (docs/editor/studio-redesign.md, "The browser"):
+//! The browser panel (docs/apps/studio/studio-redesign.md, "The browser"):
 //! one list of everything Studio can open, the rows `asset.list` answers
 //! (`app::assets`). Three roots: **Tags** (every tag of the tags tree by
 //! path, with the variants of a tag that maps hold differently), **Packages**
@@ -807,7 +807,7 @@ fn row(
         dim_at_right_edge(ui, &variants.to_string());
     }
     // A tag's row drags: onto a reference field, a list of references or
-    // the viewport (docs/editor/studio-redesign.md, "Interaction").
+    // the viewport (docs/apps/studio/studio-redesign.md, "Interaction").
     if tag {
         super::interact::drag_source(ui, &label(row), || {
             crate::app::interact::Payload::Tag(asset.to_owned())

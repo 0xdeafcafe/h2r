@@ -1,6 +1,6 @@
 //! The game store's guest seam: retail's layout for the records the `World`
-//! rows 6, 7, 17, 19, 20, 21, 22 and 23 step (docs/engine/sim-world.md, "The
-//! game store"; docs/engine/sim-world-design.md, "Guest memory and the
+//! rows 6, 7, 17, 19, 20, 21, 22 and 23 step (docs/rewrites/sim-world/sim-world.md, "The
+//! game store"; docs/rewrites/sim-world/sim-world-design.md, "Guest memory and the
 //! seams"). The rows are `sim_game::rows` and `sim_game::rounds`, pure over
 //! the store; this module moves bytes:
 //!

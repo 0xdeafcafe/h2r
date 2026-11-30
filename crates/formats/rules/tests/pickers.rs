@@ -1,4 +1,4 @@
-//! Pickers (docs/game/rules-world-api.md, "Pickers"): `offer_pick`,
+//! Pickers (docs/formats/rules/rules-world-api.md, "Pickers"): `offer_pick`,
 //! `pick_row` and `picked` over the fake game, the host's report
 //! (`Vm::choose`), the state and the limits. Every invented fixture.
 

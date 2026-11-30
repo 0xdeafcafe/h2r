@@ -1,7 +1,7 @@
 //! The editor attributes of a definition: units, titles and the words that
 //! give a label or an axis. Each has a closed word list or a single-line
 //! text check, so a wrong word fails the parse
-//! (`docs/formats/tag-definitions.md`, "Editor attributes").
+//! (`docs/formats/tags/tag-definitions.md`, "Editor attributes").
 
 /// The unit of a numeric field (`unit=<word>`). The value is stored in the
 /// tag as this unit says; `Degrees` and `DegreesPerSecond` are stored in
@@ -68,7 +68,7 @@ impl Unit {
 /// How a field is shown in a rich editor (`view=<word>`): the stored form
 /// of a colour, or a function blob. The list is closed; a field gets a
 /// word only with evidence of its form, which goes in its meaning text
-/// (`docs/editor/rich-editors.md`, "One seam for every rich view").
+/// (`docs/apps/studio/rich-editors.md`, "One seam for every rich view").
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum FieldView {
     /// `f32[3]` colour, 0 to 1.

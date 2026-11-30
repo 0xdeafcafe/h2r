@@ -1,4 +1,4 @@
-//! The scenario's recordings (docs/editor/rich-editors.md, "Recordings",
+//! The scenario's recordings (docs/apps/studio/rich-editors.md, "Recordings",
 //! slices K1 and K3): the open map's `recorded_animation` block, each
 //! stream decoded as Halo 2's player reads it (`hs::recording`), and which
 //! scripts play each one; and the edits to them.

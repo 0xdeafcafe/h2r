@@ -774,7 +774,7 @@ fn the_window_will_not_say_a_line_with_no_output_name_and_no_game_line() {
     assert_eq!(b.queue(None), 3);
 }
 
-// ---------- Voices as documents (docs/editor/studio-flow.md, FL5) ----------
+// ---------- Voices as documents (docs/apps/studio/studio-flow.md, FL5) ----------
 
 /// A dialogue sound the invented cortana rules pick.
 const CORTANA_LINE: &str = r"sound\dialog\levels\test_level\mission\l01_0010_cor";

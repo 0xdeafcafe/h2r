@@ -1,5 +1,5 @@
 //! The host audit's report, and the light host's module list read from it
-//! (docs/runtime/sim.md). Plain data: `host_audit` collects it in a run,
+//! (docs/live/sim-bench/sim.md). Plain data: `host_audit` collects it in a run,
 //! `h2 sim` merges runs, and the build reads which owners a light host
 //! compiles natively (`H2_HOST_MODULE`).
 

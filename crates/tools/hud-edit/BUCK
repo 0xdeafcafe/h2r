@@ -32,7 +32,7 @@ workspace_library(
     name = "hud-edit",
     crate = "hud_edit",
     crate_root = "crates/tools/hud-edit/src/lib.rs",
-    description = "The HUD editor's UI-free logic: a map's nhdt HUDs and their widgets, the engine's placement, a preview canvas, layout checks, edits with undo and the patched-map save (docs/editor/hud-editor.md)",
+    description = "The HUD editor's UI-free logic: a map's nhdt HUDs and their widgets, the engine's placement, a preview canvas, layout checks, edits with undo and the patched-map save (docs/tools/hud-edit/hud-editor.md)",
     features = [
         "fixture",
     ],
@@ -60,7 +60,7 @@ workspace_test(
     name = "unit-tests",
     crate = "hud_edit",
     crate_root = "crates/tools/hud-edit/src/lib.rs",
-    description = "The HUD editor's UI-free logic: a map's nhdt HUDs and their widgets, the engine's placement, a preview canvas, layout checks, edits with undo and the patched-map save (docs/editor/hud-editor.md)",
+    description = "The HUD editor's UI-free logic: a map's nhdt HUDs and their widgets, the engine's placement, a preview canvas, layout checks, edits with undo and the patched-map save (docs/tools/hud-edit/hud-editor.md)",
     features = [
         "fixture",
     ],

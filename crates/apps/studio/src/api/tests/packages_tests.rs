@@ -1,6 +1,6 @@
 //! `package.*` over invented packages under a temporary data root (no game
 //! data): the document's edits, the set file's rules and the checks
-//! (docs/editor/agent-api.md, "Packages").
+//! (docs/apps/studio/agent-api/agent-api.md, "Packages").
 
 use super::*;
 

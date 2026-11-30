@@ -1,5 +1,5 @@
 //! The trigger fire `103ce0` and the barrel's fractional counters `103e60`
-//! and `103f60` as typed kernels (docs/engine/lifted-to-rust-map.md,
+//! and `103f60` as typed kernels (docs/rewrites/sim-bridge/lifted-to-rust-map.md,
 //! "Weapon update callees"), read at their addresses with `h2 disasm`.
 //!
 //! | Function | In | Does |

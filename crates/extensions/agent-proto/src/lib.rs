@@ -1,4 +1,4 @@
-//! The agent API's wire types (docs/runtime/agent-api.md).
+//! The agent API's wire types (docs/extensions/agent/agent-api.md).
 //!
 //! JSON-RPC 2.0 over a Unix socket or TCP ([`Endpoint`]): one JSON object
 //! per line each way.
@@ -90,7 +90,7 @@ pub const ENV: &str = "H2_AGENT";
 /// The root for the game's traces, flights and input logs.
 pub const OUT_ENV: &str = "H2_AGENT_OUT";
 
-/// The TCP port the Xbox app listens on (docs/runtime/xbox.md, "Remote
+/// The TCP port the Xbox app listens on (docs/apps/uwp-host/xbox.md, "Remote
 /// control").
 pub const XBOX_PORT: u16 = 4720;
 
@@ -105,7 +105,7 @@ pub fn default_socket() -> std::path::PathBuf {
 }
 
 /// The user's cache directory for h2recomp ([`host_dirs::cache`],
-/// docs/runtime/storage.md), else `$TMPDIR/h2recomp` when the host has
+/// docs/runtime/vfs/storage.md), else `$TMPDIR/h2recomp` when the host has
 /// none. The agent keeps its input logs (`inputs/`) and captures
 /// (`captures/`) here, never in the repository.
 pub fn cache_dir() -> std::path::PathBuf {
@@ -233,14 +233,14 @@ pub mod method {
     /// Queue an installed multiplayer package by its complete MapId.
     pub const MAPS_LOAD: &str = "maps.load";
     /// The game's content packages in load order, on or off and why, and
-    /// what each map read got from them (docs/editor/studio-redesign.md,
+    /// what each map read got from them (docs/apps/studio/studio-redesign.md,
     /// "How the game consumes packages"; `boot::packages`).
     pub const PACKAGES_LIST: &str = "packages.list";
     /// The tag store at `<data>/tags`: the maps it can serve and whether
-    /// this boot serves them (docs/engine/asset-store.md, `store-maps`;
+    /// this boot serves them (docs/tools/workspace/asset-store.md, `store-maps`;
     /// `boot::store_status`).
     pub const STORE_STATUS: &str = "store.status";
-    /// Test maps (docs/game/test-maps.md, [`crate::test_maps`]): the
+    /// Test maps (docs/tools/scenario-edit/test-maps.md, [`crate::test_maps`]): the
     /// built-in recipes and the test maps built.
     pub const MAPS_TEST_LIST: &str = "maps.test.list";
     /// Build a test map from a recipe, in the background.
@@ -278,7 +278,7 @@ pub mod method {
     pub const UI_LOBBY_PLAYERS: &str = "ui.lobby.players";
     /// The pregame lobby's modes: `{place, leader, selected, header,
     /// clanker, tabs: [{tab, label, state, reason}], notice}`
-    /// (docs/game/party-lobby.md).
+    /// (docs/extensions/game/party-lobby.md).
     pub const UI_LOBBY_TABS: &str = "ui.lobby.tabs";
     pub const UI_SCREEN: &str = "ui.screen";
     /// Active filters of the Live Custom Game Browser.
@@ -347,13 +347,13 @@ pub mod method {
     /// the speed-up so far, frames skipped, and the end once over.
     pub const MATCH_STATUS: &str = "match.status";
     /// Sim mode: the match report as it would be written now
-    /// (`h2-sim-report/1`, docs/runtime/sim.md §6).
+    /// (`h2-sim-report/1`, docs/live/sim-bench/sim.md §6).
     pub const MATCH_REPORT: &str = "match.report";
     /// Sim mode: end the match at the next slice boundary, as `stopped`.
     pub const MATCH_STOP: &str = "match.stop";
     /// Sim mode: the guest census (local users, the local visibility set,
     /// the effect, particle, decal and light arrays' live counts) read now,
-    /// and the report's `guest_census` block so far (docs/runtime/sim.md §6).
+    /// and the report's `guest_census` block so far (docs/live/sim-bench/sim.md §6).
     pub const SIM_GUEST_CENSUS: &str = "sim.guest_census";
 }
 
@@ -896,7 +896,7 @@ pub struct Object {
 }
 
 /// What decides whether a machine moves and draws moved
-/// (docs/engine/object-update-bodies-types.md, "Device 106790, machine
+/// (docs/rewrites/sim-objects/object-update-bodies-types.md, "Device 106790, machine
 /// 1152e0, 115a40").
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -968,7 +968,7 @@ pub struct Physics {
     /// that decides whether releasing crouch clears the crouch request.
     /// The superbounce mode's capsule test against the loaded map's
     /// collision, while that mode is on and its scan is ready; absent
-    /// otherwise (docs/game/superbounce.md, "Charge").
+    /// otherwise (docs/live/superbounce/superbounce.md, "Charge").
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub standing_fits: Option<bool>,
 }
@@ -1136,7 +1136,7 @@ pub struct ObjectResult {
 
 // ---- profile ----
 
-/// The frame-stats rolling window (docs/perf/notes/gameplay-budget.md).
+/// The frame-stats rolling window (docs/live/sim-bench/notes/gameplay-budget.md).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Counters {
     pub at: At,
@@ -1225,7 +1225,7 @@ pub struct Spike {
     /// Why it was slow, as far as its counters and phases say:
     /// `shader_compile`, `pipeline_compile`, `texture_uploads`, `file_io`,
     /// `gpu_readback`, `gpu`, `render_thread`, `pushbuf_decode`,
-    /// `guest_cpu` (see docs/runtime/agent-api.md, phase 5).
+    /// `guest_cpu` (see docs/extensions/agent/agent-api.md, phase 5).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub causes: Vec<String>,
 }
@@ -1429,7 +1429,7 @@ pub struct BreakableParams {
 }
 
 /// `world.breakable`'s result: the BSP's breakable-surface state
-/// (`bots::guest::breakable`, docs/game/bots.md, "Breaking the glass").
+/// (`bots::guest::breakable`, docs/live/bots/bots.md, "Breaking the glass").
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Breakable {
     pub bsp: u32,

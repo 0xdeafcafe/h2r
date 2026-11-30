@@ -1,4 +1,4 @@
-//! The water edge blend, layer 6 (docs/graphics/native-water-fog.md,
+//! The water edge blend, layer 6 (docs/rewrites/native-render/world/native-water-fog.md,
 //! "Stage 4b: water and the rest"): the water templates' own layer-6
 //! passes, drawn natively between the game's water setup `0x0003ba90`
 //! and the water end `0x0003c3c0` (`render_bridge::water_end`; only the

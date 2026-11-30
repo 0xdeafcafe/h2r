@@ -1,5 +1,5 @@
-//! The spatial trace (docs/runtime/sim.md, "The spatial trace";
-//! docs/editor/playtest.md): where a `detail = "spatial"` match's players
+//! The spatial trace (docs/live/sim-bench/sim.md, "The spatial trace";
+//! docs/apps/studio/playtest.md): where a `detail = "spatial"` match's players
 //! were, spawned, fought, picked things up and got stuck, written beside
 //! the report as `spatial.bin`.
 //!
@@ -1093,7 +1093,7 @@ fn angles(f: V3) -> (f32, f32) {
     )
 }
 
-// ---- The measures (docs/editor/playtest.md, "What is measured") ----
+// ---- The measures (docs/apps/studio/playtest.md, "What is measured") ----
 
 /// A bin of a layer: a nav polygon, or a [`GRID`]-unit XY square for a
 /// place off the mesh (or a trace without one).

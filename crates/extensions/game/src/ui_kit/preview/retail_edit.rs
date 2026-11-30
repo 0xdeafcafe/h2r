@@ -1,5 +1,5 @@
 //! A retail screen as the editor's edits of its tag leave it
-//! (docs/game/ui-builder.md "Editing in the editor", "Retail tag edits").
+//! (docs/extensions/game/ui-builder.md "Editing in the editor", "Retail tag edits").
 //!
 //! The picture of a retail screen is drawn from the disc's map. The
 //! editor's edits live in the tag document of the user's map, so the

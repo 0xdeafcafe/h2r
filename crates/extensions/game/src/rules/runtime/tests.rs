@@ -876,7 +876,7 @@ fn an_in_place_swap_keeps_the_state_and_the_next_kill_runs_the_new_handler() {
 }
 
 /// A script whose kill handler orders the killer to follow the victim
-/// (docs/game/rules-world-api.md, "Bots").
+/// (docs/formats/rules/rules-world-api.md, "Bots").
 const BOT_ORDERS: &str = "rules \"Bot Orders\" 1\ntype slayer\nrequires bots.orders\n\non kill(victim, killer) { if killer != none { bot_follow(killer, victim) } }\n";
 
 /// A runtime over the record of a game playing `src`, with the script
@@ -961,14 +961,14 @@ fn a_film_makes_no_bot_order() {
     let line = s.lock().start(&m, false);
     assert!(s.lock().state().running, "{line}");
     // The re-run VM makes the call; the playback runtime ignores it
-    // (docs/game/rules-world-api.md, "Films and Theater").
+    // (docs/formats/rules/rules-world-api.md, "Films and Theater").
     s.lock().kill(&m, 0, Some(1));
     assert_eq!(s.lock().running().unwrap().pending(), []);
     let work = s.lock().pre_tick(&m).unwrap();
     assert_eq!(work.calls, []);
 }
 
-// ---- a `uses` script (docs/game/rules-variants.md, "A script that keeps
+// ---- a `uses` script (docs/formats/variants/rules-variants.md, "A script that keeps
 // its carrier's rules") ----
 
 /// A settings-only Slayer script: its game runs the built-in Slayer.

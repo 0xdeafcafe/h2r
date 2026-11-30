@@ -1,4 +1,4 @@
-//! The collide phase's world passes (docs/engine/havok-collide.md, "The
+//! The collide phase's world passes (docs/rewrites/sim-havok/havok-collide.md, "The
 //! world passes"): the pending island merges `0x0030f6b0`, the two
 //! removal lists `0x0030fc30` (entities) and `0x0030cda0` (constraints).
 //! The two listener walks `0x003188c0` and `0x003187a0` are Rust in the

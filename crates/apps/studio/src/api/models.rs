@@ -2,7 +2,7 @@
 //! map's objects and their models, read; a model drawn offscreen as the
 //! ground sees it, in a biped's hand, or through the first-person camera;
 //! and the checks a content author runs before handing a weapon or an
-//! object back (docs/editor/agent-api.md, "`model.*`").
+//! object back (docs/apps/studio/agent-api/agent-api.md, "`model.*`").
 //!
 //! The provider reads the map the scenario tool has open, or one of the
 //! source's maps by name; with `pogo: true`, that map with the Pogo
@@ -86,7 +86,7 @@ const fn def(
 }
 
 /// Default first-person horizontal field of view, degrees: the game's
-/// unzoomed default (docs/game/settings-menu.md, "Field of View").
+/// unzoomed default (docs/formats/settings/settings-menu.md, "Field of View").
 const FIRST_PERSON_FOV: f32 = 70.0;
 /// The renders' background, sRGB-encoded.
 const BACKGROUND: [f64; 3] = [0.10, 0.11, 0.13];

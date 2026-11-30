@@ -1,5 +1,5 @@
 //! The permutation chooser (`0x219070`, `0x219110`) on Rust-owned history
-//! (docs/engine/sound-instances.md, "RNG order kept").
+//! (docs/rewrites/sim-sound/sound-instances.md, "RNG order kept").
 //!
 //! Retail keeps the history in the sound gestalt's runtime bytes: per pitch
 //! range `last` at `+4`, a queued `next` at `+5`, and a used set in the bit

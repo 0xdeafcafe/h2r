@@ -19,6 +19,6 @@ Bit-exact, MXCSR-exact reference semantics for the Pentium III's SSE1 floating p
 
 ## Docs
 
-- [lifter/simd.md](../../../docs/lifter/simd.md)
-- [lifter/sse-oracle.md](../../../docs/lifter/sse-oracle.md)
-- [lifter/FLOAT.md](../../../docs/lifter/FLOAT.md)
+- [lifter/simd.md](../../../docs/recompiler/simd/simd.md)
+- [lifter/sse-oracle.md](../../../docs/recompiler/sse-oracle/sse-oracle.md)
+- [lifter/FLOAT.md](../../../docs/recompiler/float.md)

@@ -1,5 +1,5 @@
 //! `h2 hud preview` and `h2 hud sheet`: the HUD kit's HUDs drawn offline
-//! over the retail player HUD, with the kit's checks (docs/game/hud-kit.md,
+//! over the retail player HUD, with the kit's checks (docs/tools/hud-kit/hud-kit.md,
 //! "The preview and the checks").
 use std::path::PathBuf;
 

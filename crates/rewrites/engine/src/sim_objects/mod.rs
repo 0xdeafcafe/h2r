@@ -1,6 +1,6 @@
 //! The guest side of the object update, phase 3 of the simulation rewrite
-//! (design: docs/engine/sim-rewrite-objects.md section 5; contracts:
-//! docs/engine/object-update.md). Every body runs, always:
+//! (design: docs/rewrites/sim-objects/sim-rewrite-objects.md section 5; contracts:
+//! docs/rewrites/sim-objects/object-update.md). Every body runs, always:
 //! `sim_bridge::sim_objects` installs [`BODIES`] with no switch.
 //!
 //! A ported function is a [`Body`]: retail-site arms over the retail stack
@@ -99,7 +99,7 @@ pub struct Body {
 }
 
 /// Every body, appended to by each slice: one row block per slice
-/// (docs/engine/sim-rewrite-objects.md section 12).
+/// (docs/rewrites/sim-objects/sim-rewrite-objects.md section 12).
 pub const BODIES: &[Body] = &[
     // Slice 1: the walks, the per-object updates, the type dispatchers,
     // the wake leaves and the early-mover wake.
@@ -118,7 +118,7 @@ pub const BODIES: &[Body] = &[
     Body { point: &points::OBJECT_WAKE_FOR_POST, sites: &[], run: wake::wake_for_post },
     Body { point: &points::OBJECT_WAKE_CHILDREN, sites: &[], run: wake::wake_children },
     Body { point: &points::OBJECT_EARLY_MOVER_WAKE, sites: &wake::EARLY_MOVER_SITES, run: wake::early_mover_wake },
-    // The walks' callouts (docs/engine/object-update.md, "Walk callouts").
+    // The walks' callouts (docs/rewrites/sim-objects/object-update.md, "Walk callouts").
     Body { point: &points::OBJECT_REPLICATED_TRANSFORM, sites: &callouts::REPLICATED_SITES, run: callouts::replicated_transform },
     Body { point: &points::OBJECT_TYPE_NEW, sites: &callouts::TYPE_NEW_SITES, run: callouts::type_new },
     Body { point: &points::WEAPONS_DEFERRED_FIRE, sites: &callouts::DEFERRED_FIRE_SITES, run: callouts::deferred_fire },

@@ -1,4 +1,4 @@
-//! The game's own Appearance page (docs/game/forge-monitor-appearance.md,
+//! The game's own Appearance page (docs/extensions/forge/forge-monitor-appearance.md,
 //! ML4b): when the player's saved look is a Forge monitor model this
 //! machine draws, the page's model preview shows the monitor beside the
 //! Spartan.

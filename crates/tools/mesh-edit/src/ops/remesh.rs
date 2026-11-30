@@ -1,5 +1,5 @@
 //! Isotropic remeshing: `MeshOp::Remesh`, the agent API's `mesh.retopo`
-//! (docs/editor/modeling.md, "Retopology, unwrap and LODs").
+//! (docs/tools/mesh-edit/modeling.md, "Retopology, unwrap and LODs").
 //!
 //! The selected faces are lifted as triangles (`ops/trimesh.rs`) and
 //! remeshed toward one edge length `L` (given, or found from a face

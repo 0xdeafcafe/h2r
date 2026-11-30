@@ -1,4 +1,4 @@
-//! What a tick row reads and writes (docs/engine/sim-world-design.md, "The
+//! What a tick row reads and writes (docs/rewrites/sim-world/sim-world-design.md, "The
 //! schedule"): the stores as a [`StoreId`], a row's sets as a [`StoreSet`],
 //! the borrow a `World` row gets as an [`Access`], and the tick's clock as a
 //! [`Tick`]. `engine::sim_tick::SYSTEMS` holds the sets; the bridge reads
@@ -160,7 +160,7 @@ impl<'a> Access<'a> {
 }
 
 /// What the tick's rows read of the update record, as typed values the
-/// driver's seam imports before a `World` row (docs/engine/sim-world-design.md,
+/// driver's seam imports before a `World` row (docs/rewrites/sim-world/sim-world-design.md,
 /// "Outside the World": `TickInput`). Derived from the guest's record: never
 /// saved and never hashed.
 #[derive(Clone, Debug, Default, PartialEq)]

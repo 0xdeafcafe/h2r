@@ -1,5 +1,5 @@
 //! The frame's GPU particle systems as the game publishes them
-//! (docs/graphics/native-particles.md, "GPU particle systems", "The
+//! (docs/rewrites/native-render/objects/native-particles.md, "GPU particle systems", "The
 //! frame graph's particle stage"). The births come from the game's model
 //! of the guest walk (one [`Spawn`] a particle, `particle_mirror::spawn`);
 //! each system names its `prt3` definition as the GPU holds it, its

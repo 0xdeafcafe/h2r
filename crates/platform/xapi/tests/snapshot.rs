@@ -1,4 +1,4 @@
-//! Machine snapshots (docs/runtime/snapshots.md): the `xapi` section.
+//! Machine snapshots (docs/runtime/snapshot/snapshots.md): the `xapi` section.
 //! A machine saves its open pad handles, change words and the ports'
 //! packet numbers; another booted the same way loads them and the guest
 //! reads what it would have read on the first.

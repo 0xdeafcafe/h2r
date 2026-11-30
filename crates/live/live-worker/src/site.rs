@@ -7,7 +7,7 @@
 //!
 //! The Worker has no art files (they are the owner's, extracted from their
 //! disc). Art published to a public bucket (`h2 live assets publish`,
-//! docs/live/live-worker.md, "Deploy") is a redirect there, as on a
+//! docs/live/live-worker/live-worker.md, "Deploy") is a redirect there, as on a
 //! machine's server with `--public-blobs`; with none published, a JSON
 //! 404, so the web app uses its own art pack. Static assets never see
 //! these paths: wrangler.toml sends `/art/game/*` to the Worker first.

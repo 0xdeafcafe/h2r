@@ -1,5 +1,5 @@
 //! The machine and crate levels' import handler `11bd60` (slot `+4c`;
-//! docs/engine/object-update.md, "Slice 3 bodies").
+//! docs/rewrites/sim-objects/object-update.md, "Slice 3 bodies").
 //!
 //! `11bd60 (object, name, value out, active out) -> al` answers through
 //! the object's component (body `+b4`, `a0`-byte records in the array at

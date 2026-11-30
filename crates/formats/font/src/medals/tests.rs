@@ -74,7 +74,7 @@ fn each_picture_is_a_coloured_medal_that_survives_the_compressor() {
         seen.push(pic.as_slice());
     }
     // Spare units of the icon range, clear of the input sets'
-    // (U+E200..U+E291, docs/input/button-icons.md) and the uniform tail
+    // (U+E200..U+E291, docs/platform/input/button-icons.md) and the uniform tail
     // the sets check (U+E300..).
     for (unit, _) in MEDALS {
         assert!((0xe292..0xe300).contains(&unit), "U+{unit:04X}");

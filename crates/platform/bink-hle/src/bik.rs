@@ -1,4 +1,4 @@
-//! The disc's own Bink movies, decoded in Rust (docs/audio/bink-hle.md,
+//! The disc's own Bink movies, decoded in Rust (docs/platform/bink-hle/bink-hle.md,
 //! "Decoders").
 //!
 //! [`BikSource`] names each movie with the way to open its `.bik` file: a

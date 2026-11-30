@@ -3,7 +3,7 @@
 The marker set Forge and Studio draw for the parts of a game type: player
 spawns, flag and bomb places, hills, territories, teleporters, item
 spawns, trigger volumes and the labels a script reads. The design is
-[docs/game/gametype-markers.md](../../../docs/game/gametype-markers.md).
+[docs/formats/game-markers/gametype-markers.md](../../../docs/formats/game-markers/gametype-markers.md).
 
 ## Where it sits
 

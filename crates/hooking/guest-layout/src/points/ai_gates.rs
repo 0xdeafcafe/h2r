@@ -1,5 +1,5 @@
 //! The multiplayer gate of `ai_initialize_for_new_map` (`0x1c79e0`,
-//! docs/game/firefight.md, "The AI switch").
+//! docs/formats/firefight/firefight.md, "The AI switch").
 //!
 //! The routine first compares the options mode (`[[0x4e6948]+8]`) with 2,
 //! multiplayer (`0x1c79e5`), and when it is, clears the AI globals'
@@ -14,7 +14,7 @@
 //! sites are ([`super::scene_effects`]), so both image tiers expose them.
 use super::{Point, Sig};
 
-const DOC: &str = "docs/game/firefight.md";
+const DOC: &str = "docs/formats/firefight/firefight.md";
 
 /// The `jne` past the multiplayer early return, after the mode compare.
 pub const AI_NEW_MAP_MULTIPLAYER: Point =

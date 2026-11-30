@@ -1,4 +1,4 @@
-# The superbounce HUD (docs/game/hud-kit.md, "The superbounce HUD on the
+# The superbounce HUD (docs/tools/hud-kit/hud-kit.md, "The superbounce HUD on the
 # kit"): the arming bar, the game's prompt line, its notification list, a
 # navpoint and its training box. Elements in draw order.
 name: superbounce

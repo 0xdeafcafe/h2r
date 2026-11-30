@@ -1,5 +1,5 @@
 //! The Multiplayer Map Pack's maps, as packages name their bases
-//! (docs/game/maps.md, "Importing a mod"; docs/game/map-pack.md).
+//! (docs/formats/content/maps.md, "Importing a mod"; docs/formats/content/map-pack.md).
 //!
 //! `h2 import-mappack` installs each map byte for byte as
 //! `T:\$c\<offer ID>\<map>.map` on the data partition, one content package
@@ -21,7 +21,7 @@ pub const MAPS: [(&str, &str); 9] = [
 ];
 
 /// The low half of the offer IDs `h2 import-mappack` gives the map pack's
-/// packages (docs/game/map-pack.md §5): `…0101` to `…03ff`.
+/// packages (docs/formats/content/map-pack.md §5): `…0101` to `…03ff`.
 pub const OFFERS: std::ops::RangeInclusive<u32> = 0x0101..=0x03ff;
 
 /// Whether `map` (a stem like `turf`, any case) is a map pack map.

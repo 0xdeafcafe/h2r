@@ -25,7 +25,7 @@ use crate::{
 /// identifier is an `i16`; retail channels are small non-negative values.
 pub const MAX_CHANNEL: u16 = i16::MAX as u16;
 /// The netgame flag type the teleporter readers treat as a sender
-/// (docs/game/bots.md 3.2, "Traversal evidence").
+/// (docs/live/bots/bots.md 3.2, "Traversal evidence").
 pub const TELEPORTER_SENDER: u16 = 7;
 /// The netgame flag type the teleporter readers treat as a receiver.
 pub const TELEPORTER_RECEIVER: u16 = 8;

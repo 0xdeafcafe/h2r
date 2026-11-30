@@ -171,7 +171,7 @@ struct Program {
 }
 
 /// The semantic the decal vertex's packed word is declared with
-/// (`0x0043f7b9`, docs/graphics/native-decals-research.md, "Geometry and
+/// (`0x0043f7b9`, docs/rewrites/native-render/objects/native-decals.md, "Geometry and
 /// programs").
 const PACKED_SEMANTIC: u16 = 3;
 /// The globals' rasterizer data: the block `+0x108` (count) and `+0x10c`

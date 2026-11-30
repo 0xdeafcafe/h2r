@@ -1,7 +1,7 @@
 // What the room shows under the pointer: a soft green glow around the thing
 // a click would answer, and a small label beside the pointer saying what the
 // click will do. ./room.ts decides what is lit (./roomState.ts, `glowSet` and
-// `tipFor`); this file draws it. See docs/runtime/web-room.md, "The pointer".
+// `tipFor`); this file draws it. See docs/apps/h2-web/web-room.md, "The pointer".
 
 import * as THREE from "three";
 import type { Tip } from "./roomState";

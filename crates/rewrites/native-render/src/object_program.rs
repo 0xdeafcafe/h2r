@@ -2,7 +2,7 @@
 //! [`crate::program`] path draws a world pass: the pass's vertex program
 //! and pixel shader translated once per material, and per drawn object a
 //! vertex constant block holding what the game's upload would hold
-//! (docs/graphics/native-objects.md, "Object programs"):
+//! (docs/rewrites/native-render/objects/native-objects.md, "Object programs"):
 //!
 //! - `c[0..18]`, the view's, from the device each frame
 //!   ([`crate::program::frame_vertex`]);
@@ -466,7 +466,7 @@ pub fn pass_memo_counters() -> impl Iterator<Item = (&'static str, u64)> {
 }
 
 /// Whether an object's pass takes the live sun's shadow
-/// (docs/graphics/dynamic-lighting.md, slice 5): the launch's Lighting is
+/// (docs/rewrites/native-render/lighting/dynamic-lighting.md, slice 5): the launch's Lighting is
 /// Dynamic, the pass is a base layer-3 pass (the one that binds the
 /// lightmap, drawn opaque), and its implementation reads the object's
 /// lighting, so the diffuse the vertex program builds from the record is

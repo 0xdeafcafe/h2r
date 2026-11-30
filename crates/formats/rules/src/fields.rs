@@ -1,5 +1,5 @@
 //! Tag reads: `tag_int(tag, "field")` and `tag_fixed(tag, "field")`.
-//! See `docs/game/rules-world-api.md`, "Advanced data".
+//! See `docs/formats/rules/rules-world-api.md`, "Advanced data".
 //!
 //! A script names the tag and the field as constants written in the call.
 //! The field is a path of our own names (`maximum_shield_vitality`,

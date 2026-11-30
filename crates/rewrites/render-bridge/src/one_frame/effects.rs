@@ -1,4 +1,4 @@
-//! The main view's effects update (docs/graphics/native-particles.md, "The
+//! The main view's effects update (docs/rewrites/native-render/objects/native-particles.md, "The
 //! per-view update"): what the guest's visibility pass `0x00040e90` does
 //! for the effects at `0x00040f18`..`0x00040f2a`, which the native views
 //! no longer run. Without it no effect is prepared for the frame and no

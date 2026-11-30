@@ -1,4 +1,4 @@
-//! Particles age as if seen (docs/engine/sim-render-split.md, "6. Render
+//! Particles age as if seen (docs/rewrites/sim-bridge/sim-render-split.md, "6. Render
 //! scratch and stamps"). The director's per-frame move of a particle
 //! location (`0x00248750`, EBX the location) walks its emitters through
 //! `0x002483b0` only when the location's stamp `+0x30` plus one is the

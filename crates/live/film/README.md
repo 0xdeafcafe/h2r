@@ -24,5 +24,5 @@ Seekable Halo 2 engine films, presentation records and the local film library. I
 
 ## Docs
 
-- [theater.md](../../../docs/game/theater.md)
-- [live-api.md](../../../docs/live/live-api.md)
+- [theater.md](../../../docs/live/theater-state/theater.md)
+- [live-api.md](../../../docs/live/live-server/api/live-api.md)

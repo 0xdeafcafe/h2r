@@ -1,7 +1,7 @@
 //! The blend `0x0003dfe0` runs on a sampled, lit record: how fast the
 //! root moves decides the step, and the record's light copy `+0x1c`
 //! walks that far towards the fresh sample `+0x30`
-//! (docs/graphics/native-objects.md, "Object setup").
+//! (docs/rewrites/native-render/objects/native-objects.md, "Object setup").
 //!
 //! | Guest | Here | Does |
 //! |---|---|---|

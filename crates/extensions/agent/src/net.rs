@@ -1,6 +1,6 @@
-//! `net.replication` (docs/runtime/agent-api.md, "net"): what the
+//! `net.replication` (docs/extensions/agent/agent-api.md, "net"): what the
 //! distributed simulation is replicating, for the probes of
-//! docs/game/ai-networking.md.
+//! docs/live/actor-net/ai-networking.md.
 //!
 //! At one tick boundary, read the simulation mode and live objects by
 //! kind, including their creature entity bindings. Read the process's
@@ -21,13 +21,13 @@ pub const METHOD: &str = "net.replication";
 /// Simulation globals `+8`: the world's mode.
 const SIM_MODE: u32 = 0x8;
 /// Object body `+0xd4`: the replication entity index, -1 without one
-/// (docs/game/notes/ai-networking.md, "An object's entity").
+/// (docs/live/actor-net/notes/ai-networking.md, "An object's entity").
 const BODY_ENTITY: u32 = 0xd4;
 /// The objects pool's size.
 const MAX_OBJECTS: i32 = 2048;
 
 /// The replication event types in the engine's order; the names are ours
-/// (docs/game/notes/ai-networking.md).
+/// (docs/live/actor-net/notes/ai-networking.md).
 pub const EVENT_NAMES: [&str; 26] = [
     "damage aftermath",
     "damage section response",
@@ -95,7 +95,7 @@ impl hooks::Feature for NetFeature {
             "agent-net",
             "Agent API: net.replication's event counts by type",
         )
-        .doc("docs/runtime/agent-api.md")
+        .doc("docs/extensions/agent/agent-api.md")
     }
 
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {

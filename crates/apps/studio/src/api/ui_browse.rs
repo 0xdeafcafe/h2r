@@ -3,7 +3,7 @@
 //! editor (so `view.snapshot` of the window shows it); `sheet` writes the
 //! same previews to one labelled contact-sheet PNG, CPU drawn, so an agent
 //! sees what the grid shows. `ui.screens` lists the folders
-//! ([`folders`]). docs/editor/agent-api.md "UI Screens".
+//! ([`folders`]). docs/apps/studio/agent-api/agent-api.md "UI Screens".
 
 use std::path::PathBuf;
 

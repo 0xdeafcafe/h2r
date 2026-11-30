@@ -19,4 +19,4 @@ Structured logging for the game, the CLI and the tools: `tracing` events with a 
 
 ## Docs
 
-- [logging.md](../../../docs/runtime/logging.md)
+- [logging.md](../../../docs/runtime/logging/logging.md)

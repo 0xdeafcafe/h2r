@@ -3,7 +3,7 @@
 //! the guest's walk step by step (`0x1de630`, `0x1de6d0`) to rebuild the
 //! volatile registers and every frame byte the lifted body leaves. It is
 //! compared at the lifted return first and answers only after a clean run
-//! (docs/engine/collision-queries.md, "Crossing exits").
+//! (docs/rewrites/sim-collision/collision-queries.md, "Crossing exits").
 use super::{Plan, Read, finish, xmm0};
 use crate::bsp::segment::{LEAF_LIST, Step, context as ctx};
 use crate::bsp::{LEAF, NONE};

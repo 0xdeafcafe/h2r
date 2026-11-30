@@ -22,4 +22,4 @@ Domain `runtime`; it depends on `analyze`, `ir`, `lift`, `runtime` and
 
 ## Docs
 
-- [docs/engine/shadow-exec.md](../../../docs/engine/shadow-exec.md)
+- [docs/runtime/lifted/shadow-exec.md](../../../docs/runtime/lifted/shadow-exec.md)

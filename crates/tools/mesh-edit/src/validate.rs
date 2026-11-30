@@ -1,4 +1,4 @@
-//! `Mesh::validate`: the invariants of docs/editor/modeling.md, checked
+//! `Mesh::validate`: the invariants of docs/tools/mesh-edit/modeling.md, checked
 //! without trusting any link (it never panics, whatever the arenas hold).
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};

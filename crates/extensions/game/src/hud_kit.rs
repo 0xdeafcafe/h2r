@@ -1,4 +1,4 @@
-//! The HUD kit's runtime (docs/game/hud-kit.md, "The runtime"): HUDs of
+//! The HUD kit's runtime (docs/tools/hud-kit/hud-kit.md, "The runtime"): HUDs of
 //! ours drawn by Halo 2's own HUD code.
 //!
 //! A feature registers a [`Describe`] once ([`register`]) and publishes
@@ -54,7 +54,7 @@
 //!    the root points at ([`recopy`]).
 //!
 //! Gate, inputs, string, crop and scale are answers at the Rust walk's
-//! override seam (`render_bridge::native_hud::seam`, docs/graphics/native-hud-overlay.md,
+//! override seam (`render_bridge::native_hud::seam`, docs/rewrites/native-render/ui/native-hud-overlay.md,
 //! "The override seam"); they read one shared table, on the render thread.
 
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
@@ -181,7 +181,7 @@ pub const POINT_AT: u32 = 0x24;
 
 /// The notification insert (E `0x0024cbee`): EAX the local user, the
 /// UTF-16 text's address its one stack argument (`ret 4`); it copies 62
-/// units into a slot of the user's list (docs/game/hud-kit.md,
+/// units into a slot of the user's list (docs/tools/hud-kit/hud-kit.md,
 /// "Messages").
 pub const NOTIFY: u32 = 0x0024_cbee;
 /// Local users the game keeps HUD state for.
@@ -425,7 +425,7 @@ impl Handle {
         }
     }
     /// Whether local user `user`'s retail widgets are drawn: `false` while
-    /// the user is in monitor mode (docs/game/forge-firefight-ui.md, "The
+    /// the user is in monitor mode (docs/extensions/forge/forge-firefight-ui.md, "The
     /// monitor HUD"), when the gate hides every retail widget of that
     /// user's HUD, the player's and the weapon's, but the motion tracker
     /// (`model::MONITOR_KEEPS`, [`retail_gate`]). The kit's own widgets
@@ -1002,7 +1002,7 @@ pub fn restore(mem: &mut dyn GuestMemory, region: (u32, u32)) -> Result<usize, M
 /// Copies the retail widget records again into the copies the root
 /// points at, for every installed root whose retail block overlaps
 /// `[start, end)`: a live edit wrote those records
-/// (docs/editor/realtime-edits.md, "Realtime coverage"), and the game
+/// (docs/apps/studio/realtime-edits.md, "Realtime coverage"), and the game
 /// draws the copy. A root that no longer points into `region` (a reloaded
 /// tag) draws its own block and is left alone. How many blocks were
 /// copied.
@@ -1755,7 +1755,7 @@ struct HudKit;
 impl hooks::Feature for HudKit {
     fn manifest(&self) -> hooks::Manifest {
         hooks::Manifest::new(FEATURE, "HUD elements of ours drawn by the game's HUD")
-            .doc("docs/game/hud-kit.md")
+            .doc("docs/tools/hud-kit/hud-kit.md")
             // Draw hooks and HUD state only: nothing the simulation reads.
             .presentation_only()
     }
@@ -1829,7 +1829,7 @@ impl hooks::Feature for HudKit {
         // plus a screen index), which the kit's compiler leaves 0 (the
         // state's pad byte) and which lives in the converted nhdt's own
         // blocks, not ours. Rank 0 is `h1_hud_text`'s, so its answers come
-        // first (docs/graphics/native-hud-overlay.md, "The override seam").
+        // first (docs/rewrites/native-render/ui/native-hud-overlay.md, "The override seam").
         #[cfg(feature = "desktop-runtime")]
         render_bridge::native_hud::seam::register(1, "hud-kit", Arc::new(KitSeam));
         b.raw()

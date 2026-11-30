@@ -114,5 +114,5 @@ no build, and that two builds of entry ops are byte-equal.
 
 ## Docs
 
-- [Forge design](../../../docs/game/forge-design.md)
-- [Map packages](../../../docs/game/maps.md)
+- [Forge design](../../../docs/extensions/forge/forge-design.md)
+- [Map packages](../../../docs/formats/content/maps.md)

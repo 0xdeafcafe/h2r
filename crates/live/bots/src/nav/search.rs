@@ -70,7 +70,7 @@ impl Search {
             return false;
         }
         // From in the map, a corridor never ends or passes out of it
-        // (docs/game/bots.md section 3.2, "In the map"). From out of it
+        // (docs/live/bots/bots.md section 3.2, "In the map"). From out of it
         // (after a bounce) anything goes, so the bot plans back in.
         let confined = mesh.in_map(start);
         if confined && !mesh.in_map(goal) {

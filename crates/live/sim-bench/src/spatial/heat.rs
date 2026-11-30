@@ -1,5 +1,5 @@
 //! Kills and deaths, binned on the nav mesh's polygons
-//! (docs/editor/playtest.md, "What is measured"): two heat layers, and the
+//! (docs/apps/studio/playtest.md, "What is measured"): two heat layers, and the
 //! same split by team and by weapon.
 
 use std::collections::BTreeMap;

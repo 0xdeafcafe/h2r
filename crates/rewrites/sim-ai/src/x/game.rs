@@ -52,7 +52,7 @@ pub fn f1469f0(cx: &mut AiCx, scale: f32) -> i32 {
 }
 
 /// `6b380`: whether this machine sends unit controls over the network. False under `TickInput`
-/// (docs/engine/ai-port-plan.md, "Interfaces"; **S**).
+/// (docs/rewrites/sim-ai/ai-port-plan.md, "Interfaces"; **S**).
 pub fn net_unit_control_wanted(_cx: &mut AiCx) -> bool {
     false
 }

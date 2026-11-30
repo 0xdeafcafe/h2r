@@ -112,15 +112,15 @@ pub struct Policy {
     pub relay_rate: (f64, u32),
     /// How often the presence and game managers look.
     pub sweep_every: Duration,
-    /// Admin gamertags from --admin/H2_LIVE_ADMINS (docs/live/live-admin.md).
+    /// Admin gamertags from --admin/H2_LIVE_ADMINS (docs/live/live-server/admin/live-admin.md).
     pub admins: Vec<Gamertag>,
     /// The public base URL, when served through a tunnel or proxy
-    /// (docs/live/live-hosting.md); set while running, shown in discovery.
+    /// (docs/live/live-server/live-hosting.md); set while running, shown in discovery.
     pub public: crate::public::PublicUrl,
-    /// Custom content: caps, quota and upload rate (docs/live/live-admin.md).
+    /// Custom content: caps, quota and upload rate (docs/live/live-server/admin/live-admin.md).
     pub content: crate::content::ContentLimits,
     /// Cloud saves: item cap, quota and item count per account
-    /// (docs/live/live-cloud-saves.md).
+    /// (docs/live/cloud-saves/live-cloud-saves.md).
     pub storage: crate::cloud_saves::StorageLimits,
     /// Account recovery requests per client IP: requests per second, burst.
     pub recover_rate: (f64, u32),
@@ -197,46 +197,46 @@ pub struct Live {
     pub(crate) recovery: Arc<crate::recovery::Recovery>,
     /// The account keys as sign-ins: their devices and when last used.
     pub(crate) signins: Arc<crate::signins::Registry>,
-    /// Custom maps and their content (docs/game/maps.md §5).
+    /// Custom maps and their content (docs/formats/content/maps.md §5).
     pub(crate) catalog: Arc<crate::content::Catalog>,
     /// Server-wide stats for the stats home (`GET /v1/stats/summary`).
     pub(crate) stats: Arc<crate::stats::Stats>,
     pub(crate) usage: Arc<crate::usage::Usage>,
     pub(crate) uploads: RateLimiter,
     pub(crate) content_writes: tokio::sync::Mutex<()>,
-    /// Player reports and their reviews (docs/live/live-admin.md).
+    /// Player reports and their reviews (docs/live/live-server/admin/live-admin.md).
     pub(crate) reports: Arc<crate::reports::Reports>,
     /// Reports per reporting account ([`crate::reports::RATE`]).
     pub(crate) report_rate: RateLimiter,
     /// Holds a report's duplicate check and its append together.
     pub(crate) report_writes: tokio::sync::Mutex<()>,
-    /// Account bans (docs/live/live-admin.md "Bans").
+    /// Account bans (docs/live/live-server/admin/live-admin.md "Bans").
     pub(crate) bans: Arc<crate::bans::Bans>,
     /// Holds a ban's checks and its append together.
     pub(crate) ban_writes: tokio::sync::Mutex<()>,
-    /// Mute lists (docs/live/live-voice.md §3.6).
+    /// Mute lists (docs/platform/voice/live-voice.md §3.6).
     pub(crate) mutes: Arc<crate::mutes::Mutes>,
     /// Holds a mute's checks and its append together.
     pub(crate) mute_writes: tokio::sync::Mutex<()>,
-    /// Saved game-type scripts (docs/game/rules-engine.md, "Workbench").
+    /// Saved game-type scripts (docs/formats/rules/rules-engine.md, "Workbench").
     pub(crate) rules: Arc<crate::rule_scripts::Rules>,
     /// Holds a script's checks and its append together.
     pub(crate) rules_writes: tokio::sync::Mutex<()>,
     /// Workbench checks and runs per client address
     /// ([`crate::rule_scripts::RATE`]).
     pub(crate) rules_rate: RateLimiter,
-    /// Published game variants (docs/live/live-api.md, "Game variants").
+    /// Published game variants (docs/live/live-server/api/live-api.md, "Game variants").
     pub(crate) variants: Arc<crate::game_variants::Variants>,
     /// Holds a variant's checks and its append together.
     pub(crate) variant_writes: tokio::sync::Mutex<()>,
-    /// Published packages (docs/live/live-api.md, "Packages").
+    /// Published packages (docs/live/live-server/api/live-api.md, "Packages").
     pub(crate) packages: Arc<crate::packages::Packages>,
     /// The retail list read from the blob store ([`Live::load_retail`]).
     pub(crate) retail_list: std::sync::RwLock<Option<crate::content::Retail>>,
     /// Editor requests (`POST /v1/rules/ide`) per client address, at the
     /// same rate in a bucket of their own.
     pub(crate) rules_ide_rate: RateLimiter,
-    /// Each account's own cloud saves (docs/live/live-cloud-saves.md).
+    /// Each account's own cloud saves (docs/live/cloud-saves/live-cloud-saves.md).
     pub(crate) cloud: crate::cloud_saves::CloudSaves,
     /// Unix seconds the native service started.
     #[cfg(feature = "native")]
@@ -763,7 +763,7 @@ impl Live {
 
     /// Makes an account an admin until the process stops: the embedded
     /// server's playing account, on the owner's own machine
-    /// (docs/live/live-admin.md).
+    /// (docs/live/live-server/admin/live-admin.md).
     pub fn grant_admin_runtime(&self, xuid: Xuid, tag: &str) {
         self.admins.grant_runtime(xuid, tag);
     }
@@ -1361,7 +1361,7 @@ impl Live {
     }
 
     /// A bot account by its gamertag, shown as an account with `bot: true`
-    /// (docs/game/bots.md §9.5): its games, no keys, never online. A
+    /// (docs/live/bots/bots.md §9.5): its games, no keys, never online. A
     /// human's account of the same name (a made-up bot does not hold its
     /// name) comes first, in [`Live::account`].
     fn bot_account(
@@ -1423,7 +1423,7 @@ impl Live {
     /// may see them ([`crate::sessions::presence_for`]). Build and
     /// capabilities show to every reader: they name the console's software,
     /// not where its player is, and a host reads its guests' before a game
-    /// whether or not they are friends (docs/game/game-options.md section 3).
+    /// whether or not they are friends (docs/extensions/game/game-options.md section 3).
     pub fn presence(&self, viewer: crate::sessions::Viewer) -> Page<Presence> {
         let position = self.position();
         let s = self.model.read();

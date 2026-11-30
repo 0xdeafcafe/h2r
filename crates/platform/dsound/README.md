@@ -34,5 +34,5 @@ and `tests/xwma.rs` have `#[ignore]`d tests that need `H2_XBE` (your
 
 ## Docs
 
-- [docs/audio/dsound.md](../../../docs/audio/dsound.md)
-- [docs/audio/audio.md](../../../docs/audio/audio.md)
+- [docs/platform/dsound/dsound.md](../../../docs/platform/dsound/dsound.md)
+- [docs/platform/audio/audio.md](../../../docs/platform/audio/audio.md)

@@ -1,5 +1,5 @@
 //! The map variant store over a temporary directory and invented documents
-//! (docs/game/forge-map-variants.md, "The map variant file").
+//! (docs/extensions/forge/forge-map-variants.md, "The map variant file").
 use std::{
     fs,
     path::PathBuf,

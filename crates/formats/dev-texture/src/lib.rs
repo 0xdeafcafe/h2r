@@ -4,7 +4,7 @@
 //! ([`font`]) and the layout of the plate that says what a face is and how
 //! big it is ([`label::layout`]). Nothing here reads an image or a font
 //! file: the rasters are a pure function of [`VERSION`]. The design is in
-//! `docs/game/forge-blockout.md`, "The dev textures".
+//! `docs/extensions/forge/forge-blockout.md`, "The dev textures".
 #![forbid(unsafe_code)]
 
 pub mod family;

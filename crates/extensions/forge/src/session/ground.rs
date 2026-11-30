@@ -1,5 +1,5 @@
-//! AI ground in a session (docs/game/forge-map-variants.md, "AI ground";
-//! docs/game/game-types-without-carriers.md, "Maps for scripted games").
+//! AI ground in a session (docs/extensions/forge/forge-map-variants.md, "AI ground";
+//! docs/formats/rules/game-types-without-carriers.md, "Maps for scripted games").
 //!
 //! Ground labels are netgame flags the document adds and labels
 //! ([`Session::place_marker`]); they place nothing in the world. The ground
@@ -14,7 +14,7 @@
 //! recipe and the wave set (`waves.rs`) are what a save adds. A save writes
 //! the document with the recipe; a load takes it back out.
 //!
-//! **Enemy classes** (docs/game/forge-firefight.md, "Enemy classes"). The
+//! **Enemy classes** (docs/extensions/forge/forge-firefight.md, "Enemy classes"). The
 //! recipe names the classes past the Elite and the donor each is copied
 //! from. [`Session::set_ground_classes`] takes the names alone; the next
 //! build asks the builder for each donor ([`GroundBuilder::classes`], the
@@ -100,7 +100,7 @@ pub struct GroundReport {
     pub costs: Vec<GroundClassCost>,
     /// The sectors the built map's AI walks, each its polygon in ring
     /// order, in world space: the AI tool draws them
-    /// (docs/game/forge-firefight-ui.md, "The AI tool"). Empty from a
+    /// (docs/extensions/forge/forge-firefight-ui.md, "The AI tool"). Empty from a
     /// builder that does not give them.
     pub sectors: Vec<Vec<[f32; 3]>>,
 }

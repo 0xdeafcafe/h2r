@@ -1,5 +1,5 @@
 //! Sapien's tool options for placing and nudging
-//! (docs/editor/scenario-editor.md, "Tool options"): where a new entry
+//! (docs/tools/scenario-edit/scenario-editor.md, "Tool options"): where a new entry
 //! goes and how it sits, and what the nudge keys do to the selection.
 //!
 //! [`ToolOptions`] holds the switches; the functions here are pure over

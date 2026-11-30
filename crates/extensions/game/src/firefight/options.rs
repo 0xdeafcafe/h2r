@@ -1,4 +1,4 @@
-//! Firefight in Game Setup (docs/game/firefight.md, "What the player
+//! Firefight in Game Setup (docs/formats/firefight/firefight.md, "What the player
 //! gets"): the settings, the options page, and the row on a custom game's
 //! Game Setup that opens it.
 //!
@@ -56,7 +56,7 @@ pub const SCREEN: &str = "firefight";
 pub const ROW_FEATURE: &str = "firefight-row";
 /// The page's string ids.
 pub const IDS: Family = ids::family("firefight");
-/// The Wave set row's carousel (docs/game/ui-screens.md, "Cards and the
+/// The Wave set row's carousel (docs/extensions/game/ui-screens.md, "Cards and the
 /// card row"): its screen, its feature (`features.firefight-wavesets`)
 /// and its string ids.
 pub const WAVE_SETS_SCREEN: &str = "firefight.wavesets";
@@ -611,7 +611,7 @@ impl hooks::Feature for SetupRow {
             ROW_FEATURE,
             "The Firefight row on a custom game's Game Setup",
         )
-        .doc("docs/game/firefight.md")
+        .doc("docs/formats/firefight/firefight.md")
     }
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
         use guest_layout::points::{

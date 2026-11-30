@@ -1,4 +1,4 @@
-//! A collision agent's destruction, inline (docs/engine/havok-integrate.md, "Island bookkeeping"):
+//! A collision agent's destruction, inline (docs/rewrites/sim-havok/havok-integrate.md, "Island bookkeeping"):
 //! what `0x30ed40` does when two islands hold a record for the same pair. The record in the second
 //! list is dropped by `agent->vt[+0x14]()` and then `manager->vt[+0x10]()`, with `manager` the word
 //! at `agent + 8` read first. Nothing here is a callout of its own: the guest calls the destroy makes
@@ -7,7 +7,7 @@
 //! as [`Item`]s in retail's order, after the destroy's own memory effects are made.
 //!
 //! The agent's `vt[+0x14]` is one of fourteen functions across the thirty-nine agent tables
-//! (`0x412988` to `0x412fd0`, `0x412290`, `0x41357c`; docs/engine/havok-step.md, "Collision agents"):
+//! (`0x412988` to `0x412fd0`, `0x412290`, `0x41357c`; docs/rewrites/sim-havok/havok-step.md, "Collision agents"):
 //!
 //! | Function | Tables | What it destroys |
 //! |---|---|---|

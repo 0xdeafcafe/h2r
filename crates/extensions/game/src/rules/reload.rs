@@ -1,4 +1,4 @@
-//! `rules.reload`: a new blob into the running game (docs/game/rules-engine.md,
+//! `rules.reload`: a new blob into the running game (docs/formats/rules/rules-engine.md,
 //! "Reloading a running script").
 //!
 //! The decision is pure ([`decide`]): a game that takes no script edits is

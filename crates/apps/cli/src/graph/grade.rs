@@ -1,6 +1,6 @@
 //! `h2 graph grade`: ranks the library functions (XDK, CRT, D3D and kernel
 //! code: `functions.lib`) by how much the game leans on them, so the user can
-//! pick which to port (docs/tools/graph.md, "Grading library code").
+//! pick which to port (docs/apps/cli/graph.md, "Grading library code").
 //!
 //! | Grade | Meaning |
 //! |---|---|
@@ -14,9 +14,12 @@ use std::fmt::Write as _;
 
 use serde_json::{Value, json};
 
+use boot::coverage_ledger::Ledger;
+
 use super::analysis::{guess_name, roots, stored_clusters};
 use super::model::{Model, Side};
 use super::query::{Adj, Report, TICK};
+use super::ran;
 
 /// A cluster whose guessed name holds one of these words is a render cluster.
 const RENDER_WORDS: &[&str] = &["render", "draw", "hud", "gfx", "d3d", "shader", "particle", "light", "lens", "screen", "texture", "bitmap", "effect", "camera", "ui"];
@@ -101,7 +104,13 @@ pub fn rows(m: &Model) -> Vec<Row> {
 }
 
 pub fn grade(m: &Model, limit: usize) -> Report {
+    grade_with(m, limit, None)
+}
+
+/// [`grade`] with a `ran` column from the coverage ledger, when there is one.
+pub fn grade_with(m: &Model, limit: usize, ledger: Option<&Ledger>) -> Report {
     let all = rows(m);
+    let ran = |addr: u32| ledger.map(|l| ran::of(l, [addr]));
     let mut count: BTreeMap<char, (usize, u64)> = ['A', 'B', 'C', 'D'].into_iter().map(|g| (g, (0, 0))).collect();
     for r in &all {
         let e = count.get_mut(&r.grade).expect("grade");
@@ -115,11 +124,22 @@ pub fn grade(m: &Model, limit: usize) -> Report {
     if stored_clusters(m).is_empty() {
         text.push_str("  (no clusters stored: render reach is empty; run h2 graph clusters)\n");
     }
-    let _ = writeln!(text, "{:>2} {:>6} {:>7} {:<12} {:>5} {:>4} {:>6}  function", "g", "calls", "callers", "reach", "kcore", "host", "bytes");
+    let _ = writeln!(
+        text,
+        "{:>2} {:>6} {:>7} {:<12} {:>5} {:>4} {:>6} {}function",
+        "g",
+        "calls",
+        "callers",
+        "reach",
+        "kcore",
+        "host",
+        "bytes",
+        if ledger.is_some() { "     ran  " } else { " " }
+    );
     for r in all.iter().take(limit) {
         let _ = writeln!(
             text,
-            "{:>2} {:>6} {:>7} {:<12} {:>5} {:>4} {:>6}  {}",
+            "{:>2} {:>6} {:>7} {:<12} {:>5} {:>4} {:>6} {}{}",
             r.grade,
             r.calls,
             r.callers,
@@ -127,14 +147,19 @@ pub fn grade(m: &Model, limit: usize) -> Report {
             r.kcore,
             if r.host { "yes" } else { "no" },
             r.bytes,
+            ran(r.addr).map_or(" ".to_string(), |x| format!("{:>8}  ", x.text())),
             m.fn_label(r.addr)
         );
     }
     let js: Vec<Value> = all
         .iter()
         .map(|r| {
-            json!({"addr": r.addr, "name": m.funcs[&r.addr].name, "grade": r.grade.to_string(), "calls": r.calls, "callers": r.callers,
-                   "reach": r.reach, "kcore": r.kcore, "host_replacement": r.host, "bytes": r.bytes})
+            let mut v = json!({"addr": r.addr, "name": m.funcs[&r.addr].name, "grade": r.grade.to_string(), "calls": r.calls, "callers": r.callers,
+                   "reach": r.reach, "kcore": r.kcore, "host_replacement": r.host, "bytes": r.bytes});
+            if let Some(x) = ran(r.addr) {
+                v["ran"] = x.json();
+            }
+            v
         })
         .collect();
     let counts: BTreeMap<String, Value> = count.iter().map(|(g, (n, b))| (g.to_string(), json!({"functions": n, "bytes": b}))).collect();

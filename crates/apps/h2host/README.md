@@ -23,7 +23,7 @@ The Rust half of the tvOS and iOS apps: a static library that the UIKit hosts ca
 
 ## Docs
 
-- [tvos.md](../../../docs/runtime/tvos.md)
-- [ios.md](../../../docs/runtime/ios.md)
-- [app.md](../../../docs/runtime/app.md)
+- [tvos.md](../../../docs/apps/h2host/tvos.md)
+- [ios.md](../../../docs/apps/h2host/ios.md)
+- [app.md](../../../docs/apps/app/app.md)
 - [live.md](../../../docs/live/live.md)

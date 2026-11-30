@@ -1,5 +1,5 @@
 //! The handles on the selected netgame flag's area
-//! (docs/game/gametype-markers.md, "Studio"): a radius has one on its rim;
+//! (docs/formats/game-markers/gametype-markers.md, "Studio"): a radius has one on its rim;
 //! a box has one on each corner and one on the middle of each side, on
 //! the marker's own axes; a sphere has one on its equator and one on its
 //! pole; a path has one a point (drag to move, Delete to remove) and one

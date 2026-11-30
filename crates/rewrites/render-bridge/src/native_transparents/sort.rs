@@ -1,5 +1,5 @@
 //! The sorted list's pass, told by the caller's return address
-//! (native-only plan, `nor-7a`; docs/graphics/native-transparents.md, "The
+//! (native-only plan, `nor-7a`; docs/rewrites/native-render/world/native-transparents.md, "The
 //! sort in Rust").
 //!
 //! | Guest | Cut |

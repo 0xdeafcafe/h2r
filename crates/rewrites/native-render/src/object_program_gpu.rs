@@ -4,7 +4,7 @@
 //! needs ([`crate::object_streams`]), each program uploaded once, and per
 //! view changed vertex and pixel constants staged in the submission upload ring,
 //! then ordered packets appended to the D3D render pass already open on the
-//! game's targets (docs/graphics/native-objects.md, "Object programs").
+//! game's targets (docs/rewrites/native-render/objects/native-objects.md, "Object programs").
 
 use std::collections::HashMap;
 use std::ops::Range;
@@ -342,10 +342,10 @@ impl SubpartRanges {
 }
 
 /// The world layers besides 3 whose passes an object item draws natively
-/// from the scene (docs/graphics/framescene.md, slice 4): 1, 5, 7, 8, 20,
+/// from the scene (docs/rewrites/frame-scene/frame-scene.md, slice 4): 1, 5, 7, 8, 20,
 /// the overlay layer 2 (`layer_pass::OVERLAY_LAYER`, the scene's and the
 /// first person's) and 17 (`layer_pass::BLOOM_LAYER`), and from the sorted list's handlers the camouflage's 18 and 19
-/// and the hologram's 21 (docs/graphics/native-water-fog.md), and the geometry
+/// and the hologram's 21 (docs/rewrites/native-render/world/native-water-fog.md), and the geometry
 /// answer's 15 (docs/graphics/retire-d3d-r2.md, "R2's answer"). In layer 5 an item whose model has
 /// a PRT block draws its pass's PRT variant ([`LitLayerPass::prt`]) with
 /// the stream and constants the geometry draw adds
@@ -980,7 +980,7 @@ pub struct Created {
 /// and samplers across models and implementations, and their passes bind
 /// the same bitmaps; the loader uploads every object definition in the tag
 /// index, so one of each per program came to thousands of modules,
-/// layouts, samplers and textures (docs/graphics/native-objects.md,
+/// layouts, samplers and textures (docs/rewrites/native-render/objects/native-objects.md,
 /// "Shared program resources").
 #[derive(Default)]
 struct Shared {
@@ -1373,7 +1373,7 @@ impl LitObjects {
     }
 
     /// Whether the draws that follow take the live sun's shadow
-    /// (docs/graphics/dynamic-lighting.md, slice 5): true in a game view
+    /// (docs/rewrites/native-render/lighting/dynamic-lighting.md, slice 5): true in a game view
     /// whose world drew the sun's cascades and block
     /// ([`crate::gpu::GpuWorld::sun_frame`]), false anywhere the block
     /// holds other rows (the ocean's mirror) or the Lighting row is not
@@ -1584,7 +1584,7 @@ impl LitObjects {
 
     /// Each model's shader tag datums, over its layer-3 parts and its
     /// other layers' parts, ascending and each once, by model: what a live
-    /// shader edit reloads (docs/editor/realtime-edits.md, "The native
+    /// shader edit reloads (docs/apps/studio/realtime-edits.md, "The native
     /// refresh").
     pub fn model_shaders(&self) -> Vec<(u32, Vec<u32>)> {
         let mut out: Vec<(u32, Vec<u32>)> = self
@@ -1608,7 +1608,7 @@ impl LitObjects {
 
     /// Drop model `index`: its parts keep their D3D draws. A live edit
     /// whose model no longer uploads takes it out rather than draw the
-    /// old geometry (docs/editor/realtime-edits.md, "The native refresh").
+    /// old geometry (docs/apps/studio/realtime-edits.md, "The native refresh").
     pub fn remove_model(&mut self, index: u32) -> bool {
         self.models.remove(&index).is_some()
     }
@@ -1663,7 +1663,7 @@ impl LitObjects {
     /// place with `decoded` (by stage), biased for its signed channels as
     /// at upload. Every texture is checked before the first write; a size,
     /// level count or format change refuses them all
-    /// (docs/editor/realtime-edits.md, "The native refresh"). Returns how
+    /// (docs/apps/studio/realtime-edits.md, "The native refresh"). Returns how
     /// many textures were written.
     pub fn rewrite_image(
         &self,
@@ -2619,7 +2619,7 @@ impl<'a> PartInputs<'a> {
 /// block making the copy before its draws ([`LitObjects::structure_copy`]);
 /// one
 /// whose programs lack the bit makes no call, and skipping its draw skips
-/// nothing else (docs/graphics/native-objects.md, "Fade, the shader flag
+/// nothing else (docs/rewrites/native-render/objects/native-objects.md, "Fade, the shader flag
 /// and the item's argument").
 pub fn makes_target_copy<'a>(flags: PartFlags, passes: impl IntoIterator<Item = Option<&'a ObjectPass>>) -> bool {
     flags.contains(PartFlags::SHADER_FLAG | PartFlags::TARGET_UNCOPIED)

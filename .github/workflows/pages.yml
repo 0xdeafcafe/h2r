@@ -4,7 +4,7 @@ name: Pages
 # from crates/apps/studio-web) builds and passes its tests on every push to
 # master and pull request that touches it. It deploys nothing: the page is
 # served at live.forbes.red/halo2/ by the Live deploy
-# (docs/runtime/web-play.md, docs/editor/web-editor.md).
+# (docs/apps/h2-web/web-play.md, docs/apps/studio-web/web-editor.md).
 
 on:
   push:
@@ -22,7 +22,7 @@ on:
       - crates/platform/frame-types/**
       - crates/recompiler/simd/**
       - crates/recompiler/x87/**
-      # The boot load (h2-web feature `boot`, docs/runtime/web-play.md):
+      # The boot load (h2-web feature `boot`, docs/apps/h2-web/web-play.md):
       # the asset loads, the fonts, and what they pull in.
       - crates/platform/assets/**
       - crates/platform/gfx/**
@@ -31,18 +31,18 @@ on:
       - crates/formats/font/**
       - crates/runtime/mem-watch/**
       # The web editor's field registry and what it pulls in
-      # (docs/editor/web-editor.md).
+      # (docs/apps/studio-web/web-editor.md).
       - crates/formats/tags/**
       - crates/formats/content/**
       - crates/formats/host-dirs/**
-      # Studio in the browser at /editor/ (docs/editor/web-editor.md).
+      # Studio in the browser at /editor/ (docs/apps/studio-web/web-editor.md).
       - crates/apps/studio/**
       - crates/apps/studio-web/**
       - scripts/studio-web.sh
-      # The main menu's scene at Play (docs/runtime/web-scene.md).
+      # The main menu's scene at Play (docs/apps/play-web/web-scene.md).
       - crates/apps/play-web/**
       - scripts/play-web.sh
-      # The lifted game (docs/runtime/web-runtime.md): the runtime, the
+      # The lifted game (docs/runtime/web-runtime/web-runtime.md): the runtime, the
       # backend and its contract, and the lifter.
       - crates/runtime/web-runtime/**
       - crates/recompiler/wasmgen/**
@@ -92,7 +92,7 @@ jobs:
       - uses: ./.github/actions/web-tools
         continue-on-error: true
       - uses: oven-sh/setup-bun@735343b667d3e6f658f44d0eca948eb6282f2b76 # v2.0.2
-      # One workspace for the Live app and the page (web/, docs/runtime/web-play.md):
+      # One workspace for the Live app and the page (web/, docs/apps/h2-web/web-play.md):
       # the tests and the type check cover both. The Live app's own failures
       # (a few tests, a few type errors) are not this check's: it runs the
       # page's suite and project, and builds both.
@@ -105,7 +105,7 @@ jobs:
       - name: Build the Rust module
         working-directory: web
         run: bun run wasm
-      # The main menu's scene (docs/runtime/web-scene.md, "Building it"):
+      # The main menu's scene (docs/apps/play-web/web-scene.md, "Building it"):
       # the play-web module and its wasm-bindgen glue into
       # web/halo2/public/scene/, which the scene worker loads after the boot
       # load. Not yet seen passing, so continue-on-error like Studio's; when
@@ -113,7 +113,7 @@ jobs:
       - name: Build the main menu scene for the browser
         continue-on-error: true
         run: scripts/play-web.sh
-      # The lifted game (docs/runtime/web-runtime.md, "Building it"): the
+      # The lifted game (docs/runtime/web-runtime/web-runtime.md, "Building it"): the
       # web runtime (feature `draw`) with its wasm-bindgen glue and the
       # lifter into web/halo2/public/game/, which the game worker loads at
       # Play. Not yet seen passing, so continue-on-error; when it fails, the
@@ -123,7 +123,7 @@ jobs:
         run: |
           command -v wasm-bindgen >/dev/null || cargo install wasm-bindgen-cli --version 0.2.130 --locked
           scripts/game-web.sh
-      # Studio in the browser (docs/editor/web-editor.md, "Building it"):
+      # Studio in the browser (docs/apps/studio-web/web-editor.md, "Building it"):
       # the studio-web module, its wasm-bindgen glue and the Dear ImGui
       # provider into web/halo2/public/studio/, which /editor/ loads. Not yet
       # seen passing, so continue-on-error: it reports but doesn't hold the

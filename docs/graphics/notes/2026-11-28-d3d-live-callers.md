@@ -1,6 +1,6 @@
 # D3D gap callers that still run
 
-Supports [d3d-entries.md](../d3d-entries.md) and
+Supports [d3d-entries.md](../../rewrites/render-bridge/guest-entries.md) and
 `crates/rewrites/render-bridge/src/guest_entries.rs`.
 
 ## 2026-11-28: static sweep at 5c0c88684

@@ -1,5 +1,5 @@
 //! The asset catalogue (`<store>/assets.idx`): every asset of the store
-//! by its asset hash (docs/engine/asset-store.md, "The catalogue").
+//! by its asset hash (docs/tools/workspace/asset-store.md, "The catalogue").
 //!
 //! ```text
 //! h2 asset catalogue 1

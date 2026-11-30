@@ -1,4 +1,4 @@
-//! The frame step's tick-visible writes (docs/graphics/framescene.md, 5.2).
+//! The frame step's tick-visible writes (docs/rewrites/frame-scene/frame-scene.md, 5.2).
 //!
 //! A cut producer's guest body never runs ([`crate::cut`]), so whatever the
 //! tick reads from what that body wrote is made here, in the order the
@@ -151,8 +151,8 @@ pub fn before(mem: &mut dyn GuestMemory, name: &str) -> Result<(), MemFault> {
 }
 
 /// The layer draw `0x00044550` returning for the opaque block's layers
-/// and the light passes' and shadow layers' (docs/graphics/framescene.md,
-/// slice 4; docs/graphics/layer-draw.md).
+/// and the light passes' and shadow layers' (docs/rewrites/frame-scene/frame-scene.md,
+/// slice 4; docs/rewrites/engine/layer-draw.md).
 ///
 /// The native stages clear the layer's bit on every item they draw before
 /// the call (`native_layers`, `native_world`, `native_objects`,

@@ -1,5 +1,5 @@
-//! The Modeling tool's targets and save (docs/editor/modeling.md and
-//! docs/editor/modeling-targets.md), with no UI.
+//! The Modeling tool's targets and save (docs/tools/mesh-edit/modeling.md and
+//! docs/tools/mesh-edit/modeling-targets.md), with no UI.
 //!
 //! - A [`Target`] names what a mesh comes from: a structure BSP's cluster
 //!   or instanced geometry definition, or a render model's section.

@@ -1,7 +1,7 @@
 //! Our weapon ids: the weapons the extension block names for the
 //! starting and secondary weapon (`+0x11a`, `+0x11c`) that the record's
 //! byte cannot, because the multiplayer globals' list has no slot for them
-//! (docs/game/game-options.md, "Any weapon as the starting or secondary
+//! (docs/extensions/game/game-options.md, "Any weapon as the starting or secondary
 //! weapon").
 //!
 //! An id names a tag by path, never a datum, which differs per map. The

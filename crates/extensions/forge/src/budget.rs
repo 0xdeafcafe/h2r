@@ -1,4 +1,4 @@
-//! What is left to add, by kind of thing (docs/game/forge-map-variants-ui.md,
+//! What is left to add, by kind of thing (docs/extensions/forge/forge-map-variants-ui.md,
 //! "The budget"). One number has one source: `Session::budget_for` (`session/budget.rs`) gives
 //! what is left of a block, the limit and which limit binds, and the HUD's
 //! pill, the readout's guide line and a refused add's sentence all read it.

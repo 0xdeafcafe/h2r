@@ -1,4 +1,4 @@
-//! Dedicated host routes (docs/live/dedicated-host-build.md, contract 5).
+//! Dedicated host routes (docs/live/live-server/dedicated-host/dedicated-host-build.md, contract 5).
 //!
 //! `Live` methods from dh-provider (`&self`, `bearer: Option<&str>`, `lease_id: &str`):
 //! - `async host_register(bearer, lease_id, endpoint: HostEndpoint) -> Result<HostLease, ApiError>`

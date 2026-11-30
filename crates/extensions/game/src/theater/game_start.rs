@@ -1,5 +1,5 @@
 //! The game start a recording writes into the film
-//! (docs/game/theater-design.md, "The start state"; `film::start`).
+//! (docs/live/theater-state/theater-design.md, "The start state"; `film::start`).
 //!
 //! The start has two moments. **Activation**: when `GAME_ACTIVATE` returns
 //! success for a game that is not the main menu, the engine's options block

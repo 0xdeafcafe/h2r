@@ -1,6 +1,6 @@
 //! The view's portal flood (`0x00173130`, its walk `0x00172840`, the
 //! portal projection `0x00173520` and the window merge `0x00172c70`;
-//! docs/graphics/native-visibility.md, "The flood"), and the potentially
+//! docs/rewrites/native-render/world/native-visibility.md, "The flood"), and the potentially
 //! visible set of mode 2 (`0x001733e0`, `0x0016de20`).
 //!
 //! The flood is breadth first from the camera's cluster. A node is a
@@ -16,7 +16,7 @@
 //!
 //! Every pool and list has the guest's size, and a full one drops what
 //! does not fit where the guest does; none fails the flood
-//! (docs/graphics/native-visibility.md, "Limits").
+//! (docs/rewrites/native-render/world/native-visibility.md, "Limits").
 //!
 //! The arithmetic is Rust's own: screen units are the projection's
 //! normalised device coordinates, the near clip is the camera's near plane,

@@ -1,11 +1,11 @@
 //! The areas and shown flags a document gives the map it builds, as the
 //! areas record Studio saves in a map's tail
-//! (`game_markers::record`, docs/game/gametype-markers.md, "Areas saved
+//! (`game_markers::record`, docs/formats/game-markers/gametype-markers.md, "Areas saved
 //! with a map"). A netgame flag has no bytes for either, so the record
 //! carries them to the game that loads the map: it attaches each row to
 //! its flag (`game::map_areas::attach`), so a match on the variant draws
 //! the play form of every flag the document shows
-//! (docs/game/gametype-marker-forms.md, "When a form shows").
+//! (docs/formats/game-markers/gametype-marker-forms.md, "When a form shows").
 use std::collections::{BTreeMap, BTreeSet};
 
 use forge_doc::{BlockKind, ForgeDoc};

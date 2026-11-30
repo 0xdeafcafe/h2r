@@ -1,4 +1,4 @@
-//! TCP end to end (the Xbox app's transport; docs/runtime/xbox.md, "Remote
+//! TCP end to end (the Xbox app's transport; docs/apps/uwp-host/xbox.md, "Remote
 //! control"): a client connects over loopback, a "game thread" answers,
 //! and host methods (pad input, the profiler) come back through it.
 

@@ -1,4 +1,4 @@
-//! The spawn gate `15dd40` (docs/engine/sim-rewrite.md, "Seats and rules
+//! The spawn gate `15dd40` (docs/rewrites/sim-rewrite.md, "Seats and rules
 //! (phase 7)") as typed decisions over the players store: row 1's `spawn_ok`
 //! seam composes them. `eax` is a player's handle; the answer says whether
 //! `players_before` may spawn it now.

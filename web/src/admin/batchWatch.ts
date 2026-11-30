@@ -1,7 +1,7 @@
 // The pure parts of Clanker Training's Watch view: which way each run's
 // tile plays, the order of the tiles, the shared fast-forward clock and
 // which live tiles hold one of the capped streams, and the One map overlay
-// that draws a map's runs together (docs/runtime/sim.md, "Watching in
+// that draws a map's runs together (docs/live/sim-bench/sim.md, "Watching in
 // Uplink").
 
 import type { MapFrame } from "../components/MapCanvas";

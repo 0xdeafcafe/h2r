@@ -1,4 +1,4 @@
-//! The state 3 move `e3c90` (docs/engine/sim-world-design.md, slice K3):
+//! The state 3 move `e3c90` (docs/rewrites/sim-world/sim-world-design.md, slice K3):
 //! what the biped does with its animation while in movement state 3, over
 //! the biped's record, the update's three-word request record and its
 //! movement output block.

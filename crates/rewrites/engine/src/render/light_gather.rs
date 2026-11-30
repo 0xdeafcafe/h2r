@@ -1,4 +1,4 @@
-//! The dynamic lights' gather as typed data (docs/graphics/native-light-gather.md).
+//! The dynamic lights' gather as typed data (docs/rewrites/native-render/lighting/native-light-gather.md).
 //!
 //! - [`visible`]: one row of the visible list ([`VisibleLight`]), the
 //!   candidate tests, and the list `0x00031910` builds.

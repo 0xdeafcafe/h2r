@@ -1,5 +1,5 @@
 //! `h2 testmap`: a small test map from an existing `.map` and a JSON edit
-//! script (`scenario_edit::script`; docs/runtime/agent-api.md, phase 5).
+//! script (`scenario_edit::script`; docs/extensions/agent/agent-api.md, phase 5).
 //! Writes a new map and prints what the script did as JSON. Never touches
 //! the source, never runs the game.
 
@@ -20,7 +20,7 @@ const USAGE: &str = "usage: h2 testmap <source.map> <script.json | -> --out <new
   blocks: scenery vehicles equipment weapons machines sound_scenery crates
   starting_locations netgame_flags netgame_equipment starting_equipment.
   Load the result with H2_MAP_DIR=<its folder> (the user or coordinator
-  runs the game; docs/formats/map-builder.md).";
+  runs the game; docs/formats/map/map-builder.md).";
 
 #[derive(Debug, PartialEq)]
 struct Args {

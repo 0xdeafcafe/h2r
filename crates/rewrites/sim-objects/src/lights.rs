@@ -1,5 +1,5 @@
-//! The lights datum array as a Rust pool (docs/engine/sim-world.md "Store
-//! slots"; contracts: docs/engine/object-update.md, "Slice 5 bodies"), and
+//! The lights datum array as a Rust pool (docs/rewrites/sim-world/sim-world.md "Store
+//! slots"; contracts: docs/rewrites/sim-objects/object-update.md, "Slice 5 bodies"), and
 //! the tick's light walk `c1400` and the expiry `c3260` / unlink `c3220`
 //! over it. The global `[4e030c]` points at retail's array of `0x110`-byte
 //! elements; this table holds the same elements, [`LightTable::scatter`]
@@ -301,7 +301,7 @@ impl ObjectAccess for ObjectTable {
 /// The walk's callees that are not light data, and the reads it makes of
 /// the rest of the game. Each light callee gets the table. The callees are
 /// guest calls in the live host, so each is awaited
-/// (docs/engine/object-update.md, "Typed guest callouts").
+/// (docs/rewrites/sim-objects/object-update.md, "Typed guest callouts").
 pub trait LightHost {
     /// The record update `c0c80(handle)`.
     fn record_update(&mut self, lights: &mut LightTable, light: Handle) -> impl Future<Output = ()> + Send;

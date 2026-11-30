@@ -1,4 +1,4 @@
-//! Playtest's static checks (docs/editor/playtest.md, "Static checks"):
+//! Playtest's static checks (docs/apps/studio/playtest.md, "Static checks"):
 //! what can be said of a map's layout with no match, on every edit.
 //!
 //! [`check`] is pure. It takes a [`Layout`] (the starting locations,
@@ -711,7 +711,7 @@ impl App {
 #[cfg(test)]
 mod tests {
     //! The checks on invented layouts. The stage's layout (`content-kit` (its `stage` module),
-    //! docs/editor/content-stage.md) joins these as
+    //! docs/apps/studio/content-stage.md) joins these as
     //! `the_stage_is_ready_for_slayer` once that crate is on master: its
     //! starting locations, items and flags as [`Placed`], its mesh through
     //! `bot_nav::add_mesh`, and [`check`] asserted ready for Slayer with no

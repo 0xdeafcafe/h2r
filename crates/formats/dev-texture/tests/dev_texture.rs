@@ -1,4 +1,4 @@
-//! Slice BO2 of docs/game/forge-blockout.md. Every input is invented.
+//! Slice BO2 of docs/extensions/forge/forge-blockout.md. Every input is invented.
 
 use dev_texture::family::{self, ALL, MAX_TONE_SPREAD, MIN_FAMILY_CONTRAST};
 use dev_texture::{font, label, line_colours, tile, Family, Image, TILE_SIZE};

@@ -1,4 +1,4 @@
-// The mute list on the web (docs/live/live-api.md "Mute list"): parsing,
+// The mute list on the web (docs/live/live-server/api/live-api.md "Mute list"): parsing,
 // the calls with their token scopes, and the mock's routes. Every gamertag
 // and id is invented.
 

@@ -8,7 +8,7 @@
 //!
 //! - `halo_1_and_halo_2_pairs_agree_on_the_named_fields`: the evidence for
 //!   the names in `weap`, `eqip`, `proj` and `jpt!`
-//!   (docs/formats/tag-definitions.md): on Blood Gulch's arsenal against
+//!   (docs/formats/tags/tag-definitions.md): on Blood Gulch's arsenal against
 //!   Coagulation's counterparts, the fields hold Halo 1's values.
 //! - `every_weapon_equipment_and_projectile_rebuilds`: every `weap`,
 //!   `eqip` and `proj` on the ten campaign levels (on 05a_deltaapproach)
@@ -669,7 +669,7 @@ fn base_with_strings(name: &str) -> (Base, Vec<Option<String>>) {
     (Base::read(&mut m).unwrap(), strings)
 }
 
-/// The evidence for `proj +0x19c` (docs/formats/tag-definitions.md) and
+/// The evidence for `proj +0x19c` (docs/formats/tags/tag-definitions.md) and
 /// for `arsenal::response` and `arsenal::MATERIALS`: on two bases every
 /// retail material response's index is its name's position in the
 /// globals' materials and its flags are zero, and every name the

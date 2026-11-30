@@ -1,4 +1,4 @@
-//! `h2 package check` and `h2 package build` (docs/editor/studio-redesign.md,
+//! `h2 package check` and `h2 package build` (docs/apps/studio/studio-redesign.md,
 //! "Packages"): the package build of `crates/tools/workspace` from the
 //! command line, for the coordinator and CI.
 //!

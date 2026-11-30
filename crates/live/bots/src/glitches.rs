@@ -1,4 +1,4 @@
-//! Glitches (docs/game/bots.md, "Glitches"): Halo 2's well-known button
+//! Glitches (docs/live/bots/bots.md, "Glitches"): Halo 2's well-known button
 //! combos and movement tricks, done by a bot as a player does them, with
 //! timed presses on its pad and nothing else.
 //!
@@ -18,7 +18,7 @@
 //! Pure and deterministic; time in game ticks (30 a second). The tricks
 //! work only because the recomp runs retail 1.0's code (no title update
 //! patched sword flying or super bounces out); each needs checking in a
-//! real game (docs/game/bots.md, "Glitches", game-run checklist).
+//! real game (docs/live/bots/bots.md, "Glitches", game-run checklist).
 
 use crate::arms::{Ammo, Gun, Role};
 use crate::brain::Vec3;
@@ -533,7 +533,7 @@ pub const SETTLE_TICKS: u32 = 90;
 pub const STILL_TICKS: u32 = 4;
 /// Settling that has not moved the body [`UNMOVED`] a tick for this long
 /// jumps from where it is: a primed body that stands still 38 ticks
-/// sleeps and loses its prime (docs/game/superbounce.md, "Charge"), and a
+/// sleeps and loses its prime (docs/live/superbounce/superbounce.md, "Charge"), and a
 /// settling stick too small to move it would stand there for
 /// [`SETTLE_TICKS`].
 pub const SETTLE_STILL_TICKS: u32 = 12;
@@ -587,7 +587,7 @@ pub struct BounceOut {
 /// A super bounce at one spot: stand on it, a plain standing jump, hands
 /// off on the way down, and again from a nudged place until it launches
 /// or the tries run out. Not every landing bounces
-/// (docs/game/superbounce.md: 5 of 20), so it is tried again.
+/// (docs/live/superbounce/superbounce.md: 5 of 20), so it is tried again.
 ///
 /// Only a primed landing bounces: the level pair word at -3, which a
 /// forced crouch leaves ([`prime`]). The run does not prime; the caller

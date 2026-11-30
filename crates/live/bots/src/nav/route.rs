@@ -20,7 +20,7 @@ pub const TAIL_UP: f32 = 0.5;
 pub const TAIL_DOWN: f32 = 0.8;
 /// The last stretch gives up after this long (ticks) without getting
 /// [`TAIL_GAIN`] nearer: well under the 38 still ticks a primed body
-/// sleeps after (docs/game/superbounce.md, "Charge"), which loses its
+/// sleeps after (docs/live/superbounce/superbounce.md, "Charge"), which loses its
 /// prime.
 pub const TAIL_TICKS: u32 = 20;
 pub const TAIL_GAIN: f32 = 0.05;

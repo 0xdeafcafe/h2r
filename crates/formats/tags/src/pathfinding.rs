@@ -1,7 +1,7 @@
 //! Halo 2 AI pathfinding data, as a structure BSP (`sbsp`) carries it.
 //!
 //! Hand-written codec. Layout and provenance (V disc checks, E engine code,
-//! S public sources) are in `docs/formats/pathfinding.md`. Names are ours.
+//! S public sources) are in `docs/formats/tags/pathfinding.md`. Names are ours.
 //! Blocks this module does not interpret (object refs, compiled hints, the
 //! editor's user-placed hints) are kept as raw element bytes with their
 //! verified strides, so a decoded element re-encodes byte for byte apart

@@ -1,5 +1,5 @@
 //! The sound table: every sound the sim runs, as a record in a Rust pool
-//! (docs/engine/sound-instances.md, "The table").
+//! (docs/rewrites/sim-sound/sound-instances.md, "The table").
 //!
 //! [`Sounds`] is the `kind::SOUND` store: a [`Pool<Instance>`] of 384
 //! slots with retail's salts and slot order, and the permutation
@@ -197,6 +197,31 @@ impl SoundTags for TagTable {
 pub struct SourceParams(pub [u32; 17]);
 
 impl SourceParams {
+    /// The words nothing reads, zeroed: a caller's record carries whatever
+    /// its frame held in the words its flags leave unused, so the same
+    /// request from two code paths (a lifted caller, a Rust one) differs
+    /// there, and the table's saved bytes and hash with it. Word 13 is read
+    /// only under word 0 bit 2, word 14 under bit 3, and word 12 only for a
+    /// world source with a column (`byte 2` of word 0, [`Scene::heard`]);
+    /// words 15 and 16 (record `+0x48`, `+0x4C`) are read by nothing.
+    pub fn canonical(mut self) -> Self {
+        let w0 = self.0[0];
+        self.0[15] = 0;
+        self.0[16] = 0;
+        if w0 & (1 << 2) == 0 {
+            self.0[13] = 0;
+        }
+        if w0 & (1 << 3) == 0 {
+            self.0[14] = 0;
+        }
+        let column = crate::spatial::SourceSpace::decode((w0 >> 24) as u8) == crate::spatial::SourceSpace::World
+            && (w0 >> 16) as u8 != 0;
+        if !column {
+            self.0[12] = 0;
+        }
+        self
+    }
+
     /// Word 0's low half: bits 8 and 11 play at once, without delay.
     pub fn flags(&self) -> u16 {
         self.0[0] as u16

@@ -1,5 +1,5 @@
 //! Map packages through the whole VFS: a synthetic XISO as the DVD, packages
-//! under `<data>/maps`, and the game's view through `D:` (docs/game/maps.md).
+//! under `<data>/maps`, and the game's view through `D:` (docs/formats/content/maps.md).
 use std::sync::{Arc, Mutex};
 use std::{
     fs,

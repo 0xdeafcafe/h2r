@@ -1,4 +1,4 @@
-//! The bot mark's glyph (docs/game/bots.md, "Clanker appearance and Live player options"): a gear at U+2699 in
+//! The bot mark's glyph (docs/live/bots/bots.md, "Clanker appearance and Live player options"): a gear at U+2699 in
 //! every font file the game opens, so a bot's name (`⚙ ` and its tag, as
 //! `bots::phantom::session` writes it) draws the mark and not a box.
 //!
@@ -10,12 +10,12 @@
 //! adds the Mods list's state marks (`font::mod_marks`: U+2605 new,
 //! U+2713 installed, U+2193 downloading), drawn in code the same way, and
 //! to the two HUD message fonts the superbounce medals (`font::medals`,
-//! U+E2A0..U+E2A8; docs/game/hud-kit.md, "The medals"), and to every
+//! U+E2A0..U+E2A8; docs/tools/hud-kit/hud-kit.md, "The medals"), and to every
 //! font the HUD's eight direction arrows (`font::arrows`,
-//! U+E2B0..U+E2B7; docs/game/hud-kit.md, "Direction arrows") and the
+//! U+E2B0..U+E2B7; docs/tools/hud-kit/hud-kit.md, "Direction arrows") and the
 //! charge ring's arcs (`font::ring`, U+E2C0..U+E2FE; "The charge
 //! segments") and the Firefight HUD's skull pictures (`font::skulls`,
-//! U+E600..U+E60D; docs/game/firefight.md, "The HUD").
+//! U+E600..U+E60D; docs/formats/firefight/firefight.md, "The HUD").
 
 /// The font file `name` (a bare name or its path) with the gear and
 /// the Mods list's marks (`font::mod_marks`: new, installed,

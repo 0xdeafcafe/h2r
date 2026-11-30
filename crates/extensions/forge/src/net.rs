@@ -1,5 +1,5 @@
 //! Forge's synchronous network mode: the edit log on the network, roles,
-//! holding and join in progress (docs/game/forge-design.md, "The edit log
+//! holding and join in progress (docs/extensions/forge/forge-design.md, "The edit log
 //! and multiplayer").
 //!
 //! The protocol is pure: no clock, socket or guest. [`Host`] is the one

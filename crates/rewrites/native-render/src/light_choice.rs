@@ -1,4 +1,4 @@
-//! E3 lighting's own choice of lights (docs/graphics/e3-lighting.md,
+//! E3 lighting's own choice of lights (docs/rewrites/native-render/lighting/e3-lighting.md,
 //! "Lights: which, and how many"). Retail mode draws the lights the guest
 //! drew, in its order. E3 mode chooses from every candidate the scene
 //! holds for a view (`FrameScene::lights`), before retail's ranking and
@@ -14,7 +14,7 @@
 //!   scene gives the same lights every run whatever the candidates'
 //!   order. At most [`LIT_CAP`] in a frame, shared between the views of
 //!   split screen ([`view_caps`]).
-//! - **Host lights** (`Light::host`, docs/game/forge-monitor-appearance.md,
+//! - **Host lights** (`Light::host`, docs/extensions/forge/forge-monitor-appearance.md,
 //!   ML5) come after every game light, by seat: the first a view's cap
 //!   leaves unlit.
 //! - **The first-person pass** draws the first [`FIRST_PERSON_CAP`] of a

@@ -1,6 +1,6 @@
 //! `h2 ghidra export`: everything the repository knows about the retail
 //! image, as one deterministic JSON file `scripts/ghidra-scripts/ApplyH2Knowledge.java`
-//! reads (docs/tools/ghidra.md).
+//! reads (docs/apps/cli/ghidra.md).
 //!
 //! The pieces come from where the repo already keeps them: function starts
 //! and ends from `analyze`, names, signatures and docs from
@@ -244,7 +244,7 @@ pub fn collect_static(repo: &Path) -> Knowledge {
     }
     // The overridable functions' adapters name functions the table may not.
     for o in guest_layout::abi::OVERRIDES {
-        let p = Point::new(o.name, o.addr, Sig::Opaque, "docs/engine/engine-map.md");
+        let p = Point::new(o.name, o.addr, Sig::Opaque, "docs/retail/engine-map.md");
         add_point(&mut rows, point_row(&p));
     }
     k.points = rows.into_values().collect();

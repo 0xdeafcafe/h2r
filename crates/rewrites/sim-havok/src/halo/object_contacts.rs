@@ -1,4 +1,4 @@
-//! A physics component's contact array (docs/engine/havok-convex.md, "Halo's
+//! A physics component's contact array (docs/rewrites/sim-havok/havok-convex.md, "Halo's
 //! contact callback"): the array at `component+0x88` (count `+0x8c`,
 //! capacity `+0x90`) of `0x48`-byte contacts, with the code that appends
 //! to it, removes from it and answers for it.

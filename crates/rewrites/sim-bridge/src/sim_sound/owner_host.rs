@@ -1,5 +1,5 @@
 //! `GuestUnits`: the table's [`OwnerHost`] while units and script lines
-//! live in guest memory (docs/engine/sound-instances.md, "Owners").
+//! live in guest memory (docs/rewrites/sim-sound/sound-instances.md, "Owners").
 //!
 //! `Sounds::step` calls the host synchronously; a unit's dialogue end
 //! (`0x18c8c0`, ported as `crate::sim_sound::units::line_end`) and its

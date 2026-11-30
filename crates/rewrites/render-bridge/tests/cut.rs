@@ -1,4 +1,4 @@
-//! The cut table and the frame step (docs/graphics/framescene.md, 5.2 and
+//! The cut table and the frame step (docs/rewrites/frame-scene/frame-scene.md, 5.2 and
 //! 8.2) on the generated fixture module: the fixture's leaf (`eax = 41;
 //! ret`) at 0x402000 stands in for a producer's guest body, through `Remap`.
 
@@ -157,7 +157,7 @@ fn the_cut_table_names_every_registry_producer() {
     }
     // Native rows with no entry of their own: the guest body is called
     // only from a cut producer, `dynamic_lights` (`render_light_passes`,
-    // once per frame, docs/graphics/native-lights.md), so it never runs.
+    // once per frame, docs/rewrites/native-render/lighting/native-lights.md), so it never runs.
     const INSIDE_A_CUT: &[&str] = &["light_passes"];
     for row in REGISTRY
         .iter()

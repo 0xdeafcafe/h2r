@@ -58,7 +58,7 @@ pub fn layer_site(layer: u32, return_address: u32) -> Site {
 }
 
 /// The sorted transparent list's object-layer handler a layer draw runs
-/// under (docs/graphics/native-water-fog.md, "The caller"). The list calls
+/// under (docs/rewrites/native-render/world/native-water-fog.md, "The caller"). The list calls
 /// an entry's handler at `+0x20` with `entry+0x24`; its producer
 /// `0x000420a0` adds class-3 entries whose handler is `0x00041cc0` for the
 /// render records whose `+0x1c` is 1. That handler starts a list of its own

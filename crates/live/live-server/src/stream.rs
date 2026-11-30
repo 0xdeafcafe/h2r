@@ -1,4 +1,4 @@
-//! `GET /v1/stream` as a transport-neutral session (docs/live/live-api.md,
+//! `GET /v1/stream` as a transport-neutral session (docs/live/live-server/api/live-api.md,
 //! Streams): what to send a reader for each thing that happens, whatever
 //! carries the messages. Two drivers carry them:
 //! - axum's WebSocket on a machine (`http::run_stream`), one task a socket;
@@ -41,7 +41,7 @@ pub struct StreamFilter {
     /// `?games=`: live frames only for these games (default: all).
     pub games: Vec<String>,
     /// `?frames=packed`: live frames as packed binary messages
-    /// (docs/live/live-telemetry.md, Packed frames); JSON otherwise.
+    /// (docs/live/live-telemetry/live-telemetry.md, Packed frames); JSON otherwise.
     pub packed: bool,
     #[serde(default)]
     pub v8: bool,

@@ -1,7 +1,7 @@
 //! The API's front-end signatures, keyed by entry number, and the events'
 //! argument types. `caps::ENTRIES` and `ir::Event::args` keep the IR
 //! types; each front-end signature erases to them (the test below). See
-//! `docs/game/rules-language-types.md`, "Front-end types".
+//! `docs/formats/rules/rules-language-types.md`, "Front-end types".
 
 use super::types::{Handle, SetKind, Type};
 use crate::caps::{Entry, id};

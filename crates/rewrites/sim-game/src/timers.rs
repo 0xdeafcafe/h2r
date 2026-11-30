@@ -1,5 +1,5 @@
 //! The repeating timers (tick phase 19, `0x1df500`;
-//! docs/engine/sim-world.md, "The phase stores"): each live timer counts
+//! docs/rewrites/sim-world/sim-world.md, "The phase stores"): each live timer counts
 //! down its ticks; at 0 it either restarts from its period or, on its last
 //! repeat, fires: the pair's bits in both 16x16 pair tables are set and the
 //! AI is told ([`Notice`]).

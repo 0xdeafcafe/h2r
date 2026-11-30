@@ -1,4 +1,4 @@
-//! Practising superbounces (docs/game/bots.md, "Practising bounces"):
+//! Practising superbounces (docs/live/bots/bots.md, "Practising bounces"):
 //! while the superbounce mode is on ([`crate::set_practice`]) a bot does
 //! not fight at all. Its whole pad is a practice loop: pick a bounce site
 //! (proven first, spread over the bots), run the bounce route to it
@@ -24,7 +24,7 @@
 //! the try is the final approach and the jump.
 //!
 //! In a training run ([`crate::learn`], a sim's `[train]`;
-//! docs/game/bounce-search.md) the bot flies the sites of the run's board
+//! docs/live/bots/training/bounce-search.md) the bot flies the sites of the run's board
 //! instead: it takes a site for a round ([`crate::learn::Board::pick`]),
 //! flies each of the round's tries as a drill try with the search's knobs
 //! (walk to the site's approach, the host sets the word, one flight), hands
@@ -139,7 +139,7 @@ pub const NUDGE_STICK: f32 = 0.3;
 /// across their course, at most once in this many ticks.
 pub const STEP_ASIDE: f32 = 2.0;
 pub const ASIDE_EVERY: u32 = 30;
-/// A fumbled try's error (docs/game/bots.md, "Fumbles"): the aim off the
+/// A fumbled try's error (docs/live/bots/bots.md, "Fumbles"): the aim off the
 /// seam line (world units; a landing more than 0.1 off it does not
 /// bounce), the takeoff early or late (world units of run), the air
 /// stick let go this near the target (world units).
@@ -254,7 +254,7 @@ struct Training {
 }
 
 /// What the practice did, as it happened, for a host that tallies it (the
-/// sim's bounce report, docs/runtime/sim.md, "Bounce practice"): drained
+/// sim's bounce report, docs/live/sim-bench/sim.md, "Bounce practice"): drained
 /// with [`Mind::take_practice_events`]. At most [`EVENTS`] wait; older
 /// ones are dropped.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -471,7 +471,7 @@ fn v3(v: Vec3) -> String {
     format!("({:.2}, {:.2}, {:.2})", v[0], v[1], v[2])
 }
 
-/// The log's line for a try (docs/game/bots.md, "Practising bounces"):
+/// The log's line for a try (docs/live/bots/bots.md, "Practising bounces"):
 /// `bots: bounce try:`, the bot, drill or practice, the site and the aim,
 /// what it came to, then how many jumps or drops it made and the last
 /// ([`crate::bounce_route::Leap::describe`]: the takeoff, the ground
@@ -699,7 +699,7 @@ fn on_board<R>(board: &learn::Shared, f: impl FnOnce(&mut learn::Board) -> R) ->
 }
 
 /// A route's error that says nothing about the knobs: a training try that
-/// ends so is void (docs/game/bounce-search.md, "A try and its score").
+/// ends so is void (docs/live/bots/training/bounce-search.md, "A try and its score").
 /// Everything else (`no_bounce`, `no_drop`, `timeout`, `try_over`) is a
 /// scored try, and `died` a scored one with a death.
 fn void_error(e: &str) -> bool {
@@ -756,7 +756,7 @@ pub fn knobs_text(k: &Knobs) -> String {
     }
 }
 
-/// A known site as a training board takes it (docs/game/bounce-search.md,
+/// A known site as a training board takes it (docs/live/bots/training/bounce-search.md,
 /// "The search"): the `how`s it allows, the route's own first (a standing
 /// site: a stand; a drop: the flight model's choice, then the other), and
 /// the route's own knobs from [`crate::bounce_route::flown`] with no line,
@@ -816,7 +816,7 @@ pub fn site_in(
 }
 
 /// The known sites as a training board takes them ([`site_in`]), a V's
-/// arm twice (docs/game/bounce-search.md, "Vs: the mirror and its
+/// arm twice (docs/live/bots/training/bounce-search.md, "Vs: the mirror and its
 /// control"): from the mirror side its spot records, then once from its
 /// own side ([`Site::same_side`]) as the control, so the training can
 /// confirm or refute the mirror.
@@ -1110,7 +1110,7 @@ pub fn weight(s: &Site, at: Vec3, w: &Weigh, style: &Style) -> f32 {
     x
 }
 
-/// A fumbled try (docs/game/bots.md, "Fumbles"): `site` with one of its
+/// A fumbled try (docs/live/bots/bots.md, "Fumbles"): `site` with one of its
 /// knobs a little wrong, the way a person's try goes wrong, and the
 /// error's name. `draw` gives numbers in 0..1. The aim off the seam line
 /// (`off_line`, across it: along its drift, either way); for a running
@@ -2432,7 +2432,7 @@ impl Mind {
     }
 }
 
-// ---- the training run (docs/game/bounce-search.md) ----
+// ---- the training run (docs/live/bots/training/bounce-search.md) ----
 
 impl Mind {
     /// The training run's pad: the drill's loop over the board's sites. A

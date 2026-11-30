@@ -578,7 +578,7 @@ fn unreachable_server_reports_cannot_access_service_through_the_logon_task() {
     assert_eq!(w.wait(h), CANNOT_ACCESS_SERVICE);
     assert_eq!(w.call("XOnlineGetLogonUsers", &[]), 0);
 }
-/// The mod repository's list (docs/game/maps.md §5, "Mod downloads"):
+/// The mod repository's list (docs/formats/content/maps.md §5, "Mod downloads"):
 /// read off the game thread with the signed-in account's token, newest
 /// first, each entry's author and base map named; before sign-in, said so.
 #[test]
@@ -1698,7 +1698,7 @@ fn teams_server_failure_finishes_a_task_without_mutating_the_local_cache() {
 }
 
 /// The host's advertisement says exactly which map it has loaded when the
-/// boot's map probe names a package's `MapId` (docs/game/maps.md §5).
+/// boot's map probe names a package's `MapId` (docs/formats/content/maps.md §5).
 #[test]
 fn advertisements_carry_the_hosts_map_id_and_clear_it_for_retail() {
     let s = Server::new();
@@ -1759,7 +1759,7 @@ fn advertisements_carry_the_hosts_map_id_and_clear_it_for_retail() {
 }
 
 /// The host asks for a bot roster for the session it advertised
-/// (docs/game/bots.md §9.1, stage 6c): the server's own bot xuids, the
+/// (docs/live/bots/bots.md §9.1, stage 6c): the server's own bot xuids, the
 /// skill asked for, filed under that session; with no session, nothing.
 #[test]
 fn the_host_asks_for_a_bot_roster_for_its_session() {
@@ -1852,7 +1852,7 @@ fn the_host_asks_for_a_bot_roster_for_its_session() {
 }
 
 /// A Clanker signed in as a bot account the server leased to this console
-/// (docs/game/bots.md §9.5): a user change with the roster's bot xuid is
+/// (docs/live/bots/bots.md §9.5): a user change with the roster's bot xuid is
 /// taken without a key, beside the human, and asks the server nothing for
 /// it; a bot xuid no roster gave this console is refused.
 #[test]
@@ -2223,7 +2223,7 @@ fn sessions_two_guests_publish_find_parse_update_and_delete() {
     );
 }
 
-/// Clanker Team Skirmish through the title's calls (docs/game/bots.md §8.4):
+/// Clanker Team Skirmish through the title's calls (docs/live/bots/bots.md §8.4):
 /// the console hosts a four-seat match session of descriptor 10, which
 /// reads as a 2 v 2 clanker hopper, and the round the full lobby makes
 /// registers on the server for the host and for a party member's console,
@@ -2425,7 +2425,7 @@ fn a_full_clankermatch_target_stays_advertised_until_the_guest_deletes_it() {
     assert_eq!(host.call("XNetUnregisterKey", &[SQUAD_ID]), OK);
 }
 
-/// A host's multiplayer skulls ride on its advertisement (docs/game/skulls.md
+/// A host's multiplayer skulls ride on its advertisement (docs/extensions/game/skulls.md
 /// "In multiplayer"): a guest that found and joined the session reads them
 /// at game start, asking the server again, so a change the host made after
 /// the join is what the guest applies.
@@ -2530,7 +2530,7 @@ fn guests_read_the_skulls_their_host_advertises() {
     );
 }
 /// A Live host's variant options for its next game ride on its
-/// advertisement (docs/game/game-options.md section 3): a joined guest reads
+/// advertisement (docs/extensions/game/game-options.md section 3): a joined guest reads
 /// them at its own game start, asking the server again, and a host that
 /// sets none leaves the field out.
 #[test]
@@ -2606,7 +2606,7 @@ fn guests_read_the_variant_options_their_host_advertises() {
     );
 }
 /// A Live host's rules IR hash rides on its advertisement beside the variant
-/// options (docs/game/rules-engine.md, "Carrying a script"): a joined guest
+/// options (docs/formats/rules/rules-engine.md, "Carrying a script"): a joined guest
 /// reads it at its own game start, and a host that sets none leaves it out.
 #[test]
 fn guests_read_the_rules_hash_their_host_advertises() {
@@ -2679,7 +2679,7 @@ fn guests_read_the_rules_hash_their_host_advertises() {
         }
     );
 }
-/// A host's Firefight match (docs/game/firefight.md, "Live") reaches its
+/// A host's Firefight match (docs/formats/firefight/firefight.md, "Live") reaches its
 /// open session at once and its guests read it back; leaving Firefight
 /// clears it on the server and for the guests.
 #[test]
@@ -2774,7 +2774,7 @@ fn guests_read_the_firefight_match_their_host_advertises() {
     );
 }
 /// Every presence set carries the console's build and capabilities
-/// (docs/game/game-options.md section 3, "Older builds"), and a host names
+/// (docs/extensions/game/game-options.md section 3, "Older builds"), and a host names
 /// the players whose build lacks one: here a guest on an older build.
 #[test]
 fn presence_says_what_a_build_can_do_and_the_host_names_older_players() {
@@ -2848,7 +2848,7 @@ fn presence_says_what_a_build_can_do_and_the_host_names_older_players() {
         Lacking::Known(Vec::new())
     );
 }
-/// Co-op over Live (docs/live/live-coop.md, "Co-op over Live built"): the
+/// Co-op over Live (docs/live/coop/live-coop.md, "Co-op over Live built"): the
 /// co-op screen arms a campaign on the host, so its lobby advertises as a
 /// friends-only `coop` session naming the level and difficulty and presence
 /// says "Co-op: <level>"; the screen's friends list and Invite send a game
@@ -4724,7 +4724,7 @@ fn stat_reads_of_a_ranked_playlist_answer_with_the_players_rank() {
 }
 
 impl Server {
-    /// Bans `who` as the operator (docs/live/live-admin.md "Bans").
+    /// Bans `who` as the operator (docs/live/live-server/admin/live-admin.md "Bans").
     fn ban(&self, who: &Account) {
         let token = sign::issue_token(
             &self.operator,
@@ -4748,7 +4748,7 @@ fn a_banned_account_signs_in_to_the_account_dialog() {
     server.ban(&banned);
     let mut w = World::new(&server.embedded.url, &[&banned]);
     let h = w.begin(&[0]);
-    // 0x80151200: the game's result 2, dialog 0x27 (docs/live/live-boundary.md).
+    // 0x80151200: the game's result 2, dialog 0x27 (docs/retail/live-boundary.md).
     assert_eq!(w.wait(h), ACCOUNT_REQUIRES_MANAGEMENT);
     assert_eq!(
         w.call("XOnlineLogonTaskGetResults", &[h]),
@@ -5303,7 +5303,7 @@ fn a_presence_change_whose_answer_is_lost_is_sent_once() {
 }
 
 /// A matchmaking lobby ends when this console's arbitration registration
-/// fails (docs/game/bots.md §8.4, `0x72260`), so a registration rides out a
+/// fails (docs/live/bots/bots.md §8.4, `0x72260`), so a registration rides out a
 /// deploy and a lost answer: the server writes a second one as nothing.
 /// An extension writes each time, so it is sent once.
 #[test]

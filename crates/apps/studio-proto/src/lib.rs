@@ -1,4 +1,4 @@
-//! The studio agent API (docs/editor/agent-api.md): what `h2-editor`
+//! The studio agent API (docs/apps/studio/agent-api/agent-api.md): what `h2-editor`
 //! answers on its socket, and the client both `h2 studio` and
 //! `h2-editor call` use.
 //!
@@ -87,16 +87,16 @@ pub mod method {
     pub const DOC_REDO: &str = "doc.redo";
     pub const DOC_CLOSE: &str = "doc.close";
 
-    // The document tabs (docs/editor/studio-redesign.md, "The shell").
+    // The document tabs (docs/apps/studio/studio-redesign.md, "The shell").
     pub const SHELL_TABS: &str = "shell.tabs";
     pub const SHELL_OPEN: &str = "shell.open";
     pub const SHELL_FOCUS: &str = "shell.focus";
     pub const SHELL_CLOSE: &str = "shell.close";
     pub const SHELL_FRONT: &str = "shell.front";
     // What each panel shows before its content
-    // (docs/editor/studio-redesign.md, "States").
+    // (docs/apps/studio/studio-redesign.md, "States").
     pub const SHELL_STATE: &str = "shell.state";
-    // The browser (docs/editor/studio-redesign.md, "The browser";
+    // The browser (docs/apps/studio/studio-redesign.md, "The browser";
     // api/assets.rs).
     pub const ASSET_LIST: &str = "asset.list";
     pub const ASSETS_TREE: &str = "assets.tree";
@@ -136,17 +136,17 @@ pub mod method {
     pub const PACKAGE_EXPORT: &str = "package.export";
     pub const PACKAGE_PLAY: &str = "package.play";
     pub const PACKAGE_DIFF: &str = "package.diff";
-    // The Problems panel (docs/editor/studio-redesign.md; api/problems.rs).
+    // The Problems panel (docs/apps/studio/studio-redesign.md; api/problems.rs).
     pub const PROBLEMS_LIST: &str = "problems.list";
-    // The preview switch (docs/editor/studio-redesign.md; api/preview.rs).
+    // The preview switch (docs/apps/studio/studio-redesign.md; api/preview.rs).
     pub const PREVIEW_TARGET: &str = "preview.target";
-    // The tag workspace (docs/editor/tag-workspace.md, "Interfaces";
+    // The tag workspace (docs/tools/workspace/tag-workspace.md, "Interfaces";
     // api/workspace.rs).
     pub const WORKSPACE_STATUS: &str = "workspace.status";
     pub const WORKSPACE_EXTRACT: &str = "workspace.extract";
     pub const WORKSPACE_IMPORT: &str = "workspace.import";
     pub const WORKSPACE_PRUNE: &str = "workspace.prune";
-    // The workspace's projects and edit files (docs/editor/tag-workspace.md,
+    // The workspace's projects and edit files (docs/tools/workspace/tag-workspace.md,
     // "Projects", "Edits are data"; api/projects.rs).
     pub const PROJECT_LIST: &str = "project.list";
     pub const PROJECT_READ: &str = "project.read";
@@ -155,7 +155,7 @@ pub mod method {
     pub const EDITS_LIST: &str = "edits.list";
     pub const EDITS_CHECK: &str = "edits.check";
     pub const EDITS_SET: &str = "edits.set";
-    // The content stage on Studio's own game (docs/editor/content-stage.md,
+    // The content stage on Studio's own game (docs/apps/studio/content-stage.md,
     // "The agent flow"; api/stage.rs).
     pub const STAGE_STATUS: &str = "stage.status";
     pub const STAGE_OPEN: &str = "stage.open";
@@ -213,7 +213,7 @@ pub mod method {
     pub const TAG_COLOURS: &str = "tag.colours";
 
     // The Shader tab (api/shader.rs; slice S1 of
-    // docs/editor/rich-editors.md): a shad's slots read and written, and
+    // docs/apps/studio/rich-editors.md): a shad's slots read and written, and
     // the material drawn alone.
     pub const SHADER_READ: &str = "shader.read";
     pub const SHADER_SET: &str = "shader.set";
@@ -390,7 +390,7 @@ pub mod method {
     pub const VIEW_LIGHTING: &str = "view.lighting";
     pub const VIEW_SNAPSHOT: &str = "view.snapshot";
     pub const VIEW_STATS: &str = "view.stats";
-    // Game type markers (docs/game/gametype-markers.md, "Agent API").
+    // Game type markers (docs/formats/game-markers/gametype-markers.md, "Agent API").
     pub const TOOL_OPTIONS: &str = "tool.options";
     pub const TOOL_NUDGE: &str = "tool.nudge";
     pub const TOOL_DROP: &str = "tool.drop";
@@ -401,16 +401,16 @@ pub mod method {
     pub const MARKERS_RENDER: &str = "markers.render";
     pub const MARKERS_AREA_SET: &str = "markers.area.set";
     pub const MARKERS_AREA_CONVERT: &str = "markers.area.convert";
-    // Forge block-out pieces (docs/game/forge-blockout.md, "Interfaces").
+    // Forge block-out pieces (docs/extensions/forge/forge-blockout.md, "Interfaces").
     pub const BLOCKOUT_RENDER: &str = "blockout.render";
     pub const BLOCKOUT_DESCRIBE: &str = "blockout.describe";
-    // Picking a BSP area (docs/editor/modeling.md, "Picking an area").
+    // Picking a BSP area (docs/tools/mesh-edit/modeling.md, "Picking an area").
     pub const AREA_LIST: &str = "area.list";
     pub const AREA_SELECT: &str = "area.select";
     pub const AREA_MODE: &str = "area.mode";
     pub const AREA_HOVER: &str = "area.hover";
     // Interaction: the one clipboard, drops and the shortcut table
-    // (docs/editor/studio-redesign.md, "Interaction").
+    // (docs/apps/studio/studio-redesign.md, "Interaction").
     pub const CLIPBOARD_GET: &str = "clipboard.get";
     pub const CLIPBOARD_COPY: &str = "clipboard.copy";
     pub const CLIPBOARD_CUT: &str = "clipboard.cut";
@@ -440,7 +440,7 @@ pub mod method {
     pub const MESH_APPLY: &str = "mesh.apply";
     pub const MESH_SCULPT: &str = "mesh.sculpt";
 
-    // The Textures tool (docs/editor/modeling.md, "Texture editing").
+    // The Textures tool (docs/tools/mesh-edit/modeling.md, "Texture editing").
     pub const BITMAP_LIST: &str = "bitmap.list";
     pub const BITMAP_READ: &str = "bitmap.read";
     pub const BITMAP_EXPORT: &str = "bitmap.export";
@@ -462,7 +462,7 @@ pub mod method {
     pub const BITMAP_CHANNEL_COPY: &str = "bitmap.channel_copy";
     pub const BITMAP_TURN: &str = "bitmap.turn";
 
-    // Image generation (docs/editor/agent-api.md, "Generating images").
+    // Image generation (docs/apps/studio/agent-api/agent-api.md, "Generating images").
     pub const IMAGE_GENERATE: &str = "image.generate";
     pub const IMAGE_EDIT: &str = "image.edit";
     pub const IMAGE_VARIATIONS: &str = "image.variations";
@@ -471,15 +471,15 @@ pub mod method {
     pub const IMAGE_ACCEPT: &str = "image.accept";
     pub const IMAGE_DISCARD: &str = "image.discard";
     pub const IMAGE_REFIT: &str = "image.refit";
-    // Reviews (docs/editor/agent-api.md, "Reviews"; api/review.rs).
+    // Reviews (docs/apps/studio/agent-api/agent-api.md, "Reviews"; api/review.rs).
     pub const REVIEW_ADD: &str = "review.add";
     pub const REVIEW_LIST: &str = "review.list";
     pub const REVIEW_GET: &str = "review.get";
     pub const REVIEW_RESOLVE: &str = "review.resolve";
     pub const REVIEW_WAIT: &str = "review.wait";
 
-    // The Scripts tool (docs/editor/rich-editors.md, "Scripts").
-    // The Recordings tool (docs/editor/rich-editors.md, "Recordings").
+    // The Scripts tool (docs/apps/studio/rich-editors.md, "Scripts").
+    // The Recordings tool (docs/apps/studio/rich-editors.md, "Recordings").
     pub const RECORDING_LIST: &str = "recording.list";
     pub const RECORDING_READ: &str = "recording.read";
     pub const RECORDING_PLAY: &str = "recording.play";
@@ -487,7 +487,7 @@ pub mod method {
     pub const RECORDING_WRITE: &str = "recording.write";
     pub const RECORDING_REMOVE: &str = "recording.remove";
     pub const RECORDING_UNDO: &str = "recording.undo";
-    // The Cinematics panel (docs/editor/cinematics.md).
+    // The Cinematics panel (docs/apps/studio/cinematics.md).
     pub const CINEMATIC_LIST: &str = "cinematic.list";
     pub const CINEMATIC_READ: &str = "cinematic.read";
     pub const CINEMATIC_PLAY: &str = "cinematic.play";
@@ -508,7 +508,7 @@ pub mod method {
     pub const SCRIPT_UNDO: &str = "script.undo";
     pub const SCRIPT_EVAL: &str = "script.eval";
 
-    // The game type script editor (docs/editor/editor-guide.md, "Game
+    // The game type script editor (docs/apps/studio/guide/editor-guide.md, "Game
     // type scripts").
     pub const RULES_OPEN: &str = "rules.open";
     pub const RULES_GET: &str = "rules.get";
@@ -519,12 +519,12 @@ pub mod method {
     pub const RULES_EXTERNAL: &str = "rules.external";
     pub const RULES_RUN: &str = "rules.run";
 
-    // Model poses (docs/editor/agent-api.md, "Model poses"; the M1 slice
-    // of docs/editor/rich-editors.md): a `jmad` tag's animations listed
+    // Model poses (docs/apps/studio/agent-api/agent-api.md, "Model poses"; the M1 slice
+    // of docs/apps/studio/rich-editors.md): a `jmad` tag's animations listed
     // and one posed on the model that uses it.
     pub const ANIM_LIST: &str = "anim.list";
     pub const ANIM_POSE: &str = "anim.pose";
-    // The animation editor, read (AN1 of docs/editor/studio-redesign.md):
+    // The animation editor, read (AN1 of docs/apps/studio/studio-redesign.md):
     // one animation's channels as keys, and the events it declares.
     pub const ANIM_READ: &str = "anim.read";
     // In-memory animation documents (AN3).

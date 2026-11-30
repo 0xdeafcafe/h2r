@@ -7,9 +7,9 @@
 //! never written. Between them are the action block (`+8`) and the body
 //! (`+0x5cc` through `+0x403f`: player entries, the player-set change, the
 //! event list, the save flag), which the film stores as the bytes that
-//! changed since the update before (docs/game/theater-design.md, "The
+//! changed since the update before (docs/live/theater-state/theater-design.md, "The
 //! update stream").
-//! See docs/live/live-coop.md §§1.3 and "Visual prediction" and
+//! See docs/live/coop/live-coop.md §§1.3 and "Visual prediction" and
 //! coop_look::State::applied, which reads facing from these same records.
 use std::sync::{Arc, MutexGuard};
 

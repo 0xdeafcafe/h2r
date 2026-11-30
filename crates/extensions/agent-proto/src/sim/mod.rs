@@ -1,5 +1,5 @@
 //! `sim.*`: simulated players and direct game state, for testing co-op,
-//! multiplayer and Live flows from one running game (docs/runtime/agent-api.md,
+//! multiplayer and Live flows from one running game (docs/extensions/agent/agent-api.md,
 //! "sim").
 //!
 //! - The wire types of `sim.player.*`, `sim.state.set`, `sim.view`,
@@ -84,7 +84,7 @@ pub mod method {
     /// End the running parity trace, keeping its ticks ([`super::parity`]).
     pub const PARITY_STOP: &str = "sim.parity.stop";
     /// The render-writes census ([`super::render_writes`],
-    /// docs/engine/sim-render-split.md).
+    /// docs/rewrites/sim-bridge/sim-render-split.md).
     pub const RENDER_WRITES: &str = "sim.render_writes";
     /// Save a player's position and facing under a slot
     /// ([`super::MarkParams`], [`super::Mark`]).
@@ -623,7 +623,7 @@ pub const OBJECT_GROUPS: &[&str] = &[
 ];
 
 /// What kind of session the game is in, from the simulation mode
-/// (`docs/live/live-coop.md` 1.1) and the squad session.
+/// (`docs/live/coop/live-coop.md` 1.1) and the squad session.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SessionKind {

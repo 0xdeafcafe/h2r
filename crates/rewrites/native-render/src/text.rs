@@ -1,4 +1,4 @@
-//! Text shaping into our own glyph atlas (docs/graphics/framescene.md, 4.2).
+//! Text shaping into our own glyph atlas (docs/rewrites/frame-scene/frame-scene.md, 4.2).
 //!
 //! A [`FontFace`] holds what a font tag says about its glyphs (metrics and
 //! coverage bitmaps) by value, built once at map load by whoever parses the

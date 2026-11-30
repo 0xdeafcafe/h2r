@@ -1,5 +1,5 @@
 //! This process's memory, for the sim report's `wall` block
-//! (docs/runtime/sim.md §6): peak resident set everywhere, and the
+//! (docs/live/sim-bench/sim.md §6): peak resident set everywhere, and the
 //! physical footprint on macOS, where the two differ by the clean mapped
 //! pages (the shared dylib's code, the disc image's resident pages).
 

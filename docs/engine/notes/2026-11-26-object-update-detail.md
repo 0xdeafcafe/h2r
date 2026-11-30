@@ -1,14 +1,14 @@
 # Object update: entries, conventions and liveness: detail moved off the page
 
-Evidence and detail for [object-update.md](../object-update.md).
+Evidence and detail for [object-update.md](../../rewrites/sim-objects/object-update.md).
 
 ## 2026-11-26: detail moved off the design page
 
-Read at commit `c7ed1e40c`. These blocks are the page's text at that commit, verbatim, moved here when the page was cut down to its design. Reproduce with `git show c7ed1e40c:docs/engine/object-update.md`. They describe the code as it was at that commit; the page states the current design.
+Read at commit `c7ed1e40c`. These blocks are the page's text at that commit, verbatim, moved here when the page was cut down to its design. Reproduce with `git show c7ed1e40c:docs/rewrites/sim-objects/object-update.md`. They describe the code as it was at that commit; the page states the current design.
 
 ### Status line: slice-by-slice history and curve arm detail
 
-Status: Partly built. Slice 1's, slice 3's, slice 4's, slice 5's, slice 6a's, slice 6b's, slice 6c's, slice 7a's, slice 8's, slice 9's, slice 10's and slice 11's bodies are in the body table behind the switch: the three walks, the per-object pre- and post-update, the four type dispatchers, the wake leaves and the early-mover wake; function values, the export evaluator, the import dispatcher, every type level's import handler and change colours; the light walk, the light record update and its phase step, and the light-list link, unlink and expire; the damage update `d5de0`, with the tick's `Damage` and `Kill` events; the item, scenery, device, machine, crate, creature and projectile updates, and the projectile step `f8eb0`; the post-update shell (component transform, node matrices, bounds, attachment refresh, node-matrix notify) and the transform setters and getters; the unit update's shell `c6b30`, the movement `c60c0`, the direction clamp `cba50`, the idle test `c85c0` and the aim update `c7840`; the unit update's control `c49b0`, state `c58f0`, powered seats `c5eb0` and control refresh `ce0c0`; the unit update's timers `c6740`, dialogue update `114c60`, team `c6990` with its seat iterator `d0620` and `d0690`, active camouflage `c6810` and integrated light `c50a0`, and the unit animation state `111650`; the weapon update `fdfb0`; the vehicle update `efde0` with its gate `f1320` and contact reset `f06c0` (the type physics and the rest of its tree stay callouts); the biped update `dd360` with the carrier `baf40`, the timer update `e2d80`, `1469f0`, the action request `e68c0`, the animation kind `dd300`, the landing test `e4050`, the fall update `e45e0`, the animation state update `e4c50` and the look update `de190` (the movement and animation steps and the seat updates stay callouts); the biped post-physics update `dd990` with the crouch step `dd7d0`, the crouch height `dd8e0` and its forced test `e0dc0`, the ground probe `e30c0` and its surface test `ddf60`, the jump update `e4680`, the physics input `dd0d0`, the landing update `e4330` and the contact update `e2fa0` (the AI hooks, the damage packet and the physics step stay callouts). The tag-function curve evaluator `13b390` runs as an arm: the idiomatic kernel `sim-objects/src/functions/curve.rs` predicts every call and the guest's answer is compared with it, until 4096 calls have matched with no mismatch; from then on the kernel answers, and one answerable call in 64 still goes to the guest and is compared, so a later mismatch returns every call to the guest. A map load (`CACHE_TAGS_LOAD`) clears the proof and any mismatch, so each map earns the take-over again. Counted in `engine::sim_objects::functions::parity`. The other slices of [sim-rewrite-objects.md](../sim-rewrite-objects.md) add the rest.
+Status: Partly built. Slice 1's, slice 3's, slice 4's, slice 5's, slice 6a's, slice 6b's, slice 6c's, slice 7a's, slice 8's, slice 9's, slice 10's and slice 11's bodies are in the body table behind the switch: the three walks, the per-object pre- and post-update, the four type dispatchers, the wake leaves and the early-mover wake; function values, the export evaluator, the import dispatcher, every type level's import handler and change colours; the light walk, the light record update and its phase step, and the light-list link, unlink and expire; the damage update `d5de0`, with the tick's `Damage` and `Kill` events; the item, scenery, device, machine, crate, creature and projectile updates, and the projectile step `f8eb0`; the post-update shell (component transform, node matrices, bounds, attachment refresh, node-matrix notify) and the transform setters and getters; the unit update's shell `c6b30`, the movement `c60c0`, the direction clamp `cba50`, the idle test `c85c0` and the aim update `c7840`; the unit update's control `c49b0`, state `c58f0`, powered seats `c5eb0` and control refresh `ce0c0`; the unit update's timers `c6740`, dialogue update `114c60`, team `c6990` with its seat iterator `d0620` and `d0690`, active camouflage `c6810` and integrated light `c50a0`, and the unit animation state `111650`; the weapon update `fdfb0`; the vehicle update `efde0` with its gate `f1320` and contact reset `f06c0` (the type physics and the rest of its tree stay callouts); the biped update `dd360` with the carrier `baf40`, the timer update `e2d80`, `1469f0`, the action request `e68c0`, the animation kind `dd300`, the landing test `e4050`, the fall update `e45e0`, the animation state update `e4c50` and the look update `de190` (the movement and animation steps and the seat updates stay callouts); the biped post-physics update `dd990` with the crouch step `dd7d0`, the crouch height `dd8e0` and its forced test `e0dc0`, the ground probe `e30c0` and its surface test `ddf60`, the jump update `e4680`, the physics input `dd0d0`, the landing update `e4330` and the contact update `e2fa0` (the AI hooks, the damage packet and the physics step stay callouts). The tag-function curve evaluator `13b390` runs as an arm: the idiomatic kernel `sim-objects/src/functions/curve.rs` predicts every call and the guest's answer is compared with it, until 4096 calls have matched with no mismatch; from then on the kernel answers, and one answerable call in 64 still goes to the guest and is compared, so a later mismatch returns every call to the guest. A map load (`CACHE_TAGS_LOAD`) clears the proof and any mismatch, so each map earns the take-over again. Counted in `engine::sim_objects::functions::parity`. The other slices of [sim-rewrite-objects.md](../../rewrites/sim-objects/sim-rewrite-objects.md) add the rest.
 
 ### Code line: per-file lists and test descriptions
 
@@ -67,7 +67,7 @@ Code: `crates/rewrites/sim-objects` (kernels and typed views, no `runtime` depen
 | `d1410` | `UNIT_IMPORT_ANIMATION` | `(unit: eax) -> xmm0`; `ret`. Calls `1c6e30` | segment |
 | `be8e0` | `OBJECT_CHANGE_COLORS` | `(object: stack 0) -> al`; `ret 4` | segment, then leaf |
 | `13bb90` | none yet | `(function: eax, stack 0, stack 1)`, input in `xmm0` (clamped), result in `xmm0`; `ret 8`. Calls the evaluator `13b390` | callout |
-| `13b390` | `FUNCTION_EVALUATE` | `(reference: edi, input: stack 0, range: stack 1) -> xmm0`; `ret 8`. The curve evaluator under every function value, light phase and screen effect ([engine-map.md](../engine-map.md), `function_evaluate`) | arm (`functions/parity.rs`): the kernel `functions/curve.rs` predicts every call; the guest answers and is compared until 4096 matches with no mismatch, then the kernel answers (`xmm0`, the popped frame; `eax`, `ecx`, `edx`, `edi` untouched, flags undefined) and every 64th answerable call is compared; curve kinds 9 and 10 decline |
+| `13b390` | `FUNCTION_EVALUATE` | `(reference: edi, input: stack 0, range: stack 1) -> xmm0`; `ret 8`. The curve evaluator under every function value, light phase and screen effect ([engine-map.md](../../retail/engine-map.md), `function_evaluate`) | arm (`functions/parity.rs`): the kernel `functions/curve.rs` predicts every call; the guest answers and is compared until 4096 matches with no mismatch, then the kernel answers (`xmm0`, the popped frame; `eax`, `ecx`, `edx`, `edi` untouched, flags undefined) and every 64th answerable call is compared; curve kinds 9 and 10 decline |
 
 ### Slice 4: post-update shell, ABI table
 
@@ -264,7 +264,7 @@ the pre-physics walk.
 ### Resolved in slice 0: bc470 step 3
 
 **`bc470` step 3.** The byte `[[4e6948]+c]` is the game's network mode,
-written at game start (`0x6ec80`; [bots.md](../../game/bots.md) has the
+written at game start (`0x6ec80`; [bots.md](../../live/bots/bots.md) has the
 derivation): 1 local, 2 synchronous client, 3 synchronous server, 4
 distributed client, 5 distributed server. C (writers `67fd6..68054`,
 `6af09`, `6afd4`; readers across the object, unit and damage code compare
@@ -350,7 +350,7 @@ section 7's wording holds.
 current weapon index `+212` `i8` and weapon handles `+218` `[u32; 4]`
 (`c8755`, `c86ad`). They are named in `crates/hooking/guest-layout/src/unit.rs`
 (`ACTOR`, `TEAM`, `WEAPON_INDEX`, `WEAPONS`) and in
-[live-gamestate.md](../../live/live-gamestate.md), "AI bipeds, teams and
+[live-gamestate.md](../../retail/live-gamestate.md), "AI bipeds, teams and
 vehicles". The actor array is `[4f55f0]` (that page, L here).
 
 ### Resolved in slice 0: not answerable statically
@@ -607,7 +607,7 @@ harness steps them on the lifted side as part of the tree (`INLINED`).
 The skeleton walk from node 1 is phase 1b's: `sim_anim::build_matrices`
 through `engine::sim_anim::skeleton` (`impl.sim.native.anim.skeleton`),
 with the port's per-node loop as the fallback when it declines
-([skeleton-walk.md](../skeleton-walk.md)). The frame and the callouts here
+([skeleton-walk.md](../../rewrites/engine/skeleton-walk.md)). The frame and the callouts here
 are the same either way.
 
 ### Slice 4 bodies: bef30, be1d0, bc5e0, setters and getters
@@ -1202,7 +1202,7 @@ byte of its saved `ecx`, so `ecx` returns it. Both are leaves: no call.
 unit whose team is none, outside `0..10`, or not friendly to the local
 player's (`bfe60`, `al`) gets body `+134` bit 3. Outside the campaign the
 body passes the mode test only where `engine::skull_gate` answers it for
-Assassins (a Firefight host, [skulls.md](../../game/skulls-modes.md#the-campaign-gate)),
+Assassins (a Firefight host, [skulls.md](../../extensions/game/skulls-modes.md#the-campaign-gate)),
 as the lifted code does with the hook at its `jne` (`c683f`). The level `+2b0` moves
 by `+2b8` times the tick toward 1 (bit 3) or 0, clamped; reaching 1 with
 an effect at `+d4` calls `b58c0(+d4, mask)`. The level `+2b4` moves by

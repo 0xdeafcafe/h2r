@@ -1,6 +1,6 @@
 //! Reads and writes of an object's body at a body offset, for the parts of
 //! a type's body that have no record yet (the slices of
-//! docs/engine/sim-world-design.md name them as they type them). Each is a
+//! docs/rewrites/sim-world/sim-world-design.md name them as they type them). Each is a
 //! named panic outside the body: a typed system that reads past a body has
 //! the wrong object.
 

@@ -1,4 +1,4 @@
-//! A light's gathered groups (docs/graphics/framescene.md, slice 4,
+//! A light's gathered groups (docs/rewrites/frame-scene/frame-scene.md, slice 4,
 //! "The light passes and the shadow layers"): per layer a light's passes
 //! draw, the sorted entries of the light's or the casters' list as the
 //! layer build `0x0004cbf0` leaves them, each with what the guest's first
@@ -33,7 +33,7 @@ pub enum GroupSite {
     ObjectShadow,
     /// The first-person lights `0x000404b0`: a light's layers 11, 14, 12
     /// and 13 on its list rebuilt from its slot's records, in the first
-    /// person's view (docs/graphics/native-light-gather.md, slice L6).
+    /// person's view (docs/rewrites/native-render/lighting/native-light-gather.md, slice L6).
     FirstPerson,
 }
 
@@ -91,7 +91,7 @@ pub struct LightBinding {
 }
 
 /// What an entry's draw prologue `0x0004d640` sets beyond its bindings,
-/// which the native draw makes itself (docs/graphics/native-lights.md,
+/// which the native draw makes itself (docs/rewrites/native-render/lighting/native-lights.md,
 /// "Entry state"). The handler's epilogue `0x0004d720` puts both back,
 /// so the host takes such an entry only while the device holds what the
 /// epilogue leaves.
@@ -147,7 +147,7 @@ pub struct LightEntry {
     /// the section's source indices the emitter draws, each its own strip
     /// in strip topology (`scene_extract::layout::world_ranges::emissions`);
     /// `None` draws the whole part. Every layer takes them
-    /// (docs/graphics/native-lights.md, "Visible subparts").
+    /// (docs/rewrites/native-render/lighting/native-lights.md, "Visible subparts").
     pub subparts: Option<Vec<Range<u32>>>,
 }
 

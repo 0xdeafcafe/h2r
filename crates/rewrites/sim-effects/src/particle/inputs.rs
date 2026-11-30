@@ -1,5 +1,5 @@
 //! The property evaluator `0x173ba0` and the input function `0x248df0` it
-//! calls (docs/engine/sim-effects.md, "Birth: the shape stage"): the values
+//! calls (docs/rewrites/sim-effects/sim-effects.md, "Birth: the shape stage"): the values
 //! a particle's properties read, computed on demand from three records.
 //!
 //! `0x173ba0(mask, place, colour, particle, out)`, `ret 0x14`: for each set

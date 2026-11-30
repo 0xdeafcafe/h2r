@@ -1,5 +1,5 @@
 //! Windows side by side: `h2 play --tile I/N` (`h2 coop test` gives each
-//! game its column, the host leftmost; docs/live/live-coop.md section 12).
+//! game its column, the host leftmost; docs/live/coop/live-coop.md section 12).
 
 /// Column `index` of `count` across a screen of `screen` logical points
 /// (width, height): the largest 4:3 window that fits in the column under

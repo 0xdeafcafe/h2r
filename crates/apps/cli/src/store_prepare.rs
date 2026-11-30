@@ -1,4 +1,4 @@
-//! Extraction on compile, the CLI's side (docs/engine/asset-store.md,
+//! Extraction on compile, the CLI's side (docs/tools/workspace/asset-store.md,
 //! "Extraction on compile"): `h2 build` runs [`on_build`] after the image
 //! is built, and `h2 play`, `h2 run` and `h2 serve` run [`before_boot`]
 //! beside `package_prepare::before_boot`.

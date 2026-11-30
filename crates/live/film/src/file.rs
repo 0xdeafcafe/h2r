@@ -1,4 +1,4 @@
-//! The film file (docs/game/input-film.md, "Layout"): a seed, the seats'
+//! The film file (docs/live/film/input-film.md, "Layout"): a seed, the seats'
 //! action columns in chunks of 256 ticks ([`crate::columns`]), the game
 //! start, and a trailer that finds a chunk without a search. A film is one
 //! game: `<id>.h2film` is this file and `<id>.h2stats` beside it the stats
@@ -1059,7 +1059,7 @@ pub fn header_of(film: &Path) -> Result<Header> {
 }
 
 /// The stats container of the film file at `film`: `<id>.h2stats` beside
-/// `<id>.h2film` (docs/game/film-format.md).
+/// `<id>.h2film` (docs/live/film/film-format.md).
 pub fn stats_of(film: &Path) -> PathBuf {
     film.with_extension("h2stats")
 }

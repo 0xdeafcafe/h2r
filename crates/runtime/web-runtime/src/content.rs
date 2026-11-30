@@ -1,4 +1,4 @@
-//! The game's content packages in the browser (docs/runtime/web-runtime.md,
+//! The game's content packages in the browser (docs/runtime/web-runtime/web-runtime.md,
 //! "Content"): the Files service's part of what boot's `packages::at_boot`
 //! does, from the same functions (`workspace::serve`).
 //!

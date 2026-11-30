@@ -265,7 +265,7 @@ pub(crate) fn run(config: AppConfig, guest: GuestFn) -> anyhow::Result<ExitRepor
     // render.picture reads the same handoff back (crate::picture).
     let _picture = crate::picture::attach(Arc::clone(&shell.shot_parts));
     // host.quit closes the window as its close button does (the lab's
-    // takeover, docs/runtime/lab.md).
+    // takeover, docs/apps/cli/lab.md).
     struct HostQuitAttached;
     impl Drop for HostQuitAttached {
         fn drop(&mut self) {
@@ -278,7 +278,7 @@ pub(crate) fn run(config: AppConfig, guest: GuestFn) -> anyhow::Result<ExitRepor
     }));
     let _host_quit = HostQuitAttached;
     // host.window.resize sizes the window or changes its fullscreen
-    // (aspect and field-of-view checks, docs/runtime/agent-api.md).
+    // (aspect and field-of-view checks, docs/extensions/agent/agent-api.md).
     struct HostWindowAttached;
     impl Drop for HostWindowAttached {
         fn drop(&mut self) {
@@ -667,7 +667,7 @@ impl Shell {
             banner.visible()
         });
         // While the debug menu is open, the banner and the editor plate
-        // are lines inside it (docs/runtime/debug-menu.md "Layout"), so
+        // are lines inside it (docs/extensions/debug-menu/debug-menu.md "Layout"), so
         // nothing is drawn over the menu. While it is closed they are drawn
         // as plates, and the menu's lone result keeps clear of them.
         let mut in_menu: Vec<debug_menu::Line> = Vec::new();
@@ -1001,7 +1001,7 @@ impl ApplicationHandler<UserEvent> for Shell {
                 }
                 if self.config.keep_open_on_guest_exit {
                     // Say what happened over the last frame, and offer F5
-                    // to start again (docs/runtime/app.md "When the game
+                    // to start again (docs/apps/app/app.md "When the game
                     // stops").
                     if let Some(notice) = self.exit.as_ref().and_then(crate::overlay::stopped_notice) {
                         self.config.banner.get_or_insert_with(crate::Banner::new).set(Some(notice));

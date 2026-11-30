@@ -1,4 +1,4 @@
-//! Teabags (docs/game/teabag.md): a living player crouching over the body
+//! Teabags (docs/extensions/game/teabag.md): a living player crouching over the body
 //! of a player who just died. Every game type, humans and bots alike.
 //!
 //! [`Watch`] keeps every player's crouch and every fresh body, stepped once
@@ -370,7 +370,7 @@ pub struct TeabagWatch;
 impl hooks::Feature for TeabagWatch {
     fn manifest(&self) -> hooks::Manifest {
         hooks::Manifest::new(FEATURE, "Teabags, for the incel medal")
-            .doc("docs/game/teabag.md")
+            .doc("docs/extensions/game/teabag.md")
             // A tick observer and start and end observers only: a recorded
             // film's hook digest does not include it.
             .presentation_only()

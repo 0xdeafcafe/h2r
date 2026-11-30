@@ -1,4 +1,4 @@
-//! The areas a Studio map carries (docs/game/gametype-markers.md, "Areas
+//! The areas a Studio map carries (docs/formats/game-markers/gametype-markers.md, "Areas
 //! saved with a map"): the record at the end of the map's file
 //! (`game_markers::record`), read when the map is activated and attached
 //! to the netgame flags the census labels, so a flag's zone takes its own

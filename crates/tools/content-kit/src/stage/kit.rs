@@ -199,7 +199,7 @@ impl Facts {
 
     /// [`Facts::read`] with the player's size taken from the biped at
     /// `biped`: a campaign base has the campaign biped, not
-    /// [`biped`] (starter-map, docs/editor/editor.md, "New maps").
+    /// [`biped`] (starter-map, docs/apps/studio/editor.md, "New maps").
     pub fn read_for(src: &mut dyn TagSource, globals: &TagKey, biped: &str) -> Result<Facts> {
         let biped = TagKey::new(BIPD, biped);
         let tree = read_tree(src, &biped)?;

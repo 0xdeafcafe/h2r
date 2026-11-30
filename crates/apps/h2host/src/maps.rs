@@ -1,4 +1,4 @@
-//! Which maps an app bundle carries (`maps=demo|all`, docs/runtime/building.md),
+//! Which maps an app bundle carries (`maps=demo|all`, docs/apps/cli/building.md),
 //! and the hard-disk seed that brings the Multiplayer Map Pack along.
 //!
 //! * `demo` is [`crate::layout::DISC_FILES`]: the menu, the shared maps, The
@@ -8,7 +8,7 @@
 //!
 //! The map pack is not on the game disc. On the Mac, `h2 play` installs it
 //! into the data root's hard disk as nine 1.0 content packages
-//! (`h2 import-mappack`, docs/game/map-pack.md section 8):
+//! (`h2 import-mappack`, docs/formats/content/map-pack.md section 8):
 //! `<data>/disk/Partition1/TDATA/4D530064/$c/<offer id>/`. A device's data
 //! root is writable but empty at install, so `build.sh` runs the same import
 //! into `bootcache/`[`SEED_DIR`] in the bundle, and the app copies that tree

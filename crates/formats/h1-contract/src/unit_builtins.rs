@@ -1,7 +1,7 @@
 //! The retail Halo 2 script slots the host answers in converted campaigns.
 //! `h1scripts` names them for the compiler; `boot::h1_script_builtins`
 //! installs their handling. Slot evidence is in
-//! docs/halo1/script-builtins.md.
+//! docs/extensions/h1-runtime/script-builtins.md.
 
 /// Halo 1 behavior supplied by the host in converted campaigns.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

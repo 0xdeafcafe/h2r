@@ -1,4 +1,4 @@
-//! The small leaves `bd090` calls (docs/engine/object-update.md, "The
+//! The small leaves `bd090` calls (docs/rewrites/sim-objects/object-update.md, "The
 //! walks in Rust"): the node matrix address `b8bd0`, the animation and
 //! attachment tests `bf5a0`, `bfc90` and `b6780`, and the five node-mask
 //! operations `bff10`, `bfe80`, `bfed0` and `bfe20`. None calls guest

@@ -1,4 +1,4 @@
-//! The in-game Skulls pages (docs/game/skulls.md "Menu", "Choosing them"):
+//! The in-game Skulls pages (docs/extensions/game/skulls.md "Menu", "Choosing them"):
 //! after the campaign difficulty is chosen, a page of the pressing player's
 //! skulls, when that profile has collected any, before the level starts;
 //! and the multiplayer one the variant editor's Skulls row opens.
@@ -11,7 +11,7 @@
 //! screen is), feature `skulls-screen`, showing a [`SkullsScreen`]: Start
 //! Level, the level's options (a Halo 1 level's), then every skull, gold
 //! first. Both pages, the campaign one and the multiplayer one, are one
-//! design (docs/game/skulls.md "The page"):
+//! design (docs/extensions/game/skulls.md "The page"):
 //!
 //! - A collected skull's row is its name and its value, "Mythic: On" (the
 //!   level select's skin has one text a row, so the value is in the
@@ -183,7 +183,7 @@ pub const LEVEL_SELECT_SCREEN_ID: i16 = 11;
 /// for this list at this anchor. The Controls tag's bracket (`ul_03`) was
 /// made for the Controls list, 39 units further left and on another skin:
 /// kept under this list it framed an empty box and the first row's end cap
-/// cut its arm off (docs/game/ui-builder.md, "The checks"), so none of the
+/// cut its arm off (docs/extensions/game/ui-builder.md, "The checks"), so none of the
 /// Controls frame art is kept ([`LIST_LAYOUT`]`.bitmaps_left_of`).
 pub const FRAME: PictureSpec = PictureSpec {
     screen_id: LEVEL_SELECT_SCREEN_ID as u32,
@@ -208,7 +208,7 @@ pub const FRAME_SIZE: [u16; 2] = [128, 256];
 /// header layout 0, puts its second rectangle at top -187; a 14th row would
 /// end at -178, against it).
 pub const VISIBLE_ROWS: i16 = 13;
-/// A skin-0 item's height (docs/game/ui-screens.md "Item spacing").
+/// A skin-0 item's height (docs/extensions/game/ui-screens.md "Item spacing").
 pub const ITEM_HEIGHT: i16 = 22;
 
 /// The level select's frame and list. Its scroll arrows sit where the

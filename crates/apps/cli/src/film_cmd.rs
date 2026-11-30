@@ -3,7 +3,7 @@
 //! `<id>.h2stats` beside it) or a stats container.
 //! `h2 film stat --fields FILE...`: how often each field of the 92-byte
 //! action changes in the films' tick tracks, and what each predictor of the
-//! column encoder stores it in (docs/game/input-film.md, "The encoding").
+//! column encoder stores it in (docs/live/film/input-film.md, "The encoding").
 use anyhow::{Context, Result, ensure};
 use std::{
     fmt::Write as _,

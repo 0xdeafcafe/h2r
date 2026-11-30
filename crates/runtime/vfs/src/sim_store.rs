@@ -1,5 +1,5 @@
-//! Per-map stores of only the bytes a sim reads (docs/runtime/sim.md,
-//! "Sim stores"; docs/live/dedicated-host.md, "Light host").
+//! Per-map stores of only the bytes a sim reads (docs/live/sim-bench/sim.md,
+//! "Sim stores"; docs/live/live-server/dedicated-host/dedicated-host.md, "Light host").
 //!
 //! The retail map is never streamed in a sim or light host that uses
 //! stores. A recording pass ([`RECORD_ENV`] on `h2 sim run`) notes every

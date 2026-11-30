@@ -1,5 +1,5 @@
 //! A process-local watchdog shared by h2, the editor and the lab daemon.
-//! Forensics for explaining a leak afterwards: docs/runtime/agent-api.md
+//! Forensics for explaining a leak afterwards: docs/extensions/agent/agent-api.md
 //! ("Finding a leak after the fact").
 pub mod agent_activity;
 mod diagnostics;

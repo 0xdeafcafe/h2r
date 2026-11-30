@@ -1,4 +1,4 @@
-//! Respawn by definition (docs/editor/realtime-edits.md, "Realtime
+//! Respawn by definition (docs/apps/studio/realtime-edits.md, "Realtime
 //! coverage"): the object definitions behind the `next_spawn` rows of the
 //! Pending tab. A row on an object tag names that tag; a row on a `hlmt` or
 //! a `phmo` names the object tags that reach it. The game remakes every

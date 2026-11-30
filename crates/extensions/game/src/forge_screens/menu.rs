@@ -1,4 +1,4 @@
-//! The Forge menu (docs/game/forge-firefight-ui.md "The screens", the
+//! The Forge menu (docs/extensions/forge/forge-firefight-ui.md "The screens", the
 //! Forge menu): Back's screen while the player flies the monitor, a list
 //! page on the in-game Controller Settings host titled FORGE, its pages
 //! tabs across the top.
@@ -95,7 +95,7 @@ impl Tab {
 /// event's word, after A, B, X and Y (`crate::list_class::BUTTON_EVENT`).
 const BLACK_BUTTON: u32 = 4;
 const WHITE_BUTTON: u32 = 5;
-/// The bumpers' glyphs in the fonts (docs/input/button-icons.md).
+/// The bumpers' glyphs in the fonts (docs/platform/input/button-icons.md).
 const LB: &str = "\u{e105}";
 const RB: &str = "\u{e104}";
 

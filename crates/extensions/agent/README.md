@@ -25,7 +25,7 @@ The agent API server: a Unix socket (a TCP port for the Xbox app) in the game pr
 
 ## Docs
 
-- [agent-api.md](../../../docs/runtime/agent-api.md)
-- [hot-iteration.md](../../../docs/graphics/hot-iteration.md)
-- [framescene.md](../../../docs/graphics/framescene.md)
-- [dedicated-host.md](../../../docs/live/dedicated-host.md)
+- [agent-api.md](../../../docs/extensions/agent/agent-api.md)
+- [hot-iteration.md](../../../docs/platform/hot-render/hot-iteration.md)
+- [framescene.md](../../../docs/rewrites/frame-scene/frame-scene.md)
+- [dedicated-host.md](../../../docs/live/live-server/dedicated-host/dedicated-host.md)

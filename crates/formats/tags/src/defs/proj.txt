@@ -1,5 +1,5 @@
 # Projectiles: the object header, then the projectile layer 0xbc..0x1a4
-# (root size from the schema). Names: docs/formats/tag-definitions.md
+# (root size from the schema). Names: docs/formats/tags/tag-definitions.md
 # (Weapons, equipment, projectiles and damage).
 group proj 0x1a4
   0x0 struct object obje -- the obje layer

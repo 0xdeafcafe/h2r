@@ -20,6 +20,6 @@ The semantic IR for lifted 32-bit x86 code: what an instruction does to architec
 
 ## Docs
 
-- [lifter/LIFTER.md](../../../docs/lifter/LIFTER.md)
-- [lifter/FLOAT.md](../../../docs/lifter/FLOAT.md)
-- [lifter/FLOAT-ABI.md](../../../docs/lifter/FLOAT-ABI.md)
+- [lifter/LIFTER.md](../../../docs/recompiler/README.md)
+- [lifter/FLOAT.md](../../../docs/recompiler/float.md)
+- [lifter/FLOAT-ABI.md](../../../docs/recompiler/x87/float-abi.md)

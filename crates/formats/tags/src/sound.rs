@@ -3,7 +3,7 @@
 //!
 //! This module is deliberately self-contained (hand-written fixed codecs, no
 //! schema/build.rs involvement) so it merges independently of other tag groups.
-//! Layout evidence and its provenance are recorded in `docs/formats/sound.md`.
+//! Layout evidence and its provenance are recorded in `docs/formats/tags/sound.md`.
 //!
 //! Model: a retail Xbox `snd!` tag is only 20 bytes. It selects a run of
 //! *pitch ranges* inside the map's single `ugh!` tag (the "sound cache file
@@ -61,7 +61,7 @@ pub enum Encoding {
     Mono,
     Stereo,
     /// Source name "codec". Retail data shows it holds Xbox ADPCM streams whose
-    /// channel count is not given by this byte; see `docs/formats/sound.md`.
+    /// channel count is not given by this byte; see `docs/formats/tags/sound.md`.
     Codec,
     Unknown(u8),
 }
@@ -96,7 +96,7 @@ pub struct SoundHeader {
     /// Index into the gestalt's extra-info block (+0xe): the lip-sync
     /// resource of this sound's permutations. `0xffff` is none.
     pub extra_info: u16,
-    /// Maximum play time (+0x10); milliseconds (see docs/formats/sound.md).
+    /// Maximum play time (+0x10); milliseconds (see docs/formats/tags/sound.md).
     pub max_play_time: u32,
 }
 impl SoundHeader {
@@ -182,7 +182,7 @@ pub struct Chunk {
 
 /// `ugh!` extra info (block 10, element `0x2c`): the lip-sync resource one
 /// sound's `snd!` `+0xe` index names. Held as one `hklb` raw resource
-/// (docs/halo1/sounds.md, "Dialogue mouth curves").
+/// (docs/tools/h1/assets/sounds.md, "Dialogue mouth curves").
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ExtraInfo {
     /// `+8`: the resource's raw pointer (file selector in the top two bits).
@@ -226,7 +226,7 @@ const EXTRA_INFO_LEN: usize = 0x2c;
 /// A locator element of an extra-info's `+0x18` child block.
 const LOCATOR_LEN: usize = 0x10;
 /// The mouth curve's rate: one aperture byte per tick at 30 Hz (E, the
-/// sampler at `0x218e50` scales it by 1/255; docs/halo1/sounds.md,
+/// sampler at `0x218e50` scales it by 1/255; docs/tools/h1/assets/sounds.md,
 /// "Dialogue mouth curves").
 pub const MOUTH_HZ: u32 = 30;
 /// The head of the locator that finds an extra-info's curve data buffer

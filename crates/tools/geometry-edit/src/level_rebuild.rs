@@ -1,6 +1,6 @@
 //! A sculpted structure's collision, portals and pathfinding rebuilt and
-//! written with the stroke (docs/editor/modeling.md, "Sculpting";
-//! docs/editor/modeling-targets.md, "Structure collision", step 3).
+//! written with the stroke (docs/tools/mesh-edit/modeling.md, "Sculpting";
+//! docs/tools/mesh-edit/modeling-targets.md, "Structure collision", step 3).
 //!
 //! [`read`] takes what indexes the level collision: the level
 //! ([`crate::level_collision::read`]), the portals (`sbsp+0x5c`, `0x24`

@@ -1,4 +1,4 @@
-//! Usage accounting through the router (docs/live/live-api.md "Usage"):
+//! Usage accounting through the router (docs/live/live-server/api/live-api.md "Usage"):
 //! `GET /v1/admin/usage` and `/v1/admin/usage/accounts` are an admin's, and
 //! count what the log says and what the ingest socket metered.
 

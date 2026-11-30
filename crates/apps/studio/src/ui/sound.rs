@@ -1,5 +1,5 @@
 //! The sound editor, the document of a `snd!` tag
-//! (docs/editor/studio-redesign.md, "The sound editor"): it draws the
+//! (docs/apps/studio/studio-redesign.md, "The sound editor"): it draws the
 //! front tab's sound while the Tags tool shows it (else the selected one:
 //! a browsed map has no tabs). A row for each permutation with its
 //! duration and the levels `sound.measure` gives it, the picked one's waveform, **Play** and
@@ -11,7 +11,7 @@
 //! window's gain and smoothing, **Revert** gives the file's back, and
 //! **Undo** takes the document's newest step back, a redraw or a field's
 //! write, as Cmd+Z does (`Action::UndoDoc`,
-//! docs/editor/studio-flow.md, "Shared patterns"). The redraws are
+//! docs/apps/studio/studio-flow.md, "Shared patterns"). The redraws are
 //! `App::sound_mouth_*` ([`crate::app::sound_mouth`]), which `sound.mouth`
 //! shares, and save with the map.
 //! Decoding and playing are the app's ([`crate::app::audition`]); the
@@ -20,7 +20,7 @@
 //!
 //! Under the track, **Preview on** opens a picker of the map's bipeds; the
 //! picked one draws with its `talk` overlay at the weight the curve gives
-//! at the playhead (the face preview, docs/editor/rich-editors.md, slice
+//! at the playhead (the face preview, docs/apps/studio/rich-editors.md, slice
 //! A3, [`crate::app::anim`]'s `face_pose`, which `sound.face` shares).
 //!
 //! Under the face, the **Lines** pane (`ui::voices::lines::sound_pane`)
@@ -166,7 +166,7 @@ pub fn window(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut SoundUi) {
             body(ui, app, gpu, st, id, key);
             // The sound's own lines: new takes the voice that says its
             // path makes, under the sound's waveform on one axis
-            // (docs/editor/studio-flow.md, "Voices and the announcer").
+            // (docs/apps/studio/studio-flow.md, "Voices and the announcer").
             let original = st
                 .clip
                 .as_ref()
@@ -444,7 +444,7 @@ fn body(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut SoundUi, id: TagId, 
             }
         }
         ui.same_line();
-        // One undo for the sound's document (docs/editor/studio-flow.md,
+        // One undo for the sound's document (docs/apps/studio/studio-flow.md,
         // "Shared patterns"): the newest of its steps, the mouth curve's or
         // a field's, as Cmd+Z takes.
         let (can_undo, _) = app.doc_can(Doc::Tag(id));

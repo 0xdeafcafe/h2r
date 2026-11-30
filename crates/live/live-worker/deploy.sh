@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds and deploys the Live Worker (docs/live/live-worker.md, "Deploy").
+# Builds and deploys the Live Worker (docs/live/live-worker/live-worker.md, "Deploy").
 #
 #   crates/live/live-worker/deploy.sh staging
 #   crates/live/live-worker/deploy.sh cutover --yes-production
@@ -161,7 +161,7 @@ if [ "$skip_build" = 0 ]; then
     fi
 
     # The web workspace (web/): the Live app into web/dist, and h2r in the
-    # browser (web/halo2/, docs/runtime/web-play.md, "On live.forbes.red")
+    # browser (web/halo2/, docs/apps/h2-web/web-play.md, "On live.forbes.red")
     # built with base /halo2/ into web/dist/halo2/, over the modules already
     # in web/halo2/public/ (bun run wasm, play-web.sh, game-web.sh,
     # studio-web.sh; the deploy workflow builds them). `bun run build` runs
@@ -176,7 +176,7 @@ if [ "$skip_build" = 0 ]; then
     rm -f "$repo/web/dist/halo2/CNAME" # Pages' custom domain, not an asset here
     # The heavy files (every .wasm, .glb and picture the page fetches, and
     # anything else but code over 1 MiB: isSiteBlob in web/halo2/src/siteBlobs.ts)
-    # leave the static assets for R2 (docs/runtime/web-play.md, "Heavy
+    # leave the static assets for R2 (docs/apps/h2-web/web-play.md, "Heavy
     # files"): hashed, moved into $site_blobs and listed in
     # web/dist/halo2/blobs.json. They are uploaded after the sign-in.
     step "site blobs: /halo2/'s heavy files out of the assets into $site_blobs"
@@ -281,7 +281,7 @@ else
     printf '%s\n' "$made"
 fi
 
-# h2r in the browser's heavy files (docs/runtime/web-play.md, "Heavy
+# h2r in the browser's heavy files (docs/apps/h2-web/web-play.md, "Heavy
 # files"), before the deploy whose page names them: each blob the build
 # split out goes to the bucket at site/<sha256> (src/siteblob.rs), unless the
 # Worker live now already serves it (a HEAD of /halo2/blob/<sha256> that

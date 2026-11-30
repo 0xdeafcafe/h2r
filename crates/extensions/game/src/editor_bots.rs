@@ -1,8 +1,8 @@
 //! Bots by request: `bots.add` and `bots.remove` on a running game, and
 //! Studio's own game with bots (`h2 play --editor --bots N
-//! [--bot-difficulty X]`, docs/editor/game-view.md, "Bots").
+//! [--bot-difficulty X]`, docs/apps/studio/game-view.md, "Bots").
 //!
-//! Every bot is a phantom peer (docs/game/bots.md, "1. Decision"): a
+//! Every bot is a phantom peer (docs/live/bots/bots.md, "1. Decision"): a
 //! Clanker brain put on the books of [`bots::phantom::global`], which
 //! seats it in the lobby or game this console hosts, as it seats the
 //! Clankers page's bots. A local controller seat is a person's, never a
@@ -416,7 +416,7 @@ pub fn remove_call(v: serde_json::Value, seater: &Seater) -> Result<serde_json::
     reply(changed, seater)
 }
 
-/// Registers `bots.add` and `bots.remove` (docs/runtime/agent-api-sim.md,
+/// Registers `bots.add` and `bots.remove` (docs/extensions/agent/agent-api-sim.md,
 /// "Seating bots").
 pub fn add_methods(agent: &agent::Agent) {
     agent.add_game_method(bot_seats::ADD, Access::Act, |v, ctx| {

@@ -1,5 +1,5 @@
 """Measure the look the Xbox room's stills are rendered with, for the page to
-repeat (docs/runtime/web-room.md, "The light").
+repeat (docs/apps/h2-web/web-room.md, "The light").
 
     blender -b --python web/halo2/scripts/room_look.py
 

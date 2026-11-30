@@ -1,4 +1,4 @@
-//! Line of sight against the map's collision (docs/game/bots.md, section
+//! Line of sight against the map's collision (docs/live/bots/bots.md, section
 //! 3.1).
 //!
 //! [`Walls`] holds every collision surface of the structure BSP as

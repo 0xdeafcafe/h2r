@@ -7,7 +7,7 @@ use runtime::{CpuAbi, ExecCtx, GuestFault, TransferAbi};
 pub struct NativePhysics;
 
 /// The Havok world step, phase 5 of the simulation rewrite
-/// (docs/engine/sim-rewrite-havok.md), with no switch. The world passes
+/// (docs/rewrites/sim-havok/sim-rewrite-havok.md), with no switch. The world passes
 /// replay the retail frame at their resume sites,
 /// and the kernels they absorb answer every call they cover
 /// (`engine::sim_physics::parity`): the broadphase batch update, the
@@ -22,7 +22,7 @@ pub const PHYSICS: &str = "sim.native.physics";
 impl Feature for NativePhysics {
     fn manifest(&self) -> Manifest {
         Manifest::new("native-simulation-physics", "Native simulation updates").always_on()
-            .doc("docs/perf/sim-budget.md")
+            .doc("docs/live/sim-bench/sim-budget.md")
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
@@ -208,7 +208,7 @@ fn install_physics(b: &mut Builder) {
     // The closest-feature query, whole: it and the region only it reaches
     // (the triangle case `0x303dd0` and its penetration call) leave the
     // lift. A call the model refuses has no lifted body to run, so it stops
-    // by name (docs/engine/havok-convex.md, "The query arm").
+    // by name (docs/rewrites/sim-havok/havok-convex.md, "The query arm").
     let query = &points::HAVOK_CLOSEST_QUERY;
     b.raw()
         .implement(query, PHYSICS, move |cpu, ctx, _| {

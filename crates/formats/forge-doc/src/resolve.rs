@@ -1,5 +1,5 @@
 //! Entry ops lowered to the placement ops an adapter applies
-//! (docs/game/forge-map-variants.md, "The ops").
+//! (docs/extensions/forge/forge-map-variants.md, "The ops").
 //!
 //! An entry op names its target by identity. [`resolve`] walks the ops
 //! keeping each identity's running index in its block through appends and

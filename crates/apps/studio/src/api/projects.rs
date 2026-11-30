@@ -1,6 +1,6 @@
-//! `project.*` and `edits.*` (docs/editor/agent-api.md, "Projects and edit
+//! `project.*` and `edits.*` (docs/apps/studio/agent-api/agent-api.md, "Projects and edit
 //! files"): the tag workspace's projects and edit files over the tree
-//! (docs/editor/tag-workspace.md, "Projects", "Edits are data"),
+//! (docs/tools/workspace/tag-workspace.md, "Projects", "Edits are data"),
 //! registered in [`super::seams`]. Each call reads the files again, so an
 //! edit file changed in an editor or by `h2 tags edits set` is what the
 //! next call sees. `project.play` loads the build in the paired game
@@ -263,7 +263,7 @@ pub(super) fn build_with(roots: &Roots, p: &P, kits: &[String]) -> Reply {
 
 /// `project.play`: the pairing first, so nothing is built for no game;
 /// then the build, then the game's `maps.load` by the package's map id
-/// (docs/editor/tag-workspace.md, "Running built maps in the game").
+/// (docs/tools/workspace/tag-workspace.md, "Running built maps in the game").
 fn play(app: &App, roots: &Roots, p: &P) -> Reply {
     let (endpoint, _) = super::preview::paired(app).map_err(|e| {
         err(

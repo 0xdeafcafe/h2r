@@ -1,4 +1,4 @@
-//! The playback HUD's feed (docs/game/theater.md, "The playback HUD"): the
+//! The playback HUD's feed (docs/live/theater-state/theater.md, "The playback HUD"): the
 //! transport's track as the HUD kit's `theater` HUD
 //! (`hud_kit_core::views::theater`, `content/core/huds/theater.hud.yaml`),
 //! which the game's own HUD code draws with the disc's font and its battery

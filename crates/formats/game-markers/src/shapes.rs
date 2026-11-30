@@ -247,7 +247,7 @@ pub fn post_step(area: &Area) -> usize {
     }
 }
 
-/// The boundary of `area` (docs/game/gametype-marker-forms.md,
+/// The boundary of `area` (docs/formats/game-markers/gametype-marker-forms.md,
 /// "Boundaries"), the same in the edit and the play form: [`wall_of`]
 /// its outline from its lowest to its highest.
 pub fn wall(mesh: &mut Mesh, area: &Area, colour: [f32; 3]) {

@@ -1,5 +1,5 @@
 //! A local user's HUD in Rust: the work of `0x001917eb` and of the HUD
-//! render it jumps to, `0x0013954b` (docs/graphics/native-hud-overlay.md,
+//! render it jumps to, `0x0013954b` (docs/rewrites/native-render/ui/native-hud-overlay.md,
 //! "The HUD draw in Rust"). Neither guest body runs.
 //!
 //! | Guest | Rust |

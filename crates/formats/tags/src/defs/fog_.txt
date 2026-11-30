@@ -1,4 +1,4 @@
-# fog : planar fog. crates/formats/tags/src/lighting.rs (Atmosphere::decode, Fog); docs/formats/lighting.md.
+# fog : planar fog. crates/formats/tags/src/lighting.rs (Atmosphere::decode, Fog); docs/formats/tags/lighting.md.
 # The four references are absent from the schema (definition-only).
 group 666f6720 0x60 align 4
   0x0 unknown 0x4

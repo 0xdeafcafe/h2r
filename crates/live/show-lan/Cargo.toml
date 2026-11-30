@@ -1,6 +1,6 @@
 [package]
 name = "show-lan"
-description = "The show channel's LAN carrier: authenticated actor-channel datagrams between System Link peers (docs/game/rules-world-api.md, slice W11)"
+description = "The show channel's LAN carrier: authenticated actor-channel datagrams between System Link peers (docs/formats/rules/rules-world-api.md, slice W11)"
 edition.workspace = true
 version.workspace = true
 license.workspace = true

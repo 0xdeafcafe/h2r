@@ -103,7 +103,7 @@ const SHADOW_STRENGTH: u32 = 0xf8;
 const SHADOW_THRESHOLD: u32 = 0x0045_dbd8;
 
 /// The shadow byte the light loop hands the passes (`0x00031e02`..
-/// `0x00031e37`; docs/graphics/native-light-gather.md, step 8): set when
+/// `0x00031e37`; docs/rewrites/native-render/lighting/native-light-gather.md, step 8): set when
 /// the definition's bit 3 is clear, the dynamic-shadow byte is set, the
 /// record's strength is above the threshold word and the posed volume's
 /// kind is not 0 (a sphere). The passes keep it only while the light's

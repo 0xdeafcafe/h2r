@@ -1,7 +1,7 @@
 //! The outliner's folders, as pure data: our screens grouped by the first
 //! dotted segment of their names, the disc's retail screens by their tag
 //! path, and what a folder or a root shows as a grid of previews
-//! ([`Browse`]). No disc, no UI toolkit. docs/editor/editor.md "UI Screens".
+//! ([`Browse`]). No disc, no UI toolkit. docs/apps/studio/editor.md "UI Screens".
 
 use std::collections::HashMap;
 

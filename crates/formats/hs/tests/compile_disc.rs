@@ -2,7 +2,7 @@
 //! source, alone, and count those whose nodes equal the map's
 //! ([`hs::first_difference`]). This is the evidence that the compiler's
 //! type rules match what Bungie's compiler emitted
-//! (docs/formats/haloscript.md, "Compiling source"). It reports a share
+//! (docs/formats/hs/haloscript.md, "Compiling source"). It reports a share
 //! and the first few differences; it does not require every one.
 //!
 //! ```sh

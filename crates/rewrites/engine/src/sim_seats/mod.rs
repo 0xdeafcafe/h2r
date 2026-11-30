@@ -1,5 +1,5 @@
 //! Seats and rules, phase 7 of the simulation rewrite
-//! (docs/engine/sim-rewrite.md): the observer camera, per-seat control,
+//! (docs/rewrites/sim-rewrite.md): the observer camera, per-seat control,
 //! look response and targeting, the HUD's per-seat update and the
 //! observer resource predictions, in Rust. Always installed, with no
 //! switch (`sim_bridge::sim_seats`): a decline in the live game is
@@ -115,7 +115,7 @@ pub const PARAMS_ORACLE: Seat = Seat {
 };
 
 /// The local action builder `0x186ab0`: a live seat, and the phantom
-/// executor's (docs/perf/sim-phantom-build.md, "The builder body in Rust").
+/// executor's (docs/live/sim-bench/sim-phantom-build.md, "The builder body in Rust").
 pub const BUILDER: Seat = Seat {
     point: &points::PLAYER_ACTION_BUILD,
     name: "sim.seats.phantom_action_build",

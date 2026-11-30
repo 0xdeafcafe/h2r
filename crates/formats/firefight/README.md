@@ -19,4 +19,4 @@ Portable Firefight definitions and admission rules for a one-team Slayer match. 
 
 ## Docs
 
-- [game/firefight.md](../../../docs/game/firefight.md)
+- [game/firefight.md](../../../docs/formats/firefight/firefight.md)

@@ -1,4 +1,4 @@
-//! The waveform edits of a package sound (docs/editor/studio-redesign.md,
+//! The waveform edits of a package sound (docs/apps/studio/studio-redesign.md,
 //! "The sound editor"): the `sound` item's source WAV is read and never
 //! written; its edit list and permutations are the `<name>.sound.yaml`
 //! beside it (`sound-edit`), a `data` item of the package, which the build

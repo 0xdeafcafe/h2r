@@ -1,6 +1,6 @@
 //! Bounce spots: a narrow strip of walkable floor between two parallel
 //! floor joints, at least one of them a concave crease, and the single
-//! creases the sim's training tries (docs/game/superbounce.md, "Spots in
+//! creases the sim's training tries (docs/live/superbounce/superbounce.md, "Spots in
 //! the geometry", "Bounce").
 //!
 //! At Ascension the touchdown tick's two contacts (normals `(0, −1, 0)` at
@@ -15,7 +15,7 @@
 //! A single concave crease (a flat floor at the foot of a ramp) is a
 //! candidate of its own ([`Shape::Crease`]): the Zanzibar window landing is
 //! one, a flat floor meeting a 17.6° ramp along y −26.70, with no second
-//! joint (docs/game/superbounce.md, "Single creases"). Two ramps meeting
+//! joint (docs/live/superbounce/superbounce.md, "Single creases"). Two ramps meeting
 //! at the bottom, a V ([`Shape::Vee`], Sanctuary's), are single creases
 //! too, ranked high, with the groove's bottom line as the target. A V,
 //! and two creases converging on a tip, are three targets: the bottom line
@@ -52,7 +52,7 @@ const MIN_OVERLAP: f32 = 0.05;
 /// Launch per unit of crease `1 − cos(dihedral)`, from one point:
 /// Ascension's crease (ramp normal z 0.8396 against flat floor) gives the
 /// 17.85 units/s the body gained on the touchdown tick
-/// (docs/game/superbounce.md, "The touchdown tick").
+/// (docs/live/superbounce/superbounce.md, "The touchdown tick").
 pub(crate) const LAUNCH_PER_CREASE: f32 = 17.85 / (1.0 - 0.8396);
 /// A strip that launches slower than this is a landing, not a bounce.
 pub(crate) const MIN_LAUNCH: f32 = 3.0;

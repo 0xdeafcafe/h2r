@@ -1,4 +1,4 @@
-//! The editor in a shared session (docs/game/forge-design.md, F5): its
+//! The editor in a shared session (docs/extensions/forge/forge-design.md, F5): its
 //! edits go to the host as proposals, and what the host stamps is applied
 //! to the session and the world at the tick it names, on every machine.
 use agent::forge::net::{self as agent_net, Replies};
@@ -449,7 +449,7 @@ impl Editor {
         }
     }
 
-    /// A film that holds a shared session plays (docs/game/film-format.md,
+    /// A film that holds a shared session plays (docs/live/film/film-format.md,
     /// "The film file"): the records the playback handed over for this tick
     /// are applied as the recorded machine applied them, in order. The
     /// welcome gives the session its state; each item changes the document

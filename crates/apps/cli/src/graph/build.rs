@@ -1,6 +1,6 @@
 //! `h2 graph build`: the image's functions, edges and data accesses
 //! ([`analyze::access`], [`analyze::prune::Graph`]) with the ownership overlay
-//! on top (docs/tools/graph.md).
+//! on top (docs/apps/cli/graph.md).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;

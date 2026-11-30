@@ -1,4 +1,4 @@
-//! AS10 (docs/engine/asset-store.md, "Build slices"): converted levels kept
+//! AS10 (docs/tools/workspace/asset-store.md, "Build slices"): converted levels kept
 //! in an invented store. The "converter's output" is an invented map; no
 //! disc bytes.
 use std::io::Read;

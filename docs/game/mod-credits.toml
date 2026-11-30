@@ -14,7 +14,7 @@
 # under that name); packages already credited so are left alone. The server
 # records an admin's credit as a server-signed MapCredited event; the
 # manifest the uploader signed, and its MapId, are unchanged
-# (docs/game/maps.md section 5, "Credits").
+# (docs/formats/content/maps.md section 5, "Credits").
 #
 # Keys read: map_id, name, authors, release, released (YYYY, YYYY-MM or
 # YYYY-MM-DD), source_url, notes. `base`, `confidence` and `evidence` are for

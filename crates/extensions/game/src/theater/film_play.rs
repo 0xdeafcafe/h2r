@@ -1,4 +1,4 @@
-//! Playing a film from its game start (docs/game/theater-design.md,
+//! Playing a film from its game start (docs/live/theater-state/theater-design.md,
 //! "Playback"). The player takes the film file's game start
 //! (`film::start::GameStart`), has the game load the map with the film's
 //! options as `level_boot` answers the first map request, and plays from
@@ -46,7 +46,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 /// The options' count of local players (`OPTIONS_PLAYERS` writes it at
-/// `+0x2cc`; docs/runtime/level-boot.md).
+/// `+0x2cc`; docs/apps/app/level-boot.md).
 const OPT_PLAYER_COUNT: usize = 0x2cc;
 /// Controller ports the guest has.
 const PORTS: u32 = 4;

@@ -1,5 +1,5 @@
 //! `0x1251e0`, a sound's level for its scale, from inputs the bridge reads
-//! (docs/engine/sound-instances.md, "Levels"). The class and scale bounds
+//! (docs/rewrites/sim-sound/sound-instances.md, "Levels"). The class and scale bounds
 //! are mixed in linear gain on the x87 (`0x2195f0`), taken back to dB
 //! (`0x2197f0`), and the class's level (`0x127010`, with its ducking) and
 //! the source's level offset are added in SSE. It draws nothing.

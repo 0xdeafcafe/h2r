@@ -1,6 +1,6 @@
 [package]
 name = "live-worker"
-description = "The Live server as a Cloudflare Worker: live-server's routes over D1, R2 and Durable Objects (docs/live/live-worker.md)"
+description = "The Live server as a Cloudflare Worker: live-server's routes over D1, R2 and Durable Objects (docs/live/live-worker/live-worker.md)"
 edition.workspace = true
 version.workspace = true
 license.workspace = true

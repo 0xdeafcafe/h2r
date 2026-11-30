@@ -1,5 +1,5 @@
 //! The guest's own copy of the device state its D3D setters keep
-//! (docs/graphics/d3d-entries.md, "Render-state and texture-state
+//! (docs/rewrites/render-bridge/guest-entries.md, "Render-state and texture-state
 //! setters").
 //!
 //! Each `SetRenderState_*` and `SetTextureState_*` entry pushes NV2A

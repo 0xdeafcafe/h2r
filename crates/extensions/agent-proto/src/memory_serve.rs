@@ -1,5 +1,5 @@
 //! The `host.memory` reads shared by the game and editor socket servers
-//! (docs/runtime/agent-api.md, "Finding a leak after the fact"). Reports,
+//! (docs/extensions/agent/agent-api.md, "Finding a leak after the fact"). Reports,
 //! archive I/O and symbolization run on the requesting connection thread.
 use std::io;
 use std::path::PathBuf;

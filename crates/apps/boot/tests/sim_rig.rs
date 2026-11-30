@@ -1,4 +1,4 @@
-//! Simulation checks on the sim rig (docs/runtime/sim-rig.md): the played
+//! Simulation checks on the sim rig (docs/apps/boot/sim-rig.md): the played
 //! game's tick in this process, on a fixture, with no window, renderer,
 //! audio, kernel or image build.
 //!

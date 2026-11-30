@@ -1,4 +1,4 @@
-//! `markers.*` (docs/game/gametype-markers.md, "Agent API"): the game type
+//! `markers.*` (docs/formats/game-markers/gametype-markers.md, "Agent API"): the game type
 //! markers of the open map as the viewport draws them (`markers.list`),
 //! and the shapes themselves rendered on a grid with no map
 //! (`markers.render`), the content render of the marker set.

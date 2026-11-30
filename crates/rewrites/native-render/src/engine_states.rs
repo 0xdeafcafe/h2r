@@ -1,5 +1,5 @@
 //! An implementation's engine-driven render and texture-stage states
-//! (`tags::material::EngineState`, docs/formats/shader-instances.md) as
+//! (`tags::material::EngineState`, docs/formats/tags/shader-instances.md) as
 //! the native pass's state, for one draw's engine inputs.
 //!
 //! The draw sets the implementation's render states on entry

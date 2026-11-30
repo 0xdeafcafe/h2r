@@ -1,5 +1,5 @@
 //! `theater_state::particles::EffectDefs` from the map's tags in the game
-//! process (docs/game/theater.md, "Playing the state track").
+//! process (docs/live/theater-state/theater.md, "Playing the state track").
 //!
 //! The map's tags are guest memory: the tag table at `[0x4e3b44]` (16-byte
 //! records, the tag's data at `+8`). [`Tags`] reads that memory as the

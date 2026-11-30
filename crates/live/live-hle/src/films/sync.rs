@@ -112,7 +112,7 @@ impl Remote for Archive {
 
 /// The local player's machine tape contains private guest state. Its
 /// library entry stays local even when a previous session queued it. A
-/// client's film holds one (`film::file::FLAG_TAPE`, docs/game/film-format.md
+/// client's film holds one (`film::file::FLAG_TAPE`, docs/live/film/film-format.md
 /// "The machine tape").
 fn machine_tape(path: &Path) -> Result<bool, String> {
     use std::io::Read;

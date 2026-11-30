@@ -1,6 +1,6 @@
 //! A screen doc written back as its file: the canonical form the files in
 //! `content/ui/screens/` are in, so a load and a save with no edit gives the
-//! same bytes (docs/game/ui-builder.md "Screens in YAML").
+//! same bytes (docs/extensions/game/ui-builder.md "Screens in YAML").
 //!
 //! The form: keys in [`super::ScreenDoc`]'s order, two-space indents, a
 //! section left out when it is empty and a field when it is unset, names

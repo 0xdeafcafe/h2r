@@ -21,6 +21,6 @@ Multiplayer bots, called Clankers: the brain that turns what a bot sees into con
 
 ## Docs
 
-- [bots.md](../../../docs/game/bots.md)
-- [sim.md](../../../docs/runtime/sim.md)
-- [dedicated-host.md](../../../docs/live/dedicated-host.md)
+- [bots.md](../../../docs/live/bots/bots.md)
+- [sim.md](../../../docs/live/sim-bench/sim.md)
+- [dedicated-host.md](../../../docs/live/live-server/dedicated-host/dedicated-host.md)

@@ -96,7 +96,7 @@ impl Scene {
     }
 }
 
-// The object-light sky ray (docs/formats/lighting.md, 0x000d1a30) uses
+// The object-light sky ray (docs/formats/tags/lighting.md, 0x000d1a30) uses
 // the signed spherical direction and a positive displacement. The sky
 // model's rotation belongs to the flare/display path.
 fn receiver_to_sky(yaw: f32, pitch: f32) -> Vec3 {

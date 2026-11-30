@@ -1,5 +1,5 @@
 //! Publish the local retail profile and use the returned look in the
-//! Friends player's retail table cell. See docs/live/live-api-social.md.
+//! Friends player's retail table cell. See docs/live/live-server/api/live-api-social.md.
 
 use std::sync::Arc;
 
@@ -11,7 +11,7 @@ use hooks::{BuildError, Builder, Feature, Flow, Manifest};
 use live_proto::{PlayerLook, Xuid};
 use live_telemetry::layout;
 
-const DOC: &str = "docs/live/live-api-social.md";
+const DOC: &str = "docs/live/live-server/api/live-api-social.md";
 const ROW_XUID: u32 = 4;
 const CELL_LOOK: u32 = 0x48;
 

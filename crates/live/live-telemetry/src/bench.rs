@@ -1,4 +1,4 @@
-//! Guest-thread cost of telemetry (docs/live/live-telemetry.md,
+//! Guest-thread cost of telemetry (docs/live/live-telemetry/live-telemetry.md,
 //! "Performance"): synthetic scenes in fixture memory driven tick by tick
 //! through the same entry points the hooks call, timed and allocation
 //! counted on the calling (game) thread. Also the sink worker's packed
@@ -678,7 +678,7 @@ fn scenes_produce_the_golden_output() {
     }
 }
 
-/// The scenes' frames carry what capture fills (docs/live/live-telemetry.md,
+/// The scenes' frames carry what capture fills (docs/live/live-telemetry/live-telemetry.md,
 /// "Velocity, seat, vitality and fire"), so the wire numbers count it.
 #[test]
 fn scenes_fill_velocity_and_vitality() {

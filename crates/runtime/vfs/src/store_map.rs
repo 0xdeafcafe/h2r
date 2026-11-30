@@ -1,4 +1,4 @@
-//! Maps served from the tag store (docs/engine/asset-store.md, "Runtime
+//! Maps served from the tag store (docs/tools/workspace/asset-store.md, "Runtime
 //! assembly").
 //!
 //! The store keeps each map the extractor took as a skeleton and an extent
@@ -33,7 +33,7 @@ pub use tags::repo::StoreFile;
 use tags::repo::skeleton::{Extents, Skeleton};
 pub use tags::repo::skeleton::{MapStatus, StoreStatus, status};
 
-/// A level's image (docs/engine/asset-store.md, "Runtime assembly"): a
+/// A level's image (docs/tools/workspace/asset-store.md, "Runtime assembly"): a
 /// skeleton file and an extent table whose extents are raw files of the
 /// store.
 #[derive(Clone, Debug, PartialEq, Eq)]

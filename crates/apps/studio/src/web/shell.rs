@@ -1,4 +1,4 @@
-//! The web build's window (docs/editor/web-editor.md, "The window"): the
+//! The web build's window (docs/apps/studio-web/web-editor.md, "The window"): the
 //! menu bar, the dockspace and its panels, over one map the page read into
 //! memory. Nothing here touches the browser: the page hands files in as
 //! [`Incoming`] and takes [`Request`]s out, so the same code builds and

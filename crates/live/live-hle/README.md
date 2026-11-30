@@ -3,7 +3,7 @@
 Public API overrides for Halo 2 retail XONLINES/XNet 5849. Opt-in for `h2 play`
 (`--live`, `--live-server`, `--live-local`) and on by default in the app builds
 (`platform.rs`). `entries.rs`
-is the address/name/stack-word inventory from `docs/live/live-boundary.md`. Sign-in
+is the address/name/stack-word inventory from `docs/retail/live-boundary.md`. Sign-in
 operations live in `state.rs`; `network.rs` implements host sockets, keys and
 address routing, with platform FFI confined to `host.rs`. `client.rs` owns the
 HTTP worker, `invites.rs` implements cached friends, invite messages and accepted
@@ -25,7 +25,7 @@ readiness (`socket_wait.rs`, `polling`) and the dedicated tunnel's WebSocket
 wasm32 the socket adapter is `host_windows.rs` (WSASYSNOTREADY),
 `socket_wait_web.rs` opens no readiness source, `tunnel_client_web.rs`
 reports not connected and `tunnel_host_web.rs` has no peers
-(docs/runtime/wasm32-port.md, "Host services").
+(docs/runtime/web-runtime/wasm32-port.md, "Host services").
 
 `Hle::new(LiveConfig)` reads account identities once and chooses a host LAN
 endpoint. `Hle::with_address` supplies an explicit endpoint, while

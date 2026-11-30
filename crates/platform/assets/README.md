@@ -28,5 +28,5 @@ it.
 
 ## Docs
 
-- [docs/formats/bitmaps.md](../../../docs/formats/bitmaps.md)
-- [docs/graphics/graphics.md](../../../docs/graphics/graphics.md)
+- [docs/platform/assets/bitmaps.md](../../../docs/platform/assets/bitmaps.md)
+- [docs/platform/gfx/graphics.md](../../../docs/platform/gfx/graphics.md)

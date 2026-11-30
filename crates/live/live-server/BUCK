@@ -34,7 +34,7 @@ workspace_library(
     name = "live-server",
     crate = "live_server",
     crate_root = "crates/live/live-server/src/lib.rs",
-    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-api.md)",
+    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-server/api/live-api.md)",
     features = [
         "conformance",
         "default",
@@ -89,7 +89,7 @@ workspace_test(
     name = "unit-tests",
     crate = "live_server",
     crate_root = "crates/live/live-server/src/lib.rs",
-    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-api.md)",
+    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-server/api/live-api.md)",
     features = [
         "conformance",
         "default",
@@ -154,7 +154,7 @@ workspace_binary(
     name = "h2-live-server",
     crate = "h2_live_server",
     crate_root = "crates/live/live-server/src/bin/h2-live-server.rs",
-    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-api.md)",
+    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-server/api/live-api.md)",
     features = [
         "conformance",
         "default",
@@ -210,7 +210,7 @@ workspace_test(
     name = "h2-live-server-unit-tests",
     crate = "h2_live_server",
     crate_root = "crates/live/live-server/src/bin/h2-live-server.rs",
-    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-api.md)",
+    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-server/api/live-api.md)",
     features = [
         "conformance",
         "default",
@@ -279,7 +279,7 @@ workspace_test(
     },
     crate = "addresses",
     crate_root = "crates/live/live-server/tests/addresses.rs",
-    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-api.md)",
+    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-server/api/live-api.md)",
     features = [
         "conformance",
         "default",
@@ -348,7 +348,7 @@ workspace_test(
     },
     crate = "admin_server",
     crate_root = "crates/live/live-server/tests/admin_server.rs",
-    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-api.md)",
+    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-server/api/live-api.md)",
     features = [
         "conformance",
         "default",
@@ -417,7 +417,7 @@ workspace_test(
     },
     crate = "bans",
     crate_root = "crates/live/live-server/tests/bans.rs",
-    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-api.md)",
+    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-server/api/live-api.md)",
     features = [
         "conformance",
         "default",
@@ -486,7 +486,7 @@ workspace_test(
     },
     crate = "bots",
     crate_root = "crates/live/live-server/tests/bots.rs",
-    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-api.md)",
+    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-server/api/live-api.md)",
     features = [
         "conformance",
         "default",
@@ -555,7 +555,7 @@ workspace_test(
     },
     crate = "caching",
     crate_root = "crates/live/live-server/tests/caching.rs",
-    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-api.md)",
+    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-server/api/live-api.md)",
     features = [
         "conformance",
         "default",
@@ -624,7 +624,7 @@ workspace_test(
     },
     crate = "clankermatch",
     crate_root = "crates/live/live-server/tests/clankermatch.rs",
-    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-api.md)",
+    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-server/api/live-api.md)",
     features = [
         "conformance",
         "default",
@@ -693,7 +693,7 @@ workspace_test(
     },
     crate = "cloud_saves",
     crate_root = "crates/live/live-server/tests/cloud_saves.rs",
-    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-api.md)",
+    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-server/api/live-api.md)",
     features = [
         "conformance",
         "default",
@@ -762,7 +762,7 @@ workspace_test(
     },
     crate = "content",
     crate_root = "crates/live/live-server/tests/content.rs",
-    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-api.md)",
+    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-server/api/live-api.md)",
     features = [
         "conformance",
         "default",
@@ -831,7 +831,7 @@ workspace_test(
     },
     crate = "coop_sessions",
     crate_root = "crates/live/live-server/tests/coop_sessions.rs",
-    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-api.md)",
+    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-server/api/live-api.md)",
     features = [
         "conformance",
         "default",
@@ -900,7 +900,7 @@ workspace_test(
     },
     crate = "default_hopper",
     crate_root = "crates/live/live-server/tests/default_hopper.rs",
-    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-api.md)",
+    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-server/api/live-api.md)",
     features = [
         "conformance",
         "default",
@@ -969,7 +969,7 @@ workspace_test(
     },
     crate = "film_library",
     crate_root = "crates/live/live-server/tests/film_library.rs",
-    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-api.md)",
+    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-server/api/live-api.md)",
     features = [
         "conformance",
         "default",
@@ -1038,7 +1038,7 @@ workspace_test(
     },
     crate = "films",
     crate_root = "crates/live/live-server/tests/films.rs",
-    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-api.md)",
+    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-server/api/live-api.md)",
     features = [
         "conformance",
         "default",
@@ -1107,7 +1107,7 @@ workspace_test(
     },
     crate = "friends",
     crate_root = "crates/live/live-server/tests/friends.rs",
-    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-api.md)",
+    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-server/api/live-api.md)",
     features = [
         "conformance",
         "default",
@@ -1176,7 +1176,7 @@ workspace_test(
     },
     crate = "games",
     crate_root = "crates/live/live-server/tests/games.rs",
-    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-api.md)",
+    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-server/api/live-api.md)",
     features = [
         "conformance",
         "default",
@@ -1245,7 +1245,7 @@ workspace_test(
     },
     crate = "hopper_gate",
     crate_root = "crates/live/live-server/tests/hopper_gate.rs",
-    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-api.md)",
+    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-server/api/live-api.md)",
     features = [
         "conformance",
         "default",
@@ -1314,7 +1314,7 @@ workspace_test(
     },
     crate = "hosts_http",
     crate_root = "crates/live/live-server/tests/hosts_http.rs",
-    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-api.md)",
+    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-server/api/live-api.md)",
     features = [
         "conformance",
         "default",
@@ -1383,7 +1383,7 @@ workspace_test(
     },
     crate = "http",
     crate_root = "crates/live/live-server/tests/http.rs",
-    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-api.md)",
+    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-server/api/live-api.md)",
     features = [
         "conformance",
         "default",
@@ -1452,7 +1452,7 @@ workspace_test(
     },
     crate = "local_signin",
     crate_root = "crates/live/live-server/tests/local_signin.rs",
-    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-api.md)",
+    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-server/api/live-api.md)",
     features = [
         "conformance",
         "default",
@@ -1521,7 +1521,7 @@ workspace_test(
     },
     crate = "logcopy",
     crate_root = "crates/live/live-server/tests/logcopy.rs",
-    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-api.md)",
+    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-server/api/live-api.md)",
     features = [
         "conformance",
         "default",
@@ -1590,7 +1590,7 @@ workspace_test(
     },
     crate = "mailbox",
     crate_root = "crates/live/live-server/tests/mailbox.rs",
-    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-api.md)",
+    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-server/api/live-api.md)",
     features = [
         "conformance",
         "default",
@@ -1659,7 +1659,7 @@ workspace_test(
     },
     crate = "matchmaking",
     crate_root = "crates/live/live-server/tests/matchmaking.rs",
-    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-api.md)",
+    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-server/api/live-api.md)",
     features = [
         "conformance",
         "default",
@@ -1728,7 +1728,7 @@ workspace_test(
     },
     crate = "mod_repo",
     crate_root = "crates/live/live-server/tests/mod_repo.rs",
-    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-api.md)",
+    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-server/api/live-api.md)",
     features = [
         "conformance",
         "default",
@@ -1797,7 +1797,7 @@ workspace_test(
     },
     crate = "mutes",
     crate_root = "crates/live/live-server/tests/mutes.rs",
-    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-api.md)",
+    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-server/api/live-api.md)",
     features = [
         "conformance",
         "default",
@@ -1866,7 +1866,7 @@ workspace_test(
     },
     crate = "packages",
     crate_root = "crates/live/live-server/tests/packages.rs",
-    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-api.md)",
+    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-server/api/live-api.md)",
     features = [
         "conformance",
         "default",
@@ -1935,7 +1935,7 @@ workspace_test(
     },
     crate = "page_meta",
     crate_root = "crates/live/live-server/tests/page_meta.rs",
-    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-api.md)",
+    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-server/api/live-api.md)",
     features = [
         "conformance",
         "default",
@@ -2004,7 +2004,7 @@ workspace_test(
     },
     crate = "player_reports",
     crate_root = "crates/live/live-server/tests/player_reports.rs",
-    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-api.md)",
+    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-server/api/live-api.md)",
     features = [
         "conformance",
         "default",
@@ -2073,7 +2073,7 @@ workspace_test(
     },
     crate = "presence_privacy",
     crate_root = "crates/live/live-server/tests/presence_privacy.rs",
-    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-api.md)",
+    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-server/api/live-api.md)",
     features = [
         "conformance",
         "default",
@@ -2142,7 +2142,7 @@ workspace_test(
     },
     crate = "private_events",
     crate_root = "crates/live/live-server/tests/private_events.rs",
-    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-api.md)",
+    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-server/api/live-api.md)",
     features = [
         "conformance",
         "default",
@@ -2211,7 +2211,7 @@ workspace_test(
     },
     crate = "ranks",
     crate_root = "crates/live/live-server/tests/ranks.rs",
-    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-api.md)",
+    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-server/api/live-api.md)",
     features = [
         "conformance",
         "default",
@@ -2280,7 +2280,7 @@ workspace_test(
     },
     crate = "recovery",
     crate_root = "crates/live/live-server/tests/recovery.rs",
-    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-api.md)",
+    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-server/api/live-api.md)",
     features = [
         "conformance",
         "default",
@@ -2349,7 +2349,7 @@ workspace_test(
     },
     crate = "relay",
     crate_root = "crates/live/live-server/tests/relay.rs",
-    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-api.md)",
+    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-server/api/live-api.md)",
     features = [
         "conformance",
         "default",
@@ -2418,7 +2418,7 @@ workspace_test(
     },
     crate = "replay_archive",
     crate_root = "crates/live/live-server/tests/replay_archive.rs",
-    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-api.md)",
+    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-server/api/live-api.md)",
     features = [
         "conformance",
         "default",
@@ -2487,7 +2487,7 @@ workspace_test(
     },
     crate = "restart_deadlines",
     crate_root = "crates/live/live-server/tests/restart_deadlines.rs",
-    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-api.md)",
+    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-server/api/live-api.md)",
     features = [
         "conformance",
         "default",
@@ -2556,7 +2556,7 @@ workspace_test(
     },
     crate = "rule_scripts",
     crate_root = "crates/live/live-server/tests/rule_scripts.rs",
-    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-api.md)",
+    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-server/api/live-api.md)",
     features = [
         "conformance",
         "default",
@@ -2625,7 +2625,7 @@ workspace_test(
     },
     crate = "s3_server",
     crate_root = "crates/live/live-server/tests/s3_server.rs",
-    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-api.md)",
+    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-server/api/live-api.md)",
     features = [
         "conformance",
         "default",
@@ -2694,7 +2694,7 @@ workspace_test(
     },
     crate = "session_visibility",
     crate_root = "crates/live/live-server/tests/session_visibility.rs",
-    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-api.md)",
+    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-server/api/live-api.md)",
     features = [
         "conformance",
         "default",
@@ -2763,7 +2763,7 @@ workspace_test(
     },
     crate = "sessions",
     crate_root = "crates/live/live-server/tests/sessions.rs",
-    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-api.md)",
+    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-server/api/live-api.md)",
     features = [
         "conformance",
         "default",
@@ -2832,7 +2832,7 @@ workspace_test(
     },
     crate = "signins",
     crate_root = "crates/live/live-server/tests/signins.rs",
-    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-api.md)",
+    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-server/api/live-api.md)",
     features = [
         "conformance",
         "default",
@@ -2901,7 +2901,7 @@ workspace_test(
     },
     crate = "sim_runs",
     crate_root = "crates/live/live-server/tests/sim_runs.rs",
-    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-api.md)",
+    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-server/api/live-api.md)",
     features = [
         "conformance",
         "default",
@@ -2970,7 +2970,7 @@ workspace_test(
     },
     crate = "stats",
     crate_root = "crates/live/live-server/tests/stats.rs",
-    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-api.md)",
+    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-server/api/live-api.md)",
     features = [
         "conformance",
         "default",
@@ -3039,7 +3039,7 @@ workspace_test(
     },
     crate = "stream",
     crate_root = "crates/live/live-server/tests/stream.rs",
-    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-api.md)",
+    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-server/api/live-api.md)",
     features = [
         "conformance",
         "default",
@@ -3108,7 +3108,7 @@ workspace_test(
     },
     crate = "teams",
     crate_root = "crates/live/live-server/tests/teams.rs",
-    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-api.md)",
+    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-server/api/live-api.md)",
     features = [
         "conformance",
         "default",
@@ -3177,7 +3177,7 @@ workspace_test(
     },
     crate = "tunnel",
     crate_root = "crates/live/live-server/tests/tunnel.rs",
-    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-api.md)",
+    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-server/api/live-api.md)",
     features = [
         "conformance",
         "default",
@@ -3246,7 +3246,7 @@ workspace_test(
     },
     crate = "usage",
     crate_root = "crates/live/live-server/tests/usage.rs",
-    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-api.md)",
+    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-server/api/live-api.md)",
     features = [
         "conformance",
         "default",
@@ -3315,7 +3315,7 @@ workspace_test(
     },
     crate = "variants",
     crate_root = "crates/live/live-server/tests/variants.rs",
-    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-api.md)",
+    description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-server/api/live-api.md)",
     features = [
         "conformance",
         "default",

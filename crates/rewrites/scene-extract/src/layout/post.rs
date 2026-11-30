@@ -1,4 +1,4 @@
-//! Stage 5: the view's post passes (docs/graphics/native-post-hud.md,
+//! Stage 5: the view's post passes (docs/rewrites/native-render/post/native-post-hud.md,
 //! "Stage 5: post and HUD"). What one call of `render_screen_effects`
 //! (`0x00013870`) would draw, read from guest memory at its entry, so the
 //! host can say whether it draws it natively.
@@ -23,7 +23,7 @@
 //!   `0x0002df00` last.
 //!
 //! The frame step reads it into the view's `frame_scene::PostParams`
-//! (`crate::late::post`, docs/graphics/framescene.md, slice 5).
+//! (`crate::late::post`, docs/rewrites/frame-scene/frame-scene.md, slice 5).
 
 use crate::GuestRead;
 

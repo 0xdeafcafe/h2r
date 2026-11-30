@@ -1,5 +1,5 @@
 //! The map variants a game variant may suggest, from this machine
-//! (docs/game/forge-map-variants.md, "How a pick names a map variant"):
+//! (docs/extensions/forge/forge-map-variants.md, "How a pick names a map variant"):
 //! the choices a "Suggest map variants" step offers, and the suggestions a
 //! pick of them makes, for [`super::store::Store::set_maps`] or
 //! `Bundle::with_maps`.

@@ -1,6 +1,6 @@
 //! Stroke digits for the number on a plate (a hill's, a territory's, a
 //! site's): seven segments a digit, drawn as lines, so a number needs no
-//! font and no texture (docs/game/gametype-marker-forms.md, "The parts
+//! font and no texture (docs/formats/game-markers/gametype-marker-forms.md, "The parts
 //! of a marker").
 //!
 //! A digit's cell is [`WIDTH`] wide and one tall, its origin the bottom

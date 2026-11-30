@@ -1,4 +1,4 @@
-//! The game's memory as the bot driver uses it (docs/game/bots.md,
+//! The game's memory as the bot driver uses it (docs/live/bots/bots.md,
 //! sections 2 and 4): local player slots, the Xbox Live account records,
 //! and what a bot sees.
 //!
@@ -87,10 +87,10 @@ pub const GAME_TIME_TICK: u32 = 8;
 pub const UNIT_AIM: u32 = 0x168;
 /// Biped flags (`+0x348`) and their facing-set bit, which the local action
 /// builder's control update clears after it reseeds the look from the aim
-/// (docs/game/bots.md §5.1, "The facing release").
+/// (docs/live/bots/bots.md §5.1, "The facing release").
 pub(crate) const BIPED_FLAGS: u32 = guest_layout::Biped::FLAGS.offset;
 pub(crate) const BIPED_FACING_SET: u8 = guest_layout::unit::FACING_SET;
-/// Crouch request bit on a biped (docs/live/live-gamestate.md).
+/// Crouch request bit on a biped (docs/retail/live-gamestate.md).
 const BIPED_UNIT_FLAGS: u32 = 0x134;
 const BIPED_CROUCH_REQUEST: u32 = 1 << 23;
 
@@ -138,7 +138,7 @@ pub const BODY_DEPLETED: u16 = 1 << 2;
 /// the surface is whole: filled with ones at map reset (`0x183ec0`) and by
 /// `breakable_surfaces_reset`, a bit cleared when its surface breaks. The
 /// collision query passes `[0x4ed280] + 32 * bsp + 1` as the structure's
-/// mask (docs/engine/sim-rewrite-collision.md, 5.4; docs/formats/collision.md,
+/// mask (docs/rewrites/sim-collision/sim-rewrite-collision.md, 5.4; docs/formats/tags/collision.md,
 /// "Breakable mask").
 pub const BREAKABLE_STATE: u32 = 0x004e_d280;
 /// One BSP's mask, bytes.
@@ -236,7 +236,7 @@ fn living_unit(
         return Ok(None);
     }
     // In a vehicle the unit's own position is relative to it
-    // (docs/game/bots.md section 3.9): the vehicle's is where it is.
+    // (docs/live/bots/bots.md section 3.9): the vehicle's is where it is.
     Ok(Some((
         crate::vehicle::read::unit_position(m, body)?,
         m.vec3(body.addr + UNIT_AIM)?,

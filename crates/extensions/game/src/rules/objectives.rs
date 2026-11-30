@@ -1,5 +1,5 @@
 //! The engine's objectives as a script on the host sees and makes them
-//! (docs/game/rules-engine-host.md, "Objectives"): `for each objectives`,
+//! (docs/formats/rules/rules-engine-host.md, "Objectives"): `for each objectives`,
 //! `o.carrier` (`carrier_of`), `spawn_objective`, `reset_objective`,
 //! `delete` of an objective, and the `pickup` and `drop` events.
 //!

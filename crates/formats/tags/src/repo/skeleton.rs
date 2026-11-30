@@ -1,5 +1,5 @@
 //! A map's skeleton and extent table: the map file kept in the store so
-//! that it can be given back byte for byte (docs/engine/asset-store.md,
+//! that it can be given back byte for byte (docs/tools/workspace/asset-store.md,
 //! "The store").
 //!
 //! ```text

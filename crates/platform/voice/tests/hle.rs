@@ -1,6 +1,6 @@
 //! The media-object overrides through the real runtime Runner and Dispatch,
 //! with stand-ins for the engine's DPC and its two completion callbacks
-//! (docs/live/live-voice.md, 3.3).
+//! (docs/platform/voice/live-voice.md, 3.3).
 
 use runtime::{
     CpuAbi, Dispatch, Event, ExecCtx, Guest, GuestFault, Runner, Runtime, TransferAbi, abi,

@@ -1,5 +1,5 @@
 //! Checked tag lookup over the published cache index (`0x122c10`,
-//! `0x122d00`). See `docs/engine/tag_get_checked.md`.
+//! `0x122d00`). See `docs/hooking/guest-layout/tag_get_checked.md`.
 //!
 //! The cache loader (`0x1228f0`) publishes two guest pointers that most of
 //! the engine reads directly: the tag-index header and the tag-entry table.
@@ -19,7 +19,7 @@ pub const TAG_INDEX_GLOBAL: u32 = crate::points::TAG_INDEX.base;
 /// checked lookup uses this, not the index header's own `+8` pointer.
 pub const TAG_ENTRIES_GLOBAL: u32 = crate::points::TAG_ENTRIES.base;
 
-/// Tag-index header fields read here (`docs/formats/map-format.md`).
+/// Tag-index header fields read here (`docs/formats/map/map-format.md`).
 pub mod index_layout {
     /// Guest pointer to the 12-byte group records, sorted for bsearch.
     pub const GROUPS: u32 = 0x00;

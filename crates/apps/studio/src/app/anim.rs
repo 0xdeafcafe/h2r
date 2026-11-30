@@ -1,6 +1,6 @@
 //! Model poses: a `jmad` tag's animations listed, and one sampled on the
-//! model that uses it (docs/editor/agent-api.md, "Model poses"; slice M1
-//! of docs/editor/rich-editors.md). The Animation window ([`crate::ui`]) and the agent API
+//! model that uses it (docs/apps/studio/agent-api/agent-api.md, "Model poses"; slice M1
+//! of docs/apps/studio/rich-editors.md). The Animation window ([`crate::ui`]) and the agent API
 //! (`anim.list`, `anim.pose`, [`crate::api::anim`]) both go through the
 //! `App` methods here, so they are one path.
 //!
@@ -165,7 +165,7 @@ pub struct PoseAnswer {
 /// The animation's rate: the graph's own 30 Hz.
 pub const HZ: f32 = 30.0;
 
-/// The timeline's scrub head and play state (docs/editor/studio-redesign.md,
+/// The timeline's scrub head and play state (docs/apps/studio/studio-redesign.md,
 /// "The animation editor", **Timeline**): a frame position over a clip's
 /// frames at [`HZ`], times a speed, optionally looping.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -764,7 +764,7 @@ impl App {
         let mut notes = Vec::new();
         if events.iter().any(|&n| n > 0) {
             notes.push(
-                "events are counted, not decoded (docs/formats/animation.md, \"Open items\")"
+                "events are counted, not decoded (docs/formats/tags/animation.md, \"Open items\")"
                     .to_owned(),
             );
         }

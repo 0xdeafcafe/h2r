@@ -1,4 +1,4 @@
-//! The sound table's bridge (docs/engine/sound-instances.md): the outside
+//! The sound table's bridge (docs/rewrites/sim-sound/sound-instances.md): the outside
 //! sound entries as Rust bodies over `sim_sound::instances::Sounds`
 //! ([`entries`]), the tick's sound phase, and the readers that hand the
 //! table its inputs while tags, units and class state live in guest

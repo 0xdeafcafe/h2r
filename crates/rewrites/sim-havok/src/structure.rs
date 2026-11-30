@@ -1,5 +1,5 @@
 //! The polygon that a structure child builds from a BSP surface's edge ring
-//! (docs/engine/havok-structure.md). Keep vertex order and all four SSE
+//! (docs/rewrites/sim-havok/havok-structure.md). Keep vertex order and all four SSE
 //! lanes, including the feature ID in w.
 //!
 //! [`build`] is the builder `0x001edd00` on a [`Journal`]: every word it

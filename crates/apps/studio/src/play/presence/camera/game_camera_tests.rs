@@ -1,4 +1,4 @@
-//! M2 of docs/editor/live-mirror.md over the fake game: the `camera`
+//! M2 of docs/apps/live-mirror/live-mirror.md over the fake game: the `camera`
 //! layer from a scene source, Game camera, frustums and a frame per step.
 use super::*;
 use crate::api::Api;

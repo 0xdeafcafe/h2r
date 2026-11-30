@@ -1,5 +1,5 @@
 //! The legacy HUD builtins retained in the retail Halo 2 executable.
-//! Evaluators and signatures are verified in docs/halo1/text.md.
+//! Evaluators and signatures are verified in docs/tools/h1/campaign/text.md.
 
 use std::collections::HashMap;
 

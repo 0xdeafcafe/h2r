@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs every live telemetry benchmark (docs/live/live-telemetry.md,
+# Runs every live telemetry benchmark (docs/live/live-telemetry/live-telemetry.md,
 # "Performance") and collects their JSON in one directory:
 #
 #   guest.json   the game thread's cost per tick, allocations per tick, the

@@ -11,8 +11,8 @@
 //! passes through. The inner backend is never written.
 //!
 //! The boot runner uses it to swap button-icon glyphs in the disc's font
-//! files (`docs/input/button-icons.md`) and to serve the package set's maps
-//! (`docs/runtime/storage.md`, "Filesystem implementations").
+//! files (`docs/platform/input/button-icons.md`) and to serve the package set's maps
+//! (`docs/runtime/vfs/storage.md`, "Filesystem implementations").
 use std::collections::HashMap;
 use std::io;
 use std::sync::Arc;

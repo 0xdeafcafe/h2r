@@ -1,4 +1,4 @@
-//! Machine snapshots, phase 3 (docs/runtime/snapshots.md): the kernel's
+//! Machine snapshots, phase 3 (docs/runtime/snapshot/snapshots.md): the kernel's
 //! `Core` and the machine's threads as `kcore` and `machine` sections.
 //!
 //! Every saved type lists all its fields ([`persist_struct!`] destructures

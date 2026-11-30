@@ -22,9 +22,9 @@ Native animation sampling: each guest animation is copied out once into a `Clip`
 
 ## Docs
 
-- [engine/anim-sampling.md](../../../docs/engine/anim-sampling.md)
-- [engine/skeleton-walk.md](../../../docs/engine/skeleton-walk.md)
-- [engine/markers.md](../../../docs/engine/markers.md)
-- [engine/palette.md](../../../docs/engine/palette.md)
-- [engine/sim-rewrite.md](../../../docs/engine/sim-rewrite.md)
-- [engine/sim-rewrite-objects.md](../../../docs/engine/sim-rewrite-objects.md)
+- [engine/anim-sampling.md](../../../docs/rewrites/sim-anim/anim-sampling.md)
+- [engine/skeleton-walk.md](../../../docs/rewrites/engine/skeleton-walk.md)
+- [engine/markers.md](../../../docs/rewrites/engine/markers.md)
+- [engine/palette.md](../../../docs/rewrites/engine/palette.md)
+- [engine/sim-rewrite.md](../../../docs/rewrites/sim-rewrite.md)
+- [engine/sim-rewrite-objects.md](../../../docs/rewrites/sim-objects/sim-rewrite-objects.md)

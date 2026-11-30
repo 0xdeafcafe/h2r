@@ -1,5 +1,5 @@
 //! Model parts for the light passes, built at load
-//! (docs/graphics/native-lights.md, "Gathered groups in the scene"): what
+//! (docs/rewrites/native-render/lighting/native-lights.md, "Gathered groups in the scene"): what
 //! a light layer drawn from its scene group alone needs to draw an object
 //! entry without the guest's geometry handler (`0x0004d0b0`).
 //!

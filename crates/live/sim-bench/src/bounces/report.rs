@@ -1,5 +1,5 @@
 //! The bounce search's report (`bounces.json`, `bounces.md`,
-//! `bounces.verified`; docs/runtime/bounce-search.md, "The command"):
+//! `bounces.verified`; docs/live/bots/training/bounce-search-fork.md, "The command"):
 //! every run's trials pooled, each site's bounce region, its window and
 //! what the window is to a player, and the sites ranked.
 
@@ -261,7 +261,7 @@ fn summarize_site(
     // Each point's outcome a variant. The region is in the coordinates
     // asked for: a trial the floor slowed has its last airborne row ticks
     // later and a bounce's is inside the floor, so the rows as measured
-    // carry failures away from bounces (docs/runtime/bounce-search.md,
+    // carry failures away from bounces (docs/live/bots/training/bounce-search-fork.md,
     // "The region and the ease").
     let mut outcomes: Vec<Vec<Option<Outcome>>> = vec![vec![None; x.bases.len()]; x.points.len()];
     for t in run.trials.iter().filter(mine) {
@@ -531,7 +531,7 @@ pub fn proven(r: &BouncesReport) -> Vec<Proven> {
     out
 }
 
-/// `proven` as a verified file's text (docs/game/superbounce.md,
+/// `proven` as a verified file's text (docs/live/superbounce/superbounce.md,
 /// "Verifying spots"; `superbounce::verified`, whose `parse` a game test
 /// reads this with): the header, then a `bounce proven` line each.
 pub fn verified_text(proven: &[Proven]) -> String {

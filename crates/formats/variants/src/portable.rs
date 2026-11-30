@@ -1,13 +1,13 @@
 //! `.h2variant`: our file for a game variant outside the game. JSON, so
 //! people can read what it is, with the 0x130-byte record as hex as the
 //! source of truth (unknown bytes travel too). The game never reads it, so
-//! it has no signature (docs/editor/variants.md, "Portable files").
+//! it has no signature (docs/formats/variants/variants.md, "Portable files").
 //!
 //! Version 2 is a whole game variant: the name and description, who made
 //! it, the record, and, when the record's extension block names a rules
 //! script (mode 2), the script itself: its IR blob and, optionally, its
 //! source. The record carries the 8-byte hash prefix that names the
-//! script (docs/game/rules-engine.md, "Carrying a script"); the file
+//! script (docs/formats/rules/rules-engine.md, "Carrying a script"); the file
 //! carries the blob that prefix names, so it plays with no server.
 //! [`Bundle::canonical`] is the file's one byte form and [`Bundle::id`]
 //! its SHA-256, so the same variant is the same id everywhere (Live's
@@ -21,7 +21,7 @@
 //! A script's own variant is [`record_for`]'s record: the stock record of
 //! the script index for Slayer scripts with only common settings, otherwise
 //! its retail engine, with the script's `settings`, its name and the reference to
-//! it. [`from_script`] makes its bundle (docs/game/rules-variants.md, "The
+//! it. [`from_script`] makes its bundle (docs/formats/variants/rules-variants.md, "The
 //! record of a script").
 
 use std::collections::BTreeMap;
@@ -40,7 +40,7 @@ pub const VERSION_1: u32 = 1;
 pub const EXTENSION: &str = "h2variant";
 
 /// A description's length, UTF-16 units (the game's clan description
-/// keyboard, docs/game/game-options.md section 4).
+/// keyboard, docs/extensions/game/game-options.md section 4).
 pub const MAX_DESCRIPTION_UNITS: usize = 150;
 /// The rules IR's cap (`rules::ir::MAX_IR_BYTES`).
 pub const MAX_IR: usize = rules::ir::MAX_IR_BYTES;
@@ -103,7 +103,7 @@ pub struct ScriptPart {
 }
 
 /// A map variant the game variant's author made it for
-/// (docs/game/forge-map-variants.md, "How a pick names a map variant"): the base map's
+/// (docs/extensions/forge/forge-map-variants.md, "How a pick names a map variant"): the base map's
 /// SHA-256, the map variant's document id and its name, for people.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MapSuggestion {
@@ -586,7 +586,7 @@ impl Attach {
     }
 }
 
-/// The name rules for a variant name (docs/game/game-options.md section
+/// The name rules for a variant name (docs/extensions/game/game-options.md section
 /// 4, "The design"): 1 to 31 UTF-16 units, the record's whole field, with
 /// no leading or trailing space, no control character, no `|` (the text
 /// scanner's escape), none of the scanner's alignment units
@@ -641,7 +641,7 @@ fn text_chars(s: &str) -> Result<(), &'static str> {
 /// option left out takes its default). It refuses what the game would not
 /// keep ([`record::refused`]) and a name the name rules refuse; nothing
 /// falls back to another value. The one builder of a variant from a
-/// script (docs/game/rules-variants.md, "The record of a script").
+/// script (docs/formats/variants/rules-variants.md, "The record of a script").
 pub fn record_for(
     ir: &rules::Ir,
     options: &[(String, rules::ir::OptionValue)],
@@ -681,7 +681,7 @@ pub fn record_for_named(
 /// its type area and play without teams use the script index, whose stock
 /// type area is zero. A team script stays on Slayer's index: the retail
 /// pregame lobby reads the record's engine for its team rows, and the
-/// script index has no engine object until a game starts (docs/game/notes/2026-11-24-game-type-engine-reads.md,
+/// script index has no engine object until a game starts (docs/formats/rules/notes/2026-11-24-game-type-engine-reads.md,
 /// "The engine table"), so the lobby built an empty Game Setup list, an
 /// empty Quick Options and a broken player list for Siege. The game's
 /// start moves the record onto the script index with its type area
@@ -880,7 +880,7 @@ pub fn retail_options(ir: &rules::Ir, v: &GameVariant) -> Result<u32, PortableEr
 /// maps as every other type does: its type area has no setting a script
 /// option reads, so the built-in plays its default options.
 /// `v` is not changed: the stored record and the wire keep its bytes
-/// (docs/game/game-types-without-carriers.md, "Retail records").
+/// (docs/formats/rules/game-types-without-carriers.md, "Retail records").
 pub fn script_record_of_retail(v: &GameVariant) -> Result<Option<GameVariant>, PortableError> {
     let ty = v.game_type();
     if matches!(ty, GameType::Script | GameType::Other(_)) {

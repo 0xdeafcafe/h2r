@@ -1,4 +1,4 @@
-//! Retopology, unwrap and simplification (docs/editor/modeling.md,
+//! Retopology, unwrap and simplification (docs/tools/mesh-edit/modeling.md,
 //! "Retopology, unwrap and LODs"): manifoldness kept, face budgets met,
 //! boundaries and sharp edges kept, charts that do not overlap, and LOD
 //! ratios.

@@ -1,4 +1,4 @@
-//! Read-only trace of the title's matchmaking state (docs/runtime/agent-api.md).
+//! Read-only trace of the title's matchmaking state (docs/extensions/agent/agent-api.md).
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -280,7 +280,7 @@ impl Observer {
 impl hooks::Feature for Observer {
     fn manifest(&self) -> hooks::Manifest {
         hooks::Manifest::new("agent-matchmaking", "Agent API: matchmaking transitions")
-            .doc("docs/runtime/agent-api.md")
+            .doc("docs/extensions/agent/agent-api.md")
     }
 
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {

@@ -16,7 +16,7 @@
 //! pinned file prefix holding the raw data does not move, and slots keep
 //! their datums. New chunks point at raw resources added to the set.
 //!
-//! Layouts and evidence: `docs/halo1/sounds.md` ("The Halo 2 gestalt").
+//! Layouts and evidence: `docs/tools/h1/assets/sounds.md` ("The Halo 2 gestalt").
 
 use tags::bytes::u32_at;
 use map::FourCC;

@@ -1,4 +1,4 @@
-//! The mod repository's reads (docs/live/live-api.md "Custom maps"):
+//! The mod repository's reads (docs/live/live-server/api/live-api.md "Custom maps"):
 //! `GET /v1/maps` sorted newest or most downloaded, filtered by base map,
 //! category, publisher and text, paged by cursor, each item with its log
 //! position and download count; and the download count itself, one per
@@ -558,7 +558,7 @@ async fn put_admin(h: &Harness, auth: (&'static str, String), path: &str, body: 
     h.call(Method::PUT, path, &[auth], body.to_string()).await
 }
 
-/// An admin's details (docs/game/maps.md §5, "Details"): a longer
+/// An admin's details (docs/formats/content/maps.md §5, "Details"): a longer
 /// description, screenshots served from the content store, a contents
 /// report and the map pack, over the publisher's manifest, kept in the
 /// log; and the pack's own info, listed with the maps that name it.
@@ -735,7 +735,7 @@ async fn details_and_packs_are_an_admins_and_are_listed() {
     let _ = std::fs::remove_dir_all(&data_dir);
 }
 
-/// The Mods page's checklist data (docs/game/maps.md §5, "A mod's page"):
+/// The Mods page's checklist data (docs/formats/content/maps.md §5, "A mod's page"):
 /// features, game types and version are checked at publish and listed,
 /// in the list and on the map's own answer; a document without them
 /// lists none.

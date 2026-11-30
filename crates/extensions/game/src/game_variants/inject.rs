@@ -1,5 +1,5 @@
 //! The store's variants in the game's variant list
-//! (docs/game/community-gametypes.md, "The merged block"):
+//! (docs/formats/variants/community-gametypes.md, "The merged block"):
 //!
 //! 1. at each load of the main menu's tags, [`entries`] turns each store
 //!    variant into a `goof` built-in entry: a name id and a description
@@ -65,7 +65,7 @@ fn sim_block() -> Option<[u8; variants::ext::LEN]> {
 }
 
 /// A sim match that plays a rules script (its `[rules]` table,
-/// [`crate::sim_rules::block_for`], docs/runtime/sim.md): [`apply_block`] writes
+/// [`crate::sim_rules::block_for`], docs/live/sim-bench/sim.md): [`apply_block`] writes
 /// `block`, naming that script, on the game's record at its start. `None`
 /// clears it.
 pub fn set_sim_block(block: Option<[u8; variants::ext::LEN]>) {
@@ -76,7 +76,7 @@ fn listed() -> MutexGuard<'static, Vec<Listed>> {
     LISTED.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// The listing as a machine snapshot keeps it (docs/runtime/snapshots.md,
+/// The listing as a machine snapshot keeps it (docs/runtime/snapshot/snapshots.md,
 /// "Feature policies"): the guest's variant list holds our name ids and
 /// description numbers, and this listing is what they mean, so it goes
 /// with the guest memory that names them. [`set_sim_block`]'s block is

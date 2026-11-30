@@ -1,5 +1,5 @@
 //! The preview clock's reading of a shader's animated properties
-//! (docs/editor/rich-editors.md, "Shaders", slice S2): the value of each
+//! (docs/apps/studio/rich-editors.md, "Shaders", slice S2): the value of each
 //! property at a render time, by the game's own evaluation
 //! (`native_render::layer_pass::property_value`: time over the period,
 //! wrapped unless the function is periodic, the mapping function, then

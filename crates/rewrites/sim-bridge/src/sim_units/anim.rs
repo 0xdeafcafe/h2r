@@ -1,5 +1,5 @@
 //! The unit animation state `111650` as typed Rust over typed guest
-//! callouts (docs/engine/sim-world-design.md, slice K2): the live
+//! callouts (docs/rewrites/sim-world/sim-world-design.md, slice K2): the live
 //! [`AnimHost`] on [`UnitCalls`] and the entry. The kernel is
 //! `sim_objects::unit_update::animation_state`; its callees and the
 //! registers each reads (all others dead):
@@ -249,7 +249,7 @@ pub async fn entry(cx: Cx) -> EntryResult {
 
 /// The guest functions the entry calls out to, and the callback it hands
 /// the animation prepare. Declared so the lift keeps them
-/// (docs/lifter/lift-pruning.md, "The replaced list").
+/// (docs/recompiler/emit/lift-pruning.md, "The replaced list").
 pub const GUEST_CALLS: &[u32] = &[
     0x0011_3910,
     0x0010_eef0,

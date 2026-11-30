@@ -1,4 +1,4 @@
-//! The superbounce flight model (docs/game/superbounce.md, "The flight
+//! The superbounce flight model (docs/live/superbounce/superbounce.md, "The flight
 //! model"): a body in free flight, stepped a game tick at a time the way
 //! the engine steps it. Everything that predicts a landing flies it: the
 //! approach guide (`superbounce_guide`), the fall assist and the readout's
@@ -24,9 +24,9 @@
 //!   do; its first stick is the one to hold now.
 //!
 //! The numbers are measured, none guessed: the air stick's in the bot
-//! drill's runs (docs/game/notes/2026-11-21-bot-bounce-sim.md, "the drill
+//! drill's runs (docs/live/bots/notes/2026-11-21-bot-bounce-sim.md, "the drill
 //! four ways"), gravity in the sim's control drops
-//! (docs/game/notes/2026-11-22-seam-drop-depth.md).
+//! (docs/live/superbounce/notes/2026-11-22-seam-drop-depth.md).
 
 use superbounce::Vec3;
 

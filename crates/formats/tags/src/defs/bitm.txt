@@ -19,7 +19,7 @@ group bitm 0x4c align 4
   0x36 enum16 sprite_usage doc="Selects the intended use of the sprite textures." values=blend_add_subtract_max|multiply_min|double_multiply
   0x38 i16 sprite_spacing doc="Sets the gap between packed sprites." -- V: source span +0x38..+0x3c seen=5
   0x3a enum16 format_override doc="Selects an explicit storage format for the bitmap." values=default|force_g8b8|force_dxt1|force_dxt3|force_dxt5|force_alpha_luminance8|force_a4r4g4b4
-  0x3c block sequences_3c 0x3c align 4 -- V count/stride spans bounded and aligned (rebuild.rs:60); element meaning unverified (docs/formats/map-format.md:375)
+  0x3c block sequences_3c 0x3c align 4 -- V count/stride spans bounded and aligned (rebuild.rs:60); element meaning unverified (docs/formats/map/map-format.md:375)
     0x0 unknown 0x4 seen=2
     0x4 unknown 0x4 seen=2
     0x8 unknown 0x4 seen=60 -- small integers
@@ -37,13 +37,13 @@ group bitm 0x4c align 4
       0x14 f32 bottom_edge doc="Gives the bottom boundary of this sprite on its sheet." -- V: source span +0x14..+0x18 seen=many; floats
       0x18 unknown 0x4 seen=many -- floats
       0x1c unknown 0x4 seen=many -- floats
-  0x44 block images 0x74 align 4 -- V every image decodes through assets::bitmap (docs/formats/bitmaps.md; crates/platform/assets/src/bitmap.rs:5)
+  0x44 block images 0x74 align 4 -- V every image decodes through assets::bitmap (docs/platform/assets/bitmaps.md; crates/platform/assets/src/bitmap.rs:5)
     0x0 u32 signature default=1651078253 -- V the group bytes bitm in every retail image; h1bitmaps writes it (h1bitmaps/src/convert.rs:152)
     0x4 u16 width doc="Gives the width of the base mip level in pixels." -- V layout check: LOD size equals the computed layout rounded to 128 bytes for every image (assets/src/bitmap.rs:7)
     0x6 u16 height doc="Gives the height of the base mip level in pixels." -- V as width
     0x8 u8 depth default=1 doc="Counts slices in a volume image." -- V volume slice count, 0 or 1 otherwise (assets/src/bitmap.rs:23)
     0x9 unknown 0x1 seen=zero -- runtime byte, written zero by h1bitmaps (convert.rs:11)
-    0xa enum16 kind values=texture_2d|texture_3d|cube -- V 0 = 2D, 1 = 3D, 2 = cube; cube faces decode coherent (assets/src/bitmap.rs:23, docs/formats/bitmaps.md)
+    0xa enum16 kind values=texture_2d|texture_3d|cube -- V 0 = 2D, 1 = 3D, 2 = cube; cube faces decode coherent (assets/src/bitmap.rs:23, docs/platform/assets/bitmaps.md)
     0xc u16 format -- V Halo pixel-format id, mapped to D3DFormat by assets FORMAT_TABLE with per-format evidence (assets/src/bitmap.rs:13)
     0xe flags16 flags bits=_|_|_|swizzled|linear -- V bit 3 swizzled, bit 4 linear, exactly one for uncompressed formats (assets/src/bitmap.rs:16); other bits unproven
     0x10 i16[2] registration_pixel doc="Locates the registration point in the image." -- V: source span +0x10..+0x14 seen=many

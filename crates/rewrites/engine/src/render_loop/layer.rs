@@ -1,11 +1,11 @@
-//! The layer draw (docs/graphics/layer-draw.md): `0x00044550`, which draws the
+//! The layer draw (docs/rewrites/engine/layer-draw.md): `0x00044550`, which draws the
 //! current layer, and `0x0003bc30`, its loop over the layer's entries. The
 //! entry loop is a Port-grade state machine ([`Entries`]): it stops at its
 //! next guest call with every register as the original has it there. It is
 //! not placed in the game; tests drive the loop through it (the native
 //! lights' split test, and `tests/layer_differential.rs` against the lifted
 //! original). The Rust layer draw itself was removed with its
-//! `impl.render.layer_draw` switch (docs/graphics/render-loop.md).
+//! `impl.render.layer_draw` switch (docs/rewrites/engine/render-loop.md).
 
 use super::{Regs, Step};
 use guest_layout::memory::{GuestMemory, MemFault};

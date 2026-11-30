@@ -19,7 +19,7 @@ use crate::{Config, EliteRows, Fit, KIT_VERSION, Mode};
 /// them was built by `h2 firefight kit` on the retail disc with five or
 /// more drop zones (six where the map has room), a path to both bases and
 /// the tag headroom to spare
-/// (docs/game/firefight.md, "Built-in kits").
+/// (docs/formats/firefight/firefight.md, "Built-in kits").
 pub const MAPS: [&str; 12] = [
     "coagulation",
     "zanzibar",

@@ -1,4 +1,4 @@
-//! Looping sounds on the sound table (docs/engine/sound-instances.md,
+//! Looping sounds on the sound table (docs/rewrites/sim-sound/sound-instances.md,
 //! "Looping sounds").
 //!
 //! A [`Looping`] is one playing looping sound: up to [`TRACKS`] tracks,

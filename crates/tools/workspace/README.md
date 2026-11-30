@@ -1,6 +1,6 @@
 # workspace
 
-The package build (docs/editor/studio-redesign.md, "Packages"): a closed
+The package build (docs/apps/studio/studio-redesign.md, "Packages"): a closed
 registry of builders (`tag`, `edits`, `bitmap`), `Layered` tag sources, and
 `build`, which applies an ordered set of packages to a map's `TagSet`.
 `h2 package check|build` (crates/apps/h2-tools) is its command line.
@@ -14,7 +14,7 @@ that serves each map with the set applied, cached under
 boot gives it, and `firefight_sets.rs` reads Firefight's wave sets, the
 `rules` items of `modes`.
 
-The tag workspace's side (docs/editor/tag-workspace.md): `edits` (edit
+The tag workspace's side (docs/tools/workspace/tag-workspace.md): `edits` (edit
 files from `assets/tag-edits/` and `<data>/workspace/edits/` applied to
 loose tags), `authored` (the `tag` items a map takes, generated under
 `<data>/workspace/generated/`), `project` (projects, each a package's

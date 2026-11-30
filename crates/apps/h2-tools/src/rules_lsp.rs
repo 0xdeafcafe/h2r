@@ -1,6 +1,6 @@
 //! `h2 rules lsp`: a language server for `.rules` files on stdin and
-//! stdout (docs/game/rules-engine.md, "Security and usability"; the editor extensions in
-//! docs/editor/rules-editors.md). Incremental document sync in UTF-16
+//! stdout (docs/formats/rules/rules-engine.md, "Security and usability"; the editor extensions in
+//! docs/formats/rules/rules-editors.md). Incremental document sync in UTF-16
 //! positions; every answer comes from `rules::ide`, as Live's
 //! `POST /v1/rules/ide` does. `workspace/executeCommand` runs the
 //! commands that ask Studio: reload the file into the paired game, and
@@ -32,7 +32,7 @@ const REQUEST_FAILED: i32 = -32803;
 /// Where a diagnostic's code is explained: each diagnostic's
 /// `codeDescription`.
 const CODES_DOC: &str =
-    "https://github.com/0xdeafcafe/h2recomp/blob/master/docs/game/rules-language-types.md#diagnostics-and-the-editor";
+    "https://github.com/0xdeafcafe/h2recomp/blob/master/docs/formats/rules/rules-language-types.md#diagnostics-and-the-editor";
 
 /// The words after which a typed space asks for completions: what comes
 /// next is a label, an event, a game type, a capability, a set, a palette,

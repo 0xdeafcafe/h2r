@@ -1,4 +1,4 @@
-//! **Generate nav** in a Forge session (docs/game/forge-nav.md).
+//! **Generate nav** in a Forge session (docs/tools/forge-nav/forge-nav.md).
 //!
 //! The session asks for a generation ([`forge::Session::generate_nav`])
 //! and the app supplies the generator ([`install`]): `forge-nav` over the
@@ -48,7 +48,7 @@ pub fn available() -> bool {
 }
 
 /// The mesh the last generation made, for the bots of a match
-/// (docs/game/forge-nav.md, "The bots").
+/// (docs/tools/forge-nav/forge-nav.md, "The bots").
 struct Staged {
     map: String,
     mesh: Arc<MapData>,

@@ -1,4 +1,4 @@
-//! The superbounce readout (docs/game/hud-kit.md, "The superbounce
+//! The superbounce readout (docs/tools/hud-kit/hud-kit.md, "The superbounce
 //! readout"): three rows right of the motion tracker and a fourth over
 //! the arming bar, the charge segments round the tracker, and three
 //! navpoints, all drawn by Halo 2's own HUD.
@@ -64,7 +64,7 @@ pub const TARGETS: [&str; 2] = [TARGET_1, TARGET_2];
 
 /// The arrow pointing up, the first of eight a HUD font carries, each 45
 /// degrees clockwise of the last (`font::arrows`, U+E2B0..U+E2B7;
-/// docs/game/hud-kit.md, "Direction arrows").
+/// docs/tools/hud-kit/hud-kit.md, "Direction arrows").
 pub const ARROW_UP: char = '\u{e2b0}';
 /// The arrow pointing down: the fall speed's.
 pub const ARROW_DOWN: char = '\u{e2b4}';
@@ -188,7 +188,7 @@ pub fn window(drop: f32, [min, max]: [f32; 2]) -> f32 {
 }
 
 /// In a primed fall, the drop from the apex and how near the landing is
-/// to the nearest edge of its floor (docs/game/superbounce.md, "The
+/// to the nearest edge of its floor (docs/live/superbounce/superbounce.md, "The
 /// bounce rule"). Metres.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Air {
@@ -222,7 +222,7 @@ pub fn air_value(a: &Air) -> Value {
 }
 
 /// Why a landing by a seam did not bounce, with its numbers: the
-/// tracker's verdict by its first failed test (docs/game/superbounce.md,
+/// tracker's verdict by its first failed test (docs/live/superbounce/superbounce.md,
 /// "Landings"). Speeds in metres a second, distances in metres.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Miss {
@@ -259,7 +259,7 @@ pub struct Next {
 
 /// Which kinds of seam the target navpoints are on: the variant's
 /// `targets` option, or the player's switch of it in the game
-/// (docs/game/superbounce.md, "Targets").
+/// (docs/live/superbounce/superbounce.md, "Targets").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kinds {
     Common,
@@ -281,7 +281,7 @@ impl Kinds {
 }
 
 /// The flashlight's glyph on every layout but Bumper Jumper: White
-/// (U+E105, docs/input/button-icons.md), which the button swap redraws
+/// (U+E105, docs/platform/input/button-icons.md), which the button swap redraws
 /// as the bound key's picture on the other input sets.
 pub const FLASHLIGHT: char = '\u{e105}';
 /// The flashlight's glyph on Bumper Jumper: X (U+E102).

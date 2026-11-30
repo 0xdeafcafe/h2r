@@ -1,4 +1,4 @@
-//! Block-out pieces (docs/game/forge-blockout.md): a definition, its canonical
+//! Block-out pieces (docs/extensions/forge/forge-blockout.md): a definition, its canonical
 //! name and the generators that turn it into a closed shell of convex faces
 //! and the convex hulls Havok collides with.
 //!

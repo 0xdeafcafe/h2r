@@ -1,4 +1,4 @@
-//! Monitor looks and poses in a film (docs/game/forge-monitor-appearance.md,
+//! Monitor looks and poses in a film (docs/extensions/forge/forge-monitor-appearance.md,
 //! "Theater", ML8): the two record subtypes of a Forge entry that carry them,
 //! the recorder that writes them and its seek checkpoint, the playback that
 //! reads them back into the seats the live session draws from, the

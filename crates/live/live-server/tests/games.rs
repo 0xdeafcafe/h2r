@@ -1190,7 +1190,7 @@ async fn players_join_themselves_and_only_the_host_ends_the_game() {
     );
 }
 
-/// Superbounces and bounce deaths (docs/game/superbounce.md, "Recording"):
+/// Superbounces and bounce deaths (docs/live/superbounce/superbounce.md, "Recording"):
 /// only the host reports them, for players of the game with a chain of at
 /// least 1; the game serves them, a bot's included, and the stats summary
 /// counts them in the totals and in the rows of players with accounts.
@@ -1321,7 +1321,7 @@ async fn the_host_reports_bounces_and_the_game_and_stats_serve_them() {
     );
 }
 
-/// Teabags (docs/game/teabag.md, "Recording"): only the host reports them,
+/// Teabags (docs/extensions/game/teabag.md, "Recording"): only the host reports them,
 /// for two players of the game who are not the same one; the game serves
 /// them, a bot's included, and the players who joined after its first kill;
 /// the stats summary counts them in the totals and, given and received, in
@@ -1439,7 +1439,7 @@ async fn the_host_reports_teabags_and_the_game_and_stats_serve_them() {
     );
 }
 
-/// Medals (docs/live/live-api.md, "Medals"): the host reports the game's
+/// Medals (docs/live/live-server/api/live-api.md, "Medals"): the host reports the game's
 /// own, a guest none and an id that is not Halo 2's is refused. The game,
 /// the game list, the stats summary and the account's medals serve what
 /// Live worked out: the game's Double Kill and Killing Spree, Incel at

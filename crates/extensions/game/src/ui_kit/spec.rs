@@ -1,7 +1,7 @@
 //! A screen of ours as data: what it shows and what each row does, in a
 //! form the static checks ([`check`]), the offline preview
 //! (`ui_kit::preview`), the open-screen log line and the agent API's UI
-//! stack can all read (docs/game/ui-screens.md "Describe").
+//! stack can all read (docs/extensions/game/ui-screens.md "Describe").
 
 use serde::Serialize;
 
@@ -33,7 +33,7 @@ pub enum ValueStyle {
     Column,
     /// In the skin's value text, the value alone (`On`), as the game's own
     /// settings dialog shows it: Quick Options' rows on its
-    /// `setting_lists` skin (docs/game/ui-builder.md "The Dialog kind").
+    /// `setting_lists` skin (docs/extensions/game/ui-builder.md "The Dialog kind").
     Setting,
 }
 
@@ -319,7 +319,7 @@ pub struct ScreenSpec {
     pub texts: Vec<PaneText>,
     /// A modal dialog over the screen beneath, drawn by
     /// [`crate::ui_kit::dialog::dialog_view`] rather than as a list
-    /// (docs/game/ui-builder.md "Screen kinds").
+    /// (docs/extensions/game/ui-builder.md "Screen kinds").
     pub dialog: Option<crate::ui_kit::dialog::DialogSpec>,
     /// The live parent of a preview dialog opened from another kit screen.
     #[serde(skip_serializing_if = "Option::is_none")]

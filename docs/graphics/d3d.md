@@ -6,14 +6,14 @@ Code: `crates/rewrites/render-bridge/src/guest_entries.rs`, `crates/rewrites/ren
 | Page | Covers |
 |---|---|
 | this page | summary, the inline sites game code uses instead of D3D, wiring into the runtime, rules and limits |
-| [d3d-entries.md](d3d-entries.md) | every D3D function game code reaches: address, convention, status, notes |
+| [d3d-entries.md](../rewrites/render-bridge/guest-entries.md) | every D3D function game code reaches: address, convention, status, notes |
 | [d3d-device.md](d3d-device.md) | guest structures, device fields, state ordering, draws, clears, swap, resource destruction, gamma ramp |
 | [d3d-nv2a.md](d3d-nv2a.md) | fragments and NV2A registers, the register window, port-I/O guards, the boot path |
 | [d3d-visibility.md](d3d-visibility.md) | visibility tests and lens flares |
 
 The deleted d3d crate replaced the Direct3D 8 that Halo 2 links statically (XDK 5849, `D3D8LTCG`, the `D3D` section) at the API level, on top of `crates/platform/gfx`. It does not emulate the NV2A. The rule that holds throughout: game code does much of D3D's work inline, so the device reads guest state at use and drains a real push buffer, rather than intercepting every site.
 
-The analysis is static, from `h2 analyze` and `h2 symbols --list --no-xcheck` over the retail XBE (identity in [engine-map.md](../engine/engine-map.md)). Matches from XbSymbolDatabase identify a function; Cxbx's LTCG patch list was used for cross-reference only. Conventions are read off call-site setup plus register use at entry. No executable bytes or disassembly listings are included.
+The analysis is static, from `h2 analyze` and `h2 symbols --list --no-xcheck` over the retail XBE (identity in [engine-map.md](../retail/engine-map.md)). Matches from XbSymbolDatabase identify a function; Cxbx's LTCG patch list was used for cross-reference only. Conventions are read off call-site setup plus register use at entry. No executable bytes or disassembly listings are included.
 
 ## Summary
 
@@ -192,7 +192,7 @@ let runtime = runtime::Runtime::new(guest, dispatch);
 5. **Present.** `GfxBackend::on_present` receives the surface on every
    `Swap`, after the pending pass has been submitted.
    With `d3d::ThreadedBackend` (on in `h2 run` and `h2 play`) every backend call, the hook
-   included, runs on a render thread; see [render-thread.md](render-thread.md). Blit it with
+   included, runs on a render thread; see [render-thread.md](../rewrites/render-bridge/render-thread.md). Blit it with
    `gfx::surface::present_surface`.
 6. **Shaders.** `GfxBackend::new` installs `Nv2aShaders`; replace it with
    `GfxBackend::with_shaders`.
@@ -258,7 +258,7 @@ What the device and `gfx` do not do:
 | Counting through the draw's own fragment program | the count pass writes 1 for every sample that passes depth/stencil, so alpha test, `discard` and the polygon stipple discard are not applied to the count |
 | Sampling more render targets directly | only whole single-level `A8R8G8B8`/`LIN_A8R8G8B8` textures read a level in place. Other formats (`X8R8G8B8` reads alpha as one; 16-bit formats quantise on the way back), mipmapped textures with a level drawn into, and `COLORSIGN` stages go through guest memory; each would need a view or a shader path that reads the surface as the upload would |
 | No guest read trap | lazy write-back trusts the guest to wait on a level (`BlockOnResource`, the busy check, a fence, a callback) before its CPU reads the texels, as the Xbox GPU's own asynchronous writes require. A read that skips every wait sees the level as of its last write-back. A store that skips every wait is merged by page reports' byte differences only; exact store ranges from the runtime, or a trap on the first store to a watched page, would make it exact |
-| Depth as a texture on the GPU | `D24S8` depth levels are converted on the GPU (`gfx::depth_bits`), and so are 32-bit colour textures over the depth buffer. `D16` levels, and aliases in other formats or over a `D16` depth buffer, go through a CPU round trip: a readback, then a decode and an upload. The shadow-map comparison itself is in `crates/formats/shaders` ([shaders.md](shaders.md), "Shadow maps") |
+| Depth as a texture on the GPU | `D24S8` depth levels are converted on the GPU (`gfx::depth_bits`), and so are 32-bit colour textures over the depth buffer. `D16` levels, and aliases in other formats or over a `D16` depth buffer, go through a CPU round trip: a readback, then a decode and an upload. The shadow-map comparison itself is in `crates/formats/shaders` ([shaders.md](../formats/shaders/shaders.md), "Shadow maps") |
 
 ## Not verified
 
@@ -269,4 +269,4 @@ What the device and `gfx` do not do:
 ## Related
 
 - [retire-d3d.md](retire-d3d.md): the plan that removes this crate once the native renderer owns the frame.
-- [graphics.md](graphics.md), [framescene.md](framescene.md), [render-thread.md](render-thread.md), [shaders.md](shaders.md).
+- [graphics.md](../platform/gfx/graphics.md), [framescene.md](../rewrites/frame-scene/frame-scene.md), [render-thread.md](../rewrites/render-bridge/render-thread.md), [shaders.md](../formats/shaders/shaders.md).

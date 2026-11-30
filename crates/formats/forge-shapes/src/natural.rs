@@ -1,4 +1,4 @@
-//! The natural set (docs/game/forge-blockout.md, "The natural set"): five
+//! The natural set (docs/extensions/forge/forge-blockout.md, "The natural set"): five
 //! seeded rocks, each one convex hull.
 //!
 //! A generator makes a few dozen points on a form that suits the shape,

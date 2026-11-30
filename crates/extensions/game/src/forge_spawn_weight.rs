@@ -1,6 +1,6 @@
-//! A starting point's weight in play (docs/game/forge-map-variants.md,
+//! A starting point's weight in play (docs/extensions/forge/forge-map-variants.md,
 //! "Properties without a retail field"; the reading is
-//! docs/engine/notes/2026-11-27-forge-spawner-rows.md).
+//! docs/extensions/forge/notes/2026-11-27-forge-spawner-rows.md).
 //!
 //! The weights are host state, by starting location index, in
 //! `agent::forge::spawn_weight::TABLE`, which the Forge session's world
@@ -36,7 +36,7 @@ pub struct SpawnWeight;
 impl hooks::Feature for SpawnWeight {
     fn manifest(&self) -> hooks::Manifest {
         hooks::Manifest::new(FEATURE, "A Forge starting point's weight")
-            .doc("docs/game/forge-map-variants.md")
+            .doc("docs/extensions/forge/forge-map-variants.md")
     }
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
         use hooks::points::{GAME_ACTIVATE, SPAWN_LOCATION_WEIGHT};

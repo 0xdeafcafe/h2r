@@ -1,5 +1,5 @@
 //! The built-in Firefight kits build themselves when `h2 run`, `h2 serve`
-//! and `h2 play` start (docs/game/firefight.md, "Built-in kits"). A worker
+//! and `h2 play` start (docs/formats/firefight/firefight.md, "Built-in kits"). A worker
 //! thread runs `firefight_kit::builtin::ensure` over the player's disc into
 //! `<data>/maps`; while it runs the lobby says it is preparing
 //! (`boot::lobby_start::kit_build_started`), and when it is done the game's

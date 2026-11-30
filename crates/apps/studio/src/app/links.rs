@@ -1,5 +1,5 @@
 //! What an asset uses, what uses it and which editors open it
-//! (docs/editor/studio-flow.md, "Links"): one answer for any asset id,
+//! (docs/apps/studio/studio-flow.md, "Links"): one answer for any asset id,
 //! read from the tags tree, the package set and the dialogue rules each
 //! time. Nothing is stored, so a link cannot go stale. `asset.links` and
 //! the document header's **Links** and **Open with** menus read it.

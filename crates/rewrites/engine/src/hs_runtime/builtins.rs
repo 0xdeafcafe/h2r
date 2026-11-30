@@ -1,5 +1,5 @@
 //! Engine-facing HaloScript builtins with a Rust body
-//! (docs/engine/hs_vm.md, "Builtins in Rust"). The VM asks
+//! (docs/formats/hs/hs_vm.md, "Builtins in Rust"). The VM asks
 //! [`GuestEngine`]'s `call` first; an evaluator with a `sim_script::natives`
 //! body runs here, inside the same `Cx::write` segment, with no parked pass
 //! and no guest call. A retail builtin with no body here is a named panic
@@ -91,7 +91,7 @@ pub fn run(m: &mut dyn GuestMemory, call: &EngineCall<'_>) -> Option<Outcome> {
 const RETAIL_EVALUATORS: std::ops::Range<u32> = 0x0029_ed00..0x002a_e000;
 
 /// Retail evaluators a feature hooks or the Halo 1 campaign rebinds to its
-/// own meaning (docs/engine/hs_vm.md, "Builtins in Rust"): the VM reaches
+/// own meaning (docs/formats/hs/hs_vm.md, "Builtins in Rust"): the VM reaches
 /// a Rust body before the evaluator, so a body here would bypass the hook.
 /// These run in the guest, where the hook is.
 const HOOKED: &[u32] = &[

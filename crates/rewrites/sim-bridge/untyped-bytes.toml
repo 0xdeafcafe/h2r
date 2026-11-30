@@ -1,4 +1,4 @@
-# The ratchet for typed records (docs/engine/sim-world.md, "Typed records"):
+# The ratchet for typed records (docs/rewrites/sim-world/sim-world.md, "Typed records"):
 # the bytes of each `guest_layout::record!` record that no field names.
 # A number only falls. A slice that names more of a record lowers its line
 # in the same commit; a record flipped to `fields` storage has none and

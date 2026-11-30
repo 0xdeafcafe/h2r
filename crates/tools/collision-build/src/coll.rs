@@ -1,7 +1,7 @@
 //! `coll` BSPs as editable meshes, compiled back, with their BSP physics
-//! slots (docs/editor/modeling-targets.md, "Collision and physics
+//! slots (docs/tools/mesh-edit/modeling-targets.md, "Collision and physics
 //! models"), and the eight blocks as `edit.collision.stage` takes them
-//! (docs/editor/realtime-edits.md, "Collision").
+//! (docs/apps/studio/realtime-edits.md, "Collision").
 //!
 //! **Mesh.** One mesh vert per BSP vertex, one face per surface, wound
 //! counter-clockwise seen from the surface's open side (the ring is

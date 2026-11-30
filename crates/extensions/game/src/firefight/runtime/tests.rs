@@ -1371,7 +1371,7 @@ fn genesis_of(shared: &Shared) -> String {
 /// A film (and a replica) of a Map Waves match makes the genesis from the
 /// document its map was built from: the host's, which played the pick's
 /// set. A film whose package is not found has no set to play and refuses by
-/// name. (docs/game/forge-firefight.md, "Playing it".)
+/// name. (docs/extensions/forge/forge-firefight.md, "Playing it".)
 #[test]
 fn a_film_of_map_waves_replays_from_its_document() {
     use crate::map_variant::{self, Maps, Refusal};
@@ -1449,7 +1449,7 @@ fn a_film_of_map_waves_replays_from_its_document() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-// ---- wave tests (docs/game/forge-firefight.md, "Test waves") ----
+// ---- wave tests (docs/extensions/forge/forge-firefight.md, "Test waves") ----
 
 fn holdout() -> ::firefight::Def {
     ::firefight::builtin::definitions()[0].clone()

@@ -1,4 +1,4 @@
-//! The modeling kernel of h2-editor (docs/editor/modeling.md, "The mesh
+//! The modeling kernel of h2-editor (docs/tools/mesh-edit/modeling.md, "The mesh
 //! kernel"): one type, `Mesh`, its operations, and `MeshOp`, the
 //! operations as values. It knows nothing of Halo formats; `geometry-edit`
 //! turns sections and collision surfaces into `Source`s and writes

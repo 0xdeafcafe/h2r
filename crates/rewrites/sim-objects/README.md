@@ -23,6 +23,6 @@ The object update in Rust: typed views over the object pool, the definition tabl
 
 ## Docs
 
-- [engine/sim-rewrite-objects.md](../../../docs/engine/sim-rewrite-objects.md)
-- [engine/object-update.md](../../../docs/engine/object-update.md)
-- [engine/guest-layout.md](../../../docs/engine/guest-layout.md)
+- [engine/sim-rewrite-objects.md](../../../docs/rewrites/sim-objects/sim-rewrite-objects.md)
+- [engine/object-update.md](../../../docs/rewrites/sim-objects/object-update.md)
+- [engine/guest-layout.md](../../../docs/hooking/guest-layout/guest-layout.md)

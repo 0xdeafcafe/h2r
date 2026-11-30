@@ -22,7 +22,7 @@ pub fn on(_: &hooks::Switches) -> bool {
 
 pub(crate) mod scene_build;
 
-/// The active structure BSP's tag data (docs/formats/structure-bsp.md).
+/// The active structure BSP's tag data (docs/formats/tags/structure-bsp.md).
 pub const ACTIVE_BSP: u32 = 0x004e_0348;
 
 /// The world parts the native world draws, by owner (cluster or
@@ -121,7 +121,7 @@ pub struct NativeWorld;
 impl Feature for NativeWorld {
     fn manifest(&self) -> Manifest {
         Manifest::new(ID, "The static world drawn by the native GPU renderer").always_on()
-            .doc("docs/graphics/native-renderer.md")
+            .doc("docs/rewrites/native-render/native-renderer.md")
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {

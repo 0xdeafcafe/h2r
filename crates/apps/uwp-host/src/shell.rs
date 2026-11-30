@@ -202,7 +202,7 @@ fn run() -> Result<()> {
     // LocalState\h2env: the game's environment (H2_LEVEL to boot into a
     // level, ...), before the defaults below so it can override them.
     game_env(&local);
-    // The agent API over TCP (docs/runtime/xbox.md, "Remote control"): on
+    // The agent API over TCP (docs/apps/uwp-host/xbox.md, "Remote control"): on
     // unless LocalState\agent-off. Profiles go to LocalState.
     if crate::switches::agent(&local) && std::env::var_os("H2_AGENT").is_none() {
         // SAFETY: before the guest, render and audio threads exist.
@@ -219,7 +219,7 @@ fn run() -> Result<()> {
         // SAFETY: before the guest, render and audio threads exist.
         unsafe { std::env::set_var("H2_SAMPLE_DIR", &local) };
     }
-    // The host perf line (docs/runtime/xbox.md, "Where frame time goes"):
+    // The host perf line (docs/apps/uwp-host/xbox.md, "Where frame time goes"):
     // on by default; LocalState\host-perf-off turns it off.
     let perf = crate::switches::host_perf(&local);
     eprintln!(

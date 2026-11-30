@@ -1,4 +1,4 @@
-//! The checks on what the preview really drew (docs/game/ui-builder.md
+//! The checks on what the preview really drew (docs/extensions/game/ui-builder.md
 //! "The checks"): each widget's [`Footprint`], the pixels it touched with
 //! alpha above zero, from [`render_traced`]. Nothing here looks at the
 //! picture as a picture; it compares footprints, rectangles and ids.

@@ -1,4 +1,4 @@
-//! `rules.*` (docs/runtime/agent-api.md, "Rules scripts"): the rules
+//! `rules.*` (docs/extensions/agent/agent-api.md, "Rules scripts"): the rules
 //! script of the game running now, answered at a tick boundary, and
 //! reloading it.
 //!

@@ -1,5 +1,5 @@
 //! The `edits` builder, and the record edits the `tag` builder shares
-//! (docs/editor/tag-workspace.md, "Edits are data").
+//! (docs/tools/workspace/tag-workspace.md, "Edits are data").
 //!
 //! An edit file is a YAML list, one entry per tag that exists:
 //!
@@ -22,7 +22,7 @@
 //! build with its tag and the entry's line; nothing is dropped quietly.
 //!
 //! A line's `from` is the value it replaces, checked against one field
-//! (docs/engine/asset-store.md, "Mods and packages"): two mods that set
+//! (docs/tools/workspace/asset-store.md, "Mods and packages"): two mods that set
 //! different fields of one asset both apply, and a line applies to each
 //! map's variant of the asset in which the field has that value. The check
 //! is against the tag as the build first found it, so a line of a later

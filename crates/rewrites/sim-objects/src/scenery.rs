@@ -1,5 +1,5 @@
 //! The scenery update `10a2f0` (the `scen` descriptor's slot `+40`,
-//! docs/engine/object-update-bodies-types.md) as a typed system over
+//! docs/rewrites/sim-objects/object-update-bodies-types.md) as a typed system over
 //! [`SceneryHost`]: advance the animation block the body holds, look the
 //! block's animation up, and wake the scenery for the post walk when that
 //! animation has more than one frame.

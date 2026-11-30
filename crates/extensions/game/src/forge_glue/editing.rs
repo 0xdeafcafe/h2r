@@ -133,7 +133,7 @@ pub(super) struct Editor {
     /// The Coordinates target and its current frame, while its screen is up.
     coordinates: Option<(CoordinateTarget, forge::Frame)>,
     area: Option<area::Draft>,
-    /// Dev view is on (`forge.blockout.dev_view`, docs/game/forge-blockout.md).
+    /// Dev view is on (`forge.blockout.dev_view`, docs/extensions/forge/forge-blockout.md).
     dev_view: bool,
     dev_models: super::dev_view::DevView,
     /// The map's surfaces the Material picker lists after Dev, as shader
@@ -178,7 +178,7 @@ pub(super) struct Editor {
     refused: Vec<String>,
     /// The map's item collections that hold a weapon (`forge_map::Opened::armed`).
     armed: Arc<BTreeSet<String>>,
-    /// Set in a shared session (docs/game/forge-design.md, F5).
+    /// Set in a shared session (docs/extensions/forge/forge-design.md, F5).
     net: Option<net::Net>,
     /// A film's edit records handed over and not yet applied, in film
     /// order ([`Editor::film_tick`]).
@@ -844,7 +844,7 @@ impl Editor {
     }
 
     /// `forge.ground.build {classes}`: ask for the enemy classes past the
-    /// Elite (docs/game/forge-firefight.md, "Enemy classes"). The next
+    /// Elite (docs/extensions/forge/forge-firefight.md, "Enemy classes"). The next
     /// build chooses each donor from this machine's disc. Refused while an
     /// edit or a file job waits, and for a name the table lacks.
     pub fn set_ground_classes(&mut self, names: &[String]) -> Result<(), String> {
@@ -861,7 +861,7 @@ impl Editor {
     }
 
     /// `forge.waves {set}`: replace or clear the session's wave set
-    /// (docs/game/forge-firefight.md, "The wave set") and answer
+    /// (docs/extensions/forge/forge-firefight.md, "The wave set") and answer
     /// `forge.waves`' reply. Refused while an edit or a file job waits, as
     /// the session it lands would not carry the set.
     pub fn set_waves(&mut self, set: Option<forge_doc::waves::Def>) -> Result<Value, String> {
@@ -874,7 +874,7 @@ impl Editor {
         Ok(agent::forge::waves::reply(&self.session))
     }
 
-    /// **Test waves** (docs/game/forge-firefight.md, "Test waves"): run the
+    /// **Test waves** (docs/extensions/forge/forge-firefight.md, "Test waves"): run the
     /// session's wave set on the running map, with the editor still open.
     /// With the current ground on the running map the runtime starts the
     /// test at the next tick; else the ground is built, the map reloaded
@@ -920,7 +920,7 @@ impl Editor {
     }
 
     /// What the Waves screens read: the set the session plays and what
-    /// goes with it (docs/game/forge-firefight-ui.md, "The Waves screens").
+    /// goes with it (docs/extensions/forge/forge-firefight-ui.md, "The Waves screens").
     fn wave_facts(&self) -> screens::waves::Facts {
         screens::waves::Facts {
             set: self.session.waves_or_default(),
@@ -2345,7 +2345,7 @@ impl Editor {
                 } else {
                     // A thing of the map: its actions as a floating menu
                     // at it, Properties among them
-                    // (docs/game/ui-screens.md, "The floating menu").
+                    // (docs/extensions/game/ui-screens.md, "The floating menu").
                     screens::screen(Kind::Properties).show(sheet.clone())?;
                     // The header is the object's name as Properties writes it.
                     let title = sheet.title.clone();

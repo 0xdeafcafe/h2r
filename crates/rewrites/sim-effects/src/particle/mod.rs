@@ -1,5 +1,5 @@
-//! Particles on Rust-owned data (docs/engine/sim-effects.md, "Particle
-//! store, update and stepper"; phase 6 of docs/engine/sim-rewrite.md).
+//! Particles on Rust-owned data (docs/rewrites/sim-effects/sim-effects.md, "Particle
+//! store, update and stepper"; phase 6 of docs/rewrites/sim-rewrite.md).
 //!
 //! - [`records`]: the particle (`0x40`), emitter (`0x4c`) and system
 //!   (`0x54`) layouts.

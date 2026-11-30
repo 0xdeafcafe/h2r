@@ -23,5 +23,5 @@ An independent x86-32 instruction oracle that makes synthetic differential fixtu
 
 ## Docs
 
-- [lifter/oracle.md](../../../docs/lifter/oracle.md)
-- [lifter/LIFTER.md](../../../docs/lifter/LIFTER.md)
+- [lifter/oracle.md](../../../docs/recompiler/oracle/oracle.md)
+- [lifter/LIFTER.md](../../../docs/recompiler/README.md)

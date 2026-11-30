@@ -1,5 +1,5 @@
 //! Halo's Havok pressure eviction `0x001c4040` and its candidate test
-//! `0x001c3f30`, in Rust (docs/engine/world-teardown.md, "One eviction
+//! `0x001c3f30`, in Rust (docs/rewrites/engine/world-teardown.md, "One eviction
 //! `0x1c4040`"). The pressure loop ([`crate::havok_pressure::Check`]) calls
 //! it once per attempt to delete one object that owns a Havok body, the
 //! object whose island is the largest of those that may go.

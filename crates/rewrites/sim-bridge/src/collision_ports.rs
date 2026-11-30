@@ -1,6 +1,6 @@
 //! Register-level ports at the small collision-unit entries: the weapon
 //! selection leaves, the slot update, the object filter flags and the
-//! public segment-query wrappers (docs/engine/collision-queries.md). Each
+//! public segment-query wrappers (docs/rewrites/sim-collision/collision-queries.md). Each
 //! body replays retail register for register; its guest calls run as
 //! runner continuations resumed at the retail site after each.
 use crate::sim_native::COLLISION;

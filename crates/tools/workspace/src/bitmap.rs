@@ -1,4 +1,4 @@
-//! The `bitmap` builder: a PNG as a `bitm` (docs/editor/studio-redesign.md,
+//! The `bitmap` builder: a PNG as a `bitm` (docs/apps/studio/studio-redesign.md,
 //! "Contents").
 //!
 //! The tag is one linear `ARGB8888` image with no mips, written by

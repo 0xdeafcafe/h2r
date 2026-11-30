@@ -1,5 +1,5 @@
 //! The early-mover record `109660` as typed Rust over typed guest callouts
-//! (docs/engine/object-update.md, "Typed guest callouts"), replacing the
+//! (docs/rewrites/sim-objects/object-update.md, "Typed guest callouts"), replacing the
 //! register-level body that was `engine::sim_objects::mover_record`.
 //!
 //! The kernel is `sim_objects::mover_record::update`, `async` over
@@ -237,7 +237,7 @@ pub async fn update_entry(cx: Cx) -> EntryResult {
 pub const REPLACED: [&points::Point; 1] = [&points::OBJECT_EARLY_MOVER_RECORD];
 
 pub(crate) fn install(b: &mut Builder) {
-    // The entry never transfers to the guest body (docs/lifter/lift-pruning.md,
+    // The entry never transfers to the guest body (docs/recompiler/emit/lift-pruning.md,
     // "The replaced list").
     b.raw()
         .implement_async(&points::OBJECT_EARLY_MOVER_RECORD, LABEL, |cx| -> EntryFuture { Box::pin(update_entry(cx)) })

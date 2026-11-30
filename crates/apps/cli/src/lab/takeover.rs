@@ -1,4 +1,4 @@
-//! Consent to use the playing Mac (docs/runtime/lab.md). A job holds the
+//! Consent to use the playing Mac (docs/apps/cli/lab.md). A job holds the
 //! lab activity lock while waiting. The game stays under the player's
 //! control: only their Close and start lets the lab close it, through the
 //! game's own `host.quit`; Start alongside leaves it open.

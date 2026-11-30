@@ -1,6 +1,6 @@
 //! The registry boot hands the plan, per profile, built with no game
 //! running: the plan tests' cases (`registration::tests`) and the lift's
-//! replaced list ([`replaced_entries`], docs/lifter/lift-pruning.md). Each
+//! replaced list ([`replaced_entries`], docs/recompiler/emit/lift-pruning.md). Each
 //! step mirrors `run_hosted_with_live`; a registration that fails here
 //! panics, as the same boot would refuse it.
 
@@ -14,7 +14,7 @@ use super::{AgentSource, CoreInputs, LateInputs, register_core_film, register_la
 use crate::lockstep_glue;
 
 /// The function entries in `entries` whose guest bodies no boot profile
-/// runs, so the lift may leave them out (docs/lifter/lift-pruning.md, "The
+/// runs, so the lift may leave them out (docs/recompiler/emit/lift-pruning.md, "The
 /// replaced list"): [`hooks::Plan::replaced`] in the windowed game, Theater
 /// playback and the headless host, each with default switches. One image
 /// serves all three, so an entry kept in any of them is kept.
@@ -26,7 +26,7 @@ pub fn replaced_entries(entries: &BTreeSet<u32>) -> BTreeMap<u32, &'static Point
 /// and the guest functions the on features' Rust calls in any profile.
 /// The builder filters candidates against discovered function entries.
 /// These are the inputs boot registers for the build
-/// (`recomp::register_lift_replaced`, docs/lifter/lift-pruning.md).
+/// (`recomp::register_lift_replaced`, docs/recompiler/emit/lift-pruning.md).
 pub fn lift_replaced() -> emit::pruned::Replaced {
     lift_replaced_of(&profile_plans())
 }
@@ -66,7 +66,7 @@ fn lift_replaced_of(plans: &[hooks::Plan]) -> emit::pruned::Replaced {
 
 /// One hook (or tick or render row) of the boot plans, with where the
 /// feature's code declared it: what `h2 ghidra export` writes as a guest
-/// address's Rust owner (docs/tools/ghidra.md).
+/// address's Rust owner (docs/apps/cli/ghidra.md).
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct HookRow {
     pub addr: u32,
@@ -218,7 +218,7 @@ pub fn plan_facts() -> PlanFacts {
 /// of code that goes with the library. Nothing enters these addresses, so a
 /// library whose only remaining entries are these is dropped whole; one
 /// reached anyway stops with `Event::Pruned`, naming it
-/// (docs/lifter/lift-pruning.md, "Library cuts"). Each says where the word is.
+/// (docs/recompiler/emit/lift-pruning.md, "Library cuts"). Each says where the word is.
 const LIBRARY_DATA_WORDS: &[(u32, &str)] = &[
     // Bink: the filter and handler of a `__try` scope table in `.rdata`
     // (`0x43bf30`) that the Bink function around them sets up; and a number in
@@ -350,7 +350,7 @@ pub fn check_host_answers(roots: &[emit::pruned::Root], host: HostAnswers) -> an
 /// Boot's check of a pruned module against this boot's plan: every root
 /// the lift cut must still be replaced, or the left-out body could be
 /// reached. Refuses naming the point and its feature, before any guest
-/// code runs (docs/lifter/lift-pruning.md, "Boot safety").
+/// code runs (docs/recompiler/emit/lift-pruning.md, "Boot safety").
 pub fn check_pruned(roots: &[emit::pruned::Root], plan: &hooks::Plan) -> anyhow::Result<()> {
     // Host roots are answered by overrides, not plan hooks: `check_host_answers`.
     let roots: Vec<&emit::pruned::Root> =
@@ -594,7 +594,7 @@ pub(crate) fn registry_with_film(
 /// The registry of the game that saved a fixture: its recorded plan inputs
 /// (`crate::plan_inputs`, in the snapshot's build key) as the [`Case`] the
 /// plan tests use, with every feature built over `rt`: the sim rig's plan
-/// (`crate::sim_rig`, docs/runtime/sim-rig.md). `pins` is the saved game's
+/// (`crate::sim_rig`, docs/apps/boot/sim-rig.md). `pins` is the saved game's
 /// allocation table: every feature's guest allocations land where it
 /// recorded them (`hooks::Registry::pin_layout`).
 pub(crate) fn rig_registry(

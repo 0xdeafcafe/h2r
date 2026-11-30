@@ -1,5 +1,5 @@
 //! The Maps list's cards: each map's name as the game's menus show it, its
-//! description and its picture, for every group (docs/editor/editor.md,
+//! description and its picture, for every group (docs/apps/studio/editor.md,
 //! "The Maps list's cards"). Read from the user's own files when a source
 //! opens, on a thread of their own so opening the editor never waits on
 //! them; nothing of them is in the repository.

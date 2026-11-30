@@ -1,5 +1,5 @@
 //! The biped's fall impact `e4d90` and the effect spawner `188180` it ends
-//! in, as typed kernels (docs/engine/object-update-bodies-units.md, "Biped
+//! in, as typed kernels (docs/rewrites/sim-objects/object-update-bodies-units.md, "Biped
 //! impact"), transcribed from `h2 disasm`. Every guest callee stays one
 //! [`Callout`] with the registers and stack arguments retail sets; the
 //! frames are retail's, so a callee handed a pointer into one reads what

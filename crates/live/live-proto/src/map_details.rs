@@ -1,4 +1,4 @@
-//! A published package's details (docs/game/maps.md §5, "Details"): a
+//! A published package's details (docs/formats/content/maps.md §5, "Details"): a
 //! longer description, screenshots, and a report of what the mod
 //! contains, set by an admin after publishing as a server-signed
 //! `MapDetailed` event on the package's stream. Display data only, like

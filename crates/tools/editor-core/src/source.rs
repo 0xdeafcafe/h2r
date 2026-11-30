@@ -205,7 +205,7 @@ impl MapSource {
 
     /// The game's executable, `default.xbe`, for tools that read the
     /// game's own tables from it (the Scripts tool,
-    /// docs/editor/rich-editors.md, "Scripts"): the disc image's root;
+    /// docs/apps/studio/rich-editors.md, "Scripts"): the disc image's root;
     /// for a folder of maps or a loose map, the folder it is in, then the
     /// one above (an extracted disc's `maps`). Read when asked, never
     /// copied. The error names every place it looked. Returns where it

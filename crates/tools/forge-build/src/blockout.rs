@@ -1,4 +1,4 @@
-//! Block-out pieces materialised (docs/game/forge-blockout.md,
+//! Block-out pieces materialised (docs/extensions/forge/forge-blockout.md,
 //! "Materialising" and "The cut order").
 //!
 //! [`definitions`] collects the definitions of a document's live pieces,
@@ -266,7 +266,7 @@ fn sum(costs: &[(Cost, bool)]) -> u64 {
 /// Installs `needed` (the document's definitions, [`definitions`]) on
 /// `base`, and with `kit` the dev set and the starter set, within
 /// `headroom` bytes of tag memory ([`headroom`]), cutting in the order of
-/// docs/game/forge-blockout.md, "The cut order". Refused, by name, when a
+/// docs/extensions/forge/forge-blockout.md, "The cut order". Refused, by name, when a
 /// `Map` material names a shader the base lacks, when a definition does
 /// not install, or when one the document needs does not fit
 /// ([`Refused`]).

@@ -1,4 +1,4 @@
-# The Live server as a Cloudflare Worker (docs/live/live-worker.md, and
+# The Live server as a Cloudflare Worker (docs/live/live-worker/live-worker.md, and
 # "Deploy" there for the runbook). Deploy with deploy.sh beside this file,
 # never with a bare `wrangler deploy`:
 #
@@ -144,7 +144,7 @@ bindings = [
     { name = "HOST_ROOM_LARGE", class_name = "LargeHostRoom" },
 ]
 
-# Workers Logs and traces (docs/live/live-worker.md, "Observability").
+# Workers Logs and traces (docs/live/live-worker/live-worker.md, "Observability").
 [env.staging.observability]
 enabled = true
 head_sampling_rate = 1
@@ -203,7 +203,7 @@ bindings = [
     { name = "HOST_ROOM_LARGE", class_name = "LargeHostRoom" },
 ]
 
-# Workers Logs and traces (docs/live/live-worker.md, "Observability").
+# Workers Logs and traces (docs/live/live-worker/live-worker.md, "Observability").
 [env.cutover.observability]
 enabled = true
 head_sampling_rate = 1
@@ -258,7 +258,7 @@ bindings = [
     { name = "HOST_ROOM_LARGE", class_name = "LargeHostRoom" },
 ]
 
-# Workers Logs and traces (docs/live/live-worker.md, "Observability").
+# Workers Logs and traces (docs/live/live-worker/live-worker.md, "Observability").
 [env.production.observability]
 enabled = true
 head_sampling_rate = 1

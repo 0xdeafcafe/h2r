@@ -1,4 +1,4 @@
-//! A screen as data (docs/game/ui-builder.md "The model"): every widget
+//! A screen as data (docs/extensions/game/ui-builder.md "The model"): every widget
 //! with a stable id, its rectangle in UI units (640 by 480, origin at the
 //! centre, Y up), its text or the retail art it names. The preview draws a
 //! [`View`], the checks read it, and the rects go out as JSON beside each
@@ -69,7 +69,7 @@ pub enum Backing {
     /// is an overlay on whatever was open: no retail dialog tag has a
     /// widget outside its panel and corners, and the window stack's
     /// render fills the screen with the shared globals' overlay colour
-    /// under it (docs/game/ui-builder.md "A dialog is an overlay on its
+    /// under it (docs/extensions/game/ui-builder.md "A dialog is an overlay on its
     /// opener"). The preview draws the [`Opener`] there, then the
     /// backdrop (`Source::backdrop`).
     Over(Opener),
@@ -226,7 +226,7 @@ pub enum Kind {
         size: [u16; 2],
     },
     /// A 3D scene the compositor places in the rect: the monitor look's
-    /// preview (docs/game/forge-monitor-appearance.md, ML6). The offline
+    /// preview (docs/extensions/forge/forge-monitor-appearance.md, ML6). The offline
     /// preview has no GPU scene, so it draws the `name` in the rect; the
     /// kit's checks treat the widget as art.
     Scene3d {
@@ -376,7 +376,7 @@ pub struct ItemArt {
     pub index: u16,
     pub image: i16,
     /// The block's point. Inside an item a bitmap covers `y` up to `y`
-    /// plus its height (docs/game/ui-screens.md "Item spacing").
+    /// plus its height (docs/extensions/game/ui-screens.md "Item spacing").
     pub at: [i16; 2],
     pub size: [u16; 2],
     /// Flag bit 0: the focus frame, left out of the item's height, lit
@@ -424,7 +424,7 @@ pub struct Geometry {
 }
 
 /// A list's scroll arrows: top-left offsets from the list's anchor and
-/// the images' size (docs/game/ui-builder.md "Scroll arrows").
+/// the images' size (docs/extensions/game/ui-builder.md "Scroll arrows").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Arrows {
     pub skin: i16,

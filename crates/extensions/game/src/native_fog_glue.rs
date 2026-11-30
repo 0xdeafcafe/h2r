@@ -1,4 +1,4 @@
-//! The native fog's host (docs/graphics/native-water-fog.md, "Stage 4b"):
+//! The native fog's host (docs/rewrites/native-render/world/native-water-fog.md, "Stage 4b"):
 //! over the native world's loaded BSP (`native_world_glue`, which loads it
 //! at the first layer 3 of a map), it compiles each material's layer-16
 //! passes at the load and pushes one stage per view at the layer-16 call
@@ -14,7 +14,7 @@
 //! - **Per view** ([`Host::draw_view`]): each material's own fog words
 //!   resolve over the render-state shadow. A material that leaves a word
 //!   unset with no shadow value panics by name.
-//! - **The scene** (docs/graphics/framescene.md, slice 5): the resolved
+//! - **The scene** (docs/rewrites/frame-scene/frame-scene.md, slice 5): the resolved
 //!   words and the visible parts go into the view's late layer
 //!   (`render_bridge::scene_step::record_late`) and the stage draws the
 //!   scene's copy.

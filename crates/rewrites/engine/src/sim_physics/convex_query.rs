@@ -1,5 +1,5 @@
 //! The closest-feature query `0x003048a0` as a take-over arm (`parity`,
-//! docs/engine/havok-convex.md, "The query arm"). The model is
+//! docs/rewrites/sim-havok/havok-convex.md, "The query arm"). The model is
 //! `sim_havok::closest::query`: [`capture`] runs the whole query on a
 //! journal, the shapes' virtuals, the triangle case and its penetration
 //! call in Rust, and holds every store outside the dead stack with the

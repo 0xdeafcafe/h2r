@@ -1,4 +1,4 @@
-//! Button icons for the device in use (`docs/input/button-icons.md`).
+//! Button icons for the device in use (`docs/platform/input/button-icons.md`).
 //!
 //! Two parts. [`Icons::patch_font`] gives the disc's font files extra glyphs
 //! (the `glyphs` kit runs it on every font the game opens,
@@ -56,7 +56,7 @@ pub struct IconOptions {
 }
 
 impl IconOptions {
-    /// `auto`: the last-used device's set (`docs/input/button-icons.md`).
+    /// `auto`: the last-used device's set (`docs/platform/input/button-icons.md`).
     pub fn auto(gamepads: bool) -> Self {
         IconOptions { choice: IconChoice::Auto, gamepads }
     }

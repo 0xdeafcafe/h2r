@@ -605,7 +605,7 @@ mod tests {
 
     /// The rows are the SQLite store's own: a log the Worker wrote opens
     /// on a machine (and the other way), which is how a log moves between
-    /// them (`h2 live store copy`, docs/live/live-worker.md).
+    /// them (`h2 live store copy`, docs/live/live-worker/live-worker.md).
     #[tokio::test]
     async fn its_rows_are_the_sqlite_store_s() {
         let key = live_proto::sign::KeyPair::generate();
@@ -743,7 +743,7 @@ mod tests {
     /// `GET /v1/rank-stats` on the Worker's own composition: the SQL
     /// store, title files through `BlobsElsewhere`, driven timers, the
     /// shared router. No hopper file is published, so the default one
-    /// names the ranked leaderboards (docs/live/live-matchmaking.md §8.3).
+    /// names the ranked leaderboards (docs/live/live-hle/live-matchmaking.md §8.3).
     #[tokio::test]
     async fn the_games_rank_read_answers_on_the_worker() {
         use axum::{body::Body, http::Request};
@@ -936,7 +936,7 @@ mod tests {
     }
 
     /// A host's own Clankers on the Worker's composition, as on a machine
-    /// (live-server's `tests/bots.rs`, docs/game/bots.md §6): `bot: true`
+    /// (live-server's `tests/bots.rs`, docs/live/bots/bots.md §6): `bot: true`
     /// players with no xuid are taken at the start and on a join, the game
     /// record keeps them, and the stats summary gives them no row and
     /// credits nobody's row with a kill or death against them.
@@ -1060,7 +1060,7 @@ mod tests {
     }
 
     /// The Firefight summary on the Worker's composition, as on a machine
-    /// (live-server's `tests/stats.rs`, docs/game/firefight.md "Scoring and
+    /// (live-server's `tests/stats.rs`, docs/formats/firefight/firefight.md "Scoring and
     /// stats"): the same fixture events give the same golden summary, and
     /// the same match moves nobody's rank.
     #[tokio::test]
@@ -1631,7 +1631,7 @@ mod tests {
     }
 
     /// Bot accounts on the Worker's composition, as on a machine
-    /// (live-server's `tests/bots.rs`, docs/game/bots.md §9.5): a roster
+    /// (live-server's `tests/bots.rs`, docs/live/bots/bots.md §9.5): a roster
     /// for the host's session issues bot accounts that read by gamertag
     /// with `bot: true` and stay out of the accounts list.
     #[tokio::test]
@@ -1830,7 +1830,7 @@ mod tests {
             1,
             "{s}"
         );
-        // A session handoff (docs/game/bots.md §9.5): the lobby's session
+        // A session handoff (docs/live/bots/bots.md §9.5): the lobby's session
         // deleted, a new one advertised, and the new one carries the same
         // bot, as on the native server (`a_hosts_next_session_carries_its_bots`).
         let (status, next) = call(
@@ -2078,7 +2078,7 @@ mod tests {
 
     /// A map variant's own wave set on the Worker's composition, as on a
     /// machine (live-server's `a_session_takes_a_custom_sets_id_in_both_homes`,
-    /// docs/game/forge-firefight.md, "Playing it"): a session's
+    /// docs/extensions/forge/forge-firefight.md, "Playing it"): a session's
     /// `firefight` whose set name and id no built-in has is kept and read
     /// back, and one update replaces it with another.
     #[tokio::test]
@@ -2197,7 +2197,7 @@ mod tests {
     }
 
     /// Clankermatch on the Worker's own composition, as on a machine
-    /// (live-server's `tests/clankermatch.rs`, docs/game/bots.md §8.2 item
+    /// (live-server's `tests/clankermatch.rs`, docs/live/bots/bots.md §8.2 item
     /// 1, §9.4 item 1): the default lineup's clanker hoppers are served by
     /// descriptor index, and a game recorded as `kind: "clankermatch"` in
     /// one reads back as its own kind, named from the served hopper.
@@ -2304,7 +2304,7 @@ mod tests {
 
     /// Signing a device out on the Worker's own composition: the revoked
     /// key's next request gets 401, and so it does after the hub restarts
-    /// and rebuilds from its log (docs/live/live-api.md "Sign-ins").
+    /// and rebuilds from its log (docs/live/live-server/api/live-api.md "Sign-ins").
     #[tokio::test]
     async fn a_signed_out_key_is_refused_on_the_worker() {
         use axum::{body::Body, http::Request};

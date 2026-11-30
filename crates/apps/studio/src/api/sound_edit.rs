@@ -2,7 +2,7 @@
 //! registered in [`super::seams`]): the waveform edits of a package sound,
 //! over `app::sound_edit` and the `sound-edit` crate. The package's WAV is
 //! read and never written; the edit list and the permutations are its
-//! `<name>.sound.yaml`. docs/editor/agent-api.md, "Sound edits".
+//! `<name>.sound.yaml`. docs/apps/studio/agent-api/agent-api.md, "Sound edits".
 
 use serde_json::{Map, Value, json};
 use sound_edit::{Edit, Permutation, PermutationPatch, SoundDoc};

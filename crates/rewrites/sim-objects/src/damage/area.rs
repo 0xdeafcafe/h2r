@@ -1,5 +1,5 @@
 //! `d6c80`, the area damage's victim pass, as a typed kernel
-//! (docs/engine/lifted-to-rust-map.md, slice K). Read at its address with
+//! (docs/rewrites/sim-bridge/lifted-to-rust-map.md, slice K). Read at its address with
 //! `h2 disasm`: `ebp` frame; the stack holds the damage record (`+0`, `0x88`
 //! bytes: the definition's tag `+0`, flags `+4`, the points `+1c` and `+24`)
 //! and an object to skip (`+1`); `ret 8`; `eax` the answer.

@@ -1,5 +1,5 @@
 //! The object shadow's filter `0x000222a0`, prepared from its scene data
-//! (docs/graphics/native-shadow-layers.md, "The filter, native"). Each
+//! (docs/rewrites/native-render/lighting/native-shadow-layers.md, "The filter, native"). Each
 //! quad reads and writes the guest's target 10 or 11, and the last copy
 //! returns the filtered mask to target 10. Nothing here reads guest state.
 

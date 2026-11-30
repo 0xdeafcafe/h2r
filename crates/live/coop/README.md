@@ -1,7 +1,7 @@
 # coop
 
 Co-op over Live, phase 0: what two machines need to run the same game in
-step. Design and status: [docs/live/live-coop.md](../../../docs/live/live-coop.md)
+step. Design and status: [docs/live/coop/live-coop.md](../../../docs/live/coop/live-coop.md)
 (section 8 says what is built and what is left).
 
 | module | what |
@@ -15,7 +15,7 @@ step. Design and status: [docs/live/live-coop.md](../../../docs/live/live-coop.m
 
 Nothing in it reads a clock or a device itself, and nothing in it knows the
 guest. Co-op over Live as built runs the retail game's own synchronous
-campaign path ([live-coop.md](../../../docs/live/live-coop.md) section 10),
+campaign path ([live-coop.md](../../../docs/live/coop/live-coop.md) section 10),
 so no runner holds a game's frames on this crate; the game's Forge co-op
 link does run a `Peer` per other machine of a synchronous game for the
 Forge lane (`game/src/forge_glue/link.rs`, pumping it each tick), over a

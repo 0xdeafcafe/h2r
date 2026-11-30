@@ -51,7 +51,7 @@ impl PlayerStats {
 }
 
 /// A player's appearance read from the signed-in profile of their local
-/// player slot (docs/live/live-telemetry.md, "Player appearance"). The game's
+/// player slot (docs/live/live-telemetry/live-telemetry.md, "Player appearance"). The game's
 /// rank is an Xbox Live attribute, not guest memory, and is not read.
 pub use live_proto::game::Appearance;
 
@@ -65,10 +65,10 @@ pub struct PlayerState {
     pub local_user: Option<u8>,
     /// The controller port (0..3) a local player plays from (player
     /// `+0x24`), or `None` for a remote player. A Clanker on a local slot
-    /// is known by its port (docs/game/bots.md §4.1).
+    /// is known by its port (docs/live/bots/bots.md §4.1).
     pub controller: Option<u8>,
     /// The player's machine id (player `+0x14`): a phantom bot's is its
-    /// own made-up one (docs/game/bots.md §5.1).
+    /// own made-up one (docs/live/bots/bots.md §5.1).
     pub machine: [u8; 6],
     pub unit: u32,
     pub stats: PlayerStats,
@@ -264,7 +264,7 @@ pub struct MachineState {
 }
 
 /// What decides whether a machine moves and draws moved
-/// (docs/engine/object-update-bodies-types.md, "Device 106790, machine
+/// (docs/rewrites/sim-objects/object-update-bodies-types.md, "Device 106790, machine
 /// 1152e0, 115a40").
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DeviceState {

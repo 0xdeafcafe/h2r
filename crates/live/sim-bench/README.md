@@ -20,6 +20,6 @@ Sim mode's pure parts: match and batch files, bot tuning files, the paced clock 
 
 ## Docs
 
-- [sim.md](../../../docs/runtime/sim.md)
-- [dedicated-host.md](../../../docs/live/dedicated-host.md)
+- [sim.md](../../../docs/live/sim-bench/sim.md)
+- [dedicated-host.md](../../../docs/live/live-server/dedicated-host/dedicated-host.md)
 - [crate-structure.md](../../../docs/dev/crate-structure.md)

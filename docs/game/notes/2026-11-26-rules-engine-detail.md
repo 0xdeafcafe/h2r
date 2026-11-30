@@ -1,10 +1,10 @@
 # Rules engine: scripted game types: detail moved off the page
 
-Evidence and detail for [rules-engine.md](../rules-engine.md).
+Evidence and detail for [rules-engine.md](../../formats/rules/rules-engine.md).
 
 ## 2026-11-26: detail moved off the design page
 
-Read at commit `c7ed1e40c`. These blocks are the page's text at that commit, verbatim, moved here when the page was cut down to its design. Reproduce with `git show c7ed1e40c:docs/game/rules-engine.md`. They describe the code as it was at that commit; the page states the current design.
+Read at commit `c7ed1e40c`. These blocks are the page's text at that commit, verbatim, moved here when the page was cut down to its design. Reproduce with `git show c7ed1e40c:docs/formats/rules/rules-engine.md`. They describe the code as it was at that commit; the page states the current design.
 
 ### Carrying a script: Ext, older build drops the reference, option limit
 
@@ -37,7 +37,7 @@ type area) stay where they are and a script reads them by name.
 ### Carrying a script: a game variant file carries the script whole (checks)
 
 **A game variant file carries the script whole.** A version-2
-`.h2variant` ([variants.md](../../editor/variants.md#portable-files)) is a
+`.h2variant` ([variants.md](../../formats/variants/variants.md#portable-files)) is a
 whole game variant: its record carries the prefix that names the script,
 and the file carries the script that prefix names, as its IR blob
 (base64) and, when it was made from source, the source. Reading one
@@ -46,7 +46,7 @@ the record's prefix, that `rules::verify::load` takes the IR and that
 the record uses the script index or the script's retail settings layout
 (`Header::engine`). A record with mode 2 and no script
 is refused. So a variant file plays with no server, and Live keeps game
-variants as these files ([live-api.md](../../live/live-api.md#game-variants)).
+variants as these files ([live-api.md](../../live/live-server/api/live-api.md#game-variants)).
 
 ### Carrying a script: Live session rules field
 
@@ -79,22 +79,22 @@ larger cap pays for names and strings.
 
 | Path | What it does with an unknown index | Evidence |
 |---|---|---|
-| Engine table `0x55e4d0[index]` | no engine object; `0x1574c0` writes 0 to `E+0xc14` | **E**, [bots.md](../bots.md) section 3.7 |
-| Record clean-up `0x19d650` | resets the record to default Slayer unless the index is 1..4 or 7..9 | **E**; **Code**, `variants::record::check` ([variants.md](../../editor/variants.md)) |
+| Engine table `0x55e4d0[index]` | no engine object; `0x1574c0` writes 0 to `E+0xc14` | **E**, [bots.md](../../live/bots/bots.md) section 3.7 |
+| Record clean-up `0x19d650` | resets the record to default Slayer unless the index is 1..4 or 7..9 | **E**; **Code**, `variants::record::check` ([variants.md](../../formats/variants/variants.md)) |
 | Wire codec decode `0x7d520` | decodes the type area per engine through a jump table, then runs the clean-up; a changed record is a failed decode | **E**, game-options.md |
-| Lobby protocol map `0x161c90` | synchronous protocol for the two deprecated indexes and anything out of range | **E**, [live-coop.md](../../live/live-coop.md) |
+| Lobby protocol map `0x161c90` | synchronous protocol for the two deprecated indexes and anything out of range | **E**, [live-coop.md](../../live/coop/live-coop.md) |
 
 ### Which engine index a script rides: design, engine table, vtable slots
 
 **Design.** The script names its game type (`type`), and the type's row carries the index
-([game-types-without-carriers.md](../game-types-without-carriers.md#the-header)):
+([game-types-without-carriers.md](../../formats/rules/game-types-without-carriers.md#the-header)):
 
 - **A new mode uses the Slayer settings layout.** The script index
   carries the common settings and the reference to its rules.
 - **A port rides its own engine's index.** A saved CTF variant stays a
   CTF record, its type-area settings keep their meaning and their place
   in the editor, and the client keeps that engine's replicated globals
-  entity (types 0 to 5, **E**, [notes/ai-networking.md](../notes/ai-networking.md))
+  entity (types 0 to 5, **E**, [notes/ai-networking.md](../../live/actor-net/notes/ai-networking.md))
   for whatever its HUD draws from it.
 
 On the host, a script game on the script index runs on an engine object
@@ -109,7 +109,7 @@ and the object's `+0` is its vtable: CTF and Assault `0x459d18`, Slayer
 `0x45c6d8`, Oddball `0x45c7a8`, KotH `0x45c878`, Juggernaut `0x453d38`,
 Territories `0x45c948`, 51 slots each. Every slot is thiscall (ECX the
 object, stack arguments the callee pops). The slots that make rules
-(**E**, [notes/2026-11-21-engine-vtables.md](../../engine/notes/2026-11-21-engine-vtables.md)):
+(**E**, [notes/2026-11-21-engine-vtables.md](../../rewrites/notes/2026-11-21-engine-vtables.md)):
 
 | Slot | Called from | What it does | Named points |
 |---|---|---|---|
@@ -179,7 +179,7 @@ operation. The physical record matters for operations that use a retail
 object, such as returning a registered Oddball through its ball-return
 routine. Role traits are available on every script. Then the start
 gate checks the map's labels (`Runtime::gate`, `rules/census.rs`;
-[rules-start-gate.md](../rules-start-gate.md)), unless the run plays a film:
+[rules-start-gate.md](../../formats/rules/rules-start-gate.md)), unless the run plays a film:
 a map that lacks or breaks a label or tag the script needs blocks the
 game (`Status::Blocked`, below), and no rules play, the carrier's
 included. Last, a script is refused when it needs what this runtime does
@@ -209,7 +209,7 @@ own engine.** Nothing runs with a call stubbed out.
 
 ### The host runtime: a uses script
 
-**A `uses` script** ([rules-variants.md](../rules-variants.md#a-script-that-keeps-its-carriers-rules))
+**A `uses` script** ([rules-variants.md](../../formats/variants/rules-variants.md#a-script-that-keeps-its-carriers-rules))
 runs the built-in script of the type it uses under the variant's own
 record. It passes the same prefix and policy checks; then the
 runtime takes that built-in (`runtime::used_builtin`, the
@@ -233,7 +233,7 @@ refused as "`<name>` uses `<type>`, which has no built-in script". The
 log line is the built-in's with `, for <name>
 (<hash>) from <source>, which uses it` after it. Which community
 variants run and which are refused is in
-[rules-variants.md](../rules-variants.md#a-script-that-keeps-its-carriers-rules).
+[rules-variants.md](../../formats/variants/rules-variants.md#a-script-that-keeps-its-carriers-rules).
 
 ### The host runtime: a blocked start
 
@@ -309,7 +309,7 @@ Firefight sits inside.
 | `on kill` | an observer before `PLAYER_KILLED` (`0x15ce70`): the attacker and victim player datums at `[esp+4]` and `[esp+8]`, as live telemetry reads them | at the next tick boundary |
 | `on round_start`, each round after the first | an observer after `ENGINE_ROUND_RESET` (`0x157ae0`), the engine's round reset, which the round state machine `0x15c550` calls as a round begins | at the next tick boundary |
 | `on quit` | an observer before `ENGINE_PLAYER_LEFT` (`0x157de0`): the player's salted datum in ESI, the player already off the roster (player `+2` bit 1) | at the next tick boundary |
-| `on touchdown`, `on launch`, `on grounded`, then `on bounce`, `on bounced` | the superbounce mode's tick observer, after `GAME_TICK`: what its medal chain saw of each player's physics that tick, slot by slot (`Runtime::physics`, `world::physics`; [rules-world-api.md](../rules-world-api-reference.md#physics)), then each bounce and Bounced the chain files (`rules::feature::bounces`, "Firefight, AI and bounces") | at the next tick boundary |
+| `on touchdown`, `on launch`, `on grounded`, then `on bounce`, `on bounced` | the superbounce mode's tick observer, after `GAME_TICK`: what its medal chain saw of each player's physics that tick, slot by slot (`Runtime::physics`, `world::physics`; [rules-world-api.md](../../formats/rules/rules-world-api-reference.md#physics)), then each bounce and Bounced the chain files (`rules::feature::bounces`, "Firefight, AI and bounces") | at the next tick boundary |
 | `on death`, `on spawn`, `on leave`, `on enter`, then `on timer`, then `on tick` | an observer after `GAME_TICK`: the roster's and the zones' changes since the last tick (`runtime::tell`, `world::zones::events`), then the per-tick group | at the next tick boundary |
 | `on init`, then the first `on round_start` | the start observer | at the first tick boundary |
 
@@ -379,7 +379,7 @@ record keeps its edited Juggernaut flags. Its native setter
 (`JUGGERNAUT_ROLE_SET`) also announces a newly crowned player and
 updates the retail teams and role mask. Distributed viewers on the Live
 actor channel receive the membership and trait bits with the selected
-script’s prefix. [Actor replication](../ai-networking.md).
+script’s prefix. [Actor replication](../../live/actor-net/ai-networking.md).
 
 `spawn_areas(team, label, n)` and `spawn_near(team, zone, n)`
 (`rules/world/spawns.rs`) set the team's spawn rule, which the VM keeps
@@ -402,7 +402,7 @@ free. The host's census has no Forge document at a game's start, so a
 retail map's starting locations carry no label and the start gate
 refuses a script whose `spawns` label needs members; `spawn_near`
 needs none. The evidence is in
-[notes/2026-11-24-siege-spawns-and-bodies.md](../notes/2026-11-24-siege-spawns-and-bodies.md).
+[notes/2026-11-24-siege-spawns-and-bodies.md](../../formats/rules/notes/2026-11-24-siege-spawns-and-bodies.md).
 
 `set_body(team, tag)` (`rules/world/body.rs`) sets the body the team's
 players spawn in, the Spartan (`masterchief_mp`) or the Elite
@@ -431,7 +431,7 @@ through the objective return the engines share (`OBJECTIVE_RETURN`,
 stay with it. An object that is not registered, a ball number outside
 the variant's ball count (`G+0x230`) or a ball with no spawn flag is a
 refused call. The evidence is in
-[notes/2026-11-22-script-scoring-and-roles.md](../../engine/notes/2026-11-22-script-scoring-and-roles.md).
+[notes/2026-11-22-script-scoring-and-roles.md](../../formats/rules/notes/2026-11-22-script-scoring-and-roles.md).
 
 ### One scorer: engine object, hooks, move onto script index, roles
 
@@ -439,7 +439,7 @@ refused call. The evidence is in
 
 A script game on the script index (`rules::SCRIPT_INDEX`, 6) runs on
 the host-owned engine object (`rules/engine_object.rs`;
-[game-types-without-carriers.md](../game-types-without-carriers.md), "No
+[game-types-without-carriers.md](../../formats/rules/game-types-without-carriers.md), "No
 retail engine object"). Its kill slot `+0x78` and Slayer's other rule
 slots are empty bodies, so no retail engine's scoring or role-making
 runs and the script's `score` is the only source of points. The feature
@@ -463,8 +463,8 @@ setter on a Juggernaut record. A player who leaves loses the role bit
 through the engine's own slot `+0x1c` (`0x1921f0`, from
 `ENGINE_PLAYER_LEFT`, which no feature answers). The evidence for the
 role and quit paths is in
-[notes/2026-11-23-round-start-and-player-quit.md](../../engine/notes/2026-11-23-round-start-and-player-quit.md)
-and [notes/2026-11-22-script-scoring-and-roles.md](../../engine/notes/2026-11-22-script-scoring-and-roles.md).
+[notes/2026-11-23-round-start-and-player-quit.md](../../formats/rules/notes/2026-11-23-round-start-and-player-quit.md)
+and [notes/2026-11-22-script-scoring-and-roles.md](../../formats/rules/notes/2026-11-22-script-scoring-and-roles.md).
 `PLAYER_KILLED`'s kill feed, medals and statistics run on every index.
 
 ### One scorer: authority and state
@@ -478,7 +478,7 @@ the script where the replayed engine answers true.
 **State.** The `RULES` record (`sim_world::ext::RULES`) holds
 `RulesExt::encode`, set at the start, written after every run that
 changed it and removed after `GAME_END` and at the next start
-([sim-rewrite.md](../../engine/sim-rewrite.md#2-who-owns-state)), so
+([sim-rewrite.md](../../rewrites/sim-rewrite.md#2-who-owns-state)), so
 checkpoints, snapshots, film keyframes and the sim hash carry it. Before
 each run the record is compared with the bytes last written: a
 checkpoint revert or a snapshot load that changed it resumes the VM from
@@ -646,8 +646,8 @@ type files a variant under its row of the game type list: `research`
 under Research and Devolution, `party` under Party Games, and the other
 nine under their named rows. At round start the authority posts the
 declared type's line, including when `uses` selects a different type's
-handlers. See [the list](../community-gametypes.md#tweakers) and
-[the start event](../game-types-without-carriers.md#the-display).
+handlers. See [the list](../../formats/variants/community-gametypes.md#tweakers) and
+[the start event](../../formats/rules/game-types-without-carriers.md#the-display).
 A script with no `type` line is the error "a script names its game type:
 type slayer", and an unknown word is refused by name ("unknown type x: a
 type is slayer, ctf, ..."). The IR header carries the type as one byte.
@@ -739,7 +739,7 @@ file that closes it. The most is 32 files, 8 deep and 256 KiB in all (the
 `limit` error). Where the files come from is the caller's: `h2 rules
 check|build|run|sim|settings` reads the files beside the script, and a
 variant file carries them in `script.modules`
-([variants.md](../../editor/variants.md)). A finding in a module has its
+([variants.md](../../formats/variants/variants.md)). A finding in a module has its
 file (`Diagnostic::file`) and its line in that file; compiling one text
 with a `use` is the error `use` ("has no file to read"). The editor's
 diagnostics (`ide::diagnostics_with_files`, and `h2 rules lsp`, which
@@ -823,7 +823,7 @@ error it finds, up to 50, in source order, each with a code
 (`null.arg`, `label.unknown`), and the warnings (`label.unused`,
 `zone.delete`). Lowering (`lang/lower.rs`) runs on a script with no
 error and makes no type decision. The codes are those of
-[rules-language-types.md](../rules-language-types.md#diagnostics-and-the-editor).
+[rules-language-types.md](../../formats/rules/rules-language-types.md#diagnostics-and-the-editor).
 
 ### The language: variables
 
@@ -847,7 +847,7 @@ in the range has a member and no other number appears), and `per team`
 label's name unless `= "..."` gives it
 (`label capture: zones numbered 0..1 = "zone"`). The declarations fill
 the IR's label table in declaration order, which the start gate checks
-a map against ([rules-language-types.md](../rules-language-types.md#labels)).
+a map against ([rules-language-types.md](../../formats/rules/rules-language-types.md#labels)).
 
 A label is a typed name. `core` (declared `object`) is an `object`;
 `for each barrier b` visits a set; `capture[n]` is the member numbered
@@ -1055,7 +1055,7 @@ score a point each, so the post-game names them. No label states a
 requirement, but the lobby's start gate refuses a map with neither a
 site (a `siege_site` or a territory) nor a final stand (a `siege_goal` or
 the defenders' flag stand) by name
-([rules-start-gate.md](../rules-start-gate.md), `gate.rs` `map_problems`),
+([rules-start-gate.md](../../formats/rules/rules-start-gate.md), `gate.rs` `map_problems`),
 for the picker and for Start Game. On a map with either, with no
 territory the assault goes straight to the flag stand and with no flag
 stand taking every site wins it. A run the gate does not guard (a
@@ -1074,7 +1074,7 @@ phase's line for that side. A line the map lacks (no flag stand) leaves
 that side the engine's own spawns. The attackers spawn as Spartans and the defenders
 as Elites (`set_body`), whatever each player chose. The HUD is the King of
 the Hill kit's ("The HUDs a script feeds" in
-[rules-world-api.md](../rules-world-api.md#the-huds-a-script-feeds)): the
+[rules-world-api.md](../../formats/rules/rules-world-api.md#the-huds-a-script-feeds)): the
 mark and the row (`koth.hill`) stay on the current untaken site while
 any living player occupies it. When that site empties or is taken, the
 mark moves to the first untaken site with living attackers, including a
@@ -1095,7 +1095,7 @@ placement's label is set from Forge's Properties page, and a map with none
 plays as before). The lobby's `kits` option picks each side's weapons from
 three sets (standard, close quarters, long range); each local player also
 picks a set in a select dialog at the round's start (`offer_pick`,
-`pick_row`, `picked`: [rules-world-api.md](../rules-world-api.md#pickers)),
+`pick_row`, `picked`: [rules-world-api.md](../../formats/rules/rules-world-api.md#pickers)),
 which holds from that player's next spawn and takes the lobby's set's
 place; a player who does not pick, and a player on another machine, gets
 the lobby's set. Siege has no core to carry.
@@ -1138,7 +1138,7 @@ label table (each label's text, kind, member count `min` and `max`,
 flags for single, numbered, number range and per team, and the number
 range) and a tag table (each path and its group: any object, or weapon),
 which the start gate checks a map against
-([rules-language-types.md](../rules-language-types.md#the-ir)); constant
+([rules-language-types.md](../../formats/rules/rules-language-types.md#the-ir)); constant
 tables; a handler table
 (event, argument slots); and code. Code is a register bytecode with typed ops:
 arithmetic, compare, slot load and store, forward conditional jump,
@@ -1221,7 +1221,7 @@ then placement id.
 **Determinism.** The VM uses integers and fixed point only. Where the
 API must look at floats (a position against a zone), the test runs in
 Rust under the float rules of
-[sim-rewrite.md](../../engine/sim-rewrite.md#float-rules-for-every-rust-sim-kernel-enforced-in-sim-core)
+[sim-rewrite.md](../../rewrites/sim-rewrite.md#float-rules-for-every-rust-sim-kernel-enforced-in-sim-core)
 and the script sees a `bool` or a rounded `fixed`. Random draws come
 from a SplitMix64 generator in `RulesExt`, seeded from the match seed
 and the blob hash; the game's own generator (`[0x4e7408]`) is never
@@ -1251,7 +1251,7 @@ changes. A blob names both and a VM refuses what it does not know.
 
 **Films.** The blob, the options and the seed are replay inputs, and the
 `rules` feature's hooks are part of `simulation_hooks`
-([film-format.md](../film-format.md#determinism-and-verification)). The VM
+([film-format.md](../../live/film/film-format.md#determinism-and-verification)). The VM
 re-runs in playback. Script-made objective changes need their own
 observer for film events, since the existing one reads retail engine
 state (film-format.md "Objective and power-up events").
@@ -1262,7 +1262,7 @@ state (film-format.md "Objective and power-up events").
 |---|---|---|
 | player and team score, kills, deaths | statborg, `E+0x304` (`game::STATBORG`, `PLAYER_STATS`, `TEAM_STATS`) | named |
 | players: present, alive, team, unit, lives | player datum (`guest-layout` `player.rs`; team `+0xc0`, lives `+0x1ac`) | named |
-| team play, score and time limits, type area | variant record `V` (`variants::record`, [live-gamestate.md](../../live/live-gamestate.md)) | named |
+| team play, score and time limits, type area | variant record `V` (`variants::record`, [live-gamestate.md](../../retail/live-gamestate.md)) | named |
 | `round_time_left()`: the round start tick against the time limit | `E+0x70` (`ROUND_START_TICK`, likely) and `V` | named |
 | objects: tag, position, parent | object datum (`guest-layout` `object.rs`) | named |
 | objects by label; `zone.label`, `zone.id`, `o.number` | the host's labelled things (`rules/census.rs`): netgame flags in guest memory and the session's Forge document | named |
@@ -1276,7 +1276,7 @@ state (film-format.md "Objective and power-up events").
 | events of the tick | `PLAYER_KILLED` `0x15ce70` for `on kill`; the roster's units each tick for `on spawn` and `on death` (`runtime::tell`); `SimRead::events` once sim-rewrite section 7 exists | named |
 | squads: actors alive, `on squad_dead`, `on actor_kill`, `on actor_assist` | `actor_net::squads::count_by_squad` and the kill list Firefight's `Observed` carries (`crates/extensions/game/src/actor_net/squads.rs`, `crates/formats/firefight/src/director.rs`) | named |
 | `zone_seen(z)`, `zone_distance(z)`, `zone_team_distance(z, team)`: Firefight's drop zones, the objects labelled `ff_drop` in kit order, and a zone's distance from one player team | the zone visibility and distance Firefight's `Observed` carries (`ZoneSeen`) | named |
-| `on bounce(p, spot, chain, monster)`, `on bounced(p)`; `on touchdown(p, down, up)`, `on launch(p, spot, speed)`, `on grounded(p)` | the superbounce mode's medal chain (`superbounce_chain.rs`): its awards, and what each step saw of the player's physics (`Physics`); the touchdown rule and the landing judge of [superbounce.md](../superbounce.md#medals) | named; delivered while the superbounce mode runs |
+| `on bounce(p, spot, chain, monster)`, `on bounced(p)`; `on touchdown(p, down, up)`, `on launch(p, spot, speed)`, `on grounded(p)` | the superbounce mode's medal chain (`superbounce_chain.rs`): its awards, and what each step saw of the player's physics (`Physics`); the touchdown rule and the landing judge of [superbounce.md](../../live/superbounce/superbounce.md#medals) | named; delivered while the superbounce mode runs |
 | bounce and crouch spots, as zones | the scanner's spots per map and BSP (`crates/live/superbounce`); candidates, none traced as a real bounce | named |
 
 ### The engine API: actions table (full)
@@ -1292,7 +1292,7 @@ state (film-format.md "Objective and power-up events").
 | traits per player; movement speed | traits answer `ENGINE_TRAIT_QUERY` `0x24dda0` (vtable `+0x8c`; every engine's own `+0x8c` falls back to it); the match's speed is `variant_ext::Speed` on the speed step `0x15c000` (player `+0x19c`), per player none yet (game-options.md "Movement speed") | named point | `player.traits` |
 | `set_team(p, t)` | no entry known; the field is player `+0xc0` | untraced | `player.team` |
 | `set_loadout(p, primary, secondary)`: the multiplayer list's weapons, by tag path | `STARTING_WEAPON_PICK` `0x19eda0` for the tag, then the starting profile's give (`0xb7930`, `0xb7b40`, `unit_add_weapon` `0xcd0c0`; `rules/world/loadout.rs`) | named | `player.weapons` |
-| `create(tag, at)`, `delete(o)` | `OBJECT_DELETE` `0xb8540`; creation as Forge's ([forge.md](../forge.md)) | named; traced | `objects.create`, `objects.delete` |
+| `create(tag, at)`, `delete(o)` | `OBJECT_DELETE` `0xb8540`; creation as Forge's ([forge.md](../../extensions/forge/forge.md)) | named; traced | `objects.create`, `objects.delete` |
 | `register_objective(o, team)`, unregister, picked up, dropped | `0x15e050` (object, team; no check for a duplicate), `0x15e130`, `0x15e250`, `0x15e460`; every object a host script can name is already registered, since Forge labels are not built | traced | core |
 | `spawn_objective(tag, at, team)`: create an objective at a placement and register it | as Oddball's `0x2bc1f0` does: placement `0xb7930`, `0xb7b40`, `0x15e050`, `0xa7870`. Not built: the host resolves no tag path to a tag datum (the loaded map's names are only in its file), and has no `at` but a registered objective | traced | core |
 | `reset_objective(o)`: return an objective to where it spawned | Oddball: `ODDBALL_BALL_RETURN` `0x2bc340`, the ball's spawn flag through `OBJECTIVE_RETURN` `0x15e360`. CTF's flag return reaches `0x15e360` at `0x242b41` from a routine whose start is not read. `ctf.rules` and `oddball.rules` do not call it: a script returns an object with `delete` and `spawn_objective` | named on Oddball | core |
@@ -1300,25 +1300,25 @@ state (film-format.md "Objective and power-up events").
 | barriers and other map changes | `set_open(o, open)` on a labelled barrier object (below); creating and deleting at labels, as above, is not hostable (the host resolves no tag path to a tag datum) | `set_open` named; `create` and `delete` not built | `objects.move`; `objects.create`, `objects.delete` |
 | `set_open(o, open)`: a barrier opened or closed | the VM keeps each open barrier's closed place (`RulesExt::gates`, at most 16) and steps it `GATE_DROP` (64 world units) below it, or back, through the same `OBJECT_SET_TRANSFORM` put a `teleport` makes (`rules/world/objects.rs`); the round's end closes every open one. No call of its own; a put the world refuses (a place outside it) closes the barrier in the state again, so the next `set_open(o, true)` tries again. Whether a barrier parked below the floor stops blocking, and whether a client sees it move, are R2 and R3 | named; whether collision follows the put is not researched | `objects.move` |
 | `place_squad(s, class, n, label)` from the palette with its team, `hunt(s)`, erase | `AI_SQUAD_PLACE` `0x201520`, `AI_SET_TEAM` `0x275b60`, `AI_SET_ORDERS` `0x275cb0`, `AI_ERASE` `0x2736c0`, through `actor_net::squads::SquadEntry` (firefight.md "Guest boundary") | named; game runs R1, R2 pending | `ai.squads` |
-| `fly(v, path, t)`, `hover(v, on)`, `seat(p, v)`, `eject(p)`, `unload(v)`, `place_squad_in(s, class, n, v)`; reads `vehicle_riders(v)`, `vehicle_driver(v)`: a vehicle flown along a labelled `path`, loaded, unloaded and read | [rules-world-api.md](../rules-world-api.md#vehicles-and-drop-ships): the host calls the retail hover and unload bodies at the tick boundary | named (`hover`, `unload`), not built (`fly`), traced (the rest) | `vehicles.drive` |
+| `fly(v, path, t)`, `hover(v, on)`, `seat(p, v)`, `eject(p)`, `unload(v)`, `place_squad_in(s, class, n, v)`; reads `vehicle_riders(v)`, `vehicle_driver(v)`: a vehicle flown along a labelled `path`, loaded, unloaded and read | [rules-world-api.md](../../formats/rules/rules-world-api.md#vehicles-and-drop-ships): the host calls the retail hover and unload bodies at the tick boundary | named (`hover`, `unload`), not built (`fly`), traced (the rest) | `vehicles.drive` |
 | `spawn_areas(team, label, n)`: the team spawns only at the starting locations labelled `label` and numbered `n` | the rule in the VM's state; `SPAWN_LOCATION_FREE` `0x23bb70`, the free-spot test of `PLAYER_SPAWN_LOCATION` `0x14ef00`, answers "taken" for every other location (`rules/world/spawns.rs`); how the chooser weighs a location is not traced and not needed | named | `player.spawn` |
 | `spawn_near(team, zone, n)`: the team spawns only at the `n` starting locations nearest the zone; `none` or 0 lifts it | as `spawn_areas`, over the starting locations' positions (`+0x00`) | named | `player.spawn` |
-| loadout chosen at spawn | `on spawn` and `set_loadout`, with `offer_pick`, `pick_row` and `picked` for the player's own choice ([rules-world-api.md](../rules-world-api.md#pickers)) | named; the offer reaches a client as a cue and its pick returns on the tunnel's `ActorPick` frame, so a player on a dedicated host's client picks, and a player on a machine with no tunnel gets the lobby's choice | `player.weapons`, `player.pick` |
-| `give(p, tag)`: a weapon into a living player's hands | no entry proven. The pickup's attach routine `0x10ca80` (item, new unit) is on record as an observer only (**E**, [bots.md](../bots.md) "Weapon taken") | untraced | `player.weapons` |
+| loadout chosen at spawn | `on spawn` and `set_loadout`, with `offer_pick`, `pick_row` and `picked` for the player's own choice ([rules-world-api.md](../../formats/rules/rules-world-api.md#pickers)) | named; the offer reaches a client as a cue and its pick returns on the tunnel's `ActorPick` frame, so a player on a dedicated host's client picks, and a player on a machine with no tunnel gets the lobby's choice | `player.weapons`, `player.pick` |
+| `give(p, tag)`: a weapon into a living player's hands | no entry proven. The pickup's attach routine `0x10ca80` (item, new unit) is on record as an observer only (**E**, [bots.md](../../live/bots/bots.md) "Weapon taken") | untraced | `player.weapons` |
 | `take(p, weapon)` | the inventory removal `0xce920`, reached from the drop path `0xe8de0` (**E**, bots.md, the dual-wield drop); a call outside a drop is not proven | traced | `player.weapons` |
 | `set_body(team, tag)`: the team's players spawn as the Spartan or the Elite; `none` lifts it | the rule in the VM's state; the model byte (player `+0x88`) that `PLAYER_SPAWN` `0x14f2e0` and its representation pick `0x14f040` read, written for the spawn and put back after it (`rules/world/body.rs`) | named | `player.disguise` |
-| `show_area(zone, team)`, `hide_area(zone)`: a zone's boundary drawn in play in the team's colour (`none`: neutral), at most eight at once | the shown zones in the VM's state (`RulesExt::shown`); the runtime hands their shapes to the world-line source after each tick (`rules/world/walls.rs`, [gametype-markers.md](../../game/gametype-markers.md) "When a marker shows"). No engine call | named | none |
+| `show_area(zone, team)`, `hide_area(zone)`: a zone's boundary drawn in play in the team's colour (`none`: neutral), at most eight at once | the shown zones in the VM's state (`RulesExt::shown`); the runtime hands their shapes to the world-line source after each tick (`rules/world/walls.rs`, [gametype-markers.md](../../formats/game-markers/gametype-markers.md) "When a marker shows"). No engine call | named | none |
 | `hide(p)`, `show(p)`: a player's biped not drawn, not hit | no entry known. The native renderer can skip the draw; hitboxes and collision are the engine's | untraced | `player.disguise` |
 | `attach(o, to)`: an object follows another | no entry known; the object datum has a parent field (`guest-layout` `object.rs`) | untraced | `objects.move` |
 | `camera(p, mode)`: first or third person | no entry known | untraced | `player.camera` |
-| `teleport(o, at)`, `move_to(o, at, t)`, `stop(o)`; `o.position`, `o.velocity`, `o.speed`; `on arrive(o)` | `OBJECT_SET_TRANSFORM` `0xb7430` for a put and a mover's step each tick; the movers in the VM's state (`RulesExt::movers`); the object datum's position and velocity for the reads (`rules/world/objects.rs`, [rules-world-api.md](../rules-world-api.md#objects)) | named; whether a client sees the move is not researched (R2, R3) | `objects.move` |
+| `teleport(o, at)`, `move_to(o, at, t)`, `stop(o)`; `o.position`, `o.velocity`, `o.speed`; `on arrive(o)` | `OBJECT_SET_TRANSFORM` `0xb7430` for a put and a mover's step each tick; the movers in the VM's state (`RulesExt::movers`); the object datum's position and velocity for the reads (`rules/world/objects.rs`, [rules-world-api.md](../../formats/rules/rules-world-api.md#objects)) | named; whether a client sees the move is not researched (R2, R3) | `objects.move` |
 | device power | Forge's sinks (forge-features.md) | not built | `objects.move` |
-| `p.airborne`, `p.crouching`, `p.primed`; `sees(a, b)`; `on touchdown(p, down, up)`, `on launch(p, spot, speed)`, `on grounded(p)` | a biped's flags (`game::superbounce_charge`), `AI_LINE_OF_SIGHT` awaited at the next tick boundary for the VM's sight table (`RulesExt::sight`, `rules::runtime::run_work`), and the medal chain's physics for every player (`superbounce_chain::Physics`, `game::rules::world::physics`); [rules-world-api.md](../rules-world-api-reference.md#physics) | `sees` is hostable with a one-tick delay; the host delivers the three events and answers the biped reads while the superbounce mode runs; scripts using the reads must declare `requires hud.superbounce` | none |
-| `message(to, text)`: `to` is a player, a team or `all` (everyone); the compiler picks one of three entries by its type (`message`, `message_team`, `message_all`), all spelled `message`. A text written in the call may hold up to four `{name}` holes, each a player, team, int, time or enum in scope (`{{` is a brace); the call reaches the game with the holes' values after its own arguments ([rules-language-types.md](../rules-language-types.md#messages)). The host shows it to its local users in the audience through the notification insert (`hud_kit::NOTIFY`) and sends it to clients as a show cue ([rules-world-api.md](../rules-world-api.md#the-show-channel)). Scoreboard text, announcer, waypoint | the notification queue (`0x24cbee`), per local user (hud-kit.md "Messages"); the centred text (`0x24cc73`) is not used | named | `hud.message` |
-| `hud_text(w, "…")`, `hud_value(w, n)`, `hud_fill(w, f)`, `hud_style(w, style)`, `hud_show(w, on)`, `hud_value_for(w, p, n)`; `mark(wp, at)`, `mark(wp, at, to)`, `unmark(wp)` | the VM's show state (`RulesExt::show`), drawn from the objective HUDs after each tick (`rules/world/hud.rs`); a mark's audience is a player's slot's bit or the team's seated players' bits, resolved in the VM from the roster (`Game::players_of_team`); the state rides the show channel's `Show` record ([rules-world-api.md](../rules-world-api.md#the-show-channel)) | named | `hud.widgets`, `hud.waypoints` |
+| `p.airborne`, `p.crouching`, `p.primed`; `sees(a, b)`; `on touchdown(p, down, up)`, `on launch(p, spot, speed)`, `on grounded(p)` | a biped's flags (`game::superbounce_charge`), `AI_LINE_OF_SIGHT` awaited at the next tick boundary for the VM's sight table (`RulesExt::sight`, `rules::runtime::run_work`), and the medal chain's physics for every player (`superbounce_chain::Physics`, `game::rules::world::physics`); [rules-world-api.md](../../formats/rules/rules-world-api-reference.md#physics) | `sees` is hostable with a one-tick delay; the host delivers the three events and answers the biped reads while the superbounce mode runs; scripts using the reads must declare `requires hud.superbounce` | none |
+| `message(to, text)`: `to` is a player, a team or `all` (everyone); the compiler picks one of three entries by its type (`message`, `message_team`, `message_all`), all spelled `message`. A text written in the call may hold up to four `{name}` holes, each a player, team, int, time or enum in scope (`{{` is a brace); the call reaches the game with the holes' values after its own arguments ([rules-language-types.md](../../formats/rules/rules-language-types.md#messages)). The host shows it to its local users in the audience through the notification insert (`hud_kit::NOTIFY`) and sends it to clients as a show cue ([rules-world-api.md](../../formats/rules/rules-world-api.md#the-show-channel)). Scoreboard text, announcer, waypoint | the notification queue (`0x24cbee`), per local user (hud-kit.md "Messages"); the centred text (`0x24cc73`) is not used | named | `hud.message` |
+| `hud_text(w, "…")`, `hud_value(w, n)`, `hud_fill(w, f)`, `hud_style(w, style)`, `hud_show(w, on)`, `hud_value_for(w, p, n)`; `mark(wp, at)`, `mark(wp, at, to)`, `unmark(wp)` | the VM's show state (`RulesExt::show`), drawn from the objective HUDs after each tick (`rules/world/hud.rs`); a mark's audience is a player's slot's bit or the team's seated players' bits, resolved in the VM from the roster (`Game::players_of_team`); the state rides the show channel's `Show` record ([rules-world-api.md](../../formats/rules/rules-world-api.md#the-show-channel)) | named | `hud.widgets`, `hud.waypoints` |
 | `place_squad_at(s, class, n, zone, tier)`: a squad at a kit zone index with a weapon tier | Firefight's `PlaceSquad` command, through the same squad entry | named | `ai.squads` |
 | `ff_round`, `ff_wave`, `ff_skull`, `ff_lives(p, n)` (`none` for the shared pool), `ff_score`, `ff_respawn`, `ff_finish`; with two player teams `ff_target(s, team)`, `ff_team_lives(team, n)`, `ff_player_score(p, n)`, `ff_team_finish(winner)` (`none` a draw) | Firefight's host log entries (`firefight::Command`), queued with the squad commands so the log keeps program order | named | `firefight.director` |
-| `sound_to(s, p)`, `sound_to_team(s, t)`, `sound_to_all(s)`: a `sound` of the map played in the ears of an audience | `SOUND_START_AT_MARKER` `0x1891d0` at each audience player's unit, and a sound cue to every machine (`rules/world/audio.rs`; [rules-world-api.md](../rules-world-api.md#audio)). `say`, `sound_at`, `music`, `music_stop` and `announce` are listed and refused by name (R4, R5) | named | `audio.play` |
+| `sound_to(s, p)`, `sound_to_team(s, t)`, `sound_to_all(s)`: a `sound` of the map played in the ears of an audience | `SOUND_START_AT_MARKER` `0x1891d0` at each audience player's unit, and a sound cue to every machine (`rules/world/audio.rs`; [rules-world-api.md](../../formats/rules/rules-world-api.md#audio)). `say`, `sound_at`, `music`, `music_stop` and `announce` are listed and refused by name (R4, R5) | named | `audio.play` |
 | `bot_go(p, at)`, `bot_hold(p, zone)`, `bot_follow(p, q)`, `bot_attack(p, q)`, `bot_free(p)`: an outside order to a phantom bot, its brain's goal while it stands | the phantom registry (`bots::phantom::order`): a hint to the seat's brain on the host, with a zone resolved through the census and the scenario's netgame flags (`rules/world/bots.rs`). No guest entry: the pad replicates as any player's input. An order to a seat no phantom holds is a refused call | named | `bots.orders` |
 | `forge_move(o, at)`, `forge_delete(o)`, `forge_place(tag, at)`, `forge_scale(o, s)`: an edit through the Forge log | a `forge-doc` op, validated and host-stamped (`crates/formats/forge-doc`, `LogHead::stamp`); edit classes in "Roles, powers and capabilities" | named | `forge.move`, `forge.delete`, `forge.place`, `forge.scale` |
 
@@ -1332,7 +1332,7 @@ state (film-format.md "Objective and power-up events").
 | `seconds(n)`, `whole_seconds(t)`, `ticks(t)` | `n` times the tick rate, as `time`; `t` divided by the tick rate (rounded toward zero), and `t` itself, as `int` |
 | `ticks_held(zone, team)` | a counter the VM keeps in `RulesExt` per zone and team: each tick from the first one a script names the zone, the team the game reports holding it alone (`Game::zone_holder`) gains a tick. Counts clear at the round's end; at most 32 zones are counted, and a 33rd is a script error. `none` or a team out of range reads 0. The host answers `zone_holder` with its zone test ("The host runtime", "Zones"). The host delivers no `round_end`, so its counts run for the whole game; a script that ends the round with `end_round` ends the game |
 | `squad(n)`, `team n`, `text n` | constants: a kit squad slot, a team index, a string-table index |
-| `fmt_player`, `fmt_team`, `fmt_int`, `fmt_time`, `fmt_enum` | a message's hole values, which the compiler emits before a `message` call and a script cannot name; the VM queues at most four for that message, and the verifier refuses a run not shown at once by a message whose holes it matches ([rules-language-types.md](../rules-language-types.md#messages)) |
+| `fmt_player`, `fmt_team`, `fmt_int`, `fmt_time`, `fmt_enum` | a message's hole values, which the compiler emits before a `message` call and a script cannot name; the VM queues at most four for that message, and the verifier refuses a run not shown at once by a message whose holes it matches ([rules-language-types.md](../../formats/rules/rules-language-types.md#messages)) |
 | `now()` | the tick the host began (`Vm::begin_tick`), as `time` |
 | `random(n)` | the VM generator's next draw modulo `n`; 0, with no draw, when `n` is at most 0 |
 | `grant(p, cap, budget n, palette "x")`, `revoke(p, cap)`, `granted(p, cap)` | a player's powers, records in `RulesExt` ("Roles, powers and capabilities") |
@@ -1403,7 +1403,7 @@ held object or a registered objective.
 ### Roles, powers and capabilities: a granted power in use
 
 **A granted power in use.** The player's tool sends a Forge proposal
-(`{author, base_seq, op}`, [forge-design.md](../forge-design.md#the-edit-log-and-multiplayer)).
+(`{author, base_seq, op}`, [forge-design.md](../../extensions/forge/forge-design.md#the-edit-log-and-multiplayer)).
 The host checks it as `forge-doc` checks author and conditions
 (`crates/formats/forge-doc/README.md`, "Document and log"), with the
 author's live grants as the permission: the session is not ranked, a
@@ -1419,7 +1419,7 @@ limit.
 ### Roles, powers and capabilities: what an edit can reach, table
 
 **What an edit can reach** is forge-design.md's
-[edit-class table](../forge-design.md#what-the-engine-allows-at-runtime),
+[edit-class table](../../extensions/forge/forge-design.md#what-the-engine-allows-at-runtime),
 with no Rebuild in a match:
 
 | Edit | In a match |
@@ -1432,7 +1432,7 @@ with no Rebuild in a match:
 
 "Growing geometry" is therefore placing and scaling the kit's block-out
 pieces and barriers (forge-features.md
-[Invisible barriers](../forge-features.md#invisible-barriers)); until scale
+[Invisible barriers](../../extensions/forge/forge-features.md#invisible-barriers)); until scale
 is known to reach collision, a size is a piece from the kit's ladder.
 The structure BSP never changes in a match.
 
@@ -1486,7 +1486,7 @@ labels take ("Forge labels").
 ### Security and usability: Studio tooling
 
 - **Studio**: the Game type script window
-  ([editor-guide.md](../../editor/editor-guide.md#game-type-scripts);
+  ([editor-guide.md](../../apps/studio/guide/editor-guide.md#game-type-scripts);
   `crates/apps/studio/src/app/rules_edit.rs`) colours the text by
   `rules::ide`'s semantic tokens, underlines and lists its diagnostics
   as you type, and offers completion as you type (ranked by
@@ -1549,7 +1549,7 @@ labels take ("Forge labels").
     the VS Code extension and prints the Zed steps, or says what is
     installed and whether `h2 rules lsp` starts
     (`crates/apps/h2-tools/src/rules_editors.rs`;
-    [rules-editors.md](../../editor/rules-editors.md)).
+    [rules-editors.md](../../formats/rules/rules-editors.md)).
 
 ### Security and usability: language intelligence
 
@@ -1711,7 +1711,7 @@ labels take ("Forge labels").
   page checks 450 ms after typing stops and has no Check button; each
   error and warning with a place is a marker in the editor, and its place in the
   Problems list selects it. The check's `labels` show as **What a map
-  needs** ([rules-language-types.md, "The workbench"](../rules-language-types.md#the-workbench)). A
+  needs** ([rules-language-types.md, "The workbench"](../../formats/rules/rules-language-types.md#the-workbench)). A
   check the server refuses (a source over 256 KiB) is listed as a problem
   of the whole script.
 - **Editor.** The script box is Monaco (`web/src/stats/RulesEditor.tsx`),
@@ -1756,7 +1756,7 @@ labels take ("Forge labels").
   (`labels::check` over `scenario::census_of`); a problem is
   `RunError::Map` with the check's text, and nothing runs. An empty `map`
   is a map with nothing on it, not an absent one. See
-  [rules-start-gate.md](../rules-start-gate.md#the-check) for the texts.
+  [rules-start-gate.md](../../formats/rules/rules-start-gate.md#the-check) for the texts.
   The page edits a hand match's map under its players and offers **Add
   what the script needs** ([rules-language-types.md, "The
   workbench"](../rules-language-types.md#the-workbench)).
@@ -1845,7 +1845,7 @@ labels take ("Forge labels").
   (`game_variants::pack_options`). **Download** asks Live's
   `POST /v1/variants/bundle` for the `.h2variant` file and works signed
   out; **Publish** posts it to the account's game variants
-  ([live-api.md](../../live/live-api.md#game-variants)). The **My Game
+  ([live-api.md](../../live/live-server/api/live-api.md#game-variants)). The **My Game
   Types** tab lists them beside My Scripts, and a player's page lists
   their public ones; each has a page (`statsPath("/variants/:id")`) with
   its settings, its script (opened read-only here) and the file.
@@ -1898,7 +1898,7 @@ recorded once (seed and per-seat inputs), then run twice from the same
 start: on the lifted engine, and on the script with the lifted engine's
 rule callbacks answered by the script. Because the handlers make their
 calls where the lifted callbacks did, the bar is run parity as in
-[sim-rewrite.md](../../engine/sim-rewrite.md#verification-ladder-every-phase-climbs-all-of-it):
+[sim-rewrite.md](../../rewrites/sim-rewrite.md#verification-ladder-every-phase-climbs-all-of-it):
 with `impl.sim.arena-hash` on, every `state_hashes_v1` row and arena
 block matches and `h2 sim diff` prints nothing, the `RulesExt` record
 left out because the lifted run has none. A port therefore writes its
@@ -1913,11 +1913,11 @@ differ: each retail record keeps its bytes, has no mode and runs its
 engine's built-in script once the engine is in `runtime::PORTED` ("A
 record with no mode"). The community variants (`rules::builtin::LISTED`) are built
 from their scripts by `variants::portable::record_for`, and each record
-names its script (mode 2, [rules-variants.md](../rules-variants.md)). Rules
-that were honour rules ([community-gametypes.md](../community-gametypes.md),
+names its script (mode 2, [rules-variants.md](../../formats/variants/rules-variants.md)). Rules
+that were honour rules ([community-gametypes.md](../../formats/variants/community-gametypes.md),
 Zombies' team switch) become script variants of their own. To travel as
 a game variant file, a record is ported with `variants::portable::port`
-(`h2 variants port`, [variants.md](../../editor/variants.md#portable-files)):
+(`h2 variants port`, [variants.md](../../formats/variants/variants.md#portable-files)):
 `PortScript::Builtin` attaches its engine's built-in script with the
 script's default option values (the built-ins read the retail settings
 from the record by name, so nothing else is packed) and sets mode 2 with
@@ -1937,7 +1937,7 @@ the game crate) and are not ported by the tool.
 ### Firefight, AI and bounces: detector code, Superbounce script
 
 **Code**, tests only. The detector is the superbounce mode's medal chain
-(`superbounce_chain`, [superbounce.md](../superbounce.md#medals)): each
+(`superbounce_chain`, [superbounce.md](../../live/superbounce/superbounce.md#medals)): each
 tick its observer after `GAME_TICK` steps every player's chain. What
 each step saw of the player's physics goes to the running script first,
 as `on touchdown`, `on launch` and `on grounded` (`Runtime::physics`);
@@ -1948,7 +1948,7 @@ their calls made at the next tick boundary as `on kill`'s are. A
 `superbounce.medal_test` award reaches neither. `p` is the player's
 slot; `chain` is the award's chain count, 1 for a single bounce, 2 for a
 double; `monster` is whether the award holds Monster Bounce
-([superbounce.md](../superbounce.md#the-rule)); `spot` is the strip's id,
+([superbounce.md](../../live/superbounce/superbounce.md#the-rule)); `spot` is the strip's id,
 `superbounce_chain::spot_id`: FNV-1a over the bits of the strip's edge,
 in 31 bits so it is never `none`. The scan is a function of the map's
 geometry, so a strip has one id in every game on its map, on every
@@ -1968,13 +1968,13 @@ no killer or by the player's own hand; `bounce_points` (0 to 5, default 1), time
 bounce's place in its chain up to 6; `bounced_costs` (default on), a
 point off for a Bounced; and `monster_double` (default on), a Monster
 Bounce's points doubled after the cap
-([superbounce.md](../superbounce.md#the-superbounce-game-type) has the
+([superbounce.md](../../live/superbounce/superbounce.md#the-superbounce-game-type) has the
 table). It keeps the chain itself, on the host's physics events: `on
 launch` adds one to the player's `chain` while `flying` and starts it at
 1 otherwise, `on grounded` clears `flying`, and a launch over 16 world
 units a second is a Monster; its counts and scores match the Rust
 chain's on every tick of the chain's test scenarios
-([rules-world-api.md](../rules-world-api-reference.md#physics)). The built-in Superbounce variant's
+([rules-world-api.md](../../formats/rules/rules-world-api-reference.md#physics)). The built-in Superbounce variant's
 record names it (mode 2, its hash prefix and default options); the
 record comes from `record_for` on the script, written into the built-in
 entry at list load (`community_variants::write_blocks`), and its other
@@ -1988,13 +1988,13 @@ or `all`; default `likely`) and the bools `velocity`, `alignment`,
 `miss_info`, `medals`, `second_bounce`, `approach_guide` and
 `charge_segments`, all on, then the Pogo Stick's `pogo` (a bool, on) and
 `pogo_style` (an enum, `unsc`, `covenant` or `forerunner`; default
-`unsc`; [pogo-stick.md](../pogo-stick.md)). The
+`unsc`; [pogo-stick.md](../../live/superbounce/pogo-stick.md)). The
 script itself never reads them:
 they are in the record's option bits for the host, which looks each up
 by name (`Ir::option_value(bits, name)`, the value at the option's
 offset; `rules::header::superbounce_options`, into
 `superbounce_options::Options`) where it decides the mode is on
-([superbounce.md](../superbounce.md#the-huds-options)). A variant turns a
+([superbounce.md](../../live/superbounce/superbounce.md#the-huds-options)). A variant turns a
 piece of the HUD off as it sets any option, and a script without them
 gets the defaults.
 
@@ -2009,7 +2009,7 @@ gets the defaults.
   corner's next hill is worked out at the round's start (an `object
   var`), so an entry costs no loop. Halo 1's race
   track points are dropped at conversion
-  ([multiplayer.md](../../halo1/multiplayer.md)); labelled checkpoints
+  ([multiplayer.md](../../tools/h1/multiplayer/multiplayer.md)); labelled checkpoints
   would give them a use. So do **Halo 1's per-spawn game
   types**: starting locations carry labels and a script filters on them.
 - **Infection** with a real team switch, and other modes that were
@@ -2018,7 +2018,7 @@ gets the defaults.
   next weapon of a constant table on the kill's tick through
   `set_loadout`, whose mode 2 empties the slots first, and `on spawn`
   gives the player's own rung: the weapon progression the variant editor
-  cannot express ([community-gametypes.md](../community-gametypes.md)).
+  cannot express ([community-gametypes.md](../../formats/variants/community-gametypes.md)).
   Players spawn unarmed and the map has no weapons; a weapon a dead
   player drops can still be picked up, so leaving it is an honour rule.
   Every rung is on the multiplayer weapon list (`rules::weapons`).
@@ -2092,13 +2092,13 @@ built-in label of its flag type otherwise.
 
 The Forge session sets, replaces and clears a label from the Properties
 page (`Session::set_label`; "Selection, groups and prefabs" in
-[forge-editing.md](../forge-editing.md)), reads them with `Session::label_of`,
+[forge-editing.md](../../extensions/forge/forge-editing.md)), reads them with `Session::label_of`,
 and a saved prefab carries its pieces' labels.
 
 **Ground labels.** The labels Forge and Studio place for a scripted game
 (`forge_doc::GroundLabel`: `ff_drop`, `ff_base`, `ff_cover`,
 `siege_site`, `siege_goal`, `siege_line`; "Maps for scripted games" in
-[game-types-without-carriers.md](../game-types-without-carriers.md)) are
+[game-types-without-carriers.md](../../formats/rules/game-types-without-carriers.md)) are
 ordinary labels on netgame flags, so a script declares the ones it reads
 as it declares any, and the start gate refuses a map short of a required
 one by name. One label has a default: a script's `siege_site` reads the
@@ -2113,8 +2113,8 @@ supplies the drops a map has none placed for.
 A label is a change of the document format. The format is one number
 (`forge_doc::FORMAT`, 1; `FORMAT_LABELS`, 2; `FORMAT_ENTRIES`, 3 for
 the entry edits and prints of
-[forge-map-variants.md](../forge-map-variants.md#the-ops); `FORMAT_GROUPS`, 4
-for a group op, [forge-editing.md](../forge-editing.md#selection-groups-and-prefabs)). A document
+[forge-map-variants.md](../../extensions/forge/forge-map-variants.md#the-ops); `FORMAT_GROUPS`, 4
+for a group op, [forge-editing.md](../../extensions/forge/forge-editing.md#selection-groups-and-prefabs)). A document
 takes the highest number its ops need: 2 when any op is a label op and
 no op needs 3 or 4, and 1 otherwise. `crates/formats/forge-doc/src/validate.rs`
 refuses any other number, so a document has one spelling: every
@@ -2171,7 +2171,7 @@ the ReachVariantTool importer follows phase 10.
   and matchmaking path only lets a host log who lacks a capability, and
   where Live keeps the allow-list and which routes consult it is open.
   The gate for a map that breaks a script's labels is a separate design,
-  [rules-start-gate.md](../rules-start-gate.md).
+  [rules-start-gate.md](../../formats/rules/rules-start-gate.md).
 - **The session's `rules` field** is checked in `NewSession::validate`
   and `Session::apply`, which both homes run (`live-server` and the
   Cloudflare worker); the worker's own run of the test is not seen.
@@ -2224,7 +2224,7 @@ the ReachVariantTool importer follows phase 10.
 
 Single lines whose names or values the page no longer carries.
 
-- ([hs_vm.md](../../engine/hs_vm.md)). `hs::vm` and this VM share no code,
+- ([hs_vm.md](../../formats/hs/hs_vm.md)). `hs::vm` and this VM share no code,
 - only the habit of reaching the game through a trait (`Engine` there,
 - Firefight's `Game` here).
 - like `crates/formats/firefight`, so Studio, the cli (`h2 rules
@@ -2244,7 +2244,7 @@ Single lines whose names or values the page no longer carries.
 - memory, `guest` the reads and engine calls behind the API entries (with
 - `roles` and `objectives`), `scoring` the answers that keep the carrier's
 - own scoring from running beside the script's, and `feature` the hooks. It follows Firefight's runtime
-- (`crates/extensions/game/src/firefight/`, [firefight.md](../firefight.md#the-host-runtime)).
+- (`crates/extensions/game/src/firefight/`, [firefight.md](../../formats/firefight/firefight.md#the-host-runtime)).
 - Boot installs the `rules` feature (`registration::register_core`), on
 - by default (`H2_FEATURES=-rules` turns it off), and its hooks are on
 - (`0x18f000`) reads the active record's block (`G+0x13c+0x10c`) and engine

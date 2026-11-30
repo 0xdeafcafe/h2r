@@ -374,7 +374,7 @@ still in the x87 instruction pointer (FIP). `arg` is the status word, which
 still holds the exception flags, ES and B; the runtime decodes an `arg`
 above 0xFFFF as an unknown event. Every MMX instruction makes the check
 first (`h2i_x87_wait`, before any access); `emms` makes it itself. See
-docs/lifter/FLOAT-ABI.md §2.2 for the x87 helpers' side.
+docs/recompiler/x87/float-abi.md §2.2 for the x87 helpers' side.
 
 The runtime may map these onto its own `Event` variants. A runtime that
 injects guest exceptions (SEH dispatch, the debugger) needs `saved_eip`.
@@ -490,7 +490,7 @@ uint64_t x87_helpers)`. Each handler accumulates local counters and sends them
 once at its shared exit. A host bridge forwards this to `runtime::ffi`.
 Without that build flag, generated objects require no extension symbol and
 perform no profiling work. ABI layouts are unchanged. See
-[performance](../../../docs/perf/guest-memory.md).
+[performance](../../../docs/recompiler/emit/guest-memory.md).
 
 ### 1.7 Nothing else
 
@@ -906,7 +906,7 @@ package version, executable contents, and the contents and names of every
 source and support header. Changing the executable invalidates this receipt
 including when the package version is unchanged. ABI installation and the
 object cache checks still run. `--no-emit-cache` or `H2_TRACE` forces the
-front end to run again. See [BUILD-CACHE.md](../../../docs/lifter/BUILD-CACHE.md).
+front end to run again. See [BUILD-CACHE.md](../../../docs/recompiler/emit/build-cache.md).
 
 
 The CLI serializes each complete output-directory transaction with

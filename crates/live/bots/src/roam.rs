@@ -1,4 +1,4 @@
-//! Where to go with nobody in view (docs/game/bots.md, section 3.2,
+//! Where to go with nobody in view (docs/live/bots/bots.md, section 3.2,
 //! "Roaming"): to likely places, not at random. A bot remembers where it
 //! has seen enemies ([`Roam::saw`]) and where it has been
 //! ([`Roam::visit`]); a roam goal ([`Roam::pick`]) scores, in turn:

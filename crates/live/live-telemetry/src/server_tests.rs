@@ -1,6 +1,6 @@
 //! The Live sink against the real embedded server, through a proxy that
 //! cuts the ingest socket mid-stream, refuses connections, or swallows the
-//! server's answers (docs/live/live-telemetry.md, "Reconnect").
+//! server's answers (docs/live/live-telemetry/live-telemetry.md, "Reconnect").
 
 use std::io::{Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};

@@ -33,7 +33,7 @@ fn the_classifier_table() {
         (".git/MERGE_HEAD", Git),
         (".git", Git),
         // Docs, tests and tooling.
-        ("docs/runtime/app.md", Nothing),
+        ("docs/apps/app/app.md", Nothing),
         ("crates/apps/cli/README.md", Nothing),
         ("crates/apps/cli/tests/guard.rs", Nothing),
         ("crates/recompiler/emit/tests/split.rs", Nothing),

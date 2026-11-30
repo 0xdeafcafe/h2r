@@ -12,4 +12,4 @@ The contract between the WebAssembly modules `wasmgen` makes and the browser run
 
 ## Docs
 
-- [lifter/wasm-tier.md](../../../docs/lifter/wasm-tier.md)
+- [lifter/wasm-tier.md](../../../docs/recompiler/wasmgen/wasm-tier.md)

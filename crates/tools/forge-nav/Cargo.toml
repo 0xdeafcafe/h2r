@@ -1,6 +1,6 @@
 [package]
 name = "forge-nav"
-description = "Generate nav for a Forge map: the bots' nav mesh over the structure BSP with the map's solid objects merged in, the teleporters linked, and its problems (docs/game/forge-design.md, F9)"
+description = "Generate nav for a Forge map: the bots' nav mesh over the structure BSP with the map's solid objects merged in, the teleporters linked, and its problems (docs/extensions/forge/forge-design.md, F9)"
 edition.workspace = true
 version.workspace = true
 license.workspace = true

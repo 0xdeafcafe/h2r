@@ -1,7 +1,7 @@
 //! Per-point verification: what a hook point expects to find at its
 //! address in the user's image, checked when the plan is installed, so a
 //! wrong address fails with the point's name instead of hooking the
-//! middle of some other function (docs/engine/feature-engine.md,
+//! middle of some other function (docs/hooking/hooks/feature-engine.md,
 //! "Point shapes").
 //!
 //! A shape is a few encoding facts about x86 code, never the image's
@@ -237,7 +237,7 @@ pub fn continuation(point: &Point, addr: u32, read: &dyn Fn(u32, &mut [u8]) -> b
     }
     Some(format!(
         "{} ({addr:#010x}) is a call's continuation: a return resumes the caller's code there and never runs a hook; \
-         move the site to the next instruction reached by falling through (docs/engine/feature-engine.md, \"Version key\")",
+         move the site to the next instruction reached by falling through (docs/hooking/hooks/feature-engine.md, \"Version key\")",
         point.name
     ))
 }

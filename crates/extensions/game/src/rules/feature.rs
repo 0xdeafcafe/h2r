@@ -1,4 +1,4 @@
-//! The `rules` feature (docs/game/rules-engine.md, "The host runtime"): the
+//! The `rules` feature (docs/formats/rules/rules-engine.md, "The host runtime"): the
 //! runtime at the game's start, at each kill and tick boundary and at the
 //! game's end, and the agent API's view of it.
 //!
@@ -48,7 +48,7 @@
 //!   the engine index is answered as Slayer's case for the script index
 //!   ([`super::engine_object`]).
 //!
-//! A script with a `uses` line (docs/game/rules-variants.md, "A script
+//! A script with a `uses` line (docs/formats/variants/rules-variants.md, "A script
 //! that keeps its carrier's rules") runs the built-in script of the type it
 //! uses under the record ([`runtime::used_builtin`]): every hook above treats
 //! it as that script, and the Live session names the built-in's hash. Its
@@ -183,7 +183,7 @@ fn manifest() -> hooks::Manifest {
         FEATURE,
         "Rules scripts: the VM of a script game on the authoritative machine",
     )
-    .doc("docs/game/rules-engine.md")
+    .doc("docs/formats/rules/rules-engine.md")
 }
 
 /// Whether the `rules` feature is on under `switches`.
@@ -291,7 +291,7 @@ impl hooks::Feature for Rules {
             };
             // A Forge session's map is what is being built: the start gate
             // refuses its script without ending the game
-            // (docs/game/rules-start-gate.md, "What a blocked start shows").
+            // (docs/formats/rules/rules-start-gate.md, "What a blocked start shows").
             let lobby = crate::lobby_start::state();
             let forge = lobby.lobby && lobby.mode == crate::lobby_start::Mode::Forge;
             let (line, hash) = {
@@ -557,7 +557,7 @@ fn register_bodies(b: &mut hooks::Builder, shared: &Arc<Shared>) {
 
 /// Adds the feature. Says why when it is left out. `film`: this run plays
 /// a film back (Theater), so the start gate does not run: the film's host
-/// passed it (docs/game/rules-start-gate.md, "Hoppers, System Link,
+/// passed it (docs/formats/rules/rules-start-gate.md, "Hoppers, System Link,
 /// offline and Theater"). `seed`: where the VM's match seed comes from, the
 /// film's game start when one plays back (`crate::match_seed`).
 pub fn install(

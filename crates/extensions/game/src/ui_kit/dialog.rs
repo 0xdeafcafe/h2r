@@ -1,4 +1,4 @@
-//! Modal dialogs (docs/game/ui-builder.md "Screen kinds"): a panel over
+//! Modal dialogs (docs/extensions/game/ui-builder.md "Screen kinds"): a panel over
 //! the screen that opened it, as the game's own dialogs sit.
 //!
 //! The large dialog is `error_dialog_large`'s (screen 240, header layout
@@ -241,7 +241,7 @@ const fn rect(top: i16, left: i16, bottom: i16, right: i16) -> Rect {
 
 /// Our parts' places, inside the panel between the header (bottom 73) and
 /// the footer (top -83). The main menu stays drawn in full under a dialog
-/// (docs/game/ui-builder.md "The modal dialog"), and its logo is at
+/// (docs/extensions/game/ui-builder.md "The modal dialog"), and its logo is at
 /// `[45 -255 -19 257]`: the band from the body's top down to [`STRIP_BOTTOM`]
 /// is the panel's cleanest. The body starts where retail's dialog texts
 /// do (72 and 74); a code page's body stays in the band, and a one-line
@@ -323,7 +323,7 @@ pub const QUICK_HELP_TEXT: crate::list_class::TextBlock = crate::list_class::Tex
 /// the game type picture: pane 0's text block 1 (`quick_options_variant_name`,
 /// filled by code), white, font 1, the pane's animation. A settings
 /// dialog of ours names what its window changes there, the same in every
-/// state (docs/game/ui-builder.md "A page's header", `design.yaml`
+/// state (docs/extensions/game/ui-builder.md "A page's header", `design.yaml`
 /// `components.settings.name`).
 pub const QUICK_NAME: Rect = rect(163, -224, 143, 0);
 pub const QUICK_NAME_TEXT: crate::list_class::TextBlock = crate::list_class::TextBlock {
@@ -420,7 +420,7 @@ pub mod icon {
     /// [`NAMES`], one of our own (`crate::ui_art::MP_GAMES2`'s ids, with or
     /// without the `icon-` prefix: `siege`, `icon-siege`), or `image-N` for
     /// image `N` of `mp_games2`, an image added to it in Studio
-    /// (`bitmap.image.add`, docs/editor/agent-api.md). An index the user's
+    /// (`bitmap.image.add`, docs/apps/studio/agent-api/agent-api.md). An index the user's
     /// `mainmenu.map` does not have leaves the picture's image as the
     /// widget made it (0, the Spartan): `list_class::set_image` refuses it.
     pub fn named(name: &str) -> Option<u16> {

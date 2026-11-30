@@ -1,6 +1,6 @@
 //! `h2 live store copy` (and `h2-live-server store copy`): moves a server's
 //! state between backends, for switching an existing server to SQLite and
-//! R2 (docs/live/live-hosting.md, "Free hosting").
+//! R2 (docs/live/live-server/live-hosting.md, "Free hosting").
 //!
 //! - **The log**, `--from DB --to DB`: every event with its position,
 //!   version and hash kept ([`crate::store::EventStore::import`]), so cursors clients hold

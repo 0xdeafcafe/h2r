@@ -1,4 +1,4 @@
-//! The effect event clock's leaves as guest entries (docs/engine/effects-parts.md,
+//! The effect event clock's leaves as guest entries (docs/rewrites/sim-effects/effects-parts.md,
 //! "The event clock"): the next event `0x179190`, the event start `0x1782a0`
 //! and the particle systems' clock `0x17add0`. The kernels are
 //! `sim_effects::event`, over the guest's memory; the update `0x1792b0`

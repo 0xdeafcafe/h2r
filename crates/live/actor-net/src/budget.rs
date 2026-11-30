@@ -12,7 +12,7 @@ use crate::wire::{
 pub const TICKS_PER_SECOND: u32 = 30;
 pub const BYTES_PER_SECOND: usize = 1_000;
 /// The most `Show` records a second, without a key
-/// (docs/game/rules-world-api.md, "The show channel": coalesced to the
+/// (docs/formats/rules/rules-world-api.md, "The show channel": coalesced to the
 /// last state, at most 5 a second).
 pub const SHOWS_PER_SECOND: usize = 5;
 /// Room for a key, state, digest and several updates per actor in one host tick.

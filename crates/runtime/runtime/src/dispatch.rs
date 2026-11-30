@@ -76,7 +76,7 @@ pub struct Dispatch {
     /// on the entry-table module), registered with `hostfault` while any
     /// dispatch holding it lives.
     flat_fixups: Option<Arc<hostfault::Table>>,
-    /// The module's left-out code (docs/lifter/lift-pruning.md), if the
+    /// The module's left-out code (docs/recompiler/emit/lift-pruning.md), if the
     /// lift left any out ([`Dispatch::set_pruned`]).
     pruned: Option<Arc<crate::pruned::Pruned>>,
     /// Entries whose entries are counted ([`crate::entry_count`]): their
@@ -412,7 +412,7 @@ impl Dispatch {
 
     /// The module's pruned table: a transfer nothing resolves that lands
     /// in one of its ranges stops naming the replaced entry, and the entry
-    /// fallback is never asked about it (docs/lifter/lift-pruning.md,
+    /// fallback is never asked about it (docs/recompiler/emit/lift-pruning.md,
     /// "Boot safety"). An empty table is none.
     pub fn set_pruned(&mut self, pruned: crate::pruned::Pruned) {
         self.pruned = (!pruned.is_empty()).then(|| Arc::new(pruned));

@@ -1,4 +1,4 @@
-//! The sim-to-render hand-off (docs/graphics/framescene.md, section 6).
+//! The sim-to-render hand-off (docs/rewrites/frame-scene/frame-scene.md, section 6).
 //! Publish a sealed scene and the resources needed to draw it together.
 //! A display-paced reader retains the last two **taken** scenes itself.
 

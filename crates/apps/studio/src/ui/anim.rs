@@ -225,7 +225,7 @@ fn body(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut AnimUi, id: TagId) {
         }
         transport(ui, st, animation.frames, animation.aim_grid);
         if let Some(doc) = doc {
-            // The graph's tab is the document (docs/editor/studio-flow.md,
+            // The graph's tab is the document (docs/apps/studio/studio-flow.md,
             // "Shared patterns"): its steps are this document's keys and the
             // tag's own writes, taken newest first.
             let can = app.doc_can(Doc::Tag(id));

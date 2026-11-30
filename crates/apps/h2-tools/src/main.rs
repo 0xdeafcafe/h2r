@@ -2,7 +2,7 @@
 //! map, tag, script and disc files and never boot the game, so this binary
 //! links none of the runtime, renderer, audio or agent server and relinks in
 //! seconds. `h2 <tool> ...` runs it with the same words
-//! (crates/apps/cli/src/tools.rs, docs/runtime/cli-tools.md).
+//! (crates/apps/cli/src/tools.rs, docs/apps/h2-tools/cli-tools.md).
 
 use anyhow::{Result, bail};
 use cli_common::{default_disc, load_xbe, open_iso, safe_out};
@@ -36,43 +36,43 @@ mod variants_cmd;
 const USAGE: &str = "usage: h2 <tool> ... (or h2-tools <tool> ...)
 
 The offline map, tag and script tools. `h2 <tool>` runs this binary, which
-sits beside h2 (docs/runtime/cli-tools.md).
+sits beside h2 (docs/apps/h2-tools/cli-tools.md).
 
   rules check|build|run|sim|caps|builtin|settings|lsp|editors
                           the scripted game types' compiler, verifier,
                           scenario runner, the record a script makes,
                           language server and editor extensions
-                          (docs/game/rules-engine.md)
+                          (docs/formats/rules/rules-engine.md)
   variants port <input>... [--script builtin|FILE] [-o DIR]
                           self-contained .h2variant files from records, saves,
                           hopper slots or old files; --all-builtins from the
-                          disc (docs/editor/variants.md)
+                          disc (docs/formats/variants/variants.md)
   variants from-script <file.rules> [--option K=V]... [-o DIR]
                           a script's own .h2variant: the stock record with
-                          its settings (docs/editor/variants.md)
+                          its settings (docs/formats/variants/variants.md)
   maps [disc.iso]         map headers and tag counts on the disc
   tags <map> [group]      tags in a disc map or local .map; optional --disc <iso>
   tags extract|build ...  the tag repository (h2 tags extract --help)
   tags project|edits ...  the workspace's projects and edit files (h2 tags project --help)
   tag <map> <tag name>    decode one tag; optional group and --disc <iso>
   firefight kit MAP [--home red|blue] [--probe]  build a Firefight package
-                          from a disc map (docs/game/firefight.md)
-  map testbuild --out DIR builder load-test maps for H2_MAP_DIR (docs/formats/map-builder.md)
+                          from a disc map (docs/formats/firefight/firefight.md)
+  map testbuild --out DIR builder load-test maps for H2_MAP_DIR (docs/formats/map/map-builder.md)
   testmap <map> <script> --out <new.map>  a test map: a JSON edit script over the
-                          placements (docs/runtime/agent-api.md, phase 5)
+                          placements (docs/extensions/agent/agent-api.md, phase 5)
   forge build|check <doc.h2forge> [--disc <iso>]  materialise or verify a local Forge map
   package check <dir>...  what is wrong with package folders, before any map
   package build <dir>... --base <map> -o <out.map>  apply packages to a map
-                          (docs/editor/studio-redesign.md, Packages)
+                          (docs/apps/studio/studio-redesign.md, Packages)
   collision <map> <tag>   summarise a coll/phmo tag; --obj FILE exports geometry
   collision --all <map|all>  validate every coll/phmo tag (all = every disc map)
   siege layout <map>      scaffold a Siege layout from the map's flags and
-                          starts; -o, --scenario (docs/game/rules-engine.md)
+                          starts; -o, --scenario (docs/formats/rules/rules-engine.md)
   superbounce scan <map>  bounce strips and forced-crouch spots in a map's
-                          collision; --bsp N, --json (docs/game/superbounce.md)
+                          collision; --bsp N, --json (docs/live/superbounce/superbounce.md)
   hud preview <hud> --out DIR  a HUD kit HUD drawn over the retail player HUD,
                           PNG and JSON per state, and its checks; hud sheet
-                          for every HUD (docs/game/hud-kit.md)
+                          for every HUD (docs/tools/hud-kit/hud-kit.md)
   object <map> <tag>      object-family tag, its hlmt and default variant;
                           --all <map|all> validates every object-family tag
   strings <map>           localized text; --lang en, --tag name, --all, --disc iso
@@ -87,7 +87,7 @@ sits beside h2 (docs/runtime/cli-tools.md).
   hs <map> [--script name] [--builtins] [--disc iso]
   hs --all [--disc iso]   verify all disc maps (codec symmetry and node counts)
   hs lsp                  the language server for Studio's HaloScript working
-                          copies (.hsc; docs/editor/rules-editors.md)
+                          copies (.hsc; docs/formats/rules/rules-editors.md)
   extract-shaders --out DIR [--disc iso] [--force]
                           write every distinct vertex program (*.xvu) and pixel shader
                           definition (*.psdef) from the disc's maps to DIR, the corpus

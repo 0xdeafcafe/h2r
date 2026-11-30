@@ -35,7 +35,7 @@ pub trait GuestMemory {
 
     /// The runtime's whole guest (its physical RAM and mappings) when this
     /// memory is the runtime's own, for the sim parity capture
-    /// (`sim_bridge::parity`, docs/engine/sim-rewrite.md, "Verification
+    /// (`sim_bridge::parity`, docs/rewrites/sim-rewrite.md, "Verification
     /// ladder"). `None` for any other memory.
     #[cfg(feature = "runtime-glue")]
     fn machine(&self) -> Option<&runtime::Guest> {

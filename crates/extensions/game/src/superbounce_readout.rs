@@ -1,4 +1,4 @@
-//! The superbounce readout in the game (docs/game/hud-kit.md, "The
+//! The superbounce readout in the game (docs/tools/hud-kit/hud-kit.md, "The
 //! superbounce readout"): `hud_kit_core`'s readout HUD, registered with
 //! the HUD kit ([`crate::hud_kit`]) after the superbounce HUD and fed
 //! each tick from [`superbounce_mode`](crate::superbounce_mode)'s state
@@ -301,7 +301,7 @@ pub fn view(s: &State, o: Options, info: Option<Miss>) -> View {
     }
 }
 
-/// The charge segments for `s` (docs/game/hud-kit.md, "The charge
+/// The charge segments for `s` (docs/tools/hud-kit/hud-kit.md, "The charge
 /// segments"): the mode's charge as its stage and how many are lit,
 /// once the map is scanned and has a spot; `None`, hidden, before that
 /// and on a map with none. In the air too: primed is worth seeing on the
@@ -642,7 +642,7 @@ struct SuperbounceReadout {
 impl hooks::Feature for SuperbounceReadout {
     fn manifest(&self) -> hooks::Manifest {
         hooks::Manifest::new(FEATURE, "Superbounce readout on the HUD kit")
-            .doc("docs/game/hud-kit.md")
+            .doc("docs/tools/hud-kit/hud-kit.md")
             .presentation_only()
     }
 

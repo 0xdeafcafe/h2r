@@ -1,6 +1,6 @@
 //! Object tags built from their Halo 2 definitions and Halo 1 source data.
 //! Vehicles take the drive of a Halo 2 counterpart ([`DRIVE_COUNTERPARTS`]);
-//! the mappings and their evidence are in `docs/halo1/role-audit.md`.
+//! the mappings and their evidence are in `docs/tools/h1/objects/role-audit.md`.
 
 use map::build::{Block, FixupKind};
 use map::{FourCC, TagId};
@@ -11,7 +11,7 @@ use crate::h1;
 use crate::{Error, Result};
 
 /// `obje +0` for scenery: its index in the engine's object type table
-/// (docs/formats/objects.md).
+/// (docs/formats/tags/objects.md).
 pub const SCENERY_TYPE: u32 = 6;
 
 fn def(group: &[u8; 4]) -> Result<&'static StructDef> {
@@ -336,7 +336,7 @@ pub fn mode_materials(root: &mut Block, shaders: &[TagId]) -> Result<()> {
     Ok(())
 }
 
-/// `obje +0` for a vehicle (docs/formats/objects.md).
+/// `obje +0` for a vehicle (docs/formats/tags/objects.md).
 pub const VEHICLE_TYPE: u32 = 1;
 
 /// `vehi +0x1f0`, the vehicle type a Halo 1 unit with no Halo 2
@@ -1462,7 +1462,7 @@ fn copy_point_tuning(
 }
 
 /// `obje +0` for machines and controls: their indices in the engine's
-/// object type table (docs/formats/objects.md).
+/// object type table (docs/formats/tags/objects.md).
 pub const MACHINE_TYPE: u32 = 7;
 pub const CONTROL_TYPE: u32 = 8;
 /// `mach +0x11c` for a Halo 1 light fixture: Halo 2 has no `lifi` tags,
@@ -1789,7 +1789,7 @@ pub struct PhysNode {
 }
 
 /// The words of a built rigid body the engine reads to add it to the
-/// Havok world (docs/formats/collision.md, "Rigid bodies").
+/// Havok world (docs/formats/tags/collision.md, "Rigid bodies").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BodyWords {
     /// `+0x18`. Bit 1 puts the body on collision layer 2, which collides
@@ -2169,7 +2169,7 @@ fn ragdoll(d: &StructDef, r: &mut Record, joints: &[crate::ragdoll::Constraint])
     set(r, "node_edges", Val::Block(edges))
 }
 
-/// `obje +0` for bipeds (docs/formats/objects.md).
+/// `obje +0` for bipeds (docs/formats/tags/objects.md).
 pub const BIPED_TYPE: u32 = 0;
 
 /// Shared unit tuning. The two sequences at +0x220 and +0x264 are
@@ -2647,7 +2647,7 @@ pub fn biped(
 
 /// What a Halo 2 effect part creates: the group word the engine dispatches
 /// on (`effe` part `+8`: the reference's group, `obje` for any object;
-/// docs/formats/effects.md), the reference's group, and the converted tag.
+/// docs/formats/tags/effects.md), the reference's group, and the converted tag.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PartTarget {
     pub type_group: [u8; 4],
@@ -2892,7 +2892,7 @@ pub fn object_effects(
 }
 
 /// `ligh +0` bit 3: the light casts no shadow (E,
-/// docs/graphics/e3-lighting.md). Halo 1's dynamic lights cast none.
+/// docs/rewrites/native-render/lighting/e3-lighting.md). Halo 1's dynamic lights cast none.
 pub const LIGHT_NO_SHADOW: u32 = 1 << 3;
 /// `ligh +4` kinds written: sphere and frustum (a projected cone).
 pub const LIGHT_SPHERE: u32 = 0;

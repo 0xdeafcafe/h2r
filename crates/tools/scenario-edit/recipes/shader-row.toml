@@ -1,5 +1,5 @@
 # Every scenery type the base's palette holds (at most 16), in a row ahead
-# of a spawn: each type renders with its own shaders. docs/game/test-maps.md
+# of a spawn: each type renders with its own shaders. docs/tools/scenario-edit/test-maps.md
 name = "shader-row"
 title = "Shader row"
 purpose = "Every scenery type the map has, in a row ahead of the spawn: object shaders side by side under one light."

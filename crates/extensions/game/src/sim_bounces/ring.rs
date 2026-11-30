@@ -1,5 +1,5 @@
 //! The bounce search's page pool: one captured machine per variant fork
-//! (docs/runtime/bounce-search.md, "The fork"). Each physical page is
+//! (docs/live/bots/training/bounce-search-fork.md, "The fork"). Each physical page is
 //! copied on first capture and shared until the write watch reports a
 //! change.
 use anyhow::{Context, Result, ensure};

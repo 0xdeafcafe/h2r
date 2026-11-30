@@ -643,7 +643,7 @@ impl Agent {
     }
 
     /// The BSP activation a collision commit with `activate` or `mode:
-    /// rebuild` runs (docs/editor/realtime-edits.md, "Collision"). Without
+    /// rebuild` runs (docs/apps/studio/realtime-edits.md, "Collision"). Without
     /// one those commits are refused.
     pub fn set_collision_activation(&self, activation: Box<dyn crate::hot::collision::Activation>) {
         *self
@@ -709,7 +709,7 @@ impl Agent {
     }
 
     /// What a machine snapshot keeps of the game as the agent saw it
-    /// (docs/runtime/snapshots.md): whether a cutscene is running, the map
+    /// (docs/runtime/snapshot/snapshots.md): whether a cutscene is running, the map
     /// and its tick count. Without them a loaded cutscene reads as gameplay,
     /// and the map the agent last saw makes the first tick after a load
     /// look like a map change. Connections, pauses and recordings are the
@@ -1979,7 +1979,7 @@ impl State {
 }
 
 /// The tick driver's mean time per tick since the game started
-/// (docs/runtime/agent-api.md, `profile.counters`): `sim_tick_phase_<n>_ns`
+/// (docs/extensions/agent/agent-api.md, `profile.counters`): `sim_tick_phase_<n>_ns`
 /// for phase `n` (1 to 29, retail order), `sim_tick_ns` for the tick body
 /// and `sim_loop_ms` for the mean entry-to-entry time, which includes the
 /// sound that runs outside the phases. Nothing before the first tick.

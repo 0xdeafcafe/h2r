@@ -1,6 +1,6 @@
 //! The guest side of the native renderer: the frame step, its stage
 //! hooks, the guest D3D entries and the frame wait
-//! (docs/graphics/framescene.md).
+//! (docs/rewrites/frame-scene/frame-scene.md).
 
 #[cfg(feature = "native-render")]
 pub mod effect_materials;

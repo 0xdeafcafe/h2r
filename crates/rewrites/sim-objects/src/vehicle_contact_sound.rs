@@ -1,5 +1,5 @@
 //! The vehicle's contact sound and slip update `f6670`, as a typed kernel
-//! (docs/engine/object-update-bodies-units.md, "Vehicle contact effects"),
+//! (docs/rewrites/sim-objects/object-update-bodies-units.md, "Vehicle contact effects"),
 //! transcribed from `h2 disasm`. Every guest callee stays one [`Callout`]
 //! with the registers and stack arguments retail sets; the frame is
 //! retail's, so a callee handed a pointer into it (the iterator state, the

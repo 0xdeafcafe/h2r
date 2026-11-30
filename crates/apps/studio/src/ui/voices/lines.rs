@@ -1,6 +1,6 @@
 //! The voice document's **Lines** pane, and the sound document's: a
 //! line is a row of the batch ([`crate::app::voice_batch`]), one block per
-//! row, said by the voice that is open (docs/editor/studio-flow.md,
+//! row, said by the voice that is open (docs/apps/studio/studio-flow.md,
 //! "Voices and the announcer"). A game character's local clone says rows
 //! the model is asked for one per frame; Fish Audio's announcer says one
 //! line at a time. A line a sound's pane starts is the same row, with the

@@ -1,4 +1,4 @@
-//! Direction arrows for the HUD (docs/game/hud-kit.md, "Direction
+//! Direction arrows for the HUD (docs/tools/hud-kit/hud-kit.md, "Direction
 //! arrows"): eight arrows, 45 degrees apart, at spare private-use code
 //! points, so a HUD text of ours can say which way: the way a player is
 //! moving, the way to steer. Halo 2's fonts have no arrows (U+2191 and

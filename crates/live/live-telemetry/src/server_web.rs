@@ -7,7 +7,7 @@
 //! delivers whole messages between steps. Until the sink runs over that
 //! seam, making one reports [`live_net::NOT_CONNECTED`]; the rest of
 //! telemetry (the hooks, the session, the JSONL file sink) is the same as
-//! natively (docs/runtime/wasm32-port.md, "Host services").
+//! natively (docs/runtime/web-runtime/wasm32-port.md, "Host services").
 
 use std::path::PathBuf;
 

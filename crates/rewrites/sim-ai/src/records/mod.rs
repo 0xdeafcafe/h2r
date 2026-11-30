@@ -1,4 +1,4 @@
-//! The AI's records, one file per row of "The store" (docs/engine/ai-port-plan.md),
+//! The AI's records, one file per row of "The store" (docs/rewrites/sim-ai/ai-port-plan.md),
 //! in retail layout (`storage = bytes`).
 //!
 //! A lane adds a field to its record the first time it reads one, at the

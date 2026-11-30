@@ -1,4 +1,4 @@
-//! Packages (docs/editor/studio-redesign.md, "Packages"): a folder with a
+//! Packages (docs/apps/studio/studio-redesign.md, "Packages"): a folder with a
 //! `package.toml` and the files it names, the one unit the game build,
 //! boot, Studio and Live all read.
 //!
@@ -18,7 +18,7 @@
 //! name the assets they change by key and asset hash (`replaces`, `was`,
 //! a `set` line's `from`), so the package says which of the user's own
 //! assets it changes and holds only the change
-//! (docs/engine/asset-store.md, "Mods and packages").
+//! (docs/tools/workspace/asset-store.md, "Mods and packages").
 mod id;
 mod manifest;
 mod set;

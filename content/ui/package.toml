@@ -26,14 +26,14 @@ maps = ["mainmenu"]
 
 # The Graphics page, opened from Video's Graphics row. The page screen reads
 # the main menu map's goof, so the page is in that map only: a game's maps
-# have none (docs/game/adding-ui.md, "Open a settings page from a row").
+# have none (docs/extensions/game/adding-ui.md, "Open a settings page from a row").
 [[item]]
 kind = "settings"
 source = "settings/graphics.yaml"
 maps = ["mainmenu"]
 
 # The list skin of the Display, Graphics and Voice pages: the Controls
-# list's, with the scroll arrows on the list (docs/game/adding-ui.md,
+# list's, with the scroll arrows on the list (docs/extensions/game/adding-ui.md,
 # "Put a list's scroll arrows elsewhere"). It is appended to the main menu
 # map's skins; the game finds its index by the tag name
 # (`video_screen::PAGE_SKIN`), so other items may add skins.
@@ -140,7 +140,7 @@ inputs = [
     "screens/variant-quick.yaml",
 ]
 
-# Generated art appended to retail bitmaps (docs/game/adding-ui.md, "Art for
+# Generated art appended to retail bitmaps (docs/extensions/game/adding-ui.md, "Art for
 # a new screen"). Each item appends the PNGs in `inputs` after the bitmap's
 # retail images, in this order: a PNG's image index is the retail count plus
 # its place in the list. `game::ui_art` lists the same ids in the same order
@@ -225,7 +225,7 @@ inputs = [
 
 # The campaign loading screen as primitive data: the game bakes the same file
 # (`loading::screen::SOURCE`) and the build checks it by YAML path
-# (docs/game/ui-primitives.md, "The loading screen").
+# (docs/rewrites/ui-prim/ui-primitives.md, "The loading screen").
 [[item]]
 kind = "primitives"
 source = "primitives/loading.yaml"

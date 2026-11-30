@@ -1,5 +1,5 @@
 //! The update record's apply `0x000683a0` as `sim_players::apply_input`
-//! (docs/engine/sim-world-design.md, P3c): the driver runs it before row 1
+//! (docs/rewrites/sim-world/sim-world-design.md, P3c): the driver runs it before row 1
 //! over the tick's [`ApplyInput`]. The body is read from `h2 disasm
 //! 0x683a0`; `R` is the record:
 //!

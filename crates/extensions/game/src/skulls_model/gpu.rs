@@ -1,7 +1,7 @@
 //! The model picture on the GPU: the skull's render model read once from a
 //! campaign map on the user's disc, in the background, and a pass that
 //! draws it into the page's picture box in the game's own UI order
-//! (`native_render::showcase_gpu`). docs/game/skulls.md, "The model
+//! (`native_render::showcase_gpu`). docs/extensions/game/skulls.md, "The model
 //! picture".
 
 use std::collections::HashMap;
@@ -17,7 +17,7 @@ use super::Look;
 use crate::skull_glyphs;
 
 /// The campaign maps that place a skull, Cairo Station first: each holds
-/// the skull weapon (`skulls_custom::SKULL_TAGS`; docs/game/skulls.md,
+/// the skull weapon (`skulls_custom::SKULL_TAGS`; docs/extensions/game/skulls.md,
 /// "Where each skull is"). The first that opens and has one is used.
 pub const MAPS: [&str; 14] = [
     "01b_spacestation",
@@ -53,7 +53,7 @@ pub const MAPS: [&str; 14] = [
 /// so, the eye sockets sit either side of the middle at one height, the
 /// teeth under them and the dome over them. The preview checks the
 /// mirror plane and the teeth on the disc's model and shows candidates
-/// side by side (docs/game/skulls.md, "The model picture").
+/// side by side (docs/extensions/game/skulls.md, "The model picture").
 pub const MODEL_FORWARD: Axis = Axis::PosY;
 pub const MODEL_UP: Axis = Axis::NegZ;
 pub const MODEL_YAW_DEGREES: f32 = 37.0;

@@ -1,5 +1,5 @@
 //! The start layer's records on the sound table
-//! (docs/engine/sound-instances.md, "The start layer").
+//! (docs/rewrites/sim-sound/sound-instances.md, "The start layer").
 //!
 //! A [`Start`] is one row of retail's `"sounds effects"` array
 //! (`[0x51ebe0]`, 16 rows of 20 bytes, made by `0x21d490`): a sound tag's

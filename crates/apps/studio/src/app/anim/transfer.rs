@@ -1,5 +1,5 @@
 //! Retargeting and glTF import for Studio's animation documents.
-//! See docs/editor/studio-redesign.md, "The animation editor".
+//! See docs/apps/studio/studio-redesign.md, "The animation editor".
 
 use anim_edit::{ClipKind, GltfClip, Node, NodeMapping, RetargetReport, retarget, retarget_report};
 use map::TagId;

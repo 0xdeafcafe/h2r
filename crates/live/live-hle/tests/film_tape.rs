@@ -1,4 +1,4 @@
-//! A client film's machine tape (docs/game/film-format.md, "The machine
+//! A client film's machine tape (docs/live/film/film-format.md, "The machine
 //! tape"): a fake client session receives real localhost traffic while its
 //! tape records, the tape goes through the film's block format, and a
 //! replay with no host and no network gives the guest the same reads in

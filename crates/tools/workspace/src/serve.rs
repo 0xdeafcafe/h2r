@@ -1,12 +1,12 @@
 //! What every host does with the game's set as it boots, before its VFS
-//! mounts (docs/editor/studio-redesign.md, "How the game consumes
+//! mounts (docs/apps/studio/studio-redesign.md, "How the game consumes
 //! packages"): the set's list entries and map variants handed to the game,
 //! and the one rewrite the game's maps and fonts go through, with the set's
 //! kits ([`crate::kits`]) on the host's inputs and the observers the game
 //! reads what it was served with.
 //!
 //! The native boot (`boot::packages::at_boot`) and the browser
-//! (`web_runtime::content`, docs/runtime/web-runtime.md, "Content") both
+//! (`web_runtime::content`, docs/runtime/web-runtime/web-runtime.md, "Content") both
 //! call these. Only the host part differs: where the set is read from (the
 //! baked packages and `<data>/packages/`, or the baked packages alone,
 //! [`GameSet::baked_only`]), the kits' inputs, and whether the rewrite keeps

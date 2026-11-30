@@ -1,5 +1,5 @@
-//! The dropship a kit carries (docs/game/firefight.md, "The kit", and
-//! docs/game/rules-world-api.md, "Vehicles and drop ships"): the ship's
+//! The dropship a kit carries (docs/formats/firefight/firefight.md, "The kit", and
+//! docs/formats/rules/rules-world-api.md, "Vehicles and drop ships"): the ship's
 //! tag, one parked placement named `ff_ship`, and for each drop zone a
 //! point set `ff_path_NN` the host flies the ship along: run-in, hover,
 //! run-out.
@@ -155,7 +155,7 @@ pub const RUN_OUT: &str = "run_out";
 /// The retail Pelican's `vehi` tag, on the campaign maps that carry it.
 pub const PELICAN: &str = r"objects\vehicles\pelican\pelican";
 /// The retail Phantom's `vehi` tag: on 03a (Outskirts) and the other
-/// campaign maps that carry it (docs/game/notes/2026-11-26-firefight-class-census.md).
+/// campaign maps that carry it (docs/formats/firefight/notes/2026-11-26-firefight-class-census.md).
 pub const PHANTOM: &str = r"objects\vehicles\phantom\phantom";
 /// Halo 1's Covenant dropship (the Spirit) as a map built from the
 /// campaign keeps it ("a scripted set piece", `h1campaign::h2assets`),

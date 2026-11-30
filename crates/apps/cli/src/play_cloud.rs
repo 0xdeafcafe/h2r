@@ -1,4 +1,4 @@
-//! `h2 play`'s cloud saves (docs/live/live-cloud-saves.md): signed in to
+//! `h2 play`'s cloud saves (docs/live/cloud-saves/live-cloud-saves.md): signed in to
 //! Live, the account's saves are merged into U: before the game starts,
 //! and what the game writes there is pushed while it runs. `H2_CLOUD_SAVES=0`
 //! turns it off.

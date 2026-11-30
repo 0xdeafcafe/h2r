@@ -1,6 +1,6 @@
 //! The pages and vertex colours the structure draw actually binds. A page
 //! is keyed by both image and palette. The BSP's first lightmap group owns
-//! those bindings (docs/graphics/native-world.md, "What a world pass reads").
+//! those bindings (docs/rewrites/native-render/world/native-world.md, "What a world pass reads").
 use super::{
     Raw,
     solve::{Triangle, Vertex},

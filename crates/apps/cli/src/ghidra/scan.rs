@@ -2,7 +2,7 @@
 //! layouts the `record!` and `layout!` macros declare, the address constants
 //! of `guest_layout`, and the docs headings that cite an address. The macros
 //! build no registry at run time, so the sources are the one place every
-//! layout is listed (docs/tools/ghidra.md).
+//! layout is listed (docs/apps/cli/ghidra.md).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;

@@ -1,4 +1,4 @@
-//! Clankers in custom games (docs/game/bots.md, section 7 and stage 7): the
+//! Clankers in custom games (docs/live/bots/bots.md, section 7 and stage 7): the
 //! settings, the Clankers page, its row on a custom game's Game Setup, and
 //! the driver that keeps that many phantom bots.
 //!
@@ -13,7 +13,7 @@
 //! what the window is for) is the same whatever has the focus; the
 //! focused row's help is under the rows, and the value picker A opens
 //! says what the row does and what each choice means
-//! (docs/game/ui-builder.md "The settings dialog").
+//! (docs/extensions/game/ui-builder.md "The settings dialog").
 //!
 //! **The row.** A custom game's Game Setup dialog gets a "Clanker Options..." row,
 //! the way it gets the Halo 1 Options row (`crate::h1_options_row`, whose
@@ -95,7 +95,7 @@ pub static ENABLED: Def = def(
     "clankers.enabled",
     "Clankers",
     "Bots join custom games as remote peers of this machine's session, never on a \
-     controller port; all show in the pregame lobby (docs/game/bots.md).",
+     controller port; all show in the pregame lobby (docs/live/bots/bots.md).",
     Kind::Bool,
     Value::Bool(false),
 );
@@ -224,7 +224,7 @@ fn skill_index(s: Skill) -> u8 {
     Skill::ALL.iter().position(|k| *k == s).unwrap_or(1) as u8
 }
 
-// --- Server rosters (docs/game/bots.md §9.1, stage 6c) --------------------
+// --- Server rosters (docs/live/bots/bots.md §9.1, stage 6c) --------------------
 
 /// The skill a roster asks for at the page's difficulty: the named
 /// difficulty's (§9.1); Mixed asks for none (the server picks Normal).
@@ -332,7 +332,7 @@ pub trait Rosters: Send + Sync {
     /// waits.
     fn players(&self, _session: Option<String>, _bots: Vec<live_proto::Xuid>) {}
     /// The hosted session and its hopper's mark while this console hosts
-    /// a clanker hopper's lobby: a Clankermatch (docs/game/bots.md §8.4),
+    /// a clanker hopper's lobby: a Clankermatch (docs/live/bots/bots.md §8.4),
     /// which the driver fills with the playlist's bots. Never waits.
     fn clanker_match(&self) -> Option<(String, live_proto::hopper::clankers::ClankerHopper)> {
         None
@@ -349,7 +349,7 @@ impl Rosters for live_hle::Hle {
             .filter(|(_, session)| *session == hosted)
             .map(|(playlist, _)| playlist.to_string())
             // A Clankermatch has no server match: its playlist is the
-            // clanker hopper it hosts (docs/game/bots.md §8.4 item 2), so
+            // clanker hopper it hosts (docs/live/bots/bots.md §8.4 item 2), so
             // the server matches the bots to the party's level there.
             .or_else(|| {
                 self.clanker_hosted()
@@ -404,7 +404,7 @@ struct RosterState {
     refused: bool,
 }
 
-/// A Clankermatch lobby being filled (docs/game/bots.md §8.4): the hosted
+/// A Clankermatch lobby being filled (docs/live/bots/bots.md §8.4): the hosted
 /// clanker hopper's bots join one at a time on
 /// [`crate::clankermatch::schedule`].
 #[derive(Clone, Debug)]
@@ -741,7 +741,7 @@ struct Own {
     rostered: bool,
 }
 
-/// Keeps the page's bots: phantom peers, every one (docs/game/bots.md,
+/// Keeps the page's bots: phantom peers, every one (docs/live/bots/bots.md,
 /// stage 6).
 ///
 /// With Live ([`Driver::with_rosters`]) and a session this console hosts,
@@ -798,7 +798,7 @@ pub struct Driver {
 /// campaign lobby has no row and keeps its seats for people; a matchmaking
 /// lobby (MULTIPLAYER) gets a Clanker playlist's own bots, from its roster
 /// once its search hosts ([`Driver::tick_match`]), never the page's
-/// (docs/game/party-lobby.md, "Clankers by tab").
+/// (docs/extensions/game/party-lobby.md, "Clankers by tab").
 pub fn admits_page(retail: crate::lobby_tabs::RetailMode) -> bool {
     retail == crate::lobby_tabs::RetailMode::Custom
 }
@@ -1025,7 +1025,7 @@ impl Driver {
         want.map_or_else(Vec::new, |w| self.apply(w))
     }
 
-    /// The bots the next game runs with, for its record (docs/game/bots.md
+    /// The bots the next game runs with, for its record (docs/live/bots/bots.md
     /// §6): every Clanker goes out as a bot, each a phantom by its machine
     /// id. While a server roster is in force (its session, while
     /// this console still hosts it), the game names that session and each
@@ -1480,7 +1480,7 @@ impl Driver {
                         }
                     ));
                     log.push(fill_line(&mark, humans, bots));
-                    // Every bot a phantom (docs/game/bots.md §8.4,
+                    // Every bot a phantom (docs/live/bots/bots.md §8.4,
                     // "Phantoms only"): they join the match's target
                     // session as peers, never the party, and count toward
                     // the playlist's fewest players, so the game starts it.
@@ -1592,7 +1592,7 @@ static STORE: Mutex<Option<std::sync::Weak<Store>>> = Mutex::new(None);
 /// then puts each new Clanker on a player team, the one with fewer
 /// players with two ([`bots::firefight::seat_team`]), never the AI's
 /// team, which the Firefight host keeps clear of the player teams
-/// (docs/game/firefight.md).
+/// (docs/formats/firefight/firefight.md).
 pub fn firefight_seat_teams(
     mode: crate::lobby_start::Mode,
     options: impl FnOnce() -> Result<crate::firefight::options::Options, String>,
@@ -1830,7 +1830,7 @@ impl hooks::Feature for SetupRow {
             ROW_FEATURE,
             "The Clankers row on a custom game's Game Setup",
         )
-        .doc("docs/game/bots.md")
+        .doc("docs/live/bots/bots.md")
     }
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
         use guest_layout::points::{
@@ -1889,7 +1889,7 @@ impl hooks::Feature for SetupRow {
 
 /// Adds the page, its texts, the Game Setup row and the driver. With
 /// Live, the driver's phantoms are the server's bots. Telemetry marks every
-/// bot (docs/game/bots.md §6, stage 6c).
+/// bot (docs/live/bots/bots.md §6, stage 6c).
 pub fn install(
     registry: &mut hooks::Registry,
     store: &Arc<Store>,

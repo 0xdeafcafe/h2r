@@ -1,4 +1,4 @@
-//! The co-op probe (docs/live/live-coop.md sections 1 and 9): start a campaign
+//! The co-op probe (docs/live/coop/live-coop.md sections 1 and 9): start a campaign
 //! from a two-machine System Link lobby on the retail synchronous path,
 //! and log what happens on each machine. Off unless `H2_COOP_PROBE=1`.
 //!
@@ -134,7 +134,7 @@ impl Want {
     }
 }
 
-// ---- the session (docs/live/live-coop.md 1.1, 1.4) ----
+// ---- the session (docs/live/coop/live-coop.md 1.1, 1.4) ----
 
 /// Squad session fields. `S+0x54` is the count of the 16-entry peer array
 /// at `+0x58` (stride `0x10c`; `0x6e798` builds a peer mask from it).
@@ -171,7 +171,7 @@ pub const MAX_PLAYERS: u32 = 2;
 /// The most players a session, its options and the synchronous update
 /// record carry: 16 peer entries at `S+0x58`, 16 player entries at
 /// `S+0x4f90` (`0x6ee12` loops 16), 16 options players (`+0x2d4`, `0xe4`
-/// each) and 16 update entries at `+0x610` (docs/live/live-coop.md 1.3, 12).
+/// each) and 16 update entries at `+0x610` (docs/live/coop/live-coop.md 1.3, 12).
 pub const CEILING: u32 = 16;
 /// The player check the session start makes (`0x6ee9b`: more than two
 /// players refuses a campaign start).
@@ -347,7 +347,7 @@ pub fn peer_bypass(s: &Session, max: u32) -> Bypass {
 /// players until `OPTIONS_NEW`, so the options' "more than one player"
 /// byte (`0x6ef61`) is 1 and the game is co-op (respawn, the co-op loss
 /// rule) for the friends who join it in progress
-/// (docs/live/live-coop-join.md 13.4). Anything else: [`peer_bypass`].
+/// (docs/live/coop/live-coop-join.md 13.4). Anything else: [`peer_bypass`].
 pub fn start_bypass(s: &Session, max: u32, solo: bool) -> Bypass {
     if solo
         && s.live()
@@ -502,7 +502,7 @@ pub fn setup_calls(want: &Want) -> [SetupCall; 2] {
     ]
 }
 
-// ---- the simulation (docs/live/live-coop.md 1.1, 1.3) ----
+// ---- the simulation (docs/live/coop/live-coop.md 1.1, 1.3) ----
 
 /// The simulation world's mode word (`SIM_GLOBALS + SIM_MODE`): 0 none,
 /// 1 local, 2 the synchronous server, 3 a synchronous client
@@ -821,7 +821,7 @@ impl Arm {
         self.max_players.load(Ordering::SeqCst)
     }
     /// Whether a co-op host may start alone, friends joining in progress
-    /// (docs/live/live-coop-join.md 13.4): co-op over Live (not the
+    /// (docs/live/coop/live-coop-join.md 13.4): co-op over Live (not the
     /// probe's forced arm) with `coop.join_in_progress` on.
     pub fn solo_start(&self) -> bool {
         !self.forced && crate::coop_jip::enabled()
@@ -837,7 +837,7 @@ impl Arm {
             CEILING
         }
     }
-    /// Why a machine snapshot must wait (docs/runtime/snapshots.md): armed,
+    /// Why a machine snapshot must wait (docs/runtime/snapshot/snapshots.md): armed,
     /// the hooks follow a co-op session whose peers and Live state no
     /// snapshot holds. The probe's arm is on for the whole run.
     pub fn snapshot_live(&self) -> Option<String> {
@@ -956,7 +956,7 @@ impl hooks::Feature for Probe {
         } else {
             "Co-op over Live: the retail synchronous campaign path, armed for co-op sessions"
         };
-        hooks::Manifest::new(self.id, title).doc("docs/live/live-coop.md")
+        hooks::Manifest::new(self.id, title).doc("docs/live/coop/live-coop.md")
     }
 
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
@@ -1500,7 +1500,7 @@ pub fn install_live(
         data_root.join("coop-probe"),
     )) {
         Ok(true) => {
-            // Players 3 to 16 (docs/live/live-coop.md section 12), on the
+            // Players 3 to 16 (docs/live/coop/live-coop.md section 12), on the
             // same arm.
             crate::coop_players::install(registry, Arc::clone(&arm))?;
             // Join in progress (section 14), on the same arm.

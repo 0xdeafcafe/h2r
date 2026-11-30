@@ -418,7 +418,7 @@ fn the_peer_limit_goes_back_to_two_for_a_campaign() {
     );
 }
 
-/// The playerless sim lobby (docs/runtime/sim.md, "The playerless System Link host"): a
+/// The playerless sim lobby (docs/live/sim-bench/sim.md, "The playerless System Link host"): a
 /// System Link custom game the host leads with no player of its own, one
 /// peer per phantom. Neither the start's peer-count window nor the game
 /// limits' campaign fix may touch it, however the co-op arm is set: they
@@ -871,7 +871,7 @@ fn game_end_is_said_once_a_game() {
     assert!(!s.end_first());
 }
 
-/// docs/runtime/snapshots.md: the hooks block a snapshot while armed, while
+/// docs/runtime/snapshot/snapshots.md: the hooks block a snapshot while armed, while
 /// a session start's counts are shown changed, and while a hash log is
 /// open; disarmed and idle they don't.
 #[test]
@@ -956,7 +956,7 @@ fn alone(peers: u32, players: u32) -> Session {
     }
 }
 
-/// docs/live/live-coop-join.md 13.4: a Live co-op host alone is shown two
+/// docs/live/coop/live-coop-join.md 13.4: a Live co-op host alone is shown two
 /// players until OPTIONS_NEW (the co-op byte), and its one peer and one
 /// player go back; anything else is the peer bypass as before.
 #[test]

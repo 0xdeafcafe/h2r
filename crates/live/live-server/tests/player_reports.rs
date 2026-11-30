@@ -1,4 +1,4 @@
-//! Player reports (docs/live/live-api.md "Player reports"): an account
+//! Player reports (docs/live/live-server/api/live-api.md "Player reports"): an account
 //! reports another; repeats of an open report are folded into it; reports
 //! are rate limited; only admins and the operator read them, in the queue
 //! or the log; admins dismiss them or close them with a note. Run with the

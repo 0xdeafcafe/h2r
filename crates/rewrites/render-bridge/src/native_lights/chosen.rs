@@ -1,4 +1,4 @@
-//! A scene light as a sphere the light pass draws (docs/graphics/e3-lighting.md,
+//! A scene light as a sphere the light pass draws (docs/rewrites/native-render/lighting/e3-lighting.md,
 //! "Lights: which, and how many"): its datum, the sphere its passes light,
 //! the constants extraction made for it without a shadow
 //! (`LightCandidate::constants`, `unshadowed`) or with one

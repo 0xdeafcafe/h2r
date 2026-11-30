@@ -1,4 +1,4 @@
-//! The party lobby's modes (docs/game/party-lobby.md): MULTIPLAYER,
+//! The party lobby's modes (docs/extensions/game/party-lobby.md): MULTIPLAYER,
 //! CUSTOM GAMES, FORGE, FIREFIGHT and CO-OP. The lobby's header names the
 //! mode it is in, and X opens the GAME MODE picker, which switches it.
 //!

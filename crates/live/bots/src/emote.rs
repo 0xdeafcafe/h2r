@@ -1,4 +1,4 @@
-//! Emotes, the teabag layer (docs/game/bots.md §3.5): after a dumb death
+//! Emotes, the teabag layer (docs/live/bots/bots.md §3.5): after a dumb death
 //! near it, a bot may crouch a few times over the body, with the real crouch
 //! input, at a human rhythm.
 //!
@@ -166,7 +166,7 @@ fn team_game(m: &dyn GuestMemory) -> Result<bool, MemFault> {
 /// The taunt of a bot with no personality of its own (§9.1's default).
 pub const DEFAULT_TAUNT: f32 = 0.3;
 /// The body within 1.5 world units (about 4.5 m): the game's teabag
-/// radius (`game::teabag::RADIUS`, docs/game/teabag.md), so every emote is
+/// radius (`game::teabag::RADIUS`, docs/extensions/game/teabag.md), so every emote is
 /// a teabag the incel medal sees.
 pub const NEAR: f32 = 1.5;
 /// No enemy in view for 1.5 s.

@@ -1,4 +1,4 @@
-//! The sphere mode (1, `0x00132d60`; docs/graphics/native-visibility.md,
+//! The sphere mode (1, `0x00132d60`; docs/rewrites/native-render/world/native-visibility.md,
 //! "The sphere mode"): the clusters a view's sphere reaches from its start
 //! cluster, by the cluster flood `0x0014a5b0` with its portal test
 //! `0x0014a370` and polygon test `0x0023a160`.

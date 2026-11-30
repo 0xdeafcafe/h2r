@@ -1,4 +1,4 @@
-//! The simulation's typed tag store (docs/engine/tag-store.md).
+//! The simulation's typed tag store (docs/rewrites/sim-tags/tag-store.md).
 //!
 //! Tag definitions are Rust structs generated from the definition files
 //! (`generated`, written by `cargo xtask tags-gen`). A [`TagStore`] holds

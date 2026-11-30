@@ -1,4 +1,4 @@
-//! The one render scale (docs/graphics/high-resolution.md): every scene
+//! The one render scale (docs/rewrites/native-render/post/high-resolution.md): every scene
 //! target is made at it, and nothing keeps a 1x copy.
 
 pub use gfx::renderer::RenderScale;

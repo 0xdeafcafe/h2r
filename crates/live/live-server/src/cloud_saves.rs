@@ -1,4 +1,4 @@
-//! Cloud saves (docs/live/live-cloud-saves.md, docs/live/live-api.md "Cloud
+//! Cloud saves (docs/live/cloud-saves/live-cloud-saves.md, docs/live/live-server/api/live-api.md "Cloud
 //! saves"): each account's own versioned, content-addressed items.
 //!
 //! - **Owner only.** Every request carries the owner's signed token
@@ -9,7 +9,7 @@
 //! - **Versions.** An item's version starts at 1 and rises by one with each
 //!   write or delete. A write names the version it replaces in `If-Match`
 //!   (`0`: it must never have existed); any other is a 409 carrying the
-//!   current item, so the client can merge (docs/live/live-cloud-saves.md
+//!   current item, so the client can merge (docs/live/cloud-saves/live-cloud-saves.md
 //!   "Conflicts"). A delete leaves a tombstone at the next version.
 //! - **Bytes** are stored by SHA-256 as the content store keeps blobs, but
 //!   under `storage/<xuid>/blobs/<aa>/<sha256>` in the server's private blob
@@ -69,7 +69,7 @@ fn index_key(xuid: Xuid) -> String {
 }
 const MIB: u64 = 1024 * 1024;
 
-/// Sizes for cloud saves (docs/live/live-cloud-saves.md "Sizes").
+/// Sizes for cloud saves (docs/live/cloud-saves/live-cloud-saves.md "Sizes").
 #[derive(Debug, Clone, PartialEq)]
 pub struct StorageLimits {
     /// One item. Halo 2's largest save file is a campaign save of about

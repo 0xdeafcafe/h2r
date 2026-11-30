@@ -1,4 +1,4 @@
-//! Per-function facts for `h2 graph` (docs/tools/graph.md): which static
+//! Per-function facts for `h2 graph` (docs/apps/cli/graph.md): which static
 //! addresses a function touches, and where its indirect calls go.
 //!
 //! The walk is block-local. Each block starts with no knowledge of the
