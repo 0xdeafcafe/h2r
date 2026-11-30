@@ -56,6 +56,18 @@ fn rates<H: GuestMem + ?Sized>(h: &H, at: u32) -> [f32; 4] {
     [0, 4, 8, 12].map(|o| h.f32_at(at.wrapping_add(o)))
 }
 
+/// `value` limited to `low..=high` the way retail's compare chain does it:
+/// below `low` gives `low`, otherwise above `high` gives `high`.
+fn clamp_to(s: &mut Sse, value: f32, low: f32, high: f32) -> f32 {
+    if s.above(low, value) {
+        low
+    } else if s.above(value, high) {
+        high
+    } else {
+        value
+    }
+}
+
 /// `f2360`; `entry` is the callee's `ESP` at its first instruction.
 #[allow(unused_assignments, unused_variables, clippy::too_many_lines)]
 pub async fn f2360<H: Callout>(h: &mut H, entry: u32, object: u32, buffer0: u32) {
@@ -136,48 +148,23 @@ pub async fn f2360<H: Callout>(h: &mut H, entry: u32, object: u32, buffer0: u32)
         }
     }
     x.r[4] = zero;
-    // f24c9
-    x.r[1] = h.f32_at(body.wrapping_add(0x354));
-    x.mul(1, x.r[6]);
-    x.r[0] = x.r[4];
-    x.sub(0, x.r[5]);
-    let fl = x.cmp(x.r[0], x.r[1]);
-    h.put_f32(l(0x30), x.r[1]);
-    if fl.ja() {
-        x.r[1] = x.r[0];
-    } else {
-        let fl = x.cmp(x.r[1], x.r[5]);
-        if fl.ja() {
-            x.r[1] = x.r[5];
-        }
-    }
-    // f24f4: the flags of this compare are read at f250c.
-    let fl = x.cmp(x.r[0], h.f32_at(body.wrapping_add(0x358)));
-    x.r[3] = x.r[7];
-    x.div(3, x.r[5]);
-    h.put_f32(l(0x4c), x.r[3]);
-    x.mul(1, x.r[3]);
-    if fl.ja() {
-        x.r[2] = x.r[0];
-    } else {
-        x.r[2] = h.f32_at(body.wrapping_add(0x358));
-        let fl2 = x.cmp(x.r[2], x.r[5]);
-        x.r[2] = x.r[5];
-        if !fl2.ja() {
-            x.r[2] = h.f32_at(body.wrapping_add(0x358));
-        }
-    }
-    // f252b
-    let fl = x.cmp(x.r[0], h.f32_at(ecx));
-    x.mul(2, x.r[3]);
-    if !fl.ja() {
-        x.r[0] = h.f32_at(ecx);
-        let fl2 = x.cmp(x.r[0], x.r[5]);
-        x.r[0] = x.r[5];
-        if !fl2.ja() {
-            x.r[0] = h.f32_at(ecx);
-        }
-    }
+    // Block 3: the lean cells `+354`, `+358` and `+370`, each clamped to
+    // plus or minus the lift limit.
+    let neg_lift = s.sub(zero, lift);
+    let lean_354 = s.mul(h.f32_at(body.wrapping_add(0x354)), scale);
+    h.put_f32(l(0x30), lean_354);
+    let clamped_354 = clamp_to(&mut s, lean_354, neg_lift, lift);
+    let lean_358 = h.f32_at(body.wrapping_add(0x358));
+    let inv_lift = s.div(unit, lift);
+    h.put_f32(l(0x4c), inv_lift);
+    let a_scaled = s.mul(clamped_354, inv_lift);
+    let clamped_358 = clamp_to(&mut s, lean_358, neg_lift, lift);
+    let clamped_370 = clamp_to(&mut s, h.f32_at(ecx), neg_lift, lift);
+    let b_scaled = s.mul(clamped_358, inv_lift);
+    x.r[0] = clamped_370;
+    x.r[1] = a_scaled;
+    x.r[2] = b_scaled;
+    x.r[3] = inv_lift;
     // f2544
     f.ld(h.read_u32(esi.wrapping_add(8)));
     x.mul(0, x.r[3]);
