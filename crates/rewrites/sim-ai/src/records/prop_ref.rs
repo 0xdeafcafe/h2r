@@ -13,6 +13,8 @@ guest_layout::record! {
         o1a @ 0x1a: i16,
         /// A word `25cca0` tests for 3.
         o1c @ 0x1c: i16,
+        /// A countdown `263670` runs down; at zero it sets `+0x1c` to none.
+        o1e @ 0x1e: i16,
         /// The object of the prop (`1c9a00`).
         object @ 0x20: u32,
         /// The track the reference holds, none when it has none (`1e1a00`).

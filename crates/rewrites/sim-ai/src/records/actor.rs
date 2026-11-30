@@ -60,6 +60,8 @@ guest_layout::record! {
         counter_b @ 0x46: i16,
         /// Picked for the full update this tick.
         selected @ 0x48: u8,
+        /// The best level of a prop reference `262ba0` found this tick: the next tick's floor for a reference's level.
+        o50 @ 0x50: i16,
         /// The character tag datum.
         character @ 0x54: u32,
         /// The first of the actor's prop references, none when it has none (`1e1a00`).
@@ -145,6 +147,10 @@ guest_layout::record! {
         /// Cleared by `266640` before it runs `2662f0`.
         o340 @ 0x340: u8,
         o344 @ 0x344: u32,
+        /// A byte `262ba0` sets once the actor's prop reference `+0x338` has a track block at state 5 or above.
+        o34c @ 0x34c: u8,
+        /// How many ticks the reference `+0x338` has gone without reaching state 6 (`262ba0`), none when not counting.
+        o350 @ 0x350: u32,
         /// A byte `265d30` tests for the target's bonus.
         o354 @ 0x354: u8,
         o358 @ 0x358: u16,

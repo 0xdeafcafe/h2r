@@ -181,3 +181,20 @@ pub async fn fd0690(cx: &mut AiCx<'_>, walk: &mut SeatWalk) -> bool {
     walk.copy_from_slice(&mem[0].as_ref().expect("the block comes back").words[..6]);
     ret.eax as u8 != 0
 }
+
+/// `c8b80` (`eax` the most entries `0x40`, `edx` a buffer of `0x40` entries of `12` bytes, written, stack 0 a unit;
+/// `ret 4`): the unit's seats and the seats of the units it carries, as entries of `(unit word, seat word, a
+/// pointer)`; how many (`ax`). The `(unit, seat)` of each found is returned.
+pub async fn fc8b80(cx: &mut AiCx<'_>, unit: u32, max: u16) -> Vec<(u32, u16)> {
+    let mut mem = [Some(Mem::new(Slot::Reg(Reg::Edx), &vec![0; 3 * usize::from(max)]))];
+    let ret = call_mem(cx, 0xc8b80, &[(Reg::Eax, u32::from(max))], &[unit], &mut mem).await;
+    let words = &mem[0].as_ref().expect("the block comes back").words;
+    let count = (ret.eax as u16 as i16).clamp(0, max as i16) as usize;
+    (0..count).map(|i| (words[3 * i], words[3 * i + 1] as u16)).collect()
+}
+
+/// `c8f60` (`eax` a unit, stack 0 a seat word; `ret 4`): the unit that sits in the seat of the unit, none (all
+/// ones) when it is empty.
+pub async fn fc8f60(cx: &mut AiCx<'_>, unit: u32, seat: u16) -> u32 {
+    call(cx, 0xc8f60, &[(Reg::Eax, unit)], &[u32::from(seat)]).await.eax
+}

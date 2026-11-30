@@ -247,7 +247,7 @@ pub async fn f26ace0(cx: &mut AiCx<'_>, object: u32, actor: Handle, mode: u32) -
 
 /// `264210` (`esi` a prop reference, `edi` an actor): the reference's track is refreshed.
 pub async fn f264210(cx: &mut AiCx<'_>, reference: u32, actor: Handle) {
-    call(cx, 0x264210, &[(Reg::Esi, reference), (Reg::Edi, actor.raw())], &[]).await;
+    crate::targeting::refresh::f264210(cx, reference, actor).await;
 }
 
 /// `25d770` (`eax` an actor, stack 0 an object): the actor's prop reference to the object, none
@@ -285,7 +285,7 @@ pub async fn f2628f0(cx: &mut AiCx<'_>, actor: Handle) {
 
 /// `262ba0` (`eax` an actor).
 pub async fn f262ba0(cx: &mut AiCx<'_>, actor: Handle) {
-    call(cx, 0x262ba0, &[(Reg::Eax, actor.raw())], &[]).await;
+    crate::targeting::refresh::f262ba0(cx, actor).await;
 }
 
 /// `268c60` (`eax` a clump): the clump's report of a prop it has not heard.
@@ -735,12 +735,9 @@ pub async fn f263810(
     flag: bool,
     word: u32,
 ) -> u32 {
-    let mut mem = [
-        Some(Mem::new(Slot::Reg(Reg::Eax), eye)),
-        Some(Mem::floats(Slot::Reg(Reg::Ecx), &point)),
-        Some(Mem::new(Slot::Stack(1), &eye[3..])),
-    ];
-    call_mem(cx, 0x263810, &[], &[actor.raw(), 0, 2, mode, u32::from(flag), word], &mut mem).await.eax
+    let view_at = [eye[3], eye[4], eye[5]].map(f32::from_bits);
+    let seen = crate::targeting::refresh::f263810(cx, actor, point, eye, Some(view_at), 2, mode as u16, flag, word).await;
+    u32::from(seen)
 }
 
 /// `268700` (`eax` a clump): the clump's per-tick pass over its props and actors.
@@ -1182,13 +1179,13 @@ pub async fn f260670(
 /// `262a30` (stack 0 a position key; `ret 4`): the actor that holds the position in the sight cache, all ones when
 /// none does.
 pub async fn f262a30(cx: &mut AiCx<'_>, position: u32) -> u32 {
-    call(cx, 0x262a30, &[], &[position]).await.eax
+    crate::targeting::refresh::f262a30(cx, position).await
 }
 
 /// `262b40` (stack 0 a position key; `ret 4`): where the position is: a pointer to its `0x20` bytes in the
 /// scenario's firing-set block (a firing set's dynamic ones for a key with bit 31 set), zero when there is none.
 pub async fn f262b40(cx: &mut AiCx<'_>, position: u32) -> u32 {
-    call(cx, 0x262b40, &[], &[position]).await.eax
+    crate::targeting::refresh::f262b40(cx, position)
 }
 
 /// `267840` (`eax` a prop reference, stack 0 an actor, stack 1 a pointer to three floats, written; `ret 8`): whether
@@ -1232,7 +1229,7 @@ pub fn f2684f0(cx: &AiCx<'_>, actor: Handle) -> i16 {
 /// `263d30` (`eax` an actor): 2 when the actor's word `+0x86` is 3 or more, else 1 when its word `+0x84`
 /// is 4 or more, else 0 (`eax`).
 pub async fn f263d30(cx: &mut AiCx<'_>, actor: Handle) -> i16 {
-    call(cx, 0x263d30, &[(Reg::Eax, actor.raw())], &[]).await.eax as i16
+    crate::targeting::refresh::f263d30(cx, actor)
 }
 
 /// `26aaf0` (stack 0 a clump's record, stack 1 a prop): takes the prop out of the clump.
@@ -1339,4 +1336,27 @@ pub async fn f1f9240(cx: &mut AiCx<'_>, actor: Handle) -> [u32; 7] {
     call_mem(cx, 0x1f9240, &[], &[actor.raw()], &mut mem).await;
     let w = &mem[0].as_ref().expect("the block comes back").words;
     std::array::from_fn(|i| w[i])
+}
+
+/// `264b50` (stack 0 an actor, stack 1 a prop reference, stack 2 the view `eye` of `14` words, stack 3 the view of
+/// the observed, `14` words; `ret 0x10`): the actor scores the reference's track against the two views (lane 23's).
+/// It reads both blocks.
+pub async fn f264b50(cx: &mut AiCx<'_>, actor: Handle, reference: u32, eye: &[u32; 14], view: &[u32; 14]) {
+    let mut mem = [Some(Mem::new(Slot::Stack(2), eye)), Some(Mem::new(Slot::Stack(3), view))];
+    call_mem(cx, 0x264b50, &[], &[actor.raw(), reference, 0, 0], &mut mem).await;
+}
+
+/// `265680` (stack 0 an actor; `ret 4`): the actor's target-follow step, run before its references (lane 23's).
+pub async fn f265680(cx: &mut AiCx<'_>, actor: Handle) {
+    call(cx, 0x265680, &[], &[actor.raw()]).await;
+}
+
+/// `29d6c0` (`eax` a pointer to three floats, written, stack 0 a position key; `ret 4`): the facing of the
+/// position (from its record, `262b40`), as the up vector for a position with bit 7 of its flag byte `+0xe` set,
+/// else made from its angles `+0x18` and `+0x1c`, turned into the world by its location (`2105b0`); whether it
+/// did. The block's three floats go in as they are in the guest and come back as the callee left them.
+pub async fn f29d6c0(cx: &mut AiCx<'_>, position: u32, facing: [f32; 3]) -> (bool, [f32; 3]) {
+    let mut mem = [Some(Mem::floats(Slot::Reg(Reg::Eax), &facing))];
+    let ret = call_mem(cx, 0x29d6c0, &[], &[position], &mut mem).await;
+    (ret.eax as u8 != 0, mem[0].as_ref().expect("the block comes back").to_floats::<3>())
 }
