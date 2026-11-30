@@ -160,15 +160,16 @@ game = 1
 input = 0
 seats = 0
 
+# The wave of AI lanes 2 to 20 adds the callees its ports leave for: the path build's matrix and trace helpers (fa1a0 10f9b0 141590 1420f0 142a60), a place's f1070 dfdb0 210420, coll 1fa3a0 210310, the props first table and 25f7b0 29e050; the counts above are the tables as they stand.
 [callout_rows]
-rng = 302
-objects = 361
+rng = 345
+objects = 404
 physics = 32
 anim = 0
 players = 62
 sound = 0
 effects = 3
-ai = 287
+ai = 330
 scripts = 0
 ext = 0
 lights = 2
