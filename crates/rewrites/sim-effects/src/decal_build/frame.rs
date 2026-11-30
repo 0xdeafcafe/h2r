@@ -1,5 +1,5 @@
 //! The decal's frame and its kernels: `frame_build` `0x17d9a0`, `basis_from_plane` `0x142390`,
-//! `plane_point` `0x120790`, and the leaves the island absorbs (docs/engine/decal-builder-port.md,
+//! `plane_point` `0x120790`, and the leaves the island absorbs (docs/rewrites/sim-effects/decal-builder-port.md,
 //! "Interfaces"): the dominant axis `0x120850`, the angle between unit vectors `0x11cf50`, the
 //! in-place normalise `0x30bf0` and the perpendicular `0x11d000`.
 //!

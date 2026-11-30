@@ -1,4 +1,4 @@
-//! The decal builder's port (docs/engine/decal-builder-port.md): the island under
+//! The decal builder's port (docs/rewrites/sim-effects/decal-builder-port.md): the island under
 //! `0x17ee20`, which projects a `deca` tag's sprite quad onto a collision BSP's surfaces and
 //! writes the clipped quads into the decal vertex pool.
 //!
@@ -28,7 +28,6 @@
 pub mod clip;
 pub mod emit;
 pub mod frame;
-pub mod record;
 pub mod setup;
 
 use sim_core::det::{Fp, X87};
@@ -36,7 +35,7 @@ use sim_core::det::{Fp, X87};
 pub use frame::{Basis, Frame};
 
 /// Every retail cap, so a larger lobby or map is a different [`Limits`] and not a different
-/// builder (docs/engine/sim-rewrite.md §1 Headroom). The caps are behaviour under bar E (a full
+/// builder (docs/rewrites/sim-rewrite.md §1 Headroom). The caps are behaviour under bar E (a full
 /// soup drops polygons), so [`Limits::RETAIL`] is what parity runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limits {
@@ -255,7 +254,7 @@ pub struct Bsp(pub u32);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct RecordId(pub u32);
 
-/// `deca` tag field offsets, named as the island reads them (docs/engine/decal-builder-port.md).
+/// `deca` tag field offsets, named as the island reads them (docs/rewrites/sim-effects/decal-builder-port.md).
 pub mod deca {
     /// The flags word. Bit 8 is `sprite_rect`'s bitmap aspect correction (`0x17cb8e`).
     pub const FLAGS: u32 = 0x00;
@@ -384,7 +383,7 @@ pub trait DecalWorld {
 
 /// What the builder writes of the guest: records, buckets, the pool, the history, the counts
 /// and the stream word. Everything here stays guest bytes until lane L7 of
-/// docs/engine/world-teardown.md moves it into a store, which changes this trait's one
+/// docs/rewrites/engine/world-teardown.md moves it into a store, which changes this trait's one
 /// implementation and not the builder.
 pub trait DecalSink {
     /// The stream word `[0x4e7408]+4`, as the entry finds it.

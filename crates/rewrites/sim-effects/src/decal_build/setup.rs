@@ -1,4 +1,4 @@
-//! `sprite_rect` `0x17cb00` (docs/engine/decal-builder-port.md, "The 18 functions"); lane B adds
+//! `sprite_rect` `0x17cb00` (docs/rewrites/sim-effects/decal-builder-port.md, "The 18 functions"); lane B adds
 //! `setup` and the overlap gate here.
 
 use super::{DecalWorld, Fpu, TagData, Tuning, bitm, deca};

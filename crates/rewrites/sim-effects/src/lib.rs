@@ -18,7 +18,7 @@
 //! - [`object`], [`sound`], [`character`], [`coln`], [`decal`], [`light`]:
 //!   each part's leaf calls and draws, as the switch's `obje`, `snd!`,
 //!   `char`, `coln`, `deca` and `ligh` arms make them.
-//! - [`decal_build`]: the decal builder under `0x17ee20` (docs/engine/decal-builder-port.md):
+//! - [`decal_build`]: the decal builder under `0x17ee20` (docs/rewrites/sim-effects/decal-builder-port.md):
 //!   its types, traits and kernels, over the guest through two traits.
 //! - [`event`]: the event clock's leaves `0x177c20`, `0x179190`, `0x1782a0`
 //!   and `0x17add0`, over guest memory.

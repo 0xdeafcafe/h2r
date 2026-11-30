@@ -1,8 +1,8 @@
-//! The decal builder's kernels against their lifted bodies (docs/engine/decal-builder-port.md,
+//! The decal builder's kernels against their lifted bodies (docs/rewrites/sim-effects/decal-builder-port.md,
 //! "Proof", rung 1a): each pure member of `sim_effects::decal_build`, the leaves it absorbs and
 //! `X87::acos`, run on `ir::interp` from hand-built states over the image's own code, and
 //! compared bit for bit: the result register, the memory the function writes, the SSE and x87
-//! exception flags. Skipped without the image (docs/engine/shadow-exec.md).
+//! exception flags. Skipped without the image (docs/runtime/lifted/shadow-exec.md).
 //!
 //! Lanes B to D add their members' cases below `// Lane B`, `// Lane C`, `// Lane D`.
 #![cfg(feature = "differential")]

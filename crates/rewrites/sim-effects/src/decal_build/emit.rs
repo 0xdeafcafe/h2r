@@ -1,5 +1,5 @@
 //! `pack_vertex_word` `0x180c60` and the absorbed colour pack `0x131ed0`
-//! (docs/engine/decal-builder-port.md, "The 18 functions" and "Interfaces"); lane D adds `emit`
+//! (docs/rewrites/sim-effects/decal-builder-port.md, "The 18 functions" and "Interfaces"); lane D adds `emit`
 //! and the quad fan here.
 
 use super::{Fpu, Tuning};

@@ -1,5 +1,5 @@
 //! `clip_polygon` `0x23a6f0` and `surface_plane_reach` `0x17d900`
-//! (docs/engine/decal-builder-port.md, "The 18 functions"); lane C adds `clip_surface` here.
+//! (docs/rewrites/sim-effects/decal-builder-port.md, "The 18 functions"); lane C adds `clip_surface` here.
 
 use std::cmp::Ordering;
 

@@ -311,7 +311,7 @@ impl X87 {
         self.settle(t.value)
     }
 
-    /// The CRT's `acos` (`0x322bd8`), `st(0)` in and out (docs/engine/decal-builder-port.md,
+    /// The CRT's `acos` (`0x322bd8`), `st(0)` in and out (docs/rewrites/sim-effects/decal-builder-port.md,
     /// "Float rules"). The routine stores its operand as an `f64` and reads that double's
     /// exponent:
     ///
