@@ -592,68 +592,57 @@ pub async fn f2360<H: Callout>(h: &mut H, entry: u32, object: u32, buffer0: u32)
     eax = l(0x70);
     ecx = eax;
     h.call("hover invert 141590", GuestCall::new(INVERT).eax(eax).ecx(ecx)).await;
-    eax = l(0xd8);  // f2ecb
+    // Block 9: the orientation callees, the contact solver's push and the
+    // solver call.
+    eax = l(0xd8);
     let multiply_arg = eax;
-    edx = l(0x70);  // f2ed3
-    ecx = l(0xa4);  // f2ed7
+    edx = l(0x70);
+    ecx = l(0xa4);
     h.call("hover multiply 142a60", GuestCall::new(MULTIPLY).ecx(ecx).edx(edx).args([multiply_arg])).await;
-    buffer = l(0x20);  // f2ee3
-    ecx = l(0xdc);  // f2ee7
+    buffer = l(0x20);
+    ecx = l(0xdc);
     h.call("hover trace 141f60", GuestCall::new(TRACE).ebx(buffer).ecx(ecx)).await;
-    esi = l(0x40);  // f2ef3
-    def = l(0x50);  // f2ef7
-    eax = buffer;  // f2efb
+    esi = l(0x40);
+    def = l(0x50);
+    eax = buffer;
     h.call("hover orient 11d790", GuestCall::new(ORIENT).eax(eax).esi(esi).edi(def)).await;
-    x.r[2] = h.f32_at(l(0x3c));  // f2f02
-    x.r[0] = h.f32_at(l(0x50));  // f2f08
-    x.r[1] = 0.0;  // f2f0e
-    x.mul(0, x.r[2]);  // f2f11
-    x.mul(0, h.f32_at(0x0045e608));  // f2f15
-    x.sub(1, x.r[2]);  // f2f1d
-    if x.cmp(x.r[1], x.r[0]).ja() {
-        x.r[0] = x.r[1];
-    } else if x.cmp(x.r[0], x.r[2]).ja() {
-        x.r[0] = x.r[2];
-    }
-    x.r[1] = h.f32_at(l(0x40));  // f2f33
-    x.r[2] = h.f32_at(l(0x44));  // f2f39
-    x.r[3] = h.f32_at(l(0x48));  // f2f3f
-    eax = buffer0;  // f2f45
-    x.mul(1, x.r[0]);  // f2f4c
-    x.sub(1, h.f32_at(body.wrapping_add(0x94)));  // f2f50
-    x.mul(2, x.r[0]);  // f2f58
-    x.sub(2, h.f32_at(body.wrapping_add(0x98)));  // f2f5c
-    x.mul(3, x.r[0]);  // f2f64
-    x.r[0] = h.f32_at(l(0x60));  // f2f68
-    x.mul(0, h.f32_at(eax.wrapping_add(0x6c)));  // f2f6e
-    x.sub(3, h.f32_at(body.wrapping_add(0x9c)));  // f2f73
-    x.mul(1, x.r[0]);  // f2f7b
-    x.mul(2, x.r[0]);  // f2f7f
-    x.mul(3, x.r[0]);  // f2f83
-    x.r[0] = h.f32_at(body.wrapping_add(0x25c));  // f2f87
-    x.r[4] = x.r[0];  // f2f8f
-    x.mul(4, h.f32_at(l(0x14)));  // f2f92
-    h.put_f32(l(0x14), x.r[4]);  // f2f98
-    ecx = l(0x40);  // f2f9e
-    let solve_5 = ecx;
-    x.r[4] = x.r[0];  // f2fa3
-    x.mul(0, h.f32_at(l(0x1c)));  // f2fa6
-    x.mul(4, h.f32_at(l(0x18)));  // f2fac
-    edx = l(0x14);  // f2fb2
-    let solve_4 = edx;
-    h.put_f32(l(0x1c), x.r[0]);  // f2fb7
-    x.r[0] = h.f32_at(body.wrapping_add(0x25c));  // f2fbd
-    h.put_f32(l(0x18), x.r[4]);  // f2fc7
-    x.r[4] = x.r[0];  // f2fcd
-    x.mul(4, x.r[1]);  // f2fd0
-    let solve_2 = eax;
-    eax = object;  // f2fd5
-    x.r[1] = x.r[0];  // f2fdc
-    x.mul(1, x.r[2]);  // f2fdf
-    x.mul(0, x.r[3]);  // f2fe3
-    let solve_1 = eax;
-    h.put_f32(l(0x40), x.r[4]);  // f2fe8
-    h.put_f32(l(0x44), x.r[1]);  // f2fee
-    h.put_f32(l(0x48), x.r[0]);  // f2ff4
-    h.call("hover solve 2056e0", GuestCall::new(SOLVE).args([solve_1, solve_2, 0, solve_4, solve_5])).await;
+    // The orient result, scaled by the clamped lean and the step, pulled by
+    // the body's position error.
+    let high = h.f32_at(l(0x3c));
+    let low = s.sub(zero, high);
+    let raw = {
+        let p = s.mul(h.f32_at(l(0x50)), high);
+        s.mul(p, h.f32_at(0x0045_e608))
+    };
+    let lean_scale = clamp_to(&mut s, raw, low, high);
+    let (ox, oy, oz) = (h.f32_at(l(0x40)), h.f32_at(l(0x44)), h.f32_at(l(0x48)));
+    let step_scale = {
+        let k = h.f32_at(l(0x60));
+        s.mul(k, h.f32_at(buffer0.wrapping_add(0x6c)))
+    };
+    let err_x = {
+        let p = s.mul(ox, lean_scale);
+        s.sub(p, h.f32_at(body.wrapping_add(0x94)))
+    };
+    let err_y = {
+        let p = s.mul(oy, lean_scale);
+        s.sub(p, h.f32_at(body.wrapping_add(0x98)))
+    };
+    let err_z = {
+        let p = s.mul(oz, lean_scale);
+        s.sub(p, h.f32_at(body.wrapping_add(0x9c)))
+    };
+    let (err_x, err_y, err_z) = (s.mul(err_x, step_scale), s.mul(err_y, step_scale), s.mul(err_z, step_scale));
+    let mass = h.f32_at(body.wrapping_add(0x25c));
+    let weighted_x = s.mul(mass, h.f32_at(l(0x14)));
+    h.put_f32(l(0x14), weighted_x);
+    let weighted_z = s.mul(mass, h.f32_at(l(0x1c)));
+    let weighted_y = s.mul(mass, h.f32_at(l(0x18)));
+    h.put_f32(l(0x1c), weighted_z);
+    h.put_f32(l(0x18), weighted_y);
+    let (out_x, out_y, out_z) = (s.mul(mass, err_x), s.mul(mass, err_y), s.mul(mass, err_z));
+    h.put_f32(l(0x40), out_x);
+    h.put_f32(l(0x44), out_y);
+    h.put_f32(l(0x48), out_z);
+    h.call("hover solve 2056e0", GuestCall::new(SOLVE).args([object, buffer0, 0, l(0x14), l(0x40)])).await;
 }
