@@ -31,7 +31,7 @@ without the room.
 | `title` | before Start | in its case | amber | `title`: the whole corner | Home, dimmed: the orb and one bar, press start |
 | `nodisc` | menu, no disc | in its case | amber | `menu`: TV and console | Home: a bar each for open a disc image, open a game folder, editor. The list that asks for a disc, once the pointer is on the TV or the keys move the selection |
 | `reading` | reading a disc | on the tray | green and amber in turn | `menu` | The wait: the cover's orb over a plate, reading disc, with how far it has got |
-| `disc` | a disc is open | on the tray | green | `menu` | The menu: Halo 2, Memory, Music, Xbox Live, Settings |
+| `disc` | a disc is open | on the tray | green | `menu` | The menu: Halo 2, Memory, Xbox Live, Settings |
 | `boot` | the boot load | on the tray | green | `boot`: the tube fills the view | The wait: loading, with the boot's progress |
 
 The tray rests shut in every phase and comes out only to take a disc or give
@@ -49,7 +49,7 @@ altogether.
 signals (started, busy, a disc opened, booting). `Home.tsx` passes it to
 `Room.set` with the rows, the selected row, the heading and the progress.
 The disc's rows map to the page's actions in `DISC_ROWS`: Halo 2 plays,
-Memory opens the tag browser, Music toggles the menu score, Xbox Live opens
+Memory opens the tag browser, Xbox Live opens
 live.forbes.red, Settings opens another disc.
 
 | A click on | `title` | `nodisc` | `disc` |
@@ -382,8 +382,7 @@ a first key or click while the set is still coming on gets it as well
 
 All of the room's sound starts with the visitor's first key or
 click and stops while the tab is hidden. The footer's **TV sound** button mutes all of it and the choice is kept in
-`localStorage` under `h2r-room-sound`. The menu score is separate
-([web-play.md](web-play.md), "Menu music").
+`localStorage` under `h2r-room-sound`.
 
 ## The stills
 

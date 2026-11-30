@@ -9,7 +9,6 @@
 import { For, Show, createEffect, createSignal, onCleanup, onMount } from "solid-js";
 import type { Room } from "./room";
 import { DISC_ROWS, phaseOf, type Phase } from "./roomState";
-import { MenuMusic } from "./MenuMusic";
 import { listNav } from "./nav";
 import { open, type Opened, type Progress } from "./disc";
 import { canBoot, check } from "./report";
@@ -32,7 +31,6 @@ const DEMO = import.meta.env.DEV ? (new URLSearchParams(location.search).get("ro
 export function Home() {
   let canvas!: HTMLCanvasElement;
   let main!: HTMLElement;
-  let music: { toggle(): void } | undefined;
   let isoInput!: HTMLInputElement;
   let dirInput!: HTMLInputElement;
   const [room, setRoom] = createSignal<Room>();
@@ -149,7 +147,6 @@ export function Home() {
     return [
       { label: "Play", row: DISC_ROWS.play, tip: "play Halo 2", hint: canBoot(o.report) ? "Load the game from your disc" : "This disc can't boot yet (see below)", disabled: !canBoot(o.report), go: () => (liftedGameRequested(location.search) ? setLifted(true) : setLoading(true)) },
       { label: "Browse tags", row: DISC_ROWS.tags, tip: "browse the disc's tags", hint: `${o.report.maps.length} maps on this disc`, go: () => setReport(true) },
-      { label: "Music", row: DISC_ROWS.music, tip: "menu music on or off", hint: "Turn the menu music on or off", go: () => music?.toggle() },
       { label: "h2 live", row: DISC_ROWS.live, tip: "visit h2 live", hint: "Games, players and maps at live.forbes.red", go: () => { location.href = "https://live.forbes.red/"; } },
       { label: "Open another disc", row: DISC_ROWS.another, tip: "open another disc", hint: "Pick a different image or folder", go: eject },
     ];
@@ -276,7 +273,6 @@ export function Home() {
         {(o) => <div class="land-report"><LiftedGame opened={o()} onBack={() => setLifted(false)} /></div>}
       </Show>
       <footer class="land-foot" onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") e.stopPropagation(); }}>
-        <MenuMusic started={started()} control={(api) => { music = api; }} />
         <Show when={room()}>
           {(r) => (
             <button type="button" class="land-music" aria-label="Room sound" aria-pressed={!quiet()}

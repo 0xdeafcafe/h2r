@@ -27,17 +27,10 @@ on its TV; the tray is out until a disc is opened. A
 shows while the room loads and stays if WebGL is unavailable, with the menu
 as plain buttons over it.
 
-The footer carries the Music, TV sound and Lamp controls, and one line:
+The footer carries the TV sound and Lamp controls, and one line:
 insert your own Halo 2 disc to play it in the browser, or download h2r from
 GitHub.
 
-## Menu music
-
-Press Start or select **Music** to play the bundled `web/halo2/src/assets/menu-score.mp3`.
-It contains the intro and all four loop sections extracted from the retail
-`mainmenu.map` cue. The player returns to the first loop after the last
-section and applies the cue’s −6 dB gain. The Music control remembers mute,
-and switching away from the tab pauses playback.
 
 ## How it works
 
