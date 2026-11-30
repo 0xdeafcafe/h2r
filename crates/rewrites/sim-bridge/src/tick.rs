@@ -96,7 +96,15 @@ pub async fn run_hosted(
         world: None,
     };
     let ret = body(cx.clone(), &rows, present, bodies, sound).await?;
-    if let Some(flow) = run_rows(&host, hooks::At::End)? {
+    let end = run_rows(&host, hooks::At::End)?;
+    // The end rows run after the body's own build, and a row that moves,
+    // spawns or re-attaches an object (a rules script placing the player's
+    // unit) sets its pose dirty again. The frame step reads matrices and
+    // never builds them, so each frame until the next tick would refuse the
+    // object (`native-objects: ... until a tick builds its pose`): build
+    // what the rows left, as the body's own phase does.
+    engine::tick_poses::run(&cx, sim_tick::GUEST_RESERVE).await?;
+    if let Some(flow) = end {
         return answer(cx, flow).await;
     }
     Ok(ret)

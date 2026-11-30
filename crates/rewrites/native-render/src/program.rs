@@ -504,6 +504,33 @@ pub fn world_constants_read(look: &PassLook, microcode: &[u8]) -> Result<(), Str
     Ok(())
 }
 
+/// [`world_constants_read`] for a layer pass whose draw makes the structure's
+/// parameter block upload (`structure`: [`crate::fog_gpu::Selection::structure`],
+/// a flagged shader's prologue `0x0003d000`): a live read of `c[21..26]` the
+/// pass does not set is the upload's (`StructureParameters::constants`), not a
+/// refusal. Returns the rows read, bit `n` for `c[21 + n]`; the draw must set
+/// them ([`crate::fog_gpu::LayerConstants::with_structure_rows`]).
+pub fn world_constants_read_structure(look: &PassLook, microcode: &[u8], structure: bool) -> Result<u8, String> {
+    const FIRST: u8 = frame_scene::StructureParameters::FIRST_CONSTANT as u8;
+    const ROWS: u8 = 5;
+    let program = vsh::Program::parse(microcode).map_err(|e| format!("vertex program: {e:?}"))?;
+    let set = set_constants(&look.vertex_constants);
+    constants_read(&program)?;
+    let row = |c: u8| structure && (FIRST..FIRST + ROWS).contains(&c) && !set(c);
+    let dead = dead_texcoords(look);
+    if let Some(c) = live_unset_read(&program, &|c| set(c) || row(c), dead) {
+        return Err(format!("vertex program reads c[{c}], which the native pass does not set"));
+    }
+    let mut reads = 0u8;
+    for n in 0..ROWS {
+        // Only this row missing: is it read live?
+        if row(FIRST + n) && live_unset_read(&program, &|c| c != FIRST + n, dead).is_some() {
+            reads |= 1 << n;
+        }
+    }
+    Ok(reads)
+}
+
 /// Explicit register reads in the active general combiners and final combiner.
 /// Implicit inputs, such as the initial r0.a from texture 0, are the caller's.
 pub(crate) fn combiner_reads(c: &psh::Combiners, reg: psh::Reg) -> bool {
@@ -792,6 +819,25 @@ pub(crate) fn pixel_parity(
     stages: &[StageStates],
     sampled: [bool; 4],
 ) -> Result<(), String> {
+    pixel_parity_with(def, stages, sampled, false)
+}
+
+/// The axes (bit 0 u, 1 v, 2 w) a stage addresses as `D3DTADDRESS_BORDER`.
+fn border_axes(s: &StageStates) -> u8 {
+    [s.address_u, s.address_v, s.address_w]
+        .iter()
+        .enumerate()
+        .fold(0, |m, (axis, &a)| m | u8::from(a == ADDRESS_BORDER) << axis)
+}
+
+/// [`pixel_parity`], with the border of a sampled stage supplied by the
+/// shader (`border`, [`border_scope`]) instead of refused.
+pub(crate) fn pixel_parity_with(
+    def: &PixelShaderDef,
+    stages: &[StageStates],
+    sampled: [bool; 4],
+    border: bool,
+) -> Result<(), String> {
     let c = def.decode();
     let Some(f) = c.final_combiner else {
         return Err("no final combiner (D3D builds one from the fog and specular states)".into());
@@ -815,7 +861,7 @@ pub(crate) fn pixel_parity(
         }
     }
     for (n, s) in stages.iter().enumerate().take(4) {
-        if sampled[n] && [s.address_u, s.address_v, s.address_w].contains(&ADDRESS_BORDER) {
+        if !border && sampled[n] && border_axes(s) != 0 {
             return Err(format!("stage {n} addresses the border"));
         }
     }
@@ -924,6 +970,32 @@ impl Drop for LocalScope {
 /// retail program ([`crate::shadow_look::compile_receiver_local`]).
 pub(crate) fn local_shadow_scope() -> LocalScope {
     LocalScope(LOCAL.replace(true))
+}
+
+thread_local! {
+    /// Whether the passes this thread now compiles supply a stage's border
+    /// in the shader ([`border_scope`]).
+    static BORDER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Holds [`border_scope`]'s value until it is dropped.
+pub(crate) struct BorderScope(bool);
+
+impl Drop for BorderScope {
+    fn drop(&mut self) {
+        BORDER.set(self.0);
+    }
+}
+
+/// Until the result is dropped, the passes this thread compiles read a
+/// stage's border colour in the shader on every axis the stage addresses as
+/// `BORDER` (`shaders::psh::PixelOptions::border`, the uniforms' `border`
+/// the stage's `BORDERCOLOR`), as the host has no border addressing: the
+/// sampler clamps to the edge. The light passes use it
+/// ([`crate::light_look::compile_light`]); [`pixel_parity_with`] then does
+/// not refuse the stage.
+pub(crate) fn border_scope() -> BorderScope {
+    BorderScope(BORDER.replace(true))
 }
 
 /// A program's bind group layouts: its uniforms and textures, and the
@@ -1084,6 +1156,9 @@ fn translate_program(
             signed[n] = signed_channels(s.color_sign);
         }
         options.alpha_kill[n] = s.alpha_kill != 0;
+        if BORDER.get() && p.dims[n].is_some() {
+            options.border[n] = border_axes(s);
+        }
     }
     let ps = translate_pixel(&def, &options);
     if !ps.warnings.is_empty() {
@@ -1124,6 +1199,10 @@ fn translate_program(
         c0,
         c1,
         lod_bias: lod_bias(samplers),
+        border: std::array::from_fn(|n| match samplers[n] {
+            Some(s) if options.border[n] != 0 => psh::argb(s.border_color),
+            _ => [0.0; 4],
+        }),
         ..Default::default()
     };
     if let Some((_, reference)) = p.alpha_test {
@@ -6001,6 +6080,76 @@ mod tests {
             compile_world(&world_pass(unsampled), &plain_program()).is_ok(),
             "only a sampled stage counts"
         );
+    }
+
+    /// A layer pass whose draw makes the structure's upload takes the rows of
+    /// `c[21..26]` its program reads; without it the read refuses, and a row
+    /// the pass sets itself is never the upload's.
+    #[test]
+    fn a_structure_row_a_program_reads_is_the_uploads_where_the_draw_makes_it() {
+        use shaders::vsh::encode::{Inst, Operand as O, program};
+        use shaders::vsh::{MacOp, OutReg};
+        let code = program(&[
+            Inst::mac(MacOp::Dp4, Some(O::v(0)), Some(O::c(0)), None).to_out(false, OutReg::Pos, 8),
+            Inst::mac(MacOp::Mov, Some(O::c(23)), None, None).to_out(false, OutReg::Pos, 4),
+        ]);
+        let look = final_look(false);
+        assert_eq!(
+            world_constants_read_structure(&look, &code, false).unwrap_err(),
+            "vertex program reads c[23], which the native pass does not set"
+        );
+        assert_eq!(world_constants_read_structure(&look, &code, true), Ok(1 << 2));
+        let set = PassLook {
+            vertex_constants: vec![Register {
+                index: 23,
+                value: [1.0; 4],
+                written: 0xf,
+                origin: tags::material::Origin::Instance,
+            }],
+            ..look
+        };
+        assert_eq!(world_constants_read_structure(&set, &code, true), Ok(0), "the pass's own row stays");
+    }
+
+    /// A light pass reads its border in the shader (`border_scope`): the
+    /// parity check lets a bordered, sampled stage through, the pixel
+    /// options carry its axes and the uniforms its colour.
+    #[test]
+    fn a_bordered_stage_of_a_light_pass_reads_its_border_in_the_shader() {
+        let mut border = stage_states();
+        border.address_w = 4;
+        border.border_color = 0x80ff_4020;
+        let def = PixelShaderDef::from_bytes(&final_look(false).pixel_shader).unwrap();
+        assert!(pixel_parity_with(&def, &[border], [true, false, false, false], false).is_err());
+        assert_eq!(pixel_parity_with(&def, &[border], [true, false, false, false], true), Ok(()));
+        let _scope = border_scope();
+        let look = PassLook {
+            textures: [Stage::Lightmap, Stage::Empty, Stage::Empty, Stage::Empty],
+            stage_states: vec![border],
+            ..final_look(false)
+        };
+        let t = translate_pass(&PassParts {
+            microcode: &plain_program(),
+            pixel_shader: &look.pixel_shader,
+            dims: [Some(TextureDim::D2), None, None, None],
+            biased: [false; 4],
+            stage_states: &look.stage_states,
+            vertex_constants: &look.vertex_constants,
+            vertex_defaults: &look.vertex_defaults,
+            alpha_test: None,
+            provided_inputs: 0xffff,
+            input_fetch: [InputFetch::Float; 16],
+            w_buffer: true,
+            shadow: [None; 4],
+            sharp_shadow: 0,
+            sun_stage: None,
+            sun_receive: false,
+            view: ViewGiven::game_view("test"),
+        });
+        if let Ok(t) = t {
+            assert_eq!(t.pixel_options.border, [4, 0, 0, 0]);
+            assert_eq!(t.pixel.border[0], psh::argb(0x80ff_4020));
+        }
     }
 
     #[test]

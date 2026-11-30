@@ -223,7 +223,9 @@ pub(super) fn draw(
     }
     // A pass with bump stages takes their matrices from the structure's
     // parameter block upload, which a flagged shader's prologue makes
-    // (`0x0003c650`, `fog_gpu::LayerConstants::with_bump`).
+    // (`0x0003c650`, `fog_gpu::LayerConstants::with_bump`), and a program
+    // that reads `c[21..26]` takes those rows from it (`0x0003d000`,
+    // `fog_gpu::LayerConstants::with_structure_rows`).
     let mut upload = None;
     for key in &parts {
         let (material, shader) = data.part_set[key];
@@ -232,12 +234,13 @@ pub(super) fn draw(
             continue;
         }
         let bumps = |n: usize| native_render::fog_gpu::has_bump(&programs[n].program.def);
-        if !(0..programs.len()).any(bumps) {
+        let uploads = |n: usize| bumps(n) || programs[n].structure_reads != 0;
+        if !(0..programs.len()).any(uploads) {
             continue;
         }
         if shader_flags(mem, shader) & 1 == 0 {
             render_bridge::gap::once(format_args!(
-                "one_frame: BSP layer {layer} material {material}: a pass with bump stages whose shader (flag bit 0) does not upload the structure's bump matrices"
+                "one_frame: BSP layer {layer} material {material}: a pass with bump stages or reading c[21..26] whose shader (flag bit 0) does not upload the structure's parameter block"
             ));
             bad.insert(material);
             continue;
@@ -247,7 +250,7 @@ pub(super) fn draw(
         }
         let Some(upload) = upload.as_ref() else {
             render_bridge::gap::once(format_args!(
-                "one_frame: BSP layer {layer} material {material}: the active structure's parameter block does not compute (bump matrices)"
+                "one_frame: BSP layer {layer} material {material}: the active structure's parameter block does not compute (bump matrices, c[21..26])"
             ));
             bad.insert(material);
             continue;
@@ -256,11 +259,17 @@ pub(super) fn draw(
         if entry.len() < programs.len() {
             entry.resize(programs.len(), None);
         }
-        for n in (0..programs.len()).filter(|&n| bumps(n)) {
-            let base = entry[n]
+        for n in (0..programs.len()).filter(|&n| uploads(n)) {
+            let mut base = entry[n]
                 .take()
                 .unwrap_or_else(|| native_render::fog_gpu::LayerConstants::of_program(&programs[n].program));
-            entry[n] = Some(base.with_bump(upload));
+            if bumps(n) {
+                base = base.with_bump(upload);
+            }
+            if programs[n].structure_reads != 0 {
+                base = base.with_structure_rows(upload, programs[n].structure_reads);
+            }
+            entry[n] = Some(base);
         }
     }
     drop_materials(&mut parts, &bad);
