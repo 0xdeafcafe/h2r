@@ -529,8 +529,8 @@ pub(crate) fn frame_draw(mem: &mut dyn GuestMemory, key: frame_scene::ViewKey, c
     if mem.u32(0x004c_1bd4).expect("one_frame: unreadable first-person model count") == 0 {
         return;
     }
-    let host = HOST.lock().unwrap_or_else(|e| e.into_inner()).clone()
-        .expect("one_frame: missing first-person GPU host");
+    // No host when native rendering is off (headless): nothing draws.
+    let Some(host) = HOST.lock().unwrap_or_else(|e| e.into_inner()).clone() else { return };
     crate::scene_step::with_builder(|builder| {
         builder.open_view(frame_scene::ViewKey { kind: ViewKind::FirstPerson, ..key }, camera)
             .expect("one_frame: first-person view outside frame");

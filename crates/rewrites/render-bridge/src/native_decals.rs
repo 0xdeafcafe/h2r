@@ -72,8 +72,8 @@ pub(crate) fn collect(mem: &mut dyn GuestMemory, visible: &scene_extract::visibi
 /// guest places (`native_render::weather_scene::placed`). A bitmap the host
 /// cannot register is a gap, logged once by name.
 fn register_plates(mem: &dyn GuestMemory, effects: &frame_scene::effect::Effects) {
+    // No host when native rendering is off (headless): the plates draw nothing.
     let Some(host) = crate::native_particles::HOST.lock().unwrap_or_else(|e| e.into_inner()).clone() else {
-        assert!(effects.plates().next().is_none(), "one_frame: weather plate host");
         return;
     };
     for plate in effects.plates() {
@@ -87,11 +87,8 @@ fn register_plates(mem: &dyn GuestMemory, effects: &frame_scene::effect::Effects
 
 /// Queue only the decal modes belonging at this position in the graph.
 pub(crate) fn draw(mem: &dyn GuestMemory, modes: std::ops::RangeInclusive<i16>) {
-    let Some(host) = host() else {
-        let has_decals = crate::scene_step::with_open(|v| v.is_some_and(|(scene, view)| !scene.decals_of(view).is_empty()));
-        assert!(!has_decals, "one_frame: decal stage host");
-        return;
-    };
+    // No host when native rendering is off (headless): the decals draw nothing.
+    let Some(host) = host() else { return };
     for mode in modes {
         host.mode(mem, Mode::from_guest(mode).expect("one_frame: decal mode"));
     }
@@ -132,6 +129,38 @@ mod tests {
             scale: 1.0,
             limit: 0.0,
         }
+    }
+
+    struct Flat;
+
+    impl GuestMemory for Flat {
+        fn read(&self, _: u32, out: &mut [u8]) -> Result<(), guest_layout::memory::MemFault> {
+            out.fill(0);
+            Ok(())
+        }
+        fn write(&mut self, _: u32, _: &[u8]) -> Result<(), guest_layout::memory::MemFault> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn weather_plates_with_no_host_draw_nothing() {
+        // Headless runs install no host: the plate step returns, it does not panic.
+        crate::native_particles::HOST.lock().unwrap_or_else(|e| e.into_inner()).take();
+        let mut b = SceneBuilder::default();
+        b.begin(SceneId::default());
+        b.open_view(
+            ViewKey { kind: ViewKind::Game, player: 0, view: 0 },
+            RenderCamera {
+                position: [0.0; 3], forward: [1.0, 0.0, 0.0], up: [0.0, 0.0, 1.0], fov: 1.0,
+                projection_xy: None, viewport: [0, 0, 480, 640], near: 0.1, far: 100.0,
+            },
+        )
+        .unwrap();
+        b.push_effect(EffectItem::WeatherPlate(plate(0, [1.0, 2.0]))).unwrap();
+        let scene = b.seal(Stamp::default()).unwrap();
+        register_plates(&Flat, &scene.views[0].effects);
+        draw(&Flat, 0..=3);
     }
 
     #[test]

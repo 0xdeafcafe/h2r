@@ -23,7 +23,8 @@ pub trait Host: Send + Sync {
 
 static HOST: Mutex<Option<Arc<dyn Host>>> = Mutex::new(None);
 pub(crate) fn draw_view(mem: &dyn GuestMemory, key: frame_scene::ViewKey, clusters: &[u16], placements: &[u16]) {
-    let host = HOST.lock().unwrap_or_else(|e| e.into_inner()).clone().expect("one_frame: fog host");
+    // No host when native rendering is off (headless `h2 serve`, dedicated hosts, sims): nothing draws.
+    let Some(host) = HOST.lock().unwrap_or_else(|e| e.into_inner()).clone() else { return };
     host.draw_view(mem, key, clusters, placements);
 }
 

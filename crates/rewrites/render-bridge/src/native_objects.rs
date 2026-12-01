@@ -205,7 +205,8 @@ fn sky_in(mem: &mut dyn GuestMemory, mirror: Option<&[u32; 48]>) -> Result<(), g
         crate::frame_wait::hold("sky");
     } else {
         let mode = mem.u32(sky + 4)?;
-        let host = host().expect("one_frame: selected sky has no model host");
+        // No host when native rendering is off (headless): the sky draws nothing.
+        let Some(host) = host() else { return Ok(()) };
         let inputs = scene_extract::layout::layer_inputs::read(&crate::native_world::Mem(mem));
         crate::scene_step::with_builder(|scene| host.frame_sky(mem, mode, inputs, mirror, scene));
     }
