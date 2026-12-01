@@ -225,6 +225,15 @@ pub(crate) fn frame_objects(mem: &dyn GuestMemory, handles: &[u32]) -> Option<Ma
             let markers = host.prepare_markers(mem, scene);
             let kept;
             let handles = if let Some(held) = markers.as_ref().and_then(|m| m.replaced) {
+                // The held object draws as the marker's replacement: say so.
+                if handles.contains(&held) {
+                    let view = scene.view().map(|v| v.key.to_string()).unwrap_or_default();
+                    crate::object_ledger::note_draw(
+                        &view,
+                        held,
+                        crate::object_ledger::DrawNote::Excluded("replaced by the held marker's draw"),
+                    );
+                }
                 kept = handles.iter().copied().filter(|h| *h != held).collect::<Vec<_>>();
                 kept.as_slice()
             } else {

@@ -1302,6 +1302,17 @@ mod setup_tests {
         assert!(frame_models(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED, &test_parts).is_ok());
     }
 
+    /// The intro's Pelicans (03a_oldmombasa): body flags 0x1099b22 (cinematic
+    /// LOD bit 19 among them) and header flags 0x47 (active, awake, post,
+    /// has attachments) still make records.
+    #[test]
+    fn a_cinematic_vehicle_with_attachments_flag_makes_records() {
+        let (mut m, _) = fixture();
+        m.put_u32(ROOT + 4, 0x0109_9b22).put_u8(OBJECT_SLOTS + 2, 0x47);
+        let frames = frame_models(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED, &test_parts).unwrap();
+        assert!(frames.iter().any(|(f, _, _)| f.handle == ROOT_HANDLE), "the root has records");
+    }
+
     /// A private walk has no guest group counter (the pointer is 0): a
     /// function overlay's group number comes from the walk's own count, not
     /// from a read at guest address 0 (an unmapped page in the game).

@@ -161,7 +161,21 @@ impl Glue {
         let owner = mem.u32(0x004c_1bd0).expect("one_frame: first-person owner");
         // `render.object`'s page of this view (`render_bridge::object_ledger`).
         let view = builder.view().map(|v| v.key.to_string()).unwrap_or_default();
-        let note = |handle: u32, note: DrawNote| object_ledger::note_draw(&view, handle, note);
+        // Every object handed in leaves a note: `noted` tracks which have
+        // one, and `settle` gives each of the rest the reason the stage
+        // stopped short of it.
+        let noted = std::cell::RefCell::new(HashSet::new());
+        let note = |handle: u32, note: DrawNote| {
+            noted.borrow_mut().insert(handle);
+            object_ledger::note_draw(&view, handle, note)
+        };
+        let settle = |handles: &[u32], why: &'static str| {
+            for &handle in handles {
+                if !noted.borrow().contains(&handle) {
+                    note(handle, DrawNote::Excluded(why));
+                }
+            }
+        };
         let drawn: Vec<u32> = handles
             .iter()
             .copied()
@@ -187,12 +201,14 @@ impl Glue {
             // No load of this map: its name did not read, or a map change
             // raced the ask (`Glue::load`), and the next frame's ask starts it.
             let Some(state) = state.as_ref().filter(|s| s.generation == native_map_work::generation()) else {
+                settle(&drawn, "the stage drew nothing: no object load for this map");
                 render_bridge::map_load::not_resident("objects", "no object load for this map");
                 return;
             };
             // MapState and its loader are the job token's only owners.
             // Publication becomes visible on the following frame.
             if state.published.is_none() && Arc::strong_count(&state.job) == 1 {
+                settle(&drawn, "the stage drew nothing: the object loader finished without resident models");
                 // A gap: the objects draw as nothing on this map.
                 render_bridge::gap::once(format_args!(
                     "one_frame: object loader for {} finished without resident models",
@@ -200,6 +216,7 @@ impl Glue {
                 ));
                 return;
             }
+            settle(&drawn, "the stage drew nothing: the object models are still loading");
             state.check_held_back("object models");
             render_bridge::map_load::not_resident(
                 "objects",
@@ -281,6 +298,12 @@ impl Glue {
                 sections.iter().map(move |s| ((object.handle, s.section), s.placement))
             })
             .collect();
+        // An object whose records all belong to its attachments still says so.
+        for &handle in &drawn {
+            if !noted.borrow().contains(&handle) && !extracted.iter().any(|(object, _, _)| object.handle == handle) {
+                note(handle, DrawNote::NoRecords("the model walk made records for other objects (its attachments) and none for this one".to_owned()));
+            }
+        }
         let mut slot = 0;
         let mut candidates = Vec::new();
         for (object, model, sections) in &extracted {
