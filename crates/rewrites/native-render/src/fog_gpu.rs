@@ -1131,7 +1131,7 @@ impl FogSet {
             let mut frame_views = Vec::with_capacity(passes.len());
             for p in passes {
                 let mut program = p.program;
-                program.rigid = p.rigid.clone();
+                program.rigid = p.rigid.clone().map(Box::new);
                 let Some(g) = crate::program::material_gpu(device, queue, program, stage_image, layered, &mut images) else {
                     continue 'material;
                 };

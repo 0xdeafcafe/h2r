@@ -210,7 +210,7 @@ pub struct MaterialProgram {
     /// The pass with its vertex program's rigid classification, which
     /// draws the material's instanced placements ([`compile_rigid`]);
     /// `None` leaves them to the D3D path.
-    pub rigid: Option<RigidProgram>,
+    pub rigid: Option<Box<RigidProgram>>,
     /// A world layer-3 pass's animated constants
     /// ([`crate::look::layer3_pass_sampled`]): its uniforms hold them at
     /// clock 0, and each frame's selection samples them at the render
@@ -2792,7 +2792,7 @@ impl Rigid {
         let pipelines =
             WorldPipelines::material(device, &program.wgsl, layout, WORLD_RIGID_PROGRAM, program.inputs)?;
         Some(Self {
-            program,
+            program: *program,
             buffer,
             uniforms,
             stride,

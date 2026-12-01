@@ -205,7 +205,7 @@ impl WaterSet {
             }
             let mut gpus = Vec::with_capacity(compiled.len());
             for mut p in compiled {
-                p.program.rigid = p.rigid;
+                p.program.rigid = p.rigid.map(Box::new);
                 let Some(g) = Gpu::new(device, queue, p.program, stage_image) else {
                     continue 'material;
                 };

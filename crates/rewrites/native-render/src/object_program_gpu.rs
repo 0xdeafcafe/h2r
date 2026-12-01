@@ -3232,6 +3232,21 @@ pub struct LitBuild {
     pub layer_refused: Vec<(u16, u8, String)>,
 }
 
+/// The programs compiled for a list of sections: each distinct program
+/// once, and per section its program's place in `programs` and its buffer.
+/// Sections whose vertex program, semantics and streams are alike compile
+/// to the same program, which they share.
+#[derive(Default)]
+struct SectionPrograms {
+    programs: Vec<LitProgramInput>,
+    slots: Vec<(usize, usize)>,
+}
+
+/// What a section's program is compiled from besides its material and
+/// implementation: the vertex microcode, its input semantics and the
+/// section's own streams.
+type ProgramKey = (Vec<u8>, Vec<u16>, Vec<Vec<StreamElement>>);
+
 /// What a `vrtx` gives a section: its program for the section's
 /// classification and that classification's input semantics.
 pub type VertexSource<'s> = dyn FnMut(map::TagId, u16, u8) -> Result<(Vec<u8>, Vec<u16>), String> + 's;
@@ -3328,10 +3343,10 @@ pub fn lit_model(
                 secs.push(s);
             }
         }
-        let mut per: Vec<[Option<(LitProgramInput, usize)>; IMPLEMENTATIONS]> = (0..secs.len()).map(|_| Default::default()).collect();
+        let mut per: Vec<[Option<(usize, usize)>; IMPLEMENTATIONS]> = (0..secs.len()).map(|_| Default::default()).collect();
         // The structure-lit programs ([`LitPart::structure_lit`]), where
         // the section's own streams leave an implementation's inputs out.
-        let mut lit_per: Vec<[Option<(LitProgramInput, usize)>; IMPLEMENTATIONS]> = (0..secs.len()).map(|_| Default::default()).collect();
+        let mut lit_per: Vec<[Option<(usize, usize)>; IMPLEMENTATIONS]> = (0..secs.len()).map(|_| Default::default()).collect();
         let mut mask = 0u8;
         let mut reasons = Vec::new();
         for imp in pass.implementations.iter().filter(|i| i.index < IMPLEMENTATIONS) {
@@ -3346,11 +3361,12 @@ pub fn lit_model(
             // record's lightmap placement
             // ([`LitObjects::fill_structure_lit`]). The buffer stays the
             // section's registers alone.
-            let mut compile = |structure_lit: bool| -> Result<Vec<(LitProgramInput, usize)>, String> {
+            let mut compile = |structure_lit: bool| -> Result<SectionPrograms, String> {
                 let resolved = instance_states(imp, &lit.material.inputs)?;
                 let imp = resolved.as_ref();
                 let vs = imp.vertex_shader.ok_or_else(|| format!("implementation {n} has no vertex program"))?;
-                let mut got = Vec::new();
+                let mut got = SectionPrograms::default();
+                let mut made: HashMap<ProgramKey, usize> = HashMap::new();
                 for s in &secs {
                     let own = s
                         .streams
@@ -3365,10 +3381,15 @@ pub fn lit_model(
                     let (microcode, semantics) = vertex(vs, s.geometry, s.influences).map_err(|e| format!("section {}: {e}", s.index))?;
                     let full = declaration(&semantics, &streams);
                     let decl: Vec<Element> = full.iter().filter(|e| e.stream < own.len()).cloned().collect();
-                    let mut compiled = object_pass_shaped(pass.pass, imp, &lit.properties, &microcode, registers(&full), input_fetch(&full), engine.lightmap.is_some(), &mut |b, i| image.dimension(b, i))
+                    // Sections of one classification compile to the same
+                    // program: one copy serves them all.
+                    let program_key = (microcode.clone(), semantics.clone(), own.clone());
+                    let mut compiled = None;
+                    if !made.contains_key(&program_key) {
+                    let mut c = object_pass_shaped(pass.pass, imp, &lit.properties, &microcode, registers(&full), input_fetch(&full), engine.lightmap.is_some(), &mut |b, i| image.dimension(b, i))
                         .map_err(|e| format!("section {} implementation {n}: {}", s.index, name_unsupplied(e, &semantics, registers(&full))))?;
                     if structure_lit {
-                        compiled.prt = Some(PrtInput {
+                        c.prt = Some(PrtInput {
                             semantics: semantics.clone(),
                             streams: own.clone(),
                             registers: full.iter().filter(|e| e.stream >= own.len()).map(|e| e.register).collect(),
@@ -3376,6 +3397,8 @@ pub fn lit_model(
                             fetch: input_fetch(&full),
                             last_constant: None,
                         });
+                    }
+                    compiled = Some(c);
                     }
                     let key = (s.index, decl);
                     let buffer = match buffers.get(&key) {
@@ -3392,57 +3415,67 @@ pub fn lit_model(
                             out.input.buffers.len() - 1
                         }
                     };
-                    let mut images: [Option<Image>; 4] = Default::default();
-                    let mut layered: [Option<crate::light_gpu::LayeredImage>; 4] = Default::default();
-                    let mut frames: [Vec<Image>; 4] = Default::default();
-                    let mut layered_frames: [Vec<crate::light_gpu::LayeredImage>; 4] = Default::default();
-                    for (k, d) in compiled.program.dims.iter().enumerate() {
-                        if d.is_none() {
-                            continue;
-                        }
-                        if compiled.normalization[k] {
-                            if !engine.normalization {
-                                return Err(format!("implementation {n} stage {k} samples the normalization cube, which does not load"));
+                    let program = if let Some(&program) = made.get(&program_key) {
+                        program
+                    } else {
+                        let compiled = compiled.expect("compiled when not made");
+                        let mut images: [Option<Image>; 4] = Default::default();
+                        let mut layered: [Option<crate::light_gpu::LayeredImage>; 4] = Default::default();
+                        let mut frames: [Vec<Image>; 4] = Default::default();
+                        let mut layered_frames: [Vec<crate::light_gpu::LayeredImage>; 4] = Default::default();
+                        for (k, d) in compiled.program.dims.iter().enumerate() {
+                            if d.is_none() {
+                                continue;
                             }
-                            continue;
-                        }
-                        if compiled.texaccum[k] {
-                            if !engine.texaccum {
-                                return Err(format!("implementation {n} stage {k} samples the texture accumulation target, which the host does not bind"));
+                            if compiled.normalization[k] {
+                                if !engine.normalization {
+                                    return Err(format!("implementation {n} stage {k} samples the normalization cube, which does not load"));
+                                }
+                                continue;
                             }
-                            continue;
-                        }
-                        if compiled.view[k] {
-                            return Err(format!("implementation {n} stage {k} samples the view's own target, which layer 3's draw does not copy"));
-                        }
-                        if compiled.scene_copy[k] {
-                            return Err(format!("implementation {n} stage {k} samples the scene copy, which layer 3's draw does not make"));
-                        }
-                        if compiled.camera[k] {
-                            if !engine.camera {
-                                return Err(format!("implementation {n} stage {k} samples the texture camera's picture, which the host does not bind"));
+                            if compiled.texaccum[k] {
+                                if !engine.texaccum {
+                                    return Err(format!("implementation {n} stage {k} samples the texture accumulation target, which the host does not bind"));
+                                }
+                                continue;
                             }
-                            continue;
+                            if compiled.view[k] {
+                                return Err(format!("implementation {n} stage {k} samples the view's own target, which layer 3's draw does not copy"));
+                            }
+                            if compiled.scene_copy[k] {
+                                return Err(format!("implementation {n} stage {k} samples the scene copy, which layer 3's draw does not make"));
+                            }
+                            if compiled.camera[k] {
+                                if !engine.camera {
+                                    return Err(format!("implementation {n} stage {k} samples the texture camera's picture, which the host does not bind"));
+                                }
+                                continue;
+                            }
+                            if compiled.program.stages[k] == Stage::Lightmap {
+                                images[k] = engine.lightmap.clone();
+                                continue;
+                            }
+                            let Stage::Bitmap { bitmap, image: i } = compiled.program.stages[k] else {
+                                return Err(format!("implementation {n} stage {k} samples no bitmap"));
+                            };
+                            bitmap_stage(&compiled, k, bitmap, i, &mut *image, &mut images, &mut layered, &mut frames, &mut layered_frames)
+                                .map_err(|e| format!("implementation {n} {e}"))?;
                         }
-                        if compiled.program.stages[k] == Stage::Lightmap {
-                            images[k] = engine.lightmap.clone();
-                            continue;
-                        }
-                        let Stage::Bitmap { bitmap, image: i } = compiled.program.stages[k] else {
-                            return Err(format!("implementation {n} stage {k} samples no bitmap"));
-                        };
-                        bitmap_stage(&compiled, k, bitmap, i, &mut *image, &mut images, &mut layered, &mut frames, &mut layered_frames)
-                            .map_err(|e| format!("implementation {n} {e}"))?;
-                    }
-                    got.push((LitProgramInput { source_map: None, pass: compiled, images, layered, frames, layered_frames }, buffer));
+                        got.programs.push(LitProgramInput { source_map: None, pass: compiled, images, layered, frames, layered_frames });
+                        made.insert(program_key, got.programs.len() - 1);
+                        got.programs.len() - 1
+                    };
+                    got.slots.push((program, buffer));
                 }
                 Ok(got)
             };
             match compile(false) {
                 Ok(got) => {
                     mask |= 1 << n;
-                    for (slot, x) in per.iter_mut().zip(got) {
-                        slot[n] = Some(x);
+                    let base = out.input.programs.len();
+                    out.input.programs.extend(got.programs);
+                    for (slot, (program, buffer)) in per.iter_mut().zip(got.slots) {
+                        slot[n] = Some((base + program, buffer));
                     }
                 }
                 // The base refused: an implementation whose programs read
@@ -3454,8 +3487,10 @@ pub fn lit_model(
                 Err(e) => match compile(true) {
                     Ok(got) => {
                         mask |= 1 << n;
-                        for (slot, x) in lit_per.iter_mut().zip(got) {
-                            slot[n] = Some(x);
+                        let base = out.input.programs.len();
+                        out.input.programs.extend(got.programs);
+                        for (slot, (program, buffer)) in lit_per.iter_mut().zip(got.slots) {
+                            slot[n] = Some((base + program, buffer));
                         }
                     }
                     Err(_) => reasons.push((n, e)),
@@ -3476,21 +3511,9 @@ pub fn lit_model(
         }
         let mut by_section: Vec<[Option<(usize, usize)>; IMPLEMENTATIONS]> = Vec::with_capacity(secs.len());
         let mut lit_by_section: Vec<[Option<(usize, usize)>; IMPLEMENTATIONS]> = Vec::with_capacity(secs.len());
-        for (slots, lit_slots) in per.into_iter().zip(lit_per.into_iter()) {
-            let mut implementations = [None; IMPLEMENTATIONS];
-            for (n, slot) in slots.into_iter().enumerate() {
-                let Some((program, buffer)) = slot else { continue };
-                out.input.programs.push(program);
-                implementations[n] = Some((out.input.programs.len() - 1, buffer));
-            }
-            let mut structure_lit = [None; IMPLEMENTATIONS];
-            for (n, slot) in lit_slots.into_iter().enumerate() {
-                let Some((program, buffer)) = slot else { continue };
-                out.input.programs.push(program);
-                structure_lit[n] = Some((out.input.programs.len() - 1, buffer));
-            }
-            by_section.push(implementations);
-            lit_by_section.push(structure_lit);
+        for (slots, lit_slots) in per.into_iter().zip(lit_per) {
+            by_section.push(slots);
+            lit_by_section.push(lit_slots);
         }
         for (s, part, indices, subparts, listed) in parts {
             let k = secs.iter().position(|x| x.index == s.index).expect("listed above");
@@ -3562,14 +3585,14 @@ pub fn lit_model(
                         let index_list = |s: u16| lists[&s].0.clone();
                         let compiled = compile_layer_sections(
                             None, pass.pass, imp, &lit.properties, &secs, formats, engine, layer, &mut *vertex, &mut *image, &mut buffers,
-                            &mut out.input.buffers, &index_list,
+                            &mut out.input.buffers, &index_list, blend_color.clone(),
                         );
                         match compiled {
                             Ok(got) => {
-                                for (slot, (mut program, buffer)) in per.iter_mut().zip(got) {
-                                    program.pass.blend_color = blend_color.clone();
-                                    out.input.programs.push(program);
-                                    slot[k].implementations[n] = Some((out.input.programs.len() - 1, buffer));
+                                let base = out.input.programs.len();
+                                out.input.programs.extend(got.programs);
+                                for (slot, (program, buffer)) in per.iter_mut().zip(got.slots) {
+                                    slot[k].implementations[n] = Some((base + program, buffer));
                                 }
                                 drawn = true;
                             }
@@ -3582,14 +3605,15 @@ pub fn lit_model(
                             let compiled = formats.elements(PRT_STREAM).and_then(|prt| {
                                 compile_layer_sections(
                                     Some(prt.as_slice()), pass.pass, imp, &lit.properties, &secs, formats, engine, layer, &mut *vertex, &mut *image,
-                                    &mut buffers, &mut out.input.buffers, &index_list,
+                                    &mut buffers, &mut out.input.buffers, &index_list, None,
                                 )
                             });
                             match compiled {
                                 Ok(got) => {
-                                    for (slot, (program, buffer)) in per.iter_mut().zip(got) {
-                                        out.input.programs.push(program);
-                                        slot[k].prt[n] = Some((out.input.programs.len() - 1, buffer));
+                                    let base = out.input.programs.len();
+                                    out.input.programs.extend(got.programs);
+                                    for (slot, (program, buffer)) in per.iter_mut().zip(got.slots) {
+                                        slot[k].prt[n] = Some((base + program, buffer));
                                     }
                                     drawn = true;
                                 }
@@ -3682,9 +3706,11 @@ fn compile_layer_sections(
     buffers: &mut HashMap<(u16, Vec<Element>), usize>,
     out: &mut Vec<LitBufferInput>,
     index_list: &dyn Fn(u16) -> Vec<u32>,
-) -> Result<Vec<(LitProgramInput, usize)>, String> {
+    blend_color: Option<Arc<crate::object_state::LayerBlendColor>>,
+) -> Result<SectionPrograms, String> {
     let vs = imp.vertex_shader.ok_or("no vertex program")?;
-    let mut got = Vec::with_capacity(secs.len());
+    let mut got = SectionPrograms { programs: Vec::new(), slots: Vec::with_capacity(secs.len()) };
+    let mut made: HashMap<ProgramKey, usize> = HashMap::new();
     for s in secs {
         let streams = s
             .streams
@@ -3705,6 +3731,10 @@ fn compile_layer_sections(
             all.push(p.to_vec());
         }
         let full = declaration(&semantics, &all);
+        let program_key = (microcode.clone(), semantics.clone(), streams.clone());
+        let compiled = if made.contains_key(&program_key) {
+            None
+        } else {
         let mut compiled = object_layer_pass_in(layer, pass, imp, properties, &microcode, registers(&full), input_fetch(&full), &mut |b, i| image.dimension(b, i))
             .map_err(|e| format!("section {}: {}", s.index, name_unsupplied(e, &semantics, registers(&full))))?;
         if compiled.inherits_c18 && !matches!(layer, 1 | crate::layer_pass::BLOOM_LAYER) {
@@ -3720,6 +3750,11 @@ fn compile_layer_sections(
                 last_constant,
             });
         }
+        if blend_color.is_some() {
+            compiled.blend_color = blend_color.clone();
+        }
+        Some(compiled)
+        };
         let decl: Vec<Element> = full.into_iter().filter(|e| e.stream < streams.len()).collect();
         let key = (s.index, decl);
         let buffer = match buffers.get(&key) {
@@ -3736,50 +3771,58 @@ fn compile_layer_sections(
                 out.len() - 1
             }
         };
-        let mut images: [Option<Image>; 4] = Default::default();
-        let mut layered: [Option<crate::light_gpu::LayeredImage>; 4] = Default::default();
-        let mut frames: [Vec<Image>; 4] = Default::default();
-        let mut layered_frames: [Vec<crate::light_gpu::LayeredImage>; 4] = Default::default();
-        for (k, d) in compiled.program.dims.iter().enumerate() {
-            if d.is_none() {
-                continue;
-            }
-            if compiled.normalization[k] {
-                if !engine.normalization {
-                    return Err(format!("stage {k} samples the normalization cube, which does not load"));
+        let program = if let Some(&program) = made.get(&program_key) {
+            program
+        } else {
+            let compiled = compiled.expect("compiled when not made");
+            let mut images: [Option<Image>; 4] = Default::default();
+            let mut layered: [Option<crate::light_gpu::LayeredImage>; 4] = Default::default();
+            let mut frames: [Vec<Image>; 4] = Default::default();
+            let mut layered_frames: [Vec<crate::light_gpu::LayeredImage>; 4] = Default::default();
+            for (k, d) in compiled.program.dims.iter().enumerate() {
+                if d.is_none() {
+                    continue;
                 }
-                continue;
-            }
-            if compiled.texaccum[k] {
-                if !engine.texaccum {
-                    return Err(format!("stage {k} samples the texture accumulation target, which the host does not bind"));
+                if compiled.normalization[k] {
+                    if !engine.normalization {
+                        return Err(format!("stage {k} samples the normalization cube, which does not load"));
+                    }
+                    continue;
                 }
-                continue;
-            }
-            if compiled.view[k] {
-                if !engine.view || !OVERRIDE_LAYERS.contains(&layer) {
-                    return Err(format!("stage {k} samples the view's own target, which the host copies only for the sorted handlers' layers"));
+                if compiled.texaccum[k] {
+                    if !engine.texaccum {
+                        return Err(format!("stage {k} samples the texture accumulation target, which the host does not bind"));
+                    }
+                    continue;
                 }
-                continue;
-            }
-            if compiled.scene_copy[k] {
-                if !engine.scene_copy || !OVERRIDE_LAYERS.contains(&layer) {
-                    return Err(format!("stage {k} samples the scene copy, which the host makes only for the sorted handlers' layers"));
+                if compiled.view[k] {
+                    if !engine.view || !OVERRIDE_LAYERS.contains(&layer) {
+                        return Err(format!("stage {k} samples the view's own target, which the host copies only for the sorted handlers' layers"));
+                    }
+                    continue;
                 }
-                continue;
-            }
-            if compiled.camera[k] {
-                if !engine.camera || layer != 3 {
-                    return Err(format!("stage {k} samples the texture camera's picture, which the host binds only in layer 3"));
+                if compiled.scene_copy[k] {
+                    if !engine.scene_copy || !OVERRIDE_LAYERS.contains(&layer) {
+                        return Err(format!("stage {k} samples the scene copy, which the host makes only for the sorted handlers' layers"));
+                    }
+                    continue;
                 }
-                continue;
+                if compiled.camera[k] {
+                    if !engine.camera || layer != 3 {
+                        return Err(format!("stage {k} samples the texture camera's picture, which the host binds only in layer 3"));
+                    }
+                    continue;
+                }
+                let Stage::Bitmap { bitmap, image: i } = compiled.program.stages[k] else {
+                    return Err(format!("stage {k} samples no bitmap"));
+                };
+                bitmap_stage(&compiled, k, bitmap, i, &mut *image, &mut images, &mut layered, &mut frames, &mut layered_frames)?;
             }
-            let Stage::Bitmap { bitmap, image: i } = compiled.program.stages[k] else {
-                return Err(format!("stage {k} samples no bitmap"));
-            };
-            bitmap_stage(&compiled, k, bitmap, i, &mut *image, &mut images, &mut layered, &mut frames, &mut layered_frames)?;
-        }
-        got.push((LitProgramInput { source_map: None, pass: compiled, images, layered, frames, layered_frames }, buffer));
+            got.programs.push(LitProgramInput { source_map: None, pass: compiled, images, layered, frames, layered_frames });
+            made.insert(program_key, got.programs.len() - 1);
+            got.programs.len() - 1
+        };
+        got.slots.push((program, buffer));
     }
     Ok(got)
 }
@@ -3790,6 +3833,63 @@ fn compile_layer_sections(
 mod tests {
     use super::*;
     use crate::object_program::object_pass;
+
+    /// A resident program is what a model holds thousands of: its inline
+    /// size is what its table costs per entry (a rigid program the pass
+    /// does not have is a pointer, not 3.4 KB).
+    #[test]
+    fn a_program_entry_stays_small() {
+        assert_eq!(std::mem::size_of::<Option<Box<crate::program::RigidProgram>>>(), 8);
+        assert!(std::mem::size_of::<crate::program::MaterialProgram>() <= 6000, "{}", std::mem::size_of::<crate::program::MaterialProgram>());
+        assert!(std::mem::size_of::<LitProgram>() <= 8000, "{}", std::mem::size_of::<LitProgram>());
+    }
+
+    #[test]
+    fn sections_of_one_classification_share_their_programs_and_keep_their_buffers() {
+        use crate::object_program::tests::{lit, rigid_program};
+        let mut bytes = Vec::new();
+        for k in 0..3 {
+            for v in [k as f32, 0.0, 0.0, 0.5, 0.5, 0.0, 0.0, 1.0] {
+                bytes.extend(v.to_le_bytes());
+            }
+        }
+        let section = |index: u16| LitSection {
+            index,
+            geometry: 0,
+            influences: 0,
+            decompression: [[1.0; 4]; 3],
+            streams: vec![Some((1, StreamData { bytes: &bytes, stride: 32 }))],
+            vertex_count: 3,
+            parts: vec![(0, 0, vec![[0, 1, 2]])],
+            subparts: HashMap::new(),
+            listed: HashMap::new(),
+        };
+        let opaque = |index: usize| {
+            let mut imp = lit();
+            imp.index = index;
+            imp.render_states = vec![state(RenderStateType::AlphaBlendEnable, 0), state(RenderStateType::ZWriteEnable, 1)];
+            imp
+        };
+        let materials = HashMap::from([(0, LitMaterial { material: material(vec![opaque(0), opaque(1)]), shader: ShaderValues::default(), properties: Vec::new() })]);
+        let mut vertex = |_: map::TagId, _: u16, _: u8| Ok::<_, String>((rigid_program(), vec![0u16, 3, 2]));
+        let mut image = |_: usize, _: map::TagId, _: u32| -> Option<Image> { None };
+        let sections = [section(0), section(1), section(2)];
+        let build = lit_model(&sections, &materials, &formats(), &EngineStages::default(), &mut vertex, &mut image);
+        assert_eq!(build.input.parts.len(), 3);
+        assert_eq!(build.input.programs.len(), 2, "one program per implementation, not per section and implementation");
+        assert_eq!(build.input.buffers.len(), 3, "each section keeps its own indices");
+        for n in 0..2 {
+            let programs: Vec<usize> = build.input.parts.iter().map(|p| p.implementations[n].unwrap().0).collect();
+            assert!(programs.windows(2).all(|w| w[0] == w[1]), "implementation {n}: {programs:?}");
+        }
+        let buffers: std::collections::HashSet<usize> = build.input.parts.iter().map(|p| p.implementations[0].unwrap().1).collect();
+        assert_eq!(buffers.len(), 3);
+        // A section of another classification compiles on its own.
+        let mut other = |_: map::TagId, geometry: u16, _: u8| Ok::<_, String>((rigid_program(), vec![0u16, 3, 2 + u16::from(geometry != 0)]));
+        let mixed = [section(0), LitSection { geometry: 1, ..section(1) }];
+        let build = lit_model(&mixed, &materials, &formats(), &EngineStages::default(), &mut other, &mut image);
+        assert_eq!(build.input.programs.len(), 4, "{:?}", build.refused);
+    }
 
     #[test]
     fn programs_with_one_module_share_one_source_copy() {

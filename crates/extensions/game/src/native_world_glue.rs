@@ -1865,7 +1865,7 @@ fn material_programs<R: std::io::Read + std::io::Seek>(
                             Ok(rigid)
                         });
                     match rigid {
-                        Ok(r) => p.rigid = Some(r),
+                        Ok(r) => p.rigid = Some(Box::new(r)),
                         Err(why) => rigid_refused.entry(why).or_default().push(m),
                     }
                 }
