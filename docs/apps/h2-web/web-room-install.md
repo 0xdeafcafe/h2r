@@ -107,8 +107,9 @@ click on the case or the Games screen's A is the gesture; where that fails
 step lit or timed: "Halo 2 plays from halo2.iso on this computer." and "Let
 the browser read it again?", with "Press Enter or click YES." when the pad
 moved last. Its YES is the page's own button (`.land-tv-dialog`), so its
-click or Enter is the gesture: `resume` runs again inside it. NO, or a
-refusal, closes it on the CD player at 0%; Back gives the room back. A
+click or Enter is the gesture: `resume` runs again inside it. A refusal
+asks again. NO goes back, as B does (`answered`), so the player is never
+left at 0% with nothing to answer; starting the disc again asks again. A
 disc no longer where it was fails the read (TellUser) instead. `?room=ask`
 in development shows it with a stand-in disc that is never granted.
 

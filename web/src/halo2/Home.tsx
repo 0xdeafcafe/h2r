@@ -465,10 +465,13 @@ export function Home(props: { where: Accessor<Where> }) {
 
   /** An answer on the TV's message: YES to the permission reopens the disc
    * (inside the click or the key, so the browser takes it as the gesture);
-   * NO closes it on the CD player at 0%; OK closes a failure. */
+   * NO goes back, as B does; OK closes a failure. */
   function answered(a: MessageButton) {
     const w = waiting();
     if (a === "yes" && w) void resume(w);
+    // NO goes back, as B does: a player left at 0% with nothing to answer
+    // was a dead end. Starting the disc again asks again.
+    else if (a === "no" && w) goBack();
   }
 
   /** The disc is in and can boot: the game comes up on the TV. The address
@@ -725,9 +728,12 @@ export function Home(props: { where: Accessor<Where> }) {
   let backAt = -Infinity;
   function goBack() { if (performance.now() - backAt > 400) back(); }
   // The address left the game's (Back, Forward, or `back`): the room as it was.
+  // Not deferred: deferred, the first change's `was` is undefined, so a page
+  // opened at the game's address (a reload, a link, Games' PLAY) never left
+  // it, and a disc waiting on its permission stayed on the TV.
   createEffect(on(() => props.where().at, (now, was) => {
     if (was === "play" && now !== "play") { pushed = false; leave(); }
-  }, { defer: true }));
+  }));
 
   /** The room as it was before: the disc out, the game or the editor gone. */
   function leave() {
