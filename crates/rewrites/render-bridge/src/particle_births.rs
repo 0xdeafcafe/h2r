@@ -29,6 +29,61 @@ pub struct Births {
     pub writes: BTreeMap<u32, u8>,
 }
 
+/// One particle model's particle (`PRTM`, the callback `0x00224fd0`):
+/// what the callback draws it from, by value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ModelParticle {
+    /// The particle model's tag data (`[draw]`).
+    pub model: u32,
+    /// The model's part record the particle takes (`0x00224fe4` on): its
+    /// lane `+0x1a` modulo the model's `+0x80` count, the record at
+    /// `+0x84` plus 8 each, and the two words of it the draw reads
+    /// (`+4`, `+6`, `0x002256a8`).
+    pub slot: u32,
+    pub part: [u16; 2],
+    /// The callback's arguments: the position, axis, size and tint, and
+    /// the inputs after its caching.
+    pub emitted: Emitted,
+}
+
+/// One particle-model walk's particles and the input block's writes.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ModelBirths {
+    pub particles: Vec<ModelParticle>,
+    pub writes: BTreeMap<u32, u8>,
+}
+
+/// The part record the lane `lane` takes of `model`: the slot and the two
+/// words the draw reads.
+fn part_of(m: &dyn GuestMemory, model: u32, lane: u16) -> Result<(u32, [u16; 2]), &'static str> {
+    let r = |at: u32| m.u32(at).map_err(|_| "fault");
+    let h = |at: u32| m.u16(at).map_err(|_| "fault");
+    let (count, parts) = (r(model.wrapping_add(0x80))?, r(model.wrapping_add(0x84))?);
+    if count == 0 {
+        return Err("no_parts");
+    }
+    let slot = u32::from(lane) % count;
+    let record = parts.wrapping_add(slot.wrapping_mul(8));
+    Ok((slot, [h(record.wrapping_add(4))?, h(record.wrapping_add(6))?]))
+}
+
+/// The particle-model walk entered as `call` (callback `0x00224fd0`) as
+/// its particles. `Err` names why not: the walk's refusal, `no_parts` (the
+/// model's `+0x80` count is 0, where the guest's `idiv` traps) or `fault`.
+pub fn model_births(m: &dyn GuestMemory, call: Call, mxcsr: u32, fcw: u16) -> Result<ModelBirths, &'static str> {
+    let w = pw::walk(m, call, mxcsr, fcw).map_err(pw::Refused::name)?;
+    let mut particles = Vec::with_capacity(w.emitted.len());
+    if w.emitted.is_empty() {
+        return Ok(ModelBirths { particles, writes: w.writes });
+    }
+    let model = m.u32(call.draw).map_err(|_| "fault")?;
+    for e in &w.emitted {
+        let (slot, part) = part_of(m, model, e.lane)?;
+        particles.push(ModelParticle { model, slot, part, emitted: *e });
+    }
+    Ok(ModelBirths { particles, writes: w.writes })
+}
+
 /// The walk entered as `call`, under `mxcsr` and `fcw`, as batches. `Err`
 /// names why not: the walk's refusal (`particle_walk::Refused::name`), the
 /// mirror's (`particle_mirror::Refused::name`) or `fault`.
@@ -89,6 +144,7 @@ mod tests {
             inputs,
             words: 0x0001_0000,
             packed: 0x00ff_0000,
+            lane: 0,
         }
     }
 
@@ -104,6 +160,19 @@ mod tests {
         assert_eq!((s.position, s.age, s.lifetime), ([1.0, 2.0, 3.0], 1.0, 2.0));
         assert_eq!((s.words, s.tint), (0x0001_0000, 0xff), "red to the low byte");
         assert_eq!(s.axis, [0.0, 1.0, 0.0], "the callback's axis");
+    }
+
+    #[test]
+    fn a_model_particle_takes_its_part_record_by_lane_modulo_the_count() {
+        let mut m = world();
+        // The model's data is [draw]: a count of 3 parts at +0x84.
+        m.set_u32(DEF + 0x80, 3).unwrap();
+        m.set_u32(DEF + 0x84, 0x0042_0000).unwrap();
+        m.set_u16(0x0042_0000 + 2 * 8 + 4, 7).unwrap();
+        m.set_u16(0x0042_0000 + 2 * 8 + 6, 9).unwrap();
+        assert_eq!(part_of(&m, DEF, 5), Ok((2, [7, 9])), "lane 5 of 3 parts");
+        m.set_u32(DEF + 0x80, 0).unwrap();
+        assert_eq!(part_of(&m, DEF, 5), Err("no_parts"), "the guest idiv would trap");
     }
 
     #[test]

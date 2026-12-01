@@ -428,9 +428,9 @@ The native views run neither the sorted dispatch nor the layer draws.
   at `0x0002c19a` and `0x00040870` take them, each in the comparator's
   order (`native_scene_lists::dispatch_order`).
 - Each `0x00173c90` row: the definition, singleton and draw as guest
-  calls, without the `c[15]` pair. A `PRTM` row (`0x00224d90`, shader
-  passes and a model-part callback on the device, no stage) and a
-  singleton or draw not known are gaps, not called.
+  calls, without the `c[15]` pair. A `PRTM` row (`0x00224d90`) is
+  called the same way; its walk is answered as [Particle models](#particle-models)
+  says. A singleton or draw not known is a gap, not called.
 - Scene list 0's particle items have no drawer: counted, and a gap.
 - Counters: `scene_effect_sorted_draws` and `scene_effect_layer_items`
   (`render.stats` `effects.sorted_draws`, `effects.layer_items`).
@@ -490,11 +490,41 @@ the callback `0x00224550` reads a sprite's own image (`+0`), so a sheet whose sp
 |---|---|
 | `taken`, `particles` | walks answered, and their births |
 | `refused` (a gap, `particle walk 0x00175610 refused: <name> (prt3 <path>)`; `fault` panics) | the walk's, the mirror's or the host's refusal, named in the log: `held_beyond_the_curve` (this frame's only, [Held guest inputs](#held-guest-inputs)), the mirror's `orientation_<class>` (the `prt3`'s `+4`, `0x0023ea80`'s program class, 3 or 4, else `orientation_other`: classes 0 to 2 have a draw, [Orientations](#orientations)), `fault`, `no_host`, `no_bitmap`, `tag_unread`, `bitmap_unread`, `bitmap_image`, `map_name`, `map_unopened`, `template_<part>` (a template not drawn, by its path's last part), `template_unnamed`, the template constants' (`native_particle_systems::look`: `no_postprocess`, `animated_constants`, `uv_transform`, `vector_missing`, `colour_missing`, `edge_fade_unbound`), `bitmap_tag`, `bitmap_decode`, or `particle_definition`'s |
-| `other_callback` | walks with a callback other than `0x00224550` (`0x00224fd0` draws a particle as a model part): a gap, `particle walk 0x00175610 refused: callback_<address>`, the walk answered with no particles; also counted `refused` |
+| `other_callback` | walks with a callback other than `0x00224550` and the particle model's `0x00224fd0`: a gap, `particle walk 0x00175610 refused: callback_<address>`, the walk answered with no particles; also counted `refused` |
 | `write_fault` | a block write that faulted after the host took the batches |
 | `unpublished`, `unbuilt` | batches dropped unsealed, and batches whose system a map change let go |
 
 A refusal names the system, not only the cause, because one cause covers many tags. 05a's slipspace rupture (`effe effects\cinematics\05\slipspace_open`, a `scen` attachment the intro script `x05_slipspace_open` creates) has its `lens` part submitted at render (`0x00179d23` to `0x0002dba0`) for the flare pass and three particle systems: `effects\cinematics\03\slipspace_core` (class 2, `particle_additive_tint`) and `effects\generic\energy\hyperspace_ripple_expanding` (class 2, `particle_additive`) draw; `effects\generic\distortion\distortion_ripple` is `template_particle_alpha_blend_distortion` (`h2 effect 05a_deltaapproach <tag> prt3`).
+
+#### Particle models
+
+A `PRTM` draw (`0x00224d90` to `0x00224db0`) walks with callback `0x00224fd0`,
+which draws each particle as one of the model's mesh parts. The walk model
+takes that callback too (`particle_walk::MODEL_ENTRY`): its input mask is the
+model's `+0xd8` (the particle's callback reads `+0x98`), and each `Emitted`
+carries the particle's `+0x1a` lane. `particle_births::model_births` turns the
+walk into `ModelParticle`s: the model data (`[draw]`), the part slot (lane
+modulo the model's `+0x80` count, a zero count is the refusal `no_parts`), the
+part record's two words at `+4` and `+6` of the 8-byte record at `+0x84`, and
+the callback's arguments. `native_particle_walk::answer` writes the block as for
+a `prt3` and keeps them for the frame; at the seal `Host::publish_models` takes
+them. The default host has no model stage: that is one gap, logged once
+(`particle model: the frame's PRTM particles ... no model stage`), and the
+particles draw as nothing.
+
+Counters (`layer_plan_15_particle_walk_*`): `model_taken`, `model_particles`,
+`model_refused`, `model_unpublished`.
+
+Not built: the stage. The callback (`0x00224fd0` on) turns the emitter's
+`+0x50` function into an angle (sin and cos), scales the model's
+`+0x20`, `+0x30` and `+0x40` functions by the size, builds the 3x3 from the
+orientation class (`[model + 4]`, jump table `0x004256d4`: the class cases at
+`0x002250bb` and `0x002251bc` and the view-facing cases from `0x0022533c`,
+then `0x00142eb0`), pushes the matrix and the tint (`0x00101ac0` to
+`0x00101ae0` records, then `0x003fb2d0`) and draws the mesh part
+(`[ebp+4]`, `[ebp+6]` of the model's mesh at `+0x94`, `0x003fafa0`). The shader
+is the model's `shad` at `+0x1c` under program class `+7` of its `vrtx`
+(`0x00224e57` to `0x00224eaf`). The object model stage is the nearest fit.
 
 `python3 scripts/particle-census.py` counts the systems each static refusal blocks over every disc map's `prt3` tags; the last count is in [notes/2026-11-28-particle-routines.md](../notes/2026-11-28-particle-routines.md).
 

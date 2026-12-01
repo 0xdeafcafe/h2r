@@ -41,7 +41,9 @@
 //!
 //! Refused by name, before any emitter is evaluated: a child system
 //! whose parent's particle tag has no singleton or a singleton with
-//! another vtable, and a callback other than `0x00224550`, whose input
+//! another vtable, and a callback other than `0x00224550` and the particle
+//! model's `0x00224fd0` ([`MODEL_ENTRY`], whose input mask is the model's
+//! `+0xd8`, its part lane the particle's `+0x1a`), whose input
 //! caching ([`walk`]
 //! models it, `particle_emission`'s step 1) the next particle reads.
 
@@ -52,6 +54,12 @@ use crate::light_constants::Error;
 use guest_layout::memory::GuestMemory;
 use crate::particle_emission::{self as pe, CALLBACK_INPUTS, Model};
 
+/// The particle model's (`PRTM`) per-particle callback: `0x00224fd0`
+/// draws the particle as a model part. It caches the model's `+0xd8`
+/// inputs (`0xf80f`) where `0x00224550` caches the particle's `+0x98`,
+/// and picks its part by the particle's `+0x1a` lane modulo the model's
+/// `+0x80` count.
+pub const MODEL_ENTRY: u32 = 0x0022_4fd0;
 /// The walk.
 pub const ENTRY: u32 = 0x0017_5610;
 /// The emitter instances (a pointer to the array header; `+0x44` its data).
@@ -102,6 +110,9 @@ pub struct Emitted {
     /// The particle's `+0x14` and `+0x3c`.
     pub words: u32,
     pub packed: u32,
+    /// The particle's `+0x1a` lane: a model particle's part
+    /// (`0x00224fe4`, modulo the model's `+0x80` count).
+    pub lane: u16,
 }
 
 /// The walk's answer: the callbacks in order and every byte the walk
@@ -125,7 +136,7 @@ pub enum Refused {
     SingletonVtable(u32),
     /// More than [`DEPTH`] parents: a cycle.
     Depth,
-    /// The callback is not `0x00224550`.
+    /// The callback is neither `0x00224550` nor `0x00224fd0`.
     Callback(u32),
     /// More than [`LIMIT`] emitters and particles.
     Unbounded,
@@ -416,9 +427,13 @@ pub fn walk(m: &dyn GuestMemory, call: Call, mxcsr: u32, fcw: u16) -> Result<Wal
             let mask = x.u32(e.wrapping_add(0xb4))?;
             let local = x.u16(def.wrapping_add(0xc))? != 0;
             let frame = if local { Some(Frame::of(&mut x, instance, location)?) } else { None };
-            if callback != pe::ENTRY {
-                return Err(Refused::Callback(callback));
-            }
+            // The callback's own input mask: the particle's `+0x98`, the
+            // particle model's `+0xd8`.
+            let wanted_at = match callback {
+                pe::ENTRY => 0x98,
+                MODEL_ENTRY => 0xd8,
+                _ => return Err(Refused::Callback(callback)),
+            };
             x.cache(state, mask & EMITTER_INPUTS)?;
             props.evaluate(&mut x, e, state, true, scale)?;
             while particle != u32::MAX {
@@ -446,7 +461,7 @@ pub fn walk(m: &dyn GuestMemory, call: Call, mxcsr: u32, fcw: u16) -> Result<Wal
                 particle = x.u32(p.wrapping_add(4))?;
                 props.evaluate(&mut x, e, state, false, scale)?;
                 // The callback's own caching (its step 1).
-                let wanted = x.u32(x.u32(draw)?.wrapping_add(0x98))? & CALLBACK_INPUTS;
+                let wanted = x.u32(x.u32(draw)?.wrapping_add(wanted_at))? & CALLBACK_INPUTS;
                 x.cache(state, wanted)?;
                 let mut inputs = [0; 16];
                 for (i, v) in inputs.iter_mut().enumerate() {
@@ -461,6 +476,7 @@ pub fn walk(m: &dyn GuestMemory, call: Call, mxcsr: u32, fcw: u16) -> Result<Wal
                     inputs,
                     words: x.u32(p.wrapping_add(0x14))?,
                     packed: x.u32(p.wrapping_add(0x3c))?,
+                    lane: x.u16(p.wrapping_add(0x1a))?,
                 });
             }
         }

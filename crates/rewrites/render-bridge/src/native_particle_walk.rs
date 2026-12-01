@@ -27,7 +27,7 @@ use guest_layout::points::{Loc, Point, Sig};
 use hooks::Builder;
 use native_render::particle_mirror as nm;
 
-use crate::particle_births::{self, Batch, Births};
+use crate::particle_births::{self, Batch, Births, ModelBirths, ModelParticle};
 
 /// The walk's entry: `(system, location, callback, draw)`, EDI the input
 /// block, `ret 0x10`.
@@ -58,6 +58,16 @@ pub trait Host: Send + Sync {
     /// The frame's taken batches, in the guest's order, at the scene's
     /// seal: published as the frame's set (none when empty).
     fn publish(&self, batches: Vec<Batch>);
+    /// The frame's particle-model particles (`PRTM`, callback
+    /// `0x00224fd0`), in the guest's order, at the scene's seal. The
+    /// default is no stage: a gap, logged once, and the particles draw as
+    /// nothing; a host with a model stage takes them here.
+    fn publish_models(&self, particles: Vec<ModelParticle>) {
+        crate::gap::once(
+            "particle model: the frame's PRTM particles (callback 0x00224fd0) reach the seal with no model stage to draw them",
+        );
+        drop(particles);
+    }
     /// The path of the `prt3` tag whose data is at `definition`, for a
     /// refusal's log line; `None` when it is not known. Asked once a
     /// refusal name and definition.
@@ -88,6 +98,8 @@ struct Ledger {
 static HOST: Mutex<Option<Arc<dyn Host>>> = Mutex::new(None);
 #[cfg(not(test))]
 static FRAME: Mutex<Vec<Batch>> = Mutex::new(Vec::new());
+#[cfg(not(test))]
+static MODELS: Mutex<Vec<ModelParticle>> = Mutex::new(Vec::new());
 #[cfg(not(test))]
 static LEDGER: Mutex<Option<Ledger>> = Mutex::new(None);
 
@@ -124,7 +136,18 @@ thread_local! {
     static HOST: std::cell::RefCell<Option<Arc<dyn Host>>> = const { std::cell::RefCell::new(None) };
     static FRAME: std::cell::RefCell<Vec<Batch>> = const { std::cell::RefCell::new(Vec::new()) };
     static TESTED: std::cell::RefCell<BTreeMap<String, u64>> = const { std::cell::RefCell::new(BTreeMap::new()) };
+    static MODELS: std::cell::RefCell<Vec<ModelParticle>> = const { std::cell::RefCell::new(Vec::new()) };
     static LEDGER: std::cell::RefCell<Option<Ledger>> = const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(not(test))]
+fn with_models<R>(f: impl FnOnce(&mut Vec<ModelParticle>) -> R) -> R {
+    f(&mut MODELS.lock().unwrap_or_else(|e| e.into_inner()))
+}
+
+#[cfg(test)]
+fn with_models<R>(f: impl FnOnce(&mut Vec<ModelParticle>) -> R) -> R {
+    MODELS.with(|b| f(&mut b.borrow_mut()))
 }
 
 #[cfg(test)]
@@ -173,6 +196,9 @@ pub fn answer(mem: &mut dyn GuestMemory, esp: u32, edi: u32, mxcsr: u32, fcw: u1
     let Ok(call) = Call::at(&*mem, esp, edi) else {
         fault();
     };
+    if call.callback == pw::MODEL_ENTRY {
+        return answer_model(mem, call, mxcsr, fcw);
+    }
     if call.callback != pe::ENTRY {
         count("other_callback", 1);
         return refused(&*mem, call.draw, &format!("callback_{:#x}", call.callback));
@@ -203,6 +229,27 @@ pub fn answer(mem: &mut dyn GuestMemory, esp: u32, edi: u32, mxcsr: u32, fcw: u1
         l.stats.particles += particles;
     });
     with_frame(|f| f.extend(batches));
+}
+
+/// The particle model's walk (callback `0x00224fd0`): its particles
+/// ([`particle_births::model_births`]) join the frame's, the block's
+/// writes go to the guest and the walk returns without running, as the
+/// particle walk does. A refusal is a gap by name; `fault` panics.
+fn answer_model(mem: &mut dyn GuestMemory, call: Call, mxcsr: u32, fcw: u16) {
+    let ModelBirths { particles, writes } = match particle_births::model_births(&*mem, call, mxcsr, fcw) {
+        Ok(b) => b,
+        Err("fault") => fault(),
+        Err(name) => {
+            count("model_refused", 1);
+            return refused(&*mem, call.draw, name);
+        }
+    };
+    if write(mem, &writes).is_err() {
+        count("write_fault", 1);
+    }
+    count("model_taken", 1);
+    count("model_particles", particles.len() as u64);
+    with_models(|f| f.extend(particles));
 }
 
 /// A walk that does not read: a guest memory fault stops
@@ -277,8 +324,12 @@ pub fn take(batches: Vec<Batch>) {
 /// host, which publishes them. With no host nothing was taken.
 pub fn frame_end() {
     let batches = with_frame(std::mem::take);
+    let models = with_models(std::mem::take);
     if let Some(h) = host() {
         h.publish(batches);
+        if !models.is_empty() {
+            h.publish_models(models);
+        }
     }
 }
 
@@ -287,6 +338,7 @@ pub fn frame_end() {
 pub fn frame_begin() {
     let left = with_frame(std::mem::take);
     count("unpublished", left.len() as u64);
+    count("model_unpublished", with_models(std::mem::take).len() as u64);
 }
 
 /// The walk's hook, inside `native_particles`' build (on with the native
@@ -378,11 +430,11 @@ mod tests {
 
     #[test]
     fn another_callback_is_a_gap_by_its_address_and_never_the_guests() {
-        // The callback that draws a particle as a model part.
-        let mut m = world(0x0022_4fd0, true);
+        // The prt3 draw's own entry is no callback.
+        let mut m = world(0x0022_43c0, true);
         set_host(Arc::new(Recorder::default()));
         answer(&mut m, ESP, STATE, 0x1f80, 0x027f);
-        assert!(!crate::gap::once("particle walk 0x00175610 refused: callback_0x224fd0"), "logged");
+        assert!(!crate::gap::once("particle walk 0x00175610 refused: callback_0x2243c0"), "logged");
         assert_eq!(tested("other_callback"), 1);
         assert_eq!(tested("refused"), 1);
         assert_eq!(tested("taken"), 0);
@@ -455,6 +507,64 @@ mod tests {
         let s = stats();
         assert_eq!((s.taken, s.particles), (1, 0));
         assert!(s.refused.is_empty());
+    }
+
+    fn a_model_particle() -> ModelParticle {
+        ModelParticle {
+            model: 1,
+            slot: 0,
+            part: [0, 0],
+            emitted: engine::particle_walk::Emitted {
+                    particle: 0,
+                    position: [0; 3],
+                    axis: [0; 3],
+                    size: 0,
+                    tint: [0; 4],
+                    inputs: [0; 16],
+                    words: 0,
+                    packed: 0,
+                    lane: 0,
+                },
+        }
+    }
+
+    #[test]
+    fn a_model_walk_is_answered_counted_and_sealed_to_the_hosts_model_stage() {
+        #[derive(Default)]
+        struct Models(Mutex<Vec<usize>>);
+        impl Host for Models {
+            fn accept(&self, _: &dyn GuestMemory, _: &[Batch]) -> Result<(), &'static str> {
+                Ok(())
+            }
+            fn refused(&self, _: u32, _: u32) -> Option<&'static str> {
+                None
+            }
+            fn publish(&self, _: Vec<Batch>) {}
+            fn publish_models(&self, p: Vec<ModelParticle>) {
+                self.0.lock().unwrap().push(p.len());
+            }
+        }
+        let host = Arc::new(Models::default());
+        set_host(host.clone());
+        let mut m = world(pw::MODEL_ENTRY, true);
+        answer(&mut m, ESP, STATE, 0x1f80, 0x027f);
+        // The walk was answered: the block took its records, no refusal.
+        assert_eq!(m.u32(STATE + 0x48).unwrap(), SYSTEM);
+        assert_eq!((tested("model_taken"), tested("model_particles"), tested("other_callback")), (1, 0, 0));
+        assert_eq!(tested("refused"), 0);
+        // With a particle in the frame the seal hands it to the model stage.
+        with_models(|f| f.push(a_model_particle()));
+        frame_end();
+        assert_eq!(host.0.lock().unwrap().as_slice(), &[1]);
+        assert!(with_models(|f| f.is_empty()));
+    }
+
+    #[test]
+    fn a_model_frame_never_sealed_is_dropped_and_counted() {
+        set_host(Arc::new(Recorder::default()));
+        with_models(|f| f.push(a_model_particle()));
+        frame_begin();
+        assert_eq!(tested("model_unpublished"), 1);
     }
 
     #[test]

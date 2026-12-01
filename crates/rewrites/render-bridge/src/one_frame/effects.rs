@@ -48,9 +48,10 @@ pub const DEFINITION_OBJECT: u32 = 0x0013_7bd0;
 /// the walk with callback `0x00224550`.
 pub const DRAW: u32 = 0x0022_42b0;
 /// The `PRTM` singleton's draw (to `0x00224db0`, the walk with callback
-/// `0x00224fd0`): its shader passes and the callback's model-part draw
-/// are the device's, and no stage takes a particle model, so it is a gap
-/// and not called.
+/// `0x00224fd0`), thiscall like [`DRAW`]. Its walk is answered by
+/// `native_particle_walk` (the callback never runs); the particles reach
+/// the seal as `ModelParticle`s, and a host with no model stage names
+/// that as a gap.
 pub const MODEL_DRAW: u32 = 0x0022_4d90;
 /// The layer `0x00173c90` draws in (`0x00173c9c`).
 const LAYER: u32 = 0xf;
@@ -198,11 +199,7 @@ async fn draw_location(cx: &Cx, system: u32, location: u32) -> Result<bool, Entr
         return Ok(false);
     }
     let draw = cx.read(|m| m.u32(m.u32(object)?.wrapping_add(0x2c)))?;
-    if draw == MODEL_DRAW {
-        crate::gap::once("one_frame: sorted particle model (PRTM draw 0x00224d90) has no stage");
-        return Ok(false);
-    }
-    if draw != DRAW {
+    if draw != DRAW && draw != MODEL_DRAW {
         crate::gap::once(format_args!(
             "one_frame: sorted particle draw {draw:#x} not known"
         ));
@@ -389,7 +386,7 @@ mod tests {
     }
 
     #[test]
-    fn a_particle_models_draw_is_a_gap_and_not_called() {
+    fn a_particle_models_draw_is_called_like_a_particles() {
         let mut g = guest();
         g.put_u32(VTABLE + 0x2c, MODEL_DRAW);
         let run = entry::testing::run(
@@ -402,11 +399,7 @@ mod tests {
             callee,
         );
         assert_eq!(run.result, Ok(Ret::new(0, 0)));
-        assert!(
-            run.calls
-                .iter()
-                .all(|c| c.target != MODEL_DRAW && c.target != DRAW)
-        );
+        assert!(run.calls.iter().any(|c| c.target == MODEL_DRAW));
     }
 
     #[test]

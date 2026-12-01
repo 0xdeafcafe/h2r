@@ -228,6 +228,24 @@ fn the_block_takes_the_records_and_the_callbacks_inputs() {
 }
 
 #[test]
+fn the_particle_models_callback_caches_its_own_mask_and_hands_the_part_lane() {
+    // `0x00224fd0` caches the model's `+0xd8` where `0x00224550` caches
+    // `+0x98`: the same walk, the mask moved.
+    let base = walk(&world(), call(), MXCSR, CW).unwrap();
+    let mut m = world();
+    m.set_u32(DEF + 0x98, 0).unwrap();
+    m.set_u32(DEF + 0xd8, 0x7).unwrap();
+    let model = Call { callback: MODEL_ENTRY, ..call() };
+    let w = walk(&m, model, MXCSR, CW).unwrap();
+    let inputs = |w: &Walk| w.emitted.iter().map(|e| e.inputs).collect::<Vec<_>>();
+    assert_eq!(inputs(&w), inputs(&base));
+    assert_eq!(w.writes, base.writes);
+    assert!(w.emitted.iter().all(|e| e.lane == 4), "the particle's +0x1a word");
+    // The particle callback with the same definition reads its own +0x98.
+    assert_ne!(inputs(&walk(&m, call(), MXCSR, CW).unwrap()), inputs(&base));
+}
+
+#[test]
 fn a_cached_input_is_read_not_made_again() {
     let mut m = world();
     m.set_u32(STATE + 0x48, SYSTEM).unwrap();
