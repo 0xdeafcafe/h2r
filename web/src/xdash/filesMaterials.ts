@@ -24,7 +24,9 @@ const FALLOFFS: Record<string, Falloff> = {
   "CellEgg/Parts": MATERIALS.egg,
   "FlatSrfc/PodParts": MATERIALS.podParts,
   // The CD player's (materials_retail.inl:135, 132): GameEgg is CellEgg/Parts'
-  // numbers, Cell_Light FlatSrfc/PodParts'.
+  // numbers. Cell_Light, the CD player's and the Settings home's pod arms
+  // (settings3.xip S_Home_Arm_01..06), has FlatSrfc/PodParts' [data]
+  // (materials_retail.inl:132).
   GameEgg: MATERIALS.egg,
   Cell_Light: MATERIALS.podParts,
 };
@@ -148,8 +150,11 @@ export interface FilesMaterials {
 }
 
 /** The materials, a mask backing finding its mask in `masks` by its part
- * (the Games screen's own unless given: the message overlay has its own). */
-export function createFilesMaterials(masks: Record<string, Mask> = MASKS): FilesMaterials {
+ * (the Games screen's own unless given: the message overlay has its own).
+ * `cull`: a falloff draws one side unless the retail table marks it
+ * MATINFO_CULL_NONE (`twoSided`), as retail does (materials.cpp); without
+ * it every falloff draws both sides, as the Games screen's do. */
+export function createFilesMaterials(masks: Record<string, Mask> = MASKS, opts: { cull?: boolean } = {}): FilesMaterials {
   const made = new Map<string, THREE.ShaderMaterial | null>();
   const pulsing: THREE.ShaderMaterial[] = [];
   const clear = () => { const m = falloff(MATERIALS.eggGlow); m.uniforms.fade!.value = 0; return m; };
@@ -163,7 +168,7 @@ export function createFilesMaterials(masks: Record<string, Mask> = MASKS): Files
   };
   const make = (name: string, geo?: THREE.BufferGeometry, part?: string): THREE.ShaderMaterial | null => {
     const f = FALLOFFS[name];
-    if (f) return falloff({ ...f, twoSided: true });
+    if (f) return falloff({ ...f, twoSided: opts.cull ? !!f.twoSided : true });
     const b = BACKINGS[name];
     if (b?.kind === "round") return shader(BACKING_FRAG, { colour: { value: v4(b.colour) }, extent: { value: extentOf(geo) }, mask: { value: new THREE.Vector2(b.factor, b.max) } });
     if (b?.kind === "mask") {

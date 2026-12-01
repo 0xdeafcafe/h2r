@@ -14,16 +14,17 @@ import { createLevels, fadeWithLevel, type Level } from "./level";
 import { createMainMenu } from "./menu";
 import { createKeyboard, type Keyboard } from "./keyboard";
 import { createMessage, type Message } from "./message";
+import { createSettingsScreen, type SettingsScreen } from "./settings";
 import { createWaitLayer } from "./wait";
 import { createWall } from "./wall";
 
 /** The screens the scene has: the main menu and the menus behind it (the
  * Games screen; the account List, retail's account selection; the code
  * level, retail's passcode verify level, where CREATE ACCOUNT? asks; and the
- * ACCOUNT screen, retail's Live Today level), the
+ * ACCOUNT screen, retail's Live Today level; the Settings screen), the
  * Audio CD player, where a game's install shows, and the launcher, the
  * black a game starts out of. */
-export type XdashScreen = "menu" | "games" | "accounts" | "code" | "account" | "cd" | "launch";
+export type XdashScreen = "menu" | "games" | "accounts" | "code" | "account" | "settings" | "cd" | "launch";
 
 /** The dashboard as a scene and camera, for a renderer of the caller's
  * (the room's TV draws it into its own target). */
@@ -79,6 +80,8 @@ export interface XdashScene {
   cd(): CdPlayerScreen;
   /** The ACCOUNT screen, the Live Today level (made on first use). */
   account(): LiveScreen;
+  /** The Settings screen (made on first use, with no rows until `setItems`). */
+  settings(): SettingsScreen;
   /** Where meshes land on the picture, as a box from 0 to 1 (y down). */
   boxOf(meshes: THREE.Mesh[]): Box;
   /** The overlay layers over the current level (layer.ts): Keyboard,
@@ -265,8 +268,20 @@ export function createXdashScene(words?: readonly string[]): XdashScene {
     }
     return account;
   };
-  const levelOf = (s: XdashScreen) => (s === "games" ? gamesScreen().level : s === "accounts" ? accountsScreen().level : s === "code" ? codeScreen().level : s === "account" ? accountScreen().level : s === "cd" ? cdScreen().level : s === "launch" ? launch : main);
-  const nameOf = (l: Level): XdashScreen => (l === main ? "menu" : l === launch ? "launch" : l === accounts?.level ? "accounts" : l === code?.level ? "code" : l === account?.level ? "account" : l === cd?.level ? "cd" : "games");
+  let settings: SettingsScreen | null = null;
+  const settingsScreen = () => {
+    if (!settings) {
+      settings = createSettingsScreen([]);
+      scene.add(settings.level.group);
+      levels.add(settings.level);
+      // A shown layer owns the input (layer.ts).
+      const act = settings.act.bind(settings);
+      settings.act = (input, at) => (owned() ? { kind: "none" } : act(input, at));
+    }
+    return settings;
+  };
+  const levelOf = (s: XdashScreen) => (s === "games" ? gamesScreen().level : s === "accounts" ? accountsScreen().level : s === "code" ? codeScreen().level : s === "account" ? accountScreen().level : s === "settings" ? settingsScreen().level : s === "cd" ? cdScreen().level : s === "launch" ? launch : main);
+  const nameOf = (l: Level): XdashScreen => (l === main ? "menu" : l === launch ? "launch" : l === accounts?.level ? "accounts" : l === code?.level ? "code" : l === account?.level ? "account" : l === settings?.level ? "settings" : l === cd?.level ? "cd" : "games");
   let now = 0;
   const box = new THREE.Box3(), p = new THREE.Vector3();
   /** Where meshes land on the picture: their bounding boxes' corners, projected. */
@@ -296,6 +311,7 @@ export function createXdashScene(words?: readonly string[]): XdashScene {
       if (level === levels.current || owned()) return;
       if (s === "games") gamesScreen().enter(now);
       if (s === "accounts") accountsScreen().enter(now, row);
+      if (s === "settings") settingsScreen().enter(now);
       if (s === "menu") levels.goBackTo(level, now); else levels.goTo(level, now);
     },
     games: gamesScreen,
@@ -303,6 +319,7 @@ export function createXdashScene(words?: readonly string[]): XdashScene {
     code: codeScreen,
     cd: cdScreen,
     account: accountScreen,
+    settings: settingsScreen,
     boxOf(meshes) {
       scene.updateMatrixWorld();
       camera.updateMatrixWorld();
@@ -350,7 +367,7 @@ export function createXdashScene(words?: readonly string[]): XdashScene {
         const p = account.pods();
         return [{ key: "B" as const, box: boxOf(p.B) }, { key: "A" as const, box: boxOf(p.A) }];
       }
-      const on = levels.current === accounts?.level ? accountsScreen() : levels.current === code?.level ? codeScreen() : levels.current === cd?.level ? cdScreen() : gamesScreen();
+      const on = levels.current === accounts?.level ? accountsScreen() : levels.current === code?.level ? codeScreen() : levels.current === cd?.level ? cdScreen() : levels.current === settings?.level ? settingsScreen() : gamesScreen();
       return on.targets().filter((t) => t.key === "A" || t.key === "B").map((t) => ({ key: t.key as "A" | "B", box: boxOf(t.meshes) }));
     },
     hoverPod(key) {
@@ -360,6 +377,7 @@ export function createXdashScene(words?: readonly string[]): XdashScene {
       if (accounts) accounts.hover(levels.current === accounts.level ? key : null);
       if (code) code.hover(levels.current === code.level ? key : null);
       if (cd) cd.hover(levels.current === cd.level ? key : null);
+      if (settings) settings.hover(levels.current === settings.level ? key : null);
     },
     attract: () => menu.attract(now),
     tall: 1,
@@ -379,6 +397,7 @@ export function createXdashScene(words?: readonly string[]): XdashScene {
       if (code?.level.group.visible) code.advance(seconds);
       if (cd?.level.group.visible) cd.advance(seconds);
       if (account?.level.group.visible) account.advance(seconds);
+      if (settings?.level.group.visible) settings.advance(seconds);
       const fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(levels.current.viewpoint.fov / 2) * api.tall));
       if (camera.fov !== fov) { camera.fov = fov; camera.updateProjectionMatrix(); }
       const t = seconds * 0.25;
@@ -435,6 +454,7 @@ export function createXdash(canvas: HTMLCanvasElement, words?: readonly string[]
     code: () => x.code(),
     cd: () => x.cd(),
     account: () => x.account(),
+    settings: () => x.settings(),
     boxOf: (m) => x.boxOf(m),
     setItems: (w, o, s) => x.setItems(w, o, s),
     blendWords: (k) => x.blendWords(k),

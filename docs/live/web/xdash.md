@@ -22,6 +22,7 @@ was set by eye to match a capture says so where it is set.
 | [accounts.md](xdash/accounts.md) | the account List: SIGN IN's kept accounts and ways in, its selection and pod icon; the field list, sign in with a code | `accounts.ts`, `accountsParts.ts`, `podParts.ts`, `fields.ts`, `fieldsLayout.ts`, `slab.ts` |
 | [code.md](xdash/code.md) | the code level: CREATE ACCOUNT? and the create path | `code.ts`, `confirm.ts`, `confirmLayout.ts`, `createOrb.ts` |
 | [account.md](xdash/account.md) | the ACCOUNT screen: retail's Live Today level with the account's words | `live.ts`, `liveLayout.ts`, `liveParts.ts`, `liveTextures.ts` |
+| [settings.md](xdash/settings.md) | the Settings screen: retail's Settings home with the site's rows | `settings.ts`, `settingsLayout.ts`, `settingsParts.ts` |
 | [cd-player.md](xdash/cd-player.md) | the Audio CD player: the install on the room's TV | `cdPlayerLayout.ts`, `cdPlayerParts.ts` |
 | [overlays.md](xdash/overlays.md) | the layer, the keyboard, the message, the wait cursor | `layer.ts`, `keyboard.ts`, `message.ts`, `wait.ts` |
 
@@ -93,7 +94,7 @@ the room goes (`releaseXdash`).
 - `attract()`: the fly-in;
 - `goTo(screen, row?)` and `onArrive`: the move between the main menu,
   the Games screen, the account List, the code level, the ACCOUNT
-  screen, the Audio CD
+  screen, the Settings screen, the Audio CD
   player and the launcher (`launch`, black: [cd-player.md](xdash/cd-player.md),
   "The launch") (`row` the List row the highlight starts on);
 - `games()`: the Games screen (`setModel`, `picture`, `act`, `point`,
@@ -102,6 +103,8 @@ the room goes (`releaseXdash`).
   `scroll`, `picture`, `targets`, `hover`);
 - `account()`: the ACCOUNT screen, Live Today (`setMenu`, `select`,
   `setGamertag`, `setDate`, `setMessage`, `setStatus`);
+- `settings()`: the Settings screen (`setItems`, `act`, `enter`,
+  `targets`, `selection`);
 - `cd()`: the Audio CD player (`set`, `cover`, `act`, `targets`,
   `hover`);
 - `layers`: the overlays (`get("message")`, `get("wait")`, `show(now)`,
@@ -126,6 +129,8 @@ The dev page `web/xdash.html` (not built) takes:
 - `?attract=1` to fly the menu in;
 - `?art=<url>` to hold a picture in the orb;
 - `?screen=account` to open on the ACCOUNT screen with sample words;
+- `?screen=settings` to open on the Settings screen, and `&rows=4..6`
+  for how many of the sample rows show;
 - `?overlay=wait` to show the wait cursor's layer, and W to show or hide
   it;
 - `?overlay=keyboard` to show the keyboard over its hidden input: by
@@ -192,8 +197,9 @@ key, click or touch. The room's TV has its own (`crtAudio.ts`).
 - The layer's wash lerps in a straight line: Theseus names the lerper but
   not its curve, and the transform lerps are straight.
 - The Games screen's game picker (the retail device picker, for more than
-  one game), its per-list screens, create account, Settings and the Theseus-only
-  cell orb are not built. Game variants, map variants and theater films
+  one game), its per-list screens, create account and the Theseus-only
+  cell orb are not built. The Settings screen is in the scene, without
+  its icons; the site's `/dash/settings` still draws the 2D list. Game variants, map variants and theater films
   have no source yet.
 
 ## Evidence
@@ -206,3 +212,5 @@ key, click or touch. The room's TV has its own (`crtAudio.ts`).
 - The Games screen's layout comes from the retail `x_memory3.xap` and the
   `Memory_Files2` scene, and its grid from Theseus's `SavedGameGrid.md` and
   `savegame_grid.cpp`.
+- The Settings screen's layout and list script come from the retail
+  `x_settings3.xap` and Theseus's `settings3.xip`.

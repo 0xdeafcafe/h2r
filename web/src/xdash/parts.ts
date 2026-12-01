@@ -17,6 +17,7 @@ import { KEYBOARD_PARTS } from "./keyboardParts";
 import { MESSAGE_PARTS } from "./messageParts";
 import { LIVE_PARTS } from "./liveParts";
 import { POD_PARTS } from "./podParts";
+import { SETTINGS_PARTS } from "./settingsParts";
 
 type V2 = readonly [number, number];
 type V3 = readonly [number, number, number];
@@ -589,7 +590,7 @@ export function partGeometry(key: string): THREE.BufferGeometry | null {
     made.set(key, g);
     return g;
   }
-  const p = PARTS[key] ?? FILES_PARTS[key] ?? MESSAGE_PARTS[key] ?? KEYBOARD_PARTS[key] ?? ACCOUNTS_PARTS[key] ?? POD_PARTS[key] ?? CD_PLAYER_PARTS[key] ?? LIVE_PARTS[key];
+  const p = PARTS[key] ?? FILES_PARTS[key] ?? MESSAGE_PARTS[key] ?? KEYBOARD_PARTS[key] ?? ACCOUNTS_PARTS[key] ?? POD_PARTS[key] ?? CD_PLAYER_PARTS[key] ?? LIVE_PARTS[key] ?? SETTINGS_PARTS[key];
   if (!p) return null;
   const g = build(p);
   made.set(key, g);
