@@ -1229,7 +1229,7 @@ fn the_sound_queries_and_stops_name_their_entry_and_answer() {
         [
             (0x18a1c0, SoundThen::Eax),
             (0x18a2f0, SoundThen::Time),
-            (0x18a240, SoundThen::Void),
+            (0x18a240, SoundThen::Eax),
             (0x18a380, SoundThen::Void),
             (0x189b20, SoundThen::Void),
             (0x18a3e0, SoundThen::Void),

@@ -18,7 +18,7 @@
 //! | `0x2a9ed0` | `sound_impulse_start_loop` | `0x189cd0(p0, p1, p2, C, C, p3, 0)` |
 //! | `0x2a9f30` | `sound_impulse_length` | `0x18a1c0`: `eax` p0; answers its `eax` |
 //! | `0x2a9f70` | `sound_impulse_time` | `0x18a2f0`: `edi` p0, stack p1; answers `round(eax * [[0x510c54] + 4] * [0x45dcfc])` |
-//! | `0x2a9fe0` | `sound_impulse_stop` | `0x18a240`: `eax` p0 |
+//! | `0x2a9fe0` | `sound_impulse_language_time` | `0x18a240`: `eax` p0; answers its `eax` (builtin 602, `(sound) -> long`) |
 //! | `0x2aa020` | `sound_impulse_mark_as_outro` | `0x18a380`: `edx` p0 |
 //! | `0x2aa060` | `sound_looping_start` | `0x189b20`: `edi` p0, stack p1, p2 |
 //! | `0x2aa0b0` | `sound_looping_stop` | `0x18a3e0`: `eax` p0 |
@@ -166,7 +166,7 @@ pub const SPECS: &[Spec] = &[
     Spec::new(0x002a_9ed0, "sound_impulse_start_loop", impulse_start_loop as Body),
     Spec::new(0x002a_9f30, "sound_impulse_length", impulse_length as Body),
     Spec::new(0x002a_9f70, "sound_impulse_time", impulse_time as Body),
-    Spec::new(0x002a_9fe0, "sound_impulse_stop", impulse_stop as Body),
+    Spec::new(0x002a_9fe0, "sound_impulse_language_time", impulse_language_time as Body),
     Spec::new(0x002a_a020, "sound_impulse_mark_as_outro", impulse_outro as Body),
     Spec::new(0x002a_a060, "sound_looping_start", looping_start as Body),
     Spec::new(0x002a_a0b0, "sound_looping_stop", looping_stop as Body),
@@ -253,9 +253,13 @@ fn eax_call(h: &mut dyn Host, entry: u32, a: &[Cell]) -> HostResult<Cell> {
     run(h, c)
 }
 
-/// `0x2a9fe0`.
-fn impulse_stop(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
-    eax_call(h, 0x0018_a240, a)
+/// `0x2a9fe0`: the ticks the playing line has left (`0x18a240`), answered
+/// as the evaluator's `eax` (`(sound) -> long`). A void answer ended every
+/// `(sleep (sound_impulse_language_time ..))` at once.
+fn impulse_language_time(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
+    let mut c = SoundCall::new(0x0018_a240, SoundThen::Eax);
+    c.eax = a[0].0;
+    run(h, c)
 }
 
 /// `0x2aa020`.
