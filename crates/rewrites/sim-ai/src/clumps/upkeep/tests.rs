@@ -314,6 +314,15 @@ fn taking_in_a_clump_merges_its_numbers() {
     assert_eq!(w.probe.mem.get(&0x4d_e2f8).copied(), Some(0));
 }
 
+/// `2683f0` indexes `[0x44ae58]` by `mode + level * 4` with no bound: an index past its 16 words is the image word there.
+#[test]
+fn a_rate_index_past_the_table_reads_the_image_word() {
+    let mut w = World::new();
+    w.probe.mem.insert(0x0044_ae58 + 2 * 20, 3);
+    assert_eq!(with_cx!(w, cx, (rate_word(&mut cx, 3), rate_word(&mut cx, 20))), (3, 3));
+    assert_eq!(with_cx!(w, cx, rate_word(&mut cx, 21)), 0);
+}
+
 #[test]
 fn no_perception_block_is_a_rate_of_zero() {
     let mut w = World::new();

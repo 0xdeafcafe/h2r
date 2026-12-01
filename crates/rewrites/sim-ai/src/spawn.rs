@@ -42,7 +42,8 @@ const ENGINE: u32 = 0x004e_6948;
 /// `[0x4f55e8]`, the skull array's byte 12 (`AiCx::skull`).
 const SKULL_12: u32 = 0xc;
 /// `0x44aee8`: a team a character kind falls to when nothing else names one, by the actor's kind word (`+4`).
-/// The table's twenty-one words; a kind past them reads what follows in the image and is a named gap.
+/// The table's twenty-one words; a kind past them (or below zero) reads the image's words at `TEAM_BY_KIND_ADDR + 2 * kind`.
+const TEAM_BY_KIND_ADDR: u32 = 0x0044_aee8;
 const TEAM_BY_KIND: [i16; 21] = [3, 7, 3, 3, 3, 3, 1, 2, 2, 4, 4, 4, 5, 5, -1, 3, 7, 7, 7, 4, 0];
 /// Bytes of a scenario squad element (`[scenario+0x164]`).
 const SCENARIO_SQUAD_STRIDE: u32 = 0x74;
@@ -180,7 +181,7 @@ async fn place(cx: &mut AiCx<'_>, actor: Handle, squad: u32, unit: Option<u32>, 
                 let kind = cx.actor(actor).o4();
                 match usize::try_from(kind).ok().and_then(|k| TEAM_BY_KIND.get(k)) {
                     Some(&t) => t as u16,
-                    None => crate::gap!(0, "the kind-to-team table past its 21 words (0x44aee8)", 0x44aee8u32),
+                    None => cx.mem_i16(TEAM_BY_KIND_ADDR.wrapping_add((i32::from(kind) * 2) as u32)) as u16,
                 }
             }
         }

@@ -102,14 +102,23 @@ fn mark_swarm_members(cx: &mut AiCx<'_>, swarm: u32, stamp: u32) {
     }
 }
 
+/// The words at `0x44ae58`: 0 is no rate, 1 to 3 the three block floats, 4 one.
+const RATES: [i16; 16] = [0, 0, 1, 3, 0, 1, 2, 3, 0, 2, 3, 4, 0, 3, 4, 4];
+
+/// `2683f0`'s word `index` of the table at `0x44ae58`; past the table's 16 words, the word retail reads there.
+fn rate_word(cx: &mut AiCx, index: i32) -> i16 {
+    match usize::try_from(index).ok().and_then(|i| RATES.get(i)) {
+        Some(&r) => r,
+        None => cx.mem_i16(0x0044_ae58u32.wrapping_add((index * 2) as u32)),
+    }
+}
+
 /// `2683f0` (`eax` a prop reference, `ebx` an actor, stack 0 a word): how fast the actor lets the reference's
 /// observation pass (`xmm0`). Zero for an actor with no perception block and for a reference of a kind outside
 /// 1 to 8; one for kinds 2 to 4 and 8, for kind 1 whose observation has a time, and where the actor's level
 /// table says so; for the rest the tick's seconds over the actor's block float `+0x24`, `+0x28` or `+0x2c` that
 /// is above zero. The level is `263d30`'s (0 to 2) and the table `0x44ae58` is read by `mode + level * 4`.
 pub async fn f2683f0(cx: &mut AiCx<'_>, reference: u32, actor: Handle, mode: i16) -> f32 {
-    /// The words at `0x44ae58`: 0 is no rate, 1 to 3 the three block floats, 4 one.
-    const RATES: [i16; 16] = [0, 0, 1, 3, 0, 1, 2, 3, 0, 2, 3, 4, 0, 3, 4, 4];
     let block = x::ai::f1e51a0_block(cx, actor).await;
     if block == 0 {
         return 0.0;
@@ -127,10 +136,7 @@ pub async fn f2683f0(cx: &mut AiCx<'_>, reference: u32, actor: Handle, mode: i16
     }
     let level = x::ai::f263d30(cx, actor).await;
     let index = i32::from(mode) + i32::from(level) * 4;
-    let rate = match usize::try_from(index).ok().and_then(|i| RATES.get(i)) {
-        Some(&r) => r,
-        None => logging::gap!(0, "sim-ai gap: the perception rate table at 0x44ae58 beyond its 16 words: index {index} (0x2683f0)"),
-    };
+    let rate = rate_word(cx, index);
     let at = match rate {
         0 => return 0.0,
         1 => 0x24,

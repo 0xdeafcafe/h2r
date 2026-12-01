@@ -92,6 +92,13 @@ impl AiCx<'_> {
         u32::from_le_bytes(b)
     }
 
+    /// The signed 16-bit word at the guest pointer `addr`: what retail reads of a table past the port's copy of it.
+    pub fn mem_i16(&mut self, addr: u32) -> i16 {
+        let mut b = [0u8; 2];
+        self.host.read_mem(addr, &mut b);
+        i16::from_le_bytes(b)
+    }
+
     /// Stores the word `v` at the guest pointer `addr`.
     pub fn set_mem_u32(&mut self, addr: u32, v: u32) {
         self.host.write_mem(addr, &v.to_le_bytes());

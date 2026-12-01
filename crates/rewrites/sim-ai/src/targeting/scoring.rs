@@ -452,9 +452,7 @@ fn row<const N: usize>(cx: &mut AiCx, table: &[i16; N], base: u32, index: i16) -
     if let Some(&v) = usize::try_from(index).ok().and_then(|i| table.get(i)) {
         return v;
     }
-    let mut word = [0u8; 2];
-    cx.mem_read(base.wrapping_add((i32::from(index) * 2) as u32), &mut word);
-    i16::from_le_bytes(word)
+    cx.mem_i16(base.wrapping_add((i32::from(index) * 2) as u32))
 }
 
 /// `2662f0` (stack 0 an actor): the level (`+0x86`) the actor is held at, once an update. A command script that holds

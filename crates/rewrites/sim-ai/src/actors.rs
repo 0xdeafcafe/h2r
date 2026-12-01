@@ -1271,10 +1271,10 @@ pub async fn f1e2570(cx: &mut AiCx<'_>, actor: Handle, kind: i16, carrier: u32, 
                 (r.track(), r.o18())
             };
             if track == NONE {
-                let row = match PERCEPTION_KIND_WORD.get(perception as usize) {
+                let row = match usize::try_from(perception).ok().and_then(|k| PERCEPTION_KIND_WORD.get(k)) {
                     Some(w) => *w,
-                    // An unknown kind is not the prop-with-a-track kind (row 2): skip its follow-up.
-                    None => gap!(0, "the perception kind table beyond its nine rows (0x470f08)", 0x470f18u32),
+                    // A kind past the nine rows: the word retail reads there.
+                    None => cx.mem_i16(0x0047_0f18u32.wrapping_add((i32::from(perception) * 16) as u32)),
                 };
                 if row == 2 {
                     x::ai::f25c3a0(cx, actor, reference, 3).await;
