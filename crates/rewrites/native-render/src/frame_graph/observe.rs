@@ -31,6 +31,9 @@ pub struct DrawNote {
     /// The view's constant block the stage was given (`c[0]`..), one
     /// allocation per stage.
     pub constants: Option<Arc<[[f32; 4]]>>,
+    /// The targets the stage samples in place (`Stage::samples`), in its
+    /// order: what the draw's engine-texture stages are bound to.
+    pub samples: Arc<[TargetRef]>,
 }
 
 /// The pixels of a pass's colour, tightly packed RGBA8 rows.

@@ -256,6 +256,15 @@ graph's own pass observer.
   it (`entry`), primitive, vertex and index counts, whether it blends or
   writes depth, `vs` (the packet's shader id) and `depth_func`. A stage
   that encodes its own commands reports only a count.
+- **Sampled targets.** `samples` on a listed draw names the frame-graph
+  targets its stage samples in place (`Stage::samples`), in the stage's
+  order: `["Game(1)", "Game(22)"]`. These are what the draw's
+  engine-texture stages are bound to (`screen_look::engine_texture`:
+  engine texture 3 is `Game(1)`, 17 `Game(19)`, 18 `Game(18)`, 19
+  `Game(21)`, 20 `Game(22)`). A layer stage lists the structure's
+  targets first and the objects' accumulation target `Game(1)` after
+  them; an object draw binds `Game(1)` at its place there. Absent when
+  the stage samples no target.
 - **Constants.** `constants` (with `draws`; at most 32 registers,
   `c[0]`..`c[17]`, the view's constant block `native_render::program`
   gives a stage) records those registers on each listed draw:

@@ -2786,8 +2786,16 @@ pub(crate) fn frame_accumulation(draws: &[(u32, PlannedDraw)]) -> Option<(u32, u
 pub(crate) fn texaccum_level(
     t: &gfx::external::ExternalAttachments, size: Option<(u32, u32)>,
 ) -> Result<Option<Texaccum<'_>>, &'static str> {
+    texaccum_level_at(t, size, 0)
+}
+
+/// [`texaccum_level`] where the pass's `Stage::samples` give the target at
+/// `index` (a pass that samples other targets first, as a layer stage does).
+pub(crate) fn texaccum_level_at(
+    t: &gfx::external::ExternalAttachments, size: Option<(u32, u32)>, index: usize,
+) -> Result<Option<Texaccum<'_>>, &'static str> {
     let Some(guest_size) = size else { return Ok(None) };
-    let level = t.sampled.first().and_then(Option::as_ref).ok_or("object texture accumulation unavailable")?;
+    let level = t.sampled.get(index).and_then(Option::as_ref).ok_or("object texture accumulation unavailable")?;
     if level.view.texture() == t.color.texture() || level.view.texture() == t.depth.texture() {
         return Err("object texture accumulation is an attachment");
     }

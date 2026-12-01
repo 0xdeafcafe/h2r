@@ -392,6 +392,12 @@ pub struct DrawRecord {
     /// register number, as the draw's stage was given them.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub constants: BTreeMap<i32, [f32; 4]>,
+    /// The frame-graph targets the draw's stage samples in place, in the
+    /// stage's order (`Game(1)`, `Game(22)`, ...): what its engine-texture
+    /// stages are bound to (engine texture 3 is `Game(1)`, 17 `Game(19)`,
+    /// 18 `Game(18)`). Absent for a stage that samples no target.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub samples: Vec<String>,
 }
 
 fn is_zero(v: &u32) -> bool {
@@ -1560,6 +1566,15 @@ mod tests {
         assert!(v.get("depth_func").is_none());
         assert!(v.get("constants").is_none());
         assert!(v.get("vs").is_none());
+        assert!(v.get("samples").is_none());
+        assert_eq!(serde_json::from_value::<DrawRecord>(v).unwrap(), d);
+    }
+
+    #[test]
+    fn a_draw_names_the_targets_its_stage_samples() {
+        let d = DrawRecord { samples: vec!["Game(1)".into(), "Game(22)".into()], ..DrawRecord::default() };
+        let v = serde_json::to_value(&d).unwrap();
+        assert_eq!(v["samples"], serde_json::json!(["Game(1)", "Game(22)"]));
         assert_eq!(serde_json::from_value::<DrawRecord>(v).unwrap(), d);
     }
 

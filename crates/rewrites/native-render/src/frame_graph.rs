@@ -302,7 +302,7 @@ struct Watch {
     run: Option<(usize, TargetRef, TargetRef)>,
     passes: usize,
     /// The stage in progress.
-    stage: Option<(&'static str, Option<std::sync::Arc<[[f32; 4]]>>)>,
+    stage: Option<(&'static str, Option<std::sync::Arc<[[f32; 4]]>>, std::sync::Arc<[TargetRef]>)>,
 }
 
 impl<'a, 'g> Walk<'a, 'g> {
@@ -589,7 +589,7 @@ impl<'a, 'g> Walk<'a, 'g> {
         if self.watch.recording {
             self.enter(colour, depth);
             let constants: std::sync::Arc<[[f32; 4]]> = inputs.constants.as_slice().into();
-            self.watch.stage = Some((stage.name(), Some(constants)));
+            self.watch.stage = Some((stage.name(), Some(constants), stage.samples().into()));
             if let Some(o) = self.watching() {
                 o.slot(slot.view, slot.slot.name());
                 o.stage(stage.name());
@@ -641,12 +641,13 @@ impl<'a, 'g> Walk<'a, 'g> {
 
     /// Tells the observer of one draw of the stage in progress.
     fn note_draw(&mut self, colour: &Target, summary: gfx::DrawSummary) {
-        let Some((stage, constants)) = self.watch.stage.clone() else { return };
+        let Some((stage, constants, samples)) = self.watch.stage.clone() else { return };
         let note = DrawNote {
             stage,
             target: format!("{}x{} {:?}", colour.size.0, colour.size.1, colour.format),
             summary,
             constants,
+            samples,
         };
         if let Some(o) = self.watching() {
             o.draw(&note);

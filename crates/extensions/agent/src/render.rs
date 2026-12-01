@@ -79,6 +79,9 @@ pub struct DrawInfo {
     /// The view's constant block the draw's stage was given, register
     /// order (`c[0]`..): the probe copies out the ones asked for.
     pub constants: Option<Arc<[[f32; 4]]>>,
+    /// The frame-graph targets the draw's stage samples in place, as
+    /// [`DrawRecord::samples`].
+    pub samples: Vec<String>,
 }
 
 /// The recorder. One per process ([`PROBE`]); tests make their own.
@@ -279,6 +282,7 @@ impl Recording {
                     vs: d.vs,
                     depth_func: d.depth_func,
                     constants,
+                    samples: d.samples,
                 });
             } else {
                 self.rec.truncated = true;

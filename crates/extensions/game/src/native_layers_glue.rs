@@ -336,12 +336,7 @@ impl Stage for LayerViewPass {
     /// layer 1, which draws into it and samples a copy
     /// ([`LayerViewPass::accumulates`]); each once.
     fn samples(&self) -> Vec<frame_types::TargetRef> {
-        let mut targets = self.targets.clone();
-        let accum = frame_types::TargetRef::Game(1);
-        if self.texaccum.is_some() && !self.accumulates() && !targets.contains(&accum) {
-            targets.push(accum);
-        }
-        targets
+        layer_samples(&self.targets, self.texaccum.is_some(), self.accumulates())
     }
 
     /// The layer's draws appended to the pass open on these attachments,
@@ -455,7 +450,36 @@ fn load_pass<'a>(
     })
 }
 
+/// The targets a layer stage samples (`Stage::samples`): the structure's
+/// engine-texture targets in order, then the accumulation target (`Game(1)`)
+/// an object draw samples in place, unless the structure's already names it
+/// or the layer draws into it ([`LayerViewPass::accumulates`]).
+fn layer_samples(targets: &[frame_types::TargetRef], texaccum: bool, accumulates: bool) -> Vec<frame_types::TargetRef> {
+    let mut samples = targets.to_vec();
+    let accum = frame_types::TargetRef::Game(1);
+    if texaccum && !accumulates && !samples.contains(&accum) {
+        samples.push(accum);
+    }
+    samples
+}
+
+/// Where an object draw's engine texture 3 sits in [`layer_samples`]: the
+/// index of `Game(1)`. The structure's targets come first, so it is not
+/// always 0.
+fn texaccum_index(targets: &[frame_types::TargetRef], texaccum: bool, accumulates: bool) -> usize {
+    layer_samples(targets, texaccum, accumulates).iter().position(|r| *r == frame_types::TargetRef::Game(1)).unwrap_or(0)
+}
+
 impl LayerViewPass {
+    /// The accumulation level an object draw of this stage binds as engine
+    /// texture 3, at its place in `Stage::samples`.
+    fn accumulation<'t>(
+        &self, t: &'t ExternalAttachments,
+    ) -> Result<Option<native_render::object_program_gpu::Texaccum<'t>>, &'static str> {
+        let at = texaccum_index(&self.targets, self.texaccum.is_some(), self.accumulates());
+        crate::native_objects_glue::texaccum_level_at(t, self.texaccum, at)
+    }
+
     /// The frame graph's view of each engine texture the structure's
     /// passes sample (`LayerViewPass::engines`, in `Stage::samples`'
     /// order), by engine texture id.
@@ -488,7 +512,7 @@ impl LayerViewPass {
     /// The packets of `runs`, in order: the structure's from the world's
     /// layer set, the objects' with the accumulation target's level.
     fn draws(&self, t: &ExternalAttachments, view: &ViewInputs) -> Result<ExternalDraws, &'static str> {
-        let texaccum = crate::native_objects_glue::texaccum_level(t, self.texaccum)?;
+        let texaccum = self.accumulation(t)?;
         let mut out = ExternalDraws { ranges: 0, packets: Vec::new(), discards: false, writes: Vec::new() };
         // The structure runs carry the cull from one to the next
         // (`fog_gpu::RunningCull`).
@@ -623,7 +647,7 @@ impl LayerViewPass {
                 let guest_size = self.texaccum.ok_or("texture accumulation target unavailable")?;
                 Some(Texaccum { view: &c.view, guest_size })
             }
-            _ => crate::native_objects_glue::texaccum_level(t, self.texaccum)?,
+            _ => self.accumulation(t)?,
         };
         let view_copy = copy.as_ref().filter(|_| self.object_draws().any(|d| d.view))
             .map(|c| Texaccum { view: &c.view, guest_size: view.guest_size });
@@ -734,7 +758,7 @@ impl LayerViewPass {
 
 #[cfg(test)]
 mod accumulation_tests {
-    use super::{HashMap, LayerRun, LayerSamples, LayerViewPass, Pass, Segment, TargetRef, layer_segments};
+    use super::{HashMap, LayerRun, LayerSamples, LayerViewPass, Pass, Segment, TargetRef, layer_segments, texaccum_index};
     use native_render::stage::Stage;
 
     /// Each draw sampling the accumulation target starts a segment with a
@@ -777,6 +801,22 @@ mod accumulation_tests {
         assert_eq!(pass(15, true, vec![TargetRef::Game(1)]).samples(), [TargetRef::Game(1)]);
         // Without an accumulating draw, only the engine targets.
         assert_eq!(pass(15, false, vec![refraction]).samples(), [refraction]);
+    }
+
+    /// The objects' engine texture 3 is `Game(1)` at its place in the
+    /// stage's samples, not the first sample: a layer 15 pass that also
+    /// samples the refraction target bound that target as the accumulation
+    /// level, so the objects multiplied by the wrong texture.
+    #[test]
+    fn an_object_draws_engine_texture_3_is_game_1_not_the_first_sample() {
+        let refraction = TargetRef::Game(0x16);
+        for targets in [vec![], vec![refraction], vec![refraction, TargetRef::Game(0x13)], vec![TargetRef::Game(0x13), TargetRef::Game(1)]] {
+            let p = pass(15, true, targets);
+            let samples = p.samples();
+            let at = texaccum_index(&p.targets, true, p.accumulates());
+            assert_eq!(samples[at], TargetRef::Game(1), "{:?}", p.targets);
+        }
+        assert_eq!(texaccum_index(&[refraction], true, false), 1);
     }
 }
 

@@ -180,6 +180,7 @@ fn info(note: &DrawNote, colour: TargetRef, depth: TargetRef) -> DrawInfo {
         vs: s.shader.clone(),
         depth_func: s.depth_func.clone(),
         constants: note.constants.clone(),
+        samples: note.samples.iter().map(|r| format!("{r:?}")).collect(),
     }
 }
 
@@ -381,8 +382,10 @@ mod tests {
                 depth_func: Some("LessEqual".into()),
             },
             constants: None,
+            samples: [TargetRef::Game(1), TargetRef::Game(0x16)].into(),
         };
         let d = info(&note, TargetRef::SceneColour, TargetRef::SceneDepth);
+        assert_eq!(d.samples, ["Game(1)", "Game(22)"], "engine texture 3 is Game(1), the refraction target Game(0x16)");
         assert_eq!((d.color.as_str(), d.depth.as_deref()), ("SceneColour", Some("SceneDepth")));
         assert_eq!((d.entry.as_str(), d.primitive.as_str(), d.vs.as_str()), ("world", "TriangleList", "ShaderId(3)"));
         assert_eq!((d.vertices, d.indices, d.blend, d.depth_write), (36, 36, true, false));
