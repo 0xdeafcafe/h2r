@@ -17,6 +17,9 @@ pub(super) enum StageReady {
     Ocean(Arc<Result<crate::native_ocean_glue::OceanData, String>>),
     Layers(Arc<LayersView>, StagePalettes, Vec<(u8, FogSet)>),
     Decorators(Arc<DecoratorLooks>),
+    /// The worker's load failed: its reason, sent before its sender drops,
+    /// so the publish that finds no world names it ([`MapState::publish`]).
+    Failed(String),
 }
 
 #[derive(Default)]
@@ -77,9 +80,19 @@ impl MapState {
                     }
                     self.ready = Some(world);
                 }
-                Err(mpsc::TryRecvError::Disconnected) => {
+                Ok(StageReady::Failed(why)) => {
                     let key = self.key.as_ref().expect("a pending load has a key");
-                    panic!("one_frame: {} BSP {} load ended before publishing the world", key.map, key.index);
+                    panic!("one_frame: {} BSP {} load failed before publishing the world: {why}", key.map, key.index);
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    // A failed load sends its reason first (`Failed`); a
+                    // worker that ends with neither panicked (its own
+                    // panic is the one before this) or was dropped unrun.
+                    let key = self.key.as_ref().expect("a pending load has a key");
+                    panic!(
+                        "one_frame: {} BSP {} load ended before publishing the world, with no error: its worker panicked or never ran",
+                        key.map, key.index
+                    );
                 }
                 Ok(_) => panic!("one_frame: BSP worker published another stage before its world"),
                 Err(mpsc::TryRecvError::Empty) => return,
@@ -119,6 +132,12 @@ impl MapState {
                     let _ = ready.decorators.set(view);
                 }
                 Ok(StageReady::World(_)) => unreachable!("a BSP worker emits its world once"),
+                Ok(StageReady::Failed(why)) => {
+                    // After its world: the stages it never sent stay unset
+                    // ([`Ready::stage`]), the disconnect that follows ends it.
+                    let key = self.key.as_ref().expect("a pending load has a key");
+                    logging::warn!(target: "native_world", "{} BSP {}: load failed after its world ({why})", key.map, key.index);
+                }
                 Err(mpsc::TryRecvError::Empty) => return,
                 Err(mpsc::TryRecvError::Disconnected) => {
                     // Every stage the worker had for this BSP is in: one
@@ -217,6 +236,47 @@ mod tests {
         assert!(ended.is_err(), "the worker ended without the layers");
         cell.set(7).unwrap();
         assert_eq!(world.stage(&cell, "layers"), Some(&7));
+    }
+
+    fn stops_with(state: &mut MapState) -> String {
+        let stopped = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| state.publish()))
+            .expect_err("the publish stops");
+        stopped.downcast_ref::<String>().cloned().expect("a formatted panic")
+    }
+
+    /// A background load that fails sends its reason before its sender
+    /// drops, and the publish that finds no world stops with it; one that
+    /// ends with neither world nor reason says its worker panicked or never
+    /// ran. In the browser the job is the page queue's, where a failure's
+    /// warning reaches no log.
+    #[test]
+    fn a_failed_load_names_its_reason_where_its_world_was_due() {
+        let (send, receive) = mpsc::channel();
+        let mut state = MapState::loading(key(), receive);
+        let worker = key();
+        background::spawn("native-world load (test)", move || {
+            super::super::report_load(&worker, &send, Err("the map's file is not found".into()));
+        })
+        .expect("the job starts")
+        .join()
+        .expect("the job returns");
+        let why = stops_with(&mut state);
+        assert!(
+            why.contains("synthetic BSP 0 load failed before publishing the world: the map's file is not found"),
+            "{why}"
+        );
+
+        let (send, receive) = mpsc::channel();
+        let mut state = MapState::loading(key(), receive);
+        let worker = key();
+        background::spawn("native-world load (test)", move || {
+            super::super::report_load(&worker, &send, Ok(()));
+        })
+        .expect("the job starts")
+        .join()
+        .expect("the job returns");
+        let why = stops_with(&mut state);
+        assert!(why.contains("with no error: its worker panicked or never ran"), "{why}");
     }
 
     #[test]

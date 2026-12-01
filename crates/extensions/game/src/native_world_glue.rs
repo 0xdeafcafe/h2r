@@ -351,11 +351,8 @@ impl Host for Glue {
         crate::native_objects_glue::install_function_tables(mem);
         let relight_requested = self.relight_requested;
         let launched = background::spawn("native-world load", move || {
-            if let Err(e) = load_ready(&key, device, palettes, relight_requested, &finished)
-                && key.current()
-            {
-                logging::warn!(target: "native_world", "{} BSP {} at {:#010x}: not loaded ({e})", key.map, key.index, key.bsp);
-            }
+            let loaded = load_ready(&key, device, palettes, relight_requested, &finished);
+            report_load(&key, &finished, loaded);
         });
         if let Err(error) = launched {
             panic!("one_frame: native-world: could not start the map loader ({error})");
@@ -1248,6 +1245,20 @@ pub fn active_bsp_index(mem: &dyn GuestMemory) -> Option<u16> {
 fn active_scenario_bsp(addresses: &[Option<u32>], index: u16, bsp: u32) -> Option<usize> {
     let i = usize::from(index);
     (addresses.get(i).copied().flatten() == Some(bsp)).then_some(i)
+}
+
+/// A world load's end. A failed load of the current BSP is logged and its
+/// reason sent down the stage channel before the worker's sender drops, so
+/// the frame's publish stops with it (`MapState::publish`) rather than with
+/// a bare disconnect: the browser has no log subscriber to show the
+/// warning (docs/runtime/web-runtime/web-runtime.md).
+fn report_load(key: &BspKey, finished: &mpsc::Sender<StageReady>, loaded: Result<(), load::Error>) {
+    if let Err(e) = loaded
+        && key.current()
+    {
+        logging::warn!(target: "native_world", "{} BSP {} at {:#010x}: not loaded ({e})", key.map, key.index, key.bsp);
+        let _ = finished.send(StageReady::Failed(e.to_string()));
+    }
 }
 
 fn load_ready(

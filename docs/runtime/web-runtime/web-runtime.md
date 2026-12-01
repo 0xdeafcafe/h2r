@@ -212,6 +212,16 @@ first entry sets the hook, `h2rt_gpu` with WebGPU and `h2rt_init` in every
 worker, so a run with no device logs it too. The worker then logs the
 trap's wasm frames as `where:` (`frames` in `gameWorker.ts`).
 
+The runtime installs no `tracing` subscriber (`logging::init` is boot's
+and the CLI's), so a `logging::warn!` in the browser reaches no log. The
+world load (`native-world load`) therefore sends its error down its stage
+channel (`StageReady::Failed`, `report_load` in
+`crates/extensions/game/src/native_world_glue.rs`), and the frame's
+publish panics with it (`MapState::publish` in `native_world_setup.rs`):
+`one_frame: <map> BSP <n> load failed before publishing the world: <why>`.
+A load that ends with neither its world nor a reason panicked (its own
+`panic:` comes first) or never ran.
+
 ## Building it
 
 `scripts/game-web.sh` builds both modules, release, for
