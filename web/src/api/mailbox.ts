@@ -3,7 +3,7 @@
 // mapping of what the server sends, and the event payloads the account
 // writes. Signing and sending are in state/sign.ts; the fold of stream events
 // is state/mailbox-model.ts and the reactive store state/mailbox.ts.
-// Sending a game invite is not here.
+// A game invite is sent as the host of the open session (mailboxWrites.invite).
 
 import type { ServerTarget } from "./server";
 import { ApiError } from "./http";
@@ -101,6 +101,10 @@ export const mailboxWrites = {
   /** A friend's text to `to` (live-server/src/mailbox.rs:34-50: from is the signer,
    *  the two are friends, the box isn't full). */
   text: (me: Xuid, to: Xuid, text: string): EventWrite => ({ stream: mailboxStream(to), type: MAILBOX_EVENT.textSent, data: { from: me, text } }),
+  /** A game invitation to `to`, into the open session `sessionId` the signer
+   *  hosts (live-server/src/mailbox.rs:60-110: from is the signer, the
+   *  session is open, the signer hosts it and is signed in; not blocked). */
+  invite: (me: Xuid, to: Xuid, sessionId: string): EventWrite => ({ stream: mailboxStream(to), type: MAILBOX_EVENT.inviteSent, data: { from: me, session_id: sessionId } }),
   /** The owner deleting the message sent at `messageId` (live-server/src/mailbox.rs:51-59). */
   deleteText: (me: Xuid, messageId: number): EventWrite => ({ stream: mailboxStream(me), type: MAILBOX_EVENT.textDeleted, data: { by: me, message_id: messageId } }),
   /** The owner answering the pending invitation `inviteId` to `sessionId`
@@ -113,8 +117,8 @@ export const mailboxWrites = {
 /** A failed mailbox write in words: the common refusals plain, else the server's message. */
 export function mailboxErrorText(status: number, fallback: string): string {
   switch (status) {
-    case 403: return "you can only message friends";
-    case 409: return "that mailbox is full, or the invitation is no longer pending";
+    case 403: return "you can only message friends, and invite to a game you host";
+    case 409: return "that mailbox is full, or the invitation is already pending or gone";
     default: return fallback;
   }
 }

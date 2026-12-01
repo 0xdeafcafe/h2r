@@ -11,9 +11,9 @@
 // hide on a single friend's or message's state.
 
 import * as THREE from "three";
-import { ListSelection } from "./accounts";
+import { ListSelection, STATE_FADE } from "./accounts";
 import { falloff, type Falloff, MATERIALS } from "./falloff";
-import { bodyText } from "./kit";
+import { bodyText, measureData } from "./kit";
 import { type Group, isShape } from "./layout";
 import { fadeWithLevel, type Level } from "./level";
 import { LIVE_SCENE } from "./liveLayout";
@@ -22,7 +22,7 @@ import { modulate } from "./materials";
 import { transformMatrix } from "./menu";
 import { partGeometry } from "./parts";
 import type { Viewpoint } from "./scene";
-import { type Justify, textMesh, TYPE_COLOURS } from "./text";
+import { BODY_CAP, type Justify, layoutBody, LINE_DROP, textMesh, TYPE_COLOURS } from "./text";
 import { createWall, type Shell, WALL } from "./wall";
 
 /** The retail Live Today level: its viewpoint and its shell. */
@@ -57,6 +57,37 @@ export function pocketScale(word: string): number {
  * decision F2). */
 export type LiveMark = "invite" | "online" | "request";
 export const MARK_ICON: Record<LiveMark, string> = { invite: "Icon_01", online: "Icon_02", request: "Icon_03" };
+
+/** A state change on the level (ACCOUNT, FRIENDS, a friend, MESSAGES, a
+ * message): the old words fade out as the new fade in over 0.25 s, with no
+ * flight [by-eye]: the List's own state change (accounts.ts STATE_FADE, as
+ * SIGNED IN), since no retail scene has these states. The bars' highlight
+ * moves at once, as a texture swap does. */
+export const LIVE_STATE_FADE = STATE_FADE;
+
+/** The message area's lines [derived]: message_Text_01's height, 8.5 node
+ * units [data] (the outline's 646-650), over LINE_DROP. */
+export const MESSAGE_LINES = Math.floor(8.5 / LINE_DROP);
+/** Its wrap width, 10.5 node units [data] (the node's width, WORDS below). */
+export const MESSAGE_WIDTH = 10.5;
+
+/** The lines of `text` the message area shows from line `top` (wrapped at
+ * MESSAGE_WIDTH, MESSAGE_LINES of them), and how many lines it has in all.
+ * With `cut`, a text longer than the area ends its last line in "…" (a
+ * list's row; the owner's decision Q7); otherwise the caller scrolls `top`.
+ * `measure` is a string's width in cap heights (kit.ts measureData). */
+export function messageWindow(text: string, o: { top?: number; cut?: boolean }, measure: (s: string) => number = measureData): { text: string; lines: number; top: number } {
+  const all = layoutBody(text, MESSAGE_WIDTH, measure).map((l) => l.text);
+  const top = Math.max(0, Math.min(o.top ?? 0, all.length - MESSAGE_LINES));
+  const shown = all.slice(top, top + MESSAGE_LINES);
+  if (o.cut && all.length > MESSAGE_LINES) {
+    const max = MESSAGE_WIDTH / BODY_CAP;
+    const last = [...shown[shown.length - 1]!];
+    while (last.length && measure(last.join("").trimEnd() + "…") > max) last.pop();
+    shown[shown.length - 1] = last.join("").trimEnd() + "…";
+  }
+  return { text: shown.join("\n"), lines: all.length, top };
+}
 
 /** A row of the level's list: its word and its mark. */
 export interface LiveRow { word: string; mark?: LiveMark | null }
@@ -178,6 +209,9 @@ export interface LiveScreen {
   setDate(s: string): void;
   /** The message area's words (the message of the day), wrapped at 10.5. */
   setMessage(s: string): void;
+  /** A longer text in the message area: the lines from `top` (scrolled), or
+   * cut with "…" (`cut`); says how many lines it has and the top shown. */
+  setMessageWindow(s: string, o: { top?: number; cut?: boolean }): { lines: number; top: number };
   /** The three status lines' words. */
   setStatus(lines: readonly [string, string, string]): void;
   /** Each menu bar's meshes, top to bottom (for boxes on the picture). */
@@ -186,6 +220,20 @@ export interface LiveScreen {
   arrowMeshes(): { up: THREE.Mesh[]; down: THREE.Mesh[] };
   /** The B and A pods' meshes. */
   pods(): { A: THREE.Mesh[]; B: THREE.Mesh[] };
+  /** Change the state at the clock: the words `change` sets (rows, pocket,
+   * message, status lines) crossfade from the old over LIVE_STATE_FADE; a
+   * change during a crossfade ends the old one at once. */
+  crossfade(now: number, change: () => void): void;
+  /** Whether a crossfade is under way. */
+  readonly fading: boolean;
+  /** The pointer on bar `b` (0 at the top): the highlight moves there;
+   * false when it was there already or the bar is hidden. */
+  point(b: number): boolean;
+  /** A row up (-1) or down (+1) from an arrow's click or the wheel. */
+  scroll(by: -1 | 1): boolean;
+  /** The page's buttons' targets: `bar:0..3` for the bars shown, `up` and
+   * `down` for the arrows shown, `A` and `B` for the pods. */
+  targets(): { key: string; meshes: THREE.Mesh[] }[];
   advance(seconds: number): void;
 }
 
@@ -196,6 +244,30 @@ export function createLiveScreen(firstOrder = 3000): LiveScreen {
   const wall = createWall(LIVE_LEVEL.shell);
   group.add(wall.group);
   for (const m of [...wall.group.children] as THREE.Mesh[]) m.renderOrder += firstOrder;
+
+  // The state crossfade: the words replaced during `crossfade` fade out
+  // (`out`) as their replacements fade in (`in`), by each mesh's `fade`.
+  let crossing = false;
+  let fade: { start: number; out: THREE.Object3D[]; in: THREE.Object3D[] } | null = null;
+  const setFade = (o: THREE.Object3D, k: number) => o.traverse((x) => {
+    const u = ((x as THREE.Mesh).material as THREE.ShaderMaterial | undefined)?.uniforms?.fade;
+    if ((x as THREE.Mesh).isMesh && u) u.value = k;
+  });
+  const endFade = () => {
+    if (!fade) return;
+    for (const o of fade.out) o.removeFromParent();
+    for (const o of fade.in) setFade(o, 1);
+    fade = null;
+  };
+  /** A word node's end: kept to fade out during a crossfade, else gone. */
+  const retire = (o: THREE.Object3D | null | undefined) => {
+    if (!o) return;
+    if (crossing && fade) fade.out.push(o); else o.removeFromParent();
+  };
+  /** A word node's start: faded in during a crossfade. */
+  const born = (o: THREE.Object3D) => {
+    if (crossing && fade) { fade.in.push(o); setFade(o, 0); }
+  };
 
   const made = new Map<string, THREE.Material | null>();
   const material = (name: string, lit?: boolean): THREE.Material | null => {
@@ -272,7 +344,7 @@ export function createLiveScreen(firstOrder = 3000): LiveScreen {
   const pocketOrder = order++;
   let pocket: THREE.Mesh | null = null;
   const setPocket = (word: string) => {
-    pocket?.removeFromParent();
+    retire(pocket);
     pocket = textMesh("heading", word, "OrangeNavType", "begin");
     if (!pocket) return;
     pocket.name = "pocketWord";
@@ -281,6 +353,7 @@ export function createLiveScreen(firstOrder = 3000): LiveScreen {
     pocket.renderOrder = pocketOrder;
     group.add(pocket);
     fadeWithLevel(pocket, alpha);
+    born(pocket);
   };
   setPocket("LIVE");
 
@@ -297,7 +370,7 @@ export function createLiveScreen(firstOrder = 3000): LiveScreen {
   const markOrder = order++;
   const marks: (THREE.Object3D | null)[] = [null, null, null, null];
   const setMark = (i: number, mark: LiveMark | null | undefined, lit: boolean) => {
-    marks[i]?.removeFromParent();
+    retire(marks[i]);
     marks[i] = null;
     const src = mark ? named.get(MARK_ICON[mark]) : undefined;
     if (!src) return;
@@ -309,10 +382,12 @@ export function createLiveScreen(firstOrder = 3000): LiveScreen {
     c.matrix.elements[12] = MARK_X;
     c.matrix.elements[13] = barY[i]!;
     c.matrix.elements[14] = LIVE_LIST.z;
-    const m = material(lit ? "HilightedType" : "NavType")!;
+    // Its own material, so its fade is its own (a crossfade).
+    const m = material(lit ? "HilightedType" : "NavType")!.clone();
     c.traverse((k) => { const mesh = k as THREE.Mesh; if (mesh.isMesh) { mesh.material = m; mesh.renderOrder = markOrder; } });
     group.add(c);
     fadeWithLevel(c, alpha);
+    born(c);
     marks[i] = c;
   };
 
@@ -346,13 +421,14 @@ export function createLiveScreen(firstOrder = 3000): LiveScreen {
   const fill = (name: string, s: string, colour?: string) => {
     const h = holders.get(name);
     if (!h) return;
-    h.node?.removeFromParent();
+    retire(h.node);
     const w = WORDS[name];
     const node = bodyText(s, colour ?? h.mat, { justify: w?.justify ?? "begin", width: w?.width });
     node.traverse((x) => { if ((x as THREE.Mesh).isMesh) (x as THREE.Mesh).renderOrder = h.order; });
     h.o.add(node);
     h.node = node;
     fadeWithLevel(node, alpha);
+    born(node);
   };
 
   // The list: its rows, the List's highlight and scroll (ListSelection), and
@@ -410,9 +486,35 @@ export function createLiveScreen(firstOrder = 3000): LiveScreen {
     setGamertag: (s) => fill("text_gamertag", s),
     setDate: (s) => fill("Text_DATE", s),
     setMessage: (s) => fill("message_Text_01", s),
+    setMessageWindow(s, o) { const w = messageWindow(s, o); fill("message_Text_01", w.text); return { lines: w.lines, top: w.top }; },
     setStatus: (lines) => LIVE_STATUS.forEach((n, i) => fill(n, lines[i] ?? "")),
     bars: () => LIVE_MENU.map(({ bar }) => meshesOf.get(bar) ?? []),
     pods: () => ({ A: meshesOf.get("select") ?? [], B: meshesOf.get("back") ?? [] }),
-    advance(seconds) { wall.advance(seconds); },
+    crossfade(now, change) {
+      endFade();
+      fade = { start: now, out: [], in: [] };
+      crossing = true;
+      try { change(); } finally { crossing = false; }
+      if (!fade.out.length && !fade.in.length) fade = null;
+    },
+    get fading() { return fade !== null; },
+    point(b) { if (!list.point(b)) return false; paintMenu(); return true; },
+    scroll(by) { const moved = by < 0 ? list.up() : list.down(); if (moved) paintMenu(); return moved; },
+    targets() {
+      const out: { key: string; meshes: THREE.Mesh[] }[] = [];
+      LIVE_MENU.forEach(({ bar }, b) => { if (b < list.bars) out.push({ key: `bar:${b}`, meshes: meshesOf.get(bar) ?? [] }); });
+      if (arrowMesh.up.visible) out.push({ key: "up", meshes: [arrowMesh.up] });
+      if (arrowMesh.down.visible) out.push({ key: "down", meshes: [arrowMesh.down] });
+      out.push({ key: "B", meshes: meshesOf.get("back") ?? [] }, { key: "A", meshes: meshesOf.get("select") ?? [] });
+      return out;
+    },
+    advance(seconds) {
+      wall.advance(seconds);
+      if (fade) {
+        const k = Math.min(1, Math.max(0, (seconds - fade.start) / LIVE_STATE_FADE));
+        if (k >= 1) endFade();
+        else { for (const o of fade.out) setFade(o, 1 - k); for (const o of fade.in) setFade(o, k); }
+      }
+    },
   };
 }

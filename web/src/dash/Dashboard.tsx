@@ -63,7 +63,17 @@ import "../styles/social.css";
 import { useMotd } from "../state/motd";
 import { motdHeader } from "../lib/motd";
 import { MENU_WORDS, keepMenu, keptItem, keptMenu, menuFor, settingsRows, type MenuId, type SectionId } from "./menu";
-import XdashMenu, { type XdashMenuApi } from "./XdashMenu";
+import XdashMenu, { type LiveInput, type XdashMenuApi } from "./XdashMenu";
+import { ASK, KEYBOARD_TITLE, liveBack, liveFromPath, livePath, livePick, liveResolve, liveView, type LiveData, type LivePick, type LiveState } from "./liveFlow";
+import { canInvite, friendsRows, hostedSession, type PresenceInfo } from "../xdash/friendsModel";
+import { emptyFriends, friendWrites } from "../api/social";
+import { social } from "../state/social";
+import { mailbox } from "../state/mailbox";
+import { useSessions } from "../state/sessions";
+import type { Session } from "../lib/sessions";
+import { friendPresence } from "../stats/clanBits";
+import { friendSession, joinHref, watchLaunch } from "../lib/join";
+import { KEYBOARD_FIELDS } from "./keyboardInput";
 import { rowAction, signInModel } from "./accountsModel";
 import { arriveRow, CONTINUE_ROW, EMPTY_VALUES, FIELD_INPUTS, FIELDS, fieldEnter, fieldTyped, filled, keyboardDone, keyboardFor, recoverFailed, selectRow, shownValues, type FieldName, type FieldValues, type Step } from "./accountFlow";
 import { afterBack, confirmAnswer, createFailed, createKeyboard, createKeyboardDone, EMPTY_CREATE, type CreateField, type CreateStep, type CreateValues } from "./accountFlow";
@@ -79,7 +89,7 @@ import { canRemember, grant, last, pickIso, type Remembered } from "../halo2/rem
 import { siteUrl } from "../halo2/siteBlobs";
 import { dashboardPlayerHref, LIVE_ADMIN, ROOMS, roomPath, STATS_ROOT, STUDIO_PAGE, statsPath } from "../routes";
 
-type ScreenId = "menu" | "messages" | "games" | "accounts" | "list" | "player" | "signup" | "recovery" | "recover" | "server" | "social" | "signins";
+type ScreenId = "menu" | "messages" | "games" | "accounts" | "live" | "list" | "player" | "signup" | "recovery" | "recover" | "server" | "social" | "signins";
 
 const LABELS: Record<SectionId, () => string> = {
   live: () => "live now",
@@ -148,6 +158,14 @@ function gameLine(g: GameState): string {
   return top ? `${top.name} ${top.score.score}` : "no score yet";
 }
 
+/** The open sessions polled while it is mounted (the Live level's FRIENDS
+ *  and MESSAGES read them: join, invite, a game's map and players). */
+function LiveSessions(props: { onItems: (items: Session[]) => void }) {
+  const s = useSessions();
+  createEffect(() => props.onItems(s.items()));
+  return null;
+}
+
 const playerHref = (tag: string) => `${STATS_ROOT}/players/${encodeURIComponent(tag)}`;
 
 /** A route segment as typed: the router hands it over still encoded. */
@@ -183,6 +201,9 @@ export default function Dashboard() {
   const screen = createMemo((): ScreenId => {
     const s = section();
     if (!s) return "menu";
+    // FRIENDS and MESSAGES signed in: states of the replica's Live Today
+    // level (XdashMenu, liveFlow.ts; docs/live/web/xdash/friends.md).
+    if (s === "friends" && identity.me()) return "live";
     if (s === "messages") return "messages";
     if (s === "games") return "games";
     if (s === "server") return "server";
@@ -225,7 +246,7 @@ export default function Dashboard() {
   const boot = !booted && !params.section && !crossing() && !fromTv;
   // A screen of the page's own (not the replica's, which says when it has
   // drawn): the transition out of the room may show it once it is in place.
-  onMount(() => { if (fromTv && screen() !== "menu" && screen() !== "games" && screen() !== "accounts") dashShown(); });
+  onMount(() => { if (fromTv && screen() !== "menu" && screen() !== "games" && screen() !== "accounts" && screen() !== "live") dashShown(); });
   // An item picked on the room's TV: the menu shows first, as the TV had
   // it, and once the room's picture has crossfaded into this one the site
   // opens the item as its own A does (RoomDoor.tsx, `takeOpening`).
@@ -699,6 +720,155 @@ export default function Dashboard() {
     fallback: emblemArt(packEmblem(xuid), 256).src,
   })));
 
+  // ---- FRIENDS and MESSAGES: states of the Live Today level (liveFlow.ts) ----
+  // The friends document, the open sessions and the mailbox, read only while
+  // the level shows; the clock by the minute, for the ages.
+  const onLive = () => screen() === "live";
+  // The open sessions, polled only while the level shows (`<LiveSessions>`).
+  const [liveSessionItems, setLiveSessionItems] = createSignal<Session[]>([]);
+  const liveSessions = { items: liveSessionItems };
+  const minute = createMemo(() => Math.floor(now() / 60000));
+  const liveData = createMemo((): LiveData | null => {
+    const me = identity.me();
+    if (!me || !onLive()) return null;
+    const doc = social.mine() ?? emptyFriends();
+    const t = minute() * 60000 + 30000;
+    const presence = (xuid: string): PresenceInfo => {
+      const p = friendPresence({ xuid, presence: doc.friends.find((f) => f.xuid === xuid)?.presence ?? null });
+      return { kind: p.kind, game_id: p.game_id, last_seen: p.account?.last_seen ?? null };
+    };
+    const sessions = liveSessions.items();
+    return {
+      rows: friendsRows(doc, presence, t, sessions),
+      ctx: { sessions, viewer: me.xuid, viewerOnline: !!live.state.accounts[me.xuid]?.online },
+      mail: mailbox.items(),
+      now: t,
+    };
+  });
+  const [liveState, setLiveState] = createSignal<LiveState>({ kind: "friends" });
+  // The route says the state (`/dash/friends/<gamertag>`, `/dash/messages/<id>`);
+  // a state's own change pushes its route (`toLive`), and the HALO 2 state
+  // keeps its friend's. The data may land after the route: the state follows.
+  let livePending: string | null = null;
+  createEffect(() => {
+    const s = section(), d = liveData();
+    if (!d || (s !== "friends" && s !== "messages")) return;
+    const path = location.pathname.replace(/\/+$/, "");
+    if (livePending && livePending !== path) return;
+    livePending = null;
+    if (livePath(liveState(), d) === path) return;
+    setLiveState(liveFromPath(s, params.tag ? safeDecode(params.tag) : undefined, d));
+  });
+  const liveShown = createMemo(() => { const d = liveData(); return d ? liveView(liveState(), d) : null; });
+  /** To a state of the level: its words crossfade (XdashMenu) and its route is pushed. */
+  function toLive(to: LiveState) {
+    const d = liveData();
+    if (!d) return;
+    const next = liveResolve(to, d);
+    setLiveState(next);
+    const path = livePath(next, d);
+    if (path !== location.pathname) { livePending = path; navigate(path); }
+  }
+  const liveHeader = createMemo(() => {
+    const d = new Date(minute() * 60000);
+    return { gamertag: identity.me()?.gamertag ?? "", date: `${d.getMonth() + 1}/${d.getDate()}/${d.getFullYear()}` };
+  });
+  /** Input on the Live level: the replica moves the highlight; A runs the bar, B backs out. */
+  function liveAct(a: Action): boolean {
+    const input: LiveInput | null = a === "up" || a === "down" || a === "select" || a === "back" || a === "pageUp" || a === "pageDown" ? a : a === "left" ? "back" : a === "right" ? "select" : null;
+    const d = liveData();
+    if (!input || !xdash || !d) return false;
+    const out = xdash.live(input);
+    if (out.kind === "back") {
+      const to = liveBack(liveState(), d);
+      if (to === "menu") navigate("/"); else toLive(to);
+    } else if (out.kind === "pick") void runLive(livePick(liveState(), out.index, d), d);
+    return out.kind !== "none";
+  }
+  /** A write's refusal told over the level. */
+  const refused = (r: { ok: boolean; error?: string }) => { if (!r.ok && xdash) xdash.tell(r.error ?? "That didn't work. Try again.", () => {}); return r.ok; };
+  /** Halo 2 opened at a session (the h2recomp:// link, as JoinLink does); a hint if nothing takes it. */
+  function openHalo(sessionId: string) {
+    const href = joinHref(live.server().base, sessionId);
+    if (!href) { xdash?.tell("This game can't be joined from here.", () => {}); return; }
+    const stop = watchLaunch(document, () => { stop(); xdash?.tell("Halo 2 didn't open. Install h2 to join games from here.", () => {}); });
+    location.href = href;
+  }
+  async function runLive(p: LivePick, d: LiveData) {
+    const me = identity.me();
+    if (!me || !xdash) return;
+    const x = xdash;
+    switch (p.kind) {
+      case "none": return;
+      case "state": toLive(p.to); return;
+      case "add":
+        x.keyboard({ title: KEYBOARD_TITLE.add, field: KEYBOARD_FIELDS.username }, async (r) => {
+          const tag = r.kind === "done" ? r.text.trim() : "";
+          if (!tag) return;
+          const bad = gamertagError(tag);
+          if (bad) { x.tell(`${tag}: ${bad}.`, () => {}); return; }
+          const who = await social.lookup(tag).catch(() => null);
+          if (!who) { x.tell(`No one has the gamertag ${tag}.`, () => {}); return; }
+          if (who.xuid === me.xuid) { x.tell("That's your own gamertag.", () => {}); return; }
+          if (refused(await social.write(friendWrites.request(me.xuid, who.xuid)))) toLive({ kind: "friends", lit: "out:" + who.xuid });
+        });
+        return;
+      case "friend": {
+        const row = p.row, xuid = row.xuid!;
+        switch (p.id) {
+          case "join": { const s = friendSession([...d.ctx.sessions], xuid, me.xuid); if (s) openHalo(s.session_id); return; }
+          case "invite": {
+            const s = canInvite(row, d.ctx) ? hostedSession(d.ctx) : null;
+            if (!s) return;
+            const r = await mailbox.sendInvite(xuid, s.session_id);
+            if (refused(r)) x.tell(`Invitation sent to ${row.word}.`, () => {}, true);
+            return;
+          }
+          case "message":
+            x.keyboard({ title: KEYBOARD_TITLE.message(row.word) }, async (r) => { if (r.kind === "done" && r.text.trim()) refused(await mailbox.sendText(xuid, r.text)); });
+            return;
+          case "remove":
+            x.ask(ASK.remove(row.word), "no", async (a) => { if (a === "yes" && refused(await social.write(friendWrites.remove(me.xuid, xuid)))) toLive({ kind: "friends" }); });
+            return;
+          case "accept":
+            if (refused(await social.write(friendWrites.accept(me.xuid, xuid)))) toLive({ kind: "friends", lit: "f:" + xuid });
+            return;
+          case "decline":
+            x.ask(ASK.decline(row.word), "no", async (a) => { if (a === "yes" && refused(await social.write(friendWrites.decline(me.xuid, xuid)))) toLive({ kind: "friends" }); });
+            return;
+          case "cancel":
+            x.ask(ASK.cancel(row.word), "no", async (a) => { if (a === "yes" && refused(await social.write(friendWrites.remove(me.xuid, xuid)))) toLive({ kind: "friends" }); });
+            return;
+          case "watch": if (row.gameId) go(`${STATS_ROOT}/games/${row.gameId}`, "deeper"); return;
+          case "record": go(playerHref(row.word), "deeper"); return;
+          case "game": return;
+        }
+        return;
+      }
+      case "mail": {
+        const item = p.item;
+        switch (p.id) {
+          case "reply":
+            x.keyboard({ title: KEYBOARD_TITLE.message(item.gamertag) }, async (r) => { if (r.kind === "done" && r.text.trim()) refused(await mailbox.sendText(item.from, r.text)); });
+            return;
+          case "delete":
+            x.ask(ASK.delete(item.gamertag), "no", async (a) => { if (a === "yes" && refused(await mailbox.deleteText(item.id))) toLive({ kind: "messages" }); });
+            return;
+          case "record": go(playerHref(item.gamertag), "deeper"); return;
+          case "join":
+            if (item.kind === "invite" && refused(await mailbox.answerInvite(item.id, "accept"))) openHalo(item.sessionId);
+            return;
+          case "decline":
+            if (refused(await mailbox.answerInvite(item.id, "decline"))) toLive({ kind: "messages" });
+            return;
+          case "block":
+            x.ask(ASK.block(item.gamertag), "no", async (a) => { if (a === "yes" && refused(await mailbox.answerInvite(item.id, "block"))) toLive({ kind: "messages" }); });
+            return;
+        }
+      }
+    }
+  }
+
   /** Studio, on the room's PC, with the remembered disc: the click lets the
    * browser grant it now, as for playing. */
   async function openEditor() {
@@ -734,6 +904,7 @@ export default function Dashboard() {
     if (screen() === "menu") { throughTheTv(navigate, ROOMS[0], true); return; }
     if (screen() === "games") { gamesAct("back"); return; }
     if (screen() === "accounts") { accountsAct("back"); return; }
+    if (screen() === "live") { liveAct("back"); return; }
     if (screen() === "recovery" && recovery.confirming()) recovery.cancelReset();
     else if (screen() === "recovery" || screen() === "recover") go(s === "signup" ? "/dash/signup" : "/", "back");
     else if (screen() === "player" && s !== "signup") go(`/dash/${s}`, "back");
@@ -753,6 +924,7 @@ export default function Dashboard() {
       case "social": case "signins": screenAct?.("select"); break;
       case "games": gamesAct("select"); break;
       case "accounts": accountsAct("select"); break;
+      case "live": liveAct("select"); break;
       case "menu":
         xdash?.press();
         openItem(items()[menu()]!);
@@ -781,6 +953,8 @@ export default function Dashboard() {
     // no page transition.
     else if (id === "games") navigate("/dash/games");
     else if (id === "signin") navigate("/dash/signin");
+    // FRIENDS and MESSAGES are states of the Live Today level: the camera flies there.
+    else if (id === "friends" && identity.me()) navigate(`/dash/${id}`);
     else if (id === "signup" && !identity.me()) createFromHome();
     else go(`/dash/${id}`, "deeper");
   }
@@ -791,6 +965,7 @@ export default function Dashboard() {
     if (codeOpen()) return codeAct(a);
     if (screen() === "games") return gamesAct(a);
     if (screen() === "accounts") return accountsAct(a);
+    if (screen() === "live") return liveAct(a);
     if (ownInput()) return screenAct?.(a) ?? false;
     const n = items().length;
     switch (screen()) {
@@ -877,7 +1052,7 @@ export default function Dashboard() {
   const aim = createMemo((): TunnelAim => {
     switch (screen()) {
       case "menu": return { x: 0.36, y: 0.44, dim: 0 };
-      case "games": case "accounts": case "list": return { x: 0.66, y: 0.38, dim: 1 };
+      case "games": case "accounts": case "live": case "list": return { x: 0.66, y: 0.38, dim: 1 };
       default: return { x: 0.5, y: 0.36, dim: 1 };
     }
   });
@@ -925,14 +1100,18 @@ export default function Dashboard() {
     >
       <Tunnel aim={aim()} />
       <Tubes />
+      <Show when={onLive()}><LiveSessions onItems={setLiveSessionItems} /></Show>
 
 
       <main class="dx-stage">
         <Switch>
-          <Match when={screen() === "menu" || screen() === "games" || screen() === "accounts"}>
+          <Match when={screen() === "menu" || screen() === "games" || screen() === "accounts" || screen() === "live"}>
             <div class="dx-screen dx-menu" onWheel={onWheel}>
               <XdashMenu
-                screen={screen() === "games" || screen() === "accounts" ? screen() as "games" | "accounts" : "menu"}
+                screen={screen() === "games" || screen() === "accounts" ? screen() as "games" | "accounts" : screen() === "live" ? "account" : "menu"}
+                live={liveShown()}
+                liveHeader={liveHeader()}
+                onLivePick={() => liveAct("select")}
                 games={gamesModel()}
                 accounts={accountsList()}
                 accountsRow={listRow()}

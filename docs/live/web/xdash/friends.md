@@ -1,15 +1,59 @@
 # The 3D dashboard's FRIENDS screen
 
-Status: The model is built; the screen isn't yet.
-Code: `web/src/xdash/friendsModel.ts` (`friendsRows`, `friendActions`, `gameActions`, `friendCounts`, `friendPanel`). Tests: `web/test/xdash-friends-model.test.ts`.
+Status: Built: `/dash/friends` signed in.
+Code: `web/src/xdash/friendsModel.ts` (`friendsRows`, `friendActions`, `gameActions`, `hostedSession`, `canInvite`, `friendCounts`, `friendPanel`), `web/src/dash/liveFlow.ts` (`liveView`, `livePick`, `liveBack`, `livePath`, `liveFromPath`, `ASK`), `web/src/dash/XdashMenu.tsx` (`live`, `showLive`), `web/src/dash/Dashboard.tsx` (`liveAct`, `runLive`). Tests: `web/test/xdash-friends-model.test.ts`, `web/test/xdash-friends-screen.test.ts`.
 Switch: none.
 
 The FRIENDS screen is the Live Today level's four menu bars, message area
 and three status lines ([account.md](account.md)) filled with the signed-in
-account's friends. This page covers the model the screen draws, which is
-pure (no three.js, DOM or fetch). The order, the marks and the action
-groups are the owner's decisions; the detail lines' wording is ours (by-eye),
-as retail's message area has no friends data to copy.
+account's friends. The order, the marks and the action groups are the
+owner's decisions; the detail lines' wording is ours (by-eye), as retail's
+message area has no friends data to copy: retail drew its friends list in
+the online dashboard, which isn't in our set.
+
+## The screen
+
+The main menu's FRIENDS flies to the Live Today level (the 1 s level
+change) in its FRIENDS state, and B there flies back to the main menu on
+FRIENDS. Signed out, `/dash/friends` keeps the 2D page (`Social.tsx`).
+Inside the level a state change crossfades the words over 0.25 s, with no
+flight (`crossfade`, [account.md](account.md#the-list-states)); the
+highlight lands on the state's own bar.
+
+| State | Route | Pocket | Bars | Status lines |
+|---|---|---|---|---|
+| FRIENDS | `/dash/friends` | FRIENDS | the rows below | shown |
+| A friend or request | `/dash/friends/<gamertag>` | FRIENDS | `friendActions` | hidden |
+| HALO 2 | the friend's | FRIENDS | `gameActions` | hidden |
+
+- **FRIENDS.** A on a row opens its state; A on ADD FRIEND opens the
+  keyboard ("ADD FRIEND", the gamertag field). DONE checks the gamertag,
+  looks it up and sends the request; TellUser says when no one has it or
+  it is the account's own. The new request is lit on its row.
+- **A friend or a request.** The message area keeps the row's detail. B
+  goes back to FRIENDS on the row. A on JOIN GAME opens Halo 2 at the
+  friend's session (the `h2recomp://join` link, `joinHref`), with a
+  TellUser if nothing takes the link; INVITE TO GAME sends at once and
+  TellUser confirms "Invitation sent to Cortana." (no error sound); SEND
+  MESSAGE opens the keyboard "MESSAGE CORTANA" (31 characters, the
+  keyboard's edit buffer); ACCEPT accepts at once and lands on the new
+  friend's row. REMOVE FRIEND, DECLINE and CANCEL REQUEST ask with
+  AskQuestion, NO lit (`ASK`): "Remove Johnson from your friends?",
+  "Decline Arbiter's friend request?", "Cancel your friend request to
+  Kat?"; YES writes and goes back to FRIENDS.
+- **HALO 2.** A on HALO 2 opens the game's own list on the same level
+  (owner's decision F4 (a)): WATCH GAME and SERVICE RECORD, which leave for
+  the stats pages. The message area keeps the friend's detail with
+  "Halo 2" its second line ("Playing Lockout, Team Slayer" for a friend in
+  a game). B goes back to the friend with HALO 2 lit.
+- **Input.** Up and down move the highlight, scrolling past four rows with
+  the List's arrows; left is B and right is A. The page's unseen buttons
+  lie over the shown bars and arrows (hover lights a bar, a click is A on
+  it) and the wheel steps a row; a live region reads the message area.
+
+A refused write (the server's words, `mailboxErrorText`) is a TellUser
+with the error sound. The open sessions are polled only while the level
+shows (`LiveSessions` in `Dashboard.tsx`).
 
 ## The rows
 
@@ -54,19 +98,17 @@ invented. Ages come from `ago` (`web/src/lib/format.ts`), so they read
 ## The actions
 
 A friend's own actions stay on the friend; the game's are grouped under a
-HALO 2 row that opens a sub-state. The owner asked for the game's actions
-to be grouped; this shape is the one proposed for sign-off and may change
-with it. An action is
-`{ id, word }`, the word upper case. `FriendActionId` is a union, so a new
-action (INVITE TO GAME is pending the owner) is one more member.
+HALO 2 row that opens its own list (owner's decision F4 (a)). An action is
+`{ id, word }`, the word upper case.
 
 `friendActions(row, ctx)` returns the bars for the row's own state. `ctx` is
-the open sessions and the signed-in XUID.
+the open sessions, the signed-in XUID and whether that account has presence
+(`viewerOnline`, its game signed in to Live).
 
 | Row | Bars |
 |---|---|
-| Playing | JOIN GAME (only when `friendSession` in `web/src/lib/join.ts` finds a joinable session), SEND MESSAGE, HALO 2, REMOVE FRIEND |
-| Online, away, offline | SEND MESSAGE, HALO 2, REMOVE FRIEND |
+| Playing | JOIN GAME (only when `friendSession` in `web/src/lib/join.ts` finds a joinable session), INVITE TO GAME (see below), SEND MESSAGE, HALO 2, REMOVE FRIEND |
+| Online, away, offline | INVITE TO GAME (see below), SEND MESSAGE, HALO 2, REMOVE FRIEND |
 | Request to you | ACCEPT, DECLINE, HALO 2 |
 | Your request | CANCEL REQUEST, HALO 2 |
 | ADD FRIEND | none; the screen opens the keyboard |
@@ -75,6 +117,36 @@ the open sessions and the signed-in XUID.
 the row is playing and carries a `gameId` (the stats page of that game, as
 the 2D page's "watch game" does in `web/src/dash/Social.tsx`), then SERVICE
 RECORD always.
+
+### INVITE TO GAME
+
+The bar shows on a friend (not on a request) while the signed-in account
+hosts exactly one open session the friend isn't in, and the account has
+presence (`hostedSession`, `canInvite`); otherwise there is no bar. A sends
+a signed `GameInviteSent` onto the friend's mailbox (`mailboxWrites.invite`,
+`mailbox.sendInvite`). This is the rule the server and the game apply:
+
+- The server takes an invite only from the signed-in host of an open
+  session (`crates/live/live-server/src/mailbox.rs:72-78`).
+- The game invites only to the lobby its own console advertises
+  (`crates/live/live-hle/src/state.rs` `invite_to_lobby`,
+  `crates/live/live-hle/src/sessions.rs` `lobby_id`), so the party's leader
+  invites and its members don't.
+- The party privacy (Open, Friends Only, Invite Only) reaches the server as
+  the session's `visibility` (`public`, `friends`, `invite`): the title's
+  privacy screen and its squad session's privacy at `+0x498c` drive the HLE
+  (`crates/extensions/game/src/custom_games.rs` `visibility_of_privacy`,
+  `squad_visibility`, `install_privacy`), which sends it in the
+  advertisement and its updates (`crates/live/live-hle/src/sessions.rs`
+  `set_visibility`). The site reads it as `Session.visibility`
+  (`web/src/lib/sessions.ts`). Invitations pass every visibility
+  ([live-custom-games.md](../../live-custom-games.md)), so the bar shows at
+  all three: the leader invites at each.
+
+An invite-only session whose endpoint the server only declares (not one it
+saw the host connect from, and not a local address) is never listed, even
+to its host (`Endpoint::listable`, `crates/live/live-proto/src/session.rs`),
+so the site can't see it and shows no bar for it.
 
 ## The friend panel
 

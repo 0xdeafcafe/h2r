@@ -101,6 +101,12 @@ function createMailbox() {
       const bad = textError(text);
       return bad ? { ok: false, error: bad } : write(mailboxWrites.text(me, to, text));
     },
+    /** A game invitation to `to`, into the open session `sessionId` this
+     *  account hosts (friendsModel.ts `hostedSession`). */
+    sendInvite: async (to: Xuid, sessionId: string): Promise<MailboxWriteResult> => {
+      const me = identity.me()?.xuid;
+      return me ? write(mailboxWrites.invite(me, to, sessionId)) : { ok: false, error: "sign in first" };
+    },
     deleteText: async (messageId: number): Promise<MailboxWriteResult> => {
       const me = identity.me()?.xuid;
       return me ? write(mailboxWrites.deleteText(me, messageId)) : { ok: false, error: "sign in first" };

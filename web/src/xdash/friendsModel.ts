@@ -123,10 +123,9 @@ export function friendsRows(doc: FriendsDoc, presence: PresenceOf, now: number, 
 
 // ---------- actions ----------
 
-/** An action bar's id. Extend the union to add one (INVITE TO GAME is
- *  pending the owner). */
+/** An action bar's id. */
 export type FriendActionId =
-  | "join" | "message" | "game" | "remove"
+  | "join" | "invite" | "message" | "game" | "remove"
   | "accept" | "decline" | "cancel"
   | "watch" | "record";
 
@@ -137,21 +136,47 @@ export interface FriendCtx {
   sessions: readonly Session[];
   /** The signed-in account's XUID. */
   viewer: string;
+  /** Whether the signed-in account has presence (its game is signed in to
+   *  Live): the server takes an invite only then. Absent: unknown, taken as no. */
+  viewerOnline?: boolean;
 }
 
 const act = (id: FriendActionId, word: string): FriendAction => ({ id, word });
 const GAME = act("game", "HALO 2");
 
+/** The open session the viewer can invite to: the one it hosts. The server
+ *  takes a `GameInviteSent` only from the signed-in host of an open session
+ *  (live-server/src/mailbox.rs:72-78), and the game itself invites only to
+ *  its own advertised lobby (live-hle/src/state.rs `invite_to_lobby`,
+ *  sessions.rs `lobby_id`), so the party leader invites, whatever the
+ *  party's privacy: invitations pass every visibility
+ *  (docs/live/live-custom-games.md §1, "Invitations keep working whatever
+ *  the visibility"). Null when it hosts none, or two. */
+export function hostedSession(ctx: FriendCtx): Session | null {
+  if (!ctx.viewerOnline) return null;
+  const m = ctx.sessions.filter((s) => s.state === "open" && s.host_xuid === ctx.viewer);
+  return m.length === 1 ? m[0]! : null;
+}
+
+/** INVITE TO GAME on a friend: while the viewer hosts an open session the
+ *  friend isn't in (F5). */
+export function canInvite(row: FriendRow, ctx: FriendCtx): boolean {
+  const s = row.xuid ? hostedSession(ctx) : null;
+  return !!s && s.host_xuid !== row.xuid && !Object.hasOwn(s.players, row.xuid!);
+}
+
 /** The bars for a row's own state; a friend's own actions stay on the
- *  friend and the game's are under HALO 2 (`gameActions`). */
+ *  friend and the game's are under HALO 2 (`gameActions`, the owner's
+ *  decision F4 (a)). */
 export function friendActions(row: FriendRow, ctx: FriendCtx): FriendAction[] {
+  const invite = canInvite(row, ctx) ? [act("invite", "INVITE TO GAME")] : [];
   switch (row.kind) {
     case "playing": {
       const join = row.xuid && friendSession([...ctx.sessions], row.xuid, ctx.viewer) ? [act("join", "JOIN GAME")] : [];
-      return [...join, act("message", "SEND MESSAGE"), GAME, act("remove", "REMOVE FRIEND")];
+      return [...join, ...invite, act("message", "SEND MESSAGE"), GAME, act("remove", "REMOVE FRIEND")];
     }
     case "online": case "away": case "offline":
-      return [act("message", "SEND MESSAGE"), GAME, act("remove", "REMOVE FRIEND")];
+      return [...invite, act("message", "SEND MESSAGE"), GAME, act("remove", "REMOVE FRIEND")];
     case "request": return [act("accept", "ACCEPT"), act("decline", "DECLINE"), GAME];
     case "outgoing": return [act("cancel", "CANCEL REQUEST"), GAME];
     case "add": return [];

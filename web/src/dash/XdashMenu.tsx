@@ -31,6 +31,7 @@ import { type CodeInput, type CodeOutcome, type SignInCode } from "../xdash/code
 import type { ConfirmView } from "../xdash/confirm";
 import { dashShown } from "../RoomDoor";
 import { takeXdash } from "./xdashReady";
+import type { LiveView } from "./liveFlow";
 import "../styles/dash-xdash.css";
 
 /** Seconds after coming out of the TV before the camera flies on to the
@@ -65,8 +66,9 @@ export interface XdashMenuApi {
   showList(key?: string | null): void;
   /** The Wait overlay shown or hidden. */
   wait(on: boolean): void;
-  /** TellUser over the level with the error sound; `closed` once OK is pressed. */
-  tell(text: string, closed: () => void): void;
+  /** TellUser over the level with the error sound (none with `ok`, a
+   * confirmation such as "Invitation sent"); `closed` once OK is pressed. */
+  tell(text: string, closed: () => void, ok?: boolean): void;
   /** AskQuestion over the level, `defaultButton` highlighted; `answered`
    * hears YES or NO (B is NO). */
   ask(text: string, defaultButton: "yes" | "no", answered: (answer: "yes" | "no") => void): void;
@@ -75,12 +77,23 @@ export interface XdashMenuApi {
   /** The code level's SIGN-IN CODE showing `c` (flown to when the camera
    * is elsewhere), the highlight on `selected` when it arrives. */
   codePanel(c: SignInCode, selected?: 0 | 1): void;
+  /** Input on the Live level (FRIENDS, MESSAGES and their states): up and
+   * down move the highlight (on a message's own state, past the bars' ends
+   * they scroll its text, as page up and down do), A picks the lit bar, B
+   * backs out; none while the camera moves. */
+  live(input: LiveInput): LiveOutcome;
   /** Input on CREATE ACCOUNT? or SIGN-IN CODE; none while the camera moves. */
   code(input: CodeInput): CodeOutcome;
   /** To the List (flown to from wherever the camera is), the highlight on
    * `key`'s row; `arrived` once the camera has landed there. */
   toList(key: string | null, arrived?: () => void): void;
 }
+
+export type LiveInput = "up" | "down" | "select" | "back" | "pageUp" | "pageDown";
+export type LiveOutcome = { kind: "none" } | { kind: "moved" } | { kind: "pick"; index: number } | { kind: "back" };
+
+/** A Live level mark's words for screen readers. */
+const MARK_SAID: Record<string, string> = { invite: "game invitation", online: "online", request: "friend request" };
 
 export default function XdashMenu(props: {
   words: readonly string[];
@@ -93,8 +106,17 @@ export default function XdashMenu(props: {
   bind?: (api: XdashMenuApi) => void;
   /** Shown under the orb, following it. */
   children?: JSX.Element;
-  /** The screen shown: the main menu, or a screen behind it. */
-  screen?: "menu" | "games" | "accounts";
+  /** The screen shown: the main menu, or a screen behind it ("account" is
+   * the Live Today level, where FRIENDS and MESSAGES are states). */
+  screen?: "menu" | "games" | "accounts" | "account";
+  /** What the Live level shows (dash/liveFlow.ts `liveView`): a new `id`
+   * crossfades the words (live.ts `crossfade`); the same id refreshes them
+   * in place, the highlight kept on its bar's key. */
+  live?: LiveView | null;
+  /** The Live level's header: the gamertag and the date. */
+  liveHeader?: { gamertag: string; date: string };
+  /** A click on a Live level bar: A on it (the bar is highlighted first). */
+  onLivePick?: () => void;
   /** What the Games screen shows. */
   games?: GamesModel;
   /** What the account List shows, and the row its highlight starts on
@@ -136,6 +158,12 @@ export default function XdashMenu(props: {
   // SIGN-IN CODE's words for screen readers: the code as digits, or hidden.
   const [codeSaid, setCodeSaid] = createSignal<string | null>(null);
   const confirmHits: HTMLButtonElement[] = [];
+  // The Live level's bars and arrows for the pointer and screen readers, and
+  // the message area's words, read out as the highlight moves.
+  const liveHits: HTMLButtonElement[] = [];
+  const liveArrowHits: Partial<Record<"up" | "down", HTMLButtonElement>> = {};
+  const [liveShown, setLiveShown] = createSignal<{ label: string; current: boolean }[]>([]);
+  const [liveSaid, setLiveSaid] = createSignal("");
   // Called once when the camera lands from `toList`.
   let landed: (() => void) | null = null;
   let x: Xdash | null = null;
@@ -166,6 +194,8 @@ export default function XdashMenu(props: {
     else if (props.screen === "games") { dash.goTo("games"); dash.update(performance.now() / 1000 + 2); }
     // Straight onto the List (its address loaded): no flight.
     else if (props.screen === "accounts") { dash.goTo("accounts", props.accountsRow); dash.update(performance.now() / 1000 + 2); }
+    // Straight onto the Live level (FRIENDS or MESSAGES loaded): no flight.
+    else if (props.screen === "account") { dash.goTo("account"); dash.update(performance.now() / 1000 + 2); }
     // The keyboard's hidden input, with the account flows' fields in its form.
     let finished: ((r: { kind: "done"; text: string } | { kind: "cancel" }) => void) | null = null;
     const rowOf = (name: string) => (props.fieldInputs ?? []).findIndex((f) => f.name === name);
@@ -248,9 +278,27 @@ export default function XdashMenu(props: {
       typeIn: (row) => inputMode() !== "gamepad" && inlineOn() && focusRow(row),
       showList: (key) => { dash.accounts().showList(now(), key); showRows(); },
       wait: (on) => { const l = dash.layers.get("wait")!; if (on) l.show(now()); else l.hide(now()); },
-      tell: (text, f) => { closed = () => f(); sound.cue("error"); dash.message.tell(text, now()); },
+      tell: (text, f, ok) => { closed = () => f(); if (!ok) sound.cue("error"); dash.message.tell(text, now()); },
       ask: (text, d, f) => { closed = (a) => f(a === "yes" ? "yes" : "no"); dash.message.ask(text, d, now()); },
       press: () => { dash.press(); sound.cue("select"); },
+      live: (input) => {
+        if (input !== "pageUp" && input !== "pageDown" && toMessage(input)) return { kind: "moved" };
+        const v = props.live;
+        if (dash.moving || dash.screen !== "account" || !v) return { kind: "none" };
+        const L = dash.account();
+        switch (input) {
+          case "up": case "down": {
+            if (input === "up" ? L.up() : L.down()) { sound.cue("move"); liveText(); return { kind: "moved" }; }
+            if (v.scroll && scrollText(input === "up" ? -1 : 1)) { sound.cue("move"); return { kind: "moved" }; }
+            return { kind: "none" };
+          }
+          case "pageUp": case "pageDown":
+            if (v.scroll && scrollText(input === "pageUp" ? -4 : 4)) { sound.cue("move"); return { kind: "moved" }; }
+            return { kind: "none" };
+          case "select": sound.cue("select"); return { kind: "pick", index: L.selected };
+          case "back": sound.cue("back"); return { kind: "back" };
+        }
+      },
       games: (input) => {
         const out: GamesOutcome = dash.moving || dash.screen !== "games" ? { kind: "none" } : dash.games().act(input, performance.now() / 1000);
         if (out.kind === "moved") sound.cue("move");
@@ -332,6 +380,23 @@ export default function XdashMenu(props: {
       });
       follow(arrowHits.up, "up");
       follow(arrowHits.down, "down");
+      // The Live level's buttons follow its bars and arrows.
+      const onLiveLevel = dash.screen === "account" && !dash.moving;
+      const liveTargets = onLiveLevel ? dash.account().targets() : [];
+      const followLive = (el: HTMLElement | undefined, key: string) => {
+        if (!el) return;
+        const t = liveTargets.find((q) => q.key === key);
+        el.style.display = t ? "" : "none";
+        if (!t) return;
+        const b = dash.boxOf(t.meshes);
+        el.style.left = `${b.x0 * 100}%`;
+        el.style.top = `${b.y0 * 100}%`;
+        el.style.width = `${(b.x1 - b.x0) * 100}%`;
+        el.style.height = `${(b.y1 - b.y0) * 100}%`;
+      };
+      liveHits.forEach((el, b) => followLive(el, `bar:${b}`));
+      followLive(liveArrowHits.up, "up");
+      followLive(liveArrowHits.down, "down");
       // The pods' buttons follow the pods; hidden while the camera moves.
       const pods = dash.pods();
       for (const k of ["A", "B"] as const) {
@@ -380,6 +445,68 @@ export default function XdashMenu(props: {
     }
     setRowsShown(rows.slice(a.top, a.top + 4).map((r, b) => ({ label: r.meta ? `${r.label}, ${r.meta}` : r.label, current: a.top + b === a.index })));
   };
+  // ---- the Live level (FRIENDS, MESSAGES): its view drawn, its text scrolled ----
+  let liveId: string | null = null;
+  let liveKeys: string[] = [];
+  let liveTop = 0;
+  let livePocket = "";
+  let liveStatus = "";
+  /** The view on the level: on a new state the words crossfade and the
+   * highlight lands on the view's `lit`; otherwise it stays on its key. */
+  const showLive = (v: LiveView) => {
+    if (!x) return;
+    const L = x.account();
+    const header = props.liveHeader;
+    if (header) { L.setGamertag(header.gamertag); L.setDate(header.date); }
+    const fresh = v.id !== liveId;
+    const key = liveKeys[L.selected];
+    const kept = v.bars.findIndex((b) => b.key === key);
+    const sel = fresh || kept < 0 ? v.lit : kept;
+    const apply = () => {
+      if (v.pocket !== livePocket) { L.setPocket(v.pocket); livePocket = v.pocket; }
+      L.setRows(v.bars.map((b) => ({ word: b.word, mark: b.mark })), sel);
+      L.showStatus(!!v.status);
+      const lines = v.status ? v.status.join("\n") : "";
+      if (v.status && lines !== liveStatus) L.setStatus(v.status);
+      liveStatus = lines;
+      if (fresh) liveTop = 0;
+      liveText();
+    };
+    liveId = v.id;
+    liveKeys = v.bars.map((b) => b.key);
+    if (fresh) L.crossfade(performance.now() / 1000, apply); else apply();
+  };
+  /** The lit bar's words in the message area: cut with "…" on a list, from
+   * `liveTop` on a message's own state (owner's decision Q7). */
+  const liveText = () => {
+    const v = props.live;
+    if (!x || !v) return;
+    const L = x.account();
+    const text = v.detail[L.selected] ?? "";
+    const w = L.setMessageWindow(text, v.scroll ? { top: liveTop } : { cut: true });
+    liveTop = w.top;
+    setLiveSaid(text);
+    const top = L.top;
+    setLiveShown(v.bars.slice(top, top + 4).map((b, i) => ({ label: b.mark ? `${b.word}, ${MARK_SAID[b.mark]}` : b.word, current: top + i === L.selected })));
+  };
+  /** A message's text a line (or more) up or down; false at its ends. */
+  const scrollText = (by: number): boolean => {
+    const v = props.live;
+    if (!x || !v) return false;
+    const L = x.account();
+    const was = liveTop;
+    liveTop = Math.max(0, liveTop + by);
+    const w = L.setMessageWindow(v.detail[L.selected] ?? "", { top: liveTop });
+    liveTop = w.top;
+    return liveTop !== was;
+  };
+  createEffect(() => { const v = props.live; if (v && x) showLive(v); });
+  const onLive = () => props.screen === "account" && !!props.live;
+  /** The pointer on a Live bar: the highlight moves to it, without a sound (as the List's). */
+  const pointLive = (b: number) => { if (x && !x.moving && x.screen === "account" && x.account().point(b)) liveText(); };
+  /** An arrow's click or a wheel notch on the Live level: a row up or down, with the beep. */
+  const scrollLive = (by: -1 | 1) => { if (x && !x.moving && x.screen === "account" && x.account().scroll(by)) { sound.cue("move"); liveText(); } };
+
   const onList = () => props.screen === "accounts" && !onCode();
   /** The field list's fields typed in place: their inputs lie over the value
    * bars whatever the device, for the mouse and a password manager; which
@@ -422,13 +549,14 @@ export default function XdashMenu(props: {
   const scrollRows = (by: -1 | 1) => { if (x && !x.moving && x.screen === "accounts" && x.accounts().scroll(by)) { sound.cue("move"); showRows(); } };
   let wheelSum = 0, wheelAt = 0;
   const onWheel = (e: WheelEvent) => {
-    if (!onList()) return;
+    if (!onList() && !onLive()) return;
     e.preventDefault();
     const t = performance.now();
     if (t - wheelAt > 400) wheelSum = 0;
     wheelSum += e.deltaY;
     if (Math.abs(wheelSum) < 40 || t - wheelAt < 120) return;
-    scrollRows(wheelSum > 0 ? 1 : -1);
+    if (onLive()) scrollLive(wheelSum > 0 ? 1 : -1);
+    else scrollRows(wheelSum > 0 ? 1 : -1);
     wheelSum = 0;
     wheelAt = t;
   };
@@ -549,6 +677,30 @@ export default function XdashMenu(props: {
             </button>
           )}
         </For>
+      </nav>
+      <nav class="dx-xdash-hits" aria-label={props.live?.pocket === "MESSAGES" ? "Messages" : "Friends"} style={{ display: onLive() ? undefined : "none" }}>
+        <For each={liveShown()}>
+          {(r, b) => (
+            <button
+              ref={(el) => { liveHits[b()] = el; }}
+              class="dx-xdash-hit"
+              aria-current={r.current ? "true" : undefined}
+              onPointerEnter={() => pointLive(b())}
+              onFocus={() => pointLive(b())}
+              onClick={() => { pointLive(b()); props.onLivePick?.(); }}
+            >
+              <span class="dx-xdash-label">{r.label}</span>
+            </button>
+          )}
+        </For>
+        <For each={["up", "down"] as const}>
+          {(k) => (
+            <button ref={(el) => { liveArrowHits[k] = el; }} class="dx-xdash-hit" tabIndex={-1} style={{ display: "none" }} onClick={() => scrollLive(k === "up" ? -1 : 1)}>
+              <span class="dx-xdash-label">{k === "up" ? "Scroll up" : "Scroll down"}</span>
+            </button>
+          )}
+        </For>
+        <output class="dx-xdash-label" aria-live="polite">{onLive() ? liveSaid() : ""}</output>
       </nav>
       <For each={["A", "B"] as const}>
         {(k) => (

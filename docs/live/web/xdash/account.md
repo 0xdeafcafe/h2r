@@ -1,7 +1,7 @@
 # The 3D dashboard's ACCOUNT screen
 
-Status: Built as a still level with its words; the site's pages don't fly to it yet.
-Code: `web/src/xdash/live.ts` (`createLiveScreen`, `LIVE_MENU`, `LIVE_STATUS`, `LIVE_WORD`, `LIVE_LIST`, `MARK_ICON`, `pocketScale`), `web/src/xdash/liveLayout.ts` (`LIVE_SCENE`), `web/src/xdash/liveParts.ts` (`LIVE_PARTS`, looked up by `partGeometry` in `parts.ts`), `web/src/xdash/liveTextures.ts` (`pocketTop`); `scene.ts` `account()` and `goTo("account")`. Tests: `web/test/xdash-live.test.ts`, `web/test/xdash-live-parts.test.ts`, `web/test/xdash-live-textures.test.ts`.
+Status: Built; the site's FRIENDS flies to the level ([friends.md](friends.md)); ACCOUNT's own page doesn't yet.
+Code: `web/src/xdash/live.ts` (`createLiveScreen`, `LIVE_MENU`, `LIVE_STATUS`, `LIVE_WORD`, `LIVE_LIST`, `MARK_ICON`, `pocketScale`, `LIVE_STATE_FADE`, `MESSAGE_LINES`, `messageWindow`), `web/src/xdash/liveLayout.ts` (`LIVE_SCENE`), `web/src/xdash/liveParts.ts` (`LIVE_PARTS`, looked up by `partGeometry` in `parts.ts`), `web/src/xdash/liveTextures.ts` (`pocketTop`); `scene.ts` `account()` and `goTo("account")`. Tests: `web/test/xdash-live.test.ts`, `web/test/xdash-live-parts.test.ts`, `web/test/xdash-live-textures.test.ts`.
 Switch: none (the harness takes `xdash.html?screen=account`).
 
 The signed-in ACCOUNT screen is the retail Live Today level
@@ -77,6 +77,21 @@ one camera (the owner's decision). `setMenu` fills ACCOUNT's four bars;
   meshes.
 - **The status lines.** `showStatus(false)` hides the three status lines
   and their icons, on a single friend's or message's state.
+- **The state change.** `crossfade(now, change)` runs `change` (rows,
+  pocket, message, status lines) so the words it replaces fade out as the
+  new ones fade in over `LIVE_STATE_FADE`, 0.25 s, with no flight: the
+  account List's own state change (`STATE_FADE`), by eye, as no retail
+  scene has these states. A word node keeps its own `fade` uniform; a mark
+  takes its own copy of its material for that. The highlight's texture swap
+  is at once.
+- **The message area's window.** The area holds `MESSAGE_LINES`, 8 lines:
+  its height, 8.5 node units, over the Body face's line drop of 1.
+  `setMessageWindow(text, {cut})` ends the eighth line in "…" for a longer
+  text; `setMessageWindow(text, {top})` shows 8 lines from `top`, for a
+  message's own state, which scrolls (`messageWindow`).
+- **The page's buttons.** `targets()` gives the shown bars (`bar:0..3`),
+  the shown arrows and the pods, for `XdashMenu.tsx`'s buttons; `point(b)`
+  moves the highlight to a bar and `scroll(by)` steps a row.
 
 Live Today has no marks or arrows on its bars: the arrows' place is the
 List's carried over, and the 0.04 gap between the marks and the arrows is

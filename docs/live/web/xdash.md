@@ -22,7 +22,7 @@ was set by eye to match a capture says so where it is set.
 | [accounts.md](xdash/accounts.md) | the account List: SIGN IN's kept accounts and ways in, its selection and pod icon; the field list, sign in with a code | `accounts.ts`, `accountsParts.ts`, `podParts.ts`, `fields.ts`, `fieldsLayout.ts`, `slab.ts` |
 | [code.md](xdash/code.md) | the code level: CREATE ACCOUNT? and the create path | `code.ts`, `confirm.ts`, `confirmLayout.ts`, `createOrb.ts` |
 | [account.md](xdash/account.md) | the ACCOUNT screen: retail's Live Today level with the account's words | `live.ts`, `liveLayout.ts`, `liveParts.ts`, `liveTextures.ts` |
-| [friends.md](xdash/friends.md) | the FRIENDS screen's model: rows, detail lines, actions, status lines | `friendsModel.ts` |
+| [friends.md](xdash/friends.md) | the FRIENDS screen: its rows, states, actions and status lines on the Live Today level | `friendsModel.ts`, `dash/liveFlow.ts`, `live.ts` |
 | [settings.md](xdash/settings.md) | the Settings screen: retail's Settings home with the site's rows | `settings.ts`, `settingsLayout.ts`, `settingsParts.ts` |
 | [cd-player.md](xdash/cd-player.md) | the Audio CD player: the install on the room's TV | `cdPlayerLayout.ts`, `cdPlayerParts.ts` |
 | [overlays.md](xdash/overlays.md) | the layer, the keyboard, the message, the wait cursor | `layer.ts`, `keyboard.ts`, `message.ts`, `wait.ts` |
@@ -187,7 +187,10 @@ key, click or touch. The room's TV has its own (`crtAudio.ts`).
     for the logo, a picture with no Text node, and the smoothing and fade
     of the pocket's top edge behind it; the pocket's seven-letter limit;
   - on the Live level's list states, the gap between the row marks' column
-    and the scroll arrows ([account.md](xdash/account.md#the-list-states)).
+    and the scroll arrows ([account.md](xdash/account.md#the-list-states));
+  - the Live level's 0.25 s crossfade between its states, the message
+    area's words for a friend or a message, and a message's text scrolling
+    past the bars' ends ([friends.md](xdash/friends.md#the-screen)).
 - `orangeEggGlow` is drawn solid: the 5960 material is textured (`Pulse1`)
   and Theseus doesn't trace the texture.
 - The camera's flight eases out where the retail's keeps a constant rate.
