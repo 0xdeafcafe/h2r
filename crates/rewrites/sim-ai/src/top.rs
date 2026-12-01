@@ -24,7 +24,6 @@ use crate::limits::Limits;
 use crate::entry::{Entry, Port};
 use crate::foreign;
 use crate::fp;
-use crate::gap;
 use crate::records::{AiGlobals, PLAYER_SLOTS, SightCache, Track};
 use crate::x;
 
@@ -739,8 +738,7 @@ pub fn f1c9e50(cx: &AiCx, index: i16) -> f32 {
 
 /// `1c9ee0` (stack 0 a float, the result in `st0`, stored by every caller as an `f32`): `1 - (1 - x)^dt`, with `x` held
 /// to 0 to 1 and `dt` the seconds a tick is (`[[0x510c54] + 4]`): the share a per-second fraction takes in one tick.
-/// The power is the CRT's `pow` (`372d48`) on the x87, which no port carries yet: a named gap that answers 1, so
-/// the share is 0.
+/// The power is the CRT's `pow` (`372d48`, [`crate::fx::Fx::pow`]): `fld1; fsub x; fld dt; call; fsubr 1.0`.
 pub fn f1c9ee0(cx: &AiCx, x: f32) -> f32 {
     // `[0x45dbd8]` is 0.0 and `[0x45dbc0]` is 1.0: `comiss; ja` then `comiss; jbe`, so a NaN passes through.
     let clamped = if 0.0 > x {
@@ -750,10 +748,18 @@ pub fn f1c9ee0(cx: &AiCx, x: f32) -> f32 {
     } else {
         x
     };
-    let _base = 1.0f64 - f64::from(clamped);
-    let _exponent = cx.tick.dt;
-    let power = gap!(1.0f64, "pow 372d48 (the CRT's pow on the x87)", 0x372d48u32);
-    (1.0f64 - power) as f32
+    tick_share(clamped, cx.tick.dt)
+}
+
+/// `1c9ee0` from its `fld1` on: `1 - (1 - x)^dt` on the x87 stack, stored as an `f32`.
+fn tick_share(clamped: f32, dt: f32) -> f32 {
+    let mut s = crate::fx::Fx::new();
+    s.fld1();
+    s.fsub(clamped);
+    s.fld(dt);
+    s.pow();
+    s.fsubr(1.0);
+    s.fstp()
 }
 
 /// `1c9f30` helper: every track that follows the object lets go of it (`+0x40` none, bytes `+0x6a` and `+0x69` clear).
@@ -856,6 +862,21 @@ mod tests {
 
     use super::*;
     use crate::case::Fixture;
+
+    /// `1c9ee0`'s `pow` (`372d48`): 1 - (1 - x)^dt at a thirtieth of a second, to the `f32` retail stores.
+    #[test]
+    fn tick_share_is_the_crt_power() {
+        let dt = 1.0f32 / 30.0;
+        for x in [0.25f32, 0.5, 0.9, 0.001] {
+            let want = (1.0 - (1.0 - f64::from(x)).powf(f64::from(dt))) as f32;
+            assert_eq!(tick_share(x, dt), want, "x = {x}");
+        }
+        // Nothing taken (base 1) is 0; everything taken (base 0, the zero-base path of the CRT) is 1.
+        assert_eq!(tick_share(0.0, dt), 0.0);
+        assert_eq!(tick_share(1.0, dt), 1.0);
+        // The pinned value: 1 - 0.5^(1/30), as the x87 gives it.
+        assert_eq!(tick_share(0.5, dt).to_bits(), 0x3cbb_1b05);
+    }
     use crate::entry::Ret;
     use crate::tags::AiTags;
     use crate::x::{Host, HostFuture, Stores};

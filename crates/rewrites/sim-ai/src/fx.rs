@@ -354,6 +354,13 @@ impl Fx {
         abi::store_commit(&mut self.0, store.status, false);
         f32::from_bits(store.value)
     }
+    /// `fst qword`.
+    pub fn fst64(&mut self) -> f64 {
+        let (code, store) = abi::st_f64(&self.0, 0);
+        ok(code);
+        abi::store_commit(&mut self.0, store.status, false);
+        f64::from_bits(store.value)
+    }
     /// `fstp qword`.
     pub fn fstp64(&mut self) -> f64 {
         let (code, store) = abi::st_f64(&self.0, 0);
@@ -381,6 +388,52 @@ impl Fx {
         ok(code);
         abi::store_commit(&mut self.0, store.status, true);
         store.value
+    }
+    /// `0x327f84`: 2 to the st(0), as the CRT's `pow` computes it: `frndint`, `2^(x - rnd)` by `f2xm1`, `fscale` by the rounded part.
+    fn two_to(&mut self) {
+        self.fld_st(0);
+        self.frndint();
+        self.st(arith_op::SUBR, 1, 0, false);
+        self.fxch(1);
+        self.fchs();
+        self.f2xm1();
+        self.fld1();
+        self.faddp(1);
+        self.fscale();
+        self.fstp_st(1);
+    }
+    /// `_CIpow` (`0x372d48`): st(1) the base, st(0) the exponent; both are popped and the power is pushed. The
+    /// port takes the paths of the CRT that a finite, non-negative base and a finite, non-negative exponent
+    /// reach: a zero base (1 for a zero exponent, else +0), and `fyl2x` then `0x327f84` otherwise, with a result
+    /// whose double is normal (no range check fires). Any other operand is a named stop, as is a result the
+    /// range check `0x32806d` would scale: neither is given a substitute.
+    pub fn pow(&mut self) {
+        self.fxch(1);
+        let base = self.fst64();
+        self.fxch(1);
+        let exponent = self.fst64();
+        self.fxch(1);
+        assert!(
+            base.is_finite() && exponent.is_finite() && base.is_sign_positive() && exponent.is_sign_positive(),
+            "sim-ai: pow 372d48 on base {base} exponent {exponent}: the CRT's error paths are not modelled"
+        );
+        if base == 0.0 {
+            self.pop();
+            self.pop();
+            if exponent == 0.0 {
+                self.fld1();
+            } else {
+                self.fldz();
+            }
+            return;
+        }
+        self.fyl2x();
+        self.two_to();
+        let result = self.fst64();
+        assert!(
+            result.is_normal(),
+            "sim-ai: pow 372d48 of {base} to {exponent} leaves {result}: the CRT's range check is not modelled"
+        );
     }
     /// `fstp st(0)`: drop the top.
     pub fn pop(&mut self) {
