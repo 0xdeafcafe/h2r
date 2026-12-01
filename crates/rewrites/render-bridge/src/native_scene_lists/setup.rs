@@ -105,12 +105,18 @@ fn fades(
     } else {
         one
     };
-    let visible = if near <= 0.0 || distance <= near_start {
+    // `0x0004bc4e`..`0x0004bc86`: the disappear distance is tested first
+    // (`comiss` distance, near; `jb`), then the begin-fade distance, so a
+    // model whose begin-fade distance is not below its disappear distance
+    // is gone from the disappear distance on.
+    let visible = if near <= 0.0 {
         one
     } else if distance >= near {
         0.0
-    } else {
+    } else if distance > near_start {
         one - (distance - near_start) / (near - near_start)
+    } else {
+        one
     };
     (visible, detail)
 }
@@ -950,6 +956,29 @@ mod tests {
         assert_eq!(pick(25.0), (0.0, 1.0));
         assert_eq!(pick(55.0), (0.0, 0.5));
         assert_eq!(pick(60.0), (0.0, 0.0));
+    }
+
+    /// `0x0004baf0`'s near byte tests the disappear distance (`hlmt +0x28`)
+    /// before the begin-fade distance (`+0x2c`): a begin-fade distance above
+    /// the disappear distance does not keep the model drawn between them.
+    #[test]
+    fn the_disappear_distance_wins_over_a_later_begin_fade_distance() {
+        // disappear 2, begin fade 3, retail LOD range end 50: at 2.41 the model is gone.
+        assert_eq!(fades(2.41, 1.0, 50.0, 0.001, 2.0, 3.0, 1.0).0, 0.0);
+        assert_eq!(fades(1.5, 1.0, 50.0, 0.001, 2.0, 3.0, 1.0).0, 1.0);
+    }
+
+    /// The needler shard (hlmt disappear 2, begin fade 2, radius 0.5): retail
+    /// has it gone at 2.41 and drawn at 1.9; an object far larger than the
+    /// distance (radius 50, 2000 px, a 700/650 capital ship) is not faded by
+    /// its size or pixels, only by `near` and the range end.
+    #[test]
+    fn the_near_byte_follows_distance_only() {
+        assert_eq!(fades(2.41, 0.5 * 2.0, 200_000.0, 0.01, 2.0, 2.0, 1.0), (0.0, 1.0));
+        assert_eq!(fades(1.9, 0.5 * 2.0, 200_000.0, 0.01, 2.0, 2.0, 1.0), (1.0, 1.0));
+        assert_eq!(fades(1.2, 50.0 * 2.0, 600.0, 0.01, 700.0, 650.0, 1.0), (1.0, 1.0));
+        let half_faded = fades(680.0, 50.0 * 2.0, 600.0, 0.01, 700.0, 650.0, 1.0).0;
+        assert!((half_faded - 0.4).abs() < 1e-6);
     }
 }
 
