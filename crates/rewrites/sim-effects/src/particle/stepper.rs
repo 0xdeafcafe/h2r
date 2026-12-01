@@ -40,7 +40,8 @@ use super::walk::{self, EffectLoc, Mounted, Walk};
 
 pub use super::emitter::{BirthEvent, EventRef, Ground, Interface};
 
-/// Seconds a tick: the game's tick length, `[0x510c54] + 4` as a binary32.
+/// Seconds a tick at the engine's 30 Hz: the value of `[0x510c54] + 4` as a binary32. The stepper reads the length
+/// from [`Scene::dt`]; this is what a scene without a game time record holds.
 pub const TICK: f32 = 1.0 / 30.0;
 
 /// The most children one particle's lineage may nest: a particle tag whose
@@ -160,11 +161,14 @@ pub struct Scene {
     /// The view's position, forward and up (inputs 12 and 13): the frame
     /// scene's camera.
     pub view: [f32; 9],
+    /// Seconds a tick: the game time record's length, `[0x510c54] + 4`.
+    pub dt: f32,
 }
 
 impl Default for Scene {
+    /// The default tick length is [`TICK`], the engine's at 30 Hz.
     fn default() -> Self {
-        Self { ticks: 0, view: [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0] }
+        Self { ticks: 0, view: [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0], dt: TICK }
     }
 }
 
@@ -351,9 +355,22 @@ impl Default for Stepper {
     }
 }
 
+#[cfg(test)]
+mod dt_tests {
+    use super::*;
+
+    /// The frame's clock carries the scene's tick length (`[0x510c54] + 4`), not a fixed 1/30.
+    #[test]
+    fn the_frame_clock_is_the_scenes_tick_length() {
+        let scene = Scene { dt: 0.05, ticks: 9, ..Scene::default() };
+        assert_eq!(frame(&scene).clock, (9, 0.05f32.to_bits()));
+        assert_eq!(frame(&Scene::default()).clock.1, TICK.to_bits());
+    }
+}
+
 fn frame(scene: &Scene) -> Frame {
     Frame {
-        clock: (scene.ticks, TICK.to_bits()),
+        clock: (scene.ticks, scene.dt.to_bits()),
         view: scene.view.map(f32::to_bits),
         location: Location::default(),
         effect: None,
@@ -502,7 +519,7 @@ impl Stepper {
                     wrap_on_emission: live.spec.wrap_on_emission(r),
                     emission,
                     location: live.place.owner,
-                    dt: TICK,
+                    dt: scene.dt,
                 };
                 update::update(&mut self.table, &mut Up(&mut *env), &call, &mut live.bounds);
             }
@@ -538,13 +555,13 @@ impl Stepper {
         let (a, b) = match &mut live.clock {
             Some(clock) => {
                 let duration = clock.window.duration;
-                match clock.advance(duration, TICK) {
+                match clock.advance(duration, scene.dt) {
                     Some(step) => step,
                     None => return,
                 }
             }
             // A child: its age, as it follows its particle.
-            None if live.parent.is_some() => (self.table.systems.get(live.system).expect("a live system").age(), TICK),
+            None if live.parent.is_some() => (self.table.systems.get(live.system).expect("a live system").age(), scene.dt),
             None => return,
         };
         if live.spec.emitters.is_empty() {
@@ -575,7 +592,7 @@ impl Stepper {
                     .collect()
             };
             let tint = env.tint(r.word(live.spec.entry.wrapping_add(4)));
-            let walk = Walk { system: live.system, entry: live.spec.entry, a, b, dt: TICK, node: None, locations: &locations, tint };
+            let walk = Walk { system: live.system, entry: live.spec.entry, a, b, dt: scene.dt, node: None, locations: &locations, tint };
             let mut tail = TailOf(&mut *env);
             let mut c = Ctx {
                 r,

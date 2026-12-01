@@ -242,7 +242,7 @@ impl Particles {
     /// cannot know where the camera was.
     pub fn rebuild<'a>(&mut self, frames: impl IntoIterator<Item = &'a Frame>, tick: u32, view: [f32; 9], defs: &dyn EffectDefs) {
         self.clear();
-        let scene = |t: u32| Scene { ticks: t as i32, view };
+        let scene = |t: u32| Scene { ticks: t as i32, view, dt: TICK };
         let from = tick.saturating_sub(MAX_LIFE_TICKS);
         let mut last = None;
         for frame in frames {
