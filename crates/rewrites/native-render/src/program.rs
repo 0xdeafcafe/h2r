@@ -218,6 +218,13 @@ pub struct MaterialProgram {
     /// pass that animates nothing and for the other paths' programs,
     /// which keep their animation themselves.
     pub animation: Option<crate::layer_pass::PassAnimation>,
+    /// Per stage an animated bitmap frame reaches
+    /// ([`crate::layer_pass::PassAnimation::frame_counts`]), the stage's
+    /// image `i` as the load decoded it (a palettized one through the
+    /// stage's palette), in image order; empty for the others. The world
+    /// binds the one `frame_image` picks at the render clock
+    /// ([`ProgramSet::animate`], `ProgramSet::frame_group`).
+    pub frame_images: [Vec<Stage>; 4],
     pub(crate) texaccum_dimensions: Vec<(tags::material::EngineVertexConstant, u8)>,
 }
 
@@ -254,7 +261,7 @@ pub enum ProgramChange {
 }
 
 impl MaterialProgram {
-    fn texaccum_stages(&self) -> [bool; 4] {
+    pub fn texaccum_stages(&self) -> [bool; 4] {
         std::array::from_fn(|n| self.dims[n].is_some() && self.stages[n] == Stage::Engine(crate::object_program::TEXACCUM_TEXTURE))
     }
 
@@ -431,6 +438,7 @@ fn compile_with_sun(
         inherits_cull: false,
         rigid: None,
         animation: None,
+        frame_images: Default::default(),
         texaccum_dimensions: Vec::new(),
     })
 }
@@ -1963,6 +1971,9 @@ pub(crate) struct Gpu {
     /// when the row first draws and never pipelines.
     raised: std::sync::Mutex<HashMap<u16, [Option<wgpu::Sampler>; 4]>>,
     stage_views: [Option<wgpu::TextureView>; 4],
+    /// Every image of each stage an animated bitmap frame reaches
+    /// ([`MaterialProgram::frame_images`]), in image order.
+    frame_views: [Vec<wgpu::TextureView>; 4],
 }
 
 /// A world or rigid pipeline's key: target formats, stencil state and the
@@ -2119,6 +2130,11 @@ pub struct ProgramSet {
     /// ([`ProgramSet::refresh`]) and a live edit rewrites
     /// ([`ProgramSet::page_textures`]).
     pages: HashMap<LightmapKey, Option<wgpu::TextureView>>,
+    /// The texture group of every choice of frame images
+    /// ([`ProgramSet::frame_group`]) for a material whose pass has animated
+    /// bitmap frames, by material, the batch's page and each frame stage's
+    /// image: [`frame_choices`](crate::fog_gpu::frame_choices) of them.
+    frame_groups: HashMap<(u16, Option<LightmapKey>, [Option<u32>; 4]), wgpu::BindGroup>,
 }
 
 /// What [`ProgramSet::install_sun`] publishes.
@@ -2260,6 +2276,12 @@ impl Gpu {
                 stage_views[n] = Some(image(stage, program.signed[n])?);
             }
         }
+        let mut frame_views: [Vec<wgpu::TextureView>; 4] = Default::default();
+        for (n, stages) in program.frame_images.iter().enumerate() {
+            for &stage in stages {
+                frame_views[n].push(image(stage, program.signed[n])?);
+            }
+        }
         let uniforms_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("native world program uniforms"),
             entries: &[
@@ -2349,7 +2371,32 @@ impl Gpu {
             raised: Default::default(),
             march: fallback,
             stage_views,
+            frame_views,
         })
+    }
+
+    /// The texture group of every choice of frame images with `page` bound
+    /// ([`crate::fog_gpu::frame_choices`]); none for a program with no
+    /// animated frame.
+    fn frame_groups(
+        &self, device: &wgpu::Device, material: u16, lightmap: Option<LightmapKey>, page: Option<&wgpu::TextureView>,
+    ) -> Vec<((u16, Option<LightmapKey>, [Option<u32>; 4]), wgpu::BindGroup)> {
+        let counts = self.frame_views.each_ref().map(|v| (!v.is_empty()).then_some(v.len() as u32));
+        if counts.iter().all(Option::is_none) {
+            return Vec::new();
+        }
+        let mut out = Vec::new();
+        for choice in crate::fog_gpu::frame_choices(counts).unwrap_or_default() {
+            let chosen = std::array::from_fn(|k| choice[k].and_then(|i| self.frame_views[k].get(i as usize)));
+            if let Some(group) = self.textures_framed(device, page, chosen) {
+                out.push(((material, lightmap, choice), group));
+            }
+        }
+        out
+    }
+
+    fn has_frames(&self) -> bool {
+        self.frame_views.iter().any(|v| !v.is_empty())
     }
 
     fn batch_binding(&self, device: &wgpu::Device, page: Option<&wgpu::TextureView>) -> Option<BatchTextures> {
@@ -2951,6 +2998,7 @@ impl ProgramSet {
         }
         let mut pages: HashMap<LightmapKey, Option<wgpu::TextureView>> = HashMap::new();
         let mut groups = HashMap::new();
+        let mut frame_groups = HashMap::new();
         let batch_groups = world
             .batches
             .iter()
@@ -2969,7 +3017,9 @@ impl ProgramSet {
                                 })
                                 .clone()
                         });
-                        g.batch_binding(device, page.as_ref())
+                        let group = g.batch_binding(device, page.as_ref());
+                        frame_groups.extend(g.frame_groups(device, b.material, b.lightmap, page.as_ref()));
+                        group
                     })
                     .clone()
             })
@@ -2982,6 +3032,7 @@ impl ProgramSet {
             sun: None,
             cull: InheritedCull::default(),
             pages,
+            frame_groups,
         }
     }
 
@@ -3000,6 +3051,9 @@ impl ProgramSet {
             if !gpu.program.samples_lightmap() {
                 batches.push(None);
                 continue;
+            }
+            if gpu.has_frames() {
+                return Err("a world material that samples the lightmap also binds animated frames");
             }
             let key = batch.lightmap.ok_or("world batch has no lightmap key")?;
             self.lit_batch_binding(index, crate::lighting::Lighting::Retail).ok_or("world batch has no retail binding")?;
@@ -3052,6 +3106,9 @@ impl ProgramSet {
             }
             if gpu.program.texaccum_stages().contains(&true) {
                 return Err("a world material that samples the lightmap also accumulates");
+            }
+            if gpu.has_frames() {
+                return Err("a world material that samples the lightmap also binds animated frames");
             }
             let key = batch.lightmap.ok_or("world batch has no lightmap key")?;
             if !pages.contains_key(&key) {
@@ -3172,6 +3229,9 @@ impl ProgramSet {
                 .materials
                 .get(&m)
                 .ok_or_else(|| format!("material {m} has no program to refresh"))?;
+            if old.has_frames() {
+                return Err(format!("material {m} binds animated frames, which a refresh does not rebuild"));
+            }
             match old.program.change_to(&program) {
                 ProgramChange::None => done.unchanged.push(m),
                 ProgramChange::Constants => plan.push((m, Planned::Constants(Box::new(program)))),
@@ -3591,25 +3651,51 @@ impl ProgramSet {
     pub(crate) fn animate(&self, selection: &mut crate::gpu::WorldSelection, time: Option<f64>) -> Result<(), usize> {
         use timeline::native::ShaderAnimation;
         selection.constants.clear();
+        selection.frames.clear();
         let mut refused = 0;
         for material in selection.materials.keys() {
             let Some(animation) = self.materials.get(material).and_then(|g| g.program.animation.as_ref()) else {
                 continue;
             };
-            match animation.sample(time) {
-                Ok(c) => {
+            match animation.sample_with_frames(time).map(|(c, frames)| (c, Self::frame_choice(animation.frame_counts(), frames))) {
+                Ok((c, Some(choice))) => {
                     selection.constants.insert(*material, c);
+                    if choice.iter().any(Option::is_some) {
+                        selection.frames.insert(*material, choice);
+                    }
                 }
-                Err(_) => refused += 1,
+                Ok((_, None)) | Err(_) => refused += 1,
             }
         }
         if refused > 0 {
             ShaderAnimation::Layer3Refused.count(refused as u64);
             selection.constants.clear();
+            selection.frames.clear();
             return Err(refused);
         }
         ShaderAnimation::Layer3Drawn.count(selection.constants.len() as u64);
         Ok(())
+    }
+
+    /// The image each frame stage binds at the sampled `frames`
+    /// (`layer_pass::frame_image` over the stage's image count); `None`
+    /// when a frame binds the rasterizer default texture
+    /// (`0x000143c0`), which no frame group holds.
+    fn frame_choice(counts: [Option<u32>; 4], frames: crate::layer_pass::StageFrames) -> Option<[Option<u32>; 4]> {
+        let mut choice = [None; 4];
+        for (k, count) in counts.iter().enumerate() {
+            let Some(count) = *count else { continue };
+            choice[k] = Some(crate::layer_pass::frame_image(frames[k]?, count)?);
+        }
+        Some(choice)
+    }
+
+    /// The texture group of batch `material` on page `lightmap` with each
+    /// frame stage's image `choice` ([`WorldSelection::frames`]).
+    pub(crate) fn frame_group(
+        &self, material: u16, lightmap: Option<LightmapKey>, choice: [Option<u32>; 4],
+    ) -> Option<&wgpu::BindGroup> {
+        self.frame_groups.get(&(material, lightmap, choice))
     }
 
     /// The whole blocks of the selection's sampled materials
@@ -4432,6 +4518,24 @@ mod tests {
 
     /// A program with a bitmap stage and a lightmap stage, as a world
     /// material's.
+    /// A world pass's animated frame binds the image `0x0001b0a0` picks
+    /// (`layer_pass::frame_image`) for its stage, the other stages none;
+    /// one that lands on the rasterizer default texture, or a frame stage
+    /// with no sampled frame, has no choice.
+    #[test]
+    fn an_animated_frame_picks_each_frame_stage_s_image() {
+        let counts = [None, Some(3), None, Some(4)];
+        assert_eq!(
+            ProgramSet::frame_choice(counts, [None, Some(7.5), None, Some(5e-5)]),
+            Some([None, Some(1), None, Some(0)]),
+            "fmod(7.5, 3) floors to 1; a frame under 1e-4 binds image 0"
+        );
+        assert_eq!(ProgramSet::frame_choice(counts, [None, Some(6.0), None, Some(2.75)]), Some([None, Some(0), None, Some(2)]));
+        assert_eq!(ProgramSet::frame_choice(counts, [None, Some(-1.5), None, Some(1.0)]), None, "fmod keeps the sign: the default texture");
+        assert_eq!(ProgramSet::frame_choice(counts, [None, Some(1.0), None, None]), None, "no frame sampled for stage 3");
+        assert_eq!(ProgramSet::frame_choice([None; 4], [None; 4]), Some([None; 4]));
+    }
+
     fn staged_program() -> MaterialProgram {
         let mut program = compile(&plain_look(), &plain_program()).unwrap();
         program.dims[..2].fill(Some(TextureDim::D2));

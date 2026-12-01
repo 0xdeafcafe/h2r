@@ -290,6 +290,10 @@ pub struct WorldSelection {
     /// The selected animated materials' constants at this frame's clock
     /// ([`GpuWorld::animate_selection`]).
     pub(crate) constants: HashMap<u16, crate::fog_gpu::LayerConstants>,
+    /// The image each animated bitmap frame stage of a selected material
+    /// binds at this frame's clock, by material
+    /// ([`GpuWorld::animate_selection`]); absent for a material with none.
+    pub(crate) frames: HashMap<u16, [Option<u32>; 4]>,
     /// The placements the structure draws faded this frame (retail's LOD
     /// display fade), each with the table pattern its fade selects, and
     /// the table's rows ([`GpuWorld::set_fades`]). Empty draws every
@@ -2227,6 +2231,10 @@ impl GpuWorld {
                                 .ok_or("world accumulation binding unavailable")?),
                     }
                 }
+            };
+            let textures = match selection.frames.get(&batch.material) {
+                Some(&choice) => p.frame_group(batch.material, batch.lightmap, choice).ok_or("world frame group unavailable")?,
+                None => textures,
             };
             let draws = &world.draws[first..last];
             let mut k = 0;

@@ -1053,6 +1053,7 @@ fn compile_with_layer_constants(
         inherits_cull: false,
         rigid: None,
         animation: None,
+        frame_images: Default::default(),
         texaccum_dimensions: Vec::new(),
     }, inherits_c18, inherits_c20, structure_reads))
 }

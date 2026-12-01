@@ -1818,7 +1818,7 @@ fn material_programs<R: std::io::Read + std::io::Seek>(
                 let inputs = tags::material::EngineInputs::for_shader(&s);
                 let pass = lib.selected_implementation(shader, selection, Some(&inputs), None)
                     .map_err(|e| format!("material: {e}"))?;
-                look::selected_bsp_pass_sampled(&pass, &inputs, normalization, &properties)
+                look::selected_bsp_pass_sampled(&pass, &inputs, normalization, &properties, true)
                     .map_err(|r| format!("layer 3: {r:?}"))
             });
         let compiled = pass
@@ -1871,9 +1871,25 @@ fn material_programs<R: std::io::Read + std::io::Seek>(
                 Ok(p)
             })
             .and_then(|mut p| {
+                // The stages an animated bitmap frame reaches, with the
+                // images of each: the world binds the one the frame picks
+                // (`layer_pass::frame_image`) at each frame's clock.
+                let frames = p.animation.as_ref().map_or([None; 4], |a| a.frame_counts());
+                if native_render::fog_gpu::frame_choices(frames).is_none() {
+                    return Err(format!(
+                        "animated frames over {frames:?} images wrap a slot with no image or make more than {} texture groups",
+                        native_render::fog_gpu::MAX_FRAME_GROUPS,
+                    ));
+                }
+                if frames.iter().any(Option::is_some) && p.texaccum_stages().contains(&true) {
+                    return Err("animated frames on a pass that accumulates the texture target".into());
+                }
                 for n in 0..p.stages.len() {
                     let Stage::Bitmap { bitmap, image } = p.stages[n] else { continue };
                     if p.dims[n].is_none() || layered.contains_key(&(bitmap, image)) {
+                        if let (Some(_), Some(_)) = (frames[n], p.dims[n]) {
+                            return Err(format!("stage {n}'s animated frame reaches a bitmap that is not 2D"));
+                        }
                         continue;
                     }
                     // A linear texture is addressed in texels on the guest
@@ -1882,6 +1898,14 @@ fn material_programs<R: std::io::Read + std::io::Seek>(
                     uses_palette |= decoder.decode(map, files, images, bitmap, image, n, true)?;
                     // The stage binds the expansion through its own palette.
                     p.stages[n] = Stage::Bitmap { bitmap, image: decoder.stage_key((bitmap, image), n).1 };
+                    // Every image the frame can select.
+                    for i in 0..frames[n].unwrap_or(0) {
+                        if layered.contains_key(&(bitmap, i)) {
+                            return Err(format!("stage {n}'s animated frame reaches a bitmap that is not 2D"));
+                        }
+                        uses_palette |= decoder.decode(map, files, images, bitmap, i, n, true)?;
+                        p.frame_images[n].push(Stage::Bitmap { bitmap, image: decoder.stage_key((bitmap, i), n).1 });
+                    }
                 }
                 Ok(p)
             });

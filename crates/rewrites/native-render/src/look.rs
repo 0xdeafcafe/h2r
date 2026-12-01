@@ -172,14 +172,21 @@ pub fn layer3_pass_sampled(
     material: &Material, properties: &[tags::shader::AnimatedProperty],
 ) -> Result<(WorldPass, Option<crate::layer_pass::PassAnimation>), Refusal> {
     let (pass, imp) = layer3_selected(material)?;
-    let (imp, animation) = sampled(imp, properties)?;
+    let (imp, animation) = sampled(imp, properties, false)?;
     Ok((world_pass(world_implementation_look(pass, &imp, None)?, &imp, &material.inputs)?, animation))
 }
 
+/// `frames`: the draws bind the image an animated bitmap frame selects
+/// ([`crate::layer_pass::PassAnimation::baseline_with_frames`]).
 fn sampled(
-    imp: &ResolvedImplementation, properties: &[tags::shader::AnimatedProperty],
+    imp: &ResolvedImplementation, properties: &[tags::shader::AnimatedProperty], frames: bool,
 ) -> Result<(ResolvedImplementation, Option<crate::layer_pass::PassAnimation>), Refusal> {
-    crate::layer_pass::PassAnimation::baseline(imp, properties, false, 0).map_err(|r| Refusal::AnimationSample(r.name()))
+    let baseline = if frames {
+        crate::layer_pass::PassAnimation::baseline_with_frames(imp, properties, false, 0)
+    } else {
+        crate::layer_pass::PassAnimation::baseline(imp, properties, false, 0)
+    };
+    baseline.map_err(|r| Refusal::AnimationSample(r.name()))
 }
 
 /// The lighting selector for a BSP without a matching first lightmap
@@ -202,18 +209,20 @@ pub fn unlit_bsp_pass_sampled(
     properties: &[tags::shader::AnimatedProperty],
 ) -> Result<(WorldPass, Option<crate::layer_pass::PassAnimation>), Refusal> {
     unlit_bsp_implementation(pass)?;
-    selected_bsp_pass_sampled(pass, inputs, normalization, properties)
+    selected_bsp_pass_sampled(pass, inputs, normalization, properties, false)
 }
 
 /// Compile the implementation selected by the structure render record.
+/// `frames`: the caller binds the image an animated bitmap frame selects
+/// (the world's frame groups, `ProgramSet`); else a moving frame refuses.
 /// The part mask covers every pass in the layer, so a batched material
 /// must still have exactly one pass.
 pub fn selected_bsp_pass_sampled(
     pass: &tags::material::SelectedImplementation, inputs: &EngineInputs, normalization: Option<TagId>,
-    properties: &[tags::shader::AnimatedProperty],
+    properties: &[tags::shader::AnimatedProperty], frames: bool,
 ) -> Result<(WorldPass, Option<crate::layer_pass::PassAnimation>), Refusal> {
     if pass.layer_passes != 1 { return Err(Refusal::Passes(pass.layer_passes)); }
-    let (imp, animation) = sampled(&pass.implementation, properties)?;
+    let (imp, animation) = sampled(&pass.implementation, properties, frames)?;
     let look = world_implementation_look(pass.pass, &imp, normalization)?;
     Ok((world_pass(look, &imp, inputs)?, animation))
 }

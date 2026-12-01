@@ -321,7 +321,14 @@ and samples it again at the render clock (`0x004858a0`):
   in, so a lighting binding wins a lane an animation also writes;
 - the world's layer 3 (`GpuWorld::animate_selection`), per selected
   material each frame. A view whose clock does not read stays on the D3D
-  path.
+  path. An animated bitmap frame binds the image `0x0001b0a0` picks
+  (`layer_pass::frame_image`): the load decodes every image of each
+  frame stage (`material_programs`, `MaterialProgram::frame_images`),
+  `ProgramSet` keeps a texture group per choice and page
+  (`frame_group`), and the selection carries each material's choice
+  (`WorldSelection::frames`). A frame on the rasterizer default texture,
+  or on a pass that also samples the lightmap under the relight or
+  Dynamic row, is refused by name.
 
 Studio uses the same sampler with its preview clock, for the planned
 layers and for layer 3 (`layers_load::plan_layer3`). A texture transform
