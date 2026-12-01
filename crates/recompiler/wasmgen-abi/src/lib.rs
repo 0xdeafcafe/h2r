@@ -236,7 +236,7 @@ pub const FRAME_ALIGN: u32 = 16;
 /// structures as wasm32 lays them out (`runtime::ffi::FastAccess`,
 /// `MemoryShared`, `MemoryData`, `guest::FastPage`), byte offsets. The
 /// runtime asserts them when it is built for wasm32
-/// (`runtime::ffi::wasm32_fast_layout`, checked in `web-runtime`'s
+/// (`runtime::ffi::fast_layout`, checked in `web-runtime`'s
 /// `lifted.rs`).
 ///
 /// An access of `n` bytes at guest `addr` is made in place when the view

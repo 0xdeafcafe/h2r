@@ -61,7 +61,8 @@ and needs no C compiler:
 3. **The bridge** (`clif::module::bridge`): the import table
    `h2clif_imports`, hidden in the module, and the installers the hosts
    call to fill it. Every call a handler makes out of the module (the
-   checked accessors, events, atomics, the x87 helpers, the SSE helper)
+   checked accessors, events, atomics, the x87 helpers, the SSE helper,
+   `h2abi_v1_fast_acquire`)
    loads its target from a fixed slot of the table and calls it
    indirectly, so a shard has no undefined function symbols. The bridge
    exports boot's `h2boot_install_v3`, the test host's
@@ -200,18 +201,48 @@ the IR requires.
 
 ### 3.5 Memory
 
-The tier calls the ABI's checked accessors for every guest load
-and store: `h2abi_v1_read(ctx, pc, addr, width, 1, buf)` with `buf` a
-stack slot, and `h2abi_v1_write` likewise. A non-zero status is the event
-id; the handler leaves through the exit with `FAULT`. `Segment::Fs` adds
-`cpu->fs_base`. This is the C's path with `H2_FASTMEM=0` and no
-accounting, which the runtime supports and charges per call.
+A handler's entry calls `h2abi_v1_fast_acquire(ctx)` once, through the
+import table's last slot (`clif::abi::FAST_SLOT`, which the bridge
+installers copy from the bridge's `fast_acquire` field), for the
+runtime's fast-memory view: the same `FastAccess` the clang tier's
+`H2_FASTMEM` path gets ([guest-memory.md](../emit/guest-memory.md), "The
+inline RAM path"). The view is null with fast memory off, in a
+flat-RAM runtime, or in a host that lends none (the table's slot before
+an installer fills it answers null).
 
-The inline RAM path of `h2fastmem.h` (the gate, the page table, the dirty
-bits) is the next step for speed. It is a fixed instruction sequence that
-can be built in Cranelift once, as a helper the lowering inlines; until
-then the fast tier is slower per access, which is acceptable for a tier
-that lives only until clang finishes.
+Every guest load and store then tries the inline path in place
+(`clif::lower`'s `fast_host`, the sequence of `h2fastmem.h`'s
+`h2_fast_copy`): a view, a span inside its 4 KiB page, the gate taken
+from entirely clear (an atomic compare-and-swap of 0 to held), a page
+table, the page's permission bit and a physical page inside RAM. Then
+the width (1, 2, 4, 8, 10 or 16 bytes) is loaded or stored at `ram +
+physical + offset`; a store while the write watch is on first sets its
+physical page's dirty bit and widens `dirty_lo`/`dirty_hi`. The gate is
+released (its held bit alone, so a waiting Rust guard is next) and the
+access is counted in the view; the one that reaches the view's budget
+sets the preempt word's slice bit. The runner settles the count after
+the handler returns (`ffi::call_native`). The handler takes the gate per
+access, never across one: nothing else changes the view's page table,
+RAM pointer or watch flag while it is held.
+
+Anything else (no view, a page crossing, a gate held or wanted, an
+unmapped page or MMIO, a page whose bit the runtime cleared to watch it
+(trap, journal), a physical page past RAM) releases the gate if it was
+taken and calls the checked accessor, in a cold block:
+`h2abi_v1_read(ctx, pc, addr, width, 1, buf)` with `buf` a stack slot,
+and `h2abi_v1_write` likewise. A non-zero status is the event id; the
+handler leaves through the exit with `FAULT`. `Segment::Fs` adds
+`cpu->fs_base`. There is no access accounting: the fast path charges one
+per access, as the helpers do.
+
+`H2_FASTMEM=0` at the fast build, as at clang's, lowers every access to
+the checked accessor and asks for no view (`clif::lower::fast_memory`,
+`Shape::fast_memory`); the object cache's key includes it.
+
+The offsets the sequence reads are `clif::abi::fastmem`, for a 64-bit
+host; `recomp::shim` asserts at compile time that they are
+`runtime::ffi::fast_layout`'s and that the boot bridge's `fast_acquire`
+is the field the installer copies.
 
 ### 3.6 Control flow and transfers
 
@@ -388,6 +419,18 @@ A function the backend cannot lower (an unsupported construct, a Cranelift verif
   `gcc` that mark when run, and none runs; it exports what `load_module`
   looks up and takes boot's bridge and helpers. `tier.rs`'s tests cover
   the stamps, the choice of module and the background command.
+- `crates/recompiler/clif/tests/fastmem.rs` runs the inline path in
+  `emit::host` with its paged view (`emit::host::paged`, the runtime's
+  view over the test memory): every width at every page edge ends as the
+  interpreter and the same module without a view do, with the same
+  accesses charged; an unmapped address, a page without the permission
+  bit, a physical page past RAM and a gate held or wanted take the
+  helper; the entry's physical page is where the access lands; a store
+  while watching marks its page dirty and a load marks nothing; the
+  access that reaches the budget sets the slice bit.
+  `cranelift_in_place_matches_the_interpreter_and_c` in `differential.rs`
+  runs every fixture with the paged view in both the Cranelift and the
+  clang module.
 - `emit::compile`'s unit tests check that the link's arguments compile
   nothing for any target; `clif`'s that every import has its own table
   slot; `ir::interp`'s that the SSE helper reads operands at their widths
@@ -399,10 +442,12 @@ A function the backend cannot lower (an unsupported construct, a Cranelift verif
 2. **Built**: the differential harness, `crates/recompiler/clif/tests/differential.rs`, against the interpreter and the C tier.
 3. **Not recorded**: the timed whole-image fast build against the 30 s cold target. No test in the tree times it.
 4. **Built**: `boot::tier` (`Tier`, `Choice`, `build_fast`, `background_build`) loads either tier, builds clang's in the foreground by default and in the background for `bridge`; `crates/runtime/recomp/tests/fast_tier.rs` covers the link.
-5. **Not built**: inline fast memory, direct calls, native Cranelift floating point and hot swap.
+5. **Built**: inline fast memory (section 3.5), per access with the gate taken and released around each.
+6. **Not built**: direct calls, native Cranelift floating point and hot swap.
 
 ## Not verified
 
 - Wall time of a cold fast build on the retail image.
+- Frame time of the fast tier with the inline path on the retail image, against the helpers (`H2_FASTMEM=0`).
 - The Windows link of a fast module (`lld-link /noentry` with the bridge's and registry's exports listed): only `windows_play_prepares_and_loads_both_tiers` in `crates/runtime/recomp/src/lib.rs` builds one, on a Windows host.
 - Lockstep behaviour of two peers on different tiers (refused by design, section 5; the handshake check belongs to the co-op crates).

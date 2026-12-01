@@ -33,8 +33,13 @@ fn build_clif(owners: &[emit::Owner], name: &str) -> Generated {
 }
 
 /// Run every fixture through the interpreter, C and Cranelift; panics on
-/// any mismatch. `None` if skipped.
-fn three_way(name: &str, fixtures: &[(&'static str, Asm)]) -> Option<BTreeMap<&'static str, BTreeMap<String, usize>>> {
+/// any mismatch. `None` if skipped. With `paged` both modules run with
+/// the host's paged fast-memory view, so their accesses are made in place.
+fn three_way(
+    name: &str,
+    fixtures: &[(&'static str, Asm)],
+    paged: bool,
+) -> Option<BTreeMap<&'static str, BTreeMap<String, usize>>> {
     let Some(header) = common::abi_header() else {
         common::skip(name, "needs h2abi.h (H2ABI_HEADER)");
         return None;
@@ -54,6 +59,7 @@ fn three_way(name: &str, fixtures: &[(&'static str, Asm)]) -> Option<BTreeMap<&'
 
     let mut ends: BTreeMap<&str, BTreeMap<String, usize>> = BTreeMap::new();
     let mut failures = Vec::new();
+    let mut inline = 0;
     for (k, (fname, f)) in funcs.iter().enumerate() {
         let mut rng = Rng(0x4832_7265_636f_6d70 ^ (k as u64 + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15));
         for s in 0..STATES {
@@ -63,6 +69,10 @@ fn three_way(name: &str, fixtures: &[(&'static str, Asm)]) -> Option<BTreeMap<&'
             c_ctx.tsc = cpu.tsc;
             let (mut k_abi, mut k_ctx) = (start, Ctx::new(mem.clone()));
             k_ctx.tsc = cpu.tsc;
+            if paged {
+                c_ctx.use_paged_view();
+                k_ctx.use_paged_view();
+            }
             let want = run_interp(f, &mut cpu, &mut mem);
             let c_got = run_c(&c, f.entry, &mut c_abi, &mut c_ctx);
             let got = run_c(&cl, f.entry, &mut k_abi, &mut k_ctx);
@@ -93,21 +103,30 @@ fn three_way(name: &str, fixtures: &[(&'static str, Asm)]) -> Option<BTreeMap<&'
             if k_ctx.charged != c_ctx.charged {
                 why.push(format!("charged {} accesses, C {}", k_ctx.charged, c_ctx.charged));
             }
+            inline += k_ctx.inline_accesses();
             if !why.is_empty() {
                 failures.push(format!("{fname} state {s}: {}", why.join("; ")));
             }
         }
     }
-    eprintln!("outcomes: {ends:#?}");
+    eprintln!("outcomes: {ends:#?}; accesses in place: {inline}");
+    assert_eq!(inline != 0, paged, "accesses in place");
     assert!(failures.is_empty(), "{} mismatches:\n{}", failures.len(), failures.join("\n"));
     Some(ends)
 }
 
 #[test]
 fn cranelift_matches_the_interpreter_and_c() {
-    let Some(ends) = three_way("clif_differential", &fixtures()) else { return };
+    let Some(ends) = three_way("clif_differential", &fixtures(), false) else { return };
     let all: std::collections::BTreeSet<&String> = ends.values().flat_map(|m| m.keys()).collect();
     for k in ["Returned", "Left", "Memory", "Fault", "Stop"] {
         assert!(all.contains(&k.to_string()), "no fixture ended with {k}: {ends:?}");
     }
+}
+
+/// The same with the inline RAM path taken: both tiers' accesses in place
+/// through the host's paged view, ending as the interpreter does.
+#[test]
+fn cranelift_in_place_matches_the_interpreter_and_c() {
+    three_way("clif_differential_paged", &fixtures(), true);
 }

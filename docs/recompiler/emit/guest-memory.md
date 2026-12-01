@@ -26,7 +26,15 @@ RAM: a page table, the RAM pointer and the watch flag (`H2MemoryData` in
 A Rust memory guard excludes the gate. The runtime side is
 `crates/runtime/runtime/src/ffi/memory.rs` (`fast_shared`).
 
-A handler keeps the gate across consecutive accesses (`H2Gate`). With the
+The other two code generators take the same view. The Cranelift fast
+tier asks for it once per handler and takes and releases the gate around
+each access ([cranelift-tier.md](../clif/cranelift-tier.md) section 3.5).
+The wasm tier's handlers find it in their frame; the browser runs one
+thread, so they take no gate
+([wasm-tier.md](../wasmgen/wasm-tier.md), "Guest memory"). The layout
+both read is `runtime::ffi::fast_layout`.
+
+A clang handler keeps the gate across consecutive accesses (`H2Gate`). With the
 gate held, an access that lies in one page, has the page's permission bit
 and a physical page inside RAM is one load or store of constant width at the
 host address (`H2_HELD_TRY` in `h2fastmem.h`; `H2_LD` and `H2_ST` in `h2gen.h`). Anything else (gate not

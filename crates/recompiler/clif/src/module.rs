@@ -224,8 +224,9 @@ const IMPRECISE_FAULTS: u32 = 128;
 /// - `uint32_t h2boot_install_v3(const H2BootBridge *, size_t)` (boot,
 ///   `recomp::install_bridge`) and `uint32_t h2bridge_install_v3(const
 ///   H2Bridge *, size_t)` (emit's test host): 0 unless the table is there
-///   and its size is the bridge's; else the eight [`CORE`] callbacks are
-///   copied and the answer is 1.
+///   and its size is the bridge's; else the eight [`CORE`] callbacks and
+///   the bridge's `fast_acquire` ([`FAST_SLOT`]) are copied and the
+///   answer is 1. Before that the fast slot answers null: no view.
 /// - `size_t h2bridge_layout_v3(uint32_t slot)`: the test host's layout
 ///   check, `slot * 8` up to the size at slot 16, then 0.
 /// - `void h2x87bridge_install(void *const *, uint32_t n)` and
@@ -244,6 +245,12 @@ pub fn bridge(isa: &OwnedTargetIsa) -> Result<Vec<u8>, Error> {
     define(&mut m, x87_stub, &stub_sig, |_, b, _| return_const(b, X87_UNMODELLED))?;
     let clif_stub = declare(&mut m, "h2clif_helper_missing", Linkage::Local, &stub_sig)?;
     define(&mut m, clif_stub, &stub_sig, |_, b, _| return_const(b, SHIM_UNMODELLED))?;
+    let no_view_sig = signature(&m, &[q], Some(q));
+    let no_view = declare(&mut m, "h2clif_no_view", Linkage::Local, &no_view_sig)?;
+    define(&mut m, no_view, &no_view_sig, |_, b, _| {
+        let z = b.ins().iconst(q, 0);
+        b.ins().return_(&[z]);
+    })?;
 
     let table = declare_data(&mut m, IMPORTS, Linkage::Hidden, true)?;
     let mut d = DataDescription::new();
@@ -257,10 +264,15 @@ pub fn bridge(isa: &OwnedTargetIsa) -> Result<Vec<u8>, Error> {
     for k in 0..CLIF_COUNT {
         d.write_function_addr(((SSE_SLOT + k) * 8) as u32, c);
     }
+    let v = m.declare_func_in_data(no_view, &mut d);
+    d.write_function_addr((FAST_SLOT * 8) as u32, v);
     define_data(&mut m, table, &d)?;
 
     let install_sig = signature(&m, &[q, q], Some(i));
-    for (name, size) in [("h2boot_install_v3", BOOT_BRIDGE_SIZE), ("h2bridge_install_v3", TEST_BRIDGE_SIZE)] {
+    for (name, size, fast) in [
+        ("h2boot_install_v3", BOOT_BRIDGE_SIZE, BOOT_FAST_ACQUIRE),
+        ("h2bridge_install_v3", TEST_BRIDGE_SIZE, TEST_FAST_ACQUIRE),
+    ] {
         let id = declare(&mut m, name, Linkage::Export, &install_sig)?;
         define(&mut m, id, &install_sig, |m, b, p| {
             let (src, n) = (p[0], p[1]);
@@ -279,6 +291,8 @@ pub fn bridge(isa: &OwnedTargetIsa) -> Result<Vec<u8>, Error> {
                 let v = b.ins().load(q, MemFlagsData::new().with_notrap(), src, off);
                 b.ins().store(MemFlagsData::new().with_notrap(), v, t, off);
             }
+            let v = b.ins().load(q, MemFlagsData::new().with_notrap(), src, (fast * 8) as i32);
+            b.ins().store(MemFlagsData::new().with_notrap(), v, t, (FAST_SLOT * 8) as i32);
             return_const(b, 1);
         })?;
     }

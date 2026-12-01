@@ -118,11 +118,12 @@ pub fn compile_shard(isa: &OwnedTargetIsa, stem: &str, owners: &[&Owner]) -> Res
     m.clear_context(&mut ctx);
 
     let sig = lower::handler_signature(cc);
+    let fast_memory = lower::fast_memory();
     for o in owners {
         let entry = o.func.entry;
         let id = m.declare_function(&symbol(entry), Linkage::Export, &sig).map_err(|e| error(Some(entry), e))?;
         ctx.func.signature = sig.clone();
-        let shape = lower::Shape { selectors: &o.selectors, headers: &o.loops.headers };
+        let shape = lower::Shape { selectors: &o.selectors, headers: &o.loops.headers, fast_memory };
         let b = FunctionBuilder::new(&mut ctx.func, &mut fbc);
         lower::Lower::function(b, &mut m, &mut imports, &o.func, &shape, fc)
             .map_err(|u| error(Some(entry), u.0))?;
@@ -297,6 +298,7 @@ mod tests {
         let mut names: Vec<&str> = abi::CORE.to_vec();
         names.extend(emit::host::X87_BRIDGE_SYMBOLS);
         names.push(abi::SSE);
+        names.push(abi::FAST_ACQUIRE);
         assert_eq!(names.len(), abi::SLOTS);
         for (i, n) in names.iter().enumerate() {
             assert_eq!(abi::slot(n), Some(i), "{n}");

@@ -36,6 +36,8 @@ use std::path::Path;
 
 use ir::interp::{FlatMemory, MemFault, Memory};
 
+pub mod paged;
+
 /// Open a generated shared library. On Linux resolve all relocations before
 /// installing the ABI bridge and keep its symbols local to the module.
 ///
@@ -414,6 +416,9 @@ pub struct Ctx {
     pub fixups: u64,
     /// The window's mapped guest bytes during a flat run.
     win: Option<WinView>,
+    /// The paged fast-memory view `h2abi_v1_fast_acquire` lends, if a
+    /// test asked for one ([`Ctx::use_paged_view`]).
+    paged: Option<paged::Paged>,
 }
 
 /// Guest `[lo, hi)` is mapped at `base + guest` for the current run.
@@ -454,18 +459,55 @@ impl Ctx {
             null_window: false,
             fixups: 0,
             win: None,
+            paged: None,
         }
+    }
+
+    /// Lend generated code a paged fast-memory view of [`Ctx::mem`]
+    /// ([`paged`]): every page of it mapped in place, readable and
+    /// writable, so a module's inline RAM path runs as in the runtime.
+    /// What it counts in place is charged as the runtime's
+    /// `sync_accesses` charges it.
+    pub fn use_paged_view(&mut self) {
+        self.paged = Some(paged::Paged::new(&self.mem));
+    }
+
+    /// The paged view ([`Ctx::use_paged_view`]).
+    pub fn paged(&mut self) -> &mut paged::Paged {
+        self.paged.as_mut().expect("Ctx::use_paged_view first")
+    }
+
+    /// The paged view, to read ([`Ctx::use_paged_view`]).
+    pub fn paged_view(&self) -> &paged::Paged {
+        self.paged.as_ref().expect("Ctx::use_paged_view first")
+    }
+
+    /// Map guest page `page` (an address >> 12) in the paged view at byte
+    /// `physical` of [`Ctx::mem`] with `permissions` ([`paged::READ`],
+    /// [`paged::WRITE`]; 0 unmaps it).
+    pub fn set_page(&mut self, page: u32, physical: u32, permissions: u32) {
+        let len = self.mem.bytes.len();
+        self.paged().set_page(page, physical, permissions, len);
+    }
+
+    /// Accesses made in place through the paged view, over all runs.
+    pub fn inline_accesses(&self) -> u64 {
+        self.paged.as_ref().map_or(0, |p| p.inline)
     }
 
     /// The runtime's `spend_accesses`, after taking what a flat handler
     /// counted in its block (`sync_accesses`); leaves the block's budget
     /// at what remains.
     fn spend(&mut self, n: u64) {
-        let n = n + self.block.take_accesses();
+        let inline = self.paged.as_mut().map_or(0, paged::Paged::take);
+        let n = n + inline + self.block.take_accesses();
         self.spend_counted(n);
         let budget = self.budget();
         // SAFETY: as in BlockPtr::take_accesses.
         unsafe { (&raw mut (*self.block.get()).budget).write(budget) };
+        if let Some(p) = &mut self.paged {
+            p.set_budget(budget);
+        }
     }
     /// Settle the block with nothing new charged.
     fn sync(&mut self) {
@@ -1069,8 +1111,23 @@ unsafe extern "C" fn cb_profile(c: *mut c_void, loops: u64, x87: u64) {
     ctx.perf[1] += x87;
 }
 
-unsafe extern "C" fn cb_fast_acquire(_: *mut c_void) -> *mut c_void { std::ptr::null_mut() }
-unsafe extern "C" fn cb_fast_release(_: *mut c_void) {}
+/// The runtime's `h2abi_v1_fast_acquire`: settle, then lend the paged
+/// view with the slice's budget, or none.
+unsafe extern "C" fn cb_fast_acquire(c: *mut c_void) -> *mut c_void {
+    // SAFETY: the generated handler supplies its exclusive live test context.
+    let ctx = unsafe { &mut *c.cast::<Ctx>() };
+    ctx.sync();
+    let budget = ctx.budget();
+    let preempt: *const std::sync::atomic::AtomicU32 = &*ctx.preempt;
+    match &mut ctx.paged {
+        Some(p) => p.lend(&mut ctx.mem, budget, preempt).cast(),
+        None => std::ptr::null_mut(),
+    }
+}
+unsafe extern "C" fn cb_fast_release(c: *mut c_void) {
+    // SAFETY: as in cb_fast_acquire.
+    unsafe { &mut *c.cast::<Ctx>() }.sync();
+}
 
 /// A flat module's fixup table, registered with `hostfault`.
 ///
