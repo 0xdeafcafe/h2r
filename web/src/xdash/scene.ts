@@ -378,6 +378,7 @@ export function createXdashScene(words?: readonly string[]): XdashScene {
       if (code) code.hover(levels.current === code.level ? key : null);
       if (cd) cd.hover(levels.current === cd.level ? key : null);
       if (settings) settings.hover(levels.current === settings.level ? key : null);
+      if (account) account.hover(levels.current === account.level ? key : null);
     },
     attract: () => menu.attract(now),
     tall: 1,

@@ -103,7 +103,7 @@ the room goes (`releaseXdash`).
 - `accounts()`: the account List (`setModel`, `enter`, `act`, `point`,
   `scroll`, `picture`, `targets`, `hover`);
 - `account()`: the ACCOUNT screen, Live Today (`setMenu`, `select`,
-  `setGamertag`, `setDate`, `setMessage`, `setStatus`);
+  `setGamertag`, `setDate`, `setMessage`, `setStatus`, `hover`);
 - `settings()`: the Settings screen (`setItems`, `act`, `enter`,
   `targets`, `selection`);
 - `cd()`: the Audio CD player (`set`, `cover`, `act`, `targets`,

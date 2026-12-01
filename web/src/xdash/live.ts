@@ -18,7 +18,7 @@ import { type Group, isShape } from "./layout";
 import { fadeWithLevel, type Level } from "./level";
 import { LIVE_SCENE } from "./liveLayout";
 import { liveTexture, type LiveTextureName } from "./liveTextures";
-import { modulate } from "./materials";
+import { HOVER, modulate } from "./materials";
 import { transformMatrix } from "./menu";
 import { partGeometry } from "./parts";
 import type { Viewpoint } from "./scene";
@@ -152,6 +152,14 @@ const FALLOFFS: Record<string, Falloff> = {
   grey: { side: [71, 83, 69, 0], front: [86, 100, 82, 255] },
 };
 
+/** The pod part that lights while the pointer is on its pod: the outer
+ * shell, whose material retail swaps to EggGlow on the A press [data]
+ * (LiveToday.xap:360-361, OnADown sets S_Lang_select_pod_outer01's material
+ * to EggGlow); B's twin, S_Lang_select_pod_outer02, the same [derived: the
+ * pods are one build, outline 259-472; retail's OnBDown swaps nothing]. The
+ * glow is held at HOVER (materials.ts, by-eye), as on the other screens. */
+export const POD_GLOW = { A: "S_Lang_select_pod_outer01", B: "S_Lang_select_pod_outer02" } as const;
+
 /** MK_SOLID colours [data] (materials_retail.inl:86, 164). orangeEggGlow is
  * textured (Pulse1) in 5960 and untraced in Theseus; drawn solid. */
 const SOLIDS: Record<string, readonly [number, number, number, number]> = {
@@ -220,6 +228,9 @@ export interface LiveScreen {
   arrowMeshes(): { up: THREE.Mesh[]; down: THREE.Mesh[] };
   /** The B and A pods' meshes. */
   pods(): { A: THREE.Mesh[]; B: THREE.Mesh[] };
+  /** The pointer on the A or B pod (null for neither): its outer shell
+   * (POD_GLOW) draws EggGlow at HOVER in place of CellEgg/Parts. */
+  hover(which: "A" | "B" | null): void;
   /** Change the state at the clock: the words `change` sets (rows, pocket,
    * message, status lines) crossfade from the old over LIVE_STATE_FADE; a
    * change during a crossfade ends the old one at once. */
@@ -465,6 +476,10 @@ export function createLiveScreen(firstOrder = 3000): LiveScreen {
     paintMenu();
   };
 
+  // The pods' hover glow: EggGlow, one each, its fade held at HOVER.
+  const glowOf = () => { const m = falloff({ ...MATERIALS.eggGlow, twoSided: true }); m.uniforms.fade!.value = HOVER; return m; };
+  const glow = { A: glowOf(), B: glowOf() };
+
   fadeWithLevel(group, alpha);
   const level: Level = { name: "account", group, viewpoint: LIVE_LEVEL.viewpoint, alpha };
 
@@ -490,6 +505,15 @@ export function createLiveScreen(firstOrder = 3000): LiveScreen {
     setStatus: (lines) => LIVE_STATUS.forEach((n, i) => fill(n, lines[i] ?? "")),
     bars: () => LIVE_MENU.map(({ bar }) => meshesOf.get(bar) ?? []),
     pods: () => ({ A: meshesOf.get("select") ?? [], B: meshesOf.get("back") ?? [] }),
+    hover(which) {
+      for (const k of ["A", "B"] as const) {
+        const o = named.get(POD_GLOW[k]);
+        if (!o) continue;
+        const m = which === k ? glow[k] : material("CellEgg/Parts")!;
+        o.traverse((x) => { if ((x as THREE.Mesh).isMesh) (x as THREE.Mesh).material = m; });
+        fadeWithLevel(o, alpha);
+      }
+    },
     crossfade(now, change) {
       endFade();
       fade = { start: now, out: [], in: [] };

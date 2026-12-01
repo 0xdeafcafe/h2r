@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import * as THREE from "three";
 import { type Group, isShape } from "../src/xdash/layout";
-import { ARROW_RIGHT, createLiveScreen, LIVE_LEVEL, LIVE_LIST, MARK_X, LIVE_MENU, LIVE_STATUS, LIVE_WORD, pocketScale } from "../src/xdash/live";
+import { ARROW_RIGHT, createLiveScreen, LIVE_LEVEL, LIVE_LIST, MARK_X, LIVE_MENU, LIVE_STATUS, LIVE_WORD, POD_GLOW, pocketScale } from "../src/xdash/live";
+import { MATERIALS } from "../src/xdash/falloff";
+import { HOVER } from "../src/xdash/materials";
 import { LIVE_SCENE } from "../src/xdash/liveLayout";
 import { liveTexture } from "../src/xdash/liveTextures";
 import { partGeometry } from "../src/xdash/parts";
@@ -89,6 +91,27 @@ describe("the ACCOUNT screen (Live Today)", () => {
     const { A, B } = createLiveScreen().pods();
     expect(A.length).toBeGreaterThan(0);
     expect(B.length).toBeGreaterThan(0);
+  });
+
+  test("a hovered pod's outer shell draws EggGlow at HOVER; the rest keep CellEgg/Parts", () => {
+    const screen = createLiveScreen();
+    const shell = (k: "A" | "B") => screen.level.group.getObjectByName(POD_GLOW[k])!.children[0] as THREE.Mesh;
+    const rest = shell("A").material;
+    const eggGlowFront = new THREE.Vector4(...MATERIALS.eggGlow.front.map((v) => v / 255));
+    for (const k of ["A", "B"] as const) {
+      screen.hover(k);
+      const lit = shell(k).material as THREE.ShaderMaterial;
+      expect(lit).not.toBe(rest);
+      expect((lit.uniforms.front!.value as THREE.Vector4).equals(eggGlowFront)).toBe(true);
+      expect(lit.uniforms.fade!.value).toBe(HOVER);
+      expect(lit.uniforms.levelAlpha).toBe(screen.level.alpha);
+      expect(shell(k === "A" ? "B" : "A").material).toBe(rest);
+      // The inner shell and the words never change.
+      expect(screen.pods()[k].filter((m) => m.material === lit)).toHaveLength(1);
+    }
+    screen.hover(null);
+    expect(shell("A").material).toBe(rest);
+    expect(shell("B").material).toBe(rest);
   });
 });
 

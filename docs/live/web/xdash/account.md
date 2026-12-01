@@ -92,6 +92,15 @@ one camera (the owner's decision). `setMenu` fills ACCOUNT's four bars;
 - **The page's buttons.** `targets()` gives the shown bars (`bar:0..3`),
   the shown arrows and the pods, for `XdashMenu.tsx`'s buttons; `point(b)`
   moves the highlight to a bar and `scroll(by)` steps a row.
+- **The pods' hover.** The pods have no EggGlow shell of their own, as the
+  Games screen's do: retail's A press swaps the outer shell's material,
+  `S_Lang_select_pod_outer01`'s, from CellEgg/Parts to EggGlow
+  (LiveToday.xap:360-361). `hover(which)` makes the same swap on the pod
+  the pointer is on (`POD_GLOW`; B's `_outer02` by the same build, as
+  retail's B press swaps nothing), with the glow held at `HOVER`, the other
+  screens' by-eye strength ([games.md](games.md)). The pods are the same on
+  every state, so the hover is too. A click on a pod is the A or B button
+  (`XdashMenu.tsx`).
 
 Live Today has no marks or arrows on its bars: the arrows' place is the
 List's carried over, and the 0.04 gap between the marks and the arrows is
