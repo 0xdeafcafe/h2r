@@ -398,7 +398,7 @@ Ported evaluators (each read against `h2 disasm`):
 | `guest_calls` | 79 evaluators, the table `guest_calls::EVALUATORS` | generated (see "The generator"): the one-call builtins whose leaf has no Rust port, each a `SoundCall` into the retail leaf: `object_teleport`, `objects_attach`, `object_set_scale`, `damage_new`, the `device_*` setters, `unit_set_current_vitality`, `ai_kill`, `ai_vehicle_exit`, `cs_run_command_script`, `cs_aim_object`, `objectives_show_up_to`, `interpolator_start` and the rest |
 | `sound` | `0x2ac9f0` | `sound_suppress_ambience_update_on_revert` |
 | `game` | `0x2a8d30`, `0x2a8d70` | `game_difficulty_get`, `game_difficulty_get_real` |
-| | `0x2a9580` | `switch_bsp_by_name` (`0x12b850`: the request word `0x547f78` and pending byte `0x547f73`; the campaign's player notice is a named gap) |
+| | `0x2a9580` | `switch_bsp_by_name` (`0x12b850`: the request word `0x547f78` and pending byte `0x547f73`; the campaign's player notice follows in `hs_runtime/host/bsp_notice.rs`: `0x24cdaf` frees the HUD messages, `0x1a0180`/`0x1a0350`/`0x140440` look up string `0xf0006a3` (cancel) or `0x110006a2` (request) in the HUD `unic`, `0x24ccdb`/`0x24cbee` insert it for the first local user; a language not yet chosen is a named gap) |
 | | `0x2a95c0`, `0x2a9a30`, `0x2a9a70` | `structure_bsp_index`, `game_is_cooperative`, `game_is_playtest` |
 | | `0x2a9a10`, `0x2a9aa0` | `game_revert`, `game_can_use_flashlights` |
 | | `0x2a2060`, `0x2a2080`, `0x2a37f0`, `0x2a3840`, `0x2a4660`, `0x2a2ea0` | the scene block bytes (`[0x4de2f4]` `+1`/`+2`, `+0x80`, `+0x81`, `+0x82` set when the argument is 0) and the flashlight mode byte |

@@ -7,6 +7,7 @@
 //! Every method names the guest field it reads or writes in its comment.
 //! A fault is kept whole and answered as `sim_script::natives::Fault`;
 //! [`super::builtins::run`] hands the memory fault back to the segment.
+mod bsp_notice;
 mod campaign;
 mod generated;
 mod leaves;
@@ -309,8 +310,8 @@ impl GameHost for GuestHost<'_> {
         })
     }
     fn bsp_switch_notice(&mut self, bsp: u16, pending: u8) -> HostResult<()> {
-        logging::gap!((), "bsp switch request ({bsp}, pending {pending}): the player notice 0x24cdaf, 0x1a0180 and 0x24cbee of 0x12b850 is not ported: no lifted fallback; no notice is sent");
-        Ok(())
+        let _ = bsp;
+        self.at(|m| bsp_notice::send(m, pending))
     }
     fn finish_objectives(&mut self, count: usize) -> HostResult<()> {
         self.at(|m| {
