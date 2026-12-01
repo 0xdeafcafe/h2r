@@ -156,7 +156,7 @@ pub async fn update<H: BipedHost>(host: &mut H, object: u32) -> bool {
                     }
                 }
                 if i32::from(core(host, carrier, tail::VEHICLE_SEAT_TIMER)) > ticks {
-                    state::action(host, object, SEAT_ACTION).await;
+                    let _ = state::action(host, object, SEAT_ACTION).await;
                 }
             }
             result = true;

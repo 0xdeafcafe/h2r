@@ -664,9 +664,10 @@ pub async fn actions_update(cx: Cx) -> EntryResult {
 pub async fn action(cx: Cx) -> EntryResult {
     let (action, object) = (cx.entry().ecx, cx.arg(0)?);
     let mut host = BipedCalls::new(cx, object);
-    biped::state::action(&mut host, object, action).await;
+    let answer = biped::state::action(&mut host, object, action).await;
     host.finish();
-    Ok(Ret::new(0, 4))
+    // `e68c0` ends `call e6900; ret 4`: `al` is the handler's answer.
+    Ok(Ret::new(u32::from(answer), 4))
 }
 
 /// `e2d80 (object: stack 0) -> al`; `ret 4`.

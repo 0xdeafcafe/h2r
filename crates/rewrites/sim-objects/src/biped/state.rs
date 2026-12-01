@@ -41,9 +41,11 @@ fn below_or_equal(a: f32, b: f32) -> bool {
 }
 
 /// `e68c0 (action: ecx, object: stack 0)`; `ret 4`: an eight-word request,
-/// its first word the action, handed to `e6900`.
-pub async fn action<H: BipedHost>(host: &mut H, object: u32, action: u32) {
-    super::request::request(host, object, [action, 0, 0, 0, 0, 0, 0, 0]).await;
+/// its first word the action, handed to `e6900`. Answers `e6900`'s `al`, the
+/// handler's answer: `e68c0` returns it (`call e6900; ret 4`), and callers
+/// such as `14f820` branch on it.
+pub async fn action<H: BipedHost>(host: &mut H, object: u32, action: u32) -> u8 {
+    super::request::request(host, object, [action, 0, 0, 0, 0, 0, 0, 0]).await
 }
 
 /// The image's float `[43ff08]`: ticks to timer.

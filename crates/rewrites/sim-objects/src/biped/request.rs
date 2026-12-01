@@ -28,19 +28,21 @@ pub const LOG_ENTRIES: u32 = 0x150;
 /// The object is woken (`b7360`), then the handler runs with the object and
 /// the request, which it may change. Unless the object is none, when its
 /// actor is not none the answer is logged ([`log_request`]) with the
-/// request's kind as the handler left it.
-pub async fn request<H: BipedHost>(host: &mut H, object: u32, request: [u32; 8]) {
+/// request's kind as the handler left it. It answers the handler's answer
+/// (`e6900` ends `mov al, bl`, `bl` the handler's `al`).
+pub async fn request<H: BipedHost>(host: &mut H, object: u32, request: [u32; 8]) -> u8 {
     let descriptor = host.read32(DESCRIPTORS.wrapping_add(request[0].wrapping_mul(4)));
     let handler = host.read32(descriptor);
     host.wake(object).await;
     let (answer, kind) = host.request_handler(handler, object, request).await;
     if object == NONE {
-        return;
+        return answer;
     }
     let actor = core(host, object, ACTOR);
     if actor != NONE {
         log_request(host, actor, kind, answer);
     }
+    answer
 }
 
 /// `1e77c0 (actor: eax, kind, answer: stack)`: when the actor has a log
@@ -100,7 +102,8 @@ mod tests {
         for (s, t) in [(0, 9u32), (1, 4), (2, 4), (3, 8)] {
             f.put(log + s * 8, t);
         }
-        block_on(request(&mut f, o, [5, 0, 0, 0, 0, 0, 0, 0]));
+        let answer = block_on(request(&mut f, o, [5, 0, 0, 0, 0, 0, 0, 0]));
+        assert_eq!(answer, 1, "e6900 leaves the handler's al in al");
         assert_eq!(f.log[0], format!("wake({o:#x})"));
         assert!(f.log[1].starts_with("request_handler(0xc000"), "{:?}", f.log);
         assert_eq!(f.read32(log + 8), 77, "the first least entry");
