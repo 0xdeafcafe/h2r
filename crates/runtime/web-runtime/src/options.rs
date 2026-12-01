@@ -30,6 +30,11 @@ pub struct Options {
     /// `live`, `live_accounts`, `live_seed`: the Live server the game
     /// signs in to and as whom; none keeps it offline.
     pub live: Option<Live>,
+    /// `agent`: `1` puts the agent API in the plan, its connections relayed
+    /// by the page (docs/extensions/agent/agent-api.md, "The browser
+    /// game"); the page gives it only on localhost with the dev server's
+    /// relay answering. `0`, the default, leaves it out.
+    pub agent: bool,
 }
 
 /// The game's Live, from the page (docs/apps/h2-web/web-play.md, "Xbox Live").
@@ -73,6 +78,7 @@ impl Default for Options {
             utility_partition: 5,
             epoch_100ns: None,
             live: None,
+            agent: false,
         }
     }
 }
@@ -133,6 +139,13 @@ impl Options {
                     o.utility_partition = p as u8;
                 }
                 "epoch_100ns" => o.epoch_100ns = Some(number(key, value)?),
+                "agent" => {
+                    o.agent = match value {
+                        "1" => true,
+                        "0" => false,
+                        _ => return Err(format!("option agent: {value:?} is not 0 or 1")),
+                    };
+                }
                 "live" => {
                     if !(value.starts_with("https://") || value.starts_with("http://")) {
                         return Err(format!("option live: {value:?} is not an http or https URL"));
@@ -174,7 +187,9 @@ mod tests {
         assert_eq!(Options::default().transfer_yields, Some(DEFAULT_TRANSFER_YIELDS));
         assert_eq!(Options::parse("transfer_yields=off").unwrap().transfer_yields, None);
         assert_eq!(Options::parse("transfer_yields=3").unwrap().transfer_yields, Some(3));
-        for bad in ["slices=0", "frame_hz=0", "utility_partition=2", "speed=11", "slices", "transfers=-1", "transfer_yields=x"] {
+        assert!(Options::parse("agent=1").unwrap().agent);
+        assert!(!Options::parse("agent=0").unwrap().agent);
+        for bad in ["slices=0", "frame_hz=0", "utility_partition=2", "speed=11", "slices", "transfers=-1", "transfer_yields=x", "agent=yes"] {
             assert!(Options::parse(bad).is_err(), "{bad}");
         }
     }

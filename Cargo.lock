@@ -8991,6 +8991,7 @@ dependencies = [
 name = "web-runtime"
 version = "0.1.0"
 dependencies = [
+ "agent",
  "audio",
  "background",
  "bink-hle",

@@ -763,6 +763,10 @@ pub enum AgentSource {
     Recording,
     /// H2_AGENT=<socket or host:port>.
     Socket(PathBuf),
+    /// The full agent with no listener; the host carries its connections
+    /// itself (`agent::relay`): the browser game, through the dev server
+    /// (docs/extensions/agent/agent-api.md, "The browser game").
+    Relayed,
 }
 
 /// What [`register_late`] needs: the registrations after the host's
@@ -853,10 +857,12 @@ pub fn register_late_for_profile(
         AgentSource::Socket(path) => Some(agent_glue::AgentGlue::install(
             features, path, xa, input_replay, i.allow_bot_add, i.data_root,
         )?),
-        // The debug menu talks to an agent: a local one, with no socket.
-        AgentSource::Recording => Some(agent_glue::AgentGlue::with_endpoint(
+        // A recording's observers, or a host that relays its own
+        // connections: the full agent, nothing listening.
+        AgentSource::Recording | AgentSource::Relayed => Some(agent_glue::AgentGlue::with_endpoint(
             features, None, xa, input_replay, i.allow_bot_add, i.data_root,
         )?),
+        // The debug menu talks to an agent: a local one, with no socket.
         AgentSource::Local => Some(agent_glue::AgentGlue::local()),
         AgentSource::None => None,
     };

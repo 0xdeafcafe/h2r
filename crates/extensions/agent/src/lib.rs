@@ -52,6 +52,9 @@
 //! * `trace` answers `trace.*` and `flight.*`: rows of chosen objects
 //!   taken at every tick, streamed to a file or kept in a ring with the
 //!   tick's controller reads.
+//! * [`relay`] carries connections a host relays itself (the browser
+//!   game's, through the dev server) as in-process ones, and
+//!   [`Agent::set_gate`] refuses the methods a host can't run.
 //! * `state.*` saves and loads machine snapshots: the tick observer ends
 //!   the slice when one is due, and the boot loop runs it between slices
 //!   through a [`SnapshotMachine`] ([`Agent::run_snapshots`]).
@@ -92,6 +95,7 @@ mod outputs;
 pub mod probe;
 pub mod raw;
 mod reader;
+pub mod relay;
 pub mod render;
 mod server;
 pub mod hs_eval;
@@ -105,7 +109,7 @@ pub mod variants;
 
 pub use capture::{FrameSource, Sampler, TickMark, summarise, write_csv};
 pub use exec::{
-    Access, Agent, ConnId, DEFER_TICKS_MAX, GameCtx, GameMethod, HostMethod, Later,
+    Access, Agent, ConnId, DEFER_TICKS_MAX, GameCtx, GameMethod, Gate, HostMethod, Later,
     Page, SnapshotMachine, Snapshots, TICK_STALE, TICKER_CONN, Ticker, query,
 };
 pub use live::CameraSource;

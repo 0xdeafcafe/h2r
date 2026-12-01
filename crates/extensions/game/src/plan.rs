@@ -73,6 +73,11 @@ pub struct Host<'a> {
     /// The host shows frames (a window, the page's canvas): the frame step
     /// in Rust in a `gpu` build, and the campaign loading widget.
     pub presents: bool,
+    /// The agent API with the host carrying its connections
+    /// ([`AgentSource::Relayed`]): the browser on the dev server
+    /// (docs/extensions/agent/agent-api.md, "The browser game"). Off, no
+    /// agent.
+    pub agent: bool,
 }
 
 /// What [`register_game`] made, kept for the run.
@@ -126,7 +131,9 @@ pub fn memory_settings() -> Settings {
 /// A player's game on `host`, in boot's order: `register_core`, the render
 /// stream, `register_late`, Forge, the simulation, the viewer skips and, in
 /// a `gpu` build that presents, the frame step. No film, no lockstep, no
-/// agent socket and no light host: those are boot's alone.
+/// agent socket and no light host: those are boot's alone. With
+/// [`Host::agent`] the agent is in the plan with no listener; the host
+/// relays its connections.
 pub fn register_game(features: &mut hooks::Registry, host: Host<'_>) -> anyhow::Result<Game> {
     let Host {
         rt,
@@ -139,6 +146,7 @@ pub fn register_game(features: &mut hooks::Registry, host: Host<'_>) -> anyhow::
         telemetry,
         xa,
         presents,
+        agent,
     } = host;
     // The native stages read the maps through these, as boot mounts them.
     #[cfg(feature = "gpu")]
@@ -174,7 +182,7 @@ pub fn register_game(features: &mut hooks::Registry, host: Host<'_>) -> anyhow::
             world_line_present: None,
             rt,
             lockstep: crate::lockstep_glue::Config::default(),
-            agent: AgentSource::None,
+            agent: if agent { AgentSource::Relayed } else { AgentSource::None },
             allow_bot_add: true,
             plan_agent_routes: false,
             host_light: false,
@@ -242,10 +250,44 @@ mod tests {
                 telemetry: Err("the browser has no telemetry transport".to_owned()),
                 xa: None,
                 presents: false,
+                agent: false,
             },
         );
         assert!(game.is_ok(), "{:#}", game.err().unwrap());
         let store = crate::game_variants::store();
         assert!(store.lock().unwrap().root().is_none(), "the game variant store is in memory");
+    }
+
+    /// The browser's plan on the dev server (`agent=1`): the agent and its
+    /// tick observer are in it.
+    #[test]
+    fn the_browser_plan_with_the_agent_has_its_tick_observer() {
+        let rt = Runtime::new(runtime::Guest::new(), runtime::Dispatch::default());
+        let switches = crate::registration::profile_switches(hooks::Switches::defaults(), false);
+        let mut features = hooks::Registry::new(switches);
+        let nowhere = Path::new("");
+        let game = register_game(
+            &mut features,
+            Host {
+                rt: &rt,
+                vfs: None,
+                settings: Some(memory_settings()),
+                data_root: nowhere,
+                packages: nowhere,
+                disc: nowhere,
+                live: None,
+                telemetry: Err("the browser has no telemetry transport".to_owned()),
+                xa: None,
+                presents: false,
+                agent: true,
+            },
+        )
+        .unwrap();
+        assert!(game.late.agent.is_some(), "the agent is in the plan");
+        let plan = features.build(&hooks::Base).map_err(|c| format!("{c:?}")).unwrap();
+        assert!(
+            plan.features.iter().any(|f| f.id == "agent" && f.off.is_none()),
+            "the tick observer is planned"
+        );
     }
 }

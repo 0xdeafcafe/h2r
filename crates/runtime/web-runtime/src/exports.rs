@@ -42,7 +42,7 @@ thread_local! {
 
 use crate::host::log_line as log;
 
-fn set_result(bytes: Vec<u8>) {
+pub(crate) fn set_result(bytes: Vec<u8>) {
     RESULT.with(|r| *r.borrow_mut() = bytes);
 }
 
@@ -162,6 +162,9 @@ pub unsafe extern "C" fn h2rt_init(
         Err(e) => return fail(e),
     };
     let saves = (!saves.is_empty()).then_some(saves);
+    // The agent API in the plan, when the page asked (the dev server on
+    // localhost; src/agent.rs).
+    crate::services::want_agent(options.agent);
     // SAFETY: the caller's contract for the table.
     let handlers = Arc::new(unsafe { TableHandlers::new(base, count) });
     // The sim's host clock is the page's, as the machine's is.

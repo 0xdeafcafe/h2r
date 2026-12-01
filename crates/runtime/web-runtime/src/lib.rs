@@ -23,8 +23,10 @@
 //! build is a wasm-bindgen module whose `h2rt_gpu` takes the worker's
 //! `OffscreenCanvas` (`page_gpu`). [`net`] is the network every Live
 //! client runs over in the browser: the worker's synchronous requests and
-//! WebSockets, installed with the services.
+//! WebSockets, installed with the services. [`agent`] is what the agent
+//! API answers in the browser, for a page on the dev server.
 
+pub mod agent;
 pub mod clock;
 pub mod disc;
 pub mod frame;

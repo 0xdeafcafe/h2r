@@ -41,6 +41,12 @@
 //!   client. With the page's `live` option the plan's Live HLE is signed
 //!   in to that server ([`install_live`]); without it there is none.
 //!
+//! - **The agent API**, when the page asks for it (option `agent=1`, the
+//!   dev server on localhost; [`want_agent`]): the plan's agent with no
+//!   listener, its connections relayed by the worker (`agent::relay`,
+//!   [`agent`]) and answered at the game's ticks and between steps, the
+//!   browser's methods only (`crate::agent::browser_gate`).
+//!
 //! [`attach`] is the one call `WebMachine::init` makes. Without feature
 //! `services` it does nothing.
 
@@ -49,6 +55,10 @@ use crate::machine::WebMachine;
 
 #[cfg(feature = "services")]
 pub use enabled::*;
+
+/// Without feature `services`: no agent to install.
+#[cfg(not(feature = "services"))]
+pub fn want_agent(_on: bool) {}
 
 /// Without feature `services`: nothing to attach.
 #[cfg(not(feature = "services"))]
@@ -91,8 +101,11 @@ mod enabled {
         /// The feature plan's hooks, installed for the machine's life.
         _plan: hooks::Installed,
         /// What the plan's rows hold (telemetry, skulls, the bots, the
-        /// harness), kept as long.
-        _game: game::plan::Game,
+        /// harness, the agent), kept as long.
+        game: game::plan::Game,
+        /// The worker's relayed agent connections, when the plan has the
+        /// agent ([`want_agent`]).
+        agent: Option<agent::relay::Relay>,
         /// The Live client, when the page gave a server.
         live: Option<Arc<live_hle::Hle>>,
         /// `xapi::service_input` calls that failed.
@@ -115,6 +128,9 @@ mod enabled {
         /// The page's keyboard and the button icons that follow it, made
         /// once: the disc's rewrite ([`content_disc`]) needs them before
         /// [`attach`], which installs them.
+        /// The page asked for the agent API (option `agent`), for the
+        /// next [`attach`].
+        static AGENT_WANTED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
         static PAGE_INPUT: (KeyboardMouse, Arc<game::icons::Icons>) = {
             let keyboard = KeyboardMouse::new(input::bindings::Bindings::default());
             let icons = game::icons::Icons::new(
@@ -123,6 +139,14 @@ mod enabled {
             );
             (keyboard, Arc::new(icons))
         };
+    }
+
+    /// Whether the next [`attach`] puts the agent API in the plan: the
+    /// page's option `agent`, which it gives only on localhost with the dev
+    /// server's relay answering (docs/extensions/agent/agent-api.md, "The
+    /// browser game").
+    pub fn want_agent(on: bool) {
+        AGENT_WANTED.with(|w| w.set(on));
     }
 
     /// The page's keyboard (the default bindings).
@@ -193,7 +217,9 @@ mod enabled {
         #[cfg(not(feature = "draw"))]
         let view = None;
         let live = live.map(|l| install_live(&runtime, &kernel, l)).transpose()?.flatten();
-        let (plan, game) = install_plan(&runtime, &kernel, &xapi, settings, presents, view, live.clone())?;
+        let agent = AGENT_WANTED.with(std::cell::Cell::get);
+        let (plan, game) = install_plan(&runtime, &kernel, &xapi, settings, presents, view, live.clone(), agent)?;
+        let agent = game.late.agent.as_ref().map(|glue| agent::relay::Relay::new(glue.agent.clone()));
         // The prompts follow the device in use, as boot's do.
         game::icons::install(&runtime, page_icons()).map_err(|e| format!("icons: {e}"))?;
         // With a renderer, the page's `draw::PageDraw` keeps what installed it.
@@ -211,7 +237,8 @@ mod enabled {
                 audio,
                 _render: render,
                 _plan: plan,
-                _game: game,
+                game,
+                agent,
                 live,
                 input_errors: 0,
             })
@@ -659,6 +686,7 @@ mod enabled {
         #[cfg(feature = "draw")] view: Option<game::plan::View>,
         #[cfg(not(feature = "draw"))] view: Option<std::convert::Infallible>,
         live: Option<Arc<live_hle::Hle>>,
+        agent: bool,
     ) -> Result<(hooks::Installed, game::plan::Game), String> {
         let mut features = hooks::Registry::new(page_switches());
         let nowhere = std::path::Path::new("");
@@ -675,6 +703,7 @@ mod enabled {
                 telemetry: Err("the browser has no telemetry transport".to_owned()),
                 xa: Some(xapi),
                 presents,
+                agent,
             },
         )
         .map_err(|e| format!("feature plan: {e:#}"))?;
@@ -689,7 +718,80 @@ mod enabled {
             format!("feature plan refused: {}", c.join("; "))
         })?;
         let installed = plan.install(rt).map_err(|e| format!("installing the feature plan: {e}"))?;
+        if let Some(glue) = &game.late.agent {
+            agent::configure(glue, &game, &plan, &installed);
+        }
         Ok((installed, game))
+    }
+
+    /// The agent API on the page's game (docs/extensions/agent/agent-api.md,
+    /// "The browser game"): the worker carries each connection the dev
+    /// server relays (`web/src/halo2/agentLink.ts`) to these, between steps.
+    pub mod agent {
+        use std::sync::Arc;
+
+        pub use ::agent::relay;
+
+        /// After the plan's install, as boot does for its agent: the plan
+        /// for `features.list`, the menu stack for `ui.stack`, `game.menu`,
+        /// between-slices answers only when the plan left the tick observer
+        /// out, and the browser's gate.
+        pub(super) fn configure(
+            glue: &game::agent_glue::AgentGlue,
+            game: &game::plan::Game,
+            plan: &hooks::Plan,
+            installed: &hooks::Installed,
+        ) {
+            glue.set_plan(plan, installed);
+            game::ui_stack::install(&glue.agent, Arc::clone(&game.core.ui_navigation));
+            game::game_menu::install(&glue.agent, glue.sim.as_ref().and_then(|s| s.calls()));
+            if installed.off_reason("agent").is_some() {
+                glue.agent.set_no_tick_hook();
+            }
+            glue.agent.set_gate(crate::agent::browser_gate);
+        }
+
+        fn with<R>(f: impl FnOnce(&super::Services, &mut relay::Relay) -> R) -> Result<R, String> {
+            super::SERVICES.with(|s| {
+                let mut s = s.borrow_mut();
+                let s = s.as_mut().ok_or("services: not attached")?;
+                let mut relay = s.agent.take().ok_or("agent: the page did not ask for it (option agent=1)")?;
+                let r = f(s, &mut relay);
+                s.agent = Some(relay);
+                Ok(r)
+            })
+        }
+
+        /// The dev server opened connection `id` for a client.
+        pub fn open(id: u32) -> Result<(), String> {
+            with(|_, r| r.open(id))
+        }
+
+        /// A line from connection `id`'s client.
+        pub fn line(id: u32, line: &str) -> Result<(), String> {
+            with(|_, r| r.line(id, line))
+        }
+
+        /// Connection `id`'s client went.
+        pub fn close(id: u32) -> Result<(), String> {
+            with(|_, r| r.close(id))
+        }
+
+        /// Between steps: what doesn't need a tick answered (all of it while
+        /// the game isn't ticking, as boot's loop does between slices), then
+        /// every line waiting, as `crate::agent::encode` writes them.
+        pub fn serve() -> Result<String, String> {
+            with(|s, r| {
+                if let Some(glue) = &s.game.late.agent {
+                    glue.after_slice(&s.runtime, game::presents::presents());
+                }
+                let out = r.take();
+                crate::agent::encode(out.iter().map(|o| match o {
+                    relay::Out::Line(id, line) => (*id, Some(line.as_str())),
+                    relay::Out::Closed(id) => (*id, None),
+                }))
+            })
+        }
     }
 
     /// The page's entry points for the services (wasm32 only), beside
@@ -800,6 +902,55 @@ mod enabled {
         #[unsafe(no_mangle)]
         pub extern "C" fn h2rt_audio_rate() -> u32 {
             super::AUDIO_RATE
+        }
+
+        /// The agent API's relayed connections (`super::agent`): each
+        /// returns 0, or 1 (logged) when the page did not ask for the
+        /// agent.
+        fn agent(what: &str, r: Result<(), String>) -> u32 {
+            match r {
+                Ok(()) => 0,
+                Err(e) => {
+                    log(&format!("{what}: {e}"));
+                    1
+                }
+            }
+        }
+
+        /// The dev server opened connection `id`.
+        #[unsafe(no_mangle)]
+        pub extern "C" fn h2rt_agent_open(id: u32) -> u32 {
+            agent("h2rt_agent_open", super::agent::open(id))
+        }
+
+        /// A line (UTF-8 at `ptr`, `len` bytes) from connection `id`.
+        ///
+        /// # Safety
+        /// `ptr..ptr+len` is readable.
+        #[unsafe(no_mangle)]
+        pub unsafe extern "C" fn h2rt_agent_line(id: u32, ptr: *const u8, len: u32) -> u32 {
+            // SAFETY: the caller's contract.
+            let bytes = if len == 0 { &[][..] } else { unsafe { std::slice::from_raw_parts(ptr, len as usize) } };
+            agent("h2rt_agent_line", super::agent::line(id, &String::from_utf8_lossy(bytes)))
+        }
+
+        /// Connection `id`'s client went.
+        #[unsafe(no_mangle)]
+        pub extern "C" fn h2rt_agent_close(id: u32) -> u32 {
+            agent("h2rt_agent_close", super::agent::close(id))
+        }
+
+        /// Between steps: answers what is due and leaves every line waiting
+        /// in the result buffer (`crate::agent::encode`). Returns 0, or 1
+        /// with the error there.
+        #[unsafe(no_mangle)]
+        pub extern "C" fn h2rt_agent_serve() -> u32 {
+            let (code, text) = match super::agent::serve() {
+                Ok(text) => (0, text),
+                Err(e) => (1, e),
+            };
+            crate::exports::set_result(text.into_bytes());
+            code
         }
     }
 

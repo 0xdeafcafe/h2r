@@ -356,7 +356,13 @@ struct State {
     /// Fills `world.*` results' `physics.standing_fits`
     /// ([`Agent::set_standing_fits`]).
     standing_fits: Option<Mutex<Box<dyn crate::reader::StandingFits>>>,
+    /// The methods this host answers ([`Agent::set_gate`]); `None`: all.
+    gate: Option<Gate>,
 }
+
+/// Which methods a host answers ([`Agent::set_gate`]): `Err(why)` refuses
+/// one with `UNAVAILABLE` and leaves it out of `session.methods`.
+pub type Gate = Box<dyn Fn(&str) -> Result<(), String> + Send>;
 
 struct Queued {
     conn: ConnId,
@@ -511,6 +517,17 @@ impl Agent {
         if s.conns.get(&conn).is_none_or(|c| c.streaming) {
             return;
         }
+        // A method this host can't answer is refused here, before it can
+        // queue, wait or run on any thread.
+        if let Ok(r) = &parsed
+            && let Some(Err(why)) = s.gate.as_ref().map(|g| g(&r.method))
+        {
+            // A notification gets no answer, refused or not.
+            if let Some(id) = r.id.clone() {
+                s.send(conn, Response::err(id, RpcError::new(code::UNAVAILABLE, why)));
+            }
+            return;
+        }
         match parsed {
             Ok(r) if s.shutdown => {
                 if let Some(id) = r.id {
@@ -580,6 +597,14 @@ impl Agent {
         if let Some(marks) = &state.editor_marks {
             marks.set_no_tick_hook();
         }
+    }
+
+    /// Answers only the methods `gate` lets through: a host that can't run
+    /// some of them (the browser's, `web_runtime::agent`) refuses the rest
+    /// with `UNAVAILABLE` and the reason `gate` gives, as each arrives, and
+    /// `session.methods` lists only what it lets through.
+    pub fn set_gate(&self, gate: impl Fn(&str) -> Result<(), String> + Send + 'static) {
+        self.lock().gate = Some(Box::new(gate));
     }
 
     /// Answers `name` with `f` (replacing an earlier one of that name).
@@ -1599,6 +1624,7 @@ impl State {
                     .chain(self.host.keys().cloned())
                     .chain(self.connection_reads.keys().cloned())
                     .chain(self.game_methods.keys().cloned())
+                    .filter(|m| self.gate.as_ref().is_none_or(|g| g(m).is_ok()))
                     .collect::<Vec<String>>(),
             )),
             method::CLAIM if self.conns.get(&conn).is_none_or(|c| c.closing) => Err(RpcError::new(
