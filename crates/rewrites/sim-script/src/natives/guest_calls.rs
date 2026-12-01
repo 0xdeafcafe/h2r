@@ -36,6 +36,8 @@ pub const SPECS: &[Spec] = &[
     Spec::new(0x002a_3ff0, "units_set_maximum_vitality", units_set_maximum_vitality as Body),
     Spec::new(0x002a_4040, "unit_set_current_vitality", unit_set_current_vitality as Body),
     Spec::new(0x002a_4090, "units_set_current_vitality", units_set_current_vitality as Body),
+    Spec::new(0x002a_40e0, "vehicle_load_magic", vehicle_load_magic as Body),
+    Spec::new(0x002a_4140, "vehicle_unload", vehicle_unload as Body),
     Spec::new(0x002a_44e0, "unit_doesnt_drop_items", unit_doesnt_drop_items as Body),
     Spec::new(0x002a_4520, "unit_impervious", unit_impervious as Body),
     Spec::new(0x002a_45c0, "unit_add_equipment", unit_add_equipment as Body),
@@ -283,6 +285,20 @@ pub const EVALUATORS: &[Evaluator] = &[
         ret: "void",
         start: 0x002a_40b5,
         code: &[0x85, 0xc0, 0x74, 0x18, 0x8b, 0x48, 0x08, 0x8b, 0x50, 0x04, 0x51, 0x8b, 0x08, 0x52, 0xe8, 0x68, 0x63, 0xe7, 0xff],
+    },
+    Evaluator {
+        evaluate: 0x002a_40e0,
+        params: &["object", "unit_seat_mapping", "object_list"],
+        ret: "short",
+        start: 0x002a_410e,
+        code: &[0x85, 0xc0, 0x74, 0x1f, 0x8b, 0x48, 0x08, 0x8b, 0x50, 0x04, 0x51, 0x52, 0x8b, 0x10, 0xe8, 0x9f, 0x6f, 0xe7, 0xff],
+    },
+    Evaluator {
+        evaluate: 0x002a_4140,
+        params: &["object", "unit_seat_mapping"],
+        ret: "short",
+        start: 0x002a_416e,
+        code: &[0x85, 0xc0, 0x74, 0x1a, 0x8b, 0x48, 0x04, 0x8b, 0x10, 0xe8, 0x34, 0x71, 0xe7, 0xff],
     },
     Evaluator {
         evaluate: 0x002a_44e0,
@@ -905,6 +921,24 @@ fn units_set_current_vitality(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> 
     let mut c = SoundCall::new(0x0011_a430, SoundThen::Void);
     c.stack = vec![long(a[1]), long(a[2])];
     c.ecx = Some(long(a[0]));
+    h.sound_call(c)?;
+    Ok(VOID)
+}
+
+/// `0x2a40e0` `vehicle_load_magic`(object, unit_seat_mapping, object_list) -> short: `0x11b0c0(long a1, long a2; edx long a0)`.
+fn vehicle_load_magic(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
+    let mut c = SoundCall::new(0x0011_b0c0, SoundThen::EaxMask { mask: 0xffff });
+    c.stack = vec![long(a[1]), long(a[2])];
+    c.edx = long(a[0]);
+    h.sound_call(c)?;
+    Ok(VOID)
+}
+
+/// `0x2a4140` `vehicle_unload`(object, unit_seat_mapping) -> short: `0x11b2b0(; ecx long a1, edx long a0)`.
+fn vehicle_unload(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
+    let mut c = SoundCall::new(0x0011_b2b0, SoundThen::EaxMask { mask: 0xffff });
+    c.ecx = Some(long(a[1]));
+    c.edx = long(a[0]);
     h.sound_call(c)?;
     Ok(VOID)
 }

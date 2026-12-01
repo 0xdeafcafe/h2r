@@ -37,12 +37,6 @@ impl GeneratedHost for GuestHost<'_> {
     fn leaf_0011ac30(&mut self, a0: u32, a1: u32, a2: u32) -> HostResult<u32> {
         self.at(|m| super::leaves::leaf_0011ac30(m, a0, a1, a2))
     }
-    fn leaf_0011b0c0(&mut self, a0: u32, a1: u32, a2: u32) -> HostResult<u32> {
-        self.at(|m| super::leaves::leaf_0011b0c0(m, a0, a1, a2))
-    }
-    fn leaf_0011b2b0(&mut self, a0: u32, a1: u32) -> HostResult<u32> {
-        self.at(|m| super::leaves::leaf_0011b2b0(m, a0, a1))
-    }
     fn leaf_00107140(&mut self, a0: u32, a1: u32) -> HostResult<u32> {
         self.at(|m| super::leaves::leaf_00107140(m, a0, a1))
     }

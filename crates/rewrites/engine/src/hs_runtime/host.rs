@@ -14,7 +14,6 @@ pub mod eye;
 mod generated;
 mod leaves;
 mod unit_actions;
-mod unit_enter;
 mod unit_lists;
 
 use super::{COUNT, FIRST, GAME_GLOBALS, GuestEngine, NODE_NEXT, NODE_OBJECT, NODES, OBJECTS, ai, builtins};

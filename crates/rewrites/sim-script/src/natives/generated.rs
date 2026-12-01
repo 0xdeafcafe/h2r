@@ -27,10 +27,6 @@ pub trait GeneratedHost {
     fn leaf_0011b520(&mut self, a0: u32, a1: u8, a2: u32, a3: u32, a4: u32, a5: u32) -> HostResult<u32>;
     /// The guest leaf `0x0011ac30` of `vehicle_test_seat_list` (`0x002a3d50`).
     fn leaf_0011ac30(&mut self, a0: u32, a1: u32, a2: u32) -> HostResult<u32>;
-    /// The guest leaf `0x0011b0c0` of `vehicle_load_magic` (`0x002a40e0`).
-    fn leaf_0011b0c0(&mut self, a0: u32, a1: u32, a2: u32) -> HostResult<u32>;
-    /// The guest leaf `0x0011b2b0` of `vehicle_unload` (`0x002a4140`).
-    fn leaf_0011b2b0(&mut self, a0: u32, a1: u32) -> HostResult<u32>;
     /// The guest leaf `0x00107140` of `device_set_position` (`0x002a47f0`).
     fn leaf_00107140(&mut self, a0: u32, a1: u32) -> HostResult<u32>;
     /// The guest leaf `0x001071e0` of `device_group_set` (`0x002a4970`).
@@ -84,8 +80,6 @@ pub const SPECS: &[Spec] = &[
     Spec::new(0x002a3520, "custom_animation", custom_animation as Body),
     Spec::new(0x002a3590, "custom_animation_loop", custom_animation_loop as Body),
     Spec::new(0x002a3d50, "vehicle_test_seat_list", vehicle_test_seat_list as Body),
-    Spec::new(0x002a40e0, "vehicle_load_magic", vehicle_load_magic as Body),
-    Spec::new(0x002a4140, "vehicle_unload", vehicle_unload as Body),
     Spec::new(0x002a47f0, "device_set_position", device_set_position as Body),
     Spec::new(0x002a4970, "device_group_set", device_group_set as Body),
     Spec::new(0x002a4b90, "device_set_position_track", device_set_position_track as Body),
@@ -168,16 +162,6 @@ fn custom_animation_loop(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
 /// `0x002a3d50` (`vehicle_test_seat_list`): the unpacked cells to the leaf `0x0011ac30`.
 fn vehicle_test_seat_list(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
     Ok(Cell(h.leaf_0011ac30(args[1].0, args[2].0, args[0].0)?))
-}
-
-/// `0x002a40e0` (`vehicle_load_magic`): the unpacked cells to the leaf `0x0011b0c0`.
-fn vehicle_load_magic(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
-    Ok(Cell(h.leaf_0011b0c0(args[1].0, args[2].0, args[0].0)?))
-}
-
-/// `0x002a4140` (`vehicle_unload`): the unpacked cells to the leaf `0x0011b2b0`.
-fn vehicle_unload(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
-    Ok(Cell(h.leaf_0011b2b0(args[1].0, args[0].0)?))
 }
 
 /// `0x002a47f0` (`device_set_position`): the unpacked cells to the leaf `0x00107140`.
@@ -323,14 +307,6 @@ impl GeneratedHost for super::tests::Mock {
     fn leaf_0011ac30(&mut self, a0: u32, a1: u32, a2: u32) -> HostResult<u32> {
         let _ = (a0, a1, a2,);
         unreachable!("the host's leaf_0011ac30 is run by the differential")
-    }
-    fn leaf_0011b0c0(&mut self, a0: u32, a1: u32, a2: u32) -> HostResult<u32> {
-        let _ = (a0, a1, a2,);
-        unreachable!("the host's leaf_0011b0c0 is run by the differential")
-    }
-    fn leaf_0011b2b0(&mut self, a0: u32, a1: u32) -> HostResult<u32> {
-        let _ = (a0, a1,);
-        unreachable!("the host's leaf_0011b2b0 is run by the differential")
     }
     fn leaf_00107140(&mut self, a0: u32, a1: u32) -> HostResult<u32> {
         let _ = (a0, a1,);

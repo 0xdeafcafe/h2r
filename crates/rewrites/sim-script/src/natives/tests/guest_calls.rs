@@ -303,6 +303,7 @@ fn decode(e: &Evaluator) -> SoundCall {
                 let then = match e.ret {
                     "void" => SoundThen::Void,
                     "boolean" => SoundThen::EaxMask { mask: 0xff },
+                    "short" => SoundThen::EaxMask { mask: 0xffff },
                     _ => SoundThen::Eax,
                 };
                 let mut call = SoundCall::new(entry, then);
@@ -371,4 +372,22 @@ fn the_marshal_code_starts_at_the_unpack_return() {
             );
         }
     }
+}
+
+#[test]
+fn the_vehicle_seat_requests_run_the_retail_leaves() {
+    // vehicle_load_magic (vehicle, seats, list): `0x11b0c0(seats, list; edx
+    // vehicle)`; vehicle_unload (vehicle, seats): `0x11b2b0(; ecx seats, edx
+    // vehicle)`. The seat requests (`0xe6900` and its handlers `0xea830`,
+    // `0xeab80`, `0xeaea0`) run in retail, answering a short.
+    let c = one(0x002a_40e0, &[0xe000_0001, 0xe000_0002, 0xe000_0003]);
+    assert_eq!(
+        (c.entry, c.stack, c.edx, c.then),
+        (0x11b0c0, vec![0xe000_0002, 0xe000_0003], 0xe000_0001, SoundThen::EaxMask { mask: 0xffff })
+    );
+    let c = one(0x002a_4140, &[0xe000_0001, 0xe000_0002]);
+    assert_eq!(
+        (c.entry, c.ecx, c.edx, c.then),
+        (0x11b2b0, Some(0xe000_0002), 0xe000_0001, SoundThen::EaxMask { mask: 0xffff })
+    );
 }
