@@ -172,9 +172,6 @@ pub(super) enum ObjectModelRefusal {
     /// The object's `slots` models are past the `limit` of the setup's
     /// table.
     ModelSlots { slots: u32, limit: u32 },
-    /// The model `model`'s extra resource `resource` is resident but
-    /// `touch` asked for a load.
-    ModelResource { model: u32, resource: u32 },
     /// No mounted model for `datum`: the native renderer has not made its
     /// node maps.
     NodeMaps { datum: u32 },
@@ -261,9 +258,6 @@ impl std::fmt::Debug for ObjectModelRefusal {
         match *self {
             Self::ModelSlots { slots, limit } => {
                 write!(f, "model slots: {slots} (at most {limit})")
-            }
-            Self::ModelResource { model, resource } => {
-                write!(f, "model {model:#x}: resource {resource:#x} needs a load")
             }
             Self::NodeMaps { datum } => {
                 write!(f, "node maps: model {datum:#x} is not mounted")

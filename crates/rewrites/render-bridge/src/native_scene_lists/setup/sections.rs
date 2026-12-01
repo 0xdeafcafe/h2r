@@ -102,11 +102,11 @@ pub(super) fn prepare(
                 Err(Refusal::Residency) if scene.geometry.is_some() => false,
                 touched => touched?,
             };
+            // `0x0004bda5`..`0x0004bdb4`: a resident extra resource sets the
+            // record's effect bit 6 (`0x0004bdb4`), which caps the model
+            // tier at 4 (`0x0004be58`) and sets the record's draw flag.
             if resident {
-                return Err(Refusal::ObjectModel(ObjectModelRefusal::ModelResource {
-                    model: datum,
-                    resource,
-                }));
+                prepared.effect_flags = 0x40;
             }
         }
     }
@@ -150,7 +150,7 @@ pub(super) fn prepare(
         } else {
             ABSENT
         };
-        choose_lod(m, body, hlmt, state.distance, old, lod)?
+        choose_lod(m, body, hlmt, state.distance, old, lod, prepared.effect_flags & 0x40 != 0)?
     };
     let mut current = initial;
     for i in 0..slots {
@@ -412,12 +412,12 @@ fn effects(
     let flags = m.u32(at(hlmt, 0x9c)?)?;
     let kind = m.u8(at(body, 0xaa)?)?;
     let alpha = if flags & 1 != 0 {
-        prepared.effect_flags = 6;
+        prepared.effect_flags |= 6;
         Some(m.f32(0x0045_e0dc)?)
     } else if kind <= 1 {
         let alpha = m.f32(at(body, 0x2b0)?)?;
         if alpha > m.f32(DISTANCE_EPSILON)? {
-            prepared.effect_flags = 2;
+            prepared.effect_flags |= 2;
             Some(alpha)
         } else {
             None
@@ -513,6 +513,7 @@ fn choose_lod(
     mut distance: f32,
     old: u8,
     lod: LodDetail,
+    capped: bool,
 ) -> Result<u8> {
     if lod == LodDetail::Highest {
         return finest_allowed(m);
@@ -581,7 +582,8 @@ fn choose_lod(
         m.f32(LOD_KEEP_COARSER)?,
         m.f32(LOD_KEEP_FINER)?,
     );
-    Ok(lod.min(limit as u8))
+    // `0x0004be5f`: an object with a resident extra resource is capped at 4.
+    Ok(lod.min(if capped { 4 } else { limit as u8 }))
 }
 
 fn lod_fraction(distance: f32, thresholds: [f32; 6], upper: f32, cap: f32) -> (u8, f32) {
@@ -855,5 +857,24 @@ mod tests {
         assert_eq!(hysteresis(2, 0.75, 1, 0.5, 0.75), 2);
         assert_eq!(hysteresis(2, 0.9, 1, 0.5, 0.75), 1);
         assert_eq!(hysteresis(2, 0.9, ABSENT, 0.5, 0.75), 2);
+    }
+
+    /// `0x0004be5f`: a resident extra resource caps the tier at 4, whatever
+    /// the render's limit; without one the limit is the cap.
+    #[test]
+    fn resident_extra_resource_caps_the_tier_at_four() {
+        use guest_layout::testing::FakeGuest;
+        const BODY: u32 = 0x1000;
+        const HLMT: u32 = 0x2000;
+        let mut mem = FakeGuest::new();
+        mem.map(BODY, 0x200).map(HLMT, 0x100).map(0x004b_a000, 0x40);
+        mem.map(0x0045_dc00, 0x100).map(0x0044_ae00, 0x100).map(0x0045_e300, 0x100);
+        mem.put_u32(MAX_LOD, 5).put_f32(LOD_FRACTION_MAX, 1.0);
+        for (i, cut) in [100.0f32, 80.0, 60.0, 40.0, 20.0, 0.0].into_iter().enumerate() {
+            mem.put_f32(HLMT + 0x28 + 0xc + 4 * i as u32, cut);
+        }
+        let pick = |capped| choose_lod(&mem, BODY, HLMT, 0.0, ABSENT, LodDetail::Retail, capped).unwrap();
+        assert_eq!(pick(false), 5);
+        assert_eq!(pick(true), 4);
     }
 }
