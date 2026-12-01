@@ -9,6 +9,7 @@
 use std::collections::BTreeMap;
 
 use guest_layout::memory::GuestMemory;
+use engine::particle_model::{self, Placement};
 use engine::particle_walk::{self as pw, Call, Emitted};
 use native_render::particle_mirror::{self as nm, Key};
 use native_render::particle_system::Spawn;
@@ -31,10 +32,12 @@ pub struct Births {
 
 /// One particle model's particle (`PRTM`, the callback `0x00224fd0`):
 /// what the callback draws it from, by value.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ModelParticle {
     /// The particle model's tag data (`[draw]`).
     pub model: u32,
+    /// The model's `shad` datum (`+0x1c`, `0x00224db6`): its pass draws it.
+    pub shader: u32,
     /// The model's part record the particle takes (`0x00224fe4` on): its
     /// lane `+0x1a` modulo the model's `+0x80` count, the record at
     /// `+0x84` plus 8 each, and the two words of it the draw reads
@@ -44,6 +47,10 @@ pub struct ModelParticle {
     /// The callback's arguments: the position, axis, size and tint, and
     /// the inputs after its caching.
     pub emitted: Emitted,
+    /// What the callback pushes for the draw, from those arguments
+    /// ([`engine::particle_model::place`]): the transform's three rows with
+    /// the position, and the tint.
+    pub placement: Placement,
 }
 
 /// One particle-model walk's particles and the input block's writes.
@@ -69,7 +76,8 @@ fn part_of(m: &dyn GuestMemory, model: u32, lane: u16) -> Result<(u32, [u16; 2])
 
 /// The particle-model walk entered as `call` (callback `0x00224fd0`) as
 /// its particles. `Err` names why not: the walk's refusal, `no_parts` (the
-/// model's `+0x80` count is 0, where the guest's `idiv` traps) or `fault`.
+/// model's `+0x80` count is 0, where the guest's `idiv` traps), the
+/// placement's (`orientation_other`, or an arithmetic refusal) or `fault`.
 pub fn model_births(m: &dyn GuestMemory, call: Call, mxcsr: u32, fcw: u16) -> Result<ModelBirths, &'static str> {
     let w = pw::walk(m, call, mxcsr, fcw).map_err(pw::Refused::name)?;
     let mut particles = Vec::with_capacity(w.emitted.len());
@@ -77,9 +85,11 @@ pub fn model_births(m: &dyn GuestMemory, call: Call, mxcsr: u32, fcw: u16) -> Re
         return Ok(ModelBirths { particles, writes: w.writes });
     }
     let model = m.u32(call.draw).map_err(|_| "fault")?;
+    let shader = m.u32(model.wrapping_add(0x1c)).map_err(|_| "fault")?;
     for e in &w.emitted {
         let (slot, part) = part_of(m, model, e.lane)?;
-        particles.push(ModelParticle { model, slot, part, emitted: *e });
+        let placement = particle_model::place(m, mxcsr, fcw, model, call.state, e)?;
+        particles.push(ModelParticle { model, shader, slot, part, emitted: *e, placement });
     }
     Ok(ModelBirths { particles, writes: w.writes })
 }

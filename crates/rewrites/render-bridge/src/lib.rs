@@ -45,6 +45,8 @@ pub mod particle_births;
 #[cfg(feature = "native-render")]
 pub mod native_particle_walk;
 #[cfg(feature = "native-render")]
+pub mod native_particle_models;
+#[cfg(feature = "native-render")]
 pub mod native_effects;
 #[cfg(feature = "native-render")]
 mod native_billboards;

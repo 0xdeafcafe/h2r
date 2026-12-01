@@ -63,10 +63,11 @@ pub trait Host: Send + Sync {
     /// default is no stage: a gap, logged once, and the particles draw as
     /// nothing; a host with a model stage takes them here.
     fn publish_models(&self, particles: Vec<ModelParticle>) {
-        crate::gap::once(
-            "particle model: the frame's PRTM particles (callback 0x00224fd0) reach the seal with no model stage to draw them",
-        );
-        drop(particles);
+        if !particles.is_empty() {
+            crate::gap::once(
+                "particle model: the frame's PRTM particles (callback 0x00224fd0) reach the seal with no model stage to draw them",
+            );
+        }
     }
     /// The path of the `prt3` tag whose data is at `definition`, for a
     /// refusal's log line; `None` when it is not known. Asked once a
@@ -252,6 +253,39 @@ fn answer_model(mem: &mut dyn GuestMemory, call: Call, mxcsr: u32, fcw: u16) {
     with_models(|f| f.extend(particles));
 }
 
+/// Where the model walk's input block (`+0`, 0x54 bytes) and draw record
+/// (`+0x60`: the model data, the tint register's index) sit in the scratch
+/// the caller gives it.
+pub const MODEL_SCRATCH: u32 = 0x100;
+
+/// The walk of the `PRTM` draw `0x00224db0` for `system` at `location`,
+/// the model data at `model`: the draw's prologue (its input block, the
+/// emitter inputs the model reads cached) and the walk with callback
+/// `0x00224fd0`, answered here as [`answer`] answers a hooked one, with no
+/// guest code run (the draw's device setup has no native answer, and the
+/// model stage draws instead). `scratch` is [`MODEL_SCRATCH`] bytes of the
+/// guest nothing else holds. A refusal is a gap by name; a walk that does
+/// not read panics.
+pub fn walk_model(mem: &mut dyn GuestMemory, scratch: u32, system: u32, location: u32, model: u32, mxcsr: u32, fcw: u16) {
+    let (state, draw) = (scratch, scratch.wrapping_add(0x60));
+    if mem.set_u32(draw, model).and_then(|()| mem.set_u32(draw.wrapping_add(4), u32::MAX)).is_err() {
+        fault();
+    }
+    match engine::particle_model::start(&*mem, mxcsr, fcw, state, system, location, model) {
+        Ok(block) => {
+            if write(mem, &block).is_err() {
+                fault();
+            }
+        }
+        Err("fault") => fault(),
+        Err(name) => {
+            count("model_refused", 1);
+            return refused(&*mem, draw, name);
+        }
+    }
+    answer_model(mem, Call { system, location, callback: pw::MODEL_ENTRY, draw, state }, mxcsr, fcw);
+}
+
 /// A walk that does not read: a guest memory fault stops
 /// (docs/graphics/retire-d3d.md).
 fn fault() -> ! {
@@ -327,9 +361,8 @@ pub fn frame_end() {
     let models = with_models(std::mem::take);
     if let Some(h) = host() {
         h.publish(batches);
-        if !models.is_empty() {
-            h.publish_models(models);
-        }
+        // Every frame: a frame with none replaces the last one's.
+        h.publish_models(models);
     }
 }
 
@@ -512,6 +545,7 @@ mod tests {
     fn a_model_particle() -> ModelParticle {
         ModelParticle {
             model: 1,
+            shader: 2,
             slot: 0,
             part: [0, 0],
             emitted: engine::particle_walk::Emitted {
@@ -525,7 +559,22 @@ mod tests {
                     packed: 0,
                     lane: 0,
                 },
+            placement: engine::particle_model::Placement { rows: [[0.0; 4]; 3], tint: [0.0; 4] },
         }
+    }
+
+    #[test]
+    fn a_model_draws_walk_is_made_here_over_the_prologues_block() {
+        const SCRATCH: u32 = 0x0050_9000;
+        const MODEL: u32 = 0x0050_8000;
+        let mut m = world(pw::MODEL_ENTRY, true);
+        set_host(Arc::new(Recorder::default()));
+        // No particle input to cache; the draw record names the model.
+        walk_model(&mut m, SCRATCH, SYSTEM, LOCATION, MODEL, 0x1f80, 0x027f);
+        assert_eq!((m.u32(SCRATCH + 0x44).unwrap(), m.u32(SCRATCH + 0x48).unwrap()), (0, SYSTEM));
+        assert_eq!((m.u32(SCRATCH + 0x4c).unwrap(), m.u32(SCRATCH + 0x50).unwrap()), (LOCATION, 0));
+        assert_eq!((m.u32(SCRATCH + 0x60).unwrap(), m.u32(SCRATCH + 0x64).unwrap()), (MODEL, u32::MAX));
+        assert_eq!((tested("model_taken"), tested("model_refused")), (1, 0));
     }
 
     #[test]

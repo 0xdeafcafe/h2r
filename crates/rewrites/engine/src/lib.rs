@@ -61,6 +61,7 @@ pub mod ocean_grid;
 pub mod parity_trace;
 pub mod particle_emission;
 pub mod particle_seen;
+pub mod particle_model;
 pub mod particle_walk;
 pub mod planar_fog;
 pub mod render;

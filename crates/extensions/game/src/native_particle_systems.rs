@@ -24,7 +24,7 @@ use native_render::particle_definition as pd;
 use native_render::particle_mirror::{self as nm, Key};
 use native_render::particle_set::{self, Set, SpriteBitmap, System};
 use native_render::particle_system::{Definition, Look, Sprite, orientation};
-use render_bridge::particle_births::Batch;
+use render_bridge::particle_births::{Batch, ModelParticle};
 use tags::effects::{Ctx, EffectTag};
 use tags::effects::particle::Particle;
 
@@ -374,6 +374,33 @@ impl render_bridge::native_particle_walk::Host for Systems {
             .and_then(|t| t.name.clone())
     }
 
+    /// The frame's `PRTM` particles, placed by the walk (the transform and
+    /// tint the callback `0x00224fd0` pushes, `engine::particle_model`),
+    /// as the model stage's instances: one a particle, in the guest's order,
+    /// each of the model's part its lane took.
+    fn publish_models(&self, particles: Vec<ModelParticle>) {
+        let instances = particles
+            .into_iter()
+            .map(|p| render_bridge::native_particle_models::Instance {
+                model: p.model,
+                shader: p.shader,
+                first_index: p.part[0],
+                index_count: p.part[1],
+                rows: p.placement.rows,
+                tint: p.placement.tint,
+            })
+            .collect::<Vec<_>>();
+        render_bridge::native_layers::count(15, "particle_model_instances", instances.len() as u64);
+        if !instances.is_empty() {
+            // The placement is done and the instances are the stage's to take;
+            // no stage loads a `PRTM`'s mesh yet, so they draw as nothing.
+            render_bridge::gap::once(
+                "particle model: placed PRTM instances (render_bridge::native_particle_models) have no mesh stage to draw them",
+            );
+        }
+        render_bridge::native_particle_models::publish(instances);
+    }
+
     fn publish(&self, batches: Vec<Batch>) {
         let generation = render_bridge::native_map_work::generation();
         let mut parts = self.parts.lock().unwrap_or_else(|e| e.into_inner());
@@ -561,5 +588,39 @@ mod tests {
         let mut bare = shaded(0, 4);
         bare.set_u32(PRT3 + 0x8c, 0).unwrap();
         assert_eq!(sprite_page(&bare, PRT3, BITMAP), Ok(0), "no compiled shader");
+    }
+    #[test]
+    fn placed_model_particles_reach_the_model_stage_in_order_with_their_part_and_shader() {
+        use render_bridge::native_particle_walk::Host;
+        let emitted = engine::particle_walk::Emitted {
+            particle: 0,
+            position: [0; 3],
+            axis: [0; 3],
+            size: 0,
+            tint: [0; 4],
+            inputs: [0; 16],
+            words: 0,
+            packed: 0,
+            lane: 0,
+        };
+        let particle = |model: u32, part: [u16; 2], x: f32| ModelParticle {
+            model,
+            shader: 9,
+            slot: 0,
+            part,
+            emitted,
+            placement: engine::particle_model::Placement {
+                rows: [[x, 0.0, 0.0, 1.0], [0.0, x, 0.0, 2.0], [0.0, 0.0, x, 3.0]],
+                tint: [0.1, 0.2, 0.3, 0.4],
+            },
+        };
+        render_bridge::native_particle_models::take();
+        Systems::default().publish_models(vec![particle(0x100, [6, 12], 2.0), particle(0x200, [0, 3], 4.0)]);
+        let got = render_bridge::native_particle_models::take();
+        assert_eq!(got.len(), 2);
+        assert_eq!((got[0].model, got[0].shader, got[0].first_index, got[0].index_count), (0x100, 9, 6, 12));
+        assert_eq!((got[1].model, got[1].first_index, got[1].index_count), (0x200, 0, 3));
+        assert_eq!(got[1].rows[2], [0.0, 0.0, 4.0, 3.0]);
+        assert_eq!(got[1].tint, [0.1, 0.2, 0.3, 0.4]);
     }
 }
