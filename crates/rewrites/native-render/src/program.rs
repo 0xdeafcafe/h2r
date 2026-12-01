@@ -884,17 +884,38 @@ pub(crate) fn pixel_parity_with(
     sampled: [bool; 4],
     border: bool,
 ) -> Result<(), String> {
+    pixel_parity_fog(def, stages, sampled, border, false)
+}
+
+/// Whether any combiner of `def` reads the fog register (its final
+/// combiner's inputs or a stage's). The pass then needs the device's fog
+/// unit and colour, which the caller supplies per draw
+/// ([`crate::fog_gpu::FogWords`]).
+pub fn reads_fog(def: &PixelShaderDef) -> bool {
     let c = def.decode();
-    let Some(f) = c.final_combiner else {
-        return Err("no final combiner (D3D builds one from the fog and specular states)".into());
-    };
-    let fog = c
-        .stages
+    let Some(f) = c.final_combiner else { return false };
+    c.stages
         .iter()
         .flat_map(|s| s.rgb.inputs.iter().chain(&s.alpha.inputs))
         .chain(&[f.a, f.b, f.c, f.d, f.e, f.f, f.g])
-        .any(|i| i.reg == psh::Reg::Fog);
-    if fog {
+        .any(|i| i.reg == psh::Reg::Fog)
+}
+
+/// [`pixel_parity_with`], with a read of the fog register allowed
+/// (`fog`) where the pass is given the device's fog per draw: the light
+/// passes ([`crate::light_gpu::LightDevice`]).
+pub(crate) fn pixel_parity_fog(
+    def: &PixelShaderDef,
+    stages: &[StageStates],
+    sampled: [bool; 4],
+    border: bool,
+    fog: bool,
+) -> Result<(), String> {
+    let c = def.decode();
+    if c.final_combiner.is_none() {
+        return Err("no final combiner (D3D builds one from the fog and specular states)".into());
+    }
+    if !fog && reads_fog(def) {
         return Err("reads the fog register".into());
     }
     for (n, m) in c.texture_modes.iter().enumerate() {

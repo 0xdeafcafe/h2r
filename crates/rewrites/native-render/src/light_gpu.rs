@@ -754,12 +754,47 @@ fn uniform_layout(align: u64) -> (u64, u64) {
     (pixel, pixel + up(PixelUniforms::SIZE as u64))
 }
 
+/// What a light pass takes from the device at the light's call, for the
+/// programs that read it ([`LightProgram::reads_fog`],
+/// [`LightProgram::reads_c18`]); the glue resolves each from the guest.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct LightDevice {
+    /// The fog unit and colour the pass's fog words resolve to over the
+    /// device's ([`LightProgram::fog_unit`]).
+    pub fog: Option<(shaders::psh::fog::Fog, [f32; 4])>,
+    /// Hardware `c[18]`: the material bank's row, which the last
+    /// `0x00018e80` upload wrote (or the next draw's will).
+    pub c18: Option<[u32; 4]>,
+}
+
+impl LightDevice {
+    /// The device's state in `program`'s uniforms where it reads it: the
+    /// fog unit and colour in the fog register's, the bank's row in
+    /// `c[18]`. A program that reads one without the draw supplying it is
+    /// a fault (the glue refuses such a draw before it is made).
+    pub fn apply(&self, program: &LightProgram, vertex: &mut VertexUniforms, pixel: &mut PixelUniforms) {
+        if program.reads_fog() {
+            let (fog, color) = self.fog.expect(
+                "a light pass that reads the fog register is drawn with the device's fog",
+            );
+            pixel.fog = fog.uniform();
+            pixel.fog_color = color;
+        }
+        if program.reads_c18 {
+            let row = self.c18.expect("a caster that reads c[18] is drawn with the bank's row");
+            vertex.constants[18] = row.map(f32::from_bits);
+        }
+    }
+}
+
 /// One draw of a lit or caster pass: its uploaded GPU resources, material
 /// inputs, frame constants or shadow projection, and the world's index
 /// ranges it covers.
 pub struct LightDraw<'a> {
     pub program: &'a LightProgram,
     pub gpu: &'a Mutex<LightGpu>,
+    /// The device state the program reads ([`LightDevice`]).
+    pub device: LightDevice,
     pub cull: Option<Cull>,
     /// The pass's animation sampled at this draw's clock
     /// ([`LightProgram::animation`]); `None` draws the program's own
@@ -829,6 +864,7 @@ impl LightDraw<'_> {
             Some(projection) => crate::shadow_look::shadow_vertex(&vertex, projection),
             None => light_vertex(&vertex, self.frame),
         };
+        self.device.apply(self.program, &mut vertex, &mut pixel);
         if let Some(m) = &self.model {
             model_part(&mut vertex, &mut pixel, m.nodes, m.decompression, m.aux_depth);
         }
@@ -1385,6 +1421,8 @@ mod tests {
             },
             inherits_cull: false,
             copies_target: false,
+            fog: Default::default(),
+            reads_c18: false,
             animation: None,
         };
         let view = ViewInputs {
@@ -1398,6 +1436,7 @@ mod tests {
         let range = 0..3;
         let gpu = prepared_gpu(device, queue, &set, &program);
         let draw = LightDraw {
+            device: Default::default(),
             program: &program,
             gpu: &gpu,
             cull: None,
@@ -1541,6 +1580,8 @@ mod tests {
             },
             inherits_cull: false,
             copies_target: false,
+            fog: Default::default(),
+            reads_c18: false,
             animation: None,
         }
     }
@@ -1592,6 +1633,7 @@ mod tests {
             ranges: &'a [std::ops::Range<u32>],
         ) -> LightDraw<'a> {
             LightDraw {
+                device: Default::default(),
                 program,
                 gpu,
                 cull: None,
@@ -1837,6 +1879,7 @@ mod tests {
         let rows = [[0., 1., 0., -3.], [-1., 0., 0., 4.], [0., 0., 1., 5.]];
         let range = 0..3;
         let draw = LightDraw {
+            device: Default::default(),
             program: &program,
             gpu: &gpu,
             cull: None,
@@ -2006,6 +2049,8 @@ mod tests {
             },
             inherits_cull: false,
             copies_target: false,
+            fog: Default::default(),
+            reads_c18: false,
             animation: None,
         };
         let gpu = prepared_gpu(device, queue, &set, &program);
@@ -2047,6 +2092,7 @@ mod tests {
         };
         let range = 0..3;
         let draw = LightDraw {
+            device: Default::default(),
             program: &program,
             gpu: &gpu,
             cull: None,

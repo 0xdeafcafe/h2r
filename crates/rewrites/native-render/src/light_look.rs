@@ -21,6 +21,7 @@ use tags::shader::{PSDEF_SIZE, StageStates};
 use shaders::psh::{PixelUniforms, TextureDim};
 use shaders::vsh::VertexUniforms;
 
+use crate::fog_gpu::FogWords;
 use crate::engine_states::{EngineStateRefusal, apply_static};
 use crate::lights::LightConstants;
 use crate::pass_state::{PassState, StateRefusal, pass_state};
@@ -219,6 +220,10 @@ pub struct LightLook {
     /// The implementation's flag bit 20
     /// ([`tags::material::ResolvedImplementation::copies_target`]).
     pub copies_target: bool,
+    /// The fog words the implementation's render states set
+    /// ([`FogWords::from_states`]), over the device's at the light's call
+    /// where the pixel shader reads the fog register.
+    pub fog: FogWords,
 }
 
 /// Why a light's pass stays on the D3D path.
@@ -369,6 +374,7 @@ pub fn animated_light_look(
             gfx::state::RenderStateType::CullMode,
         ),
         copies_target: imp.copies_target,
+        fog: FogWords::from_states(&imp.render_states),
         state,
     };
     Ok((look, animation))
@@ -407,12 +413,40 @@ pub struct LightProgram {
     /// The pass's flag bit 20: a flagged shader's draw with it makes the
     /// frame's structure target copy (`0x0003bea0`).
     pub copies_target: bool,
+    /// The fog words the pass sets itself; a pass whose pixel shader reads
+    /// the fog register ([`LightProgram::reads_fog`]) takes the rest from
+    /// the device at the light's call (`FogWords::resolve`).
+    pub fog: FogWords,
+    /// The vertex program reads `c[18]` without the material setting it:
+    /// the draw takes the register as the last bank upload left it
+    /// (`0x00018e80`; `LightDevice::c18`). Only the caster's
+    /// `shadow_buffer_generation` does (`oT0 = (uv * c[172] * c[18]) * c[20]`).
+    pub reads_c18: bool,
     /// What the instance animates in the pass, sampled at each draw's
     /// clock over this program's uniforms ([`LightDraw::sample`]);
     /// `None` when nothing animates.
     ///
     /// [`LightDraw::sample`]: crate::light_gpu::LightDraw::sample
     pub animation: Option<crate::layer_pass::PassAnimation>,
+}
+
+impl LightProgram {
+    /// The fog unit and colour this pass draws with: its own fog words
+    /// over the device's (`device[i]` at `FOG_WORD_SLOTS[i]`,
+    /// [`FogWords::resolve`]) through D3D's translation to the fog unit
+    /// (`gfx::guest_program::d3d_fog`). `None` when a word is neither the
+    /// pass's nor the device's.
+    pub fn fog_unit(&self, device: &[Option<u32>; 7]) -> Option<(shaders::psh::fog::Fog, [f32; 4])> {
+        let w = self.fog.resolve(device)?;
+        let fog = gfx::guest_program::d3d_fog(w[0] != 0, w[1], w[2], w[3], w[4], w[5] != 0).fog;
+        Some((fog, shaders::psh::argb(w[6])))
+    }
+
+    /// Whether the pixel shader reads the fog register, which the draw
+    /// then fills from the device's fog ([`crate::light_gpu::LightDevice::fog`]).
+    pub fn reads_fog(&self) -> bool {
+        crate::program::reads_fog(&self.def)
+    }
 }
 
 /// Vertex fetch for the world-space light classification.
@@ -502,7 +536,7 @@ fn compile(
         sun_receive: false,
         view: crate::program::ViewGiven::game_view("lights"),
     })?;
-    crate::program::pixel_parity_with(&t.def, &look.stage_states, t.dims.map(|d| d.is_some()), true)?;
+    crate::program::pixel_parity_fog(&t.def, &look.stage_states, t.dims.map(|d| d.is_some()), true, true)?;
     // The frame is uploaded before the material binds its constants. Our
     // per-light upload supplies all nine rows together.
     if look.vertex_constants.iter().any(|r| {
@@ -553,6 +587,8 @@ fn compile(
         inputs: t.inputs,
         inherits_cull: look.inherits_cull,
         copies_target: look.copies_target,
+        fog: look.fog,
+        reads_c18: false,
         animation: None,
         wgsl: t.wgsl,
         stages: look.textures,

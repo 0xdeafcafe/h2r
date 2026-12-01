@@ -111,6 +111,25 @@ fn log_gap(why: std::fmt::Arguments) {
     logging::warn_once!(target: "native_lights", "not drawn, lights: {why}");
 }
 
+/// The device state `program` reads at a light's call: its fog resolved
+/// over `fog_words` and the bank's `c[18]` row, or what is missing. A
+/// program that reads neither gets the default.
+fn device_for(
+    program: &LightProgram, fog_words: &[Option<u32>; 7], c18: Option<[u32; 4]>,
+) -> Result<native_render::light_gpu::LightDevice, &'static str> {
+    let fog = if program.reads_fog() {
+        Some(program.fog_unit(fog_words).ok_or("a pass reading the fog register has a fog state the device does not hold")?)
+    } else {
+        None
+    };
+    let c18 = if program.reads_c18 {
+        Some(c18.ok_or("the material bank's c[18] row does not read")?)
+    } else {
+        None
+    };
+    Ok(native_render::light_gpu::LightDevice { fog, c18 })
+}
+
 /// A part whose pass the native program cannot read ([`Keep::Refused`]):
 /// named once, and that part alone is left out of the light or shadow,
 /// whose other parts draw.
@@ -186,6 +205,23 @@ impl Glue {
             Some(rect) => rect,
             None => return Err(Keep::Unsupported("a light scissor from the device")),
         };
+        // A pass that reads the fog register or an unset `c[18]` takes them
+        // from the device at this call; one that cannot have them costs
+        // its draw, not the light.
+        let fog_words = crate::native_fog_glue::device_fog_words(mem);
+        let c18 = crate::native_objects_glue::bank_row18(mem);
+        draws.retain(|p| match device_for(&p.compiled.program, &fog_words, c18) {
+            Ok(_) => true,
+            Err(why) => {
+                part_refused(&Keep::Refused(why.into()));
+                false
+            }
+        });
+        if draws.is_empty() {
+            return Err(Keep::Unsupported(
+                "no supported light draws in the active list",
+            ));
+        }
         // A pass that sets no CULLMODE draws with the one the guest's
         // render-state shadow holds at the light's call.
         let device = if draws.iter().any(|p| p.compiled.program.inherits_cull) {
@@ -212,6 +248,8 @@ impl Glue {
             tile: None,
             frozen: None,
             local: None,
+            fog_words,
+            c18,
         })
     }
 
@@ -1374,9 +1412,24 @@ struct PreparedLight {
     /// Dynamic: they look the light up in the frame's local shadows
     /// ([`native_render::local_shadows::published`]) instead of a map.
     local: Option<u32>,
+    /// The device's fog words at the light's call
+    /// ([`crate::native_fog_glue::device_fog_words`]), which a pass that
+    /// reads the fog register resolves over its own
+    /// ([`LightProgram::fog_unit`]).
+    fog_words: [Option<u32>; 7],
+    /// Hardware `c[18]` at the light's call, the material bank's row
+    /// ([`crate::native_objects_glue::bank_row18`]), for a caster that
+    /// reads it ([`LightProgram::reads_c18`]).
+    c18: Option<[u32; 4]>,
 }
 
 impl PreparedLight {
+    /// What `program` reads of the device at this light's call
+    /// ([`device_for`]).
+    fn device(&self, program: &LightProgram) -> native_render::light_gpu::LightDevice {
+        device_for(program, &self.fog_words, self.c18).unwrap_or_default()
+    }
+
     /// Whether a draw's program samples render target 1.
     fn samples_target1(&self) -> bool {
         self.draws.iter().any(|p| {
@@ -1400,6 +1453,7 @@ impl PreparedLight {
         LightDraw {
             program: &compiled.program,
             gpu: &compiled.gpu,
+            device: self.device(&compiled.program),
             cull: p.cull(&self.cull),
             sample: p.sample.as_ref(),
             colours: [inputs.colour_a, inputs.colour_b],

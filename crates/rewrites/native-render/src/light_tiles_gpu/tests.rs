@@ -113,6 +113,8 @@ fn program(gel: bool) -> LightProgram {
         },
         inherits_cull: false,
         copies_target: false,
+        fog: Default::default(),
+        reads_c18: false,
         animation: None,
     }
 }
@@ -561,6 +563,7 @@ fn tiled_shading_equals_the_per_light_passes() {
         frame([0.4, 0.4, 0.4, 1.0]),
     );
     let draw = |program: &'static LightProgram, gpu, frame, ranges, gel: Option<u32>| LightDraw {
+        device: Default::default(),
         program,
         gpu,
         cull: None,
@@ -1068,6 +1071,7 @@ fn a_masked_run_reads_each_lights_alpha_as_its_per_light_pass_did() {
     let reads: &'static LightProgram = Box::leak(Box::new(reads));
     let plain: &'static LightProgram = Box::leak(Box::new(plain));
     let draw = |program: &'static LightProgram, gpu, frame| LightDraw {
+        device: Default::default(),
         program,
         gpu,
         cull: None,

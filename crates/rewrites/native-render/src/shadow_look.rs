@@ -11,6 +11,7 @@ use shaders::psh::{
 use shaders::vsh::VertexUniforms;
 use tags::material::{InputReads, Material, TextureSource};
 
+use crate::fog_gpu::FogWords;
 use crate::light_look::{self, LightLook, LightProgram, LightRefusal, LightStage};
 use crate::program::{
     GAME_VIEW_GIVEN, PassParts, SHADOW_CASTER_GIVEN, ViewGiven, set_constants, translate_pass,
@@ -29,6 +30,11 @@ const RECEIVER_VIEW: ViewGiven = ViewGiven {
 };
 
 pub const CASTER_LAYER: usize = 10;
+/// The register a caster program may read without its material setting
+/// it (`shadow_buffer_generation`'s `c[18]`): the draw takes the value the
+/// hardware register holds, the material bank's row after its last
+/// upload (`0x00018e80` writes bank 1 at `c[18 + i]`).
+pub const INHERITED_REGISTER: usize = 18;
 pub const PROJECTION_REGISTER: usize = 40;
 pub const PROJECTION_DWORDS: usize = 36;
 
@@ -175,6 +181,7 @@ pub fn receiver_look(
             gfx::state::RenderStateType::CullMode,
         ),
         copies_target: imp.copies_target,
+        fog: FogWords::from_states(&imp.render_states),
         state,
     })
 }
@@ -333,7 +340,7 @@ fn compile(
         sun_receive: false,
         view,
     })?;
-    crate::program::pixel_parity(&t.def, &look.stage_states, t.dims.map(|d| d.is_some()))?;
+    crate::program::pixel_parity_fog(&t.def, &look.stage_states, t.dims.map(|d| d.is_some()), false, true)?;
     if look.vertex_constants.iter().any(|r| {
         r.written != 0
             && (PROJECTION_REGISTER..PROJECTION_REGISTER + PROJECTION_DWORDS / 4)
@@ -353,6 +360,9 @@ fn compile(
             && (PROJECTION_REGISTER..PROJECTION_REGISTER + PROJECTION_DWORDS / 4)
                 .contains(&usize::from(c))
     };
+    // `c[18]` the material does not set is the hardware register, as the
+    // last bank upload left it ([`INHERITED_REGISTER`]).
+    let mut reads_c18 = false;
     if model {
         use crate::program::{MODEL_ROWS, POSITION_DECOMPRESSION};
         for i in &vs.instructions {
@@ -366,15 +376,25 @@ fn compile(
                     ));
                 }
                 if !relative && !set(index) && !projection(index) {
-                    return Err(format!("shadow vertex program reads unsupplied c[{index}]"));
+                    if usize::from(index) == INHERITED_REGISTER {
+                        reads_c18 = true;
+                    } else {
+                        return Err(format!("shadow vertex program reads unsupplied c[{index}]"));
+                    }
                 }
             }
         }
-    } else if let Some(c) = crate::program::constants_read(&vs)?
-        .into_iter()
-        .find(|&c| !set(c) && !projection(c))
-    {
-        return Err(format!("shadow vertex program reads unsupplied c[{c}]"));
+    } else {
+        for c in crate::program::constants_read(&vs)? {
+            if set(c) || projection(c) {
+                continue;
+            }
+            if usize::from(c) == INHERITED_REGISTER {
+                reads_c18 = true;
+            } else {
+                return Err(format!("shadow vertex program reads unsupplied c[{c}]"));
+            }
+        }
     }
     let words = microcode[4..4 + 16 * vs.instructions.len()]
         .chunks_exact(4)
@@ -387,6 +407,8 @@ fn compile(
         inputs: t.inputs,
         inherits_cull: look.inherits_cull,
         copies_target: look.copies_target,
+        fog: look.fog,
+        reads_c18,
         animation: None,
         wgsl: t.wgsl,
         stages: look.textures,
@@ -471,6 +493,7 @@ mod tests {
             },
             inherits_cull: false,
             copies_target: false,
+            fog: FogWords::default(),
         }
     }
 
@@ -625,6 +648,94 @@ mod tests {
             // Without a selection the first level must have one pass.
             assert_eq!(look(0, None).unwrap_err(), LightRefusal::Passes(2), "layer {layer}");
         }
+    }
+
+    /// `shadow_buffer_generation` reads `c[18]` (`oT0 = (uv * c[172] * c[18])
+    /// * c[20]`) and its material sets neither: the register is the hardware's,
+    /// as the last bank upload left it (`0x00018e80`), and the draw puts
+    /// the bank's row there. Any other unset register is still refused.
+    #[test]
+    fn a_caster_reading_c18_takes_the_banks_row() {
+        use crate::light_gpu::LightDevice;
+        let options = light_look::vertex_options();
+        let bank = [0.5f32.to_bits(), 2.0f32.to_bits(), 0.0f32.to_bits(), 1.0f32.to_bits()];
+        let device = LightDevice { c18: Some(bank), ..Default::default() };
+        for p in [
+            compile_shadow(&look(), &program(18)).expect("a world caster"),
+            compile_shadow_model(&look(), &program(18), options.provided_inputs, options.input_fetch)
+                .expect("a model caster"),
+        ] {
+            assert!(p.reads_c18);
+            let (mut vertex, mut pixel) = (p.vertex.clone(), p.pixel);
+            vertex.constants[18] = [9.0; 4];
+            device.apply(&p, &mut vertex, &mut pixel);
+            assert_eq!(vertex.constants[18], [0.5, 2.0, 0.0, 1.0]);
+        }
+        let p = compile_shadow(&look(), &program(40)).unwrap();
+        assert!(!p.reads_c18, "a program that does not read c[18] takes nothing");
+        let mut vertex = p.vertex.clone();
+        vertex.constants[18] = [9.0; 4];
+        device.apply(&p, &mut vertex, &mut p.pixel.clone());
+        assert_eq!(vertex.constants[18], [9.0; 4]);
+        assert!(compile_shadow(&look(), &program(19)).unwrap_err().contains("unsupplied c[19]"));
+        // A material that sets the row supplies it: nothing is inherited.
+        let mut set = look();
+        set.vertex_constants.push(Register {
+            index: 18,
+            value: [1.0; 4],
+            written: 0xf,
+            origin: tags::material::Origin::Instance,
+        });
+        assert!(!compile_shadow(&set, &program(18)).unwrap().reads_c18);
+    }
+
+    /// A light or shadow pass whose combiner reads the fog register
+    /// compiles, and its draw puts the device's fog unit and colour in the
+    /// pixel uniforms: the pass's own fog words over the device's
+    /// (`FogWords::resolve`), turned into the unit as D3D does
+    /// (`gfx::guest_program::d3d_fog`), as a water pass's are.
+    #[test]
+    fn a_pass_reading_the_fog_register_takes_the_devices_fog() {
+        use crate::light_gpu::LightDevice;
+        let mut def = shaders::PixelShaderDef::default();
+        (def.final_inputs_abcd, def.final_inputs_efg) =
+            shaders::psh::d3d_default_final_combiner(true, false);
+        let mut fogged = look();
+        fogged.pixel_shader = def.to_bytes();
+        let caster = compile_shadow(&fogged, &program(40)).expect("a fog-reading caster");
+        fogged.layer = RECEIVER_LAYER;
+        let receiver = compile_receiver(&fogged, &program(40), false).expect("a fog-reading receiver");
+        let lit = light_look::compile_light(&fogged, &program(31)).expect("a fog-reading light");
+        let plain = compile_shadow(&look(), &program(40)).unwrap();
+        assert!(!plain.reads_fog());
+        // D3DFOG_LINEAR (3), start 10, end 110, colour 0xff204060, vertex fog off.
+        let device: [Option<u32>; 7] = [
+            Some(1), Some(3), Some(10.0f32.to_bits()), Some(110.0f32.to_bits()),
+            Some(1.0f32.to_bits()), Some(0), Some(0xff20_4060),
+        ];
+        let expected = (
+            gfx::guest_program::d3d_fog(true, 3, 10.0f32.to_bits(), 110.0f32.to_bits(), 1.0f32.to_bits(), false).fog,
+            shaders::psh::argb(0xff20_4060),
+        );
+        for p in [&caster, &receiver, &lit] {
+            assert!(p.reads_fog());
+            assert_eq!(p.fog_unit(&device), Some(expected));
+            let mut pixel = p.pixel;
+            LightDevice { fog: p.fog_unit(&device), ..Default::default() }
+                .apply(p, &mut p.vertex.clone(), &mut pixel);
+            assert_eq!(pixel.fog, expected.0.uniform());
+            assert_eq!(pixel.fog_color, expected.1);
+        }
+        // The pass's own words win over the device's: its FOGENABLE off.
+        let mut own = caster.clone();
+        own.fog.enable = Some(0);
+        let (fog, _) = own.fog_unit(&device).unwrap();
+        assert_eq!(fog, gfx::guest_program::d3d_fog(false, 3, 10.0f32.to_bits(), 110.0f32.to_bits(), 1.0f32.to_bits(), false).fog);
+        assert_ne!(fog, expected.0);
+        // A word neither the pass nor the device holds does not resolve.
+        let mut missing = device;
+        missing[6] = None;
+        assert_eq!(caster.fog_unit(&missing), None);
     }
 
     #[test]

@@ -1579,13 +1579,7 @@ pub(crate) fn entry_states_with(
     use native_render::object_program_gpu::{MaterialConstant18, ObjectLayerEntry};
     use engine::render_loop::layer::SETUP_CONTEXT;
     let entry = LayerEntry::read_with(states);
-    let bank = (|| {
-        let mut row = [0; 4];
-        for (lane, word) in row.iter_mut().enumerate() {
-            *word = mem.u32(SETUP_CONTEXT + 0x1630 + lane as u32 * 4).ok()?;
-        }
-        Some(row)
-    })();
+    let bank = bank_row18(mem);
     let dirty = mem.u32(SETUP_CONTEXT + 0x1734).ok().map(|mask| mask & 1 != 0);
     // `c[18]` has no shadow: `0x00018e80` uploads it from the bank
     // through `SetVertexShaderConstant1Fast` (`0x003f7230`), which keeps
@@ -1597,6 +1591,18 @@ pub(crate) fn entry_states_with(
     };
     let c18 = MaterialConstant18::new(row.map(f32::from_bits), bank, dirty).with_row20(bank_row20(mem));
     (ObjectLayerEntry { states: entry.states, c18 }, entry.w_buffered)
+}
+
+/// Register 0 of the material bank (`SETUP_CONTEXT + 0x1630`), hardware
+/// `c[18]`: `0x00018e80` uploads it before a draw that reads it, so it is
+/// what the draw sees. `None` when it does not read.
+pub(crate) fn bank_row18(mem: &dyn GuestMemory) -> Option<[u32; 4]> {
+    use engine::render_loop::layer::SETUP_CONTEXT;
+    let mut row = [0; 4];
+    for (lane, word) in row.iter_mut().enumerate() {
+        *word = mem.u32(SETUP_CONTEXT + 0x1630 + lane as u32 * 4).ok()?;
+    }
+    Some(row)
 }
 
 /// Register 2 of the material bank (`SETUP_CONTEXT + 0x1650`), hardware
