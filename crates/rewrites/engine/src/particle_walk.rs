@@ -282,16 +282,18 @@ struct Properties {
 
 impl Properties {
     /// Those whose `+0xb0` bit is `once` (set: per emitter), of the
-    /// emitter definition `e`, the size times the scale `one`.
-    fn evaluate(&mut self, x: &mut Model<'_>, e: u32, state: u32, once: bool, scale: u32) -> Result<(), Refused> {
-        let per = |x: &Model<'_>, bit: u32| -> Result<bool, Refused> { Ok((x.u32(e.wrapping_add(0xb0))? & bit != 0) == once) };
-        if per(&*x, 1)? {
+    /// emitter definition `e`, the size times the scale `one`. `bits` is
+    /// `e + 0xb0`: the evaluators write nothing, so it is the word the
+    /// guest reads before each property.
+    fn evaluate(&mut self, x: &mut Model<'_>, e: u32, bits: u32, state: u32, once: bool, scale: u32) -> Result<(), Refused> {
+        let per = |bit: u32| (bits & bit != 0) == once;
+        if per(1) {
             self.alpha = x.property(state, e.wrapping_add(0x68))?;
         }
-        if per(&*x, 2)? {
+        if per(2) {
             self.rgb = x.colour(state, e.wrapping_add(0x58))?;
         }
-        if per(&*x, 4)? {
+        if per(4) {
             let v = x.property(state, e.wrapping_add(0x48))?;
             self.size = x.mul(v, scale)?;
         }
@@ -397,8 +399,103 @@ impl Frame {
     }
 }
 
+/// The input block's bytes the walk writes once it reaches the emitters:
+/// the sixteen inputs, the mask `+0x44` and the records `+0x48` to `+0x50`.
+const BLOCK: u32 = 0x54;
+
+/// Whether `len` bytes at `at` lie outside the input block at `state`, so
+/// no write of the walk's loops lands on them. A range that wraps the
+/// address space counts as inside.
+fn outside_block(state: u32, at: u32, len: u32) -> bool {
+    let (a0, a1) = (u64::from(at), u64::from(at) + u64::from(len));
+    let (s0, s1) = (u64::from(state), u64::from(state) + u64::from(BLOCK));
+    let end = 1u64 << 32;
+    a1 <= end && s1 <= end && (a1 <= s0 || s1 <= a0)
+}
+
+/// A word the loops read through other words, kept from its first read
+/// when every word it is read through lies outside the block: the walk
+/// writes nothing else, so a later read would give the same.
+#[derive(Default)]
+struct Once(Option<u32>);
+
+impl Once {
+    /// The value, read by `read` (which also names the two words it read)
+    /// unless kept.
+    fn get(
+        &mut self,
+        x: &Model<'_>,
+        state: u32,
+        read: impl FnOnce(&Model<'_>) -> Result<([u32; 2], u32), Refused>,
+    ) -> Result<u32, Refused> {
+        if let Some(v) = self.0 {
+            return Ok(v);
+        }
+        let (through, v) = read(x)?;
+        if through.iter().all(|&at| outside_block(state, at, 4)) {
+            self.0 = Some(v);
+        }
+        Ok(v)
+    }
+}
+
+/// A particle record's 0x40 bytes, read at once when the record lies
+/// outside the block and reads whole; `None` reads each field as it is
+/// used, as the guest does.
+struct Record(Option<[u8; 0x40]>);
+
+impl Record {
+    fn read(x: &Model<'_>, state: u32, p: u32) -> Record {
+        let mut b = [0u8; 0x40];
+        Record((outside_block(state, p, 0x40) && x.m.read(p, &mut b).is_ok()).then_some(b))
+    }
+
+    fn u32(&self, x: &Model<'_>, p: u32, off: usize) -> Result<u32, Refused> {
+        match &self.0 {
+            Some(b) => Ok(u32::from_le_bytes([b[off], b[off + 1], b[off + 2], b[off + 3]])),
+            None => Ok(x.u32(p.wrapping_add(off as u32))?),
+        }
+    }
+
+    fn u16(&self, x: &Model<'_>, p: u32, off: usize) -> Result<u16, Refused> {
+        match &self.0 {
+            Some(b) => Ok(u16::from_le_bytes([b[off], b[off + 1]])),
+            None => Ok(x.u16(p.wrapping_add(off as u32))?),
+        }
+    }
+
+    fn v3(&self, x: &Model<'_>, p: u32, off: usize) -> Result<[u32; 3], Refused> {
+        Ok([self.u32(x, p, off)?, self.u32(x, p, off + 4)?, self.u32(x, p, off + 8)?])
+    }
+}
+
+/// The block's sixteen inputs as the callback is handed them: one read,
+/// or word by word where that faults (the fault is then the first word's).
+fn block_inputs(x: &Model<'_>, state: u32) -> Result<[u32; 16], Refused> {
+    let mut inputs = [0u32; 16];
+    let mut b = [0u8; 0x40];
+    if x.m.read(state, &mut b).is_ok() {
+        for (v, w) in inputs.iter_mut().zip(b.chunks_exact(4)) {
+            *v = u32::from_le_bytes([w[0], w[1], w[2], w[3]]);
+        }
+    } else {
+        for (i, v) in inputs.iter_mut().enumerate() {
+            *v = x.u32(state + 4 * i as u32)?;
+        }
+    }
+    Ok(inputs)
+}
+
 /// The walk entered as `call`, under `mxcsr` and the x87 control word
 /// `fcw`, to its return. Nothing is written to `m`.
+///
+/// **Read once.** The loops read a particle record's 0x40 bytes, the
+/// block's inputs and its mask and records each in one read, and keep the
+/// emitter and particle arrays, the callback's input mask and an emitter
+/// definition's `+0xb0` from their first read: inside the loops the walk
+/// writes only the input block ([`BLOCK`] bytes at EDI), so a word outside
+/// it reads the same every time. A word inside it, or a span that faults,
+/// is read as the guest reads it, so a fault is the same fault.
 pub fn walk(m: &dyn GuestMemory, call: Call, mxcsr: u32, fcw: u16) -> Result<Walk, Refused> {
     let mut x = Model::new(m, mxcsr, fcw)?;
     let Call { system, location, callback, draw, state } = call;
@@ -417,9 +514,18 @@ pub fn walk(m: &dyn GuestMemory, call: Call, mxcsr: u32, fcw: u16) -> Result<Wal
     let mut emitter = x.u32(location.wrapping_add(4))?;
     let mut k = 0u32;
     let mut steps = 0usize;
+    // Words the loops read again and again, kept from their first read:
+    // inside the loops the walk writes only the input block, so a word
+    // outside it reads the same every time (see `Read once`).
+    let mut emitter_base = Once::default();
+    let mut particle_records = Once::default();
+    let mut wanted_mask = Once::default();
     while emitter != u32::MAX {
         steps += 1;
-        let base = x.u32(x.u32(EMITTERS)?.wrapping_add(0x44))?;
+        let base = emitter_base.get(&x, state, |x| {
+            let table = x.u32(EMITTERS)?;
+            Ok(([EMITTERS, table.wrapping_add(0x44)], x.u32(table.wrapping_add(0x44))?))
+        })?;
         let instance = base.wrapping_add((emitter & 0xffff).wrapping_mul(0x4c));
         let mut particle = x.u32(instance.wrapping_add(4))?;
         let e = x.u32(def.wrapping_add(0x34))?.wrapping_add(k);
@@ -440,19 +546,27 @@ pub fn walk(m: &dyn GuestMemory, call: Call, mxcsr: u32, fcw: u16) -> Result<Wal
                 _ => return Err(Refused::Callback(callback)),
             };
             x.cache(state, mask & EMITTER_INPUTS)?;
-            props.evaluate(&mut x, e, state, true, scale)?;
+            let bits_at = e.wrapping_add(0xb0);
+            let bits = x.u32(bits_at)?;
+            // A word inside the block is read before each evaluation.
+            let bits_stable = outside_block(state, bits_at, 4);
+            props.evaluate(&mut x, e, bits, state, true, scale)?;
             while particle != u32::MAX {
                 steps += 1;
                 if steps > LIMIT {
                     return Err(Refused::Unbounded);
                 }
-                let records = x.u32(x.u32(PARTICLES)?.wrapping_add(0x44))?;
+                let records = particle_records.get(&x, state, |x| {
+                    let table = x.u32(PARTICLES)?;
+                    Ok(([PARTICLES, table.wrapping_add(0x44)], x.u32(table.wrapping_add(0x44))?))
+                })?;
                 let p = records.wrapping_add((particle & 0xffff) << 6);
-                let v3 = |x: &Model<'_>, at: u32| -> Result<[u32; 3], Refused> {
-                    Ok([x.u32(at)?, x.u32(at.wrapping_add(4))?, x.u32(at.wrapping_add(8))?])
-                };
-                let mut position = v3(&x, p.wrapping_add(0x1c))?;
-                let mut axis = v3(&x, p.wrapping_add(0x28))?;
+                // The record's 0x40 bytes in one read; one inside the
+                // block, or one that faults, is read field by field, in
+                // the guest's order, as it is used.
+                let record = Record::read(&x, state, p);
+                let mut position = record.v3(&x, p, 0x1c)?;
+                let mut axis = record.v3(&x, p, 0x28)?;
                 if let Some(f) = &frame {
                     position = f.point(&mut x, position)?;
                     axis = f.vector(&mut x, axis)?;
@@ -463,15 +577,16 @@ pub fn walk(m: &dyn GuestMemory, call: Call, mxcsr: u32, fcw: u16) -> Result<Wal
                     x.m.set_u32(state + 0x44, c & 0xffff_07f0)?;
                 }
                 x.cache(state, mask & CALLBACK_INPUTS)?;
-                particle = x.u32(p.wrapping_add(4))?;
-                props.evaluate(&mut x, e, state, false, scale)?;
+                particle = record.u32(&x, p, 4)?;
+                let bits = if bits_stable { bits } else { x.u32(bits_at)? };
+                props.evaluate(&mut x, e, bits, state, false, scale)?;
                 // The callback's own caching (its step 1).
-                let wanted = x.u32(x.u32(draw)?.wrapping_add(wanted_at))? & CALLBACK_INPUTS;
+                let wanted = wanted_mask.get(&x, state, |x| {
+                    let definition = x.u32(draw)?;
+                    Ok(([draw, definition.wrapping_add(wanted_at)], x.u32(definition.wrapping_add(wanted_at))?))
+                })? & CALLBACK_INPUTS;
                 x.cache(state, wanted)?;
-                let mut inputs = [0; 16];
-                for (i, v) in inputs.iter_mut().enumerate() {
-                    *v = x.u32(state + 4 * i as u32)?;
-                }
+                let inputs = block_inputs(&x, state)?;
                 emitted.push(Emitted {
                     particle: p,
                     position,
@@ -480,9 +595,9 @@ pub fn walk(m: &dyn GuestMemory, call: Call, mxcsr: u32, fcw: u16) -> Result<Wal
                     tint: [props.alpha, props.rgb[0], props.rgb[1], props.rgb[2]],
                     inputs,
                     cached: x.u32(state + 0x44)?,
-                    words: x.u32(p.wrapping_add(0x14))?,
-                    packed: x.u32(p.wrapping_add(0x3c))?,
-                    lane: x.u16(p.wrapping_add(0x1a))?,
+                    words: record.u32(&x, p, 0x14)?,
+                    packed: record.u32(&x, p, 0x3c)?,
+                    lane: record.u16(&x, p, 0x1a)?,
                 });
             }
         }
@@ -495,5 +610,7 @@ pub fn walk(m: &dyn GuestMemory, call: Call, mxcsr: u32, fcw: u16) -> Result<Wal
     Ok(Walk { emitted, writes: x.m.writes })
 }
 
+#[cfg(test)]
+mod reference;
 #[cfg(test)]
 mod tests;

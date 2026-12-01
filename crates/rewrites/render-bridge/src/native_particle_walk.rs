@@ -128,7 +128,7 @@ fn with_frame<R>(f: impl FnOnce(&mut Vec<Batch>) -> R) -> R {
 /// `layer_plan_15_particle_walk_<outcome>`.
 #[cfg(not(test))]
 fn count(outcome: &str, n: u64) {
-    crate::native_layers::count(15, &format!("particle_walk_{outcome}"), n);
+    crate::native_layers::count(15, format_args!("particle_walk_{outcome}"), n);
 }
 
 // Tests run in parallel: each thread keeps its own host, frame and counts.

@@ -65,13 +65,28 @@ pub fn count_kept_as(site: &str, layer: u32, kind: &str, cause: &str, n: u64) {
 }
 
 /// Counts `n` items of `layer` under `outcome` (`taken`, or a refusal's
-/// cause): the host reports each ask's plan.
-pub fn count(layer: u32, outcome: &str, n: u64) {
+/// cause): the host reports each ask's plan. The name is made in a buffer
+/// the thread keeps, so a counter that exists costs no allocation.
+pub fn count(layer: u32, outcome: impl std::fmt::Display, n: u64) {
+    use std::fmt::Write;
+    thread_local! {
+        static KEY: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+    }
     if n == 0 {
         return;
     }
-    let mut o = OUTCOMES.lock().unwrap_or_else(|e| e.into_inner());
-    *o.entry(format!("layer_plan_{layer}_{outcome}")).or_default() += n;
+    KEY.with(|k| {
+        let mut k = k.borrow_mut();
+        k.clear();
+        let _ = write!(k, "layer_plan_{layer}_{outcome}");
+        let mut o = OUTCOMES.lock().unwrap_or_else(|e| e.into_inner());
+        match o.get_mut(k.as_str()) {
+            Some(v) => *v += n,
+            None => {
+                o.insert(k.clone(), n);
+            }
+        }
+    });
 }
 
 /// The counters `render.scene` reports: the plan's outcomes by layer and

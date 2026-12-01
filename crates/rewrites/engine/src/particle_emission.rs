@@ -126,18 +126,42 @@ pub(crate) struct Overlay<'a> {
 impl GuestMemory for Overlay<'_> {
     fn read(&self, addr: u32, buf: &mut [u8]) -> Result<(), MemFault> {
         self.base.read(addr, buf)?;
-        for (i, b) in buf.iter_mut().enumerate() {
-            if let Some(&w) = self.writes.get(&addr.wrapping_add(i as u32)) {
-                *b = w;
+        if buf.is_empty() || self.writes.is_empty() {
+            return Ok(());
+        }
+        // One range query for the written bytes under the read, not one
+        // lookup a byte; a read that wraps the address space goes by byte.
+        match addr.checked_add(buf.len() as u32 - 1) {
+            Some(last) => {
+                for (&at, &w) in self.writes.range(addr..=last) {
+                    buf[(at - addr) as usize] = w;
+                }
+            }
+            None => {
+                for (i, b) in buf.iter_mut().enumerate() {
+                    if let Some(&w) = self.writes.get(&addr.wrapping_add(i as u32)) {
+                        *b = w;
+                    }
+                }
             }
         }
         Ok(())
     }
 
     fn write(&mut self, addr: u32, data: &[u8]) -> Result<(), MemFault> {
-        // The guest's store faults where its read would.
-        let mut probe = vec![0; data.len()];
-        self.base.read(addr, &mut probe)?;
+        // The guest's store faults where its read would. Bytes all written
+        // before were read then (the base is not written), so they read.
+        let len = data.len() as u32;
+        let rewritten = len > 0
+            && addr.checked_add(len - 1).is_some_and(|last| self.writes.range(addr..=last).count() == data.len());
+        if !rewritten {
+            let mut small = [0u8; 16];
+            if data.len() <= small.len() {
+                self.base.read(addr, &mut small[..data.len()])?;
+            } else {
+                self.base.read(addr, &mut vec![0; data.len()])?;
+            }
+        }
         for (i, &b) in data.iter().enumerate() {
             self.writes.insert(addr.wrapping_add(i as u32), b);
         }
@@ -370,8 +394,15 @@ impl<'a> Model<'a> {
     /// `0x00173ba0` in bit order from the block's records, then the mask
     /// takes them all.
     pub(crate) fn cache(&mut self, state: u32, wanted: u32) -> Result<(), Error> {
-        let cached = self.u32(state + 0x44)?;
-        let (s, l, p) = (self.u32(state + 0x48)?, self.u32(state + 0x4c)?, self.u32(state + 0x50)?);
+        // The mask and the three records in one read; one that faults goes
+        // word by word, so the fault is the first word's that does.
+        let mut b = [0u8; 16];
+        let (cached, s, l, p) = if self.m.read(state.wrapping_add(0x44), &mut b).is_ok() {
+            let w = |i: usize| u32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]);
+            (w(0), w(4), w(8), w(12))
+        } else {
+            (self.u32(state + 0x44)?, self.u32(state + 0x48)?, self.u32(state + 0x4c)?, self.u32(state + 0x50)?)
+        };
         let mut bits = wanted & !cached;
         while bits != 0 {
             let i = bits.trailing_zeros();

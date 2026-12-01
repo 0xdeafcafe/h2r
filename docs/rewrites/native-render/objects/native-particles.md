@@ -447,6 +447,23 @@ system, the particle-model singleton's); nothing is written to the guest.
 `particle_mirror::spawn` and batches a run of one `Key` (one tint and
 size); the host builds each batch's system with `particle_mirror::owned`.
 
+The walk reads each word once where it can (`particle_walk::walk`, "Read
+once"). Inside its loops it writes only the input block (0x54 bytes at
+EDI), so a word outside the block reads the same every time. A particle
+record's 0x40 bytes, the block's sixteen inputs, and its mask with the
+three records are each one read.
+
+The emitter and particle arrays, the
+callback's input mask and an emitter definition's `+0xb0` are kept from
+their first read. A word inside the block, or a span that faults, is read
+field by field in the guest's order, so a fault is the same fault.
+
+The walk's writes sit in an overlay (`particle_emission::Overlay`). A read
+takes the written bytes under it with one range query, and a store to
+bytes already written does not probe the guest again. A test-only copy of
+the field-by-field walk (`particle_walk::reference`) holds the walk to the
+same result on synthetic memory (`particle_walk::tests`).
+
 `render_bridge::native_particle_walk` hooks the walk's entry
 (`PARTICLE_WALK`, `0x00175610`) inside `native_particles`, so it is on
 with the native renderer (`impl.render.native`).

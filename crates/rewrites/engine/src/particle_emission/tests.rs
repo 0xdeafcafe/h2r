@@ -198,3 +198,32 @@ fn what_the_model_cannot_read_is_a_named_refusal() {
     // Bit 4 is outside the callback's mask: nothing is computed for it.
     assert!(predict(&m, ESP, MXCSR, CW).is_ok());
 }
+
+#[test]
+fn the_overlay_reads_its_writes_over_the_guest_byte_for_byte() {
+    // Every read of every length at every offset of a small window, against
+    // the bytes laid over by hand; writes at the memory's ends fault.
+    let mut base = FlatMemory::new(0x1000, 0x40);
+    for i in 0..0x40 {
+        base.set_u8(0x1000 + i, i as u8).unwrap();
+    }
+    let mut o = Overlay { base: &base, writes: BTreeMap::new() };
+    o.set_u32(0x1004, 0xaabb_ccdd).unwrap();
+    o.set_u8(0x1011, 0xee).unwrap();
+    o.set_u16(0x103e, 0x1234).unwrap();
+    // A rewrite of written bytes, and one past the end that faults whole.
+    o.set_u16(0x1005, 0x5566).unwrap();
+    assert!(o.set_u32(0x103e, 0).is_err());
+    assert_eq!(o.writes.len(), 7, "the faulting store wrote nothing");
+    let mut expect = base.bytes.clone();
+    for (&at, &b) in &o.writes {
+        expect[(at - 0x1000) as usize] = b;
+    }
+    for start in 0..0x40u32 {
+        for len in 1..=0x40 - start {
+            let got = o.bytes(0x1000 + start, len as usize).unwrap();
+            assert_eq!(got, expect[start as usize..(start + len) as usize], "{start:#x}+{len}");
+        }
+    }
+    assert!(o.bytes(0x103c, 8).is_err());
+}

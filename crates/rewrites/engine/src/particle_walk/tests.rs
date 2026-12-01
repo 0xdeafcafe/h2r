@@ -466,3 +466,137 @@ fn the_scale_is_one_with_no_viewer_and_the_cluster_word_is_signed() {
         assert_eq!(walk(&m, call(), MXCSR, CW).unwrap_err().name(), "fault", "{index:#x}");
     }
 }
+
+/// [`world`] with emitter 0's list `n` particles long (indices 4 up, each
+/// its own life and age), so the walk's per-particle reads dominate.
+fn long(n: u32) -> FlatMemory {
+    let mut m = world();
+    let first = 4;
+    m.set_u32(EMITTER_ARRAY + 0x4c * 5 + 4, first).unwrap();
+    for i in first..first + n {
+        let next = if i + 1 < first + n { i + 1 } else { u32::MAX };
+        particle(&mut m, i, next, 0.1 * i as f32, 0.05 * i as f32);
+    }
+    m
+}
+
+/// Guest memory that counts the reads it answers.
+struct Counting<'a>(&'a FlatMemory, std::cell::Cell<u64>);
+
+impl GuestMemory for Counting<'_> {
+    fn read(&self, addr: u32, buf: &mut [u8]) -> Result<(), guest_layout::memory::MemFault> {
+        self.1.set(self.1.get() + 1);
+        self.0.read(addr, buf)
+    }
+    fn write(&mut self, _: u32, _: &[u8]) -> Result<(), guest_layout::memory::MemFault> {
+        unreachable!("the walk writes nothing")
+    }
+}
+
+type WalkFn = fn(&dyn GuestMemory, Call, u32, u16) -> Result<Walk, Refused>;
+
+/// The guest reads a walk over `m` makes.
+fn reads(m: &FlatMemory, c: Call, f: WalkFn) -> u64 {
+    let counting = Counting(m, std::cell::Cell::new(0));
+    f(&counting, c, MXCSR, CW).unwrap();
+    counting.1.get()
+}
+
+/// Each case the walk and the reference (the walk reading field by field)
+/// agree on, result for result: the particles, the writes, or the refusal.
+fn cases() -> Vec<(&'static str, FlatMemory, Call)> {
+    let mut out = vec![("world", world(), call()), ("long", long(40), call())];
+    let mut m = long(20);
+    m.set_u16(SYSTEMS + 0x38 + 0xc, 1).unwrap();
+    frame(&mut m, EMITTER_ARRAY + 0x4c * 5, QUARTER_TURN, [100.0, 200.0, 300.0]);
+    frame(&mut m, EMITTER_ARRAY + 0x4c * 2, IDENTITY, [1.0, 2.0, 3.0]);
+    out.push(("local", m.clone(), call()));
+    m.set_u8(LOCATION + 2, 1).unwrap();
+    for (at, v) in [(constant::CAMERA, [5.0, 6.0, 7.0]), (constant::FORWARD, [0.0, 1.0, 0.0]), (constant::UP, [0.0, 0.0, 1.0])] {
+        for (i, c) in v.iter().enumerate() {
+            m.set_u32(at + 4 * i as u32, f(*c)).unwrap();
+        }
+    }
+    out.push(("view_turned", m, call()));
+    let mut m = long(10);
+    m.set_u32(DEF + 0xd8, 0x7).unwrap();
+    out.push(("model", m, Call { callback: MODEL_ENTRY, ..call() }));
+    out.push(("prt3_child", nested(PRT3), child()));
+    out.push(("prtm_child", nested(PRTM), child()));
+    out.push(("viewed", viewed(2.5), call()));
+    let mut m = long(8);
+    m.set_u32(STATE + 0x48, SYSTEM).unwrap();
+    m.set_u32(STATE + 0x44, 0x10).unwrap();
+    m.set_u32(STATE + 0x10, f(0.25)).unwrap();
+    out.push(("cached", m, call()));
+    // The block over words the walk would otherwise read once: a particle
+    // record, the arrays' headers, an emitter's +0xb0, the draw.
+    for (name, state) in [
+        ("block_on_a_record", particle_at(5) + 0x10),
+        ("block_on_the_headers", HEADERS + 0x20),
+        ("block_on_the_particle_header", HEADERS + 0x80),
+        ("block_on_an_emitters_bits", emitter_def(0) + 0x90),
+        ("block_on_the_draw", DRAW - 0x10),
+        ("block_on_the_definition", DEF + 0x60),
+    ] {
+        out.push((name, long(12), Call { state, ..call() }));
+    }
+    // A record whose last words are past the memory's end: the span
+    // faults, and so does the guest's read of `+0x3c`.
+    let mut m = world();
+    let end = 0x0041_0000 + 0x0012_0000;
+    m.set_u32(HEADERS + 0x80 + 0x44, end - 0x38 - 3 * 0x40).unwrap();
+    out.push(("record_past_the_end", m, call()));
+    let mut m = world();
+    m.set_u32(particle_at(1) + 4, 3).unwrap();
+    out.push(("cycle", m, call()));
+    let mut m = world();
+    m.set_u32(EMITTERS, 0x0100_0000).unwrap();
+    out.push(("emitters_fault", m, call()));
+    let mut m = world();
+    m.set_u32(PARTICLES, 0x0100_0000).unwrap();
+    out.push(("particles_fault", m, call()));
+    let mut m = world();
+    m.set_u32(DRAW, 0x0100_0000).unwrap();
+    out.push(("draw_fault", m, call()));
+    let mut m = world();
+    m.set_u32(emitter_def(0) + 0x48 + 0xc, 0x0100_0000).unwrap();
+    out.push(("property_fault", m, call()));
+    out
+}
+
+#[test]
+fn the_walk_answers_as_the_field_by_field_reference_does() {
+    for (name, m, c) in cases() {
+        let new = walk(&m, c, MXCSR, CW);
+        let old = reference::walk(&m, c, MXCSR, CW);
+        assert_eq!(new, old, "{name}");
+    }
+}
+
+#[test]
+fn the_cases_walk_particles_and_refuse_where_they_should() {
+    // The comparison is no stronger than its cases: these walk or refuse.
+    let walked = |name: &str| {
+        let (_, m, c) = cases().into_iter().find(|(n, ..)| *n == name).unwrap();
+        walk(&m, c, MXCSR, CW).map(|w| w.emitted.len())
+    };
+    assert_eq!(walked("long"), Ok(41));
+    assert_eq!(walked("view_turned"), Ok(21));
+    assert_eq!(walked("block_on_a_record"), Ok(13));
+    // Input 4 lands on `[draw]`: the definition no longer reads.
+    assert_eq!(walked("block_on_the_draw").unwrap_err().name(), "fault");
+    assert_eq!(walked("record_past_the_end").unwrap_err().name(), "fault");
+    assert_eq!(walked("cycle").unwrap_err().name(), "unbounded");
+}
+
+#[test]
+fn a_particle_costs_fewer_guest_reads_than_field_by_field() {
+    // Per particle: the difference of two lengths over the particles added.
+    let per = |f: WalkFn| (reads(&long(40), call(), f) - reads(&long(10), call(), f)) / 30;
+    let (new, old) = (per(walk), per(reference::walk));
+    eprintln!("guest reads a particle: {old} field by field, {new} read once");
+    // What is left is the per-particle properties' tag reads and the
+    // block's: the record, inputs and arrays are one read or none.
+    assert!(new + 30 < old, "{new} against {old}");
+}
