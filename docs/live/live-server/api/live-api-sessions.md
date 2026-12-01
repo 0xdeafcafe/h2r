@@ -11,6 +11,7 @@ public API. HLE keys stay local while sockets use unencrypted host traffic.
 |---|---|---|
 | `POST /v1/sessions` | account token, `lxm: sessions.write`; or a lease token | 201 `{session_id, session, position}`; a leased host's also has `identifiers`, the seat and machine slots of its game (as `POST /v1/games` returns) |
 | `POST /v1/sessions/{id}/events` | host token, `lxm: sessions.write`; batch JWS | 201 `{position}` |
+| `POST` and `GET /v1/sessions/{id}/rtc` | account token, `lxm: sessions.rtc` | [WebRTC signalling](live-api-social.md#webrtc-signalling) |
 | `GET /v1/sessions` | public, or `read` on a private server | `{items, next, position}` |
 | `GET /v1/sessions/{id}` | same read rule | `{session, position}`; 404 if unknown |
 

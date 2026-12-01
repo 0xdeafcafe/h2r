@@ -196,6 +196,8 @@ mod tests {
             Some(PRIVATE)
         );
         assert_eq!(policy("/v1/sessions", false, ok, false), Some(PRIVATE));
+        assert_eq!(policy("/v1/sessions/x/rtc", false, ok, false), Some(PRIVATE));
+        assert_eq!(policy("/v1/sessions/x/rtc", true, ok, false), Some(PRIVATE));
         assert_eq!(policy("/v1/maps", false, ok, false), Some(PRIVATE));
         assert_eq!(
             policy("/v1/maps/sample/image", false, ok, false),

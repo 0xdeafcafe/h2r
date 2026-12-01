@@ -440,6 +440,10 @@ fn api_router(live: Arc<Live>, facts: crate::status::SiteFacts) -> Router {
         .route("/v1/coop/games", get(crate::sessions::coop_games))
         .route("/v1/sessions/{id}", get(crate::sessions::detail))
         .route("/v1/sessions/{id}/events", post(crate::sessions::append))
+        .route(
+            "/v1/sessions/{id}/rtc",
+            get(crate::rtc::inbox).post(crate::rtc::send),
+        )
         .route("/v1/snapshot", get(snapshot))
         .route(
             "/v1/films",

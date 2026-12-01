@@ -192,6 +192,8 @@ pub struct Live {
     pub(crate) round_writes: tokio::sync::Mutex<()>,
     pub(crate) local_signin: crate::local_signin::Offers,
     pub(crate) relays: crate::relay::Relays,
+    /// The WebRTC signals waiting for their recipients.
+    pub(crate) rtc: crate::rtc::Signals,
     pub(crate) invites: Arc<crate::invites::Invites>,
     /// Recovery secrets and the wrong-code lockout.
     pub(crate) recovery: Arc<crate::recovery::Recovery>,
@@ -628,6 +630,7 @@ impl Live {
             round_writes: Default::default(),
             local_signin: Default::default(),
             relays: Default::default(),
+            rtc: Default::default(),
             invites,
             recovery,
             signins,

@@ -403,6 +403,41 @@ port + 4.
   with more than 256 waiting for a slow member, is dropped. The co-op
   protocol repeats what was lost. Nothing is appended to the event log.
 
+## WebRTC signalling
+
+**`POST` and `GET /v1/sessions/{id}/rtc`** carry the SDP offers, answers and
+ICE candidates a browser player and a native player in one session trade
+before they open a data channel
+(`crates/live/live-proto/src/rtc.rs`; `crates/live/live-server/src/rtc.rs`).
+The routes are plain HTTP in the main router, so the Worker's `LiveHub`
+serves them from the same in-memory `Live` as the native server.
+
+- Both need `Authorization: Bearer <jwt>` with `lxm: sessions.rtc` (one use
+  per token, so a client mints one per request) from an account; a server
+  key gets 403 and a missing or wrong token 401.
+- **`POST`** takes `{to?, link, signal}` (`rtc::Outgoing`) and answers 200
+  `{seq}`. `link` is 1 to 64 of `A-Z a-z 0-9 - _`; a signal's text is at
+  most 16 KiB; `to` is not the caller. A breach is 400.
+- **`GET ?after=<seq>`** answers 200 `{signals: [{seq, from, link, signal}]}`:
+  the caller's signals in that session with `seq` above `after` (default
+  0), oldest first. Reading takes nothing: a signal stays until it runs
+  out, so a lost answer is read again, and the client advances `after`.
+- A signal is held in memory for 60 seconds (`SIGNAL_TTL_S`), never in the
+  event log. An inbox holds 64 signals (`INBOX_MAX`), the oldest going
+  first; the server holds 4096 inboxes, the one that runs out soonest
+  going first. An account may send 60 signals in 10 seconds (429
+  beyond), its own limit rather than `Policy::write_rate`, so an offer and
+  a burst of candidates fit. `seq` rises across the server.
+- The session must be open (404 if unknown, 403 if not open). A guest
+  signals only the host (`to` absent or the host's xuid), if the session
+  is advertised `public`, the guest's invitation to it was accepted, or
+  the guest is in the session's roster; otherwise 403. The host names `to`
+  and may signal only an account whose signal to the host is still held,
+  or that is in the roster, or whose invitation was accepted; otherwise
+  403. `GET` is open to any account allowed to send, and reads only its
+  own inbox.
+- Responses are `Cache-Control: private, no-store`.
+
 ## Streams (WebSocket)
 
 **`GET /v1/stream?from=<position>`** for readers. The server first replays

@@ -75,6 +75,7 @@ pub mod ranks;
 pub mod recovery;
 pub mod signins;
 pub mod relay;
+pub mod rtc;
 pub mod reports;
 mod replay_archive;
 pub mod rule_scripts;
