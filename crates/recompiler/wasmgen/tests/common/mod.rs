@@ -145,6 +145,17 @@ fn ty(t: abi::Ty) -> ValType {
     }
 }
 
+thread_local! {
+    static SSE_CALLS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// How many times a module on this thread has called the SSE helper
+/// import (`ir::interp::sse_helper`).
+#[allow(dead_code)]
+pub fn sse_helper_calls() -> u64 {
+    SSE_CALLS.with(|c| c.get())
+}
+
 /// Call import `name` with `args` (pointers already redirected); its result.
 ///
 /// # Safety
@@ -206,7 +217,10 @@ unsafe fn dispatch(name: &str, a: &[u64], p: &dyn Fn(u64) -> *mut u8, strings: &
             "h2x87_v1_save_image" => h2x87_v1_save_image(x(0), u(1), p(a[2])),
             "h2x87_v1_save_commit" => h2x87_v1_save_commit(x(0), u(1)),
             "h2x87_v1_load_env" => h2x87_v1_load_env(x(0), u(1), p(a[2])),
-            abi::SSE => ir::interp::sse_helper(p(a[0]).cast(), u(1), p(a[2]), p(a[3])),
+            abi::SSE => {
+                SSE_CALLS.with(|c| c.set(c.get() + 1));
+                ir::interp::sse_helper(p(a[0]).cast(), u(1), p(a[2]), p(a[3]))
+            }
             n => panic!("no host for import {n}"),
         }) as u64
     }

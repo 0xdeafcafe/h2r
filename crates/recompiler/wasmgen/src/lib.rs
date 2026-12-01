@@ -42,11 +42,16 @@ pub struct Options {
     /// [`lower::fast_access`] functions; off, every access calls
     /// `h2abi_v1_read`/`write`. On by default.
     pub fast_memory: bool,
+    /// Try the common case of the SSE arithmetic, compares and conversion
+    /// in the module's own functions ([`lower::sse_fast`], the shared
+    /// `lowering::sse` recipes) before the `ir::interp::sse_helper`
+    /// import; off, every SSE operation calls it. On by default.
+    pub fast_sse: bool,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Self { shared_memory: None, lenient: false, fast_memory: true }
+        Self { shared_memory: None, lenient: false, fast_memory: true, fast_sse: true }
     }
 }
 
@@ -128,13 +133,22 @@ pub fn build(owners: &[Owner], opts: &Options) -> Result<Output, Error> {
     let functions = callees(&registry);
     // The module's own functions after the imports: the version export,
     // `h2w_call`, the three direct-call helpers, the handlers, then the
-    // fast-memory accesses.
+    // fast-memory accesses and the SSE recipes.
     let n_imports = abi::IMPORTS.len() as u32;
     let f_fast = n_imports + 5 + owners.len() as u32;
     let fast = opts.fast_memory.then_some(f_fast);
+    let fast_bodies = if fast.is_some() { lower::fast_access() } else { Vec::new() };
+    let f_sse = f_fast + fast_bodies.len() as u32;
+    let sse = opts.fast_sse.then_some(f_sse);
+    let sse_bodies = if sse.is_some() { lower::sse_fast() } else { Vec::new() };
     let bodies = emit::par::map(owners, |o| {
-        let shape =
-            lower::Shape { selectors: &o.selectors, headers: &o.loops.headers, functions: Some(&functions), fast };
+        let shape = lower::Shape {
+            selectors: &o.selectors,
+            headers: &o.loops.headers,
+            functions: Some(&functions),
+            fast,
+            sse,
+        };
         lower::function(&o.func, &shape, &strings)
     });
     drop(functions);
@@ -211,10 +225,13 @@ pub fn build(owners: &[Owner], opts: &Options) -> Result<Output, Error> {
     for _ in owners {
         fs.function(T_HANDLER);
     }
-    let fast_bodies = if fast.is_some() { lower::fast_access() } else { Vec::new() };
     for _ in &fast_bodies {
         // (view, addr) -> host address or 0.
         fs.function(T_FAST);
+    }
+    for _ in &sse_bodies {
+        // (mxcsr, args, out) -> 1 done, 0 the helper's: the handler's type.
+        fs.function(T_HANDLER);
     }
     m.section(&fs);
 
@@ -262,7 +279,7 @@ pub fn build(owners: &[Owner], opts: &Options) -> Result<Output, Error> {
         }
         code.function(f);
     }
-    for f in &fast_bodies {
+    for f in fast_bodies.iter().chain(&sse_bodies) {
         code.function(f);
     }
     drop(funcs);

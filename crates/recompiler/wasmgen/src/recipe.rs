@@ -4,18 +4,20 @@
 //! end returns the recipe's result. Each value is a local, a constant is
 //! pushed where it is used. docs/recompiler/lowering/lowering.md.
 
-use lowering::steps::{Bin, Cmp, Env, Recipe, Target, Ty, Walked, walk};
+use lowering::steps::{Bin, Cmp, Env, FBin, FCmp, Recipe, Target, Ty, Walked, walk};
 use wasm_encoder::{BlockType, Instruction as I, MemArg, ValType};
 
 fn vt(t: Ty) -> ValType {
     match t {
         Ty::I32 => ValType::I32,
         Ty::I64 => ValType::I64,
+        Ty::F32 => ValType::F32,
+        Ty::F64 => ValType::F64,
     }
 }
 
 fn mem(offset: u32, t: Ty) -> MemArg {
-    let align = if t == Ty::I64 { 3 } else { 2 };
+    let align = if t.bits() == 64 { 3 } else { 2 };
     MemArg { offset: u64::from(offset), align, target: wasm_encoder::MemArgTarget::Memory(0), ordering: None }
 }
 
@@ -40,6 +42,8 @@ impl Wasm {
             W::Local(l) => I::LocalGet(l),
             W::Const(Ty::I32, c) => I::I32Const(c as u32 as i32),
             W::Const(Ty::I64, c) => I::I64Const(c as i64),
+            W::Const(Ty::F32, c) => I::F32Const(wasm_encoder::Ieee32::new(c as u32)),
+            W::Const(Ty::F64, c) => I::F64Const(wasm_encoder::Ieee64::new(c)),
         });
     }
 
@@ -68,6 +72,8 @@ impl Target for Wasm {
         self.ops.push(match ty {
             Ty::I32 => I::I32Load(mem(off, ty)),
             Ty::I64 => I::I64Load(mem(off, ty)),
+            Ty::F32 => I::F32Load(mem(off, ty)),
+            Ty::F64 => I::F64Load(mem(off, ty)),
         });
         self.define(ty)
     }
@@ -78,6 +84,8 @@ impl Target for Wasm {
         self.ops.push(match ty {
             Ty::I32 => I::I32Store(mem(off, ty)),
             Ty::I64 => I::I64Store(mem(off, ty)),
+            Ty::F32 => I::F32Store(mem(off, ty)),
+            Ty::F64 => I::F64Store(mem(off, ty)),
         });
     }
 
@@ -112,6 +120,8 @@ impl Target for Wasm {
                     (Bin::And, true) => I::I64And,
                     (Bin::Or, false) => I::I32Or,
                     (Bin::Or, true) => I::I64Or,
+                    (Bin::Xor, false) => I::I32Xor,
+                    (Bin::Xor, true) => I::I64Xor,
                     (Bin::Shl, false) => I::I32Shl,
                     (Bin::Shl, true) => I::I64Shl,
                     (Bin::ShrU, false) => I::I32ShrU,
@@ -151,6 +161,73 @@ impl Target for Wasm {
         self.push(v);
         self.ops.push(I::I64ExtendI32U);
         self.define(to)
+    }
+
+    fn bits(&mut self, from: Ty, to: Ty, v: W) -> W {
+        self.push(v);
+        self.ops.push(match from {
+            Ty::I32 => I::F32ReinterpretI32,
+            Ty::I64 => I::F64ReinterpretI64,
+            Ty::F32 => I::I32ReinterpretF32,
+            Ty::F64 => I::I64ReinterpretF64,
+        });
+        self.define(to)
+    }
+
+    fn float(&mut self, op: FBin, ty: Ty, a: W, b: W) -> W {
+        self.push(a);
+        self.push(b);
+        let wide = ty == Ty::F64;
+        self.ops.push(match (op, wide) {
+            (FBin::Add, false) => I::F32Add,
+            (FBin::Add, true) => I::F64Add,
+            (FBin::Sub, false) => I::F32Sub,
+            (FBin::Sub, true) => I::F64Sub,
+            (FBin::Mul, false) => I::F32Mul,
+            (FBin::Mul, true) => I::F64Mul,
+            (FBin::Div, false) => I::F32Div,
+            (FBin::Div, true) => I::F64Div,
+        });
+        self.define(ty)
+    }
+
+    fn sqrt(&mut self, ty: Ty, a: W) -> W {
+        self.push(a);
+        self.ops.push(if ty == Ty::F64 { I::F64Sqrt } else { I::F32Sqrt });
+        self.define(ty)
+    }
+
+    fn promote(&mut self, a: W) -> W {
+        self.push(a);
+        self.ops.push(I::F64PromoteF32);
+        self.define(Ty::F64)
+    }
+
+    fn from_int(&mut self, to: Ty, a: W) -> W {
+        self.push(a);
+        self.ops.push(if to == Ty::F64 { I::F64ConvertI32S } else { I::F32ConvertI32S });
+        self.define(to)
+    }
+
+    fn fcmp(&mut self, op: FCmp, ty: Ty, a: W, b: W) -> W {
+        self.push(a);
+        self.push(b);
+        let wide = ty == Ty::F64;
+        self.ops.push(match (op, wide) {
+            (FCmp::Eq, false) => I::F32Eq,
+            (FCmp::Eq, true) => I::F64Eq,
+            (FCmp::Lt, false) => I::F32Lt,
+            (FCmp::Lt, true) => I::F64Lt,
+        });
+        self.define(Ty::I32)
+    }
+
+    fn select(&mut self, ty: Ty, c: W, a: W, b: W) -> W {
+        self.push(a);
+        self.push(b);
+        self.push(c);
+        self.ops.push(I::Select);
+        self.define(ty)
     }
 
     fn require(&mut self, cond: W, holding: bool) -> bool {

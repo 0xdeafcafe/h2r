@@ -50,7 +50,7 @@ after `crates/recompiler/clif/src/lower.rs`:
 | Integer IR | Cranelift's types: up to 32 bits an `i32` holding its type's bits zero-extended (W1 and W8 are 8-bit), W64 an `i64`, W80 and W128 a pair of `i64`s; division is total, as in clif |
 | Guest memory | in place where the frame's fast-memory view allows it, else `h2abi_v1_read`/`write` through the frame's scratch ("Guest memory") |
 | Atomics | the three atomic imports, through the frame's scratch |
-| x87, SSE | the `h2x87_v1_*` imports with a shared failure case (#MF as event 14, else stop 12), and `h2w_sse_v1` (`ir::interp::sse_helper`) |
+| x87, SSE | the `h2x87_v1_*` imports with a shared failure case (#MF as event 14, else stop 12); SSE through the module's `sse_fast` function for its form when it has one (the shared `lowering::sse` recipes: arithmetic, `comiss`, `ucomiss`, `cvtsi2ss` in wasm floats, [lowering.md](../lowering/lowering.md), "SSE"), and `h2w_sse_v1` (`ir::interp::sse_helper`) when it has none or leaves the operation to it. `Options::fast_sse` off calls the import for every one |
 | `Unsupported` | `h2w_unsupported_v1` with an id into the `h2w.strings` section |
 
 An owner the backend cannot lower fails the build, or with

@@ -120,11 +120,12 @@ pub fn compile_shard(isa: &OwnedTargetIsa, stem: &str, owners: &[&Owner]) -> Res
 
     let sig = lower::handler_signature(cc);
     let fast_memory = lower::fast_memory();
+    let fast_sse = lower::fast_sse();
     for o in owners {
         let entry = o.func.entry;
         let id = m.declare_function(&symbol(entry), Linkage::Export, &sig).map_err(|e| error(Some(entry), e))?;
         ctx.func.signature = sig.clone();
-        let shape = lower::Shape { selectors: &o.selectors, headers: &o.loops.headers, fast_memory };
+        let shape = lower::Shape { selectors: &o.selectors, headers: &o.loops.headers, fast_memory, fast_sse };
         let b = FunctionBuilder::new(&mut ctx.func, &mut fbc);
         lower::Lower::function(b, &mut m, &mut imports, &o.func, &shape, fc)
             .map_err(|u| error(Some(entry), u.0))?;

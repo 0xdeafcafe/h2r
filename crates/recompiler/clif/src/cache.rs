@@ -209,8 +209,14 @@ pub fn compile_to_files(
         // Without the directory every shard is compiled, as with no cache.
         let _ = std::fs::create_dir_all(&c.dir);
     }
-    // The lowering's switch is part of the code too (`H2_FASTMEM`).
-    let isa_id = format!("{} | fastmem {}", isa_identity(isa), crate::lower::fast_memory());
+    // The lowering's switches are part of the code too (`H2_FASTMEM`,
+    // `H2_SSE_NATIVE`).
+    let isa_id = format!(
+        "{} | fastmem {} | sse {}",
+        isa_identity(isa),
+        crate::lower::fast_memory(),
+        crate::lower::fast_sse()
+    );
     let arch = isa.triple().architecture.to_string();
     let ident = cache.map(|c| (c, isa_id.as_str(), arch.as_str()));
     let key_nanos = AtomicU64::new(0);

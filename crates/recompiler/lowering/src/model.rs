@@ -6,7 +6,7 @@
 
 use std::collections::HashMap;
 
-use crate::steps::{Bin, Cmp, Env, Recipe, Target, Ty, Walked, walk, walk_after};
+use crate::steps::{Bin, Cmp, Env, FBin, FCmp, Recipe, Target, Ty, Walked, walk, walk_after};
 
 /// A sparse little-endian byte memory, every byte 0 until written.
 #[derive(Clone, Debug, Default)]
@@ -73,6 +73,7 @@ fn bin(op: Bin, ty: Ty, a: u64, b: u64) -> u64 {
         Bin::Mul => a.wrapping_mul(b),
         Bin::And => a & b,
         Bin::Or => a | b,
+        Bin::Xor => a ^ b,
         Bin::Shl => {
             assert!(b < u64::from(ty.bits()), "shift by {b}");
             a << b
@@ -84,6 +85,48 @@ fn bin(op: Bin, ty: Ty, a: u64, b: u64) -> u64 {
         Bin::MinU => a.min(b),
         Bin::MaxU => a.max(b),
     })
+}
+
+/// A float value's bits as `f64` (an `F32`'s widened, which is exact).
+fn fval(ty: Ty, v: u64) -> f64 {
+    match ty {
+        Ty::F32 => f64::from(f32::from_bits(v as u32)),
+        Ty::F64 => f64::from_bits(v),
+        _ => panic!("{ty:?} is not a float"),
+    }
+}
+
+/// `x` as `ty`'s bits; a NaN is refused (a recipe never makes one).
+fn fbits(ty: Ty, x: f64) -> u64 {
+    assert!(!x.is_nan(), "a recipe made a NaN");
+    match ty {
+        Ty::F32 => u64::from((x as f32).to_bits()),
+        _ => x.to_bits(),
+    }
+}
+
+/// A float operation on `ty` rounded once to it, as the host does it.
+fn float(op: FBin, ty: Ty, a: u64, b: u64) -> u64 {
+    if ty == Ty::F32 {
+        let (x, y) = (f32::from_bits(a as u32), f32::from_bits(b as u32));
+        let r = match op {
+            FBin::Add => x + y,
+            FBin::Sub => x - y,
+            FBin::Mul => x * y,
+            FBin::Div => x / y,
+        };
+        return fbits(ty, f64::from(r));
+    }
+    let (x, y) = (f64::from_bits(a), f64::from_bits(b));
+    fbits(
+        ty,
+        match op {
+            FBin::Add => x + y,
+            FBin::Sub => x - y,
+            FBin::Mul => x * y,
+            FBin::Div => x / y,
+        },
+    )
 }
 
 impl Target for Eval<'_> {
@@ -115,6 +158,38 @@ impl Target for Eval<'_> {
     }
     fn zext(&mut self, _: Ty, to: Ty, v: u64) -> u64 {
         to.wrap(v)
+    }
+    fn bits(&mut self, _: Ty, _: Ty, v: u64) -> u64 {
+        v
+    }
+    fn float(&mut self, op: FBin, ty: Ty, a: u64, b: u64) -> u64 {
+        float(op, ty, a, b)
+    }
+    fn sqrt(&mut self, ty: Ty, a: u64) -> u64 {
+        match ty {
+            Ty::F32 => fbits(ty, f64::from(f32::from_bits(a as u32).sqrt())),
+            _ => fbits(ty, f64::from_bits(a).sqrt()),
+        }
+    }
+    fn promote(&mut self, a: u64) -> u64 {
+        fval(Ty::F32, a).to_bits()
+    }
+    fn from_int(&mut self, to: Ty, a: u64) -> u64 {
+        let i = a as u32 as i32;
+        match to {
+            Ty::F32 => u64::from((i as f32).to_bits()),
+            _ => f64::from(i).to_bits(),
+        }
+    }
+    fn fcmp(&mut self, op: FCmp, ty: Ty, a: u64, b: u64) -> u64 {
+        let (x, y) = (fval(ty, a), fval(ty, b));
+        u64::from(match op {
+            FCmp::Eq => x == y,
+            FCmp::Lt => x < y,
+        })
+    }
+    fn select(&mut self, _: Ty, c: u64, a: u64, b: u64) -> u64 {
+        if c != 0 { a } else { b }
     }
     fn require(&mut self, cond: u64, holding: bool) -> bool {
         if cond == 0 && holding {

@@ -48,6 +48,10 @@ pub struct Shape<'a> {
     /// guest accesses try them first; `None`, every access calls the
     /// helpers.
     pub fast: Option<u32>,
+    /// The function index of the module's first [`sse_fast`] function
+    /// (the rest follow in `lowering::sse::Form::ALL` order), when SSE
+    /// operations try them first; `None`, every one calls the helper.
+    pub sse: Option<u32>,
 }
 
 /// The module's function indices of the direct-call helpers (`lib.rs`,
@@ -271,6 +275,8 @@ pub(crate) struct Lower<'a> {
     functions: Option<&'a Callees>,
     /// [`Shape::fast`], and the local holding the frame's view.
     fast: Option<u32>,
+    /// [`Shape::sse`].
+    sse: Option<u32>,
     view: Loc,
 }
 
@@ -323,6 +329,7 @@ pub fn function(f: &IrFunction, shape: &Shape<'_>, strings: &Strings) -> R<wasm_
         selectors: shape.selectors,
         functions: shape.functions,
         fast: shape.fast,
+        sse: shape.sse,
         view: Loc::A(0),
     };
     l.gpr = std::array::from_fn(|_| l.fixed32());
@@ -531,6 +538,15 @@ pub fn stub() -> wasm_encoder::Function {
 pub fn fast_access() -> Vec<wasm_encoder::Function> {
     use lowering::fastmem::{Layout, all};
     all(&Layout::WASM32).iter().map(|r| crate::recipe::function(r, 0, 0)).collect()
+}
+
+/// The module's SSE recipes, one function `(mxcsr, args, out) -> i32`
+/// per `lowering::sse::Form`, in `Form::ALL` order: the helper's
+/// arguments, 1 when the recipe did the operation (result and MXCSR
+/// written as the helper writes them), 0 when the helper must, having
+/// changed nothing.
+pub fn sse_fast() -> Vec<wasm_encoder::Function> {
+    lowering::sse::all(lowering::steps::Ty::I32).iter().map(|r| crate::recipe::function(r, 0, 1)).collect()
 }
 
 impl Lower<'_> {
@@ -2397,32 +2413,52 @@ impl Lower<'_> {
                     let v = self.val(a)?;
                     self.slot_store(16 + 16 * k as u32, v);
                 }
-                // ir::interp::sse_helper(&cpu->mxcsr, op, args, out): the
-                // interpreter's own SSE code, 0 or H2SHIM_SIMD_EXCEPTION.
-                self.cpu_addr(cpu::MXCSR);
-                self.i(I::I32Const(s as u32 as i32));
-                self.slot_addr(16);
-                self.slot_addr(0);
-                self.call(abi::SSE);
-                let st = self.hold();
-                // A non-zero status is the H2SHIM fault to raise, with
-                // argument 0 (SSE never raises #MF).
-                self.if_leave(st, |l| {
-                    l.ctx();
-                    l.i(I::I32Const(pc as i32));
-                    l.i(I::I32Const(pc as i32));
-                    l.push32(st);
-                    l.i(I::I32Const(0));
-                    l.call("h2shim_v1_event");
-                    let ev = l.hold();
-                    l.exit_now(transfer::FAULT, transfer::ENTRY, S::C(0), S::C(0), ev, S::C(pc as u64));
-                });
+                // The shared recipe first (`lowering::sse`), when the form
+                // has one: 0 leaves the operation to the helper.
+                let form = self.sse.zip(lowering::sse::Form::of(s));
+                if let Some((f, form)) = form {
+                    self.cpu_addr(cpu::MXCSR);
+                    self.slot_addr(16);
+                    self.slot_addr(0);
+                    self.i(I::Call(f + form.index() as u32));
+                    self.i(I::I32Eqz);
+                    self.if_(|l| {
+                        l.sse_helper(s, pc);
+                        Ok(())
+                    })?;
+                } else {
+                    self.sse_helper(s, pc);
+                }
                 let v = self.slot_load(tybits(dsts[0].width), 0);
                 self.set_temp(dsts[0], v);
             }
             Intrinsic::X87(x) => self.x87(x, args, dsts, insn)?,
         }
         Ok(())
+    }
+
+    /// `ir::interp::sse_helper(&cpu->mxcsr, op, args, out)`, the
+    /// interpreter's own SSE code, on the operands at scratch 16 onwards:
+    /// the result at scratch 0, or leave with the fault it raises.
+    fn sse_helper(&mut self, s: ir::SseOp, pc: u32) {
+        self.cpu_addr(cpu::MXCSR);
+        self.i(I::I32Const(s as u32 as i32));
+        self.slot_addr(16);
+        self.slot_addr(0);
+        self.call(abi::SSE);
+        let st = self.hold();
+        // A non-zero status is the H2SHIM fault to raise, with argument 0
+        // (SSE never raises #MF).
+        self.if_leave(st, |l| {
+            l.ctx();
+            l.i(I::I32Const(pc as i32));
+            l.i(I::I32Const(pc as i32));
+            l.push32(st);
+            l.i(I::I32Const(0));
+            l.call("h2shim_v1_event");
+            let ev = l.hold();
+            l.exit_now(transfer::FAULT, transfer::ENTRY, S::C(0), S::C(0), ev, S::C(pc as u64));
+        });
     }
 
     /// `fwait`: #MF with the status word when an exception is pending.

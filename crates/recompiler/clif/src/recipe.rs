@@ -6,17 +6,24 @@
 
 use std::sync::OnceLock;
 
-use cranelift_codegen::ir::condcodes::IntCC;
+use cranelift_codegen::ir::condcodes::{FloatCC, IntCC};
 use cranelift_codegen::ir::{self as cir, AtomicRmwOp, Block, InstBuilder, MemFlagsData, Type, types};
 use cranelift_frontend::FunctionBuilder;
 use lowering::fastmem;
-use lowering::steps::{Bin, Cmp, Recipe, Target, Ty};
+use lowering::steps::{Bin, Cmp, FBin, FCmp, Recipe, Target, Ty};
 
 /// The access recipe for `bytes` bytes, a load or a store, on the native
 /// layout: built once per process.
 pub fn access(write: bool, bytes: u32) -> &'static Recipe {
     static ALL: OnceLock<Vec<Recipe>> = OnceLock::new();
     &ALL.get_or_init(|| fastmem::all(&crate::abi::FAST_LAYOUT))[fastmem::recipe_index(write, bytes)]
+}
+
+/// The SSE recipe for `form` on the native layout's pointers: built once
+/// per process.
+pub fn sse(form: lowering::sse::Form) -> &'static Recipe {
+    static ALL: OnceLock<Vec<Recipe>> = OnceLock::new();
+    &ALL.get_or_init(|| lowering::sse::all(Ty::I64))[form.index()]
 }
 
 fn mf() -> MemFlagsData {
@@ -27,6 +34,8 @@ fn cty(t: Ty) -> Type {
     match t {
         Ty::I32 => types::I32,
         Ty::I64 => types::I64,
+        Ty::F32 => types::F32,
+        Ty::F64 => types::F64,
     }
 }
 
@@ -50,7 +59,7 @@ impl<'f, 'b> Clif<'f, 'b> {
     /// `v` as type `t`: a comparison's `i8` widened.
     fn fit(&mut self, v: cir::Value, t: Ty) -> cir::Value {
         let want = cty(t);
-        if self.b.func.dfg.value_type(v) == want { v } else { self.b.ins().uextend(want, v) }
+        if t.is_float() || self.b.func.dfg.value_type(v) == want { v } else { self.b.ins().uextend(want, v) }
     }
 
     /// Go on in a new block when `ok`, else to `bad`.
@@ -74,7 +83,11 @@ impl Target for Clif<'_, '_> {
     }
 
     fn konst(&mut self, ty: Ty, v: u64) -> cir::Value {
-        self.b.ins().iconst(cty(ty), v as i64)
+        match ty {
+            Ty::F32 => self.b.ins().f32const(f32::from_bits(v as u32)),
+            Ty::F64 => self.b.ins().f64const(f64::from_bits(v)),
+            _ => self.b.ins().iconst(cty(ty), v as i64),
+        }
     }
 
     fn load(&mut self, ty: Ty, base: cir::Value, off: u32) -> cir::Value {
@@ -95,6 +108,7 @@ impl Target for Clif<'_, '_> {
             Bin::Mul => i.imul(a, b),
             Bin::And => i.band(a, b),
             Bin::Or => i.bor(a, b),
+            Bin::Xor => i.bxor(a, b),
             Bin::Shl => i.ishl(a, b),
             Bin::ShrU => i.ushr(a, b),
             Bin::MinU => i.umin(a, b),
@@ -118,6 +132,49 @@ impl Target for Clif<'_, '_> {
     fn zext(&mut self, from: Ty, to: Ty, v: cir::Value) -> cir::Value {
         let v = self.fit(v, from);
         self.b.ins().uextend(cty(to), v)
+    }
+
+    fn bits(&mut self, from: Ty, to: Ty, v: cir::Value) -> cir::Value {
+        let v = if from.is_float() { v } else { self.fit(v, from) };
+        self.b.ins().bitcast(cty(to), MemFlagsData::new(), v)
+    }
+
+    // The host's floats: Rust code runs with the default environment
+    // (round to nearest, nothing flushed, traps masked), and so do these.
+    fn float(&mut self, op: FBin, _: Ty, a: cir::Value, b: cir::Value) -> cir::Value {
+        let i = self.b.ins();
+        match op {
+            FBin::Add => i.fadd(a, b),
+            FBin::Sub => i.fsub(a, b),
+            FBin::Mul => i.fmul(a, b),
+            FBin::Div => i.fdiv(a, b),
+        }
+    }
+
+    fn sqrt(&mut self, _: Ty, a: cir::Value) -> cir::Value {
+        self.b.ins().sqrt(a)
+    }
+
+    fn promote(&mut self, a: cir::Value) -> cir::Value {
+        self.b.ins().fpromote(types::F64, a)
+    }
+
+    fn from_int(&mut self, to: Ty, a: cir::Value) -> cir::Value {
+        let a = self.fit(a, Ty::I32);
+        self.b.ins().fcvt_from_sint(cty(to), a)
+    }
+
+    fn fcmp(&mut self, op: FCmp, _: Ty, a: cir::Value, b: cir::Value) -> cir::Value {
+        let cc = match op {
+            FCmp::Eq => FloatCC::Equal,
+            FCmp::Lt => FloatCC::LessThan,
+        };
+        self.b.ins().fcmp(cc, a, b)
+    }
+
+    fn select(&mut self, ty: Ty, c: cir::Value, a: cir::Value, b: cir::Value) -> cir::Value {
+        let (a, b) = if ty.is_float() { (a, b) } else { (self.fit(a, ty), self.fit(b, ty)) };
+        self.b.ins().select(c, a, b)
     }
 
     fn require(&mut self, cond: cir::Value, holding: bool) -> bool {

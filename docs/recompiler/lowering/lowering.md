@@ -1,14 +1,15 @@
 # Shared lowering recipes
 
-Status: Partly built. Guest memory in place is shared by the Cranelift and wasm tiers; direct calls are shared by the wasm tier alone, the Cranelift tier having none yet; the C tier keeps its own `h2fastmem.h` and `h2gen.h` paths (below, "Rules and limits").
-Code: `crates/recompiler/lowering/src/` (`steps`, `fastmem`, `direct`, `model`). Tests: `crates/recompiler/lowering/tests/fastmem.rs`, `crates/recompiler/lowering/tests/direct.rs`, `crates/recompiler/clif/tests/tiers.rs`.
-Switch: none of its own; `H2_FASTMEM` decides whether the Cranelift tier uses the access recipe, listed in [switches.md](../../runtime/switches.md).
+Status: Partly built. Guest memory in place and the SSE operations' common case are shared by the Cranelift and wasm tiers; direct calls are shared by the wasm tier alone, the Cranelift tier having none yet; the C tier keeps its own `h2fastmem.h` and `h2gen.h` paths (below, "Rules and limits").
+Code: `crates/recompiler/lowering/src/` (`steps`, `fastmem`, `direct`, `sse`, `model`). Tests: `crates/recompiler/lowering/tests/fastmem.rs`, `crates/recompiler/lowering/tests/direct.rs`, `crates/recompiler/lowering/tests/sse.rs`, `crates/recompiler/clif/tests/tiers.rs`.
+Switch: none of its own; `H2_FASTMEM` decides whether the Cranelift tier uses the access recipe and `H2_SSE_NATIVE` whether it uses the SSE recipes, listed in [switches.md](../../runtime/switches.md). The wasm tier's are `wasmgen::Options::fast_memory` and `fast_sse`.
 
 | Decision | Recipe | Layout | Translated by |
 |---|---|---|---|
 | May a guest load or store be made in place, and what does it count and mark | `lowering::fastmem::access` | `lowering::fastmem::Layout` (`WASM32`, `NATIVE64`) | `clif::recipe` (inline at each site), `wasmgen::recipe` (the module's `fast_access` functions) |
 | Which calls and jumps may go direct, to which callees | `lowering::direct::site`, `tail`, `Callees`, `search` (plain data, not recipes) | none | `wasmgen::lower` (the sites), `wasmgen` (`direct_lookup`) |
 | May a direct call enter its callee, and go on after it returns | `lowering::direct::enter`, `back` | `lowering::direct::Layout` (`WASM32`, `NATIVE64`) | `wasmgen::recipe` (the module's `direct_enter` and `direct_back` functions) |
+| May an SSE operation be done in host floats, and what does it write | `lowering::sse::recipe`, one per `Form` | the helper's arguments (pointer type only) | `clif::recipe` (inline at each site), `wasmgen::recipe` (the module's `sse_fast` functions) |
 
 The three code generators build from the same lifted program. A decision
 that is not about the target is written once, in `crates/recompiler/lowering`,
@@ -35,12 +36,12 @@ flowchart LR
 ### Recipes
 
 A recipe (`lowering::steps::Recipe`) is a list of steps over values that
-are each defined once and typed `I32` or `I64`; a pointer is the layout's
-pointer type, fixed when the recipe is built.
+are each defined once and typed `I32`, `I64`, `F32` or `F64`; a pointer is
+the layout's pointer type, fixed when the recipe is built.
 
 | Step | Meaning |
 |---|---|
-| `Let(v, op)` | `op` is a parameter, a constant, a host load at a pointer plus an offset, an arithmetic or comparison, or a zero-extension |
+| `Let(v, op)` | `op` is a parameter, a constant, a host load at a pointer plus an offset, an integer arithmetic or comparison, a zero-extension, a reinterpretation of bits between an integer and a float type, a float add, sub, mul, div or square root, a promotion of `F32` to `F64`, a signed `I32` to float, an ordered float compare (`Eq`, `Lt`) or a select |
 | `Store(base, off, v)` | a host store |
 | `Require(c)` | go on only when `c` is not 0; else leave for the fallback, having changed nothing it can see |
 | `TakeGate(base, off)` | compare-and-swap the gate from 0 to held; a `Require` of that. From here a failed check lets the gate go first |
@@ -55,6 +56,12 @@ gated layout, letting the gate go after the access). A backend implements
 generator emits each step and always goes on; `lowering::model` evaluates
 the same walk over a sparse byte memory and stops at a failed check, which
 is how the recipes are tested without a code generator.
+
+A float step is IEEE 754 binary32 or binary64, rounded to nearest even
+with subnormals kept: what wasm defines, and what Cranelift's
+instructions do in a Rust process, whose floating-point environment is the
+default. A recipe uses one only where no NaN can come out, since which NaN
+a host makes is its own; the model refuses a NaN result.
 
 **Why a recipe and not IR statements.** The lifted IR is architectural:
 guest registers, flags and guest memory, with no host pointers, so the
@@ -104,6 +111,43 @@ Cranelift tier caches them per process (`clif::recipe::access`) and
 inlines one at every site, with a cold block for the helper. The wasm tier
 translates each into a module function `(view, addr) -> host or 0`
 (`wasmgen::lower::fast_access`), which each site calls.
+
+### SSE
+
+`lowering::sse::recipe(form, ptr)` does the common case of an SSE
+operation in host floats, exactly as the helper (`ir::interp::sse_helper`,
+the `simd` crate's integer reference) does it. It takes the helper's
+arguments `(mxcsr, args, out)`: operand `k` at `args + 16 * k` at its
+width, the result at `out`. It answers done having written the result
+(and MXCSR when the operation sets a flag); a failed check leaves
+everything to the helper call with the same arguments. Lanes 1 to 3 of a
+scalar form's result are the first operand's, copied as integers.
+
+| Forms | Taken when | Then |
+|---|---|---|
+| `addss`/`ps`, `subss`/`ps`, `mulss`/`ps`, `divss`/`ps`, `sqrtss`/`ps` | MXCSR bits 7-14 are `0x1f80` (every exception masked, round to nearest); every operand lane a signed zero or a normal with biased exponent 67 to 187; a divisor not zero; a square root's operand not negative (-0 is) | one rounding in host floats; PE ORed into MXCSR when the operation was inexact, worked out only while PE is clear |
+| `comiss`, `ucomiss` | neither operand a NaN or a denormal | the ordered compare as EFLAGS bits (less 0x01, equal 0x40, greater 0); no flag, whatever MXCSR holds |
+| `cvtsi2ss` | the integer within `-2^24..=2^24` | its exact float; no flag, whatever the rounding |
+
+The arithmetic range is the C tier's native path's, whose proof is in
+[sse-native.md](../emit/sse-native.md): within it no result is tiny,
+infinite or NaN, FTZ cannot matter, and PE is the only flag possible.
+Inexactness is found without host flags: add and sub by FastTwoSum
+(`r - big == small` with `|big| >= |small|`), mul by comparing the widened
+result with the exact binary64 product, div by the exact binary64 product
+of quotient and divisor against the dividend, sqrt by the root's square
+against its operand.
+
+Every other case and every other `SseOp` (min and max, the reciprocal
+approximations, `cmpss`/`cmpps`, the float-to-integer and MMX
+conversions) calls the helper. The C tier keeps its own native path
+(`h2sse_native.h`), which takes the same arithmetic range.
+
+The Cranelift tier caches the recipes per process (`clif::recipe::sse`)
+and inlines one at each site, with a cold block for the helper call. The
+wasm tier translates each into a module function `(mxcsr, args, out) ->
+1 done or 0` (`wasmgen::lower::sse_fast`), which each site calls before
+the `h2w_sse_v1` import.
 
 ### The layout
 
@@ -226,6 +270,22 @@ sets `depth` back. The transfer's and `CpuAbi`'s offsets are in
   enter records the frame and takes a level and a transfer, a passing
   back takes a transfer and restores the depth; the layouts equal the
   runtime's offsets.
+- **Test**: `lowering/tests/sse.rs` runs every SSE recipe through the
+  model against `ir::interp::sse_op` over every pair of edge lanes (signed
+  zeros, denormals, the exponent edges 66 to 68 and 186 to 188,
+  infinities, quiet and signalling NaNs of both signs, the exact-integer
+  bounds) and random and in-range lanes under every rounding mode, FTZ,
+  sticky flags and unmasked exceptions: a recipe that answers done wrote
+  exactly the helper's result and MXCSR, one that falls back changed
+  nothing, and each form takes its recipe for some records.
+- **Test**: `clif/tests/tiers.rs`,
+  `the_sse_recipes_match_the_interpreter_on_every_tier`: each form as a
+  lifted owner through the interpreter, Cranelift and wasm over the same
+  edge and in-range records, ending alike with the same CPU (EFLAGS and
+  MXCSR included) and memory; the wasm tier's recipes take at least a
+  fifth of them. `every_tier_in_place_agrees_with_the_interpreter_and_each_other`
+  also runs the wasm tier without the recipes and requires the same ends
+  with fewer helper calls.
 - **Test**: `wasmgen/tests/direct.rs` runs the translated recipes against
   the runner: a direct run ends as the runner's in fewer handler calls.
 - **Test**: the per-tier tests stay as they are: `clif/tests/fastmem.rs`,
@@ -241,6 +301,10 @@ sets `depth` back. The transfer's and `CpuAbi`'s offsets are in
   `(view, addr, need, 4096 - n)` function: 709,373 sites, each 5 bytes
   shorter without the two constants, about 3.5 MB of the 153 MB module.
   Not measured on a new lift.
+
+- The SSE recipes' effect on frame time in the browser and in the
+  Cranelift tier, and how many of the game's operations their guards
+  take.
 
 ## Related
 

@@ -127,12 +127,21 @@ pub struct Shape<'a> {
     /// The inline RAM path ([`Lower::fast_host`]); without it every access
     /// calls the checked accessors and the handler asks for no view.
     pub fast_memory: bool,
+    /// The SSE recipes (`lowering::sse`) before the helper; without them
+    /// every SSE operation calls it.
+    pub fast_sse: bool,
 }
 
 /// `H2_FASTMEM`, as the clang tier reads it: the inline RAM path is on
 /// unless `0`.
 pub fn fast_memory() -> bool {
     std::env::var_os("H2_FASTMEM").is_none_or(|v| v != "0")
+}
+
+/// `H2_SSE_NATIVE`, as the clang tier reads it: the SSE operations' common
+/// case in host floats (`lowering::sse`) is on unless `0`.
+pub fn fast_sse() -> bool {
+    std::env::var_os("H2_SSE_NATIVE").is_none_or(|v| v != "0")
 }
 
 pub struct Lower<'a, 'b> {
@@ -169,6 +178,8 @@ pub struct Lower<'a, 'b> {
     /// The fast-memory view `h2abi_v1_fast_acquire` lent at entry, or 0
     /// ([`Lower::fast_host`]); `None` when built without the inline path.
     view: Option<cir::Value>,
+    /// [`Shape::fast_sse`].
+    fast_sse: bool,
 }
 
 impl<'a, 'b> Lower<'a, 'b> {
@@ -218,6 +229,7 @@ impl<'a, 'b> Lower<'a, 'b> {
             x87_fail: None,
             pending: Vec::new(),
             view: None,
+            fast_sse: shape.fast_sse,
         };
         l.reload_all();
         // The fast-memory view, once per invocation (as h2gen.h's
@@ -1222,21 +1234,44 @@ impl<'a, 'b> Lower<'a, 'b> {
                     let v = self.val(a)?;
                     self.slot_store(16 + 16 * k as i32, v);
                 }
-                // ir::interp::sse_helper(&cpu->mxcsr, op, args, out): the
-                // interpreter's own SSE code, 0 or H2SHIM_SIMD_EXCEPTION.
                 let ap = self.slot_addr(16);
                 let op_ = self.slot_addr(0);
                 let mx = self.b.ins().iadd_imm_u(self.cpu, OFF_MXCSR as i64);
-                let n = self.i32c(s as u32);
-                let (q, i) = (types::I64, types::I32);
-                let st = self.call(SSE, &[q, i, q, q], Some(i), &[mx, n, ap, op_]).unwrap();
-                self.if_leave(st, |l| raise_status(l, st, pc));
+                match lowering::sse::Form::of(s).filter(|_| self.fast_sse) {
+                    Some(form) => {
+                        // The shared recipe in place (`lowering::sse`); a
+                        // failed check goes to the cold helper call.
+                        let (slow, done) = (self.b.create_block(), self.b.create_block());
+                        self.b.set_cold_block(slow);
+                        let r = crate::recipe::sse(form);
+                        let mut env = Env::new(r);
+                        let params = [mx, ap, op_];
+                        let mut t = crate::recipe::Clif::new(&mut self.b, &params, slow);
+                        let Walked::Done(None) = walk(r, &mut t, &mut env) else { unreachable!("no result") };
+                        self.b.ins().jump(done, &[]);
+                        self.b.switch_to_block(slow);
+                        self.sse_helper(s, pc, mx, ap, op_);
+                        self.b.ins().jump(done, &[]);
+                        self.b.switch_to_block(done);
+                    }
+                    None => self.sse_helper(s, pc, mx, ap, op_),
+                }
                 let v = self.slot_load(ty(dsts[0].width), 0);
                 self.set(dsts[0], v);
             }
             Intrinsic::X87(x) => self.x87(x, args, dsts, insn)?,
         }
         Ok(())
+    }
+
+    /// `ir::interp::sse_helper(&cpu->mxcsr, op, args, out)`: the
+    /// interpreter's own SSE code, 0 or H2SHIM_SIMD_EXCEPTION, which
+    /// leaves with the fault.
+    fn sse_helper(&mut self, s: ir::SseOp, pc: u32, mx: cir::Value, ap: cir::Value, out: cir::Value) {
+        let n = self.i32c(s as u32);
+        let (q, i) = (types::I64, types::I32);
+        let st = self.call(SSE, &[q, i, q, q], Some(i), &[mx, n, ap, out]).unwrap();
+        self.if_leave(st, |l| raise_status(l, st, pc));
     }
 
     /// `fwait`: #MF with the status word when an exception is pending.

@@ -306,12 +306,16 @@ Both go through calls first, correct before fast:
   `ir::interp::sse_op`, the interpreter's own SSE code on the `simd`
   crate, which `crates/recompiler/simd/tests/differential.rs` proves
   bit-identical to `h2simd.h`, the C tier's reference that its native
-  `H2_SSE_NATIVE` path is proved equal to.
+  `H2_SSE_NATIVE` path is proved equal to. Before the call, the forms
+  with a shared recipe (`lowering::sse`: arithmetic, `comiss`, `ucomiss`,
+  `cvtsi2ss`) do their common case inline in Cranelift floats, with the
+  helper call in a cold block ([lowering.md](../lowering/lowering.md),
+  "SSE"); `H2_SSE_NATIVE=0` leaves every operation to the helper.
 - `ReadTsc` calls `h2shim_v1_rdtsc`.
 
-Native Cranelift FP for the guarded common cases (as `h2x87_native.h` and
-`h2sse_native.h` do in C) is a later optimisation and must be proved equal
-to the authority the same way.
+Native Cranelift FP for the x87's guarded common cases (as
+`h2x87_native.h` does in C) is a later optimisation and must be proved
+equal to the authority the same way.
 
 ## 4. Tiering
 

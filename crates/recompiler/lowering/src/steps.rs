@@ -1,6 +1,6 @@
 //! The step language a recipe is written in (docs/recompiler/lowering/lowering.md,
-//! "Recipes"): straight-line host operations on 32- and 64-bit integers,
-//! loads and stores at a host address plus a constant offset, checks that
+//! "Recipes"): straight-line host operations on 32- and 64-bit integers
+//! and on binary32 and binary64 floats, loads and stores at a host address plus a constant offset, checks that
 //! leave for the recipe's fallback, rarely-taken blocks, and the three
 //! atomic operations the runtime's structures need. Every value is
 //! defined once ([`V`]) and has one type ([`Ty`]); a pointer is the
@@ -21,21 +21,39 @@ pub struct V(pub u32);
 pub enum Ty {
     I32,
     I64,
+    /// IEEE 754 binary32 and binary64. A backend carries them as the
+    /// host's floats; the model as their bits.
+    F32,
+    F64,
 }
 
 impl Ty {
     pub fn bits(self) -> u32 {
         match self {
-            Ty::I32 => 32,
-            Ty::I64 => 64,
+            Ty::I32 | Ty::F32 => 32,
+            Ty::I64 | Ty::F64 => 64,
         }
+    }
+
+    pub fn is_float(self) -> bool {
+        matches!(self, Ty::F32 | Ty::F64)
+    }
+
+    /// The integer type of the same width.
+    pub fn int(self) -> Ty {
+        if self.bits() == 32 { Ty::I32 } else { Ty::I64 }
+    }
+
+    /// The float type of the same width.
+    pub fn float(self) -> Ty {
+        if self.bits() == 32 { Ty::F32 } else { Ty::F64 }
     }
 
     /// A value of this type from `v`, truncated.
     pub fn wrap(self, v: u64) -> u64 {
         match self {
-            Ty::I32 => v & 0xffff_ffff,
-            Ty::I64 => v,
+            Ty::I32 | Ty::F32 => v & 0xffff_ffff,
+            Ty::I64 | Ty::F64 => v,
         }
     }
 }
@@ -50,6 +68,7 @@ pub enum Bin {
     Mul,
     And,
     Or,
+    Xor,
     Shl,
     ShrU,
     MinU,
@@ -67,6 +86,25 @@ pub enum Cmp {
     GeU,
 }
 
+/// A float operation: both operands and the result have one float type,
+/// rounded to nearest even with subnormals kept, as IEEE 754 has it. A
+/// recipe only uses one where no NaN can come out (which NaN a host makes
+/// is its own), and the model refuses a NaN result.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FBin {
+    Add,
+    Sub,
+    Mul,
+    Div,
+}
+
+/// An ordered float comparison: an `I32` of 0 or 1. -0 equals +0.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FCmp {
+    Eq,
+    Lt,
+}
+
 /// What defines a value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Op {
@@ -79,6 +117,20 @@ pub enum Op {
     Cmp(Cmp, V, V),
     /// Zero-extend to the type (the same type: the value itself).
     Zext(Ty, V),
+    /// The value's bits as the other type of its width (`I32` and `F32`,
+    /// `I64` and `F64`).
+    Bits(Ty, V),
+    Float(FBin, V, V),
+    /// The square root, rounded as [`FBin`]'s operations are.
+    Sqrt(V),
+    /// `F32` to `F64`, which is exact.
+    Promote(V),
+    /// A signed `I32` to the float type, rounded to nearest even.
+    FromInt(Ty, V),
+    FCmp(FCmp, V, V),
+    /// The second value when the first (an `I32`) is not 0, else the
+    /// third; the two have one type.
+    Select(V, V, V),
 }
 
 /// One step.
@@ -232,6 +284,47 @@ impl Builder {
         self.def(to, Op::Zext(to, v))
     }
 
+    /// `v`'s bits as the other type of its width.
+    pub fn bits(&mut self, v: V) -> V {
+        let t = self.ty(v);
+        let to = if t.is_float() { t.int() } else { t.float() };
+        self.def(to, Op::Bits(to, v))
+    }
+
+    pub fn float(&mut self, op: FBin, a: V, b: V) -> V {
+        let t = self.ty(a);
+        debug_assert!(t.is_float() && t == self.ty(b), "{}: {op:?} of {t:?} and {:?}", self.r.name, self.ty(b));
+        self.def(t, Op::Float(op, a, b))
+    }
+
+    pub fn sqrt(&mut self, a: V) -> V {
+        let t = self.ty(a);
+        debug_assert!(t.is_float(), "{}: sqrt of {t:?}", self.r.name);
+        self.def(t, Op::Sqrt(a))
+    }
+
+    pub fn promote(&mut self, a: V) -> V {
+        debug_assert_eq!(self.ty(a), Ty::F32, "{}: promote", self.r.name);
+        self.def(Ty::F64, Op::Promote(a))
+    }
+
+    pub fn from_int(&mut self, to: Ty, a: V) -> V {
+        debug_assert!(to.is_float() && self.ty(a) == Ty::I32, "{}: from_int", self.r.name);
+        self.def(to, Op::FromInt(to, a))
+    }
+
+    pub fn fcmp(&mut self, op: FCmp, a: V, b: V) -> V {
+        let t = self.ty(a);
+        debug_assert!(t.is_float() && t == self.ty(b), "{}: {op:?} of two types", self.r.name);
+        self.def(Ty::I32, Op::FCmp(op, a, b))
+    }
+
+    pub fn select(&mut self, c: V, a: V, b: V) -> V {
+        let t = self.ty(a);
+        debug_assert!(self.ty(c) == Ty::I32 && t == self.ty(b), "{}: select", self.r.name);
+        self.def(t, Op::Select(c, a, b))
+    }
+
     pub fn require(&mut self, cond: V) {
         self.push(Step::Require(cond));
     }
@@ -289,6 +382,14 @@ pub trait Target {
     fn bin(&mut self, op: Bin, ty: Ty, a: Self::Val, b: Self::Val) -> Self::Val;
     fn cmp(&mut self, op: Cmp, ty: Ty, a: Self::Val, b: Self::Val) -> Self::Val;
     fn zext(&mut self, from: Ty, to: Ty, v: Self::Val) -> Self::Val;
+    /// [`Op::Bits`]: `v` of type `from` as `to`.
+    fn bits(&mut self, from: Ty, to: Ty, v: Self::Val) -> Self::Val;
+    fn float(&mut self, op: FBin, ty: Ty, a: Self::Val, b: Self::Val) -> Self::Val;
+    fn sqrt(&mut self, ty: Ty, a: Self::Val) -> Self::Val;
+    fn promote(&mut self, a: Self::Val) -> Self::Val;
+    fn from_int(&mut self, to: Ty, a: Self::Val) -> Self::Val;
+    fn fcmp(&mut self, op: FCmp, ty: Ty, a: Self::Val, b: Self::Val) -> Self::Val;
+    fn select(&mut self, ty: Ty, c: Self::Val, a: Self::Val, b: Self::Val) -> Self::Val;
     /// [`Step::Require`]; `holding` after a [`Step::TakeGate`] (the way
     /// to the fallback lets the gate go). `false` stops the walk.
     fn require(&mut self, cond: Self::Val, holding: bool) -> bool;
@@ -368,6 +469,34 @@ fn steps<T: Target>(r: &Recipe, t: &mut T, env: &mut Env<T::Val>, list: &[Step],
                     Op::Zext(to, a) => {
                         let (from, a) = (r.ty(a), env.get(a));
                         t.zext(from, to, a)
+                    }
+                    Op::Bits(to, a) => {
+                        let (from, a) = (r.ty(a), env.get(a));
+                        t.bits(from, to, a)
+                    }
+                    Op::Float(op, a, b) => {
+                        let (ty, a, b) = (r.ty(a), env.get(a), env.get(b));
+                        t.float(op, ty, a, b)
+                    }
+                    Op::Sqrt(a) => {
+                        let (ty, a) = (r.ty(a), env.get(a));
+                        t.sqrt(ty, a)
+                    }
+                    Op::Promote(a) => {
+                        let a = env.get(a);
+                        t.promote(a)
+                    }
+                    Op::FromInt(to, a) => {
+                        let a = env.get(a);
+                        t.from_int(to, a)
+                    }
+                    Op::FCmp(op, a, b) => {
+                        let (ty, a, b) = (r.ty(a), env.get(a), env.get(b));
+                        t.fcmp(op, ty, a, b)
+                    }
+                    Op::Select(c, a, b) => {
+                        let (ty, c, a, b) = (r.ty(a), env.get(c), env.get(a), env.get(b));
+                        t.select(ty, c, a, b)
                     }
                 };
                 env.set(*v, x);

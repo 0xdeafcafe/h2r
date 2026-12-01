@@ -61,6 +61,41 @@ pub fn sse_native_fixtures() -> Vec<(&'static str, Asm)> {
         a.stmxcsr(dword_ptr(edi))?;
         a.movups(xmmword_ptr(ebx), xmm0)?;
         a.ret()
+    }), ("sse-native-scalar", |a| {
+        // The default MXCSR: the shared SSE recipes' scalar forms,
+        // compares and exact conversion (lowering::sse) on finite values,
+        // then on the random registers and memory, which mostly fall back.
+        a.mov(dword_ptr(ebx), 0x1f80)?;
+        a.ldmxcsr(dword_ptr(ebx))?;
+        a.mov(eax, 0x4049_0fdb)?;
+        a.movd(xmm0, eax)?;
+        a.mov(eax, 0x3eaa_aaab)?;
+        a.movd(xmm1, eax)?;
+        a.addss(xmm0, xmm1)?;
+        a.subss(xmm0, xmm1)?;
+        a.mulss(xmm0, xmm1)?;
+        a.divss(xmm0, xmm1)?;
+        a.sqrtss(xmm2, xmm0)?;
+        a.comiss(xmm0, xmm1)?;
+        a.setb(al)?;
+        a.sete(ah)?;
+        a.ucomiss(xmm1, xmm1)?;
+        a.setp(dl)?;
+        a.sete(dh)?;
+        a.mov(ecx, -12345)?;
+        a.cvtsi2ss(xmm3, ecx)?;
+        a.stmxcsr(dword_ptr(edi))?;
+        a.addss(xmm4, dword_ptr(esi))?;
+        a.mulss(xmm5, xmm6)?;
+        a.sqrtps(xmm6, xmm7)?;
+        a.comiss(xmm4, dword_ptr(esi + 4))?;
+        a.setb(cl)?;
+        a.ucomiss(xmm5, xmm7)?;
+        a.seta(ch)?;
+        a.cvtsi2ss(xmm7, dword_ptr(esi + 8))?;
+        a.stmxcsr(dword_ptr(edi + 4))?;
+        a.movups(xmmword_ptr(ebx), xmm0)?;
+        a.ret()
     })]
 }
 
