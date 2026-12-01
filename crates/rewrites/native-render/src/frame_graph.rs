@@ -524,6 +524,11 @@ impl<'a, 'g> Walk<'a, 'g> {
         self.submit();
         let ctx = self.gpu.ctx;
         let read = |texture: &wgpu::Texture| {
+            // A copy from a texture without COPY_SRC is a fatal wgpu
+            // validation error on the render thread; refuse it by name.
+            if !texture.usage().contains(wgpu::TextureUsages::COPY_SRC) {
+                return Err(format!("this texture ({:?}) was made without COPY_SRC; it cannot be read back", texture.usage()));
+            }
             let size = (texture.width(), texture.height());
             let format = texture.format();
             let bytes = gfx::readback::try_read_texture(ctx, texture, wgpu::TextureAspect::All, 4, size)?;
