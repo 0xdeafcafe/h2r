@@ -42,7 +42,8 @@ BUILD = re.compile(
 # The two lane forms, as the whole command (an optional `cd <dir> &&`
 # first, an optional `2>&1 | tail/head/grep ...` after).
 _CRATES = r"(?:\s+-p\s+[\w-]+)+"
-_PREFIX = r"^\s*(?:cd\s+\S+\s*&&\s*)?(?:\w+=\S*\s+)*(?:rtk\s+(?:proxy\s+)?)?"
+# The job pool hook puts its assignment and `nice -n 10` before the cargo.
+_PREFIX = r"^\s*(?:cd\s+\S+\s*&&\s*)?(?:\w+=\S*\s+)*(?:nice\s+-n\s+\d+\s+)?(?:rtk\s+(?:proxy\s+)?)?"
 _SUFFIX = r"(?:\s+2>&1)?(?:\s*\|\s*(?:tail|head|grep|rg)\b[^;&|`$()]*)*\s*$"
 # `-p <crate>` and the flags in any order.
 _CHECK_ARGS = r"(?:\s+(?:-p\s+[\w-]+|--tests|--all-features|--no-default-features|--features[ =][\w,-]+|--quiet|-q))+"
