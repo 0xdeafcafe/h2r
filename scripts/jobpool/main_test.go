@@ -14,12 +14,13 @@ const (
 
 func TestEachCargoCommandGetsThePool(t *testing.T) {
 	cases := map[string]string{
-		"cargo check -p a":                                          "CARGO_MAKEFLAGS=" + f + n + "cargo check -p a",
-		"cd x && cargo check -p a 2>&1 | tail -5":                   "cd x && CARGO_MAKEFLAGS=" + f + n + "cargo check -p a 2>&1 | tail -5",
+		"cargo check -p a":                                          "CARGO_MAKEFLAGS=" + f + n + "rtk cargo check -p a",
+		"cd x && cargo check -p a 2>&1 | tail -5":                   "cd x && CARGO_MAKEFLAGS=" + f + n + "rtk cargo check -p a 2>&1 | tail -5",
+		"cargo xtask test -p a -E 'x'":                              "CARGO_MAKEFLAGS=" + f + n + "cargo xtask test -p a -E 'x'",
 		"H2_OPT=2 h2 build --out d":                                 "CARGO_MAKEFLAGS=" + f + " H2_OPT=2" + n + "h2 build --out d",
 		"H2_AGENT=s h2 play x":                                      "CARGO_MAKEFLAGS=" + f + " H2_AGENT=s h2 play x",
 		"cargo h2 play x":                                           "CARGO_MAKEFLAGS=" + f + " cargo h2 play x",
-		"H2_TIER=fast rtk proxy cargo xtask test -p a; cargo check": "CARGO_MAKEFLAGS=" + f + " H2_TIER=fast" + n + "rtk proxy cargo xtask test -p a; CARGO_MAKEFLAGS=" + f + n + "cargo check",
+		"H2_TIER=fast rtk proxy cargo xtask test -p a; cargo check": "CARGO_MAKEFLAGS=" + f + " H2_TIER=fast" + n + "rtk proxy cargo xtask test -p a; CARGO_MAKEFLAGS=" + f + n + "rtk cargo check",
 	}
 	for in, want := range cases {
 		got, ok := withPool(in, f)

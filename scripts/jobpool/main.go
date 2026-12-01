@@ -317,7 +317,7 @@ func hook(in io.Reader, out io.Writer) error {
 	for k, v := range e.ToolInput {
 		updated[k] = v
 	}
-	updated["command"] = pooled
+	updated["command"] = rtkRewrite(pooled)
 	return json.NewEncoder(out).Encode(map[string]any{
 		"hookSpecificOutput": map[string]any{"hookEventName": "PreToolUse", "updatedInput": updated},
 	})
@@ -362,12 +362,45 @@ func withPool(command, flags string) (string, bool) {
 			if word, ok := compiles(command[at:]); ok {
 				sb.WriteString(command[last : at+word])
 				sb.WriteString("nice -n 10 ")
+				if rtkFilters(command[at+word:]) {
+					sb.WriteString("rtk ")
+				}
 				last = at + word
 			}
 		}
 	}
 	sb.WriteString(command[last:])
 	return sb.String(), changed
+}
+
+// rtkFilters says whether a cargo command (from its first word) is one rtk
+// condenses: rtk's own hook would rewrite it to `rtk cargo ...`. rtk's
+// config excludes cargo from its hook ([hooks] exclude_commands = ["^cargo"]
+// in ~/Library/Application Support/rtk/config.toml), since two hooks that
+// both rewrite a command race and rtk's rewrite dropped the pool; this hook
+// adds the rtk itself.
+func rtkFilters(cmd string) bool {
+	words := strings.Fields(cmd)
+	if len(words) < 2 || words[0] != "cargo" {
+		return false
+	}
+	switch words[1] {
+	case "build", "check", "test", "clippy", "fmt":
+		return true
+	}
+	return false
+}
+
+// rtkRewrite is rtk's rewrite of the rest of a pooled command (git, ls and
+// the like beside the cargo), so this hook's rewrite is the whole one; the
+// command as it is when rtk is missing or rewrites nothing.
+func rtkRewrite(command string) string {
+	// rtk exits non-zero (3) on some rewrites it prints: the output decides.
+	out, _ := exec.Command("rtk", "rewrite", command).Output()
+	if r := strings.TrimSpace(string(out)); r != "" {
+		return r
+	}
+	return command
 }
 
 // runsBuild says whether a simple command (assignments, then an optional

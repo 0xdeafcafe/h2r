@@ -691,6 +691,17 @@ both pools while no cargo or rustc runs, which returns tokens a killed
 cargo held. With the daemon down the hook changes nothing and cargo uses
 its own `-j`.
 
+Two hooks that both rewrite one command race, and only one rewrite
+runs. rtk's global hook (`rtk hook claude`, which turns `cargo build`
+into `rtk cargo build`) would otherwise drop the pool. So rtk leaves
+cargo alone, and this hook makes the whole rewrite:
+
+| Step | Where |
+|---|---|
+| rtk skips cargo | `~/Library/Application Support/rtk/config.toml`: `[hooks]` `exclude_commands = ["^cargo"]` |
+| `rtk` before `cargo build/check/test/clippy/fmt` | `rtkFilters` |
+| rtk's rewrite of the command's other parts (`git`, `ls`) | `rtkRewrite` (`rtk rewrite`) |
+
 ```sh
 go run ./scripts/jobpool install   # build, copy to the cache's bin, start under launchd
 ~/Library/Caches/h2recomp/bin/h2-jobpool status
