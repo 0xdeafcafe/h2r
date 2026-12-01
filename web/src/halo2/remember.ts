@@ -2,9 +2,12 @@
 // (the File System Access API: Chromium browsers). The handle to their own
 // file or folder is kept in this site's IndexedDB. Opening it again asks the browser for permission, which needs a
 // click, so the home screen offers "Continue with ..." rather than opening
-// it by itself. Elsewhere the page keeps using a plain file input.
+// it by itself. Elsewhere the page keeps using a plain file input. The
+// record also keeps how the disc's last boot went (./bootMark.ts): a disc
+// whose boot broke is not started by itself again.
 
 import { isFont } from "./files";
+import type { DiscId, Marked } from "./bootMark";
 
 type Handle =FileSystemFileHandle | FileSystemDirectoryHandle;
 
@@ -22,7 +25,7 @@ const w = window as unknown as PickerWindow;
 /** Whether this browser can keep a disc between visits. */
 export const canRemember = () => typeof w.showOpenFilePicker === "function" && typeof w.showDirectoryPicker === "function" && "indexedDB" in window;
 
-export interface Remembered { kind: "iso" | "folder"; name: string; handle: Handle }
+export interface Remembered extends Marked { handle: Handle }
 
 function db(): Promise<IDBDatabase> {
   return new Promise((ok, err) => {
@@ -64,6 +67,34 @@ async function keep(r: Remembered) {
   await tx("readwrite", (s) => s.put(r, "last")).catch(() => {});
 }
 
+/** Which disc the record is (`bootMark.ts`, `sameDisc`). */
+export const discId = (r: Remembered): DiscId => ({ kind: r.kind, name: r.name, size: r.size, modified: r.modified });
+
+/** Change the remembered disc's record in one transaction (its boot mark);
+ * the record as it is after, or null without one. */
+export async function mark(change: (r: Remembered) => Remembered): Promise<Remembered | null> {
+  if (!canRemember()) return null;
+  try {
+    const d = await db();
+    return await new Promise<Remembered | null>((ok, err) => {
+      const t = d.transaction("disc", "readwrite");
+      const s = t.objectStore("disc");
+      let out: Remembered | null = null;
+      const g = s.get("last");
+      g.onsuccess = () => {
+        const r = g.result as Remembered | undefined;
+        if (!r) return;
+        out = change(r);
+        if (out !== r) s.put(out, "last");
+      };
+      t.oncomplete = () => ok(out);
+      t.onerror = () => err(t.error);
+    });
+  } catch {
+    return null;
+  }
+}
+
 /** Pick a disc image with the browser's picker and remember it. */
 export async function pickIso(): Promise<File[]> {
   const [h] = await w.showOpenFilePicker!({
@@ -71,8 +102,9 @@ export async function pickIso(): Promise<File[]> {
     types: [{ description: "Xbox disc image", accept: { "application/octet-stream": [".iso", ".xiso"] } }],
   });
   if (!h) return [];
-  await keep({ kind: "iso", name: h.name, handle: h });
-  return [await h.getFile()];
+  const f = await h.getFile();
+  await keep({ kind: "iso", name: h.name, size: f.size, modified: f.lastModified, handle: h });
+  return [f];
 }
 
 /** Pick a game folder with the browser's picker and remember it. */

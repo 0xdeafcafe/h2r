@@ -1,7 +1,7 @@
 # h2r in the browser
 
 Status: Partly built. The site reads a disc image or a game folder, browses each map's tags, and Play runs the lifted game; it does not run the game yet: the browser runs our Rust game once it builds for wasm32 ("Playing in the browser").
-Code: `web/src/halo2/` (`Home.tsx`, `disc.ts`, `worker.ts`, `remember.ts`, `siteBlobs.ts`, `intro.ts`, `introState.ts`, `gameLive.ts`), `web/scripts/halo2/site-blobs.ts` and `crates/live/live-worker/src/siteblob.rs` (the heavy files), `crates/apps/h2-web/src/lib.rs` (the exports), `crates/apps/h2-web/src/report.rs` (the reports), `crates/apps/h2-web/src/boot.rs` (the boot load), `crates/apps/h2-web/src/movie.rs` (the intro movie). Tests: `web/test/halo2/` (`gameLive.test.ts` for Xbox Live), `crates/apps/h2-web/src/report.rs` (`mod tests`), `crates/apps/h2-web/src/boot/tests.rs`, `crates/apps/h2-web/src/movie.rs` (`mod tests`; the retail intro's test reads `H2_ISO` or `disc/halo2.iso` and skips without one).
+Code: `web/src/halo2/` (`Home.tsx`, `disc.ts`, `worker.ts`, `remember.ts`, `bootMark.ts`, `siteBlobs.ts`, `intro.ts`, `introState.ts`, `gameLive.ts`), `web/scripts/halo2/site-blobs.ts` and `crates/live/live-worker/src/siteblob.rs` (the heavy files), `crates/apps/h2-web/src/lib.rs` (the exports), `crates/apps/h2-web/src/report.rs` (the reports), `crates/apps/h2-web/src/boot.rs` (the boot load), `crates/apps/h2-web/src/movie.rs` (the intro movie). Tests: `web/test/halo2/` (`gameLive.test.ts` for Xbox Live, `bootMark.test.ts` for a disc that broke), `crates/apps/h2-web/src/report.rs` (`mod tests`), `crates/apps/h2-web/src/boot/tests.rs`, `crates/apps/h2-web/src/movie.rs` (`mod tests`; the retail intro's test reads `H2_ISO` or `disc/halo2.iso` and skips without one).
 Switch: the module's `boot` feature (on by default) holds the boot load, its `movie` feature (on by default) the intro movie.
 
 A route of the Live web app at live.forbes.red/halo2/ ("Building and
@@ -62,6 +62,8 @@ sequenceDiagram
   and writes the same entry, so a disc opened in either is the one the
   other continues with. Elsewhere the page uses a plain file input and
   remembers nothing.
+- The remembered disc's record also keeps how its last boot went ("A disc
+  that broke").
 - The worker keeps each `File` under a handle. The module's `h2w.read_at`
   import reads through `FileReaderSync`, which only a worker has, so the
   format crates' `Read + Seek` readers work on a 7 GB image a few kilobytes
@@ -71,6 +73,37 @@ sequenceDiagram
   the next call.
 - No wasm-bindgen: plain imports and exports, so the build needs only the
   `wasm32-unknown-unknown` target.
+
+## A disc that broke
+
+A remembered disc whose boot broke is never started by itself again
+(`web/src/halo2/bootMark.ts`, kept on the IndexedDB record by
+`remember.ts`'s `mark`; `Home.tsx` drives it).
+
+- Only a boot of the remembered disc (Continue, the game case, a picker
+  pick, the game's address) is marked; a disc dropped or opened with the
+  plain input is not. The mark is for that disc: kind and name, and for a
+  disc image its size and time (`sameDisc`).
+- A boot starts as unfinished (`started`). It breaks on the read failing,
+  on the worker's error, or on the machine ending other than by a quit
+  (`LiftedGame`'s `onError`), before its first picture or after it
+  (`broke`, the error's first line, at most `REASON_MAX` characters).
+- It counts as fine `FINE_SECONDS` (20) after its first picture, past the
+  intro into the main menu where a disc that breaks at the start has
+  broken already, or on a quit to the dashboard (`fine`): the mark goes.
+- Back before either leaves no mark of its own; a break from before stands
+  (`abandoned`). A reload, a closed tab or a dead tab leaves the boot
+  unfinished, which counts as broken ("It didn't finish starting").
+- Picking a disc with the browser's picker writes a fresh record, so a
+  different disc (or the same one picked again) has no mark.
+- With a mark, the game's address lands in the room, awake, and the room's
+  line says "The last boot of <name> failed: <reason>. It won't start by
+  itself until you try it again." The page's list offers "Try <name>
+  anyway" in place of "Continue with <name>", and Forget it; the game case
+  still starts it on a click. The failure itself says "Halo 2 failed to
+  start." (or "Halo 2 failed." after its picture) and "<name> won't start
+  by itself next time", and the TV's TellUser ends "It won't start by
+  itself next time."
 
 ## Interfaces
 
@@ -163,7 +196,7 @@ route opens; the Live app's first bundle holds none of it.
 | Address | What it shows (`roomOf`) |
 |---|---|
 | `/couch`, `/sofa` | the room |
-| `/couch/halo2`, `/sofa/halo2` | Halo 2 coming up and playing on the TV; a reload lands at the TV with the remembered disc on its CD player, asking for the browser's permission again if it needs it, or falls back to the room without one |
+| `/couch/halo2`, `/sofa/halo2` | Halo 2 coming up and playing on the TV; a reload lands at the TV with the remembered disc on its CD player, asking for the browser's permission again if it needs it, or falls back to the room without one, or when its last boot broke ("A disc that broke") |
 | `/couch/halo2/edit` | Studio, a page of its own (`STUDIO_PAGE`); `/sofa/halo2/edit` goes there |
 | `/halo2`, `/halo2/editor` | old links: the room, or Studio (`movedPlayPath`) |
 

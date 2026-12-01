@@ -523,7 +523,8 @@ The steps and their flags: [web-room-build.md](web-room-build.md).
 On a dev server, `?room=title|nodisc|reading|disc|boot` holds the page in
 that phase with a stand-in disc (`roomDemo.ts`); `ask`, `launch` and `quit`
 show the permission, the launch and Halo 2's quit
-([web-room-install.md](web-room-install.md)); and `window.h2rRoom` is the
+([web-room-install.md](web-room-install.md)); `broke` a remembered disc
+whose last boot broke ([web-play.md](web-play.md), "A disc that broke"); and `window.h2rRoom` is the
 running `Room`. `bun web/scripts/halo2/room-shots.mjs --out DIR` starts a dev
 server and captures every phase in headless Chrome, wide and tall, the
 dashboard's picture alone, the pointer resting on each thing in the room

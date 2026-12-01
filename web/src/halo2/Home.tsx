@@ -30,7 +30,8 @@ import type { MessageButton } from "../xdash/message";
 import { LEVEL_MOVE } from "../xdash/level";
 import { Report } from "./DiscReport";
 import { BIOS_SECONDS } from "./bios";
-import { canRemember, forget, last, discardLegacyScore, pickFolder, pickIso, reopen, type Remembered } from "./remember";
+import { canRemember, discId, forget, last, discardLegacyScore, mark, pickFolder, pickIso, reopen, type Remembered } from "./remember";
+import { FINE_SECONDS, abandoned, broke, brokeText, fine, lastFailure, mayStartByItself, shortReason, started, type DiscId } from "./bootMark";
 import { INTRO, NO_INTRO, canSkip, introDone, introHolds, introStart, introStep, introStopped, tvShows, type IntroEvent } from "./introState";
 import { playIntro, type IntroPlayer } from "./intro";
 import { VIEW_KEYS, deviceOf, firstDevice, playStation, prompt, viewButtons, type Device } from "./pageInput";
@@ -72,8 +73,9 @@ const visit = (href: string) => { window.open(href, "_blank", "noopener"); };
  * that phase with a stand-in disc; `?room=ask` a remembered disc waiting on
  * the browser's permission; `?room=launch` the launch, the TV gone black;
  * `?room=quit` the launch with the camera inside the glass, then, DEMO_QUIT
- * seconds after the room is ready, the quit Halo 2's sign-out makes (`quit`). */
-const DEMO = import.meta.env.DEV ? (new URLSearchParams(location.search).get("room") as Phase | "ask" | "launch" | "quit" | null) : null;
+ * seconds after the room is ready, the quit Halo 2's sign-out makes (`quit`);
+ * `?room=broke` a remembered disc whose last boot broke. */
+const DEMO = import.meta.env.DEV ? (new URLSearchParams(location.search).get("room") as Phase | "ask" | "launch" | "quit" | "broke" | null) : null;
 /** Seconds `?room=quit` holds the launch before it quits. */
 const DEMO_QUIT = 8;
 
@@ -84,6 +86,8 @@ const FAILED = {
   read: "Halo 2 can't start from this disc.",
   build: "Halo 2 couldn't be built for this browser.",
 } as const;
+/** TellUser's last line when the remembered disc's boot broke (bootMark.ts). */
+const NOT_BY_ITSELF = "It won't start by itself next time.";
 
 /** The title the CD player shows before the disc's own is read [by-eye]. */
 const DISC_TITLE = "Halo 2";
@@ -202,15 +206,21 @@ export function Home(props: { where: Accessor<Where> }) {
     if (DEMO === "ask") void import("./roomDemo").then(({ demoRemembered }) => setWaiting(demoRemembered()));
     if (DEMO === "reading") { setBusy("Reading the disc image"); setProg({ step: "maps", done: 5, total: 13, current: "coagulation.map" }); }
     if (DEMO === "disc" || DEMO === "boot" || DEMO === "launch" || DEMO === "quit") void import("./roomDemo").then(({ demoDisc }) => { setOpened(demoDisc()); if (DEMO === "boot") { setStage("lift"); setFetched({ done: 31_000_000, total: 31_000_000 }); setBuilt("analyse"); } if (DEMO === "launch" || DEMO === "quit") { setStage("boot"); setFetched("cached"); setBuilt("cached"); } if (DEMO === "quit") stepSeat("glass"); });
-    void last().then(setKept);
+    if (DEMO === "broke") void import("./roomDemo").then(({ demoBroken }) => setKept(demoBroken()));
+    else void last().then(setKept);
     void discardLegacyScore();
     // Opened at the game's address (the Games screen's PLAY or OPEN ISO, a
     // link, a reload): the remembered disc goes back in, the camera at the
     // TV (inside its glass from the Games screen); if the browser wants
-    // permission again, the TV asks for it. No disc remembered: the room.
+    // permission again, the TV asks for it. No disc remembered, or one whose
+    // last boot broke (bootMark.ts): the room, whose line says why.
     if (props.where().at === "play") void last().then((r) => {
-      if (r) void resume(r).finally(() => setComing(false));
-      else { setComing(false); navigate(roomPath(props.where().root, "room"), { replace: true }); }
+      if (r && mayStartByItself(r)) void resume(r).finally(() => setComing(false));
+      else {
+        setComing(false);
+        if (r) { setKept(r); setIdle(false); }
+        navigate(roomPath(props.where().root, "room"), { replace: true });
+      }
     });
     import("./room")
       .then(({ startRoom }) => {
@@ -431,7 +441,10 @@ export function Home(props: { where: Accessor<Where> }) {
 
   /** A read started for a visit that has since gone Back: its disc is dropped. */
   let readId = 0;
-  async function take(files: File[], what: string) {
+  /** `files` in, then the game up. `of` is the remembered disc they are,
+   * whose record keeps how the boot went (bootMark.ts); null for a disc
+   * dropped or opened with the plain input. */
+  async function take(files: File[], what: string, of: DiscId | null = null) {
     if (!files.length || busy()) return;
     const id = ++readId;
     setIdle(false);
@@ -439,15 +452,22 @@ export function Home(props: { where: Accessor<Where> }) {
     installView.reset();
     setBusy(what);
     setProg(null);
+    boot = of ? { disc: of, settled: false } : null;
+    if (of) markKept((r) => started(r, of, Date.now()));
+    /** The read failed: for the remembered disc, a boot that broke. */
+    const readFailed = (why: string) => {
+      bootBroke(why || FAILED.read);
+      fail("read", of ? `${why}\n${NOT_BY_ITSELF}`.trim() : why);
+    };
     try {
       const disc = await open(files, setProg);
       if (id !== readId) return;
       setOpened(disc);
-      void last().then(setKept);
+      if (!of) void last().then(setKept);
       if (canBoot(disc.report)) play();
-      else fail("read", warnings()[0]?.text ?? "");
+      else readFailed(warnings()[0]?.text ?? "");
     } catch (e) {
-      if (id === readId) fail("read", (e as Error).message);
+      if (id === readId) readFailed((e as Error).message);
     } finally {
       if (id === readId) { setBusy(null); setProg(null); }
     }
@@ -458,8 +478,10 @@ export function Home(props: { where: Accessor<Where> }) {
     if (!canRemember()) { input.click(); return; }
     try {
       const files = await pickRemembered();
-      void last().then(setKept);
-      await take(files, what);
+      // The picker remembered a fresh record: any mark of the disc before is gone.
+      const r = await last();
+      setKept(r);
+      await take(files, what, r ? discId(r) : null);
     } catch (e) {
       if ((e as Error).name !== "AbortError") fail("read", (e as Error).message);
     }
@@ -487,7 +509,41 @@ export function Home(props: { where: Accessor<Where> }) {
       return;
     }
     setWaiting(null);
-    await take(files, `Reading ${r.name}`);
+    await take(files, `Reading ${r.name}`, discId(r));
+  }
+
+  /** The boot of the remembered disc under way: which disc, and whether it
+   * has come up fine or broken yet (`take`, `bootFine`, `bootBroke`). */
+  let boot: { disc: DiscId; settled: boolean } | null = null;
+  /** The remembered disc's marks, in order: each changes the record in the
+   * page at once and then in IndexedDB. */
+  let marks: Promise<unknown> = Promise.resolve();
+  function markKept(change: (r: Remembered) => Remembered) {
+    const k = kept();
+    if (k) setKept(change(k));
+    marks = marks.then(() => mark(change)).then((r) => { if (r) setKept(r); });
+  }
+  /** The remembered disc's boot broke, before its picture or after: it
+   * won't start by itself again until a boot comes up fine. */
+  function bootBroke(why: string) {
+    const b = boot;
+    if (!b) return;
+    b.settled = true;
+    markKept((r) => broke(r, b.disc, shortReason(why), Date.now()));
+  }
+  /** The remembered disc's boot came up fine (FINE_SECONDS past its first
+   * picture, or a quit to the dashboard): its mark goes. */
+  function bootFine() {
+    const b = boot;
+    if (!b || b.settled) return;
+    b.settled = true;
+    markKept((r) => fine(r, b.disc));
+  }
+  /** The game gone before a verdict (Back): the boot leaves no mark of its own. */
+  function bootLeft() {
+    const b = boot;
+    boot = null;
+    if (b && !b.settled) markKept((r) => abandoned(r, b.disc));
   }
 
   /** The permission's words on the TV (boot-design-2, "The permission");
@@ -674,6 +730,15 @@ export function Home(props: { where: Accessor<Where> }) {
 
   function onStage(next: GameStage) {
     setStage(next);
+    if (next === "picture") later(FINE_SECONDS, bootFine);
+  }
+
+  /** The game stopped (LiftedGame's `onError`): TellUser on the TV, and for
+   * the remembered disc the mark that keeps it from starting by itself. */
+  function gameFailed(why: string) {
+    const ofKept = !!boot;
+    bootBroke(why);
+    fail(INSTALL_STEPS[stepOf(install())]!.key, ofKept ? `${why}\n${NOT_BY_ITSELF}` : why);
   }
 
   /** The PC: the camera glides to its monitor, the BIOS runs, then the page
@@ -714,6 +779,7 @@ export function Home(props: { where: Accessor<Where> }) {
    * on its main menu, is driven, so B goes to the couch (`leaveTv`). The
    * address leaves the game's as `back` has it. */
   function quit() {
+    bootFine();
     const how = leaveBy(props.where().at === "play", pushed);
     leave();
     lastTouch = performance.now();
@@ -793,6 +859,7 @@ export function Home(props: { where: Accessor<Where> }) {
   /** The room as it was before: the disc out, the game or the editor gone. */
   function leave() {
     readId++;
+    bootLeft();
     player?.stop();
     player = null;
     setIntro(NO_INTRO);
@@ -836,8 +903,11 @@ export function Home(props: { where: Accessor<Where> }) {
       { label: "Open the editor", hint: "Edit your own maps' tags, in the browser", go: startEditor },
     ];
     if (!r) return list;
+    const why = lastFailure(r);
     return [
-      { label: `Continue with ${r.name}`, hint: `The ${r.kind === "iso" ? "disc image" : "game folder"} you opened last`, go: () => fromTheCase(r) },
+      why
+        ? { label: `Try ${r.name} anyway`, hint: brokeText(r.name, why.message), go: () => fromTheCase(r) }
+        : { label: `Continue with ${r.name}`, hint: `The ${r.kind === "iso" ? "disc image" : "game folder"} you opened last`, go: () => fromTheCase(r) },
       ...list,
       { label: "Forget it", hint: `Take ${r.name} off Continue (the file itself stays where it is)`, go: () => { void forget(); setKept(null); nav.setSel(0); } },
     ];
@@ -969,8 +1039,15 @@ export function Home(props: { where: Accessor<Where> }) {
     return disc ? check(disc.report).filter(result => !result.ok) : [];
   };
 
-  /** The one line under the room: press start when it sits idle. */
-  const line = () => (idle() && inRoom(phase()) ? prompt(device(), "start") : !live() ? failure()?.text ?? "" : "");
+  /** The remembered disc's last boot broke, as the room's line says it
+   * while the room is up and awake (`line`). */
+  const brokeLine = () => {
+    const r = kept(), why = lastFailure(r);
+    return r && why && inRoom(phase()) && !idle() && !opened() && !failure() ? brokeText(r.name, why.message) : null;
+  };
+  /** The one line under the room: press start when it sits idle; awake, a
+   * remembered disc whose last boot broke. */
+  const line = () => (idle() && inRoom(phase()) ? prompt(device(), "start") : brokeLine() ?? (!live() ? failure()?.text ?? "" : ""));
 
   /** The page's picture laid on the glass: the window's box scaled onto the screen's. */
   const placed = () => {
@@ -1030,7 +1107,7 @@ export function Home(props: { where: Accessor<Where> }) {
               )}
             </For>
           </ul>
-          <p id="land-hint" class="land-hint" classList={{ "land-hint-fail": !live() && !!failure() }} aria-live="polite">{line()}</p>
+          <p id="land-hint" class="land-hint" classList={{ "land-hint-fail": (!live() && !!failure()) || !!brokeLine() }} aria-live="polite">{line()}</p>
         </nav>
       </Show>
       <Show when={hintOn() && shown() !== "off"}>
@@ -1053,7 +1130,7 @@ export function Home(props: { where: Accessor<Where> }) {
       <Show when={lifted() && opened()}>
         {(o) => (
           <div class="land-game" classList={{ "land-game-on": shown() !== "off", "land-game-glass": shown() === "glass", "land-game-full": shown() === "full", "land-game-tube": onTube() }} style={placed()}>
-            <LiftedGame opened={o()} quiet onBack={back} onQuit={quit} onStage={onStage} onInstall={onInstall} onError={(why) => fail(INSTALL_STEPS[stepOf(install())]!.key, why)}
+            <LiftedGame opened={o()} quiet onBack={back} onQuit={quit} onStage={onStage} onInstall={onInstall} onError={gameFailed} remembered={boot ? kept()?.name : undefined}
               tube={onTube} onPicture={(frame) => { const r = room(); if (r) r.feed(frame); else frame.close(); }}
               viewTaken bind={(api) => { game = api; }} />
           </div>

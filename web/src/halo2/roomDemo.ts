@@ -38,3 +38,9 @@ export function demoRemembered(): Remembered {
   } as unknown as Remembered["handle"];
   return { kind: "iso", name: "halo2.iso", handle };
 }
+
+/** A stand-in remembered disc whose last boot broke (`?room=broke`): the
+ * room's line says so, and the list offers to try it anyway. */
+export function demoBroken(): Remembered {
+  return { ...demoRemembered(), size: 7_838_695_424, modified: 0, boot: { state: "broke", at: 0, message: "Step 0 trapped: unreachable" } };
+}

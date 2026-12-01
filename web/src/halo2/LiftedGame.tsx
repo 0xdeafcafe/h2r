@@ -46,8 +46,12 @@ export function LiftedGame(props: {
   onStage?: (stage: GameStage) => void;
   /** The download's bytes and the build's states as they come. */
   onInstall?: (report: InstallReport) => void;
-  /** What stopped the game: the worker's error, or a disc it can't boot. */
+  /** What stopped the game: the worker's error, a disc it can't boot, or
+   * the machine ending other than by a quit. */
   onError?: (message: string) => void;
+  /** The remembered disc's name when this is its boot: a failure says it
+   * won't start by itself next time (bootMark.ts). */
+  remembered?: string;
   /** The game quit to the dashboard (signed out from its main menu): the machine has ended. */
   onQuit?: () => void;
   /** The panel starts closed: the room shows how far the game has come. */
@@ -71,6 +75,8 @@ export function LiftedGame(props: {
   const [drawing, setDrawing] = createSignal<string | null>(null);
   const [logOpen, setLogOpen] = createSignal(!props.quiet);
   let pictured = false;
+  /** The failure's headline: before the first picture it failed to start. */
+  const [failedHow, setFailedHow] = createSignal("");
   let worker: Worker | null = null;
   let resize: ResizeObserver | null = null;
   let gone = false;
@@ -80,7 +86,12 @@ export function LiftedGame(props: {
     console.info(`[halo2] ${line}`);
     setLines((l) => [...l.slice(-199), line]);
   };
-  const fail = (message: string) => { setErr(message); props.onError?.(message); };
+  const fail = (message: string) => {
+    if (err()) return;
+    setFailedHow(pictured ? "Halo 2 failed." : "Halo 2 failed to start.");
+    setErr(message);
+    props.onError?.(message);
+  };
 
   // What the page has passed to the game and not let go (./pageInput.ts).
   const held = new Held();
@@ -176,6 +187,9 @@ export function LiftedGame(props: {
         setNow(null);
         setEnd(describe(r.code, r.report));
         add(`End: ${describe(r.code, r.report)}`);
+        // Not a quit: the machine stopped under the game.
+        const detail = parseStep(r.report)?.detail;
+        fail(`The machine ${outcomeName(r.code)}${detail ? `: ${detail}` : ""}`);
       } else if (r.kind === "quit") {
         setNow(null);
         setEnd("The game quit to the dashboard");
@@ -261,7 +275,10 @@ export function LiftedGame(props: {
           <p class="lifted-game-end" role="status">{end()}</p>
         </Show>
         <Show when={err()}>
-          <p class="lifted-game-err" role="alert">{err()}</p>
+          <p class="lifted-game-err" role="alert">
+            {failedHow()} {err()}
+            <Show when={props.remembered}>{(name) => <><br />{name()} won't start by itself next time: the room's menu offers to try it again.</>}</Show>
+          </p>
         </Show>
         <Show when={logOpen()}>
           <ol class="lifted-game-log" aria-label="What the worker did">
