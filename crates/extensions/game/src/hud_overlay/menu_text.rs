@@ -60,6 +60,13 @@ impl UiText for MenuText {
         )
     }
 
+    fn unlaid(&self, font: u16, units: &[u16], rect: [f32; 4], layout: &TextLayout) -> &'static str {
+        let Some(face) = i16::try_from(font).ok().and_then(|f| self.0.font(f)) else {
+            return "no_font";
+        };
+        unlaid(&face, units, rect, true, layout)
+    }
+
     fn glyph(&self, font: u16, unit: u16) -> Option<u32> {
         Some(self.0.font(i16::try_from(font).ok()?)?.glyph_index(crate::icons::shown_unit_now(unit)))
     }
@@ -106,6 +113,31 @@ fn shape_label(
     shape_label_wrap(font, units, rect, alignment, buttons, layout, shown, true)
 }
 
+/// What stops a label before its glyph metrics are read. The font's
+/// pictures (swatches, medals) are characters too, drawn as they are: no
+/// active-device replacement.
+fn unlaid_before_metrics(font: &Font<'_>, units: &[u16], rect: [f32; 4], buttons: bool, layout: &TextLayout) -> Option<&'static str> {
+    let button = |u: &u16| buttons && BUTTON_GLYPHS.contains(u);
+    let icon = |u: &u16| buttons && ICON_GLYPHS.contains(u);
+    let laid = |u: &u16| {
+        matches!(*u, 9 | 10 | 13 | 32..=123 | 125..=126 | 0x00a0..=0x052f | 0xe405..=0xe407 | font::gear::GEAR)
+    };
+    if font.header.unknown[0] != 0 {
+        Some("font_header")
+    } else if !units.iter().all(|u| laid(u) || button(u) || icon(u)) {
+        Some("text_unit")
+    } else if !rect.iter().all(|v| v.is_finite() && v.fract() == 0.0 && v.abs() < 65536.0) || !layout.scale.is_finite() {
+        Some("rect")
+    } else {
+        None
+    }
+}
+
+/// Why [`shape_label`] gave `None`, as a `scene_extract::ui::UNLAID` name.
+fn unlaid(font: &Font<'_>, units: &[u16], rect: [f32; 4], buttons: bool, layout: &TextLayout) -> &'static str {
+    unlaid_before_metrics(font, units, rect, buttons, layout).unwrap_or("metrics")
+}
+
 /// [`shape_label`] with the font state's wrap bit: clear, a line never
 /// breaks (`text_layout::Frame::wrap`).
 #[allow(clippy::too_many_arguments)]
@@ -120,17 +152,7 @@ fn shape_label_wrap(
     wrap: bool,
 ) -> Option<Vec<UiGlyph>> {
     let button = |u: &u16| buttons && BUTTON_GLYPHS.contains(u);
-    // The font's pictures (swatches, medals) are characters too, drawn as
-    // they are: no active-device replacement.
-    let icon = |u: &u16| buttons && ICON_GLYPHS.contains(u);
-    let laid = |u: &u16| {
-        matches!(*u, 9 | 10 | 13 | 32..=123 | 125..=126 | 0x00a0..=0x052f | 0xe405..=0xe407 | font::gear::GEAR)
-    };
-    if font.header.unknown[0] != 0
-        || !units.iter().all(|u| laid(u) || button(u) || icon(u))
-        || !rect.iter().all(|v| v.is_finite() && v.fract() == 0.0 && v.abs() < 65536.0)
-        || !layout.scale.is_finite()
-    {
+    if unlaid_before_metrics(font, units, rect, buttons, layout).is_some() {
         return None;
     }
     let [left, top, right, bottom] = rect;
@@ -240,6 +262,9 @@ mod tests {
         assert!(shape(&face, &[0xe100], [0.; 4], Justify::Left, false, &plain, &|u| u).is_none());
         assert_eq!(shape(&face, &[0xe100], [0.; 4], Justify::Left, true, &plain, &|u| u), Some(Vec::new()), "the font's empty glyph");
         assert!(shape(&face, &[0xe501], [0.; 4], Justify::Left, true, &plain, &|u| u).is_none(), "not a button");
+        // A refused label names why: the unit, a fractional rectangle.
+        assert_eq!(unlaid(&face, &[0xe501], [0.; 4], true, &plain), "text_unit");
+        assert_eq!(unlaid(&face, &[u16::from(b'x')], [0.5, 0., 1., 1.], true, &plain), "rect");
     }
 
     #[test]

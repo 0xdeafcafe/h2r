@@ -416,6 +416,7 @@ Menu text path: `render_bridge::native_hud::ui_overlay` reads the widget, `scene
 | Symbol | Role |
 |---|---|
 | `game::hud_overlay::fonts` | reads `font_table.txt` and each font file it names once, through the VFS (the game's font rewrites applied), and shares them: engine font N is line N of the table. It reads the Latin table, not the `font_table_{cht,jpn,kor}.txt` of a CJK language |
+| `UiText::unlaid` (`game::hud_overlay::menu_text`) | why a label did not lay out, named in the `menus: unlisted font <cause>` gap: `no_font` (the engine font index is not a line of the table, which the guest indexes as `[id*4 + 0x004e28f4]`, `0x0013ed90`, or the file did not parse), `font_header`, `text_unit` (a code unit the scanner does not lay out, such as the `\|` markup of `0x0013fbd0`), `rect` or `metrics` |
 | `game::hud_overlay::assets` | the loaded map's `OverlayAssets`: the glyph pages every list drawn from the overlay shares, new at each map |
 | `game::hud_overlay::fill_glyphs` | takes a list and puts every glyph of its text runs into the pages (below) |
 | `ui_gpu::OverlayResidency` | writes a page whole when it first appears and, as it grows, only the rectangles of the glyphs added since the version it holds (`GlyphPages::added_since`): each glyph is decoded once and its texels uploaded once |

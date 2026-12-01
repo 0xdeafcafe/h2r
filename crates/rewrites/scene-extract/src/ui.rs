@@ -271,6 +271,9 @@ pub struct UiGlyph {
 }
 
 /// Lays out a text block in the renderer's fonts.
+/// The reasons a font does not lay a label out ([`UiText::unlaid`]).
+pub const UNLAID: [&str; 6] = ["unsaid", "no_font", "font_header", "text_unit", "rect", "metrics"];
+
 pub trait UiText {
     /// `text` in engine font `font`, wrapped and cut to `rect` (`[x0, y0,
     /// x1, y1]`, guest pixels) as the game does and justified in it: each
@@ -320,6 +323,13 @@ pub trait UiText {
         }
         let [l, t, r, b] = rect;
         self.shape_buttons(font, text, [l, t, r + 16384.0, b], justify)
+    }
+
+    /// Why [`UiText::shape_layout`] gave `None` for `font` and `text`, as one
+    /// of [`UNLAID`]: what a refused label's gap names. Fonts that do not
+    /// say give the first.
+    fn unlaid(&self, _font: u16, _text: &[u16], _rect: [f32; 4], _layout: &TextLayout) -> &'static str {
+        UNLAID[0]
     }
 
     /// As [`UiText::shape_buttons`], laid out by `layout`'s scale, tab
@@ -870,7 +880,9 @@ fn widget(overlay: &mut Overlay, text: &dyn UiText, w: &UiWidget) -> Result<Opti
             // to the line scanner (`0x0013f5a0`, type 4).
             let mut glyphs = text
                 .shape_layout(*font, string, rect, *justify, layout)
-                .ok_or_else(|| format!("font {font} does not lay out the text"))?;
+                .ok_or_else(|| {
+                    format!("font {font} does not lay out the text: {}", text.unlaid(*font, string, rect, layout))
+                })?;
             glyphs.retain(|g| {
                 let [x0, y0, x1, y1] = g.glyph.rect;
                 x1 > x0 && y1 > y0

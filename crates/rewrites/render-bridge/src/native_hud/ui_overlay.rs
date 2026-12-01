@@ -411,7 +411,17 @@ fn layout_cause(note: &str) -> &'static str {
         Some("Material") => "material",
         Some("Geometry") => "geometry",
         Some(_) => "overlay",
-        None if note.contains("does not lay out the text") => "font",
+        None if note.contains("does not lay out the text") => {
+            let why = note.rsplit(": ").next().unwrap_or("");
+            match scene_extract::ui::UNLAID.iter().find(|u| **u == why) {
+                Some(&"no_font") => "font no_font (the engine font index is not a line of font_table.txt, or its file did not parse)",
+                Some(&"font_header") => "font font_header",
+                Some(&"text_unit") => "font text_unit (a code unit the line scanner does not lay out)",
+                Some(&"rect") => "font rect",
+                Some(&"metrics") => "font metrics",
+                _ => "font",
+            }
+        }
         None if note.contains("widgets past") => "widgets",
         None => "layout",
     }
@@ -909,6 +919,7 @@ mod tests {
         assert_eq!(layout_cause("the overlay refused it: Clip"), "clip");
         assert_eq!(layout_cause("the overlay refused it: Geometry"), "geometry");
         assert_eq!(layout_cause("font 3 does not lay out the text"), "font");
+        assert!(layout_cause("font 3 does not lay out the text: text_unit").starts_with("font text_unit"));
         assert_eq!(layout_cause("9 widgets past the 256 the guest collects"), "widgets");
         assert!(matches!(MenuRefusal::Layout("clip").counter(), Ui::OverlayMenuRefusedUnlisted));
         assert!(!host_draws(MenuRefusal::Layout("clip")));
