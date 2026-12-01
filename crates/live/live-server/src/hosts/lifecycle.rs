@@ -481,19 +481,13 @@ impl Live {
     pub(crate) fn local_tunnel_admission(
         &self,
         bearer: Option<&str>,
+        query: Option<&str>,
         id: &str,
     ) -> ApiResult<(live_proto::Xuid, std::net::SocketAddr)> {
-        let Author::Account { xuid, .. } = self.authenticate(bearer, lxm::SESSIONS_RELAY)? else {
-            return Err(forbidden("the host tunnel is for accounts"));
-        };
-        let row = self.require_host(id)?;
-        if !row.lease.roster.contains(&xuid) {
-            return Err(forbidden("the account has no seat on this host"));
-        }
-        if row.lease.provider != ProviderKind::Local
-            || row.lease.transport != live_proto::hosts::Transport::Tunnel
-            || !matches!(row.state, HostState::Joinable | HostState::Playing)
-        {
+        // A bearer, or a browser's tunnel ticket (`?ticket=`, tunnel_ticket.rs).
+        let xuid = self.tunnel_admission(bearer, query, id)?;
+        let row = self.tunnel_seat(id, xuid)?;
+        if row.lease.provider != ProviderKind::Local {
             return Err(conflict("the host tunnel is not available"));
         }
 

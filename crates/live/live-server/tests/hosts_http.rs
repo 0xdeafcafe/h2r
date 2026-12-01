@@ -290,14 +290,15 @@ mod tunnel {
         );
     }
 
-    #[tokio::test]
-    async fn only_the_roster_can_relay_datagrams_to_and_from_the_local_host() {
-        let (h, addr) = serve().await;
-        let member = h.create("TunnelMember").await;
-        let stranger = h.create("TunnelStranger").await;
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        h.live
-            .set_host_provider(Arc::new(Provider(listener.local_addr().unwrap())));
+    /// A joinable local tunnel lease seating `roster`, its host listening
+    /// on `host`.
+    async fn tunnel_lease(
+        h: &common::Harness,
+        addr: SocketAddr,
+        host: SocketAddr,
+        roster: Vec<live_proto::Xuid>,
+    ) -> HostLease {
+        h.live.set_host_provider(Arc::new(Provider(host)));
         h.live.set_host_config(HostConfig {
             live_url: format!("http://{addr}"),
             data_url: "https://private.test/host-data.tar.zst".into(),
@@ -319,7 +320,7 @@ mod tunnel {
                 firefight: None,
                 hopper: None,
                 max_players: 2,
-                roster: vec![member.xuid],
+                roster,
                 bots: vec![],
                 transport: Transport::Tunnel,
                 idle_timeout_s: 120,
@@ -343,6 +344,90 @@ mod tunnel {
             )
             .await
             .unwrap();
+        lease
+    }
+
+    async fn buy_ticket(h: &common::Harness, lease: &str, token: &str) -> Resp {
+        h.call(
+            Method::POST,
+            &format!("/v1/hosts/{lease}/tunnel/ticket"),
+            &[("authorization", format!("Bearer {token}"))],
+            Body::empty(),
+        )
+        .await
+    }
+
+    /// A browser's upgrade: no `Authorization`, the ticket in the query.
+    #[allow(clippy::result_large_err)]
+    async fn upgrade_with_ticket(addr: SocketAddr, lease: &str, ticket: &str) -> Result<Socket, Error> {
+        let request = format!("ws://{addr}/v1/hosts/{lease}/tunnel?ticket={ticket}").into_client_request()?;
+        timeout(Duration::from_secs(5), tokio_tungstenite::connect_async(request))
+            .await
+            .expect("tunnel upgrade timed out")
+            .map(|(socket, _)| socket)
+    }
+
+    #[tokio::test]
+    async fn a_browser_opens_the_tunnel_once_with_a_ticket_its_bearer_bought() {
+        let (h, addr) = serve().await;
+        let member = h.create("TicketMember").await;
+        let stranger = h.create("TicketStranger").await;
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let lease = tunnel_lease(&h, addr, listener.local_addr().unwrap(), vec![member.xuid]).await;
+
+        // No bearer, the wrong scope, or no seat: no ticket.
+        assert_eq!(
+            h.call(Method::POST, &format!("/v1/hosts/{}/tunnel/ticket", lease.id), &[], Body::empty())
+                .await
+                .status,
+            StatusCode::UNAUTHORIZED
+        );
+        let read = h.token(&member.key, &member.author, lxm::READ);
+        assert_eq!(buy_ticket(&h, &lease.id, &read).await.status, StatusCode::UNAUTHORIZED);
+        let token = h.token(&stranger.key, &stranger.author, lxm::SESSIONS_RELAY);
+        assert_eq!(buy_ticket(&h, &lease.id, &token).await.status, StatusCode::FORBIDDEN);
+        let token = h.token(&member.key, &member.author, lxm::SESSIONS_RELAY);
+        assert_eq!(buy_ticket(&h, UNKNOWN_LEASE, &token).await.status, StatusCode::NOT_FOUND);
+
+        let token = h.token(&member.key, &member.author, lxm::SESSIONS_RELAY);
+        let bought = buy_ticket(&h, &lease.id, &token).await;
+        assert_eq!(bought.status, StatusCode::OK);
+        let ticket = bought.json()["ticket"].as_str().unwrap().to_owned();
+        assert!(bought.json()["exp"].as_i64().unwrap() > common::now());
+
+        // The host sees the ticket's account, never the ticket.
+        let peer = member.xuid.to_string();
+        let host = tokio::spawn(async move {
+            let (tcp, _) = listener.accept().await.unwrap();
+            #[allow(clippy::result_large_err)]
+            let _socket = tokio_tungstenite::accept_hdr_async(tcp, |req: &Request, res: Response| {
+                assert_eq!(req.headers()["x-h2-tunnel-peer"].to_str().unwrap(), peer);
+                assert!(req.uri().query().is_none(), "the ticket stays with Live");
+                Ok(res)
+            })
+            .await
+            .unwrap();
+        });
+        // Another host's ticket is not this one's.
+        refused(upgrade_with_ticket(addr, UNKNOWN_LEASE, &ticket).await, StatusCode::FORBIDDEN);
+        upgrade_with_ticket(addr, &lease.id, &ticket).await.unwrap();
+        timeout(Duration::from_secs(5), host).await.unwrap().unwrap();
+        // A ticket admits one upgrade; a forged one none.
+        refused(upgrade_with_ticket(addr, &lease.id, &ticket).await, StatusCode::UNAUTHORIZED);
+        let mut forged = ticket.into_bytes();
+        let at = forged.len() - 10;
+        forged[at] = if forged[at] == b'A' { b'B' } else { b'A' };
+        let forged = String::from_utf8(forged).unwrap();
+        refused(upgrade_with_ticket(addr, &lease.id, &forged).await, StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn only_the_roster_can_relay_datagrams_to_and_from_the_local_host() {
+        let (h, addr) = serve().await;
+        let member = h.create("TunnelMember").await;
+        let stranger = h.create("TunnelStranger").await;
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let lease = tunnel_lease(&h, addr, listener.local_addr().unwrap(), vec![member.xuid]).await;
         let token = h.token(&stranger.key, &stranger.author, lxm::SESSIONS_RELAY);
         refused(
             upgrade(addr, &lease.id, Some(&token)).await,

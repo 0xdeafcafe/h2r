@@ -26,7 +26,7 @@ use axum::response::IntoResponse;
 use js_sys::futures::JsFuture;
 use live_proto::host_pack::{self, AddMatch, Added, Pool, WarmDemand};
 use live_proto::hosts::{HostClass, HostLease, PackRelease, ProviderKind, Transport};
-use live_proto::{Author, ErrorCode, lxm};
+use live_proto::ErrorCode;
 use live_server::app::{ApiError, Live};
 use live_server::hosts::{HostBoot, HostError, HostProvider};
 use send_wrapper::SendWrapper;
@@ -357,10 +357,11 @@ pub(super) async fn upgrade(
     if req.method() != http::Method::GET || !crate::relay::websocket_upgrade(req.headers()) {
         return refuse(ErrorCode::Invalid, "the host tunnel is a WebSocket");
     }
+    // A bearer, or a browser's one-use tunnel ticket as `?ticket=`
+    // (live_server::hosts::tunnel_ticket).
     let bearer = live_server::http::bearer(req.headers());
-    let xuid = match live.authenticate(bearer, lxm::SESSIONS_RELAY) {
-        Ok(Author::Account { xuid, .. }) => xuid,
-        Ok(_) => return refuse(ErrorCode::Forbidden, "the host tunnel is for accounts"),
+    let xuid = match live.tunnel_admission(bearer, req.uri().query(), id) {
+        Ok(xuid) => xuid,
         Err(e) => return Response::try_from(e.into_response()),
     };
     let Some(view) = live.host_view(id) else {

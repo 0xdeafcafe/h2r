@@ -32,6 +32,7 @@ mod warming;
 pub mod local;
 #[cfg(test)]
 mod tests;
+pub mod tunnel_ticket;
 
 const BOOT_MS: i64 = 60_000;
 const PROBE_MS: i64 = 30_000;

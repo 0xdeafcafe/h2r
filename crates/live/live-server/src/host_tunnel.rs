@@ -5,7 +5,7 @@ use std::time::Duration;
 use axum::extract::ws::{
     Message, WebSocket, WebSocketUpgrade, rejection::WebSocketUpgradeRejection,
 };
-use axum::extract::{Path, State};
+use axum::extract::{Path, RawQuery, State};
 use axum::http::HeaderMap;
 use axum::response::Response;
 use futures_util::{SinkExt, StreamExt};
@@ -45,10 +45,11 @@ pub(super) async fn upgrade(
     State(live): Shared,
     Path(id): Path<String>,
     headers: HeaderMap,
+    RawQuery(query): RawQuery,
     ws: Result<WebSocketUpgrade, WebSocketUpgradeRejection>,
 ) -> ApiResult<Response> {
     let ws = ws.map_err(|_| invalid("the host tunnel is a WebSocket"))?;
-    let (xuid, addr) = live.local_tunnel_admission(bearer(&headers), &id)?;
+    let (xuid, addr) = live.local_tunnel_admission(bearer(&headers), query.as_deref(), &id)?;
     let missing = || {
         ApiError::new(
             ErrorCode::Unavailable,

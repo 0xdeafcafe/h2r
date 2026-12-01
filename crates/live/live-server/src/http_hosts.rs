@@ -55,6 +55,7 @@ pub(crate) fn routes() -> Router<Arc<Live>> {
             post(report).layer(DefaultBodyLimit::max(MAX_REPORT_BODY)),
         )
         .route("/v1/hosts/{lease}", get(detail))
+        .route("/v1/hosts/{lease}/tunnel/ticket", post(tunnel_ticket))
         .route(
             "/v1/admin/hosts",
             get(inventory).merge(post(create).layer(DefaultBodyLimit::max(MAX_START_BODY))),
@@ -118,6 +119,19 @@ async fn detail(
 ) -> ApiResult<Response> {
     let view = live.host_get(bearer(&headers), &lease)?;
     Ok(json(StatusCode::OK, &view))
+}
+
+/// `POST /v1/hosts/{lease}/tunnel/ticket`: with a `sessions.relay` token
+/// of an account seated on the lease, a one-use ticket that opens its
+/// tunnel as `?ticket=` (a browser's WebSocket cannot send the token;
+/// hosts/tunnel_ticket.rs).
+async fn tunnel_ticket(
+    State(live): Shared,
+    headers: HeaderMap,
+    Path(lease): Path<String>,
+) -> ApiResult<Response> {
+    let reply = live.tunnel_ticket(bearer(&headers), &lease)?;
+    Ok(json(StatusCode::OK, &reply))
 }
 
 async fn inventory(State(live): Shared, headers: HeaderMap) -> ApiResult<Response> {
