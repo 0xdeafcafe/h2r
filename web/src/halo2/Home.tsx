@@ -121,6 +121,10 @@ export function Home(props: { where: Accessor<Where> }) {
   // The page opens idle: the room comes on by itself, and the first key or click wakes the menu.
   const [idle, setIdle] = createSignal((!DEMO || DEMO === "title") && !atTv);
   const [opened, setOpened] = createSignal<Opened | null>(null);
+  /** Opened at the game's address, its disc not yet back in (or asked for):
+   * the phase is the disc's already, so the room starts with the camera at
+   * the TV instead of in the room's own view and then gliding there. */
+  const [coming, setComing] = createSignal(props.where().at === "play");
   const [report, setReport] = createSignal(false);
   const [lifted, setLifted] = createSignal(false);
   const [editor, setEditor] = createSignal(DEMO === "editor");
@@ -185,8 +189,8 @@ export function Home(props: { where: Accessor<Where> }) {
     // TV (inside its glass from the Games screen); if the browser wants
     // permission again, the TV asks for it. No disc remembered: the room.
     if (props.where().at === "play") void last().then((r) => {
-      if (r) void resume(r);
-      else navigate(roomPath(props.where().root, "room"), { replace: true });
+      if (r) void resume(r).finally(() => setComing(false));
+      else { setComing(false); navigate(roomPath(props.where().root, "room"), { replace: true }); }
     });
     import("./room")
       .then(({ startRoom }) => {
@@ -865,7 +869,7 @@ export function Home(props: { where: Accessor<Where> }) {
     paused: () => idle() || report() || shown() === "full" || onTube() || introHolds(intro()) || asking(),
   });
 
-  const phase = (): Phase => phaseOf({ idle: idle(), busy: busy() !== null, opened: !!opened(), booting: lifted() || DEMO === "boot" || DEMO === "launch" || DEMO === "quit", editor: editor(), held: !!failure() || !!waiting() });
+  const phase = (): Phase => phaseOf({ idle: idle(), busy: busy() !== null, opened: !!opened(), booting: lifted() || DEMO === "boot" || DEMO === "launch" || DEMO === "quit", editor: editor(), held: !!failure() || !!waiting() || coming() });
 
   /** The install as the TV's CD player shows it, while there is one. */
   const cdView = () => {

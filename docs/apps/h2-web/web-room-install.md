@@ -84,7 +84,11 @@ Every launch ends at the TV with the install on its CD player.
 | The site's Games screen, PLAY or OPEN ISO (`throughTheTv` to `/couch/halo2`) | stays inside the TV's glass, the CD player filling the window (the owner's answer 4) | starts on the Games screen (`Room.tvStartsOn`) and flies to the CD player |
 | `/couch/halo2`, `/sofa/halo2`, a reload | at the TV | flies to the CD player, at 0% |
 
-No disc remembered at the game's address: the room, as without one.
+A page opened at the game's address holds the disc's phase from its first
+frame (`coming` in `Home.tsx`) while the remembered disc is looked up and
+reopened, so the room starts with the camera at the TV rather than in its
+own view, gliding over once the disc is back. No disc remembered at the
+game's address: the room, as without one.
 
 While the game comes up the camera is the visitor's to step (`seat`,
 `wheelStep`, `viewSeat` in `roomState.ts`):
