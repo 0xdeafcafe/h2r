@@ -26,6 +26,14 @@ fn ctx() -> BenchCtx {
 }
 
 fn have_clang() -> bool {
+    // These tests read instruction lines; the default build has none.
+    static LINES: std::sync::Once = std::sync::Once::new();
+    LINES.call_once(|| {
+        if std::env::var_os("H2_DEBUG").is_none() {
+            // SAFETY: first call of every test, before any build reads it.
+            unsafe { std::env::set_var("H2_DEBUG", "lines") };
+        }
+    });
     let ok = emit::compile::compiler().is_ok();
     if !ok {
         eprintln!("SKIPPED: no clang");
@@ -107,7 +115,7 @@ fn profiles_attribute_samples_to_guest_functions_and_instructions() {
         "{}",
         p.table(&r)
     );
-    // Line tables (emit's default H2_DEBUG=lines) give the instruction.
+    // Line tables (an H2_DEBUG=lines build) give the instruction.
     let insns: Vec<u32> = p
         .stacks
         .iter()

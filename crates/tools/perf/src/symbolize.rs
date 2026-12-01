@@ -2,13 +2,13 @@
 //!
 //! Every generated handler is the C function `h2fn_<entry>` (emit's
 //! `c::symbol`), so a PC whose symbol has that name is in the guest
-//! function at `<entry>`. The instruction comes from the line tables the
-//! default `H2_DEBUG=lines` build keeps: the PC's C source line, then the
+//! function at `<entry>`. The instruction comes from the line tables an
+//! `H2_DEBUG=lines` build keeps (`h2 lab run --perf` sets it): the PC's C source line, then the
 //! nearest `/* 0x........ */` instruction marker at or above that line in
 //! the same shard (emit's `c.rs` writes one before every instruction),
 //! read from `src/` beside the dylib (see [`source_path`]). No
-//! sidecar is needed while the shard sources and objects exist; with
-//! `H2_DEBUG=none`, or once they are deleted, samples still resolve to the
+//! sidecar is needed while the shard sources and objects exist; without
+//! `H2_DEBUG=lines`, or once they are deleted, samples still resolve to the
 //! guest function, just not the instruction.
 //!
 //! Resolution must happen while the dylib is loaded: images are found

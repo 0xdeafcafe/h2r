@@ -177,18 +177,19 @@ a fresh temporary at its destination.
 
 ## Profiles and timing
 
-The default is `H2_OPT=1 H2_DEBUG=lines`: `-O1 -gline-tables-only`,
+The default is `H2_OPT=1 H2_DEBUG=none`: `-O1` with no debug info,
 with strict floating-point behavior. `H2_OPT` also accepts `0`, `g`, `s`,
 `2`, `3`; `H2_DEBUG` accepts `none`, `lines`, `full`. Both are cache-keyed.
 Only `H2_OPT` is in the module's boot stamp (`recomp::stamp_flags`): debug
-info changes no instruction. Shipped builds (the Linux dedicated host
-module, `//platform/linux:module` for SteamOS, `h2host`'s `pack` example
-for tvOS, iOS, Xbox and Windows) set `H2_DEBUG=none`, which drops the DWARF
-line tables (about a third of the object bytes); local, lab and `--perf`
-builds keep `lines`, which profiles read for instruction-level attribution
-([profiling.md](../../tools/perf/profiling.md)). Changing `H2_DEBUG` for an
+info changes no instruction. `H2_DEBUG=lines` (`-gline-tables-only`) adds
+DWARF line tables, about a third of the object bytes, which profiles read for
+instruction-level attribution ([profiling.md](../../tools/perf/profiling.md)).
+`h2 lab run --perf` sets it for its image build unless `--build-env H2_DEBUG=`
+says otherwise. The shipped-build scripts (Linux host module,
+`//platform/linux:module`, `h2host`'s `pack` example) also set `none`
+explicitly. Changing `H2_DEBUG` for an
 existing `--out` does not rebuild a current module; use a fresh `--out`.
-`H2_OPT=0 H2_DEBUG=none` is available for compile-speed experiments, but
+`H2_OPT=0` is available for compile-speed experiments, but
 can make guest execution slower; it is not the default.
 
 ### Optimisation tiers

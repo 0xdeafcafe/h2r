@@ -68,8 +68,7 @@ A machine without clang, such as a Steam Machine, runs a module built
 elsewhere. Build it with the same `h2` binary, or one built from the same
 source revision, and the same code-generation settings (`H2_OPT`,
 `H2_CPU`, `H2_PASSES` and the other stamp switches unset on
-both, or equal; `H2_DEBUG` is not stamped, and `H2_DEBUG=none` drops the
-line tables from a module you ship). Build it against the Steam Runtime sysroot, the directory
+both, or equal; `H2_DEBUG` is not stamped, and the default has no line tables). Build it against the Steam Runtime sysroot, the directory
 `buck2 audit config host_toolchain.steamos_sysroot` prints. Without it
 the devenv toolchain links the Nix glibc, and the module needs a glibc
 newer than SteamOS has.

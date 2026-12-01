@@ -20,7 +20,7 @@ The CLI stages are `h2 analyze`, `h2 lift`, `h2 emit` and `h2 build` (`crates/ap
 
 The IR records instruction address and length, widths, register slices, defined and undefined flags, memory effects and control outcomes. It contains no C syntax and no host signatures (`crates/recompiler/ir/src/lib.rs`). A reference interpreter (`ir::interp`) runs it, so every later stage can be checked against it.
 
-The emitter uses unsigned fixed-width arithmetic, explicit truncation and sign extension, masked shifts, checked divide faults, and helpers for guest floating point. `emit::compile::CFLAGS` sets `-std=c11 -fno-strict-aliasing -fno-fast-math -ffp-contract=off`. `H2_OPT` and `H2_DEBUG` choose the optimisation and debug level (default `-O1 -gline-tables-only`, `emit::compile`). Generated files are never edited or committed; a fix belongs in the lifter, the metadata or a Rust override.
+The emitter uses unsigned fixed-width arithmetic, explicit truncation and sign extension, masked shifts, checked divide faults, and helpers for guest floating point. `emit::compile::CFLAGS` sets `-std=c11 -fno-strict-aliasing -fno-fast-math -ffp-contract=off`. `H2_OPT` and `H2_DEBUG` choose the optimisation and debug level (default `-O1`, no debug info; `H2_DEBUG=lines` adds `-gline-tables-only`, `emit::compile`). Generated files are never edited or committed; a fix belongs in the lifter, the metadata or a Rust override.
 
 Shard names are a pure function of the entry address, so adding or removing a function never moves another into a different shard.
 

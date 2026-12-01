@@ -71,17 +71,18 @@ pub const OPT_LEVELS: &[&str] = &["0", "1", "g", "s", "2", "3"];
 
 /// The optimisation and debug-info flags for `opt` (`H2_OPT`: `0` `1` `g`
 /// `s` `2` `3`, default `1`) and `debug` (`H2_DEBUG`: `lines`, `full`, `none`,
-/// default `lines`). Both are part of every object's cache key. `-O1` is
+/// default `none`). Both are part of every object's cache key. `-O1` is
 /// the release level (LIFTER.md §1); `lines` keeps guest-address line
-/// tables for backtraces and stepping at about two thirds of the compile
-/// time of `full` (`-g`), whose variable-level info is the bulk of the
-/// object size. [`profile_flags_for`] takes a target's own default level.
+/// tables for the profiler's instruction attribution (about a third of
+/// object bytes) at about two thirds of the compile time of `full` (`-g`),
+/// whose variable-level info is the bulk of the object size. A profiling
+/// build asks for `lines` (`h2 lab run --perf`). [`profile_flags_for`] takes a target's own default level.
 pub fn profile_flags(opt: Option<&str>, debug: Option<&str>) -> Result<Vec<String>, Error> {
     let opt = opt.unwrap_or("1");
     if !OPT_LEVELS.contains(&opt) {
         return Err(err(format!("H2_OPT={opt}: expected 0, 1, g, s, 2 or 3")));
     }
-    let debug = match debug.unwrap_or("lines") {
+    let debug = match debug.unwrap_or("none") {
         "lines" => Some(DEBUG_FLAGS[0]),
         "full" => Some(DEBUG_FLAGS[1]),
         "none" => None,
@@ -1666,10 +1667,11 @@ mod tests {
     #[test]
     fn profile_flags_are_validated_and_keyed() {
         let f = |o, d| profile_flags(o, d).unwrap();
-        assert_eq!(f(None, None), ["-O1", "-gline-tables-only"]);
+        assert_eq!(f(None, None), ["-O1"]);
+        assert_eq!(f(None, Some("lines")), ["-O1", "-gline-tables-only"]);
         assert_eq!(f(Some("0"), Some("full")), ["-O0", "-g"]);
         assert_eq!(f(Some("2"), Some("none")), ["-O2"]);
-        assert_eq!(f(Some("3"), None), ["-O3", "-gline-tables-only"]);
+        assert_eq!(f(Some("3"), None), ["-O3"]);
         assert!(profile_flags(Some("4"), None).is_err());
         assert!(profile_flags(Some("fast"), None).is_err());
         assert!(profile_flags(None, Some("dwarf")).is_err());
@@ -1677,6 +1679,7 @@ mod tests {
         assert_ne!(key(None, None), key(Some("0"), None), "opt level");
         assert_ne!(key(Some("2"), None), key(Some("3"), None), "-O3");
         assert_ne!(key(None, None), key(None, Some("full")), "debug level");
+        assert_ne!(key(None, None), key(None, Some("lines")), "line tables");
     }
 
     #[test]
@@ -2163,14 +2166,20 @@ mod tests {
         };
         let dir = std::env::temp_dir().join(format!("h2-debug-paths-{}", std::process::id()));
         let src = tiny_tree(&dir.join("first-output"));
-        let b = build_in(&src, &dir.join("out"), &dir.join("cache"), Arch::host(), 1, &cc).unwrap();
+        // The default has no debug info; this test is about line tables.
+        // SAFETY: set before the build reads it; tests that read H2_DEBUG
+        // compare flags built from explicit arguments, not the environment.
+        let prior = std::env::var_os("H2_DEBUG");
+        unsafe { std::env::set_var("H2_DEBUG", "lines") };
+        let built = build_in(&src, &dir.join("out"), &dir.join("cache"), Arch::host(), 1, &cc);
+        match prior {
+            Some(v) => unsafe { std::env::set_var("H2_DEBUG", v) },
+            None => unsafe { std::env::remove_var("H2_DEBUG") },
+        }
+        let b = built.unwrap();
         let object = std::fs::read(&b.objects[0]).unwrap();
         let has = |needle: &[u8]| object.windows(needle.len()).any(|w| w == needle);
-        if !has(b"one.c") {
-            eprintln!("SKIPPED objects_do_not_name_the_source_directory_they_were_built_from: no debug info (H2_DEBUG=none?)");
-            let _ = std::fs::remove_dir_all(&dir);
-            return;
-        }
+        assert!(has(b"one.c"), "{} has no line tables", b.objects[0].display());
         for d in [src.clone(), std::fs::canonicalize(&src).unwrap()] {
             let d = d.to_string_lossy().into_owned();
             assert!(!has(d.as_bytes()), "{} names {d}", b.objects[0].display());
