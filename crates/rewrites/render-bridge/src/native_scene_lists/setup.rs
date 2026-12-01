@@ -768,15 +768,26 @@ impl Walk<'_> {
                 }));
             }
             if let Some(overlay) = &prepared.function_overlay {
-                state.group_depth = self.depth(m, state.centre)?;
-                self.allocate_group(m, &mut state, 3)?;
+                // The cookie-3 group belongs to the overlay pass alone: the
+                // base record below keeps the object's own group (31, no
+                // cookie) and so draws its own materials in the opaque and
+                // lighting layers (`0x0004c03a`..`0x0004c090` sets the
+                // overlay's state on the pass's copy; the base records of
+                // `0x0002cbf0` / `0x00041040` are written separately).
+                let mut overlay_state = state;
+                overlay_state.group_depth = self.depth(m, state.centre)?;
+                self.allocate_group(m, &mut overlay_state, 3)?;
                 group_set = true;
+                if prepared.overlay.is_some() {
+                    // Camouflage replaces the base and shares the group.
+                    state = overlay_state;
+                }
                 let pass = ObjectState {
-                    flags: state.mode,
+                    flags: overlay_state.mode,
                     mode: 0,
                     attachment: overlay.attachment,
                     effect_alpha: overlay.alpha,
-                    ..state
+                    ..overlay_state
                 };
                 self.visit(m, handle, prepared, pass, true, true)?;
             }
@@ -1343,6 +1354,23 @@ mod setup_tests {
         m.put_u16(ROOT + 0xc0, 0x140);
         let with = frame_models(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED, &test_parts).unwrap();
         assert!(!with.is_empty(), "the overlay walk draws");
+    }
+
+    /// A model whose hlmt names a function overlay draws its base parts in
+    /// the object's own group (31, no cookie), so they keep their base
+    /// layers, and the overlay's cookie-3 group adds its own parts
+    /// (`0x0004c03a`..`0x0004c090`; the hologram filter is the group's, not
+    /// the base record's).
+    #[test]
+    fn a_function_overlay_keeps_the_base_parts_in_their_own_layers() {
+        let (mut m, _) = fixture();
+        m.put_u32(HLMT + 0xf4, 0x1234_5678).put_u32(HLMT + 0xf8, 0x0300_05a6);
+        m.put_u16(ROOT + 0xc0, 0x140);
+        let frames = frame_models(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED, &test_parts).unwrap();
+        let root: Vec<_> = frames.iter().filter(|(f, _, _)| f.handle == ROOT_HANDLE)
+            .flat_map(|(_, _, sections)| sections.iter().flat_map(|s| s.parts.iter()))
+            .collect();
+        assert!(root.iter().any(|p| p.shader == 0x4141_0004 && p.layers == 1 << 3), "base part in its own layer: {root:?}");
     }
 
     /// The built-in names 0, `one` and `zero` are answered; other names and
