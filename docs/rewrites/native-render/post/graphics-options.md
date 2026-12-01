@@ -64,6 +64,7 @@ The game view's ops are retail's layers in order (`render_bridge::one_frame`, [e
 - `render.capture` takes `options: {lighting, shadows, ...}` beside today's `lighting`; a missing field is the setting's value. Two captures of one tick go to `render.compare`.
 - `render.frame` reports each inserted stage with its draws and, from slice 2, its GPU time.
 - The scene does not know the options: `scene-extract` extracts every candidate light and caster whatever they are ([e3-lighting.md](../lighting/e3-lighting.md), "The scene does not know the mode").
+- The overlay does not know them either: the fade (`0x00040890`), the letterbox bars and the HUD are overlay-slot draws after Edge's smoothing, and no row adds a stage to that slot or reads the viewport. A row adds light, shade or detail inside the game view; it never changes a fade, the viewport or the exposure of what the guest drew. `frame_graph::contact::tests::the_fade_the_bars_and_the_exposure_are_the_same_under_every_row` draws one frame with a fade and two bars at Retail and with every row at its richest and asserts the fade's pixels and the bar rows equal and the foot never brighter. A shot's size is the window's (`render: WxH; drawable` in the log), so two A/B runs compare only at one window size.
 
 ### Lighting
 

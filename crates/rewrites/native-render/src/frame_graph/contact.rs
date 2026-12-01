@@ -396,4 +396,143 @@ mod tests {
         assert_eq!(dark_on.rgba, dark_off.rgba, "an additive layer drawn after the occlusion is not darkened");
         assert!(dark_on.rgba[foot] >= 50, "the additive layer is there at the foot: {}", dark_on.rgba[foot]);
     }
+
+    /// An invented overlay draw: `colour` alpha-blended over the frame, in
+    /// `scissor` when given. The guest's fade (`0x00040890`) and its
+    /// letterbox bars are such draws of the overlay slot.
+    struct Wash {
+        colour: [f32; 4],
+        scissor: Option<(u32, u32, u32, u32)>,
+    }
+
+    impl Stage for Wash {
+        fn name(&self) -> &'static str {
+            "wash"
+        }
+        fn record(&mut self, t: &ExternalAttachments, _: &ViewInputs) -> StageWork {
+            let (device, colour) = (t.device.clone(), t.color.clone());
+            let [r, g, b, a] = self.colour;
+            let source = format!(
+                "{FULLSCREEN}@fragment fn fs() -> @location(0) vec4f {{ return vec4f({r:?}, {g:?}, {b:?}, {a:?}); }}"
+            );
+            let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("wash"),
+                source: wgpu::ShaderSource::Wgsl(source.into()),
+            });
+            let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("wash"),
+                layout: None,
+                vertex: wgpu::VertexState { module: &module, entry_point: Some("vs"), buffers: &[], compilation_options: Default::default() },
+                fragment: Some(wgpu::FragmentState {
+                    module: &module,
+                    entry_point: Some("fs"),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: t.color_format,
+                        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                primitive: Default::default(),
+                depth_stencil: None,
+                multisample: Default::default(),
+                multiview_mask: None,
+                cache: None,
+            });
+            let scissor = self.scissor;
+            StageWork::Encoded(ExternalEncoded {
+                ranges: 0,
+                draws: 1,
+                passes: 1,
+                commands: Box::new(move |encoder| {
+                    let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                        label: Some("wash"),
+                        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                            view: &colour,
+                            depth_slice: None,
+                            resolve_target: None,
+                            ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
+                        })],
+                        depth_stencil_attachment: None,
+                        timestamp_writes: None,
+                        occlusion_query_set: None,
+                        multiview_mask: None,
+                    });
+                    if let Some((x, y, w, h)) = scissor {
+                        pass.set_scissor_rect(x, y, w, h);
+                    }
+                    pass.set_pipeline(&pipeline);
+                    pass.draw(0..3, 0..1);
+                }),
+            })
+        }
+    }
+
+    /// The frame of [`frame`] with the overlay's fade and its two letterbox
+    /// bars (the top and bottom 60 rows of 480) after it.
+    fn frame_with_fade(grey: f32, fade: [f32; 4]) -> crate::stage::Frame {
+        let mut f = frame(grey, 0.0);
+        let at = SlotAt { slot: Slot::Overlay, view: 0 };
+        let bar = |y: u32| FrameOp::Stage {
+            slot: at,
+            stage: Box::new(Wash { colour: [0.0, 0.0, 0.0, 1.0], scissor: Some((0, y, 640, 60)) }),
+        };
+        f.ops.push(FrameOp::Stage { slot: at, stage: Box::new(Wash { colour: fade, scissor: None }) });
+        f.ops.push(bar(0));
+        f.ops.push(bar(420));
+        f
+    }
+
+    /// Graphics settings change quality, never what a scene shows
+    /// (docs/rewrites/sim-bridge/sim-render-split.md): the overlay's fade, its
+    /// letterbox bars and the scene's exposure come out the same at Retail
+    /// and with every row at its richest. Only the box's foot (Contact)
+    /// may differ, and only darker.
+    #[test]
+    fn the_fade_the_bars_and_the_exposure_are_the_same_under_every_row() {
+        use crate::contact_ao::tests::{SIZE, camera};
+        use crate::lighting::Lighting;
+        use crate::options::{AmbientOcclusion, AntiAliasing, Reflections, RenderOptions, Shadows, TextureFiltering};
+        let Ok(ctx) = gfx::GfxContext::headless() else {
+            eprintln!("no wgpu adapter; skipping");
+            return;
+        };
+        let mut renderer = crate::renderer::Renderer::new(ctx, SIZE);
+        let retail = RenderOptions::default();
+        let max = RenderOptions {
+            lighting: Lighting::E3,
+            shadows: Shadows::Ultra,
+            reflections: Reflections::Full,
+            anti_aliasing: AntiAliasing::Edge,
+            texture_filtering: TextureFiltering::X16,
+            ambient_occlusion: AmbientOcclusion::Contact,
+        };
+        let c = camera();
+        let pixel = |p: [f32; 3]| {
+            let clip = frame_scene::transform(&c.view_projection(), [p[0], p[1], p[2], 1.0]);
+            let x = ((clip[0] / clip[3] + 1.0) * 0.5 * SIZE.0 as f32) as usize;
+            let y = ((1.0 - clip[1] / clip[3]) * 0.5 * SIZE.1 as f32) as usize;
+            (y * SIZE.0 as usize + x) * 4
+        };
+        let (foot, corner) = (pixel([-0.6, 0.0, 0.0]), pixel([2.0, 1.5, 0.0]));
+        let fade = [1.0, 1.0, 1.0, 0.7];
+        let a = renderer.capture_frame_with(&mut frame_with_fade(0.5, fade), SIZE, retail);
+        let b = renderer.capture_frame_with(&mut frame_with_fade(0.5, fade), SIZE, max);
+        assert_eq!(a.scene_hash, b.scene_hash, "the scene does not know the rows");
+        // The fade: a bare corner of the level is the base washed by the
+        // fade's alpha, the same under both and well above the bare base.
+        assert_eq!(a.rgba[corner..corner + 4], b.rgba[corner..corner + 4], "the fade at a bare corner");
+        assert!(a.rgba[corner] > 200, "the fade is drawn: {}", a.rgba[corner]);
+        // The viewport: the bars are whole, black and as tall as the guest's.
+        let row = |img: &crate::frame_graph::CapturedFrame, y: usize| {
+            img.rgba[y * SIZE.0 as usize * 4..(y + 1) * SIZE.0 as usize * 4].to_vec()
+        };
+        for y in [0usize, 30, 59, 420, 450, 479] {
+            assert_eq!(row(&a, y), row(&b, y), "bar row {y}");
+            assert!(row(&b, y).chunks(4).all(|p| p[..3] == [0, 0, 0]), "bar row {y} is black");
+        }
+        // The exposure: the fade's wash is no weaker at the foot, where
+        // Contact only darkens the base.
+        assert!(b.rgba[foot] <= a.rgba[foot], "the foot never brightens: {} against {}", b.rgba[foot], a.rgba[foot]);
+    }
 }
