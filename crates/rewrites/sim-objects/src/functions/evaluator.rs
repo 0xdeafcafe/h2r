@@ -53,6 +53,19 @@ pub const NONE: u32 = u32::MAX;
 /// The script variable table pointer (`[0x005107f4]`), `10aac0`'s.
 pub const SCRIPT_VARIABLES: u32 = 0x0051_07f4;
 
+/// The facing callout's image words (`bcc77`, docs/rewrites/sim-objects/object-update.md):
+/// the pointer whose `+1c` is the reference angle `bff60` subtracts, the
+/// f32 limit under which a node's `+c` answers 1.0 (`[45dbe8]`), the scale
+/// and offset of the angle's value (`[45e0b4]`, `[45dbbc]`), and `bff60`'s
+/// full turn (`[547634]`) and half turn (`[547638]`). Read at the call, as
+/// retail does.
+pub const FACING_BASE: u32 = 0x004e_0350;
+pub const FACING_LIMIT: u32 = 0x0045_dbe8;
+pub const FACING_SCALE: u32 = 0x0045_e0b4;
+pub const FACING_OFFSET: u32 = 0x0045_dbbc;
+pub const TURN: u32 = 0x0054_7634;
+pub const HALF_TURN: u32 = 0x0054_7638;
+
 /// Nested `bab40` calls (scale functions, parents) past this are declined.
 pub const MAX_DEPTH: u32 = 16;
 
@@ -479,7 +492,7 @@ fn decode(m: &impl Memory, count: u32, table: u32) -> Option<Arc<[Export]>> {
 pub enum Base {
     Missing,
     /// A callout the evaluator does not carry answers it (`bca70`,
-    /// `bcbb0`, `bcad0`, `bcb10`, `bcb60`, `c18e0`, the facing angle).
+    /// `bcbb0`, `bcad0`, `bcb10`, `bcb60`, `c18e0`).
     Callout,
     /// The emblem names `bc970` answers (`bcfa2`).
     Component,
@@ -489,6 +502,8 @@ pub enum Base {
     /// Body `+10a` bit 2 clear: 1.
     Flag,
     Variant,
+    /// The facing angle: `b8bd0`'s node, `fpatan`, `bff60`.
+    Facing,
     /// A body field at this offset, clamped.
     Field(u32),
     F0LessOne,
@@ -514,7 +529,7 @@ pub fn classify(name: u32, k: &BaseNames) -> Base {
         return classify_mid(name, k);
     }
     if n == key(k.facing) {
-        return Base::Callout;
+        return Base::Facing;
     }
     if n > key(k.facing) {
         if n == key(k.variant) {
@@ -866,6 +881,7 @@ impl<M: Memory> Eval<'_, M> {
         let value = match classify(name, &k.base) {
             Base::Missing => return Ok(None),
             Base::Callout => return Err(Decline::Import),
+            Base::Facing => return self.facing(body),
             Base::Component => return self.component(handle, body, name),
             Base::Random => {
                 if !self.env.x87_ready {
@@ -922,6 +938,59 @@ impl<M: Memory> Eval<'_, M> {
         };
         let active = u8::from(self.above(value, 0));
         Ok(Some((value, active)))
+    }
+
+    /// `bcc77`: the facing of the object's first node (`b8bd0` with index
+    /// 0: body `+116` as a signed offset to the node array of `0x34`-byte
+    /// nodes). A node whose `|+c|` is not under [`FACING_LIMIT`] (or is a
+    /// NaN, `fcomip`'s unordered `jbe`) answers 1.0 unclamped. Else the
+    /// angle is `fpatan(+4, +8)` stored as binary32 (the x87 at the
+    /// caller's control word), `bff60` brings its difference from
+    /// `[[4e0350] + 1c]` into `[-pi, pi)` in binary32, and the value is that
+    /// times [`FACING_SCALE`] plus [`FACING_OFFSET`], clamped to `[0, 1]`.
+    fn facing(&mut self, body: u32) -> R<Option<(u32, u8)>> {
+        if !self.env.x87_ready {
+            return Err(Decline::Float);
+        }
+        let one = self.k().one;
+        let node = body.wrapping_add(self.h(body.wrapping_add(0x116))? as i16 as i32 as u32);
+        let x = det::X87::new(self.env.x87_control);
+        let limit = x.load32(self.w(FACING_LIMIT)?);
+        let z = x.abs(x.load32(self.w(node.wrapping_add(0xc))?));
+        // `fcomip st, st(1)` of the limit against `|z|`, then `jbe`.
+        let under = matches!(x.compare(limit, z, false), Some(std::cmp::Ordering::Greater));
+        if !under {
+            let active = u8::from(self.above(one, 0));
+            return Ok(Some((one, active)));
+        }
+        let y = x.load32(self.w(node.wrapping_add(4))?);
+        let ahead = x.load32(self.w(node.wrapping_add(8))?);
+        let angle = x.store32(x.patan(y, ahead));
+        let base = self.w(FACING_BASE)?;
+        let reference = self.w(base.wrapping_add(0x1c))?;
+        // `bff60`: `angle - reference`, then one turn off an end.
+        let (turn, half) = (self.w(TURN)?, self.w(HALF_TURN)?);
+        let mut v = self.fp.sub(angle, reference);
+        if !self.fp_less(v, half) {
+            v = self.fp.sub(v, turn);
+        }
+        let negative_half = self.fp.sub(0, half);
+        if !self.fp_less(negative_half, v) {
+            v = self.fp.add(turn, v);
+        }
+        let v = self.fp.mul(v, self.w(FACING_SCALE)?);
+        let v = self.fp.add(v, self.w(FACING_OFFSET)?);
+        let value = self.clamp(v);
+        let active = u8::from(self.above(value, 0));
+        Ok(Some((value, active)))
+    }
+
+    /// `comiss a, b; jb`: below or unordered.
+    fn fp_less(&mut self, a: u32, b: u32) -> bool {
+        !matches!(
+            self.fp.comiss(a, b),
+            Some(std::cmp::Ordering::Greater | std::cmp::Ordering::Equal)
+        )
     }
 
     /// `bcd42`: `(variant + 1) / count`, the variant byte at body `+b1`

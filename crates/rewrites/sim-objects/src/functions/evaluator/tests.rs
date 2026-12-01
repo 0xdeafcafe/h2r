@@ -694,7 +694,7 @@ fn classify_follows_the_compare_tree() {
         (10, One),
         (11, Zero),
         (12, Flag),
-        (20, Callout),
+        (20, Facing),
         (21, Variant),
         (22, Callout),
         (23, Callout),
@@ -832,7 +832,7 @@ fn the_base_level_answers_its_names_and_declines_its_callouts() {
             "name {name}"
         );
     }
-    for name in [20, 22, 23, 30, 32, 33, 60] {
+    for name in [22, 23, 30, 32, 33, 60] {
         assert_eq!(
             value(&mut lib, &ram, OBJECT, name),
             Err(Decline::Import),
@@ -851,6 +851,58 @@ fn the_base_level_answers_its_names_and_declines_its_callouts() {
     assert_eq!(value(&mut lib, &ram, OBJECT, 51), Ok(base(1.0)));
     ram.set32(BODY + 0x13c, 7);
     assert_eq!(value(&mut lib, &ram, OBJECT, 51), Err(Decline::Import));
+}
+
+/// The facing node at `NODE` (body `+116` holds its offset), the limit,
+/// scale, offset, turn and half turn words, and the reference angle.
+fn facing_world(node: [f32; 3], reference: f32) -> (Ram, Library) {
+    let (mut ram, lib) = world();
+    ram.set16(BODY + 0x116, 0x200);
+    for (i, v) in node.into_iter().enumerate() {
+        ram.setf(BODY + 0x200 + 4 + 4 * i as u32, v);
+    }
+    ram.set32(FACING_BASE, 0xb000);
+    ram.setf(0xb000 + 0x1c, reference);
+    ram.setf(FACING_LIMIT, 0.5);
+    ram.setf(FACING_SCALE, 0.25);
+    ram.setf(FACING_OFFSET, 0.5);
+    ram.setf(TURN, std::f32::consts::TAU);
+    ram.setf(HALF_TURN, std::f32::consts::PI);
+    (ram, lib)
+}
+
+#[test]
+fn the_facing_angle_is_fpatan_wrapped_and_scaled() {
+    let pi = std::f32::consts::PI;
+    let turn = std::f32::consts::TAU;
+    let scaled = |a: f32| a * 0.25 + 0.5;
+    // atan2(1, 0) is pi / 2 to the last bit in binary32; no wrap.
+    let (ram, mut lib) = facing_world([1.0, 0.0, 0.0], 0.0);
+    assert_eq!(value(&mut lib, &ram, OBJECT, 20), Ok(base(scaled(pi / 2.0))));
+    // A difference over a half turn comes down a turn; under minus a half
+    // turn comes up one.
+    let (ram, mut lib) = facing_world([1.0, 0.0, 0.0], -3.0);
+    assert_eq!(value(&mut lib, &ram, OBJECT, 20), Ok(base(scaled(pi / 2.0 - -3.0 - turn))));
+    let (ram, mut lib) = facing_world([1.0, 0.0, 0.0], 3.0);
+    assert_eq!(value(&mut lib, &ram, OBJECT, 20), Ok(base(scaled(pi / 2.0 - 3.0))));
+    let (ram, mut lib) = facing_world([-1.0, 0.0, 0.0], 3.0);
+    assert_eq!(value(&mut lib, &ram, OBJECT, 20), Ok(base(scaled(-pi / 2.0 - 3.0 + turn))));
+    // The scaled value clamps to [0, 1].
+    let (mut ram, mut lib) = facing_world([1.0, 0.0, 0.0], 0.0);
+    ram.setf(FACING_SCALE, 4.0);
+    assert_eq!(value(&mut lib, &ram, OBJECT, 20), Ok(base(1.0)));
+    ram.setf(FACING_SCALE, -4.0);
+    assert_eq!(value(&mut lib, &ram, OBJECT, 20), Ok(base(0.0)));
+    // A node steep enough (|z| not under the limit) answers 1.0, and so
+    // does a NaN z (`fcomip` unordered).
+    for z in [0.5, -2.0, f32::NAN] {
+        let (ram, mut lib) = facing_world([1.0, 0.0, z], 0.0);
+        assert_eq!(value(&mut lib, &ram, OBJECT, 20), Ok(base(1.0)), "z {z}");
+    }
+    // An x87 not in the pinned state declines.
+    let (ram, mut lib) = facing_world([1.0, 0.0, 0.0], 0.0);
+    let unready = Env { x87_ready: false, ..ENV };
+    assert_eq!(lib.value(&ram, unready, OBJECT, 20), Err(Decline::Float));
 }
 
 #[test]
