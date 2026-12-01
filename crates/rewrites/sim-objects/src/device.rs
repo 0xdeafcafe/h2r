@@ -295,8 +295,9 @@ async fn power_follow<H: DeviceHost>(
     // argument.
     let rate_limit = def.rate_one() * position + def.rate_zero() * inverse;
     let ease = def.ease_one() * position + def.ease_zero() * inverse;
-    // The retail byte, for now: the rate is positive.
-    *result = h.body().power_rate() > 0.0;
+    // `[esp+0x13]` (`1069ad` to `1069b4`): 1 when the power rate (`+0x144`) is above zero (`comiss; ja`). It is a local of
+    // `10690b`, read at `106a68` and `106ab0` for the direction, not the function's answer, which every path sets.
+    let up = h.body().power_rate() > 0.0;
     let moving = ease > 0.0 && rate_limit > 0.0;
     let flag = h.body().flags();
     h.set_flags(if moving { flag | flags::MOVING } else { flag & !flags::MOVING });
@@ -321,7 +322,6 @@ async fn power_follow<H: DeviceHost>(
     // `106a46`.
     let rate_before = h.body().power_rate();
     let power_before = h.body().power();
-    let up = *result;
     if rate_before.abs() > rate_limit {
         h.set_power_rate(if up { rate_limit } else { 0.0 - rate_limit });
     }

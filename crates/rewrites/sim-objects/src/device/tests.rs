@@ -184,6 +184,19 @@ fn a_group_that_differs_steps_and_triggers() {
     assert_eq!(eax & 0xff, 1);
 }
 
+/// `1069ad` to `1069b4`: the direction byte is `power rate > 0`, so a rate that is not above zero is clipped to the
+/// limit's negation (`106a68` to `106a7c`).
+#[test]
+fn a_falling_rate_is_clipped_to_the_negated_limit() {
+    let mut h = Fake::new();
+    h.body.set_power_group(3);
+    h.body.set_power(0.0);
+    h.body.set_delay(8);
+    h.body.set_power_rate(-100.0);
+    block_on(update(&mut h));
+    assert_eq!(h.body.power_rate(), -4.0);
+}
+
 #[test]
 fn the_delay_counts_and_triggers_once() {
     let mut h = Fake::new();
