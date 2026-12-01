@@ -326,6 +326,14 @@ pub fn fill_call(
     }
 }
 
+/// The records [`fill_call`] would write for `call`, without writing them:
+/// a Rust caller that wants a marker's transform (`call.out` only has to
+/// keep clear of what the call reads; it is never written). The MXCSR
+/// after the call is dropped: a Rust caller has no register file.
+pub fn records(mxcsr: u32, call: &Call, g: &impl Memory) -> Result<Vec<Marker>, Decline> {
+    plan(mxcsr, call, g).map(|p| p.records)
+}
+
 /// `1d8f00` on its own: the index of the first group of `name` in the
 /// render model `handle` names, or `-1` for a `-1` handle or name, a zero
 /// name, no groups or no match. The loop runs to the group count, as

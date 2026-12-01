@@ -45,6 +45,8 @@ mod sound;
 pub(crate) use builtins::volume_marker;
 
 pub use animation::Animation;
+#[cfg(feature = "runtime-glue")]
+pub use host::eye;
 pub use builtins::{Outcome, evaluators as rust_evaluators, run as run_rust_builtin};
 
 use crate::hs_guest;

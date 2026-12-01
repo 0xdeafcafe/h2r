@@ -218,6 +218,58 @@ pub fn transforms(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
     root(c, g, sp)
 }
 
+/// `b8d30(object, name, capacity 1)` with `cl` clear, for a Rust caller:
+/// the world position (three binary32 bit patterns, the record's
+/// `+0x60`) of the first marker `name` of `object`, or of its root frame
+/// when it has none (`b8df8`: the object's node 0 matrix, `+0x28` of the
+/// matrix block at body `+0x116`). It is [`transforms`]'s selection and
+/// the same kernel; the record is returned, not written. A decline of
+/// the kernel is the caller's to name.
+pub fn world_position(
+    g: &impl Memory,
+    mxcsr: u32,
+    object: u32,
+    name: u32,
+) -> std::result::Result<std::result::Result<[u32; 3], crate::sim_anim::markers::Decline>, GuestFault> {
+    let owner = owner(g, object)?;
+    if owner != u32::MAX {
+        let objects = g.u32(OBJECTS.base)?;
+        let slots = g.u32(at(objects, 0x44))?;
+        let obj = g.u32(at(slots, object_slot(owner) + 8))?;
+        let tags = g.u32(TAG_ENTRIES.base)?;
+        let def = tag_data(g, tags, g.u32(obj)?)?;
+        let model = g.u32(at(def, 0x38))?;
+        if model != u32::MAX {
+            let model = tag_data(g, tags, model)?;
+            let call = crate::sim_anim::markers::Call {
+                handle: g.u32(at(model, 4))?,
+                name,
+                nodes_at: at(obj, g.u16(at(obj, 0x11a))? as i16 as u32),
+                matrices_at: at(obj, g.u16(at(obj, 0x116))? as i16 as u32),
+                // The output is never written; zero keeps clear of every read.
+                out: 0,
+                mirror: (g.u32(at(obj, 4))? >> 10) & 1 != 0,
+                capacity: 1,
+                remap: 0,
+            };
+            match crate::sim_anim::markers::records(mxcsr, &call, g) {
+                Ok(records) => {
+                    if let Some(first) = records.first() {
+                        return Ok(Ok(first.world.position.0));
+                    }
+                }
+                Err(why) => return Ok(Err(why)),
+            }
+        }
+    }
+    // `b8df8`: the root frame of the object itself.
+    let objects = g.u32(OBJECTS.base)?;
+    let slots = g.u32(at(objects, 0x44))?;
+    let current = g.u32(at(slots, object_slot(object) + 8))?;
+    let src = at(current, g.u16(at(current, 0x116))? as i16 as u32);
+    Ok(Ok([g.u32(at(src, 0x28))?, g.u32(at(src, 0x2c))?, g.u32(at(src, 0x30))?]))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

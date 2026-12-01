@@ -17,6 +17,8 @@ mod colour_pass_differential;
 mod contrail_ribbon_differential;
 #[path = "differential.rs"]
 mod differential;
+#[path = "eye_differential.rs"]
+mod eye_differential;
 #[path = "first_person_leaves_differential.rs"]
 mod first_person_leaves_differential;
 #[path = "glow_differential.rs"]

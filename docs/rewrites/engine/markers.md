@@ -95,6 +95,12 @@ with each `s`-product and each sum one rounded binary32 operation.
   reach the port through the entry's hook. No path returns into the left-out
   text (the crash `Pruned { caller: b8d30, target: b8ded }` was the old
   handoff to `b8ded`).
+- Rust callers that want one marker's world position, not a register-level
+  call, use `sim_native::marker::world_position` (the same parent
+  resolution, kernel and root frame as `b8d30` with capacity 1 and `cl`
+  clear; the record is returned, not written). The script eye test
+  `0xcc2b0` is one (`hs_runtime/host/eye.rs`, tested against the lifted
+  guest in `tests/eye_differential.rs`).
 - A parent chain deeper than 4096 panics `anim marker: parent chain
   deeper than 4096`; retail loops forever on a cycle.
 - Writes nothing outside the marker records and `eax`; the dead stack

@@ -1087,6 +1087,8 @@ pub use object_leaves::*;
 /// `logging::gap!` that names it, with the answer the leaf gives without it.
 pub mod object_leaves {
     use super::{CONTROL, MXCSR, OBJECTS, SCENARIO, TAG_INDEX, THIRTIETH, object_body, typed_body};
+    #[cfg(feature = "runtime-glue")]
+    use super::super::eye;
     use guest_layout::memory::{GuestMemory, MemFault};
     use sim_core::det::{self, Fp, X87};
 
@@ -1459,12 +1461,47 @@ pub mod object_leaves {
         Ok(u32::from(count))
     }
 
-    /// `0x0029f7a0` and `0x000cc2b0`: whether the eye of `observer` (marker
-    /// `0x04000095` through `0x000b8d30`, forward from the body's `+0x18c`)
-    /// sees a point within `angle` degrees. The marker lookup is not ported,
-    /// so nothing is seen.
-    fn eye_sees(observer: u32, what: u32, angle: u32) -> bool {
-        logging::gap!(false, "objects_can_see: the eye marker lookup 0xb8d30 (observer {observer:#x}, target {what:#x}, angle {angle:#x}) is not ported: no lifted fallback; nothing is seen")
+    /// `0x0029f7a0(what: eax, observer, angle)`: whether the eye of
+    /// `observer` sees `what` within `angle` degrees (`eye.rs`, the test
+    /// `0x000cc2b0`). The point is the world position of `what`'s marker
+    /// `0x04000095` for a biped or vehicle (`0x000b8d30`), else the
+    /// position at body `+0x30`; the angle goes in as radians.
+    #[cfg(feature = "runtime-glue")]
+    pub fn eye_sees(m: &mut dyn GuestMemory, observer: u32, what: u32, angle: u32) -> Result<bool, MemFault> {
+        if what == u32::MAX {
+            return Ok(false);
+        }
+        let point = if typed_body(m, what, UNITS)? != 0 {
+            eye::marker_position(m, what, 0x0400_0095)?
+        } else {
+            let body = object_body(m, what)?;
+            [m.u32(body.wrapping_add(0x30))?, m.u32(body.wrapping_add(0x34))?, m.u32(body.wrapping_add(0x38))?]
+        };
+        let angle = eye::radians(m, angle)?;
+        eye::sees(m, observer, point, angle)
+    }
+
+    /// The same for the point of a cutscene flag (`0x0029f970`: the flag's
+    /// `+0x24`, inside the `0x38` bytes the scenario's array at `+0x1e4`
+    /// holds for it).
+    #[cfg(feature = "runtime-glue")]
+    pub fn eye_sees_flag(m: &mut dyn GuestMemory, observer: u32, flag: u16, angle: u32) -> Result<bool, MemFault> {
+        let scenario = m.u32(SCENARIO)?;
+        let at = m.u32(scenario.wrapping_add(0x1e4))?.wrapping_add(u32::from(flag).wrapping_mul(0x38)).wrapping_add(0x24);
+        let point = [m.u32(at)?, m.u32(at.wrapping_add(4))?, m.u32(at.wrapping_add(8))?];
+        let angle = eye::radians(m, angle)?;
+        eye::sees(m, observer, point, angle)
+    }
+
+    /// Without the runtime there is no marker lookup: nothing is seen.
+    #[cfg(not(feature = "runtime-glue"))]
+    fn eye_sees(_: &mut dyn GuestMemory, observer: u32, what: u32, angle: u32) -> Result<bool, MemFault> {
+        Ok(logging::gap!(false, "objects_can_see: the eye marker lookup 0xb8d30 (observer {observer:#x}, target {what:#x}, angle {angle:#x}) needs the runtime-glue feature; nothing is seen"))
+    }
+
+    #[cfg(not(feature = "runtime-glue"))]
+    fn eye_sees_flag(_: &mut dyn GuestMemory, observer: u32, flag: u16, angle: u32) -> Result<bool, MemFault> {
+        Ok(logging::gap!(false, "objects_can_see: the eye marker lookup 0xb8d30 (observer {observer:#x}, flag {flag:#x}, angle {angle:#x}) needs the runtime-glue feature; nothing is seen"))
     }
 
     /// `0x0029f850(object, angle, list)` (`objects_can_see_object`): whether
@@ -1473,7 +1510,7 @@ pub mod object_leaves {
     pub fn leaf_0029f850(m: &mut dyn GuestMemory, object: u32, angle: u32, list: u32) -> Result<u32, MemFault> {
         let (mut value, mut cursor) = first_node(m, list)?;
         while value != u32::MAX {
-            if typed_body(m, value, UNITS)? != 0 && object != u32::MAX && eye_sees(value, object, angle) {
+            if typed_body(m, value, UNITS)? != 0 && object != u32::MAX && eye_sees(m, value, object, angle)? {
                 return Ok(1);
             }
             value = next_node(m, &mut cursor)?;
@@ -1490,7 +1527,7 @@ pub mod object_leaves {
         while value != u32::MAX {
             if typed_body(m, value, UNITS)? != 0 && (flag as i16) >= 0 {
                 let scenario = m.u32(SCENARIO)?;
-                if i32::from(flag as i16) < m.u32(scenario.wrapping_add(0x1e0))? as i32 && eye_sees(value, u32::from(flag), angle) {
+                if i32::from(flag as i16) < m.u32(scenario.wrapping_add(0x1e0))? as i32 && eye_sees_flag(m, value, flag, angle)? {
                     return Ok(1);
                 }
             }

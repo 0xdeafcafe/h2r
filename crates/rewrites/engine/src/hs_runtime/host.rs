@@ -9,6 +9,8 @@
 //! [`super::builtins::run`] hands the memory fault back to the segment.
 mod bsp_notice;
 mod campaign;
+#[cfg(feature = "runtime-glue")]
+pub mod eye;
 mod generated;
 mod leaves;
 mod unit_actions;
