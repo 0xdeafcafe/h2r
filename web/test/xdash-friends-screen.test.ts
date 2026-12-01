@@ -7,7 +7,7 @@ import type { FriendsDoc } from "../src/api/social";
 import type { MailboxItem } from "../src/api/mailbox";
 import { parseSession, type Session } from "../src/lib/sessions";
 import { canInvite, friendActions, friendsRows, hostedSession, type FriendCtx, type PresenceInfo } from "../src/xdash/friendsModel";
-import { ASK, liveBack, liveFollow, liveFromPath, livePath, livePick, liveResolve, liveView, type LiveData, type LiveState } from "../src/dash/liveFlow";
+import { ASK, liveBack, liveFollow, liveFromPath, liveLit, livePath, livePick, livePickIndex, liveResolve, liveView, pointerMoved, type LiveData, type LiveState } from "../src/dash/liveFlow";
 import { createLiveScreen, LIVE_STATE_FADE, MESSAGE_LINES, messageWindow } from "../src/xdash/live";
 
 // The replica's words are painted on canvases: a stand-in, as only the scene matters here.
@@ -140,6 +140,47 @@ describe("the FRIENDS states (liveFlow.ts)", () => {
     expect(liveFromPath("friends", "cortana", d)).toEqual({ kind: "friend", key: "f:c1" });
     expect(liveFromPath("friends", "Nobody", d)).toEqual({ kind: "friends" });
     expect(liveFromPath("friends", "ADD FRIEND", d)).toEqual({ kind: "friends" });
+  });
+
+  describe("the highlight follows people, not places (liveLit, livePickIndex, pointerMoved)", () => {
+    const view = (rows: string[], lit = 0) => ({ id: "friends", bars: rows.map((key) => ({ key, word: key, mark: null })), lit });
+    const drawn = (v: ReturnType<typeof view>, selected: number, moved: boolean) => ({ id: v.id, keys: v.bars.map((b) => b.key), selected, moved });
+
+    test("opening FRIENDS lights the first row, not ADD FRIEND, as the rows land", () => {
+      // The empty document first (ADD FRIEND alone), then the rows with a request on top.
+      const empty = view(["add"]);
+      const full = liveView({ kind: "friends" }, d);
+      expect(full.bars[0]!.key).toBe("in:a1");
+      expect(liveLit(drawn(empty, 0, false), full)).toBe(0);
+    });
+
+    test("B from a friend lights that friend, wherever presence put the row", () => {
+      const back = liveBack({ kind: "friend", key: "f:c1" }, d);
+      const v = liveView(back as LiveState, d);
+      expect(v.bars[v.lit]!.key).toBe("f:c1");
+      // Untouched, a re-sort keeps the entry row by key (liveView finds it again).
+      const moved = { ...v, bars: [...v.bars].reverse(), lit: [...v.bars].reverse().findIndex((b) => b.key === "f:c1") };
+      expect(moved.bars[liveLit(drawn(v as never, v.lit, false), moved)]!.key).toBe("f:c1");
+    });
+
+    test("a moved highlight stays on its person as the rows re-sort", () => {
+      const before = view(["in:a1", "f:j1", "f:c1", "add"]);
+      // Mochi (f:c1) lit by hand; Johnson goes offline and drops below.
+      const after = view(["in:a1", "f:c1", "f:j1", "add"]);
+      expect(liveLit(drawn(before, 2, true), after)).toBe(1);
+      // A new state lands on its own lit.
+      expect(liveLit(drawn(before, 2, true), { ...after, id: "friend:f:c1", lit: 0 })).toBe(0);
+      // A by pick: the lit key's place now, else the index.
+      expect(livePickIndex(after, "f:c1", 2)).toBe(1);
+      expect(livePickIndex(after, "gone", 2)).toBe(2);
+      expect(livePickIndex(null, "f:c1", 2)).toBe(2);
+    });
+
+    test("a bar drawn anew under a resting pointer isn't pointed at", () => {
+      expect(pointerMoved({ x: 10, y: 20 }, 10, 20)).toBe(false);
+      expect(pointerMoved({ x: 10, y: 20 }, 11, 20)).toBe(true);
+      expect(pointerMoved(null, 10, 20)).toBe(true);
+    });
   });
 
   // The route's effect (Dashboard.tsx) applies `liveFollow` until it gives

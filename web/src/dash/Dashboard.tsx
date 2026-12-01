@@ -64,7 +64,7 @@ import { useMotd } from "../state/motd";
 import { motdHeader } from "../lib/motd";
 import { MENU_WORDS, keepMenu, keptItem, keptMenu, menuFor, replicaRoute, settingsRows, type MenuId, type SectionId } from "./menu";
 import XdashMenu, { type LiveInput, type XdashMenuApi } from "./XdashMenu";
-import { ASK, KEYBOARD_TITLE, liveBack, liveFollow, livePath, livePick, liveResolve, liveView, notifyCues, notifySnapshot, type LiveData, type LivePick, type LiveState, type NotifySnapshot } from "./liveFlow";
+import { ASK, KEYBOARD_TITLE, liveBack, liveFollow, livePath, livePick, livePickIndex, liveResolve, liveView, notifyCues, notifySnapshot, type LiveData, type LivePick, type LiveState, type NotifySnapshot } from "./liveFlow";
 import { canInvite, friendsRows, hostedSession, type PresenceInfo } from "../xdash/friendsModel";
 import { emptyFriends, friendWrites } from "../api/social";
 import { social } from "../state/social";
@@ -810,7 +810,7 @@ export default function Dashboard() {
     if (out.kind === "back") {
       const to = liveBack(liveState(), d);
       if (to === "menu") navigate("/"); else toLive(to);
-    } else if (out.kind === "pick") void runLive(livePick(liveState(), out.index, d), d);
+    } else if (out.kind === "pick") void runLive(livePick(liveState(), livePickIndex(liveShown(), out.key, out.index), d), d);
     return out.kind !== "none";
   }
   /** Sign out of this browser and fly home, the highlight landing on SIGN IN. */

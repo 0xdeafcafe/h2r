@@ -365,6 +365,38 @@ export function liveFromPath(section: "account" | "friends" | "messages", tag: s
   return row ? { kind: "friend", key: row.key } : { kind: "friends" };
 }
 
+/** The highlight as drawn: the state's id, its bars' keys, the bar lit, and
+ *  whether a key, wheel, arrow or pointer has moved it in this state. */
+export interface LiveLit { id: string; keys: readonly string[]; selected: number; moved: boolean }
+
+/** The bar lit when `v` is drawn over `prev`. On a new state, and until the
+ *  highlight is moved in it, the view's own `lit`: its entry row, found by
+ *  key each time (the friend B came back from, a new request), else the
+ *  first row, so rows landing or re-sorting under an untouched highlight
+ *  never leave it on ADD FRIEND or a stranger. Once moved, the same key
+ *  wherever the rows put it (presence re-sorts them), else `lit`. */
+export function liveLit(prev: LiveLit | null, v: Pick<LiveView, "id" | "bars" | "lit">): number {
+  if (!prev || prev.id !== v.id || !prev.moved) return v.lit;
+  const key = prev.keys[prev.selected];
+  const kept = key === undefined ? -1 : v.bars.findIndex((b) => b.key === key);
+  return kept < 0 ? v.lit : kept;
+}
+
+/** The bar A picks: the lit key's place in the view as it is now, else the
+ *  lit bar's index (the drawn rows and the data agree but for a re-sort
+ *  between them, which the key survives). */
+export function livePickIndex(v: Pick<LiveView, "bars"> | null, key: string | undefined, index: number): number {
+  const i = v && key !== undefined ? v.bars.findIndex((b) => b.key === key) : -1;
+  return i < 0 ? index : i;
+}
+
+/** Whether a pointer event at (x, y) moved the pointer since `last`: a bar
+ *  drawn anew under a resting pointer gets a pointerenter without a move,
+ *  which isn't the player pointing at it. */
+export function pointerMoved(last: { x: number; y: number } | null, x: number, y: number): boolean {
+  return !last || last.x !== x || last.y !== y;
+}
+
 const sameState = (a: LiveState, b: LiveState) => JSON.stringify(a) === JSON.stringify(b);
 
 /** The state the route says, for the route's effect (Dashboard.tsx), or null

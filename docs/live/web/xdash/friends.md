@@ -1,7 +1,7 @@
 # The 3D dashboard's FRIENDS and MESSAGES screens
 
 Status: Built: `/dash/friends` and `/dash/messages` signed in.
-Code: `web/src/xdash/friendsModel.ts` (`friendsRows`, `friendActions`, `gameActions`, `hostedSession`, `canInvite`, `friendCounts`, `friendPanel`), `web/src/dash/liveFlow.ts` (`liveView`, `livePick`, `liveBack`, `livePath`, `liveFromPath`, `liveFollow`, `mailDetail`, `messageActions`, `liveStatus`, `notifySnapshot`, `notifyCues`, `ASK`), `web/src/dash/XdashMenu.tsx` (`live`, `showLive`), `web/src/dash/Dashboard.tsx` (`liveAct`, `runLive`). Tests: `web/test/xdash-friends-model.test.ts`, `web/test/xdash-friends-screen.test.ts`, `web/test/xdash-messages-screen.test.ts`, `web/test/xdash-live-notify.test.ts`, `web/test/xdash-live-tv.test.ts`.
+Code: `web/src/xdash/friendsModel.ts` (`friendsRows`, `friendActions`, `gameActions`, `hostedSession`, `canInvite`, `friendCounts`, `friendPanel`), `web/src/dash/liveFlow.ts` (`liveView`, `livePick`, `liveBack`, `livePath`, `liveFromPath`, `liveFollow`, `liveLit`, `livePickIndex`, `pointerMoved`, `mailDetail`, `messageActions`, `liveStatus`, `notifySnapshot`, `notifyCues`, `ASK`), `web/src/dash/XdashMenu.tsx` (`live`, `showLive`), `web/src/dash/Dashboard.tsx` (`liveAct`, `runLive`). Tests: `web/test/xdash-friends-model.test.ts`, `web/test/xdash-friends-screen.test.ts`, `web/test/xdash-messages-screen.test.ts`, `web/test/xdash-live-notify.test.ts`, `web/test/xdash-live-tv.test.ts`.
 Switch: none.
 
 The FRIENDS screen is the Live Today level's four menu bars, message area
@@ -61,6 +61,15 @@ case, a gamertag or message id the data lacks) settles.
   the List's arrows; left is B and right is A. The page's unseen buttons
   lie over the shown bars and arrows (hover lights a bar, a click is A on
   it) and the wheel steps a row; a live region reads the message area.
+  A bar drawn anew under a resting pointer isn't pointed at: only a
+  pointer that has moved since the bars were drawn moves the highlight
+  (`pointerMoved`).
+- **The highlight follows people.** On entering a state, and until it is
+  moved there, the highlight is on the state's entry row, found by key
+  each time the rows change: the first row (not ADD FRIEND as the rows
+  land), or the friend B came back from (`liveLit`). Once moved, it stays
+  on the same key as presence re-sorts the rows, and A picks the lit key's
+  row, not the bar's index (`livePickIndex`).
 
 A refused write (the server's words, `mailboxErrorText`) is a TellUser
 with the error sound. The open sessions are polled only while the level

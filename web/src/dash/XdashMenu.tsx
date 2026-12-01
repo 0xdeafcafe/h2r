@@ -32,7 +32,7 @@ import { type CodeInput, type CodeOutcome, type SignInCode } from "../xdash/code
 import type { ConfirmView } from "../xdash/confirm";
 import { dashShown } from "../RoomDoor";
 import { takeXdash } from "./xdashReady";
-import type { LiveView } from "./liveFlow";
+import { liveLit, pointerMoved, type LiveView } from "./liveFlow";
 import "../styles/dash-xdash.css";
 
 /** Seconds after coming out of the TV before the camera flies on to the
@@ -96,7 +96,7 @@ export interface XdashMenuApi {
 }
 
 export type LiveInput = "up" | "down" | "select" | "back" | "pageUp" | "pageDown";
-export type LiveOutcome = { kind: "none" } | { kind: "moved" } | { kind: "pick"; index: number } | { kind: "back" };
+export type LiveOutcome = { kind: "none" } | { kind: "moved" } | { kind: "pick"; index: number; key?: string } | { kind: "back" };
 
 /** A Live level mark's words for screen readers. */
 const MARK_SAID: Record<string, string> = { invite: "game invitation", online: "online", request: "friend request" };
@@ -299,14 +299,14 @@ export default function XdashMenu(props: {
         const L = dash.account();
         switch (input) {
           case "up": case "down": {
-            if (input === "up" ? L.up() : L.down()) { sound.cue("move"); liveText(); return { kind: "moved" }; }
+            if (input === "up" ? L.up() : L.down()) { liveMoved = true; sound.cue("move"); liveText(); return { kind: "moved" }; }
             if (v.scroll && scrollText(input === "up" ? -1 : 1)) { sound.cue("move"); return { kind: "moved" }; }
             return { kind: "none" };
           }
           case "pageUp": case "pageDown":
             if (v.scroll && scrollText(input === "pageUp" ? -4 : 4)) { sound.cue("move"); return { kind: "moved" }; }
             return { kind: "none" };
-          case "select": sound.cue("select"); return { kind: "pick", index: L.selected };
+          case "select": sound.cue("select"); return { kind: "pick", index: L.selected, key: liveKeys[L.selected] };
           case "back": sound.cue("back"); return { kind: "back" };
         }
       },
@@ -473,17 +473,23 @@ export default function XdashMenu(props: {
   let liveTop = 0;
   let livePocket = "";
   let liveStatus = "";
+  /** Whether the highlight was moved in this state (`liveLit`). */
+  let liveMoved = false;
+  /** The pointer's last place, and its place when the bars were last drawn:
+   * a bar drawn anew under a resting pointer gets a pointerenter, which
+   * doesn't move the highlight (`pointerMoved`). */
+  let pointerAt: { x: number; y: number } | null = null;
+  let pointerStill: { x: number; y: number } | null = null;
   /** The view on the level: on a new state the words crossfade and the
-   * highlight lands on the view's `lit`; otherwise it stays on its key. */
+   * highlight lands on the view's `lit`; otherwise `liveLit` says. */
   const showLive = (v: LiveView) => {
     if (!x) return;
     const L = x.account();
     const header = props.liveHeader;
     if (header) { L.setGamertag(header.gamertag); L.setDate(header.date); }
     const fresh = v.id !== liveId;
-    const key = liveKeys[L.selected];
-    const kept = v.bars.findIndex((b) => b.key === key);
-    const sel = fresh || kept < 0 ? v.lit : kept;
+    const sel = liveLit(liveId === null ? null : { id: liveId, keys: liveKeys, selected: L.selected, moved: liveMoved }, v);
+    if (fresh) liveMoved = false;
     const apply = () => {
       if (v.pocket !== livePocket) { L.setPocket(v.pocket); livePocket = v.pocket; }
       L.setRows(v.bars.map((b) => ({ word: b.word, mark: b.mark })), sel);
@@ -508,6 +514,7 @@ export default function XdashMenu(props: {
     const w = L.setMessageWindow(text, v.scroll ? { top: liveTop } : { cut: true });
     liveTop = w.top;
     setLiveSaid(text);
+    pointerStill = pointerAt;
     const top = L.top;
     setLiveShown(v.bars.slice(top, top + 4).map((b, i) => ({ label: b.mark ? `${b.word}, ${MARK_SAID[b.mark]}` : b.word, current: top + i === L.selected })));
   };
@@ -525,9 +532,14 @@ export default function XdashMenu(props: {
   createEffect(() => { const v = props.live; if (v && x) showLive(v); });
   const onLive = () => props.screen === "account" && !!props.live && !onCode();
   /** The pointer on a Live bar: the highlight moves to it, without a sound (as the List's). */
-  const pointLive = (b: number) => { if (x && !x.moving && x.screen === "account" && x.account().point(b)) liveText(); };
+  const pointLive = (b: number) => { if (x && !x.moving && x.screen === "account" && x.account().point(b)) { liveMoved = true; liveText(); } };
+  onMount(() => {
+    const at = (e: PointerEvent) => { pointerAt = { x: e.clientX, y: e.clientY }; };
+    window.addEventListener("pointermove", at, { capture: true, passive: true });
+    onCleanup(() => window.removeEventListener("pointermove", at, { capture: true }));
+  });
   /** An arrow's click or a wheel notch on the Live level: a row up or down, with the beep. */
-  const scrollLive = (by: -1 | 1) => { if (x && !x.moving && x.screen === "account" && x.account().scroll(by)) { sound.cue("move"); liveText(); } };
+  const scrollLive = (by: -1 | 1) => { if (x && !x.moving && x.screen === "account" && x.account().scroll(by)) { liveMoved = true; sound.cue("move"); liveText(); } };
 
   const onList = () => props.screen === "accounts" && !onCode();
   /** The field list's fields typed in place: their inputs lie over the value
@@ -707,7 +719,7 @@ export default function XdashMenu(props: {
               ref={(el) => { liveHits[b()] = el; }}
               class="dx-xdash-hit"
               aria-current={r.current ? "true" : undefined}
-              onPointerEnter={() => pointLive(b())}
+              onPointerEnter={(e) => { if (pointerMoved(pointerStill, e.clientX, e.clientY)) pointLive(b()); }}
               onFocus={() => pointLive(b())}
               onClick={() => { pointLive(b()); props.onLivePick?.(); }}
             >
