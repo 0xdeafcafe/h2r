@@ -1208,3 +1208,15 @@ fn the_cache_request_hands_the_first_permutation_to_the_host() {
     run_body(&t, Body::Prefetch, guest(1), r, |_, _| Regs::default());
     assert!(log.lock().unwrap().is_empty());
 }
+
+/// `0x12a5c6`'s seconds for a mouth: the ticks elapsed times the game time record's tick length (`[[0x510c54] + 4]`).
+#[test]
+fn a_mouths_seconds_follow_the_game_tick_length() {
+    let mut g = guest(1);
+    g.put_f32(TIME + 4, 0.05);
+    let length = tick_length(&g).expect("the record reads");
+    assert_eq!(length, 0.05);
+    assert_eq!(line_seconds(length, 6), 6.0 * 0.05);
+    assert_eq!(line_seconds(1.0 / 30.0, 30), 30.0 * (1.0f32 / 30.0));
+    assert!(tick_length(&FakeGuest::new()).is_err());
+}

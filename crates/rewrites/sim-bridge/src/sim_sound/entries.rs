@@ -59,10 +59,16 @@ pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
 const NONE: u32 = u32::MAX;
 /// The seconds the mouth is told a line has run (`0x12a5c6`): the
 /// playback ratio of the channel's format times the run's wall-clock
-/// step. The sim has no wall-clock step, so it is the sim time elapsed,
-/// the engine's value at ratio 1.
-fn line_seconds(ticks: u32) -> f32 {
-    ticks as f32 / 30.0
+/// step (`[[0x4e6380] + 0x1e0]`, which retail's sound update sets from the wall clock). The sim has no wall-clock
+/// step, so it is the sim time elapsed (`ticks` of the game's tick length `[[0x510c54] + 4]`), the engine's value at
+/// ratio 1.
+fn line_seconds(tick_length: f32, ticks: u32) -> f32 {
+    ticks as f32 * tick_length
+}
+/// The game's tick length, `[[0x510c54] + 4]` (the game time record's float `+4`).
+fn tick_length(m: &dyn GuestMemory) -> Result<f32, MemFault> {
+    let record = m.u32(points::GAME_TIME.base)?;
+    Ok(f32::from_bits(m.u32(record.wrapping_add(4))?))
 }
 /// `[0x4e6378]`: the channel array the create body leaves 0.
 pub const CHANNELS: u32 = 0x004e_6378;
@@ -748,7 +754,11 @@ async fn unit_calls(cx: &Cx, table: &Shared, calls: Vec<UnitCall>) -> Result<(),
                     lock(table).ledger.refused_unreadable += 1;
                     continue;
                 };
-                let seconds = line_seconds(ticks).to_bits();
+                let Ok(length) = cx.read(tick_length) else {
+                    lock(table).ledger.refused_unreadable += 1;
+                    continue;
+                };
+                let seconds = line_seconds(length, ticks).to_bits();
                 let range = i32::from(selection.range) as u32;
                 crate::unit_mouth::run(cx, [object, 0, tag.0, range, permutation, seconds]).await?;
                 lock(table).ledger.mouth_calls += 1;
