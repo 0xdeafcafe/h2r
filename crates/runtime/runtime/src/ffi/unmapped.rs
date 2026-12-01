@@ -88,7 +88,78 @@ impl Drop for RustScope {
 pub(crate) fn skip_in_rust(fault: &GuestFault) -> bool {
     RUST_PC
         .with(Cell::get)
-        .is_some_and(|(pc, site)| skip(pc, site, fault))
+        .is_some_and(|(pc, site)| skip_at(pc, site, fault, true))
+}
+
+/// The Rust function and file:line that made the access: the first frame of
+/// a backtrace captured here that is not memory/ffi plumbing (std, logging,
+/// `runtime::guest`, `runtime::ffi`, `runtime::memory`). The file:line is
+/// there when the build has line tables; without them (dev and `play`, which
+/// inherits release, build no debug info) only the function name is, from the
+/// symbol table. Captured and symbolised when the line is formatted, which
+/// `log_once!` does only for the first hit of a site.
+struct RustCaller;
+
+impl std::fmt::Display for RustCaller {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let trace = std::backtrace::Backtrace::force_capture().to_string();
+        match first_caller(&trace) {
+            Some((func, Some(at))) => write!(f, " (Rust: {func} {at})"),
+            Some((func, None)) => write!(f, " (Rust: {func})"),
+            None => Ok(()),
+        }
+    }
+}
+
+fn is_plumbing(func: &str) -> bool {
+    let f = func.trim_start_matches('<');
+    if f.contains("::tests::") {
+        return false;
+    }
+    [
+        "std::", "core::", "alloc::", "backtrace::", "logging::", "tracing", "runtime::guest::",
+        "runtime::ffi::", "runtime::memory::", "runtime::handler::",
+    ]
+    .iter()
+    .any(|p| f.starts_with(p))
+}
+
+/// The first non-plumbing frame of a `Backtrace`'s text: its function (the
+/// symbol hash dropped) and its `file:line`, if the frame has one.
+fn first_caller(trace: &str) -> Option<(String, Option<String>)> {
+    let mut lines = trace.lines().peekable();
+    while let Some(line) = lines.next() {
+        let Some((n, func)) = line.trim().split_once(": ") else { continue };
+        if n.is_empty() || !n.bytes().all(|b| b.is_ascii_digit()) {
+            continue;
+        }
+        let func = match func.rsplit_once("::h") {
+            Some((head, h)) if h.len() == 16 && h.bytes().all(|b| b.is_ascii_hexdigit()) => head,
+            _ => func,
+        };
+        if is_plumbing(func) {
+            continue;
+        }
+        let at = lines.peek().and_then(|l| l.trim().strip_prefix("at ")).map(|a| {
+            // `path:line:col` to `path:line`.
+            let mut parts = a.rsplitn(3, ':');
+            match (parts.next(), parts.next(), parts.next()) {
+                (Some(_col), Some(line), Some(path)) => format!("{path}:{line}"),
+                _ => a.to_string(),
+            }
+        });
+        return Some((func.to_string(), at));
+    }
+    None
+}
+
+/// [`RustCaller`] when `.0`, nothing otherwise.
+struct Caller(bool);
+
+impl std::fmt::Display for Caller {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if self.0 { RustCaller.fmt(f) } else { Ok(()) }
+    }
 }
 
 /// The key a gap logs once under, and the words that say where it ran. A
@@ -123,6 +194,12 @@ pub(crate) fn describe(
 /// time `pc` faults with that access. The caller then completes the access
 /// as a no-op (zeros for a read).
 pub(crate) fn skip(pc: u32, site: Option<ContinuationSite>, fault: &GuestFault) -> bool {
+    skip_at(pc, site, fault, false)
+}
+
+/// [`skip`]; `rust` is set when a Rust body made the access, and the line
+/// then ends with the Rust caller (`RustCaller`).
+fn skip_at(pc: u32, site: Option<ContinuationSite>, fault: &GuestFault, rust: bool) -> bool {
     if fault.reason != FaultReason::Unmapped
         || !matches!(fault.access, Access::Read | Access::Write)
         || !carries_on()
@@ -139,9 +216,10 @@ pub(crate) fn skip(pc: u32, site: Option<ContinuationSite>, fault: &GuestFault) 
         target: "gap",
         key: format_args!("unmapped-access {key}"),
         "unmapped guest {what} at {place}: {len} bytes at {addr:#010x}; {then}, carrying on \
-         (H2_GAPS=panic stops here)",
+         (H2_GAPS=panic stops here){caller}",
         len = fault.len,
         addr = fault.addr,
+        caller = Caller(rust),
     );
     true
 }
@@ -161,6 +239,34 @@ mod tests {
         assert_eq!(key, again);
         let (other, _) = describe(0xb000_9201, Some(("scenario_load", 0x1234)), 0x80, "read");
         assert_ne!(key, other);
+    }
+
+    #[inline(never)]
+    fn forced_unmapped_read_site() -> String {
+        // What the gap line appends for an unmapped read made here.
+        Caller(true).to_string()
+    }
+
+    #[test]
+    fn a_rust_gap_names_the_function_that_read() {
+        let tail = forced_unmapped_read_site();
+        assert!(tail.starts_with(" (Rust: "), "{tail}");
+        assert!(tail.contains("forced_unmapped_read_site"), "{tail}");
+        assert!(Caller(false).to_string().is_empty());
+    }
+
+    #[test]
+    fn the_first_non_plumbing_frame_is_named_with_its_line() {
+        let trace = "   0: std::backtrace::Backtrace::force_capture\n   \
+            1: runtime::guest::Guest::read_u32\n             at /src/guest.rs:1774:13\n   \
+            2: engine::ports::foo::bar::h0123456789abcdef\n             at /src/foo.rs:42:9\n   \
+            3: main\n";
+        assert_eq!(
+            first_caller(trace),
+            Some(("engine::ports::foo::bar".into(), Some("/src/foo.rs:42".into())))
+        );
+        let bare = "   0: runtime::ffi::unmapped::skip\n   1: engine::baz\n";
+        assert_eq!(first_caller(bare), Some(("engine::baz".into(), None)));
     }
 
     #[test]
