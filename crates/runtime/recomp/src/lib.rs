@@ -408,6 +408,7 @@ fn build_selected(
     drop(owners);
     emit::pruned::write_c(&src, table.as_ref())?;
     install_abi_header(&src)?;
+    let cache_max = emit::compile::obj_cache_max().map_err(anyhow::Error::msg)?;
     let t = Stage::start();
     let b = emit::compile::build(&src, out, arch, jobs).map_err(anyhow::Error::msg)?;
     eprintln!(
@@ -452,6 +453,22 @@ fn build_selected(
         lib.display(),
         t.cost()
     );
+    // The object directory (shared between checkouts with H2_OBJ_CACHE)
+    // keeps every generation's objects until pruned; this build's are kept
+    // whatever the cap.
+    if let Some(max) = cache_max {
+        let keep: std::collections::HashSet<PathBuf> = b.cache_objects.iter().cloned().collect();
+        match emit::compile::prune_obj_cache(&emit::compile::obj_dir(out), max, &keep) {
+            Ok(p) if p.removed > 0 => eprintln!(
+                "object cache: removed {} objects ({:.1} MB), {:.1} MB kept",
+                p.removed,
+                p.freed as f64 / 1e6,
+                p.kept as f64 / 1e6
+            ),
+            Ok(_) => {}
+            Err(e) => eprintln!("object cache: not pruned: {e}"),
+        }
+    }
     let stamp = match coverage {
         Some(coverage) => slim_stamp(xbe_bytes, arch, coverage),
         None => build_stamp_for(xbe_bytes, arch),

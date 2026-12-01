@@ -366,7 +366,8 @@ const USAGE: &str = "usage: h2 <command> [disc]
                           --run-entry runs the entry through the generated code
                           repository output requires --allow-repo-output
                           (objects: H2_OBJ_CACHE or <out>/obj; H2_OBJ_CACHE_MAX
-                          caps it, dropping least recently used; H2_OPT, H2_DEBUG);
+                          caps it, default 4G, off keeps all, dropping least
+                          recently used; H2_OPT, H2_DEBUG);
                           --passes picks the IR passes (default H2_PASSES, else
                           default): default, all (precise faults), none,
                           names, -name, comma-separated

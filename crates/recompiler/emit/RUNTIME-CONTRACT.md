@@ -893,8 +893,9 @@ copies across file systems) and links the pins, so another checkout
 pruning the shared cache can only cost a recompile. A
 `libh2gen-<arch>.a` left by an older build is deleted.
 
-With `H2_OBJ_CACHE_MAX` set (`20G`, `512M`, or bytes), `h2 emit` then
-deletes objects oldest first until the directory fits the cap. It never
+`h2 emit` then deletes objects oldest first until the directory fits
+the cap: `H2_OBJ_CACHE_MAX` (`20G`, `512M`, or bytes), 4 GiB when unset,
+none for `off`. It never
 deletes an object of the build that just ran, for either architecture,
 even when those alone exceed the cap. The pins hold their objects' disk
 space until the next build into the same `<out>`, so the space a shared

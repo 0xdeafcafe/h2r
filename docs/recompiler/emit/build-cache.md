@@ -135,9 +135,15 @@ one function and checks that only its shard differs. Unchanged files keep their 
 after regenerating the whole source tree.
 
 `H2_OBJ_CACHE` shares objects between output directories and worktrees;
-otherwise they live in `<out>/obj`. `H2_OBJ_CACHE_MAX` accepts binary sizes
-such as `2G`, `512M` or a byte count, and prunes least recently used objects.
-Set both when sharing a persistent cache:
+otherwise they live in `<out>/obj`. Every build that compiles (`h2 build`
+and `h2 emit` on clang, the fast tier) then prunes that directory to a
+cap, least recently used objects first (`compile::prune_obj_cache`):
+
+| `H2_OBJ_CACHE_MAX` | Cap |
+|---|---|
+| unset or empty | 4 GiB (`compile::DEFAULT_OBJ_CACHE_MAX`): about eight arm64 images' objects, or everything used in the last week ([notes/2026-12-01-build-output.md](notes/2026-12-01-build-output.md)) |
+| a size: `2G`, `512M`, a byte count | that size |
+| `off` | none: every object is kept |
 
 ```sh
 H2_OBJ_CACHE="$HOME/Library/Caches/h2recomp-cobj" H2_OBJ_CACHE_MAX=2G cargo h2 emit /path/to/default.xbe --out "$TMPDIR/h2gen" --run-entry

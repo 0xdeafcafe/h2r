@@ -85,8 +85,8 @@ A fast build takes a shard whose owners and code generator are unchanged
 from the object cache instead of compiling it (`clif::cache`,
 `clif::build_dylib_with`). The cache is clang's object directory
 (`H2_OBJ_CACHE`, else `<out>/obj`), so worktrees and output directories
-share it, and `H2_OBJ_CACHE_MAX` prunes both tiers' objects by least
-recent use after a fast build. `H2_CLIF_CACHE=off` compiles every shard.
+share it, and the cap (`H2_OBJ_CACHE_MAX`, 4 GiB unless set) prunes
+both tiers' objects by least recent use after a fast build. `H2_CLIF_CACHE=off` compiles every shard.
 
 An entry is `<stem>.clif-<arch>.<key>.o`. The key (`clif::cache::shard_key`)
 hashes:

@@ -8,7 +8,7 @@
 //! under the output directory the caller chooses, under a temporary or user
 //! cache directory: it is derived from the disc and never committed. The objects
 //! can instead go to a cache shared between checkouts (`H2_OBJ_CACHE`, see
-//! [`obj_dir`]), kept under a size cap (`H2_OBJ_CACHE_MAX`, see
+//! [`obj_dir`]), kept under a size cap ([`obj_cache_max`], see
 //! [`prune_obj_cache`]).
 
 use std::collections::HashSet;
@@ -790,11 +790,25 @@ pub fn parse_size(s: &str) -> Result<u64, Error> {
     n.checked_mul(1 << shift).ok_or_else(|| err(format!("{s:?}: too large")))
 }
 
-/// The cap from `H2_OBJ_CACHE_MAX`, if set.
+/// The object directory's cap when `H2_OBJ_CACHE_MAX` is unset: about
+/// eight full arm64 images' objects, everything the shared cache used in
+/// the last week or so (docs/recompiler/emit/notes/2026-12-01-build-output.md).
+pub const DEFAULT_OBJ_CACHE_MAX: u64 = 4 << 30;
+
+/// The object directory's size cap: `H2_OBJ_CACHE_MAX` (a size, see
+/// [`obj_cache_max_from`]), else [`DEFAULT_OBJ_CACHE_MAX`]; `None` for
+/// `off`, which keeps every object.
 pub fn obj_cache_max() -> Result<Option<u64>, Error> {
-    match std::env::var("H2_OBJ_CACHE_MAX") {
-        Ok(v) if !v.trim().is_empty() => parse_size(&v).map(Some).map_err(|e| err(format!("H2_OBJ_CACHE_MAX: {e}"))),
-        _ => Ok(None),
+    obj_cache_max_from(std::env::var("H2_OBJ_CACHE_MAX").ok().as_deref())
+}
+
+/// [`obj_cache_max`] for the value `value`: unset or empty is the
+/// default, `off` no cap, anything else a [`parse_size`] size.
+pub fn obj_cache_max_from(value: Option<&str>) -> Result<Option<u64>, Error> {
+    match value.map(str::trim) {
+        None | Some("") => Ok(Some(DEFAULT_OBJ_CACHE_MAX)),
+        Some(v) if v.eq_ignore_ascii_case("off") => Ok(None),
+        Some(v) => parse_size(v).map(Some).map_err(|e| err(format!("H2_OBJ_CACHE_MAX: {e}"))),
     }
 }
 
@@ -1772,6 +1786,12 @@ mod tests {
         assert_eq!(parse_size(" 20G ").unwrap(), 20 << 30);
         assert!(parse_size("lots").is_err());
         assert!(parse_size("99999999999T").is_err());
+        assert_eq!(obj_cache_max_from(None).unwrap(), Some(DEFAULT_OBJ_CACHE_MAX));
+        assert_eq!(obj_cache_max_from(Some(" ")).unwrap(), Some(DEFAULT_OBJ_CACHE_MAX));
+        assert_eq!(obj_cache_max_from(Some("off")).unwrap(), None);
+        assert_eq!(obj_cache_max_from(Some("OFF")).unwrap(), None);
+        assert_eq!(obj_cache_max_from(Some("2G")).unwrap(), Some(2 << 30));
+        assert!(obj_cache_max_from(Some("lots")).is_err());
     }
 
     #[test]
