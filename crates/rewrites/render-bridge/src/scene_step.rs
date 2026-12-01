@@ -254,7 +254,7 @@ pub fn begin(mem: &dyn GuestMemory, present: Option<&Arc<dyn PresentObserver>>) 
 fn set_game_clear(builder: &mut SceneBuilder, key: ViewKey, clear: Option<[f32; 4]>) {
     let view = key.view;
     let Some(clear) = clear else {
-        crate::gap::once(format_args!("one_frame: game view {view} has no clear (context +8 0)"));
+        logging::gap!((), "one_frame: game view {view} has no clear (context +8 0); the frame's clear is left as it is");
         return;
     };
     let scene = builder.scene().expect("one_frame: game scene is closed");
@@ -264,9 +264,12 @@ fn set_game_clear(builder: &mut SceneBuilder, key: ViewKey, clear: Option<[f32; 
         let set = builder.set_clear_colour(clear);
         set.expect("one_frame: game scene is closed");
     } else if held != Some(clear) {
-        crate::gap::once(format_args!(
-            "one_frame: game view {view} clears to {clear:?}, the frame to {held:?}: per-view clears"
-        ));
+        // The scene holds one clear colour; a later view's own clear is not
+        // applied (a named gap, a panic under `H2_GAPS=panic`).
+        logging::gap!(
+            (),
+            "one_frame: game view {view} clears to {clear:?}, the frame to {held:?}: per-view clears are not drawn"
+        );
     }
 }
 
@@ -1036,23 +1039,16 @@ mod tests {
     }
 
     /// The frame graph clears once per frame: split views that clear to
-    /// different colours are a gap, and the first clear stays.
+    /// different colours are a named gap (a panic under `H2_GAPS=panic`);
+    /// without the panic the first clear stays.
     #[test]
-    fn split_views_with_other_clears_keep_the_first() {
+    #[should_panic(expected = "per-view clears are not drawn")]
+    fn split_views_with_other_clears_are_a_named_gap() {
         let mut b = SceneBuilder::default();
         b.begin(SceneId::default());
         set_game_clear(&mut b, game(0), Some(GREY));
         b.open_view(game(0), camera()).unwrap();
         set_game_clear(&mut b, game(1), Some([0.0, 0.0, 0.0, 0.0]));
-        assert_eq!(b.scene().unwrap().clear_colour, Some(GREY));
-        assert!(
-            !crate::gap::once(format_args!(
-                "one_frame: game view 1 clears to {:?}, the frame to {:?}: per-view clears",
-                [0.0f32, 0.0, 0.0, 0.0],
-                Some(GREY)
-            )),
-            "logged"
-        );
     }
 
     /// The texture camera's view comes before the game record's, under the
@@ -1076,11 +1072,10 @@ mod tests {
     }
 
     #[test]
+    #[should_panic(expected = "game view 0 has no clear")]
     fn a_game_view_without_a_clear_is_a_gap() {
         let mut b = SceneBuilder::default();
         b.begin(SceneId::default());
         set_game_clear(&mut b, game(0), None);
-        assert_eq!(b.scene().unwrap().clear_colour, None);
-        assert!(!crate::gap::once("one_frame: game view 0 has no clear (context +8 0)"), "logged");
     }
 }
