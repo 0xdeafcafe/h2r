@@ -93,6 +93,10 @@ pub mod render_aspect {
     pub fn layout_output() -> (u32, u32) {
         (640, 480)
     }
+    /// No UI is laid out in a window here.
+    pub fn layout_report() -> Option<((u32, u32), [f32; 4], bool)> {
+        None
+    }
 }
 pub mod game_code;
 pub mod game_load;
@@ -253,6 +257,7 @@ pub mod scene_glue;
 pub mod render_object;
 #[cfg(feature = "gpu")]
 pub mod render_object_shaders;
+#[cfg(feature = "gpu")]
 pub mod render_pick;
 pub mod new_maps;
 #[cfg(feature = "test-maps")]
