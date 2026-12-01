@@ -100,6 +100,11 @@ invented. Ages come from `ago` (`web/src/lib/format.ts`), so they read
 | Your request | gamertag; "Request sent 1d ago"; "No answer yet" |
 | ADD FRIEND | "Send a friend request to a gamertag." |
 
+A friend's own state adds "Friends since 3/2/2026" (M/D/YYYY, as the
+header's date) under these lines, from the friends document's
+`friends_since` (`friendSinceLine` in `web/src/xdash/friendsModel.ts`);
+the list keeps to presence.
+
 ## The actions
 
 A friend's own actions stay on the friend; the game's are grouped under a

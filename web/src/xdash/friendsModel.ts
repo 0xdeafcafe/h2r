@@ -29,6 +29,17 @@ export interface FriendRow {
   gameId?: string;
   /** The message area's lines, top to bottom. */
   detail: string[];
+  /** When the two became friends (friends only), ISO. */
+  friendsSince?: string;
+}
+
+/** A friend's own state adds "Friends since 3/2/2026" to the row's detail
+ *  (design.md "A friend, a request"); nothing when the date is unknown. */
+export function friendSinceLine(row: FriendRow): string | null {
+  const t = row.friendsSince ? Date.parse(row.friendsSince) : NaN;
+  if (!Number.isFinite(t)) return null;
+  const d = new Date(t);
+  return `Friends since ${d.getMonth() + 1}/${d.getDate()}/${d.getFullYear()}`;
 }
 
 /** What the screen knows of a friend's presence: the live account state
@@ -89,7 +100,7 @@ export function friendsRows(doc: FriendsDoc, presence: PresenceOf, now: number, 
   for (const f of doc.friends) {
     const p = presence(f.xuid);
     const kind = p.kind;
-    const row: FriendRow = { kind, key: "f:" + f.xuid, word: f.gamertag, mark: kind === "offline" ? null : "online", xuid: f.xuid, detail: [] };
+    const row: FriendRow = { kind, key: "f:" + f.xuid, word: f.gamertag, mark: kind === "offline" ? null : "online", xuid: f.xuid, detail: [], ...(f.friends_since ? { friendsSince: f.friends_since } : {}) };
     if (kind === "playing") {
       if (p.game_id) row.gameId = p.game_id;
       row.detail = playingDetail(f.gamertag, sessionOf(sessions, f.xuid), now);

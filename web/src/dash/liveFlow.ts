@@ -10,7 +10,7 @@
 
 import type { MailboxItem } from "../api/mailbox";
 import { gametype, mapName, seats, type Session } from "../lib/sessions";
-import { friendActions, friendCounts, friendPanel, gameActions, type FriendAction, type FriendActionId, type FriendCtx, type FriendRow } from "../xdash/friendsModel";
+import { friendActions, friendCounts, friendPanel, friendSinceLine, gameActions, type FriendAction, type FriendActionId, type FriendCtx, type FriendRow } from "../xdash/friendsModel";
 import type { LiveMark } from "../xdash/live";
 
 /** A state of the level. `lit` is the row the highlight lands on when the
@@ -134,7 +134,8 @@ export function liveView(state0: LiveState, data: LiveData): LiveView {
       const acts: FriendAction[] = state.kind === "friend" ? friendActions(row, data.ctx) : gameActions(row, data.ctx);
       // The HALO 2 state keeps the friend's detail with "Halo 2" its second line (F4 (a)).
       // A playing friend's "Playing Halo 2" then reads "Playing <map, game type>" (sheet 5 tile 3).
-      const lines = state.kind === "game" ? [row.detail[0] ?? row.word, "Halo 2", ...gameLines(row)] : row.detail;
+      const since = friendSinceLine(row);
+      const lines = state.kind === "game" ? [row.detail[0] ?? row.word, "Halo 2", ...gameLines(row)] : since ? [...row.detail, since] : row.detail;
       const text = lines.join("\n");
       return { id: `${state.kind}:${state.key}`, pocket: "FRIENDS", bars: actionBars(acts), detail: acts.map(() => text), scroll: false, status: null, lit: at(acts.findIndex((a) => a.id === state.lit)) };
     }

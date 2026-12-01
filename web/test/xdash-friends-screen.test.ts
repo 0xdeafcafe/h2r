@@ -96,6 +96,10 @@ describe("the FRIENDS states (liveFlow.ts)", () => {
     expect(v.bars.map((b) => b.word)).toEqual(["JOIN GAME", "SEND MESSAGE", "HALO 2", "REMOVE FRIEND"]);
     expect(v.status).toBeNull();
     expect(v.pocket).toBe("FRIENDS");
+    const since = new Date(d.rows.find((r) => r.key === "f:j1")!.friendsSince!);
+    expect(v.detail[0]!.split("\n").at(-1)).toBe(`Friends since ${since.getMonth() + 1}/${since.getDate()}/${since.getFullYear()}`);
+    // The list's own detail keeps to presence; the line is the friend state's.
+    expect(liveView({ kind: "friends" }, d).detail[1]!).not.toContain("Friends since");
     expect(livePick({ kind: "friends" }, 5, d)).toEqual({ kind: "add" });
   });
 
