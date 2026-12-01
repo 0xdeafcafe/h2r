@@ -11,6 +11,14 @@ use ir::Gpr;
 /// An offset this far out is unbounded.
 pub const INF: i64 = 1 << 40;
 
+/// Frame offsets at and below half this are the aligned frame's: offset
+/// `ALIGNED + j` is `j` bytes from where `and esp, -2^n` left ESP, a fixed
+/// but unknown amount (less than the alignment) below the offset it
+/// rounded ([`crate::walk::FnResult::align`]). Keyed in one slot map with
+/// the plain frame, the aligned slots lie below every plain slot, as they
+/// do on the stack.
+pub const ALIGNED: i32 = -(1 << 28);
+
 /// At most this many bases in one value; a wider set is unknown.
 pub const MAX_BASES: usize = 4;
 
@@ -138,6 +146,18 @@ impl Si {
         Some(Si::range(nlo, nhi, self.step().max(1)))
     }
 
+    /// Every value of `o` is a value of `self`.
+    pub fn covers(&self, o: &Si) -> bool {
+        if o.lo < self.lo || o.hi > self.hi {
+            return false;
+        }
+        if self.stride <= 1 {
+            return self.stride == 1 || o.is_single();
+        }
+        let s = i64::from(self.stride);
+        (o.lo - self.lo).rem_euclid(s) == 0 && (o.is_single() || i64::from(o.stride) % s == 0)
+    }
+
     /// Every value lies in `0..2^32`.
     pub fn in_u32(&self) -> bool {
         self.lo >= 0 && self.hi < (1i64 << 32)
@@ -261,7 +281,11 @@ impl std::fmt::Display for Val {
                     if i > 0 {
                         write!(f, " | ")?;
                     }
-                    write!(f, "{b}+{si}")?;
+                    if *b == Base::Frame && si.lo > -INF && si.hi < i64::from(ALIGNED / 2) {
+                        write!(f, "aligned+{}", si.add(&Si::single(-i64::from(ALIGNED))))?;
+                    } else {
+                        write!(f, "{b}+{si}")?;
+                    }
                 }
                 Ok(())
             }
@@ -401,10 +425,21 @@ impl Reason {
 
 /// Entry resources a value was computed from: GPRs in bits 0-7
 /// ([`Gpr::index`]), the modelled flags in bits 8-14 ([`ir::Flag::ALL`]
-/// order), any stack argument in bit 15.
-pub type Deps = u16;
+/// order), any stack argument in bit 15. Bits 16 and up are the named
+/// assumptions the value relies on ([`DEP_A4`], [`DEP_A5`]), not resources.
+pub type Deps = u32;
 pub const DEP_FLAGS: Deps = 0x7f << 8;
 pub const DEP_ARGS: Deps = 1 << 15;
+/// The entry resources: registers, flags and stack arguments.
+pub const DEP_RESOURCES: Deps = 0xffff;
+/// Bound from the function's callers: assumption A4 (its direct call sites
+/// in the image are its only callers).
+pub const DEP_A4: Deps = 1 << 16;
+/// Read from a global's value set: assumption A5 (a store the analysis
+/// cannot place writes no such global).
+pub const DEP_A5: Deps = 1 << 17;
+/// The assumption bits.
+pub const DEP_ASSUMED: Deps = DEP_A4 | DEP_A5;
 
 pub fn dep_reg(r: Gpr) -> Deps {
     1 << r.index()
@@ -486,6 +521,29 @@ impl Val {
 
     pub fn has_frame(&self) -> bool {
         self.set().is_some_and(|s| s.iter().any(|(b, _)| *b == Base::Frame))
+    }
+
+    /// Every pair is a region whose name does not depend on the function
+    /// it was computed in: an integer, a global or thread-local base, or
+    /// (when `frame` is set) the frame. Such a value can cross into a
+    /// callee as a binding.
+    pub fn context_free(&self, frame: bool) -> bool {
+        let free = |r: &Root| matches!(r, Root::Global(_) | Root::Tls(_));
+        self.set().is_some_and(|s| {
+            s.iter().all(|(b, _)| match b {
+                Base::Abs | Base::Near(_) | Base::Fs => true,
+                Base::Frame => frame,
+                Base::Root(r) | Base::Field(r, _) | Base::Deep(r) => free(r),
+            })
+        })
+    }
+
+    /// Every location `self` names is one `o` names too (both sets).
+    pub fn within(&self, o: &Val) -> bool {
+        let (Some(a), Some(b)) = (self.set(), o.set()) else {
+            return false;
+        };
+        a.iter().all(|(base, si)| b.iter().any(|(ob, os)| ob == base && os.covers(si)))
     }
 
     /// Exactly `root + 0`.

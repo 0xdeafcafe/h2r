@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use ir::{Gpr, IrFunction};
 
-use crate::domain::{Deps, Reason, Root, Val};
+use crate::domain::{DEP_RESOURCES, Deps, Reason, Root, Val};
 use crate::effect::{FLAGS, Signature};
 use crate::walk::{Acc, Cx, FnResult, Image, analyse_function};
 
@@ -68,11 +68,11 @@ impl Summary {
             esp_proven: proven.is_some(),
             exits,
             preserves: if acc.exits.is_some() { preserves } else { 0 },
-            uses: acc.uses,
-            unknown_uses: acc.unknown_uses & !acc.uses,
-            wt: acc.wt,
+            uses: acc.uses & DEP_RESOURCES,
+            unknown_uses: acc.unknown_uses & !acc.uses & DEP_RESOURCES,
+            wt: acc.wt & DEP_RESOURCES,
             wt_any: acc.wt_any,
-            esc: acc.esc,
+            esc: acc.esc & DEP_RESOURCES,
             arg_writes: acc.arg_writes,
             arg_reads: acc.arg_reads,
             frame_wild: acc.frame_wild,
@@ -119,6 +119,11 @@ pub struct Analysis {
     pub sigs: BTreeMap<u32, Signature>,
     /// Functions in a recursive group whose summaries did not settle.
     pub unsettled: BTreeSet<u32>,
+    /// What the binding rounds (lane P2) did.
+    pub binding: crate::bind::Binding,
+    /// The summaries callers apply (a recursive group's are its widened
+    /// ones).
+    pub(crate) summaries: BTreeMap<u32, Summary>,
 }
 
 /// Rounds a recursive group gets to settle.
@@ -142,10 +147,13 @@ pub fn analyse(functions: &BTreeMap<u32, IrFunction>, image: &dyn Image, kernel:
             }
         }
     }
-    if extra.is_empty() {
-        return first;
-    }
-    pass(functions, first.sigs, image, kernel, &extra)
+    let mut a = if extra.is_empty() { first } else { pass(functions, first.sigs, image, kernel, &extra) };
+    let succ = successors(functions, &extra);
+    let order = sccs(&succ);
+    let summaries = std::mem::take(&mut a.summaries);
+    crate::bind::run(&mut a, functions, image, kernel, &order, &succ, &summaries);
+    a.summaries = summaries;
+    a
 }
 
 fn pass(
@@ -159,13 +167,13 @@ fn pass(
     let mut results: BTreeMap<u32, FnResult> = BTreeMap::new();
     let mut unsettled = BTreeSet::new();
     let none = BTreeSet::new();
-    for scc in sccs(functions, extra) {
+    for scc in sccs(&successors(functions, extra)) {
         let recursive = scc.len() > 1 || {
             let e = crate::closure::edges(&functions[&scc[0]]);
             e.calls.contains(&scc[0]) || e.tails.contains(&scc[0]) || extra.get(&scc[0]).is_some_and(|x| x.contains(&scc[0]))
         };
         if !recursive {
-            let cx = Cx { summaries: &summaries, bottom: &none, sigs: &sigs, image, kernel };
+            let cx = Cx { summaries: &summaries, bottom: &none, sigs: &sigs, image, kernel, entry: None, globals: None };
             let r = analyse_function(&functions[&scc[0]], &cx);
             summaries.insert(scc[0], r.summary.clone());
             results.insert(scc[0], r);
@@ -181,7 +189,7 @@ fn pass(
             for &m in &scc {
                 let bottom: BTreeSet<u32> = members.iter().copied().filter(|m| !summaries.contains_key(m)).collect();
                 let r = {
-                    let cx = Cx { summaries: &summaries, bottom: &bottom, sigs: &sigs, image, kernel };
+                    let cx = Cx { summaries: &summaries, bottom: &bottom, sigs: &sigs, image, kernel, entry: None, globals: None };
                     analyse_function(&functions[&m], &cx)
                 };
                 let next = match summaries.get(&m) {
@@ -205,7 +213,7 @@ fn pass(
             }
             let mut round = Vec::new();
             {
-                let cx = Cx { summaries: &summaries, bottom: &none, sigs: &sigs, image, kernel };
+                let cx = Cx { summaries: &summaries, bottom: &none, sigs: &sigs, image, kernel, entry: None, globals: None };
                 for &m in &scc {
                     round.push((m, analyse_function(&functions[&m], &cx)));
                 }
@@ -217,13 +225,12 @@ fn pass(
             unsettled.extend(members);
         }
     }
-    Analysis { results, sigs, unsettled }
+    Analysis { results, sigs, unsettled, binding: Default::default(), summaries }
 }
 
-/// Strongly connected components of the direct call graph, callees first
-/// (Tarjan's order).
-fn sccs(functions: &BTreeMap<u32, IrFunction>, extra: &BTreeMap<u32, BTreeSet<u32>>) -> Vec<Vec<u32>> {
-    let succ: BTreeMap<u32, Vec<u32>> = functions
+/// Each function's direct callees and tail targets, and `extra`'s.
+fn successors(functions: &BTreeMap<u32, IrFunction>, extra: &BTreeMap<u32, BTreeSet<u32>>) -> BTreeMap<u32, Vec<u32>> {
+    functions
         .iter()
         .map(|(&pc, f)| {
             let e = crate::closure::edges(f);
@@ -233,14 +240,19 @@ fn sccs(functions: &BTreeMap<u32, IrFunction>, extra: &BTreeMap<u32, BTreeSet<u3
             v.dedup();
             (pc, v)
         })
-        .collect();
+        .collect()
+}
+
+/// Strongly connected components of the call graph `succ`, callees first
+/// (Tarjan's order).
+fn sccs(succ: &BTreeMap<u32, Vec<u32>>) -> Vec<Vec<u32>> {
     let mut index: BTreeMap<u32, usize> = BTreeMap::new();
     let mut low: BTreeMap<u32, usize> = BTreeMap::new();
     let mut on: BTreeSet<u32> = BTreeSet::new();
     let mut stack: Vec<u32> = Vec::new();
     let mut out = Vec::new();
     let mut next = 0usize;
-    for &root in functions.keys() {
+    for &root in succ.keys() {
         if index.contains_key(&root) {
             continue;
         }

@@ -53,7 +53,7 @@ follow [meta/docs-style.md](meta/docs-style.md).
 - [wasm-tier.md](recompiler/wasmgen/wasm-tier.md): the WebAssembly backend, its import contract (`wasmgen-abi`) and the lift from XBE bytes in the browser
 - [lowering.md](recompiler/lowering/lowering.md): the lowering decisions the back ends share (guest memory in place, direct calls) as recipes each one translates, and the runtime layout they read
 - [dispatch-coverage.md](recompiler/analyze/dispatch-coverage.md): indirect-dispatch coverage of the campaign's main tables, and how to reproduce it
-- [locate.md](recompiler/locate/locate.md): where every memory operand, indirect call and return of the lifted image can point, the residue with a reason per site, and the live in of each guest function Rust calls ([2026-12-01 residue note](recompiler/locate/notes/2026-12-01-p0-p1-residue.md)).
+- [locate.md](recompiler/locate/locate.md): where every memory operand, indirect call and return of the lifted image can point, the residue with a reason per site, and the live in of each guest function Rust calls ([P0 and P1 residue](recompiler/locate/notes/2026-12-01-p0-p1-residue.md), [P2 residue](recompiler/locate/notes/2026-12-01-p2-residue.md)).
 - [xdk-libraries.md](recompiler/symbols/xdk-libraries.md): how `h2 symbols` identifies statically linked XDK library code
 - [BUILD-CACHE.md](recompiler/emit/build-cache.md): generated-source and object caches, locking, iteration builds, `H2_EMIT_TARGET`; read before changing the build
 - [lift-pruning.md](recompiler/emit/lift-pruning.md): design for leaving out guest functions that Rust replaces outright and all that only they reach: the replaced list, reachability, the named stop

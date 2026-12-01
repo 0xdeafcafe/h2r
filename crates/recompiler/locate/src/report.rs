@@ -7,10 +7,10 @@ use std::fmt::Write as _;
 
 use ir::{Flag, Gpr};
 
-use crate::domain::{Base, DEP_ARGS, Deps, Reason, Root, Si, V, reg_name};
+use crate::domain::{Base, DEP_A4, DEP_A5, DEP_ARGS, Deps, Reason, Root, Si, V, reg_name};
 use crate::effect::{Signature, X87, XMMS};
 use crate::summary::Analysis;
-use crate::walk::{Op, Relation, Site};
+use crate::walk::{EspLoss, Op, Relation, Site};
 
 /// An offset range wider than this is not a useful location (16 MiB).
 pub const TIGHT: i64 = 0x100_0000;
@@ -144,6 +144,16 @@ pub struct Tally {
     pub examples: BTreeMap<Reason, Vec<u32>>,
     pub per_function: BTreeMap<u32, usize>,
     pub relations: RelationTally,
+    /// Resolved sites whose locations rely on assumption A4 (bound from
+    /// the callers) or A5 (a global's value set): (A4, A5, both) per op.
+    pub assumed: BTreeMap<Op, (usize, usize, usize)>,
+    /// `esp_not_static` sites, by why their function's ESP stopped being
+    /// static (a function with several causes counts under each): (sites,
+    /// functions).
+    pub esp_causes: BTreeMap<&'static str, (usize, usize, u32)>,
+    /// Callees whose unknown stack change loses their callers' ESP: callee
+    /// to (callers, `esp_not_static` sites in them).
+    pub esp_callees: BTreeMap<u32, (usize, usize)>,
 }
 
 /// The register-return relations.
@@ -173,7 +183,16 @@ pub fn tally(a: &Analysis, keep: impl Fn(u32) -> bool) -> Tally {
             let e = t.by_op.entry(s.op).or_default();
             e.0 += 1;
             match verdict(s) {
-                Verdict::Resolved(c) => *t.classes.entry((s.op, c)).or_default() += 1,
+                Verdict::Resolved(c) => {
+                    *t.classes.entry((s.op, c)).or_default() += 1;
+                    let (a4, a5) = (s.addr.deps & DEP_A4 != 0, s.addr.deps & DEP_A5 != 0);
+                    if a4 || a5 {
+                        let e = t.assumed.entry(s.op).or_default();
+                        e.0 += usize::from(a4);
+                        e.1 += usize::from(a5);
+                        e.2 += usize::from(a4 && a5);
+                    }
+                }
                 Verdict::Residue(why) => {
                     e.1 += 1;
                     *t.reasons.entry((s.op, why)).or_default() += 1;
@@ -186,6 +205,39 @@ pub fn tally(a: &Analysis, keep: impl Fn(u32) -> bool) -> Tally {
                         *t.transfer_reasons.entry((s.op, target_reason(s))).or_default() += 1;
                     }
                 }
+            }
+        }
+        let esp_sites = r.sites.iter().filter(|s| verdict(s) == Verdict::Residue(Reason::EspNotStatic)).count();
+        if esp_sites > 0 {
+            let mut kinds: BTreeSet<&'static str> = BTreeSet::new();
+            for (_, why) in &r.esp_lost {
+                kinds.insert(match why {
+                    EspLoss::Aligned => "an aligned frame (`and esp, -n`)",
+                    EspLoss::Arithmetic => "an instruction computing ESP (`sub esp, eax`)",
+                    EspLoss::Callee(_) => "a callee whose stack change is unknown",
+                    EspLoss::Kernel => "a kernel call with unknown cleanup",
+                    EspLoss::Indirect => "an unresolved indirect call",
+                    EspLoss::NoSummary => "a callee with no summary",
+                    EspLoss::Join => "paths that disagree",
+                });
+            }
+            let callees: BTreeSet<u32> = r.esp_lost.values().filter_map(|w| if let EspLoss::Callee(c) = w { Some(*c) } else { None }).collect();
+            for c in callees {
+                let e = t.esp_callees.entry(c).or_default();
+                e.0 += 1;
+                e.1 += esp_sites;
+            }
+            if kinds.is_empty() {
+                kinds.insert("none recorded (entry or unknown)");
+            }
+            let only = kinds.len() == 1;
+            for k in kinds {
+                let e = t.esp_causes.entry(k).or_insert((0, 0, 0));
+                if only && e.2 == 0 {
+                    e.2 = f;
+                }
+                e.0 += esp_sites;
+                e.1 += 1;
             }
         }
         for rel in &r.relations {
@@ -228,6 +280,12 @@ pub fn markdown(title: &str, t: &Tally) -> String {
     for ((op, c), n) in &t.classes {
         let _ = writeln!(s, "| {} | {} | {n} |", op.name(), c.name());
     }
+    if !t.assumed.is_empty() {
+        let _ = writeln!(s, "\n### Resolved under an assumption\n\n| sites | A4 (bound from callers) | A5 (a global's value set) | both |\n|---|---|---|---|");
+        for (op, (a4, a5, both)) in &t.assumed {
+            let _ = writeln!(s, "| {} | {a4} | {a5} | {both} |", op.name());
+        }
+    }
     let _ = writeln!(
         s,
         "\n### Residue, by reason\n\n| reason | lane | loads | stores | calls | jumps | switches | returns | examples |\n|---|---|---|---|---|---|---|---|---|"
@@ -252,6 +310,18 @@ pub fn markdown(title: &str, t: &Tally) -> String {
             n(Op::Return),
             ex.join(" ")
         );
+    }
+    if !t.esp_causes.is_empty() {
+        let _ = writeln!(s, "\n### Where ESP stops being static\n\nResidue sites with reason esp_not_static (loads, stores, returns), by what in their function loses ESP; a function with several causes counts under each.\n\n| cause | sites | functions | example |\n|---|---|---|---|");
+        for (k, (n, f, x)) in &t.esp_causes {
+            let _ = writeln!(s, "| {k} | {n} | {f} | {x:#010x} |");
+        }
+        let mut top: Vec<(&u32, &(usize, usize))> = t.esp_callees.iter().collect();
+        top.sort_by(|a, b| b.1.1.cmp(&a.1.1).then(a.0.cmp(b.0)));
+        let _ = writeln!(s, "\n| callee with an unknown stack change | callers losing ESP | their esp_not_static sites |\n|---|---|---|");
+        for (c, (n, k)) in top.into_iter().take(10) {
+            let _ = writeln!(s, "| {c:#010x} | {n} | {k} |");
+        }
     }
     if !t.transfer_reasons.is_empty() {
         let _ = writeln!(s, "\n### Unresolved indirect transfers, by why the target is unknown\n\n| transfer | reason | count |\n|---|---|---|");
@@ -281,6 +351,26 @@ pub fn markdown(title: &str, t: &Tally) -> String {
     for (f, n) in top.into_iter().take(20) {
         let _ = writeln!(s, "| {f:#010x} | {n} |");
     }
+    s
+}
+
+/// What the binding rounds did, as markdown.
+pub fn binding_markdown(a: &Analysis) -> String {
+    let b = &a.binding;
+    let mut s = String::new();
+    let _ = writeln!(
+        s,
+        "## Across functions\n\n{} rounds ({}), walks per round {:?}, seconds per round {:?}.\n",
+        b.rounds,
+        if b.settled { "settled" } else { "did not settle" },
+        b.walks,
+        b.seconds.iter().map(|x| format!("{x:.1}")).collect::<Vec<_>>()
+    );
+    let _ = writeln!(
+        s,
+        "| | count |\n|---|---|\n| functions whose entry an image word holds (not bound) | {} |\n| functions entered another way (not bound) | {} |\n| functions walked with a binding (A4) | {} |\n| registers bound | {} |\n| stack words bound | {} |\n| global words read with a value set (A5) | {} |",
+        b.address_taken, b.entered_otherwise, b.bound_functions, b.bound_regs, b.bound_args, b.global_words
+    );
     s
 }
 

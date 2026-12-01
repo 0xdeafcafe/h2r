@@ -13,7 +13,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use ir::{BinOp, CallKind, CastOp, Control, Expr, Flag, FlagValue, Gpr, IrFunction, RepKind, Segment, Slice, Stmt, SwitchShape, Target, UnOp, Value, Width};
 
-use crate::domain::{Base, DEP_ARGS, DEP_FLAGS, Deps, INF, Reason, Root, Si, V, Val, dep_reg};
+use crate::bind::{Entry, Globals};
+use crate::domain::{ALIGNED, Base, DEP_A4, DEP_A5, DEP_ARGS, DEP_ASSUMED, DEP_FLAGS, DEP_RESOURCES, Deps, INF, Reason, Root, Si, V, Val, dep_reg};
 use crate::effect::{Signature, flag_bit, flag_index};
 use crate::summary::Summary;
 
@@ -23,14 +24,39 @@ pub trait Image {
     /// The little-endian value of `bytes` (1, 2 or 4) at `addr`, if every
     /// byte lies in a section the guest cannot write.
     fn read_only(&self, addr: u32, bytes: u32) -> Option<u32>;
+
+    /// The word at `addr` as the loader leaves it, if `addr` lies in a
+    /// writable section the loader fills before the game runs (none of
+    /// the loader's own words: the kernel import slots, the TLS index).
+    fn initial(&self, _addr: u32) -> Option<u32> {
+        None
+    }
+
+    /// Which of `words` the image's bytes hold anywhere (a code pointer in
+    /// a table, an immediate operand): a function whose entry is held may
+    /// be called through a pointer. All of them unless the image says.
+    fn holds(&self, words: &BTreeSet<u32>) -> BTreeSet<u32> {
+        words.clone()
+    }
+
+    /// The words of the image's data sections, 4-aligned, that may be
+    /// pointers into its writable sections (an initialised pointer lets a
+    /// store through it reach that global).
+    fn data_pointers(&self) -> Vec<u32> {
+        Vec::new()
+    }
 }
 
-/// No image: nothing is read-only.
+/// No image: nothing is read-only, no section holds a word.
 pub struct NoImage;
 
 impl Image for NoImage {
     fn read_only(&self, _: u32, _: u32) -> Option<u32> {
         None
+    }
+
+    fn holds(&self, _: &BTreeSet<u32>) -> BTreeSet<u32> {
+        BTreeSet::new()
     }
 }
 
@@ -84,6 +110,8 @@ pub struct Site {
     pub targets: Option<Vec<u32>>,
     /// A call through a kernel import slot (resolved by its ordinal).
     pub kernel: Option<u32>,
+    /// A store's value.
+    pub value: Option<Val>,
 }
 
 /// A caller reading a register a callee wrote: the data flows the image's
@@ -151,10 +179,18 @@ fn esp() -> usize {
 }
 
 impl State {
-    fn entry() -> State {
+    /// The state at entry: each register and stack argument its own root,
+    /// or the value its callers bind it to.
+    fn entry(bind: Option<&Entry>) -> State {
         let regs = std::array::from_fn(|i| {
             let g = Gpr::ALL[i];
-            if g == Gpr::Esp { Val::of(Base::Frame, Si::single(0)) } else { Val::of(Base::Root(Root::Entry(g)), Si::single(0)).with_deps(dep_reg(g)) }
+            if g == Gpr::Esp {
+                return Val::of(Base::Frame, Si::single(0));
+            }
+            match bind.and_then(|b| b.regs[i].as_ref()) {
+                Some(v) => v.clone().with_deps(dep_reg(g) | DEP_A4),
+                None => Val::of(Base::Root(Root::Entry(g)), Si::single(0)).with_deps(dep_reg(g)),
+            }
         });
         let flags = std::array::from_fn(|i| Flg {
             deps: 1 << (8 + i),
@@ -163,7 +199,13 @@ impl State {
             // require it); `docs/recompiler/locate/locate.md`, "Assumptions".
             known: (Flag::ALL[i] == Flag::Df).then_some(false),
         });
-        State { regs, flags, slots: BTreeMap::new(), wild_from: None, escaped: false, set_by: [None; 8], pushed: BTreeSet::new() }
+        let mut slots = BTreeMap::new();
+        for (i, v) in bind.map_or(&[][..], |b| &b.args[..]).iter().enumerate() {
+            if let Some(v) = v {
+                slots.insert(4 + 4 * i as i32, Slot { bytes: 4, val: v.clone().with_deps(DEP_ARGS | DEP_A4) });
+            }
+        }
+        State { regs, flags, slots, wild_from: None, escaped: false, set_by: [None; 8], pushed: BTreeSet::new() }
     }
 
     fn esp_offset(&self) -> Option<i32> {
@@ -198,6 +240,16 @@ impl State {
         let overlaps = self.slots.range((k - 16)..end).any(|(&o, s)| o + i32::from(s.bytes) > k);
         if overlaps {
             let deps = self.slots.range((k - 16)..end).filter(|(o, s)| **o + i32::from(s.bytes) > k).fold(0, |d, (_, s)| d | s.val.deps);
+            if bytes < 4 {
+                // Part of a word: an integer that wide, whatever the word
+                // held; the low part of a known constant is known.
+                let mask = (1u32 << (bytes * 8)) - 1;
+                return match self.slots.get(&k).filter(|s| u32::from(s.bytes) >= bytes).and_then(|s| s.val.as_const()) {
+                    Some(c) => Val::konst(c & mask),
+                    None => Val::ints(Si::unsigned(bytes * 8)),
+                }
+                .with_deps(deps);
+            }
             return Val::top(Reason::PartialSlot).with_deps(deps);
         }
         self.implicit(k, bytes)
@@ -345,13 +397,17 @@ pub struct Cx<'a> {
     pub image: &'a dyn Image,
     /// Kernel ordinal to its stack cleanup in bytes.
     pub kernel: &'a BTreeMap<u32, u32>,
+    /// What the function's callers bind its entry to (assumption A4).
+    pub entry: Option<&'a Entry>,
+    /// The globals with a value set (assumption A5).
+    pub globals: Option<&'a Globals<'a>>,
 }
 
 /// What a call reaches.
 enum Callee<'a> {
     Known(u32, &'a Summary),
     /// A recursive callee not settled yet: it does not return.
-    Bottom,
+    Bottom(u32),
     Kernel(u32),
     Unknown(Reason, Option<u32>),
 }
@@ -372,12 +428,53 @@ pub(crate) struct Acc {
     pub open_exit: bool,
 }
 
+/// Why ESP stopped being one offset from entry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum EspLoss {
+    /// An instruction aligned it (`and esp, -16`): a bounded range.
+    Aligned,
+    /// An instruction computed it otherwise (`sub esp, eax`).
+    Arithmetic,
+    /// A callee whose summary gives no stack change (its returns disagree,
+    /// or its own ESP is not static).
+    Callee(u32),
+    /// A kernel call whose cleanup is unknown.
+    Kernel,
+    /// An indirect call or jump the analysis could not resolve.
+    Indirect,
+    /// A direct callee with no summary (not lifted, or recursive and
+    /// unsettled).
+    NoSummary,
+    /// Two paths met with different offsets, or a loop widened it.
+    Join,
+}
+
 /// The result of one function.
 #[derive(Debug, Clone)]
 pub struct FnResult {
     pub sites: Vec<Site>,
     pub relations: Vec<Relation>,
     pub summary: Summary,
+    /// The entry it was walked from: what its callers bind (A4).
+    pub entry: Option<Entry>,
+    /// Per direct callee, the join of what this function hands it at its
+    /// calls and tail transfers, in the callee's terms.
+    pub(crate) captures: BTreeMap<u32, Entry>,
+    /// Addresses outside the function that a block runs on into (not a
+    /// call or a tail transfer): another function entered that way has a
+    /// caller the call graph does not show.
+    pub(crate) outside: BTreeSet<u32>,
+    /// Integer ranges that reached a register or memory: addresses that
+    /// may be stored through elsewhere ([`crate::bind::Globals`]).
+    pub(crate) escapes: Vec<(i64, i64)>,
+    /// Global words a load looked up, with the value set it found.
+    pub(crate) globals_read: BTreeMap<u32, Option<Si>>,
+    /// Where ESP stopped being one offset from entry, and why.
+    pub esp_lost: BTreeMap<u32, EspLoss>,
+    /// The aligned frame, if the function has one: (the frame offset
+    /// `and esp, -n` rounds down, n). Offset [`ALIGNED`] + j lies in
+    /// frame + [offset + j - (n - 1), offset + j].
+    pub align: Option<(i32, i32)>,
 }
 
 pub(crate) struct Walk<'a> {
@@ -389,6 +486,14 @@ pub(crate) struct Walk<'a> {
     cmp_cand: Option<Cmp>,
     rep: Option<Val>,
     acc: Acc,
+    /// The function's aligned frame: (the frame offset it rounds down, the
+    /// alignment). Set by the first `and` of an exact frame offset.
+    align: std::cell::Cell<Option<(i32, i32)>>,
+    captures: BTreeMap<u32, Entry>,
+    outside: BTreeSet<u32>,
+    escapes: Vec<(i64, i64)>,
+    globals_read: BTreeMap<u32, Option<Si>>,
+    esp_lost: BTreeMap<u32, EspLoss>,
 }
 
 /// Visits of a block before its input is widened.
@@ -397,6 +502,12 @@ const WIDEN_AFTER: u32 = 3;
 const GIVE_UP_AFTER: u32 = 16;
 /// The most entries read from one constant table.
 const MAX_TABLE: u64 = 256;
+/// Stack words handed to a callee with no summary.
+const ARG_WORDS: usize = 16;
+/// The most stack words bound for one callee.
+const MAX_ARG_WORDS: usize = 32;
+/// The most words read from one writable table's value sets.
+const MAX_GLOBAL_TABLE: u64 = 64;
 
 fn width_bits(w: Width) -> u32 {
     match w {
@@ -411,8 +522,23 @@ fn ints_of(w: Width) -> Si {
 
 /// Analyse `f` with the callees' summaries in `cx`.
 pub fn analyse_function(f: &IrFunction, cx: &Cx) -> FnResult {
-    let mut w = Walk { f, cx, temps: Vec::new(), sites: Vec::new(), rels: Vec::new(), cmp_cand: None, rep: None, acc: Acc::default() };
-    let mut input: BTreeMap<u32, State> = BTreeMap::from([(f.entry, State::entry())]);
+    let mut w = Walk {
+        f,
+        cx,
+        temps: Vec::new(),
+        sites: Vec::new(),
+        rels: Vec::new(),
+        cmp_cand: None,
+        rep: None,
+        acc: Acc::default(),
+        align: std::cell::Cell::new(None),
+        captures: BTreeMap::new(),
+        outside: BTreeSet::new(),
+        escapes: Vec::new(),
+        globals_read: BTreeMap::new(),
+        esp_lost: BTreeMap::new(),
+    };
+    let mut input: BTreeMap<u32, State> = BTreeMap::from([(f.entry, State::entry(cx.entry))]);
     let mut work: BTreeSet<u32> = BTreeSet::from([f.entry]);
     let mut visits: BTreeMap<u32, u32> = BTreeMap::new();
     let mut done: BTreeMap<u32, (Vec<Site>, Vec<Relation>)> = BTreeMap::new();
@@ -455,6 +581,7 @@ pub fn analyse_function(f: &IrFunction, cx: &Cx) -> FnResult {
         let widen = *n >= WIDEN_AFTER;
         for (s, t) in out {
             if !f.blocks.contains_key(&s) {
+                w.outside.insert(s);
                 continue;
             }
             let merged = match input.get(&s) {
@@ -464,7 +591,11 @@ pub fn analyse_function(f: &IrFunction, cx: &Cx) -> FnResult {
                     if after > GIVE_UP_AFTER {
                         continue;
                     }
-                    prev.join(&t, widen || after >= WIDEN_AFTER)
+                    let j = prev.join(&t, widen || after >= WIDEN_AFTER);
+                    if prev.esp_offset().is_some() && t.esp_offset().is_some() && j.esp_offset().is_none() {
+                        w.esp_lost.entry(s).or_insert(EspLoss::Join);
+                    }
+                    j
                 }
             };
             if input.get(&s) != Some(&merged) {
@@ -480,7 +611,20 @@ pub fn analyse_function(f: &IrFunction, cx: &Cx) -> FnResult {
         relations.extend(r);
     }
     let sig = cx.sigs.get(&f.entry).copied().unwrap_or_default();
-    FnResult { sites, relations, summary: Summary::from_walk(&w.acc, &sig) }
+    w.escapes.sort_unstable();
+    w.escapes.dedup();
+    FnResult {
+        sites,
+        relations,
+        summary: Summary::from_walk(&w.acc, &sig),
+        entry: cx.entry.cloned(),
+        captures: w.captures,
+        outside: w.outside,
+        escapes: w.escapes,
+        globals_read: w.globals_read,
+        esp_lost: w.esp_lost,
+        align: w.align.get(),
+    }
 }
 
 impl<'a> Walk<'a> {
@@ -629,7 +773,10 @@ impl<'a> Walk<'a> {
                     x.clone()
                 } else {
                     match k {
-                        // A pointer rounded down to 2^n (`and esp, -16`).
+                        // The frame rounded down to 2^n (`and esp, -16`): the
+                        // aligned frame, where offsets are exact again.
+                        Some(m) if self.aligned(&x, m as u32).is_some() => self.aligned(&x, m as u32).unwrap(),
+                        // A pointer rounded down to 2^n.
                         Some(m)
                             if x.as_ints().is_none() && (m as u32).leading_ones() + (m as u32).trailing_zeros() == 32 && (m as u32).trailing_zeros() > 0 =>
                         {
@@ -685,7 +832,7 @@ impl<'a> Walk<'a> {
     // ---- memory -------------------------------------------------------------
 
     /// The value a load of `bytes` at `addr` gives.
-    fn load_value(&self, st: &State, addr: &Val, seg: Segment, bytes: u32) -> Val {
+    fn load_value(&mut self, st: &State, addr: &Val, seg: Segment, bytes: u32) -> Val {
         let deps = addr.deps;
         let small = || {
             if bytes <= 4 { Val::ints(Si::unsigned(bytes * 8)) } else { Val::top(Reason::FloatOrVector) }
@@ -720,12 +867,14 @@ impl<'a> Walk<'a> {
                 Base::Abs => match si.single_value() {
                     Some(a) => match self.cx.image.read_only(a as u32, bytes) {
                         Some(c) => Val::konst(c),
-                        None if bytes == 4 => Val::of(Base::Root(Root::Global(a as u32)), Si::single(0)),
+                        None if bytes == 4 => self.global_word(a as u32),
                         None => small(),
                     },
                     None => match self.table(&si, bytes) {
                         Some(vals) => vals.iter().fold(None, |acc: Option<Val>, &c| Some(acc.map_or(Val::konst(c), |a| a.join(&Val::konst(c))))).unwrap(),
-                        None if bytes == 4 => Val::of(Base::Deep(Root::Global(si.lo.clamp(0, i64::from(u32::MAX)) as u32)), Si::single(0)),
+                        None if bytes == 4 => self
+                            .global_table(&si)
+                            .unwrap_or_else(|| Val::of(Base::Deep(Root::Global(si.lo.clamp(0, i64::from(u32::MAX)) as u32)), Si::single(0))),
                         None => small(),
                     },
                 },
@@ -743,6 +892,100 @@ impl<'a> Walk<'a> {
             });
         }
         out.unwrap_or_else(|| Val::top(Reason::LoadedFromUnknown)).with_deps(deps)
+    }
+
+    /// The word held at global `a`: its value set when it has one (A5),
+    /// else the global's root.
+    fn global_word(&mut self, a: u32) -> Val {
+        let set = self.cx.globals.and_then(|g| g.get(a));
+        self.globals_read.insert(a, set);
+        match set {
+            Some(si) => Val::ints(si).with_deps(DEP_A5),
+            None => Val::of(Base::Root(Root::Global(a)), Si::single(0)),
+        }
+    }
+
+    /// The words of a writable table at `si`, when every one has a value
+    /// set and there are few (A5).
+    fn global_table(&mut self, si: &Si) -> Option<Val> {
+        if !si.bounded() || si.count() > MAX_GLOBAL_TABLE || !si.in_u32() {
+            return None;
+        }
+        let mut out: Option<Val> = None;
+        let mut a = si.lo;
+        loop {
+            let set = self.cx.globals.and_then(|g| g.get(a as u32));
+            self.globals_read.insert(a as u32, set);
+            let v = Val::ints(set?);
+            out = Some(out.map_or(v.clone(), |o| o.join(&v)));
+            if a >= si.hi || si.stride == 0 {
+                break;
+            }
+            a += i64::from(si.stride);
+        }
+        out.map(|v| v.with_deps(DEP_A5))
+    }
+
+    /// `x & m` when `x` is one frame offset and `m` is `-2^n`: an offset in
+    /// the aligned frame ([`ALIGNED`]). The function's first such rounding
+    /// fixes the aligned frame; another rounding is in it only when it
+    /// lies a multiple of the alignment away.
+    fn aligned(&self, x: &Val, m: u32) -> Option<Val> {
+        let size = m.wrapping_neg();
+        if !size.is_power_of_two() || !(2..=0x1000).contains(&size) {
+            return None;
+        }
+        let size = size as i32;
+        let k = x.frame_offset()?;
+        let deps = x.deps;
+        if k < ALIGNED / 2 {
+            // Already in the aligned frame: a coarser or equal rounding of
+            // an offset it divides changes nothing.
+            let (_, s) = self.align.get()?;
+            return (size <= s && (k - ALIGNED).rem_euclid(size) == 0).then(|| x.clone());
+        }
+        let (k0, s) = match self.align.get() {
+            None => {
+                self.align.set(Some((k, size)));
+                (k, size)
+            }
+            Some(a) => a,
+        };
+        (s == size && (k - k0).rem_euclid(size) == 0).then(|| Val::of(Base::Frame, Si::single(i64::from(ALIGNED + (k - k0)))).with_deps(deps))
+    }
+
+    /// A store at frame key `k` of `bytes` may also have written the
+    /// slots of the other frame (plain or aligned) that overlap it: they
+    /// may have changed.
+    fn alias(&self, st: &mut State, k: i32, bytes: u32) {
+        let Some((k0, size)) = self.align.get() else { return };
+        let b = bytes as i32;
+        // aligned + j lies in [frame + k0 + j - (size - 1), frame + k0 + j].
+        let (lo, hi) = if k < ALIGNED / 2 {
+            let j = k - ALIGNED;
+            (k0 + j - (size - 1) - 16, k0 + j + b)
+        } else {
+            (ALIGNED + k - k0 - 16, ALIGNED + k + b - k0 + size - 1)
+        };
+        let hit: Vec<i32> = st.slots.range(lo + 1..hi).map(|(o, _)| *o).collect();
+        for o in hit {
+            if let Some(s) = st.slots.get_mut(&o) {
+                s.val = Val::top(Reason::FrameClobbered).with_deps(s.val.deps);
+            }
+        }
+    }
+
+    /// `v` reached a register or memory: a known address in it may be
+    /// stored through by code that cannot name it.
+    fn escape(&mut self, v: &Val) {
+        let Some(pairs) = v.set() else { return };
+        for (b, si) in pairs {
+            match b {
+                Base::Abs if si.bounded() && si.hi >= 0x1_0000 && si.hi - si.lo <= crate::report::TIGHT => self.escapes.push((si.lo, si.hi)),
+                Base::Near(c) => self.escapes.push((i64::from(*c), i64::from(*c))),
+                _ => {}
+            }
+        }
     }
 
     /// The entries of a read-only table at `si`, when there are few.
@@ -801,12 +1044,19 @@ impl<'a> Walk<'a> {
                 }
             }
             match si.single_value() {
-                Some(k) if single => st.write_slot(k as i32, bytes, val.clone()),
-                Some(k) => st.weak_slot(k as i32, bytes, val),
+                Some(k) if single => {
+                    st.write_slot(k as i32, bytes, val.clone());
+                    self.alias(st, k as i32, bytes);
+                }
+                Some(k) => {
+                    st.weak_slot(k as i32, bytes, val);
+                    self.alias(st, k as i32, bytes);
+                }
                 None if si.bounded() && si.count() <= 64 => {
                     let mut k = si.lo;
                     while k <= si.hi {
                         st.weak_slot(k as i32, bytes, val);
+                        self.alias(st, k as i32, bytes);
                         k += i64::from(si.stride.max(1));
                     }
                 }
@@ -827,6 +1077,7 @@ impl<'a> Walk<'a> {
             esp_exact: st.esp_offset().is_some(),
             targets: None,
             kernel: None,
+            value: None,
         });
     }
 
@@ -885,6 +1136,13 @@ impl<'a> Walk<'a> {
                 }
                 Stmt::WriteReg { reg, slice, value } => {
                     let v = self.value(value);
+                    if *slice == Slice::Full && *reg != Gpr::Esp {
+                        self.escape(&v);
+                    }
+                    if *reg == Gpr::Esp && st.esp_offset().is_some() && (*slice != Slice::Full || v.frame_offset().is_none()) {
+                        let aligned = *slice == Slice::Full && matches!(v.set(), Some([(Base::Frame, si)]) if si.bounded());
+                        self.esp_lost.entry(pc).or_insert(if aligned { EspLoss::Aligned } else { EspLoss::Arithmetic });
+                    }
                     let i = reg.index();
                     st.regs[i] = match slice {
                         Slice::Full => v,
@@ -986,7 +1244,11 @@ impl<'a> Walk<'a> {
                     self.acc.uses |= a.deps;
                     self.pointer_use(&addr.offset, pc);
                     self.store_effect(st, &a, addr.seg, &v, bytes);
+                    self.escape(&v);
                     self.record(st, pc, Op::Store, a, bytes, addr.seg == Segment::Fs);
+                    if let Some(s) = self.sites.last_mut() {
+                        s.value = Some(v);
+                    }
                 }
                 Stmt::FaultIf { cond, .. } | Stmt::StopIf { cond, .. } => {
                     self.acc.uses |= self.value(cond).deps;
@@ -1137,6 +1399,7 @@ impl<'a> Walk<'a> {
                     esp_exact: st.esp_offset().is_some(),
                     targets: resolved.then_some(targets),
                     kernel: None,
+                    value: None,
                 });
                 let mut out = Vec::new();
                 for d in cases {
@@ -1224,6 +1487,7 @@ impl<'a> Walk<'a> {
             esp_exact: st.esp_offset().is_some(),
             targets: targets.clone(),
             kernel: ordinal,
+            value: None,
         });
         let callees = match (ordinal, targets) {
             (Some(o), _) => vec![Callee::Kernel(o)],
@@ -1237,7 +1501,7 @@ impl<'a> Walk<'a> {
         let cx: &'a Cx<'a> = self.cx;
         match cx.summaries.get(&t) {
             Some(s) => Callee::Known(t, s),
-            None if cx.bottom.contains(&t) => Callee::Bottom,
+            None if cx.bottom.contains(&t) => Callee::Bottom(t),
             None => Callee::Unknown(Reason::CalleeClobbered, Some(t)),
         }
     }
@@ -1316,12 +1580,12 @@ impl<'a> Walk<'a> {
     }
 
     /// A callee's exit value of `reg`, in the caller's terms.
-    fn translate(&self, pre: &State, s: &Summary, site: u32, reg: Gpr, esp_off: Option<i32>) -> Val {
+    fn translate(&mut self, pre: &State, s: &Summary, site: u32, reg: Gpr, esp_off: Option<i32>) -> Val {
         let ev = &s.exits[reg.index()];
         if tainted(ev) {
             return ev.clone();
         }
-        let deps = Self::caller_deps(pre, ev.deps, esp_off, s.arg_reads);
+        let deps = Self::caller_deps(pre, ev.deps & DEP_RESOURCES, esp_off, s.arg_reads) | (ev.deps & DEP_ASSUMED);
         let ret = Val::of(Base::Root(Root::Ret { site, reg }), Si::single(0));
         let V::Set(pairs) = &ev.v else {
             return ret.with_deps(deps);
@@ -1334,7 +1598,17 @@ impl<'a> Walk<'a> {
                 Base::Root(r) | Base::Field(r, _) | Base::Deep(r) if free(r) => Some(Val::of(b, si)),
                 Base::Root(Root::Entry(q)) if q != Gpr::Esp => Some(pre.regs[q.index()].add(&Val::ints(si))),
                 Base::Root(Root::Arg(k)) if k >= 4 => esp_off.map(|o| pre.read_slot(o + k, 4).add(&Val::ints(si))),
-                Base::Frame => esp_off.map(|o| Val::of(Base::Frame, Si::single(i64::from(o))).add(&Val::ints(si))),
+                // A pointer into the caller's part of the stack; one into
+                // the callee's aligned frame is no fixed distance away.
+                Base::Frame if si.lo > i64::from(ALIGNED / 2) => esp_off.map(|o| Val::of(Base::Frame, Si::single(i64::from(o))).add(&Val::ints(si))),
+                // A word the callee loaded through what it was handed: the
+                // same load through the caller's value (not through the
+                // caller's frame, which the callee may have changed first).
+                Base::Field(r, k) => self.entry_value(pre, r, esp_off).filter(|p| !p.has_frame()).map(|p| {
+                    let w = self.load_value(pre, &p.add(&Val::konst(k as u32)), Segment::Flat, 4);
+                    w.add(&Val::ints(si))
+                }),
+                Base::Deep(r) => self.entry_value(pre, r, esp_off).and_then(|p| deep(&p)).map(|d| d.add(&Val::ints(si))),
                 _ => None,
             };
             let part = part.unwrap_or_else(|| ret.clone());
@@ -1344,6 +1618,53 @@ impl<'a> Walk<'a> {
             });
         }
         acc.unwrap_or(ret).with_deps(deps)
+    }
+
+    /// What this transfer hands callee `t`, in `t`'s terms, joined into
+    /// the function's captures: each register, and the stack words up to
+    /// `arg_reads` (or [`ARG_WORDS`] words when `t` has no summary). A value
+    /// that names something of this function's own (an argument, an entry
+    /// register, a callee's return) is not bound.
+    fn capture(&mut self, pre: &State, esp_off: Option<i32>, t: u32, arg_reads: Option<i32>) {
+        let shift = |v: &Val| -> Option<Val> {
+            if !v.context_free(esp_off.is_some()) {
+                return None;
+            }
+            let e = i64::from(esp_off.unwrap_or(0));
+            // A pointer into the other frame (plain or aligned) than ESP's
+            // is no fixed distance from the callee's entry.
+            let aligned = |o: i64| o < i64::from(ALIGNED / 2);
+            if v.set().is_some_and(|s| s.iter().any(|(b, si)| *b == Base::Frame && (aligned(si.lo) != aligned(e) || aligned(si.hi) != aligned(e)))) {
+                return None;
+            }
+            let v = v.map(|b, si| Some(if b == Base::Frame { (b, si.add(&Si::single(-e))) } else { (b, si) }), Reason::Arithmetic);
+            // Only the assumptions travel; the resources are the callee's.
+            Some(Val { v: v.v, deps: v.deps & DEP_ASSUMED })
+        };
+        let regs = std::array::from_fn(|i| if i == esp() { None } else { shift(&pre.regs[i]) });
+        let words = match arg_reads {
+            Some(r) => ((r - 4).max(0) as usize).div_ceil(4).min(MAX_ARG_WORDS),
+            None => ARG_WORDS,
+        };
+        let args = match esp_off {
+            Some(e) => (0..words).map(|i| shift(&pre.read_slot(e + 4 + 4 * i as i32, 4))).collect(),
+            None => Vec::new(),
+        };
+        let cap = Entry { regs, args };
+        let joined = match self.captures.remove(&t) {
+            None => cap,
+            Some(old) => old.join(&cap),
+        };
+        self.captures.insert(t, joined);
+    }
+
+    /// The caller's value of a callee's entry root.
+    fn entry_value(&self, pre: &State, r: Root, esp_off: Option<i32>) -> Option<Val> {
+        match r {
+            Root::Entry(q) if q != Gpr::Esp => Some(pre.regs[q.index()].clone()),
+            Root::Arg(k) if k >= 4 => esp_off.map(|o| pre.read_slot(o + k, 4)),
+            _ => None,
+        }
     }
 
     /// Apply a call's effect to `st` (ESP is the callee's entry ESP).
@@ -1356,11 +1677,21 @@ impl<'a> Walk<'a> {
             match esp_off {
                 Some(e) if span > 4 => pre.slots.range(e + 4..e + span).map(|(o, _)| *o).collect(),
                 Some(_) => Vec::new(),
-                None => Vec::new(),
+                // ESP is one of a range (or unknown): the callee's
+                // arguments may be any slot from the lowest it can be.
+                None => match pre.regs[esp()].set() {
+                    Some([(Base::Frame, si)]) if si.lo > -INF => pre.slots.range(si.lo as i32 + 4..).map(|(o, _)| *o).collect(),
+                    _ => pre.slots.keys().copied().collect(),
+                },
             }
         };
         match c {
-            Callee::Bottom => return false,
+            Callee::Known(t, s) => self.capture(&pre, esp_off, *t, Some(s.arg_reads)),
+            Callee::Bottom(t) | Callee::Unknown(_, Some(t)) => self.capture(&pre, esp_off, *t, None),
+            _ => {}
+        }
+        match c {
+            Callee::Bottom(_) => return false,
             Callee::Known(t, s) => {
                 if !s.returns {
                     return false;
@@ -1421,9 +1752,9 @@ impl<'a> Walk<'a> {
                         st.flags[i] = Flg { deps: 0, cmp: None, known: None };
                     }
                 }
-                st.regs[esp()] = match (esp_off, s.esp_delta) {
-                    (Some(o), Some(d)) => Val::of(Base::Frame, Si::single(i64::from(o + d))),
-                    _ => Val::of(Base::Frame, Si::FULL),
+                st.regs[esp()] = match s.esp_delta {
+                    Some(d) => moved(&pre.regs[esp()], i64::from(d)),
+                    None => Val::of(Base::Frame, Si::FULL),
                 };
             }
             Callee::Kernel(ordinal) => {
@@ -1444,9 +1775,9 @@ impl<'a> Walk<'a> {
                 for f in &mut st.flags {
                     *f = Flg { deps: 0, cmp: None, known: None };
                 }
-                st.regs[esp()] = match (esp_off, self.cx.kernel.get(ordinal)) {
-                    (Some(o), Some(&n)) => Val::of(Base::Frame, Si::single(i64::from(o) + 4 + i64::from(n))),
-                    _ => Val::of(Base::Frame, Si::FULL),
+                st.regs[esp()] = match self.cx.kernel.get(ordinal) {
+                    Some(&n) => moved(&pre.regs[esp()], 4 + i64::from(n)),
+                    None => Val::of(Base::Frame, Si::FULL),
                 };
             }
             Callee::Unknown(why, t) => {
@@ -1487,6 +1818,15 @@ impl<'a> Walk<'a> {
                 st.regs[esp()] = Val::of(Base::Frame, Si::FULL);
             }
         }
+        if esp_off.is_some() && st.esp_offset().is_none() {
+            let why = match c {
+                Callee::Known(t, _) => EspLoss::Callee(*t),
+                Callee::Kernel(_) => EspLoss::Kernel,
+                Callee::Unknown(Reason::IndirectCallee, _) => EspLoss::Indirect,
+                _ => EspLoss::NoSummary,
+            };
+            self.esp_lost.entry(site).or_insert(why);
+        }
         // DF is clear again after any call (the convention).
         st.flags[flag_index(Flag::Df)].known = Some(false);
         // The callee's frame is gone.
@@ -1499,6 +1839,26 @@ impl<'a> Walk<'a> {
         st.pushed.clear();
         true
     }
+}
+
+/// ESP `esp` moved by a callee's stack change `d`: exact stays exact, and a
+/// bounded range (an aligned frame) stays that range.
+fn moved(esp: &Val, d: i64) -> Val {
+    match esp.set() {
+        Some([(Base::Frame, si)]) if si.bounded() => Val::of(Base::Frame, si.add(&Si::single(d))),
+        _ => Val::of(Base::Frame, Si::FULL),
+    }
+}
+
+/// A word loaded through two or more pointers from what `p` names.
+fn deep(p: &Val) -> Option<Val> {
+    let pairs = p.set()?;
+    let root = match pairs {
+        [(Base::Root(r) | Base::Field(r, _) | Base::Deep(r), _)] => *r,
+        [(Base::Abs | Base::Near(_), si)] if si.lo > -INF => Root::Global(si.lo.clamp(0, i64::from(u32::MAX)) as u32),
+        _ => return None,
+    };
+    Some(Val::of(Base::Deep(root), Si::single(0)))
 }
 
 /// An unresolved callee's result: its reason is the callee, not this code.

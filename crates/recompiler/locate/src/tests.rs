@@ -107,9 +107,10 @@ fn a_callee_set_ecx_is_a_register_return_the_caller_uses() {
     assert_eq!(pairs(ecx_load), vec![(Base::Root(Root::Global(0x0050_0000)), Si::single(0x10))]);
     assert_eq!(verdict(ecx_load), Verdict::Residue(Reason::PointerInGlobal));
     let stores = sites(&a, 0x1000, Op::Store);
-    // [edx]: what the callee left in EDX is its own register return.
-    let edx_store = stores.iter().find(|s| matches!(pairs(s).first(), Some((Base::Root(Root::Ret { reg: Gpr::Edx, .. }), _)))).unwrap();
-    assert_eq!(verdict(edx_store), Verdict::Residue(Reason::RegisterReturn));
+    // [edx]: the callee loaded EDX through the EAX it was handed, which is
+    // the caller's own entry EAX: a field of that, not a register return.
+    let edx_store = stores.iter().find(|s| matches!(pairs(s).first(), Some((Base::Field(Root::Entry(Gpr::Eax), 8), _)))).unwrap();
+    assert_eq!(verdict(edx_store), Verdict::Residue(Reason::PointerInMemory));
     // [ebx]: kept across the call.
     assert!(stores.iter().any(|s| verdict(s) == Verdict::Resolved(Class::Absolute) && s.addr.as_const() == Some(0x0070_0000)));
     // The relations: ECX and EDX read after the call, both as pointers.
@@ -293,4 +294,196 @@ fn live_in_counts_uses_not_saves() {
     }));
     let a = run(list, &crate::NoImage);
     assert!(live_in(&a, 0x2000).unwrap().regs.contains(&Gpr::Ebx));
+}
+
+/// Writable words as the loader leaves them; no word held anywhere.
+struct Loaded(BTreeMap<u32, u32>);
+
+impl Image for Loaded {
+    fn read_only(&self, _: u32, _: u32) -> Option<u32> {
+        None
+    }
+
+    fn initial(&self, addr: u32) -> Option<u32> {
+        self.0.get(&addr).copied()
+    }
+
+    fn holds(&self, _: &BTreeSet<u32>) -> BTreeSet<u32> {
+        BTreeSet::new()
+    }
+}
+
+/// The callee of the binding tests: stores through its first stack
+/// argument and through ESI.
+fn stores_through_arg_and_esi() -> IrFunction {
+    func(0x2000, |a| {
+        a.mov(eax, dword_ptr(esp + 4))?;
+        a.mov(dword_ptr(eax + 8), 1)?;
+        a.mov(dword_ptr(esi), 2)?;
+        a.ret()
+    })
+}
+
+fn passes(entry: u32, arg: u32, esi_value: u32) -> IrFunction {
+    func(entry, |a| {
+        a.mov(esi, esi_value)?;
+        a.push(arg)?;
+        a.call(0x2000u64)?;
+        a.add(esp, 4)?;
+        a.ret()
+    })
+}
+
+fn non_frame(a: &Analysis, f: u32, op: Op) -> Vec<&Site> {
+    sites(a, f, op).into_iter().filter(|s| !matches!(pairs(s).first(), Some((Base::Frame, _)))).collect()
+}
+
+#[test]
+fn arguments_and_registers_bind_from_every_direct_caller() {
+    let a = run(vec![stores_through_arg_and_esi(), passes(0x1000, 0x0050_0000, 0x0060_0000), passes(0x1100, 0x0050_0100, 0x0060_0010)], &crate::NoImage);
+    let st = non_frame(&a, 0x2000, Op::Store);
+    assert_eq!(pairs(st[0]), vec![(Base::Abs, Si::range(0x0050_0008, 0x0050_0108, 0x100))]);
+    assert_eq!(pairs(st[1]), vec![(Base::Abs, Si::range(0x0060_0000, 0x0060_0010, 0x10))]);
+    // Both rest on A4: the two calls are the callee's only callers.
+    assert!(st.iter().all(|s| s.addr.deps & crate::domain::DEP_A4 != 0 && matches!(verdict(s), Verdict::Resolved(_))));
+    let b = &a.binding;
+    assert!(b.settled && b.bound_functions == 1 && b.bound_regs == 1 && b.bound_args == 1, "{b:?}");
+    // The callee's own walk, for its summary and live in, is unbound.
+    assert_eq!(live_in(&a, 0x2000).unwrap().regs, vec![Gpr::Esi]);
+}
+
+#[test]
+fn a_function_whose_address_is_taken_stays_unbound() {
+    // 0x1200 stores the callee's address: a pointer call may reach it with
+    // any argument.
+    let taker = func(0x1200, |a| {
+        a.mov(dword_ptr(0x0070_0000), 0x2000)?;
+        a.ret()
+    });
+    let a = run(vec![stores_through_arg_and_esi(), passes(0x1000, 0x0050_0000, 0x0060_0000), taker], &crate::NoImage);
+    let st = non_frame(&a, 0x2000, Op::Store);
+    assert_eq!(verdict(st[0]), Verdict::Residue(Reason::SymbolicArgument));
+    assert_eq!(pairs(st[1]), vec![(Base::Root(Root::Entry(Gpr::Esi)), Si::single(0))]);
+    assert_eq!(a.binding.address_taken, 1);
+}
+
+#[test]
+fn a_frame_pointer_passed_down_lands_in_the_callers_frame() {
+    let callee = func(0x2000, |a| {
+        a.mov(eax, dword_ptr(esp + 4))?;
+        a.mov(dword_ptr(eax), 1)?;
+        a.ret()
+    });
+    // ESP at the call is the caller's entry ESP - 12; the callee enters
+    // at - 16, so the caller's [entry - 8] is the callee's frame + 8.
+    let caller = func(0x1000, |a| {
+        a.sub(esp, 8)?;
+        a.lea(eax, dword_ptr(esp))?;
+        a.push(eax)?;
+        a.call(0x2000u64)?;
+        a.add(esp, 12)?;
+        a.ret()
+    });
+    let a = run(vec![callee, caller], &crate::NoImage);
+    let st = sites(&a, 0x2000, Op::Store);
+    assert_eq!(st.len(), 1);
+    assert_eq!(pairs(st[0]), vec![(Base::Frame, Si::single(8))]);
+    assert_eq!(verdict(st[0]), Verdict::Resolved(Class::Frame));
+}
+
+#[test]
+fn a_global_word_has_the_value_set_of_its_stores_and_its_loaded_value() {
+    let image = Loaded(BTreeMap::from([(0x0050_0000, 0x0060_0000)]));
+    let reader = || {
+        func(0x1000, |a| {
+            a.mov(eax, dword_ptr(0x0050_0000))?;
+            a.mov(dword_ptr(eax + 4), 1)?;
+            a.ret()
+        })
+    };
+    let writer = func(0x1100, |a| {
+        a.mov(dword_ptr(0x0050_0000), 0x0060_0100)?;
+        a.ret()
+    });
+    let a = run(vec![reader(), writer], &image);
+    let st = non_frame(&a, 0x1000, Op::Store);
+    assert_eq!(pairs(st[0]), vec![(Base::Abs, Si::range(0x0060_0004, 0x0060_0104, 0x100))]);
+    assert!(st[0].addr.deps & crate::domain::DEP_A5 != 0);
+    assert_eq!(a.binding.global_words, 1);
+    // A store of a value the analysis does not know takes the word's set
+    // away: it is a pointer in a global again.
+    let unknown = func(0x1100, |a| {
+        a.mov(dword_ptr(0x0050_0000), ecx)?;
+        a.ret()
+    });
+    let a = run(vec![reader(), unknown], &image);
+    let st = non_frame(&a, 0x1000, Op::Store);
+    assert_eq!(verdict(st[0]), Verdict::Residue(Reason::PointerInGlobal));
+    assert_eq!(a.binding.global_words, 0);
+}
+
+#[test]
+fn an_aligned_frame_keeps_its_slots_and_the_saved_registers() {
+    let f = func(0x1000, |a| {
+        a.push(ebp)?;
+        a.mov(ebp, esp)?;
+        a.and(esp, -16)?;
+        a.sub(esp, 16)?;
+        a.push(esi)?;
+        a.mov(esi, 0x0050_0000)?;
+        a.mov(dword_ptr(esp + 4), esi)?;
+        a.mov(eax, dword_ptr(esp + 4))?;
+        a.mov(dword_ptr(eax), 1)?;
+        a.pop(esi)?;
+        a.mov(esp, ebp)?;
+        a.pop(ebp)?;
+        a.ret()
+    });
+    let a = run(vec![f], &crate::NoImage);
+    let s = &a.results[&0x1000].summary;
+    assert!(s.preserves(Gpr::Esi) && s.preserves(Gpr::Ebp), "{s:?}");
+    assert_eq!(s.esp_delta, Some(4));
+    // The spill round-trips through the aligned frame.
+    let st = non_frame(&a, 0x1000, Op::Store);
+    assert_eq!(st.last().unwrap().addr.as_const(), Some(0x0050_0000));
+}
+
+#[test]
+fn a_recursive_callee_binds_only_what_its_own_calls_pass() {
+    let recursive = |pass: Option<u32>| {
+        func(0x2000, move |a| {
+            let mut out = a.create_label();
+            a.mov(eax, dword_ptr(esp + 4))?;
+            a.mov(dword_ptr(eax), 1)?;
+            a.test(ecx, ecx)?;
+            a.je(out)?;
+            a.dec(ecx)?;
+            match pass {
+                Some(c) => a.push(c)?,
+                None => a.push(eax)?,
+            }
+            a.call(0x2000u64)?;
+            a.add(esp, 4)?;
+            a.set_label(&mut out)?;
+            a.ret()
+        })
+    };
+    let caller = || {
+        func(0x1000, |a| {
+            a.push(0x0050_0000)?;
+            a.call(0x2000u64)?;
+            a.add(esp, 4)?;
+            a.ret()
+        })
+    };
+    // The recursive call hands the callee's own symbolic argument, which
+    // is not context free: the argument stays unbound, its store residue.
+    let a = run(vec![recursive(None), caller()], &crate::NoImage);
+    let st = non_frame(&a, 0x2000, Op::Store);
+    assert_eq!(verdict(st[0]), Verdict::Residue(Reason::SymbolicArgument));
+    // A recursive call that passes a constant binds the join of both.
+    let a = run(vec![recursive(Some(0x0050_0010)), caller()], &crate::NoImage);
+    let st = non_frame(&a, 0x2000, Op::Store);
+    assert_eq!(pairs(st[0]), vec![(Base::Abs, Si::range(0x0050_0000, 0x0050_0010, 0x10))]);
+    assert!(a.binding.settled);
 }

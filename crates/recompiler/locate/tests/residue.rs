@@ -40,9 +40,9 @@ fn xbe_path() -> Option<PathBuf> {
 
 #[test]
 #[ignore = "needs the XBE; prints the residue report"]
-fn residue_report() {
+fn residue_report_disc() {
     let Some(path) = xbe_path() else {
-        eprintln!("SKIPPED residue_report: needs the XBE (H2_XBE)");
+        eprintln!("SKIPPED residue_report_disc: needs the XBE (H2_XBE)");
         return;
     };
     let data = std::fs::read(path).unwrap();
@@ -68,6 +68,8 @@ fn residue_report() {
         took.as_secs_f64(),
         a.unsettled.len()
     );
+    out.push_str(&report::binding_markdown(&a));
+    out.push('\n');
     out.push_str(&report::markdown("Whole image", &whole));
     out.push('\n');
     out.push_str(&report::markdown("Game tick closure", &in_tick));
@@ -89,10 +91,133 @@ fn residue_report() {
         std::fs::write(&file, dump(&x, &image.functions[&f], &a.results[&f])).unwrap();
     }
 
+    // Every resolved site, one line each, as `locate-resolved.tsv`; with
+    // `LOCATE_BASELINE=<an earlier run's file>`, no site resolved there may
+    // now resolve to a different set (wrong); one that falls back to residue
+    // (lost) is listed in `locate-baseline.txt`, not failed: residue is never
+    // wrong, only unproven.
+    let (resolved, all) = resolved_sites(&a);
+    let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join("locate-resolved.tsv");
+    let text: String = resolved.iter().map(|(k, v)| format!("{k}\t{v}\n")).collect();
+    std::fs::write(&file, text).unwrap();
+    if let Some(base) = std::env::var_os("LOCATE_BASELINE") {
+        let old = std::fs::read_to_string(base).unwrap();
+        let mut lost = Vec::new();
+        let mut wrong = Vec::new();
+        let mut checked = 0usize;
+        // A site a binding proves unreachable (a branch its callers'
+        // values never take, a callee that never returns) is gone, not lost.
+        let mut gone = Vec::new();
+        for line in old.lines() {
+            let Some((k, v)) = line.split_once('\t') else { continue };
+            checked += 1;
+            match (resolved.get(k), all.get(k)) {
+                (Some(now), _) if narrower(now, v) => {}
+                (None, None) => gone.push(k.to_string()),
+                (Some(now), _) => wrong.push(format!("{k}: was {v}, now {now}")),
+                (now, why) => lost.push(format!("{k}: was {v}, now {}", now.map_or_else(|| why.cloned().unwrap_or_default(), String::clone))),
+            }
+        }
+        let mut note = format!("{checked} resolved sites checked, {} unreachable now, {} residue now, {} wrong\n", gone.len(), lost.len(), wrong.len());
+        for l in wrong.iter().take(40) {
+            note.push_str(&format!("wrong {l}\n"));
+        }
+        for l in lost.iter().take(40) {
+            note.push_str(&format!("lost {l}\n"));
+        }
+        let mut by_fn: BTreeMap<&str, usize> = BTreeMap::new();
+        for g in &gone {
+            *by_fn.entry(&g[..8]).or_default() += 1;
+        }
+        for (f, n) in by_fn {
+            note.push_str(&format!("unreachable {f} {n}\n"));
+        }
+        eprint!("{note}");
+        std::fs::write(Path::new(env!("CARGO_TARGET_TMPDIR")).join("locate-baseline.txt"), note).unwrap();
+        assert!(wrong.is_empty(), "{} sites resolved in the baseline resolve to a set that is not the same or narrower", wrong.len());
+    }
+
     for (f, what, reg) in FIXTURES {
         let l = live_in(&a, f).unwrap_or_else(|| panic!("{f:#x} ({what}) is not lifted"));
         assert!(l.regs.contains(&reg), "{f:#x} ({what}) must read {reg:?} at entry: {l:?}");
     }
+}
+
+/// Resolved sites keyed by `function pc op bytes occurrence`, each with its
+/// locations: `base lo hi stride` pairs, or the targets of a transfer.
+fn resolved_sites(a: &locate::Analysis) -> (BTreeMap<String, String>, BTreeMap<String, String>) {
+    use locate::report::{Verdict, verdict};
+    let mut out = BTreeMap::new();
+    let mut all = BTreeMap::new();
+    for (f, r) in &a.results {
+        let mut occ: BTreeMap<(u32, &str, u32), usize> = BTreeMap::new();
+        for s in &r.sites {
+            let n = occ.entry((s.pc, s.op.name(), s.bytes)).or_default();
+            let key = format!("{f:08x} {:08x} {} {} {}", s.pc, s.op.name(), s.bytes, *n);
+            *n += 1;
+            let Verdict::Resolved(_) = verdict(s) else {
+                all.insert(key, format!("{:?} {}", verdict(s), s.addr));
+                continue;
+            };
+            all.insert(key.clone(), String::new());
+            let v = match (&s.targets, s.kernel) {
+                (_, Some(o)) => format!("kernel {o}"),
+                (Some(t), _) => format!("code {}", t.iter().map(|t| format!("{t:x}")).collect::<Vec<_>>().join(",")),
+                _ => s
+                    .addr
+                    .set()
+                    .unwrap_or(&[])
+                    .iter()
+                    .map(|(b, si)| {
+                        // An aligned-frame offset as the plain frame range
+                        // it lies in.
+                        // A frame offset computed modulo 2^32 is negative.
+                        let w = if *b == locate::Base::Frame && si.lo >= 1 << 31 && si.lo < 1 << 32 { 1 << 32 } else { 0 };
+                        let si = &locate::Si { lo: si.lo - w, hi: si.hi - w, stride: si.stride };
+                        let (lo, hi, stride) = match r.align {
+                            Some((k0, n)) if *b == locate::Base::Frame && si.hi < i64::from(locate::domain::ALIGNED / 2) => {
+                                let j = |v: i64| v - i64::from(locate::domain::ALIGNED) + i64::from(k0);
+                                (j(si.lo) - i64::from(n - 1), j(si.hi), 1)
+                            }
+                            _ => (si.lo, si.hi, si.stride),
+                        };
+                        format!("{}{} {} {} {}", b, if s.fs { "@fs" } else { "" }, lo, hi, stride)
+                    })
+                    .collect::<Vec<_>>()
+                    .join(";"),
+            };
+            out.insert(key, v);
+        }
+    }
+    (out, all)
+}
+
+/// `now` names no location outside `was`.
+fn narrower(now: &str, was: &str) -> bool {
+    if now == was {
+        return true;
+    }
+    if let (Some(n), Some(w)) = (now.strip_prefix("code "), was.strip_prefix("code ")) {
+        let w: Vec<&str> = w.split(',').collect();
+        return n.split(',').all(|t| w.contains(&t));
+    }
+    let parse = |s: &str| -> Vec<(String, i64, i64, i64)> {
+        s.split(';')
+            .filter_map(|p| {
+                let v: Vec<&str> = p.split(' ').collect();
+                let (lo, hi): (i64, i64) = (v[1].parse().ok()?, v[2].parse().ok()?);
+                // A frame offset computed modulo 2^32 is negative.
+                let w = if v[0] == "frame" && (1i64 << 31..1i64 << 32).contains(&lo) { 1i64 << 32 } else { 0 };
+                Some((v[0].to_string(), lo - w, hi - w, v[3].parse().ok()?))
+            })
+            .collect()
+    };
+    let w = parse(was);
+    parse(now).iter().all(|(b, lo, hi, st)| {
+        w.iter().any(|(wb, wlo, whi, wst)| {
+            wb == b && lo >= wlo && hi <= whi && (*wst == 0 && lo == hi || *wst != 0 && (lo - wlo) % wst == 0 && (*st == 0 || st % wst == 0))
+        })
+    })
 }
 
 fn dump(x: &xbe::Xbe, f: &ir::IrFunction, r: &locate::FnResult) -> String {
@@ -108,6 +233,18 @@ fn dump(x: &xbe::Xbe, f: &ir::IrFunction, r: &locate::FnResult) -> String {
         let _ = writeln!(out, "{:#010x}  {text}", i.pc);
         for s in r.sites.iter().filter(|s| s.pc == i.pc) {
             let _ = writeln!(out, "            {} {} deps={:#x} {:?}", s.op.name(), s.addr, s.addr.deps, report::verdict(s));
+        }
+    }
+    if let Some(e) = &r.entry {
+        for (i, v) in e.regs.iter().enumerate() {
+            if let Some(v) = v {
+                let _ = writeln!(out, "bound {} = {v}", locate::domain::REG_NAMES[i]);
+            }
+        }
+        for (i, v) in e.args.iter().enumerate() {
+            if let Some(v) = v {
+                let _ = writeln!(out, "bound [esp+{:#x}] = {v}", 4 + 4 * i);
+            }
         }
     }
     let _ = writeln!(out, "\n{:#?}", r.summary);
