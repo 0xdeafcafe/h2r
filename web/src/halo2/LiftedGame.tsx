@@ -74,7 +74,12 @@ export function LiftedGame(props: {
   let worker: Worker | null = null;
   let resize: ResizeObserver | null = null;
   let gone = false;
-  const add = (line: string) => setLines((l) => [...l.slice(-199), line]);
+  // Each line also goes to the console, where it can be read when the log
+  // panel is out of view (the room's TV).
+  const add = (line: string) => {
+    console.info(`[halo2] ${line}`);
+    setLines((l) => [...l.slice(-199), line]);
+  };
   const fail = (message: string) => { setErr(message); props.onError?.(message); };
 
   // What the page has passed to the game and not let go (./pageInput.ts).
