@@ -8,7 +8,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use guest_layout::memory::GuestMemory;
-use engine::particle_emission::constant::{ANGLE, SPIN};
+use engine::function_eval::constant::BYTE;
+use engine::particle_emission::constant::{ANGLE, SPIN, TINT};
 use native_render::particle_definition::{self as pd, Image, Sheet};
 use native_render::particle_mirror::Key;
 use native_render::particle_system::{Definition, Sprite};
@@ -116,6 +117,7 @@ pub(crate) fn build(m: &dyn GuestMemory, key: &Key) -> Result<Built, &'static st
     let image = Image {
         angle_scale: m.f32(ANGLE).map_err(|_| "unreadable")?,
         spin: m.f32(SPIN).map_err(|_| "unreadable")?,
+        tint_scale: m.f32(BYTE).map_err(|_| "unreadable")? * 255.0 * m.f32(TINT).map_err(|_| "unreadable")?,
         tables: Tables::engine(),
     };
     let definition = pd::definition(&tag, sheet.as_ref(), &image).map_err(|r| r.name())?;
@@ -162,6 +164,8 @@ mod tests {
         let mut m = FlatMemory::new(0, 0x0050_0000);
         m.set_u32(ANGLE, 1f32.to_bits()).unwrap();
         m.set_u32(SPIN, 0).unwrap();
+        m.set_u32(BYTE, (1.0f32 / 255.0).to_bits()).unwrap();
+        m.set_u32(TINT, 2f32.to_bits()).unwrap();
         assert_eq!(build(&m, &key(TAG, 0)).err(), Some("no_function"));
         // Type 0: not a sprites bitmap.
         assert_eq!(sheet(&m, BITMAP), Ok(None));

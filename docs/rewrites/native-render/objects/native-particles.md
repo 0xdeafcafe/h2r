@@ -317,7 +317,7 @@ negative) or one it computes that the mask leaves uncomputed, more held
 inputs than four lanes (`held_lanes`), a function of the age that does
 not hold its value past 1 (only identity and transition do), a wave or
 shape not in the tables, a missing or unparsable function the callback
-reads, and sequences of different sprite counts. An input the GPU lacks is
+reads. Flag `0x180` scales the colour by `BYTE * 255 * TINT` (`0x0045dbb4`, `0x0045dc0c`: the callback's `(c * BYTE) * TINT`, 2.0 on the disc), carried in the definition's tint rgb and folded into the callback's by `particle_mirror::owned`. Sequences of different sprite counts share a stride of the longest (`Definition::frames`), each sprite holding its sequence's own count in `_pad.x` for the callback's `k % count`; an empty sequence has count 0 and keeps the default window. An input the GPU lacks is
 counted as `input_the_gpu_lacks_16`, else `input_the_gpu_lacks_other`. Two bakes are approximate: a ranged function whose sets leave
 0..1 is clamped after the blend, not per curve, and three or four colour
 stops fall between gradient stops.
@@ -486,7 +486,7 @@ image).
 | Outcome | Counts |
 |---|---|
 | `taken`, `particles` | walks answered, and their births |
-| `refused` (a gap, `particle walk 0x00175610 refused: <name> (prt3 <path>)`; `fault` panics) | the walk's, the mirror's or the host's refusal, named in the log: `held_beyond_the_curve` (this frame's only, [Held guest inputs](#held-guest-inputs)), the mirror's `orientation_<class>` (the `prt3`'s `+4`, `0x0023ea80`'s program class, 3 or 4, else `orientation_other`: classes 0 to 2 have a draw, [Orientations](#orientations)) and `tint_scale`, `fault`, `no_host`, `no_bitmap`, `tag_unread`, `bitmap_unread`, `sprite_pages`, `map_name`, `map_unopened`, `template_<part>` (a template not drawn, by its path's last part), `template_unnamed`, the template constants' (`native_particle_systems::look`: `no_postprocess`, `animated_constants`, `uv_transform`, `vector_missing`, `colour_missing`, `edge_fade_unbound`), `bitmap_tag`, `bitmap_decode`, or `particle_definition`'s |
+| `refused` (a gap, `particle walk 0x00175610 refused: <name> (prt3 <path>)`; `fault` panics) | the walk's, the mirror's or the host's refusal, named in the log: `held_beyond_the_curve` (this frame's only, [Held guest inputs](#held-guest-inputs)), the mirror's `orientation_<class>` (the `prt3`'s `+4`, `0x0023ea80`'s program class, 3 or 4, else `orientation_other`: classes 0 to 2 have a draw, [Orientations](#orientations)), `fault`, `no_host`, `no_bitmap`, `tag_unread`, `bitmap_unread`, `sprite_pages`, `map_name`, `map_unopened`, `template_<part>` (a template not drawn, by its path's last part), `template_unnamed`, the template constants' (`native_particle_systems::look`: `no_postprocess`, `animated_constants`, `uv_transform`, `vector_missing`, `colour_missing`, `edge_fade_unbound`), `bitmap_tag`, `bitmap_decode`, or `particle_definition`'s |
 | `other_callback` | walks with a callback other than `0x00224550` (`0x00224fd0` draws a particle as a model part): a gap, `particle walk 0x00175610 refused: callback_<address>`, the walk answered with no particles; also counted `refused` |
 | `write_fault` | a block write that faulted after the host took the batches |
 | `unpublished`, `unbuilt` | batches dropped unsealed, and batches whose system a map change let go |

@@ -8,9 +8,7 @@
 
 use std::collections::BTreeMap;
 
-use engine::function_eval::constant::BYTE;
 use guest_layout::memory::GuestMemory;
-use engine::particle_emission::constant::TINT;
 use engine::particle_walk::{self as pw, Call, Emitted};
 use native_render::particle_mirror::{self as nm, Key};
 use native_render::particle_system::Spawn;
@@ -47,8 +45,8 @@ pub fn batches(m: &dyn GuestMemory, draw: u32, emitted: &[Emitted]) -> Result<Ve
     }
     let r = |at: u32| m.u32(at).map_err(|_| "fault");
     let (definition, bitmap) = (r(draw)?, r(draw.wrapping_add(4))?);
-    let (flags, class) = (r(definition)?, r(definition.wrapping_add(4))? as u16);
-    nm::check(flags, class, f32::from_bits(r(BYTE)?), f32::from_bits(r(TINT)?)).map_err(nm::Refused::name)?;
+    let class = r(definition.wrapping_add(4))? as u16;
+    nm::check(class).map_err(nm::Refused::name)?;
     let mut out: Vec<Batch> = Vec::new();
     for e in emitted {
         let key = Key { definition, bitmap, tint: e.tint, size: e.size };
@@ -75,8 +73,6 @@ mod tests {
         let mut m = FlatMemory::new(0x0041_0000, 0x0005_0000);
         m.set_u32(DRAW, DEF).unwrap();
         m.set_u32(DRAW + 4, 0x0042_0000).unwrap();
-        m.set_u32(BYTE, (1.0f32 / 255.0).to_bits()).unwrap();
-        m.set_u32(TINT, 1.0f32.to_bits()).unwrap();
         m
     }
 

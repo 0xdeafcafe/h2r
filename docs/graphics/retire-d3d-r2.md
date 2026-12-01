@@ -153,8 +153,7 @@ built once a map per (definition, bitmap), refusals too (`Definitions`,
 `mirror_host.rs`).
 
 A walk the mirror's check refuses (`orientation_<class>`: `0x0023ea80`'s class,
-definition `+4`, past 2; `tint_scale`: flag `0x180` with `BYTE * TINT` not
-1/255), or whose system does not build (`tag_unread`, `bitmap_unread`,
+definition `+4`, past 2), or whose system does not build (`tag_unread`, `bitmap_unread`,
 `bitmap_sequences`, `bitmap_sprites`, or the `particle_definition::Refused`
 name), or whose births hold a value past a bounded held lane's curve
 (`held_beyond_the_curve`, that frame only), is a gap logged once by that name and the `prt3`'s path, and draws

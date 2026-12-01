@@ -149,22 +149,25 @@ impl System {
                     seq += ((p.words >> 16) % d.sequence_pick.max(1)) as i32;
                 }
                 let seq = seq.clamp(0, d.sequences as i32 - 1);
-                let count = d.frames as i32;
-                let frames = if flags & flag::FRAMES_LESS_ONE != 0 { count - 1 } else { count };
-                let t = property(&d.frame, &inputs) * frames as f32;
-                let k = t.floor() as i32;
-                let fraction = t - k as f32;
-                edge |= t != 0.0 && !(1e-3..=1.0 - 1e-3).contains(&fraction);
-                let first = ((k % count) + count) % count;
-                let next = (((k + 1) % count) + count) % count;
-                if flags & flag::NO_BLEND == 0 {
-                    f = fraction;
+                let stride = d.frames as i32;
+                let count = self.sprites[(seq * stride) as usize]._pad[0] as i32;
+                if count > 0 {
+                    let frames = if flags & flag::FRAMES_LESS_ONE != 0 { count - 1 } else { count };
+                    let t = property(&d.frame, &inputs) * frames as f32;
+                    let k = t.floor() as i32;
+                    let fraction = t - k as f32;
+                    edge |= t != 0.0 && !(1e-3..=1.0 - 1e-3).contains(&fraction);
+                    let first = ((k % count) + count) % count;
+                    let next = (((k + 1) % count) + count) % count;
+                    if flags & flag::NO_BLEND == 0 {
+                        f = fraction;
+                    }
+                    let sa = self.sprites[(seq * stride + first) as usize];
+                    let sb = self.sprites[(seq * stride + next) as usize];
+                    a = sa.window;
+                    b = sb.window;
+                    reg = [lerp(sa.registration[0], sb.registration[0], f), lerp(sa.registration[1], sb.registration[1], f)];
                 }
-                let sa = self.sprites[(seq * count + first) as usize];
-                let sb = self.sprites[(seq * count + next) as usize];
-                a = sa.window;
-                b = sb.window;
-                reg = [lerp(sa.registration[0], sb.registration[0], f), lerp(sa.registration[1], sb.registration[1], f)];
             }
             let (ka, kb) = (aspect(a), aspect(b));
             let s = [lerp(ka[0], kb[0], f), lerp(ka[1], kb[1], f)];

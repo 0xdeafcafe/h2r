@@ -202,20 +202,26 @@ fn evaluate(p: ptr<function, Particle>) {
                 seq += i32(((*p).words >> 16u) % max(definition.sequence_pick, 1u));
             }
             seq = clamp(seq, 0, i32(definition.sequences) - 1);
-            let count = i32(definition.frames);
-            let frames = select(count, count - 1, (flags & FRAMES_LESS_ONE) != 0u);
-            let t = property(definition.frame, inputs) * f32(frames);
-            let k = i32(floor(t));
-            let first = ((k % count) + count) % count;
-            let next = (((k + 1) % count) + count) % count;
-            if (flags & NO_BLEND) == 0u {
-                f = t - f32(k);
+            // `definition.frames` is the table's stride: the longest sequence
+            // (0x00224550 reads each sequence's own count at `+0x34`, which
+            // the table keeps in every sprite's `_pad.x`).
+            let stride = i32(definition.frames);
+            let count = i32(sprites[u32(seq * stride)]._pad.x);
+            if count > 0 {
+                let frames = select(count, count - 1, (flags & FRAMES_LESS_ONE) != 0u);
+                let t = property(definition.frame, inputs) * f32(frames);
+                let k = i32(floor(t));
+                let first = ((k % count) + count) % count;
+                let next = (((k + 1) % count) + count) % count;
+                if (flags & NO_BLEND) == 0u {
+                    f = t - f32(k);
+                }
+                let sa = sprites[u32(seq * stride + first)];
+                let sb = sprites[u32(seq * stride + next)];
+                a = sa.window;
+                b = sb.window;
+                reg = vec2<f32>(lerp(sa.registration.x, sb.registration.x, f), lerp(sa.registration.y, sb.registration.y, f));
             }
-            let sa = sprites[u32(seq * count + first)];
-            let sb = sprites[u32(seq * count + next)];
-            a = sa.window;
-            b = sb.window;
-            reg = vec2<f32>(lerp(sa.registration.x, sb.registration.x, f), lerp(sa.registration.y, sb.registration.y, f));
         }
         let ka = aspect(a);
         let kb = aspect(b);

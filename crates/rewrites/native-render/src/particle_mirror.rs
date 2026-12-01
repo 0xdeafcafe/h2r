@@ -39,9 +39,6 @@ pub enum Refused {
     /// the draw lays out (`particle_system::orientation`: programs 7 to 9
     /// of the `particle` `vrtx`). The disc's tags use 0 to 2.
     Orientation(u16),
-    /// Flag `0x180`'s tint scale (`BYTE` times `TINT`) is not 1/255, what
-    /// `unpack4x8unorm` reads.
-    TintScale,
 }
 
 impl Refused {
@@ -53,20 +50,16 @@ impl Refused {
             Refused::Orientation(3) => "orientation_3",
             Refused::Orientation(4) => "orientation_4",
             Refused::Orientation(_) => "orientation_other",
-            Refused::TintScale => "tint_scale",
         }
     }
 }
 
-/// Whether a particle of a definition with `flags` and program class
-/// `class` has a mirror. `byte` and `tint` are the image's `0x0045dbb4`
-/// and `0x0045dc0c`.
-pub fn check(flags: u32, class: u16, byte: f32, tint: f32) -> Result<(), Refused> {
+/// Whether a particle of a definition with program class `class` has a
+/// mirror. (Flag `0x180`'s tint scale, `0x0045dbb4` times `0x0045dc0c`, is
+/// the definition's: `particle_definition::Image::tint_scale`.)
+pub fn check(class: u16) -> Result<(), Refused> {
     if u32::from(class) >= orientation::COUNT {
         return Err(Refused::Orientation(class));
-    }
-    if flags & flag::PARTICLE_TINT != 0 && byte * tint != 1.0 / 255.0 {
-        return Err(Refused::TintScale);
     }
     Ok(())
 }
@@ -109,10 +102,13 @@ pub fn beyond_the_curve(definition: &Definition, spawn: &Spawn) -> bool {
 const _: () = assert!(HELD_INPUTS.len() <= GUEST);
 
 /// `definition` as the system of `key` draws it: the callback's tint and
-/// size scale, and no movement.
+/// size scale, and no movement. The definition's own `tint` rgb is its
+/// particle-tint scale (`Image::tint_scale`, one without flag `0x180`),
+/// which multiplies the callback's.
 pub fn owned(definition: &Definition, key: &Key) -> Definition {
+    let t = key.tint.map(f32::from_bits);
     Definition {
-        tint: key.tint.map(f32::from_bits),
+        tint: [t[0], t[1] * definition.tint[1], t[2] * definition.tint[2], t[3] * definition.tint[3]],
         size_scale: f32::from_bits(key.size),
         gravity: [0.0; 3],
         drag: 0.0,
@@ -179,14 +175,11 @@ mod tests {
     }
 
     #[test]
-    fn the_three_drawn_classes_and_an_exact_tint_scale_mirror() {
-        let byte = 1.0 / 255.0;
+    fn the_three_drawn_classes_mirror() {
         for class in 0..3 {
-            assert_eq!(check(0, class, byte, 1.0), Ok(()), "programs 7 to 9");
+            assert_eq!(check(class), Ok(()), "programs 7 to 9");
         }
-        assert_eq!(check(0, 3, byte, 1.0), Err(Refused::Orientation(3)));
-        assert_eq!(check(flag::PARTICLE_TINT, 0, byte, 2.0), Err(Refused::TintScale));
-        assert_eq!(check(0, 0, byte, 2.0), Ok(()), "the scale matters only with the particle's tint");
+        assert_eq!(check(3), Err(Refused::Orientation(3)));
     }
 
     #[test]
@@ -195,14 +188,20 @@ mod tests {
         assert_eq!(Refused::Orientation(4).name(), "orientation_4");
         assert_eq!(Refused::Orientation(2).name(), "orientation_other", "a drawn class is never refused");
         assert_eq!(Refused::Orientation(9).name(), "orientation_other");
-        assert_eq!(Refused::TintScale.name(), "tint_scale");
     }
 
     #[test]
     fn the_system_takes_the_callbacks_tint_and_size_and_does_not_move() {
-        let d = Definition { gravity: [0.0, 0.0, -9.8], drag: 0.5, ..bytemuck::Zeroable::zeroed() };
+        let d = Definition { gravity: [0.0, 0.0, -9.8], drag: 0.5, tint: [1.0; 4], ..bytemuck::Zeroable::zeroed() };
         let key = Key { definition: 1, bitmap: 2, tint: [0.5f32, 1.0, 0.25, 0.75].map(f32::to_bits), size: 2.0f32.to_bits() };
         let o = owned(&d, &key);
         assert_eq!((o.tint, o.size_scale, o.gravity, o.drag), ([0.5, 1.0, 0.25, 0.75], 2.0, [0.0; 3], 0.0));
+    }
+
+    #[test]
+    fn the_definitions_particle_tint_scale_multiplies_the_callbacks_colour_not_its_alpha() {
+        let d = Definition { tint: [1.0, 2.0, 2.0, 2.0], ..bytemuck::Zeroable::zeroed() };
+        let key = Key { definition: 1, bitmap: 2, tint: [0.5f32, 1.0, 0.25, 0.75].map(f32::to_bits), size: 1f32.to_bits() };
+        assert_eq!(owned(&d, &key).tint, [0.5, 2.0, 0.5, 1.5]);
     }
 }

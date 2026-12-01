@@ -82,7 +82,7 @@ fn invented() -> (Definition, Vec<Sprite>) {
         .map(|i| {
             let (u0, v0) = ((i % 4) as f32 * 0.25, (i / 4) as f32 * 0.25);
             let (w, h) = (0.25 - 0.01 * (i % 3) as f32, 0.2 + 0.015 * (i % 5) as f32);
-            Sprite { window: [u0, u0 + w, v0, v0 + h], registration: [0.4 + 0.02 * i as f32, 0.55], _pad: [0.0; 2] }
+            Sprite { window: [u0, u0 + w, v0, v0 + h], registration: [0.4 + 0.02 * i as f32, 0.55], _pad: [4.0, 0.0] }
         })
         .collect();
     let mut rotation = Property::curve(Input::Random0, curve(|x| x));

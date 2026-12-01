@@ -110,9 +110,6 @@ pub enum Refused {
     /// The properties read more held guest inputs than the
     /// [`crate::particle_system::HELD`] lanes.
     HeldLanes,
-    /// The bitmap's sequences hold different numbers of sprites; the GPU
-    /// table is one count a sequence.
-    UnevenSequences,
 }
 
 impl Refused {
@@ -126,7 +123,6 @@ impl Refused {
             Refused::AgeBeyondTheCurve(_) => "age_beyond_the_curve",
             Refused::MissingTable { .. } => "missing_table",
             Refused::HeldLanes => "held_lanes",
-            Refused::UnevenSequences => "uneven_sequences",
         }
     }
 }
@@ -157,7 +153,6 @@ impl std::fmt::Display for Refused {
                 write!(f, "{} needs {kind} {index}, not in the tables", slot.name())
             }
             Refused::HeldLanes => write!(f, "more than {HELD} held guest inputs"),
-            Refused::UnevenSequences => write!(f, "sequences of different sprite counts"),
         }
     }
 }
@@ -191,9 +186,26 @@ impl Sheet {
         Some(Self { sequences })
     }
 
-    /// The table [`crate::particle_compute`] takes: sequence after sequence.
+    /// The table [`crate::particle_compute`] takes: sequence after sequence,
+    /// each a stride of the longest sequence's length (`Definition::frames`).
+    /// The callback reads each sequence's own sprite count (`+0x34`) and
+    /// wraps its frame index by it (`k % count`, `0x00224550`), so a shorter
+    /// sequence repeats its sprites to fill the stride and every sprite
+    /// carries that count in `_pad[0]` (an exact small float). An empty
+    /// sequence is a stride of a placeholder with count 0: the callback
+    /// then keeps its default window.
     pub fn sprites(&self) -> Vec<Sprite> {
-        self.sequences.iter().flatten().copied().collect()
+        let stride = self.sequences.iter().map(Vec::len).max().unwrap_or(0);
+        let hole = Sprite { window: [0.0, 1.0, 0.0, 1.0], registration: [0.5; 2], _pad: [0.0; 2] };
+        let mut out = Vec::with_capacity(stride * self.sequences.len());
+        for q in &self.sequences {
+            let count = q.len() as f32;
+            for k in 0..stride {
+                let s = if q.is_empty() { hole } else { q[k % q.len()] };
+                out.push(Sprite { _pad: [count, 0.0], ..s });
+            }
+        }
+        out
     }
 }
 
@@ -204,6 +216,11 @@ pub struct Image<'a> {
     pub angle_scale: f32,
     /// Flag `0x2000`'s rotation offset (`0x004123ec`).
     pub spin: f32,
+    /// What flag `0x180` multiplies the colour by, over the packed tint's
+    /// bytes as `c / 255` (what the GPU unpacks): `0x0045dbb4` (1/255) and
+    /// `0x0045dc0c` (2.0) are the callback's `(c * BYTE) * TINT`
+    /// (`engine::particle_emission`), so `BYTE * 255 * TINT`.
+    pub tint_scale: f32,
     /// The wave and shape tables the functions sample.
     pub tables: &'a Tables,
 }
@@ -219,10 +236,7 @@ pub fn definition(tag: &Particle, sheet: Option<&Sheet>, image: &Image<'_>) -> R
     let (frames, sequences) = match sheet {
         None => (0, 0),
         Some(s) => {
-            let frames = s.sequences.first().map_or(0, Vec::len);
-            if s.sequences.iter().any(|q| q.len() != frames) {
-                return Err(Refused::UnevenSequences);
-            }
+            let frames = s.sequences.iter().map(Vec::len).max().unwrap_or(0);
             (frames as u32, s.sequences.len() as u32)
         }
     };
@@ -241,7 +255,13 @@ pub fn definition(tag: &Particle, sheet: Option<&Sheet>, image: &Image<'_>) -> R
         angle_scale: image.angle_scale,
         spin: image.spin,
         size_scale: 1.0,
-        tint: [1.0; 4],
+        // The tint's rgb here is the particle tint's scale, which
+        // `particle_mirror::owned` folds into the callback's tint.
+        tint: if flags & crate::particle_system::flag::PARTICLE_TINT != 0 {
+            [1.0, image.tint_scale, image.tint_scale, image.tint_scale]
+        } else {
+            [1.0; 4]
+        },
         gravity: [0.0; 3],
         drag: 0.0,
         fixed_window: tag.uv,
@@ -483,7 +503,7 @@ mod tests {
     }
 
     fn image() -> Image<'static> {
-        Image { angle_scale: std::f32::consts::TAU, spin: 1.5707964, tables: Tables::procedural() }
+        Image { angle_scale: std::f32::consts::TAU, spin: 1.5707964, tint_scale: 2.0, tables: Tables::procedural() }
     }
 
     fn sprite(u0: f32) -> Sprite {
@@ -552,6 +572,20 @@ mod tests {
     }
 
     #[test]
+    fn the_particle_tint_scale_is_retails_byte_times_tint_and_only_with_flag_0x180() {
+        // Retail: (c * (1/255)) * 2.0 per channel (0x00131bb0 then `* [0x0045dc0c]`);
+        // the GPU unpacks c / 255, so the scale left is 2.0.
+        assert_eq!(definition(&tag(), None, &image()).unwrap().tint, [1.0; 4]);
+        for flags in [0x80u16, 0x100, 0x180] {
+            let mut t = tag();
+            t.flags = flags;
+            assert_eq!(definition(&t, None, &image()).unwrap().tint, [1.0, 2.0, 2.0, 2.0], "flags {flags:#x}");
+        }
+        let c = 200.0f32;
+        assert!((c * (1.0f32 / 255.0) * 2.0 - c / 255.0 * 2.0).abs() < 1e-6, "the unpacked byte, scaled, is retail's");
+    }
+
+    #[test]
     fn the_sequence_pick_and_frames_come_from_the_tag_and_sheet() {
         let mut t = tag();
         t.flags = flag::RANDOM_SEQUENCE as u16;
@@ -565,9 +599,25 @@ mod tests {
     }
 
     #[test]
-    fn sequences_of_different_lengths_are_refused() {
-        let sheet = Sheet { sequences: vec![vec![sprite(0.0); 2], vec![sprite(0.0); 3]] };
-        assert_eq!(definition(&tag(), Some(&sheet), &image()), Err(Refused::UnevenSequences));
+    fn sequences_of_different_lengths_share_a_stride_and_keep_their_own_counts() {
+        // Retail's `k % count` (`0x00224550`) per sequence: a sequence of 2
+        // repeats inside a stride of 3, and its count stays 2.
+        let sheet = Sheet {
+            sequences: vec![vec![sprite(0.0), sprite(1.0)], vec![sprite(2.0), sprite(3.0), sprite(4.0)], vec![]],
+        };
+        let d = definition(&tag(), Some(&sheet), &image()).unwrap();
+        assert_eq!((d.frames, d.sequences), (3, 3));
+        let t = sheet.sprites();
+        let lanes: Vec<(f32, f32)> = t.iter().map(|s| (s.window[0], s._pad[0])).collect();
+        assert_eq!(
+            lanes,
+            [(0.0, 2.0), (1.0, 2.0), (0.0, 2.0), (2.0, 3.0), (3.0, 3.0), (4.0, 3.0), (0.0, 0.0), (0.0, 0.0), (0.0, 0.0)]
+        );
+        // The shader's `table[seq * stride + k % count]` is the sequence's own `k % count`.
+        for k in 0..7usize {
+            assert_eq!(t[k % 2].window[0], [0.0, 1.0][k % 2]);
+            assert_eq!(t[3 + k % 3].window[0], [2.0, 3.0, 4.0][k % 3]);
+        }
     }
 
     #[test]

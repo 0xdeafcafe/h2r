@@ -20,10 +20,8 @@ use std::sync::Arc;
 #[cfg(not(test))]
 use std::sync::Mutex;
 
-use engine::function_eval::constant::BYTE;
 use guest_layout::memory::GuestMemory;
 use engine::particle_emission as pe;
-use engine::particle_emission::constant::TINT;
 use engine::particle_walk::{self as pw, Call};
 use guest_layout::points::{Loc, Point, Sig};
 use hooks::Builder;
@@ -240,9 +238,8 @@ fn refused(mem: &dyn GuestMemory, draw: u32, name: &str) {
 pub fn known_refusal(m: &dyn GuestMemory, draw: u32) -> Option<&'static str> {
     let r = |at: u32| m.u32(at).ok();
     let (definition, bitmap) = (r(draw)?, r(draw.wrapping_add(4))?);
-    let (flags, class) = (r(definition)?, r(definition.wrapping_add(4))? as u16);
-    let (byte, tint) = (f32::from_bits(r(BYTE)?), f32::from_bits(r(TINT)?));
-    if let Err(e) = nm::check(flags, class, byte, tint) {
+    let class = r(definition.wrapping_add(4))? as u16;
+    if let Err(e) = nm::check(class) {
         return Some(e.name());
     }
     host()?.refused(definition, bitmap)
