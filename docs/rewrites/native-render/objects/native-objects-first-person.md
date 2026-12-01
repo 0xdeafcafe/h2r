@@ -71,9 +71,17 @@ under the view's player and viewport. A part whose layer word holds
 layer 1, 8, 20, 7 or 15 (`viewmodels::FIRST_PERSON_ITEM_LAYERS`) also
 takes one item per pass of that layer (`Host::layer_pass_count`) in the
 view's layer pass, layer 15's at level 0. A part with no layer 3 takes
-only its items. The view holds no auxiliary rows and clip, so these items
-draw without `PartFlags::AUX_DEPTH`, with the same rows as layer 3, and
-the display frame blends and rebinds both alike
+only its items. The view holds the auxiliary state toggle's rows and clip
+(`0x00012d50`, `View::aux_depth`, read when the view opens in
+`native_first_person::frame_draw`): retail draws the arms and weapon with
+record bit 11 under it, which scales the view rows and the W clip's near end
+so their depth falls in front of the world's.
+
+A part of layer 3 or of an item
+layer with `PartFlags::AUX_DEPTH` draws with those rows and clip
+(`native_first_person_glue::aux_for`), so the weapon does not intersect a
+wall and layer 3's `Equal` test meets layer 1's depth. The items take the
+same rows as layer 3, and the display frame blends and rebinds both alike
 ([framescene-display-rate.md](../../../graphics/framescene-display-rate.md)).
 
 ## Effects
@@ -94,6 +102,16 @@ The selection is read again after each update. A particle model's definition (`P
 A model still loading can draw on a later frame. An unreadable section
 or palette or unsupported part names its
 cause on the Rust frame.
+
+A frame that posed a first person but drew none of it counts
+`first_person_skipped_<cause>` in `render.scene` (`native_first_person::Skipped`):
+
+| `<cause>` | Meaning |
+|---|---|
+| `pipelines_warming` | a variant of the view's draws is still compiling; no part draws and the frame is held (`frame_wait::hold("first_person")`), as the objects stage's is |
+| `sections` | the view's sections did not read (a gap, logged once) |
+| `unresident` | a model the view draws is not resident yet (asked for) |
+| `stale_set` | the model set is not the current map's |
 
 A view whose pose gather leaves the model count `0x004c1bd4` at 0 counts the
 gate that closed, `first_person_gather_<why>` in `render.scene`

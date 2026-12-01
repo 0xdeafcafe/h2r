@@ -187,10 +187,10 @@ fn extract(
                     continue;
                 }
             };
-            // The view holds no auxiliary rows and clip (`View::aux_depth`):
-            // its layer 3 draws with the view's rows, so its other layers
-            // do too, or layer 3's `Equal` test misses layer 1's depth.
-            let flags = PartFlags(flags.0 & !PartFlags::AUX_DEPTH.0);
+            // A record with bit 11 keeps `AUX_DEPTH`: the view holds the
+            // toggle's rows and clip (`View::aux_depth`), and layer 3's
+            // parts take them too (`native_first_person_glue`), so layer
+            // 3's `Equal` test meets layer 1's depth.
             let level = if layer == SORTED_LAYER { 0 } else { u8::try_from(part.level).map_err(|_| Refusal::Layout)? };
             candidates.push(Candidate { layer, handle, model, key, level, lighting, flags, subparts, rows: rows.clone() });
         }

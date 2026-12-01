@@ -104,6 +104,51 @@ impl Dropped {
     }
 }
 
+/// Why a frame drew no first person at all though the guest posed one
+/// (`render.scene`: `first_person_skipped_<cause>`). Each is a whole frame
+/// without the arms and weapon, which [`Dropped`] (a part) does not show.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Skipped {
+    /// A pipeline of the view's draws was still compiling. The frame is
+    /// held (`crate::frame_wait::hold`), as the objects stage's is, so the
+    /// arms are not missing from a presented frame.
+    PipelinesWarming,
+    /// The view's sections did not read (a gap, logged once).
+    Sections,
+    /// A model the view draws is not resident yet (asked for).
+    Unresident,
+    /// The model set is not the current map's, or its loader moved on.
+    StaleSet,
+}
+
+impl Skipped {
+    pub const ALL: [Skipped; 4] = [Skipped::PipelinesWarming, Skipped::Sections, Skipped::Unresident, Skipped::StaleSet];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Skipped::PipelinesWarming => "pipelines_warming",
+            Skipped::Sections => "sections",
+            Skipped::Unresident => "unresident",
+            Skipped::StaleSet => "stale_set",
+        }
+    }
+}
+
+/// Counts a frame that drew no first person, by cause. A compiling
+/// pipeline also holds the frame.
+pub fn skipped(why: Skipped) {
+    let at = Skipped::ALL.iter().position(|c| *c == why).unwrap_or(0);
+    SKIPS[at].fetch_add(1, Ordering::Relaxed);
+    if why == Skipped::PipelinesWarming {
+        crate::frame_wait::hold("first_person");
+    }
+}
+
+/// Frames skipped, by cause.
+pub fn skips() -> Vec<(&'static str, u64)> {
+    Skipped::ALL.iter().enumerate().map(|(i, c)| (c.name(), SKIPS[i].load(Ordering::Relaxed))).collect()
+}
+
 /// What one call did: parts drawn, and parts dropped by cause.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Outcome {
@@ -178,6 +223,7 @@ static HOST: Mutex<Option<Arc<dyn Host>>> = Mutex::new(None);
 static CALLS: AtomicU64 = AtomicU64::new(0);
 static DRAWN: AtomicU64 = AtomicU64::new(0);
 static DROPS: [AtomicU64; 8] = [const { AtomicU64::new(0) }; 8];
+static SKIPS: [AtomicU64; 4] = [const { AtomicU64::new(0) }; 4];
 /// Views whose pose gather left the model count 0, by [`gather_gate`].
 static GATES: Mutex<std::collections::BTreeMap<String, u64>> = Mutex::new(std::collections::BTreeMap::new());
 
@@ -206,6 +252,7 @@ pub fn counters() -> Vec<(String, u64)> {
         ("first_person_drawn".to_owned(), drawn),
     ];
     out.extend(drops().into_iter().map(|(name, n)| (format!("first_person_dropped_{name}"), n)));
+    out.extend(skips().into_iter().map(|(name, n)| (format!("first_person_skipped_{name}"), n)));
     out.extend(GATES.lock().unwrap_or_else(|e| e.into_inner()).iter().map(|(why, &n)| (format!("first_person_gather_{why}"), n)));
     out
 }
@@ -487,6 +534,13 @@ pub(crate) fn frame_draw(mem: &mut dyn GuestMemory, key: frame_scene::ViewKey, c
     crate::scene_step::with_builder(|builder| {
         builder.open_view(frame_scene::ViewKey { kind: ViewKind::FirstPerson, ..key }, camera)
             .expect("one_frame: first-person view outside frame");
+        // What the auxiliary state toggle `0x00012d50` sets: retail's first
+        // person draws its records with bit 11 under it, which pulls the
+        // arms' and weapon's depth in front of the world's
+        // (`scene_extract::layout::aux_depth`).
+        if let Some(aux) = scene_extract::layout::aux_depth::read(&crate::native_world::Mem(&mut *mem)) {
+            builder.set_aux_depth(aux).expect("one_frame: first-person view outside frame");
+        }
         // The set starts its map's load; a model it has not loaded yet is
         // asked for and the first person waits for it (`Host::want`
         // panics on one that failed).
@@ -511,9 +565,11 @@ pub(crate) fn frame_draw(mem: &mut dyn GuestMemory, key: frame_scene::ViewKey, c
             let Some(model) = missing.get() else {
                 // A gap: the arms and weapon draw as nothing.
                 crate::gap::once(format_args!("one_frame: first-person sections: {why}"));
+                skipped(Skipped::Sections);
                 return;
             };
             host.want(model);
+            skipped(Skipped::Unresident);
             return;
         }
         let (scene, view) = builder.open().expect("one_frame: first-person view closed");
@@ -586,5 +642,25 @@ mod gate_tests {
         g.put_u32(0x0060_0000 + 0xc, u32::MAX);
         assert_eq!(gate(&g).unwrap(), "no_player");
         assert_eq!(gather_gate(&FakeGuest::new()), "unreadable");
+    }
+}
+
+#[cfg(test)]
+mod skip_tests {
+    use super::*;
+
+    fn count(name: &str) -> u64 {
+        skips().into_iter().find(|(n, _)| *n == name).map(|(_, n)| n).unwrap()
+    }
+
+    #[test]
+    fn a_skipped_frame_is_counted_by_cause_and_warming_holds_the_frame() {
+        let (a, b) = (count("sections"), count("pipelines_warming"));
+        skipped(Skipped::Sections);
+        assert_eq!((count("sections"), count("pipelines_warming")), (a + 1, b));
+        skipped(Skipped::PipelinesWarming);
+        assert_eq!(count("pipelines_warming"), b + 1);
+        assert!(crate::frame_wait::held().is_some(), "a warming pipeline holds the frame");
+        assert!(counters().iter().any(|(n, _)| n == "first_person_skipped_stale_set"));
     }
 }

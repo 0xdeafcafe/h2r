@@ -307,11 +307,18 @@ impl Host for Glue {
     }
 
     fn draw_frame(&self, mem: &mut dyn GuestMemory, scene: &frame_scene::FrameScene, view: &frame_scene::View) {
-        let Some(set) = self.native(mem, false) else { return };
+        use render_bridge::native_first_person::{Skipped, skipped};
+        let Some(set) = self.native(mem, false) else {
+            skipped(Skipped::StaleSet);
+            return;
+        };
         let (models, running) = {
             let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
             let Some(state) = state.as_ref().filter(|s| s.generation == set.generation
-                && s.map_generation == render_bridge::native_map_work::generation()) else { return };
+                && s.map_generation == render_bridge::native_map_work::generation()) else {
+                skipped(Skipped::StaleSet);
+                return;
+            };
             (Arc::clone(&state.models), state.worker.as_ref().is_some_and(|w| w.running()))
         };
         let states = crate::native_objects_glue::opaque_states();
@@ -343,11 +350,14 @@ impl Host for Glue {
                 }
                 let lit = lit.as_ref().expect("one_frame: first-person geometry unavailable");
                 for part in scene.parts_of(instance) {
-                    let draw = lit.plan_part_of(instance.model, scene, instance, part, &states, time,
+                    let mut draw = lit.plan_part_of(instance.model, scene, instance, part, &states, time,
                         view.structure_parameters.as_ref(), false, row20).unwrap_or_else(|why| {
                             panic!("one_frame: first-person model {:#x} part {:?}: {why}", instance.model, part.key)
                         });
                     row20 = lit.row20_after(instance.model, row20, &draw);
+                    // Layer 3's parts with record bit 11 draw under the
+                    // toggle `0x00012d50` as the view's layers do.
+                    draw.aux_depth = aux_for(part.flags, view);
                     draws.push((instance.model, draw));
                 }
             }
@@ -377,6 +387,10 @@ impl Host for Glue {
                     && !lit.frame_pipelines_ready(&gpu, colour, depth, set)
                         .unwrap_or_else(|why| panic!("one_frame: first-person pipeline: {why}"))
                 {
+                    // A variant still compiling: no part of the view draws
+                    // this frame, so the frame is held, as the objects
+                    // stage's is, rather than shown without the arms.
+                    skipped(Skipped::PipelinesWarming);
                     return;
                 }
             }
@@ -434,6 +448,45 @@ impl Host for Glue {
             Some(lit.as_mut()?.prewarm_draws(&gpu_device, color, depth, &plan.draws))
         })() == Some(true);
         settle(plan.refused, plan.draws.len(), warm)
+    }
+}
+
+/// What a first-person part with `flags` draws under: the view's auxiliary
+/// state (`0x00012d50` on) when its record has bit 11, else the device's.
+fn aux_for(flags: frame_scene::PartFlags, view: &frame_scene::View) -> Option<frame_scene::AuxDepth> {
+    view.aux_depth.filter(|_| flags.contains(frame_scene::PartFlags::AUX_DEPTH))
+}
+
+#[cfg(test)]
+mod aux_tests {
+    use super::*;
+    use frame_scene::{AuxDepth, PartFlags, SceneBuilder, SceneId, ViewKey, ViewKind};
+
+    fn aux() -> AuxDepth {
+        AuxDepth { scale: 0.5, rows: [[0.5; 4]; 4], clip: [0.5, 100.0], rest_rows: [[1.0; 4]; 4], rest_clip: [1.0, 100.0] }
+    }
+
+    fn view(with: bool) -> (std::sync::Arc<frame_scene::FrameScene>, usize) {
+        let mut b = SceneBuilder::default();
+        b.begin(SceneId { map_epoch: 1, frame: 1, tick: 1 });
+        let camera = frame_scene::Camera {
+            position: [0.0; 3], forward: [1.0, 0.0, 0.0], up: [0.0, 0.0, 1.0], fov: 1.0, projection_xy: None,
+            viewport: [0, 0, 480, 640], near: 0.1, far: 100.0,
+        };
+        b.open_view(ViewKey { kind: ViewKind::FirstPerson, player: 0, view: 0 }, camera).unwrap();
+        if with {
+            b.set_aux_depth(aux()).unwrap();
+        }
+        (b.seal(Default::default()).unwrap(), 0)
+    }
+
+    #[test]
+    fn a_bit_11_part_draws_under_the_views_toggle_and_another_does_not() {
+        let (scene, i) = view(true);
+        assert_eq!(aux_for(PartFlags::AUX_DEPTH, &scene.views[i]), Some(aux()));
+        assert_eq!(aux_for(PartFlags::default(), &scene.views[i]), None);
+        let (bare, i) = view(false);
+        assert_eq!(aux_for(PartFlags::AUX_DEPTH, &bare.views[i]), None);
     }
 }
 
