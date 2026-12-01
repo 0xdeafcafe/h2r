@@ -145,6 +145,21 @@ drawn far along itself through the turned one, lands where the aim now
 sits on screen. The far-along rule is a direction, not a place: a
 target's parallax at close range is not kept.
 
+### The stereo draw
+
+`H2_HEAD_STEREO` draws the player's view once per eye
+(`native-render/src/stereo.rs`): the view's camera as the frame drew it
+(the head-look turn already on) becomes two, the positions offset
+±[`stereo::IPD`] / 2 (64 mm) along the camera's right and each viewport
+one half of the frame, the projection left to the half's own aspect.
+`Renderer::draw` walks the frame once per eye (`frame_graph::walk_eyes`)
+into the one presented target, the second eye keeping the first's
+colour; the made frames and the head-look refresh come with it, as they
+draw through the same path. The eyes skip the ops outside every game
+view: the overlay drawn once would span both halves, cut in two per eye
+(the HUD is not drawn in stereo). The first game view is the one that
+draws twice; a split-screen game with stereo is not built.
+
 ## Interfaces
 
 | Side | Who | What |
@@ -211,8 +226,9 @@ target's parallax at close range is not kept.
 ## Not verified
 
 Whether the gather margin keeps the edges of the turned view filled at
-the clamps (±45° yaw, ±30° pitch) over a long play, and the reticle's
-reprojected place in one.
+the clamps (±45° yaw, ±30° pitch) over a long play, the reticle's
+reprojected place in one, and the stereo pair's parallax and halves in
+a run.
 
 ## Related
 

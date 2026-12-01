@@ -127,7 +127,14 @@ impl Renderer {
         if let Some(ops) = self.cursor.as_mut().and_then(|c| c.ops()) {
             f.ops.extend(ops);
         }
-        let report = frame_graph::walk(&gpu, &mut self.targets, f, &cameras, self.options);
+        // The stereo draw (`crate::stereo`): the player's view drawn once
+        // per eye into the halves of the target, in place of the whole
+        // frame's single walk.
+        let report = if crate::stereo::on() {
+            frame_graph::walk_eyes(&gpu, &mut self.targets, f, &cameras, self.options)
+        } else {
+            frame_graph::walk(&gpu, &mut self.targets, f, &cameras, self.options)
+        };
         f.ops.truncate(kept);
         if let Some(own) = own {
             f.scene = own;

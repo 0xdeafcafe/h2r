@@ -224,6 +224,9 @@ pub fn install(registry: &mut Registry, agent: Option<&agent::Agent>) -> anyhow:
     } else {
         // The headset's pose server (H2_HEAD_POSE; head_pose_server.rs).
         crate::head_pose_server::start_from_env();
+        // The stereo draw (H2_HEAD_STEREO; native_render::stereo).
+        #[cfg(feature = "gpu")]
+        native_render::stereo::set(std::env::var("H2_HEAD_STEREO").is_ok_and(|v| v != "0"));
         if let Some(agent) = agent {
             install_methods(agent);
         }
