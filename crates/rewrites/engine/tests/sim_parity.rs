@@ -91,11 +91,12 @@ const X87_CONTROL: u16 = 0x027f;
 /// in the same call (`h2 graph touches` has no access at `0x502430..0x502480`;
 /// a scan of the image's `.text` finds the immediates only in those evaluators
 /// and `0x27a285`). The census there found no reader outside the family, and
-/// the native body leaves them unwritten. Records 0 and 1 and half of record
-/// 2 (`0x502430..0x502480`) are declared: the grenade trace's first row is
-/// record 1 word 3 (`0x50245c`); `0x502487` onward holds other code's words.
+/// the native body leaves them unwritten. The records span the node index's
+/// range: 255 records (the masks at `0x55e530`, `0x55e550`, `0x55e570` are 256
+/// bits each), `0x502430..0x504410`, which ends where the family's globals
+/// start; `h2 graph touches` finds no absolute access anywhere in it.
 const DEAD_SCRATCH: &[(Range<u32>, &str)] = &[
-    (0x0050_2430..0x0050_2480, "anim direct-test override records 0x27a100 writes"),
+    (0x0050_2430..0x0050_4410, "anim direct-test override records 0x27a100 writes"),
     (0x0050_4410..0x0050_44c4, "anim stream context and codec output"),
     (0x0055_e530..0x0055_e590, "anim node masks"),
     (0x0055_ebb8..0x0055_ebe8, "anim codec evaluator scratch"),
