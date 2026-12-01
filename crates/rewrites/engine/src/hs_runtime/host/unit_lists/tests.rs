@@ -164,9 +164,13 @@ fn the_object_lights_unlink_only_the_objects_own() {
         let at = LIGHT_DATA + i * 0x110;
         g.put_u8(at + 2, 0x02).put_u32(at + 0x10, u32::MAX).put_u32(at + 0x58, if i == 1 { 0x0007_0009 } else { object });
     }
-    assert_eq!(object_lights(&mut g, object, true, false).unwrap(), 2);
+    assert_eq!(object_lights(&mut g, object, true, None).unwrap(), 2);
     assert_eq!(g.u8(LIGHT_DATA + 2).unwrap(), 0x02, "bit 1 still set: the list holds no cell, nothing to clear");
     // Without `unlink` or `link` it only walks.
-    assert_eq!(object_lights(&mut g, 0x0009_0009, true, false).unwrap(), 0);
-    assert_eq!(object_lights(&mut g, object, false, false).unwrap(), 2);
+    assert_eq!(object_lights(&mut g, 0x0009_0009, true, None).unwrap(), 0);
+    assert_eq!(object_lights(&mut g, object, false, None).unwrap(), 2);
+    // With `link` it answers the handles to link, in index order.
+    let mut links = Vec::new();
+    assert_eq!(object_lights(&mut g, object, false, Some(&mut links)).unwrap(), 2);
+    assert_eq!(links, [0x0001_0000, 0x0001_0002]);
 }

@@ -35,6 +35,7 @@ pub mod kind_part;
 pub mod kinds;
 pub mod light;
 pub mod machine;
+pub mod light_link;
 pub mod lights;
 pub mod mover_record;
 pub mod phase;

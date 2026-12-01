@@ -8,7 +8,8 @@
 //! ([`super::finish`]) deletes it here between segments, then runs the body
 //! again. A body that asks for a delete is a loop whose every pass is
 //! idempotent up to the delete (`cinematic_start`'s sweep finds the next
-//! live projectile each time), so the re-run keeps retail's order.
+//! live projectile each time), so the re-run keeps retail's order. [`Rt`]
+//! is the same host for the light link ([`super::light_link`]).
 use guest_layout::Datum;
 use guest_layout::datum::layout::DATA;
 use guest_layout::entry::{Cx, GuestCall, Regs};
@@ -23,13 +24,13 @@ const TAG_ENTRIES: u32 = 0x004e_3b44;
 
 /// Guest memory and the guest callees, with the calls made below the lowest
 /// frame the kernel entered.
-struct Rt {
-    cx: Cx,
-    low: u32,
+pub(super) struct Rt {
+    pub(super) cx: Cx,
+    pub(super) low: u32,
 }
 
 fn fault<T>(what: &str, at: u32, r: Result<T, MemFault>) -> T {
-    r.unwrap_or_else(|e| panic!("hs object delete: {what} {at:#x}: {e:?}"))
+    r.unwrap_or_else(|e| panic!("hs guest kernel: {what} {at:#x}: {e:?}"))
 }
 
 impl GuestMem for Rt {
@@ -73,7 +74,7 @@ impl Callout for Rt {
         let reserve = self.cx.entry().esp.wrapping_sub(self.low);
         match self.cx.call(c.reserve(reserve)).await {
             Ok(r) => r,
-            Err(e) => panic!("hs object delete: {what}: the guest call failed: {e}"),
+            Err(e) => panic!("hs guest kernel: {what}: the guest call failed: {e}"),
         }
     }
 }

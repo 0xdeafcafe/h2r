@@ -51,6 +51,10 @@ pub enum Outcome {
     /// ([`super::sound`]): the driver runs the call and resumes the pass
     /// with the value its answer names.
     Sound(sim_script::natives::sound::SoundCall),
+    /// The body unhid a unit whose attachment refresh links lights, which
+    /// makes guest calls too ([`super::light_link`]): the driver links them,
+    /// records the unit's prediction and resumes the pass.
+    Relink(super::light_link::Relink),
 }
 
 impl Outcome {
@@ -61,6 +65,7 @@ impl Outcome {
             Outcome::Delete(o) => panic!("hs builtin: the body asks for the delete of {o:#010x}; the driver runs it"),
             Outcome::Animate(a) => panic!("hs builtin: the body asks for {a:?}; the driver runs it"),
             Outcome::Sound(c) => panic!("hs builtin: the body asks for {c:?}; the driver runs it"),
+            Outcome::Relink(r) => panic!("hs builtin: the body asks for {r:?}; the driver runs it"),
         }
     }
 }
@@ -98,6 +103,9 @@ pub fn run(m: &mut dyn GuestMemory, call: &EngineCall<'_>) -> Option<Outcome> {
     }
     if let Some(call) = super::sound::take() {
         return Some(Outcome::Sound(call));
+    }
+    if let Some(relink) = super::light_link::take() {
+        return Some(Outcome::Relink(relink));
     }
     Some(Outcome::Done(match (answer, host.fault.take()) {
         (_, Some(fault)) => Err(fault),

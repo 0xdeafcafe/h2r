@@ -16,6 +16,8 @@ mod leaves;
 mod unit_actions;
 mod unit_lists;
 
+pub(super) use unit_lists::record_prediction;
+
 use super::{COUNT, FIRST, GAME_GLOBALS, GuestEngine, NODE_NEXT, NODE_OBJECT, NODES, OBJECTS, ai, builtins};
 use crate::players_phases::{PLAYER_SIZE, PLAYERS, UNIT};
 use guest_layout::datum::DatumArray;
@@ -367,7 +369,12 @@ impl ObjectHost for GuestHost<'_> {
         self.at(|m| m.u32(unchecked_body(m, object)?.wrapping_add(BODY_PARENT)))
     }
     fn set_hidden(&mut self, object: u32, hidden: bool) -> HostResult<()> {
-        self.at(|m| unit_actions::set_attached(m, object, hidden))
+        // The lights an unhide links make guest calls: the driver links them
+        // and then records the prediction (`super::light_link`).
+        if let Some(lights) = self.at(|m| unit_actions::set_attached(m, object, hidden))? {
+            super::light_link::request(super::light_link::Relink { unit: object, lights });
+        }
+        Ok(())
     }
     fn set_phantom_power(&mut self, object: u32, on: bool) -> HostResult<()> {
         self.at(|m| {

@@ -41,10 +41,12 @@ mod builtins;
 pub mod calls;
 mod delete;
 mod host;
+mod light_link;
 mod sound;
 pub(crate) use builtins::volume_marker;
 
 pub use animation::Animation;
+pub use light_link::Relink;
 #[cfg(feature = "runtime-glue")]
 pub use host::eye;
 pub use builtins::{Outcome, evaluators as rust_evaluators, run as run_rust_builtin};
@@ -117,6 +119,17 @@ pub const GUEST_CALLS: &[u32] = &[
     sim_objects::object_delete::addr::WAKE,
     sim_objects::object_delete::addr::CELLS,
     sim_objects::object_delete::addr::TAIL,
+    // The light link a body's unhide asks for (`light_link`): its callees.
+    sim_objects::light_link::addr::NAME,
+    sim_objects::light_link::addr::C0840,
+    sim_objects::light_link::addr::MARKER_FRAME,
+    sim_objects::light_link::addr::MARKER_TRANSFORMS,
+    sim_objects::light_link::addr::TRANSFORM_POINT,
+    sim_objects::light_link::addr::C28B0,
+    sim_objects::light_link::addr::SPHERE_CONTACT,
+    sim_objects::light_link::addr::LOCATION,
+    sim_objects::light_link::addr::OBJECT_LOCATION,
+    sim_objects::light_link::addr::LIST_ADD,
     // The custom animation's start and stop (`animation`).
     0x0010_f1e0, 0x0010_f260, 0x0010_f430, 0x0010_fd40, 0x0011_4330, 0x0014_2a60, 0x001c_63f0,
     0x001c_b0d0, 0x001c_b490, 0x001c_cae0, 0x001d_aea0, 0x001d_d0b0, 0x000b_7290, 0x000b_7360,
@@ -204,6 +217,9 @@ static ANIMATING: Mutex<Option<animation::Animation>> = Mutex::new(None);
 /// The sound system call a parked body asked the driver to run
 /// ([`sound`]), set and taken as [`ANIMATING`] is.
 static SOUNDING: Mutex<Option<sim_script::natives::sound::SoundCall>> = Mutex::new(None);
+/// The unhide's light links a body asked for ([`light_link`]), set and
+/// taken as [`ANIMATING`] is.
+static RELINKING: Mutex<Option<light_link::Relink>> = Mutex::new(None);
 
 /// A hook run when a global is stored (`0x0020a490`'s entry): the guest
 /// cell already holds the value. The word is `eax`.
@@ -650,6 +666,11 @@ async fn finish(cx: &Cx, reserve: u32, mut pass: Pass) -> Result<(), EntryError>
             pass = sound_and_resume(cx, reserve, call).await?;
             continue;
         }
+        let relinking = RELINKING.lock().unwrap_or_else(|e| e.into_inner()).take();
+        if let Some(relink) = relinking {
+            pass = relink_and_resume(cx, reserve, relink).await?;
+            continue;
+        }
         let guest = cx.write(|m| {
             if let Some(view) = with(|r| (hs_guest::mirror(m, &r.vm), sync_globals(m, &r.vm, r.strings))) {
                 view.0?;
@@ -713,6 +734,7 @@ async fn delete_and_resume(
             builtins::Outcome::Done(value) => break value?,
             builtins::Outcome::Animate(a) => panic!("hs builtin: a delete re-run asks for {a:?}"),
             builtins::Outcome::Sound(c) => panic!("hs builtin: a delete re-run asks for {c:?}"),
+            builtins::Outcome::Relink(r) => panic!("hs builtin: a delete re-run asks for {r:?}"),
         }
     };
     Ok(cx.write(|m| {
@@ -730,6 +752,18 @@ async fn animate_and_resume(cx: &Cx, reserve: u32, animation: animation::Animati
     Ok(cx.write(|m| {
         let mut e = GuestEngine::new(m)?;
         let Some(pass) = with(|r| r.vm.resume(&mut e, Answer::Returned(value))) else { return Ok(Pass::Done) };
+        let pass = pass.unwrap_or_else(|er| panic!("hs_runtime: resume: {er}"));
+        e.finish(pass)
+    })?)
+}
+
+/// A parked body unhid a unit whose refresh links lights ([`light_link`]):
+/// link them, record the prediction, and resume the pass with no value.
+async fn relink_and_resume(cx: &Cx, reserve: u32, relink: light_link::Relink) -> Result<Pass, EntryError> {
+    light_link::run(cx, reserve, relink).await;
+    Ok(cx.write(|m| {
+        let mut e = GuestEngine::new(m)?;
+        let Some(pass) = with(|r| r.vm.resume(&mut e, Answer::Returned(Cell::ZERO))) else { return Ok(Pass::Done) };
         let pass = pass.unwrap_or_else(|er| panic!("hs_runtime: resume: {er}"));
         e.finish(pass)
     })?)
@@ -969,6 +1003,12 @@ impl Engine for GuestEngine<'_> {
             // driver runs it ([`finish`]).
             builtins::Outcome::Sound(call) => {
                 *SOUNDING.lock().unwrap_or_else(|e| e.into_inner()) = Some(call);
+                return Err(EngineError::Pending);
+            }
+            // The unhide's light links make guest calls: park the pass and
+            // the driver links the lights ([`finish`]).
+            builtins::Outcome::Relink(relink) => {
+                *RELINKING.lock().unwrap_or_else(|e| e.into_inner()) = Some(relink);
                 return Err(EngineError::Pending);
             }
         };

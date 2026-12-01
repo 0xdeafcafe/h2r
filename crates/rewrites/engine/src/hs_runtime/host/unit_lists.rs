@@ -11,8 +11,11 @@
 //! the head cell handle of each cluster, `+4` the element array, `+8` the
 //! cell array: the cluster word at `+4`, the next cell at `+8`); the
 //! prediction lists are the record at `0x004de2e0`, laid out the same way.
-//! The light link `0x000c2d00` is not ported here: [`object_lights`] names
-//! it as a gap when it would run.
+//! The light link `0x000c2d00` is a typed kernel that makes guest calls
+//! (`sim_objects::light_link`), so it cannot run inside the segment these
+//! bodies run in: [`object_lights`] and the attachment refresh answer the
+//! lights it would link, in order, and the driver links them
+//! (`hs_runtime::light_link`).
 
 use guest_layout::datum::DatumArray;
 use guest_layout::handle::DatumHandle;
@@ -103,8 +106,15 @@ pub(super) fn unlink_light(m: &mut dyn GuestMemory, light: u32) -> Result<(), Me
 /// `0x000c1720(object, unlink, link)`: for each live light (the array's
 /// bitmap, below its high-water mark `+0x38`) whose parent (`+0x58`) is
 /// the object: with `unlink`, [`unlink_light`]; with `link`, the light
-/// link `0x000c2d00` (a named gap). Answers how many lights matched.
-pub(super) fn object_lights(m: &mut dyn GuestMemory, object: u32, unlink: bool, link: bool) -> Result<u32, MemFault> {
+/// handle goes on `link` for the light link `0x000c2d00`, which the driver
+/// runs in order afterwards (nothing between them reads what it writes).
+/// Answers how many lights matched.
+pub(super) fn object_lights(
+    m: &mut dyn GuestMemory,
+    object: u32,
+    unlink: bool,
+    mut link: Option<&mut Vec<u32>>,
+) -> Result<u32, MemFault> {
     let header = m.u32(LIGHTS)?;
     let array = DatumArray::at(header);
     let mut found = 0;
@@ -119,8 +129,8 @@ pub(super) fn object_lights(m: &mut dyn GuestMemory, object: u32, unlink: bool, 
         if unlink {
             unlink_light(m, handle)?;
         }
-        if link {
-            logging::gap!((), "object lights: the light link 0xc2d00 (light {handle:#x}) is not ported: no lifted fallback");
+        if let Some(links) = link.as_deref_mut() {
+            links.push(handle);
         }
         found += 1;
     }
@@ -202,7 +212,7 @@ fn prediction_store(m: &mut dyn GuestMemory, unit: u32, first: u32, record: &[u8
 /// `0x000b8b70(unit: esi)`: with bit 6 of the slot's flag byte (`+2`) and
 /// body `+4` bit 9, build the record and store it into the unit's entry of
 /// each cluster list it is in (the chain at body `+0x60`).
-pub(super) fn record_prediction(m: &mut dyn GuestMemory, unit: u32) -> Result<(), MemFault> {
+pub(in crate::hs_runtime) fn record_prediction(m: &mut dyn GuestMemory, unit: u32) -> Result<(), MemFault> {
     let slot = object_slot(m, unit)?;
     let body = m.u32(slot.wrapping_add(8))?;
     if m.u8(slot.wrapping_add(2))? >> 6 & 1 != 0 && m.u32(body.wrapping_add(4))? >> 9 & 1 != 0 {
