@@ -14,7 +14,7 @@ This page is the spec for change 7 of the [architecture review](../../reviews/20
 | 3 | built | [framescene-slice-3.md](../../graphics/framescene-slice-3.md) |
 | 4 | layer draws from the plan built (layers 1, 2, 5, 7, 8, 17, 20 and the first person's, groups of layers 10, 11, 14, the object filter); entry replacement not built | [Slice 4](#slice-4-whole-call-replacement-for-the-opaque-block) |
 | 5 | extraction of fog, water and post, fog and water recorded on the render thread; entry replacement not built | [framescene-late-passes.md](../../graphics/framescene-late-passes.md) |
-| 6 | carried census, private draws of sealed scenes, display owner (on for a paced display, opt-in for a locked run); scheduling, parity and timing gates not measured | [framescene-owner.md](../../graphics/framescene-owner.md) |
+| 6 | carried census, private draws of sealed scenes, display owner (on wherever a renderer runs); scheduling, parity and timing gates not measured | [framescene-owner.md](../../graphics/framescene-owner.md) |
 | 7 | design | [framescene-display-rate.md](../../graphics/framescene-display-rate.md) |
 | 8 | pure blend and the display-rate loop built; the loop blends view cameras and scene-backed opaque models | [framescene-display-rate.md](../../graphics/framescene-display-rate.md) |
 | 9, 10 | design | [framescene-display-rate.md](../../graphics/framescene-display-rate.md), [framescene-deletion.md](../../graphics/framescene-deletion.md) |
@@ -27,7 +27,7 @@ Other pages: [framescene-parity.md](../../graphics/framescene-parity.md) (sectio
 - On the default path, native stages contribute to the D3D frame. The guest runs its render front end on the game thread. At a hook, a stage reads guest memory, prepares draws on the game thread and hands the D3D device packets that join its open pass (`gfx::RecordedDraw`). The stage then makes the guest skip the replaced items by editing mask bits and restoring them ([native-renderer.md](../native-render/native-renderer.md)). The A/B against D3D is in [notes/native-ab.md](../../graphics/notes/native-ab.md).
 - Open on that path: the object walk gives back a part only when what it reads does not read (`walk_unsupported`, by cause `walk_part_*`), the lights stage keeps a light's layers on D3D when a pass is refused by name or the additional casters run, and side passes at a render scale above 1 are not deferred.
 - `native-render` depends on `d3d`, reads guest memory through `dyn GuestRead` in about 19 of its modules, and is wrapped in about 30,000 lines of glue in `boot` and `feature`.
-- 60 and 120 fps are display frames between the last two sealed scenes, drawn by the frame owner on the render thread (section 7). Without a paced frame owner every scene is shown once, at 30 fps. That covers `frame-scene.sink=off`, a headless or locked run, no render thread, and a frame the owner declines.
+- 60 and 120 fps are display frames between the last two sealed scenes, drawn by the frame owner on the render thread (section 7). Without a paced frame owner every scene is shown once, at 30 fps. That covers `frame-scene.sink=off`, a headless run, no render thread, and a frame the owner declines.
 
 ## 2. Decisions
 
@@ -245,14 +245,21 @@ A consequence, not a goal: a host that runs the frame step with extraction turne
 | **window** | composites the newest published frame (`app::frame`) | |
 | **loaders** | tags to GPU resources at map load and on demand; pipeline compile workers (`gfx`) | |
 
-**Hand-off.** The private renderer uses two mailbox modes (`frame_scene::mailbox`). They also define the hand-off required for display cutover.
+**Hand-off.** The sim never waits for the render thread. `frame_scene::mailbox` has one mode in every run (play, `--unpaced`, headless, `H2_BOOT_STOP_AT_PRESENT`, film export):
 
-| Mode | Used by | Behaviour |
-|---|---|---|
-| Paced | play | the sim publishes and goes on. The render thread keeps the last two scenes it took. If the sim published more than one since, the mailbox keeps the newest pending scene. The private mailbox counts replacements in `scene_private_replaced`; the planned display counter is `scene_dropped` |
-| Locked | headless capture, `--unpaced`, lab runs with `H2_BOOT_STOP_AT_PRESENT` | publish blocks while two scenes wait. The receiver takes every scene in order. The display draws each one once so present-indexed captures and lab frame rates keep their meaning. A private draw runs when a capture or parity request selects the scene |
+```
+sim:    publish(f1) publish(f2) publish(f3) publish(f4)    never waits
+queue:  [f1]        [f2]        [f2k, f3]   [f2k, f4]      f2k: read back
+render:       take f1 ...draws...           take f2k, take f4
+```
 
-The opt-in display worker can still block the sim when two transactions wait. A skipped scene can have guest-visible writes to a side surface, a sampled texture, or a flare ticket. Its successor must preserve these results before the display worker can drop it.
+| Case | Behaviour |
+|---|---|
+| a scene the render thread has not taken | the newest replaces it; `Stats::dropped` and the process count `timeline::scenes_dropped` rise (the window title's and the watermark's `dropped`) |
+| a frame a capture reads back (`render.capture`, `H2_BOOT_GFX`; `native_render::Frame::is_read_back`) | kept: drawn in order before the newest, up to `KEPT_CAPACITY` (8) waiting; past that it is replaced like any other and its capture fails |
+| the render thread has exited | `publish` returns the scene |
+
+The render thread keeps the last two scenes it took for the display frames between them (section 7); the queue holds none for it. A replaced scene changes nothing the tick reads: the frame step writes only the render-private store ([sim-render-split.md](../sim-bridge/sim-render-split.md), "The one rule"), and the renderer reads only the published frame, never guest memory. Under `--unpaced` the game runs at the sim's own rate, so the title's `guest` rate is the sim's and `shown` is what the window drew.
 
 **Residency.** At map activation the object loader reads the scenario's object palettes. It prioritises those definitions in its tag scan and queues each distinct render model for GPU upload once. Each model's upload publishes its geometry and its immutable material implementation masks together. The object planner checks the published state before accepting a draw. The BSP loader uses the same target-independent worker command for its geometry, material programs and stage textures.
 
@@ -299,7 +306,7 @@ The blend runs on the render thread on CPU (a few thousand rows; the slerp is ex
 
 **Pacing.** One frame per vsync at the display's rate, capped by `graphics.fps` (`H2_FPS`, `h2 play --fps`); 30 means one frame per scene. Alpha is computed for the predicted display time. On a variable-refresh display, present when ready up to the cap. The pacer is `frame-scene::pace` (rate, schedule, headroom cap and alpha) and the loop over it `frame-scene::display::DisplayLoop`.
 
-**The loop.** It runs in the frame owner on the render thread (`native_render::frame_graph::display_rate`, through `d3d::threaded::owner::DisplayRate`), only for a paced owner (`frame-scene.sink`, mailbox `Paced`).
+**The loop.** It runs in the frame owner on the render thread (`native_render::frame_graph::display_rate`) in every run with a renderer; the display frames come from the last two scenes the owner took, not from the mailbox.
 
 ```mermaid
 flowchart TD

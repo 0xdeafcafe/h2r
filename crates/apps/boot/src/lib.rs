@@ -1137,8 +1137,8 @@ fn run_configured(
             let (width, height) = output();
             let (dw, dh) = native_target().drawable;
             eprintln!("render: {width}x{height}; drawable {dw}x{dh}");
-            let locked = host.unpaced_display || stop_at.is_some() || host.film_capture.is_some();
-            Some(render_glue::install_game(&loaded.runtime, ctx, presenter, output, fps, render_options, locked, render_hooks)?)
+            let loading_screen = !(host.unpaced_display || stop_at.is_some() || host.film_capture.is_some());
+            Some(render_glue::install_game(&loaded.runtime, ctx, presenter, output, fps, render_options, loading_screen, render_hooks)?)
         }
         (true, _, _) => Some(render_glue::install_headless(&loaded.runtime)?),
     };

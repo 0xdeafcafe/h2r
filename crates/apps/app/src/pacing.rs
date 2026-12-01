@@ -292,6 +292,10 @@ pub struct Spread {
     /// The longest interval, including the one still open at the reading
     /// (a stall shows while it lasts).
     pub max_ms: f64,
+    /// The game's frames that never reached the window over the shell's
+    /// status window (the title's `dropped`); [`ShownSpread`] leaves it 0
+    /// and the shell fills it.
+    pub dropped: u64,
 }
 
 impl ShownSpread {
@@ -330,6 +334,7 @@ impl ShownSpread {
             p50_ms: rank(50.0),
             p99_ms: rank(99.0),
             max_ms: ms[ms.len() - 1].max(open),
+            dropped: 0,
         })
     }
 }

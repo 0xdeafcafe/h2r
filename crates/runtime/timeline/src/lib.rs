@@ -685,6 +685,21 @@ pub fn frames() -> u64 {
     FRAMES.load(Ordering::Relaxed)
 }
 
+static SCENES_DROPPED: AtomicU64 = AtomicU64::new(0);
+
+/// A sealed frame was replaced by a newer one before the render thread
+/// took it (`frame_scene::mailbox`): the game never waits for the render.
+#[inline]
+pub fn scene_dropped() {
+    SCENES_DROPPED.fetch_add(1, Ordering::Relaxed);
+}
+
+/// Frames counted by [`scene_dropped`] since the process started (the
+/// window title's and the watermark's `dropped`).
+pub fn scenes_dropped() -> u64 {
+    SCENES_DROPPED.load(Ordering::Relaxed)
+}
+
 /// Recorded events, ready to write.
 #[derive(Debug, Clone)]
 pub struct Trace {

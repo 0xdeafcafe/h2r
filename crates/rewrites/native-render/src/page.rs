@@ -25,9 +25,8 @@ pub struct PageFrames {
 }
 
 impl PageFrames {
-    /// `frames` should be a [`Mode::Paced`](frame_scene::mailbox::Mode)
-    /// mailbox: a locked one waits for room when the frame step publishes
-    /// a third frame before the page has taken one.
+    /// `frames`: the frame owner's mailbox, which never makes the page's
+    /// frame step wait for the page to take a frame.
     pub fn new(renderer: Renderer, presenter: gfx::Presenter, frames: Receiver<Frame>) -> Self {
         Self { renderer, presenter, frames }
     }

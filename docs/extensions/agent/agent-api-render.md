@@ -446,10 +446,8 @@ window (`host.window.resize`), reads `render.stats`'s `ui`, and expects
 h2 agent render.stats | jq .ui
 ```
 
-`display_rate` is present while a paced frame owner runs it: a window
-or GPU serve with the render thread on, `frame-scene.sink` not off, and no
-locked mailbox (`H2_BOOT_STOP_AT_PRESENT`, an unpaced display or a
-headless run lock it). Its fields, counted since the loop was installed:
+`display_rate` is present while a frame owner runs it: a window or GPU
+serve with the render thread on and `frame-scene.sink` not off. Its fields, counted since the loop was installed:
 
 | Field | Meaning |
 |---|---|

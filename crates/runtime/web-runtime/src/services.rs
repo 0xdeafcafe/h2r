@@ -877,9 +877,8 @@ mod enabled {
         ///   (`render_glue::frame_rate`), for the native frame owner's
         ///   display frames between scenes; the page draws each sealed
         ///   frame once.
-        /// - `locked: false`: a paced mailbox, the one
-        ///   `native_render::PageFrames` takes (a locked one blocks the
-        ///   page's one thread when the page falls two frames behind).
+        /// - `loading_screen: true`, as a played window; the host's loading
+        ///   screen thread is native only, so the page draws none.
         /// - profile: `run_plan::compiled_render_hooks()`, which is
         ///   `film::RenderHooks::Gpu` in the `gpu` build `draw` turns on,
         ///   as boot passes it with no film: every native stage's glue.
@@ -897,7 +896,7 @@ mod enabled {
                 output,
                 game::render_glue::frame_rate(Some(settings)),
                 options,
-                false,
+                true,
                 game::run_plan::compiled_render_hooks(),
             )
             .map_err(|e| format!("render: {e:#}"))

@@ -1,34 +1,31 @@
 //! The sim-to-render hand-off (docs/rewrites/frame-scene/frame-scene.md, section 6).
 //! Publish a sealed scene and the resources needed to draw it together.
-//! A display-paced reader retains the last two **taken** scenes itself.
+//! The publisher never waits: the newest scene replaces one the renderer
+//! has not taken, and the replacement is counted. A display-paced reader
+//! retains the last two **taken** scenes itself.
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use timeline::host_clock::Instant;
-
-/// Whether the presentation clock or the simulation sets the pace.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Mode {
-    /// Play. Replace the unread scene when the simulation runs ahead.
-    Paced,
-    /// Capture. Deliver every scene, in order, with room for two waiting.
-    Locked,
-}
 
 /// Counts for this render session. A taken scene may still be drawing.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Stats {
     pub published: u64,
     pub taken: u64,
-    /// Overwritten before the renderer could take them (paced only).
+    /// Replaced by a newer scene before the renderer could take them.
     pub dropped: u64,
     pub waiting: usize,
 }
 
-const LOCKED_CAPACITY: usize = 2;
+/// Kept scenes (a capture's) the queue holds at most. Past it a kept scene
+/// is published as any other and can be replaced; its capture then fails.
+pub const KEPT_CAPACITY: usize = 8;
 
 struct Queue<T> {
-    scenes: VecDeque<T>,
+    /// Oldest first, each with whether it is kept. Only the newest can be
+    /// a scene that is not kept.
+    scenes: VecDeque<(T, bool)>,
     published: u64,
     taken: u64,
     dropped: u64,
@@ -36,7 +33,9 @@ struct Queue<T> {
 }
 
 struct Shared<T> {
-    mode: Mode,
+    /// Whether a scene must be drawn rather than replaced (a frame a
+    /// capture reads back).
+    keeps: fn(&T) -> bool,
     queue: Mutex<Queue<T>>,
     changed: Condvar,
 }
@@ -60,7 +59,7 @@ impl<T> Shared<T> {
 /// Owned by the sim thread. Dropping it lets the renderer drain and exit.
 pub struct Publisher<T>(Arc<Shared<T>>);
 
-/// Owned by the render thread. Dropping it wakes a blocked publisher.
+/// Owned by the render thread. Once it drops, publishing returns the scene.
 pub struct Receiver<T>(Arc<Shared<T>>);
 
 /// The next event for a receiver waiting for a display slot.
@@ -70,11 +69,13 @@ pub enum Wait<T> {
     Closed,
 }
 
-pub fn channel<T>(mode: Mode) -> (Publisher<T>, Receiver<T>) {
+/// A mailbox whose scenes `keeps` says yes to are not replaced (up to
+/// [`KEPT_CAPACITY`] waiting); any other scene is replaced by a newer one.
+pub fn channel<T>(keeps: fn(&T) -> bool) -> (Publisher<T>, Receiver<T>) {
     let shared = Arc::new(Shared {
-        mode,
+        keeps,
         queue: Mutex::new(Queue {
-            scenes: VecDeque::with_capacity(LOCKED_CAPACITY),
+            scenes: VecDeque::with_capacity(2),
             published: 0,
             taken: 0,
             dropped: 0,
@@ -87,27 +88,24 @@ pub fn channel<T>(mode: Mode) -> (Publisher<T>, Receiver<T>) {
 
 impl<T> Publisher<T> {
     /// Hand over a scene, or return it if the render thread has exited.
-    /// Only a locked publisher waits for space.
+    /// Never waits: a scene the renderer has not taken is replaced unless
+    /// it is kept, and the replacement counts as dropped (here and in
+    /// `timeline::scenes_dropped`).
     pub fn publish(&self, scene: T) -> Result<(), T> {
         let mut queue = self.0.lock();
-        let mut replaced = None;
-        match self.0.mode {
-            Mode::Paced => {
-                replaced = queue.scenes.pop_back();
-                queue.dropped += u64::from(replaced.is_some());
-            }
-            Mode::Locked => {
-                queue = self
-                    .0
-                    .changed
-                    .wait_while(queue, |q| !q.disconnected && q.scenes.len() == LOCKED_CAPACITY)
-                    .unwrap_or_else(|e| e.into_inner());
-            }
-        }
         if queue.disconnected {
             return Err(scene);
         }
-        queue.scenes.push_back(scene);
+        let replaced = match queue.scenes.back() {
+            Some((_, false)) => queue.scenes.pop_back(),
+            _ => None,
+        };
+        if replaced.is_some() {
+            queue.dropped += 1;
+            timeline::scene_dropped();
+        }
+        let kept = (self.0.keeps)(&scene) && queue.scenes.len() < KEPT_CAPACITY;
+        queue.scenes.push_back((scene, kept));
         queue.published += 1;
         drop(queue);
         self.0.changed.notify_all();
@@ -168,10 +166,8 @@ impl<T> Receiver<T> {
     }
 
     fn take_front(&self, mut queue: MutexGuard<'_, Queue<T>>) -> Option<T> {
-        let scene = queue.scenes.pop_front()?;
+        let (scene, _) = queue.scenes.pop_front()?;
         queue.taken += 1;
-        drop(queue);
-        self.0.changed.notify_all();
         Some(scene)
     }
 
@@ -186,7 +182,6 @@ impl<T> Drop for Receiver<T> {
         queue.disconnected = true;
         let unread = std::mem::take(&mut queue.scenes);
         drop(queue);
-        self.0.changed.notify_all();
         drop(unread);
     }
 }
@@ -198,9 +193,18 @@ mod tests {
     use std::thread;
     use std::time::Duration;
 
+    fn none(_: &u32) -> bool {
+        false
+    }
+
+    /// Even numbers stand for frames a capture reads back.
+    fn even(n: &u32) -> bool {
+        n % 2 == 0
+    }
+
     #[test]
-    fn paced_replaces_only_scenes_the_reader_has_not_taken() {
-        let (tx, rx) = channel(Mode::Paced);
+    fn the_newest_scene_replaces_one_the_renderer_has_not_taken() {
+        let (tx, rx) = channel(none);
         assert_eq!(rx.try_take(), None);
         tx.publish(1).unwrap();
         assert_eq!(rx.take(), Some(1));
@@ -214,53 +218,75 @@ mod tests {
         assert_eq!(rx.stats(), Stats { published: 5, taken: 2, dropped: 3, waiting: 0 });
     }
 
+    /// The sim publishes a thousand scenes while the renderer takes none:
+    /// every publish returns at once on the publishing thread.
     #[test]
-    fn locked_blocks_at_two_and_delivers_every_scene_in_order() {
-        let (tx, rx) = channel(Mode::Locked);
-        tx.publish(1).unwrap();
-        tx.publish(2).unwrap();
-        let (started, ready) = mpsc::sync_channel(0);
-        let (completed, done) = mpsc::channel();
+    fn the_publisher_never_waits_for_the_renderer() {
+        let (tx, rx) = channel(none);
+        let (done, finished) = mpsc::channel();
         let writer = thread::spawn(move || {
-            started.send(()).unwrap();
-            tx.publish(3).unwrap();
-            completed.send(()).unwrap();
+            for frame in 0..1000 {
+                tx.publish(frame).unwrap();
+            }
+            done.send(tx.stats()).unwrap();
+            tx
         });
-        ready.recv().unwrap();
-        assert_eq!(
-            done.recv_timeout(Duration::from_millis(30)),
-            Err(mpsc::RecvTimeoutError::Timeout)
-        );
-        assert_eq!(rx.stats().waiting, 2);
-        assert_eq!(rx.take(), Some(1));
-        done.recv_timeout(Duration::from_secs(5)).unwrap();
-        writer.join().unwrap();
-        assert_eq!(rx.take(), Some(2));
-        assert_eq!(rx.take(), Some(3));
-        assert_eq!(rx.take(), None);
-        assert_eq!(rx.stats(), Stats { published: 3, taken: 3, dropped: 0, waiting: 0 });
+        let stats = finished.recv_timeout(Duration::from_secs(5)).expect("the publisher never waits");
+        assert_eq!(stats, Stats { published: 1000, taken: 0, dropped: 999, waiting: 1 });
+        let _tx = writer.join().unwrap();
+        assert_eq!(rx.try_take(), Some(999));
     }
 
     #[test]
-    fn render_thread_exit_returns_a_waiting_scene_to_its_publisher() {
-        let (tx, rx) = channel(Mode::Locked);
+    fn drops_reach_the_process_count_the_window_reads() {
+        let before = timeline::scenes_dropped();
+        let (tx, _rx) = channel(none);
+        for frame in 0..4 {
+            tx.publish(frame).unwrap();
+        }
+        // Other tests publish at the same time: the count rose by at least ours.
+        assert!(timeline::scenes_dropped() >= before + 3);
+    }
+
+    #[test]
+    fn a_kept_scene_is_drawn_before_the_newest_and_never_replaced() {
+        let (tx, rx) = channel(even);
+        for frame in [1, 2, 3, 5, 4, 7] {
+            tx.publish(frame).unwrap();
+        }
+        assert_eq!(tx.stats(), Stats { published: 6, taken: 0, dropped: 3, waiting: 3 });
+        assert_eq!(rx.try_take(), Some(2));
+        assert_eq!(rx.try_take(), Some(4));
+        assert_eq!(rx.try_take(), Some(7));
+        assert_eq!(rx.try_take(), None);
+    }
+
+    #[test]
+    fn kept_scenes_past_the_capacity_are_replaced_like_any_other() {
+        let (tx, rx) = channel(even);
+        let cap = KEPT_CAPACITY as u32;
+        for frame in 0..cap + 2 {
+            tx.publish(frame * 2).unwrap();
+        }
+        let stats = tx.stats();
+        assert_eq!((stats.waiting, stats.dropped), (KEPT_CAPACITY + 1, 1));
+        let taken: Vec<u32> = std::iter::from_fn(|| rx.try_take()).collect();
+        let mut want: Vec<u32> = (0..cap).map(|f| f * 2).collect();
+        want.push((cap + 1) * 2);
+        assert_eq!(taken, want);
+    }
+
+    #[test]
+    fn render_thread_exit_returns_the_scene_to_its_publisher() {
+        let (tx, rx) = channel(none);
         tx.publish(1).unwrap();
-        tx.publish(2).unwrap();
-        let (started, ready) = mpsc::sync_channel(0);
-        let (completed, done) = mpsc::channel();
-        let writer = thread::spawn(move || {
-            started.send(()).unwrap();
-            completed.send(tx.publish(3)).unwrap();
-        });
-        ready.recv().unwrap();
         drop(rx);
-        assert_eq!(done.recv_timeout(Duration::from_secs(5)).unwrap(), Err(3));
-        writer.join().unwrap();
+        assert_eq!(tx.publish(2), Err(2));
     }
 
     #[test]
     fn producer_shutdown_wakes_a_reader_waiting_for_its_first_scene() {
-        let (tx, rx) = channel::<u32>(Mode::Paced);
+        let (tx, rx) = channel::<u32>(none);
         let (started, ready) = mpsc::sync_channel(0);
         let (completed, done) = mpsc::channel();
         let reader = thread::spawn(move || {
@@ -275,7 +301,7 @@ mod tests {
 
     #[test]
     fn a_timed_take_prefers_a_queued_scene_and_distinguishes_deadline_from_close() {
-        let (tx, rx) = channel(Mode::Paced);
+        let (tx, rx) = channel(none);
         assert!(matches!(rx.take_until(Instant::now()), Wait::Deadline));
         tx.publish(1).unwrap();
         drop(tx);

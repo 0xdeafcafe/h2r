@@ -284,7 +284,7 @@ passes:
 | output | the canvas's size, read live (`services::draw::resize`) | the window's size natively |
 | options | the page's Graphics rows, read live (`services::draw::set_options`) | `render_glue::render_options` natively |
 | fps | `render_glue::frame_rate` over the plan's settings store | the same row; only the native owner's display frames read it |
-| locked | `false` | a paced mailbox, the one `native_render::PageFrames` takes |
+| loading_screen | `true` | as a played window; the loading screen thread is native only, so the page draws none |
 | profile | `run_plan::compiled_render_hooks()`, `film::RenderHooks::Gpu` in the `gpu` build | boot's with no film |
 
 Only the frame owner is a host service. On wasm32 `install_game` hands it

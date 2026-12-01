@@ -173,8 +173,8 @@ h2 agent render.parity '{"arm": true}'
   | `h2 serve`, `h2 run` with `H2_BOOT_GFX=<dir>` | yes, on a headless GPU (`H2_BOOT_GFX_EVERY=never` writes no other PNGs) |
   | `h2 serve`, `h2 run` without it, light hosts, sim mode | `UNAVAILABLE`: no renderer |
 
-  The capture answers `UNAVAILABLE` when its selected tick's present sealed no frame or when the display-paced mailbox replaced
-  the frame before the frame owner drew it; ask again.
+  The capture answers `UNAVAILABLE` when its selected tick's present sealed no frame or when the mailbox replaced
+  the frame before the frame owner drew it (it keeps up to 8 frames a capture reads back; frame-scene.md, section 6); ask again.
 
   With `pass`, the frame recorder (`render.frame`) is armed at the end of the tick
   before and reads that pass back at 1x as `render.frame`'s `snap` does

@@ -54,7 +54,11 @@ pub fn install_headless(rt: &runtime::Runtime) -> anyhow::Result<Installed> {
 /// A renderer on `ctx` at `output`'s size, drawing on the frame owner's
 /// thread at `fps` and presenting on `presenter`. Each scene the frame step
 /// seals becomes a `native_render::Frame` and goes to the owner through the
-/// mailbox (`locked`: every frame in order, for captures and films).
+/// mailbox, which never makes the frame step wait: the newest frame
+/// replaces one the owner has not taken, unless a capture reads that one
+/// back. `loading_screen`: the host draws the loading screen while a load
+/// keeps the guest from sealing frames (off for runs that capture presents
+/// in order: headless, present-limited, film export, `--unpaced`).
 #[cfg(feature = "gpu")]
 pub fn install_game(
     rt: &runtime::Runtime,
@@ -63,7 +67,7 @@ pub fn install_game(
     output: crate::run_opts::NativeSize,
     fps: FrameRate,
     options: LiveOptions,
-    locked: bool,
+    loading_screen: bool,
     profile: film::RenderHooks,
 ) -> anyhow::Result<Installed> {
     anyhow::ensure!(
@@ -73,8 +77,7 @@ pub fn install_game(
     let vblank = install_guest(rt);
     let archive = gfx::pipeline_store::default_path().map(|path| path.with_added_extension("native-v1"));
     native_render::pipelines::start(archive);
-    let mode = if locked { frame_scene::mailbox::Mode::Locked } else { frame_scene::mailbox::Mode::Paced };
-    let (publisher, frames) = frame_scene::mailbox::channel(mode);
+    let (publisher, frames) = frame_scene::mailbox::channel(native_render::Frame::is_read_back);
     anyhow::ensure!(FRAMES.set(publisher).is_ok(), "the renderer is installed once per process");
     render_bridge::scene_step::set_seal_observer(Some(render_bridge::scene_step::SealObserver { sealed, reset }));
     crate::native_world_glue::set_render_device(ctx.device.clone(), ctx.queue.clone());
@@ -98,11 +101,11 @@ pub fn install_game(
         None
     };
     // While a load keeps the guest thread from sealing frames, the host
-    // draws the loading screen (`crate::loading_host`). A locked run
-    // (captures, films) takes every frame in order: it has none.
+    // draws the loading screen (`crate::loading_host`). A run that
+    // captures presents in order (captures, films) has none.
     #[cfg(not(target_arch = "wasm32"))]
     {
-        if !locked {
+        if loading_screen {
             crate::loading_host::spawn(|frame| FRAMES.get().is_some_and(|frames| frames.publish(frame).is_ok()));
         }
     }

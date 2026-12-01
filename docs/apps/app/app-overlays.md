@@ -54,6 +54,7 @@ never overlap.
                                                        game 28.4 fps  ·  35.2 ms
                                                                        cpu 24 ms
                                 shown 8.8 fps  ·  p50 113  ·  p99 140  ·  max 166 ms
+                                                                      dropped 42
                     h2recomp development build                  map 01a_tutorial
                a1987da master  ·  2026-11-15 14:02 UTC   metal, render thread on
 ```
@@ -75,7 +76,8 @@ Both panels sit on the same bottom margin; the live panel grows upwards.
   window's present). The render thread draws only the newest of the
   frames sealed while it was busy, so `shown` below `game` means it fell
   behind, and a wide p50 to max spread is the jitter a steady `game`
-  rate hides. The map is the level map the game
+  rate hides. `dropped` (only when some were) is the title's count: the
+  game's frames that never reached the window over the last 5 s. The map is the level map the game
   opened last (`kernel::level::last_map`: `maps\<name>.map`, the shared
   maps left out). Then the wgpu backend, whether the render thread is on,
   the raster of the frame being shown, and the drawable size, both in
@@ -87,7 +89,10 @@ Both panels sit on the same bottom margin; the live panel grows upwards.
 - The window title (`status_in_title`) reads `guest` (the frame clock),
   `drawn` (the game's frames the render thread published), `made`
   (display frames between them, above 30 fps), `shown` and `dropped`
-  (published frames the window replaced unshown), over 5 s.
+  (sealed frames the render thread never took, `timeline::scenes_dropped`,
+  plus published frames the window replaced unshown), over 5 s. The game
+  never waits for the render thread
+  ([frame-scene.md](../../rewrites/frame-scene/frame-scene.md), section 6).
 - Drawing is host-side only, at present time, over the scaled game image
   (inside any letterbox or pillarbox), never in guest memory. Timing
   numbers refresh every 250 ms and the dimensions update with the

@@ -114,7 +114,7 @@ fn the_frame_owner_reads_a_frame_back_as_presented() {
     let Ok(ctx) = GfxContext::headless() else { return };
     let presenter = gfx::Presenter::sink(&ctx, (64, 48), Box::new(|_, _, _, _| {}));
     let renderer = Renderer::new(ctx, (64, 48));
-    let (publisher, frames) = frame_scene::mailbox::channel(frame_scene::mailbox::Mode::Locked);
+    let (publisher, frames) = frame_scene::mailbox::channel(native_render::Frame::is_read_back);
     let display = native_render::frame_graph::display_rate::Display::new(|| {
         frame_scene::pace::Rate::from_setting(30)
     });
@@ -146,7 +146,7 @@ fn the_frame_owner_follows_the_output_size_each_turn() {
     let Ok(ctx) = GfxContext::headless() else { return };
     let presenter = gfx::Presenter::sink(&ctx, (64, 48), Box::new(|_, _, _, _| {}));
     let renderer = Renderer::new(ctx, (64, 48));
-    let (publisher, frames) = frame_scene::mailbox::channel(frame_scene::mailbox::Mode::Locked);
+    let (publisher, frames) = frame_scene::mailbox::channel(native_render::Frame::is_read_back);
     let display = native_render::frame_graph::display_rate::Display::new(|| {
         frame_scene::pace::Rate::from_setting(30)
     });

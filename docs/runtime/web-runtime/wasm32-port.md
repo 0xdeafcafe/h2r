@@ -79,7 +79,7 @@ Per crate. "Build" is what stops `cargo check --target wasm32-unknown-unknown`;
 |---|---|---|---|
 | `sim-core` | none: `lanes.rs` falls back to `lanes::scalar` | checked regions need the host's floating-point exception flags, which wasm has none of | `det/host.rs` `soft`: the status word in software (MXCSR's layout), binary32 operations on the `simd` crate's model, binary64 on wasm's own with inexact proven by integer arithmetic; `soft_flags_match_the_hardware` holds it to the native host's flags (**Code**) |
 | `sim-world` | none (deps: `sim-core`) | none | in the check |
-| `frame-scene` | none (deps: `frame-types`, `bytemuck`, `serde`) | `Stamp::published` and `display::DisplayLoop` take `std::time::Instant`; `mailbox` blocks on a `Condvar` when full or empty | in the check. A host clock type from the page's `performance.now` in place of `Instant`, and `try_publish`/`try_take` for a one-thread host |
+| `frame-scene` | none (deps: `frame-types`, `bytemuck`, `serde`) | `Stamp::published` and `display::DisplayLoop` take `std::time::Instant`; `mailbox`'s receiver blocks on a `Condvar` when empty (its publisher never waits) | in the check. A host clock type from the page's `performance.now` in place of `Instant`, and `try_publish`/`try_take` for a one-thread host |
 | `simd`, `x87` | none; `Instant` only in benches under `cfg(test)` | none | checked through `sim-core` |
 | `sim-anim`, `sim-havok`, `sim-game`, `sim-sound` | none found: deps are `sim-core`, `sim-world`, `simd`, `x87` | none | wave 2 |
 | `sim-objects`, `sim-players`, `sim-effects`, `sim-state` | none found: `guest-layout` without `runtime-glue` is `paste` only | none | wave 2 |

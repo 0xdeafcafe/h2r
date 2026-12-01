@@ -655,7 +655,12 @@ impl Shell {
                             t.at.elapsed().as_secs_f64(),
                         )
                     });
-                let shown = self.status.spread.spread(self.status.epoch.elapsed());
+                let dropped = self.status.dropped.count();
+                let shown = self
+                    .status
+                    .spread
+                    .spread(self.status.epoch.elapsed())
+                    .map(|s| crate::pacing::Spread { dropped, ..s });
                 self.watermark_text = Some(WatermarkText {
                     at: Instant::now(),
                     frames,
@@ -826,7 +831,9 @@ impl Shell {
             .record(now, stats.published.saturating_sub(stats.made));
         let made_fps = self.status.made.record(now, stats.made);
         let shown_fps = self.status.shown.record(now, stats.shown);
-        self.status.dropped.record(now, stats.dropped);
+        // Frames the window replaced unshown, and sealed frames the render
+        // thread never took (the game never waits for it).
+        self.status.dropped.record(now, stats.dropped + timeline::scenes_dropped());
         self.status.last = Instant::now();
         let mut line = format!(
             "{} | guest {:.1} fps | drawn {:.1} fps",

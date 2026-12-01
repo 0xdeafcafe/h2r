@@ -122,7 +122,8 @@ impl LiveStats {
 }
 
 /// The live-run panel, one fact a line. `shown` is how evenly new frames
-/// reached the window; `renderer` is the backend and how it runs (`metal,
+/// reached the window and how many of the game's frames never did (a line
+/// only when some were dropped); `renderer` is the backend and how it runs (`metal,
 /// render thread on`).
 pub fn stats_lines(stats: Option<&LiveStats>, shown: Option<&Spread>, map: Option<&str>, renderer: &str) -> Vec<String> {
     let mut f: Vec<String> = Vec::new();
@@ -140,6 +141,9 @@ pub fn stats_lines(stats: Option<&LiveStats>, shown: Option<&Spread>, map: Optio
             "shown {:.1} fps{SEP}p50 {:.0}{SEP}p99 {:.0}{SEP}max {:.0} ms",
             s.fps, s.p50_ms, s.p99_ms, s.max_ms
         ));
+        if s.dropped > 0 {
+            f.push(format!("dropped {}", s.dropped));
+        }
     }
     if let Some(m) = map {
         f.push(format!("map {m}"));
@@ -617,13 +621,14 @@ mod tests {
     #[test]
     fn the_live_panel_with_frame_stats() {
         let s = LiveStats::from_summary(&summary());
-        let shown = Spread { fps: 8.8, p50_ms: 112.6, p99_ms: 140.2, max_ms: 166.0 };
+        let shown = Spread { fps: 8.8, p50_ms: 112.6, p99_ms: 140.2, max_ms: 166.0, dropped: 42 };
         assert_eq!(
             stats_lines(Some(&s), Some(&shown), Some("01a_tutorial"), "metal, render thread on"),
             vec![
                 "game 28.4 fps  \u{b7}  35.2 ms",
                 "cpu 24 ms",
                 "shown 8.8 fps  \u{b7}  p50 113  \u{b7}  p99 140  \u{b7}  max 166 ms",
+                "dropped 42",
                 "map 01a_tutorial",
                 "metal, render thread on",
             ]

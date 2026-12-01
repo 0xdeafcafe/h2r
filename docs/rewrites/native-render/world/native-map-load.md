@@ -127,7 +127,8 @@ guest sealed   the next sealed frame replaces it; the loop sees it and rests
    loading pass (the one that samples the back buffer's hold) to
    `game::loading_host`, which keeps them.
 3. `game::loading_host` runs on a thread of its own (`load-screen`, not in
-   locked runs, which take every frame in order). Once `load_progress` is
+   runs that capture presents in order: headless, `--unpaced`,
+   `H2_BOOT_STOP_AT_PRESENT`, film export; `install_game`'s `loading_screen`). Once `load_progress` is
    not idle, a guest frame has not sealed for `QUIET` (100 ms) and a
    `Kept` exists, `Replay` plans the screen again: the host clock takes the
    place of the game clock, the share is `max(guest share, load_progress

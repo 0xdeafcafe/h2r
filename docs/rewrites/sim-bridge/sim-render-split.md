@@ -25,8 +25,11 @@ Evidence labels as in [docs-style.md](../../meta/docs-style.md): **E**, **Code**
 | A frame step leaves every hashed byte as it found it | `impl.sim.frame-guard`: the arena's dirty pages across the frame step, named by page and writer (slice 1) |
 | The tick never reads a byte a frame step wrote | the reader census of each render-private field (slices 2 and 8) |
 | A run's hash series is the same with the render skipped and with it drawn in any window | the render-blind gate ([The proof](#the-proof)) |
+| The sim never waits for the render | `frame_scene::mailbox`: `publish` never blocks; the newest sealed frame replaces one the render thread has not taken, counted in `timeline::scenes_dropped` (the title's and the watermark's `dropped`); a frame a capture reads back is kept, up to 8 ([frame-scene.md](../frame-scene/frame-scene.md), section 6). Tests: `the_publisher_never_waits_for_the_renderer` and the other unit tests in `mailbox.rs` |
 
 The second rule is answered by drawing one copy, at display size, in every session: no second, retail-shaped frame exists for the guest to read, and no readback reaches memory the tick reads.
+
+The fourth follows from the first three: a frame the render thread never takes changes nothing the tick reads, so the sim can publish and go on. The renderer reads only what the published frame carries, never guest memory after the publish, so the sim may overwrite the arena at once.
 
 ## Couplings
 

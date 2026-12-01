@@ -29,14 +29,22 @@ pub struct Frame {
     pub observe: Option<crate::frame_graph::Observe>,
 }
 
+impl Frame {
+    /// A capture reads this frame back, so the mailbox keeps it rather
+    /// than replace it with a newer one (`frame_scene::mailbox::channel`).
+    pub fn is_read_back(&self) -> bool {
+        self.readback.is_some()
+    }
+}
+
 /// What a [`Readback`] is answered with: the presented frame's size and
 /// tightly packed RGBA8 rows, or why there are none.
 pub type ReadbackResult = Result<((u32, u32), Vec<u8>), String>;
 
 /// A request for one frame's pixels as presented, answered once by the
 /// frame owner after it presents the frame. Dropped unanswered (the
-/// display-paced mailbox replaced the frame before it was drawn), it is
-/// answered with an error.
+/// mailbox replaced the frame before it was drawn, past its kept
+/// capacity), it is answered with an error.
 pub struct Readback(Option<Box<dyn FnOnce(ReadbackResult) + Send>>);
 
 impl Readback {

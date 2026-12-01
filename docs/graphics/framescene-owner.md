@@ -115,8 +115,7 @@ At Swap, `game::frame_cutover` supplies the scene to `d3d::threaded::owner`. The
 
 | Mode | Mailbox (`frame_scene::mailbox`) | Display worker |
 |---|---|---|
-| Paced | keeps the newest pending scene | accepts two waiting transactions |
-| Locked | blocks at two waiting scenes | accepts two waiting transactions |
+| Every run | keeps the newest pending scene and the frames a capture reads back; never blocks the sim | accepts two waiting transactions |
 
 - An adopted frame releases one slot before recording. A declined frame releases its slot after its original Swap. Both execute in order, because later guest commands can reuse their surfaces, sampled textures and flare tickets.
 - The window takes the newest finished picture from its triple buffer. Capture requests can pin a scene across two draws and wake the renderer during pause. A display pass snapshot comes from the renderer that presented that Swap, at the requested pass boundary.
@@ -145,7 +144,7 @@ Elsewhere:
 | `boot::scene_glue` | `the_sinks_frame_is_reported_by_slot_and_per_game_view` |
 | `agent_proto` | `a_scenes_carried_part_prints_only_when_the_sink_recorded` |
 | `native-render/tests/world_layers_gpu/frame_graph.rs` | typed and carried draws on shared attachments, a copy followed by a later sample, same-tick private retail/E3 equality |
-| mailbox, threaded worker, parity RPC | replacement and two-scene backpressure; original-command fallback, visibility tickets, retained snapshots, a following menu frame; a private clear changed to exercise the differing-pixel result |
+| mailbox, threaded worker, parity RPC | replacement, kept capture frames and a publisher that never waits; original-command fallback, visibility tickets, retained snapshots, a following menu frame; a private clear changed to exercise the differing-pixel result |
 
 ## Cutover status and gate
 
