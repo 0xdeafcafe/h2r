@@ -8,7 +8,13 @@
 
 import { SOUND } from "../halo2/crtAudio";
 
-export type DashCue = "move" | "select" | "back" | "fly" | "complete" | "stroke1" | "stroke2" | "error";
+export type DashCue = "move" | "select" | "back" | "fly" | "complete" | "stroke1" | "stroke2" | "error" | NotifyCue;
+
+/** Retail's Live notifications: OnGameInvite, OnFriendRequest,
+ * OnFriendOnline and OnFriendOffline play a sound and nothing else
+ * (x_default.xip's default.xap:166-169, 1091-1109); their files are in the
+ * online dashboard, not in our set, so ours are by ear. */
+export type NotifyCue = "invite" | "request" | "online" | "offline";
 
 /** The cues' levels and shapes. */
 export const DASH_SOUND = {
@@ -36,6 +42,15 @@ export const DASH_SOUND = {
   /** The flight: noise through a band that sweeps up and back, and a low
    * swell, over the level change's second. */
   fly: { seconds: 1, from: 260, to: 2600, q: 1.4, peak: 0.12, low: [70, 110], lowPeak: 0.05 },
+  /** A game invitation ("Game Invite.wav"): three notes rising, a major
+   * triad, the brightest of the four, by ear. */
+  invite: { notes: [880, 1109, 1319], gap: 0.09, peak: 0.05, length: 0.2 },
+  /** A friend request ("Friend Request.wav"): two notes rising a fourth, by ear. */
+  request: { notes: [988, 1319], gap: 0.11, peak: 0.05, length: 0.18 },
+  /** A friend coming online: a soft rise, by ear. */
+  online: { from: 660, to: 990, peak: 0.035, length: 0.24 },
+  /** A friend going offline: the same fall, by ear. */
+  offline: { from: 990, to: 660, peak: 0.03, length: 0.24 },
 } as const;
 
 export interface DashSound {
@@ -137,11 +152,12 @@ export function createDashSound(): DashSound {
         case "fly": fly(t); break;
         case "stroke1": stroke(t, DASH_SOUND.stroke1); break;
         case "stroke2": stroke(t, DASH_SOUND.stroke2); break;
-        case "error": {
-          const e = DASH_SOUND.error;
+        case "error": case "invite": case "request": {
+          const e = DASH_SOUND[kind];
           e.notes.forEach((hz, i) => tone(t + i * e.gap, hz, hz, e.peak, e.length));
           break;
         }
+        case "online": case "offline": { const o = DASH_SOUND[kind]; tone(t, o.from, o.to, o.peak, o.length); break; }
       }
     },
     dispose() {

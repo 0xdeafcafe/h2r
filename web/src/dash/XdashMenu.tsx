@@ -22,7 +22,7 @@ import { For, createEffect, createSignal, on, onCleanup, onMount, type JSX } fro
 import type { AccountsInput, AccountsModel, AccountsOutcome } from "../xdash/accounts";
 import { type Crop, DISC, type GamesInput, type GamesModel, type GamesOutcome } from "../xdash/games";
 import { createXdash, type Xdash } from "../xdash/scene";
-import { createDashSound } from "./dashSound";
+import { createDashSound, type NotifyCue } from "./dashSound";
 import { KEYBOARD_FIELDS, mountKeyboardInput, type KeyboardField, type KeyboardInputMount } from "./keyboardInput";
 import { inputMode } from "./input";
 import { mountMessageDialog } from "./messageDialog";
@@ -82,6 +82,8 @@ export interface XdashMenuApi {
    * they scroll its text, as page up and down do), A picks the lit bar, B
    * backs out; none while the camera moves. */
   live(input: LiveInput): LiveOutcome;
+  /** Play one of the notifications' sounds (dashSound.ts NotifyCue). */
+  notify(kind: NotifyCue): void;
   /** Input on CREATE ACCOUNT? or SIGN-IN CODE; none while the camera moves. */
   code(input: CodeInput): CodeOutcome;
   /** To the List (flown to from wherever the camera is), the highlight on
@@ -281,6 +283,7 @@ export default function XdashMenu(props: {
       tell: (text, f, ok) => { closed = () => f(); if (!ok) sound.cue("error"); dash.message.tell(text, now()); },
       ask: (text, d, f) => { closed = (a) => f(a === "yes" ? "yes" : "no"); dash.message.ask(text, d, now()); },
       press: () => { dash.press(); sound.cue("select"); },
+      notify: (kind) => sound.cue(kind),
       live: (input) => {
         if (input !== "pageUp" && input !== "pageDown" && toMessage(input)) return { kind: "moved" };
         const v = props.live;

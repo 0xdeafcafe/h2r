@@ -200,6 +200,38 @@ export function liveBack(state0: LiveState, data: LiveData): LiveState | "menu" 
   }
 }
 
+/** What the notifications compare: the pending invitations' ids, the
+ *  requests to you, and the friends online (playing, online or away). */
+export interface NotifySnapshot { invites: readonly number[]; requests: readonly string[]; online: readonly string[] }
+
+/** The snapshot of the dashboard's data (owner's decision M3: sounds and
+ *  live counts, no toast). */
+export function notifySnapshot(data: Pick<LiveData, "rows" | "mail">): NotifySnapshot {
+  return {
+    invites: data.mail.filter((m) => m.kind === "invite").map((m) => m.id),
+    requests: data.rows.filter((r) => r.kind === "request").map((r) => r.xuid!),
+    online: data.rows.filter((r) => r.kind === "playing" || r.kind === "online" || r.kind === "away").map((r) => r.xuid!),
+  };
+}
+
+export type NotifyKind = "invite" | "request" | "online" | "offline";
+
+/** The sounds between two snapshots, at most one of each: a new invitation,
+ *  a new request, a friend come online, a friend gone offline (retail's
+ *  OnGameInvite, OnFriendRequest, OnFriendOnline, OnFriendOffline). None
+ *  against no earlier snapshot (`prev` null: the data's first read), so a
+ *  page load stays quiet. */
+export function notifyCues(prev: NotifySnapshot | null, next: NotifySnapshot): NotifyKind[] {
+  if (!prev) return [];
+  const added = <T>(a: readonly T[], b: readonly T[]) => b.some((x) => !a.includes(x));
+  const out: NotifyKind[] = [];
+  if (added(prev.invites, next.invites)) out.push("invite");
+  if (added(prev.requests, next.requests)) out.push("request");
+  if (added(prev.online, next.online)) out.push("online");
+  if (added(next.online, prev.online)) out.push("offline");
+  return out;
+}
+
 /** The questions, AskQuestion with NO lit (design.md "A friend, a request"). */
 export const ASK = {
   remove: (tag: string) => `Remove ${tag} from your friends?`,

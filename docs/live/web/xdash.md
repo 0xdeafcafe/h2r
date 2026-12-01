@@ -161,9 +161,14 @@ message closes (retail's Completion Beep, by ear), the keyboard's two
 keystrokes (`stroke1` a light tick as the highlight moves, `stroke2` a
 firmer click as a key is pressed, after Global Keyboard Stroke 1 and 2, by
 ear), two low notes for a refused key (`error`, after Global Error Message
-B, by ear), and a band of noise that
-sweeps up and back with a low swell while the camera flies between screens
-(`DASH_SOUND`). All made with Web Audio; no retail sound ships. The room's
+B, by ear), a band of noise that
+sweeps up and back with a low swell while the camera flies between screens,
+and the four Live notifications, retail's only cue for them
+(`OnGameInvite`, `OnFriendRequest`, `OnFriendOnline`, `OnFriendOffline` in
+`x_default.xip`'s `default.xap`, whose sound files aren't in our set): three
+rising notes for a game invitation, two for a friend request, a soft rise
+for a friend coming online and the same fall for one going offline, all by
+ear ([friends.md](xdash/friends.md#notifications)) (`DASH_SOUND`). All made with Web Audio; no retail sound ships. The room's
 mute (`h2r-room-sound`) mutes them, and they start with the visitor's first
 key, click or touch. The room's TV has its own (`crtAudio.ts`).
 
@@ -190,7 +195,8 @@ key, click or touch. The room's TV has its own (`crtAudio.ts`).
     and the scroll arrows ([account.md](xdash/account.md#the-list-states));
   - the Live level's 0.25 s crossfade between its states, the message
     area's words for a friend or a message, and a message's text scrolling
-    past the bars' ends ([friends.md](xdash/friends.md#the-screen)).
+    past the bars' ends ([friends.md](xdash/friends.md#the-screen)), and
+    the four Live notification sounds, by ear.
 - `orangeEggGlow` is drawn solid: the 5960 material is textured (`Pulse1`)
   and Theseus doesn't trace the texture.
 - The camera's flight eases out where the retail's keeps a constant rate.

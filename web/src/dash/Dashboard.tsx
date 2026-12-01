@@ -64,7 +64,7 @@ import { useMotd } from "../state/motd";
 import { motdHeader } from "../lib/motd";
 import { MENU_WORDS, keepMenu, keptItem, keptMenu, menuFor, settingsRows, type MenuId, type SectionId } from "./menu";
 import XdashMenu, { type LiveInput, type XdashMenuApi } from "./XdashMenu";
-import { ASK, KEYBOARD_TITLE, liveBack, liveFromPath, livePath, livePick, liveResolve, liveView, type LiveData, type LivePick, type LiveState } from "./liveFlow";
+import { ASK, KEYBOARD_TITLE, liveBack, liveFromPath, livePath, livePick, liveResolve, liveView, notifyCues, notifySnapshot, type LiveData, type LivePick, type LiveState, type NotifySnapshot } from "./liveFlow";
 import { canInvite, friendsRows, hostedSession, type PresenceInfo } from "../xdash/friendsModel";
 import { emptyFriends, friendWrites } from "../api/social";
 import { social } from "../state/social";
@@ -729,9 +729,12 @@ export default function Dashboard() {
   const [liveSessionItems, setLiveSessionItems] = createSignal<Session[]>([]);
   const liveSessions = { items: liveSessionItems };
   const minute = createMemo(() => Math.floor(now() / 60000));
+  /** The replica shows (the main menu and the levels behind it): the
+   * notifications' sounds play only then (`notifyCues`). */
+  const onReplica = () => screen() === "menu" || screen() === "games" || screen() === "accounts" || onLive();
   const liveData = createMemo((): LiveData | null => {
     const me = identity.me();
-    if (!me || !onLive()) return null;
+    if (!me || !onReplica()) return null;
     const doc = social.mine() ?? emptyFriends();
     const t = minute() * 60000 + 30000;
     const presence = (xuid: string): PresenceInfo => {
@@ -760,7 +763,20 @@ export default function Dashboard() {
     if (livePath(liveState(), d) === path) return;
     setLiveState(liveFromPath(s, params.tag ? safeDecode(params.tag) : undefined, d));
   });
-  const liveShown = createMemo(() => { const d = liveData(); return d ? liveView(liveState(), d) : null; });
+  const liveShown = createMemo(() => { const d = liveData(); return d && onLive() ? liveView(liveState(), d) : null; });
+  // The notifications (owner's decision M3): a sound when an invitation or a
+  // friend request comes in or a friend comes online or goes offline, while
+  // the replica shows; the counts on the level follow by themselves. Quiet
+  // until the friends document and the mailbox have both been read.
+  let lastSnap: { viewer: string; snap: NotifySnapshot } | null = null;
+  createEffect(() => {
+    const d = liveData();
+    if (!d || !social.mine() || !mailbox.loaded()) return;
+    const snap = notifySnapshot(d);
+    const prev = lastSnap?.viewer === d.ctx.viewer ? lastSnap.snap : null;
+    for (const c of notifyCues(prev, snap)) xdash?.notify(c);
+    lastSnap = { viewer: d.ctx.viewer, snap };
+  });
   /** To a state of the level: its words crossfade (XdashMenu) and its route is pushed. */
   function toLive(to: LiveState) {
     const d = liveData();

@@ -1,7 +1,7 @@
 # The 3D dashboard's FRIENDS and MESSAGES screens
 
 Status: Built: `/dash/friends` and `/dash/messages` signed in.
-Code: `web/src/xdash/friendsModel.ts` (`friendsRows`, `friendActions`, `gameActions`, `hostedSession`, `canInvite`, `friendCounts`, `friendPanel`), `web/src/dash/liveFlow.ts` (`liveView`, `livePick`, `liveBack`, `livePath`, `liveFromPath`, `mailDetail`, `messageActions`, `ASK`), `web/src/dash/XdashMenu.tsx` (`live`, `showLive`), `web/src/dash/Dashboard.tsx` (`liveAct`, `runLive`). Tests: `web/test/xdash-friends-model.test.ts`, `web/test/xdash-friends-screen.test.ts`, `web/test/xdash-messages-screen.test.ts`.
+Code: `web/src/xdash/friendsModel.ts` (`friendsRows`, `friendActions`, `gameActions`, `hostedSession`, `canInvite`, `friendCounts`, `friendPanel`), `web/src/dash/liveFlow.ts` (`liveView`, `livePick`, `liveBack`, `livePath`, `liveFromPath`, `mailDetail`, `messageActions`, `liveStatus`, `notifySnapshot`, `notifyCues`, `ASK`), `web/src/dash/XdashMenu.tsx` (`live`, `showLive`), `web/src/dash/Dashboard.tsx` (`liveAct`, `runLive`). Tests: `web/test/xdash-friends-model.test.ts`, `web/test/xdash-friends-screen.test.ts`, `web/test/xdash-messages-screen.test.ts`, `web/test/xdash-live-notify.test.ts`.
 Switch: none.
 
 The FRIENDS screen is the Live Today level's four menu bars, message area
@@ -183,4 +183,21 @@ highlight lands on MESSAGES (`liveResolve`).
 Online" and "N Friend Request(s)". Zero is written as a number and 1 is
 singular. `friendCounts(rows, invites)` counts the requests to you and the
 friends playing, online or away; invitations are pending game invites only
-(owner's decision M2), so the caller passes that count.
+(owner's decision M2), so the caller passes that count. `liveStatus(data)`
+gives the lines from the level's data, which follow the friends document,
+the presence on the stream and the mailbox as they change; ACCOUNT's own
+page will take the same lines once the site flies to it
+([account.md](account.md)).
+
+## Notifications
+
+Retail's only cue for a game invitation, a friend request or a friend
+coming online or going offline is a sound, and the panel's counts refresh
+(owner's decision M3: no toast, no main-menu badge). While the replica shows
+(the main menu or a level behind it) and both the friends document and the
+mailbox have been read, `Dashboard.tsx` compares snapshots of the data
+(`notifySnapshot`) and plays at most one of each sound for a change
+(`notifyCues`): `invite` for a new pending invitation, `request` for a new
+request to you, `online` and `offline` for a friend's presence. The first
+read is quiet, as is a snapshot for another account. The four sounds are
+synthesised by ear (`dashSound.ts`, [xdash.md](../xdash.md#sound)).
