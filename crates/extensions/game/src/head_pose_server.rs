@@ -164,8 +164,14 @@ fn serve(mut stream: TcpStream) {
 
 /// Starts the pose server on `127.0.0.1:port` if `H2_HEAD_POSE` names a
 /// port; one accept thread, one reader thread per connection. Called
-/// once, from the head-look glue's install.
+/// from the head-look glue's install, which boot may reach more than
+/// once: the first bind stands.
 pub fn start_from_env() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static STARTED: AtomicBool = AtomicBool::new(false);
+    if STARTED.swap(true, Ordering::Relaxed) {
+        return;
+    }
     let Some(port) = std::env::var("H2_HEAD_POSE")
         .ok()
         .and_then(|value| value.trim().parse::<u16>().ok().filter(|port| *port != 0))
