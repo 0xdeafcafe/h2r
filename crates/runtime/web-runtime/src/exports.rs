@@ -13,15 +13,17 @@
 //!    `h2rt_abi_version`;
 //! 4. grows this module's table by the module's `h2w_table` length and
 //!    copies the handlers in at the old length, the base;
-//! 5. copies the `h2w.registry` and `h2w.strings` sections, the options
-//!    string and any saved hard disk into blocks from `h2rt_alloc`, and
-//!    calls `h2rt_init`, which sets the canvas's presenter when
-//!    `h2rt_gpu` gave a device;
+//! 5. hands the kept settings text to `h2rt_settings_load` (feature
+//!    `services`), copies the `h2w.registry` and `h2w.strings` sections,
+//!    the options string and the kept hard disk into blocks from
+//!    `h2rt_alloc`, and calls `h2rt_init`, which sets the canvas's
+//!    presenter when `h2rt_gpu` gave a device;
 //! 6. calls `h2rt_step()` once per animation frame while it returns a
 //!    runnable code ([`crate::frame::StepOutcome::code`]), reading
 //!    `h2rt_result_ptr/len` (one UTF-8 line: the step report) and, when
 //!    `h2rt_saves()` is nonzero, the saved hard disk from the same result
-//!    buffer, to keep in OPFS.
+//!    buffer, then `h2rt_settings()` for changed settings, and keeps both
+//!    in the origin private file system (`web/src/halo2/gameKeep.ts`).
 //!
 //! Errors are a nonzero return with the message in the result buffer and
 //! on the console (`h2rt.log`).
@@ -161,7 +163,15 @@ pub unsafe extern "C" fn h2rt_init(
         Ok(o) => o,
         Err(e) => return fail(e),
     };
-    let saves = (!saves.is_empty()).then_some(saves);
+    // A kept hard disk the store codec cannot read boots with an empty
+    // one rather than not at all: the page would hand it back each visit.
+    let saves = (!saves.is_empty()).then_some(saves).filter(|s| match crate::store::decode(s) {
+        Ok(_) => true,
+        Err(e) => {
+            log(&format!("saves: {e}; starting with an empty hard disk"));
+            false
+        }
+    });
     // The agent API in the plan, when the page asked (the dev server on
     // localhost; src/agent.rs).
     crate::services::want_agent(options.agent);
@@ -227,11 +237,6 @@ pub extern "C" fn h2rt_saves() -> u32 {
     SAVES.with(|s| s.get())
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn h2rt_result_ptr() -> *const u8 {
-    RESULT.with(|r| r.borrow().as_ptr())
-}
-
 /// The page's kept `settings.toml` text (UTF-8 TOML at `ptr`, `len`
 /// bytes; 0 for none), for the next `h2rt_init`'s settings store
 /// (`crate::page_settings`). Returns 0, or 1 when it is not UTF-8.
@@ -266,6 +271,11 @@ pub extern "C" fn h2rt_settings() -> u32 {
         }
         None => 0,
     }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn h2rt_result_ptr() -> *const u8 {
+    RESULT.with(|r| r.borrow().as_ptr())
 }
 
 #[unsafe(no_mangle)]

@@ -13,6 +13,7 @@
 // kilobytes at a time, as worker.ts reads it for h2-web.
 
 import { agentUrl, bindAgent, connectAgent, type AgentRuntime } from "./agentLink";
+import { keeps, type Kept } from "./gameKeep";
 import { cachedLift, entryName, opfsStore } from "./liftCache";
 import { functionImports, functionTable, liftStage, outcomeName, parseStep, quitOf, runnable, runtimeWasmUrl, sizeOf, type GameReply, type GameRequest } from "./liftedRun";
 import { liveNet } from "./liveNet";
@@ -46,6 +47,9 @@ interface Runtime {
   h2rt_result_ptr(): number;
   h2rt_result_len(): number;
   h2rt_saves(): number;
+  /** Feature `services`: the kept settings text before init; after a step, the changed text's length (./gameKeep.ts). */
+  h2rt_settings_load?(ptr: number, len: number): number;
+  h2rt_settings?(): number;
   /** Feature `services`: pads in, audio time up to the kernel's, after each step. */
   h2rt_service?(): number;
   /** Feature `services`: the page's input for the next service (src/services.rs). */
@@ -93,6 +97,8 @@ const reader = new FileReaderSync();
 let disc: File | null = null;
 let rt: Runtime | null = null;
 let started = false;
+/** The disc's saves and the settings, kept between visits (./gameKeep.ts). */
+let kept: Kept | null = null;
 /** The canvas's size the page last sent, and the size the runtime has. */
 let size = { width: 1, height: 1 };
 let sized = "";
@@ -278,6 +284,7 @@ async function start(q: Extract<GameRequest, { op: "start" }>) {
   if (m.h2rt_disc_xbe(DISC) !== 0) throw new Error(decoder.decode(result(m)));
   const xbe = result(m);
   log(`Read default.xbe: ${(xbe.length / 1e6).toFixed(1)} MB`);
+  const keep = (kept = await keeps(await opfsStore(), xbe));
 
   t = performance.now();
   // The lifter's one import: each stage of the lift as it starts (1 analyse to 4 lower).
@@ -348,10 +355,14 @@ async function start(q: Extract<GameRequest, { op: "start" }>) {
   if (link && !withAgent) link.socket.close();
   const options = new TextEncoder().encode(withAgent ? `${q.options} agent=1`.trim() : q.options);
   const put = (b: Uint8Array) => ({ ptr: block(m, b), len: b.length });
-  const [reg, str, opt] = [put(registry), put(strings), put(options)] as const;
+  // What an earlier visit kept: the disc's hard disk and the settings.
+  const [disk, settings] = await Promise.all([keep.saves.load(), keep.settings.load()]);
+  if (settings && m.h2rt_settings_load) withBytes(m, settings, (ptr, len) => m.h2rt_settings_load!(ptr, len));
+  if (disk || settings) log(`Kept from an earlier visit: ${disk ? `the saves (${(disk.length / 1e3).toFixed(0)} kB)` : "no saves"}, ${settings ? "the settings" : "no settings"}`);
+  const [reg, str, opt, sav] = [put(registry), put(strings), put(options), put(disk ?? new Uint8Array())] as const;
   t = performance.now();
-  const ok = m.h2rt_init(DISC, version, reg.ptr, reg.len, str.ptr, str.len, base, handlers, opt.ptr, opt.len, 0, 0);
-  for (const b of [reg, str, opt]) if (b.len) m.h2rt_free(b.ptr, b.len);
+  const ok = m.h2rt_init(DISC, version, reg.ptr, reg.len, str.ptr, str.len, base, handlers, opt.ptr, opt.len, sav.ptr, sav.len);
+  for (const b of [reg, str, opt, sav]) if (b.len) m.h2rt_free(b.ptr, b.len);
   if (ok !== 0) throw new Error(`The runtime refused the boot: ${decoder.decode(result(m))}`);
   log(`Booted the machine in ${seconds(t)}; stepping once per frame`);
   const agent = withAgent ? bindAgent(link!, agentRuntime(m), log) : null;
@@ -374,8 +385,13 @@ async function start(q: Extract<GameRequest, { op: "start" }>) {
       return;
     }
     const out = result(m);
-    // A changed hard disk comes first; the report follows. Not kept yet.
-    const report = decoder.decode(out.subarray(m.h2rt_saves()));
+    // A changed hard disk comes first; the report follows. Both it and
+    // changed settings are kept (./gameKeep.ts).
+    const saved = m.h2rt_saves();
+    if (saved) keep.saves.offer(out.slice(0, saved));
+    const report = decoder.decode(out.subarray(saved));
+    if (m.h2rt_settings?.()) keep.settings.offer(result(m));
+    if (!runnable(code) || quitOf(code, report)) void keep.flush();
     // The agent's answers due at this step, after the step's result is read
     // (they share the result buffer).
     agent?.serve();
@@ -472,6 +488,8 @@ self.onmessage = (ev: MessageEvent<GameRequest>) => {
   }
   if (q.op === "visible") {
     clock.visible(q.visible);
+    // The page hid: what waits is written now, before the tab can go.
+    if (!q.visible) void kept?.flush();
     return;
   }
   if (q.op === "input") {

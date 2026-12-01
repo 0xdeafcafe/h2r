@@ -1,7 +1,7 @@
 # The runtime in the browser
 
-Status: Partly built. The page contract, the in-memory partitions, the step loop, the lifted module's side of the `wasmgen-abi` contract, the browser's lifter, the page's game worker and the HLE services (XAPI, DirectSound, the D3D entries and the frame step, feature `services`; the canvas behind the present seam, feature `draw`) are written, and so is the disc served through our baked content packages with their kits (`content`, feature `services`); that has not been run in a browser. The feature plan is boot's, built by the same functions (`game::plan::register_game`), and the simulation reads the page's clock (`timeline::host_clock`); the plan does not build for wasm32 until the `game` crate does ([wasm32-port.md](wasm32-port.md), `game`). On the host the retail image lifts and runs to its first unanswered kernel call ("Not verified"); the worker gives the runtime its canvas's WebGPU device (`h2rt_gpu`). In Chrome the retail disc boots through its loading screen to the title screen, drawn by the native renderer on WebGPU ("Evidence").
-Code: `crates/runtime/web-runtime/src/machine.rs` (`WebMachine::init`, `WebMachine::step`), `src/lifted.rs` (`Lifted`, `register`, `import_table`, `TableHandlers`), `src/exports.rs` (`h2rt_*`), `src/page_gpu.rs` (`h2rt_gpu`, `h2rt_resize`, `h2rt_render_options`), `src/host.rs` (the `h2rt` imports), `src/services.rs` (`services::attach`, `services::service`, `services::draw::prepare`, `services::draw::take`, `services::draw::PageDraw`), `src/clock.rs` (`PageClock::install_host_clock`), `src/content.rs` (`content::mount`), `build.rs` (the baked packages), `crates/tools/workspace/src/serve.rs` (`install_entries`, `rewrite`), `crates/extensions/game/src/plan.rs` (`register_game`), `crates/extensions/game/src/registration.rs`, `crates/extensions/game/src/render_glue.rs` (`install_game`, `install_headless`, `take_page_frames`), `crates/rewrites/native-render/src/page.rs` (`PageFrames`), `crates/runtime/timeline/src/host_clock.rs`, `crates/apps/lift-web/src/lib.rs` (`h2lift_*`), `web/src/halo2/gameWorker.ts`, `web/src/halo2/liftCache.ts`, `web/src/halo2/LiftedGame.tsx`, `web/src/halo2/pageInput.ts`, `web/src/halo2/padPorts.ts`, `scripts/game-web.sh`, `crates/runtime/vfs/src/memory.rs` (`MemoryBackend`), `crates/runtime/web-runtime/src/storage.rs` (`open_disc`, `SharedDisc`), `crates/runtime/vfs/src/stream.rs` (`StreamFile`), `crates/platform/input/src/backend/page.rs` (`PagePads`). Tests: the unit tests in `crates/runtime/web-runtime/src/*.rs` (the content set's in `src/content.rs`, feature `services`), `crates/tools/workspace/src/serve.rs`, `crates/runtime/vfs/src/memory.rs` and `crates/platform/input/src/backend/page.rs`, `crates/runtime/web-runtime/tests/retail_boot.rs` (ignored, needs the disc), `web/test/halo2/liftedRun.test.ts`, `web/test/halo2/liftCache.test.ts`, `web/test/halo2/pageInput.test.ts`, `web/test/halo2/padPorts.test.ts`.
+Status: Partly built. The page contract, the in-memory partitions, the step loop, the lifted module's side of the `wasmgen-abi` contract, the browser's lifter, the page's game worker and the HLE services (XAPI, DirectSound, the D3D entries and the frame step, feature `services`; the canvas behind the present seam, feature `draw`) are written, and so is the disc served through our baked content packages with their kits (`content`, feature `services`); that has not been run in a browser. The feature plan is boot's, built by the same functions (`game::plan::register_game`), and the simulation reads the page's clock (`timeline::host_clock`); the plan builds for wasm32 in the `draw` module `scripts/game-web.sh` makes. On the host the retail image lifts and runs to its first unanswered kernel call ("Not verified"); the worker gives the runtime its canvas's WebGPU device (`h2rt_gpu`). In Chrome the retail disc boots through its loading screen to the title screen, drawn by the native renderer on WebGPU ("Evidence").
+Code: `crates/runtime/web-runtime/src/machine.rs` (`WebMachine::init`, `WebMachine::step`), `src/lifted.rs` (`Lifted`, `register`, `import_table`, `TableHandlers`), `src/exports.rs` (`h2rt_*`), `src/page_gpu.rs` (`h2rt_gpu`, `h2rt_resize`, `h2rt_render_options`), `src/host.rs` (the `h2rt` imports), `src/services.rs` (`services::attach`, `services::service`, `services::draw::prepare`, `services::draw::take`, `services::draw::PageDraw`), `src/page_settings.rs` (`page_settings::store`, `page_settings::changed`), `crates/formats/settings/src/store.rs` (`Store::load_text`, `Store::text`), `src/clock.rs` (`PageClock::install_host_clock`), `src/content.rs` (`content::mount`), `build.rs` (the baked packages), `crates/tools/workspace/src/serve.rs` (`install_entries`, `rewrite`), `crates/extensions/game/src/plan.rs` (`register_game`), `crates/extensions/game/src/registration.rs`, `crates/extensions/game/src/render_glue.rs` (`install_game`, `install_headless`, `take_page_frames`), `crates/rewrites/native-render/src/page.rs` (`PageFrames`), `crates/runtime/timeline/src/host_clock.rs`, `crates/apps/lift-web/src/lib.rs` (`h2lift_*`), `web/src/halo2/gameWorker.ts`, `web/src/halo2/liftCache.ts`, `web/src/halo2/gameKeep.ts`, `web/src/halo2/LiftedGame.tsx`, `web/src/halo2/pageInput.ts`, `web/src/halo2/padPorts.ts`, `scripts/game-web.sh`, `crates/runtime/vfs/src/memory.rs` (`MemoryBackend`), `crates/runtime/web-runtime/src/storage.rs` (`open_disc`, `SharedDisc`), `crates/runtime/vfs/src/stream.rs` (`StreamFile`), `crates/platform/input/src/backend/page.rs` (`PagePads`). Tests: the unit tests in `crates/runtime/web-runtime/src/*.rs` (the content set's in `src/content.rs`, feature `services`), `crates/tools/workspace/src/serve.rs`, `crates/runtime/vfs/src/memory.rs` and `crates/platform/input/src/backend/page.rs`, `crates/runtime/web-runtime/tests/retail_boot.rs` (ignored, needs the disc), `web/test/halo2/liftedRun.test.ts`, `web/test/halo2/liftCache.test.ts`, `web/test/halo2/gameKeep.test.ts`, `crates/formats/settings/src/store.rs` (`a_text_store_saves_into_its_text_and_loads_back`), `crates/extensions/game/src/plan.rs` (`text_settings_round_trip_a_save`), `web/test/halo2/pageInput.test.ts`, `web/test/halo2/padPorts.test.ts`.
 Switch: none. The page passes an options string instead (`src/options.rs`); Play boots the lifted game.
 
 The site's game worker runs the lifted game in the browser: this crate,
@@ -31,12 +31,14 @@ sequenceDiagram
     L-->>W: module bytes
     W->>M: compile, instantiate (h2.memory, 44 helpers from R's table)
     W->>R: grow table, copy h2w_table at base
-    W->>R: h2rt_init(disc, version, registry, strings, base, count, options)
+    W->>R: h2rt_settings_load(the kept settings)
+    W->>R: h2rt_init(disc, version, registry, strings, base, count, options, the kept saves)
     loop each animation frame
         W->>R: h2rt_step()
         R->>M: handler (cpu, ctx, start) through the table
         M->>R: h2abi_v1_read/write, x87, SSE
         R->>W: the frame drawn on the canvas, at a Swap
+        R-->>W: a changed hard disk (h2rt_saves), changed settings (h2rt_settings), to keep
     end
 ```
 
@@ -65,8 +67,10 @@ sequenceDiagram
    length (`base`).
 4. `h2rt_init` takes the module's version, its `h2w.registry` and
    `h2w.strings` sections (`WebAssembly.Module.customSections`), `base`
-   and the handler count, the options string and any saved hard disk.
-   It makes the page's clocks the host clock the simulation reads
+   and the handler count, the options string and the hard disk the page
+   kept ("Kept between visits"; none on a first visit, and one the store
+   codec cannot read is logged and left out); `h2rt_settings_load` has
+   handed it the kept settings text first. It makes the page's clocks the host clock the simulation reads
    (`PageClock::install_host_clock`, "The host clock"), then
    `WebMachine::init` loads `default.xbe` with `runtime::load_xbe_with`
    and Halo 2's physical arena, registers the registry's rows
@@ -87,8 +91,9 @@ sequenceDiagram
    `vfs::Timestamp::set_web_now`.
 6. The step's code (`frame::StepOutcome::code`) says whether to step again.
    The result buffer holds a report line and, when `h2rt_saves()` is
-   nonzero, the kept partitions as a store blob first, for the page to keep in
-   OPFS or IndexedDB.
+   nonzero, the kept partitions as a store blob first; then `h2rt_settings`
+   puts the settings text there when a save changed it. The worker keeps
+   both ("Kept between visits").
 7. A title launch ends the machine. XLaunchNewImageA queues its request in
    XAPI and stops its thread (`xapi::register`, [xapi.md](../../platform/xapi/xapi.md#launch-utility-and-startup)).
    On that stop `WebMachine::step` takes the request (`set_launches`,
@@ -133,6 +138,8 @@ The page (`src/exports.rs`):
 | `h2rt_step()` | one step; returns `StepOutcome::code` (0 presented, 1 frame deadline, 2 budget, 3 exited, 4 stopped, 5 deadlock, 6 host stop, 7 failed, 8 launch) |
 | `h2rt_result_ptr()`, `h2rt_result_len()`, `h2rt_saves()` | the last call's result; the saved hard disk's length at its start |
 | `h2rt_ram_base()`, `h2rt_ram_len()` | guest physical RAM in linear memory |
+| `h2rt_settings_load(ptr, len)` | feature `services`, before `h2rt_init`: the page's kept `settings.toml` text (UTF-8; 0 bytes for none) for the plan's settings store (`page_settings::set_text`); 0, or 1 when it is not UTF-8 |
+| `h2rt_settings()` | feature `services`, after a step's result is read: the settings text into the result buffer when a save changed it since the last call, its length; 0 (the buffer untouched) when nothing changed (`page_settings::changed`) |
 | `h2rt_service()` | after a step (feature `services`): the pads into XInput, audio time up to the kernel's; returns the samples waiting, `u32::MAX` on an error |
 | `h2rt_pad(port, connected, buttons, analog_lo, analog_hi, left, right)` | port 0 to 3's report for the next service (`services::gamepad_from_words`); `connected` 0 unplugs it |
 | `h2rt_key(code, len, down)` | a key by its DOM `code` (UTF-8 at `code`) down or up for the keyboard (`services::key`); 2 for a key the bindings do not know |
@@ -205,6 +212,7 @@ live for the visit only.
 | `web/src/halo2/liveNet.ts` | the network's `h2rt` imports ("The network"): a synchronous `XMLHttpRequest` per request, the WebSockets by the runtime's ids, each socket event handed to `h2rt_net_event` |
 | `web/src/halo2/gameWorker.ts` | the sequence above: the runtime's glue imported, and its module and the lifter fetched from `web/public/halo2/game/` (or where the page names them), their bytes read posted as `download` against their Content-Lengths together (0 when one is missing or the body comes compressed; `sizeOf`, `runtimeWasmUrl` in `liftedRun.ts`) at most every 100 ms; the lift's stages as they start (the lifter's `env.h2lift_stage`, `liftStage` in `liftedRun.ts`), its end and a cache hit posted as `build` (`analyse`, `lift`, `plan`, `lower`, `done`, `cached`); a step that ends in a launch of the dashboard posted as `quit`; the canvas's device given to `h2rt_gpu`, the disc read with `FileReaderSync`, a step per `requestAnimationFrame` (a 60 Hz timer where the worker has none), on a clock that parks while the page is hidden (`frameClock` in `workerFrames.ts`; the page posts `visible` with `followVisibility`) so a hidden tab draws nothing |
 | `web/src/halo2/liftCache.ts` | the lifted module kept in the origin private file system between visits, named `lifted-<SHA-256 of default.xbe>-<SHA-256 of lift_web.wasm>.wasm` (the lifter's hash taken from the deploy's manifest when it names one, [web-play.md](../../apps/h2-web/web-play.md#heavy-files)): the lift is a pure function of the two, so a later visit with the same disc and lifter takes the module and skips step 2's lift. Storing an entry deletes the older ones; a store that fails only costs the next visit a lift; `?nocache` on the address lifts anyway |
+| `web/src/halo2/gameKeep.ts` | the saves and the settings kept between visits ("Kept between visits") |
 | `web/src/halo2/LiftedGame.tsx` | a full-screen canvas, handed to the worker (`transferControlToOffscreen`) with its size in device pixels and each change of it (`ResizeObserver`); the worker's log goes to the console (`[halo2] …`); the room's Esc or Back returns. The worker's `download` and `build` go to the page through `onInstall`, its errors through `onError`, and the game's quit to the dashboard through `onQuit` |
 | `web/src/halo2/Home.tsx` | Play opens it |
 
@@ -289,7 +297,7 @@ services:
 
 | Service | The page's | The native host's |
 |---|---|---|
-| Files | the kernel's VFS, the disc served through the baked content set ("Content"); settings in memory at their defaults (`plan::memory_settings`, one store for the plan and the renderer's frame rate); no data root | the VFS, the settings store, `<data>` and its packages |
+| Files | the kernel's VFS, the disc served through the baked content set ("Content"); the settings from the page's kept `settings.toml` text (`page_settings::store`, `plan::text_settings`: one store for the plan and the renderer's rows and frame rate, each save into the text, "Kept between visits"); no data root | the VFS, the settings store, `<data>` and its packages |
 | Network | the transport every Live client sends through: the worker's synchronous requests and its WebSockets (`net::install`, "The network"); the Live HLE when the page gives `live` (`install_live`: `live_glue::install_configured` with the page's server and accounts, at 127.0.0.1:3074, no map gate), else none; no telemetry transport; with option `agent=1` the agent with no listener, its connections relayed by the worker ("The agent API"), else none | the Live HLE over ureq, tungstenite and UDP sockets, telemetry, `H2_AGENT` |
 | Pads | XAPI over `PagePads` | XAPI over the host's backends |
 | Presenter | the canvas: with feature `draw` the plan is the `gpu` profile (`game/gpu`), the renderer and its glue are boot's (`render_glue::install_game`), and the frame step, the scene step and the native stages are in it; a `draw` build given no device installs no renderer and passes `presents: false`, so its plan has no frame step; without `draw` the plan is the Slim profile, as a native build without `gpu` | the window |
@@ -400,6 +408,35 @@ The worker carries the dev server's connections to
 `h2rt_agent_open`/`line`/`close` and serves after each step and each
 message (`h2rt_agent_serve`). Pause and step are refused: holding the
 game inside a tick would hold the worker's one thread.
+
+### Kept between visits
+
+The worker keeps two files in the origin private file system, beside the
+lifted module (`web/src/halo2/gameKeep.ts`, over `liftCache.ts`'s
+`opfsStore`), and hands both back at the next boot:
+
+| File | Holds | Out of the runtime | Into it |
+|---|---|---|---|
+| `h2-saves-<SHA-256 of default.xbe>.bin` | the hard disk's E: and C: as a store blob ("Interfaces", Storage): the saves and profiles, for that disc | `h2rt_saves()` after a step | `h2rt_init`'s `saves` |
+| `h2-settings.toml` | the game's `settings.toml`: every settings page, the skulls, the HUD position, the Graphics rows, per-profile values; one for every disc | `h2rt_settings()` after a step | `h2rt_settings_load` before `h2rt_init` |
+
+The plan's settings store holds the file as text
+(`settings::Store::load_text`, [settings-menu.md](../../formats/settings/settings-menu.md#where-settings-persist)):
+each save edits the text and moves its revision, and `page_settings::changed`
+hands the text out once per move.
+
+The worker offers each copy to a keeper
+(`keeper` in `gameKeep.ts`), which writes the newest copy two seconds
+(`KEEP_EVERY`) after the first change it has not written, so a stream of
+changes is written every two seconds and not each step. It writes what
+waits at once when the page hides (`{ op: "visible", visible: false }`)
+and when the machine ends or quits.
+
+A write is a temporary file moved over
+the entry, as the lifted module's is; one that fails (quota, a private
+window) loses only that copy, and the next change writes again. No store
+(a browser with no origin private file system) keeps nothing and boots
+with an empty hard disk and every setting at its default.
 
 ### The host clock
 

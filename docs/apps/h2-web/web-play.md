@@ -438,8 +438,20 @@ region echoes do not work. Co-op's own link can run over the session
 relay's WebSocket (`crates/live/coop/src/relay_web.rs`); that is unchecked
 in a browser.
 
+### Kept between visits
+
+The game's saves and profiles (the hard disk's E: and C:) are kept for
+each disc, by the SHA-256 of its `default.xbe`, and the game's settings
+(every settings page, the skulls, the HUD position, the Graphics rows)
+once for every disc, both in the browser's origin private file system
+beside the lifted module (`web/src/halo2/gameKeep.ts`). The next visit
+boots with them. A change is written within two seconds, and at once when
+the tab hides or the game ends; nothing leaves the visitor's browser
+([web-runtime.md](../../runtime/web-runtime/web-runtime.md#kept-between-visits)).
+
 ## Not verified
 
+- Saves and settings kept across visits in a browser: the worker's wiring (`gameKeep.ts` in `gameWorker.ts`) and the `h2rt_settings_load` and `h2rt_settings` exports have not run in a browser; `gameKeep.test.ts` runs the keeping against a stubbed origin private file system.
 - The game signed in to Live in a browser: no browser build with `live` has run, and `web-runtime`'s and `live-hle`'s wasm32 paths (`client::Service::run_worker`, `Pending::wait`, `network::random`) have not been compiled for wasm32 here.
 - A browser joining a dedicated host's match: the tunnel client (`tunnel_client_web.rs`) has not been built for wasm32, and no browser has played a match through a host's tunnel. Whether matchmaking assigns a browser a dedicated host with no QoS probes or region echoes of its own is unchecked.
 - The wasm module has not been built here: `cargo build -p h2-web --target wasm32-unknown-unknown`, with the `boot` feature and without. What the `movie` feature adds to its size is unmeasured.
