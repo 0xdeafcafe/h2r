@@ -28,6 +28,10 @@ to the mock.
 `h2 live serve` serves `web/dist` at `/`, so
 build and open the server's URL. To use Vite's dev server with a real
 server instead of the mock, run `H2_LIVE_URL=http://127.0.0.1:8074 bunx vite`.
+`bun run dev --live` (`web/mock/dev.ts`) starts Vite alone against
+live.forbes.red (or `H2_LIVE_URL`), its game art too; an https target is
+proxied with its own Host (`changeOrigin`, `web/vite.config.ts`), so the
+server's well-known names live.forbes.red, not localhost.
 You can also point any running copy of the app at any server from the
 dashboard's "server" item, or with a deep link: `?server=https://live.example.net`.
 The choice and recent servers are kept in localStorage.

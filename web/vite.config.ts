@@ -7,6 +7,10 @@ import { PLAY_ROOT } from "./src/routes";
 
 const here = (path: string) => fileURLToPath(new URL(`./${path}`, import.meta.url));
 const mock = process.env.H2_LIVE_URL ?? "http://127.0.0.1:8075";
+/** A remote https server (`bun run dev --live`) routes by Host and SNI, so the
+ * proxy names it; a local server keeps this origin's Host. */
+const remote = mock.startsWith("https:");
+const art = process.env.H2_GAME_ART_URL ?? mock;
 
 /** three.js's Basis Universal transcoder, served at /halo2/basis/ for the
  * room's KTX2 textures (src/halo2/room.ts): KTX2Loader fetches the two files
@@ -48,14 +52,14 @@ export default defineConfig({
     // server may serve them.
     fs: { allow: [".", "../docs/images"] },
     proxy: {
-      // changeOrigin stays off so the mock's well-known names this origin.
-      "/v1": { target: mock, ws: true },
-      "/healthz": { target: mock },
-      "/.well-known": { target: mock },
+      // changeOrigin stays off for a local server so the mock's well-known names this origin.
+      "/v1": { target: mock, ws: true, changeOrigin: remote },
+      "/healthz": { target: mock, changeOrigin: remote },
+      "/.well-known": { target: mock, changeOrigin: remote },
       // Optional game art; no forwarding headers, so a local server still sees a loopback client.
       // H2_GAME_ART_URL points just this at another server (say, a real one beside the mock).
-      "/art/game": { target: process.env.H2_GAME_ART_URL ?? mock },
-      "^/art/emblem/": { target: process.env.H2_GAME_ART_URL ?? mock },
+      "/art/game": { target: art, changeOrigin: art.startsWith("https:") },
+      "^/art/emblem/": { target: art, changeOrigin: art.startsWith("https:") },
     },
   },
   build: {
