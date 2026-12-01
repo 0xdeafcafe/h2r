@@ -63,6 +63,11 @@ impl Image for Table {
     fn read_only(&self, addr: u32, bytes: u32) -> Option<u32> {
         (bytes == 4).then(|| self.0.get(&addr).copied()).flatten()
     }
+
+    /// The table's words are the only image words.
+    fn holds(&self, words: &BTreeSet<u32>) -> BTreeSet<u32> {
+        self.0.values().filter(|v| words.contains(v)).copied().collect()
+    }
 }
 
 fn run(list: Vec<IrFunction>, image: &dyn Image) -> Analysis {
@@ -210,21 +215,171 @@ fn ret_n_moves_the_callers_esp_exactly() {
     let st = sites(&a, 0x1000, Op::Store).into_iter().last().unwrap();
     assert_eq!(pairs(st), vec![(Base::Frame, Si::single(4))]);
     assert_eq!(verdict(st), Verdict::Resolved(Class::Frame));
-    // A callee whose cleanup is unknown leaves ESP unknown, with a reason.
+    // A callee whose cleanup is unknown, with `mov esp, ebp` between it and
+    // the `ret`: nothing pins it (A6), so ESP stays unknown until EBP
+    // gives it back.
     let indirect = func(0x1000, |a| {
+        a.push(ebp)?;
+        a.mov(ebp, esp)?;
         a.call(eax)?;
         a.mov(dword_ptr(esp + 4), eax)?;
+        a.mov(esp, ebp)?;
+        a.pop(ebp)?;
         a.ret()
     });
     let a = run(vec![indirect], &crate::NoImage);
-    let st = sites(&a, 0x1000, Op::Store).into_iter().last().unwrap();
-    assert_eq!(verdict(st), Verdict::Residue(Reason::EspNotStatic));
-    // Its callers take `ret`'s 4 on assumption A1, and the `ret` is a
-    // residue site.
+    assert!(sites(&a, 0x1000, Op::Store).iter().any(|s| verdict(s) == Verdict::Residue(Reason::EspNotStatic)));
+    assert!(a.results[&0x1000].pinned.is_empty());
     let r = &a.results[&0x1000];
-    assert_eq!((r.summary.esp_delta, r.summary.esp_proven), (Some(4), false));
-    let ret = sites(&a, 0x1000, Op::Return).into_iter().last().unwrap();
-    assert_eq!(verdict(ret), Verdict::Residue(Reason::EspNotStatic));
+    assert_eq!((r.summary.esp_delta, r.summary.esp_proven), (Some(4), true));
+}
+
+#[test]
+fn an_unresolved_calls_cleanup_is_pinned_by_the_return() {
+    // A stdcall through a pointer: two words pushed, ESP 4 below entry
+    // after the call (the `add esp, 4` before `ret`), so the callee pops
+    // its return address and both words.
+    let stdcall = func(0x1000, |a| {
+        a.sub(esp, 4)?;
+        a.push(1)?;
+        a.push(2)?;
+        a.call(eax)?;
+        a.mov(dword_ptr(esp), eax)?;
+        a.add(esp, 4)?;
+        a.ret()
+    });
+    let a = run(vec![stdcall], &crate::NoImage);
+    let r = &a.results[&0x1000];
+    assert_eq!(r.pinned.values().copied().collect::<Vec<_>>(), vec![12]);
+    let st = sites(&a, 0x1000, Op::Store).into_iter().last().unwrap();
+    assert_eq!(pairs(st), vec![(Base::Frame, Si::single(-4))]);
+    assert_eq!(verdict(st), Verdict::Resolved(Class::Frame));
+    assert!(st.addr.deps & crate::domain::DEP_A6 != 0);
+    assert_eq!((r.summary.esp_delta, r.summary.esp_proven), (Some(4), true));
+    assert_eq!(verdict(sites(&a, 0x1000, Op::Return)[0]), Verdict::Resolved(Class::Frame));
+    // Two unresolved calls in a row: one equation, but every callee pops
+    // at least its return address, so a total of 8 pins both at 4 (the
+    // cdecl shape, the caller pops the arguments).
+    let cdecl = func(0x1000, |a| {
+        a.push(1)?;
+        a.call(eax)?;
+        a.push(2)?;
+        a.call(ebx)?;
+        a.add(esp, 8)?;
+        a.ret()
+    });
+    let a = run(vec![cdecl], &crate::NoImage);
+    assert_eq!(a.results[&0x1000].pinned.values().copied().collect::<Vec<_>>(), vec![4, 4]);
+    // Paths that need different ESP after one call contradict a static
+    // stack depth: nothing is pinned.
+    let contradiction = func(0x1000, |a| {
+        let mut other = a.create_label();
+        a.call(eax)?;
+        a.test(eax, eax)?;
+        a.je(other)?;
+        a.ret()?;
+        a.set_label(&mut other)?;
+        a.pop(ecx)?;
+        a.ret()
+    });
+    let a = run(vec![contradiction], &crate::NoImage);
+    assert!(a.results[&0x1000].pinned.is_empty());
+    assert_eq!(verdict(sites(&a, 0x1000, Op::Return)[0]), Verdict::Residue(Reason::EspNotStatic));
+    // A pinned callee proves its own stack change; its caller's ESP
+    // carries A6.
+    let callee = func(0x2000, |a| {
+        a.call(eax)?;
+        a.ret_1(4)
+    });
+    let caller = func(0x1100, |a| {
+        a.push(0x0050_0000)?;
+        a.call(0x2000u64)?;
+        a.mov(dword_ptr(esp - 4), 0)?;
+        a.ret()
+    });
+    let a = run(vec![callee, caller], &crate::NoImage);
+    let s = &a.results[&0x2000].summary;
+    assert_eq!((s.esp_delta, s.esp_proven), (Some(8), true));
+    let st = sites(&a, 0x1100, Op::Store).into_iter().last().unwrap();
+    assert_eq!(pairs(st), vec![(Base::Frame, Si::single(-4))]);
+    assert!(st.addr.deps & crate::domain::DEP_A6 != 0);
+}
+
+#[test]
+fn a_stack_probe_a1_misreads_is_pinned_instead() {
+    // `_chkstk`'s shape: it moves ESP down by EAX and returns with `ret`,
+    // so A1 alone says it pops 4.
+    let probe = func(0x2100, |a| {
+        a.pop(ecx)?;
+        a.sub(esp, eax)?;
+        a.push(ecx)?;
+        a.ret()
+    });
+    let f = func(0x1000, |a| {
+        a.mov(eax, 0x100)?;
+        a.call(0x2100u64)?;
+        a.mov(dword_ptr(esp), 1)?;
+        a.add(esp, 0x100)?;
+        a.ret()
+    });
+    let a = run(vec![probe, f], &crate::NoImage);
+    let s = &a.results[&0x2100].summary;
+    assert_eq!((s.esp_delta, s.esp_proven), (Some(4), false));
+    let r = &a.results[&0x1000];
+    assert_eq!(r.pinned.values().copied().collect::<Vec<_>>(), vec![-0xfc]);
+    assert_eq!(r.over_a1.len(), 1);
+    let st = sites(&a, 0x1000, Op::Store).into_iter().last().unwrap();
+    assert_eq!(pairs(st), vec![(Base::Frame, Si::single(-0x100))]);
+    assert_eq!(verdict(sites(&a, 0x1000, Op::Return)[0]), Verdict::Resolved(Class::Frame));
+}
+
+#[test]
+fn an_unresolved_call_keeps_the_callee_saved_registers_on_a7() {
+    // The direct call first: the saved ESI is not among the slots the
+    // unresolved call's arguments may be (A3).
+    let f = || {
+        func(0x1000, |a| {
+            a.push(esi)?;
+            a.mov(esi, 0x0050_0000)?;
+            a.call(0x2000u64)?;
+            a.lea(ebp, dword_ptr(esp - 0x10))?;
+            a.call(eax)?;
+            a.mov(dword_ptr(esi + 4), 1)?;
+            a.mov(dword_ptr(ecx), 1)?;
+            a.pop(esi)?;
+            a.ret()
+        })
+    };
+    let leaf = || func(0x2000, |a| a.ret());
+    let a = run(vec![f(), leaf()], &crate::NoImage);
+    assert_eq!(a.passes.kept, crate::walk::CALLEE_SAVED);
+    let st = non_frame(&a, 0x1000, Op::Store);
+    assert_eq!(st[0].addr.as_const(), Some(0x0050_0004));
+    assert!(st[0].addr.deps & crate::domain::DEP_A7 != 0);
+    // ECX is not kept.
+    assert_eq!(verdict(st[1]), Verdict::Residue(Reason::IndirectCallee));
+    // EBP points into the frame, but the callee does not read it: the
+    // saved ESI survives, so the function keeps ESI and does not use it.
+    let s = &a.results[&0x1000].summary;
+    assert!(s.preserves(Gpr::Esi), "{s:?}");
+    assert!(!live_in(&a, 0x1000).unwrap().regs.contains(&Gpr::Esi));
+    // Without A7 every register is the callee's.
+    let functions: BTreeMap<u32, IrFunction> = BTreeMap::from([(0x1000, f()), (0x2000, leaf())]);
+    let a = crate::analyse_keeping(&functions, &crate::NoImage, &BTreeMap::new(), 0);
+    let st = non_frame(&a, 0x1000, Op::Store);
+    assert_eq!(verdict(st[0]), Verdict::Residue(Reason::IndirectCallee));
+    // A pointer target that changes EBX is listed as A7's exception.
+    let clobbers = func(0x3000, |a| {
+        a.mov(ebx, 5)?;
+        a.ret()
+    });
+    let taker = func(0x1200, |a| {
+        a.mov(dword_ptr(0x0070_0000), 0x3000)?;
+        a.ret()
+    });
+    let a = run(vec![f(), leaf(), clobbers, taker], &crate::NoImage);
+    assert_eq!(a.passes.violations.iter().map(|(f, r, _)| (*f, *r)).collect::<Vec<_>>(), vec![(0x3000, Gpr::Ebx)]);
+    assert_eq!(non_frame(&a, 0x1000, Op::Store)[0].addr.as_const(), Some(0x0050_0004));
 }
 
 #[test]
@@ -248,6 +403,111 @@ fn an_indirect_call_through_a_constant_table_resolves() {
     assert_eq!(verdict(c[0]), Verdict::Resolved(Class::Code));
     // Both targets' summaries apply: ESP comes back exact.
     assert_eq!(a.results[&0x1000].summary.esp_delta, Some(4));
+}
+
+#[test]
+fn a_virtual_call_through_a_vtable_the_walk_knows_resolves() {
+    // The object lives in the frame; its vtable pointer is a constant
+    // table in read-only data.
+    let image = Table(BTreeMap::from([(0x0001_0004, 0x3000)]));
+    let method = func(0x3000, |a| a.ret_1(4));
+    let f = func(0x1000, |a| {
+        a.sub(esp, 4)?;
+        a.mov(dword_ptr(esp), 0x0001_0000)?;
+        a.mov(ecx, esp)?;
+        a.mov(eax, dword_ptr(ecx))?;
+        a.push(7)?;
+        a.call(dword_ptr(eax + 4))?;
+        a.mov(dword_ptr(esp), 0)?;
+        a.add(esp, 4)?;
+        a.ret()
+    });
+    let a = run(vec![method, f], &image);
+    let c = sites(&a, 0x1000, Op::Call);
+    assert_eq!(c[0].targets, Some(vec![0x3000]));
+    // The method's `ret 4` applies: ESP is exact without A6.
+    let st = sites(&a, 0x1000, Op::Store).into_iter().last().unwrap();
+    assert_eq!(pairs(st), vec![(Base::Frame, Si::single(-4))]);
+    assert!(st.addr.deps & crate::domain::DEP_A6 == 0);
+    assert!(a.results[&0x1000].pinned.is_empty());
+}
+
+#[test]
+fn a_virtual_call_on_an_object_the_caller_built_binds_its_vtable() {
+    // The caller builds the object in its frame and hands it in ECX; the
+    // callee's `call [[ecx]+4]` resolves from the bound vtable (A4).
+    let image = Table(BTreeMap::from([(0x0001_0004, 0x3000)]));
+    let method = func(0x3000, |a| a.ret());
+    let callee = func(0x2000, |a| {
+        a.mov(eax, dword_ptr(ecx))?;
+        a.call(dword_ptr(eax + 4))?;
+        a.ret()
+    });
+    let caller = func(0x1000, |a| {
+        a.sub(esp, 8)?;
+        a.mov(dword_ptr(esp), 0x0001_0000)?;
+        a.mov(dword_ptr(esp + 4), 0)?;
+        a.mov(ecx, esp)?;
+        a.call(0x2000u64)?;
+        a.add(esp, 8)?;
+        a.ret()
+    });
+    let a = run(vec![method, callee, caller], &image);
+    let c = sites(&a, 0x2000, Op::Call);
+    assert_eq!(c[0].targets, Some(vec![0x3000]));
+    assert!(c[0].addr.deps & crate::domain::DEP_A4 != 0);
+}
+
+#[test]
+fn a_call_with_several_targets_joins_their_summaries() {
+    let image = Table(BTreeMap::from([(0x0001_0000, 0x3000), (0x0001_0004, 0x3010)]));
+    let t0 = func(0x3000, |a| {
+        a.mov(esi, 0x0060_0000)?;
+        a.ret()
+    });
+    let t1 = func(0x3010, |a| {
+        a.mov(esi, 0x0060_0010)?;
+        a.ret()
+    });
+    let f = func(0x1000, |a| {
+        a.mov(eax, dword_ptr(esp + 4))?;
+        a.and(eax, 1)?;
+        a.call(dword_ptr(eax * 4 + 0x0001_0000))?;
+        a.mov(dword_ptr(esi), 1)?;
+        a.ret()
+    });
+    let a = run(vec![t0, t1, f], &image);
+    let st = non_frame(&a, 0x1000, Op::Store);
+    assert_eq!(pairs(st[0]), vec![(Base::Abs, Si::range(0x0060_0000, 0x0060_0010, 0x10))]);
+    assert_eq!(verdict(st[0]), Verdict::Resolved(Class::Indexed));
+}
+
+#[test]
+fn the_passes_run_until_no_new_target_resolves() {
+    // 0x1000 calls through a table to 0x3000, which returns 0x4000 in EAX;
+    // only once 0x3000 has a summary does `call eax` resolve, and only
+    // once 0x4000 has one does its `ret 4` apply.
+    let image = Table(BTreeMap::from([(0x0001_0000, 0x3000)]));
+    let f = func(0x1000, |a| {
+        a.call(dword_ptr(0x0001_0000))?;
+        a.push(1)?;
+        a.call(eax)?;
+        a.mov(dword_ptr(esp - 4), 0)?;
+        a.ret()
+    });
+    let getter = func(0x3000, |a| {
+        a.mov(eax, 0x4000)?;
+        a.ret()
+    });
+    let target = func(0x4000, |a| a.ret_1(4));
+    let a = run(vec![f, getter, target], &image);
+    assert_eq!(a.passes.passes, 3, "{:?}", a.passes);
+    assert!(a.passes.settled);
+    let c = sites(&a, 0x1000, Op::Call);
+    assert_eq!(c[1].targets, Some(vec![0x4000]));
+    let st = sites(&a, 0x1000, Op::Store).into_iter().last().unwrap();
+    assert_eq!(pairs(st), vec![(Base::Frame, Si::single(-4))]);
+    assert!(a.results[&0x1000].pinned.is_empty());
 }
 
 #[test]

@@ -250,6 +250,34 @@ fn constants(f: &IrFunction, out: &mut BTreeSet<u32>) {
     }
 }
 
+/// Functions whose entry an image word holds (`Image::holds`) or an
+/// instruction uses as a constant: a call through a pointer may reach
+/// them.
+pub(crate) fn address_taken(functions: &BTreeMap<u32, IrFunction>, image: &dyn Image) -> BTreeSet<u32> {
+    let entries: BTreeSet<u32> = functions.keys().copied().collect();
+    let mut held = image.holds(&entries);
+    let mut consts = BTreeSet::new();
+    for f in functions.values() {
+        constants(f, &mut consts);
+    }
+    held.extend(consts.intersection(&entries));
+    held
+}
+
+/// The functions an unresolved indirect call may reach under assumption
+/// A7: those whose entry an aligned word of a data section holds
+/// (`Image::data_holds`) or an instruction uses as a constant.
+pub(crate) fn pointer_targets(functions: &BTreeMap<u32, IrFunction>, image: &dyn Image) -> BTreeSet<u32> {
+    let entries: BTreeSet<u32> = functions.keys().copied().collect();
+    let mut held = image.data_holds(&entries);
+    let mut consts = BTreeSet::new();
+    for f in functions.values() {
+        constants(f, &mut consts);
+    }
+    held.extend(consts.intersection(&entries));
+    held
+}
+
 /// Rounds a binding gets to settle.
 const ROUNDS: usize = 4;
 
@@ -258,6 +286,7 @@ const ROUNDS: usize = 4;
 /// the call graph's components, callees first; `succ` each function's
 /// direct callees and tail targets; `summaries` the per-function walks'
 /// summaries, which stay what callers apply (they hold for any entry).
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn run(
     a: &mut Analysis,
     functions: &BTreeMap<u32, IrFunction>,
@@ -266,16 +295,12 @@ pub(crate) fn run(
     order: &[Vec<u32>],
     succ: &BTreeMap<u32, Vec<u32>>,
     summaries: &BTreeMap<u32, Summary>,
+    taken: &BTreeSet<u32>,
 ) {
     let mut stats = Binding::default();
     // Functions whose callers the call graph may not show.
     let entries: BTreeSet<u32> = functions.keys().copied().collect();
-    let mut held = image.holds(&entries);
-    let mut consts = BTreeSet::new();
-    for f in functions.values() {
-        constants(f, &mut consts);
-    }
-    held.extend(consts.intersection(&entries));
+    let held = taken.clone();
     stats.address_taken = held.len();
     let mut open: BTreeSet<u32> = held;
     let mut otherwise: BTreeSet<u32> = functions.iter().filter(|(_, f)| !f.interior_entries.is_empty()).map(|(pc, _)| *pc).collect();
@@ -419,7 +444,7 @@ pub(crate) fn run(
                 }
                 walks += 1;
                 let bind = (!entry.is_empty()).then_some(&entry);
-                let cx = Cx { summaries, bottom: &none, sigs: &a.sigs, image, kernel, entry: bind, globals: Some(&globals) };
+                let cx = Cx { summaries, bottom: &none, sigs: &a.sigs, image, kernel, entry: bind, globals: Some(&globals), kept: a.passes.kept };
                 let mut r = analyse_function(&functions[&f], &cx);
                 // Callers apply the summary that holds for any entry.
                 r.summary = prev.summary.clone();

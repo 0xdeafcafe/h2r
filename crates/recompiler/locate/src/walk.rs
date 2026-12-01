@@ -14,8 +14,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use ir::{BinOp, CallKind, CastOp, Control, Expr, Flag, FlagValue, Gpr, IrFunction, RepKind, Segment, Slice, Stmt, SwitchShape, Target, UnOp, Value, Width};
 
 use crate::bind::{Entry, Globals};
-use crate::domain::{ALIGNED, Base, DEP_A4, DEP_A5, DEP_ARGS, DEP_ASSUMED, DEP_FLAGS, DEP_RESOURCES, Deps, INF, Reason, Root, Si, V, Val, dep_reg};
+use crate::domain::{ALIGNED, Base, DEP_A4, DEP_A5, DEP_A6, DEP_A7, DEP_ARGS, DEP_ASSUMED, DEP_FLAGS, DEP_RESOURCES, Deps, INF, Reason, Root, Si, V, Val, dep_reg};
 use crate::effect::{Signature, flag_bit, flag_index};
+use crate::pin::CallEsp;
 use crate::summary::Summary;
 
 /// Bytes of the image that never change: constant tables and code
@@ -44,6 +45,13 @@ pub trait Image {
     /// store through it reach that global).
     fn data_pointers(&self) -> Vec<u32> {
         Vec::new()
+    }
+
+    /// Which of `words` an aligned word of a data (not executable)
+    /// section holds: a function pointer in a table or a global. Those
+    /// [`Image::holds`] gives when the image does not say.
+    fn data_holds(&self, words: &BTreeSet<u32>) -> BTreeSet<u32> {
+        self.holds(words)
     }
 }
 
@@ -401,6 +409,32 @@ pub struct Cx<'a> {
     pub entry: Option<&'a Entry>,
     /// The globals with a value set (assumption A5).
     pub globals: Option<&'a Globals<'a>>,
+    /// Registers (bit [`Gpr::index`]) an unresolved indirect call keeps
+    /// and does not read (assumption A7); 0 assumes nothing.
+    pub kept: u8,
+}
+
+/// The registers assumption A7 says an unresolved indirect call keeps:
+/// EBX, ESI, EDI and EBP, which every Microsoft x86 convention preserves.
+pub const CALLEE_SAVED: u8 = (1 << 3) | (1 << 5) | (1 << 6) | (1 << 7);
+
+/// What call `c` does to ESP, from the callees and kernel exports `cx`
+/// gives (the input of [`crate::pin::pins`]).
+fn call_esp(cx: &Cx, c: &Control) -> CallEsp {
+    match c {
+        Control::Call { target: Target::Direct(t), .. } => match cx.summaries.get(t) {
+            Some(s) if !s.returns => CallEsp::NoReturn,
+            // A change only A1 gives (`ret n`, ESP at the return not
+            // proven), or none, may be anything: a stack probe moves ESP
+            // by EAX.
+            Some(s) if s.esp_proven => s.esp_delta.map_or(CallEsp::Any, |d| CallEsp::Fixed(i64::from(d))),
+            Some(_) => CallEsp::Any,
+            None if cx.bottom.contains(t) => CallEsp::NoReturn,
+            None => CallEsp::Unknown,
+        },
+        Control::Call { kind: CallKind::Kernel { ordinal, .. }, .. } => cx.kernel.get(ordinal).map_or(CallEsp::Unknown, |n| CallEsp::Fixed(4 + i64::from(*n))),
+        _ => CallEsp::Unknown,
+    }
 }
 
 /// What a call reaches.
@@ -459,7 +493,7 @@ pub struct FnResult {
     pub entry: Option<Entry>,
     /// Per direct callee, the join of what this function hands it at its
     /// calls and tail transfers, in the callee's terms.
-    pub(crate) captures: BTreeMap<u32, Entry>,
+    pub captures: BTreeMap<u32, Entry>,
     /// Addresses outside the function that a block runs on into (not a
     /// call or a tail transfer): another function entered that way has a
     /// caller the call graph does not show.
@@ -475,6 +509,20 @@ pub struct FnResult {
     /// `and esp, -n` rounds down, n). Offset [`ALIGNED`] + j lies in
     /// frame + [offset + j - (n - 1), offset + j].
     pub align: Option<(i32, i32)>,
+    /// Calls whose ESP change the function's returns pin (A6) and the walk
+    /// applied: call pc to ESP after return minus the callee's entry ESP.
+    pub pinned: BTreeMap<u32, i64>,
+    /// Of those, the calls whose callee's change A1 assumed (`ret n`) and
+    /// the pin replaced: a stack probe, which moves ESP down.
+    pub over_a1: BTreeSet<u32>,
+    /// Unresolved indirect calls across which A7 kept a register.
+    pub kept_across: usize,
+    /// Every callee whose summary the walk looked up, and whether it had
+    /// one: a later pass whose summaries for them are the same gives the
+    /// same result.
+    pub(crate) consulted: BTreeMap<u32, bool>,
+    /// Walked in the pass that produced it (not kept from the last).
+    pub walked: bool,
 }
 
 pub(crate) struct Walk<'a> {
@@ -494,6 +542,11 @@ pub(crate) struct Walk<'a> {
     escapes: Vec<(i64, i64)>,
     globals_read: BTreeMap<u32, Option<Si>>,
     esp_lost: BTreeMap<u32, EspLoss>,
+    pins: BTreeMap<u32, i64>,
+    pinned: BTreeMap<u32, i64>,
+    over_a1: BTreeSet<u32>,
+    kept_across: BTreeSet<u32>,
+    consulted: std::cell::RefCell<BTreeMap<u32, bool>>,
 }
 
 /// Visits of a block before its input is widened.
@@ -506,6 +559,9 @@ const MAX_TABLE: u64 = 256;
 const ARG_WORDS: usize = 16;
 /// The most stack words bound for one callee.
 const MAX_ARG_WORDS: usize = 32;
+/// Words of an object in the caller's frame, from the address a register
+/// hands, bound for the callee (its vtable pointer and first fields).
+const OBJECT_WORDS: i64 = 4;
 /// The most words read from one writable table's value sets.
 const MAX_GLOBAL_TABLE: u64 = 64;
 
@@ -537,7 +593,18 @@ pub fn analyse_function(f: &IrFunction, cx: &Cx) -> FnResult {
         escapes: Vec::new(),
         globals_read: BTreeMap::new(),
         esp_lost: BTreeMap::new(),
+        pins: BTreeMap::new(),
+        pinned: BTreeMap::new(),
+        over_a1: BTreeSet::new(),
+        kept_across: BTreeSet::new(),
+        consulted: std::cell::RefCell::new(BTreeMap::new()),
     };
+    w.pins = crate::pin::pins(f, |c| {
+        if let Control::Call { target: Target::Direct(t), .. } = c {
+            w.consulted.borrow_mut().insert(*t, cx.summaries.contains_key(t));
+        }
+        call_esp(cx, c)
+    });
     let mut input: BTreeMap<u32, State> = BTreeMap::from([(f.entry, State::entry(cx.entry))]);
     let mut work: BTreeSet<u32> = BTreeSet::from([f.entry]);
     let mut visits: BTreeMap<u32, u32> = BTreeMap::new();
@@ -624,6 +691,11 @@ pub fn analyse_function(f: &IrFunction, cx: &Cx) -> FnResult {
         globals_read: w.globals_read,
         esp_lost: w.esp_lost,
         align: w.align.get(),
+        pinned: w.pinned,
+        over_a1: w.over_a1,
+        kept_across: w.kept_across.len(),
+        consulted: w.consulted.into_inner(),
+        walked: true,
     }
 }
 
@@ -1499,6 +1571,7 @@ impl<'a> Walk<'a> {
 
     fn callee(&self, t: u32) -> Callee<'a> {
         let cx: &'a Cx<'a> = self.cx;
+        self.consulted.borrow_mut().insert(t, cx.summaries.contains_key(&t));
         match cx.summaries.get(&t) {
             Some(s) => Callee::Known(t, s),
             None if cx.bottom.contains(&t) => Callee::Bottom(t),
@@ -1641,11 +1714,24 @@ impl<'a> Walk<'a> {
             // Only the assumptions travel; the resources are the callee's.
             Some(Val { v: v.v, deps: v.deps & DEP_ASSUMED })
         };
-        let regs = std::array::from_fn(|i| if i == esp() { None } else { shift(&pre.regs[i]) });
+        let regs: [Option<Val>; 8] = std::array::from_fn(|i| if i == esp() { None } else { shift(&pre.regs[i]) });
+        // A register pointing into this frame above the callee's entry (an
+        // object built here): the words of the object's start are handed
+        // too, so a vtable stored in it reaches the callee.
+        let object_end = regs
+            .iter()
+            .flatten()
+            .flat_map(|v| v.set().unwrap_or(&[]).iter())
+            .filter(|(b, si)| *b == Base::Frame && si.lo >= 4 && si.hi < i64::from(4 * MAX_ARG_WORDS as i32))
+            .map(|(_, si)| (si.hi + OBJECT_WORDS * 4) as usize)
+            .max()
+            .unwrap_or(0);
         let words = match arg_reads {
-            Some(r) => ((r - 4).max(0) as usize).div_ceil(4).min(MAX_ARG_WORDS),
+            Some(r) => ((r - 4).max(0) as usize).div_ceil(4),
             None => ARG_WORDS,
-        };
+        }
+        .max(object_end.saturating_sub(4).div_ceil(4))
+        .min(MAX_ARG_WORDS);
         let args = match esp_off {
             Some(e) => (0..words).map(|i| shift(&pre.read_slot(e + 4 + 4 * i as i32, 4))).collect(),
             None => Vec::new(),
@@ -1656,6 +1742,18 @@ impl<'a> Walk<'a> {
             Some(old) => old.join(&cap),
         };
         self.captures.insert(t, joined);
+    }
+
+    /// ESP after a call whose callee does not give its change: the change
+    /// the function's returns pin (A6), or unknown.
+    fn pinned_esp(&mut self, pre: &State, site: u32) -> Val {
+        match self.pins.get(&site) {
+            Some(&d) => {
+                self.pinned.insert(site, d);
+                moved(&pre.regs[esp()], d).with_deps((pre.regs[esp()].deps & DEP_ASSUMED) | DEP_A6)
+            }
+            None => Val::of(Base::Frame, Si::FULL),
+        }
     }
 
     /// The caller's value of a callee's entry root.
@@ -1737,7 +1835,12 @@ impl<'a> Walk<'a> {
                 }
                 for r in Gpr::ALL {
                     let i = r.index();
-                    if r == Gpr::Esp || s.preserves & (1 << i) != 0 {
+                    if r == Gpr::Esp {
+                        continue;
+                    }
+                    if s.preserves & (1 << i) != 0 {
+                        // Kept, on whatever the callee's walk assumed.
+                        st.regs[i].deps |= s.exits[i].deps & DEP_ASSUMED;
                         continue;
                     }
                     st.regs[i] = self.translate(&pre, s, site, r, esp_off);
@@ -1753,8 +1856,14 @@ impl<'a> Walk<'a> {
                     }
                 }
                 st.regs[esp()] = match s.esp_delta {
-                    Some(d) => moved(&pre.regs[esp()], i64::from(d)),
-                    None => Val::of(Base::Frame, Si::FULL),
+                    // A change only A1 assumes gives way to the one the
+                    // function's returns pin (a stack probe's).
+                    Some(_) if !s.esp_proven && self.pins.contains_key(&site) => {
+                        self.over_a1.insert(site);
+                        self.pinned_esp(&pre, site)
+                    }
+                    Some(d) => moved(&pre.regs[esp()], i64::from(d)).with_deps((pre.regs[esp()].deps & DEP_ASSUMED) | s.esp_assumed),
+                    None => self.pinned_esp(&pre, site),
                 };
             }
             Callee::Kernel(ordinal) => {
@@ -1776,32 +1885,66 @@ impl<'a> Walk<'a> {
                     *f = Flg { deps: 0, cmp: None, known: None };
                 }
                 st.regs[esp()] = match self.cx.kernel.get(ordinal) {
-                    Some(&n) => moved(&pre.regs[esp()], 4 + i64::from(n)),
-                    None => Val::of(Base::Frame, Si::FULL),
+                    Some(&n) => moved(&pre.regs[esp()], 4 + i64::from(n)).with_deps(pre.regs[esp()].deps & DEP_ASSUMED),
+                    None => self.pinned_esp(&pre, site),
                 };
             }
             Callee::Unknown(why, t) => {
-                let all: Deps = pre.regs.iter().enumerate().filter(|(i, _)| *i != esp()).fold(0, |d, (_, v)| d | v.deps)
+                // An unresolved indirect call keeps and does not read the
+                // registers A7 names.
+                let kept = if *why == Reason::IndirectCallee { self.cx.kept } else { 0 };
+                let read = |i: usize| i != esp() && kept & (1 << i) == 0;
+                let all: Deps = pre.regs.iter().enumerate().filter(|(i, _)| read(*i)).fold(0, |d, (_, v)| d | v.deps)
                     | pre.flags.iter().fold(0, |d, f| d | f.deps)
                     | pre.slots.range(esp_off.unwrap_or(i32::MIN)..).fold(0, |d, (_, s)| d | s.val.deps);
                 self.acc.unknown_uses |= all;
                 self.acc.wt |= all & !DEP_FLAGS;
                 self.acc.esc |= all & !DEP_FLAGS;
                 self.acc.wt_any = true;
-                let exposed = !frame_regs.is_empty() || pre.escaped || pre.slots.range(esp_off.unwrap_or(i32::MIN)..).any(|(_, s)| s.val.has_frame());
+                let in_slots = pre.escaped || pre.slots.range(esp_off.unwrap_or(i32::MIN)..).any(|(_, s)| s.val.has_frame());
+                let exposed = in_slots || frame_regs.iter().any(|r| read(r.index()));
                 if exposed {
                     st.clobber_from(esp_off, Reason::FrameClobbered);
                     st.escaped = true;
                 } else {
+                    if !frame_regs.is_empty() {
+                        // Only a kept register points into the frame: the
+                        // slots stay on A7.
+                        for (o, s) in st.slots.iter_mut() {
+                            if esp_off.is_none_or(|e| *o > e) {
+                                s.val.deps |= DEP_A7;
+                            }
+                        }
+                    }
                     // Its own arguments: the slots written since the last
-                    // call ("Assumptions" in the design page).
-                    for &k in pre.pushed.iter().filter(|k| esp_off.is_none_or(|e| **k > e)) {
+                    // call ("Assumptions" in the design page); a callee
+                    // whose pinned change pops `n > 0` bytes besides its
+                    // return address takes those `n` bytes (A6).
+                    let top = match (esp_off, self.pins.get(&site)) {
+                        (Some(e), Some(&d)) if d > 4 => i64::from(e) + d,
+                        _ => i64::MAX,
+                    };
+                    for &k in pre.pushed.iter().filter(|k| esp_off.is_none_or(|e| **k > e) && i64::from(**k) < top) {
                         let b = pre.slots.get(&k).map_or(4, |s| u32::from(s.bytes));
+                        // A save of a register A7 keeps is not an
+                        // argument: the callee leaves it.
+                        if let Some(s) = st.slots.get_mut(&k)
+                            && s.bytes == 4
+                            && Gpr::ALL.iter().any(|r| kept & (1 << r.index()) != 0 && s.val.is_root(Root::Entry(*r)))
+                        {
+                            s.val.deps |= DEP_A7;
+                            continue;
+                        }
                         st.write_slot(k, b, Val::top(*why).with_deps(pre.read_slot(k, b).deps));
                     }
                 }
                 for r in Gpr::ALL {
                     if r == Gpr::Esp {
+                        continue;
+                    }
+                    if !read(r.index()) {
+                        st.regs[r.index()] = pre.regs[r.index()].clone().with_deps(DEP_A7);
+                        self.kept_across.insert(site);
                         continue;
                     }
                     // Unknown, but it may be the register it was: a later
@@ -1815,7 +1958,7 @@ impl<'a> Walk<'a> {
                 for (f, p) in st.flags.iter_mut().zip(&pre.flags) {
                     *f = Flg { deps: p.deps, cmp: None, known: None };
                 }
-                st.regs[esp()] = Val::of(Base::Frame, Si::FULL);
+                st.regs[esp()] = self.pinned_esp(&pre, site);
             }
         }
         if esp_off.is_some() && st.esp_offset().is_none() {

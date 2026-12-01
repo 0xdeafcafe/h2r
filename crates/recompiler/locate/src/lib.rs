@@ -16,6 +16,7 @@ pub mod bind;
 pub mod closure;
 pub mod domain;
 pub mod effect;
+pub mod pin;
 pub mod report;
 pub mod summary;
 pub mod walk;
@@ -27,7 +28,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub use closure::{Closure, Edges, edges};
 pub use domain::{Base, Reason, Root, Si, Val};
-pub use summary::{Analysis, Summary, analyse};
+pub use summary::{Analysis, Passes, Summary, analyse, analyse_keeping};
 pub use walk::{FnResult, Image, NoImage, Op, Relation, Site};
 
 /// An XBE's sections as the loader maps them: the ones the guest cannot
@@ -103,6 +104,19 @@ impl Image for XbeImage {
             for w in s.bytes.windows(4) {
                 let v = u32::from_le_bytes([w[0], w[1], w[2], w[3]]);
                 if want.contains(&v) {
+                    out.insert(v);
+                }
+            }
+        }
+        out
+    }
+
+    fn data_holds(&self, words: &BTreeSet<u32>) -> BTreeSet<u32> {
+        let mut out = BTreeSet::new();
+        for s in self.sections.iter().filter(|s| !s.executable) {
+            for w in s.bytes.chunks_exact(4) {
+                let v = u32::from_le_bytes([w[0], w[1], w[2], w[3]]);
+                if words.contains(&v) {
                     out.insert(v);
                 }
             }

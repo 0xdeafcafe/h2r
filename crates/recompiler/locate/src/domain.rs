@@ -426,7 +426,8 @@ impl Reason {
 /// Entry resources a value was computed from: GPRs in bits 0-7
 /// ([`Gpr::index`]), the modelled flags in bits 8-14 ([`ir::Flag::ALL`]
 /// order), any stack argument in bit 15. Bits 16 and up are the named
-/// assumptions the value relies on ([`DEP_A4`], [`DEP_A5`]), not resources.
+/// assumptions the value relies on ([`DEP_A4`] to [`DEP_A7`]), not
+/// resources.
 pub type Deps = u32;
 pub const DEP_FLAGS: Deps = 0x7f << 8;
 pub const DEP_ARGS: Deps = 1 << 15;
@@ -438,8 +439,16 @@ pub const DEP_A4: Deps = 1 << 16;
 /// Read from a global's value set: assumption A5 (a store the analysis
 /// cannot place writes no such global).
 pub const DEP_A5: Deps = 1 << 17;
+/// ESP after a call whose cleanup the function's own returns pin:
+/// assumption A6 (the stack depth is static, and every callee pops its
+/// return address and `n >= 0` bytes).
+pub const DEP_A6: Deps = 1 << 18;
+/// Kept across an unresolved call: assumption A7 (an unresolved call
+/// reaches a function whose address is taken, which keeps EBX, ESI, EDI
+/// and EBP and reads none of them).
+pub const DEP_A7: Deps = 1 << 19;
 /// The assumption bits.
-pub const DEP_ASSUMED: Deps = DEP_A4 | DEP_A5;
+pub const DEP_ASSUMED: Deps = DEP_A4 | DEP_A5 | DEP_A6 | DEP_A7;
 
 pub fn dep_reg(r: Gpr) -> Deps {
     1 << r.index()

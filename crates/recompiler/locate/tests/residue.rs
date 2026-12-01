@@ -68,6 +68,22 @@ fn residue_report_disc() {
         took.as_secs_f64(),
         a.unsettled.len()
     );
+    // Callees with no summary: direct call targets the lifter does not
+    // lift, each with why.
+    out.push_str(&format!("{} direct call or tail targets are not lifted, so have no summary:\n\n| target | why |\n|---|---|\n", image.missing.len()));
+    for t in &image.missing {
+        let owner = image.functions.values().find(|f| f.blocks.values().any(|b| b.insns.iter().any(|i| i.pc <= *t && *t < i.next_pc())));
+        let why = match (x.section_containing(*t), owner) {
+            (_, Some(f)) if f.blocks.contains_key(t) => format!("a block of {:#010x}", f.entry),
+            (_, Some(f)) => format!("inside an instruction of {:#010x}", f.entry),
+            (None, _) => "outside every section".to_string(),
+            (Some(_), None) => "no function the lifter accepts starts there".to_string(),
+        };
+        out.push_str(&format!("| {t:#010x} | {why} |\n"));
+    }
+    out.push('\n');
+    out.push_str(&report::passes_markdown(&a));
+    out.push('\n');
     out.push_str(&report::binding_markdown(&a));
     out.push('\n');
     out.push_str(&report::markdown("Whole image", &whole));
@@ -86,9 +102,19 @@ fn residue_report_disc() {
     // `LOCATE_DUMP=<hex entry>`: that function's instructions, each with
     // its sites, and its summary, under the scratch directory as
     // `locate-dump.txt`.
-    if let Some(f) = std::env::var("LOCATE_DUMP").ok().and_then(|v| u32::from_str_radix(v.trim_start_matches("0x"), 16).ok()) {
-        let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join("locate-dump.txt");
-        std::fs::write(&file, dump(&x, &image.functions[&f], &a.results[&f])).unwrap();
+    // Several entries, comma-separated, go one after another.
+    if let Ok(list) = std::env::var("LOCATE_DUMP") {
+        let mut text = String::new();
+        for f in list.split(',').filter_map(|v| u32::from_str_radix(v.trim().trim_start_matches("0x"), 16).ok()) {
+            text.push_str(&format!("== {f:#010x}\n"));
+            text.push_str(&dump(&x, &image.functions[&f], &a.results[&f]));
+            for (c, r) in &a.results {
+                if let Some(e) = r.captures.get(&f) {
+                    text.push_str(&format!("caller {c:#010x} hands {e:?}\n"));
+                }
+            }
+        }
+        std::fs::write(Path::new(env!("CARGO_TARGET_TMPDIR")).join("locate-dump.txt"), text).unwrap();
     }
 
     // Every resolved site, one line each, as `locate-resolved.tsv`; with
@@ -108,21 +134,79 @@ fn residue_report_disc() {
         // A site a binding proves unreachable (a branch its callers'
         // values never take, a callee that never returns) is gone, not lost.
         let mut gone = Vec::new();
+        // A function whose stack probe A1 took for a plain `ret` and A6
+        // corrects (and the functions bound from it): its frame offsets
+        // after the probe move by the probe's size. Listed, not failed.
+        // Its callers, up the call graph, took its stack change from that
+        // wrong return.
+        let mut corrected_fns: std::collections::BTreeSet<u32> = a.results.iter().filter(|(_, r)| !r.over_a1.is_empty()).map(|(f, _)| *f).collect();
+        let mut callers: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
+        for (c, r) in &a.results {
+            for t in r.captures.keys() {
+                callers.entry(*t).or_default().push(*c);
+            }
+        }
+        let mut work: Vec<u32> = corrected_fns.iter().copied().collect();
+        while let Some(f) = work.pop() {
+            // Only a stack change that rests on A6 moves its callers.
+            if a.results[&f].summary.esp_assumed & locate::domain::DEP_A6 == 0 {
+                continue;
+            }
+            for c in callers.get(&f).into_iter().flatten() {
+                if corrected_fns.insert(*c) {
+                    work.push(*c);
+                }
+            }
+        }
+        let mut work: Vec<u32> = corrected_fns.iter().copied().collect();
+        while let Some(f) = work.pop() {
+            for t in a.results[&f].captures.keys() {
+                if a.results.get(t).is_some_and(|r| r.entry.is_some()) && corrected_fns.insert(*t) {
+                    work.push(*t);
+                }
+            }
+        }
+        let mut corrected = Vec::new();
         for line in old.lines() {
             let Some((k, v)) = line.split_once('\t') else { continue };
             checked += 1;
+            let f = u32::from_str_radix(&k[..8], 16).unwrap_or(0);
             match (resolved.get(k), all.get(k)) {
                 (Some(now), _) if narrower(now, v) => {}
                 (None, None) => gone.push(k.to_string()),
+                (Some(now), _) if corrected_fns.contains(&f) => corrected.push(format!("{k}: was {v}, now {now}")),
                 (Some(now), _) => wrong.push(format!("{k}: was {v}, now {now}")),
                 (now, why) => lost.push(format!("{k}: was {v}, now {}", now.map_or_else(|| why.cloned().unwrap_or_default(), String::clone))),
             }
         }
-        let mut note = format!("{checked} resolved sites checked, {} unreachable now, {} residue now, {} wrong\n", gone.len(), lost.len(), wrong.len());
+        let mut note = format!(
+            "{checked} resolved sites checked, {} unreachable now, {} residue now, {} corrected (a stack probe A1 took for a plain return), {} wrong\n",
+            gone.len(),
+            lost.len(),
+            corrected.len(),
+            wrong.len()
+        );
         for l in wrong.iter().take(40) {
             note.push_str(&format!("wrong {l}\n"));
         }
-        for l in lost.iter().take(40) {
+        let mut by_fn: BTreeMap<&str, usize> = BTreeMap::new();
+        for c in &corrected {
+            *by_fn.entry(&c[..8]).or_default() += 1;
+        }
+        for (f, n) in by_fn {
+            note.push_str(&format!("corrected {f} {n}\n"));
+        }
+        for l in corrected.iter().take(10) {
+            note.push_str(&format!("corrected {l}\n"));
+        }
+        let mut by_fn: BTreeMap<&str, usize> = BTreeMap::new();
+        for c in &lost {
+            *by_fn.entry(&c[..8]).or_default() += 1;
+        }
+        for (f, n) in by_fn {
+            note.push_str(&format!("lost in {f} {n}\n"));
+        }
+        for l in lost.iter().take(200) {
             note.push_str(&format!("lost {l}\n"));
         }
         let mut by_fn: BTreeMap<&str, usize> = BTreeMap::new();
@@ -247,6 +331,6 @@ fn dump(x: &xbe::Xbe, f: &ir::IrFunction, r: &locate::FnResult) -> String {
             }
         }
     }
-    let _ = writeln!(out, "\n{:#?}", r.summary);
+    let _ = writeln!(out, "pinned {:x?}\nesp lost {:x?}\nesp_delta {:?} proven {} assumed {:#x} returns {}", r.pinned, r.esp_lost, r.summary.esp_delta, r.summary.esp_proven, r.summary.esp_assumed, r.summary.returns);
     out
 }

@@ -7,7 +7,7 @@ use std::fmt::Write as _;
 
 use ir::{Flag, Gpr};
 
-use crate::domain::{Base, DEP_A4, DEP_A5, DEP_ARGS, Deps, Reason, Root, Si, V, reg_name};
+use crate::domain::{Base, DEP_A4, DEP_A5, DEP_A6, DEP_A7, DEP_ARGS, Deps, Reason, Root, Si, V, reg_name};
 use crate::effect::{Signature, X87, XMMS};
 use crate::summary::Analysis;
 use crate::walk::{EspLoss, Op, Relation, Site};
@@ -144,9 +144,17 @@ pub struct Tally {
     pub examples: BTreeMap<Reason, Vec<u32>>,
     pub per_function: BTreeMap<u32, usize>,
     pub relations: RelationTally,
-    /// Resolved sites whose locations rely on assumption A4 (bound from
-    /// the callers) or A5 (a global's value set): (A4, A5, both) per op.
-    pub assumed: BTreeMap<Op, (usize, usize, usize)>,
+    /// Resolved sites whose locations rely on a named assumption, per op:
+    /// A4 (bound from the callers), A5 (a global's value set), A6 (ESP
+    /// after a pinned call), A7 (kept across an unresolved call), and any.
+    pub assumed: BTreeMap<Op, [usize; 5]>,
+    /// Calls whose ESP change their function's returns pin (A6), by what
+    /// the callee is: an unresolved indirect call, a kernel export of
+    /// unknown cleanup, a callee with no stack change, one with no
+    /// summary.
+    pub pinned: BTreeMap<&'static str, usize>,
+    /// Unresolved indirect calls across which A7 kept registers.
+    pub kept_across: usize,
     /// `esp_not_static` sites, by why their function's ESP stopped being
     /// static (a function with several causes counts under each): (sites,
     /// functions).
@@ -185,12 +193,13 @@ pub fn tally(a: &Analysis, keep: impl Fn(u32) -> bool) -> Tally {
             match verdict(s) {
                 Verdict::Resolved(c) => {
                     *t.classes.entry((s.op, c)).or_default() += 1;
-                    let (a4, a5) = (s.addr.deps & DEP_A4 != 0, s.addr.deps & DEP_A5 != 0);
-                    if a4 || a5 {
+                    let bits = [DEP_A4, DEP_A5, DEP_A6, DEP_A7].map(|b| s.addr.deps & b != 0);
+                    if bits.iter().any(|b| *b) {
                         let e = t.assumed.entry(s.op).or_default();
-                        e.0 += usize::from(a4);
-                        e.1 += usize::from(a5);
-                        e.2 += usize::from(a4 && a5);
+                        for (i, b) in bits.iter().enumerate() {
+                            e[i] += usize::from(*b);
+                        }
+                        e[4] += 1;
                     }
                 }
                 Verdict::Residue(why) => {
@@ -206,6 +215,17 @@ pub fn tally(a: &Analysis, keep: impl Fn(u32) -> bool) -> Tally {
                     }
                 }
             }
+        }
+        t.kept_across += r.kept_across;
+        for pc in r.pinned.keys() {
+            let site = r.sites.iter().find(|s| s.pc == *pc && s.op == Op::Call);
+            let kind = match site {
+                Some(s) if s.kernel.is_some() => "a kernel export of unknown cleanup",
+                Some(s) if s.targets.is_none() => "an unresolved indirect call",
+                Some(_) => "resolved targets with no stack change",
+                None => "a direct callee with no summary or no stack change",
+            };
+            *t.pinned.entry(kind).or_default() += 1;
         }
         let esp_sites = r.sites.iter().filter(|s| verdict(s) == Verdict::Residue(Reason::EspNotStatic)).count();
         if esp_sites > 0 {
@@ -281,10 +301,20 @@ pub fn markdown(title: &str, t: &Tally) -> String {
         let _ = writeln!(s, "| {} | {} | {n} |", op.name(), c.name());
     }
     if !t.assumed.is_empty() {
-        let _ = writeln!(s, "\n### Resolved under an assumption\n\n| sites | A4 (bound from callers) | A5 (a global's value set) | both |\n|---|---|---|---|");
-        for (op, (a4, a5, both)) in &t.assumed {
-            let _ = writeln!(s, "| {} | {a4} | {a5} | {both} |", op.name());
+        let _ = writeln!(
+            s,
+            "\n### Resolved under an assumption\n\n| sites | A4 (bound from callers) | A5 (a global's value set) | A6 (ESP after a pinned call) | A7 (kept across an unresolved call) | any |\n|---|---|---|---|---|---|"
+        );
+        for (op, n) in &t.assumed {
+            let _ = writeln!(s, "| {} | {} | {} | {} | {} | {} |", op.name(), n[0], n[1], n[2], n[3], n[4]);
         }
+    }
+    if !t.pinned.is_empty() || t.kept_across > 0 {
+        let _ = writeln!(s, "\n### Calls pinned (A6) and kept across (A7)\n\n| call | count |\n|---|---|");
+        for (k, n) in &t.pinned {
+            let _ = writeln!(s, "| pinned: {k} | {n} |");
+        }
+        let _ = writeln!(s, "| unresolved indirect calls A7 keeps registers across | {} |", t.kept_across);
     }
     let _ = writeln!(
         s,
@@ -371,6 +401,42 @@ pub fn binding_markdown(a: &Analysis) -> String {
         "| | count |\n|---|---|\n| functions whose entry an image word holds (not bound) | {} |\n| functions entered another way (not bound) | {} |\n| functions walked with a binding (A4) | {} |\n| registers bound | {} |\n| stack words bound | {} |\n| global words read with a value set (A5) | {} |",
         b.address_taken, b.entered_otherwise, b.bound_functions, b.bound_regs, b.bound_args, b.global_words
     );
+    s
+}
+
+/// What the summary passes and A7's check did, as markdown.
+pub fn passes_markdown(a: &Analysis) -> String {
+    let p = &a.passes;
+    let mut s = String::new();
+    let kept: Vec<&str> = Gpr::ALL.into_iter().filter(|r| p.kept & (1 << r.index()) != 0).map(reg_name).collect();
+    let _ = writeln!(
+        s,
+        "## Summary passes\n\n{} passes ({}), functions walked per pass {:?}, seconds per pass {:?}, transfers to a lifted function resolved per pass {:?}.\n",
+        p.passes,
+        if p.settled { "settled" } else { "did not settle" },
+        p.walks,
+        p.seconds.iter().map(|x| format!("{x:.1}")).collect::<Vec<_>>(),
+        p.targets
+    );
+    let _ = writeln!(
+        s,
+        "A7 keeps {} across an unresolved indirect call. Of {} functions an aligned data word or an instruction constant holds, {} return; their walks prove no kept register changed in {} of them ({} violations).\n",
+        if kept.is_empty() { "nothing".to_string() } else { kept.join(", ") },
+        p.pointer_targets,
+        p.returning,
+        p.returning - p.violations.iter().map(|(f, ..)| *f).collect::<BTreeSet<u32>>().len(),
+        p.violations.len()
+    );
+    let _ = writeln!(s, "| register | address-taken functions that return and do not prove they keep it (rest on A7) |\n|---|---|");
+    for (r, n) in [Gpr::Ebx, Gpr::Esi, Gpr::Edi, Gpr::Ebp].iter().zip(p.unproven) {
+        let _ = writeln!(s, "| {} | {n} |", reg_name(*r));
+    }
+    if !p.violations.is_empty() {
+        let _ = writeln!(s, "\n| pointer target whose walk proves it changes a register A7 keeps | register | value at return |\n|---|---|---|");
+        for (f, r, exit) in &p.violations {
+            let _ = writeln!(s, "| {f:#010x} | {} | `{exit}` |", reg_name(*r));
+        }
+    }
     s
 }
 

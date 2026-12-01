@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use ir::{Gpr, IrFunction};
 
-use crate::domain::{DEP_RESOURCES, Deps, Reason, Root, Val};
+use crate::domain::{DEP_ASSUMED, DEP_RESOURCES, Deps, Reason, Root, Val};
 use crate::effect::{FLAGS, Signature};
 use crate::walk::{Acc, Cx, FnResult, Image, analyse_function};
 
@@ -28,6 +28,9 @@ pub struct Summary {
     /// in `docs/recompiler/locate/locate.md`; each such `ret` is a residue
     /// site).
     pub esp_proven: bool,
+    /// The assumptions `esp_delta` rests on ([`crate::domain::DEP_A6`]:
+    /// a call inside whose change its returns pin).
+    pub esp_assumed: Deps,
     /// Each register's value at return, in terms of the entry state.
     pub exits: [Val; 8],
     /// Registers every return gives back unchanged (bit [`Gpr::index`]).
@@ -66,6 +69,7 @@ impl Summary {
             returns: acc.exits.is_some(),
             esp_delta: proven.or(assumed),
             esp_proven: proven.is_some(),
+            esp_assumed: if proven.is_some() { exits[Gpr::Esp.index()].deps & DEP_ASSUMED } else { 0 },
             exits,
             preserves: if acc.exits.is_some() { preserves } else { 0 },
             uses: acc.uses & DEP_RESOURCES,
@@ -93,6 +97,7 @@ impl Summary {
                 None
             },
             esp_proven: self.esp_proven && new.esp_proven,
+            esp_assumed: self.esp_assumed | new.esp_assumed,
             exits: std::array::from_fn(|i| if !self.returns { new.exits[i].clone() } else { self.exits[i].widen(&new.exits[i]) }),
             preserves: if !self.returns { new.preserves } else { self.preserves & new.preserves },
             uses: self.uses | new.uses,
@@ -121,51 +126,154 @@ pub struct Analysis {
     pub unsettled: BTreeSet<u32>,
     /// What the binding rounds (lane P2) did.
     pub binding: crate::bind::Binding,
+    /// What the summary passes and assumption A7's check did (lane P4).
+    pub passes: Passes,
     /// The summaries callers apply (a recursive group's are its widened
     /// ones).
     pub(crate) summaries: BTreeMap<u32, Summary>,
+    /// Functions walked alone (not in a recursive group) in the last pass.
+    solo: BTreeSet<u32>,
+}
+
+/// The summary passes, and the check of assumption A7.
+#[derive(Debug, Default, Clone)]
+pub struct Passes {
+    /// Summary passes run.
+    pub passes: usize,
+    /// Functions walked per pass (the rest kept the last pass's walk).
+    pub walks: Vec<usize>,
+    /// Seconds per pass.
+    pub seconds: Vec<f64>,
+    /// Transfers to a lifted function resolved, per pass.
+    pub targets: Vec<usize>,
+    /// The last pass resolved no call target the one before had not.
+    pub settled: bool,
+    /// The registers A7 keeps across an unresolved indirect call (bit
+    /// [`Gpr::index`]).
+    pub kept: u8,
+    /// Functions an unresolved indirect call may reach (A7): an aligned
+    /// data word or an instruction constant holds their entry.
+    pub pointer_targets: usize,
+    /// Of them, those that return.
+    pub returning: usize,
+    /// Pointer targets whose walk proves a register A7 keeps changed
+    /// (with the value it leaves): A7's exceptions.
+    pub violations: Vec<(u32, Gpr, String)>,
+    /// Of the returning pointer targets, how many the walk does not prove
+    /// keep EBX, ESI, EDI and EBP (nor prove change them): those rest on
+    /// A7.
+    pub unproven: [usize; 4],
 }
 
 /// Rounds a recursive group gets to settle.
 const SCC_ROUNDS: usize = 8;
+/// Summary passes before the resolved call targets must settle.
+const PASSES: usize = 4;
 
 /// Analyse every function in `functions`, callees first. `kernel` maps a
 /// kernel import's ordinal to the stack bytes it pops.
 ///
 /// A call through a constant table resolves only once the table's
-/// functions have summaries, so a first pass over the direct call graph
-/// finds the resolved targets and a second pass, ordered with them as
-/// edges, applies their summaries (P4 iterates this to a fixpoint).
+/// functions have summaries, so each pass orders the call graph with the
+/// targets the passes before it resolved as edges, until a pass resolves
+/// no new one; a function whose callees' summaries did not change keeps
+/// its last walk. An unresolved indirect call keeps the registers of
+/// assumption A7; a function whose address is taken and whose walk proves
+/// it changes one of them takes that register out of A7, and the passes
+/// run again.
 pub fn analyse(functions: &BTreeMap<u32, IrFunction>, image: &dyn Image, kernel: &BTreeMap<u32, u32>) -> Analysis {
+    analyse_keeping(functions, image, kernel, crate::walk::CALLEE_SAVED)
+}
+
+/// [`analyse`], with assumption A7 keeping at most the registers in `kept`
+/// (0: no A7).
+pub fn analyse_keeping(functions: &BTreeMap<u32, IrFunction>, image: &dyn Image, kernel: &BTreeMap<u32, u32>, kept: u8) -> Analysis {
     let sigs = crate::effect::signatures(functions);
-    let first = pass(functions, sigs, image, kernel, &BTreeMap::new());
+    let taken = crate::bind::address_taken(functions, image);
+    let targets = crate::bind::pointer_targets(functions, image);
+    let mut stats = Passes { kept, ..Passes::default() };
     let mut extra: BTreeMap<u32, BTreeSet<u32>> = BTreeMap::new();
-    for (&f, r) in &first.results {
-        for s in r.sites.iter().filter(|s| matches!(s.op, crate::walk::Op::Call | crate::walk::Op::Jump)) {
-            for t in s.targets.iter().flatten().filter(|t| functions.contains_key(t)) {
-                extra.entry(f).or_default().insert(*t);
+    let mut prev: Option<Analysis> = None;
+    let mut a = loop {
+        let t0 = std::time::Instant::now();
+        let a = pass(functions, sigs.clone(), image, kernel, &extra, kept, prev.take());
+        stats.passes += 1;
+        stats.walks.push(a.results.values().filter(|r| r.walked).count());
+        stats.seconds.push(t0.elapsed().as_secs_f64());
+        let mut grown = extra.clone();
+        let mut found = 0;
+        for (&f, r) in &a.results {
+            for s in r.sites.iter().filter(|s| matches!(s.op, crate::walk::Op::Call | crate::walk::Op::Jump)) {
+                for t in s.targets.iter().flatten().filter(|t| functions.contains_key(t)) {
+                    found += 1;
+                    grown.entry(f).or_default().insert(*t);
+                }
+            }
+        }
+        stats.targets.push(found);
+        if grown == extra {
+            stats.settled = true;
+            break a;
+        }
+        if stats.passes >= PASSES {
+            break a;
+        }
+        extra = grown;
+        prev = Some(a);
+    };
+    // A7's check: the pointer targets whose walks prove they change a
+    // register A7 keeps are its exceptions, listed in the report.
+    stats.pointer_targets = targets.len();
+    for f in &targets {
+        let Some(s) = a.summaries.get(f).filter(|s| s.returns) else { continue };
+        stats.returning += 1;
+        for (k, r) in [Gpr::Ebx, Gpr::Esi, Gpr::Edi, Gpr::Ebp].into_iter().enumerate() {
+            if kept & (1 << r.index()) == 0 || s.preserves(r) {
+                continue;
+            }
+            // A value other than the register itself or what a callee
+            // left in it (which may be the register itself) is a change
+            // the walk proves.
+            let exit = &s.exits[r.index()];
+            let proven = exit.set().is_some_and(|pairs| {
+                pairs.iter().any(|(b, si)| match b {
+                    crate::domain::Base::Root(Root::Entry(q)) => *q != r || si.single_value() != Some(0),
+                    crate::domain::Base::Root(Root::Ret { .. }) => false,
+                    _ => true,
+                })
+            });
+            if proven {
+                stats.violations.push((*f, r, exit.to_string()));
+            } else {
+                stats.unproven[k] += 1;
             }
         }
     }
-    let mut a = if extra.is_empty() { first } else { pass(functions, first.sigs, image, kernel, &extra) };
+    a.passes = stats;
     let succ = successors(functions, &extra);
     let order = sccs(&succ);
     let summaries = std::mem::take(&mut a.summaries);
-    crate::bind::run(&mut a, functions, image, kernel, &order, &succ, &summaries);
+    crate::bind::run(&mut a, functions, image, kernel, &order, &succ, &summaries, &taken);
     a.summaries = summaries;
     a
 }
 
+/// One summary pass over the call graph with `extra`'s edges, callees
+/// first. A function walked alone in `prev` whose callees all have the
+/// summaries they had there keeps that walk.
 fn pass(
     functions: &BTreeMap<u32, IrFunction>,
     sigs: BTreeMap<u32, Signature>,
     image: &dyn Image,
     kernel: &BTreeMap<u32, u32>,
     extra: &BTreeMap<u32, BTreeSet<u32>>,
+    kept: u8,
+    mut prev: Option<Analysis>,
 ) -> Analysis {
     let mut summaries: BTreeMap<u32, crate::summary::Summary> = BTreeMap::new();
     let mut results: BTreeMap<u32, FnResult> = BTreeMap::new();
     let mut unsettled = BTreeSet::new();
+    let mut solo = BTreeSet::new();
     let none = BTreeSet::new();
     for scc in sccs(&successors(functions, extra)) {
         let recursive = scc.len() > 1 || {
@@ -173,10 +281,26 @@ fn pass(
             e.calls.contains(&scc[0]) || e.tails.contains(&scc[0]) || extra.get(&scc[0]).is_some_and(|x| x.contains(&scc[0]))
         };
         if !recursive {
-            let cx = Cx { summaries: &summaries, bottom: &none, sigs: &sigs, image, kernel, entry: None, globals: None };
-            let r = analyse_function(&functions[&scc[0]], &cx);
-            summaries.insert(scc[0], r.summary.clone());
-            results.insert(scc[0], r);
+            let f = scc[0];
+            solo.insert(f);
+            let again = prev.as_mut().and_then(|p| {
+                let r = p.results.get(&f)?;
+                let same = p.solo.contains(&f)
+                    && r.consulted.iter().all(|(t, had)| match (summaries.get(t), *had) {
+                        (Some(now), true) => p.summaries.get(t) == Some(now),
+                        (None, false) => true,
+                        _ => false,
+                    });
+                let mut r = if same { p.results.remove(&f)? } else { return None };
+                r.walked = false;
+                Some(r)
+            });
+            let r = again.unwrap_or_else(|| {
+                let cx = Cx { summaries: &summaries, bottom: &none, sigs: &sigs, image, kernel, entry: None, globals: None, kept };
+                analyse_function(&functions[&f], &cx)
+            });
+            summaries.insert(f, r.summary.clone());
+            results.insert(f, r);
             continue;
         }
         let members: BTreeSet<u32> = scc.iter().copied().collect();
@@ -189,7 +313,7 @@ fn pass(
             for &m in &scc {
                 let bottom: BTreeSet<u32> = members.iter().copied().filter(|m| !summaries.contains_key(m)).collect();
                 let r = {
-                    let cx = Cx { summaries: &summaries, bottom: &bottom, sigs: &sigs, image, kernel, entry: None, globals: None };
+                    let cx = Cx { summaries: &summaries, bottom: &bottom, sigs: &sigs, image, kernel, entry: None, globals: None, kept };
                     analyse_function(&functions[&m], &cx)
                 };
                 let next = match summaries.get(&m) {
@@ -213,7 +337,7 @@ fn pass(
             }
             let mut round = Vec::new();
             {
-                let cx = Cx { summaries: &summaries, bottom: &none, sigs: &sigs, image, kernel, entry: None, globals: None };
+                let cx = Cx { summaries: &summaries, bottom: &none, sigs: &sigs, image, kernel, entry: None, globals: None, kept };
                 for &m in &scc {
                     round.push((m, analyse_function(&functions[&m], &cx)));
                 }
@@ -225,7 +349,7 @@ fn pass(
             unsettled.extend(members);
         }
     }
-    Analysis { results, sigs, unsettled, binding: Default::default(), summaries }
+    Analysis { results, sigs, unsettled, binding: Default::default(), passes: Default::default(), summaries, solo }
 }
 
 /// Each function's direct callees and tail targets, and `extra`'s.
