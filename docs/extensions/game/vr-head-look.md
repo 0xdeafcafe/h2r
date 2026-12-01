@@ -192,6 +192,13 @@ target's parallax at close range is not kept.
 - **Code** `crates/extensions/game/src/coop_look.rs`: the co-op
   prediction turns the same views through its own copy of the guest
   record; the two offsets never meet.
+- **Run** An Ascension local game through the pose server's own route
+  (`POST /pose`, the path a headset takes): a 0.30 rad pose holds the
+  aim bit-identical while the view turns; a 1.5 rad pose turns the body
+  by the 0.715 excess (`overtaken` 0.715, the view back at the window's
+  edge); a pose changed between seals draws at a present
+  (`display_rate.head_moved`); a recenter zeroes the offset and the
+  body keeps its turn.
 - **Run** An Ascension local game, offset 0.35 rad yaw: the game's view
   record bit-identical before and after (`render.view.current`), the
   offset applied to view 0 of player 0 (`render.head.current`), the
@@ -203,10 +210,9 @@ target's parallax at close range is not kept.
 
 ## Not verified
 
-The reticle's reprojected place and the window edge's catch-up are
-built and unit-tested but have had no game run yet. Whether the gather
-margin keeps the edges of the turned view filled at the clamps (±45°
-yaw, ±30° pitch) over a long play.
+Whether the gather margin keeps the edges of the turned view filled at
+the clamps (±45° yaw, ±30° pitch) over a long play, and the reticle's
+reprojected place in one.
 
 ## Related
 
