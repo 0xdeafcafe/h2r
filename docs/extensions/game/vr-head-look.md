@@ -181,18 +181,27 @@ the same presented frame to `head_eyes::frame` too, on the render
 thread, in the one answer; with no client the tap is one relaxed load
 per sealed frame, and the stream starts when the client connects.
 
-VideoToolbox encodes on macOS (real-time, high profile, 20 Mbps
-average, a key frame every 90, no frame reordering), the RGBA rows
-recoloured BGRA in the copy, behind the `head-eyes` feature (on with
-`gpu`); a build without it, or one whose encoder failed to start,
-answers 501. Encoded frames collect in a ring capped at 8 MiB that
+A sidecar `ffmpeg` encodes, the movie transcode's own precedent for a
+user-owned encoder (`crates/formats/movies`): raw RGBA rows on its
+stdin, halved on the way in, and Annex-B back on its stdout, libx264
+ultrafast at 6 Mbps, high profile, a key frame every 90 and the
+headers repeated ahead of each one, split into access units by their
+delimiters. The module sits behind the `head-eyes` feature (on with
+`gpu`); a build without it, a machine without `ffmpeg`, or an encoder
+that failed answers 501. An in-process VideoToolbox session was tried
+first and set aside: every session in the game's process encodes
+exactly its first frame and then answers kVTVideoEncoderMalfunctionErr,
+whatever the encoder kind, thread, cadence or frame content, while the
+same session in a bare process encodes on (`GET /eyes-selftest` holds
+that check; the note under `docs/rewrites/native-render/notes/` records
+the bisect). Encoded frames collect in a ring capped at 8 MiB that
 drops its oldest entries first, so a slow client reads the live edge
 instead of a growing backlog, and each entry keeps its sequence number
 for a client to note gaps by. `GET /eyes` writes the ring as HTTP
 chunks, one chunk per entry, and closes the connection when the client
 goes away or the encoder has failed. The stream carries the parameter
-sets with every key frame and at every parameter-set change, so a
-client joining mid-stream decodes at the next one.
+sets with every key frame, so a client joining mid-stream decodes at
+the next one.
 
 ## Interfaces
 

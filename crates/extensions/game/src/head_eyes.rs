@@ -5,14 +5,22 @@
 //! whose present a `/eyes` client waits on ([`wants`], the pose
 //! server's client count), the same readback that serves a capture and
 //! `H2_BOOT_GFX` hands the presented frame here too ([`frame`]), and
-//! the encoder turns its RGBA rows into H.264. Encoded bytes collect
-//! in a ring ([`drain`]) capped at [`CAP`], oldest dropped first, and
-//! [`crate::head_pose_server`] writes the ring out as HTTP chunks.
+//! the encoder turns its RGBA rows into H.264. Encoded access units
+//! collect in a ring ([`drain`]) capped at [`CAP`], oldest dropped
+//! first, and [`crate::head_pose_server`] writes the ring out as HTTP
+//! chunks.
 //!
-//! The ring, the client count and the Annex-B conversion are plain
-//! code on every platform. The encoder is macOS VideoToolbox behind
-//! the `head-eyes` feature (on with `gpu`); without it [`frame`] is a
-//! no-op, [`available`] is false, and the route answers 501.
+//! The encoder is a sidecar `ffmpeg` (`crates/formats/movies`, the
+//! movie transcode's own precedent for a user-owned encoder): the
+//! frames go in as raw RGBA on its stdin and Annex-B comes back on its
+//! stdout, split into access units by their delimiters
+//! ([`split_units`]). An in-process VideoToolbox session was tried
+//! first and every session in the game's process encodes exactly its
+//! first frame and then answers kVTVideoEncoderMalfunctionErr, on a
+//! dedicated thread, with the software encoder, on synthetic frames
+//! and at any cadence, while the same session in a bare process
+//! encodes on (the `/eyes-selftest` route held that bisect); the
+//! sidecar is the stream's answer until that poisoning is understood.
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -25,9 +33,9 @@ use std::time::{Duration, Instant};
 /// compiles without the renderer).
 pub type ReadbackResult = Result<((u32, u32), Vec<u8>), String>;
 
-/// One encoded frame in the ring: the entry's place in the stream, and
-/// its Annex-B bytes. `seq` counts pushes, so a client can note the
-/// entries a full ring dropped before it connected.
+/// One encoded access unit in the ring: the entry's place in the
+/// stream, and its Annex-B bytes. `seq` counts pushes, so a client can
+/// note the entries a full ring dropped before it connected.
 #[derive(Debug)]
 pub struct Entry {
     pub seq: u64,
@@ -74,8 +82,8 @@ pub fn wants() -> bool {
     CLIENTS.load(Ordering::Relaxed) > 0
 }
 
-/// This build encodes: false without the macOS encoder, and false on
-/// macOS once it failed to start.
+/// This build encodes: false when the sidecar `ffmpeg` cannot be
+/// found or has failed.
 pub fn available() -> bool {
     !BROKEN.load(Ordering::Relaxed) && encoder::available()
 }
@@ -87,24 +95,40 @@ pub fn frame(result: &ReadbackResult) {
     if !wants() {
         return;
     }
+    FED.fetch_add(1, Ordering::Relaxed);
+    tell();
     let Ok((size, rgba)) = result else {
         return;
     };
     encoder::encode(*size, rgba);
 }
 
-/// Ten synthetic frames at the stream's own pace and ten more
-/// back-to-back, encoded on the encoder thread, for `GET
-/// /eyes-selftest`: each run's statuses as text, saying whether the
-/// session malfunctions on the game's cadence, on any cadence, or not
-/// in this process at all.
+/// The frames the readback has handed over, for the once-a-second
+/// `head eyes: fed` line while a client is on.
+static FED: AtomicU64 = AtomicU64::new(0);
+static LAST_TELL: AtomicU64 = AtomicU64::new(0);
+static START: std::sync::LazyLock<std::time::Instant> =
+    std::sync::LazyLock::new(std::time::Instant::now);
+
+/// A heartbeat while the stream runs: what the tap fed, once a second.
+fn tell() {
+    let second = START.elapsed().as_secs();
+    let told = LAST_TELL.swap(second, Ordering::Relaxed);
+    if second > told {
+        eprintln!("head eyes: fed {}", FED.load(Ordering::Relaxed));
+    }
+}
+
+/// Three synthetic frames through the sidecar, for `GET
+/// /eyes-selftest`: what the run answered, saying whether the encoder
+/// runs in this process at all.
 pub fn selftest() -> String {
     encoder::selftest()
 }
 
-/// Pushes one entry onto the ring (the encoder's callback thread),
-/// evicting from the front while the ring is past [`CAP`]. Empty bytes
-/// are refused: an empty entry would read as the chunked stream's end.
+/// Pushes one entry onto the ring, evicting from the front while the
+/// ring is past [`CAP`]. Empty bytes are refused: an empty entry would
+/// read as the chunked stream's end.
 fn push(bytes: Vec<u8>) {
     if bytes.is_empty() {
         return;
@@ -146,88 +170,47 @@ pub fn drain(timeout: Duration) -> Vec<Entry> {
 /// The long form of the H.264 start code.
 const START_CODE: [u8; 4] = [0, 0, 0, 1];
 
-/// The parameter sets a stream opens with: each NAL behind its own
-/// start code, the sequence sets then the picture ones. A decoder
-/// reads exactly these before the first slice.
-fn parameter_sets(sps: &[&[u8]], pps: &[&[u8]]) -> Vec<u8> {
-    let mut bytes = Vec::new();
-    for nal in sps.iter().chain(pps) {
-        bytes.extend_from_slice(&START_CODE);
-        bytes.extend_from_slice(nal);
+/// Splits Annex-B bytes into access units at their delimiters: a unit
+/// ends where the next delimiter NAL (type 9, the `aud=1` the sidecar
+/// asks for) or a sequence or picture parameter set (7, 8) begins, so
+/// every ring entry ends a whole frame and a client joining the stream
+/// at any entry has the parameter sets ahead of the frame that needs
+/// them. What is left over is the start of a unit still arriving.
+fn split_units(bytes: &[u8]) -> (Vec<Vec<u8>>, &[u8]) {
+    let mut units = Vec::new();
+    let mut start = 0usize;
+    let mut at = 0usize;
+    while at + 4 < bytes.len() {
+        if bytes[at..].starts_with(&START_CODE) {
+            let kind = bytes[at + 4] & 0x1f;
+            if (kind == 9 || kind == 7 || kind == 8) && at > start {
+                units.push(bytes[start..at].to_vec());
+                start = at;
+            }
+            at += 4;
+        } else {
+            at += 1;
+        }
     }
-    bytes
+    (units, &bytes[start..])
 }
 
-/// One AVCC body, the length-prefixed NALs VideoToolbox hands over, as
-/// Annex-B: each `[u32 BE length][nal]` becomes `[00 00 00 01][nal]`.
-/// Trailing bytes shorter than a length field are dropped, and a
-/// length that names more than the buffer holds ends the walk there.
-fn annexb(avcc: &[u8]) -> Vec<u8> {
-    let mut bytes = Vec::with_capacity(avcc.len());
-    let mut rest = avcc;
-    while rest.len() >= 4 {
-        let length = u32::from_be_bytes([rest[0], rest[1], rest[2], rest[3]]) as usize;
-        let Some(nal) = rest.get(4..4 + length) else {
-            break;
-        };
-        bytes.extend_from_slice(&START_CODE);
-        bytes.extend_from_slice(nal);
-        rest = &rest[4 + length..];
-    }
-    bytes
-}
-
-/// The encoder behind [`frame`] and [`available`].
-#[cfg(all(feature = "head-eyes", target_os = "macos"))]
+/// The sidecar encoder behind [`frame`] and [`available`].
+#[cfg(feature = "head-eyes")]
 mod encoder {
-    use std::ffi::{c_char, c_void};
-    use std::ptr::{null, null_mut, NonNull};
-    use std::slice;
+    use std::io::{Read, Write};
+    use std::process::{Child, ChildStdin, Command, Stdio};
     use std::sync::OnceLock;
-    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::sync::atomic::Ordering;
+    use std::thread;
+    use std::time::Duration;
 
-    use objc2_core_foundation::{CFBoolean, CFDictionary, CFNumber, CFString, CFRetained, CFType};
-    use objc2_core_media::{
-        kCMTimeZero, kCMVideoCodecType_H264, kCMSampleAttachmentKey_NotSync, CMBlockBuffer,
-        CMFormatDescription, CMGetAttachment, CMSampleBuffer, CMTime,
-        CMVideoFormatDescriptionGetH264ParameterSetAtIndex,
-    };
-    use objc2_core_video::{
-        kCVPixelFormatType_32BGRA, kCVReturnSuccess, CVPixelBuffer, CVPixelBufferCreate,
-        CVPixelBufferGetBaseAddress, CVPixelBufferGetBytesPerRow, CVPixelBufferLockBaseAddress,
-        CVPixelBufferLockFlags, CVPixelBufferUnlockBaseAddress,
-    };
-    use objc2_video_toolbox::{
-        kVTCompressionPropertyKey_AllowFrameReordering, kVTCompressionPropertyKey_AverageBitRate,
-        kVTCompressionPropertyKey_MaxKeyFrameInterval, kVTCompressionPropertyKey_ProfileLevel,
-        kVTCompressionPropertyKey_RealTime, kVTEncodeFrameOptionKey_ForceKeyFrame,
-        kVTProfileLevel_H264_High_AutoLevel, kVTVideoEncoderSpecification_EnableHardwareAcceleratedVideoEncoder,
-        VTEncodeInfoFlags, VTCompressionSession, VTSessionSetProperty,
-    };
-
-    use super::{annexb, parameter_sets, push};
-
-    /// The session behind a live encode, and the size and frame count
-    /// it was made for. A frame of a different size replaces it, the
-    /// new session's first frame forced to a key frame.
-    struct Encoder {
-        session: Option<Session>,
-        size: (u32, u32),
-        /// The frames this session has encoded: its presentation
-        /// clock.
-        frames: u64,
-        /// The session's next frame forces a key frame.
-        force_key: bool,
-    }
+    use super::{BROKEN, push, split_units};
 
     /// The encoder thread's inbox. The encode is handed off the render
-    /// thread entirely: the first stream run encoded on the frame
-    /// owner's thread and VideoToolbox failed every frame but the
-    /// first there (kVTVideoEncoderMalfunctionErr), while the same
-    /// session in a bare process encoded frame after frame, so the
-    /// encode now runs on a plain thread the game never touches. Two
-    /// frames of room: a third frame arriving before the thread took
-    /// one is dropped, the live edge over the backlog.
+    /// thread entirely; two frames of room, and a third frame arriving
+    /// before the thread took one is dropped, the live edge over the
+    /// backlog.
     static INBOX: OnceLock<std::sync::mpsc::SyncSender<Job>> = OnceLock::new();
 
     /// One presented frame for the encoder thread.
@@ -236,222 +219,96 @@ mod encoder {
         rgba: Vec<u8>,
     }
 
-    /// The format description the last pushed frame came from, as a
-    /// pointer: parameter sets ride the frames whose description
-    /// differs from the last one's, and the key frames.
-    static LAST_FORMAT: AtomicUsize = AtomicUsize::new(0);
-
-    /// Whether an encoded sample has come back yet: the stream's first
-    /// answer, logged once while the encoder is being brought up.
-    static FIRST_ANSWER: AtomicBool = AtomicBool::new(false);
-
-    /// A VideoToolbox call's status: zero is success.
-    type Status = i32;
-
-    /// The retained compression session and the one pixel buffer its
-    /// frames are copied through (made once, kept locked for the CPU
-    /// writes; VideoToolbox keeps its own reference while a frame is in
-    /// flight). A `VTCompressionSession` is a CF object, fine to carry
-    /// across threads, and every Rust-side call holds [`ENCODER`]'s
-    /// mutex; the output callback reads only this module's own
-    /// statics.
-    #[derive(Clone)]
-    struct Session {
-        session: CFRetained<VTCompressionSession>,
-        buffer: CFRetained<CVPixelBuffer>,
-    }
-    unsafe impl Send for Session {}
-    unsafe impl Sync for Session {}
-
-    impl Drop for Session {
-        fn drop(&mut self) {
-            // SAFETY: the create docs' teardown: invalidate, then the
-            // release the fields' own drops make.
-            unsafe { self.session.invalidate() };
-        }
+    /// One live sidecar: the child process, its stdin and the size it
+    /// was spawned for. A frame of a different size ends it and the
+    /// next frame spawns a new one.
+    struct Sidecar {
+        child: Child,
+        stdin: ChildStdin,
+        size: (u32, u32),
     }
 
-    impl Session {
-        /// Makes the session: real-time, high profile, 20 Mbps
-        /// average, a key frame every 90, no frame reordering. Any
-        /// failure is the encoder gone for good ([`super::BROKEN`]).
-        fn new(width: usize, height: usize) -> Result<Self, Status> {
-            Self::new_inner(width, height, true)
-        }
-
-        /// [`Self::new`] with the real-time property left off, for the
-        /// encoder's smoke test to bisect a failing property with.
-        #[cfg(test)]
-        fn new_without_realtime(width: usize, height: usize) -> Result<Self, Status> {
-            Self::new_inner(width, height, false)
-        }
-
-        fn new_inner(width: usize, height: usize, realtime: bool) -> Result<Self, Status> {
-            let mut raw: *mut VTCompressionSession = null_mut();
-            // The software encoder, asked for by the specification: the
-            // hardware one malfunctions in the game's process
-            // (kVTVideoEncoderMalfunctionErr on every frame but the
-            // first, while the same session in a bare process encodes
-            // frame after frame; the game's own GPU work is the
-            // difference). The software encoder costs CPU the fast
-            // tier has, and the stream is a debug-tier concern for now.
-            // SAFETY: the keys are VideoToolbox's own globals, read for
-            // what they are.
-            let software = CFDictionary::<CFType, CFType>::from_slices(
-                &[unsafe {
-                    kVTVideoEncoderSpecification_EnableHardwareAcceleratedVideoEncoder
-                }
-                .as_ref()],
-                &[CFBoolean::new(false).as_ref()],
-            );
-            // SAFETY: the out pointer is this call's own, the callback
-            // a plain function, the refcon unused.
-            let status = unsafe {
-                VTCompressionSession::create(
-                    None,
-                    width as i32,
-                    height as i32,
-                    kCMVideoCodecType_H264,
-                    Some(software.as_ref()),
-                    None,
-                    None,
-                    Some(encoded),
-                    null_mut(),
-                    NonNull::from(&mut raw),
-                )
-            };
-            if status != 0 {
-                return Err(status);
-            }
-            let Some(raw) = NonNull::new(raw) else {
-                return Err(0);
-            };
-            // SAFETY: the create handed the retained session over;
-            // this call takes that ownership.
-            let session = unsafe { CFRetained::from_raw(raw) };
-            // SAFETY: a live session the call only reads.
-            let status = unsafe { session.prepare_to_encode_frames() };
-            if status != 0 {
-                return Err(status);
-            }
-            let rate = CFNumber::new_i32(20_000_000);
-            let interval = CFNumber::new_i32(90);
-            // SAFETY: the keys and the profile-level string are
-            // VideoToolbox's own globals, read for what they are.
-            let properties: [(&CFString, &CFType); 5] = [
-                (
-                    unsafe { kVTCompressionPropertyKey_RealTime },
-                    CFBoolean::new(realtime).as_ref(),
-                ),
-                (
-                    unsafe { kVTCompressionPropertyKey_ProfileLevel },
-                    unsafe { kVTProfileLevel_H264_High_AutoLevel }.as_ref(),
-                ),
-                (unsafe { kVTCompressionPropertyKey_AverageBitRate }, rate.as_ref()),
-                (
-                    unsafe { kVTCompressionPropertyKey_MaxKeyFrameInterval },
-                    interval.as_ref(),
-                ),
-                (
-                    unsafe { kVTCompressionPropertyKey_AllowFrameReordering },
-                    CFBoolean::new(false).as_ref(),
-                ),
-            ];
-            for (key, value) in properties {
-                // SAFETY: the session is live, the key a VideoToolbox
-                // property key, the value the CF object it asks for.
-                if unsafe { VTSessionSetProperty(&session, key, Some(value)) } != 0 {
-                    eprintln!("head eyes: the encoder refused {key}");
-                }
-            }
-            let mut raw: *mut CVPixelBuffer = null_mut();
-            // SAFETY: the out pointer is this call's own.
-            if unsafe {
-                CVPixelBufferCreate(
-                    None,
-                    width,
-                    height,
-                    kCVPixelFormatType_32BGRA,
-                    None,
-                    NonNull::from(&mut raw),
-                )
-            } != kCVReturnSuccess
-            {
-                return Err(0);
-            }
-            let Some(raw) = NonNull::new(raw) else {
-                return Err(0);
-            };
-            // SAFETY: the create handed the retained buffer over; this
-            // call takes that ownership.
-            let buffer = unsafe { CFRetained::from_raw(raw) };
-            // SAFETY: a live pixel buffer this call locks for the whole
-            // session's life; the matching unlock is the buffer's own
-            // drop (the lock flag does not pin memory).
-            if unsafe { CVPixelBufferLockBaseAddress(&buffer, CVPixelBufferLockFlags::empty()) }
-                != kCVReturnSuccess
-            {
-                return Err(0);
-            }
-            Ok(Self { session, buffer })
-        }
-
-        /// Copies the RGBA rows into the session's pixel buffer (the
-        /// colours swapped to BGRA in the same pass) and hands it to
-        /// the session, the same shape of call every frame: a frame
-        /// properties dictionary that asks for a key frame or not, not
-        /// a dictionary on the one frame and `None` on the rest (the
-        /// first stream run failed every frame but the first that way,
-        /// kVTVideoEncoderMalfunctionErr). A copy or encode failure
-        /// drops the frame; the stream takes the next one.
-        fn encode_frame(
-            &self,
-            width: usize,
-            height: usize,
-            rgba: &[u8],
-            frames: u64,
-            force_key: bool,
-        ) -> Status {
-            copy_bgra(&self.buffer, width, height, rgba);
-            // SAFETY: the key is VideoToolbox's own global, read for
-            // what it is.
-            let properties = CFDictionary::<CFType, CFType>::from_slices(
-                &[unsafe { kVTEncodeFrameOptionKey_ForceKeyFrame }.as_ref()],
-                &[CFBoolean::new(force_key).as_ref()],
-            );
-            let mut info = VTEncodeInfoFlags::empty();
-            let presentation = unsafe { CMTime::new(frames as i64, 60) };
-            // SAFETY: a live session, its own pixel buffer at the
-            // session's size; the refcon unused.
-            let status = unsafe {
-                self.session.encode_frame(
-                    &self.buffer,
-                    presentation,
-                    kCMTimeZero,
-                    Some(properties.as_ref()),
-                    null_mut(),
-                    &mut info,
-                )
-            };
-            if status != 0 {
-                eprintln!(
-                    "head eyes: encode failed: {status} (frame {frames}, thread {:?}, {width}x{height})",
-                    std::thread::current().id()
-                );
-            }
-            status
-        }
+    /// Whether `ffmpeg` is on the PATH; looked up once.
+    fn found() -> bool {
+        static FOUND: OnceLock<bool> = OnceLock::new();
+        *FOUND.get_or_init(|| {
+            Command::new("ffmpeg")
+                .arg("-version")
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .is_ok_and(|status| status.success())
+        })
     }
 
-    /// This build encodes, until the first session creation fails.
+    /// This build encodes when the sidecar can be run.
     pub(super) fn available() -> bool {
-        true
+        found()
+    }
+
+    /// Spawns the sidecar for frames of `size`: raw RGBA in on stdin,
+    /// Annex-B H.264 out on stdout, x264's headers repeated ahead of
+    /// every key frame and an access-unit delimiter ahead of every
+    /// frame (what [`super::split_units`] cuts on).
+    fn spawn(size: (u32, u32)) -> Option<(Sidecar, std::process::ChildStdout)> {
+        let mut child = Command::new("ffmpeg")
+            .args([
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-f",
+                "rawvideo",
+                "-pix_fmt",
+                "rgba",
+                "-s",
+            ])
+            .arg(format!("{}x{}", size.0, size.1))
+            .args([
+                "-framerate",
+                "30",
+                "-i",
+                "pipe:0",
+                "-c:v",
+                "libx264",
+                "-pix_fmt",
+                "yuv420p",
+                "-preset",
+                "ultrafast",
+                "-tune",
+                "zerolatency",
+                "-profile:v",
+                "high",
+                "-b:v",
+                "6M",
+                "-maxrate",
+                "8M",
+                "-bufsize",
+                "3M",
+                "-g",
+                "90",
+                "-x264-params",
+                "repeat-headers=1:aud=1",
+                "-f",
+                "h264",
+                "pipe:1",
+            ])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .ok()?;
+        let stdin = child.stdin.take()?;
+        let stdout = child.stdout.take()?;
+        Some((Sidecar { child, stdin, size }, stdout))
     }
 
     /// Encodes one presented frame: the rows handed to the encoder
-    /// thread ([`INBOX`]), which makes the session at the first frame's
-    /// size and replaces it when a later frame's size differs, its
-    /// first frame forced to a key one.
+    /// thread, which keeps the sidecar at the frame's size and replaces
+    /// it when the size changes. The rows are halved on the way in
+    /// ([`halved`]): the pipe to the sidecar carries a quarter of the
+    /// bytes and the encoder a quarter of the pixels, worth several
+    /// frames a second on a busy machine where the whole frame was
+    /// worth one.
     pub(super) fn encode(size: (u32, u32), rgba: &[u8]) {
         let (width, height) = (size.0 as usize, size.1 as usize);
         if width == 0 || height == 0 || rgba.len() < width * height * 4 {
@@ -459,281 +316,134 @@ mod encoder {
         }
         let inbox = INBOX.get_or_init(|| {
             let (send, recv) = std::sync::mpsc::sync_channel(2);
-            let _ = std::thread::Builder::new()
+            let _ = thread::Builder::new()
                 .name("head-eyes-encode".to_owned())
                 .spawn(move || run(recv));
             send
         });
-        let _ = inbox.try_send(Job { size, rgba: rgba.to_vec() });
+        let _ = inbox.try_send(Job {
+            size: (size.0 / 2 & !1, size.1 / 2 & !1),
+            rgba: halved(width, height, rgba),
+        });
+    }
+
+    /// `rgba`'s rows halved in both directions, each kept pixel the
+    /// top-left of its square. Odd edges are dropped, both the last
+    /// input row and, rounding the half down to the even size the
+    /// encoder's 4:2:0 needs, the last output one.
+    fn halved(width: usize, height: usize, rgba: &[u8]) -> Vec<u8> {
+        let out_w = width / 2;
+        let out_h = height / 2 & !1;
+        let row = out_w * 4;
+        let mut out = vec![0u8; out_h * row];
+        for y in 0..out_h {
+            let src = &rgba[(y * 2) * width * 4..][..row * 2];
+            let dst = &mut out[y * row..][..row];
+            for x in 0..out_w {
+                let from = &src[x * 8..][..4];
+                dst[x * 4..x * 4 + 4].copy_from_slice(from);
+            }
+        }
+        out
     }
 
     /// The encoder thread: every frame the render thread hands over,
-    /// encoded in arrival order until the process ends.
+    /// written to the sidecar's stdin until the process ends. The
+    /// sidecar's own reading happens on the thread its stdout feeds
+    /// ([`read_units`]); a sidecar that dies sets [`super::BROKEN`],
+    /// the stream's end.
     fn run(recv: std::sync::mpsc::Receiver<Job>) {
-        let mut encoder = Encoder { session: None, size: (0, 0), frames: 0, force_key: false };
+        let mut sidecar = None;
         for Job { size, rgba } in recv {
-            let _ = encode_one(&mut encoder, size, &rgba);
-        }
-    }
-
-    /// One frame through `encoder`: the session kept at the frame's
-    /// size, remade when it changes. The encode call's status, or the
-    /// reason no call was made.
-    fn encode_one(encoder: &mut Encoder, size: (u32, u32), rgba: &[u8]) -> Status {
-        let (width, height) = (size.0 as usize, size.1 as usize);
-        if encoder.size != size {
-            encoder.session = None;
-            encoder.size = size;
-            encoder.frames = 0;
-            encoder.force_key = true;
-        }
-        if encoder.session.is_none() {
-            match Session::new(width, height) {
-                Ok(session) => encoder.session = Some(session),
-                Err(status) => {
-                    super::BROKEN.store(true, Ordering::Relaxed);
-                    eprintln!("head eyes: no H.264 encoder at {width}x{height}: {status}");
-                    return status;
+            if sidecar.as_ref().is_none_or(|live: &Sidecar| live.size != size) {
+                if let Some(mut dead) = sidecar.take() {
+                    let _ = dead.stdin.flush();
+                    let _ = dead.child.kill();
+                    let _ = dead.child.wait();
                 }
-            }
-        }
-        let Some(session) = encoder.session.clone() else {
-            return 0;
-        };
-        let frames = encoder.frames;
-        encoder.frames += 1;
-        let force_key = std::mem::take(&mut encoder.force_key);
-        session.encode_frame(width, height, rgba, frames, force_key)
-    }
-
-    /// [`super::selftest`]: grey frames of the stream's own size, at
-    /// the game's cadence (400 ms apart, about what the presents hand
-    /// over) and then back-to-back, each run's ten statuses reported.
-    /// A clean run here against a failing stream says the fault is in
-    /// the frames the game hands over, not the session or the process.
-    pub(super) fn selftest() -> String {
-        let (send, recv) = std::sync::mpsc::channel::<String>();
-        let spawned = std::thread::Builder::new()
-            .name("head-eyes-selftest".to_owned())
-            .spawn(move || {
-                let size = (2560u32, 1662u32);
-                let rgba = vec![128u8; size.0 as usize * size.1 as usize * 4];
-                let mut encoder = Encoder { session: None, size: (0, 0), frames: 0, force_key: false };
-                let mut report = String::new();
-                for (name, gap) in [("spaced", 400u64), ("back-to-back", 0u64)] {
-                    let mut statuses = Vec::new();
-                    for frame in 0..10 {
-                        if gap > 0 && frame > 0 {
-                            std::thread::sleep(std::time::Duration::from_millis(gap));
-                        }
-                        statuses.push(encode_one(&mut encoder, size, &rgba));
+                match spawn(size) {
+                    Some((live, stdout)) => {
+                        let _ = thread::Builder::new()
+                            .name("head-eyes-read".to_owned())
+                            .spawn(move || read_units(stdout));
+                        sidecar = Some(live);
                     }
-                    report.push_str(&format!("{name}: {statuses:?}"));
+                    None => {
+                        BROKEN.store(true, Ordering::Relaxed);
+                        eprintln!("head eyes: no ffmpeg to encode {}x{}", size.0, size.1);
+                        return;
+                    }
                 }
-                let _ = send.send(report);
-            });
-        match (spawned, recv.recv_timeout(std::time::Duration::from_secs(20))) {
-            (Ok(_), Ok(report)) => report,
-            (Err(why), _) => format!("no selftest thread: {why}"),
-            (_, Err(why)) => format!("the selftest timed out: {why}"),
+            }
+            let live = sidecar.as_mut().expect("just made");
+            if live.stdin.write_all(&rgba).is_err() || live.stdin.flush().is_err() {
+                eprintln!("head eyes: the encoder went away mid-stream");
+                BROKEN.store(true, Ordering::Relaxed);
+                let _ = live.child.kill();
+                let _ = live.child.wait();
+                return;
+            }
+        }
+        if let Some(mut live) = sidecar {
+            let _ = live.stdin.flush();
+            let _ = live.child.kill();
+            let _ = live.child.wait();
         }
     }
 
-    /// Swaps the rows' R and B into a BGRA pixel buffer's (possibly
-    /// padded) rows. The caller holds the buffer's lock.
-    fn copy_bgra(buffer: &CVPixelBuffer, width: usize, height: usize, rgba: &[u8]) {
-        let base = CVPixelBufferGetBaseAddress(buffer).cast::<u8>();
-        let stride = CVPixelBufferGetBytesPerRow(buffer);
-        if base.is_null() || stride < width * 4 {
-            return;
-        }
-        let row_bytes = width * 4;
-        for row in 0..height {
-            let src = &rgba[row * row_bytes..][..row_bytes];
-            // SAFETY: the row's bytes sit inside the locked buffer,
-            // `stride` past the base address at most, and the lock
-            // keeps them live for the write.
-            let out = unsafe { slice::from_raw_parts_mut(base.add(row * stride), row_bytes) };
-            for (pixel, out) in src.chunks_exact(4).zip(out.chunks_exact_mut(4)) {
-                out[0] = pixel[2];
-                out[1] = pixel[1];
-                out[2] = pixel[0];
-                out[3] = pixel[3];
-            }
-        }
-    }
-
-    /// The session's output callback, on a VideoToolbox thread: each
-    /// encoded sample joins the ring as Annex-B bytes, the parameter
-    /// sets ahead of any frame that is a key frame or starts a new
-    /// format description, so a client joining mid-stream decodes at
-    /// the next one.
-    unsafe extern "C-unwind" fn encoded(
-        _refcon: *mut c_void,
-        _source_frame: *mut c_void,
-        status: Status,
-        _info: VTEncodeInfoFlags,
-        sample: *mut CMSampleBuffer,
-    ) {
-        if status != 0 {
-            eprintln!("head eyes: the encoder's answer failed: {status}");
-            return;
-        }
-        let Some(sample) = (unsafe { sample.as_ref() }) else {
-            return;
-        };
-        if !FIRST_ANSWER.swap(true, Ordering::Relaxed) {
-            eprintln!("head eyes: the first encoded frame came back");
-        }
-        // A sync sample (no `NotSync` attachment, or the attachment
-        // false) is a key frame.
-        let mut key = true;
-        let not_sync = unsafe {
-            CMGetAttachment(sample, unsafe { kCMSampleAttachmentKey_NotSync }, null_mut())
-        };
-        if let Some(value) = not_sync {
-            // The attachment is a CF object: compare it as one, against
-            // the boolean true, through the CF type's own equality.
-            let left: &CFType = value.as_ref();
-            let truth = CFBoolean::new(true);
-            let right: &CFType = truth.as_ref();
-            key = left != right;
-        }
-        if let Some(desc) = (unsafe { sample.format_description() }) {
-            let this = std::ptr::from_ref(&*desc) as usize;
-            if key || LAST_FORMAT.load(Ordering::Relaxed) != this {
-                LAST_FORMAT.store(this, Ordering::Relaxed);
-                push(parameter_sets_from(&desc));
-            }
-        }
-        if let Some(block) = (unsafe { sample.data_buffer() }) {
-            let mut total = 0usize;
-            let mut data: *mut c_char = null_mut();
-            // SAFETY: the out pointers are this call's own.
-            if unsafe { block.data_pointer(0, null_mut(), &mut total, &mut data) } == 0
-                && total > 0
-            {
-                // SAFETY: the block owns `total` bytes at `data`, live
-                // while the block is retained here.
-                let bytes = unsafe { slice::from_raw_parts(data.cast::<u8>(), total) };
-                push(annexb(bytes));
-            }
-        }
-    }
-
-    /// The format description's parameter sets behind their start
-    /// codes: the NALs split by type into the sequence and picture
-    /// sets ([`super::parameter_sets`]).
-    fn parameter_sets_from(desc: &CMFormatDescription) -> Vec<u8> {
-        let mut count = 0usize;
-        // SAFETY: the out pointers are this call's own; the C call
-        // takes a null set pointer for a count-only read.
-        if unsafe {
-            CMVideoFormatDescriptionGetH264ParameterSetAtIndex(
-                desc,
-                0,
-                null_mut(),
-                null_mut(),
-                &mut count,
-                null_mut(),
-            )
-        } != 0
-            || count == 0
-        {
-            return Vec::new();
-        }
-        let mut sps = Vec::new();
-        let mut pps = Vec::new();
-        for index in 0..count {
-            let mut pointer: *const u8 = null();
-            let mut size = 0usize;
-            // SAFETY: as above.
-            if unsafe {
-                CMVideoFormatDescriptionGetH264ParameterSetAtIndex(
-                    desc,
-                    index,
-                    &mut pointer,
-                    &mut size,
-                    null_mut(),
-                    null_mut(),
-                )
-            } != 0
-            {
-                break;
-            }
-            // SAFETY: the retained description owns the `size` bytes
-            // at `pointer` for as long as it lives here.
-            let nal = unsafe { slice::from_raw_parts(pointer, size) };
-            match nal.first().map(|first| first & 0x1f) {
-                Some(7) => sps.push(nal),
-                Some(8) => pps.push(nal),
-                _ => {}
-            }
-        }
-        parameter_sets(&sps, &pps)
-    }
-
-    #[cfg(test)]
-    mod smoke {
-        use super::*;
-
-        /// Encodes ten frames through a session built like the
-        /// stream's, returning each call's status.
-        fn ten(session: &Session, width: usize, height: usize) -> Vec<Status> {
-            let rgba = vec![128u8; width * height * 4];
-            (0..10)
-                .map(|frame| session.encode_frame(width, height, &rgba, frame, frame == 0))
-                .collect()
-        }
-
-        /// The session the stream builds encodes frame after frame: a
-        /// run of the stream itself failed every frame but the first
-        /// with kVTVideoEncoderMalfunctionErr, so the smoke test holds
-        /// the exact production build of the session and, when that
-        /// fails, the same session without the real-time property and a
-        /// small one, to say which leg broke.
-        #[test]
-        fn the_session_encodes_frame_after_frame() {
-            let mut report = String::new();
-            let full = Session::new(2560, 1662).map(|session| ten(&session, 2560, 1662));
-            match &full {
-                Ok(statuses) if statuses.iter().all(|&status| status == 0) => {
-                    // The samples arrive on VideoToolbox's own thread:
-                    // give them a moment, then take them out of the ring
-                    // so a later test finds it empty.
-                    std::thread::sleep(std::time::Duration::from_millis(300));
-                    let entries = super::super::drain(std::time::Duration::ZERO);
-                    assert!(entries.len() >= 10, "{} entries", entries.len());
+    /// Reads the sidecar's stdout until it ends, splitting what arrives
+    /// into access units for the ring. An encoder with nothing to read
+    /// from is the stream's end; a read error sets [`super::BROKEN`].
+    fn read_units(mut stdout: std::process::ChildStdout) {
+        let mut held = Vec::new();
+        let mut chunk = [0u8; 64 * 1024];
+        loop {
+            match stdout.read(&mut chunk) {
+                Ok(0) => return,
+                Ok(read) => {
+                    held.extend_from_slice(&chunk[..read]);
+                    let (units, rest) = split_units(&held);
+                    for unit in units {
+                        push(unit);
+                    }
+                    held = rest.to_vec();
+                }
+                Err(why) => {
+                    eprintln!("head eyes: the encoded stream broke: {why}");
+                    BROKEN.store(true, Ordering::Relaxed);
                     return;
                 }
-                Ok(statuses) => {
-                    report.push_str(&format!("full: {statuses:?}"));
-                }
-                Err(status) => {
-                    report.push_str(&format!("full: session refused {status}"));
-                }
             }
-            let calm = Session::new_without_realtime(2560, 1662)
-                .map(|session| ten(&session, 2560, 1662));
-            match &calm {
-                Ok(statuses) if statuses.iter().all(|&status| status == 0) => {}
-                Ok(statuses) => report.push_str(&format!(", no-realtime: {statuses:?}")),
-                Err(status) => report.push_str(&format!(", no-realtime: session refused {status}")),
-            }
-            let small = Session::new_without_realtime(640, 480).map(|session| ten(&session, 640, 480));
-            match &small {
-                Ok(statuses) if statuses.iter().all(|&status| status == 0) => {}
-                Ok(statuses) => report.push_str(&format!(", small: {statuses:?}")),
-                Err(status) => report.push_str(&format!(", small: session refused {status}")),
-            }
-            panic!("the production session fails: {report}");
+        }
+    }
+
+    /// [`super::selftest`]: three grey frames through the sidecar and
+    /// what came back, on the encoder thread.
+    pub(super) fn selftest() -> String {
+        let size = (320u32, 240u32);
+        let rgba = vec![128u8; size.0 as usize * size.1 as usize * 4];
+        for _ in 0..3 {
+            encode(size, &rgba);
+        }
+        thread::sleep(Duration::from_secs(2));
+        let bytes: usize = super::drain(Duration::ZERO)
+            .iter()
+            .map(|entry| entry.bytes.len())
+            .sum();
+        match bytes {
+            0 => format!(
+                "the sidecar produced nothing (found: {}, broken: {})",
+                found(),
+                BROKEN.load(Ordering::Relaxed)
+            ),
+            bytes => format!("{bytes} encoded bytes from three frames"),
         }
     }
 }
 
 /// The encoder's absence: [`frame`] stops at its [`wants`] gate, and
 /// the route answers 501 ([`available`]).
-#[cfg(not(all(feature = "head-eyes", target_os = "macos")))]
+#[cfg(not(feature = "head-eyes"))]
 mod encoder {
     pub(super) fn available() -> bool {
         false
@@ -752,28 +462,45 @@ mod tests {
     use crate::head_pose_server::{chunk, chunk_end};
 
     #[test]
-    fn the_parameter_sets_prefix_each_nal_with_a_start_code() {
-        let bytes = parameter_sets(&[&[7, 1, 2, 3], &[7, 9]], &[&[8, 4, 5]]);
-        assert_eq!(
-            bytes,
-            [0, 0, 0, 1, 7, 1, 2, 3, 0, 0, 0, 1, 7, 9, 0, 0, 0, 1, 8, 4, 5]
-        );
-        assert!(parameter_sets(&[], &[]).is_empty());
+    fn the_units_split_at_their_delimiters() {
+        // An access-unit delimiter, a frame, then the next delimiter:
+        // one whole unit out, and the trailing delimiter held for the
+        // frame still arriving behind it.
+        let stream = [
+            &[0, 0, 0, 1, 9, 0xf0][..],
+            &[0, 0, 0, 1, 5, 1][..],
+            &[0, 0, 0, 1, 9, 0xf0][..],
+        ]
+        .concat();
+        let (units, rest) = split_units(&stream);
+        assert_eq!(units.len(), 1, "{units:?}");
+        assert_eq!(units[0], &[0, 0, 0, 1, 9, 0xf0, 0, 0, 0, 1, 5, 1][..]);
+        assert_eq!(rest, &[0, 0, 0, 1, 9, 0xf0][..]);
     }
 
     #[test]
-    fn annexb_turns_each_length_prefix_into_a_start_code() {
-        let avcc = [0, 0, 0, 3, 9, 8, 7, 0, 0, 0, 2, 1, 2];
-        assert_eq!(annexb(&avcc), [0, 0, 0, 1, 9, 8, 7, 0, 0, 0, 1, 1, 2]);
+    fn a_parameter_set_starts_a_new_unit() {
+        // A frame followed by a parameter set then a key frame: the
+        // set heads the next entry, held until its frame arrives.
+        let stream = [
+            &[0, 0, 0, 1, 9, 0xf0][..],
+            &[0, 0, 0, 1, 1, 1][..],
+            &[0, 0, 0, 1, 7, 0x64][..],
+            &[0, 0, 0, 1, 5, 2][..],
+        ]
+        .concat();
+        let (units, rest) = split_units(&stream);
+        assert_eq!(units.len(), 1, "{units:?}");
+        assert!(rest.starts_with(&[0, 0, 0, 1, 7]), "the held entry carries the set");
+        assert!(rest.ends_with(&[0, 0, 0, 1, 5, 2]), "with the key frame behind it");
     }
 
     #[test]
-    fn annexb_tolerates_short_and_overshooting_trailing_bytes() {
-        // Three bytes are too short for a length field: dropped.
-        assert_eq!(annexb(&[0, 0, 0, 2, 1, 2, 9]), [0, 0, 0, 1, 1, 2]);
-        // A length that names past the end ends the walk there.
-        assert!(annexb(&[0, 0, 0, 9, 1, 2, 3]).is_empty());
-        assert!(annexb(&[]).is_empty());
+    fn an_incomplete_tail_is_held_not_split() {
+        let stream = [0, 0, 0, 1, 9, 0xf0, 0, 0, 1, 5, 1];
+        let (units, rest) = split_units(&stream);
+        assert!(units.is_empty());
+        assert_eq!(rest, &stream[..]);
     }
 
     #[test]

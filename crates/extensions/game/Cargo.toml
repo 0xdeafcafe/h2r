@@ -163,15 +163,11 @@ test-maps = []
 # in; the `rules` entry of H2_FEATURES turns it on.
 rules = ["dep:rules"]
 # The eye stream's H.264 encode of the presented frame (head_eyes.rs,
-# docs/extensions/game/vr-head-look.md "The eye stream"): macOS
-# VideoToolbox. Not in default: a build the stream never serves skips
-# the encoder and its frameworks.
-head-eyes = [
-    "dep:objc2-core-foundation",
-    "dep:objc2-core-media",
-    "dep:objc2-core-video",
-    "dep:objc2-video-toolbox",
-]
+# docs/extensions/game/vr-head-look.md "The eye stream"): a sidecar
+# ffmpeg, raw RGBA in on its stdin and Annex-B out on its stdout (the
+# movie transcode's own precedent, crates/formats/movies). The feature
+# only gates the module; the binary is the user's own.
+head-eyes = []
 
 [dev-dependencies]
 # The fixture generated module, for hooks run through the real Runner.
@@ -179,15 +175,6 @@ runtime-test-probe = { path = "../../runtime/runtime/test-probe" }
 
 [target.'cfg(unix)'.dependencies]
 libc = { workspace = true }
-
-# The eye stream's VideoToolbox encode (head_eyes.rs,
-# docs/extensions/game/vr-head-look.md "The eye stream"; feature
-# `head-eyes`).
-[target.'cfg(target_os = "macos")'.dependencies]
-objc2-core-foundation = { version = "0.3", optional = true, default-features = false, features = ["std", "objc2", "CFString", "CFNumber", "CFDictionary"] }
-objc2-core-media = { version = "0.3", optional = true, default-features = false, features = ["std", "objc2", "CMAttachment", "CMBase", "CMBlockBuffer", "CMFormatDescription", "CMSampleBuffer", "CMTime"] }
-objc2-core-video = { version = "0.3", optional = true, default-features = false, features = ["std", "objc2", "CVBase", "CVBuffer", "CVImageBuffer", "CVReturn", "CVPixelBuffer"] }
-objc2-video-toolbox = { version = "0.3", optional = true, default-features = false, features = ["std", "VTCompressionSession", "VTCompressionProperties", "VTErrors", "VTSession", "objc2", "objc2-core-media", "objc2-core-video"] }
 
 [lints]
 workspace = true
