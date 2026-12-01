@@ -24,11 +24,17 @@ pub(crate) fn draw_view(
             Vec::new()
         })
     };
-    let list = visible::from_handles(mem, &handles, fpu)
-        .unwrap_or_else(|why| panic!("one_frame: light ranking {why:?}"));
-    list.writes
-        .apply(mem)
-        .expect("one_frame: light ranking history write");
+    let list = match visible::from_handles(mem, &handles, fpu) {
+        Ok(list) => list,
+        Err(why) => {
+            crate::gap::once(format_args!("one_frame: light ranking refused: {why:?}"));
+            return;
+        }
+    };
+    if let Err(why) = list.writes.apply(mem) {
+        crate::gap::once(format_args!("one_frame: light ranking history write: {why:?}"));
+        return;
+    }
     let threshold = mem
         .f32(0x0045_dc58)
         .expect("one_frame: light draw threshold");

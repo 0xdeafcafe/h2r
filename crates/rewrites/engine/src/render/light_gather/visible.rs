@@ -379,7 +379,19 @@ pub fn list(m: &dyn GuestMemory, output: u32, fpu: Fpu) -> Result<VisibleList> {
 /// Only history writes remain when there is no guest output row buffer.
 pub fn from_handles(m: &dyn GuestMemory, handles: &[u32], fpu: Fpu) -> Result<VisibleList> {
     fp_supported(fpu)?;
-    rank(m, candidate_rows(m, handles)?)
+    let mut rows = Vec::new();
+    for &handle in handles {
+        // A handle whose light slot was freed (salt cleared, body kept), or
+        // whose owner chain no longer resolves, is skipped, not refused:
+        // the flood's partition can name a light freed since it was built.
+        match candidate_rows(m, &[handle]) {
+            Ok(one) => rows.extend(one),
+            Err(Refusal::Layout) => {}
+            Err(other) => return Err(other),
+        }
+    }
+    rows.truncate(CANDIDATE_ROWS);
+    rank(m, rows)
 }
 
 fn rank(m: &dyn GuestMemory, mut rows: Vec<VisibleLight>) -> Result<VisibleList> {
@@ -408,4 +420,32 @@ fn rank(m: &dyn GuestMemory, mut rows: Vec<VisibleLight>) -> Result<VisibleList>
     let mut writes = Writes::new();
     history.encode(history_addr, &mut writes);
     Ok(VisibleList { view, frame, history, rows, count: count as u32, writes })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::guest::{LIGHT_BYTES, LIGHTS};
+    use super::*;
+    use guest_layout::FlatMemory;
+
+    const FPU: Fpu = Fpu { mxcsr: 0x1f80, x87_control: 0x027f };
+
+    /// A light pool of two slots whose slot 1 is freed: salt cleared, body
+    /// (an active-looking record) intact.
+    #[test]
+    fn a_freed_light_with_its_body_intact_is_skipped_not_refused() {
+        let mut m = FlatMemory::new(0, 0x0060_0000);
+        let (header, data) = (0x1000, 0x2000);
+        m.set_u32(LIGHTS, header).unwrap();
+        m.set_u32(header + 0x38, 2).unwrap();
+        m.set_u32(header + 0x24, LIGHT_BYTES).unwrap();
+        m.set_u32(header + 0x44, data).unwrap();
+        let slot = data + LIGHT_BYTES;
+        m.set_u16(slot, 0).unwrap();
+        m.set_u8(slot + 2, 2).unwrap();
+        m.set_f32(slot + 0x24, 1.0).unwrap();
+        m.set_f32(slot + 0x100, 1.0).unwrap();
+        let list = from_handles(&m, &[0x8001_0001], FPU).expect("a stale handle is skipped");
+        assert_eq!(list.count, 0);
+    }
 }
