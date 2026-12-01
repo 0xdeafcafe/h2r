@@ -73,6 +73,8 @@ pub struct ModelStats {
     /// Vertex node indices past the node map or the model's nodes (bound
     /// to node 0 instead).
     pub bad_nodes: u32,
+    /// Sections with fewer uvs or normals than vertices (not drawn).
+    pub missing_attributes: u32,
 }
 
 /// A built model.
@@ -102,6 +104,20 @@ impl Model {
         for s in &input.sections {
             m.stats.sections += 1;
             let n = s.positions.len();
+            if s.uvs.len() < n || s.normals.len() < n {
+                // Retail's vertex streams hold a texcoord and a normal for
+                // every vertex; the decode that fed this section did not
+                // yield them, so there is no value to draw with.
+                m.stats.missing_attributes += 1;
+                logging::gap!(
+                    (),
+                    "model section {}: {} uvs and {} normals for {n} vertices; the section is not drawn",
+                    m.stats.sections - 1,
+                    s.uvs.len(),
+                    s.normals.len()
+                );
+                continue;
+            }
             let map = |local: u8, bad: &mut u32| -> u8 {
                 let model = if s.node_map.is_empty() {
                     Some(usize::from(local))
@@ -133,8 +149,8 @@ impl Model {
                 bounds.add(s.positions[i]);
                 m.vertices.push(ModelVertex {
                     position: s.positions[i],
-                    uv: s.uvs.get(i).copied().unwrap_or([0.0; 2]),
-                    normal: s.normals.get(i).copied().unwrap_or([0.0, 0.0, 1.0]),
+                    uv: s.uvs[i],
+                    normal: s.normals[i],
                     nodes,
                     weights,
                 });
@@ -276,6 +292,16 @@ mod tests {
                 ],
             }],
         }
+    }
+
+    /// A section with fewer texcoords than vertices has no value retail would
+    /// draw with: a named gap (a panic under `H2_GAPS=panic`), not a zero uv.
+    #[test]
+    #[should_panic(expected = "1 uvs and 3 normals for 3 vertices")]
+    fn a_section_short_of_texcoords_is_a_named_gap() {
+        let mut input = arm();
+        input.sections[0].uvs.truncate(1);
+        Model::build(&input);
     }
 
     #[test]
