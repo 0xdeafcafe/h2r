@@ -164,8 +164,8 @@ pub trait ImpulseHost {
     fn place(&mut self, first: Option<&VecRef>, second: Option<&VecRef>);
     /// `b7740(object, first: ecx, second: edi, 0)`; each is a pointer or null (`b77d0` hands its `eax` on in `edi`).
     fn b7740(&mut self, body: &mut ObjectRecord, object: u32, first: u32, second: u32) -> impl Future<Output = ()> + Send;
-    /// `1c4b00(object, second, 1)`; `second` is the pointer or null.
-    fn b1c4b00(&mut self, body: &mut ObjectRecord, object: u32, second: u32) -> impl Future<Output = ()> + Send;
+    /// `1c4b00(object: eax, first: ebx; second, 1)`; each vector is the pointer or null (`b77d0` keeps its stack argument in `ebx`).
+    fn b1c4b00(&mut self, body: &mut ObjectRecord, object: u32, first: u32, second: u32) -> impl Future<Output = ()> + Send;
     /// `b9b90(object)` with `dl` 0.
     fn b9b90(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = ()> + Send;
     /// `b7360(object)`.
@@ -197,7 +197,7 @@ pub async fn impulse<H: ImpulseHost>(
 ) {
     host.place(first.as_ref(), second.as_ref());
     host.b7740(body, object, first.map_or(0, |v| v.addr), second.map_or(0, |v| v.addr)).await;
-    host.b1c4b00(body, object, second.map_or(0, |v| v.addr)).await;
+    host.b1c4b00(body, object, first.map_or(0, |v| v.addr), second.map_or(0, |v| v.addr)).await;
     let wake = first.as_ref().is_some_and(|v| heavy(v, threshold)) || second.as_ref().is_some_and(|v| heavy(v, threshold));
     if wake {
         host.b9b90(body, object).await;

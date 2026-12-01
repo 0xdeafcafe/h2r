@@ -776,8 +776,8 @@ impl ImpulseHost for VehicleCalls {
         self.on(body, "impulse b7740", GuestCall::new(B7740).eax(object).ecx(first).edi(second).args([0])).await;
     }
 
-    async fn b1c4b00(&mut self, body: &mut ObjectRecord, object: u32, second: u32) {
-        self.on(body, "impulse 1c4b00", GuestCall::new(B1C4B00).eax(object).args([second, 1])).await;
+    async fn b1c4b00(&mut self, body: &mut ObjectRecord, object: u32, first: u32, second: u32) {
+        self.on(body, "impulse 1c4b00", GuestCall::new(B1C4B00).eax(object).ebx(first).args([second, 1])).await;
     }
 
     async fn b9b90(&mut self, body: &mut ObjectRecord, object: u32) {
