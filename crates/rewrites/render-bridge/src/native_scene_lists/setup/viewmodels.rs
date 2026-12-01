@@ -49,16 +49,15 @@ struct Candidate {
     rows: Vec<frame_scene::Row>,
 }
 
-/// The owner and lighting pointer of private render record `record`: the
-/// object whose render-state cache record the record's lighting points into
-/// (`0x0003ddd0`'s record, which `sections::prepare` checked names the slot's
-/// owner). The view model's owner is the first-person unit or its weapon,
-/// whose bodies the guest never points at this private record, so the
-/// guest's live check (`objects::record_owner`) refuses it.
-fn private_owner(mem: &dyn GuestRead, record: u16) -> Option<(u32, u32)> {
-    let at = skip::RENDER_RECORDS + u32::from(record) * skip::RENDER_RECORD_SIZE;
-    let lighting = mem.read_u32(at + objects::RECORD_LIGHTING)?;
-    Some((objects::cache_owner(mem, lighting)?, lighting))
+/// The owner and lighting pointer of private render record `record`, as the
+/// walk that wrote it knew them: the slot's lighting owner and its render-state
+/// cache record's `+0x44` (`0x0003ddd0`, which `sections::prepare` checked
+/// names the slot's owner). The view model's owner is the first-person unit or
+/// its weapon, whose bodies the guest never points at this private record, so
+/// the guest's live check (`objects::record_owner`) refuses it; the record's
+/// lighting word is not asked to name its owner back.
+fn private_owner(written: &[WrittenRecord], record: u16) -> Option<(u32, u32)> {
+    written.iter().find(|w| w.record == record).map(|w| (w.owner, w.lighting))
 }
 
 fn extract(
@@ -92,7 +91,7 @@ fn extract(
     scratch.set_u32(records::COUNT, 0)?;
     scratch.set_u32(records::ATTACHMENT_COUNT, 0)?;
     scratch.set_u32(records::CURRENT_VIS, MAIN_VIS)?;
-    let walk = Walk { scene, ancestors: Vec::new(), private_groups: 0 };
+    let walk = Walk { scene, ancestors: Vec::new(), private_groups: 0, records: Default::default() };
     // The shield impact and overshield: the visit draws the arms' model
     // again with each overlay's shader on records with bit 15, before
     // the base records (`Walk::visit`, `0x0004bf8f`..`0x0004c032`).
@@ -106,6 +105,7 @@ fn extract(
         walk.emit(&mut scratch, &prepared, pass, false)?;
     }
     walk.emit(&mut scratch, &prepared, state, true)?;
+    let written = walk.records.take();
     let count = scratch.u32(records::COUNT)?.min(32);
     scratch.set_u32(items::RECORD_COUNT, count)?;
     for i in 0..count {
@@ -121,7 +121,7 @@ fn extract(
     // (`functions::give`).
     let mut shaders: std::collections::HashMap<u32, Vec<u32>> = std::collections::HashMap::new();
     for part in &selected.made {
-        if let Some((handle, _)) = private_owner(&mem, part.record) {
+        if let Some((handle, _)) = private_owner(&written, part.record) {
             shaders.entry(handle).or_default().push(part.shader);
         }
     }
@@ -137,7 +137,7 @@ fn extract(
         }
         let address = skip::RENDER_RECORDS + u32::from(part.record) * skip::RENDER_RECORD_SIZE;
         let model = mem.read_u32(address + object_nodes::RECORD_MODEL).ok_or(Refusal::Layout)?;
-        let Some((handle, record_lighting)) = private_owner(&mem, part.record) else {
+        let Some((handle, record_lighting)) = private_owner(&written, part.record) else {
             return Err(Refusal::Lighting(LightingRefusal::FirstPersonOwner {
                 record: part.record,
             }));

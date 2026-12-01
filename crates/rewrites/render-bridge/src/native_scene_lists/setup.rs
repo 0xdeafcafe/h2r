@@ -346,6 +346,7 @@ fn setup(m: &dyn GuestMemory, cpu: &CpuAbi, lod: LodDetail) -> Result<Output> {
             scene,
             ancestors: Vec::new(),
             private_groups: 0,
+            records: Default::default(),
         }
         .visit(&mut staged, handle, &prepared, state, descend, false)?;
     }
@@ -660,7 +661,7 @@ fn model_records(
     overlay.set_u32(records::COUNT, 0)?;
     overlay.set_u32(records::ATTACHMENT_COUNT, 0)?;
     overlay.set_u32(records::CURRENT_VIS, MAIN_VIS)?;
-    let mut walk = Walk { scene, ancestors: Vec::new(), private_groups: 0 };
+    let mut walk = Walk { scene, ancestors: Vec::new(), private_groups: 0, records: Default::default() };
     if attachments {
         walk.visit(&mut overlay, handle, &prepared, state, true, false)?;
     } else {
@@ -730,6 +731,17 @@ struct Walk<'a> {
     /// The group counter of a private walk, which has no guest counter
     /// (`ObjectState::group_counter` is 0): the walk numbers its own groups.
     private_groups: u32,
+    /// Each record `emit` wrote, with the object whose cache record its
+    /// lighting points into: a private walk's records name no owner the
+    /// guest's bodies confirm (`viewmodels::extract`).
+    records: std::cell::RefCell<Vec<WrittenRecord>>,
+}
+
+/// A render record `Walk::emit` wrote.
+pub(super) struct WrittenRecord {
+    pub record: u16,
+    pub owner: u32,
+    pub lighting: u32,
 }
 
 impl Walk<'_> {
@@ -916,7 +928,15 @@ impl Walk<'_> {
                     sphere: (record_state.centre, record_state.radius),
                 };
                 let writes = record.plan(m, self.scene.lod.pixel_multiplier(), self.scene.geometry.is_some())?;
+                let before = m.u32(records::COUNT)?;
                 m.apply(writes)?;
+                if m.u32(records::COUNT)? == before.wrapping_add(1) {
+                    self.records.borrow_mut().push(WrittenRecord {
+                        record: before as u16,
+                        owner: model.owner,
+                        lighting: model.lighting,
+                    });
+                }
             }
         }
         Ok(())
@@ -1879,6 +1899,51 @@ mod setup_tests {
         let items = scene.items_of(&passes[0]);
         assert_eq!(items.len(), 1);
         assert_eq!((items[0].key.shader, items[0].key.part, items[0].level), (shield, 1, 0));
+    }
+
+    /// A view model's record names its owner from the walk that wrote it, not
+    /// from the cache the guest reads back: a cache whose high-water mark does
+    /// not reach the record's index (`objects::cache_owner` answers `None`,
+    /// the log's "render record 0 has no object owner") still draws the arms.
+    #[test]
+    fn a_view_model_record_takes_its_owner_from_its_walk() {
+        use engine::render::light_gather::first_person_items::{ModelPart, MountedParts, SectionParts};
+        use frame_scene::{Camera, SceneBuilder, SceneId, ViewKey, ViewKind};
+        let (mut mem, _) = fixture();
+        let model = 0x4141_0003;
+        let shader = 0x4141_0004;
+        let row = sections::FIRST_PERSON_MODELS;
+        let pose = mem.bytes(ROOT + 0x200, 0x34).unwrap();
+        mem.put_u32(sections::FIRST_PERSON_OWNER, ROOT_HANDLE)
+            .put_u32(sections::FIRST_PERSON_COUNT, 1)
+            .put_u32(row, model)
+            .put_u32(row + 4, ROOT_HANDLE)
+            .put_u32(row + 8, 0)
+            .put(row + 0xc, &pose)
+            .put_u32(0x004b_9ed8, NONE)
+            .put_u32(TAG_TABLE + 0x40, u32::from_be_bytes(*b"shad"))
+            .put_f32(MIN_DEPTH, 0.125)
+            .put_u32(SECTIONS + 0x34, 0);
+        let part = ModelPart {
+            kind: 0, flags: 0, material: 0, first_subpart: 0, subpart_count: 0, size: 1f32.to_bits(),
+        };
+        let parts = MountedParts::from([(model, vec![SectionParts {
+            parts: vec![part, ModelPart { kind: 1, flags: 8, ..part }],
+            has_subparts: false,
+            subparts: Vec::new(),
+        }])]);
+        let camera = Camera {
+            position: [-1., 0., 1.], forward: [1., 0., 0.], up: [0., 0., 1.],
+            fov: 1., projection_xy: None, viewport: [0, 0, 480, 640], near: 0.125, far: 512.,
+        };
+        let _ = shader;
+        mem.put_u32(LIGHT_CACHE + 0x38, 0);
+        let mut builder = SceneBuilder::default();
+        builder.begin(SceneId::default());
+        builder.open_view(ViewKey { player: 0, view: 0, kind: ViewKind::FirstPerson }, camera).unwrap();
+        append_viewmodels(&mem, camera, TEST_MOUNTED, &parts, &|_, _, _, _, _, _| None, &mut builder).unwrap();
+        let (scene, view) = builder.open().unwrap();
+        assert_eq!(scene.instances_of(view).len(), 1);
     }
 
     /// A menu model view's object: `sample_roots` runs over it before the

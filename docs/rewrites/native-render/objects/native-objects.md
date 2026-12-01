@@ -294,7 +294,7 @@ The tests (`setup::overlay`) work the facial, channel and transition overlays an
 | `RecordOwner` | `sections::prepare_model`: the record's `+4` after the copies | object, owner |
 | `History` | `sections::pick`: a third-person model in a view outside 0 to 3 | body |
 | `RenderRecordPointer`, `RenderRecordOwner`, `LightingRead` | `frame_models`: the render record's lighting pointer, its owner, `frame_scene::Lighting::read` | record, lighting, owner |
-| `FirstPersonOwner` | `viewmodels::extract`: a first-person record whose lighting pointer is not in the render-state cache (`objects::cache_owner`: the record's owner needs no live body naming it, the setup checked `RecordOwner`); the record's lighting is the setup's copy, `frame_scene::Lighting::read` at that pointer | record |
+| `FirstPersonOwner` | `viewmodels::extract`: a first-person record the private walk did not write (`Walk::records`: each record `emit` wrote, with its slot's lighting owner and the cache record's `+0x44`, `sections::Model`); the owner is the walk's, not read back from the render-state cache, whose high-water mark or alignment a reused record can fail; the record's lighting is the setup's copy, `frame_scene::Lighting::read` at that pointer | record |
 
 The sample's period is the frames a sample lasts by the object's projected size: 3, 6, 9, 15 or 45 frames above the thresholds at `0x0045e17c`, `0x0045e314`, `0x00445420`, `0x0045dc94` and `0x0045dc00`, else 60 (`0x0003e07c..0x0003e0c5`).
 

@@ -42,6 +42,9 @@ pub(super) struct Overlay {
 
 pub(super) struct Model {
     pub datum: u32,
+    /// The slot's lighting owner: the object whose render-state cache
+    /// record `lighting` points into.
+    pub owner: u32,
     pub lighting: u32,
     pub palette: u32,
     pub selector: u16,
@@ -382,6 +385,7 @@ fn prepare_model(
     m.set_u32(at(entry, 0xc)?, scene.frame)?;
     Ok(Some(Model {
         datum: model_datum,
+        owner,
         lighting: at(entry, 0x44)?,
         palette,
         selector,
