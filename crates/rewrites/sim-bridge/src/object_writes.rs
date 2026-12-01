@@ -24,7 +24,9 @@
 //! [`ObjectReads`] is the reader over one watch: the entries' tables and
 //! their callouts' reads ([`sync`], `sim_ai_host::take_stores`) share one,
 //! and the world's callout seam (`crate::world::import_object_table_watched`)
-//! has its own, so neither's drains break the other's vouch.
+//! has its own, so neither's drains break the other's vouch. The effects'
+//! reader (`crate::effect_writes`) keeps a watch of its own over the same
+//! machinery (`ObjectWrites::watch_span`, `Pages`).
 
 use std::cell::Cell;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -108,7 +110,7 @@ impl EntryObjects {
 }
 
 /// Each reader's number, the first half of [`ObjectTable::read_at`].
-static NEXT_READER: AtomicU32 = AtomicU32::new(1);
+pub(crate) static NEXT_READER: AtomicU32 = AtomicU32::new(1);
 
 /// A reader of object tables over one write watch: a table it read is
 /// stamped with the drain it agrees with the guest at
@@ -202,7 +204,7 @@ const WRITTEN: u8 = 2;
 
 /// The write watch over the bodies and block headers, and the pages the
 /// last drain found written.
-struct ObjectWrites {
+pub(crate) struct ObjectWrites {
     owner: &'static str,
     watch: Option<Watch>,
     /// Drains so far: a table read right after drain `n` is vouched for by
@@ -221,7 +223,7 @@ struct ObjectWrites {
 }
 
 impl ObjectWrites {
-    fn new(owner: &'static str) -> Self {
+    pub(crate) fn new(owner: &'static str) -> Self {
         Self {
             owner,
             watch: None,
@@ -237,7 +239,7 @@ impl ObjectWrites {
     /// Take the pages written since the last drain. `Some(n)`: they are
     /// every write since drain `n`. `None`: the subscription is new (none,
     /// or the guest's layout or the sim moved), and vouches for nothing.
-    fn drain(&mut self, g: &mut Guest) -> Option<u64> {
+    pub(crate) fn drain(&mut self, g: &mut Guest) -> Option<u64> {
         let since = self.drains;
         self.drains += 1;
         self.written.fill(0);
@@ -281,8 +283,6 @@ impl ObjectWrites {
     /// not watched yet. The drain the table is vouched at, `None` with no
     /// subscription.
     fn watch(&mut self, g: &mut Guest, table: &ObjectTable) -> Option<u64> {
-        let w = self.watch.as_mut()?;
-        let at = Some(self.drains);
         let mut span: Option<(u32, u32)> = None;
         let mut take = |lo: u32, hi: u32| {
             if lo < hi {
@@ -300,7 +300,16 @@ impl ObjectWrites {
                 take(r.body_addr, r.body_addr.saturating_add(r.body.len() as u32));
             }
         }
-        let Some((lo, hi)) = span else { return at };
+        self.watch_span(g, span)
+    }
+
+    /// After a read: watch `span` (`[lo, hi)`), when it is not watched yet,
+    /// widening the watched span to cover it. The drain the read is
+    /// vouched at, `None` with no subscription.
+    pub(crate) fn watch_span(&mut self, g: &mut Guest, span: Option<(u32, u32)>) -> Option<u64> {
+        let w = self.watch.as_mut()?;
+        let at = Some(self.drains);
+        let Some((lo, hi)) = span.filter(|(lo, hi)| lo < hi) else { return at };
         if w.span.is_some_and(|(a, b)| a <= lo && hi <= b) {
             return at;
         }
@@ -317,9 +326,16 @@ impl ObjectWrites {
 
 /// The last drain's pages, as [`Unwritten`]: a range is unwritten when it
 /// lies in the watched span and none of its pages was written.
-struct Pages<'a> {
+pub(crate) struct Pages<'a> {
     writes: &'a ObjectWrites,
     guest: &'a Guest,
+}
+
+impl<'a> Pages<'a> {
+    /// `writes`' last drain, its pages folded through `guest`.
+    pub(crate) fn new(writes: &'a ObjectWrites, guest: &'a Guest) -> Self {
+        Self { writes, guest }
+    }
 }
 
 impl Unwritten for Pages<'_> {

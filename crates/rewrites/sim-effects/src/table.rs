@@ -11,6 +11,7 @@ use std::any::Any;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use guest_layout::{DatumArray, Fault, Mem, MemMut, Off, RecordImage};
+use sim_objects::{AnyWritten, Unwritten};
 use sim_world::{Fnv64, Handle, Pool, Record, RestoreError, StaleHandle, Store, Writer, kind};
 
 /// Slots in retail's effects array.
@@ -169,6 +170,10 @@ pub struct EffectTable {
     /// The buffers [`EffectTable::resync_in_place`] reads the guest's
     /// array into, kept between reads. Not state.
     bufs: ReadBufs,
+    /// The write watch's drain the table last agreed with the guest at
+    /// (`(watch, drain)`), `None` when no watch read it. Derived, never
+    /// saved: a decoded or imported table starts with `None`.
+    read_at: Option<(u32, u64)>,
 }
 
 /// [`EffectTable::resync_in_place`]'s buffers.
@@ -176,6 +181,8 @@ pub struct EffectTable {
 struct ReadBufs {
     elements: Vec<u8>,
     words: Vec<u8>,
+    /// Per slot below the high water: its element was read this time.
+    read: Vec<bool>,
 }
 
 impl Default for EffectTable {
@@ -200,6 +207,7 @@ impl EffectTable {
             released: Mutex::new(Vec::new()),
             graves: Mutex::new(Vec::new()),
             bufs: ReadBufs::default(),
+            read_at: None,
         }
     }
 
@@ -233,6 +241,23 @@ impl EffectTable {
     }
     pub fn next_salt(&self) -> u16 {
         self.pool.next_salt()
+    }
+    /// The write watch's drain the table last agreed with the guest at
+    /// (`(watch, drain)`), `None` when no watch read it.
+    pub fn read_at(&self) -> Option<(u32, u64)> {
+        self.read_at
+    }
+    /// Note the write watch's drain the table agrees with the guest at:
+    /// the watch's reader sets it right after it read the table.
+    pub fn set_read_at(&mut self, at: Option<(u32, u64)>) {
+        self.read_at = at;
+    }
+    /// The bytes of the guest's array the elements may take, from the last
+    /// import: `[data, data + capacity * STRIDE)`, `None` before one. What
+    /// a write watch covers for [`Self::resync_with`].
+    pub fn elements_span(&self) -> Option<(u32, u32)> {
+        let len = self.capacity().checked_mul(STRIDE)?;
+        (self.data != 0).then(|| (self.data, self.data.saturating_add(len)))
     }
     /// The guest array header's address (`[4ea93c]` at the last import).
     pub fn header_addr(&self) -> u32 {
@@ -306,6 +331,7 @@ impl EffectTable {
             released: Mutex::new(Vec::new()),
             graves: Mutex::new(Vec::new()),
             bufs: ReadBufs::default(),
+            read_at: None,
         })
     }
 
@@ -344,6 +370,7 @@ impl EffectTable {
             released: Mutex::new(Vec::new()),
             graves: Mutex::new(Vec::new()),
             bufs: ReadBufs::default(),
+            read_at: None,
         }))
     }
 
@@ -360,6 +387,21 @@ impl EffectTable {
     /// unspecified state, to be replaced. Leaves the table clean and the
     /// released attachments forgotten, as an import does.
     pub fn resync_in_place<M: Mem + ?Sized>(&mut self, m: &M) -> Result<bool, Fault> {
+        self.resync_with(m, &AnyWritten)
+    }
+
+    /// [`Self::resync_in_place`], reading only the elements `unwritten`
+    /// does not vouch for (docs/rewrites/sim-world/sim-world-design.md, "The
+    /// effects import"). The header and the bitmap are read every time. A
+    /// slot is kept without a read when the table is clean (no Rust write
+    /// since it last agreed with the guest), `unwritten` says the guest
+    /// wrote no byte of its element since then, and its bitmap bit says
+    /// what the table holds (live, or free): its salt and body are then the
+    /// ones the table holds. Every other slot is read and compared as
+    /// [`Self::resync_in_place`] does. The caller's `unwritten` must cover
+    /// the time since the table last agreed with the guest; [`AnyWritten`]
+    /// reads every element.
+    pub fn resync_with<M: Mem + ?Sized>(&mut self, m: &M, unwritten: &dyn Unwritten) -> Result<bool, Fault> {
         let Some(addr) = pointer(m)? else {
             return Ok(false);
         };
@@ -379,8 +421,14 @@ impl EffectTable {
         {
             return Ok(false);
         }
+        // A Rust write not scattered (a dirty slot, a grave, a release) makes
+        // the held element no longer the guest's: nothing is vouched for.
+        let clean = !self.pool.is_dirty()
+            && self.graves.lock().unwrap_or_else(|e| e.into_inner()).is_empty()
+            && self.released.lock().unwrap_or_else(|e| e.into_inner()).is_empty();
+        let unwritten: &dyn Unwritten = if clean { unwritten } else { &AnyWritten };
         let mut bufs = std::mem::take(&mut self.bufs);
-        let read = self.read_slots(m, &mut bufs, data, bitmap, high);
+        let read = self.read_slots(m, &mut bufs, unwritten, data, bitmap, high);
         self.bufs = bufs;
         read?;
         if self.pool.sync_state(high, next_salt, scan).is_err() {
@@ -392,21 +440,62 @@ impl EffectTable {
         Ok(true)
     }
 
-    /// The slots of [`Self::resync_in_place`]: slot `n` is live when its
-    /// salt is not 0 and its bitmap bit is set, as `each_slot` reads it.
-    fn read_slots<M: Mem + ?Sized>(&mut self, m: &M, bufs: &mut ReadBufs, data: u32, bitmap: u32, high: u32) -> Result<(), Fault> {
+    /// The slots of [`Self::resync_with`]: slot `n` is live when its salt
+    /// is not 0 and its bitmap bit is set, as `each_slot` reads it. The
+    /// bitmap is read whole; the elements in runs of the slots `unwritten`
+    /// does not vouch for.
+    fn read_slots<M: Mem + ?Sized>(
+        &mut self,
+        m: &M,
+        bufs: &mut ReadBufs,
+        unwritten: &dyn Unwritten,
+        data: u32,
+        bitmap: u32,
+        high: u32,
+    ) -> Result<(), Fault> {
         bufs.elements.resize((high * STRIDE) as usize, 0);
         bufs.words.resize((high.div_ceil(32) * 4) as usize, 0);
+        bufs.read.clear();
+        bufs.read.resize(high as usize, false);
         if high > 0 {
-            m.read_bytes(data, &mut bufs.elements)?;
             m.read_bytes(bitmap, &mut bufs.words)?;
         }
+        let bit = |words: &[u8], slot: u32| {
+            let word = u32::from_le_bytes(words[(slot >> 5) as usize * 4..][..4].try_into().unwrap());
+            word & (1 << (slot & 31)) != 0
+        };
+        // A slot is kept when its element is unwritten and its bit agrees
+        // with the table: a live slot's salt and body are then the held
+        // ones, and a free slot stays free whatever its salt.
         for slot in 0..high {
+            let at = data.wrapping_add(slot * STRIDE);
+            let kept = bit(&bufs.words, slot) == self.pool.handle_at(slot as u16).is_some() && unwritten.unwritten(at, STRIDE);
+            bufs.read[slot as usize] = !kept;
+        }
+        let mut slot = 0;
+        while slot < high {
+            if !bufs.read[slot as usize] {
+                slot += 1;
+                continue;
+            }
+            let end = (slot..high).find(|&s| !bufs.read[s as usize]).unwrap_or(high);
+            let span = &mut bufs.elements[(slot * STRIDE) as usize..(end * STRIDE) as usize];
+            m.read_bytes(data.wrapping_add(slot * STRIDE), span)?;
+            slot = end;
+        }
+        for slot in 0..high {
+            let held = self.pool.handle_at(slot as u16);
+            if !bufs.read[slot as usize] {
+                // Kept: a free slot above the table's high water still comes
+                // in free, so the allocation state reads as the guest's.
+                if held.is_none() && slot >= self.pool.high_water() {
+                    self.pool.sync_slot(slot as u16, 0, None);
+                }
+                continue;
+            }
             let element = &bufs.elements[(slot * STRIDE) as usize..][..STRIDE as usize];
             let salt = u16::from_le_bytes([element[0], element[1]]);
-            let word = u32::from_le_bytes(bufs.words[(slot >> 5) as usize * 4..][..4].try_into().unwrap());
-            let live = salt != 0 && word & (1 << (slot & 31)) != 0;
-            let held = self.pool.handle_at(slot as u16);
+            let live = salt != 0 && bit(&bufs.words, slot);
             if !live {
                 if held.is_some() || slot >= self.pool.high_water() {
                     self.pool.sync_slot(slot as u16, 0, None);
@@ -434,7 +523,8 @@ impl EffectTable {
     /// Write the pool to the guest's effects array: the allocation state,
     /// every element and bitmap word up to the larger of the old and new
     /// high water (a freed slot's salt and bit clear), then the released
-    /// attachments' bits. The array's storage (`data`, `bitmap`,
+    /// attachments' bits. Each element, the bitmap and the allocation state
+    /// are stored only where they differ from the guest's. The array's storage (`data`, `bitmap`,
     /// `maximum_count`) is the guest's and stays.
     pub fn scatter<M: MemMut + ?Sized>(&self, m: &mut M) -> Result<(), Fault> {
         let Some(addr) = pointer(&*m)? else {
@@ -447,8 +537,9 @@ impl EffectTable {
         let span = (array.high_water(&*m)?.max(0) as u32).max(self.high_water());
         // A freed slot keeps its body (`datum_delete` clears the salt word only):
         // the guest's bytes, or the element as it stood when this table freed it.
-        let mut elements = vec![0u8; (span * STRIDE) as usize];
-        m.read_bytes(data, &mut elements)?;
+        let mut guest = vec![0u8; (span * STRIDE) as usize];
+        m.read_bytes(data, &mut guest)?;
+        let mut elements = guest.clone();
         for slot in 0..span as usize {
             elements[slot * STRIDE as usize..][..2].fill(0);
         }
@@ -465,13 +556,19 @@ impl EffectTable {
             elements[at..at + 2].copy_from_slice(&h.salt().to_le_bytes());
             words[usize::from(h.index()) >> 5] |= 1 << (h.index() & 31);
         }
-        m.write_bytes(data, &elements)?;
-        m.write_bytes(bitmap, &words.iter().flat_map(|w| w.to_le_bytes()).collect::<Vec<u8>>())?;
-        let put = |m: &mut M, at: u32, v: &[u8]| m.write_bytes(addr.wrapping_add(at), v);
-        put(m, 0x34, &(self.free_scan_start() as i32).to_le_bytes())?;
-        put(m, 0x38, &(self.high_water() as i32).to_le_bytes())?;
-        put(m, 0x3c, &(self.len() as i32).to_le_bytes())?;
-        put(m, 0x40, &self.next_salt().to_le_bytes())?;
+        // Only what differs is stored: the array ends the same as a whole
+        // write, and a slot left alone keeps its page out of the write
+        // watch, for the next watched import (docs/rewrites/sim-world/sim-world-design.md,
+        // "The effects import").
+        store_runs(m, data, &elements, &guest, STRIDE as usize)?;
+        let words: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+        store_changed(m, bitmap, &words)?;
+        let mut state = [0u8; 0x0e];
+        state[0..4].copy_from_slice(&(self.free_scan_start() as i32).to_le_bytes());
+        state[4..8].copy_from_slice(&(self.high_water() as i32).to_le_bytes());
+        state[8..12].copy_from_slice(&(self.len() as i32).to_le_bytes());
+        state[12..14].copy_from_slice(&self.next_salt().to_le_bytes());
+        store_changed(m, addr.wrapping_add(0x34), &state)?;
         let mut released = self.released.lock().unwrap_or_else(|e| e.into_inner());
         if !released.is_empty() {
             let records = Off::<u32>::new(0).read(&*m, ATTACHMENTS)?;
@@ -485,6 +582,34 @@ impl EffectTable {
         }
         Ok(())
     }
+}
+
+/// Store at `base` the runs of `unit`-byte units in which `new` differs
+/// from `old` (the guest's bytes there, read just before).
+fn store_runs<M: MemMut + ?Sized>(m: &mut M, base: u32, new: &[u8], old: &[u8], unit: usize) -> Result<(), Fault> {
+    let units = new.len() / unit;
+    let differs = |i: usize| new[i * unit..][..unit] != old[i * unit..][..unit];
+    let mut i = 0;
+    while i < units {
+        if !differs(i) {
+            i += 1;
+            continue;
+        }
+        let end = (i..units).find(|&j| !differs(j)).unwrap_or(units);
+        m.write_bytes(base.wrapping_add((i * unit) as u32), &new[i * unit..end * unit])?;
+        i = end;
+    }
+    Ok(())
+}
+
+/// Store `bytes` at `addr` unless the guest holds them there already. A
+/// memory that refuses the read gets the store.
+fn store_changed<M: MemMut + ?Sized>(m: &mut M, addr: u32, bytes: &[u8]) -> Result<(), Fault> {
+    let mut now = vec![0u8; bytes.len()];
+    if m.read_bytes(addr, &mut now).is_ok() && now == bytes {
+        return Ok(());
+    }
+    m.write_bytes(addr, bytes)
 }
 
 fn pointer<M: Mem + ?Sized>(m: &M) -> Result<Option<u32>, Fault> {
@@ -510,22 +635,27 @@ pub fn lock(t: &Mutex<EffectTable>) -> MutexGuard<'_, EffectTable> {
 /// the guest's array is the one it read before; a debug build checks the
 /// result against a whole import.
 pub fn import(m: &(impl Mem + ?Sized), effects: &Mutex<EffectTable>) {
-    {
-        let mut held = lock(effects);
-        if matches!(held.resync_in_place(m), Ok(true)) {
-            if cfg!(debug_assertions) {
-                let full = EffectTable::import(m).ok().flatten().expect("effects: the arena imports after an in-place read");
-                assert!(held.encode() == full.encode(), "effects: an in-place read differs from a whole import");
-            }
-            return;
+    import_with(m, &mut lock(effects), &AnyWritten);
+}
+
+/// [`import`] into `held`, the elements `unwritten` vouches for kept
+/// without a read ([`EffectTable::resync_with`]). `true` when the table was
+/// replaced by a whole import (another array, none, or the first read).
+/// A debug build checks an in-place result against a whole import.
+pub fn import_with(m: &(impl Mem + ?Sized), held: &mut EffectTable, unwritten: &dyn Unwritten) -> bool {
+    if matches!(held.resync_with(m, unwritten), Ok(true)) {
+        if cfg!(debug_assertions) {
+            let full = EffectTable::import(m).ok().flatten().expect("effects: the arena imports after an in-place read");
+            assert!(held.encode() == full.encode(), "effects: an in-place read differs from a whole import");
         }
+        return false;
     }
-    let table = match EffectTable::import(m) {
+    *held = match EffectTable::import(m) {
         Ok(Some(t)) => t,
         Ok(None) | Err(ImportError::Fault(_)) => EffectTable::default(),
         Err(e) => panic!("effects: the guest's effects array is corrupt: {e:?}"),
     };
-    *lock(effects) = table;
+    true
 }
 
 /// The effect table as the world's effects store. A restore puts the

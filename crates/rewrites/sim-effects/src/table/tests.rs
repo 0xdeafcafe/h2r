@@ -214,8 +214,14 @@ impl Rng {
 /// The guest's `datum_new` and `datum_delete` on the array in `ram`, as
 /// lifted code makes them: the salt word, the bitmap bit, the scan start,
 /// the high water, the live count and the next salt.
-fn guest_alloc(ram: &mut FlatRam) {
-    let word = |ram: &FlatRam, at: u32| {
+fn guest_alloc<M: MemMut>(ram: &mut M) {
+    guest_alloc_with(ram, true);
+}
+
+/// [`guest_alloc`], storing the salt word only when `salt_word`: with it
+/// left out the element is not written, and the salt it holds stands.
+fn guest_alloc_with<M: MemMut>(ram: &mut M, salt_word: bool) {
+    let word = |ram: &M, at: u32| {
         let mut b = [0u8; 4];
         ram.read_bytes(at, &mut b).unwrap();
         u32::from_le_bytes(b)
@@ -224,7 +230,9 @@ fn guest_alloc(ram: &mut FlatRam) {
     let salt = word(ram, HEADER + 0x40) as u16;
     let bits = word(ram, BITMAP);
     let Some(slot) = (scan..high.max(scan) + 1).find(|&s| s < 32 && bits & (1 << s) == 0) else { return };
-    ram.write_bytes(DATA + slot * STRIDE, &salt.to_le_bytes()).unwrap();
+    if salt_word {
+        ram.write_bytes(DATA + slot * STRIDE, &salt.to_le_bytes()).unwrap();
+    }
     ram.write_bytes(BITMAP, &(bits | 1 << slot).to_le_bytes()).unwrap();
     ram.write_bytes(HEADER + 0x34, &(slot + 1).to_le_bytes()).unwrap();
     ram.write_bytes(HEADER + 0x38, &high.max(slot + 1).to_le_bytes()).unwrap();
@@ -233,8 +241,13 @@ fn guest_alloc(ram: &mut FlatRam) {
     ram.write_bytes(HEADER + 0x40, &next.to_le_bytes()).unwrap();
 }
 
-fn guest_free(ram: &mut FlatRam, slot: u32) {
-    let word = |ram: &FlatRam, at: u32| {
+fn guest_free<M: MemMut>(ram: &mut M, slot: u32) {
+    guest_free_with(ram, slot, true);
+}
+
+/// [`guest_free`], clearing the salt word only when `salt_word`.
+fn guest_free_with<M: MemMut>(ram: &mut M, slot: u32, salt_word: bool) {
+    let word = |ram: &M, at: u32| {
         let mut b = [0u8; 4];
         ram.read_bytes(at, &mut b).unwrap();
         u32::from_le_bytes(b)
@@ -244,7 +257,9 @@ fn guest_free(ram: &mut FlatRam, slot: u32) {
         return;
     }
     let bits = bits & !(1 << slot);
-    ram.write_bytes(DATA + slot * STRIDE, &0u16.to_le_bytes()).unwrap();
+    if salt_word {
+        ram.write_bytes(DATA + slot * STRIDE, &0u16.to_le_bytes()).unwrap();
+    }
     ram.write_bytes(BITMAP, &bits.to_le_bytes()).unwrap();
     let scan = word(ram, HEADER + 0x34).min(slot);
     ram.write_bytes(HEADER + 0x34, &scan.to_le_bytes()).unwrap();
@@ -327,4 +342,151 @@ fn the_import_reads_the_same_with_spans() {
     let (fa, fb) = (EffectTable::import(&plain).err(), EffectTable::import(&each).err());
     assert_eq!(fa, fb);
     assert!(fa.is_some());
+}
+
+/// Guest memory that notes the pages written since its last drain, as the
+/// runtime's write watch does (4 KiB pages, a store marks every page it
+/// touches), and counts the element bytes read.
+struct Watched {
+    ram: FlatRam,
+    written: std::cell::RefCell<std::collections::BTreeSet<u32>>,
+    element_reads: std::cell::Cell<u64>,
+}
+
+impl Mem for Watched {
+    fn read_bytes(&self, addr: u32, buf: &mut [u8]) -> Result<(), Fault> {
+        let end = addr + buf.len() as u32;
+        let (lo, hi) = (addr.max(DATA), end.min(DATA + EFFECT_CAPACITY * STRIDE));
+        if lo < hi {
+            self.element_reads.set(self.element_reads.get() + u64::from(hi - lo));
+        }
+        self.ram.read_bytes(addr, buf)
+    }
+}
+
+impl MemMut for Watched {
+    fn write_bytes(&mut self, addr: u32, data: &[u8]) -> Result<(), Fault> {
+        if !data.is_empty() {
+            let last = addr + data.len() as u32 - 1;
+            self.written.borrow_mut().extend(addr >> 12..=last >> 12);
+        }
+        self.ram.write_bytes(addr, data)
+    }
+}
+
+/// The pages a [`Watched`] saw written, as [`Unwritten`].
+struct Pages<'a>(&'a std::collections::BTreeSet<u32>);
+
+impl Unwritten for Pages<'_> {
+    fn unwritten(&self, addr: u32, len: u32) -> bool {
+        len != 0 && (addr >> 12..=(addr + len - 1) >> 12).all(|p| !self.0.contains(&p))
+    }
+}
+
+/// The import over a write watch (`resync_with`, the reader stamping the
+/// table with the drain it read it at) against a whole import, through runs
+/// of Rust writes (scattered or not), lifted stores to the elements, the
+/// guest's allocations and frees, bitmap bits and salts changed alone, and
+/// reverts (the table decoded from a save, the arena put back): after every
+/// import the held table is the whole import's, and clean, and the elements
+/// the watch vouched for were not read.
+#[test]
+fn the_watched_import_reads_only_written_slots_and_is_a_whole_import() {
+    let mut skipped = 0u64;
+    for seed in 1..=24u64 {
+        let mut r = Rng(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15));
+        let mut ram = Watched { ram: guest(), written: Default::default(), element_reads: Default::default() };
+        let mut held = EffectTable::import(&ram).unwrap().unwrap();
+        let mut drain = 0u64;
+        held.set_read_at(Some((1, drain)));
+        let mut saved: Option<(Vec<u8>, FlatRam)> = None;
+        let mut imports = 0;
+        for step in 0..600 {
+            let slot = r.below(u64::from(held.high_water()) + 2).min(31) as u32;
+            let byte = |r: &mut Rng| DATA + slot * STRIDE + 2 + r.below(STRIDE as u64 - 2) as u32;
+            match r.below(13) {
+                0 | 1 => {
+                    if let Some(h) = held.handle_at(slot as u16) {
+                        let at = 2 + r.below(STRIDE as u64 - 2) as usize;
+                        held.get_mut(h).unwrap().bytes[at] = r.below(3) as u8;
+                    }
+                }
+                2 => {
+                    if let Some(h) = held.handle_at(slot as u16) {
+                        held.delete(h).unwrap();
+                    }
+                }
+                3 => {
+                    held.scatter(&mut ram).unwrap();
+                    held.clear_dirty();
+                }
+                4 | 5 => {
+                    let at = byte(&mut r);
+                    ram.write_bytes(at, &[r.below(3) as u8]).unwrap();
+                }
+                6 => guest_alloc(&mut ram),
+                7 => guest_free(&mut ram, slot),
+                // The bitmap and the header alone, the elements untouched: a
+                // slot freed with its salt left, or one taken over the salt
+                // it was left with.
+                8 => guest_free_with(&mut ram, slot, false),
+                9 => {
+                    if r.below(2) == 0 {
+                        guest_alloc_with(&mut ram, false);
+                    } else {
+                        // A salt alone, the bitmap untouched.
+                        let salt = [0u16, 0x8001, 0xe566][r.below(3) as usize];
+                        ram.write_bytes(DATA + slot * STRIDE, &salt.to_le_bytes()).unwrap();
+                    }
+                }
+                10 => saved = Some((held.encode(), ram.ram.clone())),
+                11 => {
+                    if let Some((enc, back)) = &saved {
+                        held = held.decode(EffectTable::VERSION, enc).unwrap();
+                        ram.ram = back.clone();
+                    }
+                }
+                _ => {
+                    let Ok(Some(full)) = EffectTable::import(&ram.ram) else {
+                        // The steps above can leave an array that is not well
+                        // formed (a bit alone below the scan start): no import
+                        // until later steps mend it.
+                        continue;
+                    };
+                    imports += 1;
+                    let vouched = held.read_at() == Some((1, drain));
+                    let written = std::mem::take(&mut *ram.written.borrow_mut());
+                    ram.element_reads.set(0);
+                    let unwritten: &dyn Unwritten = if vouched { &Pages(&written) } else { &AnyWritten };
+                    if !matches!(held.resync_with(&ram, unwritten), Ok(true)) {
+                        held = EffectTable::import(&ram.ram).unwrap().unwrap();
+                    }
+                    skipped += u64::from(full.high_water() * STRIDE) - ram.element_reads.get().min(u64::from(full.high_water() * STRIDE));
+                    drain += 1;
+                    held.set_read_at(Some((1, drain)));
+                    assert!(held.encode() == full.encode(), "seed {seed}, step {step}: the held table is not the arena's");
+                    assert!(!held.is_dirty(), "seed {seed}, step {step}: the import leaves the table clean");
+                }
+            }
+        }
+        assert!(imports > 10, "seed {seed}: {imports} imports");
+    }
+    assert!(skipped > 0, "the watch vouched for no element");
+}
+
+/// A scatter of a table that agrees with the guest stores nothing, and one
+/// changed slot stores that slot's element alone.
+#[test]
+fn a_scatter_stores_only_what_differs() {
+    let mut ram = Watched { ram: guest(), written: Default::default(), element_reads: Default::default() };
+    let mut t = EffectTable::import(&ram).unwrap().unwrap();
+    t.scatter(&mut ram).unwrap();
+    assert!(ram.written.borrow().is_empty(), "a clean scatter wrote {:?}", ram.written.borrow());
+    let h = t.handle_at(2).unwrap();
+    t.get_mut(h).unwrap().set_lifetime(5);
+    t.scatter(&mut ram).unwrap();
+    let element = DATA + 2 * STRIDE;
+    let pages: Vec<u32> = ram.written.borrow().iter().copied().collect();
+    assert_eq!(pages, (element >> 12..=(element + STRIDE - 1) >> 12).collect::<Vec<_>>());
+    assert_eq!(EffectTable::import(&ram.ram).unwrap().unwrap().encode(), t.encode());
 }

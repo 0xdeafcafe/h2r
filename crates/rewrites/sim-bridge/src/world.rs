@@ -542,17 +542,20 @@ pub fn check_objects_level(row: &str, m: &dyn guest_layout::memory::GuestMemory)
 /// After a callout: read back what the callee writes. Unlike
 /// [`import_stores`] it reads the object table alone (not the lights and
 /// effects arrays), the players, and the shared random stream; the game
-/// store's inputs are read when the row leaves.
+/// store's inputs are read when the row leaves. The object table and the
+/// effects array are read over their write watches
+/// ([`import_object_table_watched`], `crate::effect_writes::import_watched`):
+/// only what the guest wrote since the last such read.
 pub fn import_callout(stores: StoreSet, world: &mut World, m: &mut dyn guest_layout::memory::GuestMemory) -> Result<(), MemFault> {
     if stores.contains(StoreId::Objects) {
         import_object_table_watched(&mut *m, &OBJECT_TABLE);
     }
+    if stores.contains(StoreId::Effects) {
+        crate::effect_writes::import_watched(&mut *m, &EFFECT_TABLE);
+    }
     let m: &dyn guest_layout::memory::GuestMemory = &*m;
     if stores.contains(StoreId::Lights) {
         import_lights(m, &LIGHTS);
-    }
-    if stores.contains(StoreId::Effects) {
-        sim_effects::table::import(m, &effects());
     }
     if stores.contains(StoreId::Players) {
         engine::players_seam::refresh_players(world, m);

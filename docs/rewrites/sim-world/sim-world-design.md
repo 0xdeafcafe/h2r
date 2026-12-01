@@ -219,7 +219,7 @@ slots from the arena, which is correct because the guest was handed the
 truth before it ran.
 
 The import of the objects and effects arrays reads the held table in place
-(`ObjectTable::resync_with`, `EffectTable::resync_in_place`): bulk reads of
+(`ObjectTable::resync_with`, `EffectTable::resync_with`): bulk reads of
 the array, and a slot that already agrees is left alone. Both follow the
 guest's allocations, frees and new salts in place (`Pool::sync_slot`,
 `Pool::sync_state`); another array (header, data address, name, capacity
@@ -231,6 +231,51 @@ import; `the_in_place_import_is_a_whole_import_after_every_step`
 (`sim-effects/src/table/tests.rs`) checks the effects' seam against a
 whole import over seeded runs of Rust writes, lifted stores, the guest's
 allocations and frees, and reverts.
+
+### The effects import
+
+After a callout (`sim_bridge::world::import_callout`) the effects array is
+read over the runtime's write watch (`sim-bridge/src/effect_writes.rs`,
+`EffectReads`), as the objects are (docs/rewrites/sim-objects/sim-rewrite-objects.md,
+"Reading the guest again"). One subscription covers the elements' span
+(`[data, data + capacity * 0x190)`, `EffectTable::elements_span`) and is
+drained at each read. The array header and the bitmap are read every time.
+An element is kept without a read when all of these hold:
+
+- the table was stamped by this watch's previous drain
+  (`EffectTable::read_at`; a decoded or newly imported table has no stamp);
+- the table is clean: no dirty slot, freed grave or released attachment
+  waiting for a scatter;
+- the watch saw no store to any page of the element since that drain;
+- the element's bitmap bit says what the table holds (set for a live slot,
+  clear for a free one).
+
+The salt word is in the element, so an unwritten element keeps the held
+salt, and the bit decides liveness. Every other element is read, in runs,
+and compared as above.
+
+The watch is complete for every store to RAM (lifted
+code in every tier, HLE and kernel copies, `Guest::write_bytes`;
+`crates/runtime/runtime/README.md`, "Write watch"), and a remap or a
+restore moves its epoch and starts the subscription over, which vouches for
+nothing. A memory that is not the runtime's (a test's) has no watch and
+every element is read.
+
+The other imports of the effects (a row's
+`import_stores`, `import_objects`) read every element and leave the stamp
+as it is: the table still agrees with the guest, and every store since the
+stamped drain is still in the next drain.
+
+`EffectTable::scatter` stores only the elements, bitmap and allocation state
+that differ from the guest's, so a scatter leaves the pages of the slots it
+did not change unwritten for the next read.
+`the_watched_import_reads_only_written_slots_and_is_a_whole_import`
+(`sim-effects/src/table/tests.rs`, with a page-level watch model) and
+`the_watched_read_is_a_whole_import_after_every_step`
+(`sim-bridge/src/effect_writes_tests.rs`, over the runtime's own watch)
+check the read against a whole import over seeded runs of Rust writes,
+scatters, lifted stores, the guest's allocations and frees (with and
+without their salt word), and reverts.
 
 The AI's entries keep their own table between calls and read only the
 bodies a write watch cannot vouch for
