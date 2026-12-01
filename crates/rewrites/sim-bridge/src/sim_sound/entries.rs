@@ -519,6 +519,9 @@ impl Table {
         for e in &events {
             self.host.event(e);
         }
+        if let Ok(Some(reverb)) = super::reverb::environment(m) {
+            self.host.environment(reverb);
+        }
         let scene = Scene { tick, ears, sources, gains };
         self.host.frame(&scene);
     }

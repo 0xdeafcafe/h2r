@@ -953,3 +953,22 @@ fn a_voice_at_the_floor_says_why() {
     );
     assert_eq!(h.voice(handle(4)).unwrap().volume_mb, 0);
 }
+
+#[test]
+fn the_environment_sets_the_mixers_reverb_once() {
+    let (mut h, _fake, mixer) = host();
+    assert!(lock(&mixer).reverb().is_none(), "no environment, no reverb: bin 10 has nowhere to go");
+    let mut record = [0u32; 14];
+    let fields = [(2, -10.0f32), (3, -20.0), (4, 1.0), (5, 2.5), (6, 0.8), (7, -30.0), (8, 0.01), (9, -20.0), (10, 0.02), (11, 1.0), (12, 0.5), (13, 5000.0)];
+    for (i, v) in fields {
+        record[i] = v.to_bits();
+    }
+    let words = crate::sim_sound::reverb::words(&record, 0.0);
+    h.environment(words);
+    let env = *lock(&mixer).reverb().expect("the reverb is on");
+    assert_eq!((env.room, env.room_hf, env.decay_time), (-1000, -2000, 2.5));
+    assert_eq!((env.diffusion, env.density), (100.0, 50.0));
+    // The same environment again leaves the running reverb (and its tail) alone.
+    h.environment(words);
+    assert_eq!(lock(&mixer).reverb(), Some(&env));
+}

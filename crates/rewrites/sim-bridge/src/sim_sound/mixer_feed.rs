@@ -919,6 +919,14 @@ impl<C: Clips> TableHost for MixerHost<C> {
         }
     }
 
+    fn environment(&mut self, reverb: [u32; 12]) {
+        let env = audio::reverb::I3dl2Listener::from_words(reverb);
+        let mut mixer = lock(&self.mixer);
+        if mixer.reverb() != Some(&env) {
+            mixer.set_reverb(Some(env));
+        }
+    }
+
     fn frame(&mut self, scene: &Scene) {
         self.late(scene.tick);
         self.place(scene);

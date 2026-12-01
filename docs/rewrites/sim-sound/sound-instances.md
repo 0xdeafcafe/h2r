@@ -444,6 +444,14 @@ Space 0 sounds (word 0 bits 24 to 27) and unknown spaces are not positioned and 
 
 A stream goes with its last member; one whose last member played out plays out only the packets queued when the sound ended (retail's finish releases the channel, `0x127320`'s `0x12a5d0`, so the reader's tail goes with the sound), and the sweep frees it once the queue runs dry. A stop that flushes the driver (`0x21f290`, [Entries](#entries)) clears the host: at a map boundary every voice, stream and undelivered event goes, including starts awaiting the next sound phase. On a selective stop, the host receives pending starts before their ends. The table's create and drop (`Table::reset`) clear the host.
 
+### Environment reverb
+
+The listener's sound environment sets the reverb that mix bin 10 (the I3DL2 send) feeds. Retail's listener update copies the environment's effect records into the sound globals (`0x220790`: record `i` at `+0x2950 + 0x48 * i`, dirty byte at `+0x2a08 + i`), and the per-frame effect update `0x21ee80` converts each dirty record (`0x21ece0`) and sends it with `XAudioSetEffectData` type 12. `0x21ee80` has two callers, `0x125b40` and `0x125d60`, both Rust bodies, so the mixer's reverb stayed off and every send to bin 10 (the room send of a flat sound, class byte `+0x10`) was silent.
+
+`sim_bridge::sim_sound::reverb::environment` is `0x21ece0` on effect 0 (DSP index 9, the image's `reverbIndex`): the record's dB levels plus the wet level (`0x2197f0` of `[0x468834]`) are clamped by `0x12aff0` over -64..0, -64..10 and -64..20 dB and scaled to millibels (`* 6400`, `* 7400`, `* 8400`, less 6400); delays, rolloff, decay and the HF reference copy; diffusion and density go from fraction to percent. The frame service hands the twelve words to the host each frame the record is dirty (`TableHost::environment`), and the mixer host sets `Mixer::set_reverb` only when they change. Effect 1 (DSP index 8) is not used by the mixer.
+
+Retail effects on a voice that the feed still does not apply: the per-channel filter curves (`0x2201f0`, stream `SetFilter` and `SetLFO`), the 3D submix's I3DL2 source (`0x2211e0`: obstruction and occlusion) and its room send. See "Deletions".
+
 ## Frames without a tick
 
 Retail steps the loops (`0x21b0e0`) and the ends (`0x1290d0`) inside the frame service, so the loading screen and a menu with no running game time still start music and UI sounds. The table steps in the tick's sound phase, and `GAME_TICK` does not run on the loading branch of `0x12b450` (`0x12b668`) or while game time is not running, so a start waits in the table for a step that never came.
@@ -548,7 +556,7 @@ A refusal never plays or admits something else in its place. An unknown owner re
 ### 5. Deletions
 
 - Files: `crates/rewrites/sim-bridge/src/sim_sound/mixer_feed.rs` (what the feed does not do yet, below); `crates/extensions/game/src/audio_loops.rs` (`Sounds::loops` rows); `crates/extensions/game/src/registration.rs`; `crates/platform/dsound` (the sound core's registrations); docs: [dsound.md](../../platform/dsound/dsound.md), [audio.md](../../platform/audio/audio.md), [sim-rewrite.md](../sim-rewrite.md) (phase 4).
-- The feed's open items: velocity and Doppler, obstruction and the room send (I3DL2), the propagation delay, the class ceilings and voice priority (`sim_sound::sources::VoicePriority`, `scheduling::CappedSelection`) in place of the first-come limit, and the detail sounds' placement.
+- The feed's open items: velocity and Doppler, obstruction, the filter curves (`0x2201f0`) and a positioned sound's room send (I3DL2; the environment reverb itself is set, see "Environment reverb"), the propagation delay, the class ceilings and voice priority (`sim_sound::sources::VoicePriority`, `scheduling::CappedSelection`) in place of the first-come limit, and the detail sounds' placement.
 - Exit: D2's and D3's gates; the game is heard on the owner's machine with `dsound.manager_calls` gone and `feed.clip_refused == 0` on a retail level.
 
 ## Evidence

@@ -95,6 +95,10 @@ pub struct FlatMix {
 pub trait TableHost: Send {
     fn event(&mut self, event: &TableEvent);
     fn frame(&mut self, scene: &Scene);
+    /// The twelve dwords of the `DSI3DL2LISTENER` the listener's sound
+    /// environment sets for the I3DL2 send (`0x21ece0`), given each frame
+    /// the environment is marked. The host keeps what it last applied.
+    fn environment(&mut self, _reverb: [u32; 12]) {}
     /// The table was emptied with no events (a map's create or drop):
     /// every voice goes at once.
     fn clear(&mut self) {}

@@ -20,5 +20,6 @@ pub mod owner_host;
 pub mod playback;
 pub mod promotion;
 pub mod request;
+pub mod reverb;
 pub mod scene;
 pub mod units;
