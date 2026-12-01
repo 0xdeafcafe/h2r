@@ -393,7 +393,8 @@ impl Host for Glue {
         let bounds = ready.part_bounds.read().unwrap_or_else(|e| e.into_inner());
         if let Some((owner, part)) = display_section_parts(owners.clone(), &ready.missing_opaque,
             &bounds, &frustum).first() {
-            panic!("one_frame: visible BSP {owner:?} part {part} has no opaque material program");
+            // The part is not among `section_parts`: it draws nothing.
+            logging::gap!((), "one_frame: visible BSP {owner:?} part {part} has no opaque material program; it draws nothing");
         }
         let parts = display_section_parts(owners, &ready.section_parts, &bounds, &frustum);
         drop(bounds);

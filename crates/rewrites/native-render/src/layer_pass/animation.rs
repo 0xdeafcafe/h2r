@@ -232,12 +232,23 @@ fn sample_at(
                     if UNREAD_COMPONENTS.contains(&r.component) {
                         continue;
                     }
-                    let v = sample(r.property)?.scalar();
+                    let sampled = sample(r.property)?;
+                    let v = sampled.scalar();
                     if r.component != FRAME_COMPONENT {
                         transforms.set(binding.target, r.component, v).ok_or_else(unsupported)?;
                         continue;
                     }
-                    let frames = frames.as_deref_mut().ok_or_else(unsupported)?;
+                    let Some(frames) = frames.as_deref_mut() else {
+                        // A caller that binds one image per stage draws what
+                        // `0x0001b0a0` picks for a frame below `SMALL_FRAME`
+                        // (image 0): a frame that never moves off it. A
+                        // constant function holds one value at every clock.
+                        let held = sampled.function.kind == FunctionType::Constant && !sampled.function.is_ranged();
+                        if held && v.abs() < SMALL_FRAME {
+                            continue;
+                        }
+                        return Err(unsupported());
+                    };
                     for s in &target.stages {
                         // The binding's size refresh (`0x00018b31`) reads
                         // the animated frame too, so a stage size an

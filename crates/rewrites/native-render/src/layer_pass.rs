@@ -1419,6 +1419,26 @@ pub(crate) mod tests {
         t
     }
 
+    #[test]
+    fn a_constant_frame_below_the_small_frame_binds_image_zero_where_frames_are_not_bound() {
+        let constant = |lo: f32| {
+            let mut f = identity([lo, lo], 0);
+            f[0] = 1;
+            f
+        };
+        let target = frame_target(&[(1, 4)], &[(0, 0), (1, 1)]);
+        let imp = implementation(0, InputReads::default(), vec![target]);
+        let held = [timed(4.0, constant(0.0)), timed(4.0, identity([0.0, 1.0], 0))];
+        assert!(sample_constants(&imp, &held, Some(3.0), false, 0).is_ok(), "image 0 at every clock");
+        let moving = [timed(4.0, identity([0.0, 8.0], 0)), held[1].clone()];
+        assert!(matches!(
+            sample_constants(&imp, &moving, Some(3.0), false, 0),
+            Err(LayerRefusal::Animation { kind: AnimationKind::Bitmap, .. })
+        ));
+        let off = [timed(4.0, constant(2.0)), held[1].clone()];
+        assert!(sample_constants(&imp, &off, Some(3.0), false, 0).is_err(), "a held frame past image 0");
+    }
+
     /// A bitmap animation's component 0 is each of its stages' frame;
     /// components 1..7 stay the slot's transform; 8 and 9 (slot `+0x38`,
     /// `+0x3c`, never read) are taken without effect, even where frames
