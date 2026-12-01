@@ -679,7 +679,9 @@ pub(crate) fn record_post(key: ViewKey, params: frame_scene::late::PostParams, c
             step.builder.push_post_effect(key, *effect).expect("one_frame: screen effect view");
         }
         let scene = step.builder.scene().expect("one_frame: post scene");
-        let post = scene.views.iter().find(|view| view.key == key)
+        // The last view of `key`, the one `set_post` wrote: a key can open
+        // more than one view in a frame (05b's cinematic did).
+        let post = scene.views.iter().rev().find(|view| view.key == key)
             .and_then(|view| view.post.as_ref()).expect("one_frame: post parameters");
         (post.colour_pass, scene.post_effects_of(post).to_vec())
     })
