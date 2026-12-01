@@ -360,6 +360,19 @@ pub fn prelude(mem: &mut dyn GuestMemory, host: &dyn Host, scratch: u32) -> Resu
     Ok(())
 }
 
+/// A cut that could not make its device call. Retail's answer stays its own
+/// constant (`al = 1` after the select, `eax = 0` after the clear, neither
+/// reads the device's result); what the cut cannot make is the bind or the
+/// clear itself, so a refusing device is a named gap that does nothing (a
+/// panic under `H2_GAPS=panic`), and an unreadable or unwritable guest word
+/// is a memory fault and stops ([`unhandled`]).
+fn refused(call: &str, cause: &str) {
+    if cause == "unread" || cause == "unwritable" {
+        unhandled(call, cause);
+    }
+    logging::gap!((), "{call}: {cause} refused the call; nothing was bound or cleared");
+}
+
 fn select_call(cpu: &mut runtime::CpuAbi, ctx: &mut runtime::ExecCtx, _addr: u32) -> Result<runtime::TransferAbi, runtime::GuestFault> {
     TARGET_SELECT.call();
     let host = installed("target_select");
@@ -371,7 +384,7 @@ fn select_call(cpu: &mut runtime::CpuAbi, ctx: &mut runtime::ExecCtx, _addr: u32
         cut_select(&mut *mem, &*host, colour, depth, flag)
     };
     if let Err(cause) = made {
-        crate::gap::once(format_args!("target_select: {cause}"));
+        refused("target_select", cause);
     }
     // `mov al, 1` after the bind's `eax = 0`, or over the cached colour.
     cpu.eax = 1;
@@ -393,7 +406,7 @@ fn clear_call(cpu: &mut runtime::CpuAbi, ctx: &mut runtime::ExecCtx, _addr: u32)
         cut_clear(&mut *mem, &*host, cpu.eax, colour, z, stencil, cpu.esp.wrapping_sub(SCRATCH))
     };
     if let Err(cause) = made {
-        crate::gap::once(format_args!("scene_clear: {cause}"));
+        refused("scene_clear", cause);
     }
     cpu.eax = 0;
     ctx.memory().ret(cpu, 0xc)
@@ -427,6 +440,22 @@ impl Feature for NativeTargets {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The calls are `unimplemented!` on a memory fault and a gap on a
+    /// refusing device (a panic under `H2_GAPS=panic`, which `cargo xtask
+    /// test` sets): neither carries on silently.
+    #[test]
+    #[should_panic(expected = "target_select: unread")]
+    fn an_unreadable_select_input_stops() {
+        refused("target_select", "unread");
+    }
+
+    #[test]
+    #[should_panic(expected = "scene_clear: device refused the call")]
+    fn a_refusing_device_is_a_named_gap() {
+        assert!(logging::gap::panics(), "run under cargo xtask test (H2_GAPS=panic)");
+        refused("scene_clear", "device");
+    }
     use guest_layout::memory::FlatMemory;
 
     /// The table's entries and the select's globals have the same role
