@@ -145,7 +145,8 @@ impl<V: Clone> LookCache<V> {
 }
 
 /// The inputs [`engine_inputs`] fills, beyond the instance's own.
-pub const LIGHT_SCALARS: u64 = 1 << 16;
+/// Scalar 17 (`0x00033781`) is falloff word 0 raw; 16 clamps it to 1.
+pub const LIGHT_SCALARS: u64 = 1 << 16 | 1 << 17;
 pub const LIGHT_VECTORS: u64 = 1 << 5 | 1 << 6;
 /// Integer 6 (`0x0003409f`) is not here: it tests a bit of an argument not
 /// traced yet.
@@ -162,6 +163,7 @@ pub fn engine_inputs(instance: &EngineInputs, l: &LightInputs) -> EngineInputs {
     e.ints[3] = i32::from(l.definition_80);
     e.ints[7] = i32::from(l.definition_flags & 2 == 0);
     e.scalars[16] = scalar_16(l.falloff_0);
+    e.scalars[17] = l.falloff_0;
     e
 }
 
@@ -815,7 +817,7 @@ pub(crate) mod tests {
         assert_eq!((e.vectors[5], e.vectors[6]), (l.colour_a, l.colour_b));
         assert_eq!(&e.ints[..4], &[2, 2, -1, 3]);
         assert_eq!(e.ints[7], 0, "definition bit 1 set");
-        assert_eq!(e.scalars[16], 0.75);
+        assert_eq!((e.scalars[16], e.scalars[17]), (0.75, 0.75));
         let e = engine_inputs(
             &instance,
             &LightInputs {
@@ -824,7 +826,7 @@ pub(crate) mod tests {
                 ..l
             },
         );
-        assert_eq!((e.scalars[16], e.ints[7]), (1.0, 1));
+        assert_eq!((e.scalars[16], e.scalars[17], e.ints[7]), (1.0, 4.0, 1), "scalar 17 is falloff word 0 unclamped (0x00033781)");
         assert_eq!(
             engine_inputs(
                 &instance,

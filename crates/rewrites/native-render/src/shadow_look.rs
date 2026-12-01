@@ -355,6 +355,14 @@ fn compile(
         .map_err(|e| format!("shadow vertex program: {e:?}"))?;
     let set = set_constants(&look.vertex_constants);
     // Layer 14 draws without a shadow projection, including after a shadowed light.
+    // The light's frame `c[31..39]` is on the device from `0x0003a550`
+    // before layers 10, 11 and 14 draw (`0x00048ee0` writes only `c[40..]`),
+    // so a shadow program reads it as the light's own lit passes do.
+    let frame = |c: u8| {
+        (crate::light_look::FRAME_REGISTER
+            ..crate::light_look::FRAME_REGISTER + crate::light_look::FRAME_DWORDS / 4)
+            .contains(&usize::from(c))
+    };
     let projection = |c: u8| {
         look.layer != OPACITY_LAYER
             && (PROJECTION_REGISTER..PROJECTION_REGISTER + PROJECTION_DWORDS / 4)
@@ -375,7 +383,7 @@ fn compile(
                         "shadow vertex program reads c[a0.x + {index}], outside the node rows"
                     ));
                 }
-                if !relative && !set(index) && !projection(index) {
+                if !relative && !set(index) && !frame(index) && !projection(index) {
                     if usize::from(index) == INHERITED_REGISTER {
                         reads_c18 = true;
                     } else {
@@ -386,7 +394,7 @@ fn compile(
         }
     } else {
         for c in crate::program::constants_read(&vs)? {
-            if set(c) || projection(c) {
+            if set(c) || frame(c) || projection(c) {
                 continue;
             }
             if usize::from(c) == INHERITED_REGISTER {
@@ -687,6 +695,19 @@ mod tests {
             origin: tags::material::Origin::Instance,
         });
         assert!(!compile_shadow(&set, &program(18)).unwrap().reads_c18);
+    }
+
+    /// A shadow program reading the light's frame `c[31..39]` takes what
+    /// the light's call left on the device (`0x0003a550`).
+    #[test]
+    fn a_shadow_program_reading_the_light_frame_compiles() {
+        let options = light_look::vertex_options();
+        for c in [31, 35, 39] {
+            compile_shadow(&look(), &program(c)).unwrap_or_else(|e| panic!("c[{c}]: {e}"));
+            compile_shadow_model(&look(), &program(c), options.provided_inputs, options.input_fetch)
+                .unwrap_or_else(|e| panic!("model c[{c}]: {e}"));
+        }
+        assert!(compile_shadow(&look(), &program(30)).unwrap_err().contains("unsupplied c[30]"));
     }
 
     /// A light or shadow pass whose combiner reads the fog register

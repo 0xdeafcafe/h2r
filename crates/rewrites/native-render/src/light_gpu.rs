@@ -803,8 +803,8 @@ pub struct LightDraw<'a> {
     /// Colours A and B (engine vectors 5 and 6).
     pub colours: [[f32; 3]; 2],
     pub frame: &'a [u32; FRAME_DWORDS],
-    /// A caster group's shadow projection for `c[40..48]`; `Some` also
-    /// leaves the light frame `c[31..39]` out of this draw.
+    /// A caster group's shadow projection for `c[40..48]`, beside the light
+    /// frame `c[31..39]`.
     pub projection: Option<&'a [u32; crate::shadow_look::PROJECTION_DWORDS]>,
     /// The gel's `bitm` datum (image 0), for a pass that samples it.
     pub gel: Option<u32>,
@@ -860,10 +860,12 @@ impl LightDraw<'_> {
             Some(rows) => crate::program::rigid_vertex(&vertex, view, rows),
             None => frame_vertex(&vertex, view),
         };
-        let mut vertex = match self.projection {
-            Some(projection) => crate::shadow_look::shadow_vertex(&vertex, projection),
-            None => light_vertex(&vertex, self.frame),
-        };
+        // The light's frame stays on the device under a caster or receiver's
+        // projection: `0x00048ee0` writes only `c[40..48]`.
+        let mut vertex = light_vertex(&vertex, self.frame);
+        if let Some(projection) = self.projection {
+            vertex = crate::shadow_look::shadow_vertex(&vertex, projection);
+        }
         self.device.apply(self.program, &mut vertex, &mut pixel);
         if let Some(m) = &self.model {
             model_part(&mut vertex, &mut pixel, m.nodes, m.decompression, m.aux_depth);
@@ -1876,6 +1878,7 @@ mod tests {
             w_clip: None,
         };
         let projection = [1.0f32.to_bits(); crate::shadow_look::PROJECTION_DWORDS];
+        let frame = [2.0f32.to_bits(); FRAME_DWORDS];
         let rows = [[0., 1., 0., -3.], [-1., 0., 0., 4.], [0., 0., 1., 5.]];
         let range = 0..3;
         let draw = LightDraw {
@@ -1885,7 +1888,7 @@ mod tests {
             cull: None,
             sample: None,
             colours: [[0.; 3]; 2],
-            frame: &[0; FRAME_DWORDS],
+            frame: &frame,
             projection: Some(&projection),
             gel: None,
             gel_view: None,
@@ -1897,6 +1900,10 @@ mod tests {
             placement: Some(&rows),
             model: None,
         };
+        // A caster reads the light's frame beside its projection.
+        let (vertex, _) = draw.uniforms(&view);
+        assert_eq!(vertex.constants[crate::light_look::FRAME_REGISTER], [2.0; 4], "c[31]");
+        assert_eq!(vertex.constants[crate::shadow_look::PROJECTION_REGISTER], [1.0; 4], "c[40]");
         let (vertex, _) = draw.uniforms(&view);
         assert_eq!(vertex.constants[40], [1.0; 4]);
         assert_eq!(vertex.constants[48], [1.0; 4]);

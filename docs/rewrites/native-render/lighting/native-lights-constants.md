@@ -182,7 +182,8 @@ The per-layer path draws the world's lit parts with their materials' layer-12 an
   clamped (`LightGlobals::colour_a_input`, `colour_b_input`); integers
   0 and 1 are the colour scale mode `[0x00485a2c]`, 2 and 3 the
   definition's words `+0x8a` and `+0x80`; scalar 16 reads falloff word
-  0 (`0x000336fb`). Which of them each lightaccum implementation binds
+  0 (`0x000336fb`) and scalar 17 the same word unclamped (`0x00033781`,
+  `LIGHT_SCALARS`). Which of them each lightaccum implementation binds
   is in its `spas` external constants (`ResolvedImplementation`, mode 4
   a vector). Scalar 16 is falloff word 0 when below 1, else 1; integer
   7 is the definition's bit 1 clear; integer 6 (`0x0003409f`) also
