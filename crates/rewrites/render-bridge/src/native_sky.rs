@@ -17,8 +17,16 @@ static STEPS: Mutex<BTreeMap<String, u64>> = Mutex::new(BTreeMap::new());
 /// `rest_pose_held`, `no_layer_15_part`, `pipeline_held`), or how far it
 /// went (`pushed`, and `draw_<shape>` for each planned draw,
 /// [`draw_shape`]): `sky_<step>` in [`counters`].
+///
+/// The first time each step is reached it is logged by name
+/// (`sky step: <step>`), so a sky that stops without a gap is read from
+/// the log: `no_sky` (the view's sky byte `[0x004b9ee9]` or index
+/// `[0x004b9eec]` is unset), `rest_pose_held`, `no_layer_15_part`,
+/// `pipeline_held`; and `pushed` when it draws.
 pub fn step(step: impl Into<String>) {
-    *STEPS.lock().unwrap_or_else(|e| e.into_inner()).entry(step.into()).or_default() += 1;
+    let step = step.into();
+    logging::info_once!(target: "native_sky", key: step, "sky step: {step}");
+    *STEPS.lock().unwrap_or_else(|e| e.into_inner()).entry(step).or_default() += 1;
 }
 
 /// The shape of a planned sky draw as the device will issue it: depth
