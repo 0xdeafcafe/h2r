@@ -4,7 +4,7 @@ import { STATS_EVERY_MS, StepStats } from "../../src/halo2/stepStats";
 describe("stepStats", () => {
   test("a line every few seconds: wall against logical, rates, late frames and phases", () => {
     const s = new StepStats();
-    const totals = (ms: number, frames: number) => ({ ticks: ms * 1e4, frames, phases: [0, ms * 1e5, 0] });
+    const totals = (ms: number, frames: number) => ({ ticks: ms * 1e4, frames, phases: [0, ms * 1e5, 0, 0] });
     expect(s.take(0, totals(0, 0))).toBeNull();
     // 60 Hz frames for 5 s, one of them late by a whole frame; a present every other frame.
     let t = 0;
@@ -19,7 +19,7 @@ describe("stepStats", () => {
     expect(line).toContain("5.0 s wall, 5.0 s logical (1.00x)");
     expect(line).toContain("30.0 presents/s, 30.0 between/s, 60.0 frames/s");
     expect(line).toContain("1 late, 0 capped");
-    expect(line).toContain("step 2.00 (queued 0.00, slices 1.67, present 0.00), service 0.50, draw 1.00");
+    expect(line).toContain("step 2.00 (queued 0.00, slices 1.67, present 0.00, between 0.00), service 0.50, draw 1.00");
     // Counted again from there.
     expect(s.take(STATS_EVERY_MS * 2, totals(10000, 150))).toContain("0.0 presents/s");
   });

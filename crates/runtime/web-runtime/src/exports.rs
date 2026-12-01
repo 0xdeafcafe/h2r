@@ -240,6 +240,14 @@ pub extern "C" fn h2rt_due() -> u32 {
     MACHINE.with(|cell| cell.borrow_mut().as_mut().is_some_and(WebMachine::due) as u32)
 }
 
+/// An animation frame with no step that presented: the frame between the
+/// last two ticks that is due drawn on the canvas (`WebMachine::draw_between`,
+/// the native frame owner's display frames). 1 when one was drawn, else 0.
+#[unsafe(no_mangle)]
+pub extern "C" fn h2rt_draw() -> u32 {
+    MACHINE.with(|cell| cell.borrow_mut().as_mut().is_some_and(WebMachine::draw_between) as u32)
+}
+
 /// The kernel's logical clock in 100 ns ticks (0 before init).
 #[unsafe(no_mangle)]
 pub extern "C" fn h2rt_ticks() -> f64 {

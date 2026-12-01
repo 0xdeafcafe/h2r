@@ -50,6 +50,13 @@ pub struct Presented {
 /// it returns to the page.
 pub trait Presenter {
     fn present(&mut self, frame: Presented);
+
+    /// A page frame with no present: draws the frame between the last two
+    /// ticks that is due, if any (the native frame owner's display frames).
+    /// Whether one was drawn and shown.
+    fn between(&mut self) -> bool {
+        false
+    }
 }
 
 /// What one step did.
@@ -82,6 +89,9 @@ pub struct Phases {
     pub slices: u64,
     /// The present's draw ([`Presenter::present`]).
     pub present: u64,
+    /// Frames drawn between ticks ([`WebMachine::draw_between`]), outside
+    /// the steps; 0 in a step's own.
+    pub between: u64,
 }
 
 impl Phases {
@@ -89,15 +99,17 @@ impl Phases {
         self.queued += other.queued;
         self.slices += other.slices;
         self.present += other.present;
+        self.between += other.between;
     }
 
     /// The phase by the page's index (`h2rt_phase_ns`): 0 queued, 1 slices,
-    /// 2 present.
+    /// 2 present, 3 between.
     pub fn get(&self, which: u32) -> Option<u64> {
         match which {
             0 => Some(self.queued),
             1 => Some(self.slices),
             2 => Some(self.present),
+            3 => Some(self.between),
             _ => None,
         }
     }
@@ -247,7 +259,8 @@ impl WebMachine {
     /// wall time since the pacer started counting (`kernel::pacer::Pacer`,
     /// the native machine's, here asked rather than slept on). The page
     /// steps only while this holds, so the game runs at its own speed at
-    /// any display rate. Always with `pace=off`.
+    /// any display rate; between due steps it draws the frames between
+    /// ticks ([`WebMachine::draw_between`]). Always with `pace=off`.
     pub fn due(&mut self) -> bool {
         self.due_at(kernel::pacer::wall_now())
     }
@@ -256,6 +269,19 @@ impl WebMachine {
     pub fn due_at(&mut self, now: kernel::pacer::WallInstant) -> bool {
         let ticks = self.machine.kernel.clock().counter();
         self.pace.as_mut().is_none_or(|p| !p.ahead(ticks, now))
+    }
+
+    /// A page frame with no step that presented: the presenter draws the
+    /// frame between ticks that is due ([`Presenter::between`]). Whether
+    /// one was drawn. Timed into [`Phases::between`].
+    pub fn draw_between(&mut self) -> bool {
+        let Some(p) = self.presenter.as_mut() else {
+            return false;
+        };
+        let at = self.clock.monotonic_ns();
+        let drawn = p.between();
+        self.spent.between += self.clock.monotonic_ns().saturating_sub(at);
+        drawn
     }
 
     /// How many times the page fell over [`MAX_CATCH_UP`] behind and the
@@ -409,6 +435,7 @@ impl WebMachine {
             queued: queued.saturating_sub(started),
             slices: self.clock.monotonic_ns().saturating_sub(queued).saturating_sub(present),
             present,
+            between: 0,
         };
         self.spent.add(phases);
         StepReport {
@@ -690,9 +717,31 @@ mod tests {
             .map(|_| web.step())
             .find(|r| r.outcome == StepOutcome::Frame { presented: true })
             .expect("a present");
-        assert_eq!(r.phases, Phases { queued: 0, slices: 0, present: 5_000_000 });
+        assert_eq!(r.phases, Phases { queued: 0, slices: 0, present: 5_000_000, between: 0 });
         assert_eq!(web.spent().get(2), Some(5_000_000));
-        assert_eq!(web.spent().get(3), None);
+        assert_eq!(web.spent().get(4), None);
+    }
+
+    #[test]
+    fn a_frame_between_ticks_is_the_presenters_and_timed_apart() {
+        struct Between(Arc<ManualClock>, u32);
+        impl Presenter for Between {
+            fn present(&mut self, _: Presented) {}
+            fn between(&mut self) -> bool {
+                self.0.advance(2_000_000);
+                self.1 += 1;
+                self.1 % 2 == 1
+            }
+        }
+        let mut web = sleeper(&Options::default());
+        assert!(!web.draw_between(), "no presenter, nothing drawn");
+        let clock = Arc::new(ManualClock::new(0, 0));
+        web.clock = Box::new(Shared(clock.clone()));
+        web.set_presenter(Box::new(Between(clock, 0)));
+        assert!(web.draw_between());
+        assert!(!web.draw_between(), "none due");
+        assert_eq!(web.spent().get(3), Some(4_000_000));
+        assert_eq!(web.spent().present, 0);
     }
 
     /// Thread 1 calls a stand-in for XLaunchNewImageA at `CODE`: it stops

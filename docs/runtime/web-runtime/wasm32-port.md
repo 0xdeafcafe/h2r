@@ -65,10 +65,13 @@ The draw, from the page's side:
    inside it (`render_bridge::scene_step`, hooks the services install, over
    the runtime's guest as on the host) seals a scene, which the seal
    observer publishes as a `native_render::Frame`. The `Swap` ends the
-   step, whose presenter calls `PageFrames::frame` to draw and present it;
+   step, whose presenter calls `PageFrames::frame` to draw and present it
+   (or the blend toward it, the frame owner's `Display::at_swap`); a frame
+   callback with no present calls `h2rt_draw`, whose `PageFrames::idle`
+   draws the display frame between ticks that is due (`Display::idle`).
    `services::draw::resize` and `set_options` (the exports `h2rt_resize`
    and `h2rt_render_options`) run between steps and reach `PageFrames` at
-   the next present. Nothing blocks.
+   the next draw. Nothing blocks.
 
 ## Interfaces
 

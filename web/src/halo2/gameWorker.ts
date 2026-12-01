@@ -58,6 +58,8 @@ interface Runtime {
   h2rt_ticks(): number;
   /** 1 when a step is due now (the pacer; ./workerPace.ts). */
   h2rt_due(): number;
+  /** A frame between ticks drawn when one is due: 1 when drawn. */
+  h2rt_draw(): number;
   /** Host ns the steps spent in a phase (./stepStats.ts `PHASES`). */
   h2rt_phase_ns(which: number): number;
   /** Feature `services`: pads in, audio time up to the kernel's, after each step. */
@@ -390,6 +392,14 @@ async function start(q: Extract<GameRequest, { op: "start" }>) {
   const paced: FrameRuntime = {
     due: () => m.h2rt_due() !== 0,
     ticks: () => m.h2rt_ticks(),
+    // A frame between the last two ticks, on a frame no step presented.
+    draw: () => {
+      if (!drawing) return false;
+      const t0 = performance.now();
+      const drawn = measured(dev, "h2rt_draw", () => m.h2rt_draw()) !== 0;
+      if (dev) stats.draw(drawn, performance.now() - t0);
+      return drawn;
+    },
     step: () => {
       give(m);
       const t0 = performance.now();

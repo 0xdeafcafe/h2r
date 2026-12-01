@@ -9683,6 +9683,7 @@ dependencies = [
  "native-render",
  "render-bridge",
  "runtime",
+ "settings",
  "timeline",
  "vfs",
  "wasm-bindgen",

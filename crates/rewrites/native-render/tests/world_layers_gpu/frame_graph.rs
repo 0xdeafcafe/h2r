@@ -138,6 +138,42 @@ fn the_frame_owner_reads_a_frame_back_as_presented() {
     assert!(rx.try_recv().is_err());
 }
 
+/// The page's frames go through the owner's display-rate loop: a present
+/// of the second of two ticks blends toward it, a page frame between them
+/// draws a display frame, and at 30 (the row's retail value) none is drawn.
+#[test]
+fn page_frames_draw_between_ticks_at_the_display_rate() {
+    use std::time::Duration;
+    use timeline::host_clock::Instant;
+    let ms = Duration::from_millis;
+    let ticked = |frame: &mut Frame, published: Instant| {
+        let mut b = SceneBuilder::default();
+        b.begin(SceneId::default());
+        frame.scene = b.seal(Stamp { published: Some(published), ticks_run: 1, menu: false }).expect("a scene");
+    };
+    for (fps, between) in [(120, true), (30, false)] {
+        let Ok(ctx) = GfxContext::headless() else { return };
+        let presents = Arc::new(Mutex::new(0u32));
+        let count = presents.clone();
+        let presenter = gfx::Presenter::sink(&ctx, (64, 48), Box::new(move |_, _, _, _| *count.lock().unwrap() += 1));
+        let renderer = Renderer::new(ctx, (64, 48));
+        let (publisher, frames) = frame_scene::mailbox::channel(Frame::is_read_back);
+        let display = native_render::frame_graph::display_rate::Display::new(move || frame_scene::pace::Rate::from_setting(fps));
+        let mut page = native_render::PageFrames::new(renderer, presenter, frames, display);
+        assert!(!page.frame(), "nothing published");
+        let now = Instant::now();
+        for published in [now.checked_sub(ms(40)).unwrap(), now.checked_sub(ms(7)).unwrap()] {
+            let mut f = frame(vec![clear([0.0, 1.0, 0.0, 1.0])]);
+            ticked(&mut f, published);
+            assert!(publisher.publish(f).is_ok());
+            assert!(page.frame(), "each tick's frame is presented");
+        }
+        assert_eq!(*presents.lock().unwrap(), 2);
+        assert_eq!(page.idle(now + ms(12)), between, "{fps} fps: a frame between ticks");
+        assert_eq!(*presents.lock().unwrap(), 2 + u32::from(between));
+    }
+}
+
 /// A Native raster follows the drawable: when the output size the owner
 /// reads changes (a window resize, a move to another display), the next
 /// turn presents at it.

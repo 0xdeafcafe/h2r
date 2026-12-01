@@ -186,6 +186,25 @@ mod enabled {
         m.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    /// The browser follows the display's rate: the Frame Rate row
+    /// (`graphics.fps`) starts at uncapped, so the frame owner's
+    /// display-rate loop, which `render_glue::frame_rate` reads from the
+    /// store as natively, has a frame between ticks due at every animation
+    /// frame of a 60 or 120 Hz display (at most `frame_scene::pace::MAX_REPLAY_HZ`).
+    /// The page's animation frames are the cap. Only the default moves: a
+    /// row the page kept (`crate::page_settings`) stays, and a row the
+    /// page sets later replaces it.
+    pub fn browser_frame_rate(settings: &game::plan::Settings) {
+        let fps = &game::setting_defs::FPS;
+        let defaulted = settings.state(fps.key).is_some_and(|s| s.source == settings::Source::Default);
+        if !defaulted {
+            return;
+        }
+        if let Ok(uncapped) = fps.parse("uncapped") {
+            let _ = settings.set(fps.key, uncapped);
+        }
+    }
+
     /// Install every service on `web`'s runtime and kernel, after its VFS
     /// is attached. `xbe` is the image (the WMA codec's tables come from
     /// it). `live` signs the game in to the page's Live server
@@ -200,13 +219,15 @@ mod enabled {
         #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
         crate::net::install();
         // One settings store for the plan and the renderer: the page's
-        // kept settings.toml text (`crate::page_settings`).
+        // kept settings.toml text (`crate::page_settings`), its Frame Rate
+        // row uncapped unless the page kept one ([`browser_frame_rate`]).
         let settings = crate::page_settings::store(|line| {
             #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
             crate::host::log_line(line);
             #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
             let _ = line;
         });
+        browser_frame_rate(&settings);
         // The boot's order: the D3D overrides, the renderer and vblank,
         // DirectSound, XAPI, then the feature plan over them
         // (crates/apps/boot/src/lib.rs).
@@ -1096,8 +1117,8 @@ mod enabled {
         ///   Graphics rows are.
         /// - fps: the Frame Rate row of the plan's settings store
         ///   (`render_glue::frame_rate`), for the native frame owner's
-        ///   display frames between scenes; the page draws each sealed
-        ///   frame once.
+        ///   display frames between scenes, which the page draws through
+        ///   `PageFrames` (uncapped in the browser, [`browser_frame_rate`]).
         /// - `loading_screen: true`, as a played window; the host's loading
         ///   screen thread is native only, so the page draws none.
         /// - profile: `run_plan::compiled_render_hooks()`, which is
@@ -1147,9 +1168,11 @@ mod enabled {
         /// The machine's presenter on the page, over what
         /// `render_glue::install_game` installed. On wasm32, in the step
         /// that saw a `Swap`: the canvas's size and rows applied, then the
-        /// newest sealed frame drawn whole on the canvas and presented
-        /// (`native_render::PageFrames::frame`). Natively the frame
-        /// owner's thread draws it.
+        /// newest sealed frame (or the blend toward it) drawn on the canvas
+        /// and presented (`native_render::PageFrames::frame`); at a page
+        /// frame with no present, the display frame between ticks that is
+        /// due (`PageFrames::idle`). Natively the frame owner's thread
+        /// draws both.
         pub struct PageDraw {
             #[cfg(target_arch = "wasm32")]
             frames: native_render::PageFrames,
@@ -1167,16 +1190,35 @@ mod enabled {
             }
         }
 
-        impl Presenter for PageDraw {
-            #[cfg(target_arch = "wasm32")]
-            fn present(&mut self, _frame: Presented) {
+        #[cfg(target_arch = "wasm32")]
+        impl PageDraw {
+            /// The canvas's size and rows, applied before either draw.
+            fn follow_view(&mut self) {
                 if let Some(view) = view() {
                     self.frames.resize(view.size);
                     self.frames.set_options(options());
                 }
+            }
+        }
+
+        impl Presenter for PageDraw {
+            #[cfg(target_arch = "wasm32")]
+            fn present(&mut self, _frame: Presented) {
+                self.follow_view();
                 if self.frames.frame() {
                     self.drawn += 1;
                 }
+            }
+
+            /// The display frame between ticks that is due now
+            /// (`native_render::PageFrames::idle`, the owner's loop on the
+            /// page's clock).
+            #[cfg(target_arch = "wasm32")]
+            fn between(&mut self) -> bool {
+                self.follow_view();
+                let drawn = self.frames.idle(timeline::host_clock::Instant::now());
+                self.drawn += u64::from(drawn);
+                drawn
             }
 
             #[cfg(not(target_arch = "wasm32"))]
@@ -1223,6 +1265,23 @@ mod enabled {
             mixer.lock().unwrap().set_distance_reverb(!page_switches().distance_reverb());
             audible(&mixer);
             assert_eq!(mixer.lock().unwrap().distance_reverb(), page_switches().distance_reverb());
+        }
+
+        /// The browser's Frame Rate row starts uncapped (natively 30), so the
+        /// display-rate loop draws between ticks at the display's rate; a
+        /// row the page kept stays as it was.
+        #[test]
+        fn the_browser_frame_rate_follows_the_display() {
+            let settings = game::plan::memory_settings();
+            let fps = settings.handle::<u32>(game::setting_defs::FPS.key);
+            assert_eq!(fps.get(), 30);
+            browser_frame_rate(&settings);
+            assert_eq!(fps.get(), 0, "uncapped");
+
+            let (kept, problems) = game::plan::text_settings("[graphics]\nfps = 60\n");
+            assert!(problems.is_empty(), "{problems:?}");
+            browser_frame_rate(&kept);
+            assert_eq!(kept.handle::<u32>(game::setting_defs::FPS.key).get(), 60, "the page's row wins");
         }
 
         #[test]

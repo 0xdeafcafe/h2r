@@ -10,7 +10,8 @@
 //! after it is presented.
 //!
 //! A host thread's: it waits on the mailbox and reads `Instant`. The web
-//! build draws through [`crate::PageFrames`] from the page's frame callback.
+//! build draws through [`crate::PageFrames`] from the page's frame
+//! callback, with the same [`Display`] loop.
 
 use std::sync::mpsc;
 use timeline::host_clock::Instant;
@@ -103,11 +104,11 @@ impl FrameOwner {
             .unwrap_or_else(|e| panic!("frame owner: render thread: {e}"))
     }
 
-    /// The same renderer, presenter and mailbox, driven by the page's
-    /// frame callback instead of a thread (the wasm32 host's render
-    /// service). The display-rate blend and captures stay with the thread.
+    /// The same renderer, presenter, mailbox and display-rate loop, driven
+    /// by the page's frame callback instead of a thread (the wasm32 host's
+    /// render service). Captures stay with the thread.
     pub fn into_page(self) -> crate::PageFrames {
-        crate::PageFrames::new(self.renderer, self.presenter, self.frames)
+        crate::PageFrames::new(self.renderer, self.presenter, self.frames, self.display)
     }
 
     pub fn run(mut self) {

@@ -9,7 +9,7 @@
 export const STATS_EVERY_MS = 5000;
 
 /** The runtime's step phases (`h2rt_phase_ns`, `machine::Phases::get`). */
-export const PHASES = ["queued", "slices", "present"] as const;
+export const PHASES = ["queued", "slices", "present", "between"] as const;
 
 /** A frame is late when it came this many times the shortest interval after the last. */
 const LATE = 1.5;

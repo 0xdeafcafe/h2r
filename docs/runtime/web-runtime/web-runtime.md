@@ -175,7 +175,8 @@ The page (`src/exports.rs`):
 | `h2rt_frames()` | presents the steps have seen so far |
 | `h2rt_ticks()` | the kernel's logical clock in 100 ns ticks, as a double |
 | `h2rt_due()` | 1 when a step is due now, else 0 ("Pacing") |
-| `h2rt_phase_ns(which)` | host nanoseconds every step so far spent in a phase (`machine::Phases`: 0 the queued background work, 1 guest slices, 2 the present's draw); -1 for another `which` |
+| `h2rt_draw()` | an animation frame with no present: the display frame between ticks that is due drawn on the canvas ("The frame"); 1 when one was drawn |
+| `h2rt_phase_ns(which)` | host nanoseconds every step so far spent in a phase (`machine::Phases`: 0 the queued background work, 1 guest slices, 2 the present's draw, 3 the frames drawn between ticks); -1 for another `which` |
 | `h2rt_ram_base()`, `h2rt_ram_len()` | guest physical RAM in linear memory |
 | `h2rt_settings_load(ptr, len)` | feature `services`, before `h2rt_init`: the page's kept `settings.toml` text (UTF-8; 0 bytes for none) for the plan's settings store (`page_settings::set_text`); 0, or 1 when it is not UTF-8 |
 | `h2rt_settings()` | feature `services`, after a step's result is read: the settings text into the result buffer when a save changed it since the last call, its length; 0 (the buffer untouched) when nothing changed (`page_settings::changed`) |
@@ -258,7 +259,8 @@ live for the visit only.
 | `web/src/halo2/Home.tsx` | Play opens it |
 
 The game is drawn by the native game's renderer ("The frame"): each step
-that sees the game's `Swap` draws the newest sealed frame on the canvas.
+that sees the game's `Swap` draws the newest sealed frame on the canvas,
+and the animation frames between draw the display frames between ticks.
 A browser without WebGPU (`navigator.gpu`) keeps its canvas: the worker
 runs the same module with no device, which installs no renderer, and the
 room's hint line says nothing is drawn (`onNote`). So does a `h2rt_gpu` that rejects.
@@ -594,7 +596,25 @@ step that sees it hands its `Presenter` the frame. With feature `draw`,
 `render_glue::install_game` installed turns each sealed scene into a
 `native_render::Frame` on a paced mailbox, and on wasm32 `present`
 applies the canvas's size and rows and calls `PageFrames::frame`, which
-draws and presents the newest. The worker, once its canvas is up and
+draws and presents the newest, or the blend toward it, through the native
+frame owner's display-rate loop (`display_rate::Display::at_swap`).
+
+At an animation frame where no step presented the worker calls
+`h2rt_draw` (`WebMachine::draw_between`, `Presenter::between`):
+`PageDraw` calls `PageFrames::idle`, the owner's idle turn
+(`Display::idle`) on the page's clock. It draws and presents the display
+frame between the last two ticks when one is due, with each view's
+camera blended ([frame-scene.md](../../rewrites/frame-scene/frame-scene.md),
+section 7).
+
+The loop's rate is the Frame Rate row (`graphics.fps`) read
+from the plan's settings store (`render_glue::frame_rate`, as natively).
+The browser starts the row at uncapped (`services::browser_frame_rate`)
+when the kept settings set none; a row the visitor kept or sets wins
+("Kept between visits"). Uncapped, a 60 Hz display draws a frame between at about every other animation
+frame and a 120 Hz one at three of every four; at 30 none is drawn.
+
+The worker, once its canvas is up and
 before `h2rt_init`, calls `h2rt_gpu` (`src/page_gpu.rs`), which sets
 `gfx::options::GfxOptions::web()`, makes the device
 (`GfxContext::for_offscreen_canvas`, `gfx::Presenter::new` at the
