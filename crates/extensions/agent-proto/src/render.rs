@@ -823,7 +823,10 @@ pub struct CaptureCamera {
 #[serde(deny_unknown_fields)]
 pub struct RenderObjectParams {
     pub id: String,
-    /// The view to answer for (`game:0:0`); the first game view without it.
+    /// The view to answer for (`game:0:0`); without it the main player
+    /// view (the first game view that is not a texture camera's copy).
+    /// `"all"` answers the main view and lists every view's verdict in
+    /// `views`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub view: Option<String>,
 }
@@ -878,6 +881,9 @@ pub struct RenderObject {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
     pub stages: Vec<RenderObjectStage>,
+    /// For `view: "all"`: each view's own answer, in the scene's order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub views: Vec<RenderObject>,
 }
 
 /// `render.scene`.

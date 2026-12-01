@@ -28,12 +28,36 @@ fn st(stage: &str, verdict: &str, detail: impl Into<String>, data: Value) -> Ren
     RenderObjectStage { stage: stage.to_owned(), verdict: verdict.to_owned(), detail: detail.into(), data }
 }
 
+/// The view's walk start cluster, when the gather left notes (`0xffff`: none).
+fn start_cluster(note: Option<&GatherNote>) -> Option<u16> {
+    note.map(|n| n.facts.start)
+}
+
 fn xyz(v: [f32; 3]) -> String {
     format!("({:.2}, {:.2}, {:.2})", v[0], v[1], v[2])
 }
 
+/// The texture cameras' copies of a game view carry this bit in the view
+/// index (`render_bridge`'s `texture_camera::VIEW_BIT`).
+const TEXTURE_CAMERA_BIT: u8 = 0x80;
+
+/// The main player view: the first game view that is not a texture
+/// camera's copy (the lowest key, so the local player's `game:0:0`).
+fn main_view(scene: &FrameScene) -> Option<usize> {
+    let game = |v: &&frame_scene::View| v.key.kind == frame_scene::ViewKind::Game;
+    scene
+        .views
+        .iter()
+        .enumerate()
+        .filter(|(_, v)| game(v) && v.key.view & TEXTURE_CAMERA_BIT == 0)
+        .min_by_key(|(_, v)| v.key)
+        .or_else(|| scene.views.iter().enumerate().filter(|(_, v)| game(v)).min_by_key(|(_, v)| v.key))
+        .map(|(i, _)| i)
+}
+
 /// The answer from the sealed `scene`, its ledger `page` (none when the
 /// ledger holds another frame's), and the guest's `facts` for `handle`.
+/// `view` is a view key, `"all"`, or none for the main player view.
 pub fn explain(
     scene: &FrameScene,
     page: Option<&Page>,
@@ -41,18 +65,30 @@ pub fn explain(
     view: Option<&str>,
     facts: Result<ObjectFacts, String>,
 ) -> Result<RenderObject, String> {
-    let (index, v) = scene
-        .views
-        .iter()
-        .enumerate()
-        .find(|(_, v)| match view {
-            Some(name) => v.key.to_string() == name,
-            None => v.key.kind == frame_scene::ViewKind::Game,
-        })
-        .ok_or_else(|| match view {
-            Some(name) => format!("the sealed scene has no view {name} (it has: {})", scene.views.iter().map(|v| v.key.to_string()).collect::<Vec<_>>().join(", ")),
-            None => "the sealed scene has no game view".to_owned(),
-        })?;
+    let index = match view {
+        Some("all") | None => main_view(scene).ok_or_else(|| "the sealed scene has no game view".to_owned())?,
+        Some(name) => scene.views.iter().position(|v| v.key.to_string() == name).ok_or_else(|| {
+            format!(
+                "the sealed scene has no view {name} (it has: {})",
+                scene.views.iter().map(|v| v.key.to_string()).collect::<Vec<_>>().join(", ")
+            )
+        })?,
+    };
+    let mut out = explain_view(scene, page, handle, index, &facts);
+    if view == Some("all") {
+        out.views = (0..scene.views.len()).map(|i| explain_view(scene, page, handle, i, &facts)).collect();
+    }
+    Ok(out)
+}
+
+fn explain_view(
+    scene: &FrameScene,
+    page: Option<&Page>,
+    handle: u32,
+    index: usize,
+    facts: &Result<ObjectFacts, String>,
+) -> RenderObject {
+    let v = &scene.views[index];
     let key = v.key.to_string();
     let mut out = RenderObject {
         handle: format!("{handle:#010x}"),
@@ -99,7 +135,7 @@ pub fn explain(
             Some(f)
         }
         Err(why) => {
-            stages.push(st(stage::STATE, "fail", why, Value::Null));
+            stages.push(st(stage::STATE, "fail", why.clone(), Value::Null));
             None
         }
     };
@@ -116,7 +152,10 @@ pub fn explain(
                 if seen { "one" } else { "not among the" },
                 g.visible.len()
             ),
-            json!({"cluster": f.cluster, "visible": seen, "visible_clusters": g.visible.len()}),
+            json!({
+                "cluster": f.cluster, "visible": seen, "visible_clusters": g.visible.len(),
+                "visible_cluster_list": g.visible, "start_cluster": start_cluster(note),
+            }),
         ));
     }
 
@@ -125,7 +164,7 @@ pub fn explain(
     match gather {
         None => stages.push(st(stage::OBJECT_LIST, "unknown", "the view carries no gather", Value::Null)),
         Some(_) if listed => {
-            stages.push(st(stage::OBJECT_LIST, "pass", "in the view's object list", json!({"source": gather.map(|g| g.source.name())})));
+            stages.push(st(stage::OBJECT_LIST, "pass", "in the view's object list", json!({"source": gather.map(|g| g.source.name()), "visible_cluster_list": gather.map(|g| g.visible.clone()), "start_cluster": start_cluster(note)})));
         }
         Some(g) => {
             let rejected = note.and_then(|n| n.rejected.binary_search_by_key(&handle, |r| r.handle).ok().map(|i| n.rejected[i]));
@@ -158,7 +197,10 @@ pub fn explain(
                         "not referenced by any of the view's {} reached clusters (it is in no cluster's object references there, so nothing tested it)",
                         n.facts.clusters
                     ),
-                    json!({"view_flags": flags, "clusters_reached": n.facts.clusters}),
+                    json!({
+                        "view_flags": flags, "clusters_reached": n.facts.clusters,
+                        "visible_cluster_list": g.visible, "start_cluster": start_cluster(note),
+                    }),
                 ),
                 (_, None) => (
                     format!(
@@ -261,7 +303,7 @@ pub fn explain(
         }
     }
     out.stages = stages;
-    Ok(out)
+    out
 }
 
 #[cfg(test)]
@@ -349,7 +391,7 @@ mod tests {
     }
 
     fn gather_note(rejected: Vec<Rejection>) -> GatherNote {
-        GatherNote { facts: GatherFacts { view_flags: 0, capacity: 64, clip_mode: 0, clusters: 2 }, rejected }
+        GatherNote { facts: GatherFacts { start: 3, view_flags: 0, capacity: 64, clip_mode: 0, clusters: 2 }, rejected }
     }
 
     #[test]
@@ -423,5 +465,73 @@ mod tests {
         assert!(explain(&s, None, 7, Some("game:3:0"), Err(String::new())).unwrap_err().contains("no view game:3:0"));
         let none = FrameScene::default();
         assert!(explain(&none, None, 7, None, Err(String::new())).unwrap_err().contains("no game view"));
+    }
+
+    fn two_view_scene(objects: &[u32]) -> Arc<FrameScene> {
+        let mut b = SceneBuilder::default();
+        b.begin(SceneId { map_epoch: 1, frame: 9, tick: 4 });
+        let camera = RenderCamera {
+            position: [0.0; 3],
+            forward: [1.0, 0.0, 0.0],
+            up: [0.0, 0.0, 1.0],
+            fov: 1.0,
+            projection_xy: None,
+            viewport: [0, 0, 480, 640],
+            near: 0.1,
+            far: 100.0,
+        };
+        // The texture camera's copy is drawn first and has one cluster.
+        b.open_view(ViewKey { kind: ViewKind::Game, player: 255, view: 128 }, camera).unwrap();
+        b.set_clusters([9]).unwrap();
+        b.set_cluster_gather(ClusterGather {
+            mode: 0,
+            visible: vec![9],
+            structure: vec![9],
+            objects: Vec::new(),
+            source: VisibilitySource::Rust,
+        })
+        .unwrap();
+        b.open_view(ViewKey { kind: ViewKind::Game, player: 0, view: 0 }, camera).unwrap();
+        b.set_clusters([3, 4]).unwrap();
+        b.set_cluster_gather(ClusterGather {
+            mode: 0,
+            visible: vec![3, 4],
+            structure: vec![3, 4],
+            objects: objects.to_vec(),
+            source: VisibilitySource::Rust,
+        })
+        .unwrap();
+        b.seal(Stamp::default()).unwrap()
+    }
+
+    #[test]
+    fn the_default_view_is_the_main_one_and_all_lists_each() {
+        let h = 0xe100_0007;
+        let s = two_view_scene(&[h]);
+        let r = explain(&s, None, h, None, Ok(facts(3))).unwrap();
+        assert_eq!(r.view, "game:0:0");
+        let list = r.stages.iter().find(|s| s.stage == "object_list").unwrap();
+        assert_eq!(list.verdict, "pass");
+        let cluster = r.stages.iter().find(|s| s.stage == "cluster").unwrap();
+        assert_eq!(cluster.data["visible_cluster_list"], json!([3, 4]));
+
+        let all = explain(&s, None, h, Some("all"), Ok(facts(3))).unwrap();
+        assert_eq!(all.view, "game:0:0");
+        let keys: Vec<_> = all.views.iter().map(|v| v.view.as_str()).collect();
+        assert_eq!(keys, ["game:255:128", "game:0:0"]);
+        let verdict = |v: &RenderObject| v.stages.iter().find(|s| s.stage == "object_list").unwrap().verdict.clone();
+        assert_eq!((verdict(&all.views[0]).as_str(), verdict(&all.views[1]).as_str()), ("fail", "pass"));
+        let tex = explain(&s, None, h, Some("game:255:128"), Ok(facts(3))).unwrap();
+        assert_eq!(tex.view, "game:255:128");
+    }
+
+    #[test]
+    fn the_object_list_fail_names_the_reached_clusters_and_the_start() {
+        let s = scene(&[], &[]);
+        let p = page(gather_note(Vec::new()), &[]);
+        let r = explain(&s, Some(&p), 0xe591_027a, None, Ok(facts(9))).unwrap();
+        let list = r.stages.iter().find(|s| s.stage == "object_list").unwrap();
+        assert_eq!(list.data["visible_cluster_list"], json!([3, 4]));
+        assert_eq!(list.data["start_cluster"], json!(3));
     }
 }

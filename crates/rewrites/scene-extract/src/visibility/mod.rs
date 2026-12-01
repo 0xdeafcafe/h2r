@@ -157,6 +157,8 @@ pub struct GameSections {
 /// the clip's mode, how many clusters it walked and the list's capacity.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ObjectFacts {
+    /// The cluster the view's walk started from (`0xffff` for none).
+    pub start: u16,
     pub view_flags: u32,
     pub capacity: usize,
     /// 0 portal windows, 1 sphere, 2 not clipped.
@@ -260,6 +262,7 @@ impl GraphCache {
         let world = guest::object_world(mem, view, &reached.clusters)?;
         let (objects, rejected) = objects::object_set_explained(&world, &reached, &clip)?;
         let facts = ObjectFacts {
+            start,
             view_flags: world.view_flags,
             capacity: world.capacity,
             clip_mode: view.mode as u8,
