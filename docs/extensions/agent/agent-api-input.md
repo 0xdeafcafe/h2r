@@ -307,6 +307,38 @@ its backing state is unreadable or uninitialized.
   0 of each mask denotes the mapped action/reload button. The state is
   shared by local controls, so the method takes no player index.
 
+### `hs.calls`
+
+`hs.calls {since?, limit?, script?, builtin?}` answers the builtin calls
+the live game's scripts made, oldest first, and `next`, the `seq` to pass
+as `since` on the next poll. The VM reports each call to the engine
+(`hs::vm::Engine::traced`): every engine-facing builtin once its
+arguments are in, and `wake` and `sleep_forever` with the script they
+name. The running game keeps the last 4,096 in a ring
+(`crates/rewrites/engine/src/hs_runtime/calls.rs`) that a checkpoint
+revert leaves alone, so a cutscene's calls stay readable after the revert
+that ends it; a new map empties it.
+
+| Field | Meaning |
+|---|---|
+| `seq` | the call's place in the map's calls, from 0 |
+| `tick` | game tick (`[[0x510c54] + 8]`); a revert puts it back |
+| `thread`, `script` | thread slot and its script (null for a console thread) |
+| `within` | the innermost static script the call is in, or null |
+| `builtin`, `index` | the name the map's tokens give it, and its index in the builtin table |
+| `args` | each argument in words: a number, `true`, `none`, a script or string, or hex bits |
+
+- **`since`** keeps calls with `seq` at or after it (default 0).
+- **`limit`** keeps the newest that many of those that match (1 to 4,096,
+  default 256).
+- **`script`** keeps calls whose `script` or `within` is that name, and
+  **`builtin`** calls of that builtin (both without case).
+
+```sh
+h2 agent hs.calls '{"script":"x05_01_setup"}'
+h2 agent hs.calls '{"builtin":"sound_impulse_start","since":120}'
+```
+
 ### `hs.eval`
 
 `hs.eval {expression, type?}` compiles one HaloScript expression against

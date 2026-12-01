@@ -1,6 +1,6 @@
 # Native particles and effect geometry
 
-Status: Built. The Rust particle walk publishes guest particles as births for the frame graph's slot 9 GPU particle stage (`native_particle_walk::take`, `native_particle_systems::accepts`). A refused walk is a gap, logged once by name, and draws no particles. The ribbon stage draws contrails and billboard items for light volumes, trails and lens flare reflections. The weather and material-strip leaves panic by name when reached from an owned caller. Pixel parity and timing are not verified.
+Status: Built. The Rust particle walk publishes guest particles as births for the frame graph's slot 9 GPU particle stage (`native_particle_walk::take`, `native_particle_systems::accepts`). A refused walk is a gap, logged once by name and `prt3` tag, counted by name in `render.stats`' `effects.particles`, and draws no particles. The ribbon stage draws contrails and billboard items for light volumes, trails and lens flare reflections. The weather and material-strip leaves panic by name when reached from an owned caller. Pixel parity and timing are not verified.
 Code: `crates/rewrites/render-bridge/src/native_particles.rs`, `native_effects.rs`, `native_billboards.rs`, `crates/extensions/game/src/native_particles_glue.rs`, `native_particles_admission.rs`, `crates/rewrites/native-render/src/particles.rs`, `particle_system.rs`, `particle_definition.rs`, `particle_compute.rs` (`particle_common.wgsl`, `particle_compute.wgsl`, `particle_draw.wgsl`), `effect_geometry.rs`, `effect_immediate.rs`, `ribbon_draw.rs` (`particle_draw.wgsl`'s strip entry points), `effect_bitmaps.rs`, `frame_graph/ribbons.rs`, and `crates/extensions/game/src/native_effect_items.rs`. Tests: `crates/rewrites/render-bridge/tests/native_particles.rs`, `render_bridge::native_effects::tests`, `crates/rewrites/native-render/tests/particles_compute_gpu.rs`, `render_bridge::native_billboards::tests`.
 Switch: `impl.render.native` (on), listed in [switches.md](../../../runtime/switches.md).
 
@@ -331,16 +331,7 @@ turns. `Particle` and `Spawn` carry it as `spin` and `spin_rate`. A
 mirrored birth's `spin` is its cached input 11, already wrapped, and its
 `spin_rate` zero; a guest phase that wraps to exactly 1 reads 0 on the GPU.
 
-The draw (`ParticleDraw::draw`) is the entry a render pass calls: it binds
-the system's current buffer, the `View` uniform (clip from world, the
-billboard's right and up) and the sprite texture, and records one
-`draw_indirect` at `args::DRAW`. The vertex shader expands six corners with
-the D3D diagonal, scales by size, turns by rotation and samples both frame
-windows; the system's `Blend` ([Templates](#templates)), depth tested, never written.
-`ParticleDraw::w_buffered` tests the guest's W-buffer instead of the clip's
-z: the `View`'s `w_row` and `depth` (full scale, clip range, floor and
-clamp flags) give each fragment the depth the guest's programs store
-(`fs_w` and its program variants, [R2's particle mirror](../../../graphics/retire-d3d-r2.md#r2s-particle-mirror)).
+The draw (`ParticleDraw::draw`) is the entry a render pass calls: it binds the system's current buffer, the `View` uniform (clip from world, the billboard's right and up, the eye), the sprite texture and the system's `Definition` (for its `look`), and records one `draw_indirect` at `args::DRAW`. The vertex shader expands six corners with the D3D diagonal, scales by size, turns by rotation, lays the corner on the quad's two axes ([Orientations](#orientations)) and samples both frame windows; the system's `Blend` ([Templates](#templates)), depth tested, never written. `ParticleDraw::w_buffered` tests the guest's W-buffer instead of the clip's z: the `View`'s `w_row` and `depth` (full scale, clip range, floor and clamp flags) give each fragment the depth the guest's programs store (`fs_w` and its program variants, [R2's particle mirror](../../../graphics/retire-d3d-r2.md#r2s-particle-mirror)).
 
 #### The per-view update
 
@@ -394,7 +385,7 @@ flowchart LR
 | births | `particle_births::births`: the batches and the walk's writes, nothing written yet |
 | accept | the host (`native_particle_systems` in the game) builds each `Key`'s system once a map, or names why not |
 | answer | the writes go to the guest and the walk returns `ret 0x10` without running: the callback never runs, so nothing reaches the D3D emitter or the admission |
-| refuse | any `Err` is a gap, logged once as `particle walk 0x00175610 refused: <name>`; nothing is written and the walk is answered with no particles (counted `particle_walk_refused`); a walk that does not read (`fault`) panics |
+| refuse | any `Err` is a gap, logged once a name and definition as `particle walk 0x00175610 refused: <name> (prt3 <path>)` (the path from the host's map, `Host::tag_name`; left out where it is not known); nothing is written and the walk is answered with no particles (counted `particle_walk_refused`, and by name in `render.stats`' `effects.particles.refused`); a walk that does not read (`fault`) panics |
 | frame | at `scene_step::seal` the frame's batches go to the host's `publish`; a frame `render_views` opens again before a seal drops them |
 
 The host builds a system from the `prt3` tag and its bitmap in guest
@@ -409,10 +400,14 @@ image).
 | Outcome | Counts |
 |---|---|
 | `taken`, `particles` | walks answered, and their births |
-| `refused` (a gap, `particle walk 0x00175610 refused: <name>`; `fault` panics) | the walk's, the mirror's or the host's refusal, named in the log: `fault`, `no_host`, `no_bitmap`, `tag_unread`, `bitmap_unread`, `sprite_pages`, `map_name`, `map_unopened`, `template_<part>` (a template not drawn, by its path's last part), `template_unnamed`, `bitmap_tag`, `bitmap_decode`, or `particle_definition`'s |
+| `refused` (a gap, `particle walk 0x00175610 refused: <name> (prt3 <path>)`; `fault` panics) | the walk's, the mirror's or the host's refusal, named in the log: the mirror's `orientation_<class>` (the `prt3`'s `+4`, `0x0023ea80`'s program class, 3 or 4, else `orientation_other`: classes 0 to 2 have a draw, [Orientations](#orientations)) and `tint_scale`, `fault`, `no_host`, `no_bitmap`, `tag_unread`, `bitmap_unread`, `sprite_pages`, `map_name`, `map_unopened`, `template_<part>` (a template not drawn, by its path's last part), `template_unnamed`, the template constants' (`native_particle_systems::look`: `no_postprocess`, `animated_constants`, `uv_transform`, `vector_missing`, `colour_missing`, `edge_fade_unbound`), `bitmap_tag`, `bitmap_decode`, or `particle_definition`'s |
 | `other_callback` | walks with a callback other than `0x00224550` (`0x00224fd0` draws a particle as a model part): a gap, `particle walk 0x00175610 refused: callback_<address>`, the walk answered with no particles; also counted `refused` |
 | `write_fault` | a block write that faulted after the host took the batches |
 | `unpublished`, `unbuilt` | batches dropped unsealed, and batches whose system a map change let go |
+
+A refusal names the system, not only the cause, because one cause covers many tags. 05a's slipspace rupture (`effe effects\cinematics\05\slipspace_open`, a `scen` attachment the intro script `x05_slipspace_open` creates) has its `lens` part submitted at render (`0x00179d23` to `0x0002dba0`) for the flare pass and three particle systems: `effects\cinematics\03\slipspace_core` (class 2, `particle_additive_tint`) and `effects\generic\energy\hyperspace_ripple_expanding` (class 2, `particle_additive`) draw; `effects\generic\distortion\distortion_ripple` is `template_particle_alpha_blend_distortion` (`h2 effect 05a_deltaapproach <tag> prt3`).
+
+`python3 scripts/particle-census.py` counts the systems each static refusal blocks over every disc map's `prt3` tags; the last count is in [notes/2026-11-28-particle-routines.md](../notes/2026-11-28-particle-routines.md).
 
 ```mermaid
 flowchart LR
@@ -459,13 +454,7 @@ test (`tests/particles_compute_gpu/reference.rs`), not a runtime path.
 
 #### Templates
 
-A `prt3` names its shader template (`+0x0c`, a `stem`). Each particle
-template has one pass, and implementation 0 of it (vertex shader
-`particle`) is the sprite draw. The draw matches a template only when that
-pass's pixel program is the sprite pair mixed by the frame blend, times
-the vertex colour, with no constant, engine texture or second bitmap;
-then its final combiner, render states and colour mask are the
-pipeline's (`Blend::plan`, `native_particle_systems::TEMPLATES`).
+A `prt3` names its shader template (`+0x0c`, a `stem`). Each particle template has one pass, and implementation 0 of it (vertex shader `particle`) is the sprite draw. The draw matches a template only when that pass's pixel program is the sprite pair mixed by the frame blend and the vertex colour, with no engine texture or second bitmap, and every constant it binds is one the draw takes; then its combiners, render states and colour mask are the pipeline's (`Blend::plan`, `native_particle_systems::TEMPLATES`).
 
 | Template (`transparent\`) | Pass | `Blend` | Blend, mask | Final colour | Alpha test |
 |---|---|---|---|---|---|
@@ -473,23 +462,41 @@ pipeline's (`Blend::plan`, `native_particle_systems::TEMPLATES`).
 | `particle_additive` | `effect_shader_additive` | `Additive` | `SRCALPHA`, `ONE`; RGB | `s` | none |
 | `particle_alpha_multiply_add` | `effect_shader_alpha_multiply_add` | `MultiplyAdd` | `ONE`, `INVSRCALPHA`; RGB | `s.rgb * colour.a` | greater than 1 |
 | `particle_alpha_test_no_lighting_fixed_for_glass` | `particle_alphatest_fixed_for_glass` | `Glass` | `ONE`, `INVSRCALPHA`; RGBA | `s.rgb * s.a` | none |
+| `particle_additive_tint` | `effect_shader_additive_tint` | `AdditiveTint` | `SRCALPHA`, `ONE`; RGB | `c0.a (t v) + (1 - c0.a) ((1 - v) t^4 + v t)`, alpha `t.a v.a` | none |
 
-`s` is the sprite times the colour; its alpha is the output's. The blend
-op is add, colour and alpha take the same factors, `ZWRITEENABLE` is off
-and `CULLMODE` none on all four. The test is in the fragment
-(`alpha_tested`, on the 8-bit alpha).
+`s` is the sprite times the colour; its alpha is the output's. `t` is the sprite pair, `v` the colour. The blend op is add, colour and alpha take the same factors, `ZWRITEENABLE` is off and `CULLMODE` none on all five. The test is in the fragment (`alpha_tested`, on the 8-bit alpha).
+
+The constants each template binds from the `prt3`'s compiled shader (`+0x8c`), read once a system by `native_particle_systems::look` into `Definition::look`:
+
+| Binding (`stem` target) | Templates | `prt3` source | Draw |
+|---|---|---|---|
+| `c[18]` (`0x01b0`) | all but glass | vector 0 | the window's scale and offset: taken as `(1, 1, 0, 0)`, else refused `uv_transform` |
+| `v15.w` (`0x1c6f`) | all but glass | vector 1's `w` | `Look::edge_fade`, the axis classes' fade; an axis class under glass is `edge_fade_unbound` |
+| final combiner `c0` (`0x0200`, lane 3) | `particle_additive_tint` | colour 0's alpha byte | `Look::tint_mix` |
+
+A compiled shader with animations (`+0x54`) is refused `animated_constants`; none of these templates' `prt3`s has one on the disc.
 
 Refused by name, and why:
 
 | Template | What the draw lacks |
 |---|---|
-| `particle_additive_tint` | its final combiner mixes `s` with the sprite's fourth power blended towards the sprite by the colour, by `c0.a`, a constant from the particle's parameters |
 | `particle_plasma` | its own vertex shader, `c0` and `c1`, and a second bitmap from slot 1 |
-| `particle\particle_alpha_blend_distortion` | vertex shader `particle_distortion` and engine texture 23 (the frame) |
+| `particle\particle_alpha_blend_distortion` | vertex shader `particle_distortion` (`oT1` the corner's screen pixel), engine texture 23 (the frame) read by a `BUMPENVMAP` stage whose matrix the `prt3`'s stage-state animations drive, and an alpha test whose `ALPHAREF` the pass leaves |
 | `particle_alpha_test_no_lighting`, `particle\particle_alpha_test` (`particle_alphatest`) | depth written, render state `0x9e`, and `ALPHAREF` left as the last draw set it |
 
-The table comes from the disc's `shared` and `single_player_shared`
-passes read through Studio (`tag.read` on each `stem` and `spas`).
+The table comes from the disc's `shared` and `single_player_shared` passes read through Studio (`tag.read` on each `stem` and `spas`); the tint and distortion passes' combiners and the bindings are in [notes/2026-11-28-particle-routines.md](../notes/2026-11-28-particle-routines.md).
+
+#### Orientations
+
+`0x0023ea80` draws a system with program `class + 7` of the `particle` `vrtx`, the class its `prt3`'s `+4` (`Look::orientation`). Each program lays a corner's turned offset `(x, y)` on two axes `u`, `v` and scales the colour's alpha by `k f + (1 - k)`, `k` the `v15.w` the template binds (`Look::edge_fade`). The draw's `facing` (`particle_draw.wgsl`) is that arithmetic; `v1` is the callback's `axis` (`Spawn::axis`, `Particle::axis`, the particle's `+0x28`), `c[7]` the eye (`View::eye`), and `d = abs(dot(normalize(centre - eye), normalize(v1)))`.
+
+| Class | Program | `u`, `v` | `f` |
+|---|---|---|---|
+| 0 | 7 | the view's right and up (`c[5]`, `c[4]`) | 1 |
+| 1 | 8 | `normalize(v1)`; `normalize(cross(centre - eye, u))` | `1 - d^4` |
+| 2 | 9 | `normalize(cross(v1, r))`; `normalize(cross(v1, u))`, `r` x when `v1.z^2 >= 0.99 dot(v1, v1)` (`c[168]` `(1, 0, 0.99, 42)`, set in `0x0023e460`), else z | `1 - (1 - d)^4` |
+
+Classes 3 and 4 (programs 10, 11) are refused `orientation_<class>`; no disc `prt3` uses them. A zero axis is the programs' own `rsq` of 0.
 
 #### The frame graph's particle stage
 
@@ -513,7 +520,7 @@ Rust, published at the scene's seal (`native_particle_walk`,
 | place | after the view's last op of carried `Opaque`, `AfterOpaque` or `AfterLights` (`AfterLights` spans slots 5 to 9), so before the sorted transparents `0x0001e370`; after the op's sun stages, before the bodies and markers at the same op |
 | view | `particle_set::view`: clip from the camera's view-projection, the billboard on its right and up, the W-buffer row `w * 16777215 / far`, floored, culled outside `[0, full scale]` |
 | record | per system: `GpuParticles::new` sized to its births, `mirror` (no survivor, each birth at its own age), then one `ParticleDraw::w_buffered` per system into one render pass on the scene's colour and depth, inside the view's viewport, sampling the system's bitmap with a linear sampler |
-| skip | no published set or none with a birth, no D24 depth, an unusable camera, a view with no op before its sorted transparents; a system `GpuParticles::new` refuses (`Capacity`, `Sprites`) is not drawn |
+| skip | no published set or none with a birth, no D24 depth, a view with no op before its sorted transparents; a view whose camera has no viewport (counted `no_camera`); a system `GpuParticles::new` refuses (`Capacity`, `Sprites`) is a gap, `particle stage: the system of bitmap <tag> is not made: <cause>`, counted `capacity` or `sprites` (`render.stats`' `effects.particles.skipped`) |
 
 A view's systems are made per recording, so two views never share births
 in one submission. Pipelines, kernels and sprite textures are kept per
@@ -556,7 +563,7 @@ stops calling `0xc0350`.
 - Sorted and direct beams, a lens with changing occlusion, a light volume or trail, both material-strip callbacks, and a weather BSP in line and point modes.
 - Query results and weather and beam simulation state equal to the D3D baseline; refused point draws keep their D3D receipts.
 - Timings: warm p50 and p95 with diagnostics off.
-- GPU particle systems: the walk's answer and the frame graph's particle stage on a running game (which walks are taken, against the D3D draw), that the guest's bitmap pointer is the map tag's data address, which templates the menu and levels refuse by name, a `Definition` from a disc particle tag, the mirror's game host and that class 0's quad is `ParticleDraw`'s view-facing one; update and draw cost at 1k, 10k and 65k particles.
+- GPU particle systems: the walk's answer and the frame graph's particle stage on a running game (which walks are taken, against the D3D draw), that the guest's bitmap pointer is the map tag's data address, which templates the menu and levels refuse by name, a `Definition` from a disc particle tag, the mirror's game host, that the three classes' quads and fades and the additive tint match the D3D draw, and that the guest's `axis` is in the position's space (the programs transform `v4` by `c[174..176]` but not `v1`); update and draw cost at 1k, 10k and 65k particles.
 
 ## Related
 

@@ -174,6 +174,45 @@ pub struct Definition {
     pub size: Property,
     pub frame: Property,
     pub colour: ColourProperty,
+    /// What the draw reads: the quad's orientation and the template's
+    /// constants.
+    pub look: Look,
+}
+
+/// The quad's orientation: `0x0023ea80`'s program class (the `prt3`'s
+/// `+4`), program `class + 7` of the `particle` `vrtx`.
+pub mod orientation {
+    /// Program 7: the quad on the view's right and up (`c[5]`, `c[4]`).
+    pub const VIEW: u32 = 0;
+    /// Program 8: along the axis, turned to face the eye: the axis and
+    /// `normalize(cross(centre - eye, axis))`.
+    pub const AXIS: u32 = 1;
+    /// Program 9: across the axis: `normalize(cross(axis, r))` and
+    /// `normalize(cross(axis, that))`, `r` the x axis when the axis is
+    /// within `acos(sqrt(0.99))` of z (`c[168]` `(1, 0, 0.99, 42)`),
+    /// else the z axis.
+    pub const PLANE: u32 = 2;
+    /// The classes with a draw.
+    pub const COUNT: u32 = 3;
+}
+
+/// The draw's per-system values ([`Definition::look`]), from the tag and
+/// its template's bindings (docs/rewrites/native-render/objects/native-particles.md,
+/// "Orientations" and "Templates").
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct Look {
+    /// [`orientation`]: the `prt3`'s `+4`.
+    pub orientation: u32,
+    /// `v15.w`, the vertex default the transparent particle templates bind
+    /// to the `prt3`'s vector 1 (`w` only): how much the axis classes fade
+    /// as the eye lines up with (class 1) or across (class 2) the axis.
+    /// Class 0's program reads it too, to no effect.
+    pub edge_fade: f32,
+    /// `particle_additive_tint`'s final-combiner `c0.a`: the `prt3`'s
+    /// colour 0, its alpha byte over 255.
+    pub tint_mix: f32,
+    pub _pad: f32,
 }
 
 /// A particle as the GPU holds it: its state, then what the update
@@ -207,7 +246,10 @@ pub struct Particle {
     pub corners: [f32; 4],
     /// Turns a second (the guest particle's `+0x34`).
     pub spin_rate: f32,
-    pub _pad: [f32; 3],
+    /// The callback's `axis` (the guest particle's `+0x28`), which the
+    /// axis orientations ([`orientation`]) lay the quad on; unused by
+    /// class 0.
+    pub axis: [f32; 3],
 }
 
 /// A particle to be born at the next update, at `age` (0 for a new one;
@@ -226,7 +268,8 @@ pub struct Spawn {
     /// [`Particle::spin`] and [`Particle::spin_rate`].
     pub spin: f32,
     pub spin_rate: f32,
-    pub _pad: [u32; 3],
+    /// [`Particle::axis`].
+    pub axis: [f32; 3],
 }
 
 /// The update's uniform.
@@ -259,6 +302,9 @@ pub struct View {
     /// over the full scale; out of range it is culled, or clamped with
     /// [`depth::CLAMP`]. Read only by the W-buffered draw.
     pub depth: [f32; 4],
+    /// The eye's world position (`c[7]`), which the axis orientations
+    /// face and fade by; `w` unused.
+    pub eye: [f32; 4],
 }
 
 impl View {
@@ -318,11 +364,13 @@ mod tests {
     fn records_have_the_wgsl_sizes() {
         assert_eq!(size_of::<Property>(), 160);
         assert_eq!(size_of::<ColourProperty>(), 272);
-        assert_eq!(size_of::<Definition>(), 96 + 4 * 160 + 272);
+        assert_eq!(size_of::<Look>(), 16);
+        assert_eq!(size_of::<Definition>(), 96 + 4 * 160 + 272 + 16);
+        assert_eq!(std::mem::offset_of!(Definition, look) % 16, 0, "a WGSL struct member");
         assert_eq!(size_of::<Particle>(), 144);
         assert_eq!(size_of::<Spawn>(), 80);
         assert_eq!(size_of::<Sprite>(), 32);
-        assert_eq!(size_of::<View>(), 128);
+        assert_eq!(size_of::<View>(), 144);
         assert_eq!(MAX_CAPACITY, 65_536);
     }
 }

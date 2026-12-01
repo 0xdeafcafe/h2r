@@ -40,6 +40,59 @@ fn display_rate_of(s: native_render::frame_graph::display_rate::DisplayRateStats
     }
 }
 
+#[cfg(feature = "gpu")]
+/// Effects, particle systems and lens flares since the start
+/// (`render.stats`' `effects`; docs/rewrites/native-render/objects/native-particles.md).
+fn effects() -> Option<agent_proto::EffectStats> {
+    let updates: std::collections::BTreeMap<String, u64> = render_bridge::one_frame::effect_counters().into_iter().collect();
+    let live = native_render::particle_set::published()
+        .map_or(0, |set| set.systems.iter().filter(|s| !s.births.is_empty()).count() as u64);
+    Some(effect_stats_of(
+        &updates,
+        live,
+        render_bridge::native_particle_walk::stats(),
+        native_render::frame_graph::particles::stats(),
+        render_bridge::flare_pass::stats(),
+    ))
+}
+
+#[cfg(feature = "gpu")]
+/// The wire shape of the effects' counts: `updates` the one frame's
+/// `scene_effect_*` counters, `live` the systems with births in the set
+/// last published.
+fn effect_stats_of(
+    updates: &std::collections::BTreeMap<String, u64>,
+    live: u64,
+    walks: render_bridge::native_particle_walk::WalkStats,
+    stage: native_render::frame_graph::particles::StageStats,
+    flares: render_bridge::flare_pass::PassStats,
+) -> agent_proto::EffectStats {
+    let update = |name: &str| updates.get(name).copied().unwrap_or(0);
+    let skipped = [("capacity", stage.capacity), ("sprites", stage.sprites), ("no_camera", stage.no_camera)]
+        .into_iter()
+        .filter(|&(_, n)| n != 0)
+        .map(|(name, n)| (name.to_owned(), n))
+        .collect();
+    agent_proto::EffectStats {
+        views: update("scene_effect_views"),
+        system_updates: update("scene_effect_system_updates"),
+        stopped: update("scene_effect_stopped"),
+        particles: agent_proto::EffectParticleStats {
+            live,
+            walks: walks.taken,
+            births: walks.particles,
+            refused: walks.refused,
+            drawn: stage.drawn,
+            skipped,
+        },
+        flares: agent_proto::EffectFlareStats {
+            passes: flares.passes,
+            lenses: flares.lenses,
+            reflections: flares.reflections,
+        },
+    }
+}
+
 /// The frame-stats window's per-frame means of the render counters
 /// (`profile.counters` has the rest).
 fn counters() -> Option<Value> {
@@ -93,13 +146,68 @@ pub fn sources() -> agent::render::RenderSources {
         #[cfg(not(feature = "gpu"))]
         display_rate: Box::new(|| None),
         ui: Box::new(ui_stats),
+        #[cfg(feature = "gpu")]
+        effects: Box::new(effects),
+        #[cfg(not(feature = "gpu"))]
+        effects: Box::new(|| None),
         counters: Box::new(counters),
+        water: Box::new(water),
+    }
+}
+
+/// The water's counts (`render_bridge::water_stats`): `render.stats`'
+/// `water`.
+fn water() -> Option<agent_proto::WaterStats> {
+    render_bridge::water_stats::snapshot().map(water_of)
+}
+
+fn water_of(c: render_bridge::water_stats::WaterCounts) -> agent_proto::WaterStats {
+    agent_proto::WaterStats { found: c.found, drawn: c.drawn, refused: c.refused }
+}
+
+#[cfg(test)]
+mod water_tests {
+    use super::*;
+
+    /// The three tables reach the wire field for field.
+    #[test]
+    fn the_water_counts_reach_the_wire() {
+        let mut c = render_bridge::water_stats::WaterCounts::default();
+        c.found.insert("oceans".into(), 1);
+        c.found.insert("edge_parts".into(), 12);
+        c.drawn.insert("oceans".into(), 30);
+        c.refused.insert("ocean_occluded".into(), 4);
+        c.refused.insert("ocean_gap:water ocean: program".into(), 2);
+        let v = serde_json::to_value(water_of(c)).unwrap();
+        assert_eq!(v["found"]["oceans"], 1);
+        assert_eq!(v["found"]["edge_parts"], 12);
+        assert_eq!(v["drawn"]["oceans"], 30);
+        assert_eq!(v["refused"]["ocean_occluded"], 4);
+        assert_eq!(v["refused"]["ocean_gap:water ocean: program"], 2);
     }
 }
 
 #[cfg(all(test, feature = "gpu"))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_effects_report_is_the_wire_shape() {
+        let updates = [("scene_effect_views".to_owned(), 3), ("scene_effect_system_updates".to_owned(), 8)]
+            .into_iter()
+            .collect();
+        let mut walks = render_bridge::native_particle_walk::WalkStats { taken: 5, particles: 40, ..Default::default() };
+        walks.refused.insert("orientation_2".into(), 2);
+        let stage = native_render::frame_graph::particles::StageStats { views: 5, drawn: 4, sprites: 1, ..Default::default() };
+        let flares = render_bridge::flare_pass::PassStats { passes: 3, lenses: 2, reflections: 6 };
+        let e = effect_stats_of(&updates, 2, walks, stage, flares);
+        assert_eq!((e.views, e.system_updates, e.stopped), (3, 8, 0), "a counter not reported is 0");
+        assert_eq!((e.particles.live, e.particles.walks, e.particles.births, e.particles.drawn), (2, 5, 40, 4));
+        assert_eq!(e.particles.refused.get("orientation_2"), Some(&2));
+        let skipped: Vec<_> = e.particles.skipped.iter().map(|(k, v)| (k.as_str(), *v)).collect();
+        assert_eq!(skipped, [("sprites", 1)], "zero causes are left out");
+        assert_eq!((e.flares.passes, e.flares.lenses, e.flares.reflections), (3, 2, 6));
+    }
 
     #[test]
     fn the_ui_report_is_the_wire_shape() {

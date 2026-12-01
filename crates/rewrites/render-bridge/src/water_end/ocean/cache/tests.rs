@@ -27,22 +27,22 @@ fn mem() -> FlatMemory {
     m
 }
 
-/// A loaded block stamps its entry; an empty one, or one still loading,
-/// is not resident, with no write.
+/// A loaded block stamps its entry; an empty one is empty and one with
+/// data not loaded is cold, with no write.
 #[test]
 fn a_block_is_resident_empty_or_cold() {
     let mut m = mem();
     m.set_u8(BLOCK + 0x1e, 1).unwrap();
     m.set_u32(BLOCK + 0x20, 0xabcd_0002).unwrap();
-    assert_eq!(resident(&mut m, BLOCK), Ok(true));
+    assert_eq!(resident(&mut m, BLOCK), Ok(Block::Resident));
     assert_eq!(m.u32(ENTRIES + 2 * 0x18 + 0x14).unwrap(), 9);
     m.set_u8(BLOCK + 0x1e, 0).unwrap();
-    assert_eq!(resident(&mut m, BLOCK), Ok(false), "no size");
+    assert_eq!(resident(&mut m, BLOCK), Ok(Block::Empty), "no size");
     m.set_u32(BLOCK + 8, 0x100).unwrap();
     m.set_u32(BLOCK + 0xc, u32::MAX).unwrap();
-    assert_eq!(resident(&mut m, BLOCK), Ok(false), "no offset");
+    assert_eq!(resident(&mut m, BLOCK), Ok(Block::Empty), "no offset");
     m.set_u32(BLOCK + 0xc, 0).unwrap();
-    assert_eq!(resident(&mut m, BLOCK), Ok(false), "loading: wait a frame");
+    assert_eq!(resident(&mut m, BLOCK), Ok(Block::Cold), "data the cache has not loaded");
     assert_eq!(m.u32(ENTRIES + 0x14).unwrap(), 0, "nothing stamped");
 }
 

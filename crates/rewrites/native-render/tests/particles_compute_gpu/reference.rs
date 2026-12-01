@@ -217,6 +217,7 @@ impl System {
                 age: s.age,
                 spin: s.spin,
                 spin_rate: s.spin_rate,
+                axis: s.axis,
                 ..Default::default()
             };
             edges.push(self.evaluate(&mut p));

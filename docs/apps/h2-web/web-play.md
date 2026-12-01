@@ -230,8 +230,11 @@ The Live deploy (`crates/live/live-worker/deploy.sh`, run by
 ([live-worker.md](../../live/live-worker/live-worker.md), "Deploy"). The
 room is at https://live.forbes.red/couch and Studio at /couch/halo2/edit/.
 The workflow builds the modules first, as the Pages workflow does (`bun run
-wasm`, `scripts/game-web.sh`,
-`scripts/studio-web.sh`), each `continue-on-error`; deploy.sh warns about
+wasm`, `scripts/game-web.sh`, `scripts/studio-web.sh`), each in its own
+job, `continue-on-error`, and the deploy job fetches what they built into
+`web/public/halo2/`
+([live-worker-deploy.md](../../live/live-worker/live-worker-deploy.md#deploy-from-ci));
+deploy.sh warns about
 each one `web/public/halo2/` lacks, moves the heavy files out of
 `web/dist/halo2/` to R2 ("Heavy files"), and leaves out any file still over
 25 MiB, the static asset limit, which would fail the whole deploy.

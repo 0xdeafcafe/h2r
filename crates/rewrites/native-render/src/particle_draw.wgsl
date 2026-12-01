@@ -15,12 +15,16 @@ struct View {
     w_row: vec4<f32>,
     // (full scale, clip min, clip max, flags: 1 floor, 2 clamp).
     depth: vec4<f32>,
+    // The eye's world position (c[7]).
+    eye: vec4<f32>,
 }
 
 @group(0) @binding(0) var<storage, read> particles: array<Particle>;
 @group(0) @binding(1) var<uniform> view: View;
 @group(0) @binding(2) var sprite: texture_2d<f32>;
 @group(0) @binding(3) var sprite_sampler: sampler;
+// The system's definition: the draw reads its `look`.
+@group(0) @binding(8) var<uniform> definition: Definition;
 
 struct Out {
     @builtin(position) clip: vec4<f32>,
@@ -38,6 +42,59 @@ const CORNERS = array<vec2<f32>, 6>(
     vec2<f32>(0.0, 0.0), vec2<f32>(1.0, 1.0), vec2<f32>(0.0, 1.0),
 );
 
+// The quad's two axes, along which a corner's turned offset (x, y) lays
+// it, and the factor on its alpha: program `class + 7` of the `particle`
+// vrtx (particle_system.rs `orientation`; docs/rewrites/native-render/
+// objects/native-particles.md, "Orientations"). Each is the program's
+// arithmetic: normalising by inverseSqrt as its rsq does.
+struct Facing {
+    u: vec3<f32>,
+    v: vec3<f32>,
+    fade: f32,
+}
+
+fn facing(p: Particle) -> Facing {
+    var f: Facing;
+    // Program 7: c[5] and c[4]; its fade term is 1.
+    f.u = view.right.xyz;
+    f.v = view.up.xyz;
+    f.fade = 1.0;
+    let orientation = definition.look.orientation;
+    if (orientation == 0u) {
+        return f;
+    }
+    let axis = vec3<f32>(p.axis_x, p.axis_y, p.axis_z);
+    let n = axis * inverseSqrt(dot(axis, axis));
+    let to_centre = p.position - view.eye.xyz;
+    let d = abs(dot(to_centre * inverseSqrt(dot(to_centre, to_centre)), n));
+    var edge: f32;
+    if (orientation == 1u) {
+        // Program 8: r6 the axis, r7 = normalize(cross(centre - eye, r6));
+        // r10.x = 1 - |d|^4.
+        f.u = n;
+        let c = cross(to_centre, n);
+        f.v = c * inverseSqrt(dot(c, c));
+        let d2 = d * d;
+        edge = 1.0 - d2 * d2;
+    } else {
+        // Program 9: r5 the x axis when axis.z^2 >= 0.99 |axis|^2 (c[168]
+        // (1, 0, 0.99, 42)), else z; r6 = normalize(cross(axis, r5)),
+        // r7 = normalize(cross(axis, r6)); r10.x = 1 - (1 - |d|)^4.
+        let r = select(vec3<f32>(0.0, 0.0, 1.0), vec3<f32>(1.0, 0.0, 0.0), axis.z * axis.z >= 0.99 * dot(axis, axis));
+        let a = cross(axis, r);
+        f.u = a * inverseSqrt(dot(a, a));
+        let b = cross(axis, f.u);
+        f.v = b * inverseSqrt(dot(b, b));
+        let e = 1.0 - d;
+        let e2 = e * e;
+        edge = 1.0 - e2 * e2;
+    }
+    // r10.x = v15.w * r10.x + (1 - v15.w), into oD1.w.
+    let k = definition.look.edge_fade;
+    f.fade = k * edge + (1.0 - k);
+    return f;
+}
+
 @vertex
 fn vs(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> Out {
     let p = particles[i];
@@ -47,12 +104,14 @@ fn vs(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> Out {
     let s = sin(p.rotation);
     let k = cos(p.rotation);
     let turned = vec2<f32>(local.x * k - local.y * s, local.x * s + local.y * k);
-    let world = p.position + view.right.xyz * turned.x + view.up.xyz * turned.y;
+    let f = facing(p);
+    let world = p.position + f.u * turned.x + f.v * turned.y;
     var out: Out;
     out.clip = view.clip_from_world * vec4<f32>(world, 1.0);
     out.uv = p.window.xy + c * p.window.zw;
     out.next_uv = p.next_window.xy + c * p.next_window.zw;
     out.colour = unpack4x8unorm(p.colour);
+    out.colour.a = out.colour.a * f.fade;
     out.blend = p.blend;
     out.w = dot(view.w_row, vec4<f32>(world, 1.0));
     return out;
@@ -87,9 +146,30 @@ fn alpha_tested(c: vec4<f32>) -> vec4<f32> {
     return c;
 }
 
+// particle_additive_tint's combiner (effect_shader_additive_tint,
+// implementation 0): t the sprite pair mixed by the frame blend (stage
+// 0), v the colour; r0 = (1 - v.rgb) t^4 + v.rgb t (stages 1 to 3); the
+// final combiner c0.a (t v) + (1 - c0.a) r0, alpha t.a v.a.
+fn tint_mixed(in: Out) -> vec4<f32> {
+    let a = textureSample(sprite, sprite_sampler, in.uv);
+    let b = textureSample(sprite, sprite_sampler, in.next_uv);
+    let t = mix(a, b, in.blend);
+    let v = in.colour;
+    let t2 = t.rgb * t.rgb;
+    let r0 = (vec3<f32>(1.0) - v.rgb) * (t2 * t2) + v.rgb * t.rgb;
+    let m = definition.look.tint_mix;
+    let rgb = clamp(m * (t.rgb * v.rgb) + (1.0 - m) * r0, vec3<f32>(0.0), vec3<f32>(1.0));
+    return vec4<f32>(rgb, t.a * v.a);
+}
+
 @fragment
 fn fs(in: Out) -> @location(0) vec4<f32> {
     return shaded(in, 0u);
+}
+
+@fragment
+fn fs_additive_tint(in: Out) -> @location(0) vec4<f32> {
+    return tint_mixed(in);
 }
 
 @fragment
@@ -153,6 +233,11 @@ fn fs_w_colour_alpha_tested(in: Out) -> Stored {
 @fragment
 fn fs_w_own_alpha(in: Out) -> Stored {
     return w_stored(in, shaded(in, 2u));
+}
+
+@fragment
+fn fs_w_additive_tint(in: Out) -> Stored {
+    return w_stored(in, tint_mixed(in));
 }
 
 // The strip draw (docs/rewrites/native-render/objects/native-particles.md, "Contrails and effect

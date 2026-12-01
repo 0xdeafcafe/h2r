@@ -177,6 +177,15 @@ pub fn load<R: std::io::Read + std::io::Seek>(
                 }
                 parts.push(((t.owner, t.part), (t.first_index, t.index_count, t.lightmap, t.material)));
             }
+            // Each refusal and each part left unlit is a water draw not
+            // made: named once as a gap and counted (`render.stats`'
+            // `water.refused`).
+            for (cause, n) in &refused {
+                water_gap(&format!("load:{cause}"), *n as u64);
+            }
+            water_gap("load:lightmap_page", unlit as u64);
+            render_bridge::water_stats::set_found("edge_materials", edge_materials as u64);
+            render_bridge::water_stats::set_found("pool_shaders", pools.len() as u64);
             let mut why: Vec<_> = refused.into_iter().collect();
             why.sort();
             let summary = format!(
@@ -221,6 +230,22 @@ pub fn load<R: std::io::Read + std::io::Seek>(
         targets,
         samples_view,
     }
+}
+
+/// `n` water edge draws not made for `cause`: a gap named once
+/// (`native water edge: <cause>`) and counted as `edge_<cause>` in
+/// `render.stats`' `water.refused`.
+fn water_gap(cause: &str, n: u64) {
+    if n == 0 {
+        return;
+    }
+    render_bridge::water_stats::refused(&format!("edge_{cause}"), n);
+    logging::gap!((), "native water edge: {cause}; those parts draw nothing");
+}
+
+/// `n` edge parts the upload could not draw (`WaterSet::draws_part`).
+pub(crate) fn refuse_parts(cause: &str, n: usize) {
+    water_gap(cause, n as u64);
 }
 
 /// Builds the water resources on the BSP loader's device.
@@ -288,6 +313,7 @@ impl Host for Glue {
             fogs: crate::native_fog_glue::late_fogs(&late.materials), samples_view, targets,
         });
         render_bridge::scene_step::late_drawn(key, WATER_LATE_LAYER);
+        render_bridge::water_stats::drawn("edge_views");
     }
 }
 

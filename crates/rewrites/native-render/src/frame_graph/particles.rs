@@ -7,7 +7,9 @@
 //! stage mirrors each system's births (`GpuParticles::mirror`) and draws
 //! it with `ParticleDraw::w_buffered` on the scene's colour and depth,
 //! with the view's camera, inside its viewport, sampling the system's
-//! bitmap tag image.
+//! bitmap tag image. A system it cannot make is a gap, logged once by its
+//! bitmap tag and cause; every outcome is counted ([`stats`],
+//! `render.stats`' `effects.particles`).
 
 use std::sync::{Arc, Mutex};
 
@@ -16,7 +18,7 @@ use frame_types::{Slot, SlotAt};
 use gfx::external::{ExternalAttachments, ExternalEncoded};
 use wgpu::util::DeviceExt;
 
-use crate::particle_compute::{Blend, DrawBinding, GpuParticles, ParticleCompute, ParticleDraw};
+use crate::particle_compute::{Blend, DrawBinding, GpuParticles, ParticleCompute, ParticleDraw, Refused};
 use crate::particle_set::{self, Set, SpriteBitmap};
 use crate::particle_system::MAX_CAPACITY;
 use crate::program::ViewInputs;
@@ -37,6 +39,30 @@ struct Held {
 }
 
 static DEVICES: Mutex<Vec<Arc<Mutex<Held>>>> = Mutex::new(Vec::new());
+
+/// The stage's counts since the start: game views given a stage
+/// (`views`) and those passed by for a camera with no viewport
+/// (`no_camera`); systems drawn, and systems not made, by cause
+/// (`capacity`, `sprites`: `GpuParticles::new`'s refusals).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct StageStats {
+    pub views: u64,
+    pub no_camera: u64,
+    pub drawn: u64,
+    pub capacity: u64,
+    pub sprites: u64,
+}
+
+static STATS: Mutex<StageStats> = Mutex::new(StageStats { views: 0, no_camera: 0, drawn: 0, capacity: 0, sprites: 0 });
+
+fn note(f: impl FnOnce(&mut StageStats)) {
+    f(&mut STATS.lock().unwrap_or_else(|e| e.into_inner()));
+}
+
+/// The stage's counts since the start (`render.stats`).
+pub fn stats() -> StageStats {
+    *STATS.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 fn held_for(device: &wgpu::Device) -> Arc<Mutex<Held>> {
     let mut all = DEVICES.lock().unwrap_or_else(|e| e.into_inner());
@@ -108,8 +134,11 @@ fn stages(set: &Arc<Set>, ops: &[FrameOp], cameras: &Cameras) -> Vec<(usize, u8,
     }
     let mut out = Vec::new();
     for (i, view) in last_stages(ops, before_transparents) {
-        let Some(camera) = cameras.get(view) else { continue };
-        let Some(rect) = guest_rect(&camera) else { continue };
+        let Some((camera, rect)) = cameras.get(view).and_then(|c| guest_rect(&c).map(|r| (c, r))) else {
+            note(|s| s.no_camera += 1);
+            continue;
+        };
+        note(|s| s.views += 1);
         out.push((i, view, ParticleStage { set: Arc::clone(set), camera, rect }));
     }
     out
@@ -162,10 +191,19 @@ impl ParticleStage {
                 continue;
             }
             let capacity = system.births.len().min(MAX_CAPACITY as usize) as u32;
-            let Ok(mut particles) = GpuParticles::new(device, &compute, &system.definition, &system.sprites, capacity)
-            else {
-                continue;
+            let mut particles = match GpuParticles::new(device, &compute, &system.definition, &system.sprites, capacity) {
+                Ok(p) => p,
+                Err(why) => {
+                    let tag = system.bitmap.tag;
+                    match why {
+                        Refused::Capacity => note(|s| s.capacity += 1),
+                        Refused::Sprites => note(|s| s.sprites += 1),
+                    }
+                    logging::gap!((), "particle stage: the system of bitmap {tag:#010x} is not made: {why:?}");
+                    continue;
+                }
             };
+            note(|s| s.drawn += 1);
             particles.emit(&system.births);
             let draw = held.draw(target.color_format, target.depth_format, system.blend);
             let texture = held.sprite(&target.queue, &system.bitmap);
@@ -334,6 +372,7 @@ mod tests {
             (Blend::Additive, F::SrcAlpha, F::One, W::COLOR, Program::Plain, false, "fs_w"),
             (Blend::MultiplyAdd, F::One, F::OneMinusSrcAlpha, W::COLOR, Program::ColourAlpha, true, "fs_w_colour_alpha_tested"),
             (Blend::Glass, F::One, F::OneMinusSrcAlpha, W::ALL, Program::OwnAlpha, false, "fs_w_own_alpha"),
+            (Blend::AdditiveTint, F::SrcAlpha, F::One, W::COLOR, Program::TintMix, false, "fs_w_additive_tint"),
         ];
         for (_, _, p) in &placed {
             let blends: Vec<Blend> = p.set.systems.iter().map(|s| s.blend).collect();

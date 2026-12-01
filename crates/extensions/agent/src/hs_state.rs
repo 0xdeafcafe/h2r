@@ -15,7 +15,72 @@ pub fn install(agent: &Agent) {
     agent.add_game_method("hs.threads", Access::Read, |_, ctx| ctx.with_guest(|m| threads(m)));
     agent.add_game_method("hs.player_actions", Access::Read, |_, ctx| ctx.with_guest(|m| player_actions(m)));
     agent.add_game_method("hs.globals", Access::Read, |_, ctx| ctx.with_guest(|m| globals(m)));
+    agent.add_game_method("hs.calls", Access::Read, |params, _| {
+        let query = CallQuery::parse(&params)?;
+        let (named, next) = engine::hs_runtime::recent_calls(query.since)
+            .ok_or_else(|| unavailable("no map's scripts are loaded"))?;
+        Ok(calls(named, next, &query))
+    });
     crate::hs_eval::install(agent);
+}
+
+/// The calls `hs.calls` answers by default, and at most.
+const CALLS_DEFAULT: usize = 256;
+const CALLS_MAX: usize = engine::hs_runtime::calls::CAPACITY;
+
+/// `hs.calls`'s parameters.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct CallQuery {
+    /// Only calls with `seq` at or after this.
+    since: u64,
+    /// The newest this many of the calls that match.
+    limit: usize,
+    /// Only calls in this script: the thread's or the static one it is in.
+    script: Option<String>,
+    /// Only calls of this builtin.
+    builtin: Option<String>,
+}
+
+impl CallQuery {
+    fn parse(params: &Value) -> Result<Self, RpcError> {
+        let bad = |what: &str| RpcError::new(code::INVALID_PARAMS, what.to_owned());
+        let text = |key: &str| match params.get(key) {
+            None | Some(Value::Null) => Ok(None),
+            Some(Value::String(s)) => Ok(Some(s.clone())),
+            Some(_) => Err(bad(&format!("{key}: a name"))),
+        };
+        let since = match params.get("since") {
+            None | Some(Value::Null) => 0,
+            Some(v) => v.as_u64().ok_or_else(|| bad("since: a call's seq, 0 or more"))?,
+        };
+        let limit = match params.get("limit") {
+            None | Some(Value::Null) => CALLS_DEFAULT,
+            Some(v) => match v.as_u64() {
+                Some(n) if (1..=CALLS_MAX as u64).contains(&n) => n as usize,
+                _ => return Err(bad(&format!("limit: 1 to {CALLS_MAX}"))),
+            },
+        };
+        Ok(Self { since, limit, script: text("script")?, builtin: text("builtin")? })
+    }
+}
+
+/// The calls `query` asks for, oldest first, and the `seq` to ask from next.
+fn calls(named: Vec<engine::hs_runtime::calls::Named>, next: u64, query: &CallQuery) -> Value {
+    let is = |name: &Option<String>, want: &str| name.as_deref().is_some_and(|n| n.eq_ignore_ascii_case(want));
+    let matching: Vec<_> = named
+        .into_iter()
+        .filter(|c| query.script.as_deref().is_none_or(|s| is(&c.script, s) || is(&c.within, s)))
+        .filter(|c| query.builtin.as_deref().is_none_or(|b| is(&c.builtin, b)))
+        .collect();
+    let skip = matching.len().saturating_sub(query.limit);
+    let rows: Vec<Value> = matching[skip..]
+        .iter()
+        .map(|c| {
+            json!({"seq":c.call.seq,"tick":c.call.tick,"thread":c.call.thread,"script":c.script,
+                   "within":c.within,"builtin":c.builtin,"index":c.call.index,"args":c.arguments})
+        })
+        .collect();
+    json!({"calls":rows,"next":next})
 }
 
 fn unavailable(message: &str) -> RpcError {
@@ -143,6 +208,43 @@ mod tests {
         let v = globals(&m).unwrap();
         assert_eq!(v["globals"][0]["name"], "timer");
         assert_eq!(v["globals"][0]["value"], json!({"bits":65534,"number":-2}));
+    }
+
+    #[test]
+    fn calls_filter_by_script_or_builtin_and_keep_the_newest() {
+        use engine::hs_runtime::calls::{Named, Ring};
+        use hs::vm::{Cell, Traced};
+        let mut ring = Ring::new();
+        let name = |s: &str| Some(s.to_owned());
+        let rows = [
+            (Some(0), Some(1), 22, "wake", "mission", Some("x05_01_setup"), "x05_score_01"),
+            (Some(0), None, 597, "sound_impulse_start", "mission", None, "none"),
+            (Some(2), None, 597, "sound_impulse_start", "x05_score_01", None, "none"),
+        ];
+        let named: Vec<Named> = rows
+            .iter()
+            .enumerate()
+            .map(|(tick, &(script, within, index, builtin, s, w, arg))| {
+                ring.record(tick as i32, &Traced { thread: 0, script, within, index, parameters: &[], arguments: &[Cell(0)] });
+                let call = *ring.since(0).0.last().unwrap();
+                Named { call, builtin: name(builtin), script: name(s), within: w.map(str::to_owned), arguments: vec![arg.to_owned()] }
+            })
+            .collect();
+        let all = CallQuery::parse(&json!({})).unwrap();
+        assert_eq!((all.since, all.limit), (0, CALLS_DEFAULT));
+        let v = calls(named.clone(), 3, &all);
+        assert_eq!(v["next"], 3);
+        assert_eq!(v["calls"][0], json!({"seq":0,"tick":0,"thread":0,"script":"mission","within":"x05_01_setup",
+                                         "builtin":"wake","index":22,"args":["x05_score_01"]}));
+        let setup = CallQuery::parse(&json!({"script":"X05_01_SETUP"})).unwrap();
+        assert_eq!(calls(named.clone(), 3, &setup)["calls"].as_array().unwrap().len(), 1, "the static script a call is in");
+        let sounds = CallQuery::parse(&json!({"builtin":"sound_impulse_start","limit":1})).unwrap();
+        let v = calls(named, 3, &sounds);
+        assert_eq!(v["calls"].as_array().unwrap().len(), 1);
+        assert_eq!(v["calls"][0]["script"], "x05_score_01", "the newest of those that match");
+        assert!(CallQuery::parse(&json!({"limit":0})).is_err());
+        assert!(CallQuery::parse(&json!({"since":-1})).is_err());
+        assert!(CallQuery::parse(&json!({"script":3})).is_err());
     }
 
     #[test]

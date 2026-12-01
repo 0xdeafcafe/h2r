@@ -653,6 +653,46 @@ or commit message that says "wait" passes.
 The coordinator builds, boots and runs the full tests over the merged
 branches.
 
+## CI
+
+kache is the local wrapper only; CI never needs it. The Linux workflow
+(`.github/workflows/linux.yml`) and the Live deploy's build jobs
+(`.github/workflows/live-deploy.yml`: `linux-h2` and the three `web`
+jobs) put sccache in front of rustc as a measured trial:
+
+- `mozilla-actions/sccache-action` installs sccache at a pinned release,
+  and the job sets `RUSTC_WRAPPER=sccache`, `SCCACHE_GHA_ENABLED=true`
+  (the store is the Actions cache) and `CARGO_INCREMENTAL=0`, which
+  sccache needs.
+- sccache keys each rustc call by its inputs, so the workspace's own
+  crates come from the cache when they have not changed. Swatinem's
+  rust-cache does not keep those, which is why the release build of the
+  Linux h2 (`deploy/host/build.sh --h2`) and the wasm builds
+  (`bun run wasm`, `scripts/game-web.sh`, `scripts/studio-web.sh`) built
+  the whole workspace on every deploy.
+- sccache wraps rustc only. The C compilers (`zig cc` under
+  cargo-zigbuild, clang for zstd-sys on wasm32, Emscripten) run uncached.
+  Crates that rustc links (binaries, cdylibs, proc-macros) are not
+  cacheable and always build.
+- rust-cache stays for the registry and git checkouts, with
+  `cache-targets: false`, so the two don't both fill the 10 GB Actions
+  cache.
+- Each of those jobs ends with `sccache --show-stats` (`if: always()`),
+  which prints the hits, misses and non-cacheable calls.
+- deploy.sh's Worker build sets `RUSTC_WRAPPER=''` itself
+  (`crates/live/live-worker/deploy.sh`), and the other workflows set
+  `RUSTC_WRAPPER: ""`; both build uncached.
+
+The Linux job builds the desktop `h2` once, in its check step (`cargo
+build -p cli --bin h2` after `cargo check --workspace --tests`), and its
+last step starts that binary (`target/debug/h2 settings list`). No earlier
+step leaves those units behind: `cargo check` writes metadata only, and
+the test steps build their crates as test harnesses or with other
+features. sccache is what keeps the build short.
+
+To end the trial in a workflow, drop the sccache step, set
+`RUSTC_WRAPPER: ""` and remove `cache-targets: false`.
+
 ## Measurement plan
 
 Run on a quiet machine, in one checkout moved between the two commits

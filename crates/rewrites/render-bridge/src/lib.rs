@@ -84,6 +84,7 @@ pub mod native_transparents;
 pub mod native_water;
 #[cfg(feature = "native-render")]
 pub mod water_end;
+pub mod water_stats;
 #[cfg(feature = "native-render")]
 pub mod native_world;
 #[cfg(feature = "native-render")]

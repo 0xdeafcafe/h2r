@@ -138,6 +138,7 @@ survives, each birth is evaluated at its own age).
 | Spawn | From the callback |
 |---|---|
 | `position` | its `position` argument; no velocity |
+| `axis` | its `axis` argument (the particle's `+0x28`), for orientations 1 and 2 |
 | `age`, `lifetime` | inputs 1 and 0 as the callback caches them; lifetime is age over life (life 0: unbounded), so life matches to float rounding |
 | `random` | inputs 2, 3, 14, 15 |
 | `words`, `tint` | the particle's `+0x14`; its `+0x3c` with red moved to the low byte |
@@ -150,11 +151,12 @@ tables; then `particle_mirror::owned` for the `Key`'s tint and size. It is
 built once a map per (definition, bitmap), refusals too (`Definitions`,
 `mirror_host.rs`).
 
-A walk the mirror's check refuses (`orientation`: `0x0023ea80`'s class,
-definition `+4`, not 0; `tint_scale`: flag `0x180` with `BYTE * TINT` not
+A walk the mirror's check refuses (`orientation_<class>`: `0x0023ea80`'s class,
+definition `+4`, past 2; `tint_scale`: flag `0x180` with `BYTE * TINT` not
 1/255), or whose system does not build (`tag_unread`, `bitmap_unread`,
 `bitmap_sequences`, `bitmap_sprites`, or the `particle_definition::Refused`
-name), panics by that name.
+name), is a gap logged once by that name and the `prt3`'s path, and draws
+no particles ([native-particles.md](../rewrites/native-render/objects/native-particles.md#walking-a-systems-particles)).
 
 Tests: `mirror_host.rs`
 (`a_system_is_built_once_a_map_by_tag_and_its_refusal_is_kept`,

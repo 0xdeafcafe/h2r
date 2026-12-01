@@ -18,7 +18,7 @@ use tags::effects::particle::{PROPERTY_COUNT, Particle};
 use tags::effects::Property as TagProperty;
 
 use crate::particle_system::{
-    CURVE, ColourProperty, Definition, GRADIENT, Input, NO_INPUT, Property, Sprite, modifier, pack,
+    CURVE, ColourProperty, Definition, GRADIENT, Input, Look, NO_INPUT, Property, Sprite, modifier, pack,
 };
 
 /// The guest's input indices (`0x00248df0`) the GPU has, and the lane each
@@ -245,6 +245,9 @@ pub fn definition(tag: &Particle, sheet: Option<&Sheet>, image: &Image<'_>) -> R
         size: b.scalar(Slot::Size, p(Slot::Size))?,
         frame,
         colour: b.colour(p(Slot::Colour))?,
+        // The class (`+4`, u16); the template's constants are the host's
+        // to set (`Look::edge_fade`, `Look::tint_mix`).
+        look: Look { orientation: u32::from(tag.unknown_04 as u16), ..Look::default() },
     })
 }
 
@@ -481,6 +484,15 @@ mod tests {
         assert_eq!((a.input, a.range), (Input::Random3 as u32, Input::Zero as u32));
         assert_eq!(a.curve_lo, a.curve_hi);
         assert_eq!(a.map, 0, "a raw-output function keeps its value");
+    }
+
+    #[test]
+    fn the_orientation_is_the_tags_class_and_the_templates_constants_are_left_unset() {
+        let mut t = tag();
+        // `+4` u16 the class, `+6` zero on every tag.
+        t.unknown_04 = 2;
+        let look = definition(&t, None, &image()).unwrap().look;
+        assert_eq!(look, Look { orientation: 2, ..Look::default() });
     }
 
     #[test]

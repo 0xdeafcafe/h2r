@@ -53,7 +53,8 @@ pub fn batches(m: &dyn GuestMemory, draw: u32, emitted: &[Emitted]) -> Result<Ve
     for e in emitted {
         let key = Key { definition, bitmap, tint: e.tint, size: e.size };
         let inputs = e.inputs.map(f32::from_bits);
-        let spawn = nm::spawn(&inputs, e.position.map(f32::from_bits), e.words, e.packed, e.particle);
+        let (position, axis) = (e.position.map(f32::from_bits), e.axis.map(f32::from_bits));
+        let spawn = nm::spawn(&inputs, position, axis, e.words, e.packed, e.particle);
         match out.last_mut() {
             Some(b) if b.key == key => b.spawns.push(spawn),
             _ => out.push(Batch { key, spawns: vec![spawn] }),
@@ -86,7 +87,7 @@ mod tests {
         Emitted {
             particle,
             position: [1.0f32, 2.0, 3.0].map(f32::to_bits),
-            axis: [0; 3],
+            axis: [0.0f32, 1.0, 0.0].map(f32::to_bits),
             size: size.to_bits(),
             tint: [1.0f32; 4].map(f32::to_bits),
             inputs,
@@ -106,13 +107,14 @@ mod tests {
         let s = &b[0].spawns[0];
         assert_eq!((s.position, s.age, s.lifetime), ([1.0, 2.0, 3.0], 1.0, 2.0));
         assert_eq!((s.words, s.tint), (0x0001_0000, 0xff), "red to the low byte");
+        assert_eq!(s.axis, [0.0, 1.0, 0.0], "the callback's axis");
     }
 
     #[test]
     fn the_mirrors_refusal_stands_and_no_particle_reads_nothing() {
         let mut m = world();
-        m.set_u16(DEF + 4, 2).unwrap();
-        assert_eq!(batches(&m, DRAW, &[emitted(0x100, 1.0)]), Err("orientation"));
+        m.set_u16(DEF + 4, 3).unwrap();
+        assert_eq!(batches(&m, DRAW, &[emitted(0x100, 1.0)]), Err("orientation_3"));
         assert_eq!(batches(&m, 0x0100_0000, &[]), Ok(Vec::new()));
         assert_eq!(batches(&m, 0x0100_0000, &[emitted(0x100, 1.0)]), Err("fault"));
     }
