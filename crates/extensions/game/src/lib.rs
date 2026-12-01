@@ -122,6 +122,7 @@ pub mod h1_variants;
 pub mod h1_ai_control;
 pub mod h1_command_atoms;
 pub mod health;
+pub mod head_eyes;
 pub mod head_look_glue;
 pub mod head_pose_server;
 pub mod host_audit;

@@ -74,7 +74,10 @@ impl Feature for HeadLookGlue {
                 render_bridge::scene_step::set_head_look(published());
                 // The live offset for the present-rate refresh
                 // (`native_render::head_seal`): the freshest pose the
-                // presents turn toward, until the next view seals with it.
+                // presents turn toward, until the next view seals with
+                // it. The renderer's crate comes with `gpu`; without it
+                // there is no present to refresh.
+                #[cfg(feature = "gpu")]
                 native_render::head_seal::set_live(
                     input::head_look::current().map(|o| (o.player, o.yaw, o.pitch)),
                 );

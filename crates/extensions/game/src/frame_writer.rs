@@ -4,11 +4,15 @@
 //!
 //! At each sealed frame ([`crate::render_glue`]'s seal observer, present
 //! `n`), [`readback`] asks `agent::render::CAPTURE` whether present `n`
-//! is a capture's frame and whether `H2_BOOT_GFX` keeps it. Either way the
-//! frame carries a [`native_render::Readback`]: the frame owner reads the
-//! presenter's target back after presenting it, and the PNG is written on
-//! the render thread. With nothing asked it is one relaxed load and no
-//! readback.
+//! is a capture's frame and whether `H2_BOOT_GFX` keeps it, and whether
+//! the eye stream has a client
+//! ([`crate::head_eyes::wants`], docs/extensions/game/vr-head-look.md,
+//! "The eye stream"). Any of the three, the frame carries a
+//! [`native_render::Readback`]: the frame owner reads the presenter's
+//! target back after presenting it, and on the render thread the one
+//! answer fans out to the PNG, the capture and
+//! [`crate::head_eyes::frame`]. With nothing asked it is one relaxed
+//! load and no readback.
 
 use std::path::PathBuf;
 use std::sync::OnceLock;
@@ -88,9 +92,10 @@ pub fn install_shots(shots: Shots) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The readback present `n`'s sealed frame carries, if anything wants it.
+/// The readback present `n`'s sealed frame carries, if anything wants
+/// it: a capture, `H2_BOOT_GFX`, or an eye stream client.
 pub fn readback(n: u64) -> Option<native_render::Readback> {
-    readback_for(&agent::render::CAPTURE, SHOTS.get(), n)
+    readback_for(&agent::render::CAPTURE, SHOTS.get(), crate::head_eyes::wants(), n)
 }
 
 /// Present `n` begins: a capture still waiting on present `n - 1`, which
@@ -109,16 +114,24 @@ fn present_for(capture: &FrameCapture, n: u64) {
 fn readback_for(
     capture: &'static FrameCapture,
     shots: Option<&Shots>,
+    eyes: bool,
     n: u64,
 ) -> Option<native_render::Readback> {
     capture.sealed_present(n);
     let write = capture.wanted(n);
     let shot = shots.and_then(|s| s.due(n));
-    if write.is_none() && shot.is_none() {
+    if write.is_none() && shot.is_none() && !eyes {
         return None;
     }
     ATTACHED.store(n, Ordering::Relaxed);
     Some(native_render::Readback::new(move |result| {
+        // The eye stream takes the frame before the PNG: its encoder
+        // re-gates on the live client count
+        // ([`crate::head_eyes::frame`]), so a client that left while
+        // the frame was read costs nothing.
+        if eyes {
+            crate::head_eyes::frame(&result);
+        }
         let png = result.and_then(|((w, h), rgba)| {
             let mut png = Vec::new();
             crate::render_glue::encode_png(&mut png, &rgba, w, h)
@@ -172,13 +185,14 @@ mod tests {
         let seq = CAPTURE.arm(&FrameCaptureParams::default(), &dir).unwrap();
 
         // Nothing is wanted before the tick's present: no readback.
-        assert!(readback_for(&CAPTURE, None, 6).is_none());
+        assert!(readback_for(&CAPTURE, None, false, 6).is_none());
         CAPTURE.present(6);
         CAPTURE.tick_ended(6);
         CAPTURE.present(7);
         assert!(CAPTURE.finish(seq).is_none(), "waits for the frame owner");
 
-        let readback = readback_for(&CAPTURE, None, 7).expect("present 7 is the capture's frame");
+        let readback =
+            readback_for(&CAPTURE, None, false, 7).expect("present 7 is the capture's frame");
         readback.answer(Ok(((2, 2), PIXELS.to_vec())));
         let reply = CAPTURE.finish(seq).expect("answered").expect("a frame");
         let path = PathBuf::from(&reply.path);
@@ -204,7 +218,7 @@ mod tests {
         CAPTURE.present(20); // Empty swap, no sealed frame.
         CAPTURE.present(21);
         assert!(CAPTURE.wanted(20).is_none());
-        let readback = readback_for(&CAPTURE, None, 21).expect("the sealed loading frame");
+        let readback = readback_for(&CAPTURE, None, false, 21).expect("the sealed loading frame");
         readback.answer(Ok(((2, 2), PIXELS.to_vec())));
         let reply = CAPTURE.finish(seq).unwrap().unwrap();
         assert_eq!((reply.tick, reply.present), (0, 21));
@@ -223,7 +237,7 @@ mod tests {
         let seq = CAPTURE.arm(&FrameCaptureParams::default(), &dir).unwrap();
         CAPTURE.tick_ended(2);
         CAPTURE.present(3);
-        drop(readback_for(&CAPTURE, None, 3).unwrap());
+        drop(readback_for(&CAPTURE, None, false, 3).unwrap());
         let e = CAPTURE.finish(seq).unwrap().unwrap_err();
         assert!(e.message.contains("replaced"), "{}", e.message);
 
@@ -246,5 +260,24 @@ mod tests {
         assert_eq!(shots.due(8), None);
         assert_eq!(shots.due(20), Some(PathBuf::from("/x/frame-00020.png")));
         assert_eq!(Shots::new(PathBuf::from("/x"), None).due(1), None);
+    }
+
+    #[test]
+    fn an_eye_stream_client_reads_the_frame_even_when_nothing_else_wants_it() {
+        static PROBE: FrameProbe = FrameProbe::new();
+        static HOSTED: Hosted = Hosted::new();
+        static CAPTURE: FrameCapture = FrameCapture::new(&PROBE, &HOSTED);
+        CAPTURE.set_writer();
+        CAPTURE.tick_ended(1);
+        CAPTURE.present(2);
+        // No capture armed, no `H2_BOOT_GFX`: without the eyes tap,
+        // nothing wants the frame.
+        assert!(readback_for(&CAPTURE, None, false, 2).is_none());
+        // An eye stream client (`eyes`, as `head_eyes::wants()` passes
+        // it) reads the same sealed frame. The answer reaches
+        // `head_eyes::frame`, which gates on the real client count and
+        // stops here: no encode, nothing to clean up.
+        let readback = readback_for(&CAPTURE, None, true, 2).expect("the eyes tap wants the frame");
+        readback.answer(Ok(((2, 2), PIXELS.to_vec())));
     }
 }

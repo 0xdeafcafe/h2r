@@ -13,6 +13,10 @@
 //! sessions start); a WLAN route needs the page over HTTPS, which this
 //! server is not.
 //!
+//! `GET /eyes` is the eye stream: the presented frame as Annex-B H.264
+//! ([`crate::head_eyes`], docs/extensions/game/vr-head-look.md, "The
+//! eye stream"), one long-lived chunked response per connection.
+//!
 //! One accept thread and one reader thread per connection, plain std
 //! threads as the agent server takes (`crates/extensions/agent/src/server.rs`);
 //! a reader applies a pose straight to the accumulator's atomics, no game
@@ -23,11 +27,24 @@
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::thread;
+use std::time::Duration;
 
 use serde::Deserialize;
 
 /// The page at `GET /`, served verbatim.
 const PAGE: &str = include_str!("head_pose_page.html");
+
+/// The `/eyes` response head: H.264, chunked, never cached, the
+/// connection closed at the end.
+const EYES_HEAD: &str = "HTTP/1.1 200 OK\r\n\
+                         content-type: video/h264\r\n\
+                         transfer-encoding: chunked\r\n\
+                         cache-control: no-store\r\n\
+                         connection: close\r\n\r\n";
+
+/// How long `/eyes` waits on the ring before handing back an empty
+/// read: a quiet stream holds the connection open, it does not spin.
+const EYES_WAIT: Duration = Duration::from_secs(5);
 
 /// What one pose POST asks for.
 #[derive(Debug, Default, Deserialize, PartialEq)]
@@ -117,13 +134,21 @@ fn read_request(reader: &mut BufReader<TcpStream>) -> Option<Request> {
     Some(Request { method, path, body })
 }
 
-/// Serves one connection: the page, and the pose POSTs, until it closes.
+/// Serves one connection: the page, the pose POSTs, and `/eyes`'s
+/// stream, until it closes.
 fn serve(mut stream: TcpStream) {
     let Ok(clone) = stream.try_clone() else {
         return;
     };
     let mut reader = BufReader::new(clone);
     while let Some(request) = read_request(&mut reader) {
+        // The eye stream holds the connection for as long as the
+        // client stays: it answers outside the request loop, which
+        // ends with the connection (`connection: close`).
+        if request.method == "GET" && request.path == "/eyes" {
+            serve_eyes(&mut stream);
+            return;
+        }
         let answer = match (request.method.as_str(), request.path.as_str()) {
             ("GET", "/") => (
                 "HTTP/1.1 200 OK",
@@ -160,6 +185,62 @@ fn serve(mut stream: TcpStream) {
             return;
         }
     }
+}
+
+/// Serves one `/eyes` connection: the encoded stream, one chunk per
+/// ring entry ([`chunk`]), until the client goes away (a write error)
+/// or the encoder has failed. On a build with no encoder the answer is
+/// 501 and the connection closes.
+fn serve_eyes(stream: &mut TcpStream) {
+    if !crate::head_eyes::available() {
+        let body =
+            b"this build has no eye encoder; the stream is macOS VideoToolbox only";
+        let head = format!(
+            "HTTP/1.1 501 Not Implemented\r\ncontent-type: text/plain\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+            body.len()
+        );
+        _ = stream.write_all(head.as_bytes());
+        _ = stream.write_all(body);
+        return;
+    }
+    crate::head_eyes::attach();
+    let mut live = stream
+        .write_all(EYES_HEAD.as_bytes())
+        .and_then(|()| stream.flush())
+        .is_ok();
+    while live {
+        for entry in crate::head_eyes::drain(EYES_WAIT) {
+            live = stream
+                .write_all(&chunk(&entry.bytes))
+                .and_then(|()| stream.flush())
+                .is_ok();
+            if !live {
+                break;
+            }
+        }
+        // The encoder gave up: end the stream rather than leave the
+        // page waiting on a tail that never comes.
+        live = live && crate::head_eyes::available();
+    }
+    let _ = stream.write_all(chunk_end());
+    let _ = stream.flush();
+    crate::head_eyes::detach();
+}
+
+/// One RFC 2616 chunk: the payload framed as
+/// `<hex length>\r\n<payload>\r\n`, ready to write. `pub(crate)` for
+/// `head_eyes`'s framing test.
+pub(crate) fn chunk(bytes: &[u8]) -> Vec<u8> {
+    let mut framed = Vec::with_capacity(bytes.len() + 18);
+    framed.extend_from_slice(format!("{:x}\r\n", bytes.len()).as_bytes());
+    framed.extend_from_slice(bytes);
+    framed.extend_from_slice(b"\r\n");
+    framed
+}
+
+/// The zero chunk that ends a chunked stream.
+pub(crate) fn chunk_end() -> &'static [u8] {
+    b"0\r\n\r\n"
 }
 
 /// Starts the pose server on `127.0.0.1:port` if `H2_HEAD_POSE` names a

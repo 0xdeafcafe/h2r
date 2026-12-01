@@ -165,12 +165,42 @@ the overlay drawn once would span both halves, cut in two per eye (the
 HUD is not drawn in stereo). The first game view is the one that draws
 twice; a split-screen game with stereo is not built.
 
+## The eye stream
+
+The pose server serves the presented frame as one Annex-B H.264 stream:
+`GET /eyes` on `H2_HEAD_POSE`
+(`crates/extensions/game/src/head_pose_server.rs`), the encoder and
+ring in `crates/extensions/game/src/head_eyes.rs`. The stream is the
+stereo pair as the window composes it, whether or not `H2_HEAD_STEREO`
+is on.
+
+The frame writer's readback is the tap
+(`crates/extensions/game/src/frame_writer.rs`): when a client is on
+the stream, the readback that serves a capture and `H2_BOOT_GFX` hands
+the same presented frame to `head_eyes::frame` too, on the render
+thread, in the one answer; with no client the tap is one relaxed load
+per sealed frame, and the stream starts when the client connects.
+
+VideoToolbox encodes on macOS (real-time, high profile, 20 Mbps
+average, a key frame every 90, no frame reordering), the RGBA rows
+recoloured BGRA in the copy, behind the `head-eyes` feature (on with
+`gpu`); a build without it, or one whose encoder failed to start,
+answers 501. Encoded frames collect in a ring capped at 8 MiB that
+drops its oldest entries first, so a slow client reads the live edge
+instead of a growing backlog, and each entry keeps its sequence number
+for a client to note gaps by. `GET /eyes` writes the ring as HTTP
+chunks, one chunk per entry, and closes the connection when the client
+goes away or the encoder has failed. The stream carries the parameter
+sets with every key frame and at every parameter-set change, so a
+client joining mid-stream decodes at the next one.
+
 ## Interfaces
 
 | Side | Who | What |
 |---|---|---|
 | producer | `render.head`, `render.head.current` ([agent-api-render-checks.md](../agent/agent-api-render-checks.md#framescene-checks-compare-capture-scene-parity-hashes)) | set, recenter, read |
 | producer | the pose server's page, `POST /pose` (`H2_HEAD_POSE`) | set, recenter, clear |
+| producer | `GET /eyes` on the pose server (`H2_HEAD_POSE`) | the presented frame as Annex-B H.264 |
 | consumer | the `head-look` render row | publishes to `scene_step::set_head_look` |
 | consumer | `scene_step::game_record` | turns the view, records `head_applied` |
 | consumer | `Renderer::draw` (`head_present`) | turns by the motion since the seal |

@@ -133,6 +133,7 @@ pub fn map_point(fit: Fit, p: [f32; 2]) -> [f32; 2] {
 /// places it lands on the view differ by the head's turn. The point
 /// itself comes back unchanged when the cameras agree or the turn cannot
 /// be drawn (an unreadable camera, a point outside the view).
+#[cfg(feature = "native-render")]
 pub fn turned_point(
     from: &frame_scene::Camera,
     to: &frame_scene::Camera,
@@ -570,6 +571,7 @@ mod tests {
     /// A tracked point the game projected through its own camera moves to
     /// the place the turned camera draws it at: the reticle keeps
     /// marking the aim while the view turns (`turned_point`).
+    #[cfg(feature = "native-render")]
     #[test]
     fn a_turned_camera_moves_a_projected_point_with_the_world() {
         let camera = frame_scene::Camera {
