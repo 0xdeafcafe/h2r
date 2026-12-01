@@ -345,12 +345,14 @@ Moved to [Halo 1 campaign: the ten levels](campaign-levels.md#9-the-ten-levels-o
    Game, Xbox Live), named as in Halo 1 (docs/tools/h1/multiplayer/multiplayer.md
    "Importing"). `--level a30` starts a converted level directly.
 
-The start runs the `halo1` package's `convert` item
+`h2 package prepare` runs the `halo1` package's `convert` item
 (`content/halo1/convert/halo1.convert.toml`, whose settings pick the
 campaign, the Halo 2-assets variants, the multiplayer maps and the
-sandboxes) through `h1_import::package::Halo1`; `h2 package prepare`
-runs it alone ([studio-redesign.md](../../../apps/studio/studio-redesign.md),
-"Conversions"). The package's stamp,
+sandboxes) through `h1_import::package::Halo1`
+([studio-redesign.md](../../../apps/studio/studio-redesign.md),
+"Conversions"). `h2 play`, `h2 run` and `h2 serve` convert nothing: they
+say how many maps are not converted, and a map that failed for this
+converter version stays failed (`--force` tries again). The package's stamp,
 `<data>/packages/stamps/halo1.toml`, sits beside the import stamp below,
 and both are written after every map. `--no-halo1` or `H2_HALO1=0` (also
 `false`, `no`, `off`) skips it. A failure never stops the game: a map

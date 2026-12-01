@@ -107,7 +107,9 @@ fn plan_line(plan: &Plan, input: Input) -> String {
             Some(_) => groups += 1,
         }
     }
-    let why = if plan.reset {
+    let why = if plan.reset && plan.maps.iter().all(|w| w.why == Why::New) {
+        "no store yet"
+    } else if plan.reset {
         "the extractor or tag format changed"
     } else if plan.maps.iter().any(|w| w.why == Why::New) {
         "new maps"
@@ -221,17 +223,50 @@ pub fn on_build(disc: &Path, data: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Before the game boots. Never fails: a problem is a line, and the game
-/// starts with what is there.
+/// Before the game boots: look, never extract. A store with something
+/// stale is a line naming `h2 package prepare` (which extracts, and so
+/// does `h2 build`), and the game starts with what is there; extraction
+/// runs in its own step, not in a game that is about to draw. Never fails.
 pub fn before_boot(disc: &Path, data: &Path) {
-    let r = catch_unwind(AssertUnwindSafe(|| {
-        prepare(disc, data, false, &mut |s| eprintln!("{s}"))
-    }));
+    let r = catch_unwind(AssertUnwindSafe(|| plan_only(disc, data)));
     match r {
-        Ok(Ok(_)) => {}
+        Ok(Ok(Some(line))) => eprintln!(
+            "store: {line}; not extracted at launch, run `h2 package prepare` (or `h2 build`); the game starts with what is there"
+        ),
+        Ok(Ok(None)) => {}
         Ok(Err(e)) => eprintln!("store: {e:#}; the game starts with what is there"),
         Err(_) => eprintln!("store: extraction stopped; the game starts with what is there"),
     }
+}
+
+/// What would be extracted, in a line (`None`: the store is current). No
+/// tag is written; a map file whose stamp does not match is hashed.
+pub fn plan_only(disc: &Path, data: &Path) -> Result<Option<String>> {
+    let maps = if disc.is_file() {
+        Some(disc_maps(disc)?)
+    } else {
+        None
+    };
+    let root = store_root(data);
+    let line = std::cell::RefCell::new(None);
+    compile::prepare(
+        &root,
+        Schema::builtin(),
+        maps.as_deref(),
+        &Options {
+            plan_only: true,
+            ..Options::default()
+        },
+        &mut |_| {},
+        &mut |plan: &Plan, input| {
+            if !plan.is_empty() {
+                *line.borrow_mut() = Some(plan_line(plan, input));
+            }
+        },
+        &mut |_, _| {},
+    )
+    .with_context(|| format!("planning {}", root.display()))?;
+    Ok(line.into_inner())
 }
 
 /// The path under `<data>/disc/` of a disc entry, or `None` for one that

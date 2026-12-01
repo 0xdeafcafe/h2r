@@ -178,10 +178,12 @@ cargo run --release -p cli --features perf -- profile hot-loop/memory --seconds 
 `h2 build` extracts the disc into the asset store after it has built the
 image: `tags::repo::compile::prepare` on `<data>/tags`, with progress on
 stderr, then the disc's files that are not maps copied to `<data>/disc/`
-once per image (`crates/apps/cli/src/store_prepare.rs`). `h2 play`, `h2 run`
-and `h2 serve` run the same step before they boot, beside the packages'
-convert items, and never fail the boot: a problem is a line on stderr. With
-nothing stale the step costs a stat of each map file. The same step keeps
+once per image (`crates/apps/cli/src/store_prepare.rs`). `h2 package prepare` runs it too, before the packages' convert items.
+`h2 play`, `h2 run` and `h2 serve` only look before they boot
+(`store_prepare::plan_only`, `compile::Options::plan_only`): a stale store
+or a map not converted is one line naming `h2 package prepare`, nothing is
+extracted or converted in a game about to draw, and the boot never fails.
+With nothing stale the look costs a stat of each map file. The same step keeps
 the store's asset catalogue (`<data>/tags/assets.idx`) current: rebuilt
 after every extraction, written when missing or stale, with a line for
 what it wrote; `h2 tags catalogue` rebuilds it by hand and prints the

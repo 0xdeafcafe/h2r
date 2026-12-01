@@ -149,9 +149,11 @@ uses when a reference is pointed at it.
 `tags::repo::compile::prepare` on the disc it was given, into the store
 at `<data>/tags`, with progress on stderr (`cli::store_prepare::on_build`;
 a failure fails the build; the slim host build does not extract).
-`h2 play`, `h2 run` and `h2 serve` call it before boot, beside
-`package_prepare::before_boot` (`store_prepare::before_boot`), and never
-fail the boot: a problem is a line on stderr. Studio's extraction thread
+`h2 package prepare` calls it too. `h2 play`, `h2 run` and `h2 serve`
+only look before boot, beside `package_prepare::before_boot`
+(`store_prepare::before_boot` plans with `Options::plan_only` and writes
+nothing): a stale store is a line naming `h2 package prepare`, and the boot
+never fails. Studio's extraction thread
 (`workspace.extract` and the later start's background plan) is the same
 call. `prepare` takes the store's lock (`extract.lock`; a second caller
 waits, then finds nothing stale), hashes each map file through
@@ -162,8 +164,11 @@ With nothing stale the plan opens no map and costs a stat of each map
 file: a map file's recorded hash is trusted while the size and
 modification time of the file it is read from (the image, for an entry),
 and the entry's offset and length, match their stamp (the stamp rule of
-`workspace::unit_key`). A stale store extracts before the boot, with a
-progress line per map.
+`workspace::unit_key`). A stale store extracts in `h2 build` and `h2 package prepare`, with a
+progress line per map. With no record at all the line says "no store yet";
+only a changed `EXTRACT_VERSION` or format version says "the extractor or
+tag format changed", and a reset removes the old tree before the new one is
+written.
 
 - **Incremental.** The plan's cases are the built ones: a new or changed
   map file is taken whole (and hashed once), a group whose layout hash

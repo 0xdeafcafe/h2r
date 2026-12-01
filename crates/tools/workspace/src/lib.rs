@@ -167,7 +167,7 @@ pub use builders::{
 pub use content::package::Refusal;
 pub use convert::{
     CONVERTERS, ConvertFailed, ConvertSpec, Converted, Converter, Input, InputOff, ItemStamp, Ran,
-    STAMPS_DIR, Skipped, Stamp, Unit, UnitFailed, convert, inputs_off, stamp_path, unit_key,
+    STAMPS_DIR, Skipped, Stamp, Unit, UnitFailed, convert, inputs_off, pending, stamp_path, unit_key,
 };
 pub use delta::{image, unimage};
 pub use edit::{BlockLine, Op, SetLine, TagEdit, edits_text, parse_edits};

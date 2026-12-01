@@ -42,6 +42,10 @@ pub struct Opts {
 
 /// Run the set's `convert` items for the game disc `disc` into `data`.
 pub fn prepare(disc: &Path, data: &Path, o: Opts, say: &mut dyn FnMut(String)) -> Converted {
+    walk(disc, data, o, false, say)
+}
+
+fn walk(disc: &Path, data: &Path, o: Opts, dry: bool, say: &mut dyn FnMut(String)) -> Converted {
     let (baked, problems) = boot::packages::baked();
     for p in problems {
         say(p);
@@ -63,7 +67,11 @@ pub fn prepare(disc: &Path, data: &Path, o: Opts, say: &mut dyn FnMut(String)) -
     if o.halo1 {
         converters.push(&halo1);
     }
-    workspace::convert(data, &set.loaded(), &converters, o.force, say)
+    if dry {
+        workspace::pending(data, &set.loaded(), &converters, say)
+    } else {
+        workspace::convert(data, &set.loaded(), &converters, o.force, say)
+    }
 }
 
 /// The lines a run ends with. `offs`: name the packages left off for want
@@ -100,12 +108,12 @@ pub fn summary(out: &Converted, offs: bool) -> Vec<String> {
     lines
 }
 
-/// Before the game boots. Never fails: a problem is a line, and the game
-/// starts with what is there.
+/// Before the game boots: look, never extract or convert. A stale store
+/// or a map not converted is a line naming `h2 package prepare`, which does
+/// the work with progress; a map that failed for this converter version
+/// stays failed (`--force` tries again). The game starts with what is
+/// there, so it never draws while it extracts or converts. Never fails.
 pub fn before_boot(disc: &Path, data: &Path, no_halo1: bool, no_mappack: bool) {
-    // The store first: a stale one extracts (from the disc image, or from
-    // itself with no image), a current one costs a stat of each map file
-    // (docs/tools/workspace/asset-store.md, "Extraction on compile").
     crate::store_prepare::before_boot(disc, data);
     let o = Opts {
         force: false,
@@ -113,18 +121,24 @@ pub fn before_boot(disc: &Path, data: &Path, no_halo1: bool, no_mappack: bool) {
         map_pack: crate::mappack_cmd::auto_enabled(no_mappack),
     };
     let r = catch_unwind(AssertUnwindSafe(|| {
-        prepare(disc, data, o, &mut |s| eprintln!("packages: {s}"))
+        walk(disc, data, o, true, &mut |s| eprintln!("packages: {s}"))
     }));
     match r {
         Ok(out) => {
-            if out.ran.is_empty() && out.failed.is_empty() {
-                return;
+            if out.to_convert > 0 {
+                eprintln!(
+                    "packages: {} maps not converted yet; not converted at launch, run `h2 package prepare`; the game starts with what is there",
+                    out.to_convert
+                );
             }
-            for line in summary(&out, false) {
-                eprintln!("packages: {line}");
+            if out.not_retried > 0 {
+                eprintln!(
+                    "packages: {} maps failed before and are not tried again (`h2 package prepare --force` tries)",
+                    out.not_retried
+                );
             }
         }
-        Err(_) => eprintln!("packages: prepare stopped; the game starts with what is there"),
+        Err(_) => eprintln!("packages: look stopped; the game starts with what is there"),
     }
 }
 
@@ -176,6 +190,11 @@ pub fn run(args: Vec<String>) -> Result<()> {
         halo1: crate::h1_import::auto_enabled(a.no_halo1),
         map_pack: crate::mappack_cmd::auto_enabled(a.no_mappack),
     };
+    // The store first: the one place a stale store extracts besides
+    // `h2 build`.
+    if let Err(e) = crate::store_prepare::prepare(&disc, &data, false, &mut |s| println!("{s}")) {
+        eprintln!("store: {e:#}");
+    }
     let out = prepare(&disc, &data, o, &mut |s| println!("{s}"));
     let lines = summary(&out, true);
     if lines.is_empty() {

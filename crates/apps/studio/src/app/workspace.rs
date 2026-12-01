@@ -452,6 +452,7 @@ fn extract_thread(
                 verify,
                 force: false,
                 wanted: wanted.clone(),
+                plan_only: false,
             },
             &mut |_| {},
             &mut on_plan,

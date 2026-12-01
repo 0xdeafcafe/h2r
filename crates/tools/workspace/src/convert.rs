@@ -320,6 +320,8 @@ pub struct Converted {
     pub held: usize,
     /// Units that failed before with the same key: not tried again.
     pub not_retried: usize,
+    /// Units a dry run ([`pending`]) found to convert, and did not.
+    pub to_convert: usize,
     pub off: Vec<InputOff>,
     pub failed: Vec<ConvertFailed>,
     pub skipped: Vec<Skipped>,
@@ -333,6 +335,30 @@ pub fn convert(
     packages: &[Loaded],
     converters: &[&dyn Converter],
     force: bool,
+    say: &mut dyn FnMut(String),
+) -> Converted {
+    run(data_root, packages, converters, force, false, say)
+}
+
+/// What [`convert`] would convert, converting nothing: the same walk of
+/// the stamps, ending at each item's list of units to do
+/// ([`Converted::to_convert`]). A unit that failed before with the same
+/// key is not one of them. No stamp is written.
+pub fn pending(
+    data_root: &Path,
+    packages: &[Loaded],
+    converters: &[&dyn Converter],
+    say: &mut dyn FnMut(String),
+) -> Converted {
+    run(data_root, packages, converters, false, true, say)
+}
+
+fn run(
+    data_root: &Path,
+    packages: &[Loaded],
+    converters: &[&dyn Converter],
+    force: bool,
+    dry: bool,
     say: &mut dyn FnMut(String),
 ) -> Converted {
     let mut out = Converted::default();
@@ -355,8 +381,11 @@ pub fn convert(
         stamp.items.retain(|s| items.contains(&s.index));
         for index in items {
             convert_item(
-                p, &id, index, converters, force, &path, &mut stamp, &mut out, say,
+                p, &id, index, converters, force, dry, &path, &mut stamp, &mut out, say,
             );
+        }
+        if dry {
+            continue;
         }
         if stamp.items.is_empty() && !path.exists() {
             continue;
@@ -375,6 +404,7 @@ fn convert_item(
     index: usize,
     converters: &[&dyn Converter],
     force: bool,
+    dry: bool,
     path: &Path,
     stamp: &mut Stamp,
     out: &mut Converted,
@@ -471,6 +501,10 @@ fn convert_item(
         }
     }
     if todo.is_empty() {
+        return;
+    }
+    if dry {
+        out.to_convert += todo.len();
         return;
     }
     say(format!(

@@ -326,6 +326,42 @@ fn a_converter_left_out_of_the_run_leaves_its_stamp() {
     let _ = std::fs::remove_dir_all(&data);
 }
 
+#[test]
+fn a_look_converts_nothing_and_leaves_the_stamp_alone() {
+    let data = temp("look");
+    let p = package("converter = \"fake\"\n");
+    let mut conv = Fake::new(&data.join("out"), &ABC);
+    conv.fail = vec!["b".into()];
+    let look = |conv: &Fake| {
+        pending(
+            &data,
+            std::slice::from_ref(&p),
+            &[conv as &dyn Converter],
+            &mut |_| {},
+        )
+    };
+
+    // Nothing converted yet: all three are to do, nothing is written.
+    let out = look(&conv);
+    assert_eq!(out.to_convert, 3, "{out:?}");
+    assert!(conv.take_ran().is_empty());
+    assert!(!stamp_path(&data, "conv").exists());
+    assert!(!data.join("out").exists());
+
+    // A real run: b fails and is recorded; a look then has nothing to do
+    // and counts the failure as not tried again.
+    run(&data, &p, &conv, false);
+    conv.take_ran();
+    let before = std::fs::read(stamp_path(&data, "conv")).unwrap();
+    let out = look(&conv);
+    assert_eq!(out.to_convert, 0, "{out:?}");
+    assert_eq!(out.not_retried, 1, "{out:?}");
+    assert_eq!(out.held, 2, "{out:?}");
+    assert_eq!(std::fs::read(stamp_path(&data, "conv")).unwrap(), before);
+    assert!(conv.take_ran().is_empty());
+    let _ = std::fs::remove_dir_all(&data);
+}
+
 fn check_recipe(text: &str) -> Result<(), Failure> {
     let item = Item {
         kind: Kind::Convert,

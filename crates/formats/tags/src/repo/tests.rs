@@ -1208,6 +1208,41 @@ fn compile_resumes_an_interrupted_run() {
     );
 }
 
+/// A plan-only run reports what is stale and writes no tag and no
+/// catalogue: the pre-boot look extracts nothing.
+#[test]
+fn compile_plan_only_writes_nothing() {
+    let dir = TempDir::new("compile-plan-only");
+    let schema = Schema::parse(SCHEMA).unwrap();
+    let disc = disc_on_disk(
+        &dir.0.join("disc"),
+        &[("alpha", invented_map(1)), ("beta", invented_map(2))],
+    );
+    let root = dir.0.join("store");
+    let look = || {
+        compile::prepare(
+            &root,
+            &schema,
+            Some(&disc),
+            &Options {
+                plan_only: true,
+                ..Options::default()
+            },
+            &mut |_| {},
+            &mut |_, _| {},
+            &mut |_, _| panic!("a look extracts no map"),
+        )
+        .unwrap()
+    };
+    let p = look();
+    assert_eq!(p.plan.maps.len(), 2);
+    assert!(p.updated.is_none() && p.catalogue.is_none() && p.opened == 0);
+    assert!(!root.join("maps").join("alpha").exists());
+
+    prepare_run(&root, &schema, Some(&disc)).unwrap();
+    assert!(look().plan.is_empty());
+}
+
 /// With no disc the maps come from the store: a moved layout hash
 /// re-extracts that group from the skeleton and extents.
 #[test]

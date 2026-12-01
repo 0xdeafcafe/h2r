@@ -325,6 +325,10 @@ pub struct Options {
     pub force: bool,
     /// Only these maps (stems); `None`: all.
     pub wanted: Option<Vec<String>>,
+    /// Plan only: return once the plan is known, writing no tag and no
+    /// catalogue (`updated` and `catalogue` are `None`). A map file whose
+    /// stamp does not match is still hashed.
+    pub plan_only: bool,
 }
 
 /// What a [`prepare`] did.
@@ -435,6 +439,16 @@ pub fn prepare(
     };
     let plan = extract::plan_sets(&repo, &layouts, &ident, &sets, opts.force)?;
     on_plan(&plan, input);
+    if opts.plan_only {
+        return Ok(Prepared {
+            plan,
+            input,
+            hashed,
+            opened: 0,
+            updated: None,
+            catalogue: None,
+        });
+    }
     if plan.is_empty() {
         let catalogue = catalogue::update(root, schema, false)?;
         return Ok(Prepared {
