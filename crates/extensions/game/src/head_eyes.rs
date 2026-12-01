@@ -93,6 +93,15 @@ pub fn frame(result: &ReadbackResult) {
     encoder::encode(*size, rgba);
 }
 
+/// Ten synthetic frames at the stream's own pace and ten more
+/// back-to-back, encoded on the encoder thread, for `GET
+/// /eyes-selftest`: each run's statuses as text, saying whether the
+/// session malfunctions on the game's cadence, on any cadence, or not
+/// in this process at all.
+pub fn selftest() -> String {
+    encoder::selftest()
+}
+
 /// Pushes one entry onto the ring (the encoder's callback thread),
 /// evicting from the front while the ring is past [`CAP`]. Empty bytes
 /// are refused: an empty entry would read as the chunked stream's end.
@@ -174,8 +183,8 @@ mod encoder {
     use std::ffi::{c_char, c_void};
     use std::ptr::{null, null_mut, NonNull};
     use std::slice;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::sync::Mutex;
+    use std::sync::OnceLock;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
     use objc2_core_foundation::{CFBoolean, CFDictionary, CFNumber, CFString, CFRetained, CFType};
     use objc2_core_media::{
@@ -192,8 +201,8 @@ mod encoder {
         kVTCompressionPropertyKey_AllowFrameReordering, kVTCompressionPropertyKey_AverageBitRate,
         kVTCompressionPropertyKey_MaxKeyFrameInterval, kVTCompressionPropertyKey_ProfileLevel,
         kVTCompressionPropertyKey_RealTime, kVTEncodeFrameOptionKey_ForceKeyFrame,
-        kVTProfileLevel_H264_High_AutoLevel, VTEncodeInfoFlags, VTCompressionSession,
-        VTSessionSetProperty,
+        kVTProfileLevel_H264_High_AutoLevel, kVTVideoEncoderSpecification_EnableHardwareAcceleratedVideoEncoder,
+        VTEncodeInfoFlags, VTCompressionSession, VTSessionSetProperty,
     };
 
     use super::{annexb, parameter_sets, push};
@@ -211,35 +220,54 @@ mod encoder {
         force_key: bool,
     }
 
-    static ENCODER: Mutex<Encoder> = Mutex::new(Encoder {
-        session: None,
-        size: (0, 0),
-        frames: 0,
-        force_key: false,
-    });
+    /// The encoder thread's inbox. The encode is handed off the render
+    /// thread entirely: the first stream run encoded on the frame
+    /// owner's thread and VideoToolbox failed every frame but the
+    /// first there (kVTVideoEncoderMalfunctionErr), while the same
+    /// session in a bare process encoded frame after frame, so the
+    /// encode now runs on a plain thread the game never touches. Two
+    /// frames of room: a third frame arriving before the thread took
+    /// one is dropped, the live edge over the backlog.
+    static INBOX: OnceLock<std::sync::mpsc::SyncSender<Job>> = OnceLock::new();
+
+    /// One presented frame for the encoder thread.
+    struct Job {
+        size: (u32, u32),
+        rgba: Vec<u8>,
+    }
 
     /// The format description the last pushed frame came from, as a
     /// pointer: parameter sets ride the frames whose description
     /// differs from the last one's, and the key frames.
     static LAST_FORMAT: AtomicUsize = AtomicUsize::new(0);
 
+    /// Whether an encoded sample has come back yet: the stream's first
+    /// answer, logged once while the encoder is being brought up.
+    static FIRST_ANSWER: AtomicBool = AtomicBool::new(false);
+
     /// A VideoToolbox call's status: zero is success.
     type Status = i32;
 
-    /// The retained compression session. A `VTCompressionSession` is a
-    /// CF object, fine to carry across threads, and every Rust-side
-    /// call holds [`ENCODER`]'s mutex; the output callback reads only
-    /// this module's own statics.
+    /// The retained compression session and the one pixel buffer its
+    /// frames are copied through (made once, kept locked for the CPU
+    /// writes; VideoToolbox keeps its own reference while a frame is in
+    /// flight). A `VTCompressionSession` is a CF object, fine to carry
+    /// across threads, and every Rust-side call holds [`ENCODER`]'s
+    /// mutex; the output callback reads only this module's own
+    /// statics.
     #[derive(Clone)]
-    struct Session(CFRetained<VTCompressionSession>);
+    struct Session {
+        session: CFRetained<VTCompressionSession>,
+        buffer: CFRetained<CVPixelBuffer>,
+    }
     unsafe impl Send for Session {}
     unsafe impl Sync for Session {}
 
     impl Drop for Session {
         fn drop(&mut self) {
             // SAFETY: the create docs' teardown: invalidate, then the
-            // release the field's own drop makes.
-            unsafe { self.0.invalidate() };
+            // release the fields' own drops make.
+            unsafe { self.session.invalidate() };
         }
     }
 
@@ -248,7 +276,34 @@ mod encoder {
         /// average, a key frame every 90, no frame reordering. Any
         /// failure is the encoder gone for good ([`super::BROKEN`]).
         fn new(width: usize, height: usize) -> Result<Self, Status> {
+            Self::new_inner(width, height, true)
+        }
+
+        /// [`Self::new`] with the real-time property left off, for the
+        /// encoder's smoke test to bisect a failing property with.
+        #[cfg(test)]
+        fn new_without_realtime(width: usize, height: usize) -> Result<Self, Status> {
+            Self::new_inner(width, height, false)
+        }
+
+        fn new_inner(width: usize, height: usize, realtime: bool) -> Result<Self, Status> {
             let mut raw: *mut VTCompressionSession = null_mut();
+            // The software encoder, asked for by the specification: the
+            // hardware one malfunctions in the game's process
+            // (kVTVideoEncoderMalfunctionErr on every frame but the
+            // first, while the same session in a bare process encodes
+            // frame after frame; the game's own GPU work is the
+            // difference). The software encoder costs CPU the fast
+            // tier has, and the stream is a debug-tier concern for now.
+            // SAFETY: the keys are VideoToolbox's own globals, read for
+            // what they are.
+            let software = CFDictionary::<CFType, CFType>::from_slices(
+                &[unsafe {
+                    kVTVideoEncoderSpecification_EnableHardwareAcceleratedVideoEncoder
+                }
+                .as_ref()],
+                &[CFBoolean::new(false).as_ref()],
+            );
             // SAFETY: the out pointer is this call's own, the callback
             // a plain function, the refcon unused.
             let status = unsafe {
@@ -257,7 +312,7 @@ mod encoder {
                     width as i32,
                     height as i32,
                     kCMVideoCodecType_H264,
-                    None,
+                    Some(software.as_ref()),
                     None,
                     None,
                     Some(encoded),
@@ -286,7 +341,7 @@ mod encoder {
             let properties: [(&CFString, &CFType); 5] = [
                 (
                     unsafe { kVTCompressionPropertyKey_RealTime },
-                    CFBoolean::new(true).as_ref(),
+                    CFBoolean::new(realtime).as_ref(),
                 ),
                 (
                     unsafe { kVTCompressionPropertyKey_ProfileLevel },
@@ -309,21 +364,6 @@ mod encoder {
                     eprintln!("head eyes: the encoder refused {key}");
                 }
             }
-            Ok(Self(session))
-        }
-
-        /// Copies the RGBA rows into a BGRA pixel buffer (the colours
-        /// swapped in the same pass) and hands the buffer to the
-        /// session. A copy or encode failure drops the frame; the
-        /// stream takes the next one.
-        fn encode_frame(
-            &self,
-            width: usize,
-            height: usize,
-            rgba: &[u8],
-            frames: u64,
-            force_key: bool,
-        ) {
             let mut raw: *mut CVPixelBuffer = null_mut();
             // SAFETY: the out pointer is this call's own.
             if unsafe {
@@ -337,49 +377,69 @@ mod encoder {
                 )
             } != kCVReturnSuccess
             {
-                return;
+                return Err(0);
             }
             let Some(raw) = NonNull::new(raw) else {
-                return;
+                return Err(0);
             };
             // SAFETY: the create handed the retained buffer over; this
             // call takes that ownership.
             let buffer = unsafe { CFRetained::from_raw(raw) };
-            // SAFETY: a live pixel buffer this call locks.
+            // SAFETY: a live pixel buffer this call locks for the whole
+            // session's life; the matching unlock is the buffer's own
+            // drop (the lock flag does not pin memory).
             if unsafe { CVPixelBufferLockBaseAddress(&buffer, CVPixelBufferLockFlags::empty()) }
                 != kCVReturnSuccess
             {
-                return;
+                return Err(0);
             }
-            copy_bgra(&buffer, width, height, rgba);
-            let force = force_key.then(|| {
-                // SAFETY: the key is VideoToolbox's own global, read
-                // for what it is.
-                CFDictionary::<CFType, CFType>::from_slices(
-                    &[unsafe { kVTEncodeFrameOptionKey_ForceKeyFrame }.as_ref()],
-                    &[CFBoolean::new(true).as_ref()],
-                )
-            });
-            let properties: Option<&CFDictionary> = force.as_deref().map(AsRef::as_ref);
+            Ok(Self { session, buffer })
+        }
+
+        /// Copies the RGBA rows into the session's pixel buffer (the
+        /// colours swapped to BGRA in the same pass) and hands it to
+        /// the session, the same shape of call every frame: a frame
+        /// properties dictionary that asks for a key frame or not, not
+        /// a dictionary on the one frame and `None` on the rest (the
+        /// first stream run failed every frame but the first that way,
+        /// kVTVideoEncoderMalfunctionErr). A copy or encode failure
+        /// drops the frame; the stream takes the next one.
+        fn encode_frame(
+            &self,
+            width: usize,
+            height: usize,
+            rgba: &[u8],
+            frames: u64,
+            force_key: bool,
+        ) -> Status {
+            copy_bgra(&self.buffer, width, height, rgba);
+            // SAFETY: the key is VideoToolbox's own global, read for
+            // what it is.
+            let properties = CFDictionary::<CFType, CFType>::from_slices(
+                &[unsafe { kVTEncodeFrameOptionKey_ForceKeyFrame }.as_ref()],
+                &[CFBoolean::new(force_key).as_ref()],
+            );
             let mut info = VTEncodeInfoFlags::empty();
             let presentation = unsafe { CMTime::new(frames as i64, 60) };
-            // SAFETY: a live session and a locked pixel buffer of the
-            // session's own size; the refcon unused.
+            // SAFETY: a live session, its own pixel buffer at the
+            // session's size; the refcon unused.
             let status = unsafe {
-                self.0.encode_frame(
-                    &buffer,
+                self.session.encode_frame(
+                    &self.buffer,
                     presentation,
                     kCMTimeZero,
-                    properties,
+                    Some(properties.as_ref()),
                     null_mut(),
                     &mut info,
                 )
             };
-            // SAFETY: the matching unlock of the lock above.
-            unsafe { CVPixelBufferUnlockBaseAddress(&buffer, CVPixelBufferLockFlags::empty()) };
             if status != 0 {
-                eprintln!("head eyes: encode failed: {status}");
+                eprintln!(
+                    "head eyes: encode failed: {status} (frame {frames}, thread {:?}, {width}x{height})",
+                    std::thread::current().id()
+                );
             }
+            status
         }
     }
 
@@ -388,15 +448,39 @@ mod encoder {
         true
     }
 
-    /// Encodes one presented frame. The first frame makes the session
-    /// at that frame's size; a later frame of a different size
-    /// replaces it, its first frame forced to a key one.
+    /// Encodes one presented frame: the rows handed to the encoder
+    /// thread ([`INBOX`]), which makes the session at the first frame's
+    /// size and replaces it when a later frame's size differs, its
+    /// first frame forced to a key one.
     pub(super) fn encode(size: (u32, u32), rgba: &[u8]) {
         let (width, height) = (size.0 as usize, size.1 as usize);
         if width == 0 || height == 0 || rgba.len() < width * height * 4 {
             return;
         }
-        let mut encoder = ENCODER.lock().unwrap_or_else(|e| e.into_inner());
+        let inbox = INBOX.get_or_init(|| {
+            let (send, recv) = std::sync::mpsc::sync_channel(2);
+            let _ = std::thread::Builder::new()
+                .name("head-eyes-encode".to_owned())
+                .spawn(move || run(recv));
+            send
+        });
+        let _ = inbox.try_send(Job { size, rgba: rgba.to_vec() });
+    }
+
+    /// The encoder thread: every frame the render thread hands over,
+    /// encoded in arrival order until the process ends.
+    fn run(recv: std::sync::mpsc::Receiver<Job>) {
+        let mut encoder = Encoder { session: None, size: (0, 0), frames: 0, force_key: false };
+        for Job { size, rgba } in recv {
+            let _ = encode_one(&mut encoder, size, &rgba);
+        }
+    }
+
+    /// One frame through `encoder`: the session kept at the frame's
+    /// size, remade when it changes. The encode call's status, or the
+    /// reason no call was made.
+    fn encode_one(encoder: &mut Encoder, size: (u32, u32), rgba: &[u8]) -> Status {
+        let (width, height) = (size.0 as usize, size.1 as usize);
         if encoder.size != size {
             encoder.session = None;
             encoder.size = size;
@@ -409,17 +493,50 @@ mod encoder {
                 Err(status) => {
                     super::BROKEN.store(true, Ordering::Relaxed);
                     eprintln!("head eyes: no H.264 encoder at {width}x{height}: {status}");
-                    return;
+                    return status;
                 }
             }
         }
         let Some(session) = encoder.session.clone() else {
-            return;
+            return 0;
         };
         let frames = encoder.frames;
         encoder.frames += 1;
         let force_key = std::mem::take(&mut encoder.force_key);
-        session.encode_frame(width, height, rgba, frames, force_key);
+        session.encode_frame(width, height, rgba, frames, force_key)
+    }
+
+    /// [`super::selftest`]: grey frames of the stream's own size, at
+    /// the game's cadence (400 ms apart, about what the presents hand
+    /// over) and then back-to-back, each run's ten statuses reported.
+    /// A clean run here against a failing stream says the fault is in
+    /// the frames the game hands over, not the session or the process.
+    pub(super) fn selftest() -> String {
+        let (send, recv) = std::sync::mpsc::channel::<String>();
+        let spawned = std::thread::Builder::new()
+            .name("head-eyes-selftest".to_owned())
+            .spawn(move || {
+                let size = (2560u32, 1662u32);
+                let rgba = vec![128u8; size.0 as usize * size.1 as usize * 4];
+                let mut encoder = Encoder { session: None, size: (0, 0), frames: 0, force_key: false };
+                let mut report = String::new();
+                for (name, gap) in [("spaced", 400u64), ("back-to-back", 0u64)] {
+                    let mut statuses = Vec::new();
+                    for frame in 0..10 {
+                        if gap > 0 && frame > 0 {
+                            std::thread::sleep(std::time::Duration::from_millis(gap));
+                        }
+                        statuses.push(encode_one(&mut encoder, size, &rgba));
+                    }
+                    report.push_str(&format!("{name}: {statuses:?}"));
+                }
+                let _ = send.send(report);
+            });
+        match (spawned, recv.recv_timeout(std::time::Duration::from_secs(20))) {
+            (Ok(_), Ok(report)) => report,
+            (Err(why), _) => format!("no selftest thread: {why}"),
+            (_, Err(why)) => format!("the selftest timed out: {why}"),
+        }
     }
 
     /// Swaps the rows' R and B into a BGRA pixel buffer's (possibly
@@ -459,11 +576,15 @@ mod encoder {
         sample: *mut CMSampleBuffer,
     ) {
         if status != 0 {
+            eprintln!("head eyes: the encoder's answer failed: {status}");
             return;
         }
         let Some(sample) = (unsafe { sample.as_ref() }) else {
             return;
         };
+        if !FIRST_ANSWER.swap(true, Ordering::Relaxed) {
+            eprintln!("head eyes: the first encoded frame came back");
+        }
         // A sync sample (no `NotSync` attachment, or the attachment
         // false) is a key frame.
         let mut key = true;
@@ -551,6 +672,63 @@ mod encoder {
         }
         parameter_sets(&sps, &pps)
     }
+
+    #[cfg(test)]
+    mod smoke {
+        use super::*;
+
+        /// Encodes ten frames through a session built like the
+        /// stream's, returning each call's status.
+        fn ten(session: &Session, width: usize, height: usize) -> Vec<Status> {
+            let rgba = vec![128u8; width * height * 4];
+            (0..10)
+                .map(|frame| session.encode_frame(width, height, &rgba, frame, frame == 0))
+                .collect()
+        }
+
+        /// The session the stream builds encodes frame after frame: a
+        /// run of the stream itself failed every frame but the first
+        /// with kVTVideoEncoderMalfunctionErr, so the smoke test holds
+        /// the exact production build of the session and, when that
+        /// fails, the same session without the real-time property and a
+        /// small one, to say which leg broke.
+        #[test]
+        fn the_session_encodes_frame_after_frame() {
+            let mut report = String::new();
+            let full = Session::new(2560, 1662).map(|session| ten(&session, 2560, 1662));
+            match &full {
+                Ok(statuses) if statuses.iter().all(|&status| status == 0) => {
+                    // The samples arrive on VideoToolbox's own thread:
+                    // give them a moment, then take them out of the ring
+                    // so a later test finds it empty.
+                    std::thread::sleep(std::time::Duration::from_millis(300));
+                    let entries = super::super::drain(std::time::Duration::ZERO);
+                    assert!(entries.len() >= 10, "{} entries", entries.len());
+                    return;
+                }
+                Ok(statuses) => {
+                    report.push_str(&format!("full: {statuses:?}"));
+                }
+                Err(status) => {
+                    report.push_str(&format!("full: session refused {status}"));
+                }
+            }
+            let calm = Session::new_without_realtime(2560, 1662)
+                .map(|session| ten(&session, 2560, 1662));
+            match &calm {
+                Ok(statuses) if statuses.iter().all(|&status| status == 0) => {}
+                Ok(statuses) => report.push_str(&format!(", no-realtime: {statuses:?}")),
+                Err(status) => report.push_str(&format!(", no-realtime: session refused {status}")),
+            }
+            let small = Session::new_without_realtime(640, 480).map(|session| ten(&session, 640, 480));
+            match &small {
+                Ok(statuses) if statuses.iter().all(|&status| status == 0) => {}
+                Ok(statuses) => report.push_str(&format!(", small: {statuses:?}")),
+                Err(status) => report.push_str(&format!(", small: session refused {status}")),
+            }
+            panic!("the production session fails: {report}");
+        }
+    }
 }
 
 /// The encoder's absence: [`frame`] stops at its [`wants`] gate, and
@@ -562,6 +740,10 @@ mod encoder {
     }
 
     pub(super) fn encode(_size: (u32, u32), _rgba: &[u8]) {}
+
+    pub(super) fn selftest() -> String {
+        "no encoder in this build".to_owned()
+    }
 }
 
 #[cfg(test)]

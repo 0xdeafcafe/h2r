@@ -149,6 +149,13 @@ fn serve(mut stream: TcpStream) {
             serve_eyes(&mut stream);
             return;
         }
+        if request.method == "GET" && request.path == "/eyes-selftest" {
+            let report = crate::head_eyes::selftest();
+            let head = "HTTP/1.1 200 OK\r\ncontent-type: text/plain\r\nconnection: close\r\n\r\n";
+            let _ = stream.write_all(head.as_bytes());
+            let _ = stream.write_all(report.as_bytes());
+            return;
+        }
         let answer = match (request.method.as_str(), request.path.as_str()) {
             ("GET", "/") => (
                 "HTTP/1.1 200 OK",
