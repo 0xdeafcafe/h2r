@@ -1,8 +1,6 @@
 # VR head look
 
-Status: Built. While the offset is non-zero the HUD reticle marks the
-aim's place in the game's own view, not the turned one (Rules and
-limits).
+Status: Built.
 Code: `crates/platform/input/src/head_look.rs` (`set`, `current`), the
 glue in `crates/extensions/game/src/head_look_glue.rs` (the `head-look`
 feature and the agent methods), the application in
@@ -134,6 +132,19 @@ reader thread applies each pose straight to the atomics: the view turns
 at the next present and the tick's overtake lands as any producer's
 would.
 
+### The reticle
+
+The game projects the reticle's place through its own camera; the drawn
+view is turned, so without care the reticle would mark the aim's place
+in the game's view, not in the turned one. `render_aspect`'s Canvas
+carries the view's own camera and the turned one (from
+`scene_step::head_applied`, whose last row is the view whose HUD is
+laying out), and a tracked point's fit is shifted by
+`ui_layout::turned_point`: the point's ray out of the game's camera,
+drawn far along itself through the turned one, lands where the aim now
+sits on screen. The far-along rule is a direction, not a place: a
+target's parallax at close range is not kept.
+
 ## Interfaces
 
 | Side | Who | What |
@@ -154,10 +165,10 @@ would.
 - The clamp is the whole range: no producer turns the view past ±45°
   yaw or ±30° pitch (`input::head_look::current`), and the present-rate
   turn past the seal past ±10° (`head_present::MARGIN`).
-- Known gap: the HUD reticle keeps the canvas point the game projected
-  through the unrotated camera, so while the offset is non-zero it
-  marks the aim's place in the game's view, not in the turned one.
-  Reprojecting it through the turned camera is not built.
+- The reticle keeps marking the aim: a tracked point the game
+  projected through its own camera is reprojected through the turned
+  one (`ui_layout::turned_point`, `render_aspect`'s Canvas), within the
+  view; an aim the turn throws out of the view keeps its place.
 
 ## Evidence
 
@@ -192,10 +203,10 @@ would.
 
 ## Not verified
 
-The present-rate refresh's smoothness and the window edge's catch-up
-are built and unit-tested but have had no game run yet. Whether the
-gather margin keeps the edges of the turned view filled at the clamps
-(±45° yaw, ±30° pitch) over a long play.
+The reticle's reprojected place and the window edge's catch-up are
+built and unit-tested but have had no game run yet. Whether the gather
+margin keeps the edges of the turned view filled at the clamps (±45°
+yaw, ±30° pitch) over a long play.
 
 ## Related
 

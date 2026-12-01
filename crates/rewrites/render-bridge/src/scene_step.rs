@@ -231,6 +231,10 @@ pub struct HeadApplied {
     pub yaw: f32,
     /// The pitch the view turned by, radians.
     pub pitch: f32,
+    /// The game's own camera the view sealed with, before the turn: what
+    /// a projected point is reprojected from (`render_aspect`'s tracked
+    /// points, the reticle).
+    pub from: Camera,
 }
 
 /// Publishes the head-look offset the next views draw with
@@ -294,7 +298,7 @@ fn begin_step(step: &mut Step, m: &Ro<'_>) {
     step.shadow_open = false;
     step.menu = false;
     step.head_applied.clear();
-    native_render::head_present::seal_reset();
+    native_render::head_seal::seal_reset();
 }
 
 /// `render_views`' entry: a new scene. `present` samples the image the
@@ -387,7 +391,8 @@ pub(crate) fn game_record(mem: &dyn GuestMemory, key: ViewKey, camera: Camera,
             Some(head) if head_own(head, key) => {
                 // What the view sealed with, for the present-rate refresh's
                 // turn since the seal; the gather below widens by its margin.
-                native_render::head_present::seal(key.view, head.player, head.yaw, head.pitch);
+                native_render::head_seal::seal(key.view, head.player, head.yaw, head.pitch);
+                let from = camera;
                 let (camera, turned) = head_turned(head, key, camera);
                 if let Some(turned) = turned {
                     step.head_applied.push(HeadApplied {
@@ -395,6 +400,7 @@ pub(crate) fn game_record(mem: &dyn GuestMemory, key: ViewKey, camera: Camera,
                         player: key.player,
                         yaw: turned.yaw,
                         pitch: turned.pitch,
+                        from,
                     });
                 }
                 camera
@@ -409,7 +415,7 @@ pub(crate) fn game_record(mem: &dyn GuestMemory, key: ViewKey, camera: Camera,
         // The head's motion since the seal (`head_present`) draws within a
         // margin: the gather covers whatever turn the presents may take.
         let gather_camera = if head_view {
-            native_render::camera::margin_camera(gather_camera, native_render::head_present::MARGIN)
+            native_render::camera::margin_camera(gather_camera, native_render::camera::HEAD_MARGIN)
         } else {
             gather_camera
         };

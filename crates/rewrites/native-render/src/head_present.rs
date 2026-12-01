@@ -4,81 +4,28 @@
 //! at every present, by the head's motion since the scene was sealed.
 //!
 //! [`crate::frame_graph::Renderer::draw`] turns each game view of the
-//! head's player by `live − sealed`, clamped to [`MARGIN`], after the
+//! head's player by `live - sealed`, clamped to [`MARGIN`], after the
 //! blend built the table: the genuine frame and the made frames between
 //! ticks both draw the freshest pose, and the cameras it returns carry
 //! the turn to the marks (`display_rate::marks_present`). The gather
 //! covers it because [`crate::camera::margin_camera`] widens the sealed
-//! scene's gather lens by the same margin
-//! (`render_bridge::scene_step::game_record`), before the portal flood
-//! runs.
-//!
-//! The glue's render row publishes the live offset here
-//! ([`set_live`]); `scene_step` records what each view sealed with
-//! ([`seal`], reset each scene). All of it is inert until a producer
-//! speaks: with no live offset the turn is zero and the drawn cameras are
-//! the scene's own.
+//! scene's gather lens by the same margin, before the portal flood runs.
+//! All of it is inert until a producer speaks: with no live offset the
+//! turn is zero and the drawn cameras are the scene's own. The seals and
+//! the live offset live one module down in [`crate::head_seal`], where
+//! the frame step reaches them without the gpu.
 
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use crate::frame_graph::Cameras;
+use crate::head_seal::{self, seal, seal_reset, set_live};
 
-/// How far the drawn camera may turn from the sealed pose at a present:
-/// the gather lens is widened by the same angle, so nothing the drawn
-/// camera can show lies outside what the scene gathered.
-pub const MARGIN: f32 = 10f32.to_radians();
-
-/// One view's sealed offset: what `scene_step` turned it with, `(yaw,
-/// pitch)` and the player, `None` for a view that sealed unturned.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-struct Sealed {
-    player: u8,
-    yaw: f32,
-    pitch: f32,
-}
-
-#[derive(Default)]
-struct State {
-    /// The offset a producer holds now, with its player.
-    live: Option<(u8, f32, f32)>,
-    /// What each of the four guest views sealed with.
-    sealed: [Option<Sealed>; 4],
-}
-
-static STATE: Mutex<State> = Mutex::new(State {
-    live: None,
-    sealed: [None; 4],
-});
+/// How far the drawn camera may turn from the sealed pose at a present
+/// (`camera::HEAD_MARGIN`, widened into the gather by
+/// `camera::margin_camera`).
+pub use crate::camera::HEAD_MARGIN as MARGIN;
 
 static LAST_TURNED: AtomicU32 = AtomicU32::new(0);
-
-fn lock() -> std::sync::MutexGuard<'static, State> {
-    STATE.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-/// Publishes the live offset (the glue's render row, every view). `None`
-/// stops the present-rate turn.
-pub fn set_live(live: Option<(u8, f32, f32)>) {
-    lock().live = live;
-}
-
-/// Records what `view` of the head's player sealed with
-/// (`render_bridge::scene_step::game_record`), so the turn since the seal
-/// is known at every present until the view seals again.
-pub fn seal(view: u8, player: u8, yaw: f32, pitch: f32) {
-    if usize::from(view) < 4
-        && let Some(slot) = lock().sealed.get_mut(usize::from(view))
-    {
-        *slot = Some(Sealed { player, yaw, pitch });
-    }
-}
-
-/// Forgets every seal (the next scene's `begin`): a view that does not
-/// seal again is not turned at a present.
-pub fn seal_reset() {
-    lock().sealed = [None; 4];
-}
 
 /// The views of `cameras` the live offset's player owns, turned by the
 /// head's motion since their seal, clamped to [`MARGIN`]. The cameras the
@@ -86,7 +33,7 @@ pub fn seal_reset() {
 /// [`last_turned`] says the same of the last call.
 pub fn turned(cameras: &mut Cameras) -> u32 {
     let (live, sealed) = {
-        let state = lock();
+        let state = head_seal::lock();
         (state.live, state.sealed)
     };
     let Some((player, live_yaw, live_pitch)) = live else {

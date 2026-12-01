@@ -8,6 +8,13 @@ pub use frame_scene::camera::*;
 pub use scene_extract::layout::camera::{RENDER_CAMERA, read};
 pub use scene_extract::{GuestRead, GuestWrite};
 
+/// How far the drawn camera may turn from the sealed pose at a present:
+/// the gather lens is widened by the same angle (`margin_camera`), so
+/// nothing the drawn camera can show lies outside what the scene
+/// gathered (docs/extensions/game/vr-head-look.md, the present-rate
+/// refresh; `head_present` clamps its turn to this).
+pub const HEAD_MARGIN: f32 = 10f32.to_radians();
+
 /// The camera used for both host visibility and rasterization. A `factor`
 /// below 1 scales the complete clip-space X row, including any off-centre
 /// shift; one above 1 scales the complete Y row by its inverse

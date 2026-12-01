@@ -126,6 +126,56 @@ pub fn map_point(fit: Fit, p: [f32; 2]) -> [f32; 2] {
     canvas_fit::map_point(fit, p)
 }
 
+/// Where a tracked point the game projected through its own camera sits
+/// in the turned one, as a shift in guest window units
+/// (docs/extensions/game/vr-head-look.md, the reticle): the point's ray
+/// out of `from` is drawn far along itself through `to`, and the two
+/// places it lands on the view differ by the head's turn. The point
+/// itself comes back unchanged when the cameras agree or the turn cannot
+/// be drawn (an unreadable camera, a point outside the view).
+pub fn turned_point(
+    from: &frame_scene::Camera,
+    to: &frame_scene::Camera,
+    point: [f32; 2],
+    view: (f32, f32, f32, f32),
+) -> [f32; 2] {
+    let inside = |p: [f32; 2]| {
+        p[0] >= view.0 && p[0] <= view.0 + view.2 && p[1] >= view.1 && p[1] <= view.1 + view.3
+    };
+    if !inside(point) || view.2 <= 0.0 || view.3 <= 0.0 {
+        return [0.0, 0.0];
+    }
+    let ndc = |p: [f32; 2]| {
+        [
+            ((p[0] - view.0) / view.2) * 2.0 - 1.0,
+            ((p[1] - view.1) / view.3) * 2.0 - 1.0,
+        ]
+    };
+    let window = |n: [f32; 2]| {
+        [
+            view.0 + (n[0] + 1.0) * 0.5 * view.2,
+            view.1 + (n[1] + 1.0) * 0.5 * view.3,
+        ]
+    };
+    let (_, direction) = from.ray(ndc(point));
+    let far = [
+        from.position[0] + direction[0] * 8192.0,
+        from.position[1] + direction[1] * 8192.0,
+        from.position[2] + direction[2] * 8192.0,
+        1.0,
+    ];
+    let clip = frame_scene::camera::transform(&to.view_projection(), far);
+    if !(clip[0].is_finite() && clip[1].is_finite() && clip[3].abs() > 1e-6) {
+        return [0.0, 0.0];
+    }
+    let turned = window([clip[0] / clip[3], clip[1] / clip[3]]);
+    if !inside(turned) {
+        // The aim leaves the turned view: the art stays where it was.
+        return [0.0, 0.0];
+    }
+    [turned[0] - point[0], turned[1] - point[1]]
+}
+
 /// A guest-pixel rectangle (`x, y, width, height`) under `fit`
 /// ([`canvas_fit::map_rect`]): the clip a fitted draw keeps its scissor in
 /// (the same rule as `gfx::external::UiFit::map_rect`).
@@ -515,5 +565,38 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// A tracked point the game projected through its own camera moves to
+    /// the place the turned camera draws it at: the reticle keeps
+    /// marking the aim while the view turns (`turned_point`).
+    #[test]
+    fn a_turned_camera_moves_a_projected_point_with_the_world() {
+        let camera = frame_scene::Camera {
+            position: [1.0, 2.0, 3.0],
+            forward: [1.0, 0.0, 0.0],
+            up: [0.0, 0.0, 1.0],
+            fov: 70f32.to_radians(),
+            projection_xy: None,
+            viewport: [0, 0, 480, 640],
+            near: 0.1,
+            far: 1000.0,
+        };
+        let view = (0.0, 0.0, 640.0, 480.0);
+        // The same camera: no shift, wherever the point sits.
+        assert_eq!(super::turned_point(&camera, &camera, [320.0, 240.0], view), [0.0, 0.0]);
+        // Turned left by a third of a radian, the centre point's aim
+        // direction sits right of the turned view's centre.
+        let turned = camera.turned(0.3, 0.0);
+        let shift = super::turned_point(&camera, &turned, [320.0, 240.0], view);
+        assert!(shift[0] > 30.0, "the aim moves right of centre: {shift:?}");
+        assert!(shift[1].abs() < 1.0, "no pitch, no vertical shift: {shift:?}");
+        // The shift turns around with the turn.
+        let back = super::turned_point(&camera, &camera.turned(-0.3, 0.0), [320.0, 240.0], view);
+        assert!((back[0] + shift[0]).abs() < 1e-3, "{back:?} against {shift:?}");
+        // A point outside the view, or a turn that would throw the aim
+        // out of it, keeps the point where it was.
+        assert_eq!(super::turned_point(&camera, &turned, [700.0, 240.0], view), [0.0, 0.0]);
+        assert_eq!(super::turned_point(&camera, &camera.turned(1.4, 0.0), [320.0, 240.0], view), [0.0, 0.0]);
     }
 }

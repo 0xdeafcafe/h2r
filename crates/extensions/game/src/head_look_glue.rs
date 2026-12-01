@@ -73,10 +73,9 @@ impl Feature for HeadLookGlue {
                 #[cfg(feature = "desktop-runtime")]
                 render_bridge::scene_step::set_head_look(published());
                 // The live offset for the present-rate refresh
-                // (`native_render::head_present`): the freshest pose the
+                // (`native_render::head_seal`): the freshest pose the
                 // presents turn toward, until the next view seals with it.
-                #[cfg(feature = "desktop-runtime")]
-                native_render::head_present::set_live(
+                native_render::head_seal::set_live(
                     input::head_look::current().map(|o| (o.player, o.yaw, o.pitch)),
                 );
             },

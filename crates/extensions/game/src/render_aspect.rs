@@ -329,6 +329,12 @@ struct Canvas {
     pinned: bool,
     projection_factor: f32,
     projected_points_fitted: bool,
+    /// The view's own camera and the head-turned one, when the head-look
+    /// offset turned this view ([`ui_layout::turned_point`] moves its
+    /// tracked points, the reticle, with it); `None` on a view that drew
+    /// the game's own camera.
+    #[cfg(feature = "gpu")]
+    head: Option<(frame_scene::Camera, frame_scene::Camera)>,
 }
 
 impl Canvas {
@@ -340,7 +346,7 @@ impl Canvas {
     }
 
     fn fit(self, anchor: Option<(u32, [f32; 2])>) -> Option<UiFit> {
-        let layout = if !self.hud {
+        let mut layout = if !self.hud {
             render_bridge::ui_layout::menu_fit(self.output, self.centre())
         } else {
             render_bridge::ui_layout::hud_fit(
@@ -352,6 +358,29 @@ impl Canvas {
                 anchor,
             )
         };
+        // A tracked point the game projected through its own camera moves
+        // onto the place the turned camera draws it at, so the reticle
+        // marks where the gun points while the view is turned
+        // (ui_layout::turned_point).
+        #[cfg(feature = "gpu")]
+        if let (Some((id, point)), Some((from, to))) = (anchor, self.head)
+            && id >= CENTRE
+            && let Some(fit) = layout.as_mut()
+        {
+            let shift = render_bridge::ui_layout::turned_point(
+                &from,
+                &to,
+                point,
+                (
+                    self.rect.x as f32,
+                    self.rect.y as f32,
+                    self.rect.width as f32,
+                    self.rect.height as f32,
+                ),
+            );
+            fit[2] += shift[0];
+            fit[3] += shift[1];
+        }
         layout.map(UiFit::from_transform)
     }
 
@@ -403,6 +432,17 @@ static HUD_VIEW: Mutex<Option<Canvas>> = Mutex::new(None);
 pub fn hud_group_fit(anchor: u32, point: [f32; 2]) -> Option<Option<UiFit>> {
     let view = *HUD_VIEW.lock().unwrap_or_else(|e| e.into_inner());
     view.map(|canvas| canvas.fit(Some((anchor, point))))
+}
+
+/// The view just drawn's own camera and the head-turned one
+/// (`scene_step::head_applied`'s last row is that view's: its HUD draws
+/// before the next view gathers), for the tracked points the game
+/// projected through the first of them.
+#[cfg(feature = "gpu")]
+fn head_camera_pair() -> Option<(frame_scene::Camera, frame_scene::Camera)> {
+    let applied = render_bridge::scene_step::head_applied().last().copied()?;
+    let to = applied.from.turned(applied.yaw, applied.pitch);
+    (to != applied.from).then_some((applied.from, to))
 }
 
 /// Keeps the bottom-left fit and the centre of the view at the frame's
@@ -775,6 +815,8 @@ impl Feature for RenderAspect {
                         rect,
                         hud,
                         pinned: hud && position() == crate::setting_defs::HUD_PINNED,
+                        #[cfg(feature = "gpu")]
+                        head: head_camera_pair(),
                     });
                 }
                 if hud {
@@ -1079,6 +1121,7 @@ mod tests {
             pinned,
             projection_factor: 0.75,
             projected_points_fitted: false,
+            head: None,
         };
         // Pinned at 16:9: squeezed about the view's bottom-left corner.
         publish_hud_corner(Some(canvas(FULL, true)));
@@ -1523,6 +1566,7 @@ mod tests {
                 pinned: true,
                 projection_factor: projection_factor(&FakeGuest::new(), output),
                 projected_points_fitted: false,
+            head: None,
             }),
             ..Default::default()
         }
@@ -1544,6 +1588,7 @@ mod tests {
                 pinned: true,
                 projection_factor: projection_factor(&FakeGuest::new(), output),
                 projected_points_fitted: false,
+            head: None,
             };
             let mut l = Layout {
                 active: Some(canvas),
@@ -1743,6 +1788,7 @@ mod tests {
                 pinned: true,
                 projection_factor: projection_factor(&FakeGuest::new(), output),
                 projected_points_fitted: false,
+            head: None,
             };
             for (id, point) in [
                 (0, [605., 20.]),
@@ -1814,6 +1860,7 @@ mod tests {
                 pinned: true,
                 projection_factor: projection_factor(&guest, output),
                 projected_points_fitted: false,
+            head: None,
             };
             // An authored square is 12 × 16 guest pixels on this source.
             let p = [24., 18.];
@@ -1895,6 +1942,7 @@ mod tests {
             output: (1920, 1080),
             projection_factor: 0.75,
             projected_points_fitted: false,
+            head: None,
             rect,
             hud: true,
             pinned: false,
