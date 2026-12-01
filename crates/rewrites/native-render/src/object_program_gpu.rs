@@ -530,6 +530,11 @@ pub struct LitLayerPass {
     /// (`compile_layer_sections` with the PRT stream), which an item
     /// carrying a `frame_scene::PrtStream` draws.
     pub prt: [Option<(usize, usize)>; IMPLEMENTATIONS],
+    /// Per implementation why it did not compile (`implementations`
+    /// without a program), for the plan to name.
+    pub refused: [Option<String>; IMPLEMENTATIONS],
+    /// Per implementation why its PRT variant did not compile.
+    pub prt_refused: [Option<String>; IMPLEMENTATIONS],
 }
 
 /// A lit part's passes of one world layer other than 3
@@ -579,8 +584,16 @@ pub enum LayerPlanRefusal {
     /// program).
     PassEmpty,
     /// The pass has no native implementation for the item (with the PRT
-    /// stream, or without).
-    Implementation,
+    /// stream, or without); the string is why that implementation did not
+    /// compile (empty when nothing was recorded).
+    Implementation(String),
+    /// The implementation's vertex program reads registers the item's
+    /// streams do not supply, so the stream setup answers 0 and the draw
+    /// returns before drawing (`0x0001c8c0` returns whether every wanted
+    /// register was supplied; `0x0004d5a3`..`0x0004d5a5` jump to the
+    /// epilogue on 0). Retail draws nothing for the item: it is not a gap.
+    /// A layer-5 `prt` program over a model with no PRT block is one.
+    InputsUnsupplied(String),
     /// A PRT stream outside layer 5, or one the program does not take.
     Prt(String),
     /// The auxiliary state toggle, whose values the view does not hold.
@@ -615,7 +628,8 @@ impl LayerPlanRefusal {
             LayerPlanRefusal::Level => "object_plan_level",
             LayerPlanRefusal::Pass => "object_plan_pass",
             LayerPlanRefusal::PassEmpty => "object_plan_pass_empty",
-            LayerPlanRefusal::Implementation => "object_plan_implementation",
+            LayerPlanRefusal::Implementation(_) => "object_plan_implementation",
+            LayerPlanRefusal::InputsUnsupplied(_) => "object_plan_inputs_unsupplied",
             LayerPlanRefusal::Prt(_) => "object_plan_prt",
             LayerPlanRefusal::AuxDepth => "object_plan_aux_depth",
             LayerPlanRefusal::StructureParameters => "object_plan_structure_parameters",
@@ -666,7 +680,9 @@ impl std::fmt::Display for LayerPlanRefusal {
             LayerPlanRefusal::Level => f.write_str("its part's passes in the layer are of other levels"),
             LayerPlanRefusal::Pass => f.write_str("its pass is past the part's passes"),
             LayerPlanRefusal::PassEmpty => f.write_str("its implementation of its pass draws nothing"),
-            LayerPlanRefusal::Implementation => f.write_str("its pass has no native implementation for it"),
+            LayerPlanRefusal::Implementation(why) if why.is_empty() => f.write_str("its pass has no native implementation for it"),
+            LayerPlanRefusal::Implementation(why) => write!(f, "its pass has no native implementation for it: {why}"),
+            LayerPlanRefusal::InputsUnsupplied(why) => write!(f, "retail's stream setup supplies too few registers, so its draw returns: {why}"),
             LayerPlanRefusal::Prt(why) | LayerPlanRefusal::Ranges(why) | LayerPlanRefusal::Animation(why)
             | LayerPlanRefusal::Constants(why) | LayerPlanRefusal::State(why) => f.write_str(why),
             LayerPlanRefusal::AuxDepth => f.write_str("the auxiliary state toggle, whose values its view does not hold"),
@@ -2715,11 +2731,11 @@ fn plan_layer_part_at_entry<'a>(
             return Err(R::PassEmpty);
         }
         let slots = if item.prt.is_some() { &lp.prt } else { &lp.implementations };
-        let (program, buffer) = slots
-            .get(implementation)
-            .copied()
-            .flatten()
-            .ok_or(R::Implementation)?;
+        let (program, buffer) = slots.get(implementation).copied().flatten().ok_or_else(|| {
+            let why = if item.prt.is_some() { &lp.prt_refused } else { &lp.refused };
+            let why = why.get(implementation).cloned().flatten().unwrap_or_default();
+            if unsupplied_inputs(&why) { R::InputsUnsupplied(why) } else { R::Implementation(why) }
+        })?;
         let compiled = pass_of(program).ok_or(R::Program)?;
         let (vertex_base, pixel_base, frames) = animated_blocks(compiled, pass.inputs.time, item.lighting.as_ref()).map_err(R::Animation)?;
         let mut vertex = object_vertex_uniforms(&vertex_base, &compiled.implementation, &inputs, rows, p.decompression).map_err(R::Constants)?;
@@ -3055,6 +3071,14 @@ pub fn uniform(image: &Image) -> bool {
 /// `why` with the registers the declaration leaves out named by semantic
 /// (`object_streams::describe_unsupplied`) when it is a refused vertex
 /// input; any other refusal as it is.
+/// Whether a compile refusal is an input register no stream of the item
+/// supplies (the register list [`name_unsupplied`] names), which the
+/// retail draw skips. Not the structure-lit registers, which the record's
+/// draw adds.
+fn unsupplied_inputs(why: &str) -> bool {
+    why.contains("registers we do not supply") && !why.contains("only a structure-lit record's draw adds these")
+}
+
 fn name_unsupplied(why: String, semantics: &[u16], supplied: u16) -> String {
     if !why.contains("registers we do not supply") {
         return why;
@@ -3609,7 +3633,12 @@ pub fn lit_model(
                                 }
                                 drawn = true;
                             }
-                            Err(e) => out.layer_refused.push((m, layer, format!("{at}pass {k} implementation {n}: {e}"))),
+                            Err(e) => {
+                                for slot in per.iter_mut() {
+                                    slot[k].refused[n] = Some(e.clone());
+                                }
+                                out.layer_refused.push((m, layer, format!("{at}pass {k} implementation {n}: {e}")));
+                            }
                         }
                         // Layer 5's variant for an object whose model has a PRT
                         // block: the same pass over the section's streams and
@@ -3630,7 +3659,12 @@ pub fn lit_model(
                                     }
                                     drawn = true;
                                 }
-                                Err(e) => out.layer_refused.push((m, layer, format!("{at}pass {k} implementation {n} with the PRT stream: {e}"))),
+                                Err(e) => {
+                                    for slot in per.iter_mut() {
+                                        slot[k].prt_refused[n] = Some(e.clone());
+                                    }
+                                    out.layer_refused.push((m, layer, format!("{at}pass {k} implementation {n} with the PRT stream: {e}")));
+                                }
                             }
                         }
                     }
@@ -5351,6 +5385,7 @@ mod tests {
                 implementations: [Some((0, 0)), None, None, None, None],
                 empty: 0,
                 prt: [Some((1, 1)), None, None, None, None],
+                ..Default::default()
             }],
         }];
         let pass = LayerPass {
@@ -5802,9 +5837,12 @@ mod tests {
             listed: None,
             passes: vec![
                 // One implementation: every item draws it.
-                LitLayerPass { count: 1, implementations: [Some((0, 0)), None, None, None, None], empty: 0, prt: [None; IMPLEMENTATIONS] },
+                LitLayerPass { count: 1, implementations: [Some((0, 0)), None, None, None, None], empty: 0, prt: [None; IMPLEMENTATIONS], ..Default::default() },
                 // The item's: 0 or 1; 2 draws nothing.
-                LitLayerPass { count: 3, implementations: [Some((0, 0)), Some((1, 0)), None, None, None], empty: 0b100, prt: [None; IMPLEMENTATIONS] },
+                LitLayerPass { count: 3, implementations: [Some((0, 0)), Some((1, 0)), None, None, None], empty: 0b100, prt: [None; IMPLEMENTATIONS],
+                    refused: [None, None, None, Some("vertex program reads registers we do not supply (0x0060): v5, v6".into()), Some("stage 0 samples no bitmap".into())],
+                    ..Default::default()
+                },
             ],
         };
         let layers = [part(7), part(8)];
@@ -5862,7 +5900,16 @@ mod tests {
         assert_eq!(drawn(&plan(Some(0), 7, &seven, &at(1, 0), &e).unwrap()), [(0, 0)]);
         assert_eq!(drawn(&plan(Some(0), 7, &seven, &item(2), &e).unwrap()), [(0, 0)], "pass 0 has one implementation");
         assert_eq!(plan(Some(0), 7, &seven, &at(1, 2), &e).unwrap_err(), LayerPlanRefusal::PassEmpty, "implementation 2 of the second pass");
-        assert_eq!(plan(Some(0), 7, &seven, &at(1, 3), &e).unwrap_err(), LayerPlanRefusal::Implementation);
+        assert_eq!(
+            plan(Some(0), 7, &seven, &at(1, 3), &e).unwrap_err(),
+            LayerPlanRefusal::InputsUnsupplied("vertex program reads registers we do not supply (0x0060): v5, v6".into()),
+            "retail's stream setup supplies too few registers: its draw returns"
+        );
+        assert_eq!(
+            plan(Some(0), 7, &seven, &at(1, 4), &e).unwrap_err(),
+            LayerPlanRefusal::Implementation("stage 0 samples no bitmap".into()),
+            "any other compile refusal is named"
+        );
         assert_eq!(plan(Some(0), 7, &seven, &at(2, 0), &e).unwrap_err(), LayerPlanRefusal::Pass, "past the layer's passes");
         let far = LayerItem { level: 1, ..item(0) };
         assert_eq!(plan(Some(0), 7, &seven, &far, &e).unwrap_err(), LayerPlanRefusal::Level, "level 0's part");

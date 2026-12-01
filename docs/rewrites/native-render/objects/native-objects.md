@@ -65,7 +65,7 @@ The main view's record walk `0x00044ac0` gives each record's parts to `0x000449e
 |---|---|---|
 | 3 | slot 1, the opaque pass | a scene part, `ObjectsPass` (`plan_part_of`) |
 | 1 | slot 1, before layer 3, into the accumulation target | `native_layers_glue::push_object_layer` |
-| 5, 8, 20, 7 | slot 1, after layer 3, in that order (5 draws its non-PRT pass: the PRT stream is not gathered in one_frame, so a model whose pass needs it refuses by name in `plan_layer_item`) | `push_object_layer` |
+| 5, 8, 20, 7 | slot 1, after layer 3, in that order (5 draws the PRT variant for an item with a PRT stream and the plain one without; a plain variant whose `prt` vertex program reads the PRT registers `v5`, `v6` the item's streams lack is retail's skipped draw, below) | `push_object_layer` |
 | 2 | after the lights | `push_object_layer` (`layer_slot`) |
 | 17 | with the transparents | `push_object_layer` (`layer_slot`) |
 | 15, 18, 19, 21 | slot 9, the sorted list, one order with the structure's | `native_layers_glue::queue_transparents`, drawn by the view's layer 15 |
@@ -527,3 +527,7 @@ The walk's `other builds [0x0004de20 x15580]` are decorators (Likely): `0x0004de
 ## Related
 
 [native-renderer.md](../native-renderer.md), [native-world.md](../world/native-world.md), [objects.md](../../../formats/tags/objects.md), [lighting.md](../../../formats/tags/lighting.md), [native-objects-fade.md](native-objects-fade.md), [native-objects-first-person.md](native-objects-first-person.md), [native-objects-programs.md](native-objects-programs.md), [notes/native-ab.md](../../../graphics/notes/native-ab.md).
+
+## An item whose streams lack the program's registers
+
+The stream setup (`0x0001c8c0`) returns whether every register the vertex program wants was supplied; the geometry draw jumps to its epilogue on 0 (`0x0004d59e`..`0x0004d5a5`), so retail draws nothing for the item. A layer-5 `prt` program (`v5`, `v6`, `c[68..]`) over a model with no PRT block is one: `scene_extract::layout::prt::read` gives no stream, and the plain variant refuses with `registers we do not supply`. `LitLayerPass::refused` and `prt_refused` keep each implementation's compile refusal, and `plan_layer_part_at_entry` names it: `LayerPlanRefusal::InputsUnsupplied` for unsupplied registers (not the structure-lit pair), which `one_frame` skips without logging, and `LayerPlanRefusal::Implementation(why)` for any other, logged as a render gap with the reason.

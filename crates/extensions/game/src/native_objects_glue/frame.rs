@@ -511,6 +511,8 @@ impl Glue {
                 for (item, &owner) in scene.items_of(pass).iter().zip(owners) {
                     let mut made = match lit.plan_layer_item(item.model, *layer, scene, pass, item, &layer_entry) {
                         Ok(made) => made,
+                        // Retail's draw returns before drawing: nothing to match.
+                        Err(native_render::object_program_gpu::LayerPlanRefusal::InputsUnsupplied(_)) => continue,
                         Err(why) => {
                             log_render_gap(format!("model {:#x} section {} part {} shader {:#x} layer {layer} pass {}: {why:?}",
                                 item.model, item.key.section, item.key.part, item.key.shader, item.pass));
