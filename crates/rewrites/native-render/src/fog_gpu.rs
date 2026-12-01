@@ -1027,6 +1027,9 @@ pub struct FogSet {
     /// the frame's words choose it ([`crate::screen_look::bound`]): the
     /// draw gives no view for the id then ([`FogSet::supply`]).
     default_view: Option<wgpu::TextureView>,
+    /// Each offered part the set does not draw, with why
+    /// ([`FogSet::refusal`]).
+    refusals: HashMap<(Owner, u8), &'static str>,
 }
 
 impl FogSet {
@@ -1171,12 +1174,20 @@ impl FogSet {
         // program for every pass; anything else stays on the D3D path (a
         // material with no placement parts needs none).
         let mut parts: Vec<((Owner, u8), (u32, u32, Option<LightmapKey>, u16))> = parts;
-        parts.retain(|&((owner, _), (_, _, _, material))| {
-            let Some(m) = materials.get(&material) else { return false };
-            match owner {
+        let mut refusals: HashMap<(Owner, u8), &'static str> = HashMap::new();
+        parts.retain(|&(key, (_, _, _, material))| {
+            let Some(m) = materials.get(&material) else {
+                refusals.insert(key, "its material did not upload (a stage image, a frame stage or the passes' fog words)");
+                return false;
+            };
+            let kept = match key.0 {
                 Owner::Cluster(_) => true,
                 Owner::Instance(i) => m.passes.iter().all(|(_, _, r)| r.as_ref().and_then(|r| r.offset(i)).is_some()),
+            };
+            if !kept {
+                refusals.insert(key, "its placement has no slot in the material's rigid program");
             }
+            kept
         });
         let mut pages: HashMap<LightmapKey, Option<wgpu::TextureView>> = HashMap::new();
         let mut out = Vec::new();
@@ -1234,12 +1245,20 @@ impl FogSet {
             }
             out.push((key, (first_index, index_count, lightmap, material)));
         }
-        for material in missing {
-            materials.remove(&material);
+        for material in &missing {
+            materials.remove(material);
         }
-        out.retain(|(_, (_, _, _, mat))| materials.contains_key(mat));
+        out.retain(|&(key, (_, count, _, mat))| {
+            let kept = materials.contains_key(&mat);
+            if !kept {
+                refusals.insert(key, "its lightmap page or stage textures did not bind");
+            } else if count == 0 {
+                refusals.insert(key, "it has no indices");
+            }
+            kept
+        });
         let pages = crate::gpu::page_textures_of(&pages);
-        Self { ready_formats: HashSet::new(), materials, parts: out.into_iter().collect(), pages, default_view: None }
+        Self { ready_formats: HashSet::new(), materials, parts: out.into_iter().collect(), pages, default_view: None, refusals }
     }
 
     /// How many materials draw natively.
@@ -1255,6 +1274,12 @@ impl FogSet {
     /// `prepare_copy` check that every selected part will record.
     pub fn draws_part(&self, owner: Owner, part: u8) -> bool {
         self.parts.get(&(owner, part)).is_some_and(|&(_, count, _, _)| count != 0)
+    }
+
+    /// Why `part` of `owner` is not drawn, when the set was offered it
+    /// and refused it (the first check that failed).
+    pub fn refusal(&self, owner: Owner, part: u8) -> Option<&'static str> {
+        self.refusals.get(&(owner, part)).copied()
     }
 
     /// Makes the texture groups of the passes `selected` draws that
@@ -2503,6 +2528,8 @@ mod selection_tests {
         assert!(set.draws_part(Owner::Cluster(0), 0));
         let set = FogSet::new(&ctx.device, &ctx.queue, &world, parts, [(0, vec![program])].into(), &mut |_| None, &mut |_| None);
         assert!(set.is_empty(), "a 2D image source has no cube to bind");
+        assert!(!set.draws_part(Owner::Cluster(0), 0));
+        assert!(set.refusal(Owner::Cluster(0), 0).is_some_and(|why| why.starts_with("its material did not upload")), "the refusal is named");
     }
 
     /// A layer-15 implementation sampling engine texture `id` at stage 0.

@@ -23,3 +23,12 @@ The renderer follows the producer and consumer paths described in [framescene.md
 ## Replacing an entry
 
 `one_frame` owns the call sites that the native renderer handles. Guest calls remain for work the native stages do not take.
+
+## A BSP part the layer does not draw
+
+`native_layers_glue/frame.rs` logs one gap per part it leaves out, by cause:
+
+| Log text | Cause |
+|---|---|
+| `owner number past 16 bits` | the cluster or placement number does not fit the scene's 16-bit `LayerOwner`. The world's index buffer is 32-bit (`wgpu::IndexFormat::Uint32`), so vertex indices are not the limit |
+| `not in the shader set: <why>` | the part planned (`layers_load`) but `upload_layers` dropped it: `FogSet::refusal` names the first check that failed (material did not upload, no rigid slot for the placement, lightmap page or stage textures did not bind, no indices), kept in `LayerData::dropped` |

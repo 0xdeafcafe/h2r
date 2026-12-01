@@ -93,6 +93,9 @@ pub struct LayerData {
     pub parts: Vec<Part>,
     /// Each drawn part with its material index and shader datum.
     pub part_set: HashMap<(Owner, u8), (u16, u32)>,
+    /// The planned parts the GPU set then refused, with why
+    /// ([`fog_gpu::FogSet::refusal`]); they are not in `part_set`.
+    pub dropped: HashMap<(Owner, u8), &'static str>,
     /// Whether any pass's state writes depth.
     pub writes_depth: bool,
     /// Why each material that has passes of the layer does not draw, with
@@ -976,8 +979,13 @@ pub fn upload_layers(
             lightmap,
             layered,
         );
-        data.part_set
-            .retain(|&(owner, part), _| set.draws_part(owner, part));
+        data.part_set.retain(|&(owner, part), _| {
+            let drawn = set.draws_part(owner, part);
+            if !drawn {
+                data.dropped.insert((owner, part), set.refusal(owner, part).unwrap_or("the set does not hold it"));
+            }
+            drawn
+        });
         if let Some(image) = default_texture.and_then(|b| stage_image(Stage::Bitmap { bitmap: b, image: 0 })) {
             set.set_default_texture(crate::gpu::texture(device, queue, &image, "native layers default texture"));
         }

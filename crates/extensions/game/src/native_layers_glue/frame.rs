@@ -104,14 +104,21 @@ pub(super) fn draw(
         .map(|&(part, _)| part)
         .filter(|(owner, _)| owners.contains(owner))
         .filter(|key| {
-            let known = data.part_set.contains_key(key)
-                && match key.0 {
-                    Owner::Cluster(i) => u16::try_from(i).is_ok(),
-                    Owner::Instance(i) => u16::try_from(i).is_ok(),
-                };
-            if !known {
+            // The world's indices are 32-bit already; only the owner's
+            // number rides the scene's 16-bit `LayerOwner`.
+            let (Owner::Cluster(i) | Owner::Instance(i)) = key.0;
+            if u16::try_from(i).is_err() {
                 render_bridge::gap::once(format_args!(
-                    "one_frame: BSP layer {layer} geometry {:?} part {}: no shader set or an index past 16 bits",
+                    "one_frame: BSP layer {layer} geometry {:?} part {}: owner number past 16 bits",
+                    key.0, key.1
+                ));
+                return false;
+            }
+            let known = data.part_set.contains_key(key);
+            if !known {
+                let why = data.dropped.get(key).copied().unwrap_or("no shader datum for its material");
+                render_bridge::gap::once(format_args!(
+                    "one_frame: BSP layer {layer} geometry {:?} part {}: not in the shader set: {why}",
                     key.0, key.1
                 ));
             }
