@@ -356,6 +356,15 @@ films and goldens get re-recorded per build.
    argument bytes it pops and `esi` or `xmm0` where it sets them go back to
    the lifted caller.
 
+   The lightmap sampler `0x000d1e10` is the same kind of entry: the game
+   answers every caller with the Rust port over a store of the map's
+   lightmap (`sim_bridge::sim_lightmap`), and its lifted body reads the
+   lightmap through the D3D device `[0x407488]`, which is never made. The
+   oracle runs the port (`engine::sim_lightmap::sample`) over the machine
+   and a store loaded from the disc's map files (`H2_DISC`, `lightmap::run`),
+   applies its writes and returns `eax` and the popped arguments to the
+   lifted caller.
+
    A guest call the entry makes (the driver and cache
    create, the listener reads, the unit mouth's touch) runs lifted on the
    same machine, under the stack the entry reserved (`guest_call`). The

@@ -430,6 +430,15 @@ fn run_cpu(
                 continue;
             }
         }
+        // The lightmap sampler is the Rust port in the game: not run lifted.
+        if let Flow::Call { target: lightmap::SAMPLE, continuation } = flow {
+            if let Err(why) = lightmap::run(m, rows, &mut cpu, continuation) {
+                calls.push((lightmap::SAMPLE, continuation));
+                let what = format!("the lightmap sampler (0x000d1e10), run as the Rust port over the map's lightmap store: {why}");
+                return Err(stopped(rows, what, &calls, m.row, regs_now));
+            }
+            continue;
+        }
         match flow {
             Flow::Call { target, continuation } => calls.push((target, continuation)),
             Flow::Return { .. } => {
@@ -478,6 +487,167 @@ fn run_cpu(
         }
     }
     Err(Stopped(format!("past {limit} steps at {:#010x}, in row {}", cpu.eip, rows.name(m.row))))
+}
+
+/// The lightmap sampler `0x000d1e10`, as the game runs it. The hook
+/// (`sim_bridge::sim_lightmap`) answers every caller with the Rust port
+/// over a store of the map's lightmap, read from the map file. The lifted
+/// body reads the lightmap through the D3D device (`[0x407488]`, never
+/// made: `0x000d30d0` -> `0x0001d2f0` -> `0x003fdb20` faults reading
+/// `[device + 0x1a14]`) and the render's caches, which the game's tick
+/// does not run. The oracle runs the same port over the trace's memory
+/// and a store loaded from the disc's map of the trace.
+mod lightmap {
+    use super::*;
+    use engine::sim_lightmap::{self as lm, Store, View, sample};
+    use runtime::GuestFault;
+    use runtime::guest::{Access, FaultReason};
+    use std::io::{Read, Seek, SeekFrom};
+
+    pub const SAMPLE: u32 = lm::SAMPLE;
+    const MAP_NAME: u32 = guest_layout::global::CACHE_MAP_NAME.base;
+
+    /// The structure the store was loaded for: bsp, lightmap, checksum, map.
+    type Key = (u32, u32, u32, String);
+
+    static STORE: Mutex<Option<(Key, Arc<Store>)>> = Mutex::new(None);
+
+    fn fault(addr: u32, write: bool) -> GuestFault {
+        GuestFault {
+            addr,
+            len: 1,
+            access: if write { Access::Write } else { Access::Read },
+            reason: FaultReason::Unmapped,
+        }
+    }
+
+    /// The machine as the port's memory.
+    impl sim_collision::glue::Memory for Machine<'_> {
+        fn read_bytes(&self, addr: u32, dst: &mut [u8], _: u32) -> Result<(), GuestFault> {
+            read(self, addr, dst).map_err(|f| fault(f.addr, false))
+        }
+        fn write_bytes(&mut self, addr: u32, src: &[u8], _: u32) -> Result<(), GuestFault> {
+            <Machine<'_> as Memory>::write(self, addr, src).map_err(|f| fault(f.addr, true))
+        }
+        fn physical_read(&self, addr: u32, len: usize) -> Option<u32> {
+            self.span(addr, len, 1).map(|p| p as u32)
+        }
+    }
+
+    /// The disc's map files of one map, read at raw pointers.
+    struct Disc {
+        iso: std::path::PathBuf,
+        /// Local, main menu, shared, single player shared: (offset, length).
+        spans: [Option<(u64, u64)>; 4],
+    }
+
+    impl Disc {
+        fn open(name: &str) -> Result<Disc, String> {
+            let iso = std::env::var_os("H2_DISC")
+                .map(std::path::PathBuf::from)
+                .unwrap_or_else(|| std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../disc/halo2.iso"));
+            let file = std::fs::File::open(&iso).map_err(|e| format!("{}: {e}", iso.display()))?;
+            let mut x = xiso::Xiso::open(std::io::BufReader::new(file)).map_err(|e| e.to_string())?;
+            let entries = x.entries().map_err(|e| e.to_string())?;
+            let part = x.partition_offset();
+            let span = |n: &str| {
+                entries
+                    .iter()
+                    .find(|e| e.path.trim_start_matches('/').eq_ignore_ascii_case(n))
+                    .map(|e| (part + u64::from(e.sector) * xiso::SECTOR, u64::from(e.size)))
+            };
+            Ok(Disc {
+                spans: [
+                    span(&format!("maps/{name}.map")),
+                    span("maps/mainmenu.map"),
+                    span("maps/shared.map"),
+                    span("maps/single_player_shared.map"),
+                ],
+                iso,
+            })
+        }
+    }
+
+    impl lm::RawFiles for Disc {
+        fn bind(&mut self, _: &runtime::Guest) {}
+
+        fn read_raw(&mut self, pointer: u32, size: u32) -> Result<Vec<u8>, String> {
+            let p = map::RawPointer::decode(pointer).ok_or("the raw pointer is 0xffffffff")?;
+            let slot = match p.file {
+                map::ResourceFile::Local => 0,
+                map::ResourceFile::MainMenu => 1,
+                map::ResourceFile::Shared => 2,
+                map::ResourceFile::SinglePlayerShared => 3,
+            };
+            let (base, len) = self.spans[slot].ok_or("the disc has no such map file")?;
+            if u64::from(p.offset) + u64::from(size) > len {
+                return Err(format!("{size} bytes at {:#x} run past the file", p.offset));
+            }
+            let mut f = std::fs::File::open(&self.iso).map_err(|e| e.to_string())?;
+            f.seek(SeekFrom::Start(base + u64::from(p.offset))).map_err(|e| e.to_string())?;
+            let mut v = vec![0; size as usize];
+            f.read_exact(&mut v).map_err(|e| e.to_string())?;
+            Ok(v)
+        }
+    }
+
+    fn word(m: &Machine, a: u32) -> Result<u32, String> {
+        m.word(a).ok_or_else(|| format!("{a:#010x} does not read"))
+    }
+
+    /// The store for the structure the machine has active, loaded at the
+    /// first sample of it.
+    fn store(m: &Machine) -> Result<Arc<Store>, String> {
+        let (bsp, ltmp) = (word(m, 0x004e_0348)?, word(m, 0x004e_0344)?);
+        if bsp == 0 || ltmp == 0 {
+            return Err("no structure and lightmap are active".into());
+        }
+        let mut name = [0u8; 32];
+        read(m, MAP_NAME, &mut name).map_err(|f| format!("the map name at {:#x} does not read", f.addr))?;
+        let end = name.iter().position(|&c| c == 0).unwrap_or(name.len());
+        let name = String::from_utf8_lossy(&name[..end]).into_owned();
+        let key: Key = (bsp, ltmp, word(m, bsp + 8)?, name.clone());
+        let mut held = STORE.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((k, s)) = &*held {
+            if *k == key {
+                return Ok(Arc::clone(s));
+            }
+        }
+        let mut disc = Disc::open(&name)?;
+        let store = lm::load(&*m, bsp, ltmp, |pointer, size| lm::RawFiles::read_raw(&mut disc, pointer, size))?;
+        // The blocks a sample asks for later (a model's) read through the
+        // same files.
+        lm::set_raw_files(Box::new(Disc::open(&name)?));
+        let store = Arc::new(store);
+        *held = Some((key, Arc::clone(&store)));
+        Ok(store)
+    }
+
+    /// The sampler at its entry (the call made, `eip` at the target): the
+    /// port over the store, its writes outside the store's window, `eax`
+    /// and the return, as the hook's `answer` leaves them.
+    pub fn run(m: &mut Machine, rows: &mut Rows, cpu: &mut Cpu, continuation: u32) -> Result<(), String> {
+        let store = store(m)?;
+        let esp = cpu.gpr[4];
+        let mut args = [0u32; 4];
+        for (i, a) in args.iter_mut().enumerate() {
+            *a = word(m, esp.wrapping_add(4 + 4 * i as u32))?;
+        }
+        let sampled = sample::sample(&View::new(&*m, &store), args).map_err(|e| format!("{e}"))?;
+        let kept = m.row;
+        m.row = rows.of(SAMPLE);
+        for (addr, bytes) in sampled.writes.iter().filter(|(a, _)| !lm::is_token(*a)) {
+            if let Err(f) = <Machine<'_> as Memory>::write(m, *addr, bytes) {
+                m.row = kept;
+                return Err(format!("its write at {:#010x} does not land", f.addr));
+            }
+        }
+        m.row = kept;
+        cpu.eip = continuation;
+        cpu.gpr[0] = sampled.eax;
+        cpu.gpr[4] = esp.wrapping_add(4 + 0x10);
+        Ok(())
+    }
 }
 
 /// The machine as `GuestMemory`, for a Rust entry to run on: the same
