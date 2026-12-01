@@ -112,6 +112,25 @@ field as retail: later activations leave it unscaled while it holds the
 edit's bits. A field that holds what we wrote (a revert put our value
 back) is ours again. Test: `an_edited_field_is_kept_by_the_next_activation`.
 
+## Networked games
+
+Aim assist is retail in any networked game (system link, Live, network
+co-op), on both the tag path and the per-player path, so every machine
+simulates retail values. Offline, split-screen included, keeps the setting.
+
+The predicate is the options' game-mode byte (`+4`: 1 local, 2 synchronous
+client, 3 synchronous server, 4 distributed client, 5 distributed server;
+2 to 5 is networked). The session start (`0x6ec80`) writes it before it
+starts the game, so it is set when `GAME_ACTIVATE` runs and the hook reads
+it from the block in `eax`
+([level-boot.md](../../apps/app/level-boot.md), "Multiplayer"). The
+simulation world's mode (`[0x4cf77c]+8`) is built later, by the new-map
+callback `0x67ee0`, so it is not the predicate. The per-player path reads
+the same byte from the active game's options. Code:
+`aim_assist::options_networked`, `active_networked`; tests:
+`a_networked_game_is_retail_for_every_player_and_setting`,
+`the_game_mode_byte_says_networked`.
+
 ## Multiplayer
 
 Status: built and tested on synthetic memory. Confirmed in the game by the owner (2026-11-17).

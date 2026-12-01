@@ -80,9 +80,16 @@ pub mod params {
 /// one, the touch player (controller [`TOUCH_CONTROLLER`] while the touch
 /// controls show) gets the setting's level, Auto meaning Strong; every
 /// other player, local or remote, gets Default. A controller of `u32::MAX`
-/// (`-1`) is a remote or unbound player.
-pub fn player_level(setting: i64, mode: Option<u32>, controller: u32, touch_shown: bool) -> Level {
-    if mode != Some(MODE_MULTIPLAYER) || controller != TOUCH_CONTROLLER || !touch_shown {
+/// (`-1`) is a remote or unbound player. A networked game gives everyone
+/// Default.
+pub fn player_level(
+    setting: i64,
+    mode: Option<u32>,
+    networked: bool,
+    controller: u32,
+    touch_shown: bool,
+) -> Level {
+    if networked || mode != Some(MODE_MULTIPLAYER) || controller != TOUCH_CONTROLLER || !touch_shown {
         return Level::Default;
     }
     match setting {

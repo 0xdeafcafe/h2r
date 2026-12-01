@@ -64,33 +64,52 @@ fn only_the_touch_player_in_multiplayer_gets_a_level() {
     let mp = Some(MODE_MULTIPLAYER);
     // The touch player: Auto is Strong, the others as chosen.
     assert_eq!(
-        player_level(SETTING_AUTO, mp, TOUCH_CONTROLLER, true),
+        player_level(SETTING_AUTO, mp, false, TOUCH_CONTROLLER, true),
         Level::Strong
     );
     assert_eq!(
-        player_level(SETTING_STRONG, mp, TOUCH_CONTROLLER, true),
+        player_level(SETTING_STRONG, mp, false, TOUCH_CONTROLLER, true),
         Level::Strong
     );
     assert_eq!(
-        player_level(SETTING_VERY_STRONG, mp, TOUCH_CONTROLLER, true),
+        player_level(SETTING_VERY_STRONG, mp, false, TOUCH_CONTROLLER, true),
         Level::VeryStrong
     );
     assert_eq!(
-        player_level(SETTING_DEFAULT, mp, TOUCH_CONTROLLER, true),
+        player_level(SETTING_DEFAULT, mp, false, TOUCH_CONTROLLER, true),
         Level::Default
     );
     // Touch controls hidden: player one is on a pad or keyboard.
     for s in [SETTING_AUTO, SETTING_STRONG, SETTING_VERY_STRONG] {
-        assert_eq!(player_level(s, mp, TOUCH_CONTROLLER, false), Level::Default);
+        assert_eq!(player_level(s, mp, false, TOUCH_CONTROLLER, false), Level::Default);
         // Another local pad, and a remote or unbound player.
-        assert_eq!(player_level(s, mp, PAD, true), Level::Default);
-        assert_eq!(player_level(s, mp, REMOTE, true), Level::Default);
+        assert_eq!(player_level(s, mp, false, PAD, true), Level::Default);
+        assert_eq!(player_level(s, mp, false, REMOTE, true), Level::Default);
         // Campaign, co-op, the menus, or no active game: the tag path's.
         for mode in [Some(CAMPAIGN), Some(3), None] {
             assert_eq!(
-                player_level(s, mode, TOUCH_CONTROLLER, true),
+                player_level(s, mode, false, TOUCH_CONTROLLER, true),
                 Level::Default
             );
+        }
+    }
+}
+
+#[test]
+fn a_networked_game_is_retail_for_every_player_and_setting() {
+    for s in [
+        SETTING_AUTO,
+        SETTING_DEFAULT,
+        SETTING_STRONG,
+        SETTING_VERY_STRONG,
+    ] {
+        for touch in [false, true] {
+            for mode in [Some(CAMPAIGN), Some(MODE_MULTIPLAYER), Some(3), None] {
+                assert_eq!(level_now(s, mode, true), Level::Default);
+                for c in [TOUCH_CONTROLLER, PAD, REMOTE] {
+                    assert_eq!(player_level(s, mode, true, c, touch), Level::Default);
+                }
+            }
         }
     }
 }
@@ -108,9 +127,9 @@ fn the_two_paths_never_stack() {
     ] {
         for touch in [false, true] {
             for mode in [Some(CAMPAIGN), Some(MODE_MULTIPLAYER), Some(3), None] {
-                let tags = level_now(s, mode);
+                let tags = level_now(s, mode, false);
                 for c in [TOUCH_CONTROLLER, PAD, REMOTE] {
-                    let per = player_level(s, mode, c, touch);
+                    let per = player_level(s, mode, false, c, touch);
                     assert!(
                         tags == Level::Default || per == Level::Default,
                         "setting {s} mode {mode:?} controller {c} touch {touch}"
@@ -276,7 +295,7 @@ impl Peer {
     fn tick(&mut self, setting: i64, players: usize) -> (Vec<Vec<u8>>, Vec<Vec<u8>>) {
         let mut actions = Vec::new();
         for &c in &self.local {
-            let level = player_level(setting, Some(MODE_MULTIPLAYER), c, self.touch);
+            let level = player_level(setting, Some(MODE_MULTIPLAYER), false, c, self.touch);
             built(&mut self.mem, OUT);
             self.pp.enter(&mut self.mem, level);
             self.pp.params(&mut self.mem, OUT);

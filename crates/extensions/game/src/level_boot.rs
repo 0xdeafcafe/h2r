@@ -98,8 +98,8 @@ pub const MODE_MULTIPLAYER: u32 = 2;
 pub const MODE_MAINMENU: u32 = 3;
 /// `goof` game type 0, Slayer (docs/formats/variants/community-gametypes.md).
 pub const GAME_TYPE_SLAYER: u32 = 0;
-const GLOBALS_OPTIONS: u32 = 0x8;
-const GLOBALS_ACTIVE: u32 = 0x1120;
+pub(crate) const GLOBALS_OPTIONS: u32 = 0x8;
+pub(crate) const GLOBALS_ACTIVE: u32 = 0x1120;
 
 /// The globals tag's campaign level list, as `0x19c270` reads it:
 /// `matg +0x170` is a block whose element 0 starts with a `(count,

@@ -32,6 +32,28 @@ pub(super) fn set_f32(m: &mut Fake, a: u32, v: f32) {
     m.set_u32(a, v.to_bits());
 }
 
+#[test]
+fn the_game_mode_byte_says_networked() {
+    for (mode, networked) in [(0u8, false), (1, false), (2, true), (3, true), (4, true), (5, true), (6, false)] {
+        let mut m = Fake::default();
+        m.wr(0x7000 + OPT_GAME_MODE, &[mode]);
+        assert_eq!(options_networked(&m, 0x7000), networked, "mode {mode}");
+    }
+    assert!(!options_networked(&Fake::default(), 0x7000), "unreadable");
+    // The active game's options, once activation set the active byte.
+    use crate::level_boot::{GAME_GLOBALS, GLOBALS_ACTIVE, GLOBALS_OPTIONS};
+    let mut m = Fake::default();
+    assert!(!active_networked(&m));
+    m.set_u32(GAME_GLOBALS, 0x8000);
+    m.wr(0x8000 + GLOBALS_OPTIONS + OPT_GAME_MODE, &[5]);
+    m.wr(0x8000 + GLOBALS_ACTIVE, &[0]);
+    assert!(!active_networked(&m), "no active game");
+    m.wr(0x8000 + GLOBALS_ACTIVE, &[1]);
+    assert!(active_networked(&m));
+    m.wr(0x8000 + GLOBALS_OPTIONS + OPT_GAME_MODE, &[1]);
+    assert!(!active_networked(&m), "split-screen is local");
+}
+
 const INDEX: u32 = 0x10_0000;
 const ENTRIES: u32 = 0x11_0000;
 /// Synthetic weapon tags: slot -> (address, aim cone angle, aim cone range,
@@ -341,23 +363,27 @@ fn auto_follows_the_touch_controls_and_multiplayer_is_retail() {
     }
     let was = input::touch::controls_shown();
     input::touch::set_controls_shown(true);
-    assert_eq!(level_now(SETTING_AUTO, Some(1)), Level::Strong);
+    assert_eq!(level_now(SETTING_AUTO, Some(1), false), Level::Strong);
     assert_eq!(
-        level_now(SETTING_AUTO, Some(MODE_MULTIPLAYER)),
+        level_now(SETTING_AUTO, Some(MODE_MULTIPLAYER), false),
         Level::Default
     );
     assert_eq!(
-        level_now(SETTING_VERY_STRONG, Some(MODE_MULTIPLAYER)),
+        level_now(SETTING_VERY_STRONG, Some(MODE_MULTIPLAYER), false),
         Level::Default
     );
+    // A networked game is retail even in a campaign (co-op) or with the
+    // touch controls up.
+    assert_eq!(level_now(SETTING_AUTO, Some(1), true), Level::Default);
+    assert_eq!(level_now(SETTING_VERY_STRONG, Some(1), true), Level::Default);
     let mut m = world();
     let mut r = Remembered::default();
-    r.apply(&mut m, level_now(SETTING_AUTO, Some(1)));
+    r.apply(&mut m, level_now(SETTING_AUTO, Some(1), false));
     expect(&m, Level::Strong);
     input::touch::set_controls_shown(false);
-    assert_eq!(level_now(SETTING_AUTO, Some(1)), Level::Default);
-    assert_eq!(level_now(SETTING_STRONG, Some(1)), Level::Strong);
-    r.apply(&mut m, level_now(SETTING_AUTO, Some(1)));
+    assert_eq!(level_now(SETTING_AUTO, Some(1), false), Level::Default);
+    assert_eq!(level_now(SETTING_STRONG, Some(1), false), Level::Strong);
+    r.apply(&mut m, level_now(SETTING_AUTO, Some(1), false));
     assert_eq!(m, world(), "touch hidden: retail again");
     input::touch::set_controls_shown(was);
 }

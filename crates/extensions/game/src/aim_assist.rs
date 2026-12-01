@@ -32,6 +32,12 @@
 //! retail, and activations leave it unscaled while it holds the edit's
 //! bits.
 //!
+//! **Networked games.** Aim assist is retail in any networked game (system
+//! link, Live, network co-op: the options' game mode 2 to 5,
+//! [`options_networked`]), on both paths, so every machine simulates the
+//! same values. Offline, split-screen included (game mode 1), keeps the
+//! setting.
+//!
 //! **Multiplayer.** The tag values are shared by every player a machine
 //! simulates, so a multiplayer game (options mode 2) keeps the tags retail
 //! whatever the setting says. The touch player's stronger aim assist there
@@ -377,11 +383,37 @@ impl Remembered {
     }
 }
 
-/// The level for this activation: retail tags in a multiplayer game (the
-/// touch player's boost there is per player, [`player`]), else the
+/// The options' game-mode byte (`+4`): 1 local, 2 synchronous client, 3
+/// synchronous server, 4 distributed client, 5 distributed server. The
+/// session start (`0x6ec80`) writes it before it starts the game, so it is
+/// set when `GAME_ACTIVATE` runs (the simulation world's own mode,
+/// `[0x4cf77c]+8`, is built by the new-map callback and may not be yet).
+pub const OPT_GAME_MODE: u32 = 0x4;
+
+/// Whether the game whose options block is at `options` is networked
+/// (system link, Live or network co-op: game modes 2 to 5). A local game,
+/// split-screen included, is mode 1; a block that can't be read is not
+/// networked.
+pub fn options_networked<M: Gm>(m: &M, options: u32) -> bool {
+    matches!(m.u8(options.wrapping_add(OPT_GAME_MODE)), Some(2..=5))
+}
+
+/// Whether the active game is networked ([`options_networked`] on the
+/// globals' options); false while no game is active.
+pub fn active_networked<M: Gm>(m: &M) -> bool {
+    use crate::level_boot::{GAME_GLOBALS, GLOBALS_ACTIVE, GLOBALS_OPTIONS};
+    let Some(g) = m.u32(GAME_GLOBALS).filter(|g| *g != 0) else {
+        return false;
+    };
+    m.u8(g + GLOBALS_ACTIVE).is_some_and(|a| a != 0) && options_networked(m, g + GLOBALS_OPTIONS)
+}
+
+/// The level for this activation: retail in a networked game (every
+/// machine simulates retail values), retail tags in a multiplayer game
+/// (the touch player's boost there is per player, [`player`]), else the
 /// setting's (Auto looks at the touch controls now).
-pub fn level_now(setting: i64, mode: Option<u32>) -> Level {
-    if mode == Some(MODE_MULTIPLAYER) {
+pub fn level_now(setting: i64, mode: Option<u32>, networked: bool) -> Level {
+    if networked || mode == Some(MODE_MULTIPLAYER) {
         return Level::Default;
     }
     level_for(setting, input::touch::controls_shown())
@@ -441,7 +473,8 @@ impl hooks::Feature for AimAssist {
                 let rt = Arc::clone(c.ctx.runtime());
                 let mut mem = rt.memory();
                 let mode = Gm::u32(&*mem, c.cpu.eax);
-                let level = level_now(setting.get(), mode);
+                let networked = options_networked(&*mem, c.cpu.eax);
+                let level = level_now(setting.get(), mode, networked);
                 let mut r = remembered.lock().unwrap_or_else(|e| e.into_inner());
                 let had = r.len();
                 let done = r.apply(&mut *mem, level);
@@ -475,6 +508,7 @@ impl hooks::Feature for AimAssist {
                 let level = player::player_level(
                     setting.get(),
                     mode,
+                    active_networked(&*mem),
                     controller,
                     input::touch::controls_shown(),
                 );
