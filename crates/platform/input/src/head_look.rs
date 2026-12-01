@@ -1,17 +1,23 @@
-//! VR head look: a process-wide (yaw, pitch) offset that turns only the
-//! drawn camera, read fresh every view.
+//! VR head look: a process-wide (yaw, pitch) offset that turns the drawn
+//! camera within a window, and the player's own body past its edge, read
+//! fresh every view.
 //!
 //! The offset is absolute — a pose to apply, not a pending turn to be
 //! spent. Its producers set it or add to it (a mouse drag, the agent API,
-//! later a headset over the network), and the render glue
+//! a headset over the network), and the render glue
 //! (`head_look_glue` in the game extension) reads [`current`] every view
-//! and turns that player's drawn camera by it. Nothing else moves: the
-//! player's aim, movement and netcode never see the offset. `touch_look`
-//! is the opposite — it writes the player's facing through the
-//! player-control record and lets the camera follow.
+//! and turns that player's drawn camera by it. What the glue applies is
+//! the request clamped to the window ([`YAW_LIMIT`], [`PITCH_LIMIT`]);
+//! what the request asks past the window the glue's tick turns into the
+//! player's own facing and spends with [`absorb`] (`head_look_glue`'s
+//! overtake), so within the window the player's aim, movement and
+//! netcode never see the head, and past its edge the body follows it.
+//! `touch_look` is the opposite pole — all of its turn goes to the
+//! facing, and the camera follows.
 //!
-//! * **Clamped**: yaw to ±[`YAW_LIMIT`], pitch to ±[`PITCH_LIMIT`], so no
-//!   producer turns the view past a comfortable glance.
+//! * **A window, not a wall**: [`current`] is the clamped request;
+//!   [`raw`] the unclamped one; [`overtaken`] what the edge has turned
+//!   into the body.
 //! * **Per player**: the offset names its player, so a split-screen view
 //!   applies its own.
 //! * **Enabled**: [`current`] is `None` until a producer speaks and after
@@ -22,8 +28,8 @@
 //! Angles are radians in the world frame: yaw about +z, from +x towards
 //! +y; pitch up is positive.
 //!
-//! The state is four atomics, no lock: a producer writes, the glue reads
-//! once a view.
+//! The state is atomics, no lock: a producer writes, the glue reads once
+//! a view and once a tick.
 
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 
@@ -54,48 +60,45 @@ static PITCH: AtomicU32 = AtomicU32::new(0);
 static PLAYER: AtomicU8 = AtomicU8::new(0);
 /// Whether a producer has spoken and not gone away.
 static ENABLED: AtomicBool = AtomicBool::new(false);
+/// What the window's edge has turned into the body, yaw and pitch (f32
+/// bits), for `overtaken`.
+static TAKEN_YAW: AtomicU32 = AtomicU32::new(0);
+static TAKEN_PITCH: AtomicU32 = AtomicU32::new(0);
 
-/// Sets the offset for `player` to (`yaw`, `pitch`), clamped to the
-/// limits, and marks head look enabled. A non-finite angle leaves
-/// everything unchanged.
+/// Sets the offset for `player` to (`yaw`, `pitch`) — the raw request;
+/// what a view applies of it is clamped to the limits ([`current`]) — and
+/// marks head look enabled. A non-finite angle leaves everything
+/// unchanged.
 pub fn set(player: u8, yaw: f32, pitch: f32) {
     if !(yaw.is_finite() && pitch.is_finite()) {
         return;
     }
-    YAW.store(
-        yaw.clamp(-YAW_LIMIT, YAW_LIMIT).to_bits(),
-        Ordering::Relaxed,
-    );
-    PITCH.store(
-        pitch.clamp(-PITCH_LIMIT, PITCH_LIMIT).to_bits(),
-        Ordering::Relaxed,
-    );
+    YAW.store(yaw.to_bits(), Ordering::Relaxed);
+    PITCH.store(pitch.to_bits(), Ordering::Relaxed);
     PLAYER.store(player, Ordering::Relaxed);
     ENABLED.store(true, Ordering::Relaxed);
 }
 
-/// Adds (`yaw`, `pitch`) to the stored player's offset, clamped to the
-/// limits, and marks head look enabled. The player is unchanged. A
-/// non-finite angle is ignored.
+/// Adds (`yaw`, `pitch`) to the stored player's raw request and marks
+/// head look enabled. The player is unchanged. A non-finite angle is
+/// ignored.
 pub fn add(yaw: f32, pitch: f32) {
     if !(yaw.is_finite() && pitch.is_finite()) {
         return;
     }
-    let yaw = f32::from_bits(YAW.load(Ordering::Relaxed)) + yaw;
-    let pitch = f32::from_bits(PITCH.load(Ordering::Relaxed)) + pitch;
     YAW.store(
-        yaw.clamp(-YAW_LIMIT, YAW_LIMIT).to_bits(),
+        (f32::from_bits(YAW.load(Ordering::Relaxed)) + yaw).to_bits(),
         Ordering::Relaxed,
     );
     PITCH.store(
-        pitch.clamp(-PITCH_LIMIT, PITCH_LIMIT).to_bits(),
+        (f32::from_bits(PITCH.load(Ordering::Relaxed)) + pitch).to_bits(),
         Ordering::Relaxed,
     );
     ENABLED.store(true, Ordering::Relaxed);
 }
 
 /// Zeroes the offset: a headset recalibrated to looking straight. Head
-/// look stays enabled.
+/// look stays enabled, and what was overtaken stays overtaken.
 pub fn recenter() {
     YAW.store(0.0f32.to_bits(), Ordering::Relaxed);
     PITCH.store(0.0f32.to_bits(), Ordering::Relaxed);
@@ -108,17 +111,67 @@ pub fn clear() {
     ENABLED.store(false, Ordering::Relaxed);
 }
 
-/// The offset to apply this view, with its player, or `None` while head
-/// look is disabled. `Some` even at a recentered (0, 0).
-pub fn current() -> Option<Offset> {
-    if !ENABLED.load(Ordering::Relaxed) {
-        return None;
-    }
-    Some(Offset {
-        player: PLAYER.load(Ordering::Relaxed),
-        yaw: f32::from_bits(YAW.load(Ordering::Relaxed)),
-        pitch: f32::from_bits(PITCH.load(Ordering::Relaxed)),
+fn raw_parts() -> Option<(u8, f32, f32)> {
+    (ENABLED.load(Ordering::Relaxed)).then(|| {
+        (
+            PLAYER.load(Ordering::Relaxed),
+            f32::from_bits(YAW.load(Ordering::Relaxed)),
+            f32::from_bits(PITCH.load(Ordering::Relaxed)),
+        )
     })
+}
+
+/// The offset to apply this view, with its player: the raw request clamped
+/// to the limits. `None` while head look is disabled; `Some` even at a
+/// recentered (0, 0).
+pub fn current() -> Option<Offset> {
+    let (player, yaw, pitch) = raw_parts()?;
+    Some(Offset {
+        player,
+        yaw: yaw.clamp(-YAW_LIMIT, YAW_LIMIT),
+        pitch: pitch.clamp(-PITCH_LIMIT, PITCH_LIMIT),
+    })
+}
+
+/// The raw request, unclamped, with its player: what the window's edge
+/// measures its excess against (`head_look_glue`'s overtake).
+pub fn raw() -> Option<Offset> {
+    let (player, yaw, pitch) = raw_parts()?;
+    Some(Offset { player, yaw, pitch })
+}
+
+/// The window's edge turned (`yaw`, `pitch`) of the request into the
+/// body: the request comes back by as much, so the excess is spent, and
+/// [`overtaken`] keeps the tally.
+pub fn absorb(yaw: f32, pitch: f32) {
+    if !yaw.is_finite() || !pitch.is_finite() {
+        return;
+    }
+    YAW.store(
+        (f32::from_bits(YAW.load(Ordering::Relaxed)) - yaw).to_bits(),
+        Ordering::Relaxed,
+    );
+    PITCH.store(
+        (f32::from_bits(PITCH.load(Ordering::Relaxed)) - pitch).to_bits(),
+        Ordering::Relaxed,
+    );
+    TAKEN_YAW.store(
+        (f32::from_bits(TAKEN_YAW.load(Ordering::Relaxed)) + yaw).to_bits(),
+        Ordering::Relaxed,
+    );
+    TAKEN_PITCH.store(
+        (f32::from_bits(TAKEN_PITCH.load(Ordering::Relaxed)) + pitch).to_bits(),
+        Ordering::Relaxed,
+    );
+}
+
+/// What the window's edge has turned into the body so far, (`yaw`,
+/// `pitch`).
+pub fn overtaken() -> (f32, f32) {
+    (
+        f32::from_bits(TAKEN_YAW.load(Ordering::Relaxed)),
+        f32::from_bits(TAKEN_PITCH.load(Ordering::Relaxed)),
+    )
 }
 
 /// The clamps as (`yaw`, `pitch`), for a producer that works in fractions
@@ -232,5 +285,44 @@ mod tests {
             1,
             "set moves the offset to the player"
         );
+    }
+
+    #[test]
+    fn the_request_is_raw_and_the_view_clamps_it() {
+        let _g = lock();
+        clear();
+        set(0, YAW_LIMIT * 2.0, -PITCH_LIMIT);
+        let view = current().expect("enabled");
+        assert_eq!(view.yaw, YAW_LIMIT, "the view clamps");
+        let ask = raw().expect("enabled");
+        assert!(
+            (ask.yaw - YAW_LIMIT * 2.0).abs() < 1e-6,
+            "the request keeps its ask"
+        );
+        // The overtake spends the excess; the tally keeps it.
+        absorb(YAW_LIMIT, 0.0);
+        assert_eq!(current().expect("enabled").yaw, YAW_LIMIT, "the view holds the edge");
+        assert!((raw().expect("enabled").yaw - YAW_LIMIT).abs() < 1e-6, "spent");
+        assert_eq!(overtaken(), (YAW_LIMIT, 0.0));
+        // A head returning into the window is a request inside the limits;
+        // the tally keeps what was taken.
+        set(0, 0.2, 0.0);
+        assert!((current().expect("enabled").yaw - 0.2).abs() < 1e-6);
+        assert_eq!(overtaken(), (YAW_LIMIT, 0.0), "the body keeps its turn");
+        clear();
+    }
+
+    #[test]
+    fn absorb_ignores_nonsense() {
+        let _g = lock();
+        clear();
+        set(0, YAW_LIMIT, 0.1);
+        absorb(f32::NAN, f32::INFINITY);
+        assert!(
+            (raw().expect("enabled").yaw - YAW_LIMIT).abs() < 1e-6,
+            "unchanged"
+        );
+        assert_eq!(overtaken(), (0.0, 0.0), "nothing tallied");
+        clear();
     }
 }

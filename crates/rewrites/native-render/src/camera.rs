@@ -22,6 +22,37 @@ pub fn display_camera(mut camera: RenderCamera, factor: f32) -> RenderCamera {
     camera
 }
 
+/// The camera's lens widened to cover the camera turned on the spot by up
+/// to `margin` radians either way (the head-look present-rate refresh,
+/// `head_present`): each half-angle grows by `margin` — a point of the
+/// turned frustum lies at most its own half-angle plus `margin` from the
+/// axis — and the off-centre shifts scale with their axis. The camera,
+/// its depth and its logical viewport are kept, as `display_camera`
+/// keeps them. A margin that would push a half-angle past 90°, or a lens
+/// whose terms do not read, is refused: the camera comes back unchanged.
+pub fn margin_camera(camera: RenderCamera, margin: f32) -> RenderCamera {
+    if !(margin.is_finite() && margin > 0.0) {
+        return camera;
+    }
+    let p = camera.projection();
+    let [xs, ys, dx, dy] = camera.projection_xy.unwrap_or([p[0][0], p[1][1], 0.0, 0.0]);
+    if !(xs.is_finite() && xs > 0.0 && ys.is_finite() && ys > 0.0) {
+        return camera;
+    }
+    let (hx, hy) = ((1.0 / xs).atan(), (1.0 / ys).atan());
+    if hx + margin >= std::f32::consts::FRAC_PI_2 || hy + margin >= std::f32::consts::FRAC_PI_2 {
+        return camera;
+    }
+    let (kx, ky) = (
+        1.0 / (hx + margin).tan() / xs,
+        1.0 / (hy + margin).tan() / ys,
+    );
+    RenderCamera {
+        projection_xy: Some([xs * kx, ys * ky, dx * kx, dy * ky]),
+        ..camera
+    }
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     pub use scene_extract::testing::Mem;
@@ -52,6 +83,50 @@ pub(crate) mod tests {
                 retail_clip[3]
             ]
         );
+    }
+
+    #[test]
+    fn the_margin_lens_holds_the_turned_frustums_edges() {
+        let camera = super::RenderCamera {
+            position: [2., 4., 3.],
+            forward: [1., 0., 0.],
+            up: [0., 0., 1.],
+            fov: 70f32.to_radians(),
+            projection_xy: None,
+            viewport: [0, 0, 480, 640],
+            near: 0.1,
+            far: 100.,
+        };
+        let margin = 10f32.to_radians();
+        let wide = super::margin_camera(camera, margin);
+        // A left turn carries the camera's left frustum edge past the
+        // retail one; the widened lens's own edge holds it.
+        let turned = camera.turned(margin, 0.0);
+        let at = |c: &super::RenderCamera| {
+            // A point far along the turned camera's left frustum edge.
+            let (o, d) = c.ray([-1.0, 0.0]);
+            [
+                o[0] + d[0] * 50.0,
+                o[1] + d[1] * 50.0,
+                o[2] + d[2] * 50.0,
+                1.0,
+            ]
+        };
+        let retail = super::transform(&camera.view_projection(), at(&turned));
+        let widened = super::transform(&wide.view_projection(), at(&turned));
+        assert!(
+            retail[0] / retail[3] < -1.0,
+            "past the retail edge: {retail:?}"
+        );
+        assert!(
+            (widened[0] / widened[3] + 1.0).abs() < 2e-2,
+            "the widened edge holds it: {widened:?}"
+        );
+        // A nonsense margin or lens keeps the camera.
+        assert_eq!(super::margin_camera(camera, 0.0), camera);
+        assert_eq!(super::margin_camera(camera, -1.0), camera);
+        let huge = super::margin_camera(camera, 2.0);
+        assert_eq!(huge, camera, "past 90 degrees is refused");
     }
 
     #[test]

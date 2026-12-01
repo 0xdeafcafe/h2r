@@ -539,6 +539,7 @@ serve with the render thread on and `frame-scene.sink` not off. Its fields, coun
 | `avg_cost_us` | mean render-thread cost of a display frame |
 | `marks_moved` | views on display frames whose world marks were moved onto the camera the frame drew them with |
 | `marks_held` | views on display frames whose world marks kept their image's camera (no drawn view at their viewport) |
+| `head_moved` | game views the head-look present-rate motion has turned at presents, since the loop began ([vr-head-look.md](../game/vr-head-look.md)) |
 | `objects_blended` / `objects_snapped` | objects on display frames drawn at the blended pose / snapped to the newer tick's (new, teleported, another model, too far in a tick) |
 | `parts_blended` / `parts_snapped` | the same for parts' palette rows |
 | `lights_blended` | lights drawn at the blended position |

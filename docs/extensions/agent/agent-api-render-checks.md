@@ -45,7 +45,7 @@ h2 agent render.parity '{"arm": true}'
 | `render.view` | act | `{eye: [x,y,z], yaw, pitch, fov?}` or `{reset: true}` | `{eye, yaw, pitch, fov}` or `{reset: true}` |
 | `render.view.current` | read | `{seat?}` | `{eye: [x,y,z], yaw, pitch, fov, private?}` |
 | `render.head` | act | `{player?, yaw, pitch}` or `{reset: true}` | `null` |
-| `render.head.current` | read | none | `{enabled, player, yaw, pitch, yaw_limit, pitch_limit, applied: [{view, player, yaw, pitch}]}` |
+| `render.head.current` | read | none | `{enabled, player, yaw, pitch, yaw_limit, pitch_limit, overtaken_yaw, overtaken_pitch, applied: [{view, player, yaw, pitch}]}` |
 | `render.capture` | read | `{tick?, pass?, lighting?, game_id?}` | `{path, tick, present, pass?, lighting?, scene_hash, source?}` |
 | `render.scene` | read | `{dump?}` | `{sealed, map_epoch, frame, tick, hash, cut, views, counters, stalled, entries?, carried?, carried_census?, carried_activation?, carried_checkpoint?, first_person_visibility_first_mismatch?, dump?, display_frame?, private_frame?}` |
 | `render.object` | read | `{id, view?}`: an id as `world.object` takes it, or a bare `0x` handle | `{id, handle, frame, tick, view, outcome, stopped_at?, reason?, stages}` |
@@ -140,11 +140,13 @@ h2 agent render.parity '{"arm": true}'
 - **`render.head.current`.** Reads the head-look offset a producer set
   and what the last scene did with it: `enabled`, `player`, the
   offset's `yaw` and `pitch` (already clamped), the clamps `yaw_limit`
-  and `pitch_limit`, and `applied`, one row per game view the last
-  scene turned (`view`, `player`, `yaw`, `pitch`), in the order the
-  views opened; empty when no scene has drawn. `enabled` is false and
-  the angles 0 before any producer speaks; after a recenter the offset
-  is enabled at (0, 0). Types: `HeadCurrent` and `HeadAppliedView` in
+  and `pitch_limit`, `overtaken_yaw` and `overtaken_pitch` (what the
+  window's edge has turned into the player's own facing so far), and
+  `applied`, one row per game view the last scene turned (`view`,
+  `player`, `yaw`, `pitch`), in the order the views opened; empty when
+  no scene has drawn. `enabled` is false and the angles 0 before any
+  producer speaks; after a recenter the offset is enabled at (0, 0).
+  Types: `HeadCurrent` and `HeadAppliedView` in
   `crates/extensions/agent-proto/src/render.rs`, the method in
   `crates/extensions/game/src/head_look_glue.rs`.
 - **`render.capture`.** With `lighting: "retail" | "vibey" | "relight-on" |

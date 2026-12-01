@@ -250,16 +250,20 @@ pub fn head_applied() -> Vec<HeadApplied> {
     with_step(|step| step.head_applied.clone())
 }
 
-/// `camera` turned by `head` when `key` is one of `head`'s own game views:
-/// the offset's player's view, not the texture camera's (its index carries
-/// [`crate::one_frame::VIEW_BIT`]) and not another player's. The second
-/// return is the offset applied, `None` when the view keeps its camera.
-fn head_turned(head: HeadLook, key: ViewKey, camera: Camera) -> (Camera, Option<HeadLook>) {
-    let own = key.kind == ViewKind::Game
+/// Whether `key` is one of `head`'s own game views: the offset's
+/// player's, not the texture camera's (its index carries
+/// [`crate::one_frame::VIEW_BIT`]) and not another player's.
+fn head_own(head: HeadLook, key: ViewKey) -> bool {
+    key.kind == ViewKind::Game
         && key.player == head.player
         && key.view & crate::one_frame::VIEW_BIT == 0
-        && (head.yaw != 0.0 || head.pitch != 0.0);
-    if own {
+}
+
+/// `camera` turned by `head` when `key` is one of `head`'s own game
+/// views and the offset is not a zero one. The second return is the
+/// offset applied, `None` when the view keeps its camera.
+fn head_turned(head: HeadLook, key: ViewKey, camera: Camera) -> (Camera, Option<HeadLook>) {
+    if head_own(head, key) && (head.yaw != 0.0 || head.pitch != 0.0) {
         (camera.turned(head.yaw, head.pitch), Some(head))
     } else {
         (camera, None)
@@ -290,6 +294,7 @@ fn begin_step(step: &mut Step, m: &Ro<'_>) {
     step.shadow_open = false;
     step.menu = false;
     step.head_applied.clear();
+    native_render::head_present::seal_reset();
 }
 
 /// `render_views`' entry: a new scene. `present` samples the image the
@@ -377,8 +382,12 @@ pub(crate) fn game_record(mem: &dyn GuestMemory, key: ViewKey, camera: Camera,
         }
         set_game_clear(&mut step.builder, key, clear);
         let epoch = crate::native_map_work::bsp_generation();
+        let head_view = step.head.is_some_and(|head| head_own(head, key));
         let camera = match step.head {
-            Some(head) => {
+            Some(head) if head_own(head, key) => {
+                // What the view sealed with, for the present-rate refresh's
+                // turn since the seal; the gather below widens by its margin.
+                native_render::head_present::seal(key.view, head.player, head.yaw, head.pitch);
                 let (camera, turned) = head_turned(head, key, camera);
                 if let Some(turned) = turned {
                     step.head_applied.push(HeadApplied {
@@ -390,12 +399,19 @@ pub(crate) fn game_record(mem: &dyn GuestMemory, key: ViewKey, camera: Camera,
                 }
                 camera
             }
-            None => camera,
+            _ => camera,
         };
         let gather_camera = match step.visibility_lens {
             VisibilityLens::Display(factor) => native_render::camera::display_camera(camera, factor),
             VisibilityLens::Guest { frustum, .. } => native_render::camera::display_camera(camera, frustum),
             VisibilityLens::Retail => camera,
+        };
+        // The head's motion since the seal (`head_present`) draws within a
+        // margin: the gather covers whatever turn the presents may take.
+        let gather_camera = if head_view {
+            native_render::camera::margin_camera(gather_camera, native_render::head_present::MARGIN)
+        } else {
+            gather_camera
         };
         let visible = step.visibility.game_sections(&m, epoch, &gather_camera, view)
             .unwrap_or_else(|why| match why {

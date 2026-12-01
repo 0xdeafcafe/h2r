@@ -75,6 +75,7 @@ pub mod fog;
 pub mod fog_gpu;
 #[cfg(feature = "gpu")]
 pub mod frame_graph;
+pub mod head_present;
 #[cfg(feature = "gpu")]
 pub mod frame_owner;
 pub mod gels;

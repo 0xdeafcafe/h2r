@@ -60,6 +60,9 @@ pub struct DisplayRateStats {
     /// image's camera: no drawn view at their viewport, or a camera that
     /// cannot be inverted.
     pub marks_held: u64,
+    /// Game views the head's present-rate motion has turned at presents
+    /// (`head_present`): the freshest pose drawn between ticks.
+    pub head_moved: u64,
     /// Objects (instances) on display frames drawn at the blended pose.
     pub objects_blended: u64,
     /// Objects on display frames that snapped to the newer tick's pose: new,
@@ -91,9 +94,22 @@ pub fn marks_present(
     Present::display_frame(source.cloned(), cameras, fraction)
 }
 
+/// A genuine frame's present, its marks moved onto the cameras the head
+/// turned at the present (`head_present`): the same move a made frame's
+/// marks take, for a frame the head turned itself. `None` when the frame
+/// has no marks image.
+fn head_moved_present(
+    image: Option<&Arc<present_camera::Image>>,
+    cameras: &[Camera],
+) -> Option<(Present, MarkShifts)> {
+    Some(marks_present(None, image, Plan::Newest, cameras))
+}
+
 struct State {
     frames: DisplayLoop<Kept>,
     stats: DisplayRateStats,
+    /// Game views the head's present-rate motion has turned at presents.
+    head_moved: u64,
     /// The frame-rate setting (`graphics.fps`) as a display rate.
     rate: Box<dyn Fn() -> Rate + Send>,
 }
@@ -121,7 +137,11 @@ static ACTIVE: Mutex<Weak<Mutex<State>>> = Mutex::new(Weak::new());
 pub fn stats() -> Option<DisplayRateStats> {
     let state = ACTIVE.lock().unwrap_or_else(|e| e.into_inner()).upgrade()?;
     let state = state.lock().unwrap_or_else(|e| e.into_inner());
-    Some(DisplayRateStats { frames: state.frames.stats(), ..state.stats })
+    Some(DisplayRateStats {
+        frames: state.frames.stats(),
+        head_moved: state.head_moved,
+        ..state.stats
+    })
 }
 
 /// What the frame owner does on an idle turn.
@@ -148,6 +168,7 @@ impl Display {
         let state = Arc::new(Mutex::new(State {
             frames: DisplayLoop::new(Instant::now()),
             stats: DisplayRateStats::default(),
+            head_moved: 0,
             rate: Box::new(rate),
         }));
         *ACTIVE.lock().unwrap_or_else(|e| e.into_inner()) = Arc::downgrade(&state);
@@ -168,11 +189,26 @@ impl Display {
         match state.frames.swap(scene, frame.clone(), started, rate) {
             AtSwap::Newest => {
                 let mut f = frame.lock();
-                r.draw(&mut f, None);
-                f.present.clone()
+                let (_, cameras) = r.draw(&mut f, None);
+                state.head_moved += u64::from(crate::head_present::last_turned());
+                let image = match &f.present {
+                    Present::Guest {
+                        image: Some(image),
+                        ..
+                    } => Some(image),
+                    _ => None,
+                };
+                match head_moved_present(image, &cameras.drawn()) {
+                    Some((marks, shifts)) => {
+                        state.moved(shifts);
+                        marks
+                    }
+                    None => f.present.clone(),
+                }
             }
             AtSwap::Blend { a, alpha } => {
                 let (_, cameras) = r.draw(&mut frame.lock(), Some((&*a.scene, alpha)));
+                state.head_moved += u64::from(crate::head_present::last_turned());
                 let plan = Plan::Blend(alpha);
                 let (marks, shifts) = marks_present(a.frame.image.as_ref(), frame.image.as_ref(), plan, &cameras.drawn());
                 state.moved(shifts);
@@ -198,6 +234,7 @@ impl Display {
                     Plan::Newest => None,
                 };
                 let (_, cameras) = r.draw(&mut b.frame.lock(), from);
+                state.head_moved += u64::from(crate::head_present::last_turned());
                 let (marks, shifts) = marks_present(a.frame.image.as_ref(), b.frame.image.as_ref(), plan, &cameras.drawn());
                 state.moved(shifts);
                 state.blended(cameras.counts);

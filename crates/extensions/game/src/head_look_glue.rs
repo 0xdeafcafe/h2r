@@ -5,10 +5,14 @@
 //!
 //! One render row, at each view's start, publishes the offset; from there
 //! `scene_step::game_record` turns the offset's own game view with it,
-//! before anything is gathered or drawn. Nothing the game simulates —
-//! the player's aim, movement, vehicles, netcode — reads the turned
-//! camera: the game's own camera record keeps the controller's view, as
-//! it does with no head at all. The co-op look prediction turns the same
+//! before anything is gathered or drawn. Within the window nothing the
+//! game simulates — the player's aim, movement, vehicles, netcode —
+//! reads the turned camera: the game's own camera record keeps the
+//! controller's view, as it does with no head at all. At the window's
+//! edge the overtake takes over ([`overtake`]): what the head asks past
+//! the limits turns into the player's own facing, the same player-control
+//! write touch look makes, so the body follows the head outwards and the
+//! view never pins at the edge. The co-op look prediction turns the same
 //! views through its own copy of the record; the two offsets compose,
 //! each unknown to the other.
 //!
@@ -54,20 +58,83 @@ impl Feature for HeadLookGlue {
             hooks::render_rows::At::View,
             hooks::Kind::ObserveBefore,
             "publish the head-look offset",
-            move |_, _| render_bridge::scene_step::set_head_look(published()),
+            move |_, _| {
+                let published = published();
+                render_bridge::scene_step::set_head_look(published);
+                // The live offset for the present-rate refresh
+                // (`native_render::head_present`): the freshest pose the
+                // presents turn toward, until the next view seals with it.
+                #[cfg(feature = "desktop-runtime")]
+                native_render::head_present::set_live(
+                    input::head_look::current().map(|o| (o.player, o.yaw, o.pitch)),
+                );
+            },
         )
         // Reads no guest memory and writes none: only the frame step's
         // own state.
         .context_only()
         .optional();
+        b.tick()
+            .after("overtake head look past the window's edge", move |c| {
+                overtake(&c.ctx);
+                Ok(())
+            })
+            // Both rows write the player's facing; the touch turn lands
+            // first, the overtake after it, and after the rows the plan
+            // already orders there.
+            .after_feature(crate::touch_glue::FEATURE)
+            .after_feature(crate::skulls_custom::FEATURE)
+            .after_feature(crate::h1_hud_text::FEATURE)
+            .after_feature(crate::cheats::FEATURE)
+            .after_feature(crate::forge_glue::FEATURE)
+            .after_feature(crate::hud_kit::FEATURE);
         Ok(())
     }
+}
+
+/// The excess of the raw request over the window ([`excess`]): what a
+/// producer asked past the limits. `None` when nothing is asked.
+fn excess() -> Option<(u8, f32, f32)> {
+    let raw = input::head_look::raw()?;
+    let view = input::head_look::current()?;
+    Some((raw.player, raw.yaw - view.yaw, raw.pitch - view.pitch))
+}
+
+/// One tick's overtake: what the raw request asks past the window's edge
+/// turns into the player's own facing, exactly as a controller turn does
+/// (`touch_glue::turn`, the same player-control write touch look makes),
+/// and the request spends it. The body only ever follows the head
+/// outwards: a head returning into the window brings no body back with
+/// it, and the view comes home to the body the recenter way.
+fn overtake(c: &hooks::TickCtx) {
+    let Some((player, yaw, pitch)) = excess() else {
+        return;
+    };
+    if yaw == 0.0 && pitch == 0.0 {
+        return;
+    }
+    let mut m = c.memory();
+    let locked =
+        crate::touch_glue::LOOK_LOCKED + u32::from(player) * crate::touch_glue::LOOK_LOCKED_STRIDE;
+    if matches!(m.u8(locked), Ok(0))
+        && let Some(pc) = crate::touch_glue::record(&*m, u32::from(player))
+    {
+        // Our +yaw turns left, as the game's own facing does;
+        // `touch_glue::turn` takes a right turn, so the excess goes
+        // negated.
+        crate::touch_glue::turn(&mut *m, pc, (-f64::from(yaw), f64::from(pitch)));
+    }
+    // The request spends the excess whether or not the body could take
+    // it (the look locked, no record): the view holds the window's edge,
+    // and past it nothing extends until the head moves again.
+    input::head_look::absorb(yaw, pitch);
 }
 
 /// `render.head.current`'s reply: the offset a producer set, and the game
 /// views the last scene turned by it.
 fn current() -> HeadCurrent {
     let (yaw_limit, pitch_limit) = input::head_look::limits();
+    let (overtaken_yaw, overtaken_pitch) = input::head_look::overtaken();
     match input::head_look::current() {
         Some(offset) => HeadCurrent {
             enabled: true,
@@ -76,6 +143,8 @@ fn current() -> HeadCurrent {
             pitch: offset.pitch,
             yaw_limit,
             pitch_limit,
+            overtaken_yaw,
+            overtaken_pitch,
             applied: render_bridge::scene_step::head_applied()
                 .into_iter()
                 .map(|view| HeadAppliedView {
@@ -93,6 +162,8 @@ fn current() -> HeadCurrent {
             pitch: 0.0,
             yaw_limit,
             pitch_limit,
+            overtaken_yaw,
+            overtaken_pitch,
             applied: Vec::new(),
         },
     }
@@ -167,6 +238,22 @@ mod tests {
         assert_eq!(current.yaw_limit, input::head_look::YAW_LIMIT);
         assert_eq!(current.pitch_limit, input::head_look::PITCH_LIMIT);
         assert!(current.applied.is_empty(), "no scene has drawn");
+        input::head_look::clear();
+    }
+
+    #[test]
+    fn the_excess_is_what_the_window_holds_back() {
+        let _g = lock();
+        input::head_look::clear();
+        assert_eq!(excess(), None, "no producer has spoken");
+        input::head_look::set(0, 0.2, -0.1);
+        assert_eq!(excess(), Some((0, 0.0, 0.0)), "inside the window");
+        input::head_look::set(0, input::head_look::YAW_LIMIT + 0.3, -0.1);
+        assert_eq!(
+            excess(),
+            Some((0, 0.3, 0.0)),
+            "past the yaw edge, the ask beyond it"
+        );
         input::head_look::clear();
     }
 

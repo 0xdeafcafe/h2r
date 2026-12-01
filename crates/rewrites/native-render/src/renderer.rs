@@ -106,7 +106,11 @@ impl Renderer {
     pub fn draw(&mut self, f: &mut Frame, from: Option<(&FrameScene, f32)>) -> (FrameReport, Cameras) {
         self.targets.begin_scene(&f.scene);
         let blended = from.map(|(a, alpha)| frame_scene::blend::blend(a, &f.scene, alpha));
-        let cameras = Cameras::blended(&f.scene, blended.as_ref());
+        let mut cameras = Cameras::blended(&f.scene, blended.as_ref());
+        // The head's motion since the scene sealed (`head_present`): the
+        // genuine frame and the made frames both draw the freshest pose,
+        // within the margin the gather widened by. Zero with no producer.
+        crate::head_present::turned(&mut cameras);
         // A display frame draws the newer scene with the blended pose
         // (cameras, object nodes, part palette rows, light candidates)
         // substituted, so every stage reads it without knowing; the

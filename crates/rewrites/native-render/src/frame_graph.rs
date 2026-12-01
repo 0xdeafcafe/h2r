@@ -206,6 +206,21 @@ impl Cameras {
         self.views.iter().find(|(v, _)| *v == view).map(|(_, c)| *c)
     }
 
+    /// Turns `view`'s camera on the spot by (`yaw`, `pitch`), as
+    /// [`RenderCamera::turned`] does (`head_present`'s present-rate
+    /// refresh). `false` when the table holds no such view, or the turn
+    /// is a zero or unusable one the camera keeps.
+    pub fn turn(&mut self, view: u8, yaw: f32, pitch: f32) -> bool {
+        let Some((_, camera)) = self.views.iter_mut().find(|(v, _)| *v == view)
+        else {
+            return false;
+        };
+        let turned = camera.turned(yaw, pitch);
+        let moved = turned != *camera;
+        *camera = turned;
+        moved
+    }
+
     /// Every game view's camera as drawn, in the scene's order.
     pub fn drawn(&self) -> Vec<RenderCamera> {
         self.views.iter().map(|(_, c)| *c).collect()

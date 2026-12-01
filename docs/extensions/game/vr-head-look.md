@@ -88,6 +88,34 @@ record and the camera follows it. Co-op's `coop_look` turns the same
 views through its own copy of the guest record, for co-op prediction.
 Each is unknown to the other: the offsets compose.
 
+### The present-rate refresh
+
+A head moves faster than the game ticks, so the drawn camera turns again
+at every present (`native-render/src/head_present.rs`): the head's motion
+since the scene sealed, clamped to `head_present::MARGIN` (10°), turns
+each game view of the head's player after the blend built the camera
+table (`Renderer::draw`). The genuine frame and the made frames between
+ticks both draw the freshest pose. The gather covers it because
+`game_record` widens the gather lens by the same margin
+(`camera::margin_camera`) before the portal flood runs, and the marks
+follow: the cameras the frame drew with carry the turn to
+`display_rate::marks_present`, on a made frame and on a genuine one the
+head turned itself. `render.stats`' `display_rate.head_moved` counts the
+views so turned.
+
+### The window's edge
+
+What a producer asks past the window turns into the player's own facing:
+`head_look_glue`'s tick row takes the excess of the raw request over the
+clamped one and writes it to the player-control record exactly as touch
+look does (`touch_glue::turn`; the look locked, or no record, and the
+excess is dropped), and the request spends it
+(`input::head_look::absorb`). The body only ever follows the head
+outwards: a head returning into the window brings no body back with it,
+and the view comes home to the body the recenter way. Within the window
+nothing the game simulates reads the head; past its edge the body turns,
+aim and all, exactly as a controller turn does.
+
 ## Interfaces
 
 | Side | Who | What |
@@ -99,12 +127,14 @@ Each is unknown to the other: the offsets compose.
 
 ## Rules and limits
 
-- View-only. Nothing simulated reads the offset; the game's camera
-  record keeps the controller's view in every mode.
+- View-only within the window. Nothing simulated reads the offset; the
+  game's camera record keeps the controller's view. Past the window the
+  body follows the head (above), as a controller turn does.
 - Off means off. `H2_FEATURES=-head-look` and a silent producer both
   draw the game's own camera, bit for bit.
 - The clamp is the whole range: no producer turns the view past ±45°
-  yaw or ±30° pitch (`input::head_look::set`, `add`).
+  yaw or ±30° pitch (`input::head_look::current`), and the present-rate
+  turn past the seal past ±10° (`head_present::MARGIN`).
 - Known gap: the HUD reticle keeps the canvas point the game projected
   through the unrotated camera, so while the offset is non-zero it
   marks the aim's place in the game's view, not in the turned one.
@@ -119,22 +149,34 @@ Each is unknown to the other: the offsets compose.
   the offset's own game view turns; the texture view, a playerless
   view, another player's and a menu's keep their cameras.
 - **Test** `head_look.rs`: `set_clamps_to_the_limits`,
-  `add_accumulates_and_clamps`, `recenter_zeroes_but_stays_enabled`,
-  `clear_disables`, `non_finite_is_ignored_by_set_and_add`.
+  `the_request_is_raw_and_the_view_clamps_it`,
+  `recenter_zeroes_but_stays_enabled`, `clear_disables`,
+  `non_finite_is_ignored_by_set_and_add`.
 - **Test** `head_look_glue.rs`:
   `the_published_offset_keeps_its_player_and_angles`,
+  `the_excess_is_what_the_window_holds_back`,
   `a_disabled_producer_reports_disabled`.
+- **Test** `head_present.rs` (`native-render`): the motion since the
+  seal turns the sealed view, clamps to the margin, and no live offset
+  turns nothing; `camera.rs`'s `the_margin_lens_holds_the_turned_frustums_edges`.
 - **Code** `crates/extensions/game/src/coop_look.rs`: the co-op
   prediction turns the same views through its own copy of the guest
   record; the two offsets never meet.
+- **Run** An Ascension local game, offset 0.35 rad yaw: the game's view
+  record bit-identical before and after (`render.view.current`), the
+  offset applied to view 0 of player 0 (`render.head.current`), the
+  sim's per-tick digests flowing unchanged (`sim.hashes`), the capture
+  at the offset differing from the one without it well beyond the
+  same-window drift (`render.compare`), and the first-person weapon
+  keeping its world pose right of centre while the view turned left:
+  controller-locked arms.
 
 ## Not verified
 
-No game was run. Whether the first-person arms stay controller-aligned
-while the offset is non-zero: the first-person view re-reads the game's
-own camera, so they should, and only a run shows it. Whether the gather
-margin keeps the edges of the turned view filled at the clamps (±45°
-yaw, ±30° pitch).
+The present-rate refresh's smoothness and the window edge's catch-up
+are built and unit-tested but have had no game run yet. Whether the
+gather margin keeps the edges of the turned view filled at the clamps
+(±45° yaw, ±30° pitch) over a long play.
 
 ## Related
 

@@ -298,6 +298,10 @@ pub struct HeadCurrent {
     pub yaw_limit: f32,
     /// The pitch clamp, radians.
     pub pitch_limit: f32,
+    /// What the window's edge has turned into the player's own facing so
+    /// far, radians (`yaw`, `pitch`): the overtake.
+    pub overtaken_yaw: f32,
+    pub overtaken_pitch: f32,
     /// The game views the last scene turned by the offset, in the order
     /// they opened.
     pub applied: Vec<HeadAppliedView>,
@@ -704,6 +708,9 @@ pub struct DisplayRateStats {
     /// Views on display frames whose world marks were moved onto the
     /// camera the frame drew the view with.
     pub marks_moved: u64,
+    /// Game views the head-look present-rate motion has turned at
+    /// presents, since the loop began (`head_present`).
+    pub head_moved: u64,
     /// Views on display frames whose world marks kept their image's
     /// camera (no drawn view at their viewport).
     pub marks_held: u64,
