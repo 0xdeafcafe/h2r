@@ -77,7 +77,7 @@ import { KEYBOARD_FIELDS } from "./keyboardInput";
 import { rowAction, signInModel } from "./accountsModel";
 import { arriveRow, CONTINUE_ROW, EMPTY_VALUES, FIELD_INPUTS, FIELDS, fieldEnter, fieldTyped, filled, keyboardDone, keyboardFor, recoverFailed, selectRow, shownValues, type FieldName, type FieldValues, type Step } from "./accountFlow";
 import { afterBack, confirmAnswer, createFailed, createKeyboard, createKeyboardDone, EMPTY_CREATE, type CreateField, type CreateStep, type CreateValues } from "./accountFlow";
-import { codeBack, codeButton, COPIED_MS, savedAnswer, type CodeStep } from "./accountFlow";
+import { codeBack, codeButton, COPIED_MS, NEW_CODE_QUESTION, savedAnswer, type CodeStep } from "./accountFlow";
 import { arriveButton, createConfirmView } from "../xdash/code";
 import { recoverAccount } from "../state/recovery";
 import type { AccountRow } from "../xdash/accounts";
@@ -612,7 +612,7 @@ export default function Dashboard() {
     const input = a === "left" || a === "right" || a === "select" || a === "back" ? a : null;
     if (!input || !xdash) return false;
     const out = xdash.code(input);
-    if (out.kind === "answer") runCreate(confirmAnswer(out.button, createValues));
+    if (out.kind === "answer") runCreate(confirmAnswer(out.button === 0 ? 0 : 1, createValues));
     else if (out.kind === "back") runCreate(confirmAnswer(1, createValues));
     return out.kind !== "none";
   }
@@ -664,8 +664,9 @@ export default function Dashboard() {
       code: r?.code ?? null,
       revealed: codeRec.revealed(),
       left: r && codeRec.revealed() ? codeRec.left() : null,
-      // The authenticator setup on first look only (design.md section 7).
-      qr: r && codeRec.isNew() ? r.otpauth || null : null,
+      // The authenticator setup on first look (design.md section 7), and while APP shows it.
+      qr: r && codeRec.showSetup() ? r.otpauth || null : null,
+      secret: r && codeRec.showSetup() ? r.secret : null,
       copied: copied(),
       note: phase === "loading" ? "" : phase === "none" ? "NOT SET UP" : phase === "error" ? "UNAVAILABLE" : "",
     };
@@ -683,17 +684,24 @@ export default function Dashboard() {
           copiedTimer = setTimeout(() => setCopied(false), COPIED_MS);
         });
         return;
+      case "app": if (codeRec.rec()) codeRec.toggleSetup(); return;
+      case "new": {
+        const make = async () => { if (!(await codeRec.renew())) xdash?.tell("Couldn't make a new sign-in code. Try again.", () => {}); };
+        if (step.ask) xdash?.ask(NEW_CODE_QUESTION, "no", (a) => { if (a === "yes") void make(); });
+        else void make();
+        return;
+      }
       case "ask": xdash?.ask(step.text, step.defaultButton, (a) => runCode(savedAnswer(a))); return;
       case "leave": { const o = codeOpen(); setCodeOpen(null); o?.leave(); return; }
       case "stay": return;
     }
   }
-  /** Input on SIGN-IN CODE: left and right between SHOW CODE and COPY CODE, A presses, B leaves (or asks). */
+  /** Input on SIGN-IN CODE: left and right along SHOW, COPY, APP and NEW, A presses, B leaves (or asks). */
   function codeAct(a: Action): boolean {
     const input = a === "left" || a === "right" || a === "select" || a === "back" ? a : null;
     if (!input || !xdash) return false;
     const out = xdash.code(input);
-    if (out.kind === "answer") runCode(codeButton(out.button));
+    if (out.kind === "answer") runCode(codeButton(out.button, codeRec.phase() !== "none"));
     else if (out.kind === "back") runCode(codeBack(codeRec.isNew()));
     return out.kind !== "none";
   }

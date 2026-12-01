@@ -76,7 +76,7 @@ export interface XdashMenuApi {
   confirm(view: ConfirmView): void;
   /** The code level's SIGN-IN CODE showing `c` (flown to when the camera
    * is elsewhere), the highlight on `selected` when it arrives. */
-  codePanel(c: SignInCode, selected?: 0 | 1): void;
+  codePanel(c: SignInCode, selected?: number): void;
   /** Input on the Live level (FRIENDS, MESSAGES and their states): up and
    * down move the highlight (on a message's own state, past the bars' ends
    * they scroll its text, as page up and down do), A picks the lit bar, B
@@ -548,7 +548,7 @@ export default function XdashMenu(props: {
     setCodeSaid(said);
   };
   /** The pointer on YES or NO: the highlight moves to it, without a sound (by eye). */
-  const pointButton = (i: 0 | 1) => { if (x && !x.moving && x.screen === "code" && x.code().point(i)) showConfirmRows(); };
+  const pointButton = (i: number) => { if (x && !x.moving && x.screen === "code" && x.code().point(i)) showConfirmRows(); };
   /** The pointer on a List bar: the highlight moves to it, without a sound
    * (this project's; retail has no pointer). */
   const pointRow = (b: number) => { if (x && !x.moving && x.accounts().point(b)) showRows(); };
@@ -676,9 +676,9 @@ export default function XdashMenu(props: {
               ref={(el) => { confirmHits[i()] = el; }}
               class="dx-xdash-hit"
               aria-current={r.current ? "true" : undefined}
-              onPointerEnter={() => pointButton(i() as 0 | 1)}
-              onFocus={() => pointButton(i() as 0 | 1)}
-              onClick={() => { pointButton(i() as 0 | 1); props.onAccountPick?.(); }}
+              onPointerEnter={() => pointButton(i())}
+              onFocus={() => pointButton(i())}
+              onClick={() => { pointButton(i()); props.onAccountPick?.(); }}
             >
               <span class="dx-xdash-label">{r.label}</span>
             </button>

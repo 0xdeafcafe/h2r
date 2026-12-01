@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   afterBack, arriveRow, confirmAnswer, CONTINUE_ROW, createFailed, createKeyboard, createKeyboardDone, EMPTY_CREATE, continueStep, EMPTY_VALUES, FIELD_KEYBOARD, filled, keyboardDone, recoverFailed, selectRow, shownValues,
 } from "../src/dash/accountFlow";
-import { codeBack, codeButton, savedAnswer, SAVED_QUESTION } from "../src/dash/accountFlow";
+import { codeBack, codeButton, NEW_CODE_QUESTION, savedAnswer, SAVED_QUESTION } from "../src/dash/accountFlow";
 import { createMessage } from "../src/xdash/message";
 import { SignUpError } from "../src/state/account";
 import { RecoverError, recoverMessage } from "../src/state/recovery";
@@ -164,9 +164,13 @@ describe("SIGN-IN CODE: the post-code question", () => {
     expect(answer(m.act("select", 2))).toEqual({ kind: "leave" });
   });
 
-  test("B later (not first look) leaves without asking; SHOW reveals, COPY copies", () => {
+  test("B later (not first look) leaves without asking; SHOW reveals, COPY copies, APP toggles the setup, NEW asks only when a code exists", () => {
     expect(codeBack(false)).toEqual({ kind: "leave" });
     expect(codeButton(0)).toEqual({ kind: "reveal" });
     expect(codeButton(1)).toEqual({ kind: "copy" });
+    expect(codeButton(2)).toEqual({ kind: "app" });
+    expect(codeButton(3, true)).toEqual({ kind: "new", ask: true });
+    expect(codeButton(3, false)).toEqual({ kind: "new", ask: false });
+    expect(NEW_CODE_QUESTION).toContain("stops working");
   });
 });

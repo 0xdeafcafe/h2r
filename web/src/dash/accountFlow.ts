@@ -254,15 +254,21 @@ export function createFailed(err: unknown): { kind: "tell"; text: string; then: 
 // SIGN-IN CODE (docs/live/web/xdash/code.md, "Sign-in code"; the account
 // design's section 7 and Q3): the code level's `code` state, after a sign-up
 // (first look) or opened from the signed-in account (`Dashboard.tsx`
-// `openCodePanel`). SHOW CODE reveals the code for 30 s, COPY CODE copies its
-// digits; B on first look asks whether the code is saved, NO highlighted.
+// `openCodePanel`). SHOW reveals the code for 30 s, COPY copies its digits,
+// APP shows or hides the authenticator setup (the QR on the orb, the secret
+// in the hint), NEW makes a new code (asking first when there is one); B on
+// first look asks whether the code is saved, NO highlighted.
 
-/** How long COPY CODE reads COPIED after a copy, ms [by-eye] (retail has
+/** How long COPY reads COPIED after a copy, ms [by-eye] (retail has
  * no copy). */
 export const COPIED_MS = 2000;
 
 /** The post-code question [owner's decision] (Q3; mock code-confirm). */
 export const SAVED_QUESTION = "Have you saved your sign-in code? It's how you sign in on another device.";
+
+/** NEW's question when a code exists (account-page design, NEW CODE; the 2D
+ * page's words), NO highlighted. */
+export const NEW_CODE_QUESTION = "Make a new sign-in code? The current one stops working in every authenticator app it's in.";
 
 export type CodeStep =
   /** AskQuestion over the panel, `defaultButton` highlighted. */
@@ -272,10 +278,22 @@ export type CodeStep =
   /** The panel stays, the code on it. */
   | { kind: "stay" }
   | { kind: "reveal" }
-  | { kind: "copy" };
+  | { kind: "copy" }
+  /** The authenticator setup shown or hidden. */
+  | { kind: "app" }
+  /** NEW: `ask` first when a code would be replaced, else make one. */
+  | { kind: "new"; ask: boolean };
 
-/** A on a button: SHOW CODE (0) reveals, COPY CODE (1) copies. */
-export const codeButton = (button: 0 | 1): CodeStep => (button === 0 ? { kind: "reveal" } : { kind: "copy" });
+/** A on a button: SHOW (0) reveals, COPY (1) copies, APP (2) toggles the
+ * setup, NEW (3) makes a new code (`hasCode`: one exists, so it asks). */
+export function codeButton(button: number, hasCode = true): CodeStep {
+  switch (button) {
+    case 0: return { kind: "reveal" };
+    case 1: return { kind: "copy" };
+    case 2: return { kind: "app" };
+    default: return { kind: "new", ask: hasCode };
+  }
+}
 
 /** B, or leaving the panel: on first look the question, NO highlighted (the
  * retail passcode error's default, LT.xap:142); later straight off. */

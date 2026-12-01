@@ -117,8 +117,22 @@ export function confirmBox(): [number, number, number, number] {
   return [x0, y0, x1, y1];
 }
 
-/** A button's outline (square ends). */
-export function buttonOutline(i: number): P2[] {
-  const [x, top, w, h] = CONFIRM.buttons[i]!;
+/** The row's buttons for `n` buttons: YES and NO's two [capture], or four
+ * short ones (SIGN-IN CODE's SHOW, COPY, APP, NEW; the owner's decision on
+ * account-page sheet 3) sharing the same row, from YES's left end to NO's
+ * right end, at YES and NO's height and 9.4 gap, so each is 37.95 wide
+ * [derived]. [left, top, width, height] each. */
+export function buttonRow(n: 2 | 4): [number, number, number, number][] {
+  if (n === 2) return CONFIRM.buttons.map((b) => [...b] as [number, number, number, number]);
+  const [l, top, , h] = CONFIRM.buttons[0]!;
+  const [x1, , w1] = CONFIRM.buttons[1]!;
+  const gap = x1 - (l + CONFIRM.buttons[0]![2]);
+  const w = (x1 + w1 - l - 3 * gap) / 4;
+  return [0, 1, 2, 3].map((i) => [l + i * (w + gap), top, w, h]);
+}
+
+/** A button's outline (square ends): button `i` of a row of `n`. */
+export function buttonOutline(i: number, n: 2 | 4 = 2): P2[] {
+  const [x, top, w, h] = buttonRow(n)[i]!;
   return [[x, top], [x + w, top], [x + w, top - h], [x, top - h]];
 }

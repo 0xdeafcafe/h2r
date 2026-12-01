@@ -108,9 +108,9 @@ if (q.get("screen") === "accounts") {
 // SIGN-IN CODE's sample: a code, its seconds, and the QR's text.
 const codeArgs = (q.get("values") ?? "123456,17").split(",");
 const SAMPLE_QR = "otpauth://totp/h2%20live:MasterChief?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&issuer=h2%20live&algorithm=SHA1&digits=6&period=30";
-const signIn = { code: codeArgs[0] ?? "123456", left: codeArgs[1] ? +codeArgs[1] : null, revealed: q.get("hidden") !== "1", qr: q.get("qr") === "1" ? SAMPLE_QR : q.get("qr") };
+const signIn = { code: codeArgs[0] ?? "123456", left: codeArgs[1] ? +codeArgs[1] : null, revealed: q.get("hidden") !== "1", qr: q.get("qr") === "1" ? SAMPLE_QR : q.get("qr"), secret: "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP" };
 if (q.get("screen") === "code" && q.get("state") === "code") {
-  x.code().showCode(signIn, q.get("row") === "0" ? 0 : 1);
+  x.code().showCode(signIn, Math.min(3, Math.max(0, +(q.get("row") ?? 1) || 0)));
   x.goTo("code"); x.render(clock()); x.update(clock() + 3);
 } else if (q.get("screen") === "code") {
   x.code().showConfirm(createConfirmView(q.get("values") ?? "MasterChief", q.get("row") === "1" ? 1 : 0));

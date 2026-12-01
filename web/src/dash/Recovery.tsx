@@ -53,6 +53,9 @@ export interface RecoveryState {
   /** Set up (none yet), or ask to reset, or (asked) reset. */
   setupOrReset(): void;
   cancelReset(): void;
+  /** Set up or replace the code now (asked already, or none to replace),
+   *  the setup then showing; false with `error` set when the server refused. */
+  renew(): Promise<boolean>;
   copyCode(): Promise<boolean>;
 }
 
@@ -129,17 +132,19 @@ export function createRecovery(active: Accessor<boolean>): RecoveryState {
     if (active() && phase() === "ready" && left() <= 0 && !fetching && now() - lastFetch > 2000) void load(true);
   });
 
-  async function setup() {
+  async function setup(): Promise<boolean> {
     const c = ctx();
-    if (!c || busy()) return;
+    if (!c || busy()) return false;
     setBusy(true); setError(null);
     try {
       const r = await setupRecovery(c.api, c.aud, c.me);
       seq++;
       setRec(r); setPhase("ready"); setShowSetup(true); setConfirming(false);
       lastFetch = Date.now();
+      return true;
     } catch (x) {
       setError(`couldn't set up a sign-in code: ${(x as Error).message}`);
+      return false;
     } finally { setBusy(false); }
   }
 
@@ -153,6 +158,7 @@ export function createRecovery(active: Accessor<boolean>): RecoveryState {
       void setup();
     },
     cancelReset: () => setConfirming(false),
+    renew: setup,
     copyCode: async () => { const r = rec(); return r ? copyText(normalizeCode(r.code)) : false; },
   };
 }

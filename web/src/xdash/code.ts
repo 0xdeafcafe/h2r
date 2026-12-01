@@ -1,8 +1,9 @@
 // The code level (docs/live/web/xdash/code.md): retail's passcode verify
 // level (LT.xap, passcodeverify.xip's scene) framed as the create capture is,
 // with the confirm panel (confirm.ts) in its two states: `confirm`, CREATE
-// ACCOUNT?, and `code`, SIGN-IN CODE (the code in the value bar, SHOW CODE
-// and COPY CODE, and on first look the authenticator QR on the orb's disc).
+// ACCOUNT?, and `code`, SIGN-IN CODE (the code in the value bar, SHOW, COPY,
+// APP and NEW, and while APP's setup shows, as on first look, the
+// authenticator QR on the orb's disc).
 // The level keeps its orientation and field of view [data]; its camera stands
 // where the pod's sphere lands on the capture's orb [capture, solved]. The pod
 // body gives way to the create orb (createOrb.ts), drawn over the level; the
@@ -208,6 +209,8 @@ export interface SignInCode {
   qr: string | null;
   copied?: boolean;
   note?: string;
+  /** The authenticator secret while APP's setup shows (with `qr`), for its hint. */
+  secret?: string | null;
 }
 
 /** The masked code: an asterisk a digit [data] (the passcode level's
@@ -225,27 +228,41 @@ export function codeValue(c: SignInCode): string {
   return c.left === null ? shown : `${shown}  ${c.left}s`;
 }
 
+/** SIGN-IN CODE's buttons, left to right: SHOW, COPY, APP, NEW (the owner's
+ * decision on account-page sheet 3: four short buttons in the approved row). */
+export const CODE_BUTTONS = ["SHOW", "COPY", "APP", "NEW"] as const;
+
+/** The secret in groups of four, as the 2D page showed it. */
+const grouped = (s: string) => s.replace(/\s/g, "").replace(/(.{4})(?=.)/g, "$1 ");
+
 /** SIGN-IN CODE's words (our words, by eye: retail shows no code; mock
- * code-ours): the heading, the CODE plate, SHOW CODE and COPY CODE (COPIED
- * for a moment after a copy), and each button's hint. */
-export function signInCodeView(c: SignInCode, selected: 0 | 1): ConfirmView {
+ * code-ours, account-page sheet 3): the heading, the CODE plate, SHOW, COPY
+ * (COPIED for a moment after a copy), APP and NEW, and each button's hint
+ * (the hint tab says what each does; APP's, while its setup shows, the
+ * secret to type in). */
+export function signInCodeView(c: SignInCode, selected: number): ConfirmView {
   return {
     heading: "SIGN-IN CODE",
     label: "CODE",
     value: codeValue(c),
-    buttons: ["SHOW CODE", c.copied ? "COPIED" : "COPY CODE"],
+    buttons: ["SHOW", c.copied ? "COPIED" : "COPY", "APP", "NEW"],
     selected,
-    hints: ["Show the code for 30 seconds. It changes every 30 seconds.", "Keep this code. It's how you sign in on another device."],
+    hints: [
+      "Show the code for 30 seconds. It changes every 30 seconds.",
+      "Keep this code. It's how you sign in on another device.",
+      c.qr && c.secret ? `Scan the orb, or type ${grouped(c.secret)}` : "Add your code to an authenticator app.",
+      c.code ? "Make a new code. The old one stops working." : "Set up a code to sign in on another device.",
+    ],
   };
 }
 
-/** The button lit on arriving at SIGN-IN CODE: COPY CODE on first look, the
- * code showing [capture] (mock code-ours, signed off on sheet 10); SHOW CODE
+/** The button lit on arriving at SIGN-IN CODE: COPY on first look, the
+ * code showing [capture] (mock code-ours, signed off on sheet 10); SHOW
  * later, the code masked [by-eye]. */
-export const arriveButton = (firstLook: boolean): 0 | 1 => (firstLook ? 1 : 0);
+export const arriveButton = (firstLook: boolean): number => (firstLook ? 1 : 0);
 
 export type CodeInput = "left" | "right" | "select" | "back";
-export type CodeOutcome = { kind: "none" } | { kind: "moved" } | { kind: "back" } | { kind: "answer"; button: 0 | 1 };
+export type CodeOutcome = { kind: "none" } | { kind: "moved" } | { kind: "back" } | { kind: "answer"; button: number };
 
 export interface CodeScreen {
   readonly level: Level;
@@ -255,13 +272,13 @@ export interface CodeScreen {
   showConfirm(v: ConfirmView): void;
   /** SIGN-IN CODE showing `c`, in place: the highlight on `selected`, or,
    * without one, where it is while the state is already SIGN-IN CODE (else
-   * on SHOW CODE). */
-  showCode(c: SignInCode, selected?: 0 | 1): void;
-  /** Left and right move between the two buttons; A answers the lit one; B is back. */
+   * on SHOW). */
+  showCode(c: SignInCode, selected?: number): void;
+  /** Left and right move along the buttons (no wrap); A answers the lit one; B is back. */
   act(input: CodeInput, now: number): CodeOutcome;
   /** The pointer on button `i`: the highlight moves to it; false when it had it. */
-  point(i: 0 | 1): boolean;
-  /** The meshes to point at: `button:0`, `button:1`, `A`, `B`, and `qr` while it shows. */
+  point(i: number): boolean;
+  /** The meshes to point at: `button:0` on (one per button), `A`, `B`, and `qr` while it shows. */
   targets(): { key: string; meshes: THREE.Mesh[] }[];
   hover(which: "A" | "B" | null): void;
   advance(now: number): void;
@@ -349,8 +366,8 @@ export function createCodeScreen(firstOrder = 6000): CodeScreen {
   const level: Level = { name: "code", group, viewpoint, alpha };
   let state: CodeState = "confirm";
   let code: SignInCode | null = null;
-  const select = (i: 0 | 1): boolean => {
-    if (panel.view.selected === i) return false;
+  const select = (i: number): boolean => {
+    if (panel.view.selected === i || i < 0 || i >= panel.view.buttons.length) return false;
     panel.show(state === "code" && code ? signInCodeView(code, i) : { ...panel.view, selected: i });
     return true;
   };
@@ -368,8 +385,8 @@ export function createCodeScreen(firstOrder = 6000): CodeScreen {
     },
     act(input, now) {
       switch (input) {
-        case "left": return select(0) ? { kind: "moved" } : { kind: "none" };
-        case "right": return select(1) ? { kind: "moved" } : { kind: "none" };
+        case "left": return select(panel.view.selected - 1) ? { kind: "moved" } : { kind: "none" };
+        case "right": return select(panel.view.selected + 1) ? { kind: "moved" } : { kind: "none" };
         case "back": mats.flash("B", now); return { kind: "back" };
         case "select": mats.flash("A", now); return { kind: "answer", button: panel.view.selected };
         default: return { kind: "none" };
@@ -377,8 +394,7 @@ export function createCodeScreen(firstOrder = 6000): CodeScreen {
     },
     point: select,
     targets: () => [
-      { key: "button:0", meshes: panel.buttonMeshes(0) },
-      { key: "button:1", meshes: panel.buttonMeshes(1) },
+      ...panel.view.buttons.map((_, i) => ({ key: `button:${i}`, meshes: panel.buttonMeshes(i) })),
       { key: "B", meshes: podMeshes("MU_back_pod_outer") },
       { key: "A", meshes: podMeshes("MU_select_pod_outer") },
       ...(orb.qrMesh.visible ? [{ key: "qr", meshes: [orb.qrMesh] }] : []),

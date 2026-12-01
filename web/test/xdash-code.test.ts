@@ -1,13 +1,13 @@
 // The code level and its confirm panel (docs/live/web/xdash/code.md).
 import { describe, expect, test } from "bun:test";
 import * as THREE from "three";
-import { arriveButton, CAPTURE_ORB, captureNdc, codeValue, codeViewpoint, confirmPlane, MASKED, POD_SPHERE, PASSCODE_LEVEL, signInCodeView } from "../src/xdash/code";
+import { arriveButton, CAPTURE_ORB, CODE_BUTTONS, captureNdc, codeValue, codeViewpoint, confirmPlane, MASKED, POD_SPHERE, PASSCODE_LEVEL, signInCodeView } from "../src/xdash/code";
 import { qrEncode } from "../src/lib/qr";
 import { QR, qrLayout } from "../src/xdash/createOrb";
 import { measureData } from "../src/xdash/kit";
-import { buttonOutline, CONFIRM, CONFIRM_WORDS, PLATE_H } from "../src/xdash/confirmLayout";
+import { buttonOutline, buttonRow, CONFIRM, CONFIRM_WORDS, PLATE_H } from "../src/xdash/confirmLayout";
 import { stillCamera } from "../src/xdash/createOrb";
-import { measure } from "../src/xdash/text";
+import { BODY_CAP, layoutBody, measure } from "../src/xdash/text";
 
 describe("the code level", () => {
   test("the solved camera keeps the passcode level's turn and puts the pod's sphere on the capture's orb", () => {
@@ -67,13 +67,36 @@ describe("SIGN-IN CODE", () => {
     expect(codeValue({ ...code, code: null, note: "NOT SET UP" })).toBe("NOT SET UP");
   });
 
-  test("its words: SIGN-IN CODE, CODE, SHOW CODE and COPY CODE (COPIED after a copy), the hint on COPY CODE", () => {
+  test("its words: SIGN-IN CODE, CODE, SHOW, COPY (COPIED after a copy), APP and NEW, each with its hint", () => {
     const v = signInCodeView(code, 1);
-    expect([v.heading, v.label, ...v.buttons]).toEqual(["SIGN-IN CODE", "CODE", "SHOW CODE", "COPY CODE"]);
+    expect([v.heading, v.label, ...v.buttons]).toEqual(["SIGN-IN CODE", "CODE", ...CODE_BUTTONS]);
+    expect(v.hints).toHaveLength(4);
     expect(v.hints[1]).toBe("Keep this code. It's how you sign in on another device.");
+    expect(v.hints[2]).toBe("Add your code to an authenticator app.");
+    expect(v.hints[3]).toBe("Make a new code. The old one stops working.");
+    expect(signInCodeView({ ...code, code: null, note: "NOT SET UP" }, 3).hints[3]).toBe("Set up a code to sign in on another device.");
     expect(signInCodeView({ ...code, copied: true }, 1).buttons[1]).toBe("COPIED");
     expect(arriveButton(true)).toBe(1);
     expect(arriveButton(false)).toBe(0);
+  });
+
+  test("APP's setup: the secret in groups of four in the hint, within its three lines", () => {
+    const secret = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+    const hint = signInCodeView({ ...code, qr: "otpauth://totp/x", secret }, 2).hints[2]!;
+    expect(hint).toBe("Scan the orb, or type ABCD EFGH IJKL MNOP QRST UVWX YZ23 4567");
+    const W = CONFIRM_WORDS.hint;
+    expect(layoutBody(hint, (W.wrap / W.cap) * BODY_CAP, measureData).length).toBeLessThanOrEqual(3);
+  });
+
+  test("the four short buttons share YES and NO's row: same ends, gap and height [derived]", () => {
+    const four = buttonRow(4), two = buttonRow(2);
+    expect(four[0]![0]).toBeCloseTo(two[0]![0], 6);
+    expect(four[3]![0] + four[3]![2]).toBeCloseTo(two[1]![0] + two[1]![2], 6);
+    expect(four[1]![0] - (four[0]![0] + four[0]![2])).toBeCloseTo(two[1]![0] - (two[0]![0] + two[0]![2]), 6);
+    expect(four[0]![2]).toBeCloseTo(37.95, 2);
+    for (const b of four) expect([b[1], b[3]]).toEqual([two[0]![1], two[0]![3]]);
+    // Every word fits its short button, COPIED the longest.
+    for (const s of ["SHOW", "COPY", "COPIED", "APP", "NEW"]) expect(measureData(s) * CONFIRM_WORDS.button.cap).toBeLessThan(four[0]![2]);
   });
 
   test("the longest value fits its bar", () => {

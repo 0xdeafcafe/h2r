@@ -11,7 +11,7 @@
 
 import * as THREE from "three";
 import { ACCOUNTS_LEVEL } from "./accounts";
-import { buttonOutline, CONFIRM, CONFIRM_CHAMFER, CONFIRM_WORDS, FILLS, PLATE_H } from "./confirmLayout";
+import { buttonOutline, buttonRow, CONFIRM, CONFIRM_CHAMFER, CONFIRM_WORDS, FILLS, PLATE_H } from "./confirmLayout";
 import { BACKING_FEATHER, fieldsPlace } from "./fieldsLayout";
 import { createFilesMaterials } from "./filesMaterials";
 import { dataText, measureData } from "./kit";
@@ -19,16 +19,17 @@ import { gameHilite } from "./materials";
 import { flatMaterial, offset, polygonGeometry, ring, slabGeometry, slabMaterial, type P2 } from "./slab";
 import { BODY_CAP, CAP, layoutBody, textMesh } from "./text";
 
-/** What the panel shows: the heading, the field's label and value, the two
- * buttons' words, the highlighted button (0 the left), and the hint for each
- * button (the hint follows the highlight [data], UpdateRootMeta, S3.xap:3659-3786). */
+/** What the panel shows: the heading, the field's label and value, the
+ * buttons' words (two, YES and NO's, or four short ones: `buttonRow`), the
+ * highlighted button (0 the left), and the hint for each button (the hint
+ * follows the highlight [data], UpdateRootMeta, S3.xap:3659-3786). */
 export interface ConfirmView {
   heading: string;
   label: string;
   value: string;
-  buttons: readonly [string, string];
-  selected: 0 | 1;
-  hints: readonly [string, string];
+  buttons: readonly string[];
+  selected: number;
+  hints: readonly string[];
 }
 
 export interface ConfirmPanel {
@@ -37,8 +38,8 @@ export interface ConfirmPanel {
   readonly materials: THREE.ShaderMaterial[];
   readonly view: ConfirmView;
   show(v: ConfirmView): void;
-  /** Button `i`'s meshes (its bar), for the pointer. */
-  buttonMeshes(i: 0 | 1): THREE.Mesh[];
+  /** Button `i`'s meshes (its bar), for the pointer; none past the row. */
+  buttonMeshes(i: number): THREE.Mesh[];
 }
 
 /** The backing's feather in plane units [derived]: the field list's, in
@@ -106,7 +107,8 @@ export function createConfirmPanel(view: ConfirmView, order: number): ConfirmPan
   for (const [x, y] of CONFIRM.dots) slab(ring(x, y, CONFIRM.dotR, 16), flat);
   slab(CONFIRM.plate, jewel);
   slab(CONFIRM.bar, dark);
-  const buttons = [slab(buttonOutline(0), lit), slab(buttonOutline(1), flat)];
+  // Both rows are built (YES and NO's two, SIGN-IN CODE's four); the view's count shows one.
+  const rows = { 2: [0, 1].map((i) => slab(buttonOutline(i, 2), flat)), 4: [0, 1, 2, 3].map((i) => slab(buttonOutline(i, 4), flat)) };
 
   // The words, after every slab: Heading at its cap (CAP.heading a node unit),
   // Body in the data face (dataText, one unit a cap).
@@ -133,7 +135,9 @@ export function createConfirmPanel(view: ConfirmView, order: number): ConfirmPan
   let title = heading(view.heading.toUpperCase(), W.title.u, W.title.base, W.title.cap);
   let label = heading(view.label.toUpperCase(), W.label.u, W.label.base, W.label.cap);
   const value = body(view.value, W.value.u, W.value.base, W.value.cap, "middle");
-  const words = CONFIRM.buttons.map(([x, , w], i) => body(view.buttons[i]!, x + w / 2, W.button.base, W.button.cap, "middle"));
+  const wordsOf = (n: 2 | 4) => buttonRow(n).map(([x, , w]) => body("", x + w / 2, W.button.base, W.button.cap, "middle"));
+  const rowWords = { 2: wordsOf(2), 4: wordsOf(4) };
+  const rowOf = (v: ConfirmView): 2 | 4 => (v.buttons.length > 2 ? 4 : 2);
   // The hint: three Body lines at most, wrapped at the tab's width.
   const hintLines = [0, 1, 2].map((i) => body("", W.hint.u, W.hint.base - i * W.hint.pitch, W.hint.cap, "begin"));
   const swapHeading = (old: THREE.Mesh | null, s: string, w: { u: number; base: number; cap: number }) => {
@@ -156,9 +160,12 @@ export function createConfirmPanel(view: ConfirmView, order: number): ConfirmPan
     if (v.label !== current.label) label = swapHeading(label, v.label.toUpperCase(), W.label);
     current = v;
     value.setText(v.value);
-    buttons.forEach((b, i) => { b.material = i === v.selected ? lit : flat; });
-    words.forEach((w, i) => { w.setText(v.buttons[i]!); w.setColour(i === v.selected ? "HilightedType" : "NavType"); });
-    const lines = layoutBody(v.hints[v.selected], (W.hint.wrap / W.hint.cap) * BODY_CAP, measureData);
+    const n = rowOf(v);
+    for (const k of [2, 4] as const) {
+      rows[k].forEach((b, i) => { b.visible = k === n; b.material = i === v.selected ? lit : flat; });
+      rowWords[k].forEach((w, i) => { w.setText(k === n ? v.buttons[i] ?? "" : ""); w.setColour(i === v.selected ? "HilightedType" : "NavType"); });
+    }
+    const lines = layoutBody(v.hints[v.selected] ?? "",(W.hint.wrap / W.hint.cap) * BODY_CAP, measureData);
     hintLines.forEach((w, i) => w.setText(lines[i]?.text ?? ""));
   };
   show(view);
@@ -167,6 +174,6 @@ export function createConfirmPanel(view: ConfirmView, order: number): ConfirmPan
     materials,
     get view() { return current; },
     show,
-    buttonMeshes: (i) => [buttons[i]!],
+    buttonMeshes: (i) => { const b = rows[rowOf(current)][i]; return b ? [b] : []; },
   };
 }
