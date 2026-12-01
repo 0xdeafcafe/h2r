@@ -43,7 +43,13 @@ pub fn read(m: &dyn GuestMemory, args: [u32; 4]) -> Result<Request, RequestError
         *word = u32_at(record.wrapping_add(12 + 4 * i as u32))?;
     }
     let source = source.canonical();
-    let owner = if has(5) { owner(m, u32_at(record.wrapping_add(0x58))?, record)? } else { Owner::None };
+    // Flag bit 3: `0x189fe0` copied a sound object (source `+0x48`) to
+    // `+0x50`; clear, the sound has none (-1). A script line built by
+    // `0x189cd0` with no object has bit 3 clear and the payload at
+    // `+0x5c` uncopied (stack garbage), so the object never comes from
+    // the payload.
+    let object = if has(3) { u32_at(record.wrapping_add(OBJECT_AT))? } else { NONE };
+    let owner = if has(5) { owner(m, u32_at(record.wrapping_add(0x58))?, record, object)? } else { Owner::None };
     Ok(Request {
         tag: TagIndex(tag),
         channel: channel as u8,
@@ -74,9 +80,14 @@ pub const START_AT: u32 = 0x84;
 /// `0x21dc60` took it over, 0 for none.
 pub const OWN_TABLE_AT: u32 = 0x88;
 
-/// The owner a callback table names. The payload's first word is the
-/// object (Not verified in the design page: the payload layout).
-fn owner(m: &dyn GuestMemory, table: u32, record: u32) -> Result<Owner, RequestError> {
+/// Record `+0x50`: the sound's object, valid under flag bit 3
+/// (`0x189fe0` stores source `+0x48` there and sets bit 3 when it is not -1).
+pub const OBJECT_AT: u32 = 0x50;
+
+/// The owner a callback table names. The owner callbacks (`0x18c250`,
+/// `0x18c3b0`) take the sound's object: -1 is a script line with no
+/// speaker, alive and placed at the camera.
+fn owner(m: &dyn GuestMemory, table: u32, record: u32, object: u32) -> Result<Owner, RequestError> {
     let u32_at = |a: u32| m.u32(a).map_err(|_| RequestError::Unreadable(a));
     match table {
         STARTED_TABLE => return Ok(Owner::Started(Handle::from_raw(u32_at(record.wrapping_add(START_AT))?))),
@@ -84,7 +95,7 @@ fn owner(m: &dyn GuestMemory, table: u32, record: u32) -> Result<Owner, RequestE
             let start = Handle::from_raw(u32_at(record.wrapping_add(START_AT))?);
             let own = match u32_at(record.wrapping_add(OWN_TABLE_AT))? {
                 0 => Own::None,
-                inner => match owner(m, inner, record)? {
+                inner => match owner(m, inner, record, object)? {
                     Owner::Unit(object) => Own::Unit(object),
                     Owner::ScriptLine(object) => Own::ScriptLine(object),
                     _ => return Err(RequestError::UnknownOwner { table: inner, finish: 0 }),
@@ -95,7 +106,6 @@ fn owner(m: &dyn GuestMemory, table: u32, record: u32) -> Result<Owner, RequestE
         _ => {}
     }
     let finish = u32_at(table.wrapping_add(0x10))?;
-    let object = u32_at(record.wrapping_add(0x5c))?;
     match finish {
         UNIT_FINISH => Ok(Owner::Unit(object)),
         SCRIPT_LINE_FINISH => Ok(Owner::ScriptLine((object != NONE).then_some(object))),
@@ -118,7 +128,9 @@ mod tests {
         for i in 0..17 {
             g.put_u32(RECORD + 12 + 4 * i, 0x100 + i);
         }
-        g.put_u32(RECORD + 0x58, TABLE).put_u32(RECORD + 0x5c, 0xe001_0007);
+        // The object at `+0x50` (flag bit 3); the payload at `+0x5c` is residue
+        // the owner never reads (`0x12613f`: instance `+0x10` from `+0x50`).
+        g.put_u32(RECORD + 0x58, TABLE).put_u32(RECORD + OBJECT_AT, 0xe001_0007).put_u32(RECORD + 0x5c, 0xbad0_0bad);
         g.put_u16(RECORD + 0x8e, 0x80).put_u8(RECORD + 0x90, 9).put_u32(RECORD + 0x94, 2.5f32.to_bits());
         g.put_u32(RECORD + 0x98, 77).put_u16(RECORD + 0x9c, 1).put_u16(RECORD + 0x9e, 2);
         g.put_u32(TABLE + 0x10, finish);
@@ -127,7 +139,7 @@ mod tests {
 
     #[test]
     fn a_request_record_reads_into_a_request() {
-        let all = (1 << 1) | (1 << 5) | (1 << 6) | (1 << 7) | (1 << 8) | (1 << 9) | (1 << 10);
+        let all = (1 << 1) | (1 << 3) | (1 << 5) | (1 << 6) | (1 << 7) | (1 << 8) | (1 << 9) | (1 << 10);
         let g = guest(all, UNIT_FINISH);
         let r = read(&g, [0xe100_0004, 0x1203, RECORD, 2]).unwrap();
         assert_eq!((r.tag, r.channel, r.rule, r.word_04), (TagIndex(0xe100_0004), 3, 2, 0x1234));
@@ -143,10 +155,12 @@ mod tests {
         // No flags: every optional field absent, no owner.
         let r = read(&guest(0, 0), [1, 0, RECORD, u32::MAX]).unwrap();
         assert_eq!((r.rule, r.owner, r.flags_08, r.selection, r.gain_base), (-1, Owner::None, None, None, None));
-        // A script line with no object.
-        let mut g = guest(1 << 5, SCRIPT_LINE_FINISH);
-        g.put_u32(RECORD + 0x5c, NONE);
+        // A script line with no object: flag bit 3 clear, whatever `+0x50` holds.
+        let g = guest(1 << 5, SCRIPT_LINE_FINISH);
         assert_eq!(read(&g, [1, 0, RECORD, 0]).unwrap().owner, Owner::ScriptLine(None));
+        // A unit owner with bit 3 clear has no object either (-1).
+        let g = guest(1 << 5, UNIT_FINISH);
+        assert_eq!(read(&g, [1, 0, RECORD, 0]).unwrap().owner, Owner::Unit(NONE));
     }
 
     #[test]
@@ -172,7 +186,7 @@ mod tests {
     #[test]
     fn the_start_layer_tables_name_a_start() {
         // `0x44a1e0`: a sound a start's component admitted.
-        let mut g = guest(1 << 5, 0);
+        let mut g = guest((1 << 5) | (1 << 3), 0);
         g.put_u32(RECORD + 0x58, STARTED_TABLE).put_u32(RECORD + START_AT, 0xef73_0002);
         assert_eq!(read(&g, [1, 0, RECORD, 0]).unwrap().owner, Owner::Started(Handle::from_raw(0xef73_0002)));
         // `0x44a1c0`: a start's own sound, keeping the unit table it had.

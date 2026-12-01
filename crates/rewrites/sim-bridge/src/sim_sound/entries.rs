@@ -343,6 +343,9 @@ pub struct StartPath {
     pub service_events: u64,
     /// The table's finishes by [`Reason::name`]: which end empties it.
     pub ended: BTreeMap<&'static str, u64>,
+    /// The last finishes, oldest first: `(tag datum, owner kind, owner
+    /// object, reason, end tick, ticks run, ticks meant)`.
+    pub recent_ends: Vec<(u32, &'static str, Option<u32>, &'static str, u32, u32, Option<u32>)>,
     /// Looping sounds live now, and `0x21a250`'s calls, starts, the stale
     /// test's frees (`0x21b0e0`) and a dispose's deletes.
     pub loops: u64,
@@ -422,6 +425,11 @@ impl Table {
             playing: u64::from(self.sounds.instances().len()),
             service_events: l.service_events,
             ended: Reason::ALL.iter().map(|&r| (r.name(), c.ended(r))).collect(),
+            recent_ends: self
+                .sounds
+                .recent_ends()
+                .map(|e| (e.tag.0, e.owner, e.object, e.reason.name(), e.tick, e.ran, e.length))
+                .collect(),
             loops: u64::from(self.sounds.loops().len()),
             loop_calls: l.loop_calls,
             loop_starts: l.loop_starts,

@@ -177,6 +177,8 @@ Retail keeps a pointer to a table of functions per instance. The table is a clos
 | `Start { start, own }` | `0x44a1c0`, wrapping the request's own table | `own` hears it, then the start stops ([The start layer](#the-start-layer)); the stop-all tells no one | `own`'s |
 | `Started(start)` | `0x44a1e0` (alive `0x21d970` only) | nothing | nothing |
 
+The owner's object is the record's `+0x50`, which `0x189fe0` copies from its source `+0x48` and marks with flag bit 3; with bit 3 clear the sound has no object. The payload at `+0x5c` is not it: a script line `0x189cd0` starts with no speaker leaves the payload uncopied, and its alive callback `0x18c250` keeps an object of -1 alive, placed at the camera.
+
 Order is retail's: `ended` runs with the instance still in the pool (it gets `&Sounds`), and the slot is freed after (`0x127390`). The host is called for `Unit` and `ScriptLine` owners only, a `Start`'s `own` included (`Owner::host`); `None`, `Loop`, `Started` and the start part of `Start` are the table's own. `Reason` is an enum of the engine's reasons: `PlayedOut` (2), `OwnerGone` (3), `Faded` (4), `Superseded` (0xF) and the start failures.
 
 `sim_bridge::sim_sound::owner_host::GuestUnits` implements `OwnerHost` while unit and script state live in guest memory. A line's end runs in Rust over guest memory (`sim_bridge::sim_sound::units::line_end`); so does a mouth (`0x18c6a0`, `sim_bridge::unit_mouth`, counted as `sound.mouth_calls`; [The unit mouth](#the-unit-mouth)); the line-table clear is a counted guest write ([Counters](#counters)). They move to the object store when it lands, with no change to `Sounds`.

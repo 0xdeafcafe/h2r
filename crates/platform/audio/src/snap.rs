@@ -72,13 +72,6 @@ impl BufferId {
     }
 }
 
-impl StreamId {
-    /// An id saved with [`StreamId::raw`].
-    pub const fn from_raw(raw: u32) -> Self {
-        Self(raw)
-    }
-}
-
 impl MixInId {
     /// An id saved with [`MixInId::raw`].
     pub const fn from_raw(raw: u32) -> Self {

@@ -125,6 +125,9 @@ fn starts_json(p: &sim_bridge::sim_sound::entries::StartPath) -> serde_json::Val
         "admitted": p.admitted, "rejected_silent": p.rejected_silent, "rejected_full": p.rejected_full,
         "no_length": p.refused_no_length, "zero_length": p.zero_length,
         "playing": p.playing, "ended": p.ended,
+        "recent_ends": p.recent_ends.iter().map(|(tag, owner, object, reason, tick, ran, length)| serde_json::json!({
+            "tag": format!("{tag:#010x}"), "owner": owner, "object": object.map(|o| format!("{o:#010x}")), "reason": reason, "tick": tick, "ran": ran, "length": length,
+        })).collect::<Vec<_>>(),
         "loops": {
             "live": p.loops, "calls": p.loop_calls, "started": p.loop_starts,
             "freed_stale": p.loops_freed_stale, "deleted": p.loops_deleted,

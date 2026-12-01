@@ -516,6 +516,23 @@ impl Counters {
     }
 }
 
+/// How many finishes [`Sounds::recent_ends`] keeps.
+pub const RECENT_ENDS: usize = 48;
+
+/// One finish: the tag, the owner's kind, why, and how many ticks it ran.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EndNote {
+    pub tag: TagIndex,
+    pub owner: &'static str,
+    /// The owner's object, when it names one.
+    pub object: Option<u32>,
+    pub reason: Reason,
+    pub tick: u32,
+    pub ran: u32,
+    /// The ticks it was meant to run (`end - start`), `None` for no end.
+    pub length: Option<u32>,
+}
+
 /// The `kind::SOUND` store.
 pub struct Sounds {
     pub(crate) instances: Pool<Instance>,
@@ -530,6 +547,9 @@ pub struct Sounds {
     /// that queued them drains them.
     pub(crate) start_stops: Vec<Handle>,
     pub(crate) counters: Counters,
+    /// The last [`RECENT_ENDS`] finishes, oldest first, for `audio.voices`
+    /// (not saved, not hashed).
+    pub(crate) recent_ends: std::collections::VecDeque<EndNote>,
 }
 
 impl Default for Sounds {
@@ -551,6 +571,7 @@ impl Sounds {
             pending: Vec::new(),
             start_stops: Vec::new(),
             counters: Counters::default(),
+            recent_ends: std::collections::VecDeque::new(),
         }
     }
 
@@ -594,6 +615,11 @@ impl Sounds {
     pub fn chooser_mut(&mut self) -> &mut Chooser {
         &mut self.chooser
     }
+    /// The last finishes, oldest first ([`EndNote`]).
+    pub fn recent_ends(&self) -> impl Iterator<Item = &EndNote> {
+        self.recent_ends.iter()
+    }
+
     pub fn counters(&self) -> &Counters {
         &self.counters
     }
@@ -789,6 +815,18 @@ impl Sounds {
         }
         self.instances.free(handle).ok()?;
         self.counters.ended[Reason::ALL.iter().position(|&r| r == reason).unwrap_or(0)] += 1;
+        if self.recent_ends.len() == RECENT_ENDS {
+            self.recent_ends.pop_front();
+        }
+        self.recent_ends.push_back(EndNote {
+            tag: instance.tag,
+            owner: instance.owner.kind_name(),
+            object: instance.owner.unit(),
+            reason,
+            tick,
+            ran: tick.saturating_sub(instance.start),
+            length: instance.end.map(|e| e.saturating_sub(instance.start)),
+        });
         Some(TableEvent::Ended { handle, reason, tick })
     }
 
@@ -974,7 +1012,7 @@ impl Sounds {
         let starts = r.take(len)?;
         let starts = Pool::decode(kind, crate::starts::CAPACITY, crate::starts::POOL_NAME, 1, starts)?;
         r.end(kind)?;
-        Ok(Self { instances, chooser, loops, starts, pending: Vec::new(), start_stops: Vec::new(), counters: Counters::default() })
+        Ok(Self { instances, chooser, loops, starts, pending: Vec::new(), start_stops: Vec::new(), counters: Counters::default(), recent_ends: Default::default() })
     }
 
     pub fn section_hash(&self) -> u64 {

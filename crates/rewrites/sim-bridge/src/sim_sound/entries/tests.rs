@@ -864,7 +864,7 @@ fn the_walk_releases_a_sound_start_whose_unit_is_gone() {
     let mut g = with_tag(guest(4));
     // A unit's line (flag bit 5, finish `0x18c8c0`); the objects array is empty.
     let unit_table = RECORD + 0x700;
-    g.put_u32(RECORD, (1 << 10) | (1 << 5)).put_u32(RECORD + 0x58, unit_table).put_u32(RECORD + 0x5c, 0xe001_0007);
+    g.put_u32(RECORD, (1 << 10) | (1 << 5) | (1 << 3)).put_u32(RECORD + 0x58, unit_table).put_u32(RECORD + 0x50, 0xe001_0007);
     g.put_u32(unit_table + 0x10, request::UNIT_FINISH);
     with_effect(&mut g, &[(SOUND_GROUP, TAG, 0.0, 1)]);
     with_gate(&mut g, true);

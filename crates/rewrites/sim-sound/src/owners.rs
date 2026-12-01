@@ -40,6 +40,20 @@ pub enum Owner {
     Started(Handle),
 }
 
+impl Owner {
+    /// The variant's name, for `audio.voices`' recent ends.
+    pub fn kind_name(&self) -> &'static str {
+        match self {
+            Owner::None => "none",
+            Owner::Unit(_) => "unit",
+            Owner::ScriptLine(_) => "script_line",
+            Owner::Loop { .. } => "loop",
+            Owner::Start { .. } => "start",
+            Owner::Started(_) => "started",
+        }
+    }
+}
+
 /// The owner a start's sound had before the start took it over: the ones a
 /// request record can name (finish `0x18c8c0`, `0x18c910`, or no table).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
