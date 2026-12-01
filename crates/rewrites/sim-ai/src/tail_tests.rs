@@ -150,7 +150,8 @@ macro_rules! with_cx {
     ($w:expr, $cx:ident, $body:expr) => {{
         let w = &mut $w;
         let players = Players::default();
-        let game = Game::default();
+        let mut game = Game::default();
+        game.inputs.engine = Some(sim_game::engine::Env::default());
         let nav = Nav::default();
         let mut $cx = AiCx {
             ai: &mut w.ai,
@@ -479,4 +480,30 @@ fn a_kind_outside_the_tables_stops_by_name() {
     let mut l = link(0, 0);
     let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| with_cx!(w, cx, actor_tail::f1e54d0(&mut cx, &mut l, 7).await)));
     assert!(r.is_err());
+}
+
+#[test]
+fn a_kind_past_the_team_table_reads_the_guest_memory_after_it() {
+    // 25bf10 indexes the table at 0x471088 by the other actor's kind with no bound: kind 18 reads the
+    // pointer at 0x4710d0, and the row's word +6 there is compared with the actor's kind.
+    let mut w = World::new();
+    let (a, b) = (w.actor(0), w.actor(0));
+    w.ai.actors.get_mut(a).expect("live").set_o4(5);
+    w.ai.actors.get_mut(b).expect("live").set_o4(18);
+    w.probe.write_mem(0x471088 + 18 * 4, &0x5000u32.to_le_bytes());
+    w.probe.write_mem(0x5006, &5i16.to_le_bytes());
+    with_cx!(w, cx, crate::perception::f25bf10(&mut cx, a, NONE, b).await);
+    let told: Vec<u32> = w.probe.calls.iter().filter(|(addr, _)| *addr == 0x1a8220).map(|(_, a)| a.stack[0]).collect();
+    assert_eq!(told, vec![0x3e]);
+}
+
+#[test]
+fn the_location_plane_test_gets_its_point_in_edi() {
+    use crate::entry::{Reg, Slot};
+    let mut w = World::new();
+    let place = crate::x::coll::Location { leaf: 1, cluster: 2, bsp: 0 };
+    with_cx!(w, cx, crate::x::coll::f11c120(&mut cx, place, [1.0, 2.0, 3.0], 0).await);
+    let mem = &w.probe.calls[0].1.mem;
+    let point = mem.iter().flatten().find(|m| m.at == Slot::Reg(Reg::Edi)).expect("edi points at the point");
+    assert_eq!(point.words, vec![1.0f32.to_bits(), 2.0f32.to_bits(), 3.0f32.to_bits()]);
 }

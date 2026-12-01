@@ -832,7 +832,7 @@ pub async fn f269870(cx: &mut AiCx<'_>, clump: u32) {
     while x::obj::fbaeb0(cx, &mut it).await {
         let object = it[2];
         let cluster = i32::from(l2::body_u16(cx, object, 0x2c) as i16);
-        let hit = match usize::try_from(cluster >> 5).ok().and_then(|w| bits.get(w)) {
+        let hit = match mask_word(&bits, &it, cluster >> 5) {
             Some(w) => w & (1 << (cluster & 31)) != 0,
             None => logging::gap!(false, "sim-ai gap: cluster {cluster} outside the cluster mask of {clusters} (0x269870)"),
         };
@@ -1048,6 +1048,31 @@ fn short_sort<T>(v: &mut [T], lo: usize, mut hi: usize, cmp: &dyn Fn(&T, &T) -> 
         }
         v.swap(max, hi);
         hi -= 1;
+    }
+}
+
+/// The word `w` of the cluster mask as `269b56` tests it: `test [esp+eax*4+34h]`, no bounds. The mask
+/// starts at `esp+0x34`, and the four words below it (`esp+0x24` to `0x30`) are the object
+/// iterator `it` that `fbaeb0` walks, so a cluster of -1 to -128 (the object is in no cluster) reads the
+/// iterator's words, the last one (`0x86868686` at the start) first. Beyond that it is other locals.
+fn mask_word(bits: &[u32], it: &[u32; 4], w: i32) -> Option<u32> {
+    match w {
+        -4..=-1 => Some(it[(4 + w) as usize]),
+        _ => usize::try_from(w).ok().and_then(|w| bits.get(w)).copied(),
+    }
+}
+
+#[cfg(test)]
+mod mask_tests {
+    use super::mask_word;
+
+    #[test]
+    fn a_cluster_of_none_reads_the_iterators_last_word() {
+        let it = [0x1023, 0, u32::MAX, 0x8686_8686];
+        let w = mask_word(&[0b10], &it, -1 >> 5).expect("inside the iterator");
+        assert_ne!(w & (1 << (-1i32 & 31)), 0);
+        assert_eq!(mask_word(&[0b10], &it, 0), Some(0b10));
+        assert_eq!(mask_word(&[0b10], &it, -5), None);
     }
 }
 

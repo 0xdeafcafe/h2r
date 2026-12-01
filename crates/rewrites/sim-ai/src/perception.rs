@@ -443,6 +443,19 @@ const TEAM_ROW: [u8; 12] = [2, 8, 5, 6, 3, 2, 9, 9, 1, 4, 7, 0];
 /// The word at `+6` of each of the twelve rows at `0x471010`.
 const ROW_W6: [i16; 12] = [-1, -1, -1, -1, -1, 0, -1, -1, -1, -1, -1, -1];
 
+/// The word `+6` of the row the table at `0x471088` names for the kind `kind`. Retail indexes the table
+/// without a bound (`movsx edx,ax; mov edx,[edx*4+471088h]`): a kind past the twelve entries reads the
+/// guest memory that follows them, so it is read from there.
+fn team_row_w6(cx: &mut AiCx<'_>, kind: i16) -> i16 {
+    if let Some(&r) = usize::try_from(kind).ok().and_then(|i| TEAM_ROW.get(i)) {
+        return ROW_W6[usize::from(r)];
+    }
+    let row = cx.mem_u32(0x471088u32.wrapping_add((i32::from(kind) as u32).wrapping_mul(4)));
+    let mut w = [0u8; 2];
+    cx.mem_read(row.wrapping_add(6), &mut w);
+    i16::from_le_bytes(w)
+}
+
 /// `25bf10` (`eax` an actor, `edx` a prop reference or none, stack 0 another actor): when the pair is
 /// not hostile (the prop's flag `+0x23`, or the allegiance of the two teams `1df560` for none), the
 /// other actor is told (`1a8220`, 0x3e or 0x3f) when the first stands within eight units of it and
@@ -467,11 +480,8 @@ pub async fn f25bf10(cx: &mut AiCx<'_>, actor: Handle, reference: u32, other: Ha
     let (ka, kb) = (a.o4(), b.o4());
     // `[0x45dc90]` is 64.0.
     if 64.0f32 > sum {
-        let row = match usize::try_from(kb).ok().and_then(|i| TEAM_ROW.get(i)) {
-            Some(&r) => usize::from(r),
-            None => panic!("sim-ai: perception (0x25bf10): kind {kb} is outside the 12 team rows"),
-        };
-        if ka == ROW_W6[row] {
+        let w6 = team_row_w6(cx, kb);
+        if ka == w6 {
             x::ai::f1a8220(cx, other, [0x3e, 1, 3, 1, 0x2f, 3]).await;
         } else if ka == kb {
             x::ai::f1a8220(cx, other, [0x3f, 1, 3, 1, 0x2f, 3]).await;
@@ -797,6 +807,27 @@ pub fn f25d690(cx: &AiCx, reference: u32) -> Obs {
         return Obs::Prop(prop);
     }
     Obs::Track(track)
+}
+
+/// `25d690` of a null record, as retail's `25d020` calls it when the reference was found there: the
+/// zero page reads kind 0 (the row's word `+6` is not 1) and track slot 0.
+fn f25d690_null(_cx: &AiCx) -> Obs {
+    if l2::kind_row(0, 0x25d690).0 == 1 { Obs::Prop(0) } else { Obs::Track(0) }
+}
+
+/// The `0x6c` bytes `25d020` copies of an observation block (the block and the two bytes after it).
+fn obs_block(ai: &crate::store::Ai, obs: Obs) -> Vec<u8> {
+    match obs {
+        Obs::Prop(p) => l2::prop(ai, p).bytes[0x58..0x58 + 0x6c].to_vec(),
+        Obs::Track(t) => l2::track(ai, t).bytes[4..4 + 0x6c].to_vec(),
+    }
+}
+
+fn set_obs_block(ai: &mut crate::store::Ai, obs: Obs, block: &[u8]) {
+    match obs {
+        Obs::Prop(p) => l2::prop_mut(ai, p).bytes[0x58..0x58 + 0x6c].copy_from_slice(block),
+        Obs::Track(t) => l2::track_mut(ai, t).bytes[4..4 + 0x6c].copy_from_slice(block),
+    }
 }
 
 /// `25d700` (`ecx` a prop reference): the slot of the reference's track, whose block at `+0x70` is
@@ -1334,7 +1365,7 @@ pub async fn f25ccd0(cx: &mut AiCx<'_>, eye: Option<&Eye>, b: &mut [u8], object:
         }
     }
     let place = x::coll::Location { leaf: rd32(b, 0x28), cluster: rd16(b, 0x2c) as i16, bsp: rd16(b, 0x2e) as i16 };
-    let hit = x::coll::f11c120(cx, place, 0).await;
+    let hit = x::coll::f11c120(cx, place, [rdf(b, 0x10), rdf(b, 0x14), rdf(b, 0x18)], 0).await;
     wr8(b, 0x69, u8::from(hit));
     wr32(b, 0x3c, NONE);
     wr8(b, 0x65, 0);
@@ -1867,8 +1898,10 @@ pub async fn f25bcf0(cx: &mut AiCx<'_>, reference: u32, other: u32, actor: Handl
 /// the point kept. With `mode` 2 the unit is told (`25b620`, the fresh flag). A track ends with the
 /// reference's score at `+0x3c` (`265d30`). True, but for the none case.
 ///
-/// A second reference whose observation is a different, newer block would copy it over this one (and
-/// take its direction and range): it is the same record as this one in every call, so it stops by name.
+/// With `other` set, the observation of the record the prologue kept (`25d690`) is compared with this
+/// reference's: a newer one is copied over it (`0x6c` bytes), the track takes its direction (`+0x94`)
+/// and the reference's range (`+0x28`) is the eye's distance to the point. The prologue's record is
+/// null when `reference` was none, so retail reads the zero page there: kind 0, track slot 0.
 pub async fn f25d020(
     cx: &mut AiCx<'_>,
     actor: Handle,
@@ -1902,12 +1935,31 @@ pub async fn f25d020(
                 f25c860(cx, reference).await;
             }
             if other != NONE {
-                if !given {
-                    crate::gap!((), "a second reference with none for the first (reads address 0x18)", 0x25d020);
-                }
-                let again = f25d690(cx, reference);
-                if again != obs {
-                    crate::gap!((), "a second observation, a different block", 0x25d020);
+                // Retail reads the second observation through the record pointer its prologue
+                // kept, which is null when the reference was found here: the zero page.
+                let again = if given { f25d690(cx, reference) } else { f25d690_null(cx) };
+                if again != obs && (rd32(again.bytes(&cx.ai), 0) as i32) > (rd32(obs.bytes(&cx.ai), 0) as i32) {
+                    let block = obs_block(&cx.ai, again);
+                    set_obs_block(&mut cx.ai, obs, &block);
+                    if track != NONE {
+                        // `25d740` of the same record: its track's block at `+0x94`.
+                        let from = if given { f25d740(cx, reference) } else { Some(0) };
+                        if let Some(from) = from {
+                            let dir = l2::rd_vec(l2::track_block(l2::track(&cx.ai, from)), 0x94);
+                            l2::wr_vec(l2::tb(cx, track), 0x94, dir);
+                        }
+                    }
+                    let at = {
+                        let b = obs.bytes(&cx.ai);
+                        [rdf(b, 4), rdf(b, 8), rdf(b, 12)]
+                    };
+                    let mut eye = [0u32; 14];
+                    if f2641c0(cx, actor, at, &mut eye).await {
+                        let x87 = fp::x87();
+                        let d = |i: usize| x87.sub(fp::ld(&x87, at[i]), fp::ld(&x87, f32::from_bits(eye[i])));
+                        let dist = fp::length3(&x87, d(0), d(1), d(2));
+                        l2::prop_ref_mut(&mut cx.ai, reference).set_o28(f32::from_bits(x87.store32(dist)));
+                    }
                 }
             } else if (rd32(obs.bytes(&cx.ai), 0) as i32) < cx.tick.tick as i32 {
                 let held = l2::prop_ref(&cx.ai, reference).object();
