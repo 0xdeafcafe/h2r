@@ -127,15 +127,15 @@ frames show the game between ticks, as natively.
   two 30 Hz ticks of logical time. When none presented it asks for a
   frame between ticks (`h2rt_draw`, "The frame"). A 60 Hz display steps
   at about every frame and a 120 Hz one at about every other; both run
-  the game at 30 ticks a second.
+  the game at 30 ticks a second. Behind (a step still due), the next
+  frame runs as the next task (`soon`, `workerFrames.ts`), not at vsync.
 - A page more than two ticks behind (`machine::MAX_CATCH_UP`: a hidden
   tab, whose animation frames stop, a long step, a load) counts again
   from the present (`Pacer::max_lag`), rather than hurrying the game
   through the time it lost.
 - Steps still end at a present or at the logical frame deadline
   (`frame_hz`, 60), so a tick is about two steps.
-- Option `pace=off` steps at every animation frame, as fast as the
-  display runs (a benchmark; the game then runs at the display's speed).
+- Option `pace=off` steps at every animation frame (a benchmark).
 
 Guest RAM is the runtime's `Backing::Heap` block in linear memory
 (`h2rt_ram_base`, `h2rt_ram_len`). Every guest access the lifted code

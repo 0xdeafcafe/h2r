@@ -464,7 +464,10 @@ async function start(q: Extract<GameRequest, { op: "start" }>) {
         performance.clearMeasures();
       }
     }
-    clock.next(run);
+    // Behind (a step was still due when the frame stopped): go on at once
+    // rather than idle until the display's next frame; caught up: wait for it.
+    if (frame.capped) clock.soon(run);
+    else clock.next(run);
   };
   clock.next(run);
 }
