@@ -293,6 +293,7 @@ surface, clearing the rest to black.
   the first redraw that acquires lifts it. Each turn asks once at most,
   however many of its checks (debug menu, banner, watermark, editor
   plate, Theater, display grid) want a redraw. The game runs on.
+  Measurements: [play-memory-cpu.md](notes/play-memory-cpu.md).
 - **Vsync**: `AutoVsync` (Fifo) by default, `AutoNoVsync` with
   `vsync: false`. This only affects the window; guest pacing is separate.
 - **Display rate** (`AppConfig::fps`, `H2_FPS=30|60|120|uncapped`, `h2 play
