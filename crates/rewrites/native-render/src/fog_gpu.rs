@@ -1122,13 +1122,17 @@ impl FogSet {
             }
         }
         let mut materials = HashMap::new();
+        // Why a material in `programs` is not in `materials`.
+        let mut left_out: HashMap<u16, &'static str> = HashMap::new();
         'material: for (material, passes) in programs {
             if passes.is_empty() {
+                left_out.insert(material, "its material has no fog pass");
                 continue;
             }
             let words = passes[0].words;
             if passes.iter().any(|p| p.words != words) {
-                continue; // the passes disagree on the fog: not drawn
+                left_out.insert(material, "its material's passes disagree on the fog words");
+                continue; // not drawn
             }
             let mut gpus = Vec::with_capacity(passes.len());
             let mut frame_views = Vec::with_capacity(passes.len());
@@ -1136,27 +1140,37 @@ impl FogSet {
                 let mut program = p.program;
                 program.rigid = p.rigid.clone().map(Box::new);
                 let Some(g) = crate::program::material_gpu(device, queue, program, stage_image, layered, &mut images) else {
+                    left_out.insert(material, "its material's stage image did not upload");
                     continue 'material;
                 };
                 let mut views: [Vec<wgpu::TextureView>; 4] = Default::default();
                 for (n, count) in p.frames.iter().enumerate() {
                     // A frame stage the program does not sample binds nothing.
                     let Some(count) = count.filter(|_| g.program.dims[n].is_some()) else { continue };
-                    let Stage::Bitmap { bitmap, .. } = g.program.stages[n] else { continue 'material };
+                    let Stage::Bitmap { bitmap, .. } = g.program.stages[n] else {
+                        left_out.insert(material, "its material's frame stage is not a bitmap");
+                        continue 'material;
+                    };
                     if g.program.dims[n] != Some(shaders::psh::TextureDim::D2) {
+                        left_out.insert(material, "its material's frame stage is not 2D");
                         continue 'material; // a layered frame stage
                     }
                     for i in 0..count {
-                        let Some(image) = stage_image(Stage::Bitmap { bitmap, image: i }) else { continue 'material };
+                        let Some(image) = stage_image(Stage::Bitmap { bitmap, image: i }) else {
+                            left_out.insert(material, "its material's frame stage image did not upload");
+                            continue 'material;
+                        };
                         views[n].push(g.frame_view(device, queue, n, image));
                     }
                 }
                 if frame_choices(p.frames).is_none() {
+                    left_out.insert(material, "its material's frame stages have no frame choice");
                     continue 'material;
                 }
                 // A pass's frame images and its per-view engine textures
                 // are not bound together.
                 if p.frames.iter().any(Option::is_some) && engine_stages(&g.program).iter().any(Option::is_some) {
+                    left_out.insert(material, "its material mixes frame images with per-view engine textures");
                     continue 'material;
                 }
                 frame_views.push(views);
@@ -1177,7 +1191,7 @@ impl FogSet {
         let mut refusals: HashMap<(Owner, u8), &'static str> = HashMap::new();
         parts.retain(|&(key, (_, _, _, material))| {
             let Some(m) = materials.get(&material) else {
-                refusals.insert(key, "its material did not upload (a stage image, a frame stage or the passes' fog words)");
+                refusals.insert(key, left_out.get(&material).copied().unwrap_or("its material has no fog program built for it"));
                 return false;
             };
             let kept = match key.0 {
@@ -2529,7 +2543,7 @@ mod selection_tests {
         let set = FogSet::new(&ctx.device, &ctx.queue, &world, parts, [(0, vec![program])].into(), &mut |_| None, &mut |_| None);
         assert!(set.is_empty(), "a 2D image source has no cube to bind");
         assert!(!set.draws_part(Owner::Cluster(0), 0));
-        assert!(set.refusal(Owner::Cluster(0), 0).is_some_and(|why| why.starts_with("its material did not upload")), "the refusal is named");
+        assert!(set.refusal(Owner::Cluster(0), 0).is_some_and(|why| why == "its material's stage image did not upload"), "the refusal is named");
     }
 
     /// A layer-15 implementation sampling engine texture `id` at stage 0.

@@ -1074,10 +1074,14 @@ impl LightsWorld {
     /// ranges of one material and program join.
     fn resolve_shadow_parts(
         &self,
+        c: &LightConstants,
         layer: usize,
         parts: Vec<(usize, WorldDraw)>,
         gel: Option<u32>,
     ) -> Result<Vec<Planned>, Keep> {
+        // The light's inputs, as its lit passes take them: a caster or
+        // receiver program reads the same engine inputs (`engine_inputs`).
+        let inputs = LightInputs::from_constants(c).without_colours();
         let mut out: Vec<Planned> = Vec::new();
         let mut pending = false;
         for (imp, draw) in parts {
@@ -1091,9 +1095,9 @@ impl LightsWorld {
             let placement = self.placement(draw.owner)?;
             let class = u32::from(residency::classification(draw.owner));
             let resolved = if layer == CASTER_LAYER {
-                self.resolver.world_shadow(lit, imp, class, None)
+                self.resolver.world_shadow(lit, inputs, imp, class, None)
             } else {
-                self.resolver.world_receiver(lit, layer, imp, class, None)
+                self.resolver.world_receiver(lit, inputs, layer, imp, class, None)
             };
             let resolved = match resolved {
                 Err(Keep::MaterialPending) => {
@@ -1148,6 +1152,7 @@ impl LightsWorld {
     /// strip start ([`split_wound`]).
     fn resolve_shadow_model(
         &self,
+        c: &LightConstants,
         layer: usize,
         lights: &Arc<models::ModelLights>,
         entry: &LightEntry,
@@ -1162,11 +1167,12 @@ impl LightsWorld {
             .instances
             .get(&entry.binding.shader)
             .ok_or(Keep::NoMaterial)?;
+        let inputs = LightInputs::from_constants(c).without_colours();
         let resolved = if layer == CASTER_LAYER {
-            self.resolver.model_shadow(*shader, instance, lights, entry)?
+            self.resolver.model_shadow(*shader, instance, inputs, lights, entry)?
         } else {
             self.resolver
-                .model_receiver(*shader, instance, lights, entry, layer)?
+                .model_receiver(*shader, instance, inputs, lights, entry, layer)?
         };
         let buffer = resolved
             .buffer

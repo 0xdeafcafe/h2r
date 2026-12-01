@@ -379,14 +379,14 @@ impl Glue {
             shadow::projection(scene).map_err(Keep::Unsupported)?
         };
         let resolve = |layer: usize, parts: &shadow::LayerParts, gel: Option<u32>| -> Result<Vec<Planned>, Keep> {
-            let mut out = world.resolve_shadow_parts(layer, parts.world.clone(), gel)?;
+            let mut out = world.resolve_shadow_parts(c, layer, parts.world.clone(), gel)?;
             for &(imp, k) in &parts.objects {
                 let models = models.as_ref().ok_or(Keep::Loading("the map's model shadow parts"))?;
                 let part = &objects[k].1;
                 let entry = first_person::model_entry(models, part, imp as u8)
                     .ok_or(Keep::Unsupported("object shadow stream unavailable"))?;
                 out.extend(
-                    super::skip_refused(world.resolve_shadow_model(layer, models, &entry, &part.rows, gel))?
+                    super::skip_refused(world.resolve_shadow_model(c, layer, models, &entry, &part.rows, gel))?
                         .into_iter()
                         .flatten(),
                 );

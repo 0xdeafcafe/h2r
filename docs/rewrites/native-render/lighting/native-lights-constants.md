@@ -207,7 +207,13 @@ The per-layer path draws the world's lit parts with their materials' layer-12 an
   shadow maps (13, 8) keeps its D3D draws. `compile_light` translates
   it through the same code as the world's and transparents' passes
   (`program::translate_pass`), and `light_vertex` puts the light's
-  frame constants into `c[31]`..`c[39]`.
+  frame constants into `c[31]`..`c[39]`. A caster or receiver pass (layers
+  10, 11 and 14) takes the same inputs: `world_shadow`, `world_receiver`,
+  `model_shadow` and `model_receiver` resolve it with the light's
+  `LightInputs` (colours left out), so a program reading scalar 16 or 17, a
+  colour or a definition integer is built per set of light inputs, and
+  `shadow_look` and `receiver_look` refuse only what `LIGHT_SCALARS`,
+  `LIGHT_VECTORS`, `LIGHT_INTS` and the instance's masks leave unsupplied.
 - **Host pieces** (Code). The hook computes each light's constants as
   `0x00031170` would (`feature::native_lights::light_constants`: the
   definition from the tag table, the shadow word under scene flag bit

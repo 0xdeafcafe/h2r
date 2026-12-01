@@ -296,26 +296,28 @@ impl Resolver {
     pub(super) fn world_shadow(
         &self,
         material: &LitMaterial,
+        inputs: LightInputs,
         implementation: usize,
         vertex_class: u32,
         selection: Option<(u8, u8)>,
     ) -> Result<Resolved, Keep> {
         let key = Variant {
             shader: material.shader,
-            inputs: None,
+            inputs: Some(inputs.key()),
             layer: native_render::shadow_look::CASTER_LAYER,
             implementation,
             vertex_class,
             selection,
             model: None,
         };
-        self.request(key, &material.instance, None, None)
+        self.request(key, &material.instance, Some(inputs), None)
     }
 
     /// A structure receiver pass, resolved with the instance's inputs only.
     pub(super) fn world_receiver(
         &self,
         material: &LitMaterial,
+        inputs: LightInputs,
         layer: usize,
         implementation: usize,
         vertex_class: u32,
@@ -323,14 +325,14 @@ impl Resolver {
     ) -> Result<Resolved, Keep> {
         let key = Variant {
             shader: material.shader,
-            inputs: None,
+            inputs: Some(inputs.key()),
             layer,
             implementation,
             vertex_class,
             selection,
             model: None,
         };
-        self.request(key, &material.instance, None, None)
+        self.request(key, &material.instance, Some(inputs), None)
     }
 
     /// A model receiver pass over the entry's resident section buffer.
@@ -338,20 +340,21 @@ impl Resolver {
         &self,
         shader: TagId,
         instance: &EngineInputs,
+        inputs: LightInputs,
         lights: &Arc<ModelLights>,
         entry: &LightEntry,
         layer: usize,
     ) -> Result<Resolved, Keep> {
         let key = Variant {
             shader,
-            inputs: None,
+            inputs: Some(inputs.key()),
             layer,
             implementation: usize::from(entry.binding.implementation),
             model: Some((entry.model, entry.stream.section)),
             vertex_class: u32::from(entry.stream.vertex_class),
             selection: Some((entry.binding.variant, entry.binding.selector)),
         };
-        self.request(key, instance, None, Some(lights))
+        self.request(key, instance, Some(inputs), Some(lights))
     }
 
     pub(super) fn model(
@@ -382,19 +385,20 @@ impl Resolver {
         &self,
         shader: TagId,
         instance: &EngineInputs,
+        inputs: LightInputs,
         lights: &Arc<ModelLights>,
         entry: &LightEntry,
     ) -> Result<Resolved, Keep> {
         let key = Variant {
             shader,
-            inputs: None,
+            inputs: Some(inputs.key()),
             layer: native_render::shadow_look::CASTER_LAYER,
             implementation: usize::from(entry.binding.implementation),
             model: Some((entry.model, entry.stream.section)),
             vertex_class: u32::from(entry.stream.vertex_class),
             selection: Some((entry.binding.variant, entry.binding.selector)),
         };
-        self.request(key, instance, None, Some(lights))
+        self.request(key, instance, Some(inputs), Some(lights))
     }
 }
 

@@ -1608,3 +1608,67 @@ fn read_pixels(device: &wgpu::Device, queue: &wgpu::Queue, color: &wgpu::Texture
         })
         .collect()
 }
+
+/// The parts of every layer the game's layer upload
+/// ([`layers_load::upload_layers`]) drops, counted by the cause their set
+/// names (`FogSet::refusal`), over each BSP of the disc's `map`.
+fn dropped_by_cause(map: &str) -> BTreeMap<(u8, &'static str), usize> {
+    let iso = std::env::var_os("H2_DISC")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../disc/halo2.iso")));
+    let maps = crate::save::MapSource::disc_maps(&iso).unwrap();
+    let (_, source) = maps.iter().find(|(n, _)| n == map).unwrap();
+    let mut map = source.open().unwrap();
+    let mut files = crate::scene::resource_files(source);
+    let (device, queue) = device().expect("a wgpu device");
+    let count = load::scenario_bsps(&mut map).map_or(0, |b| b.len());
+    let mut out = BTreeMap::new();
+    for index in 0..count {
+        let loaded = load::load_world(&mut map, &mut Files(&mut files), index).unwrap();
+        let mut images = StageImages::new();
+        // The game binds the scene's default palette at stages 0 to 2.
+        let scene: Vec<u32> = (0..256u32).map(|i| 0xff00_0000 | i * 0x0001_0101).collect();
+        let mut decoder = StageDecoder::new([Some(scene.clone()), Some(scene.clone()), Some(scene), None]);
+        let mut view = layers_load::load(
+            &mut map,
+            &mut files,
+            &loaded.shaders,
+            &loaded.world,
+            &HashMap::new(),
+            &mut images,
+            &mut decoder,
+        );
+        let white = Image::solid([255; 4]);
+        layers_load::upload_layers(
+            &mut view,
+            &device,
+            &queue,
+            &loaded.world,
+            &mut |s| match s {
+                Stage::Bitmap { bitmap, image } => images.get(&(bitmap, image)).cloned(),
+                _ => None,
+            },
+            &mut |_| Some(white.clone()),
+        );
+        for (&layer, data) in &view.layers {
+            for why in data.dropped.values() {
+                *out.entry((layer, *why)).or_default() += 1;
+            }
+        }
+    }
+    out
+}
+
+/// 07a's layer-15 parts all bind in the game's own load and upload, with
+/// a stand-in for the device's scene palette and white lightmap pages. A
+/// part the set drops is named by cause (`FogSet::refusal`). The game's
+/// boot logged `not in the shader set: its material did not upload` for
+/// Cluster(0) part 4, which this load does not reproduce: the cause now
+/// names itself in that log.
+#[test]
+#[ignore = "needs the owner's disc image"]
+fn disc_07a_highcharity_layer_15_parts_all_bind() {
+    let dropped = dropped_by_cause("07a_highcharity");
+    let layer_15: BTreeMap<_, _> = dropped.iter().filter(|((l, _), _)| *l == 15).collect();
+    assert!(layer_15.is_empty(), "layer 15 drops {layer_15:?}");
+}

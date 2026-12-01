@@ -1,7 +1,7 @@
 //! Layer-10 caster materials compiled without a guest geometry handler
 //! (docs/rewrites/native-render/lighting/native-shadow-layers.md, "The compiler"). The pass uses
 //! the material's instance inputs, its own bitmap stages, and the shadow
-//! projection in `c[40..48]`. Light-only inputs and engine textures keep
+//! projection in `c[40..48]`. The light's inputs are supplied; engine textures keep
 //! the layer on its resolved-draw path.
 
 use shaders::psh::{
@@ -39,7 +39,7 @@ pub const PROJECTION_REGISTER: usize = 40;
 pub const PROJECTION_DWORDS: usize = 36;
 
 /// A caster pass from the instance-resolved `material`, or why it stays
-/// on the resolved-draw path. Layer 10 has no light inputs of its own.
+/// on the resolved-draw path. The light's inputs are supplied (`light_look::engine_inputs`).
 /// `selection` is the gathered entry's level of detail and pass
 /// ([`light_look::selected_light_look`]); `None` takes the first level's
 /// only pass.
@@ -49,25 +49,6 @@ pub fn shadow_look(
     selection: Option<(u8, u8)>,
 ) -> Result<LightLook, LightRefusal> {
     let look = light_look::selected_light_look(material, CASTER_LAYER, implementation, selection)?;
-    let lod = selection.map_or(0, |(variant, _)| usize::from(variant));
-    let imp = material
-        .layers
-        .iter()
-        .filter(|l| l.lod == lod && l.layer == CASTER_LAYER)
-        .flat_map(|l| &l.passes)
-        .filter(|p| selection.is_none_or(|(_, selector)| p.index == usize::from(selector)))
-        .flat_map(|p| &p.implementations)
-        .find(|i| i.index == implementation)
-        .expect("light_look found the implementation");
-    let r = imp.input_reads;
-    let light_inputs = InputReads {
-        scalars: r.scalars & light_look::LIGHT_SCALARS,
-        vectors: r.vectors & light_look::LIGHT_VECTORS,
-        ints: r.ints & light_look::LIGHT_INTS,
-    };
-    if light_inputs != InputReads::default() {
-        return Err(LightRefusal::Reads(light_inputs));
-    }
     for stage in look.textures {
         let id = match stage {
             LightStage::Empty | LightStage::Bitmap { .. } => continue,
@@ -127,14 +108,6 @@ pub fn receiver_look(
         return Err(LightRefusal::Animated);
     }
     let r = imp.input_reads;
-    let light_inputs = InputReads {
-        scalars: r.scalars & light_look::LIGHT_SCALARS,
-        vectors: r.vectors & light_look::LIGHT_VECTORS,
-        ints: r.ints & light_look::LIGHT_INTS,
-    };
-    if light_inputs != InputReads::default() {
-        return Err(LightRefusal::Reads(light_inputs));
-    }
     let unsupplied = InputReads {
         scalars: r.scalars & !(light_look::LIGHT_SCALARS | tags::material::INSTANCE_SCALARS),
         vectors: r.vectors & !light_look::LIGHT_VECTORS,
@@ -655,6 +628,30 @@ mod tests {
             );
             // Without a selection the first level must have one pass.
             assert_eq!(look(0, None).unwrap_err(), LightRefusal::Passes(2), "layer {layer}");
+        }
+    }
+
+    /// A caster or receiver pass reading the light's engine inputs (scalars
+    /// 16 and 17, colours, definition ints) is not refused: the host resolves
+    /// the pass with `light_look::engine_inputs`. One reading an input no
+    /// one supplies still is, named.
+    #[test]
+    fn a_shadow_pass_reading_the_lights_inputs_is_not_refused() {
+        for layer in [CASTER_LAYER, RECEIVER_LAYER, OPACITY_LAYER] {
+            let mut m = selected(layer);
+            let reads = InputReads { scalars: light_look::LIGHT_SCALARS, vectors: light_look::LIGHT_VECTORS, ints: light_look::LIGHT_INTS };
+            m.layers[0].passes[0].implementations[0].input_reads = reads;
+            let look = |m: &Material| match layer {
+                CASTER_LAYER => shadow_look(m, 0, Some((0, 0))),
+                _ => receiver_look(m, layer, 0, Some((0, 0))),
+            };
+            assert!(look(&m).is_ok(), "layer {layer}");
+            m.layers[0].passes[0].implementations[0].input_reads = InputReads { scalars: 1 << 23, ..reads };
+            assert_eq!(
+                look(&m).unwrap_err(),
+                LightRefusal::Reads(InputReads { scalars: 1 << 23, ..Default::default() }),
+                "layer {layer}"
+            );
         }
     }
 
