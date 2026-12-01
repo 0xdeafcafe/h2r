@@ -194,3 +194,75 @@ fn a_call_the_callee_does_not_return_from_is_handed_up_with_its_frame() {
     // below A's.
     assert_eq!(abi.gpr[4], stack - 12);
 }
+
+const E: u32 = CODE_BASE + 0x4000;
+const F: u32 = CODE_BASE + 0x5000;
+const G: u32 = CODE_BASE + 0x6000;
+
+/// The same functions, and E, which calls B and then F through EDX; F
+/// jumps to D through EDX; G calls into the middle of B through EDX.
+fn indirect_module() -> common::Wasm {
+    let mut all = functions(false);
+    all.push(function(E, |a| {
+        a.mov(edx, B)?;
+        a.call(edx)?;
+        a.mov(edx, F)?;
+        a.call(edx)?;
+        a.ret()
+    }));
+    all.push(function(F, |a| {
+        a.imul_3(eax, eax, 5)?;
+        a.mov(edx, D)?;
+        a.jmp(edx)
+    }));
+    all.push(function(G, |a| {
+        a.mov(edx, B + 1)?;
+        a.call(edx)?;
+        a.ret()
+    }));
+    let owners = emit::plan(all);
+    let out = wasmgen::build(&owners, &wasmgen::Options::default()).unwrap_or_else(|e| panic!("{e}"));
+    wasmgen::validate(&out.bytes).unwrap_or_else(|e| panic!("invalid module: {e}"));
+    common::Wasm::new(&out.bytes)
+}
+
+fn run_from(w: &mut common::Wasm, entry: u32, seed: u64) -> (TransferAbi, usize, CpuAbi, Vec<u8>) {
+    let (cpu, mem) = random_state(&mut Rng(seed));
+    let mut abi = CpuAbi::from_interp(&cpu);
+    w.set_ctx(Ctx::new(mem));
+    let (t, calls) = w.run(&mut abi, TransferAbi::new(JUMP, ENTRY, entry), 1000);
+    let bytes = w.ctx().mem.bytes.clone();
+    (t, calls, abi, bytes)
+}
+
+#[test]
+fn indirect_calls_and_jumps_find_their_target_among_the_entries() {
+    let mut w = indirect_module();
+    let functions: Vec<u32> = [A, B, C, D, E, F, G].iter().map(|&f| w.entry_index(f)).collect();
+    let live = |functions: &Vec<u32>| {
+        let functions = functions.clone();
+        move |i| if functions.contains(&i) { 0x100 + i } else { 0 }
+    };
+    for seed in 1..=4 {
+        w.disable_direct();
+        let (want, routed, want_cpu, want_mem) = run_from(&mut w, E, seed);
+        assert_eq!((want.kind, want.target_pc), (RETURN, HARNESS_EXIT), "{want:x?}");
+        // E, B, back into E, F, D, back into E.
+        assert_eq!(routed, 6);
+        w.enable_direct(1_000, 32, live(&functions));
+        let (got, calls, got_cpu, got_mem) = run_from(&mut w, E, seed);
+        assert_eq!((got, got_cpu), (want, want_cpu), "seed {seed}");
+        assert!(got_mem == want_mem, "seed {seed}: memory differs");
+        assert_eq!(calls, 1, "E runs B, F and D itself");
+        assert_eq!(1_000 - w.direct_view().budget, 5);
+        assert_eq!(w.handed, 0);
+    }
+    // A target that is no function entry is the runner's.
+    w.disable_direct();
+    let (want, routed, want_cpu, _) = run_from(&mut w, G, 1);
+    assert_eq!((want.kind, want.target_pc, routed), (CALL, B + 1, 1), "{want:x?}");
+    w.enable_direct(1_000, 32, live(&functions));
+    let (got, calls, got_cpu, _) = run_from(&mut w, G, 1);
+    assert_eq!((got, calls, got_cpu), (want, 1, want_cpu));
+    assert_eq!(w.direct_view().budget, 1_000);
+}

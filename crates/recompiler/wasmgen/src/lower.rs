@@ -53,11 +53,15 @@ pub struct Callee {
     pub owner: u32,
 }
 
-/// The module's function indices of the two direct-call helpers
-/// (`lib.rs`, `direct_enter` and `direct_back`): after the imports, the
-/// version export and `h2w_call`.
+/// The module's function indices of the direct-call helpers (`lib.rs`,
+/// `direct_enter`, `direct_back` and `direct_lookup`): after the imports,
+/// the version export and `h2w_call`.
 pub(crate) const F_DIRECT_ENTER: u32 = abi::IMPORTS.len() as u32 + 2;
 pub(crate) const F_DIRECT_BACK: u32 = abi::IMPORTS.len() as u32 + 3;
+pub(crate) const F_DIRECT_LOOKUP: u32 = abi::IMPORTS.len() as u32 + 4;
+/// `dx` at an indirect site: look the exit's target up
+/// (`direct_lookup`).
+const LOOKUP: i32 = -1;
 /// The handler type's index (lib.rs, `T_HANDLER`).
 pub(crate) const T_HANDLER: u32 = 0;
 
@@ -2390,6 +2394,17 @@ impl Lower<'_> {
         self.direct_sites = true;
     }
 
+    /// The exit about to be made goes to a target known only at run time:
+    /// the shared exit looks it up among the module's function entries.
+    fn indirect_site(&mut self) {
+        if self.functions.is_none_or(|f| f.is_empty()) {
+            return;
+        }
+        self.i(I::I32Const(LOOKUP));
+        self.set(self.dx);
+        self.direct_sites = true;
+    }
+
     /// After the shared exit has spilled the state and written the
     /// transfer: when the exit named a callee (`dx`), try the direct call
     /// (`wasmgen_abi::direct`). `direct_enter` makes the tests the runner's
@@ -2401,6 +2416,17 @@ impl Lower<'_> {
     /// are stale then and are not spilled again.
     fn direct_exit(&mut self) {
         let esp = self.gpr[Gpr::Esp.index()];
+        // An indirect site: the entry index and owner of the target, or 0.
+        self.get(self.dx);
+        self.i(I::I32Const(LOOKUP));
+        self.i(I::I32Eq);
+        self.i(I::If(BlockType::Empty));
+        self.labels.push(Label::Other);
+        self.get(self.x[2]);
+        self.i(I::Call(F_DIRECT_LOOKUP));
+        self.set(self.ox);
+        self.set(self.dx);
+        self.end();
         self.get(self.dx);
         self.i(I::If(BlockType::Empty));
         self.labels.push(Label::Other);
@@ -2468,8 +2494,9 @@ impl Lower<'_> {
                 falls = self.goto(Dest::local(*t))?;
             }
             Control::Jump { target, .. } => {
-                if let Target::Direct(t) = target {
-                    self.direct_site(*t);
+                match target {
+                    Target::Direct(t) => self.direct_site(*t),
+                    Target::Dynamic(_) => self.indirect_site(),
                 }
                 let t = self.target(target)?;
                 self.xfer(transfer::JUMP, transfer::ENTRY, t, 0);
@@ -2516,10 +2543,11 @@ impl Lower<'_> {
                 // A static call whose continuation is this handler's own
                 // selector may invoke its callee directly: a return there
                 // enters this handler again with that start.
-                if let Target::Direct(t) = target
-                    && self.selectors.contains(continuation)
-                {
-                    self.direct_site(*t);
+                if self.selectors.contains(continuation) {
+                    match target {
+                        Target::Direct(t) => self.direct_site(*t),
+                        Target::Dynamic(_) => self.indirect_site(),
+                    }
                 }
                 let t = self.target(target)?;
                 self.xfer(transfer::CALL, transfer::ENTRY, t, *continuation);

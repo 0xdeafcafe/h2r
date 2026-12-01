@@ -115,9 +115,16 @@ Anything else returns the callee's kind with its `CpuAbi` and transfer
 the entry resolves to its handler and is lifted executable code, the thunk
 while an override or an entry watch takes it. A context whose second word
 is 0 (direct calls off, the host test harnesses) makes every call through
-the runner. Indirect calls and host calls in place are not built: an
-indirect call, a call to a kernel import and a call to an overridden entry
-leave for the runner.
+the runner.
+
+An indirect call (continuation a selector of the caller) and an indirect
+tail jump name no callee at lowering. Their site marks the exit to look
+one up: `direct_lookup(target)` (`lib.rs`), a binary search compiled
+over the module's function entries, gives the callee's entry index and
+owning handler, or nothing for a target that is no function entry, which
+leaves for the runner. A found callee goes through `direct_enter` as a
+static one does. Host calls in place are not built: a call to a kernel
+import and a call to an overridden entry leave for the runner.
 
 ## Rules and limits
 
@@ -152,7 +159,10 @@ leave for the runner.
   call instead of 10, the budget short by the 9 transfers it made itself;
   an overridden or dead callee, a set preempt word (with `IRQ_QUEUED` alone
   the loop polls do not leave), no budget and no room each keep the call
-  with the runner; a callee that leaves is handed up with its frame.
+  with the runner; a callee that leaves is handed up with its frame;
+  calls and a tail jump through a register run in 1 handler call instead
+  of 6, and a register call into the middle of a function stays with the
+  runner (`indirect_calls_and_jumps_find_their_target_among_the_entries`).
 - **Test**: the runtime's `direct::tests::entry_rows_keep_a_live_table_without_a_pcmap`
   and `the_original_adapter_runs_the_generated_handler_at_its_start`;
   `web-runtime`'s `rows_register_as_originals_and_malformed_ones_are_refused`

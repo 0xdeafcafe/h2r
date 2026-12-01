@@ -93,7 +93,8 @@ const T_VERSION: u32 = 1;
 const T_CALL: u32 = 2;
 const T_ENTER: u32 = 3;
 const T_BACK: u32 = 4;
-const T_FIRST_IMPORT: u32 = 5;
+const T_LOOKUP: u32 = 5;
+const T_FIRST_IMPORT: u32 = 6;
 
 fn val(t: abi::Ty) -> ValType {
     match t {
@@ -136,6 +137,7 @@ pub fn build(owners: &[Owner], opts: &Options) -> Result<Output, Error> {
     types.ty().function([ValType::I32; 4], [ValType::I32]);
     types.ty().function([ValType::I32; 6], [ValType::I32]);
     types.ty().function([ValType::I32; 5], [ValType::I32]);
+    types.ty().function([ValType::I32], [ValType::I32; 2]);
     let mut sigs: Vec<(Vec<ValType>, Vec<ValType>)> = Vec::new();
     let mut import_types = Vec::with_capacity(abi::IMPORTS.len());
     for imp in &abi::IMPORTS {
@@ -173,13 +175,17 @@ pub fn build(owners: &[Owner], opts: &Options) -> Result<Output, Error> {
     let n_imports = abi::IMPORTS.len() as u32;
     let f_version = n_imports;
     let f_call = n_imports + 1;
-    debug_assert_eq!((lower::F_DIRECT_ENTER, lower::F_DIRECT_BACK), (n_imports + 2, n_imports + 3));
-    let f_first = n_imports + 4;
+    debug_assert_eq!(
+        (lower::F_DIRECT_ENTER, lower::F_DIRECT_BACK, lower::F_DIRECT_LOOKUP),
+        (n_imports + 2, n_imports + 3, n_imports + 4)
+    );
+    let f_first = n_imports + 5;
     let mut fs = FunctionSection::new();
     fs.function(T_VERSION);
     fs.function(T_CALL);
     fs.function(T_ENTER);
     fs.function(T_BACK);
+    fs.function(T_LOOKUP);
     for _ in owners {
         fs.function(T_HANDLER);
     }
@@ -221,6 +227,7 @@ pub fn build(owners: &[Owner], opts: &Options) -> Result<Output, Error> {
         code.function(&c);
         code.function(&direct_enter());
         code.function(&direct_back());
+        code.function(&direct_lookup(&registry));
     }
     for (o, f) in owners.iter().zip(&funcs) {
         if f.byte_len() > sizes.largest_body {
@@ -346,6 +353,52 @@ fn direct_enter() -> wasm_encoder::Function {
         I::LocalGet(depth),
         I::End,
     ] {
+        c.instruction(&i);
+    }
+    c
+}
+
+/// `direct_lookup(pc) -> (entry index, owner)`: the function entry of the
+/// module at exactly `pc`, through a binary search compiled over their
+/// addresses, or (0, 0). What an indirect call or jump looks its target up
+/// with, as the C tier looks in its pcmap.
+fn direct_lookup(r: &abi::Registry) -> wasm_encoder::Function {
+    use wasm_encoder::Instruction as I;
+    let rows: Vec<(u32, lower::Callee)> = {
+        let mut v: Vec<_> = callees(r).into_iter().collect();
+        v.sort_by_key(|(a, _)| *a);
+        v
+    };
+    fn search(c: &mut wasm_encoder::Function, rows: &[(u32, lower::Callee)]) {
+        if rows.len() <= 4 {
+            for (a, k) in rows {
+                for i in [
+                    I::LocalGet(0),
+                    I::I32Const(*a as i32),
+                    I::I32Eq,
+                    I::If(wasm_encoder::BlockType::Empty),
+                    I::I32Const(k.entry as i32),
+                    I::I32Const(k.owner as i32),
+                    I::Return,
+                    I::End,
+                ] {
+                    c.instruction(&i);
+                }
+            }
+            return;
+        }
+        let (lo, hi) = rows.split_at(rows.len() / 2);
+        for i in [I::LocalGet(0), I::I32Const(hi[0].0 as i32), I::I32LtU, I::If(wasm_encoder::BlockType::Empty)] {
+            c.instruction(&i);
+        }
+        search(c, lo);
+        c.instruction(&I::Else);
+        search(c, hi);
+        c.instruction(&I::End);
+    }
+    let mut c = wasm_encoder::Function::new([]);
+    search(&mut c, &rows);
+    for i in [I::I32Const(0), I::I32Const(0), I::End] {
         c.instruction(&i);
     }
     c
