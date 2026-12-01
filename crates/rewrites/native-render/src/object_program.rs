@@ -1051,6 +1051,16 @@ fn compile_with_layer_constants(
             inherits_c20 = true;
         } else if structure_constants && (STRUCTURE..STRUCTURE + 5).contains(&c) {
             structure_reads |= 1 << (c - STRUCTURE);
+        } else if PRT_CONSTANTS.contains(&c) {
+            // A read of the PRT draw's rows means the `prt` template, whose
+            // program also reads the PRT stream's registers. An item without
+            // that stream (no PRT block, or a shader with flag bit 0) leaves
+            // them unsupplied, so the stream setup `0x0001c8c0` answers 0 and
+            // the draw returns (`0x0004d5a5`): the same refusal the input
+            // check names, which `object_program_gpu::unsupplied_inputs` skips.
+            return Err(format!(
+                "vertex program reads registers we do not supply (c[{c}] is the PRT draw's, and the item has no PRT stream)"
+            ));
         } else {
             return Err(format!(
                 "vertex program reads c[{c}], which the object pass does not set"
@@ -2078,7 +2088,11 @@ pub(crate) mod tests {
         assert_eq!(frame_scene::PRT_FIRST_CONSTANT, 68);
         for c in [68, 69, 70, 169] {
             assert!(compile(c, true).is_ok(), "c[{c}] is the PRT draw's");
-            assert_eq!(compile(c, false).unwrap_err(), unset(c), "an item without a stream sets nothing there");
+            let why = compile(c, false).unwrap_err();
+            assert!(
+                why.contains("registers we do not supply") && why.contains(&format!("c[{c}]")),
+                "an item without a stream leaves the PRT registers unsupplied, retail's skipped draw: {why}"
+            );
         }
         for c in [67, 173] {
             assert_eq!(compile(c, true).err(), Some(unset(c)), "c[{c}] is not a PRT constant");
