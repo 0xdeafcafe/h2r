@@ -206,7 +206,7 @@ impl Stage for ParticleStage {
     }
 
     fn record(&mut self, t: &ExternalAttachments, _: &ViewInputs) -> StageWork {
-        let began = std::time::Instant::now();
+        let began = timeline::host_clock::Instant::now();
         let work = StageWork::Encoded(self.encode_on(t).unwrap_or_else(|_| nothing()));
         note(|s| s.record_us += began.elapsed().as_micros() as u64);
         work
@@ -316,7 +316,7 @@ impl ParticleStage {
             draws: ranges,
             passes: 1,
             commands: Box::new(move |encoder| {
-                let began = std::time::Instant::now();
+                let began = timeline::host_clock::Instant::now();
                 // Each system's writes and births go through the queue, in
                 // place: this view's pooled systems are its own.
                 let mut guards: Vec<_> = drawn.iter().map(|d| d.pooled.lock().unwrap_or_else(|e| e.into_inner())).collect();
