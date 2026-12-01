@@ -33,7 +33,8 @@ import { BIOS_SECONDS } from "./bios";
 import { canRemember, forget, last, discardLegacyScore, pickFolder, pickIso, reopen, type Remembered } from "./remember";
 import { INTRO, NO_INTRO, canSkip, introDone, introHolds, introStart, introStep, introStopped, tvShows, type IntroEvent } from "./introState";
 import { playIntro, type IntroPlayer } from "./intro";
-import { VIEW_KEYS, deviceOf, firstDevice, prompt, viewButton, type Device } from "./pageInput";
+import { VIEW_KEYS, deviceOf, firstDevice, playStation, prompt, viewButtons, type Device } from "./pageInput";
+import { HINT, createPlaceHint, hintText, type Place } from "./placeHint";
 
 /** One action in the page's list; `hint` describes it to a screen reader. */
 type Item = { label: string; hint: string; disabled?: boolean; go: () => void };
@@ -159,9 +160,28 @@ export function Home(props: { where: Accessor<Where> }) {
    * glass as the camera goes in, filling the window, or on the tube itself
    * with the camera on the couch (`couch`) or gliding from there into the
    * glass (`glide`). */
-  const [shown, setShown] = createSignal<"off" | "glass" | "full" | "couch" | "glide">("off");
+  const [shown, setShown] = createSignal<"off" | "glass" | "full" | "tv" | "couch" | "glide">("off");
   /** The game's picture is the tube's (the couch view, or the glide from it). */
-  const onTube = () => shown() === "couch" || shown() === "glide";
+  const onTube = () => shown() === "tv" || shown() === "couch" || shown() === "glide";
+  /** Where the visitor is while the game's picture is up (placeHint.ts). */
+  const place = (): Place => (shown() === "tv" ? "tv" : shown() === "couch" ? "couch" : "game");
+  /** The hint on how to change place: once, then again only if the visitor seems stuck. */
+  const placeHint = createPlaceHint(typeof localStorage === "undefined" ? null : localStorage);
+  const [hintOn, setHintOn] = createSignal(false);
+  let hintTurn = 0, hintShown = false;
+  function showHint() {
+    const turn = ++hintTurn;
+    setHintOn(true);
+    later(HINT.show, () => { if (turn === hintTurn) setHintOn(false); });
+  }
+  /** The visitor changed place: the hint is learned, and goes. */
+  function noteSwitch() { placeHint.switched(); hintTurn++; setHintOn(false); }
+  /** An input that did nothing while the game's picture is up. */
+  function noteNothing() { if (shown() !== "off" && placeHint.nothing(performance.now() / 1000)) showHint(); }
+  // The first time the game takes the window, the hint, unless already learned.
+  createEffect(on(shown, (s) => { if (s === "full" && !hintShown && placeHint.wanted) { hintShown = true; showHint(); } }));
+  /** A PlayStation pad is in: the hint names its touchpad. */
+  const [ps, setPs] = createSignal(false);
   /** The game's way to capture the mouse (LiftedGame `bind`). */
   let game: { capture(): void } | null = null;
   const [glass, setGlass] = createSignal<ScreenRect | null>(null);
@@ -272,6 +292,7 @@ export function Home(props: { where: Accessor<Where> }) {
     const keyTouch = (e: KeyboardEvent) => {
       setDevice("keys");
       const seen = down.delete(e.code);
+      if (shown() !== "off" && BACK_KEYS.includes(e.key)) noteNothing();
       if (e.key !== "Escape") touch();
       else if (seen && !introHolds(intro()) && !(e.target instanceof HTMLInputElement)) sitBack();
     };
@@ -285,6 +306,8 @@ export function Home(props: { where: Accessor<Where> }) {
       const now = performance.now();
       if (now - wheelHeld < WHEEL_HOLD * 1000) { wheelHeld = now; return; }
       if (e.deltaY === 0) return;
+      if (watchWheel(e.deltaY > 0)) { wheelHeld = now; return; }
+      if (shown() === "tv" || shown() === "couch") { noteNothing(); return; }
       const step = wheelStep({ installing: installing(), seat: seat(), mayGoBack: mayGoBack(), asking: asking() }, e.deltaY > 0);
       if (step === "sit") sitBack();
       else if (step === "wake") touch();
@@ -313,7 +336,7 @@ export function Home(props: { where: Accessor<Where> }) {
       if (e.target instanceof HTMLInputElement) return;
       const holds = introHolds(intro());
       if (holds && (e.key === "Enter" || e.key === " ")) skip();
-      else if ((holds || mayGoBack()) && BACK_KEYS.includes(e.key)) goBack();
+      else if (mayGoBack() && BACK_KEYS.includes(e.key)) goBack();
       else return;
       e.preventDefault();
     };
@@ -340,13 +363,14 @@ export function Home(props: { where: Accessor<Where> }) {
       const go = holds && !!pad && (!!pad.buttons[0]?.pressed || !!pad.buttons[9]?.pressed);
       const away = !!pad?.buttons[1]?.pressed;
       if (go && !padHeld.go) { setDevice("pad"); skip(); }
-      if (away && !padHeld.back) goBack();
+      if (away && !padHeld.back && mayGoBack()) goBack();
       padHeld = { go, back: away };
     };
     padRaf = requestAnimationFrame(introPad);
-    // While the game plays, ` (the key left of 1) or the touchpad's click (a
-    // PlayStation pad) switch between the couch and full screen
-    // (pageInput.ts, VIEW_KEYS and viewButton). Neither is a control of the
+    // While the game plays, ` (the key left of 1), the pad's Xbox or PS
+    // button, or the touchpad's click (a PlayStation pad) step out of the
+    // game to watch it on the TV and back in (pageInput.ts, VIEW_KEYS and
+    // viewButtons). Neither is a control of the
     // game's; LiftedGame passes the key to it no more. First, in
     // the capture phase, so no other key handler of the page sees them.
     const playing = () => (lifted() && !!opened()) || installing();
@@ -360,8 +384,8 @@ export function Home(props: { where: Accessor<Where> }) {
     const viewPad = () => {
       viewRaf = requestAnimationFrame(viewPad);
       const pads = ownedPads();
-      const now = pads.map((p) => { const b = p ? viewButton(p) : null; return b !== null && !!p!.buttons[b]?.pressed; });
-      if (playing() && now.some((down, i) => down && !viewHeld[i])) { setDevice("pad"); switchView(); }
+      const now = pads.map((p) => !!p && viewButtons(p).some((b) => !!p.buttons[b]?.pressed));
+      if (playing() && now.some((down, i) => down && !viewHeld[i])) { setDevice("pad"); setPs(pads.some((p) => !!p && playStation(p.id))); switchView(); }
       viewHeld = now;
     };
     viewRaf = requestAnimationFrame(viewPad);
@@ -569,18 +593,23 @@ export function Home(props: { where: Accessor<Where> }) {
     });
   }
 
-  /** The couch view: the game's picture on the tube (LiftedGame's `tube`,
-   * Room `feed`), the camera back on the couch. */
-  function toCouch() {
+  /** Watching the game on the TV instead of playing in it: the game's
+   * picture on the tube (LiftedGame's `tube`, Room `feed`), the camera at
+   * the TV's glass or back on the couch. */
+  function toWatch(where: "tv" | "couch") {
     viewTurn++;
+    watchSeat = where;
     setGlass(null);
-    setShown("couch");
+    setShown(where);
     const r = room();
     r?.into(null);
-    r?.couch(true);
+    r?.couch(where === "couch");
   }
+  /** Where stepping out of the game goes back to: the TV, or the couch if the visitor went there. */
+  let watchSeat: "tv" | "couch" = "tv";
+  const toCouch = () => toWatch("couch");
 
-  /** Full screen from the couch: the camera glides into the glass with the
+  /** Into the game from watching it: the camera glides into the glass with the
    * game on the tube, and once the glass covers the window the game's own
    * canvas takes it. */
   function toFull() {
@@ -594,13 +623,28 @@ export function Home(props: { where: Accessor<Where> }) {
   /** Each switch of the view, so a glide's wait ends with it. */
   let viewTurn = 0;
 
-  /** The view control while the game plays (Tab, `, a pad's touchpad click
-   * or View): between the couch and full screen. */
+  /** The view control while the game plays (`, a pad's touchpad click or
+   * its Xbox button): out of the game to watch it on the TV, where it was
+   * last watched from, and back in. */
   function switchView() {
     const now = shown();
     if (now === "off") { stepSeat(viewSeat(seat(), closeSeat)); return; }
-    if (now === "couch") toFull();
-    else if (now === "glass" || now === "full" || now === "glide") toCouch();
+    noteSwitch();
+    if (now === "tv" || now === "couch") toFull();
+    else toWatch(watchSeat);
+  }
+  /** The wheel while the game is watched on the TV: out to the couch, in to
+   * the TV, and in from the TV back into the game. In the game the wheel is
+   * the game's. True when it stepped. */
+  function watchWheel(out: boolean): boolean {
+    const now = shown();
+    if (now !== "tv" && now !== "couch") return false;
+    if (out && now === "tv") toWatch("couch");
+    else if (!out && now === "couch") toWatch("tv");
+    else if (!out && now === "tv") toFull();
+    else return false;
+    noteSwitch();
+    return true;
   }
 
   /** The install failed at `step`: TellUser on the TV over the CD player,
@@ -679,9 +723,10 @@ export function Home(props: { where: Accessor<Where> }) {
   }
   /** Whether going back is the visitor's to do: the camera away from the
    * couch at the TV (not the TV's dashboard, which has its own B), the game
-   * not yet running (its intro counts as not yet). Once Halo 2 runs, the
-   * way out is its own main menu, and ` or the touchpad steps out to watch. */
-  const mayGoBack = () => !inRoom(phase()) && !editor() && !driving() && !report() && !asking() && (!lifted() || introHolds(intro()));
+   * not yet launched. From the launch on (the intro, then the game) the
+   * way out is the game's own main menu, and `, the touchpad or the Xbox
+   * button steps out to watch it on the TV. */
+  const mayGoBack = () => !inRoom(phase()) && !editor() && !driving() && !report() && !asking() && !launching();
   /** The game is coming up and not yet on the glass or the tube: the camera
    * is the visitor's to step (`seat`). */
   const installing = () => !inRoom(phase()) && phase() !== "editor" && shown() === "off";
@@ -987,6 +1032,9 @@ export function Home(props: { where: Accessor<Where> }) {
           </ul>
           <p id="land-hint" class="land-hint" classList={{ "land-hint-fail": !live() && !!failure() }} aria-live="polite">{line()}</p>
         </nav>
+      </Show>
+      <Show when={hintOn() && shown() !== "off"}>
+        <p class="land-place-hint" role="status" aria-live="polite">{hintText(place(), device(), ps())}</p>
       </Show>
       <Show when={tvShows(intro()) === "movie"}>
         <div class="land-intro" role="status" aria-live="polite">

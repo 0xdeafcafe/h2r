@@ -1,5 +1,5 @@
 // The game from the couch and the handover through the TV's glass
-// (docs/apps/h2-web/web-room-tv.md, "Playing from the couch" and "The aspect's
+// (docs/apps/h2-web/web-room-tv.md, "In the game and watching it" and "The aspect's
 // morph"): the view control's keys and buttons, and where the main menu's
 // orb and bars land in the window on either side of the handover.
 
@@ -7,7 +7,7 @@ import { describe, expect, test } from "bun:test";
 import * as THREE from "three";
 import { WORDS_SWAP, tvLens } from "../../src/halo2/dashboard";
 import { glide } from "../../src/halo2/roomState";
-import { VIEW_KEYS, playStation, portReports, viewButton, type PadLike } from "../../src/halo2/pageInput";
+import { VIEW_KEYS, playStation, portReports, viewButtons, type PadLike } from "../../src/halo2/pageInput";
 import { ASPECT, ASPECT_WIDE, MAIN_MENU, WIDE_FROM, createXdashScene, type Box } from "../../src/xdash/scene";
 import layout from "../../src/halo2/roomLayout.json";
 
@@ -29,13 +29,13 @@ describe("the view control", () => {
     expect(VIEW_KEYS).toEqual(["Backquote"]);
   });
 
-  test("a PlayStation pad's touchpad click; no button on any other", () => {
+  test("the home button on every pad, and a PlayStation pad's touchpad click", () => {
     expect(playStation(DUALSENSE)).toBe(true);
     expect(playStation("054c-09cc-Wireless Controller")).toBe(true);
     expect(playStation(XBOX)).toBe(false);
     expect(playStation("Steam Controller (Vendor: 28de)")).toBe(false);
-    expect(viewButton(pad(DUALSENSE))).toBe(17);
-    expect(viewButton(pad(XBOX))).toBeNull();
+    expect(viewButtons(pad(DUALSENSE))).toEqual([17, 16]);
+    expect(viewButtons(pad(XBOX))).toEqual([16]);
   });
 
   test("an Xbox pad's Back and a PlayStation pad's Share reach the game", () => {

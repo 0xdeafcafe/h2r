@@ -74,11 +74,12 @@ export function playStation(id: string | undefined): boolean {
  * use for. Tab stays the game's (its Back in the host's default bindings). */
 export const VIEW_KEYS: readonly string[] = ["Backquote"];
 
-/** The button that switches the room's views while the game plays on its
- * TV (Home.tsx): the touchpad's click on a PlayStation pad (standard
- * mapping 17), which the game has no use for; null on any other pad, whose
- * every button is the game's. */
-export const viewButton = (pad: PadLike): number | null => (playStation(pad.id) ? 17 : null);
+/** The buttons that step out of the game to watch it on the TV and back
+ * in (Home.tsx `switchView`): the pad's home button, Xbox or PS (standard
+ * mapping 16), and on a PlayStation pad the touchpad's click (17). The game
+ * uses neither. Some browsers keep the home button for the system and never
+ * report it; there the touchpad and ` remain. */
+export const viewButtons = (pad: PadLike): readonly number[] => (playStation(pad.id) ? [17, 16] : [16]);
 
 /** The browser's pads on the runtime's ports, as `ports` keeps them
  * (./padPorts.ts: a pad stays on its port until it unplugs). `null` is an

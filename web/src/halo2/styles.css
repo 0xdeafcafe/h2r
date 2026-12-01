@@ -304,6 +304,19 @@
 :where(.h2p) .land-intro-skip { font: 500 clamp(13px, 1.9svh, 16px)/1.4 system-ui, sans-serif; letter-spacing: 0; color: #d9d3c4; }
 @media (prefers-reduced-motion: reduce) { :where(.h2p) .land-intro-bar i { transition: none; } }
 
+/* How to change place while the game plays (Home.tsx, placeHint.ts): one
+   line along the window's foot, over the game, fading in and out. */
+:where(.h2p) .land-place-hint {
+  position: fixed; left: 50%; bottom: max(2.4rem, calc(env(safe-area-inset-bottom) + 1.8rem)); z-index: 60;
+  margin: 0; padding: .45rem .9rem; transform: translateX(-50%);
+  pointer-events: none; white-space: nowrap; border-radius: 999px;
+  font: 500 clamp(13px, 1.9svh, 16px)/1.4 system-ui, sans-serif; color: #e8e2d3;
+  background: #0b0d0acc; box-shadow: 0 0 0 1px #d6ffa01f, 0 6px 18px #0008;
+  animation: land-place-hint 400ms ease both;
+}
+@keyframes land-place-hint { from { opacity: 0; transform: translate(-50%, 6px); } }
+@media (prefers-reduced-motion: reduce) { :where(.h2p) .land-place-hint { animation: none; } }
+
 /* Back to the room from the PC (Home.tsx, `back`): small, top left, over
    the room and over the editor once it fills the window. At the TV there is
    no button: Escape, Backspace, a pad's B or the wheel go back (`mayGoBack`). */

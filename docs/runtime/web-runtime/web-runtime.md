@@ -416,7 +416,7 @@ step (`give` in `web/src/halo2/gameWorker.ts`):
   PlayStation pad's touchpad click (`viewButton`) switch between the couch
   and full screen and never reach the game; neither is a control of the
   game's, so it keeps Tab and every pad's Back
-  ([web-room-tv.md](../../apps/h2-web/web-room-tv.md), "Playing from the couch").
+  ([web-room-tv.md](../../apps/h2-web/web-room-tv.md), "In the game and watching it").
 - **The tube.** `{ op: "tube", on }` asks for the picture: the page sends
   the tube's 640 by 480 as the size, and after each step that presented a
   frame the worker transfers an `ImageBitmap` of the canvas, flipped

@@ -1,35 +1,57 @@
 # The room's TV: the game from the couch and the handover through the glass
 
 Status: Built. Not yet seen with the game itself or in a browser (see "Not verified").
-Code: `web/src/halo2/Home.tsx` (`switchView`, `toCouch`, `toFull`, `seat`, `stepSeat`, `whenCovered`, `pickOnTv`), `room.ts` (`feed`, `couch`, `flatten`, `INTO`), `dashboard.ts` (`tvLens`, `lens`, `replica`), `web/src/dash/messageDialog.ts`, `LiftedGame.tsx` (`tube`, `onPicture`, `viewTaken`, `bind`), `gameWorker.ts` (`picture`), `pageInput.ts` (`VIEW_KEYS`, `viewButton`, `playStation`), `web/src/dash/XdashMenu.tsx`, `web/src/halo2/tubeLight.ts` (`createTubeLight`, `meanLight`, `TUBE_LIGHT`). Tests: `web/test/halo2/couchView.test.ts`, `tubeLight.test.ts`.
+Code: `web/src/halo2/Home.tsx` (`switchView`, `watchWheel`, `toWatch`, `toFull`, `seat`, `stepSeat`, `whenCovered`, `pickOnTv`), `room.ts` (`feed`, `couch`, `flatten`, `INTO`), `dashboard.ts` (`tvLens`, `lens`, `replica`), `web/src/dash/messageDialog.ts`, `LiftedGame.tsx` (`tube`, `onPicture`, `viewTaken`, `bind`), `gameWorker.ts` (`picture`), `pageInput.ts` (`VIEW_KEYS`, `viewButtons`, `playStation`), `placeHint.ts` (`createPlaceHint`, `hintText`, `HINT`), `web/src/dash/XdashMenu.tsx`, `web/src/halo2/tubeLight.ts` (`createTubeLight`, `meanLight`, `TUBE_LIGHT`). Tests: `web/test/halo2/couchView.test.ts`, `placeHint.test.ts`, `tubeLight.test.ts`.
 Switch: none.
 
-The game plays on the room's TV two ways: from the couch, its picture on
-the tube, or full screen, the camera gone into the glass. The site's
+The game plays on the room's TV from three places: in it, the camera gone
+into the glass and the game filling the window; or watching it, its
+picture on the tube, from the TV's glass or from the couch. The site's
 dashboard and the TV's picture of it hand over through the same glass. The
 rule that must hold: at a handover, the part of the glass that fills the
 window shows what the site's page shows, in the same place.
 The room itself is [web-room.md](web-room.md).
 
-## Playing from the couch
+## In the game and watching it
 
-| View | The camera | The game's picture |
+| Place | The camera | The game's picture |
 |---|---|---|
-| couch | on the couch, the `menu` pose (`Room.couch`) | on the tube, through the CRT's material (`Room.feed`) |
-| full screen | in the glass ([web-room.md](web-room.md), "The pointer") | the game's own canvas, filling the window |
+| in the game (`full`) | in the glass ([web-room.md](web-room.md), "The pointer") | the game's own canvas, filling the window |
+| watching at the TV (`tv`) | at the TV's glass, the close view | on the tube, through the CRT's material (`Room.feed`) |
+| watching from the couch (`couch`) | on the couch, the `menu` pose (`Room.couch`) | on the tube |
 
-While the game runs, one control switches between them (`switchView`):
+While the game runs, one control steps out of the game to watch it, where
+it was last watched from (the TV at first), and back in (`switchView`):
 
 | Input | The control |
 |---|---|
 | Keys | the key left of 1 (`` ` `` / `~`), `VIEW_KEYS` |
-| A PlayStation pad | the touchpad's click, standard mapping button 17 (`viewButton`; a PlayStation pad by its name, as the runtime's `pad_kind` tells one) |
+| Any pad | its home button, Xbox or PS, standard mapping button 16 (`viewButtons`) |
+| A PlayStation pad | also the touchpad's click, button 17 (a PlayStation pad by its name, as the runtime's `pad_kind` tells one) |
 
-Neither is a control of the game's, so the game keeps every key and button
-it has: Tab stays its Back on the keyboard, and Back its Back on any pad. A
+None is a control of the game's, so the game keeps every key and button it
+has: Tab stays its Back on the keyboard, and Back its Back on any pad. A
 listener in the capture phase takes the key before any other handler of the
-page, and `LiftedGame` (`viewTaken`) skips it. A pad without a touchpad has
-no view button: from it the view is switched with the key or the pointer.
+page, and `LiftedGame` (`viewTaken`) skips it. Some browsers keep the home
+button for the system and never report it; there the touchpad, the key or
+the pointer switch.
+
+Watching, the wheel moves the camera (`watchWheel`): turned out at the TV
+it goes back to the couch; turned in, from the couch to the TV and from the
+TV into the game. In the game the wheel is the game's.
+
+### The hint
+
+The first time the game fills the window, one line along its foot says how
+to step out (`placeHint.ts`, `hintText`, by the device last used): "Press `
+to step out and watch on the TV", or the pad's button. Watching, it says
+what the wheel and the key do there. It fades after `HINT.show` (8 s) and
+goes for good once the visitor has changed place. It comes back, at most
+`HINT.reshows` (2) more times, when `HINT.stuck` (3) inputs that did
+nothing land within `HINT.within` (6 s): Escape, Backspace or b while the
+game is up, or the wheel turned out on the couch. What it has learned stays
+in this browser's localStorage (`h2r.placeHint`); nothing is sent. The
+counts and times are by-eye.
 
 Every launch brings the camera to the TV (inside its glass from the site's
 Games screen) while the game comes up
@@ -39,10 +61,11 @@ back (`seat`), and the game then starts in the view in force: from the
 couch it plays on the tube; at the TV or in the glass it glides into the
 glass and fills the window.
 
-At the TV there is no Back button. Until the game runs (its intro counts as
-not yet), Escape, Backspace, b, a pad's B or the wheel turned out goes back to
-the room (`mayGoBack`, `goBack` in `Home.tsx`). Once it runs, the view
-control above is the only page control, and the game's own main menu is the
+At the TV there is no Back button. Until the game launches, Escape,
+Backspace, b, a pad's B or the wheel turned out goes back to the room
+(`mayGoBack`, `goBack` in `Home.tsx`). From the launch on (the intro, then
+the game) the view control and the wheel above are the only page controls,
+and the game's own main menu is the
 way to quit: signing out there ends the game and leaves the camera at the
 TV on the dashboard's main menu ([web-room-install.md](web-room-install.md),
 "Quitting"). Only the PC's editor keeps a Back button, top left.

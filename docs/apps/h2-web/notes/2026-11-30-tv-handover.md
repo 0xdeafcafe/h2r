@@ -1,6 +1,6 @@
 # The TV's handover and the game on the tube
 
-Evidence for [web-room-tv.md](../web-room-tv.md), "Playing from the couch" and
+Evidence for [web-room-tv.md](../web-room-tv.md), "In the game and watching it" and
 "The aspect's morph".
 
 ## 2026-11-30: where the menu lands at the handover

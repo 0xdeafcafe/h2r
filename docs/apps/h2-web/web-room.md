@@ -142,10 +142,12 @@ keeps `ATTENTION.closeSway` of its sway, and the lens focuses on the glass.
 With reduced motion it cuts between views, holds still, and draws only when
 something changes.
 
-## Playing from the couch
+## In the game and watching it
 
-The game plays on the TV from the couch or full screen, and one control
-switches between them: [web-room-tv.md](web-room-tv.md), "Playing from the couch".
+The game plays in the TV's glass, filling the window, or is watched on the
+tube from the TV or the couch; `, the touchpad or the pad's home button
+steps out and back in, and the wheel moves between the TV and the couch:
+[web-room-tv.md](web-room-tv.md), "In the game and watching it".
 
 ## The aspect's morph
 

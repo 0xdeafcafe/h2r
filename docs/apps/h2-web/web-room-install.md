@@ -63,9 +63,11 @@ has shown on the CD player for `CD_HOLD` (1.5 s, by-eye), it launches:
 launcher's black ([cd-player.md](../../live/web/xdash/cd-player.md), "The
 launch"), which the intro's first frame or the game's picture then takes
 ([web-intro.md](web-intro.md)). The 95% and 100% marks are left to the
-line under the intro. Through the launch and the intro, ` and the
-touchpad still step the camera to the couch and back, and the wheel in
-and out of the glass, until the game's picture arrives.
+line under the intro. Through the launch and the intro, `, the touchpad
+and the pad's home button still step the camera to the couch and back,
+and the wheel in and out of the glass, until the game's picture arrives;
+Back to the room no longer does anything: from the launch the way out is
+the game's own menu ([web-room-tv.md](web-room-tv.md)).
 
 A failed step (the read, a disc that can't boot, the worker's error)
 keeps the disc in (`phaseOf`'s `failed`, phase `disc`) and shows retail's
@@ -96,8 +98,10 @@ While the game comes up the camera is the visitor's to step (`seat`,
 - The wheel turned out steps out of the glass to the TV; at the TV it is
   Back to the room (`mayGoBack`). Turned in at the TV, it steps into the
   glass. One step a turn: the rest of the turn is held (`WHEEL_HOLD`, 0.7 s).
-- ` or the DS4 touchpad steps to the couch and back to the view it left.
-- Escape, Backspace, b and a pad's B go Back to the room from any of them.
+- `, the DS4 touchpad or the pad's home button steps to the couch and
+  back to the view it left.
+- Until the launch, Escape, Backspace, b and a pad's B go Back to the
+  room from any of them.
 
 The game's picture arrives in the view in force: on the tube from the
 couch, filling the window from the TV or the glass.
