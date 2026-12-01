@@ -33,9 +33,11 @@
 //!    `+0x1c` position, its `+0x28` axis, the size, the tint (alpha,
 //!    red, green, blue) and `draw`.
 //!
+//! A local-space system (definition `+0xc`) passes each particle's
+//! position and axis through the emitter's frame ([`Frame`], `0x00248450`).
+//!
 //! Refused by name, before any emitter is evaluated: a system that scales
-//! its size by `0x0003eb70` (`system + 0xc` bit 10), a local-space system
-//! (definition `+0xc`, transformed by `0x00248450`), a child system
+//! its size by `0x0003eb70` (`system + 0xc` bit 10), a child system
 //! whose parent's particle tag has no singleton or a singleton with
 //! another vtable, and a callback other than `0x00224550`, whose input
 //! caching ([`walk`]
@@ -115,8 +117,6 @@ pub struct Walk {
 pub enum Refused {
     /// `system + 0xc` bit 10: the size scale is `0x0003eb70`'s.
     Scale,
-    /// The definition's `+0xc`: positions go through `0x00248450`.
-    LocalSpace,
     /// A child system's parent definition names a tag that is not a
     /// particle (`prt3`) or particle model (`PRTM`): `0x00137bd0` answers
     /// 0 and the guest calls through it.
@@ -150,7 +150,6 @@ impl Refused {
     pub fn name(self) -> &'static str {
         match self {
             Refused::Scale => "scale",
-            Refused::LocalSpace => "local_space",
             Refused::NoModel(_) => "no_model",
             Refused::SingletonVtable(_) => "singleton_vtable",
             Refused::Depth => "depth",
@@ -251,6 +250,104 @@ impl Properties {
     }
 }
 
+/// A local-space emitter's frame (`0x00248450`): the 3x3 matrix and origin
+/// every particle's position and axis go through (`0x001758a7` to
+/// `0x00175a18`). Every product and sum is in retail's operand order, so
+/// a NaN's payload and the rounding are the guest's.
+struct Frame {
+    m: [u32; 9],
+    o: [u32; 3],
+}
+
+/// `((t0 + t1) + t2)` of three products, each `(first, second)`.
+fn sum3(x: &mut Model<'_>, t: [(u32, u32); 3]) -> Result<u32, Refused> {
+    let a = x.mul(t[0].0, t[0].1)?;
+    let b = x.mul(t[1].0, t[1].1)?;
+    let c = x.mul(t[2].0, t[2].1)?;
+    let ab = x.s.add(a, b)?;
+    Ok(x.s.add(ab, c)?)
+}
+
+impl Frame {
+    /// `0x00248450(instance, flag)`: the emitter record's matrix (`+0x10`)
+    /// and origin (`+0x34`) as they are, or, when the location's byte 2 is
+    /// set, the matrix turned by the view's basis (`0x00485624`, its cross
+    /// product and `0x00485630`, by `0x00142eb0`) and the origin moved by
+    /// it to the view position (`0x00485618`).
+    fn of(x: &mut Model<'_>, instance: u32, location: u32) -> Result<Frame, Refused> {
+        let words = |x: &Model<'_>, base: u32| -> Result<Vec<u32>, Refused> {
+            (0..9).map(|i| Ok(x.u32(base.wrapping_add(4 * i))?)).collect()
+        };
+        let mut m = [0u32; 9];
+        m.copy_from_slice(&words(x, instance.wrapping_add(0x10))?);
+        let mut o = [0u32; 3];
+        for (i, v) in o.iter_mut().enumerate() {
+            *v = x.u32(instance.wrapping_add(0x34 + 4 * i as u32))?;
+        }
+        if x.u8(location.wrapping_add(2))? == 0 {
+            return Ok(Frame { m, o });
+        }
+        let v = words(x, pe::constant::CAMERA)?;
+        let (a, b, c, d, e, f) = (v[3], v[4], v[5], v[6], v[7], v[8]);
+        let (ce, fb) = (x.mul(c, e)?, x.mul(f, b)?);
+        let (fa, cd) = (x.mul(f, a)?, x.mul(c, d)?);
+        let (bd, ea) = (x.mul(b, d)?, x.mul(e, a)?);
+        let r1 = [x.s.sub(ce, fb)?, x.s.sub(fa, cd)?, x.s.sub(bd, ea)?];
+        // The basis, row by row: forward, the cross product, up.
+        let s = [a, b, c, r1[0], r1[1], r1[2], d, e, f];
+        // `0x00142eb0`: the basis times the matrix. Each term is (basis
+        // index, matrix index, whether the basis is the first operand).
+        const T: [[(usize, usize, bool); 3]; 9] = [
+            [(0, 0, true), (3, 1, true), (6, 2, false)],
+            [(4, 1, true), (1, 0, true), (7, 2, false)],
+            [(5, 1, true), (2, 0, true), (8, 2, false)],
+            [(3, 4, true), (0, 3, false), (6, 5, false)],
+            [(7, 5, true), (4, 4, true), (1, 3, true)],
+            [(8, 5, true), (5, 4, true), (2, 3, true)],
+            [(0, 6, true), (3, 7, true), (6, 8, true)],
+            [(7, 8, true), (4, 7, true), (1, 6, true)],
+            [(8, 8, true), (5, 7, true), (2, 6, true)],
+        ];
+        let mut turned = [0u32; 9];
+        for (out, terms) in turned.iter_mut().zip(T) {
+            let t = terms.map(|(i, j, basis_first)| if basis_first { (s[i], m[j]) } else { (m[j], s[i]) });
+            *out = sum3(x, t)?;
+        }
+        // The origin: row vector times the basis, then the view position.
+        let [o0, o1, o2] = o;
+        let nx = sum3(x, [(o1, s[3]), (o2, s[6]), (o0, s[0])])?;
+        let ny = sum3(x, [(o0, s[1]), (o1, s[4]), (o2, s[7])])?;
+        let nz = sum3(x, [(o0, s[2]), (o1, s[5]), (o2, s[8])])?;
+        let mut o = [0u32; 3];
+        for (i, (out, n)) in o.iter_mut().zip([nx, ny, nz]).enumerate() {
+            let view = x.u32(pe::constant::CAMERA + 4 * i as u32)?;
+            *out = x.s.add(n, view)?;
+        }
+        Ok(Frame { m: turned, o })
+    }
+
+    /// A particle's position (`0x00175910` on): the matrix's columns, then
+    /// the origin.
+    fn point(&self, x: &mut Model<'_>, p: [u32; 3]) -> Result<[u32; 3], Refused> {
+        let m = &self.m;
+        let [px, py, pz] = p;
+        let tx = sum3(x, [(m[3], py), (m[0], px), (m[6], pz)])?;
+        let ty = sum3(x, [(m[1], px), (m[7], pz), (m[4], py)])?;
+        let tz = sum3(x, [(px, m[2]), (pz, m[8]), (m[5], py)])?;
+        Ok([x.s.add(self.o[0], tx)?, x.s.add(self.o[1], ty)?, x.s.add(self.o[2], tz)?])
+    }
+
+    /// A particle's axis (`0x0017598a` on): the matrix alone.
+    fn vector(&self, x: &mut Model<'_>, p: [u32; 3]) -> Result<[u32; 3], Refused> {
+        let m = &self.m;
+        let [ax, ay, az] = p;
+        let tx = sum3(x, [(m[3], ay), (m[0], ax), (m[6], az)])?;
+        let ty = sum3(x, [(m[1], ax), (m[7], az), (m[4], ay)])?;
+        let tz = sum3(x, [(ax, m[2]), (az, m[8]), (m[5], ay)])?;
+        Ok([tx, ty, tz])
+    }
+}
+
 /// The walk entered as `call`, under `mxcsr` and the x87 control word
 /// `fcw`, to its return. Nothing is written to `m`.
 pub fn walk(m: &dyn GuestMemory, call: Call, mxcsr: u32, fcw: u16) -> Result<Walk, Refused> {
@@ -284,9 +381,8 @@ pub fn walk(m: &dyn GuestMemory, call: Call, mxcsr: u32, fcw: u16) -> Result<Wal
                 return Err(Refused::Scale);
             }
             let mask = x.u32(e.wrapping_add(0xb4))?;
-            if x.u16(def.wrapping_add(0xc))? != 0 {
-                return Err(Refused::LocalSpace);
-            }
+            let local = x.u16(def.wrapping_add(0xc))? != 0;
+            let frame = if local { Some(Frame::of(&mut x, instance, location)?) } else { None };
             if callback != pe::ENTRY {
                 return Err(Refused::Callback(callback));
             }
@@ -302,8 +398,12 @@ pub fn walk(m: &dyn GuestMemory, call: Call, mxcsr: u32, fcw: u16) -> Result<Wal
                 let v3 = |x: &Model<'_>, at: u32| -> Result<[u32; 3], Refused> {
                     Ok([x.u32(at)?, x.u32(at.wrapping_add(4))?, x.u32(at.wrapping_add(8))?])
                 };
-                let position = v3(&x, p.wrapping_add(0x1c))?;
-                let axis = v3(&x, p.wrapping_add(0x28))?;
+                let mut position = v3(&x, p.wrapping_add(0x1c))?;
+                let mut axis = v3(&x, p.wrapping_add(0x28))?;
+                if let Some(f) = &frame {
+                    position = f.point(&mut x, position)?;
+                    axis = f.vector(&mut x, axis)?;
+                }
                 if p != x.u32(state + 0x50)? {
                     let c = x.u32(state + 0x44)?;
                     x.m.set_u32(state + 0x50, p)?;

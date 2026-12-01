@@ -7,7 +7,8 @@
 //! its `inputs`, and at the return the input block and every seeded record
 //! the model's (its writes applied), the particle-model singletons among
 //! them. A walk the model refuses by name must reach what it names
-//! (`0x0003eb70`, `0x00248450`) before any callback.
+//! (`0x0003eb70`) before any callback. A local-space system's positions
+//! and axes are the lifted `0x00248450`'s and the transform's.
 //!
 //! Each case seeds an `effe` or `bsdt` system, often under one or two
 //! `prt3` or `PRTM` parents (a child system: `0x001751d0` asks the
@@ -42,7 +43,6 @@ const STACK_TOP: u32 = 0x03ff_0000;
 const STEP_LIMIT: u64 = 4_000_000;
 /// The calls a named refusal stands for.
 const SCALE: u32 = 0x0003_eb70;
-const TRANSFORM: u32 = 0x0024_8450;
 
 const DEF: u32 = 0x0300_0000;
 const STATE: u32 = 0x0301_0000;
@@ -379,6 +379,11 @@ fn case(image: &FlatMemory, r: &mut Rng) -> (FlatMemory, u32) {
         put(&mut a, e + 0xb0, r.u32());
         put(&mut a, e + 0xb4, r.u32());
         let n = r.below(5);
+        // The emitter record's frame: a matrix and an origin.
+        for o in (0x10..0x40).step_by(4) {
+            let v = r.float();
+            put(&mut a, EMITTER_ARRAY + 0x4c * i + o, v);
+        }
         let mine: Vec<u32> = (0..n).filter_map(|_| particles.next()).collect();
         for &p in &mine {
             let at = PARTICLE_ARRAY + 0x40 * p;
@@ -448,13 +453,13 @@ struct Seen {
 
 fn run(lifted: &mut Lifted<'_>, c: &mut Cpu, a: &mut FlatMemory) -> Result<Seen, String> {
     let mut seen = Seen { calls: Vec::new(), inputs: Vec::new(), named: None };
-    let exits = [pe::ENTRY, EMIT, SCALE, TRANSFORM, HARNESS_EXIT];
+    let exits = [pe::ENTRY, EMIT, SCALE, HARNESS_EXIT];
     loop {
         let pc = lifted.run(c, a, &exits)?;
         let esp = c.gpr[4];
         match pc {
             HARNESS_EXIT => return Ok(seen),
-            SCALE | TRANSFORM if seen.calls.is_empty() => {
+            SCALE if seen.calls.is_empty() => {
                 seen.named = Some(pc);
                 return Ok(seen);
             }
@@ -507,10 +512,9 @@ fn cases(image: &FlatMemory, mut lifted: Lifted<'_>) {
             let ran = run(&mut lifted, &mut c, &mut a);
             let want = match (want, ran) {
                 (Ok(w), Ok(s)) if s.named.is_none() => (w, s),
-                (Err(e @ (Refused::Scale | Refused::LocalSpace)), ran) => {
-                    let call = if e == Refused::Scale { SCALE } else { TRANSFORM };
+                (Err(e @ Refused::Scale), ran) => {
                     let named = ran.map(|s| s.named);
-                    assert_eq!(named, Ok(Some(call)), "seed {seed} case {n}: {e:?} is the original's call");
+                    assert_eq!(named, Ok(Some(SCALE)), "seed {seed} case {n}: {e:?} is the original's call");
                     *seen.entry(e.name()).or_default() += 1;
                     continue;
                 }
@@ -557,7 +561,7 @@ fn cases(image: &FlatMemory, mut lifted: Lifted<'_>) {
         }
     }
     eprintln!("walk: all equal; {seen:#?}");
-    for k in ["no particle", "particles", "scale", "local_space", "nested", "nested twice"] {
+    for k in ["no particle", "particles", "scale", "nested", "nested twice"] {
         assert!(seen.contains_key(k), "{k} never seen: widen the states");
     }
 }

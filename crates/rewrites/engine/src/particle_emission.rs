@@ -172,7 +172,7 @@ impl<'a> Model<'a> {
     pub(crate) fn u16(&self, a: u32) -> Result<u16, Error> {
         Ok(self.m.u16(a)?)
     }
-    fn u8(&self, a: u32) -> Result<u8, Error> {
+    pub(crate) fn u8(&self, a: u32) -> Result<u8, Error> {
         Ok(self.m.u8(a)?)
     }
     fn add(&mut self, a: u32, b: u32) -> Result<u32, Error> {

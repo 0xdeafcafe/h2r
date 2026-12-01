@@ -520,7 +520,6 @@ evaluated:
 | Name | Why |
 |---|---|
 | `scale` | `system + 0xc` bit 10: the size scale is `0x0003eb70`'s, not 1 |
-| `local_space` | definition `+0xc`: positions go through `0x00248450` |
 | `no_model` | a child system whose parent's particle tag is neither `prt3` nor `PRTM`: `0x00137bd0` answers 0 and the guest calls through it |
 | `singleton_vtable` | a particle-model singleton (`0x00479868` `prt3`, `0x00479874` `PRTM`) whose vtable is not the retail one (`0x004535f0`, `0x00453598`) |
 | `depth` | more than 64 parents: a cycle |
@@ -531,8 +530,18 @@ evaluated:
 lifted callback from seeded states (`effe` and `bsdt` systems, and child
 systems one and two parents deep) and checks every callback's
 arguments, its inputs at the emitter call, the block and the singletons
-at the return against the model, and that `scale` and `local_space`
-reach the call they name.
+at the return against the model, and that `scale` reaches the call it
+names.
+
+A definition with `+0xc` set is local space (`particle_walk::Frame`,
+`0x00248450`): each emitter takes its instance's matrix (`+0x10`, nine
+floats) and origin (`+0x34`), and each particle's position goes through
+the matrix and then the origin, its axis through the matrix alone
+(`0x001758b2` to `0x00175a18`). When the location's byte 2 is set the
+matrix is first multiplied by the view's basis (forward `0x00485624`, its
+cross product with up `0x00485630`, `0x00142eb0`) and the origin turned by
+it and moved to the view position (`0x00485618`). Every product and sum
+keeps retail's operand order.
 
 Particles are visual only. A system's state is in its own buffers; nothing
 reads or writes the sim arena or enters its hash. The CPU evaluator is a

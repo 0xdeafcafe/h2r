@@ -130,6 +130,69 @@ fn written(w: &Walk, at: u32) -> Option<u32> {
     b.map(|b| u32::from_le_bytes(b.try_into().unwrap()))
 }
 
+fn v3(v: [f32; 3]) -> [u32; 3] {
+    v.map(f32::to_bits)
+}
+
+/// Emitter 5's record: matrix `+0x10` (nine words), origin `+0x34`.
+fn frame(m: &mut FlatMemory, at: u32, matrix: [f32; 9], origin: [f32; 3]) {
+    for (i, v) in matrix.iter().enumerate() {
+        m.set_u32(at + 0x10 + 4 * i as u32, f(*v)).unwrap();
+    }
+    for (i, v) in origin.iter().enumerate() {
+        m.set_u32(at + 0x34 + 4 * i as u32, f(*v)).unwrap();
+    }
+}
+
+const QUARTER_TURN: [f32; 9] = [0.0, 1.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, 1.0];
+const IDENTITY: [f32; 9] = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
+
+#[test]
+fn a_local_space_system_moves_each_particle_into_its_emitters_frame() {
+    // `0x001758b2` on: x' = m3 y + m0 x + m6 z, y' = m1 x + m7 z + m4 y,
+    // z' = x m2 + z m8 + m5 y; the origin is added to the position only.
+    let mut m = world();
+    m.set_u16(SYSTEMS + 0x38 + 0xc, 1).unwrap();
+    frame(&mut m, EMITTER_ARRAY + 0x4c * 5, QUARTER_TURN, [100.0, 200.0, 300.0]);
+    frame(&mut m, EMITTER_ARRAY + 0x4c * 2, IDENTITY, [0.0, 0.0, 0.0]);
+    let w = walk(&m, call(), MXCSR, CW).unwrap();
+    // Particle 3: position (30, 31, 32), axis (1, 0, -1).
+    assert_eq!(w.emitted[0].particle, particle_at(3));
+    assert_eq!(w.emitted[0].position, v3([69.0, 230.0, 332.0]));
+    assert_eq!(w.emitted[0].axis, v3([0.0, 1.0, -1.0]));
+    // Particle 1, (10, 11, 12): (-11 + 100, 10 + 200, 12 + 300).
+    assert_eq!(w.emitted[1].position, v3([89.0, 210.0, 312.0]));
+    // Emitter 2's frame is the identity: particle 2 is as stored.
+    assert_eq!(w.emitted[2].position, v3([20.0, 21.0, 22.0]));
+    assert_eq!(w.emitted[2].axis, v3([1.0, 0.0, -1.0]));
+}
+
+#[test]
+fn a_location_with_byte_2_turns_the_frame_by_the_views_basis() {
+    // `0x00248450`'s flag: forward (0, 1, 0), up (0, 0, 1), their cross
+    // product (c e - f b, f a - c d, b d - e a) = (-1, 0, 0). Identity
+    // matrix, origin (1, 2, 3): the matrix becomes the basis, the origin
+    // the row vector times it (-2, 1, 3) plus the view's (5, 6, 7).
+    let mut m = world();
+    m.set_u16(SYSTEMS + 0x38 + 0xc, 1).unwrap();
+    m.set_u8(LOCATION + 2, 1).unwrap();
+    for (at, v) in [
+        (constant::CAMERA, [5.0, 6.0, 7.0]),
+        (constant::FORWARD, [0.0, 1.0, 0.0]),
+        (constant::UP, [0.0, 0.0, 1.0]),
+    ] {
+        for (i, c) in v.iter().enumerate() {
+            m.set_u32(at + 4 * i as u32, f(*c)).unwrap();
+        }
+    }
+    frame(&mut m, EMITTER_ARRAY + 0x4c * 5, IDENTITY, [1.0, 2.0, 3.0]);
+    frame(&mut m, EMITTER_ARRAY + 0x4c * 2, IDENTITY, [1.0, 2.0, 3.0]);
+    let w = walk(&m, call(), MXCSR, CW).unwrap();
+    // Particle 3 (30, 31, 32): (-31 + 3, 30 + 7, 32 + 10).
+    assert_eq!(w.emitted[0].position, v3([-28.0, 37.0, 42.0]));
+    assert_eq!(w.emitted[0].axis, v3([0.0, 1.0, -1.0]));
+}
+
 #[test]
 fn particles_come_in_emitter_then_list_order_with_their_records() {
     let w = walk(&world(), call(), MXCSR, CW).unwrap();
@@ -220,10 +283,6 @@ fn what_the_model_does_not_take_is_refused_by_name() {
     let mut m = world();
     m.set_u16(SYSTEM + 0xc, 0x400).unwrap();
     assert_eq!(refused(&m, call()), "scale");
-
-    let mut m = world();
-    m.set_u16(SYSTEMS + 0x38 + 0xc, 1).unwrap();
-    assert_eq!(refused(&m, call()), "local_space");
 
     let mut m = nested(PRT3);
     m.set_u32(TAG_TABLE + 0x40, EFFE).unwrap();
