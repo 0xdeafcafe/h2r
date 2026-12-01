@@ -76,8 +76,8 @@ pub trait Handlers: Send + Sync + 'static {
     fn call(&self, index: u32, cpu: &mut CpuAbi, ctx: &mut ExecCtx, start: u32) -> TransferAbi;
 }
 
-/// A handler's frame: `CpuAbi`, the `TransferAbi` it leaves, its helper
-/// scratch (`wasmgen_abi::frame`).
+/// A handler's frame: `CpuAbi`, the `TransferAbi` it leaves, the
+/// fast-memory view, its helper scratch (`wasmgen_abi::frame`).
 #[repr(C, align(16))]
 pub struct Frame(pub [u8; abi::frame::SIZE as usize]);
 
@@ -109,6 +109,83 @@ impl Frame {
         // pattern is a TransferAbi (the runtime checks its header).
         unsafe { std::ptr::read_unaligned(self.0[at..].as_ptr().cast::<TransferAbi>()) }
     }
+
+    /// The fast-memory view the handler reads (`abi::frame::VIEW`): the
+    /// address of the context's `FastAccess` in the shared memory, or 0
+    /// for none, when every access goes through the helpers.
+    pub fn put_view(&mut self, view: u32) {
+        let at = abi::frame::VIEW as usize;
+        self.0[at..at + 4].copy_from_slice(&view.to_le_bytes());
+    }
+
+    pub fn view(&self) -> u32 {
+        let at = abi::frame::VIEW as usize;
+        u32::from_le_bytes([self.0[at], self.0[at + 1], self.0[at + 2], self.0[at + 3]])
+    }
+}
+
+/// The view's layout is the runtime's own structures on wasm32
+/// (`runtime::ffi::fast_layout`); on a 64-bit host the pointers are wider
+/// and no handler reads a view (the test harnesses pass 0).
+#[cfg(target_pointer_width = "32")]
+const _: () = {
+    use abi::fastmem as a;
+    use runtime::ffi::fast_layout as r;
+    assert!(r::VIEW_MEMORY == a::VIEW_MEMORY as usize);
+    assert!(r::VIEW_ACCESSES == a::VIEW_ACCESSES as usize);
+    assert!(r::VIEW_BUDGET == a::VIEW_BUDGET as usize);
+    assert!(r::VIEW_PREEMPT == a::VIEW_PREEMPT as usize);
+    assert!(r::PAGES == a::PAGES as usize);
+    assert!(r::RAM == a::RAM as usize);
+    assert!(r::DIRTY == a::DIRTY as usize);
+    assert!(r::DIRTY_LO == a::DIRTY_LO as usize);
+    assert!(r::DIRTY_HI == a::DIRTY_HI as usize);
+    assert!(r::WATCHING == a::WATCHING as usize);
+    assert!(r::PAGE_PHYSICAL == a::PAGE_PHYSICAL as usize);
+    assert!(r::PAGE_PERMISSIONS == a::PAGE_PERMISSIONS as usize);
+    assert!(r::PAGE_SIZE == a::PAGE_SIZE as usize);
+};
+
+/// What holds on every target: the sizes and bits that are not pointers.
+const _: () = {
+    use abi::fastmem as a;
+    use runtime::ffi::fast_layout as r;
+    assert!(r::RAM_SIZE == a::RAM_SIZE as usize);
+    assert!(r::DIRTY_WORDS == a::DIRTY_WORDS as usize);
+    assert!(r::PAGE_SIZE == a::PAGE_SIZE as usize);
+    assert!(r::PAGE_PHYSICAL == a::PAGE_PHYSICAL as usize);
+    assert!(r::PAGE_PERMISSIONS == a::PAGE_PERMISSIONS as usize);
+    assert!(r::SLICE == a::SLICE);
+    assert!(r::VIEW_ACCESSES == a::VIEW_ACCESSES as usize);
+    assert!(r::VIEW_BUDGET == a::VIEW_BUDGET as usize);
+};
+
+/// Run `f` (one handler call on `frame`) with the context's fast-memory
+/// view in the frame when `fast` (`h2abi_v1_fast_acquire`: none while
+/// the context's fast memory is off), and settle what the handler counted
+/// in it afterwards (`h2abi_v1_fast_release`), as `call_native` does
+/// for a native handler. The handler's direct callees run on the same
+/// frame and read the same view, so one acquire and one release cover a
+/// whole chain of calls in place, as the C tier lends its view down a
+/// direct call (`FEATURE_DIRECT_VIEW`): the module calls no Rust that runs
+/// guest code (the host-call thunk is never a wasm direct callee), and the
+/// release comes before the runner sees the transfer.
+/// Only on wasm32: a view is an address in the module's 32-bit memory.
+pub fn with_view<T>(fast: bool, frame: &mut Frame, ctx: &mut ExecCtx, f: impl FnOnce(&mut Frame, &mut ExecCtx) -> T) -> T {
+    if !fast || cfg!(not(target_pointer_width = "32")) {
+        frame.put_view(0);
+        return f(frame, ctx);
+    }
+    let exec = std::ptr::from_mut(ctx).cast::<ExecCtxOpaque>();
+    // SAFETY: `exec` is the live, exclusive context; the view lives as
+    // long as the context and is used only during this call.
+    let view = unsafe { runtime::ffi::h2abi_v1_fast_acquire(exec) };
+    frame.put_view(view as usize as u32);
+    let out = f(frame, ctx);
+    let exec = std::ptr::from_mut(ctx).cast::<ExecCtxOpaque>();
+    // SAFETY: as above; the handler has returned.
+    unsafe { runtime::ffi::h2abi_v1_fast_release(exec) };
+    out
 }
 
 /// Spare frames for handler calls, taken and given back around each call
@@ -295,6 +372,9 @@ pub fn register(rt: &Runtime, lifted: &Lifted, handlers: Arc<dyn Handlers>) -> R
 pub struct TableHandlers {
     base: u32,
     count: u32,
+    /// Give handlers the context's fast-memory view (the page's
+    /// `fastmem` option, [`crate::options::Options::fast_memory`]).
+    fast_memory: bool,
     frames: FramePool,
 }
 
@@ -306,8 +386,8 @@ impl TableHandlers {
     /// # Safety
     /// This module's function table holds the lifted module's handlers,
     /// in order, at `[base, base + count)` for as long as the runtime runs.
-    pub unsafe fn new(base: u32, count: u32) -> Self {
-        Self { base, count, frames: FramePool::default() }
+    pub unsafe fn new(base: u32, count: u32, fast_memory: bool) -> Self {
+        Self { base, count, fast_memory, frames: FramePool::default() }
     }
 }
 
@@ -321,11 +401,14 @@ impl Handlers for TableHandlers {
         // of the contract's type, and on wasm32 a function pointer is its
         // table index.
         let f = unsafe { std::mem::transmute::<usize, WasmHandler>((self.base + index) as usize) };
-        let exec = std::ptr::from_mut(ctx).cast::<ExecCtxOpaque>();
-        // SAFETY: the frame is 16-aligned and ours for the call; `exec` is
-        // the live, exclusive context, whose first word is its preempt
-        // word's address.
-        unsafe { f(frame.0.as_mut_ptr(), exec, start) };
+        with_view(self.fast_memory, &mut frame, ctx, |frame, ctx| {
+            let exec = std::ptr::from_mut(ctx).cast::<ExecCtxOpaque>();
+            // SAFETY: the frame is 16-aligned and ours for the call; `exec`
+            // is the live, exclusive context, whose first word is its
+            // preempt word's address; the view in the frame is that
+            // context's, valid for the call.
+            unsafe { f(frame.0.as_mut_ptr(), exec, start) };
+        });
         *cpu = frame.cpu();
         let t = frame.transfer();
         self.frames.give(frame);
@@ -396,6 +479,23 @@ mod tests {
         let at = abi::frame::TRANSFER as usize;
         f.0[at..at + bytes.len()].copy_from_slice(bytes);
         assert_eq!(f.transfer(), t);
+    }
+
+    /// The view sits between the transfer and the scratch; a host (64-bit
+    /// pointers, no handler reads it) always passes 0, and the handler
+    /// still runs.
+    #[test]
+    fn a_frame_carries_its_view_and_a_host_passes_none() {
+        let mut f = Frame::default();
+        f.put_view(0x1234_5678);
+        assert_eq!(f.view(), 0x1234_5678);
+        assert_eq!(f.transfer(), Frame::default().transfer());
+        let rt = runtime();
+        let mut ctx = ExecCtx::new(Arc::clone(&rt), 1);
+        let ran = with_view(true, &mut f, &mut ctx, |frame, _| frame.view());
+        assert_eq!(ran, if cfg!(target_pointer_width = "32") { ran } else { 0 });
+        f.put_view(7);
+        assert_eq!(with_view(false, &mut f, &mut ctx, |frame, _| frame.view()), 0);
     }
 
     #[test]

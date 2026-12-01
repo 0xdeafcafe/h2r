@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use std::ffi::CString;
 
 use emit::host::{CALLBACKS, CpuAbi, Ctx, ENTRY, FAULT, HARNESS_EXIT, HostEvent, JUMP, RESUME, RETURN, RETURN_TARGET, STOP, TransferAbi};
-use wasmgen_abi::{self as abi, frame, transfer};
+use wasmgen_abi::{self as abi, fastmem, frame, transfer};
 use wasmi::{Engine, FuncType, Linker, Memory, MemoryType, Module, Store, TypedFunc, Val, ValType};
 
 /// Where the test places the frame, the context and its preempt word.
@@ -25,6 +25,17 @@ pub const LIVE: u32 = 0x4000;
 /// What the entry table holds for an overridden entry.
 pub const THUNK: u32 = 0xdead;
 
+/// With a fast-memory view ([`Wasm::with_view`]): the view
+/// (`FastAccess`), the `MemoryShared` it names, guest RAM (physical 0)
+/// and the page table, as the runtime lays them out on wasm32
+/// (`wasmgen_abi::fastmem`).
+pub const VIEW: u32 = 0x5000;
+pub const SHARED: u32 = 0x6000;
+pub const RAM: u32 = 0x1_0000;
+pub const PAGES: u32 = 0x10_0000;
+/// The memory a view needs: the page table's 2^20 entries end it.
+const VIEW_MEMORY_PAGES: u64 = ((PAGES + (1 << 20) * fastmem::PAGE_SIZE) >> 16) as u64;
+
 #[repr(C, align(16))]
 struct HostFrame([u8; frame::SIZE as usize]);
 
@@ -33,6 +44,68 @@ pub struct Host {
     frame: Box<HostFrame>,
     pub ctx: Box<Ctx>,
     strings: Vec<String>,
+    /// A view is in the frame: guest RAM is the test host's memory
+    /// ([`Ctx::mem`], `MEM_BASE` at physical 0), copied into the linear
+    /// memory around every call so the in-place accesses and the
+    /// helpers see the same bytes.
+    view: bool,
+    /// Accesses the module made in place, settled from the view.
+    pub fast_accesses: u64,
+}
+
+fn rd32(b: &[u8], at: u32) -> u32 {
+    u32::from_le_bytes(b[at as usize..at as usize + 4].try_into().unwrap())
+}
+fn wr32(b: &mut [u8], at: u32, v: u32) {
+    b[at as usize..at as usize + 4].copy_from_slice(&v.to_le_bytes());
+}
+fn rd64(b: &[u8], at: u32) -> u64 {
+    u64::from_le_bytes(b[at as usize..at as usize + 8].try_into().unwrap())
+}
+fn wr64(b: &mut [u8], at: u32, v: u64) {
+    b[at as usize..at as usize + 8].copy_from_slice(&v.to_le_bytes());
+}
+
+impl Host {
+    /// The runtime's `access_budget`.
+    fn budget(&self) -> u64 {
+        self.ctx.slice.filter(|&l| l > 0).unwrap_or(u64::MAX)
+    }
+    /// The runtime's `sync_accesses`: charge what the view counted, as
+    /// the test host's `spend` charges a helper call.
+    fn settle(&mut self, bytes: &mut [u8]) {
+        let n = rd64(bytes, VIEW + fastmem::VIEW_ACCESSES);
+        wr64(bytes, VIEW + fastmem::VIEW_ACCESSES, 0);
+        self.fast_accesses += n;
+        let ctx = &mut self.ctx;
+        ctx.charged += n;
+        if let Some(left) = ctx.slice.filter(|&l| l > 0 && n > 0) {
+            if n >= left {
+                ctx.slice = Some(0);
+                ctx.preempt.fetch_or(1, std::sync::atomic::Ordering::Relaxed);
+            } else {
+                ctx.slice = Some(left - n);
+            }
+        }
+    }
+    /// Generated code stops: the host takes RAM and the count.
+    fn leave_code(&mut self, bytes: &mut [u8]) {
+        if !self.view {
+            return;
+        }
+        self.settle(bytes);
+        let n = self.ctx.mem.bytes.len();
+        self.ctx.mem.bytes.copy_from_slice(&bytes[RAM as usize..RAM as usize + n]);
+    }
+    /// Generated code goes on: RAM and the budget back into the memory.
+    fn enter_code(&mut self, bytes: &mut [u8]) {
+        if !self.view {
+            return;
+        }
+        let n = self.ctx.mem.bytes.len();
+        bytes[RAM as usize..RAM as usize + n].copy_from_slice(&self.ctx.mem.bytes);
+        wr64(bytes, VIEW + fastmem::VIEW_BUDGET, self.budget());
+    }
 }
 
 pub struct Wasm {
@@ -142,6 +215,18 @@ unsafe fn dispatch(name: &str, a: &[u64], p: &dyn Fn(u64) -> *mut u8, strings: &
 impl Wasm {
     /// Instantiate `bytes` (a `wasmgen` module) with this host's imports.
     pub fn new(bytes: &[u8]) -> Wasm {
+        Self::instantiate(bytes, None)
+    }
+
+    /// [`Wasm::new`] with a fast-memory view in every frame: the guest's
+    /// `[base, base + len)` (whole pages) at physical 0 of [`RAM`], every
+    /// page readable and writable in the table, nothing watched, no
+    /// budget. Each context set later must hold that memory.
+    pub fn with_view(bytes: &[u8], base: u32, len: u32) -> Wasm {
+        Self::instantiate(bytes, Some((base, len)))
+    }
+
+    fn instantiate(bytes: &[u8], view: Option<(u32, u32)>) -> Wasm {
         let engine = Engine::default();
         let module = Module::new(&engine, bytes).unwrap_or_else(|e| panic!("wasmi rejects the module: {e}"));
         let registry = module
@@ -159,9 +244,12 @@ impl Wasm {
             frame: Box::new(HostFrame([0; frame::SIZE as usize])),
             ctx: Box::new(Ctx::new(ir::interp::FlatMemory::new(0, 0))),
             strings,
+            view: view.is_some(),
+            fast_accesses: 0,
         };
         let mut store = Store::new(&engine, host);
-        let memory = Memory::new(&mut store, MemoryType::new(1, None)).unwrap();
+        let pages = if view.is_some() { VIEW_MEMORY_PAGES } else { 1 };
+        let memory = Memory::new(&mut store, MemoryType::new(pages as u32, None)).unwrap();
         store.data_mut().memory = Some(memory);
         let mut linker = Linker::<Host>::new(&engine);
         linker.define(abi::IMPORT_MODULE, abi::MEMORY, memory).unwrap();
@@ -174,6 +262,7 @@ impl Wasm {
                 .func_new(abi::IMPORT_MODULE, name, ft, move |mut caller, args, results| {
                     let mem = caller.data().memory.unwrap();
                     let (bytes, host) = mem.data_and_store_mut(&mut caller);
+                    host.leave_code(bytes);
                     let (f, n) = (FRAME as usize, frame::SIZE as usize);
                     host.frame.0.copy_from_slice(&bytes[f..f + n]);
                     let base = host.frame.0.as_mut_ptr();
@@ -198,6 +287,7 @@ impl Wasm {
                     // SAFETY: the pointers are the frame's or the context's.
                     let r = unsafe { dispatch(name, &a, &p, &host.strings) };
                     bytes[f..f + n].copy_from_slice(&host.frame.0);
+                    host.enter_code(bytes);
                     if let Some(t) = result {
                         results[0] = match t {
                             abi::Ty::I32 => Val::I32(r as u32 as i32),
@@ -216,6 +306,21 @@ impl Wasm {
         let m = memory.data_mut(&mut store);
         m[CTX as usize..CTX as usize + 4].copy_from_slice(&PREEMPT.to_le_bytes());
         m[PREEMPT as usize..PREEMPT as usize + 4].copy_from_slice(&0u32.to_le_bytes());
+        if let Some((base, len)) = view {
+            assert!(base % 4096 == 0 && len % 4096 == 0 && RAM + len <= PAGES);
+            wr32(m, FRAME + frame::VIEW, VIEW);
+            wr32(m, VIEW + fastmem::VIEW_MEMORY, SHARED);
+            wr64(m, VIEW + fastmem::VIEW_BUDGET, u64::MAX);
+            wr32(m, VIEW + fastmem::VIEW_PREEMPT, PREEMPT);
+            wr32(m, SHARED + fastmem::PAGES, PAGES);
+            wr32(m, SHARED + fastmem::RAM, RAM);
+            wr32(m, SHARED + fastmem::DIRTY_LO, fastmem::DIRTY_WORDS);
+            for k in 0..len / 4096 {
+                let e = PAGES + ((base >> 12) + k) * fastmem::PAGE_SIZE;
+                wr32(m, e + fastmem::PAGE_PHYSICAL, k * 4096);
+                wr32(m, e + fastmem::PAGE_PERMISSIONS, fastmem::READ | fastmem::WRITE);
+            }
+        }
         let entries = registry.entries.iter().map(|&(a, _, i)| (a, i)).collect();
         let resumes = registry.resumes.iter().map(|&(pc, i, s)| (pc, (i, s))).collect();
         Wasm { store, memory, call, entries, resumes, registry, direct: false, handed: 0 }
@@ -287,6 +392,53 @@ impl Wasm {
     /// Replace the context (a fresh run's memory and counters).
     pub fn set_ctx(&mut self, ctx: Ctx) {
         *self.store.data_mut().ctx = ctx;
+        self.store.data_mut().fast_accesses = 0;
+    }
+
+    /// The preempt word the handlers see.
+    pub fn preempt(&self) -> u32 {
+        rd32(self.memory.data(&self.store), PREEMPT)
+    }
+
+    /// Accesses made in place so far, and the helpers' charged ones.
+    pub fn counts(&mut self) -> (u64, u64) {
+        let fast = self.store.data().fast_accesses;
+        (fast, self.ctx().charged - fast)
+    }
+
+    pub fn reset_counts(&mut self) {
+        self.store.data_mut().fast_accesses = 0;
+        self.ctx().charged = 0;
+    }
+
+    /// Guest page `page`'s table entry: physical address, permission bits.
+    pub fn set_page(&mut self, page: u32, physical: u32, permissions: u32) {
+        let m = self.memory.data_mut(&mut self.store);
+        let e = PAGES + page * fastmem::PAGE_SIZE;
+        wr32(m, e + fastmem::PAGE_PHYSICAL, physical);
+        wr32(m, e + fastmem::PAGE_PERMISSIONS, permissions);
+    }
+
+    pub fn set_watching(&mut self, on: bool) {
+        let m = self.memory.data_mut(&mut self.store);
+        wr32(m, SHARED + fastmem::WATCHING, on as u32);
+    }
+
+    /// The dirty bitmap's words, and its `lo..hi`.
+    pub fn dirty(&self) -> (Vec<u64>, u32, u32) {
+        let m = self.memory.data(&self.store);
+        let words = (0..fastmem::DIRTY_WORDS).map(|w| rd64(m, SHARED + fastmem::DIRTY + 8 * w)).collect();
+        (words, rd32(m, SHARED + fastmem::DIRTY_LO), rd32(m, SHARED + fastmem::DIRTY_HI))
+    }
+
+    /// Drain the dirty bitmap, as a runtime guard does.
+    pub fn clear_dirty(&mut self) {
+        let m = self.memory.data_mut(&mut self.store);
+        for w in 0..fastmem::DIRTY_WORDS {
+            wr64(m, SHARED + fastmem::DIRTY + 8 * w, 0);
+        }
+        wr32(m, SHARED + fastmem::DIRTY_LO, fastmem::DIRTY_WORDS);
+        wr32(m, SHARED + fastmem::DIRTY_HI, 0);
     }
 
     fn write_cpu(&mut self, cpu: &CpuAbi) {
@@ -329,10 +481,14 @@ impl Wasm {
             let m = self.memory.data_mut(&mut self.store);
             let eip = (FRAME + abi::cpu::EIP) as usize;
             m[eip..eip + 4].copy_from_slice(&target.to_le_bytes());
+            let (bytes, host) = self.memory.data_and_store_mut(&mut self.store);
+            host.enter_code(bytes);
             let kind = self
                 .call
                 .call(&mut self.store, (index as i32, FRAME as i32, CTX as i32, selector as i32))
                 .unwrap_or_else(|e| panic!("handler {index} at {selector:#x} trapped: {e}"));
+            let (bytes, host) = self.memory.data_and_store_mut(&mut self.store);
+            host.leave_code(bytes);
             t = self.read_transfer();
             assert_eq!(kind as u32, t.kind, "the result is the transfer's kind");
             assert_eq!((t.abi_version, t.struct_size), (abi::H2ABI_VERSION, transfer::SIZE));

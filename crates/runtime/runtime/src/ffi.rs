@@ -12,7 +12,7 @@ mod memory;
 pub(crate) mod unmapped;
 pub use mem_block::H2Mem;
 pub(crate) use mem_block::MemBlock;
-pub use memory::{FastAccess, MemoryGuard, h2abi_v1_fast_acquire, h2abi_v1_fast_release};
+pub use memory::{FastAccess, MemoryGuard, fast_layout, h2abi_v1_fast_acquire, h2abi_v1_fast_release};
 pub use unmapped::set_carry_on as set_unmapped_carry_on;
 pub(crate) use memory::{Memory, MemoryShared, OwnedFastAccess, release_lent_gate, sync_accesses};
 

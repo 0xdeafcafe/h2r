@@ -30,8 +30,37 @@ fn end_of(w: &mut common::Wasm, t: emit::host::TransferAbi) -> End {
     }
 }
 
+/// How the fixtures run: the module's fast-memory path, and whether the
+/// frame carries a view of the test memory.
+#[derive(Clone, Copy, Debug)]
+enum Mode {
+    /// Built with fast memory, no view: every access through the helpers.
+    NoView,
+    /// Built with fast memory and a view: accesses in place where allowed.
+    View,
+    /// Built without fast memory.
+    Helpers,
+}
+
 #[test]
 fn wasm_matches_the_interpreter() {
+    matches_the_interpreter(Mode::NoView);
+}
+
+#[test]
+fn wasm_with_a_fast_memory_view_matches_the_interpreter() {
+    let (fast, helpers) = matches_the_interpreter(Mode::View);
+    assert!(fast > 0, "no access was made in place");
+    eprintln!("in place {fast}, through the helpers {helpers}");
+}
+
+#[test]
+fn wasm_without_fast_memory_matches_the_interpreter() {
+    matches_the_interpreter(Mode::Helpers);
+}
+
+/// Accesses made in place and through the helpers over every run.
+fn matches_the_interpreter(mode: Mode) -> (u64, u64) {
     let fixtures = fixtures();
     let funcs: Vec<(&str, IrFunction)> = fixtures
         .iter()
@@ -42,10 +71,15 @@ fn wasm_matches_the_interpreter() {
     // not compared with the interpreter's (`comparable`).
     let owners = emit::plan(funcs.iter().map(|(_, f)| f.clone()).collect());
     let imprecise = imprecise(&owners);
-    let out = wasmgen::build(&owners, &wasmgen::Options::default()).unwrap_or_else(|e| panic!("{e}"));
+    let opts = wasmgen::Options { fast_memory: !matches!(mode, Mode::Helpers), ..Default::default() };
+    let out = wasmgen::build(&owners, &opts).unwrap_or_else(|e| panic!("{e}"));
     wasmgen::validate(&out.bytes).unwrap_or_else(|e| panic!("invalid module: {e}"));
-    eprintln!("wasm: {} owners, {} bytes", owners.len(), out.bytes.len());
-    let mut w = common::Wasm::new(&out.bytes);
+    eprintln!("wasm ({mode:?}): {} owners, {} bytes", owners.len(), out.bytes.len());
+    let mut w = match mode {
+        Mode::View => common::Wasm::with_view(&out.bytes, MEM_BASE, MEM_LEN as u32),
+        _ => common::Wasm::new(&out.bytes),
+    };
+    let (mut fast, mut helpers) = (0, 0);
 
     let mut ends: BTreeMap<&str, BTreeMap<String, usize>> = BTreeMap::new();
     let mut failures = Vec::new();
@@ -59,6 +93,9 @@ fn wasm_matches_the_interpreter() {
             w.set_ctx(ctx);
             let want = run_interp(f, &mut cpu, &mut mem);
             let t = w.run_entry(f.entry, &mut abi);
+            let (f_n, h_n) = w.counts();
+            fast += f_n;
+            helpers += h_n;
             let got = end_of(&mut w, t);
             let kind = format!("{want:?}").split([' ', '(', '{']).next().unwrap().to_owned();
             *ends.entry(fname).or_default().entry(kind).or_default() += 1;
@@ -84,6 +121,7 @@ fn wasm_matches_the_interpreter() {
     for k in ["Returned", "Left", "Memory", "Fault", "Stop"] {
         assert!(all.contains(&k.to_string()), "no fixture ended with {k}: {ends:?}");
     }
+    (fast, helpers)
 }
 
 /// A loop header polls the context's preempt word: set, the loop leaves

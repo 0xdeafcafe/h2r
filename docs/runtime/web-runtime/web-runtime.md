@@ -37,7 +37,7 @@ sequenceDiagram
         loop while h2rt_due()
             W->>R: h2rt_step()
             R->>M: handler (cpu, ctx, start) through the table
-            M->>R: h2abi_v1_read/write, x87, SSE
+            M->>R: h2abi_v1_read/write off the fast path, x87, SSE
             R->>W: the frame drawn on the canvas, at a Swap
             R-->>W: a changed hard disk (h2rt_saves), changed settings (h2rt_settings), to keep
         end
@@ -138,10 +138,10 @@ frames show the game between ticks, as natively.
 - Option `pace=off` steps at every animation frame (a benchmark).
 
 Guest RAM is the runtime's `Backing::Heap` block in linear memory
-(`h2rt_ram_base`, `h2rt_ram_len`). Every guest access the lifted code
-makes goes through `h2abi_v1_read`/`h2abi_v1_write` and the atomics, so
-a page fault, a protection fault or a misaligned access is a status the
-helper returns, not a signal.
+(`h2rt_ram_base`, `h2rt_ram_len`). A handler makes an access in place where
+its frame's fast-memory view allows it ([wasm-tier.md](../../recompiler/wasmgen/wasm-tier.md),
+"Guest memory"); everything else, a watched page included, goes through the
+helpers, where a page, protection or alignment fault is a status.
 
 ### The lifted module
 
@@ -156,6 +156,7 @@ this side of it.
 | Registry | `register`: each entry row (function or interior) a generated original (`Dispatch::register_generated_rust`) running handler `index` with selector = address; each resume row against its owner's function entry with its `start`. Checked first: unknown features (all but `FEATURE_IMPRECISE_FAULTS`), a handler index outside the owners, a resume without a function entry |
 | Entry table | `register` hands the entry rows, in registry order, to `Dispatch::set_entry_rows`: the runtime keeps its entry table (`runtime::direct::Live`) for them as for a C module's, and turns the preempt word's `IRQ_QUEUED` on. The module's direct calls read it through the context's second word ([wasm-tier.md](../../recompiler/wasmgen/wasm-tier.md), "Direct calls") |
 | Handler call | `Handlers::call`: the runtime's `CpuAbi` copied into a `Frame` (448 bytes, 16-aligned), the handler `(frame, ctx, start) -> kind` run, the CPU and the `TransferAbi` at `frame::TRANSFER` copied out. `ctx` is the runtime's `ExecCtx`: its first field is its preempt word's address, its second its direct-call block's. A handler's direct callees run on the same frame |
+| Fast memory | `with_view`: the context's `FastAccess` (`h2abi_v1_fast_acquire`) at `frame::VIEW` for the call, 0 with `fastmem=off` and on a 64-bit host; its count settled after (`h2abi_v1_fast_release`). Direct callees share the frame, so one acquire and one release cover the chain. Stores in place mark dirty bits the next memory guard publishes to the write watch, as natively. The offsets are asserted against `wasmgen_abi::fastmem` in the wasm32 build (`runtime::ffi::fast_layout`) |
 | wasm32 | `TableHandlers`: handler `i` is function pointer `base + i`, a `call_indirect` of the contract's type. The frame comes from a `FramePool`: one spare, taken and given back with an atomic swap each, a fresh one for a nested call |
 | Host | `tests/retail_boot.rs`: wasmi runs the module; its imports call the same helpers on a host copy of the frame and the runtime's `ExecCtx` |
 
@@ -222,7 +223,8 @@ install the Live client (`services::install_live`); without it there is
 none ([web-play.md](../../apps/h2-web/web-play.md), "Xbox Live"). `agent`
 (`0` or `1`, default `0`) puts the agent API in the plan
 (`services::want_agent`, "The agent API"). `pace` (`on` or `off`,
-default `on`) holds logical time to wall time ("Pacing").
+default `on`) holds logical time to wall time ("Pacing"). `fastmem=off`
+(default `on`) sends every guest access through the helpers.
 
 The renderer (`src/machine.rs`): `PresentSignal::presented` is what the
 guest's swap calls (`render_bridge::frame_wait::on_swap`, set by the
@@ -559,8 +561,7 @@ side.
   `game::render_glue`); a guest CPU blit there faults.
 - Gaps that stop a boot: no fallback interpreter (an address the table
   misses stops the machine), `H2SHIM_UNMODELLED` on an owner the backend
-  stubs, `eprintln!` goes nowhere, timeline collection must stay off, and
-  every guest access is an import call.
+  stubs, `eprintln!` goes nowhere, and timeline collection must stay off.
 
 ## Evidence
 
@@ -588,8 +589,7 @@ side.
   alone (`--no-default-features`) is a required step.
 - How far the retail boot gets on the host (`tests/retail_boot.rs`, not run).
 - The lift's time and memory in a browser on a cold cache, gameplay past
-  the menus, and the cost of an import call per guest access in a
-  browser engine.
+  the menus, and the fast-memory view in a browser (no profile yet).
 
 ## Related
 

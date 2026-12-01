@@ -4,10 +4,12 @@
 //! `wasm32-unknown-unknown`, beside the module the WebAssembly lifter
 //! backend makes from the visitor's own XBE. Both share this module's one
 //! linear memory: guest RAM is a heap block in it (the runtime's
-//! `Backing::Heap`), and every guest access the lifted code makes goes
-//! through the checked helpers its imports name (`wasmgen-abi`, the
-//! contract both sides build against; [`lifted`]), so the faults the native
-//! build takes as signals are explicit statuses here. The kernel
+//! `Backing::Heap`). The lifted code makes a guest access in place where
+//! the runtime's page table allows it (the fast-memory view each frame
+//! carries, [`lifted::with_view`]) and through the checked helpers its
+//! imports name everywhere else (`wasmgen-abi`, the contract both sides
+//! build against; [`lifted`]), so the faults the native build takes as
+//! signals are explicit statuses here. The kernel
 //! runs every guest thread cooperatively on this one host thread, on its
 //! logical clock; [`machine::WebMachine::step`] runs it until a frame is
 //! done and returns to the page.

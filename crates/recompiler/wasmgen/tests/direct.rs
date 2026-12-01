@@ -266,3 +266,156 @@ fn indirect_calls_and_jumps_find_their_target_among_the_entries() {
     assert_eq!((got, calls, got_cpu), (want, 1, want_cpu));
     assert_eq!(w.direct_view().budget, 1_000);
 }
+
+const H: u32 = CODE_BASE;
+const I: u32 = CODE_BASE + 0x1000;
+const J: u32 = CODE_BASE + 0x2000;
+const K: u32 = CODE_BASE + 0x3000;
+/// EBX's page is plain RAM in the view; ESI's has no permission bit, as
+/// the runtime leaves a trapped or journalled page.
+const FAST_AT: u32 = MEM_BASE + 0x1010;
+const SLOW_AT: u32 = MEM_BASE + 0x2020;
+
+/// H calls I three times in a loop, then J; J tail-jumps to K. I and K
+/// load and store through EBX (in place) and ESI (through the helpers).
+fn memory_functions() -> Vec<IrFunction> {
+    let h = function(H, |a| {
+        let mut top = a.create_label();
+        a.mov(ecx, 3)?;
+        a.set_label(&mut top)?;
+        a.push(ecx)?;
+        a.call(I as u64)?;
+        a.pop(ecx)?;
+        a.dec(ecx)?;
+        a.jnz(top)?;
+        a.call(J as u64)?;
+        a.add(eax, 1)?;
+        a.ret()
+    });
+    let i = function(I, |a| {
+        a.mov(eax, dword_ptr(ebx))?;
+        a.add(eax, ecx)?;
+        a.mov(dword_ptr(ebx), eax)?;
+        a.mov(edx, dword_ptr(esi))?;
+        a.add(edx, eax)?;
+        a.mov(dword_ptr(esi + 4), edx)?;
+        a.ret()
+    });
+    let mut j = function(J, |a| {
+        let mut next = a.create_label();
+        a.imul_3(eax, eax, 3)?;
+        a.jmp(next)?;
+        a.set_label(&mut next)?;
+        a.ret()
+    });
+    for insn in j.blocks.values_mut().flat_map(|b| b.insns.iter_mut()) {
+        if let Control::Jump { target, tail, .. } = &mut insn.control {
+            *target = ir::Target::Direct(K);
+            *tail = true;
+        }
+    }
+    let k = function(K, |a| {
+        a.mov(dword_ptr(ebx + 8), eax)?;
+        a.mov(eax, dword_ptr(esi + 8))?;
+        a.ret()
+    });
+    vec![h, i, j, k]
+}
+
+/// One run from H: its end, handler calls, CPU, memory and (in place,
+/// through the helpers) access counts.
+struct MemRun {
+    end: TransferAbi,
+    calls: usize,
+    cpu: CpuAbi,
+    mem: Vec<u8>,
+    counts: (u64, u64),
+}
+
+fn run_memory(w: &mut common::Wasm, seed: u64, slice: Option<u64>) -> MemRun {
+    let (mut cpu, mem) = random_state(&mut Rng(seed));
+    (cpu.gpr[3], cpu.gpr[6]) = (FAST_AT, SLOW_AT);
+    let mut abi = CpuAbi::from_interp(&cpu);
+    let mut ctx = Ctx::new(mem);
+    ctx.slice = slice;
+    w.set_ctx(ctx);
+    w.reset_counts();
+    w.set_preempt(0);
+    let (end, calls) = w.run(&mut abi, TransferAbi::new(JUMP, ENTRY, H), 1000);
+    let mem = w.ctx().mem.bytes.clone();
+    MemRun { end, calls, cpu: abi, mem, counts: w.counts() }
+}
+
+fn live_functions(w: &common::Wasm, list: &[u32]) -> impl Fn(u32) -> u32 + use<> {
+    let functions: Vec<u32> = list.iter().map(|&f| w.entry_index(f)).collect();
+    move |i| if functions.contains(&i) { 0x100 + i } else { 0 }
+}
+
+/// Direct calls and in-place accesses together: callees entered in place
+/// read the view their caller was given, so a direct run with the view
+/// ends as the runner's and the helper-only module's do, with the same
+/// accesses charged, the stores in place marking the same dirty pages and
+/// the trapped page's accesses still the helpers'. A slice that expires
+/// on an access in place stops the direct calls (the word is no longer 0)
+/// and the chain is handed up, ending the same.
+#[test]
+fn direct_callees_make_their_accesses_through_the_callers_view() {
+    let owners = emit::plan(memory_functions());
+    let fast = wasmgen::build(&owners, &wasmgen::Options::default()).unwrap_or_else(|e| panic!("{e}"));
+    wasmgen::validate(&fast.bytes).unwrap();
+    let slow = wasmgen::build(&owners, &wasmgen::Options { fast_memory: false, ..Default::default() }).unwrap();
+    wasmgen::validate(&slow.bytes).unwrap();
+    let mut helpers = common::Wasm::new(&slow.bytes);
+    let mut view = common::Wasm::with_view(&fast.bytes, MEM_BASE, MEM_LEN as u32);
+    view.set_page(SLOW_AT >> 12, (SLOW_AT - MEM_BASE) & !0xfff, 0);
+    view.set_watching(true);
+    let all = [H, I, J, K];
+    for seed in 1..=6 {
+        helpers.disable_direct();
+        let want = run_memory(&mut helpers, seed, None);
+        assert_eq!((want.end.kind, want.end.target_pc), (RETURN, HARNESS_EXIT), "{:x?}", want.end);
+        // H, three I and their returns into H, J, K, the return into H.
+        assert_eq!(want.calls, 10);
+        assert_eq!(want.counts.0, 0);
+        let total = want.counts.1;
+
+        let l = live_functions(&helpers, &all);
+        helpers.enable_direct(1_000, 32, l);
+        let direct_helpers = run_memory(&mut helpers, seed, None);
+
+        view.disable_direct();
+        view.clear_dirty();
+        let routed = run_memory(&mut view, seed, None);
+        let routed_dirty = view.dirty();
+
+        let l = live_functions(&view, &all);
+        view.enable_direct(1_000, 32, l);
+        view.clear_dirty();
+        let direct = run_memory(&mut view, seed, None);
+        assert_eq!(view.dirty(), routed_dirty, "seed {seed}: the same pages marked");
+        assert_ne!(routed_dirty.2, 0, "seed {seed}: the stores in place marked their page");
+
+        for (how, r) in [("direct, helpers", &direct_helpers), ("runner, view", &routed), ("direct, view", &direct)] {
+            assert_eq!((r.end, r.cpu), (want.end, want.cpu), "seed {seed}: {how}");
+            assert!(r.mem == want.mem, "seed {seed}: {how}: memory differs");
+            assert_eq!(r.counts.0 + r.counts.1, total, "seed {seed}: {how}: charged accesses");
+        }
+        assert_eq!((direct_helpers.calls, direct.calls, routed.calls), (1, 1, 10), "seed {seed}");
+        // ESI's accesses: two in each I, one in K.
+        assert_eq!(direct.counts.1, 7, "seed {seed}: the trapped page's accesses through the helpers");
+        assert_eq!(direct.counts, routed.counts, "seed {seed}");
+        assert_eq!(view.handed, 0);
+
+        // A slice that runs out on an access in place, part way through.
+        let l = live_functions(&view, &all);
+        view.enable_direct(1_000, 32, l);
+        let cut = run_memory(&mut view, seed, Some(direct.counts.0 / 2));
+        assert_eq!((cut.end, cut.cpu), (want.end, want.cpu), "seed {seed}: slice");
+        assert!(cut.mem == want.mem, "seed {seed}: slice: memory differs");
+        assert_eq!(cut.counts.0 + cut.counts.1, total, "seed {seed}: slice: charged accesses");
+        assert_ne!(view.preempt() & wasmgen_abi::fastmem::SLICE, 0, "seed {seed}: the slice expired");
+        assert!(cut.calls > 1, "seed {seed}: the runner took over");
+        assert!(view.handed > 0, "seed {seed}: the chain was handed up");
+        assert_eq!(1_000 - view.direct_view().budget, (want.calls - cut.calls) as u64, "seed {seed}");
+    }
+}

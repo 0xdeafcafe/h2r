@@ -40,6 +40,12 @@ pub struct Options {
     /// at every animation frame, as fast as the display runs, for a
     /// benchmark.
     pub pace: bool,
+    /// `fastmem`: `on` (the default) lets lifted handlers make a guest
+    /// access in place where the runtime's page table allows it
+    /// (docs/recompiler/wasmgen/wasm-tier.md, "Guest memory"); `off` sends
+    /// every access through `h2abi_v1_read`/`write`, for bisecting a
+    /// divergence or comparing a profile.
+    pub fast_memory: bool,
 }
 
 /// The game's Live, from the page (docs/apps/h2-web/web-play.md, "Xbox Live").
@@ -85,6 +91,7 @@ impl Default for Options {
             live: None,
             agent: false,
             pace: true,
+            fast_memory: true,
         }
     }
 }
@@ -159,6 +166,13 @@ impl Options {
                         _ => return Err(format!("option pace: {value:?} is not on or off")),
                     };
                 }
+                "fastmem" => {
+                    o.fast_memory = match value {
+                        "on" => true,
+                        "off" => false,
+                        _ => return Err(format!("option fastmem: {value:?} is not on or off")),
+                    };
+                }
                 "live" => {
                     if !(value.starts_with("https://") || value.starts_with("http://")) {
                         return Err(format!("option live: {value:?} is not an http or https URL"));
@@ -205,7 +219,10 @@ mod tests {
         assert!(Options::default().pace);
         assert!(!Options::parse("pace=off").unwrap().pace);
         assert!(Options::parse("pace=on").unwrap().pace);
-        for bad in ["slices=0", "frame_hz=0", "utility_partition=2", "speed=11", "slices", "transfers=-1", "transfer_yields=x", "agent=yes", "pace=1"] {
+        assert!(Options::default().fast_memory);
+        assert!(!Options::parse("fastmem=off").unwrap().fast_memory);
+        assert!(Options::parse("fastmem=on").unwrap().fast_memory);
+        for bad in ["slices=0", "frame_hz=0", "utility_partition=2", "speed=11", "slices", "transfers=-1", "transfer_yields=x", "agent=yes", "pace=1", "fastmem=0"] {
             assert!(Options::parse(bad).is_err(), "{bad}");
         }
     }

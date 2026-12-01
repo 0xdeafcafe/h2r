@@ -42,6 +42,9 @@ pub struct Shape<'a> {
     /// directly (`wasmgen_abi::direct`). `None` leaves every transfer for
     /// the runner.
     pub functions: Option<&'a HashMap<u32, Callee>>,
+    /// The function index of the module's [`fast_access`], when guest
+    /// accesses try it first; `None`, every access calls the helpers.
+    pub fast: Option<u32>,
 }
 
 /// A function entry of the module, as a direct call names it.
@@ -272,6 +275,9 @@ pub(crate) struct Lower<'a> {
     direct_sites: bool,
     selectors: &'a BTreeSet<u32>,
     functions: Option<&'a HashMap<u32, Callee>>,
+    /// [`Shape::fast`], and the local holding the frame's view.
+    fast: Option<u32>,
+    view: Loc,
 }
 
 /// Whether `f` makes any x87 helper call (a failure case is needed).
@@ -322,6 +328,8 @@ pub fn function(f: &IrFunction, shape: &Shape<'_>, strings: &Strings) -> R<wasm_
         direct_sites: false,
         selectors: shape.selectors,
         functions: shape.functions,
+        fast: shape.fast,
+        view: Loc::A(0),
     };
     l.gpr = std::array::from_fn(|_| l.fixed32());
     l.flag = std::array::from_fn(|_| l.fixed32());
@@ -336,6 +344,9 @@ pub fn function(f: &IrFunction, shape: &Shape<'_>, strings: &Strings) -> R<wasm_
     l.ox = l.fixed32();
     l.my = l.fixed32();
     l.dk = l.fixed32();
+    if l.fast.is_some() {
+        l.view = l.fixed32();
+    }
 
     // Cases: every IR block, and every selector inside one, in order, so
     // a block runs into its interior selectors by falling through; then
@@ -365,6 +376,12 @@ pub fn function(f: &IrFunction, shape: &Shape<'_>, strings: &Strings) -> R<wasm_
     l.labels.push(Label::Reenter);
     l.block(Label::Exit);
     l.reload_all();
+    if l.fast.is_some() {
+        // The runtime's view for this call (0: none), read once.
+        l.get(CPU);
+        l.i(I::I32Load(mem(frame::VIEW, 2)));
+        l.set(l.view);
+    }
 
     // The selector dispatch; a selector for a header enters past its poll.
     let mut keys = Vec::with_capacity(shape.selectors.len());
@@ -505,6 +522,173 @@ pub fn stub() -> wasm_encoder::Function {
     f.instruction(&I::I32Store(mem(t + transfer::EVENT_ID, 2)));
     f.instruction(&I::I32Const(transfer::STOP as i32));
     f.instruction(&I::End);
+    f
+}
+
+/// The module's fast-memory access, `(view, addr, need, last) -> host`:
+/// the host address (an offset into the shared memory) at which a guest
+/// access of `addr` may be made in place, or 0 when the helper must make
+/// it (`wasmgen_abi::fastmem` has the rules). `need` is the permission bit
+/// (`READ` or `WRITE`), `last` is `4096 - n` for an access of `n` bytes.
+/// A non-zero answer has counted the access and, for a write while the
+/// write watch is on, marked its physical page dirty, as `H2_HELD_TRY`
+/// in `h2fastmem.h` does; 0 has changed nothing. Every site passes
+/// constants for `need` and `last`, so an engine that inlines it folds
+/// them.
+pub fn fast_access() -> wasm_encoder::Function {
+    use abi::fastmem as fm;
+    // Parameters: view 0, addr 1, need 2, last 3. Locals: memory 4, the
+    // page entry 5, physical 6, a scratch i32 7; the count 8, a dirty bit 9.
+    let (view, addr, need, last) = (0, 1, 2, 3);
+    let (m, e, phys, t, count, bit) = (4, 5, 6, 7, 8, 9);
+    let mut f = wasm_encoder::Function::new([(4, ValType::I32), (2, ValType::I64)]);
+    let mut i = |x: I<'static>| {
+        f.instruction(&x);
+    };
+    let none = |i: &mut dyn FnMut(I<'static>)| {
+        i(I::If(BlockType::Empty));
+        i(I::I32Const(0));
+        i(I::Return);
+        i(I::End);
+    };
+    // No view.
+    i(I::LocalGet(view));
+    i(I::I32Eqz);
+    none(&mut i);
+    // A span past its page.
+    i(I::LocalGet(addr));
+    i(I::I32Const(0xfff));
+    i(I::I32And);
+    i(I::LocalGet(last));
+    i(I::I32GtU);
+    none(&mut i);
+    // No page table yet.
+    i(I::LocalGet(view));
+    i(I::I32Load(mem(fm::VIEW_MEMORY, 2)));
+    i(I::LocalTee(m));
+    i(I::I32Load(mem(fm::PAGES, 2)));
+    i(I::LocalTee(e));
+    i(I::I32Eqz);
+    none(&mut i);
+    // The page's entry: the permission, then a physical page in RAM.
+    i(I::LocalGet(e));
+    i(I::LocalGet(addr));
+    i(I::I32Const(12));
+    i(I::I32ShrU);
+    i(I::I32Const(fm::PAGE_SIZE.trailing_zeros() as i32));
+    i(I::I32Shl);
+    i(I::I32Add);
+    i(I::LocalTee(e));
+    i(I::I32Load(mem(fm::PAGE_PERMISSIONS, 2)));
+    i(I::LocalGet(need));
+    i(I::I32And);
+    i(I::I32Eqz);
+    none(&mut i);
+    i(I::LocalGet(e));
+    i(I::I32Load(mem(fm::PAGE_PHYSICAL, 2)));
+    i(I::LocalTee(phys));
+    i(I::I32Const((fm::RAM_SIZE - 4096) as i32));
+    i(I::I32GtU);
+    none(&mut i);
+    // Count it: the slice expires at the access that reaches the budget
+    // (`h2_view_spend` with n = 1).
+    i(I::LocalGet(view));
+    i(I::LocalGet(view));
+    i(I::I64Load(mem(fm::VIEW_ACCESSES, 3)));
+    i(I::I64Const(1));
+    i(I::I64Add);
+    i(I::LocalTee(count));
+    i(I::I64Store(mem(fm::VIEW_ACCESSES, 3)));
+    i(I::LocalGet(count));
+    i(I::LocalGet(view));
+    i(I::I64Load(mem(fm::VIEW_BUDGET, 3)));
+    i(I::I64Eq);
+    i(I::If(BlockType::Empty));
+    i(I::LocalGet(view));
+    i(I::I32Load(mem(fm::VIEW_PREEMPT, 2)));
+    i(I::LocalTee(t));
+    i(I::LocalGet(t));
+    i(I::I32Load(mem(0, 2)));
+    i(I::I32Const(fm::SLICE as i32));
+    i(I::I32Or);
+    i(I::I32Store(mem(0, 2)));
+    i(I::End);
+    // A write while the watch is on marks its physical page
+    // (`h2_mark_dirty`): the bit, and the words the drain walks.
+    const _: () = assert!(abi::fastmem::WRITE == 2);
+    i(I::LocalGet(need));
+    i(I::I32Const(1));
+    i(I::I32ShrU);
+    i(I::LocalGet(m));
+    i(I::I32Load(mem(fm::WATCHING, 2)));
+    i(I::I32And);
+    i(I::I32Const(1));
+    i(I::I32And);
+    i(I::If(BlockType::Empty));
+    {
+        // t = the word's address, bit = its bit.
+        i(I::LocalGet(phys));
+        i(I::I32Const(18));
+        i(I::I32ShrU);
+        i(I::LocalTee(t));
+        i(I::I32Const(3));
+        i(I::I32Shl);
+        i(I::LocalGet(m));
+        i(I::I32Add);
+        i(I::LocalSet(e));
+        i(I::I64Const(1));
+        i(I::LocalGet(phys));
+        i(I::I32Const(12));
+        i(I::I32ShrU);
+        i(I::I64ExtendI32U);
+        i(I::I64Shl);
+        i(I::LocalTee(bit));
+        i(I::LocalGet(e));
+        i(I::I64Load(mem(fm::DIRTY, 3)));
+        i(I::I64And);
+        i(I::I64Eqz);
+        i(I::If(BlockType::Empty));
+        i(I::LocalGet(e));
+        i(I::LocalGet(e));
+        i(I::I64Load(mem(fm::DIRTY, 3)));
+        i(I::LocalGet(bit));
+        i(I::I64Or);
+        i(I::I64Store(mem(fm::DIRTY, 3)));
+        // lo = min(lo, word); hi = max(hi, word + 1)
+        i(I::LocalGet(t));
+        i(I::LocalGet(m));
+        i(I::I32Load(mem(fm::DIRTY_LO, 2)));
+        i(I::I32LtU);
+        i(I::If(BlockType::Empty));
+        i(I::LocalGet(m));
+        i(I::LocalGet(t));
+        i(I::I32Store(mem(fm::DIRTY_LO, 2)));
+        i(I::End);
+        i(I::LocalGet(t));
+        i(I::I32Const(1));
+        i(I::I32Add);
+        i(I::LocalTee(t));
+        i(I::LocalGet(m));
+        i(I::I32Load(mem(fm::DIRTY_HI, 2)));
+        i(I::I32GtU);
+        i(I::If(BlockType::Empty));
+        i(I::LocalGet(m));
+        i(I::LocalGet(t));
+        i(I::I32Store(mem(fm::DIRTY_HI, 2)));
+        i(I::End);
+        i(I::End);
+    }
+    i(I::End);
+    // ram + physical + the offset in the page.
+    i(I::LocalGet(m));
+    i(I::I32Load(mem(fm::RAM, 2)));
+    i(I::LocalGet(phys));
+    i(I::I32Add);
+    i(I::LocalGet(addr));
+    i(I::I32Const(0xfff));
+    i(I::I32And);
+    i(I::I32Add);
+    i(I::End);
     f
 }
 
@@ -2135,12 +2319,78 @@ impl Lower<'_> {
         self.if_leave(st, |l| l.exit_now(transfer::FAULT, transfer::ENTRY, S::C(0), S::C(0), st, S::C(pc as u64)));
     }
 
-    /// A checked guest load through `h2abi_v1_read`.
+    /// Ask [`fast_access`] where an `n`-byte access of `a` that needs
+    /// `need` may be made in place; the answer (0: the helper's) in a
+    /// fresh local.
+    fn fast_host(&mut self, f: u32, a: S, n: u32, need: u32) -> Loc {
+        self.get(self.view);
+        self.push32(a);
+        self.i(I::I32Const(need as i32));
+        self.i(I::I32Const(4096 - n as i32));
+        self.i(I::Call(f));
+        let h = self.t32();
+        self.set(h);
+        h
+    }
+
+    /// A guest load: in place where [`fast_access`] allows it, else
+    /// through `h2abi_v1_read`.
     fn guest_load(&mut self, pc: u32, a: S, w: Width) -> R<Val> {
         let n = w.bytes();
         if n == 0 {
             return unsupported("load of a W1 value");
         }
+        let Some(f) = self.fast else { return self.helper_load(pc, a, w) };
+        let h = self.fast_host(f, a, n, abi::fastmem::READ);
+        let dst = match tybits(w) {
+            b if b <= 32 => Val { bits: b, lo: S::L(self.t32()), hi: S::C(0) },
+            64 => Val { bits: 64, lo: S::L(self.t64()), hi: S::C(0) },
+            b => Val { bits: b, lo: S::L(self.t64()), hi: S::L(self.t64()) },
+        };
+        let (S::L(lo), hi) = (dst.lo, dst.hi) else { unreachable!("locals") };
+        self.get(h);
+        self.if_else(
+            |l| {
+                let at = |l: &mut Self, op: I<'static>, to: Loc| {
+                    l.get(h);
+                    l.i(op);
+                    l.set(to);
+                };
+                match w {
+                    Width::W1 | Width::W8 => at(l, I::I32Load8U(mem(0, 0)), lo),
+                    Width::W16 => at(l, I::I32Load16U(mem(0, 1)), lo),
+                    Width::W32 => at(l, I::I32Load(mem(0, 2)), lo),
+                    Width::W64 => at(l, I::I64Load(mem(0, 3)), lo),
+                    Width::W80 | Width::W128 => {
+                        let S::L(hi) = hi else { unreachable!("a 128-bit value has a high local") };
+                        at(l, I::I64Load(mem(0, 3)), lo);
+                        let top = if w == Width::W80 { I::I64Load16U(mem(8, 1)) } else { I::I64Load(mem(8, 3)) };
+                        at(l, top, hi);
+                    }
+                }
+                Ok(())
+            },
+            |l| {
+                let v = l.helper_load(pc, a, w)?;
+                if dst.bits <= 32 {
+                    l.push32(v.lo);
+                } else {
+                    l.push64(v.lo);
+                }
+                l.set(lo);
+                if let S::L(hi) = hi {
+                    l.push64(v.hi);
+                    l.set(hi);
+                }
+                Ok(())
+            },
+        )?;
+        Ok(dst)
+    }
+
+    /// A checked guest load through `h2abi_v1_read`.
+    fn helper_load(&mut self, pc: u32, a: S, w: Width) -> R<Val> {
+        let n = w.bytes();
         if w == Width::W80 {
             self.slot_store(0, Self::konst(128, 0));
         }
@@ -2154,11 +2404,55 @@ impl Lower<'_> {
         Ok(self.slot_load(tybits(w), 0))
     }
 
+    /// A guest store: in place where [`fast_access`] allows it, else
+    /// through `h2abi_v1_write`. Exactly `w`'s bytes are written.
     fn guest_store(&mut self, pc: u32, a: S, w: Width, v: Val) -> R<()> {
         let n = w.bytes();
         if n == 0 {
             return unsupported("store of a W1 value");
         }
+        let Some(f) = self.fast else { return self.helper_store(pc, a, w, v) };
+        let h = self.fast_host(f, a, n, abi::fastmem::WRITE);
+        self.get(h);
+        self.if_else(
+            |l| {
+                match w {
+                    Width::W1 | Width::W8 | Width::W16 | Width::W32 => {
+                        let x = l.as32(v);
+                        l.get(h);
+                        l.push32(x);
+                        l.i(match w {
+                            Width::W32 => I::I32Store(mem(0, 2)),
+                            Width::W16 => I::I32Store16(mem(0, 1)),
+                            _ => I::I32Store8(mem(0, 0)),
+                        });
+                    }
+                    Width::W64 => {
+                        let x = l.as64(v);
+                        l.get(h);
+                        l.push64(x);
+                        l.i(I::I64Store(mem(0, 3)));
+                    }
+                    Width::W80 | Width::W128 => {
+                        let hi = if v.bits > 64 { v.hi } else { S::C(0) };
+                        let lo = l.as64(v);
+                        l.get(h);
+                        l.push64(lo);
+                        l.i(I::I64Store(mem(0, 3)));
+                        l.get(h);
+                        l.push64(hi);
+                        l.i(if w == Width::W80 { I::I64Store16(mem(8, 1)) } else { I::I64Store(mem(8, 3)) });
+                    }
+                }
+                Ok(())
+            },
+            |l| l.helper_store(pc, a, w, v),
+        )
+    }
+
+    /// A checked guest store through `h2abi_v1_write`.
+    fn helper_store(&mut self, pc: u32, a: S, w: Width, v: Val) -> R<()> {
+        let n = w.bytes();
         self.slot_store(0, v);
         self.ctx();
         self.i(I::I32Const(pc as i32));

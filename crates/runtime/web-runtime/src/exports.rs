@@ -179,7 +179,7 @@ pub unsafe extern "C" fn h2rt_init(
     // localhost; src/agent.rs).
     crate::services::want_agent(options.agent);
     // SAFETY: the caller's contract for the table.
-    let handlers = Arc::new(unsafe { TableHandlers::new(base, count) });
+    let handlers = Arc::new(unsafe { TableHandlers::new(base, count, options.fast_memory) });
     // The sim's host clock is the page's, as the machine's is.
     PageClock::install_host_clock();
     match WebMachine::init(PageDisc::new(disc), &lifted, handlers, &options, Box::new(PageClock), saves) {

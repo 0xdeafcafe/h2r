@@ -1,8 +1,8 @@
 # The WebAssembly tier
 
 Status: Partly built. The backend, its import contract and the wasm32-clean lift pipeline are built and pass the differential fixtures; the runtime side is written against the same contract ([web-runtime.md](../../runtime/web-runtime/web-runtime.md)); a run of the retail image has not been made.
-Code: `crates/recompiler/wasmgen/src/lib.rs` (`build`, `lift_xbe`), `crates/recompiler/wasmgen/src/lower.rs` (`function`), `crates/recompiler/wasmgen/src/x87.rs`, `crates/recompiler/wasmgen-abi/src/lib.rs` (the contract). Tests: `crates/recompiler/wasmgen/tests/differential.rs`, `crates/recompiler/wasmgen/tests/image.rs` (ignored, needs the disc), `crates/runtime/web-runtime/tests/retail_boot.rs` (ignored, needs the disc).
-Switch: none.
+Code: `crates/recompiler/wasmgen/src/lib.rs` (`build`, `lift_xbe`), `crates/recompiler/wasmgen/src/lower.rs` (`function`, `fast_access`), `crates/recompiler/wasmgen/src/x87.rs`, `crates/recompiler/wasmgen-abi/src/lib.rs` (the contract, `fastmem`). Tests: `crates/recompiler/wasmgen/tests/differential.rs`, `crates/recompiler/wasmgen/tests/fastmem.rs`, `crates/recompiler/wasmgen/tests/image.rs` (ignored, needs the disc), `crates/runtime/web-runtime/tests/retail_boot.rs` (ignored, needs the disc).
+Switch: `wasmgen::Options::fast_memory` (on) builds the in-place access path; the page's `fastmem` option (on) gives handlers the view ([web-runtime.md](../../runtime/web-runtime/web-runtime.md), "Interfaces").
 
 The third backend after the C tier (`crates/recompiler/emit`) and the
 [Cranelift tier](../clif/cranelift-tier.md): planned IR (`emit::Owner`) to one
@@ -48,7 +48,8 @@ after `crates/recompiler/clif/src/lower.rs`:
 | Static calls and tail jumps | a call to a function entry of the module whose continuation is one of the caller's selectors, and a tail jump to one, also name the callee (`dx`, `ox`) for the exit, which may invoke it directly ("Direct calls") |
 | `If`, `FaultIf`, `StopIf`, `Repeat` | wasm `if` and `loop`; an exit from a `Repeat` body restores the flags it began with |
 | Integer IR | Cranelift's types: up to 32 bits an `i32` holding its type's bits zero-extended (W1 and W8 are 8-bit), W64 an `i64`, W80 and W128 a pair of `i64`s; division is total, as in clif |
-| Guest memory, atomics | `h2abi_v1_read`/`write` and the three atomic imports, through the frame's scratch |
+| Guest memory | in place where the frame's fast-memory view allows it, else `h2abi_v1_read`/`write` through the frame's scratch ("Guest memory") |
+| Atomics | the three atomic imports, through the frame's scratch |
 | x87, SSE | the `h2x87_v1_*` imports with a shared failure case (#MF as event 14, else stop 12), and `h2w_sse_v1` (`ir::interp::sse_helper`) |
 | `Unsupported` | `h2w_unsupported_v1` with an id into the `h2w.strings` section |
 
@@ -57,26 +58,73 @@ An owner the backend cannot lower fails the build, or with
 `H2SHIM_UNMODELLED`, listed in `Output::stubbed`. What is unsupported is
 clif's list plus 128-bit multiply, rotate, ctz and clz.
 
+### Guest memory
+
+The native tier's inline RAM path (`H2_HELD_TRY` in
+`crates/recompiler/emit/c/h2fastmem.h`,
+[guest-memory.md](../emit/guest-memory.md)) over the same runtime
+structures. Guest RAM is a block in the runtime's linear memory, which the
+module imports, so a handler can reach it directly; the runtime decides
+which pages it may. Before each call the runtime puts its view of them at
+`cpu + frame::VIEW`: the context's `FastAccess`, naming the page table (one
+entry per 4 KiB virtual page: physical page and permission bits), the RAM
+pointer, the dirty bitmap and the watch flag. A handler reads it once on
+entry.
+
+Each `Load` and `Store` calls the module's own `fast_access(view, addr,
+need, 4096 - n)` (`lower::fast_access`, the last function in the module,
+not an import), which answers the host address to load or store `n` bytes
+at, or 0. It answers 0, having changed nothing, when the view is 0, the
+span crosses its page, there is no table, the page's entry lacks the
+permission bit, or its physical page is not wholly in RAM. Otherwise it
+counts the access in the view (the access that reaches its budget sets
+the preempt word's slice bit, as `h2_view_spend` does), marks the
+physical page dirty for a store while the write watch is on (the bit and
+the `lo..hi` words the next memory guard drains, as `h2_mark_dirty`
+does), and the site makes one load or store of the access's width there
+(`i64.load16_u` for an 80-bit value's top). An answer of 0 takes the
+helper call as before, which charges, checks and faults.
+
+So the runtime keeps every page it wants to see on the helper path by
+clearing the page's bit: the access trap's armed pages, an alias
+executor's journal, MMIO (never mapped) and any partial page. Misaligned
+accesses inside a page are in place, as x86 and wasm allow them. With
+`Options::fast_memory` off the module has no `fast_access` and every
+access is a helper call; with no view (0 in the frame: an older runtime,
+a host harness, `fastmem=off`) every access in a fast module is too.
+The runtime runs on one thread and the view is the context's own, so
+there is no gate.
+
+A handler's direct callees ("Direct calls") run on its frame and read the
+same view, so the runtime acquires it once per call from the runner and
+settles it once when that call returns, as the C tier lends its view down
+a direct call. Nothing in between runs guest code from Rust (the
+host-call thunk is never a wasm direct callee). The access budget and the
+direct calls meet in the preempt word: once an access in place sets the
+slice bit, the next `direct_enter` or `direct_back` refuses and the chain
+hands up to the runner.
+
 ## Interfaces
 
 The contract is `crates/recompiler/wasmgen-abi/src/lib.rs`, version
-`wasmgen_abi::VERSION` (2); the runtime port builds against the same crate.
+`wasmgen_abi::VERSION` (3); the runtime port builds against the same crate.
 
 | Part | Contract |
 |---|---|
 | Memory | imported `h2.memory`, 32-bit, unshared by default (`Options::shared_memory` for a `SharedArrayBuffer` runtime); every pointer is an offset into it |
 | Imports | `wasmgen_abi::IMPORTS`, 44 functions in import-index order from module `h2`: the `h2abi.h`/`h2gen.h` prototypes in the wasm32 C ABI, so a runtime built for `wasm32-unknown-unknown` exports its `extern "C"` functions as they are |
 | Handler | `(cpu, ctx, start) -> kind`; the whole `TransferAbi` is at `cpu + frame::TRANSFER` |
-| Frame | `cpu` points at 448 bytes, 16-aligned: `CpuAbi` (288), the `TransferAbi` at 288, 128 bytes of helper scratch at 320 |
+| Frame | `cpu` points at 448 bytes, 16-aligned: `CpuAbi` (288), the `TransferAbi` at 288, the fast-memory view at 316 (`i32`, 0 for none), 128 bytes of helper scratch at 320 |
+| Fast memory | `wasmgen_abi::fastmem`: the offsets in the view (`FastAccess`), the `MemoryShared` it names (page table, RAM, dirty words, watch flag) and a page entry, as the runtime's structures lie on wasm32; `web-runtime` asserts them against `runtime::ffi::fast_layout` in its wasm32 build |
 | Context | opaque but for its first two words: the address of the `u32` preempt word, and of the direct-call block or 0 (`wasmgen_abi::ctx`) |
 | Direct-call block | `H2Direct` as the wasm32 runtime lays it out (`wasmgen_abi::direct`): the entry table, the thunk, the budget, the nesting and the live frames |
 | Exports | `h2w_table` (handler `i` is owner `i` in entry order), `h2w_call(index, cpu, ctx, start)`, `h2w_abi_version` |
 | Sections | `h2w.registry`: features, owners, entries and resumes in table indices (`Registry::encode`); `h2w.strings` (`encode_strings`); `custom_section` finds either in a module's bytes, for a host without `WebAssembly.Module.customSections` |
 
-Guest memory is the runtime's: handlers reach it only through the read,
-write and atomic imports, as the Cranelift tier does, so where it sits in
-the linear memory and how guest addresses map are the runtime's choice. A
-handler never addresses it directly (**Design**).
+Guest memory is the runtime's: where it sits in the linear memory and how
+guest addresses map are the runtime's choice, published through the view.
+A handler addresses it directly only where the view's page table says so,
+and through the read, write and atomic imports everywhere else (**Design**).
 
 `emit` builds without its `host` feature (the test host, dylib loading,
 `libc`, `hostfault`), which is how `wasmgen` depends on it; with the feature
@@ -153,6 +201,20 @@ import and a call to an overridden entry leave for the runner.
   differential harness (integer, control flow, memory faults, traps,
   atomics, REP strings, x87, native SSE) from 48 random states each, through
   wasmi, against `ir::interp`; ends, CPU and memory match.
+- **Test**: the same fixtures with a fast-memory view of the test memory
+  (`wasm_with_a_fast_memory_view_matches_the_interpreter`, the test host
+  copying RAM in and out around every call so the helpers and the
+  in-place accesses see one memory) and built without fast memory
+  (`wasm_without_fast_memory_matches_the_interpreter`).
+- **Test**: `tests/fastmem.rs`: loads and stores of 1, 2, 4, 8, 10 and 16
+  bytes at every edge of a page match the interpreter and the helper-only
+  module with the same accesses charged, in place inside the page and
+  through the helper across it; an unmapped address faults through the
+  helper; a page without the permission bit (a watched or trapped page) and
+  a physical page past RAM take the helper; the entry's physical page is
+  where the access lands; a store while watching marks its page's bit and
+  words and a load marks nothing; the access that reaches the budget sets
+  the slice bit.
 - **Test**: `a_set_preempt_word_leaves_at_the_loop_header_and_resumes`.
 - **Test**: `tests/direct.rs`: a run with direct calls ends with the same
   transfer, CPU and memory as the run through the runner, in 1 handler
@@ -163,6 +225,13 @@ import and a call to an overridden entry leave for the runner.
   calls and a tail jump through a register run in 1 handler call instead
   of 6, and a register call into the middle of a function stays with the
   runner (`indirect_calls_and_jumps_find_their_target_among_the_entries`).
+- **Test**: `direct_callees_make_their_accesses_through_the_callers_view`
+  (`tests/direct.rs`): a chain of direct calls whose callees load and store
+  on a page in the view and on one without its permission bit ends as the
+  runner-only run and the helper-only module do, in 1 handler call instead
+  of 10, with the same accesses charged and the same dirty pages marked,
+  the other page's 7 accesses through the helpers; a slice that runs out on
+  an access in place hands the chain up and the run ends the same.
 - **Test**: the runtime's `direct::tests::entry_rows_keep_a_live_table_without_a_pcmap`
   and `the_original_adapter_runs_the_generated_handler_at_its_start`;
   `web-runtime`'s `rows_register_as_originals_and_malformed_ones_are_refused`
@@ -191,7 +260,9 @@ import and a call to an overridden entry leave for the runner.
   module of the image's size, and the dispatch loop's nesting depth in the
   largest owners.
 - The runtime half of the contract on wasm32 and in a browser: the host
-  harness drives it through wasmi only.
+  harness drives it through wasmi only. The fast-memory view's layout
+  assertions compile only in the wasm32 build, and its speed in a browser
+  (whether the engine inlines `fast_access`) is not measured.
 - Direct calls in a browser: how many runner transfers they remove from a
   frame, and the wasm stack the nesting cap (32 levels of handler frames)
   takes in V8.

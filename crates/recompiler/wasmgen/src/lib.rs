@@ -25,7 +25,7 @@ pub use lower::Unsupported;
 pub const ABI_VERSION: u32 = abi::VERSION;
 
 /// How to build a module.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct Options {
     /// Import the memory as shared, with this maximum in 64 KiB pages (a
     /// runtime on threads with a `SharedArrayBuffer`). `None`: unshared,
@@ -35,6 +35,17 @@ pub struct Options {
     /// with `H2SHIM_UNMODELLED` ([`lower::stub`]) and list it in
     /// [`Output::stubbed`], instead of failing the build.
     pub lenient: bool,
+    /// Make a guest load or store in place when the frame's fast-memory
+    /// view allows it (`wasmgen_abi::fastmem`), through the module's own
+    /// [`lower::fast_access`] function; off, every access calls
+    /// `h2abi_v1_read`/`write`. On by default.
+    pub fast_memory: bool,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self { shared_memory: None, lenient: false, fast_memory: true }
+    }
 }
 
 /// A built module.
@@ -111,8 +122,15 @@ pub fn build(owners: &[Owner], opts: &Options) -> Result<Output, Error> {
     }
     let registry = registry(owners);
     let functions = callees(&registry);
+    // The module's own functions after the imports: the version export,
+    // `h2w_call`, the three direct-call helpers, the handlers, then the
+    // fast-memory access.
+    let n_imports = abi::IMPORTS.len() as u32;
+    let f_fast = n_imports + 5 + owners.len() as u32;
+    let fast = opts.fast_memory.then_some(f_fast);
     let bodies = emit::par::map(owners, |o| {
-        let shape = lower::Shape { selectors: &o.selectors, headers: &o.loops.headers, functions: Some(&functions) };
+        let shape =
+            lower::Shape { selectors: &o.selectors, headers: &o.loops.headers, functions: Some(&functions), fast };
         lower::function(&o.func, &shape, &strings)
     });
     drop(functions);
@@ -172,7 +190,6 @@ pub fn build(owners: &[Owner], opts: &Options) -> Result<Output, Error> {
     );
     m.section(&imports);
 
-    let n_imports = abi::IMPORTS.len() as u32;
     let f_version = n_imports;
     let f_call = n_imports + 1;
     debug_assert_eq!(
@@ -188,6 +205,10 @@ pub fn build(owners: &[Owner], opts: &Options) -> Result<Output, Error> {
     fs.function(T_LOOKUP);
     for _ in owners {
         fs.function(T_HANDLER);
+    }
+    if fast.is_some() {
+        // (view, addr, need, last) -> host address or 0: T_CALL's type.
+        fs.function(T_CALL);
     }
     m.section(&fs);
 
@@ -234,6 +255,9 @@ pub fn build(owners: &[Owner], opts: &Options) -> Result<Output, Error> {
             (sizes.largest_body, sizes.largest_entry) = (f.byte_len(), o.func.entry);
         }
         code.function(f);
+    }
+    if fast.is_some() {
+        code.function(&lower::fast_access());
     }
     drop(funcs);
     let before = m.len();
@@ -634,8 +658,10 @@ mod tests {
         assert_eq!(out.stubbed.len(), 2);
         assert_eq!(out.registry.entries, vec![(0x1000, abi::ENTRY_FUNCTION, 0), (0x2000, abi::ENTRY_FUNCTION, 1)]);
         assert_eq!(out.registry.resumes, vec![(0x1004, 0, 0x1004), (0x2004, 1, 0x2004)]);
-        let shared = build(&owners, &Options { lenient: true, shared_memory: Some(1024) }).unwrap();
+        let shared = build(&owners, &Options { lenient: true, shared_memory: Some(1024), ..Default::default() }).unwrap();
         validate(&shared.bytes).unwrap();
+        let slow = build(&owners, &Options { lenient: true, fast_memory: false, ..Default::default() }).unwrap();
+        validate(&slow.bytes).unwrap();
     }
 
     #[test]

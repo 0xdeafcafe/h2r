@@ -20,9 +20,15 @@
 //!   custom sections [`SECTION_REGISTRY`] and [`SECTION_STRINGS`].
 //!
 //! A handler is `(cpu: i32, ctx: i32, start: i32) -> i32`. `cpu` is a
-//! [`frame`]: `CpuAbi`, then the `TransferAbi` the handler leaves, then
-//! its helper scratch. The result is the transfer's kind; the whole
-//! transfer is at `cpu + frame::TRANSFER`.
+//! [`frame`]: `CpuAbi`, then the `TransferAbi` the handler leaves, the
+//! fast-memory view, then its helper scratch. The result is the
+//! transfer's kind; the whole transfer is at `cpu + frame::TRANSFER`.
+//!
+//! Guest memory: a handler built with fast memory reads the view the
+//! runtime put at `cpu + frame::VIEW` ([`fastmem`]) and makes an access
+//! that the view's page table allows in place, in the shared memory;
+//! everything else, and every access while the view is 0, goes through
+//! `h2abi_v1_read`/`h2abi_v1_write`.
 //!
 //! A handler may invoke another handler of its module itself, on the same
 //! frame and context, where the runner would have done exactly that: a
@@ -33,7 +39,7 @@
 //! section format.
 
 /// The contract's version, which [`EXPORT_VERSION`] answers.
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
 /// The `h2abi.h` version the `CpuAbi` and `TransferAbi` fields follow
 /// (`H2_ABI_VERSION`), written into every `TransferAbi`.
 pub const H2ABI_VERSION: u32 = 2;
@@ -212,6 +218,10 @@ pub mod frame {
     pub const CPU: u32 = 0;
     /// The `TransferAbi` the handler leaves.
     pub const TRANSFER: u32 = 288;
+    /// An `i32`: the runtime's fast-memory view ([`crate::fastmem`]) for
+    /// this call, or 0 for none (every access through the helpers). The
+    /// runtime writes it before each call; the handler only reads it.
+    pub const VIEW: u32 = 316;
     /// 128 bytes of scratch: helper buffers, valid only during a call.
     pub const SCRATCH: u32 = 320;
     pub const SCRATCH_SIZE: u32 = 128;
@@ -220,6 +230,66 @@ pub mod frame {
 
 /// The frame's alignment.
 pub const FRAME_ALIGN: u32 = 16;
+
+/// The fast-memory view at `cpu + frame::VIEW`: the native tier's inline
+/// RAM path (`crates/recompiler/emit/c/h2fastmem.h`) over the runtime's own
+/// structures as wasm32 lays them out (`runtime::ffi::FastAccess`,
+/// `MemoryShared`, `MemoryData`, `guest::FastPage`), byte offsets. The
+/// runtime asserts them when it is built for wasm32
+/// (`runtime::ffi::wasm32_fast_layout`, checked in `web-runtime`'s
+/// `lifted.rs`).
+///
+/// An access of `n` bytes at guest `addr` is made in place when the view
+/// is not 0, `addr`'s offset in its 4 KiB page is at most `4096 - n`, the
+/// page table is there, the page's entry has the permission bit
+/// ([`READ`](fastmem::READ) or [`WRITE`](fastmem::WRITE)) and its
+/// physical page lies in RAM. It then counts one access (and sets the
+/// preempt word's slice bit when the count reaches the budget), marks a
+/// written page dirty while the write watch is on, and loads or stores at
+/// `ram + physical + (addr & 4095)`. Anything else is the helper's.
+pub mod fastmem {
+    /// `FastAccess.memory`: the `MemoryShared` (`i32`).
+    pub const VIEW_MEMORY: u32 = 0;
+    /// `FastAccess.accesses`: accesses made in place since the runtime
+    /// last settled them (`i64`).
+    pub const VIEW_ACCESSES: u32 = 8;
+    /// `FastAccess.budget`: the count at which the slice expires (`i64`;
+    /// all ones: never).
+    pub const VIEW_BUDGET: u32 = 16;
+    /// `FastAccess.preempt`: the address of the preempt word (`i32`).
+    pub const VIEW_PREEMPT: u32 = 24;
+    /// The preempt word's slice bit (`runtime::preempt::SLICE`).
+    pub const SLICE: u32 = 1;
+
+    /// `MemoryShared.data`, from the `MemoryShared`.
+    pub const DATA: u32 = 8;
+    /// `MemoryData.pages`, from the `MemoryShared`: the page table, one
+    /// [`PAGE_SIZE`] entry per 4 KiB virtual page; 0 while there is none
+    /// (`i32`).
+    pub const PAGES: u32 = DATA;
+    /// `MemoryData.ram`: guest physical address 0 (`i32`).
+    pub const RAM: u32 = DATA + 4;
+    /// `MemoryData.dirty`: one bit per 4 KiB physical page, 64 to an
+    /// `i64` word.
+    pub const DIRTY: u32 = DATA + 8;
+    /// `runtime::guest::RAM_SIZE` (`H2_RAM_SIZE`).
+    pub const RAM_SIZE: u32 = 0x0480_0000;
+    /// Words of [`DIRTY`].
+    pub const DIRTY_WORDS: u32 = RAM_SIZE >> 18;
+    /// `MemoryData.dirty_lo` and `dirty_hi`: the words of [`DIRTY`] that
+    /// may be non-zero, `lo..hi` (`i32`s).
+    pub const DIRTY_LO: u32 = DIRTY + 8 * DIRTY_WORDS;
+    pub const DIRTY_HI: u32 = DIRTY_LO + 4;
+    /// `MemoryData.watching`: bit 0 set while the write watch is on.
+    pub const WATCHING: u32 = DIRTY_HI + 4;
+
+    /// `FastPage`: the physical address, then the permission bits.
+    pub const PAGE_PHYSICAL: u32 = 0;
+    pub const PAGE_PERMISSIONS: u32 = 4;
+    pub const PAGE_SIZE: u32 = 8;
+    pub const READ: u32 = 1;
+    pub const WRITE: u32 = 2;
+}
 
 /// The execution context `ctx` points at: the runtime's, opaque to the
 /// handler but for its first two words.
@@ -485,7 +555,8 @@ mod tests {
     #[test]
     fn the_frame_holds_cpu_transfer_and_scratch_in_order() {
         assert!(frame::TRANSFER >= cpu::SIZE);
-        assert!(frame::SCRATCH >= frame::TRANSFER + transfer::SIZE);
+        assert!(frame::VIEW >= frame::TRANSFER + transfer::SIZE);
+        assert!(frame::SCRATCH >= frame::VIEW + 4);
         assert_eq!(frame::SCRATCH % 16, 0);
         assert_eq!(frame::SIZE % FRAME_ALIGN, 0);
     }

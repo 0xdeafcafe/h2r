@@ -656,6 +656,43 @@ pub unsafe extern "C" fn h2abi_v1_fast_release(exec: *mut crate::ExecCtxOpaque) 
     sync_accesses(unsafe { &mut *exec.cast::<ExecCtx>() });
 }
 
+/// Where the inline path's fields lie on this target, from the structures
+/// themselves: what the wasm tier's handlers read through the view the
+/// web runtime puts in each frame (`wasmgen_abi::fastmem`, which
+/// `web-runtime` asserts equal to these when built for wasm32). Byte
+/// offsets: the first four from a [`FastAccess`], the next six from a
+/// [`MemoryShared`], the last two in a `FastPage`.
+pub mod fast_layout {
+    use super::{FastAccess, MemoryData, MemoryShared};
+    use crate::guest::FastPage;
+    use std::mem::offset_of;
+    pub const VIEW_MEMORY: usize = offset_of!(FastAccess, memory);
+    pub const VIEW_ACCESSES: usize = offset_of!(FastAccess, accesses);
+    pub const VIEW_BUDGET: usize = offset_of!(FastAccess, budget);
+    pub const VIEW_PREEMPT: usize = offset_of!(FastAccess, preempt);
+    const DATA: usize = offset_of!(MemoryShared, data);
+    pub const PAGES: usize = DATA + offset_of!(MemoryData, pages);
+    pub const RAM: usize = DATA + offset_of!(MemoryData, ram);
+    pub const DIRTY: usize = DATA + offset_of!(MemoryData, dirty);
+    pub const DIRTY_LO: usize = DATA + offset_of!(MemoryData, dirty_lo);
+    pub const DIRTY_HI: usize = DATA + offset_of!(MemoryData, dirty_hi);
+    pub const WATCHING: usize = DATA + offset_of!(MemoryData, watching);
+    pub const PAGE_PHYSICAL: usize = offset_of!(FastPage, physical);
+    pub const PAGE_PERMISSIONS: usize = offset_of!(FastPage, permissions);
+    pub const PAGE_SIZE: usize = size_of::<FastPage>();
+    pub const RAM_SIZE: usize = crate::guest::RAM_SIZE;
+    pub const DIRTY_WORDS: usize = super::DIRTY_WORDS;
+    pub const SLICE: u32 = crate::preempt::SLICE;
+}
+
+#[cfg(target_pointer_width = "32")]
+const _: () = {
+    use fast_layout as l;
+    assert!(l::VIEW_MEMORY == 0 && l::VIEW_ACCESSES == 8 && l::VIEW_BUDGET == 16 && l::VIEW_PREEMPT == 24);
+    assert!(l::PAGES == 8 && l::RAM == 12 && l::DIRTY == 16);
+    assert!(l::DIRTY_LO == 16 + 8 * DIRTY_WORDS && l::DIRTY_HI == l::DIRTY_LO + 4 && l::WATCHING == l::DIRTY_HI + 4);
+};
+
 #[cfg(target_pointer_width = "64")]
 const _: () = {
     assert!(std::mem::offset_of!(MemoryData, watching) == 16 + 8 * DIRTY_WORDS + 8);
