@@ -101,6 +101,25 @@ fn scatter_writes_the_state_back_bit_for_bit() {
     assert_eq!(i32::from_le_bytes(high), 1);
 }
 
+/// `datum_delete` clears the salt word only: a freed player keeps its body,
+/// with the edits made before the free.
+#[test]
+fn a_freed_player_keeps_its_body_and_only_its_salt_clears() {
+    let ram = arena(&[0xec70, 0, 0xec72], 0xec73, 1);
+    let mut s = PlayersState::import(&ram).unwrap().unwrap();
+    let mut out = ram.clone();
+    let gone = s.players.handle_at(2).unwrap();
+    s.players.get_mut(gone).unwrap().bytes[10] = 0xee;
+    s.delete(gone).unwrap();
+    s.scatter(&mut out).unwrap();
+    let mut after = vec![0u8; PLAYER_SIZE as usize];
+    out.read_bytes(DATA + 2 * PLAYER_SIZE, &mut after).unwrap();
+    assert_eq!(&after[..2], &[0, 0], "the salt clears");
+    assert_eq!(after[10], 0xee, "the edit before the free stays");
+    assert_eq!(after[2], 3, "the body is not zeroed");
+    assert_eq!(after[PLAYER_SIZE as usize - 1], 3);
+}
+
 /// Allocation is `datum_new`: first free slot from the scan start, salts
 /// from the name seed, capacity 16.
 #[test]

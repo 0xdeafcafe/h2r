@@ -151,6 +151,35 @@ fn scatter_clears_what_a_delete_freed() {
     assert_eq!(o.header(4).salt(&ram).unwrap(), 0);
 }
 
+/// `datum_delete` clears the salt word only: a freed header keeps its flags,
+/// type, cluster, body size and body address, whichever scatter writes it.
+#[test]
+fn a_freed_header_keeps_its_bytes_and_only_its_salt_clears() {
+    for by_slots in [false, true] {
+        let p = guest();
+        let mut t = ObjectTable::import(&p.ram).unwrap().unwrap();
+        let mut ram = p.ram.clone();
+        let h = t.handle_at(4).unwrap();
+        let at = synth::DATA + 4 * STRIDE;
+        let mut before = [0u8; STRIDE as usize];
+        ram.read_bytes(at, &mut before).unwrap();
+        assert_ne!(&before[3..8], &[0u8; 5], "the fixture's header has a body");
+        // An edit before the free stays too.
+        assert!(t.set_flags(h, 0x5a));
+        t.delete(h).unwrap();
+        if by_slots {
+            t.scatter_slots(&mut ram, &[4]).unwrap();
+        } else {
+            t.scatter(&mut ram).unwrap();
+        }
+        let mut after = [0u8; STRIDE as usize];
+        ram.read_bytes(at, &mut after).unwrap();
+        assert_eq!(&after[..2], &[0, 0], "the salt clears");
+        assert_eq!(after[2], 0x5a, "the flags the free left stay");
+        assert_eq!(&after[3..], &before[3..], "the rest of the header is not zeroed");
+    }
+}
+
 #[test]
 fn the_views_read_the_pool_as_they_read_the_arena() {
     let mut p = guest();

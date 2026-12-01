@@ -121,6 +121,10 @@ pub struct PlayersState {
     /// starts (`engine::players_seam`). Derived: neither saved nor hashed,
     /// and an import of the arrays leaves it as it was ([`Self::reread`]).
     pub env: system::Env,
+    /// The players freed through [`Self::delete`] since the last scatter, as
+    /// they stood: `datum_delete` clears only the salt word, so the body
+    /// stays in the guest's array. Not state.
+    graves: std::cell::RefCell<Vec<(u16, Vec<u8>)>>,
 }
 
 impl Default for PlayersState {
@@ -130,6 +134,7 @@ impl Default for PlayersState {
             globals: Globals::default(),
             first_person: Blob::zeroed(FIRST_PERSON_SIZE),
             env: system::Env::default(),
+            graves: Default::default(),
         }
     }
 }
@@ -141,12 +146,19 @@ impl PlayersState {
     /// `datum_new`: the first free slot at or after the scan start, else
     /// the high water. `None` when the array is full.
     pub fn alloc(&mut self, record: Player) -> Option<Handle> {
-        self.players.alloc(record)
+        let h = self.players.alloc(record)?;
+        self.graves.get_mut().retain(|(slot, _)| *slot != h.index());
+        Some(h)
     }
 
     /// `datum_delete`, refusing a handle whose salt is not the slot's.
     pub fn delete(&mut self, h: Handle) -> Result<Player, StaleHandle> {
-        self.players.free(h)
+        let p = self.players.free(h)?;
+        let mut graves = self.graves.borrow_mut();
+        graves.retain(|(slot, _)| *slot != h.index());
+        graves.push((h.index(), p.bytes.to_vec()));
+        drop(graves);
+        Ok(p)
     }
 
     /// Live players in slot order.
@@ -183,7 +195,7 @@ impl PlayersState {
         let globals = Globals::read(&mut r)?;
         let first_person = Blob::read(&mut r, FIRST_PERSON_SIZE)?;
         r.end(KIND)?;
-        Ok(Self { players, globals, first_person, env: system::Env::default() })
+        Ok(Self { players, globals, first_person, env: system::Env::default(), graves: Default::default() })
     }
 
     /// Replace the arrays with the guest's now ([`Self::import`]; no game
@@ -233,7 +245,7 @@ impl PlayersState {
         let players = Pool::from_parts(capacity, next_salt, scan, parts).map_err(ImportError::Corrupt)?;
         let globals = import_globals(m, guest_layout::global::PLAYER_GLOBALS.pointer(m)?)?;
         let first_person = import_blob(m, guest_layout::global::FIRST_PERSON.pointer(m)?, FIRST_PERSON_SIZE)?;
-        Ok(Some(Self { players, globals, first_person, env: system::Env::default() }))
+        Ok(Some(Self { players, globals, first_person, env: system::Env::default(), graves: Default::default() }))
     }
 
     /// The array's header fields as retail stores them, for the allocation
@@ -292,7 +304,24 @@ impl PlayersState {
             let array = DatumArray::at(addr);
             let (data, bitmap) = (array.data(&*m)?, array.bitmap(&*m)?);
             let span = (array.high_water(&*m)?.max(0) as u32).max(self.players.high_water());
-            m.write_bytes(data, &self.data_image(span))?;
+            // A freed slot keeps its body (`datum_delete` clears the salt
+            // word only): the guest's bytes, or the player as it was freed.
+            let mut image = self.data_image(span);
+            let mut guest = vec![0u8; image.len()];
+            m.read_bytes(data, &mut guest)?;
+            let stride = PLAYER_SIZE as usize;
+            for slot in 0..span as usize {
+                if self.players.handle_at(slot as u16).is_none() {
+                    image[slot * stride + 2..][..stride - 2].copy_from_slice(&guest[slot * stride + 2..][..stride - 2]);
+                }
+            }
+            for (slot, bytes) in self.graves.borrow_mut().drain(..) {
+                let at = usize::from(slot) * stride;
+                if at + stride <= image.len() && bytes.len() == stride && self.players.handle_at(slot).is_none() {
+                    image[at + 2..at + stride].copy_from_slice(&bytes[2..]);
+                }
+            }
+            m.write_bytes(data, &image)?;
             m.write_bytes(bitmap, &self.bitmap_image(span))?;
             for (at, v) in self.array_fields() {
                 let len = if at == 0x40 { 2 } else { 4 };

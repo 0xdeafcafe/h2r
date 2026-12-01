@@ -397,3 +397,46 @@ fn locations_round_trip_through_the_section() {
     assert_eq!(back.locations.get(h).map(|l| l.first()), Some(NONE));
     assert_eq!(back.encode(), t.encode());
 }
+
+/// `datum_delete` clears the salt word only: a freed particle keeps its
+/// body, with the edits made before the free.
+#[test]
+fn a_freed_particle_keeps_its_body_and_only_its_salt_clears() {
+    use super::table::Slab;
+    use guest_layout::{FlatRam, Mem, MemMut};
+    const BASE: u32 = 0x004e_0000;
+    const GLOBAL: u32 = BASE;
+    const HEADER: u32 = BASE + 0x1000;
+    const BITMAP: u32 = BASE + 0x1800;
+    const DATA: u32 = BASE + 0x2000;
+    let size = Particle::SIZE as u32;
+    let mut ram = FlatRam::new(BASE, 0x10_0000);
+    let w = |ram: &mut FlatRam, at: u32, v: &[u8]| ram.write_bytes(at, v).unwrap();
+    w(&mut ram, GLOBAL, &HEADER.to_le_bytes());
+    w(&mut ram, HEADER, &0x7061u16.to_le_bytes());
+    w(&mut ram, HEADER + 0x20, &8i32.to_le_bytes());
+    w(&mut ram, HEADER + 0x24, &(size as i32).to_le_bytes());
+    w(&mut ram, HEADER + 0x34, &2i32.to_le_bytes());
+    w(&mut ram, HEADER + 0x38, &2i32.to_le_bytes());
+    w(&mut ram, HEADER + 0x3c, &2i32.to_le_bytes());
+    w(&mut ram, HEADER + 0x40, &0xf063u16.to_le_bytes());
+    w(&mut ram, HEADER + 0x44, &DATA.to_le_bytes());
+    w(&mut ram, HEADER + 0x48, &BITMAP.to_le_bytes());
+    w(&mut ram, BITMAP, &0b11u32.to_le_bytes());
+    for (slot, salt) in [(0u32, 0xf061u16), (1, 0xf062)] {
+        let at = DATA + slot * size;
+        w(&mut ram, at, &salt.to_le_bytes());
+        w(&mut ram, at + 2, &vec![slot as u8 + 1; size as usize - 2]);
+    }
+    let mut slab: Slab<Particle> = Slab::import(&ram, GLOBAL).unwrap().unwrap();
+    let h = slab.at_chain(1).unwrap();
+    slab.get_mut(h).unwrap().next = 0x1234_5678;
+    let want = slab.get(h).unwrap().to_retail();
+    slab.free(h).unwrap();
+    slab.scatter(&mut ram, GLOBAL).unwrap();
+    let mut after = vec![0u8; size as usize];
+    ram.read_bytes(DATA + size, &mut after).unwrap();
+    assert_eq!(&after[..2], &[0, 0], "the salt clears");
+    assert_eq!(&after[2..], &want[2..], "the body, edits included, is not zeroed");
+    assert_ne!(&after[2..], &vec![0u8; size as usize - 2][..]);
+}

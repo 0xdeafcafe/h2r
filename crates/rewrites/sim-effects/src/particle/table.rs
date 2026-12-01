@@ -8,6 +8,7 @@
 //! stands alone and Theater steps it ([`super::stepper`]).
 
 use std::any::Any;
+use std::cell::RefCell;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use guest_layout::{DatumArray, Fault, Mem, MemMut, Off};
@@ -38,11 +39,15 @@ pub struct Slab<R: Image> {
     /// The guest array's header and data addresses at the last import.
     header: u32,
     data: u32,
+    /// The elements freed since the last scatter, as they stood when freed:
+    /// `datum_delete` clears only the salt word, so the body stays in the
+    /// guest's array.
+    graves: RefCell<Vec<(u16, Vec<u8>)>>,
 }
 
 impl<R: Image> Slab<R> {
     pub fn new(capacity: u32, name: u16) -> Self {
-        Self { pool: Pool::new(capacity, name), name, header: 0, data: 0 }
+        Self { pool: Pool::new(capacity, name), name, header: 0, data: 0, graves: RefCell::default() }
     }
 
     pub fn capacity(&self) -> u32 {
@@ -59,11 +64,18 @@ impl<R: Image> Slab<R> {
     }
     /// `datum_new`: `None` when the pool is full.
     pub fn alloc(&mut self, record: R) -> Option<Handle> {
-        self.pool.alloc(record)
+        let h = self.pool.alloc(record)?;
+        self.graves.get_mut().retain(|(slot, _)| *slot != h.index());
+        Some(h)
     }
     /// `datum_delete` (`16ba40`).
     pub fn free(&mut self, h: Handle) -> Result<R, StaleHandle> {
-        self.pool.free(h)
+        let r = self.pool.free(h)?;
+        let mut graves = self.graves.borrow_mut();
+        graves.retain(|(slot, _)| *slot != h.index());
+        graves.push((h.index(), r.to_retail()));
+        drop(graves);
+        Ok(r)
     }
     pub fn get(&self, h: Handle) -> Option<&R> {
         self.pool.get(h)
@@ -102,6 +114,7 @@ impl<R: Image> Slab<R> {
             name: self.name,
             header: self.header,
             data: self.data,
+            graves: RefCell::default(),
         })
     }
 
@@ -136,7 +149,7 @@ impl<R: Image> Slab<R> {
             parts.push((salt, Some(R::from_retail(&bytes))));
         }
         let pool = Pool::from_parts(capacity, next_salt, scan, parts).map_err(ImportError::Corrupt)?;
-        Ok(Some(Self { pool, name, header: addr, data, }))
+        Ok(Some(Self { pool, name, header: addr, data, graves: RefCell::default() }))
     }
 
     /// Write the pool to the array `global` points at: the allocation
@@ -152,7 +165,19 @@ impl<R: Image> Slab<R> {
         let (data, bitmap) = (array.data(&*m)?, array.bitmap(&*m)?);
         let span = (array.high_water(&*m)?.max(0) as u32).max(self.high_water());
         let size = R::SIZE as u32;
+        // A freed element keeps its body (`datum_delete` clears the salt word
+        // only): the guest's bytes, or the record as this table freed it.
         let mut elements = vec![0u8; (span * size) as usize];
+        m.read_bytes(data, &mut elements)?;
+        for slot in 0..span as usize {
+            elements[slot * R::SIZE..][..2].fill(0);
+        }
+        for (slot, bytes) in self.graves.borrow_mut().drain(..) {
+            let at = usize::from(slot) * R::SIZE;
+            if at + R::SIZE <= elements.len() && bytes.len() == R::SIZE {
+                elements[at + 2..at + R::SIZE].copy_from_slice(&bytes[2..]);
+            }
+        }
         let mut words = vec![0u32; span.div_ceil(32) as usize];
         for (h, r) in self.pool.iter() {
             let at = (u32::from(h.index()) * size) as usize;

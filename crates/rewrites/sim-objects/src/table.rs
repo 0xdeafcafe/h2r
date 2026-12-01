@@ -17,6 +17,8 @@ use guest_layout::object::ObjectHeader;
 use guest_layout::{DatumArray, Fault, Mem, MemMut, Off};
 use sim_world::{Fnv64, Handle, Pool, Reader, Record, RestoreError, StaleHandle, Writer, kind};
 
+use std::cell::RefCell;
+
 use crate::heap::{BlockPool, HeapError, Moved};
 
 /// Slots in retail's objects array; an import takes the guest array's own
@@ -107,6 +109,10 @@ pub struct ObjectTable {
     /// `None` for a table no watch read. Not state: a new or decoded table
     /// has none.
     read_at: Option<(u32, u64)>,
+    /// The headers of the objects freed since the last scatter, as they stood
+    /// when freed: retail's `datum_delete` (`16ba40`) clears only the salt
+    /// word, so the rest of the header stays in the guest's array. Not state.
+    graves: RefCell<Vec<(u16, [u8; STRIDE as usize])>>,
 }
 
 /// Each slot's body as the guest last had it when the table read it, by
@@ -175,6 +181,7 @@ impl ObjectTable {
             heap: BlockPool::default(),
             data_addr: 0,
             imported: Baseline::default(),
+            graves: RefCell::default(),
             bufs: ReadBufs::default(),
             read_at: None,
         }
@@ -273,6 +280,7 @@ impl ObjectTable {
     /// the high water. `None` when the array is full.
     pub fn alloc(&mut self, record: ObjectRecord) -> Option<Handle> {
         let h = self.pool.alloc(record)?;
+        self.graves.get_mut().retain(|(slot, _)| *slot != h.index());
         // A Rust-made object has no guest copy to be stale against.
         self.imported.forget(h.index());
         Some(h)
@@ -280,8 +288,14 @@ impl ObjectTable {
 
     /// `datum_delete`, refusing a handle whose salt is not the slot's.
     pub fn delete(&mut self, h: Handle) -> Result<ObjectRecord, StaleHandle> {
+        let header = self.pool.get(h).map(|r| header_bytes(h, r));
         let r = self.pool.free(h)?;
         self.imported.forget(h.index());
+        if let Some(header) = header {
+            let mut graves = self.graves.borrow_mut();
+            graves.retain(|(slot, _)| *slot != h.index());
+            graves.push((h.index(), header));
+        }
         Ok(r)
     }
 
@@ -416,7 +430,7 @@ impl ObjectTable {
         for (h, r) in pool.iter() {
             imported.set(h.index(), &r.body);
         }
-        Ok(Self { pool, name: self.name, heap, data_addr, imported, bufs: ReadBufs::default(), read_at: None })
+        Ok(Self { pool, name: self.name, heap, data_addr, imported, bufs: ReadBufs::default(), read_at: None, graves: RefCell::default() })
     }
 
     /// The table the guest's objects array holds now (`global::OBJECTS`):
@@ -470,6 +484,8 @@ impl ObjectTable {
             return Ok(false);
         }
         self.pool.sync_state(high, next_salt, scan).map_err(ImportError::Corrupt)?;
+        // The guest's array is what the table now agrees with.
+        self.graves.get_mut().clear();
         self.imported.truncate(high as usize);
         // An unreadable pool header is no pool (an arena without one); a
         // list that disagrees with itself is a bug in what left it so.
@@ -757,6 +773,20 @@ impl ObjectTable {
         out
     }
 
+    /// A free slot's header as retail leaves it: the table's own copy when it
+    /// freed the object since the last scatter, else the guest's bytes; the
+    /// salt word is clear either way (`datum_delete` writes nothing else).
+    fn freed_header<M: Mem + ?Sized>(&self, m: &M, data: u32, slot: u16) -> Result<[u8; STRIDE as usize], Fault> {
+        let mut header = [0u8; STRIDE as usize];
+        if let Some((_, bytes)) = self.graves.borrow().iter().find(|(g, _)| *g == slot) {
+            header = *bytes;
+        } else {
+            m.read_bytes(data.wrapping_add(u32::from(slot) * STRIDE), &mut header)?;
+        }
+        header[..2].fill(0);
+        Ok(header)
+    }
+
     /// The occupancy bitmap over `slots` slots, in 32-bit words.
     fn bitmap_image(&self, slots: u32) -> Vec<u8> {
         let mut words = vec![0u32; slots.div_ceil(32) as usize];
@@ -842,6 +872,10 @@ impl ObjectTable {
                 if r.body_addr != 0 {
                     self.write_body(m, data, slot, r, true)?;
                 }
+            }
+            if live.is_none() {
+                header = self.freed_header(&*m, data, slot)?;
+                self.graves.borrow_mut().retain(|(g, _)| *g != slot);
             }
             m.write_bytes(data.wrapping_add(u32::from(slot) * STRIDE), &header)?;
             let first = u32::from(slot) & !31;
@@ -932,7 +966,15 @@ impl ObjectTable {
         let (data, bitmap) = (array.data(&*m)?, array.bitmap(&*m)?);
         let old = array.high_water(&*m)?.max(0) as u32;
         let span = old.max(self.high_water());
-        m.write_bytes(data, &self.headers_image(span))?;
+        let mut headers = self.headers_image(span);
+        for slot in 0..span as usize {
+            let at = slot * STRIDE as usize;
+            if self.pool.handle_at(slot as u16).is_none() {
+                headers[at..at + STRIDE as usize].copy_from_slice(&self.freed_header(&*m, data, slot as u16)?);
+            }
+        }
+        self.graves.borrow_mut().clear();
+        m.write_bytes(data, &headers)?;
         m.write_bytes(bitmap, &self.bitmap_image(span))?;
         let image = self.array_image(data, bitmap);
         for at in [0x34usize, 0x38, 0x3c, 0x40] {
