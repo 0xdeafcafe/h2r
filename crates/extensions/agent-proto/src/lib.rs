@@ -107,9 +107,17 @@ pub fn default_socket() -> std::path::PathBuf {
 /// The user's cache directory for h2recomp ([`host_dirs::cache`],
 /// docs/runtime/vfs/storage.md), else `$TMPDIR/h2recomp` when the host has
 /// none. The agent keeps its input logs (`inputs/`) and captures
-/// (`captures/`) here, never in the repository.
+/// (`captures/`) here, never in the repository. In the browser there is no
+/// file system (std's `temp_dir` panics there), so it is the bare app name:
+/// anything written under it fails as an I/O error.
 pub fn cache_dir() -> std::path::PathBuf {
-    host_dirs::cache().unwrap_or_else(|| std::env::temp_dir().join(host_dirs::APP))
+    host_dirs::cache().unwrap_or_else(|| {
+        if cfg!(target_family = "wasm") {
+            std::path::PathBuf::from(host_dirs::APP)
+        } else {
+            std::env::temp_dir().join(host_dirs::APP)
+        }
+    })
 }
 
 /// Where the game keeps its `traces/`, `flights/` and `inputs/` directories.
