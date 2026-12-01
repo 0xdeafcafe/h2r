@@ -40,6 +40,8 @@ mod completion;
 mod anim;
 #[cfg(feature = "desktop")]
 mod bitmap;
+#[cfg(feature = "desktop")]
+mod render_census;
 mod boot_cmd;
 mod mem_cmd;
 #[cfg(feature = "desktop")]
@@ -270,6 +272,8 @@ const USAGE: &str = "usage: h2 <command> [disc]
   forge looks [--disc <iso>] [--json]  the models a Forge monitor can look like
   bitmap <map> <tag>      decode a bitmap tag to PNG (--image N --out DIR --mips)
   bitmap --all <map>      bulk decode check of every bitmap in a map
+  render-census <map|all> the content the native renderer refuses, per map and combined
+                          (docs/rewrites/native-render/world/render-census.md)
   bots nav <map|all>      build the bots' nav mesh and walls into <data>/bots
                           (docs/live/bots/bots.md)
   bots test               Clankers in a Live custom game, unattended: a local
@@ -561,6 +565,9 @@ fn desktop_command(cmd: String, mut args: impl Iterator<Item = String>) -> Resul
     }
     if cmd == "bitmap" {
         return bitmap::run(args.collect());
+    }
+    if cmd == "render-census" {
+        return render_census::run(args.collect());
     }
     if cmd == "ui" {
         return ui::run(args.collect());

@@ -56,6 +56,11 @@ pub struct FogView {
     pub parts: Vec<((Owner, u8), (u32, u32, Option<LightmapKey>, u16))>,
     /// Each drawn part with its material's shader by tag index.
     pub part_set: HashMap<(Owner, u8), u16>,
+    /// The materials left on the D3D path, by reason (the render census,
+    /// `render_census`).
+    pub refused: Vec<(String, Vec<u16>)>,
+    /// The materials whose placements stay on the D3D path, by reason.
+    pub rigid_refused: Vec<(String, Vec<u16>)>,
 }
 
 /// Compiles every material's layer-16 passes over the world (all of its
@@ -74,12 +79,13 @@ pub fn load<R: std::io::Read + std::io::Seek>(
     let mut programs: HashMap<u16, Vec<FogProgram>> = HashMap::new();
     let mut words: HashMap<u16, FogWords> = HashMap::new();
     let mut parts: Vec<((Owner, u8), (u32, u32, Option<LightmapKey>, u16))> = Vec::new();
+    let mut refusals: (Vec<(String, Vec<u16>)>, Vec<(String, Vec<u16>)>) = Default::default();
     let materials: Vec<u16> = world.draws.iter().map(|d| d.material).collect::<BTreeSet<_>>().into_iter().collect();
     if !materials.is_empty() {
         match tags::material::ShaderLibrary::read(map) {
             Ok(mut lib) => {
-                let mut refused: HashMap<String, usize> = HashMap::new();
-                let mut rigid_refused: HashMap<String, usize> = HashMap::new();
+                let mut refused: HashMap<String, Vec<u16>> = HashMap::new();
+                let mut rigid_refused: HashMap<String, Vec<u16>> = HashMap::new();
                 // Every material resolved first. A pass that leaves the
                 // cull unset draws with the one the draw before it left
                 // (`fog_gpu::RunningCull`).
@@ -139,7 +145,7 @@ pub fn load<R: std::io::Read + std::io::Seek>(
                                     if let Some(rigid) = look::rigid_program(map, lib.metadata(), p.look.vertex_shader) {
                                         match program::compile_pass_rigid(&p.look, p.state.alpha_test, &rigid) {
                                             Ok(r) => program.rigid = Some(r),
-                                            Err(e) => *rigid_refused.entry(format!("rigid: {e}")).or_default() += 1,
+                                            Err(e) => rigid_refused.entry(format!("rigid: {e}")).or_default().push(m),
                                         }
                                     }
                                     Ok(program)
@@ -167,7 +173,7 @@ pub fn load<R: std::io::Read + std::io::Seek>(
                             words.insert(m, p.first().map(|p| p.words).unwrap_or_default());
                             programs.insert(m, p);
                         }
-                        Err(why) => *refused.entry(why).or_default() += 1,
+                        Err(why) => refused.entry(why).or_default().push(m),
                     }
                 }
                 for d in &world.draws {
@@ -191,10 +197,11 @@ pub fn load<R: std::io::Read + std::io::Seek>(
                     }
                     parts.push(((d.owner, d.part), (d.first_index, d.index_count, d.lightmap, d.material)));
                 }
-                let mut why: Vec<_> = refused.into_iter().collect();
+                refusals = (refused.clone().into_iter().collect(), rigid_refused.clone().into_iter().collect());
+                let mut why: Vec<(String, usize)> = refused.into_iter().map(|(k, v)| (k, v.len())).collect();
                 why.sort();
                 let placements = world.draws.iter().filter(|d| matches!(d.owner, Owner::Instance(_))).count();
-                let mut rigid_why: Vec<_> = rigid_refused.into_iter().collect();
+                let mut rigid_why: Vec<(String, usize)> = rigid_refused.into_iter().map(|(k, v)| (k, v.len())).collect();
                 rigid_why.sort();
                 logging::info!(
                     target: "native_fog", "{} of {} world materials' layer-16 passes translate, {} parts native ({placements} placement parts, their rigid programs where they compiled); placements left on D3D: {rigid_why:?}; on the D3D path: {why:?}",
@@ -212,7 +219,7 @@ pub fn load<R: std::io::Read + std::io::Seek>(
         .iter()
         .filter_map(|&(k, (_, _, _, m))| Some((k, shaders.get(usize::from(m))?.0 as u16)))
         .collect();
-    FogView { programs, words, parts, part_set }
+    FogView { programs, words, parts, part_set, refused: refusals.0, rigid_refused: refusals.1 }
 }
 
 /// Builds the fog resources on the BSP loader's device.

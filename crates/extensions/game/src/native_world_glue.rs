@@ -57,6 +57,7 @@ use native_render::stage_images::{LayeredImages, layered_dimension};
 #[path = "native_world_setup.rs"]
 mod setup;
 pub use setup::MapState;
+pub mod census;
 use setup::StageReady;
 
 /// One BSP's uploaded geometry. Each additional stage becomes visible at

@@ -28,7 +28,6 @@ use render_bridge::particle_births::Batch;
 use tags::effects::{Ctx, EffectTag};
 use tags::effects::particle::Particle;
 
-use crate::native_map::NativeMap;
 use crate::native_particles_admission::mirror_host::{self, Definitions};
 
 /// A particle template the draw matches exactly
@@ -155,7 +154,7 @@ pub fn look(m: &dyn GuestMemory, definition: u32, template: &Template, class: u3
 }
 
 /// A built system: all of it but the frame's tint, size and births.
-struct Part {
+pub(crate) struct Part {
     definition: Definition,
     sprites: Vec<Sprite>,
     blend: Blend,
@@ -163,12 +162,12 @@ struct Part {
 }
 
 /// The running map, opened for its bitmaps and tag names.
-struct Opened {
-    generation: u64,
-    map: NativeMap,
-    files: assets::ResourceFiles,
+pub(crate) struct Opened<R = Box<dyn crate::native_map::MapReader>> {
+    pub(crate) generation: u64,
+    pub(crate) map: map::Map<R>,
+    pub(crate) files: assets::ResourceFiles,
     /// By bitmap tag and image: one `SpriteBitmap` a texture.
-    bitmaps: HashMap<(u32, i16), Arc<SpriteBitmap>>,
+    pub(crate) bitmaps: HashMap<(u32, i16), Arc<SpriteBitmap>>,
 }
 
 /// The systems refused this map, by definition and bitmap, with the
@@ -281,43 +280,53 @@ fn map_name(m: &dyn GuestMemory) -> Result<String, &'static str> {
     if name.is_empty() { Err("map_name") } else { Ok(name) }
 }
 
+/// `key`'s system from guest memory and the opened map: the one
+/// acceptance of a particle system, the walk's host's and the render
+/// census's (`render_census`).
+pub(crate) fn admit<R: std::io::Read + std::io::Seek>(
+    m: &dyn GuestMemory,
+    o: &mut Opened<R>,
+    key: &Key,
+) -> Result<Part, &'static str> {
+    if key.bitmap == 0 {
+        return Err("no_bitmap");
+    }
+    let built = mirror_host::build(m, key)?;
+    let tag = Particle::decode_at(&mut Ctx::new(&mut Guest(m)), key.definition).map_err(|_| "tag_unread")?;
+    let page = sprite_page(m, key.bitmap)?;
+    let name = o.map.tag(tag.shader_template.id).ok().and_then(|t| t.name.clone());
+    let template = template(name.as_deref())?;
+    let mut definition = built.definition;
+    definition.look = look(m, key.definition, template, definition.look.orientation)?;
+    let id = o
+        .map
+        .tags()
+        .iter()
+        .find(|t| t.group == map::FourCC(*b"bitm") && t.location.is_some_and(|l| l.address == key.bitmap))
+        .map(|t| t.id)
+        .ok_or("bitmap_tag")?;
+    let bitmap = match o.bitmaps.get(&(id.0, page)) {
+        Some(b) => Arc::clone(b),
+        None => {
+            let image = crate::native_world_glue::decode_image(&mut o.map, &mut o.files, id, page.max(0) as usize)
+                .ok_or("bitmap_decode")?;
+            let b = Arc::new(SpriteBitmap { tag: id.0, image });
+            o.bitmaps.insert((id.0, page), Arc::clone(&b));
+            b
+        }
+    };
+    Ok(Part { definition, sprites: built.sprites, blend: template.blend, bitmap })
+}
+
 impl Systems {
     /// `key`'s system from guest memory and the running map.
     fn build(&self, m: &dyn GuestMemory, generation: u64, key: &Key) -> Result<Part, &'static str> {
-        if key.bitmap == 0 {
-            return Err("no_bitmap");
-        }
-        let built = mirror_host::build(m, key)?;
-        let tag = Particle::decode_at(&mut Ctx::new(&mut Guest(m)), key.definition).map_err(|_| "tag_unread")?;
-        let page = sprite_page(m, key.bitmap)?;
         let mut opened = self.map.lock().unwrap_or_else(|e| e.into_inner());
         if opened.as_ref().is_none_or(|o| o.generation != generation) {
             let (map, files) = crate::native_map::open(&map_name(m)?).map_err(|_| "map_unopened")?;
             *opened = Some(Opened { generation, map, files, bitmaps: HashMap::new() });
         }
-        let o = opened.as_mut().ok_or("map_unopened")?;
-        let name = o.map.tag(tag.shader_template.id).ok().and_then(|t| t.name.clone());
-        let template = template(name.as_deref())?;
-        let mut definition = built.definition;
-        definition.look = look(m, key.definition, template, definition.look.orientation)?;
-        let id = o
-            .map
-            .tags()
-            .iter()
-            .find(|t| t.group == map::FourCC(*b"bitm") && t.location.is_some_and(|l| l.address == key.bitmap))
-            .map(|t| t.id)
-            .ok_or("bitmap_tag")?;
-        let bitmap = match o.bitmaps.get(&(id.0, page)) {
-            Some(b) => Arc::clone(b),
-            None => {
-                let image = crate::native_world_glue::decode_image(&mut o.map, &mut o.files, id, page.max(0) as usize)
-                    .ok_or("bitmap_decode")?;
-                let b = Arc::new(SpriteBitmap { tag: id.0, image });
-                o.bitmaps.insert((id.0, page), Arc::clone(&b));
-                b
-            }
-        };
-        Ok(Part { definition, sprites: built.sprites, blend: template.blend, bitmap })
+        admit(m, opened.as_mut().ok_or("map_unopened")?, key)
     }
 }
 

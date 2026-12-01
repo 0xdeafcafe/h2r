@@ -59,6 +59,8 @@ anyhow.workspace = true
 dhat = "0.3.3"
 sha2 = { workspace = true, optional = true }
 boot = { path = "../boot", default-features = false }
+# `h2 render-census`: the renderer's acceptance code, run offline.
+game = { path = "../../extensions/game", default-features = false, features = ["gpu"], optional = true }
 # `h2 package prepare`: the convert items of the game's packages, run with
 # the Halo 1 and Map Pack converters (docs/apps/studio/studio-redesign.md).
 workspace = { path = "../../tools/workspace" }
@@ -169,6 +171,7 @@ desktop = [
     "boot/local-io",
     "boot/test-maps",
     "dep:cli-common",
+    "dep:game",
     "dep:hs",
     "dep:tags",
     "dep:shaders",
