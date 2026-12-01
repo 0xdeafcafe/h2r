@@ -8,7 +8,7 @@
 //! are the console's scratch caches (X:, Y:, Z:), which a title rebuilds
 //! whenever it finds them empty; they live for the visit only.
 
-use crate::disc::DiscSource;
+use crate::disc::{BlockCache, DiscSource};
 use crate::store;
 use std::sync::{Arc, Mutex, MutexGuard};
 use vfs::{Backend, BasicInfo, DirectoryEntry, Metadata, MemoryBackend, Result, VolumeInfo, Vfs};
@@ -42,16 +42,17 @@ pub fn open_disc<S: DiscSource + Send + 'static>(
     vfs::DiscBackend::shared(std::sync::Arc::new(SharedDisc::new(source))).map_err(|e| format!("disc: {e:?}"))
 }
 
-/// A [`DiscSource`] behind a lock, shared by the guest's D: backend and
-/// the host-side readers (`vfs::FileSource::Stream`) as one `vfs::ReadAt`.
+/// A [`DiscSource`] read through a block cache ([`BlockCache`]) behind a
+/// lock, shared by the guest's D: backend and the host-side readers
+/// (`vfs::FileSource::Stream`) as one `vfs::ReadAt`.
 pub struct SharedDisc<S> {
     size: u64,
-    source: Mutex<S>,
+    source: Mutex<BlockCache<S>>,
 }
 
 impl<S: DiscSource> SharedDisc<S> {
     pub fn new(source: S) -> Self {
-        Self { size: source.size(), source: Mutex::new(source) }
+        Self { size: source.size(), source: Mutex::new(BlockCache::new(source)) }
     }
 }
 

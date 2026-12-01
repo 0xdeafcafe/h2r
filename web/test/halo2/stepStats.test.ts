@@ -23,4 +23,14 @@ describe("stepStats", () => {
     // Counted again from there.
     expect(s.take(STATS_EVERY_MS * 2, totals(10000, 150))).toContain("0.0 presents/s");
   });
+
+  test("the disc's reads a second, asked and reaching the page, when the worker counts them", () => {
+    const s = new StepStats();
+    const totals = (ms: number, disc?: number[]) => ({ ticks: ms * 1e4, frames: 0, phases: [0, 0, 0, 0], disc });
+    expect(s.take(0, totals(0, [0, 0, 0, 0, 0]))).toBeNull();
+    // 5 s: 410 reads asked, 10 of the page's, 5 MiB in 20 ms.
+    const line = s.take(STATS_EVERY_MS, totals(5000, [410, 4e6, 10, 5 * 1024 * 1024, 20]))!;
+    expect(line).toContain("; disc: 82.0 reads/s asked, 2.0 page reads/s (1024 KiB/s, 4.0 ms/s)");
+    expect(s.take(STATS_EVERY_MS * 2, totals(10000))).not.toContain("disc:");
+  });
 });

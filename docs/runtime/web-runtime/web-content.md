@@ -1,7 +1,7 @@
 # Files, content and saves in the browser
 
 Status: Partly built. The disc reader, the baked content set, the in-memory partitions and the kept saves and settings are built; the content set has not been run in a browser, and the saves' keeping has run only against a stubbed origin private file system ("Not verified").
-Code: `crates/runtime/web-runtime/src/storage.rs` (`open_disc`, `SharedDisc`), `src/content.rs` (`content::mount`), `build.rs` (the baked packages), `src/page_settings.rs`, `crates/tools/workspace/src/serve.rs` (`install_entries`, `rewrite`), `crates/runtime/vfs/src/memory.rs` (`MemoryBackend`), `crates/runtime/vfs/src/stream.rs` (`StreamFile`), `web/src/halo2/gameKeep.ts`. Tests: the unit tests in `src/content.rs` (feature `services`) and `src/storage.rs`, `crates/tools/workspace/src/serve.rs`, `crates/runtime/vfs/src/memory.rs`, `web/test/halo2/gameKeep.test.ts`, `crates/formats/settings/src/store.rs` (`a_text_store_saves_into_its_text_and_loads_back`), `crates/extensions/game/src/plan.rs` (`text_settings_round_trip_a_save`).
+Code: `crates/runtime/web-runtime/src/storage.rs` (`open_disc`, `SharedDisc`), `src/disc.rs` (`BlockCache`, `totals`), `src/content.rs` (`content::mount`), `build.rs` (the baked packages), `src/page_settings.rs`, `crates/tools/workspace/src/serve.rs` (`install_entries`, `rewrite`), `crates/runtime/vfs/src/memory.rs` (`MemoryBackend`), `crates/runtime/vfs/src/stream.rs` (`StreamFile`), `web/src/halo2/gameKeep.ts`. Tests: the unit tests in `src/content.rs` (feature `services`), `src/disc.rs` and `src/storage.rs`, `web/test/halo2/stepStats.test.ts`, `crates/tools/workspace/src/serve.rs`, `crates/runtime/vfs/src/memory.rs`, `web/test/halo2/gameKeep.test.ts`, `crates/formats/settings/src/store.rs` (`a_text_store_saves_into_its_text_and_loads_back`), `crates/extensions/game/src/plan.rs` (`text_settings_round_trip_a_save`).
 Switch: none.
 
 The browser game has no data root and no host file system. It reads the
@@ -26,6 +26,33 @@ whose base is that `Stream` region, so the native map loaders (world,
 lights, post, objects, all through `game::native_map::open`) open it by its
 slot path as natively, with no host disc path. The partitions are
 `MemoryBackend`s and have no source outside the VFS.
+
+Every read that reaches the page is a synchronous call into the worker:
+a `Blob` slice of the visitor's `File` read by `FileReaderSync`
+(`web/src/halo2/gameWorker.ts`, `h2rt.read_at`), which costs by the call
+more than by the byte. A movie alone asks for 82 reads a second (one per picture packet, two per sound packet; 634 KiB a
+second of `intro_60`, 1039 of `attract_60`), and opening it reads its
+frame index in 570 and 3602 small reads
+(`crates/platform/bink-hle/tests/bik.rs`,
+`retail_playback_reads_a_packet_a_frame_and_the_sound_twice`). So
+`SharedDisc` reads through `disc::BlockCache`:
+
+- The disc is cached in 64 KiB blocks, block-aligned; a read asks the
+  page once for the blocks it needs that the cache does not have.
+- A miss on the block after one the cache has is a stream reading on
+  (a movie's picture or sound, the guest copying a map): it fetches up
+  to 8 blocks (512 KiB) in one call, stopping at a block the cache has.
+  A movie's two readers then cost about two calls a second.
+- A read of 512 KiB or more goes to the page whole, into the caller's
+  buffer, uncached.
+- At most 128 blocks (8 MiB) are kept, the least recently used dropped
+  first, plus one fetch's scratch. The disc never changes, so a block is
+  never stale.
+
+`h2rt_disc_stats` gives the counts (reads asked of the cache and their
+bytes, the page's reads and their bytes), and a dev page's `pace:` line
+ends with them a second (`disc:`, `web/src/halo2/stepStats.ts`), with the
+milliseconds the page's reads took.
 
 ## Content
 

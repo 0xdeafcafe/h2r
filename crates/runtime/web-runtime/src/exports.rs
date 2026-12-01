@@ -262,6 +262,14 @@ pub extern "C" fn h2rt_phase_ns(which: u32) -> f64 {
     MACHINE.with(|cell| cell.borrow().as_ref().and_then(|m| m.spent().get(which)).map_or(-1.0, |ns| ns as f64))
 }
 
+/// The disc reader's counts so far (`disc::totals`): 0 reads asked of
+/// its block cache, 1 their bytes, 2 reads of the page's `read_at`, 3
+/// their bytes; -1 for another `which`.
+#[unsafe(no_mangle)]
+pub extern "C" fn h2rt_disc_stats(which: u32) -> f64 {
+    crate::disc::totals(which as usize).map_or(-1.0, |n| n as f64)
+}
+
 /// How many times the guest has presented so far (0 before init).
 #[unsafe(no_mangle)]
 pub extern "C" fn h2rt_frames() -> u32 {

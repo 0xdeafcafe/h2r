@@ -118,9 +118,9 @@ fn iso() -> Option<PathBuf> {
         .find(|p| p.is_file())
 }
 
-/// Bytes read through every reader an opener made.
+/// Bytes read through every reader an opener made, and the reads.
 #[derive(Clone, Default)]
-struct Counted(Arc<AtomicU64>);
+struct Counted(Arc<AtomicU64>, Arc<AtomicU64>);
 
 struct CountingReader<R> {
     inner: R,
@@ -131,6 +131,7 @@ impl<R: Read> Read for CountingReader<R> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         let n = self.inner.read(buf)?;
         self.read.0.fetch_add(n as u64, Ordering::Relaxed);
+        self.read.1.fetch_add(1, Ordering::Relaxed);
         Ok(n)
     }
 }
@@ -159,6 +160,57 @@ fn counted_source(iso: &Path, name: &str, count: &Counted) -> BikSource {
             Ok(Box::new(CountingReader { inner: region, read: count.clone() }) as Box<dyn ReadSeek>)
         }),
     )
+}
+
+/// What ten seconds of a movie read, as the player reads it: each frame's
+/// picture, and the sound kept half a second ahead in 10 ms packets
+/// (`playback.rs`, `Slot::feed`). Each read here is one `read_at` of the
+/// browser's disc reader unless its block cache has the bytes
+/// (docs/runtime/web-runtime/web-content.md, "The disc and the host
+/// readers"). On the retail disc: 816 reads for 300 frames of either
+/// movie (82 a second), 634 KiB a second of `intro_60` and 1039 of
+/// `attract_60`; opening them reads the frame index in 570 and 3602
+/// reads.
+#[test]
+fn retail_playback_reads_a_packet_a_frame_and_the_sound_twice() {
+    let Some(iso) = iso() else {
+        eprintln!("SKIPPED: no disc (set H2_ISO)");
+        return;
+    };
+    for name in ["intro_60", "attract_60"] {
+        let read = Counted::default();
+        let mut s = counted_source(&iso, name, &read).try_open(name).unwrap();
+        let info = s.info();
+        let (opened_bytes, opened_reads) = (read.0.load(Ordering::Relaxed), read.1.load(Ordering::Relaxed));
+        let frames = 300u32;
+        let mut px = vec![0u8; (info.width * info.height * 4) as usize];
+        let mut pcm = vec![0i16; 441 * 2];
+        let mut queued = 0u64;
+        let t = std::time::Instant::now();
+        for i in 0..frames {
+            assert!(s.decode(i, &mut px), "{name}: frame {i}");
+            let played = u64::from(i) * 44100 * u64::from(info.fps_den) / u64::from(info.fps_num);
+            while queued < played + 44100 / 2 {
+                let n = s.read_audio(&mut pcm);
+                assert!(n > 0, "{name}: sound at frame {i}");
+                queued += n as u64;
+            }
+        }
+        let spent = t.elapsed();
+        let bytes = read.0.load(Ordering::Relaxed) - opened_bytes;
+        let reads = read.1.load(Ordering::Relaxed) - opened_reads;
+        let seconds = f64::from(frames) * f64::from(info.fps_den) / f64::from(info.fps_num);
+        eprintln!(
+            "{name}: {frames} frames ({seconds:.1} s): {reads} reads ({:.0}/s), {} KiB ({:.0} KiB/s); open {opened_reads} reads; decode {:.2} ms a frame",
+            reads as f64 / seconds,
+            bytes / 1024,
+            bytes as f64 / 1024.0 / seconds,
+            spent.as_secs_f64() * 1000.0 / f64::from(frames),
+        );
+        // One read for each picture's packet, two for each sound packet
+        // (its length, then its bytes).
+        assert!(reads <= u64::from(frames) * 3 + 60, "{name}: {reads} reads for {frames} frames");
+    }
 }
 
 #[test]

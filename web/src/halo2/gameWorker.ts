@@ -9,8 +9,8 @@
 // the disc image through the runtime, lifts it, instantiates the lifted
 // module against the runtime's memory and helpers, and steps the machine
 // once per animation frame; each step that sees the game's Swap draws the
-// frame on the canvas. The disc is read with FileReaderSync, a few
-// kilobytes at a time, as worker.ts reads it for h2-web.
+// frame on the canvas. The disc is read with FileReaderSync, as worker.ts
+// reads it for h2-web, in the runtime's blocks of 64 KiB.
 
 import { agentUrl, bindAgent, connectAgent, type AgentRuntime } from "./agentLink";
 import { keeps, type Kept } from "./gameKeep";
@@ -62,6 +62,8 @@ interface Runtime {
   h2rt_draw(): number;
   /** Host ns the steps spent in a phase (./stepStats.ts `PHASES`). */
   h2rt_phase_ns(which: number): number;
+  /** The disc reader's counts so far (src/disc.rs `totals`): 0 reads asked, 1 their bytes, 2 page reads, 3 their bytes. */
+  h2rt_disc_stats?(which: number): number;
   /** Feature `services`: pads in, audio time up to the kernel's, after each step. */
   h2rt_service?(): number;
   /** Feature `services`: the page's input for the next service (src/services.rs). */
@@ -160,11 +162,22 @@ const bytesAt = (memory: WebAssembly.Memory, ptr: number, len: number) => new Ui
 
 const { rtcFromPage, ...netImports } = liveNet(() => rt);
 
+/** The disc's reads so far: calls, bytes and ms (the `pace:` line's `disc:`). */
+const discReads = { calls: 0, bytes: 0, ms: 0 };
+
 const h2rt = {
+  // Each call is a Blob slice and a synchronous read of it, which costs
+  // more by the call than by the byte; the runtime's block cache
+  // (crates/runtime/web-runtime/src/disc.rs, `BlockCache`) asks in blocks
+  // of 64 KiB and runs of 512 KiB.
   read_at(handle: number, offset: number, ptr: number, len: number): number {
     if (handle !== DISC || !disc || offset >= disc.size) return 0;
+    const t0 = performance.now();
     const buf = reader.readAsArrayBuffer(disc.slice(offset, Math.min(offset + len, disc.size)));
     bytesAt(rt!.memory, ptr, buf.byteLength).set(new Uint8Array(buf));
+    discReads.calls++;
+    discReads.bytes += buf.byteLength;
+    discReads.ms += performance.now() - t0;
     return buf.byteLength;
   },
   file_size(handle: number): number {
@@ -458,7 +471,8 @@ async function start(q: Extract<GameRequest, { op: "start" }>) {
     // In the same task as the frame, while it is still the canvas's.
     if (drawing && q.canvas && (frame.presented || frame.drawn)) picture(q.canvas);
     if (dev) {
-      const line = stats.take(performance.now(), { ticks: m.h2rt_ticks(), frames: m.h2rt_frames(), phases: PHASES.map((_, i) => m.h2rt_phase_ns(i)) });
+      const disc = [m.h2rt_disc_stats?.(0) ?? 0, m.h2rt_disc_stats?.(1) ?? 0, discReads.calls, discReads.bytes, discReads.ms];
+      const line = stats.take(performance.now(), { ticks: m.h2rt_ticks(), frames: m.h2rt_frames(), phases: PHASES.map((_, i) => m.h2rt_phase_ns(i)), disc });
       if (line) {
         log(line);
         performance.clearMeasures();

@@ -19,6 +19,7 @@ use crate::source::{AudioInfo, MovieSource, MovieStream, StreamInfo};
 use infinitier_bik_decoder::{AudioDecoder, AudioTrack, BikHeader, VideoDecoder, VideoFrame, parse_header};
 use std::fmt;
 use std::io::{self, Read, Seek, SeekFrom};
+use timeline::native::Ui;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -257,8 +258,10 @@ impl BikStream {
         self.reader.read_exact(&mut self.packet).map_err(drop)?;
         let video = video_part(&self.packet, self.header.audio_tracks.len()).ok_or(())?;
         let frame = self.video.decode_frame(video).map_err(drop)?;
+        Ui::MovieDecoded.count();
         if let Some(out) = bgra {
             yuv_to_bgra(frame, self.header.width as usize, self.header.height as usize, self.full_range, out);
+            Ui::MovieConverted.count();
         }
         self.next += 1;
         Ok(())
@@ -278,28 +281,82 @@ fn video_part(packet: &[u8], tracks: usize) -> Option<&[u8]> {
 
 /// Bink's 4:2:0 picture as BGRA (`BINKSURFACE32`), BT.601, video or full
 /// range; each chroma sample covers a 2x2 block, as the player's does.
+///
+/// 8.8 fixed point, from tables: each luma value's `(y - yo) * ys + 128`
+/// and each chroma sample's three terms, looked up once per 2x1 pair of
+/// pixels that shares it. The sums are the same integers as computing
+/// each pixel in full, so the pixels are too
+/// (`the_table_conversion_is_the_per_pixel_formula`).
 fn yuv_to_bgra(frame: &VideoFrame, w: usize, h: usize, full: bool, out: &mut [u8]) {
-    // 8.8 fixed point.
-    let (ys, yo, rv, gu, gv, bu) = if full {
-        (256, 0, 359, 88, 183, 454)
-    } else {
-        (298, 16, 409, 100, 208, 516)
+    let t = if full { &*FULL_RANGE } else { &*VIDEO_RANGE };
+    let px = |y: i32, b: i32, g: i32, r: i32| {
+        let c = |v: i32| (v >> 8).clamp(0, 255) as u32;
+        (c(y + b) | c(y + g) << 8 | c(y + r) << 16 | 0xff00_0000).to_le_bytes()
     };
-    let clamp = |v: i32| (v >> 8).clamp(0, 255) as u8;
+    let pairs = w / 2;
     for row in 0..h {
         let y_row = &frame.y.data[row * frame.y.stride..][..w];
         let c = row / 2;
-        let u_row = &frame.u.data[c * frame.u.stride..];
-        let v_row = &frame.v.data[c * frame.v.stride..];
+        let u_row = &frame.u.data[c * frame.u.stride..][..w.div_ceil(2)];
+        let v_row = &frame.v.data[c * frame.v.stride..][..w.div_ceil(2)];
         let dst = &mut out[row * w * 4..][..w * 4];
-        for (col, px) in dst.as_chunks_mut::<4>().0.iter_mut().enumerate() {
-            let y = (i32::from(y_row[col]) - yo) * ys + 128;
-            let u = i32::from(u_row[col / 2]) - 128;
-            let v = i32::from(v_row[col / 2]) - 128;
-            *px = [clamp(y + bu * u), clamp(y - gu * u - gv * v), clamp(y + rv * v), 0xff];
+        let (dst_pairs, dst_rest) = dst.split_at_mut(pairs * 8);
+        let (y_pairs, y_rest) = y_row.split_at(pairs * 2);
+        for (((d, y), &u), &v) in dst_pairs
+            .as_chunks_mut::<8>()
+            .0
+            .iter_mut()
+            .zip(y_pairs.as_chunks::<2>().0)
+            .zip(u_row)
+            .zip(v_row)
+        {
+            let (b, r) = (t.bu[usize::from(u)], t.rv[usize::from(v)]);
+            let g = t.gu[usize::from(u)] + t.gv[usize::from(v)];
+            let (y0, y1) = (t.y[usize::from(y[0])], t.y[usize::from(y[1])]);
+            d[..4].copy_from_slice(&px(y0, b, g, r));
+            d[4..].copy_from_slice(&px(y1, b, g, r));
+        }
+        // An odd width's last column.
+        if let (Some(&y), Some(d)) = (y_rest.first(), dst_rest.as_chunks_mut::<4>().0.first_mut()) {
+            let (u, v) = (usize::from(u_row[pairs]), usize::from(v_row[pairs]));
+            *d = px(t.y[usize::from(y)], t.bu[u], t.gu[u] + t.gv[v], t.rv[v]);
         }
     }
 }
+
+/// One range's conversion terms by sample value: luma's
+/// `(y - yo) * ys + 128`, and chroma's `bu * u`, `-gu * u`, `-gv * v` and
+/// `rv * v` with `u` and `v` centred on 128.
+struct YuvTables {
+    y: [i32; 256],
+    bu: [i32; 256],
+    gu: [i32; 256],
+    gv: [i32; 256],
+    rv: [i32; 256],
+}
+
+impl YuvTables {
+    /// 8.8 fixed point: scale and offset of luma, then the chroma factors.
+    fn new(ys: i32, yo: i32, rv: i32, gu: i32, gv: i32, bu: i32) -> Self {
+        let luma = |s: i32| (s - yo) * ys + 128;
+        let chroma = |k: i32| move |s: i32| k * (s - 128);
+        let table = |f: &dyn Fn(i32) -> i32| std::array::from_fn(|s| f(s as i32));
+        Self {
+            y: table(&luma),
+            bu: table(&chroma(bu)),
+            gu: table(&chroma(-gu)),
+            gv: table(&chroma(-gv)),
+            rv: table(&chroma(rv)),
+        }
+    }
+}
+
+/// `BIKk`'s full range.
+static FULL_RANGE: std::sync::LazyLock<YuvTables> =
+    std::sync::LazyLock::new(|| YuvTables::new(256, 0, 359, 88, 183, 454));
+/// Earlier versions' video range.
+static VIDEO_RANGE: std::sync::LazyLock<YuvTables> =
+    std::sync::LazyLock::new(|| YuvTables::new(298, 16, 409, 100, 208, 516));
 
 impl MovieStream for BikStream {
     fn info(&self) -> StreamInfo {
@@ -436,6 +493,54 @@ mod tests {
         assert_eq!(video_part(&p, 2), Some(&[9u8, 9, 9][..]));
         assert_eq!(video_part(&p, 0), Some(&p[..]));
         assert_eq!(video_part(&p[..5], 2), None);
+    }
+
+    /// The conversion computed pixel by pixel in full: what the tables
+    /// must give, byte for byte.
+    fn per_pixel(frame: &VideoFrame, w: usize, h: usize, full: bool, out: &mut [u8]) {
+        let (ys, yo, rv, gu, gv, bu) = if full { (256, 0, 359, 88, 183, 454) } else { (298, 16, 409, 100, 208, 516) };
+        let clamp = |v: i32| (v >> 8).clamp(0, 255) as u8;
+        for row in 0..h {
+            for col in 0..w {
+                let y = (i32::from(frame.y.data[row * frame.y.stride + col]) - yo) * ys + 128;
+                let u = i32::from(frame.u.data[row / 2 * frame.u.stride + col / 2]) - 128;
+                let v = i32::from(frame.v.data[row / 2 * frame.v.stride + col / 2]) - 128;
+                out[(row * w + col) * 4..][..4]
+                    .copy_from_slice(&[clamp(y + bu * u), clamp(y - gu * u - gv * v), clamp(y + rv * v), 0xff]);
+            }
+        }
+    }
+
+    #[test]
+    fn the_table_conversion_is_the_per_pixel_formula() {
+        // Every luma and chroma value, in both ranges, at even and odd
+        // sizes (an odd width's last column has a chroma sample of its own).
+        let mut seed = 0x2545_f491_u32;
+        let mut next = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            seed as u8
+        };
+        for (w, h) in [(640, 480), (33, 17), (1, 1), (2, 3), (255, 2)] {
+            let mut f = VideoFrame::new(w as u32, h as u32, false);
+            for (i, b) in f.y.data.iter_mut().enumerate() {
+                *b = if i < 256 { i as u8 } else { next() };
+            }
+            for (i, b) in f.u.data.iter_mut().enumerate() {
+                *b = if i < 256 { 255 - i as u8 } else { next() };
+            }
+            for b in f.v.data.iter_mut() {
+                *b = next();
+            }
+            for full in [false, true] {
+                let mut want = vec![0u8; w * h * 4];
+                let mut got = vec![1u8; w * h * 4];
+                per_pixel(&f, w, h, full, &mut want);
+                yuv_to_bgra(&f, w, h, full, &mut got);
+                assert!(got == want, "{w}x{h} full {full}");
+            }
+        }
     }
 
     #[test]

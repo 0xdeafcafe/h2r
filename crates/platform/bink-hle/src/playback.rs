@@ -638,6 +638,7 @@ impl BinkHle {
             _ => {
                 let b: Arc<[u8]> = s.frame[..bytes].into();
                 s.shown = Some((frame, Arc::clone(&b)));
+                timeline::native::Ui::MoviePictures.count();
                 b
             }
         };

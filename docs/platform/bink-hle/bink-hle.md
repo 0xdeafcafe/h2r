@@ -372,6 +372,15 @@ missing file is a skip in this mode too.
   intro. The `.bik` decoder took 7 to 16 ms a frame at 640x480 in order
   (`intro_60` and `attract_60`, frames 1 to 30) in the test profile
   (`tests/bik.rs`), on `DoFrame` on the emulation thread.
+- **What is decoded.** The tick decodes only when `BinkWait` says a frame
+  is due, so the decoder keeps the movie's rate (29.97 a second) on the
+  wall clock, whatever the present rate. A frame `BinkNextFrame` drops is
+  decoded, since the next is built on it, but not converted; only the
+  frame `BinkDoFrame` asks for becomes BGRA (from tables of each sample's
+  terms, the per-pixel formula's pixels:
+  `the_table_conversion_is_the_per_pixel_formula`), handed to the draw
+  once (`BinkHle::picture`). `render.stats` counts them:
+  `native_ui_movie_decoded`, `native_ui_movie_converted`, `native_ui_movie_pictures`.
 
 `BinkHle::requests()` lists every movie asked for and whether it was played.
 
@@ -441,7 +450,8 @@ regardless:
   `install_movies`) calls `movies_glue::install_from_disc` with the disc
   files its kernel's VFS serves: each is a `vfs::FileSource::Stream`, read
   through the page's shared disc reader, so the `.bik` streams from the
-  visitor's `File` a packet at a time. Sound goes to the DirectSound
+  visitor's `File` a packet at a time, through the reader's block cache
+  ([web-content.md](../../runtime/web-runtime/web-content.md#the-disc-and-the-host-readers)). Sound goes to the DirectSound
   mixer, the picture to the native renderer's overlay
   (`movie_display_glue`, in a `draw` build). It has no transcodes; a disc
   without the movies skips (`movies: skip (none on the disc)`). Pacing

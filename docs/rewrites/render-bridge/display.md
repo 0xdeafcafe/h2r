@@ -57,6 +57,7 @@ A draw the overlay refuses (the record or its bitmap does not read, keeps the ca
 | `native_ui_movie_refused_picture` | no frame decoded for showing (logged once) |
 | `native_ui_movie_refused_host` | no display installed (logged once) |
 | `native_ui_overlay_movie_frames`, `native_ui_overlay_refused_movie` | items the overlay drew, and those with no upload |
+| `native_ui_movie_decoded`, `native_ui_movie_converted`, `native_ui_movie_pictures` | the `.bik` player's frames decoded (shown or dropped), converted to BGRA, and handed to the display as new pictures ([bink-hle.md](../../platform/bink-hle/bink-hle.md#behaviour), "What is decoded") |
 
 The tick `0x00156040` is the movie's: the service's stop path (`0x001565a0`, `0x001565e0`) releases the guest's texture, and the start `0x00156090` creates it.
 

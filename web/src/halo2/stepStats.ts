@@ -21,6 +21,10 @@ export interface Totals {
   frames: number;
   /** Each phase's host nanoseconds so far, in `PHASES` order. */
   phases: number[];
+  /** The disc reader so far: reads asked of the runtime's block cache and
+   * their bytes (`h2rt_disc_stats` 0 and 1), then the page's `read_at`
+   * calls, their bytes and the ms they took (counted by the worker). */
+  disc?: number[];
 }
 
 export class StepStats {
@@ -75,13 +79,22 @@ export class StepStats {
       `pace: ${(wall / 1000).toFixed(1)} s wall, ${(logical / 1000).toFixed(1)} s logical (${(logical / wall).toFixed(2)}x); ` +
       `${per(totals.frames - this.base.frames)} presents/s, ${per(this.n.draws)} between/s, ${per(this.n.frames)} frames/s, ` +
       `${this.n.late} late, ${this.n.capped} capped, ${per(this.n.steps)} steps/s; ` +
-      `ms a frame: step ${(this.ms.step / frames).toFixed(2)} (${phases}), service ${(this.ms.service / frames).toFixed(2)}, draw ${(this.ms.draw / frames).toFixed(2)}`;
+      `ms a frame: step ${(this.ms.step / frames).toFixed(2)} (${phases}), service ${(this.ms.service / frames).toFixed(2)}, draw ${(this.ms.draw / frames).toFixed(2)}` +
+      discLine(totals.disc, this.base.disc, wall);
     this.since = now;
     this.base = totals;
     this.n = { frames: 0, late: 0, steps: 0, draws: 0, capped: 0 };
     this.ms = { step: 0, service: 0, draw: 0 };
     return line;
   }
+}
+
+/** The disc's part of a line: reads asked a second, the page's reads a
+ * second, their KiB a second and their ms a second; empty without counts. */
+function discLine(now: number[] | undefined, base: number[] | undefined, wall: number): string {
+  if (!now || !base) return "";
+  const per = (i: number) => ((now[i]! - base[i]!) * 1000) / wall;
+  return `; disc: ${per(0).toFixed(1)} reads/s asked, ${per(2).toFixed(1)} page reads/s (${(per(3) / 1024).toFixed(0)} KiB/s, ${per(4).toFixed(1)} ms/s)`;
 }
 
 /** `f` as a `performance.measure` span named `name` when `on`, for a trace. */

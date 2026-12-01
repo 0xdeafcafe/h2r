@@ -623,7 +623,7 @@ impl SceneList {
     }
 }
 
-const UI_COLUMNS: [&str; Ui::OverlayMenuRevealUnwritten as usize + 1] = [
+const UI_COLUMNS: [&str; Ui::MoviePictures as usize + 1] = [
     "items",
     "item_refused",
     "fallback_geometry",
@@ -708,6 +708,9 @@ const UI_COLUMNS: [&str; Ui::OverlayMenuRevealUnwritten as usize + 1] = [
     "movie_refused_picture",
     "movie_refused_host",
     "overlay_menu_reveal_unwritten",
+    "movie_decoded",
+    "movie_converted",
+    "movie_pictures",
 ];
 const UI_OFFSET: usize = SCENE_LIST_START + SCENE_LISTS.len() * SCENE_LIST_RESULTS.len();
 const ANIMATION_OFFSET: usize = UI_OFFSET + UI_COLUMNS.len();
@@ -892,6 +895,14 @@ pub enum Ui {
     /// written (docs/rewrites/native-render/ui/native-menus-overlay.md, "What the list
     /// reads").
     OverlayMenuRevealUnwritten,
+    /// The `.bik` player's work (docs/platform/bink-hle/bink-hle.md,
+    /// "What is decoded"): frames the decoder decoded, shown or not (a frame
+    /// dropped to keep time is still decoded, as the next one is built on
+    /// it); frames converted to BGRA (the frames `BinkDoFrame` asked for);
+    /// new pictures handed to the native display.
+    MovieDecoded,
+    MovieConverted,
+    MoviePictures,
 }
 
 impl Ui {
@@ -1147,7 +1158,11 @@ mod tests {
         let animation = phase::Counter::ALL.len() + ANIMATION_OFFSET;
         assert_eq!(
             columns[animation - 1].1,
-            "native_ui_overlay_menu_reveal_unwritten"
+            "native_ui_movie_pictures"
+        );
+        assert_eq!(
+            columns[ui + Ui::MovieDecoded as usize].1,
+            "native_ui_movie_decoded"
         );
         assert_eq!(columns[animation].1, "native_shader_animation_layers_drawn");
         assert_eq!(
