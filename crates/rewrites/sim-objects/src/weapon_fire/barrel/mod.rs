@@ -211,7 +211,7 @@ pub async fn barrel_fire<H: Callout>(h: &mut H, entry_esp: u32, weapon: u32, bar
     // `1042bf..104457`.
     let name = h.call("barrel fire effect 101b10", GuestCall::new(call::BARREL_EFFECT).ecx(barrel).edx(weapon)).await.eax;
     let holder = h.call("barrel fire holder 101ec0", GuestCall::new(addr::HOLDER).eax(weapon)).await.eax;
-    let lookup = GuestCall::new(eye::MARKER).eax(holder).ebx(at(BUFFER)).args([holder, name, MARKERS]);
+    let lookup = GuestCall::new(eye::MARKER).eax(holder).ecx(0).ebx(at(BUFFER)).args([holder, name, MARKERS]);
     let mut ebp = h.call("barrel fire markers b8d30", lookup).await.eax;
     h.write_u32(at(0x68), ebp);
     if ebp as u16 == 0 {
