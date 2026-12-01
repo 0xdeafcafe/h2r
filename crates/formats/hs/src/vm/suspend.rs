@@ -162,8 +162,12 @@ impl Vm<'_> {
             .take()
             .ok_or_else(|| VmError::Node("resumed thread without an answer".into()))?;
         match answer {
-            Answer::Returned(v) => self.ret(e, t, v),
+            Answer::Returned(v) => {
+                e.traced_result(t as u16, index, v);
+                self.ret(e, t, v)
+            }
             Answer::AtNodeType(v) => {
+                e.traced_result(t as u16, index, v);
                 self.ret_uncast(t, v);
                 self.apply_wake(e, t);
                 Ok(())

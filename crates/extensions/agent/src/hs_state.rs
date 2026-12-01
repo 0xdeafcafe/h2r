@@ -77,10 +77,26 @@ fn calls(named: Vec<engine::hs_runtime::calls::Named>, next: u64, query: &CallQu
         .iter()
         .map(|c| {
             json!({"seq":c.call.seq,"tick":c.call.tick,"thread":c.call.thread,"script":c.script,
-                   "within":c.within,"builtin":c.builtin,"index":c.call.index,"args":c.arguments})
+                   "within":c.within,"builtin":c.builtin,"index":c.call.index,"args":c.arguments,
+                   "result":c.result.as_ref().map(result_json)})
         })
         .collect();
     json!({"calls":rows,"next":next})
+}
+
+/// A call's return value: `{type, value}`; an object handle is its bits in
+/// hex, and null for the none handle.
+fn result_json(v: &engine::hs_runtime::calls::Value) -> Value {
+    use engine::hs_runtime::calls::Value as V;
+    let value = match v {
+        V::Boolean(b) => json!(b),
+        V::Short(n) => json!(n),
+        V::Long(n) => json!(n),
+        V::Real(n) => json!(n),
+        V::Text(t) => json!(t),
+        V::Handle(h) => h.map_or(Value::Null, |h| json!(format!("{h:#010x}"))),
+    };
+    json!({"type":v.kind(),"value":value})
 }
 
 fn unavailable(message: &str) -> RpcError {
@@ -227,7 +243,7 @@ mod tests {
             .map(|(tick, &(script, within, index, builtin, s, w, arg))| {
                 ring.record(tick as i32, &Traced { thread: 0, script, within, index, parameters: &[], arguments: &[Cell(0)] });
                 let call = *ring.since(0).0.last().unwrap();
-                Named { call, builtin: name(builtin), script: name(s), within: w.map(str::to_owned), arguments: vec![arg.to_owned()] }
+                Named { call, builtin: name(builtin), script: name(s), within: w.map(str::to_owned), arguments: vec![arg.to_owned()], result: (tick == 1).then_some(engine::hs_runtime::calls::Value::Boolean(false)) }
             })
             .collect();
         let all = CallQuery::parse(&json!({})).unwrap();
@@ -235,7 +251,8 @@ mod tests {
         let v = calls(named.clone(), 3, &all);
         assert_eq!(v["next"], 3);
         assert_eq!(v["calls"][0], json!({"seq":0,"tick":0,"thread":0,"script":"mission","within":"x05_01_setup",
-                                         "builtin":"wake","index":22,"args":["x05_score_01"]}));
+                                         "builtin":"wake","index":22,"args":["x05_score_01"],"result":null}));
+        assert_eq!(v["calls"][1]["result"], json!({"type":"boolean","value":false}));
         let setup = CallQuery::parse(&json!({"script":"X05_01_SETUP"})).unwrap();
         assert_eq!(calls(named.clone(), 3, &setup)["calls"].as_array().unwrap().len(), 1, "the static script a call is in");
         let sounds = CallQuery::parse(&json!({"builtin":"sound_impulse_start","limit":1})).unwrap();

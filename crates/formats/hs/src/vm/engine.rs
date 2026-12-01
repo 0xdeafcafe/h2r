@@ -205,6 +205,11 @@ pub trait Engine {
     /// A thread made a builtin call ([`Traced`]): a look for tools, with no
     /// effect on the game. Retail has no such point.
     fn traced(&mut self, _call: Traced<'_>) {}
+    /// The call [`Engine::traced`] reported for `thread` and builtin `index`
+    /// has returned `value` (at the builtin's declared return type, before
+    /// the cast to the node's). Not sent for a call that failed, or for the
+    /// thread natives `wake` and `sleep_forever`.
+    fn traced_result(&mut self, _thread: u16, _index: u16, _value: Cell) {}
 
     /// `print` is a stub in retail; the VM reports its text here.
     fn print(&mut self, _text: &[u8]) {}

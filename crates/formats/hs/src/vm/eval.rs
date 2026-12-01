@@ -149,6 +149,7 @@ impl super::Vm<'_> {
                     }
                     r => r.map_err(|error| VmError::Engine { index, error })?,
                 };
+                e.traced_result(t as u16, index, result);
                 self.ret(e, t, result)
             }
         }

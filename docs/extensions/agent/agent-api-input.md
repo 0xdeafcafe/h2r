@@ -338,7 +338,8 @@ the live game's scripts made, oldest first, and `next`, the `seq` to pass
 as `since` on the next poll. The VM reports each call to the engine
 (`hs::vm::Engine::traced`): every engine-facing builtin once its
 arguments are in, and `wake` and `sleep_forever` with the script they
-name. The running game keeps the last 4,096 in a ring
+name; the VM reports the value once the call returns
+(`Engine::traced_result`), and the ring sets it on the call's record. The running game keeps the last 4,096 in a ring
 (`crates/rewrites/engine/src/hs_runtime/calls.rs`) that a checkpoint
 revert leaves alone, so a cutscene's calls stay readable after the revert
 that ends it; a new map empties it.
@@ -351,6 +352,7 @@ that ends it; a new map empties it.
 | `within` | the innermost static script the call is in, or null |
 | `builtin`, `index` | the name the map's tokens give it, and its index in the builtin table |
 | `args` | each argument in words: a number, `true`, `none`, a script or string, or hex bits |
+| `result` | what the builtin returned, `{type, value}`: `type` is `boolean`, `short`, `long`, `real`, `string` or `object`; an object's `value` is its handle in hex, null for none. Null while the call is in flight (a builtin the engine answers later), for a void builtin, for `wake` and `sleep_forever`, and for a call that failed |
 
 - **`since`** keeps calls with `seq` at or after it (default 0).
 - **`limit`** keeps the newest that many of those that match (1 to 4,096,

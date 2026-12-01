@@ -1024,6 +1024,10 @@ impl Engine for GuestEngine<'_> {
     fn traced(&mut self, call: hs::vm::Traced<'_>) {
         calls::record(self.time, &call);
     }
+    /// The value the call just reported came back with ([`calls::Ring::returned`]).
+    fn traced_result(&mut self, thread: u16, index: u16, value: Cell) {
+        calls::returned(thread, index, value.0);
+    }
     /// A body that parked its thread ([`builtins::take_park`]): -3, which
     /// stops the thread until its command script's advance releases it.
     fn thread_wake(&mut self, thread: u16) -> Option<i32> {

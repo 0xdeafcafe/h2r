@@ -27,6 +27,10 @@ pub struct Call {
     pub within: Option<u16>,
     /// The builtin's catalog index.
     pub index: u16,
+    /// What the builtin returned, as cell bits: `None` while the call is in
+    /// flight, or for a call that never returns a value (`wake`, a failure).
+    /// Read it against the builtin's return type ([`Named::result`]).
+    pub result: Option<u32>,
     count: u8,
     arguments: [(u16, u32); ARGUMENTS],
 }
@@ -75,9 +79,22 @@ impl Ring {
             script: call.script,
             within: call.within,
             index: call.index,
+            result: None,
             count: count as u8,
             arguments,
         });
+    }
+
+    /// Set the result of the newest call of `thread` and builtin `index`
+    /// that has none. The call is the last one the VM reported for them, so
+    /// the scan from the back ends at once; one that fell out of the ring
+    /// is left alone.
+    pub fn returned(&mut self, thread: u16, index: u16, value: u32) {
+        if let Some(call) =
+            self.calls.iter_mut().rev().find(|c| c.thread == thread && c.index == index && c.result.is_none())
+        {
+            call.result = Some(value);
+        }
     }
 
     /// The kept calls with `seq` at or after `since`, oldest first, and the
@@ -103,6 +120,11 @@ pub fn record(tick: i32, call: &Traced<'_>) {
     ring().record(tick, call);
 }
 
+/// [`Ring::returned`] on the process's ring.
+pub fn returned(thread: u16, index: u16, value: u32) {
+    ring().returned(thread, index, value);
+}
+
 /// [`Ring::since`] of the process's ring.
 pub fn since(since: u64) -> (Vec<Call>, u64) {
     ring().since(since)
@@ -120,6 +142,52 @@ pub struct Named {
     /// Each argument in words: a number, a boolean, `none`, a script's
     /// name, a string's text, or the cell's bits in hex.
     pub arguments: Vec<String>,
+    /// What it returned, typed; `None` while in flight and for a void builtin.
+    pub result: Option<Value>,
+}
+
+/// A builtin's return value, by its declared type.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Value {
+    Boolean(bool),
+    Short(i16),
+    Long(i32),
+    Real(f32),
+    /// A string or string id, as text.
+    Text(String),
+    /// An object handle, or any other handle type; `None` for the none handle.
+    Handle(Option<u32>),
+}
+
+impl Value {
+    /// The type's name for the API: `boolean`, `short`, `long`, `real`,
+    /// `string` or `object`.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Self::Boolean(_) => "boolean",
+            Self::Short(_) => "short",
+            Self::Long(_) => "long",
+            Self::Real(_) => "real",
+            Self::Text(_) => "string",
+            Self::Handle(_) => "object",
+        }
+    }
+}
+
+/// `bits` as a value of return type `ty`; `None` for void.
+fn value(vm: &Vm<'_>, ty: u16, bits: u32) -> Option<Value> {
+    use hs::vm::HsType;
+    Some(match HsType(ty) {
+        HsType::VOID => return None,
+        HsType::BOOLEAN => Value::Boolean(bits as u8 != 0),
+        HsType::REAL => Value::Real(f32::from_bits(bits)),
+        HsType::SHORT => Value::Short(bits as u16 as i16),
+        HsType::LONG => Value::Long(bits as i32),
+        HsType::STRING | HsType::STRING_ID => Value::Text(
+            vm.string(Cell(bits)).map_or_else(|| format!("{bits:#010x}"), |t| String::from_utf8_lossy(t).into_owned()),
+        ),
+        _ => Value::Handle((bits != u32::MAX).then_some(bits)),
+    })
 }
 
 fn script_name(vm: &Vm<'_>, index: u16) -> String {
@@ -155,6 +223,10 @@ pub fn name(vm: &Vm<'_>, call: Call) -> Named {
         script: call.script.map(|s| script_name(vm, s)),
         within: call.within.map(|s| script_name(vm, s)),
         arguments: call.arguments().iter().map(|&(ty, bits)| describe(vm, ty, bits)).collect(),
+        result: call.result.and_then(|bits| {
+            let ty = vm.catalog().function(call.index).ok()?.return_type();
+            value(vm, ty, bits)
+        }),
     }
 }
 
@@ -181,6 +253,22 @@ mod tests {
         assert_eq!(kept[1].arguments(), [(0x24, 0xe1f0_0012), (50, u32::MAX), (6, real)]);
         let (later, _) = r.since(1);
         assert_eq!(later.iter().map(|c| c.seq).collect::<Vec<_>>(), [1], "since skips what was read");
+    }
+
+    #[test]
+    fn a_call_carries_its_result_once_it_returns() {
+        let mut r = Ring::new();
+        r.record(1, &traced(10, &[], &[]));
+        r.record(1, &Traced { thread: 4, ..traced(11, &[], &[]) });
+        assert_eq!(r.since(0).0[0].result, None, "in flight");
+        r.returned(3, 10, 0);
+        r.returned(4, 10, 9); // another thread's builtin: no such call
+        let (kept, _) = r.since(0);
+        assert_eq!((kept[0].result, kept[1].result), (Some(0), None));
+        r.record(2, &traced(10, &[], &[]));
+        r.returned(3, 10, 1);
+        let (kept, _) = r.since(0);
+        assert_eq!((kept[0].result, kept[2].result), (Some(0), Some(1)), "the newest without one");
     }
 
     #[test]
