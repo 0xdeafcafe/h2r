@@ -33,6 +33,9 @@ pub(crate) struct WindowSurface {
     /// the GPU to go idle, which happens mid-resize under a heavy frame).
     stale: bool,
     last_configure_error: Option<String>,
+    /// The last acquire found the window wholly hidden (wgpu's `Occluded`:
+    /// minimised, on another Space, or covered), so it drew nothing.
+    occluded: bool,
 }
 
 impl WindowSurface {
@@ -73,6 +76,7 @@ impl WindowSurface {
             config,
             stale: false,
             last_configure_error: None,
+            occluded: false,
         })
     }
 
@@ -131,6 +135,12 @@ impl WindowSurface {
         self.stale
     }
 
+    /// Whether the last [`acquire`](Self::acquire) found the window wholly
+    /// hidden.
+    pub(crate) fn occluded(&self) -> bool {
+        self.occluded
+    }
+
     /// Waits for the display's vblank (`true`) or not, from the next frame.
     #[cfg_attr(any(target_os = "tvos", target_os = "ios"), allow(dead_code))]
     pub(crate) fn set_vsync(&mut self, _ctx: &GfxContext, vsync: bool) {
@@ -166,6 +176,7 @@ impl WindowSurface {
 
     pub(crate) fn acquire(&mut self, ctx: &GfxContext) -> Option<wgpu::SurfaceTexture> {
         use wgpu::CurrentSurfaceTexture as C;
+        self.occluded = false;
         if self.stale && !self.configure(ctx) {
             return None;
         }
@@ -175,7 +186,11 @@ impl WindowSurface {
                 self.stale = true;
                 None
             }
-            C::Timeout | C::Occluded => None,
+            C::Occluded => {
+                self.occluded = true;
+                None
+            }
+            C::Timeout => None,
             other => {
                 eprintln!("app: surface: {other:?}");
                 None

@@ -285,6 +285,14 @@ surface, clearing the rest to black.
   another thread submits during the wait. The window retries configuration
   on the next redraw.
 
+- **Hidden window** (`RedrawGate`, `shell.rs`). A wholly hidden window
+  (minimised, on another Space, covered) acquires no drawable
+  (`WindowSurface::occluded`), so a redraw draws nothing and the overlays
+  it was asked for stay stale. While hidden, an event-loop turn asks for
+  no redraw; a publish, a resize and `Occluded(false)` still redraw, and
+  the first redraw that acquires lifts it. Each turn asks once at most,
+  however many of its checks (debug menu, banner, watermark, editor
+  plate, Theater, display grid) want a redraw. The game runs on.
 - **Vsync**: `AutoVsync` (Fifo) by default, `AutoNoVsync` with
   `vsync: false`. This only affects the window; guest pacing is separate.
 - **Display rate** (`AppConfig::fps`, `H2_FPS=30|60|120|uncapped`, `h2 play

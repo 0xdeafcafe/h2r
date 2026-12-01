@@ -141,6 +141,34 @@ struct Shell {
     /// resize (leaving fullscreen animates, and the window keeps its
     /// windowed size until it has), with the asks left.
     window_size: Option<((u32, u32), u8)>,
+    redraw_gate: RedrawGate,
+}
+
+/// Whether an event-loop turn asks the window for a redraw. A redraw of
+/// a wholly hidden window (minimised, on another Space, covered) acquires
+/// nothing and returns, so what `about_to_wait` asks a redraw for (a debug
+/// menu change, the watermark's numbers, the display grid) stays undrawn
+/// and the next turn asked again at once: the main thread spun a core for
+/// as long as the window was hidden. A hidden window asks for none; a
+/// publish, a resize and `Occluded(false)` still redraw, and the first
+/// redraw that acquires clears it.
+#[derive(Default)]
+struct RedrawGate {
+    hidden: bool,
+}
+
+impl RedrawGate {
+    /// The window's `Occluded` event, or a redraw's acquire: hidden when
+    /// it found the window wholly hidden.
+    fn set_hidden(&mut self, hidden: bool) {
+        self.hidden = hidden;
+    }
+
+    /// Whether a turn that `wanted` a redraw asks for one (once, however
+    /// many of its checks wanted it).
+    fn ask(&self, wanted: bool) -> bool {
+        wanted && !self.hidden
+    }
 }
 
 /// Keep an expired or changed overlay dirty until a replacement presents.
@@ -227,6 +255,7 @@ pub(crate) fn run(config: AppConfig, guest: GuestFn) -> anyhow::Result<ExitRepor
         theater_cursor: None,
         shot_parts: Arc::default(),
         display: DisplaySchedule::new(config_fps),
+        redraw_gate: RedrawGate::default(),
     };
     if let Some(c) = &shell.config.closer {
         let proxy = shell.proxy.clone();
@@ -517,11 +546,13 @@ impl Shell {
             .as_ref()
             .and_then(|metal| metal.transaction(size != g.last_presented_size));
         let Some(target) = g.surface.acquire(&g.ctx) else {
+            self.redraw_gate.set_hidden(g.surface.occluded());
             if g.surface.needs_configure() {
                 g.window.request_redraw();
             }
             return;
         };
+        self.redraw_gate.set_hidden(false);
         let frame = g.source.latest();
         let view = target.texture.create_view(&Default::default());
         let viewport = g.surface.viewport(frame.as_ref());
@@ -1025,7 +1056,13 @@ impl ApplicationHandler<UserEvent> for Shell {
                 self.redraw(Some(size));
                 self.window_resized();
             }
-            WindowEvent::RedrawRequested | WindowEvent::Occluded(false) => self.redraw(None),
+            WindowEvent::RedrawRequested => self.redraw(None),
+            WindowEvent::Occluded(hidden) => {
+                self.redraw_gate.set_hidden(hidden);
+                if !hidden {
+                    self.redraw(None);
+                }
+            }
             WindowEvent::ScaleFactorChanged { .. } => {
                 if let Some(g) = &self.gpu {
                     g.window.request_redraw();
@@ -1315,37 +1352,37 @@ impl ApplicationHandler<UserEvent> for Shell {
             }
         }
         self.update_status();
+        // What this turn wants redrawn; one ask at the end (`RedrawGate`).
+        let mut redraw = false;
         // The debug menu redraws as it changes and as answers come in,
         // also while the guest presents slowly (a load).
-        if let (Some(menu), Some(g)) = (&self.config.debug_menu, &self.gpu)
+        if let (Some(menu), Some(_)) = (&self.config.debug_menu, &self.gpu)
             && menu.needs_redraw()
         {
-            g.window.request_redraw();
+            redraw = true;
         }
         // A banner change shows without waiting for the guest's next present.
-        if let (Some(banner), Some(g)) = (&self.config.banner, &self.gpu)
+        if let (Some(banner), Some(_)) = (&self.config.banner, &self.gpu)
             && banner.generation() != self.banner_drawn
         {
-            g.window.request_redraw();
+            redraw = true;
         }
         // Fresh numbers while the guest presents slower than the refresh.
-        if let (Some(wm), Some(g)) = (&self.config.watermark, &self.gpu)
+        if let (Some(wm), Some(_)) = (&self.config.watermark, &self.gpu)
             && wm.visible()
             && self
                 .watermark_text
                 .as_ref()
                 .is_some_and(|t| t.at.elapsed() >= Duration::from_secs(1))
         {
-            g.window.request_redraw();
+            redraw = true;
         }
         // Above 30 fps, sample the latest guest or replay frame on the display grid.
         let mut wake = self.status.last + Duration::from_secs(1);
-        if let Some(g) = &self.gpu {
+        if self.gpu.is_some() {
             let host_now = HostInstant::now();
-            let (redraw, next) = self.editor_redraw.schedule(host_now);
-            if redraw {
-                g.window.request_redraw();
-            }
+            let (editor, next) = self.editor_redraw.schedule(host_now);
+            redraw |= editor;
             if let Some(next) = next {
                 // `wake` is on std's clock, the redraw deadline on the host's.
                 wake = wake.min(Instant::now() + next.saturating_duration_since(host_now));
@@ -1365,9 +1402,7 @@ impl ApplicationHandler<UserEvent> for Shell {
                 }
                 if self.theater_view != view || self.theater_screenshot.is_some() {
                     self.theater_view = view;
-                    if let Some(g) = &self.gpu {
-                        g.window.request_redraw();
-                    }
+                    redraw = true;
                 }
                 self.theater_refresh = now + Duration::from_millis(rate);
             }
@@ -1385,19 +1420,20 @@ impl ApplicationHandler<UserEvent> for Shell {
                     g.surface.set_vsync(&g.ctx, v);
                 }
                 // A publish just before the switch may still be waiting.
-                g.window.request_redraw();
+                redraw = true;
             }
             eprintln!("app: frame rate {target}");
         }
-        if let Some(g) = &self.gpu
-            && !self.closing
-        {
-            if self.display.due(self.status.epoch.elapsed()) {
-                g.window.request_redraw();
-            }
+        if self.gpu.is_some() && !self.closing {
+            redraw |= self.display.due(self.status.epoch.elapsed());
             if let Some(next) = self.display.next_due() {
                 wake = wake.min(self.status.epoch + next);
             }
+        }
+        if self.redraw_gate.ask(redraw)
+            && let Some(g) = &self.gpu
+        {
+            g.window.request_redraw();
         }
         if !self.closing {
             event_loop.set_control_flow(ControlFlow::WaitUntil(wake));
@@ -1435,5 +1471,30 @@ mod editor_redraw_tests {
         assert_eq!(redraw.schedule(retry), (true, Some(retry + EDITOR_REDRAW_RETRY)));
         redraw.presented(None);
         assert_eq!(redraw.schedule(retry), (false, None));
+    }
+}
+
+#[cfg(test)]
+mod redraw_gate_tests {
+    use super::RedrawGate;
+
+    /// A hidden window asks for no redraw however many checks want one, so
+    /// an undrawable overlay no longer wakes the event loop every turn; an
+    /// acquire that draws, or the window showing again, lets the asks
+    /// through.
+    #[test]
+    fn a_hidden_window_asks_for_no_redraw_until_it_draws_or_shows() {
+        let mut gate = RedrawGate::default();
+        assert!(gate.ask(true));
+        assert!(!gate.ask(false));
+
+        // A redraw's acquire found the window occluded.
+        gate.set_hidden(true);
+        assert!(!gate.ask(true));
+        assert!(!gate.ask(false));
+
+        // `Occluded(false)`, or the next redraw acquiring a texture.
+        gate.set_hidden(false);
+        assert!(gate.ask(true));
     }
 }
