@@ -120,8 +120,8 @@ pub use tap::{
     pad_steps,
 };
 
-/// The agent as a feature (`agent`): the tick observer, and the cutscene
-/// start and stop observers that set the `cinematic` phase.
+/// The agent as a feature (`agent`): the tick observer. The `cinematic`
+/// phase is set by `engine::hs_runtime::on_cinematic` (the game glue).
 pub struct AgentFeature(pub Agent);
 
 impl hooks::Feature for AgentFeature {
@@ -144,15 +144,6 @@ impl hooks::Feature for AgentFeature {
                 }
             })
             .last();
-        for (point, on, label) in [
-            (&guest_layout::points::CINEMATIC_START, true, "cinematic-start"),
-            (&guest_layout::points::CINEMATIC_STOP, false, "cinematic-stop"),
-        ] {
-            let a = self.0.clone();
-            b.raw()
-                .observe_after(point, label, move |_| a.set_cinematic(on))
-                .optional();
-        }
         let revert = self.0.clone();
         b.raw().observe_after(&guest_layout::points::GAME_STATE_REVERT, "mirror-cut", move |_| {
             revert.live_cut();

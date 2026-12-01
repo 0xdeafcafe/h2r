@@ -251,8 +251,9 @@ restores that count. Before adoption, `activation` is zero and
 - **Phase.** `loading` (no tick for 500 ms: `agent::TICK_STALE`), `menu`
   (mode `main_menu`, always: its background runs `cinematic_start` too),
   `gameplay` (campaign or multiplayer), `cinematic` (between HaloScript's
-  `cinematic_start` and `cinematic_stop`, observed by the agent feature;
-  cleared when the map changes). A level's first tick comes before its
+  `cinematic_start` and `cinematic_stop`, which run in the Rust VM, so the
+  game glue watches the in-cinematic byte's writer with
+  `engine::hs_runtime::on_cinematic`; cleared when the map changes). A level's first tick comes before its
   scripts start the opening cutscene, so ask for
   `{"phase":"gameplay","map_ticks":30}` to mean "playing". A fade leaves the phase unchanged.
   `ui.audit` reports menu transition state. During a load the mode reads as none.

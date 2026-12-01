@@ -160,14 +160,9 @@ fn the_agent_observes_the_tick_last_and_the_cutscenes() {
         text.contains("tick end: observe_after [live-telemetry:sample, lockstep:hash, agent:serve]\n"),
         "{text}"
     );
-    assert!(
-        text.contains("CINEMATIC_START: original -> observe_after [agent:cinematic-start]\n"),
-        "{text}"
-    );
-    assert!(
-        text.contains("CINEMATIC_STOP: original -> observe_after [agent:cinematic-stop]\n"),
-        "{text}"
-    );
+    // The cutscene builtins run in the Rust VM: the agent watches them there
+    // (`engine::hs_runtime::on_cinematic`), not on guest entries that have no original.
+    assert!(!text.contains("agent:cinematic"), "{text}");
 }
 
 /// `H2_FEATURES=-agent` leaves every hook out.

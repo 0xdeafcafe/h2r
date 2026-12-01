@@ -108,6 +108,15 @@ pub fn reload_recording_refusal(
     }
 }
 
+/// The `cinematic` phase follows HaloScript's `cinematic_start` and
+/// `cinematic_stop`. Both builtins run in the Rust VM, so they are watched
+/// where the VM sets the in-cinematic byte (a hook on their guest entries
+/// has no original to wrap).
+fn watch_cinematic(agent: &agent::Agent) {
+    let agent = agent.clone();
+    engine::hs_runtime::on_cinematic("agent", std::sync::Arc::new(move |on| agent.set_cinematic(on)));
+}
+
 fn editor_points() -> impl Iterator<Item = &'static hooks::points::Point> {
     use hooks::points::{GAME_ACTIVATE, GAME_STATE_REVERT, GAME_TICK};
     [&GAME_TICK, &GAME_ACTIVATE, &GAME_STATE_REVERT]
@@ -442,6 +451,9 @@ impl AgentGlue {
             }
             Err(e) => anyhow::bail!("agent: {e}"),
         };
+        if ticks {
+            watch_cinematic(&agent);
+        }
         // render.capture's tick marks and sim.hashes' rows.
         let frames = crate::agent_frames::AgentFrames::default();
         match registry.add(&frames) {

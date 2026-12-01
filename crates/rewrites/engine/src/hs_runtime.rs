@@ -235,6 +235,31 @@ pub fn on_global_stored(hook: Stored) {
     }
 }
 
+/// A watcher of the cutscene bytes: told `true` when `cinematic_start` ran
+/// and `false` when `cinematic_stop` did.
+pub type CinematicWatch = std::sync::Arc<dyn Fn(bool) + Send + Sync>;
+
+static CINEMATIC_WATCHERS: Mutex<Vec<(&'static str, CinematicWatch)>> = Mutex::new(Vec::new());
+
+/// Tell `watch` each time `cinematic_start` or `cinematic_stop` runs. Those
+/// builtins have Rust bodies, so no hook on `0x002a9740`/`0x002a9760` sees
+/// them (the guest's original is pruned). A second call with the same `name`
+/// replaces the first.
+pub fn on_cinematic(name: &'static str, watch: CinematicWatch) {
+    let mut all = CINEMATIC_WATCHERS.lock().unwrap_or_else(|e| e.into_inner());
+    all.retain(|(n, _)| *n != name);
+    all.push((name, watch));
+}
+
+/// Run the watchers of [`on_cinematic`].
+fn cinematic_changed(on: bool) {
+    let all: Vec<CinematicWatch> =
+        CINEMATIC_WATCHERS.lock().unwrap_or_else(|e| e.into_inner()).iter().map(|(_, w)| w.clone()).collect();
+    for watch in all {
+        watch(on);
+    }
+}
+
 /// Takes the VM's encoded state each time a script step changed it (empty
 /// with no map's scripts): the owner of the world's extension records.
 pub type Published = fn(&[u8]);

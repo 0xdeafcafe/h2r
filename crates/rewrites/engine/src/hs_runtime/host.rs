@@ -673,7 +673,9 @@ impl CinematicHost for GuestHost<'_> {
         self.at(|m| m.set_u8(record(m, CINEMATIC, 0x22)?, 1))
     }
     fn set_in_cinematic(&mut self, on: bool) -> HostResult<()> {
-        self.at(|m| m.set_u8(record(m, CINEMATIC, 5)?, u8::from(on)))
+        self.at(|m| m.set_u8(record(m, CINEMATIC, 5)?, u8::from(on)))?;
+        super::cinematic_changed(on);
+        Ok(())
     }
     fn set_game_cinematic(&mut self, on: bool) -> HostResult<()> {
         self.at(|m| m.set_u8(record(m, GAME_GLOBALS, 0x11f8)?, u8::from(on)))
@@ -899,5 +901,30 @@ impl CommandScriptHost for GuestHost<'_> {
             }
             Ok(m.u16(actor.wrapping_add(0x504))? == 1)
         })
+    }
+}
+
+#[cfg(test)]
+mod cinematic_watch_tests {
+    use super::*;
+    use guest_layout::testing::FakeGuest;
+    use std::sync::{Arc, atomic::{AtomicU8, Ordering}};
+
+    /// `cinematic_start` and `cinematic_stop` run in Rust, so the guest's
+    /// entries never fire; a watcher is told from the in-cinematic byte's
+    /// writer (`0x0013c01e`, `0x0013cac2`).
+    #[test]
+    fn watchers_hear_the_in_cinematic_byte_set_and_cleared() {
+        const SEEN: u8 = 0b10;
+        let mut g = FakeGuest::new();
+        g.map(CINEMATIC, 4).map(0x0061_0000, 0x40).put_u32(CINEMATIC, 0x0061_0000);
+        let state = Arc::new(AtomicU8::new(0));
+        let seen = state.clone();
+        super::super::on_cinematic("test-watch", Arc::new(move |on| seen.store(SEEN | u8::from(on), Ordering::SeqCst)));
+        GuestHost::new(&mut g).set_in_cinematic(true).unwrap();
+        assert_eq!(state.load(Ordering::SeqCst), SEEN | 1);
+        GuestHost::new(&mut g).set_in_cinematic(false).unwrap();
+        assert_eq!(state.load(Ordering::SeqCst), SEEN);
+        assert_eq!(g.u8(0x0061_0005).unwrap(), 0);
     }
 }
