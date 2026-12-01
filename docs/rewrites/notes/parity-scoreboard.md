@@ -12,6 +12,7 @@ Reproduce:
 # a game on the map, H2_AGENT set; one capture per scenario
 h2 agent input.pad '{"steps":[...]}' && h2 agent sim.parity.capture '{"name":"walk-lockout","scenario":"walk","ticks":90,"replace":true}'
 # every trace in the cache's sim-parity directory; H2_SIM_PARITY_DUMP=1 lists the differing bytes
+# (lifted, Rust and entry values), H2_SIM_PARITY_WATCH=<hex address> lists the lifted steps that write one
 cargo xtask test -p engine --disc -E 'test(sim_parity_over_traces)'
 ```
 
@@ -39,3 +40,26 @@ The harness changes in this run:
 - With no traces the run fails, where it used to pass skipped.
 - The one older trace, cyclotron-walk, is format v2, which this build
   does not read.
+
+## 2026-12-01, jump and walk on Lockout: stale stack, not the sim
+
+Both `havok_step` divergences are one cause in the harness.
+
+The weld agent `0x2fa2f0` (a register-level Rust replay, `sim_physics/weld.rs`)
+pushes a candidate with `0x2f9e80`, which copies an uninitialised 128-byte
+local (`esp+0x10`) into the array slot through `0x2f9b40`. A candidate the agent
+rejects keeps those bytes. The array's regrowth (`0x2d8db0`, `rep movsd`)
+copies them into the Havok heap.
+
+They are the residue of retail's earlier frames (`0x22 0x1f 0x1a`, handles,
+stack pointers), which the Rust frames do not leave. The harness treats such
+bytes as stale and does not compare them: dead-stack bytes whose last writer
+was not the call holding the address, stores of registers loaded from one, and
+`rep movs` of one.
+
+| Scenario | Before | After |
+|---|---|---|
+| jump | tick +6 `0x7fc537a8`, 91 bytes, 74 of 90 ticks differ | clean, 90 ticks |
+| walk | tick +74 `0x7fc5238e`, 692 bytes, 16 of 90 ticks differ | clean, 90 ticks |
+| melee | tick +0 game-state arena `+0x1b3bb0` | unchanged |
+| grenade | the oracle faults at `0x3fdb65` at tick +6 | unchanged |

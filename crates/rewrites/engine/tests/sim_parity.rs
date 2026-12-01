@@ -229,11 +229,66 @@ struct Machine<'a> {
     /// Per 4-byte physical word: the row that last wrote it.
     writer: Vec<u16>,
     row: u16,
+    /// Per physical byte: it holds a stale dead-stack byte (a frame's
+    /// padding, which no code of the running row wrote), copied by a
+    /// `rep movs`. Retail's dead frames hold what retail's earlier phases
+    /// left, the Rust tick's what its own left; neither is a result of the
+    /// tick, so a copy of it is not compared.
+    junk: Vec<bool>,
+    /// The dead stack, whose bytes the running row did not write are stale.
+    dead: Range<u32>,
+    /// The running step read a stale byte (at most 16 bytes at a time: a
+    /// `rep movs` carries its bytes one by one, [`Machine::carry_junk`]).
+    stale: bool,
+    /// The registers holding a stale value: a store of their bytes is stale.
+    gpr_taint: [bool; 8],
+    xmm_taint: [bool; 8],
+    taint: Vec<Vec<u8>>,
+    /// Per byte of the dead stack: the call (its serial) whose frame held
+    /// the byte when it was last written, `u32::MAX` when the tick has not
+    /// written it.
+    owner: Vec<u32>,
+    /// The open calls, outermost first: (serial, the `esp` at its entry,
+    /// where the return address is). A stack address belongs to the
+    /// innermost call whose entry `esp` is at or above it.
+    frames: Vec<(u32, u32)>,
+    serial: u32,
 }
 
 impl<'a> Machine<'a> {
     fn new(ram: &[u8], maps: &'a [Mapping]) -> Self {
-        Machine { ram: ram.to_vec(), maps, writer: vec![NONE; ram.len() / 4], row: BODY }
+        Machine { ram: ram.to_vec(), maps, writer: vec![NONE; ram.len() / 4], row: BODY, junk: vec![false; ram.len()], dead: 0..0, stale: false, gpr_taint: [false; 8], xmm_taint: [false; 8], taint: Vec::new(), owner: Vec::new(), frames: Vec::new(), serial: 0 }
+    }
+
+    /// The dead stack is `dead`: its bytes are not yet written.
+    fn set_dead(&mut self, dead: Range<u32>) {
+        self.owner = vec![u32::MAX; (dead.end - dead.start) as usize];
+        self.dead = dead;
+    }
+
+    /// `len` bytes at `addr` were written by the open call that holds them.
+    fn note_owner(&mut self, addr: u32, len: usize) {
+        let frame = self.frame_of(addr);
+        for a in addr..addr.saturating_add(len as u32) {
+            if self.dead.contains(&a) {
+                self.owner[(a - self.dead.start) as usize] = frame;
+            }
+        }
+    }
+
+    /// A call is entered with `esp` at its return address.
+    fn enter(&mut self, esp: u32) {
+        self.serial += 1;
+        self.frames.push((self.serial, esp));
+    }
+
+    fn leave(&mut self) {
+        self.frames.pop();
+    }
+
+    /// The open call whose frame holds the stack address.
+    fn frame_of(&self, addr: u32) -> u32 {
+        self.frames.iter().rev().find(|&&(_, e)| addr <= e).map_or(0, |f| f.0)
     }
 
     /// The physical span of `addr..addr + len` when it lies in one mapping
@@ -242,6 +297,52 @@ impl<'a> Machine<'a> {
         let (p, m) = parity_trace::translate(self.maps, addr)?;
         let room = (m.virtual_start as u64 + m.len as u64) - addr as u64;
         (m.perms & need == need && len as u64 <= room && p as usize + len <= self.ram.len()).then_some(p as usize)
+    }
+
+    /// After a copy of `len` bytes from `src` to `dst`: the destination
+    /// bytes are stale where the source's were, or where the source is dead
+    /// stack that the running row did not write.
+    fn carry_junk(&mut self, src: u32, dst: u32, len: u32) {
+        for i in 0..len {
+            let (Some(s), Some(d)) = (self.byte(src.wrapping_add(i), 1), self.byte(dst.wrapping_add(i), 2)) else { continue };
+            self.junk[d] = self.stale_byte(src.wrapping_add(i)) && self.byte(src.wrapping_add(i), 1) == Some(s);
+        }
+    }
+
+    /// A byte the tick did not produce: a copy of one, or dead stack the
+    /// running row did not write.
+    fn stale_byte(&self, addr: u32) -> bool {
+        self.byte(addr, 1).is_some_and(|p| self.junk[p] || (self.dead.contains(&addr) && self.owner[(addr - self.dead.start) as usize] != self.frame_of(addr)))
+    }
+
+    /// After a step: the registers it changed hold a stale value if it read
+    /// one, and a fresh one if it did not. The values of the stale ones, for
+    /// the stores that carry them ([`Machine::stale_store`]).
+    fn taint_registers(&mut self, gpr: &[u32; 8], xmm: &[u128; 8], before_gpr: &[u32; 8], before_xmm: &[u128; 8]) {
+        for i in 0..8 {
+            if gpr[i] != before_gpr[i] {
+                self.gpr_taint[i] = self.stale;
+            }
+            if xmm[i] != before_xmm[i] {
+                self.xmm_taint[i] = self.stale;
+            }
+        }
+        self.stale = false;
+        self.taint.clear();
+        for i in 0..8 {
+            if self.gpr_taint[i] {
+                self.taint.push(gpr[i].to_le_bytes().to_vec());
+            }
+            if self.xmm_taint[i] {
+                self.taint.push(xmm[i].to_le_bytes().to_vec());
+            }
+        }
+    }
+
+    /// A store of up to 16 bytes is stale when its step read a stale byte or
+    /// it stores a stale register's bytes.
+    fn stale_store(&self, data: &[u8]) -> bool {
+        data.len() <= 16 && (self.stale || (data.len() >= 4 && self.taint.iter().any(|t| t.starts_with(data))))
     }
 
     fn byte(&self, addr: u32, need: u8) -> Option<usize> {
@@ -281,15 +382,22 @@ fn read(m: &Machine, addr: u32, buf: &mut [u8]) -> Result<(), MemFault> {
 
 impl Memory for Machine<'_> {
     fn read(&mut self, addr: u32, buf: &mut [u8]) -> Result<(), MemFault> {
-        read(self, addr, buf)
+        read(self, addr, buf)?;
+        if buf.len() <= 16 && !self.stale && (0..buf.len() as u32).any(|i| self.stale_byte(addr.wrapping_add(i))) {
+            self.stale = true;
+        }
+        Ok(())
     }
 
     fn write(&mut self, addr: u32, data: &[u8]) -> Result<(), MemFault> {
         if data.is_empty() {
             return Ok(());
         }
+        let stale = self.stale_store(data);
         if let Some(p) = self.span(addr, data.len(), 2) {
             self.ram[p..p + data.len()].copy_from_slice(data);
+            self.junk[p..p + data.len()].fill(stale);
+            self.note_owner(addr, data.len());
             for w in p / 4..=(p + data.len() - 1) / 4 {
                 self.writer[w] = self.row;
             }
@@ -301,8 +409,10 @@ impl Memory for Machine<'_> {
             .collect::<Result<Vec<_>, _>>()?;
         for (&p, &b) in at.iter().zip(data) {
             self.ram[p] = b;
+            self.junk[p] = stale;
             self.writer[p / 4] = self.row;
         }
+        self.note_owner(addr, data.len());
         Ok(())
     }
 }
@@ -395,6 +505,22 @@ fn run_cpu(
     rows: &mut Rows,
     setup: &Setup,
     sound: &mut Sound,
+    cpu: Cpu,
+    limit: u64,
+) -> Result<(u64, Cpu), Stopped> {
+    let open = m.frames.len();
+    m.enter(cpu.gpr[4]);
+    let out = run_cpu_in(code, m, rows, setup, sound, cpu, limit);
+    m.frames.truncate(open);
+    out
+}
+
+fn run_cpu_in(
+    code: &mut dyn Code,
+    m: &mut Machine,
+    rows: &mut Rows,
+    setup: &Setup,
+    sound: &mut Sound,
     mut cpu: Cpu,
     limit: u64,
 ) -> Result<(u64, Cpu), Stopped> {
@@ -405,9 +531,23 @@ fn run_cpu(
     let mut depth = 0u32;
     // The open calls (callee, call site), for naming where a fault is.
     let mut calls: Vec<(u32, u32)> = Vec::new();
+    // `H2_SIM_PARITY_WATCH=<hex address>`: each lifted step that changes the word there, with its
+    // step, registers and open calls, to find the code that wrote a differing byte.
+    let watch: Option<u32> = std::env::var("H2_SIM_PARITY_WATCH").ok().and_then(|v| u32::from_str_radix(v.trim_start_matches("0x"), 16).ok());
+    if watch.is_some() {
+        eprintln!("watch: run begins");
+    }
     for steps in 0..limit {
         let at = cpu.eip;
         let regs_now = cpu.gpr;
+        let before = watch.and_then(|w| m.word(w));
+        let (gpr_before, xmm_before) = (cpu.gpr, cpu.xmm);
+        // A forward `rep movsd`/`rep movsb`: its source, destination and length, to carry stale bytes over.
+        let rep = match m.word(at).map(|w| w & 0xffff) {
+            Some(0xa5f3) if cpu.eflags & 0x400 == 0 => Some((regs_now[6], regs_now[7], regs_now[1].saturating_mul(4))),
+            Some(0xa4f3) if cpu.eflags & 0x400 == 0 => Some((regs_now[6], regs_now[7], regs_now[1])),
+            _ => None,
+        };
         let flow = lifted::code::step(code, &mut cpu, m).map_err(|e| {
             let what = match e {
                 StepError::NoCode(pc) => match setup.imports.get(&pc) {
@@ -418,6 +558,16 @@ fn run_cpu(
             };
             stopped(rows, what, &calls, m.row, regs_now)
         })?;
+        if let Some((src, dst, len)) = rep.filter(|r| r.2 > 0 && r.2 <= 0x10_0000) {
+            m.carry_junk(src, dst, len);
+        }
+        m.taint_registers(&cpu.gpr, &cpu.xmm, &gpr_before, &xmm_before);
+        if let (Some(w), Some(b)) = (watch, before) {
+            if m.word(w) != Some(b) {
+                let chain: Vec<String> = calls.iter().rev().take(6).map(|(f, c)| format!("{f:#x}<{c:#x}")).collect();
+                eprintln!("watch {w:#x}: step {steps} {b:#x} -> {:#x} at {at:#x} regs {:x?} calls [{}]", m.word(w).unwrap_or(0), regs_now, chain.join(" "));
+            }
+        }
         // A call into an entry over a Rust-owned store is not run lifted:
         // the Rust entry runs over the trace's table.
         if let Flow::Call { target, continuation } = flow {
@@ -440,15 +590,20 @@ fn run_cpu(
             continue;
         }
         match flow {
-            Flow::Call { target, continuation } => calls.push((target, continuation)),
+            Flow::Call { target, continuation } => {
+                calls.push((target, continuation));
+                m.enter(cpu.gpr[4]);
+            }
             Flow::Return { .. } => {
                 calls.pop();
+                m.leave();
             }
             _ => {}
         }
         match flow {
             Flow::Call { target, continuation } if depth == 0 && Rows::presentation(target) && users == 0 => {
                 // Not called with no local user: back to the body.
+                m.leave();
                 let sp = cpu.gpr[4];
                 cpu.eip = continuation;
                 cpu.gpr[4] = sp + 4;
@@ -769,7 +924,7 @@ fn drive(
     limit: u64,
 ) -> Result<gentry::Ret, String> {
     let kept = m.row;
-    let owned = Machine { ram: std::mem::take(&mut m.ram), maps: sound.maps(m.maps), writer: std::mem::take(&mut m.writer), row };
+    let owned = Machine { ram: std::mem::take(&mut m.ram), maps: sound.maps(m.maps), writer: std::mem::take(&mut m.writer), row, junk: std::mem::take(&mut m.junk), dead: m.dead.clone(), stale: false, gpr_taint: [false; 8], xmm_taint: [false; 8], taint: Vec::new(), owner: std::mem::take(&mut m.owner), frames: m.frames.clone(), serial: m.serial };
     let shared = Arc::new(Mutex::new(owned));
     let cx = Cx::new(Arc::clone(&shared), regs);
     let mut fut = make(cx.clone());
@@ -795,6 +950,9 @@ fn drive(
     };
     m.ram = owned.ram;
     m.writer = owned.writer;
+    m.junk = owned.junk;
+    m.owner = owned.owner;
+    m.serial = owned.serial;
     m.row = kept;
     result
 }
@@ -906,6 +1064,10 @@ fn regions(m: &Machine, xbe: Option<&xbe::Xbe<'_>>) -> Vec<Region> {
     if let Some(a) = m.word(ARENA_POINTER).filter(|&a| a != 0) {
         out.push(Region { start: a, end: a.saturating_add(ARENA_LEN), label: "game-state arena".into(), element: None });
     }
+    // The Havok heap (`sim_havok::heap`): `[0x479888]` is its base.
+    if let Some(h) = m.word(0x0047_9888).filter(|&h| h != 0) {
+        out.push(Region { start: h, end: h.saturating_add(0x0010_5470), label: "havok heap".into(), element: None });
+    }
     if let Some(x) = xbe {
         for s in &x.sections {
             out.push(Region { start: s.va, end: s.va + s.vsize, label: format!("image {}", s.name), element: None });
@@ -997,7 +1159,7 @@ fn compare(
         }
         for i in 0..PAGE {
             let phys = at + i;
-            if rust[i] != got[i] && !in_dead(phys) {
+            if rust[i] != got[i] && !in_dead(phys) && !m.junk[phys] {
                 if let Some(v) = virt_of(m.maps, phys as u32).filter(|v| !scratch.iter().any(|r| r.contains(v))) {
                     bytes += 1;
                     diffs.push((v, phys));
@@ -1018,12 +1180,13 @@ fn compare(
             }
             let hex = |f: &dyn Fn(usize) -> u8| diffs[i..j].iter().map(|&(_, p)| format!("{:02x}", f(p))).collect::<String>();
             eprintln!(
-                "sim-parity-diff\t{:#010x}\t{}\t{}\tlifted {}\trust {}",
+                "sim-parity-diff\t{:#010x}\t{}\t{}\tlifted {}\trust {}\tentry {}",
                 diffs[i].0,
                 j - i,
                 owner(regions, m.maps, diffs[i].0),
                 hex(&|p| m.ram[p]),
                 hex(&|p| rust_byte(p)),
+                hex(&|p| entry[p]),
             );
             i = j;
         }
@@ -1081,6 +1244,7 @@ fn check_tick(
             Err(e) => return Outcome::Oracle(e),
         },
     };
+    m.set_dead(dead.clone());
     let regions = regions(&m, xbe);
     sim_bridge::sim_sound::frame_clock::set_offset(tick.frame_offset);
     let mut sound = match Sound::new(&tick.sound_entry) {
