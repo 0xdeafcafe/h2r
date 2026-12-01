@@ -403,7 +403,13 @@ view does not hold`) and left out, and the light draws over the rest.
   original draw.
 - **Shading.** Each draw takes its view constants and W range at issue,
   the light's 36 frame words in `c[31..39]`, material colours and
-  inherited device culling. The sphere projection supplies six float
+  inherited culling. A pass that sets no `CULLMODE` draws with the cull
+  the layer setup leaves (`0x0001bbf0`: `CULLMODE` and `FRONTFACE`
+  clockwise, run on the first draw after each layer draw `0x00044550`),
+  or with what the last earlier pass of that layer that sets it left
+  (`fog_gpu::RunningCull`, `native_lights_glue::inherit_culls`); each layer
+  of a light starts over. The guest's render-state shadow is not read.
+  The sphere projection supplies six float
   words in guest memory. The scissor is the viewport, as layers 12 and
   13 leave it when they bind the view target, scaled per copy as a
   half-open pixel rectangle; empty rectangles cover no pixels.

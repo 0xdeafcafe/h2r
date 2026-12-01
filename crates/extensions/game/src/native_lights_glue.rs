@@ -28,7 +28,6 @@ use native_render::light_look::{
 use native_render::light_models::LightModels;
 use native_render::lights::LightConstants;
 use native_render::look;
-use native_render::program::InheritedCull;
 use native_render::program::ViewInputs;
 use native_render::stage::{ConeMark, Cones, FrameOp, Stage, StageWork, frame_builder};
 use native_render::shadow_look::{CASTER_LAYER, OPACITY_LAYER, RECEIVER_LAYER};
@@ -222,25 +221,11 @@ impl Glue {
                 "no supported light draws in the active list",
             ));
         }
-        // A pass that sets no CULLMODE draws with the one the guest's
-        // render-state shadow holds at the light's call.
-        let device = if draws.iter().any(|p| p.compiled.program.inherits_cull) {
-            let cull = crate::native_targets_glue::cull_state(mem)
-                .ok_or(Keep::Unsupported("a light pass inherits a CULLMODE that does not read"))?;
-            Some(crate::native_world_glue::inherited_cull(cull))
-        } else {
-            None
-        };
-        let cull = InheritedCull {
-            device,
-            clusters: true,
-            placements: false,
-        };
+        inherit_culls(&mut draws);
         Ok(PreparedLight {
             ready,
             constants,
             draws,
-            cull,
             scissor,
             binding,
             projection: None,
@@ -675,13 +660,50 @@ pub struct Planned {
     placement: Option<ModelRows>,
     /// A model's part: what it draws over.
     model: Option<ModelDraw>,
+    /// The cull the device holds when a pass that sets no `CULLMODE` draws:
+    /// the layer's running cull ([`native_render::fog_gpu::RunningCull`]),
+    /// set where the light is prepared ([`inherit_culls`]).
+    inherited: Option<native_render::program::Cull>,
+}
+
+/// Each pass's inherited cull, in draw order. A light's layer is a layer
+/// draw (`0x00044550`), which sets `[0x004670bc]`, so the first draw after
+/// it runs the layer setup (`0x0001bbf0`: `CULLMODE` and `FRONTFACE` clockwise);
+/// a pass that sets `CULLMODE` leaves it for the next one, and nothing
+/// restores it. Each layer starts over.
+fn inherit_culls(draws: &mut [Planned]) {
+    let culls = inherited_culls(
+        draws.iter().map(|p| (p.layer, p.compiled.program.inherits_cull, &p.compiled.program.state)),
+    );
+    for (p, cull) in draws.iter_mut().zip(culls) {
+        p.inherited = cull;
+    }
+}
+
+/// [`inherit_culls`] over each pass's layer, whether it inherits the cull
+/// and its state.
+fn inherited_culls<'a>(
+    passes: impl Iterator<Item = (usize, bool, &'a native_render::pass_state::PassState)>,
+) -> Vec<Option<native_render::program::Cull>> {
+    use native_render::fog_gpu::RunningCull;
+    let mut running = RunningCull::layer_start();
+    let mut layer = None;
+    passes
+        .map(|(l, inherits, state)| {
+            if layer != Some(l) {
+                layer = Some(l);
+                running = RunningCull::layer_start();
+            }
+            running.draw(inherits, state)
+        })
+        .collect()
 }
 
 impl Planned {
     /// The cull this draw takes over the light's inherited one.
-    fn cull(&self, inherited: &InheritedCull) -> Option<native_render::program::Cull> {
+    fn cull(&self) -> Option<native_render::program::Cull> {
         let program = &self.compiled.program;
-        let cull = inherited.of(program.inherits_cull, true);
+        let cull = self.inherited;
         if self.flipped {
             native_render::program::reversed_winding(Some(&program.state), cull)
         } else {
@@ -957,6 +979,7 @@ impl LightsWorld {
                 sample: None,
                 placement,
                 model: None,
+                inherited: None,
             });
         }
         if pending {
@@ -1035,6 +1058,7 @@ impl LightsWorld {
                 rows: Vec::new(),
                 aux_depth,
             }),
+            inherited: None,
         };
         if reversed.is_empty() {
             return Ok(vec![forward]);
@@ -1108,6 +1132,7 @@ impl LightsWorld {
                 sample: None,
                 placement,
                 model: None,
+                inherited: None,
             });
         }
         if pending {
@@ -1182,6 +1207,7 @@ impl LightsWorld {
                     rows: Vec::new(),
                     aux_depth: None,
                 }),
+                inherited: None,
             },
         ))
     }
@@ -1393,7 +1419,6 @@ struct PreparedLight {
     ready: Arc<Ready>,
     constants: native_render::lights::LightConstants,
     draws: Vec<Planned>,
-    cull: InheritedCull,
     scissor: [u32; 4],
     binding: Option<Binding>,
     /// The shadow block for `c[40..48]` of a shadowed light's casters and
@@ -1454,7 +1479,7 @@ impl PreparedLight {
             program: &compiled.program,
             gpu: &compiled.gpu,
             device: self.device(&compiled.program),
-            cull: p.cull(&self.cull),
+            cull: p.cull(),
             sample: p.sample.as_ref(),
             colours: [inputs.colour_a, inputs.colour_b],
             frame: &c.frame,
@@ -1700,6 +1725,28 @@ impl RunPass {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A light pass that sets no `CULLMODE` draws with the layer setup's
+    /// (`0x0001bbf0`: clockwise, so a front-face cull), then with what the
+    /// last pass that sets it left; each layer starts over, and a pass that
+    /// sets its own cull has none inherited.
+    #[test]
+    fn a_light_pass_inherits_the_layer_setup_s_cull_then_the_last_one_set() {
+        let state = native_render::base_look::state();
+        let mut back = state;
+        back.primitive.cull_mode = Some(wgpu::Face::Back);
+        back.primitive.front_face = wgpu::FrontFace::Ccw;
+        let start = native_render::fog_gpu::RunningCull::layer_start().current();
+        assert_eq!(start.0, Some(wgpu::Face::Front));
+        let passes = [
+            (11, true, &state),
+            (11, false, &back),
+            (11, true, &state),
+            (12, true, &state),
+        ];
+        let culls = inherited_culls(passes.into_iter());
+        assert_eq!(culls, vec![Some(start), None, Some((Some(wgpu::Face::Back), wgpu::FrontFace::Ccw)), Some(start)]);
+    }
 
     /// A part whose pass cannot be read costs that part: its light's other
     /// parts draw. Loading, missing or unsupported state still ends the

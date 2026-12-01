@@ -323,9 +323,6 @@ impl Glue {
         if planned.is_empty() {
             return Ok(None);
         }
-        if planned.iter().any(|p| p.compiled.program.inherits_cull) {
-            return Err(Keep::Unsupported("light material requires inherited culling"));
-        }
         Ok(Some(self.prepare_planned(&*mem, Arc::clone(ready), *c, planned, None, Some(WHOLE))?))
     }
 
@@ -404,9 +401,6 @@ impl Glue {
         let prepare = |draws: Vec<Planned>, projected: bool| -> Result<Option<PreparedLight>, Keep> {
             if draws.is_empty() {
                 return Ok(None);
-            }
-            if draws.iter().any(|p| p.compiled.program.inherits_cull) {
-                return Err(Keep::Unsupported("shadow material requires inherited culling"));
             }
             let mut p = self.prepare_planned(&*mem, Arc::clone(ready), *c, draws, None, Some(WHOLE))?;
             p.projection = projected.then_some(projection);
