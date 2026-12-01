@@ -457,8 +457,8 @@ impl BipedHost for BipedCalls {
     async fn contact_accepts(&mut self, contact: u32) -> u32 {
         self.go("biped contact test badc0", GuestCall::new(CONTACT_ACCEPTS).eax(contact).args([u32::MAX])).await.eax
     }
-    async fn contact_notice(&mut self, contact: u32) {
-        self.go("biped contact notice 1c9c00", GuestCall::new(CONTACT_NOTICE).eax(contact)).await;
+    async fn contact_notice(&mut self, object: u32, contact: u32) {
+        self.go("biped contact notice 1c9c00", GuestCall::new(CONTACT_NOTICE).eax(contact).edi(object)).await;
     }
     async fn contact_target(&mut self, object: u32) -> bool {
         self.go("biped contact target 1fb6f0", GuestCall::new(CONTACT_TARGET).args([object])).await.eax as u8 != 0

@@ -152,8 +152,8 @@ pub trait BipedHost {
     async fn jump(&mut self, object: u32, body: u32) -> bool;
     /// `badc0`: `eax` the contact, stack: none (-1); the whole `eax`.
     async fn contact_accepts(&mut self, contact: u32) -> u32;
-    /// `1c9c00`: `eax` the contact.
-    async fn contact_notice(&mut self, contact: u32);
+    /// `1c9c00`: `eax` the contact, `edi` the object (`e2fa0` keeps it there).
+    async fn contact_notice(&mut self, object: u32, contact: u32);
     /// `1fb6f0`: stack: the object; `al`.
     async fn contact_target(&mut self, object: u32) -> bool;
 
@@ -379,7 +379,7 @@ pub(crate) mod fake {
         async fn contact_accepts(&mut self, _: u32) -> u32 {
             0
         }
-        async fn contact_notice(&mut self, _: u32) {}
+        async fn contact_notice(&mut self, _: u32, _: u32) {}
         async fn contact_target(&mut self, _: u32) -> bool {
             false
         }

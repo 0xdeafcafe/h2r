@@ -272,7 +272,7 @@ pub async fn contact_update<H: BipedHost>(host: &mut H, object: u32, contact: u3
     if contact == NONE || host.contact_accepts(contact).await == 0 {
         return;
     }
-    host.contact_notice(contact).await;
+    host.contact_notice(object, contact).await;
     if unit(host, object, UnitPart::PLAYER).raw() == NONE && !host.contact_target(object).await {
         return;
     }
