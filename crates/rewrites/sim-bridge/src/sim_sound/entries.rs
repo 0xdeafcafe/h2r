@@ -260,6 +260,102 @@ pub struct SoundLedger {
     /// Runs of the sound phase, and their time on the monotonic clock.
     pub phase_runs: u64,
     pub phase_ns: u64,
+    /// The start path's refusals before the admission (`sound.start.*`).
+    pub starts: StartCounters,
+}
+
+/// What the start path (`0x21d110`, [`start_layer::gate_and_admit`]) did
+/// with each request before the admission: retail answers -1 for each
+/// refusal and keeps no count, so a start that never reaches
+/// [`Sounds::admit`] is named here (`sound.start.*`, `audio.voices`'
+/// `starts`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct StartCounters {
+    /// Requests that reached the gate's first test.
+    pub requested: u64,
+    /// The sound system off (globals `+0x78`, `+0x79`, `+0x7a`, `0x21d110`'s test).
+    pub sound_off: u64,
+    /// The gate `0x126c30`: off (reason 5), the skip draw (reason 1), no
+    /// listener (`0x127d00` answered -1, reason 4), or inaudible (the class
+    /// does not play, or the level is under the floor, reason 4).
+    pub gate_off: u64,
+    pub gate_skipped: u64,
+    pub gate_no_listener: u64,
+    pub gate_inaudible: u64,
+    /// The rule `0x126ec0` refused (a promotion's cooldown).
+    pub rule_refused: u64,
+    /// The source promotion refused (Halo 1 `0x24ea0`).
+    pub promotion_refused: u64,
+}
+
+impl StartCounters {
+    /// Count the gate's answer when it refused; `true` when it let the
+    /// start through.
+    pub fn gate(&mut self, gate: &crate::sim_sound::gate::Gate) -> bool {
+        use crate::sim_sound::gate::Refusal;
+        match (gate.refused, gate.listener) {
+            (None, Some(_)) => return true,
+            (Some(Refusal::Off), _) => self.gate_off += 1,
+            (Some(Refusal::Skipped), _) => self.gate_skipped += 1,
+            (Some(Refusal::Inaudible), Some(NONE)) | (None, None) => self.gate_no_listener += 1,
+            (Some(Refusal::Inaudible), _) => self.gate_inaudible += 1,
+        }
+        false
+    }
+
+    /// Every counter by its `sound.start.*` name.
+    pub fn named(&self) -> [(&'static str, u64); 8] {
+        [
+            ("sound.start.requested", self.requested),
+            ("sound.start.sound_off", self.sound_off),
+            ("sound.start.gate_off", self.gate_off),
+            ("sound.start.gate_skipped", self.gate_skipped),
+            ("sound.start.gate_no_listener", self.gate_no_listener),
+            ("sound.start.gate_inaudible", self.gate_inaudible),
+            ("sound.start.rule_refused", self.rule_refused),
+            ("sound.start.promotion_refused", self.promotion_refused),
+        ]
+    }
+}
+
+/// The start path from the request to the mixer, for `audio.voices`'
+/// `starts`: where a script's or an object's sound stops short.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct StartPath {
+    pub counters: StartCounters,
+    /// [`Sounds::admit`]'s answers: admitted, under the level floor
+    /// (`0x126060`), the pool full.
+    pub admitted: u64,
+    pub rejected_silent: u64,
+    pub rejected_full: u64,
+    /// The bridge's own refusals (`sound.refused_*`).
+    pub refused_unreadable: u64,
+    pub refused_unknown_tag: u64,
+    pub refused_unknown_owner: u64,
+    pub refused_no_level: u64,
+    pub refused_choose: u64,
+    /// Admissions with no permutation length (ended on their start tick)
+    /// and with a length under half a tick (played out on their first step).
+    pub refused_no_length: u64,
+    pub zero_length: u64,
+    /// Sounds in the table now, and events handed to the host.
+    pub playing: u64,
+    pub service_events: u64,
+    /// The table's finishes by [`Reason::name`]: which end empties it.
+    pub ended: BTreeMap<&'static str, u64>,
+    /// Looping sounds live now, and `0x21a250`'s calls, starts, the stale
+    /// test's frees (`0x21b0e0`) and a dispose's deletes.
+    pub loops: u64,
+    pub loop_calls: u64,
+    pub loop_starts: u64,
+    pub loops_freed_stale: u64,
+    pub loops_deleted: u64,
+    /// The host's own counters (`feed.*` for the mixer feed): the voices it
+    /// made from the events and the clips it dropped, refused or failed.
+    pub host: BTreeMap<&'static str, u64>,
+    /// Whether boot gave the table the mixer ([`set_host`]); without it
+    /// the table's sounds go to [`NullTableHost`] and nothing is heard.
+    pub host_connected: bool,
 }
 
 /// The table, its tag data and levels, its counters and the events
@@ -276,6 +372,7 @@ pub struct Table {
     /// Hears the outbox and the scene once a frame: [`NullTableHost`]
     /// until boot gives it the mixer ([`set_host`]).
     host: Box<dyn TableHost>,
+    host_connected: bool,
 }
 
 pub type Shared = Arc<Mutex<Table>>;
@@ -296,12 +393,43 @@ impl Table {
             outbox: Vec::new(),
             last_phase: None,
             host: Box::new(NullTableHost),
+            host_connected: false,
         }
     }
 
     /// The host that hears the table: the mixer feed at boot.
     pub fn set_host(&mut self, host: Box<dyn TableHost>) {
         self.host = host;
+        self.host_connected = true;
+    }
+
+    /// The start path's counts ([`StartPath`]).
+    pub fn start_path(&self) -> StartPath {
+        let c = self.sounds.counters();
+        let l = &self.ledger;
+        StartPath {
+            counters: l.starts.clone(),
+            admitted: c.admitted,
+            rejected_silent: c.rejected_silent,
+            rejected_full: c.rejected_full,
+            refused_unreadable: l.refused_unreadable,
+            refused_unknown_tag: l.refused_unknown_tag,
+            refused_unknown_owner: l.refused_unknown_owner,
+            refused_no_level: l.refused_no_level,
+            refused_choose: l.refused_choose,
+            refused_no_length: c.refused_no_length,
+            zero_length: c.zero_length,
+            playing: u64::from(self.sounds.instances().len()),
+            service_events: l.service_events,
+            ended: Reason::ALL.iter().map(|&r| (r.name(), c.ended(r))).collect(),
+            loops: u64::from(self.sounds.loops().len()),
+            loop_calls: l.loop_calls,
+            loop_starts: l.loop_starts,
+            loops_freed_stale: l.loops_freed_stale,
+            loops_deleted: l.loops_deleted,
+            host: self.host.counters().into_iter().collect(),
+            host_connected: self.host_connected,
+        }
     }
 
     /// `0x21f290`'s other half. The driver the guest flushes is our mixer,
@@ -426,6 +554,9 @@ impl Table {
         .into_iter()
         .map(|(k, v)| (k.to_owned(), v))
         .collect();
+        for (name, n) in l.starts.named() {
+            out.insert(name.to_owned(), n);
+        }
         for reason in Reason::ALL {
             out.insert(format!("sound.ended.{}", reason.name()), c.ended(reason));
         }
@@ -456,6 +587,11 @@ pub fn set_host(host: Box<dyn TableHost>) {
 /// `audio.voices`.
 pub fn feed_voices() -> Vec<sim_sound::feed::FeedVoice> {
     lock(&SHARED).host.voices()
+}
+
+/// The process table's start path, for `audio.voices`' `starts`.
+pub fn start_path() -> StartPath {
+    lock(&SHARED).start_path()
 }
 
 /// The process table's counters, for `sim.ledger`. Empty with the table

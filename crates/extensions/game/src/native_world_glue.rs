@@ -1573,8 +1573,14 @@ fn load_ready(
 
     {
         let _scope = mem_watch::scope("native.ocean.load");
-        let ocean = crate::native_ocean_glue::load(&mut map, &mut files, bsp_tag, &mut stage_images, &mut decoder);
-        render_bridge::water_stats::set_found("oceans", u64::from(ocean.as_ref().is_some_and(|o| o.is_ok())));
+        let (found, ocean) = crate::native_ocean_glue::load(&mut map, &mut files, bsp_tag, &mut stage_images, &mut decoder);
+        // Found counts the BSP's water definition whether or not it loads
+        // or has a shader; a load that fails is counted by name (and logged
+        // with its reason).
+        render_bridge::water_stats::set_found("oceans", u64::from(found));
+        if matches!(ocean, Some(Err(_))) {
+            render_bridge::water_stats::refused("ocean_load", 1);
+        }
         if let Some(ocean) = ocean
             && !send(StageReady::Ocean(Arc::new(ocean)))
         {

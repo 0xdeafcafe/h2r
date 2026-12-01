@@ -141,6 +141,7 @@ survives, each birth is evaluated at its own age).
 | `axis` | its `axis` argument (the particle's `+0x28`), for orientations 1 and 2 |
 | `age`, `lifetime` | inputs 1 and 0 as the callback caches them; lifetime is age over life (life 0: unbounded), so life matches to float rounding |
 | `random` | inputs 2, 3, 14, 15 |
+| `guest` | inputs 4 to 10, 12, 13, which the definition's held lanes read ([native-particles.md](../rewrites/native-render/objects/native-particles.md#held-guest-inputs)) |
 | `words`, `tint` | the particle's `+0x14`; its `+0x3c` with red moved to the low byte |
 | system (`Key`) | the definition `[draw]`, bitmap `[draw + 4]`, the `tint` and `size` arguments (`Definition::tint`, `size_scale`) |
 
@@ -155,7 +156,8 @@ A walk the mirror's check refuses (`orientation_<class>`: `0x0023ea80`'s class,
 definition `+4`, past 2; `tint_scale`: flag `0x180` with `BYTE * TINT` not
 1/255), or whose system does not build (`tag_unread`, `bitmap_unread`,
 `bitmap_sequences`, `bitmap_sprites`, or the `particle_definition::Refused`
-name), is a gap logged once by that name and the `prt3`'s path, and draws
+name), or whose births hold a value past a bounded held lane's curve
+(`held_beyond_the_curve`, that frame only), is a gap logged once by that name and the `prt3`'s path, and draws
 no particles ([native-particles.md](../rewrites/native-render/objects/native-particles.md#walking-a-systems-particles)).
 
 Tests: `mirror_host.rs`

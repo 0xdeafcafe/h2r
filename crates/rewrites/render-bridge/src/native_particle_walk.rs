@@ -403,10 +403,10 @@ mod tests {
 
     #[test]
     fn a_definition_known_refused_is_a_gap_at_the_entry_by_the_kept_name() {
-        set_host(Arc::new(Recorder { kept: Some("input_the_gpu_lacks_12"), ..Default::default() }));
+        set_host(Arc::new(Recorder { kept: Some("input_the_gpu_lacks_16"), ..Default::default() }));
         let mut m = drawn(0);
         answer(&mut m, ESP, STATE, 0x1f80, 0x027f);
-        assert!(!crate::gap::once("particle walk 0x00175610 refused: input_the_gpu_lacks_12"), "logged");
+        assert!(!crate::gap::once("particle walk 0x00175610 refused: input_the_gpu_lacks_16"), "logged");
     }
 
     #[test]

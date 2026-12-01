@@ -133,7 +133,7 @@ fn set_shaders<R: Read + Seek>(map: &Map<R>, lib: &tags::material::ShaderLibrary
 }
 
 
-struct Raw<'a>(&'a mut assets::ResourceFiles);
+pub(crate) struct Raw<'a>(pub(crate) &'a mut assets::ResourceFiles);
 
 impl tags::geometry::RawSource for Raw<'_> {
     fn read_raw(&mut self, pointer: map::RawPointer, size: u32) -> tags::Result<Vec<u8>> {

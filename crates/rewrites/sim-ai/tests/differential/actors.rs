@@ -25,6 +25,15 @@ fn active_actor(f: &mut Fixture) {
     a.set_other(u32::MAX);
     a.set_character(u32::MAX);
     a.set_clump(u32::MAX);
+    // No behaviour layers (`+0x190` below zero): a default actor has one, whose hooks the harness has no
+    // behaviour table for.
+    a.set_stack_top(-1);
+}
+
+/// An active actor and the unit object in slot 0 (`OBJECT0`) that `1e31b0` hands its idle packet.
+fn idle_unit(f: &mut Fixture) {
+    active_actor(f);
+    seed::object(f, 0, 0);
 }
 
 /// An active actor that holds no prop references.
@@ -114,6 +123,7 @@ fn reset_actor(f: &mut Fixture) {
     a.set_stack_top(-1);
     a.set_other(u32::MAX);
     a.set_prop_refs(u32::MAX);
+    hold_no_position(a);
 }
 
 /// `reset_actor`, with a prop (slot 0), a reference to it that holds a track (slot 0), and the actor
@@ -142,6 +152,12 @@ fn character_with_block(f: &mut Fixture) {
 const OBJECT0: u32 = 0xe26f_0000;
 /// `[0x4687a4]` points here: the zero vector `1e2570`'s callee `25b9f0` reads (the image's data).
 const ZERO_VECTOR_PTR: u32 = 0x0044_0af4;
+
+/// The actor holds no sight-cache position (`+0x418` none): `1e22d0`'s `2628f0` otherwise lets the zero a
+/// default actor holds go through the cache, which the harness does not lay out.
+fn hold_no_position(a: &mut Actor) {
+    a.bytes[0x418..0x41c].copy_from_slice(&u32::MAX.to_le_bytes());
+}
 
 /// An actor `1e1500` resets: no behaviour layers, no swarm, no prop references, no target.
 fn reset_idle(f: &mut Fixture) {
@@ -180,6 +196,7 @@ fn reset_unit(f: &mut Fixture) {
     let a = f.ai.actors.get_mut(h).expect("live");
     a.set_stack_top(-1);
     a.set_prop_refs(u32::MAX);
+    hold_no_position(a);
     a.set_o3f8(u32::MAX);
     a.set_o3f4(u32::MAX);
 }
@@ -241,7 +258,7 @@ pub fn cases() -> Vec<Case> {
         sim_ai::case!(0x1e22d0, "reset an actor's tables", seed: active_actor, args: Args::none().with_reg(Reg::Ebx, 0).with_stack(0, 0), compare: [Actors]),
         sim_ai::case!(0x1e2a90, "weapon upkeep, no unit", seed: active_actor, args: Args::none().with_stack(0, 0), compare: [Actors, Clumps, Rng, Objects]),
         sim_ai::case!(0x1e2f50, "pick actors and update", seed: active_actor, args: Args::none(), compare: [Actors, Globals, Rng, Objects, Swarms, Clumps]),
-        sim_ai::case!(0x1e31b0, "idle packet for a unit", seed: active_actor, args: Args::none().with_reg(Reg::Edi, 0), compare: [Objects]),
+        sim_ai::case!(0x1e31b0, "idle packet for a unit", seed: idle_unit, args: Args::none().with_reg(Reg::Edi, OBJECT0), compare: [Objects]),
         sim_ai::case!(0x1e3240, "teardown", seed: active_actor, args: Args::none(), compare: [Actors, Objects, Swarms]),
         sim_ai::case!(0x1e34e0, "full update of an updating actor", seed: active_actor, args: actor_in_eax(), compare: [Actors, Globals, Rng, Objects]),
         sim_ai::case!(0x1e35f0, "prelude of an actor", seed: active_actor, args: actor_in_eax(), compare: [Ret, Actors, Globals, Objects]),
@@ -270,7 +287,7 @@ pub fn cases() -> Vec<Case> {
         sim_ai::case!(0x1e36d0, "count the timers", seed: active_actor, args: actor_in_eax(), compare: [Actors]),
         sim_ai::case!(0x1e3790, "notice counters", seed: active_actor, args: actor_in_eax(), compare: [Actors, Globals]),
         sim_ai::case!(0x1e3860, "reset the control block", seed: active_actor, args: actor_in_eax(), compare: [Actors]),
-        sim_ai::case!(0x1e4390, "unit control, no unit", seed: active_actor, args: actor_in_eax(), compare: [Actors, Objects]),
+        sim_ai::case!(0x1e4390, "unit control, a unit on foot", seed: foot::<0>, args: actor_in_eax(), compare: [Actors, Objects]),
         sim_ai::case!(0x1e4b50, "stance block", seed: active_actor, args: Args::none().with_reg(Reg::Ebx, 0), compare: [Ret]),
         sim_ai::case!(0x1e5280, "character weapon block", seed: active_actor, args: Args::none().with_reg(Reg::Ecx, 0).with_stack(0, 0), compare: [Ret]),
         sim_ai::case!(0x1e53e0, "character block 3c", seed: active_actor, args: Args::none().with_reg(Reg::Ecx, 0).with_stack(0, 0), compare: [Ret]),

@@ -96,7 +96,7 @@ The gather `0x001320f0` (EAX 0 the main struct `0x00547f88`, 1 the light's `0x00
 | arguments 5, 6, 8 | the centre `+0x2a68`, the radius `+0x2a74`, the clip offset `+0x2a84` |
 | the mode (see "The view records") | `+0x2a7c` and EAX |
 
-The reset zeroes the counts at `+4` of the lists `[V+0xc]` to `[V+0x18]`, the cluster bits at `+0x21c` (64 bytes), the `[V+0xa5c]` words at `+0x25c` and the counts at `+0xa5c` and `+0xa5e`, and fills `+0x1c..+0x21c` with `0xff`.
+The reset zeroes the counts at `+4` of the lists `[V+0xc]` to `[V+0x18]`, the cluster bits at `+0x21c` (64 bytes), the `[V+0xa5c]` words at `+0x25c` and the counts at `+0xa5c` and `+0xa5e`, and fills `+0x1c..+0x21c` with `0xff`. After the producer, `0x00134390` sets each region's cluster bit at `+0x21c` and its region index at `+0x1c + cluster`. The native views run neither for the main view: `one_frame::main_vis::publish` writes the bits, the region indices and the region buffer `[V]` from the Rust gather, for the particle code that reads them ([native-particles.md](../objects/native-particles.md), "The per-view update").
 
 `native_scene_lists::visibility_setup` hooks the setup's entry. It takes only the gather's call (return `0x0013212e`, ESI the struct), main and light alike.
 

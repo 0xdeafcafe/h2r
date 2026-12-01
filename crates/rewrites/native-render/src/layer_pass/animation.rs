@@ -399,22 +399,29 @@ impl PassAnimation {
     /// bitmap), `None` for the others: what a draw wraps the frame by and
     /// how many images the stage preloads.
     pub fn frame_counts(&self) -> [Option<u32>; 4] {
-        let mut counts = [None; 4];
         if !self.frames {
-            return counts;
+            return [None; 4];
         }
-        for target in &self.implementation.animated {
-            if target.kind != AnimationKind::Bitmap
-                || !target.properties.iter().any(|r| r.component == FRAME_COMPONENT)
-            {
-                continue;
-            }
-            for s in &target.stages {
-                counts[usize::from(s.stage)] = Some(s.images);
-            }
-        }
-        counts
+        frame_counts(&self.implementation)
     }
+}
+
+/// [`PassAnimation::frame_counts`] of a pass made for frames, read from
+/// its implementation `imp` alone: per stage a bitmap animation's
+/// component 0 reaches, its bitmap's image count. What a load decodes
+/// every image of before the pass compiles (the ocean's,
+/// `crate::ocean_gpu::stage_bitmaps`).
+pub fn frame_counts(imp: &ResolvedImplementation) -> [Option<u32>; 4] {
+    let mut counts = [None; 4];
+    for target in &imp.animated {
+        if target.kind != AnimationKind::Bitmap || !target.properties.iter().any(|r| r.component == FRAME_COMPONENT) {
+            continue;
+        }
+        for s in &target.stages {
+            counts[usize::from(s.stage)] = Some(s.images);
+        }
+    }
+    counts
 }
 
 /// The render clock (`0x004858a0`, a double, seconds) as the layer

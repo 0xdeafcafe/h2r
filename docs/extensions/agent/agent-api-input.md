@@ -44,6 +44,30 @@ table sounds whose ADPCM clip is still decoding (`plays: "waiting"`),
 which have no voice yet; the next frame after the decode starts them
 ([sound-instances.md](../../rewrites/sim-sound/sound-instances.md#mixer-feed)).
 
+`starts` follows a sound from its request to the mixer, counted since the
+process started (`sim_bridge::sim_sound::entries::start_path`): `requested`
+(starts that reached the start path `0x21d110`), `refused` by step
+(`sound_off`, the gate's `gate_off`, `gate_skipped`, `gate_no_listener` and
+`gate_inaudible`, the `rule` and `promotion`, then the bridge's
+`unreadable`, `unknown_tag`, `unknown_owner`, `no_level` and `choose`),
+the admission's `admitted`, `rejected_silent` (under the -64 dB floor) and
+`rejected_full`, the admissions with `no_length` or `zero_length` (both
+end on their first step), the sounds `playing` in the table now, `ended`
+by reason (`played_out`, `owner_gone`, `faded`, `cleared`, `superseded`),
+`loops` (`live`, `0x21a250`'s `calls` and `started`, `freed_stale` by
+`0x21b0e0` because no owner reached them, `deleted` by a dispose), the
+`service_events` handed to the host, `host_connected` (false: boot gave
+the table no mixer, so nothing it plays is heard), and `host`, the mixer
+feed's `feed.*` counters without the prefix (`started`, `culled`,
+`clip_pending_dropped`, `clip_refused`, `clip_failed`, ...). Sounds
+`admitted` with `playing` at 0 are read from `ended`: the reason that
+climbs with `admitted` is the end that empties the table. Retail drops a refused
+start with no trace; these are the `sound.start.*` and `sound.*` counters
+of `sim.ledger`
+([sound-instances.md](../../rewrites/sim-sound/sound-instances.md#counters)).
+A script's sound that `hs.calls` lists but no voice plays shows here as
+the step whose count climbs with it.
+
 `spatial` is null for a 2D voice. For a positioned one it gives the
 DirectSound 3D terms the mixer applies against the listener:
 `position` as the game set it, `relative` to the listener, `min_distance`

@@ -250,7 +250,7 @@ reads a count back or writes a vertex
 
 | Buffer | Holds |
 |---|---|
-| particles, two | 144-byte `Particle`: state, then what the update evaluated for the draw. They swap each update |
+| particles, two | 160-byte `Particle`: state, then what the update evaluated for the draw. They swap each update |
 | scan, blocks | each particle's place in its block (bit 31 alive), each block's total then offset |
 | counts | `Counts`: `count`, `old`, `alive`, `spawned` |
 | indirect | the next update's dispatch (`args::UPDATE`), this scatter's (`args::SCATTER`), the draw (`args::DRAW`: 6 vertices, `count` instances) |
@@ -283,7 +283,7 @@ flowchart LR
 
 | Step | GPU form |
 |---|---|
-| inputs | `Input`: life (age over lifetime), age, four random lanes fixed at birth, one, zero, spin (the phase `spin` in turns, wrapped to 0..1 as `0x002490f4` does) |
+| inputs | `Input`: life (age over lifetime), age, four random lanes fixed at birth, one, zero, spin (the phase `spin` in turns, wrapped to 0..1 as `0x002490f4` does), four held lanes fixed at birth ([Held guest inputs](#held-guest-inputs)) |
 | property (`0x00246cd0`) | two 16-sample curves (the function at range 0 and 1), lerped by the range input; `map` clamps to 0..1 and maps to `lo..hi`; modifier adds or multiplies another input |
 | colour (`0x00246d80`) | the same function's value into an 8-stop gradient |
 | alpha, colour | alpha times `tint.x`; RGB times `tint.yzw` and, with flag `0x180`, the particle's packed tint; clamped, packed RGBA (`pack4x8unorm`) |
@@ -302,9 +302,9 @@ a type 3 bitmap) and the values the guest reads from its image:
 | `+8`, `+0xa` | `sequence_first`, `sequence_pick` (at least 1) |
 | `+0x1c` colour | `colour`: curves, and the function's colour stops sampled at the 8 gradient stops |
 | `+0x2c`, `+0x3c`, `+0x4c`, `+0x5c` | `alpha`, `size`, `rotation`, `frame`: the function at range 0 and 1 over 16 samples, `lo`/`hi` its output range, `map` unless its output is raw |
-| property `+0`, `+2`, `+6` | `input`, `range`, `modifier_input`: guest input 0, 1, 2, 3, 14, 15 to life, age, random 0 to 3; 11 to spin |
+| property `+0`, `+2`, `+6` | `input`, `range`, `modifier_input`: guest input 0, 1, 2, 3, 14, 15 to life, age, random 0 to 3; 11 to spin; 4 to 10, 12, 13 to a held lane (`held`) |
 | property `+4` | `modifier` (add, multiply; else none) |
-| `+0x98` | checked: every input a property reads is in the mask |
+| `+0x98` | checked: every input a property reads that the GPU computes is in the mask |
 | `+0x9c`, `+0xac` | `fixed_corners`, `fixed_window` |
 | bitmap sequences | `frames`, `sequences`; `Sheet::sprites` the table |
 | image `0x0043f17c`, `0x004123ec` | `angle_scale`, `spin` |
@@ -312,16 +312,38 @@ a type 3 bitmap) and the values the guest reads from its image:
 An input the function's value does not depend on reads `Zero`. The
 emitter's and movement's `tint`, `size_scale`, `gravity` and `drag` are
 one and zero for the system's owner to set. `Refused` names the tags with
-no exact GPU form: an input the GPU lacks (4 to 10, 12, 13, 16 up,
-negative) or
-the mask leaves uncomputed, a function of the age that does not hold its
-value past 1 (only identity and transition do), a wave or shape not in the
-tables, a missing or unparsable function the callback reads, and sequences
-of different sprite counts. An input the GPU lacks is counted by its
-index (`input_the_gpu_lacks_4` to `_10`, `_12`, `_13`, `_16`, else
-`_other`). Two bakes are approximate: a ranged function whose sets leave
+no exact GPU form: an input the GPU neither computes nor holds (16 up,
+negative) or one it computes that the mask leaves uncomputed, more held
+inputs than four lanes (`held_lanes`), a function of the age that does
+not hold its value past 1 (only identity and transition do), a wave or
+shape not in the tables, a missing or unparsable function the callback
+reads, and sequences of different sprite counts. An input the GPU lacks is
+counted as `input_the_gpu_lacks_16`, else `input_the_gpu_lacks_other`. Two bakes are approximate: a ranged function whose sets leave
 0..1 is clamped after the blend, not per curve, and three or four colour
 stops fall between gradient stops.
+
+#### Held guest inputs
+
+`0x00248df0`'s inputs 4 to 10 (the system's age `+4` and phases `+0x28`,
+`+0x2c`, the location's emission `+0x1c`, the game clock, the effect's
+scales `+0x6c`, `+0x70`) and 12, 13 (the particle's direction against the
+view, times its angle, wrapped) are not the GPU's to compute. A mirrored
+particle carries them as the guest has them at the callback: the block's
+cached inputs (`Emitted::inputs`) into `Spawn::guest`, in
+`particle_system::HELD_INPUTS` order. The definition holds up to four
+(`Held`): the baker gives each one a property reads a lane
+(`Input::Held0` to `Held3`) in the order it reaches them, and the scatter
+copies the birth's slot into `Particle::held`. A held value is the
+guest's, so the `+0x98` mask is not checked for it.
+
+The baked curve spans 0..1. A held input that is the argument of a
+function that does not hold its value past 1 (not identity, transition or
+constant), and is not 12 or 13 (wrapped, so in 0..1), sets its lane's
+`Held::bounded` bit: a frame whose birth holds a value outside 0..1 there
+(`particle_mirror::beyond_the_curve`) is refused for that frame,
+`held_beyond_the_curve`, not kept (the system's emitter-fade alpha splines
+over the system's age, which is seconds when the effect's duration is not
+positive, `0x17add0`).
 
 Input 11 is the particle's spin phase: `0x00248df0` case 11 wraps the
 particle's `+0x38`. The phase is random 0..1 at birth (`0x002481bc`), and
@@ -331,7 +353,7 @@ turns. `Particle` and `Spawn` carry it as `spin` and `spin_rate`. A
 mirrored birth's `spin` is its cached input 11, already wrapped, and its
 `spin_rate` zero; a guest phase that wraps to exactly 1 reads 0 on the GPU.
 
-The draw (`ParticleDraw::draw`) is the entry a render pass calls: it binds the system's current buffer, the `View` uniform (clip from world, the billboard's right and up, the eye), the sprite texture and the system's `Definition` (for its `look`), and records one `draw_indirect` at `args::DRAW`. The vertex shader expands six corners with the D3D diagonal, scales by size, turns by rotation, lays the corner on the quad's two axes ([Orientations](#orientations)) and samples both frame windows; the system's `Blend` ([Templates](#templates)), depth tested, never written. `ParticleDraw::w_buffered` tests the guest's W-buffer instead of the clip's z: the `View`'s `w_row` and `depth` (full scale, clip range, floor and clamp flags) give each fragment the depth the guest's programs store (`fs_w` and its program variants, [R2's particle mirror](../../../graphics/retire-d3d-r2.md#r2s-particle-mirror)).
+The draw (`ParticleDraw::draw`) is the entry a render pass calls: it binds the system's current buffer, the `View` uniform (clip from world, the billboard's right and up, the eye), the sprite texture and the system's `Definition` (for its `look`), and records one `draw_indirect` at `args::DRAW`. The vertex shader expands six corners with the D3D diagonal, scales by size, turns by rotation, lays the corner on the quad's two axes ([Orientations](#orientations)) and samples both frame windows; the system's `Blend` ([Templates](#templates)), depth tested, written only by `AlphaTest`. `ParticleDraw::w_buffered` tests the guest's W-buffer instead of the clip's z: the `View`'s `w_row` and `depth` (full scale, clip range, floor and clamp flags) give each fragment the depth the guest's programs store (`fs_w` and its program variants, [R2's particle mirror](../../../graphics/retire-d3d-r2.md#r2s-particle-mirror)).
 
 #### The per-view update
 
@@ -348,7 +370,32 @@ the selection of `0x00174220` is Rust (`first_person_effects::select`,
 argument 0 the world's systems, 1 the first person's), each selected update
 a guest call. Without it no walk runs and no particle publishes, in
 gameplay or cutscenes. `render.scene` counts it: `scene_effect_views`,
+`scene_effect_systems` (active systems walked), `scene_effect_unseen`
+(of those, outside the view's visible clusters),
 `scene_effect_system_updates`, `scene_effect_stopped`.
+
+The selection and the update read the main visibility struct V
+(`0x00547f88`) as retail's gather `0x001320f0` leaves it:
+
+| Read | Where | Written by (retail) |
+|---|---|---|
+| visible-cluster bits `V+0x21c` (`0x005481a4`) | `0x001742a9`, `0x0017471e` | reset `0x001348e0`, then `0x00134390` per region (`0x001343f9`) |
+| region of a cluster `V+0x1c` (`0x00547fa4`) | `0x00174759` | reset (0xff), then `0x00134390` (`0x00134416`) |
+| region rows and windows in `[V]` | `0x00165010` (`0x00174776`) | the flood `0x00173130` (`0x00172ee0`) |
+| the view's window `[V]+0x94` | `0x00174785` | the setup `0x00132b80` (frustum 0 at `[V]+4`) |
+
+The native views run none of these: the gather is Rust
+(`scene_step::game_record`). `one_frame::main_vis::publish` writes
+them from the Rust gather after the clusters are marked: the reset, the
+bits and region of each visible cluster, the region rows (cluster, one
+window run for frustum 0), the window frusta (box `+0x60`, planes
+`+0x78`, region `+4`) and the view's own window. Without it the bits
+stay 0, the selection passes every system by (`scene_effect_unseen`
+equal to `scene_effect_systems`) and only a definition with bit 9 or a
+system in the viewer's own cluster is updated. The sorted region order
+(`[V]+0x1770`) and a window's rectangle are not written; a window
+whose rectangle makes no frustum takes no slot (in retail it takes one
+its region does not count, `0x00172f4d`).
 
 #### Walking a system's particles
 
@@ -400,7 +447,7 @@ image).
 | Outcome | Counts |
 |---|---|
 | `taken`, `particles` | walks answered, and their births |
-| `refused` (a gap, `particle walk 0x00175610 refused: <name> (prt3 <path>)`; `fault` panics) | the walk's, the mirror's or the host's refusal, named in the log: the mirror's `orientation_<class>` (the `prt3`'s `+4`, `0x0023ea80`'s program class, 3 or 4, else `orientation_other`: classes 0 to 2 have a draw, [Orientations](#orientations)) and `tint_scale`, `fault`, `no_host`, `no_bitmap`, `tag_unread`, `bitmap_unread`, `sprite_pages`, `map_name`, `map_unopened`, `template_<part>` (a template not drawn, by its path's last part), `template_unnamed`, the template constants' (`native_particle_systems::look`: `no_postprocess`, `animated_constants`, `uv_transform`, `vector_missing`, `colour_missing`, `edge_fade_unbound`), `bitmap_tag`, `bitmap_decode`, or `particle_definition`'s |
+| `refused` (a gap, `particle walk 0x00175610 refused: <name> (prt3 <path>)`; `fault` panics) | the walk's, the mirror's or the host's refusal, named in the log: `held_beyond_the_curve` (this frame's only, [Held guest inputs](#held-guest-inputs)), the mirror's `orientation_<class>` (the `prt3`'s `+4`, `0x0023ea80`'s program class, 3 or 4, else `orientation_other`: classes 0 to 2 have a draw, [Orientations](#orientations)) and `tint_scale`, `fault`, `no_host`, `no_bitmap`, `tag_unread`, `bitmap_unread`, `sprite_pages`, `map_name`, `map_unopened`, `template_<part>` (a template not drawn, by its path's last part), `template_unnamed`, the template constants' (`native_particle_systems::look`: `no_postprocess`, `animated_constants`, `uv_transform`, `vector_missing`, `colour_missing`, `edge_fade_unbound`), `bitmap_tag`, `bitmap_decode`, or `particle_definition`'s |
 | `other_callback` | walks with a callback other than `0x00224550` (`0x00224fd0` draws a particle as a model part): a gap, `particle walk 0x00175610 refused: callback_<address>`, the walk answered with no particles; also counted `refused` |
 | `write_fault` | a block write that faulted after the host took the batches |
 | `unpublished`, `unbuilt` | batches dropped unsealed, and batches whose system a map change let go |
@@ -463,15 +510,19 @@ A `prt3` names its shader template (`+0x0c`, a `stem`). Each particle template h
 | `particle_alpha_multiply_add` | `effect_shader_alpha_multiply_add` | `MultiplyAdd` | `ONE`, `INVSRCALPHA`; RGB | `s.rgb * colour.a` | greater than 1 |
 | `particle_alpha_test_no_lighting_fixed_for_glass` | `particle_alphatest_fixed_for_glass` | `Glass` | `ONE`, `INVSRCALPHA`; RGBA | `s.rgb * s.a` | none |
 | `particle_additive_tint` | `effect_shader_additive_tint` | `AdditiveTint` | `SRCALPHA`, `ONE`; RGB | `c0.a (t v) + (1 - c0.a) ((1 - v) t^4 + v t)`, alpha `t.a v.a` | none |
+| `particle_alpha_test_no_lighting` | `particle_alphatest` | `AlphaTest` | unblended; RGB; depth written | `s.rgb * s.a` | greater than 0 |
+| `particle_alpha_blend_tint` | `effect_shader_alphablend_tint` | `AlphaTint` | `SRCALPHA`, `INVSRCALPHA`; RGB | `(1 - v) t^4 + v t`, alpha `t.a v.a` | greater than 1 |
 
-`s` is the sprite times the colour; its alpha is the output's. `t` is the sprite pair, `v` the colour. The blend op is add, colour and alpha take the same factors, `ZWRITEENABLE` is off and `CULLMODE` none on all five. The test is in the fragment (`alpha_tested`, on the 8-bit alpha).
+`s` is the sprite times the colour; its alpha is the output's. `t` is the sprite pair, `v` the colour. The blend op is add and colour and alpha take the same factors; `ZWRITEENABLE` is off but for `AlphaTest`, `CULLMODE` none on all seven (`DrawPlan`). The test is in the fragment (`alpha_over`, on the 8-bit alpha).
+
+`particle_alphatest` sets `ALPHATESTENABLE` and `ALPHAFUNC` but not `ALPHAREF`, so it tests against what the device holds. Every disc pass implementation that sets `ALPHAREF` (25: 1 six times, 255 seventeen, 128 twice) restores it to 0, none drives it (`ANIMATED_RENDER_STATES` target 2), and 0 is D3D's default, so the draw takes 0. Its `SAMPLEALPHA` (`0x9e` = `0x110`, to coverage and to one) acts only on a multisampled target; the stage's is single-sampled. `effect_shader_alphablend_tint` is `effect_shader_additive_tint`'s four stages with the final combiner `r0` alone, and its template binds no colour, so `fs_tint_tested` mixes with `c0.a` 0 whatever `Look::tint_mix` holds.
 
 The constants each template binds from the `prt3`'s compiled shader (`+0x8c`), read once a system by `native_particle_systems::look` into `Definition::look`:
 
 | Binding (`stem` target) | Templates | `prt3` source | Draw |
 |---|---|---|---|
 | `c[18]` (`0x01b0`) | all but glass | vector 0 | the window's scale and offset: taken as `(1, 1, 0, 0)`, else refused `uv_transform` |
-| `v15.w` (`0x1c6f`) | all but glass | vector 1's `w` | `Look::edge_fade`, the axis classes' fade; an axis class under glass is `edge_fade_unbound` |
+| `v15.w` (`0x1c6f`) | all but glass and `particle_alpha_test_no_lighting` | vector 1's `w` | `Look::edge_fade`, the axis classes' fade; an axis class under a template that binds none is `edge_fade_unbound` |
 | final combiner `c0` (`0x0200`, lane 3) | `particle_additive_tint` | colour 0's alpha byte | `Look::tint_mix` |
 
 A compiled shader with animations (`+0x54`) is refused `animated_constants`; none of these templates' `prt3`s has one on the disc.
@@ -481,8 +532,8 @@ Refused by name, and why:
 | Template | What the draw lacks |
 |---|---|
 | `particle_plasma` | its own vertex shader, `c0` and `c1`, and a second bitmap from slot 1 |
-| `particle\particle_alpha_blend_distortion` | vertex shader `particle_distortion` (`oT1` the corner's screen pixel), engine texture 23 (the frame) read by a `BUMPENVMAP` stage whose matrix the `prt3`'s stage-state animations drive, and an alpha test whose `ALPHAREF` the pass leaves |
-| `particle_alpha_test_no_lighting`, `particle\particle_alpha_test` (`particle_alphatest`) | depth written, render state `0x9e`, and `ALPHAREF` left as the last draw set it |
+| `particle\particle_alpha_blend_distortion` | vertex shader `particle_distortion` (`oT1` the corner's screen pixel), engine texture 23 (the frame) read by a `BUMPENVMAP` stage whose matrix the `prt3`'s stage-state animations drive (their implementation ranges are not read yet, [notes](../notes/2026-11-28-particle-routines.md)) |
+| `particle\particle_alpha_test` (`particle_alphatest`) | not matched: no disc `prt3` names it |
 
 The table comes from the disc's `shared` and `single_player_shared` passes read through Studio (`tag.read` on each `stem` and `spas`); the tint and distortion passes' combiners and the bindings are in [notes/2026-11-28-particle-routines.md](../notes/2026-11-28-particle-routines.md).
 

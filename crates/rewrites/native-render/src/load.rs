@@ -58,25 +58,123 @@ pub fn scenario_bsps<R: Read + Seek>(map: &mut Map<R>) -> Result<Vec<(TagId, Opt
         .collect())
 }
 
-/// The shader of the BSP's first water definition (`+0x214` the count,
+/// What a BSP's first water definition draws with (`+0x214` the count,
 /// `+0x218` the elements; the definition's `+4` the shader, as the water
-/// end `0x0003c3ff` reads it), or `None` for a BSP with no water.
-pub fn ocean_shader<R: Read + Seek>(map: &mut Map<R>, bsp: TagId) -> Result<Option<TagId>, Error> {
+/// end `0x0003c3ff` reads it).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OceanShader {
+    /// No water definition: the water end's gate `0x0003c3c0` returns.
+    NoWater,
+    /// A definition whose shader is -1: the body skips the draw
+    /// (`0x0003c42c`) and stamps nothing.
+    NoShader,
+    Shader(TagId),
+}
+
+impl OceanShader {
+    /// Whether the BSP has a water definition (`render.stats`' found
+    /// `oceans`).
+    pub fn found(self) -> bool {
+        self != Self::NoWater
+    }
+}
+
+/// The shader of the BSP's first water definition ([`OceanShader`]).
+pub fn ocean_shader<R: Read + Seek>(map: &mut Map<R>, bsp: TagId) -> Result<OceanShader, Error> {
     let location = map.tag(bsp)?.location.ok_or("BSP has no payload")?;
     let bytes = map.read_tag_bytes(bsp)?;
     let view = TagView::new(&bytes, location.address);
     ocean_shader_of(&view)
 }
 
-fn ocean_shader_of(view: &TagView<'_>) -> Result<Option<TagId>, Error> {
+fn ocean_shader_of(view: &TagView<'_>) -> Result<OceanShader, Error> {
     let pair = view.at(0x214, 8)?;
     let word = |b: &[u8], o: usize| u32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]);
-    if word(pair, 0) == 0 {
-        return Ok(None);
+    // `0x0003c3c0`'s `jle`: a count at or below 0 is no water.
+    if word(pair, 0) as i32 <= 0 {
+        return Ok(OceanShader::NoWater);
     }
     let first = view.range(word(pair, 4), 8)?;
     let shader = word(first, 4);
-    Ok((shader != u32::MAX).then_some(TagId(shader)))
+    Ok(if shader == u32::MAX { OceanShader::NoShader } else { OceanShader::Shader(TagId(shader)) })
+}
+
+/// The ocean's geometry: the first water definition's section, read from
+/// the map's raw block. Retail draws it at `0x0003c598`,
+/// `0x0001c8a0(8, [geometry + 0x24], [geometry + 0x20])` (`0x003fafa0`, a
+/// quad list of `[geometry + 0x20]` indices), over the stream
+/// `[geometry + 0x3c]` (`0x0001cda0`), where geometry is
+/// `[definition + 0xc]`. The section only exists in guest memory once
+/// `0x0012de70(definition + 0x10, 3)` has loaded the block and its fixup
+/// `0x00223c70` has filled the definition's section block `+8`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OceanGeometry {
+    /// The stream's type in the format table `0x0043f408` (descriptor
+    /// byte 0) and its bytes per vertex (byte 1).
+    pub kind: u8,
+    pub stride: u8,
+    /// The stream's bytes from its first vertex.
+    pub vertices: Vec<u8>,
+    /// The index block as quads, corners in the block's order.
+    pub quads: Vec<[u16; 4]>,
+}
+
+/// The definition's geometry block info (`+0x10`, the block
+/// `0x0012de70` loads) and the section struct's fields the draw reads.
+const OCEAN_BLOCK_INFO: usize = 0x10;
+const OCEAN_SECTION_INDICES: u16 = 0x20;
+const OCEAN_SECTION_STREAMS: u16 = 0x38;
+const OCEAN_DESCRIPTOR: usize = 0x20;
+
+/// The ocean geometry of the BSP `bsp`, `None` for a BSP with no water.
+pub fn ocean_geometry<R: Read + Seek>(map: &mut Map<R>, bsp: TagId, raw: &mut dyn RawSource) -> Result<Option<OceanGeometry>, Error> {
+    let location = map.tag(bsp)?.location.ok_or("BSP has no payload")?;
+    let bytes = map.read_tag_bytes(bsp)?;
+    ocean_geometry_of(&TagView::new(&bytes, location.address), raw)
+}
+
+fn ocean_geometry_of(view: &TagView<'_>, raw: &mut dyn RawSource) -> Result<Option<OceanGeometry>, Error> {
+    use tags::geometry::{GeometryBlockInfo, ResourceKind, load_block};
+    let word = |b: &[u8], o: usize| u32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]);
+    let pair = view.at(0x214, 8)?;
+    if word(pair, 0) == 0 {
+        return Ok(None);
+    }
+    let definition = view.range(word(pair, 4), (OCEAN_BLOCK_INFO + GeometryBlockInfo::SIZE) as u64)?;
+    let info = GeometryBlockInfo::decode(view, definition, OCEAN_BLOCK_INFO)?;
+    let block = load_block(&info, raw)?.ok_or("the water definition has no geometry block")?;
+    let section = block.section();
+    if section.len() < usize::from(OCEAN_SECTION_STREAMS) + 8 {
+        return Err("the water section is too short for its index and stream blocks".into());
+    }
+    // The index block: `[geometry + 0x20]` indices, four a quad.
+    let count = word(section, usize::from(OCEAN_SECTION_INDICES)) as usize;
+    if count == 0 || count % 4 != 0 {
+        return Err(format!("the water section has {count} indices, not whole quads").into());
+    }
+    let indices = block.resource_by_key(ResourceKind::Block, OCEAN_SECTION_INDICES, 0).ok_or("the water section's indices have no resource")?;
+    if indices.len() != 2 * count {
+        return Err("the water section's index block is not u16 indices".into());
+    }
+    let quads: Vec<[u16; 4]> = indices
+        .chunks_exact(8)
+        .map(|q| [0, 2, 4, 6].map(|o| u16::from_le_bytes([q[o], q[o + 1]])))
+        .collect();
+    // The first stream descriptor (`[geometry + 0x3c]`, 0x20 bytes) and
+    // its vertex data: the fixup (`0x00223d01..0x00223d30`) makes the
+    // buffer's data the resource less `+4`, and the stream starts `+8`
+    // into it.
+    let descriptors = block.resource_by_key(ResourceKind::Block, OCEAN_SECTION_STREAMS, 0).ok_or("the water section has no stream descriptors")?;
+    let descriptor = descriptors.get(..OCEAN_DESCRIPTOR).ok_or("the water section has no stream descriptors")?;
+    let (kind, stride) = (descriptor[0], descriptor[1]);
+    let data = block.resource_by_key(ResourceKind::VertexBuffer, OCEAN_SECTION_STREAMS, 0).ok_or("the water stream has no vertex data")?;
+    let start = word(descriptor, 8).checked_sub(word(descriptor, 4)).ok_or("the water stream starts before its buffer")? as usize;
+    let vertices = data.get(start..).ok_or("the water stream starts past its data")?;
+    let needed = quads.iter().flatten().max().map_or(0, |&i| usize::from(i) + 1) * usize::from(stride);
+    if stride == 0 || vertices.len() < needed {
+        return Err("the water quads name vertices past their stream".into());
+    }
+    Ok(Some(OceanGeometry { kind, stride, vertices: vertices.to_vec(), quads }))
 }
 
 /// Per BSP material, its shader.
@@ -585,16 +683,107 @@ mod tests {
         const AT: u32 = 0x1000;
         let mut bytes = vec![0u8; 0x240];
         let put = |b: &mut Vec<u8>, o: usize, v: u32| b[o..o + 4].copy_from_slice(&v.to_le_bytes());
-        assert_eq!(ocean_shader_of(&TagView::new(&bytes, AT)).unwrap(), None, "no definitions");
+        assert_eq!(ocean_shader_of(&TagView::new(&bytes, AT)).unwrap(), OceanShader::NoWater, "no definitions");
+        put(&mut bytes, 0x214, u32::MAX);
+        assert_eq!(ocean_shader_of(&TagView::new(&bytes, AT)).unwrap(), OceanShader::NoWater, "a negative count");
         put(&mut bytes, 0x214, 2);
         put(&mut bytes, 0x218, AT + 0x220);
         put(&mut bytes, 0x224, 0xe1a0_0042);
         put(&mut bytes, 0x22c, 0x0bad_0001);
-        assert_eq!(ocean_shader_of(&TagView::new(&bytes, AT)).unwrap(), Some(TagId(0xe1a0_0042)));
+        assert_eq!(ocean_shader_of(&TagView::new(&bytes, AT)).unwrap(), OceanShader::Shader(TagId(0xe1a0_0042)));
         put(&mut bytes, 0x224, u32::MAX);
-        assert_eq!(ocean_shader_of(&TagView::new(&bytes, AT)).unwrap(), None, "a null shader");
+        let none = ocean_shader_of(&TagView::new(&bytes, AT)).unwrap();
+        assert_eq!(none, OceanShader::NoShader, "a null shader");
+        assert!(none.found() && !OceanShader::NoWater.found(), "a definition is found whatever its shader");
         put(&mut bytes, 0x218, AT + 0x23c);
         assert!(ocean_shader_of(&TagView::new(&bytes, AT)).is_err(), "past the payload");
+    }
+
+    /// A BSP at `0x1000` whose one water definition (at `+0x240`) names a
+    /// raw block of a 0x44-byte section: `indices`, one stream descriptor
+    /// (type 2, stride 4, starting `start` bytes into its data) and
+    /// `vertices` four-byte vertices.
+    fn water_bsp(indices: &[u16], start: u32, vertices: usize) -> (Vec<u8>, Vec<u8>) {
+        const AT: u32 = 0x1000;
+        let put = |b: &mut [u8], o: usize, v: u32| b[o..o + 4].copy_from_slice(&v.to_le_bytes());
+        let mut section = vec![0u8; 0x44];
+        put(&mut section, 0x20, indices.len() as u32);
+        put(&mut section, 0x38, 1);
+        let mut descriptor = vec![0u8; 0x20];
+        (descriptor[0], descriptor[1]) = (2, 4);
+        put(&mut descriptor, 8, start);
+        let data: Vec<u8> = (0..start as usize + 4 * vertices).map(|i| i as u8).collect();
+        let index_bytes: Vec<u8> = indices.iter().flat_map(|i| i.to_le_bytes()).collect();
+        let mut area = Vec::new();
+        let mut table = Vec::new();
+        for (kind, field, secondary, bytes) in [(0u8, 0x20u16, 2u16, &index_bytes), (0, 0x38, 0x20, &descriptor), (2, 0x38, 0, &data)] {
+            area.extend(b"crsr");
+            let mut entry = [0u8; 16];
+            (entry[0], entry[1]) = (kind, 2);
+            entry[2..4].copy_from_slice(&field.to_le_bytes());
+            entry[4..6].copy_from_slice(&field.to_le_bytes());
+            entry[6..8].copy_from_slice(&secondary.to_le_bytes());
+            put(&mut entry, 8, bytes.len() as u32);
+            put(&mut entry, 12, area.len() as u32);
+            area.extend(bytes);
+            table.extend(entry);
+        }
+        let mut block = b"hklb".to_vec();
+        block.extend((area.len() as u32).to_le_bytes());
+        block.extend(&section);
+        block.extend(&area);
+        block.extend(b"fklb");
+        let mut bsp = vec![0u8; 0x280];
+        put(&mut bsp, 0x214, 1);
+        put(&mut bsp, 0x218, AT + 0x240);
+        let info = 0x240 + 0x10;
+        put(&mut bsp, info, 0x4000);
+        put(&mut bsp, info + 4, block.len() as u32);
+        put(&mut bsp, info + 8, 0x44);
+        put(&mut bsp, info + 0xc, area.len() as u32);
+        put(&mut bsp, info + 0x10, 3);
+        let table_at = AT + bsp.len() as u32;
+        put(&mut bsp, info + 0x14, table_at);
+        put(&mut bsp, info + 0x18, 0xe100_0004);
+        bsp[info + 0x1c..info + 0x1e].copy_from_slice(&(-8i16).to_le_bytes());
+        bsp[info + 0x1f] = 1;
+        put(&mut bsp, info + 0x20, u32::MAX);
+        bsp.extend(table);
+        (bsp, block)
+    }
+
+    struct Block(Vec<u8>);
+    impl RawSource for Block {
+        fn read_raw(&mut self, pointer: map::RawPointer, size: u32) -> tags::Result<Vec<u8>> {
+            assert_eq!((pointer.offset, size as usize), (0x4000, self.0.len()));
+            Ok(self.0.clone())
+        }
+    }
+
+    /// The ocean draws its section's index block as quads over the first
+    /// stream, from the byte its descriptor's `+8` names: what the guest's
+    /// `[geometry + 0x20]`, `[geometry + 0x24]` and `[geometry + 0x3c]`
+    /// hold once the block is loaded.
+    #[test]
+    fn the_ocean_geometry_is_its_sections_quads_and_first_stream() {
+        let (bsp, block) = water_bsp(&[0, 1, 3, 2, 2, 3, 5, 4], 8, 6);
+        let g = ocean_geometry_of(&TagView::new(&bsp, 0x1000), &mut Block(block)).unwrap().unwrap();
+        assert_eq!(g.quads, [[0, 1, 3, 2], [2, 3, 5, 4]]);
+        assert_eq!((g.kind, g.stride), (2, 4));
+        assert_eq!(g.vertices, (8..32).collect::<Vec<u8>>());
+    }
+
+    #[test]
+    fn ocean_geometry_that_is_not_whole_quads_or_past_its_stream_is_refused() {
+        let (bsp, block) = water_bsp(&[0, 1, 2, 3, 4, 5], 0, 6);
+        let e = ocean_geometry_of(&TagView::new(&bsp, 0x1000), &mut Block(block)).unwrap_err();
+        assert!(e.to_string().contains("not whole quads"), "{e}");
+        let (bsp, block) = water_bsp(&[0, 1, 2, 6], 0, 6);
+        let e = ocean_geometry_of(&TagView::new(&bsp, 0x1000), &mut Block(block)).unwrap_err();
+        assert!(e.to_string().contains("past their stream"), "{e}");
+        let mut bsp = vec![0u8; 0x240];
+        bsp[0x218..0x21c].copy_from_slice(&0x1100u32.to_le_bytes());
+        assert_eq!(ocean_geometry_of(&TagView::new(&bsp, 0x1000), &mut Block(Vec::new())).unwrap(), None, "no water");
     }
 
     /// A P8 page's levels go through the palette, largest first; a

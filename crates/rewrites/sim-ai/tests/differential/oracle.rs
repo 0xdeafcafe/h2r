@@ -366,11 +366,10 @@ fn run_case(image: &Image, module: &str, c: &Case) -> bool {
             Cmp::Ret => {
                 // A `bool` return is `al`; the rest of `eax` is whatever the body last held.
                 let mask = if entry.sig.ret == sim_ai::entry::RetKind::Al { 0xff } else { u32::MAX };
-                assert_eq!(
-                    (pret.eax & mask, pret.float.to_bits()),
-                    (oret.eax & mask, oret.float.to_bits()),
-                    "{name}: the return"
-                );
+                // xmm0 is a return only for a float function; elsewhere it holds what the body last
+                // computed (`1e1500` leaves its 0.1 lift constant there).
+                let float = |r: &Ret| if entry.sig.ret == sim_ai::entry::RetKind::Float { r.float.to_bits() } else { 0 };
+                assert_eq!((pret.eax & mask, float(&pret)), (oret.eax & mask, float(&oret)), "{name}: the return");
             }
             Cmp::Mem => assert_eq!(pargs.mem, oargs.mem, "{name}: the pointer blocks"),
             Cmp::Raw => {

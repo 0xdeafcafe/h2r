@@ -31,7 +31,9 @@ pub(super) fn draw(
         if native_render::fog::layer_draws(&Mem(mem)).expect("one_frame: fog gate") {
             crate::native_fog::draw_view(mem, key, &clusters, placements);
         }
-        if mem.u32(crate::native_water::WATER_GATE)? & 0x10 == 0 {
+        if mem.u32(crate::native_water::WATER_GATE)? & 0x10 != 0 {
+            crate::water_end::not_reached(mem, true);
+        } else {
             crate::native_water::draw_view(mem, key, &clusters, placements);
             let clear = scene_step::with_open(|o| {
                 o.expect("one_frame: ocean view")
@@ -42,6 +44,8 @@ pub(super) fn draw(
             });
             crate::water_end::draw_scene(mem, clear, scratch, fp);
         }
+    } else {
+        crate::water_end::not_reached(mem, false);
     }
 
     crate::native_layers::frame_late(mem, placements, 15);

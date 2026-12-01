@@ -8,9 +8,11 @@
 //! |---|---|
 //! | vertex program | the `vrtx`'s rigid classification, its inputs the grid stream's ([`compile`]) |
 //! | `c[0..18]` | the view's, from the device |
+//! | animated registers | the pass's properties at the render clock under the ocean's zeroed lighting ([`OCEAN_LIGHTING`]: every function input 0) |
 //! | `c[21..25]`, bump matrices of stages 1 to 3, fog colour | the definition's parameter block (`frame_scene::StructureParameters`) |
 //! | `c[50..53]` | the grid's rows (`0x004c1b38`) |
 //! | stages | map bitmaps; engine textures 14, 15 the rasterizer's; 19 and 20 targets `0x15` and `0x16` sampled in place, in texels of their guest size |
+//! | an animated bitmap frame | every image of the stage's bitmap uploaded ([`stage_bitmaps`]); each draw binds the one its frame selects (`0x0001b230` samples the frame, `0x0001b0a0` turns it into the image, [`uniforms`]) |
 //! | geometry | the grid stream's vertices and the quads as triangles on the Xbox diagonal ([`quad_triangles`]) |
 //!
 //! A stage, state or input the object path refuses is a load error, which
@@ -30,7 +32,7 @@ use tags::shader::AnimatedProperty;
 
 use crate::gpu::{Image, texture};
 use crate::look::Stage;
-use crate::object_program::{ObjectPass, VIEW_TEXTURE, animated_blocks, object_layer_pass};
+use crate::object_program::{ObjectPass, VIEW_TEXTURE, animated_blocks_with, object_layer_pass};
 use crate::object_program_gpu::{attributes, input_fetch, texaccum_scale, with_structure_parameters};
 use crate::object_streams::{Element, SLOT, StreamData, StreamElement, declaration, gather, registers};
 use crate::program::{MODEL_ROWS, ViewInputs, bias_signed, described_pipeline, frame_pixel, frame_vertex, sampler_descriptor, uniform_entry};
@@ -172,15 +174,36 @@ pub struct OceanInputs<'a> {
     pub target_sizes: [Option<(u32, u32)>; 4],
 }
 
-/// The vertex and pixel blocks of one draw: the pass's (sampled at the
-/// render clock), the view's, the rows, the parameter block's constants,
-/// bump matrices and fog colour, and the target stages' texel scale. An
-/// animated stage image is an error: the set binds the compiled ones.
-pub fn uniforms(p: &OceanProgram, i: &OceanInputs<'_>) -> Result<(VertexUniforms, PixelUniforms), String> {
-    let (vertex, pixel, frames) = animated_blocks(&p.pass, i.time, None)?;
-    if let Some(n) = frames.iter().position(Option::is_some) {
-        return Err(format!("stage {n} animates its bitmap's frame"));
-    }
+/// The lighting record the ocean draws with (Code): before its shader
+/// begin the ocean zeroes the 30 words at `0x004c1a90`
+/// (`0x0003c545..0x0003c551`) and makes them the current lighting
+/// `[0x00485a58]` (`0x0003c553`, `0x0001bd50`). Its callback `+4` is 0, so
+/// `0x0001b230` skips both provider calls (`0x0001b24e..0x0001b257`): every
+/// animated property's function input and range input read 0, and a
+/// game-time one's `x` is the render clock over its period
+/// (`0x0001b279..0x0001b2a4`).
+pub const OCEAN_LIGHTING: u32 = 0x004c_1a90;
+
+/// What [`OCEAN_LIGHTING`] answers `0x0001b230` for any function: 0.
+pub fn ocean_input(_name: u32) -> Option<f32> {
+    Some(0.0)
+}
+
+/// The vertex and pixel blocks of one draw, as retail's sequence from
+/// the lighting to the quads sets them (`0x0003c545..0x0003c598`): the
+/// pass's registers sampled at the render clock with the ocean's zeroed
+/// lighting ([`OCEAN_LIGHTING`]; the shader begin `0x0001bbf0`, its
+/// `0x00017550`), the view's, the grid rows `c[50..53]` (`0x000151c0`
+/// over `0x004c1b38`, `0x0003c529`), the parameter block's constants,
+/// bump matrices and fog colour (`0x0003bf00`: `0x0003c650`,
+/// `0x0003d000`), and the target stages' texel scale. Third, per stage
+/// an animated bitmap frame reaches, the image it binds this draw: the
+/// slot's frame `0x0001b230` samples under the same lighting, which the
+/// texture binding copies to the stage (`0x00018afb`) and `0x0001b0a0`
+/// wraps by the bitmap's image count ([`crate::layer_pass::frame_image`]).
+pub fn uniforms(p: &OceanProgram, i: &OceanInputs<'_>) -> Result<(VertexUniforms, PixelUniforms, [Option<u32>; 4]), String> {
+    let lighting: crate::layer_pass::ObjectInputs<'_> = &ocean_input;
+    let (vertex, pixel, images) = animated_blocks_with(&p.pass, i.time, Some(lighting))?;
     let mut vertex = frame_vertex(&vertex, &i.view);
     vertex.constants[MODEL_ROWS..MODEL_ROWS + 3].copy_from_slice(&i.rows);
     let mut pixel = frame_pixel(&pixel, &i.view);
@@ -194,7 +217,53 @@ pub fn uniforms(p: &OceanProgram, i: &OceanInputs<'_>) -> Result<(VertexUniforms
             texaccum_scale(&mut pixel, one, size);
         }
     }
-    Ok((vertex, pixel))
+    Ok((vertex, pixel, images))
+}
+
+/// Which of stage `n`'s uploaded images a draw binds: the one its
+/// animated frame selects (`image`), else its compiled image, the only
+/// one held (`loaded` the images the set holds for the stage).
+pub fn bound_image(n: usize, image: Option<u32>, loaded: usize) -> Result<usize, String> {
+    let at = image.map_or(0, |i| i as usize);
+    if at < loaded {
+        Ok(at)
+    } else {
+        Err(format!("stage {n}'s frame image {at} is not among its {loaded} uploaded"))
+    }
+}
+
+/// Every bitmap image the ocean's set uploads for `imp` (as [`supplied`]
+/// gives it), with its stage: a stage's compiled image, or for a stage an
+/// animated bitmap frame reaches ([`crate::layer_pass::frame_counts`])
+/// each of its bitmap's images in order, which a draw picks from as
+/// `0x0001b0a0` binds the frame's image. A frame stage with no images or
+/// more than [`crate::object_program_gpu::MAX_FRAME_IMAGES`] is an error
+/// naming it.
+pub fn stage_bitmaps(imp: &ResolvedImplementation) -> Result<Vec<(usize, Stage)>, String> {
+    let counts = crate::layer_pass::frame_counts(imp);
+    let mut out = Vec::new();
+    for (n, t) in imp.textures.iter().enumerate() {
+        let Some(TextureSource::Bitmap { bitmap, image, .. }) = t.as_ref().map(|t| t.source) else { continue };
+        match counts[n] {
+            None => out.push((n, Stage::Bitmap { bitmap, image })),
+            Some(count) => {
+                frame_count(n, count)?;
+                out.extend((0..count).map(|i| (n, Stage::Bitmap { bitmap, image: i })));
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// `count`, the images of stage `n`'s animated frame, or why the set
+/// cannot hold them.
+fn frame_count(n: usize, count: u32) -> Result<u32, String> {
+    use crate::object_program_gpu::MAX_FRAME_IMAGES;
+    match count {
+        0 => Err(format!("stage {n}'s animated frame wraps a slot with no instance bitmap")),
+        c if c > MAX_FRAME_IMAGES => Err(format!("stage {n}'s animated frame wraps {c} images, above {MAX_FRAME_IMAGES}")),
+        c => Ok(c),
+    }
 }
 
 /// The quads as triangles on the Xbox quad's diagonal: `[a, b, c, d]` as
@@ -273,13 +342,17 @@ pub struct OceanSet {
     pixel_buffer: wgpu::Buffer,
     uniforms: wgpu::BindGroup,
     samplers: [wgpu::Sampler; 4],
-    stage_views: [Option<wgpu::TextureView>; 4],
+    /// Per bitmap stage, its compiled image, or every image of its bitmap
+    /// when an animated frame reaches it ([`stage_bitmaps`]).
+    stage_views: [Vec<wgpu::TextureView>; 4],
     grid: Option<(u64, wgpu::Buffer, wgpu::Buffer, u32)>,
 }
 
 impl OceanSet {
-    /// Uploads `program`: `stage_image` decodes a bitmap stage. An error
-    /// names a stage with no image, or a program that does not validate.
+    /// Uploads `program`: `stage_image` decodes a bitmap stage's image
+    /// (each image of its bitmap for a stage an animated frame reaches).
+    /// An error names a stage with no image, or a program that does not
+    /// validate.
     pub fn new(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
@@ -287,16 +360,24 @@ impl OceanSet {
         stage_image: &mut dyn FnMut(Stage) -> Option<Image>,
     ) -> Result<Self, String> {
         let p = &program.pass.program;
-        let mut stage_views: [Option<wgpu::TextureView>; 4] = Default::default();
+        let counts = program.pass.animation.as_ref().map_or([None; 4], |a| a.frame_counts());
+        let mut stage_views: [Vec<wgpu::TextureView>; 4] = Default::default();
         for (n, &stage) in p.stages.iter().enumerate() {
             if p.dims[n].is_none() || program.targets[n].is_some() {
                 continue;
             }
             match stage {
-                Stage::Bitmap { .. } => {
-                    let mut image = stage_image(stage).ok_or_else(|| format!("stage {n}'s bitmap did not decode"))?;
-                    bias_signed(&mut image, p.signed[n]);
-                    stage_views[n] = Some(texture(device, queue, &image, "native ocean stage"));
+                Stage::Bitmap { bitmap, .. } => {
+                    let images: Vec<Stage> = match counts[n] {
+                        None => vec![stage],
+                        Some(count) => (0..frame_count(n, count)?).map(|image| Stage::Bitmap { bitmap, image }).collect(),
+                    };
+                    for s in images {
+                        let Stage::Bitmap { image: i, .. } = s else { continue };
+                        let mut image = stage_image(s).ok_or_else(|| format!("stage {n}'s bitmap image {i} did not decode"))?;
+                        bias_signed(&mut image, p.signed[n]);
+                        stage_views[n].push(texture(device, queue, &image, "native ocean stage"));
+                    }
                 }
                 other => return Err(format!("stage {n} samples {other:?}, which the ocean does not supply")),
             }
@@ -422,17 +503,18 @@ impl OceanSet {
     /// Records the draw on `t`'s attachments: its uniforms staged in the
     /// recording's uploads, then one render pass that loads both.
     /// `t.sampled` holds the targets in [`OceanProgram::sampled`]'s order.
-    pub fn record(&mut self, t: &mut OceanTarget<'_>, draw: &OceanDraw<'_>) -> Result<(), &'static str> {
+    pub fn record(&mut self, t: &mut OceanTarget<'_>, draw: &OceanDraw<'_>) -> Result<(), String> {
         let sampled = self.program.sampled();
         if t.sampled.len() != sampled.len() || draw.target_sizes.len() != sampled.len() {
-            return Err("target");
+            return Err("target".into());
         }
         let mut views: Vec<(usize, wgpu::TextureView)> = Vec::new();
         let mut sizes = [None; 4];
+        let mut bitmap_stages = Vec::new();
         for (n, target) in self.program.targets.iter().enumerate() {
             let Some(target) = target else {
-                if let Some(v) = &self.stage_views[n] {
-                    views.push((n, v.clone()));
+                if !self.stage_views[n].is_empty() {
+                    bitmap_stages.push(n);
                 }
                 continue;
             };
@@ -440,7 +522,7 @@ impl OceanSet {
             let level = t.sampled[at].as_ref().ok_or("target")?;
             let texture = level.view.texture();
             if texture == t.color.texture() || texture == t.depth.texture() {
-                return Err("target");
+                return Err("target".into());
             }
             views.push((n, level.view.clone()));
             sizes[n] = Some(draw.target_sizes[at]);
@@ -453,7 +535,11 @@ impl OceanSet {
             w_clip: draw.w_clip,
         };
         let inputs = OceanInputs { view, rows: draw.rows, structure: draw.structure, time: draw.time, target_sizes: sizes };
-        let (vertex, pixel) = uniforms(&self.program, &inputs).map_err(|_| "uniforms")?;
+        let (vertex, pixel, images) = uniforms(&self.program, &inputs).map_err(|why| format!("uniforms: {why}"))?;
+        for n in bitmap_stages {
+            let at = bound_image(n, images[n], self.stage_views[n].len()).map_err(|why| format!("uniforms: {why}"))?;
+            views.push((n, self.stage_views[n][at].clone()));
+        }
         let pipeline = self.pipeline(t.device, t.color_format, t.depth_format)?;
         self.upload_grid(t.device, draw.grid);
         let mut entries = Vec::new();
@@ -576,6 +662,98 @@ mod tests {
         }
         assert_eq!(sampled_targets(&targets), [0x16, 0x15]);
         assert_eq!(sampled_targets(&[Some(0x15), None, Some(0x15), None]), [0x15]);
+    }
+
+    fn ocean_of(pass: ObjectPass) -> OceanProgram {
+        OceanProgram { pass, targets: [None; 4], declaration: Vec::new(), stride: 0 }
+    }
+
+    const STRUCTURE: StructureParameters =
+        StructureParameters { bump_env: [[0; 4]; 3], constants: [[0; 4]; 5], fog_colour: 0x0011_2233, scratch: [0; 13] };
+    const ROWS: [[f32; 4]; 3] = [[1.0, 2.0, 3.0, 4.0], [5.0, 6.0, 7.0, 8.0], [9.0, 10.0, 11.0, 12.0]];
+
+    fn inputs(time: Option<f64>) -> OceanInputs<'static> {
+        let view = ViewInputs {
+            constants: [[0.0; 4]; crate::program::VIEW_CONSTANTS],
+            guest_size: (640, 480),
+            size: (640, 480),
+            z_scale: 1.0,
+            w_clip: None,
+        };
+        OceanInputs { view, rows: ROWS, structure: &STRUCTURE, time, target_sizes: [None; 4] }
+    }
+
+    /// Retail draws the ocean with the zeroed lighting `0x004c1a90`
+    /// (`0x0003c545..0x0003c558`): a property an object function drives
+    /// reads 0 there, where no lighting refuses it; the rows land at
+    /// `c[50..53]`.
+    #[test]
+    fn an_object_function_driven_property_reads_the_zeroed_lighting() {
+        const NAME: u32 = 0x0300_0123;
+        let p = ocean_of(crate::object_program::tests::driven_pass(NAME));
+        let e = crate::object_program::animated_blocks(&p.pass, Some(1.0), None).unwrap_err();
+        assert!(e.contains("object_animation"), "no lighting refuses: {e}");
+        let (vertex, ..) = uniforms(&p, &inputs(Some(1.0))).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(vertex.constants[23][2], 0.0, "the function reads 0: the bottom of 0..2");
+        assert_eq!(vertex.constants[crate::program::MODEL_ROWS..crate::program::MODEL_ROWS + 3], ROWS);
+    }
+
+    /// A game-time property still reads the render clock under the zeroed
+    /// lighting (`0x0001b279..0x0001b2a4`); no clock is named.
+    #[test]
+    fn a_game_time_property_reads_the_clock() {
+        let p = ocean_of(crate::object_program::tests::driven_pass(0));
+        let (vertex, ..) = uniforms(&p, &inputs(Some(11.0))).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(vertex.constants[23][2], 1.5, "11 s over 4 s: 0.75 of 0..2");
+        assert!(uniforms(&p, &inputs(None)).unwrap_err().contains("time"));
+    }
+
+    /// Each draw binds the image its clock's frame selects under the
+    /// zeroed lighting (`0x0001b230`, then `0x0001b0a0`): the frame runs
+    /// 0..8 over 4 s, wrapped by the bitmap's 3 images.
+    #[test]
+    fn an_animated_frame_selects_its_image_per_draw() {
+        let p = ocean_of(crate::object_program::tests::frame_pass(3));
+        for (time, image) in [(0.0, 0), (1.0, 2), (2.0, 1), (3.5, 1)] {
+            let (.., images) = uniforms(&p, &inputs(Some(time))).unwrap_or_else(|e| panic!("{e}"));
+            assert_eq!(images, [Some(image), None, None, None], "{time} s");
+            assert_eq!(bound_image(0, images[0], 3), Ok(image as usize));
+        }
+        let e = uniforms(&ocean_of(crate::object_program::tests::frame_pass(0)), &inputs(Some(1.0))).unwrap_err();
+        assert!(e.contains("default texture"), "{e}");
+    }
+
+    /// A stage with no animated frame binds its one image; a frame past
+    /// the uploaded images is named, not drawn.
+    #[test]
+    fn a_stage_binds_its_compiled_image_or_its_frame() {
+        assert_eq!(bound_image(1, None, 1), Ok(0));
+        assert_eq!(bound_image(1, Some(4), 5), Ok(4));
+        let e = bound_image(2, Some(5), 5).unwrap_err();
+        assert!(e.contains("stage 2") && e.contains("image 5"), "{e}");
+    }
+
+    /// The load decodes every image of an animated frame's bitmap, the
+    /// compiled image of any other bitmap stage; a frame stage with no
+    /// images is named.
+    #[test]
+    fn the_load_decodes_every_image_of_a_frame_stage() {
+        use crate::layer_pass::tests::animated;
+        let mut imp = crate::engine_states::tests::implementation(Vec::new(), 4);
+        let (a, b) = (map::TagId(0xe000_0002), map::TagId(0xe000_0003));
+        imp.textures[0] = stage(TextureSource::Bitmap { bitmap: a, image: 0, lod_offset: 0.0 });
+        imp.textures[2] = stage(TextureSource::Bitmap { bitmap: b, image: 1, lod_offset: 0.0 });
+        let mut target = animated(tags::material::AnimationKind::Bitmap, &[(0, 0)]);
+        target.stages = vec![tags::material::FrameStage { stage: 0, images: 3 }];
+        imp.animated = vec![target];
+        let images = stage_bitmaps(&imp).unwrap_or_else(|e| panic!("{e}"));
+        let want: Vec<_> = (0..3)
+            .map(|i| (0, Stage::Bitmap { bitmap: a, image: i }))
+            .chain([(2, Stage::Bitmap { bitmap: b, image: 1 })])
+            .collect();
+        assert_eq!(images, want);
+        imp.animated[0].stages[0].images = 0;
+        assert!(stage_bitmaps(&imp).unwrap_err().contains("stage 0"));
     }
 
     #[test]

@@ -482,6 +482,7 @@ One ledger, `sim_sound::entries::SoundLedger` beside `Sounds::counters`, read by
 | `sound.refused_no_length` | a permutation with no length in the tag: a rate, encoding or compression index outside `0x218b80`'s tables | 0 |
 | `sound.zero_length` | admissions whose length rounds to 0 ticks: they play out on their first step, and a loop segment of one moves its chain on at once | near 0; a climb is lengths read from the wrong field |
 | `sound.refused_unknown_tag`, `sound.refused_no_level`, `sound.refused_unreadable`, `sound.refused_choose` | a start whose tag is not in `SoundTags`, whose levels source names itself in `Levels::refused` (`0x1251e0` until the guest port), whose record faulted, or that the chooser could not choose for | 0 once the map's tags and levels are wired |
+| `sound.start.requested`, `sound.start.sound_off`, `sound.start.gate_off`, `sound.start.gate_skipped`, `sound.start.gate_no_listener`, `sound.start.gate_inaudible`, `sound.start.rule_refused`, `sound.start.promotion_refused` | the start path before the admission (`start_layer::gate_and_admit`, `StartCounters`): requests; the sound system off (globals `+0x78` to `+0x7a`); the gate `0x126c30` off (reason 5: the class does not allow it), the skip draw (reason 1), no listener (`0x127d00` answered -1), inaudible (reason 4: the class does not play, or the level plus distance gain is under the floor); the rule `0x126ec0` in its cooldown; the Halo 1 source promotion. Retail answers each with -1 and counts none | `requested` climbs with the scripts' and objects' sounds; a refusal column that takes all of it names the step that silences a run |
 | `sound.refused_entry`, `sound.refused_entry.<address>` | calls to a body that refuses by name | 0 |
 | `sound.entry_guest_calls` | the guest calls the bodies make: the create, dispose and listener originals | falls as bodies move to Rust |
 | `sound.mouth_calls`, `sound.level_faults` | mouths made; levels a guest read fault left at the floor | `level_faults` 0 |
@@ -490,8 +491,10 @@ One ledger, `sim_sound::entries::SoundLedger` beside `Sounds::counters`, read by
 | `sound.service_events`, `sound.phase_runs`, `sound.phase_ns` | events handed to the host, sound phase runs and their time | `phase_runs` one a tick |
 | `dsound.manager_calls` | DirectSound entries whose return address is sound code | 0 from D1 |
 | `feed.started`, `feed.culled` | starts given a voice (playing or waiting for its clip); starts past the voice limit | any |
-| `feed.clip_pending_dropped`, `feed.clip_refused`, `feed.clip_failed` | clips that ended before they were ready; refused by name (a codec stream with no tables); failed to read or decode (a map that would not open, a tag not in the library) | 0 on retail maps |
+| `feed.clip_pending_dropped`, `feed.clip_refused`, `feed.clip_failed` | clips whose sound played out before they were ready (at its `PlayedOut`, or found past its length once decoded); refused by name (a codec stream with no tables); failed to read or decode (a map that would not open, a tag not in the library) | 0 on retail maps |
 | `feed.streamed_chunks`, `feed.seam_cuts` | chunks handed to the tracks' streams; following segments cut in at the seam | `seam_cuts` rare |
+
+`audio.voices`' `starts` ([agent-api-input.md](../../extensions/agent/agent-api-input.md#audio-voice-routing)) reports the same start path with the admission's outcomes and lengths, the sounds in the table, their ends by reason, the loops' calls, starts and frees, the events handed to the host, whether boot connected the mixer and the feed's own counters, so a silent run is read from one call.
 
 A refusal never plays or admits something else in its place. An unknown owner refuses the request (the caller gets no handle); a missing length ends the sound on its start tick.
 

@@ -42,7 +42,7 @@ pub(super) fn clear(rgba: [f32; 4]) -> FrameOp {
     FrameOp::Clear {
         colour: TargetRef::SceneColour,
         depth: TargetRef::SceneDepth,
-        clear: Clear { color: Some(rgba), depth: Some(1.0), stencil: Some(0) },
+        clear: Clear { color: Some(rgba), depth: Some(1.0), stencil: Some(0), color_mask: None },
     }
 }
 
@@ -84,6 +84,27 @@ fn a_later_clear_wins_and_a_colour_only_clear_keeps_the_depth() {
     ]);
     let captured = renderer.capture_frame(&mut f, (640, 480));
     assert!(captured.rgba.chunks_exact(4).all(|p| p == [0, 0, 255, 255]));
+}
+
+/// An alpha-only clear (D3D `0x80`, Delta Halo 05a's `0x0003c515`) writes
+/// the alpha channel and leaves red, green and blue; a red-green clear
+/// leaves blue and alpha.
+#[test]
+fn a_clear_of_some_colour_channels_writes_only_those() {
+    let Ok(ctx) = GfxContext::headless() else { return };
+    let mut renderer = Renderer::new(ctx, (640, 480));
+    let masked = |color: [f32; 4], mask: u8| FrameOp::Clear {
+        colour: TargetRef::SceneColour,
+        depth: TargetRef::None,
+        clear: Clear { color: Some(color), color_mask: Some(mask), ..Clear::NONE },
+    };
+    let mut f = frame(vec![clear([1.0, 0.0, 0.0, 0.0]), masked([1.0, 1.0, 1.0, 1.0], 0b1000)]);
+    let captured = renderer.capture_frame(&mut f, (640, 480));
+    assert!(captured.rgba.chunks_exact(4).all(|p| p == [255, 0, 0, 255]), "alpha only");
+
+    let mut f = frame(vec![clear([0.0, 0.0, 1.0, 1.0]), masked([1.0, 1.0, 0.0, 0.0], 0b0011)]);
+    let captured = renderer.capture_frame(&mut f, (640, 480));
+    assert!(captured.rgba.chunks_exact(4).all(|p| p == [255, 255, 255, 255]), "red and green");
 }
 
 /// `render.capture` and `H2_BOOT_GFX`: a frame that carries a readback is

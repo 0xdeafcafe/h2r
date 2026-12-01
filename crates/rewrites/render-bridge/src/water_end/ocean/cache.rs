@@ -1,22 +1,24 @@
 //! The ocean's resource and texture cache calls in Rust
-//! (docs/rewrites/render-bridge/display.md, "The water end"): the texture
+//! (docs/rewrites/render-bridge/display.md, "The water end"): the geometry
 //! block's residency `0x0012de70(ecx definition + 0x10, eax 3)` and the
 //! stamp `0x0003bcb0(eax image)` of each image, with the texture cache's
 //! lookup `0x0012ccf0` for the flags `0xe` it passes.
 //!
 //! | Guest | Rust |
 //! |---|---|
-//! | `0x0012de70`: a loaded block (`+0x1e`) stamps its cache entry with the cache's frame, AL 1; an empty one (`+8` at most 0, or `+0xc` below 0) AL 0; one with data not loaded asks its cache (`0x0012dfba`: `0x0012e3a0`) | [`resident`] |
+//! | `0x0012de70`: a loaded block (`+0x1e`) stamps its cache entry with the cache's frame, AL 1; an empty one (`+8` at most 0, or `+0xc` below 0) AL 0; one with data not loaded asks its cache (`0x0012dfba`: `0x0012e3a0`) and, with bit 0 of EAX, waits for it (`0x0012e038..0x0012e047`) and runs the fixup `0x00223c70` | [`resident`] |
 //! | `0x0003bcb0`: an image whose `+0x70` is past `[0x004e6488]` with a texture `+0x50` is done | [`stamp`] |
 //! | `0x0012ccf0(esi image, edx 0xe, xmm1 0)`: an image not cached (`+0xf` bit 1 clear) gives `+0x50`; else its level-0 handle's entry stamped, and, loaded, its texture and stamp taken | [`stamp`] |
 //!
-//! A block with data the guest's cache has not loaded is [`Block::Cold`]:
-//! retail asks the cache for it (`0x0012dfba`, `call 0x0012e3a0`) and
-//! draws once it lands. Nothing here asks, and the native draw does not
-//! read the block (it takes its pass and bitmaps from the map at the load,
-//! `native_ocean_glue::load`), so the ocean draws a cold block as retail
-//! draws it once loaded. An image the texture cache does not hold yet
-//! (where `0x0003bcb0` asks `0x0012ce00`) is left unstamped.
+//! The block at `definition + 0x10` is the definition's geometry: its
+//! fixup fills the section the draw reads (`[definition + 0xc]`: the
+//! quads at `+0x20`/`+0x24`, the stream at `+0x3c`). A block with data
+//! the guest's cache has not loaded is [`Block::Cold`]: retail's EAX 3
+//! loads it and waits, so the ocean draws in the same frame. Nothing here
+//! asks; the native draw reads the section from the map at the load
+//! (`native_render::load::ocean_geometry`), so a cold block draws as
+//! retail draws it once loaded. An image the texture cache does not hold
+//! yet (where `0x0003bcb0` asks `0x0012ce00`) is left unstamped.
 
 use guest_layout::memory::GuestMemory;
 
@@ -64,8 +66,8 @@ pub enum Block {
     /// No data (`+8` at most 0, or `+0xc` below 0): AL 0 (`0x0012dea8`,
     /// `0x0012deb3` to `0x0012e0b8`), and retail never draws it.
     Empty,
-    /// Data the guest's cache has not loaded: retail asks for it
-    /// (`0x0012dfba`) and draws once it lands.
+    /// Data the guest's cache has not loaded: retail loads it and waits
+    /// (`0x0012dfba`, `0x0012e038`), then draws.
     Cold,
 }
 

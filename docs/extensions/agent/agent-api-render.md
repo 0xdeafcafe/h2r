@@ -395,6 +395,7 @@ names its `prt3`.
 | Field | Meaning |
 |---|---|
 | `views`, `system_updates`, `stopped` | game views whose effects were prepared (`0x00176bb0`), particle systems given their per-view update (`0x00174420`), views whose system selection stopped |
+| `systems`, `unseen` | active particle systems (`[0x00510c74]`) the selection `0x00174220` walked, summed over views, and of those the ones outside the view's visible clusters (`[0x00547f88 + 0x21c]`) and not the viewer's own. `systems` 0 means no system exists; `unseen` equal to it means the view marked no cluster |
 | `particles.live` | systems with births in the set the game last published |
 | `particles.walks`, `particles.births` | particle walks (`0x00175610`) answered in Rust, and their particles |
 | `particles.refused` | walks refused, by name: `orientation_<class>`, `template_<part>`, `callback_<address>`, ... |
@@ -408,10 +409,11 @@ h2 agent render.stats | jq .effects.particles.refused
 
 `water` counts the water since the start: `found` (the loaded BSP's
 `edge_materials`, `edge_parts`, `pool_shaders`, `oceans`), `drawn`
-(`edge_views`, `oceans`, `oceans_block_cold`) and `refused` (each draw not
+(`edge_views`, `ocean_stages`, `oceans` one per frame the ocean's pass
+records, `oceans_block_cold`) and `refused` (each draw not
 made, by reason: retail's gates `ocean_still`, `ocean_not_drawn`,
 `ocean_occluded`, `ocean_empty_block`, `ocean_no_shader`, and the gaps
-`ocean_gap:<name>`, `edge_load:<cause>`, `edge_upload`). It is absent
+`ocean_gap:<name>`, `ocean_load`, `edge_load:<cause>`, `edge_upload`). It is absent
 before any water was counted
 ([native-water-fog.md](../../rewrites/native-render/world/native-water-fog.md#water-counts)).
 

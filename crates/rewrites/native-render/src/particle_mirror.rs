@@ -12,6 +12,7 @@
 //! | inputs 2, 3, 14, 15 | `random` (`particle_definition::INPUT_LANES`) |
 //! | input 11 (the spin phase `+0x38`, wrapped) | `spin`; `spin_rate` zero (nothing turns) |
 //! | the callback's `axis` (particle `+0x28`) | `axis`, which orientations 1 and 2 lay the quad on |
+//! | inputs 4 to 10, 12, 13 | `guest` (`particle_system::HELD_INPUTS`), which the definition's held lanes read |
 //! | particle `+0x14` (u32) | `words`: bit 0 flips u, `+0x16` bit 0 flips v, `+0x16` picks the sequence |
 //! | particle `+0x3c`, red in bits 16..23 | `tint`, red in the low byte |
 //!
@@ -19,7 +20,7 @@
 //! (`Definition::tint`, `size_scale`), so a [`Key`] groups the particles
 //! one system draws.
 
-use crate::particle_system::{Definition, Spawn, flag, orientation};
+use crate::particle_system::{Definition, GUEST, HELD_INPUTS, NO_INPUT, Spawn, flag, orientation};
 
 /// The particles one system draws together: one definition and bitmap,
 /// one callback `tint` and `size` (their bits).
@@ -88,8 +89,24 @@ pub fn spawn(inputs: &[f32; 16], position: [f32; 3], axis: [f32; 3], words: u32,
         spin: inputs[11],
         spin_rate: 0.0,
         axis,
+        guest: std::array::from_fn(|k| HELD_INPUTS.get(k).map_or(0.0, |&i| inputs[i as usize])),
     }
 }
+
+/// Whether a held lane of `definition` that its baked curve covers only
+/// over 0..1 (`Held::bounded`) holds a value of `spawn` outside 0..1 (or
+/// NaN): the curve is then not the guest's, and the system is refused
+/// for the frame (`held_beyond_the_curve`).
+pub fn beyond_the_curve(definition: &Definition, spawn: &Spawn) -> bool {
+    let h = &definition.held;
+    h.lanes.iter().enumerate().any(|(k, &lane)| {
+        h.bounded & 1 << k != 0
+            && lane != NO_INPUT
+            && spawn.guest.get(lane as usize).is_none_or(|v| !(0.0..=1.0).contains(v))
+    })
+}
+
+const _: () = assert!(HELD_INPUTS.len() <= GUEST);
 
 /// `definition` as the system of `key` draws it: the callback's tint and
 /// size scale, and no movement.
@@ -125,6 +142,33 @@ mod tests {
         assert_eq!(s.tint, 0x00cc_bbaa, "red moves to the low byte");
         assert_eq!((s.words, s.id, s.velocity), (0x0003_0001, 0x4c_1000, [0.0; 3]));
         assert_eq!(s.axis, [0.0, 0.5, 2.0], "the callback's axis, as it is");
+    }
+
+    #[test]
+    fn the_guest_inputs_the_gpu_lacks_ride_with_the_birth() {
+        let inputs: [f32; 16] = std::array::from_fn(|i| i as f32 * 0.5);
+        let s = spawn(&inputs, [0.0; 3], [0.0; 3], 0, 0, 1);
+        assert_eq!(s.guest, [2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0, 6.0, 6.5, 0.0, 0.0, 0.0], "inputs 4 to 10, 12, 13");
+    }
+
+    #[test]
+    fn a_bounded_lane_outside_0_to_1_is_beyond_the_curve() {
+        use crate::particle_system::Held;
+        let mut d: Definition = bytemuck::Zeroable::zeroed();
+        d.held = Held { lanes: [0, 1, NO_INPUT, NO_INPUT], bounded: 0b01, _pad: [0; 3] };
+        let with = |a: f32, b: f32| {
+            let mut s = Spawn::default();
+            s.guest[0] = a;
+            s.guest[1] = b;
+            s
+        };
+        assert!(!beyond_the_curve(&d, &with(0.0, 7.0)), "lane 1 is not bounded");
+        assert!(!beyond_the_curve(&d, &with(1.0, 0.0)), "1 is on the curve");
+        assert!(beyond_the_curve(&d, &with(1.5, 0.0)));
+        assert!(beyond_the_curve(&d, &with(-0.25, 0.0)));
+        assert!(beyond_the_curve(&d, &with(f32::NAN, 0.0)));
+        d.held.bounded = 0;
+        assert!(!beyond_the_curve(&d, &with(1.5, 0.0)), "a holding function covers any value");
     }
 
     #[test]

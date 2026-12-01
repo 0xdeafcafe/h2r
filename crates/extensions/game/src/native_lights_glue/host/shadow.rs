@@ -47,6 +47,7 @@ pub(crate) const MAP_CLEAR: gfx::Clear = gfx::Clear {
     color: None,
     depth: Some(1.0),
     stencil: Some(0),
+    color_mask: None,
 };
 
 /// Definition bit 16: the structure does not cast.

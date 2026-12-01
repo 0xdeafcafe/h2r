@@ -943,6 +943,11 @@ pub struct Clear {
     pub depth: Option<f32>,
     /// Clear stencil (`D3DCLEAR_STENCIL`).
     pub stencil: Option<u8>,
+    /// The colour channels the clear writes, bit 0 red to bit 3 alpha
+    /// (`D3DCLEAR_TARGET_R` to `_A` shifted down by four); `None` is all four.
+    /// A subset is not an attachment load: the frame graph draws it
+    /// write-masked over the whole bound colour (`native_render::masked_clear`).
+    pub color_mask: Option<u8>,
 }
 
 impl Clear {
@@ -951,6 +956,7 @@ impl Clear {
         color: None,
         depth: None,
         stencil: None,
+        color_mask: None,
     };
 
     /// Clear everything: `color`, depth 1.0, stencil 0.
@@ -959,6 +965,7 @@ impl Clear {
             color: Some(color),
             depth: Some(1.0),
             stencil: Some(0),
+            color_mask: None,
         }
     }
 }

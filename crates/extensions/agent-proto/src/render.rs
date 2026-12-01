@@ -481,17 +481,18 @@ pub struct RenderStats {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WaterStats {
     /// The surfaces the loaded BSP holds: `edge_materials`, `edge_parts`
-    /// (layer 6), `pool_shaders` (sorted layer 15), `oceans` (water
-    /// definitions whose ocean pass loaded).
+    /// (layer 6), `pool_shaders` (sorted layer 15), `oceans` (1 when the
+    /// BSP has a water definition).
     pub found: BTreeMap<String, u64>,
-    /// Draws made since the start: `edge_views`, `oceans`, and
-    /// `oceans_block_cold` (oceans past a texture block the guest's cache
-    /// had not loaded).
+    /// Draws made since the start: `edge_views`, `ocean_stages` (an ocean
+    /// stage pushed), `oceans` (one per frame the ocean's pass records),
+    /// and `oceans_block_cold` (oceans past a geometry block the guest's
+    /// cache had not loaded).
     pub drawn: BTreeMap<String, u64>,
     /// Draws not made since the start, by reason: retail's gates
     /// (`ocean_still`, `ocean_not_drawn`, `ocean_occluded`,
     /// `ocean_empty_block`, `ocean_no_shader`) and gaps (`ocean_gap:<name>`,
-    /// `edge_load:<cause>`, `edge_upload`).
+    /// `ocean_load`, `edge_load:<cause>`, `edge_upload`).
     pub refused: BTreeMap<String, u64>,
 }
 
@@ -501,6 +502,12 @@ pub struct EffectStats {
     /// Game views whose effects were prepared (`0x00176bb0`, then the
     /// systems' selection `0x00174220(0)`).
     pub views: u64,
+    /// Active particle systems (`[0x00510c74]`) the selection walked, summed
+    /// over views: 0 means no system exists.
+    pub systems: u64,
+    /// Of those, the ones outside the view's visible clusters
+    /// (`[0x00547f88 + 0x21c]`) and not the viewer's own.
+    pub unseen: u64,
     /// Particle systems given their per-view update (`0x00174420`).
     pub system_updates: u64,
     /// Views whose selection stopped at a system it does not read.

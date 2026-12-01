@@ -7,7 +7,7 @@
 //! |---|---|
 //! | shader, material, `vrtx`, bitmaps | the world's worker, [`load`] |
 //! | compile for the grid stream's format | the first draw, on the guest thread (the format table is guest memory) |
-//! | grid vertices and quads | each draw, uploaded again for a new stream or quad list |
+//! | grid vertices and quads | the world's worker reads the definition's section from the map ([`native_render::load::ocean_geometry`]); the first draw over a world uploads it |
 //! | targets `0x15`, `0x16` | the frame graph's surfaces for their roles (`TargetRef::Game`, [`sampled_targets`]), sampled in place ([`native_render::Stage::samples`]) |
 //!
 //! What it cannot make is a named cause (`water ocean: <cause>`), never
@@ -23,7 +23,7 @@ use native_render::look::{self, Stage};
 use native_render::object_streams::StreamFormats;
 use native_render::ocean_gpu::{self, OceanDraw, OceanGrid, OceanTarget, OceanProgram, OceanSet, OceanSource};
 use render_bridge::water_end::{self, ocean};
-use tags::material::{Material, TextureSource};
+use tags::material::Material;
 use tags::shader::AnimatedProperty;
 
 use crate::native_world_glue::{
@@ -44,33 +44,43 @@ pub struct OceanData {
     /// The bitmap stages' images, decoded through the load's palettes.
     pub images: Vec<(Stage, Image)>,
     pub palettes: StagePalettes,
+    /// The definition's quads and stream, as retail's draw reads them once
+    /// `0x0012de70` has loaded the block.
+    pub geometry: native_render::load::OceanGeometry,
 }
 
-/// The ocean of the BSP `bsp`: `None` when it has no water definition,
-/// else the data or why it cannot be drawn.
+/// The ocean of the BSP `bsp`: whether it has a water definition
+/// (`render.stats`' found `oceans`), and `None` when there is nothing to
+/// draw (no definition, or the first's shader -1, which the water end
+/// skips), else the data or why it cannot be drawn.
 pub fn load<R: Read + Seek>(
     map: &mut Map<R>,
     files: &mut assets::ResourceFiles,
     bsp: TagId,
     images: &mut StageImages,
     decoder: &mut StageDecoder,
-) -> Option<Result<OceanData, String>> {
+) -> (bool, Option<Result<OceanData, String>>) {
+    use native_render::load::OceanShader;
     let shader = match native_render::load::ocean_shader(map, bsp) {
-        Ok(Some(shader)) => shader,
-        Ok(None) => return None,
-        Err(e) => return Some(Err(format!("water definitions: {e}"))),
+        Ok(OceanShader::Shader(shader)) => shader,
+        Ok(none) => return (none.found(), None),
+        Err(e) => return (true, Some(Err(format!("water definitions: {e}")))),
     };
-    let data = load_shader(map, files, shader, images, decoder);
+    let geometry = native_render::load::ocean_geometry(map, bsp, &mut crate::native_decorators_glue::Raw(files))
+        .map_err(|e| format!("water geometry: {e}"))
+        .and_then(|g| g.ok_or_else(|| "water geometry: no water definition".to_owned()));
+    let data = geometry.and_then(|geometry| load_shader(map, files, shader, geometry, images, decoder));
     if let Err(why) = &data {
-        logging::error!(target: "native_ocean", "the ocean shader does not load ({why}); its draw panics as `water ocean: program`");
+        logging::error!(target: "native_ocean", "the ocean does not load ({why}); its draw is the gap `water ocean: program`");
     }
-    Some(data)
+    (true, Some(data))
 }
 
 fn load_shader<R: Read + Seek>(
     map: &mut Map<R>,
     files: &mut assets::ResourceFiles,
     shader: TagId,
+    geometry: native_render::load::OceanGeometry,
     images: &mut StageImages,
     decoder: &mut StageDecoder,
 ) -> Result<OceanData, String> {
@@ -98,13 +108,15 @@ fn load_shader<R: Read + Seek>(
     let semantics = look::vertex_semantics(lib.metadata(), address, look::RIGID_CLASSIFICATION)
         .ok_or("the rigid program's inputs do not read")?;
     let (supplied, _) = ocean_gpu::supplied(imp, rasterizer)?;
+    // Each stage's image, or every image of a stage an animated bitmap
+    // frame reaches: the draw binds the one its frame selects.
     let mut stages = Vec::new();
-    for (n, t) in supplied.textures.iter().enumerate() {
-        let Some(TextureSource::Bitmap { bitmap, image, .. }) = t.as_ref().map(|t| t.source) else { continue };
+    for (n, stage) in ocean_gpu::stage_bitmaps(&supplied)? {
+        let Stage::Bitmap { bitmap, image } = stage else { continue };
         decoder.decode(map, files, images, bitmap, image, n, false)?;
-        let (_, image) = decoder.stage_key((bitmap, image), n);
-        let decoded = images.get(&(bitmap, image)).cloned().ok_or_else(|| format!("stage {n} bitmap did not decode"))?;
-        stages.push((Stage::Bitmap { bitmap, image }, decoded));
+        let (_, key) = decoder.stage_key((bitmap, image), n);
+        let decoded = images.get(&(bitmap, key)).cloned().ok_or_else(|| format!("stage {n} bitmap image {image} did not decode"))?;
+        stages.push((stage, decoded));
     }
     Ok(OceanData {
         shader,
@@ -115,6 +127,7 @@ fn load_shader<R: Read + Seek>(
         semantics,
         images: stages,
         palettes: decoder.used().clone(),
+        geometry,
     })
 }
 
@@ -134,31 +147,35 @@ struct Glue {
     cached: Mutex<Cached>,
 }
 
-/// The guest's bytes at `[at, at + len)`.
-fn guest_bytes(mem: &dyn GuestMemory, at: u32, len: usize) -> Option<Vec<u8>> {
-    let mut out = Vec::with_capacity(len + 3);
-    let mut a = at;
-    while out.len() < len {
-        out.extend_from_slice(&mem.u32(a).ok()?.to_le_bytes());
-        a = a.checked_add(4)?;
-    }
-    out.truncate(len);
-    Some(out)
-}
-
-/// What a grid's bytes are read from: the stream's vertex address and
-/// the quads.
-fn grid_key(vertices: u32, quads: &[[u16; 4]]) -> u64 {
+/// What a grid is made of: the world it was loaded with (its `Ready`'s
+/// address) and the quads.
+fn grid_key(world: usize, quads: &[[u16; 4]]) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    vertices.hash(&mut h);
+    world.hash(&mut h);
     quads.hash(&mut h);
     h.finish()
 }
 
 impl Glue {
-    fn program(&self, ready: &Arc<Ready>, data: &OceanData, mem: &dyn GuestMemory, kind: u8) -> Result<Arc<OceanProgram>, ocean::Cause> {
+    /// The loaded world and its ocean, which must be the one the guest
+    /// draws (its shader `shader`).
+    fn world(&self, mem: &dyn GuestMemory, shader: u32) -> Result<Arc<Ready>, ocean::Cause> {
+        let ready = {
+            let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            crate::native_world_glue::ready_or_pending(&state, mem, "ocean").ok_or("world")?
+        };
+        let data = ready.ocean.get().ok_or("world")?;
+        let data = data.as_ref().as_ref().map_err(|_| "program")?;
+        if data.shader.0 & 0xffff != shader & 0xffff {
+            return Err("program");
+        }
+        Ok(ready)
+    }
+
+    fn program(&self, ready: &Arc<Ready>, data: &OceanData, mem: &dyn GuestMemory) -> Result<Arc<OceanProgram>, ocean::Cause> {
         let world = Arc::as_ptr(ready) as usize;
+        let kind = data.geometry.kind;
         let mut cached = self.cached.lock().unwrap_or_else(|e| e.into_inner());
         if let Some((w, k, p)) = &cached.program
             && (*w, *k) == (world, kind)
@@ -183,34 +200,35 @@ impl Glue {
         Ok(program)
     }
 
-    fn grid(&self, program: &OceanProgram, mem: &dyn GuestMemory, stream: &ocean::Stream, quads: &[[u16; 4]]) -> Result<Arc<OceanGrid>, ocean::Cause> {
-        let vertices = stream.vertices(mem)?;
-        let key = grid_key(vertices, quads);
+    /// The grid of the world's geometry, the stream's bytes laid out for
+    /// `program`.
+    fn grid(&self, world: usize, program: &OceanProgram, geometry: &native_render::load::OceanGeometry, quads: &[[u16; 4]]) -> Result<Arc<OceanGrid>, ocean::Cause> {
+        if program.stride != usize::from(geometry.stride) {
+            return Err("stream");
+        }
+        let key = grid_key(world, quads);
         let mut cached = self.cached.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(grid) = cached.grid.as_ref().filter(|g| g.key == key) {
             return Ok(Arc::clone(grid));
         }
-        let len = ocean_gpu::vertex_count(quads).checked_mul(program.stride).ok_or("stream")?;
-        let bytes = guest_bytes(mem, vertices, len).ok_or("stream")?;
-        let grid = Arc::new(ocean_gpu::grid(program, &bytes, quads, key).map_err(|_| "stream")?);
+        let grid = Arc::new(ocean_gpu::grid(program, &geometry.vertices, quads, key).map_err(|_| "stream")?);
         cached.grid = Some(Arc::clone(&grid));
         Ok(grid)
     }
 }
 
 impl water_end::OceanHost for Glue {
+    fn quads(&self, mem: &dyn GuestMemory, draw: &ocean::Draw) -> Result<frame_scene::late::WaterComposite, ocean::Cause> {
+        let ready = self.world(mem, draw.ocean.shader)?;
+        let data = ready.ocean.get().and_then(|d| d.as_ref().as_ref().ok()).ok_or("program")?;
+        Ok(frame_scene::late::WaterComposite { quads: data.geometry.quads.clone() })
+    }
+
     fn draw(&self, mem: &mut dyn GuestMemory, draw: &ocean::Draw, quads: &frame_scene::late::WaterComposite) -> Result<(), ocean::Cause> {
-        let ready = {
-            let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-            crate::native_world_glue::ready_or_pending(&state, &*mem, "ocean").ok_or("world")?
-        };
-        let data = ready.ocean.get().ok_or("world")?;
-        let data = data.as_ref().as_ref().map_err(|_| "program")?;
-        if data.shader.0 & 0xffff != draw.ocean.shader & 0xffff {
-            return Err("program");
-        }
-        let program = self.program(&ready, data, &*mem, draw.stream.kind)?;
-        let grid = self.grid(&program, &*mem, &draw.stream, &quads.quads)?;
+        let ready = self.world(&*mem, draw.ocean.shader)?;
+        let data = ready.ocean.get().and_then(|d| d.as_ref().as_ref().ok()).ok_or("program")?;
+        let program = self.program(&ready, data, &*mem)?;
+        let grid = self.grid(Arc::as_ptr(&ready) as usize, &program, &data.geometry, &quads.quads)?;
         // The reflection and refraction targets (0x15, 0x16): the frame
         // graph's surfaces for their roles, which the copy and the
         // reflection drew into before this draw.
@@ -302,6 +320,7 @@ impl native_render::Stage for OceanPass {
                     Err(why) => {
                         logging::warn!(target: "native_ocean", "the ocean set does not upload ({why})");
                         render_bridge::gap::once("water ocean: program");
+                        render_bridge::water_stats::refused("ocean_gap:program", 1);
                         return;
                     }
                 }
@@ -331,8 +350,15 @@ impl native_render::Stage for OceanPass {
                 z_scale,
                 sampled: &sampled,
             };
-            if let Err(cause) = set.record(&mut target, &draw) {
-                render_bridge::gap::once(format_args!("water ocean: {cause}"));
+            // `drawn.oceans` counts the frames the pass records; a refusal is
+            // counted by its cause's first word and logged once in full.
+            match set.record(&mut target, &draw) {
+                Ok(()) => render_bridge::water_stats::drawn("oceans"),
+                Err(cause) => {
+                    render_bridge::gap::once(format_args!("water ocean: {cause}"));
+                    let name = cause.split(':').next().unwrap_or(&cause);
+                    render_bridge::water_stats::refused(&format!("ocean_gap:{name}"), 1);
+                }
             }
         })
     }
@@ -348,17 +374,6 @@ pub fn install(state: State) {
 mod tests {
     use super::*;
     use guest_layout::memory::FlatMemory;
-
-    #[test]
-    fn guest_bytes_reads_a_tail_shorter_than_a_word() {
-        let mut m = FlatMemory::new(0x1000, 0x100);
-        for i in 0..8u32 {
-            m.set_u8(0x1010 + i, i as u8 + 1).unwrap();
-        }
-        assert_eq!(guest_bytes(&m, 0x1010, 6).unwrap(), [1, 2, 3, 4, 5, 6]);
-        assert_eq!(guest_bytes(&m, 0x1010, 0).unwrap(), Vec::<u8>::new());
-        assert!(guest_bytes(&m, 0x10fe, 8).is_none(), "past memory");
-    }
 
     /// Target `n` live, its first surface linear A8R8G8B8 of `w` x `h`.
     fn live_target(m: &mut FlatMemory, n: u32, (w, h): (u32, u32)) {
@@ -394,10 +409,10 @@ mod tests {
     }
 
     #[test]
-    fn a_grid_key_follows_the_stream_and_the_quads() {
+    fn a_grid_key_follows_the_world_and_the_quads() {
         let quads = [[0, 1, 2, 3]];
-        assert_eq!(grid_key(0x8000_1000, &quads), grid_key(0x8000_1000, &quads));
-        assert_ne!(grid_key(0x8000_1000, &quads), grid_key(0x8000_2000, &quads));
-        assert_ne!(grid_key(0x8000_1000, &quads), grid_key(0x8000_1000, &[[0, 1, 3, 2]]));
+        assert_eq!(grid_key(0x1000, &quads), grid_key(0x1000, &quads));
+        assert_ne!(grid_key(0x1000, &quads), grid_key(0x2000, &quads));
+        assert_ne!(grid_key(0x1000, &quads), grid_key(0x1000, &[[0, 1, 3, 2]]));
     }
 }

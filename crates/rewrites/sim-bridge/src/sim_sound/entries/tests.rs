@@ -463,6 +463,7 @@ fn a_start_in_its_promotions_cooldown_is_refused_by_the_rule_in_rust() {
     assert!(lock(&t).sounds.instances().is_empty());
     assert_eq!(r.guest.u32(p + 0x14), Ok(10), "the rule kept the clock it saw");
     assert_eq!(lock(&t).ledger.refused_unreadable, 0);
+    assert_eq!(lock(&t).ledger.starts.rule_refused, 1, "the rule's refusal is counted");
 }
 
 #[test]
@@ -478,6 +479,76 @@ fn a_start_refuses_by_name_when_its_levels_do() {
     assert_eq!(r.result.unwrap().eax, NONE);
     assert!(r.calls.is_empty());
     assert!(lock(&t).sounds.instances().is_empty());
+}
+
+/// Each start the path refuses before the admission is counted by name:
+/// retail's -1 (`0x21d110`) says nothing, so `audio.voices`' `starts`
+/// names where a script's sound stopped.
+#[test]
+fn a_refused_start_is_counted_by_its_step() {
+    // Admitted: one request, no refusal.
+    let (t, r) = start(Arc::new(Flat(10.0)), true);
+    assert_ne!(r.result.unwrap().eax, NONE);
+    let p = lock(&t).start_path();
+    assert_eq!(p.counters, StartCounters { requested: 1, ..StartCounters::default() });
+    assert_eq!((p.admitted, p.playing, p.host_connected), (1, 1, false), "the test table has no mixer");
+    // The class does not play: the gate's reason 5.
+    let (t, _) = start(Arc::new(Flat(10.0)), false);
+    assert_eq!(lock(&t).ledger.starts, StartCounters { requested: 1, gate_off: 1, ..StartCounters::default() });
+    // The sound system off (globals `+0x7a` clear, as a map's dispose
+    // leaves it): refused before the gate.
+    let t = table(Arc::new(Flat(10.0)));
+    let mut g = with_tag(guest(4));
+    record(&mut g);
+    with_gate(&mut g, true);
+    g.put_u8(GLOBALS + 0x7a, 0);
+    let r = run_body(&t, Body::StartRecord, g, Regs { eax: RECORD, ..regs() }, no_calls);
+    assert_eq!(r.result.unwrap().eax, NONE);
+    let t = lock(&t);
+    assert_eq!(t.ledger.starts, StartCounters { requested: 1, sound_off: 1, ..StartCounters::default() });
+    assert_eq!(t.counters().get("sound.start.sound_off"), Some(&1));
+    assert_eq!(t.ledger.draws, 0, "the gate's skip draw is not taken");
+}
+
+/// An admitted sound that leaves the table is named by its end, so a run
+/// whose `playing` stays 0 with `admitted` climbing says which end took
+/// them (`audio.voices`' `starts`).
+#[test]
+fn the_start_path_names_how_admitted_sounds_ended() {
+    let (t, r) = start(Arc::new(Flat(10.0)), true);
+    let handle = Handle::from_raw(r.result.unwrap().eax);
+    let p = lock(&t).start_path();
+    assert_eq!(p.ended.len(), Reason::ALL.len(), "every end is listed, at 0");
+    assert!(p.ended.values().all(|&n| n == 0));
+    assert_eq!((p.loops, p.loop_calls, p.loops_freed_stale), (0, 0, 0));
+    assert!(p.host.is_empty(), "the test table's host counts nothing");
+    lock(&t).sounds.finish(handle, Reason::OwnerGone, 2, &mut NullOwners);
+    let p = lock(&t).start_path();
+    assert_eq!((p.admitted, p.playing), (1, 0));
+    assert_eq!(p.ended.get("owner_gone"), Some(&1));
+    assert_eq!(p.ended.get("played_out"), Some(&0));
+}
+
+#[test]
+fn the_gates_answers_map_to_their_counters() {
+    use crate::sim_sound::gate::{Gate, Refusal};
+    let mut c = StartCounters::default();
+    assert!(c.gate(&Gate { refused: None, listener: Some(0) }));
+    assert_eq!(c, StartCounters::default(), "a start the gate passes counts nothing here");
+    for g in [
+        Gate { refused: Some(Refusal::Off), listener: None },
+        Gate { refused: Some(Refusal::Skipped), listener: None },
+        Gate { refused: Some(Refusal::Inaudible), listener: None },
+        Gate { refused: Some(Refusal::Inaudible), listener: Some(NONE) },
+        Gate { refused: Some(Refusal::Inaudible), listener: Some(2) },
+    ] {
+        assert!(!c.gate(&g));
+    }
+    assert_eq!(
+        c,
+        StartCounters { gate_off: 1, gate_skipped: 1, gate_no_listener: 1, gate_inaudible: 2, ..StartCounters::default() },
+        "no listener is 0x127d00's -1; a class that does not play or a level under the floor is inaudible",
+    );
 }
 
 #[test]
