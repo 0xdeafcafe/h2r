@@ -71,7 +71,7 @@ pub async fn delete<H: Callout>(h: &mut H, entry: u32, object: u32) {
     }
     let flags = h.read_u8(header.wrapping_add(2));
     h.write_u8(header.wrapping_add(2), flags | 0x10);
-    h.call("delete mark b8b70", GuestCall::new(MARK)).await;
+    h.call("delete mark b8b70", GuestCall::new(MARK).esi(object)).await;
     // `shl eax, cl` with `cl` the type: `test al, 40h` is type 6.
     let kind = h.read_u8(header.wrapping_add(3));
     if (1u32 << (kind & 31)) & 0x40 != 0 {
