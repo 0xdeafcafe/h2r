@@ -240,7 +240,7 @@ screen links Play in browser to `/couch` (`PLAY_URL` in
 | Step | Command |
 |---|---|
 | The Rust module | `cd web && bun run wasm` (needs `rustup target add wasm32-unknown-unknown`); writes `web/public/halo2/h2-web.wasm` |
-| Dev server | `bun run dev` in `web/` (the mock and Vite), http://localhost:5174/couch |
+| Dev server | `bun run dev` in `web/` (the mock and Vite), http://localhost:5174/couch; the game there answers `h2 agent` ([agent-api.md](../../extensions/agent/agent-api.md#the-browser-game)) |
 | Tests | in `web/`: `bun test` (the whole suite; `bun test ./test/halo2` for the page's), `bun run typecheck`; `cargo xtask test -p h2-web` |
 | Build | in `web/`: `bun run build`, the app into `dist/` |
 | Check | `.github/workflows/pages.yml` tests the page, fails on a type error in its files, and builds the app on a push to master or pull request that touches the page's folders, the route, `web/src/shared/`, the build, `h2-web` or the format and asset crates it builds; it deploys nothing |

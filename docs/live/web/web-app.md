@@ -2,7 +2,7 @@
 
 Status: Built. A SolidJS front end for the Xbox Live replacement, served by `h2 live serve` or the Worker.
 Code: `web/` (`web/src/`, the dev mock in `web/mock/`; h2r in the browser is its `/couch` and `/sofa` route, `web/src/halo2/`, [web-play.md](../../apps/h2-web/web-play.md)). Tests: `web/test/`, run with `bun test` (which also runs the halo2 page's, `web/test/halo2/`).
-Switch: the `H2_MOCK_*` knobs below read only by the dev mock (`web/mock/`), so they are not in [switches.md](../../runtime/switches.md).
+Switch: the `H2_MOCK_*` knobs below and `H2_AGENT_RELAY_PORT` (the agent relay's port), read only by the dev mock and the dev server (`web/mock/`), so they are not in [switches.md](../../runtime/switches.md).
 
 The web front end for h2recomp's Xbox Live replacement (`crates/live/live-server`).
 It shows everyone who has signed up, who is online, the games they are
@@ -21,7 +21,11 @@ package manager and test runner.
 
 `bun run dev` starts the mock on :8075 and Vite on http://localhost:5174, and
 Vite proxies `/v1` (including the WebSockets), `/healthz` and `/.well-known`
-to the mock.
+to the mock. Vite also runs the agent relay (`h2-agent-relay`,
+`web/mock/agentRelay.ts`, under Bun, on 127.0.0.1:5175 or
+`H2_AGENT_RELAY_PORT`, proxied at `/__h2/agent`), with the mock or with
+`--live`: the browser game on localhost then answers `h2 agent`
+([agent-api.md](../../extensions/agent/agent-api.md#the-browser-game)).
 
 ### Against the real server
 

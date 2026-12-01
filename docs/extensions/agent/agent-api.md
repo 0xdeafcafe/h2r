@@ -222,6 +222,53 @@ no socket named, no `$H2_AGENT` and nothing at the default socket uses
 the one game in the directory. The editor pairs with these games
 ([editor-guide.md](../../apps/studio/guide/editor-guide.md), "Play from the editor").
 
+### The browser game
+
+The game in the browser ([web-runtime.md](../../runtime/web-runtime/web-runtime.md))
+answers the same API when it runs on the dev server, and only there:
+
+```sh
+cd web && bun run dev            # or: bun run dev --live
+# open http://localhost:5174/couch and play; once the game has booted:
+h2 agent games                   # .../agents/browser-<pid>-<n>.sock  pid -  ...
+h2 agent --socket ~/Library/Caches/h2recomp/agents/browser-<pid>-<n>.sock session.status
+```
+
+1. The dev server's `h2-agent-relay` plugin (`web/vite.config.ts`) runs
+   the relay (`web/mock/agentRelay.ts`, under Bun) on 127.0.0.1:5175
+   (`H2_AGENT_RELAY_PORT`) and proxies the page's WebSocket at
+   `/__h2/agent` to it.
+2. The game worker opens that WebSocket before it boots, and only when the
+   page's host is `localhost`, `127.0.0.1` or `[::1]`
+   (`web/src/halo2/agentLink.ts`). When it opens within 1.5 s the game
+   boots with option `agent=1`; the site's build has no relay, so its
+   pages never do.
+3. The runtime puts the agent in the browser's plan with no listener
+   (`game::plan::Host::agent`, `AgentSource::Relayed`). Its tick observer
+   answers at the game's ticks as natively; `h2rt_agent_serve`, after each
+   step and after each relayed message, answers what needs no tick and,
+   while the game isn't ticking (a hidden tab), the rest
+   (`AgentGlue::after_slice`).
+4. Once booted, the page says it is ready and the relay opens
+   `browser-<relay pid>-<n>.sock` in the agents directory, where `h2 agent
+   games` and the sole-game choice find it. Each client connection is a
+   relayed one (`agent::relay::Relay`): its lines go to the page, the
+   answers back. The socket goes with the page.
+
+The worker has one thread, no files, no std clock and no way to hold a
+tick, so the browser answers a fixed list (`web_runtime::agent::browser_gate`,
+through `Agent::set_gate`): any other method is refused with
+`UNAVAILABLE` and the reason, and `session.methods` lists only what it
+answers.
+
+| Answers | Refuses |
+|---|---|
+| `session.status`, `methods`, `claim`, `release`, `resume`, `wait`, `subscribe` | `session.pause`, `session.step`: the page's step loop can't hold the game inside a tick; read at ticks with `session.wait` |
+| `world.count`, `query`, `object`, `breakable` | `render.*`, `frame.*`: captures and frame records are files or GPU readbacks; no screenshot yet |
+| `input.pad`, `release`, `state`, `route`, `route.status`, `route.stop` | `input.record`, `replay`, `stop`, `list`, `log.read`, `trace.*`, `flight.*`, `profile.*`: files |
+| `sim.*`, `hs.*`, `ui.*`, `ai.*`, `pools.*`, `havok.*`, `collision.*`, `anim.*`, `actors.*`, `net.*`, `firefight.*`, `cheat.*`, `player.*` | `state.*`: machine snapshots are boot's |
+| `features.list`, `load.timeline`, `log.read` (empty: the page installs no log subscriber), `rules.state`, `variants.quick`, `superbounce.state`, `superbounce.assist`, `game.menu` | `host.*`, `live.*` and the rest: the native host's |
+
 ## Wire
 
 JSON-RPC 2.0, one JSON object per line each way (`crates/extensions/agent-proto/src/lib.rs`).

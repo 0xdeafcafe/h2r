@@ -40,6 +40,12 @@ h2 agent --socket "$agent_socket" session.status
 h2 agent --socket "$agent_socket" session.methods
 ```
 
+The browser game answers too, on the dev server only (`cd web && bun
+run dev`, the game at http://localhost:5174/couch): once it has booted,
+`h2 agent games` lists it as `agents/browser-<pid>-<n>.sock`. It answers
+a fixed list (no pause or step, no screenshots, no files); check
+`session.methods` and see [The browser game](../../../docs/extensions/agent/agent-api.md#the-browser-game).
+
 The rest of the examples use the default connection selection. Add
 `--socket "$agent_socket"` when selecting a specific process.
 `session.methods` lists the methods registered in that process. Check it

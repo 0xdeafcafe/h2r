@@ -144,6 +144,8 @@ The page (`src/exports.rs`):
 | `h2rt_gpu(canvas, render)` | feature `draw`, wasm-bindgen, async (`src/page_gpu.rs`): the WebGPU device and presenter on the worker's `OffscreenCanvas` at its size, with the Graphics rows `render`, for the next `h2rt_init` (`services::draw::prepare`); resolves to the adapter's name, rejects with why there is no device. The device's uncaptured errors go to the log (the first 16): the browser reports a refused shader or pipeline there, after the call, so `gfx::program::validated_resource` keeps the resource |
 | `h2rt_resize(width, height)`, `h2rt_render_options(render)` | feature `draw`, wasm-bindgen: the canvas's size in device pixels and the Graphics rows from the next frame (`services::draw::resize`, `set_options`) |
 | `h2rt_net_event(id, kind, ptr, len)` | feature `services`: a WebSocket event for the runtime's socket `id`, between steps ("The network"); 0, or 1 for an unknown `kind` |
+| `h2rt_agent_open(id)`, `h2rt_agent_line(id, ptr, len)`, `h2rt_agent_close(id)` | feature `services`, with option `agent=1`: a connection the dev server relays opened, a JSON-RPC line from it (UTF-8), and its close (`services::agent`, over `agent::relay::Relay`); 0, or 1 when the game has no agent |
+| `h2rt_agent_serve()` | the same: answers what is due between steps (`AgentGlue::after_slice`) and leaves every waiting line in the result buffer, one record a line, `<id> <line>` or `<id>` for a connection the agent dropped (`web_runtime::agent::encode`); 0, or 1 with the error there |
 
 `render` is `field=value` pairs (`native_render::options::FIELDS`, the
 values `RenderOptions::apply` reads) separated by `&`, `;`, commas or
@@ -168,7 +170,9 @@ wall clock), and the game's Live: `live` (the server's `http` or `https`
 base URL), `live_accounts` (the accounts file in hex; needs `live`) and
 `live_seed` (32 bytes in hex; `live` needs it). With `live` the services
 install the Live client (`services::install_live`); without it there is
-none ([web-play.md](../../apps/h2-web/web-play.md), "Xbox Live").
+none ([web-play.md](../../apps/h2-web/web-play.md), "Xbox Live"). `agent`
+(`0` or `1`, default `0`) puts the agent API in the plan
+(`services::want_agent`, "The agent API").
 
 The renderer (`src/machine.rs`): `PresentSignal::presented` is what the
 guest's swap calls (`render_bridge::frame_wait::on_swap`, set by the
@@ -195,6 +199,7 @@ live for the visit only.
 | Piece | Does |
 |---|---|
 | `web/src/halo2/liftedRun.ts` | the messages, the step report's parse, which file boots (a disc image; a game folder can't yet) |
+| `web/src/halo2/agentLink.ts` | the agent API on the dev server ("The agent API"): on localhost only, the relay's WebSocket opened before the boot (`agent=1` when it answers), its messages to `h2rt_agent_*`, and `h2rt_agent_serve`'s records back after each step and message |
 | `web/src/halo2/liveNet.ts` | the network's `h2rt` imports ("The network"): a synchronous `XMLHttpRequest` per request, the WebSockets by the runtime's ids, each socket event handed to `h2rt_net_event` |
 | `web/src/halo2/gameWorker.ts` | the sequence above: the runtime's glue imported, and its module and the lifter fetched from `web/public/halo2/game/` (or where the page names them), their bytes read posted as `download` against their Content-Lengths together (0 when one is missing or the body comes compressed; `sizeOf`, `runtimeWasmUrl` in `liftedRun.ts`) at most every 100 ms; the lift's stages as they start (the lifter's `env.h2lift_stage`, `liftStage` in `liftedRun.ts`), its end and a cache hit posted as `build` (`analyse`, `lift`, `plan`, `lower`, `done`, `cached`); a step that ends in a launch of the dashboard posted as `quit`; the canvas's device given to `h2rt_gpu`, the disc read with `FileReaderSync`, a step per `requestAnimationFrame` (a 60 Hz timer where the worker has none), on a clock that parks while the page is hidden (`frameClock` in `workerFrames.ts`; the page posts `visible` with `followVisibility`) so a hidden tab draws nothing |
 | `web/src/halo2/liftCache.ts` | the lifted module kept in the origin private file system between visits, named `lifted-<SHA-256 of default.xbe>-<SHA-256 of lift_web.wasm>.wasm` (the lifter's hash taken from the deploy's manifest when it names one, [web-play.md](../../apps/h2-web/web-play.md#heavy-files)): the lift is a pure function of the two, so a later visit with the same disc and lifter takes the module and skips step 2's lift. Storing an entry deletes the older ones; a store that fails only costs the next visit a lift; `?nocache` on the address lifts anyway |
@@ -283,7 +288,7 @@ services:
 | Service | The page's | The native host's |
 |---|---|---|
 | Files | the kernel's VFS, the disc served through the baked content set ("Content"); settings in memory at their defaults (`plan::memory_settings`, one store for the plan and the renderer's frame rate); no data root | the VFS, the settings store, `<data>` and its packages |
-| Network | the transport every Live client sends through: the worker's synchronous requests and its WebSockets (`net::install`, "The network"); the Live HLE when the page gives `live` (`install_live`: `live_glue::install_configured` with the page's server and accounts, at 127.0.0.1:3074, no map gate), else none; no telemetry transport, no agent socket | the Live HLE over ureq, tungstenite and UDP sockets, telemetry, `H2_AGENT` |
+| Network | the transport every Live client sends through: the worker's synchronous requests and its WebSockets (`net::install`, "The network"); the Live HLE when the page gives `live` (`install_live`: `live_glue::install_configured` with the page's server and accounts, at 127.0.0.1:3074, no map gate), else none; no telemetry transport; with option `agent=1` the agent with no listener, its connections relayed by the worker ("The agent API"), else none | the Live HLE over ureq, tungstenite and UDP sockets, telemetry, `H2_AGENT` |
 | Pads | XAPI over `PagePads` | XAPI over the host's backends |
 | Presenter | the canvas: with feature `draw` the plan is the `gpu` profile (`game/gpu`), the renderer and its glue are boot's (`render_glue::install_game`), and the frame step, the scene step and the native stages are in it; a `draw` build given no device installs no renderer and passes `presents: false`, so its plan has no frame step; without `draw` the plan is the Slim profile, as a native build without `gpu` | the window |
 | Clock | the page's (`PageClock`, "The host clock") | std's |
@@ -374,6 +379,25 @@ rather than left out silently:
 | Forge's session kit: a Forge-mode start builds the map with the `forge_kit` recipe (`game::map_variant::pick_kit`, boot's `forge_maps::DiscMaps`, feature `test-maps`) | `forge_build` reads the disc by path and writes the built package to `<data>/maps/forge-*`; boot installs the builder outside the plan, so the browser has none and the start is refused by name |
 | Firefight's ground (`firefight_kit::ground`, boot's `ground_builder`, feature `test-maps`) | the same: a build over the disc's maps into the data root |
 | Saved map variants and Forge documents (`forge::files`, `<data>/map-variants/`) | `forge::files` writes with `std::fs` (temporary files, hard links, `canonicalize`), which has no file system on wasm32; a Files seam over OPFS is the next step |
+
+### The agent API
+
+On the dev server the page's game answers `h2 agent`
+([agent-api.md](../../extensions/agent/agent-api.md#the-browser-game)).
+With option `agent=1` (`services::want_agent`, which `h2rt_init` sets
+from the options before the machine) `install_plan` passes
+`Host::agent`, so `register_game` adds the agent as boot does for a
+recording, with no listener (`AgentSource::Relayed`). After the plan's
+install `services::agent::configure` gives it what boot's loop gives its
+agent: the plan for `features.list`, `ui.stack`, `game.menu`, answers
+between slices only when the plan left the tick observer out, and the
+browser's gate (`crate::agent::browser_gate`, `src/agent.rs`), the methods
+a worker with one thread, no files and no std clock can answer.
+
+The worker carries the dev server's connections to
+`h2rt_agent_open`/`line`/`close` and serves after each step and each
+message (`h2rt_agent_serve`). Pause and step are refused: holding the
+game inside a tick would hold the worker's one thread.
 
 ### The host clock
 
