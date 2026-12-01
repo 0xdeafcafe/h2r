@@ -1,0 +1,67 @@
+#!/bin/zsh
+# Boot each level on the fast tier, play a few seconds and measure what a
+# player notices: a crash, the frame rate, whether any sound comes out,
+# and the named gaps (particles drawn as nothing and the rest).
+#
+#   scripts/symptom-sweep [out-dir] [level ...]
+#       default levels: the disc's multiplayer maps and four campaign levels
+#
+# Per level: wait for a player (up to 90 s), walk forward firing for
+# 5 s, meter the mixer over 3 s (audio.meter), then stop the game. Writes
+# <out>/summary.tsv and one log per level. One game at a time: refuses
+# while another runs (docs/dev/build-speed.md, "Boot check").
+set -u
+root=$(git rev-parse --show-toplevel)
+cd $root
+iso=$(git rev-parse --path-format=absolute --git-common-dir)/../disc/halo2.iso
+image=/Volumes/Builds/h2recomp/image
+out=${1:-${RUSH_KEEP:-$TMPDIR}/sweep-$(date +%m%d-%H%M)}
+shift 2>/dev/null
+levels=("$@")
+(( ${#levels} )) || levels=(lockout ascension zanzibar coagulation midship beavercreek burial_mounds colossus cyclotron foundation headlong waterworks 01b_spacestation 03a_oldmombasa 05a_deltaapproach 05b_deltatowers)
+mkdir -p $out
+if pgrep -f "h2 pla[y] |h2 sim ru[n] " >/dev/null; then
+  echo "symptom-sweep: a game is running; not starting one beside it" >&2
+  exit 3
+fi
+export H2_TIER=fast
+export H2_AGENT=${TMPDIR:-/tmp}/sweep-agent.sock
+cargo build --profile play -p cli 2>&1 | grep -E "^error" -A8 && exit 1
+target/play/h2 build $iso --tier fast --out $image 2>&1 | tail -1
+h2=target/play/h2
+sum=$out/summary.tsv
+print -r -- $'level\tstate\tfps\tpeak_dbfs\tlufs\tgaps\tparticle_refusals\tfirst_panic' > $sum
+for level in $levels; do
+  log=$out/$level.log
+  rm -f $H2_AGENT
+  $h2 play $iso --tier fast --out $image --level $level >$log 2>&1 &
+  pid=$!
+  state=no-player
+  for _ in $(seq 1 90); do
+    kill -0 $pid 2>/dev/null || { state=exited; break; }
+    grep -q "panicked at" $log && { state=crash; break; }
+    $h2 agent player.mark '{"slot":0}' 2>/dev/null | grep -q '"pos"' && { state=playing; break; }
+    sleep 1
+  done
+  peak=- lufs=-
+  if [ $state = playing ]; then
+    $h2 agent input.pad '{"steps":[{"left":[0,1],"rt":1.0,"ticks":150},{}]}' >/dev/null 2>&1
+    sleep 2
+    m=$($h2 agent audio.meter '{"window_ms":3000}' 2>/dev/null)
+    peak=$(print -r -- $m | grep -o '"peak_dbfs": *-\?[0-9.]*' | grep -o -- '-\?[0-9.]*$')
+    lufs=$(print -r -- $m | grep -o '"lufs": *-\?[0-9.]*' | grep -o -- '-\?[0-9.]*$')
+    sleep 4
+    grep -q "panicked at" $log && state=crash-in-play
+    kill -0 $pid 2>/dev/null || [ $state = crash-in-play ] || state=exited-in-play
+  fi
+  kill $pid 2>/dev/null
+  wait $pid 2>/dev/null
+  fps=$(grep -o 'last 100 at [0-9.]*' $log | awk '{s+=$4; n++} END {if (n) printf "%.1f", s/n; else print "-"}')
+  gaps=$(grep -c 'ERROR gap' $log)
+  refusals=$(grep -c 'particle walk .* refused' $log)
+  panic=$(grep -A1 -m1 'panicked at' $log | tail -1 | cut -c1-140)
+  print -r -- "$level	$state	$fps	${peak:--}	${lufs:--}	$gaps	$refusals	${panic:--}" >> $sum
+  print -r -- "$level: $state fps $fps peak ${peak:--} gaps $gaps"
+done
+rm -f $H2_AGENT
+echo "symptom-sweep: $sum"
