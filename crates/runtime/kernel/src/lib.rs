@@ -529,6 +529,11 @@ impl Kernel {
     pub fn data_export(&self, ordinal: u32) -> Option<u32> {
         self.lock().data.get(&ordinal).copied()
     }
+    /// The runtime this kernel serves, while it lives: for a host's
+    /// between-slices hook that reads the runtime's counters.
+    pub fn runtime_handle(&self) -> Option<Arc<Runtime>> {
+        self.runtime.upgrade()
+    }
     fn runtime(&self) -> Result<Arc<Runtime>, Error> {
         self.runtime
             .upgrade()

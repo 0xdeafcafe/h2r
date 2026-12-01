@@ -305,7 +305,10 @@ pub(crate) fn step<const SCOPED: bool, const DIAG: bool, const THUNK: bool>(
     {
         cpu.eip = transfer.target_pc;
         if !THUNK {
-            ctx.trips.trip(Trip::of(diag.from, &transfer, false), transfer.target_pc);
+            // A continuation's token is new each time; the census names it
+            // by the guest call its maker waited on.
+            ctx.trips.trip(Trip::of(diag.from, &transfer, false), target);
+            ctx.trips.host = target;
             diag.from = trips::From::Host;
         }
         if DIAG && diag.stats {
@@ -380,6 +383,9 @@ pub(crate) fn step<const SCOPED: bool, const DIAG: bool, const THUNK: bool>(
     cpu.eip = transfer.target_pc;
     if !THUNK {
         ctx.trips.trip(Trip::of(diag.from, &transfer, lifted), transfer.target_pc);
+        if !lifted {
+            ctx.trips.host = transfer.target_pc;
+        }
         diag.from = if lifted { trips::From::Generated } else { trips::From::Host };
     }
     // The agent's guest.watch (guest_watch.rs): one relaxed load unarmed.

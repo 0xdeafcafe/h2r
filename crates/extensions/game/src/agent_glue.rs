@@ -701,9 +701,50 @@ pub fn add_runtime_methods(agent: &agent::Agent, rt: &std::sync::Arc<runtime::Ru
         let top = top_param(&v, 20)?;
         Ok(faults_json(&faults.fault_census().snapshot(), faults.module_features(), top))
     });
+    let trips = std::sync::Arc::clone(&rt);
+    agent.add_method(method::PROFILE_TRIPS, Access::Read, move |v| trips_json(&trips, &v));
     agent.add_method(method::PROFILE_MEMORY_PAGES, Access::Read, move |v| {
         memory_pages(&rt, &v)
     });
+}
+
+/// `profile.trips {top, targets}`: the runner's trip counts
+/// (`runtime::trips::NAMES` order, by name) and the `top` busiest
+/// (trip, target) pairs kept so far. `targets: true` starts keeping them
+/// from zero, `false` stops; absent leaves it. An `after-host` pair names
+/// the Rust handler that returned, a continuation the guest call its
+/// maker waited on (docs/runtime/runner-trips.md).
+fn trips_json(rt: &runtime::Runtime, v: &Value) -> std::result::Result<Value, RpcError> {
+    let mut rest = v.clone();
+    let targets = match rest.as_object_mut().and_then(|o| o.remove("targets")) {
+        None => None,
+        Some(Value::Bool(b)) => Some(b),
+        Some(_) => return Err(RpcError::new(code::INVALID_PARAMS, "targets: true or false")),
+    };
+    let top = top_param(&rest, 20)?;
+    if let Some(on) = targets {
+        rt.record_trip_targets(on);
+    }
+    let counts = rt.trips();
+    let by_name: serde_json::Map<String, Value> = runtime::trips::NAMES
+        .iter()
+        .zip(counts)
+        .map(|(n, c)| ((*n).to_owned(), json!(c)))
+        .collect();
+    let busiest: Vec<Value> = rt
+        .trip_targets(top)
+        .into_iter()
+        .map(|(trip, target, count)| {
+            let name = rt.read_dispatch(|d| d.override_name(target).map(str::to_owned));
+            json!({
+                "trip": trip.name(),
+                "target": format!("{target:#010x}"),
+                "name": name,
+                "count": count,
+            })
+        })
+        .collect();
+    Ok(json!({ "counts": by_name, "targets": busiest }))
 }
 
 /// `profile.memory.pages {top, census}`: the pages outside the flat RAM
@@ -1455,6 +1496,12 @@ mod tests {
         assert_eq!(r["result"]["imprecise_faults"], false, "{r}");
         assert!(r["result"]["top"].is_array(), "{r}");
         let r = call(method::PROFILE_FAULTS, json!({"top": 3, "x": 1}));
+        assert_eq!(r["error"]["code"], code::INVALID_PARAMS, "{r}");
+        let r = call(method::PROFILE_TRIPS, json!({"top": 3, "targets": true}));
+        assert_eq!(r["result"]["counts"]["after-host"], 0, "{r}");
+        assert_eq!(r["result"]["counts"].as_object().map(|o| o.len()), Some(runtime::trips::NAMES.len()), "{r}");
+        assert_eq!(r["result"]["targets"], json!([]), "{r}");
+        let r = call(method::PROFILE_TRIPS, json!({"targets": 1}));
         assert_eq!(r["error"]["code"], code::INVALID_PARAMS, "{r}");
         {
             let mut g = rt.memory();

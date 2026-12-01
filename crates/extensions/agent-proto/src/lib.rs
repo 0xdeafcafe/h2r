@@ -277,6 +277,12 @@ pub mod method {
     /// raised it, and whether guest execution went on from its state
     /// (`runtime::fault_census`).
     pub const PROFILE_FAULTS: &str = "profile.faults";
+    /// The runner's trip census (`{"top": 20, "targets": true}`;
+    /// `runtime::trips`, docs/runtime/runner-trips.md): every count by
+    /// kind, and the busiest (trip, target) pairs kept since `targets: true`
+    /// (`false` stops keeping them), each named by its override when it
+    /// has one.
+    pub const PROFILE_TRIPS: &str = "profile.trips";
     /// How often each lifted function entry in a set is entered
     /// (`{addrs?, ranges?, reset?}`; `runtime::entry_count`), with the
     /// entries never hit listed at 0.

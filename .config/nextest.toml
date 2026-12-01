@@ -76,8 +76,9 @@ success-output = "final"
 filter = 'test(the_rust_builtin_bodies_match_their_lifted_evaluators)'
 success-output = "final"
 
-# The wasm tier's measurements over the retail image print their numbers
-# (the module, its sites; the boot's runner trips): show them on a pass.
+# The wasm tier's measurements over the retail image (the module, its
+# sites; the boot's runner trips) and the main menu's trips (boot's
+# menu_trips_disc) print their numbers: show them on a pass.
 [[profile.xtask.overrides]]
-filter = 'test(=image_lifts_to_one_valid_module) | test(=retail_boot)'
+filter = 'test(=image_lifts_to_one_valid_module) | test(=retail_boot) | test(=menu_trips_disc)'
 success-output = "final"

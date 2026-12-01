@@ -4,7 +4,9 @@
 //! it runs and adds them to its runtime's totals when a run ends
 //! ([`ExecCtx::trips_flush`]); [`Runtime::trips`] reads the totals and
 //! [`Runtime::trip_targets`] the busiest targets, which are kept only
-//! while [`Runtime::record_trip_targets`] is on.
+//! while [`Runtime::record_trip_targets`] is on. An `after-host` trip is
+//! kept under the Rust handler that returned it, a transfer into a
+//! continuation under the guest call its maker waited on.
 //!
 //! The kinds, by what handed the runner the transfer it is about to route:
 //!
@@ -22,7 +24,8 @@
 //!
 //! Beside them, not trips: `direct` (transfers generated code made in
 //! place, direct calls, their inline returns and host calls in place),
-//! `thunk` (host calls in place: handlers the host-call thunk ran),
+//! `thunk` (transfers the host-call thunk routed: host calls in place and
+//! the callouts and returns it routes, `direct::host_call`),
 //! `preempt` (runs a safe point stopped: a slice end or a request) and
 //! `limit` (runs that gave up their thread at the transfer limit).
 use crate::{TransferAbi, abi};
@@ -138,14 +141,21 @@ pub(crate) struct Local {
     pub(crate) counts: Counts,
     /// Per (trip, target), while the runtime records targets.
     pub(crate) targets: Option<HashMap<(u8, u32), u64>>,
+    /// The last Rust handler the runner invoked, by the name an
+    /// `after-host` trip is kept under ([`Local::trip`]).
+    pub(crate) host: u32,
 }
 
 impl Local {
+    /// Count `trip` to `target`. An `after-host` trip is kept under the
+    /// Rust handler that returned it (`host`), not where it goes, so the
+    /// busiest targets name the handlers that hand control back.
     #[inline]
     pub(crate) fn trip(&mut self, trip: Trip, target: u32) {
         self.counts[trip as usize] += 1;
         if let Some(t) = &mut self.targets {
-            *t.entry((trip as u8, target)).or_default() += 1;
+            let key = if trip == Trip::AfterHost { self.host } else { target };
+            *t.entry((trip as u8, key)).or_default() += 1;
         }
     }
 }

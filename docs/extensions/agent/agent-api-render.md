@@ -13,6 +13,7 @@ Status: Built. Part of the [agent API](agent-api.md), which holds the wire, the 
 | `profile.memory.pages` | `{top?, census?}` | the pages outside the window by reason and owner, and the slow-access census (below) |
 | `profile.entries` | `{addrs?, ranges?, reset?}` | how often each lifted function entry in a set is entered (below) |
 | `profile.faults` | `{top?}` | the fault census: every guest memory fault and whether execution went on from it |
+| `profile.trips` | `{top?, targets?}` | the runner's trip census: every count by kind and the busiest (trip, target) pairs |
 | `profile.sample.start`, `.stop`, `.status` | `{hz?}`, `{inline?, symbols?}`, none | the in-process sampler; `symbols` names the frames |
 
 ```sh
@@ -198,6 +199,16 @@ h2 agent profile.entries '{"ranges":[["0x337000","0x388000"]]}'   # the network 
   names the image's choices: `clock` (`accesses` or `blocks`),
   `imprecise_faults` (module feature 128), and `continued_imprecise`, the
   continuations from a fault whose EFLAGS were inexact (should be 0).
+- **Trips.** `profile.trips {top, targets}` is the runner's trip census
+  (`runtime::trips`, [runner-trips.md](../../runtime/runner-trips.md)):
+  `counts`, every count by name (the ten trip kinds, then `direct`,
+  `thunk`, `preempt`, `limit`) since the process started, and `targets`,
+  the `top` (20 by default, 1 to 500) busiest `{trip, target, name,
+  count}` kept so far, `name` the override at `target` when it has one.
+  `targets: true` starts keeping targets from zero (each context from its
+  next run's end), `false` stops; absent leaves it. An `after-host` target
+  is the Rust handler that returned, a continuation's the guest call its
+  maker waited on.
 - **Sampling.** `sample: true` also runs the in-process sampler
   (`profile.sample.*`, `boot::sampling`) over the window, and `sampling` is
   what `profile.sample.stop` answers: the module-relative dump

@@ -205,6 +205,14 @@ frames replayed into the shadow stack: it settles the view's counts
 (`sync_accesses`), resolves the target, runs whatever the runner would
 (a Rust handler, an import, a generated handler nested on a fresh frame,
 or a fault for an unmapped target), and leaves its transfer in the frame.
+A Rust handler that calls guest code through a continuation
+(`ExecCtx::call_guest*`, the ports' callouts) hands back a CALL whose
+return is the continuation's token: while the word is 0, no fault is
+latched, no return observer is open and budget is left, the thunk routes
+that call and the callee's return to the token itself, one `step` after
+another, so the callee and then the continuation run inside it and only
+the handler's last transfer leaves it
+([runner-trips.md](../../runtime/runner-trips.md), "Callouts in place").
 If that transfer is a plain return to the call's continuation, the word
 still 0 and budget left, `direct_back` takes it and the caller goes on;
 anything else, a blocking call, a stop, a set word, a fault, is handed
