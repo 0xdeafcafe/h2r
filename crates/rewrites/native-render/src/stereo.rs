@@ -32,38 +32,33 @@ pub fn on() -> bool {
     ON.load(Ordering::Relaxed)
 }
 
-/// The left and right eye of `camera`: the same rotation and lens angle,
+/// The left and right eye of `camera`: the same view through the same
+/// lens (the viewport and the projection terms are the camera's own),
 /// the positions offset along the camera's right by half the [`IPD`]
-/// either way, each viewport the eye's half of the camera's own (the two
-/// halves of the guest canvas in a full-frame view). The game's own
-/// projection terms are dropped: they are the whole frame's, and each
-/// eye's projection follows its viewport's aspect. A camera whose axes
-/// do not read keeps itself for both eyes.
+/// either way. Each eye draws the whole frame on a target of its own
+/// (`Renderer`'s eye targets) and the present composes the two into the
+/// window's halves; the separation is a present-time concern, not a
+/// camera one. A camera whose axes do not read keeps itself for both
+/// eyes.
 pub fn eyes(camera: &RenderCamera) -> [RenderCamera; 2] {
-    let [top, left, bottom, right] = camera.viewport;
-    if !(right > left) {
+    if normalise(camera.forward).is_none() || normalise(camera.up).is_none() {
         return [*camera, *camera];
     }
-    let middle = left + (right - left) / 2;
+    let right = camera_right(camera);
     let offset = |eye: f32| {
-        let r = camera_right(camera);
         [
-            camera.position[0] + r[0] * eye * IPD * 0.5,
-            camera.position[1] + r[1] * eye * IPD * 0.5,
-            camera.position[2] + r[2] * eye * IPD * 0.5,
+            camera.position[0] + right[0] * eye * IPD * 0.5,
+            camera.position[1] + right[1] * eye * IPD * 0.5,
+            camera.position[2] + right[2] * eye * IPD * 0.5,
         ]
     };
     [
         RenderCamera {
             position: offset(-1.0),
-            viewport: [top, left, bottom, middle],
-            projection_xy: None,
             ..*camera
         },
         RenderCamera {
             position: offset(1.0),
-            viewport: [top, middle, bottom, right],
-            projection_xy: None,
             ..*camera
         },
     ]
@@ -81,7 +76,7 @@ fn camera_right(camera: &RenderCamera) -> [f32; 3] {
     };
     let f = normalise(camera.forward).unwrap_or([1.0, 0.0, 0.0]);
     let u = normalise(camera.up).unwrap_or([0.0, 0.0, 1.0]);
-    normalise(cross(f, u)).unwrap_or([0.0, -1.0, 0.0])
+    normalise(cross(f, u)).unwrap_or([f32::NAN; 3])
 }
 
 fn normalise(v: [f32; 3]) -> Option<[f32; 3]> {
@@ -107,7 +102,7 @@ mod tests {
     }
 
     #[test]
-    fn the_eyes_split_the_frame_and_separate_along_the_right() {
+    fn the_eyes_are_the_same_view_apart_along_the_right() {
         let [left, right] = eyes(&camera());
         // Looking along +x with z up, the camera's right is -y.
         assert!(
@@ -118,23 +113,24 @@ mod tests {
             (right.position[1] - (2.0 - IPD * 0.5)).abs() < 1e-6,
             "{right:?}"
         );
-        assert_eq!(left.position[0], 1.0);
-        // The halves of the frame, the same rotation and lens angle, the
-        // whole frame's projection terms dropped for the viewport's own.
-        assert_eq!(left.viewport, [0, 0, 480, 320]);
-        assert_eq!(right.viewport, [0, 320, 480, 640]);
+        // Everything else is the camera's own: the lens, the viewport,
+        // the rotation. The separation is a present-time concern.
         for eye in [left, right] {
             assert_eq!(eye.forward, camera().forward);
             assert_eq!(eye.up, camera().up);
             assert_eq!(eye.fov, camera().fov);
-            assert_eq!(eye.projection_xy, None);
+            assert_eq!(eye.viewport, camera().viewport);
+            assert_eq!(eye.projection_xy, camera().projection_xy);
         }
+        assert_eq!(left.position[0], 1.0);
+        assert_eq!(left.position[2], 3.0);
     }
 
     #[test]
     fn an_unreadable_camera_keeps_itself_for_both_eyes() {
         let broken = RenderCamera {
-            viewport: [0, 0, 0, 0],
+            forward: [0.0; 3],
+            up: [0.0; 3],
             ..camera()
         };
         assert_eq!(eyes(&broken), [broken, broken]);

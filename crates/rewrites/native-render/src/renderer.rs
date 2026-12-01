@@ -17,6 +17,9 @@ pub struct Renderer {
     /// The display's size in pixels.
     output: (u32, u32),
     targets: Targets,
+    /// The stereo eyes' own targets, made when the stereo draw first
+    /// runs and rescaled with the window (`crate::stereo`).
+    eyes: Option<[Targets; 2]>,
     options: RenderOptions,
     uploads: gfx::ring::UploadPool,
     blitter: gfx::blit::Blitter,
@@ -48,6 +51,7 @@ impl Renderer {
             ctx,
             output,
             targets: Targets::new(scale_for(output)),
+            eyes: None,
             options,
             uploads: gfx::ring::UploadPool::default(),
             blitter,
@@ -98,6 +102,11 @@ impl Renderer {
     pub fn resize(&mut self, output: (u32, u32)) {
         self.output = output;
         self.targets.set_scale(scale_for(output));
+        if let Some(eyes) = &mut self.eyes {
+            for eye in eyes {
+                eye.set_scale(scale_for(output));
+            }
+        }
     }
 
     /// `f` drawn on the display's targets, with each view's camera blended
@@ -128,10 +137,12 @@ impl Renderer {
             f.ops.extend(ops);
         }
         // The stereo draw (`crate::stereo`): the player's view drawn once
-        // per eye into the halves of the target, in place of the whole
-        // frame's single walk.
+        // per eye on the eye targets, in place of the whole frame's
+        // single walk; the present composes the two into the halves.
         let report = if crate::stereo::on() {
-            frame_graph::walk_eyes(&gpu, &mut self.targets, f, &cameras, self.options)
+            let scale = scale_for(self.output);
+            let eyes = self.eyes.get_or_insert_with(|| [Targets::new(scale), Targets::new(scale)]);
+            frame_graph::walk_eyes(&gpu, eyes, f, &cameras, self.options)
         } else {
             frame_graph::walk(&gpu, &mut self.targets, f, &cameras, self.options)
         };
@@ -150,12 +161,30 @@ impl Renderer {
         let gfx::Acquired::Frame(frame) = acquired else {
             return false;
         };
-        let colour = self.targets.get(&self.ctx.device, TargetRef::SceneColour).expect("scene colour");
         let mut encoder = self.ctx.device.create_command_encoder(&Default::default());
         {
             let target = presenter.target(&frame);
             let opts = gfx::blit::BlitOptions { linear: true, force_opaque: true, ..Default::default() };
-            self.blitter.blit(&self.ctx, &mut encoder, &colour.view, target.color, target.color_format, opts);
+            if let Some(eyes) = self.eyes.as_mut()
+                && crate::stereo::on()
+            {
+                // The eyes compose into the window's halves: each blit
+                // covers its half, the rest of the surface kept.
+                let (w, h) = self.output;
+                for (i, half) in [(0usize, 0u32), (1, w / 2)] {
+                    let eye = eyes[i]
+                        .get(&self.ctx.device, TargetRef::SceneColour)
+                        .expect("eye scene colour");
+                    let opts = gfx::blit::BlitOptions {
+                        dst_rect: Some([half, 0, w / 2, h]),
+                        ..opts
+                    };
+                    self.blitter.blit(&self.ctx, &mut encoder, &eye.view, target.color, target.color_format, opts);
+                }
+            } else {
+                let colour = self.targets.get(&self.ctx.device, TargetRef::SceneColour).expect("scene colour");
+                self.blitter.blit(&self.ctx, &mut encoder, &colour.view, target.color, target.color_format, opts);
+            }
         }
         self.ctx.queue.submit([encoder.finish()]);
         presenter.present(&self.ctx, frame, made);

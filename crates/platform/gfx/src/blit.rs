@@ -19,11 +19,16 @@ pub struct BlitOptions<'a> {
     pub force_opaque: bool,
     /// Optional DAC ramp: 256 red, green and blue bytes.
     pub gamma: Option<&'a [u8; 768]>,
+    /// The destination rectangle in pixels, `[x, y, w, h]`: the source
+    /// drawn over that part of the destination only, the rest kept (the
+    /// pass loads instead of clearing). `None` covers the whole
+    /// destination and clears it first.
+    pub dst_rect: Option<[u32; 4]>,
 }
 
 impl Default for BlitOptions<'_> {
     fn default() -> Self {
-        Self { src_rect: [0.0, 0.0, 1.0, 1.0], linear: false, force_opaque: false, gamma: None }
+        Self { src_rect: [0.0, 0.0, 1.0, 1.0], linear: false, force_opaque: false, gamma: None, dst_rect: None }
     }
 }
 
@@ -180,7 +185,13 @@ impl Blitter {
                 view: dst,
                 depth_slice: None,
                 resolve_target: None,
-                ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+                ops: wgpu::Operations {
+                    load: match opts.dst_rect {
+                        Some(_) => wgpu::LoadOp::Load,
+                        None => wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                    },
+                    store: wgpu::StoreOp::Store,
+                },
             })],
             depth_stencil_attachment: None,
             timestamp_writes: None,
@@ -189,6 +200,9 @@ impl Blitter {
         });
         pass.set_pipeline(pipeline);
         pass.set_bind_group(0, &bind_group, &[]);
+        if let Some([x, y, w, h]) = opts.dst_rect {
+            pass.set_scissor_rect(x, y, w, h);
+        }
         pass.draw(0..3, 0..1);
     }
 }

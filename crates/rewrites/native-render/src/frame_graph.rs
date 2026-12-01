@@ -819,41 +819,41 @@ pub(crate) fn walk(
     cameras: &Cameras,
     options: RenderOptions,
 ) -> FrameReport {
-    walk_with(gpu, targets, frame, cameras, options, false, false)
+    walk_with(gpu, targets, frame, cameras, options, false)
 }
 
 /// Draws `frame` once per eye (the stereo draw, [`crate::stereo`]): the
-/// first game view of `cameras` drawn twice, its camera's eyes
-/// ([`crate::stereo::eyes`]) in the two halves of the target. The second
-/// eye keeps the first's colour, and neither draws the full-frame
-/// overlay (the HUD would span both halves drawn once and be cut in two
-/// drawn per eye; `stereo`'s doc holds the gap). The report is the
-/// second eye's walk; the cameras the caller holds stay the whole
-/// frame's own.
+/// first game view of `cameras` drawn twice on the two eye targets, its
+/// camera's eyes ([`crate::stereo::eyes`]) - each eye the whole frame on
+/// a target of its own, so the frame's whole-target ops (its clears, the
+/// edge pass) cannot reach across; the present composes the two into
+/// the window's halves. Both eyes skip the ops outside every game view
+/// (the overlay drawn once would span the composed halves, per eye be
+/// cut in two; `stereo`'s doc holds the gap). The report is the second
+/// eye's walk; the cameras the caller holds stay the whole frame's own.
 pub(crate) fn walk_eyes(
     gpu: &Gpu<'_>,
-    targets: &mut Targets,
+    eyes: &mut [Targets; 2],
     frame: &mut Frame,
     cameras: &Cameras,
     options: RenderOptions,
 ) -> FrameReport {
     let Some((view, camera)) = cameras.views.first().copied() else {
-        return walk_with(gpu, targets, frame, cameras, options, false, false);
+        return walk_with(gpu, &mut eyes[0], frame, cameras, options, false);
     };
     let mut report = None;
-    for (second, eye) in crate::stereo::eyes(&camera).into_iter().enumerate() {
+    for (eye, targets) in crate::stereo::eyes(&camera).into_iter().zip(eyes.iter_mut()) {
         let table = Cameras {
             views: vec![(view, eye)],
             fog: cameras.fog.clone(),
             counts: cameras.counts,
         };
-        report = Some(walk_with(gpu, targets, frame, &table, options, second == 1, true));
+        report = Some(walk_with(gpu, targets, frame, &table, options, true));
     }
     report.unwrap()
 }
 
-/// [`walk`] with the stereo eyes' two knobs: the second eye keeps the
-/// first's colour (its opening clear loads), and both skip the ops
+/// [`walk`] with the stereo eye's one knob: the eye skips the ops
 /// outside every game view (the overlay, the fade and the UI).
 fn walk_with(
     gpu: &Gpu<'_>,
@@ -861,7 +861,6 @@ fn walk_with(
     frame: &mut Frame,
     cameras: &Cameras,
     options: RenderOptions,
-    keep_colour: bool,
     outside_views: bool,
 ) -> FrameReport {
     // A value whose stage is not built is named, never drawn as retail.
@@ -892,10 +891,8 @@ fn walk_with(
         });
     // The graph opens every frame on the scene's targets, cleared: no
     // guest view setup binds or clears them (`render_bridge::one_frame`).
-    // A stereo second eye keeps the first's colour: its clear loads.
     let (colour, depth) = FRAME_TARGETS;
-    let color = if keep_colour { None } else { scene.clear_colour.or(FRAME_CLEAR.color) };
-    let clear = Clear { color, ..FRAME_CLEAR };
+    let clear = Clear { color: scene.clear_colour.or(FRAME_CLEAR.color), ..FRAME_CLEAR };
     walk.clear(colour, depth, clear);
     // Edge anti-aliasing smooths the scene after the last game view's last
     // op and its graph stages, before the HUD and the UI draw.
