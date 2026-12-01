@@ -224,7 +224,7 @@ none ([web-play.md](../../apps/h2-web/web-play.md), "Xbox Live"). `agent`
 (`0` or `1`, default `0`) puts the agent API in the plan
 (`services::want_agent`, "The agent API"). `pace` (`on` or `off`,
 default `on`) holds logical time to wall time ("Pacing"). `fastmem=off`
-(default `on`) sends every guest access through the helpers.
+(default `on`) sends lifted accesses through the helpers (Rust's keep the page table).
 
 The renderer (`src/machine.rs`): `PresentSignal::presented` is what the
 guest's swap calls (`render_bridge::frame_wait::on_swap`, set by the

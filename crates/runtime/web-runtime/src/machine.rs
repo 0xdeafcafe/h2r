@@ -191,6 +191,12 @@ impl WebMachine {
         let mut loaded = runtime::load_xbe_with(&xbe_bytes, &runtime::loader::LoadOptions::halo2())
             .map_err(|e| format!("default.xbe: load: {e:?}"))?;
         lifted::register(&loaded.runtime, lifted, handlers)?;
+        // The fast page table from the start, whether or not the lifted
+        // handlers get a view (`fastmem`): the Rust layers' accesses
+        // (Guest::read_bytes, write_bytes, the execute check) find a whole
+        // RAM page with one lookup. The runtime keeps it current on every
+        // map and permission change.
+        loaded.runtime.memory().prepare_fast_pages();
         let epoch_100ns = options
             .epoch_100ns
             .unwrap_or_else(|| nt_time_100ns(clock.wall_unix_ns()));
