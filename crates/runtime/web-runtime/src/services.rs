@@ -576,7 +576,11 @@ mod enabled {
             .map_err(|e| format!("dsound output: {e:?}"))?;
         let pcm = Pcm::default();
         let tap = pcm.clone();
-        output.tap_samples(move |samples: &[f32]| tap.push(samples));
+        output.tap_samples(move |samples: &[f32]| {
+            tap.push(samples);
+            game::mixer_meter::feed(samples);
+        });
+        audible(&mixer);
         let completion_dpc = k
             .add_periodic(kernel::periodic::Source {
                 name: "dsound completions",
@@ -597,6 +601,13 @@ mod enabled {
             completion_dpc,
             pcm,
         })
+    }
+
+    /// The audible mixer's setup, boot's (`game::plan::setup_audible_mixer`):
+    /// the page's audio switches (HRTF, distance reverb), the medal
+    /// announcer, the Pogo Stick's sounds and the meter on `mixer`.
+    fn audible(mixer: &Arc<Mutex<audio::Mixer>>) {
+        game::plan::setup_audible_mixer(mixer, &page_switches());
     }
 
     /// XAPI over the kernel's VFS with the page's keyboard, mouse and pads
@@ -1181,6 +1192,16 @@ mod enabled {
             assert_eq!(g.analog, [0xff, 2, 3, 4, 5, 6, 7, 8]);
             assert_eq!((g.thumb_lx, g.thumb_ly), (i16::MAX, i16::MIN));
             assert_eq!((g.thumb_rx, g.thumb_ry), (-1, 1));
+        }
+
+        /// The browser's DirectSound install sets its mixer up as boot's
+        /// audible path does: the page's switches reach it.
+        #[test]
+        fn the_page_mixer_takes_the_audible_setup() {
+            let mixer = Arc::new(Mutex::new(audio::Mixer::new(AUDIO_RATE)));
+            mixer.lock().unwrap().set_distance_reverb(!page_switches().distance_reverb());
+            audible(&mixer);
+            assert_eq!(mixer.lock().unwrap().distance_reverb(), page_switches().distance_reverb());
         }
 
         #[test]

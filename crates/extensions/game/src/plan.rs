@@ -128,6 +128,28 @@ pub fn memory_settings() -> Settings {
     Arc::new(settings::Store::defaults(crate::setting_defs::ALL))
 }
 
+/// Audible-audio setup on DirectSound's mixer, every host's that plays
+/// sound (boot's audible path, the browser's `install_dsound`): the audio
+/// switches (`audio.hrtf`, `audio.distance_reverb`), then the game
+/// extensions that play into it (our medals' announcer lines,
+/// medal_announcer.rs; the Pogo Stick's piston sounds, pogo_sound.rs) or
+/// meter it (`audio.meter`, mixer_meter.rs).
+///
+/// The mixer guard never spans a `connect` call: one that locked the mixer
+/// again on this thread would hang the boot for good (std mutexes are not
+/// re-entrant; cd68951b6 hung every audible boot until the guard was dropped
+/// first). `audible_mixer_setup_never_deadlocks` guards it.
+pub fn setup_audible_mixer(mixer: &Arc<Mutex<audio::Mixer>>, switches: &hooks::Switches) {
+    {
+        let mut m = mixer.lock().unwrap_or_else(|e| e.into_inner());
+        m.set_hrtf(switches.audio_hrtf());
+        m.set_distance_reverb(switches.distance_reverb());
+    }
+    crate::medal_announcer::connect(Arc::clone(mixer));
+    crate::pogo_sound::connect(Arc::clone(mixer));
+    crate::mixer_meter::connect(Arc::clone(mixer));
+}
+
 /// A player's game on `host`, in boot's order: `register_core`, the render
 /// stream, `register_late`, Forge, the simulation, the viewer skips and, in
 /// a `gpu` build that presents, the frame step. No film, no lockstep, no
@@ -220,6 +242,26 @@ pub fn register_game(features: &mut hooks::Registry, host: Host<'_>) -> anyhow::
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// cd68951b6: the audible path locked the mixer and then called
+    /// `mixer_meter::connect`, which locked the same mutex again, and every
+    /// audible boot hung forever. Run the real setup with a real mixer on a
+    /// thread with a timeout: a deadlock fails the test instead of hanging
+    /// it. The switches reach the mixer.
+    #[test]
+    fn audible_mixer_setup_never_deadlocks() {
+        let mixer = Arc::new(Mutex::new(audio::Mixer::new(48_000)));
+        let switches = hooks::Switches::default().with("audio.distance_reverb", false);
+        let (done, rx) = std::sync::mpsc::channel();
+        let m = Arc::clone(&mixer);
+        std::thread::spawn(move || {
+            setup_audible_mixer(&m, &switches);
+            done.send(()).unwrap();
+        });
+        rx.recv_timeout(std::time::Duration::from_secs(5))
+            .expect("the audible mixer setup deadlocked");
+        assert!(!mixer.lock().unwrap().distance_reverb());
+    }
 
     /// The browser's plan (`web_runtime::services::install_plan`): the
     /// page's switches, no data root, packages or disc, no telemetry, and

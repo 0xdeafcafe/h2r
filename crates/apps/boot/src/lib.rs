@@ -1268,7 +1268,7 @@ fn run_configured(
                             .implementation("audio.packet-clock", true),
                 );
         } else {
-            setup_audible_mixer(&mixer, features.switches());
+            game::plan::setup_audible_mixer(&mixer, features.switches());
             // The sound table's sounds play through this mixer
             // (game/src/sound_feed.rs, docs/rewrites/sim-sound/sound-instances.md,
             // "Mixer feed").
@@ -2540,26 +2540,6 @@ pub fn audio_spatial_wanted() -> bool {
     hooks::Switches::from_env().map_or(true, |s| s.audio_spatial())
 }
 
-/// Audible-audio setup on DirectSound's mixer: the audio switches, then the
-/// game extensions that play into it (our medals' announcer lines,
-/// medal_announcer.rs; the Pogo Stick's piston sounds, pogo_sound.rs) or
-/// meter it (`audio.meter`, mixer_meter.rs).
-///
-/// The mixer guard never spans a `connect` call: one that locked the mixer
-/// again on this thread would hang the boot for good (std mutexes are not
-/// re-entrant; cd68951b6 hung every audible boot until the guard was dropped
-/// first). `audible_mixer_setup_never_deadlocks` guards it.
-fn setup_audible_mixer(mixer: &Arc<Mutex<audio::Mixer>>, switches: &hooks::Switches) {
-    {
-        let mut m = mixer.lock().unwrap_or_else(|e| e.into_inner());
-        m.set_hrtf(switches.audio_hrtf());
-        m.set_distance_reverb(switches.distance_reverb());
-    }
-    game::medal_announcer::connect(Arc::clone(mixer));
-    game::pogo_sound::connect(Arc::clone(mixer));
-    game::mixer_meter::connect(Arc::clone(mixer));
-}
-
 #[cfg(feature = "gpu")]
 fn note_editor_scene_install(link: &agent::editor::EditorLink, installed: &hooks::Installed) {
     if installed.off_reason(render_bridge::scene_step::ID).is_some() {
@@ -2570,24 +2550,6 @@ fn note_editor_scene_install(link: &agent::editor::EditorLink, installed: &hooks
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// cd68951b6: the audible path locked the mixer and then called
-    /// `game::mixer_meter::connect`, which locked the same mutex again, and
-    /// every audible boot hung forever. Run the real setup sequence with a
-    /// real mixer on a thread with a timeout: a deadlock fails the test
-    /// instead of hanging it.
-    #[test]
-    fn audible_mixer_setup_never_deadlocks() {
-        let mixer = Arc::new(Mutex::new(audio::Mixer::new(48_000)));
-        let switches = hooks::Switches::default();
-        let (done, rx) = std::sync::mpsc::channel();
-        std::thread::spawn(move || {
-            setup_audible_mixer(&mixer, &switches);
-            done.send(()).unwrap();
-        });
-        rx.recv_timeout(std::time::Duration::from_secs(5))
-            .expect("the audible mixer setup deadlocked");
-    }
 
     #[cfg(feature = "gpu")]
     #[test]
