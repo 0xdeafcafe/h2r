@@ -115,7 +115,7 @@ def main() -> int:
     if tool == "Bash":
         inp = data.get("tool_input") or {}
         cmd = inp.get("command", "")
-        if inp.get("run_in_background") or WAIT.search(code_only(cmd)) or (BUILD.search(code_only(cmd)) and not allowed(cmd)):
+        if inp.get("run_in_background") or WAIT.search(code_only(cmd)) or (BUILD.search(code_only(cmd)) and not allowed(code_only(cmd))):
             print(REASON, file=sys.stderr)
             return 2
     return 0
