@@ -411,7 +411,7 @@ fn build_selected(
     let t = Stage::start();
     let b = emit::compile::build(&src, out, arch, jobs).map_err(anyhow::Error::msg)?;
     eprintln!(
-        "clang ({}): {} compiled, {} reused{}, {:.1}s keying (dependency scans, hashing, pins), {:.1}s compiling, {:.1}s archive, {:.1} MB of objects; {}",
+        "clang ({}): {} compiled, {} reused{}, {:.1}s keying (dependency scans, hashing, pins), {:.1}s compiling, {:.1} MB of objects; {}",
         arch.name(),
         b.compiled,
         b.reused,
@@ -422,7 +422,6 @@ fn build_selected(
         },
         b.cache_secs,
         b.compile_secs,
-        b.archive_secs,
         b.object_bytes as f64 / 1e6,
         t.cost()
     );

@@ -10,7 +10,7 @@ The C11 back end: planned semantic IR in, disposable C out, written against the 
 
 - `src/lib.rs`: `plan` (owner shapes, runs `opt`) and `write_module` (shards, registration object).
 - `src/c.rs`, `src/c/`: the C writer, one handler per owner.
-- `src/compile.rs`, `src/compile/`: generated C to objects and static libraries with clang, cached by content hash.
+- `src/compile.rs`, `src/compile/`: generated C to objects with clang, cached by content hash, and the module link.
 - `src/clock.rs`, `src/backedge.rs`: block-clock accounting and polled loop headers.
 - `src/x87.rs`: x87 output.
 - `src/sim.rs`: the sim tier, a second compile of the same IR under a looser contract.

@@ -288,8 +288,7 @@ impl Arch {
         Ok(v)
     }
 
-    /// Whether this is the Windows target: a DLL linked by `lld-link`,
-    /// archived by `llvm-ar`.
+    /// Whether this is the Windows target: a DLL linked by `lld-link`.
     pub fn is_windows(self) -> bool {
         self == Arch::X86_64Windows
     }
@@ -586,8 +585,8 @@ pub const SLOWEST: usize = 5;
 #[derive(Debug, Clone)]
 pub struct Build {
     pub arch: Arch,
-    /// The build's pins of its objects (`out_dir/pin/<arch>`): what the
-    /// archive and [`host_dylib`] read. They stay valid until the next
+    /// The build's pins of its objects (`out_dir/pin/<arch>`): what
+    /// [`host_dylib`] links. They stay valid until the next
     /// build of this architecture into the same `out_dir`.
     pub objects: Vec<PathBuf>,
     /// The same objects in the object directory ([`obj_dir`]), for
@@ -597,7 +596,7 @@ pub struct Build {
     pub reused: usize,
     /// Sources in the cold tier ([`Tiers`]); 0 without tiers.
     pub cold: usize,
-    /// Wall time for compiling (not archiving).
+    /// Wall time for compiling.
     pub compile_secs: f64,
     /// CPU seconds of the compiler processes, user plus system
     /// ([`crate::usage`]).
@@ -610,12 +609,8 @@ pub struct Build {
     pub slowest: Vec<(String, f64)>,
     /// Toolchain probes, source hashing and pin management.
     pub cache_secs: f64,
-    /// Archive validation or creation.
-    pub archive_secs: f64,
     /// Sum of object file sizes (debug info included).
     pub object_bytes: u64,
-    pub library: PathBuf,
-    pub library_bytes: u64,
 }
 
 #[derive(Debug)]
@@ -818,9 +813,9 @@ pub struct Prune {
 /// are never deleted, even if they alone exceed the cap. Temporaries left
 /// by a killed compile are deleted once they are an hour old.
 ///
-/// Another checkout's build is never broken by this: [`build`] archives
-/// and links its own hard links (or copies) of the objects, not the cache
-/// entries, so deleting an entry only costs a recompile later.
+/// Another checkout's build is never broken by this: [`build`] links its
+/// own hard links (or copies) of the objects, not the cache entries, so
+/// deleting an entry only costs a recompile later.
 pub fn prune_obj_cache(dir: &Path, max_bytes: u64, keep: &HashSet<PathBuf>) -> Result<Prune, Error> {
     let now = timeline::host_clock::system_now();
     let mut objs = Vec::new();
@@ -872,9 +867,9 @@ pub fn install_header(src_dir: &Path, h2abi: &Path) -> Result<(), Error> {
 }
 
 /// Compile every `.c` in `src_dir` (which must hold `h2gen.h`, `h2simd.h`,
-/// `h2x87.h` and `h2abi.h`) for `arch`, and archive them into `out_dir/libh2gen-<arch>.a`.
-/// Objects go to [`obj_dir`] and are pinned under `out_dir` (see
-/// [`build_in`]).
+/// `h2x87.h` and `h2abi.h`) for `arch`. Objects go to [`obj_dir`] and are
+/// pinned under `out_dir` (see [`build_in`]); [`host_dylib`] links the
+/// pins.
 pub fn build(src_dir: &Path, out_dir: &Path, arch: Arch, jobs: usize) -> Result<Build, Error> {
     build_with(src_dir, out_dir, arch, jobs, &compiler()?)
 }
@@ -909,83 +904,6 @@ fn touch(path: &Path) -> std::io::Result<()> {
     std::fs::File::options().append(true).open(path)?.set_modified(timeline::host_clock::system_now())
 }
 
-/// The member names of the static library `lib`, from `ar -t`.
-pub fn archive_members(lib: &Path) -> Result<Vec<String>, Error> {
-    archive_members_with(Path::new("ar"), lib)
-}
-
-/// [`archive_members`] for `arch`'s archives: `llvm-ar t` for Windows,
-/// whose `llvm-lib` archives name members by the path they were given.
-pub fn archive_members_for(arch: Arch, lib: &Path) -> Result<Vec<String>, Error> {
-    if matches!(arch, Arch::X86_64Windows | Arch::X86_64Linux) {
-        archive_members_with(&llvm_tool("llvm-ar")?, lib)
-    } else {
-        archive_members(lib)
-    }
-}
-
-fn archive_members_with(ar: &Path, lib: &Path) -> Result<Vec<String>, Error> {
-    let o = Command::new(ar).arg("t").arg(lib).output().map_err(|e| err(format!("running {}: {e}", ar.display())))?;
-    if !o.status.success() {
-        return Err(Error(format!("{} t {}: {}", ar.display(), lib.display(), String::from_utf8_lossy(&o.stderr))));
-    }
-    Ok(String::from_utf8_lossy(&o.stdout)
-        .lines()
-        .filter(|l| !l.is_empty() && !l.starts_with("__.SYMDEF"))
-        .map(|l| Path::new(l).file_name().map_or_else(|| l.to_owned(), |n| n.to_string_lossy().into_owned()))
-        .collect())
-}
-
-/// Whether `lib` holds exactly the objects `names` (sorted).
-fn archive_matches(arch: Arch, lib: &Path, names: &[String]) -> bool {
-    lib.exists()
-        && archive_members_for(arch, lib).is_ok_and(|mut m| {
-            m.sort();
-            m == names
-        })
-}
-
-/// Archive `objects` into the static library `library`: written to a
-/// temporary, checked to hold exactly `objects`, then renamed into place.
-/// Apple's libtool warns about a missing input and still exits 0, so any
-/// diagnostic from it is a failure too. On failure `library` is untouched.
-pub fn archive(library: &Path, objects: &[PathBuf]) -> Result<(), Error> {
-    archive_for(Arch::host(), library, objects)
-}
-
-/// [`archive`] for `arch`'s objects: `llvm-lib` for Windows (Apple's
-/// libtool takes only Mach-O), GNU-format llvm-ar for ELF, libtool on Apple targets.
-pub fn archive_for(arch: Arch, library: &Path, objects: &[PathBuf]) -> Result<(), Error> {
-    let mut names: Vec<String> = objects.iter().map(|o| o.file_name().unwrap().to_string_lossy().into_owned()).collect();
-    names.sort();
-    if let Some(o) = objects.iter().find(|o| !o.is_file()) {
-        return Err(Error(format!("archiving {}: {} is missing", library.display(), o.display())));
-    }
-    let tmp = Temporary::new(library).map_err(err)?;
-    let out = if arch.is_windows() {
-        let mut out = OsString::from("/out:");
-        out.push(tmp.path());
-        let mut args = vec![OsString::from("/nologo"), out];
-        args.extend(objects.iter().map(|path| path.as_os_str().to_owned()));
-        Ok(run_coff_tool("llvm-lib", &args, tmp.path())?)
-    } else if arch == Arch::X86_64Linux {
-        // llvm-ar updates existing archives. Temporary reserves an empty file.
-        std::fs::write(tmp.path(), b"!<arch>\n").map_err(err)?;
-        Command::new(llvm_tool("llvm-ar")?).args(["--format=gnu", "rcs"]).arg(tmp.path()).args(objects).output()
-    } else {
-        Command::new("libtool").args(["-static", "-no_warning_for_no_symbols", "-o"]).arg(tmp.path()).args(objects).output()
-    }
-    .map_err(|e| err(format!("running the archiver: {e}")))?;
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    if !out.status.success() || !stderr.trim().is_empty() {
-        return Err(err(format!("archiving: {stderr}")));
-    }
-    if !archive_matches(arch, tmp.path(), &names) {
-        return Err(err(format!("archive {} does not hold exactly the {} objects given", tmp.path().display(), names.len())));
-    }
-    tmp.publish(library).map_err(err)
-}
-
 /// The absolute source directory and the clang flag that names it `.` in
 /// debug info. An object's line tables then name `./shard_NNNNN.c`, the
 /// same from every output directory, so an object a shared `H2_OBJ_CACHE`
@@ -1005,10 +923,11 @@ fn source_prefix_map(src_dir: &Path) -> Result<(PathBuf, OsString), Error> {
 ///
 /// Every object of the build is pinned in `out_dir/pin/<arch>` (a hard
 /// link to the cache entry, or a copy across file systems) before it is
-/// used, and the archive and [`host_dylib`] read the pins. A shared cache
-/// pruned by another checkout mid-build can then only make this build
-/// recompile, never lose an input. The archive is written by [`archive`];
-/// an existing one is reused only if it holds exactly the build's objects.
+/// used, and [`host_dylib`] links the pins. A shared cache pruned by
+/// another checkout mid-build can then only make this build recompile,
+/// never lose an input. Nothing is archived: the link takes the objects,
+/// so a static library would be a second copy of every object that
+/// nothing reads (docs/recompiler/emit/build-cache.md).
 pub fn build_in(src_dir: &Path, out_dir: &Path, obj_dir: &Path, arch: Arch, jobs: usize, cc: &Path) -> Result<Build, Error> {
     build_tiered(src_dir, out_dir, obj_dir, arch, jobs, cc, Tiers::from_env()?.as_ref())
 }
@@ -1197,18 +1116,9 @@ pub fn build_tiered(
         let m = std::fs::metadata(o).map_err(|e| err(format!("pinned object {}: {e}", o.display())))?;
         object_bytes += m.len();
     }
-    let archive_start = Instant::now();
-    let library = out_dir.join(format!("libh2gen-{}.a", arch.name()));
-    // Object names embed their content keys, so the same member names mean
-    // the same archive: skip archiving when it already holds exactly these.
-    let mut names: Vec<String> = objects.iter().map(|o| o.file_name().unwrap().to_string_lossy().into_owned()).collect();
-    names.sort();
-    // Written by earlier versions, which trusted it over the archive.
-    let _ = std::fs::remove_file(library.with_extension("a.members"));
-    if !archive_matches(arch, &library, &names) {
-        archive_for(arch, &library, &objects)?;
-    }
-    let library_bytes = std::fs::metadata(&library).map(|m| m.len()).unwrap_or(0);
+    // The static library earlier builds wrote: a copy of every object that
+    // nothing read.
+    let _ = std::fs::remove_file(out_dir.join(format!("libh2gen-{}.a", arch.name())));
     Ok(Build {
         arch,
         compiled: todo.len(),
@@ -1221,10 +1131,7 @@ pub fn build_tiered(
         compile_peak_bytes: compile_cost.child_peak_bytes,
         slowest,
         cache_secs,
-        archive_secs: archive_start.elapsed().as_secs_f64(),
         object_bytes,
-        library,
-        library_bytes,
     })
 }
 
@@ -2093,7 +2000,6 @@ mod tests {
         assert_eq!((changed.compiled, changed.reused), (1, 1));
         assert_ne!(first.objects[0], changed.objects[0]);
         assert_eq!(first.objects[1], changed.objects[1]);
-        assert_eq!(archive_members(&changed.library).unwrap(), member_names(&changed));
         for name in ["h2gen.h", "h2simd.h", "h2x87.h", "h2abi.h"] {
             std::fs::write(src.join(name), "/* changed support */\n").unwrap();
             let changed = build();
@@ -2348,10 +2254,13 @@ mod tests {
         intact(&abi, &src.join("h2abi.h"));
         let out = dir.join("out");
         std::fs::create_dir(&out).unwrap();
+        // A static library an earlier build left is a stale copy of the
+        // objects: the build deletes the name, never the linked file.
         let archive = out.join(format!("libh2gen-{}.a", Arch::host().name()));
         let archive_sentinel = alias("archive", &archive);
         let first = build_with(&src, &out, Arch::host(), 1, &cc).unwrap();
-        intact(&archive_sentinel, &archive);
+        assert!(!archive.exists());
+        assert_eq!(std::fs::read(&archive_sentinel).unwrap(), b"sentinel\n");
         let object = std::fs::metadata(&first.objects[0]).unwrap();
         let cached = std::fs::metadata(&first.cache_objects[0]).unwrap();
         assert_eq!((object.dev(), object.ino()), (cached.dev(), cached.ino()));
@@ -2387,8 +2296,8 @@ mod tests {
     }
 
     /// Another checkout pruning a shared cache to nothing between this
-    /// build and its archive/link: the pins keep every input, the archive
-    /// is complete, and the next build restores the cache from the pins.
+    /// build and its link: the pins keep every input, and the next build
+    /// restores the cache from the pins.
     #[test]
     fn a_concurrent_prune_never_loses_an_input() {
         let Ok(cc) = compiler() else {
@@ -2405,11 +2314,9 @@ mod tests {
         let p = prune_obj_cache(&cache, 0, &HashSet::new()).unwrap();
         assert_eq!(p.removed, 1);
         assert!(!a.cache_objects[0].exists());
-        // This build's archive and objects are intact: archive them again
-        // (as a build that lost the race would) and link them.
+        // This build's objects are intact: link them, as a build that lost
+        // the race would.
         assert!(a.objects[0].exists());
-        assert_eq!(archive_members(&a.library).unwrap(), member_names(&a));
-        archive(&a.library, &a.objects).unwrap();
         host_dylib(&a, &src, &[], &dir.join("a.dylib")).unwrap();
         // Rebuilding reuses the pin and puts the cache entry back.
         let again = build_in(&src, &out, &cache, Arch::host(), 1, &cc).unwrap();
@@ -2419,47 +2326,7 @@ mod tests {
         prune_obj_cache(&cache, 0, &HashSet::new()).unwrap();
         let b = build_in(&src, &dir.join("b"), &cache, Arch::host(), 1, &cc).unwrap();
         assert_eq!((b.compiled, b.reused), (1, 0));
-        assert_eq!(archive_members(&b.library).unwrap(), member_names(&b));
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    /// An archive missing an object is never produced, and an existing
-    /// incomplete one is never trusted.
-    #[test]
-    fn an_incomplete_archive_is_never_accepted() {
-        let Ok(cc) = compiler() else {
-            eprintln!("SKIPPED an_incomplete_archive_is_never_accepted: no clang");
-            return;
-        };
-        let dir = std::env::temp_dir().join(format!("h2-incomplete-archive-{}", std::process::id()));
-        let src = tiny_tree(&dir);
-        let out = dir.join("out");
-        let a = build_in(&src, &out, &dir.join("cache"), Arch::host(), 1, &cc).unwrap();
-        let before = std::fs::read(&a.library).unwrap();
-        // A missing input fails without touching the library.
-        let missing = vec![a.objects[0].clone(), dir.join("gone.o")];
-        assert!(archive(&a.library, &missing).is_err());
-        assert_eq!(std::fs::read(&a.library).unwrap(), before);
-        // libtool given a missing input warns and exits 0; that is a failure.
-        if Arch::host().is_macos() {
-            let lt = Command::new("libtool")
-                .args(["-static", "-no_warning_for_no_symbols", "-o"])
-                .arg(dir.join("probe.a"))
-                .arg(&a.objects[0])
-                .arg(dir.join("gone.o"))
-                .output()
-                .unwrap();
-            if lt.status.success() {
-                assert!(!lt.stderr.is_empty(), "libtool reports the missing input");
-            }
-        }
-        // An empty archive left in place (and the old stamp claiming it
-        // is complete) is rebuilt.
-        std::fs::write(&a.library, "!<arch>\n").unwrap();
-        std::fs::write(a.library.with_extension("a.members"), member_names(&a).join("\n") + "\n").unwrap();
-        let again = build_in(&src, &out, &dir.join("cache"), Arch::host(), 1, &cc).unwrap();
-        assert_eq!(archive_members(&again.library).unwrap(), member_names(&again));
-        assert!(!again.library.with_extension("a.members").exists());
+        assert!(b.objects[0].exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -2487,7 +2354,7 @@ mod tests {
         let b = build_in(&src, &dir.join("b"), &cache, Arch::host(), 1, &cc).unwrap();
         assert_eq!((b.compiled, b.reused), (0, 1));
         assert_eq!(a.cache_objects, b.cache_objects);
-        assert!(b.library.exists() && b.library != a.library);
+        assert_ne!(a.objects, b.objects, "each output links its own pins");
         let mtime = std::fs::metadata(&b.cache_objects[0]).unwrap().modified().unwrap();
         assert!(mtime > old, "reuse refreshes the LRU time");
         assert!(!dir.join("a/obj").exists(), "nothing under out_dir/obj");

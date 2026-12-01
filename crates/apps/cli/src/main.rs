@@ -361,7 +361,7 @@ const USAGE: &str = "usage: h2 <command> [disc]
   emit [--out <dir>] [--abi-header <h2abi.h>] [--no-build] [--run-entry]
        [--arch host|all|arm64|x86_64|tvos|ios|windows|x86_64-linux] [--jobs N] [--no-emit-cache]
        [--allow-repo-output] [--passes <spec>]
-                          generate C and build the host static lib (default out:
+                          generate C and compile the host's objects (default out:
                           $TMPDIR/h2gen); --arch all builds both architectures;
                           --run-entry runs the entry through the generated code
                           repository output requires --allow-repo-output
@@ -1301,16 +1301,13 @@ fn run_emit(path: &Path, opts: &LiftOpts) -> Result<()> {
     for arch in arches {
         let b = emit::compile::build_in(&src, &out, &object_cache, arch, jobs, &compiler)?;
         println!(
-            "{:<7} {} compiled, {} cached, {:.3}s clang, {:.3}s cache, {:.3}s archive ({jobs} jobs); objects {:.1} MB, {} {:.1} MB",
+            "{:<7} {} compiled, {} cached, {:.3}s clang, {:.3}s cache ({jobs} jobs); objects {:.1} MB",
             arch.name(),
             b.compiled,
             b.reused,
             b.compile_secs,
             b.cache_secs,
-            b.archive_secs,
-            b.object_bytes as f64 / 1e6,
-            b.library.display(),
-            b.library_bytes as f64 / 1e6
+            b.object_bytes as f64 / 1e6
         );
         built.extend(b.cache_objects.iter().cloned());
         if arch == emit::compile::Arch::host() {

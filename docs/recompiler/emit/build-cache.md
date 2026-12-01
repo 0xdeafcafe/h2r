@@ -158,7 +158,7 @@ truncating an existing one, so an output hard-linked into a repository
 cannot change that repository file. Unchanged generated files keep their
 existing bytes and timestamps.
 
-Compiler objects, bridge objects, static archives and host dylibs are also
+Compiler objects, bridge objects and host dylibs are also
 produced at fresh reserved temporary paths before publication. Failed writes
 or tools leave the old destination intact and remove unfinished temporaries.
 A successful compiler action must produce nonempty output before it can be
@@ -274,7 +274,7 @@ read it, a `use` build compiles, links and computes the same result, and
 `H2_OPT=3` and `H2_CPU` build; each keys its objects apart.
 
 The CLI prints emission receipt validation, analysis, lift/plan, C emission,
-object dependency/driver discovery, hash/pin work, clang wall time, archive validation/creation,
+object dependency/driver discovery, hash/pin work, clang wall time,
 host bridge compilation plus linking, and total wall time. A warm run still
 validates source and toolchain contents; `--run-entry` also rebuilds the
 small host bridge, links, loads and executes the image entry.
@@ -293,7 +293,11 @@ object cache identity. Measured results are in [notes/build-perf.md](notes/build
 
 `h2 build`, and `h2 run`/`play` when they rebuild, don't use the emission
 receipt above. They write `<out>/src`, compile it with the same object
-cache, link `libh2game.dylib` and stamp it (docs/runtime/boot.md).
+cache, link `libh2game.dylib` from the pinned objects and stamp it
+(docs/runtime/boot.md). No static library is written: it would be a
+second copy of every object, about 465 MB for the retail image, that
+nothing reads, rewritten whole after any change
+([notes/2026-12-01-build-output.md](notes/2026-12-01-build-output.md)).
 `H2_EMIT_TARGET` (`host` or unset, `macos`, `tvos`, `ios`, `windows`) picks
 what they compile for; the target is in the objects' flags and the stamp
 ([windows.md](../../apps/app/windows.md), [tvos.md](../../apps/h2host/tvos.md),
@@ -324,8 +328,8 @@ what they compile for; the target is in the objects' flags and the stamp
   - *Keying* runs about two clang probes, not two per source (above).
   - Only shards whose C changed are rewritten and compiled.
 - `build` prints every phase: analyze (whether it was cached, and how many
-  discovery rounds it ran), lift, plan, emit, keying, compiling, archive,
-  link and the total. Each line ends with the phase's cost
+  discovery rounds it ran), lift, plan, emit, keying, compiling, link
+  and the total. Each line ends with the phase's cost
   (`emit::usage`): `cpu` is this process's CPU seconds in the phase,
   `peak` its peak resident set so far (a high-water mark: the phase that
   raises it is the one whose number grows), and while clang runs,

@@ -151,8 +151,8 @@ target triple. The sysroot path is specific to the build machine.
 The Linux clang config selects `-fPIC -fvisibility=hidden`. Generated
 handlers are reachable through the exported `h2gen_module` registry.
 The boot host also looks up `h2gen_module_abi_version`,
-`h2boot_install_v3` and `h2x87bridge_install`. LLVM's archiver writes a
-GNU archive of the shards. For the loadable image clang invokes lld with
+`h2boot_install_v3` and `h2x87bridge_install`. For the loadable image
+clang invokes lld on the shard objects with
 `-shared`, sets the SONAME to the published basename, and links libm.
 
 The boot and x87 bridges are linked into the module. The host installs

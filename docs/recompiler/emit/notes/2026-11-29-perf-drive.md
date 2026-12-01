@@ -59,4 +59,4 @@ objects; per-image dead FP exception state.
 
 ## Measured
 
-Nothing yet.
+- 2026-12-01, candidate 5 (no archive step): built. The archive was 465 MB per image dir and was rewritten whole after any change; sizes in [2026-12-01-build-output.md](2026-12-01-build-output.md). Its seconds are not timed yet.

@@ -74,7 +74,6 @@ cargo check -Zbuild-std --target x86_64-pc-windows-msvc --workspace
 | compile | clang `-target arm64-apple-macos11` | the same clang, `-target x86_64-pc-windows-msvc -fms-runtime-lib=static -isystem $H2_XWIN/crt/include -isystem $H2_XWIN/sdk/include/ucrt` |
 | codegen | `-O1` (`H2_OPT`) | `-O2` unless `H2_OPT` says otherwise, and `-march=x86-64-v3 -mtune=znver2 -fno-math-errno` (`Arch::default_opt`, `Arch::codegen_flags`) |
 | objects | `shard.arm64.<key>.o` | `shard.x86_64-windows.<key>.o` (keyed apart) |
-| archive | libtool | `llvm-lib` (Apple's libtool takes only Mach-O) |
 | link | `clang -dynamiclib` | `lld-link /dll /noimplib`, against the native or cross-toolchain libraries |
 | module | `libh2game.dylib` | `h2game.dll` |
 | exports | every global | only what is marked `H2_EXPORT` (see below) |

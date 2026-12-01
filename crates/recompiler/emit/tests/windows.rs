@@ -90,13 +90,7 @@ fn a_generated_module_links_into_a_windows_dll_exporting_only_the_host_symbols()
     let b = compile::build(&src, &dir, Arch::X86_64Windows, 2).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(b.arch, Arch::X86_64Windows);
     assert!(b.objects.iter().all(|o| o.to_string_lossy().contains(".x86_64-windows.")), "{:?}", b.objects);
-    // The archive is llvm-lib's and holds exactly the objects.
-    let mut members = compile::archive_members_for(Arch::X86_64Windows, &b.library).unwrap();
-    members.sort();
-    let mut want: Vec<String> = b.objects.iter().map(|o| o.file_name().unwrap().to_string_lossy().into_owned()).collect();
-    want.sort();
-    assert_eq!(members, want);
-    // The same build again reuses every object and the archive.
+    // The same build again reuses every object.
     let again = compile::build(&src, &dir, Arch::X86_64Windows, 2).unwrap();
     assert_eq!((again.compiled, again.reused), (0, b.objects.len()));
 

@@ -858,8 +858,8 @@ Its semantics:
 
 Objects are compiled with clang at `-std=c11 -fno-strict-aliasing
 -fno-fast-math -ffp-contract=off` plus the profile flags, for
-`arm64-apple-macos11` or `x86_64-apple-macos11`, and archived as
-`libh2gen-<arch>.a`. `h2 emit` defaults to the host architecture; use
+`arm64-apple-macos11` or `x86_64-apple-macos11`, and linked into the
+module straight from the objects; no static library is written. `h2 emit` defaults to the host architecture; use
 `--arch all` for both, or `--arch arm64` / `--arch x86_64` for one.
 `--jobs N` selects clang parallelism (default: available cores). The profile is `-O1 -gline-tables-only` by default;
 `H2_OPT` (`0`, `1`, `g`, `s`, `2`) picks the optimisation level and
@@ -889,11 +889,9 @@ directory, which several checkouts can share: an object's name is
 writes a per-process temporary that is renamed into place, so two builds
 never see a partial object. Reusing an object refreshes its modification
 time. Each build pins its objects in `<out>/pin/<arch>` (hard links, or
-copies across file systems) and archives and links the pins, so another
-checkout pruning the shared cache can only cost a recompile. The archive
-is written to a temporary, checked with `ar -t` to hold exactly the
-build's objects, and renamed into place; any libtool diagnostic is a
-failure. An existing archive is reused only if it passes the same check.
+copies across file systems) and links the pins, so another checkout
+pruning the shared cache can only cost a recompile. A
+`libh2gen-<arch>.a` left by an older build is deleted.
 
 With `H2_OBJ_CACHE_MAX` set (`20G`, `512M`, or bytes), `h2 emit` then
 deletes objects oldest first until the directory fits the cap. It never
