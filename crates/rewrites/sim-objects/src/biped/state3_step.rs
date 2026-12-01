@@ -106,7 +106,7 @@ pub async fn state3_step<H: Callout>(h: &mut H, entry: u32, object: u32) -> u8 {
             }
             let vector = h.read_u32(WAKE_VECTOR);
             h.write_u8(body.wrapping_add(0x34b), 2);
-            h.call("biped state 1 wake b77d0", GuestCall::new(WAKE).esi(object).args([vector])).await;
+            h.call("biped state 1 wake b77d0", GuestCall::new(WAKE).eax(vector).esi(object).args([vector])).await;
             h.call("biped state 1 request 1c3770", GuestCall::new(REQUEST).args([object, 0])).await;
             let counter = h.read_u32(COUNTER);
             h.write_u32(counter.wrapping_add(0x1130), h.read_u32(counter.wrapping_add(0x1130)).wrapping_sub(1));
