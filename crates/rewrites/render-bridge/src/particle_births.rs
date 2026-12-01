@@ -117,7 +117,7 @@ pub fn batches(m: &dyn GuestMemory, draw: u32, emitted: &[Emitted]) -> Result<Ve
         let key = Key { definition, bitmap, tint: e.tint, size: e.size };
         let inputs = e.inputs.map(f32::from_bits);
         let (position, axis) = (e.position.map(f32::from_bits), e.axis.map(f32::from_bits));
-        let spawn = nm::spawn(&inputs, position, axis, e.words, e.packed, e.particle);
+        let spawn = nm::spawn(&inputs, e.cached, position, axis, e.words, e.packed, e.particle);
         match out.last_mut() {
             Some(b) if b.key == key => b.spawns.push(spawn),
             _ => out.push(Batch { key, spawns: vec![spawn] }),
@@ -152,10 +152,25 @@ mod tests {
             size: size.to_bits(),
             tint: [1.0f32; 4].map(f32::to_bits),
             inputs,
+            cached: 0x4803,
             words: 0x0001_0000,
             packed: 0x00ff_0000,
             lane: 0,
         }
+    }
+
+    /// 05a's `hyperspace_ripple_expanding` (mask `0x4805`, no input 1): the
+    /// age slot holds the block's old bytes, and its birth still has the
+    /// walk's life and a positive lifetime.
+    #[test]
+    fn a_definition_that_never_reads_the_age_keeps_its_life_over_junk_in_the_slot() {
+        let mut e = emitted(0x100, 1.0);
+        e.cached = 0x4805;
+        e.inputs[1] = 0xe164_0001;
+        let b = batches(&world(), DRAW, &[e]).unwrap();
+        let s = b[0].spawns[0];
+        assert!(s.lifetime > 0.0, "a negative lifetime reads as life 0 on the GPU");
+        assert_eq!(s.age / s.lifetime, 0.5);
     }
 
     #[test]

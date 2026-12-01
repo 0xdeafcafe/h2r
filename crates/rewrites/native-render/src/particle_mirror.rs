@@ -67,9 +67,24 @@ pub fn check(class: u16) -> Result<(), Refused> {
 /// The birth for a particle with the cached `inputs` of its block, at
 /// `position` with the callback's `axis`, with its `+0x14` `words` and
 /// `+0x3c` packed tint. `id` is the particle's address.
-pub fn spawn(inputs: &[f32; 16], position: [f32; 3], axis: [f32; 3], words: u32, packed: u32, id: u32) -> Spawn {
-    let (life, age) = (inputs[0], inputs[1]);
-    let lifetime = if life > 0.0 { age / life } else { f32::INFINITY };
+///
+/// `cached` is the block's mask of inputs that hold a value
+/// (`Emitted::cached`). A definition whose properties do not read input 1
+/// (its `+0x98` mask lacks bit 1, as `hyperspace_ripple_expanding`'s does)
+/// never has it cached, and the slot holds the block's old bytes
+/// (`0xe1640001`, -2.6e20, on 05a): taken as the age they make a negative
+/// lifetime, which the GPU reads as life 0. Nothing reads the age then, so
+/// it is the life and the lifetime one: the GPU's life, age over lifetime,
+/// is the guest's input 0 either way.
+pub fn spawn(inputs: &[f32; 16], cached: u32, position: [f32; 3], axis: [f32; 3], words: u32, packed: u32, id: u32) -> Spawn {
+    let life = inputs[0];
+    let (age, lifetime) = if cached & 2 == 0 {
+        (if life > 0.0 { life } else { 0.0 }, 1.0)
+    } else if life > 0.0 {
+        (inputs[1], inputs[1] / life)
+    } else {
+        (inputs[1], f32::INFINITY)
+    };
     Spawn {
         position,
         lifetime,
@@ -130,7 +145,7 @@ mod tests {
         inputs[14] = 0.3;
         inputs[15] = 0.4;
         inputs[11] = 0.75;
-        let s = spawn(&inputs, [1.0, 2.0, 3.0], [0.0, 0.5, 2.0], 0x0003_0001, 0x00aa_bbcc, 0x4c_1000);
+        let s = spawn(&inputs, 0xffff, [1.0, 2.0, 3.0], [0.0, 0.5, 2.0], 0x0003_0001, 0x00aa_bbcc, 0x4c_1000);
         assert_eq!(s.age, 1.5);
         assert_eq!(s.lifetime, 6.0, "life is age over lifetime");
         assert_eq!(s.random, [0.1, 0.2, 0.3, 0.4], "inputs 2, 3, 14, 15");
@@ -143,7 +158,7 @@ mod tests {
     #[test]
     fn the_guest_inputs_the_gpu_lacks_ride_with_the_birth() {
         let inputs: [f32; 16] = std::array::from_fn(|i| i as f32 * 0.5);
-        let s = spawn(&inputs, [0.0; 3], [0.0; 3], 0, 0, 1);
+        let s = spawn(&inputs, 0xffff, [0.0; 3], [0.0; 3], 0, 0, 1);
         assert_eq!(s.guest, [2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0, 6.0, 6.5, 0.0, 0.0, 0.0], "inputs 4 to 10, 12, 13");
     }
 
@@ -168,8 +183,21 @@ mod tests {
     }
 
     #[test]
+    fn an_uncached_age_is_not_read_so_the_life_survives_junk_in_its_slot() {
+        // 05a's `hyperspace_ripple_expanding`: mask `0x4805`, input 1 never cached.
+        let mut inputs = [0.0; 16];
+        inputs[0] = 0.5;
+        inputs[1] = f32::from_bits(0xe164_0001);
+        let s = spawn(&inputs, 0x4805, [0.0; 3], [0.0; 3], 0, 0, 1);
+        assert!(s.lifetime > 0.0 && s.age.is_finite());
+        assert_eq!(s.age / s.lifetime, 0.5, "the GPU's life is input 0");
+        let held = spawn(&inputs, 0x4807, [0.0; 3], [0.0; 3], 0, 0, 1);
+        assert_eq!(held.age, inputs[1], "a cached age is the guest's");
+    }
+
+    #[test]
     fn a_particle_at_life_zero_has_an_unbounded_lifetime_so_its_life_reads_zero() {
-        let s = spawn(&[0.0; 16], [0.0; 3], [0.0; 3], 0, 0, 1);
+        let s = spawn(&[0.0; 16], 0xffff, [0.0; 3], [0.0; 3], 0, 0, 1);
         assert_eq!((s.age, s.lifetime), (0.0, f32::INFINITY));
         assert_eq!(s.age / s.lifetime, 0.0);
     }

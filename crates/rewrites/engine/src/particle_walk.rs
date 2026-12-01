@@ -107,6 +107,11 @@ pub struct Emitted {
     /// The block's sixteen inputs once the callback has cached the
     /// definition's (`particle_mirror::spawn`'s `inputs`).
     pub inputs: [u32; 16],
+    /// The block's cached mask (`+0x44`) after the callback's caching: the
+    /// inputs whose slots in `inputs` hold a value. The rest are whatever
+    /// the block's memory held (retail never reads them: a definition's
+    /// `+0x98` mask names the inputs its properties read).
+    pub cached: u32,
     /// The particle's `+0x14` and `+0x3c`.
     pub words: u32,
     pub packed: u32,
@@ -474,6 +479,7 @@ pub fn walk(m: &dyn GuestMemory, call: Call, mxcsr: u32, fcw: u16) -> Result<Wal
                     size: props.size,
                     tint: [props.alpha, props.rgb[0], props.rgb[1], props.rgb[2]],
                     inputs,
+                    cached: x.u32(state + 0x44)?,
                     words: x.u32(p.wrapping_add(0x14))?,
                     packed: x.u32(p.wrapping_add(0x3c))?,
                     lane: x.u16(p.wrapping_add(0x1a))?,

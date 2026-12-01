@@ -680,6 +680,7 @@ mod tests {
             size: 0,
             tint: [0; 4],
             inputs: [0; 16],
+            cached: 0,
             words: 0,
             packed: 0,
             lane: 0,

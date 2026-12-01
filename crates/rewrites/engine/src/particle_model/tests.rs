@@ -63,6 +63,7 @@ fn particle(size: f32, axis: [f32; 3]) -> Emitted {
         size: f(size),
         tint: [f(0.25), f(0.5), f(0.75), f(1.0)],
         inputs: [0; 16],
+        cached: 0,
         words: 0,
         packed: 0,
         lane: 0,
