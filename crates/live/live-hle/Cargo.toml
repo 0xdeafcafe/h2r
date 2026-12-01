@@ -5,6 +5,12 @@ edition.workspace = true
 version.workspace = true
 license.workspace = true
 
+[features]
+# The browser's in-memory socket adapter (src/host_memory.rs) natively, to
+# run a game with the sockets the browser gets
+# (docs/runtime/web-runtime/web-runtime.md, "The network").
+memory-sockets = []
+
 [dependencies]
 timeline = { path = "../../runtime/timeline" }
 actor-net = { path = "../actor-net" }

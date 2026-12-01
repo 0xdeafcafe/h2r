@@ -22,12 +22,23 @@ mod mutes;
 pub use client::{HostPublisher, Retry, ServerOptions, ServerStatus};
 pub use messages::{ATTACHMENT_CAP, SUMMARY_SIZE};
 pub mod entries;
-#[cfg(unix)]
+#[cfg(all(unix, not(feature = "memory-sockets")))]
 mod host;
-// No Winsock port yet, and no sockets in the browser: the network is down.
-#[cfg(any(windows, target_arch = "wasm32"))]
+// No Winsock port yet: the network is down.
+#[cfg(all(windows, not(feature = "memory-sockets")))]
 #[path = "host_windows.rs"]
 mod host;
+// No sockets in the browser: the title's sockets live in memory, and the
+// feature runs the same natively (docs/runtime/web-runtime/web-runtime.md, "The network").
+#[cfg(any(target_arch = "wasm32", feature = "memory-sockets"))]
+#[path = "host_memory.rs"]
+mod host;
+// Its tests run on every host.
+#[cfg(all(test, not(any(target_arch = "wasm32", feature = "memory-sockets"))))]
+#[allow(dead_code)]
+#[path = "host_memory.rs"]
+mod host_memory;
+
 mod matchmaking;
 mod network;
 mod network_config;

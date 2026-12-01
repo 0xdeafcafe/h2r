@@ -565,12 +565,19 @@ No Live client runs in the browser's plan yet: the plan's `Host::live` is
   `h2live`, which a worker on the origin can read, and `accountsFile` writes
   the native `accounts.json`).
 
-The game's own traffic between co-op peers is UDP between the XNet ports
-([live-coop-live.md](../../live/coop/live-coop-live.md), section 15.2), and the
-browser's socket adapter is down (`host_windows.rs`, WSASYSNOTREADY). A
-browser peer needs its guest datagrams carried in the relay's messages and
-a native peer that bridges them into its own XNet sockets, as the
-dedicated tunnel does for a host (`tunnel_client.rs`); neither exists.
+The title's own sockets are in memory (`crates/live/live-hle/src/host_memory.rs`):
+datagram sockets open, bind (port 0 takes a free one) and send, so the
+title sees a network. A datagram to a port the title has bound arrives
+there; any other is dropped. Stream sockets refuse to connect. Nothing
+waits: an empty socket answers `WSAEWOULDBLOCK` and readiness is answered
+at once. `live-hle`'s feature `memory-sockets` uses the same adapter
+natively, to run a game with the browser's sockets.
+
+The game's traffic between peers is UDP between the XNet ports
+([live-coop-live.md](../../live/coop/live-coop-live.md), section 15.2), so
+it goes nowhere from the browser. Carrying it to a dedicated host needs the
+dedicated tunnel (`tunnel_client.rs`) over the page's WebSocket, delivering
+into these sockets (`host_memory::deliver`); that does not exist.
 
 ## Rules and limits
 
