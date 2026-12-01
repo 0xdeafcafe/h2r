@@ -90,10 +90,14 @@ sequenceDiagram
    it sets the clocks the runtime's crates read: `timeline::set_now_ns` and
    `vfs::Timestamp::set_web_now`.
 6. The step's code (`frame::StepOutcome::code`) says whether to step again.
-   The result buffer holds a report line and, when `h2rt_saves()` is
-   nonzero, the kept partitions as a store blob first; then `h2rt_settings`
-   puts the settings text there when a save changed it. The worker keeps
-   both ("Kept between visits").
+   When `h2rt_saves()` is nonzero the result buffer starts with the kept
+   partitions as a store blob; then `h2rt_settings` puts the settings text
+   there when a save changed it. The worker keeps both ("Kept between
+   visits"). The step that ends the machine follows the saves with its
+   report line (`outcome=… slices=… ticks=… frames=… skipped=… detail=…`);
+   a runnable step writes none, and the page reads presents from
+   `h2rt_frames()`. The worker posts the page the first picture
+   (`picture-ready`) and the end, not every step.
 7. A title launch ends the machine. XLaunchNewImageA queues its request in
    XAPI and stops its thread (`xapi::register`, [xapi.md](../../platform/xapi/xapi.md#launch-utility-and-startup)).
    On that stop `WebMachine::step` takes the request (`set_launches`,
@@ -137,6 +141,7 @@ The page (`src/exports.rs`):
 | `h2rt_init(disc, version, registry, registry_len, strings, strings_len, base, count, options, options_len, saves, saves_len)` | boot; 0 or 1 with the error in the result buffer |
 | `h2rt_step()` | one step; returns `StepOutcome::code` (0 presented, 1 frame deadline, 2 budget, 3 exited, 4 stopped, 5 deadlock, 6 host stop, 7 failed, 8 launch) |
 | `h2rt_result_ptr()`, `h2rt_result_len()`, `h2rt_saves()` | the last call's result; the saved hard disk's length at its start |
+| `h2rt_frames()` | presents the steps have seen so far |
 | `h2rt_ram_base()`, `h2rt_ram_len()` | guest physical RAM in linear memory |
 | `h2rt_settings_load(ptr, len)` | feature `services`, before `h2rt_init`: the page's kept `settings.toml` text (UTF-8; 0 bytes for none) for the plan's settings store (`page_settings::set_text`); 0, or 1 when it is not UTF-8 |
 | `h2rt_settings()` | feature `services`, after a step's result is read: the settings text into the result buffer when a save changed it since the last call, its length; 0 (the buffer untouched) when nothing changed (`page_settings::changed`) |
@@ -207,7 +212,7 @@ live for the visit only.
 
 | Piece | Does |
 |---|---|
-| `web/src/halo2/liftedRun.ts` | the messages, the step report's parse, which file boots (a disc image; a game folder can't yet) |
+| `web/src/halo2/liftedRun.ts` | the messages, the ending step's report's parse, which file boots (a disc image; a game folder can't yet) |
 | `web/src/halo2/agentLink.ts` | the agent API on the dev server ("The agent API"): on localhost only, the relay's WebSocket opened before the boot (`agent=1` when it answers), its messages to `h2rt_agent_*`, and `h2rt_agent_serve`'s records back after each step and message |
 | `web/src/halo2/liveNet.ts` | the network's `h2rt` imports ("The network"): a synchronous `XMLHttpRequest` per request, the WebSockets by the runtime's ids, each socket event handed to `h2rt_net_event` |
 | `web/src/halo2/gameWorker.ts` | the sequence above: the runtime's glue imported, and its module and the lifter fetched from `web/public/halo2/game/` (or where the page names them), their bytes read posted as `download` against their Content-Lengths together (0 when one is missing or the body comes compressed; `sizeOf`, `runtimeWasmUrl` in `liftedRun.ts`) at most every 100 ms; the lift's stages as they start (the lifter's `env.h2lift_stage`, `liftStage` in `liftedRun.ts`), its end and a cache hit posted as `build` (`analyse`, `lift`, `plan`, `lower`, `done`, `cached`); a step that ends in a launch of the dashboard posted as `quit`; the canvas's device given to `h2rt_gpu`, the disc read with `FileReaderSync`, a step per `requestAnimationFrame` (a 60 Hz timer where the worker has none), on a clock that parks while the page is hidden (`frameClock` in `workerFrames.ts`; the page posts `visible` with `followVisibility`) so a hidden tab draws nothing |
@@ -655,8 +660,10 @@ services call `Hle::tick` between steps (`services::service`):
 - Its HTTP worker is a background service (`client::Service::run_worker`,
   `background::serve`, [background-work.md](../background/background-work.md)):
   the commands the game queued reach it at the start of the next step,
-  each request a synchronous one. `Hle::tick`, once a step, wakes it so
-  the heartbeat goes when due. A retry goes at once (`pause_for`). A
+  each request a synchronous one. `Hle::tick`, once a step, wakes it only
+  when the heartbeat is due (`client::NextPing`, which the worker moves on
+  after each ping); the steps between send it nothing. A retry goes at
+  once (`pause_for`). A
   host-facing read (`Pending::wait`, `client::Waits::Poll`) runs nothing:
   it takes what is there, keeps an unanswered request, and a read on a
   later step takes its answer

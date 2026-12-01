@@ -98,11 +98,25 @@ where
     }
 }
 
-/// In the browser, `observe` sees each queued job's name as it starts
-/// ([`run_queued`] or a [`Job::join`]): the web runtime logs them, so a
-/// job that never returns names itself. Natively it is not called.
-pub fn on_run(observe: fn(&str)) {
-    page::on_run(observe);
+/// A browser job or service turn that takes at least this long is
+/// reported to [`on_slow`]'s observer.
+pub const SLOW: std::time::Duration = std::time::Duration::from_millis(4);
+
+/// In the browser, `observe` sees each queued job, service turn and
+/// [`every`] call that took at least [`SLOW`], with its name and how long
+/// it took, after it returns: the web runtime logs them. Quick ones are not
+/// reported, so a step's few dozen turns cost no log line each. Natively it
+/// is not called.
+pub fn on_slow(observe: fn(&str, std::time::Duration)) {
+    page::on_slow(observe);
+}
+
+/// In the browser, the name of the job or service running now (the
+/// innermost, when one runs another), or `None` between them: the web
+/// runtime's panic hook prints it, so a job that panics names itself.
+/// Natively always `None`.
+pub fn running() -> Option<std::sync::Arc<str>> {
+    page::running()
 }
 
 /// Runs the jobs [`spawn`] queued in the browser, and any they queue, in
@@ -203,19 +217,44 @@ where
 mod page {
     use std::collections::VecDeque;
     use std::sync::{Arc, Mutex, MutexGuard};
+    use std::time::Duration;
+    use timeline::host_clock::Instant;
 
     type Work<T> = Box<dyn FnOnce() -> T + Send>;
 
     struct Slot<T> {
-        name: String,
+        name: Arc<str>,
         work: Option<Work<T>>,
         out: Option<T>,
     }
 
-    static OBSERVE: Mutex<Option<fn(&str)>> = Mutex::new(None);
+    static OBSERVE: Mutex<Option<fn(&str, Duration)>> = Mutex::new(None);
+    static RUNNING: Mutex<Option<Arc<str>>> = Mutex::new(None);
 
-    pub fn on_run(observe: fn(&str)) {
+    pub fn on_slow(observe: fn(&str, Duration)) {
         *lock(&OBSERVE) = Some(observe);
+    }
+
+    pub fn running() -> Option<Arc<str>> {
+        lock(&RUNNING).clone()
+    }
+
+    /// Runs `f` as `name`: [`running`] names it meanwhile (and, after a
+    /// panic in it, still does), and one that takes [`super::SLOW`] or
+    /// longer is reported.
+    fn timed<R>(name: &Arc<str>, f: impl FnOnce() -> R) -> R {
+        let outer = lock(&RUNNING).replace(Arc::clone(name));
+        let started = Instant::now();
+        let out = f();
+        let took = started.elapsed();
+        *lock(&RUNNING) = outer;
+        if took >= super::SLOW {
+            let observe = *lock(&OBSERVE);
+            if let Some(observe) = observe {
+                observe(name, took);
+            }
+        }
+        out
     }
 
     trait Queued: Send + Sync {
@@ -227,14 +266,10 @@ mod page {
             // Not held while the work runs: it may queue or join others.
             let (name, work) = {
                 let mut slot = lock(self);
-                (std::mem::take(&mut slot.name), slot.work.take())
+                (Arc::clone(&slot.name), slot.work.take())
             };
             let Some(work) = work else { return };
-            let observe = *lock(&OBSERVE);
-            if let Some(observe) = observe {
-                observe(&name);
-            }
-            let out = work();
+            let out = timed(&name, work);
             lock(self).out = Some(out);
         }
     }
@@ -250,7 +285,7 @@ mod page {
     }
 
     pub fn spawn<T: Send + 'static>(name: String, f: impl FnOnce() -> T + Send + 'static) -> Job<T> {
-        let slot = Arc::new(Mutex::new(Slot { name, work: Some(Box::new(f) as Work<T>), out: None }));
+        let slot = Arc::new(Mutex::new(Slot { name: name.into(), work: Some(Box::new(f) as Work<T>), out: None }));
         lock(&QUEUE).push_back(slot.clone());
         Job { slot }
     }
@@ -290,36 +325,64 @@ mod page {
     /// waits on another service ([`recv`] inside a handler, as a map load
     /// waits on the retire worker) runs that one; only a service already
     /// running further up the stack is skipped.
+    ///
+    /// The list is walked by index, not copied: while any pass runs,
+    /// places are only appended (a handler may start a service, which gets
+    /// its first turn at the next pass), and the services that ended are
+    /// dropped once the outermost pass is done, so a nested pass never
+    /// moves an outer one's index.
     fn run_services() -> bool {
         let mut ran = false;
-        // A copy of the list: a handler may start another service.
-        let places: Vec<Place> = lock(&SERVICES).clone();
-        for place in places {
-            let taken = lock(&place).take();
-            let Some(mut service) = taken else { continue };
+        let count = lock(&SERVICES).len();
+        *lock(&DEPTH) += 1;
+        for i in 0..count {
+            let place = Arc::clone(&lock(&SERVICES)[i]);
+            let taken = std::mem::replace(&mut *lock(&place), Turn::Running);
+            let Turn::Waiting(mut service) = taken else {
+                // Running further up the stack, or ended: left as it was.
+                *lock(&place) = taken;
+                continue;
+            };
             let (live, handled) = service();
             ran |= handled;
-            if live {
-                *lock(&place) = Some(service);
-            } else {
-                lock(&SERVICES).retain(|p| !Arc::ptr_eq(p, &place));
-            }
+            *lock(&place) = if live { Turn::Waiting(service) } else { Turn::Ended };
+        }
+        let mut depth = lock(&DEPTH);
+        *depth -= 1;
+        if *depth == 0 {
+            lock(&SERVICES).retain(|p| !matches!(*lock(p), Turn::Ended));
         }
         ran
     }
 
     /// A service's turn: whether it lives on, and whether it had messages.
     type Service = Box<dyn FnMut() -> (bool, bool) + Send>;
-    /// Where a service waits between turns: empty while it runs.
-    type Place = Arc<Mutex<Option<Service>>>;
+
+    /// Where a service is between turns.
+    enum Turn {
+        Waiting(Service),
+        /// Its turn is on the stack.
+        Running,
+        /// It stopped; the outermost pass drops it.
+        Ended,
+    }
+
+    type Place = Arc<Mutex<Turn>>;
 
     static SERVICES: Mutex<Vec<Place>> = Mutex::new(Vec::new());
+    /// How many [`run_services`] passes are on the stack.
+    static DEPTH: Mutex<u32> = Mutex::new(0);
+
+    fn add_service(service: Service) {
+        lock(&SERVICES).push(Arc::new(Mutex::new(Turn::Waiting(service))));
+    }
 
     pub fn serve<T: Send + 'static>(
         name: String,
         receiver: std::sync::mpsc::Receiver<T>,
         mut handle: impl FnMut(Vec<T>) -> super::Flow + Send + 'static,
     ) {
+        let name: Arc<str> = name.into();
         let service = move || {
             let mut batch = Vec::new();
             let gone = loop {
@@ -330,43 +393,33 @@ mod page {
                 }
             };
             let handled = !batch.is_empty();
-            if handled {
-                let observe = *lock(&OBSERVE);
-                if let Some(observe) = observe {
-                    observe(&name);
-                }
-                if handle(batch) == super::Flow::Stop {
-                    return (false, true);
-                }
+            if handled && timed(&name, || handle(batch)) == super::Flow::Stop {
+                return (false, true);
             }
             (!gone, handled)
         };
-        lock(&SERVICES).push(Arc::new(Mutex::new(Some(Box::new(service)))));
+        add_service(Box::new(service));
     }
 
     /// [`super::every`] in the browser: a service whose turn calls `f`
     /// when `period` has passed since its last call (at once the first
     /// time). A call is not a message handled: a [`recv`] keeps no `every`
     /// service turning, and takes what `f` sent with its last `try_recv`.
-    pub fn every(name: String, period: std::time::Duration, mut f: impl FnMut() -> super::Flow + Send + 'static) {
-        use timeline::host_clock::Instant;
+    pub fn every(name: String, period: Duration, mut f: impl FnMut() -> super::Flow + Send + 'static) {
+        let name: Arc<str> = name.into();
         let mut due: Option<Instant> = None;
         let service = move || {
             let now = Instant::now();
             if due.is_some_and(|d| now < d) {
                 return (true, false);
             }
-            let observe = *lock(&OBSERVE);
-            if let Some(observe) = observe {
-                observe(&name);
-            }
-            if f() == super::Flow::Stop {
+            if timed(&name, &mut f) == super::Flow::Stop {
                 return (false, false);
             }
             due = Some(Instant::now() + period);
             (true, false)
         };
-        lock(&SERVICES).push(Arc::new(Mutex::new(Some(Box::new(service)))));
+        add_service(Box::new(service));
     }
 
     impl<T: Send> Job<T> {
@@ -413,6 +466,43 @@ mod page {
             let early = spawn("early".into(), || 7);
             assert_eq!(early.join().unwrap(), 7, "a join runs a queued job");
             run_queued();
+        }
+
+        /// Only a job or service turn that took `SLOW` or longer is
+        /// reported, after it returns; `running` names the innermost one
+        /// while it runs.
+        #[test]
+        fn only_slow_jobs_are_reported_and_the_running_one_is_named() {
+            let _serial = lock(&SERIAL);
+            static SLOW_SEEN: Mutex<Vec<(String, Duration)>> = Mutex::new(Vec::new());
+            static INSIDE: Mutex<Vec<Option<String>>> = Mutex::new(Vec::new());
+            fn inside() {
+                lock(&INSIDE).push(running().map(|n| n.to_string()));
+            }
+            on_slow(|name, took| lock(&SLOW_SEEN).push((name.to_owned(), took)));
+            spawn("quick".into(), inside);
+            spawn("slow".into(), || {
+                inside();
+                spawn("nested".into(), inside).join().unwrap();
+                inside();
+                std::thread::sleep(crate::SLOW + Duration::from_millis(2));
+            });
+            let (tx, rx) = std::sync::mpsc::channel::<()>();
+            serve("slow service".into(), rx, |_| {
+                std::thread::sleep(crate::SLOW);
+                crate::Flow::Stop
+            });
+            tx.send(()).unwrap();
+            run_queued();
+            assert_eq!(running(), None, "nothing runs between jobs");
+            let names: Vec<_> = lock(&INSIDE).drain(..).map(Option::unwrap).collect();
+            assert_eq!(names, ["quick", "slow", "nested", "slow"]);
+            let seen = std::mem::take(&mut *lock(&SLOW_SEEN));
+            let names: Vec<_> = seen.iter().map(|(n, _)| n.as_str()).collect();
+            assert_eq!(names, ["slow", "slow service"], "{seen:?}");
+            assert!(seen.iter().all(|(_, took)| *took >= crate::SLOW));
+            *lock(&OBSERVE) = None;
+            assert!(lock(&SERVICES).is_empty());
         }
 
         /// A service takes what reached it since the last frame as one

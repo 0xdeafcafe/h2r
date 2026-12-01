@@ -460,8 +460,32 @@ pub(crate) struct Service {
     /// (the skulls, docs/extensions/game/skulls.md "In multiplayer"; a co-op
     /// campaign, docs/live/coop/live-coop.md) and who is in it.
     pub seen: Seen,
+    /// When the browser's worker pings next ([`Service::tick`]).
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    next_ping: NextPing,
 }
 pub(crate) type Seen = Arc<Mutex<SessionCache>>;
+
+/// When the worker's next heartbeat is due, shared between the browser's
+/// worker (which sets it after each ping) and [`Service::tick`] (which
+/// wakes the worker only once it has passed). Natively the worker's thread
+/// keeps its own time and nothing reads it.
+#[derive(Clone)]
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+struct NextPing(Arc<Mutex<Instant>>);
+
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+impl NextPing {
+    fn new(at: Instant) -> Self {
+        Self(Arc::new(Mutex::new(at)))
+    }
+    fn set(&self, at: Instant) {
+        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = at;
+    }
+    fn due(&self, now: Instant) -> bool {
+        now >= *self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
 
 /// Keep at least a full server page, plus room for individual finds.
 const MAX_SEEN_SESSIONS: usize = 1024;
@@ -528,7 +552,8 @@ impl Service {
             retry_after: Cell::new(None),
             last_message: RefCell::new(String::new()),
         };
-        Self::run_worker(worker, receiver, options.heartbeat_interval)?;
+        let next_ping = NextPing::new(Instant::now() + options.heartbeat_interval);
+        Self::run_worker(worker, receiver, options.heartbeat_interval, next_ping.clone())?;
         Ok(Self {
             machine,
             has_map_pack,
@@ -536,6 +561,7 @@ impl Service {
             sender,
             metrics,
             seen,
+            next_ping,
         })
     }
     /// The worker on its own thread, sleeping between commands and pings.
@@ -544,6 +570,7 @@ impl Service {
         mut worker: Worker,
         receiver: mpsc::Receiver<Command>,
         heartbeat: Duration,
+        _next_ping: NextPing,
     ) -> std::io::Result<()> {
         std::thread::Builder::new()
             .name("h2-live-http".into())
@@ -571,20 +598,20 @@ impl Service {
     /// The browser has one thread: the worker is a background service the
     /// web runtime gives its commands at the start of each step, each
     /// request a synchronous one (docs/runtime/web-runtime/web-runtime.md,
-    /// "The network"). [`Service::tick`] sends it a wake each step, so the
-    /// heartbeat goes when due.
+    /// "The network"). [`Service::tick`] sends it a wake once its heartbeat
+    /// is due (`next_ping`), so the heartbeat goes then.
     #[cfg(target_arch = "wasm32")]
     fn run_worker(
         mut worker: Worker,
         receiver: mpsc::Receiver<Command>,
         heartbeat: Duration,
+        next_ping: NextPing,
     ) -> std::io::Result<()> {
-        let mut next_ping = Instant::now() + heartbeat;
         background::serve("h2-live-http", receiver, move |batch| {
             worker.cancelled();
-            if Instant::now() >= next_ping {
+            if next_ping.due(Instant::now()) {
                 worker.ping();
-                next_ping = Instant::now() + heartbeat;
+                next_ping.set(Instant::now() + heartbeat);
             }
             for command in batch {
                 worker.handle(command);
@@ -593,11 +620,14 @@ impl Service {
         })
     }
     /// Once a frame from a host with no worker thread (the browser): wakes
-    /// the worker so its heartbeat goes when due. Natively the worker's
-    /// thread keeps its own time and this does nothing.
+    /// the worker when its heartbeat is due, so it goes then; the frames in
+    /// between send nothing. A request needs no wake (the worker takes it
+    /// at the next step), nor a cancel ([`Service::cancel`] wakes it).
+    /// Natively the worker's thread keeps its own time and this does
+    /// nothing.
     pub fn tick(&self) {
         #[cfg(target_arch = "wasm32")]
-        {
+        if self.next_ping.due(Instant::now()) {
             let _ = self.submit(&Session::new(0), Work::Wake);
         }
     }
@@ -2930,6 +2960,23 @@ pub(crate) fn presence_data(
 
 #[cfg(test)]
 mod tests {
+    /// The browser's step wakes the worker only once the heartbeat is
+    /// due, and a ping moves the next one a heartbeat on.
+    #[test]
+    fn the_browser_wakes_the_worker_only_when_its_heartbeat_is_due() {
+        let start = super::Instant::now();
+        let heartbeat = std::time::Duration::from_secs(30);
+        let next = super::NextPing::new(start + heartbeat);
+        let shared = next.clone();
+        assert!(!next.due(start));
+        assert!(!next.due(start + heartbeat / 2));
+        assert!(next.due(start + heartbeat));
+        // The worker pinged at 31 s: the tick's copy sees the new time.
+        shared.set(start + heartbeat * 2 + std::time::Duration::from_secs(1));
+        assert!(!next.due(start + heartbeat * 2));
+        assert!(next.due(start + heartbeat * 3));
+    }
+
     #[test]
     fn presence_carries_the_profile_look_but_not_a_sign_out() {
         let look = live_proto::PlayerLook::from_bytes([3, 17, 255, 1, 1, 63, 31, 4]).unwrap();

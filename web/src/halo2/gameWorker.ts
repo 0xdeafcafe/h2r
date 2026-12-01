@@ -15,7 +15,7 @@
 import { agentUrl, bindAgent, connectAgent, type AgentRuntime } from "./agentLink";
 import { keeps, type Kept } from "./gameKeep";
 import { cachedLift, entryName, opfsStore } from "./liftCache";
-import { functionImports, functionTable, liftStage, outcomeName, parseStep, quitOf, runnable, runtimeWasmUrl, sizeOf, type GameReply, type GameRequest } from "./liftedRun";
+import { functionImports, functionTable, liftStage, outcomeName, quitOf, runnable, runtimeWasmUrl, sizeOf, type GameReply, type GameRequest } from "./liftedRun";
 import { liveNet } from "./liveNet";
 import { frameClock } from "./workerFrames";
 import type { FrameInput } from "./pageInput";
@@ -50,6 +50,8 @@ interface Runtime {
   /** Feature `services`: the kept settings text before init; after a step, the changed text's length (./gameKeep.ts). */
   h2rt_settings_load?(ptr: number, len: number): number;
   h2rt_settings?(): number;
+  /** Presents so far. */
+  h2rt_frames(): number;
   /** Feature `services`: pads in, audio time up to the kernel's, after each step. */
   h2rt_service?(): number;
   /** Feature `services`: the page's input for the next service (src/services.rs). */
@@ -371,6 +373,7 @@ async function start(q: Extract<GameRequest, { op: "start" }>) {
   if (agent) log("agent: the dev server relays h2 agent to this game (docs/extensions/agent/agent-api.md, \"The browser game\")");
 
   let step = 0;
+  let pictured = false;
   const run = () => {
     let code: number;
     try {
@@ -387,11 +390,12 @@ async function start(q: Extract<GameRequest, { op: "start" }>) {
       return;
     }
     const out = result(m);
-    // A changed hard disk comes first; the report follows. Both it and
-    // changed settings are kept (./gameKeep.ts).
+    // A changed hard disk comes first; only the step that ends the machine
+    // has a report after it. Both it and changed settings are kept
+    // (./gameKeep.ts).
     const saved = m.h2rt_saves();
     if (saved) keep.saves.offer(out.slice(0, saved));
-    const report = decoder.decode(out.subarray(saved));
+    const report = runnable(code) ? "" : decoder.decode(out.subarray(saved));
     if (m.h2rt_settings?.()) keep.settings.offer(result(m));
     if (!runnable(code) || quitOf(code, report)) void keep.flush();
     // The agent's answers due at this step, after the step's result is read
@@ -407,9 +411,14 @@ async function start(q: Extract<GameRequest, { op: "start" }>) {
       log(`The machine ${outcomeName(code)} at step ${step}`);
       return;
     }
-    post({ kind: "step", step, code, report });
+    const presented = outcomeName(code) === "presented";
+    // The page hears of the first picture only, not of every step.
+    if (!pictured && (presented || m.h2rt_frames() > 0)) {
+      pictured = true;
+      post({ kind: "picture-ready", step });
+    }
     // In the same task as the present, while the frame is still the canvas's.
-    if (drawing && q.canvas && (outcomeName(code) === "presented" || (parseStep(report)?.frames ?? 0) > 0)) picture(q.canvas);
+    if (drawing && q.canvas && presented) picture(q.canvas);
     step++;
     nextFrame(run);
   };

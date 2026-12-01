@@ -166,9 +166,9 @@ export function LiftedGame(props: {
           console.warn(`[halo2] ${r.text}`);
           props.onNote?.(r.text);
         }
-      } else if (r.kind === "step") {
+      } else if (r.kind === "picture-ready") {
         // The first step that presents a frame: the game has a picture.
-        if (!pictured && (outcomeName(r.code) === "presented" || (parseStep(r.report)?.frames ?? 0) > 0)) { pictured = true; props.onStage?.("picture"); }
+        if (!pictured) { pictured = true; props.onStage?.("picture"); }
       }
       else if (r.kind === "end") {
         add(`End: ${describe(r.code, r.report)}`);

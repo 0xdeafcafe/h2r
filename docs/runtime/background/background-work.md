@@ -48,9 +48,16 @@ starts lowers itself.
   further up the stack. It runs no queued job, since its caller may hold
   a lock a job takes (a map-load lane). `render_bridge::map_load::finish`,
   which holds none, runs the whole queue between its polls.
-- `background::on_run` names each browser job and service batch as it
-  starts: the web runtime logs them (`runtime: background: <name>`), so a
-  page that stops in one names it.
+- `background::on_slow` reports each browser job, service batch and
+  `every` call that took at least `background::SLOW` (4 ms), after it
+  returns: the web runtime logs them (`runtime: background: <name> took
+  <ms> ms`). Quicker ones cost no log line; a step runs a few dozen.
+  `background::running()` names the job or service running now (the
+  innermost, when one runs another), and the web runtime's panic hook
+  prints it (`panic in background job <name>: ...`).
+- The browser's service pass walks the service list by index rather than
+  copying it: while a pass runs, places are only appended, and the
+  services that ended are dropped when the outermost pass returns.
 - A guest thread that waits on background work without ending its slice
   (a spin inside an async hook body, whose atomic continuation holds off
   preemption) would wait for good in the browser: the queue runs only

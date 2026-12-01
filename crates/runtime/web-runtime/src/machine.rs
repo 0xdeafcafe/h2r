@@ -206,6 +206,11 @@ impl WebMachine {
         self.signal.clone()
     }
 
+    /// Presents the steps have seen so far.
+    pub fn presents(&self) -> u64 {
+        self.seen
+    }
+
     pub fn set_presenter(&mut self, presenter: Box<dyn Presenter>) {
         self.presenter = Some(presenter);
     }

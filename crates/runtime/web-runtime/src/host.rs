@@ -192,10 +192,15 @@ pub(crate) fn log_line(line: &str) {
 }
 
 /// Each panic's message to the console as `panic: …` before its trap,
-/// which says only "unreachable". The page's first entry sets it: `h2rt_gpu`
-/// (src/page_gpu.rs) with WebGPU, `h2rt_init` (src/exports.rs) in every
-/// worker; the second call replaces it with the same hook.
+/// which says only "unreachable", with the background job it came from
+/// when one was running (`background::running`). The page's first entry
+/// sets it: `h2rt_gpu` (src/page_gpu.rs) with WebGPU, `h2rt_init`
+/// (src/exports.rs) in every worker; the second call replaces it with the
+/// same hook.
 #[cfg(all(target_arch = "wasm32", target_os = "unknown", feature = "machine"))]
 pub(crate) fn log_panics() {
-    std::panic::set_hook(Box::new(|info| log_line(&format!("panic: {info}"))));
+    std::panic::set_hook(Box::new(|info| match background::running() {
+        Some(job) => log_line(&format!("panic in background job {job}: {info}")),
+        None => log_line(&format!("panic: {info}")),
+    }));
 }

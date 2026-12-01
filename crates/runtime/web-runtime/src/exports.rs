@@ -20,10 +20,12 @@
 //!    presenter when `h2rt_gpu` gave a device;
 //! 6. calls `h2rt_step()` once per animation frame while it returns a
 //!    runnable code ([`crate::frame::StepOutcome::code`]), reading
-//!    `h2rt_result_ptr/len` (one UTF-8 line: the step report) and, when
-//!    `h2rt_saves()` is nonzero, the saved hard disk from the same result
-//!    buffer, then `h2rt_settings()` for changed settings, and keeps both
-//!    in the origin private file system (`web/src/halo2/gameKeep.ts`).
+//!    `h2rt_frames()` (presents so far) and, when `h2rt_saves()` is
+//!    nonzero, the saved hard disk from the result buffer
+//!    (`h2rt_result_ptr/len`), then `h2rt_settings()` for changed
+//!    settings, and keeps both in the origin private file system
+//!    (`web/src/halo2/gameKeep.ts`). The step that ends the machine puts
+//!    its report after the saves (one UTF-8 line).
 //!
 //! Errors are a nonzero return with the message in the result buffer and
 //! on the console (`h2rt.log`).
@@ -146,9 +148,10 @@ pub unsafe extern "C" fn h2rt_init(
     // Every panic from here on is logged before its trap, with WebGPU or
     // without (a worker with none never calls `h2rt_gpu`).
     crate::host::log_panics();
-    // A background job that never returns holds the page's one thread:
-    // the log names each as it starts, so the last one named is it.
-    background::on_run(|name| log(&format!("background: {name}")));
+    // A background job slow enough to cost the page a frame is named in
+    // the log; a quick one costs no line (the panic hook names the job a
+    // panic came from, `background::running`).
+    background::on_slow(|name, took| log(&format!("background: {name} took {:.1} ms", took.as_secs_f64() * 1e3)));
     let lifted = match Lifted::parse(version, registry, strings) {
         Ok(l) => l,
         Err(e) => return fail(e),
@@ -216,14 +219,24 @@ pub extern "C" fn h2rt_step() -> u32 {
         log(&format!("h2rt: {:?}: {}", report.outcome, report.detail));
     }
     SAVES.with(|s| s.set(saves.as_ref().map_or(0, |b| b.len() as u32)));
-    let line = format!(
-        "outcome={:?} slices={} ticks={} frames={} skipped={} detail={}",
-        report.outcome, report.slices, report.logical_ticks, report.frames, report.skipped, report.detail
-    );
     let mut out = saves.unwrap_or_default();
-    out.extend_from_slice(line.as_bytes());
+    // The report line only when the machine ended: a runnable step's page
+    // reads what it needs from `h2rt_frames` and `h2rt_ticks`.
+    if !report.outcome.runnable() {
+        let line = format!(
+            "outcome={:?} slices={} ticks={} frames={} skipped={} detail={}",
+            report.outcome, report.slices, report.logical_ticks, report.frames, report.skipped, report.detail
+        );
+        out.extend_from_slice(line.as_bytes());
+    }
     set_result(out);
     report.outcome.code()
+}
+
+/// How many times the guest has presented so far (0 before init).
+#[unsafe(no_mangle)]
+pub extern "C" fn h2rt_frames() -> u32 {
+    MACHINE.with(|cell| cell.borrow().as_ref().map_or(0, |m| m.presents() as u32))
 }
 
 thread_local! {

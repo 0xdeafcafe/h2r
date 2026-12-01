@@ -78,7 +78,7 @@ export function liftCacheWanted(search: string): boolean {
 }
 
 /** The worker to the page: a log line, whether the canvas draws (the adapter, or why not), how far
- * the download and the build have got, a step, the end, or the game quitting to the dashboard. */
+ * the download and the build have got, the first picture, the end, or the game quitting to the dashboard. */
 export type GameReply =
   | { kind: "log"; text: string }
   /** The runtime's module and the lifter read so far, in bytes, against their sizes together (0 when a size is unknown). */
@@ -86,7 +86,8 @@ export type GameReply =
   /** The lift: each stage as it starts (the lifter's `h2lift_stage`), done, or taken from this browser's cache (liftCache.ts). */
   | { kind: "build"; state: BuildStage | "done" | "cached" }
   | { kind: "canvas"; drawing: boolean; text: string }
-  | { kind: "step"; step: number; code: number; report: string }
+  /** The first step that presented: the game has a picture. Runnable steps post nothing else. */
+  | { kind: "picture-ready"; step: number }
   | { kind: "end"; code: number; report: string }
   /** The game asked for the dashboard (XLaunchNewImageA with no path, `quitOf`): the machine has ended. */
   | { kind: "quit" }
