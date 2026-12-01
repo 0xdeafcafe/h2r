@@ -127,14 +127,22 @@ pose as looking straight; a motion, not an absolute pose, so the
 window's edge spends the excess turn by turn instead of re-taking the
 same absolute excess every tick), `{recenter: true}` a recalibration
 (the page's Recenter button, or the controller's trigger in-session),
-`{stop: true}` the producer gone. The page is the player too: its Enter
-VR button starts the stream, the immersive session and the drawing in
-one (`GET /eyes` over WebCodecs, one eye per lens; the Video button is
-the flat preview of the same stream). On USB,
+`{stop: true}` the producer gone.
+
+The page is the player too: its Enter VR button starts the stream, the
+immersive session and the drawing in one (`GET /eyes` over WebCodecs,
+one eye per lens; the Video button is the flat preview of the same
+stream). On USB,
 `adb reverse tcp:<port> tcp:<port>` on the headset puts the page at
 `http://localhost:<port>/`, a secure context, so the immersive session
 starts; `H2_HEAD_POSE_ADB=1` has the game make the reverse mapping
-itself and open the page on the headset (`head_pose_adb.rs`). Over
+itself and open the page on the headset (`head_pose_adb.rs`), and
+forward the browser's DevTools socket to the machine's 9222 when the
+browser's own remote debugging toggle is on (`chrome://inspect`
+watches the page live). The page also reports its own transitions
+(session, decoder, drawing) to `POST /report`, one line in the game's
+log each, for the parts of a session that cannot be read from inside
+the headset. Over
 WLAN, `H2_HEAD_POSE_LAN=1` binds every interface and the page plays
 from `http://<the mac>:<port>/`, not a secure context: the flat preview
 and the pose loop, no WebXR. A
@@ -222,6 +230,7 @@ the next one.
 | producer | `render.head`, `render.head.current` ([agent-api-render-checks.md](../agent/agent-api-render-checks.md#framescene-checks-compare-capture-scene-parity-hashes)) | set, recenter, read |
 | producer | the pose server's page, `POST /pose` (`H2_HEAD_POSE`) | add (the head's motion), recenter, clear |
 | producer | `GET /eyes` on the pose server (`H2_HEAD_POSE`) | the presented frame as Annex-B H.264 |
+| consumer | the page's own transitions, `POST /report` (`H2_HEAD_POSE`) | one line in the game's log |
 | consumer | the `head-look` render row | publishes to `scene_step::set_head_look` |
 | consumer | `scene_step::game_record` | turns the view, records `head_applied` |
 | consumer | `Renderer::draw` (`head_present`) | turns by the motion since the seal |

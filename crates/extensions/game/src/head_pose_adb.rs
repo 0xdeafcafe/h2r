@@ -5,7 +5,9 @@
 //! the page as `http://localhost:<port>/` (loopback is a secure
 //! context there, and WebXR sessions start). `H2_HEAD_POSE_ADB=1`
 //! additionally opens the page on the headset, one intent through the
-//! browser app.
+//! browser app, and forwards the browser's DevTools socket (when its
+//! own remote debugging toggle is on) to this machine's 9222, so
+//! `chrome://inspect` watches the page live.
 //!
 //! Everything here is best effort: no `adb`, no device or no
 //! permission is a line in the log and nothing more, and the game runs
@@ -13,6 +15,9 @@
 
 use std::net::TcpListener;
 use std::process::Command;
+
+/// The port the browser's DevTools socket lands on, on this machine.
+const DEVTOOLS_PORT: u16 = 9222;
 
 /// Tries the USB route for `port`: the reverse mapping at every boot
 /// that finds a device, and the browser intent when
@@ -38,6 +43,7 @@ pub fn offer(port: u16) {
         return;
     }
     eprintln!("head pose: the headset's localhost:{port} is this server");
+    offer_devtools(&quiet);
     if !quiet(&[
         "shell",
         "am",
@@ -48,6 +54,49 @@ pub fn offer(port: u16) {
         &format!("http://localhost:{port}/"),
     ]) {
         eprintln!("head pose: the headset's browser did not open");
+    }
+}
+
+/// Forwards the browser's DevTools socket to this machine and probes
+/// it once the browser has had a moment to come up: the forward stands
+/// either way (the socket appears when the browser's remote debugging
+/// is turned on), the probe's one line says whether it answers.
+fn offer_devtools(quiet: &dyn Fn(&[&str]) -> bool) {
+    if !quiet(&[
+        "forward",
+        &format!("tcp:{DEVTOOLS_PORT}"),
+        "localabstract:com.oculus.browser_devtools_remote",
+    ]) {
+        return;
+    }
+    let probe = std::thread::Builder::new()
+        .name("head-pose-devtools".to_owned())
+        .spawn(|| {
+            std::thread::sleep(std::time::Duration::from_secs(2));
+            let answered = std::net::TcpStream::connect_timeout(
+                &std::net::SocketAddr::from(([127, 0, 0, 1], DEVTOOLS_PORT)),
+                std::time::Duration::from_secs(1),
+            )
+            .and_then(|mut stream| {
+                use std::io::{Read, Write};
+                stream.write_all(b"GET /json/version HTTP/1.0\r\n\r\n")?;
+                let mut head = [0u8; 12];
+                stream.read(&mut head)?;
+                Ok(head.starts_with(b"HTTP/1."))
+            })
+            .unwrap_or(false);
+            if answered {
+                eprintln!(
+                    "head pose: devtools on http://localhost:{DEVTOOLS_PORT}/ (chrome://inspect)"
+                );
+            } else {
+                eprintln!(
+                    "head pose: devtools not answering (the browser's remote debugging is off)"
+                );
+            }
+        });
+    if probe.is_err() {
+        eprintln!("head pose: no devtools probe thread");
     }
 }
 

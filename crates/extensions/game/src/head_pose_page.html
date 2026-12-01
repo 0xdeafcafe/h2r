@@ -78,6 +78,14 @@ function post(body) {
     .catch(() => { errors++; if (++failStreak >= 30) lost = true; });
 }
 
+// The page's voice in the game's log: one line per transition, for the
+// parts of a session that cannot be read from inside the headset.
+function report(t) {
+  fetch('./report', { method: 'POST',
+    headers: { 'content-type': 'text/plain' },
+    body: String(t).slice(0, 400) }).catch(() => {});
+}
+
 // Quaternions as [x, y, z, w] - the component order WebXR reports.
 function quatInv(q) { return [-q[0], -q[1], -q[2], q[3]]; } // conjugate (unit)
 function quatMul(a, b) {
@@ -186,6 +194,8 @@ async function start() {
   }
   session.addEventListener('end', onEnd);
   recenterBtn.disabled = false;
+  report('session started' +
+         (typeof VideoDecoder === 'undefined' ? ' - no WebCodecs' : ''));
   if (typeof VideoDecoder === 'undefined')
     setStatus('running - pose only, no WebCodecs video in this browser');
   else
@@ -280,7 +290,11 @@ function emit(au) {
     if (!sps) return; // no parameter sets with the key: wait for a set
     decCfg = { codec: 'avc1' + sps.map(b => b.toString(16).padStart(2, '0')).join(''),
                ...decOpts };
-    decoder.configure(decCfg).catch(e => { lastErr = 'decode: ' + e.message; videoStop(); });
+    report('decode config ' + decCfg.codec);
+    decoder.configure(decCfg)
+      .then(() => report('decode configured ' + decCfg.codec))
+      .catch(e => { lastErr = 'decode: ' + e.message;
+                    report('decode config failed: ' + e.message); videoStop(); });
   }
   if (decoder.state !== 'configured') return;
   if (decoder.decodeQueueSize > 40 && !key) return; // decode behind: skip to key
@@ -299,6 +313,7 @@ function resetPipe() {
 
 function onDecodeErr(e) {
   lastErr = 'decode: ' + e.message;
+  report('decode error: ' + e.message);
   if (eyesCtl) eyesCtl.abort(); // the read throws; runEyes reconnects in 2 s
 }
 
@@ -317,8 +332,8 @@ async function runEyes(run) {
     try {
       const res = await fetch('./eyes', { signal: eyesCtl.signal });
       if (run !== eyesRun) return;
-      if (!res.ok) throw new Error('http ' + res.status);
-      if (!res.body) throw new Error('no response body');
+      if (!res.ok) { report('eyes http ' + res.status); throw new Error('http ' + res.status); }
+      if (!res.body) { report('eyes no body'); throw new Error('no response body'); }
       const reader = res.body.getReader();
       eyesState = 'live';
       for (;;) {
@@ -343,6 +358,7 @@ function videoStart() {
     return;
   }
   eyesOn = true;
+  report('video on');
   videoBtn.textContent = 'Stop video';
   sizeCanvas();
   eyesCanvas.classList.add('on');
@@ -425,7 +441,10 @@ async function initGl(s) {
     vrOn = true;
   } catch (e) {
     setStatus('vr video failed: ' + e.message);
+    report('vr video failed: ' + e.message);
+    return;
   }
+  report('gl layer up');
 }
 
 function uploadFrame(frame) {
@@ -464,8 +483,13 @@ function eyesLine() {
   let t = 'eyes ' + eyesState;
   if (decTimes.length) t += ' - ' + decTimes.length + ' fps';
   if (lastErr) t += ' - ' + lastErr;
+  if (eyesOn && decTimes.length && now - lastFpsReport > 10000) {
+    lastFpsReport = now;
+    report('decode ' + decTimes.length + ' fps');
+  }
   return t;
 }
+let lastFpsReport = 0;
 </script>
 </body>
 </html>

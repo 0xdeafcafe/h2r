@@ -204,6 +204,17 @@ fn serve(mut stream: TcpStream) {
                     ),
                 }
             }
+            // The page's own voice from inside the headset, where its
+            // status line cannot be read: what the stream, the decoder
+            // and the session did, one line to the log per transition.
+            ("POST", "/report") => {
+                let mut note = String::from_utf8_lossy(&request.body).into_owned();
+                note.truncate(400);
+                if !note.is_empty() {
+                    eprintln!("head pose: page: {note}");
+                }
+                ("HTTP/1.1 204 No Content", "text/plain", Vec::new())
+            }
             _ => ("HTTP/1.1 404 Not Found", "text/plain", Vec::new()),
         };
         let (status, kind, body) = answer;
