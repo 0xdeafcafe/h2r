@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import * as THREE from "three";
 import { type Group, isShape } from "../src/xdash/layout";
-import { createLiveScreen, LIVE_LEVEL, LIVE_MENU, LIVE_STATUS } from "../src/xdash/live";
+import { ARROW_RIGHT, createLiveScreen, LIVE_LEVEL, LIVE_LIST, MARK_X, LIVE_MENU, LIVE_STATUS, LIVE_WORD, pocketScale } from "../src/xdash/live";
 import { LIVE_SCENE } from "../src/xdash/liveLayout";
 import { liveTexture } from "../src/xdash/liveTextures";
 import { partGeometry } from "../src/xdash/parts";
@@ -89,5 +89,116 @@ describe("the ACCOUNT screen (Live Today)", () => {
     const { A, B } = createLiveScreen().pods();
     expect(A.length).toBeGreaterThan(0);
     expect(B.length).toBeGreaterThan(0);
+  });
+});
+
+describe("the Live level's list states (FRIENDS, MESSAGES)", () => {
+  const ROWS = ["Arbiter", "Johnson", "Cortana", "Miranda Keyes", "Jorge", "Kat", "ADD FRIEND"].map((word, i) => ({ word, mark: i === 0 ? ("request" as const) : i < 4 ? ("online" as const) : null }));
+  const visible = (o: THREE.Object3D | undefined) => { for (let p: THREE.Object3D | null | undefined = o; p; p = p.parent) if (!p.visible) return false; return !!o; };
+  const named = (s: ReturnType<typeof createLiveScreen>, n: string) => s.level.group.getObjectByName(n);
+  const lit = (s: ReturnType<typeof createLiveScreen>) => s.bars().map((ms) => mapOf(ms[0]!.material as THREE.Material) === liveTexture("highlight"));
+
+  test("past four rows the bars scroll one row at a time, as the List [data]", () => {
+    const s = createLiveScreen();
+    s.setRows(ROWS, 0);
+    expect(s.arrows()).toEqual({ up: false, down: true, upLit: false, downLit: false });
+    for (let i = 0; i < 3; i++) expect(s.down()).toBe(true);
+    expect([s.selected, s.top]).toEqual([3, 0]);
+    expect(s.arrows().downLit).toBe(true);
+    expect(s.down()).toBe(true);
+    expect([s.selected, s.top]).toEqual([4, 1]);
+    expect(lit(s)).toEqual([false, false, false, true]);
+    while (s.down());
+    expect([s.selected, s.top]).toEqual([6, 3]);
+    expect(s.arrows()).toEqual({ up: true, down: false, upLit: false, downLit: false });
+    expect(s.down()).toBe(false); // no wrap at the end
+    for (let i = 0; i < 3; i++) s.up();
+    expect([s.selected, s.top]).toEqual([3, 3]);
+    expect(s.arrows().upLit).toBe(true);
+    expect(visible(named(s, "arrow_up"))).toBe(true);
+    expect(visible(named(s, "arrow_down"))).toBe(false);
+    while (s.up());
+    expect([s.selected, s.top]).toEqual([0, 0]);
+    expect(s.up()).toBe(false);
+  });
+
+  test("a bar past the rows hides with its word; setMenu keeps four bars", () => {
+    const s = createLiveScreen();
+    s.setRows([{ word: "NONE YET" }]);
+    expect(LIVE_MENU.map(({ bar, word }) => [visible(named(s, bar)), visible(named(s, word))])).toEqual([[true, true], [false, false], [false, false], [false, false]]);
+    expect(s.arrows()).toEqual({ up: false, down: false, upLit: false, downLit: false });
+    s.setMenu(["SIGN-IN CODE", "", "", ""]);
+    expect(LIVE_MENU.every(({ bar }) => visible(named(s, bar)))).toBe(true);
+  });
+
+  test("each row's mark is the friend panel's own icon at the bar's centre, one column [derived]", () => {
+    const s = createLiveScreen();
+    s.setRows(ROWS, 0);
+    s.down(); // Johnson, the second bar (preselect would scroll him to the top bar)
+    s.level.group.updateMatrixWorld(true);
+    const at = (n: string) => new THREE.Vector3().setFromMatrixPosition(named(s, n)!.matrixWorld);
+    const barY = LIVE_MENU.map(({ bar }) => new THREE.Box3().setFromObject(named(s, bar)!).getCenter(new THREE.Vector3()).y);
+    for (let i = 0; i < 4; i++) {
+      const m = at(`mark_${i + 1}`);
+      expect(m.x).toBeCloseTo(MARK_X, 5);
+      expect(m.y).toBeCloseTo(barY[i]!, 5);
+    }
+    // Icon_03 marks the request, Icon_02 the friends online; lit on the highlighted bar.
+    const meshOf = (n: string) => { let g: THREE.Mesh | null = null; named(s, n)!.traverse((k) => { if (!g && (k as THREE.Mesh).isMesh) g = k as THREE.Mesh; }); return g! as THREE.Mesh; };
+    expect(meshOf("mark_1").geometry).toBe(meshOf("Icon_03").geometry);
+    expect(meshOf("mark_2").geometry).toBe(meshOf("Icon_02").geometry);
+    const colour = (n: string) => ((meshOf(n).material as THREE.ShaderMaterial).uniforms.colour!.value as THREE.Vector4).toArray().map((v) => Math.round(v * 255));
+    expect(colour("mark_2")).toEqual([...TYPE_COLOURS.HilightedType!]);
+    expect(colour("mark_1")).toEqual([...TYPE_COLOURS.NavType!]);
+    // A row without a mark has none; scrolling moves the marks with the rows.
+    s.setRows(ROWS, 6);
+    expect(named(s, "mark_1")).toBeDefined(); // Miranda Keyes, online
+    expect(named(s, "mark_2")).toBeUndefined();
+  });
+
+  test("the arrows sit on the end bars where the List puts its own; the marks clear them [derived]", () => {
+    const s = createLiveScreen();
+    s.setRows(ROWS, 3);
+    s.level.group.updateMatrixWorld(true);
+    const boxOf = (n: string) => new THREE.Box3().setFromObject(named(s, n)!);
+    const bars = LIVE_MENU.map(({ bar }) => boxOf(bar));
+    for (const [arrow, bar, dy] of [["arrow_up", bars[0]!, -LIVE_LIST.upDy], ["arrow_down", bars[3]!, LIVE_LIST.downDy]] as const) {
+      const a = boxOf(arrow);
+      expect(a.max.x).toBeCloseTo(ARROW_RIGHT, 5);
+      expect(a.max.x - a.min.x).toBeCloseTo(0.204, 2);
+      // Inside its bar, as the List's arrow is inside menubutton_01 / _04.
+      expect(a.min.y).toBeGreaterThan(bar.min.y);
+      expect(a.max.y).toBeLessThan(bar.max.y);
+      expect((a.min.y + a.max.y) / 2 - (bar.min.y + bar.max.y) / 2).toBeCloseTo(dy * LIVE_LIST.barHeight, 3);
+    }
+    // In bar heights, the List's numbers: right edge 0.652 in from the end.
+    expect((130.47 - 129.648) / 1.26).toBeCloseTo(LIVE_LIST.arrowInset, 3);
+    // Every bar's far end lies right of the arrows.
+    for (const b of bars) expect(b.max.x).toBeGreaterThan(ARROW_RIGHT + 0.2);
+    // Icon_01, the widest icon, in the marks' column, clear of the arrows.
+    const icon = boxOf("Icon_01");
+    expect(MARK_X + (icon.max.x - icon.min.x) / 2).toBeLessThan(ARROW_RIGHT - 0.204);
+  });
+
+  test("the pocket names the state; a word past seven letters keeps seven letters' width", () => {
+    expect(pocketScale("LIVE")).toBe(LIVE_WORD.scale);
+    expect(pocketScale("FRIENDS")).toBe(LIVE_WORD.scale);
+    expect(pocketScale("MESSAGES")).toBeCloseTo((LIVE_WORD.scale * 7) / 8, 10);
+    const s = createLiveScreen();
+    s.setPocket("MESSAGES");
+    const words = s.level.group.children.filter((o) => o.name === "pocketWord");
+    expect(words.length).toBe(1);
+    expect(words[0]!.scale.x).toBeCloseTo(pocketScale("MESSAGES"), 10);
+    for (const c of "FRIENDSMESSAGES") expect(HEADING_LETTERS.includes(c)).toBe(true);
+  });
+
+  test("the status lines and their icons hide on a single item's state", () => {
+    const s = createLiveScreen();
+    s.showStatus(false);
+    for (const n of [...LIVE_STATUS, "Icon_01", "Icon_02", "Icon_03"]) expect(visible(named(s, n))).toBe(false);
+    s.setRows(ROWS, 0); // the marks stay, though their source icons hide
+    expect(visible(named(s, "mark_1"))).toBe(true);
+    s.showStatus(true);
+    for (const n of [...LIVE_STATUS, "Icon_01", "Icon_02", "Icon_03"]) expect(visible(named(s, n))).toBe(true);
   });
 });

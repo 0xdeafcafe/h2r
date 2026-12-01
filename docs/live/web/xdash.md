@@ -184,7 +184,9 @@ key, click or touch. The room's TV has its own (`crtAudio.ts`).
     side walls and its backing's hard edge;
   - the place and size of the ACCOUNT screen's LIVE word, which stands in
     for the logo, a picture with no Text node, and the smoothing and fade
-    of the pocket's top edge behind it.
+    of the pocket's top edge behind it; the pocket's seven-letter limit;
+  - on the Live level's list states, the gap between the row marks' column
+    and the scroll arrows ([account.md](xdash/account.md#the-list-states)).
 - `orangeEggGlow` is drawn solid: the 5960 material is textured (`Pulse1`)
   and Theseus doesn't trace the texture.
 - The camera's flight eases out where the retail's keeps a constant rate.

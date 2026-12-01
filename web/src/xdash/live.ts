@@ -5,8 +5,13 @@
 // viewpoint and shell: the panel and its chrome, the header band (the logo's
 // pocket reads LIVE), the gamertag and date, four menu bars, the message of
 // the day, three status lines with their icons, and the B and A pods.
+// FRIENDS and MESSAGES are states of the same level (the owner's decision
+// K): the bars hold any number of rows, scrolling with the List's arrows,
+// each with a mark at its end; the pocket names the state; the status lines
+// hide on a single friend's or message's state.
 
 import * as THREE from "three";
+import { ListSelection } from "./accounts";
 import { falloff, type Falloff, MATERIALS } from "./falloff";
 import { bodyText } from "./kit";
 import { type Group, isShape } from "./layout";
@@ -34,8 +39,54 @@ export const LIVE_LEVEL = {
 } as const;
 
 /** The LIVE word in the header's pocket: world place and scale (by-eye,
- * see createLiveScreen). */
-export const LIVE_WORD = { at: [97.85, 6.0, -226.45] as [number, number, number], scale: 0.36 } as const;
+ * see createLiveScreen). `letters` is the most the pocket holds at that
+ * scale: FRIENDS fits it on the render; MESSAGES at 0.36 ends at the
+ * pocket's slope, so a longer word shrinks to seven letters' width (the
+ * Heading face is monospaced) [by-eye limit, friends sheet 4 tile 4]. */
+export const LIVE_WORD = { at: [97.85, 6.0, -226.45] as [number, number, number], scale: 0.36, letters: 7 } as const;
+
+/** The pocket word's scale: LIVE_WORD's, shrunk so a word past
+ * `LIVE_WORD.letters` letters keeps their width. */
+export function pocketScale(word: string): number {
+  return LIVE_WORD.scale * Math.min(1, LIVE_WORD.letters / Math.max(1, word.length));
+}
+
+/** A row's mark at its bar's far end: the friend panel's own icon for it
+ * [data] (the panel pairs Icon_01 with invitations, Icon_02 with friends
+ * online, Icon_03 with friend requests, LiveToday.xap:67-77; the owner's
+ * decision F2). */
+export type LiveMark = "invite" | "online" | "request";
+export const MARK_ICON: Record<LiveMark, string> = { invite: "Icon_01", online: "Icon_02", request: "Icon_03" };
+
+/** A row of the level's list: its word and its mark. */
+export interface LiveRow { word: string; mark?: LiveMark | null }
+
+/** Where the arrows and marks sit (the measurements in
+ * docs/live/web/notes/2026-12-01-live-list.md).
+ * - The arrows sit where the account List puts its own: on the top and
+ *   bottom bars, inside their far end [derived from the List's data,
+ *   accountselection.xip: arrow_up spans x 129.023..129.648 on menubutton_01,
+ *   x 118.778..130.470, y 0.477..1.737]. In bar heights (the List's 1.26,
+ *   Live's 0.412): the arrow is `arrowScale` 0.262 (the List's 0.8005 ×
+ *   0.412 / 1.26), its right edge `arrowInset` 0.652 bar heights in from the
+ *   bar's far end, its centre `upDy` 0.057 below the top bar's centre and
+ *   `downDy` 0.096 above the bottom bar's. The far end is the straight bars'
+ *   least outer end, x 101.172 (Highlight_07) [derived], so both arrows
+ *   share one column clear of Highlight_06's slant.
+ * - `markGap`: the marks' column ends this far left of the arrows' column
+ *   [by-eye], so a mark and an arrow on one bar never touch. The column's
+ *   centre leaves room for the widest icon, Icon_01, 0.46 across [derived].
+ * - Arrows and marks sit at their bar's own centre y (the bar's mesh box)
+ *   [derived], never at the word's node, whose y differ from bar to bar.
+ * - z: −226.6, the icons' and words' own plane [data] (the Icon_0N nodes). */
+export const LIVE_LIST = {
+  barEnd: 101.172, barHeight: 0.412, arrowScale: 0.262, arrowInset: 0.652, upDy: 0.057, downDy: 0.096,
+  markGap: 0.04, markHalf: 0.23, z: -226.6,
+} as const;
+/** The arrows' right edge and the marks' column centre [derived from LIVE_LIST]. */
+export const ARROW_RIGHT = LIVE_LIST.barEnd - LIVE_LIST.arrowInset * LIVE_LIST.barHeight;
+const ARROW_WIDTH = 0.204; // the as_arrow_* outline (0.78 across) × 0.262 [derived]
+export const MARK_X = ARROW_RIGHT - ARROW_WIDTH - LIVE_LIST.markGap - LIVE_LIST.markHalf;
 
 /** The menu's bars and words, top to bottom [data]: UpdateLiveTodayMenuHilite
  * (LiveToday.xap:31-63) pairs text_menu_01 with Highlight_06, _02 with _05,
@@ -96,11 +147,33 @@ const SOLID_VERT = /* glsl */ `void main() { gl_Position = projectionMatrix * mo
 
 export interface LiveScreen {
   readonly level: Level;
-  /** The four menu words, top to bottom ("" leaves a bar empty). */
+  /** The four menu words, top to bottom ("" leaves a bar empty), no marks. */
   setMenu(words: readonly string[]): void;
-  /** Light bar `i` (highlight texture, HilightedType word); the rest unlit. */
+  /** The list's rows, any number: four bars show at a time and scroll with
+   * the List's arrows; a bar past the rows hides with its word; each row's
+   * mark sits at its bar's end. The highlight goes to row `selected`
+   * (scrolled as the List's preselect), or keeps its row's place. */
+  setRows(rows: readonly LiveRow[], selected?: number): void;
+  /** Light row `i` (highlight texture, HilightedType word), scrolled into
+   * view as the List's preselect; the rest unlit. */
   select(i: number): void;
+  /** The highlighted row. */
   readonly selected: number;
+  /** The top row shown. */
+  readonly top: number;
+  /** Up or down a row, scrolling at the shown bars' ends; false at the
+   * list's ends (no wrap; a move's sound plays only on true) [data]
+   * (LiveToday.xap:430-456; the List's OnMoveUp / OnMoveDown). */
+  up(): boolean;
+  down(): boolean;
+  /** The arrows shown, and which is lit, by the List's rule. */
+  arrows(): { up: boolean; down: boolean; upLit: boolean; downLit: boolean };
+  /** The word in the header's pocket: LIVE on ACCOUNT, the state's name
+   * on FRIENDS and MESSAGES (the owner's decision F1). */
+  setPocket(word: string): void;
+  /** The friend panel (the three status lines and their icons) on or off:
+   * off on a single friend's or message's state. */
+  showStatus(on: boolean): void;
   setGamertag(s: string): void;
   setDate(s: string): void;
   /** The message area's words (the message of the day), wrapped at 10.5. */
@@ -109,6 +182,8 @@ export interface LiveScreen {
   setStatus(lines: readonly [string, string, string]): void;
   /** Each menu bar's meshes, top to bottom (for boxes on the picture). */
   bars(): THREE.Mesh[][];
+  /** The arrows' meshes while shown (for boxes on the picture). */
+  arrowMeshes(): { up: THREE.Mesh[]; down: THREE.Mesh[] };
   /** The B and A pods' meshes. */
   pods(): { A: THREE.Mesh[]; B: THREE.Mesh[] };
   advance(seconds: number): void;
@@ -190,16 +265,83 @@ export function createLiveScreen(firstOrder = 3000): LiveScreen {
   group.add(build(LIVE_SCENE)!);
 
   // The header band's pocket, where retail draws the XBOX LIVE logo (a
-  // picture, which doesn't ship): the word LIVE in the Heading face,
-  // OrangeNavType. by-eye: the logo has no Text node; its place and size are
-  // set to the logo's on the data render (the owner's decision, sheet 3).
-  const live = textMesh("heading", "LIVE", "OrangeNavType", "begin");
-  if (live) {
-    live.position.set(...LIVE_WORD.at);
-    live.scale.setScalar(LIVE_WORD.scale);
-    live.renderOrder = order++;
-    group.add(live);
-  }
+  // picture, which doesn't ship): a word in the Heading face, OrangeNavType,
+  // LIVE unless a state names itself. by-eye: the logo has no Text node; its
+  // place and size are set to the logo's on the data render (the owner's
+  // decision, sheet 3).
+  const pocketOrder = order++;
+  let pocket: THREE.Mesh | null = null;
+  const setPocket = (word: string) => {
+    pocket?.removeFromParent();
+    pocket = textMesh("heading", word, "OrangeNavType", "begin");
+    if (!pocket) return;
+    pocket.name = "pocketWord";
+    pocket.position.set(...LIVE_WORD.at);
+    pocket.scale.setScalar(pocketScale(word));
+    pocket.renderOrder = pocketOrder;
+    group.add(pocket);
+    fadeWithLevel(pocket, alpha);
+  };
+  setPocket("LIVE");
+
+  // Each bar's centre y, from its meshes' box [derived].
+  group.updateMatrixWorld(true);
+  const barY = LIVE_MENU.map(({ bar }) => {
+    const o = named.get(bar);
+    return o ? new THREE.Box3().setFromObject(o).getCenter(new THREE.Vector3()).y : 0;
+  });
+
+  // The marks: a clone of the friend panel's icon at the bar's end, its own
+  // scale and turn [data], its place LIVE_LIST's; NavType, HilightedType on
+  // the lit bar (as the bar's word turns HilightedType) [by-eye pairing].
+  const markOrder = order++;
+  const marks: (THREE.Object3D | null)[] = [null, null, null, null];
+  const setMark = (i: number, mark: LiveMark | null | undefined, lit: boolean) => {
+    marks[i]?.removeFromParent();
+    marks[i] = null;
+    const src = mark ? named.get(MARK_ICON[mark]) : undefined;
+    if (!src) return;
+    const c = src.clone(true);
+    c.name = `mark_${i + 1}`;
+    c.visible = true;
+    c.matrixAutoUpdate = false;
+    c.matrix.copy(src.matrixWorld);
+    c.matrix.elements[12] = MARK_X;
+    c.matrix.elements[13] = barY[i]!;
+    c.matrix.elements[14] = LIVE_LIST.z;
+    const m = material(lit ? "HilightedType" : "NavType")!;
+    c.traverse((k) => { const mesh = k as THREE.Mesh; if (mesh.isMesh) { mesh.material = m; mesh.renderOrder = markOrder; } });
+    group.add(c);
+    fadeWithLevel(c, alpha);
+    marks[i] = c;
+  };
+
+  // The arrows: the List's meshes and turns [data] (accounts.ts arrow_up,
+  // arrow_down), XBoxGreen, HilightedType when their bar is lit [data]
+  // (AS.xap:95-112), placed as LIVE_LIST says.
+  const arrowOrder = order++;
+  const arrowOf = (up: boolean) => {
+    const geo = partGeometry(up ? "as_arrow_up" : "as_arrow_down");
+    const mesh = new THREE.Mesh(geo ?? undefined, material("XBoxGreen")!);
+    mesh.name = up ? "arrow_up" : "arrow_down";
+    mesh.matrixAutoUpdate = false;
+    mesh.matrix.copy(transformMatrix({
+      t: [0, 0, LIVE_LIST.z],
+      r: up ? [1, 0.001438, 0.001438, -1.571] : [0.001016, -0.7071, 0.7071, -3.144],
+      s: LIVE_LIST.arrowScale,
+    }));
+    // Placed by its box: right edge at ARROW_RIGHT, centre off its bar's.
+    const b = new THREE.Box3();
+    if (geo) { const g = geo.clone().applyMatrix4(mesh.matrix); g.computeBoundingBox(); b.copy(g.boundingBox!); g.dispose(); }
+    const y = up ? barY[0]! - LIVE_LIST.upDy * LIVE_LIST.barHeight : barY[3]! + LIVE_LIST.downDy * LIVE_LIST.barHeight;
+    mesh.matrix.elements[12] = ARROW_RIGHT - b.max.x;
+    mesh.matrix.elements[13] = y - (b.min.y + b.max.y) / 2;
+    mesh.renderOrder = arrowOrder;
+    mesh.visible = false;
+    group.add(mesh);
+    return mesh;
+  };
+  const arrowMesh = { up: arrowOf(true), down: arrowOf(false) };
 
   const fill = (name: string, s: string, colour?: string) => {
     const h = holders.get(name);
@@ -213,16 +355,38 @@ export function createLiveScreen(firstOrder = 3000): LiveScreen {
     fadeWithLevel(node, alpha);
   };
 
-  let menu: string[] = ["", "", "", ""];
-  let selected = 0;
+  // The list: its rows, the List's highlight and scroll (ListSelection), and
+  // whether a bar past the rows hides (setRows) or stays empty (setMenu).
+  let rows: LiveRow[] = [{ word: "" }, { word: "" }, { word: "" }, { word: "" }];
+  const list = new ListSelection(4);
   const paintMenu = () => {
+    const a = list.arrows();
     LIVE_MENU.forEach(({ bar, word }, i) => {
-      const lit = i === selected;
+      const row = rows[list.top + i];
+      const shown = i < list.bars;
+      for (const n of [bar, word]) { const o = named.get(n); if (o) o.visible = shown; }
+      const lit = shown && i === list.bar;
       for (const mesh of meshesOf.get(bar) ?? []) mesh.material = material("button", lit)!;
       // HilightedType lit, OrangeNavType otherwise [data] (LiveToday.xap:40-63).
-      fill(word, menu[i] ?? "", lit ? "HilightedType" : "OrangeNavType");
+      fill(word, shown ? row?.word ?? "" : "", lit ? "HilightedType" : "OrangeNavType");
+      setMark(i, shown ? row?.mark : null, lit);
     });
+    arrowMesh.up.visible = a.up;
+    arrowMesh.down.visible = a.down;
+    arrowMesh.up.material = material(a.upLit ? "HilightedType" : "XBoxGreen")!;
+    arrowMesh.down.material = material(a.downLit ? "HilightedType" : "XBoxGreen")!;
     fadeWithLevel(group, alpha);
+  };
+  const setList = (next: LiveRow[], selected?: number) => {
+    const key = rows[list.index]?.word;
+    rows = next;
+    list.length = rows.length;
+    let at = selected ?? rows.findIndex((r) => r.word === key);
+    if (at < 0) at = Math.min(list.index, rows.length - 1);
+    list.top = 0;
+    list.bar = 0;
+    if (rows.length > 0) list.preselect(at);
+    paintMenu();
   };
 
   fadeWithLevel(group, alpha);
@@ -230,9 +394,19 @@ export function createLiveScreen(firstOrder = 3000): LiveScreen {
 
   return {
     level,
-    setMenu(words) { menu = [0, 1, 2, 3].map((i) => words[i] ?? ""); paintMenu(); },
-    select(i) { selected = Math.max(0, Math.min(3, i)); paintMenu(); },
-    get selected() { return selected; },
+    setMenu(words) { setList([0, 1, 2, 3].map((i) => ({ word: words[i] ?? "" })), list.index); },
+    setRows(next, selected) { setList([...next], selected); },
+    select(i) { if (rows.length > 0) { list.preselect(i); paintMenu(); } },
+    get selected() { return list.index; },
+    get top() { return list.top; },
+    up() { const moved = list.up(); if (moved) paintMenu(); return moved; },
+    down() { const moved = list.down(); if (moved) paintMenu(); return moved; },
+    arrows: () => list.arrows(),
+    setPocket,
+    showStatus(on) {
+      for (const n of [...LIVE_STATUS, ...Object.values(MARK_ICON)]) { const o = named.get(n); if (o) o.visible = on; }
+    },
+    arrowMeshes: () => ({ up: arrowMesh.up.visible ? [arrowMesh.up] : [], down: arrowMesh.down.visible ? [arrowMesh.down] : [] }),
     setGamertag: (s) => fill("text_gamertag", s),
     setDate: (s) => fill("Text_DATE", s),
     setMessage: (s) => fill("message_Text_01", s),
