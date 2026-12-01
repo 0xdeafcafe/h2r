@@ -268,3 +268,52 @@ fn the_range_ends_the_flight_at_the_fraction_that_reaches_it() {
     // The raise stores its argument, the fraction 2 / 5, as the scale.
     assert_eq!(h.position_set, Some([2.0, 0.0, 0.0]));
 }
+
+/// A plasma-bolt-like projectile: initial and final velocity both set (the
+/// acceleration branch runs), a damage range in front of it, and creation's
+/// own bookkeeping (`f8200`: the last acceleration is the initial velocity
+/// times the scale, the velocity is the initial velocity along the forward
+/// vector). Each tick it advances by velocity times the tick length through
+/// the collision sweep, and a tick with no hit raises no state, hits
+/// nothing, detonates nothing and deletes nothing.
+#[test]
+fn a_plasma_like_bolt_advances_velocity_times_tick_and_does_not_impact_on_tick_one() {
+    let speed = 30.0f32;
+    let mut h = Fake::new();
+    h.tl = 1.0 / 30.0;
+    h.def.0[def::ACCEL_FROM..def::ACCEL_FROM + 4].copy_from_slice(&speed.to_le_bytes());
+    h.def.0[def::ACCEL_TO..def::ACCEL_TO + 4].copy_from_slice(&speed.to_le_bytes());
+    h.body.set_field(ObjectCore::VELOCITY, [speed, 0.0, 0.0]);
+    h.body.set_field(ObjectCore::POSITION, [0.0, 0.0, 0.0]);
+    h.body.set_projectile_field(P::ACCEL_SCALE, 1.0);
+    h.body.set_projectile_field(P::ACCEL_LAST, speed);
+    h.body.set_projectile_field(P::ARM_DISTANCE, 100.0);
+    for tick in 1..=3u32 {
+        h.log.clear();
+        block_on(step(&mut h, OBJECT, 0));
+        let at = h.position_set.expect("the tick moved the bolt");
+        assert!((at[0] - tick as f32 * speed / 30.0).abs() < 1e-4, "tick {tick}: x = {}", at[0]);
+        assert_eq!(h.body.projectile_field(P::STATE), 0, "tick {tick} raised the state");
+        assert_eq!(h.log.iter().filter(|n| **n == "collide").count(), 1, "tick {tick}: {:?}", h.log);
+        assert!(h.log.iter().all(|n| !matches!(*n, "hit" | "hit_surface" | "detonate" | "detonate_none_hit" | "delete")));
+        assert!(!h.deleted);
+        // The sweep's end is where the next tick starts.
+        h.body.set_field(ObjectCore::POSITION, at);
+    }
+}
+
+/// Retail's own rule, kept as it is: with no range in the definition
+/// (`+d8`, `+e0` zero), a projectile whose distance flown has reached the
+/// body's damage range (`+170`, copied from the definition's air or water
+/// damage range by `f8200`) ends at once. A tag with no damage range ends
+/// on its first tick, so the field is what a flight check reads first.
+#[test]
+fn a_bolt_with_no_damage_range_ends_on_its_first_tick() {
+    let mut h = Fake::new();
+    h.def.0[def::ACCEL_FROM..def::ACCEL_FROM + 4].copy_from_slice(&30.0f32.to_le_bytes());
+    h.def.0[def::ACCEL_TO..def::ACCEL_TO + 4].copy_from_slice(&30.0f32.to_le_bytes());
+    h.body.set_projectile_field(P::ACCEL_SCALE, 1.0);
+    h.body.set_projectile_field(P::ARM_DISTANCE, 0.0);
+    block_on(step(&mut h, OBJECT, 0));
+    assert_eq!(h.body.projectile_field(P::STATE), 2);
+}

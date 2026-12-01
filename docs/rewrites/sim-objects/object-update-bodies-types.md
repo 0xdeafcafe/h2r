@@ -166,6 +166,18 @@ register-level body described next is the kernel's test oracle
 (`sim_bridge::sim_projectile::step_tests`) and keeps `store_f32` for
 the effect update.
 
+A projectile flies by velocity (world units a second) times the tick
+length: with the definition's initial (`+17c`) and final (`+180`)
+velocities both set, a tick with no hit moves it by that, and the sweep
+`fc030` is the only thing that can end the flight early. One rule ends a
+flight at once: with the definition's `+d8` and `+e0` zero, a body whose
+distance flown has reached its damage range (body `+170`, which `f8200`
+copies from the definition's air or water damage range, `+16c` or
+`+178`) takes state 2 and is deleted that tick. Tests:
+`a_plasma_like_bolt_advances_velocity_times_tick_and_does_not_impact_on_tick_one`
+and `a_bolt_with_no_damage_range_ends_on_its_first_tick`
+(`sim-objects/src/projectile_step/tests.rs`).
+
 `1247` bytes, 39 calls. The body is retail's basic blocks keyed by address, one
 statement per instruction, so every instruction that sets flags, an
 `xmm` register, MXCSR or the x87 state is reproduced and the lifted
