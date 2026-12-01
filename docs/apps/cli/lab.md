@@ -414,6 +414,13 @@ the queue is held for the player or the disk is under the floor. Calls that
 claim control or change the game need `--act`. Detail:
 [lab-runs.md](lab-runs.md#looking-at-the-players-own-game).
 
+### The player's sessions
+
+`h2 lab player-data --host H [--last N] [--to DIR]` fetches the log, summary
+and memory files of the player's newest `h2 play` sessions after they close
+the game, with no consent. Detail:
+[lab-runs.md](lab-runs.md#the-players-sessions).
+
 ### Playing on your own data
 
 A lab run plays on the host's `data/`, not the player's. Detail: [The lab: driving runs, hosts, benchmarks and recordings](lab-runs.md#playing-on-your-own-data).

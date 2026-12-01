@@ -106,6 +106,10 @@ const USAGE: &str = "usage:
     mem <id> [--to DIR]   fetch memory evidence and print its largest growers
     logs <id|current> [--follow]
                           show recent output for one job or the active job
+    player-data [--last N] [--to DIR]
+                          the player's own newest N (3) `h2 play` sessions on the host:
+                          log, summary and memory files, no consent; to DIR (default
+                          $RUSH_KEEP/lab/player, else ./lab/player); prints each headline
     fetch <id> [--to DIR] copy runs/<id> here (default $RUSH_KEEP/lab, else ./lab)
     put <file> [--as NAME] [--level MAP] [--difficulty D] [--commit SHA] [--pgo]
                           upload an input recording (or with --pgo a PGO profile)

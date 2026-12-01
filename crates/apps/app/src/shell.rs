@@ -793,7 +793,9 @@ impl Shell {
         g.window.pre_present_notify();
         g.ctx.queue.present(target);
         if frame.as_ref().is_some_and(|f| f.new && !f.loading) {
-            self.status.spread.shown(self.status.epoch.elapsed());
+            let at = self.status.epoch.elapsed();
+            self.status.spread.shown(at);
+            crate::pacing::observed(crate::pacing::FrameEvent::Shown(at));
         }
         #[cfg(target_os = "macos")]
         {
@@ -833,7 +835,9 @@ impl Shell {
         let shown_fps = self.status.shown.record(now, stats.shown);
         // Frames the window replaced unshown, and sealed frames the render
         // thread never took (the game never waits for it).
-        self.status.dropped.record(now, stats.dropped + timeline::scenes_dropped());
+        let dropped = stats.dropped + timeline::scenes_dropped();
+        self.status.dropped.record(now, dropped);
+        crate::pacing::observed(crate::pacing::FrameEvent::Dropped(dropped));
         self.status.last = Instant::now();
         let mut line = format!(
             "{} | guest {:.1} fps | drawn {:.1} fps",

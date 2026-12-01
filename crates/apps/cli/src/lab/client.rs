@@ -167,6 +167,7 @@ pub fn run(cmd: &str, args: Vec<String>) -> Result<()> {
             }
             Ok(())
         }
+        "player-data" => player_data_cmd(&r, args),
         "bench" => bench_cmd(&r, args),
         "sim" => sim_cmd(&r, args),
         "build" => build_cmd(&r, args),
@@ -642,6 +643,43 @@ fn fetch_artifacts<T>(
     conn.reply()?;
     std::fs::create_dir_all(&to).with_context(|| format!("creating {}", to.display()))?;
     transfer::extract(&archive.path, &to, id, artifacts, inspect)
+}
+
+/// `player-data`: the player's newest sessions to `<to>/<unix>-<pid>/`, and
+/// each summary's headline.
+fn player_data_cmd(r: &Remote, args: Vec<String>) -> Result<()> {
+    let (mut last, mut to) = (proto::PLAYER_DATA_LAST, None);
+    let mut it = args.into_iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--last" => last = it.next().context("--last needs a count")?.parse()?,
+            "--to" => to = Some(PathBuf::from(it.next().context("--to needs a directory")?)),
+            _ => bail!("unexpected {a}\n\n{USAGE}"),
+        }
+    }
+    proto::validate(&proto::Request::PlayerData { last: Some(last) })?;
+    let to = to.unwrap_or_else(|| match std::env::var_os("RUSH_KEEP").filter(|v| !v.is_empty()) {
+        Some(k) => PathBuf::from(k).join("lab/player"),
+        None => PathBuf::from("lab/player"),
+    });
+    let mut archive = transfer::TempFile::new(&std::env::temp_dir())?;
+    let mut conn = r.connect()?;
+    conn.call(json!({"cmd": "player_data", "last": last}))?;
+    transfer::receive_archive(&mut conn.0, &mut archive.file)?;
+    conn.reply()?;
+    std::fs::create_dir_all(&to).with_context(|| format!("creating {}", to.display()))?;
+    let sessions = transfer::extract_sessions(&archive.path, &to)?;
+    for dir in &sessions {
+        println!("{}", dir.display());
+        match std::fs::read_to_string(dir.join("summary.json")) {
+            Ok(text) => match serde_json::from_str::<crate::play_session::Summary>(&text) {
+                Ok(s) => print!("{}", s.headline()),
+                Err(e) => println!("  summary.json unreadable: {e}"),
+            },
+            Err(_) => println!("  no summary.json (the game has not written one)"),
+        }
+    }
+    Ok(())
 }
 
 fn logs_cmd(r: &Remote, args: Vec<String>) -> Result<()> {

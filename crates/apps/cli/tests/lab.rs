@@ -270,6 +270,8 @@ cp '{}' "$CARGO_TARGET_DIR/release/h2"
             .args(options)
             .env("HOME", &host_home)
             .env("XDG_CACHE_HOME", &host_home)
+            // The player's own data root on the host (`player-data`).
+            .env("H2_DATA", host_home.join("player-data"))
             // The host's own H2_* never reach a run.
             .env("H2_LEAK", "leaked")
             // Bound fake play if a test panics before stopping its runs.
@@ -2077,6 +2079,55 @@ fn player_game(path: &Path, map: &str) {
 
 /// The agents directory the host scans: where its own `h2 agent games`
 /// says (the host runs under `host-home`).
+#[test]
+fn lab_player_data_brings_back_the_players_newest_sessions_without_consent() {
+    let lab = Lab::named("pdata");
+    let data = host_home_of(&lab.dir).join("player-data");
+
+    // Nothing played yet: named, not a hang.
+    assert!(err(&lab.lan(&["player-data"])).contains("no h2 play session"));
+
+    let play = data.join("logs/play");
+    let mem = data.join("logs/mem");
+    fs::create_dir_all(&play).unwrap();
+    fs::create_dir_all(&mem).unwrap();
+    for (unix, pid) in [(1000u64, 11u32), (2000, 22), (3000, 33)] {
+        fs::write(play.join(format!("{unix}-{pid}.log")), format!("log of {pid}\n")).unwrap();
+        fs::write(mem.join(format!("mem-{pid}.ndjson")), "{}\n").unwrap();
+    }
+    fs::write(mem.join("mem-33.ndjson.1"), "{}\n").unwrap();
+    fs::write(mem.join("mem-44.ndjson"), "{}\n").unwrap();
+    let summary = json!({
+        "commit": "0123456789abcdef", "pid": 33, "started_unix": 3000, "updated_unix": 3060,
+        "ended": true, "seconds": 60.0, "dropped_frames": 2, "mem_peak_bytes": 3u64 << 30,
+        "gaps": 4, "warns": 1,
+        "maps": [{"map": "ascension", "seconds": 55.0, "frames": 1000, "dropped": 2,
+                  "p50_ms": 16.5, "p95_ms": 17.0, "p99_ms": 33.5,
+                  "fps_p50": 60.6, "fps_p95": 58.8, "fps_p99": 29.9, "worst_ms": [90.0, 50.0]}],
+        "gap_lines": [{"line": "gap: hs builtin gap: `x`", "count": 4}],
+        "warn_lines": [{"line": "sim: slow", "count": 1}],
+    });
+    fs::write(play.join("3000-33.summary.json"), summary.to_string()).unwrap();
+
+    // The newest two, over the paired link: no job is made and no consent asked.
+    let to = lab.dir.join("player-out");
+    let out = ok(&lab.lan(&["player-data", "--last", "2", "--to", to.to_str().unwrap()]));
+    assert!(out.contains("ascension") && out.contains("p50 60.6") && out.contains("p99 29.9"), "{out}");
+    assert!(out.contains("mem peak 3072 MB") && out.contains("gap x4 gap: hs builtin gap"), "{out}");
+    assert!(out.contains("no summary.json"), "the 2000-22 session has no summary: {out}");
+    assert_eq!(fs::read_to_string(to.join("3000-33/play.log")).unwrap(), "log of 33\n");
+    assert!(to.join("3000-33/mem/mem-33.ndjson").is_file());
+    assert!(to.join("3000-33/mem/mem-33.ndjson.1").is_file());
+    assert!(to.join("2000-22/mem/mem-22.ndjson").is_file());
+    assert!(!to.join("1000-11").exists());
+    assert!(!to.join("3000-33/mem/mem-44.ndjson").exists());
+    assert!(json(&ok(&lab.lan(&["status"])))["active"].is_null());
+    assert!(!lab.root.join("runs").join("0001").exists());
+    // Nothing is left in the host's scratch.
+    assert_eq!(fs::read_dir(lab.root.join("scratch")).map_or(0, Iterator::count), 0);
+    let _ = fs::remove_dir_all(host_home_of(&lab.dir));
+}
+
 fn host_agents_dir(lab: &Lab) -> PathBuf {
     let home = host_home_of(&lab.dir);
     let o = Command::new(env!("CARGO_BIN_EXE_h2"))

@@ -74,6 +74,11 @@ pub fn register_game_context(
     let _ = GAME_CONTEXT.set(Box::new(read));
 }
 
+/// The loaded map and last ended tick as the flight recorder reads them.
+pub fn game_context() -> (Option<String>, Option<u64>) {
+    GAME_CONTEXT.get().map_or((None, None), |read| read())
+}
+
 #[derive(Default, Clone, Debug, Serialize, Deserialize)]
 pub struct Snapshot {
     pub footprint_bytes: u64,

@@ -67,6 +67,10 @@ The result is `{entries: [{seq, ms, level, target, message}], next, lost}`. `ms`
 
 `H2_LOG_JSON=<path>` appends one object per kept message: `{"ms":..,"level":"warn","target":"gap","message":".."}`. The file is opened when the logger starts; a path that cannot be opened is reported on stderr and logging goes on without it.
 
+## The play session's log
+
+`h2 play` also keeps the process's whole console, the ring's lines included, in `<data>/logs/play/<unix>-<pid>.log`, with a `.summary.json` that counts the `gap` target and warn and error lines by distinct text. The newest 20 sessions stay. Details: [play-session.md](../../apps/cli/play-session.md).
+
 ## Not converted
 
 Messages without a subsystem prefix (`eprintln!("{line}")`, a `{name}:` prefix built at run time) and every other crate still print directly, outside the filter, the ring and the file.

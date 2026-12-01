@@ -176,6 +176,8 @@ mod movies_cmd;
 mod play_cloud;
 #[cfg(feature = "desktop")]
 mod play_cmd;
+#[cfg(feature = "desktop")]
+mod play_session;
 #[cfg(all(feature = "desktop", target_os = "macos"))]
 mod mac_app;
 #[cfg(feature = "desktop")]

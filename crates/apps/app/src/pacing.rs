@@ -271,6 +271,30 @@ impl WindowedRate {
     }
 }
 
+/// What the shell reports to [`observe_frames`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum FrameEvent {
+    /// A new frame reached the window; the shell's clock when it did.
+    Shown(Duration),
+    /// Frames the game made that never reached the window, over the run.
+    Dropped(u64),
+}
+
+static OBSERVER: std::sync::OnceLock<Box<dyn Fn(FrameEvent) + Send + Sync>> = std::sync::OnceLock::new();
+
+/// Hands the shell's frame events to `f` (the play session's summary,
+/// docs/apps/cli/play-session.md). The first caller wins.
+pub fn observe_frames(f: impl Fn(FrameEvent) + Send + Sync + 'static) {
+    let _ = OBSERVER.set(Box::new(f));
+}
+
+/// The shell's report of one event to whatever [`observe_frames`] set.
+pub fn observed(event: FrameEvent) {
+    if let Some(f) = OBSERVER.get() {
+        f(event);
+    }
+}
+
 /// How evenly new frames reached the window over the last `span`: the
 /// interval before each, as the shell's redraw drew it. A rate alone hides
 /// jitter (30 frames a second with one held for 100 ms still reads near

@@ -272,6 +272,69 @@ pub(super) fn extract<T>(
     result
 }
 
+/// Extract a `player_data` archive (`<unix>-<pid>/...` directories) into
+/// private staging, check it holds only session directories of regular
+/// files, and publish them under `to`. Returns the session directories,
+/// newest first.
+pub(super) fn extract_sessions(archive: &Path, to: &Path) -> Result<Vec<PathBuf>> {
+    let stage = to.join(format!(".fetch-{}", live_proto::sign::random_id()));
+    fs::DirBuilder::new().mode(0o700).create(&stage)?;
+    let result = (|| {
+        let status = Command::new("tar")
+            .env("COPYFILE_DISABLE", "1")
+            .args(["--no-same-owner", "--no-same-permissions"])
+            .arg("-C")
+            .arg(&stage)
+            .arg("-xf")
+            .arg(archive)
+            .status()
+            .context("extracting lab archive")?;
+        ensure!(status.success(), "extracting the player's sessions failed with {status}");
+        let mut sessions = Vec::new();
+        let mut files = Vec::new();
+        for item in fs::read_dir(&stage)? {
+            let item = item?;
+            let name = item.file_name().to_string_lossy().into_owned();
+            let key = (|| {
+                let (unix, pid) = name.split_once('-')?;
+                Some((unix.parse::<u64>().ok()?, pid.parse::<u32>().ok()?))
+            })();
+            let key = key.with_context(|| format!("unexpected {name} in the player's sessions"))?;
+            ensure!(fs::symlink_metadata(item.path())?.is_dir(), "expected a session directory");
+            sessions.push((key, PathBuf::from(&name)));
+            let mut pending = vec![PathBuf::from(&name)];
+            while let Some(dir) = pending.pop() {
+                for e in fs::read_dir(stage.join(&dir))? {
+                    let e = e?;
+                    let rel = dir.join(e.file_name());
+                    let meta = fs::symlink_metadata(e.path())?;
+                    if meta.is_dir() {
+                        pending.push(rel);
+                    } else {
+                        ensure!(meta.is_file() && meta.nlink() == 1, "expected a regular session file");
+                        files.push(rel);
+                    }
+                }
+            }
+        }
+        for (_, name) in &sessions {
+            fs::create_dir_all(to.join(name))?;
+        }
+        for file in files {
+            let path = to.join(&file);
+            let parent = path.parent().expect("under a session directory");
+            fs::create_dir_all(parent)?;
+            let mut out = TempFile::new(parent)?;
+            io::copy(&mut File::open(stage.join(&file))?, &mut out.file)?;
+            fs::rename(&out.path, path)?;
+        }
+        sessions.sort_by(|a, b| b.0.cmp(&a.0));
+        Ok(sessions.into_iter().map(|(_, name)| to.join(name)).collect())
+    })();
+    let _ = fs::remove_dir_all(&stage);
+    result
+}
+
 #[cfg(test)]
 fn extract_run(archive: &Path, to: &Path, id: &str) -> Result<PathBuf> {
     extract(archive, to, id, Artifacts::Run, |_| ()).map(|(path, ())| path)

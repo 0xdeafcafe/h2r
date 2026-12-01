@@ -454,6 +454,13 @@ pub enum Request {
     /// The games the player started on the host (`h2 lab games`): each
     /// listening in the agents directory, not a lab run's.
     Games,
+    /// The newest `last` (default [`PLAYER_DATA_LAST`]) sessions the
+    /// player's own `h2 play` left on the host (`h2 lab player-data`): a tar
+    /// of `<unix>-<pid>/{play.log,summary.json,mem/...}`. No consent, no queue.
+    PlayerData {
+        #[serde(default)]
+        last: Option<usize>,
+    },
     /// One `h2 agent` call against the player's own game on the host
     /// (`h2 lab agent player`). Not a job: no consent, no queue. `pid`
     /// picks among several games; `act` allows calls that claim or change
@@ -484,6 +491,9 @@ pub enum Request {
         commit: Option<String>,
     },
 }
+
+/// Sessions `player-data` fetches by default.
+pub const PLAYER_DATA_LAST: usize = 3;
 
 /// Default seconds an `agent` call may take.
 pub const AGENT_TIMEOUT: f64 = 300.0;
@@ -531,6 +541,13 @@ pub fn validate(r: &Request) -> Result<()> {
         | Request::Games
         | Request::Runs { .. }
         | Request::Clean { .. } => Ok(()),
+        Request::PlayerData { last } => {
+            ensure!(
+                last.is_none_or(|n| (1..=100).contains(&n)),
+                "--last is 1 to 100 sessions"
+            );
+            Ok(())
+        }
         Request::Fetch { id } | Request::Mem { id } => check_job_id(id),
         Request::Logs { id, .. } => check_log_id(id),
         Request::SyncBases { branch, commit } | Request::Sync { branch, commit, .. } => {

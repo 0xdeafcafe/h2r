@@ -895,6 +895,9 @@ pub(crate) fn run_with_theater(
     config.closer = Some(closer.clone());
     let interrupted = watch_signals(closer);
     crate::boot_cmd::start_memory_watch(&opts.data_root);
+    // The console and frame timing, kept in <data>/logs/play for the next
+    // look (docs/apps/cli/play-session.md).
+    let mut play_session = crate::play_session::start(&opts.data_root, app::BuildInfo::baked().sha);
     // Under `h2 follow`, a restart exits for the follower to start the
     // next build; on its own, `h2 play` starts itself again.
     let followed = follow_status.is_some();
@@ -956,7 +959,7 @@ pub(crate) fn run_with_theater(
         );
         config.theater = Some(overlay);
     }
-    let report = app::run(config, move |host| {
+    let ran = app::run(config, move |host| {
         let mut host = hosted(
             host,
             audio,
@@ -1015,7 +1018,13 @@ pub(crate) fn run_with_theater(
         println!("stop: {}", r.stop);
         println!("last eip: {:#010x}", r.eip);
         Ok(())
-    })?;
+    });
+    // The console back as it was (a restart below must not inherit the
+    // session's pipes), and the last summary written.
+    if let Some(session) = play_session.take() {
+        session.finish();
+    }
+    let report = ran?;
     println!(
         "play: guest {:?}; frames published {}, shown {}, dropped {}; pacing {} sleeps, {} rebases",
         report.guest,

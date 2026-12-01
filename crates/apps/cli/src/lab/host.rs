@@ -466,6 +466,10 @@ fn connection<S: Read + Write>(
                 fetch(sh, &mut conn, &id, Artifacts::Memory)?;
                 return Ok(());
             }
+            Request::PlayerData { last } => {
+                player_data(sh, &mut conn, last.unwrap_or(proto::PLAYER_DATA_LAST))?;
+                return Ok(());
+            }
             Request::Logs { id, follow } => {
                 // A continuous feed must let an idle host restart.
                 drop(transfer);
@@ -546,6 +550,84 @@ fn fetch(sh: &Shared, conn: &mut BufReader<impl Read + Write>, id: &str, artifac
             Ok(json!({}))
         });
     reply(conn.get_mut(), result)
+}
+
+/// `player_data`: the newest sessions of the player's own `h2 play` under
+/// the host's default data root (`<data>/logs/play`, and the memory
+/// recorder's files for each pid), copied into a scratch directory laid out
+/// as `<unix>-<pid>/{play.log,summary.json,mem/}` and sent as a tar. No job,
+/// no consent: the player's own files, read only.
+fn player_data(sh: &Shared, conn: &mut BufReader<impl Read + Write>, last: usize) -> Result<()> {
+    let stage = sh.cfg.dir("scratch").join(format!("player-data-{}", live_proto::sign::random_id()));
+    let child = (|| {
+        let data = content::store::default_data_root();
+        stage_player_data(&data, &stage, last)?;
+        Command::new("tar")
+            .env("COPYFILE_DISABLE", "1")
+            .arg("-C")
+            .arg(&stage)
+            .args(["-cf", "-", "."])
+            .stdout(Stdio::piped())
+            .spawn()
+            .context("starting host tar")
+    })();
+    let mut child = match child {
+        Ok(child) => child,
+        Err(e) => {
+            let _ = fs::remove_dir_all(&stage);
+            return reply(conn.get_mut(), Err(e));
+        }
+    };
+    let sent = reply(conn.get_mut(), Ok(json!({})))
+        .and_then(|()| transfer::send_archive(child.stdout.take().unwrap(), conn.get_mut()));
+    if let Err(e) = sent {
+        let _ = child.kill();
+        let _ = child.wait();
+        let _ = fs::remove_dir_all(&stage);
+        return Err(e);
+    }
+    let result = child.wait().map_err(anyhow::Error::from).and_then(|status| {
+        ensure!(status.success(), "host tar exited with {status}");
+        Ok(json!({}))
+    });
+    let _ = fs::remove_dir_all(&stage);
+    reply(conn.get_mut(), result)
+}
+
+/// Copies the newest `last` sessions of `data` into `stage` (see
+/// [`player_data`]); errors when there are none.
+fn stage_player_data(data: &Path, stage: &Path, last: usize) -> Result<()> {
+    let play = crate::play_session::dir(data);
+    let sessions = crate::play_session::newest(&play, last);
+    ensure!(!sessions.is_empty(), "no h2 play session in {}", play.display());
+    let mem = mem_watch::report_dir(data);
+    fs::create_dir_all(stage)?;
+    for (unix, pid) in sessions {
+        let stem = crate::play_session::stem(unix, pid);
+        let to = stage.join(&stem);
+        fs::create_dir(&to)?;
+        for (from, name) in [(format!("{stem}.log"), "play.log"), (format!("{stem}.summary.json"), "summary.json")] {
+            // A session may have a log and no summary yet (or the reverse).
+            if let Err(e) = fs::copy(play.join(&from), to.join(name))
+                && e.kind() != io::ErrorKind::NotFound
+            {
+                return Err(e).with_context(|| format!("copying {from}"));
+            }
+        }
+        // mem-<pid>.ndjson and its rotated parts, mem-<pid>.ndjson.N.
+        let prefix = format!("mem-{pid}.ndjson");
+        for e in fs::read_dir(&mem).into_iter().flatten().flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let part = name.strip_prefix(&prefix).is_some_and(|r| {
+                r.is_empty() || r.strip_prefix('.').is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit()))
+            });
+            if part && e.file_type().is_ok_and(|t| t.is_file()) {
+                fs::create_dir_all(to.join("mem"))?;
+                fs::copy(e.path(), to.join("mem").join(&name))?;
+            }
+        }
+    }
+    Ok(())
 }
 
 fn logs<S: Read + Write>(
@@ -701,6 +783,7 @@ fn handle(sh: &Arc<Shared>, r: Request, requester: &str) -> Result<Value> {
             Ok(json!({ "known": known, "bases": bases }))
         }
         Request::Fetch { .. }
+        | Request::PlayerData { .. }
         | Request::Mem { .. }
         | Request::Logs { .. }
         | Request::Sync { .. }

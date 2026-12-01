@@ -59,7 +59,7 @@ pub use frame::{Compositor, Filter, FrameError, FrameSink, FrameSource, FrameSta
 pub use input_pump::{PumpReport, pump_input};
 pub use lifecycle::{Control, Lifecycle};
 pub use overlay::{Banner, EditorPlate, EditorPlateSource, Notice, NoticeKind};
-pub use pacing::{PaceAction, PacePolicy, PaceStats, Pacer, VBlank, WindowedRate};
+pub use pacing::{FrameEvent, PaceAction, PacePolicy, PaceStats, Pacer, VBlank, WindowedRate, observe_frames};
 pub use scale::{DisplayAspect, NativeFit, Scaling, Viewport};
 pub use watermark::{BuildInfo, LiveStats, Watermark};
 

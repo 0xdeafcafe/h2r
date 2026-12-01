@@ -168,6 +168,20 @@ With several games the call is refused and names them; `--pid N` picks.
 and the script forms (`-`, `run`) are refused unless you add `--act`; use
 it only when the owner asked you to change their game.
 
+## After the owner closes their game
+
+"Check out the data": every windowed `h2 play` keeps its full console log
+and a summary (build, maps with time and shown-fps p50/p95/p99, worst
+intervals, dropped frames, memory peak, gap and warn lines by count). No
+consent needed.
+
+```sh
+h2 lab player-data --host "$lab_host" --last 3   # to $RUSH_KEEP/lab/player
+```
+
+Read each headline, then `<dir>/<unix>-<pid>/play.log` and `mem/` for detail.
+A summary that says "no clean exit" is a crash or kill.
+
 ## Host a System Link game
 
 `--dedicated` starts a headless dedicated System Link host instead of a

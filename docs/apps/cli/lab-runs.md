@@ -64,6 +64,9 @@ the disk floor. The lab's own running job is not listed. With one game it is
 the target; with several the call is refused and names each (`pid`, map), and
 `--pid N` picks. With none it says so.
 
+After the player closes the game, the game is gone but its session is not:
+see [The player's sessions](#the-players-sessions).
+
 A call that claims control or changes the game is refused, by the client
 and again by the host (`Request::PlayerAgent`, `proto::player_refusal`),
 unless `--act` is given. The call is resolved as `h2 agent` resolves it, so a
@@ -76,6 +79,33 @@ like, `edit.*`, `theater.*`, `forge.*`, and the multi-call forms `-`, `run`,
 `ui-crawl`, `maps` and `poke`. Everything else passes, including `status`,
 `world.*` reads, `profile.*`, `render.stats`, `render.frame`, `capture`
 (`render.capture`), `host.perf`, `host.metrics`, `ui.screen` and `session.wait`.
+
+### The player's sessions
+
+`h2 lab player-data --host H [--last N] [--to DIR]` fetches what the
+player's own `h2 play` left on the host once the game is closed
+([play-session.md](play-session.md)): per session, the full console log, the
+summary (build, maps with time and shown-fps spread, dropped frames, memory
+peak, gap and warning lines) and that pid's memory flight recorder files.
+
+```sh
+h2 lab player-data --host laptop --last 3        # to $RUSH_KEEP/lab/player, else ./lab/player
+```
+
+It lands as `<to>/<unix>-<pid>/{play.log,summary.json,mem/}` (default
+`--last 3`, 1 to 100), and the command prints each summary's headline: build,
+span, memory peak, dropped frames, then one line per map with its time and
+shown fps p50 and p99, its worst intervals, and the five most frequent gap
+lines. A session with no `summary.json` crashed before its first minute.
+
+The host reads the sessions from its own default data root
+(`content::store::default_data_root`, honouring the host's `H2_DATA`) and the
+memory recorder's directory (`mem_watch::report_dir`); a player who plays with
+another `--data` is not found. The request (`Request::PlayerData`, the
+`player_data` command) is like `fetch`: a tar stream over the paired link,
+staged in the host's `scratch/`, no job, no consent and no queue, so it works
+while a job is held for the player. The client extracts it with the platform
+tar into private staging and publishes regular files only.
 
 ### Playing on your own data
 
