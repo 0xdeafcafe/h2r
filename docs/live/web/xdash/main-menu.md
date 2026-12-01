@@ -1,7 +1,7 @@
 # The 3D dashboard's main menu
 
 Status: Built. The main menu of the [3D dashboard](../xdash.md): its orb, layout, selection and attract.
-Code: `web/src/xdash/menu.ts` (`createMainMenu`), `web/src/xdash/layout.ts`, `web/src/xdash/ball.ts`. Tests: `web/test/xdash.test.ts`, `web/test/xdashNotice.test.ts`.
+Code: `web/src/xdash/menu.ts` (`createMainMenu`), `web/src/xdash/layout.ts`, `web/src/xdash/ball.ts`. Tests: `web/test/xdash.test.ts`.
 Switch: none.
 
 | Piece | File | Retail counterpart |
@@ -9,7 +9,6 @@ Switch: none.
 | [The orb](#the-orb) | `ball.ts` | `Main_pod_backing01`, MainMenuOrb |
 | [The layout](#the-layout) | `layout.ts` | the main menu's scene file |
 | [The main menu](#the-main-menu) | `menu.ts` | `Update4ButtonMainMenu`, `MainMenuAttract` |
-| [The server's line](#the-servers-line) | `notice.ts` | none: Live Today's `Text_DATE` and `message_Text_01` |
 
 ## The orb
 
@@ -66,41 +65,6 @@ and slerping at a constant rate from where it is.
 
 The A/SELECT pod stays hidden and input stays closed until the level
 stops. `press` lights the select pod's glow.
-
-## The server's line
-
-Retail's main menu has no words besides its items, SELECT and A. Ours
-shows the server's name, its live games and players online, and under it
-the message of the day, drawn in the scene so they scale with the menu at
-every window shape (`notice.ts`, placed by `setNotice` in
-`src/xdash/scene.ts`). The page keeps its own copy of the words for screen
-readers (`.dx-xdash-below`); `XdashMenu.tsx` (`noticeOf`) reads them into
-the scene, an `<i>` dot as "•".
-
-The two lines are drawn as Live Today draws its date and its message
-(`x_LiveToday.xap`; livetoday.xip outline 646-650, 717-721) [data]:
-
-| Value | Line | Source |
-|---|---|---|
-| Body face, NavType (190, 250, 94, 178) | both | [data] the nodes' `mat`, `materials_retail.inl` |
-| 0.2579 world units per node unit | server | [data] `Text_DATE`: 2.579 × 0.1 |
-| 0.2748 world units per node unit | message | [data] `message_Text_01`: 2.114 × 0.13 |
-| wrap at 10.5 node units, 8 lines, "…" past them | message | [data] the node's width 10.5 and height 8.5 (`MESSAGE_LINES`) |
-| 0.657 between the baselines | both | [derived] `Text_DATE` y 5.501, `message_Text_01` y 4.791 + 0.025 × 2.114 |
-| the sizes' share of the picture | both | [derived] `matchScale`: Live Today's depth × tan(fov/2) to the menu's, at the A pod's depth |
-
-The block lies in the plane through the A pod facing the menu's
-viewpoint, placed once the menu is at rest (`noticeAnchor`):
-
-- its left edge at the orb's left edge (`orb()`) [derived];
-- its middle at the A pod's middle [by-eye: the owner's pick of sheet-1's
-  option B];
-- its lines end 0.03 of the picture's width before the A pod, where the
-  server's line wraps (never cut) and the message wraps if that is under
-  10.5 [by-eye];
-- left-aligned [by-eye: Live Today's date is end-justified];
-- a block too tall for that moves down until its top is at the lowest
-  bar's bottom (`noticeDrop`) [derived].
 
 ## The selection's owner
 

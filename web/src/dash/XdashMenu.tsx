@@ -109,9 +109,7 @@ export default function XdashMenu(props: {
   onFocus: (i: number) => void;
   onPick: (i: number) => void;
   bind?: (api: XdashMenuApi) => void;
-  /** The server's line, then the message of the day, as the page's own
-   * elements: read out to screen readers, and drawn on the main menu by the
-   * scene (xdash/notice.ts) from their words (`noticeOf`). */
+  /** Shown under the orb, following it. */
   children?: JSX.Element;
   /** The screen shown: the main menu, or a screen behind it ("account" is
    * the Live Today level, where ACCOUNT, FRIENDS and MESSAGES are states). */
@@ -422,16 +420,14 @@ export default function XdashMenu(props: {
         el.style.width = `${(p.box.x1 - p.box.x0) * 100}%`;
         el.style.height = `${(p.box.y1 - p.box.y0) * 100}%`;
       }
+      // Centred under the orb, a little wider than it.
+      const o = dash.orb(), mid = (o.x0 + o.x1) / 2, w = Math.max(0.3, (o.x1 - o.x0) * 1.6);
+      below.style.left = `${(mid - w / 2) * 100}%`;
+      below.style.width = `${w * 100}%`;
+      below.style.top = `${o.y1 * 100}%`;
       raf = requestAnimationFrame(frame);
     };
     raf = requestAnimationFrame(frame);
-    // The words under the menu (the server's line, the message of the day)
-    // are the scene's (xdash/notice.ts); the page's own stay for screen readers.
-    const said = () => { const [server = "", motd = ""] = noticeOf(below); dash.setNotice(server, motd); };
-    said();
-    const heard = new MutationObserver(said);
-    heard.observe(below, { childList: true, subtree: true, characterData: true });
-    onCleanup(() => heard.disconnect());
     onCleanup(() => { cancelAnimationFrame(raf); clearTimeout(later); watch.disconnect(); dash.dispose(); x = null; });
   });
 
@@ -735,15 +731,4 @@ export default function XdashMenu(props: {
       <div ref={below} class="dx-xdash-below" style={{ display: onMenu() ? undefined : "none" }}>{props.children}</div>
     </div>
   );
-}
-
-/** The words of each element under the menu, one line each, an `<i>`
- * (the page's dot between a line's parts) read as "•". */
-export function noticeOf(host: Element): string[] {
-  const words = (n: Node): string => {
-    if (n.nodeType === Node.TEXT_NODE) return n.textContent ?? "";
-    if (n instanceof Element && n.tagName === "I") return " • ";
-    return [...n.childNodes].map(words).join("");
-  };
-  return [...host.children].map((c) => words(c).replace(/\s+/g, " ").trim());
 }

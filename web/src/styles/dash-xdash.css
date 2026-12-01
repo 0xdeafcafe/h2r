@@ -28,7 +28,9 @@
 /* Over the A and B pods: round, as the pods are. */
 .dx-xdash-pod { border-radius: 50%; }
 .dx-xdash-hit:focus-visible { outline: 2px solid rgba(190, 250, 94, 0.7); outline-offset: 2px; }
-/* The server's line and the message of the day: the scene draws them
-   (xdash/notice.ts); these are for screen readers. */
-.dx-xdash-below { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); pointer-events: none; }
-.dx-xdash-below .dx-orb-count, .dx-xdash-below .dx-motd { position: static; animation: none; }
+.dx-xdash-below {
+  position: absolute; pointer-events: none;
+  display: flex; flex-direction: column; align-items: center; gap: calc(var(--u) * 10);
+  padding-top: calc(var(--u) * 14);
+}
+.dx-xdash-below .dx-orb-count, .dx-xdash-below .dx-motd { position: static; left: auto; top: auto; width: auto; max-width: 100%; }

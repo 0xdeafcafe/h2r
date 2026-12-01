@@ -7,14 +7,11 @@ import { type AccountsScreen, createAccountsScreen, sampleAccounts } from "./acc
 import { type CdPlayerScreen, createCdPlayerScreen } from "./cdPlayer";
 import { CD_PLAYER_LEVEL } from "./cdPlayerLayout";
 import { type CodeScreen, createCodeScreen } from "./code";
-import { createLiveScreen, LIVE_LEVEL, type LiveScreen } from "./live";
+import { createLiveScreen, type LiveScreen } from "./live";
 import { createGamesScreen, type GamesScreen, sampleGames } from "./games";
 import { createLayers, type Layers } from "./layer";
 import { createLevels, fadeWithLevel, type Level } from "./level";
 import { createMainMenu } from "./menu";
-import { dataText } from "./kit";
-import { liveMessageDepth, matchScale, NOTICE_NODES, noticeAnchor, noticeDrop, noticeLines } from "./notice";
-import { BODY_CAP } from "./text";
 import { createKeyboard, type Keyboard } from "./keyboard";
 import { createMessage, type Message } from "./message";
 import { createSettingsScreen, type SettingsScreen } from "./settings";
@@ -54,9 +51,6 @@ export interface XdashScene {
   bars(): Box[];
   /** The orb on the picture, as a box from 0 to 1 (y down). */
   orb(): Box;
-  /** The server's line and the message of the day, drawn on the main menu
-   * left of the A pod (notice.ts); empty strings draw nothing. */
-  setNotice(server: string, motd: string): void;
   /** The A button on the main menu. */
   press(): void;
   /** The current screen's A and B pods on the picture (the main menu has
@@ -291,13 +285,13 @@ export function createXdashScene(words?: readonly string[]): XdashScene {
   let now = 0;
   const box = new THREE.Box3(), p = new THREE.Vector3();
   /** Where meshes land on the picture: their bounding boxes' corners, projected. */
-  const boxOf = (meshes: THREE.Mesh[], seen: THREE.Camera = camera): Box => {
+  const boxOf = (meshes: THREE.Mesh[]): Box => {
     const out = { x0: 1, y0: 1, x1: 0, y1: 0 };
     for (const m of meshes) {
       if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
       box.copy(m.geometry.boundingBox!).applyMatrix4(m.matrixWorld);
       for (let c = 0; c < 8; c++) {
-        p.set(c & 1 ? box.max.x : box.min.x, c & 2 ? box.max.y : box.min.y, c & 4 ? box.max.z : box.min.z).project(seen);
+        p.set(c & 1 ? box.max.x : box.min.x, c & 2 ? box.max.y : box.min.y, c & 4 ? box.max.z : box.min.z).project(camera);
         const x = (p.x + 1) / 2, y = (1 - p.y) / 2;
         out.x0 = Math.min(out.x0, x); out.x1 = Math.max(out.x1, x);
         out.y0 = Math.min(out.y0, y); out.y1 = Math.max(out.y1, y);
@@ -305,68 +299,6 @@ export function createXdashScene(words?: readonly string[]): XdashScene {
     }
     return out;
   };
-  // The server's line and the message of the day (notice.ts): placed once
-  // the menu is at rest, from the menu's viewpoint without its drift, in
-  // the plane through the A pod facing that viewpoint. The lens (aspect and
-  // `tall`) scales the picture across and up alike for every point, so the
-  // place holds at every window shape; the words scale with the menu.
-  const notice = new THREE.Group();
-  notice.name = "notice";
-  mainGroup.add(notice);
-  let noticeText = { server: "", motd: "" };
-  let noticeDirty = false;
-  const still = new THREE.PerspectiveCamera(60, ASPECT, 0.1, 1000);
-  const buildNotice = () => {
-    noticeDirty = false;
-    for (const c of [...notice.children]) {
-      notice.remove(c);
-      const m = c as THREE.Mesh;
-      m.geometry?.dispose();
-      const mat = m.material as THREE.ShaderMaterial | undefined;
-      (mat?.uniforms?.map?.value as THREE.Texture | undefined)?.dispose();
-      mat?.dispose();
-    }
-    const { server, motd } = noticeText;
-    const pod = menu.named.get("Main_select_pod_outer");
-    if ((!server && !motd) || !pod) return;
-    pose(still, MAIN_MENU, still.quaternion);
-    still.updateMatrixWorld();
-    scene.updateMatrixWorld();
-    const podMeshes: THREE.Mesh[] = [];
-    pod.traverse((o) => { if (o instanceof THREE.Mesh) podMeshes.push(o); });
-    const a = noticeAnchor(boxOf(menu.orb(), still), boxOf(podMeshes, still));
-    const ahead = new THREE.Vector3(0, 0, -1).applyQuaternion(still.quaternion);
-    const across = new THREE.Vector3(1, 0, 0).applyQuaternion(still.quaternion);
-    const centre = new THREE.Box3();
-    for (const m of podMeshes) {
-      if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
-      centre.union(box.copy(m.geometry.boundingBox!).applyMatrix4(m.matrixWorld));
-    }
-    const depth = centre.getCenter(new THREE.Vector3()).sub(still.position).dot(ahead);
-    const onPlane = (x: number, y: number) => {
-      const ray = new THREE.Vector3(x * 2 - 1, 1 - y * 2, 0.5).unproject(still).sub(still.position).normalize();
-      return ray.multiplyScalar(depth / ray.dot(ahead)).add(still.position);
-    };
-    const left = onPlane(a.x0, a.y), right = onPlane(a.x1, a.y);
-    const k = matchScale(LIVE_LEVEL.viewpoint, liveMessageDepth(), MAIN_MENU, depth);
-    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(still.quaternion);
-    const lowest = Math.max(...menu.bars().map((b) => boxOf(b, still).y1));
-    const limit = onPlane(a.x0, lowest).sub(left).dot(up);
-    notice.position.copy(left);
-    notice.quaternion.copy(still.quaternion);
-    const lines = noticeLines(server, motd, k, right.sub(left).dot(across));
-    const drop = lines.length ? noticeDrop(lines[0]!.y + BODY_CAP * lines[0]!.scale, limit) : 0;
-    for (const l of lines) {
-      const m = dataText(l.text, NOTICE_NODES.material);
-      m.scale.setScalar(BODY_CAP * l.scale);
-      m.position.y = l.y + drop;
-      m.renderOrder = 1000;
-      notice.add(m);
-    }
-    fadeWithLevel(notice, main.alpha);
-  };
-  // The data face's widths change once it has loaded: wrap again.
-  void (typeof document !== "undefined" ? document.fonts?.ready : undefined)?.then(() => { noticeDirty = true; });
   const api: XdashScene = {
     camera,
     scene,
@@ -417,7 +349,7 @@ export function createXdashScene(words?: readonly string[]): XdashScene {
     bars() {
       scene.updateMatrixWorld();
       camera.updateMatrixWorld();
-      return menu.bars().map((m) => boxOf(m));
+      return menu.bars().map(boxOf);
     },
     orb() {
       scene.updateMatrixWorld();
@@ -448,11 +380,6 @@ export function createXdashScene(words?: readonly string[]): XdashScene {
       if (settings) settings.hover(levels.current === settings.level ? key : null);
       if (account) account.hover(levels.current === account.level ? key : null);
     },
-    setNotice(server, motd) {
-      if (server === noticeText.server && motd === noticeText.motd) return;
-      noticeText = { server, motd };
-      noticeDirty = true;
-    },
     attract: () => menu.attract(now),
     tall: 1,
     layers,
@@ -465,8 +392,6 @@ export function createXdashScene(words?: readonly string[]): XdashScene {
       if (mainGroup.visible) {
         wall.advance(seconds);
         menu.advance(seconds);
-        notice.visible = menu.ready;
-        if (noticeDirty && menu.ready) buildNotice();
       }
       if (games?.level.group.visible) { games.tall = api.tall; games.advance(seconds); }
       if (accounts?.level.group.visible) accounts.advance(seconds);
@@ -538,7 +463,6 @@ export function createXdash(canvas: HTMLCanvasElement, words?: readonly string[]
     select: (i) => x.select(i),
     bars: () => x.bars(),
     orb: () => x.orb(),
-    setNotice: (server, motd) => x.setNotice(server, motd),
     press: () => x.press(),
     pods: () => x.pods(),
     hoverPod: (k) => x.hoverPod(k),
