@@ -567,9 +567,11 @@ services call `Hle::tick` between steps (`services::service`):
   `background::serve`, [background-work.md](../background/background-work.md)):
   the commands the game queued reach it at the start of the next step,
   each request a synchronous one. `Hle::tick`, once a step, wakes it so
-  the heartbeat goes when due. A retry goes at once (`pause_for`), and a
-  read that waits on an answer (`Pending::wait`) runs the services once
-  and takes what is there.
+  the heartbeat goes when due. A retry goes at once (`pause_for`). A
+  host-facing read (`Pending::wait`, `client::Waits::Poll`) runs nothing:
+  it takes what is there, keeps an unanswered request, and a read on a
+  later step takes its answer
+  ([live-client-hle.md](../../live/live-hle/live-client-hle.md#host-facing-reads)).
 - Its timers read the page's clock (`timeline::host_clock`).
 - Its random bytes (XNet's keys and nonces) come from the page's seed,
   `live_hle::seed_random`, a xoshiro256** stream (`network::seeded`).

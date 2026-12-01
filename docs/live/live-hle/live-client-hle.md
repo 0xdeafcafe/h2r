@@ -415,6 +415,34 @@ A heartbeat that keeps
 failing changes the persistent connection task to CONNECTION_LOST
 (`0x80151004`), after a grace (below).
 
+### Host-facing reads
+
+The guest's entries never wait on the worker: each returns a task, and
+`XOnlineTaskContinue` answers `XONLINETASK_S_RUNNING` until the worker
+finishes it (`Pending::take`). The host's features read the server through
+a few calls that do: `Hle::joined` (and `host_skulls`, `host_variant_ext`,
+`host_rules`, `host_firefight` over it), `fetch_rules_ir`,
+`my_game_variants`, `players_lacking` and `coop_relay`. Each is called
+with no guest memory held, from a game-start hook, the Forge link or a
+thread of its own, and each has an answer for "not yet".
+
+How they wait is `client::WAITS` (`crates/live/live-hle/src/client.rs`):
+
+| Host | `Waits` | A read |
+|---|---|---|
+| Native | `Block` | waits up to its timeout on the worker's thread; a request still unanswered is let go and the next read asks again |
+| Browser (wasm32) | `Poll` | takes what is there and returns at once; an unanswered request is kept (`client::Asked`, one per read, by what it asked; `State::keep_relay_ask`) and a later read takes its answer |
+
+The browser's worker is a service on the page's one thread
+([web-runtime.md](../../runtime/web-runtime/web-runtime.md), "The
+network"). A read never runs it: running the queue from inside a read
+would run every queued job and service under whatever lock the read's
+caller holds, which panics on a second lock of a `Mutex` or borrow of a
+`RefCell`. The worker runs between steps, and the read made on a later
+step takes the answer. A read made once, such as a guest's
+`host_variant_ext` at game start, takes the "not yet" answer: the server's
+answer reaches the cache for the next one.
+
 ### Outages
 
 A Worker deploy restarts the hub, and a network blip drops a request; neither

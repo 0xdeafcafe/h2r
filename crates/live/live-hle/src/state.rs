@@ -860,6 +860,13 @@ impl State {
             .take_if(|(asked, _)| asked == session)
             .map(|(_, pending)| pending)
     }
+    /// Puts back an ask [`State::take_relay_ask`] took that has no answer
+    /// yet, for a later call; an ask made since stays instead.
+    pub(crate) fn keep_relay_ask(&mut self, session: &str, pending: Pending) {
+        if self.relay_ask.is_none() {
+            self.relay_ask = Some((session.to_owned(), pending));
+        }
+    }
 
     /// Asks the Live worker for `session`'s co-op relay (its URL and a
     /// `sessions.relay` token, minted on the worker; nothing is sent to
@@ -1325,21 +1332,19 @@ impl State {
             .map_err(|_| ModsError::Busy)
     }
     /// Asks the server for session `id` again (its answer lands in the
-    /// worker's [`crate::client::Seen`]); the request, when one could be
-    /// sent, and where the answer goes.
-    pub fn refresh_session(
-        &self,
-        id: &str,
-    ) -> (Option<crate::client::Pending>, Option<crate::client::Seen>) {
-        let Some(service) = self.service.as_ref() else {
-            return (None, None);
-        };
-        let pending = self.session().and_then(|c| {
+    /// worker's [`crate::client::Seen`], [`State::seen`]); the request,
+    /// when one could be sent.
+    pub fn refresh_session(&self, id: &str) -> Option<crate::client::Pending> {
+        let service = self.service.as_ref()?;
+        self.session().and_then(|c| {
             service
                 .match_request(&c, crate::client::MatchRequest::Find(id.to_owned()))
                 .ok()
-        });
-        (pending, Some(service.seen.clone()))
+        })
+    }
+    /// The sessions the worker has read, as last read; None with no server.
+    pub fn seen(&self) -> Option<crate::client::Seen> {
+        self.service.as_ref().map(|service| service.seen.clone())
     }
     /// Asks the server for everyone's presence; the request, when one
     /// could be sent (signed in to a server).

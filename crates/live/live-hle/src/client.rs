@@ -173,31 +173,94 @@ impl Pending {
             .as_ref()
             .is_some_and(Result::is_err)
     }
-    /// Synchronous reads own this completion and retain their original deadline.
-    /// Guest task polling continues to use the nonblocking `take`.
+    /// A host-facing read's wait for the worker's answer, as this host
+    /// waits ([`WAITS`]). Guest task polling uses the nonblocking `take`.
     pub fn wait(&self, timeout: Duration) -> Option<Result<Reply, u32>> {
-        // The browser's worker is a background service on this thread: give
-        // it its commands, then read the answer, which is there or never.
-        #[cfg(target_arch = "wasm32")]
-        {
-            let _ = timeout;
-            if let Some(done) = self.take() {
-                return Some(done);
+        self.wait_as(WAITS, timeout)
+    }
+    /// [`Pending::wait`] as `waits` says: up to `timeout` for
+    /// [`Waits::Block`], not at all for [`Waits::Poll`].
+    pub fn wait_as(&self, waits: Waits, timeout: Duration) -> Option<Result<Reply, u32>> {
+        match waits {
+            Waits::Poll => self.take(),
+            Waits::Block => {
+                let guard = self.0.result.lock().unwrap_or_else(|e| e.into_inner());
+                let (mut result, _) = self.0.ready.wait_timeout_while(guard, timeout, |r| r.is_none())
+                    .unwrap_or_else(|e| e.into_inner());
+                result.take()
             }
-            background::run_queued();
-            self.take()
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            let guard = self.0.result.lock().unwrap_or_else(|e| e.into_inner());
-            let (mut result, _) = self.0.ready.wait_timeout_while(guard, timeout, |r| r.is_none())
-                .unwrap_or_else(|e| e.into_inner());
-            result.take()
         }
     }
     fn finish(&self, value: Result<Reply, u32>) {
         *self.0.result.lock().unwrap_or_else(|e| e.into_inner()) = Some(value);
         self.0.ready.notify_one();
+    }
+}
+
+/// How a host-facing read ([`Pending::wait`], [`Asked`]) waits for the
+/// worker (docs/live/live-hle/live-client-hle.md, "Host-facing reads").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Waits {
+    /// The worker has a thread of its own: wait up to the read's timeout.
+    /// A request still unanswered then is let go; the next read asks again.
+    Block,
+    /// The worker is a service on the reader's own thread, run between
+    /// steps (the browser): take what is there and return. Running the
+    /// worker from the read would run every queued job and service inside
+    /// a caller that may hold a lock one of them takes. An unanswered
+    /// request is kept ([`Asked`]) and a later read takes its answer.
+    Poll,
+}
+impl Waits {
+    /// Whether a request with no answer yet is kept for the next read.
+    pub fn keeps_unanswered(self) -> bool {
+        self == Waits::Poll
+    }
+}
+/// This host's [`Waits`]: the one difference between the browser's
+/// host-facing reads and the native ones.
+pub(crate) const WAITS: Waits = if cfg!(target_arch = "wasm32") { Waits::Poll } else { Waits::Block };
+
+/// One host-facing read's request in flight, by what it asked (`K`): a
+/// read finds the request a former read left unanswered ([`Waits::Poll`])
+/// and takes its answer, else asks anew. Never held while asking or
+/// waiting, so a read takes no lock of its own over the worker.
+pub(crate) struct Asked<K> {
+    waits: Waits,
+    slot: Mutex<Option<(K, Pending)>>,
+}
+impl<K: PartialEq> Default for Asked<K> {
+    fn default() -> Self {
+        Self::new(WAITS)
+    }
+}
+impl<K: PartialEq> Asked<K> {
+    pub fn new(waits: Waits) -> Self {
+        Self { waits, slot: Mutex::new(None) }
+    }
+    /// The answer to `key`'s request: the one in flight for `key`, else
+    /// `ask`'s (a request for another key is let go). Waits up to `wait`
+    /// as [`Waits`] says; `Ok(None)` while there is no answer, `Err` when
+    /// `ask` could not send one.
+    pub fn answer<E>(
+        &self,
+        key: K,
+        wait: Duration,
+        ask: impl FnOnce() -> Result<Pending, E>,
+    ) -> Result<Option<Result<Reply, u32>>, E> {
+        let held = self.slot.lock().unwrap_or_else(|e| e.into_inner()).take();
+        let pending = match held {
+            Some((asked, pending)) if asked == key => pending,
+            _ => ask()?,
+        };
+        let answer = pending.wait_as(self.waits, wait);
+        if answer.is_none() && self.waits.keeps_unanswered() {
+            let mut slot = self.slot.lock().unwrap_or_else(|e| e.into_inner());
+            if slot.is_none() {
+                *slot = Some((key, pending));
+            }
+        }
+        Ok(answer)
     }
 }
 #[derive(Clone)]
@@ -2846,6 +2909,67 @@ mod tests {
         assert!(p.take().is_none());
         p.finish(Err(17));
         assert!(matches!(p.wait(std::time::Duration::ZERO), Some(Err(17))));
+    }
+
+    /// The browser's reads ([`super::Waits::Poll`]): a read whose answer is
+    /// not there returns at once and keeps its request; the worker answers
+    /// between steps; a later read takes that answer without asking again.
+    #[test]
+    fn a_polled_read_returns_pending_and_takes_its_answer_on_a_later_call() {
+        use super::{Asked, Pending, Reply, Waits};
+        let asked = Asked::<String>::new(Waits::Poll);
+        let sent: std::cell::RefCell<Vec<Pending>> = Default::default();
+        let ask = || -> Result<Pending, ()> {
+            let p = Pending::new();
+            sent.borrow_mut().push(p.clone());
+            Ok(p)
+        };
+        // A long timeout: a polled read must not spend it.
+        let long = std::time::Duration::from_secs(60);
+        let started = std::time::Instant::now();
+        assert!(asked.answer("a".into(), long, ask).unwrap().is_none(), "no answer yet");
+        assert!(asked.answer("a".into(), long, ask).unwrap().is_none(), "still none");
+        assert!(started.elapsed() < std::time::Duration::from_secs(1), "a polled read never waits");
+        assert_eq!(sent.borrow().len(), 1, "the request in flight is not sent again");
+        // The worker, on a later step.
+        sent.borrow()[0].finish(Ok(Reply::Done));
+        assert!(matches!(asked.answer("a".into(), long, ask), Ok(Some(Ok(Reply::Done)))));
+        assert_eq!(sent.borrow().len(), 1, "the answer is the first request's");
+        // Answered, the next read asks again; another key lets the old go.
+        assert!(asked.answer("a".into(), long, ask).unwrap().is_none());
+        assert_eq!(sent.borrow().len(), 2);
+        assert!(asked.answer("b".into(), long, ask).unwrap().is_none());
+        assert_eq!(sent.borrow().len(), 3, "a read for another key asks for it");
+        sent.borrow()[1].finish(Err(5));
+        assert!(asked.answer("b".into(), long, ask).unwrap().is_none(), "not b's answer");
+        sent.borrow()[2].finish(Err(7));
+        assert!(matches!(asked.answer("b".into(), long, ask), Ok(Some(Err(7)))));
+        // A request that could not be sent is the caller's error, kept nowhere.
+        assert!(matches!(asked.answer("c".into(), long, || Err::<Pending, _>("busy")), Err("busy")));
+    }
+
+    /// Natively ([`super::Waits::Block`]) a read waits up to its timeout and
+    /// lets an unanswered request go, so the next read asks afresh.
+    #[test]
+    fn a_blocking_read_waits_and_lets_an_unanswered_request_go() {
+        use super::{Asked, Pending, Reply, WAITS, Waits};
+        assert_eq!(WAITS, Waits::Block, "a host with threads blocks");
+        let asked = Asked::<()>::new(Waits::Block);
+        let mut sent = 0;
+        let none = asked.answer((), std::time::Duration::ZERO, || {
+            sent += 1;
+            Ok::<_, ()>(Pending::new())
+        });
+        assert!(none.unwrap().is_none());
+        let answer = asked.answer((), std::time::Duration::from_secs(5), || {
+            sent += 1;
+            let p = Pending::new();
+            let worker = p.clone();
+            std::thread::spawn(move || worker.finish(Ok(Reply::Done)));
+            Ok::<_, ()>(p)
+        });
+        assert!(matches!(answer, Ok(Some(Ok(Reply::Done)))));
+        assert_eq!(sent, 2, "the unanswered request was let go");
     }
 
     use super::*;

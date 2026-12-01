@@ -286,6 +286,20 @@ pub struct Hle {
     network: network::Network,
     /// The session's machine tape, recording or replaying ([`tape`]).
     tape: std::sync::OnceLock<Arc<tape::Tape>>,
+    /// The host-facing reads' requests in flight ([`client::Asked`]).
+    asks: Asks,
+}
+/// What [`Hle::joined`], [`Hle::fetch_rules_ir`], [`Hle::my_game_variants`]
+/// and [`Hle::players_lacking`] asked the worker and have no answer to yet
+/// (the browser, [`client::Waits::Poll`]), by what they asked.
+#[derive(Default)]
+struct Asks {
+    /// The session id refreshed.
+    joined: client::Asked<String>,
+    /// The blob's hash.
+    rules_ir: client::Asked<String>,
+    game_variants: client::Asked<()>,
+    presence: client::Asked<()>,
 }
 impl Hle {
     /// Record every Live entry the guest calls onto `tape`, or answer them
@@ -401,6 +415,7 @@ impl Hle {
             config,
             network: network::Network::new(network, version),
             tape: std::sync::OnceLock::new(),
+            asks: Asks::default(),
         }))
     }
     /// Once a frame, from a host whose Live worker has no thread of its
@@ -571,18 +586,24 @@ impl Hle {
     /// The session this console joined, asked of the server again (waiting
     /// at most `wait`), else as last read (the search, find or invite that
     /// led to the join). Call with no guest memory held; it never takes
-    /// guest memory.
+    /// guest memory. In the browser it never waits: a later call takes the
+    /// refresh's answer ([`client::Waits::Poll`]).
     pub fn joined(&self, wait: std::time::Duration) -> Joined {
         let keys = self.network.registered_keys();
-        let (id, pending, seen) = {
+        let (id, seen) = {
             let s = self.state.lock().unwrap_or_else(|e| e.into_inner());
             let Some(id) = s.joined_session(&keys) else {
                 return Joined::NotJoined;
             };
-            let (pending, seen) = s.refresh_session(&id);
-            (id, pending, seen)
+            (id, s.seen())
         };
-        let refreshed = pending.and_then(|p| p.wait(wait)).is_some_and(|r| r.is_ok());
+        let refreshed = self
+            .asks
+            .joined
+            .answer(id.clone(), wait, || self.lock().refresh_session(&id).ok_or(()))
+            .ok()
+            .flatten()
+            .is_some_and(|r| r.is_ok());
         let known = seen.and_then(|m| {
             m.lock()
                 .unwrap_or_else(|e| e.into_inner())
@@ -771,7 +792,8 @@ impl Hle {
     /// most `wait` for the server; call with no guest memory held, it never
     /// takes guest memory. The blob is as the server sent it: the caller
     /// checks its hash and verifies it (docs/formats/rules/rules-engine.md, "The
-    /// host runtime").
+    /// host runtime"). In the browser it never waits: `Timeout` until a
+    /// later call takes the answer ([`client::Waits::Poll`]).
     pub fn fetch_rules_ir(
         &self,
         hash: &str,
@@ -781,8 +803,8 @@ impl Hle {
         if !game_variants::valid_hash(hash) {
             return Err(FetchError::BadHash(hash.to_owned()));
         }
-        let pending = self.lock().rules_ir(hash)?;
-        match pending.wait(wait) {
+        let answer = self.asks.rules_ir.answer(hash.to_owned(), wait, || self.lock().rules_ir(hash))?;
+        match answer {
             Some(Ok(client::Reply::RulesIr(r))) => r,
             Some(Ok(_)) => Err(FetchError::Server("not a rules blob".into())),
             Some(Err(code)) => Err(FetchError::Server(format!("{code:#010x}"))),
@@ -791,14 +813,15 @@ impl Hle {
     }
     /// The first signed-in account's Live game variants, from
     /// `GET /v1/variants?author=<xuid>`. Waits at most `wait`; never takes
-    /// guest memory, so call it off the game thread.
+    /// guest memory, so call it off the game thread. In the browser it
+    /// never waits, as [`Hle::fetch_rules_ir`].
     pub fn my_game_variants(
         &self,
         wait: std::time::Duration,
     ) -> Result<Vec<game_variants::LiveVariant>, game_variants::FetchError> {
         use game_variants::FetchError;
-        let pending = self.lock().game_variants()?;
-        match pending.wait(wait) {
+        let answer = self.asks.game_variants.answer((), wait, || self.lock().game_variants())?;
+        match answer {
             Some(Ok(client::Reply::GameVariants(v))) => Ok(v),
             Some(Ok(_)) => Err(FetchError::Server("not a variant list".into())),
             Some(Err(code)) => Err(FetchError::Server(format!("{code:#010x}"))),
@@ -823,6 +846,8 @@ impl Hle {
     /// `capability`, from their presence ([`live_proto::lacking`]). Waits at
     /// most `wait` for the server; call with no guest memory held, it never
     /// takes guest memory. A player with no presence (a bot) is not named.
+    /// In the browser it never waits: a later call takes the read's answer
+    /// ([`client::Waits::Poll`]).
     pub fn players_lacking(
         &self,
         capability: &str,
@@ -832,15 +857,11 @@ impl Hle {
         if xuids.is_empty() {
             return Lacking::Known(Vec::new());
         }
-        let Some(pending) = self
-            .state
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .read_presence()
-        else {
+        let answer = self.asks.presence.answer((), wait, || self.lock().read_presence().ok_or(()));
+        let Ok(answer) = answer else {
             return Lacking::Unknown("not signed in to a Live server");
         };
-        match pending.wait(wait) {
+        match answer {
             Some(Ok(client::Reply::Presence(all))) => Lacking::Known(
                 live_proto::lacking(capability, xuids, &all)
                     .iter()
@@ -952,7 +973,14 @@ impl Hle {
                 .ask_relay(session);
             return None;
         };
-        let answer = pending.wait(wait)?;
+        let Some(answer) = pending.wait(wait) else {
+            // The browser's read never waits: the ask stays for a later
+            // call to take its answer (client::Waits::Poll).
+            if client::WAITS.keeps_unanswered() {
+                self.lock().keep_relay_ask(session, pending);
+            }
+            return None;
+        };
         Some(match answer {
             Ok(client::Reply::CoopRelay(answer)) => answer,
             Ok(_) => Err(status::TASK_BUSY),
