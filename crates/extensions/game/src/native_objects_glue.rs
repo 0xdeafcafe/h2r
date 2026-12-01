@@ -74,15 +74,65 @@ impl PartRange {
     }
 }
 
+/// A drawn part's layers as a model view takes them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct ViewPart {
+    part: usize,
+    /// The shader tag of its layer-3 program, when it has one.
+    layer3: Option<u32>,
+    /// Its shader tag and layer-15 passes (level 0), when it has any.
+    sorted: Option<(u32, u8)>,
+}
+
+/// What a model view draws of one section: each drawn part in each layer
+/// it has, as retail's record walk makes an item of it (a part's layer
+/// word holds both bits for a part with a layer 3 and a layer 15). A
+/// section's parts need not all be in one layer: a helmet's opaque parts
+/// and its transparent visor are one section.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct ViewSection {
+    /// (part, shader tag) drawn through layer 3's object programs.
+    layer3: Vec<(u8, u32)>,
+    /// (part, shader tag, passes) drawn through the sorted layer's.
+    sorted: Vec<(u8, u32, u8)>,
+    /// Drawn parts with neither, which no layer of the model view's
+    /// object stage draws.
+    neither: Vec<usize>,
+}
+
+impl ViewSection {
+    fn of(parts: &[ViewPart]) -> Self {
+        let mut section = Self::default();
+        for p in parts {
+            let Ok(index) = u8::try_from(p.part) else {
+                section.neither.push(p.part);
+                continue;
+            };
+            if p.layer3.is_none() && p.sorted.is_none() {
+                section.neither.push(p.part);
+            }
+            if let Some(shader) = p.layer3 {
+                section.layer3.push((index, shader));
+            }
+            if let Some((shader, passes)) = p.sorted {
+                section.sorted.push((index, shader, passes));
+            }
+        }
+        section
+    }
+
+    fn is_empty(&self) -> bool {
+        self.layer3.is_empty() && self.sorted.is_empty()
+    }
+}
+
 struct ModelCoverage {
     hologram: hologram::Geometry,
     display_parts: HashMap<u16, Vec<(u8, u32)>>,
-    /// The sections whose every drawn part has a layer-15 pass and no
-    /// layer 3 (a menu model's plasma, polygons): per section its parts
-    /// as (part, shader tag, layer-15 passes), which a model view draws
-    /// through the sorted layer's object programs
-    /// (`model_view::plan`).
-    layer15_parts: HashMap<u16, Vec<(u8, u32, u8)>>,
+    /// Per section, what a model view draws of it: the parts with a
+    /// layer-3 program and the parts with a layer-15 pass, each part in
+    /// every layer it has (`model_view::plan`, [`ViewSection`]).
+    view_sections: HashMap<u16, ViewSection>,
     /// Whether each drawn part (section, part) is a triangle list; a
     /// strip otherwise. one_frame's layer items take their topology from
     /// it (`native_objects_glue/frame.rs`).
@@ -2209,26 +2259,22 @@ fn load_model_tinted(
             display_parts.insert(section, keys);
         }
     }
-    let mut layer15_parts = HashMap::new();
+    let mut view_sections = HashMap::new();
     for (i, s) in geo.sections.iter().enumerate() {
         let Ok(section) = u16::try_from(i) else { continue };
-        let parts: Option<Vec<(u8, u32, u8)>> = s.geometry.parts.iter().enumerate()
-            .filter(|(k, p)| has_part_index(*k) && p.is_drawn())
-            .map(|(k, p)| {
-                let lit = materials.get(&p.material)?;
-                let layers = &lit.material.layers;
-                if layers.iter().any(|l| l.lod == 0 && l.layer == look::LIGHTMAP_LAYER) {
-                    return None;
-                }
-                let sorted = layers.iter().find(|l| l.lod == 0 && l.layer == 15)?;
-                Some((u8::try_from(k).ok()?, lit.material.shader.0, u8::try_from(sorted.passes.len()).ok().filter(|&n| n > 0)?))
+        let parts: Vec<ViewPart> = s.geometry.parts.iter().enumerate()
+            .filter(|(_, p)| p.is_drawn())
+            .map(|(k, p)| ViewPart {
+                part: k,
+                layer3: lit.parts.iter().find(|l| l.section == section && usize::from(l.part) == k).map(|l| l.shader_tag),
+                sorted: materials.get(&p.material).and_then(|lit| {
+                    let sorted = lit.material.layers.iter().find(|l| l.lod == 0 && l.layer == 15)?;
+                    Some((lit.material.shader.0, u8::try_from(sorted.passes.len()).ok().filter(|&n| n > 0)?))
+                }),
             })
             .collect();
-        // Every drawn part must qualify: a section with another kind of
-        // part stays a gap of the whole section.
-        if let Some(parts) = parts.filter(|p| !p.is_empty() && p.len() == s.geometry.parts.iter().take(PART_INDICES).filter(|p| p.is_drawn()).count()
-            && s.geometry.parts.iter().skip(PART_INDICES).all(|p| !p.is_drawn())) {
-            layer15_parts.insert(section, parts);
+        if !parts.is_empty() {
+            view_sections.insert(section, ViewSection::of(&parts));
         }
     }
     let triangle_lists = geo.sections.iter().enumerate().flat_map(|(section, s)| {
@@ -2240,7 +2286,7 @@ fn load_model_tinted(
     let section_parts = render_bridge::native_scene_lists::section_parts(&geo);
     let cover = ModelCoverage {
         hologram: hologram::Geometry::from_model(&geo, &lit),
-        display_parts, layer15_parts, triangle_lists, node_maps, section_parts, nodes: geo.nodes.len(), assets, all_parts, ranges, reflective,
+        display_parts, view_sections, triangle_lists, node_maps, section_parts, nodes: geo.nodes.len(), assets, all_parts, ranges, reflective,
     };
     let cpu = CpuModel { lit, normalization: o.normalization.clone().flatten() };
     Ok((cpu, cover, geo))
