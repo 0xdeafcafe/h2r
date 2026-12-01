@@ -124,10 +124,17 @@ runs, and `POST /pose` is a producer speaking to the accumulator: a
 `{yaw, pitch}` pose every animation frame (the page maps the headset's
 axes to the game's and calibrates its first pose as looking straight),
 `{recenter: true}` a recalibration (the page's Recenter button, or the
-controller's trigger in-session), `{stop: true}` the producer gone. On
-USB, `adb reverse tcp:<port> tcp:<port>` on the headset puts the page at
+controller's trigger in-session), `{stop: true}` the producer gone. The
+page is the player too: its Video button plays `GET /eyes` (WebCodecs,
+the pair drawn whole as a flat preview), and its Enter VR button starts
+the immersive session with the stream drawn one eye per lens. On USB,
+`adb reverse tcp:<port> tcp:<port>` on the headset puts the page at
 `http://localhost:<port>/`, a secure context, so the immersive session
-starts; over WLAN the page needs HTTPS, which the server is not. A
+starts; `H2_HEAD_POSE_ADB=1` has the game make the reverse mapping
+itself and open the page on the headset (`head_pose_adb.rs`). Over
+WLAN, `H2_HEAD_POSE_LAN=1` binds every interface and the page plays
+from `http://<the mac>:<port>/`, not a secure context: the flat preview
+and the pose loop, no WebXR. A
 reader thread applies each pose straight to the atomics: the view turns
 at the next present and the tick's overtake lands as any producer's
 would.

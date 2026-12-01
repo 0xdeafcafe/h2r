@@ -250,10 +250,12 @@ pub(crate) fn chunk_end() -> &'static [u8] {
     b"0\r\n\r\n"
 }
 
-/// Starts the pose server on `127.0.0.1:port` if `H2_HEAD_POSE` names a
-/// port; one accept thread, one reader thread per connection. Called
-/// from the head-look glue's install, which boot may reach more than
-/// once: the first bind stands.
+/// Starts the pose server if `H2_HEAD_POSE` names a port: on loopback,
+/// or on every interface with `H2_HEAD_POSE_LAN` (a headset's browser
+/// over Wi-Fi, where the page is not a secure context and so no WebXR:
+/// the flat preview still plays); one accept thread, one reader thread
+/// per connection. Called from the head-look glue's install, which
+/// boot may reach more than once: the first bind stands.
 pub fn start_from_env() {
     use std::sync::atomic::{AtomicBool, Ordering};
     static STARTED: AtomicBool = AtomicBool::new(false);
@@ -266,16 +268,19 @@ pub fn start_from_env() {
     else {
         return;
     };
-    let listener = match TcpListener::bind(("127.0.0.1", port)) {
+    let lan = std::env::var_os("H2_HEAD_POSE_LAN").is_some();
+    let host = if lan { "0.0.0.0" } else { "127.0.0.1" };
+    let listener = match TcpListener::bind((host, port)) {
         Ok(listener) => listener,
         Err(why) => {
-            eprintln!("head pose: not listening on 127.0.0.1:{port}: {why}");
+            eprintln!("head pose: not listening on {host}:{port}: {why}");
             return;
         }
     };
     eprintln!(
-        "head pose: listening on http://127.0.0.1:{port}/ (adb reverse tcp:{port} tcp:{port})"
+        "head pose: listening on http://{host}:{port}/ (adb reverse tcp:{port} tcp:{port})"
     );
+    crate::head_pose_adb::offer(port);
     thread::Builder::new()
         .name("head-pose-accept".to_owned())
         .spawn(move || {

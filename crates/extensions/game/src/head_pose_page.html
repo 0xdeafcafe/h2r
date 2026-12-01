@@ -3,6 +3,9 @@
      Served by the in-game pose listener (same origin). Each XR frame POSTs
      {"yaw","pitch"} in radians on the game's axes to ./pose;
      {"recenter":true} on recenter; {"stop":true} on session end.
+     GET /eyes is an endless chunked annex-b h.264 stream of the game view
+     (a side-by-side stereo pair); this page splits access units, decodes
+     with WebCodecs and draws the pair in 2D or per eye in VR.
      Embedded with include_str! - no build step, no assets, no imports. -->
 <html lang="en">
 <head>
@@ -16,27 +19,34 @@
   html, body { height: 100%; }
   body { background: var(--bg); color: var(--text); font-family: system-ui, sans-serif;
          display: flex; align-items: center; justify-content: center; }
+  #eyes { display: none; position: fixed; inset: 0; width: 100%; height: 100%; }
+  #eyes.on { display: block; }
   main { background: var(--card); border: 1px solid var(--line); border-radius: 16px;
-         padding: 36px 44px; text-align: center; width: min(560px, 92vw); }
+         padding: 36px 44px; text-align: center; width: min(560px, 92vw);
+         position: relative; }
   h1 { font-size: 26px; font-weight: 700; letter-spacing: .02em; }
   #start { display: block; width: 100%; min-height: 96px; margin: 28px 0 14px;
            font-size: 30px; font-weight: 800; letter-spacing: .06em; color: #06121f;
            background: var(--accent); border: 0; border-radius: 14px; cursor: pointer; }
   #start:disabled { background: #262626; color: #555; cursor: default; }
-  #recenter { min-height: 48px; padding: 0 28px; font-size: 17px; font-weight: 600;
-              color: var(--text); background: #242424; border: 1px solid var(--line);
-              border-radius: 10px; cursor: pointer; }
-  #recenter:disabled { color: #555; cursor: default; }
+  #recenter, #video, #vr { min-height: 48px; padding: 0 28px; font-size: 17px;
+              font-weight: 600; color: var(--text); background: #242424;
+              border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
+  #recenter:disabled, #video:disabled, #vr:disabled { color: #555; cursor: default; }
+  #video, #vr { margin-left: 10px; margin-top: 14px; }
   #status { margin-top: 18px; min-height: 2.6em; white-space: pre-wrap;
             font: 13px/1.6 ui-monospace, monospace; color: var(--dim); }
   footer { margin-top: 22px; font-size: 12px; color: var(--dim); }
 </style>
 </head>
 <body>
+<canvas id="eyes"></canvas>
 <main>
   <h1>h2 head pose</h1>
   <button id="start" disabled>START</button>
   <button id="recenter" disabled>Recenter</button>
+  <button id="video">Video</button>
+  <button id="vr" hidden>Enter VR</button>
   <p id="status">checking WebXR&hellip;</p>
   <footer id="foot"></footer>
 </main>
@@ -45,11 +55,14 @@
 const statusEl = document.getElementById('status');
 const startBtn = document.getElementById('start');
 const recenterBtn = document.getElementById('recenter');
+const videoBtn = document.getElementById('video');
+const vrBtn = document.getElementById('vr');
+const eyesCanvas = document.getElementById('eyes');
 const footEl = document.getElementById('foot');
 
 const port = location.port || (location.protocol === 'https:' ? '443' : '80');
 footEl.textContent = 'USB: adb reverse tcp:' + port + ' tcp:' + port +
-  ' then open http://localhost:' + port + '/ - WLAN: serve over HTTPS';
+  ' then http://localhost:' + port + '/ - WLAN: H2_HEAD_POSE_LAN=1, then this page over Wi-Fi (flat preview; WebXR is the USB route)';
 
 let session = null, refSpace = null, q0 = null;
 let samples = 0, errors = 0, failStreak = 0, lost = false;
@@ -120,19 +133,23 @@ function onFrame(time, frame) {
     samples++;
   }
 
+  if (vrOn) drawEyes(pose); // video path: both eyes off the shared texture
+
   const now = performance.now(); // status at ~4 Hz, textContent only
   if (now - lastUi >= 250) {
     lastUi = now;
     const deg = v => (v >= 0 ? '+' : '') + (v * 180 / Math.PI).toFixed(1);
-    setStatus((lost ? 'connection lost - ' : '') + 'running' +
+    poseLine = (lost ? 'connection lost - ' : '') + 'running' +
       ' - yaw ' + deg(yaw) + '° pitch ' + deg(pitch) + '°' +
-      ' - sent ' + samples + ' - err ' + errors);
+      ' - sent ' + samples + ' - err ' + errors;
+    tickStatus();
   }
 }
 
 function onEnd() {
   const sent = samples, errs = errors;
   session = null; refSpace = null; q0 = null; pendingRecenter = false;
+  vrOn = false; poseLine = '';
   samples = 0; errors = 0; failStreak = 0; lost = false;
   post({ stop: true }); // one-shot on session end
   startBtn.disabled = false;
@@ -167,10 +184,258 @@ recenterBtn.addEventListener('click', () => { pendingRecenter = true; });
 if (!('xr' in navigator)) {
   setStatus('WebXR not available in this browser');
 } else {
+  vrBtn.hidden = false;
   navigator.xr.isSessionSupported('immersive-vr').then(ok => {
     if (ok) { startBtn.disabled = false; setStatus('ready - press START'); }
     else setStatus('immersive-vr not supported on this device');
   }).catch(() => setStatus('could not query WebXR support'));
+}
+
+// eyes: GET /eyes streams endless annex-b h.264 of the game view, a
+// side-by-side stereo pair. http chunks are whole access units but fetch
+// de-chunks and merges freely, so the split runs here: an access unit is
+// an aud start code (nal type 9, sps 7 accepted too) up to the next one.
+const eyesCtx = eyesCanvas.getContext('2d');
+const decCfg = { codec: 'avc1.64001E', optimizeForLatency: true,
+  avc: { format: 'annexb' } }; // annexb: chunks carry start codes, no avcC
+let eyesOn = false, eyesCtl = null, eyesRun = 0, eyesState = 'off', lastErr = '';
+let auTail = new Uint8Array(0), haveKey = false, ts = 0, decoder = null;
+let decTimes = [], poseLine = '';
+let gl = null, glProg = null, glTex = null, glUx = null, vrOn = false;
+
+function concat(a, b) {
+  const out = new Uint8Array(a.length + b.length);
+  out.set(a); out.set(b, a.length);
+  return out;
+}
+
+function feed(bytes) {
+  auTail = auTail.length ? concat(auTail, bytes) : bytes;
+  const marks = [];
+  for (let i = 0; i + 4 < auTail.length; i++) {
+    if (!auTail[i] && !auTail[i+1] && !auTail[i+2] && auTail[i+3] === 1) {
+      const t = auTail[i+4] & 0x1f;
+      if (t === 9 || t === 7) marks.push(i);
+    }
+  }
+  if (!marks.length) return;
+  for (let j = 1; j < marks.length; j++) emit(auTail.subarray(marks[j-1], marks[j]));
+  auTail = auTail.subarray(marks[marks.length - 1]);
+}
+
+// key access unit: carries an idr slice (5) or sps (7); the 3-byte scan sees
+// 4-byte start codes too. hasSlice: a non-parameter-set picture (1 or 5) -
+// the sps boundary splits the sets off ahead of a key, and a chunk with no
+// picture is not decodable on its own.
+function nalTypes(au) {
+  const t = [];
+  for (let i = 0; i + 3 < au.length; i++) {
+    if (!au[i] && !au[i+1] && au[i+2] === 1) t.push(au[i+3] & 0x1f);
+  }
+  return t;
+}
+function isKey(au) {
+  return nalTypes(au).some(v => v === 5 || v === 7);
+}
+function hasSlice(au) {
+  return nalTypes(au).some(v => v === 1 || v === 5);
+}
+
+function emit(au) {
+  if (!decoder || decoder.state !== 'configured') return;
+  if (!hasSlice(au)) return; // parameter sets alone wait for their picture
+  const key = isKey(au);
+  if (!haveKey) { if (!key) return; haveKey = true; } // hold until the first key
+  if (decoder.decodeQueueSize > 40 && !key) return; // decode behind: skip to key
+  decoder.decode(new EncodedVideoChunk(
+    { type: key ? 'key' : 'delta', timestamp: ts, data: au }));
+  ts += 33333; // 30 fps clock
+}
+
+function resetPipe() {
+  if (decoder && decoder.state !== 'closed') decoder.close();
+  decoder = new VideoDecoder({ output: onDecoded, error: onDecodeErr });
+  lastErr = '';
+  auTail = new Uint8Array(0); haveKey = false; ts = 0;
+  decoder.configure(decCfg).catch(e => { lastErr = 'decode: ' + e.message; videoStop(); });
+}
+
+function onDecodeErr(e) {
+  lastErr = 'decode: ' + e.message;
+  if (eyesCtl) eyesCtl.abort(); // the read throws; runEyes reconnects in 2 s
+}
+
+function onDecoded(frame) {
+  decTimes.push(performance.now());
+  lastErr = '';
+  if (vrOn) uploadFrame(frame); else draw2d(frame);
+  frame.close();
+}
+
+async function runEyes(run) {
+  while (eyesOn && run === eyesRun) {
+    resetPipe();
+    eyesCtl = new AbortController();
+    eyesState = 'connecting';
+    try {
+      const res = await fetch('./eyes', { signal: eyesCtl.signal });
+      if (run !== eyesRun) return;
+      if (!res.ok) throw new Error('http ' + res.status);
+      if (!res.body) throw new Error('no response body');
+      const reader = res.body.getReader();
+      eyesState = 'live';
+      for (;;) {
+        const r = await reader.read();
+        if (run !== eyesRun || !eyesOn || r.done) break;
+        feed(r.value);
+      }
+    } catch (e) {
+      if (run !== eyesRun || !eyesOn) return; // stopped; videoStop owns state
+      if (!lastErr) lastErr = e.message; // keep a decode error over abort noise
+    }
+    if (run !== eyesRun || !eyesOn) return;
+    eyesState = 'retry';
+    await new Promise(r => setTimeout(r, 2000));
+  }
+}
+
+function videoStart() {
+  if (eyesOn) return;
+  if (typeof VideoDecoder === 'undefined') {
+    setStatus('WebCodecs not available in this browser');
+    return;
+  }
+  eyesOn = true;
+  videoBtn.textContent = 'Stop video';
+  sizeCanvas();
+  eyesCanvas.classList.add('on');
+  runEyes(++eyesRun);
+}
+
+function videoStop() {
+  eyesRun++; // invalidate any pending runEyes continuations
+  eyesOn = false;
+  eyesState = 'off';
+  if (eyesCtl) eyesCtl.abort();
+  if (decoder && decoder.state !== 'closed') decoder.close();
+  videoBtn.textContent = 'Video';
+  eyesCanvas.classList.remove('on');
+}
+
+videoBtn.addEventListener('click', () => eyesOn ? videoStop() : videoStart());
+
+function sizeCanvas() {
+  eyesCanvas.width = Math.max(1, Math.round(innerWidth * devicePixelRatio));
+  eyesCanvas.height = Math.max(1, Math.round(innerHeight * devicePixelRatio));
+}
+addEventListener('resize', sizeCanvas);
+
+// the frame is one squashed side-by-side pair; 2d shows it whole, letterboxed
+function draw2d(frame) {
+  const cw = eyesCanvas.width, ch = eyesCanvas.height;
+  const s = Math.min(cw / frame.displayWidth, ch / frame.displayHeight);
+  const dw = frame.displayWidth * s, dh = frame.displayHeight * s;
+  eyesCtx.fillStyle = '#000';
+  eyesCtx.fillRect(0, 0, cw, ch);
+  eyesCtx.drawImage(frame, (cw - dw) / 2, (ch - dh) / 2, dw, dh);
+}
+
+// vr: one fullscreen quad per eye off a clip-space triangle strip; left eye
+// samples u [0, .5], right [.5, 1], stretched to the viewport; v flips for
+// the image upload
+const VS_SRC = 'attribute vec2 p;varying vec2 v;uniform vec2 u;' +
+  'void main(){v=vec2(u.x+p.x*(u.y-u.x),1.-p.y);gl_Position=vec4(p*2.-1.,0.,1.);}';
+const FS_SRC = 'precision mediump float;varying vec2 v;uniform sampler2D s;' +
+  'void main(){gl_FragColor=texture2D(s,v);}';
+
+async function initGl(s) {
+  try {
+    if (!gl) {
+      const c = document.createElement('canvas');
+      gl = c.getContext('webgl2', { xrCompatible: true }) ||
+           c.getContext('webgl', { xrCompatible: true });
+      if (!gl) throw new Error('webgl not available');
+      const sh = (type, src) => {
+        const o = gl.createShader(type);
+        gl.shaderSource(o, src); gl.compileShader(o);
+        if (!gl.getShaderParameter(o, gl.COMPILE_STATUS))
+          throw new Error(gl.getShaderInfoLog(o));
+        return o;
+      };
+      glProg = gl.createProgram();
+      gl.attachShader(glProg, sh(gl.VERTEX_SHADER, VS_SRC));
+      gl.attachShader(glProg, sh(gl.FRAGMENT_SHADER, FS_SRC));
+      gl.linkProgram(glProg);
+      gl.useProgram(glProg);
+      gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+      gl.bufferData(gl.ARRAY_BUFFER,
+        new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
+      const loc = gl.getAttribLocation(glProg, 'p');
+      gl.enableVertexAttribArray(loc);
+      gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+      glUx = gl.getUniformLocation(glProg, 'u');
+      gl.uniform1i(gl.getUniformLocation(glProg, 's'), 0);
+      glTex = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, glTex);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.activeTexture(gl.TEXTURE0);
+    }
+    await gl.makeXRCompatible();
+    s.updateRenderState({ baseLayer: new XRWebGLLayer(s, gl) });
+    vrOn = true;
+  } catch (e) {
+    setStatus('vr video failed: ' + e.message);
+  }
+}
+
+function uploadFrame(frame) {
+  gl.bindTexture(gl.TEXTURE_2D, glTex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, frame);
+}
+
+function drawEyes(pose) {
+  const layer = session.renderState.baseLayer;
+  if (!layer) return;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, layer.framebuffer);
+  gl.clearColor(0, 0, 0, 1);
+  gl.clear(gl.COLOR_BUFFER_BIT);
+  for (const view of pose.views) {
+    gl.viewport(view.viewport.x, view.viewport.y,
+      view.viewport.width, view.viewport.height);
+    const u0 = view.eye === 'right' ? 0.5 : 0;
+    gl.uniform2f(glUx, u0, u0 + 0.5);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  }
+}
+
+vrBtn.addEventListener('click', async () => {
+  vrBtn.disabled = true;
+  if (!eyesOn) videoStart(); // the headset wants the stream too
+  if (!session) await start(); // existing flow: session plus pose loop
+  if (session) await initGl(session); // same session onFrame animates
+  vrBtn.disabled = false;
+});
+
+// status is one line at 4 Hz: pose part while a session runs, eyes part while
+// the stream is on; one-shot messages stand when neither is active
+function tickStatus() {
+  const parts = [];
+  if (session && poseLine) parts.push(poseLine);
+  if (eyesOn) parts.push(eyesLine());
+  if (parts.length) setStatus(parts.join(' - '));
+}
+setInterval(tickStatus, 250);
+
+function eyesLine() {
+  const now = performance.now();
+  while (decTimes.length && now - decTimes[0] > 1000) decTimes.shift();
+  let t = 'eyes ' + eyesState;
+  if (decTimes.length) t += ' - ' + decTimes.length + ' fps';
+  if (lastErr) t += ' - ' + lastErr;
+  return t;
 }
 </script>
 </body>
