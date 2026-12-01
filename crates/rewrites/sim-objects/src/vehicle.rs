@@ -33,7 +33,7 @@
 //! | `efb60` | `eax` object | | `al` |
 //! | `205510` | `ecx` `&vector`, `edx` definition `+2ac`, `esi` component | | `al`, the vector |
 //! | `ba160` | `eax` object | `&matrix` | the matrix |
-//! | `1cfb90` | `eax` `&vector`, `ecx` `&matrix` | | |
+//! | `1cfb90` | `eax` `&vector`, `ecx` `&matrix`, `esi` the component's record (still in esi from `205510`; `1cfb90` reads its `+0x9c` first) | | |
 //! | `f6670` | | object, flag | |
 //! | `ba3d0` | `eax` object | | |
 //! | `ba1d0` | `eax` object, `ecx` `&vector` | 0 | the vector |
@@ -269,10 +269,12 @@ pub trait VehicleHost {
     ) -> impl Future<Output = bool> + Send;
     /// `ba160(object, &matrix)`.
     fn node_matrix(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = [u32; 13]> + Send;
-    /// `1cfb90(&vector, &matrix)`.
+    /// `1cfb90(&vector, &matrix)`, `esi` the component's record as at
+    /// `0xf0005` (set for `205510` at `0xeffe4` and kept).
     fn mover_apply(
         &mut self,
         body: &mut ObjectRecord,
+        record: u32,
         vector: &[f32; 3],
         matrix: &[u32; 13],
     ) -> impl Future<Output = ()> + Send;
@@ -437,7 +439,7 @@ pub async fn update<H: VehicleHost>(host: &mut H, body: &mut ObjectRecord, objec
                 let mut vector = [0.0f32; 3];
                 if host.mover(body, record, def.address.wrapping_add(0x2ac), &mut vector).await {
                     let matrix = host.node_matrix(body, object).await;
-                    host.mover_apply(body, &vector, &matrix).await;
+                    host.mover_apply(body, record, &vector, &matrix).await;
                     host.f6670(body, object, 0).await;
                     host.ba3d0(body, object).await;
                 }

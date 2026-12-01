@@ -3825,7 +3825,7 @@ impl ::sim_objects::vehicle::VehicleHost for TypedVehicle<'_> {
         self.call(Some(body), 0xba160, [Some(object), None, None, None, None, None], &[TYPED_FRAME + 0x48]);
         std::array::from_fn(|i| self.u32(TYPED_FRAME + 0x48 + 4 * i as u32))
     }
-    async fn mover_apply(&mut self, body: &mut ::sim_objects::ObjectRecord, vector: &[f32; 3], matrix: &[u32; 13]) {
+    async fn mover_apply(&mut self, body: &mut ::sim_objects::ObjectRecord, record: u32, vector: &[f32; 3], matrix: &[u32; 13]) {
         for (i, v) in vector.iter().enumerate() {
             f32w(self.g, TYPED_FRAME + 0x20 + 4 * i as u32, *v);
         }
@@ -3835,7 +3835,7 @@ impl ::sim_objects::vehicle::VehicleHost for TypedVehicle<'_> {
         self.call(
             Some(body),
             0x1cfb90,
-            [Some(TYPED_FRAME + 0x20), Some(TYPED_FRAME + 0x48), None, None, None, None],
+            [Some(TYPED_FRAME + 0x20), Some(TYPED_FRAME + 0x48), None, None, Some(record), None],
             &[],
         );
     }

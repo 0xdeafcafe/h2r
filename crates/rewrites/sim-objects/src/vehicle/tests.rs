@@ -271,7 +271,7 @@ impl VehicleHost for Fake {
         self.log("node_matrix");
         [5; 13]
     }
-    async fn mover_apply(&mut self, _: &mut ObjectRecord, _: &[f32; 3], m: &[u32; 13]) {
+    async fn mover_apply(&mut self, _: &mut ObjectRecord, _: u32, _: &[f32; 3], m: &[u32; 13]) {
         self.log(format!("mover_apply {}", m[0]));
     }
     async fn f6670(&mut self, _: &mut ObjectRecord, _: u32, flag: u32) {

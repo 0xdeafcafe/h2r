@@ -446,10 +446,10 @@ impl VehicleHost for VehicleCalls {
         matrix
     }
 
-    async fn mover_apply(&mut self, body: &mut ObjectRecord, vector: &[f32; 3], matrix: &[u32; 13]) {
+    async fn mover_apply(&mut self, body: &mut ObjectRecord, record: u32, vector: &[f32; 3], matrix: &[u32; 13]) {
         self.put(self.s(VECTOR), &vector.map(f32::to_bits));
         self.put(self.s(MATRIX), matrix);
-        self.on(body, "mover apply 1cfb90", GuestCall::new(MOVER_APPLY).eax(self.s(VECTOR)).ecx(self.s(MATRIX))).await;
+        self.on(body, "mover apply 1cfb90", GuestCall::new(MOVER_APPLY).eax(self.s(VECTOR)).ecx(self.s(MATRIX)).esi(record)).await;
     }
 
     async fn f6670(&mut self, body: &mut ObjectRecord, object: u32, flag: u32) {
