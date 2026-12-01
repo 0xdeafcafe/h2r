@@ -403,6 +403,8 @@ names its `prt3`.
 | `particles.refused` | walks refused, by name: `orientation_<class>`, `template_<part>`, `callback_<address>`, ... |
 | `particles.drawn` | systems the frame graph's particle stage drew |
 | `particles.skipped` | by cause, zeroes left out: `capacity`, `sprites` (systems not made), `no_camera` (views passed by) |
+| `particles.made`, `particles.reused` | systems the stage created buffers and bind groups for, and systems it took from its pool (one per view and system, kept while used); steady play is all `reused` |
+| `particles.record_us`, `particles.commands_us` | CPU microseconds since the start the stage spent in `record` and in its commands (queue writes, update kernels, draw pass); diff two `render.stats` and divide by the frames between them |
 | `flares.passes`, `flares.lenses`, `flares.reflections` | flare draw passes (`0x0002df00`), the active lens entries they walked, the reflections they made |
 
 ```sh

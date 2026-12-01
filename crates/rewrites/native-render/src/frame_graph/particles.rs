@@ -36,7 +36,35 @@ struct Held {
     sampler: wgpu::Sampler,
     draws: Vec<(wgpu::TextureFormat, wgpu::TextureFormat, Blend, Arc<ParticleDraw>)>,
     sprites: Vec<(Arc<SpriteBitmap>, wgpu::TextureView)>,
+    /// Systems made for earlier frames, reused (see [`Pooled`]), by view.
+    pool: Vec<(u8, Arc<Mutex<Pooled>>)>,
+    /// Counts encodes: a pooled system claimed in one is not claimed
+    /// again by it.
+    epoch: u64,
 }
+
+/// A system's buffers, bind groups and draw binding, kept across frames:
+/// a mirror's births are the whole system each frame, so only queue
+/// writes change. One per view and system, so two views of one
+/// submission never share the writes.
+struct Pooled {
+    /// The buffers' room: the births' count rounded up to a power of two.
+    capacity: u32,
+    /// The sprite table's bytes the buffers were made with.
+    sprites: Vec<u8>,
+    particles: GpuParticles,
+    view: wgpu::Buffer,
+    bitmap: Arc<SpriteBitmap>,
+    formats: (wgpu::TextureFormat, wgpu::TextureFormat, Blend),
+    draw: Arc<ParticleDraw>,
+    binding: DrawBinding,
+    used: u64,
+}
+
+/// Encodes a pooled system may sit unclaimed before it is dropped.
+const POOL_IDLE: u64 = 600;
+/// The smallest room a system's buffers are made with.
+const MIN_ROOM: u32 = 64;
 
 static DEVICES: Mutex<Vec<Arc<Mutex<Held>>>> = Mutex::new(Vec::new());
 
@@ -51,9 +79,27 @@ pub struct StageStats {
     pub drawn: u64,
     pub capacity: u64,
     pub sprites: u64,
+    /// Systems made (buffers and bind groups created) and systems reused
+    /// from an earlier frame.
+    pub made: u64,
+    pub reused: u64,
+    /// CPU microseconds the stage spent choosing and making its systems
+    /// (`record`), and recording their commands (`commands`).
+    pub record_us: u64,
+    pub commands_us: u64,
 }
 
-static STATS: Mutex<StageStats> = Mutex::new(StageStats { views: 0, no_camera: 0, drawn: 0, capacity: 0, sprites: 0 });
+static STATS: Mutex<StageStats> = Mutex::new(StageStats {
+    views: 0,
+    no_camera: 0,
+    drawn: 0,
+    capacity: 0,
+    sprites: 0,
+    made: 0,
+    reused: 0,
+    record_us: 0,
+    commands_us: 0,
+});
 
 fn note(f: impl FnOnce(&mut StageStats)) {
     f(&mut STATS.lock().unwrap_or_else(|e| e.into_inner()));
@@ -83,6 +129,8 @@ fn held_for(device: &wgpu::Device) -> Arc<Mutex<Held>> {
         }),
         draws: Vec::new(),
         sprites: Vec::new(),
+        pool: Vec::new(),
+        epoch: 0,
     }));
     all.push(Arc::clone(&made));
     made
@@ -139,7 +187,7 @@ fn stages(set: &Arc<Set>, ops: &[FrameOp], cameras: &Cameras) -> Vec<(usize, u8,
             continue;
         };
         note(|s| s.views += 1);
-        out.push((i, view, ParticleStage { set: Arc::clone(set), camera, rect }));
+        out.push((i, view, ParticleStage { set: Arc::clone(set), camera, rect, view }));
     }
     out
 }
@@ -149,6 +197,7 @@ struct ParticleStage {
     set: Arc<Set>,
     camera: RenderCamera,
     rect: (u32, u32, u32, u32),
+    view: u8,
 }
 
 impl Stage for ParticleStage {
@@ -157,65 +206,108 @@ impl Stage for ParticleStage {
     }
 
     fn record(&mut self, t: &ExternalAttachments, _: &ViewInputs) -> StageWork {
-        StageWork::Encoded(self.encode_on(t).unwrap_or_else(|_| nothing()))
+        let began = std::time::Instant::now();
+        let work = StageWork::Encoded(self.encode_on(t).unwrap_or_else(|_| nothing()));
+        note(|s| s.record_us += began.elapsed().as_micros() as u64);
+        work
     }
 }
 
-/// One system ready to draw: its buffers with the births staged, its
-/// pipeline and bindings.
+/// One system ready to draw: its pooled buffers and bindings, and its
+/// place in the set (its births are staged when the commands record).
 struct Drawn {
-    particles: GpuParticles,
-    draw: Arc<ParticleDraw>,
-    binding: DrawBinding,
+    pooled: Arc<Mutex<Pooled>>,
+    system: usize,
 }
 
 impl ParticleStage {
     fn encode_on(&self, target: &ExternalAttachments) -> Result<ExternalEncoded, &'static str> {
         let viewport = texel_viewport(self.rect, target.size);
         let device = &target.device;
-        let view = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("particle view"),
-            contents: particle_set::view(&self.camera).as_bytes(),
-            usage: wgpu::BufferUsages::UNIFORM,
-        });
+        let view_uniform = particle_set::view(&self.camera);
         let slot = held_for(device);
         let mut held = slot.lock().unwrap_or_else(|e| e.into_inner());
+        held.epoch += 1;
+        let epoch = held.epoch;
+        held.pool.retain(|(_, p)| epoch - p.lock().unwrap_or_else(|e| e.into_inner()).used < POOL_IDLE);
         held.sprites
             .retain(|(b, _)| self.set.systems.iter().any(|s| Arc::ptr_eq(&s.bitmap, b)));
         let compute = Arc::clone(&held.compute);
         let mut drawn = Vec::new();
-        // A system per view and recording: its births go through the
-        // queue, so two never share buffers in one submission.
-        for system in &self.set.systems {
+        for (index, system) in self.set.systems.iter().enumerate() {
             if system.births.is_empty() {
                 continue;
             }
-            let capacity = system.births.len().min(MAX_CAPACITY as usize) as u32;
-            let mut particles = match GpuParticles::new(device, &compute, &system.definition, &system.sprites, capacity) {
-                Ok(p) => p,
-                Err(why) => {
-                    let tag = system.bitmap.tag;
-                    match why {
-                        Refused::Capacity => note(|s| s.capacity += 1),
-                        Refused::Sprites => note(|s| s.sprites += 1),
+            let births = system.births.len().min(MAX_CAPACITY as usize) as u32;
+            let room = births.next_power_of_two().clamp(MIN_ROOM, MAX_CAPACITY);
+            let sprites: &[u8] = bytemuck::cast_slice(&system.sprites);
+            let formats = (target.color_format, target.depth_format, system.blend);
+            let texture = held.sprite(&target.queue, &system.bitmap);
+            let draw = held.draw(formats.0, formats.1, formats.2);
+            // A system of this view no other system has claimed in this
+            // encode, made with this room and sprite table.
+            let found = held.pool.iter().filter(|(v, _)| *v == self.view).map(|(_, p)| p).find(|p| {
+                let g = p.lock().unwrap_or_else(|e| e.into_inner());
+                g.used != epoch && g.capacity == room && g.sprites == sprites
+            });
+            let pooled = if let Some(p) = found {
+                let p = Arc::clone(p);
+                {
+                    let mut g = p.lock().unwrap_or_else(|e| e.into_inner());
+                    g.used = epoch;
+                    if !Arc::ptr_eq(&g.bitmap, &system.bitmap) || g.formats != formats {
+                        g.binding = draw.bind(device, &g.particles, &g.view, &texture, &held.sampler);
+                        g.bitmap = Arc::clone(&system.bitmap);
+                        g.formats = formats;
+                        g.draw = draw;
                     }
-                    logging::gap!((), "particle stage: the system of bitmap {tag:#010x} is not made: {why:?}");
-                    continue;
                 }
+                note(|s| s.reused += 1);
+                p
+            } else {
+                let particles = match GpuParticles::new(device, &compute, &system.definition, &system.sprites, room) {
+                    Ok(p) => p,
+                    Err(why) => {
+                        let tag = system.bitmap.tag;
+                        match why {
+                            Refused::Capacity => note(|s| s.capacity += 1),
+                            Refused::Sprites => note(|s| s.sprites += 1),
+                        }
+                        logging::gap!((), "particle stage: the system of bitmap {tag:#010x} is not made: {why:?}");
+                        continue;
+                    }
+                };
+                let view = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("particle view"),
+                    contents: view_uniform.as_bytes(),
+                    usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                });
+                let binding = draw.bind(device, &particles, &view, &texture, &held.sampler);
+                let p = Arc::new(Mutex::new(Pooled {
+                    capacity: room,
+                    sprites: sprites.to_vec(),
+                    particles,
+                    view,
+                    bitmap: Arc::clone(&system.bitmap),
+                    formats,
+                    draw,
+                    binding,
+                    used: epoch,
+                }));
+                held.pool.push((self.view, Arc::clone(&p)));
+                note(|s| s.made += 1);
+                p
             };
             note(|s| s.drawn += 1);
-            particles.emit(&system.births);
-            let draw = held.draw(target.color_format, target.depth_format, system.blend);
-            let texture = held.sprite(&target.queue, &system.bitmap);
-            let binding = draw.bind(device, &particles, &view, &texture, &held.sampler);
-            drawn.push(Drawn { particles, draw, binding });
+            drawn.push(Drawn { pooled, system: index });
         }
         drop(held);
         if drawn.is_empty() {
             return Err("particle stage has no system it can draw");
         }
         let ranges = drawn.len();
-        let drawn = Mutex::new(drawn);
+        let set = Arc::clone(&self.set);
+        let view_bytes = view_uniform.as_bytes().to_vec();
         let queue = target.queue.clone();
         let (colour, depth) = (target.color.clone(), target.depth.clone());
         let stencil = target.depth_format.has_stencil_aspect();
@@ -224,9 +316,16 @@ impl ParticleStage {
             draws: ranges,
             passes: 1,
             commands: Box::new(move |encoder| {
-                let mut drawn = drawn.lock().unwrap_or_else(|e| e.into_inner());
-                for d in drawn.iter_mut() {
-                    d.particles.mirror(&compute, &queue, encoder);
+                let began = std::time::Instant::now();
+                // Each system's writes and births go through the queue, in
+                // place: this view's pooled systems are its own.
+                let mut guards: Vec<_> = drawn.iter().map(|d| d.pooled.lock().unwrap_or_else(|e| e.into_inner())).collect();
+                for (g, d) in guards.iter_mut().zip(&drawn) {
+                    let system = &set.systems[d.system];
+                    queue.write_buffer(&g.view, 0, &view_bytes);
+                    g.particles.set_definition(&queue, &system.definition);
+                    g.particles.emit(&system.births);
+                    g.particles.mirror(&compute, &queue, encoder);
                 }
                 fn kept<V>() -> wgpu::Operations<V> {
                     wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store }
@@ -250,9 +349,11 @@ impl ParticleStage {
                 });
                 let [x, y, w, h] = viewport;
                 pass.set_viewport(x, y, w, h, 0.0, 1.0);
-                for d in drawn.iter() {
-                    d.draw.draw(&mut pass, &d.particles, &d.binding);
+                for g in &guards {
+                    g.draw.draw(&mut pass, &g.particles, &g.binding);
                 }
+                drop(pass);
+                note(|s| s.commands_us += began.elapsed().as_micros() as u64);
             }),
         })
     }

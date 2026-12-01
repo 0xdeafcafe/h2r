@@ -88,6 +88,10 @@ fn effect_stats_of(
             refused: walks.refused,
             drawn: stage.drawn,
             skipped,
+            made: stage.made,
+            reused: stage.reused,
+            record_us: stage.record_us,
+            commands_us: stage.commands_us,
         },
         flares: agent_proto::EffectFlareStats {
             passes: flares.passes,
@@ -209,7 +213,7 @@ mod tests {
             .collect();
         let mut walks = render_bridge::native_particle_walk::WalkStats { taken: 5, particles: 40, ..Default::default() };
         walks.refused.insert("orientation_2".into(), 2);
-        let stage = native_render::frame_graph::particles::StageStats { views: 5, drawn: 4, sprites: 1, ..Default::default() };
+        let stage = native_render::frame_graph::particles::StageStats { views: 5, drawn: 4, sprites: 1, made: 1, reused: 3, record_us: 90, commands_us: 40, ..Default::default() };
         let flares = render_bridge::flare_pass::PassStats { passes: 3, lenses: 2, reflections: 6 };
         let e = effect_stats_of(&updates, 2, walks, stage, flares);
         assert_eq!((e.views, e.systems, e.unseen, e.system_updates, e.stopped), (3, 12, 4, 8, 0), "a counter not reported is 0");
@@ -218,6 +222,7 @@ mod tests {
         assert_eq!(e.particles.refused.get("orientation_2"), Some(&2));
         let skipped: Vec<_> = e.particles.skipped.iter().map(|(k, v)| (k.as_str(), *v)).collect();
         assert_eq!(skipped, [("sprites", 1)], "zero causes are left out");
+        assert_eq!((e.particles.made, e.particles.reused, e.particles.record_us, e.particles.commands_us), (1, 3, 90, 40));
         assert_eq!((e.flares.passes, e.flares.lenses, e.flares.reflections), (3, 2, 6));
     }
 

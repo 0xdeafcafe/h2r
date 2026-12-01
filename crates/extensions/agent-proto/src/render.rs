@@ -539,6 +539,15 @@ pub struct EffectParticleStats {
     /// Systems or views the stage passed by, by cause (`capacity`,
     /// `sprites`, `no_camera`); zero causes are left out.
     pub skipped: BTreeMap<String, u64>,
+    /// Systems the stage made (buffers and bind groups created) and
+    /// systems it reused from an earlier frame.
+    pub made: u64,
+    pub reused: u64,
+    /// CPU microseconds since the start the stage spent in `record`
+    /// (choosing and making systems) and in its commands (queue writes,
+    /// the update kernels and the draw pass).
+    pub record_us: u64,
+    pub commands_us: u64,
 }
 
 /// `render.stats`' `effects.flares`: the flare draw pass `0x0002df00`.

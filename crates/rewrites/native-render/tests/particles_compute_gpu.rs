@@ -302,6 +302,31 @@ fn a_mirror_is_its_births_alone_each_evaluated_at_its_own_age() {
 }
 
 #[test]
+fn a_mirror_reused_over_frames_is_each_frames_births_alone() {
+    let Ok(ctx) = gfx::GfxContext::headless() else {
+        eprintln!("no wgpu adapter; skipping");
+        return;
+    };
+    let compute = ParticleCompute::new(&ctx.device);
+    // One system kept, as the frame graph's pool does, in a room larger
+    // than the births: each frame's births replace the last frame's whole.
+    let mut s = GpuParticles::new(&ctx.device, &compute, &plain(), &[], 16).unwrap();
+    for (frame, n) in [5u32, 2, 9, 1, 9].into_iter().enumerate() {
+        let births: Vec<_> = (0..n).map(|i| Spawn { age: 0.5, ..at([i as f32; 3], 4.0, 100 * frame as u32 + i) }).collect();
+        s.set_definition(&ctx.queue, &plain());
+        s.emit(&births);
+        let mut enc = ctx.device.create_command_encoder(&Default::default());
+        s.mirror(&compute, &ctx.queue, &mut enc);
+        ctx.queue.submit([enc.finish()]);
+        let got = particles(&ctx, &s, counts(&ctx, &s).count);
+        let want: Vec<u32> = (0..n).map(|i| 100 * frame as u32 + i).collect();
+        assert_eq!(got.iter().map(|p| p.id).collect::<Vec<_>>(), want, "frame {frame}: its births alone, in order");
+        assert!(got.iter().all(|p| p.age == 0.5), "frame {frame}: each at its own age");
+        assert_eq!(draw_args(&ctx, &s), [6, n, 0, 0], "frame {frame}: the draw's instances");
+    }
+}
+
+#[test]
 fn a_mirrored_birth_reads_its_spin_phase_wrapped_and_does_not_turn() {
     let Ok(ctx) = gfx::GfxContext::headless() else {
         eprintln!("no wgpu adapter; skipping");
