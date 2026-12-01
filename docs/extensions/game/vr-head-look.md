@@ -116,14 +116,33 @@ and the view comes home to the body the recenter way. Within the window
 nothing the game simulates reads the head; past its edge the body turns,
 aim and all, exactly as a controller turn does.
 
+### The headset producer
+
+`H2_HEAD_POSE=<port>` starts the pose server
+(`crates/extensions/game/src/head_pose_server.rs`) on loopback inside
+the game: `GET /` answers a self-contained WebXR page
+(`head_pose_page.html`, embedded, no build step) that a headset browser
+runs, and `POST /pose` is a producer speaking to the accumulator: a
+`{yaw, pitch}` pose every animation frame (the page maps the headset's
+axes to the game's and calibrates its first pose as looking straight),
+`{recenter: true}` a recalibration (the page's Recenter button, or the
+controller's trigger in-session), `{stop: true}` the producer gone. On
+USB, `adb reverse tcp:<port> tcp:<port>` on the headset puts the page at
+`http://localhost:<port>/`, a secure context, so the immersive session
+starts; over WLAN the page needs HTTPS, which the server is not. A
+reader thread applies each pose straight to the atomics: the view turns
+at the next present and the tick's overtake lands as any producer's
+would.
+
 ## Interfaces
 
 | Side | Who | What |
 |---|---|---|
 | producer | `render.head`, `render.head.current` ([agent-api-render-checks.md](../agent/agent-api-render-checks.md#framescene-checks-compare-capture-scene-parity-hashes)) | set, recenter, read |
-| producer, another | a headset over the network | the same accumulator |
+| producer | the pose server's page, `POST /pose` (`H2_HEAD_POSE`) | set, recenter, clear |
 | consumer | the `head-look` render row | publishes to `scene_step::set_head_look` |
 | consumer | `scene_step::game_record` | turns the view, records `head_applied` |
+| consumer | `Renderer::draw` (`head_present`) | turns by the motion since the seal |
 
 ## Rules and limits
 

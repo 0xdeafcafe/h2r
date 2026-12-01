@@ -31,13 +31,22 @@ fn invalid(message: impl Into<String>) -> RpcError {
     RpcError::new(code::INVALID_PARAMS, message)
 }
 
-/// The offset the frame step draws with, as the glue publishes it.
+/// The offset the frame step draws with, as the glue publishes it. The
+/// light host has no frame step (`render_bridge`'s scene step is the
+/// desktop's), so there is nothing to publish: the offset still reads
+/// through the agent API and the pose server.
+#[cfg(feature = "desktop-runtime")]
 fn published() -> Option<render_bridge::scene_step::HeadLook> {
     input::head_look::current().map(|offset| render_bridge::scene_step::HeadLook {
         player: offset.player,
         yaw: offset.yaw,
         pitch: offset.pitch,
     })
+}
+
+#[cfg(not(feature = "desktop-runtime"))]
+fn published() -> Option<()> {
+    None
 }
 
 /// The tick hook.
@@ -59,8 +68,10 @@ impl Feature for HeadLookGlue {
             hooks::Kind::ObserveBefore,
             "publish the head-look offset",
             move |_, _| {
-                let published = published();
-                render_bridge::scene_step::set_head_look(published);
+                // The light host has no scene step; the row is the same
+                // one, with nothing to publish there.
+                #[cfg(feature = "desktop-runtime")]
+                render_bridge::scene_step::set_head_look(published());
                 // The live offset for the present-rate refresh
                 // (`native_render::head_present`): the freshest pose the
                 // presents turn toward, until the next view seals with it.
@@ -130,6 +141,25 @@ fn overtake(c: &hooks::TickCtx) {
     input::head_look::absorb(yaw, pitch);
 }
 
+/// The game views the last scene turned by the offset, as the agent
+/// reads them; none without a frame step.
+fn applied_views() -> Vec<HeadAppliedView> {
+    #[cfg(feature = "desktop-runtime")]
+    {
+        render_bridge::scene_step::head_applied()
+            .into_iter()
+            .map(|view| HeadAppliedView {
+                view: view.view,
+                player: view.player,
+                yaw: view.yaw,
+                pitch: view.pitch,
+            })
+            .collect()
+    }
+    #[cfg(not(feature = "desktop-runtime"))]
+    Vec::new()
+}
+
 /// `render.head.current`'s reply: the offset a producer set, and the game
 /// views the last scene turned by it.
 fn current() -> HeadCurrent {
@@ -145,15 +175,7 @@ fn current() -> HeadCurrent {
             pitch_limit,
             overtaken_yaw,
             overtaken_pitch,
-            applied: render_bridge::scene_step::head_applied()
-                .into_iter()
-                .map(|view| HeadAppliedView {
-                    view: view.view,
-                    player: view.player,
-                    yaw: view.yaw,
-                    pitch: view.pitch,
-                })
-                .collect(),
+            applied: applied_views(),
         },
         None => HeadCurrent {
             enabled: false,
@@ -197,10 +219,15 @@ pub fn install(registry: &mut Registry, agent: Option<&agent::Agent>) -> anyhow:
         .add(&HeadLookGlue)
         .map_err(|e| anyhow::anyhow!("head look: {e}"))?;
     if !added {
+        #[cfg(feature = "desktop-runtime")]
         render_bridge::scene_step::set_head_look(None);
         logging::info!(target: "head_look", "off (H2_FEATURES); the drawn camera is the game's own");
-    } else if let Some(agent) = agent {
-        install_methods(agent);
+    } else {
+        // The headset's pose server (H2_HEAD_POSE; head_pose_server.rs).
+        crate::head_pose_server::start_from_env();
+        if let Some(agent) = agent {
+            install_methods(agent);
+        }
     }
     Ok(added)
 }

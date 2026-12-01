@@ -1,0 +1,177 @@
+<!doctype html>
+<!-- h2 head pose - a WebXR head-pose streamer for the Meta Quest 3 browser.
+     Served by the in-game pose listener (same origin). Each XR frame POSTs
+     {"yaw","pitch"} in radians on the game's axes to ./pose;
+     {"recenter":true} on recenter; {"stop":true} on session end.
+     Embedded with include_str! - no build step, no assets, no imports. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>h2 head pose</title>
+<style>
+  :root { --accent: #4da3ff; --bg: #111; --card: #1b1b1b; --line: #2a2a2a;
+          --text: #e9e9e9; --dim: #8f8f8f; }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { height: 100%; }
+  body { background: var(--bg); color: var(--text); font-family: system-ui, sans-serif;
+         display: flex; align-items: center; justify-content: center; }
+  main { background: var(--card); border: 1px solid var(--line); border-radius: 16px;
+         padding: 36px 44px; text-align: center; width: min(560px, 92vw); }
+  h1 { font-size: 26px; font-weight: 700; letter-spacing: .02em; }
+  #start { display: block; width: 100%; min-height: 96px; margin: 28px 0 14px;
+           font-size: 30px; font-weight: 800; letter-spacing: .06em; color: #06121f;
+           background: var(--accent); border: 0; border-radius: 14px; cursor: pointer; }
+  #start:disabled { background: #262626; color: #555; cursor: default; }
+  #recenter { min-height: 48px; padding: 0 28px; font-size: 17px; font-weight: 600;
+              color: var(--text); background: #242424; border: 1px solid var(--line);
+              border-radius: 10px; cursor: pointer; }
+  #recenter:disabled { color: #555; cursor: default; }
+  #status { margin-top: 18px; min-height: 2.6em; white-space: pre-wrap;
+            font: 13px/1.6 ui-monospace, monospace; color: var(--dim); }
+  footer { margin-top: 22px; font-size: 12px; color: var(--dim); }
+</style>
+</head>
+<body>
+<main>
+  <h1>h2 head pose</h1>
+  <button id="start" disabled>START</button>
+  <button id="recenter" disabled>Recenter</button>
+  <p id="status">checking WebXR&hellip;</p>
+  <footer id="foot"></footer>
+</main>
+<script>
+'use strict';
+const statusEl = document.getElementById('status');
+const startBtn = document.getElementById('start');
+const recenterBtn = document.getElementById('recenter');
+const footEl = document.getElementById('foot');
+
+const port = location.port || (location.protocol === 'https:' ? '443' : '80');
+footEl.textContent = 'USB: adb reverse tcp:' + port + ' tcp:' + port +
+  ' then open http://localhost:' + port + '/ - WLAN: serve over HTTPS';
+
+let session = null, refSpace = null, q0 = null;
+let samples = 0, errors = 0, failStreak = 0, lost = false;
+let pendingRecenter = false, lastUi = 0;
+
+function setStatus(t) { statusEl.textContent = t; }
+
+// Fire-and-forget POST to the listener; counts consecutive failures.
+function post(body) {
+  fetch('./pose', { method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body) })
+    .then(() => { failStreak = 0; lost = false; })
+    .catch(() => { errors++; if (++failStreak >= 30) lost = true; });
+}
+
+// Quaternions as [x, y, z, w] - the component order WebXR reports.
+function quatInv(q) { return [-q[0], -q[1], -q[2], q[3]]; } // conjugate (unit)
+function quatMul(a, b) {
+  return [
+    a[3]*b[0] + a[0]*b[3] + a[1]*b[2] - a[2]*b[1],
+    a[3]*b[1] - a[0]*b[2] + a[1]*b[3] + a[2]*b[0],
+    a[3]*b[2] + a[0]*b[1] - a[1]*b[0] + a[2]*b[3],
+    a[3]*b[3] - a[0]*b[0] - a[1]*b[1] - a[2]*b[2]];
+}
+function quatYXZ(q) {
+  // YXZ Euler extraction from the delta quaternion [x, y, z, w]:
+  //   yaw   (about Y, head turn, + = left) = atan2(2*(w*y + x*z), 1 - 2*(x*x + y*y))
+  //   pitch (about X, head nod,   + = up)  = asin (2*(w*x - y*z))
+  const x = q[0], y = q[1], z = q[2], w = q[3];
+  const yaw = Math.atan2(2*(w*y + x*z), 1 - 2*(x*x + y*y));
+  const pitch = Math.asin(Math.max(-1, Math.min(1, 2*(w*x - y*z))));
+  return [yaw, pitch];
+}
+
+function onFrame(time, frame) {
+  if (!session) return; // session ended between frames
+  session.requestAnimationFrame(onFrame);
+  const pose = frame.getViewerPose(refSpace);
+  if (!pose) return;
+  const o = pose.transform.orientation;
+  const q = [o.x, o.y, o.z, o.w];
+
+  // Controller recenter: any gamepad button[0] (the trigger) held this frame.
+  for (const src of session.inputSources) {
+    const g = src.gamepad;
+    if (g && g.buttons && g.buttons[0] && g.buttons[0].pressed) pendingRecenter = true;
+  }
+
+  if (q0 === null) q0 = q; // calibration: first pose after start is the zero reference
+
+  let yaw = 0, pitch = 0;
+  if (pendingRecenter) {
+    // One-shot: a recenter sends {"recenter":true} in place of this frame's sample.
+    pendingRecenter = false;
+    q0 = q;
+    post({ recenter: true });
+  } else {
+    // delta = current * inverse(reference), then YXZ yaw/pitch in WebXR axes.
+    const e = quatYXZ(quatMul(q, quatInv(q0)));
+    // AXIS MAPPING CALIBRATION POINT - the game world is z-up, yaw about +z
+    // from +x towards +y, pitch up positive; WebXR spaces are y-up
+    // right-handed. game_yaw = -euler_yaw (WebXR yaw about Y);
+    // game_pitch = euler_pitch (about X).
+    yaw = -e[0];
+    pitch = e[1];
+    post({ yaw: +yaw.toFixed(4), pitch: +pitch.toFixed(4) });
+    samples++;
+  }
+
+  const now = performance.now(); // status at ~4 Hz, textContent only
+  if (now - lastUi >= 250) {
+    lastUi = now;
+    const deg = v => (v >= 0 ? '+' : '') + (v * 180 / Math.PI).toFixed(1);
+    setStatus((lost ? 'connection lost - ' : '') + 'running' +
+      ' - yaw ' + deg(yaw) + '° pitch ' + deg(pitch) + '°' +
+      ' - sent ' + samples + ' - err ' + errors);
+  }
+}
+
+function onEnd() {
+  const sent = samples, errs = errors;
+  session = null; refSpace = null; q0 = null; pendingRecenter = false;
+  samples = 0; errors = 0; failStreak = 0; lost = false;
+  post({ stop: true }); // one-shot on session end
+  startBtn.disabled = false;
+  recenterBtn.disabled = true;
+  setStatus('session ended - sent ' + sent + ' - err ' + errs);
+}
+
+async function start() {
+  startBtn.disabled = true;
+  recenterBtn.disabled = true;
+  setStatus('requesting session…');
+  try {
+    session = await navigator.xr.requestSession('immersive-vr',
+      { optionalFeatures: ['local-floor'] });
+    refSpace = await session.requestReferenceSpace('local');
+  } catch (e) {
+    session = null; refSpace = null;
+    startBtn.disabled = false;
+    setStatus('could not start: ' + e.message);
+    return;
+  }
+  session.addEventListener('end', onEnd);
+  recenterBtn.disabled = false;
+  setStatus('running - waiting for first pose');
+  session.requestAnimationFrame(onFrame);
+}
+
+startBtn.addEventListener('click', start);
+recenterBtn.addEventListener('click', () => { pendingRecenter = true; });
+
+// One-shot support check at load; nothing is polled while not in a session.
+if (!('xr' in navigator)) {
+  setStatus('WebXR not available in this browser');
+} else {
+  navigator.xr.isSessionSupported('immersive-vr').then(ok => {
+    if (ok) { startBtn.disabled = false; setStatus('ready - press START'); }
+    else setStatus('immersive-vr not supported on this device');
+  }).catch(() => setStatus('could not query WebXR support'));
+}
+</script>
+</body>
+</html>
