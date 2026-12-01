@@ -22,6 +22,17 @@ pub(super) fn eligible(req: &Request, rendered: bool) -> bool {
         && req.map != u32::MAX
 }
 
+/// The latch's name, for the widget's log lines.
+pub(super) fn latch_name(latch: u8) -> &'static str {
+    match latch {
+        0 => "unset (the guest page was reset or never armed)",
+        SPENT => "spent",
+        ARMED => "armed",
+        SHOWING => "showing",
+        _ => "unknown",
+    }
+}
+
 pub(super) fn awaiting_campaign(mem: &runtime::Guest) -> bool {
     matches!(mem.u8(REQUEST_TAKEN), Ok(ARMED | SHOWING))
 }
@@ -34,7 +45,26 @@ fn choose_widget(
     request: u32,
     level: &Request,
 ) -> Result<(), GuestFault> {
-    if mem.u8(REQUEST_TAKEN)? == ARMED {
+    let latch = mem.u8(REQUEST_TAKEN)?;
+    // Every shell root-screen request says what it found, so a run that never
+    // leaves the menu shows whether the hook ran and why it did not redirect.
+    logging::info!(
+        target: "level_boot",
+        "widget: shell root request at 0x1484df, latch {} ({latch}), request type {:#x} window {} slot {} loader {:#x}",
+        latch_name(latch),
+        mem.u16(request).unwrap_or(0),
+        mem.u32(request + 4).unwrap_or(0),
+        mem.u32(request + 8).unwrap_or(0),
+        mem.u32(request + 0x1c).unwrap_or(0),
+    );
+    if latch == ARMED {
+        logging::info!(
+            target: "level_boot",
+            "widget: opening the loading widget for campaign {} map {} difficulty {} (loader {LOADER:#x})",
+            level.campaign as i32,
+            level.map as i32,
+            level.difficulty.index()
+        );
         mem.set_u32(crate::campaigns::SELECTED_CAMPAIGN, level.campaign)?;
         mem.set_u32(crate::campaigns::SELECTED_MAP, level.map)?;
         // The difficulty button publishes the choice to the UI (0x148d42)
@@ -84,12 +114,24 @@ impl Feature for CampaignWidget {
                 move |c| {
                     let mut mem = c.ctx.runtime().memory();
                     let ret_pc = mem.u32(c.cpu.esp)?;
-                    if mem.u8(REQUEST_TAKEN)? != SHOWING
-                        || mem.u32(crate::campaigns::SELECTED_CAMPAIGN)? != level.campaign
-                        || mem.u32(crate::campaigns::SELECTED_MAP)? != level.map
-                    {
+                    let (latch, campaign, map) = (
+                        mem.u8(REQUEST_TAKEN)?,
+                        mem.u32(crate::campaigns::SELECTED_CAMPAIGN)?,
+                        mem.u32(crate::campaigns::SELECTED_MAP)?,
+                    );
+                    if latch != SHOWING || campaign != level.campaign || map != level.map {
+                        logging::info!(
+                            target: "level_boot",
+                            "widget: campaign start left to the menu (latch {}, selected campaign {} map {}; wanted {} {})",
+                            latch_name(latch),
+                            campaign as i32,
+                            map as i32,
+                            level.campaign as i32,
+                            level.map as i32
+                        );
                         return Ok(Flow::Continue);
                     }
+                    logging::info!(target: "level_boot", "widget: campaign start reached; queueing the direct launch options");
                     mem.set_u8(REQUEST_TAKEN, SPENT)?;
                     drop(mem);
                     // The widget has finished the cache request and reached the same
@@ -111,7 +153,10 @@ impl Feature for CampaignWidget {
             "release a cancelled direct launch",
             |c| {
                 let mut mem = c.ctx.runtime().memory();
-                if mem.u8(REQUEST_TAKEN)? == SHOWING {
+                let latch = mem.u8(REQUEST_TAKEN)?;
+                logging::info!(target: "level_boot", "widget: a loading screen closed, latch {}", latch_name(latch));
+                if latch == SHOWING {
+                    logging::info!(target: "level_boot", "widget: closed before the campaign start; the direct launch is released");
                     mem.set_u8(REQUEST_TAKEN, SPENT)?;
                 }
                 Ok(Flow::Continue)
@@ -178,6 +223,14 @@ mod tests {
             choose_widget(&mut m, request, &level).unwrap();
             assert_eq!(m.u32(request + 0x1c).unwrap(), 0x22f11e);
         }
+    }
+
+    #[test]
+    fn the_latch_names_each_state_the_widget_logs() {
+        assert_eq!(latch_name(ARMED), "armed");
+        assert_eq!(latch_name(SHOWING), "showing");
+        assert_eq!(latch_name(SPENT), "spent");
+        assert!(latch_name(0).starts_with("unset"));
     }
 
     #[test]

@@ -869,6 +869,7 @@ pub fn install(
     rt.memory().map_zeroed(BUFFER, 0x2000, Permissions::RW)?;
     if loading_widget::eligible(&req, show_campaign_loading) {
         rt.memory().set_u8(REQUEST_TAKEN, loading_widget::ARMED)?;
+        logging::info!(target: "level_boot", "widget: armed for {} (waiting for the shell's root-screen request at 0x1484df)", req.name);
         registry.add(&loading_widget::CampaignWidget(req))
             .map_err(|e| anyhow::anyhow!("campaign loading widget: {e}"))?;
         return Ok(());

@@ -81,6 +81,8 @@ A rendered player launch with a retail campaign and map ID mounts the main-menu 
 
 Its init at `0x2c529c` passes the widget progress float to `0x28980`, its update at `0x2c552e` advances the float from the cache and UI clock, and its close tail calls `0x28950`. The widget reaches campaign start at `0x2c551b` once the cache and progress are ready. That call builds the direct launch options with the default player. The one-shot state lives beside the options in guest RAM.
 
+The widget logs each step on target `level_boot`, all prefixed `widget:`: `armed` at install, one `shell root request at 0x1484df` line per root request (latch state, window, slot, loader), `opening the loading widget`, `campaign start reached` or `campaign start left to the menu` (latch and selected campaign and map), and `a loading screen closed` with the latch. A run that stays on the menu without `opening the loading widget` never had an armed latch at a root request; one that opened it and then shows `closed before the campaign start` lost the widget to another loading screen or screen request.
+
 A launch without a renderer, a sim, lockstep run, recorded options block, multiplayer map or campaign outside the retail selector queues its options at the first `request_mainmenu` call. Subsequent menu requests use the regular shell. Both paths use the engine's cache slots, new-map callbacks and BSP activation.
 
 ### Multiplayer
