@@ -161,7 +161,7 @@ own process watchdogs. Machine memory pressure stops the active job, including
 a build, and holds queued jobs until pressure clears. The stop records the
 lab disk's free bytes at that moment as `disk_free_bytes` in
 `mem/lab-host.json`; under the [free-disk floor](lab.md#the-free-disk-floor-and-h2-lab-clean)
-the reason reads `machine memory pressure (disk nearly full: X GiB free)`.
+the reason reads `disk below the floor: X GiB free, floor Y GiB` instead of `machine memory pressure`.
 
 A cap or pressure stop fails the job with its reason in `meta.json`.
 The host asks a running game's agent for a memory report before terminating

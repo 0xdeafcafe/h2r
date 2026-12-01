@@ -279,7 +279,7 @@ renews) and removes older ones. The host and install flags are in
 ### The free-disk floor and `h2 lab clean`
 
 Every cache above lives on the laptop's disk, and a nearly full macOS
-disk starves swap, so the game is then killed for memory pressure. The host
+disk starves swap, which would otherwise show as memory pressure. The host
 keeps a floor of free space on the lab root's volume (20 GiB by default;
 `--disk-floor SIZE`, zero turns it off). `h2 lab status` reports the volume
 as `disk: {free_bytes, total_bytes}` beside `disk_floor_bytes`, and each
@@ -295,9 +295,11 @@ host prunes in this order and stops at the first step that clears it:
 3. the object cache down to half its budget;
 4. the Cargo target.
 
-If the space is still under the floor the job fails with `lab: only X GiB
-free on the lab disk (floor Y GiB) after pruning; free space on the laptop`,
-in `job.error` and `build.log`.
+If the space is still under the floor the job fails, before any compile
+starts (so `h2 lab bench` and `h2 lab run` report it up front), with
+`disk below the floor: X GiB free, floor Y GiB` in `job.error` and
+`build.log`. A job stopped by machine memory pressure while the disk is under
+the floor gets the same reason, since the disk is the cause.
 
 `h2 lab clean --host NAME [--all]` runs that prune on request, through the
 host's socket with the same pairing as `h2 lab stop`. Without `--all` it

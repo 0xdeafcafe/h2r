@@ -469,10 +469,11 @@ pub(super) fn gib(bytes: u64) -> String {
     }
 }
 
-/// Why a build is refused when pruning could not clear the floor.
+/// The failure reason for a disk under the floor: a build refused after
+/// pruning, or a job stopped by memory pressure while the disk is low.
 pub(super) fn floor_message(free: u64, floor: u64) -> String {
     format!(
-        "lab: only {} GiB free on the lab disk (floor {} GiB) after pruning; free space on the laptop",
+        "disk below the floor: {} GiB free, floor {} GiB",
         gib(free),
         gib(floor)
     )
@@ -956,7 +957,7 @@ mod tests {
         let (root, cfg, keep) = full_lab("floor-order");
         let mut log = Vec::new();
         let err = ensure_free(&cfg, &keep, &mut || Some(3 * GIB + GIB / 2), &mut log).unwrap_err();
-        let reason = "lab: only 3.5 GiB free on the lab disk (floor 20 GiB) after pruning; free space on the laptop";
+        let reason = "disk below the floor: 3.5 GiB free, floor 20 GiB";
         assert_eq!(format!("{err:#}"), reason);
         let log = String::from_utf8(log).unwrap();
         assert!(log.trim_end().ends_with(reason), "{log}");

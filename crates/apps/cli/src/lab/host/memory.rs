@@ -143,13 +143,11 @@ fn monitor(
 }
 
 /// The stop reason for machine memory pressure. A nearly full disk starves
-/// macOS swap, so say so when the free space is under the floor.
+/// macOS swap, so when the free space is under the floor the cause is the
+/// disk, and the reason says so rather than blaming memory.
 fn pressure_reason(disk_free: Option<u64>, floor: u64) -> String {
     match disk_free {
-        Some(free) if floor != 0 && free < floor => format!(
-            "machine memory pressure (disk nearly full: {} GiB free)",
-            super::build_cache::gib(free)
-        ),
+        Some(free) if floor != 0 && free < floor => super::build_cache::floor_message(free, floor),
         _ => "machine memory pressure".to_owned(),
     }
 }
@@ -257,11 +255,11 @@ mod tests {
     }
 
     #[test]
-    fn pressure_names_a_nearly_full_disk() {
+    fn pressure_under_the_disk_floor_is_a_disk_failure() {
         let gib = |n: u64| n << 30;
         assert_eq!(
             pressure_reason(Some(gib(2)), gib(20)),
-            "machine memory pressure (disk nearly full: 2 GiB free)"
+            "disk below the floor: 2 GiB free, floor 20 GiB"
         );
         assert_eq!(pressure_reason(Some(gib(30)), gib(20)), "machine memory pressure");
         assert_eq!(pressure_reason(Some(gib(2)), 0), "machine memory pressure");
