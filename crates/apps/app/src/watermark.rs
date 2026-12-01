@@ -25,6 +25,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 use crate::overlay::Sprite;
+use crate::pacing::Spread;
 use crate::scale::Viewport;
 
 /// What the binary was built from.
@@ -81,8 +82,10 @@ pub fn utc_minute(secs: u64) -> String {
     )
 }
 
-/// The live numbers on the second line. Phase splits and draws are there
-/// only while frame stats are collected.
+/// The game's own numbers: its frames (the frame clock, one a sealed
+/// frame step, `timeline::frame`) and, while frame stats are collected,
+/// the game thread's time a frame. What the window showed is apart
+/// ([`Spread`]): the render thread can draw fewer frames than the game seals.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct LiveStats {
     pub fps: f64,
@@ -90,32 +93,21 @@ pub struct LiveStats {
     pub frame_ms: f64,
     /// Game thread: guest code, runtime, kernel, HLE (`cpu`).
     pub cpu_ms: Option<f64>,
-    /// Graphics work on whichever thread does it: push-buffer decode,
-    /// wgpu encode, submit and GPU round trips (`gpu-wait`). With the
-    /// render thread on, most of it overlaps the game thread.
-    pub gfx_ms: Option<f64>,
-    /// The game thread waiting for the render thread (`render-wait`).
-    pub wait_ms: Option<f64>,
-    /// Draws per frame.
-    pub draws: Option<f64>,
 }
 
 impl LiveStats {
     /// From the frame stats' rolling window.
     pub fn from_summary(s: &timeline::phase::Summary) -> Self {
-        use timeline::phase::{Counter, Phase};
+        use timeline::phase::Phase;
         let p = |ph: Phase| s.phase_ms[ph as usize];
         Self {
             fps: s.fps,
             frame_ms: if s.fps > 0.0 { 1000.0 / s.fps } else { 0.0 },
             cpu_ms: Some(p(Phase::Guest) + p(Phase::Render) + p(Phase::D3d)),
-            gfx_ms: Some(p(Phase::Decode) + p(Phase::Encode) + p(Phase::Submit) + p(Phase::Wait)),
-            wait_ms: Some(p(Phase::RenderWait)),
-            draws: Some(s.count_mean[Counter::Draws as usize]),
         }
     }
 
-    /// From a present count alone: `frames` presented in `secs`.
+    /// From a frame count alone: `frames` sealed in `secs`.
     pub fn from_rate(frames: u64, secs: f64) -> Option<Self> {
         if frames == 0 || secs <= 0.0 {
             return None;
@@ -129,21 +121,25 @@ impl LiveStats {
     }
 }
 
-/// The live-run panel, one fact a line. `renderer` is the backend and how
-/// it runs (`metal, render thread on`).
-pub fn stats_lines(stats: Option<&LiveStats>, map: Option<&str>, renderer: &str) -> Vec<String> {
+/// The live-run panel, one fact a line. `shown` is how evenly new frames
+/// reached the window; `renderer` is the backend and how it runs (`metal,
+/// render thread on`).
+pub fn stats_lines(stats: Option<&LiveStats>, shown: Option<&Spread>, map: Option<&str>, renderer: &str) -> Vec<String> {
     let mut f: Vec<String> = Vec::new();
     match stats {
         Some(s) => {
-            f.push(format!("{:.1} fps{SEP}{:.1} ms", s.fps, s.frame_ms));
-            if let (Some(c), Some(g), Some(w)) = (s.cpu_ms, s.gfx_ms, s.wait_ms) {
-                f.push(format!("cpu {c:.0}{SEP}gfx {g:.0}{SEP}wait {w:.0}"));
-            }
-            if let Some(d) = s.draws {
-                f.push(format!("draws {d:.0}"));
+            f.push(format!("game {:.1} fps{SEP}{:.1} ms", s.fps, s.frame_ms));
+            if let Some(c) = s.cpu_ms {
+                f.push(format!("cpu {c:.0} ms"));
             }
         }
         None => f.push("-- fps".into()),
+    }
+    if let Some(s) = shown {
+        f.push(format!(
+            "shown {:.1} fps{SEP}p50 {:.0}{SEP}p99 {:.0}{SEP}max {:.0} ms",
+            s.fps, s.p50_ms, s.p99_ms, s.max_ms
+        ));
     }
     if let Some(m) = map {
         f.push(format!("map {m}"));
@@ -285,7 +281,7 @@ impl Watermark {
     }
 
     /// Both panels, with `backend` (`metal`) as the renderer.
-    pub fn panels(&self, stats: Option<&LiveStats>, backend: &str) -> Panels {
+    pub fn panels(&self, stats: Option<&LiveStats>, shown: Option<&Spread>, backend: &str) -> Panels {
         let map = self.map.as_ref().and_then(|m| m());
         let renderer = match (backend.is_empty(), self.note.is_empty()) {
             (false, false) => format!("{backend}, {}", self.note),
@@ -297,7 +293,7 @@ impl Watermark {
         } else {
             Vec::new()
         };
-        live.extend(stats_lines(stats, map.as_deref(), &renderer));
+        live.extend(stats_lines(stats, shown, map.as_deref(), &renderer));
         Panels {
             label: self.build.label(),
             live,
@@ -604,8 +600,7 @@ mod tests {
     }
 
     fn summary() -> timeline::phase::Summary {
-        let mut count_mean = [0.0; timeline::phase::COUNTERS];
-        count_mean[timeline::phase::Counter::Draws as usize] = 1104.4;
+        let count_mean = [0.0; timeline::phase::COUNTERS];
         timeline::phase::Summary {
             frames: 140,
             fps: 28.4,
@@ -622,12 +617,13 @@ mod tests {
     #[test]
     fn the_live_panel_with_frame_stats() {
         let s = LiveStats::from_summary(&summary());
+        let shown = Spread { fps: 8.8, p50_ms: 112.6, p99_ms: 140.2, max_ms: 166.0 };
         assert_eq!(
-            stats_lines(Some(&s), Some("01a_tutorial"), "metal, render thread on"),
+            stats_lines(Some(&s), Some(&shown), Some("01a_tutorial"), "metal, render thread on"),
             vec![
-                "28.4 fps  \u{b7}  35.2 ms",
-                "cpu 24  \u{b7}  gfx 5  \u{b7}  wait 6",
-                "draws 1104",
+                "game 28.4 fps  \u{b7}  35.2 ms",
+                "cpu 24 ms",
+                "shown 8.8 fps  \u{b7}  p50 113  \u{b7}  p99 140  \u{b7}  max 166 ms",
                 "map 01a_tutorial",
                 "metal, render thread on",
             ]
@@ -638,11 +634,11 @@ mod tests {
     fn the_live_panel_without_frame_stats_or_frames() {
         let s = LiveStats::from_rate(5, 2.5).unwrap();
         assert_eq!(
-            stats_lines(Some(&s), None, "metal"),
-            vec!["2.0 fps  \u{b7}  500.0 ms", "metal"]
+            stats_lines(Some(&s), None, None, "metal"),
+            vec!["game 2.0 fps  \u{b7}  500.0 ms", "metal"]
         );
         assert_eq!(LiveStats::from_rate(0, 1.0), None);
-        assert_eq!(stats_lines(None, Some("mainmenu"), ""), vec!["-- fps", "map mainmenu"]);
+        assert_eq!(stats_lines(None, None, Some("mainmenu"), ""), vec!["-- fps", "map mainmenu"]);
     }
 
     #[test]
@@ -651,7 +647,7 @@ mod tests {
             .with_build(BUILD)
             .with_note("render thread off")
             .with_map(|| Some("mainmenu".into()));
-        let p = wm.panels(None, "metal");
+        let p = wm.panels(None, None, "metal");
         assert_eq!(p.label, BUILD.label());
         assert_eq!(p.live, vec!["-- fps", "map mainmenu", "metal, render thread off"]);
         assert!(wm.visible());
@@ -665,11 +661,11 @@ mod tests {
     fn active_cheats_make_a_line_at_the_lower_left() {
         let wm = Watermark::new().with_build(BUILD);
         assert!(wm.cheat_panel().is_empty());
-        assert!(wm.panels(None, "metal").cheats.is_empty());
+        assert!(wm.panels(None, None, "metal").cheats.is_empty());
         wm.clone()
             .set_cheats(vec!["God mode".into(), "Fly".into(), "0.5x".into()]);
         assert_eq!(wm.cheat_panel(), vec!["cheats: God mode, Fly, 0.5x"]);
-        assert_eq!(wm.panels(None, "metal").cheats, wm.cheat_panel());
+        assert_eq!(wm.panels(None, None, "metal").cheats, wm.cheat_panel());
         // Off again.
         *wm.cheats_handle().lock().unwrap() = Vec::new();
         assert!(wm.cheat_panel().is_empty());
@@ -856,7 +852,7 @@ mod tests {
         let (w, h) = (640u32, 480u32);
         let panels = Watermark::new()
             .with_build(BUILD)
-            .panels(LiveStats::from_rate(30, 1.0).as_ref(), "metal");
+            .panels(LiveStats::from_rate(30, 1.0).as_ref(), None, "metal");
         let Some(diff) = render((w, h), Viewport::default(), &panels) else {
             return;
         };

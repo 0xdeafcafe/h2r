@@ -1780,9 +1780,9 @@ mod tests {
         let (full, lines) = wm.readout_handles();
         *lines.lock().unwrap() = vec!["pos 1.00 2.00 3.00".into()];
         // Off, whatever the game left is not shown.
-        assert!(!wm.panels(None, "metal").live.iter().any(|l| l.starts_with("pos")));
+        assert!(!wm.panels(None, None, "metal").live.iter().any(|l| l.starts_with("pos")));
         full.store(true, std::sync::atomic::Ordering::Relaxed);
-        let live = wm.panels(None, "metal").live;
+        let live = wm.panels(None, None, "metal").live;
         assert_eq!(live[0], "pos 1.00 2.00 3.00");
         assert_eq!(live.last().unwrap(), "metal, native renderer");
     }
@@ -1791,7 +1791,7 @@ mod tests {
     fn the_play_watermark_names_the_renderer() {
         let wm = play_watermark();
         assert!(wm.visible());
-        let p = wm.panels(None, "metal");
+        let p = wm.panels(None, None, "metal");
         assert_eq!(p.label[0], "h2recomp development build");
         assert_eq!(p.live.last().unwrap(), "metal, native renderer");
     }

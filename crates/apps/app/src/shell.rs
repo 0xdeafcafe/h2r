@@ -24,7 +24,7 @@ use crate::lifecycle::Lifecycle;
 use crate::menu_overlay::{self, MenuRenderer};
 use crate::overlay::marks::{MarkFrameStatus, MarkRenderer};
 use crate::overlay::{EditorPlateRenderer, OverlayRenderer};
-use crate::pacing::{PaceStats, Pacer, WindowedRate};
+use crate::pacing::{PaceStats, Pacer, ShownSpread, WindowedRate};
 use crate::scale::Viewport;
 use crate::surface::{SurfaceKind, WindowSurface};
 use crate::theater_overlay;
@@ -78,8 +78,9 @@ const WATERMARK_REFRESH: Duration = Duration::from_millis(250);
 /// The watermark's text and when it was made.
 struct WatermarkText {
     at: Instant,
-    /// Presents published by then, for the fps without frame stats.
-    published: u64,
+    /// The game's frames by then (`timeline::frames`), for its fps
+    /// without frame stats.
+    frames: u64,
     panels: Panels,
 }
 
@@ -93,8 +94,15 @@ struct Status {
     guest: WindowedRate,
     /// In-between frames the render thread made (`FrameStats::made`).
     made: WindowedRate,
+    /// The game's frames the render thread drew and published (`published
+    /// - made`): below `guest` when it fell behind and drew only the
+    /// newest of the frames sealed meanwhile.
+    drawn: WindowedRate,
     shown: WindowedRate,
     dropped: WindowedRate,
+    /// How evenly new frames reached the window (the watermark's `shown`
+    /// line).
+    spread: ShownSpread,
     epoch: Instant,
 }
 
@@ -239,8 +247,10 @@ pub(crate) fn run(config: AppConfig, guest: GuestFn) -> anyhow::Result<ExitRepor
             last: now,
             guest: WindowedRate::new(STATUS_WINDOW),
             made: WindowedRate::new(STATUS_WINDOW),
+            drawn: WindowedRate::new(STATUS_WINDOW),
             shown: WindowedRate::new(STATUS_WINDOW),
             dropped: WindowedRate::new(STATUS_WINDOW),
+            spread: ShownSpread::new(STATUS_WINDOW),
             epoch: now,
         },
         frames_at_exit: FrameStats::default(),
@@ -630,7 +640,7 @@ impl Shell {
         } else if let Some(wm) = &self.config.watermark
             && wm.visible()
         {
-            let published = g.source.stats().published;
+            let frames = timeline::frames();
             let stale = self
                 .watermark_text
                 .as_ref()
@@ -641,14 +651,15 @@ impl Shell {
                     .or_else(|| {
                         let t = self.watermark_text.as_ref()?;
                         LiveStats::from_rate(
-                            published.saturating_sub(t.published),
+                            frames.saturating_sub(t.frames),
                             t.at.elapsed().as_secs_f64(),
                         )
                     });
+                let shown = self.status.spread.spread(self.status.epoch.elapsed());
                 self.watermark_text = Some(WatermarkText {
                     at: Instant::now(),
-                    published,
-                    panels: wm.panels(stats.as_ref(), &g.backend),
+                    frames,
+                    panels: wm.panels(stats.as_ref(), shown.as_ref(), &g.backend),
                 });
             }
             if let Some(t) = &self.watermark_text {
@@ -776,6 +787,9 @@ impl Shell {
         g.ctx.queue.submit([enc.finish()]);
         g.window.pre_present_notify();
         g.ctx.queue.present(target);
+        if frame.as_ref().is_some_and(|f| f.new && !f.loading) {
+            self.status.spread.shown(self.status.epoch.elapsed());
+        }
         #[cfg(target_os = "macos")]
         {
             drop(transaction);
@@ -803,16 +817,21 @@ impl Shell {
         }
         let stats = g.source.stats();
         let now = self.status.epoch.elapsed();
-        // The guest's own presents; in-between frames are counted apart.
-        let guest_fps = self
+        // The game's frames (the frame clock), and of them the ones drawn
+        // and published; in-between frames are counted apart.
+        let guest_fps = self.status.guest.record(now, timeline::frames());
+        let drawn_fps = self
             .status
-            .guest
+            .drawn
             .record(now, stats.published.saturating_sub(stats.made));
         let made_fps = self.status.made.record(now, stats.made);
         let shown_fps = self.status.shown.record(now, stats.shown);
         self.status.dropped.record(now, stats.dropped);
         self.status.last = Instant::now();
-        let mut line = format!("{} | guest {:.1} fps", self.config.title, guest_fps);
+        let mut line = format!(
+            "{} | guest {:.1} fps | drawn {:.1} fps",
+            self.config.title, guest_fps, drawn_fps
+        );
         if made_fps > 0.0 {
             line.push_str(&format!(" | made {made_fps:.1} fps"));
         }

@@ -51,9 +51,9 @@ lower right corner. Each keeps to its third of the image width, so they
 never overlap.
 
 ```
-                                                            28.4 fps  ·  35.2 ms
-                                                        cpu 24  ·  gfx 5  ·  wait 6
-                                                                      draws 1104
+                                                       game 28.4 fps  ·  35.2 ms
+                                                                       cpu 24 ms
+                                shown 8.8 fps  ·  p50 113  ·  p99 140  ·  max 166 ms
                     h2recomp development build                  map 01a_tutorial
                a1987da master  ·  2026-11-15 14:02 UTC   metal, render thread on
 ```
@@ -65,21 +65,29 @@ Both panels sit on the same bottom margin; the live panel grows upwards.
   the time the build script last ran (it reruns when HEAD moves or
   `crates/apps/app/src` changes). `H2_BUILD_SHA`, `H2_BUILD_BRANCH` and
   `SOURCE_DATE_EPOCH` override them.
-- The live panel comes from the frame stats' rolling window
-  (`timeline::phase::window_summary`): fps, the mean frame time, then in
-  ms per frame the game thread's `cpu`, `gfx` (decode + encode + submit +
-  `gpu-wait`, on whichever thread does them; with the render thread on it
-  overlaps `cpu`) and `wait` (`render-wait`: the game thread waiting for
-  the render thread, 0 with it off), and draws per frame (the render
-  thread's included). The map is the level map the game
+- The live panel's `game` line is the game's own frames (the frame
+  clock, one a sealed frame step) from the frame stats' rolling window
+  (`timeline::phase::window_summary`): fps and the mean frame time, then
+  the game thread's `cpu` in ms per frame. The `shown` line is what the
+  window drew: new frames a second over the last 5 s and the interval
+  before each, p50, p99 and the longest (the one still open counts, so a
+  stall shows while it lasts; `pacing::ShownSpread`, measured at the
+  window's present). The render thread draws only the newest of the
+  frames sealed while it was busy, so `shown` below `game` means it fell
+  behind, and a wide p50 to max spread is the jitter a steady `game`
+  rate hides. The map is the level map the game
   opened last (`kernel::level::last_map`: `maps\<name>.map`, the shared
   maps left out). Then the wgpu backend, whether the render thread is on,
   the raster of the frame being shown, and the drawable size, both in
   physical pixels. With `--frame-stats` the window is its 5 s one; otherwise `h2 play`
   starts frame stats itself with a quiet 2 s window
   (`timeline::phase::Config::live`: no log, no CSV, no exit report). An
-  embedder without frame stats gets fps and frame time from the shell's
-  present count.
+  embedder without frame stats gets the `game` fps and frame time from
+  the frame clock's count (`timeline::frames`).
+- The window title (`status_in_title`) reads `guest` (the frame clock),
+  `drawn` (the game's frames the render thread published), `made`
+  (display frames between them, above 30 fps), `shown` and `dropped`
+  (published frames the window replaced unshown), over 5 s.
 - Drawing is host-side only, at present time, over the scaled game image
   (inside any letterbox or pillarbox), never in guest memory. Timing
   numbers refresh every 250 ms and the dimensions update with the

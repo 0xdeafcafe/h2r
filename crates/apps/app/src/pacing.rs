@@ -271,9 +271,96 @@ impl WindowedRate {
     }
 }
 
+/// How evenly new frames reached the window over the last `span`: the
+/// interval before each, as the shell's redraw drew it. A rate alone hides
+/// jitter (30 frames a second with one held for 100 ms still reads near
+/// 30); the spread shows it.
+#[derive(Clone, Debug)]
+pub struct ShownSpread {
+    span: Duration,
+    last: Option<Duration>,
+    /// (when shown, the interval before it), oldest first.
+    intervals: std::collections::VecDeque<(Duration, Duration)>,
+}
+
+/// [`ShownSpread::spread`]: frames a second and interval percentiles, ms.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Spread {
+    pub fps: f64,
+    pub p50_ms: f64,
+    pub p99_ms: f64,
+    /// The longest interval, including the one still open at the reading
+    /// (a stall shows while it lasts).
+    pub max_ms: f64,
+}
+
+impl ShownSpread {
+    pub fn new(span: Duration) -> Self {
+        Self { span, last: None, intervals: Default::default() }
+    }
+
+    /// A new frame reached the window at `now`.
+    pub fn shown(&mut self, now: Duration) {
+        if let Some(last) = self.last.replace(now) {
+            self.intervals.push_back((now, now.saturating_sub(last)));
+        }
+        self.forget(now);
+    }
+
+    fn forget(&mut self, now: Duration) {
+        while self.intervals.front().is_some_and(|&(at, _)| at + self.span <= now) {
+            self.intervals.pop_front();
+        }
+    }
+
+    /// The spread at `now`; `None` while the window holds no interval.
+    pub fn spread(&mut self, now: Duration) -> Option<Spread> {
+        self.forget(now);
+        if self.intervals.is_empty() {
+            return None;
+        }
+        let mut ms: Vec<f64> = self.intervals.iter().map(|(_, d)| d.as_secs_f64() * 1e3).collect();
+        ms.sort_unstable_by(f64::total_cmp);
+        // Nearest rank.
+        let rank = |p: f64| ms[((p / 100.0 * ms.len() as f64).ceil() as usize).clamp(1, ms.len()) - 1];
+        let open = self.last.map_or(0.0, |last| now.saturating_sub(last).as_secs_f64() * 1e3);
+        let total: f64 = ms.iter().sum();
+        Some(Spread {
+            fps: if total > 0.0 { ms.len() as f64 * 1e3 / total } else { 0.0 },
+            p50_ms: rank(50.0),
+            p99_ms: rank(99.0),
+            max_ms: ms[ms.len() - 1].max(open),
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 30 frames a second with one held for 100 ms: the rate stays near
+    /// 30, the spread names the hitch; a stall shows in `max` while it
+    /// lasts, and old intervals leave the window.
+    #[test]
+    fn shown_spread_names_a_hitch_the_rate_hides() {
+        let mut s = ShownSpread::new(Duration::from_secs(5));
+        let mut t = Duration::ZERO;
+        assert_eq!(s.spread(t), None);
+        for i in 0..90 {
+            t += Duration::from_micros(if i == 45 { 100_000 } else { 33_333 });
+            s.shown(t);
+        }
+        let sp = s.spread(t).unwrap();
+        assert!((sp.fps - 29.4).abs() < 0.2, "{sp:?}");
+        assert!((sp.p50_ms - 33.3).abs() < 0.1, "{sp:?}");
+        assert!((sp.max_ms - 100.0).abs() < 0.1, "{sp:?}");
+        // 88 even intervals and one long: under 100, p99 is the last.
+        assert!((sp.p99_ms - 100.0).abs() < 0.1, "{sp:?}");
+        // Nothing new for 400 ms: the open interval is the max.
+        assert!((s.spread(t + Duration::from_millis(400)).unwrap().max_ms - 400.0).abs() < 0.1);
+        // Five seconds later the window is empty.
+        assert_eq!(s.spread(t + Duration::from_secs(5)), None);
+    }
 
     #[test]
     fn windowed_rate_reads_slow_producers_steadily() {
