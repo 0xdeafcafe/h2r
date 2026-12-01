@@ -164,7 +164,8 @@ a box laid on the TV's glass (`Room.screenRect`) each frame a message
 shows, so the buttons follow the camera and the lens; the replica's
 `TvReplica` gives the dialog its message, aspect, `tall` and clock. While a
 message shows it has the input: the page's list is paused, Back does
-nothing, and a pad's A, B, left and right go to it.
+nothing, a pad's A, B, left and right go to it, and the room's things
+neither light under the pointer nor take a click (`room.ts` `asked`).
 
 ## The TV's light
 

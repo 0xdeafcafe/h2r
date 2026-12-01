@@ -917,8 +917,11 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
   function look() {
     pointerMoved = false;
     keyed = null;
-    hovered = covered ? null : under();
+    hovered = covered || asked() ? null : under();
   }
+  /** A message is on the TV (TellUser, AskQuestion): it owns the input, and
+   * the room's things neither light nor take a click until it closes. */
+  const asked = () => dashboard.replica.message.kind !== null;
 
   /** The thing the keys have lit (Room `steer`), until the pointer moves. */
   let keyed: Target | null = null;
@@ -933,6 +936,7 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
 
   /** Light what the pointer is on, label it, and let the picture ask for a disc. */
   function attend(dt: number) {
+    if (asked() && !keyed) hovered = null;
     const lit = hovered && !covered && !driving ? glowSet(hovered, state.phase, !!state.remembered) : [];
     // What was lit stays lit while its glow dies away.
     if (lit.length || glowLevel < 0.02) {
@@ -988,7 +992,7 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
     return dashboard.barAt(u, 1 - v);
   }
   const onClick = (e: MouseEvent) => {
-    if (!within(e) || covered) return;
+    if (!within(e) || covered || asked()) return;
     point(e);
     camera.updateMatrixWorld();
     const bar = barUnder();
