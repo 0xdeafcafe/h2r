@@ -3172,6 +3172,37 @@ cargo.rust_library(
 )
 
 http_archive(
+    name = "core_detect-1.0.0.crate",
+    sha256 = "7f8f80099a98041a3d1622845c271458a2d73e688351bf3cb999266764b81d48",
+    strip_prefix = "core_detect-1.0.0",
+    urls = ["https://static.crates.io/crates/core_detect/1.0.0/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "core_detect-1",
+    srcs = [":core_detect-1.0.0.crate"],
+    crate = "core_detect",
+    crate_root = "core_detect-1.0.0.crate/src/lib.rs",
+    edition = "2018",
+    env = {
+        "CARGO_CRATE_NAME": "core_detect",
+        "CARGO_MANIFEST_DIR": "core_detect-1.0.0.crate",
+        "CARGO_PKG_AUTHORS": "Thom Chiovoloni <chiovolonit@gmail.com>",
+        "CARGO_PKG_DESCRIPTION": "A `no_std` version of the `std::is_x86_feature_detected!` macro.",
+        "CARGO_PKG_NAME": "core_detect",
+        "CARGO_PKG_REPOSITORY": "https://github.com/thomcc/core_detect",
+        "CARGO_PKG_VERSION": "1.0.0",
+        "CARGO_PKG_VERSION_MAJOR": "1",
+        "CARGO_PKG_VERSION_MINOR": "0",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = ["default"],
+    visibility = [],
+)
+
+http_archive(
     name = "coreaudio-rs-0.14.2.crate",
     sha256 = "7d5d7dca3ebcf65a035582c9ad4385371a9d9ee6537474d2a278f4e1e475bb58",
     strip_prefix = "coreaudio-rs-0.14.2",
@@ -5729,6 +5760,57 @@ cargo.rust_library(
     ],
     visibility = [],
     deps = [":serde-1"],
+)
+
+http_archive(
+    name = "encoding_rs-0.8.44.crate",
+    sha256 = "89253175e704ab869b04f9db224d38630e0211a53841a79181deae0889e169f5",
+    strip_prefix = "encoding_rs-0.8.44",
+    urls = ["https://static.crates.io/crates/encoding_rs/0.8.44/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "encoding_rs-0.8",
+    srcs = [":encoding_rs-0.8.44.crate"],
+    crate = "encoding_rs",
+    crate_root = "encoding_rs-0.8.44.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_CRATE_NAME": "encoding_rs",
+        "CARGO_MANIFEST_DIR": "encoding_rs-0.8.44.crate",
+        "CARGO_PKG_AUTHORS": "Henri Sivonen <hsivonen@hsivonen.fi>",
+        "CARGO_PKG_DESCRIPTION": "A Gecko-oriented implementation of the Encoding Standard",
+        "CARGO_PKG_NAME": "encoding_rs",
+        "CARGO_PKG_REPOSITORY": "https://github.com/hsivonen/encoding_rs",
+        "CARGO_PKG_VERSION": "0.8.44",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "8",
+        "CARGO_PKG_VERSION_PATCH": "44",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "alloc",
+        "default",
+    ],
+    platform = {
+        "linux-x86_64": dict(
+            deps = [":core_detect-1"],
+        ),
+        "macos-x86_64": dict(
+            deps = [":core_detect-1"],
+        ),
+        "windows-msvc": dict(
+            deps = [":core_detect-1"],
+        ),
+    },
+    visibility = [],
+    deps = [
+        ":cfg-if-1",
+        ":multiversion_no_op-1",
+        ":scopeguard-1",
+        ":simdutf8-0.1",
+    ],
 )
 
 http_archive(
@@ -8306,6 +8388,36 @@ cargo.rust_library(
 )
 
 http_archive(
+    name = "hound-3.5.1.crate",
+    sha256 = "62adaabb884c94955b19907d60019f4e145d091c75345379e70d1ee696f7854f",
+    strip_prefix = "hound-3.5.1",
+    urls = ["https://static.crates.io/crates/hound/3.5.1/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "hound-3",
+    srcs = [":hound-3.5.1.crate"],
+    crate = "hound",
+    crate_root = "hound-3.5.1.crate/src/lib.rs",
+    edition = "2015",
+    env = {
+        "CARGO_CRATE_NAME": "hound",
+        "CARGO_MANIFEST_DIR": "hound-3.5.1.crate",
+        "CARGO_PKG_AUTHORS": "Ruud van Asseldonk <dev@veniogames.com>",
+        "CARGO_PKG_DESCRIPTION": "A wav encoding and decoding library",
+        "CARGO_PKG_NAME": "hound",
+        "CARGO_PKG_REPOSITORY": "https://github.com/ruuda/hound",
+        "CARGO_PKG_VERSION": "3.5.1",
+        "CARGO_PKG_VERSION_MAJOR": "3",
+        "CARGO_PKG_VERSION_MINOR": "5",
+        "CARGO_PKG_VERSION_PATCH": "1",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    visibility = [],
+)
+
+http_archive(
     name = "http-1.5.0.crate",
     sha256 = "918d3568bebf352712bc2ef3d46a8bcf1a75b373be6539de198e9105cbbf9ce0",
     strip_prefix = "http-1.5.0",
@@ -9411,6 +9523,85 @@ cargo.rust_library(
         ":equivalent-1",
         ":hashbrown-0.17",
         ":serde_core-1",
+    ],
+)
+
+alias(
+    name = "infinitier_bik_decoder",
+    actual = ":infinitier_bik_decoder-0.1",
+    visibility = ["PUBLIC"],
+)
+
+http_archive(
+    name = "infinitier_bik_decoder-0.1.0.crate",
+    sha256 = "750bd26c7ea60cd4e5bbea11cdb1373b87ea45f2bba818c49327454187dcc51e",
+    strip_prefix = "infinitier_bik_decoder-0.1.0",
+    urls = ["https://static.crates.io/crates/infinitier_bik_decoder/0.1.0/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "infinitier_bik_decoder-0.1",
+    srcs = [":infinitier_bik_decoder-0.1.0.crate"],
+    crate = "infinitier_bik_decoder",
+    crate_root = "infinitier_bik_decoder-0.1.0.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_CRATE_NAME": "infinitier_bik_decoder",
+        "CARGO_MANIFEST_DIR": "infinitier_bik_decoder-0.1.0.crate",
+        "CARGO_PKG_AUTHORS": "Francesco Cina <ufoscout@gmail.com>",
+        "CARGO_PKG_DESCRIPTION": "Pure-Rust decoder for the Bink Video v1 (BIKi) format used by IWD2 cutscenes",
+        "CARGO_PKG_NAME": "infinitier_bik_decoder",
+        "CARGO_PKG_REPOSITORY": "https://github.com/ufoscout/infinitier",
+        "CARGO_PKG_VERSION": "0.1.0",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "1",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    visibility = [],
+    deps = [
+        ":bitflags-2",
+        ":hound-3",
+        ":infinitier_datasource-0.1",
+        ":libm-0.2",
+        ":log-0.4",
+        ":thiserror-2",
+    ],
+)
+
+http_archive(
+    name = "infinitier_datasource-0.1.0.crate",
+    sha256 = "2be93e2c0600250e09d4f807c4a206ab55985630df30b40ae7315b52bcae1066",
+    strip_prefix = "infinitier_datasource-0.1.0",
+    urls = ["https://static.crates.io/crates/infinitier_datasource/0.1.0/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "infinitier_datasource-0.1",
+    srcs = [":infinitier_datasource-0.1.0.crate"],
+    crate = "infinitier_datasource",
+    crate_root = "infinitier_datasource-0.1.0.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_CRATE_NAME": "infinitier_datasource",
+        "CARGO_MANIFEST_DIR": "infinitier_datasource-0.1.0.crate",
+        "CARGO_PKG_AUTHORS": "Francesco Cina <ufoscout@gmail.com>",
+        "CARGO_PKG_DESCRIPTION": "Abstract data source with typed little-endian readers for file paths, byte slices, and embedded sub-regions",
+        "CARGO_PKG_NAME": "infinitier_datasource",
+        "CARGO_PKG_REPOSITORY": "https://github.com/ufoscout/infinitier",
+        "CARGO_PKG_VERSION": "0.1.0",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "1",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    visibility = [],
+    deps = [
+        ":encoding_rs-0.8",
+        ":flate2-1",
+        ":parking_lot-0.13",
     ],
 )
 
@@ -11696,6 +11887,37 @@ cargo.rust_library(
         ":num-traits-0.2",
         ":pxfm-0.1",
     ],
+)
+
+http_archive(
+    name = "multiversion_no_op-1.0.0.crate",
+    sha256 = "743fb55ba31b18fb1ecef6bdc9aa2743314978ac084044301a7eee33fb99a20d",
+    strip_prefix = "multiversion_no_op-1.0.0",
+    urls = ["https://static.crates.io/crates/multiversion_no_op/1.0.0/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "multiversion_no_op-1",
+    srcs = [":multiversion_no_op-1.0.0.crate"],
+    crate = "multiversion_no_op",
+    crate_root = "multiversion_no_op-1.0.0.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_CRATE_NAME": "multiversion_no_op",
+        "CARGO_MANIFEST_DIR": "multiversion_no_op-1.0.0.crate",
+        "CARGO_PKG_AUTHORS": "Henri Sivonen <hsivonen@hsivonen.fi>",
+        "CARGO_PKG_DESCRIPTION": "Provides a pass-through function attribute called multiversion for optimizing build times",
+        "CARGO_PKG_NAME": "multiversion_no_op",
+        "CARGO_PKG_REPOSITORY": "https://github.com/hsivonen/multiversion_no_op",
+        "CARGO_PKG_VERSION": "1.0.0",
+        "CARGO_PKG_VERSION_MAJOR": "1",
+        "CARGO_PKG_VERSION_MINOR": "0",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    proc_macro = True,
+    visibility = [],
 )
 
 alias(
@@ -18966,7 +19188,11 @@ cargo.rust_library(
         "CARGO_PKG_VERSION_PATCH": "5",
         "CARGO_PKG_VERSION_PRE": "",
     },
-    features = ["std"],
+    features = [
+        "aarch64_neon",
+        "public_imp",
+        "std",
+    ],
     visibility = [],
 )
 

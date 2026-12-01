@@ -34,6 +34,7 @@ workspace_buildscript(
     features = [
         "default",
         "playback",
+        "transcode",
     ],
     manifest = "crates/platform/bink-hle",
     package = "bink-hle",
@@ -51,6 +52,7 @@ workspace_library(
     features = [
         "default",
         "playback",
+        "transcode",
     ],
     manifest = "crates/platform/bink-hle",
     package = "bink-hle",
@@ -61,6 +63,7 @@ workspace_library(
         "//crates/platform/audio:audio",
         "//crates/runtime/runtime:runtime",
         "//crates/runtime/timeline:timeline",
+        "//third-party/rust:infinitier_bik_decoder",
     ],
 )
 
@@ -73,6 +76,7 @@ workspace_test(
     features = [
         "default",
         "playback",
+        "transcode",
     ],
     manifest = "crates/platform/bink-hle",
     package = "bink-hle",
@@ -84,6 +88,7 @@ workspace_test(
         "//crates/platform/audio:audio",
         "//crates/runtime/runtime:runtime",
         "//crates/runtime/timeline:timeline",
+        "//third-party/rust:infinitier_bik_decoder",
     ],
 )
 
@@ -96,6 +101,7 @@ workspace_test(
     features = [
         "default",
         "playback",
+        "transcode",
     ],
     manifest = "crates/platform/bink-hle",
     package = "bink-hle",
@@ -107,6 +113,33 @@ workspace_test(
         "//crates/platform/audio:audio",
         "//crates/runtime/runtime:runtime",
         "//crates/runtime/timeline:timeline",
+        "//third-party/rust:infinitier_bik_decoder",
+        ":bink-hle",
+    ],
+)
+
+workspace_test(
+    name = "bik",
+    buildscript = ":build-script",
+    crate = "bik",
+    crate_root = "crates/platform/bink-hle/tests/bik.rs",
+    description = "",
+    features = [
+        "default",
+        "playback",
+        "transcode",
+    ],
+    manifest = "crates/platform/bink-hle",
+    package = "bink-hle",
+    tree = ":test-tree",
+    version = "0.1.0",
+    deps = [
+        "//crates/formats/movies:movies",
+        "//crates/formats/xiso:xiso",
+        "//crates/platform/audio:audio",
+        "//crates/runtime/runtime:runtime",
+        "//crates/runtime/timeline:timeline",
+        "//third-party/rust:infinitier_bik_decoder",
         ":bink-hle",
     ],
 )
@@ -120,6 +153,7 @@ workspace_test(
     features = [
         "default",
         "playback",
+        "transcode",
     ],
     manifest = "crates/platform/bink-hle",
     package = "bink-hle",
@@ -131,6 +165,7 @@ workspace_test(
         "//crates/platform/audio:audio",
         "//crates/runtime/runtime:runtime",
         "//crates/runtime/timeline:timeline",
+        "//third-party/rust:infinitier_bik_decoder",
         ":bink-hle",
     ],
 )
@@ -144,6 +179,7 @@ workspace_test(
     features = [
         "default",
         "playback",
+        "transcode",
     ],
     manifest = "crates/platform/bink-hle",
     package = "bink-hle",
@@ -155,6 +191,7 @@ workspace_test(
         "//crates/platform/audio:audio",
         "//crates/runtime/runtime:runtime",
         "//crates/runtime/timeline:timeline",
+        "//third-party/rust:infinitier_bik_decoder",
         ":bink-hle",
     ],
 )
@@ -168,6 +205,7 @@ workspace_test(
     features = [
         "default",
         "playback",
+        "transcode",
     ],
     manifest = "crates/platform/bink-hle",
     package = "bink-hle",
@@ -179,6 +217,7 @@ workspace_test(
         "//crates/platform/audio:audio",
         "//crates/runtime/runtime:runtime",
         "//crates/runtime/timeline:timeline",
+        "//third-party/rust:infinitier_bik_decoder",
         ":bink-hle",
     ],
 )

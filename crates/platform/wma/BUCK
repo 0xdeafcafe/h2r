@@ -97,3 +97,27 @@ workspace_test(
         ":wma",
     ],
 )
+
+workspace_test(
+    name = "packets_disc",
+    crate = "packets_disc",
+    crate_root = "crates/platform/wma/tests/packets_disc.rs",
+    description = "",
+    features = [
+        "default",
+        "synthetic",
+        "zstd",
+    ],
+    manifest = "crates/platform/wma",
+    package = "wma",
+    tree = ":test-tree",
+    version = "0.1.0",
+    deps = [
+        "//crates/formats/asf:asf",
+        "//crates/formats/xbe:xbe",
+        "//crates/runtime/snapshot:snapshot",
+        "//third-party/rust:sha2-0_10",
+        "//third-party/rust:thiserror",
+        ":wma",
+    ],
+)

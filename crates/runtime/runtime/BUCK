@@ -606,6 +606,40 @@ workspace_test(
 )
 
 workspace_test(
+    name = "unmapped_carry_on",
+    crate = "unmapped_carry_on",
+    crate_root = "crates/runtime/runtime/tests/unmapped_carry_on.rs",
+    description = "",
+    features = [
+        "guest-file-reads",
+    ],
+    manifest = "crates/runtime/runtime",
+    package = "runtime",
+    tree = ":test-tree",
+    version = "0.1.0",
+    deps = [
+        "//crates/formats/map:map",
+        "//crates/formats/xbe:xbe",
+        "//crates/recompiler/hostfault:hostfault",
+        "//crates/recompiler/x87:x87",
+        "//crates/runtime/logging:logging",
+        "//crates/runtime/runtime/test-probe:runtime-test-probe",
+        "//crates/runtime/timeline:timeline",
+        "//crates/runtime/vfs:vfs",
+        "//third-party/rust:iced-x86",
+        "//third-party/rust:libc",
+        "//third-party/rust:rustc-hash",
+        "//third-party/rust:thiserror",
+        ":runtime",
+    ] + select({
+        "config//os:windows": [
+            "//third-party/rust:windows-sys",
+        ],
+        "DEFAULT": [],
+    }),
+)
+
+workspace_test(
     name = "write_watch",
     crate = "write_watch",
     crate_root = "crates/runtime/runtime/tests/write_watch.rs",
