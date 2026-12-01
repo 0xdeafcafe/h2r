@@ -168,6 +168,45 @@ impl RenderCamera {
         let f = normalize(self.forward).unwrap_or([1.0, 0.0, 0.0]);
         dot(sub(p, self.position), f)
     }
+
+    /// The camera turned on the spot by a head-look offset
+    /// (docs/extensions/game/vr-head-look.md): `yaw` about the world's +z,
+    /// from +x towards +y, then `pitch` about the turned camera's right,
+    /// up positive, both radians. The position, lens and viewport are the
+    /// same camera's: the offset moves only where the camera looks, so
+    /// nothing that reads the game's own camera record — the player's
+    /// aim, the sim, the netcode — sees any of it. A zero, non-finite or
+    /// unusable turn returns `self` unchanged: with no head, the drawn
+    /// camera is the game's own, bit for bit.
+    pub fn turned(&self, yaw: f32, pitch: f32) -> RenderCamera {
+        if yaw == 0.0 && pitch == 0.0 || !(yaw.is_finite() && pitch.is_finite()) {
+            return *self;
+        }
+        let Some(f) = normalize(self.forward) else { return *self };
+        let Some(u) = normalize(self.up) else { return *self };
+        if normalize(cross(f, u)).is_none() {
+            return *self;
+        }
+        // Yaw about +z keeps z and turns the horizontal plane.
+        let (s, c) = (yaw.sin(), yaw.cos());
+        let about_z =
+            |v: [f32; 3]| [c * v[0] - s * v[1], s * v[0] + c * v[1], v[2]];
+        let (f, u) = (about_z(f), about_z(u));
+        // Pitch about the turned camera's right (`view`'s right: cross of
+        // forward and up), Rodrigues for both axes.
+        let Some(r) = normalize(cross(f, u)) else { return *self };
+        let (s, c) = (pitch.sin(), pitch.cos());
+        let about_right = |v: [f32; 3]| {
+            let rxc = cross(r, v);
+            let k = dot(r, v) * (1.0 - c);
+            [
+                c * v[0] + s * rxc[0] + k * r[0],
+                c * v[1] + s * rxc[1] + k * r[1],
+                c * v[2] + s * rxc[2] + k * r[2],
+            ]
+        };
+        RenderCamera { forward: about_right(f), up: about_right(u), ..*self }
+    }
 }
 
 /// The depth the game's W-buffer stores for view depth `w`: `floor(w ·
@@ -268,6 +307,60 @@ pub(crate) mod tests {
                 assert!((clip[1] / clip[3] - ndc[1]).abs() < 1e-4, "{projection_xy:?} {ndc:?} {clip:?}");
             }
         }
+    }
+
+    #[test]
+    fn a_zero_or_nonsense_turn_is_the_camera_itself() {
+        assert_eq!(camera().turned(0.0, 0.0), camera());
+        assert_eq!(camera().turned(f32::NAN, 0.1), camera());
+        assert_eq!(camera().turned(0.1, f32::INFINITY), camera());
+        let degenerate = RenderCamera { up: [1.0, 0.0, 0.0], ..camera() };
+        assert_eq!(degenerate.turned(0.1, 0.0), degenerate, "up along forward");
+    }
+
+    #[test]
+    fn yaw_turns_the_horizontal_plane_about_z() {
+        let turned = camera().turned(90f32.to_radians(), 0.0);
+        assert!((turned.forward[0] - 0.0).abs() < 1e-6, "{turned:?}");
+        assert!((turned.forward[1] - 1.0).abs() < 1e-6, "{turned:?}");
+        assert!(turned.forward[2].abs() < 1e-6, "{turned:?}");
+        assert!(
+            (turned.up[0].abs() < 1e-6 && turned.up[1].abs() < 1e-6)
+                && (turned.up[2] - 1.0).abs() < 1e-6,
+            "{turned:?}"
+        );
+        // The lens, the viewport and the eye are the same camera's: only
+        // the axes moved.
+        assert_eq!(turned.position, camera().position);
+        assert_eq!(turned.fov, camera().fov);
+        assert_eq!(turned.projection_xy, camera().projection_xy);
+        assert_eq!(turned.viewport, camera().viewport);
+        assert!(turned.is_usable());
+    }
+
+    #[test]
+    fn pitch_lifts_the_forward_about_the_right_and_keeps_a_basis() {
+        let turned = camera().turned(0.0, 90f32.to_radians());
+        // Looking along +x with z up: pitch up points the camera at the
+        // sky and rolls up onto the old backwards.
+        assert!((turned.forward[2] - 1.0).abs() < 1e-6, "{turned:?}");
+        assert!(turned.forward[0].abs() < 1e-6 && turned.forward[1].abs() < 1e-6, "{turned:?}");
+        assert!(turned.is_usable(), "{turned:?}");
+        // Both at once keeps the axes a basis: forward and up stay at right
+        // angles wherever the turn lands.
+        let both = camera().turned(0.7, -0.4);
+        assert!(both.is_usable(), "{both:?}");
+        let f = normalize(both.forward).unwrap();
+        let u = normalize(both.up).unwrap();
+        assert!(dot(f, u).abs() < 1e-5, "not orthogonal: {both:?}");
+        // A lone turn is readable back off the axes: yaw as the forward's
+        // heading, pitch as its elevation.
+        let yawed = camera().turned(0.7, 0.0);
+        let f = normalize(yawed.forward).unwrap();
+        assert!((f[1].atan2(f[0]) - 0.7).abs() < 1e-5, "{yawed:?}");
+        let pitched = camera().turned(0.0, -0.4);
+        let f = normalize(pitched.forward).unwrap();
+        assert!((f[2].asin() + 0.4).abs() < 1e-5, "{pitched:?}");
     }
 
     #[test]

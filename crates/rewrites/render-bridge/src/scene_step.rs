@@ -103,6 +103,11 @@ struct Step {
     /// The structure's portal graph for the Rust visibility, decoded once.
     visibility: scene_extract::visibility::GraphCache,
     visibility_lens: VisibilityLens,
+    /// The head-look offset the glue published; `None` draws the game's
+    /// own cameras.
+    head: Option<HeadLook>,
+    /// The game views the scene turned by it, cleared when the next begins.
+    head_applied: Vec<HeadApplied>,
 }
 
 static STEP: Mutex<Option<Step>> = Mutex::new(None);
@@ -197,6 +202,70 @@ pub fn set_visibility_lens(lens: VisibilityLens) {
     with_step(|step| step.visibility_lens = lens);
 }
 
+/// The head-look offset the head-look glue publishes each view
+/// (docs/extensions/game/vr-head-look.md): the drawn camera of the offset's
+/// own game views turns by it in [`game_record`], before anything is
+/// gathered or drawn, so the gather, the passes and the present metadata
+/// all see the turned camera. Nothing simulated does: the game's own
+/// camera record, the player's aim and the netcode keep the controller's
+/// view, whatever the head does.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HeadLook {
+    /// The local player whose view turns.
+    pub player: u8,
+    /// Yaw about the world's +z, from +x towards +y, radians.
+    pub yaw: f32,
+    /// Pitch about the camera's right, up positive, radians.
+    pub pitch: f32,
+}
+
+/// One game view [`game_record`] turned by the head-look offset, in the
+/// order the views opened (`render.head.current`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HeadApplied {
+    /// The view's index among the guest's view records.
+    pub view: u8,
+    /// The local player whose view turned.
+    pub player: u8,
+    /// The yaw the view turned by, radians.
+    pub yaw: f32,
+    /// The pitch the view turned by, radians.
+    pub pitch: f32,
+}
+
+/// Publishes the head-look offset the next views draw with
+/// ([`game_record`]); `None` draws the game's own cameras. The glue calls
+/// this every view, so an offset set mid-frame applies from the next one.
+pub fn set_head_look(head: Option<HeadLook>) {
+    with_step(|step| step.head = head);
+}
+
+/// The published head-look offset.
+pub fn head_look() -> Option<HeadLook> {
+    with_step(|step| step.head)
+}
+
+/// The game views the last scene turned by the head-look offset.
+pub fn head_applied() -> Vec<HeadApplied> {
+    with_step(|step| step.head_applied.clone())
+}
+
+/// `camera` turned by `head` when `key` is one of `head`'s own game views:
+/// the offset's player's view, not the texture camera's (its index carries
+/// [`crate::one_frame::VIEW_BIT`]) and not another player's. The second
+/// return is the offset applied, `None` when the view keeps its camera.
+fn head_turned(head: HeadLook, key: ViewKey, camera: Camera) -> (Camera, Option<HeadLook>) {
+    let own = key.kind == ViewKind::Game
+        && key.player == head.player
+        && key.view & crate::one_frame::VIEW_BIT == 0
+        && (head.yaw != 0.0 || head.pitch != 0.0);
+    if own {
+        (camera.turned(head.yaw, head.pitch), Some(head))
+    } else {
+        (camera, None)
+    }
+}
+
 fn tick(m: &Ro<'_>) -> u32 {
     m.read_u32(points::GAME_TIME.base)
         .and_then(|t| m.read_u32(t.checked_add(GAME_TIME_TICK)?))
@@ -220,6 +289,7 @@ fn begin_step(step: &mut Step, m: &Ro<'_>) {
     step.builder.begin(id(m));
     step.shadow_open = false;
     step.menu = false;
+    step.head_applied.clear();
 }
 
 /// `render_views`' entry: a new scene. `present` samples the image the
@@ -307,6 +377,21 @@ pub(crate) fn game_record(mem: &dyn GuestMemory, key: ViewKey, camera: Camera,
         }
         set_game_clear(&mut step.builder, key, clear);
         let epoch = crate::native_map_work::bsp_generation();
+        let camera = match step.head {
+            Some(head) => {
+                let (camera, turned) = head_turned(head, key, camera);
+                if let Some(turned) = turned {
+                    step.head_applied.push(HeadApplied {
+                        view: key.view,
+                        player: key.player,
+                        yaw: turned.yaw,
+                        pitch: turned.pitch,
+                    });
+                }
+                camera
+            }
+            None => camera,
+        };
         let gather_camera = match step.visibility_lens {
             VisibilityLens::Display(factor) => native_render::camera::display_camera(camera, factor),
             VisibilityLens::Guest { frustum, .. } => native_render::camera::display_camera(camera, frustum),
@@ -1077,5 +1162,45 @@ mod tests {
         let mut b = SceneBuilder::default();
         b.begin(SceneId::default());
         set_game_clear(&mut b, game(0), None);
+    }
+
+    #[test]
+    fn head_look_turns_only_its_own_game_view() {
+        let head = HeadLook { player: 0, yaw: 0.5, pitch: 0.2 };
+        let (turned, applied) = head_turned(head, game(0), camera());
+        let Some(applied) = applied else {
+            panic!("the offset's own view turns");
+        };
+        assert_eq!((applied.yaw, applied.pitch), (0.5, 0.2));
+        // The forward's heading is the game's yaw plus the offset's, and
+        // its elevation the offset's pitch: the turn preserves length.
+        let heading = turned.forward[1].atan2(turned.forward[0]);
+        assert!((heading - 0.5).abs() < 1e-5, "{turned:?}");
+        assert!((turned.forward[2].asin() - 0.2).abs() < 1e-5, "{turned:?}");
+        // Another player's view, a playerless one and the texture camera's
+        // (its index carries VIEW_BIT) keep the game's camera.
+        for key in [game(1), ViewKey { player: u8::MAX, ..game(0) }, ViewKey {
+            view: crate::one_frame::VIEW_BIT,
+            ..game(0)
+        }] {
+            assert_eq!(head_turned(head, key, camera()), (camera(), None), "{key:?}");
+        }
+        // So does a zero offset: the drawn camera is the game's own.
+        let still = HeadLook { player: 0, yaw: 0.0, pitch: 0.0 };
+        assert_eq!(head_turned(still, game(0), camera()), (camera(), None));
+        // And a view that is not a game view (a menu's).
+        let menu = ViewKey { kind: ViewKind::Alternate, player: 0, view: 0 };
+        assert_eq!(head_turned(head, menu, camera()), (camera(), None));
+    }
+
+    #[test]
+    fn the_published_offset_is_read_back_until_the_next_one() {
+        let restore = head_look();
+        let head = HeadLook { player: 2, yaw: 0.3, pitch: -0.1 };
+        set_head_look(Some(head));
+        assert_eq!(head_look(), Some(head));
+        set_head_look(None);
+        assert_eq!(head_look(), None);
+        set_head_look(restore);
     }
 }

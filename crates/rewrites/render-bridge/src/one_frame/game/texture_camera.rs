@@ -65,7 +65,7 @@ pub(in crate::one_frame) const TARGET: u32 = 0x12;
 /// Set in the view index of the texture camera's view, which its record
 /// copy shares with the game record: [`frame_scene::ViewKey`] names the
 /// view by index and the frame graph's cameras by it alone.
-pub(in crate::one_frame) const VIEW_BIT: u8 = 0x80;
+pub(crate) const VIEW_BIT: u8 = 0x80;
 
 /// Whether the frame's texture camera view was copied into its target: what
 /// a screen's layer 3 samples (engine texture 18) instead of the rasterizer

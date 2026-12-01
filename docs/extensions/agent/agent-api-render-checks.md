@@ -44,6 +44,8 @@ h2 agent render.parity '{"arm": true}'
 | `render.spawn_view` | act | `{index, yaw_offset?}` or `{reset: true}` | `{index, count, position: [x,y,z], yaw}` or `{reset: true}` |
 | `render.view` | act | `{eye: [x,y,z], yaw, pitch, fov?}` or `{reset: true}` | `{eye, yaw, pitch, fov}` or `{reset: true}` |
 | `render.view.current` | read | `{seat?}` | `{eye: [x,y,z], yaw, pitch, fov, private?}` |
+| `render.head` | act | `{player?, yaw, pitch}` or `{reset: true}` | `null` |
+| `render.head.current` | read | none | `{enabled, player, yaw, pitch, yaw_limit, pitch_limit, applied: [{view, player, yaw, pitch}]}` |
 | `render.capture` | read | `{tick?, pass?, lighting?, game_id?}` | `{path, tick, present, pass?, lighting?, scene_hash, source?}` |
 | `render.scene` | read | `{dump?}` | `{sealed, map_epoch, frame, tick, hash, cut, views, counters, stalled, entries?, carried?, carried_census?, carried_activation?, carried_checkpoint?, first_person_visibility_first_mismatch?, dump?, display_frame?, private_frame?}` |
 | `render.object` | read | `{id, view?}`: an id as `world.object` takes it, or a bare `0x` handle | `{id, handle, frame, tick, view, outcome, stopped_at?, reason?, stages}` |
@@ -122,6 +124,29 @@ h2 agent render.parity '{"arm": true}'
   `CurrentViewParams` and `CurrentView` in
   `crates/extensions/agent-proto/src/render.rs`, the method in
   `crates/extensions/game/src/agent_spawn_view.rs`. The private camera is a spectator view: a pose replayed from the player's eye also draws that player's own body, which can cover part of the picture.
+- **`render.head`.** Turns the drawn camera of local player `player`
+  (0 to 3, default 0) by a view-only head-look offset: `yaw` and
+  `pitch` in radians, in `render.view`'s conventions (yaw about +z from
+  +x towards +y, pitch up positive), stored clamped to ±45° and ±30°.
+  `{reset: true}` zeroes the offset, keeping the player; it takes no
+  other params. The offset turns only what the game draws
+  ([vr-head-look.md](../game/vr-head-look.md)): the aim, movement and
+  netcode keep the controller's view. The method answers `null` at the
+  tick boundary, so a scene's views agree on one pose. Missing `yaw`
+  or `pitch`, a non-finite angle, a `player` outside 0 to 3, or `reset`
+  with other params give `INVALID_PARAMS`. Types: `HeadParams` and its
+  `check` in `crates/extensions/agent-proto/src/render.rs`, the method
+  in `crates/extensions/game/src/head_look_glue.rs`.
+- **`render.head.current`.** Reads the head-look offset a producer set
+  and what the last scene did with it: `enabled`, `player`, the
+  offset's `yaw` and `pitch` (already clamped), the clamps `yaw_limit`
+  and `pitch_limit`, and `applied`, one row per game view the last
+  scene turned (`view`, `player`, `yaw`, `pitch`), in the order the
+  views opened; empty when no scene has drawn. `enabled` is false and
+  the angles 0 before any producer speaks; after a recenter the offset
+  is enabled at (0, 0). Types: `HeadCurrent` and `HeadAppliedView` in
+  `crates/extensions/agent-proto/src/render.rs`, the method in
+  `crates/extensions/game/src/head_look_glue.rs`.
 - **`render.capture`.** With `lighting: "retail" | "vibey" | "relight-on" |
   "relight-off"` or `options: {lighting, shadows, reflections,
   anti_aliasing, texture_filtering, ambient_occlusion}` (each a row's value

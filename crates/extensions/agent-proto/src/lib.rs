@@ -69,7 +69,7 @@ pub use render::{
     CaptureCamera, CaptureLighting, CaptureOptions, CaptureReply, CaptureSource, CompareParams, CompareReply,
     CurrentView, CurrentViewParams, DisplayRateStats, DrawRecord, EffectFlareStats, EffectParticleStats, EffectStats,
     FRAME_STAGE_PREFIX, FRAME_STAGES_COUNTED, FrameCaptureParams, FrameParams, FrameRecord,
-    FrameReply, FrameTotals, MarkerRow, MarkersParams, OpRecord, ParityParams,
+    FrameReply, FrameTotals, HeadAppliedView, HeadCurrent, HeadParams, HeadRequest, MarkerRow, MarkersParams, OpRecord, ParityParams,
     ParityReply, PassRecord, RenderStats, SceneCarried, SceneCarriedCensus, SceneCensusActivation,
     SceneCensusCheckpoint, SceneEntries, SceneEntryRecord, SceneLateRecord, SceneOpCounts,
     RenderParticleSystem, RenderParticles, RenderParticlesParams, ParticleRange,
@@ -356,6 +356,12 @@ pub mod method {
     /// The pose of the view the game draws for a local player, in
     /// `render.view`'s conventions ([`crate::CurrentViewParams`]).
     pub const RENDER_VIEW_CURRENT: &str = "render.view.current";
+    /// Turn the drawn camera by a view-only head-look offset, or recenter
+    /// it ([`crate::HeadParams`]).
+    pub const RENDER_HEAD: &str = "render.head";
+    /// The head-look offset a producer set, and the game views the last
+    /// scene turned by it ([`crate::HeadCurrent`]).
+    pub const RENDER_HEAD_CURRENT: &str = "render.head.current";
     /// Arm a sequence of headless display presents, including in-between frames.
     pub const RENDER_CAPTURE_CLIP: &str = "render.capture_clip";
     /// Read the number of display frames written by a clip capture.

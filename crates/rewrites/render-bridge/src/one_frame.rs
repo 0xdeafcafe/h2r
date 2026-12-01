@@ -11,6 +11,9 @@ pub(crate) mod menu;
 mod tail;
 mod upkeep;
 
+/// The texture camera's own bit in a view index (`game::texture_camera`).
+pub(crate) use game::texture_camera::VIEW_BIT;
+
 use engine::light_constants::Fpu;
 use engine::view_records::{self as vr, Float};
 use guest_layout::entry::{Cx, EntryError, Ret};

@@ -222,6 +222,100 @@ impl CurrentView {
     }
 }
 
+/// `render.head`: turn the drawn camera by a view-only head-look offset
+/// (docs/extensions/game/vr-head-look.md), or recenter it. The offset
+/// composes with the player's own view: the game's camera record, the
+/// player's aim and the netcode never see it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct HeadParams {
+    /// The local player whose view turns (`0..4`); omit for seat 0.
+    pub player: Option<u8>,
+    /// Yaw about the world's +z, from +x towards +y, radians; stored
+    /// clamped to ±[`HeadCurrent::YAW_LIMIT`].
+    pub yaw: Option<f32>,
+    /// Pitch about the camera's right, up positive, radians.
+    pub pitch: Option<f32>,
+    /// Zero the offset (a headset recalibrated to looking straight);
+    /// takes no other params.
+    pub reset: bool,
+}
+
+/// `render.head`'s request, checked ([`HeadParams::check`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum HeadRequest {
+    /// Set the offset for a player.
+    Set { player: u8, yaw: f32, pitch: f32 },
+    /// Zero the offset, keeping the player.
+    Reset,
+}
+
+impl HeadParams {
+    /// The local seats a head-look offset can belong to.
+    pub const SEATS: u8 = 4;
+
+    /// The request: a player with both angles, or a reset. Angles are
+    /// finite; the seat is `0..4`.
+    pub fn check(&self) -> Result<HeadRequest, String> {
+        if self.reset {
+            return if self.player.is_some() || self.yaw.is_some() || self.pitch.is_some() {
+                Err("reset takes no other params".into())
+            } else {
+                Ok(HeadRequest::Reset)
+            };
+        }
+        let player = self.player.unwrap_or(0);
+        if player >= Self::SEATS {
+            return Err(format!("player must be 0..{}", Self::SEATS));
+        }
+        let (Some(yaw), Some(pitch)) = (self.yaw, self.pitch) else {
+            return Err("supply yaw and pitch (radians), or reset: true".into());
+        };
+        if !yaw.is_finite() {
+            return Err("yaw must be finite".into());
+        }
+        if !pitch.is_finite() {
+            return Err("pitch must be finite".into());
+        }
+        Ok(HeadRequest::Set { player, yaw, pitch })
+    }
+}
+
+/// `render.head.current`'s reply: the offset a producer set, and the game
+/// views the last scene turned by it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct HeadCurrent {
+    /// Whether a producer has spoken and not gone away. A recentered
+    /// offset is enabled at (0, 0).
+    pub enabled: bool,
+    /// The local player whose view the offset turns.
+    pub player: u8,
+    /// The offset's yaw, radians, already clamped.
+    pub yaw: f32,
+    /// The offset's pitch, radians, already clamped.
+    pub pitch: f32,
+    /// The yaw clamp, radians.
+    pub yaw_limit: f32,
+    /// The pitch clamp, radians.
+    pub pitch_limit: f32,
+    /// The game views the last scene turned by the offset, in the order
+    /// they opened.
+    pub applied: Vec<HeadAppliedView>,
+}
+
+/// One game view the last scene turned by the head-look offset.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct HeadAppliedView {
+    /// The view's index among the guest's view records.
+    pub view: u8,
+    /// The local player whose view turned.
+    pub player: u8,
+    /// The yaw the view turned by, radians.
+    pub yaw: f32,
+    /// The pitch the view turned by, radians.
+    pub pitch: f32,
+}
+
 /// `render.frame`: record the next whole frame
 /// (`arm`), or read the last one recorded.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -1672,6 +1766,48 @@ pub struct ParityReply {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `render.head`'s params: both angles or a reset alone; a seat
+    /// within 0..4; angles finite.
+    #[test]
+    fn head_params_take_both_angles_or_a_reset_alone() {
+        let params = HeadParams { yaw: Some(0.2), pitch: Some(-0.1), ..Default::default() };
+        assert_eq!(
+            params.check(),
+            Ok(HeadRequest::Set { player: 0, yaw: 0.2, pitch: -0.1 })
+        );
+        let named = HeadParams {
+            player: Some(2),
+            yaw: Some(0.0),
+            pitch: Some(0.0),
+            reset: false,
+        };
+        assert_eq!(named.check(), Ok(HeadRequest::Set { player: 2, yaw: 0.0, pitch: 0.0 }));
+        assert_eq!(HeadParams { reset: true, ..Default::default() }.check(), Ok(HeadRequest::Reset));
+        assert_eq!(
+            HeadParams::default().check(),
+            Err("supply yaw and pitch (radians), or reset: true".to_owned())
+        );
+        assert_eq!(
+            HeadParams { yaw: Some(0.1), pitch: Some(0.1), reset: true, ..Default::default() }
+                .check(),
+            Err("reset takes no other params".to_owned())
+        );
+        assert_eq!(
+            HeadParams { player: Some(4), yaw: Some(0.1), pitch: Some(0.1), ..Default::default() }
+                .check(),
+            Err("player must be 0..4".to_owned())
+        );
+        assert_eq!(
+            HeadParams { yaw: Some(f32::NAN), pitch: Some(0.1), ..Default::default() }.check(),
+            Err("yaw must be finite".to_owned())
+        );
+        assert_eq!(
+            HeadParams { yaw: Some(0.1), pitch: Some(f32::INFINITY), ..Default::default() }
+                .check(),
+            Err("pitch must be finite".to_owned())
+        );
+    }
 
     fn stage_view(key: &str) -> SceneViewRecord {
         SceneViewRecord {
