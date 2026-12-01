@@ -145,6 +145,28 @@ pub fn run(cmd: &str, args: Vec<String>) -> Result<()> {
         }
         "run" => run_cmd(&r, args),
         "agent" => agent_cmd(&r, args),
+        "games" => {
+            no_more(&args)?;
+            let v = r.connect()?.call(json!({"cmd": "games"}))?;
+            let games = v["games"].as_array().cloned().unwrap_or_default();
+            if games.is_empty() {
+                println!("no game the player started is listening on the host");
+            }
+            for g in games {
+                println!(
+                    "pid {}\tmap {}\t{}{}",
+                    g["pid"].as_u64().map_or("-".into(), |p| p.to_string()),
+                    g["map"].as_str().unwrap_or("-"),
+                    g["phase"].as_str().unwrap_or("-"),
+                    match (g["paused"].as_bool(), g["note"].as_str()) {
+                        (Some(true), _) => " (paused)".to_owned(),
+                        (_, Some(n)) => format!("not answering: {n}"),
+                        _ => String::new(),
+                    }
+                );
+            }
+            Ok(())
+        }
         "bench" => bench_cmd(&r, args),
         "sim" => sim_cmd(&r, args),
         "build" => build_cmd(&r, args),
@@ -940,15 +962,29 @@ fn agent_request(
 }
 
 /// `h2 lab agent <id> <method> [json-params] [--timeout S]`: the host runs
-/// `h2 agent ...` against run `<id>`'s game. What it printed comes out here
+/// `h2 agent ...` against run `<id>`'s game. With `player` for the id, the
+/// game the player started there ([`proto::Request::PlayerAgent`]; `--pid N`
+/// picks one of several, `--act` allows calls that claim or change it). What it printed comes out here
 /// unchanged and so does its exit code. `-` reads a script from stdin.
 fn agent_cmd(r: &Remote, args: Vec<String>) -> Result<()> {
-    let mut id = None;
+    let mut id: Option<String> = None;
     let mut timeout = None;
+    let mut pid = None;
+    let mut act = false;
     let mut call = Vec::new();
     let mut it = args.into_iter();
     while let Some(a) = it.next() {
+        let player = id.as_deref() == Some("player");
         match a.as_str() {
+            "--pid" if player => {
+                pid = Some(
+                    it.next()
+                        .context("--pid needs a process id")?
+                        .parse::<u32>()
+                        .context("--pid needs a process id")?,
+                )
+            }
+            "--act" if player => act = true,
             "--timeout" if id.is_some() => {
                 timeout = Some(
                     it.next()
@@ -967,8 +1003,14 @@ fn agent_cmd(r: &Remote, args: Vec<String>) -> Result<()> {
         !call.is_empty(),
         "which call? h2 lab agent <id> <method> [json-params]"
     );
-    proto::check_name("id", &id)?;
+    let player = id == "player";
+    if !player {
+        proto::check_name("id", &id)?;
+    }
     proto::check_agent_args(&call)?;
+    if player && !act && let Some(why) = proto::player_refusal(&call) {
+        bail!("{why}");
+    }
     let stdin = if call == ["-"] {
         let mut s = String::new();
         std::io::stdin().read_to_string(&mut s)?;
@@ -976,7 +1018,26 @@ fn agent_cmd(r: &Remote, args: Vec<String>) -> Result<()> {
     } else {
         None
     };
-    let a = agent_request(&mut r.connect()?, &id, &call, timeout, stdin)?;
+    let a = if player {
+        let mut req = json!({"cmd": "player_agent", "args": call, "act": act});
+        if let Some(p) = pid {
+            req["pid"] = p.into();
+        }
+        if let Some(t) = timeout {
+            req["timeout"] = t.into();
+        }
+        if let Some(s) = stdin {
+            req["stdin"] = s.into();
+        }
+        let v = r.connect()?.call(req)?;
+        AgentAnswer {
+            exit: v["exit"].as_i64().unwrap_or(1) as i32,
+            stdout: v["stdout"].as_str().unwrap_or("").to_string(),
+            stderr: v["stderr"].as_str().unwrap_or("").to_string(),
+        }
+    } else {
+        agent_request(&mut r.connect()?, &id, &call, timeout, stdin)?
+    };
     print!("{}", a.stdout);
     eprint!("{}", a.stderr);
     std::io::stdout().flush()?;

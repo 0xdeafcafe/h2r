@@ -121,6 +121,12 @@ echo "    #1 33.0 ms: cpu 10.0"
 echo "outcome: stopped at present $n"
 "#;
 
+/// The host's home: short and under /tmp, so a game's socket in its
+/// `Library/Caches/h2recomp/agents` fits a Unix socket path.
+fn host_home_of(dir: &Path) -> PathBuf {
+    PathBuf::from("/tmp").join(format!("hh-{}", dir.file_name().unwrap().to_string_lossy()))
+}
+
 fn scratch(name: &str) -> PathBuf {
     // Short: Unix socket paths are limited to about 100 bytes.
     let p = std::env::temp_dir().join(format!("h2lab{name}{}", std::process::id()));
@@ -240,7 +246,8 @@ cp '{}' "$CARGO_TARGET_DIR/release/h2"
         let socket = dir.join("s");
         let root = dir.join("root");
         setup(&root, &repo);
-        let host_home = dir.join("host-home");
+        let host_home = host_home_of(&dir);
+        let _ = fs::remove_dir_all(&host_home);
         fs::create_dir(&host_home).unwrap();
         let child = Command::new(env!("CARGO_BIN_EXE_h2"))
             .args(["lab", "host", "--listen", "127.0.0.1:0", "--root"])
@@ -2043,4 +2050,104 @@ fn lab_sim_fails_a_run_whose_bots_had_no_nav_mesh() {
     let out = String::from_utf8_lossy(&o.stdout).into_owned();
     assert_eq!(json(&out)["job"]["state"], "failed", "{out}");
     assert!(out.contains("nav mesh none yet"), "{out}");
+}
+
+/// A game as the player starts it: answers `session.status` on `path`
+/// (`<pid>.sock` in the host's agents directory) with a map and a phase.
+fn player_game(path: &Path, map: &str) {
+    use std::io::{BufRead, BufReader, Write};
+    let listener = UnixListener::bind(path).unwrap();
+    let map = map.to_owned();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { break };
+            let mut line = String::new();
+            if !matches!(BufReader::new(&stream).read_line(&mut line), Ok(n) if n > 0) {
+                continue;
+            }
+            let request: Value = serde_json::from_str(&line).unwrap();
+            let reply = json!({"jsonrpc": "2.0", "id": request["id"], "result": {
+                "at": {"ticks": 90, "map_ticks": 60, "present": 3, "map": map,
+                       "phase": "gameplay", "paused": false, "boundary": "tick"},
+                "protocol": 1, "controller": false, "claimed": false}});
+            let _ = writeln!(stream, "{reply}");
+        }
+    });
+}
+
+/// The agents directory the host scans: where its own `h2 agent games`
+/// says (the host runs under `host-home`).
+fn host_agents_dir(lab: &Lab) -> PathBuf {
+    let home = host_home_of(&lab.dir);
+    let o = Command::new(env!("CARGO_BIN_EXE_h2"))
+        .args(["agent", "games"])
+        .env("HOME", &home)
+        .env("XDG_CACHE_HOME", &home)
+        .env_remove("H2_AGENT")
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&o.stdout).into_owned();
+    let dir = PathBuf::from(text.trim().strip_prefix("no game is listening in ").unwrap());
+    fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+#[test]
+fn lab_agent_player_reaches_the_players_own_game_and_refuses_what_changes_it() {
+    let lab = Lab::named("player");
+    let agents = host_agents_dir(&lab);
+
+    // Nothing open: named, not a hang.
+    assert!(err(&lab.lan(&["agent", "player", "status"])).contains("no game"));
+    assert!(ok(&lab.lan(&["games"])).contains("no game"));
+
+    player_game(&agents.join("4001.sock"), "ascension");
+    let games = ok(&lab.lan(&["games"]));
+    assert!(games.contains("pid 4001") && games.contains("ascension") && games.contains("gameplay"), "{games}");
+
+    // The one game: a read goes through the paired link, with no job made.
+    let out = ok(&lab.lan(&["agent", "player", "socket"]));
+    assert_eq!(out.trim(), agents.join("4001.sock").to_str().unwrap());
+    let out = json(&ok(&lab.lan(&["agent", "player", "world.count"])));
+    assert_eq!(out["method"], "world.count");
+    assert!(json(&ok(&lab.lan(&["status"])))["active"].is_null());
+    assert!(!lab.root.join("runs").join("0001").exists());
+
+    // Calls that claim or change the game need --act, by short form or method.
+    for call in [
+        &["press", "a"][..],
+        &["pause"][..],
+        &["input.pad", "{}"][..],
+        &["game.load", "{}"][..],
+        &["world.poke", "{}"][..],
+        &["-"][..],
+    ] {
+        let mut a = vec!["agent", "player"];
+        a.extend_from_slice(call);
+        assert!(err(&lab.lan(&a)).contains("--act"), "{call:?}");
+    }
+    let out = json(&ok(&lab.lan(&["agent", "player", "game.menu", "{}", "--act"])));
+    assert_eq!(out["method"], "game.menu");
+
+    // The host refuses too, whatever the client sent.
+    let mut s = UnixStream::connect(&lab.socket).unwrap();
+    use std::io::{BufRead, BufReader, Write};
+    writeln!(
+        s,
+        "{}",
+        json!({"cmd": "player_agent", "args": ["input.pad", "{}"], "act": false})
+    )
+    .unwrap();
+    let mut line = String::new();
+    BufReader::new(&s).read_line(&mut line).unwrap();
+    assert!(line.contains("--act"), "{line}");
+
+    // Two games: refused with both named, until --pid picks.
+    player_game(&agents.join("4002.sock"), "zanzibar");
+    let e = err(&lab.lan(&["agent", "player", "status"]));
+    assert!(e.contains("4001") && e.contains("4002") && e.contains("--pid"), "{e}");
+    let out = ok(&lab.lan(&["agent", "player", "--pid", "4002", "socket"]));
+    assert_eq!(out.trim(), agents.join("4002.sock").to_str().unwrap());
+    assert!(err(&lab.lan(&["agent", "player", "--pid", "9", "status"])).contains("no game with pid 9"));
+    let _ = fs::remove_dir_all(host_home_of(&lab.dir));
 }

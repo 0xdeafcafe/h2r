@@ -672,6 +672,19 @@ fn state_call(words: &[String]) -> Result<(String, Value)> {
 }
 
 /// A call's method and params from its words.
+/// The method a call makes, for a policy check; `None` for a form that
+/// isn't one call (`watch`, `picture`, `frame`, `flight show`) or that
+/// doesn't parse.
+pub(crate) fn call_method(words: &[String]) -> Option<String> {
+    let first = words.first().map(String::as_str);
+    if matches!(first, Some("watch" | "picture" | "frame" | "games" | "postmortem" | "raw-diff"))
+        || (first == Some("flight") && words.get(1).is_some_and(|w| w == "show"))
+    {
+        return None;
+    }
+    parse_call(words).ok().map(|(m, _)| m)
+}
+
 fn parse_call(words: &[String]) -> Result<(String, Value)> {
     if let Some(hot) = crate::agent_hot_cmd::parse(words) {
         return hot;

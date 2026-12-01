@@ -405,6 +405,15 @@ The host samples the running game's physical footprint at launch and every two s
 
 See [The lab: driving runs, hosts, benchmarks and recordings](lab-runs.md).
 
+### The player's own game
+
+`h2 lab games --host H` lists the games the player started on the host, and
+`h2 lab agent --host H player <call>` (with `--pid N` among several) looks at
+one over the paired link. It is no job: no consent prompt, and it works while
+the queue is held for the player or the disk is under the floor. Calls that
+claim control or change the game need `--act`. Detail:
+[lab-runs.md](lab-runs.md#looking-at-the-players-own-game).
+
 ### Playing on your own data
 
 A lab run plays on the host's `data/`, not the player's. Detail: [The lab: driving runs, hosts, benchmarks and recordings](lab-runs.md#playing-on-your-own-data).

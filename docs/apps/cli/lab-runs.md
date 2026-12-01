@@ -43,6 +43,40 @@ The game and lab host must both support artifact readback. The host
 reserves `--socket` and `--xbox` for routing. Use `raw-diff` locally on
 fetched files.
 
+### Looking at the player's own game
+
+The player starts `h2 play` on the host themselves; it listens at
+`agents/<pid>.sock` in the host's cache directory (`agent_proto::discover`).
+`h2 lab games` lists those games and `h2 lab agent player <call>` relays a
+call to one over the same paired link:
+
+```sh
+h2 lab games --host laptop                       # pid 4001  map ascension  gameplay
+h2 lab agent --host laptop player status
+h2 lab agent --host laptop player render.stats --timeout 30
+h2 lab agent --host laptop player --pid 4001 query '{"kind":["actor"]}'
+```
+
+The host runs its own `h2 agent <call> --socket <that game's socket>`, as
+for a run. A call is not a job: it takes no queue slot, shows no consent
+prompt (the player asked) and works while `held_for_player` is set and under
+the disk floor. The lab's own running job is not listed. With one game it is
+the target; with several the call is refused and names each (`pid`, map), and
+`--pid N` picks. With none it says so.
+
+A call that claims control or changes the game is refused, by the client
+and again by the host (`Request::PlayerAgent`, `proto::player_refusal`),
+unless `--act` is given. The call is resolved as `h2 agent` resolves it, so a
+short form is judged by its method. Refused: `input.*`, `game.*`, `state.*`,
+`session.claim`, `release`, `pause`, `resume` and `step`, `host.pause`,
+`host.step`, `host.quit`, `host.lobby.*`, `world.poke` and the other
+`world.object.*` writes, `sim.state.set`, `sim.give`, `sim.spawn`, `player.*`
+moves, `rules.reload`, `map.reload`, `render.toggle`/`param`/`reload` and the
+like, `edit.*`, `theater.*`, `forge.*`, and the multi-call forms `-`, `run`,
+`ui-crawl`, `maps` and `poke`. Everything else passes, including `status`,
+`world.*` reads, `profile.*`, `render.stats`, `render.frame`, `capture`
+(`render.capture`), `host.perf`, `host.metrics`, `ui.screen` and `session.wait`.
+
 ### Playing on your own data
 
 A lab run plays on the host's `data/`, so its profiles, saves,

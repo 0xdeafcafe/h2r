@@ -451,6 +451,24 @@ pub enum Request {
         #[serde(default)]
         stdin: Option<String>,
     },
+    /// The games the player started on the host (`h2 lab games`): each
+    /// listening in the agents directory, not a lab run's.
+    Games,
+    /// One `h2 agent` call against the player's own game on the host
+    /// (`h2 lab agent player`). Not a job: no consent, no queue. `pid`
+    /// picks among several games; `act` allows calls that claim or change
+    /// the game ([`player_refusal`]).
+    PlayerAgent {
+        #[serde(default)]
+        pid: Option<u32>,
+        #[serde(default)]
+        act: bool,
+        args: Vec<String>,
+        #[serde(default)]
+        timeout: Option<f64>,
+        #[serde(default)]
+        stdin: Option<String>,
+    },
     /// Store a recording's input (hex) under `recordings/<name>`, or a
     /// PGO profile under `pgo/<name>` with `kind: "pgo"`.
     Put {
@@ -510,6 +528,7 @@ pub fn validate(r: &Request) -> Result<()> {
         Request::Status
         | Request::Update
         | Request::Recordings
+        | Request::Games
         | Request::Runs { .. }
         | Request::Clean { .. } => Ok(()),
         Request::Fetch { id } | Request::Mem { id } => check_job_id(id),
@@ -548,6 +567,31 @@ pub fn validate(r: &Request) -> Result<()> {
         } => {
             check_name("id", id)?;
             check_agent_args(args)?;
+            if let Some(t) = timeout {
+                ensure!(
+                    t.is_finite() && *t > 0.0 && *t <= AGENT_TIMEOUT_MAX,
+                    "timeout must be between 0 and {AGENT_TIMEOUT_MAX} seconds"
+                );
+            }
+            ensure!(
+                stdin.as_ref().is_none_or(|s| s.len() <= AGENT_STDIN_MAX),
+                "stdin over {} KiB",
+                AGENT_STDIN_MAX >> 10
+            );
+            Ok(())
+        }
+        Request::PlayerAgent {
+            pid,
+            act,
+            args,
+            timeout,
+            stdin,
+        } => {
+            ensure!(pid.is_none_or(|p| p > 0), "pid must be a process id");
+            check_agent_args(args)?;
+            if !act && let Some(why) = player_refusal(args) {
+                bail!("{why}");
+            }
             if let Some(t) = timeout {
                 ensure!(
                     t.is_finite() && *t > 0.0 && *t <= AGENT_TIMEOUT_MAX,
@@ -636,6 +680,56 @@ pub fn check_agent_args(args: &[String]) -> Result<()> {
         crate::agent_flight::check_remote_show_args(show_args)?;
     }
     Ok(())
+}
+
+/// Method prefixes and names a call on the player's own game needs `--act`
+/// for: they take a claim (input, pausing, stepping), write to the game
+/// (spawns, pokes, state loads, edits, reloads) or change what the player
+/// is doing (menus, loading a map, quitting).
+const PLAYER_ACT_PREFIXES: &[&str] = &[
+    "input.", "game.", "bots.", "cinematic.", "edit.", "editor.", "forge.", "host.lobby.",
+    "host.window.", "maps.", "recording.", "sim.player.", "sim.parity.", "state.",
+    "superbounce.", "theater.", "firefight.",
+];
+const PLAYER_ACT_METHODS: &[&str] = &[
+    "session.claim", "session.release", "session.pause", "session.resume", "session.step",
+    "session.request_takeover", "host.pause", "host.step", "host.quit", "sim.state.set",
+    "sim.give", "sim.spawn", "world.poke", "world.object.set", "world.object.animate",
+    "world.object.delete", "world.object.respawn", "world.placement.edit", "player.bot",
+    "player.goto", "player.goto_cancel", "player.mark", "player.recall", "rules.reload",
+    "map.reload", "match.stop", "audio.play", "pogo.test", "render.toggle", "render.param",
+    "render.reload", "render.overrides", "render.spawn_view", "render.view",
+    "render.picture.open", "render.picture.close", "debug.view", "havok.pair.set",
+    "flight.start", "flight.stop", "trace.start", "trace.stop", "collision.sources.clear",
+    "guest.watch", "cheat.set", "ui.input", "ui.press", "ui.attract", "ui.audit", "ui.campaign",
+    "ui.lobby_options", "live.close", "live.join.open", "profile.sample.start", "profile.sample.stop",
+];
+
+/// Why a call is not made on the player's game without `--act`; `None` when
+/// it only looks. The call is resolved the way `h2 agent` does, so short
+/// forms (`press`, `pause`) are judged by the method they make. Scripts
+/// (`-`, `run`, `ui-crawl`, `maps`) hold a claim or press buttons and are
+/// refused as a whole.
+pub fn player_refusal(args: &[String]) -> Option<String> {
+    let first = args.first()?.as_str();
+    let script = matches!(first, "-" | "run" | "ui-crawl" | "maps" | "poke")
+        || (first == "sim" && args.get(1).is_some_and(|w| w == "run"));
+    let method = if script {
+        first.to_owned()
+    } else {
+        // A form that makes no one call (`watch`, `picture`, `frame`,
+        // `flight show`) only looks.
+        crate::agent_cmd::call_method(args)?
+    };
+    let acts = script
+        || PLAYER_ACT_METHODS.contains(&method.as_str())
+        || PLAYER_ACT_PREFIXES.iter().any(|p| method.starts_with(p));
+    acts.then(|| {
+        format!(
+            "`{}` ({method}) claims or changes the player's game; add --act to make it",
+            args.join(" ")
+        )
+    })
 }
 
 /// Labels may include spaces and Unicode text. Use Rust's printable character
@@ -1081,6 +1175,28 @@ mod tests {
 
     fn run(json: &str) -> Result<Request> {
         parse(json)
+    }
+
+    #[test]
+    fn calls_on_the_players_game_that_claim_or_change_it_need_act() {
+        let w = |s: &str| s.split(' ').map(String::from).collect::<Vec<_>>();
+        for call in [
+            "press a", "pause", "step 3", "claim", "unpress", "input.pad {}", "game.load {}",
+            "world.poke {}", "cheat.set {}", "-", "run s.txt", "sim.state.set {}", "state load x",
+        ] {
+            assert!(player_refusal(&w(call)).is_some(), "{call}");
+        }
+        for call in [
+            "status", "methods", "count team", "query {}", "session.wait {}", "render.stats",
+            "world.object x", "counters", "ui", "frame draws", "watch", "capture 30",
+        ] {
+            assert!(player_refusal(&w(call)).is_none(), "{call}");
+        }
+        let act = |json: &str| parse(json).map(|_| ());
+        assert!(act(r#"{"cmd":"player_agent","args":["pause"]}"#).is_err());
+        assert!(act(r#"{"cmd":"player_agent","args":["pause"],"act":true}"#).is_ok());
+        assert!(act(r#"{"cmd":"player_agent","args":["status"],"pid":4001}"#).is_ok());
+        assert!(act(r#"{"cmd":"games"}"#).is_ok());
     }
 
     #[test]

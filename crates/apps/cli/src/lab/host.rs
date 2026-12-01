@@ -717,6 +717,14 @@ fn handle(sh: &Arc<Shared>, r: Request, requester: &str) -> Result<Value> {
             timeout,
             stdin,
         } => agent_call(sh, &id, &args, timeout, stdin),
+        Request::Games => player_games(sh),
+        Request::PlayerAgent {
+            pid,
+            act: _,
+            args,
+            timeout,
+            stdin,
+        } => player_agent(sh, pid, &args, timeout, stdin),
         Request::Runs { limit } => {
             let mut all = disk_metas(cfg);
             let inner = sh.inner.lock().unwrap();
@@ -1980,6 +1988,86 @@ pub fn agent_socket_path(cfg: &HostConfig, id: &str) -> PathBuf {
     PathBuf::from(format!("/tmp/h2lab-{}-{id}.sock", &h[..8]))
 }
 
+/// What `h2 lab games` lists and `h2 lab agent player` picks from: the
+/// games listening in the host's agents directory, other than the lab's own
+/// running job's. Read only; nothing is claimed and no stale socket removed.
+fn player_found(sh: &Arc<Shared>) -> Vec<agent_proto::discover::Found> {
+    let paths: Vec<PathBuf> = fs::read_dir(&sh.cfg.agents)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            p.extension().is_some_and(|e| e == "sock") && agent_proto::discover::is_socket(p)
+        })
+        .collect();
+    let mut found =
+        agent_proto::discover::scan_paths(&paths, agent_proto::discover::PROBE_TIMEOUT, false);
+    found.retain(|f| !sh.owns_game(Some(&f.path), f.pid));
+    found.sort_by(|a, b| a.path.cmp(&b.path));
+    found
+}
+
+/// `games`: pid, map and phase of each game the player has open.
+fn player_games(sh: &Arc<Shared>) -> Result<Value> {
+    let games: Vec<Value> = player_found(sh)
+        .into_iter()
+        .map(|f| {
+            let at = f.status.as_ref().map(|s| &s.at);
+            json!({
+                "pid": f.pid,
+                "socket": f.path,
+                "map": f.map(),
+                "phase": at.map(|a| format!("{:?}", a.phase).to_lowercase()),
+                "paused": at.map(|a| a.paused),
+                "tick": at.map(|a| a.tick.unwrap_or(a.ticks)),
+                "note": f.note,
+            })
+        })
+        .collect();
+    Ok(json!({ "games": games }))
+}
+
+/// `player_agent`: the same `h2 agent` call as `agent`, on the one game the
+/// player started (`pid` picks among several). It is no job: no queue, no
+/// consent and no disk or player hold applies, because the player asked.
+fn player_agent(
+    sh: &Arc<Shared>,
+    pid: Option<u32>,
+    args: &[String],
+    timeout: Option<f64>,
+    stdin: Option<String>,
+) -> Result<Value> {
+    let found = player_found(sh);
+    let game = match (pid, found.as_slice()) {
+        (_, []) => bail!("no game the player started is listening on this host (h2 lab games)"),
+        (Some(p), _) => found
+            .iter()
+            .find(|f| f.pid == Some(p))
+            .with_context(|| format!("no game with pid {p} (h2 lab games)"))?,
+        (None, [one]) => one,
+        (None, many) => bail!(
+            "{} games are open: {} (pick one with --pid N)",
+            many.len(),
+            many.iter()
+                .map(|f| format!(
+                    "pid {} map {}",
+                    f.pid.map_or("?".into(), |p| p.to_string()),
+                    f.map().unwrap_or("-")
+                ))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+    };
+    run_agent(
+        &sh.cfg.h2,
+        &game.path,
+        args,
+        timeout.unwrap_or(proto::AGENT_TIMEOUT),
+        stdin,
+    )
+}
+
 /// `agent`: runs `h2 agent ARGS --socket <the run's socket>` and answers
 /// with its exit code and output, so every `h2 agent` call works as it does
 /// on this machine and nothing is special-cased here. The `h2` is the
@@ -2027,7 +2115,19 @@ fn agent_call(
         );
         std::thread::sleep(Duration::from_millis(100));
     };
-    let mut cmd = Command::new(&h2);
+    run_agent(&h2, &sock, args, secs, stdin)
+}
+
+/// `<h2> agent ARGS --socket <sock> --timeout SECS` and its exit code and
+/// output, as `agent` and `player_agent` answer.
+fn run_agent(
+    h2: &Path,
+    sock: &Path,
+    args: &[String],
+    secs: f64,
+    stdin: Option<String>,
+) -> Result<Value> {
+    let mut cmd = Command::new(h2);
     cmd.arg("agent");
     if let [domain, verb, rest @ ..] = args
         && domain == "flight"
@@ -2038,7 +2138,7 @@ fn agent_call(
         cmd.args(args);
     }
     cmd.arg("--socket")
-        .arg(&sock)
+        .arg(sock)
         .arg("--timeout")
         .arg(secs.to_string());
     for (k, _) in std::env::vars_os() {

@@ -180,6 +180,11 @@ printf 'claim\npause\nstep 30\ncount\nresume\n' | h2 agent -
 - **Another Mac.** `h2 lab agent --host H <run id> <call>` runs `h2 agent
   <call>` against that run's socket; `h2 lab bench` does a wait, capture,
   `render` and `counters` in one command ([lab.md](../../apps/cli/lab.md#driving-a-run-the-agent-api)).
+  `h2 lab games --host H` lists the games a player started on that Mac, and
+  `h2 lab agent --host H player [--pid N] <call>` reaches the one in its
+  `agents/` directory without a job or consent; calls that claim or change
+  the game need `--act`
+  ([lab-runs.md](../../apps/cli/lab-runs.md#looking-at-the-players-own-game)).
 - **The CLI.** `h2 agent <method> [JSON]` calls any method; short forms
   exist for common ones (`h2 agent --help` lists them). `h2 agent -` reads
   a script on stdin, one call per line, on one connection. `h2 agent run

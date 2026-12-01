@@ -150,6 +150,24 @@ h2 lab stop --host "$lab_host" "$lab_id"
 h2 lab wait --host "$lab_host" "$lab_id"
 ```
 
+## Look at the player's own game
+
+When the owner says "look at my game on my lab right now", their `h2 play`
+already listens on the host. No job, no consent, and it works while the
+queue is held for the player.
+
+```sh
+h2 lab games --host "$lab_host"                    # pid, map, phase
+h2 lab agent --host "$lab_host" player status
+h2 lab agent --host "$lab_host" player render.stats
+h2 lab agent --host "$lab_host" player --pid 4001 capture 300 --timeout 60
+```
+
+With several games the call is refused and names them; `--pid N` picks.
+`input.*`, `game.*`, `state.*`, pause, step, claim, pokes and other writes
+and the script forms (`-`, `run`) are refused unless you add `--act`; use
+it only when the owner asked you to change their game.
+
 ## Host a System Link game
 
 `--dedicated` starts a headless dedicated System Link host instead of a
