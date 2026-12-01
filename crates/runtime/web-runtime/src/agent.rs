@@ -42,6 +42,8 @@ const METHODS: &[&str] = &[
     "superbounce.state",
     "superbounce.assist",
     "game.menu",
+    "profile.trips",
+    "profile.faults",
 ];
 
 /// Method groups the browser answers, by prefix: reads of the game at a
@@ -107,7 +109,17 @@ mod tests {
 
     #[test]
     fn the_gate_lets_through_the_browsers_methods() {
-        for m in ["session.status", "session.wait", "world.query", "input.pad", "sim.players", "ui.stack", "hs.eval"] {
+        for m in [
+            "session.status",
+            "session.wait",
+            "world.query",
+            "input.pad",
+            "sim.players",
+            "ui.stack",
+            "hs.eval",
+            "profile.trips",
+            "profile.faults",
+        ] {
             assert_eq!(browser_gate(m), Ok(()), "{m}");
         }
     }

@@ -265,9 +265,9 @@ answers.
 |---|---|
 | `session.status`, `methods`, `claim`, `release`, `resume`, `wait`, `subscribe` | `session.pause`, `session.step`: the page's step loop can't hold the game inside a tick; read at ticks with `session.wait` |
 | `world.count`, `query`, `object`, `breakable` | `render.*`, `frame.*`: captures and frame records are files or GPU readbacks; no screenshot yet |
-| `input.pad`, `release`, `state`, `route`, `route.status`, `route.stop` | `input.record`, `replay`, `stop`, `list`, `log.read`, `trace.*`, `flight.*`, `profile.*`: files |
+| `input.pad`, `release`, `state`, `route`, `route.status`, `route.stop` | `input.record`, `replay`, `stop`, `list`, `log.read`, `trace.*`, `flight.*`, and `profile.*` but `profile.trips` and `profile.faults`: files |
 | `sim.*`, `hs.*`, `ui.*`, `ai.*`, `pools.*`, `havok.*`, `collision.*`, `anim.*`, `actors.*`, `net.*`, `firefight.*`, `cheat.*`, `player.*` | `state.*`: machine snapshots are boot's |
-| `features.list`, `load.timeline`, `log.read` (empty: the page installs no log subscriber), `rules.state`, `variants.quick`, `superbounce.state`, `superbounce.assist`, `game.menu` | `host.*`, `live.*` and the rest: the native host's |
+| `features.list`, `load.timeline`, `log.read` (empty: the page installs no log subscriber), `rules.state`, `variants.quick`, `superbounce.state`, `superbounce.assist`, `game.menu`, `profile.trips`, `profile.faults` (the runtime's counters, `add_runtime_methods`) | `host.*`, `live.*` and the rest: the native host's |
 
 ## Wire
 

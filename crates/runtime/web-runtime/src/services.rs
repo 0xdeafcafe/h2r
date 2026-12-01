@@ -759,7 +759,7 @@ mod enabled {
         })?;
         let installed = plan.install(rt).map_err(|e| format!("installing the feature plan: {e}"))?;
         if let Some(glue) = &game.late.agent {
-            agent::configure(glue, &game, &plan, &installed);
+            agent::configure(glue, &game, &plan, &installed, &rt);
         }
         Ok((installed, game))
     }
@@ -773,7 +773,8 @@ mod enabled {
         pub use ::agent::relay;
 
         /// After the plan's install, as boot does for its agent: the plan
-        /// for `features.list`, the menu stack for `ui.stack`, `game.menu`,
+        /// for `features.list`, the runtime's counters (`profile.trips`,
+        /// `profile.faults`), the menu stack for `ui.stack`, `game.menu`,
         /// between-slices answers only when the plan left the tick observer
         /// out, and the browser's gate.
         pub(super) fn configure(
@@ -781,8 +782,10 @@ mod enabled {
             game: &game::plan::Game,
             plan: &hooks::Plan,
             installed: &hooks::Installed,
+            rt: &Arc<runtime::Runtime>,
         ) {
             glue.set_plan(plan, installed);
+            game::agent_glue::add_runtime_methods(&glue.agent, rt);
             game::ui_stack::install(&glue.agent, Arc::clone(&game.core.ui_navigation));
             game::game_menu::install(&glue.agent, glue.sim.as_ref().and_then(|s| s.calls()));
             if installed.off_reason("agent").is_some() {
