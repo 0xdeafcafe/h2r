@@ -206,6 +206,12 @@ A browser without WebGPU (`navigator.gpu`) keeps its canvas: the worker
 runs the same module with no device, which installs no renderer, and the
 panel says nothing is drawn. So does a `h2rt_gpu` that rejects.
 
+A panic traps the worker with only "unreachable". Its message goes to the
+log first, as `panic: …` (`host::log_panics`, `src/host.rs`): the page's
+first entry sets the hook, `h2rt_gpu` with WebGPU and `h2rt_init` in every
+worker, so a run with no device logs it too. The worker then logs the
+trap's wasm frames as `where:` (`frames` in `gameWorker.ts`).
+
 ## Building it
 
 `scripts/game-web.sh` builds both modules, release, for

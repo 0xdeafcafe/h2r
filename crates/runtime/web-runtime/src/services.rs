@@ -698,10 +698,7 @@ mod enabled {
     /// AudioWorklet with `h2rt_audio_take`.
     #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
     mod exports {
-        fn log(line: &str) {
-            // SAFETY: a readable UTF-8 slice for the call.
-            unsafe { crate::host::log(line.as_ptr(), line.len() as u32) };
-        }
+        use crate::host::log_line as log;
 
         /// After `h2rt_step`: pads in, audio time up to the kernel's.
         /// Returns the stereo samples waiting, or `u32::MAX` on an error

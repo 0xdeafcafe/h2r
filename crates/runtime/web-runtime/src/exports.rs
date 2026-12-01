@@ -40,10 +40,7 @@ thread_local! {
     static IMPORTS: [u32; wasmgen_abi::IMPORTS.len()] = import_table().map(|(_, f)| f as u32);
 }
 
-fn log(line: &str) {
-    // SAFETY: a readable UTF-8 slice for the call.
-    unsafe { crate::host::log(line.as_ptr(), line.len() as u32) };
-}
+use crate::host::log_line as log;
 
 fn set_result(bytes: Vec<u8>) {
     RESULT.with(|r| *r.borrow_mut() = bytes);
@@ -144,6 +141,9 @@ pub unsafe extern "C" fn h2rt_init(
             bytes(saves, saves_len),
         )
     };
+    // Every panic from here on is logged before its trap, with WebGPU or
+    // without (a worker with none never calls `h2rt_gpu`).
+    crate::host::log_panics();
     // A background job that never returns holds the page's one thread:
     // the log names each as it starts, so the last one named is it.
     background::on_run(|name| log(&format!("background: {name}")));

@@ -23,10 +23,7 @@ fn fail(e: impl std::fmt::Display) -> JsValue {
     JsValue::from_str(&e.to_string())
 }
 
-fn log(line: &str) {
-    // SAFETY: a readable UTF-8 slice for the call.
-    unsafe { crate::host::log(line.as_ptr(), line.len() as u32) };
-}
+use crate::host::log_line as log;
 
 /// The Graphics rows from `text`: `field=value` pairs
 /// (`native_render::options::FIELDS`, the values `RenderOptions::apply`
@@ -48,7 +45,8 @@ fn render_options(text: &str) -> Result<native_render::RenderOptions, String> {
 /// there is no device.
 #[wasm_bindgen]
 pub async fn h2rt_gpu(canvas: web_sys::OffscreenCanvas, options: String) -> Result<String, JsValue> {
-    std::panic::set_hook(Box::new(|info| log(&format!("panic: {info}"))));
+    // The first entry with WebGPU: a panic making the device is logged too.
+    crate::host::log_panics();
     let options = render_options(&options).map_err(fail)?;
     let size = (canvas.width().max(1), canvas.height().max(1));
     // No compile thread, no pipeline cache: the worker has one thread and

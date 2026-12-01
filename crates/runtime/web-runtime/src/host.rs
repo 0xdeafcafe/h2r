@@ -166,3 +166,20 @@ mod bindgen {
         page_net_ws_close(id)
     }
 }
+
+/// One line of UTF-8 for the console through `log` (the raw import, or the
+/// bindgen one in a `draw` build): what every export logs with.
+#[cfg(all(target_arch = "wasm32", target_os = "unknown", feature = "machine"))]
+pub(crate) fn log_line(line: &str) {
+    // SAFETY: a readable UTF-8 slice for the call.
+    unsafe { log(line.as_ptr(), line.len() as u32) };
+}
+
+/// Each panic's message to the console as `panic: …` before its trap,
+/// which says only "unreachable". The page's first entry sets it: `h2rt_gpu`
+/// (src/page_gpu.rs) with WebGPU, `h2rt_init` (src/exports.rs) in every
+/// worker; the second call replaces it with the same hook.
+#[cfg(all(target_arch = "wasm32", target_os = "unknown", feature = "machine"))]
+pub(crate) fn log_panics() {
+    std::panic::set_hook(Box::new(|info| log_line(&format!("panic: {info}"))));
+}
