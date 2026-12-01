@@ -334,6 +334,19 @@ export const KEYBOARD_TITLE = {
   message: (tag: string) => `MESSAGE ${tag.toUpperCase()}`,
 } as const;
 
+/** The message keyboard's drafts, one per recipient's XUID: the keyboard
+ *  opens on that recipient's own draft (else empty, never another's), a
+ *  refused send keeps its text there for another try, and a sent one
+ *  clears it. */
+export function messageDrafts() {
+  const drafts = new Map<string, string>();
+  return {
+    open: (to: string): string => drafts.get(to) ?? "",
+    /** A send's end: `ok` clears the draft, a refusal keeps `text`. */
+    done: (to: string, text: string, ok: boolean) => { if (ok) drafts.delete(to); else drafts.set(to, text); },
+  };
+}
+
 /** The route of a state: `/dash/account`, `/dash/account/signins`,
  *  `/dash/friends`, `/dash/friends/<gamertag>`, `/dash/messages`,
  *  `/dash/messages/<id>`. The HALO 2 state keeps its friend's route. */

@@ -64,7 +64,7 @@ import { useMotd } from "../state/motd";
 import { motdHeader } from "../lib/motd";
 import { MENU_WORDS, keepMenu, keptItem, keptMenu, menuFor, replicaRoute, settingsRows, type MenuId, type SectionId } from "./menu";
 import XdashMenu, { type LiveInput, type XdashMenuApi } from "./XdashMenu";
-import { ASK, KEYBOARD_TITLE, liveBack, liveFollow, livePath, livePick, livePickIndex, liveResolve, liveView, notifyCues, notifySnapshot, type LiveData, type LivePick, type LiveState, type NotifySnapshot } from "./liveFlow";
+import { ASK, KEYBOARD_TITLE, liveBack, messageDrafts, liveFollow, livePath, livePick, livePickIndex, liveResolve, liveView, notifyCues, notifySnapshot, type LiveData, type LivePick, type LiveState, type NotifySnapshot } from "./liveFlow";
 import { canInvite, friendsRows, hostedSession, type PresenceInfo } from "../xdash/friendsModel";
 import { emptyFriends, friendWrites } from "../api/social";
 import { social } from "../state/social";
@@ -829,6 +829,13 @@ export default function Dashboard() {
   });
   /** A write's refusal told over the level. */
   const refused = (r: { ok: boolean; error?: string }) => { if (!r.ok && xdash) xdash.tell(r.error ?? "That didn't work. Try again.", () => {}); return r.ok; };
+  /** SEND MESSAGE and REPLY: the keyboard on the recipient's own draft. */
+  const drafts = messageDrafts();
+  const writeTo = (x: XdashMenuApi, to: string, tag: string) =>
+    x.keyboard({ title: KEYBOARD_TITLE.message(tag), text: drafts.open(to) }, async (r) => {
+      if (r.kind !== "done" || !r.text.trim()) return;
+      drafts.done(to, r.text, refused(await mailbox.sendText(to, r.text)));
+    });
   /** Halo 2 opened at a session (the h2recomp:// link, as JoinLink does); a hint if nothing takes it. */
   function openHalo(sessionId: string) {
     const href = joinHref(live.server().base, sessionId);
@@ -894,7 +901,7 @@ export default function Dashboard() {
             return;
           }
           case "message":
-            x.keyboard({ title: KEYBOARD_TITLE.message(row.word) }, async (r) => { if (r.kind === "done" && r.text.trim()) refused(await mailbox.sendText(xuid, r.text)); });
+            writeTo(x, xuid, row.word);
             return;
           case "remove":
             x.ask(ASK.remove(row.word), "no", async (a) => { if (a === "yes" && refused(await social.write(friendWrites.remove(me.xuid, xuid)))) toLive({ kind: "friends" }); });
@@ -918,7 +925,7 @@ export default function Dashboard() {
         const item = p.item;
         switch (p.id) {
           case "reply":
-            x.keyboard({ title: KEYBOARD_TITLE.message(item.gamertag) }, async (r) => { if (r.kind === "done" && r.text.trim()) refused(await mailbox.sendText(item.from, r.text)); });
+            writeTo(x, item.from, item.gamertag);
             return;
           case "delete":
             x.ask(ASK.delete(item.gamertag), "no", async (a) => { if (a === "yes" && refused(await mailbox.deleteText(item.id))) toLive({ kind: "messages" }); });

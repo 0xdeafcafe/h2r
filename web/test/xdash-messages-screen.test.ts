@@ -3,7 +3,7 @@
 import { describe, expect, test } from "bun:test";
 import type { MailboxItem } from "../src/api/mailbox";
 import { parseSession, type Session } from "../src/lib/sessions";
-import { ASK, liveBack, liveFromPath, livePath, livePick, liveResolve, liveView, mailDetail, NO_MESSAGES, NONE_YET, sentAgo, type LiveData } from "../src/dash/liveFlow";
+import { ASK, liveBack, liveFromPath, livePath, livePick, liveResolve, liveView, mailDetail, messageDrafts, NO_MESSAGES, NONE_YET, sentAgo, type LiveData } from "../src/dash/liveFlow";
 
 const NOW = Date.parse("2026-12-01T20:00:00Z");
 const S = NOW / 1000;
@@ -68,5 +68,18 @@ describe("MESSAGES (liveFlow.ts)", () => {
     expect(liveFromPath("messages", "40", data())).toEqual({ kind: "message", id: 40 });
     expect(liveFromPath("messages", "99", data())).toEqual({ kind: "messages" });
     expect(liveBack({ kind: "messages" }, data())).toBe("menu");
+  });
+});
+
+describe("the message keyboard's drafts (messageDrafts)", () => {
+  // A refused send to Biscuit opened Tofu Tank's keyboard on "hello biscuit".
+  test("a draft belongs to its recipient", () => {
+    const drafts = messageDrafts();
+    expect(drafts.open("biscuit")).toBe("");
+    drafts.done("biscuit", "hello biscuit", false);
+    expect(drafts.open("tofu")).toBe("");
+    expect(drafts.open("biscuit")).toBe("hello biscuit");
+    drafts.done("biscuit", "hello biscuit", true);
+    expect(drafts.open("biscuit")).toBe("");
   });
 });

@@ -1,7 +1,7 @@
 # The 3D dashboard's FRIENDS and MESSAGES screens
 
 Status: Built: `/dash/friends` and `/dash/messages` signed in.
-Code: `web/src/xdash/friendsModel.ts` (`friendsRows`, `friendActions`, `gameActions`, `hostedSession`, `canInvite`, `friendCounts`, `friendPanel`), `web/src/dash/liveFlow.ts` (`liveView`, `livePick`, `liveBack`, `livePath`, `liveFromPath`, `liveFollow`, `liveLit`, `livePickIndex`, `pointerMoved`, `mailDetail`, `messageActions`, `liveStatus`, `notifySnapshot`, `notifyCues`, `ASK`), `web/src/dash/XdashMenu.tsx` (`live`, `showLive`), `web/src/dash/Dashboard.tsx` (`liveAct`, `runLive`). Tests: `web/test/xdash-friends-model.test.ts`, `web/test/xdash-friends-screen.test.ts`, `web/test/xdash-messages-screen.test.ts`, `web/test/xdash-live-notify.test.ts`, `web/test/xdash-live-tv.test.ts`.
+Code: `web/src/xdash/friendsModel.ts` (`friendsRows`, `friendActions`, `gameActions`, `hostedSession`, `canInvite`, `friendCounts`, `friendPanel`), `web/src/dash/liveFlow.ts` (`liveView`, `livePick`, `liveBack`, `livePath`, `liveFromPath`, `liveFollow`, `liveLit`, `livePickIndex`, `pointerMoved`, `messageDrafts`, `mailDetail`, `messageActions`, `liveStatus`, `notifySnapshot`, `notifyCues`, `ASK`), `web/src/dash/XdashMenu.tsx` (`live`, `showLive`), `web/src/dash/Dashboard.tsx` (`liveAct`, `runLive`). Tests: `web/test/xdash-friends-model.test.ts`, `web/test/xdash-friends-screen.test.ts`, `web/test/xdash-messages-screen.test.ts`, `web/test/xdash-live-notify.test.ts`, `web/test/xdash-live-tv.test.ts`.
 Switch: none.
 
 The FRIENDS screen is the Live Today level's four menu bars, message area
@@ -47,7 +47,9 @@ case, a gamertag or message id the data lacks) settles.
   MESSAGE opens the keyboard "MESSAGE CORTANA", a message at most 31
   characters: the original keyboard's edit buffer (`EDIT_MAX` in
   `web/src/xdash/keyboard.ts`, from the data), kept by the owner's decision
-  (message length (a)); ACCEPT accepts at once and lands on the new
+  (message length (a)). The keyboard opens on that friend's own draft, else
+  empty: a refused send keeps its text for the same friend, and a sent one
+  clears it (`messageDrafts`, REPLY's too). ACCEPT accepts at once and lands on the new
   friend's row. REMOVE FRIEND, DECLINE and CANCEL REQUEST ask with
   AskQuestion, NO lit (`ASK`): "Remove Johnson from your friends?",
   "Decline Arbiter's friend request?", "Cancel your friend request to
