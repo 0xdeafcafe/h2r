@@ -1,7 +1,7 @@
 # h2r in the browser
 
 Status: Partly built. The site reads a disc image or a game folder, browses each map's tags, and Play runs the lifted game; it does not run the game yet: the browser runs our Rust game once it builds for wasm32 ("Playing in the browser").
-Code: `web/src/halo2/` (`Home.tsx`, `disc.ts`, `worker.ts`, `remember.ts`, `siteBlobs.ts`, `intro.ts`, `introState.ts`), `web/scripts/halo2/site-blobs.ts` and `crates/live/live-worker/src/siteblob.rs` (the heavy files), `crates/apps/h2-web/src/lib.rs` (the exports), `crates/apps/h2-web/src/report.rs` (the reports), `crates/apps/h2-web/src/boot.rs` (the boot load), `crates/apps/h2-web/src/movie.rs` (the intro movie). Tests: `web/test/halo2/`, `crates/apps/h2-web/src/report.rs` (`mod tests`), `crates/apps/h2-web/src/boot/tests.rs`, `crates/apps/h2-web/src/movie.rs` (`mod tests`; the retail intro's test reads `H2_ISO` or `disc/halo2.iso` and skips without one).
+Code: `web/src/halo2/` (`Home.tsx`, `disc.ts`, `worker.ts`, `remember.ts`, `siteBlobs.ts`, `intro.ts`, `introState.ts`, `gameLive.ts`), `web/scripts/halo2/site-blobs.ts` and `crates/live/live-worker/src/siteblob.rs` (the heavy files), `crates/apps/h2-web/src/lib.rs` (the exports), `crates/apps/h2-web/src/report.rs` (the reports), `crates/apps/h2-web/src/boot.rs` (the boot load), `crates/apps/h2-web/src/movie.rs` (the intro movie). Tests: `web/test/halo2/` (`gameLive.test.ts` for Xbox Live), `crates/apps/h2-web/src/report.rs` (`mod tests`), `crates/apps/h2-web/src/boot/tests.rs`, `crates/apps/h2-web/src/movie.rs` (`mod tests`; the retail intro's test reads `H2_ISO` or `disc/halo2.iso` and skips without one).
 Switch: the module's `boot` feature (on by default) holds the boot load, its `movie` feature (on by default) the intro movie.
 
 A route of the Live web app at live.forbes.red/halo2/ ("Building and
@@ -360,8 +360,38 @@ picker, the remembered disc and this worker: the worker reads the disc and
 hands Studio the bytes a map's document needs (`doc.open`), and writes the
 patched copy from the disc (`doc.save`). See [web-editor.md](../studio-web/web-editor.md).
 
+### Xbox Live
+
+The game in the browser starts on Xbox Live, as `h2 play --live` does
+natively: on the page's own Live server (its origin: live.forbes.red, or the
+dev server, which proxies `/v1` and the well-known to the mock or, with
+`bun run dev --live`, to live.forbes.red), signed in as the visitor's
+signed-in account. `web/src/halo2/gameLive.ts` makes the web runtime's
+options (`live`, `live_accounts`, `live_seed`;
+[web-runtime.md](../../runtime/web-runtime/web-runtime.md), "Interfaces"):
+
+| Option | Value |
+|---|---|
+| `live` | `location.origin` |
+| `live_accounts` | the account signed in for that origin (`h2live.active` in localStorage, the record in IndexedDB `h2live`, `web/src/state/identity.ts`) as the accounts file `h2` reads (`accountsFile`, `web/src/state/account.ts`), in hex; left out when no one is signed in, and the game then lists no account |
+| `live_seed` | 32 bytes from `crypto.getRandomValues`, in hex: XNet's random source |
+
+`LiftedGame.tsx` reads them as it starts the worker. The runtime installs
+the Live client with them (`services::install_live`), and the game signs in
+through the page's network ([web-runtime.md](../../runtime/web-runtime/web-runtime.md),
+"The network"): each request a synchronous one in the game's worker, so a
+frame waits for its round trip.
+
+What works from the browser is what goes over HTTP: sign-in, presence,
+friends, messages, invites, stats, the message of the day and the hopper
+files, session lists. The game's traffic between consoles is UDP, which a
+browser has none of: its sockets are in memory and reach only each other,
+so joining or hosting a game, matchmaking's QoS probes and co-op do not
+work.
+
 ## Not verified
 
+- The game signed in to Live in a browser: no browser build with `live` has run, and `web-runtime`'s and `live-hle`'s wasm32 paths (`client::Service::run_worker`, `Pending::wait`, `network::random`) have not been compiled for wasm32 here.
 - The wasm module has not been built here: `cargo build -p h2-web --target wasm32-unknown-unknown`, with the `boot` feature and without. What the `movie` feature adds to its size is unmeasured.
 - The intro movie has decoded only on the host (`movie.rs`, its first 30 frames of the retail disc's intro); in a browser its decode rate, whether its first frame beats `INTRO.firstFrame`, and the sound's sync are unchecked.
 - No retail disc has been opened in a browser, and the boot load has run only over built maps (`boot/tests.rs`): its counts on a retail main menu, and how long each step takes, are unmeasured.

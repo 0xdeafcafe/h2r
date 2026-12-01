@@ -15,6 +15,7 @@ import { For, Show, createEffect, createSignal, on, onCleanup, onMount } from "s
 import { followVisibility } from "./workerFrames";
 import type { Opened } from "./disc";
 import { LIFTER_MODULE, devicePixels, hasWebGpu, RUNTIME_GLUE, RUNTIME_MODULE, discImage, liftCacheWanted, outcomeName, parseStep, ticksText, type GameReply, type GameRequest } from "./liftedRun";
+import { gameLiveOptions } from "./gameLive";
 import { padPorts } from "./padPorts";
 import { Held, VIEW_KEYS, gameFocused, portNames, portReports } from "./pageInput";
 import { publicPath, siteFile } from "./siteBlobs";
@@ -185,7 +186,8 @@ export function LiftedGame(props: {
     // module is when it isn't one.
     const abs = (url: string) => new URL(url, location.href).href;
     const glue = abs(publicPath(RUNTIME_GLUE));
-    void Promise.all([siteFile(RUNTIME_MODULE), siteFile(LIFTER_MODULE)]).then(([runtime, lifter]) => {
+    // The game signs in to this page's Live server as the visitor (gameLive.ts).
+    void Promise.all([siteFile(RUNTIME_MODULE), siteFile(LIFTER_MODULE), gameLiveOptions()]).then(([runtime, lifter, live]) => {
       if (gone) return;
       const q: GameRequest = {
         op: "start",
@@ -194,7 +196,7 @@ export function LiftedGame(props: {
         runtimeWasm: runtime.sha256 ? abs(runtime.url) : undefined,
         lifter: abs(lifter.url),
         lifterSha256: lifter.sha256 ?? undefined,
-        options: "",
+        options: live,
         liftCache: liftCacheWanted(location.search),
         canvas: offscreen,
         render: "",

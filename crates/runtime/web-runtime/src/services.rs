@@ -38,8 +38,8 @@
 //!   the host's.
 //! - **The network**: the worker's synchronous requests and WebSockets as
 //!   `live_net::page`'s transport (`crate::net::install`), for every Live
-//!   client. The plan has no Live HLE yet (`Host::live` is `None`, in
-//!   `install_plan`).
+//!   client. With the page's `live` option the plan's Live HLE is signed
+//!   in to that server ([`install_live`]); without it there is none.
 //!
 //! [`attach`] is the one call `WebMachine::init` makes. Without feature
 //! `services` it does nothing.
@@ -52,7 +52,7 @@ pub use enabled::*;
 
 /// Without feature `services`: nothing to attach.
 #[cfg(not(feature = "services"))]
-pub fn attach(_web: &WebMachine, _xbe: &[u8]) -> Result<(), String> {
+pub fn attach(_web: &WebMachine, _xbe: &[u8], _live: Option<&crate::options::Live>) -> Result<(), String> {
     Ok(())
 }
 
@@ -93,6 +93,8 @@ mod enabled {
         /// What the plan's rows hold (telemetry, skulls, the bots, the
         /// harness), kept as long.
         _game: game::plan::Game,
+        /// The Live client, when the page gave a server.
+        live: Option<Arc<live_hle::Hle>>,
         /// `xapi::service_input` calls that failed.
         input_errors: u64,
     }
@@ -160,8 +162,10 @@ mod enabled {
 
     /// Install every service on `web`'s runtime and kernel, after its VFS
     /// is attached. `xbe` is the image (the WMA codec's tables come from
-    /// it). A later call replaces the services kept for [`service`].
-    pub fn attach(web: &WebMachine, xbe: &[u8]) -> Result<(), String> {
+    /// it). `live` signs the game in to the page's Live server
+    /// ([`install_live`]). A later call replaces the services kept for
+    /// [`service`].
+    pub fn attach(web: &WebMachine, xbe: &[u8], live: Option<&crate::options::Live>) -> Result<(), String> {
         let runtime = Arc::clone(web.runtime());
         let kernel = Arc::clone(web.kernel());
         // The network every Live client sends through: the worker's
@@ -188,7 +192,8 @@ mod enabled {
         let view = render.has_renderer().then(|| game::plan::View { size: draw::output(), ui_layout: render.ui_layout.clone() });
         #[cfg(not(feature = "draw"))]
         let view = None;
-        let (plan, game) = install_plan(&runtime, &kernel, &xapi, settings, presents, view)?;
+        let live = live.map(|l| install_live(&runtime, &kernel, l)).transpose()?.flatten();
+        let (plan, game) = install_plan(&runtime, &kernel, &xapi, settings, presents, view, live.clone())?;
         // The prompts follow the device in use, as boot's do.
         game::icons::install(&runtime, page_icons()).map_err(|e| format!("icons: {e}"))?;
         // With a renderer, the page's `draw::PageDraw` keeps what installed it.
@@ -207,6 +212,7 @@ mod enabled {
                 _render: render,
                 _plan: plan,
                 _game: game,
+                live,
                 input_errors: 0,
             })
         });
@@ -224,6 +230,11 @@ mod enabled {
             let mut events = XapiEvents(Arc::clone(&s.kernel));
             if xapi::service_input(&s.runtime, &s.xapi, &mut events).is_err() {
                 s.input_errors += 1;
+            }
+            // The Live worker's heartbeat, run with the next step's
+            // background work.
+            if let Some(live) = &s.live {
+                live.tick();
             }
             s.audio
                 .output
@@ -606,6 +617,28 @@ mod enabled {
         game::movies_glue::install_from_disc(rt, &files, Some(mixer));
     }
 
+    /// The game's Live client, as `h2 play --live` makes it
+    /// (`game::live_glue::install_configured`): signed in to `live.server`
+    /// as the page's accounts, over the page's network (`crate::net`), at
+    /// 127.0.0.1:3074 as a native host with no LAN address is. The XNet
+    /// random source is the page's seed.
+    fn install_live(
+        rt: &Arc<Runtime>,
+        k: &kernel::Kernel,
+        live: &crate::options::Live,
+    ) -> Result<Option<Arc<live_hle::Hle>>, String> {
+        live_hle::seed_random(live.seed);
+        let config = live_hle::LiveConfig {
+            enabled: true,
+            accounts_path: None,
+            accounts_json: (!live.accounts.is_empty()).then(|| live_hle::AccountsJson(live.accounts.clone())),
+            server_url: Some(live.server.clone()),
+            offer_new_account: false,
+        };
+        let network = live_hle::NetworkConfig::new(std::net::SocketAddrV4::new(std::net::Ipv4Addr::LOCALHOST, 3074));
+        game::live_glue::install_configured(rt, k, &config, Some(network), None, None).map_err(|e| format!("live: {e:#}"))
+    }
+
     /// The feature plan: a player's game from the functions boot builds
     /// its plan with (`game::plan::register_game` over
     /// `game::registration`'s `register_core` and `register_late`, the
@@ -625,6 +658,7 @@ mod enabled {
         presents: bool,
         #[cfg(feature = "draw")] view: Option<game::plan::View>,
         #[cfg(not(feature = "draw"))] view: Option<std::convert::Infallible>,
+        live: Option<Arc<live_hle::Hle>>,
     ) -> Result<(hooks::Installed, game::plan::Game), String> {
         let mut features = hooks::Registry::new(page_switches());
         let nowhere = std::path::Path::new("");
@@ -637,7 +671,7 @@ mod enabled {
                 data_root: nowhere,
                 packages: nowhere,
                 disc: nowhere,
-                live: None,
+                live,
                 telemetry: Err("the browser has no telemetry transport".to_owned()),
                 xa: Some(xapi),
                 presents,

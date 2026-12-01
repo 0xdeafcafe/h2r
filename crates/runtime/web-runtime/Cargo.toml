@@ -30,7 +30,7 @@ machine = ["dep:runtime", "dep:kernel", "dep:vfs", "dep:x87", "dep:ir", "dep:xbe
 # from content/). Not default: the page contract
 # and the machine check without them (docs/runtime/web-runtime/web-runtime.md,
 # "Services").
-services = ["machine", "dep:xapi", "dep:dsound", "dep:audio", "dep:input", "dep:hooks", "dep:guest-layout", "dep:render-bridge", "dep:bink-hle", "dep:game", "dep:workspace", "dep:live-net"]
+services = ["machine", "dep:xapi", "dep:dsound", "dep:audio", "dep:input", "dep:hooks", "dep:guest-layout", "dep:render-bridge", "dep:bink-hle", "dep:game", "dep:workspace", "dep:live-net", "dep:live-hle"]
 # The frame step's scenes drawn on the page's canvas: boot's renderer and
 # its glue (`game::render_glue::install_game`) on the page's device, drawn
 # by `services::draw::PageDraw` over `native_render::PageFrames` (WebGPU),
@@ -83,6 +83,9 @@ workspace = { path = "../../tools/workspace", optional = true }
 # (`live_net::page::Transport`): src/net.rs installs the worker's requests
 # and WebSockets on it.
 live-net = { workspace = true, optional = true }
+# The game's Live client, signed in to the page's server when the page says
+# so (options `live`, src/services.rs `install_live`).
+live-hle = { path = "../../live/live-hle", optional = true }
 # The draw (feature `draw`).
 native-render = { path = "../../rewrites/native-render", optional = true }
 gfx = { path = "../../platform/gfx", optional = true }

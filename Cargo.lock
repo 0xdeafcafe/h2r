@@ -8994,6 +8994,7 @@ dependencies = [
  "input",
  "ir",
  "kernel",
+ "live-hle",
  "live-net",
  "logging",
  "native-render",

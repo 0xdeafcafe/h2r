@@ -22,6 +22,31 @@ pub struct Options {
     pub utility_partition: u8,
     /// `epoch_100ns`: the NT boot time, for a replay; else the page's wall clock.
     pub epoch_100ns: Option<u64>,
+    /// `live`, `live_accounts`, `live_seed`: the Live server the game
+    /// signs in to and as whom; none keeps it offline.
+    pub live: Option<Live>,
+}
+
+/// The game's Live, from the page (docs/apps/h2-web/web-play.md, "Xbox Live").
+#[derive(Clone, PartialEq, Eq)]
+pub struct Live {
+    /// `live`: the server's base URL (`http` or `https`), the page's origin.
+    pub server: String,
+    /// `live_accounts`: the accounts file (`web/src/state/account.ts`,
+    /// `accountsFile`), in hex; empty for none.
+    pub accounts: Vec<u8>,
+    /// `live_seed`: 32 random bytes in hex, for XNet's keys and nonces.
+    pub seed: [u8; 32],
+}
+
+/// The accounts hold private keys: shown by length only.
+impl std::fmt::Debug for Live {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Live")
+            .field("server", &self.server)
+            .field("accounts", &format_args!("{} bytes", self.accounts.len()))
+            .finish_non_exhaustive()
+    }
 }
 
 /// `runtime::preempt::DEFAULT_SLICE` (a test with the machine pins it).
@@ -36,8 +61,20 @@ impl Default for Options {
             max_transfers_per_slice: 1_000_000,
             utility_partition: 5,
             epoch_100ns: None,
+            live: None,
         }
     }
+}
+
+fn hex(key: &str, value: &str) -> Result<Vec<u8>, String> {
+    let bad = || format!("option {key}: not hex");
+    if value.len() % 2 != 0 {
+        return Err(bad());
+    }
+    (0..value.len())
+        .step_by(2)
+        .map(|i| value.get(i..i + 2).and_then(|b| u8::from_str_radix(b, 16).ok()).ok_or_else(bad))
+        .collect()
 }
 
 fn number(key: &str, value: &str) -> Result<u64, String> {
@@ -51,6 +88,7 @@ impl Options {
     /// key or a value out of range is an error, not ignored.
     pub fn parse(text: &str) -> Result<Self, String> {
         let mut o = Self::default();
+        let (mut server, mut accounts, mut seed) = (None, Vec::new(), None);
         for pair in text.split(['&', ';', ' ', '\t', '\n', '\r']).filter(|p| !p.is_empty()) {
             let (key, value) = pair
                 .split_once('=')
@@ -81,9 +119,26 @@ impl Options {
                     o.utility_partition = p as u8;
                 }
                 "epoch_100ns" => o.epoch_100ns = Some(number(key, value)?),
+                "live" => {
+                    if !(value.starts_with("https://") || value.starts_with("http://")) {
+                        return Err(format!("option live: {value:?} is not an http or https URL"));
+                    }
+                    server = Some(value.trim_end_matches('/').to_owned());
+                }
+                "live_accounts" => accounts = hex(key, value)?,
+                "live_seed" => {
+                    let bytes = hex(key, value)?;
+                    seed = Some(<[u8; 32]>::try_from(bytes).map_err(|_| "option live_seed: not 32 bytes".to_owned())?);
+                }
                 _ => return Err(format!("unknown option {key:?}")),
             }
         }
+        o.live = match (server, seed) {
+            (Some(server), Some(seed)) => Some(Live { server, accounts, seed }),
+            (None, _) if accounts.is_empty() => None,
+            (None, _) => return Err("option live_accounts: needs live".into()),
+            (Some(_), None) => return Err("option live: needs live_seed".into()),
+        };
         Ok(o)
     }
 }
@@ -104,6 +159,27 @@ mod tests {
         assert_eq!(Options::parse("preempt=1024").unwrap().preempt_slice, Some(1024));
         for bad in ["slices=0", "frame_hz=0", "utility_partition=2", "speed=11", "slices", "transfers=-1"] {
             assert!(Options::parse(bad).is_err(), "{bad}");
+        }
+    }
+
+    /// Live is the server, the accounts and the seed; the accounts never
+    /// show in Debug.
+    #[test]
+    fn options_carry_the_pages_live() {
+        let seed = "ab".repeat(32);
+        let o = Options::parse(&format!("live=https://live.example/&live_accounts=5b5d&live_seed={seed}")).unwrap();
+        let live = o.live.unwrap();
+        assert_eq!((live.server.as_str(), live.accounts.as_slice(), live.seed), ("https://live.example", &b"[]"[..], [0xab; 32]));
+        assert!(!format!("{live:?}").contains("5b5d") && format!("{live:?}").contains("2 bytes"));
+        assert_eq!(Options::parse(&format!("live=http://127.0.0.1:5181 live_seed={seed}")).unwrap().live.unwrap().accounts, b"");
+        for bad in [
+            "live=ftp://x".to_owned(),
+            "live=https://x".to_owned(),
+            "live_accounts=5b5d".to_owned(),
+            format!("live=https://x live_seed=ab"),
+            format!("live=https://x live_seed={seed} live_accounts=5"),
+        ] {
+            assert!(Options::parse(&bad).is_err(), "{bad}");
         }
     }
 }

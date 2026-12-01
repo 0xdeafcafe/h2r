@@ -163,7 +163,11 @@ inside `h2lift_run` as stage `n` starts (`wasmgen::LiftStage`: 1 analyse,
 Options (`key=value`, separated by `&`, `;` or spaces; an unknown key is an
 error): `slices` (20000), `frame_hz` (60), `preempt` (65536, or `off`),
 `transfers` (1000000), `utility_partition` (5), `epoch_100ns` (the page's
-wall clock).
+wall clock), and the game's Live: `live` (the server's `http` or `https`
+base URL), `live_accounts` (the accounts file in hex; needs `live`) and
+`live_seed` (32 bytes in hex; `live` needs it). With `live` the services
+install the Live client (`services::install_live`); without it there is
+none ([web-play.md](../../apps/h2-web/web-play.md), "Xbox Live").
 
 The renderer (`src/machine.rs`): `PresentSignal::presented` is what the
 guest's swap calls (`render_bridge::frame_wait::on_swap`, set by the
@@ -262,7 +266,7 @@ services:
 | Service | The page's | The native host's |
 |---|---|---|
 | Files | the kernel's VFS, the disc served through the baked content set ("Content"); settings in memory at their defaults (`plan::memory_settings`, one store for the plan and the renderer's frame rate); no data root | the VFS, the settings store, `<data>` and its packages |
-| Network | the transport every Live client sends through: the worker's synchronous requests and its WebSockets (`net::install`, "The network"); no Live HLE (`live: None`), no telemetry transport, no agent socket | the Live HLE over ureq, tungstenite and UDP sockets, telemetry, `H2_AGENT` |
+| Network | the transport every Live client sends through: the worker's synchronous requests and its WebSockets (`net::install`, "The network"); the Live HLE when the page gives `live` (`install_live`: `live_glue::install_configured` with the page's server and accounts, at 127.0.0.1:3074, no map gate), else none; no telemetry transport, no agent socket | the Live HLE over ureq, tungstenite and UDP sockets, telemetry, `H2_AGENT` |
 | Pads | XAPI over `PagePads` | XAPI over the host's backends |
 | Presenter | the canvas: with feature `draw` the plan is the `gpu` profile (`game/gpu`), the renderer and its glue are boot's (`render_glue::install_game`), and the frame step, the scene step and the native stages are in it; a `draw` build given no device installs no renderer and passes `presents: false`, so its plan has no frame step; without `draw` the plan is the Slim profile, as a native build without `gpu` | the window |
 | Clock | the page's (`PageClock`, "The host clock") | std's |
@@ -550,7 +554,8 @@ so a request's `redirects(0)` does not hold, and headers the browser sets
 itself (`Content-Length`, `Host`) are dropped. Live shares the site's
 origin (live.forbes.red), so neither needs CORS.
 
-The Live HLE (`crates/live/live-hle`) runs on the page's one thread:
+The Live HLE (`crates/live/live-hle`) runs on the page's one thread; the
+services call `Hle::tick` between steps (`services::service`):
 
 - Its HTTP worker is a background service (`client::Service::run_worker`,
   `background::serve`, [background-work.md](../background/background-work.md)):
