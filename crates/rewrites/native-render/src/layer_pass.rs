@@ -38,9 +38,12 @@
 //!
 //! The stage applies the values of pixel- and vertex-constant animations,
 //! and a structure item's bitmap frames ([`LayerDraw::frames`], the image
-//! the layer set binds); an object item's bitmap frame, and a
-//! render-state or stage-state animation, refuses
-//! ([`LayerRefusal::Animation`]).
+//! the layer set binds); an object item's bitmap frame that reaches a
+//! stage, and a render-state or stage-state animation, refuses
+//! ([`LayerRefusal::Animation`]). A bitmap slot no stage binds has no
+//! frame to read, so its frame samples unbound. Only the particle
+//! material sets stage states ([`sample_with_frames_and_states`],
+//! `0x00018560`).
 
 pub use crate::layer_items::{Held, ListItem, SkipItem, WORLD_LAYERS, held_items, world_slot};
 
@@ -49,7 +52,7 @@ mod pixel;
 mod texture_transform;
 
 pub use animation::{
-    FRAME_COMPONENT, ObjectInputs, PassAnimation, StageFrames, frame_counts, frame_image, property_value, render_time, sample_constants, sample_with_frames,
+    FRAME_COMPONENT, ObjectInputs, PassAnimation, StageFrames, frame_counts, frame_image, property_value, render_time, sample_constants, sample_with_frames, sample_with_frames_and_states, StageWrites,
     sample_with_inputs, sample_with_inputs_and_frames,
 };
 
@@ -1485,6 +1488,67 @@ pub(crate) mod tests {
         assert_eq!(
             PassAnimation::baseline(&imp, &props, true, 0).unwrap_err(),
             LayerRefusal::Animation { pass: 0, kind: AnimationKind::Bitmap }
+        );
+    }
+
+    /// A bitmap slot no stage of the pass binds (`stages` empty) has no
+    /// draw that reads its frame, so a moving frame on it samples
+    /// without frames bound: the Halo rings' shaders in a lit pass
+    /// (`halo_inner_ring`, layers 12 and 13).
+    #[test]
+    fn a_moving_frame_on_a_slot_no_stage_binds_is_not_refused() {
+        let props = [timed(4.0, identity([0.0, 8.0], 0))];
+        let imp = implementation(0, InputReads::default(), vec![frame_target(&[], &[(0, 0)])]);
+        assert!(sample_constants(&imp, &props, Some(3.0), false, 0).is_ok());
+        let (base, animation) = PassAnimation::baseline(&imp, &props, false, 0).unwrap();
+        assert!(base.animated.is_empty() && animation.is_some());
+        assert!(animation.unwrap().sample(Some(3.0)).is_ok());
+    }
+
+    /// `0x00018560`: a stage-state binding `[stage, table index, 1, property]`
+    /// samples its property and sets the state `ANIMATED_STAGE_STATES` names
+    /// for the table index: the bump-environment matrix words as floats
+    /// (the distortion particles' `BUMPENVMAT*`, `distortion_ripple` stage 1
+    /// indices 4, 5 and 6), the colour states over their held low 24 bits.
+    /// A caller that sets no stage states refuses.
+    #[test]
+    fn a_stage_state_animation_sets_its_state_words() {
+        let bump = |index: u8, property: u8| {
+            let mut t = animated(AnimationKind::StageState, &[(i16::from(property), 0)]);
+            t.binding = AnimationBinding { target: 1, b1: index, b2: 1, properties: property };
+            t
+        };
+        let mut border = animated(AnimationKind::StageState, &[(0, 0)]);
+        border.binding = AnimationBinding { target: 1, b1: 2, b2: 1, properties: 0 };
+        let mut imp = implementation(0, InputReads::default(), vec![bump(4, 0), bump(5, 1), bump(6, 1), border]);
+        imp.stage_states = crate::engine_states::tests::implementation(Vec::new(), 2).stage_states;
+        imp.stage_states[1].border_color = 0x4412_3456;
+        let props = [timed(4.0, identity([0.0, 2.0], 0)), timed(4.0, identity([-1.0, 1.0], 0))];
+        let (out, _, writes) = sample_with_frames_and_states(&imp, &props, Some(1.0), true, 0).unwrap();
+        // 1 s over 4 s: a quarter of each range; index 6 is state 0x19.
+        assert_eq!(
+            writes,
+            [
+                (1, 0x16, 0.5f32.to_bits()),
+                (1, 0x17, (-0.5f32).to_bits()),
+                (1, 0x19, (-0.5f32).to_bits()),
+                // Index 2 is BORDERCOLOR, a colour: 0.5 * 255 rounds to 128
+                // (ties to even) into the alpha byte over the held colour.
+                (1, 0x1d, 0x8012_3456),
+            ]
+        );
+        assert_eq!(out.stage_states[1].border_color, 0x8012_3456, "the record follows");
+        assert_eq!(out.stage_states[0], imp.stage_states[0]);
+        assert_eq!(
+            sample_with_frames(&imp, &props, Some(1.0), true, 0).unwrap_err(),
+            LayerRefusal::Animation { pass: 0, kind: AnimationKind::StageState }
+        );
+        // A stage past the pass's records is refused.
+        let mut past = imp.clone();
+        past.stage_states.truncate(1);
+        assert_eq!(
+            sample_with_frames_and_states(&past, &props, Some(1.0), true, 0).unwrap_err(),
+            LayerRefusal::Animation { pass: 0, kind: AnimationKind::StageState }
         );
     }
 

@@ -159,7 +159,7 @@ pub fn sample_constants(
     object: bool,
     pass: usize,
 ) -> Result<ResolvedImplementation, LayerRefusal> {
-    sample_at(imp, properties, time, object, pass, None, None)
+    sample_at(imp, properties, time, object, pass, None, None, None)
 }
 
 /// [`sample_constants`] with an input provider for the properties an
@@ -174,7 +174,7 @@ pub fn sample_with_inputs(
     inputs: ObjectInputs<'_>,
     pass: usize,
 ) -> Result<ResolvedImplementation, LayerRefusal> {
-    sample_at(imp, properties, time, false, pass, None, Some(inputs))
+    sample_at(imp, properties, time, false, pass, None, Some(inputs), None)
 }
 
 /// [`sample_with_inputs`] for a caller that binds the image an animated
@@ -188,7 +188,7 @@ pub fn sample_with_inputs_and_frames(
     pass: usize,
 ) -> Result<(ResolvedImplementation, StageFrames), LayerRefusal> {
     let mut frames = StageFrames::default();
-    let out = sample_at(imp, properties, time, false, pass, Some(&mut frames), Some(inputs))?;
+    let out = sample_at(imp, properties, time, false, pass, Some(&mut frames), Some(inputs), None)?;
     Ok((out, frames))
 }
 
@@ -202,8 +202,33 @@ pub fn sample_with_frames(
     pass: usize,
 ) -> Result<(ResolvedImplementation, StageFrames), LayerRefusal> {
     let mut frames = StageFrames::default();
-    let out = sample_at(imp, properties, time, object, pass, Some(&mut frames), None)?;
+    let out = sample_at(imp, properties, time, object, pass, Some(&mut frames), None, None)?;
     Ok((out, frames))
+}
+
+/// The texture-stage state words a stage-state animation writes, `(stage,
+/// state, word)` in the order the pass lists them: what `0x00018560` sets
+/// on the device after the implementation's own states.
+pub type StageWrites = Vec<(u8, u8, u32)>;
+
+/// [`sample_with_frames`] for a caller that sets the stage states an
+/// animation drives (the particle material's): each target of
+/// `ANIMATED_STAGE_STATES` the pass animates is sampled as `0x00018560`
+/// does and written into the returned stage records (`mip_lod_bias`,
+/// `border_color`, `color_key_color`) and listed in [`StageWrites`] (the
+/// bump-environment matrix words, which have no record). Without this a
+/// stage-state animation refuses ([`LayerRefusal::Animation`]).
+pub fn sample_with_frames_and_states(
+    imp: &ResolvedImplementation,
+    properties: &[AnimatedProperty],
+    time: Option<f64>,
+    object: bool,
+    pass: usize,
+) -> Result<(ResolvedImplementation, StageFrames, StageWrites), LayerRefusal> {
+    let mut frames = StageFrames::default();
+    let mut writes = StageWrites::new();
+    let out = sample_at(imp, properties, time, object, pass, Some(&mut frames), None, Some(&mut writes))?;
+    Ok((out, frames, writes))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -215,6 +240,7 @@ fn sample_at(
     pass: usize,
     mut frames: Option<&mut StageFrames>,
     inputs: Option<ObjectInputs<'_>>,
+    mut writes: Option<&mut StageWrites>,
 ) -> Result<ResolvedImplementation, LayerRefusal> {
     let mut out = imp.clone();
     let mut transforms = TextureTransforms::default();
@@ -239,6 +265,12 @@ fn sample_at(
                         continue;
                     }
                     let Some(frames) = frames.as_deref_mut() else {
+                        // A slot no stage of the pass binds (`stages` empty:
+                        // `0x00018afb` copies the slot to the stages bound
+                        // from it) has no draw that reads its frame.
+                        if target.stages.is_empty() {
+                            continue;
+                        }
                         // A caller that binds one image per stage draws what
                         // `0x0001b0a0` picks for a frame below `SMALL_FRAME`
                         // (image 0): a frame that never moves off it. A
@@ -292,10 +324,76 @@ fn sample_at(
                 };
                 reg.written |= mask;
             }
-            AnimationKind::RenderState | AnimationKind::StageState => return Err(unsupported()),
+            AnimationKind::StageState => {
+                let Some(writes) = writes.as_deref_mut() else { return Err(unsupported()) };
+                let sampled = first()?;
+                let (scalar, colour) = if binding.b2 == 1 {
+                    (Some(sampled.scalar()), None)
+                } else {
+                    (None, Some(sampled.function.output_colour(sampled.raw) & 0x00ff_ffff))
+                };
+                stage_state(&mut out, binding, scalar, colour, writes).ok_or_else(unsupported)?;
+            }
+            AnimationKind::RenderState => return Err(unsupported()),
         }
     }
     Ok(out)
+}
+
+/// `0x00018560`: one stage-state binding `[stage, table index, kind byte
+/// (1: a scalar function, else a colour function), property]`. The table
+/// (`0x0046703c`, `tags::shader::ANIMATED_STAGE_STATES`) gives the D3D
+/// state and how a scalar converts: kind 0 `fistp(v * 255) << 24` over the
+/// held low 24 bits (`0x000187af`), kind 1 the float's bits
+/// (`0x00018712`), kind 2 `fistp(v)` (`0x00018654`). A colour function
+/// (`0x000187fd`, `0x0013bc00`) replaces the low 24 bits of the held word
+/// whatever the kind. The held word is the one the pass's own stage record
+/// has for `MIPMAPLODBIAS`, `BORDERCOLOR` and `COLORKEYCOLOR`; a colour
+/// state with no record (or a stage past the pass's) is `None`, as the
+/// held word would be what the device kept from before.
+fn stage_state(
+    imp: &mut ResolvedImplementation,
+    binding: tags::shader::AnimationBinding,
+    scalar: Option<f32>,
+    colour: Option<u32>,
+    writes: &mut StageWrites,
+) -> Option<()> {
+    let &(state, _, kind) = tags::shader::ANIMATED_STAGE_STATES.get(usize::from(binding.b1))?;
+    let stage = binding.target;
+    let record = imp.stage_states.get_mut(usize::from(stage))?;
+    let held = match state {
+        0x06 => Some(record.mip_lod_bias),
+        0x1d => Some(record.border_color),
+        0x1e => Some(record.color_key_color),
+        _ => None,
+    };
+    let word = match (scalar, colour) {
+        (Some(v), _) => match kind {
+            0 => (held? & 0x00ff_ffff) | (fistp(f64::from(v) * 255.0) << 24),
+            1 => v.to_bits(),
+            _ => fistp(f64::from(v)),
+        },
+        (None, Some(c)) => (held? & 0xff00_0000) | c,
+        (None, None) => return None,
+    };
+    match state {
+        0x06 => record.mip_lod_bias = word,
+        0x1d => record.border_color = word,
+        0x1e => record.color_key_color = word,
+        _ => {}
+    }
+    writes.push((stage, state, word));
+    Some(())
+}
+
+/// `fistp m32` under round-to-nearest-even: out of range or NaN gives
+/// `0x80000000`.
+fn fistp(x: f64) -> u32 {
+    let r = x.round_ties_even();
+    if r.is_nan() || !(-2_147_483_648.0..=2_147_483_647.0).contains(&r) {
+        return 0x8000_0000;
+    }
+    r as i32 as u32
 }
 
 /// One compiled pass's animated constants, kept for its draws: the
@@ -360,7 +458,7 @@ impl PassAnimation {
         // here; each draw samples the object's own ([`Self::sample_with_inputs`]).
         let zero = |_: u32| Some(0.0f32);
         let zeros = object.then(|| &zero as ObjectInputs<'_>);
-        let mut baseline = sample_at(imp, properties, Some(0.0), object, pass, frames.then_some(&mut scratch), zeros)?;
+        let mut baseline = sample_at(imp, properties, Some(0.0), object, pass, frames.then_some(&mut scratch), zeros, None)?;
         baseline.animated.clear();
         let animation = Self { implementation: imp.clone(), properties: properties.into(), object, pass, frames };
         Ok((baseline, Some(animation)))
@@ -382,6 +480,7 @@ impl PassAnimation {
             &self.implementation, &self.properties, time, self.object, self.pass,
             self.frames.then_some(&mut frames),
             None,
+            None,
         )?;
         Ok((crate::fog_gpu::LayerConstants::from_implementation(&at), frames))
     }
@@ -401,6 +500,7 @@ impl PassAnimation {
             &self.implementation, &self.properties, time, self.object, self.pass,
             self.frames.then_some(&mut frames),
             Some(inputs),
+            None,
         )?;
         Ok((crate::fog_gpu::LayerConstants::from_implementation(&at), frames))
     }

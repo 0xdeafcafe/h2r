@@ -655,7 +655,7 @@ Refused by name, and why:
 | Template | What the draw lacks |
 |---|---|
 | `particle_plasma` | its own vertex shader, `c0` and `c1`, and a second bitmap from slot 1 |
-| `particle\particle_alpha_blend_distortion` | vertex shader `particle_distortion` (`oT1` the corner's screen pixel), engine texture 23 (the frame) read by a `BUMPENVMAP` stage whose matrix the `prt3`'s stage-state animations drive (their implementation ranges are not read yet, [notes](../notes/2026-11-28-particle-routines.md)) |
+| `particle\particle_alpha_blend_distortion` | vertex shader `particle_distortion` (`oT1` the corner's screen pixel), engine texture 23 (the frame) read by a `BUMPENVMAP` stage whose matrix the `prt3`'s stage-state animations drive (`layer_pass::sample_with_frames_and_states` samples them as `0x00018560`: each binding `[stage, `ANIMATED_STAGE_STATES` index, 1, property]` sets the float bits of its `BUMPENVMAT*`, [notes](../notes/2026-11-28-particle-routines.md)) |
 | `particle\particle_alpha_test` (`particle_alphatest`) | not matched: no disc `prt3` names it |
 
 The table comes from the disc's `shared` and `single_player_shared` passes read through Studio (`tag.read` on each `stem` and `spas`); the tint and distortion passes' combiners and the bindings are in [notes/2026-11-28-particle-routines.md](../notes/2026-11-28-particle-routines.md).

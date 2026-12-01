@@ -89,7 +89,7 @@ The world layers' load (`layers_load::load_with`: 1, 2, 5, 7, 8, 15, 17 and 20) 
 | `Look: UnsetSlot`, `DefaultTexture` | a stage left to the previous draw, or the rasterizer default texture |
 | `Look: EngineVertexConstant` | a vertex constant the engine computes per draw |
 | `Look: EngineStates` | engine-driven states from a source other than the instance's |
-| `Compile` with a sampler cause (`LayerRefusal::name`) | an animation the sampler cannot apply: render or stage state, a missing texture transform field, a frame under a size constant |
+| `Compile` with a sampler cause (`LayerRefusal::name`) | an animation the sampler cannot apply: a render state, a stage state (only the particle material sets them), a bitmap frame that reaches a stage the draw binds one image to, a missing texture transform field, a frame under a size constant |
 | `DeviceState`, `NoFinalCombiner` | BRDF, `dot_rflct_spec_const` (the eye vector register), or bump-env stages where the draw supplies no structure upload (`Selection::structure`); no final combiner of its own |
 | `State` | blend or depth left to the previous draw |
 | `Compile: per-draw engine inputs` | inputs evaluated per draw (lighting, object functions) |

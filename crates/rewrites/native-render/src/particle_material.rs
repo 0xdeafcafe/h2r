@@ -288,13 +288,14 @@ impl Particle {
             return Err(Refused::EngineVariant);
         }
         let sampled;
-        let (imp, frames) = if base.animated.is_empty() {
-            (base, Default::default())
+        let (imp, frames, animated_stages) = if base.animated.is_empty() {
+            (base, Default::default(), Default::default())
         } else {
-            let (out, frames) = crate::layer_pass::sample_with_frames(base, &self.properties, time, true, self.pass)
-                .map_err(|r| Refused::Animation(r.name()))?;
+            let (out, frames, writes) =
+                crate::layer_pass::sample_with_frames_and_states(base, &self.properties, time, true, self.pass)
+                    .map_err(|r| Refused::Animation(r.name()))?;
             sampled = out;
-            (&sampled, frames)
+            (&sampled, frames, writes)
         };
         let applied = crate::engine_states::apply_static(imp, &self.inputs).map_err(|_| Refused::EngineState)?;
         // With [`RESET`] set the reset runs between the stipple and the
@@ -316,6 +317,9 @@ impl Particle {
                 .enumerate()
                 .flat_map(|(n, s)| stage_words(s).map(|(index, value)| (n as u8, index, value))),
         );
+        // The stage-state animations set their states after the
+        // implementation's (`0x00018560`).
+        stages.extend(animated_stages);
         let mut combiner = [0u32; WORDS];
         for (w, b) in combiner.iter_mut().zip(imp.pixel_shader.chunks_exact(4)) {
             *w = u32::from_le_bytes([b[0], b[1], b[2], b[3]]);
