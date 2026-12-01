@@ -581,8 +581,7 @@ pub fn leaf_00273f30(m: &mut dyn GuestMemory, ai: u32) -> Result<u32, MemFault> 
 
 /// `0x001e1de0(actor)`: whether the actor is awake (byte `+9`), has more
 /// than two in word `+0x328`, a word `+0x306` within twenty game ticks, and
-/// no behaviour layer for index `0x38` (`0x001a6fe0`, not ported: the
-/// actor is then not ready).
+/// no behaviour layer of kind `0x38` (`0x001a6fe0`, [`behaviour_layer`]).
 fn actor_ready(m: &dyn GuestMemory, handle: u32) -> Result<bool, MemFault> {
     let actor = ai::row(m, ai::ACTORS, handle, ai::ACTOR)?;
     if m.u8(actor.wrapping_add(9))? == 0 || (m.u16(actor.wrapping_add(0x328))? as i16) <= 2 {
@@ -592,10 +591,7 @@ fn actor_ready(m: &dyn GuestMemory, handle: u32) -> Result<bool, MemFault> {
     if i32::from(m.u16(actor.wrapping_add(0x306))? as i16) > rate.wrapping_mul(20) {
         return Ok(false);
     }
-    Ok(logging::gap!(
-        false,
-        "ai_fighting_count: the behaviour layer lookup 0x1a6fe0 (actor {handle:#x}, index 0x38) is not ported; the actor is counted as not fighting"
-    ))
+    Ok(behaviour_layer(m, handle, 0x38)? == 0xffff)
 }
 
 /// `0x00274090(ai)` (`ai_fighting_count`): a squad's word at `+0x16` (the
@@ -1882,5 +1878,41 @@ mod cinematic_light_tests {
         assert_eq!(vector(&m, 0x48), [0.0; 3]);
         assert_eq!(vector(&m, 0x28), [0.0; 3]);
         assert_eq!(m.u16(BLOCK + 0x6c).unwrap(), 0);
+    }
+}
+
+#[cfg(test)]
+mod ai_ready_tests {
+    use super::*;
+    use guest_layout::testing::FakeGuest;
+
+    const HEADER: u32 = 0x0060_0000;
+    const DATA: u32 = 0x0061_0000;
+    const TIME: u32 = 0x0062_0000;
+
+    /// One actor (handle 0) with the fields `0x001e1de0` reads: awake, a
+    /// counter of 3, a recent word `+0x306`, thirty ticks a second, and a
+    /// behaviour stack whose top index is `top` holding `kinds`.
+    fn world(kinds: &[u16]) -> FakeGuest {
+        let mut m = FakeGuest::new();
+        m.map(ai::ACTORS, 4).map(HEADER, 0x100).map(DATA, 0x900).map(GAME_TIME, 4).map(TIME, 8);
+        m.put_u32(ai::ACTORS, HEADER).put_u32(HEADER + guest_layout::datum::layout::DATA, DATA).put_u32(GAME_TIME, TIME);
+        m.put_u16(TIME + 2, 30);
+        m.put_u8(DATA + 9, 1).put_u16(DATA + 0x328, 3).put_u16(DATA + 0x306, 0);
+        m.put_u16(DATA + 0x190, (kinds.len() as u16).wrapping_sub(1));
+        for (i, kind) in kinds.iter().enumerate() {
+            m.put_u16(DATA + 0x90 + 0x40 * i as u32, *kind);
+        }
+        m
+    }
+
+    /// `0x001e1de0` ends on `0x001a6fe0(actor, 0x38) == 0xffff`: an actor
+    /// running the behaviour `0x38` on any layer is not ready.
+    #[test]
+    fn an_actor_running_behaviour_0x38_is_not_ready() {
+        assert!(actor_ready(&world(&[1, 0x20]), 0).unwrap());
+        assert!(!actor_ready(&world(&[1, 0x38]), 0).unwrap());
+        assert!(!actor_ready(&world(&[0x38]), 0).unwrap());
+        assert!(actor_ready(&world(&[]), 0).unwrap());
     }
 }
