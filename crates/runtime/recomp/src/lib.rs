@@ -142,8 +142,12 @@ fn stamp_with(xbe_bytes: &[u8], passes: &str, codegen: &str, flags: &[String]) -
 /// The compiler flags a stamp for `target` records: the target's own flags
 /// and default level (`emit::compile::cflags_for`), so a Windows module
 /// cross-built on a Mac and the app on the console agree, and the tiers.
+/// Debug info (`H2_DEBUG`) is left out: it changes no instruction, and a
+/// shipped module is built without it for an app that computes its stamp
+/// with the default.
 fn stamp_flags(target: emit::compile::Arch) -> Result<Vec<String>, emit::compile::Error> {
     let mut flags = emit::compile::cflags_for(target)?;
+    flags.retain(|f| !emit::compile::DEBUG_FLAGS.contains(&f.as_str()));
     if let Some(t) = emit::compile::Tiers::from_env()? {
         flags.push(format!("tiers {}", t.spec()));
     }
@@ -850,6 +854,14 @@ mod tests {
             assert!(win.iter().any(|f| f == "-O2"), "{win:?}");
             assert!(mac.iter().any(|f| f == "-O1"), "{mac:?}");
         }
+    }
+
+    /// A module built without debug info (shipped builds) and an app that
+    /// computes its stamp with the default must agree.
+    #[test]
+    fn a_stamp_leaves_debug_info_out() {
+        let flags = stamp_flags(emit::compile::Arch::Arm64).unwrap();
+        assert!(!flags.iter().any(|f| f.starts_with("-g")), "{flags:?}");
     }
 
     #[test]

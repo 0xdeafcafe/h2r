@@ -34,6 +34,8 @@ genrule(
 set -euo pipefail
 export PATH="$MODULE_TOOLCHAIN:$PATH"
 export H2_OBJ_CACHE="${H2_OBJ_CACHE:-$HOME/.cache/h2recomp/obj}"
+# The module ships (SteamOS): no debug info. The stamp leaves it out.
+export H2_DEBUG=none
 if [ -n "$H2_OPT_VALUE" ]; then export H2_OPT="$H2_OPT_VALUE"; fi
 if [ -n "$SYSROOT" ]; then export H2_LINUX_SYSROOT="$SYSROOT"; fi
 $(location //crates/apps/cli:h2) build $(location :disc) --out "$OUT" --tier clang

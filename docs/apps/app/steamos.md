@@ -30,12 +30,12 @@ buck2 run //platform/linux:play
 buck2 run //platform/linux:play -- --level 03a_oldmombasa
 ```
 
-`//platform/linux:module` runs `h2 build <disc> --tier clang` with the
+`//platform/linux:module` runs `h2 build <disc> --tier clang` with `H2_DEBUG=none` and the
 devenv clang, ld.lld and llvm-ar. Objects are kept in
 `~/.cache/h2recomp/obj` (`H2_OBJ_CACHE`), so a rebuild after a Rust change
 only recompiles the shards whose C changed. `play` runs `h2 play` on the
 module in `buck-out`, which it reads without writing. A module that is
-stale for the running `h2` (another `H2_DEBUG`, `H2_PASSES` or `H2_OPT` in
+stale for the running `h2` (another `H2_PASSES` or `H2_OPT` in
 your environment) fails to rebuild there; unset them. Arguments after `--`
 go to `h2 play`.
 

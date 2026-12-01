@@ -122,7 +122,6 @@ fn build_module(iso: &Path, out: &Path, gen_dir: &Path, platform: Platform) -> R
         "H2_PASSES",
         "H2_LIFT_PRUNE",
         "H2_OPT",
-        "H2_DEBUG",
     ] {
         if std::env::var_os(k).is_some() {
             bail!("{k} is set; unset it (the app computes the module stamp with the defaults)");
@@ -130,6 +129,8 @@ fn build_module(iso: &Path, out: &Path, gen_dir: &Path, platform: Platform) -> R
     }
     // SAFETY: set before any thread starts.
     unsafe {
+        // A shipped module carries no debug info; the stamp leaves it out.
+        std::env::set_var("H2_DEBUG", "none");
         std::env::set_var("H2_EMIT_TARGET", platform.emit_target());
         std::env::set_var("H2_BOOT_CACHE", &cache);
     }

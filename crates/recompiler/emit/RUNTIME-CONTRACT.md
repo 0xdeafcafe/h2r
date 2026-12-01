@@ -863,7 +863,7 @@ module straight from the objects; no static library is written. `h2 emit` defaul
 `--arch all` for both, or `--arch arm64` / `--arch x86_64` for one.
 `--jobs N` selects clang parallelism (default: available cores). The profile is `-O1 -gline-tables-only` by default;
 `H2_OPT` (`0`, `1`, `g`, `s`, `2`) picks the optimisation level and
-`H2_DEBUG` (`lines`, `full` for `-g`, `none`) the debug info. The
+`H2_DEBUG` (`lines`, `full` for `-g`, `none`) the debug info; the boot stamp leaves it out. The
 `H2_FASTMEM`, `H2_X87_NATIVE`, `H2_SSE_NATIVE` and `H2_DIRECT_CALLS`
 switches are `-D` flags too (on unless `0`). The object
 cache is keyed on the sources, `h2gen.h`, `h2simd.h`, `h2x87.h`, `h2abi.h`, the

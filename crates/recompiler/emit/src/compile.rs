@@ -62,6 +62,10 @@ pub const CFLAGS: &[&str] = &[
     "-fcoverage-compilation-dir=.",
 ];
 
+/// The flags `H2_DEBUG` adds (`lines`, `full`); `none` adds none. They change
+/// no instruction, so a module's stamp leaves them out.
+pub const DEBUG_FLAGS: &[&str] = &["-gline-tables-only", "-g"];
+
 /// The `-O` levels `H2_OPT` accepts.
 pub const OPT_LEVELS: &[&str] = &["0", "1", "g", "s", "2", "3"];
 
@@ -78,8 +82,8 @@ pub fn profile_flags(opt: Option<&str>, debug: Option<&str>) -> Result<Vec<Strin
         return Err(err(format!("H2_OPT={opt}: expected 0, 1, g, s, 2 or 3")));
     }
     let debug = match debug.unwrap_or("lines") {
-        "lines" => Some("-gline-tables-only"),
-        "full" => Some("-g"),
+        "lines" => Some(DEBUG_FLAGS[0]),
+        "full" => Some(DEBUG_FLAGS[1]),
         "none" => None,
         d => return Err(err(format!("H2_DEBUG={d}: expected lines, full or none"))),
     };

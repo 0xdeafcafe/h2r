@@ -154,6 +154,9 @@ stage_module() {
     h2_bin="$CARGO_TARGET_DIR/release/h2"
   fi
 
+  # A shipped module carries no debug info. The stamp leaves it out, so the
+  # host, built with the default, still accepts the module.
+  export H2_DEBUG=none
   local module_cmd=("$h2_bin" build "$disc" --arch x86_64-linux --tier clang --out "$out")
   if [ -n "$jobs" ]; then
     module_cmd+=(--jobs "$jobs")
