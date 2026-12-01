@@ -132,6 +132,35 @@ fn follows(from: f32, to: f32, n: f64) -> f32 {
     ((f64::from(to) - f64::from(from)) * share + f64::from(from)) as f32
 }
 
+/// `267f24`: a target's track gives its point (`+0x2c`); with the track gone retail copies unset stack words, which is a
+/// named gap that makes no look (no point), never the previous point or zeros.
+#[test]
+fn a_held_point_is_the_tracks_or_none() {
+    let mut w = World::new();
+    let a = w.actor();
+    let t = w.ai.tracks.alloc(crate::records::Track::default()).expect("room");
+    let b = l2::track_block_mut(w.ai.tracks.get_mut(t).expect("live"));
+    for (i, v) in [1.5f32, -2.0, 3.25].iter().enumerate() {
+        l2::wr32(b, 0x2c + 4 * i, v.to_bits());
+    }
+    let r = w.ai.prop_refs.alloc(crate::records::PropRef::default()).expect("room");
+    w.ai.prop_refs.get_mut(r).expect("live").set_track(t.raw());
+    w.actor_mut(a).set_o338(r.raw());
+    assert_eq!(with_cx!(w, cx, held_point(&mut cx, a)), Some([1.5, -2.0, 3.25]));
+}
+
+/// The gap is named and panics under `H2_GAPS=panic` (the tests' setting); it never answers a point.
+#[test]
+#[should_panic(expected = "the target's track is gone for a state above 6 (0x267f24)")]
+fn a_held_point_with_the_track_gone_is_a_named_gap() {
+    let mut w = World::new();
+    let a = w.actor();
+    let r = w.ai.prop_refs.alloc(crate::records::PropRef::default()).expect("room");
+    w.ai.prop_refs.get_mut(r).expect("live").set_track(NONE);
+    w.actor_mut(a).set_o338(r.raw());
+    with_cx!(w, cx, held_point(&mut cx, a));
+}
+
 #[test]
 fn an_actor_with_no_team_lets_its_looks_go() {
     let mut w = World::new();

@@ -162,21 +162,26 @@ fn clear(cx: &mut AiCx, actor: Handle) {
     a.set_o3e0(0);
 }
 
+/// `267c50` at `267f24`: the track point (`+0x2c` of the block) of the actor's target reference (`+0x338`) for a state above 6.
+/// With the track gone retail copies three words of its frame that it never set, which depend on what ran before; that
+/// is a named gap, and the look that uses the point is not made (`None`).
+fn held_point(cx: &mut AiCx, actor: Handle) -> Option<[f32; 3]> {
+    let reference = cx.actor(actor).o338();
+    match perception::f25d700(cx, reference) {
+        Some(t) => Some(rd_vec(l2::track_block(l2::track(&cx.ai, t)), 0x2c)),
+        None => {
+            crate::gap!((), "the target's track is gone for a state above 6", 0x267f24u32);
+            None
+        }
+    }
+}
+
 /// `267c50` from `267efe`: the actor's props are looked at.
 async fn look(cx: &mut AiCx<'_>, actor: Handle) {
     // The bytes `[esp+0x10]` to `[esp+0x13]`: a noticed prop in the line, a look asked, a look made, a state past 6.
     let (mut made, mut asked) = (false, false);
     let past = x::ai::f2684f0(cx, actor) > 6;
-    let mut held_point = [0.0f32; 3];
-    if past {
-        let reference = cx.actor(actor).o338();
-        if let Some(t) = perception::f25d700(cx, reference) {
-            held_point = rd_vec(l2::track_block(l2::track(&cx.ai, t)), 0x2c);
-        } else {
-            // Retail copies three words of stack it never set.
-            held_point = crate::gap!(held_point, "the target's track is gone for a state above 6", 0x267f24u32);
-        }
-    }
+    let held_point = if past { held_point(cx, actor) } else { None };
     if cx.actor(actor).level2() > 5 {
         let mut chain = clumps::queries::Chain::default();
         clumps::queries::f26be00(cx, actor.raw(), &mut chain);
@@ -244,7 +249,7 @@ async fn look(cx: &mut AiCx<'_>, actor: Handle) {
                     }
                 }
             }
-            if past {
+            if let Some(held_point) = held_point {
                 let (code, _) = x::ai::f267a80_out(cx, point, eye, held_point, None).await;
                 if code as u16 as i16 >= 2 {
                     cx.actor_mut(actor).set_o3df(1);
