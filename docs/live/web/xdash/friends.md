@@ -1,7 +1,7 @@
-# The 3D dashboard's FRIENDS screen
+# The 3D dashboard's FRIENDS and MESSAGES screens
 
-Status: Built: `/dash/friends` signed in.
-Code: `web/src/xdash/friendsModel.ts` (`friendsRows`, `friendActions`, `gameActions`, `hostedSession`, `canInvite`, `friendCounts`, `friendPanel`), `web/src/dash/liveFlow.ts` (`liveView`, `livePick`, `liveBack`, `livePath`, `liveFromPath`, `ASK`), `web/src/dash/XdashMenu.tsx` (`live`, `showLive`), `web/src/dash/Dashboard.tsx` (`liveAct`, `runLive`). Tests: `web/test/xdash-friends-model.test.ts`, `web/test/xdash-friends-screen.test.ts`.
+Status: Built: `/dash/friends` and `/dash/messages` signed in.
+Code: `web/src/xdash/friendsModel.ts` (`friendsRows`, `friendActions`, `gameActions`, `hostedSession`, `canInvite`, `friendCounts`, `friendPanel`), `web/src/dash/liveFlow.ts` (`liveView`, `livePick`, `liveBack`, `livePath`, `liveFromPath`, `mailDetail`, `messageActions`, `ASK`), `web/src/dash/XdashMenu.tsx` (`live`, `showLive`), `web/src/dash/Dashboard.tsx` (`liveAct`, `runLive`). Tests: `web/test/xdash-friends-model.test.ts`, `web/test/xdash-friends-screen.test.ts`, `web/test/xdash-messages-screen.test.ts`.
 Switch: none.
 
 The FRIENDS screen is the Live Today level's four menu bars, message area
@@ -74,7 +74,7 @@ and, optionally, the open sessions. It returns the rows top to bottom:
 A row is `{ kind, key, word, mark, xuid?, gameId?, detail }`. `word` is the
 gamertag as the server writes it, or "ADD FRIEND". The marks map to the
 Live Today friend panel's own icons: `request` is Icon_03, `online` Icon_02
-and `invite` Icon_01 (owner's decision F2(a)); no row carries `invite` yet.
+and `invite` Icon_01 (owner's decision F2(a)); `invite` marks a game invitation in MESSAGES.
 `presence` returns a `PresenceInfo` (`kind`, `game_id`, `since`,
 `last_seen`); the screen folds the live account state over the document's
 presence, as `friendPresence` does (`web/src/stats/clanBits.tsx`).
@@ -147,6 +147,34 @@ An invite-only session whose endpoint the server only declares (not one it
 saw the host connect from, and not a local address) is never listed, even
 to its host (`Endpoint::listable`, `crates/live/live-proto/src/session.rs`),
 so the site can't see it and shows no bar for it.
+
+## MESSAGES
+
+The main menu's MESSAGES flies to the same level in its MESSAGES state
+(`/dash/messages`); signed out, the address is the sign-in List. The bars
+are the mailbox (`web/src/state/mailbox.ts`), newest first, one per item,
+each its sender's gamertag; a game invitation carries Icon_01. Friend
+requests stay in FRIENDS (owner's decision M1). The status lines show, as
+on FRIENDS.
+
+The message area shows the lit item (`mailDetail`, wording ours, by-eye):
+"Cortana, 2 h ago" then the text; an invitation "Johnson, 5 min ago",
+"Invites you to a game of Halo 2", then the map and game type and "6 of 8
+players" while its session is open. On the list a text longer than the
+area's 8 lines ends in "…"; in the message's own state it shows whole and
+scrolls (owner's decision Q7): past the top or last bar, up and down move
+the text a line, and page up and down four. An empty mailbox has one bar,
+NONE YET, and "No messages. Friends' messages and game invitations come
+here." (the Games screen's rule for an empty list); A on it does nothing.
+
+| Item (`/dash/messages/<id>`) | Bars | A on each |
+|---|---|---|
+| Message | REPLY, DELETE, SERVICE RECORD | REPLY opens the keyboard "MESSAGE CORTANA" and sends; DELETE asks "Delete this message from Cortana?" (NO lit); SERVICE RECORD leaves for the stats page |
+| Invitation | JOIN GAME, DECLINE, BLOCK | JOIN GAME accepts and opens Halo 2 at the session (`h2recomp://join`); DECLINE at once; BLOCK asks "Block game invitations from Johnson?" |
+
+`messageActions(item)` returns those bars. B goes back to MESSAGES on the
+item's row; an item deleted, declined or blocked leaves the list, and the
+highlight lands on MESSAGES (`liveResolve`).
 
 ## The friend panel
 

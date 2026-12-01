@@ -89,7 +89,7 @@ import { canRemember, grant, last, pickIso, type Remembered } from "../halo2/rem
 import { siteUrl } from "../halo2/siteBlobs";
 import { dashboardPlayerHref, LIVE_ADMIN, ROOMS, roomPath, STATS_ROOT, STUDIO_PAGE, statsPath } from "../routes";
 
-type ScreenId = "menu" | "messages" | "games" | "accounts" | "live" | "list" | "player" | "signup" | "recovery" | "recover" | "server" | "social" | "signins";
+type ScreenId = "menu" | "games" | "accounts" | "live" | "list" | "player" | "signup" | "recovery" | "recover" | "server" | "social" | "signins";
 
 const LABELS: Record<SectionId, () => string> = {
   live: () => "live now",
@@ -203,8 +203,9 @@ export default function Dashboard() {
     if (!s) return "menu";
     // FRIENDS and MESSAGES signed in: states of the replica's Live Today
     // level (XdashMenu, liveFlow.ts; docs/live/web/xdash/friends.md).
-    if (s === "friends" && identity.me()) return "live";
-    if (s === "messages") return "messages";
+    if ((s === "friends" || s === "messages") && identity.me()) return "live";
+    // Signed out, a mailbox has no owner: the sign-in List.
+    if (s === "messages") return "accounts";
     if (s === "games") return "games";
     if (s === "server") return "server";
     if (s === "friends" || s === "teams") return "social";
@@ -954,7 +955,7 @@ export default function Dashboard() {
     else if (id === "games") navigate("/dash/games");
     else if (id === "signin") navigate("/dash/signin");
     // FRIENDS and MESSAGES are states of the Live Today level: the camera flies there.
-    else if (id === "friends" && identity.me()) navigate(`/dash/${id}`);
+    else if ((id === "friends" || id === "messages") && identity.me()) navigate(`/dash/${id}`);
     else if (id === "signup" && !identity.me()) createFromHome();
     else go(`/dash/${id}`, "deeper");
   }
@@ -1135,13 +1136,6 @@ export default function Dashboard() {
                 </div>
                 <Show when={motdHeader(motd())}>{(h) => <p class="dx-motd">{h()}</p>}</Show>
               </XdashMenu>
-            </div>
-          </Match>
-
-          <Match when={screen() === "messages"}>
-            <div class="dx-screen dx-list dx-pages">
-              <Plate small="messages" title="messages" main><p>No messages yet.</p></Plate>
-              <Prompts onB={back} />
             </div>
           </Match>
 
