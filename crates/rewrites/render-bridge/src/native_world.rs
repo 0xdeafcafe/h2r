@@ -30,8 +30,42 @@ pub const ACTIVE_BSP: u32 = 0x004e_0348;
 /// shader by tag index (the low word of the datum an item's `+8` holds).
 pub type PartSet = HashMap<(Owner, u8), u32>;
 
+/// One part of the world a ray met (`render.pick`): the nearest hit in it,
+/// its shader and the same owner's other parts of the same material.
+#[derive(Clone, Debug, PartialEq)]
+pub struct StructureHit {
+    pub hit: native_render::world_pick::WorldHit,
+    /// The material's shader tag, by tag index (the low word of its datum).
+    pub shader: Option<u32>,
+    /// The owner's native draw parts of this material as `(layer, part)`:
+    /// layer 3 for an opaque part, 15 for a transparent one.
+    pub same_material: Vec<(u8, u8)>,
+}
+
+/// What a ray met in the active BSP's world, nearest first.
+#[derive(Clone, Debug, PartialEq)]
+pub struct StructurePick {
+    /// The map the world is of, as the loader names it.
+    pub map: String,
+    /// The BSP's index in the scenario.
+    pub bsp: u16,
+    pub hits: Vec<StructureHit>,
+}
+
 /// What draws the world: boot's glue over the GPU world and the device.
 pub trait Host: Send + Sync {
+    /// The parts of the resident world the ray meets within `max`
+    /// (`render.pick`); the error says why there is no world to ask.
+    fn pick_structure(
+        &self,
+        _mem: &dyn GuestMemory,
+        _origin: [f32; 3],
+        _dir: [f32; 3],
+        _max: f32,
+    ) -> Result<StructurePick, String> {
+        Err("this world host holds no resident world".into())
+    }
+
     /// Release the displaced BSP before any stage asks for new resources.
     fn retire_bsp(&self) {}
 
@@ -71,6 +105,18 @@ pub(crate) fn draw_scene(mem: &dyn GuestMemory, scene: &frame_scene::FrameScene,
     if let Some(host) = host {
         host.draw_scene(mem, scene, view, placements);
     }
+}
+
+/// What the ray meets in the active BSP's drawn world (`render.pick`).
+pub fn pick_structure(
+    mem: &dyn GuestMemory,
+    origin: [f32; 3],
+    dir: [f32; 3],
+    max: f32,
+) -> Result<StructurePick, String> {
+    let host = HOST.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    host.ok_or_else(|| "no native world host is installed (headless run: nothing is drawn)".to_owned())?
+        .pick_structure(mem, origin, dir, max)
 }
 
 /// Detach the renderer.

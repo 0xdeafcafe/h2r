@@ -29,6 +29,8 @@ h2 agent render.capture '{"lighting":"e3","tick":42}' # use the first reply's ti
 h2 agent render.capture '{"lighting":"relight-off","tick":42}' # installed lamp, same scene
 h2 agent render.scene '{"dump": true}'
 h2 agent render.object '{"id": "scenery.e591027a"}'   # or a bare "0xe3d00161"
+h2 agent render.pick '{"x": 0.5, "y": 0.5}'            # what is under the crosshair
+h2 agent render.pick '{"x": 640, "y": 300, "unit": "pixels"}'
 h2 agent sim.hashes '{"from_tick": 3000}'
 h2 agent render.parity '{"arm": true}'
 ```
@@ -42,6 +44,7 @@ h2 agent render.parity '{"arm": true}'
 | `render.capture` | read | `{tick?, pass?, lighting?, game_id?}` | `{path, tick, present, pass?, lighting?, scene_hash, source?}` |
 | `render.scene` | read | `{dump?}` | `{sealed, map_epoch, frame, tick, hash, cut, views, counters, stalled, entries?, carried?, carried_census?, carried_activation?, carried_checkpoint?, first_person_visibility_first_mismatch?, dump?, display_frame?, private_frame?}` |
 | `render.object` | read | `{id, view?}`: an id as `world.object` takes it, or a bare `0x` handle | `{id, handle, frame, tick, view, outcome, stopped_at?, reason?, stages}` |
+| `render.pick` | read | `{x, y, unit?, view?, limit?}`: a window point, pixels or `0..1` fractions | `{frame, view, window, origin, direction, hits: [{kind, distance, point, cluster?, instance?, bsp?, material?, part?, triangle?, shader?, parts?, id?, handle?, definition?, tested}], notes?}` |
 | `render.parity` | act | `{arm: true}` | `render.compare`'s fields plus `tick` |
 | `sim.hashes` | read | `{from_tick?, max?}` | `{rows: [{tick, gameplay, arena?}], dropped, resets, truncated?}` |
 
@@ -232,6 +235,43 @@ h2 agent render.parity '{"arm": true}'
   With `render.scene {"dump": true}` an instance with no parts has a
   `no_parts` string in the scene file's `instances` row, the same cause
   as `parts`. The ledger keeps one frame; a map change clears it.
+- **`render.pick`.** What is under one point of a view in the last sealed
+  frame, nearest first. Types in `crates/extensions/agent-proto/src/render.rs`
+  (`RenderPickParams`, `RenderPick`, `PickHit`, `PickPart`); the source is
+  `crates/extensions/game/src/render_pick.rs` (`agent::render::set_pick_source`).
+  `x` and `y` are window pixels from the top left, or fractions of the
+  window when both are at most 1 (`unit` says which when it matters:
+  `pixels` or `fraction`). The window is the one the UI is drawn at
+  (`render.stats`' `ui.output`). `view` is a view key; without it the
+  main player view, as `render.object` chooses it. The view is taken to
+  fill the window. The ray is `RenderCamera::ray` through the point of the
+  view's camera, with the display lens the frame draws with, cast at:
+
+  | `kind` | Tested against | Fields |
+  |---|---|---|
+  | `structure` | the triangles the native world draws, opaque and transparent parts, both faces (`native_render::world_pick`, through `render_bridge::native_world::pick_structure`); the nearest hit of each part | `cluster` or `instance` (a placement), `bsp`, `material` (index into the BSP's materials), `part`, `triangle`, `shader` (the tag's name), `parts` |
+  | `object` | the bounding sphere of each object in the view's gather list (`tested: "bounding_sphere"`); deleted and hidden ones are left out | `handle` and `id` (the same `0x` handle, which `render.object` and `world.object` take), `definition` (the tag's name), `cluster` (as the guest holds it) |
+
+  The structure is the drawn world, not the collision BSP: the pick names
+  what is on screen with the shader it is drawn with, which the collision
+  BSP's material index cannot. `parts` lists the native draw parts of the
+  hit's cluster or placement whose shader is the hit's, as
+  `{layer, part, toggle}`: layers 3 and 15 from the world, the other
+  layers from the view's layer passes. `toggle` is the `render.toggle`
+  name that hides that part (`structure.cluster7.part2`), so a pick that
+  names a wrong-looking surface can be checked by hiding it. An object's
+  region and permutation are not read. `notes` says what could not be
+  tested (no resident world yet, objects left out). A sphere is wider than
+  its model, so an object hit nearer than a wall may be only the sphere in
+  front of it.
+
+  ```sh
+  h2 agent render.pick '{"x": 0.5, "y": 0.5, "limit": 3}'
+  # hits[0]: {"kind":"structure","distance":12.4,"cluster":7,"part":2,"material":5,
+  #   "shader":"levels\a30\shaders\wall","parts":[{"layer":3,"part":2,
+  #   "toggle":"structure.cluster7.part2"}], ...}
+  h2 agent render.toggle '{"name": "structure.cluster7.part2", "on": false}'
+  ```
 - **`render.scene`.** Map activation or snapshot load clears the last
   scene and any private capture pin immediately. `sealed` stays false
   until a frame on the new timeline seals. The last sealed `FrameScene`

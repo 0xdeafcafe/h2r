@@ -357,6 +357,27 @@ impl Stage for LayerViewPass {
                 return nothing();
             }
         }
+        // Structure parts switched off live (`render.toggle structure.*`):
+        // the layer's, or single parts in any layer. The structure-target
+        // copy's position counts draws, so it is left out with them.
+        if native_render::structure_toggles::any_hidden() {
+            let layer = self.layer;
+            let mut removed = false;
+            for run in &mut self.runs {
+                if let LayerRun::World(parts) = run {
+                    let before = parts.len();
+                    native_render::structure_toggles::retain_drawn(layer, parts);
+                    removed |= parts.len() != before;
+                }
+            }
+            self.runs.retain(|r| !matches!(r, LayerRun::World(parts) if parts.is_empty()));
+            if removed {
+                self.copy_at = None;
+            }
+            if self.runs.is_empty() {
+                return nothing();
+            }
+        }
         // The draws made here march the frame's copies (Reflections: Full).
         let _march = (self.layer == native_render::frame_graph::reflections::LAYER)
             .then(|| native_render::frame_graph::reflections::bind(t));

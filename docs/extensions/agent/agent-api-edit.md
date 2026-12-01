@@ -25,7 +25,7 @@ is `$H2_RENDER_OVERRIDES`, else `render-overrides` in the cache directory.
 | `render.programs` | read | `{vertex?, limit?}` | the translated programs, by id |
 | `render.dump` | act | `{program?, to?}` | writes translated WGSL, the start of an override |
 | `render.param` | act | none, `{name}`, `{name, value}` | lists, reads, sets (`value: null` resets) a parameter |
-| `render.toggle` | act | none, `{name, on}` | lists, sets (`on: null` resets) a toggle: `overrides`, and one `pass.*` per native pass ([Pass toggles](#pass-toggles)) |
+| `render.toggle` | act | none, `{name, on}` | lists, sets (`on: null` resets) a toggle: `overrides`, one `pass.*` per native pass ([Pass toggles](#pass-toggles)), and `structure.*` for structure layers and parts ([Structure toggles](#structure-toggles)) |
 
 All three edit writes check the session at the game boundary. Co-op, clients,
 matchmade or other-hosted Live games, film playback and unknown sessions
@@ -96,6 +96,37 @@ structure and object runs drops only the object runs.
 ```sh
 h2 agent render toggle pass.speaking_overlay off
 h2 agent render toggle pass.speaking_overlay reset
+```
+
+### Structure toggles
+
+The structure's own parts (the BSP's clusters and instanced placements)
+can be hidden by layer or one part at a time, to check which draw a
+`render.pick` named. All start on; nothing is saved. Objects are not
+touched: `pass.*` switches those.
+
+| Toggle | Off hides |
+|---|---|
+| `structure.layer<N>` | the structure parts of layer `N`. Listed for layers 1, 3, 5, 7, 8, 15 and 20; any `N` below 32 is accepted. Layer 3 is the world pass, 15 the sorted transparents, the rest the layer passes. The fog (16) and water (6) edge passes are not switched. |
+| `structure.cluster<C>.part<P>` | part `P` of cluster `C` in every layer it draws in |
+| `structure.instance<I>.part<P>` | part `P` of instanced placement `I`, likewise |
+
+The layers are declared up front. A cluster or placement part is made by
+the first `render.toggle` that names it (`Hub::declare_toggle_family`,
+`crates/platform/hot-render/src/lib.rs`), then listed like the rest;
+`on: null` shows it again. A name that is none of these is refused with
+why. The switches are in
+`crates/rewrites/native-render/src/structure_toggles.rs`, read where the
+layer-3 selection is made (`native_world_glue.rs`, `draw_scene`) and where
+a layer pass records (`native_layers_glue.rs`, `LayerViewPass::record`).
+A layer pass that hides some of its structure parts drops the position of
+its structure-target copy, so a layer that samples that copy can look
+different besides the missing part.
+
+```sh
+h2 agent render toggle structure.layer15 off
+h2 agent render toggle structure.cluster7.part2 off
+h2 agent render toggle structure.cluster7.part2 reset
 ```
 
 ### Raw edits

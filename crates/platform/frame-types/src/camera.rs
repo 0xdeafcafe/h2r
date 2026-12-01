@@ -139,6 +139,30 @@ impl RenderCamera {
         mul(&self.projection(), &self.view())
     }
 
+    /// The world ray through a point of the view: `ndc` is `[x, y]` across
+    /// the viewport in `-1..=1`, x right and y up (the projection's own
+    /// clip space), so the centre `[0, 0]` is `forward`. The origin is the
+    /// eye; the direction is a unit vector. The inverse of
+    /// [`Self::projection`], off-centre terms included.
+    pub fn ray(&self, ndc: [f32; 2]) -> ([f32; 3], [f32; 3]) {
+        let [xs, ys, dx, dy] = self.projection_xy.unwrap_or_else(|| {
+            let t = (self.fov * 0.5).tan();
+            [1.0 / (t * self.aspect()), 1.0 / t, 0.0, 0.0]
+        });
+        // Clip x = xs * vx + dx * vz with w = -vz (the view depth d), so
+        // NDC x = xs * vx / d - dx: at depth 1, vx = (ndc + dx) / xs.
+        let (vx, vy) = ((ndc[0] + dx) / xs, (ndc[1] + dy) / ys);
+        let f = normalize(self.forward).unwrap_or([1.0, 0.0, 0.0]);
+        let r = normalize(cross(f, self.up)).unwrap_or([0.0, -1.0, 0.0]);
+        let u = cross(r, f);
+        let d = [
+            f[0] + r[0] * vx + u[0] * vy,
+            f[1] + r[1] * vx + u[1] * vy,
+            f[2] + r[2] * vx + u[2] * vy,
+        ];
+        (self.position, normalize(d).unwrap_or(f))
+    }
+
     /// The view depth of a world point (distance along `forward`).
     pub fn depth_of(&self, p: [f32; 3]) -> f32 {
         let f = normalize(self.forward).unwrap_or([1.0, 0.0, 0.0]);
@@ -211,6 +235,39 @@ pub(crate) mod tests {
         let far = transform(&vp, [1025.0, 2.0, 3.0, 1.0]);
         assert!((near[2] / near[3]).abs() < 1e-4);
         assert!((far[2] / far[3] - 1.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn the_ray_through_the_centre_is_forward_and_through_a_corner_is_the_frustum_edge() {
+        let c = camera();
+        let (o, d) = c.ray([0.0, 0.0]);
+        assert_eq!(o, c.position);
+        assert!((d[0] - 1.0).abs() < 1e-6 && d[1].abs() < 1e-6 && d[2].abs() < 1e-6, "{d:?}");
+        // Top edge: 35 degrees up from forward (z is up).
+        let (_, up) = c.ray([0.0, 1.0]);
+        assert!((up[2].atan2(up[0]) - 35f32.to_radians()).abs() < 1e-5, "{up:?}");
+        // The left edge (+y in the world) is the aspect wider than the top.
+        let (_, left) = c.ray([-1.0, 0.0]);
+        let half_w = (35f32.to_radians().tan() * 4.0 / 3.0).atan();
+        assert!((left[1].atan2(left[0]) - half_w).abs() < 1e-5, "{left:?}");
+        // Unit length.
+        let (_, corner) = c.ray([0.7, -0.4]);
+        assert!((dot(corner, corner) - 1.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_ray_is_the_inverse_of_the_projection_off_centre_terms_included() {
+        for projection_xy in [None, Some([0.8, 1.2, -0.12, 0.25])] {
+            let c = RenderCamera { projection_xy, ..camera() };
+            let vp = c.view_projection();
+            for ndc in [[0.0, 0.0], [0.5, -0.25], [-0.9, 0.8], [1.0, 1.0]] {
+                let (o, d) = c.ray(ndc);
+                let p = [o[0] + d[0] * 25.0, o[1] + d[1] * 25.0, o[2] + d[2] * 25.0, 1.0];
+                let clip = transform(&vp, p);
+                assert!((clip[0] / clip[3] - ndc[0]).abs() < 1e-4, "{projection_xy:?} {ndc:?} {clip:?}");
+                assert!((clip[1] / clip[3] - ndc[1]).abs() < 1e-4, "{projection_xy:?} {ndc:?} {clip:?}");
+            }
+        }
     }
 
     #[test]

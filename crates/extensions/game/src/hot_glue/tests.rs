@@ -216,3 +216,36 @@ fn every_native_pass_is_a_render_toggle_that_switches_it() {
     hub.set_toggle(Pass::Decorators.toggle(), None).unwrap();
     assert!(passes::drawn(Pass::Decorators), "reset turns it back on");
 }
+
+/// `structure.layer<N>` and `structure.cluster<C>.part<P>` are
+/// `render.toggle`s: the layers listed, the parts made on first use, each
+/// hiding what the stages read, and a name that is neither refused.
+#[cfg(feature = "gpu")]
+#[test]
+fn structure_layers_and_parts_are_render_toggles_that_hide_them() {
+    use native_render::structure_toggles as structure;
+    use native_render::world::Owner;
+    let hub = hot_render::Hub::new();
+    declare_structure_toggles(&hub);
+    let listed: Vec<String> = hub.toggles().into_iter().map(|t| t.name).collect();
+    for layer in STRUCTURE_LAYERS {
+        assert!(listed.contains(&format!("structure.layer{layer}")), "{layer}: {listed:?}");
+    }
+    assert!(hub.toggles().iter().all(|t| t.on), "everything draws at start");
+
+    let part = Owner::Cluster(7001);
+    hub.set_toggle("structure.layer20", Some(false)).unwrap();
+    assert!(!structure::drawn(20, part, 0) && structure::drawn(15, part, 0));
+    hub.set_toggle("structure.layer20", None).unwrap();
+    assert!(structure::drawn(20, part, 0));
+
+    let made = hub.set_toggle("structure.cluster7001.part2", Some(false)).unwrap();
+    assert!(!made.on && made.default);
+    assert!(!structure::drawn(15, part, 2) && structure::drawn(15, part, 1));
+    assert!(hub.toggles().iter().any(|t| t.name == "structure.cluster7001.part2" && !t.on));
+    hub.set_toggle("structure.cluster7001.part2", None).unwrap();
+    assert!(structure::drawn(15, part, 2));
+
+    assert!(hub.set_toggle("structure.layer40", Some(false)).unwrap_err().contains("not below 32"));
+    assert!(hub.set_toggle("structure.nonsense", Some(false)).is_err());
+}

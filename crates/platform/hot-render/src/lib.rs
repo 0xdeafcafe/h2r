@@ -142,6 +142,11 @@ pub struct ParamInfo {
 /// its new state.
 pub type ToggleSetter = std::sync::Arc<dyn Fn(bool) + Send + Sync>;
 
+/// What a toggle family calls with a full toggle name it has not seen and
+/// the state asked for: `Ok` makes the toggle exist (and keeps the state it
+/// was set to), `Err` says why the name is none of its.
+pub type ToggleFamily = std::sync::Arc<dyn Fn(&str, bool) -> Result<(), String> + Send + Sync>;
+
 /// A toggle.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct ToggleInfo {
@@ -216,6 +221,7 @@ struct Inner {
     params: BTreeMap<String, ParamInfo>,
     toggles: BTreeMap<String, ToggleInfo>,
     setters: BTreeMap<String, ToggleSetter>,
+    families: Vec<(String, String, ToggleFamily)>,
     programs: BTreeMap<u64, ProgramInfo>,
     dumps: Vec<DumpRequest>,
     last_dump: Option<DumpReport>,
@@ -557,8 +563,54 @@ impl Hub {
         self.lock().toggles.values().cloned().collect()
     }
 
+    /// Declares a family of toggles named `prefix` and more, made on first
+    /// use: a [`set_toggle`](Self::set_toggle) of an unknown name that
+    /// starts with `prefix` asks `make`, which says whether the name is
+    /// one (and applies the state). From then on the toggle is listed, on
+    /// by default, and `make` is its setter. `about` describes each.
+    pub fn declare_toggle_family(
+        &self,
+        prefix: &str,
+        about: &str,
+        make: impl Fn(&str, bool) -> Result<(), String> + Send + Sync + 'static,
+    ) {
+        let mut inner = self.lock();
+        inner.families.retain(|(p, _, _)| p != prefix);
+        inner.families.push((prefix.into(), about.into(), std::sync::Arc::new(make)));
+    }
+
+    /// Makes `name` exist when a family accepts it.
+    fn make_family_toggle(&self, name: &str, on: bool) -> Result<(), String> {
+        let found = self
+            .lock()
+            .families
+            .iter()
+            .find(|(prefix, _, _)| name.starts_with(prefix.as_str()))
+            .map(|(_, about, make)| (about.clone(), make.clone()));
+        let Some((about, make)) = found else {
+            return Err(format!("no toggle {name:?} (render.toggle lists them)"));
+        };
+        // Outside the lock: the family may read the hub.
+        make(name, on)?;
+        let owned = name.to_owned();
+        let setter: ToggleSetter = std::sync::Arc::new(move |on| {
+            // The name was accepted once; a later refusal has nowhere to go.
+            let _ = make(&owned, on);
+        });
+        let mut inner = self.lock();
+        inner.setters.insert(name.into(), setter);
+        inner
+            .toggles
+            .entry(name.into())
+            .or_insert(ToggleInfo { name: name.into(), on, default: true, about });
+        Ok(())
+    }
+
     /// Sets a toggle (`None`: back to its default).
     pub fn set_toggle(&self, name: &str, on: Option<bool>) -> Result<ToggleInfo, String> {
+        if !self.lock().toggles.contains_key(name) {
+            self.make_family_toggle(name, on.unwrap_or(true))?;
+        }
         let mut inner = self.lock();
         let t = inner
             .toggles

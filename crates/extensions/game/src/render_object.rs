@@ -43,7 +43,7 @@ const TEXTURE_CAMERA_BIT: u8 = 0x80;
 
 /// The main player view: the first game view that is not a texture
 /// camera's copy (the lowest key, so the local player's `game:0:0`).
-fn main_view(scene: &FrameScene) -> Option<usize> {
+pub(crate) fn main_view(scene: &FrameScene) -> Option<usize> {
     let game = |v: &&frame_scene::View| v.key.kind == frame_scene::ViewKind::Game;
     scene
         .views

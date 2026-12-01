@@ -64,6 +64,7 @@ pub fn install(
 fn install_overrides(agent: &agent::Agent, watch: bool) {
     let hub = hot_render::global();
     declare_pass_toggles(hub);
+    declare_structure_toggles(hub);
     agent::hot::add_render_methods(agent, hub);
     if !watch {
         hub.set_dir(Some(agent_proto::hot::default_override_dir()));
@@ -95,6 +96,36 @@ fn declare_pass_toggles(hub: &hot_render::Hub) {
     for pass in Pass::ALL {
         hub.declare_toggle_with(pass.toggle(), true, pass.about(), move |on| passes::set_drawn(pass, on));
     }
+}
+
+/// The layers whose structure parts the native stages draw, each a listed
+/// `structure.layer<N>` toggle: 1, 5, 7, 8 and 20 through the layer
+/// passes, 3 through the world pass, 15 through the sorted transparents.
+#[cfg(feature = "gpu")]
+const STRUCTURE_LAYERS: [u8; 7] = [1, 3, 5, 7, 8, 15, 20];
+
+/// The `structure.*` toggles (docs/extensions/agent/agent-api-render-checks.md,
+/// "Structure toggles"): one per layer in [`STRUCTURE_LAYERS`], and the
+/// family that makes `structure.cluster<C>.part<P>` and
+/// `structure.instance<I>.part<P>` on first use. Each hides what the
+/// stages read through `native_render::structure_toggles`.
+#[cfg(feature = "gpu")]
+fn declare_structure_toggles(hub: &hot_render::Hub) {
+    use native_render::structure_toggles::{self as structure, Target};
+    for layer in STRUCTURE_LAYERS {
+        let target = Target::Layer(layer);
+        hub.declare_toggle_with(
+            &target.toggle(),
+            true,
+            &format!("the structure parts of layer {layer} (off: skipped; objects have pass.*)"),
+            move |on| structure::set_drawn(target, on),
+        );
+    }
+    hub.declare_toggle_family(
+        structure::PREFIX,
+        "one structure part in every layer it draws (render.pick names them)",
+        structure::apply,
+    );
 }
 
 /// `edit.*` over the runtime's memory; the edit arena's link.

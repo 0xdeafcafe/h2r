@@ -251,6 +251,8 @@ pub mod native_world_layers_glue;
 pub mod scene_glue;
 #[cfg(feature = "gpu")]
 pub mod render_object;
+#[cfg(feature = "gpu")]
+pub mod render_pick;
 pub mod new_maps;
 #[cfg(feature = "test-maps")]
 pub mod test_maps;

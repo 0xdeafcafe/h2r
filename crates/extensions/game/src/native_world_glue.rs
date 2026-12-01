@@ -162,6 +162,12 @@ impl Ready {
     }
 }
 
+/// The shader tag (by tag index) a world material draws, by the load's
+/// own material slots.
+fn shader_of(ready: &Ready, material: u16) -> Option<u32> {
+    ready.layer3.shaders.get(usize::from(material)).map(|t| t.0 & 0xffff)
+}
+
 /// The renderer's device and queue, set once when the renderer is
 /// installed (`render_glue::install_game`).
 static RENDER_DEVICE: OnceLock<(wgpu::Device, wgpu::Queue)> = OnceLock::new();
@@ -319,6 +325,50 @@ pub struct Glue {
 }
 
 impl Host for Glue {
+    fn pick_structure(
+        &self,
+        mem: &dyn GuestMemory,
+        origin: [f32; 3],
+        dir: [f32; 3],
+        max: f32,
+    ) -> Result<render_bridge::native_world::StructurePick, String> {
+        use render_bridge::native_world::{StructureHit, StructurePick};
+        let (ready, key) = {
+            let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            let ready = current_ready(&state, mem)
+                .ok_or("the active BSP's world is not resident (it is loading, or no BSP is active)")?;
+            (Arc::clone(ready), state.key.clone().ok_or("the world has no key")?)
+        };
+        let guard = ready
+            .gpu
+            .try_lock()
+            .map_err(|_| "the GPU world is busy with a frame: ask again".to_owned())?;
+        let world = guard.as_ref().ok_or("the world's GPU resources are released")?.world();
+        let hits = native_render::world_pick::pick(world, origin, dir, max)
+            .into_iter()
+            .map(|hit| {
+                let shader = shader_of(&ready, hit.material);
+                let mut same_material: Vec<(u8, u8)> = world
+                    .draws
+                    .iter()
+                    .filter(|d| d.owner == hit.owner && shader.is_some() && shader_of(&ready, d.material) == shader)
+                    .map(|d| (3, d.part))
+                    .chain(
+                        world
+                            .transparents
+                            .iter()
+                            .filter(|d| d.owner == hit.owner && shader.is_some() && shader_of(&ready, d.material) == shader)
+                            .map(|d| (15, d.part)),
+                    )
+                    .collect();
+                same_material.sort_unstable();
+                same_material.dedup();
+                StructureHit { hit, shader, same_material }
+            })
+            .collect();
+        Ok(StructurePick { map: key.map, bsp: key.index, hits })
+    }
+
     fn retire_bsp(&self) {
         self.retire_stale_bsp();
     }
@@ -394,8 +444,10 @@ impl Host for Glue {
             // The part is not among `section_parts`: it draws nothing.
             logging::gap!((), "one_frame: visible BSP {owner:?} part {part} has no opaque material program; it draws nothing");
         }
-        let parts = display_section_parts(owners, &ready.section_parts, &bounds, &frustum);
+        let mut parts = display_section_parts(owners, &ready.section_parts, &bounds, &frustum);
         drop(bounds);
+        // `render.toggle structure.layer3` and `structure.cluster<C>.part<P>`.
+        native_render::structure_toggles::retain_drawn(3, &mut parts);
         if parts.is_empty() { return; }
         let stencil = (gfx::state::StencilState::default(), Vec::new());
         let (device, color, depth) = pipeline_target();

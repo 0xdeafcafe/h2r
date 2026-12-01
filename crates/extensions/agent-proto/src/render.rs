@@ -886,6 +886,112 @@ pub struct RenderObject {
     pub views: Vec<RenderObject>,
 }
 
+/// `render.pick`: what is under one point of the main view
+/// (docs/extensions/agent/agent-api-render-checks.md, "render.pick").
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RenderPickParams {
+    /// Across the window: pixels, or a fraction `0..=1` when both `x` and
+    /// `y` are at most 1 and `unit` does not say otherwise.
+    pub x: f32,
+    /// Down the window, as `x`.
+    pub y: f32,
+    /// `pixels` or `fraction`; without it, `fraction` when `x` and `y` are
+    /// both at most 1, else `pixels`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unit: Option<String>,
+    /// A view key (`game:0:0`); without it the main player view, as
+    /// `render.object` chooses it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub view: Option<String>,
+    /// Hits to answer, nearest first (default 8).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<usize>,
+}
+
+/// `render.pick`'s `kind`s.
+pub mod pick_kind {
+    pub const STRUCTURE: &str = "structure";
+    pub const OBJECT: &str = "object";
+}
+
+/// One native draw part of the picked cluster whose material is the hit's:
+/// what `render.toggle structure.layer<N>` and
+/// `structure.cluster<C>.part<P>` switch.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PickPart {
+    pub layer: u8,
+    pub part: u8,
+    /// The `render.toggle` name that hides exactly this part.
+    pub toggle: String,
+}
+
+/// One hit of `render.pick`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct PickHit {
+    /// One of [`pick_kind`].
+    pub kind: String,
+    /// Along the ray from the camera, world units.
+    pub distance: f32,
+    pub point: [f32; 3],
+    /// A structure hit's cluster (none for instanced geometry), or an
+    /// object's cluster as the guest holds it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cluster: Option<u16>,
+    /// A structure hit's instanced-geometry placement.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instance: Option<u16>,
+    /// The active BSP's index in the scenario.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bsp: Option<u16>,
+    /// A structure hit's index into the BSP's materials.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub material: Option<u16>,
+    /// A structure hit's part in its section, and the triangle in it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub part: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub triangle: Option<u32>,
+    /// A structure hit's shader tag name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shader: Option<String>,
+    /// A structure hit's native draw parts with this material, by layer.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parts: Vec<PickPart>,
+    /// An object's id as `world.object` takes it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    /// An object's handle, `0xe3d00161`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub handle: Option<String>,
+    /// An object's definition tag name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub definition: Option<String>,
+    /// An object's region and permutation when known (not read today).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub region: Option<String>,
+    /// What the hit was tested against: `triangles` (the drawn world) or
+    /// `bounding_sphere`.
+    pub tested: String,
+}
+
+/// `render.pick`'s answer.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct RenderPick {
+    /// The sealed frame the answer is for.
+    pub frame: u64,
+    pub view: String,
+    /// The window size the point was taken against, `[w, h]`.
+    pub window: [u32; 2],
+    pub origin: [f32; 3],
+    pub direction: [f32; 3],
+    /// Nearest first.
+    pub hits: Vec<PickHit>,
+    /// Things the pick could not test, as sentences.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<String>,
+}
+
 /// `render.scene`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct SceneParams {

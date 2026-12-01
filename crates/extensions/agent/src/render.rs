@@ -23,6 +23,8 @@
 //! - `render.scene`: the host's [`SceneSource`] ([`set_scene_source`]).
 //! - `render.object`: why one object is or is not drawn, the host's
 //!   [`ObjectSource`] ([`set_object_source`]) over the guest's memory.
+//! - `render.pick`: what is under a point of the main view, the host's
+//!   [`PickSource`] ([`set_pick_source`]) over the guest's memory.
 //! - `render.parity`: compares one presented reference frame to a private
 //!   rendering of its sealed scene, through the host's [`ParitySource`].
 //!
@@ -38,7 +40,7 @@ use timeline::host_clock::Instant;
 use agent_proto::{
     CaptureCamera, CaptureLighting, CaptureReply, CaptureSource, CompareParams, DrawRecord, FrameCaptureParams,
     FrameParams, FrameRecord, FrameReply, ParityParams, PassRecord, RenderStats, RpcError,
-    RenderObject, RenderObjectParams, SceneParams, SceneReply, code, method,
+    RenderObject, RenderObjectParams, RenderPickParams, SceneParams, SceneReply, code, method,
 };
 use live_proto::maps::{MapId, Sha256};
 use serde_json::{Map, Value};
@@ -371,6 +373,26 @@ pub fn add_methods(agent: &Agent, probe: &'static FrameProbe, sources: RenderSou
     });
 }
 
+/// The shape of `render.pick`'s params: a finite point, a known unit, a
+/// limit above 0.
+fn validate_pick(p: &RenderPickParams) -> Result<(), RpcError> {
+    let bad = |m: String| RpcError::new(code::INVALID_PARAMS, m);
+    if !(p.x.is_finite() && p.y.is_finite()) || p.x < 0.0 || p.y < 0.0 {
+        return Err(bad("x and y are window pixels or 0..1 fractions: finite and not negative".into()));
+    }
+    match p.unit.as_deref() {
+        None | Some("pixels") | Some("fraction") => {}
+        Some(other) => return Err(bad(format!("unit {other:?} is not pixels or fraction"))),
+    }
+    if p.unit.as_deref() == Some("fraction") && (p.x > 1.0 || p.y > 1.0) {
+        return Err(bad("a fraction is 0..1".into()));
+    }
+    if p.limit == Some(0) {
+        return Err(bad("limit is at least 1".into()));
+    }
+    Ok(())
+}
+
 // ---- render.scene and render.parity: filled by the host ----
 
 /// Fills `render.scene` (boot's scene glue registers it).
@@ -382,6 +404,12 @@ pub type SceneSource = fn(dump: bool) -> Result<agent_proto::SceneReply, String>
 pub type ObjectSource =
     fn(&mut dyn guest_layout::GuestMemory, handle: u32, view: Option<&str>) -> Result<RenderObject, String>;
 
+/// Fills `render.pick`: what is under a point of a view at the last sealed
+/// frame, read with the guest's memory (the objects' spheres, the world's
+/// ray). The agent has checked the params' shape.
+pub type PickSource =
+    fn(&mut dyn guest_layout::GuestMemory, &agent_proto::RenderPickParams) -> Result<agent_proto::RenderPick, String>;
+
 mod parity;
 pub use parity::{ParityRequest, ParitySource};
 
@@ -389,6 +417,7 @@ pub use parity::{ParityRequest, ParitySource};
 pub struct Hosted {
     scene: Mutex<Option<SceneSource>>,
     object: Mutex<Option<ObjectSource>>,
+    pick: Mutex<Option<PickSource>>,
     parity: Mutex<Option<ParitySource>>,
     /// The last tick that ended; `u64::MAX` before the first.
     last_tick: AtomicU64,
@@ -408,6 +437,7 @@ impl Hosted {
         Hosted {
             scene: Mutex::new(None),
             object: Mutex::new(None),
+            pick: Mutex::new(None),
             parity: Mutex::new(None),
             last_tick: AtomicU64::new(u64::MAX),
         }
@@ -423,6 +453,14 @@ impl Hosted {
 
     pub fn set_object_source(&self, f: ObjectSource) {
         *self.object.lock().unwrap_or_else(|e| e.into_inner()) = Some(f);
+    }
+
+    pub fn set_pick_source(&self, f: PickSource) {
+        *self.pick.lock().unwrap_or_else(|e| e.into_inner()) = Some(f);
+    }
+
+    fn pick_source(&self) -> Option<PickSource> {
+        *self.pick.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     fn object_source(&self) -> Option<ObjectSource> {
@@ -471,6 +509,11 @@ impl Hosted {
 /// Registers `render.object`'s source (boot's scene glue).
 pub fn set_object_source(f: ObjectSource) {
     HOSTED.set_object_source(f);
+}
+
+/// Registers `render.pick`'s source (boot's scene glue).
+pub fn set_pick_source(f: PickSource) {
+    HOSTED.set_pick_source(f);
 }
 
 /// Registers `render.scene`'s source (boot's scene glue).
@@ -994,6 +1037,18 @@ pub fn add_frame_methods(agent: &Agent, capture: &'static FrameCapture, hosted: 
         })?;
         reply_object.id = p.id;
         reply(serde_json::to_value(reply_object))
+    });
+    agent.add_game_method(method::RENDER_PICK, Access::Read, move |v, ctx| {
+        let p: RenderPickParams = serde_json::from_value(v).map_err(invalid)?;
+        validate_pick(&p)?;
+        let source = hosted.pick_source().ok_or_else(|| {
+            RpcError::new(
+                code::UNAVAILABLE,
+                "render.pick reads the sealed scene's camera and the native world, and nothing registered a source",
+            )
+        })?;
+        let answer = ctx.with_guest(|m| source(m, &p).map_err(|e| RpcError::new(code::UNAVAILABLE, e)))?;
+        reply(serde_json::to_value(answer))
     });
     agent.add_game_method(method::RENDER_PARITY, Access::Act, move |v, ctx| {
         let p: ParityParams = serde_json::from_value(v).map_err(invalid)?;
@@ -1519,6 +1574,48 @@ mod frame_scene_tests {
         assert!(bad["error"]["message"].as_str().unwrap().contains("no view game:9:9"));
         let strange = ask(json!({"id": "0xe3d00161", "views": 1}));
         assert_eq!(strange["error"]["code"], code::INVALID_PARAMS, "{strange}");
+    }
+
+    fn picked(_: &mut dyn guest_layout::GuestMemory, p: &RenderPickParams) -> Result<agent_proto::RenderPick, String> {
+        Ok(agent_proto::RenderPick {
+            view: p.view.clone().unwrap_or_else(|| "game:0:0".into()),
+            hits: vec![agent_proto::PickHit {
+                kind: agent_proto::pick_kind::STRUCTURE.into(),
+                distance: p.x + p.y,
+                tested: "triangles".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        })
+    }
+
+    #[test]
+    fn render_pick_checks_its_params_and_says_why_without_a_source() {
+        let r = Rig::new();
+        let ask = |p: Value| {
+            r.send(method::RENDER_PICK, p);
+            r.agent.on_tick(&mut WithGuest(guest_layout::testing::FakeGuest::new()));
+            serde_json::from_str::<Value>(&r.rx.recv_timeout(Duration::from_millis(200)).unwrap()).unwrap()
+        };
+        let e = ask(json!({"x": 0.5, "y": 0.5}));
+        assert_eq!(e["error"]["code"], code::UNAVAILABLE, "{e}");
+        assert!(e["error"]["message"].as_str().unwrap().contains("nothing registered"));
+        r.hosted.set_pick_source(picked);
+        let ok = ask(json!({"x": 400, "y": 300, "view": "game:0:1"}));
+        assert_eq!(ok["result"]["view"], "game:0:1", "{ok}");
+        assert_eq!(ok["result"]["hits"][0]["kind"], "structure");
+        assert_eq!(ok["result"]["hits"][0]["distance"], 700.0);
+        for bad in [
+            json!({"x": -1, "y": 0}),
+            json!({"x": 2, "y": 0.5, "unit": "fraction"}),
+            json!({"x": 1, "y": 1, "unit": "feet"}),
+            json!({"x": 1, "y": 1, "limit": 0}),
+            json!({"x": 1}),
+            json!({"x": 1, "y": 1, "z": 1}),
+        ] {
+            let e = ask(bad.clone());
+            assert_eq!(e["error"]["code"], code::INVALID_PARAMS, "{bad}: {e}");
+        }
     }
 
     #[test]

@@ -200,6 +200,33 @@ fn a_toggle_with_a_setter_hands_it_every_change() {
 }
 
 #[test]
+fn a_toggle_family_makes_a_name_on_first_use_and_refuses_the_rest() {
+    use std::sync::{Arc, Mutex};
+    let hub = Hub::new();
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let log = Arc::clone(&seen);
+    hub.declare_toggle_family("structure.part", "a structure part", move |name, on| {
+        if name.ends_with("x") {
+            return Err(format!("{name} is not a part"));
+        }
+        log.lock().unwrap().push((name.to_owned(), on));
+        Ok(())
+    });
+    assert!(hub.toggle("structure.part1").is_none(), "not listed before it is used");
+    assert!(hub.set_toggle("structure.partx", Some(false)).unwrap_err().contains("not a part"));
+    assert!(hub.set_toggle("elsewhere", Some(false)).unwrap_err().contains("no toggle"));
+    let t = hub.set_toggle("structure.part1", Some(false)).unwrap();
+    assert!(!t.on && t.default && t.about == "a structure part");
+    assert!(hub.toggles().iter().any(|t| t.name == "structure.part1" && !t.on));
+    hub.set_toggle("structure.part1", None).unwrap();
+    assert_eq!(
+        *seen.lock().unwrap(),
+        [("structure.part1".into(), false), ("structure.part1".into(), false), ("structure.part1".into(), true)],
+        "made with the state asked, then set, then reset"
+    );
+}
+
+#[test]
 fn dumps_queue_for_the_provider() {
     let hub = Hub::new();
     assert!(!hub.dumps_pending());

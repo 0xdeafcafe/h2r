@@ -157,6 +157,10 @@ pub mod particle_system;
 pub mod particles;
 // Live pass switches (`render.toggle`'s `pass.*`): pure, read by render-bridge too.
 pub mod passes;
+// Live structure switches (`render.toggle`'s `structure.*`), and the ray
+// `render.pick` casts at the drawn world.
+pub mod structure_toggles;
+pub mod world_pick;
 #[cfg(feature = "gpu")]
 pub mod pass_state;
 #[cfg(feature = "gpu")]
