@@ -45,6 +45,12 @@ panics with the shader and its layer mask.
 non-zero and opens the view before it walks the models. It requests
 missing models through `Host::want` and leaves the view empty that frame.
 
+The load compiles every drawn part of each section, a transparent one
+(kind 4) too, so the layer-15 items of a part with no layer 3 find their
+part in `LitObjects::plan_layer_item`. A part the model's own materials
+leave out of its layers has no part there, and the item's plan names
+`NoPart`.
+
 The loaded set supplies each section's node map and disc-ordered part
 headers. Retail reads these parts through the resident section pointer
 at `0x00044a33`. The native item and layer walks read the mounted

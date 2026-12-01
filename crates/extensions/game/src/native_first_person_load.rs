@@ -541,8 +541,10 @@ fn lit_parts(
                 },
             ));
         }
+        // Every drawn part, a transparent one too: its layer-15 items (the
+        // sorted pass `0x00040870`) name it as the scene's objects' do.
         let parts: Vec<_> = geometry.parts.iter().enumerate()
-            .filter(|(_, part)| part.is_drawn() && part.kind != load::PART_TRANSPARENT)
+            .filter(|(_, part)| part.is_drawn())
             .map(|(index, part)| (index as u8, part.material, geometry.part_triangles(part)))
             .collect();
         let vertex_count = section.vertices.positions.len();
@@ -566,7 +568,7 @@ fn lit_parts(
                 .parts
                 .iter()
                 .enumerate()
-                .filter(|(_, part)| part.is_drawn() && part.kind != load::PART_TRANSPARENT)
+                .filter(|(_, part)| part.is_drawn())
                 .filter_map(|(index, part)| {
                     Some((
                         index as u8,
@@ -579,7 +581,7 @@ fn lit_parts(
                 .parts
                 .iter()
                 .enumerate()
-                .filter(|(_, part)| part.is_drawn() && part.kind != load::PART_TRANSPARENT)
+                .filter(|(_, part)| part.is_drawn())
                 .filter_map(|(index, part)| {
                     Some((index as u8, native_render::object_program_gpu::lit_listed(&geometry.indices, part)?))
                 })

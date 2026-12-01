@@ -332,6 +332,24 @@ pub fn record_owner(mem: &dyn GuestRead, record: u16) -> Option<RecordOwner> {
 /// pointer to the record's `+0x44`), confirmed by the owner's body `+0xcc`
 /// naming that record.
 pub fn lighting_owner(mem: &dyn GuestRead, lighting: u32) -> Option<u32> {
+    let (index, owner) = cache_record(mem, lighting)?;
+    let state = render_state(mem, owner)?;
+    (state != u32::MAX && state & 0xffff == index).then_some(owner)
+}
+
+/// The owner handle of the render-state cache record that `lighting` (a
+/// pointer to the record's `+0x44`) points into, without asking the
+/// owner's body to name the record back. A record the first person's
+/// private setup built holds the lighting its own pass refreshed for the
+/// view model's owner, which the guest's bodies never name
+/// (`native_scene_lists::setup::sections` checks the record's owner
+/// when it builds the record).
+pub fn cache_owner(mem: &dyn GuestRead, lighting: u32) -> Option<u32> {
+    cache_record(mem, lighting).map(|(_, owner)| owner)
+}
+
+/// The cache record index and owner `lighting` points into.
+fn cache_record(mem: &dyn GuestRead, lighting: u32) -> Option<(u32, u32)> {
     let record = lighting.checked_sub(CACHE_LIGHTING)?;
     let cache = mem.read_u32(RENDER_STATE_CACHE)?;
     if cache == 0 {
@@ -345,9 +363,7 @@ pub fn lighting_owner(mem: &dyn GuestRead, lighting: u32) -> Option<u32> {
     if index >= mem.read_u32(cache + ARRAY_HIGH_WATER)? {
         return None;
     }
-    let owner = mem.read_u32(record + CACHE_OWNER)?;
-    let state = render_state(mem, owner)?;
-    (state != u32::MAX && state & 0xffff == index).then_some(owner)
+    Some((index, mem.read_u32(record + CACHE_OWNER)?))
 }
 
 /// The render record index of a geometry item (build `0x0004cbf0`, the
@@ -653,9 +669,12 @@ mod tests {
         assert!(unresolved(&m));
         m.w(CACHE + 0x38, 64);
         assert!(!unresolved(&m));
-        // The owner's cache handle names another record (a stale cache).
+        // The owner's cache handle names another record (a stale cache):
+        // the record still names its owner for a private record.
         m.w(BODIES + 0x1000 + BODY_RENDER_STATE, 0x4009_0009);
         assert!(unresolved(&m));
+        assert_eq!(cache_owner(&m, lighting(8)), Some(a));
+        assert_eq!(cache_owner(&m, lighting(8) + 4), None, "not at a record's +0x44");
         m.w(BODIES + 0x1000 + BODY_RENDER_STATE, u32::MAX);
         assert!(unresolved(&m));
         m.w(BODIES + 0x1000 + BODY_RENDER_STATE, 0x4008_0008);
