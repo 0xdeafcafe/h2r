@@ -188,8 +188,9 @@ impl ReportHost for Rt {
         self.go("damage report unit c9e70", c).await;
     }
 
-    async fn special_report(&mut self, victim: Datum, flags: u32) {
-        self.go("damage report special 119280", GuestCall::new(SPECIAL_REPORT).eax(victim.raw()).args([flags])).await;
+    async fn special_report(&mut self, victim: Datum, flags: u32, report: u32) {
+        let c = GuestCall::new(SPECIAL_REPORT).eax(victim.raw()).ebx(report).args([flags]);
+        self.go("damage report special 119280", c).await;
     }
 }
 

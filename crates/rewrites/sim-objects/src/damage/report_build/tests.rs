@@ -20,8 +20,8 @@ impl ReportHost for S {
     async fn unit_report(&mut self, victim: Datum, flags: u32, record: u32, report: u32) {
         self.calls.push(format!("c9e70 {:x} {flags:x} {record:x} {report:x}", victim.raw()));
     }
-    async fn special_report(&mut self, victim: Datum, flags: u32) {
-        self.calls.push(format!("119280 {:x} {flags:x}", victim.raw()));
+    async fn special_report(&mut self, victim: Datum, flags: u32, report: u32) {
+        self.calls.push(format!("119280 {:x} {flags:x} {report:x}", victim.raw()));
     }
 }
 
@@ -119,5 +119,5 @@ fn a_unit_victim_and_a_type_12_victim_run_their_callees() {
     let (mut s, v) = world(12);
     s.m.write_u32(FRAME + 0x30, 0x1234);
     run(&mut s, v);
-    assert_eq!(s.calls, [format!("119280 {:x} 1234", v.raw())]);
+    assert_eq!(s.calls, [format!("119280 {:x} 1234 {REPORT:x}", v.raw())]);
 }

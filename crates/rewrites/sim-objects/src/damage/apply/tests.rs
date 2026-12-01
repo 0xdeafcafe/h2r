@@ -46,7 +46,7 @@ impl ReportHost for S {
     async fn unit_report(&mut self, victim: Datum, _flags: u32, _record: u32, report: u32) {
         self.log.push(format!("report {:x} at {report:x}", victim.raw()));
     }
-    async fn special_report(&mut self, _victim: Datum, _flags: u32) {}
+    async fn special_report(&mut self, _victim: Datum, _flags: u32, _report: u32) {}
 }
 
 impl ApplyHost for S {

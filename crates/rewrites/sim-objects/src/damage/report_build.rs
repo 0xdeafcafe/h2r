@@ -17,7 +17,7 @@
 //! over 0 (to 3).
 //!
 //! Then a unit victim runs `c9e70(victim, frame flags, record, report)`;
-//! a victim of type 12 runs `119280(victim, frame flags)`.
+//! a victim of type 12 runs `119280(victim, frame flags)` with the report in `ebx`.
 
 use std::future::Future;
 
@@ -34,8 +34,8 @@ pub const KIND_SPECIAL: u8 = 12;
 pub trait ReportHost: GuestMem {
     /// `c9e70(stack: victim, frame flags, record, report)`.
     fn unit_report(&mut self, victim: Datum, flags: u32, record: u32, report: u32) -> impl Future<Output = ()> + Send;
-    /// `119280(eax: victim; stack: frame flags)`.
-    fn special_report(&mut self, victim: Datum, flags: u32) -> impl Future<Output = ()> + Send;
+    /// `119280(eax: victim, ebx: report; stack: frame flags)`.
+    fn special_report(&mut self, victim: Datum, flags: u32, report: u32) -> impl Future<Output = ()> + Send;
 }
 
 fn copy3<H: GuestMem>(h: &mut H, from: u32, to: u32) {
@@ -122,7 +122,7 @@ pub async fn build_report<H: ReportHost>(h: &mut H, report: u32, frame: u32, rec
     if unit_kind(kind) {
         h.unit_report(victim, fword, record, report).await;
     } else if (1u32 << (kind & 31)) & 0x1000 != 0 {
-        h.special_report(victim, fword).await;
+        h.special_report(victim, fword, report).await;
     }
 }
 
