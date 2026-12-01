@@ -157,7 +157,9 @@ fn plan(c: &CpuAbi, g: &mut impl CollisionMemory, world: &CollisionWorld) -> Res
     let capacity = m.u32(array.wrapping_add(l::CAPACITY))? & l::CAPACITY_MASK;
     // A size past the capacity never equals it: retail writes on past the
     // block without growing.
-    let room = capacity.checked_sub(size).ok_or(Bail::Data)?;
+    let room = capacity
+        .checked_sub(size)
+        .ok_or_else(|| crate::data_bail("mopp_box", format_args!("array size {size} past capacity {capacity}")))?;
     let Found { keys, frames } = tree.query_box(&corners, usize::MAX)?;
     let growth = if keys.len() > room as usize {
         Some(grow(&*g, array, data, size, &keys)?)

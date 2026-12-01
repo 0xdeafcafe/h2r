@@ -68,7 +68,7 @@ impl Header {
         let w = |at: u32| u32::from_le_bytes(b[at as usize..at as usize + 4].try_into().unwrap());
         let size = w(SIZE);
         if size < HEADER_BYTES || size - HEADER_BYTES > MAX_BYTECODE {
-            return Err(Bail::Data);
+            return Err(crate::data_bail("mopp_box", format_args!("code {code:#x}: header size {size:#x} outside {HEADER_BYTES:#x}..+{MAX_BYTECODE:#x}")));
         }
         Ok(Self {
             origin: [w(0), w(4), w(8)],

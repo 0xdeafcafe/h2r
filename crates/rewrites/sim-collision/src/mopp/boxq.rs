@@ -112,7 +112,11 @@ impl Corners {
     pub fn check(&self) -> Result<(), Bail> {
         let inside = |v: i32| (-CORNER_LIMIT..CORNER_LIMIT).contains(&v);
         let ok = (0..3).all(|a| self.lo[a] <= self.hi[a] && inside(self.lo[a]) && inside(self.hi[a]));
-        if ok { Ok(()) } else { Err(Bail::Data) }
+        if ok {
+            Ok(())
+        } else {
+            Err(crate::data_bail("mopp_box", format_args!("corners {:?}..{:?} outside the +-{CORNER_LIMIT:#x} box", self.lo, self.hi)))
+        }
     }
 
     fn wide(&self) -> ([i64; 3], [i64; 3]) {
@@ -166,7 +170,7 @@ impl Tree {
     /// [`Bail::Data`], nesting past [`MAX_FRAMES`] is [`Bail::Depth`].
     pub fn query_box(&self, q: &Corners, room: usize) -> Result<Found, Bail> {
         if self.guest_only() {
-            return Err(Bail::Data);
+            return Err(crate::data_bail("mopp_box", format_args!("a guest-only program")));
         }
         q.check()?;
         let (lo, hi) = q.wide();
@@ -220,7 +224,7 @@ impl Tree {
                         found.keys.push(key);
                         break;
                     }
-                    Node::Trap { .. } => return Err(Bail::Data),
+                    Node::Trap { .. } => return Err(crate::data_bail("mopp_box", format_args!("a trap node was reached"))),
                 };
                 n = match (visit_low, visit_high) {
                     (true, true) => {

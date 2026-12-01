@@ -316,6 +316,8 @@ fn inverted_and_far_boxes_bail() {
         hi: [0, 0, 0],
     };
     assert_eq!(t.query_box(&far, usize::MAX), Err(Bail::Data));
+    let cause = crate::take_data_cause().expect("a refused box names its corners");
+    assert!(cause.starts_with("mopp_box: corners"), "{cause}");
     let edge = Corners {
         lo: [-CORNER_LIMIT, 0, 0],
         hi: [CORNER_LIMIT - 1, 0, 0],
