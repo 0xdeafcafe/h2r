@@ -38,6 +38,7 @@ pub mod recovery;
 pub mod replication;
 pub mod reports;
 pub mod rules;
+pub mod rtc;
 #[doc(hidden)]
 pub mod samples;
 pub mod screenshots;
@@ -339,6 +340,9 @@ pub mod lxm {
     pub const SESSIONS_WRITE: &str = "sessions.write";
     /// The co-op relay socket of a session the token's account is in.
     pub const SESSIONS_RELAY: &str = "sessions.relay";
+    /// WebRTC signalling in a session the token's account is in
+    /// (`/v1/sessions/{id}/rtc`, crate::rtc).
+    pub const SESSIONS_RTC: &str = "sessions.rtc";
     pub const TITLES_WRITE: &str = "titles.write";
     pub const INVITES_WRITE: &str = "invites.write";
     /// Listing only the caller's open invites.
