@@ -153,6 +153,15 @@ A `Mount` (the object's node matrices and the effect's locations) gives a
 start its locations: the walk then filters them and places each with
 `place_record`. A start with none has the one location at its `Place`.
 
+The live game does not run `place_record`: nothing binds `0x178bc0`, `0x178c80`,
+`0x179020`, `0x17af30` or `0x17aec0` (the event clock `0x1792b0` is a port whose
+location walk and emitters are guest calls), so the lifted image places every
+location, including the first-person branch (`0x179020` sets its first-person
+flag when the effect has a view-model and `0x155760` answers 0; `0x17aec0` then
+takes a flagged node from `0x1664da`: the block's `+0x2060` frame, which the
+render-time `0x165f16` writes from the render camera `0x4b9da0`, composed with
+the slot's node at `+0x314`). `place_record` is the theater playback's.
+
 Named gaps, each logged once and carried on: the view-model's hand matrices
 a flagged node reads (`1664a5`, `1664da`) and the visible-cluster shift
 (`3eb20`, `3ebd0`) of `178bc0`, which only the live game's views answer (the
