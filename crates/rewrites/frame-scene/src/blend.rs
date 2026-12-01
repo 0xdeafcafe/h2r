@@ -485,28 +485,37 @@ fn blend_layer_items(a: &FrameScene, b: &FrameScene, va: &View, vb: &View, camer
     use std::collections::HashMap;
     let space = space(va, vb, camera);
     let t = out.alpha;
-    type Key = (u8, InstanceKey, crate::object::ItemKey, u8, u8);
-    let mut earlier: HashMap<Key, &[Row]> = HashMap::new();
+    // The record's model is part of the key, and equal keys pair in order:
+    // the first person's arms and look-down body hold items of one owner
+    // with one key (record, shader, section, part) and different models.
+    type Key = (u8, InstanceKey, crate::object::ItemKey, u8, u8, u32);
+    let mut earlier: HashMap<Key, Vec<&[Row]>> = HashMap::new();
     for pass in a.layers_of(va) {
         for item in a.items_of(pass) {
             if let LayerOwner::Object(owner) = item.owner {
-                earlier.insert((pass.layer, owner, item.key, item.pass, item.level), a.rows_of_item(item));
+                earlier
+                    .entry((pass.layer, owner, item.key, item.pass, item.level, item.model))
+                    .or_default()
+                    .push(a.rows_of_item(item));
             }
         }
     }
+    let mut seen: HashMap<Key, usize> = HashMap::new();
     for pass in b.layers_of(vb) {
         for item in b.items_of(pass) {
             let LayerOwner::Object(owner) = item.owner else { continue };
             if item.rows.is_empty() {
                 continue;
             }
+            let key = (pass.layer, owner, item.key, item.pass, item.level, item.model);
+            let nth = *seen.entry(key).and_modify(|n| *n += 1).or_insert(0);
             let moved = |ib: &Instance| {
                 a.instance(va, owner).is_some_and(|ia| !ib.teleported && ia.model == ib.model)
             };
             let rows = b
                 .instance(vb, owner)
                 .filter(|ib| moved(ib))
-                .and_then(|_| earlier.get(&(pass.layer, owner, item.key, item.pass, item.level)))
+                .and_then(|_| earlier.get(&key).and_then(|v| v.get(nth)))
                 .and_then(|ra| blend_rows(ra, b.rows_of_item(item), t, space.as_ref()));
             match rows {
                 Some(rows) => {

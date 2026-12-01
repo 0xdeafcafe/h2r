@@ -405,6 +405,55 @@ fn two_models_under_one_key_each_blend_with_their_own() {
     assert!(close(out.nodes[1].position, twice), "the second, not the first: {:?}", out.nodes[1].position);
 }
 
+/// The first person's arms and look-down body hold layer items of one
+/// owner with one key and different models. Each item blends with its own
+/// model's item of A, and so draws the rows its part does; keyed without
+/// the model, the arms' item paired with the body's rows and drew the
+/// body's pose.
+#[test]
+fn layer_items_of_two_models_under_one_key_blend_with_their_own() {
+    use crate::layer::{LayerInputs, LayerItem, LayerOwner, LayerPass};
+    let ahead = |yaw: f32, d: f32| node([d * yaw.cos(), d * yaw.sin(), 0.0], yaw);
+    let make = |yaw: f32, tick| {
+        let mut s = scene(ViewKind::FirstPerson, looking(yaw, [0.0; 3]), ahead(yaw, 1.0), tick);
+        let body = ahead(yaw, 2.0);
+        s.nodes.push(body);
+        s.rows.extend(rows_of(&body));
+        s.instances.push(Instance { model: 3, nodes: 1..2, parts: 1..2, ..s.instances[0].clone() });
+        s.parts.push(PartDraw { instance: 1, rows: 3..6, ..s.parts[0].clone() });
+        s.views[0].instances = 0..2;
+        s.layer_passes.push(LayerPass {
+            layer: 1, stencil_off: true, texaccum: true, items: 0..2, remainder: 0, inputs: LayerInputs::default(),
+        });
+        s.views[0].layers = 0..1;
+        for (model, part_rows) in [(2, 0u32), (3, 3)] {
+            let rows = s.rows[part_rows as usize..part_rows as usize + 3].to_vec();
+            let r = s.rows.len() as u32;
+            s.rows.extend(rows);
+            s.layer_items.push(LayerItem {
+                slot: model,
+                key: part_key(),
+                level: 0,
+                pass: 0,
+                owner: LayerOwner::Object(InstanceKey(7)),
+                model,
+                rows: r..r + 3,
+                lighting: None,
+                flags: PartFlags::NONE,
+                subparts: None,
+                refusal: None,
+                prt: None,
+            });
+        }
+        s
+    };
+    let (a, b) = (make(0.0, 1), make(std::f32::consts::FRAC_PI_2, 2));
+    let out = blend(&a, &b, 0.5);
+    assert_eq!(out.rows[6..9], out.rows[0..3], "the arms' item draws the arms' part rows");
+    assert_eq!(out.rows[9..12], out.rows[3..6], "the body's item draws the body's part rows");
+    assert_ne!(out.rows[6..9], out.rows[9..12]);
+}
+
 #[test]
 fn jump_display_frames_use_the_observer_eye_height_for_world_and_weapon() {
     // Sealed observer samples for standing, rising, the apex, falling and landing.

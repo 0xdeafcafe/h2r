@@ -545,7 +545,7 @@ The opaque object, first-person and model light passes take their model palette 
 | --- | --- | --- |
 | View cameras | position and fov lerp, orientation slerp (shortest path) | the view is cut or has no view of the same key in the older scene |
 | Object nodes (root and every node of the pose) | translation and scale lerp, rotation slerp | the object is new (no same-keyed instance in the older scene), `teleported`, another model or node count, a node moved more than `MAX_MOVE` (5 world units) in the tick, or a node is not a rotation times a scale |
-| Parts' palette rows | as nodes, row by row | the part has no same-keyed part, another row count, a row moved too far or is sheared or mirrored |
+| Parts' palette rows, and an object's layer items' rows | as nodes, row by row; a layer item pairs with the older scene's item of the same layer, owner, key, pass, level and record model, equal keys in order (the first person's arms and body share keys) | the part has no same-keyed part, another row count, a row moved too far or is sheared or mirrored |
 | First-person viewmodel nodes and rows | blended in the blended camera's space, so the weapon stays locked to the view | as above, measured in camera space |
 | Lights | position, colour and intensity lerp, direction nlerp, matched by datum and definition | no matching light |
 
