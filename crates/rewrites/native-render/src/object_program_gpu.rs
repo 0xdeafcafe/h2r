@@ -2694,6 +2694,12 @@ fn plan_layer_part_at_entry<'a>(
     if let Some(why) = item.refusal {
         return Err(R::Extraction(why));
     }
+    // What an unflagged draw's program reads of c[21..25] is what the last
+    // upload left: the frame's flagged draws all upload the one active
+    // structure's block, so those are its rows, the same every frame. The
+    // device shadow (`c18.structure`) is the guest's, rewritten by whatever
+    // else last set the registers, and varies from frame to frame.
+    let left = left_structure_rows(structure, c18.and_then(|c| c.structure));
     let structure = uploaded(item.flags, structure).map_err(|_| R::StructureParameters)?;
     if item.prt.is_some() && layer != PRT_LAYER {
         return Err(R::Prt(format!("a PRT stream in layer {layer}")));
@@ -2771,7 +2777,7 @@ fn plan_layer_part_at_entry<'a>(
             vertex.constants[first..end].copy_from_slice(&prt.constants[..end - first]);
         }
         let mut pixel = object_pixel_uniforms(&pixel_base, &compiled.implementation, &inputs).map_err(R::Constants)?;
-        with_device_structure_rows(compiled, structure, c18.and_then(|c| c.structure), &mut vertex, &mut pixel).map_err(R::Constants)?;
+        with_device_structure_rows(compiled, structure, left, &mut vertex, &mut pixel).map_err(R::Constants)?;
         let alpha_test = compiled.program.state.as_ref().ok_or_else(|| R::State("its pass has no state".into()))?.alpha_test;
         let imp = &compiled.implementation;
         let mut states = std::borrow::Cow::Borrowed(&imp.render_states);
@@ -2884,6 +2890,13 @@ fn uploaded(flags: PartFlags, structure: Option<&StructureParameters>) -> Result
     structure
         .map(Some)
         .ok_or_else(|| "the structure's parameter block, whose upload the draw was not given".into())
+}
+
+/// The `c[21..25]` an unflagged draw finds: the active structure's block
+/// when the frame has one (what every flagged draw uploads, so the same
+/// each frame), else the device shadow's (`device`).
+fn left_structure_rows(structure: Option<&StructureParameters>, device: Option<[[u32; 4]; 5]>) -> Option<[[u32; 4]; 5]> {
+    structure.map(|p| p.constants).or(device)
 }
 
 /// The draw of a pass `compiled` whose prologue uploaded `structure`, the
@@ -4493,6 +4506,18 @@ mod tests {
         assert_eq!(pixel.bump_mat[0], before_p.bump_mat[0], "stage 0 takes none");
         assert_eq!(pixel.bump_mat[1], [0.5, 1.5, 3.5, 2.5]);
         assert_eq!(pixel.bump_mat[3], [20.5, 21.5, 23.5, 22.5]);
+    }
+
+    /// The rows an unflagged draw finds do not follow the device shadow,
+    /// which differs from frame to frame: the same structure gives the same
+    /// rows over two frames' shadows.
+    #[test]
+    fn an_unflagged_draw_finds_the_same_rows_whatever_the_shadow_holds() {
+        let upload = StructureParameters { bump_env: [[0; 4]; 3], constants: [[7; 4]; 5], fog_colour: 0, scratch: [0; 13] };
+        let (frame_a, frame_b) = (Some([[1; 4]; 5]), Some([[9; 4]; 5]));
+        assert_eq!(left_structure_rows(Some(&upload), frame_a), left_structure_rows(Some(&upload), frame_b));
+        assert_eq!(left_structure_rows(Some(&upload), frame_a), Some([[7; 4]; 5]));
+        assert_eq!(left_structure_rows(None, frame_a), frame_a, "no block this frame: the shadow stands");
     }
 
     /// A draw whose prologue uploads no block (a shader without flag bit
