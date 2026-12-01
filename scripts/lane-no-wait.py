@@ -87,10 +87,13 @@ WAIT = re.compile(
 )
 
 REASON = (
-    "lanes never wait: no background commands, sleep, wait, polling loops, "
-    "Monitor, ScheduleWakeup or TaskOutput, and no compiling or running "
-    "(cargo, rustc, clang, h2 build/run). Read the code, commit, push and "
-    "report; the coordinator builds and tests"
+    "refused: lanes never wait (no background commands, sleep, wait, polling "
+    "loops, Monitor, ScheduleWakeup or TaskOutput) and compile only through "
+    "the two allowed forms, each ALONE in its own Bash command, nothing "
+    "chained before it: `cargo check -p <crate> [--tests]` and `cargo xtask "
+    "test -p <crate> [--disc] -E '<filter>'` (optionally `cd <dir> &&` first "
+    "and `2>&1 | tail -N` after). Run your other commands separately; a "
+    "refused compound command does not mean cargo is refused\n"
 )
 
 
