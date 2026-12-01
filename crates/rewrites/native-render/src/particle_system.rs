@@ -263,6 +263,11 @@ pub struct Look {
     /// colour 0, its alpha byte over 255.
     pub tint_mix: f32,
     pub _pad: f32,
+    /// The distortion pass's stage 1 bump matrix `[00, 01, 10, 11]`
+    /// (`BUMPENVMAT*`, `particle_material::bump_matrix`): the frame is read
+    /// at the pixel offset by it times the sprite's `rg` mapped to -1..1.
+    /// Zero for every other template.
+    pub bump: [f32; 4],
 }
 
 /// A particle as the GPU holds it: its state, then what the update
@@ -359,7 +364,9 @@ pub struct View {
     /// [`depth::CLAMP`]. Read only by the W-buffered draw.
     pub depth: [f32; 4],
     /// The eye's world position (`c[7]`), which the axis orientations
-    /// face and fade by; `w` unused.
+    /// face and fade by; `w` is the render scale, target texels to a guest
+    /// pixel, which the distortion draw offsets its frame read by
+    /// (`particle_set::view` leaves 1).
     pub eye: [f32; 4],
 }
 
@@ -420,9 +427,9 @@ mod tests {
     fn records_have_the_wgsl_sizes() {
         assert_eq!(size_of::<Property>(), 160);
         assert_eq!(size_of::<ColourProperty>(), 272);
-        assert_eq!(size_of::<Look>(), 16);
+        assert_eq!(size_of::<Look>(), 32);
         assert_eq!(size_of::<Held>(), 32);
-        assert_eq!(size_of::<Definition>(), 96 + 4 * 160 + 272 + 16 + 32);
+        assert_eq!(size_of::<Definition>(), 96 + 4 * 160 + 272 + 32 + 32);
         assert_eq!(std::mem::offset_of!(Definition, look) % 16, 0, "a WGSL struct member");
         assert_eq!(std::mem::offset_of!(Definition, held) % 16, 0, "a WGSL struct member");
         assert_eq!(size_of::<Particle>(), 160);

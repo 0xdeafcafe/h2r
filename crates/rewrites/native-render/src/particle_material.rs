@@ -60,6 +60,12 @@ pub const STREAM_TYPE: u8 = 0x2a;
 /// The emitter's stream: semantic 0 as four shorts (`0x0043f78f`), the
 /// corners `0x0023ed30` pushes inline.
 pub const STREAM_TYPE_OVERRIDE: u8 = 0x2b;
+/// The render target engine texture 23 is (`screen_look::engine_texture`):
+/// the frame as the distortion pass's `BUMPENVMAP` stage reads it.
+pub const FRAME_COPY_TARGET: u32 = 0x17;
+/// The stage whose bump matrix the distortion passes animate.
+#[cfg(feature = "gpu")]
+pub const BUMP_STAGE: u8 = 1;
 /// The program index is the system's class plus this.
 pub const PROGRAM_BASE: u32 = 7;
 /// `STIPPLEENABLE`, which the setup turns off.
@@ -426,17 +432,72 @@ fn frame_texture(
 
 /// What engine texture `id` binds on a particle's stage
 /// (`crate::screen_look::engine_texture`): a rasterizer data bitmap (14
-/// its image 0, 15 its image 1, the others image 0), or nothing for the
-/// cleared stage (4). A render target, the view's, the light's or a
-/// texture chosen at run time is the draw's.
+/// its image 0, 15 its image 1, the others image 0), nothing for the
+/// cleared stage (4), or the frame (23, target [`FRAME_COPY_TARGET`], the
+/// distortion pass's bump-mapped stage). Another render target, the view's,
+/// the light's or a texture chosen at run time is the draw's.
 #[cfg(feature = "gpu")]
 fn engine_texture(id: u8) -> Result<Texture, Refused> {
     use crate::screen_look::EngineTexture;
     match crate::screen_look::engine_texture(id) {
         EngineTexture::Rasterizer(offset) => Ok(Texture::Rasterizer { offset, image: i32::from(id == 15) }),
         EngineTexture::Cleared => Ok(Texture::Empty),
+        EngineTexture::Target(FRAME_COPY_TARGET) => Ok(Texture::Target { target: FRAME_COPY_TARGET }),
         _ => Err(Refused::EngineTexture),
     }
+}
+
+/// The D3D bump-environment matrix `[00, 01, 10, 11]` a pass's stage-state
+/// writes leave on `stage` (`writes` as
+/// [`crate::layer_pass::sample_with_frames_and_states`] gives them): the
+/// states `BUMPENVMAT00` 0x16, `01` 0x17, `10` 0x18, `11` 0x19
+/// (`tags::shader::ANIMATED_STAGE_STATES`, `0x00018560`), 0 where nothing
+/// wrote one (the pass's own stage states do not hold the matrix).
+#[cfg(feature = "gpu")]
+pub fn bump_of(writes: &[(u8, u8, u32)], stage: u8) -> [f32; 4] {
+    let mut m = [0.0f32; 4];
+    for &(s, state, bits) in writes {
+        if s == stage && (0x16..=0x19).contains(&state) {
+            m[usize::from(state - 0x16)] = f32::from_bits(bits);
+        }
+    }
+    m
+}
+
+/// The most layers a template's draw is searched over in
+/// [`bump_matrix`].
+#[cfg(feature = "gpu")]
+const LAYERS: usize = 32;
+
+/// The bump matrix of the `prt3` `shader` (a distortion system): its
+/// compiled shader's stage-state animations sampled as the setup does
+/// (`0x0001b230`, [`Particle::material`]'s sampling), stage
+/// [`BUMP_STAGE`]'s `BUMPENVMAT*` ([`bump_of`]). The pass is the
+/// template's first selectable (layer, pass) at implementation 0, as a
+/// particle template holds one. A matrix that moves with the clock is
+/// refused `bump_animated` (the draw holds one per system).
+#[cfg(feature = "gpu")]
+pub fn bump_matrix(lib: &mut tags::material::ShaderLibrary, shader: map::TagId) -> Result<[f32; 4], &'static str> {
+    use tags::material::PassSelection;
+    let drawn = lib.drawn_shader(shader).map_err(|_| "tags")?;
+    let pass = 0;
+    let selected = (0..LAYERS)
+        .find_map(|layer| lib.selected_drawn(&drawn, PassSelection { lod: 0, layer, pass, implementation: 0 }).ok())
+        .ok_or("tags")?;
+    let base = &selected.implementation;
+    if base.animated.is_empty() {
+        return Ok([0.0; 4]);
+    }
+    let at = |time: f64| {
+        crate::layer_pass::sample_with_frames_and_states(base, &drawn.postprocess.properties, Some(time), true, pass)
+            .map(|(_, _, writes)| bump_of(&writes, BUMP_STAGE))
+            .map_err(|r| r.name())
+    };
+    let (first, later) = (at(0.0)?, at(7.0)?);
+    if first != later {
+        return Err("bump_animated");
+    }
+    Ok(first)
 }
 
 #[cfg(test)]
@@ -461,6 +522,19 @@ mod tests {
             w.set(0x2004 + 4 * n, (n as f32).to_bits());
         }
         w
+    }
+
+    #[cfg(feature = "gpu")]
+    #[test]
+    fn the_bump_matrix_is_the_stage_state_writes_of_the_bump_stage() {
+        let f = |v: f32| v.to_bits();
+        // distortion_ripple: stage 1, table indices 4 to 6 (states 0x16,
+        // 0x17, 0x19), constants 5, 0 and 5; another stage's and another
+        // state's writes are not the matrix.
+        let writes = [(1, 0x16, f(5.0)), (1, 0x17, f(0.0)), (1, 0x19, f(5.0)), (0, 0x18, f(9.0)), (1, 0x1d, 0x8000_0000)];
+        assert_eq!(bump_of(&writes, 1), [5.0, 0.0, 0.0, 5.0]);
+        assert_eq!(bump_of(&writes, 0), [0.0, 0.0, 9.0, 0.0]);
+        assert_eq!(bump_of(&[], 1), [0.0; 4], "the pass's own states hold no matrix");
     }
 
     #[test]
@@ -544,6 +618,23 @@ mod tests {
                         Some(Texture::Rasterizer { offset: 0x14, image: 1 }),
                         Some(Texture::Rasterizer { offset: 0xc, image: 0 }),
                         Some(Texture::Empty),
+                    ],
+                    vec![c18(zero)],
+                    vec![],
+                )),
+            ),
+            (
+                "the frame, engine texture 23 (target 0x17), bump-mapped on stage 1",
+                Box::new(move |p| {
+                    let e = |id| stage(TextureSource::Engine(id), None);
+                    p.implementation.textures = [stage(bitmap(0), None), e(23), None, None];
+                }),
+                Ok((
+                    [
+                        Some(Texture::Bitmap { bitmap: 0xe000_0010, image: 0 }),
+                        Some(Texture::Target { target: FRAME_COPY_TARGET }),
+                        None,
+                        None,
                     ],
                     vec![c18(zero)],
                     vec![],

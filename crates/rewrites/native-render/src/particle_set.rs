@@ -89,7 +89,7 @@ pub fn view(camera: &RenderCamera) -> View {
         up: [v[0][1], v[1][1], v[2][1], 0.0],
         w_row: [clip[0][3] * k, clip[1][3] * k, clip[2][3] * k, clip[3][3] * k],
         depth: [rule.full_scale, 0.0, rule.full_scale, depth::FLOOR as f32],
-        eye: [camera.position[0], camera.position[1], camera.position[2], 0.0],
+        eye: [camera.position[0], camera.position[1], camera.position[2], 1.0],
     }
 }
 
@@ -123,6 +123,6 @@ mod tests {
         let want = 512.0 * DepthRule::D24.full_scale / c.far;
         assert!((w - want).abs() <= want * 1e-5, "{w} {want}");
         assert_eq!(v.depth, [DepthRule::D24.full_scale, 0.0, DepthRule::D24.full_scale, 1.0]);
-        assert_eq!(v.eye, [1.0, 2.0, 3.0, 0.0], "the camera's position, c[7]");
+        assert_eq!(v.eye, [1.0, 2.0, 3.0, 1.0], "the camera's position, c[7], and render scale 1");
     }
 }

@@ -37,6 +37,8 @@ struct Look {
     edge_fade: f32,
     tint_mix: f32,
     _pad: f32,
+    // The distortion pass's BUMPENVMAT 00, 01, 10, 11.
+    bump: vec4<f32>,
 }
 
 // The held guest inputs (particle_system.rs `Held`): each lane a

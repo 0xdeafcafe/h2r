@@ -25,6 +25,10 @@ struct View {
 @group(0) @binding(3) var sprite_sampler: sampler;
 // The system's definition: the draw reads its `look`.
 @group(0) @binding(8) var<uniform> definition: Definition;
+// The frame as it was before this draw (engine texture 23, target 0x17),
+// read only by the distortion fragments, so the other pipelines' layouts
+// leave it out. It has the target's extent.
+@group(0) @binding(9) var frame_copy: texture_2d<f32>;
 
 struct Out {
     @builtin(position) clip: vec4<f32>,
@@ -175,6 +179,31 @@ fn tint_mixed(in: Out, m: f32) -> vec4<f32> {
     return vec4<f32>(rgb, t.a * v.a);
 }
 
+// particle_alpha_blend_distortion's pass (effect_shader_alphablend_
+// distortion, implementation 0, vertex program particle_distortion): stage
+// 0 the sprite pair mixed by the frame blend; stage 1 BUMPENVMAP of the
+// frame at oT1, the corner's screen pixel (the fragment's own position
+// here, the target's texels), offset by the bump matrix times t0.rg mapped
+// to -1..1 (D3D: du = m00 s + m10 t, dv = m01 s + m11 t, in guest pixels,
+// so times the render scale); final t1.rgb v1.rgb, alpha v1.a. The frame is
+// sampled before any discard.
+fn distorted(in: Out) -> vec4<f32> {
+    let a = textureSample(sprite, sprite_sampler, in.uv);
+    let b = textureSample(sprite, sprite_sampler, in.next_uv);
+    let t = mix(a, b, in.blend);
+    let s = t.rg * 2.0 - vec2<f32>(1.0);
+    let m = definition.look.bump;
+    let offset = vec2<f32>(m.x * s.x + m.z * s.y, m.y * s.x + m.w * s.y) * view.eye.w;
+    let size = vec2<f32>(textureDimensions(frame_copy));
+    let frame = textureSampleLevel(frame_copy, sprite_sampler, (in.clip.xy + offset) / size, 0.0);
+    return vec4<f32>(frame.rgb * in.colour.rgb, in.colour.a);
+}
+
+@fragment
+fn fs_distortion(in: Out) -> @location(0) vec4<f32> {
+    return alpha_tested_zero(distorted(in));
+}
+
 @fragment
 fn fs(in: Out) -> @location(0) vec4<f32> {
     return shaded(in, 0u);
@@ -261,6 +290,11 @@ fn fs_w_own_alpha(in: Out) -> Stored {
 @fragment
 fn fs_w_additive_tint(in: Out) -> Stored {
     return w_stored(in, tint_mixed(in, definition.look.tint_mix));
+}
+
+@fragment
+fn fs_w_distortion(in: Out) -> Stored {
+    return w_stored(in, alpha_tested_zero(distorted(in)));
 }
 
 @fragment

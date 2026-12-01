@@ -42,7 +42,7 @@ reads nothing. Of the drawn pairs 131 (4 paths: `fire_emitter_fade`,
 draw on a frame the system's age is in 0..1. `water_burst_small` reads
 input 5 as a range, `plasma_generic` input 4 through an identity.
 
-Distortion, still refused: `distortion_ripple`'s (and `distortion`'s)
+Distortion (drawn since 2026-12-01, see the last section): `distortion_ripple`'s (and `distortion`'s)
 compiled shader has two implementation records, `04 00 00 00 00 00 00 00
 00 00` and `08 00 04 00 01 00 00 00 04 00`, and eight animations
 `01 04 01 00`, `01 05 01 01`, `01 06 01 01`, `01 06 01 00`, twice (stage 1,
@@ -143,3 +143,9 @@ Stream records on the disc: `0x2a` (`0x0043f77a`) is float4, float3,
 float1, float4, float3, float2, float4, float4 and a `D3DCOLOR` (semantics
 0 to 7 and 9, 104 bytes); `0x2b` (`0x0043f78f`) is semantic 0 as four
 shorts (8 bytes).
+
+## 2026-12-01: the distortion pass drawn
+
+`particle_alpha_blend_distortion` is `Blend::Distortion` ([Distortion](../objects/native-particles.md#distortion)). The pass facts above are the draw's: `oT1` the screen pixel, stage 1 `BUMPENVMAP` of engine texture 23, final `t1.rgb v1.rgb`, alpha `v1.a`, `SRCALPHA`, `INVSRCALPHA`, alpha test greater than 0. The eight animations are stage-state bindings `[stage, table index, 1, property]` (`01 04 01 00` and so on), not constants of the shad's packed ranges: `layer_pass::sample_with_frames_and_states` samples them.
+
+Not read here, to check live: whether the sprite's `rg` is signed in the retail bitmap format (the draw maps unorm `rg` to -1..1), and the guest's producer of render target `0x17` (the draw reads a copy of the colour before the particle stage). Census re-run: `python3 scripts/particle-census.py`.

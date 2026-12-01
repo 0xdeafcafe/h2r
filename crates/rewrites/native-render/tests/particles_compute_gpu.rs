@@ -500,7 +500,7 @@ fn drawn_over(
         up: [0.0, 1.0, 0.0, 0.0],
         w_row: [0.0; 4],
         depth: [0.0; 4],
-        eye: [eye[0], eye[1], eye[2], 0.0],
+        eye: [eye[0], eye[1], eye[2], 1.0],
     };
     use wgpu::util::DeviceExt;
     let view = ctx.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -531,7 +531,21 @@ fn drawn_over(
     let tv = target.create_view(&Default::default());
     let sampler = ctx.device.create_sampler(&Default::default());
     let draw = ParticleDraw::new(&ctx.device, wgpu::TextureFormat::Rgba8Unorm, None, blend);
-    let binding = draw.bind(&ctx.device, &s, &view, &white.create_view(&Default::default()), &sampler);
+    // A distortion draw reads the frame: here a ramp, red 4 x in column x.
+    let frame = blend.plan().frame().then(|| {
+        let ramp = texture(SIZE, wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST);
+        let rgba: Vec<u8> =
+            (0..SIZE * SIZE).flat_map(|i| [((i % SIZE) * 4) as u8, 0, 0, 255]).collect();
+        ctx.queue.write_texture(
+            ramp.as_image_copy(),
+            &rgba,
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(SIZE * 4), rows_per_image: None },
+            wgpu::Extent3d { width: SIZE, height: SIZE, depth_or_array_layers: 1 },
+        );
+        ramp.create_view(&Default::default())
+    });
+    let binding =
+        draw.bind_frame(&ctx.device, &s, &view, &white.create_view(&Default::default()), &sampler, frame.as_ref());
     let mut enc = ctx.device.create_command_encoder(&Default::default());
     s.mirror(&compute, &ctx.queue, &mut enc);
     {
@@ -684,6 +698,27 @@ fn the_alpha_test_pass_writes_its_colour_times_its_alpha_unblended_over_alpha_0(
     assert_eq!(pixel(&faint, 32, 32)[1], 0, "drawn: green gone");
     let none = drawn_over(&[with_axis([0.0; 3])], Blend::AlphaTest, alpha_of(0.0), EYE, GREY).unwrap();
     assert_eq!(pixel(&none, 32, 32), pixel(&none, 1, 1), "discarded: the grey stays");
+}
+
+#[test]
+fn the_distortion_reads_the_frame_at_the_pixel_offset_by_the_bump_matrix_times_the_sprite() {
+    // effect_shader_alphablend_distortion: t1 = frame at (pixel + m t0.rg
+    // mapped to -1..1), rgb t1 v1, alpha v1.a, SRCALPHA INVSRCALPHA. A white
+    // sprite maps to (1, 1): m00 = 8 moves the read 8 pixels along x, the
+    // ramp's red 4 a column. The quad covers the target's centre.
+    let bump = |bump| Definition { look: Look { bump, ..Look::default() }, ..alpha_of(1.0) };
+    let Some(none) = drawn_over(&[with_axis([0.0; 3])], Blend::Distortion, bump([0.0; 4]), EYE, wgpu::Color::BLACK) else {
+        eprintln!("no wgpu adapter; skipping");
+        return;
+    };
+    let [r, g, b, _] = pixel(&none, 32, 32);
+    assert!(r.abs_diff(128) <= 2 && g == 0 && b == 0, "no matrix: the frame at the pixel itself (column 32): {r} {g} {b}");
+    let moved = drawn_over(&[with_axis([0.0; 3])], Blend::Distortion, bump([8.0, 0.0, 0.0, 0.0]), EYE, wgpu::Color::BLACK).unwrap();
+    let [r, ..] = pixel(&moved, 32, 32);
+    assert!(r.abs_diff(160) <= 2, "m00 8 reads 8 columns right: {r}");
+    let across = drawn_over(&[with_axis([0.0; 3])], Blend::Distortion, bump([0.0, 8.0, 0.0, 0.0]), EYE, wgpu::Color::BLACK).unwrap();
+    assert!(pixel(&across, 32, 32)[0].abs_diff(128) <= 2, "m01 moves along y (dv = m01 s + m11 t), the ramp is flat there");
+    assert_eq!(pixel(&moved, 1, 1), [0, 0, 0, 255], "clear outside the quad");
 }
 
 #[test]

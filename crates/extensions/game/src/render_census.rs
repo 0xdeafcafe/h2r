@@ -159,6 +159,7 @@ fn particles(out: &mut MapCensus, open: Open<'_>) -> Result<(), String> {
         map,
         files,
         bitmaps: HashMap::new(),
+        shaders: None,
     };
     let prt3 = FourCC(*b"prt3");
     let systems: Vec<(map::TagId, String, u32)> = opened

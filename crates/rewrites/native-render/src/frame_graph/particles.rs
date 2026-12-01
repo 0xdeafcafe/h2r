@@ -21,10 +21,11 @@ use wgpu::util::DeviceExt;
 use crate::particle_compute::{Blend, DrawBinding, GpuParticles, ParticleCompute, ParticleDraw, Refused};
 use crate::particle_set::{self, Set, SpriteBitmap};
 use crate::particle_system::MAX_CAPACITY;
+use crate::snapshot_gpu::{ColourCopies, ColourCopy, can_copy};
 use crate::program::ViewInputs;
 use crate::stage::{FrameOp, Stage, StageWork};
 
-use super::{Cameras, guest_rect, last_stages, nothing, texel_viewport};
+use super::{Cameras, GUEST, guest_rect, last_stages, nothing, texel_viewport};
 
 
 /// One device's kernels, pipelines and sprite textures, kept across
@@ -36,6 +37,9 @@ struct Held {
     sampler: wgpu::Sampler,
     draws: Vec<(wgpu::TextureFormat, wgpu::TextureFormat, Blend, Arc<ParticleDraw>)>,
     sprites: Vec<(Arc<SpriteBitmap>, wgpu::TextureView)>,
+    /// The frame copies a distortion system reads (engine texture 23): the
+    /// colour as it was before the stage's pass.
+    copies: ColourCopies,
     /// Systems made for earlier frames, reused (see [`Pooled`]), by view.
     pool: Vec<(u8, Arc<Mutex<Pooled>>)>,
     /// Counts encodes: a pooled system claimed in one is not claimed
@@ -58,6 +62,8 @@ struct Pooled {
     formats: (wgpu::TextureFormat, wgpu::TextureFormat, Blend),
     draw: Arc<ParticleDraw>,
     binding: DrawBinding,
+    /// The frame copy's texture the binding reads (a distortion draw's).
+    frame: Option<wgpu::Texture>,
     used: u64,
 }
 
@@ -129,6 +135,7 @@ fn held_for(device: &wgpu::Device) -> Arc<Mutex<Held>> {
         }),
         draws: Vec::new(),
         sprites: Vec::new(),
+        copies: ColourCopies::default(),
         pool: Vec::new(),
         epoch: 0,
     }));
@@ -224,7 +231,10 @@ impl ParticleStage {
     fn encode_on(&self, target: &ExternalAttachments) -> Result<ExternalEncoded, &'static str> {
         let viewport = texel_viewport(self.rect, target.size);
         let device = &target.device;
-        let view_uniform = particle_set::view(&self.camera);
+        let mut view_uniform = particle_set::view(&self.camera);
+        // Target texels to a guest pixel: what the distortion draw's bump
+        // offset (guest pixels) scales by.
+        view_uniform.eye[3] = target.size.0 as f32 / GUEST.0 as f32;
         let slot = held_for(device);
         let mut held = slot.lock().unwrap_or_else(|e| e.into_inner());
         held.epoch += 1;
@@ -233,11 +243,26 @@ impl ParticleStage {
         held.sprites
             .retain(|(b, _)| self.set.systems.iter().any(|s| Arc::ptr_eq(&s.bitmap, b)));
         let compute = Arc::clone(&held.compute);
+        // The frame copy, taken when a system that reads it will draw: the
+        // target must allow a texture copy, else those systems are a gap.
+        let wants_frame = self.set.systems.iter().any(|s| !s.births.is_empty() && s.blend.plan().frame());
+        let frame: Option<ColourCopy> = (wants_frame && can_copy(&target.color, target.size))
+            .then(|| held.copies.take(device, &target.color, target.copy));
         let mut drawn = Vec::new();
         for (index, system) in self.set.systems.iter().enumerate() {
             if system.births.is_empty() {
                 continue;
             }
+            let reads_frame = system.blend.plan().frame();
+            if reads_frame && frame.is_none() {
+                logging::gap!(
+                    (),
+                    "particle stage: the distortion system of bitmap {:#010x} is not drawn: the target cannot be copied",
+                    system.bitmap.tag
+                );
+                continue;
+            }
+            let frame_view = frame.as_ref().filter(|_| reads_frame).map(|c| &c.view);
             let births = system.births.len().min(MAX_CAPACITY as usize) as u32;
             let room = births.next_power_of_two().clamp(MIN_ROOM, MAX_CAPACITY);
             let sprites: &[u8] = bytemuck::cast_slice(&system.sprites);
@@ -255,11 +280,13 @@ impl ParticleStage {
                 {
                     let mut g = p.lock().unwrap_or_else(|e| e.into_inner());
                     g.used = epoch;
-                    if !Arc::ptr_eq(&g.bitmap, &system.bitmap) || g.formats != formats {
-                        g.binding = draw.bind(device, &g.particles, &g.view, &texture, &held.sampler);
+                    let frame_texture = frame_view.map(|v| v.texture().clone());
+                    if !Arc::ptr_eq(&g.bitmap, &system.bitmap) || g.formats != formats || g.frame != frame_texture {
+                        g.binding = draw.bind_frame(device, &g.particles, &g.view, &texture, &held.sampler, frame_view);
                         g.bitmap = Arc::clone(&system.bitmap);
                         g.formats = formats;
                         g.draw = draw;
+                        g.frame = frame_texture;
                     }
                 }
                 note(|s| s.reused += 1);
@@ -282,7 +309,7 @@ impl ParticleStage {
                     contents: view_uniform.as_bytes(),
                     usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                 });
-                let binding = draw.bind(device, &particles, &view, &texture, &held.sampler);
+                let binding = draw.bind_frame(device, &particles, &view, &texture, &held.sampler, frame_view);
                 let p = Arc::new(Mutex::new(Pooled {
                     capacity: room,
                     sprites: sprites.to_vec(),
@@ -292,6 +319,7 @@ impl ParticleStage {
                     formats,
                     draw,
                     binding,
+                    frame: frame_view.map(|v| v.texture().clone()),
                     used: epoch,
                 }));
                 held.pool.push((self.view, Arc::clone(&p)));
@@ -311,6 +339,10 @@ impl ParticleStage {
         let queue = target.queue.clone();
         let (colour, depth) = (target.color.clone(), target.depth.clone());
         let stencil = target.depth_format.has_stencil_aspect();
+        // Only a copy a drawn system reads is recorded.
+        let frame = frame.filter(|_| {
+            drawn.iter().any(|d| self.set.systems[d.system].blend.plan().frame())
+        });
         Ok(ExternalEncoded {
             ranges,
             draws: ranges,
@@ -326,6 +358,11 @@ impl ParticleStage {
                     g.particles.set_definition(&queue, &system.definition);
                     g.particles.emit(&system.births);
                     g.particles.mirror(&compute, &queue, encoder);
+                }
+                // An attachment cannot be sampled as it is drawn into: the
+                // distortion systems read the colour as it is before the pass.
+                if let Some(copy) = &frame {
+                    copy.record(encoder);
                 }
                 fn kept<V>() -> wgpu::Operations<V> {
                     wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store }
@@ -485,6 +522,7 @@ mod tests {
             (Blend::AdditiveTint, Some((F::SrcAlpha, F::One)), W::COLOR, Program::TintMix, None, false, "fs_w_additive_tint"),
             (Blend::AlphaTest, None, W::COLOR, Program::OwnAlpha, Some(0), true, "fs_w_own_alpha_tested_zero"),
             (Blend::AlphaTint, Some((F::SrcAlpha, F::OneMinusSrcAlpha)), W::COLOR, Program::TintMix, Some(1), false, "fs_w_tint_tested"),
+            (Blend::Distortion, Some((F::SrcAlpha, F::OneMinusSrcAlpha)), W::COLOR, Program::Distortion, Some(0), false, "fs_w_distortion"),
         ];
         for (_, _, p) in &placed {
             let blends: Vec<Blend> = p.set.systems.iter().map(|s| s.blend).collect();

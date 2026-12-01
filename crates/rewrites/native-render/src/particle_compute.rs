@@ -323,6 +323,12 @@ pub enum Blend {
     /// alone (`tint_mix` 0), then `SRCALPHA`, `INVSRCALPHA`, alpha test
     /// greater than 1.
     AlphaTint,
+    /// `particle_alpha_blend_distortion` (`effect_shader_alphablend_distortion`):
+    /// the frame (engine texture 23) read at the corner's screen pixel
+    /// offset by the pass's bump matrix times the sprite's `rg`
+    /// (`Look::bump`), times the colour, alpha the colour's; then
+    /// `SRCALPHA`, `INVSRCALPHA`, alpha test greater than 0.
+    Distortion,
 }
 
 /// What the final combiner does to the sprite times the colour (`s`):
@@ -339,6 +345,9 @@ pub enum Program {
     /// `t` the sprite and `v` the colour, `rgb = c0.a (t v) + (1 - c0.a)
     /// ((1 - v) t^4 + v t)`, `a = t.a v.a`.
     TintMix,
+    /// `particle_alpha_blend_distortion`'s bump-mapped frame read, `rgb =
+    /// frame.rgb v.rgb`, `a = v.a` ([`DrawPlan::frame`]).
+    Distortion,
 }
 
 /// A blend's pipeline: D3D's `SRCBLEND`/`DESTBLEND`/`BLENDOP` on colour
@@ -358,8 +367,16 @@ pub struct DrawPlan {
     pub fragments: [&'static str; 2],
 }
 
+impl DrawPlan {
+    /// The draw reads the frame as it was before the pass (the frame copy
+    /// at binding 9): the distortion pass's.
+    pub fn frame(&self) -> bool {
+        self.program == Program::Distortion
+    }
+}
+
 impl Blend {
-    pub const ALL: [Blend; 7] = [
+    pub const ALL: [Blend; 8] = [
         Blend::Alpha,
         Blend::Additive,
         Blend::MultiplyAdd,
@@ -367,6 +384,7 @@ impl Blend {
         Blend::AdditiveTint,
         Blend::AlphaTest,
         Blend::AlphaTint,
+        Blend::Distortion,
     ];
 
     /// The pipeline the draw builds for this blend.
@@ -416,6 +434,14 @@ impl Blend {
                 false,
                 ["fs_tint_tested", "fs_w_tint_tested"],
             ),
+            Blend::Distortion => (
+                add(F::SrcAlpha, F::OneMinusSrcAlpha),
+                W::COLOR,
+                Program::Distortion,
+                Some(0),
+                false,
+                ["fs_distortion", "fs_w_distortion"],
+            ),
         };
         DrawPlan { blend, write_mask, program, alpha_test, depth_write, fragments }
     }
@@ -424,6 +450,8 @@ impl Blend {
 /// The draw pipeline for one target format and blend.
 pub struct ParticleDraw {
     pipeline: wgpu::RenderPipeline,
+    /// The pipeline reads the frame copy ([`DrawPlan::frame`]).
+    frame: bool,
 }
 
 /// A system's draw bindings: its two particle buffers, the view and the
@@ -503,7 +531,7 @@ impl ParticleDraw {
             multiview_mask: None,
             cache: None,
         });
-        Self { pipeline }
+        Self { pipeline, frame: plan.frame() }
     }
 
     /// Bind `system` for drawing with `view` (a [`crate::particle_system::View`]
@@ -517,19 +545,35 @@ impl ParticleDraw {
         texture: &wgpu::TextureView,
         sampler: &wgpu::Sampler,
     ) -> DrawBinding {
+        self.bind_frame(device, system, view, texture, sampler, None)
+    }
+
+    /// [`ParticleDraw::bind`] with the frame copy a distortion draw reads
+    /// ([`DrawPlan::frame`]; other draws take none, and a distortion draw
+    /// without one is a bug: it panics).
+    pub fn bind_frame(
+        &self,
+        device: &wgpu::Device,
+        system: &GpuParticles,
+        view: &wgpu::Buffer,
+        texture: &wgpu::TextureView,
+        sampler: &wgpu::Sampler,
+        frame: Option<&wgpu::TextureView>,
+    ) -> DrawBinding {
         let layout = self.pipeline.get_bind_group_layout(0);
+        let frame = self.frame.then(|| frame.expect("a distortion draw binds the frame copy"));
         let groups = [0, 1].map(|i: usize| {
-            device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("particle draw"),
-                layout: &layout,
-                entries: &[
-                    wgpu::BindGroupEntry { binding: 0, resource: system.particles[i].as_entire_binding() },
-                    wgpu::BindGroupEntry { binding: 1, resource: view.as_entire_binding() },
-                    wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(texture) },
-                    wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(sampler) },
-                    wgpu::BindGroupEntry { binding: 8, resource: system.definition.as_entire_binding() },
-                ],
-            })
+            let mut entries = vec![
+                wgpu::BindGroupEntry { binding: 0, resource: system.particles[i].as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 1, resource: view.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(texture) },
+                wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(sampler) },
+                wgpu::BindGroupEntry { binding: 8, resource: system.definition.as_entire_binding() },
+            ];
+            if let Some(frame) = frame {
+                entries.push(wgpu::BindGroupEntry { binding: 9, resource: wgpu::BindingResource::TextureView(frame) });
+            }
+            device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("particle draw"), layout: &layout, entries: &entries })
         });
         DrawBinding { groups }
     }

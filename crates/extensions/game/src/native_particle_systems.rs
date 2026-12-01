@@ -47,6 +47,10 @@ pub struct Template {
     /// Colour 0's alpha to the final combiner's `c0.a` (`0x0200`, lane
     /// mask 3: `0x467068`'s alpha).
     pub tint: bool,
+    /// The pass bump-maps the frame (engine texture 23) by a matrix the
+    /// `prt3`'s stage-state animations drive: [`Look::bump`] from
+    /// `particle_material::bump_matrix`, not `look`'s constants.
+    pub bump: bool,
 }
 
 /// The bindings of a template: `c[18]` and `v15.w` both, `c[18]` alone,
@@ -64,12 +68,12 @@ const fn row(name: &'static str, blend: Blend, vectors: Vectors, tint: bool) -> 
         Vectors::Window => (true, false),
         Vectors::None => (false, false),
     };
-    Template { name, blend, window, edge, tint }
+    Template { name, blend, window, edge, tint, bump: false }
 }
 
 /// The templates the draw matches, one a [`Blend`], from the disc's
 /// `stem` bindings (docs/rewrites/native-render/notes/2026-11-28-particle-routines.md).
-pub const TEMPLATES: [Template; 7] = [
+pub const TEMPLATES: [Template; 8] = [
     row("shaders\\shader_templates\\transparent\\particle_alpha_blend", Blend::Alpha, Vectors::Both, false),
     row("shaders\\shader_templates\\transparent\\particle_additive", Blend::Additive, Vectors::Both, false),
     row("shaders\\shader_templates\\transparent\\particle_alpha_multiply_add", Blend::MultiplyAdd, Vectors::Both, false),
@@ -82,6 +86,10 @@ pub const TEMPLATES: [Template; 7] = [
     row("shaders\\shader_templates\\transparent\\particle_additive_tint", Blend::AdditiveTint, Vectors::Both, true),
     row("shaders\\shader_templates\\transparent\\particle_alpha_test_no_lighting", Blend::AlphaTest, Vectors::Window, false),
     row("shaders\\shader_templates\\transparent\\particle_alpha_blend_tint", Blend::AlphaTint, Vectors::Both, false),
+    Template {
+        bump: true,
+        ..row("shaders\\shader_templates\\particle\\particle_alpha_blend_distortion", Blend::Distortion, Vectors::None, false)
+    },
 ];
 
 /// The `prt3`'s compiled shader (`+0x8c`, element 0 of 0x7c bytes) and,
@@ -122,7 +130,9 @@ pub fn look(m: &dyn GuestMemory, definition: u32, template: &Template, class: u3
         // Nothing to bind: only a draw that reads none of it goes on.
         return if axis || template.tint { Err("no_postprocess") } else { Ok(look) };
     }
-    if block(pp.wrapping_add(postprocess::ANIMATIONS))?.0 != 0 {
+    // A bump-mapped pass's animations are its stage states, which
+    // `bump_matrix` samples; any other template's would drive its constants.
+    if !template.bump && block(pp.wrapping_add(postprocess::ANIMATIONS))?.0 != 0 {
         return Err("animated_constants");
     }
     if template.window {
@@ -170,6 +180,9 @@ pub(crate) struct Opened<R = Box<dyn crate::native_map::MapReader>> {
     pub(crate) files: assets::ResourceFiles,
     /// By bitmap tag and image: one `SpriteBitmap` a texture.
     pub(crate) bitmaps: HashMap<(u32, i16), Arc<SpriteBitmap>>,
+    /// The map's shader library, read the first time a bump-mapped system
+    /// needs its matrix.
+    pub(crate) shaders: Option<tags::material::ShaderLibrary>,
 }
 
 /// The systems refused this map, by definition and bitmap, with the
@@ -297,6 +310,20 @@ pub(crate) fn admit<R: std::io::Read + std::io::Seek>(
     let template = template(name.as_deref())?;
     let mut definition = built.definition;
     definition.look = look(m, key.definition, template, definition.look.orientation)?;
+    if template.bump {
+        let tag = o
+            .map
+            .tags()
+            .iter()
+            .find(|t| t.group == map::FourCC(*b"prt3") && t.location.is_some_and(|l| l.address == key.definition))
+            .map(|t| t.id)
+            .ok_or("tag_unread")?;
+        if o.shaders.is_none() {
+            o.shaders = Some(tags::material::ShaderLibrary::read(&mut o.map).map_err(|_| "shader_library")?);
+        }
+        let library = o.shaders.as_mut().ok_or("shader_library")?;
+        definition.look.bump = native_render::particle_material::bump_matrix(library, tag)?;
+    }
     let id = o
         .map
         .tags()
@@ -323,7 +350,7 @@ impl Systems {
         let mut opened = self.map.lock().unwrap_or_else(|e| e.into_inner());
         if opened.as_ref().is_none_or(|o| o.generation != generation) {
             let (map, files) = crate::native_map::open(&map_name(m)?).map_err(|_| "map_unopened")?;
-            *opened = Some(Opened { generation, map, files, bitmaps: HashMap::new() });
+            *opened = Some(Opened { generation, map, files, bitmaps: HashMap::new(), shaders: None });
         }
         admit(m, opened.as_mut().ok_or("map_unopened")?, key)
     }
@@ -363,7 +390,7 @@ impl render_bridge::native_particle_walk::Host for Systems {
         let mut opened = self.map.lock().unwrap_or_else(|e| e.into_inner());
         if opened.as_ref().is_none_or(|o| o.generation != generation) {
             let (map, files) = crate::native_map::open(&map_name(m).ok()?).ok()?;
-            *opened = Some(Opened { generation, map, files, bitmaps: HashMap::new() });
+            *opened = Some(Opened { generation, map, files, bitmaps: HashMap::new(), shaders: None });
         }
         opened
             .as_ref()?
@@ -467,9 +494,15 @@ mod tests {
         );
         assert_eq!(
             blend(Some("shaders\\shader_templates\\particle\\Particle_Alpha_Blend_Distortion")),
-            Err("template_particle_alpha_blend_distortion"),
-            "the last part, lowercase, not the transparent one of that name"
+            Ok(Blend::Distortion),
+            "the pass reads the frame (engine texture 23) bump-mapped"
         );
+        assert_eq!(
+            blend(Some(&t("particle_alpha_blend_distortion"))),
+            Err("template_particle_alpha_blend_distortion"),
+            "the particle folder's template, not a transparent one of that name"
+        );
+        assert_eq!(TEMPLATES.iter().filter(|t| t.bump).count(), 1, "only the distortion pass bump-maps");
         let a = blend(Some(&t("particle_plasma"))).unwrap_err();
         assert!(std::ptr::eq(a, blend(Some(&t("particle_plasma"))).unwrap_err()), "one name a template");
         assert_eq!(blend(None), Err("template_unnamed"));
@@ -521,7 +554,7 @@ mod tests {
         let m = compiled(0x8000_0000, [[1.0, 1.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0]]);
         let tint = named("particle_additive_tint");
         let plane = look(&m, PRT3, tint, orientation::PLANE).unwrap();
-        assert_eq!(plane, Look { orientation: 2, edge_fade: 1.0, tint_mix: 128.0 / 255.0, _pad: 0.0 });
+        assert_eq!(plane, Look { orientation: 2, edge_fade: 1.0, tint_mix: 128.0 / 255.0, ..Look::default() });
         let plain = look(&m, PRT3, named("particle_additive"), orientation::AXIS).unwrap();
         assert_eq!((plain.orientation, plain.edge_fade, plain.tint_mix), (1, 1.0, 0.0), "no c0 binding");
         let view = look(&m, PRT3, named("particle_alpha_blend"), orientation::VIEW).unwrap();
@@ -536,6 +569,13 @@ mod tests {
         let mut animated = compiled(0, [[1.0, 1.0, 0.0, 0.0], [0.0; 4]]);
         animated.set_u32(PP + 0x54, 8).unwrap();
         assert_eq!(look(&animated, PRT3, tint, 0), Err("animated_constants"));
+        let distortion = template(Some("shaders\\shader_templates\\particle\\particle_alpha_blend_distortion")).unwrap();
+        assert_eq!(
+            look(&animated, PRT3, distortion, 0),
+            Ok(Look::default()),
+            "its animations are stage states, sampled into Look::bump by the system's build"
+        );
+        assert_eq!(look(&animated, PRT3, distortion, 1), Err("edge_fade_unbound"), "program 7 only");
         let mut one = compiled(0, [[1.0, 1.0, 0.0, 0.0], [0.0; 4]]);
         one.set_u32(PP + 0x14, 1).unwrap();
         assert_eq!(look(&one, PRT3, tint, 2), Err("vector_missing"));

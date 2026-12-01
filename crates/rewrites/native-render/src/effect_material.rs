@@ -32,6 +32,11 @@ pub enum Texture {
     /// `crate::screen_look::EngineTexture::Rasterizer`): the bitmap whose
     /// datum is at `[RASTERIZER] + offset`, and its image.
     Rasterizer { offset: u32, image: i32 },
+    /// An engine texture that is a render target
+    /// (`crate::screen_look::EngineTexture::Target`): the colour of guest
+    /// target `target` as the frame holds it, which the draw supplies, so
+    /// [`resolve`] reads no header for it.
+    Target { target: u32 },
 }
 
 /// A material: what the setup leaves on the device.
@@ -82,6 +87,7 @@ pub fn resolve(
         *out = match t {
             None => None,
             Some(Texture::Empty) => Some(None),
+            Some(Texture::Target { .. }) => Some(None),
             Some(Texture::Bitmap { bitmap, image }) => Some(Some(resident_header(word, *bitmap, *image)?)),
             Some(Texture::Rasterizer { offset, image }) => {
                 let datum = word(word(RASTERIZER).ok_or(UNREAD)?.wrapping_add(*offset)).ok_or(UNREAD)?;
@@ -300,6 +306,14 @@ pub(crate) mod tests {
         let m = material([Some(Texture::Rasterizer { offset: 0x64, image: 0 }), Some(Texture::Empty), None, None]);
         let r = resolve(&m, &|a| w.word(a), &|_, n| Some(vec![0; n])).unwrap();
         assert_eq!(r.textures, [Some(Some(0xc000)), Some(None), None, None]);
+    }
+
+    #[test]
+    fn a_render_target_engine_texture_resolves_without_a_header() {
+        let w = guest();
+        let m = material([Some(Texture::Empty), Some(Texture::Target { target: 0x17 }), None, None]);
+        let r = resolve(&m, &|a| w.word(a), &|_, n| Some(vec![0; n])).unwrap();
+        assert_eq!(r.textures, [Some(None), Some(None), None, None], "the draw supplies the target's colour");
     }
 
     #[test]

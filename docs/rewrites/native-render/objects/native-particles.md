@@ -489,12 +489,12 @@ the callback `0x00224550` reads a sprite's own image (`+0`), so a sheet whose sp
 | Outcome | Counts |
 |---|---|
 | `taken`, `particles` | walks answered, and their births |
-| `refused` (a gap, `particle walk 0x00175610 refused: <name> (prt3 <path>)`; `fault` panics) | the walk's, the mirror's or the host's refusal, named in the log: `held_beyond_the_curve` (this frame's only, [Held guest inputs](#held-guest-inputs)), the mirror's `orientation_<class>` (the `prt3`'s `+4`, `0x0023ea80`'s program class, 3 or 4, else `orientation_other`: classes 0 to 2 have a draw, [Orientations](#orientations)), `fault`, `no_host`, `no_bitmap`, `tag_unread`, `bitmap_unread`, `bitmap_image`, `map_name`, `map_unopened`, `template_<part>` (a template not drawn, by its path's last part), `template_unnamed`, the template constants' (`native_particle_systems::look`: `no_postprocess`, `animated_constants`, `uv_transform`, `vector_missing`, `colour_missing`, `edge_fade_unbound`), `bitmap_tag`, `bitmap_decode`, or `particle_definition`'s |
+| `refused` (a gap, `particle walk 0x00175610 refused: <name> (prt3 <path>)`; `fault` panics) | the walk's, the mirror's or the host's refusal, named in the log: `held_beyond_the_curve` (this frame's only, [Held guest inputs](#held-guest-inputs)), the mirror's `orientation_<class>` (the `prt3`'s `+4`, `0x0023ea80`'s program class, 3 or 4, else `orientation_other`: classes 0 to 2 have a draw, [Orientations](#orientations)), `fault`, `no_host`, `no_bitmap`, `tag_unread`, `bitmap_unread`, `bitmap_image`, `map_name`, `map_unopened`, `template_<part>` (a template not drawn, by its path's last part), `bump_animated`, `shader_library`, `template_unnamed`, the template constants' (`native_particle_systems::look`: `no_postprocess`, `animated_constants`, `uv_transform`, `vector_missing`, `colour_missing`, `edge_fade_unbound`), `bitmap_tag`, `bitmap_decode`, or `particle_definition`'s |
 | `other_callback` | walks with a callback other than `0x00224550` and the particle model's `0x00224fd0`: a gap, `particle walk 0x00175610 refused: callback_<address>`, the walk answered with no particles; also counted `refused` |
 | `write_fault` | a block write that faulted after the host took the batches |
 | `unpublished`, `unbuilt` | batches dropped unsealed, and batches whose system a map change let go |
 
-A refusal names the system, not only the cause, because one cause covers many tags. 05a's slipspace rupture (`effe effects\cinematics\05\slipspace_open`, a `scen` attachment the intro script `x05_slipspace_open` creates) has its `lens` part submitted at render (`0x00179d23` to `0x0002dba0`) for the flare pass and three particle systems: `effects\cinematics\03\slipspace_core` (class 2, `particle_additive_tint`) and `effects\generic\energy\hyperspace_ripple_expanding` (class 2, `particle_additive`) draw; `effects\generic\distortion\distortion_ripple` is `template_particle_alpha_blend_distortion` (`h2 effect 05a_deltaapproach <tag> prt3`).
+A refusal names the system, not only the cause, because one cause covers many tags. 05a's slipspace rupture (`effe effects\cinematics\05\slipspace_open`, a `scen` attachment the intro script `x05_slipspace_open` creates) has its `lens` part submitted at render (`0x00179d23` to `0x0002dba0`) for the flare pass and three particle systems: `effects\cinematics\03\slipspace_core` (class 2, `particle_additive_tint`) and `effects\generic\energy\hyperspace_ripple_expanding` (class 2, `particle_additive`) draw; `effects\generic\distortion\distortion_ripple` is `particle_alpha_blend_distortion`, drawn as [Distortion](#distortion) (`h2 effect 05a_deltaapproach <tag> prt3`).
 
 #### Particle models
 
@@ -624,7 +624,7 @@ test (`tests/particles_compute_gpu/reference.rs`), not a runtime path.
 
 #### Templates
 
-A `prt3` names its shader template (`+0x0c`, a `stem`). Each particle template has one pass, and implementation 0 of it (vertex shader `particle`) is the sprite draw. The draw matches a template only when that pass's pixel program is the sprite pair mixed by the frame blend and the vertex colour, with no engine texture or second bitmap, and every constant it binds is one the draw takes; then its combiners, render states and colour mask are the pipeline's (`Blend::plan`, `native_particle_systems::TEMPLATES`).
+A `prt3` names its shader template (`+0x0c`, a `stem`). Each particle template has one pass, and implementation 0 of it (vertex shader `particle`) is the sprite draw. The draw matches a template only when that pass's pixel program is the sprite pair mixed by the frame blend and the vertex colour, with no engine texture but the distortion pass's frame, no second bitmap, and every constant it binds is one the draw takes; then its combiners, render states and colour mask are the pipeline's (`Blend::plan`, `native_particle_systems::TEMPLATES`).
 
 | Template (`transparent\`) | Pass | `Blend` | Blend, mask | Final colour | Alpha test |
 |---|---|---|---|---|---|
@@ -635,8 +635,9 @@ A `prt3` names its shader template (`+0x0c`, a `stem`). Each particle template h
 | `particle_additive_tint` | `effect_shader_additive_tint` | `AdditiveTint` | `SRCALPHA`, `ONE`; RGB | `c0.a (t v) + (1 - c0.a) ((1 - v) t^4 + v t)`, alpha `t.a v.a` | none |
 | `particle_alpha_test_no_lighting` | `particle_alphatest` | `AlphaTest` | unblended; RGB; depth written | `s.rgb * s.a` | greater than 0 |
 | `particle_alpha_blend_tint` | `effect_shader_alphablend_tint` | `AlphaTint` | `SRCALPHA`, `INVSRCALPHA`; RGB | `(1 - v) t^4 + v t`, alpha `t.a v.a` | greater than 1 |
+| `particle\particle_alpha_blend_distortion` | `effect_shader_alphablend_distortion` | `Distortion` | `SRCALPHA`, `INVSRCALPHA`; RGB | `f v.rgb`, alpha `v.a`, `f` the frame read at the offset pixel ([Distortion](#distortion)) | greater than 0 |
 
-`s` is the sprite times the colour; its alpha is the output's. `t` is the sprite pair, `v` the colour. The blend op is add and colour and alpha take the same factors; `ZWRITEENABLE` is off but for `AlphaTest`, `CULLMODE` none on all seven (`DrawPlan`). The test is in the fragment (`alpha_over`, on the 8-bit alpha).
+`s` is the sprite times the colour; its alpha is the output's. `t` is the sprite pair, `v` the colour. The blend op is add and colour and alpha take the same factors; `ZWRITEENABLE` is off but for `AlphaTest`, `CULLMODE` none on all eight (`DrawPlan`). The test is in the fragment (`alpha_over`, on the 8-bit alpha).
 
 `particle_alphatest` sets `ALPHATESTENABLE` and `ALPHAFUNC` but not `ALPHAREF`, so it tests against what the device holds. Every disc pass implementation that sets `ALPHAREF` (25: 1 six times, 255 seventeen, 128 twice) restores it to 0, none drives it (`ANIMATED_RENDER_STATES` target 2), and 0 is D3D's default, so the draw takes 0. Its `SAMPLEALPHA` (`0x9e` = `0x110`, to coverage and to one) acts only on a multisampled target; the stage's is single-sampled. `effect_shader_alphablend_tint` is `effect_shader_additive_tint`'s four stages with the final combiner `r0` alone, and its template binds no colour, so `fs_tint_tested` mixes with `c0.a` 0 whatever `Look::tint_mix` holds.
 
@@ -648,14 +649,30 @@ The constants each template binds from the `prt3`'s compiled shader (`+0x8c`), r
 | `v15.w` (`0x1c6f`) | all but glass and `particle_alpha_test_no_lighting` | vector 1's `w` | `Look::edge_fade`, the axis classes' fade; an axis class under a template that binds none is `edge_fade_unbound` |
 | final combiner `c0` (`0x0200`, lane 3) | `particle_additive_tint` | colour 0's alpha byte | `Look::tint_mix` |
 
-A compiled shader with animations (`+0x54`) is refused `animated_constants`; none of these templates' `prt3`s has one on the disc.
+A compiled shader with animations (`+0x54`) is refused `animated_constants`, but for the distortion template's, which are stage states ([Distortion](#distortion)); none of the other templates' `prt3`s has one on the disc.
+
+#### Distortion
+
+`particle_alpha_blend_distortion` (`effect_shader_alphablend_distortion` implementation 0, vertex program `particle_distortion` 7, so class 0 only: an axis class is `edge_fade_unbound`) reads the frame, not a bitmap, through its stage 1. `Blend::Distortion`'s fragment (`distorted`, `fs_distortion`, `fs_w_distortion` in `particle_draw.wgsl`) is that pass:
+
+| Pass | Draw |
+|---|---|
+| `oT1`, the corner's screen pixel (`oPos` after the viewport scale) | the fragment's own position, in target texels |
+| stage 0, the sprite pair mixed by the frame blend | `t`, as the tint passes mix it |
+| stage 1 `BUMPENVMAP` of engine texture 23 (render target `0x17`), `du = m00 s + m10 t`, `dv = m01 s + m11 t` of `t.rg` mapped to -1..1, in guest pixels | `Look::bump` `[m00, m01, m10, m11]`; the offset times `View::eye.w`, the render scale (target texels over `GUEST`), added to the position, the frame sampled linearly, clamped |
+| final `t1.rgb v1.rgb`, alpha `v1.a`; alpha test greater than 0 | `f.rgb * colour.rgb`, `colour.a`; `alpha_tested_zero` after the sample |
+
+The matrix is the `prt3`'s: its stage-state animations (`distortion_ripple` holds eight, on stage 1, table indices 4 to 6, constant properties 5.0 and 0) set `BUMPENVMAT00` `0x16`, `01` `0x17`, `10` `0x18` and `11` `0x19` as `0x00018560` does. `native_particle_systems::admit` reads the map's shader library once a map and takes `particle_material::bump_matrix`: `layer_pass::sample_with_frames_and_states` at two clock values, the matrix of stage 1 (`bump_of`), the first selectable (layer, pass) of implementation 0. A matrix that differs between the two is `bump_animated`, since the draw holds one a system.
+
+The material path (`particle_material::Particle::material`) binds engine texture 23 as `effect_material::Texture::Target { target: 0x17 }`; another render target is still `engine_texture`.
+
+The frame is the stage's own colour target copied whole before its pass (`frame_graph/particles.rs`, `snapshot_gpu::ColourCopies`, the full-size texture copy the water edge blend uses), since an attachment cannot be sampled as it is drawn into. The copy is made once a view, only when a distortion system draws in it, and bound at binding 9 of the distortion pipelines alone (the other pipelines' layouts leave it out). A target that does not allow a texture copy (`snapshot_gpu::can_copy`) logs the system as a gap and draws nothing. The guest's own producer of target `0x17` is not read here; the copy holds the scene as drawn before this stage, which is the frame the guest's pass reads.
 
 Refused by name, and why:
 
 | Template | What the draw lacks |
 |---|---|
 | `particle_plasma` | its own vertex shader, `c0` and `c1`, and a second bitmap from slot 1 |
-| `particle\particle_alpha_blend_distortion` | vertex shader `particle_distortion` (`oT1` the corner's screen pixel), engine texture 23 (the frame) read by a `BUMPENVMAP` stage whose matrix the `prt3`'s stage-state animations drive (`layer_pass::sample_with_frames_and_states` samples them as `0x00018560`: each binding `[stage, `ANIMATED_STAGE_STATES` index, 1, property]` sets the float bits of its `BUMPENVMAT*`, [notes](../notes/2026-11-28-particle-routines.md)) |
 | `particle\particle_alpha_test` (`particle_alphatest`) | not matched: no disc `prt3` names it |
 
 The table comes from the disc's `shared` and `single_player_shared` passes read through Studio (`tag.read` on each `stem` and `spas`); the tint and distortion passes' combiners and the bindings are in [notes/2026-11-28-particle-routines.md](../notes/2026-11-28-particle-routines.md).
