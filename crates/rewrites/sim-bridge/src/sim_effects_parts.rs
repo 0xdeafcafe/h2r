@@ -384,7 +384,7 @@ async fn answer_object(cx: Cx, entry: object::Inputs) -> EntryResult {
     if created == u32::MAX {
         return Ok(Ret::new(created, POP as u16));
     }
-    cx.call(GuestCall::new(object::AFTER_NEW).args([1, 0]).reserve(FRAME).ebx(i.effect).esi(created).edi(p34))
+    cx.call(GuestCall::new(object::AFTER_NEW).args([1, 0]).reserve(FRAME).eax(created).ebx(i.effect).esi(created).edi(p34))
         .await?;
     let r = cx
         .call(GuestCall::new(object::ATTACH).args([created]).reserve(FRAME).ebx(i.effect).esi(created).edi(p34))
