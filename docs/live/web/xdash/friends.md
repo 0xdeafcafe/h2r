@@ -35,8 +35,10 @@ highlight lands on the state's own bar.
   friend's session (the `h2recomp://join` link, `joinHref`), with a
   TellUser if nothing takes the link; INVITE TO GAME sends at once and
   TellUser confirms "Invitation sent to Cortana." (no error sound); SEND
-  MESSAGE opens the keyboard "MESSAGE CORTANA" (31 characters, the
-  keyboard's edit buffer); ACCEPT accepts at once and lands on the new
+  MESSAGE opens the keyboard "MESSAGE CORTANA", a message at most 31
+  characters: the original keyboard's edit buffer (`EDIT_MAX` in
+  `web/src/xdash/keyboard.ts`, from the data), kept by the owner's decision
+  (message length (a)); ACCEPT accepts at once and lands on the new
   friend's row. REMOVE FRIEND, DECLINE and CANCEL REQUEST ask with
   AskQuestion, NO lit (`ASK`): "Remove Johnson from your friends?",
   "Decline Arbiter's friend request?", "Cancel your friend request to
@@ -134,7 +136,9 @@ The bar shows on a friend (not on a request) while the signed-in account
 hosts exactly one open session the friend isn't in, and the account has
 presence (`hostedSession`, `canInvite`); otherwise there is no bar. A sends
 a signed `GameInviteSent` onto the friend's mailbox (`mailboxWrites.invite`,
-`mailbox.sendInvite`). This is the rule the server and the game apply:
+`mailbox.sendInvite`). Who may invite is the owner's decision (a): the
+party leader only, as built, matching the game; the server's rule stays as
+it is. This is the rule the server and the game apply:
 
 - The server takes an invite only from the signed-in host of an open
   session (`crates/live/live-server/src/mailbox.rs:72-78`).
@@ -195,8 +199,8 @@ singular. `friendCounts(rows, invites)` counts the requests to you and the
 friends playing, online or away; invitations are pending game invites only
 (owner's decision M2), so the caller passes that count. `liveStatus(data)`
 gives the lines from the level's data, which follow the friends document,
-the presence on the stream and the mailbox as they change; ACCOUNT's own
-page will take the same lines once the site flies to it
+the presence on the stream and the mailbox as they change; ACCOUNT shows
+the same lines
 ([account.md](account.md)).
 
 ## Notifications
