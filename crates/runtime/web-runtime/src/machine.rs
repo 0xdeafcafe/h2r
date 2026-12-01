@@ -176,6 +176,7 @@ impl WebMachine {
     pub fn from_machine(mut machine: Machine, options: &Options, clock: Box<dyn HostClock>) -> Self {
         machine.preempt_slice = options.preempt_slice;
         machine.max_transfers_per_slice = options.max_transfers_per_slice;
+        machine.transfer_yields = options.transfer_yields;
         machine.pacer = None;
         let mut frames = FrameClock::new(options.frame_hz);
         frames.deadline(machine.kernel.clock().counter());
@@ -310,6 +311,13 @@ impl WebMachine {
             if self.frames.due(now) {
                 skipped = self.frames.end(now);
                 break StepOutcome::Frame { presented: false };
+            }
+            // A thread spent its transfers without ending its slice: the
+            // page gets its thread back, the next step runs the background
+            // work the thread may be waiting on, then resumes it first
+            // (`kernel::Machine::transfer_yields`).
+            if self.machine.held().is_some() {
+                break StepOutcome::Budget;
             }
         };
         StepReport {
@@ -565,6 +573,87 @@ mod tests {
         let r = web.step();
         assert_eq!(r.outcome, StepOutcome::Stopped, "{r:?}");
         assert!(r.detail.contains("XLaunchNewImageA"), "{r:?}");
+    }
+
+    /// Thread 1 calls a spinner from an atomic continuation (an async hook
+    /// body), and the spinner waits for a flag only the page's work between
+    /// steps sets: a background job (`background::run_queued`), natively a
+    /// thread of its own. One transfer a trip and no counted access, so no
+    /// preemption ends its slice; `ready` is the flag.
+    fn spinner(options: &Options) -> (WebMachine, Arc<std::sync::atomic::AtomicBool>) {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        const SPIN: u32 = CODE + 0x100;
+        let rt = runtime();
+        let kernel = kernel::Kernel::install(&rt, kernel::Config::default()).unwrap();
+        let cpu = CpuAbi {
+            eip: CODE,
+            esp: STACK_TOP - 4,
+            ..CpuAbi::xbox_thread()
+        };
+        rt.memory().set_u32(cpu.esp, runtime::exec::HARNESS_EXIT).unwrap();
+        let ready = Arc::new(AtomicBool::new(false));
+        let seen = ready.clone();
+        rt.edit_dispatch(|d| {
+            d.register_override(CODE, "hook body", |cpu: &mut CpuAbi, ctx: &mut ExecCtx, _| {
+                let rt = ctx.runtime().clone();
+                let mut memory = rt.memory();
+                ctx.call_guest_atomic(cpu, &mut memory, SPIN, "test body", |cpu: &mut CpuAbi, ctx: &mut ExecCtx| {
+                    ctx.memory().ret(cpu, 0)
+                })
+            });
+            d.register_override(SPIN, "spin", move |cpu: &mut CpuAbi, ctx: &mut ExecCtx, _| {
+                if !seen.load(Ordering::SeqCst) {
+                    return Ok(runtime::TransferAbi::jump(SPIN));
+                }
+                cpu.eax = 1;
+                ctx.memory().ret(cpu, 0)
+            });
+        });
+        let machine = Machine::new(rt, kernel, cpu, STACK_BOTTOM, STACK_TOP).unwrap();
+        (WebMachine::from_machine(machine, options, Box::new(ManualClock::new(0, 0))), ready)
+    }
+
+    #[test]
+    fn a_slice_that_spends_its_transfers_hands_the_page_back_and_resumes() {
+        let options = Options {
+            max_transfers_per_slice: 1000,
+            ..Options::default()
+        };
+        let (mut web, ready) = spinner(&options);
+        for _ in 0..3 {
+            let r = web.step();
+            assert_eq!((r.outcome, r.slices), (StepOutcome::Budget, 1), "{r:?}");
+            assert_eq!(web.machine().held(), Some(1));
+        }
+        // What the next step's background work would do.
+        ready.store(true, std::sync::atomic::Ordering::SeqCst);
+        let last = (0..10).map(|_| web.step()).find(|r| !r.outcome.runnable()).expect("the thread ends");
+        assert_eq!(last.outcome, StepOutcome::Exited, "{last:?}");
+        assert_eq!(last.detail, "{1: 1}");
+    }
+
+    #[test]
+    fn a_thread_that_never_ends_its_slice_still_stops_on_the_limit() {
+        let options = Options {
+            max_transfers_per_slice: 1000,
+            transfer_yields: Some(2),
+            ..Options::default()
+        };
+        let (mut web, _) = spinner(&options);
+        assert_eq!(web.step().outcome, StepOutcome::Budget);
+        assert_eq!(web.step().outcome, StepOutcome::Budget);
+        let r = web.step();
+        assert_eq!(r.outcome, StepOutcome::Stopped, "{r:?}");
+        assert!(r.detail.contains("thread 1 stopped") && r.detail.contains("TransferLimit"), "{r:?}");
+
+        let off = Options {
+            transfer_yields: None,
+            ..options
+        };
+        let (mut web, _) = spinner(&off);
+        let r = web.step();
+        assert_eq!(r.outcome, StepOutcome::Stopped, "{r:?}");
+        assert!(r.detail.contains("TransferLimit"), "{r:?}");
     }
 
     #[test]

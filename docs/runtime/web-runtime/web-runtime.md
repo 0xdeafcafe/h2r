@@ -162,7 +162,8 @@ inside `h2lift_run` as stage `n` starts (`wasmgen::LiftStage`: 1 analyse,
 
 Options (`key=value`, separated by `&`, `;` or spaces; an unknown key is an
 error): `slices` (20000), `frame_hz` (60), `preempt` (65536, or `off`),
-`transfers` (1000000), `utility_partition` (5), `epoch_100ns` (the page's
+`transfers` (1000000), `transfer_yields` (49, or `off`; "Rules and
+limits"), `utility_partition` (5), `epoch_100ns` (the page's
 wall clock), and the game's Live: `live` (the server's `http` or `https`
 base URL), `live_accounts` (the accounts file in hex; needs `live`) and
 `live_seed` (32 bytes in hex; `live` needs it). With `live` the services
@@ -658,7 +659,22 @@ The wire, the host's side and its limits are the native tunnel's
   `Unsupported`; the browser takes no snapshots.
 - The kernel's pacer is off: the page's animation frame paces the steps.
 - One step runs to its end; a guest that never yields within a slice
-  holds the worker until `transfers` ends the slice.
+  holds the worker until `transfers` ends the slice. A slice that spends
+  `transfers` does not stop the machine there: the step ends
+  (`StepOutcome::Budget`), and the next step runs the background queue
+  and services first, then resumes that thread before any DPC or other
+  thread (`kernel::Machine::transfer_yields`, `held`; the runner keeps
+  the undispatched transfer, `ExecCtx::yield_at_transfer_limit`). That
+  is how the game's main thread (thread 2, `application_thread_start`)
+  gets on when an async hook body's guest call spins: its atomic
+  continuation holds off preemption (`ExecCtx::call_guest_atomic`), and
+  what it may be waiting on, a background job, a service or the host's
+  clock, moves only between steps here, where natively a thread of its
+  own moves it meanwhile. After `transfer_yields` (49) steps in a row
+  the thread stops on `TransferLimit`: 50 million transfers with the
+  default `transfers`, the budget `h2 run` gives one slice
+  ([boot.md](../boot.md)). Natively `transfer_yields` is off and a spent
+  budget stops the machine.
 - A lifted handler is a Rust original to the dispatch
   (`register_generated_rust`): each call copies the CPU into the frame and
   back, and opens the `hle call` timeline span. The registry's features

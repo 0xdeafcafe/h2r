@@ -273,6 +273,23 @@ impl ExecCtx {
     pub fn take_preempted(&mut self) -> Option<TransferAbi> {
         self.preempted.take()
     }
+    /// With `on`, a top-level run ([`Runner::run_from`](crate::Runner::run_from))
+    /// on this context that spends its `max_transfers` gives up its thread
+    /// at the safe point, as a preemption does (`STOP` with event 0, the
+    /// transfer kept for [`take_preempted`](Self::take_preempted)), instead
+    /// of stopping on `Event::TransferLimit`. It does so even while an
+    /// atomic continuation is live: the transfer budget is the host's, not
+    /// the guest's. Off (the default), the run stops as ever. A scoped run
+    /// and a host-call thunk's direct calls still stop.
+    pub fn yield_at_transfer_limit(&mut self, on: bool) {
+        self.yield_at_limit = on;
+    }
+    /// The last run gave up its thread because it spent its transfers
+    /// ([`yield_at_transfer_limit`](Self::yield_at_transfer_limit)), not
+    /// because it was preempted; resets the flag.
+    pub fn take_transfer_limit_yield(&mut self) -> bool {
+        std::mem::take(&mut self.limit_yielded)
+    }
     /// Ask this context's loops for a safe point.
     pub(crate) fn wake(&self, reasons: u32) {
         self.word.request(reasons);

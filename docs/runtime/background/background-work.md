@@ -51,6 +51,13 @@ starts lowers itself.
 - `background::on_run` names each browser job and service batch as it
   starts: the web runtime logs them (`runtime: background: <name>`), so a
   page that stops in one names it.
+- A guest thread that waits on background work without ending its slice
+  (a spin inside an async hook body, whose atomic continuation holds off
+  preemption) would wait for good in the browser: the queue runs only
+  between steps. The machine there hands the page its thread back when
+  such a slice spends its transfers, and resumes the thread first at the
+  next step, after `run_queued` (`kernel::Machine::transfer_yields`,
+  [web-runtime.md](../web-runtime/web-runtime.md), "Rules and limits").
 - `lower_current` lowers the calling thread: `QOS_CLASS_UTILITY` through
   `pthread_set_qos_class_self_np` on Apple systems (the class macOS's own
   indexing uses), nice `background::NICE` (10) through `setpriority` on
@@ -126,6 +133,11 @@ eight, for its parallel build phases.
   `the_page_queue_runs_jobs_between_frames_or_at_a_join`,
   `a_page_service_takes_each_frames_messages_and_ends`,
   `a_page_recv_runs_the_services_until_its_reply_comes`.
+- **Test**: a thread spinning on work done between steps is handed back
+  and resumed, not stopped:
+  `a_slice_that_spends_its_transfers_hands_the_page_back_and_resumes`
+  (`crates/runtime/web-runtime/src/machine.rs`),
+  `crates/runtime/kernel/tests/transfer_yields.rs`.
 - **Test**: `the_default_is_a_quarter_of_the_cores_and_at_least_one`,
   `the_switch_sets_the_cap_within_the_cores`,
   `a_zero_or_bad_value_keeps_the_default`.

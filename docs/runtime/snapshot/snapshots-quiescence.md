@@ -91,7 +91,12 @@ node-matrix call `0x000bd090`) left the machine blocked. `ExecCtx::call_guest_at
 the continuation atomic: while one is live on a context, `preempt_decide`
 does not give up the thread; it asks for the next safe point again until the
 body has finished (`Continuations::atomic_live`). A slice therefore ends
-between entries, and `state.save` finds none. Render entries
+between entries, and `state.save` finds none.
+
+The one exception is the browser's
+`Machine::transfer_yields`, which ends a slice that spends its transfers
+inside a body; the browser takes no snapshots
+([web-runtime.md](../web-runtime/web-runtime.md), "Rules and limits"). Render entries
 (`RENDER_ENTRY`) are not atomic; the pipeline drains them.
 
 ### Feature policies

@@ -178,6 +178,14 @@ impl Runner {
                 }
                 return stop;
             }
+            // A host that steps the machine itself (the browser's page)
+            // takes the thread back when the budget is spent, and resumes
+            // it with this transfer, rather than losing the run.
+            if !SCOPED && remaining == 0 && ctx.yield_at_limit {
+                ctx.limit_yielded = true;
+                ctx.preempted = Some(transfer);
+                return TransferAbi::stop(0);
+            }
             // Guest execution goes on here: from a memory fault's state, if
             // the last run on this context ended with one (fault_census).
             ctx.census_continue();

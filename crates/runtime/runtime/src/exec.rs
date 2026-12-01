@@ -56,6 +56,11 @@ pub struct ExecCtx {
     pub(crate) slice: crate::preempt::Slice,
     /// The transfer a preemption interrupted (`take_preempted`).
     pub(crate) preempted: Option<TransferAbi>,
+    /// A run that spends its transfer budget gives up its thread rather
+    /// than stopping on `Event::TransferLimit` (`yield_at_transfer_limit`).
+    pub(crate) yield_at_limit: bool,
+    /// The last run gave up its thread that way (`take_transfer_limit_yield`).
+    pub(crate) limit_yielded: bool,
     /// Recently resolved transfers, so a hot call or return skips the
     /// dispatch lock and hash lookups (`resolve_cached`).
     resolved: ResolveCache,
@@ -162,6 +167,8 @@ impl ExecCtx {
             interrupt_token: None,
             slice: Default::default(),
             preempted: None,
+            yield_at_limit: false,
+            limit_yielded: false,
             resolved,
             profile: None,
             fast_memory: None,

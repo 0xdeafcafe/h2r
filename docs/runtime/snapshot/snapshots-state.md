@@ -24,7 +24,9 @@ Code: `crates/runtime/kernel/src/snapshot.rs`; tests: `crates/runtime/kernel/tes
 - Checked against the booted machine: KPCR, export bridge, data exports,
   title id, utility partition. Kept from it: TLS template, console config,
   image sections, storage handle, diagnostics, and the machine's config
-  fields (`preempt_slice`, `max_transfers_per_slice`, `pacer`). Per-context
+  fields (`preempt_slice`, `max_transfers_per_slice`, `transfer_yields`,
+  `pacer`). A thread a spent transfer budget holds (`Machine::held`, the
+  browser's only) is not saved. Per-context
   event logs are not saved.
 - `Rebuilders` maps a continuation origin to a factory; the kernel's thread
   return is built in ([Rebuildable continuations](snapshots.md#rebuildable-continuations)).

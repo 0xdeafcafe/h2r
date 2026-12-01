@@ -293,6 +293,47 @@ fn runner_rejects_invalid_transfers_even_at_its_budget_boundary() {
     }
 }
 
+/// With `yield_at_transfer_limit`, a spent budget gives up the thread
+/// with the undispatched transfer kept, as a preemption does, and the run
+/// resumed from it goes on where it left off.
+#[test]
+fn a_spent_budget_yields_with_its_transfer_kept_when_asked() {
+    let image = load_xbe(&synthetic_xbe()).unwrap();
+    let trips = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
+    let counted = trips.clone();
+    image.runtime.edit_dispatch(|d| {
+        let _ = d.register_override(ENTRY, "spin fixture", move |cpu, _, _| {
+            if counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst) < 15 {
+                return Ok(TransferAbi::jump(ENTRY));
+            }
+            cpu.eax = 7;
+            Ok(TransferAbi::stop(0))
+        });
+    });
+    let runner = Runner { max_transfers: 10 };
+    let mut ctx = image.context();
+    let mut cpu = image.cpu;
+    ctx.yield_at_transfer_limit(true);
+    let t = runner.run(&mut cpu, &mut ctx, ENTRY);
+    assert_eq!((t.kind, t.event_id), (abi::STOP, 0));
+    assert!(ctx.take_transfer_limit_yield());
+    assert!(!ctx.take_transfer_limit_yield(), "taken once");
+    assert_eq!(trips.load(std::sync::atomic::Ordering::SeqCst), 10);
+    let resume = ctx.take_preempted().expect("the transfer it would have dispatched");
+    assert_eq!(resume.target_pc, ENTRY);
+    let t = runner.run_from(&mut cpu, &mut ctx, resume);
+    assert_eq!(t.kind, abi::STOP);
+    assert!(!ctx.take_transfer_limit_yield());
+    assert_eq!(cpu.eax, 7);
+
+    // Off (the default), the same budget stops on TransferLimit.
+    trips.store(0, std::sync::atomic::Ordering::SeqCst);
+    let mut ctx = image.context();
+    let t = runner.run(&mut cpu, &mut ctx, ENTRY);
+    assert_eq!(ctx.event(t.event_id), Some(&Event::TransferLimit));
+    assert!(ctx.take_preempted().is_none());
+}
+
 unsafe extern "C" fn ignores_fault(
     cpu: *mut CpuAbi,
     ctx: *mut ExecCtxOpaque,

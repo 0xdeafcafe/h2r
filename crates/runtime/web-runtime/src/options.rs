@@ -18,6 +18,11 @@ pub struct Options {
     pub preempt_slice: Option<u64>,
     /// `transfers`: runner transfers per slice (`kernel::Machine::max_transfers_per_slice`).
     pub max_transfers_per_slice: u64,
+    /// `transfer_yields`: how many times in a row a slice that spends its
+    /// `transfers` hands the page its thread back and resumes at the next
+    /// step, before the machine stops on `TransferLimit`
+    /// (`kernel::Machine::transfer_yields`), or `off` to stop at once.
+    pub transfer_yields: Option<u64>,
     /// `utility_partition`: the cache partition (3 to 5) the title's Z: is.
     pub utility_partition: u8,
     /// `epoch_100ns`: the NT boot time, for a replay; else the page's wall clock.
@@ -49,6 +54,11 @@ impl std::fmt::Debug for Live {
     }
 }
 
+/// `transfer_yields`' default: with the default `transfers`, a thread runs
+/// 50 million transfers without ending its slice before the machine stops,
+/// the budget `h2 run` gives a slice.
+pub const DEFAULT_TRANSFER_YIELDS: u64 = 49;
+
 /// `runtime::preempt::DEFAULT_SLICE` (a test with the machine pins it).
 pub const DEFAULT_PREEMPT_SLICE: u64 = 65_536;
 
@@ -59,6 +69,7 @@ impl Default for Options {
             frame_hz: 60,
             preempt_slice: Some(DEFAULT_PREEMPT_SLICE),
             max_transfers_per_slice: 1_000_000,
+            transfer_yields: Some(DEFAULT_TRANSFER_YIELDS),
             utility_partition: 5,
             epoch_100ns: None,
             live: None,
@@ -111,6 +122,9 @@ impl Options {
                     o.preempt_slice = if value == "off" { None } else { Some(number(key, value)?) };
                 }
                 "transfers" => o.max_transfers_per_slice = number(key, value)?,
+                "transfer_yields" => {
+                    o.transfer_yields = if value == "off" { None } else { Some(number(key, value)?) };
+                }
                 "utility_partition" => {
                     let p = number(key, value)?;
                     if !(3..=5).contains(&p) {
@@ -157,7 +171,10 @@ mod tests {
         assert_eq!(o.utility_partition, 3);
         assert_eq!(o.epoch_100ns, Some(7));
         assert_eq!(Options::parse("preempt=1024").unwrap().preempt_slice, Some(1024));
-        for bad in ["slices=0", "frame_hz=0", "utility_partition=2", "speed=11", "slices", "transfers=-1"] {
+        assert_eq!(Options::default().transfer_yields, Some(DEFAULT_TRANSFER_YIELDS));
+        assert_eq!(Options::parse("transfer_yields=off").unwrap().transfer_yields, None);
+        assert_eq!(Options::parse("transfer_yields=3").unwrap().transfer_yields, Some(3));
+        for bad in ["slices=0", "frame_hz=0", "utility_partition=2", "speed=11", "slices", "transfers=-1", "transfer_yields=x"] {
             assert!(Options::parse(bad).is_err(), "{bad}");
         }
     }

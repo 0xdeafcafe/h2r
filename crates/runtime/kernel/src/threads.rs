@@ -120,6 +120,23 @@ pub struct Machine {
     pub preempt_slice: Option<u64>,
     /// Slices that ended in preemption rather than a kernel call.
     preemptions: u64,
+    /// What a slice that spends `max_transfers_per_slice` does. `None`, the
+    /// default: the machine stops on `Event::TransferLimit`. `Some(n)`, for
+    /// a host that steps the machine on its own one thread (the browser's
+    /// page): the slice ends there, `run` returns `SliceLimit` at once, and
+    /// the thread is held: the next `run` resumes it first, before any DPC
+    /// or other thread, as if the slice had gone on. A thread held `n`
+    /// times in a row stops on `TransferLimit` at the next spent budget.
+    /// The host's own work between the two runs (its background jobs and
+    /// services, which natively run on threads of their own) is what a
+    /// thread spinning on that work waits for.
+    pub transfer_yields: Option<u64>,
+    /// The thread a spent transfer budget held, for the next `run`.
+    held: Option<u32>,
+    /// Slices in a row that ended on a spent budget.
+    held_runs: u64,
+    /// Slices that ended on a spent budget, all told.
+    transfer_yields_taken: u64,
     /// Holds the host back so logical time does not run ahead of wall time
     /// (`crate::pacer`). None, the default, runs as fast as the host can.
     pub pacer: Option<crate::pacer::Pacer>,
@@ -252,6 +269,10 @@ impl Machine {
             max_transfers_per_slice: 1_000_000,
             preempt_slice: Some(runtime::preempt::DEFAULT_SLICE),
             preemptions: 0,
+            transfer_yields: None,
+            held: None,
+            held_runs: 0,
+            transfer_yields_taken: 0,
             pacer: None,
         };
         machine.collect_threads()?;
@@ -297,6 +318,15 @@ impl Machine {
     /// How many slices ended because the thread was preempted.
     pub fn preemptions(&self) -> u64 {
         self.preemptions
+    }
+    /// The thread a spent transfer budget is holding for the next `run`
+    /// ([`Machine::transfer_yields`]).
+    pub fn held(&self) -> Option<u32> {
+        self.held
+    }
+    /// How many slices ended on a spent transfer budget and were held.
+    pub fn transfer_yields_taken(&self) -> u64 {
+        self.transfer_yields_taken
     }
     /// After installing a missing HLE handler, retry the stopped kernel frame.
     /// Faults, bugchecks and firmware exits retain their terminal diagnostics.
@@ -439,6 +469,9 @@ impl Machine {
                 let _t = timeline::span(timeline::Cat::Sched, timeline::Track::Host, "pacer wait");
                 pacer.wait(now);
             }
+            // A held thread goes on before anything else: nothing ran on
+            // the guest's CPU while the host had it back.
+            let held = self.held.take();
             let tid = {
                 let mut core = self.kernel.lock();
                 let mut memory = self.runtime.memory();
@@ -449,7 +482,9 @@ impl Machine {
                 // say) stays queued until a ready thread's next slice; DPCs
                 // queued behind it still run now. So a DPC cycle cannot
                 // starve threads, and finite DPC work still precedes them.
-                let next = if core.ready.is_empty() {
+                let next = if held.is_some() {
+                    None
+                } else if core.ready.is_empty() {
                     (!core.dpcs.is_empty()).then_some(0)
                 } else {
                     core.dpcs.iter().position(|d| !self.drained.contains(d))
@@ -474,7 +509,10 @@ impl Machine {
                     continue;
                 }
                 self.drained.clear();
-                let Some(tid) = core.pop_ready() else {
+                let picked = held
+                    .and_then(|t| core.take_ready(t))
+                    .or_else(|| core.pop_ready());
+                let Some(tid) = picked else {
                     let pending: Vec<_> = core
                         .threads
                         .iter()
@@ -543,10 +581,12 @@ impl Machine {
             // Frame stats charge a guest scope (the render front-end) only
             // to the thread that opened it.
             timeline::phase::guest_thread(Some(tid));
-            let (transfer, preempted) = loop {
+            let yields = self.transfer_yields.is_some_and(|n| self.held_runs < n);
+            let (transfer, preempted, spent) = loop {
                 if let Some(accesses) = self.preempt_slice {
                     thread.ctx.arm_preemption(accesses);
                 }
+                thread.ctx.yield_at_transfer_limit(yields);
                 let transfer = Runner {
                     max_transfers: self.max_transfers_per_slice,
                 }
@@ -569,13 +609,17 @@ impl Machine {
                     core.kpcr
                 };
                 thread.ctx.disarm_preemption();
+                thread.ctx.yield_at_transfer_limit(false);
                 let Some(next) = thread.ctx.take_preempted() else {
-                    break (transfer, None);
+                    break (transfer, None, false);
                 };
+                if thread.ctx.take_transfer_limit_yield() {
+                    break (transfer, Some(next), true);
+                }
                 // At DISPATCH_LEVEL or above nothing else may run on the
                 // one Xbox CPU: the thread carries on with a fresh slice.
                 if self.runtime.memory().u8(kpcr + kpcr::IRQL)? < 2 {
-                    break (transfer, Some(next));
+                    break (transfer, Some(next), false);
                 }
                 resume = next;
             };
@@ -592,6 +636,21 @@ impl Machine {
                 }
                 record.irql = memory.u8(kpcr + kpcr::IRQL)?;
                 memory.set_u32(record.object + kthread::KERNEL_STACK, thread.cpu.esp)?;
+                if spent && let Some(resume) = preempted {
+                    // The budget is spent: the host gets its thread back
+                    // and the next run resumes this one before anything
+                    // else (`transfer_yields`).
+                    memory.set_u8(record.object + kthread::STATE, 1)?;
+                    record.resume = resume;
+                    record.state = State::Ready;
+                    record.polling = false;
+                    core.ready.push_front(tid);
+                    self.held = Some(tid);
+                    self.held_runs += 1;
+                    self.transfer_yields_taken += 1;
+                    return Ok(RunOutcome::SliceLimit);
+                }
+                self.held_runs = 0;
                 if let Some(resume) = preempted {
                     // Preempted at a safe point: back of the ready queue,
                     // passed over once while another thread is ready, as
@@ -812,6 +871,12 @@ impl Core {
     /// first queued among equals (so equal priorities round-robin). A thread
     /// that has just yielded its slice is passed over while any other thread
     /// is ready, whatever that thread's priority (KiSelectReadyThread(1)).
+    /// Take `tid` out of the ready queue, if it is there.
+    fn take_ready(&mut self, tid: u32) -> Option<u32> {
+        let index = self.ready.iter().position(|id| *id == tid)?;
+        self.yielder = None;
+        self.ready.remove(index)
+    }
     fn pop_ready(&mut self) -> Option<u32> {
         let index = self.next_ready()?;
         self.yielder = None;
