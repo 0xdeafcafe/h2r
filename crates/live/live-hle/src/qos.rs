@@ -381,7 +381,6 @@ impl Drop for Responder {
 /// run at a few frames a second) can miss one short window; a host that
 /// doesn't listen for the session never answers.
 pub(crate) const QUERY_TRIES: u32 = 3;
-#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 const QUERY_WAIT: Duration = Duration::from_millis(100);
 /// Asks the responder at `address` (its QoS port, + 2) about session
 /// `kid`; the error is the last try's.
@@ -472,6 +471,10 @@ fn query_once(address: SocketAddrV4, kid: [u8; 8], probes: u16, local: u16) -> i
     // (tunnel_page.rs) or WouldBlock until one comes.
     let request = encode_lookup(NONCE.fetch_add(1, Ordering::Relaxed) as u32, kid, local);
     let nonce = request[8..16].try_into().unwrap();
+    // A host reached over a WebRTC link answers over it (rtc/mod.rs).
+    if let Some(reply) = crate::rtc::qos_lookup(address, &request, QUERY_WAIT) {
+        return decode_reply(&reply?, nonce, probes, local);
+    }
     #[cfg(target_arch = "wasm32")]
     let reply = crate::tunnel_client::qos_lookup(address, &request)?;
     #[cfg(not(target_arch = "wasm32"))]

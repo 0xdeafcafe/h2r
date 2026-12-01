@@ -2229,6 +2229,19 @@ impl Worker {
                     unsent: BTreeMap::new(),
                     failing_since: None,
                 });
+                // The first signed-in account signals for the console's
+                // WebRTC links (crate::rtc).
+                if let (Some(user), Some(connection)) = (
+                    self.active.as_ref().and_then(|a| a.users.values().next()),
+                    self.connection.as_ref(),
+                ) {
+                    crate::rtc::set_signer(Some(crate::rtc::Signer::new(
+                        &connection.api,
+                        &connection.id,
+                        Xuid(user.xuid),
+                        user.key.clone(),
+                    )));
+                }
                 c.session.status.store(CONNECTED, Ordering::Release);
                 Ok(Reply::Logon)
             }
@@ -2680,6 +2693,8 @@ impl Worker {
     }
     fn sign_out(&mut self) {
         if let Some(active) = self.active.take() {
+            crate::rtc::set_signer(None);
+            crate::rtc::set_hosted(None);
             if let (Some(host), Some(row)) = (&self.publisher, active.published) {
                 let _ = self.write_match_event(
                     Writer::Host(host),

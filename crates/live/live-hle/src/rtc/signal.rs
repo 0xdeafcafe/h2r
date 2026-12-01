@@ -1,0 +1,92 @@
+//! Signalling over Live: `POST` and `GET /v1/sessions/{id}/rtc`, each with
+//! a fresh `sessions.rtc` token (a token is good once).
+
+use std::{sync::Arc, time::Duration};
+
+use live_proto::{
+    Author, Xuid, lxm,
+    rtc::{Inbox, Outgoing},
+    sign::{KeyPair, issue_token},
+};
+
+/// How long one signalling request may take.
+const TIMEOUT: Duration = Duration::from_secs(5);
+
+/// The signed-in account that signals: the API base, the server's id (the
+/// tokens' audience), the account and its key.
+#[derive(Clone)]
+pub struct Signer {
+    api: String,
+    server: String,
+    xuid: Xuid,
+    key: Arc<KeyPair>,
+}
+
+impl std::fmt::Debug for Signer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Signer")
+            .field("api", &self.api)
+            .field("xuid", &self.xuid)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Signer {
+    /// `api` is the discovery's API base (`https://live.example/v1`).
+    pub fn new(api: &str, server: &str, xuid: Xuid, key: Arc<KeyPair>) -> Self {
+        Self {
+            api: api.trim_end_matches('/').to_owned(),
+            server: server.to_owned(),
+            xuid,
+            key,
+        }
+    }
+
+    pub fn xuid(&self) -> Xuid {
+        self.xuid
+    }
+
+    fn bearer(&self) -> String {
+        let author = Author::Account {
+            xuid: self.xuid,
+            server: self.server.clone(),
+        }
+        .to_string();
+        let now = time::OffsetDateTime::now_utc().unix_timestamp();
+        format!(
+            "Bearer {}",
+            issue_token(&self.key, &author, &self.server, lxm::SESSIONS_RTC, now)
+        )
+    }
+
+    fn url(&self, session: &str) -> String {
+        format!("{}/sessions/{session}/rtc", self.api)
+    }
+
+    fn agent() -> live_net::http::Agent {
+        live_net::http::AgentBuilder::new().timeout(TIMEOUT).build()
+    }
+
+    /// Sends one signal.
+    pub(crate) fn send(&self, session: &str, out: &Outgoing) -> Result<(), String> {
+        let body = serde_json::to_string(out).map_err(|e| e.to_string())?;
+        Self::agent()
+            .post(&self.url(session))
+            .set("authorization", &self.bearer())
+            .set("content-type", "application/json")
+            .send_string(&body)
+            .map(drop)
+            .map_err(|e| e.to_string())
+    }
+
+    /// The signals to this account in `session` after `after`.
+    pub(crate) fn read(&self, session: &str, after: u64) -> Result<Inbox, String> {
+        Self::agent()
+            .get(&format!("{}?after={after}", self.url(session)))
+            .set("authorization", &self.bearer())
+            .call()
+            .map_err(|e| e.to_string())?
+            .into_json()
+            .map_err(|e| e.to_string())
+    }
+}

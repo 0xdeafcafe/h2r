@@ -3,6 +3,8 @@
 
 // Dedicated host transport selection and channel delivery (contract 6).
 mod tunnel;
+// WebRTC peers' datagrams (crate::rtc).
+mod rtc;
 
 // The tunnel host listens on a TCP port: native only (a browser has none).
 #[cfg_attr(not(target_arch = "wasm32"), path = "tunnel_host.rs")]
@@ -189,7 +191,13 @@ pub(crate) fn xnaddr(a: SocketAddrV4) -> [u8; 36] {
     b[4..8].copy_from_slice(&a.ip().octets());
     b[8..10].copy_from_slice(&a.port().to_be_bytes());
     // Synthetic locally administered identity, unique across local instances.
-    b[10] = 2;
+    // A browser's, and a peer a host hears over a WebRTC link, say so
+    // (live_proto::rtc::BROWSER_ENET): it is reached only over a link.
+    b[10] = if rtc::NO_UDP || live_proto::rtc::peer_ip(*a.ip()) {
+        live_proto::rtc::BROWSER_ENET
+    } else {
+        2
+    };
     let ip = a.ip().octets();
     b[11] = ip[0] ^ ip[1];
     b[12..14].copy_from_slice(&ip[2..4]);
@@ -245,6 +253,8 @@ struct Socket {
     options: Mutex<BTreeMap<(u32, u32), Vec<u8>>>,
     bound: Mutex<Option<SocketAddrV4>>,
     tunnel_connection: Mutex<Option<tunnel::Connected>>,
+    /// The WebRTC peer a socket connected to a link sends to.
+    rtc_connection: Mutex<Option<SocketAddrV4>>,
     send_shutdown: AtomicBool,
     pending: Mutex<Option<u32>>,
     nonblocking: AtomicBool,
@@ -281,6 +291,8 @@ pub(crate) struct Network {
     /// The last QoS lookup said in the log, so a title that repeats one
     /// (a browser refreshing) logs it once.
     said: Mutex<String>,
+    /// WebRTC links to browser peers (crate::rtc).
+    pub(crate) rtc: Arc<crate::rtc::Links>,
 }
 pub(crate) struct Cleanup {
     sockets: BTreeMap<u32, Arc<Socket>>,
@@ -296,17 +308,22 @@ impl Drop for Cleanup {
 }
 impl Network {
     pub fn new(config: NetworkConfig, version: qos::Version) -> Self {
+        let state = Arc::new(Mutex::new(State {
+            next: 0x100,
+            ..State::default()
+        }));
+        let listeners = qos::Listeners::default();
+        let asked = qos::Asked::default();
+        let rtc = Self::rtc_links(&state, &config, &listeners, &asked, &version);
         Self {
             config,
             version,
-            state: Arc::new(Mutex::new(State {
-                next: 0x100,
-                ..State::default()
-            })),
-            listeners: Arc::default(),
+            state,
+            listeners,
             pings: Arc::default(),
-            asked: Arc::default(),
+            asked,
             said: Mutex::default(),
+            rtc,
         }
     }
     /// Update transport references while the caller still owns the sign-in
@@ -325,6 +342,7 @@ impl Network {
         if (op == NetCleanup && s.net == 0) || (op == WsaCleanup && s.wsa == 0) {
             if op == NetCleanup {
                 s.tunnel = None;
+                self.rtc.clear();
                 s.keys.clear();
                 s.created.clear();
                 s.peers.clear();
@@ -507,6 +525,7 @@ impl Network {
         if (1000..=1006).contains(&guest_port) {
             let offset = guest_port - 1000;
             a = self.tunnel_source(a, offset);
+            a = self.rtc_source(a, offset);
             if let Some(base) = a
                 .port()
                 .checked_sub(offset)
@@ -568,6 +587,7 @@ impl Network {
                 }
                 s.peers.retain(|_, p| p.kid != kid);
                 lock(&self.listeners).remove(&kid);
+                self.rtc.close_session(&hex(&kid));
                 eprintln!("live: xnet: key for session {} unregistered", hex(&kid));
                 Ok(0)
             }
@@ -621,6 +641,7 @@ impl Network {
                     options: Mutex::default(),
                     bound: Mutex::default(),
                     tunnel_connection: Mutex::default(),
+                    rtc_connection: Mutex::default(),
                     send_shutdown: AtomicBool::new(false),
                     pending: Mutex::new(None),
                     nonblocking: AtomicBool::new(false),
@@ -750,6 +771,7 @@ impl Network {
                     },
                 );
                 drop(s);
+                self.rtc_join(&xna, &kid);
                 put_word(rt, a[2], ip)?;
                 Ok(0)
             }
@@ -1216,6 +1238,7 @@ impl Network {
             let order = endpoints(&xna)?;
             let kid: [u8; 8] = read(rt, kid, 8)?.try_into().unwrap();
             read(rt, key, 16)?;
+            self.rtc_join(&xna, &kid);
             targets.push((order, kid));
         }
         let ips = pointers(rt, a[5], a[4])?;

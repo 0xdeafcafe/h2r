@@ -14,6 +14,12 @@ pub(super) struct Route {
     handle: TunnelHandle,
 }
 
+impl Route {
+    pub(super) fn advertised(&self) -> SocketAddrV4 {
+        self.advertised
+    }
+}
+
 impl Drop for Route {
     fn drop(&mut self) {
         self.handle.stop();
@@ -161,6 +167,11 @@ impl Network {
         if !socket.host.datagram {
             return host(socket.host.connect(dest));
         }
+        *lock(&socket.rtc_connection) = None;
+        if let Some(result) = self.rtc_connect(socket, dest) {
+            *lock(&socket.tunnel_connection) = None;
+            return result;
+        }
         let tunnel = self.tunnel_destination(dest).map(|(handle, _)| Connected {
             destination: dest,
             handle,
@@ -182,6 +193,12 @@ impl Network {
         dest: Option<SocketAddrV4>,
         flags: i32,
     ) -> Result<usize> {
+        if socket.host.datagram
+            && let Some(target) = dest.or_else(|| self.rtc_connected(socket))
+            && let Some(result) = self.rtc_send(socket, data, target, flags)
+        {
+            return result;
+        }
         if socket.host.datagram {
             let connection = if dest.is_none() {
                 lock(&socket.tunnel_connection).clone()

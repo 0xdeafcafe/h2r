@@ -604,7 +604,7 @@ Two seams are this crate's to fill:
 
 `src/net.rs` implements `live_net::page::Transport` for every Live client
 in the browser (`live_net::http`, the co-op relay's `RelayLink`), over
-five `h2rt` imports that `web/src/halo2/liveNet.ts` answers, raw or
+six `h2rt` imports that `web/src/halo2/liveNet.ts` answers, raw or
 wasm-bindgen as the others are (`src/host.rs`):
 
 | Import | Does |
@@ -614,6 +614,7 @@ wasm-bindgen as the others are (`src/host.rs`):
 | `net_ws_open(id, ptr, len)` | opens a `WebSocket` to the URL at `ptr` as the runtime's socket `id`; 1 when the constructor refuses it |
 | `net_ws_send(id, kind, ptr, len)` | sends a binary (1) or text (2) message on an open socket; 1 when it cannot |
 | `net_ws_close(id)` | closes `id` and drops its handlers |
+| `net_rtc_open(id, ptr, len)` | opens a WebRTC link with the JSON config at `ptr` as socket `id`: the page's `RTCPeerConnection`, relayed to the worker (`rtcProxy.ts`, `rtcPage.ts`); `net_ws_send` and `net_ws_close` take it ([webrtc-peers.md](../../live/live-hle/webrtc-peers.md)) |
 
 The wire is little-endian, a string or byte block a `u32` length and its
 bytes. A request is the method, the URL, the headers (a count, then each
@@ -699,9 +700,11 @@ natively, to run a game with the browser's sockets.
 
 The game's traffic between peers is UDP between the XNet ports
 ([live-coop-live.md](../../live/coop/live-coop-live.md), section 15.2).
-From the browser it goes only to a dedicated host, through the host's
-tunnel over the page's WebSocket; a peer-hosted match has no path
-(`crates/live/live-hle/src/tunnel_client_web.rs`, `tunnel_page.rs`).
+From the browser it goes to a dedicated host through the host's tunnel
+over the page's WebSocket (`crates/live/live-hle/src/tunnel_client_web.rs`,
+`tunnel_page.rs`), and to any other peer over a WebRTC data channel the
+page holds ([webrtc-peers.md](../../live/live-hle/webrtc-peers.md)): a
+peer-hosted party or lobby with a native host, or a browser hosting.
 
 | Piece | In the browser |
 |---|---|
@@ -712,6 +715,7 @@ tunnel over the page's WebSocket; a peer-hosted match has no path
 | To the host | A send to the host's advertised address goes out as a datagram frame on its channel, as natively (`network/tunnel.rs`) |
 | From the host | A datagram frame goes into the title's socket bound to `1000 + channel` (`host_memory::deliver`), from the connection's own address, which the title sees as the host's (`Network::tunnel_source`) |
 | Not offered | The actor channel (its offer is a request header) and the datagram path (no UDP): the match uses retail replication over the WebSocket |
+| Peer-hosted | A peer the title registers or looks up gets a link (`network/rtc.rs`): its datagrams and QoS lookups ride the data channel, which `Hle::tick` reads once a step (`rtc::tick`) |
 
 The wire, the host's side and its limits are the native tunnel's
 ([Host tunnel](../../live/live-server/dedicated-host/dedicated-host-ops.md#host-tunnel)).

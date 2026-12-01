@@ -81,6 +81,8 @@ mod tunnel_page;
 pub use tunnel_client::{TunnelHandle, connect_tunnel};
 pub use teams::{MEMBER_SIZE, TEAM_PROPERTIES_SIZE, TEAM_SIZE};
 mod ui;
+// WebRTC links to browser peers (docs/live/live-hle/webrtc-peers.md).
+pub mod rtc;
 pub use network_config::{COOP_PORT_OFFSET, NetworkConfig};
 
 /// The 32 random bytes XNet's keys and nonces are drawn from on a host
@@ -430,7 +432,9 @@ impl Hle {
     /// Once a frame, from a host whose Live worker has no thread of its
     /// own (the browser): lets the worker's heartbeat go when due, and
     /// takes what a dedicated host's tunnel received into the title's
-    /// sockets (tunnel_client_web.rs). Natively it does nothing.
+    /// sockets (tunnel_client_web.rs) and what the WebRTC links received,
+    /// and reads their signals when due (rtc/mod.rs). Natively it does
+    /// nothing.
     ///
     /// Where reads never wait ([`client::Waits::Poll`]) it also reads the
     /// joined session every [`JOINED_FRESH`] ([`Hle::joined`], no wait):
@@ -441,6 +445,8 @@ impl Hle {
     pub fn tick(&self) {
         #[cfg(target_arch = "wasm32")]
         tunnel_client::pump();
+        #[cfg(target_arch = "wasm32")]
+        rtc::tick();
         let service = self.lock().service().cloned();
         if let Some(service) = service {
             service.tick();

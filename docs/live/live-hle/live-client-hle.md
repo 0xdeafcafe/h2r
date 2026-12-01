@@ -151,6 +151,12 @@ The host does not implement Xbox IPsec, VDP encryption,
 Xbox broadcast authentication or interoperability with retail consoles.
 Two HLE clients use the same plaintext transport.
 
+A browser peer is reached over a WebRTC data channel instead of UDP: its
+XNADDR says browser (`live_proto::rtc::BROWSER_ENET`), sends to its XNet
+ports go as frames on the link and its frames enter the bound sockets from
+the link's injector (`network/rtc.rs`,
+[webrtc-peers.md](webrtc-peers.md)).
+
 The implemented socket entries are socket, bind, connect, send, sendto, recv,
 recvfrom, select, __WSAFDIsSet, ioctlsocket, setsockopt, getsockopt, shutdown,
 closesocket, WSAGetLastError, htonl and htons (including their inverse aliases).

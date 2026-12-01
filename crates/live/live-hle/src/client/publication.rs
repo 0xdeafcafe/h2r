@@ -240,6 +240,8 @@ impl Worker {
             }
             _ => return Err(NO_USER),
         };
+        // Its WebRTC links answer offers in the session it advertises.
+        crate::rtc::set_hosted(row.as_ref().map(|r| r.session_id.clone()));
         self.active.as_mut().expect("logged on").published = row.clone();
         Ok(Reply::Matches(row.into_iter().collect()))
     }

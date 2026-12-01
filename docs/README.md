@@ -457,6 +457,7 @@ Reading and converting Halo 1 data:
 - [live-client-hle.md](live/live-hle/live-client-hle.md): client HLE: sign-in, sockets, System Link, service logon
 - [live-client-hle-services.md](live/live-hle/live-client-hle-services.md): client HLE: feedback, mute list, bans, storage, stats, messages
 - [live-client-hle-offline.md](live/live-hle/live-client-hle-offline.md): client HLE: Live not set up, invitations, sessions, teams
+- [webrtc-peers.md](live/live-hle/webrtc-peers.md): a browser player's game traffic to another console over a WebRTC data channel, signalled through Live
 - [live-api.md](live/live-server/api/live-api.md): the service's HTTP and WebSocket contract
 - [live-api-events.md](live/live-server/api/live-api-events.md): events and read endpoints
 - [live-api-theater-stats.md](live/live-server/api/live-api-theater-stats.md): theater, stats, medals and clanker training
