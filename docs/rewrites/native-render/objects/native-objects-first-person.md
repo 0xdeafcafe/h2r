@@ -36,7 +36,11 @@ use camera-relative poses.
 
 The game frame calls `native_first_person::frame_prepare` for each view.
 The pose gather selects the camera unit and composes the weapon and arm
-matrices. Private section and palette scratch supplies the frame scene
+matrices. The first person's effects (`frame_effects`) run after the
+main view's gather has published the visibility struct (`one_frame::MAIN_STEPS`):
+each system's update `0x00174420` reads that struct's cluster bits, region
+rows and windows, and its block is the physics heap's between frames, so
+the rows of an earlier frame name windows past the block. Private section and palette scratch supplies the frame scene
 with the selected parts and shader rows. `frame_draw` queues the mounted
 models in the existing first-person pass; a missing non-base shader pass
 panics with the shader and its layer mask.

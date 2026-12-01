@@ -19,6 +19,50 @@ use hooks::Builder;
 use hooks::render_rows::{self, At, Records};
 use runtime::{CpuAbi, ExecCtx, GuestFault, TransferAbi};
 
+/// A step of the main view's world pass, in the order [`MAIN_STEPS`] runs
+/// them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Step {
+    Reset,
+    PoseGather,
+    Gather,
+    FirstPersonEffects,
+    MainEffects,
+    Attachments,
+}
+
+/// The order the main view's world pass runs. Both effects updates read the
+/// visibility struct the gather publishes, so neither may precede it: the
+/// struct's block is the physics heap's between frames, and the rows left
+/// there name windows past the block.
+const MAIN_STEPS: [Step; 6] = [
+    Step::Reset,
+    Step::PoseGather,
+    Step::Gather,
+    Step::FirstPersonEffects,
+    Step::MainEffects,
+    Step::Attachments,
+];
+
+#[cfg(test)]
+mod order {
+    use super::{MAIN_STEPS, Step};
+
+    fn at(step: Step) -> usize {
+        MAIN_STEPS.iter().position(|&s| s == step).unwrap()
+    }
+
+    #[test]
+    fn the_effects_run_after_the_gather_publishes_the_visibility_struct() {
+        assert!(at(Step::Gather) < at(Step::FirstPersonEffects));
+        assert!(at(Step::Gather) < at(Step::MainEffects));
+        assert!(at(Step::Reset) < at(Step::FirstPersonEffects));
+        assert!(at(Step::PoseGather) < at(Step::FirstPersonEffects));
+        assert!(at(Step::FirstPersonEffects) < at(Step::MainEffects));
+        assert!(at(Step::Gather) < at(Step::Attachments));
+    }
+}
+
 /// The HUD's steps for `render.scene` (`hud_<step>`).
 pub fn hud_counters() -> Vec<(String, u64)> {
     hud::counters()
@@ -135,22 +179,36 @@ async fn game_view(
             // 0x2bd0f calls the loading draw before the world passes. Its AL
             // skips those passes; the HUD, fade and controller widgets follow.
             if !cx.write(|m| game::loading_view(m, key, camera))? {
-                // The main view's list resets (0x40ec0..0x40ed8), which the
-                // first person's effects queue after in the original.
-                cx.write(effects::reset_lists)?;
-                // The pose gather (0x3d2c0) runs after the first-person reset:
-                // the frame runs the first-person effects with it, which the
-                // original runs inside the scene after the reset (0x3fdf0).
-                crate::native_first_person::frame_prepare(cx).await?;
-                let first_person = cx.read(effects::sorted_end)?;
-                let visible = cx.write(|m| game::gather_view(m, key, camera))?;
-                // The visibility pass's effects (0x40f18), after the clusters
-                // are marked: each system's per-view update queues its
-                // locations in the sorted list.
-                effects::update(cx).await?;
-                // The attachment walk (0x40f04): each visible object's lens
-                // and light-volume attachments, submitted to the flares.
-                attachments::submit(cx, &visible.objects).await?;
+                let mut visible = None;
+                let mut first_person = 0;
+                for step in MAIN_STEPS {
+                    match step {
+                        // The main view's list resets (0x40ec0..0x40ed8), which the
+                        // first person's effects queue after in the original.
+                        Step::Reset => cx.write(effects::reset_lists)?,
+                        // The pose gather (0x3d2c0) runs after the first-person reset.
+                        Step::PoseGather => crate::native_first_person::frame_prepare(cx).await?,
+                        Step::Gather => visible = Some(cx.write(|m| game::gather_view(m, key, camera))?),
+                        // The first person's effects (0x3fdf0 -> 0x174220(1)) read the
+                        // struct the gather just published, and queue their sorted
+                        // entries ahead of the main view's.
+                        Step::FirstPersonEffects => {
+                            crate::native_first_person::frame_effects(cx).await?;
+                            first_person = cx.read(effects::sorted_end)?;
+                        }
+                        // The visibility pass's effects (0x40f18), after the clusters
+                        // are marked: each system's per-view update queues its
+                        // locations in the sorted list.
+                        Step::MainEffects => effects::update(cx).await?,
+                        // The attachment walk (0x40f04): each visible object's lens
+                        // and light-volume attachments, submitted to the flares.
+                        Step::Attachments => {
+                            let gathered = visible.as_ref().expect("one_frame: the gather precedes the attachments");
+                            attachments::submit(cx, &gathered.objects).await?;
+                        }
+                    }
+                }
+                let visible = visible.expect("one_frame: the main view gathers");
                 // Headless (no GPU world host): the view gathers and its
                 // effects update, but nothing is lit or drawn.
                 if crate::native_world::has_host() {

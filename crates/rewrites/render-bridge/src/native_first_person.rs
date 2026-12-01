@@ -449,6 +449,15 @@ pub(crate) async fn frame_prepare(cx: &Cx) -> Result<(), EntryError> {
         let why = cx.read(gather_gate);
         *GATES.lock().unwrap_or_else(|e| e.into_inner()).entry(why).or_default() += 1;
     }
+    Ok(())
+}
+
+/// The first person's effects (`0x00174220(1)`), when the pose gather found
+/// models, after the view's visibility struct is published
+/// (`one_frame::main_vis`): each system's update `0x00174420` reads the
+/// cluster bits, the region rows and the windows of that struct, whose block
+/// the game's physics heap borrows between frames.
+pub(crate) async fn frame_effects(cx: &Cx) -> Result<(), EntryError> {
     if cx.read(|m| m.u32(0x004c_1bd4))? != 0 {
         match first_person_effects::run(cx, cx.entry().esp).await {
             Ok(_) => {}
