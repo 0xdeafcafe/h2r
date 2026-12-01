@@ -252,6 +252,7 @@ pub mod scene_glue;
 #[cfg(feature = "gpu")]
 pub mod render_object;
 #[cfg(feature = "gpu")]
+pub mod render_object_shaders;
 pub mod render_pick;
 pub mod new_maps;
 #[cfg(feature = "test-maps")]

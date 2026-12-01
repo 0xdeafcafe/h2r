@@ -12,6 +12,8 @@ use render_bridge::object_ledger::{self, DrawNote, GatherNote, Page, ViewPage};
 use render_bridge::object_ledger::Rejected;
 use serde_json::{Value, json};
 
+use crate::render_object_shaders::ShaderFacts;
+
 /// Registers the source with the agent.
 pub fn install() {
     agent::render::set_object_source(source);
@@ -21,8 +23,17 @@ fn source(m: &mut dyn GuestMemory, handle: u32, view: Option<&str>) -> Result<Re
     let scene = render_bridge::scene_step::last().ok_or("no scene has sealed yet")?;
     let page = object_ledger::sealed().filter(|(id, _)| *id == scene.id).map(|(_, page)| page);
     let facts = object_facts(m, handle);
-    explain(&scene, page.as_ref(), handle, view, facts)
+    let map = crate::health::loaded_map_name(m).ok();
+    let shaders = |shader: u32, implementation: usize| match &map {
+        Some(map) => crate::render_object_shaders::resolve(map, shader, implementation),
+        None => Err("no map is loaded".to_owned()),
+    };
+    explain_with(&scene, page.as_ref(), handle, view, facts, &shaders)
 }
+
+/// A part's material: the shader datum and the layer-3 implementation its
+/// record picked in, the answer.
+pub type Shaders<'a> = &'a dyn Fn(u32, usize) -> Result<ShaderFacts, String>;
 
 fn st(stage: &str, verdict: &str, detail: impl Into<String>, data: Value) -> RenderObjectStage {
     RenderObjectStage { stage: stage.to_owned(), verdict: verdict.to_owned(), detail: detail.into(), data }
@@ -65,6 +76,24 @@ fn floats(words: &[u32]) -> Vec<f32> {
 fn vec3(l: &frame_scene::Lighting, offset: u32) -> [f32; 3] {
     let v = l.vector(offset);
     [f32::from_bits(v[0]), f32::from_bits(v[1]), f32::from_bits(v[2])]
+}
+
+/// One opaque part: its record's section, part and picked implementation,
+/// and its material by name with each texture stage ([`ShaderFacts`]).
+fn part_json(p: &frame_scene::PartDraw, shaders: Shaders<'_>) -> Value {
+    let mut out = json!({
+        "section": p.key.section, "part": p.key.part, "layer": p.layer,
+        "shader_datum": format!("{:#010x}", p.key.shader), "implementation": p.key.implementation,
+        "flags": p.flags.names(),
+    });
+    let facts = match shaders(p.key.shader, p.key.implementation) {
+        Ok(f) => f.json(),
+        Err(why) => json!({"error": why, "every_stage_bound": null}),
+    };
+    if let (Some(o), Some(f)) = (out.as_object_mut(), facts.as_object()) {
+        o.extend(f.iter().map(|(k, v)| (k.clone(), v.clone())));
+    }
+    out
 }
 
 /// The `lighting` stage: what the object's lighting is made from and what
@@ -134,6 +163,11 @@ fn lighting_stage(f: &ObjectFacts, lighting: Option<&frame_scene::Lighting>) -> 
             "sample": floats(&[l.word(0x1c), l.word(0x20), l.word(0x24)]),
             "colour_count": count, "implementation_byte": l.implementation_byte(), "colour_slots": slots,
             "scene_block": scene_json, "scene_block_copied": copied,
+            // A Dynamic launch scales the direct part of the record by the live sun's
+            // shadow (`native_render::sun_world`): an object the sun's map does not
+            // light (a cinematic's) then loses that share.
+            "sun_receive": native_render::sun_world::receive_enabled(),
+            "direct_share": native_render::sun_world::direct_share(Some(l)),
         }),
     )
 }
@@ -148,6 +182,18 @@ pub fn explain(
     view: Option<&str>,
     facts: Result<ObjectFacts, String>,
 ) -> Result<RenderObject, String> {
+    explain_with(scene, page, handle, view, facts, &|_, _| Err("no tags were read".to_owned()))
+}
+
+/// [`explain`] with `shaders`, which names each part's material.
+pub fn explain_with(
+    scene: &FrameScene,
+    page: Option<&Page>,
+    handle: u32,
+    view: Option<&str>,
+    facts: Result<ObjectFacts, String>,
+    shaders: Shaders<'_>,
+) -> Result<RenderObject, String> {
     let index = match view {
         Some("all") | None => main_view(scene).ok_or_else(|| "the sealed scene has no game view".to_owned())?,
         Some(name) => scene.views.iter().position(|v| v.key.to_string() == name).ok_or_else(|| {
@@ -157,9 +203,9 @@ pub fn explain(
             )
         })?,
     };
-    let mut out = explain_view(scene, page, handle, index, &facts);
+    let mut out = explain_view(scene, page, handle, index, &facts, shaders);
     if view == Some("all") {
-        out.views = (0..scene.views.len()).map(|i| explain_view(scene, page, handle, i, &facts)).collect();
+        out.views = (0..scene.views.len()).map(|i| explain_view(scene, page, handle, i, &facts, shaders)).collect();
     }
     Ok(out)
 }
@@ -170,6 +216,7 @@ fn explain_view(
     handle: u32,
     index: usize,
     facts: &Result<ObjectFacts, String>,
+    shaders: Shaders<'_>,
 ) -> RenderObject {
     let v = &scene.views[index];
     let key = v.key.to_string();
@@ -353,7 +400,25 @@ fn explain_view(
             })
         });
         stages.push(if parts > 0 {
-            st(stage::PARTS, "pass", format!("{parts} opaque part(s) in the scene"), json!({"parts": parts}))
+            let list: Vec<Value> = scene.parts_of(i).iter().map(|p| part_json(p, shaders)).collect();
+            let unbound = list.iter().filter(|p| p["every_stage_bound"] == json!(false)).count();
+            let mut detail = format!("{parts} opaque part(s) in the scene");
+            for p in &list {
+                detail.push_str(&format!(
+                    "; section {} part {}: {} ({}), implementation {}",
+                    p["section"], p["part"], p["shader"].as_str().unwrap_or("?"), p["template"].as_str().unwrap_or("?"),
+                    p["implementation"],
+                ));
+                if p["every_stage_bound"] == json!(false) {
+                    detail.push_str(" (a texture stage is not bound)");
+                }
+            }
+            st(
+                stage::PARTS,
+                if unbound > 0 { "fail" } else { "pass" },
+                detail,
+                json!({"parts": parts, "list": list, "parts_with_unbound_stage": unbound}),
+            )
         } else {
             st(
                 stage::PARTS,
@@ -586,6 +651,52 @@ mod tests {
         assert!(s.detail.contains("draws black"), "{}", s.detail);
         // No lighting on the instance is unknown, not a guess.
         assert_eq!(lighting_stage(&f, None).verdict, "unknown");
+    }
+
+    /// The parts stage names each part's shader and template and the
+    /// picked implementation's texture stages; a stage with nothing to
+    /// bind fails the stage.
+    #[test]
+    fn the_parts_stage_names_each_parts_material_and_whether_every_stage_bound() {
+        use crate::render_object_shaders::{ImplFacts, ShaderFacts, StageFacts};
+        let stage = |stage, source: &str, bound| StageFacts {
+            stage,
+            source: source.to_owned(),
+            bitmap: (source == "bitmap").then(|| "objects\\hull_bump".to_owned()),
+            bound,
+        };
+        let shader_facts = |bound| ShaderFacts {
+            shader: "objects\\hull".to_owned(),
+            template: "shaders\\shader_templates\\opaque\\tex_bump_env".to_owned(),
+            declared: 4,
+            picked: Some(ImplFacts {
+                index: 0,
+                vertex_shader: Some("lightmap_dynamic_env".to_owned()),
+                stages: vec![stage(0, "engine:3", true), stage(2, "bitmap", bound)],
+                inputs: vec!["vector 15 -> pixel c0 slot 2 mask 0x00ffffff".to_owned()],
+            }),
+            error: None,
+        };
+        let s = scene(&[5], &[(5, 3)]);
+        let p = page(gather_note(vec![]), &[]);
+        let bound = explain_with(&s, Some(&p), 5, None, Ok(facts(3)), &|_, _| Ok(shader_facts(true))).unwrap();
+        let parts = bound.stages.iter().find(|s| s.stage == "parts").unwrap();
+        assert_eq!(parts.verdict, "pass");
+        assert_eq!(parts.data["list"].as_array().unwrap().len(), 3);
+        assert_eq!(parts.data["list"][0]["template"], json!("shaders\\shader_templates\\opaque\\tex_bump_env"));
+        assert_eq!(parts.data["list"][0]["implementation"]["stages"][1]["bitmap"], json!("objects\\hull_bump"));
+        assert_eq!(parts.data["list"][0]["every_stage_bound"], json!(true));
+        assert!(parts.detail.contains("objects\\hull") && parts.detail.contains("tex_bump_env"), "{}", parts.detail);
+        let unbound = explain_with(&s, Some(&p), 5, None, Ok(facts(3)), &|_, _| Ok(shader_facts(false))).unwrap();
+        let parts = unbound.stages.iter().find(|s| s.stage == "parts").unwrap();
+        assert_eq!(parts.verdict, "fail");
+        assert_eq!(parts.data["parts_with_unbound_stage"], json!(3));
+        assert!(parts.detail.contains("a texture stage is not bound"), "{}", parts.detail);
+        // Tags that do not read say so per part and leave the verdict.
+        let none = explain(&s, Some(&p), 5, None, Ok(facts(3))).unwrap();
+        let parts = none.stages.iter().find(|s| s.stage == "parts").unwrap();
+        assert_eq!(parts.verdict, "pass");
+        assert_eq!(parts.data["list"][0]["every_stage_bound"], Value::Null);
     }
 
     #[test]
