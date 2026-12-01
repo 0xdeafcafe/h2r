@@ -767,19 +767,32 @@ impl LitModelInput {
     /// ([`override_sections`]) is drawn only in the layers it names.
     pub fn append(&mut self, other: LitModelInput) {
         let programs = self.programs.len();
-        let buffers = self.buffers.len();
-        let moved = |slot: &mut Option<(usize, usize)>| {
-            if let Some((p, b)) = slot {
-                *p += programs;
-                *b += buffers;
-            }
-        };
         let LitModelInput { programs: their_programs, buffers: their_buffers, layers, layer_refused, .. } = other;
         for (key, why) in layer_refused {
             self.layer_refused.entry(key).or_insert(why);
         }
+        // A buffer this model already holds is not kept twice: an override
+        // gathers the same sections as the base, and the copy is dropped
+        // here rather than when the upload compacts them
+        // ([`Self::compact_buffers`]).
+        let mut buffer_at = Vec::with_capacity(their_buffers.len());
+        for buffer in their_buffers {
+            let at = match self.buffers.iter().position(|held| *held == buffer) {
+                Some(at) => at,
+                None => {
+                    self.buffers.push(buffer);
+                    self.buffers.len() - 1
+                }
+            };
+            buffer_at.push(at);
+        }
+        let moved = |slot: &mut Option<(usize, usize)>| {
+            if let Some((p, b)) = slot {
+                *p += programs;
+                *b = buffer_at[*b];
+            }
+        };
         self.programs.extend(their_programs);
-        self.buffers.extend(their_buffers);
         for mut part in layers {
             for pass in &mut part.passes {
                 pass.implementations.iter_mut().for_each(moved);
@@ -3838,6 +3851,22 @@ mod tests {
     /// size is what its table costs per entry (a rigid program the pass
     /// does not have is a pointer, not 3.4 KB).
     #[test]
+    fn an_appended_model_does_not_keep_a_buffer_the_base_holds() {
+        let buffer = |vertices: u8| LitBufferInput { registers: vec![0], formats: vec![Attribute::Float(4)], vertices: vec![[vertices; SLOT]; 3], indices: vec![0, 1, 2] };
+        let part = |buffer: usize| LitLayerPart {
+            layer: 18, level: 0, section: 0, part: 0, decompression: [[1.0; 4]; 3], shader_tag: 1, shader: ShaderValues::default(),
+            indices: 0..3, subparts: None, listed: None,
+            passes: vec![LitLayerPass { count: 1, implementations: { let mut i = [None; IMPLEMENTATIONS]; i[0] = Some((0, buffer)); i }, ..Default::default() }],
+        };
+        let mut base = LitModelInput { buffers: vec![buffer(1)], ..Default::default() };
+        let theirs = LitModelInput { buffers: vec![buffer(2), buffer(1)], layers: vec![part(0), part(1)], ..Default::default() };
+        base.append(theirs);
+        assert_eq!(base.buffers.len(), 2, "the equal buffer is the base's");
+        assert_eq!(base.layers[0].passes[0].implementations[0], Some((0, 1)));
+        assert_eq!(base.layers[1].passes[0].implementations[0], Some((0, 0)));
+    }
+
+    #[test]
     fn a_program_entry_stays_small() {
         assert_eq!(std::mem::size_of::<Option<Box<crate::program::RigidProgram>>>(), 8);
         assert!(std::mem::size_of::<crate::program::MaterialProgram>() <= 6000, "{}", std::mem::size_of::<crate::program::MaterialProgram>());
@@ -5195,14 +5224,18 @@ mod tests {
         let own_parts = model.input.parts.len();
         assert_eq!(own_parts, 2, "both parts draw the model's own layer 3");
         let theirs = built.input.layers[0].passes[0].implementations[0].unwrap();
+        // The override gathers the model's own section: its buffer is the
+        // model's, not a second copy.
+        let held = model.input.buffers.iter().position(|b| *b == built.input.buffers[theirs.1]);
         model.input.append(built.input);
         assert_eq!(model.input.layers.len(), 6);
         assert_eq!(model.input.parts.len(), own_parts, "the model's layer-3 parts alone");
         assert_eq!(
             model.input.layers[0].passes[0].implementations[0],
-            Some((theirs.0 + programs, theirs.1 + buffers)),
-            "moved past the model's programs and buffers"
+            Some((theirs.0 + programs, held.unwrap_or(theirs.1 + buffers))),
+            "moved past the model's programs, onto the model's buffer"
         );
+        assert!(held.is_none() || model.input.buffers.len() <= buffers + 1);
         assert!(model.input.valid_draw_references());
         // Without the host's copy the camouflage pass does not compile.
         let without = lit_model(&sections, &overrides, &formats(), &EngineStages::default(), &mut vertex, &mut image);
