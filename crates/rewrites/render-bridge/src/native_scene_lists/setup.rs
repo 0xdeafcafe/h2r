@@ -591,20 +591,17 @@ fn model_records(
     }
     let parent = m.u32(at(body, 0x14)?)?;
     let view_flags = m.u32(at(MAIN_VIS, VIS_FLAGS)?)?;
-    let body_flags = m.u8(at(body, 7)?)?;
     // A fading object draws (`frame_models`: each record's fade byte
     // masks its draws with the stipple, `DisplaySection::fade`); the
     // display views have no stipple to draw it with.
     if (!attachments && opacity != u8::MAX)
         || (!attachments && parent != NONE)
         || view_flags & 0x201 != 0
-        || body_flags & 0x80 != 0
     {
         return Err(Refusal::ObjectModel(ObjectModelRefusal::Presentation {
             opacity,
             parent,
             view_flags,
-            body_flags,
         }));
     }
     let state = ObjectState {
@@ -965,6 +962,7 @@ mod setup_tests {
             .map(RENDER_RECORDS, 2 * RENDER_RECORD_SIZE)
             .map(0x0045_dc00, 0x100)
             .map(0x004b_9000, 0x1000)
+            .put_u32(0x004b_a01c, 5)
             .put_u32(MAIN_VIS + 0x14, LIST)
             .put_u32(MAIN_VIS + VIEW_KIND, 0)
             .put_u32(LIST, 4)
@@ -1418,6 +1416,20 @@ mod setup_tests {
         assert_eq!(highest[0].section, 1);
         assert_eq!(m.u8(resource + 0x38 + 0x1e).unwrap(), 0);
         assert_eq!(m.u32(resource + 0x38 + 0x20).unwrap(), NONE);
+    }
+
+    /// Retail caps every pick at the render's tier limit (`[0x004ba01c]`,
+    /// 4 by default): tier 5 is the cutscene tier. Highest is the finest
+    /// tier at or under it, not tier 5.
+    #[test]
+    fn highest_stops_at_the_render_tier_limit() {
+        let (mut m, _) = fixture();
+        m.put_u32(0x004b_a01c, 4).put_u16(0x17520 + 14, 1).put_u16(0x17520 + 12, 0);
+        let (_, _, capped) = display_model(&m, ROOT_HANDLE, LodDetail::Highest, None).unwrap();
+        assert_eq!(capped[0].section, 0, "tier 4's section, not tier 5's");
+        m.put_u32(0x004b_a01c, 5);
+        let (_, _, open) = display_model(&m, ROOT_HANDLE, LodDetail::Highest, None).unwrap();
+        assert_eq!(open[0].section, 1);
     }
 
     #[test]

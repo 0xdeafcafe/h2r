@@ -228,12 +228,13 @@ pub(super) enum ObjectModelRefusal {
     BlendGroup { index: u8, count: u32 },
     /// The object `object` is not opaque (`opacity`), its first-person
     /// parent `parent` is set, the main view's flags `view_flags` hold
-    /// `0x201`, or its body byte `+7` (`body_flags`) has bit 7.
+    /// `0x201`. Body `+4` bit 31 (body byte `+7` bit 7) is not a hide: it marks
+    /// an object with a collision and a physics model, a biped's among them,
+    /// and no retail render check reads it.
     Presentation {
         opacity: u8,
         parent: u32,
         view_flags: u32,
-        body_flags: u8,
     },
     /// The root draws `first_person`, camouflage (`camo`), a function
     /// overlay or a variant overlay the private walk does not make.
@@ -328,10 +329,9 @@ impl std::fmt::Debug for ObjectModelRefusal {
                 opacity,
                 parent,
                 view_flags,
-                body_flags,
             } => write!(
                 f,
-                "presentation: opacity {opacity}, parent {parent:#x}, view flags {view_flags:#x}, body +7 {body_flags:#x}"
+                "presentation: opacity {opacity}, parent {parent:#x}, view flags {view_flags:#x}"
             ),
             Self::RootOverlay {
                 first_person,

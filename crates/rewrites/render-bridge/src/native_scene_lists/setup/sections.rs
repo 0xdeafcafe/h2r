@@ -514,7 +514,10 @@ fn choose_lod(
     old: u8,
     lod: LodDetail,
 ) -> Result<u8> {
-    if lod == LodDetail::Highest || m.u32(at(body, 4)?)? & (1 << 19) != 0 {
+    if lod == LodDetail::Highest {
+        return finest_allowed(m);
+    }
+    if m.u32(at(body, 4)?)? & (1 << 19) != 0 {
         return Ok(HIGHEST_LOD);
     }
     if m.u8(FORCE_FULL_LOD)? != 0 {
@@ -686,6 +689,23 @@ fn pick(
     Ok(selection)
 }
 
+/// The finest tier retail draws: the render's tier limit (`[0x004ba01c]`,
+/// written 4 for the default detail, 3 and 2 for the lower ones by
+/// `0x0002c490`, `view_records::split_globals` here). Tier 5 is the
+/// cutscene tier; retail's `0x0004bcc0` caps every pick at the limit, so
+/// Highest never goes past it.
+fn finest_allowed(m: &dyn GuestMemory) -> Result<u8> {
+    let limit = m.i32(MAX_LOD)?;
+    if !(0..=i32::from(HIGHEST_LOD)).contains(&limit) {
+        return Err(Refusal::ObjectModel(ObjectModelRefusal::LodInputs {
+            limit,
+            cap: 0,
+            distance: 0,
+        }));
+    }
+    Ok(limit as u8)
+}
+
 /// Each section and its blend group share one model tier. Choose the
 /// finest authored tier that can draw every active region.
 pub(in crate::native_scene_lists) fn finest_lod(
@@ -696,7 +716,7 @@ pub(in crate::native_scene_lists) fn finest_lod(
 ) -> Result<u8> {
     let (regions, current) = permutations(m, model, body, first_person)?;
     let section_count = m.u32(at(model, 0x24)?)?;
-    for lod in (0..=HIGHEST_LOD).rev() {
+    for lod in (0..=finest_allowed(m)?).rev() {
         let mut complete = true;
         for (i, &permutation) in current.iter().enumerate() {
             let region = at(regions, i as u32 * 16)?;

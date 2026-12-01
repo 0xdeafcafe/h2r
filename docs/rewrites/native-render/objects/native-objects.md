@@ -191,7 +191,7 @@ A call the setup cannot build (a refusal of `Refusal`: memory, layout, x87 or MX
 | a render record with the auxiliary-state or stencil bit | `RecordWord` | |
 | a root with camouflage under `private` | `Overlay` | draws the overlay passes (`Walk::visit`) |
 | the record writer's model or section flags | `RecordModel`, `Quantize`, `Rect`, `RectLimits` | |
-| a model that has a parent (root only), is hidden by the view's flags or body `+7` bit 7; in the display views also one that is not opaque (`frame_models` draws a fading one: each record's fade byte, `DisplaySection::fade`, masks its layer 1 and 3 draws with the stipple, [native-objects-fade.md](native-objects-fade.md)) | `Presentation` | |
+| a model that has a parent (root only), is hidden by the view's flags (body `+4` bit 31, which a biped's and any object with collision and physics models carries, hides nothing: retail's setup `0x00133790` and walk `0x00133ab0` never test it); in the display views also one that is not opaque (`frame_models` draws a fading one: each record's fade byte, `DisplaySection::fade`, masks its layer 1 and 3 draws with the stipple, [native-objects-fade.md](native-objects-fade.md)) | `Presentation` | |
 | a first-person root, or a root with a first-person or camouflage overlay, in `frame_models` (function and variant overlays draw through `Walk::visit`) | `RootOverlay` | |
 | more model slots than the table, an extra resource that is already resident, an unmounted model's node maps | `ModelSlots`, `ModelResource`, `NodeMaps` | |
 | a saved LOD byte over 5; a chooser limit or fraction out of range; no tier that draws every active region (`Highest`) | `SavedLod`, `LodInputs`, `LodFraction`, `NoTier` | picks by distance and draws what the tier has |

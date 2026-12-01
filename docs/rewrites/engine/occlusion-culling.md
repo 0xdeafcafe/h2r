@@ -152,8 +152,11 @@ reads only AL: non-zero with view kind 1 re-runs the same index.
 
 ### Projected size and level of detail
 
-**Highest** selects the finest model tier for the active permutation. The
-MODE tag numbers it 5 because its tiers run from coarsest to finest.
+**Highest** selects the finest model tier for the active permutation that
+the render's tier limit allows (`[0x004ba01c]`: 4 by default, 3 and 2 for
+the lower detail settings, written by `0x0002c490`). Tier 5 is the
+cutscene tier; retail's chooser caps every pick at the limit, so Highest
+never draws it. Tiers run from coarsest to finest.
 At **1x** and 1920 rendered lines, a sphere that spans 10 guest pixels
 counts as 40 pixels for visual detail. **1.5x** makes that 60. The guest
 projection accounts for the viewport and FOV, including split screen.
@@ -207,7 +210,7 @@ reaches only the display draws.
   camera-to-centre distance to the model's cutoffs at `hlmt + 0x34`; the
   guest's chooser always runs at retail selection (a legacy film's
   multiplier divides the distance for pose-independent models). The
-  substituting paths take the finest authored tier that can draw every
+  substituting paths take the finest authored tier under the limit that can draw every
   active region, the next when a section is absent. Shared setup keeps
   retail selection for pose-dependent sections (`hlmt + 0xc4`). Their
   render setup can clear the live object's dirty bit and evaluate shared
