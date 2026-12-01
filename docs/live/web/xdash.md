@@ -21,7 +21,7 @@ was set by eye to match a capture says so where it is set.
 | [games.md](xdash/games.md) | the Games screen: grid, selection, files materials, masks | `games.ts`, `files*.ts` |
 | [accounts.md](xdash/accounts.md) | the account List: SIGN IN's kept accounts and ways in, its selection and pod icon; the field list, sign in with a code | `accounts.ts`, `accountsParts.ts`, `podParts.ts`, `fields.ts`, `fieldsLayout.ts`, `slab.ts` |
 | [code.md](xdash/code.md) | the code level: CREATE ACCOUNT? and the create path | `code.ts`, `confirm.ts`, `confirmLayout.ts`, `createOrb.ts` |
-| [account.md](xdash/account.md) | the ACCOUNT screen: retail's Live Today level with the account's words | `live.ts`, `liveLayout.ts`, `liveParts.ts`, `liveTextures.ts` |
+| [account.md](xdash/account.md) | the ACCOUNT screen: retail's Live Today level, its ACCOUNT and SIGNED IN states (`/dash/account`) | `live.ts`, `liveLayout.ts`, `liveParts.ts`, `liveTextures.ts` |
 | [friends.md](xdash/friends.md) | the FRIENDS and MESSAGES screens: their rows, states, actions and status lines on the Live Today level | `friendsModel.ts`, `dash/liveFlow.ts`, `live.ts` |
 | [settings.md](xdash/settings.md) | the Settings screen: retail's Settings home with the site's rows | `settings.ts`, `settingsLayout.ts`, `settingsParts.ts` |
 | [cd-player.md](xdash/cd-player.md) | the Audio CD player: the install on the room's TV | `cdPlayerLayout.ts`, `cdPlayerParts.ts` |
@@ -198,11 +198,14 @@ key, click or touch. The room's TV has its own (`crtAudio.ts`).
   - the Live level's 0.25 s crossfade between its states, the message
     area's words for a friend or a message, and a message's text scrolling
     past the bars' ends ([friends.md](xdash/friends.md#the-screen)), and
-    the four Live notification sounds, by ear.
+    the four Live notification sounds, by ear;
   - the main menu's server line and message of the day: their place (the
     block's middle at the A pod's, left-aligned, ending 0.03 of the
     picture before the A pod); their face, colour, sizes and line gap are
     Live Today's ([main-menu.md](xdash/main-menu.md#the-servers-line)).
+  - ACCOUNT's message area with no message of the day, and SIGNED IN's
+    words for a device and its waiting and unreadable bars
+    ([account.md](xdash/account.md#account-and-signed-in)).
 - `orangeEggGlow` is drawn solid: the 5960 material is textured (`Pulse1`)
   and Theseus doesn't trace the texture.
 - The camera's flight eases out where the retail's keeps a constant rate.

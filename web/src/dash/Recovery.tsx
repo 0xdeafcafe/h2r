@@ -1,23 +1,19 @@
-// The dashboard's account screens (src/state/recovery.ts is the API, which
-// calls the sign-in code "recovery"):
-//   - /dash/account: the signed-in account's sign-in code, hidden until
-//     asked for and then counting down, its authenticator setup (secret and
-//     QR code), set up / new code, and where it is signed in (its keys;
-//     SignIns.tsx lists them). Right after sign-up it opens here once, with
-//     the setup and the code showing;
+// The sign-in code's state and the recover form (src/state/recovery.ts is
+// the API, which calls the sign-in code "recovery"):
+//   - `createRecovery`: the signed-in account's sign-in code, hidden until
+//     asked for and then counting down, its authenticator setup, and making
+//     a new one; the code level's SIGN-IN CODE shows it (Dashboard.tsx
+//     `openCodePanel`, docs/live/web/xdash/code.md). Right after sign-up its
+//     first look shows the setup and the code;
 //   - /dash/recover: a new device signs in with its gamertag and a code.
-// Dashboard.tsx owns the layout (big pod, small pods, prompts); these are
-// the plates, the code in the big pod and their state.
 
-import { Match, Show, Switch, createEffect, createMemo, createSignal, on, onCleanup, type Accessor } from "solid-js";
+import { Show, createEffect, createMemo, createSignal, on, onCleanup, type Accessor } from "solid-js";
 import { identity } from "../state/identity";
 import { live } from "../state/live";
 import { now } from "../lib/now";
-import { qrEncode, qrPath } from "../lib/qr";
 import { fetchWellKnown } from "../api/server";
-import { fetchSignIns, signInSummary, type SignIn } from "../state/signins";
 import {
-  codeError, fetchRecovery, groupSecret, MASKED_CODE, normalizeCode, recoverAccount, RecoverError, REVEAL_MS, secondsLeft, setupRecovery,
+  codeError, fetchRecovery, MASKED_CODE, normalizeCode, recoverAccount, RecoverError, REVEAL_MS, secondsLeft, setupRecovery,
   shownCode, type Recovery,
 } from "../state/recovery";
 import { gamertagError, type LocalAccount } from "../state/account";
@@ -25,11 +21,11 @@ import { adminState } from "../admin/state";
 import { copyText } from "./Server";
 import { Plate } from "./parts";
 
-export const NEW_DEVICE_NOTE = "To sign in on a new device or in Halo 2, enter your gamertag and the sign-in code shown here or in your authenticator app.";
-
 /** The sign-in code setup a sign-up just got, shown once on the next screen. */
 const [fresh, setFresh] = createSignal<{ xuid: string; rec: Recovery } | null>(null);
 export const keepFreshRecovery = (xuid: string, rec: Recovery) => setFresh({ xuid, rec });
+/** Whether `xuid`'s fresh setup is still to be shown. */
+export const hasFreshRecovery = (xuid: string) => fresh()?.xuid === xuid;
 
 export interface RecoveryState {
   rec: Accessor<Recovery | null>;
@@ -38,8 +34,6 @@ export interface RecoveryState {
   /** Just signed up: this is the first look at it. */
   isNew: Accessor<boolean>;
   showSetup: Accessor<boolean>;
-  /** Where the account is signed in; null while loading or when unreadable. */
-  signins: Accessor<SignIn[] | null>;
   toggleSetup(): void;
   /** The code in view (it hides itself after REVEAL_MS, and on leaving). */
   revealed: Accessor<boolean>;
@@ -49,10 +43,6 @@ export interface RecoveryState {
   /** Seconds until the code rolls over. */
   left: Accessor<number>;
   busy: Accessor<boolean>;
-  confirming: Accessor<boolean>;
-  /** Set up (none yet), or ask to reset, or (asked) reset. */
-  setupOrReset(): void;
-  cancelReset(): void;
   /** Set up or replace the code now (asked already, or none to replace),
    *  the setup then showing; false with `error` set when the server refused. */
   renew(): Promise<boolean>;
@@ -68,8 +58,6 @@ export function createRecovery(active: Accessor<boolean>): RecoveryState {
   const [isNew, setIsNew] = createSignal(false);
   const [showSetup, setShowSetup] = createSignal(false);
   const [busy, setBusy] = createSignal(false);
-  const [confirming, setConfirming] = createSignal(false);
-  const [signins, setSignIns] = createSignal<SignIn[] | null>(null);
   const [revealUntil, setRevealUntil] = createSignal(0);
   const revealed = () => now() < revealUntil();
   const hide = () => setRevealUntil(0);
@@ -110,10 +98,6 @@ export function createRecovery(active: Accessor<boolean>): RecoveryState {
     // Leaving the screen (or switching account) hides the code.
     hide();
     if (!active()) return;
-    setConfirming(false);
-    setSignIns(null);
-    const c = ctx();
-    if (c) void fetchSignIns(c.api, c.aud, c.me).then((l) => { if (identity.me()?.xuid === c.me.xuid) setSignIns(l); }, () => {});
     const me = identity.me(), f = fresh();
     if (me && f && f.xuid === me.xuid) {
       setFresh(null);
@@ -139,7 +123,7 @@ export function createRecovery(active: Accessor<boolean>): RecoveryState {
     try {
       const r = await setupRecovery(c.api, c.aud, c.me);
       seq++;
-      setRec(r); setPhase("ready"); setShowSetup(true); setConfirming(false);
+      setRec(r); setPhase("ready"); setShowSetup(true);
       lastFetch = Date.now();
       return true;
     } catch (x) {
@@ -149,101 +133,13 @@ export function createRecovery(active: Accessor<boolean>): RecoveryState {
   }
 
   return {
-    rec, phase, error, isNew, showSetup, left, busy, confirming, signins, revealed,
+    rec, phase, error, isNew, showSetup, left, busy, revealed,
     toggleSetup: () => setShowSetup(!showSetup()),
     toggleReveal: () => setRevealUntil(revealed() ? 0 : Date.now() + REVEAL_MS),
     shown: () => { const r = rec(); return r ? shownCode(r.code, revealUntil(), now()) : MASKED_CODE; },
-    setupOrReset() {
-      if (phase() === "ready" && !confirming()) { setConfirming(true); return; }
-      void setup();
-    },
-    cancelReset: () => setConfirming(false),
     renew: setup,
     copyCode: async () => { const r = rec(); return r ? copyText(normalizeCode(r.code)) : false; },
   };
-}
-
-/** An SVG QR code, dark on white with the quiet zone. */
-export function QrCode(props: { text: string; label: string }) {
-  const qr = createMemo(() => { try { return qrEncode(props.text, "M"); } catch { return null; } });
-  return (
-    <Show when={qr()}>
-      {(q) => (
-        <svg class="dx-qr" viewBox={`0 0 ${q().size + 8} ${q().size + 8}`} role="img" aria-label={props.label} shape-rendering="crispEdges">
-          <rect width="100%" height="100%" fill="#fff" />
-          <path d={qrPath(q(), 4)} fill="#000" />
-        </svg>
-      )}
-    </Show>
-  );
-}
-
-/** The big pod's face: the code and a ring running down to the next one. */
-export function RecoveryCode(props: { state: RecoveryState }) {
-  const s = props.state;
-  const frac = () => { const r = s.rec(); return r ? s.left() / r.period : 0; };
-  const R = 46, C = 2 * Math.PI * R;
-  return (
-    <div class="dx-rcode" classList={{ "dx-rcode--hidden": !s.revealed() }} aria-live="polite">
-      <svg class="dx-rcode-ring" viewBox="0 0 100 100" aria-hidden="true">
-        <circle cx="50" cy="50" r={R} class="dx-rcode-track" />
-        <circle cx="50" cy="50" r={R} class="dx-rcode-left" style={{ "stroke-dasharray": `${C}`, "stroke-dashoffset": `${C * (1 - frac())}` }} />
-      </svg>
-      <b aria-label={s.revealed() ? undefined : "sign-in code hidden"}>{s.shown()}</b>
-      <small>{s.revealed() ? `${s.left()}s` : "hidden"}</small>
-    </div>
-  );
-}
-
-/** The account plate: plain rows. Its actions are the pods and prompts
- *  round it (Dashboard.tsx), so the plate itself is only read. */
-export function AccountPlate(props: { state: RecoveryState }) {
-  const s = props.state;
-  const me = () => identity.me();
-  return (
-    <Plate small={s.isNew() ? "new account" : "h2 live"} title={s.isNew() ? "save your sign-in code" : "account"} main>
-      <div class="dx-recovery-body">
-        <Show when={s.isNew()}><p class="dx-signup-intro">Keep this. It's how you sign in on another device, or get back in if you lose this browser.</p></Show>
-        <div class="dx-recovery-grid" classList={{ "dx-recovery-grid--qr": s.showSetup() && !!s.rec()?.otpauth }}>
-          <dl>
-            <dt>gamertag</dt><dd>{me()?.gamertag}</dd>
-            <dt>sign-in code</dt>
-            <dd>
-              <Switch>
-                <Match when={s.phase() === "loading"}>loading</Match>
-                <Match when={s.phase() === "none"}>not set up</Match>
-                <Match when={s.phase() === "error"}>unavailable</Match>
-                <Match when={s.rec()}>
-                  <b class="dx-rcode-inline" classList={{ "dx-rcode-inline--hidden": !s.revealed() }}>{s.shown()}</b>{" "}
-                  <span>{s.revealed() ? `${s.left()}s` : "hidden"}</span>
-                </Match>
-              </Switch>
-            </dd>
-            <Show when={s.showSetup() && s.rec()}>
-              {(r) => <><dt>secret</dt><dd class="dx-secret">{groupSecret(r().secret)}</dd></>}
-            </Show>
-            <dt>signed in</dt>
-            <dd class="dx-signins-summary">
-              <Show when={s.signins()} fallback={<span>{s.phase() === "error" ? "unavailable" : "loading"}</span>}>
-                {(list) => signInSummary(list())}
-              </Show>
-            </dd>
-          </dl>
-          <Show when={s.showSetup() && s.rec()?.otpauth}>
-            {(uri) => <QrCode text={uri()} label={`authenticator setup for ${me()?.gamertag ?? ""}`} />}
-          </Show>
-        </div>
-        <Show when={s.confirming()}>
-          <p class="dx-error" role="alert">Make a new sign-in code? The current one stops working in every authenticator app it's in. Press select to make it, back to keep the old one.</p>
-        </Show>
-        <Show when={s.error() && s.phase() !== "loading"}><p class="dx-error" role="alert">{s.error()}</p></Show>
-        <p class="dx-note">
-          {s.phase() === "none" ? "Set up a sign-in code so you can sign in on a new device or in Halo 2." : NEW_DEVICE_NOTE}
-          {s.showSetup() ? " Scan the code with an authenticator app, or type the secret into it." : ""}
-        </p>
-      </div>
-    </Plate>
-  );
 }
 
 /** A new device takes an account over: gamertag and code. */

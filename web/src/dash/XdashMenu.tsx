@@ -77,7 +77,10 @@ export interface XdashMenuApi {
   /** The code level's SIGN-IN CODE showing `c` (flown to when the camera
    * is elsewhere), the highlight on `selected` when it arrives. */
   codePanel(c: SignInCode, selected?: number): void;
-  /** Input on the Live level (FRIENDS, MESSAGES and their states): up and
+  /** Back to the Live level from the code level (SIGN-IN CODE left from
+   * ACCOUNT): flown to, the level's words as they were. */
+  toLive(): void;
+  /** Input on the Live level (ACCOUNT, FRIENDS, MESSAGES and their states): up and
    * down move the highlight (on a message's own state, past the bars' ends
    * they scroll its text, as page up and down do), A picks the lit bar, B
    * backs out; none while the camera moves. */
@@ -111,7 +114,7 @@ export default function XdashMenu(props: {
    * scene (xdash/notice.ts) from their words (`noticeOf`). */
   children?: JSX.Element;
   /** The screen shown: the main menu, or a screen behind it ("account" is
-   * the Live Today level, where FRIENDS and MESSAGES are states). */
+   * the Live Today level, where ACCOUNT, FRIENDS and MESSAGES are states). */
   screen?: "menu" | "games" | "accounts" | "account";
   /** What the Live level shows (dash/liveFlow.ts `liveView`): a new `id`
    * crossfades the words (live.ts `crossfade`); the same id refreshes them
@@ -261,6 +264,10 @@ export default function XdashMenu(props: {
         else if (out.kind === "answer") sound.cue(out.button === 0 || dash.code().state === "code" ? "select" : "back");
         else if (out.kind === "back") sound.cue("back");
         return out;
+      },
+      toLive: () => {
+        setOnCode(false);
+        if (dash.screen !== "account") { sound.cue("fly"); dash.goTo("account"); }
       },
       toList: (key, f) => {
         setOnCode(false);
@@ -508,7 +515,7 @@ export default function XdashMenu(props: {
     return liveTop !== was;
   };
   createEffect(() => { const v = props.live; if (v && x) showLive(v); });
-  const onLive = () => props.screen === "account" && !!props.live;
+  const onLive = () => props.screen === "account" && !!props.live && !onCode();
   /** The pointer on a Live bar: the highlight moves to it, without a sound (as the List's). */
   const pointLive = (b: number) => { if (x && !x.moving && x.screen === "account" && x.account().point(b)) liveText(); };
   /** An arrow's click or a wheel notch on the Live level: a row up or down, with the beep. */
@@ -685,7 +692,7 @@ export default function XdashMenu(props: {
           )}
         </For>
       </nav>
-      <nav class="dx-xdash-hits" aria-label={props.live?.pocket === "MESSAGES" ? "Messages" : "Friends"} style={{ display: onLive() ? undefined : "none" }}>
+      <nav class="dx-xdash-hits" aria-label={props.live?.pocket === "MESSAGES" ? "Messages" : props.live?.pocket === "LIVE" ? "Account" : "Friends"} style={{ display: onLive() ? undefined : "none" }}>
         <For each={liveShown()}>
           {(r, b) => (
             <button

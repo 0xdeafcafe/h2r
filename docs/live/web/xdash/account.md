@@ -1,7 +1,7 @@
 # The 3D dashboard's ACCOUNT screen
 
-Status: Built; the site's FRIENDS flies to the level ([friends.md](friends.md)); ACCOUNT's own page doesn't yet.
-Code: `web/src/xdash/live.ts` (`createLiveScreen`, `LIVE_MENU`, `LIVE_STATUS`, `LIVE_WORD`, `LIVE_LIST`, `MARK_ICON`, `pocketScale`, `LIVE_STATE_FADE`, `MESSAGE_LINES`, `messageWindow`), `web/src/xdash/liveLayout.ts` (`LIVE_SCENE`), `web/src/xdash/liveParts.ts` (`LIVE_PARTS`, looked up by `partGeometry` in `parts.ts`), `web/src/xdash/liveTextures.ts` (`pocketTop`); `scene.ts` `account()` and `goTo("account")`. Tests: `web/test/xdash-live.test.ts`, `web/test/xdash-live-parts.test.ts`, `web/test/xdash-live-textures.test.ts`.
+Status: Built. Signed in, `/dash/account` is the level's ACCOUNT state and `/dash/account/signins` its SIGNED IN state; the site's FRIENDS and MESSAGES are states of the same level ([friends.md](friends.md)). Signed out, `/dash/account` is the account List ([accounts.md](accounts.md)).
+Code: the states `web/src/dash/liveFlow.ts` (`ACCOUNT_BARS`, `DEFAULT_MOTD`, `signInWord`, `signInDetail`, `liveView`, `livePick`), run by `Dashboard.tsx` (`runLive`, `signOutHome`) through `XdashMenu.tsx` (`toLive`); the level `web/src/xdash/live.ts` (`createLiveScreen`, `LIVE_MENU`, `LIVE_STATUS`, `LIVE_WORD`, `LIVE_LIST`, `MARK_ICON`, `pocketScale`, `LIVE_STATE_FADE`, `MESSAGE_LINES`, `messageWindow`), `web/src/xdash/liveLayout.ts` (`LIVE_SCENE`), `web/src/xdash/liveParts.ts` (`LIVE_PARTS`, looked up by `partGeometry` in `parts.ts`), `web/src/xdash/liveTextures.ts` (`pocketTop`); `scene.ts` `account()` and `goTo("account")`. Tests: `web/test/xdash-account-screen.test.ts`, `web/test/xdash-live.test.ts`, `web/test/xdash-live-parts.test.ts`, `web/test/xdash-live-textures.test.ts`.
 Switch: none (the harness takes `xdash.html?screen=account`).
 
 The signed-in ACCOUNT screen is the retail Live Today level
@@ -48,7 +48,7 @@ wrapped at 10.5) and the three status lines beside their icons
 ## The list states
 
 ACCOUNT, FRIENDS and MESSAGES are states of the one Live Today level, at
-one camera (the owner's decision). `setMenu` fills ACCOUNT's four bars;
+one camera (the owner's decision). ACCOUNT's four bars are rows too;
 `setRows` gives the bars any number of rows, each with a mark:
 
 - **Scrolling.** Four bars show at a time. The highlight and scroll are the
@@ -106,6 +106,33 @@ Live Today has no marks or arrows on its bars: the arrows' place is the
 List's carried over, and the 0.04 gap between the marks and the arrows is
 by eye. The measurements are in
 [notes/2026-12-01-live-list.md](../notes/2026-12-01-live-list.md).
+
+## ACCOUNT and SIGNED IN
+
+The owner's decisions for the signed-in account page (Live Today's kit,
+the data's four bars) give its two states:
+
+| State | Bars | Message area | Status lines |
+|---|---|---|---|
+| ACCOUNT (`/dash/account`) | SIGN-IN CODE, SIGNED IN, SWITCH ACCOUNT, SIGN OUT | the server's message of the day header for every bar, the data's own use (`LiveToday.xap` 480-486); with none, "Welcome to H2 Live." (`DEFAULT_MOTD`, by eye: retail's DEFAULT MOTD TEXT names Xbox Live) | the live counts: invitations, friends online, friend requests (`liveStatus`) |
+| SIGNED IN (`/dash/account/signins`) | each sign-in (THIS BROWSER, a device by the name the server gives, else its kind, HALO 2), then SIGN OUT ALL OTHERS when there is anywhere else; past four they scroll with the arrows | the lit sign-in's name, last use and how it signed in ("Chrome on Windows / Used 3 h ago / Signed in with a code"); SIGN OUT ALL OTHERS's what it does and how many | none |
+
+| A on | Does |
+|---|---|
+| SIGN-IN CODE | the code level's SIGN-IN CODE ([code.md](code.md)), flown to: SHOW, COPY, APP (the authenticator setup) and NEW (a new code); B flies back to ACCOUNT |
+| SIGNED IN | the SIGNED IN state, no flight; B back to ACCOUNT with SIGNED IN lit |
+| SWITCH ACCOUNT | the account List (`/dash/signin`) |
+| SIGN OUT | signs out at once and flies home, the menu's highlight on SIGN IN |
+| a sign-in, or SIGN OUT ALL OTHERS | AskQuestion with the sign-in's words (`state/signins.ts` `confirmText`), NO lit; YES signs it out and tells how many went (no error sound), then the list is read again; on THIS BROWSER YES signs out and flies home on SIGN IN |
+
+B on ACCOUNT flies home. The sign-ins are read when ACCOUNT is reached
+(the state's one bar reads LOOKING meanwhile, UNAVAILABLE when they can't be
+read; by eye). A sign-up made on the site's 2D form goes to `/dash/account`,
+where its code's first look opens over the level. The older
+`/dash/signup/recovery` goes to `/dash/account`.
+
+The stills of both states and of SIGN-IN CODE's four buttons are in the
+dated note [notes/2026-12-01-account-state.md](../notes/2026-12-01-account-state.md).
 
 ## The pocket word
 

@@ -27,7 +27,8 @@ function rowType(g: GameState): string {
 import { isCampaign } from "../state/reducer";
 import { mapPicture } from "../components/MapPicture";
 import { accountsFile, gamertagError, signUp, SignUpError } from "../state/account";
-import { AccountPlate, RecoverPlate, RecoveryCode, createRecovery, keepFreshRecovery } from "./Recovery";
+import { RecoverPlate, createRecovery, hasFreshRecovery, keepFreshRecovery } from "./Recovery";
+import { fetchSignIns, OTHERS_KEY, signOutOne, signOutOthers, type SignIn } from "../state/signins";
 import "../styles/dash-recovery.css";
 import { defaultBase, fetchWellKnown, normalizeBase, recentServers } from "../api/server";
 import { AccountsPlate, ConnectPlate, ImportPlate, InvitesPlate, ServerPlate, createServerInfo, type InviteControls } from "./Server";
@@ -54,7 +55,6 @@ import { inputMode, keyAction, watchGamepads, watchInput, type Action } from "./
 import { crossTo, crossing } from "./Veil";
 import "../styles/dash-pages.css";
 import SocialScreen from "./Social";
-import SignInsScreen from "./SignIns";
 import { createGamesModel, PICK } from "./gamesModel";
 import { DISC } from "../xdash/games";
 import { NotificationSettingsPlate, notificationRows, NotificationSession } from "./Notifications";
@@ -89,7 +89,7 @@ import { canRemember, grant, last, pickIso, type Remembered } from "../halo2/rem
 import { siteUrl } from "../halo2/siteBlobs";
 import { dashboardPlayerHref, LIVE_ADMIN, ROOMS, roomPath, STATS_ROOT, STUDIO_PAGE, statsPath } from "../routes";
 
-type ScreenId = "menu" | "games" | "accounts" | "live" | "list" | "player" | "signup" | "recovery" | "recover" | "server" | "social" | "signins";
+type ScreenId = "menu" | "games" | "accounts" | "live" | "list" | "player" | "signup" | "recover" | "server" | "social";
 
 const LABELS: Record<SectionId, () => string> = {
   live: () => "live now",
@@ -201,21 +201,18 @@ export default function Dashboard() {
   const screen = createMemo((): ScreenId => {
     const s = section();
     if (!s) return "menu";
-    // FRIENDS and MESSAGES signed in: states of the replica's Live Today
-    // level (XdashMenu, liveFlow.ts; docs/live/web/xdash/friends.md).
-    if ((s === "friends" || s === "messages") && identity.me()) return "live";
+    // ACCOUNT (and under it SIGNED IN, /dash/account/signins), FRIENDS and
+    // MESSAGES signed in: states of the replica's Live Today level
+    // (XdashMenu, liveFlow.ts; docs/live/web/xdash/account.md, friends.md).
+    if ((s === "account" || s === "friends" || s === "messages") && identity.me()) return "live";
     // Signed out, a mailbox has no owner: the sign-in List.
     if (s === "messages") return "accounts";
     if (s === "games") return "games";
     if (s === "server") return "server";
     if (s === "friends" || s === "teams") return "social";
     // /dash/recover (and the older /dash/signup/recover): a new device takes
-    // an account over; /dash/account (and /dash/signup/recovery): the
-    // signed-in account. Signed out, /dash/account is the sign-in list.
+    // an account over. Signed out, /dash/account is the sign-in list.
     if (s === "recover" || (s === "signup" && params.tag === "recover")) return "recover";
-    // /dash/account/signins: where the account is signed in.
-    if (s === "account" && params.tag === "signins" && identity.me()) return "signins";
-    if ((s === "account" || (s === "signup" && params.tag === "recovery")) && identity.me()) return "recovery";
     // The sign-in list is the replica's account List (XdashMenu, accounts.ts).
     if (s === "signin" || s === "account") return "accounts";
     if (s === "signup") return identity.me() ? "player" : "signup";
@@ -223,6 +220,8 @@ export default function Dashboard() {
   });
 
   createEffect(() => { const s = section(); if (s) { menuTouched = true; setMenuId(menuHome(s)); } });
+  // The older /dash/signup/recovery, signed in: the ACCOUNT state.
+  createEffect(() => { if (section() === "signup" && params.tag === "recovery" && identity.me()) navigate("/dash/account", { replace: true }); });
   const items = createMemo(menuItems);
   // Until someone moves it, the focus sits on the first item: "sign in"
   // signed out, "live now" signed in (the account loads a moment later).
@@ -358,7 +357,6 @@ export default function Dashboard() {
   const [plateCtl, setPlateCtl] = createSignal<{ sub: string; ctl: BladeControls & Partial<Pick<InviteControls, "create" | "copy">> } | null>(null);
   const bindPlate = (sub: string) => (ctl: BladeControls) => setPlateCtl({ sub, ctl });
   const blades = () => { const p = plateCtl(); return p && p.sub === serverSub() ? p.ctl : null; };
-  const recovery = createRecovery(() => screen() === "recovery");
 
   // The four small pods of a pod screen.
   const [sat, setSat] = createSignal(0);
@@ -382,31 +380,6 @@ export default function Dashboard() {
         return [...base,
           { label: me ? "compare" : "leaderboard", glyph: "compare", act: () => go(me ? `${playerHref(me.gamertag)}/career?compare=${encodeURIComponent(a.gamertag)}` : statsPath("/players"), "deeper") },
           { label: "career stats", glyph: "career", act: () => go(`${playerHref(a.gamertag)}/career`, "deeper") },
-        ];
-      }
-      case "recovery": {
-        // The code stays hidden until asked for; copying doesn't show it.
-        // The setup's pods replace "signed in" with making a new code.
-        const ready = recovery.phase() === "ready";
-        const code: Sat[] = [
-          { label: recovery.revealed() ? "hide code" : "show code", glyph: "key", act: ready ? () => recovery.toggleReveal() : undefined },
-          { label: "copy code", glyph: "sign", act: ready ? () => void recovery.copyCode() : undefined },
-        ];
-        if (recovery.phase() === "none") {
-          return [...code,
-            { label: "set up code", glyph: "gear", act: () => recovery.setupOrReset() },
-            { label: "signed in", glyph: "globe", act: () => go("/dash/account/signins", "deeper") },
-          ];
-        }
-        if (recovery.showSetup()) {
-          return [...code,
-            { label: "hide setup", glyph: "download", act: () => recovery.toggleSetup() },
-            { label: recovery.confirming() ? "confirm new code" : "new code", glyph: "gear", act: ready ? () => recovery.setupOrReset() : undefined },
-          ];
-        }
-        return [...code,
-          { label: "authenticator setup", glyph: "download", act: ready ? () => recovery.toggleSetup() : undefined },
-          { label: "signed in", glyph: "globe", act: () => go("/dash/account/signins", "deeper") },
         ];
       }
       case "recover":
@@ -447,7 +420,7 @@ export default function Dashboard() {
 
   // These screens manage selection and focus inside their own panels.
   let screenAct: ((a: Action) => boolean) | null = null;
-  const ownInput = () => screen() === "games" || screen() === "social" || screen() === "signins";
+  const ownInput = () => screen() === "games" || screen() === "social";
 
   const [serverErr, setServerErr] = createSignal<string | null>(null);
   const [serverBusy, setServerBusy] = createSignal(false);
@@ -729,10 +702,32 @@ export default function Dashboard() {
     fallback: emblemArt(packEmblem(xuid), 256).src,
   })));
 
-  // ---- FRIENDS and MESSAGES: states of the Live Today level (liveFlow.ts) ----
+  // ---- ACCOUNT, FRIENDS and MESSAGES: states of the Live Today level (liveFlow.ts) ----
   // The friends document, the open sessions and the mailbox, read only while
   // the level shows; the clock by the minute, for the ages.
   const onLive = () => screen() === "live";
+  // The server's message-of-the-day header: under the orb's count, as the
+  // game shows it on its Live main menu (hidden when there is none), and in
+  // ACCOUNT's message area.
+  const motd = useMotd();
+  // Where the account is signed in (SIGNED IN's bars), read on arriving at
+  // ACCOUNT and again after a sign-out; null while read, "error" unreadable.
+  const [signIns, setSignIns] = createSignal<SignIn[] | null | "error">(null);
+  async function loadSignIns() {
+    const me = identity.me(), wk = live.wellKnown();
+    if (!me || !wk) return;
+    try {
+      const l = await fetchSignIns(live.server().api, wk.id, me);
+      if (identity.me()?.xuid === me.xuid) setSignIns(l);
+    } catch {
+      if (identity.me()?.xuid === me.xuid) setSignIns("error");
+    }
+  }
+  createEffect(on(() => [onLive() && section() === "account", identity.me()?.xuid, live.wellKnown()?.id] as const, ([active]) => {
+    if (!active) return;
+    setSignIns(null);
+    void loadSignIns();
+  }));
   // The open sessions, polled only while the level shows (`<LiveSessions>`).
   const [liveSessionItems, setLiveSessionItems] = createSignal<Session[]>([]);
   const liveSessions = { items: liveSessionItems };
@@ -755,16 +750,19 @@ export default function Dashboard() {
       ctx: { sessions, viewer: me.xuid, viewerOnline: !!live.state.accounts[me.xuid]?.online },
       mail: mailbox.items(),
       now: t,
+      motd: motdHeader(motd()),
+      signins: signIns(),
     };
   });
   const [liveState, setLiveState] = createSignal<LiveState>({ kind: "friends" });
-  // The route says the state (`/dash/friends/<gamertag>`, `/dash/messages/<id>`);
-  // a state's own change pushes its route (`toLive`), and the HALO 2 state
-  // keeps its friend's. The data may land after the route: the state follows.
+  // The route says the state (`/dash/account/signins`, `/dash/friends/<gamertag>`,
+  // `/dash/messages/<id>`); a state's own change pushes its route (`toLive`),
+  // and the HALO 2 state keeps its friend's. The data may land after the
+  // route: the state follows.
   let livePending: string | null = null;
   createEffect(() => {
     const s = section(), d = liveData();
-    if (!d || (s !== "friends" && s !== "messages")) return;
+    if (!d || (s !== "account" && s !== "friends" && s !== "messages")) return;
     const path = location.pathname.replace(/\/+$/, "");
     if (livePending && livePending !== path) return;
     livePending = null;
@@ -810,6 +808,20 @@ export default function Dashboard() {
     } else if (out.kind === "pick") void runLive(livePick(liveState(), out.index, d), d);
     return out.kind !== "none";
   }
+  /** Sign out of this browser and fly home, the highlight landing on SIGN IN. */
+  function signOutHome() {
+    navigate("/");
+    identity.signOut();
+    menuTouched = true;
+    setMenuId("signin");
+  }
+  // Right after a sign-up made on the 2D form (SignUpPlate), its code's
+  // first look: SIGN-IN CODE over ACCOUNT, home once it is saved.
+  const [xdashBound, setXdashBound] = createSignal(false);
+  createEffect(() => {
+    const me = identity.me();
+    if (xdashBound() && onLive() && section() === "account" && me && hasFreshRecovery(me.xuid) && !codeOpen()) openCodePanel(() => navigate("/"));
+  });
   /** A write's refusal told over the level. */
   const refused = (r: { ok: boolean; error?: string }) => { if (!r.ok && xdash) xdash.tell(r.error ?? "That didn't work. Try again.", () => {}); return r.ok; };
   /** Halo 2 opened at a session (the h2recomp:// link, as JoinLink does); a hint if nothing takes it. */
@@ -826,6 +838,33 @@ export default function Dashboard() {
     switch (p.kind) {
       case "none": return;
       case "state": toLive(p.to); return;
+      case "account":
+        switch (p.id) {
+          // SIGN-IN CODE: the code level's panel, flown to; B flies back here.
+          case "code": openCodePanel(() => x.toLive()); return;
+          // SWITCH ACCOUNT: the account List (account design Q6).
+          case "switch": navigate("/dash/signin"); return;
+          // SIGN OUT: at once, flying home to land on SIGN IN (decision 3).
+          case "signout": signOutHome(); return;
+          case "signins": return;
+        }
+        return;
+      case "signout":
+        x.ask(p.ask, "no", async (a) => {
+          if (a !== "yes") return;
+          if (p.here) { signOutHome(); return; }
+          const wk = live.wellKnown();
+          if (!wk) return;
+          try {
+            const api = live.server().api;
+            const gone = p.key === OTHERS_KEY ? await signOutOthers(api, wk.id, me) : await signOutOne(api, wk.id, me, p.key);
+            x.tell(gone.length === 1 ? "Signed out 1 sign-in." : `Signed out ${gone.length} sign-ins.`, () => {}, true);
+          } catch (e) {
+            x.tell(`Couldn't sign out: ${(e as Error).message}.`, () => {});
+          }
+          await loadSignIns();
+        });
+        return;
       case "add":
         x.keyboard({ title: KEYBOARD_TITLE.add, field: KEYBOARD_FIELDS.username }, async (r) => {
           const tag = r.kind === "done" ? r.text.trim() : "";
@@ -930,8 +969,7 @@ export default function Dashboard() {
     if (screen() === "games") { gamesAct("back"); return; }
     if (screen() === "accounts") { accountsAct("back"); return; }
     if (screen() === "live") { liveAct("back"); return; }
-    if (screen() === "recovery" && recovery.confirming()) recovery.cancelReset();
-    else if (screen() === "recovery" || screen() === "recover") go(s === "signup" ? "/dash/signup" : "/", "back");
+    if (screen() === "recover") go(s === "signup" ? "/dash/signup" : "/", "back");
     else if (screen() === "player" && s !== "signup") go(`/dash/${s}`, "back");
     else if (s === "server" && params.tag === "import" && !identity.me()) go("/dash/signin", "back");
     else if (s === "server" && params.tag === "my-invites") go("/dash/signup", "back");
@@ -946,17 +984,13 @@ export default function Dashboard() {
   function select() {
     if (codeOpen()) { codeAct("select"); return; }
     switch (screen()) {
-      case "social": case "signins": screenAct?.("select"); break;
+      case "social": screenAct?.("select"); break;
       case "games": gamesAct("select"); break;
       case "accounts": accountsAct("select"); break;
       case "live": liveAct("select"); break;
       case "menu":
         xdash?.press();
         openItem(items()[menu()]!);
-        break;
-      case "recovery":
-        if (recovery.confirming()) recovery.setupOrReset();
-        else sats()[sat()]?.act?.();
         break;
       case "list": openRow(sel()); break;
       case "signup": (document.getElementById("dash-signup") as HTMLFormElement | null)?.requestSubmit(); break;
@@ -1049,9 +1083,6 @@ export default function Dashboard() {
     onCleanup(() => { stopInput(); stopPads(); });
   });
   onMount(() => document.addEventListener("keydown", onKey));
-  // The server's message-of-the-day header, under the orb's count, as the
-  // game shows it on its Live main menu. Hidden when there is none.
-  const motd = useMotd();
   // A disc remembered from the room: the Games screen's disc tile plays it, through the TV.
   const [disc, setDisc] = createSignal<Remembered | null>(null);
   void last().then(setDisc);
@@ -1150,7 +1181,7 @@ export default function Dashboard() {
                 onFocus={setMenu}
                 onPick={pickItem}
                 onPod={(k) => (k === "A" ? select() : back())}
-                bind={(api) => { xdash = api; }}
+                bind={(api) => { xdash = api; setXdashBound(true); }}
               >
                 <div class="dx-orb-count" title={server()}>
                   <span class="dx-orb-server">{server()}</span> <i /> <b>{liveGames(live.state).length}</b> live <i /> <b>{online().length}</b> online
@@ -1247,23 +1278,6 @@ export default function Dashboard() {
             </div>
           </Match>
 
-          <Match when={screen() === "recovery"}>
-            <div class="dx-screen dx-pods dx-pods--form dx-pages dx-recovery">
-              <div class="dx-centre">
-                <BigPod wire>
-                  <Show when={recovery.phase() === "ready" && recovery.rec()} fallback={<Glyph name="key" />}><RecoveryCode state={recovery} /></Show>
-                </BigPod>
-              </div>
-              <Sats sats={sats()} sel={sat()} onSel={setSat} />
-              <AccountPlate state={recovery} />
-              <Prompts
-                onA={select} onB={back}
-                aLabel={recovery.confirming() ? "reset" : "select"}
-                bLabel={recovery.confirming() ? "keep" : recovery.isNew() ? "done" : "back"}
-              />
-            </div>
-          </Match>
-
           <Match when={screen() === "recover"}>
             <div class="dx-screen dx-pods dx-pods--form dx-pages dx-recover">
               <div class="dx-centre"><BigPod wire><Glyph name="key" /></BigPod></div>
@@ -1275,10 +1289,6 @@ export default function Dashboard() {
 
           <Match when={screen() === "social"}>
             <SocialScreen section={section() as "friends" | "teams"} tag={params.tag ? safeDecode(params.tag) : undefined} go={go} back={back} bind={(f) => { screenAct = f; }} />
-          </Match>
-
-          <Match when={screen() === "signins"}>
-            <SignInsScreen go={go} back={() => go("/dash/account", "back")} bind={(f) => { screenAct = f; }} />
           </Match>
 
           <Match when={screen() === "server" && serverSub() === "connect"}>

@@ -1,5 +1,5 @@
-// The FRIENDS and MESSAGES screens' states on the Live Today level
-// (docs/live/web/xdash/friends.md): which state shows, what its bars, marks,
+// The ACCOUNT, FRIENDS and MESSAGES screens' states on the Live Today level
+// (docs/live/web/xdash/account.md, friends.md): which state shows, what its bars, marks,
 // message area and status lines say, where A and B go. Pure (no three.js,
 // DOM or fetch): Dashboard.tsx runs the actions and XdashMenu.tsx draws the
 // view on the level (src/xdash/live.ts).
@@ -12,10 +12,13 @@ import type { MailboxItem } from "../api/mailbox";
 import { gametype, mapName, seats, type Session } from "../lib/sessions";
 import { friendActions, friendCounts, friendPanel, friendSinceLine, gameActions, type FriendAction, type FriendActionId, type FriendCtx, type FriendRow } from "../xdash/friendsModel";
 import type { LiveMark } from "../xdash/live";
+import { confirmText, signInLabel, signInMeta, signInRows, viaText, type SignIn } from "../state/signins";
 
 /** A state of the level. `lit` is the row the highlight lands on when the
  *  state is entered (a row's key, an action's id, a message's id). */
 export type LiveState =
+  | { kind: "account"; lit?: AccountActionId }
+  | { kind: "signins"; lit?: string }
   | { kind: "friends"; lit?: string }
   | { kind: "friend"; key: string; lit?: FriendActionId }
   | { kind: "game"; key: string; lit?: FriendActionId }
@@ -23,15 +26,20 @@ export type LiveState =
   | { kind: "message"; id: number; lit?: MessageActionId };
 
 export type MessageActionId = "reply" | "delete" | "record" | "join" | "decline" | "block";
+export type AccountActionId = "code" | "signins" | "switch" | "signout";
 
 /** What the states read: the friends rows (friendsModel.ts friendsRows), the
- *  action context, the mailbox (newest first) and the open sessions. */
+ *  action context, the mailbox (newest first) and the open sessions; for
+ *  ACCOUNT the message of the day's header, and for SIGNED IN where the
+ *  account is signed in (null while it is read, "error" when it can't be). */
 export interface LiveData {
   rows: readonly FriendRow[];
   ctx: FriendCtx;
   mail: readonly MailboxItem[];
   /** The clock, ms. */
   now: number;
+  motd?: string | null;
+  signins?: readonly SignIn[] | null | "error";
 }
 
 /** One bar of a state: its key (stable across data changes), word and mark. */
@@ -43,7 +51,7 @@ export interface LiveBar { key: string; word: string; mark: LiveMark | null }
  *  bar lit on entry. `id` names the state: a change of it crossfades. */
 export interface LiveView {
   id: string;
-  pocket: "FRIENDS" | "MESSAGES";
+  pocket: "LIVE" | "FRIENDS" | "MESSAGES";
   bars: LiveBar[];
   detail: string[];
   scroll: boolean;
@@ -55,6 +63,45 @@ export interface LiveView {
  *  Games screen's rule for an empty list, games.ts `emptySlot`). */
 export const NONE_YET = "NONE YET";
 export const NO_MESSAGES = "No messages. Friends' messages and game invitations come here.";
+
+/** ACCOUNT's four bars, top to bottom (account-page decisions, after sheet
+ * 2: the data's four bars, LiveToday.xap's menu, with our words). */
+export const ACCOUNT_BARS: readonly { id: AccountActionId; word: string }[] = [
+  { id: "code", word: "SIGN-IN CODE" },
+  { id: "signins", word: "SIGNED IN" },
+  { id: "switch", word: "SWITCH ACCOUNT" },
+  { id: "signout", word: "SIGN OUT" },
+];
+
+/** The message area with no message of the day: retail fills it with its
+ * DEFAULT MOTD TEXT [data] (LiveToday.xap:325, 486), "Welcome to Xbox Live."
+ * on the data render; ours names this service [by-eye]. */
+export const DEFAULT_MOTD = "Welcome to H2 Live.";
+
+/** SIGNED IN's last bar (account-page decision 2). */
+export const SIGN_OUT_OTHERS = "SIGN OUT ALL OTHERS";
+
+/** SIGNED IN while the list is read, or when it can't be [by-eye]. */
+export const SIGNINS_WAIT = { word: "LOOKING", detail: "Looking for where you're signed in." } as const;
+export const SIGNINS_ERROR = { word: "UNAVAILABLE", detail: "Couldn't read where you're signed in. Try again later." } as const;
+
+const sentence = (s: string) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
+
+/** A sign-in's bar: THIS BROWSER, the device's own name as the server gives
+ *  it (as the List shows gamertags), else its kind upper case (HALO 2, A
+ *  BROWSER); the last bar SIGN OUT ALL OTHERS (design.md "SIGNED IN"). */
+export function signInWord(s: SignIn): string {
+  if (s.current || !s.name) return signInLabel(s).toUpperCase();
+  return s.name;
+}
+
+/** A sign-in's message area: its name, when it was last used and how it
+ *  signed in (sheet 3 tile 3: "Chrome on Windows / Used 3 h ago / Signed in
+ *  with a code"); the last bar's what it does and how many. */
+export function signInDetail(s: SignIn | null, others: number, now: number): string {
+  if (!s) return [`Signs out every browser and copy of Halo 2 but this one.`, sentence(others === 1 ? "1 other" : `all ${others} others`)].join("\n");
+  return [sentence(signInLabel(s)), sentence(signInMeta(s, now)), sentence(viaText(s.via))].filter(Boolean).join("\n");
+}
 
 /** A message's age, from Unix seconds: "5 min ago", "2 h ago", "3 d ago"
  *  (design.md's own wording, by-eye). */
@@ -125,6 +172,27 @@ const actionBars =(acts: readonly { id: string; word: string }[]): LiveBar[] => 
 export function liveView(state0: LiveState, data: LiveData): LiveView {
   const state = liveResolve(state0, data);
   switch (state.kind) {
+    case "account": {
+      // The message of the day in the message area for every bar, as the
+      // data does (LiveToday.xap:480-486); the friend panel's live counts.
+      const motd = data.motd?.trim() || DEFAULT_MOTD;
+      return { id: "account", pocket: "LIVE", bars: actionBars(ACCOUNT_BARS), detail: ACCOUNT_BARS.map(() => motd), scroll: false, status: liveStatus(data), lit: at(ACCOUNT_BARS.findIndex((b) => b.id === state.lit)) };
+    }
+    case "signins": {
+      const list = data.signins;
+      if (!list || list === "error") {
+        const w = list === "error" ? SIGNINS_ERROR : SIGNINS_WAIT;
+        return { id: "signins", pocket: "LIVE", bars: [{ key: "none", word: w.word, mark: null }], detail: [w.detail], scroll: false, status: null, lit: 0 };
+      }
+      const others = list.filter((s) => !s.current).length;
+      const rows = signInRows([...list], data.now);
+      const bars = rows.map((r) => {
+        const s = list.find((x) => x.kid === r.key);
+        return { key: r.key, word: s ? signInWord(s) : SIGN_OUT_OTHERS, mark: null };
+      });
+      const detail = rows.map((r) => signInDetail(list.find((x) => x.kid === r.key) ?? null, others, data.now));
+      return { id: "signins", pocket: "LIVE", bars, detail, scroll: false, status: null, lit: at(bars.findIndex((b) => b.key === state.lit)) };
+    }
     case "friends": {
       const bars = data.rows.map((r) => ({ key: r.key, word: r.word, mark: r.mark }));
       return { id: "friends", pocket: "FRIENDS", bars, detail: data.rows.map((r) => r.detail.join("\n")), scroll: false, status: liveStatus(data), lit: at(bars.findIndex((b) => b.key === state.lit)) };
@@ -159,11 +227,28 @@ export type LivePick =
   | { kind: "state"; to: LiveState }
   | { kind: "add" }
   | { kind: "friend"; id: FriendActionId; row: FriendRow }
-  | { kind: "mail"; id: MessageActionId; item: MailboxItem };
+  | { kind: "mail"; id: MessageActionId; item: MailboxItem }
+  | { kind: "account"; id: AccountActionId }
+  /** Sign a sign-in out (`key` a kid, or OTHERS_KEY), asking `ask` first
+   *  (NO lit); `here` is this browser's own, which signs out and flies home. */
+  | { kind: "signout"; key: string; ask: string; here: boolean };
 
 export function livePick(state0: LiveState, index: number, data: LiveData): LivePick {
   const state = liveResolve(state0, data);
   switch (state.kind) {
+    case "account": {
+      const b = ACCOUNT_BARS[index];
+      if (!b) return { kind: "none" };
+      return b.id === "signins" ? { kind: "state", to: { kind: "signins" } } : { kind: "account", id: b.id };
+    }
+    case "signins": {
+      const list = data.signins;
+      if (!list || list === "error") return { kind: "none" };
+      const row = signInRows([...list], data.now)[index];
+      if (!row) return { kind: "none" };
+      const s = list.find((x) => x.kid === row.key);
+      return { kind: "signout", key: row.key, ask: confirmText(row, s), here: !!s?.current };
+    }
     case "friends": {
       const row = data.rows[index];
       if (!row) return { kind: "none" };
@@ -194,7 +279,8 @@ export function livePick(state0: LiveState, index: number, data: LiveData): Live
 export function liveBack(state0: LiveState, data: LiveData): LiveState | "menu" {
   const state = liveResolve(state0, data);
   switch (state.kind) {
-    case "friends": case "messages": return "menu";
+    case "account": case "friends": case "messages": return "menu";
+    case "signins": return { kind: "account", lit: "signins" };
     case "friend": return { kind: "friends", lit: state.key };
     case "game": return { kind: "friend", key: state.key, lit: "game" };
     case "message": return { kind: "messages", lit: state.id };
@@ -248,11 +334,13 @@ export const KEYBOARD_TITLE = {
   message: (tag: string) => `MESSAGE ${tag.toUpperCase()}`,
 } as const;
 
-/** The route of a state: `/dash/friends`, `/dash/friends/<gamertag>`,
- *  `/dash/messages`, `/dash/messages/<id>`. The HALO 2 state keeps its
- *  friend's route. */
+/** The route of a state: `/dash/account`, `/dash/account/signins`,
+ *  `/dash/friends`, `/dash/friends/<gamertag>`, `/dash/messages`,
+ *  `/dash/messages/<id>`. The HALO 2 state keeps its friend's route. */
 export function livePath(state: LiveState, data: Pick<LiveData, "rows">): string {
   switch (state.kind) {
+    case "account": return "/dash/account";
+    case "signins": return "/dash/account/signins";
     case "friends": return "/dash/friends";
     case "messages": return "/dash/messages";
     case "message": return `/dash/messages/${state.id}`;
@@ -265,7 +353,8 @@ export function livePath(state: LiveState, data: Pick<LiveData, "rows">): string
 
 /** A route's state: the section and the tag (a gamertag, matched without
  *  case, or a message id). Unknown tags give the list. */
-export function liveFromPath(section: "friends" | "messages", tag: string | undefined, data: Pick<LiveData, "rows" | "mail">): LiveState {
+export function liveFromPath(section: "account" | "friends" | "messages", tag: string | undefined, data: Pick<LiveData, "rows" | "mail">): LiveState {
+  if (section === "account") return tag === "signins" ? { kind: "signins" } : { kind: "account" };
   if (section === "messages") {
     const id = tag ? Number(tag) : NaN;
     return Number.isInteger(id) && data.mail.some((m) => m.id === id) ? { kind: "message", id } : { kind: "messages" };
