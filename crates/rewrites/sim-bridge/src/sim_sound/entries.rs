@@ -22,7 +22,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use timeline::host_clock::Instant;
 
-use guest_layout::entry::{Cx, EntryResult, GuestCall, Ret};
+use guest_layout::entry::{Cx, EntryError, EntryResult, GuestCall, Ret};
 use guest_layout::points::{self, Point};
 use crate::sim_sound::clock::system_time;
 use crate::sim_sound::units;
@@ -34,11 +34,12 @@ use sim_sound::feed::{NullTableHost, Scene, TableHost};
 use sim_sound::impulse::Selection;
 use sim_sound::instances::{Handle, Levels, Rejected, Request, Rng, SoundTag, SoundTags, Sounds, SourceParams, TagIndex};
 use sim_sound::looping::{LoopError, seconds_to_ticks};
-use sim_sound::owners::{NullOwners, Reason};
+use sim_sound::owners::{NullOwners, Owner, Reason};
 use sim_sound::schedule::duration_ticks;
 
 use super::guest_tags::{self, Snapshot};
 use super::levels::GuestLevels;
+use super::follow::{self, Job, Placed};
 use super::owner_host::{GuestUnits, OwnerCounters, UnitCall};
 use super::request::RequestError;
 
@@ -50,6 +51,7 @@ const ID: &str = "sim-sound-table";
 pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
     ("sim_bridge::sim_sound::lifecycle", super::lifecycle::GUEST_CALLS),
     ("sim_bridge::sim_sound::listeners", super::listeners::GUEST_CALLS),
+    ("sim_bridge::sim_sound::follow", super::follow::GUEST_CALLS),
     ("sim_bridge::sim_sound::entries::map_state", map_state::GUEST_CALLS),
     ("sim_bridge::unit_mouth", crate::unit_mouth::GUEST_CALLS),
 ];
@@ -377,6 +379,9 @@ pub struct Table {
     pub ledger: SoundLedger,
     outbox: Vec<TableEvent>,
     last_phase: Option<u32>,
+    /// What the tick's owner callbacks placed, by sound handle, for the step
+    /// to apply in its walk ([`super::follow`]).
+    placed: BTreeMap<u32, Placed>,
     /// Hears the outbox and the scene once a frame: [`NullTableHost`]
     /// until boot gives it the mixer ([`set_host`]).
     host: Box<dyn TableHost>,
@@ -400,6 +405,7 @@ impl Table {
             ledger: SoundLedger::default(),
             outbox: Vec::new(),
             last_phase: None,
+            placed: BTreeMap::new(),
             host: Box::new(NullTableHost),
             host_connected: false,
         }
@@ -772,6 +778,7 @@ fn with_units<T>(
             .collect();
         let mut host = GuestUnits::new(m);
         host.gone = gone;
+        host.placed = std::mem::take(&mut t.placed);
         let out = f(&mut t, &mut host, tick);
         let (calls, counters) = (std::mem::take(&mut host.calls), host.counters);
         t.ledger.owner.guest_writes += counters.guest_writes;
@@ -792,6 +799,28 @@ pub async fn phase(cx: &Cx, table: &Shared) -> EntryResult {
         }
         t.last_phase = Some(tick);
     }
+    // `0x18c250` for each object's sound: where it is now, before the walk.
+    let jobs: Vec<(Handle, Job)> = lock(table)
+        .sounds
+        .instances()
+        .iter()
+        .filter_map(|(handle, i)| match i.owner {
+            Owner::Unit(object) => Some((handle, Job { tag: i.tag, object: Some(object), attach: i.attach, source: i.source })),
+            Owner::ScriptLine(object) => Some((handle, Job { tag: i.tag, object, attach: i.attach, source: i.source })),
+            _ => None,
+        })
+        .collect();
+    let mut placed = BTreeMap::new();
+    for (handle, job) in jobs {
+        match follow::run(cx, &job).await {
+            Ok(answer) => {
+                placed.insert(handle.raw(), answer);
+            }
+            Err(EntryError::Fault(_)) => lock(table).ledger.refused_unreadable += 1,
+            Err(e) => return Err(e),
+        }
+    }
+    lock(table).placed = placed;
     let (_, calls) = with_units(cx, table, |t, host, tick| t.step_phase(host, tick))?;
     unit_calls(cx, table, calls).await?;
     start_layer::drain_stops(cx, table).await?;

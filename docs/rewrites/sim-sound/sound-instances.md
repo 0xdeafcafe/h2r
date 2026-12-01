@@ -49,7 +49,7 @@ The sim owns every sound as a record in a Rust table: which sounds run, which pe
 | `loops` | `Pool<Looping>`, capacity 128 (`"looping sounds"`, `0x4570ec`), up to three `Track`s each | the looping-sound array (`0x21a0c0`) |
 | `starts` | `Pool<Start>`, capacity 16 (`"sounds effects"`, `0x4570fc`) | the start layer's array (`[0x51ebe0]`, `0x21d490`), [The start layer](#the-start-layer) |
 
-`Sounds::encode` is the section body: the instance pool's bytes, the chooser's ranges in index order, then the loop pool's bytes, then the start pool's. A range at the default history (`last` and `next` none, an empty set) is not stored, so equal states save to equal bytes. `Sounds::section_hash` is the fnv64 of it.
+`Sounds::encode` is the section body: the instance pool's bytes, the chooser's ranges in index order, then the loop pool's bytes, then the start pool's, then, only when a sound sits on an object, its `Attach` rows (handle, node, position, forward), so a table with none encodes as before. A range at the default history (`last` and `next` none, an empty set) is not stored, so equal states save to equal bytes. `Sounds::section_hash` is the fnv64 of it.
 
 A handle is `sim_world::Handle`: the same salt and slot retail's `datum_new` gives, so callers that keep a handle see the values they see today. The pool's name is retail's, `"sound instances"` (`0x4534b8`), so the first salt is `0xef73`.
 
@@ -64,6 +64,7 @@ A handle is `sim_world::Handle`: the same salt and slot retail's `datum_new` giv
 | `pitch` | `f32`, the pitch draw | `+0x90` |
 | `seed` | `u32`, the seed word after the pitch draw | `+0x98` |
 | `source` | `SourceParams`: the request's 17 words (position, flags, scale) | `+0x18` to `+0x5B` |
+| `attach` | `Option<Attach>`: the owner callback's payload (marker node, position and forward in the node's space), for a sound on an object | `+0x5C` to `+0x83`, size word `+0x8C` is `0x28` |
 | `options` | `Options`: the record's words at `+4` and `+8`, its optional fields (flags 6, 8 and 9) and its rule and channel bytes, as retail stores them | `+4`, `+6`, `+8`, `+0xA0` to `+0xA4` |
 | `start` | tick | `+0x8C` (the mixer clock in ms) |
 | `end` | `Option<u32>` tick, loop segments included | none: the channel decides |
@@ -182,6 +183,24 @@ The owner's object is the record's `+0x50`, which `0x189fe0` copies from its sou
 Order is retail's: `ended` runs with the instance still in the pool (it gets `&Sounds`), and the slot is freed after (`0x127390`). The host is called for `Unit` and `ScriptLine` owners only, a `Start`'s `own` included (`Owner::host`); `None`, `Loop`, `Started` and the start part of `Start` are the table's own. `Reason` is an enum of the engine's reasons: `PlayedOut` (2), `OwnerGone` (3), `Faded` (4), `Superseded` (0xF) and the start failures.
 
 `sim_bridge::sim_sound::owner_host::GuestUnits` implements `OwnerHost` while unit and script state live in guest memory. A line's end runs in Rust over guest memory (`sim_bridge::sim_sound::units::line_end`); so does a mouth (`0x18c6a0`, `sim_bridge::unit_mouth`, counted as `sound.mouth_calls`; [The unit mouth](#the-unit-mouth)); the line-table clear is a counted guest write ([Counters](#counters)). They move to the object store when it lands, with no change to `Sounds`.
+
+### Placement on the object
+
+The unit and script line tables' alive slot (`0x18c250`, body `0x18c3b0`) is also the sound's per-tick placement: [`OwnerHost::place`] after `alive`, in the walk's slot order. `sim_bridge::sim_sound::follow` ports it; the sound phase runs it for every `Unit` and `ScriptLine` sound before the step and the step applies the answers.
+
+| Source word | Written from |
+|---|---|
+| 3 to 5, position | the payload's position through the object's marker node matrix (`0xb8bd0` at `body + [body+0x116] + node * 0x34`, `0x142570`: scaled when the node's scale is not 1, then the three rows and the translation) |
+| 6, forward | the payload's forward turned by the node, packed 11 bits an axis, z highest (`0x188dd0`) |
+| 7 to 9, velocity | `0xba1d0`, the object's root velocity (guest call) |
+| 10, 11, BSP location | the root object's `+0x28`, `+0x2c`; a unit with a custom animation (`0x11b930`) finds it again from the position (`0x11bed0`), a machine from its cell (`0x125360`, `0x249e20`, `0x249e60`) |
+| 0, byte 3 low nibble | `0x18d4b0`: space 1 (the high nibble) becomes 0 for the unit of a local player in a first or third person camera, or an object it holds |
+
+The callback answers false, so the sound ends with `OwnerGone`, when the object's header is not live (`0xbadc0`), the object or an ancestor is hidden (`0xb9ce0`), the tag's class has flag bit 11 (word `+0xa`) and the object body's `+0x10a` bit 2 is set, or the root's BSP location has cluster `0xffff`.
+
+A marker node of `0xff` is node 0. A sound whose payload size word is not `0x28` has no `Attach`: retail reads stale frame words there, so it keeps its start source and only the checks run.
+
+A tag whose playback row (`[0x51ebd4] + 4`, `0x38` bytes, the tag's word `+6`) has flags (`+0x28`) bit 0 is then placed at the environment's position and velocity (`[0x4687a8]`, `[0x4687a4]`), the position turned about the axis `[0x4687b0]` by the row's angle (`+0x2c`, `fsin`/`fcos` on the x87), for a script line with no object too. Nothing in it reads a setting.
 
 ## The sound phase
 

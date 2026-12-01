@@ -301,7 +301,11 @@ fn the_hash_is_the_same_with_any_host() {
         let mut g = guest(tick);
         let objects = TIME + 0x2000;
         g.put_u32(objects + 0x38, 16).put_u32(objects + 0x24, 12).put_u32(objects + 0x44, TIME + 0x3000);
-        g.put_u16(TIME + 0x3000 + 5 * 12, 1);
+        // The header names a weapon's body (type 2, not a unit) with no
+        // parent and a BSP location: alive for `0x18c3b0`, which needs no
+        // payload here, and not a unit for the mouth.
+        g.put_u16(TIME + 0x3000 + 5 * 12, 1).put_u8(TIME + 0x3000 + 5 * 12 + 3, 2);
+        g.put_u32(TIME + 0x3000 + 5 * 12 + 8, TIME + 0x3d00).put_u32(TIME + 0x3d00 + 0x14, NONE);
         // The tag's first range is 0, its permutation row at PERMS.
         g.put_u32(points::TAG_ENTRIES.base, TIME + 0x3800).put_u32(TIME + 0x3800 + 16 + 8, TIME + 0x3900);
         g.put_u32(GESTALT, TIME + 0x3a00).put_u32(TIME + 0x3a00 + 0x24, TIME + 0x3b00).put_u32(TIME + 0x3a00 + 0x2c, PERMS);

@@ -191,6 +191,21 @@ impl SoundTags for TagTable {
     }
 }
 
+/// Where an object's sound sits on it: the owner callback's payload (record
+/// `+0x5C`, `0x28` bytes copied from the caller's source `+0x50`). The marker
+/// node (`0xFF` for none, which is node 0), the position and the forward
+/// vector in the node's space; every tick `0x18c3b0` carries them to the
+/// world through the object's node. Floats are kept as bits.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Attach {
+    /// Payload `+0`.
+    pub node: u8,
+    /// Payload `+4` to `+0xF`.
+    pub position: [u32; 3],
+    /// Payload `+0x10` to `+0x1B`.
+    pub forward: [u32; 3],
+}
+
 /// The request's 17 source words (record `+0xC` to `+0x4F`, instance
 /// `+0x18` to `+0x5B`): flags, scale, level offset, position and the rest.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -309,6 +324,9 @@ pub struct Request {
     /// Record `+8` (flag bit 1).
     pub flags_08: Option<u32>,
     pub source: SourceParams,
+    /// The owner callback's payload when the sound sits on an object's
+    /// node (record `+0x5C`, its size word `+0x8C` is `0x28`).
+    pub attach: Option<Attach>,
     /// The callback table and payload (flag bit 5), classified.
     pub owner: Owner,
     /// The loop and track that hold it (flags 3 and 4).
@@ -347,6 +365,7 @@ impl Request {
             word_04: 0,
             flags_08: None,
             source: SourceParams::default(),
+            attach: None,
             owner: Owner::None,
             track: None,
             gain_base: None,
@@ -393,6 +412,9 @@ pub struct Instance {
     /// `+0x98`: the seed word after the pitch draw.
     pub seed: u32,
     pub source: SourceParams,
+    /// Where it sits on its object ([`Attach`]); the owner host moves
+    /// `source` to it each tick.
+    pub attach: Option<Attach>,
     pub options: Options,
     pub start: u32,
     /// The tick it plays out on. `None` only for a sound nothing ends but a
@@ -486,6 +508,7 @@ impl Record for Instance {
             pitch,
             seed,
             source,
+            attach: None,
             options,
             start,
             end: has_end.then_some(end),
@@ -651,6 +674,7 @@ impl Sounds {
             pitch: 0.0,
             seed: 0,
             source: request.source,
+            attach: request.attach,
             options: Options::default(),
             start: tick,
             end: Some(tick),
@@ -760,6 +784,7 @@ impl Sounds {
             pitch,
             seed,
             source,
+            attach: request.attach,
             options,
             start: tick,
             end,
@@ -883,7 +908,16 @@ impl Sounds {
             // is still there. One freed (stale, deleted with its map) takes
             // its sounds with it: the next step ends them `OwnerGone`.
             Owner::Loop { looping, .. } => self.loops.get(looping).is_some(),
-            owner => !owner.has_host() || owners.alive(&owner),
+            owner if !owner.has_host() => true,
+            // `0x18c250`: the object is alive, then the sound is placed
+            // (`0x18c3b0`), which can find it gone too.
+            owner => {
+                if !owners.alive(&owner) {
+                    return false;
+                }
+                let Some(instance) = self.instances.get_mut(handle) else { return true };
+                owners.place(&owner, handle, instance.tag, instance.attach.as_ref(), &mut instance.source)
+            }
         }
     }
 
@@ -980,7 +1014,8 @@ impl Sounds {
     }
 
     /// The canonical bytes: the instance pool, the chooser, the loop pool,
-    /// the start pool.
+    /// the start pool, then (only when a sound sits on an object) its
+    /// [`Attach`] rows, so a table with none encodes as it always has.
     pub fn encode(&self) -> Vec<u8> {
         let mut w = Writer::new();
         let pool = self.instances.encode();
@@ -993,6 +1028,17 @@ impl Sounds {
         let starts = self.starts.encode();
         w.u32(starts.len() as u32);
         w.bytes(&starts);
+        let attached: Vec<_> = self.instances.iter().filter_map(|(h, i)| i.attach.map(|a| (h, a))).collect();
+        if !attached.is_empty() {
+            w.u32(attached.len() as u32);
+            for (handle, a) in attached {
+                w.u32(handle.raw());
+                w.u8(a.node);
+                for word in a.position.into_iter().chain(a.forward) {
+                    w.u32(word);
+                }
+            }
+        }
         w.finish()
     }
 
@@ -1013,6 +1059,20 @@ impl Sounds {
         let len = r.u32()? as usize;
         let starts = r.take(len)?;
         let starts = Pool::decode(kind, crate::starts::CAPACITY, crate::starts::POOL_NAME, 1, starts)?;
+        let mut instances: Pool<Instance> = instances;
+        if !r.is_empty() {
+            for _ in 0..r.u32()? {
+                let handle = Handle::from_raw(r.u32()?);
+                let mut attach = Attach { node: r.u8()?, ..Attach::default() };
+                for word in attach.position.iter_mut().chain(attach.forward.iter_mut()) {
+                    *word = r.u32()?;
+                }
+                let Some(instance) = instances.get_mut(handle) else {
+                    return Err(RestoreError::Corrupt { kind, what: "attach row of a free sound" });
+                };
+                instance.attach = Some(attach);
+            }
+        }
         r.end(kind)?;
         Ok(Self { instances, chooser, loops, starts, pending: Vec::new(), start_stops: Vec::new(), counters: Counters::default(), recent_ends: Default::default() })
     }

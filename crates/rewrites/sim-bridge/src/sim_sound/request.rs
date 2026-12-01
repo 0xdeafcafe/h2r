@@ -10,7 +10,7 @@
 //! refuses the request.
 
 use guest_layout::memory::GuestMemory;
-use sim_sound::instances::{Handle, Request, SourceParams, TagIndex};
+use sim_sound::instances::{Attach, Handle, Request, SourceParams, TagIndex};
 use sim_sound::owners::{Own, Owner};
 use sim_sound::starts::{STARTED_TABLE, SOUND_TABLE};
 
@@ -50,6 +50,22 @@ pub fn read(m: &dyn GuestMemory, args: [u32; 4]) -> Result<Request, RequestError
     // the payload.
     let object = if has(3) { u32_at(record.wrapping_add(OBJECT_AT))? } else { NONE };
     let owner = if has(5) { owner(m, u32_at(record.wrapping_add(0x58))?, record, object)? } else { Owner::None };
+    // `0x189fe0` copies the caller's marker payload (source `+0x50`, `0x28`
+    // bytes) to `+0x5c` and sets the size word `+0x8c`; with none the size
+    // is 0 and `+0x5c` holds the frame's stale words, which no behaviour
+    // can be kept for.
+    let attach = if matches!(owner, Owner::Unit(_) | Owner::ScriptLine(Some(_)))
+        && has(3)
+        && u16_at(record.wrapping_add(PAYLOAD_SIZE_AT))? == PAYLOAD_SIZE
+    {
+        let at = record.wrapping_add(PAYLOAD_AT);
+        let vec3 = |o: u32| -> Result<[u32; 3], RequestError> {
+            Ok([u32_at(at.wrapping_add(o))?, u32_at(at.wrapping_add(o + 4))?, u32_at(at.wrapping_add(o + 8))?])
+        };
+        Some(Attach { node: u8_at(at)?, position: vec3(4)?, forward: vec3(0x10)? })
+    } else {
+        None
+    };
     Ok(Request {
         tag: TagIndex(tag),
         channel: channel as u8,
@@ -57,6 +73,7 @@ pub fn read(m: &dyn GuestMemory, args: [u32; 4]) -> Result<Request, RequestError
         word_04: u16_at(record.wrapping_add(4))?,
         flags_08: if has(1) { Some(u32_at(record.wrapping_add(8))?) } else { None },
         source,
+        attach,
         owner,
         track: None,
         follows: None,
@@ -79,6 +96,12 @@ pub const START_AT: u32 = 0x84;
 /// Payload `+0x2c` (record `+0x88`): the table a start's sound had before
 /// `0x21dc60` took it over, 0 for none.
 pub const OWN_TABLE_AT: u32 = 0x88;
+
+/// Record `+0x5c`: the owner callback's payload, `0x28` bytes, its size word
+/// at `+0x8c`.
+pub const PAYLOAD_AT: u32 = 0x5c;
+pub const PAYLOAD_SIZE_AT: u32 = 0x8c;
+pub const PAYLOAD_SIZE: u16 = 0x28;
 
 /// Record `+0x50`: the sound's object, valid under flag bit 3
 /// (`0x189fe0` stores source `+0x48` there and sets bit 3 when it is not -1).

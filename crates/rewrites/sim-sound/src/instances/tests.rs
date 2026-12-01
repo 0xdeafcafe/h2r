@@ -246,3 +246,65 @@ fn save_round_trips_instances_and_history() {
     assert!(matches!(Sounds::decode(2, &bytes), Err(RestoreError::SectionVersion { .. })));
     assert!(Sounds::decode(Sounds::VERSION, &bytes[..bytes.len() - 1]).is_err());
 }
+
+/// Moves each object's sound's x to the tick it is asked on; answers false
+/// for the object it was told is gone from the walk's callback.
+struct Follower {
+    tick: u32,
+    lost: Option<u32>,
+}
+
+impl OwnerHost for Follower {
+    fn alive(&mut self, _: &Owner) -> bool {
+        true
+    }
+    fn mouth(&mut self, _: &Owner, _: TagIndex, _: Selection, _: u32) {}
+    fn ended(&mut self, _: &Sounds, _: &Owner, _: Handle, _: TagIndex, _: Reason) {}
+    fn stopping(&mut self, _: &Owner, _: Handle, _: TagIndex) {}
+    fn place(&mut self, owner: &Owner, _: Handle, _: TagIndex, attach: Option<&Attach>, source: &mut SourceParams) -> bool {
+        if owner.unit() == self.lost {
+            return false;
+        }
+        assert_eq!(attach.map(|a| a.node), Some(3), "the walk hands the sound's payload");
+        source.0[3] = (self.tick as f32).to_bits();
+        true
+    }
+}
+
+#[test]
+fn an_object_sounds_source_is_placed_each_step_and_a_lost_object_ends_it() {
+    let mut s = Sounds::new();
+    let attach = Some(Attach { node: 3, ..Attach::default() });
+    let line = Request { owner: Owner::Unit(0x55), attach, ..explicit(1, 0) }; // 900 ms
+    let h = s.admit(&mut Rng::new(2), &tags(), line, 0).unwrap();
+    let mut host = Follower { tick: 0, lost: None };
+    for tick in 1..4 {
+        host.tick = tick;
+        s.step(tick, &mut host);
+        assert_eq!(f32::from_bits(s.sources()[0].1.0[3]), tick as f32, "the source follows each tick");
+    }
+    host.lost = Some(0x55);
+    let events = s.step(4, &mut host);
+    assert_eq!(events, [TableEvent::Ended { handle: h, reason: Reason::OwnerGone, tick: 4 }]);
+}
+
+#[test]
+fn a_saved_sound_keeps_where_it_sits_on_its_object() {
+    let mut s = Sounds::new();
+    let plain = Request { owner: Owner::Unit(0x56), ..explicit(0, 0) };
+    s.admit(&mut Rng::new(2), &tags(), plain, 0).unwrap();
+    let without = s.encode();
+    let attach = Attach { node: 2, position: [1, 2, 3], forward: [4, 5, 6] };
+    let line = Request { owner: Owner::Unit(0x55), attach: Some(attach), ..explicit(0, 0) };
+    let h = s.admit(&mut Rng::new(2), &tags(), line, 0).unwrap();
+    assert_eq!(s.get(h).unwrap().attach, Some(attach));
+    let back = Sounds::decode(Sounds::VERSION, &s.encode()).unwrap();
+    assert_eq!(back.get(h).unwrap().attach, Some(attach));
+    assert_eq!(back.section_hash(), s.section_hash());
+    // A table with no sound on an object encodes as it always has: the old
+    // bytes decode and stay the same.
+    let mut none = Sounds::new();
+    none.admit(&mut Rng::new(2), &tags(), plain, 0).unwrap();
+    assert_eq!(none.encode(), without);
+    assert_eq!(Sounds::decode(Sounds::VERSION, &without).unwrap().encode(), without);
+}

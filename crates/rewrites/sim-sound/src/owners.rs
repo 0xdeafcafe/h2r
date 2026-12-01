@@ -223,6 +223,20 @@ pub trait OwnerHost {
         reason: Reason,
     );
     fn stopping(&mut self, owner: &Owner, handle: Handle, tag: TagIndex);
+    /// The rest of the `+0` callback (`0x18c250` after the object is
+    /// alive): place the sound's `source` where its object's node is now.
+    /// False ends the sound with reason 3. A host that moves nothing leaves
+    /// the source as it is.
+    fn place(
+        &mut self,
+        _owner: &Owner,
+        _handle: Handle,
+        _tag: TagIndex,
+        _attach: Option<&crate::instances::Attach>,
+        _source: &mut crate::instances::SourceParams,
+    ) -> bool {
+        true
+    }
 }
 
 /// Owners that are always alive and hear nothing: the headless host.

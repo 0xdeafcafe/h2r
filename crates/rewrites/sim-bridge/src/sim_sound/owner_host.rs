@@ -8,11 +8,12 @@
 //! line table's clear is a guest write, made at once and counted. They
 //! move to the object store when it lands, with no change to `Sounds`.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
+use super::follow::Placed;
 use guest_layout::memory::GuestMemory;
 use sim_sound::impulse::Selection;
-use sim_sound::instances::{Handle, Sounds, TagIndex};
+use sim_sound::instances::{Attach, Handle, Sounds, SourceParams, TagIndex};
 use sim_sound::owners::{Owner, OwnerHost, Reason};
 
 /// `[0x4ed288] + 0x128`: the 16 script line slots, each the handle of the
@@ -41,13 +42,16 @@ pub struct GuestUnits<'a> {
     m: &'a mut dyn GuestMemory,
     /// Objects the phase read as gone before the step.
     pub gone: BTreeSet<u32>,
+    /// What the owner callbacks found for each sound this tick, by handle
+    /// ([`super::follow`]); a sound with no answer stays where it is.
+    pub placed: BTreeMap<u32, Placed>,
     pub calls: Vec<UnitCall>,
     pub counters: OwnerCounters,
 }
 
 impl<'a> GuestUnits<'a> {
     pub fn new(m: &'a mut dyn GuestMemory) -> Self {
-        Self { m, gone: BTreeSet::new(), calls: Vec::new(), counters: OwnerCounters::default() }
+        Self { m, gone: BTreeSet::new(), placed: BTreeMap::new(), calls: Vec::new(), counters: OwnerCounters::default() }
     }
 
     /// The guest memory the host writes, for reads beside the step.
@@ -88,6 +92,17 @@ impl OwnerHost for GuestUnits<'_> {
     }
 
     fn stopping(&mut self, _: &Owner, _: Handle, _: TagIndex) {}
+
+    fn place(&mut self, _: &Owner, handle: Handle, _: TagIndex, _: Option<&Attach>, source: &mut SourceParams) -> bool {
+        match self.placed.get(&handle.raw()) {
+            Some(Placed::Gone) => false,
+            Some(Placed::Moved(placed)) => {
+                *source = *placed;
+                true
+            }
+            None => true,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -159,5 +174,23 @@ mod tests {
         host.gone.insert(9);
         let events = s.step(1, &mut host);
         assert!(events.iter().any(|e| matches!(e, sim_sound::events::TableEvent::Ended { reason: Reason::OwnerGone, .. })));
+    }
+
+    #[test]
+    fn the_phases_placements_move_a_sound_and_a_gone_one_ends() {
+        use crate::sim_sound::follow::Placed;
+        use sim_sound::instances::SourceParams;
+        let mut g = guest();
+        let mut s = Sounds::new();
+        let (moved, lost) = (admit(&mut s, Owner::Unit(1)), admit(&mut s, Owner::Unit(2)));
+        let mut at = SourceParams::default();
+        at.0[3] = 7.5f32.to_bits();
+        let mut host = GuestUnits::new(&mut g);
+        host.placed.insert(moved.raw(), Placed::Moved(at));
+        host.placed.insert(lost.raw(), Placed::Gone);
+        let events = s.step(1, &mut host);
+        assert_eq!(s.get(moved).unwrap().source, at, "the sound is where the callback put it");
+        assert!(events.iter().any(|e| matches!(e, sim_sound::events::TableEvent::Ended { handle, reason: Reason::OwnerGone, .. } if *handle == lost)));
+        assert!(s.live(moved));
     }
 }
