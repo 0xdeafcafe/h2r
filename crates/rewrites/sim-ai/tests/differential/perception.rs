@@ -3,6 +3,7 @@
 use sim_ai::case::{Case, Cmp, Fixture};
 use sim_ai::entry::{Args, Reg, Slot};
 use super::seed;
+use crate::oracle::PROP_REF_RECORD;
 use sim_ai::records::{Actor, Clump, CommandScript, Prop, PropRef, Squad, Track};
 
 /// One actor, no command script, no clump, no prop references.
@@ -105,6 +106,25 @@ fn with_track(f: &mut Fixture) {
     rr.set_o24(3);
     let a = f.ai.actors.handle_at(0).expect("seeded");
     f.ai.actors.get_mut(a).expect("live").set_prop_refs(0);
+}
+
+/// `with_track`, and a second prop (slot 1, state 1), track (slot 1, its block byte `+0x88` 7) and
+/// reference (slot 1, at 3): the record the pointer cases name, which is not slot 0 and whose
+/// answers differ from slot 0's.
+fn two_refs(f: &mut Fixture) {
+    with_track(f);
+    let p = f.ai.props.alloc(Prop::default()).expect("room");
+    f.ai.props.get_mut(p).expect("live").set_o4(1);
+    let t = f.ai.tracks.alloc(Track::default()).expect("room");
+    sim_ai::l2::track_block_mut(f.ai.tracks.get_mut(t).expect("live"))[0x88] = 7;
+    let r = f.ai.prop_refs.alloc(PropRef::default()).expect("room");
+    let rr = f.ai.prop_refs.get_mut(r).expect("live");
+    rr.set_prop(1);
+    rr.set_track(1);
+    rr.set_object(u32::MAX);
+    rr.set_next(u32::MAX);
+    rr.set_o18(1);
+    rr.set_o24(3);
 }
 
 /// Three clusters, a fine audibility element (pairs 0-1, 0-2, 1-2: bits 0b101, bytes 0, 0xff, 7) and a coarse table.
@@ -260,8 +280,8 @@ pub fn cases() -> Vec<Case> {
         sim_ai::case!(0x25d510, "reference with a track", seed: with_track, args: Args::none().with_reg(Reg::Eax, 0), compare: [Tracks]),
         sim_ai::case!(0x25d510, "no references", seed: lone, args: Args::none().with_reg(Reg::Eax, 0), compare: [Tracks]),
         sim_ai::case!(0x25d580, "reference with a track", seed: with_track, args: Args::none().with_stack(0, 0), compare: [Actors, PropRefs, Tracks]),
-        sim_ai::case!(0x25d610, "prop not at state 1", seed: with_ref, args: Args::none().with_reg(Reg::Ecx, 0), compare: [Ret]),
-        sim_ai::case!(0x25d610, "prop at state 1, kind row 1", seed: |f| { with_ref(f); let p = f.ai.props.handle_at(0).expect("seeded"); f.ai.props.get_mut(p).expect("live").set_o4(1); }, args: Args::none().with_reg(Reg::Ecx, 0), compare: [Ret]),
+        sim_ai::case!(0x25d610, "prop not at state 1", seed: with_ref, args: Args::none().with_reg(Reg::Ecx, PROP_REF_RECORD), compare: [Ret]),
+        sim_ai::case!(0x25d610, "prop at state 1, kind row 1", seed: |f| { with_ref(f); let p = f.ai.props.handle_at(0).expect("seeded"); f.ai.props.get_mut(p).expect("live").set_o4(1); }, args: Args::none().with_reg(Reg::Ecx, PROP_REF_RECORD), compare: [Ret]),
         sim_ai::case!(0x25d670, "no track: the prop's block", seed: with_ref, args: Args::none().with_reg(Reg::Ecx, 0), compare: [Ret]),
         sim_ai::case!(0x25d690, "a track: its block", seed: with_track, args: Args::none().with_reg(Reg::Ecx, 0), compare: [Ret]),
         sim_ai::case!(0x25d700, "no track", seed: with_ref, args: Args::none().with_reg(Reg::Ecx, 0), compare: [Ret]),
@@ -277,12 +297,17 @@ pub fn cases() -> Vec<Case> {
         sim_ai::case!(0x25d770, "another object, the prop's actor is none", seed: |f| { ref_to_object(f); set_ref_object(f, u32::MAX); set_prop_owner(f, 2); }, args: Args::none().with_reg(Reg::Eax, 0).with_stack(0, OBJECT0), compare: [Ret, Objects]),
         sim_ai::case!(0x25d770, "no references",
  seed: lone, args: Args::none().with_reg(Reg::Eax, 0).with_stack(0, u32::MAX), compare: [Ret]),
-        sim_ai::case!(0x25d970, "reference below 3", seed: with_ref, args: Args::none().with_reg(Reg::Eax, 0), compare: [Ret]),
-        sim_ai::case!(0x25d970, "reference at 3 with a track", seed: with_track, args: Args::none().with_reg(Reg::Eax, 0), compare: [Ret]),
+        sim_ai::case!(0x25d970, "reference below 3", seed: with_ref, args: Args::none().with_reg(Reg::Eax, PROP_REF_RECORD), compare: [Ret]),
+        sim_ai::case!(0x25d970, "reference at 3 with a track", seed: with_track, args: Args::none().with_reg(Reg::Eax, PROP_REF_RECORD), compare: [Ret]),
+        // The record's pointer, not its handle: retail's `[ecx+0x18]` and `[eax+0x24]` read the record itself.
+        sim_ai::case!(0x25d610, "record 1: its prop at state 1", seed: two_refs, args: Args::none().with_reg(Reg::Ecx, PROP_REF_RECORD | 1), compare: [Ret]),
+        sim_ai::case!(0x25d970, "record 1: a track whose byte is set", seed: two_refs, args: Args::none().with_reg(Reg::Eax, PROP_REF_RECORD | 1), compare: [Ret]),
+        sim_ai::case!(0x25da00, "record 1: a track whose byte is 7", seed: two_refs, args: Args::none().with_reg(Reg::Eax, PROP_REF_RECORD | 1), compare: [Ret]),
+        sim_ai::case!(0x25da00, "record 0: a track whose byte is clear", seed: two_refs, args: Args::none().with_reg(Reg::Eax, PROP_REF_RECORD), compare: [Ret]),
         sim_ai::case!(0x25d9b0, "no track", seed: with_ref, args: Args::none().with_reg(Reg::Ecx, 0), compare: [Ret]),
         sim_ai::case!(0x25d9b0, "a track", seed: with_track, args: Args::none().with_reg(Reg::Ecx, 0), compare: [Ret]),
-        sim_ai::case!(0x25da00, "reference below 3", seed: with_ref, args: Args::none().with_reg(Reg::Eax, 0), compare: [Ret]),
-        sim_ai::case!(0x25da00, "reference at 3 with a track", seed: with_track, args: Args::none().with_reg(Reg::Eax, 0), compare: [Ret]),
+        sim_ai::case!(0x25da00, "reference below 3", seed: with_ref, args: Args::none().with_reg(Reg::Eax, PROP_REF_RECORD), compare: [Ret]),
+        sim_ai::case!(0x25da00, "reference at 3 with a track", seed: with_track, args: Args::none().with_reg(Reg::Eax, PROP_REF_RECORD), compare: [Ret]),
         sim_ai::case!(0x25da40, "no track", seed: with_ref, args: Args::none().with_reg(Reg::Eax, 0), compare: [Ret]),
         sim_ai::case!(0x25dac0, "reference with a track", seed: with_track, args: Args::none().with_stack(0, 0), compare: [Ret, Actors, PropRefs, Tracks]),
         sim_ai::case!(0x25dd20, "the low byte", seed: |_| {}, args: Args::none().with_stack(0, 0x1234), compare: [Ret]),

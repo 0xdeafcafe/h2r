@@ -769,7 +769,7 @@ pub fn f25d580(cx: &mut AiCx, actor: Handle) {
     }
 }
 
-/// `25d610` (`ecx` a prop reference): whether the reference's prop counts: any prop that is not at
+/// `25d610` (`ecx` a prop reference's record, here its slot): whether the reference's prop counts: any prop that is not at
 /// state 1; at state 1 the kind row's word `+6` must be set, and the row's word `+8` of 2 or more,
 /// or the prop's byte `+0x25`, decides.
 pub fn f25d610(cx: &AiCx, reference: u32) -> bool {
@@ -873,7 +873,7 @@ pub async fn f25d770(cx: &mut AiCx<'_>, actor: Handle, object: u32) -> u32 {
     NONE
 }
 
-/// `25d970` (`eax` a prop reference): a reference at 3 or above with a track whose block's byte
+/// `25d970` (`eax` a prop reference's record, here its slot): a reference at 3 or above with a track whose block's byte
 /// `+0x88` is clear.
 pub fn f25d970(cx: &AiCx, reference: u32) -> bool {
     let r = l2::prop_ref(&cx.ai, reference);
@@ -892,7 +892,7 @@ pub fn f25d9b0(cx: &AiCx, reference: u32) -> bool {
     rd32(l2::track_block(l2::track(&cx.ai, track)), 0x50) != NONE
 }
 
-/// `25da00` (`eax` a prop reference): the byte `+0x88` of the track's block of a reference at 3 or
+/// `25da00` (`eax` a prop reference's record, here its slot): the byte `+0x88` of the track's block of a reference at 3 or
 /// above that has one, else 0.
 pub fn f25da00(cx: &AiCx, reference: u32) -> u8 {
     let r = l2::prop_ref(&cx.ai, reference);
@@ -2889,16 +2889,35 @@ mod sense {
         })
     }
 
+    /// The slot of the prop reference record at the guest pointer `at`: retail's `25d610`, `25d970`
+    /// and `25da00` take the record itself (`[ecx+0x18]`, `[eax+0x24]`), not its handle, so the
+    /// array's data (`[[0x502418]+0x44]`, `0x3c` bytes a record) turns it into the slot the ports
+    /// index by. Taking the pointer's low word as a handle reads another record, or none.
+    fn record_slot(cx: &mut AiCx<'_>, at: u32) -> u32 {
+        let header = cx.mem_u32(crate::guest::at::PROP_REFS);
+        let data = cx.mem_u32(header.wrapping_add(0x44));
+        at.wrapping_sub(data) / 0x3c
+    }
+
     pub fn thunk_25d610<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
-        Box::pin(async move { Ret::al(super::f25d610(cx, args.ecx())) })
+        Box::pin(async move {
+            let slot = record_slot(cx, args.ecx());
+            Ret::al(super::f25d610(cx, slot))
+        })
     }
 
     pub fn thunk_25d970<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
-        Box::pin(async move { Ret::al(super::f25d970(cx, args.eax())) })
+        Box::pin(async move {
+            let slot = record_slot(cx, args.eax());
+            Ret::al(super::f25d970(cx, slot))
+        })
     }
 
     pub fn thunk_25da00<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
-        Box::pin(async move { Ret::eax(u32::from(super::f25da00(cx, args.eax()))) })
+        Box::pin(async move {
+            let slot = record_slot(cx, args.eax());
+            Ret::eax(u32::from(super::f25da00(cx, slot)))
+        })
     }
 
     pub fn thunk_263ed0<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {

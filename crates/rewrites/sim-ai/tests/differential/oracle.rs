@@ -43,6 +43,9 @@ use crate::all_cases;
 const STACK: u32 = 0x0070_0800;
 /// Where pointer blocks go, below the stack.
 const BLOCKS: u32 = STACK - 0x1000;
+/// An argument word of this high half and a slot below it stands for the guest pointer to that
+/// record of the prop reference array: the retail functions that take the record, not its handle.
+pub const PROP_REF_RECORD: u32 = 0xfeed_0000;
 /// Where the entry's own pointer blocks go (a callout's blocks reuse [`BLOCKS`]).
 const ENTRY_BLOCKS: u32 = STACK - 0x1800;
 /// The tick rate both sides run at.
@@ -212,6 +215,14 @@ impl Lifted {
     /// their slots (and no blocks), and where each block is.
     fn place(&mut self, args: &Args, base: u32) -> (Args, [u32; MEMS]) {
         let mut out = Args { mem: Default::default(), ..args.clone() };
+        // A word `PROP_REF_RECORD | slot` is the guest pointer to that prop reference record.
+        let header = Ram(&mut self.ram).word(sim_ai::guest::at::PROP_REFS);
+        let data = Ram(&mut self.ram).word(header + 0x44);
+        for w in out.regs.iter_mut().chain(out.stack.iter_mut()) {
+            if *w >> 16 == PROP_REF_RECORD >> 16 {
+                *w = data + (*w & 0xffff) * 0x3c;
+            }
+        }
         let mut at = [0u32; MEMS];
         let mut next = base;
         for (i, m) in args.mem.iter().enumerate() {
@@ -413,6 +424,10 @@ fn cases_match_the_lifted_original() {
             continue;
         }
         for c in &cases {
+            // `H2_CASE_ADDR=25d610,25d970`: only the cases of these functions.
+            if std::env::var("H2_CASE_ADDR").is_ok_and(|v| !v.split(',').any(|a| u32::from_str_radix(a.trim().trim_start_matches("0x"), 16) == Ok(c.addr))) {
+                continue;
+            }
             if run_case(image, module, c) {
                 ran += 1;
             } else {
