@@ -1477,6 +1477,7 @@ impl Sessions {
                             dedicated: false,
                             connectivity,
                             samples: Vec::new(),
+                            browser: cfg!(target_arch = "wasm32"),
                         };
                         let search =
                             crate::matchmaking::Search::new(service, connection, ticket, query, a[1])

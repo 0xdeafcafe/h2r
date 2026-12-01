@@ -598,9 +598,10 @@ services call `Hle::tick` between steps (`services::service`):
   `accounts_path`: the site's records are the same (`web/src/state/account.ts`,
   `accountsFile`).
 - The region QoS echoes (`client.rs`, a thread each) and the QoS
-  measurement (`qos::measure`, UDP) do not run there, so a matchmaking
-  probe fails; the browser is never a QoS responder (`Hle::guest_ping`
-  starts none), and a co-op ping has no answer.
+  measurement (`qos::measure`, UDP) do not run there: the queue ticket
+  says `browser` and a probe step sends no samples
+  ([Game traffic](#game-traffic)). The browser is never a QoS responder
+  (`Hle::guest_ping` starts none), and a co-op ping has no answer.
 
 The title's own sockets are in memory (`crates/live/live-hle/src/host_memory.rs`):
 datagram sockets open, bind (port 0 takes a free one) and send, so the
@@ -620,6 +621,7 @@ tunnel over the page's WebSocket; a peer-hosted match has no path
 
 | Piece | In the browser |
 |---|---|
+| Queue | The search's ticket sets `browser` (`sessions.rs`) and each probe step answers with no samples (`client.rs`). Live matches it only onto an ad hoc host on the tunnel, at any distance; the match's region is the native players' choice, or the default region when all are browsers ([Browser players](../../live/live-hle/live-matchmaking-search.md#browser-players)) |
 | Open | The join (`client.rs`, `join_dedicated`) calls `connect_tunnel` with the lease's tunnel URL and a `sessions.relay` bearer; the transport buys a tunnel ticket with it and opens the socket. It returns before the host's hello |
 | Read | `Hle::tick` calls `tunnel_client::pump` once a step: each connection takes what the page queued (`PageTunnel::pump`), the hello first |
 | Join check | The join asks the host's QoS through the tunnel (`qos::query_once` on wasm32 calls `tunnel_client::qos_lookup`): the lookup goes as a frame on channel 2 and the answer, kept 2 s, answers the next lookup. Until then the check says not ready and runs again with the same connection (`DedicatedJoin.tunnel`), for up to 10 s (`DEDICATED_CHECK`), then requeues |

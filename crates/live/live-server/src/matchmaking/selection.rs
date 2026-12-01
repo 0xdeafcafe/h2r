@@ -17,6 +17,9 @@ pub(super) struct Entrant<'a> {
     pub has_map_pack: bool,
     pub since: i64,
     pub samples: &'a Samples,
+    /// A browser measures nothing and reaches only a tunnel host, which
+    /// it accepts at any distance (`Ticket::browser`).
+    pub browser: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -25,6 +28,9 @@ pub(super) struct Host {
     pub dedicated: bool,
     pub connectivity: Connectivity,
     pub requires_map_pack: bool,
+    /// A browser can reach it: an ad hoc host on the tunnel transport.
+    /// Peers and registered hosts are never tunnel hosts.
+    pub tunnel: bool,
 }
 
 impl Host {
@@ -33,14 +39,25 @@ impl Host {
             && self.connectivity.upload_kbps.is_none_or(|kbps| kbps >= MIN_UPLOAD_KBPS)
     }
 
+    /// A browser's route is never measured, so it has no RTT.
     fn rtt(self, member: &Entrant<'_>) -> Option<u16> {
-        if self.requires_map_pack && !member.has_map_pack {
+        if (self.requires_map_pack && !member.has_map_pack) || member.browser {
             return None;
         }
         if self.xuid == member.xuid {
             Some(0)
         } else {
             member.samples.get(&self.xuid).copied().flatten()
+        }
+    }
+
+    /// A browser fits any tunnel host it has the maps for; any other
+    /// member needs a measured route inside the latency window.
+    fn reaches(self, member: &Entrant<'_>, latency: u16) -> bool {
+        if member.browser {
+            self.tunnel && (!self.requires_map_pack || member.has_map_pack)
+        } else {
+            self.rtt(member).is_some_and(|rtt| rtt <= latency)
         }
     }
 }
@@ -106,23 +123,35 @@ pub(super) fn group<'a>(
     size: usize,
     now: i64,
 ) -> Option<Vec<Entrant<'a>>> {
+    group_seeded(entrants, hosts, size, now, |_| true)
+}
+
+/// [`group`] seeded only by the entrants `seeds` admits, oldest first. The
+/// seed is always in its group.
+pub(super) fn group_seeded<'a>(
+    entrants: &[Entrant<'a>],
+    hosts: &[Host],
+    size: usize,
+    now: i64,
+    seeds: impl Fn(&Entrant<'_>) -> bool,
+) -> Option<Vec<Entrant<'a>>> {
     if size < 2 || entrants.len() < size {
         return None;
     }
     let hosts: Vec<_> = hosts.iter().copied().filter(Host::eligible).collect();
-    let mut oldest = entrants.to_vec();
+    let mut oldest: Vec<_> = entrants.iter().copied().filter(|p| seeds(p)).collect();
     oldest.sort_unstable_by_key(|p| (p.since, p.xuid));
     for seed in oldest {
         let (skill, latency) = windows(now.saturating_sub(seed.since));
         let mut best = None;
         for &host in &hosts {
-            if host.rtt(&seed).is_none_or(|rtt| rtt > latency) {
+            if !host.reaches(&seed, latency) {
                 continue;
             }
             let mut reachable: Vec<_> = entrants
                 .iter()
                 .copied()
-                .filter(|p| host.rtt(p).is_some_and(|rtt| rtt <= latency))
+                .filter(|p| host.reaches(p, latency))
                 .collect();
             // Seed and peer host are required even when other players
             // are closer in skill. All remaining seats go to the players
@@ -142,8 +171,9 @@ pub(super) fn group<'a>(
                 // Wait for every eligible contender to be attempted, so
                 // request order does not elect the first one measured.
                 let all_own_pack = owns_map_pack(&group);
+                // A browser measures nothing, so it has nothing to wait for.
                 if !group.iter().all(|p| {
-                    hosts.iter().all(|h| {
+                    p.browser || hosts.iter().all(|h| {
                         (h.requires_map_pack && !all_own_pack)
                             || h.xuid == p.xuid
                             || (!h.dedicated && !group.iter().any(|m| m.xuid == h.xuid))
@@ -197,7 +227,13 @@ mod tests {
     use super::*;
 
     fn peer(id: u64) -> Host {
-        Host { xuid: Xuid(id), dedicated: false, connectivity: Connectivity::default(), requires_map_pack: false }
+        Host {
+            xuid: Xuid(id),
+            dedicated: false,
+            connectivity: Connectivity::default(),
+            requires_map_pack: false,
+            tunnel: false,
+        }
     }
 
     fn samples(values: &[(u64, Option<u16>)]) -> Samples {
@@ -205,7 +241,15 @@ mod tests {
     }
 
     fn entrant(id: u64, level: u8, samples: &Samples) -> Entrant<'_> {
-        Entrant { xuid: Xuid(id), level, has_map_pack: false, since: 0, samples }
+        Entrant { xuid: Xuid(id), level, has_map_pack: false, since: 0, samples, browser: false }
+    }
+
+    fn browser(id: u64, level: u8, samples: &Samples) -> Entrant<'_> {
+        Entrant { browser: true, ..entrant(id, level, samples) }
+    }
+
+    fn tunnel(id: u64) -> Host {
+        Host { dedicated: true, tunnel: true, ..peer(id) }
     }
 
     #[test]
@@ -308,5 +352,42 @@ mod tests {
         let group = group(&entrants, &hosts, 2, 0).unwrap();
         assert_eq!(group.iter().map(|p| p.xuid).collect::<Vec<_>>(), [Xuid(1), Xuid(3)]);
         assert_eq!(teams(&group, 2), BTreeMap::from([(Xuid(1), 1), (Xuid(3), 0)]));
+    }
+
+    #[test]
+    fn a_browser_fits_any_tunnel_host_and_no_other() {
+        let none = Samples::new();
+        let near = samples(&[(9, Some(20))]);
+        let entrants = [browser(1, 5, &none), browser(2, 5, &none)];
+        // No peer or registered host takes a browser, however close.
+        assert!(group(&entrants, &[peer(9)], 2, 0).is_none());
+        let mut registered = peer(9);
+        registered.dedicated = true;
+        assert!(group(&entrants, &[registered], 2, 0).is_none());
+        // Any tunnel host does, with no samples and no wait.
+        let group = group(&entrants, &[tunnel(9)], 2, 0).unwrap();
+        assert_eq!(group.iter().map(|p| p.xuid).collect::<Vec<_>>(), [Xuid(1), Xuid(2)]);
+        // A native still needs its route inside the window.
+        let far = samples(&[(9, Some(300))]);
+        let mixed = [browser(1, 5, &none), entrant(2, 5, &far)];
+        assert!(super::group(&mixed, &[tunnel(9)], 2, 0).is_none());
+        let mixed = [browser(1, 5, &none), entrant(2, 5, &near)];
+        assert_eq!(super::group(&mixed, &[tunnel(9)], 2, 0).unwrap().len(), 2);
+        // A Map Pack tunnel host needs the browser's pack too.
+        let mut pack = tunnel(9);
+        pack.requires_map_pack = true;
+        assert!(super::group(&entrants, &[pack], 2, 0).is_none());
+    }
+
+    #[test]
+    fn a_browser_seed_keeps_native_only_groups_out() {
+        let none = Samples::new();
+        let a = samples(&[(9, Some(20))]);
+        let b = samples(&[(9, Some(20))]);
+        let natives = [entrant(1, 5, &a), entrant(2, 5, &b)];
+        assert!(group_seeded(&natives, &[tunnel(9)], 2, 0, |p| p.browser).is_none());
+        let mixed = [natives[0], natives[1], browser(3, 5, &none)];
+        let group = group_seeded(&mixed, &[tunnel(9)], 2, 0, |p| p.browser).unwrap();
+        assert!(group.iter().any(|p| p.browser));
     }
 }

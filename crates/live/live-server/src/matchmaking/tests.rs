@@ -33,6 +33,7 @@ fn ticket(port: u16) -> Ticket {
         has_map_pack: false,
         connectivity: Connectivity::default(),
         samples: Vec::new(),
+        browser: false,
     }
 }
 
@@ -471,7 +472,7 @@ fn dedicated_map_pack_selection_requires_every_player() {
         assert_eq!(lease.assignment.has_map_pack, can_play_pack);
         if can_play_pack {
             assert_eq!(request.unwrap().map, "turf");
-            let Placement::Booting { fallback } = lease.placement else {
+            let Placement::Booting { fallback: Some(fallback) } = lease.placement else {
                 panic!("an ad hoc host needs a peer fallback");
             };
             assert!(fallback.has_map_pack);
@@ -536,3 +537,119 @@ fn warm_demand_counts_only_fresh_players_eligible_for_the_configured_map() {
         assert!(matcher.search_demand(FORMED + TICKET_SECONDS).is_empty());
     }
 }
+
+fn browser_ticket(port: u16) -> Ticket {
+    Ticket { browser: true, ..ticket(port) }
+}
+
+fn endpoint(n: u8) -> SocketAddrV4 {
+    SocketAddrV4::new([192, 0, 2, n].into(), 31000)
+}
+
+const RULES: Rules = Rules { size: 2, team_count: 2, ranked: false };
+
+#[test]
+fn a_sample_less_browser_is_matched_to_a_tunnel_host_in_the_default_region() {
+    let config = config(true, HOPPER);
+    let mut bucket = Bucket::default();
+    for (n, id) in [(1, FIRST), (2, SECOND)] {
+        bucket.submit(&browser_ticket(31000), id, endpoint(n), 5, FORMED, Some(&config.regions)).unwrap();
+    }
+    let (lease, request) = bucket.assign(HOPPER, RULES, FORMED, &config, Some(ProviderKind::Cloudflare))
+        .unwrap().unwrap();
+    let request = request.unwrap();
+    assert_eq!(request.roster, [FIRST, SECOND]);
+    assert_eq!(request.transport, Transport::Tunnel);
+    assert_eq!(request.region.as_deref(), Some("iad"), "the configured default");
+    assert_eq!(lease.until, DEADLINE);
+    assert!(matches!(lease.placement, Placement::Booting { fallback: None }));
+    let assignment = waiting(&lease, FIRST);
+    assert!(assignment.dedicated);
+    assert_eq!(assignment.host, Xuid(0));
+    assert!(assignment.rtt_ms.is_empty());
+    assert_eq!(lease.joiners, 2);
+    assert!(bucket.waiting.is_empty());
+}
+
+#[test]
+fn a_mixed_match_takes_the_region_from_the_native_players_samples() {
+    let config = config(true, HOPPER);
+    let lhr = config.regions.candidates().next().unwrap().clone();
+    let mut bucket = Bucket::default();
+    let mut native = ticket(31000);
+    native.samples.push(sample(&lhr, 40));
+    bucket.submit(&native, FIRST, endpoint(1), 5, FORMED, Some(&config.regions)).unwrap();
+    bucket.submit(&browser_ticket(31000), SECOND, endpoint(2), 5, FORMED, Some(&config.regions)).unwrap();
+    // A browser is never a probe target or a peer host.
+    assert!(bucket.waiting[&FIRST].host(false).is_some());
+    assert!(bucket.waiting[&SECOND].host(false).is_none());
+    let (lease, request) = bucket.assign(HOPPER, RULES, FORMED, &config, Some(ProviderKind::Local))
+        .unwrap().unwrap();
+    let request = request.unwrap();
+    assert_eq!(request.region.as_deref(), Some("lhr"));
+    assert_eq!(request.transport, Transport::Tunnel, "a local host takes the tunnel for a browser");
+    assert_eq!(waiting(&lease, SECOND).rtt_ms, BTreeMap::from([(FIRST, 40)]));
+
+    // A native too far from every region waits, browser or not.
+    let mut bucket = Bucket::default();
+    let mut far = ticket(31000);
+    far.samples.push(sample(&lhr, 300));
+    bucket.submit(&far, FIRST, endpoint(1), 5, FORMED, Some(&config.regions)).unwrap();
+    bucket.submit(&browser_ticket(31000), SECOND, endpoint(2), 5, FORMED, Some(&config.regions)).unwrap();
+    assert!(bucket.assign(HOPPER, RULES, FORMED, &config, Some(ProviderKind::Local)).unwrap().is_none());
+}
+
+#[test]
+fn a_browser_waits_without_a_tunnel_capable_provider_or_playlist() {
+    for (config, provider) in [
+        (config(true, HOPPER), Some(ProviderKind::Fly)),
+        (config(true, HOPPER), None),
+        (config(true, HOPPER + 1), Some(ProviderKind::Cloudflare)),
+    ] {
+        let mut bucket = Bucket::default();
+        bucket.submit(&browser_ticket(31000), FIRST, endpoint(1), 5, FORMED, Some(&config.regions)).unwrap();
+        bucket.submit(&browser_ticket(31000), SECOND, endpoint(2), 5, FORMED, Some(&config.regions)).unwrap();
+        assert!(bucket.assign(HOPPER, RULES, FORMED, &config, provider).unwrap().is_none());
+        assert_eq!(bucket.waiting.len(), 2);
+    }
+}
+
+#[test]
+fn natives_who_match_each_other_are_not_pulled_into_a_browser_match() {
+    let config = config(true, HOPPER);
+    let lhr = config.regions.candidates().next().unwrap().clone();
+    let mut bucket = Bucket::default();
+    let third = Xuid(3);
+    bucket.submit(&browser_ticket(31000), third, endpoint(3), 5, FORMED - 5, None).unwrap();
+    let mut tickets = [(ticket(31000), FIRST, endpoint(1)), (ticket(31000), SECOND, endpoint(2))];
+    for (t, id, at) in &tickets {
+        bucket.submit(t, *id, *at, 5, FORMED, Some(&config.regions)).unwrap();
+    }
+    let peers: Vec<_> = [FIRST, SECOND].map(|id| bucket.waiting[&id].candidate.clone()).into();
+    for (t, id, at) in &mut tickets {
+        t.samples.extend(peers.iter().filter(|p| p.xuid != *id).map(|p| sample(p, 30)));
+        t.samples.push(sample(&lhr, 40));
+        bucket.submit(t, *id, *at, 5, FORMED, Some(&config.regions)).unwrap();
+    }
+    let (lease, request) = bucket.assign(HOPPER, RULES, FORMED, &config, Some(ProviderKind::Local))
+        .unwrap().unwrap();
+    // The natives' own match, peer fallback and UDP host as without a browser.
+    assert!(matches!(lease.placement, Placement::Booting { fallback: Some(_) }));
+    let request = request.unwrap();
+    assert_eq!(request.roster, [FIRST, SECOND]);
+    assert_eq!(request.transport, Transport::Udp);
+    assert_eq!(bucket.waiting.keys().copied().collect::<Vec<_>>(), [third]);
+}
+
+#[test]
+fn a_browser_boot_failure_ends_the_match() {
+    let config = config(true, HOPPER);
+    let mut bucket = Bucket::default();
+    bucket.submit(&browser_ticket(31000), FIRST, endpoint(1), 5, FORMED, None).unwrap();
+    bucket.submit(&browser_ticket(31000), SECOND, endpoint(2), 5, FORMED, None).unwrap();
+    let (mut lease, _) = bucket.assign(HOPPER, RULES, FORMED, &config, Some(ProviderKind::Cloudflare))
+        .unwrap().unwrap();
+    assert!(lease.retain(FORMED + 1));
+    assert!(!lease.retain(DEADLINE), "no peer to fall back to");
+}
+

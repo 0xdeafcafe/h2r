@@ -213,7 +213,8 @@ Each write uses a fresh `sessions.write` token.
 
 - `PUT /v1/matchmaking/queue` refreshes the signed account's ticket with
   `hopper`, the XNet base `port`, and optional `has_map_pack`,
-  `connectivity` and `samples`.
+  `connectivity`, `samples` and `browser`
+  ([Browser players](#browser-players)).
   The server takes the IPv4 address from the connection. The `probing`
   response gives each target's XUID, endpoint and ticket generation.
   Report `target`, `generation` and `rtt_ms` for each target. Use
@@ -368,3 +369,36 @@ same assignment ID, roster, and teams move to the reserved peer. The
 elected peer receives `host` and publishes as usual. The other players
 keep polling the same search and join when the peer's lobby is
 available, with `frames_from_host: false`.
+
+### Browser players
+
+The browser build measures nothing: it has no UDP and runs no region
+echoes, and it reaches a dedicated host only through the host's tunnel
+([web-runtime.md](../../runtime/web-runtime/web-runtime.md#game-traffic)).
+Its ticket says `browser: true` and carries no samples; the queue answers
+it `probing` with no targets, never offers it to other players as a probe
+target and never elects it as a host (`matchmaking::Waiting::host`).
+
+Players are first matched among themselves exactly as above: a browser
+reaches no peer and no registered host, so it never joins those cohorts
+and never changes their host or region. When that finds no cohort,
+`matchmaking::Bucket::assign_browsers` forms one seeded by the oldest
+browser that can be placed:
+
+- Any tunnel host is acceptable to a browser, at any distance; it never
+  blocks a match on latency (`selection::Host::reaches`).
+- A native player joins it when its RTT to the region it would get alone
+  fits the browser seed's latency window (with no regions configured,
+  every native fits). Skill windows are as above.
+- The region is the native members' choice by the rules above, which
+  leave browsers out (`dedicated::RegionTable::pick`); with only browsers,
+  it is `LIVE_HOST_DEFAULT_REGION`, or the provider's choice when no
+  regions are configured.
+- The host is ad hoc and on the tunnel transport: Cloudflare's hosts
+  always are, and a local host is asked for the tunnel. With Fly (direct
+  UDP only), with no provider, or on a hopper without a dedicated
+  playlist, browsers keep waiting.
+
+Such a cohort has no peer fallback and no unranked veto. If the host
+fails to start or register in time, the assignment ends and its members
+queue again.

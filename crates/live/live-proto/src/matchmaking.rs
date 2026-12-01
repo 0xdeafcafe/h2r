@@ -38,6 +38,12 @@ pub struct Ticket {
     pub connectivity: Connectivity,
     #[serde(default)]
     pub samples: Vec<Sample>,
+    /// The browser build asks: it measures nothing (no UDP, no region
+    /// echoes) and reaches only a dedicated host's tunnel, so its ticket
+    /// never carries samples and any tunnel host is acceptable for it.
+    /// Omitted when false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub browser: bool,
 }
 
 /// An observed game endpoint, with an opaque generation for this ticket.
@@ -141,6 +147,19 @@ mod tests {
         let mut invalid = base;
         invalid["has_map_pack"] = json!("true");
         assert!(serde_json::from_value::<Ticket>(invalid).is_err());
+    }
+
+    #[test]
+    fn ticket_browser_marker_is_optional_and_omitted_when_false() {
+        let base = json!({"hopper": 1, "port": 3074});
+        let native: Ticket = serde_json::from_value(base.clone()).unwrap();
+        assert!(!native.browser);
+        assert!(serde_json::to_value(&native).unwrap().get("browser").is_none());
+        let mut wire = base;
+        wire["browser"] = json!(true);
+        let browser: Ticket = serde_json::from_value(wire).unwrap();
+        assert!(browser.browser);
+        assert_eq!(serde_json::to_value(browser).unwrap()["browser"], true);
     }
 
     #[test]

@@ -259,8 +259,11 @@ impl RegionTable {
         self.pick_at(members, crate::app::now().saturating_mul(1000))
     }
 
+    /// A browser measures no region and accepts any, so the region is the
+    /// other members' choice; with only browsers it is the default.
     fn pick_at(&self, members: &[Entrant<'_>], now_ms: i64) -> Option<RegionChoice<'_>> {
         let default = self.default.as_deref()?;
+        let members: Vec<_> = members.iter().filter(|member| !member.browser).collect();
         let mut complete = Vec::new();
         let mut fallback = RegionChoice { region: default, rtt_ms: BTreeMap::new() };
         for (region, candidate) in &self.regions {
@@ -343,8 +346,8 @@ mod tests {
         let a = BTreeMap::from([(ams, Some(10)), (lhr, Some(55))]);
         let b = BTreeMap::from([(ams, Some(85)), (lhr, Some(60))]);
         let members = [
-            Entrant { xuid: Xuid(1), level: 1, has_map_pack: false, since: 0, samples: &a },
-            Entrant { xuid: Xuid(2), level: 1, has_map_pack: false, since: 0, samples: &b },
+            Entrant { xuid: Xuid(1), level: 1, has_map_pack: false, since: 0, samples: &a, browser: false },
+            Entrant { xuid: Xuid(2), level: 1, has_map_pack: false, since: 0, samples: &b, browser: false },
         ];
 
         let selected = regions.pick(&members).unwrap();
@@ -361,8 +364,8 @@ mod tests {
         let a = BTreeMap::from([(ams, Some(30)), (lhr, Some(60))]);
         let b = BTreeMap::from([(lhr, None)]);
         let members = [
-            Entrant { xuid: Xuid(1), level: 1, has_map_pack: false, since: 0, samples: &a },
-            Entrant { xuid: Xuid(2), level: 1, has_map_pack: false, since: 0, samples: &b },
+            Entrant { xuid: Xuid(1), level: 1, has_map_pack: false, since: 0, samples: &a, browser: false },
+            Entrant { xuid: Xuid(2), level: 1, has_map_pack: false, since: 0, samples: &b, browser: false },
         ];
         let selected = regions.pick(&members).unwrap();
         assert_eq!(selected.region, "lhr");
@@ -385,7 +388,7 @@ mod tests {
     fn ties_prefer_the_default_if_it_has_complete_measurements() {
         let regions = configured_regions("lhr");
         let samples = regions.candidates().map(|probe| (probe.xuid, Some(15))).collect();
-        let members = [Entrant { xuid: Xuid(1), level: 1, has_map_pack: false, since: 0, samples: &samples }];
+        let members = [Entrant { xuid: Xuid(1), level: 1, has_map_pack: false, since: 0, samples: &samples, browser: false }];
         assert_eq!(regions.pick(&members).unwrap().region, "lhr");
     }
 
@@ -395,7 +398,7 @@ mod tests {
         let ams = regions.regions["ams"].as_ref().unwrap().xuid;
         let lhr_echo = regions.echoes["lhr"].xuid;
         let samples = BTreeMap::from([(ams, Some(40)), (regions.echoes["ams"].xuid, Some(5)), (lhr_echo, Some(50))]);
-        let members = [Entrant { xuid: Xuid(1), level: 1, has_map_pack: false, since: 0, samples: &samples }];
+        let members = [Entrant { xuid: Xuid(1), level: 1, has_map_pack: false, since: 0, samples: &samples, browser: false }];
         regions.warm_until_ms.insert("lhr".into(), 1000);
         assert_eq!(regions.pick_at(&members, 999).unwrap().region, "lhr");
         assert_eq!(regions.pick_at(&members, 1000).unwrap().region, "ams");
@@ -444,5 +447,24 @@ mod tests {
             (DEFAULT_REGION, "lhr"),
         ])
         .is_err());
+    }
+
+    #[test]
+    fn a_browser_leaves_the_region_to_the_others() {
+        let regions = configured_regions("iad");
+        let lhr = regions.regions["lhr"].as_ref().unwrap().xuid;
+        let native = BTreeMap::from([(lhr, Some(30))]);
+        let none = BTreeMap::new();
+        let members = [
+            Entrant { xuid: Xuid(1), level: 1, has_map_pack: false, since: 0, samples: &native, browser: false },
+            Entrant { xuid: Xuid(2), level: 1, has_map_pack: false, since: 0, samples: &none, browser: true },
+        ];
+        let selected = regions.pick(&members).unwrap();
+        assert_eq!(selected.region, "lhr");
+        assert_eq!(selected.rtt_ms, BTreeMap::from([(Xuid(1), 30)]));
+        // Only browsers: the default region.
+        let selected = regions.pick(&members[1..]).unwrap();
+        assert_eq!(selected.region, "iad");
+        assert!(selected.rtt_ms.is_empty());
     }
 }

@@ -1388,6 +1388,9 @@ impl Worker {
         let me = Xuid(user.xuid);
         let value = serde_json::from_slice(&bytes).map_err(|_| Error::Protocol)?;
         let step = match queue_action(value, ticket.hopper, me).ok_or(Error::Protocol)? {
+            // The browser has no UDP and no threads for the echoes: its
+            // ticket says so (`browser`) and Live matches it without samples.
+            QueueAction::Probe(..) if ticket.browser => Step::Retry(Vec::new()),
             QueueAction::Probe(candidates, region_echoes) => {
                 let connection = self.connection.as_ref().ok_or(Error::Protocol)?;
                 // Echo targets carry a validated region code. Only the discovery

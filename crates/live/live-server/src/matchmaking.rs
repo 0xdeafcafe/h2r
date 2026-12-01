@@ -59,6 +59,8 @@ struct Waiting {
     dedicated: bool,
     connectivity: Connectivity,
     samples: Samples,
+    /// `Ticket::browser`: it never hosts and is never a probe target.
+    browser: bool,
     level: u8,
     since: i64,
     seen: i64,
@@ -67,11 +69,14 @@ struct Waiting {
 impl Waiting {
     fn host(&self, dedicated_uses_pack: bool) -> Option<Host> {
         let requires_map_pack = self.dedicated && dedicated_uses_pack;
-        (!requires_map_pack || self.has_map_pack).then_some(Host {
+        (!self.browser && (!requires_map_pack || self.has_map_pack)).then_some(Host {
             xuid: self.candidate.xuid,
             dedicated: self.dedicated,
             connectivity: self.connectivity,
             requires_map_pack,
+            // A registered host's transport is its own; Live cannot open a
+            // browser's tunnel to it (tunnel tickets name a lease).
+            tunnel: false,
         })
     }
     fn entrant(&self) -> Entrant<'_> {
@@ -81,6 +86,7 @@ impl Waiting {
             has_map_pack: self.has_map_pack,
             since: self.since,
             samples: &self.samples,
+            browser: self.browser,
         }
     }
 }
@@ -101,8 +107,10 @@ pub(crate) struct Lease {
 
 enum Placement {
     PeerOrRegistered,
+    /// `fallback` is the peer match kept for a failed boot. A match with a
+    /// browser has none: it ends, and its members queue again.
     Booting {
-        fallback: Assignment,
+        fallback: Option<Assignment>,
     },
     Ready {
         session_id: String,
@@ -143,6 +151,11 @@ impl BootProgress {
 impl Lease {
     fn fallback(&mut self, clock: i64) {
         let Placement::Booting { fallback } = &mut self.placement else {
+            return;
+        };
+        let Some(fallback) = fallback else {
+            self.placement = Placement::PeerOrRegistered;
+            self.until = self.until.min(clock);
             return;
         };
         std::mem::swap(&mut self.assignment, fallback);
@@ -421,8 +434,13 @@ impl Matchmaker {
                 return Ok(Submission::Reply(reply, request));
             }
         }
+        if ticket.browser {
+            // Nothing to measure: it waits for a tunnel host (Bucket::assign_browsers).
+            let reply = Queue::Probing { candidates: Vec::new(), region_echoes: Vec::new() };
+            return Ok(Submission::Reply(reply, request));
+        }
         let candidates: Vec<_> = bucket.waiting.values()
-            .filter(|w| w.candidate.xuid != xuid && (!ticket.dedicated || !w.dedicated))
+            .filter(|w| w.candidate.xuid != xuid && !w.browser && (!ticket.dedicated || !w.dedicated))
             .map(|w| &w.candidate)
             .chain(regions.into_iter().flat_map(RegionTable::candidates))
             .take(MAX_CANDIDATES)
@@ -495,6 +513,7 @@ impl Bucket {
     ) -> Result<(), ApiError> {
         if self.waiting.get(&xuid).is_some_and(|w| {
             w.candidate.endpoint != endpoint || w.dedicated != ticket.dedicated
+                || w.browser != ticket.browser
         }) {
             self.remove(xuid);
         }
@@ -508,6 +527,7 @@ impl Bucket {
                 has_map_pack: ticket.has_map_pack,
                 connectivity: ticket.connectivity,
                 samples: BTreeMap::new(),
+                browser: ticket.browser,
                 level,
                 since: clock,
                 seen: clock,
@@ -550,7 +570,7 @@ impl Bucket {
         // Reserve a fallback that satisfies the normal peer QoS window. A
         // cohort that can only reach a registered host keeps the legacy path.
         let peers: Vec<_> = hosts.iter().copied().filter(|h| !h.dedicated).collect();
-        let eligible = provider.zip(playlist);
+        let eligible = provider.clone().zip(playlist);
         let peer_group = eligible.as_ref().and_then(|_| {
             let group = selection::group(&players, &peers, rules.size, clock)?;
             (!dedicated_uses_pack || selection::owns_map_pack(&group)).then_some(group)
@@ -560,7 +580,7 @@ impl Bucket {
             None => (selection::group(&players, &hosts, rules.size, clock), hosts.as_slice(), None),
         };
         let Some(group) = group else {
-            return Ok(None);
+            return self.assign_browsers(hopper, rules, clock, config, provider);
         };
         let teams = selection::teams(&group, rules.team_count);
         let Some(selected) = selection::select_host(&group, candidates) else {
@@ -602,10 +622,10 @@ impl Bucket {
                 ..assignment.clone()
             };
             placement = Placement::Booting {
-                fallback: std::mem::replace(&mut assignment, dedicated),
+                fallback: Some(std::mem::replace(&mut assignment, dedicated)),
             };
             until = clock + BOOT_SECONDS;
-            Some(host_request(&assignment, playlist, provider, region))
+            Some(host_request(&assignment, playlist, provider, region, false))
         });
         self.remove(host);
         for &member in &assignment.members {
@@ -622,14 +642,114 @@ impl Bucket {
     }
 }
 
+impl Bucket {
+    /// A match for the browsers waiting, when the players could not be
+    /// matched among themselves. A browser measures nothing and accepts any
+    /// tunnel host, so the group is seeded by a browser and its natives
+    /// are those whose route to the region they would get alone fits the
+    /// seed's latency window (with no regions configured, every native
+    /// fits). The host is an ad hoc one on the tunnel, in the region the
+    /// natives choose ([`RegionTable::pick`]), the default region when
+    /// all are browsers. Without a tunnel-capable provider and a dedicated
+    /// playlist for the hopper, browsers wait.
+    fn assign_browsers(
+        &mut self,
+        hopper: u32,
+        rules: Rules,
+        clock: i64,
+        config: &DedicatedConfig,
+        provider: Option<ProviderKind>,
+    ) -> Result<Option<(Lease, Option<HostLease>)>, ApiError> {
+        let Some((provider, playlist)) = provider.filter(tunnel_capable)
+            .zip(config.playlist(hopper))
+        else {
+            return Ok(None);
+        };
+        if !self.waiting.values().any(|w| w.browser && !w.dedicated) {
+            return Ok(None);
+        }
+        // The pool of ad hoc hosts stands in as one tunnel host.
+        const POOL: Xuid = Xuid(0);
+        let dedicated_uses_pack = map_pack_map(&playlist.map);
+        let routes: BTreeMap<Xuid, Samples> = self.waiting.values()
+            .filter(|w| !w.dedicated && !w.browser)
+            .map(|w| {
+                let rtt = match config.regions.pick(&[w.entrant()]) {
+                    Some(choice) => choice.rtt_ms.get(&w.candidate.xuid).copied(),
+                    None => Some(0),
+                };
+                (w.candidate.xuid, rtt.map(|rtt| (POOL, Some(rtt))).into_iter().collect())
+            })
+            .collect();
+        let players: Vec<_> = self.waiting.values()
+            .filter(|w| !w.dedicated)
+            .map(|w| match routes.get(&w.candidate.xuid) {
+                Some(samples) => Entrant { samples, ..w.entrant() },
+                None => w.entrant(),
+            })
+            .collect();
+        let pool = Host {
+            xuid: POOL,
+            dedicated: true,
+            connectivity: Connectivity::default(),
+            requires_map_pack: dedicated_uses_pack,
+            tunnel: true,
+        };
+        let Some(group) = selection::group_seeded(&players, &[pool], rules.size, clock, |p| p.browser)
+        else {
+            return Ok(None);
+        };
+        // The group's natives carry their route to the pool; the region is
+        // chosen from their own samples.
+        let measured: Vec<_> = group.iter().map(|p| self.waiting[&p.xuid].entrant()).collect();
+        let choice = config.regions.pick(&measured);
+        let region = choice.as_ref().map(|c| c.region.to_owned());
+        let members: Vec<_> = group.iter().map(|p| p.xuid).collect();
+        let assignment = Assignment {
+            id: random_id()?,
+            hopper,
+            // The ad-hoc host authenticates with its lease, without an XUID.
+            host: POOL,
+            dedicated: true,
+            teams: selection::teams(&group, rules.team_count),
+            rtt_ms: choice.map(|c| c.rtt_ms).unwrap_or_default(),
+            host_lease: None,
+            has_map_pack: selection::owns_map_pack(&group),
+            members,
+        };
+        let endpoint = self.waiting[&assignment.members[0]].candidate.endpoint;
+        let request = host_request(&assignment, playlist, provider, region, true);
+        for &member in &assignment.members {
+            self.remove(member);
+        }
+        Ok(Some((Lease {
+            joiners: assignment.members.len() as u32,
+            assignment,
+            endpoint,
+            ranked: rules.ranked,
+            until: clock + BOOT_SECONDS,
+            placement: Placement::Booting { fallback: None },
+        }, Some(request))))
+    }
+}
+
+/// Which providers' hosts a browser can join: Cloudflare's are tunnel hosts
+/// and a local host takes the tunnel when asked; Fly's are direct UDP only
+/// (`hosts/lifecycle.rs`, `reserve_host`).
+fn tunnel_capable(provider: &ProviderKind) -> bool {
+    matches!(provider, ProviderKind::Cloudflare | ProviderKind::Local)
+}
+
 fn host_request(
     assignment: &Assignment,
     playlist: &DedicatedPlaylist,
     provider: ProviderKind,
     region: Option<String>,
+    browser: bool,
 ) -> HostLease {
     let transport = match provider {
         ProviderKind::Cloudflare => Transport::Tunnel,
+        ProviderKind::Local if browser => Transport::Tunnel,
         ProviderKind::Fly | ProviderKind::Local => Transport::Udp,
     };
     HostLease {
@@ -741,6 +861,7 @@ pub(crate) async fn queue(State(live): State<Arc<Live>>, req: Request) -> Result
     let mut seen = BTreeSet::new();
     if ticket.hopper >= HOPPERS as u32
         || !(1..=65529).contains(&ticket.port)
+        || (ticket.browser && (ticket.dedicated || !ticket.samples.is_empty()))
         || ticket.samples.len() > MAX_CANDIDATES
         || ticket.samples.iter().any(|s| {
             !seen.insert(s.target) || !live_proto::session::valid_id(&s.generation)
