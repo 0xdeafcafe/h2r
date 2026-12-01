@@ -189,13 +189,13 @@ Not made, each a panic `unimplemented!("<kind>_material: <cause>")`
 | Reason | Kind | Branch |
 |---|---|---|
 | `not_shader` | particle | a tag other than a `shad`, `prt3` or `PRTM` in the shader's place |
-| `object_animation`, `animation`, `property`, `wave`, `time`, `texture_transform`, `frame_size`, `texture_frame` | particle | an animated parameter that does not sample at the render clock: an object function's input or a ranged curve (the particle provider `0x0055edd8` is not read), an animated render or stage state, a curve that does not parse, a frame that is not finite |
+| `object_animation`, `animation`, `property`, `wave`, `time`, `texture_transform`, `frame_size`, `texture_frame` | particle | an animated parameter that does not sample at the render clock: an object function's input or a ranged curve (the particle provider `0x0055edd8` is not read), an animated render or stage state, a curve that does not parse, a frame that is not finite. A gap in the proof only: the setup is cut either way and the GPU particle stage draws from the walk's own `look`, so the particles still draw |
 | `engine_variant`, `engine_state`, `engine_texture`, `target_copy` | particle | a combiner variant or a state the draw's inputs choose, the lightmap or an engine texture that is a target or chosen at run time, the frame copy |
 | `tags`, `no_vertex_shader`, `map_name` | particle | the shader does not resolve, or the map is not named; the map's library is read at its first particle setup, and one that does not read panics |
 | `vertex_constant_driven`, `vertex_constant_lanes` | particle | a vertex constant from the draw's engine inputs or from an engine texture's size, a constant or default row not written whole |
 | `state_unread` | both | the state arrays were not read at the draw's setup |
 | `kind`, `blend_mode`, `view_matrix` | contrail | a block type other than 1, a blend mode past the tables, option bit 5 |
-| `texture_streaming`, `texture_unbound` | both | a bitmap image that is not resident, or a bitmap with no images |
+| `texture_unbound` | both | a bitmap with no images (an image not resident yet resolves, [`effect_material::resolve`]: the renderer decodes the bound image from the map) |
 | `vertex_builtin`, `vertex_not_vrtx`, `vertex_program_index` | both | a program not in a `vrtx` tag |
 | `no_setup` | both | no setup read for the draw |
 

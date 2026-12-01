@@ -6,8 +6,8 @@
 //! the model's [`Emitted`], at each emitter call the block's sixteen inputs
 //! its `inputs`, and at the return the input block and every seeded record
 //! the model's (its writes applied), the particle-model singletons among
-//! them. A walk the model refuses by name must reach what it names
-//! (`0x0003eb70`) before any callback. A local-space system's positions
+//! them. A scaling system's size scale is the lifted `0x0003eb70`'s over a
+//! seeded viewer cluster. A local-space system's positions
 //! and axes are the lifted `0x00248450`'s and the transform's.
 //!
 //! Each case seeds an `effe` or `bsdt` system, often under one or two
@@ -41,8 +41,11 @@ const RAM: usize = 64 << 20;
 const HARNESS_EXIT: u32 = 0xFFFF_FFFC;
 const STACK_TOP: u32 = 0x03ff_0000;
 const STEP_LIMIT: u64 = 4_000_000;
-/// The calls a named refusal stands for.
-const SCALE: u32 = 0x0003_eb70;
+/// The viewer's cluster state `0x0003eb70` reads.
+const VIEWER_VALID: u32 = 0x004b_9ee9;
+const VIEWER_INDEX: u32 = 0x004b_9eec;
+const CLUSTER_RECORD: u32 = 0x004e_0350;
+const CLUSTERS: u32 = 0x0304_0000;
 
 const DEF: u32 = 0x0300_0000;
 const STATE: u32 = 0x0301_0000;
@@ -149,6 +152,10 @@ fn put(mem: &mut FlatMemory, a: u32, v: u32) {
 
 fn put16(mem: &mut FlatMemory, a: u32, v: u16) {
     mem.bytes[a as usize..a as usize + 2].copy_from_slice(&v.to_le_bytes());
+}
+
+fn put8(mem: &mut FlatMemory, a: u32, v: u8) {
+    mem.bytes[a as usize] = v;
 }
 
 fn word(mem: &FlatMemory, a: u32) -> u32 {
@@ -407,6 +414,16 @@ fn case(image: &FlatMemory, r: &mut Rng) -> (FlatMemory, u32) {
     put(&mut a, LOCATION + 4, head);
 
     // The inputs' other records.
+    // The viewer's cluster: the valid byte, an index in or out of range,
+    // and each row's handle into the tag table the case already holds.
+    put8(&mut a, VIEWER_VALID, r.below(3) as u8);
+    put(&mut a, VIEWER_INDEX, if r.chance(6) { u32::MAX } else { r.below(6) | if r.chance(6) { 0x8000 } else { 0 } });
+    put(&mut a, CLUSTER_RECORD, CLUSTERS);
+    put(&mut a, CLUSTERS + 8, r.below(5));
+    put(&mut a, CLUSTERS + 0xc, CLUSTERS + 0x40);
+    for i in 0..5 {
+        put(&mut a, CLUSTERS + 0x40 + 8 * i + 4, if r.chance(5) { u32::MAX } else { r.below(4) });
+    }
     put(&mut a, pe::constant::CLOCK, CLOCK);
     put(&mut a, CLOCK + 4, r.float());
     put(&mut a, CLOCK + 8, r.u32());
@@ -447,22 +464,16 @@ fn walk_matches_the_lifted_original() {
 struct Seen {
     calls: Vec<([u32; 7], [u32; 3], [u32; 3], [u32; 4])>,
     inputs: Vec<[u32; 16]>,
-    /// The first named call reached before any callback.
-    named: Option<u32>,
 }
 
 fn run(lifted: &mut Lifted<'_>, c: &mut Cpu, a: &mut FlatMemory) -> Result<Seen, String> {
-    let mut seen = Seen { calls: Vec::new(), inputs: Vec::new(), named: None };
-    let exits = [pe::ENTRY, EMIT, SCALE, HARNESS_EXIT];
+    let mut seen = Seen { calls: Vec::new(), inputs: Vec::new() };
+    let exits = [pe::ENTRY, EMIT, HARNESS_EXIT];
     loop {
         let pc = lifted.run(c, a, &exits)?;
         let esp = c.gpr[4];
         match pc {
             HARNESS_EXIT => return Ok(seen),
-            SCALE if seen.calls.is_empty() => {
-                seen.named = Some(pc);
-                return Ok(seen);
-            }
             pe::ENTRY => {
                 let args: [u32; 7] = std::array::from_fn(|i| word(a, esp + 4 + 4 * i as u32));
                 let v3 = |p: u32| [0, 4, 8].map(|o| word(a, p + o));
@@ -511,21 +522,12 @@ fn cases(image: &FlatMemory, mut lifted: Lifted<'_>) {
             c.x87.control = cw;
             let ran = run(&mut lifted, &mut c, &mut a);
             let want = match (want, ran) {
-                (Ok(w), Ok(s)) if s.named.is_none() => (w, s),
-                (Err(e @ Refused::Scale), ran) => {
-                    let named = ran.map(|s| s.named);
-                    assert_eq!(named, Ok(Some(SCALE)), "seed {seed} case {n}: {e:?} is the original's call");
-                    *seen.entry(e.name()).or_default() += 1;
-                    continue;
-                }
+                (Ok(w), Ok(s)) => (w, s),
                 (Err(e), _) => {
                     *seen.entry(e.name()).or_default() += 1;
                     continue;
                 }
-                (Ok(_), other) => panic!(
-                    "seed {seed} case {n}: the original did not walk to its return: {:?}",
-                    other.map(|s| s.named)
-                ),
+                (Ok(_), Err(e)) => panic!("seed {seed} case {n}: the original did not walk to its return: {e}"),
             };
             let (w, s) = want;
             assert_eq!(c.gpr[4], esp + 4 + 0x10, "seed {seed} case {n}: ret 0x10");
@@ -561,7 +563,7 @@ fn cases(image: &FlatMemory, mut lifted: Lifted<'_>) {
         }
     }
     eprintln!("walk: all equal; {seen:#?}");
-    for k in ["no particle", "particles", "scale", "nested", "nested twice"] {
+    for k in ["no particle", "particles", "nested", "nested twice"] {
         assert!(seen.contains_key(k), "{k} never seen: widen the states");
     }
 }

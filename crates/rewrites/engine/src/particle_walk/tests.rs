@@ -280,10 +280,6 @@ fn an_emitter_with_no_particle_is_passed_by_unevaluated() {
 fn what_the_model_does_not_take_is_refused_by_name() {
     let refused = |m: &FlatMemory, c: Call| walk(m, c, MXCSR, CW).unwrap_err().name();
 
-    let mut m = world();
-    m.set_u16(SYSTEM + 0xc, 0x400).unwrap();
-    assert_eq!(refused(&m, call()), "scale");
-
     let mut m = nested(PRT3);
     m.set_u32(TAG_TABLE + 0x40, EFFE).unwrap();
     assert_eq!(refused(&m, child()), "no_model", "the parent's particle tag is an effect");
@@ -395,4 +391,60 @@ fn a_childs_child_goes_through_both_parents() {
     assert_eq!(written(&w, SINGLETONS[0].1 + 4), Some(0x9abc_0004), "the child's lookup");
     assert_eq!(written(&w, SINGLETONS[1].1 + 4), Some(0x0002_0005), "then the grandchild's");
     assert_eq!(written(&w, SINGLETONS[1].1 + 8), Some(MODEL_DATA));
+}
+
+const VIEWER_VALID: u32 = 0x004b_9ee9;
+const VIEWER_INDEX: u32 = 0x004b_9eec;
+const CLUSTER_RECORD: u32 = 0x004e_0350;
+const CLUSTERS: u32 = 0x004c_d000;
+const CLUSTER_TAG: u32 = 0x004c_d100;
+
+/// The sizes the walk hands its callback, in order.
+fn sizes(m: &FlatMemory) -> Vec<f32> {
+    walk(m, call(), MXCSR, CW).unwrap().emitted.iter().map(|e| f32::from_bits(e.size)).collect()
+}
+
+/// A scaling system, a viewer in cluster 1 of two, whose tag's `+0x14` is `scale`.
+fn viewed(scale: f32) -> FlatMemory {
+    let mut m = world();
+    m.set_u16(SYSTEM + 0xc, 0x400).unwrap();
+    m.set_u8(VIEWER_VALID, 1).unwrap();
+    m.set_u32(VIEWER_INDEX, 1).unwrap();
+    m.set_u32(CLUSTER_RECORD, CLUSTERS).unwrap();
+    m.set_u32(CLUSTERS + 8, 2).unwrap();
+    m.set_u32(CLUSTERS + 0xc, CLUSTERS + 0x40).unwrap();
+    m.set_u32(CLUSTERS + 0x40 + 8 + 4, 7).unwrap();
+    m.set_u32(TAG_TABLE + 7 * 16 + 8, CLUSTER_TAG).unwrap();
+    m.set_u32(CLUSTER_TAG + 0x14, f(scale)).unwrap();
+    m
+}
+
+#[test]
+fn a_scaling_system_takes_the_viewers_cluster_scale() {
+    let plain = sizes(&world());
+    let scaled = sizes(&viewed(2.5));
+    assert_eq!(plain.len(), scaled.len());
+    assert!(!plain.is_empty());
+    for (a, b) in plain.iter().zip(&scaled) {
+        // The emitter's property times the scale (`0x001757b0`'s mulss).
+        assert_eq!(b.to_bits(), (a * 2.5).to_bits());
+    }
+}
+
+#[test]
+fn the_scale_is_one_with_no_viewer_and_the_cluster_word_is_signed() {
+    let plain = sizes(&world());
+    let mut m = viewed(2.5);
+    m.set_u8(VIEWER_VALID, 0).unwrap();
+    assert_eq!(sizes(&m), plain, "no viewer");
+    let mut m = viewed(2.5);
+    m.set_u32(VIEWER_INDEX, u32::MAX).unwrap();
+    assert_eq!(sizes(&m), plain, "no cluster");
+    // A negative word or one past the count has no handle: the tag data is
+    // 0 and `+0x14` of it is read, which this memory does not map.
+    for index in [0x8000, 2] {
+        let mut m = viewed(2.5);
+        m.set_u32(VIEWER_INDEX, index).unwrap();
+        assert_eq!(walk(&m, call(), MXCSR, CW).unwrap_err().name(), "fault", "{index:#x}");
+    }
 }

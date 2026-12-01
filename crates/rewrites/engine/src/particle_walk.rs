@@ -36,8 +36,10 @@
 //! A local-space system (definition `+0xc`) passes each particle's
 //! position and axis through the emitter's frame ([`Frame`], `0x00248450`).
 //!
-//! Refused by name, before any emitter is evaluated: a system that scales
-//! its size by `0x0003eb70` (`system + 0xc` bit 10), a child system
+//! A system whose `+0xc` bit 10 is set multiplies each size by the viewer's
+//! local-space scale ([`local_size_scale`], `0x0003eb70`), else by 1.
+//!
+//! Refused by name, before any emitter is evaluated: a child system
 //! whose parent's particle tag has no singleton or a singleton with
 //! another vtable, and a callback other than `0x00224550`, whose input
 //! caching ([`walk`]
@@ -115,8 +117,6 @@ pub struct Walk {
 /// Why a walk is not modelled.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refused {
-    /// `system + 0xc` bit 10: the size scale is `0x0003eb70`'s.
-    Scale,
     /// A child system's parent definition names a tag that is not a
     /// particle (`prt3`) or particle model (`PRTM`): `0x00137bd0` answers
     /// 0 and the guest calls through it.
@@ -149,7 +149,6 @@ impl Refused {
     /// The counter name (`particle_walk_refused_<name>`).
     pub fn name(self) -> &'static str {
         match self {
-            Refused::Scale => "scale",
             Refused::NoModel(_) => "no_model",
             Refused::SingletonVtable(_) => "singleton_vtable",
             Refused::Depth => "depth",
@@ -223,6 +222,40 @@ fn definition(x: &mut Model<'_>, system: u32, depth: u32) -> Result<u32, Refused
     })
 }
 
+/// The viewer's cluster state: the valid byte and the index.
+const VIEWER_VALID: u32 = 0x004b_9ee9;
+const VIEWER_INDEX: u32 = 0x004b_9eec;
+/// `[0x4e0350]`: the record whose `+8` count and `+0xc` rows hold each
+/// cluster's tag handle (at `+4` of an 8-byte row).
+const CLUSTER_RECORD: u32 = 0x004e_0350;
+
+/// `0x0003eb70`: the viewer's local-space size scale, the float at `+0x14`
+/// of the viewer's cluster tag, or 1 (`0x0045dbc0`) with no viewer. The
+/// cluster word is signed: a negative one, or one past the record's count,
+/// has no tag handle (-1), whose data is 0 (`[0x14]`).
+fn local_size_scale(x: &Model<'_>) -> Result<u32, Refused> {
+    let one = x.u32(ONE)?;
+    if x.u8(VIEWER_VALID)? == 0 {
+        return Ok(one);
+    }
+    let index = x.u32(VIEWER_INDEX)?;
+    if index == u32::MAX {
+        return Ok(one);
+    }
+    let record = x.u32(CLUSTER_RECORD)?;
+    let word = index as u16 as i16;
+    let mut handle = u32::MAX;
+    if word >= 0 {
+        let at = i32::from(word);
+        if at < x.u32(record.wrapping_add(8))? as i32 {
+            let rows = x.u32(record.wrapping_add(0xc))?;
+            handle = x.u32(rows.wrapping_add((at as u32).wrapping_mul(8)).wrapping_add(4))?;
+        }
+    }
+    let data = if handle == u32::MAX { 0 } else { tag_data(x, handle)? };
+    Ok(x.u32(data.wrapping_add(0x14))?)
+}
+
 /// The emitter properties of one callback: alpha, colour, size.
 #[derive(Clone, Copy)]
 struct Properties {
@@ -234,7 +267,7 @@ struct Properties {
 impl Properties {
     /// Those whose `+0xb0` bit is `once` (set: per emitter), of the
     /// emitter definition `e`, the size times the scale `one`.
-    fn evaluate(&mut self, x: &mut Model<'_>, e: u32, state: u32, once: bool, one: u32) -> Result<(), Refused> {
+    fn evaluate(&mut self, x: &mut Model<'_>, e: u32, state: u32, once: bool, scale: u32) -> Result<(), Refused> {
         let per = |x: &Model<'_>, bit: u32| -> Result<bool, Refused> { Ok((x.u32(e.wrapping_add(0xb0))? & bit != 0) == once) };
         if per(&*x, 1)? {
             self.alpha = x.property(state, e.wrapping_add(0x68))?;
@@ -244,7 +277,7 @@ impl Properties {
         }
         if per(&*x, 4)? {
             let v = x.property(state, e.wrapping_add(0x48))?;
-            self.size = x.mul(v, one)?;
+            self.size = x.mul(v, scale)?;
         }
         Ok(())
     }
@@ -377,9 +410,9 @@ pub fn walk(m: &dyn GuestMemory, call: Call, mxcsr: u32, fcw: u16) -> Result<Wal
         if particle != u32::MAX {
             let one = x.u32(ONE)?;
             let mut props = Properties { alpha: 0, rgb: [0; 3], size: one };
-            if (x.u16(system.wrapping_add(0xc))? >> 10) & 1 != 0 {
-                return Err(Refused::Scale);
-            }
+            // `0x001756c2`: bit 10 of `system + 0xc` asks `0x0003eb70` for
+            // the size scale, else it is 1.
+            let scale = if (x.u16(system.wrapping_add(0xc))? >> 10) & 1 != 0 { local_size_scale(&x)? } else { one };
             let mask = x.u32(e.wrapping_add(0xb4))?;
             let local = x.u16(def.wrapping_add(0xc))? != 0;
             let frame = if local { Some(Frame::of(&mut x, instance, location)?) } else { None };
@@ -387,7 +420,7 @@ pub fn walk(m: &dyn GuestMemory, call: Call, mxcsr: u32, fcw: u16) -> Result<Wal
                 return Err(Refused::Callback(callback));
             }
             x.cache(state, mask & EMITTER_INPUTS)?;
-            props.evaluate(&mut x, e, state, true, one)?;
+            props.evaluate(&mut x, e, state, true, scale)?;
             while particle != u32::MAX {
                 steps += 1;
                 if steps > LIMIT {
@@ -411,7 +444,7 @@ pub fn walk(m: &dyn GuestMemory, call: Call, mxcsr: u32, fcw: u16) -> Result<Wal
                 }
                 x.cache(state, mask & CALLBACK_INPUTS)?;
                 particle = x.u32(p.wrapping_add(4))?;
-                props.evaluate(&mut x, e, state, false, one)?;
+                props.evaluate(&mut x, e, state, false, scale)?;
                 // The callback's own caching (its step 1).
                 let wanted = x.u32(x.u32(draw)?.wrapping_add(0x98))? & CALLBACK_INPUTS;
                 x.cache(state, wanted)?;

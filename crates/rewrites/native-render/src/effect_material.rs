@@ -82,10 +82,10 @@ pub fn resolve(
         *out = match t {
             None => None,
             Some(Texture::Empty) => Some(None),
-            Some(Texture::Bitmap { bitmap, image }) => Some(Some(texture_header(word, *bitmap, *image)?)),
+            Some(Texture::Bitmap { bitmap, image }) => Some(Some(resident_header(word, *bitmap, *image)?)),
             Some(Texture::Rasterizer { offset, image }) => {
                 let datum = word(word(RASTERIZER).ok_or(UNREAD)?.wrapping_add(*offset)).ok_or(UNREAD)?;
-                Some(Some(texture_header(word, datum, *image)?))
+                Some(Some(resident_header(word, datum, *image)?))
             }
         };
     }
@@ -111,6 +111,18 @@ pub fn texture_header(word: &dyn Fn(u32) -> Option<u32>, bitmap: u32, image: i32
         return Err("texture_streaming");
     }
     Ok(header)
+}
+
+/// [`texture_header`] for a material made from the tags: an image that is
+/// not resident yet (`texture_streaming`) resolves to header 0, standing
+/// for the loader's answer, which nothing here asks for. The renderer
+/// decodes the bound image from the map ([`bound_image`]), so residency
+/// changes nothing it draws; a bitmap that binds nothing still refuses.
+fn resident_header(word: &dyn Fn(u32) -> Option<u32>, bitmap: u32, image: i32) -> Result<u32, Unresolved> {
+    match texture_header(word, bitmap, image) {
+        Err("texture_streaming") => Ok(0),
+        other => other,
+    }
 }
 
 const UNREAD: &str = "texture_unread";
@@ -299,6 +311,14 @@ pub(crate) mod tests {
         // Out of range and datum -1 both bind the default bitmap's image 0.
         assert_eq!(texture_header(&word, 0xe000_0002, 2), Ok(0xc000));
         assert_eq!(texture_header(&word, u32::MAX, 5), Ok(0xc000));
+    }
+
+    #[test]
+    fn a_material_binding_a_streaming_image_still_resolves() {
+        let w = guest();
+        let m = material([Some(Texture::Bitmap { bitmap: 0xe000_0002, image: 1 }), None, None, None]);
+        let r = resolve(&m, &|a| w.word(a), &|_, n| Some(vec![0; n])).unwrap();
+        assert_eq!(r.textures, [Some(Some(0)), None, None, None]);
     }
 
     #[test]

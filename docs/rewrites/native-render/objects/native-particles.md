@@ -517,12 +517,17 @@ flowchart LR
 | size, tint | emitter `+0x48` size, `+0x58` colour, `+0x68` alpha (`0x00246cd0`, `0x00246d80`); `+0xb0` bits 2, 1, 0 evaluate once per emitter, clear per particle | `particle_emission`'s evaluators |
 | callback | `(particle, block, &position, &axis, size, &tint, draw)`; `0x00224550` caches the definition's inputs (`+0x98 & 0xf80f`) first | `Emitted`, its `inputs` after that caching |
 
+A system whose `+0xc` bit 10 is set multiplies each size by the viewer's
+local-space scale (`particle_walk::local_size_scale`, `0x0003eb70`: the
+float at `+0x14` of the viewer's cluster tag, `[0x4b9ee9]` valid,
+`[0x4b9eec]` the cluster, `[0x4e0350]` the cluster record; 1 with no
+viewer), else by 1 (`0x001756c2`).
+
 Refused by name (`particle_walk::Refused::name`), before an emitter is
 evaluated:
 
 | Name | Why |
 |---|---|
-| `scale` | `system + 0xc` bit 10: the size scale is `0x0003eb70`'s, not 1 |
 | `no_model` | a child system whose parent's particle tag is neither `prt3` nor `PRTM`: `0x00137bd0` answers 0 and the guest calls through it |
 | `singleton_vtable` | a particle-model singleton (`0x00479868` `prt3`, `0x00479874` `PRTM`) whose vtable is not the retail one (`0x004535f0`, `0x00453598`) |
 | `depth` | more than 64 parents: a cycle |
@@ -533,8 +538,8 @@ evaluated:
 lifted callback from seeded states (`effe` and `bsdt` systems, and child
 systems one and two parents deep) and checks every callback's
 arguments, its inputs at the emitter call, the block and the singletons
-at the return against the model, and that `scale` reaches the call it
-names.
+at the return against the model; a scaling system's scale is the lifted
+`0x0003eb70`'s over a seeded viewer cluster.
 
 A definition with `+0xc` set is local space (`particle_walk::Frame`,
 `0x00248450`): each emitter takes its instance's matrix (`+0x10`, nine
