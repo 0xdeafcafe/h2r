@@ -477,6 +477,63 @@ fn a_transform_shape_misses_what_its_placement_moves_away() {
     assert_eq!(g.u32(RESULT + 0x18).unwrap(), f(1.0));
 }
 
+/// A list collection (`0x00455e00`'s layout): elements at `ARENA + 0x5000`,
+/// eight bytes each (shape, filter info).
+fn list_scene() -> Guest {
+    let mut g = guest();
+    g.set_u32(COLLECTION, COLLECTION_VT).unwrap();
+    g.set_u32(COLLECTION_VT + 0x34, target::LIST_CHILD).unwrap();
+    g.set_u32(COLLECTION_VT + 0x38, target::LIST_INFO).unwrap();
+    g.set_u32(COLLECTION + 0x0c, ARENA + 0x5000).unwrap();
+    for (k, (shape, info)) in [(0xaaa0, 0x11), (SHAPE, 0x0003_0005), (0xccc0, 0x33)].into_iter().enumerate() {
+        g.set_u32(ARENA + 0x5000 + 8 * k as u32, shape).unwrap();
+        g.set_u32(ARENA + 0x5004 + 8 * k as u32, info).unwrap();
+    }
+    g
+}
+
+#[test]
+fn a_list_collection_gives_its_elements_shape_without_touching_the_buffer() {
+    let mut g = list_scene();
+    g.set_u32(OUT, 0x5a5a_5a5a).unwrap();
+    for (key, shape) in [(0, 0xaaa0), (1, SHAPE), (2, 0xccc0)] {
+        let call = GuestCall::new(target::LIST_CHILD).ecx(COLLECTION).args([key, OUT]);
+        assert_eq!(super::call(&mut g, world(), &mut cpu(0x027f), &call).unwrap(), shape);
+    }
+    assert_eq!(g.u32(OUT).unwrap(), 0x5a5a_5a5a);
+}
+
+#[test]
+fn the_group_filter_reads_a_list_collections_element_info() {
+    let mut g = list_scene();
+    // Ray row 5, group 4: no element shares the group, so the row decides
+    // by each element's info bit (17, 5 and 19).
+    g.set_u32(INPUT + 0x20, 0x0004_0005).unwrap();
+    g.set_u32(FILTER + 0x0c + 4 * 5, (1 << 17) | (1 << 5)).unwrap();
+    for (key, pass) in [(0, 1), (1, 1), (2, 0)] {
+        g.set_u8(OUT, 0xaa).unwrap();
+        let call = GuestCall::new(target::GROUP_FILTER).ecx(FILTER).args([OUT, INPUT, COLLECTION, key]);
+        super::call(&mut g, world(), &mut cpu(0x027f), &call).unwrap();
+        assert_eq!(g.u8(OUT).unwrap(), pass, "key {key}");
+    }
+    // An element in the ray's own group is rejected whatever the row.
+    g.set_u32(ARENA + 0x5004, 0x0004_0011).unwrap();
+    let call = GuestCall::new(target::GROUP_FILTER).ecx(FILTER).args([OUT, INPUT, COLLECTION, 0]);
+    super::call(&mut g, world(), &mut cpu(0x027f), &call).unwrap();
+    assert_eq!(g.u8(OUT).unwrap(), 0);
+}
+
+#[test]
+fn the_twin_wrapper_takes_its_child_from_plus_0x10() {
+    let mut g = transform_scene([0.25, 0.25, 3.0], [0.25, 0.25, 1.0]);
+    g.set_u32(WRAPPER_VT + 0x24, target::WRAPPER_RAY_AT_10).unwrap();
+    g.set_u32(WRAPPER + 0x0c, 0xdead_0000).unwrap();
+    g.set_u32(WRAPPER + 0x10, SHAPE).unwrap();
+    transform_cast(&mut g);
+    assert_eq!(g.u8(COLLECTOR + 0x10).unwrap(), 1, "the hit byte");
+    assert_eq!(g.u32(RESULT + 0x18).unwrap(), f(0.5));
+}
+
 #[test]
 #[should_panic(expected = "collision: mopp_ray: callback 0x0000dead")]
 fn an_unknown_callback_is_named_not_run_in_the_guest() {

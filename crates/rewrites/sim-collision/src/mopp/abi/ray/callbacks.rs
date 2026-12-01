@@ -10,6 +10,8 @@
 //! |---|---|---|
 //! | filter `vt[0]` | `0x002df8f0`, the group filter's ray interface | [`group_filter`] |
 //! | collection `vt[+0x38]` (from the filter) | `0x0011ca70`, filter info 0 | [`group_filter`] |
+//! | collection `vt[+0x38]` (from the filter) | `0x002fc1e0`, a list collection's element info | [`group_filter`] |
+//! | collection `vt[+0x34]` | `0x002fc1d0`, a list collection's element (vtables `0x00455e00`, `0x00455fc0`) | [`list_child`] |
 //! | collection `vt[+0x34]` | `0x001ef950`, the level (vtable `0x004560f8`) | [`level_child`]: key types 1, 2, 5 and filtered keys |
 //! | collection `vt[+0x34]` | `0x001ee4d0`, an object BSP (vtable `0x00456194`) | [`bsp_child`] |
 //! | collection `vt[+0x34]` | `0x00244bb0`, instanced geometry (vtable `0x00459e0c`) | [`instance_child`] |
@@ -18,6 +20,7 @@
 //! | child `vt[+0x24]` | `0x00244be0`, an instance key's shape (vtable `0x00459de4`) | [`instance_ray`] |
 //! | child `vt[+0x24]` | `0x002deb20`, the transform shape (vtable `0x004553f0`) | [`transform_ray`] |
 //! | child `vt[+0x24]` | `0x002fc0a0`, a shape wrapping one child | [`wrapper_ray`] |
+//! | child `vt[+0x24]` | `0x002fe1c0`, the same wrapper with its child at `+0x10` (vtable `0x00455f30`) | [`wrapper_ray`] |
 //! | child `vt[+0x24]` | `0x002df720`, a MOPP tree shape: entry I again | [`tree_ray`] |
 //! | convex `vt[+0x20]` | `0x001edf50`, the structure polygon | [`polygon_cast`] |
 //! | collector `vt[0]` | `0x001829b0`, Halo's phantom ray collector (vtable `0x00453b88`) | [`phantom_collector`] |
@@ -61,6 +64,12 @@ pub mod target {
     pub const PHANTOM_COLLECTOR: u32 = 0x0018_29b0;
     pub const TRANSFORM_RAY: u32 = 0x002d_eb20;
     pub const WRAPPER_RAY: u32 = 0x002f_c0a0;
+    /// The wrapper's twin: its child is at `+0x10`, not `+0x0c`.
+    pub const WRAPPER_RAY_AT_10: u32 = 0x002f_e1c0;
+    /// A list collection's `vt[+0x34]` and `vt[+0x38]`: the hkArray at
+    /// `+0x0c`, eight bytes an element (shape, filter info).
+    pub const LIST_CHILD: u32 = 0x002f_c1d0;
+    pub const LIST_INFO: u32 = 0x002f_c1e0;
     pub const TREE_RAY: u32 = 0x002d_f720;
     pub const INSTANCE_COLLECTOR: u32 = 0x0024_4c10;
 }
@@ -169,11 +178,13 @@ pub fn call(
         target::LEVEL_CHILD => level_child(g, arg(0)?, arg(1)?, cpu.mxcsr)?,
         target::BSP_CHILD => bsp_child(g, this, arg(0)?, arg(1)?, cpu.mxcsr)?,
         target::INSTANCE_CHILD => instance_child(g, this, arg(0)?, arg(1)?)?,
+        target::LIST_CHILD => list_element(g, this, arg(0)?, 0)?,
         target::EMPTY_RAY
         | target::CONVEX_RAY
         | target::INSTANCE_RAY
         | target::TRANSFORM_RAY
         | target::WRAPPER_RAY
+        | target::WRAPPER_RAY_AT_10
         | target::TREE_RAY => {
             let call = RayCall {
                 target: c.target,
@@ -235,7 +246,8 @@ pub fn shape_ray(
         }
         target::INSTANCE_RAY => instance_ray(g, world, cpu, fp, c.body, c.collector)?,
         target::TRANSFORM_RAY => transform_ray(g, world, cpu, fp, c)?,
-        target::WRAPPER_RAY => wrapper_ray(g, world, cpu, fp, c)?,
+        target::WRAPPER_RAY => wrapper_ray(g, world, cpu, fp, c, 0x0c)?,
+        target::WRAPPER_RAY_AT_10 => wrapper_ray(g, world, cpu, fp, c, 0x10)?,
         target::TREE_RAY => tree_ray(g, world, cpu, fp, c)?,
         other => unimplemented!("collision: mopp_ray: child ray {other:#010x}"),
     })
@@ -350,8 +362,8 @@ pub fn transform_ray(
     child_ray(g, world, cpu, fp, child, input, [input, body, c.collector], s.wrapping_sub(0x14))
 }
 
-/// `0x002fc0a0`, `ret 0xc`: a shape that hands the ray to its child
-/// (`this+0x0c`) with a body 0x10 below its ESP: the child, the body's key
+/// `0x002fc0a0` (child at `this+0x0c`) and `0x002fe1c0` (at `this+0x10`),
+/// `ret 0xc`: a shape that hands the ray to its child with a body 0x10 below its ESP: the child, the body's key
 /// and `+8`, the body.
 pub fn wrapper_ray(
     g: &mut impl CollisionMemory,
@@ -359,9 +371,10 @@ pub fn wrapper_ray(
     cpu: &mut CpuAbi,
     fp: &mut Fp,
     c: &RayCall,
+    child_at: u32,
 ) -> Result<u32, Bail> {
     let frame = c.esp.wrapping_sub(0x10);
-    let child = rd(g, c.shape.wrapping_add(0x0c))?;
+    let child = rd(g, c.shape.wrapping_add(child_at))?;
     let info = rd(g, c.body.wrapping_add(8))?;
     let key = rd(g, c.body.wrapping_add(4))?;
     for (k, v) in [child, key, info, c.body].into_iter().enumerate() {
@@ -421,6 +434,7 @@ pub fn group_filter(
     let info = match method(g, collection, 0x38)? {
         // `xor eax, eax; ret 4`.
         target::NO_FILTER_INFO => 0,
+        target::LIST_INFO => list_element(g, collection, key, 4)?,
         other => unimplemented!("collision: mopp_ray: filter info {other:#010x} (key {key:#x})"),
     };
     let ray = rd(g, input.wrapping_add(0x20))?;
@@ -432,6 +446,13 @@ pub fn group_filter(
     };
     wr(g, out, &[u8::from(pass)])?;
     Ok(out)
+}
+
+/// `0x002fc1d0` (`+0`, `ret 8`) and `0x002fc1e0` (`+4`, `ret 4`): word
+/// `off` of element `key` of the list collection `this`, eight bytes an
+/// element in the array at `this+0x0c`: `[[this+0xc] + key * 8 + off]`.
+pub fn list_element(g: &impl Memory, this: u32, key: u32, off: u32) -> Result<u32, Bail> {
+    rd(g, rd(g, this.wrapping_add(0x0c))?.wrapping_add(key.wrapping_mul(8)).wrapping_add(off))
 }
 
 /// `0x00184000`: whether breakable surface `index` of instance `instance`

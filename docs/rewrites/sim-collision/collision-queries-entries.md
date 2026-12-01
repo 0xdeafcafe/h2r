@@ -184,8 +184,9 @@ No callback runs in the guest. A slot that resolves anywhere else is
 
 | Slot | Address | Object | Port |
 |---|---|---|---|
-| filter `vt[0]` | `0x2df8f0` | the group filter's ray interface (filter `+0x10`, vtables `0x41258c`, `0x4555d8`) | bit `info & 31` of row `[ray input +0x20] & 31` at `+0x0c`; the info is the collection's `vt[+0x38]`, `0x11ca70`, always 0 |
+| filter `vt[0]` | `0x2df8f0` | the group filter's ray interface (filter `+0x10`, vtables `0x41258c`, `0x4555d8`) | bit `info & 31` of row `[ray input +0x20] & 31` at `+0x0c`; the info is the collection's `vt[+0x38]`, `0x11ca70`, always 0, or a list collection's (`0x2fc1e0`) `[[coll+0x0c] + key * 8 + 4]` |
 | collection `vt[+0x34]` | `0x1ef950` | the level (`0x4560f8`, tree `0x456160`) | key filter `0x1ef3e0` (types 1 to 5); a rejected key gets the empty shape `0x456134`; type 1 the surface polygon (`0x1edd00`, flag 1, owner -1, tail the key); type 2 the transform shape `0x4553f0` (`0x2de890`) over the instance definition's tree (collection `[def+0xb4]`, tree at `+0x40`) with the placement as its transform (`0x181f80`, no scale); type 5 (`0x1ee500`) the definition surface's polygon under the placement (flag 0, the collection's owner, tail the key) |
+| | `0x2fc1d0` | a list collection (`0x455e00`, `0x455fc0`; an array of eight-byte elements at `+0x0c`) | returns `[[coll+0x0c] + key * 8]`, the element's shape; the buffer is untouched |
 | | `0x1ee4d0` | an object BSP (`0x456194`, tree `0x455f58`) | the surface polygon, owner `+0x30` |
 | | `0x244bb0` | instanced geometry (`0x459e0c`, entry E's tree) | the shape `0x459de4` naming `+0x0c` and the key |
 | child `vt[+0x24]` | `0x2df110` | the polygon `0x4560b8` | `vt[+0x20]` `0x1edf50` casts at the collector's fraction; a hit's normal is turned by `[body+8] + 0x20` |
@@ -193,6 +194,7 @@ No callback runs in the guest. A slot that resolves anywhere else is
 | | `0x244be0` | an instance key's shape | a hit at fraction one to the collector |
 | | `0x2deb20` | the transform shape `0x4553f0` | both ray ends into the child's space (`R^T (p - t)`, packed); a body for the child whose motion composes the body's with the shape's (`0x2da450`); the child's ray with the same collector |
 | | `0x2fc0a0` | a shape over one child (`+0x0c`) | the child's ray with a body naming the child |
+| | `0x2fe1c0` | the same over a child at `+0x10` (`0x455f30`) | as `0x2fc0a0` |
 | | `0x2df720` | a MOPP tree shape | entry I again, below this frame, with the shape's collection and code and no filter (`0x2df670`) |
 | collector `vt[0]` | `0x1829b0` | Halo's phantom ray collector (`0x453b88`, from `0x182800`) | keeps a facing hit below one and its result's fraction, not on the ignored object |
 | | `0x244c10` | entry E's instance collector (`0x459e48`) | marks the key, then the placement test `0x1691a0` (the same code as E's native trace, `instance::placement`) and the fraction update (steps 1 to 4 under [entry E](#entry-e---instance-trace-of-one-cluster)) |
@@ -205,15 +207,18 @@ normal's major axis and sign (`0x440b94`), inside the ring (`0x23a220`,
 no edge with the point on its right). Its projected ring sits 0x40 below
 its entry ESP, so a ring past eight vertices declines (`data`).
 
-The nesting rays (`0x2deb20`, `0x2fc0a0`, `0x2df720`) keep their locals
+The nesting rays (`0x2deb20`, `0x2fc0a0`, `0x2fe1c0`, `0x2df720`) keep their locals
 at retail's stack addresses below the callee's ESP, because the nested
 walk reads its ray, body and motion from guest memory. A type-2 key whose
 tree's reference count drops to zero outside the tag cache (`0x279740`)
 would run the shape's destructor, which is not ported.
 
 Not ported, each named when reached: the level's other key types
-(`0x1ef070`), the type-2 destructor, any other child ray, convex cast or
-collector.
+(`0x1ef070`), the type-2 destructor, any other child ray (the shape vtables at `0x455e44` and `0x456088`
+hold `0x2fc980`, a shape whose ray goes through its own `vt[+0x20]` and a
+packed transform; the collections' own ray `0x2fbe90`, the large
+collection walk, is reached when a collection is itself a child),
+convex cast or collector.
 
 ### The float interpreter, standalone
 
