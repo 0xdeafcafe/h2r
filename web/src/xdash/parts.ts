@@ -2,16 +2,20 @@
 // the scene places, built here. Each is one of a few kinds: a flat plate (an
 // outline, its holes and its thickness, edges rounded), a lathe (a profile
 // turned round an axis), a tube (a centreline and a radius), a sphere band
-// hollowed by a cylinder, or a disc. The outlines, profiles and centrelines
+// hollowed by a cylinder, or a disc; for the Live Today screen also a ribbed
+// tube, a quarter round swept along x, and a group of parts made as one, and
+// a plate's edge can follow a measured profile. The outlines, profiles and centrelines
 // are measured sizes of the retail parts (THIRD_PARTIES.md), a few points
 // each; the surfaces are this project's.
 
 import * as THREE from "three";
 import { ACCOUNTS_PARTS } from "./accountsParts";
 import { CD_PLAYER_PARTS } from "./cdPlayerParts";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { FILES_PARTS } from "./filesParts";
 import { KEYBOARD_PARTS } from "./keyboardParts";
 import { MESSAGE_PARTS } from "./messageParts";
+import { LIVE_PARTS } from "./liveParts";
 import { POD_PARTS } from "./podParts";
 
 type V2 = readonly [number, number];
@@ -37,6 +41,11 @@ interface Plate {
   /** A lean of the whole plate: y rises this much per unit of x and of z,
    * so `lo` and `hi` are its faces at x = z = 0. */
   lean?: V2;
+  /** The edge's measured profile in place of the default rounding: (inset,
+   * height above `lo`) points from the `lo` face round to the `hi` face, the
+   * outline moved inward by each inset. The faces close the first and the
+   * last point; the holes are straight walls between them. */
+  edge?: readonly V2[];
 }
 
 /** A lathe: (radius, height) points turned round the y axis, `sides` round. */
@@ -106,7 +115,39 @@ interface Loft {
   rings: V3[][];
 }
 
-export type Part = Plate | Lathe | Tube | Shell | Disc | Ball | Ring | Quad | Loft;
+/** A ribbed tube: `n` stations evenly spaced along a smooth curve through
+ * the points, the spans between them alternately `r[0]` (the core, first
+ * and last) and `r[1]` (a rib), `sides` round, its ends closed. */
+interface Ribs {
+  kind: "ribs";
+  points: V3[];
+  n: number;
+  r: V2;
+  sides: number;
+}
+
+/** A quarter round along x: at each (x, r) knot a quarter circle of radius
+ * r about the line y = 0, z = `z`, from (y 0, z − r) up to (y r, z), with the
+ * flat wall at z = `z` closing it; `segments` round the quarter. */
+interface Sweep {
+  kind: "sweep";
+  z: number;
+  radii: V2[];
+  segments: number;
+  /** Texture coordinates as `Plate["uv"]`: planar in x and z. */
+  uv?: { u: readonly V2[]; v: V2 };
+}
+
+/** Several parts made as one, for a retail mesh that is more than one shape
+ * (a ring with an icon inside it, a plate with cups in it). */
+interface Group {
+  kind: "group";
+  parts: Part[];
+  /** Texture coordinates over the whole group, as `Plate["uv"]`. */
+  uv?: { u: readonly V2[]; v: V2 };
+}
+
+export type Part = Plate | Lathe | Tube | Shell | Disc | Ball | Ring | Quad | Loft | Ribs | Sweep | Group;
 
 /** The main menu bars' UVs (mainmenu5.xip games_metapanel, measured with
  * mesh.py): u runs 0.0266 a unit from the pod end to x -13.26 and from
@@ -269,6 +310,7 @@ function shell(s: Shell, segments = 48): THREE.BufferGeometry {
 }
 
 function plate(p: Plate): THREE.BufferGeometry {
+  if (p.edge) return edgePlate(p, p.edge);
   const v = (q: V2) => new THREE.Vector2(q[0], q[1]);
   const shape = new THREE.Shape();
   if (p.smooth) shape.setFromPoints(new THREE.SplineCurve([...p.outline.map(v), v(p.outline[0]!)]).getPoints(p.outline.length * 6));
@@ -370,6 +412,170 @@ function ring(r: Ring): THREE.BufferGeometry {
   return new THREE.ExtrudeGeometry(shape, { depth: r.h, bevelEnabled: false, curveSegments: 48 }).rotateX(-Math.PI / 2);
 }
 
+/** Triangles with their normals, wound outward by `finish`. */
+interface Tris {
+  pos: number[];
+  nrm: number[];
+}
+type Corner = readonly [THREE.Vector3, THREE.Vector3];
+const tri = (m: Tris, ...cs: Corner[]) => {
+  for (const [p, n] of cs) { m.pos.push(p.x, p.y, p.z); m.nrm.push(n.x, n.y, n.z); }
+};
+const quad = (m: Tris, a: Corner, b: Corner, c: Corner, d: Corner) => { tri(m, a, b, c); tri(m, a, c, d); };
+
+/** Texture coordinates straight off x and z, for a part without measured ones. */
+function planarUv(g: THREE.BufferGeometry): void {
+  const pos = g.attributes.position!;
+  const out = new Float32Array(pos.count * 2);
+  for (let i = 0; i < pos.count; i++) { out[i * 2] = pos.getX(i); out[i * 2 + 1] = pos.getZ(i); }
+  g.setAttribute("uv", new THREE.Float32BufferAttribute(out, 2));
+}
+
+function finish(m: Tris): THREE.BufferGeometry {
+  windOutward(m.pos, m.nrm);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(m.pos, 3));
+  g.setAttribute("normal", new THREE.Float32BufferAttribute(m.nrm, 3));
+  planarUv(g);
+  return g;
+}
+
+/** A plate whose edge follows a measured profile (`Plate["edge"]`): the
+ * outline (counter-clockwise in x, z) moved inward along each corner's mitre
+ * by the profile's insets. The edge is smooth round a corner, creased at one
+ * that turns more than 40°. */
+function edgePlate(p: Plate, edge: readonly V2[]): THREE.BufferGeometry {
+  const m: Tris = { pos: [], nrm: [] };
+  const out = p.outline.map(([x, z]) => new THREE.Vector2(x, z));
+  if (THREE.ShapeUtils.isClockWise(out)) out.reverse();
+  const n = out.length;
+  const left = (d: THREE.Vector2) => new THREE.Vector2(-d.y, d.x);
+  const crease = Math.cos(THREE.MathUtils.degToRad(40));
+  const corners = out.map((q, i) => {
+    const n1 = left(q.clone().sub(out[(i + n - 1) % n]!).normalize());
+    const n2 = left(out[(i + 1) % n]!.clone().sub(q).normalize());
+    // The mitre: 1 / cos of half the turn along the bisector, held to 4.
+    const mitre = n1.clone().add(n2).divideScalar(Math.max(1 + n1.dot(n2), 0.125));
+    return { q, mitre, inward: n1.dot(n2) < crease ? [n1, n2] : [n1.clone().add(n2).normalize()] };
+  });
+  const y = (k: number) => p.lo + edge[k]![1];
+  const ring = (k: number) => corners.map((c) => c.q.clone().addScaledVector(c.mitre, edge[k]![0]));
+  // The profile's normal at each point, in (outward, up): the turned tangent.
+  const slope = edge.map((_, k) => {
+    const a = edge[Math.max(k - 1, 0)]!, b = edge[Math.min(k + 1, edge.length - 1)]!;
+    return [b[1] - a[1], b[0] - a[0]] as const;
+  });
+  const columns = corners.flatMap((c, i) => c.inward.map((w) => ({ i, w })));
+  const at = (col: { i: number; w: THREE.Vector2 }, k: number): Corner => {
+    const q = corners[col.i]!.q.clone().addScaledVector(corners[col.i]!.mitre, edge[k]![0]);
+    const [o, u] = slope[k]!;
+    return [new THREE.Vector3(q.x, y(k), q.y), new THREE.Vector3(-col.w.x * o, u, -col.w.y * o).normalize()];
+  };
+  for (let c = 0; c < columns.length; c++) {
+    const a = columns[c]!, b = columns[(c + 1) % columns.length]!;
+    if (a.i === b.i) continue;
+    for (let k = 0; k + 1 < edge.length; k++) quad(m, at(a, k), at(b, k), at(b, k + 1), at(a, k + 1));
+  }
+  const holes = (p.holes ?? []).map(([x, z, r]) =>
+    Array.from({ length: 32 }, (_, i) => new THREE.Vector2(x + r * Math.cos((i / 32) * Math.PI * 2), z + r * Math.sin((i / 32) * Math.PI * 2))));
+  const last = edge.length - 1;
+  for (const [k, up] of [[0, -1], [last, 1]] as const) {
+    const contour = ring(k);
+    const all = [...contour, ...holes.flat()];
+    const nrm = new THREE.Vector3(0, up, 0);
+    for (const f of THREE.ShapeUtils.triangulateShape(contour, holes)) {
+      tri(m, ...f.map((i) => [new THREE.Vector3(all[i]!.x, y(k), all[i]!.y), nrm] as const));
+    }
+  }
+  for (const h of holes) {
+    const c = h.reduce((s, q) => s.add(q), new THREE.Vector2()).divideScalar(h.length);
+    const wall = (q: THREE.Vector2, k: number): Corner => [new THREE.Vector3(q.x, y(k), q.y), new THREE.Vector3(c.x - q.x, 0, c.y - q.y).normalize()];
+    for (let i = 0; i < h.length; i++) quad(m, wall(h[i]!, 0), wall(h[(i + 1) % h.length]!, 0), wall(h[(i + 1) % h.length]!, last), wall(h[i]!, last));
+  }
+  const g = finish(m);
+  if (p.lean) g.applyMatrix4(new THREE.Matrix4().set(1, 0, 0, 0, p.lean[0], 1, p.lean[1], 0, 0, 0, 1, 0, 0, 0, 0, 1));
+  if (p.uv) setPlateUv(g, p.uv);
+  return g;
+}
+
+function ribs(r: Ribs): THREE.BufferGeometry {
+  const m: Tris = { pos: [], nrm: [] };
+  const curve = new THREE.CatmullRomCurve3(r.points.map((p) => new THREE.Vector3(...p)));
+  const f = curve.computeFrenetFrames(r.n - 1, false);
+  const c = Array.from({ length: r.n }, (_, i) => curve.getPointAt(i / (r.n - 1)));
+  const round = (i: number, s: number) => {
+    const a = (s / r.sides) * Math.PI * 2;
+    return f.normals[i]!.clone().multiplyScalar(Math.cos(a)).addScaledVector(f.binormals[i]!, Math.sin(a));
+  };
+  const side = (i: number, rad: number, s: number): Corner => [c[i]!.clone().addScaledVector(round(i, s), rad), round(i, s)];
+  for (let i = 0; i + 1 < r.n; i++) {
+    const rad = r.r[i % 2]!;
+    for (let s = 0; s < r.sides; s++) quad(m, side(i, rad, s), side(i + 1, rad, s), side(i + 1, rad, s + 1), side(i, rad, s + 1));
+  }
+  // At each station the step between a core and a rib (facing back into a
+  // rib, forward out of one); at the two ends the core's closing disc.
+  for (let i = 0; i < r.n; i++) {
+    const end = i === 0 || i === r.n - 1;
+    const [r0, r1] = end ? [0, r.r[0]] : [r.r[0], r.r[1]];
+    const back = i === 0 || (!end && i % 2 === 1);
+    const t = f.tangents[i]!.clone().multiplyScalar(back ? -1 : 1);
+    const flat = (rad: number, s: number): Corner => [c[i]!.clone().addScaledVector(round(i, s), rad), t];
+    for (let s = 0; s < r.sides; s++) quad(m, flat(r0, s), flat(r1, s), flat(r1, s + 1), flat(r0, s + 1));
+  }
+  return finish(m);
+}
+
+function sweep(s: Sweep): THREE.BufferGeometry {
+  const m: Tris = { pos: [], nrm: [] };
+  const k = s.radii;
+  const slope = (j: number) => {
+    const a = k[Math.max(j - 1, 0)]!, b = k[Math.min(j + 1, k.length - 1)]!;
+    return (b[1] - a[1]) / (b[0] - a[0]);
+  };
+  const at = (j: number, i: number): Corner => {
+    const [x, r] = k[j]!;
+    const a = (i / s.segments) * (Math.PI / 2);
+    return [new THREE.Vector3(x, r * Math.sin(a), s.z - r * Math.cos(a)), new THREE.Vector3(-slope(j), Math.sin(a), -Math.cos(a)).normalize()];
+  };
+  const wall = (j: number, top: boolean): Corner => [new THREE.Vector3(k[j]![0], top ? k[j]![1] : 0, s.z), new THREE.Vector3(0, 0, 1)];
+  for (let j = 0; j + 1 < k.length; j++) {
+    for (let i = 0; i < s.segments; i++) quad(m, at(j, i), at(j + 1, i), at(j + 1, i + 1), at(j, i + 1));
+    quad(m, wall(j, false), wall(j + 1, false), wall(j + 1, true), wall(j, true));
+  }
+  const g = finish(m);
+  if (s.uv) setPlateUv(g, s.uv);
+  return g;
+}
+
+function group(gp: Group): THREE.BufferGeometry {
+  const parts = gp.parts.map((p) => {
+    let g = build(p);
+    if (g.index) g = g.toNonIndexed();
+    for (const name of Object.keys(g.attributes)) if (name !== "position" && name !== "normal" && name !== "uv") g.deleteAttribute(name);
+    if (!g.attributes.uv) planarUv(g);
+    g.clearGroups();
+    return g;
+  });
+  const g = mergeGeometries(parts)!;
+  if (gp.uv) setPlateUv(g, gp.uv);
+  return g;
+}
+
+function build(p: Part): THREE.BufferGeometry {
+  return p.kind === "shell" ? shell(p)
+    : p.kind === "plate" ? plate(p)
+    : p.kind === "lathe" ? lathe(p)
+    : p.kind === "tube" ? tube(p)
+    : p.kind === "ball" ? new THREE.SphereGeometry(p.r, 32, 24).translate(...p.at)
+    : p.kind === "ring" ? ring(p)
+    : p.kind === "quad" ? new THREE.PlaneGeometry(p.w, p.h).rotateX(-Math.PI / 2)
+    : p.kind === "ribs" ? ribs(p)
+    : p.kind === "sweep" ? sweep(p)
+    : p.kind === "group" ? group(p)
+    : p.kind === "loft" ? loft(p)
+    : new THREE.CircleGeometry(p.r, 64).rotateX(-Math.PI / 2);
+}
+
 const made = new Map<string, THREE.BufferGeometry>();
 
 /** The geometry of a part, made once and shared. */
@@ -383,17 +589,9 @@ export function partGeometry(key: string): THREE.BufferGeometry | null {
     made.set(key, g);
     return g;
   }
-  const p = PARTS[key] ?? FILES_PARTS[key] ?? MESSAGE_PARTS[key] ?? KEYBOARD_PARTS[key] ?? ACCOUNTS_PARTS[key] ?? POD_PARTS[key] ?? CD_PLAYER_PARTS[key];
+  const p = PARTS[key] ?? FILES_PARTS[key] ?? MESSAGE_PARTS[key] ?? KEYBOARD_PARTS[key] ?? ACCOUNTS_PARTS[key] ?? POD_PARTS[key] ?? CD_PLAYER_PARTS[key] ?? LIVE_PARTS[key];
   if (!p) return null;
-  const g = p.kind === "shell" ? shell(p)
-    : p.kind === "plate" ? plate(p)
-    : p.kind === "lathe" ? lathe(p)
-    : p.kind === "tube" ? tube(p)
-    : p.kind === "ball" ? new THREE.SphereGeometry(p.r, 32, 24).translate(...p.at)
-    : p.kind === "ring" ? ring(p)
-    : p.kind === "quad" ? new THREE.PlaneGeometry(p.w, p.h).rotateX(-Math.PI / 2)
-    : p.kind === "loft" ? loft(p)
-    : new THREE.CircleGeometry(p.r, 64).rotateX(-Math.PI / 2);
+  const g = build(p);
   made.set(key, g);
   return g;
 }

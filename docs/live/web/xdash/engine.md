@@ -116,13 +116,22 @@ the mesh's knots, `v` linear in `z`. The kit's bars (`kit.ts`
 
 ## The parts
 
-`parts.ts`. Every shape the scene places is built from a few kinds:
+`parts.ts`, with each screen's own parts files (`filesParts.ts`,
+`liveParts.ts` and the rest). Every shape the scene places is built from a
+few kinds:
 
-- a plate: an outline with holes, extruded to a thickness, edges rounded;
+- a plate: an outline with holes, extruded to a thickness, edges rounded,
+  or with a measured edge profile (`edge`, inset against height, moved in
+  along each corner's mitre);
 - a lathe: a profile turned round an axis;
 - a tube: a centreline and a radius;
 - a shell: a band of a sphere hollowed by a cylinder;
-- a disc.
+- a disc;
+- ribs: stations evenly spaced along a curve, the spans between them
+  alternating a core and a rib (Live Today's grills);
+- a sweep: a quarter round about a line, its radius varying along it, with
+  its flat wall (Live Today's header band);
+- a group: several parts merged into one geometry.
 
 The outlines, profiles and centrelines are measured sizes of the retail
 meshes, a few points each. A scene sphere (`sphere:<r>`) takes its radius
@@ -143,7 +152,7 @@ rate it grows from a dot to the whole picture in the last few frames.
 Over the same second the old level fades out and the new one in, each by
 `(end − now) / 0.75` clamped to 0..1, through a `levelAlpha` uniform that
 `fadeWithLevel` puts into every material of the level. Input waits for the
-arrival. `scene.ts` `goTo("games")` and `goTo("menu")` make the move.
+arrival. `scene.ts` `goTo` makes the move.
 
 ## Related
 

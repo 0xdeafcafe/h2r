@@ -77,6 +77,13 @@ export function gameHilite(texture: "GameHilite_01" | "outline" = "GameHilite_01
   return plain(HILITE_FRAG, { level: HILITE_LEVEL, map: { value: hiliteTexture(texture) } }, THREE.FrontSide);
 }
 
+/** An MK_MODULATE material drawing `map`'s RGB on the mesh's UVs at the
+ * shared pulse's alpha, as GameHilite does (materials.cpp:742-761): Live
+ * Today's bars, chrome, footer and header band. */
+export function modulate(map: THREE.Texture): THREE.ShaderMaterial {
+  return plain(HILITE_FRAG, { level: HILITE_LEVEL, map: { value: map } }, THREE.DoubleSide);
+}
+
 export interface Materials {
   /** The material for a retail name, or null for one the menu doesn't draw at rest. */
   get(name: string): THREE.Material | null;

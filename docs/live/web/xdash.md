@@ -21,6 +21,7 @@ was set by eye to match a capture says so where it is set.
 | [games.md](xdash/games.md) | the Games screen: grid, selection, files materials, masks | `games.ts`, `files*.ts` |
 | [accounts.md](xdash/accounts.md) | the account List: SIGN IN's kept accounts and ways in, its selection and pod icon; the field list, sign in with a code | `accounts.ts`, `accountsParts.ts`, `podParts.ts`, `fields.ts`, `fieldsLayout.ts`, `slab.ts` |
 | [code.md](xdash/code.md) | the code level: CREATE ACCOUNT? and the create path | `code.ts`, `confirm.ts`, `confirmLayout.ts`, `createOrb.ts` |
+| [account.md](xdash/account.md) | the ACCOUNT screen: retail's Live Today level with the account's words | `live.ts`, `liveLayout.ts`, `liveParts.ts`, `liveTextures.ts` |
 | [cd-player.md](xdash/cd-player.md) | the Audio CD player: the install on the room's TV | `cdPlayerLayout.ts`, `cdPlayerParts.ts` |
 | [overlays.md](xdash/overlays.md) | the layer, the keyboard, the message, the wait cursor | `layer.ts`, `keyboard.ts`, `message.ts`, `wait.ts` |
 
@@ -91,13 +92,16 @@ the room goes (`releaseXdash`).
 - `press()`: the A button;
 - `attract()`: the fly-in;
 - `goTo(screen, row?)` and `onArrive`: the move between the main menu,
-  the Games screen, the account List, the code level, the Audio CD
+  the Games screen, the account List, the code level, the ACCOUNT
+  screen, the Audio CD
   player and the launcher (`launch`, black: [cd-player.md](xdash/cd-player.md),
   "The launch") (`row` the List row the highlight starts on);
 - `games()`: the Games screen (`setModel`, `picture`, `act`, `point`,
   `targets`);
 - `accounts()`: the account List (`setModel`, `enter`, `act`, `point`,
   `scroll`, `picture`, `targets`, `hover`);
+- `account()`: the ACCOUNT screen, Live Today (`setMenu`, `select`,
+  `setGamertag`, `setDate`, `setMessage`, `setStatus`);
 - `cd()`: the Audio CD player (`set`, `cover`, `act`, `targets`,
   `hover`);
 - `layers`: the overlays (`get("message")`, `get("wait")`, `show(now)`,
@@ -120,6 +124,8 @@ The dev page `web/xdash.html` (not built) takes:
 - `?ref=<file in public/_ref/>&split=` to lay a capture over the left part
   of the frame;
 - `?attract=1` to fly the menu in;
+- `?art=<url>` to hold a picture in the orb;
+- `?screen=account` to open on the ACCOUNT screen with sample words;
 - `?overlay=wait` to show the wait cursor's layer, and W to show or hide
   it;
 - `?overlay=keyboard` to show the keyboard over its hidden input: by
@@ -170,7 +176,12 @@ key, click or touch. The room's TV has its own (`crtAudio.ts`).
   - the List's Live icon chrome (Metal_Chrome's anisotropic shader is not
     in the data) and its emblem in the icon's place;
   - the field list's 0.25 s crossfade with the List, its slabs' dropped
-    side walls and its backing's hard edge.
+    side walls and its backing's hard edge;
+  - the place and size of the ACCOUNT screen's LIVE word, which stands in
+    for the logo, a picture with no Text node, and the smoothing and fade
+    of the pocket's top edge behind it.
+- `orangeEggGlow` is drawn solid: the 5960 material is textured (`Pulse1`)
+  and Theseus doesn't trace the texture.
 - The camera's flight eases out where the retail's keeps a constant rate.
 - The message has no progress bar (ShowProgress), and panel8's one-texel
   bottom rule is not drawn. Its Body words are in the data face, narrower

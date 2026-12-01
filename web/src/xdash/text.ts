@@ -282,6 +282,10 @@ export const TYPE_COLOURS: Record<string, readonly [number, number, number, numb
   XBOXgreen: [140, 201, 25, 255],
   // The CD player's rows off the cursor (materials_retail.inl:68).
   "Material #1335": [76, 162, 0, 200],
+  // Live Today's (materials_retail.inl:62, 81): the unlit menu words, and
+  // the file's white on its second menu word.
+  OrangeNavType: [249, 152, 25, 178],
+  white: [255, 255, 255, 255],
 };
 
 export type Justify = "begin" | "middle" | "end";

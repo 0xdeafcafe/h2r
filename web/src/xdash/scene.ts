@@ -7,6 +7,7 @@ import { type AccountsScreen, createAccountsScreen, sampleAccounts } from "./acc
 import { type CdPlayerScreen, createCdPlayerScreen } from "./cdPlayer";
 import { CD_PLAYER_LEVEL } from "./cdPlayerLayout";
 import { type CodeScreen, createCodeScreen } from "./code";
+import { createLiveScreen, type LiveScreen } from "./live";
 import { createGamesScreen, type GamesScreen, sampleGames } from "./games";
 import { createLayers, type Layers } from "./layer";
 import { createLevels, fadeWithLevel, type Level } from "./level";
@@ -17,11 +18,12 @@ import { createWaitLayer } from "./wait";
 import { createWall } from "./wall";
 
 /** The screens the scene has: the main menu and the menus behind it (the
- * Games screen; the account List, retail's account selection; and the code
- * level, retail's passcode verify level, where CREATE ACCOUNT? asks), the
+ * Games screen; the account List, retail's account selection; the code
+ * level, retail's passcode verify level, where CREATE ACCOUNT? asks; and the
+ * ACCOUNT screen, retail's Live Today level), the
  * Audio CD player, where a game's install shows, and the launcher, the
  * black a game starts out of. */
-export type XdashScreen = "menu" | "games" | "accounts" | "code" | "cd" | "launch";
+export type XdashScreen = "menu" | "games" | "accounts" | "code" | "account" | "cd" | "launch";
 
 /** The dashboard as a scene and camera, for a renderer of the caller's
  * (the room's TV draws it into its own target). */
@@ -75,6 +77,8 @@ export interface XdashScene {
   code(): CodeScreen;
   /** The Audio CD player (made on first use). */
   cd(): CdPlayerScreen;
+  /** The ACCOUNT screen, the Live Today level (made on first use). */
+  account(): LiveScreen;
   /** Where meshes land on the picture, as a box from 0 to 1 (y down). */
   boxOf(meshes: THREE.Mesh[]): Box;
   /** The overlay layers over the current level (layer.ts): Keyboard,
@@ -252,8 +256,17 @@ export function createXdashScene(words?: readonly string[]): XdashScene {
   scene.add(launchGroup);
   const launch: Level = { name: "launch", group: launchGroup, viewpoint: CD_PLAYER_LEVEL.viewpoint, alpha: { value: 0 } };
   levels.add(launch);
-  const levelOf = (s: XdashScreen) => (s === "games" ? gamesScreen().level : s === "accounts" ? accountsScreen().level : s === "code" ? codeScreen().level : s === "cd" ? cdScreen().level : s === "launch" ? launch : main);
-  const nameOf = (l: Level): XdashScreen => (l === main ? "menu" : l === launch ? "launch" : l === accounts?.level ? "accounts" : l === code?.level ? "code" : l === cd?.level ? "cd" : "games");
+  let account: LiveScreen | null = null;
+  const accountScreen = () => {
+    if (!account) {
+      account = createLiveScreen();
+      scene.add(account.level.group);
+      levels.add(account.level);
+    }
+    return account;
+  };
+  const levelOf = (s: XdashScreen) => (s === "games" ? gamesScreen().level : s === "accounts" ? accountsScreen().level : s === "code" ? codeScreen().level : s === "account" ? accountScreen().level : s === "cd" ? cdScreen().level : s === "launch" ? launch : main);
+  const nameOf = (l: Level): XdashScreen => (l === main ? "menu" : l === launch ? "launch" : l === accounts?.level ? "accounts" : l === code?.level ? "code" : l === account?.level ? "account" : l === cd?.level ? "cd" : "games");
   let now = 0;
   const box = new THREE.Box3(), p = new THREE.Vector3();
   /** Where meshes land on the picture: their bounding boxes' corners, projected. */
@@ -289,6 +302,7 @@ export function createXdashScene(words?: readonly string[]): XdashScene {
     accounts: accountsScreen,
     code: codeScreen,
     cd: cdScreen,
+    account: accountScreen,
     boxOf(meshes) {
       scene.updateMatrixWorld();
       camera.updateMatrixWorld();
@@ -332,6 +346,10 @@ export function createXdashScene(words?: readonly string[]): XdashScene {
       camera.updateMatrixWorld();
       if (levels.current === main) return [{ key: "A", box: boxOf(menu.pod()) }];
       if (levels.current === launch) return [];
+      if (account && levels.current === account.level) {
+        const p = account.pods();
+        return [{ key: "B" as const, box: boxOf(p.B) }, { key: "A" as const, box: boxOf(p.A) }];
+      }
       const on = levels.current === accounts?.level ? accountsScreen() : levels.current === code?.level ? codeScreen() : levels.current === cd?.level ? cdScreen() : gamesScreen();
       return on.targets().filter((t) => t.key === "A" || t.key === "B").map((t) => ({ key: t.key as "A" | "B", box: boxOf(t.meshes) }));
     },
@@ -360,6 +378,7 @@ export function createXdashScene(words?: readonly string[]): XdashScene {
       if (accounts?.level.group.visible) accounts.advance(seconds);
       if (code?.level.group.visible) code.advance(seconds);
       if (cd?.level.group.visible) cd.advance(seconds);
+      if (account?.level.group.visible) account.advance(seconds);
       const fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(levels.current.viewpoint.fov / 2) * api.tall));
       if (camera.fov !== fov) { camera.fov = fov; camera.updateProjectionMatrix(); }
       const t = seconds * 0.25;
@@ -415,6 +434,7 @@ export function createXdash(canvas: HTMLCanvasElement, words?: readonly string[]
     accounts: () => x.accounts(),
     code: () => x.code(),
     cd: () => x.cd(),
+    account: () => x.account(),
     boxOf: (m) => x.boxOf(m),
     setItems: (w, o, s) => x.setItems(w, o, s),
     blendWords: (k) => x.blendWords(k),
