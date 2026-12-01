@@ -86,8 +86,8 @@ portal flood supplies the visible clusters, placements and object handles.
 The native stages use that selection and the view's scene items.
 
 Each game record runs `render_views`' steps in its order: the texture
-camera's exit (`game::texture_camera`; a requested texture camera panics
-by name), the environment, the field-of-view gate (`game::drawn`), the
+camera (`one_frame::texture_camera`: its own view and the copy into target
+`0x12`, [texture-camera.md](../native-render/world/texture-camera.md); then its exit), the environment, the field-of-view gate (`game::drawn`), the
 camera and display context, then `render_view_scene`'s setup
 (`game::scene_setup` with `engine::render_loop::view_scene`): the sky's
 rest pose (guest `0x0003ea60`), the lights' view fields, the context

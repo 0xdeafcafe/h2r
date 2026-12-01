@@ -2541,6 +2541,7 @@ pub(crate) fn object_engine_stages(
         texaccum: true,
         view: copies,
         scene_copy: copies,
+        camera: copies,
         normalization,
         lightmap,
     }
@@ -2662,8 +2663,12 @@ impl native_render::stage::Stage for ObjectsPass {
         }
     }
 
+    /// The texture accumulation target, then the texture camera's
+    /// (`native_render::object_program::CAMERA_TARGET`) when a draw samples
+    /// it ([`Self::camera_index`]).
     fn samples(&self) -> Vec<frame_types::TargetRef> {
-        self.texaccum.map(|_| frame_types::TargetRef::Game(1)).into_iter().collect()
+        let camera = self.wants_camera().then_some(frame_types::TargetRef::Game(native_render::object_program::CAMERA_TARGET as u8));
+        self.texaccum.map(|_| frame_types::TargetRef::Game(1)).into_iter().chain(camera).collect()
     }
 
     fn record(
@@ -2677,10 +2682,22 @@ impl native_render::stage::Stage for ObjectsPass {
 }
 
 impl ObjectsPass {
+    /// Whether a draw samples the texture camera's picture (engine texture 18).
+    fn wants_camera(&self) -> bool {
+        self.draws.iter().any(|(_, d)| d.camera)
+    }
+
+    /// The camera's place in [`Stage::samples`]: after the texture
+    /// accumulation target when there is one.
+    fn camera_index(&self) -> usize {
+        usize::from(self.texaccum.is_some())
+    }
+
     fn packets(
         &self, t: &gfx::external::ExternalAttachments, request: &native_render::program::ViewInputs,
     ) -> Result<gfx::external::ExternalDraws, &'static str> {
         let accumulation = texaccum_level(t, self.texaccum)?;
+        let picture = camera_level(t, self.wants_camera(), self.camera_index())?;
         let mut lit = self.models.lit.lock().unwrap_or_else(|e| e.into_inner());
         let lit = lit.as_mut().ok_or("planned object geometry unavailable")?;
         if self.draws.iter().any(|(model, draw)| !lit.has_draw_assets(*model, draw)) {
@@ -2695,8 +2712,8 @@ impl ObjectsPass {
         // passes take the cascades' shadow (docs/rewrites/native-render/lighting/dynamic-lighting.md,
         // slice 5). Anywhere else their share is zero: retail's colour.
         lit.set_sun_live(t.lighting == gfx::external::Lighting::Dynamic);
-        let draws = lit.draws(&t.device, &t.queue, &t.uploads, t.color_format, t.depth_format, t.size, &view,
-            crate::native_world_glue::projection_factor(), &self.draws, accumulation)?;
+        let draws = lit.draws_with_view(&t.device, &t.queue, &t.uploads, t.color_format, t.depth_format, t.size, &view,
+            crate::native_world_glue::projection_factor(), &self.draws, accumulation, None, None, picture, false)?;
         Ok(draws)
     }
 }
@@ -2709,6 +2726,7 @@ impl ObjectsPass {
         &self, t: &gfx::external::ExternalAttachments, request: &native_render::program::ViewInputs,
     ) -> Result<gfx::external::ExternalDraws, &'static str> {
         let accumulation = texaccum_level(t, self.texaccum)?;
+        let picture = camera_level(t, self.wants_camera(), self.camera_index())?;
         let mut lit = self.models.lit.lock().unwrap_or_else(|e| e.into_inner());
         let lit = lit.as_mut().ok_or("planned object geometry unavailable")?;
         if self.draws.iter().any(|(model, draw)| !lit.has_draw_assets(*model, draw)) {
@@ -2729,7 +2747,7 @@ impl ObjectsPass {
         // reflection keeps retail's colour, as the world's does.
         lit.set_sun_live(false);
         lit.draws_with_view(&t.device, &t.queue, &t.uploads, t.color_format, t.depth_format, t.size, &view,
-            crate::native_world_glue::projection_factor(), &turned, accumulation, None, None, true)
+            crate::native_world_glue::projection_factor(), &turned, accumulation, None, None, picture, true)
     }
 }
 
@@ -2756,6 +2774,23 @@ pub(crate) fn texaccum_level(
         return Err("object texture accumulation is an attachment");
     }
     Ok(Some(Texaccum { view: &level.view, guest_size }))
+}
+
+/// The texture camera's picture a pass whose draws sample engine texture 18
+/// binds: the sampled level at `index` ([`ObjectsPass::camera_index`]), at
+/// the target's guest size. `None` when no draw samples it; an error when
+/// the level is not given or is one of the attachments.
+pub(crate) fn camera_level(
+    t: &gfx::external::ExternalAttachments, wanted: bool, index: usize,
+) -> Result<Option<Texaccum<'_>>, &'static str> {
+    if !wanted {
+        return Ok(None);
+    }
+    let level = t.sampled.get(index).and_then(Option::as_ref).ok_or("object texture camera unavailable")?;
+    if level.view.texture() == t.color.texture() || level.view.texture() == t.depth.texture() {
+        return Err("object texture camera is an attachment");
+    }
+    Ok(Some(Texaccum { view: &level.view, guest_size: native_render::object_program::CAMERA_SIZE }))
 }
 
 /// The texture accumulation target a pass whose draws sample it binds,

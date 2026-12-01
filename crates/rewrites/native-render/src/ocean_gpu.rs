@@ -154,7 +154,7 @@ pub fn compile(src: &OceanSource<'_>, stream: &[StreamElement]) -> Result<OceanP
     let declaration = declaration(src.semantics, &[stream.to_vec()]);
     let compiled = object_layer_pass(pass.pass, &imp, src.properties, src.microcode, registers(&declaration), input_fetch(&declaration))?;
     for n in 0..4 {
-        if compiled.normalization[n] || compiled.texaccum[n] || compiled.scene_copy[n] {
+        if compiled.normalization[n] || compiled.texaccum[n] || compiled.scene_copy[n] || compiled.camera[n] {
             return Err(format!("stage {n} binds an engine texture the ocean does not supply"));
         }
     }

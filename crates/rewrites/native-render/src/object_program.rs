@@ -197,6 +197,10 @@ pub struct ObjectPass {
     /// bound colour made once per sorted-handler call, in texel
     /// coordinates of its guest size).
     pub scene_copy: [bool; 4],
+    /// The stages that sample the texture camera's picture
+    /// ([`CAMERA_TEXTURE`]; empty in `program.stages`; the host binds
+    /// target [`CAMERA_TARGET`], in texel coordinates of its guest size).
+    pub camera: [bool; 4],
     /// The vertex program's instruction words (four per instruction, no
     /// header) and the translation's options: what the D3D path's draw of
     /// the same part binds.
@@ -539,6 +543,7 @@ fn compile_object_pass(
             texaccum,
             view,
             scene_copy,
+            camera,
         },
     ) = object_look_stages_with(pass, imp, blends)?;
     if !lightmap && look.textures.contains(&crate::look::Stage::Lightmap) {
@@ -563,6 +568,7 @@ fn compile_object_pass(
             texaccum,
             view,
             scene_copy,
+            camera,
         },
         layered,
         microcode,
@@ -608,6 +614,7 @@ fn compile_object_pass(
         texaccum,
         view,
         scene_copy,
+        camera,
         words,
         options,
         prt: None,
@@ -751,6 +758,19 @@ pub const SCENE_COPY_TARGET: u32 = 0x13;
 /// The scene copy's size in guest pixels, before the render scale.
 pub const SCENE_COPY_SIZE: (u32, u32) = (320, 240);
 
+/// The engine texture of the texture camera's picture (Code): the table
+/// binds for 18 (`0x000198bf`) the target `0x00025960` finds live, `0x14` or
+/// `0x12`, while the byte `[0x00485607]` is clear. The texture camera
+/// (`0x00025820`) copies its view into `0x12` (`0x00025923`); a screen's
+/// layer 3 samples it in texels of the target's guest size, as it does the
+/// texture accumulation target.
+pub const CAMERA_TEXTURE: u8 = 18;
+pub const CAMERA_TARGET: u32 = 0x12;
+
+/// The texture camera target's size in guest pixels, before the render
+/// scale (`frame_graph::targets::GAME`, entry `0x12`).
+pub const CAMERA_SIZE: (u32, u32) = (640, 480);
+
 /// The stages of an object pass the host binds an engine texture at
 /// (empty in the look).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -766,17 +786,19 @@ pub struct EngineBound {
     /// The scene copy (engine texture 17, 2D, unbiased): the downsample of
     /// the bound colour a sorted handler's layers 18 and 21 sample.
     pub scene_copy: [bool; 4],
+    /// The texture camera's picture (engine texture 18, target `0x12`, 2D,
+    /// unbiased, read in texels of [`CAMERA_SIZE`]).
+    pub camera: [bool; 4],
 }
 
 /// Binds the rasterizer data's default texture (`default`) at the stages of
-/// `material` that sample engine texture 18 or 27, as the engine-texture
-/// table does for a pass outside a light's with no view for them
-/// (`0x000198bf`, `0x00019ad5`; [`crate::screen_look::bound`] with
-/// [`crate::screen_look::EngineWords::LAYER`]): a cinematic's
-/// `texture_camera` screens (Delta Halo's hev and bridge screens) sample 18
-/// in layer 3, which would otherwise refuse by name. A texture camera view
-/// is a gap of its own (`one_frame::game::texture_camera`), so the draw
-/// shows what retail does while no camera is requested.
+/// `material` that sample engine texture 27, as the engine-texture table
+/// does for a pass outside a light's with no fog (`0x00019ad5`;
+/// [`crate::screen_look::bound`] with
+/// [`crate::screen_look::EngineWords::LAYER`]). Engine texture 18, a
+/// cinematic's `texture_camera` screen in layer 3 (Delta Halo's hev and
+/// bridge screens), is the texture camera's picture ([`CAMERA_TEXTURE`]),
+/// which the draw binds.
 ///
 /// A stage whose bitmap parameter names no bitmap
 /// ([`TextureSource::Default`]) binds it too: `0x000143c0` called with
@@ -793,7 +815,7 @@ pub fn bind_default_engine_textures(material: &mut tags::material::Material, def
         for t in imp.textures.iter_mut().flatten() {
             match t.source {
                 TextureSource::Default => {}
-                TextureSource::Engine(id @ (18 | 27))
+                TextureSource::Engine(id @ 27)
                     if bound(id, &EngineWords::LAYER) == (Bound::Bitmap { offset: RASTERIZER_DEFAULT, image: 0 }) => {}
                 _ => continue,
             }
@@ -840,11 +862,16 @@ fn object_look_stages_with(
         // copy; the other binds stay in the look, which refuses them by
         // name.
         use crate::screen_look::{Bound, EngineWords, bound};
-        let slot = match bound(id, &EngineWords::LAYER) {
+        // Engine texture 18 is the texture camera's target `0x12` here
+        // (`0x00025960`): the draw binds the target whether or not a
+        // camera drew into it this frame.
+        let words = EngineWords { target_18: Some(CAMERA_TARGET), ..EngineWords::LAYER };
+        let slot = match bound(id, &words) {
             Bound::Bitmap { offset: tags::material::RASTERIZER_NORMALIZATION, .. } => &mut engine.normalization[n],
             Bound::Target(TEXACCUM_TARGET) => &mut engine.texaccum[n],
             Bound::View => &mut engine.view[n],
             Bound::Target(SCENE_COPY_TARGET) => &mut engine.scene_copy[n],
+            Bound::Target(CAMERA_TARGET) => &mut engine.camera[n],
             // The stage is cleared: sampled as nothing.
             Bound::Cleared => {
                 t.source = tags::material::TextureSource::None;
@@ -1015,7 +1042,7 @@ fn compile_with_layer_constants(
             dims: std::array::from_fn(|n| {
                 if engine.normalization[n] {
                     Some(shaders::psh::TextureDim::Cube)
-                } else if engine.texaccum[n] || engine.view[n] || engine.scene_copy[n] {
+                } else if engine.texaccum[n] || engine.view[n] || engine.scene_copy[n] || engine.camera[n] {
                     Some(shaders::psh::TextureDim::D2)
                 } else if let Some(dim) = layered[n] {
                     Some(dim)
@@ -1273,7 +1300,7 @@ pub(crate) mod tests {
     use tags::material::{InputReads, Register, VectorBinding};
 
     #[test]
-    fn engine_textures_18_and_27_bind_the_default_texture() {
+    fn engine_texture_27_binds_the_default_texture_and_18_stays_the_cameras() {
         use tags::material::{Material, ResolvedLayer, ResolvedPass, StageTexture, TextureSource};
         let stage = |source| Some(StageTexture { source, size: None, stage_size: None });
         let mut imp = lit();
@@ -1298,7 +1325,7 @@ pub(crate) mod tests {
         let got = &material.layers[0].passes[0].implementations[0].textures;
         let source = |t: Option<StageTexture>| t.map(|t| t.source);
         let want = Some(TextureSource::Bitmap { bitmap: default, image: 0, lod_offset: 0.0 });
-        assert_eq!(source(got[0]), want);
+        assert_eq!(source(got[0]), Some(TextureSource::Engine(18)), "the texture camera's picture stays the host's");
         assert_eq!(source(got[1]), want);
         assert_eq!(source(got[2]), Some(TextureSource::Engine(3)), "the accumulation target stays the host's");
         assert!(got[3].is_none());
@@ -1599,7 +1626,11 @@ pub(crate) mod tests {
         let (look, bound) = with(4).unwrap();
         assert_eq!(bound, EngineBound::default());
         assert_eq!(look.textures[1], Stage::Empty, "a cleared stage samples nothing");
-        for id in [6, 9, 18, 24] {
+        let (look, bound) = with(18).unwrap();
+        assert_eq!(bound.camera, [false, true, false, false], "18 is the texture camera's target");
+        assert_eq!((bound.view, bound.texaccum, bound.scene_copy), ([false; 4], [false; 4], [false; 4]));
+        assert_eq!(look.textures[1], Stage::Empty);
+        for id in [6, 9, 24] {
             assert!(with(id).is_err(), "{id} is not given to an object draw");
         }
     }

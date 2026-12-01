@@ -125,7 +125,8 @@ impl MaterialConstant18 {
         } else if writes {
             if compiled.implementation.dimension_bindings.iter().any(|c| {
                 c.bank == 1 && c.reg == 0 && (1..=4).contains(&c.stage)
-                    && (compiled.texaccum[usize::from(c.stage - 1)] || compiled.view[usize::from(c.stage - 1)] || compiled.scene_copy[usize::from(c.stage - 1)])
+                    && (compiled.texaccum[usize::from(c.stage - 1)] || compiled.view[usize::from(c.stage - 1)] || compiled.scene_copy[usize::from(c.stage - 1)]
+                        || compiled.camera[usize::from(c.stage - 1)])
             }) {
                 return Err("a c[18] write needs the bound target's dimensions".into());
             }
@@ -959,9 +960,9 @@ pub struct Texaccum<'a> {
 }
 
 /// The views a program's per-encode group binds: the texture
-/// accumulation level's, the view copy's and the scene copy's, each when it
-/// samples one.
-type EncodeViews = (Option<wgpu::TextureView>, Option<wgpu::TextureView>, Option<wgpu::TextureView>);
+/// accumulation level's, the view copy's, the scene copy's and the texture
+/// camera's, each when it samples one.
+type EncodeViews = (Option<wgpu::TextureView>, Option<wgpu::TextureView>, Option<wgpu::TextureView>, Option<wgpu::TextureView>);
 
 struct LitModel {
     programs: Vec<LitProgram>,
@@ -1343,6 +1344,9 @@ pub struct PlannedDraw {
     /// of the bound colour a sorted handler's call made
     /// ([`LitObjects::scene_copy`]).
     pub scene_copy: bool,
+    /// Whether it samples the texture camera's picture: drawn only with
+    /// target `0x12` ([`LitObjects::draws_with_view`]).
+    pub camera: bool,
     pub default_final: bool,
     /// A layer-5 PRT variant's draw: where its stream is in guest memory
     /// (`frame_scene::PrtStream`), and, once the hook has gathered it
@@ -1680,7 +1684,7 @@ impl LitObjects {
                 views.push((n, self.normalization.clone()?));
                 continue;
             }
-            if pass.texaccum[n] || pass.view[n] || pass.scene_copy[n] {
+            if pass.texaccum[n] || pass.view[n] || pass.scene_copy[n] || pass.camera[n] {
                 // The pass's level or the view's copy, bound per encode.
                 continue;
             }
@@ -1712,7 +1716,7 @@ impl LitObjects {
         let textures_layout = self.shared.layout(device, &layout_entries);
         let compiler = self.shared.shader(device, &p.wgsl, &self.uniforms_layout, (&layout_entries, &textures_layout))?;
         let wgsl = self.shared.intern_wgsl(&p.wgsl);
-        let textures = if pass.texaccum.contains(&true) || pass.view.contains(&true) || pass.scene_copy.contains(&true) {
+        let textures = if pass.texaccum.contains(&true) || pass.view.contains(&true) || pass.scene_copy.contains(&true) || pass.camera.contains(&true) {
             None
         } else {
             Some(gfx::program::validated_resource(device, || {
@@ -2143,10 +2147,10 @@ impl LitObjects {
     /// samples the level and there is none.
     fn issued(
         &self, index: u32, d: &PlannedDraw, view: &ViewInputs, projection_factor: f32, texaccum: Option<Texaccum<'_>>,
-        view_copy: Option<Texaccum<'_>>, scene_copy: Option<Texaccum<'_>>,
+        view_copy: Option<Texaccum<'_>>, scene_copy: Option<Texaccum<'_>>, camera: Option<Texaccum<'_>>,
     ) -> Option<(VertexUniforms, PixelUniforms)> {
         let pass = &self.models.get(&index)?.programs.get(d.program)?.pass;
-        if (d.texaccum && texaccum.is_none()) || (d.view && view_copy.is_none()) || (d.scene_copy && scene_copy.is_none()) {
+        if (d.texaccum && texaccum.is_none()) || (d.view && view_copy.is_none()) || (d.scene_copy && scene_copy.is_none()) || (d.camera && camera.is_none()) {
             return None;
         }
         let mut vertex = frame_vertex(&d.vertex, view);
@@ -2181,6 +2185,12 @@ impl LitObjects {
         if let Some(t) = scene_copy.filter(|_| d.scene_copy) {
             texaccum_dimensions(&mut vertex, &pass.implementation, pass.scene_copy, t.guest_size);
             texaccum_scale(&mut pixel, pass.scene_copy, t.guest_size);
+        }
+        // The texture camera's target is a linear one as well: texels of
+        // its guest size.
+        if let Some(t) = camera.filter(|_| d.camera) {
+            texaccum_dimensions(&mut vertex, &pass.implementation, pass.camera, t.guest_size);
+            texaccum_scale(&mut pixel, pass.camera, t.guest_size);
         }
         Some((vertex, pixel))
     }
@@ -2305,7 +2315,7 @@ impl LitObjects {
         texaccum: Option<Texaccum<'_>>,
     ) -> Result<ExternalDraws, &'static str> {
         self.draws_with_view(
-            device, queue, uploads, color_format, depth_format, target_size, view, projection_factor, draws, texaccum, None, None, false,
+            device, queue, uploads, color_format, depth_format, target_size, view, projection_factor, draws, texaccum, None, None, None, false,
         )
     }
 
@@ -2331,6 +2341,7 @@ impl LitObjects {
         texaccum: Option<Texaccum<'_>>,
         view_copy: Option<Texaccum<'_>>,
         scene_copy: Option<Texaccum<'_>>,
+        camera: Option<Texaccum<'_>>,
         require_pipeline: bool,
     ) -> Result<ExternalDraws, &'static str> {
         if draws.is_empty() {
@@ -2338,7 +2349,7 @@ impl LitObjects {
         }
         let mut issued: Vec<(&(u32, PlannedDraw), (VertexUniforms, PixelUniforms))> = Vec::with_capacity(draws.len());
         for d in draws {
-            let blocks = self.issued(d.0, &d.1, view, projection_factor, texaccum, view_copy, scene_copy).ok_or("object draw inputs unavailable")?;
+            let blocks = self.issued(d.0, &d.1, view, projection_factor, texaccum, view_copy, scene_copy, camera).ok_or("object draw inputs unavailable")?;
             issued.push((d, blocks));
         }
         // Whether each draw found its pipeline and texture group resident.
@@ -2413,7 +2424,12 @@ impl LitObjects {
                     } else {
                         None
                     };
-                    let key: (EncodeViews, [Option<u32>; 4]) = ((accum.cloned(), copy.cloned(), scene.cloned()), d.frames);
+                    let picture = if p.pass.camera.contains(&true) {
+                        Some(camera.as_ref().ok_or("object texture camera unavailable")?.view)
+                    } else {
+                        None
+                    };
+                    let key: (EncodeViews, [Option<u32>; 4]) = ((accum.cloned(), copy.cloned(), scene.cloned(), picture.cloned()), d.frames);
                     let slot = if let Some(at) = p.accum_groups.iter().position(|(views, _)| *views == key) {
                         at
                     } else {
@@ -2432,6 +2448,8 @@ impl LitObjects {
                             } else if let (true, Some(v)) = (p.pass.view[n], copy) {
                                 extra.push((n, v));
                             } else if let (true, Some(v)) = (p.pass.scene_copy[n], scene) {
+                                extra.push((n, v));
+                            } else if let (true, Some(v)) = (p.pass.camera[n], picture) {
                                 extra.push((n, v));
                             }
                         }
@@ -2739,6 +2757,7 @@ fn plan_layer_part_at_entry<'a>(
             texaccum: compiled.texaccum.contains(&true),
             view: compiled.view.contains(&true),
             scene_copy: compiled.scene_copy.contains(&true),
+            camera: compiled.camera.contains(&true),
             default_final: compiled.default_final,
             prt: item.prt.clone().map(|s| (s, None)),
             frames,
@@ -2966,6 +2985,7 @@ fn plan_indexed_part<'a>(
         texaccum: pass.texaccum.contains(&true),
         view: pass.view.contains(&true),
         scene_copy: pass.scene_copy.contains(&true),
+        camera: pass.camera.contains(&true),
         default_final: pass.default_final,
         // A structure-lit program's streams are gathered after the plan
         // ([`LitObjects::fill_structure_lit`]); the encode refuses the draw
@@ -2994,6 +3014,10 @@ pub struct EngineStages {
     /// [`crate::object_program::SCENE_COPY_TEXTURE`]) to a sorted handler's
     /// layers 18 and 21 ([`LitObjects::scene_copy`]).
     pub scene_copy: bool,
+    /// Whether the host binds the texture camera's picture (engine texture
+    /// 18, target `0x12`, [`crate::object_program::CAMERA_TEXTURE`]) to layer
+    /// 3's passes ([`LitObjects::draws_with_view`]).
+    pub camera: bool,
 }
 
 /// Sets the coordinate scale of the stages in `stages` (those sampling
@@ -3394,6 +3418,12 @@ pub fn lit_model(
                         if compiled.scene_copy[k] {
                             return Err(format!("implementation {n} stage {k} samples the scene copy, which layer 3's draw does not make"));
                         }
+                        if compiled.camera[k] {
+                            if !engine.camera {
+                                return Err(format!("implementation {n} stage {k} samples the texture camera's picture, which the host does not bind"));
+                            }
+                            continue;
+                        }
                         if compiled.program.stages[k] == Stage::Lightmap {
                             images[k] = engine.lightmap.clone();
                             continue;
@@ -3738,6 +3768,12 @@ fn compile_layer_sections(
                 }
                 continue;
             }
+            if compiled.camera[k] {
+                if !engine.camera || layer != 3 {
+                    return Err(format!("stage {k} samples the texture camera's picture, which the host binds only in layer 3"));
+                }
+                continue;
+            }
             let Stage::Bitmap { bitmap, image: i } = compiled.program.stages[k] else {
                 return Err(format!("stage {k} samples no bitmap"));
             };
@@ -3926,7 +3962,7 @@ mod tests {
         );
         assert!(without.taken.is_empty());
         assert!(without.refused[0].1.contains("samples the lightmap"), "{:?}", without.refused);
-        let engine = EngineStages { normalization: false, lightmap: Some(grey.clone()), texaccum: false, view: false, scene_copy: false };
+        let engine = EngineStages { normalization: false, lightmap: Some(grey.clone()), texaccum: false, view: false, scene_copy: false, camera: false };
         let with = lit_model(&[section], &materials, &structure_formats(), &engine, &mut vertex, &mut image);
         assert_eq!(with.taken, vec![0], "{:?}", with.refused);
         let p = &with.input.parts[0];
@@ -6052,7 +6088,7 @@ mod tests {
         let arena = pool.begin();
         let mut faded = objects.plan(7, &frame(), &key(0, 0, 0), &[[0.5; 4]; 3], &entry()).unwrap();
         faded.stipple = Some([0x5555_aaaa; 32]);
-        let (_, pixel) = objects.issued(7, &faded, &view, 1.0, None, None, None).unwrap();
+        let (_, pixel) = objects.issued(7, &faded, &view, 1.0, None, None, None, None).unwrap();
         assert_eq!(pixel.stipple, [0x5555_aaaa; 32]);
         assert_eq!(pixel.stipple_scale, PixelUniforms::stipple_grid(view.guest_size, view.size));
         let (color, depth) = (wgpu::TextureFormat::Rgba8Unorm, wgpu::TextureFormat::Depth24PlusStencil8);
