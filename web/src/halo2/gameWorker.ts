@@ -19,6 +19,7 @@ import { functionImports, functionTable, liftStage, outcomeName, quitOf, runnabl
 import { liveNet } from "./liveNet";
 import { frameClock } from "./workerFrames";
 import { measured, PHASES, StepStats } from "./stepStats";
+import { PRESENTED, runFrame, type FrameResult, type FrameRuntime } from "./workerPace";
 import type { FrameInput } from "./pageInput";
 
 interface Runtime {
@@ -55,6 +56,8 @@ interface Runtime {
   h2rt_frames(): number;
   /** The kernel's logical clock, 100 ns ticks. */
   h2rt_ticks(): number;
+  /** 1 when a step is due now (the pacer; ./workerPace.ts). */
+  h2rt_due(): number;
   /** Host ns the steps spent in a phase (./stepStats.ts `PHASES`). */
   h2rt_phase_ns(which: number): number;
   /** Feature `services`: pads in, audio time up to the kernel's, after each step. */
@@ -372,7 +375,7 @@ async function start(q: Extract<GameRequest, { op: "start" }>) {
   const ok = m.h2rt_init(DISC, version, reg.ptr, reg.len, str.ptr, str.len, base, handlers, opt.ptr, opt.len, sav.ptr, sav.len);
   for (const b of [reg, str, opt, sav]) if (b.len) m.h2rt_free(b.ptr, b.len);
   if (ok !== 0) throw new Error(`The runtime refused the boot: ${decoder.decode(result(m))}`);
-  log(`Booted the machine in ${seconds(t)}; stepping once per frame`);
+  log(`Booted the machine in ${seconds(t)}; stepping as wall time comes due`);
   const agent = withAgent ? bindAgent(link!, agentRuntime(m), log) : null;
   if (agent) log("agent: the dev server relays h2 agent to this game (docs/extensions/agent/agent-api.md, \"The browser game\")");
 
@@ -382,37 +385,51 @@ async function start(q: Extract<GameRequest, { op: "start" }>) {
   // performance.measure spans for a trace (./stepStats.ts).
   const dev = agentUrl(self.location) !== null;
   const stats = new StepStats();
+  let report = "";
+  // The steps due at an animation frame (./workerPace.ts).
+  const paced: FrameRuntime = {
+    due: () => m.h2rt_due() !== 0,
+    ticks: () => m.h2rt_ticks(),
+    step: () => {
+      give(m);
+      const t0 = performance.now();
+      const code = measured(dev, "h2rt_step", () => m.h2rt_step());
+      const out = result(m);
+      // A changed hard disk comes first; only the step that ends the
+      // machine has a report after it. Both it and changed settings are
+      // kept (./gameKeep.ts), read after each step since the next one
+      // reuses the result buffer.
+      const saved = m.h2rt_saves();
+      if (saved) keep.saves.offer(out.slice(0, saved));
+      if (!runnable(code)) report = decoder.decode(out.subarray(saved));
+      if (m.h2rt_settings?.()) keep.settings.offer(result(m));
+      if (!runnable(code) || quitOf(code, report)) void keep.flush();
+      const t1 = performance.now();
+      measured(dev, "h2rt_service", () => m.h2rt_service?.());
+      if (dev) stats.step(t1 - t0, performance.now() - t1);
+      step++;
+      return code;
+    },
+  };
   const run = (t: number) => {
-    let code: number;
+    let frame: FrameResult;
     try {
       if (drawing && `${size.width}x${size.height}` !== sized) {
         sized = `${size.width}x${size.height}`;
         glue.h2rt_resize(size.width, size.height);
       }
-      give(m);
       if (dev) stats.frame(t);
-      const t0 = performance.now();
-      code = measured(dev, "h2rt_step", () => m.h2rt_step());
-      const t1 = performance.now();
-      measured(dev, "h2rt_service", () => m.h2rt_service?.());
-      if (dev) stats.step(t1 - t0, performance.now() - t1);
+      frame = runFrame(paced, runnable);
     } catch (e) {
       frames(e);
       post({ kind: "error", message: `Step ${step} trapped: ${message(e)}` });
       return;
     }
-    const out = result(m);
-    // A changed hard disk comes first; only the step that ends the machine
-    // has a report after it. Both it and changed settings are kept
-    // (./gameKeep.ts).
-    const saved = m.h2rt_saves();
-    if (saved) keep.saves.offer(out.slice(0, saved));
-    const report = runnable(code) ? "" : decoder.decode(out.subarray(saved));
-    if (m.h2rt_settings?.()) keep.settings.offer(result(m));
-    if (!runnable(code) || quitOf(code, report)) void keep.flush();
-    // The agent's answers due at this step, after the step's result is read
-    // (they share the result buffer).
+    if (dev && frame.capped) stats.capped();
+    // The agent's answers due at this frame, after the steps' results are
+    // read (they share the result buffer).
     agent?.serve();
+    const code = frame.code ?? PRESENTED;
     if (quitOf(code, report)) {
       post({ kind: "quit" });
       log(`The game quit to the dashboard at step ${step}`);
@@ -423,14 +440,13 @@ async function start(q: Extract<GameRequest, { op: "start" }>) {
       log(`The machine ${outcomeName(code)} at step ${step}`);
       return;
     }
-    const presented = outcomeName(code) === "presented";
     // The page hears of the first picture only, not of every step.
-    if (!pictured && (presented || m.h2rt_frames() > 0)) {
+    if (!pictured && frame.presented) {
       pictured = true;
       post({ kind: "picture-ready", step });
     }
-    // In the same task as the present, while the frame is still the canvas's.
-    if (drawing && q.canvas && presented) picture(q.canvas);
+    // In the same task as the frame, while it is still the canvas's.
+    if (drawing && q.canvas && (frame.presented || frame.drawn)) picture(q.canvas);
     if (dev) {
       const line = stats.take(performance.now(), { ticks: m.h2rt_ticks(), frames: m.h2rt_frames(), phases: PHASES.map((_, i) => m.h2rt_phase_ns(i)) });
       if (line) {
@@ -438,7 +454,6 @@ async function start(q: Extract<GameRequest, { op: "start" }>) {
         performance.clearMeasures();
       }
     }
-    step++;
     clock.next(run);
   };
   clock.next(run);

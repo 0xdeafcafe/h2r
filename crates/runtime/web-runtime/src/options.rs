@@ -35,6 +35,11 @@ pub struct Options {
     /// game"); the page gives it only on localhost with the dev server's
     /// relay answering. `0`, the default, leaves it out.
     pub agent: bool,
+    /// `pace`: `on` (the default) holds logical time to wall time, so the
+    /// page steps only when a step is due (`WebMachine::due`); `off` steps
+    /// at every animation frame, as fast as the display runs, for a
+    /// benchmark.
+    pub pace: bool,
 }
 
 /// The game's Live, from the page (docs/apps/h2-web/web-play.md, "Xbox Live").
@@ -79,6 +84,7 @@ impl Default for Options {
             epoch_100ns: None,
             live: None,
             agent: false,
+            pace: true,
         }
     }
 }
@@ -146,6 +152,13 @@ impl Options {
                         _ => return Err(format!("option agent: {value:?} is not 0 or 1")),
                     };
                 }
+                "pace" => {
+                    o.pace = match value {
+                        "on" => true,
+                        "off" => false,
+                        _ => return Err(format!("option pace: {value:?} is not on or off")),
+                    };
+                }
                 "live" => {
                     if !(value.starts_with("https://") || value.starts_with("http://")) {
                         return Err(format!("option live: {value:?} is not an http or https URL"));
@@ -189,7 +202,10 @@ mod tests {
         assert_eq!(Options::parse("transfer_yields=3").unwrap().transfer_yields, Some(3));
         assert!(Options::parse("agent=1").unwrap().agent);
         assert!(!Options::parse("agent=0").unwrap().agent);
-        for bad in ["slices=0", "frame_hz=0", "utility_partition=2", "speed=11", "slices", "transfers=-1", "transfer_yields=x", "agent=yes"] {
+        assert!(Options::default().pace);
+        assert!(!Options::parse("pace=off").unwrap().pace);
+        assert!(Options::parse("pace=on").unwrap().pace);
+        for bad in ["slices=0", "frame_hz=0", "utility_partition=2", "speed=11", "slices", "transfers=-1", "transfer_yields=x", "agent=yes", "pace=1"] {
             assert!(Options::parse(bad).is_err(), "{bad}");
         }
     }

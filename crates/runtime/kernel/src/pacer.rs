@@ -171,10 +171,37 @@ impl Pacer {
     /// Sleep until wall time catches up with logical time `ticks`.
     pub fn wait(&mut self, ticks: u64) {
         let now = wall::now();
+        let Some(due) = self.due(ticks, now) else {
+            return;
+        };
+        if let Some(grid) = &mut self.host_ticks {
+            let wake = grid.sleep_deadline(due, now);
+            let after_poll = wall::now();
+            if wake > after_poll {
+                wall::sleep_until(wake, after_poll);
+            }
+        } else {
+            wall::sleep_until(due, now);
+        }
+    }
+
+    /// Whether the work at logical time `ticks` is still ahead of wall
+    /// time at `now`: [`Pacer::wait`]'s decision without the sleep, for a
+    /// host that cannot sleep (the browser's page, which runs the work at a
+    /// later animation frame instead). It counts again from the present
+    /// as `wait` does, when the host has fallen over `max_lag` behind.
+    pub fn ahead(&mut self, ticks: u64, now: WallInstant) -> bool {
+        self.due(ticks, now).is_some()
+    }
+
+    /// The wall time logical `ticks` is due at, when that is after `now`;
+    /// `None` when it is due now, counting again from `now` when the host
+    /// is more than `max_lag` behind (or `ticks` went back).
+    fn due(&mut self, ticks: u64, now: wall::Instant) -> Option<wall::Instant> {
         let (wall, start) = *self.origin.get_or_insert((now, ticks));
         let Some(elapsed) = ticks.checked_sub(start) else {
             self.origin = Some((now, ticks));
-            return;
+            return None;
         };
         let rate = self.ticks_per_second.max(1) as u128;
         let nanos = elapsed as u128 * 1_000_000_000 / rate;
@@ -183,23 +210,27 @@ impl Pacer {
             .and_then(|n| wall.checked_add(Duration::from_nanos(n)))
         else {
             self.origin = Some((now, ticks));
-            return;
+            return None;
         };
         if due > now {
-            if let Some(grid) = &mut self.host_ticks {
-                let wake = grid.sleep_deadline(due, now);
-                let after_poll = wall::now();
-                if wake > after_poll {
-                    wall::sleep_until(wake, after_poll);
-                }
-            } else {
-                wall::sleep_until(due, now);
-            }
-        } else if now - due > self.max_lag {
+            return Some(due);
+        }
+        if now - due > self.max_lag {
             self.origin = Some((now, ticks));
             self.reanchors += 1;
         }
+        None
     }
+}
+
+/// A point on the clock the pacer counts wall time on (the monotonic
+/// clock; `timeline::host_clock::Instant` off Linux, which is the page's
+/// clock in the browser).
+pub type WallInstant = wall::Instant;
+
+/// Now on the pacer's wall clock, for [`Pacer::ahead`].
+pub fn wall_now() -> WallInstant {
+    wall::now()
 }
 
 #[cfg(all(test, target_os = "linux"))]
@@ -222,6 +253,29 @@ mod tests {
 #[cfg(test)]
 mod host_tick_tests {
     use super::*;
+
+    /// `ahead` is `wait`'s decision on a clock the caller gives: logical
+    /// time ahead of wall time waits, behind it runs, and more than
+    /// `max_lag` behind counts again from the present.
+    #[test]
+    fn ahead_says_whether_logical_time_has_run_past_wall_time() {
+        let ms = Duration::from_millis;
+        let mut pacer = Pacer::real_time();
+        pacer.ticks_per_second = 1_000;
+        pacer.max_lag = ms(66);
+        let t0 = wall_now();
+        assert!(!pacer.ahead(1_000, t0), "the first call anchors and runs");
+        assert!(pacer.ahead(1_033, t0 + ms(20)));
+        assert!(!pacer.ahead(1_033, t0 + ms(33)));
+        assert!(!pacer.ahead(1_066, t0 + ms(100)), "34 ms behind: runs, still counted from t0");
+        assert!(pacer.ahead(1_100, t0 + ms(99)));
+        assert_eq!(pacer.reanchors(), 0);
+        // A hidden tab: a second with no frames, then logical time where it was.
+        assert!(!pacer.ahead(1_100, t0 + ms(1_100)));
+        assert_eq!(pacer.reanchors(), 1, "over max_lag behind: counted again from now");
+        assert!(pacer.ahead(1_133, t0 + ms(1_120)), "not hurried to catch up");
+        assert!(!pacer.ahead(1_133, t0 + ms(1_133)));
+    }
 
     #[test]
     fn intermediate_deadlines_share_one_slot_wake() {

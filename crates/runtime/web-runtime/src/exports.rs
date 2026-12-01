@@ -233,6 +233,13 @@ pub extern "C" fn h2rt_step() -> u32 {
     report.outcome.code()
 }
 
+/// 1 when a step is due now (`WebMachine::due`: logical time has not run
+/// ahead of the page's wall clock), else 0; 0 before init.
+#[unsafe(no_mangle)]
+pub extern "C" fn h2rt_due() -> u32 {
+    MACHINE.with(|cell| cell.borrow_mut().as_mut().is_some_and(WebMachine::due) as u32)
+}
+
 /// The kernel's logical clock in 100 ns ticks (0 before init).
 #[unsafe(no_mangle)]
 pub extern "C" fn h2rt_ticks() -> f64 {

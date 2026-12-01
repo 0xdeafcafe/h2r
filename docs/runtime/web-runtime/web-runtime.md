@@ -34,11 +34,14 @@ sequenceDiagram
     W->>R: h2rt_settings_load(the kept settings)
     W->>R: h2rt_init(disc, version, registry, strings, base, count, options, the kept saves)
     loop each animation frame
-        W->>R: h2rt_step()
-        R->>M: handler (cpu, ctx, start) through the table
-        M->>R: h2abi_v1_read/write, x87, SSE
-        R->>W: the frame drawn on the canvas, at a Swap
-        R-->>W: a changed hard disk (h2rt_saves), changed settings (h2rt_settings), to keep
+        loop while h2rt_due()
+            W->>R: h2rt_step()
+            R->>M: handler (cpu, ctx, start) through the table
+            M->>R: h2abi_v1_read/write, x87, SSE
+            R->>W: the frame drawn on the canvas, at a Swap
+            R-->>W: a changed hard disk (h2rt_saves), changed settings (h2rt_settings), to keep
+        end
+        W->>R: h2rt_draw(), when no step presented
     end
 ```
 
@@ -78,8 +81,9 @@ sequenceDiagram
    `kernel::Machine` with the disc on `\Device\CdRom0` and the partitions
    from `storage::Storage`, and installs the services (`services::attach`,
    "Services").
-5. Once per animation frame the worker passes a changed canvas size
-   (`h2rt_resize`), calls `h2rt_step`, then `h2rt_service`. Pads
+5. At each animation frame the worker passes a changed canvas size
+   (`h2rt_resize`), then, while `h2rt_due` says a step is due, calls
+   `h2rt_step`, then `h2rt_service` ("Pacing"). Pads
    (`h2rt_pad`) and an AudioWorklet fed by `h2rt_audio_take` are the
    exports for the page's input and sound; the worker calls neither yet,
    so no pad is plugged in and the samples age out of the ring.
@@ -106,6 +110,33 @@ sequenceDiagram
    from its main menu) or `launch=<path>` (`machine::Launch::detail`). The
    worker posts a dashboard launch to the page as `quit`
    (`quitOf` in `liftedRun.ts`) and any other as `end`.
+
+### Pacing
+
+The game runs at its own speed, a 30 Hz tick, whatever the display's
+rate, and the display's other frames show the game between ticks, as
+natively.
+
+- A step is due when logical time has not run ahead of wall time
+  (`WebMachine::due`, `h2rt_due`). The rule is the native machine's
+  pacer (`kernel::pacer::Pacer`): natively it sleeps until wall time
+  reaches the logical time of the next work (`Pacer::wait`); the page
+  cannot sleep, so it asks (`Pacer::ahead`, the same decision on the
+  page's clock) and steps at a later animation frame instead.
+- At each animation frame the worker runs the steps due
+  (`runFrame` in `web/src/halo2/workerPace.ts`), at most 8 and at most
+  two 30 Hz ticks of logical time. When none presented it asks for a
+  frame between ticks (`h2rt_draw`, "The frame"). A 60 Hz display steps
+  at about every frame and a 120 Hz one at about every other; both run
+  the game at 30 ticks a second.
+- A page more than two ticks behind (`machine::MAX_CATCH_UP`: a hidden
+  tab, whose animation frames stop, a long step, a load) counts again
+  from the present (`Pacer::max_lag`), rather than hurrying the game
+  through the time it lost.
+- Steps still end at a present or at the logical frame deadline
+  (`frame_hz`, 60), so a tick is about two steps.
+- Option `pace=off` steps at every animation frame, as fast as the
+  display runs (a benchmark; the game then runs at the display's speed).
 
 Guest RAM is the runtime's `Backing::Heap` block in linear memory
 (`h2rt_ram_base`, `h2rt_ram_len`). Every guest access the lifted code
@@ -143,6 +174,7 @@ The page (`src/exports.rs`):
 | `h2rt_result_ptr()`, `h2rt_result_len()`, `h2rt_saves()` | the last call's result; the saved hard disk's length at its start |
 | `h2rt_frames()` | presents the steps have seen so far |
 | `h2rt_ticks()` | the kernel's logical clock in 100 ns ticks, as a double |
+| `h2rt_due()` | 1 when a step is due now, else 0 ("Pacing") |
 | `h2rt_phase_ns(which)` | host nanoseconds every step so far spent in a phase (`machine::Phases`: 0 the queued background work, 1 guest slices, 2 the present's draw); -1 for another `which` |
 | `h2rt_ram_base()`, `h2rt_ram_len()` | guest physical RAM in linear memory |
 | `h2rt_settings_load(ptr, len)` | feature `services`, before `h2rt_init`: the page's kept `settings.toml` text (UTF-8; 0 bytes for none) for the plan's settings store (`page_settings::set_text`); 0, or 1 when it is not UTF-8 |
@@ -188,7 +220,8 @@ base URL), `live_accounts` (the accounts file in hex; needs `live`) and
 install the Live client (`services::install_live`); without it there is
 none ([web-play.md](../../apps/h2-web/web-play.md), "Xbox Live"). `agent`
 (`0` or `1`, default `0`) puts the agent API in the plan
-(`services::want_agent`, "The agent API").
+(`services::want_agent`, "The agent API"). `pace` (`on` or `off`,
+default `on`) holds logical time to wall time ("Pacing").
 
 The renderer (`src/machine.rs`): `PresentSignal::presented` is what the
 guest's swap calls (`render_bridge::frame_wait::on_swap`, set by the
@@ -217,7 +250,7 @@ live for the visit only.
 | `web/src/halo2/liftedRun.ts` | the messages, the ending step's report's parse, which file boots (a disc image; a game folder can't yet) |
 | `web/src/halo2/agentLink.ts` | the agent API on the dev server ("The agent API"): on localhost only, the relay's WebSocket opened before the boot (`agent=1` when it answers), its messages to `h2rt_agent_*`, and `h2rt_agent_serve`'s records back after each step and message |
 | `web/src/halo2/liveNet.ts` | the network's `h2rt` imports ("The network"): a synchronous `XMLHttpRequest` per request, the WebSockets by the runtime's ids, each socket event handed to `h2rt_net_event` |
-| `web/src/halo2/gameWorker.ts` | the sequence above: the runtime's glue imported, and its module and the lifter fetched from `web/public/halo2/game/` (or where the page names them), their bytes read posted as `download` against their Content-Lengths together (0 when one is missing or the body comes compressed; `sizeOf`, `runtimeWasmUrl` in `liftedRun.ts`) at most every 100 ms; the lift's stages as they start (the lifter's `env.h2lift_stage`, `liftStage` in `liftedRun.ts`), its end and a cache hit posted as `build` (`analyse`, `lift`, `plan`, `lower`, `done`, `cached`); a step that ends in a launch of the dashboard posted as `quit`; the canvas's device given to `h2rt_gpu`, the disc read with `FileReaderSync`, a step per `requestAnimationFrame` (a 60 Hz timer where the worker has none), on a clock that parks while the page is hidden (`frameClock` in `workerFrames.ts`; the page posts `visible` with `followVisibility`) so a hidden tab draws nothing |
+| `web/src/halo2/gameWorker.ts` | the sequence above: the runtime's glue imported, and its module and the lifter fetched from `web/public/halo2/game/` (or where the page names them), their bytes read posted as `download` against their Content-Lengths together (0 when one is missing or the body comes compressed; `sizeOf`, `runtimeWasmUrl` in `liftedRun.ts`) at most every 100 ms; the lift's stages as they start (the lifter's `env.h2lift_stage`, `liftStage` in `liftedRun.ts`), its end and a cache hit posted as `build` (`analyse`, `lift`, `plan`, `lower`, `done`, `cached`); a step that ends in a launch of the dashboard posted as `quit`; the canvas's device given to `h2rt_gpu`, the disc read with `FileReaderSync`, the steps due at each `requestAnimationFrame` (a 60 Hz timer where the worker has none; "Pacing"), on a clock that parks while the page is hidden (`frameClock` in `workerFrames.ts`; the page posts `visible` with `followVisibility`) so a hidden tab draws nothing |
 | `web/src/halo2/stepStats.ts` | on a page on this machine (localhost) only: a `pace:` log line every 5 s (wall time against logical time, presents, frames drawn between them and animation frames a second, late and capped frames, and each frame's milliseconds in the step's phases, the service and the draw-only frames), and each call into the runtime as a `performance.measure` span (`h2rt_step`, `h2rt_service`, `h2rt_draw`) for a Chrome trace; the spans are cleared at each line |
 | `web/src/halo2/liftCache.ts` | the lifted module kept in the origin private file system between visits, named `lifted-<SHA-256 of default.xbe>-<SHA-256 of lift_web.wasm>.wasm` (the lifter's hash taken from the deploy's manifest when it names one, [web-play.md](../../apps/h2-web/web-play.md#heavy-files)): the lift is a pure function of the two, so a later visit with the same disc and lifter takes the module and skips step 2's lift. Storing an entry deletes the older ones; a store that fails only costs the next visit a lift; `?nocache` on the address lifts anyway |
 | `web/src/halo2/gameKeep.ts` | the saves and the settings kept between visits ("Kept between visits") |
@@ -739,7 +772,8 @@ The wire, the host's side and its limits are the native tunnel's
   `xapi`, `dsound`, `wma` and `audio`).
 - Without `zstd`, a snapshot's compressed sections fail with
   `Unsupported`; the browser takes no snapshots.
-- The kernel's pacer is off: the page's animation frame paces the steps.
+- The kernel's pacer does not sleep in the machine (`Machine::pacer` is
+  `None`): the page asks the same pacer between steps instead ("Pacing").
 - One step runs to its end; a guest that never yields within a slice
   holds the worker until `transfers` ends the slice. A slice that spends
   `transfers` does not stop the machine there: the step ends

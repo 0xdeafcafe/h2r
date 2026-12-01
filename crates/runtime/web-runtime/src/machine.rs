@@ -140,7 +140,16 @@ pub struct WebMachine {
     launches: Option<Launches>,
     finished: Option<(StepOutcome, String)>,
     spent: Phases,
+    /// Holds logical time to wall time between steps ([`WebMachine::due`]);
+    /// `None` with option `pace=off`.
+    pace: Option<kernel::pacer::Pacer>,
 }
+
+/// How far the page may fall behind wall time before the pacer counts
+/// again from the present, dropping the time rather than hurrying the game
+/// through it: two 30 Hz ticks. A hidden tab, whose animation frames stop,
+/// comes back this way.
+pub const MAX_CATCH_UP: std::time::Duration = std::time::Duration::from_nanos(2 * 1_000_000_000 / 30);
 
 impl WebMachine {
     /// Boot from `disc`: its `default.xbe` loaded at its base with Halo 2's
@@ -226,7 +235,33 @@ impl WebMachine {
             launches: None,
             finished: None,
             spent: Phases::default(),
+            pace: options.pace.then(|| {
+                let mut pacer = kernel::pacer::Pacer::real_time();
+                pacer.max_lag = MAX_CATCH_UP;
+                pacer
+            }),
         }
+    }
+
+    /// Whether the next step is due now: logical time has not run ahead of
+    /// wall time since the pacer started counting (`kernel::pacer::Pacer`,
+    /// the native machine's, here asked rather than slept on). The page
+    /// steps only while this holds, so the game runs at its own speed at
+    /// any display rate. Always with `pace=off`.
+    pub fn due(&mut self) -> bool {
+        self.due_at(kernel::pacer::wall_now())
+    }
+
+    /// [`WebMachine::due`] at wall time `now`.
+    pub fn due_at(&mut self, now: kernel::pacer::WallInstant) -> bool {
+        let ticks = self.machine.kernel.clock().counter();
+        self.pace.as_mut().is_none_or(|p| !p.ahead(ticks, now))
+    }
+
+    /// How many times the page fell over [`MAX_CATCH_UP`] behind and the
+    /// pacer counted again.
+    pub fn reanchors(&self) -> u64 {
+        self.pace.as_ref().map_or(0, |p| p.reanchors())
     }
 
     /// Host time every step so far spent in each phase.
@@ -409,6 +444,7 @@ fn push_host_clocks(clock: &dyn HostClock) {
 mod tests {
     use super::*;
     use crate::clock::ManualClock;
+    use crate::frame::TICKS_PER_SECOND;
     use kernel::periodic::{Rate, Source};
     use runtime::guest::Permissions;
     use runtime::{CallConvention, CpuAbi, Dispatch, ExecCtx, ExecCtxOpaque, Guest, GuestInterrupt};
@@ -479,6 +515,11 @@ mod tests {
     /// Thread 1 sleeps 100 ms and exits with the count of vblank callbacks,
     /// each of which presents: pacing.rs's sleeper with a swap.
     fn sleeper(options: &Options) -> WebMachine {
+        sleeper_for(options, 1_000_000)
+    }
+
+    /// [`sleeper`], sleeping `delay` 100 ns ticks.
+    fn sleeper_for(options: &Options, delay: i64) -> WebMachine {
         let rt = runtime();
         let kernel = kernel::Kernel::install(&rt, kernel::Config::default()).unwrap();
         let cpu = CpuAbi {
@@ -489,7 +530,7 @@ mod tests {
         {
             let mut m = rt.memory();
             m.set_u32(cpu.esp, runtime::exec::HARNESS_EXIT).unwrap();
-            m.set_u64(DELAY, (1_000_000i64).wrapping_neg() as u64).unwrap();
+            m.set_u64(DELAY, delay.wrapping_neg() as u64).unwrap();
         }
         let signal = PresentSignal::default();
         let swap = signal.clone();
@@ -537,6 +578,57 @@ mod tests {
         let mut web = WebMachine::from_machine(machine, options, Box::new(ManualClock::new(0, 0)));
         web.signal = signal;
         web
+    }
+
+    /// Logical time after `frames` animation frames at `hz` on a fake wall
+    /// clock, each running the steps due (at most 8, as the worker does).
+    fn logical_after(options: &Options, hz: u64, frames: u64) -> u64 {
+        let mut web = sleeper_for(options, 50_000_000);
+        let t0 = kernel::pacer::wall_now();
+        for frame in 1..=frames {
+            let now = t0 + std::time::Duration::from_nanos(frame * 1_000_000_000 / hz);
+            for _ in 0..if options.pace { 8 } else { 1 } {
+                if !web.due_at(now) {
+                    break;
+                }
+                assert!(web.step().outcome.runnable());
+            }
+        }
+        web.machine().kernel.clock().counter()
+    }
+
+    /// Half a second of a 60 Hz and of a 120 Hz display both run half a
+    /// second of the game; unpaced, the 120 Hz one runs it twice as fast.
+    #[test]
+    fn paced_steps_hold_the_game_to_wall_time_at_any_display_rate() {
+        let paced = Options::default();
+        let half = TICKS_PER_SECOND / 2;
+        let tick = TICKS_PER_SECOND / 60;
+        for (hz, frames) in [(60, 30), (120, 60), (144, 72)] {
+            let logical = logical_after(&paced, hz, frames);
+            assert!(logical.abs_diff(half) <= tick, "{hz} Hz: {logical} ticks after half a second");
+        }
+        let unpaced = Options { pace: false, ..Options::default() };
+        let logical = logical_after(&unpaced, 120, 60);
+        assert!(logical >= 2 * half - tick, "unpaced at 120 Hz: {logical}");
+    }
+
+    /// A stall (a hidden tab) drops the time rather than hurrying through it.
+    #[test]
+    fn a_stall_is_dropped_not_caught_up() {
+        let mut web = sleeper_for(&Options::default(), 50_000_000);
+        let t0 = kernel::pacer::wall_now();
+        let ms = std::time::Duration::from_millis;
+        while web.due_at(t0) {
+            web.step();
+        }
+        let before = web.machine().kernel.clock().counter();
+        // A second later: one step is due, then logical time is ahead again.
+        assert!(web.due_at(t0 + ms(1000)));
+        web.step();
+        assert!(!web.due_at(t0 + ms(1000)));
+        assert!(web.machine().kernel.clock().counter() - before < TICKS_PER_SECOND / 10);
+        assert_eq!(web.reanchors(), 1);
     }
 
     #[test]
