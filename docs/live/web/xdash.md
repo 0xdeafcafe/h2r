@@ -91,6 +91,8 @@ the room goes (`releaseXdash`).
   attract;
 - `bars()` and `orb()`: where the items' bars and the orb land on the
   picture, as boxes from 0 to 1, for the page to lay its own pieces over;
+- `setNotice(server, motd)`: the server's line and the message of the day
+  on the main menu ([main-menu.md](xdash/main-menu.md#the-servers-line));
 - `press()`: the A button;
 - `attract()`: the fly-in;
 - `goTo(screen, row?)` and `onArrive`: the move between the main menu,
@@ -197,6 +199,10 @@ key, click or touch. The room's TV has its own (`crtAudio.ts`).
     area's words for a friend or a message, and a message's text scrolling
     past the bars' ends ([friends.md](xdash/friends.md#the-screen)), and
     the four Live notification sounds, by ear.
+  - the main menu's server line and message of the day: their place (the
+    block's middle at the A pod's, left-aligned, ending 0.03 of the
+    picture before the A pod); their face, colour, sizes and line gap are
+    Live Today's ([main-menu.md](xdash/main-menu.md#the-servers-line)).
 - `orangeEggGlow` is drawn solid: the 5960 material is textured (`Pulse1`)
   and Theseus doesn't trace the texture.
 - The camera's flight eases out where the retail's keeps a constant rate.

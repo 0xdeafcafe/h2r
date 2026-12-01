@@ -100,9 +100,10 @@ sessions sit under games, players and clans under friends, and the
 account, profile and server (`/dash/server`: service admin) under
 settings.
 
-The dashboard has no header: the replica fills the window. Under
-its orb (`orb()`, `src/xdash/scene.ts`), and following it, are the server's
-name, its live games and players online, and the message of the day.
+The dashboard has no header: the replica fills the window. Left of its
+A pod, in the scene, are the server's name, its live games and players
+online, and the message of the day (`setNotice`, `src/xdash/notice.ts`;
+[main-menu.md](xdash/main-menu.md#the-servers-line)).
 
 The orb is the retail X with nothing in its glass, and is no button. GAMES
 flies to the Games screen, the one place Halo 2 is played from: with a disc
