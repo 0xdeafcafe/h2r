@@ -1403,7 +1403,7 @@ fn count_refusal(why: &str) {
     let mut seen = REASONS.lock().unwrap_or_else(|e| e.into_inner());
     let seen = seen.get_or_insert_with(HashSet::new);
     if seen.len() < 64 && seen.insert(why.to_owned()) {
-        logging::info!(target: "native_objects", "an item is left to the guest: {why} (each reason logged once)");
+        logging::error!(target: "gap", "native objects: an item is left to the guest: {why} (each reason logged once); the guest's draw, not the native one, shows it");
     }
 }
 
