@@ -356,6 +356,22 @@ impl Systems {
     }
 }
 
+/// Why the births of `key` draw as nothing whatever the definition does:
+/// the walk's size or alpha for them (`key.size`, `key.tint[0]`) is zero,
+/// negative or not a number. Their colour is not checked: a black
+/// additive birth is the tag's.
+fn vanishing(key: &Key) -> Option<String> {
+    let size = f32::from_bits(key.size);
+    let alpha = f32::from_bits(key.tint[0]);
+    if !(size > 0.0) {
+        return Some(format!("the walk's size is {size}"));
+    }
+    if !(alpha > 0.0) {
+        return Some(format!("the walk's alpha is {alpha}"));
+    }
+    None
+}
+
 impl render_bridge::native_particle_walk::Host for Systems {
     fn accept(&self, m: &dyn GuestMemory, batches: &[Batch]) -> Result<(), &'static str> {
         let generation = render_bridge::native_map_work::generation();
@@ -372,6 +388,13 @@ impl render_bridge::native_particle_walk::Host for Systems {
             // A held value past the baked curve: this frame's, not kept.
             if b.spawns.iter().any(|s| nm::beyond_the_curve(&part.definition, s)) {
                 return Err("held_beyond_the_curve");
+            }
+            // The walk's own size and alpha for these births (the emitter's
+            // `+0x48` and `+0x68` properties, `engine::particle_walk`): a
+            // system the guest emits at zero draws as nothing, and says so.
+            if let Some(why) = vanishing(&b.key) {
+                let name = self.tag_name(m, b.key.definition).unwrap_or_default();
+                render_bridge::gap::once(format_args!("particle system {name}: {why} for {} births", b.spawns.len()));
             }
         }
         Ok(())
@@ -476,6 +499,21 @@ pub fn install() {
 mod tests {
     use super::*;
     use guest_layout::memory::FlatMemory;
+
+    #[test]
+    fn births_the_walk_gives_no_size_or_alpha_are_named_vanishing() {
+        let key = |size: f32, alpha: f32| Key {
+            definition: 1,
+            bitmap: 2,
+            tint: [alpha.to_bits(), 1.0f32.to_bits(), 1.0f32.to_bits(), 1.0f32.to_bits()],
+            size: size.to_bits(),
+        };
+        assert_eq!(vanishing(&key(1.0, 1.0)), None);
+        assert!(vanishing(&key(0.0, 1.0)).unwrap().contains("size"));
+        assert!(vanishing(&key(f32::NAN, 1.0)).unwrap().contains("size"));
+        assert!(vanishing(&key(2.0, 0.0)).unwrap().contains("alpha"));
+        assert!(vanishing(&key(2.0, -0.5)).unwrap().contains("alpha"));
+    }
 
     #[test]
     fn each_matched_template_has_its_blend_and_others_are_refused_by_name() {

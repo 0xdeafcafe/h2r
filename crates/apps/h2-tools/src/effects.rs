@@ -194,9 +194,45 @@ fn print_effect(map: &M, fx: &Effect) {
                     em.properties.len(),
                     bytes
                 );
+                print_emitter(em);
             }
         }
     }
+}
+
+/// An emitter's shape and its nine properties (`input`, `range`, modifier, then
+/// the function's type, flags, output range and payload words), the values the
+/// emitter initialiser `0x00249170` reads.
+fn print_emitter(em: &effects::effect::EffectEmitter) {
+    for line in emitter_lines(em) {
+        println!("{line}");
+    }
+}
+
+fn emitter_lines(em: &effects::effect::EffectEmitter) -> Vec<String> {
+    let mut out = vec![format!(
+        "        shape {}, +0x9c {:?}, +0xb0 {}, +0xb4 {}",
+        em.emission_shape, em.unknown_9c, em.unknown_b0, em.unknown_b4
+    )];
+    for (n, p) in em.properties.iter().enumerate() {
+        let f = match effects::function::Function::parse(&p.data) {
+            Ok(f) => {
+                let words: Vec<f32> = f
+                    .payload
+                    .chunks_exact(4)
+                    .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+                    .collect();
+                format!("{:?} flags {:#x} range {:?} words {:?}", f.kind, f.flags, f.range, words)
+            }
+            Err(_) if p.data.is_empty() => "none".to_string(),
+            Err(e) => format!("unparsed: {e}"),
+        };
+        out.push(format!(
+            "        property[{n}] input {} range {} modifier {} on {}: {f}",
+            p.input, p.range_input, p.output_modifier, p.modifier_input
+        ));
+    }
+    out
 }
 
 #[derive(Default)]
