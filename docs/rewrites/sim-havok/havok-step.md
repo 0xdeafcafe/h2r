@@ -119,7 +119,7 @@ classes share destructor `0x003142c0` and are built only by Halo's
 | `0x0041498c` | `0x004806d0` | 0 | `0x00314220` | `0x001d77d0` |
 | `0x00414b4c` | `0x00480720` | 8 | `0x003149e0` | `0x001d77d0` |
 | `0x00414ca4` | `0x00480748` | 6 | `0x00314fc0` | `0x001d77d0` |
-| `0x00414ce0`, `0x00414d0c` | none | `0xb` | `0x00315620`, `0x00315740` | start-up initialisers only (`0x00373b6a`) |
+| `0x00414ce0` driven contact, `0x00414d0c` mass-scaled contact | none | `0xb` | `0x00315620`, `0x00315740` | static constructors (`0x00373b6a`); islands hold them (Colossus, 8 bots) |
 
 The contact class is the only one the step creates. The six joints come
 from Halo's physics model builder, so any object with a jointed physics
@@ -146,6 +146,32 @@ ranges (`0x00312e00`, each skipped when its cross product is shorter than
 `0x004146e4`), a twist range about the mean twist axis, the
 ball-and-socket rows and, when `c+0x94` is positive, three capped
 friction rows about A's basis.
+
+The two contact subclasses wrap the contact builder `0x0031f620` in
+call records (`engine`-side `sim_havok::contact_class`). A record is
+`{ (8 + size) << 8 | 0x0002000e, fn }` and `size` payload bytes written by
+`0x00320290`; the solver's handler for kind `0x0e` (`0x0031e0a6`) calls
+`fn(rows, payload)` once per iteration in stream order, and every other
+pass steps over it by its size byte (`sim_havok::solver::Callback`).
+The mass-scaled contact (`0x00315740`) writes a zero-output header
+(`0x0031f5e0`), a `0x30`-byte record for `0x00315280` (the constraint's
+factors `+0x40`, `+0x44`, then both accumulators), scales both
+accumulators' inverse masses `+0x30..+0x3c` by them while the contact's
+rows are built, puts them back and ends with a `0x30`-byte record for
+`0x003152f0` (the old words and the accumulators); at run time the first
+scales each body's four lanes (A by the first factor, B by the second)
+and the second stores the saved words.
+
+The driven contact (`0x00315620`)
+builds the contact, then, when entity A (`+0x0c`) holds a `0x2003`
+property (`0x001cf380`, array `+0x30`, count `+0x34`) and the contact
+added rows past its `48 n` (the friction rows), writes a `0x20`-byte
+record for `0x00315440`: the property's vector times the constraint's
+`+0x44` and the address of the first friction row; at run time that adds
+the dot of the vector's three lanes with each of the two rows' normals to
+their right-hand sides (x87 add, one `f32` store). Their scratch virtuals
+(`0x00315720`, `0x003155f0`) are the contact's `0x0031bd90` with
+`0x88` and `0x28` added to the schema bytes (`+8`).
 
 ### Collision agents
 

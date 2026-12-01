@@ -21,6 +21,7 @@ use lifted::Code;
 use lifted::cpu::from_interp as abi_cpu;
 use lifted::image::{Image, Rng};
 use runtime::{Guest, guest::Permissions};
+use sim_havok::contact_class;
 use sim_havok::island_solve::{self as island, Args, Body, Fallback, Island, Layout};
 use sim_havok::jacobian::{self, ContactArgs, Cursor, Fpu, Scratch};
 use sim_havok::mem::{Journal, Words};
@@ -81,7 +82,8 @@ fn original(image: &Image) -> lifted::Original {
     let mut code = image.original();
     let motions = SolverClass::ALL.into_iter().flat_map(|c| <[u32; 2]>::from(c.slots()));
     let joints = sim_havok::joint::Joint::ALL.into_iter().map(|j| j.build_address());
-    for f in [0x31c100, 0x31c940, 0x31bdf0, 0x31f620].into_iter().chain(motions).chain(joints) {
+    let calls = [contact_class::SCALED_BUILD, contact_class::DRIVEN_BUILD, contact_class::CALL_SCALE, contact_class::CALL_RESTORE, contact_class::CALL_OFFSET];
+    for f in [0x31c100, 0x31c940, 0x31bdf0, 0x31f620].into_iter().chain(motions).chain(joints).chain(calls) {
         code.prime(f);
     }
     code
@@ -624,6 +626,199 @@ fn the_port_solves_a_contact_island() {
     let mut cpu = runtime::CpuAbi { esp: STACK, mxcsr: 0x1f80, ..runtime::CpuAbi::default() };
     cpu.x87.control = 0x027f;
     assert!(supported(port(), &cpu, &g));
+}
+
+// ---- the mass-scaled and the driven contact `vt[+0x24]` ---------------------
+
+const SUBCLASS_PROPERTIES: u32 = 0x0061_9000;
+const SUBCLASS_VELOCITIES: u32 = 0x0061_a000;
+
+/// The constraint's two factors, and each entity's property array: some
+/// with the `0x2003` key the driven contact reads (the vector it points
+/// at random), some without, some empty.
+fn seed_subclass(r: &mut Rng, m: &mut FlatMemory, c: u32, entities: u32) {
+    word(m, c + 0x40, bits(r, 0.0, 2.0));
+    word(m, c + 0x44, bits(r, -1.0, 2.0));
+    for i in 0..=entities {
+        let (entity, array, vector) = (ENTITY + 0x100 * i, SUBCLASS_PROPERTIES + 0x40 * i, SUBCLASS_VELOCITIES + 0x20 * i);
+        let count = r.below(4);
+        word(m, entity + 0x30, array);
+        word(m, entity + 0x34, count);
+        let keyed = if r.below(4) == 0 { count } else { r.below(count.max(1)) };
+        for k in 0..count {
+            word(m, array + 8 * k, if k == keyed { 0x2003 } else { 0x2004 + k });
+            word(m, array + 8 * k + 4, vector);
+        }
+        put_lanes(m, vector, [float(r, -2.0, 2.0), float(r, -2.0, 2.0), float(r, -2.0, 2.0), float(r, -1.0, 1.0)]);
+    }
+}
+
+/// The two subclasses' `vt[+0x24]`: the zero-output header, call records,
+/// scaled masses and rows equal the lifted builders', word for word, under
+/// every rounding mode, and nothing outside the buffer differs.
+#[test]
+fn the_contact_subclass_builders_match_the_lifted_builders() {
+    let Some((image, base)) = ram() else { return };
+    let mut code = original(image);
+    let (mut built, mut declined, mut records) = (0, 0, 0);
+    for seed in 0..600u64 {
+        let build = [contact_class::SCALED_BUILD, contact_class::DRIVEN_BUILD][seed as usize % 2];
+        let mut r = Rng(0x5ca1_0000 + seed);
+        let mut mem = base.clone();
+        random_bytes(&mut r, &mut mem, BUFFER, 0x800);
+        let (acc_a, acc_b) = match r.below(6) {
+            0 => (BUFFER + 0x80, BUFFER + 0x80),
+            1 => (BUFFER + 0x80, BUFFER),
+            _ => (BUFFER + 0x80, BUFFER + 0x100),
+        };
+        for acc in [BUFFER, BUFFER + 0x80, BUFFER + 0x100] {
+            mem.bytes[(acc + 0x0c) as usize] = if r.below(2) == 0 { 0 } else { r.u32() as u8 | 1 };
+            put_lanes(&mut mem, acc + 0x30, [float(&mut r, 0.0, 2.0), float(&mut r, 0.0, 2.0), float(&mut r, 0.0, 2.0), float(&mut r, 0.0, 1.0)]);
+            for v in [0x40, 0x50, 0x60, 0x70] {
+                put_lanes(&mut mem, acc + v, [float(&mut r, -2.0, 2.0), float(&mut r, -1.0, 1.0), float(&mut r, -1.0, 1.0), float(&mut r, -1.0, 1.0)]);
+            }
+        }
+        let n = if r.below(10) == 0 { 0 } else { 1 + r.below(6) };
+        let c = CONSTRAINT;
+        contact(&mut r, &mut mem, c, POINTS, PROPS, n);
+        word(&mut mem, c + island::CONSTRAINT_ENTITY_A, ENTITY);
+        word(&mut mem, c + island::CONSTRAINT_ENTITY_B, ENTITY + 0x100);
+        seed_subclass(&mut r, &mut mem, c, 1);
+        let pairs = WORLD + 0x190;
+        word(&mut mem, pairs, acc_a);
+        word(&mut mem, pairs + 4, acc_b);
+        pair_scales(&mut r, &mut mem, pairs);
+        let (rows, schemas) = (BUFFER + 0x1000, BUFFER + 0x4000);
+        word(&mut mem, CURSOR, rows);
+        word(&mut mem, CURSOR + 4, schemas);
+        let fpu = fpu(seed);
+
+        let before = mem.clone();
+        let view = Flat(&before);
+        let mut j = Journal::new(&view);
+        let mut s = Scratch::new(BUFFER, BUFFER + BUFFER_BYTES).unwrap();
+        for at in (BUFFER..BUFFER + 0x180).step_by(4) {
+            s.put(at, before.read_u32(at).unwrap()).unwrap();
+        }
+        let mut cursor = Cursor { rows, schemas, limit: u32::MAX, overflow: 0 };
+        let class = jacobian::Class::of(build).unwrap();
+        if let Err(reason) = class.build(&mut j, &mut s, fpu, c, pairs, &mut cursor) {
+            assert!(matches!(reason, Fallback::Constraint | Fallback::Float), "seed {seed}: {reason:?}");
+            declined += 1;
+            continue;
+        }
+        built += 1;
+        let mut expected = before.clone();
+        for (a, v) in j.finish() {
+            word(&mut expected, a, v);
+        }
+        for (i, v) in [EXIT, pairs, CURSOR].into_iter().enumerate() {
+            word(&mut mem, STACK + 4 * i as u32, v);
+            word(&mut expected, STACK + 4 * i as u32, v);
+        }
+        let mut cpu = Cpu { gpr: [0, c, 0, 0x1111, STACK, 0x2222, 0x3333, 0x4444], eip: build, ..Cpu::default() };
+        cpu.mxcsr = fpu.mxcsr;
+        cpu.x87.control = fpu.control;
+        run(&mut code, &mut cpu, &mut mem);
+        let after = abi_cpu(&cpu);
+        assert_eq!(after.esp, STACK + 12, "seed {seed} {build:#x}: ret 8");
+        assert_eq!((after.ebx, after.ebp, after.esi, after.edi), (0x1111, 0x2222, 0x3333, 0x4444));
+        assert_eq!((mem.read_u32(CURSOR), mem.read_u32(CURSOR + 4)), (Some(cursor.rows), Some(cursor.schemas)), "seed {seed} {build:#x}: cursor");
+        // The driven contact writes a record only past the contact's own rows.
+        records += u32::from(build == contact_class::DRIVEN_BUILD && cursor.schemas > schemas + 0x18 + 4 * n);
+        for (from, to) in [(rows, cursor.rows), (schemas, cursor.schemas)] {
+            for at in (from..to).step_by(4) {
+                assert_eq!(mem.read_u32(at), s.get(at), "seed {seed} {build:#x} (n {n}): buffer word {at:#x}");
+            }
+        }
+        word(&mut expected, CURSOR, cursor.rows);
+        word(&mut expected, CURSOR + 4, cursor.schemas);
+        // The masses the scaled build put back are the buffer's again.
+        for at in (BUFFER..BUFFER + 0x180).step_by(4) {
+            if let Some(w) = s.get(at) {
+                word(&mut expected, at, w);
+            }
+        }
+        // The driven build keeps the cursor's start in its second argument slot (`[esp+0x1c]`), dead
+        // stack once it returns.
+        for m in [&mut mem, &mut expected] {
+            m.bytes[(STACK - 0x1000) as usize..(STACK + 0x10) as usize].fill(0);
+            m.bytes[(BUFFER + 0x1000) as usize..(BUFFER + BUFFER_BYTES) as usize].fill(0);
+        }
+        assert_eq!(first_difference(&mem, &expected), None, "seed {seed} {build:#x} (n {n}): first different byte");
+    }
+    assert!(declined * 8 <= built, "the builders declined {declined} of {} seeds", built + declined);
+    assert!(records > 0, "no driven contact wrote its record");
+}
+
+/// Islands of contacts of every class, run whole: the call records are
+/// run by the solve once per iteration, in stream order, and the
+/// write-back, the exports and the buffer equal the lifted entry's.
+#[test]
+fn contact_subclass_islands_match_the_lifted_entry() {
+    let Some((image, base)) = ram() else { return };
+    let mut code = original(image);
+    let (mut solved, mut declined) = (0, 0);
+    let builds = [jacobian::CONTACT_BUILD, contact_class::SCALED_BUILD, contact_class::DRIVEN_BUILD];
+    for seed in 0..240u64 {
+        let mut r = Rng(0x5ca2_0000 + seed);
+        let (entities, constraints) = (1 + r.below(3), 1 + r.below(3));
+        let mut mem = base.clone();
+        random_bytes(&mut r, &mut mem, BUFFER, 0x400);
+        let args = island(&mut r, &mut mem, entities, constraints, jacobian::CONTACT_BUILD, BUFFER_BYTES);
+        let (mut rows, mut schemas, mut impulses, mut widest) = (0, 0, 0, 0);
+        for i in 0..constraints {
+            let k = r.below(3);
+            let c = CONSTRAINT + 0x100 * i;
+            let vt = VTABLES + 0x300 + 0x40 * k;
+            word(&mut mem, vt + island::CONSTRAINT_BUILD_SLOT, builds[k as usize]);
+            word(&mut mem, c, vt);
+            let n = r.below(5);
+            contact(&mut r, &mut mem, c, POINTS + 0x100 * i, PROPS + 0x100 * i, n);
+            seed_subclass(&mut r, &mut mem, c, entities);
+            rows += 0x30 * n + 0x80;
+            schemas += 0x30 + 4 * n + [0, 0x88, 0x28][k as usize];
+            impulses += n + 3;
+            widest = widest.max(0x30 * n + 0x80);
+        }
+        for (off, v) in [(0x08u32, widest), (0x0c, rows), (0x10, schemas), (0x18, impulses)] {
+            word(&mut mem, ISLAND + off, v);
+        }
+        pair_scales(&mut r, &mut mem, args.pairs);
+        let info = args.info;
+        for (off, (lo, hi)) in [(4, (0.5, 1.5)), (8, (0.05, 1.0)), (0x0c, (0.1, 1.0)), (0x10, (0.5, 1.5))] {
+            word(&mut mem, info + off, bits(&mut r, lo, hi));
+        }
+        word(&mut mem, info + 0x1c, 1 + r.below(3));
+        push_args(&mut mem, &args);
+        let fpu = fpu(seed);
+
+        let before = mem.clone();
+        let view = Flat(&before);
+        let mut j = Journal::new(&view);
+        let eax = match island::solve(&mut j, &args, fpu) {
+            Ok(eax) => eax,
+            Err(reason) => {
+                assert!(!matches!(reason, Fallback::Motion | Fallback::Tables), "seed {seed}: {reason:?}");
+                declined += 1;
+                continue;
+            }
+        };
+        solved += 1;
+        let mut expected = before.clone();
+        for (a, v) in j.finish() {
+            word(&mut expected, a, v);
+        }
+        let after = run_cpu(&mut code, &mut mem, 0x31c100, fpu);
+        assert_eq!(after.eax, eax, "seed {seed}: eax");
+        assert_eq!(after.esp, STACK + 4, "seed {seed}: cdecl");
+        assert_eq!((after.ebx, after.ebp, after.esi, after.edi), (0x1111, 0x2222, 0x3333, 0x4444));
+        for m in [&mut mem, &mut expected] {
+            m.bytes[(STACK - 0x1000) as usize..STACK as usize].fill(0);
+        }
+        assert_eq!(first_difference(&mem, &expected), None, "seed {seed}: first different byte");
+    }
+    assert!(declined <= solved, "{declined} of {} islands declined", solved + declined);
 }
 
 // ---- the motion virtuals `vt[+0x0c]` and `vt[+0x10]` ------------------------
@@ -7105,7 +7300,7 @@ fn sp_world(r: &mut Rng, mem: &mut FlatMemory) -> Vec<u32> {
     word(mem, SP_TABLE + 8, 0x0031_5f60);
     word(mem, SP_TABLE + 0xc, 0x0031_5fb0);
     word(mem, SP_BODY_TABLE + 0x14, 0x0031_aac0);
-    // The pairs' scratch virtual is one of the seven constraint classes' (the model's own, run lifted
+    // The pairs' scratch virtual is one of the nine constraint classes' (the model's own, run lifted
     // on the other side); no island holds an action, whose entities virtual no class answers.
     let classes = [0x0031_bd90u32, 0x0031_41f0, 0x0031_3c90, 0x0031_49b0, 0x0031_3520, 0x0031_4dd0, 0x0031_2b30];
     word(mem, SP_PAIR_TABLE + 0x28, classes[r.below(7) as usize]);
@@ -7242,7 +7437,7 @@ fn sp_model(code: &mut lifted::Original, mem: FlatMemory, script: SpScript) -> (
 fn havok_split_matches_lifted() {
     let Some((image, base)) = ram() else { return };
     let mut code = image.original();
-    for entry in [0x0030_e720, 0x0030_d870, 0x0030_d900, 0x0031_aac0, 0x0031_7d90, 0x0037_2200, 0x0037_2390, 0x0037_2300, 0x0037_20c0, 0x0037_2180, 0x002d_9160, 0x002d_91d0, 0x002d_8db0, 0x0031_5f60, 0x0031_5fb0, 0x0031_bd90, 0x0031_41f0, 0x0031_3c90, 0x0031_49b0, 0x0031_3520, 0x0031_4dd0, 0x0031_2b30] {
+    for entry in [0x0030_e720, 0x0030_d870, 0x0030_d900, 0x0031_aac0, 0x0031_7d90, 0x0037_2200, 0x0037_2390, 0x0037_2300, 0x0037_20c0, 0x0037_2180, 0x002d_9160, 0x002d_91d0, 0x002d_8db0, 0x0031_5f60, 0x0031_5fb0, 0x0031_bd90, 0x0031_41f0, 0x0031_3c90, 0x0031_49b0, 0x0031_3520, 0x0031_4dd0, 0x0031_2b30, 0x0031_5720, 0x0031_55f0] {
         code.prime(entry);
     }
     let (mut created, mut grouped, mut destroyed) = (0, 0, 0);

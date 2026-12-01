@@ -240,7 +240,7 @@ pub fn action_entities(m: &mut dyn GuestMemory, action: u32, _array: u32) -> Res
 /// The constraint classes' `vt[+0x28](scratch)` (`ret 4`), each a named function of its own; the
 /// class tables are `0x4153c8` (contact), `0x41498c` (ball and socket), `0x41490c` (hinge),
 /// `0x414b4c` (stiff spring), `0x414860` (limited hinge), `0x414ca4` (prismatic) and `0x4146fc`
-/// (ragdoll). The two start-up initialisers `0x414ce0` and `0x414d0c` are never in an island.
+/// (ragdoll), and the two contact subclasses `0x414d0c` and `0x414ce0`.
 pub const PAIR_CONTACT: u32 = 0x0031_bd90;
 pub const PAIR_BALL: u32 = 0x0031_41f0;
 pub const PAIR_HINGE: u32 = 0x0031_3c90;
@@ -248,8 +248,26 @@ pub const PAIR_SPRING: u32 = 0x0031_49b0;
 pub const PAIR_LIMITED: u32 = 0x0031_3520;
 pub const PAIR_PRISMATIC: u32 = 0x0031_4dd0;
 pub const PAIR_RAGDOLL: u32 = 0x0031_2b30;
+/// The mass-scaled contact's (`0x414d0c`) and the driven contact's (`0x414ce0`): the contact's words, the
+/// schema bytes (`+8`) grown by the header, scale and restore records, or by the offset record.
+pub const PAIR_CONTACT_SCALED: u32 = 0x0031_5720;
+pub const PAIR_CONTACT_DRIVEN: u32 = 0x0031_55f0;
 /// The ragdoll's float `0x45dbd8` its `+0x94` is compared against.
 const RAGDOLL_LIMIT: u32 = 0x0045_dbd8;
+
+/// `0x0031bd90`, the contact's words: they follow its manifold count `n = [+0x94]` (signed): `48n + 0x80`, `48(n + 2)`,
+/// `4n + 0x2c`, `n + 2`, the last three grown by 0x20, 4 and 1 from two points up.
+fn contact_words(m: &mut dyn GuestMemory, pair: u32) -> Result<[u32; 4], MemFault> {
+    let n = m.u32(pair.wrapping_add(0x94))?;
+    let first = n.wrapping_mul(3).wrapping_shl(4).wrapping_add(0x80);
+    let (mut bytes, mut second, mut third) = (n.wrapping_add(2).wrapping_mul(3).wrapping_shl(4), n.wrapping_mul(4).wrapping_add(0x2c), n.wrapping_add(2));
+    if (n as i32) >= 2 {
+        bytes = bytes.wrapping_add(0x20);
+        second = second.wrapping_add(4);
+        third = third.wrapping_add(1);
+    }
+    Ok([first, bytes, second, third])
+}
 
 /// `pair->vt[+0x28](scratch)`, inline: the four words a constraint adds to its island's amounts,
 /// `{0, bytes, +8, +0x0c}` (the first is always 0). A pair whose slot names another function is a
@@ -258,18 +276,19 @@ pub fn pair_scratch(m: &mut dyn GuestMemory, pair: u32) -> Result<[u32; 4], MemF
     let table = m.u32(pair)?;
     let target = m.u32(table.wrapping_add(0x28))?;
     Ok(match target {
-        // The contact's words follow its manifold count `n = [+0x94]` (signed): `48n + 0x80`, `48(n + 2)`,
-        // `4n + 0x2c`, `n + 2`, the last three grown by 0x20, 4 and 1 from two points up.
-        PAIR_CONTACT => {
-            let n = m.u32(pair.wrapping_add(0x94))?;
-            let first = n.wrapping_mul(3).wrapping_shl(4).wrapping_add(0x80);
-            let (mut bytes, mut second, mut third) = (n.wrapping_add(2).wrapping_mul(3).wrapping_shl(4), n.wrapping_mul(4).wrapping_add(0x2c), n.wrapping_add(2));
-            if (n as i32) >= 2 {
-                bytes = bytes.wrapping_add(0x20);
-                second = second.wrapping_add(4);
-                third = third.wrapping_add(1);
-            }
-            [first, bytes, second, third]
+        PAIR_CONTACT => contact_words(m, pair)?,
+        // The mass-scaled contact adds a zero-output header (0x18) and two call records (8 + 0x30 each) to the
+        // contact's schema bytes, the driven one a call record (8 + 0x20); `0x00315720` and `0x003155f0` add
+        // `0x88` and `0x28` to the contact's `+8` word.
+        PAIR_CONTACT_SCALED => {
+            let mut w = contact_words(m, pair)?;
+            w[2] = w[2].wrapping_add(0x88);
+            w
+        }
+        PAIR_CONTACT_DRIVEN => {
+            let mut w = contact_words(m, pair)?;
+            w[2] = w[2].wrapping_add(0x28);
+            w
         }
         PAIR_BALL => [0, 0x90, 0x24, 3],
         PAIR_HINGE => [0, 0xd0, 0x2c, 5],
@@ -284,7 +303,7 @@ pub fn pair_scratch(m: &mut dyn GuestMemory, pair: u32) -> Result<[u32; 4], MemF
             if held == limit { [0, 0xf0, 0x54, 6] } else { [0, 0x150, 0x6c, 9] }
         }
         // A named gap: the constraint adds nothing to its island's amounts.
-        other => logging::gap!([0; 4], "physics.pairs: a constraint's scratch virtual is {other:#x}, not one of the seven classes' (no lifted fallback); it adds nothing"),
+        other => logging::gap!([0; 4], "physics.pairs: a constraint's scratch virtual is {other:#x}, not one of the nine classes' (no lifted fallback); it adds nothing"),
     })
 }
 
@@ -708,7 +727,7 @@ mod tests {
         sort_pairs(&mut g, list, 0).unwrap();
     }
 
-    /// The seven constraint classes' scratch words, the contact's from its manifold count, the
+    /// The nine constraint classes' scratch words, the contact's from its manifold count, the
     /// ragdoll's from the float it is compared with; another function is a named stop.
     #[test]
     fn the_pair_scratch_words_follow_the_class() {
@@ -731,6 +750,11 @@ mod tests {
         assert_eq!(words(PAIR_CONTACT, 1), [0xb0, 144, 0x30, 3]);
         assert_eq!(words(PAIR_CONTACT, 2), [0xe0, 192 + 0x20, 0x34 + 4, 5]);
         assert_eq!(words(PAIR_CONTACT, u32::MAX), [0x80u32.wrapping_sub(48), 48, 0x28, 1]);
+        // The contact subclasses (`0x414d0c`, `0x414ce0`): the contact's words, `+8` grown by the records
+        // (`0x18 + 2 * 0x38`, and `0x28`), as `0x00315720` and `0x003155f0` add.
+        assert_eq!(words(PAIR_CONTACT_SCALED, 1), [0xb0, 144, 0x30 + 0x88, 3]);
+        assert_eq!(words(PAIR_CONTACT_DRIVEN, 1), [0xb0, 144, 0x30 + 0x28, 3]);
+        assert_eq!(words(PAIR_CONTACT_SCALED, 3), [0x110, 0xf0 + 0x20, 0x38 + 4 + 0x88, 6]);
         // Ragdoll: the plain words only when `+0x94` equals the float.
         assert_eq!(words(PAIR_RAGDOLL, 1.5f32.to_bits()), [0, 0xf0, 0x54, 6]);
         assert_eq!(words(PAIR_RAGDOLL, 2.0f32.to_bits()), [0, 0x150, 0x6c, 9]);
@@ -738,7 +762,7 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "not one of the seven classes")]
+    #[should_panic(expected = "not one of the nine classes")]
     fn another_pair_class_is_a_named_stop() {
         const PAIR: u32 = 0x0061_2000;
         let mut g = FakeGuest::new();

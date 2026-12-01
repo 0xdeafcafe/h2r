@@ -2594,11 +2594,14 @@ fn solve_island(m: &mut dyn GuestMemory, args: &island_solve::Args) -> Result<()
             // leaves the guest's words untouched and the island is left unsolved this step.
             Err(reason) => {
                 island_solve::count(reason);
+                // Taken once, here: `gap!` formats its arguments twice (the dedupe key, then the
+                // log line), and `take_detail` clears the text it hands out.
+                let detail = island_solve::take_detail();
                 logging::gap!(
                     std::collections::BTreeMap::new(),
                     "physics.solve: the island solve declined ({}: {}): 0x31c100 has no lifted fallback, the island {:#x} is left unsolved",
                     reason.name(),
-                    island_solve::take_detail(),
+                    detail,
                     args.island
                 )
             }

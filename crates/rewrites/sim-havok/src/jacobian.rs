@@ -51,6 +51,12 @@ pub enum Class {
     Contact,
     /// A joint class ([`crate::joint`]).
     Joint(crate::joint::Joint),
+    /// `0x00315740`: the contact with both bodies' inverse masses scaled
+    /// ([`crate::contact_class::build_scaled`]).
+    ContactScaled,
+    /// `0x00315620`: the contact whose friction rows a property drives
+    /// ([`crate::contact_class::build_driven`]).
+    ContactDriven,
 }
 
 /// The contact class's `vt[+0x24]`.
@@ -66,6 +72,8 @@ impl Class {
     pub fn of(build: u32) -> Option<Self> {
         match build {
             CONTACT_BUILD => Some(Self::Contact),
+            crate::contact_class::SCALED_BUILD => Some(Self::ContactScaled),
+            crate::contact_class::DRIVEN_BUILD => Some(Self::ContactDriven),
             _ => crate::joint::Joint::of(build).map(Self::Joint),
         }
     }
@@ -93,6 +101,8 @@ impl Class {
                 contact(j, s, fpu, &args, cursor)
             }
             Self::Joint(joint) => crate::joint::build(j, s, fpu, joint, constraint, pairs, cursor),
+            Self::ContactScaled => crate::contact_class::build_scaled(j, s, fpu, constraint, pairs, cursor),
+            Self::ContactDriven => crate::contact_class::build_driven(j, s, fpu, constraint, pairs, cursor),
         }
     }
 }

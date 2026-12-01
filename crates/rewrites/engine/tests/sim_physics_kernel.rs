@@ -224,6 +224,9 @@ fn header(g: &mut Guest, at: u32, tag: Option<u32>, rows: u32, out: u32, a: u32,
 fn entry(cmd: &Command, linear: bool, out: u32) -> (u32, u32, u32, Vec<u32>) {
     let on = |l: (u32, u32, u32), a: (u32, u32, u32)| if linear { l } else { a };
     match cmd.constraint {
+        // The oracle answers only the two row-advance callees; the call records are held to the
+        // lifted entry by `sim_havok_differential`'s contact subclass islands.
+        Constraint::Callback(_) => unreachable!("the generator makes no call records"),
         Constraint::Single(Limit::Positive) => (0x31cf97, 4, 0x31e400, vec![]),
         Constraint::Single(Limit::Free) => {
             let (h, s, p) = on((0x31db21, 4, 0x31e400), (0x31da55, 4, 0x31e472));

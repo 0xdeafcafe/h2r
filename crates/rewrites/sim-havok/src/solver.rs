@@ -61,8 +61,25 @@ pub enum Limit {
     },
 }
 
+/// A call record's function (`0x0031e0a6` runs it once per iteration, in
+/// stream order; [`crate::contact_class`]).
+#[derive(Clone, Copy, Debug)]
+pub enum Callback {
+    /// `0x00315280`: each body's inverse mass (inertia and mass lanes) is
+    /// the factor times itself, in a body's four lanes at a time, A first.
+    /// The command's bodies are the record's accumulators.
+    Scale { factors: [u32; 2] },
+    /// `0x003152f0`: each body's inverse mass is the record's saved words.
+    Restore { saved: [Vector; 2] },
+    /// `0x00315440`: the two rows from the command's first row take, in
+    /// their right-hand sides, the dot of the velocity with their normals
+    /// (three lanes).
+    Offset { velocity: Vector },
+}
+
 #[derive(Clone, Copy, Debug)]
 pub enum Constraint {
+    Callback(Callback),
     Single(Limit),
     PositivePair {
         cross: u32,
@@ -77,6 +94,7 @@ pub enum Constraint {
 impl Constraint {
     pub fn rows(self) -> usize {
         match self {
+            Self::Callback(_) => 0,
             Self::Single(_) => 1,
             Self::Friction {
                 twist_scale: Some(_),
@@ -108,6 +126,12 @@ struct Math {
     mode: Mode,
 }
 
+/// The horizontal sum of three lanes, as the guest's `addss` chain: `z + (y + x)`.
+fn reduce(csr: &mut u32, sum: Vector) -> Option<u32> {
+    let xy = simd::addss(csr, sum >> 32, sum as u32).ok()?;
+    Some(simd::addss(csr, sum >> 64, xy as u32).ok()? as u32)
+}
+
 fn splat(value: u32) -> Vector {
     u128::from(value) * (u128::MAX / u128::from(u32::MAX))
 }
@@ -123,8 +147,7 @@ impl Math {
             let linear = simd::mulps(csr, dv, normal).ok()?;
             sum = simd::addps(csr, sum, linear).ok()?;
         }
-        let xy = simd::addss(csr, sum >> 32, sum as u32).ok()?;
-        Some(simd::addss(csr, sum >> 64, xy as u32).ok()? as u32)
+        reduce(csr, sum)
     }
 
     fn add(&self, a: F80, b: F80) -> F80 {
@@ -194,6 +217,35 @@ fn apply(
     bodies[a].angular = simd::addps(csr, bodies[a].angular, da).ok()?;
     bodies[b].angular = simd::addps(csr, bodies[b].angular, db).ok()?;
     row.impulse = m.store(m.add(gain, load(row.impulse)));
+    Some(())
+}
+
+/// A call record's function (`0x0031e0a6`).
+fn call(m: &mut Math, bodies: &mut [Body], rows: &mut [Row], cmd: Command, callback: Callback) -> Option<()> {
+    let [a, b] = cmd.bodies;
+    match callback {
+        Callback::Scale { factors } => {
+            // `fld factor; fmul [mass lane]; fstp [mass lane]`, A's four lanes then B's.
+            for (body, factor) in [(a, factors[0]), (b, factors[1])] {
+                let mut lanes = [0u32; 4];
+                for (i, out) in lanes.iter_mut().enumerate() {
+                    *out = m.store(m.mul(load(factor), load((bodies[body].inverse_mass >> (32 * i)) as u32)));
+                }
+                bodies[body].inverse_mass = lanes.iter().rev().fold(0, |v, &w| v << 32 | Vector::from(w));
+            }
+        }
+        Callback::Restore { saved } => {
+            bodies[a].inverse_mass = saved[0];
+            bodies[b].inverse_mass = saved[1];
+        }
+        Callback::Offset { velocity } => {
+            for row in rows.get_mut(cmd.first_row..cmd.first_row.checked_add(2)?)? {
+                let product = simd::mulps(&mut m.mxcsr, row.normal?, velocity).ok()?;
+                let dot = reduce(&mut m.mxcsr, product)?;
+                row.set_rhs(m.store(m.add(load(dot), load(row.rhs()))));
+            }
+        }
+    }
     Some(())
 }
 
@@ -299,7 +351,7 @@ fn coupled(
             limit,
             twist_scale,
         } => (load(cross), Some(load(limit)), twist_scale),
-        Constraint::Single(_) => return None,
+        Constraint::Single(_) | Constraint::Callback(_) => return None,
     };
     let r1 = if positive {
         residual[1]
@@ -419,7 +471,20 @@ impl Stream {
                         twist_scale,
                     } => &[*cross, *limit, twist_scale.unwrap_or(0)],
                     Constraint::Single(_) => &[],
+                    Constraint::Callback(_) => &[],
                 };
+                if let Constraint::Callback(callback) = cmd.constraint {
+                    let finite_words = match callback {
+                        Callback::Scale { factors } => factors.into_iter().all(finite),
+                        Callback::Restore { saved } => saved.into_iter().all(finite_vector),
+                        Callback::Offset { velocity } => finite_vector(velocity),
+                    };
+                    if !finite_words || cmd.bodies.iter().any(|&i| i >= self.bodies.len()) {
+                        return None;
+                    }
+                    call(&mut math, &mut self.bodies, &mut self.rows, cmd, callback)?;
+                    continue;
+                }
                 if !finite(cmd.rhs_scale)
                     || !finite(cmd.velocity_scale)
                     || !operands.iter().copied().all(finite)
@@ -485,6 +550,7 @@ pub fn export(rhs: u32, scale: u32, control: u16) -> u32 {
 // implicit forms at the header's output pointer, stepping by its stride;
 // the friction forms at their own pointer and stride.
 
+use crate::contact_class::{CALL_OFFSET, CALL_RESTORE, CALL_SCALE};
 use crate::jacobian::{
     SCHEMA_CONTACT, SCHEMA_CONTACT_HEADER, SCHEMA_CONTACT_PAIR, SCHEMA_FRICTION, SCHEMA_FRICTION_TWIST,
     Scratch,
@@ -616,6 +682,9 @@ pub fn decode(s: &Scratch, start: u32, areas: Areas, params: Params) -> Option<D
     }
     loop {
         let tag = s.get(p)?;
+        // A call record names its own two bodies, and the offset its first row.
+        let mut call_bodies = None;
+        let mut call_row = None;
         let (constraint, linear, angular, size) = match tag {
             SCHEMA_END => break,
             SCHEMA_CONTACT_HEADER => {
@@ -661,6 +730,36 @@ pub fn decode(s: &Scratch, start: u32, areas: Areas, params: Params) -> Option<D
                     if twist { 0x18 } else { 0x14 },
                 )
             }
+            // A call record (`0x0031e0a6`): kind `0x0e`, its size in the second byte.
+            t if t & 0xff == 0x0e && t >> 16 == 2 => {
+                let size = (t >> 8) & 0xff;
+                let w = |off: u32| s.get(p.checked_add(8)?.checked_add(off)?);
+                let v = |off: u32| -> Option<Vector> {
+                    (0..4).try_fold(0, |v, i| Some(v | Vector::from(w(off + 4 * i)?) << (32 * i)))
+                };
+                let callback = match s.get(p.checked_add(4)?)? {
+                    CALL_SCALE if size == 0x38 => {
+                        call_bodies = Some([body(&mut d, w(0x28)?)?, body(&mut d, w(0x2c)?)?]);
+                        Callback::Scale { factors: [w(0x20)?, w(0x24)?] }
+                    }
+                    CALL_RESTORE if size == 0x38 => {
+                        call_bodies = Some([body(&mut d, w(0x28)?)?, body(&mut d, w(0x2c)?)?]);
+                        Callback::Restore { saved: [v(0)?, v(0x10)?] }
+                    }
+                    CALL_OFFSET if size == 0x28 => {
+                        // The record's row address is the first of two linear rows already decoded.
+                        let first = d.rows.iter().position(|&r| r == w(0x10).unwrap_or(1))?;
+                        let pair = d.stream.rows.get(first..first.checked_add(2)?)?;
+                        if pair.iter().any(|r| r.normal.is_none()) {
+                            return None;
+                        }
+                        call_row = Some(first);
+                        Callback::Offset { velocity: v(0)? }
+                    }
+                    _ => return None,
+                };
+                (Constraint::Callback(callback), 0, 0, size)
+            }
             _ => return None,
         };
         let output = match constraint {
@@ -676,7 +775,7 @@ pub fn decode(s: &Scratch, start: u32, areas: Areas, params: Params) -> Option<D
             // (`0x0031e631`).
             out.dest = 0;
         }
-        let first_row = d.stream.rows.len();
+        let first_row = call_row.unwrap_or(d.stream.rows.len());
         for i in 0..linear + angular {
             d.rows.push(row_at);
             let row = if i < linear {
@@ -706,7 +805,7 @@ pub fn decode(s: &Scratch, start: u32, areas: Areas, params: Params) -> Option<D
         d.stream.commands.push(Command {
             constraint,
             first_row,
-            bodies,
+            bodies: call_bodies.unwrap_or(bodies),
             rhs_scale: params.rhs_scale,
             velocity_scale: params.velocity_scale,
         });
@@ -838,6 +937,112 @@ mod tests {
         let mut s = stream(4.0);
         s.commands[0].rhs_scale = f32::NAN.to_bits();
         assert!(s.solve(1, 1.0f32.to_bits(), 0.0f32.to_bits(), 0x1f80, 0x027f).is_none());
+    }
+
+    /// Two linear rows, ahead of the commands a test appends.
+    fn callback_stream(commands: Vec<Command>) -> Stream {
+        let mut s = stream(2.0);
+        s.rows.push(Row {
+            normal: Some(v4([0.0, 1.0, 0.0, 3.0])),
+            angular_a: v4([0.0, 0.0, 0.0, 0.5]),
+            angular_b: v4([0.0; 4]),
+            impulse: 0.0f32.to_bits(),
+        });
+        s.commands = commands;
+        s
+    }
+
+    fn call(callback: Callback, first_row: usize) -> Command {
+        Command {
+            constraint: Constraint::Callback(callback),
+            first_row,
+            bodies: [0, 1],
+            rhs_scale: 1.0f32.to_bits(),
+            velocity_scale: 1.0f32.to_bits(),
+        }
+    }
+
+    /// `0x00315280` multiplies A's four inverse-mass lanes by the first factor and B's by the second;
+    /// `0x003152f0` stores the saved words back (docs/rewrites/sim-havok/havok-step.md, "Constraints").
+    #[test]
+    fn a_scale_call_scales_each_bodys_inverse_mass_and_a_restore_call_puts_it_back() {
+        let scale = Callback::Scale { factors: [2.0f32.to_bits(), 0.25f32.to_bits()] };
+        let halves = v4([0.5; 4]);
+        let solved = callback_stream(vec![call(scale, 0)]).solve(1, 1.0f32.to_bits(), 0.0f32.to_bits(), 0x1f80, 0x027f).unwrap();
+        assert_eq!(lanes(solved.bodies[0].inverse_mass), [1.0f32; 4].map(f32::to_bits));
+        assert_eq!(lanes(solved.bodies[1].inverse_mass), [0.125f32; 4].map(f32::to_bits));
+        let restore = Callback::Restore { saved: [halves, v4([0.75, 0.5, 0.25, 0.125])] };
+        let solved = callback_stream(vec![call(scale, 0), call(restore, 0)])
+            .solve(2, 1.0f32.to_bits(), 0.0f32.to_bits(), 0x1f80, 0x027f)
+            .unwrap();
+        assert_eq!(lanes(solved.bodies[0].inverse_mass), lanes(halves));
+        assert_eq!(lanes(solved.bodies[1].inverse_mass), [0.75, 0.5, 0.25, 0.125].map(f32::to_bits));
+    }
+
+    /// `0x00315440` adds the velocity's dot with each of the two rows' normals (three lanes: the
+    /// velocity's `w` is not read) to the normal's `w`, the right-hand side, in x87 and stored once.
+    /// The call owns no rows, so the correction pass leaves them.
+    #[test]
+    fn an_offset_call_adds_the_velocitys_projection_to_two_right_hand_sides() {
+        let offset = Callback::Offset { velocity: v4([0.25, 0.5, 1.0, 9.0]) };
+        let solved = callback_stream(vec![call(offset, 0)]).solve(2, 1.0f32.to_bits(), 0.0f32.to_bits(), 0x1f80, 0x027f).unwrap();
+        // Per iteration: row 0 (normal x) takes 0.25, row 1 (normal y) takes 0.5.
+        assert_eq!(solved.rows[0].rhs(), 2.5f32.to_bits());
+        assert_eq!(solved.rows[1].rhs(), 4.0f32.to_bits());
+    }
+
+    #[test]
+    fn a_call_with_a_non_finite_word_declines_the_stream() {
+        let scale = Callback::Scale { factors: [f32::NAN.to_bits(), 1.0f32.to_bits()] };
+        assert!(callback_stream(vec![call(scale, 0)]).solve(1, 1.0f32.to_bits(), 0.0f32.to_bits(), 0x1f80, 0x027f).is_none());
+        let offset = Callback::Offset { velocity: v4([f32::INFINITY, 0.0, 0.0, 0.0]) };
+        assert!(callback_stream(vec![call(offset, 0)]).solve(1, 1.0f32.to_bits(), 0.0f32.to_bits(), 0x1f80, 0x027f).is_none());
+    }
+
+    /// The decode reads a call record by its kind byte (`0x0e`) and size, its function and payload:
+    /// a zero-output header, two rows, and the offset record naming the first row.
+    #[test]
+    fn the_decode_reads_the_call_records_after_the_rows_they_name() {
+        use crate::jacobian::Scratch;
+        let (accumulators, rows, schemas, out) = (0x1000, 0x2000, 0x3000, 0x4000);
+        let mut s = Scratch::new(0x1000, 0x5000).unwrap();
+        for i in 0..2 {
+            // The leading accumulator and the island's one.
+            for off in [0x10, 0x20, 0x30, 0x40, 0x50] {
+                s.put_vector(accumulators + 0x80 * i + off, v4([0.5; 4])).unwrap();
+            }
+        }
+        for (i, row) in [v4([1.0, 0.0, 0.0, 2.0]), v4([0.0, 1.0, 0.0, 3.0])].into_iter().enumerate() {
+            let at = rows + 0x30 * i as u32;
+            s.put_vector(at, row).unwrap();
+            s.put_vector(at + 0x10, v4([0.0, 0.0, 0.0, 0.5])).unwrap();
+            s.put_vector(at + 0x20, v4([0.0; 4])).unwrap();
+        }
+        let header = [0x0001_1801, rows, out, accumulators + 0x80, accumulators, 8];
+        let mut p = schemas;
+        for w in header.into_iter().chain([0x0003_040d, 0x0003_040d]) {
+            s.put(p, w).unwrap();
+            p += 4;
+        }
+        let record = crate::contact_class::record(0x20);
+        assert_eq!(record, 0x0002_280e);
+        let velocity = [0.25f32, 0.5, 1.0, 9.0].map(f32::to_bits);
+        for (i, w) in [record, CALL_OFFSET, velocity[0], velocity[1], velocity[2], velocity[3], rows].into_iter().enumerate() {
+            s.put(p + 4 * i as u32, w).unwrap();
+        }
+        let record_at = p;
+        p += 0x28;
+        s.put(p, SCHEMA_END).unwrap();
+        let areas = Areas { accumulators, count: 1, rows, rows_end: rows + 0x60, overflow: None, impulse_words: 2 };
+        let params = Params { rhs_scale: 1.0f32.to_bits(), velocity_scale: 1.0f32.to_bits(), bias: 0, export: 0, iterations: 1, scale: 0 };
+        let d = decode(&s, schemas, areas, params).unwrap();
+        assert_eq!(d.stream.commands.len(), 3);
+        let Constraint::Callback(Callback::Offset { velocity: v }) = d.stream.commands[2].constraint else { panic!("not an offset call") };
+        assert_eq!(lanes(v), velocity);
+        assert_eq!((d.stream.commands[2].first_row, d.stream.commands[2].constraint.rows()), (0, 0));
+        // A record naming an address that is no decoded row declines.
+        s.put(record_at + 0x18, rows + 0x10).unwrap();
+        assert!(decode(&s, schemas, areas, params).is_none());
     }
 
     #[test]

@@ -420,7 +420,10 @@ pub fn gather(j: &Journal, a: &Args) -> Result<Island, Fallback> {
         let c = j.get(a.constraints.wrapping_add(4 * i)).ok_or(Memory)?;
         let vt = j.get(c).ok_or(Memory)?;
         let build = j.get(vt.wrapping_add(CONSTRAINT_BUILD_SLOT)).ok_or(Memory)?;
-        let class = jacobian::Class::of(build).ok_or(Constraint)?;
+        let class = jacobian::Class::of(build).ok_or_else(|| {
+            note("a constraint's vt[+0x24] is not a ported builder (the contact, the six joints and the two mass-scaled and driven contacts are)");
+            Constraint
+        })?;
         constraints.push((c, class));
     }
     if j.byte(TABLES_READY).ok_or(Memory)? == 0 {
