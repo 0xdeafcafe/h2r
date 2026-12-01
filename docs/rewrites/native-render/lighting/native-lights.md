@@ -111,7 +111,13 @@ the same list from sim data (`h2 disasm 0x00132220`, `0x00132a30`,
 product: `read_world` takes the light datums, the light references per
 cluster (heads `[0x004e0310]`, nodes `[0x004e0314]`), the tag table and
 the capacity of the list's allocation, and `gather` takes the view's
-visible clusters and clip from `scene_extract::visibility`.
+visible clusters and clip from `scene_extract::visibility`. The guest
+indexes the datum array, the node pool and the heads unchecked
+(`0x00132a30`, `0x0013246e`), so `read_world` refuses only a missing
+array or an unmapped read; a slot past an array's end is a record it
+reads, and `active` skips it. `read_world_why` names the read that
+failed, and the `one_frame: light reference partition unreadable` gap
+prints it.
 
 - Per visible cluster, in the order reached, each referenced light is
   tested by `0x00132a30`: live, brightness and colour tests

@@ -219,3 +219,26 @@ fn the_main_view_list_is_the_world_gathered_under_the_guests_capacity() {
         Some(gather(&world, &v, &r, &clip(&r)))
     );
 }
+
+#[test]
+fn a_chain_node_or_light_slot_past_the_arrays_end_reads_as_the_guest_does() {
+    // 0x00132a30 and 0x0013246e index their arrays unchecked: a handle whose
+    // slot is past the datum array's end is a record the guest reads, and a
+    // record not live is skipped, it does not refuse the view.
+    let mut m = guest(-1);
+    m.set_u32(ARRAY + 0x38, 4).unwrap();
+    m.set_u32(POOL + 0x38, 2).unwrap();
+    let r = reached();
+    let world = read_world(&m, &r.clusters).expect("slots past the ends read");
+    assert!(!world.lights[&handle(5)].active);
+    assert!(world.lights[&handle(6)].active);
+}
+
+#[test]
+fn an_unreadable_partition_names_what_did_not_read() {
+    let mut m = guest(-1);
+    m.set_u32(CLUSTER_LIGHTS.1, 0).unwrap();
+    let r = reached();
+    let why = read_world_why(&m, &r.clusters).unwrap_err();
+    assert_eq!(why, "no light reference pool");
+}

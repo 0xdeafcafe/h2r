@@ -147,10 +147,22 @@ pub fn gather(world: &LightWorld, view: &GatherView, reached: &Reached, clip: &C
 /// under the clip of its mode: [`read_world`] and [`gather`] in one call.
 /// `None` when the light data or the list's allocation does not read.
 pub fn main_view(m: &dyn GuestMemory, flags: u32, start: u16, clusters: &[u16], clip: &Clip) -> Option<Vec<u32>> {
-    let view = GatherView { flags, start, capacity: capacity(m)? };
-    let world = read_world(m, clusters)?;
+    main_view_why(m, flags, start, clusters, clip).ok()
+}
+
+/// [`main_view`], naming what did not read.
+pub fn main_view_why(
+    m: &dyn GuestMemory,
+    flags: u32,
+    start: u16,
+    clusters: &[u16],
+    clip: &Clip,
+) -> Result<Vec<u32>, &'static str> {
+    let capacity = capacity(m).ok_or("the list's allocation ([0x00547f88 + 0x10]) is not there")?;
+    let view = GatherView { flags, start, capacity };
+    let world = read_world_why(m, clusters)?;
     let reached = Reached { clusters: clusters.to_vec(), ..Reached::default() };
-    Some(gather(&world, &view, &reached, clip))
+    Ok(gather(&world, &view, &reached, clip))
 }
 
 /// The list's capacity, from the allocation the guest keeps at
@@ -163,57 +175,69 @@ pub fn capacity(m: &dyn GuestMemory) -> Option<usize> {
 /// Reads the world for `clusters`: the references of each, the lights
 /// they name, and the player-only lights.
 pub fn read_world(m: &dyn GuestMemory, clusters: &[u16]) -> Option<LightWorld> {
-    let array = m.u32(light::ARRAY_POINTER).ok().filter(|&p| p != 0)?;
-    if m.u32(array.checked_add(0x24)?).ok()? != light::RECORD_SIZE as u32 {
-        return None;
+    read_world_why(m, clusters).ok()
+}
+
+/// [`read_world`], naming what did not read. The guest takes a light
+/// handle's slot, a node's slot and the pool's stride unchecked
+/// (`0x00132a30`, `0x0013246e`), so only an unmapped read or a missing
+/// datum array refuses here.
+pub fn read_world_why(m: &dyn GuestMemory, clusters: &[u16]) -> Result<LightWorld, &'static str> {
+    let nz = |p: u32| Some(p).filter(|&p| p != 0);
+    let array = m.u32(light::ARRAY_POINTER).ok().and_then(nz).ok_or("no light datum array")?;
+    let size = array.checked_add(0x24).and_then(|a| m.u32(a).ok());
+    if size != Some(light::RECORD_SIZE as u32) {
+        return Err("the light datum array's record size is not the light's");
     }
-    let end = m.u32(array.checked_add(0x38)?).ok()?;
-    let data = m.u32(array.checked_add(0x44)?).ok().filter(|&p| p != 0)?;
-    if end > light::MAXIMUM_COUNT as u32 {
-        return None;
-    }
+    let end = array.checked_add(0x38).and_then(|a| m.u32(a).ok()).ok_or("light datum array header unmapped")?;
+    let data = array.checked_add(0x44).and_then(|a| m.u32(a).ok()).and_then(nz).ok_or("no light datum data")?;
+    // The slot of a handle, as `0x00132a30` takes it: the index is not
+    // tested against the array's end; a slot past it is a record the guest
+    // reads whatever it holds, and `active` refuses it by its flags.
     let slot = |handle: u32| -> Option<u32> {
-        let index = handle & 0xffff;
-        if handle == NONE || index >= end {
+        if handle == NONE {
             return None;
         }
-        data.checked_add(index * light::RECORD_SIZE as u32)
+        data.checked_add((handle & 0xffff) * light::RECORD_SIZE as u32)
     };
-    let info = |handle: u32| -> Option<LightInfo> {
-        let at = slot(handle)?;
-        Some(LightInfo {
-            active: visible::active(m, at).ok()?,
-            centre: m.vec3(at.checked_add(layout::BOUNDS_CENTRE as u32)?).ok()?,
-            radius: m.f32(at.checked_add(layout::BOUNDS_RADIUS as u32)?).ok()?,
-            cluster: m.u16(at.checked_add(CLUSTER)?).ok()?,
-        })
+    let info = |handle: u32| -> Result<LightInfo, &'static str> {
+        let read = || -> Option<LightInfo> {
+            let at = slot(handle)?;
+            Some(LightInfo {
+                active: visible::active(m, at).ok()?,
+                centre: m.vec3(at.checked_add(layout::BOUNDS_CENTRE as u32)?).ok()?,
+                radius: m.f32(at.checked_add(layout::BOUNDS_RADIUS as u32)?).ok()?,
+                cluster: m.u16(at.checked_add(CLUSTER)?).ok()?,
+            })
+        };
+        read().ok_or("a referenced light's record is unmapped")
     };
     let mut world = LightWorld::default();
-    let heads = m.u32(CLUSTER_LIGHTS.0).ok().filter(|&p| p != 0)?;
-    let pool = m.u32(CLUSTER_LIGHTS.1).ok().filter(|&p| p != 0)?;
-    let (stride, nodes_end, nodes) = (
-        m.u32(pool.checked_add(0x24)?).ok()?,
-        m.u32(pool.checked_add(0x38)?).ok()?,
-        m.u32(pool.checked_add(0x44)?).ok().filter(|&p| p != 0)?,
-    );
-    if !(12..=0x1_0000).contains(&stride) || nodes_end > 0x1_0000 {
-        return None;
-    }
+    let heads = m.u32(CLUSTER_LIGHTS.0).ok().and_then(nz).ok_or("no cluster light heads")?;
+    let pool = m.u32(CLUSTER_LIGHTS.1).ok().and_then(nz).ok_or("no light reference pool")?;
+    let pool_word = |off: u32| pool.checked_add(off).and_then(|a| m.u32(a).ok()).ok_or("light reference pool header unmapped");
+    let (stride, nodes_end, nodes) = (pool_word(0x24)?, pool_word(0x38)?, nz(pool_word(0x44)?).ok_or("no light reference nodes")?);
     for &cluster in clusters {
         if world.refs.contains_key(&cluster) {
             continue;
         }
         let mut handles = Vec::new();
-        let mut node = m.u32(heads.checked_add(4 * u32::from(cluster))?).ok()?;
-        for _ in 0..=nodes_end {
+        let mut node = heads
+            .checked_add(4 * u32::from(cluster))
+            .and_then(|a| m.u32(a).ok())
+            .ok_or("a cluster's light head is unmapped")?;
+        // The walk ends at the chain's `-1`; the pool's size bounds a chain
+        // that loops.
+        for _ in 0..=nodes_end.max(1) {
             if node == NONE {
                 break;
             }
-            if (node & 0xffff) >= nodes_end {
-                return None;
-            }
-            let at = nodes.checked_add((node & 0xffff) * stride)?;
-            let handle = m.u32(at.checked_add(4)?).ok()?;
+            let at = (node & 0xffff)
+                .checked_mul(stride)
+                .and_then(|o| nodes.checked_add(o))
+                .ok_or("a light reference node is past the address space")?;
+            let read = |off: u32| at.checked_add(off).and_then(|a| m.u32(a).ok()).ok_or("a light reference node is unmapped");
+            let handle = read(4)?;
             if handle == NONE {
                 break;
             }
@@ -221,17 +245,17 @@ pub fn read_world(m: &dyn GuestMemory, clusters: &[u16]) -> Option<LightWorld> {
             if let std::collections::hash_map::Entry::Vacant(e) = world.lights.entry(handle) {
                 e.insert(info(handle)?);
             }
-            node = m.u32(at.checked_add(8)?).ok()?;
+            node = read(8)?;
         }
         world.refs.insert(cluster, handles);
     }
-    world.player_only = player_only(m, array, end, data)?;
+    world.player_only = player_only(m, array, end, data).ok_or("the player-only lights do not read")?;
     for &handle in &world.player_only {
         if let std::collections::hash_map::Entry::Vacant(e) = world.lights.entry(handle) {
             e.insert(info(handle)?);
         }
     }
-    Some(world)
+    Ok(world)
 }
 
 /// `0x000c3950`: from the light array's slots in use, in slot order, the

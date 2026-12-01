@@ -17,10 +17,10 @@ pub(crate) fn draw_view(
     let handles = if start == u16::MAX && clusters.is_empty() {
         Vec::new()
     } else {
-        gather::main_view(mem, 0, start, clusters, clip).unwrap_or_else(|| {
+        gather::main_view_why(mem, 0, start, clusters, clip).unwrap_or_else(|why| {
             // An unreadable light partition (capacity or world clusters) is a
             // render gap: the view draws no lights, it doesn't stop the game.
-            crate::gap::once("one_frame: light reference partition unreadable");
+            crate::gap::once(format_args!("one_frame: light reference partition unreadable: {why}"));
             Vec::new()
         })
     };
