@@ -278,6 +278,14 @@ mod encoder {
                 "zerolatency",
                 "-profile:v",
                 "high",
+                "-level",
+                // A level the halved frame's macroblocks fit: x264 picks
+                // one from its size math that can land below what the
+                // frame needs (1662x830 is 5408 MBs, past level 3.2's
+                // 5120), and a device decoder rejects the configure
+                // outright when the declared level cannot hold the
+                // frame. 4.0 holds 8192.
+                "4.0",
                 "-b:v",
                 "6M",
                 "-maxrate",

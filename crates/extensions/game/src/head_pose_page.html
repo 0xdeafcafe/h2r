@@ -293,8 +293,21 @@ function emit(au) {
     report('decode config ' + decCfg.codec);
     decoder.configure(decCfg)
       .then(() => report('decode configured ' + decCfg.codec))
-      .catch(e => { lastErr = 'decode: ' + e.message;
-                    report('decode config failed: ' + e.message); videoStop(); });
+      .catch(e => {
+        // The stream's own parameter sets can understate the level the
+        // frame needs; a high 4.0 string declares enough for any halved
+        // frame and decodes the same bitstream. One retry on a fresh
+        // decoder (a failed configure closes it), then give up.
+        report('decode config failed (' + decCfg.codec + '): ' + e.message +
+               ' - retrying avc1.640028');
+        if (decoder && decoder.state !== 'closed') decoder.close();
+        decoder = new VideoDecoder({ output: onDecoded, error: onDecodeErr });
+        decCfg = { codec: 'avc1.640028', ...decOpts };
+        decoder.configure(decCfg)
+          .then(() => report('decode configured ' + decCfg.codec))
+          .catch(e2 => { lastErr = 'decode: ' + e2.message;
+                         report('decode config failed: ' + e2.message); videoStop(); });
+      });
   }
   if (decoder.state !== 'configured') return;
   if (decoder.decodeQueueSize > 40 && !key) return; // decode behind: skip to key
@@ -312,6 +325,7 @@ function resetPipe() {
 }
 
 function onDecodeErr(e) {
+  if (!decTimes.length) return; // a configure-phase failure: its catch owns it
   lastErr = 'decode: ' + e.message;
   report('decode error: ' + e.message);
   if (eyesCtl) eyesCtl.abort(); // the read throws; runEyes reconnects in 2 s
