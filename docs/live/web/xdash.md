@@ -197,6 +197,10 @@ key, click or touch. The room's TV has its own (`crtAudio.ts`).
     area's words for a friend or a message, and a message's text scrolling
     past the bars' ends ([friends.md](xdash/friends.md#the-screen)), and
     the four Live notification sounds, by ear;
+  - the main menu's server line and message of the day: their place (left
+    at the orb's, middle at the A pod's, ending 0.03 of the picture before
+    it) and their sizes at 1288 x 725
+    ([main-menu.md](xdash/main-menu.md#the-servers-line));
   - ACCOUNT's message area with no message of the day, and SIGNED IN's
     words for a device and its waiting and unreadable bars
     ([account.md](xdash/account.md#account-and-signed-in)).

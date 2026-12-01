@@ -1,7 +1,7 @@
 # The 3D dashboard's main menu
 
 Status: Built. The main menu of the [3D dashboard](../xdash.md): its orb, layout, selection and attract.
-Code: `web/src/xdash/menu.ts` (`createMainMenu`), `web/src/xdash/layout.ts`, `web/src/xdash/ball.ts`. Tests: `web/test/xdash.test.ts`.
+Code: `web/src/xdash/menu.ts` (`createMainMenu`), `web/src/xdash/layout.ts`, `web/src/xdash/ball.ts`. Tests: `web/test/xdash.test.ts`, `web/test/xdash-notice-place.test.ts`.
 Switch: none.
 
 | Piece | File | Retail counterpart |
@@ -9,6 +9,7 @@ Switch: none.
 | [The orb](#the-orb) | `ball.ts` | `Main_pod_backing01`, MainMenuOrb |
 | [The layout](#the-layout) | `layout.ts` | the main menu's scene file |
 | [The main menu](#the-main-menu) | `menu.ts` | `Update4ButtonMainMenu`, `MainMenuAttract` |
+| [The server's line](#the-servers-line) | `noticePlace.ts` | none |
 
 ## The orb
 
@@ -65,6 +66,27 @@ and slerping at a constant rate from where it is.
 
 The A/SELECT pod stays hidden and input stays closed until the level
 stops. `press` lights the select pod's glow.
+
+## The server's line
+
+Retail's main menu has no words besides its items, SELECT and A. Ours
+shows the server's name, its live games and players online, and under it
+the message of the day, as the page's own HTML (`.dx-xdash-below`, also
+what screen readers read). `XdashMenu.tsx` places and sizes it each frame
+from the replica's boxes (`noticePlace.ts`):
+
+- its left edge at the orb's left edge (`orb()`) [derived];
+- its middle at the A pod's middle (`pods()`), left-aligned, ending 0.03
+  of the picture's width before the A pod [by-eye: the owner's pick];
+- never above the lowest bar's bottom (`bars()`) [derived];
+- the server's line wraps in that width, never cut;
+- its size follows the scene, not the window: the page's `--u` for the
+  block is its value at 1288 x 725 times the orb's height on screen over
+  its height there (0.40617 of 725 px) [derived], so the words keep their
+  share of the menu at every window shape. The sizes at 1288 x 725 are
+  the page's own [by-eye].
+
+It is hidden while the A pod is (the camera moving).
 
 ## The selection's owner
 

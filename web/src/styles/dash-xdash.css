@@ -30,7 +30,9 @@
 .dx-xdash-hit:focus-visible { outline: 2px solid rgba(190, 250, 94, 0.7); outline-offset: 2px; }
 .dx-xdash-below {
   position: absolute; pointer-events: none;
-  display: flex; flex-direction: column; align-items: center; gap: calc(var(--u) * 10);
-  padding-top: calc(var(--u) * 14);
+  display: flex; flex-direction: column; align-items: flex-start; gap: calc(var(--u) * 10);
 }
-.dx-xdash-below .dx-orb-count, .dx-xdash-below .dx-motd { position: static; left: auto; top: auto; width: auto; max-width: 100%; }
+/* Left-aligned, the server's line wrapping rather than cut; --u is set by
+   XdashMenu.tsx so the words scale with the menu, not the window. */
+.dx-xdash-below .dx-orb-count, .dx-xdash-below .dx-motd { position: static; left: auto; top: auto; width: auto; max-width: 100%; text-align: left; }
+.dx-xdash-below .dx-orb-count { justify-content: flex-start; flex-wrap: wrap; white-space: normal; overflow: visible; }

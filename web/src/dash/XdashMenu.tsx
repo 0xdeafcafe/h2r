@@ -22,6 +22,7 @@ import { For, createEffect, createSignal, on, onCleanup, onMount, type JSX } fro
 import type { AccountsInput, AccountsModel, AccountsOutcome } from "../xdash/accounts";
 import { type Crop, DISC, type GamesInput, type GamesModel, type GamesOutcome } from "../xdash/games";
 import { createXdash, type Xdash } from "../xdash/scene";
+import { noticePlace, noticeUnit } from "../xdash/noticePlace";
 import { createDashSound, type NotifyCue } from "./dashSound";
 import { KEYBOARD_FIELDS, mountKeyboardInput, type KeyboardField, type KeyboardInputMount } from "./keyboardInput";
 import { inputMode } from "./input";
@@ -420,11 +421,22 @@ export default function XdashMenu(props: {
         el.style.width = `${(p.box.x1 - p.box.x0) * 100}%`;
         el.style.height = `${(p.box.y1 - p.box.y0) * 100}%`;
       }
-      // Centred under the orb, a little wider than it.
-      const o = dash.orb(), mid = (o.x0 + o.x1) / 2, w = Math.max(0.3, (o.x1 - o.x0) * 1.6);
-      below.style.left = `${(mid - w / 2) * 100}%`;
-      below.style.width = `${w * 100}%`;
-      below.style.top = `${o.y1 * 100}%`;
+      // The server's line and the message: bottom left, from the orb's left
+      // edge to a gap before the A pod, centred on it, sized with the menu
+      // (noticePlace.ts). Hidden while the pod is (the camera moving).
+      const pa = pods.find((q) => q.key === "A");
+      const pic = below.parentElement;
+      if (!pa || !pic || !pic.clientHeight) below.style.visibility = "hidden";
+      else {
+        const o = dash.orb();
+        below.style.setProperty("--u", `${noticeUnit(o, pic.clientHeight)}px`);
+        const bottom = dash.bars().reduce((m, b) => Math.max(m, b.y1), 0);
+        const at = noticePlace(o, pa.box, bottom, below.offsetHeight / pic.clientHeight);
+        below.style.left = `${at.left * 100}%`;
+        below.style.width = `${at.width * 100}%`;
+        below.style.top = `${at.top * 100}%`;
+        below.style.visibility = "";
+      }
       raf = requestAnimationFrame(frame);
     };
     raf = requestAnimationFrame(frame);
