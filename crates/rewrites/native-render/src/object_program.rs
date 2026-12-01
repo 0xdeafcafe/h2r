@@ -255,7 +255,7 @@ pub fn object_pass_shaped(
     lightmap: bool,
     shape: &mut StageShape<'_>,
 ) -> Result<ObjectPass, String> {
-    object_pass_with(pass, imp, properties, microcode, provided, fetch, lightmap, false, false, shape)
+    object_pass_with(pass, imp, properties, microcode, provided, fetch, lightmap, false, false, false, shape)
 }
 
 /// The passes of an object material's world layer `layer` at shader
@@ -303,7 +303,7 @@ pub fn object_layer_pass(
     provided: u16,
     fetch: [shaders::vsh::InputFetch; 16],
 ) -> Result<ObjectPass, String> {
-    object_pass_with(pass, imp, properties, microcode, provided, fetch, false, true, false, &mut flat_stages)
+    object_pass_with(pass, imp, properties, microcode, provided, fetch, false, true, false, false, &mut flat_stages)
 }
 
 /// [`object_layer_pass`] for a pass of world layer `layer`: in the marched
@@ -319,10 +319,11 @@ pub fn object_layer_pass_in(
     microcode: &[u8],
     provided: u16,
     fetch: [shaders::vsh::InputFetch; 16],
+    prt: bool,
     shape: &mut StageShape<'_>,
 ) -> Result<ObjectPass, String> {
     let march = layer == crate::frame_graph::reflections::LAYER;
-    object_pass_with(pass, imp, properties, microcode, provided, fetch, false, true, march, shape)
+    object_pass_with(pass, imp, properties, microcode, provided, fetch, false, true, march, prt, shape)
 }
 
 /// [`compile_object_pass`] once per distinct input: a map's models repeat
@@ -341,11 +342,12 @@ fn object_pass_with(
     lightmap: bool,
     blends: bool,
     march: bool,
+    prt: bool,
     shape: &mut StageShape<'_>,
 ) -> Result<ObjectPass, String> {
-    let key = PassInputs { pass, imp, properties, microcode, provided, fetch, lightmap, blends, march };
+    let key = PassInputs { pass, imp, properties, microcode, provided, fetch, lightmap, blends, march, prt };
     PASS_MEMO.get_or_compile(&key, || {
-        compile_object_pass(pass, imp, properties, microcode, provided, fetch, lightmap, blends, march, shape)
+        compile_object_pass(pass, imp, properties, microcode, provided, fetch, lightmap, blends, march, prt, shape)
     })
 }
 
@@ -362,6 +364,9 @@ struct PassInputs<'a> {
     blends: bool,
     /// The pass is a marched layer's ([`object_layer_pass_in`]).
     march: bool,
+    /// The pass is layer 5's variant over the PRT stream, whose constants
+    /// the draw sets from `c[68]` ([`object_layer_pass_in`]).
+    prt: bool,
 }
 
 impl PassInputs<'_> {
@@ -370,7 +375,7 @@ impl PassInputs<'_> {
         let mut h = std::collections::hash_map::DefaultHasher::new();
         (self.pass, self.imp.index, self.imp.vertex_shader, self.properties.len()).hash(&mut h);
         self.imp.pixel_shader.hash(&mut h);
-        (self.microcode, self.provided, self.fetch, self.lightmap, self.blends, self.march).hash(&mut h);
+        (self.microcode, self.provided, self.fetch, self.lightmap, self.blends, self.march, self.prt).hash(&mut h);
         h.finish()
     }
 }
@@ -386,6 +391,7 @@ struct OwnedPassInputs {
     lightmap: bool,
     blends: bool,
     march: bool,
+    prt: bool,
 }
 
 impl OwnedPassInputs {
@@ -396,6 +402,7 @@ impl OwnedPassInputs {
             && self.lightmap == k.lightmap
             && self.blends == k.blends
             && self.march == k.march
+            && self.prt == k.prt
             && self.microcode == k.microcode
             && self.properties == k.properties
             && self.imp == *k.imp
@@ -462,6 +469,7 @@ impl PassMemo {
                 lightmap: key.lightmap,
                 blends: key.blends,
                 march: key.march,
+                prt: key.prt,
             };
             bucket.push((owned, result.clone()));
         }
@@ -529,6 +537,7 @@ fn compile_object_pass(
     lightmap: bool,
     blends: bool,
     march: bool,
+    prt: bool,
     shape: &mut StageShape<'_>,
 ) -> Result<ObjectPass, String> {
     let _march = crate::program::march_scope(if march { crate::frame_graph::reflections::LAYER } else { 0 });
@@ -582,6 +591,7 @@ fn compile_object_pass(
         true,
         true,
         receives_sun(imp, lightmap, blends),
+        prt,
     )?;
     let default_final = !program.def.has_final_combiner();
     program.state = Some(state);
@@ -887,6 +897,13 @@ fn object_look_stages_with(
     Ok((look, engine))
 }
 
+/// The constants a layer-5 PRT draw sets: from `c[68]` to just below the
+/// section's decompression (`object_program_gpu::prt_constant_read`, which
+/// bounds the reads the same way; the stream's rows are written by
+/// `scene_extract::layout::prt::read` after `0x00024040`).
+const PRT_CONSTANTS: std::ops::Range<usize> =
+    frame_scene::PRT_FIRST_CONSTANT as usize..crate::program::TEXCOORD_DECOMPRESSION - 2;
+
 /// Whether an object pass sets constant `c` (hardware numbering) for
 /// instance constants `look`: the view's, the implementation's, the node
 /// rows and the decompression.
@@ -930,7 +947,7 @@ pub fn compile_object_stages(
     provided_inputs: u16,
     input_fetch: [shaders::vsh::InputFetch; 16],
 ) -> Result<MaterialProgram, String> {
-    compile_with_layer_constants(look, engine, [None; 4], microcode, alpha_test, provided_inputs, input_fetch, false, false, false, false)
+    compile_with_layer_constants(look, engine, [None; 4], microcode, alpha_test, provided_inputs, input_fetch, false, false, false, false, false)
         .map(|(program, ..)| program)
 }
 
@@ -965,6 +982,9 @@ pub fn stipple_module(module: &str, program: &MaterialProgram) -> Result<String,
 /// of `c[21..25]` it does not set are the structure parameters' (the fourth
 /// value, [`ObjectPass::structure_reads`]). `layered`: the bitmap stages
 /// whose image is a cube or a volume, sampled as that shape.
+/// `prt_constants`: layer 5's variant over the PRT stream, whose draw sets
+/// `c[68]` up to the section's decompression (`PRT_CONSTANTS`); a direct
+/// read there is the stream's.
 #[allow(clippy::too_many_arguments)]
 fn compile_with_layer_constants(
     look: &PassLook,
@@ -978,6 +998,7 @@ fn compile_with_layer_constants(
     inherits_bank_c20: bool,
     structure_constants: bool,
     sun_receive: bool,
+    prt_constants: bool,
 ) -> Result<(MaterialProgram, bool, bool, u8), String> {
     const STRUCTURE: usize = frame_scene::StructureParameters::FIRST_CONSTANT;
     let mut inherits_c18 = false;
@@ -1007,7 +1028,9 @@ fn compile_with_layer_constants(
     loop {
         let missing = |reg: vsh::SrcReg| match reg {
             vsh::SrcReg::Const { index, relative: false }
-                if !object_sets(look, usize::from(index)) && !taken.get(usize::from(index)).copied().unwrap_or(true) =>
+                if !object_sets(look, usize::from(index))
+                    && !(prt_constants && PRT_CONSTANTS.contains(&usize::from(index)))
+                    && !taken.get(usize::from(index)).copied().unwrap_or(true) =>
             {
                 Some(index)
             }
@@ -2032,6 +2055,36 @@ pub(crate) mod tests {
         );
     }
 
+    /// Layer 5's PRT draw sets `c[68]` (the entry's vector), `c[69]` (the
+    /// floats at `0x0045dbc0`, `0x0045dc10`, `0x0045e448`, `0x0045e444`) and
+    /// from `c[70]` the coefficients (`0x00024040`;
+    /// `scene_extract::layout::prt::read`). The `prt` shader template's
+    /// vertex program reads them, so the variant over the PRT stream
+    /// compiles a direct read there, up to the constant below the
+    /// decompression rows that `prt_constant_read` bounds; the plain
+    /// variant, whose items have no stream, and any other constant, do not.
+    #[test]
+    fn a_prt_variant_reads_the_constants_the_prt_draw_sets() {
+        let look = object_look(map::TagId(0xe000_0001), &lit()).unwrap();
+        let fetch = [shaders::vsh::InputFetch::Float; 16];
+        let reads = |c: u8| {
+            program(&[Inst::mac(MacOp::Dp4, Some(O::v(0)), Some(O::c(c)), None).to_out(false, OutReg::Pos, 0xf)])
+        };
+        let compile = |c: u8, prt: bool| {
+            compile_with_layer_constants(&look, EngineBound::default(), [None; 4], &reads(c), None, WORLD, fetch, false, false, false, false, prt)
+                .map(|_| ())
+        };
+        let unset = |c: u8| format!("vertex program reads c[{c}], which the object pass does not set");
+        assert_eq!(frame_scene::PRT_FIRST_CONSTANT, 68);
+        for c in [68, 69, 70, 169] {
+            assert!(compile(c, true).is_ok(), "c[{c}] is the PRT draw's");
+            assert_eq!(compile(c, false).unwrap_err(), unset(c), "an item without a stream sets nothing there");
+        }
+        for c in [67, 173] {
+            assert_eq!(compile(c, true).err(), Some(unset(c)), "c[{c}] is not a PRT constant");
+        }
+    }
+
     /// The stencil programs (`stencil_emissive`, `stencil_texture`) write
     /// every stage's coordinate, `oTn = v1 · c[19 + n].xy + c[19 + n].zw`,
     /// whether or not the pass samples the stage, and a pass binding only
@@ -2474,14 +2527,14 @@ pub(crate) mod tests {
             asked.push((b, i));
             Ok::<_, String>(TextureDim::Cube)
         };
-        let p = compile_object_pass(tag, &imp, &[], &code, WORLD, fetch, true, false, false, &mut shape).unwrap();
+        let p = compile_object_pass(tag, &imp, &[], &code, WORLD, fetch, true, false, false, false, &mut shape).unwrap();
         assert_eq!(asked, vec![(cube, 0)], "the stage's bitmap image is asked once");
         assert_eq!(p.program.stages[0], Stage::Bitmap { bitmap: cube, image: 0 });
         assert_eq!(p.program.dims[0], Some(TextureDim::Cube));
         assert_eq!(p.normalization, [false; 4], "a bitmap, not the engine's cube");
-        let flat = compile_object_pass(tag, &imp, &[], &code, WORLD, fetch, true, false, false, &mut flat_stages).unwrap();
+        let flat = compile_object_pass(tag, &imp, &[], &code, WORLD, fetch, true, false, false, false, &mut flat_stages).unwrap();
         assert_eq!(flat.program.dims[0], Some(TextureDim::D2));
-        let e = compile_object_pass(tag, &imp, &[], &code, WORLD, fetch, true, false, false, &mut |_, _| {
+        let e = compile_object_pass(tag, &imp, &[], &code, WORLD, fetch, true, false, false, false, &mut |_, _| {
             Err("layered bitmap requires a stage palette".into())
         })
         .unwrap_err();
@@ -2496,11 +2549,11 @@ pub(crate) mod tests {
         let made = std::cell::Cell::new(0);
         let compile = |provided: u16| {
             let key = PassInputs {
-                pass: tag, imp: &imp, properties: &[], microcode: &code, provided, fetch, lightmap: true, blends: false, march: false,
+                pass: tag, imp: &imp, properties: &[], microcode: &code, provided, fetch, lightmap: true, blends: false, march: false, prt: false,
             };
             memo.get_or_compile(&key, || {
                 made.set(made.get() + 1);
-                compile_object_pass(tag, &imp, &[], &code, provided, fetch, true, false, false, &mut flat_stages)
+                compile_object_pass(tag, &imp, &[], &code, provided, fetch, true, false, false, false, &mut flat_stages)
             })
         };
         let first = compile(WORLD).unwrap();
@@ -2517,7 +2570,7 @@ pub(crate) mod tests {
             let mut bad = lit();
             bad.vertex_shader = None;
             let microcode = [0u8; 4];
-            let k = PassInputs { pass: tag, imp: &bad, properties: &[], microcode: &microcode, provided: 0, fetch, march: false, lightmap: true, blends: false };
+            let k = PassInputs { pass: tag, imp: &bad, properties: &[], microcode: &microcode, provided: 0, fetch, march: false, prt: false, lightmap: true, blends: false };
             memo.get_or_compile(&k, || { *made += 1; Err("refused".into()) })
         };
         let mut n = 0;

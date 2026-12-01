@@ -329,7 +329,7 @@ meets from model parts. `native_render::light_scene::plan` gives a whole
 group's draws against the native geometry (`Resident`, each part and its
 index range there): the sorted order and duplicates kept, adjacent ranges
 of one stream, binding, class and pose joined, a part that is not held
-refused by name. The pass's scissor is the whole target cut to the view's
+refused by name. A part whose pass the light programs cannot read (`Keep::Refused`: an unsupplied constant, a fog-register read) is named once and left out of its light or shadow; the other parts draw (`skip_refused`). The pass's scissor is the whole target cut to the view's
 rect (`LAYER_SCISSOR`). A pass whose pipeline or texture group is still
 being made draws nothing that frame (`gpu_pending`).
 

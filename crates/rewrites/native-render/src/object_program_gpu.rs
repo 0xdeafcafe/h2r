@@ -3748,7 +3748,7 @@ fn compile_layer_sections(
         let compiled = if made.contains_key(&program_key) {
             None
         } else {
-        let mut compiled = object_layer_pass_in(layer, pass, imp, properties, &microcode, registers(&full), input_fetch(&full), &mut |b, i| image.dimension(b, i))
+        let mut compiled = object_layer_pass_in(layer, pass, imp, properties, &microcode, registers(&full), input_fetch(&full), prt.is_some(), &mut |b, i| image.dimension(b, i))
             .map_err(|e| format!("section {}: {}", s.index, name_unsupplied(e, &semantics, registers(&full))))?;
         if compiled.inherits_c18 && !matches!(layer, 1 | crate::layer_pass::BLOOM_LAYER) {
             return Err(format!("section {}: layer {layer} does not capture inherited c[18]", s.index));

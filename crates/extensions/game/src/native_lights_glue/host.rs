@@ -297,6 +297,7 @@ impl Glue {
                     }
                 }
                 Err(Keep::MaterialPending) => pending = true,
+                Err(why @ Keep::Refused(_)) => super::part_refused(&why),
                 Err(why) => return Err(why),
             }
         }
@@ -308,7 +309,11 @@ impl Glue {
                 let part = &objects[k];
                 let entry = first_person::model_entry(&models, part, imp as u8)
                     .ok_or(Keep::Unsupported("object light stream unavailable"))?;
-                planned.extend(world.resolve_model(c, &models, layer, &entry, &part.rows, None, false, part.aux_depth)?);
+                planned.extend(
+                    super::skip_refused(world.resolve_model(c, &models, layer, &entry, &part.rows, None, false, part.aux_depth))?
+                        .into_iter()
+                        .flatten(),
+                );
             }
             planned.sort_by_key(|p| p.layer);
         }
@@ -383,7 +388,11 @@ impl Glue {
                 let part = &objects[k].1;
                 let entry = first_person::model_entry(models, part, imp as u8)
                     .ok_or(Keep::Unsupported("object shadow stream unavailable"))?;
-                out.extend(world.resolve_shadow_model(layer, models, &entry, &part.rows, gel)?);
+                out.extend(
+                    super::skip_refused(world.resolve_shadow_model(layer, models, &entry, &part.rows, gel))?
+                        .into_iter()
+                        .flatten(),
+                );
             }
             Ok(out)
         };

@@ -111,6 +111,26 @@ fn log_gap(why: std::fmt::Arguments) {
     logging::warn_once!(target: "native_lights", "not drawn, lights: {why}");
 }
 
+/// A part whose pass the native program cannot read ([`Keep::Refused`]):
+/// named once, and that part alone is left out of the light or shadow,
+/// whose other parts draw.
+fn part_refused(why: &Keep) {
+    log_gap(format_args!("host: {why}"));
+}
+
+/// `result` with a part's refusal ([`Keep::Refused`]) taken as `None`
+/// (named once, [`part_refused`]); other errors, which end the light, pass.
+fn skip_refused<T>(result: Result<T, Keep>) -> Result<Option<T>, Keep> {
+    match result {
+        Ok(done) => Ok(Some(done)),
+        Err(why @ Keep::Refused(_)) => {
+            part_refused(&why);
+            Ok(None)
+        }
+        Err(why) => Err(why),
+    }
+}
+
 impl std::fmt::Display for Keep {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -865,6 +885,10 @@ impl LightsWorld {
                     pending = true;
                     continue;
                 }
+                Err(why @ Keep::Refused(_)) => {
+                    part_refused(&why);
+                    continue;
+                }
                 other => other?,
             };
             let compiled = resolved.compiled;
@@ -1012,6 +1036,10 @@ impl LightsWorld {
             let resolved = match resolved {
                 Err(Keep::MaterialPending) => {
                     pending = true;
+                    continue;
+                }
+                Err(why @ Keep::Refused(_)) => {
+                    part_refused(&why);
                     continue;
                 }
                 other => other?,
@@ -1618,6 +1646,19 @@ impl RunPass {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A part whose pass cannot be read costs that part: its light's other
+    /// parts draw. Loading, missing or unsupported state still ends the
+    /// light, as before.
+    #[test]
+    fn a_refused_part_is_skipped_and_other_errors_end_the_light() {
+        assert_eq!(skip_refused(Ok(3)).unwrap(), Some(3));
+        let refused = Keep::Refused("shadow vertex program reads unsupplied c[18]".into());
+        assert_eq!(skip_refused::<u8>(Err(refused)).unwrap(), None);
+        for why in [Keep::MaterialPending, Keep::NoMaterial, Keep::Unsupported("a light scissor from the device")] {
+            assert!(skip_refused::<u8>(Err(why)).is_err());
+        }
+    }
 
     #[test]
     fn a_pass_whose_gpu_work_is_still_being_made_waits_and_other_refusals_do_not() {
