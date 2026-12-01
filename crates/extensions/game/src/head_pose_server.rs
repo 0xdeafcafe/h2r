@@ -6,12 +6,15 @@
 //! ([`PAGE`], embedded beside this module, no build step), and `POST
 //! /pose` with one JSON object is a producer speaking to
 //! `input::head_look` — `{yaw, pitch}` the pose (radians, the game's
-//! axes; the page maps the headset's), `{recenter: true}` a recalibration
-//! to looking straight, `{stop: true}` the producer gone. The USB route
-//! is `adb reverse tcp:<port> tcp:<port>` on the headset and the page at
-//! `http://localhost:<port>/` (loopback is a secure context, so WebXR
-//! sessions start); a WLAN route needs the page over HTTPS, which this
-//! server is not.
+//! axes; the page maps the headset's), `{dyaw, dpitch}` the head's
+//! motion since the last POST (the page's form: an absolute pose every
+//! frame would re-turn the body by the same window's excess each tick,
+//! a motion lets the edge spend it turn by turn), `{recenter: true}` a
+//! recalibration to looking straight, `{stop: true}` the producer gone.
+//! The USB route is `adb reverse tcp:<port> tcp:<port>` on the headset
+//! and the page at `http://localhost:<port>/` (loopback is a secure
+//! context, so WebXR sessions start); a WLAN route needs the page over
+//! HTTPS, which this server is not.
 //!
 //! `GET /eyes` is the eye stream: the presented frame as Annex-B H.264
 //! ([`crate::head_eyes`], docs/extensions/game/vr-head-look.md, "The
@@ -51,6 +54,8 @@ const EYES_WAIT: Duration = Duration::from_secs(5);
 pub struct PoseParams {
     pub yaw: Option<f32>,
     pub pitch: Option<f32>,
+    pub dyaw: Option<f32>,
+    pub dpitch: Option<f32>,
     #[serde(default)]
     pub recenter: bool,
     #[serde(default)]
@@ -62,6 +67,10 @@ pub struct PoseParams {
 pub enum PoseAction {
     /// The pose: player 0's head yaw and pitch.
     Pose(f32, f32),
+    /// The head's motion since the last POST: what the window's edge
+    /// spends turn by turn instead of re-taking one absolute excess
+    /// every frame (the page's form).
+    Turn(f32, f32),
     /// Looking straight is the new zero.
     Recenter,
     /// The producer is gone.
@@ -73,11 +82,26 @@ impl PoseParams {
     /// pose (both angles, finite) nor one of the two one-shots.
     pub fn action(&self) -> Option<PoseAction> {
         if self.stop {
-            return (self.yaw.is_none() && self.pitch.is_none() && !self.recenter)
+            return (self.yaw.is_none()
+                && self.pitch.is_none()
+                && self.dyaw.is_none()
+                && self.dpitch.is_none()
+                && !self.recenter)
                 .then_some(PoseAction::Stop);
         }
         if self.recenter {
-            return (self.yaw.is_none() && self.pitch.is_none()).then_some(PoseAction::Recenter);
+            return (self.yaw.is_none()
+                && self.pitch.is_none()
+                && self.dyaw.is_none()
+                && self.dpitch.is_none())
+                .then_some(PoseAction::Recenter);
+        }
+        if let (Some(yaw), Some(pitch)) = (self.dyaw, self.dpitch) {
+            return (yaw.is_finite()
+                && pitch.is_finite()
+                && self.yaw.is_none()
+                && self.pitch.is_none())
+                .then_some(PoseAction::Turn(yaw, pitch));
         }
         match (self.yaw, self.pitch) {
             (Some(yaw), Some(pitch)) if yaw.is_finite() && pitch.is_finite() => {
@@ -92,6 +116,7 @@ impl PoseParams {
 pub fn apply(action: PoseAction) {
     match action {
         PoseAction::Pose(yaw, pitch) => input::head_look::set(0, yaw, pitch),
+        PoseAction::Turn(yaw, pitch) => input::head_look::add(yaw, pitch),
         PoseAction::Recenter => input::head_look::recenter(),
         PoseAction::Stop => input::head_look::clear(),
     }
@@ -174,7 +199,8 @@ fn serve(mut stream: TcpStream) {
                     None => (
                         "HTTP/1.1 400 Bad Request",
                         "text/plain",
-                        b"{yaw, pitch} | {recenter: true} | {stop: true}".to_vec(),
+                        b"{yaw, pitch} | {dyaw, dpitch} | {recenter: true} | {stop: true}"
+                            .to_vec(),
                     ),
                 }
             }
@@ -182,7 +208,7 @@ fn serve(mut stream: TcpStream) {
         };
         let (status, kind, body) = answer;
         let head = format!(
-            "{status}\r\ncontent-type: {kind}\r\ncontent-length: {}\r\nconnection: keep-alive\r\n\r\n",
+            "{status}\r\ncontent-type: {kind}\r\ncontent-length: {}\r\ncache-control: no-store\r\nconnection: keep-alive\r\n\r\n",
             body.len()
         );
         if stream.write_all(head.as_bytes()).is_err()
@@ -307,6 +333,13 @@ mod tests {
             Some(PoseAction::Pose(0.2, -0.1))
         );
         assert_eq!(
+            serde_json::from_str::<PoseParams>(r#"{"dyaw":0.2,"dpitch":-0.1}"#)
+                .unwrap()
+                .action(),
+            Some(PoseAction::Turn(0.2, -0.1)),
+            "the page's form: the motion since the last POST"
+        );
+        assert_eq!(
             serde_json::from_str::<PoseParams>(r#"{"recenter":true}"#)
                 .unwrap()
                 .action(),
@@ -332,6 +365,13 @@ mod tests {
                 .action(),
             None,
             "a one-shot takes no pose"
+        );
+        assert_eq!(
+            serde_json::from_str::<PoseParams>(r#"{"dyaw":0.2,"pitch":-0.1}"#)
+                .unwrap()
+                .action(),
+            None,
+            "the two forms do not mix"
         );
         assert_eq!(
             serde_json::from_str::<PoseParams>(r#"{"yaw":0.2,"pitch":null}"#)

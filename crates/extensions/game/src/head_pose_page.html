@@ -29,11 +29,11 @@
            font-size: 30px; font-weight: 800; letter-spacing: .06em; color: #06121f;
            background: var(--accent); border: 0; border-radius: 14px; cursor: pointer; }
   #start:disabled { background: #262626; color: #555; cursor: default; }
-  #recenter, #video, #vr { min-height: 48px; padding: 0 28px; font-size: 17px;
+  #recenter, #video { min-height: 48px; padding: 0 28px; font-size: 17px;
               font-weight: 600; color: var(--text); background: #242424;
               border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
-  #recenter:disabled, #video:disabled, #vr:disabled { color: #555; cursor: default; }
-  #video, #vr { margin-left: 10px; margin-top: 14px; }
+  #recenter:disabled, #video:disabled { color: #555; cursor: default; }
+  #video { margin-left: 10px; margin-top: 14px; }
   #status { margin-top: 18px; min-height: 2.6em; white-space: pre-wrap;
             font: 13px/1.6 ui-monospace, monospace; color: var(--dim); }
   footer { margin-top: 22px; font-size: 12px; color: var(--dim); }
@@ -43,10 +43,9 @@
 <canvas id="eyes"></canvas>
 <main>
   <h1>h2 head pose</h1>
-  <button id="start" disabled>START</button>
+  <button id="start" disabled>Enter VR</button>
   <button id="recenter" disabled>Recenter</button>
   <button id="video">Video</button>
-  <button id="vr" hidden>Enter VR</button>
   <p id="status">checking WebXR&hellip;</p>
   <footer id="foot"></footer>
 </main>
@@ -56,7 +55,6 @@ const statusEl = document.getElementById('status');
 const startBtn = document.getElementById('start');
 const recenterBtn = document.getElementById('recenter');
 const videoBtn = document.getElementById('video');
-const vrBtn = document.getElementById('vr');
 const eyesCanvas = document.getElementById('eyes');
 const footEl = document.getElementById('foot');
 
@@ -67,6 +65,7 @@ footEl.textContent = 'USB: adb reverse tcp:' + port + ' tcp:' + port +
 let session = null, refSpace = null, q0 = null;
 let samples = 0, errors = 0, failStreak = 0, lost = false;
 let pendingRecenter = false, lastUi = 0;
+let lastYaw = 0, lastPitch = 0; // the last pose sent, to difference against
 
 function setStatus(t) { statusEl.textContent = t; }
 
@@ -119,6 +118,7 @@ function onFrame(time, frame) {
     // One-shot: a recenter sends {"recenter":true} in place of this frame's sample.
     pendingRecenter = false;
     q0 = q;
+    lastYaw = 0; lastPitch = 0; // the reference moved: differences restart
     post({ recenter: true });
   } else {
     // delta = current * inverse(reference), then YXZ yaw/pitch in WebXR axes.
@@ -129,7 +129,15 @@ function onFrame(time, frame) {
     // game_pitch = euler_pitch (about X).
     yaw = -e[0];
     pitch = e[1];
-    post({ yaw: +yaw.toFixed(4), pitch: +pitch.toFixed(4) });
+    // The pose goes over as its difference from the last one: an absolute
+    // pose every frame would re-turn the body by the same window's excess
+    // each tick (the spin), a difference lets the game's edge spend it
+    // turn by turn. Yaw differences wrap to the short way round.
+    let dy = yaw - lastYaw;
+    dy = ((dy + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
+    const dp = pitch - lastPitch;
+    lastYaw = yaw; lastPitch = pitch;
+    post({ dyaw: +dy.toFixed(4), dpitch: +dp.toFixed(4) });
     samples++;
   }
 
@@ -150,6 +158,7 @@ function onEnd() {
   const sent = samples, errs = errors;
   session = null; refSpace = null; q0 = null; pendingRecenter = false;
   vrOn = false; poseLine = '';
+  lastYaw = 0; lastPitch = 0;
   samples = 0; errors = 0; failStreak = 0; lost = false;
   post({ stop: true }); // one-shot on session end
   startBtn.disabled = false;
@@ -160,6 +169,10 @@ function onEnd() {
 async function start() {
   startBtn.disabled = true;
   recenterBtn.disabled = true;
+  // One button does the lot: the stream, the session, and the drawing.
+  // Without WebCodecs the session still runs - pose alone - and the
+  // status says what is missing.
+  if (!eyesOn && typeof VideoDecoder === 'function') videoStart();
   setStatus('requesting session…');
   try {
     session = await navigator.xr.requestSession('immersive-vr',
@@ -173,7 +186,11 @@ async function start() {
   }
   session.addEventListener('end', onEnd);
   recenterBtn.disabled = false;
-  setStatus('running - waiting for first pose');
+  if (typeof VideoDecoder === 'undefined')
+    setStatus('running - pose only, no WebCodecs video in this browser');
+  else
+    setStatus('running - waiting for first pose');
+  await initGl(session);
   session.requestAnimationFrame(onFrame);
 }
 
@@ -184,9 +201,8 @@ recenterBtn.addEventListener('click', () => { pendingRecenter = true; });
 if (!('xr' in navigator)) {
   setStatus('WebXR not available in this browser');
 } else {
-  vrBtn.hidden = false;
   navigator.xr.isSessionSupported('immersive-vr').then(ok => {
-    if (ok) { startBtn.disabled = false; setStatus('ready - press START'); }
+    if (ok) { startBtn.disabled = false; setStatus('ready - press Enter VR'); }
     else setStatus('immersive-vr not supported on this device');
   }).catch(() => setStatus('could not query WebXR support'));
 }
@@ -196,8 +212,9 @@ if (!('xr' in navigator)) {
 // de-chunks and merges freely, so the split runs here: an access unit is
 // an aud start code (nal type 9, sps 7 accepted too) up to the next one.
 const eyesCtx = eyesCanvas.getContext('2d');
-const decCfg = { codec: 'avc1.64001E', optimizeForLatency: true,
+const decOpts = { optimizeForLatency: true,
   avc: { format: 'annexb' } }; // annexb: chunks carry start codes, no avcC
+let decCfg = null; // derived from the stream's own SPS at the first key
 let eyesOn = false, eyesCtl = null, eyesRun = 0, eyesState = 'off', lastErr = '';
 let auTail = new Uint8Array(0), haveKey = false, ts = 0, decoder = null;
 let decTimes = [], poseLine = '';
@@ -241,11 +258,31 @@ function hasSlice(au) {
   return nalTypes(au).some(v => v === 1 || v === 5);
 }
 
+// The config's codec string comes off the stream's own parameter sets:
+// profile, constraint and level bytes straight off the first SPS, so what
+// is configured is what x264 actually emitted, not a guess at it.
+function spsOf(au) {
+  for (let i = 0; i + 6 < au.length; i++) {
+    if (!au[i] && !au[i+1] && au[i+2] === 1 && (au[i+3] & 0x1f) === 7)
+      return [au[i+4], au[i+5], au[i+6]];
+  }
+  return null;
+}
+
 function emit(au) {
-  if (!decoder || decoder.state !== 'configured') return;
+  if (!decoder || decoder.state === 'closed') return;
   if (!hasSlice(au)) return; // parameter sets alone wait for their picture
   const key = isKey(au);
-  if (!haveKey) { if (!key) return; haveKey = true; } // hold until the first key
+  if (!haveKey) {
+    if (!key) return; // hold until the first key
+    haveKey = true;
+    const sps = spsOf(au);
+    if (!sps) return; // no parameter sets with the key: wait for a set
+    decCfg = { codec: 'avc1' + sps.map(b => b.toString(16).padStart(2, '0')).join(''),
+               ...decOpts };
+    decoder.configure(decCfg).catch(e => { lastErr = 'decode: ' + e.message; videoStop(); });
+  }
+  if (decoder.state !== 'configured') return;
   if (decoder.decodeQueueSize > 40 && !key) return; // decode behind: skip to key
   decoder.decode(new EncodedVideoChunk(
     { type: key ? 'key' : 'delta', timestamp: ts, data: au }));
@@ -256,8 +293,8 @@ function resetPipe() {
   if (decoder && decoder.state !== 'closed') decoder.close();
   decoder = new VideoDecoder({ output: onDecoded, error: onDecodeErr });
   lastErr = '';
+  decCfg = null;
   auTail = new Uint8Array(0); haveKey = false; ts = 0;
-  decoder.configure(decCfg).catch(e => { lastErr = 'decode: ' + e.message; videoStop(); });
 }
 
 function onDecodeErr(e) {
@@ -410,14 +447,6 @@ function drawEyes(pose) {
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
 }
-
-vrBtn.addEventListener('click', async () => {
-  vrBtn.disabled = true;
-  if (!eyesOn) videoStart(); // the headset wants the stream too
-  if (!session) await start(); // existing flow: session plus pose loop
-  if (session) await initGl(session); // same session onFrame animates
-  vrBtn.disabled = false;
-});
 
 // status is one line at 4 Hz: pose part while a session runs, eyes part while
 // the stream is on; one-shot messages stand when neither is active
