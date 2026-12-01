@@ -20,10 +20,10 @@
 //! path is Rust: the built-in names, the base level's own values, every
 //! export, the scale and gate functions, the parent's value, and the
 //! weapon (`ff5f0`), machine and crate (`11bd60`), unit (`c6b90`), biped
-//! (`de3b0`), projectile (`fbe70`) and device (`106d70`) levels' imports
+//! (`de3b0`), vehicle (`f6d10`), projectile (`fbe70`) and device (`106d70`) levels' imports
 //! ([`levels`], [`types`]). Anything else is declined, named
 //! ([`Decline`]), and the guest answers: a scripted override (body `+c0`
-//! bit 9), an import the vehicle level (`f6d10`) or a base callout answers,
+//! bit 9), an import a base callout answers,
 //! the unit's animation ratio, curve kinds 9 and 10, an operand off the exact path, a read
 //! that faults, a recursion deeper than [`MAX_DEPTH`].
 //!
@@ -841,12 +841,7 @@ impl<M: Memory> Eval<'_, M> {
                 } else if handler == g.device_import {
                     self.device(body, name)?
                 } else if handler == g.vehicle_import {
-                    // Its values are the guest's: a name it answers
-                    // declines, any other goes on to the next level.
-                    if self.k().levels.vehicle_answers(name) {
-                        return Err(Decline::Import);
-                    }
-                    None
+                    self.vehicle(body, name)?
                 } else {
                     return Err(Decline::Import);
                 };

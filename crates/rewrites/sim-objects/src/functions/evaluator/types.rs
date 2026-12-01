@@ -9,13 +9,9 @@
 //! Each handler answers `Some((value, active))` for a name it knows, with
 //! active "value above zero", and `None` for one it does not (retail's `al`
 //! 0, nothing stored): the import dispatcher then asks the next level. The
-//! steps still the guest's decline ([`Decline::Import`]):
-//!
-//! - every name the vehicle's handler answers (its values come from
-//!   `f78b0`, `f78e0`, `24590`, `f5d70` and x87 dot products over the
-//!   body's vectors, which are not carried). The names are told apart
-//!   from the ones it does not answer, so a name no level of a vehicle
-//!   answers still reaches the next level.
+//! vehicle's handler is in [`vehicle`].
+
+mod vehicle;
 
 use super::{Decline, Eval, Memory, NONE, R};
 use sim_core::det;
@@ -77,17 +73,27 @@ pub struct LevelNames {
     /// (sign extended): the chain's names are the first and the first plus
     /// the step.
     pub vehicle_chain: [[u32; 2]; 5],
+    pub vehicle_k: VehicleConstants,
 }
 
-impl LevelNames {
-    /// Whether `f6d10` answers `name`.
-    pub fn vehicle_answers(&self, name: u32) -> bool {
-        self.vehicle.contains(&name)
-            || self
-                .vehicle_chain
-                .iter()
-                .any(|[first, step]| name == *first || name == first.wrapping_add(*step))
-    }
+/// The image constants `f6d10` reads (f32 bits).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct VehicleConstants {
+    /// `[45dbbc]`: the mean's factor, and `f5d70`'s hold time.
+    pub half: u32,
+    /// `[45dc54]`: the definition's `+204` and `+208` scale.
+    pub speed_scale: u32,
+    /// `[45dc5c]`: the blend weight's step per count of body `+34c`.
+    pub blend_scale: u32,
+    /// `[45dc70]`: the floor `f78b0` and the `f7380` division test `|y|`
+    /// against.
+    pub floor: u32,
+    /// `[4407b8]`: `f77ae`'s offset.
+    pub offset: u32,
+    /// The `push imm32` at `f75fb`: the limit of `f75e5`'s ratio.
+    pub side_limit: u32,
+    /// The `push imm32` at `f77ae`: the limit of that case's ratio.
+    pub forward_limit: u32,
 }
 
 /// The x87's rounding: the precision-control field of its control word.
@@ -293,12 +299,12 @@ impl<M: Memory> Eval<'_, M> {
     }
 
     /// `d1210`: the unit's import fraction. Nothing while the ramp's level
-    /// (body `+208`) is not above zero. With its hold (`+20c`) zero, the
+    /// (body `+334`) is not above zero. With its hold (`+338`) zero, the
     /// level over the definition's rise (`+1d4`), or one when the rise is
     /// not above the level; else, while the level is above the hold, the
     /// level less the hold over the definition's fall (`+1dc`), or nothing.
     fn import_fraction(&mut self, body: u32) -> R<u32> {
-        let (level, hold) = (self.w(body.wrapping_add(0x208))?, self.w(body.wrapping_add(0x20c))?);
+        let (level, hold) = (self.w(body.wrapping_add(0x334))?, self.w(body.wrapping_add(0x338))?);
         if !self.above(level, 0) {
             return Ok(0);
         }

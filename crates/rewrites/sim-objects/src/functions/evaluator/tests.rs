@@ -211,6 +211,15 @@ const LEVELS: types::LevelNames = types::LevelNames {
     device_groups: GROUPS_PTR,
     vehicle: vehicle_names(),
     vehicle_chain: [[640, 3], [650, 3], [660, 3], [670, 3], [680, 3]],
+    vehicle_k: types::VehicleConstants {
+        half: 0.5f32.to_bits(),
+        speed_scale: 2.0f32.to_bits(),
+        blend_scale: 0.25f32.to_bits(),
+        floor: 0.001f32.to_bits(),
+        offset: 0.5f32.to_bits(),
+        side_limit: 0.3f32.to_bits(),
+        forward_limit: 4.0f32.to_bits(),
+    },
 };
 
 /// `bc970`'s constants, made up.
@@ -1346,17 +1355,17 @@ fn a_units_import_fraction_follows_its_ramp() {
     answers(&mut lib, &ram, 302, 0.0);
     ram.setf(DEF + 0x1d4, 2.0);
     ram.setf(DEF + 0x1dc, 0.5);
-    ram.setf(BODY + 0x208, 0.5);
+    ram.setf(BODY + 0x334, 0.5);
     answers(&mut lib, &ram, 302, 0.25);
     // A rise not above the level: one.
     ram.setf(DEF + 0x1d4, 0.25);
     answers(&mut lib, &ram, 302, 1.0);
     // Held: the level less the hold over the fall, or nothing at or below
     // the hold.
-    ram.setf(BODY + 0x20c, 0.25);
-    ram.setf(BODY + 0x208, 0.5);
+    ram.setf(BODY + 0x338, 0.25);
+    ram.setf(BODY + 0x334, 0.5);
     answers(&mut lib, &ram, 302, 0.5);
-    ram.setf(BODY + 0x208, 0.25);
+    ram.setf(BODY + 0x334, 0.25);
     answers(&mut lib, &ram, 302, 0.0);
 }
 
@@ -1630,16 +1639,241 @@ fn a_devices_names() {
     assert_eq!(value(&mut lib, &ram, OBJECT, UNKNOWN), Ok(UNANSWERED));
 }
 
-#[test]
-fn a_vehicles_names_are_the_guests_and_the_rest_pass_on() {
-    let (ram, mut lib) = typed_world(8);
-    for name in vehicle_names().into_iter().chain([640, 643, 650, 653, 660, 663, 670, 673, 680, 683]) {
-        assert_eq!(value(&mut lib, &ram, OBJECT, name), Err(Decline::Import), "name {name}");
+/// Set the three-vector at `at`.
+fn set_vec(ram: &mut Ram, at: u32, v: [f32; 3]) {
+    for (i, x) in v.into_iter().enumerate() {
+        ram.setf(at + 4 * i as u32, x);
     }
+}
+
+#[test]
+fn a_vehicles_names_it_does_not_know_pass_on() {
+    let (ram, mut lib) = typed_world(8);
     for name in [UNKNOWN, 630, 641, 644, 682, 684] {
         assert_eq!(value(&mut lib, &ram, OBJECT, name), Ok(UNANSWERED), "name {name}");
     }
-    assert!(LEVELS.vehicle_answers(615) && !LEVELS.vehicle_answers(644));
+}
+
+#[test]
+fn a_vehicles_ratios_divide_a_speed_by_a_limit() {
+    let (mut ram, mut lib) = typed_world(8);
+    // `body +a / def +b` (`f6ed7`, `f7642`, `f773e`, `f779b`): a limit at
+    // the floor is zero.
+    for (names, a, b) in [
+        (&[608][..], 0x378, 0x264),
+        (&[673], 0x368, 0x20c),
+        (&[622], 0x36c, 0x20c),
+        (&[623, 624, 627, 629], 0x360, 0x20c),
+    ] {
+        ram.setf(BODY + a, 0.5);
+        ram.setf(DEF + b, 0.0);
+        for &name in names {
+            answers(&mut lib, &ram, name, 0.0);
+        }
+        ram.setf(DEF + b, 2.0);
+        for &name in names {
+            answers(&mut lib, &ram, name, 0.25);
+        }
+        ram.setf(BODY + a, 8.0);
+        for &name in names {
+            answers(&mut lib, &ram, name, 1.0);
+        }
+        ram.setf(BODY + a, -1.0);
+        for &name in names {
+            answers(&mut lib, &ram, name, 0.0);
+        }
+        ram.setf(BODY + a, 0.0);
+    }
+    // Body floats, clamped.
+    for (name, a) in [(603, 0x370), (606, 0x374), (615, 0x3fc)] {
+        ram.setf(BODY + a, 0.5);
+        answers(&mut lib, &ram, name, 0.5);
+        ram.setf(BODY + a, 3.0);
+        answers(&mut lib, &ram, name, 1.0);
+        ram.setf(BODY + a, 0.0);
+    }
+}
+
+#[test]
+fn a_vehicles_speeds_over_its_limits() {
+    let (mut ram, mut lib) = typed_world(8);
+    // `|def +1f4|` 2, `|def +1f8|` 4: limit 0 is 2, limit 2 is 4.
+    ram.setf(DEF + 0x1f4, -2.0);
+    ram.setf(DEF + 0x1f8, 4.0);
+    ram.setf(DEF + 0x22c, 1.0);
+    ram.setf(DEF + 0x230, -8.0);
+    ram.setf(DEF + 0x204, -4.0);
+    ram.setf(DEF + 0x208, 2.0);
+    // `|body +354|` over limit 2 (`f732a`, `f7835`).
+    ram.setf(BODY + 0x354, -1.0);
+    for name in [616, 625, 626, 680, 683] {
+        answers(&mut lib, &ram, name, 0.25);
+    }
+    // `|body +35c|` over `|def +204| * 2` (`f6e3f`), `|def +208| * 2`
+    // (`f6ea3`), and the larger of the two (`f72af`).
+    ram.setf(BODY + 0x35c, -2.0);
+    answers(&mut lib, &ram, 602, 0.25);
+    answers(&mut lib, &ram, 640, 0.5);
+    answers(&mut lib, &ram, 650, 0.25);
+    // `|body +358|` over `|def +22c|` (`f6e75`), `|def +230|` (`f6ef6`),
+    // and the larger of the two (`f74a2`).
+    ram.setf(BODY + 0x358, 2.0);
+    answers(&mut lib, &ram, 643, 1.0);
+    answers(&mut lib, &ram, 609, 0.25);
+    answers(&mut lib, &ram, 660, 0.25);
+    // `f7655`: the larger of the speed over limit 2 and `|body +358|` over
+    // the second pair.
+    answers(&mut lib, &ram, 670, 0.25);
+    ram.setf(BODY + 0x354, 3.0);
+    answers(&mut lib, &ram, 670, 0.75);
+    // The sum and difference of the two speeds (`f7751`, `f7718`).
+    ram.setf(BODY + 0x354, 1.0);
+    ram.setf(BODY + 0x35c, 2.0);
+    answers(&mut lib, &ram, 617, 0.75);
+    answers(&mut lib, &ram, 621, 0.25);
+    // `f71e2`: the positive part of `body +354` over limit 0.
+    answers(&mut lib, &ram, 610, 0.5);
+    ram.setf(BODY + 0x354, -1.0);
+    answers(&mut lib, &ram, 610, 0.0);
+    // `f7380`: the negative part over `|def +1f8|`, nothing without one.
+    answers(&mut lib, &ram, 600, 0.25);
+    ram.setf(BODY + 0x354, 1.0);
+    answers(&mut lib, &ram, 600, 0.0);
+    ram.setf(BODY + 0x354, -1.0);
+    ram.setf(DEF + 0x1f8, 0.0);
+    answers(&mut lib, &ram, 600, 0.0);
+    ram.setf(DEF + 0x1f8, 4.0);
+    // `f6f24`: `|body +90 * +84 + +8c * +80 + +7c * +88|` over limit 2.
+    set_vec(&mut ram, BODY + 0x7c, [1.0, 1.0, 1.0]);
+    set_vec(&mut ram, BODY + 0x88, [0.5, 0.0, 0.0]);
+    ram.setf(BODY + 0x90, 0.0);
+    answers(&mut lib, &ram, 601, 0.125);
+}
+
+#[test]
+fn a_vehicles_vector_speeds() {
+    let (mut ram, mut lib) = typed_world(8);
+    ram.setf(DEF + 0x1f4, 2.0);
+    set_vec(&mut ram, BODY + 0x88, [3.0, 4.0, 0.0]);
+    // The length of body `+88` over the larger of `|def +1f4|` and `|def
+    // +1f8|`: always (`f702b`), with a bit of body `+4` (`f742f`), with
+    // body `+34f` (`f74f8`).
+    ram.setf(DEF + 0x1f8, 8.0);
+    answers(&mut lib, &ram, 611, 0.625);
+    answers(&mut lib, &ram, 663, 0.0);
+    answers(&mut lib, &ram, 619, 0.0);
+    ram.set8(BODY + 4, 4);
+    ram.set8(BODY + 0x34f, 1);
+    answers(&mut lib, &ram, 663, 0.625);
+    answers(&mut lib, &ram, 619, 0.625);
+    // `f77ae`: `(length / |def +1f4| * body +374 - [4407b8]) / [f77af]`.
+    ram.setf(BODY + 0x374, 0.5);
+    answers(&mut lib, &ram, 628, 0.1875);
+    // `f7576`: `|body +78 * +90 + +74 * +8c + +88 * +70|` over the larger
+    // of `|def +1f4|` and `|def +1f8|`.
+    set_vec(&mut ram, BODY + 0x70, [1.0, 2.0, 3.0]);
+    set_vec(&mut ram, BODY + 0x88, [1.0, 0.0, 0.0]);
+    ram.setf(BODY + 0x90, 2.0);
+    // 3 * 2 + 0 + 1 * 1 = 7.
+    answers(&mut lib, &ram, 620, 0.875);
+    // `f723d`: the cross product of body `+70` and `+7c`, dotted with
+    // body `+88`, over limit 2.
+    set_vec(&mut ram, BODY + 0x70, [1.0, 0.0, 0.0]);
+    set_vec(&mut ram, BODY + 0x7c, [0.0, 1.0, 0.0]);
+    set_vec(&mut ram, BODY + 0x88, [0.0, 0.0, 2.0]);
+    answers(&mut lib, &ram, 653, 0.25);
+    // `f75e5`: the part of body `+88` across body `+70`, its length over
+    // `[f75fb]`, squared.
+    set_vec(&mut ram, BODY + 0x88, [1.0, 0.15, 0.0]);
+    answers(&mut lib, &ram, 618, 0.25);
+}
+
+#[test]
+fn a_vehicles_flags() {
+    let (mut ram, mut lib) = typed_world(8);
+    // `f6dca`: one while body `+148` bit 1 or body `+348` bit 5 is set,
+    // or the hold of `f5d70`.
+    answers(&mut lib, &ram, 604, 0.0);
+    ram.set8(BODY + 0x148, 2);
+    answers(&mut lib, &ram, 604, 1.0);
+    ram.set8(BODY + 0x148, 0);
+    ram.set8(BODY + 0x348, 0x20);
+    answers(&mut lib, &ram, 604, 1.0);
+    ram.set8(BODY + 0x348, 0);
+    // `f5d70`: the byte at body `+384` in seconds of the tick is below
+    // `[45dbbc]` (a half).
+    ram.set8(BODY + 0x384, 3);
+    ram.setf(CLOCK + 4, 0.125);
+    answers(&mut lib, &ram, 604, 1.0);
+    ram.setf(CLOCK + 4, 0.25);
+    answers(&mut lib, &ram, 604, 0.0);
+    // `f6e15`: bit `0x32` of the block body `+346` offsets to.
+    ram.set16(BODY + 0x346, 0x20);
+    answers(&mut lib, &ram, 607, 0.0);
+    ram.set32(BODY + 0x28, 1 << 18);
+    answers(&mut lib, &ram, 607, 1.0);
+    // `f6da6`: one with body `+148` bit 12; else the unit's import
+    // fraction.
+    answers(&mut lib, &ram, 605, 0.0);
+    ram.setf(DEF + 0x1d4, 2.0);
+    ram.setf(BODY + 0x334, 1.0);
+    answers(&mut lib, &ram, 605, 0.5);
+    ram.set32(BODY + 0x148, 0x1000);
+    answers(&mut lib, &ram, 605, 1.0);
+}
+
+#[test]
+fn a_vehicles_blend_is_active_at_any_value() {
+    let (mut ram, mut lib) = typed_world(8);
+    let always = |v: f32| Answer { value: v.to_bits(), al: 1, active: 1, xmm0: None };
+    ram.setf(DEF + 0x264, 4.0);
+    ram.setf(BODY + 0x378, 1.0);
+    // A definition kind of 0 or 1: `body +378 / def +264`.
+    ram.set16(DEF + 0x1f0, 1);
+    assert_eq!(value(&mut lib, &ram, OBJECT, 613), Ok(always(0.25)));
+    // The gated name answers nothing while body `+25c` is not above zero.
+    assert_eq!(value(&mut lib, &ram, OBJECT, 612), Ok(level(0.0)));
+    ram.setf(BODY + 0x25c, 1.0);
+    assert_eq!(value(&mut lib, &ram, OBJECT, 612), Ok(always(0.25)));
+    // Another kind: the two ratios, weighted by body `+34c`.
+    ram.set16(DEF + 0x1f0, 5);
+    ram.setf(DEF + 0x1f4, 2.0);
+    ram.setf(DEF + 0x1f8, 4.0);
+    set_vec(&mut ram, BODY + 0x70, [2.0, 0.0, 0.0]);
+    set_vec(&mut ram, BODY + 0x88, [1.0, 0.0, 0.0]);
+    ram.setf(BODY + 0x354, 1.5);
+    // Weight (0 * 0.25 + 1) * 0.5: half the first (2 / 4) and half the
+    // second (1.5 / 2).
+    assert_eq!(value(&mut lib, &ram, OBJECT, 613), Ok(always(0.625)));
+    // Held (bit 7 of body `+348`): the other vector and speed.
+    ram.set16(BODY + 0x348, 0x80);
+    set_vec(&mut ram, BODY + 0x3f0, [4.0, 0.0, 0.0]);
+    ram.setf(BODY + 0x3dc, 2.0);
+    // First: 2 * 4 / 4 clamps to 1; second: 2 / 2 is 1.
+    assert_eq!(value(&mut lib, &ram, OBJECT, 613), Ok(always(1.0)));
+    // Nothing at all is still active.
+    ram.set16(BODY + 0x348, 0);
+    ram.setf(BODY + 0x354, 0.0);
+    set_vec(&mut ram, BODY + 0x70, [0.0, 0.0, 0.0]);
+    assert_eq!(value(&mut lib, &ram, OBJECT, 613), Ok(always(0.0)));
+}
+
+#[test]
+fn a_vehicles_mean_and_mark() {
+    let (mut ram, mut lib) = typed_world(8);
+    ram.setf(DEF + 0x22c, 1.0);
+    ram.setf(DEF + 0x230, 2.0);
+    ram.setf(DEF + 0x264, 4.0);
+    ram.setf(BODY + 0x358, -1.0);
+    ram.setf(BODY + 0x378, 1.0);
+    // The mean of `|body +358|` over the larger of the two and `body +378`
+    // over `def +264`: (0.5 + 0.25) * 0.5.
+    answers(&mut lib, &ram, 614, 0.375);
+    // A mark of `fe` or `ff`: nothing.
+    ram.set8(BODY + 0x38b, 0xfe);
+    answers(&mut lib, &ram, 614, 0.0);
+    ram.set8(BODY + 0x38b, 0xff);
+    answers(&mut lib, &ram, 614, 0.0);
 }
 
 const SCRIPTS: u32 = 0x7_0000;

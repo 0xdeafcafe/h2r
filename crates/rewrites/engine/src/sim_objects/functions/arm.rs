@@ -40,7 +40,7 @@ use guest_layout::points;
 use crate::sim_physics::ARITH;
 use ::sim_objects::functions::curve::Image;
 use ::sim_objects::functions::evaluator::levels::{ComponentNames, WeaponNames};
-use ::sim_objects::functions::evaluator::types::{LevelNames, UnitNames};
+use ::sim_objects::functions::evaluator::types::{LevelNames, UnitNames, VehicleConstants};
 use ::sim_objects::functions::evaluator::{
     Answer, BaseNames, Constants, Decline, Emblem, Env, Globals, Hash, Library, Memory, Tables,
 };
@@ -483,6 +483,15 @@ fn level_names(m: &impl Memory) -> Option<LevelNames> {
             chain(NAME_F7631, STEP_F7639)?,
             chain(NAME_F7814, STEP_F781C)?,
         ],
+        vehicle_k: VehicleConstants {
+            half: w(K_45DBBC)?,
+            speed_scale: w(K_45DC54)?,
+            blend_scale: w(K_45DC5C)?,
+            floor: w(K_45DC70)?,
+            offset: w(K_4407B8)?,
+            side_limit: w(PUSH_F75FB)?,
+            forward_limit: w(PUSH_F77AE)?,
+        },
     })
 }
 
