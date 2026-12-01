@@ -729,6 +729,22 @@ mod tests {
     }
 
     #[test]
+    fn a_baked_wave_bakes_once_the_engine_tables_hold_it() {
+        // Waves 3, 5 and 7..=11 are static data at 0x00468d48 that retail's
+        // 0x0017c900 samples; the tables taken from the executable's slab
+        // (`Tables::with_engine_slab`) hold them where the procedural ones do not.
+        let mut slab = Tables::procedural_slab();
+        slab[3 * 1024..4 * 1024].fill(0x80);
+        let engine = Tables::procedural_owned().with_engine_slab(&slab).unwrap();
+        let mut t = tag();
+        let mut f = blob(3, 0, [0.0, 1.0], &[0.0; 8]);
+        f[2] = 3;
+        t.properties[Slot::Alpha as usize] = property(0, f);
+        let image = Image { tables: &engine, ..image() };
+        assert!(definition(&t, None, &image).is_ok());
+    }
+
+    #[test]
     fn a_property_without_a_function_is_refused_unless_unread() {
         let mut t = tag();
         t.properties[Slot::Frame as usize].data.clear();

@@ -32,6 +32,15 @@ census gives it `TagMemory`, the map's tag data at the addresses the guest
 has them, read-only, with the four engine constants the callback reads
 (`particle_emission::constant`) set to stand-ins.
 
+## Engine tables
+
+Waves 3, 5 and 7..=11 are baked data at `0x00468d48` of the executable;
+the particle definition bakes a function on one only if the tables hold it.
+The command installs them from the disc's `default.xbe`
+(`Tables::ENGINE_SLAB`, as `install_function_tables` does from the running
+image) before any map runs, so `missing_table` means a table index that the
+executable's own tables lack.
+
 ## What it cannot know
 
 - Stage palettes: a palettized stage bitmap is expanded through the palette

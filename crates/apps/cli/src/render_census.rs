@@ -51,6 +51,8 @@ pub(super) fn run(args: Vec<String>) -> Result<()> {
     } else {
         vec![target.clone()]
     };
+    let path = disc.clone().map(Ok).unwrap_or_else(super::default_disc)?;
+    install_engine_tables(&path)?;
     let jobs = jobs.unwrap_or_else(|| std::thread::available_parallelism().map_or(2, |n| (n.get() / 2).max(1)));
     let next = Mutex::new(0usize);
     let done: Mutex<Vec<MapCensus>> = Mutex::new(Vec::new());
@@ -92,6 +94,24 @@ pub(super) fn run(args: Vec<String>) -> Result<()> {
     if refused > 0 {
         bail!("{refused} refusals or failed steps in {} maps", done.len());
     }
+    Ok(())
+}
+
+/// Installs the engine's wave and shape tables from the disc's executable,
+/// as the running game does from its image
+/// (`game::native_objects_glue::install_function_tables`): waves 3, 5 and
+/// 7..=11 are baked data at `0x00468d48` that no code generates, and the
+/// particle definition bakes a property function on one only when the
+/// tables hold it. Without them every such system is refused as
+/// `missing_table`.
+fn install_engine_tables(disc: &std::path::Path) -> Result<()> {
+    use tags::effects::function::Tables;
+    let mut iso = super::open_iso(disc)?;
+    let entry = iso.find("default.xbe").context("default.xbe is not on the disc")?;
+    let bytes = iso.read(&entry)?;
+    let image = xbe::Xbe::parse(&bytes).context("parsing default.xbe")?;
+    let slab = image.bytes_at(Tables::ENGINE_SLAB.start, Tables::ENGINE_SLAB.len()).context("the engine's function tables")?;
+    Tables::install_engine_slab(slab).context("installing the engine's function tables")?;
     Ok(())
 }
 
