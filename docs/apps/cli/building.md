@@ -132,7 +132,11 @@ The variables are listed under Cross-build target directories in [switches.md](.
 ## The `h2` command
 
 `.cargo/config.toml` defines an alias, so `cargo h2 <command>` is
-`cargo run --release -q -p cli -- <command>`. The offline map, tag and
+`cargo run --profile play -q -p cli -- <command>`: the `play` profile is
+release with incremental builds, so a local run after an edit recompiles
+only what changed and shares the target's `play` objects with
+`cargo build --profile play`. Perf numbers come from `h2 lab`, which builds
+`--release` on its host. The offline map, tag and
 script tools (`rules`, `variants`, `maps`, `tags`, `firefight`, `forge
 build`, `hud`, `shader` and the rest) are a second binary, `h2-tools`, that
 `h2` runs with the same words; `cargo h2-tools <tool>` builds and runs only
