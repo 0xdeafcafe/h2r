@@ -150,8 +150,7 @@ mod tests {
         m.f(VOLUME + 0x64, 7.0);
         m.f(HALF, 0.5);
         let (lens, clip) = frusta(&m, POSE, VOLUME, 1).unwrap()[0];
-        assert_eq!(lens.tangent([-1.0, -1.0]), [-0.5, -0.25]);
-        assert_eq!(lens.tangent([1.0, 1.0]), [1.5, 0.75]);
+        assert_eq!(lens.window, [-0.5, 1.5, -0.25, 0.75]);
         assert_eq!((lens.near, lens.far), (0.125, 9.0));
         assert_eq!(clip, Some([1.0, 0.0, 0.0, 4.0]));
         m.f(VOLUME + 0x28, 0.0);

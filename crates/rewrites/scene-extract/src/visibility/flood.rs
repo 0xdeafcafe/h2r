@@ -18,10 +18,13 @@
 //! does not fit where the guest does; none fails the flood
 //! (docs/rewrites/native-render/world/native-visibility.md, "Limits").
 //!
-//! The arithmetic is Rust's own: screen units are the projection's
-//! normalised device coordinates, the near clip is the camera's near plane,
-//! and the polygon clip has no tolerance. A set that differs from the
-//! guest's because of it shows in the differential ([`super::parity`]).
+//! The arithmetic is the guest's, operation for operation: the view record's
+//! basis and translation (`0x000441b0`, `0x00141590`, `0x00030bf0`), the
+//! vertices into view space (`0x001429d0`, SSE single precision), the near
+//! clip at depth `0.0078125` (`0x0011fc80`), screen units that are tangents
+//! (`x * (-1 / z)`), and the window clip (`0x0023a2b0`, `0x0023a430`: edge
+//! normals by x87 `fsqrt`, a `1e-4` tolerance, and a winding it assumes).
+//! The differential ([`super::parity`]) holds it to the guest's bits.
 
 use std::collections::VecDeque;
 
@@ -52,13 +55,6 @@ pub const MAX_CORNERS: usize = 0x40;
 pub const MAX_REGIONS: usize = 128;
 /// Windows the frustum list holds (`0x00172ee0`): the build ends there.
 pub const MAX_WINDOWS: usize = 0x200;
-
-/// Pushes `p` while `out` holds fewer than [`MAX_CORNERS`].
-fn push_corner<T>(out: &mut Vec<T>, p: T) {
-    if out.len() < MAX_CORNERS {
-        out.push(p);
-    }
-}
 
 /// Values the flood reads from the running image's data, not committed:
 /// the scene step reads them each frame (`super::guest::tuning`).
@@ -124,36 +120,42 @@ impl Rect {
     }
 }
 
-fn sub(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
-    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
-}
-fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-}
-fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
-    [
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    ]
-}
-fn normalize(a: [f32; 3]) -> Option<[f32; 3]> {
-    let l = dot(a, a).sqrt();
-    (l.is_finite() && l > 1e-6).then(|| [a[0] / l, a[1] / l, a[2] / l])
+/// `0x00030bf0`: a vector scaled to unit length. The length is an x87
+/// `fsqrt` of the sum of squares in double precision, stored as a single;
+/// a vector shorter than `1e-4` is left as it is.
+pub(super) fn retail_normalize(v: [f32; 3]) -> [f32; 3] {
+    let [x, y, z] = v.map(f64::from);
+    let length = ((x * x + y * y) + z * z).sqrt();
+    if f64::from(TOLERANCE) > length.abs() {
+        return v;
+    }
+    let inverse = 1.0f32 / length as f32;
+    [v[0] * inverse, inverse * v[1], inverse * v[2]]
 }
 
-/// The camera as the flood sees it: a view basis and the projection's
-/// scales and offsets ([`RenderCamera::projection`]'s), so a view-space
-/// point `(x, y, w)` (`w` the depth along forward) lands at
-/// `(sx · x / w − ox, sy · y / w − oy)`.
+/// `[0x0045dbdc]`: the guest's length and edge tolerance, `1e-4`.
+const TOLERANCE: f32 = f32::from_bits(0x38d1_b717);
+/// The depth the flood's near clip keeps portals beyond (`0x3c000000`).
+const NEAR_DEPTH: f32 = 0.0078125;
+
+/// The camera as the flood sees it: the view record's matrix
+/// (`0x000441b0`'s, which `0x001429d0` applies) and its screen window. View
+/// space looks down -z; a screen point is `(x, y) * (-1 / z)`, in tangent
+/// units, so the window is the view's tangent extents.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Lens {
     pub position: [f32; 3],
     right: [f32; 3],
     up: [f32; 3],
     forward: [f32; 3],
-    scale: [f32; 2],
-    offset: [f32; 2],
+    /// The matrix's rows by input component: the view x, y and z a world
+    /// x contributes, then y, then z.
+    rows: [[f32; 3]; 3],
+    /// The matrix's translation.
+    translation: [f32; 3],
+    /// The view's tangent extents: min x, max x, min y, max y
+    /// (the record's `+0xa0`).
+    pub window: [f32; 4],
     pub near: f32,
     pub far: f32,
 }
@@ -163,24 +165,67 @@ impl Lens {
         if !camera.is_usable() {
             return None;
         }
-        let forward = normalize(camera.forward)?;
-        let right = normalize(cross(forward, camera.up))?;
-        let up = cross(right, forward);
         let t = (camera.fov * 0.5).tan();
         let [sx, sy, ox, oy] =
             camera
                 .projection_xy
                 .unwrap_or([1.0 / (t * camera.aspect()), 1.0 / t, 0.0, 0.0]);
-        (sx.is_finite() && sy.is_finite() && sx > 0.0 && sy > 0.0).then_some(Self {
-            position: camera.position,
-            right,
-            up,
-            forward,
-            scale: [sx, sy],
-            offset: [ox, oy],
-            near: camera.near,
-            far: camera.far,
+        if !(sx.is_finite() && sy.is_finite() && sx > 0.0 && sy > 0.0) {
+            return None;
+        }
+        let window = [
+            (-1.0 + ox) / sx,
+            (1.0 + ox) / sx,
+            (-1.0 + oy) / sy,
+            (1.0 + oy) / sy,
+        ];
+        let [f0, f1, f2] = camera.forward;
+        let up = retail_normalize(camera.up);
+        let behind = retail_normalize([0.0 - f0, 0.0 - f1, 0.0 - f2]);
+        // `0x000441b0`: right is up x behind, normalised.
+        let right = retail_normalize([
+            up[1] * behind[2] - up[2] * behind[1],
+            up[2] * behind[0] - behind[2] * up[0],
+            up[0] * behind[1] - up[1] * behind[0],
+        ]);
+        let basis = [right, up, behind];
+        let finite = basis.iter().flatten().all(|c| c.is_finite());
+        finite.then(|| {
+            Self::with_basis(camera.position, basis, window, camera.near, camera.far)
         })
+    }
+
+    /// `0x00141590`: the matrix of a frame of three axes (view x, y, z in
+    /// world terms) at `position`, whose translation is each axis's dot with
+    /// the negated position in the guest's order.
+    fn with_basis(
+        position: [f32; 3],
+        [v0, v1, v2]: [[f32; 3]; 3],
+        window: [f32; 4],
+        near: f32,
+        far: f32,
+    ) -> Self {
+        let [mx, my, mz] = position.map(|c| 0.0 - c);
+        let translation = [
+            ((v0[2] * mz) + (v0[0] * mx)) + (v0[1] * my),
+            ((v1[2] * mz) + (v1[0] * mx)) + (my * v1[1]),
+            ((v2[0] * mx) + (v2[2] * mz)) + (v2[1] * my),
+        ];
+        Self {
+            position,
+            right: v0,
+            up: v1,
+            forward: v2.map(|c| 0.0 - c),
+            rows: [
+                [v0[0], v1[0], v2[0]],
+                [v0[1], v1[1], v2[1]],
+                [v0[2], v1[2], v2[2]],
+            ],
+            translation,
+            window,
+            near,
+            far,
+        }
     }
 
     /// A light frustum already supplies its world axes and bounds in tangent units.
@@ -191,27 +236,26 @@ impl Lens {
         near: f32,
         far: f32,
     ) -> Option<Self> {
-        let scale = [2.0 / (right_edge - left), 2.0 / (top - bottom)];
-        let offset = [(right_edge + left) * 0.5 * scale[0], (top + bottom) * 0.5 * scale[1]];
         let finite = [position, right, up, forward].into_iter().flatten().all(f32::is_finite)
-            && offset.into_iter().all(f32::is_finite)
-            && scale.into_iter().all(|s| s.is_finite() && s > 0.0);
-        (finite && near.is_finite() && near > 0.0 && far.is_finite() && far > 0.0)
-            .then_some(Self { position, right, up, forward, scale, offset, near, far })
+            && [left, right_edge, bottom, top].into_iter().all(f32::is_finite)
+            && right_edge > left
+            && top > bottom;
+        (finite && near.is_finite() && near > 0.0 && far.is_finite() && far > 0.0).then(|| {
+            Self::with_basis(
+                position,
+                [right, up, forward.map(|c| 0.0 - c)],
+                [left, right_edge, bottom, top],
+                near,
+                far,
+            )
+        })
     }
 
-    /// World to `(x, y, w)`.
+    /// `0x001429d0`: world to view space, as the SSE code adds it.
     pub fn to_view(&self, p: [f32; 3]) -> [f32; 3] {
-        let d = sub(p, self.position);
-        [dot(d, self.right), dot(d, self.up), dot(d, self.forward)]
-    }
-
-    /// `(x, y, w)` with `w > 0` to the screen.
-    pub fn to_screen(&self, [x, y, w]: [f32; 3]) -> Point {
-        [
-            self.scale[0] * x / w - self.offset[0],
-            self.scale[1] * y / w - self.offset[1],
-        ]
+        let [x, y, z] = self.rows;
+        let t = self.translation;
+        [0, 1, 2].map(|k| (p[0] * x[k] + p[1] * y[k]) + (p[2] * z[k] + t[k]))
     }
 
     /// The view's right, up and forward axes.
@@ -219,13 +263,16 @@ impl Lens {
         [self.right, self.up, self.forward]
     }
 
-    /// A screen point in tangent units (`x / w`, `y / w`): the inverse of
-    /// [`Self::to_screen`]'s divide, what the window frusta are built from.
-    pub fn tangent(&self, [x, y]: Point) -> Point {
-        [
-            (x + self.offset[0]) / self.scale[0],
-            (y + self.offset[1]) / self.scale[1],
-        ]
+    /// The record's frame: the world vectors of the view's x, y and z axes
+    /// (right, up and behind), as `0x000441b0` stores them.
+    pub fn frame(&self) -> [[f32; 3]; 3] {
+        let r = self.rows;
+        [0, 1, 2].map(|j| [r[0][j], r[1][j], r[2][j]])
+    }
+
+    /// The view's window as a screen rectangle.
+    pub fn screen(&self) -> Rect {
+        Rect(self.window)
     }
 }
 
@@ -256,27 +303,35 @@ fn plane_distance(plane: [f32; 4], p: [f32; 3]) -> f64 {
     ((z * nz + y * ny) + nx * x) - d
 }
 
-/// Clips a view-space polygon to `w >= near`, at most [`MAX_CORNERS`]
-/// corners (`0x0011fc80` stops at its capacity).
-fn clip_near(points: &[[f32; 3]], near: f32) -> Vec<[f32; 3]> {
+/// `0x0011fc80` with the view's near plane `(0, 0, -1, 0)` and the offset
+/// [`NEAR_DEPTH`]: the corners of a view-space polygon at least that deep,
+/// each edge that crosses cut where `t = d0 / (d0 - d1)`. The guest stops
+/// for good at [`MAX_CORNERS`] corners.
+fn clip_near(points: &[[f32; 3]]) -> Vec<[f32; 3]> {
+    let depth = |p: &[f32; 3]| (0.0 - p[2]) - NEAR_DEPTH;
     let mut out = Vec::with_capacity(points.len() + 1);
-    for (i, &cur) in points.iter().enumerate() {
-        let prev = points[(i + points.len() - 1) % points.len()];
-        let (dc, dp) = (cur[2] - near, prev[2] - near);
-        if (dc >= 0.0) != (dp >= 0.0) {
-            let t = dp / (dp - dc);
-            push_corner(
-                &mut out,
-                [
-                    prev[0] + t * (cur[0] - prev[0]),
-                    prev[1] + t * (cur[1] - prev[1]),
-                    near,
-                ],
-            );
+    let Some(mut prev) = points.last() else {
+        return out;
+    };
+    let mut d_prev = depth(prev);
+    for cur in points {
+        let d_cur = depth(cur);
+        let (inside_cur, inside_prev) = (d_cur >= 0.0, d_prev >= 0.0);
+        if inside_cur != inside_prev {
+            if out.len() >= MAX_CORNERS {
+                return out;
+            }
+            let t = d_prev / (d_prev - d_cur);
+            out.push([0, 1, 2].map(|k| (cur[k] - prev[k]) * t + prev[k]));
         }
-        if dc >= 0.0 {
-            push_corner(&mut out, cur);
+        if inside_cur {
+            if out.len() >= MAX_CORNERS {
+                return out;
+            }
+            out.push(*cur);
         }
+        prev = cur;
+        d_prev = d_cur;
     }
     out
 }
@@ -324,11 +379,7 @@ pub fn project(portal: &Portal, lens: &Lens, tuning: &Tuning) -> Option<Projecte
 fn project_costed(portal: &Portal, lens: &Lens, tuning: &Tuning) -> (Option<Projected>, usize) {
     let distance = plane_distance(portal.plane, lens.position);
     let view: Vec<[f32; 3]> = portal.vertices.iter().map(|&v| lens.to_view(v)).collect();
-    let clipped = if view.is_empty() {
-        view
-    } else {
-        clip_near(&view, lens.near)
-    };
+    let clipped = clip_near(&view);
     let (facing, inside) = if distance.abs() > tuning.straddle {
         match clipped.len() {
             0 => return (None, MAX_CORNERS),
@@ -343,8 +394,16 @@ fn project_costed(portal: &Portal, lens: &Lens, tuning: &Tuning) -> (Option<Proj
         }
         (Facing::Straddle, inside)
     };
-    let mut nearest = clipped.iter().map(|v| v[2]).fold(f32::INFINITY, f32::min);
-    let mut polygon: Vec<Point> = clipped.iter().map(|&v| lens.to_screen(v)).collect();
+    // `0x00173520`: the nearest depth is the least of `0 - z`, and a corner's
+    // tangents are its x and y times `-1 / z`.
+    let mut nearest = clipped.iter().map(|v| 0.0 - v[2]).fold(f32::MAX, f32::min);
+    let mut polygon: Vec<Point> = clipped
+        .iter()
+        .map(|&[x, y, z]| {
+            let inverse = -1.0f32 / z;
+            [x * inverse, y * inverse]
+        })
+        .collect();
     if facing == Facing::Back {
         polygon.reverse();
     }
@@ -352,7 +411,7 @@ fn project_costed(portal: &Portal, lens: &Lens, tuning: &Tuning) -> (Option<Proj
     if facing == Facing::Straddle {
         if inside {
             nearest = nearest.min(tuning.straddle as f32);
-            rect = Rect::SCREEN;
+            rect = lens.screen();
         } else {
             rect = rect.widened(tuning.widen);
         }
@@ -372,51 +431,95 @@ fn project_costed(portal: &Portal, lens: &Lens, tuning: &Tuning) -> (Option<Proj
     )
 }
 
-fn signed_area(points: &[Point]) -> f32 {
-    let mut sum = 0.0;
-    for (i, a) in points.iter().enumerate() {
-        let b = points[(i + 1) % points.len()];
-        sum += a[0] * b[1] - b[0] * a[1];
+/// How a point stands to a clip line: beyond `tolerance` on the inside
+/// (1), beyond it on the outside (0), or within it (-1) (`0x0023a430`).
+fn side(distance: f32, tolerance: f32) -> i8 {
+    if distance > tolerance {
+        1
+    } else if (0.0 - tolerance) > distance {
+        0
+    } else {
+        -1
     }
-    sum * 0.5
 }
 
-/// `subject` clipped to the convex `window`, either winding. Each edge's
-/// pass keeps its first [`MAX_CORNERS`] corners, as `0x0023a430` does.
-pub fn clip(subject: &[Point], window: &[Point]) -> Vec<Point> {
-    let area = signed_area(window);
-    if window.len() < 3 || area == 0.0 || !area.is_finite() {
+/// `0x0023a430`: `subject` clipped to the half plane `a x + b y >= c`. All
+/// inside or on it returns it whole, none inside nothing; otherwise each
+/// edge from an outside corner to an inside one (or back) is cut where
+/// the line meets it, but only when the edge is not nearly parallel to the
+/// line (`1e-4`). The guest stops adding at `max` corners.
+fn clip_half_plane(subject: &[Point], [a, b, c]: [f32; 3], tolerance: f32, max: usize) -> Vec<Point> {
+    let n = subject.len();
+    let sides: Vec<i8> = subject
+        .iter()
+        .map(|p| side(((p[1] * b) + (p[0] * a)) - c, tolerance))
+        .collect();
+    let inside = sides.iter().filter(|&&s| s == 1).count();
+    let outside = sides.iter().filter(|&&s| s == 0).count();
+    if outside == 0 {
+        return subject.to_vec();
+    }
+    if inside == 0 {
         return Vec::new();
     }
-    let sign = area.signum();
-    let mut out = subject.to_vec();
-    for (i, &a) in window.iter().enumerate() {
-        if out.is_empty() {
-            break;
+    let parallel = |denominator: f32| !(denominator < -TOLERANCE || denominator > TOLERANCE);
+    let mut out = Vec::with_capacity(n + 1);
+    for i in 0..n {
+        let (cur, prev) = (subject[i], subject[(i + n - 1) % n]);
+        let (s_cur, s_prev) = (sides[i], sides[(i + n - 1) % n]);
+        if s_cur == 0 {
+            if s_prev != 1 {
+                continue;
+            }
+            let (dx, dy) = (cur[0] - prev[0], cur[1] - prev[1]);
+            let denominator = (a * dx) + (b * dy);
+            if !parallel(denominator) && out.len() < max {
+                let t = (((cur[1] * b) + (cur[0] * a)) - c) / denominator;
+                out.push([cur[0] - dx * t, cur[1] - dy * t]);
+            }
+            continue;
         }
-        let b = window[(i + 1) % window.len()];
-        let side =
-            |p: Point| sign * ((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]));
-        let input = std::mem::take(&mut out);
-        for (j, &cur) in input.iter().enumerate() {
-            let prev = input[(j + input.len() - 1) % input.len()];
-            let (dc, dp) = (side(cur), side(prev));
-            if (dc >= 0.0) != (dp >= 0.0) {
-                let t = dp / (dp - dc);
-                push_corner(
-                    &mut out,
-                    [
-                        prev[0] + t * (cur[0] - prev[0]),
-                        prev[1] + t * (cur[1] - prev[1]),
-                    ],
-                );
+        if s_cur == 1 && s_prev == 0 {
+            let (dx, dy) = (prev[0] - cur[0], prev[1] - cur[1]);
+            let denominator = (a * dx) + (b * dy);
+            if !parallel(denominator) && out.len() < max {
+                let t = (((prev[0] * a) + (prev[1] * b)) - c) / denominator;
+                out.push([prev[0] - dx * t, prev[1] - dy * t]);
             }
-            if dc >= 0.0 {
-                push_corner(&mut out, cur);
-            }
+        }
+        if out.len() < max {
+            out.push(cur);
         }
     }
     out
+}
+
+/// `0x0023a2b0` as the flood calls it (`0x00173380`): `subject` clipped to
+/// the convex `window`, which must wind counter-clockwise. Each of the
+/// window's edges, from its previous corner to its own, is normalised by an
+/// x87 `fsqrt` (an edge shorter than `1e-4` clips nothing) and clips by its
+/// half plane to `1e-4`; at most [`MAX_CORNERS`] corners are kept.
+pub fn clip(subject: &[Point], window: &[Point]) -> Vec<Point> {
+    let n = window.len();
+    let mut points = subject.to_vec();
+    for i in 0..n {
+        if points.is_empty() {
+            break;
+        }
+        let (previous, edge) = (window[(i + n - 1) % n], window[i]);
+        let dy = previous[1] - edge[1];
+        let dx_exact = f64::from(edge[0]) - f64::from(previous[0]);
+        let dx = dx_exact as f32;
+        let length = (dx_exact * f64::from(dx) + f64::from(dy) * f64::from(dy)).sqrt();
+        if f64::from(TOLERANCE) > length.abs() || length as f32 == 0.0 {
+            continue;
+        }
+        let inverse = 1.0f32 / length as f32;
+        let (a, b) = (inverse * dy, inverse * dx);
+        let c = (edge[1] * b) + (a * edge[0]);
+        points = clip_half_plane(&points, [a, b, c], TOLERANCE, MAX_CORNERS);
+    }
+    points
 }
 
 /// Which portals are open: the guest's per-portal bits at `[0x004f93a4]`
@@ -491,8 +594,8 @@ pub fn walk(
     }
     let root = Node {
         cluster: start,
-        rect: Rect::SCREEN,
-        polygon: Rect::SCREEN.corners(),
+        rect: lens.screen(),
+        polygon: lens.screen().corners(),
         crossed: [0; 16],
     };
     let mut corners = root.polygon.len();
@@ -912,20 +1015,15 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_clip_keeps_the_overlap_of_either_winding() {
+    fn the_clip_keeps_the_overlap_of_a_counter_clockwise_window() {
         let square = Rect([0.0, 2.0, 0.0, 2.0]).corners();
-        let mut shifted = Rect([1.0, 3.0, 1.0, 3.0]).corners();
+        let shifted = Rect([1.0, 3.0, 1.0, 3.0]).corners();
         assert_eq!(
             Rect::bounds(&clip(&shifted, &square)),
             Rect([1.0, 2.0, 1.0, 2.0])
         );
-        shifted.reverse();
-        let mut window = square.clone();
-        window.reverse();
-        assert_eq!(
-            Rect::bounds(&clip(&shifted, &window)),
-            Rect([1.0, 2.0, 1.0, 2.0])
-        );
+        // The guest assumes a counter-clockwise window (an edge's inside is
+        // to its left); a clockwise one is not its input.
         assert!(clip(&Rect([5.0, 6.0, 5.0, 6.0]).corners(), &square).len() < 3);
     }
 
@@ -1034,14 +1132,17 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_clip_keeps_its_first_64_corners() {
+    fn a_clip_stops_adding_at_its_capacity() {
         let ring: Vec<Point> = (0..70)
             .map(|k| {
                 let t = std::f32::consts::TAU * k as f32 / 70.0;
                 [0.5 * t.cos(), 0.5 * t.sin()]
             })
             .collect();
-        assert_eq!(clip(&ring, &Rect::SCREEN.corners()), ring[..MAX_CORNERS].to_vec());
+        // Nothing outside the window: the guest hands the polygon back whole.
+        assert_eq!(clip(&ring, &Rect::SCREEN.corners()), ring);
+        // Cut by a line through it, the guest stops adding at its capacity.
+        assert_eq!(clip_half_plane(&ring, [1.0, 0.0, -0.4], TOLERANCE, 10).len(), 10);
     }
 
     #[test]

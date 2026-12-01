@@ -398,27 +398,6 @@ fn for_each_structure(mut visit: impl FnMut(&str, u32, Vec<u8>)) {
     }
 }
 
-/// The flood's context in the stale stack frame the producer left: the
-/// structure, its collision BSP and a frustum record in the region buffer
-/// are its first three words. Its portal records are `0x28` bytes from
-/// `+0x5c`: the flags, the kind at `+4` (0 culled, 1 back, 2 front, 3
-/// straddle) and the nearest depth at `+0xc`.
-fn find_context(w: &World, root: u32) -> Option<u32> {
-    let bsp = w.r32(root + 0x18);
-    let buffer = w.r32(VIS);
-    let mut at = STACK - 0x40000;
-    while at < STACK {
-        if w.r32(at) == root && w.r32(at + 4) == bsp {
-            let f = w.r32(at + 8);
-            if f >= buffer && f < buffer + 0x1000 {
-                return Some(at);
-            }
-        }
-        at += 4;
-    }
-    None
-}
-
 struct Tally {
     cameras: u32,
     started: u32,
@@ -453,6 +432,11 @@ fn the_rust_flood_equals_the_lifted_gather_over_the_discs_structures() {
         world.tag = bytes;
         epoch += 1;
         install(&mut world, root, &[]);
+        // The game's start-up sets the screen rectangle the flood grows its
+        // windows from (`0x00376f00`: the extremes, then bounds that
+        // shrink to what they hold).
+        let mut c = cpu();
+        call(&mut code, &mut world, &mut c, 0x0037_6f00, &[]).expect("rectangle init");
         let base = world.mark();
         let graph = match cache.graph(&world, epoch, root) {
             Ok(g) => g.clone(),
@@ -554,36 +538,30 @@ fn the_rust_flood_equals_the_lifted_gather_over_the_discs_structures() {
             if windows_differ {
                 t.windows_differ += 1;
             }
-            if !same_set && t.shown < 6 {
-                if let Some(ctx) = find_context(&world, root) {
-                    let lens = scene_extract::visibility::flood::Lens::new(&camera).unwrap();
-                    let tuning = guest::tuning(&world).unwrap();
-                    let mut lines = 0;
-                    for (i, portal) in graph.portals.iter().enumerate() {
-                        let word = world.r32(ctx + 0x1c + 4 * (i as u32 / 32));
-                        if word & (1 << (i % 32)) == 0 {
-                            continue;
-                        }
-                        let rec = ctx + 0x5c + 0x28 * i as u32;
-                        let gk = world.byte(rec + 4).unwrap();
-                        let rk = match scene_extract::visibility::flood::project(portal, &lens, &tuning) {
-                            None => 0,
-                            Some(p) => match p.facing {
-                                scene_extract::visibility::flood::Facing::Back => 1,
-                                scene_extract::visibility::flood::Facing::Front => 2,
-                                scene_extract::visibility::flood::Facing::Straddle => 3,
-                            },
+            if windows_differ && same_set && t.shown < 12 {
+                if let Ok(g) = &guest_windows {
+                    for ((rc, rf), (gc, gf)) in rust_windows.0.iter().zip(g.0.iter()) {
+                        let bits = |f: &scene_extract::visibility::frusta::Frustum| -> Vec<u32> {
+                            f.bounds.iter().chain(f.planes.iter().flatten()).map(|v| v.to_bits()).collect()
                         };
-                        if gk != rk && lines < 8 {
-                            lines += 1;
-                            say!("  portal {i} {:?}: guest kind {gk} (w {}), rust {rk}; plane {:?}", portal.clusters, world.rf(rec + 0xc), portal.plane);
+                        if rc != gc || bits(rf) != bits(gf) {
+                            say!("  first differing window: rust cluster {rc} {:?} / guest cluster {gc} {:?}", rf, gf);
+                            break;
                         }
                     }
-                    if lines == 0 {
-                        say!("  every projected portal's kind agrees");
+                    say!("  windows rust {} guest {}", rust_windows.0.len(), g.0.len());
+                    if let Some(lens) = scene_extract::visibility::flood::Lens::new(&camera) {
+                        let reached = scene_extract::visibility::flood::flood(
+                            &graph,
+                            &lens,
+                            &guest::tuning(&world).unwrap(),
+                            &guest::open_portals(&world, graph.portals.len()).unwrap(),
+                            start as u16,
+                        )
+                        .unwrap();
+                        say!("  lens window {:?}", lens.window);
+                        say!("  rust windows {:?}", reached.windows.iter().map(|(c, r)| (*c, r.0)).collect::<Vec<_>>());
                     }
-                } else {
-                    say!("  (flood context not found on the stack)");
                 }
             }
             if (!same_set || windows_differ) && t.shown < 12 {

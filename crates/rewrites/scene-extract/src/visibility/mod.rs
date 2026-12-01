@@ -205,9 +205,15 @@ impl GraphCache {
                 let lens = flood::Lens::new(camera).ok_or(Decline::Camera)?;
                 let open = guest::open_portals(mem, graph.portals.len())?;
                 let reached = flood::flood(graph, &lens, &guest::tuning(mem)?, &open, start)?;
-                let inputs = guest::window_inputs(mem, camera.far, None)?;
+                // `0x000441b0`: the view record's clip plane, its forward and the
+                // forward's dot with the position plus the near distance.
+                let [fx, fy, fz] = camera.forward;
+                let [px, py, pz] = camera.position;
+                let distance = ((fz * pz + fy * py) + fx * px) + camera.near;
+                let clip_plane = Some([fx, fy, fz, distance]);
+                let inputs = guest::window_inputs(mem, camera.far, clip_plane)?;
                 let windows = frusta::WindowFrusta::build(&reached.windows, &lens, &inputs);
-                view_frustum = frusta::Frustum::screen_rect(flood::Rect::SCREEN, &lens, &inputs);
+                view_frustum = frusta::Frustum::screen_rect(lens.screen(), &lens, &inputs);
                 (reached, objects::Clip::Frusta(windows))
             }
             1 => {
