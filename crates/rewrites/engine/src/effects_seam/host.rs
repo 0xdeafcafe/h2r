@@ -150,7 +150,16 @@ impl<'h, 'w, 'c> Host<'h, 'w, 'c> {
     }
 
     /// Step 4 of the walk: `1792b0(handle, dt)` with `ebx` the handle.
+    ///
+    /// The update places the births of a first-person weapon's effects
+    /// from the first-person block (`[4e9bc8]`, `+0x2060`), which is the
+    /// Players store's: it is scattered to the guest first, as the store
+    /// holds it, and never read back (the update does not write it).
+    /// `call_shared` cannot carry a by-value store, so the row moves the
+    /// block itself.
     pub async fn update(&mut self, dt: u32) -> Result<(), guest_layout::entry::EntryError> {
+        let players = self.a.read(StoreId::Players).get::<sim_players::PlayersState>();
+        self.c.write(|m| players.scatter_first_person(m))?;
         let call = self.c.guest_call(&rows::UPDATE).reserve(RESERVE).ebx(self.handle).args([self.handle, dt]);
         self.c.call_shared(&rows::UPDATE, call).await?;
         Ok(())
