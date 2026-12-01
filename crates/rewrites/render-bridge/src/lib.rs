@@ -136,6 +136,7 @@ pub const GPU_GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
     ("one_frame", one_frame::GUEST_CALLS),
     ("one_frame::menu", one_frame::menu::GUEST_CALLS),
     ("one_frame::effects", one_frame::EFFECT_DRAW_CALLS),
+    ("one_frame::attachments", one_frame::ATTACHMENT_CALLS),
     ("render_frame", render_frame::GUEST_CALLS),
     (
         "light_gather::first_person_effects",

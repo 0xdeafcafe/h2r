@@ -1,6 +1,7 @@
 //! Build the views consumed by the native frame graph.
 
 mod alternate;
+mod attachments;
 mod effects;
 mod game;
 mod hud;
@@ -147,6 +148,9 @@ async fn game_view(
                 // are marked: each system's per-view update queues its
                 // locations in the sorted list.
                 effects::update(cx).await?;
+                // The attachment walk (0x40f04): each visible object's lens
+                // and light-volume attachments, submitted to the flares.
+                attachments::submit(cx, &visible.objects).await?;
                 // Headless (no GPU world host): the view gathers and its
                 // effects update, but nothing is lit or drawn.
                 if crate::native_world::has_host() {
@@ -246,6 +250,8 @@ pub const GUEST_CALLS: &[u32] = &[upkeep::CACHE_RELEASE];
 pub const EFFECT_CALLS: &[u32] = engine::render::light_gather::first_person_effects::GUEST_CALLS;
 /// The sorted particle entries' draw calls (`effects::draw`).
 pub const EFFECT_DRAW_CALLS: &[u32] = effects::GUEST_CALLS;
+/// The object attachment walk's call (`attachments::submit`).
+pub const ATTACHMENT_CALLS: &[u32] = &[attachments::SUBMIT];
 
 /// Places the four entries, each replacing its guest body.
 pub fn install(b: &mut Builder) {
@@ -259,6 +265,7 @@ pub fn install(b: &mut Builder) {
     b.calls_guest_slice(GUEST_CALLS);
     b.calls_guest_slice(EFFECT_CALLS);
     b.calls_guest_slice(EFFECT_DRAW_CALLS);
+    b.calls_guest_slice(ATTACHMENT_CALLS);
     b.calls_guest_slice(alternate::GUEST_CALLS);
     b.calls_guest_slice(hud::GUEST_CALLS);
     b.calls_guest_slice(hud::MARKER_CALLS);
