@@ -47,7 +47,7 @@ Two sweeps run the same build over many levels, one game at a time, and write a 
 |---|---|---|
 | `scripts/bot-sweep [out] [map ...]` | one headless 8-bot Slayer match per multiplayer map (`h2 sim run`, unpaced, 5,400 ticks) | exit, ticks played, gap count, first panic; `gaps.txt` lists every distinct gap line over all maps by count |
 | `scripts/symptom-sweep [out] [level ...]` | the drawn game per level: 5 s walking forward and firing | crash, mean fps, the mixer's peak and loudness over 3 s (`audio.meter`), gap and particle refusal counts |
-| `scripts/campaign-sweep [out] [level ...]` | each campaign level drawn and unpaced, god mode and infinite ammo, walking, turning and firing for `CAMPAIGN_SECONDS` (240) | crash, map ticks reached and their rate, the map at the end, gap count, first panic; `gaps.txt` as `bot-sweep` |
+| `scripts/campaign-sweep [out] [level ...]` | each campaign level drawn and unpaced on the clang module (`CAMPAIGN_TIER=fast` for a quick check), god mode and infinite ammo, walking, turning and firing for `CAMPAIGN_SECONDS` (240) | crash, map ticks reached and their rate, the map at the end, gap count, first panic; `gaps.txt` as `bot-sweep` |
 
 ## What the target directory shows
 

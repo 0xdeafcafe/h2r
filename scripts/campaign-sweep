@@ -6,6 +6,8 @@
 #
 #   scripts/campaign-sweep [out-dir] [level ...]
 #       CAMPAIGN_SECONDS (default 240) wall seconds per level
+#       CAMPAIGN_TIER (default clang, at H2_OPT=2 with the shared object
+#       cache): the module the levels run on; `fast` for a quick check
 #
 # Writes <out>/summary.tsv, one log per level and <out>/gaps.txt (every
 # distinct gap and panic line over all levels, by count). One game at a
@@ -25,10 +27,12 @@ if pgrep -f "h2 pla[y] |h2 sim ru[n] " >/dev/null; then
   echo "campaign-sweep: a game is running; not starting one beside it" >&2
   exit 3
 fi
-export H2_TIER=fast
+export H2_TIER=${CAMPAIGN_TIER:-clang}
+export H2_OPT=${H2_OPT:-2}
+export H2_OBJ_CACHE=${H2_OBJ_CACHE:-$HOME/Library/Caches/h2recomp/obj}
 export H2_AGENT=${TMPDIR:-/tmp}/campaign-agent.sock
 cargo build --profile play -p cli 2>&1 | grep -E "^error" -A8 && exit 1
-target/play/h2 build $iso --tier fast --out $image 2>&1 | tail -1
+target/play/h2 build $iso --tier $H2_TIER --out $image 2>&1 | tail -1
 h2=target/play/h2
 num() { print -r -- $1 | grep -o "\"$2\": *[0-9]*" | head -1 | grep -o '[0-9]*$' }
 sum=$out/summary.tsv
@@ -36,7 +40,7 @@ print -r -- $'level\tstate\tmap_ticks\tticks_per_s\tlast_map\tgaps\tfirst_panic'
 for level in $levels; do
   log=$out/$level.log
   rm -f $H2_AGENT
-  $h2 play $iso --tier fast --out $image --level $level --unpaced >$log 2>&1 &
+  $h2 play $iso --tier $H2_TIER --out $image --level $level --unpaced >$log 2>&1 &
   pid=$!
   state=no-player
   for _ in $(seq 1 120); do
