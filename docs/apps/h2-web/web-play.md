@@ -386,8 +386,9 @@ What works from the browser is what goes over HTTP: sign-in, presence,
 friends, messages, invites, stats, the message of the day and the hopper
 files, session lists. The game's traffic between consoles is UDP, which a
 browser has none of: its sockets are in memory and reach only each other,
-so joining or hosting a game, matchmaking's QoS probes and co-op do not
-work.
+so joining or hosting a game and matchmaking's QoS probes do not work.
+Co-op's own link can run over the session relay's WebSocket
+(`crates/live/coop/src/relay_web.rs`); that is unchecked in a browser.
 
 ## Not verified
 
