@@ -14,7 +14,7 @@ import type { Progress } from "./disc";
  * timings]. */
 export const INSTALL_STEPS = [
   { key: "read", name: "Reading the disc", from: 0, to: 0.4 },
-  { key: "download", name: "Downloading the game", from: 0.4, to: 0.5 },
+  { key: "download", name: "Loading the recompiler", from: 0.4, to: 0.5 },
   { key: "build", name: "Building for this browser", from: 0.5, to: 0.9 },
   { key: "start", name: "Starting Halo 2", from: 0.9, to: 1 },
 ] as const;
@@ -30,8 +30,9 @@ export type BuildStage = (typeof BUILD_STAGES)[number];
 export const INSTALL_COUNT = `${INSTALL_STEPS.length} Steps`;
 
 /** The lines under the steps while the build runs [the owner's words], two
- * rows, as one is too narrow for them. */
-export const BUILD_NOTE = ["How long this takes", "depends on your computer"] as const;
+ * rows a sentence, as one is too narrow for them: the build's time, and
+ * that the browser keeps the build, so the next boot skips it. */
+export const BUILD_NOTE = ["How long this takes", "depends on your computer", "The next boot is", "much quicker"] as const;
 
 /** The row the note starts on: under the steps, a row left clear [by-eye]. */
 export const NOTE_ROW = INSTALL_STEPS.length + 1;
@@ -102,7 +103,7 @@ export function detailOf(s: InstallSnapshot): string {
     case 1: {
       const d = s.download;
       if (d === "cached") return "From this browser's cache";
-      return d && d.total > 0 ? `Downloading ${mb(Math.min(d.done, d.total))} of ${mb(d.total)} MB` : name;
+      return d && d.total > 0 ? `Loading ${mb(Math.min(d.done, d.total))} of ${mb(d.total)} MB` : name;
     }
     case 2: {
       const b = s.build;

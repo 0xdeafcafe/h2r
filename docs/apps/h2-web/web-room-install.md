@@ -16,15 +16,17 @@ signals and draws nothing.
 | Step | Row | Share of the bar | The lit row's detail |
 |---|---|---|---|
 | Read the disc | 1. Reading the disc | 0 to 40%: maps read / maps (disc.ts `Progress`) | Reading map 6 of 13 |
-| Download the game | 2. Downloading the game | 40 to 50%: bytes / Content-Length; the browser's cache goes to 50% | Downloading 18.6 of 31.0 MB, or From this browser's cache |
+| Load the recompiler | 2. Loading the recompiler | 40 to 50%: bytes / Content-Length; the browser's cache goes to 50% | Loading 18.6 of 31.0 MB, or From this browser's cache |
 | Build for this browser | 3. Building for this browser | 50 to 90%: a quarter per stage, analyse 50, lift 60, plan 70, lower 80, done 90; the browser's cache goes to 90% | Building: stage 3 of 4, or From this browser's cache |
 | Start Halo 2 | 4. Starting Halo 2 | the boot 95%, the first picture 100% | Starting Halo 2 |
 
 The words and weights are the owner's (boot-design-2, answers 6 and 7);
 the weights are to be re-weighted from timings. The count reads "4 Steps"
 and the time box the percentage, rounded down. While the build runs, the
-sixth and seventh rows, under a clear one, read "How long this takes" and
-"depends on your computer" (one row is too narrow for the line).
+sixth to ninth rows, under a clear one, read "How long this takes",
+"depends on your computer", "The next boot is" and "much quicker" (one
+row is too narrow for a line). The page downloads only h2r's own runtime
+and lifter, never the game: the game comes from the visitor's disc.
 
 ## Where the numbers come from
 

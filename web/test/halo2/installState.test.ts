@@ -6,7 +6,7 @@ const maps = (done: number, total = 13) => ({ step: "maps" as const, done, total
 
 test("the steps span the bar end to end, in the owner's weights", () => {
   expect(INSTALL_STEPS.map((s) => [s.from, s.to])).toEqual([[0, 0.4], [0.4, 0.5], [0.5, 0.9], [0.9, 1]]);
-  expect(INSTALL_STEPS.map((s) => s.name)).toEqual(["Reading the disc", "Downloading the game", "Building for this browser", "Starting Halo 2"]);
+  expect(INSTALL_STEPS.map((s) => s.name)).toEqual(["Reading the disc", "Loading the recompiler", "Building for this browser", "Starting Halo 2"]);
   expect(INSTALL_COUNT).toBe("4 Steps");
 });
 
@@ -25,7 +25,7 @@ test("downloading: the bytes share 40-50%, a cache hit goes to 50%", () => {
   expect(shareOf(at({ opened: true }))).toBe(0.4);
   const half = at({ opened: true, download: { done: 18_600_000, total: 31_000_000 } });
   expect(shareOf(half)).toBeCloseTo(0.46, 9);
-  expect(detailOf(half)).toBe("Downloading 18.6 of 31.0 MB");
+  expect(detailOf(half)).toBe("Loading 18.6 of 31.0 MB");
   expect(shareOf(at({ opened: true, download: "cached" }))).toBe(0.5);
   expect(detailOf(at({ opened: true, download: "cached" }))).toBe("From this browser's cache");
 });
@@ -53,7 +53,7 @@ test("the view: the lit row carries its detail, the rest their names, and the pe
   expect(v.title).toBe("Halo 2");
   expect(v.count).toBe("4 Steps");
   expect(v.lit).toBe(1);
-  expect(v.rows.map((r) => r.words)).toEqual(["1. Reading the disc", "2. Downloading 18.6 of 31.0 MB", "3. Building for this browser", "4. Starting Halo 2"]);
+  expect(v.rows.map((r) => r.words)).toEqual(["1. Reading the disc", "2. Loading 18.6 of 31.0 MB", "3. Building for this browser", "4. Starting Halo 2"]);
   expect(v.time).toBe("46%");
   expect(v.p).toBeCloseTo(0.46, 9);
 });
