@@ -28,6 +28,19 @@ export function keptItem(items: readonly MenuId[], id: MenuId, fallback?: MenuId
   return items[0]!;
 }
 
+/** Where an item opens when its screen is a level of the replica behind the
+ * main menu (the site's A, and an item picked on the room's TV, `takeOpening`):
+ * the route, which the page navigates to with no page transition while the
+ * camera flies there. GAMES to the Games screen, SIGN IN to the account
+ * List, FRIENDS and MESSAGES (signed in) to the Live Today level
+ * (docs/live/web/xdash/friends.md). Null: the item has a page of its own. */
+export function replicaRoute(id: MenuId, signedIn: boolean): string | null {
+  if (id === "games") return "/dash/games";
+  if (id === "signin") return "/dash/signin";
+  if ((id === "friends" || id === "messages") && signedIn) return `/dash/${id}`;
+  return null;
+}
+
 /** The words on each item's bar. */
 export const MENU_WORDS: Record<MenuId, string> = {
   signin: "SIGN IN",

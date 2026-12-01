@@ -1,7 +1,7 @@
 # The 3D dashboard's FRIENDS and MESSAGES screens
 
 Status: Built: `/dash/friends` and `/dash/messages` signed in.
-Code: `web/src/xdash/friendsModel.ts` (`friendsRows`, `friendActions`, `gameActions`, `hostedSession`, `canInvite`, `friendCounts`, `friendPanel`), `web/src/dash/liveFlow.ts` (`liveView`, `livePick`, `liveBack`, `livePath`, `liveFromPath`, `mailDetail`, `messageActions`, `liveStatus`, `notifySnapshot`, `notifyCues`, `ASK`), `web/src/dash/XdashMenu.tsx` (`live`, `showLive`), `web/src/dash/Dashboard.tsx` (`liveAct`, `runLive`). Tests: `web/test/xdash-friends-model.test.ts`, `web/test/xdash-friends-screen.test.ts`, `web/test/xdash-messages-screen.test.ts`, `web/test/xdash-live-notify.test.ts`.
+Code: `web/src/xdash/friendsModel.ts` (`friendsRows`, `friendActions`, `gameActions`, `hostedSession`, `canInvite`, `friendCounts`, `friendPanel`), `web/src/dash/liveFlow.ts` (`liveView`, `livePick`, `liveBack`, `livePath`, `liveFromPath`, `mailDetail`, `messageActions`, `liveStatus`, `notifySnapshot`, `notifyCues`, `ASK`), `web/src/dash/XdashMenu.tsx` (`live`, `showLive`), `web/src/dash/Dashboard.tsx` (`liveAct`, `runLive`). Tests: `web/test/xdash-friends-model.test.ts`, `web/test/xdash-friends-screen.test.ts`, `web/test/xdash-messages-screen.test.ts`, `web/test/xdash-live-notify.test.ts`, `web/test/xdash-live-tv.test.ts`.
 Switch: none.
 
 The FRIENDS screen is the Live Today level's four menu bars, message area
@@ -53,7 +53,12 @@ highlight lands on the state's own bar.
 
 A refused write (the server's words, `mailboxErrorText`) is a TellUser
 with the error sound. The open sessions are polled only while the level
-shows (`LiveSessions` in `Dashboard.tsx`).
+shows (`LiveSessions` in `Dashboard.tsx`). Picked on the room's TV,
+FRIENDS and MESSAGES open the same way, once the site takes over from the
+TV (`replicaRoute` in `web/src/dash/menu.ts`,
+[web-room-tv.md](../../../apps/h2-web/web-room-tv.md)). Where the rows, marks
+and arrows land on the picture, and how much the message area holds, are
+in [notes/2026-12-01-friends-screens.md](../notes/2026-12-01-friends-screens.md).
 
 ## The rows
 

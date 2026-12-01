@@ -155,7 +155,9 @@ Every item goes in to the site's main menu, turned to that item. GAMES
 goes to `/dash/games`, where the replica flies on to the Games screen; any
 other item but PLAY MORE is handed over (`outOfTheRoom`'s `open`,
 `takeOpening`) and the site opens it from its main menu as its own A
-does, once the room's picture has crossfaded into its own
+does (signed in, FRIENDS and MESSAGES fly on to the Live Today level,
+`replicaRoute` in `web/src/dash/menu.ts`; the TV itself shows only the main
+menu, the CD player and the launcher, `tvScreen`), once the room's picture has crossfaded into its own
 ([xdash.md](../../live/web/xdash.md), "Into and out of the TV"). Back
 there returns to the main menu, and B on the main menu (or PLAY MORE, or
 the browser's Back) goes out through the glass and stops on the TV,

@@ -62,7 +62,7 @@ import { notifications } from "../state/notifications";
 import "../styles/social.css";
 import { useMotd } from "../state/motd";
 import { motdHeader } from "../lib/motd";
-import { MENU_WORDS, keepMenu, keptItem, keptMenu, menuFor, settingsRows, type MenuId, type SectionId } from "./menu";
+import { MENU_WORDS, keepMenu, keptItem, keptMenu, menuFor, replicaRoute, settingsRows, type MenuId, type SectionId } from "./menu";
 import XdashMenu, { type LiveInput, type XdashMenuApi } from "./XdashMenu";
 import { ASK, KEYBOARD_TITLE, liveBack, liveFromPath, livePath, livePick, liveResolve, liveView, notifyCues, notifySnapshot, type LiveData, type LivePick, type LiveState, type NotifySnapshot } from "./liveFlow";
 import { canInvite, friendsRows, hostedSession, type PresenceInfo } from "../xdash/friendsModel";
@@ -965,13 +965,10 @@ export default function Dashboard() {
   function openItem(id: MenuId) {
     // Escape: out of the TV, the camera pulling back to the TV in the room.
     if (id === "escape") throughTheTv(navigate, ROOMS[0], true);
-    // Games and the sign-in List are the replica's own levels behind the
-    // menu: the canvas stays and the camera flies there (XdashMenu), so
-    // no page transition.
-    else if (id === "games") navigate("/dash/games");
-    else if (id === "signin") navigate("/dash/signin");
-    // FRIENDS and MESSAGES are states of the Live Today level: the camera flies there.
-    else if ((id === "friends" || id === "messages") && identity.me()) navigate(`/dash/${id}`);
+    // Games, the sign-in List and (signed in) FRIENDS and MESSAGES are the
+    // replica's own levels behind the menu: the canvas stays and the camera
+    // flies there (XdashMenu), so no page transition (menu.ts `replicaRoute`).
+    else if (replicaRoute(id, !!identity.me())) navigate(replicaRoute(id, !!identity.me())!);
     else if (id === "signup" && !identity.me()) createFromHome();
     else go(`/dash/${id}`, "deeper");
   }
