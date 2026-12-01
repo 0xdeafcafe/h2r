@@ -397,20 +397,36 @@ const CAMO_AND: u32 = 0x0011_818e;
 const CAMO_OR_ONE: u32 = 0x4_0000;
 const CAMO_OR_BOTH: u32 = 0xc_0000;
 
-/// How a record's parts are made: the main view's walk (`0x00044ac0`), or
-/// a camouflage group's (`0x00044c90` as `0x00041cc0` calls it).
+/// The bits the hologram handler `0x000423c0` adds to the builder's filter
+/// (`or esi, 0xffffffcf`, `0x000423dd`): every bit but 4 and 5 is set, which
+/// includes bit 0, the one a record needs (`0x00044d04`), so the mode's
+/// filter never rejects a hologram's record.
+const HOLOGRAM_FILTER_OR: u32 = 0xffff_ffcf;
+
+/// How a record's parts are made: the main view's walk (`0x00044ac0`), a
+/// camouflage group's (`0x00044c90` as `0x00041cc0` calls it) or a
+/// hologram group's (`0x00044c90` as `0x000423c0` calls it).
 #[derive(Clone, Copy)]
 enum Walk {
     Main,
     Camouflage,
+    Hologram,
 }
 
 /// The walk the record's group has (`0x00044c90`'s selector is the group;
-/// the cookie names the handler that calls it). A group of another cookie
-/// (the hologram's, `0x000423c0`) is not walked here.
+/// the cookie names the handler that calls it: 1 `0x00041cc0`, 3
+/// `0x000423c0`). A group of another cookie is not walked here.
 fn walk_of(m: &dyn GuestMemory, record: u32, filter: u32) -> Result<std::result::Result<Walk, String>> {
     let flags = m.u32(record)?;
     let packed = m.u32(record + 0xc)?;
+    let group = (packed >> 4) & 0x1f;
+    let cookie = if group == MAIN_GROUP {
+        None
+    } else {
+        Some(m.u32(GROUP_DATA.wrapping_add(group * GROUP_STRIDE).wrapping_add(0x20))?)
+    };
+    // The hologram handler widens the filter it hands 0x00044c90.
+    let filter = if cookie == Some(3) { filter | HOLOGRAM_FILTER_OR } else { filter };
     if flags & filter & 0x1f_ffff == 0 {
         return Ok(Err(format!("record flags {flags:#x} hold none of the walk's {filter:#x}")));
     }
@@ -420,15 +436,11 @@ fn walk_of(m: &dyn GuestMemory, record: u32, filter: u32) -> Result<std::result:
     if m.u8(record + 0x1a)? == 0 {
         return Ok(Err("record fade byte is 0".to_owned()));
     }
-    let group = (packed >> 4) & 0x1f;
-    if group == MAIN_GROUP {
-        return Ok(Ok(Walk::Main));
-    }
-    let cookie = m.u32(GROUP_DATA.wrapping_add(group * GROUP_STRIDE).wrapping_add(0x20))?;
-    Ok(if cookie == 1 {
-        Ok(Walk::Camouflage)
-    } else {
-        Err(format!("group {group} has cookie {cookie:#x}: no walk of it is ported (the hologram's is 0x000423c0)"))
+    Ok(match cookie {
+        None => Ok(Walk::Main),
+        Some(1) => Ok(Walk::Camouflage),
+        Some(3) => Ok(Walk::Hologram),
+        Some(cookie) => Err(format!("group {group} has cookie {cookie:#x}: no walk of it is ported (1 is camouflage, 3 hologram)")),
     })
 }
 
@@ -513,6 +525,31 @@ pub fn camouflage_entries(m: &dyn GuestMemory) -> Result<Vec<Option<SortedKey>>>
     Ok(keys)
 }
 
+/// The sorted entry each hologram group draws under, as `0x00042760`
+/// builds them: one entry per group of cookie 3 (`0x000427a0`; no sharing,
+/// no rectangle test), class 3, tie 0 and handler `0x000423c0`
+/// (`0x000427d0`..`0x000427d9`), its depth 0 less the group's `+0`
+/// (`0x00042818`..`0x0004281c`) and its centre the group's `+4`, `+8`, `+0xc`
+/// as they are (`0x000427f0`..`0x00042802`, not halved). `None` for a group
+/// of another cookie. The entry's `0x400` capacity (`0x000427ac`) is not
+/// modelled.
+pub fn hologram_entries(m: &dyn GuestMemory) -> Result<Vec<Option<SortedKey>>> {
+    let count = m.i32(GROUP_COUNT)?.clamp(0, 0x20) as usize;
+    let mut keys = vec![None; count];
+    for (g, key) in keys.iter_mut().enumerate() {
+        let at = GROUP_DATA.wrapping_add(g as u32 * GROUP_STRIDE);
+        if m.u32(at + 0x20)? != 3 {
+            continue;
+        }
+        *key = Some(SortedKey {
+            class: 3,
+            depth: 0.0 - m.f32(at)?,
+            centre: [m.f32(at + 4)?, m.f32(at + 8)?, m.f32(at + 0xc)?],
+        });
+    }
+    Ok(keys)
+}
+
 /// The second layer mask a camouflage group's items gain (`0x00041cc0`).
 fn camo_or(m: &dyn GuestMemory) -> Result<u32> {
     if m.u32(CAMO_INDEX)? == NONE || m.u8(CAMO_OFF)? != 0 {
@@ -557,7 +594,9 @@ fn record_loop(
         m.f32(VIEW_FORWARD + 8)?,
     ];
 
-    let camo_keys = if matches!(mounted, Some(Mounted::By(_))) { camouflage_entries(m)? } else { Vec::new() };
+    let by = matches!(mounted, Some(Mounted::By(_)));
+    let camo_keys = if by { camouflage_entries(m)? } else { Vec::new() };
+    let holo_keys = if by { hologram_entries(m)? } else { Vec::new() };
     let count = m.i32(RECORD_COUNT)?;
     for n in 0..count.max(0) as u32 {
         let index = m.u16(RECORDS.wrapping_add(2 * n))?;
@@ -614,7 +653,11 @@ fn record_loop(
                     s => (s, true),
                 },
                 Walk::Camouflage if m.u32(record)? & 0x8000 != 0 && shader_override != NONE => (shader_override, true),
-                Walk::Camouflage => (scratch.shader, false),
+                // `0x000423c0` hands 0x00044c90 its last argument 1: the
+                // attachment's override is the shader whether or not the
+                // record has bit 15 (`0x00044e25`..`0x00044e39`).
+                Walk::Hologram if shader_override != NONE => (shader_override, true),
+                Walk::Camouflage | Walk::Hologram => (scratch.shader, false),
             };
             if shader == NONE {
                 out.skipped.push(Skipped { record: index, part: Some(j), why: "the part has no shader".to_owned() });
@@ -660,6 +703,23 @@ fn record_loop(
                     layers: (layers & keep) | join,
                     // The group's own entry (`0x000420a0`).
                     key: camo_keys.get(((m.u32(record + 0xc)? >> 4) & 0x1f) as usize).copied().flatten(),
+                });
+                continue;
+            }
+            if matches!(walk, Walk::Hologram) {
+                // The same call, its masks -1 and 0 (the layers as they
+                // are, `0x000423f6`..`0x00042401`), its part kept whatever
+                // the layers (`0x000412ad`) and no sorted entry of its own
+                // (`0x00041361`); the group's entry is `0x00042760`'s.
+                out.made.push(Made {
+                    record: index,
+                    part: j,
+                    item: None,
+                    sorted: None,
+                    shader,
+                    level,
+                    layers,
+                    key: holo_keys.get(((m.u32(record + 0xc)? >> 4) & 0x1f) as usize).copied().flatten(),
                 });
                 continue;
             }
@@ -839,9 +899,10 @@ mod tests {
         // A part with no layers at all is kept, as a group's call keeps it.
         let m = world_record(2, 1, 0xff, 0);
         assert_eq!(mounted_records_by(&m, 0, &of).unwrap().made[0].layers, 0x4_0000);
-        // A group of another cookie (the hologram's) is not walked here.
-        let m = world_record(2, 3, 0xff, 0x8008);
-        assert!(mounted_records_by(&m, 0, &of).unwrap().made.is_empty());
+        // A group of a cookie neither handler has is not walked here.
+        let m = world_record(2, 2, 0xff, 0x8008);
+        let skipped = mounted_records_by(&m, 0, &of).unwrap();
+        assert!(skipped.made.is_empty() && skipped.skipped[0].why.contains("cookie 0x2"));
     }
 
     /// Groups of cookie 1 whose rectangles do not overlap share one entry
@@ -875,6 +936,60 @@ mod tests {
         assert_eq!(keys[1], Some(first));
         // Group 2 overlaps group 0's rectangle: an entry of its own.
         assert_eq!(keys[2], Some(SortedKey { class: 3, depth: -9.0, centre: [1.0, 1.0, 1.0] }));
+    }
+
+    /// `0x000423c0` calls `0x00044c90` with masks -1 and 0, so a hologram
+    /// group's parts keep their layers; the part is kept whatever they are
+    /// and takes the group's own entry. Its filter is the mode's with every
+    /// bit but 4 and 5 set, which holds bit 0 every record needs.
+    #[test]
+    fn a_hologram_groups_parts_keep_their_layers_and_take_its_entry() {
+        let sections = part();
+        let of = |_: u32| Some(sections.as_slice());
+        let mut m = world_record(2, 3, 0xff, 0x8008);
+        let at = GROUP_DATA + 2 * GROUP_STRIDE;
+        m.put_f32(at, 7.0).put_f32(at + 4, 1.0).put_f32(at + 8, 2.0).put_f32(at + 0xc, 3.0);
+        let made = mounted_records_by(&m, 0, &of).unwrap().made;
+        assert_eq!(made.len(), 1);
+        assert_eq!((made[0].layers, made[0].item, made[0].sorted), (0x8008, None, None));
+        assert_eq!(made[0].key, Some(SortedKey { class: 3, depth: -7.0, centre: [1.0, 2.0, 3.0] }));
+        // A part with no layers is kept too.
+        let m = world_record(2, 3, 0x40, 0);
+        assert_eq!(mounted_records_by(&m, 0, &of).unwrap().made[0].layers, 0);
+        // Mode 2's filter is 0x10; a record holding bit 0 only passes a
+        // hologram's widened filter (bit 0 is in it) but not a camouflage
+        // group's.
+        let mut m = world_record(2, 3, 0xff, 0x8008);
+        m.put_u32(record_at(0), 0x41);
+        assert_eq!(mounted_records_by(&m, 2, &of).unwrap().made.len(), 1);
+        let mut m = world_record(2, 1, 0xff, 0x8008);
+        m.put_u32(record_at(0), 0x41);
+        let none = mounted_records_by(&m, 2, &of).unwrap();
+        assert!(none.made.is_empty() && none.skipped[0].why.contains("hold none"));
+    }
+
+    /// `0x00042760`: one entry per group of cookie 3, however their
+    /// rectangles lie, the centre as it is.
+    #[test]
+    fn each_hologram_group_has_its_own_entry() {
+        use guest_layout::testing::FakeGuest;
+        let mut m = FakeGuest::new();
+        m.put_u32(GROUP_COUNT, 3).put_f32(HALF, 0.5);
+        for (g, (cookie, depth)) in [(3u32, 5.0f32), (1, 4.0), (3, 2.0)].into_iter().enumerate() {
+            let at = GROUP_DATA + g as u32 * GROUP_STRIDE;
+            m.put_u32(at + 0x20, cookie).put_f32(at, depth);
+            for k in 0..3 {
+                m.put_f32(at + 4 + 4 * k, (g as u32 * 10 + k) as f32);
+            }
+            // The same rectangle: camouflage would not share these.
+            for k in 0..4 {
+                m.put_f32(at + 0x10 + 4 * k, if k % 2 == 0 { 0.0 } else { 1.0 });
+            }
+        }
+        let keys = hologram_entries(&m).unwrap();
+        assert_eq!(keys[0], Some(SortedKey { class: 3, depth: -5.0, centre: [0.0, 1.0, 2.0] }));
+        assert_eq!(keys[1], None);
+        assert_eq!(keys[2], Some(SortedKey { class: 3, depth: -2.0, centre: [20.0, 21.0, 22.0] }));
     }
 
     #[test]
