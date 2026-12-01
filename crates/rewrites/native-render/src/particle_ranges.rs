@@ -211,6 +211,7 @@ mod tests {
             blend: Blend::Additive,
             births,
             origin: Origin::default(),
+            first_person: None,
         }
     }
 

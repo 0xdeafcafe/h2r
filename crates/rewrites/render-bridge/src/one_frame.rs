@@ -216,7 +216,7 @@ async fn game_view(
                     cx.write(|m| game::draw_view(m, key, camera, fpu, stack, &visible))?;
                     // The sorted dispatch's particle entries (0x1e370 ->
                     // 0x173c90): each makes its particle walk (0x175610).
-                    effects::draw(cx, first_person).await?;
+                    effects::draw(cx, key.view, first_person).await?;
                 }
             }
             alternate::player(cx, addr, fpu, rows).await?;

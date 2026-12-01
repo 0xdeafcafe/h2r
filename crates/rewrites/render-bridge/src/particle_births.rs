@@ -19,6 +19,10 @@ use native_render::particle_system::Spawn;
 pub struct Batch {
     pub key: Key,
     pub spawns: Vec<Spawn>,
+    /// The game view whose first-person weapon the walk was made for: set
+    /// by the walk's answer ([`crate::native_particle_walk::origin`]), `None`
+    /// from [`batches`].
+    pub first_person: Option<u8>,
 }
 
 /// One walk's batches and the input block's writes it makes
@@ -120,7 +124,7 @@ pub fn batches(m: &dyn GuestMemory, draw: u32, emitted: &[Emitted]) -> Result<Ve
         let spawn = nm::spawn(&inputs, e.cached, position, axis, e.words, e.packed, e.particle);
         match out.last_mut() {
             Some(b) if b.key == key => b.spawns.push(spawn),
-            _ => out.push(Batch { key, spawns: vec![spawn] }),
+            _ => out.push(Batch { key, spawns: vec![spawn], first_person: None }),
         }
     }
     Ok(out)

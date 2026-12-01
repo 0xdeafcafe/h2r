@@ -123,6 +123,9 @@ pub struct CapturedFrame {
 /// which its `c[12..17]` are made from with the camera drawn.
 pub struct Cameras {
     views: Vec<(u8, RenderCamera)>,
+    /// The same views' cameras as the scene was sealed with: what the
+    /// tick's placements (a first-person weapon's effects) were made from.
+    sealed: Vec<(u8, RenderCamera)>,
     fog: Vec<(u8, frame_scene::ViewFog)>,
     /// What the blend did to the views, objects, parts and lights; zero
     /// for a scene drawn as it is.
@@ -156,7 +159,19 @@ impl Cameras {
             .filter(|v| v.key.kind == ViewKind::Game)
             .filter_map(|v| Some((v.key.view, v.view_fog?)))
             .collect();
-        Self { views, fog, counts }
+        let sealed = b
+            .views
+            .iter()
+            .filter(|v| v.key.kind == ViewKind::Game)
+            .map(|v| (v.key.view, v.camera))
+            .collect();
+        Self { views, sealed, fog, counts }
+    }
+
+    /// The view's camera as the scene was sealed, before any blend or head
+    /// look: the one a first-person system's births are placed from.
+    pub fn sealed(&self, view: u8) -> Option<RenderCamera> {
+        self.sealed.iter().find(|(v, _)| *v == view).map(|(_, c)| *c)
     }
 
     /// The view's `c[12..17]` for its camera as drawn
@@ -933,6 +948,7 @@ mod tests {
         let fog = frame_scene::ViewFog { near: [0.0, 100.0], far: [50.0, 500.0], ..Default::default() };
         let cameras = Cameras {
             views: vec![(0, camera()), (1, camera()), (2, camera())],
+            sealed: vec![],
             fog: vec![(1, fog)],
             counts: Default::default(),
         };

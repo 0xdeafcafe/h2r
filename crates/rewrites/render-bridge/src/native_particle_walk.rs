@@ -125,6 +125,31 @@ fn with_frame<R>(f: impl FnOnce(&mut Vec<Batch>) -> R) -> R {
     f(&mut FRAME.lock().unwrap_or_else(|e| e.into_inner()))
 }
 
+/// The game view whose first-person weapon's effects are being drawn
+/// (`one_frame::effects::draw`, the rows before the main view's), `NONE`
+/// otherwise. The walks it answers are that weapon's: their batches carry
+/// the view ([`Batch::first_person`]) so the renderer draws them with the
+/// camera the view was sealed with.
+static ORIGIN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(NONE);
+const NONE: u32 = u32::MAX;
+
+/// Walks answered from now on belong to the first-person weapon of game
+/// view `view` (`Some`), or to the world (`None`).
+pub fn set_origin(view: Option<u8>) {
+    ORIGIN.store(view.map_or(NONE, u32::from), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The view [`set_origin`] named.
+pub fn origin() -> Option<u8> {
+    u8::try_from(ORIGIN.load(std::sync::atomic::Ordering::Relaxed)).ok()
+}
+
+/// `batches` marked as `view`'s first-person weapon's.
+fn marked(mut batches: Vec<Batch>, view: Option<u8>) -> Vec<Batch> {
+    batches.iter_mut().for_each(|b| b.first_person = view);
+    batches
+}
+
 /// `layer_plan_15_particle_walk_<outcome>`.
 #[cfg(not(test))]
 fn count(outcome: &str, n: u64) {
@@ -229,7 +254,7 @@ pub fn answer(mem: &mut dyn GuestMemory, esp: u32, edi: u32, mxcsr: u32, fcw: u1
         l.stats.taken += 1;
         l.stats.particles += particles;
     });
-    with_frame(|f| f.extend(batches));
+    with_frame(|f| f.extend(marked(batches, origin())));
 }
 
 /// The particle model's walk (callback `0x00224fd0`): its particles
@@ -351,7 +376,7 @@ fn write(mem: &mut dyn GuestMemory, writes: &BTreeMap<u32, u8>) -> Result<(), gu
 /// guest's order.
 pub fn take(batches: Vec<Batch>) {
     count("mirrored", batches.iter().map(|b| b.spawns.len() as u64).sum());
-    with_frame(|f| f.extend(batches));
+    with_frame(|f| f.extend(marked(batches, origin())));
 }
 
 /// The scene's seal (`scene_step::seal`): the frame's batches go to the
@@ -648,6 +673,7 @@ mod tests {
             f.push(Batch {
                 key: native_render::particle_mirror::Key { definition: 1, bitmap: 2, tint: [0; 4], size: 0 },
                 spawns: vec![],
+                first_person: None,
             })
         });
         frame_begin();

@@ -107,6 +107,7 @@ mod tests {
             sprites: vec![],
             blend,
             births,
+            first_person: None,
         }
     }
 

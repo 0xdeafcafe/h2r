@@ -471,6 +471,7 @@ impl render_bridge::native_particle_walk::Host for Systems {
                 sprites: part.sprites.clone(),
                 blend: part.blend,
                 births: b.spawns,
+                first_person: b.first_person,
             });
         }
         drop(parts);

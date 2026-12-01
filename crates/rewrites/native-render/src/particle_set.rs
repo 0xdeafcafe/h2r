@@ -49,6 +49,29 @@ pub struct System {
     pub blend: Blend,
     /// In the guest's order; past `MAX_CAPACITY` they are dropped.
     pub births: Vec<Spawn>,
+    /// The game view whose first-person weapon owns the system (a muzzle
+    /// flash and its particles); `None` for the world's. Its births are in
+    /// the world of the camera that view was sealed with, so the stage draws
+    /// it with [`first_person_camera`]: that pose under the lens drawn.
+    pub first_person: Option<u8>,
+}
+
+/// The camera a first-person system is drawn with: the pose it was sealed
+/// with (`sealed`, the tick's render camera its births were placed from) and
+/// the lens of the camera drawn (`drawn`: a made frame's blend, a head look).
+///
+/// The weapon is drawn relative to the drawn camera, so a point `p` that sat
+/// at `Vs p = l` in the sealed view sits at `Vd p' = l` under the drawn one,
+/// `p' = Vd⁻¹ Vs p`. Drawing `p` through `P Vd (Vd⁻¹ Vs) = P Vs` is this
+/// camera, with the billboard axes and eye it implies: the system rides with
+/// the gun exactly as the gun does.
+pub fn first_person_camera(sealed: &RenderCamera, drawn: &RenderCamera) -> RenderCamera {
+    RenderCamera {
+        position: sealed.position,
+        forward: sealed.forward,
+        up: sealed.up,
+        ..*drawn
+    }
 }
 
 /// What the game published for the frame, in draw order.
@@ -136,5 +159,48 @@ mod tests {
         assert!((w - want).abs() <= want * 1e-5, "{w} {want}");
         assert_eq!(v.depth, [DepthRule::D24.full_scale, 0.0, DepthRule::D24.full_scale, 1.0]);
         assert_eq!(v.eye, [1.0, 2.0, 3.0, 1.0], "the camera's position, c[7], and render scale 1");
+    }
+    /// The gun's marker, a point fixed in the camera's own space.
+    fn marker(c: &RenderCamera) -> [f32; 3] {
+        let v = c.view();
+        let (right, up) = ([v[0][0], v[1][0], v[2][0]], [v[0][1], v[1][1], v[2][1]]);
+        std::array::from_fn(|i| c.position[i] + 5.0 * c.forward[i] + 0.75 * right[i] - 0.5 * up[i])
+    }
+
+    /// Where `camera` puts the world point `p`, in clip space over w.
+    fn ndc(camera: &RenderCamera, p: [f32; 3]) -> [f32; 3] {
+        let m = camera.view_projection();
+        let at = |r: usize| m[0][r] * p[0] + m[1][r] * p[1] + m[2][r] * p[2] + m[3][r];
+        [at(0) / at(3), at(1) / at(3), at(3)]
+    }
+
+    #[test]
+    fn a_first_person_system_sealed_under_one_camera_lands_where_the_guns_marker_does_under_another() {
+        let sealed = camera();
+        // Turned and shifted, as a made frame or a head look draws it, with
+        // another lens (an eye's off-centre projection).
+        let drawn = RenderCamera {
+            position: [1.4, 1.7, 3.2],
+            forward: [0.9, 0.436, 0.0],
+            up: [0.0, 0.0, 1.0],
+            fov: 80f32.to_radians(),
+            ..camera()
+        };
+        // A muzzle flash placed once per tick, at the gun's marker under the
+        // sealed camera.
+        let flash = marker(&sealed);
+        let placed = first_person_camera(&sealed, &drawn);
+        let (got, gun) = (ndc(&placed, flash), ndc(&drawn, marker(&drawn)));
+        for i in 0..3 {
+            assert!((got[i] - gun[i]).abs() <= 1e-4 * gun[i].abs().max(1.0), "{i}: {got:?} {gun:?}");
+        }
+        // Drawn with the drawn camera as it was, the flash is off the gun.
+        let off = ndc(&drawn, flash);
+        assert!((off[0] - gun[0]).abs() > 0.1, "the flash detaches without it: {off:?} {gun:?}");
+        // The uniform's billboard axes and eye are the placed camera's.
+        let v = view(&placed);
+        assert_eq!(v.eye[..3], placed.position);
+        // The lens is the drawn one: the same camera gives itself.
+        assert_eq!(first_person_camera(&drawn, &drawn), drawn);
     }
 }

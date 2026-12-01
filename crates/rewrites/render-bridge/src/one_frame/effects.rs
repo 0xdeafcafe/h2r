@@ -114,12 +114,17 @@ pub(super) async fn update(cx: &Cx) -> Result<(), EntryError> {
 /// is drawn as `0x00173c90` draws it ([`draw_location`]); the other
 /// handlers are not this pass's. Scene list 0's particle items are
 /// counted: no layer draw takes them, a gap.
-pub(super) async fn draw(cx: &Cx, first_person: u32) -> Result<(), EntryError> {
+pub(super) async fn draw(cx: &Cx, view: u8, first_person: u32) -> Result<(), EntryError> {
     let end = cx.read(sorted_end)?.min(lists::SORTED_CAPACITY);
     let first_person = first_person.min(end);
     let mut drawn = 0;
-    for (first, end) in [(first_person, end), (0, first_person)] {
-        drawn += draw_rows(cx, first, end).await?;
+    for (first, end, owner) in [(first_person, end, None), (0, first_person, Some(view))] {
+        // The first person's rows are the weapon's own effects: their
+        // particles are placed from this view's camera and ride with the gun.
+        crate::native_particle_walk::set_origin(owner);
+        let rows = draw_rows(cx, first, end).await;
+        crate::native_particle_walk::set_origin(None);
+        drawn += rows?;
     }
     SORTED_DRAWS.fetch_add(drawn, Ordering::Relaxed);
     let items = cx.read(layer_items)?;
@@ -325,12 +330,20 @@ mod tests {
 
     fn body(cx: Cx) -> EntryFuture {
         Box::pin(async move {
-            draw(&cx, 1).await?;
+            draw(&cx, 0, 1).await?;
             Ok(Ret::new(0, 0))
         })
     }
 
+    thread_local! {
+        /// The walk origin at each particle draw.
+        static ORIGINS: std::cell::RefCell<Vec<Option<u8>>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+
     fn callee(c: &GuestCall, _: &mut dyn GuestMemory) -> Regs {
+        if c.target == DRAW {
+            ORIGINS.with(|o| o.borrow_mut().push(crate::native_particle_walk::origin()));
+        }
         let eax = match c.target {
             fx::DEFINITION => DEFINITION,
             DEFINITION_OBJECT => OBJECT,
@@ -340,6 +353,25 @@ mod tests {
             eax,
             ..Default::default()
         }
+    }
+
+    /// The first person's rows are its weapon's effects: their walks are
+    /// answered under the view's origin, the main view's under none, and the
+    /// origin is cleared after.
+    #[test]
+    fn the_first_persons_particle_walks_are_marked_with_their_view() {
+        ORIGINS.with(|o| o.borrow_mut().clear());
+        let regs = Regs { esp: STACK, ..Default::default() };
+        let body = |cx: Cx| -> EntryFuture {
+            Box::pin(async move {
+                draw(&cx, 3, 1).await?;
+                Ok(Ret::new(0, 0))
+            })
+        };
+        let run = entry::testing::run(&body, guest(), regs, callee);
+        assert_eq!(run.result, Ok(Ret::new(0, 0)));
+        assert_eq!(ORIGINS.with(|o| o.borrow().clone()), [None, None, Some(3)]);
+        assert_eq!(crate::native_particle_walk::origin(), None);
     }
 
     #[test]

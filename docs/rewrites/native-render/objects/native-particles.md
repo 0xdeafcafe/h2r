@@ -757,6 +757,7 @@ Rust, published at the scene's seal (`native_particle_walk`,
 | `definition`, `sprites` | `particle_definition::definition` then `particle_mirror::owned`; the bitmap's sprite table |
 | `blend` | the template's `Blend` ([Templates](#templates)) |
 | `births` | the frame's particles as `Spawn`s, in the guest's order; past `MAX_CAPACITY` dropped |
+| `first_person` | `Some(view)` for a first-person weapon's system (muzzle flash and its particles): the walks answered while `one_frame::effects::draw` draws the first person's sorted rows are marked with the game view (`native_particle_walk::set_origin`, `Batch::first_person`) |
 
 | Step | What it does |
 |---|---|
@@ -764,6 +765,14 @@ Rust, published at the scene's seal (`native_particle_walk`,
 | view | `particle_set::view`: clip from the camera's view-projection, the billboard on its right and up, the W-buffer row `w * 16777215 / far`, floored, culled outside `[0, full scale]` |
 | record | per system: a pooled `GpuParticles` (one per view and system, its room the births rounded up to a power of two from 64, made again only when the room or the sprite table differs; its definition, view uniform, step and births are staged each frame in the submission's upload arena, the view's bytes once for all its systems, and copied in encoder order ahead of the kernels: no queue write of their own, `GpuParticles::{set_definition_staged, mirror_staged}`), `mirror` (no survivor, each birth at its own age), then one `ParticleDraw::w_buffered` per system into one render pass on the scene's colour and depth, inside the view's viewport, sampling the system's bitmap with a linear sampler |
 | skip | no published set or none with a birth, no D24 depth, a view with no op before its sorted transparents; a view whose camera has no viewport (counted `no_camera`); a system `GpuParticles::new` refuses (`Capacity`, `Sprites`) is a gap, `particle stage: the system of bitmap <tag> is not made: <cause>`, counted `capacity` or `sprites` (`render.stats`' `effects.particles.skipped`) |
+
+A first-person system's births are in the world of the camera the view was
+sealed with (the tick's render camera `0x4b9da0`), while the weapon is drawn
+relative to the camera drawn (a made frame's blend, a head look). Only its
+own view draws it, with `particle_set::first_person_camera`: the sealed pose
+(`Cameras::sealed`) under the drawn lens. A point `p` placed at `Vs p = l`
+draws through `P Vd (Vd⁻¹ Vs) p = P Vs p`, so the system rides with the gun
+as the gun does under any drawn camera.
 
 A view's systems are made per recording, so two views never share births
 in one submission. Pipelines, kernels and sprite textures are kept per

@@ -194,7 +194,7 @@ fn stages(set: &Arc<Set>, ops: &[FrameOp], cameras: &Cameras) -> Vec<(usize, u8,
             continue;
         };
         note(|s| s.views += 1);
-        out.push((i, view, ParticleStage { set: Arc::clone(set), camera, rect, view }));
+        out.push((i, view, ParticleStage { set: Arc::clone(set), camera, sealed: cameras.sealed(view), rect, view }));
     }
     out
 }
@@ -202,7 +202,11 @@ fn stages(set: &Arc<Set>, ops: &[FrameOp], cameras: &Cameras) -> Vec<(usize, u8,
 /// One view's particle systems.
 struct ParticleStage {
     set: Arc<Set>,
+    /// The camera drawn: a made frame's blend, a head look.
     camera: RenderCamera,
+    /// The camera the view was sealed with, which the first-person
+    /// systems' births were placed from.
+    sealed: Option<RenderCamera>,
     rect: (u32, u32, u32, u32),
     view: u8,
 }
@@ -229,6 +233,8 @@ impl Stage for ParticleStage {
 struct Drawn {
     pooled: Arc<Mutex<Pooled>>,
     system: usize,
+    /// Drawn with the first-person camera ([`particle_set::first_person_camera`]).
+    first_person: bool,
 }
 
 /// The systems in draw order as runs of the same kind: `(reads the frame,
@@ -271,13 +277,30 @@ mod toggle_tests {
 }
 
 impl ParticleStage {
+    /// Whether this view draws `system`: the world's go in every view, a
+    /// first-person weapon's only in the view it belongs to.
+    fn owns(&self, system: &particle_set::System) -> bool {
+        system.first_person.is_none_or(|v| v == self.view)
+    }
+
     fn encode_on(&self, target: &ExternalAttachments) -> Result<ExternalEncoded, &'static str> {
         let viewport = texel_viewport(self.rect, target.size);
         let device = &target.device;
-        let mut view_uniform = particle_set::view(&self.camera);
-        // Target texels to a guest pixel: what the distortion draw's bump
-        // offset (guest pixels) scales by.
-        view_uniform.eye[3] = target.size.0 as f32 / GUEST.0 as f32;
+        let uniform = |camera: &RenderCamera| {
+            let mut v = particle_set::view(camera);
+            // Target texels to a guest pixel: what the distortion draw's bump
+            // offset (guest pixels) scales by.
+            v.eye[3] = target.size.0 as f32 / GUEST.0 as f32;
+            v
+        };
+        let view_uniform = uniform(&self.camera);
+        // The first-person weapon's systems ride with the gun: their births
+        // are in the sealed camera's world, drawn with its pose under the
+        // lens drawn.
+        let first_person_uniform = uniform(&particle_set::first_person_camera(
+            self.sealed.as_ref().unwrap_or(&self.camera),
+            &self.camera,
+        ));
         let slot = held_for(device);
         let mut held = slot.lock().unwrap_or_else(|e| e.into_inner());
         held.epoch += 1;
@@ -293,7 +316,7 @@ impl ParticleStage {
             .then(|| held.copies.take(device, &target.color, target.copy));
         let mut drawn = Vec::new();
         for (index, system) in self.set.systems.iter().enumerate() {
-            if system.births.is_empty() || !drawn_by_toggle(system.blend) {
+            if system.births.is_empty() || !drawn_by_toggle(system.blend) || !self.owns(system) {
                 continue;
             }
             let reads_frame = system.blend.plan().frame();
@@ -370,7 +393,7 @@ impl ParticleStage {
                 p
             };
             note(|s| s.drawn += 1);
-            drawn.push(Drawn { pooled, system: index });
+            drawn.push(Drawn { pooled, system: index, first_person: system.first_person.is_some() });
         }
         drop(held);
         if drawn.is_empty() {
@@ -379,6 +402,7 @@ impl ParticleStage {
         let ranges = drawn.len();
         let set = Arc::clone(&self.set);
         let view_bytes = view_uniform.as_bytes().to_vec();
+        let first_person_bytes = first_person_uniform.as_bytes().to_vec();
         let (queue, device, arena) = (target.queue.clone(), target.device.clone(), target.uploads.clone());
         let (colour, depth) = (target.color.clone(), target.depth.clone());
         let stencil = target.depth_format.has_stencil_aspect();
@@ -399,10 +423,18 @@ impl ParticleStage {
                 // own. The view's bytes are staged once for all of them.
                 let mut uploads = gfx::ring::EncoderUploads { arena: &arena, device: &device, queue: &queue, encoder };
                 let (view_src, view_at) = arena.stage(&device, &queue, &view_bytes);
+                let first_person = drawn
+                    .iter()
+                    .any(|d| d.first_person)
+                    .then(|| arena.stage(&device, &queue, &first_person_bytes));
                 let mut guards: Vec<_> = drawn.iter().map(|d| d.pooled.lock().unwrap_or_else(|e| e.into_inner())).collect();
                 for (g, d) in guards.iter_mut().zip(&drawn) {
                     let system = &set.systems[d.system];
-                    uploads.copy(&view_src, view_at, &g.view, 0, view_bytes.len() as u64);
+                    let (src, at) = match (&first_person, d.first_person) {
+                        (Some((src, at)), true) => (src, *at),
+                        _ => (&view_src, view_at),
+                    };
+                    uploads.copy(src, at, &g.view, 0, view_bytes.len() as u64);
                     g.particles.set_definition_staged(&mut uploads, &system.definition);
                     g.particles.emit(&system.births);
                     g.particles.mirror_staged(&compute, &mut uploads);
@@ -533,6 +565,7 @@ mod tests {
             sprites: vec![],
             blend: Blend::Alpha,
             births: vec![Spawn { position: [8.0, 0.0, 0.0], lifetime: 1.0, ..Default::default() }; births],
+            first_person: None,
         }
     }
 
