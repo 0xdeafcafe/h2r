@@ -309,8 +309,7 @@ pub struct Projected {
 fn plane_distance(plane: [f32; 4], p: [f32; 3]) -> f64 {
     let [nx, ny, nz, d] = plane.map(f64::from);
     let [x, y, z] = p.map(f64::from);
-    // `0x00173890` stores the x87 sum as a single before it compares.
-    f64::from((((z * nz + y * ny) + nx * x) - d) as f32)
+    ((z * nz + y * ny) + nx * x) - d
 }
 
 /// `0x0011fc80` with the view's near plane `(0, 0, -1, 0)` and the offset
@@ -397,7 +396,9 @@ fn project_costed(portal: &Portal, lens: &Lens, tuning: &Tuning) -> (Option<Proj
         match clipped.len() {
             0 => return (None, MAX_CORNERS),
             1 | 2 => (Facing::Straddle, false),
-            _ if distance < 0.0 => (Facing::Back, false),
+            // `0x00173890` stores the x87 sum as a single (`fst dword`) and
+            // tests that copy's sign; the straddle compare takes the double.
+            _ if (distance as f32) < 0.0 => (Facing::Back, false),
             _ => (Facing::Front, false),
         }
     } else {
