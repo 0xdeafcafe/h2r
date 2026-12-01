@@ -324,6 +324,25 @@ Writes are signed `h2live-event` JWS bodies sent to
 and `h2 live team` send them (`src/state/sign.ts`). A clan's combined stats
 are derived from multiplayer games where two or more members played on the
 same side; its roster shows each member's role, rank and K/D.
+The signed-in account's mailbox (friends' texts and pending game
+invitations; [Game-invite mailboxes](../live-server/api/live-api-social.md#game-invite-mailboxes))
+has its own client. `src/api/mailbox.ts` reads `GET /v1/accounts/by-xuid/{xuid}/mailbox`
+with the account's `read` token into one list, newest first, builds the
+event payloads (a text to a friend, deleting a text, answering an
+invitation with accept, decline, remove or block) and mirrors the server's
+limits (512 characters a text, 100 texts and 100 invitations kept) and
+`clip(text, maxChars)`, which cuts a long text with "…" for a list. The
+pure fold of stream events (`MessageSent`, `MessageDeleted`,
+`GameInviteSent`, `GameInviteAnswered`; an answered invitation leaves the
+list; re-delivery adds nothing) and the counts (`invitations` is pending
+game invitations only, `messages` is texts) are in `src/state/mailbox-model.ts`.
+The store, `src/state/mailbox.ts`, loads on first use, follows the
+account's own `mailbox-<xuid>` events on the stream (the server delivers
+them to the signed-in reader), re-reads shortly after each one and
+whenever the tab is shown (a closed session drops its invitation without an
+event), and signs its writes through `src/state/sign.ts`. The web
+sends no game invitations.
+
 The mock (`mock/social.ts`) seeds three clans and some friendships. A new web
 account gets a friend request and a clan invitation a few seconds after
 signing up, and seeded players accept whatever you send them.
