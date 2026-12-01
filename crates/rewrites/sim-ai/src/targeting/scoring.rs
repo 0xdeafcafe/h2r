@@ -446,12 +446,15 @@ pub async fn f265cb0(cx: &mut AiCx<'_>, actor: Handle) {
     }
 }
 
-/// The table's word, or the last row for an index past it (a named gap: retail reads the data that follows).
-fn row<const N: usize>(table: &[i16; N], index: i16, what: &str, addr: u32) -> i16 {
-    match usize::try_from(index).ok().and_then(|i| table.get(i)) {
-        Some(&v) => v,
-        None => crate::gap!(table[N - 1], format!("{what} index {index} is past its table"), addr),
+/// The word `index` (sign-extended, `movsx`) names in the table at guest address `base`: the port's copy of the table
+/// for an index inside it, else the word retail reads there, which is whatever data lies past the table (or before it).
+fn row<const N: usize>(cx: &mut AiCx, table: &[i16; N], base: u32, index: i16) -> i16 {
+    if let Some(&v) = usize::try_from(index).ok().and_then(|i| table.get(i)) {
+        return v;
     }
+    let mut word = [0u8; 2];
+    cx.mem_read(base.wrapping_add((i32::from(index) * 2) as u32), &mut word);
+    i16::from_le_bytes(word)
 }
 
 /// `2662f0` (stack 0 an actor): the level (`+0x86`) the actor is held at, once an update. A command script that holds
@@ -476,8 +479,13 @@ pub async fn f2662f0(cx: &mut AiCx<'_>, actor: Handle) {
         let a = cx.actor(actor);
         (a.o328(), a.clump(), a.o358() as i16 > 0, a.o26c() == NONE, a.level2())
     };
-    let mut wanted = row(&LEVELS, alert, "the alertness", 0x2662f0);
-    let by_clump = if clump == NONE { 1 } else { row(&CLUMP_LEVELS, l2::clump(&cx.ai, clump).o26(), "the clump's class", 0x2662f0) };
+    let mut wanted = row(cx, &LEVELS, 0x0044_ae3c, alert);
+    let by_clump = if clump == NONE {
+        1
+    } else {
+        let class = l2::clump(&cx.ai, clump).o26();
+        row(cx, &CLUMP_LEVELS, 0x0047_0fa4, class)
+    };
     if no_object && wanted == 1 && level == 0 {
         wanted = 0;
     }
@@ -509,7 +517,7 @@ pub async fn f2662f0(cx: &mut AiCx<'_>, actor: Handle) {
     }
     if !raised {
         if let Some(style) = orders::style_of(cx, actor) {
-            let by_style = row(&STYLE_LEVELS, style.word_20, "the style's level", 0x2662f0);
+            let by_style = row(cx, &STYLE_LEVELS, 0x0047_0fe0, style.word_20);
             if level >= by_style && wanted < by_style {
                 wanted = by_style;
             }

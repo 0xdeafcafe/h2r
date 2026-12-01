@@ -211,6 +211,18 @@ fn an_idle_actor_is_held_at_the_level_1() {
     assert!(w.probe.calls.is_empty());
 }
 
+/// `2662f0` indexes `[0x44ae3c]` by the alertness word with `movsx`, and an index past its 13 words reads the retail
+/// data that follows the table (the xbe has 0, 0, 0, 1, 3 at indexes 13 to 17), not the last row (9).
+#[test]
+fn an_alertness_past_the_table_reads_the_data_that_follows_it() {
+    let mut w = World::new();
+    let a = w.actor();
+    w.actor_mut(a).set_o328(17);
+    w.probe.write_mem(0x0044_ae3c + 17 * 2, &3i16.to_le_bytes());
+    with_cx!(w, cx, f2662f0(&mut cx, a).await);
+    assert_eq!(w.actor_ref(a).level2(), 3);
+}
+
 #[test]
 fn the_held_level_counts_a_tick() {
     let mut w = World::new();
