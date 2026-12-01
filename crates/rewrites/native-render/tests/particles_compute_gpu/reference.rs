@@ -75,6 +75,11 @@ fn flipped(w: [f32; 4], flips: u32) -> [f32; 4] {
     out
 }
 
+fn window_size(w: [f32; 4]) -> [f32; 2] {
+    let (wd, ht) = (w[1] - w[0], w[3] - w[2]);
+    if !(wd > 0.0) || !(ht > 0.0) { [1.0, 1.0] } else { [wd, ht] }
+}
+
 fn aspect(w: [f32; 4]) -> [f32; 2] {
     let (wd, ht) = (w[1] - w[0], w[3] - w[2]);
     if !(wd > 0.0) || !(ht > 0.0) {
@@ -173,12 +178,9 @@ impl System {
             let s = [lerp(ka[0], kb[0], f), lerp(ka[1], kb[1], f)];
             p.window = flipped(a, flips);
             p.next_window = flipped(b, flips);
-            p.corners = [
-                -reg[0] * 2.0 * s[0],
-                -reg[1] * 2.0 * s[1],
-                (1.0 - reg[0]) * 2.0 * s[0],
-                (1.0 - reg[1]) * 2.0 * s[1],
-            ];
+            let (wa, wb) = (window_size(a), window_size(b));
+            let inv = [lerp(1.0 / wa[0], 1.0 / wb[0], f), lerp(1.0 / wa[1], 1.0 / wb[1], f)];
+            p.corners = [-2.0 * reg[0] * inv[0] * s[0], -2.0 * reg[1] * inv[1] * s[1], 2.0 * s[0], 2.0 * s[1]];
             p.blend = f;
         }
         if flags & flag::SPIN != 0 {

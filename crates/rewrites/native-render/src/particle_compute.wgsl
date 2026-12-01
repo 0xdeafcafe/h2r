@@ -141,6 +141,16 @@ fn flipped(w: vec4<f32>, flips: u32) -> vec4<f32> {
     return out;
 }
 
+// A window's (width, height) in uv; one when it has none.
+fn window_size(w: vec4<f32>) -> vec2<f32> {
+    let wd = w.y - w.x;
+    let ht = w.w - w.z;
+    if !(wd > 0.0) || !(ht > 0.0) {
+        return vec2<f32>(1.0, 1.0);
+    }
+    return vec2<f32>(wd, ht);
+}
+
 // A frame's corner scale from its aspect: the long side is one.
 fn aspect(w: vec4<f32>) -> vec2<f32> {
     let wd = w.y - w.x;
@@ -228,7 +238,15 @@ fn evaluate(p: ptr<function, Particle>) {
         let s = vec2<f32>(lerp(ka.x, kb.x, f), lerp(ka.y, kb.y, f));
         (*p).window = flipped(a, flips);
         (*p).next_window = flipped(b, flips);
-        (*p).corners = vec4<f32>(-reg.x * 2.0 * s.x, -reg.y * 2.0 * s.y, (1.0 - reg.x) * 2.0 * s.x, (1.0 - reg.y) * 2.0 * s.y);
+        // 0x00224bdf: the registration is in the sheet's uv, so the origin is
+        // twice its share of the window (1 / window, mixed), under the aspect;
+        // the extent is two aspects.
+        let inv = vec2<f32>(
+            lerp(1.0 / window_size(a).x, 1.0 / window_size(b).x, f),
+            lerp(1.0 / window_size(a).y, 1.0 / window_size(b).y, f),
+        );
+        let origin = -2.0 * reg * inv;
+        (*p).corners = vec4<f32>(origin.x * s.x, origin.y * s.y, 2.0 * s.x, 2.0 * s.y);
         (*p).blend = f;
     }
 

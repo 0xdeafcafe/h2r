@@ -164,7 +164,7 @@ pub struct ColourProperty {
 pub struct Sprite {
     /// `(u0, u1, v0, v1)`.
     pub window: [f32; 4],
-    /// The registration point, `(u, v)` within the window.
+    /// The registration point in the sheet's uv (the callback divides it by the window).
     pub registration: [f32; 2],
     pub _pad: [f32; 2],
 }

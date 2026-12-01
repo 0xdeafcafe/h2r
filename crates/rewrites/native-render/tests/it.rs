@@ -27,6 +27,8 @@ mod object_lighting_differential;
 mod offscreen_caster_differential;
 #[path = "particles_compute_gpu.rs"]
 mod particles_compute_gpu;
+#[path = "particles_flash_disc.rs"]
+mod particles_flash_disc;
 #[path = "showcase_gpu.rs"]
 mod showcase_gpu;
 #[path = "transparent_sort_gpu.rs"]

@@ -48,6 +48,7 @@ lift.workspace = true
 timeline = { path = "../../runtime/timeline" }
 gfx = { path = "../../platform/gfx" }
 pollster = "1"
+xiso.workspace = true
 
 [[test]]
 name = "it"

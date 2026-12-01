@@ -5125,6 +5125,7 @@ dependencies = [
  "timeline",
  "wgpu",
  "xbe",
+ "xiso",
 ]
 
 [[package]]
