@@ -232,6 +232,42 @@ pub extern "C" fn h2rt_result_ptr() -> *const u8 {
     RESULT.with(|r| r.borrow().as_ptr())
 }
 
+/// The page's kept `settings.toml` text (UTF-8 TOML at `ptr`, `len`
+/// bytes; 0 for none), for the next `h2rt_init`'s settings store
+/// (`crate::page_settings`). Returns 0, or 1 when it is not UTF-8.
+///
+/// # Safety
+/// `ptr..ptr+len` is readable (or `len` is 0).
+#[cfg(feature = "services")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn h2rt_settings_load(ptr: *const u8, len: u32) -> u32 {
+    // SAFETY: the caller's contract.
+    match std::str::from_utf8(unsafe { bytes(ptr, len) }) {
+        Ok(text) => {
+            crate::page_settings::set_text(text.to_owned());
+            0
+        }
+        Err(_) => 1,
+    }
+}
+
+/// Between steps, after the step's result is read: the settings text into
+/// the result buffer when a save changed it since the last call, for the
+/// page to keep; returns its length, or 0 (the buffer untouched) when
+/// nothing changed.
+#[cfg(feature = "services")]
+#[unsafe(no_mangle)]
+pub extern "C" fn h2rt_settings() -> u32 {
+    match crate::page_settings::changed() {
+        Some(text) => {
+            let len = text.len() as u32;
+            set_result(text.into_bytes());
+            len
+        }
+        None => 0,
+    }
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn h2rt_result_len() -> u32 {
     RESULT.with(|r| r.borrow().len() as u32)

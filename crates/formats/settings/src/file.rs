@@ -8,6 +8,10 @@ use crate::def::{Def, Value};
 /// the guest's `disk/` tree but not in it.
 pub const SETTINGS_FILE: &str = "settings.toml";
 
+/// What a problem names for the settings file held as text
+/// (`Store::load_text`).
+pub(crate) const TEXT: &str = "the settings text";
+
 /// The settings file under the data root `data`: `<data>/settings.toml`.
 pub fn path_in(data: &Path) -> PathBuf {
     data.join(SETTINGS_FILE)
@@ -68,18 +72,29 @@ pub fn write_value(path: &Path, def: &Def, v: Value) -> Result<(), String> {
         Ok(t) => t.unwrap_or_default(),
         Err(e) => return Err(format!("{e}; not overwritten")),
     };
+    set_value(&mut table, def, v).map_err(|e| format!("{}: {e}", path.display()))?;
+    write_table(path, &table)
+}
+
+/// `def = v` in `table`, keeping every other key: what [`write_value`]
+/// writes, and what a store holding its file as text saves.
+pub(crate) fn set_value(table: &mut toml::Table, def: &Def, v: Value) -> Result<(), String> {
+    let v = def.check(v)?;
     let (t, k) = def.table_key();
     let entry = table
         .entry(t)
         .or_insert_with(|| toml::Value::Table(toml::Table::new()));
     let toml::Value::Table(entry) = entry else {
-        return Err(format!(
-            "{}: {t} must be a table; not overwritten",
-            path.display()
-        ));
+        return Err(format!("{t} must be a table; not overwritten"));
     };
     entry.insert(k.into(), def.to_toml(v));
-    let text = toml::to_string(&table).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(())
+}
+
+/// `table` written to `path`. Atomic: a temporary file next to it, then
+/// a rename.
+fn write_table(path: &Path, table: &toml::Table) -> Result<(), String> {
+    let text = toml::to_string(table).map_err(|e| format!("{}: {e}", path.display()))?;
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
@@ -186,25 +201,30 @@ fn write_profile_toml(
         Ok(t) => t.unwrap_or_default(),
         Err(e) => return Err(format!("{e}; not overwritten")),
     };
-    let mut at = &mut table;
+    set_profile_toml(&mut table, profile, t, k, value)
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    write_table(path, &table)
+}
+
+/// `profile`'s `t.k = value` under [`PROFILES`] in `table`, keeping every
+/// other key.
+pub(crate) fn set_profile_toml(
+    table: &mut toml::Table,
+    profile: &str,
+    t: &str,
+    k: &str,
+    value: toml::Value,
+) -> Result<(), String> {
+    let mut at = table;
     for name in [PROFILES, profile, t] {
         let next = at
             .entry(name)
             .or_insert_with(|| toml::Value::Table(toml::Table::new()));
         let toml::Value::Table(next) = next else {
-            return Err(format!(
-                "{}: {name} must be a table; not overwritten",
-                path.display()
-            ));
+            return Err(format!("{name} must be a table; not overwritten"));
         };
         at = next;
     }
     at.insert(k.into(), value);
-    let text = toml::to_string(&table).map_err(|e| format!("{}: {e}", path.display()))?;
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    }
-    let tmp = path.with_extension("toml.tmp");
-    std::fs::write(&tmp, text).map_err(|e| format!("{}: {e}", tmp.display()))?;
-    std::fs::rename(&tmp, path).map_err(|e| format!("{}: {e}", path.display()))
+    Ok(())
 }

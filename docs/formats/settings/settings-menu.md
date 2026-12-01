@@ -150,6 +150,13 @@ A host-side file, not the guest profile.
   default. Flags and variables win so scripts, benchmarks and `--follow` runs
   stay reproducible. A locked row shows the value and does nothing.
 - Per-profile values are kept apart ("Settings as a schema").
+- A host with no files holds the file as text: `Store::load_text` loads the
+  same TOML from memory, each save edits that text as it would the file
+  (`file::set_value`, `file::set_profile_toml`), `Store::text` gives it
+  and `Store::revision` counts the saves. Text that is not TOML is reported
+  and replaced by the first save. The browser keeps the text in the page
+  and hands it back at the next visit
+  ([web-runtime.md](../../runtime/web-runtime/web-runtime.md#kept-between-visits)).
 
 ## Settings and switches
 

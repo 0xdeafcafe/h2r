@@ -73,8 +73,8 @@ render-bridge = { path = "../../rewrites/render-bridge", optional = true }
 bink-hle = { path = "../../platform/bink-hle", default-features = false, features = ["playback"], optional = true }
 # The feature plan boot builds (`game::plan`, `game::registration`), with
 # the rules runtime the native game runs, and the movies' install
-# (`movie-player`: `movies_glue::install_from_disc`). It does not build for
-# wasm32 yet (docs/runtime/web-runtime/wasm32-port.md, `game`).
+# (`movie-player`: `movies_glue::install_from_disc`), and the settings
+# store the page keeps as text (`plan::text_settings`, src/page_settings.rs).
 game = { path = "../../extensions/game", default-features = false, features = ["rules", "movie-player"], optional = true }
 # The content set (src/content.rs): the baked packages, their kits and
 # the one rewrite of the game's files, boot's (`workspace::serve`).

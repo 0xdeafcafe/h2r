@@ -197,8 +197,14 @@ mod enabled {
         // could open one.
         #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
         crate::net::install();
-        // One settings store for the plan and the renderer's frame rate.
-        let settings = game::plan::memory_settings();
+        // One settings store for the plan and the renderer: the page's
+        // kept settings.toml text (`crate::page_settings`).
+        let settings = crate::page_settings::store(|line| {
+            #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+            crate::host::log_line(line);
+            #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+            let _ = line;
+        });
         // The boot's order: the D3D overrides, the renderer and vblank,
         // DirectSound, XAPI, then the feature plan over them
         // (crates/apps/boot/src/lib.rs).
@@ -681,8 +687,8 @@ mod enabled {
     /// its plan with (`game::plan::register_game` over
     /// `game::registration`'s `register_core` and `register_late`, the
     /// render stream, Forge and the simulation), with the page's services:
-    /// the kernel's VFS for files, XAPI with the page's pads, settings in
-    /// memory, no data root, the Live HLE when the page gives `live`
+    /// the kernel's VFS for files, XAPI with the page's pads, settings
+    /// from the page's kept text (`crate::page_settings`), no data root, the Live HLE when the page gives `live`
     /// ([`install_live`]; its worker and the plan's Live features run
     /// between steps: docs/runtime/web-runtime/web-runtime.md, "The
     /// network"), no telemetry transport and the canvas as the presenter

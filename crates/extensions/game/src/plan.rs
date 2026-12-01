@@ -128,6 +128,16 @@ pub fn memory_settings() -> Settings {
     Arc::new(settings::Store::defaults(crate::setting_defs::ALL))
 }
 
+/// The settings store of a host that keeps the settings file as text
+/// rather than a file (the browser's page): every setting loaded from
+/// `text` (`settings.toml`'s TOML; empty for none), each save made into
+/// the text (`settings::Store::text`, `settings::Store::revision`), no
+/// environment and no flags. Returns the problems met, each a line.
+pub fn text_settings(text: &str) -> (Settings, Vec<String>) {
+    let (store, problems) = settings::Store::load_text(crate::setting_defs::ALL, text, &|_| None, &[]);
+    (Arc::new(store), problems.into_iter().map(|p| p.message).collect())
+}
+
 /// Audible-audio setup on DirectSound's mixer, every host's that plays
 /// sound (boot's audible path, the browser's `install_dsound`): the audio
 /// switches (`audio.hrtf`, `audio.distance_reverb`), then the game
@@ -261,6 +271,25 @@ mod tests {
         rx.recv_timeout(std::time::Duration::from_secs(5))
             .expect("the audible mixer setup deadlocked");
         assert!(!mixer.lock().unwrap().distance_reverb());
+    }
+
+    /// The browser's settings (`web_runtime::page_settings`): the page's
+    /// text in, a settings page's save into the store's text, and that text
+    /// loads back with the save, for every setting the game defines.
+    #[test]
+    fn text_settings_round_trip_a_save() {
+        let (store, problems) = text_settings("");
+        assert!(problems.is_empty(), "{problems:?}");
+        let key = crate::setting_defs::HUD_POSITION.key;
+        let before = store.state(key).unwrap().saved;
+        store.step(key).unwrap();
+        let after = store.state(key).unwrap().saved;
+        assert_ne!(after, before);
+        assert_eq!(store.revision(), 1);
+        let (back, problems) = text_settings(&store.text().unwrap());
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(back.state(key).unwrap().saved, after);
+        assert_eq!(back.get(key), Some(after));
     }
 
     /// The browser's plan (`web_runtime::services::install_plan`): the

@@ -230,6 +230,11 @@ struct Inner {
     /// Per-profile text set this run, by profile then key: read before the
     /// file, so a store with no file keeps what was set.
     texts: BTreeMap<String, BTreeMap<String, String>>,
+    /// The settings file held as text in memory, for a host with no files
+    /// ([`Store::load_text`]): every save edits it as it would the file.
+    doc: Option<toml::Table>,
+    /// Saves to `doc` so far ([`Store::revision`]).
+    revision: u64,
 }
 
 /// Every setting of a run.
@@ -248,8 +253,41 @@ impl Store {
         env: &dyn Fn(&str) -> Option<String>,
         flags: &[Flag],
     ) -> (Store, Vec<Problem>) {
+        Store::build(defs, file.map(file::read_table), file, false, env, flags)
+    }
+
+    /// Loads `defs` from `text`, the settings file's TOML held in memory
+    /// (empty for none), as [`Store::load`] loads them from the file, for a
+    /// host with no files (the browser, which keeps the text in the page).
+    /// Each save edits the text instead of a file: [`Store::text`] gives it
+    /// and [`Store::revision`] counts the saves. Text that is not TOML is
+    /// reported and replaced by the first save.
+    pub fn load_text(
+        defs: &[&'static Def],
+        text: &str,
+        env: &dyn Fn(&str) -> Option<String>,
+        flags: &[Flag],
+    ) -> (Store, Vec<Problem>) {
+        let table = if text.trim().is_empty() {
+            Ok(None)
+        } else {
+            text.parse::<toml::Table>()
+                .map(Some)
+                .map_err(|e| format!("{}: {e}", file::TEXT))
+        };
+        Store::build(defs, Some(table), None, true, env, flags)
+    }
+
+    fn build(
+        defs: &[&'static Def],
+        read: Option<Result<Option<toml::Table>, String>>,
+        file: Option<&Path>,
+        in_memory: bool,
+        env: &dyn Fn(&str) -> Option<String>,
+        flags: &[Flag],
+    ) -> (Store, Vec<Problem>) {
         let mut problems = Vec::new();
-        let table = match file.map(file::read_table) {
+        let table = match read {
             Some(Ok(t)) => t,
             Some(Err(e)) => {
                 problems.push(Problem {
@@ -295,7 +333,11 @@ impl Store {
             let from_file = table.as_ref().and_then(|t| match file::lookup(t, def) {
                 Ok(v) => v,
                 Err(e) => {
-                    let path = file.map(|p| p.display().to_string()).unwrap_or_default();
+                    let path = match file {
+                        Some(p) => p.display().to_string(),
+                        None if in_memory => file::TEXT.to_owned(),
+                        None => String::new(),
+                    };
                     if def.host_listed() {
                         // A device that is not plugged in: shown as the
                         // default, kept in the file for the next run.
@@ -364,14 +406,19 @@ impl Store {
                 })
             })
             .unwrap_or_default();
-        if let Some(path) = file {
-            for def in rewrite {
-                if let Err(e) = file::write_value(path, def, def.default) {
-                    problems.push(Problem {
-                        key: Some(def.key),
-                        message: format!("{}: not rewritten to the default: {e}", def.key),
-                    });
-                }
+        let mut doc = in_memory.then(|| table.clone().unwrap_or_default());
+        let mut revision = 0;
+        for def in rewrite {
+            let written = match (file, doc.as_mut()) {
+                (Some(path), _) => file::write_value(path, def, def.default),
+                (None, Some(doc)) => file::set_value(doc, def, def.default).map(|()| revision += 1),
+                (None, None) => Ok(()),
+            };
+            if let Err(e) = written {
+                problems.push(Problem {
+                    key: Some(def.key),
+                    message: format!("{}: not rewritten to the default: {e}", def.key),
+                });
             }
         }
         let store = Store {
@@ -381,6 +428,8 @@ impl Store {
                 callbacks: Vec::new(),
                 profiles,
                 texts: BTreeMap::new(),
+                doc,
+                revision,
             }),
         };
         (store, problems)
@@ -403,6 +452,35 @@ impl Store {
     /// The settings file, if the store writes one.
     pub fn file(&self) -> Option<&Path> {
         self.file.as_deref()
+    }
+
+    /// The settings file's TOML as a [`Store::load_text`] store holds it,
+    /// with every save so far; `None` for a store with a file or none.
+    /// Loading it again gives the same saved values and profiles.
+    pub fn text(&self) -> Option<String> {
+        let g = self.lock();
+        g.doc.as_ref().map(|t| toml::to_string(t).unwrap_or_default())
+    }
+
+    /// Saves to a [`Store::load_text`] store's text so far: a host keeps
+    /// [`Store::text`] again when this moves.
+    pub fn revision(&self) -> u64 {
+        self.lock().revision
+    }
+
+    /// Writes a save: to the file, or to the text held in memory.
+    fn save(&self, g: &mut Inner, write: impl FnOnce(&Path) -> Result<(), String>, edit: impl FnOnce(&mut toml::Table) -> Result<(), String>) -> Option<String> {
+        if let Some(path) = self.file.as_deref() {
+            return write(path).err();
+        }
+        let doc = g.doc.as_mut()?;
+        match edit(doc) {
+            Ok(()) => {
+                g.revision += 1;
+                None
+            }
+            Err(e) => Some(format!("{}: {e}", file::TEXT)),
+        }
     }
 
     /// Every setting, in definition order.
@@ -506,10 +584,7 @@ impl Store {
             }
             e.saved = v;
             let ran = def.apply == Apply::Live && e.run_with(v);
-            let not_saved = self
-                .file
-                .as_deref()
-                .and_then(|p| file::write_value(p, def, v).err());
+            let not_saved = self.save(&mut g, |p| file::write_value(p, def, v), |doc| file::set_value(doc, def, v));
             let state = g.entries[i].state();
             let fire = ran.then(|| callbacks(&g, i));
             let outcome = Outcome {
@@ -591,10 +666,12 @@ impl Store {
         if old == Some(v) {
             return Ok(None);
         }
-        Ok(self
-            .file
-            .as_deref()
-            .and_then(|p| file::write_profile_value(p, profile, def, v).err()))
+        let (t, k) = def.table_key();
+        Ok(self.save(
+            &mut g,
+            |p| file::write_profile_value(p, profile, def, v),
+            |doc| file::set_profile_toml(doc, profile, t, k, def.to_toml(v)),
+        ))
     }
 
     /// `profile`'s text value of `table.key`, for the few per-profile
@@ -613,6 +690,9 @@ impl Store {
             .cloned()
         {
             return Ok(Some(t));
+        }
+        if let Some(doc) = self.lock().doc.as_ref() {
+            return file::profile_text(doc, profile, key);
         }
         let Some(path) = self.file.as_deref() else {
             return Ok(None);
@@ -635,16 +715,17 @@ impl Store {
         if profile.is_empty() {
             return Err(SetError::Invalid("a profile needs a name".into()));
         }
-        file::split_key(key).map_err(SetError::Invalid)?;
-        self.lock()
-            .texts
+        let (t, k) = file::split_key(key).map_err(SetError::Invalid)?;
+        let mut g = self.lock();
+        g.texts
             .entry(profile.to_owned())
             .or_default()
             .insert(key.to_owned(), text.to_owned());
-        Ok(self
-            .file
-            .as_deref()
-            .and_then(|p| file::write_profile_text(p, profile, key, text).err()))
+        Ok(self.save(
+            &mut g,
+            |p| file::write_profile_text(p, profile, key, text),
+            |doc| file::set_profile_toml(doc, profile, t, k, toml::Value::String(text.into())),
+        ))
     }
 }
 
@@ -692,6 +773,57 @@ mod tests {
         flags: &[Flag],
     ) -> (Store, Vec<Problem>) {
         Store::load(ALL, Some(path), &env(e), flags)
+    }
+
+    /// A store over the settings file held as text (the browser's): each
+    /// save moves the revision and lands in the text, which loads back to
+    /// the same saved values, profiles and text values; an unknown value in
+    /// the text is reset there, as in a file.
+    #[test]
+    fn a_text_store_saves_into_its_text_and_loads_back() {
+        let (store, problems) = Store::load_text(ALL, "", &|_| None, &[]);
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(store.revision(), 0);
+        assert_eq!(store.text().as_deref(), Some(""));
+        store.set(FOV.key, Value::Int(90)).unwrap();
+        store.profile_set("Alex", SPEAKER.key, Value::Bool(false)).unwrap();
+        assert_eq!(store.profile_text_set("Alex", "forge.monitor_model", "spark").unwrap(), None);
+        assert_eq!(store.revision(), 3);
+        // The same value again is no save.
+        store.set(FOV.key, Value::Int(90)).unwrap();
+        assert_eq!(store.revision(), 3);
+        let text = store.text().unwrap();
+
+        let (back, problems) = Store::load_text(ALL, &text, &|_| None, &[]);
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(back.get(FOV.key), Some(Value::Int(90)));
+        assert_eq!(back.state(FOV.key).unwrap().source, Source::File);
+        assert_eq!(back.profile_get("Alex", SPEAKER.key), Some(Value::Bool(false)));
+        assert_eq!(back.profile_text("Alex", "forge.monitor_model").unwrap().as_deref(), Some("spark"));
+        assert_eq!(back.text().unwrap(), text);
+
+        let (bad, problems) = Store::load_text(ALL, "[graphics]\nfov = 9999\n", &|_| None, &[]);
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(problems[0].message.starts_with("the settings text:"), "{problems:?}");
+        assert_eq!(bad.get(FOV.key), Some(Value::Int(70)));
+        assert_eq!(bad.revision(), 1);
+        assert!(bad.text().unwrap().contains("fov = 70"));
+
+        let (broken, problems) = Store::load_text(ALL, "not = [toml", &|_| None, &[]);
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert_eq!(broken.get(FOV.key), Some(Value::Int(70)));
+        broken.set(FOV.key, Value::Int(80)).unwrap();
+        assert!(broken.text().unwrap().contains("fov = 80"));
+    }
+
+    #[test]
+    fn a_file_store_or_a_default_one_holds_no_text() {
+        assert_eq!(Store::defaults(ALL).text(), None);
+        let path = tmp("no-text");
+        let (store, _) = load(&path, &[], &[]);
+        store.set(FOV.key, Value::Int(90)).unwrap();
+        assert_eq!(store.text(), None);
+        assert_eq!(store.revision(), 0);
     }
 
     fn fps_flag(v: &str) -> Flag {
