@@ -666,6 +666,11 @@ Cranelift shards (`emit::budget`, used by `emit::par`, `emit::compile`,
 `clif`). In a pool of workers the first runs on the process's own token
 and each other takes one per item.
 
+The hook also starts each compile under `nice -n 10`: cargo (but not
+`cargo h2` or `cargo run`, which start the game) and `h2 build` or
+`h2 emit`. A compile can fill every token while the machine is idle, and
+the user's apps and a running game still get their cores first.
+
 | Pool | Who | Tokens (10 cores) |
 |---|---|---|
 | `lane` | subagents and lane worktrees | 6, fixed |

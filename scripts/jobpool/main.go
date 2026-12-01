@@ -359,6 +359,11 @@ func withPool(command, flags string) (string, bool) {
 			sb.WriteString(command[last:at])
 			sb.WriteString("CARGO_MAKEFLAGS=" + flags + " ")
 			last, changed = at, true
+			if word, ok := compiles(command[at:]); ok {
+				sb.WriteString(command[last : at+word])
+				sb.WriteString("nice -n 10 ")
+				last = at + word
+			}
 		}
 	}
 	sb.WriteString(command[last:])
@@ -381,6 +386,49 @@ func runsBuild(cmd string) bool {
 		}
 	}
 	return i < len(words) && (words[i] == "cargo" || words[i] == "h2")
+}
+
+// compiles gives the offset of a simple command's first word after its
+// assignments when the command compiles (cargo, but not `cargo h2` or
+// `cargo run`, which start the game; `h2 build`, `h2 emit`). Compiles run
+// under nice, so the user's apps and a running game keep their cores while
+// the pool's tokens fill the rest.
+func compiles(cmd string) (int, bool) {
+	at := 0
+	var words []string
+	rest := cmd
+	for {
+		trimmed := strings.TrimLeft(rest, " \t")
+		at += len(rest) - len(trimmed)
+		end := strings.IndexAny(trimmed, " \t")
+		if end < 0 {
+			end = len(trimmed)
+		}
+		w := trimmed[:end]
+		if w == "" || !isAssignment(w) {
+			words = strings.Fields(trimmed)
+			break
+		}
+		at += end
+		rest = trimmed[end:]
+	}
+	i := 0
+	if i < len(words) && words[i] == "rtk" {
+		i++
+		if i < len(words) && words[i] == "proxy" {
+			i++
+		}
+	}
+	if i+1 >= len(words) {
+		return 0, false
+	}
+	switch words[i] {
+	case "cargo":
+		return at, words[i+1] != "h2" && words[i+1] != "run"
+	case "h2":
+		return at, words[i+1] == "build" || words[i+1] == "emit"
+	}
+	return 0, false
 }
 
 func isAssignment(w string) bool {
