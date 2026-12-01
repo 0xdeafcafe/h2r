@@ -190,6 +190,7 @@ A call the setup cannot build (a refusal of `Refusal`: memory, layout, x87 or MX
 | the model chooser's inputs or a fade byte out of range; a projection that is not finite | `LodInputs`, `LodByte`, `Projection` | |
 | a render record with the auxiliary-state or stencil bit | `RecordWord` | |
 | a root with camouflage under `private` | `Overlay` | draws the overlay passes (`Walk::visit`) |
+| (not a refusal) a function or camouflage overlay's group under `private` | none | takes the next group from the counter its caller passes (`[counter]++`); a private walk has no caller, so `Walk::private_groups` counts, and the private consumers (`model_records`, `frame_models`) ignore the group number |
 | the record writer's model or section flags | `RecordModel`, `Quantize`, `Rect`, `RectLimits` | |
 | a model that has a parent (root only), is hidden by the view's flags (body `+4` bit 31, which a biped's and any object with collision and physics models carries, hides nothing: retail's setup `0x00133790` and walk `0x00133ab0` never test it); in the display views also one that is not opaque (`frame_models` draws a fading one: each record's fade byte, `DisplaySection::fade`, masks its layer 1 and 3 draws with the stipple, [native-objects-fade.md](native-objects-fade.md)) | `Presentation` | |
 | a first-person root, or a root with a first-person or camouflage overlay, in `frame_models` (function and variant overlays draw through `Walk::visit`) | `RootOverlay` | |

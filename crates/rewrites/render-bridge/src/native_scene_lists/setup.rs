@@ -339,6 +339,7 @@ fn setup(m: &dyn GuestMemory, cpu: &CpuAbi, lod: LodDetail) -> Result<Output> {
         Walk {
             scene,
             ancestors: Vec::new(),
+            private_groups: 0,
         }
         .visit(&mut staged, handle, &prepared, state, descend, false)?;
     }
@@ -640,7 +641,7 @@ fn model_records(
     overlay.set_u32(records::COUNT, 0)?;
     overlay.set_u32(records::ATTACHMENT_COUNT, 0)?;
     overlay.set_u32(records::CURRENT_VIS, MAIN_VIS)?;
-    let mut walk = Walk { scene, ancestors: Vec::new() };
+    let mut walk = Walk { scene, ancestors: Vec::new(), private_groups: 0 };
     if attachments {
         walk.visit(&mut overlay, handle, &prepared, state, true, false)?;
     } else {
@@ -706,6 +707,9 @@ fn model_records(
 struct Walk<'a> {
     scene: Scene<'a>,
     ancestors: Vec<u32>,
+    /// The group counter of a private walk, which has no guest counter
+    /// (`ObjectState::group_counter` is 0): the walk numbers its own groups.
+    private_groups: u32,
 }
 
 impl Walk<'_> {
@@ -733,7 +737,7 @@ impl Walk<'_> {
             }
             if let Some(overlay) = &prepared.function_overlay {
                 state.group_depth = self.depth(m, state.centre)?;
-                Self::allocate_group(m, &mut state, 3)?;
+                self.allocate_group(m, &mut state, 3)?;
                 group_set = true;
                 let pass = ObjectState {
                     flags: state.mode,
@@ -746,7 +750,7 @@ impl Walk<'_> {
             }
             if let Some(overlay) = &prepared.overlay {
                 if !group_set {
-                    Self::allocate_group(m, &mut state, 1)?;
+                    self.allocate_group(m, &mut state, 1)?;
                 }
                 // Camo draws instead of the base record. Both passes
                 // independently traverse attachments.
@@ -825,9 +829,20 @@ impl Walk<'_> {
         }
     }
 
-    fn allocate_group(m: &mut Staged<'_>, state: &mut ObjectState, cookie: u32) -> Result<()> {
-        let next = m.u32(state.group_counter)?;
-        m.set_u32(state.group_counter, next.wrapping_add(1))?;
+    /// Retail takes the next group from the counter its caller passes
+    /// (`[counter]++`). A private walk is no retail call and passes none: its
+    /// records only feed the section and part reads, which ignore the group
+    /// number, so it counts its own.
+    fn allocate_group(&mut self, m: &mut Staged<'_>, state: &mut ObjectState, cookie: u32) -> Result<()> {
+        let next = if self.scene.private && state.group_counter == 0 {
+            let next = self.private_groups;
+            self.private_groups = next.wrapping_add(1);
+            next
+        } else {
+            let next = m.u32(state.group_counter)?;
+            m.set_u32(state.group_counter, next.wrapping_add(1))?;
+            next
+        };
         state.group = next;
         state.group_cookie = cookie;
         Ok(())
@@ -1242,6 +1257,18 @@ mod setup_tests {
         let flags = m.u32(ROOT + 4).unwrap();
         m.put_u32(ROOT + 4, flags & !DIRTY);
         assert!(frame_models(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED, &test_parts).is_ok());
+    }
+
+    /// A private walk has no guest group counter (the pointer is 0): a
+    /// function overlay's group number comes from the walk's own count, not
+    /// from a read at guest address 0 (an unmapped page in the game).
+    #[test]
+    fn a_private_function_overlay_walk_reads_no_group_counter_at_zero() {
+        let (mut m, _) = fixture();
+        m.put_u32(HLMT + 0xf4, 0x1234_5678).put_u32(HLMT + 0xf8, 0x0300_05a6);
+        m.put_u16(ROOT + 0xc0, 0x140);
+        let with = frame_models(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED, &test_parts).unwrap();
+        assert!(!with.is_empty(), "the overlay walk draws");
     }
 
     /// The built-in names 0, `one` and `zero` are answered; other names and
