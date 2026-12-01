@@ -72,7 +72,7 @@ pub use render::{
     FrameReply, FrameTotals, MarkerRow, MarkersParams, OpRecord, ParityParams,
     ParityReply, PassRecord, RenderStats, SceneCarried, SceneCarriedCensus, SceneCensusActivation,
     SceneCensusCheckpoint, SceneEntries, SceneEntryRecord, SceneLateRecord, SceneOpCounts,
-    RenderObject, RenderObjectParams, RenderObjectStage, PickHit, PickPart, RenderPick, RenderPickParams, pick_kind, SceneParams, object_stage, ScenePostFunction, ScenePostRecord, SceneReadUse, SceneReply, SceneSideTarget, SceneTargetUse,
+    RenderObject, RenderObjectParams, RenderObjectStage, PickHit, PickPart, RenderPick, RenderPickParams, RenderTargetParams, RenderTargetReply, pick_kind, SceneParams, object_stage, ScenePostFunction, ScenePostRecord, SceneReadUse, SceneReply, SceneSideTarget, SceneTargetUse,
     SceneUses, SceneViewRecord, SnapRecord, SpawnViewParams, UiStats, ViewParams, ViewRequest, WaterStats,
     frame_stage_counter, stalled_stages,
 };
@@ -343,6 +343,10 @@ pub mod method {
     /// along the camera's ray, nearest first ([`crate::RenderPickParams`],
     /// [`crate::RenderPick`]).
     pub const RENDER_PICK: &str = "render.pick";
+    /// One frame-graph target or engine texture of the next frame that
+    /// walks, written to a PNG ([`crate::RenderTargetParams`],
+    /// [`crate::RenderTargetReply`]).
+    pub const RENDER_TARGET: &str = "render.target";
     /// The native particle path's geometry refusals by named check, each
     /// with the first refused draw's shape (no params).
     pub const RENDER_PARTICLES_REFUSALS: &str = "render.particles.refusals";

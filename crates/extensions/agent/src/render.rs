@@ -417,11 +417,38 @@ pub type PickSource =
 mod parity;
 pub use parity::{ParityRequest, ParitySource};
 
+/// A render target's pixels, tightly packed RGBA8 rows.
+pub struct TargetImage {
+    pub size: (u32, u32),
+    /// The texture's format as the renderer holds it.
+    pub format: String,
+    pub rgba: Vec<u8>,
+}
+
+/// Fills `render.target`: the renderer arms its next walking frame for the
+/// params' source, answers the arming's number, and hands the image over
+/// when that frame has walked (`None` until then).
+#[derive(Clone, Copy)]
+pub struct TargetSource {
+    pub arm: fn(&agent_proto::RenderTargetParams) -> Result<u64, String>,
+    pub take: fn(u64) -> Option<Result<TargetImage, String>>,
+}
+
+/// Writes `image` as `target-<seq>.png` under `dir` and describes it.
+fn write_target(dir: &Path, seq: u64, image: TargetImage) -> Result<agent_proto::RenderTargetReply, RpcError> {
+    let path = dir.join(format!("target-{}-{seq}.png", std::process::id()));
+    let (width, height) = image.size;
+    crate::compare::write_png(&path, &crate::compare::Rgba { width, height, pixels: image.rgba })
+        .map_err(|e| RpcError::new(code::UNAVAILABLE, e.to_string()))?;
+    Ok(agent_proto::RenderTargetReply { path: path.display().to_string(), width, height, format: image.format })
+}
+
 /// The host's scene and parity sources, and the last tick that ended.
 pub struct Hosted {
     scene: Mutex<Option<SceneSource>>,
     object: Mutex<Option<ObjectSource>>,
     pick: Mutex<Option<PickSource>>,
+    target: Mutex<Option<TargetSource>>,
     parity: Mutex<Option<ParitySource>>,
     /// The last tick that ended; `u64::MAX` before the first.
     last_tick: AtomicU64,
@@ -442,6 +469,7 @@ impl Hosted {
             scene: Mutex::new(None),
             object: Mutex::new(None),
             pick: Mutex::new(None),
+            target: Mutex::new(None),
             parity: Mutex::new(None),
             last_tick: AtomicU64::new(u64::MAX),
         }
@@ -461,6 +489,14 @@ impl Hosted {
 
     pub fn set_pick_source(&self, f: PickSource) {
         *self.pick.lock().unwrap_or_else(|e| e.into_inner()) = Some(f);
+    }
+
+    pub fn set_target_source(&self, f: TargetSource) {
+        *self.target.lock().unwrap_or_else(|e| e.into_inner()) = Some(f);
+    }
+
+    fn target_source(&self) -> Option<TargetSource> {
+        *self.target.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     fn pick_source(&self) -> Option<PickSource> {
@@ -513,6 +549,11 @@ impl Hosted {
 /// Registers `render.object`'s source (boot's scene glue).
 pub fn set_object_source(f: ObjectSource) {
     HOSTED.set_object_source(f);
+}
+
+/// Registers `render.target`'s source (the game's renderer glue).
+pub fn set_target_source(f: TargetSource) {
+    HOSTED.set_target_source(f);
 }
 
 /// Registers `render.pick`'s source (boot's scene glue).
@@ -1041,6 +1082,28 @@ pub fn add_frame_methods(agent: &Agent, capture: &'static FrameCapture, hosted: 
         })?;
         reply_object.id = p.id;
         reply(serde_json::to_value(reply_object))
+    });
+    agent.add_game_method(method::RENDER_TARGET, Access::Read, move |v, ctx| {
+        let p: agent_proto::RenderTargetParams = serde_json::from_value(v).map_err(invalid)?;
+        p.check().map_err(|e| RpcError::new(code::INVALID_PARAMS, e))?;
+        let source = hosted.target_source().ok_or_else(|| {
+            RpcError::new(
+                code::UNAVAILABLE,
+                "render.target reads the native renderer's targets, and nothing registered a source",
+            )
+        })?;
+        let seq = (source.arm)(&p).map_err(|e| RpcError::new(code::INVALID_PARAMS, e))?;
+        ctx.defer_host(move || {
+            let taken = (source.take)(seq)?;
+            let dir = agent_proto::cache_dir().join("frames");
+            Some(
+                taken
+                    .map_err(|e| RpcError::new(code::UNAVAILABLE, e))
+                    .and_then(|image| write_target(&dir, seq, image))
+                    .and_then(|r| serde_json::to_value(r).map_err(invalid)),
+            )
+        });
+        Ok(Value::Null)
     });
     agent.add_game_method(method::RENDER_PICK, Access::Read, move |v, ctx| {
         let p: RenderPickParams = serde_json::from_value(v).map_err(invalid)?;
@@ -1658,6 +1721,53 @@ mod frame_scene_tests {
         assert_eq!(p["result"]["tick"], 6, "{p}");
         assert_eq!(p["result"]["max_channel"], 6);
         assert_eq!(p["result"]["within_bar"], true);
+    }
+
+    static TARGET_READY: AtomicBool = AtomicBool::new(false);
+
+    fn arm_target(p: &agent_proto::RenderTargetParams) -> Result<u64, String> {
+        match p.target.as_deref() {
+            Some("nowhere") => Err("nowhere is not a target".into()),
+            _ => Ok(7),
+        }
+    }
+
+    fn take_target(_: u64) -> Option<Result<TargetImage, String>> {
+        TARGET_READY
+            .load(Ordering::Relaxed)
+            .then(|| Err("the frame took no scene snapshot".to_string()))
+    }
+
+    #[test]
+    fn render_target_checks_its_params_arms_the_source_and_answers_when_the_frame_walked() {
+        let r = Rig::new();
+        let e = r.call(method::RENDER_TARGET, json!({"engine_texture": 17}), 1);
+        assert_eq!(e["error"]["code"], code::UNAVAILABLE, "{e}");
+        r.hosted.set_target_source(TargetSource { arm: arm_target, take: take_target });
+        for bad in [json!({}), json!({"engine_texture": 17, "target": "scene_colour"}), json!({"nth": 1}), json!({"layer": 3})] {
+            let e = r.call(method::RENDER_TARGET, bad.clone(), 2);
+            assert_eq!(e["error"]["code"], code::INVALID_PARAMS, "{bad}: {e}");
+        }
+        let e = r.call(method::RENDER_TARGET, json!({"target": "nowhere"}), 3);
+        assert_eq!(e["error"]["message"], "nowhere is not a target", "{e}");
+        r.send(method::RENDER_TARGET, json!({"engine_texture": 17}));
+        assert_eq!(r.tick(4), None, "waits for its frame");
+        TARGET_READY.store(true, Ordering::Relaxed);
+        let e = r.tick(5).expect("the frame walked");
+        assert_eq!(e["error"]["code"], code::UNAVAILABLE, "{e}");
+        assert!(e["error"]["message"].as_str().unwrap().contains("no scene snapshot"));
+    }
+
+    #[test]
+    fn a_target_is_written_as_an_rgba_png() {
+        let dir = std::env::temp_dir().join(format!("h2-render-target-{}", std::process::id()));
+        let image = TargetImage { size: (2, 1), format: "Rgba8Unorm".into(), rgba: vec![255, 0, 0, 255, 0, 255, 0, 255] };
+        let reply = write_target(&dir, 3, image).unwrap();
+        assert_eq!((reply.width, reply.height, reply.format.as_str()), (2, 1, "Rgba8Unorm"));
+        let back = crate::compare::read_png(Path::new(&reply.path)).unwrap();
+        assert_eq!((back.width, back.height), (2, 1));
+        assert_eq!(back.pixels, vec![255, 0, 0, 255, 0, 255, 0, 255]);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

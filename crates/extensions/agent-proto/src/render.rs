@@ -895,6 +895,59 @@ pub struct RenderObject {
     pub views: Vec<RenderObject>,
 }
 
+/// `render.target`: one render target of the next frame that walks, as a PNG
+/// (docs/extensions/agent/agent-api-render-checks.md, "render.target").
+/// Exactly one of `target` and `engine_texture`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RenderTargetParams {
+    /// A frame-graph target: `scene_colour`, `previous_display`, `game:<n>`
+    /// (entry `n` of the game's render-target table, decimal or `0x`) or
+    /// `game:<n>:<level>`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<String>,
+    /// The engine texture a draw binds: only 17, the scene snapshot the
+    /// sorted handlers' layers 18 and 21 sample, as the frame took it last.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine_texture: Option<u8>,
+    /// With `target`: read it right after this stage (`Stage::name`, as
+    /// `render.frame` lists them) rather than at the frame's end.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stage: Option<String>,
+    /// With `stage`: its run of the frame to read after, from 0 (default 0).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nth: Option<usize>,
+}
+
+impl RenderTargetParams {
+    /// The shape of the call: one source, `stage` only with a `target`.
+    pub fn check(&self) -> Result<(), String> {
+        match (&self.target, self.engine_texture) {
+            (Some(_), None) | (None, Some(_)) => {}
+            _ => return Err("give exactly one of target and engine_texture".into()),
+        }
+        if self.stage.is_none() && self.nth.is_some() {
+            return Err("nth goes with stage".into());
+        }
+        if self.stage.is_some() && self.target.is_none() {
+            return Err("stage goes with target".into());
+        }
+        Ok(())
+    }
+}
+
+/// `render.target`'s answer.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RenderTargetReply {
+    /// The PNG, under the game's frames directory.
+    pub path: String,
+    pub width: u32,
+    pub height: u32,
+    /// The texture's format as the renderer holds it (`Rgba8Unorm`); the PNG
+    /// is always RGBA8.
+    pub format: String,
+}
+
 /// `render.pick`: what is under one point of the main view
 /// (docs/extensions/agent/agent-api-render-checks.md, "render.pick").
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -1894,5 +1947,17 @@ mod tests {
         assert!(parse(serde_json::json!({"seat": 4})).unwrap().check().is_err());
         assert!(parse(serde_json::json!({"seat": -1})).is_err());
         assert!(parse(serde_json::json!({"player": 1})).is_err());
+    }
+
+    #[test]
+    fn render_target_takes_one_source() {
+        let p = |v: serde_json::Value| serde_json::from_value::<RenderTargetParams>(v).unwrap();
+        assert!(p(serde_json::json!({"engine_texture": 17})).check().is_ok());
+        assert!(p(serde_json::json!({"target": "scene_colour", "stage": "layers", "nth": 2})).check().is_ok());
+        assert!(p(serde_json::json!({})).check().is_err());
+        assert!(p(serde_json::json!({"target": "scene_colour", "engine_texture": 17})).check().is_err());
+        assert!(p(serde_json::json!({"target": "scene_colour", "nth": 1})).check().is_err());
+        assert!(p(serde_json::json!({"engine_texture": 17, "stage": "layers"})).check().is_err());
+        assert!(serde_json::from_value::<RenderTargetParams>(serde_json::json!({"layer": 3})).is_err());
     }
 }

@@ -31,6 +31,8 @@ h2 agent render.scene '{"dump": true}'
 h2 agent render.object '{"id": "scenery.e591027a"}'   # or a bare "0xe3d00161"
 h2 agent render.pick '{"x": 0.5, "y": 0.5}'            # what is under the crosshair
 h2 agent render.pick '{"x": 640, "y": 300, "unit": "pixels"}'
+h2 agent render.target '{"engine_texture": 17}'        # the scene snapshot the hologram samples
+h2 agent render.target '{"target": "scene_colour", "stage": "layers", "nth": 3}'
 h2 agent sim.hashes '{"from_tick": 3000}'
 h2 agent render.parity '{"arm": true}'
 ```
@@ -45,6 +47,7 @@ h2 agent render.parity '{"arm": true}'
 | `render.scene` | read | `{dump?}` | `{sealed, map_epoch, frame, tick, hash, cut, views, counters, stalled, entries?, carried?, carried_census?, carried_activation?, carried_checkpoint?, first_person_visibility_first_mismatch?, dump?, display_frame?, private_frame?}` |
 | `render.object` | read | `{id, view?}`: an id as `world.object` takes it, or a bare `0x` handle | `{id, handle, frame, tick, view, outcome, stopped_at?, reason?, stages}` |
 | `render.pick` | read | `{x, y, unit?, view?, limit?}`: a window point, pixels or `0..1` fractions | `{frame, view, window, origin, direction, hits: [{kind, distance, point, cluster?, instance?, bsp?, material?, part?, triangle?, shader?, parts?, id?, handle?, definition?, tested}], notes?}` |
+| `render.target` | read | `{target?, engine_texture?, stage?, nth?}`: exactly one of `target` and `engine_texture` | `{path, width, height, format}` |
 | `render.parity` | act | `{arm: true}` | `render.compare`'s fields plus `tick` |
 | `sim.hashes` | read | `{from_tick?, max?}` | `{rows: [{tick, gameplay, arena?}], dropped, resets, truncated?}` |
 
@@ -236,6 +239,34 @@ h2 agent render.parity '{"arm": true}'
   With `render.scene {"dump": true}` an instance with no parts has a
   `no_parts` string in the scene file's `instances` row, the same cause
   as `parts`. The ledger keeps one frame; a map change clears it.
+- **`render.target`.** One render target of the next frame that walks, as a
+  PNG under the game's `frames` directory (`target-<pid>-<n>.png`, always
+  RGBA8; `format` is the texture's own, `Rgba8Unorm` for every frame-graph
+  colour target). Types in `crates/extensions/agent-proto/src/render.rs`
+  (`RenderTargetParams`, `RenderTargetReply`); the reader is
+  `crates/rewrites/native-render/src/target_tap.rs`, answered by the frame
+  walk (`frame_graph.rs`, `Walk::tap`), and the source is
+  `crates/extensions/game/src/render_target.rs`
+  (`agent::render::set_target_source`). The call waits for that frame (the
+  deferred answer's limits apply) and replaces an earlier `render.target`
+  still waiting.
+
+  | Params | Reads |
+  |---|---|
+  | `{engine_texture: 17}` | the scene snapshot (`snapshot_gpu`, the guest's `0x000352e0` copy, 320x240 at render scale 1) as the frame took it last, at the frame's end; an error if no sorted handler took one. Other engine textures are refused |
+  | `{target}` | a frame-graph target at the frame's end: `scene_colour`, `previous_display`, `game:<n>` (entry `n` of the game's table, decimal or `0x`) or `game:<n>:<level>` |
+  | `{target, stage, nth?}` | the same target right after the `nth` run (from 0) of the stage named `stage` (`Stage::name`, as `render.frame` lists the entries), so a layer's own output is read before later stages draw over it |
+
+  Depth targets and non-RGBA8 formats are refused by name. The snapshot is
+  one scratch texture per target copy, so an engine-texture read at the
+  frame's end shows the last snapshot the frame made; read the target
+  after the stage to see the colour a snapshot was taken from.
+
+  ```sh
+  h2 agent render.target '{"engine_texture": 17}'
+  # {"path":".../frames/target-4242-1.png","width":320,"height":240,"format":"Rgba8Unorm"}
+  ```
+
 - **`render.pick`.** What is under one point of a view in the last sealed
   frame, nearest first. Types in `crates/extensions/agent-proto/src/render.rs`
   (`RenderPickParams`, `RenderPick`, `PickHit`, `PickPart`); the source is

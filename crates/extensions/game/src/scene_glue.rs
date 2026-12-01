@@ -51,6 +51,7 @@ pub fn install() {
     agent::render::set_scene_source(source);
     crate::render_object::install();
     crate::render_pick::install();
+    crate::render_target::install();
 }
 
 /// The live mirror's `camera` layer (docs/apps/live-mirror/live-mirror.md,

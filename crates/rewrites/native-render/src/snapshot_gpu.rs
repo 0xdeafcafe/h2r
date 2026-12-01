@@ -102,6 +102,7 @@ impl Snapshots {
                 })
                 .create_view(&Default::default())
         });
+        crate::target_tap::note_snapshot(view);
         ViewSnapshot { from: color.clone(), view: view.clone(), format, extent, blitter: self.blitter.clone() }
     }
 

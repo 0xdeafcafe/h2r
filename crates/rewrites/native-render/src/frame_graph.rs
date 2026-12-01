@@ -362,6 +362,9 @@ impl<'a, 'g> Walk<'a, 'g> {
     /// Ends the last run, submits and tells the observer the report.
     fn finish(mut self, scene: &FrameScene) -> FrameReport {
         self.end_run();
+        if crate::target_tap::waiting() {
+            self.tap(None);
+        }
         // The timestamps resolve on the last encoder and are read a few
         // frames on, without waiting (gfx::timing).
         let timing = self.timing.take();
@@ -508,6 +511,35 @@ impl<'a, 'g> Walk<'a, 'g> {
 
     fn stage(&mut self, slot: SlotAt, stage: &mut dyn Stage, view: &dyn Fn(SlotAt, (u32, u32)) -> ViewInputs) {
         self.stage_with(slot, stage, view, None);
+        if crate::target_tap::waiting() {
+            self.tap(Some(stage.name()));
+        }
+    }
+
+    /// Answers `render.target` ([`crate::target_tap`]): after `stage` ran, or
+    /// at the frame's end (`None`, once everything is submitted).
+    fn tap(&mut self, stage: Option<&str>) {
+        let Some((seq, request, held)) = crate::target_tap::pending(stage) else { return };
+        self.submit();
+        let ctx = self.gpu.ctx;
+        let read = |texture: &wgpu::Texture| {
+            let size = (texture.width(), texture.height());
+            let format = texture.format();
+            let bytes = gfx::readback::try_read_texture(ctx, texture, wgpu::TextureAspect::All, 4, size)?;
+            Ok(crate::target_tap::TapImage { size, format: format!("{format:?}"), rgba: crate::target_tap::rgba(format, bytes)? })
+        };
+        let result = match request.source {
+            crate::target_tap::TapSource::EngineTexture(n) => match held {
+                Some(texture) => read(&texture),
+                None => Err(format!("the frame took no scene snapshot (engine texture {n}); no sorted handler drew in it")),
+            },
+            crate::target_tap::TapSource::Target(r) => match self.target(r) {
+                Some(t) if t.level != 0 => Err(format!("{r:?} is mip level {}; only level 0 is read", t.level)),
+                Some(t) => read(&t.texture),
+                None => Err(format!("{r:?} has no surface in this frame")),
+            },
+        };
+        crate::target_tap::answer(seq, result);
     }
 
     /// [`Self::stage`], or with `mirrored` (the words and the water's height)

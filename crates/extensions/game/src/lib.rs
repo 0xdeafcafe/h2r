@@ -259,6 +259,8 @@ pub mod render_object;
 pub mod render_object_shaders;
 #[cfg(feature = "gpu")]
 pub mod render_pick;
+#[cfg(feature = "gpu")]
+pub mod render_target;
 pub mod new_maps;
 #[cfg(feature = "test-maps")]
 pub mod test_maps;

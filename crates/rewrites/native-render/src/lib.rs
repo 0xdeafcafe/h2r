@@ -219,6 +219,8 @@ pub mod ui_gpu;
 pub mod water_gpu;
 #[cfg(feature = "gpu")]
 pub mod snapshot_gpu;
+#[cfg(feature = "gpu")]
+pub mod target_tap;
 pub mod subpart_map;
 pub mod weather_scene;
 pub mod world;
