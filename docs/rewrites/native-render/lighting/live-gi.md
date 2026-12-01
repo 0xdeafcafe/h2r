@@ -79,7 +79,7 @@ Why relit transport fits this game:
 
 - **The level is small and static.** Zanzibar's BSP is 12,462 cluster
   triangles and 3,727 in instance definitions (**V**,
-  [notes/e3-lighting.md](../notes/e3-lighting.md)). Tracing it once is
+  [notes/vibey-lighting.md](../notes/vibey-lighting.md)). Tracing it once is
   cheap, with a CPU BVH of the structure geometry that this design
   depends on and does not build.
 - **4x pixels are the scarce thing.** Every per-pixel technique pays
@@ -196,7 +196,7 @@ camera cut costs only the receivers that come into sight.
    before the frame at `alpha = 1`. Frames before it show the last
    commit.
 2. Shadow tiles and the sun's cascades, at the start of the view's
-   stage, as dynamic-lighting.md and [e3-lighting.md](e3-lighting.md)
+   stage, as dynamic-lighting.md and [vibey-lighting.md](vibey-lighting.md)
    place them.
 3. **Layer 3** is the game's own pass. The stage bound to the lightmap
    (engine texture source 11, [shader-instances.md](../../../formats/tags/shader-instances.md))
@@ -226,7 +226,7 @@ camera cut costs only the receivers that come into sight.
 | Sky | The sky's model drawn once into a small map and averaged per sender direction; `sky +34`'s fallback colour where there is no model | The 32 sky senders | The bake shot sky photons from sky quads in the level (**P**, c20 materials). Those faces are not in the render geometry (**S**), so a ray that leaves is taken as sky |
 | Glowing materials | The `shad +0x0c` block's self-illumination map and colour, on 239 of 2,288 tags (**V**, `crates/formats/tags/src/defs/shad.txt`) | Emission per surfel: colour times the map's mean over the surfel | That the block is the bake's input is **S**. The tools' per-material power, half-life and diffuse scale (**P**, c20) are not known to be on the disc |
 | Placed lights | `ligh` and the scenario's 428 placements (**V**, [effects.md](../../../formats/tags/effects.md)), as the scene's live lights | Onto surfels through the traced footprint, at the live colour and intensity. Their direct light on pixels stays retail's own per-light passes | Whether the bake counted them (**S**; the fit tests it) |
-| Attached and timed lights | Flashlights, headlights, projectiles, muzzle flashes, explosions: the live light array, 350 records ([e3-lighting.md](e3-lighting.md), "The light record") | The four strongest by retail's weight get a cube of 128-texel depth faces of the static world; the rest reach only surfels in clusters their own cluster can see, facing them, inside their radius | Lights past the four can light a floor behind a wall inside their radius |
+| Attached and timed lights | Flashlights, headlights, projectiles, muzzle flashes, explosions: the live light array, 350 records ([vibey-lighting.md](vibey-lighting.md), "The light record") | The four strongest by retail's weight get a cube of 128-texel depth faces of the static world; the rest reach only surfels in clusters their own cluster can see, facing them, inside their radius | Lights past the four can light a floor behind a wall inside their radius |
 | Bake-only emitters | The tools' "lightmap only" material emits in the lightmapper and is otherwise absent (**P**, c20) | Not sources. Their light is the fill | Gone from the disc |
 
 Only indirect light is written to the pages for lights that retail draws
@@ -330,7 +330,7 @@ dynamic-lighting.md or retail.
 
 ## Interfaces
 
-- **FrameScene.** It uses what dynamic-lighting.md and e3-lighting.md
+- **FrameScene.** It uses what dynamic-lighting.md and vibey-lighting.md
   ask of the scene (typed lights, the casters beyond the view, the
   view's sky index) and adds two things (**Design**). Every live light
   once per scene, not only those that can reach a view: a light behind
@@ -342,8 +342,8 @@ dynamic-lighting.md or retail.
 - **Stages.** The solve's compute passes come first in a frame; the rest
   is "The frame".
 - **Agent API** ([agent-api.md](../../../extensions/agent/agent-api.md)). Each addition
-  is needed by every slice here and by E3's:
-  - `render.capture` takes `lighting` (e3-lighting.md) and, with
+  is needed by every slice here and by Vibey's:
+  - `render.capture` takes `lighting` (vibey-lighting.md) and, with
     `dynamic`, `gi: "converged"`: the solve is run to convergence for
     that one scene, so a capture depends on the scene alone.
   - `render.gi {page?}` (new, read): the cache's counts, each cluster's
@@ -354,9 +354,9 @@ dynamic-lighting.md or retail.
     `render.stats` counts surfels, links read, receivers computed,
     lights bounced and lights over the cap.
 
-### One engine with E3 lighting
+### One engine with Vibey lighting
 
-| Parameter | `retail` | `dynamic` | `e3` |
+| Parameter | `retail` | `dynamic` | `vibey` |
 |---|---|---|---|
 | Indirect light | the retail page | live pages, fill on | live pages, fill and indirect gain turned down for its dark shade |
 | Sun | baked | cascades, soft | cascades and caster tiles, sharp |
@@ -365,7 +365,7 @@ dynamic-lighting.md or retail.
 | Edge | retail | soft | sharp |
 
 The transport, the sun map, the cascades, the caster gather and the
-light list are shared. The same pages answer E3's lightmap problem (its
+light list are shared. The same pages answer Vibey's lightmap problem (its
 target look, item 9): with the sun out of the pages, the level's own
 shadows are as sharp as the mode's edge.
 
@@ -436,7 +436,7 @@ need FrameScene slice 6.
 | G5 | **Lights bounce**: every live light in the scene, footprints, cubes | Invented: a lamp off removes its pool and its bounce on a wall it does not face, and other fill stays. Game: firing in a dark corridor (`input.pad`) lights the walls in the capture and they are dark again ticks later | `gi.cubes`, lights bounced and over the cap |
 | G6 | **Objects receive**: read the lighting record's inputs, build them from probes, the shadow direction, first person | A differential on invented records; a capture of a character crossing from a lit room to a dark one | render-thread time |
 | G7 | **Gates, cuts, caps**: doors, BSP switches, reverts, residency | Invented: a shut door darkens the room behind it; a capture one frame after a BSP switch is within the G3 bar of one taken ten seconds later | load time, memory |
-| G8 | **One engine**: the `e3` column of "One engine with E3 lighting", the row offered only where the measured frame fits, 120 fps, split screen | The three modes from one sealed scene through `render.capture`; a table of each mode's cost | the lab A/B of e3-lighting.md with `dynamic` added |
+| G8 | **One engine**: the `vibey` column of "One engine with Vibey lighting", the row offered only where the measured frame fits, 120 fps, split screen | The three modes from one sealed scene through `render.capture`; a table of each mode's cost | the lab A/B of vibey-lighting.md with `dynamic` added |
 
 ### The checkpoint
 
@@ -480,7 +480,7 @@ Risks, largest first:
 | When the bake runs | at first load, in the background, cached; by command only | at first load, and the command for all maps |
 | Ray queries | an experiment in `gilab`; a runtime dependency; never | an experiment |
 | Link cap per BSP | 32, 64 or 128 MB | 64 MB |
-| E3 lighting | a tuning of this engine; its own passes | a tuning, at G8 |
+| Vibey lighting | a tuning of this engine; its own passes | a tuning, at G8 |
 | Indirect light between ticks | hold; blend two pages | hold |
 | What objects contribute | their lights only; a screen-space contact pass as well | their lights only |
 | A moving sun | not designed; designed | not designed, and the level sun map leaves it open |
@@ -499,7 +499,7 @@ Risks, largest first:
 - What the object lighting record's inputs mean, and whether the object
   programs can be driven from SH probes.
 - That every live light's frame can be read for a light no view draws:
-  attached lights are re-posed in the guest's render pass (e3-lighting.md,
+  attached lights are re-posed in the guest's render pass (vibey-lighting.md,
   "The light record").
 - The lightmap's cycling coefficients ([lighting.md](../../../formats/tags/lighting.md),
   `ltmp+34`) and what they do to a page.
@@ -507,7 +507,7 @@ Risks, largest first:
 
 ## Related
 
-[dynamic-lighting.md](dynamic-lighting.md), [e3-lighting.md](e3-lighting.md),
+[dynamic-lighting.md](dynamic-lighting.md), [vibey-lighting.md](vibey-lighting.md),
 [framescene.md](../../frame-scene/frame-scene.md), [native-renderer.md](../native-renderer.md),
 [native-world.md](../world/native-world.md), [native-objects.md](../objects/native-objects.md),
 [native-lights.md](native-lights.md), [high-resolution.md](../post/high-resolution.md),
@@ -515,4 +515,4 @@ Risks, largest first:
 [structure-bsp.md](../../../formats/tags/structure-bsp.md),
 [shader-instances.md](../../../formats/tags/shader-instances.md),
 [bitmaps.md](../../../platform/assets/bitmaps.md),
-[notes/e3-lighting.md](../notes/e3-lighting.md).
+[notes/vibey-lighting.md](../notes/vibey-lighting.md).

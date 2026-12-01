@@ -41,7 +41,7 @@ The translation fetches texels with `textureLoad`, so the host never filters raw
 
 ## Hard shadows
 
-`PixelOptions::hard_shadow` (the Lighting row on the D3D path, [e3-lighting-setting.md](../../graphics/e3-lighting-setting.md)) makes a stage with a non-zero mask compare once at the nearest texel, whatever its filter. The coordinate is the mean of the coordinates of the stages in its mask (the stages that sample the same map), so taps spread over stages collapse to one. Only the render-scale view sets it. All zero is the retail code byte for byte (`tests/shadow.rs`, golden WGSL `shadow_retail.wgsl` must not change).
+`PixelOptions::hard_shadow` (the Lighting row on the D3D path, [vibey-lighting-setting.md](../../graphics/vibey-lighting-setting.md)) makes a stage with a non-zero mask compare once at the nearest texel, whatever its filter. The coordinate is the mean of the coordinates of the stages in its mask (the stages that sample the same map), so taps spread over stages collapse to one. Only the render-scale view sets it. All zero is the retail code byte for byte (`tests/shadow.rs`, golden WGSL `shadow_retail.wgsl` must not change).
 
 ## Limits
 

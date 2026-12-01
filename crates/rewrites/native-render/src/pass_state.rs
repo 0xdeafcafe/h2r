@@ -104,7 +104,7 @@ impl PassState {
 
     /// The state for a native pass that draws only under the device's
     /// stencil. No pass of any `shad` on the disc sets its own
-    /// (docs/rewrites/native-render/lighting/e3-lighting.md, "Stencil: every use, named"); one
+    /// (docs/rewrites/native-render/lighting/vibey-lighting.md, "Stencil: every use, named"); one
     /// that does is logged once under `area` and drawn under the device's
     /// stencil only.
     pub fn device_stencil_only(mut self, area: &str) -> Self {

@@ -52,7 +52,7 @@ const METHODS: [MethodDef; 6] = [
     ),
     def(
         m::STAGE_SHOOT,
-        "Run the own game to map tick 90, pause, and from each camera of the bay (every one and first, or the named shots) capture that tick in retail and in e3 lighting; first is the player's own view with the HUD (the private view released, camera null). PNGs are copied to out (default <cache>/studio/stage/runs/<run>/) as <bay>-<shot>-<lighting>.png, and the game is resumed. REFUSED when the own game is not running on the stage (stage.open), and when out is inside a Git checkout",
+        "Run the own game to map tick 90, pause, and from each camera of the bay (every one and first, or the named shots) capture that tick in retail and in vibey lighting; first is the player's own view with the HUD (the private view released, camera null). PNGs are copied to out (default <cache>/studio/stage/runs/<run>/) as <bay>-<shot>-<lighting>.png, and the game is resumed. REFUSED when the own game is not running on the stage (stage.open), and when out is inside a Git checkout",
         r#"{"shots?":"[string]","bay?":"string","out?":"string"}"#,
         r#"{"bay":"string","tick":"integer","dir":"path","shots":"[{name,lighting,path,size,tick,camera:{eye,yaw,pitch,fov}|null}]"}"#,
         r#"{"shots":["ground"],"out":"$OUT/stage"}"#,

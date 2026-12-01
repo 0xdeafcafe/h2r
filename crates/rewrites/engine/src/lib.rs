@@ -10,7 +10,7 @@
 //!   cache index.
 //! - [`datum`]: datum arrays (allocation, salts, lookup, iteration).
 //! - [`render`]: read-only views of the live lights and scene layers
-//!   (`docs/rewrites/native-render/lighting/e3-lighting.md`, "Phase 0 findings").
+//!   (`docs/rewrites/native-render/lighting/vibey-lighting.md`, "Phase 0 findings").
 //! - [`light_constants`]: `0x0004a1e0`'s per-light globals block, computed
 //!   bit for bit without writing guest memory.
 //! - [`shadow_constants`]: `0x00048ee0`'s shadow block, the same way.

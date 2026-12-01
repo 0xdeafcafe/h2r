@@ -86,8 +86,8 @@ pub(crate) fn draw_view(
         }
     }
     let (items, host_items) = crate::scene_step::frame_lights(mem, items, &selected);
-    // E3's own lights beyond the guest's are the game view's whatever the
-    // lighting is; the frame graph draws their stages in E3 alone.
+    // Vibey's own lights beyond the guest's are the game view's whatever the
+    // lighting is; the frame graph draws their stages in Vibey alone.
     let beyond = crate::scene_step::beyond_guest();
     let casts = crate::scene_step::guest_casts();
     if items.is_empty() && host_items.is_empty() && beyond.is_empty() {

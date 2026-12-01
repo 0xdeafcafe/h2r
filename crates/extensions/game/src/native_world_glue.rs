@@ -1403,8 +1403,8 @@ fn load_ready(
         placements: world.placements.clone(),
         ..Default::default()
     };
-    // Every opaque part, before the layer-3 filter: E3's sun tiles draw
-    // object shadows on the structure (docs/rewrites/native-render/lighting/e3-lighting.md, "Sun
+    // Every opaque part, before the layer-3 filter: Vibey's sun tiles draw
+    // object shadows on the structure (docs/rewrites/native-render/lighting/vibey-lighting.md, "Sun
     // shadows from objects"). Retail never reads it.
     let sun_world = native_render::sun_casters::SunWorld::new(&world);
     let layer3 = Layer3Materials::group(&mut world, &shaders, lightmap_bitmap.is_some(), &per_vertex_placements);

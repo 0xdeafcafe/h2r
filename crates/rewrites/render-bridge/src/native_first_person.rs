@@ -583,7 +583,7 @@ pub(crate) fn frame_draw(mem: &mut dyn GuestMemory, key: frame_scene::ViewKey, c
         }
         let (scene, view) = builder.open().expect("one_frame: first-person view closed");
         host.draw_frame(mem, scene, view);
-        // E3's lights over the arms and weapon, after their own draw.
+        // Vibey's lights over the arms and weapon, after their own draw.
         crate::native_lights::draw_first_person_lights(mem, scene, view, builder.previous_views());
     });
 }

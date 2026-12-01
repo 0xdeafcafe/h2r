@@ -1,12 +1,12 @@
-//! E3 lighting's shadows from local lights: which cones cast, the
+//! Vibey lighting's shadows from local lights: which cones cast, the
 //! projection of each one's tile, and what it casts on
-//! (docs/rewrites/native-render/lighting/e3-lighting.md, "Shadows from local lights").
+//! (docs/rewrites/native-render/lighting/vibey-lighting.md, "Shadows from local lights").
 //!
 //! - **Cones cast; spheres do not.** A light casts when its effective
 //!   volume is a frustum (`LightVolume::Projected`, shape code 2) whose
 //!   apex, axis and far extents make a projection ([`Cone::of`]).
 //! - **The no-shadow flag is ignored for cones.** Definition bit 3
-//!   ([`NO_SHADOW`]) is the content's "no stencil shadow"; E3 casts from a
+//!   ([`NO_SHADOW`]) is the content's "no stencil shadow"; Vibey casts from a
 //!   cone that has it. A light with a supplied tile keeps it
 //!   (`light_tiles_gpu`) and is [`Source::Guest`];
 //!   the rest are the renderer's own ([`Source::Renderer`]).
@@ -26,7 +26,7 @@
 //!   target: the flashlight's is [`FLASHLIGHT_EDGE`], every other cone's
 //!   `shadow_scale` times 512. Lights draw one after another into the
 //!   target's corner, so a slot is a place in the order, not a rectangle.
-//! - **Which are drawn.** Every lit cone: the lights E3 draws itself (the
+//! - **Which are drawn.** Every lit cone: the lights Vibey draws itself (the
 //!   lit lights the guest did not draw,
 //!   `light_choice::ViewChoice::beyond_guest`), the guest's own shadowed
 //!   lights, and the cones the guest drew unshadowed, the flashlight
@@ -307,7 +307,7 @@ impl ConeChoice {
     }
 }
 
-/// The lights E3 shadows in `scene`, from `lit`, its choice of lit lights.
+/// The lights Vibey shadows in `scene`, from `lit`, its choice of lit lights.
 pub fn choose(scene: &FrameScene, lit: &LightChoice) -> ConeChoice {
     let mut keys: Vec<ViewKey> = Vec::new();
     for v in &scene.views {
@@ -672,7 +672,7 @@ mod tests {
     }
 
     /// The design's synthetic check: a cone the content flagged off casts
-    /// in E3, from a slot of the renderer's atlas, and a sphere does not.
+    /// in Vibey, from a slot of the renderer's atlas, and a sphere does not.
     #[test]
     fn a_no_shadow_cone_casts_and_a_sphere_does_not() {
         let s = one_view(vec![

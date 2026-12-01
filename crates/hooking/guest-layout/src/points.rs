@@ -1480,7 +1480,7 @@ points! { ALL;
     /// `render_bridge::one_frame` implements it.
     RENDER_SIDE_VIEW @ 0x0002_c560: [opaque]; "docs/rewrites/engine/render-loop.md";
     /// `render_scene_passes`: the scene pass sequence of one view.
-    RENDER_SCENE_PASSES @ 0x0002_bcd0: [opaque]; "docs/rewrites/native-render/lighting/e3-lighting.md";
+    RENDER_SCENE_PASSES @ 0x0002_bcd0: [opaque]; "docs/rewrites/native-render/lighting/vibey-lighting.md";
     /// The water end after the scene's layer 6 (`0x0002c132`): the ocean
     /// of the active BSP's first water definition, drawn when the first
     /// argument's byte is set, the bound target's alpha cleared before it
@@ -1594,7 +1594,7 @@ points! { ALL;
     /// 11, 14, 12, 13 on the light's list). EAX the `ligh` datum, ECX a
     /// context, stack `(light datum, &position, shadow byte, weight)`,
     /// `ret 0x10`; its only caller is `RENDER_DYNAMIC_LIGHTS`.
-    RENDER_LIGHT_PASSES @ 0x0003_1170: [fn(definition: eax, context: ecx, light: stack 0, position: stack 1, shadow: stack 2, weight: stack 3) ret 16]; "docs/rewrites/native-render/lighting/e3-lighting.md";
+    RENDER_LIGHT_PASSES @ 0x0003_1170: [fn(definition: eax, context: ecx, light: stack 0, position: stack 1, shadow: stack 2, weight: stack 3) ret 16]; "docs/rewrites/native-render/lighting/vibey-lighting.md";
     /// `0x00040e90`: the item lists of the visibility struct the records
     /// were written for (`[0x004c0b80]`); EAX the mode (0: every record).
     /// In the main view's kind (`[vis+0x2a78]` 0) list 0; in a light's,

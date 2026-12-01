@@ -83,18 +83,18 @@ pub enum FrameOp {
     /// `c[0..12]` are `words`, clipped to the side of the water plane at
     /// `height` the world lies on. Retail draws nothing for it.
     Mirror { view: u8, words: Box<[u32; 48]>, height: f32 },
-    /// `op`, taken only when the renderer shadows the cones it chose: E3
+    /// `op`, taken only when the renderer shadows the cones it chose: Vibey
     /// lighting with Shadows Ultra ([`crate::options::RenderOptions::cones_shadowed`]).
     /// A cone's shadow sequence binds and clears target 9 inside it, so
     /// every other frame leaves those alone.
     OnCones(Box<FrameOp>),
-    /// A chosen cone's outcome, counted in the report's E3 section when the
+    /// A chosen cone's outcome, counted in the report's Vibey section when the
     /// renderer shadows cones (`cones_drawn`, `cones_kept`).
     Cone(ConeMark),
 }
 
 /// What became of a cone the renderer chose to shadow
-/// (docs/rewrites/native-render/lighting/e3-lighting-cones.md, "Drawing").
+/// (docs/rewrites/native-render/lighting/vibey-lighting-cones.md, "Drawing").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ConeMark {
     /// Its shadow sequence was pushed.
@@ -137,7 +137,7 @@ pub trait Stage: Send {
     fn name(&self) -> &'static str;
 
     /// The one lighting mode whose frames draw this stage; `None` for
-    /// every mode (docs/rewrites/native-render/lighting/e3-lighting.md).
+    /// every mode (docs/rewrites/native-render/lighting/vibey-lighting.md).
     fn lighting_only(&self) -> Option<Lighting> {
         None
     }

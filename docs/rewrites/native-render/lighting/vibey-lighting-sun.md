@@ -1,10 +1,10 @@
-# E3 lighting: sun shadows from objects
+# Vibey lighting: sun shadows from objects
 
 Status: Partly built. The tile plan, cache, atlas, caster and receiver draws, the scene's marks, the models and world receivers, and the frame graph's stage are built and tested on invented scenes. The materials' layer-10 and layer-11 programs are not used yet, and the scaled display and the mixed-size private draw take no sun stage. Live captures and timing are pending.
 Code: `crates/rewrites/native-render/src/sun_tiles.rs` (plan and cache), `sun_tiles_gpu.rs` (atlas, tiles, receivers), `sun_casters.rs` (casters and receivers from the scene, world receivers), `frame_graph/shadows.rs` (the stage). Tests: `crates/rewrites/native-render/tests/world_layers_gpu/sun_tiles.rs`, `tests/world_layers_gpu/frame_graph.rs`, the unit tests in `sun_tiles.rs` and `sun_casters.rs`.
 Switch: `H2_LIGHTING` (`retail`), listed in [switches.md](../../../runtime/switches.md).
 
-One depth map per caster replaces retail's object-shadow masks (**Design**). The section "Sun shadows from objects" of [e3-lighting.md](e3-lighting.md) is the summary; this page is the design and what is built.
+One depth map per caster replaces retail's object-shadow masks (**Design**). The section "Sun shadows from objects" of [vibey-lighting.md](vibey-lighting.md) is the summary; this page is the design and what is built.
 
 | Stage | Where | Code |
 |---|---|---|
@@ -19,7 +19,7 @@ One depth map per caster replaces retail's object-shadow masks (**Design**). The
 ### Casters
 
 - **Which objects.** **R**. With an active lightmap and the shadow mode enabled, `0x000335e0` calls `0x00033400`. The gather applies the view-mode bits and `0x0003d7f0`'s object, definition, distance and fade tests. It admits up to 32 objects, then ranks them with a history and a target of four.
-- **The draw.** The draw at `0x00032350` requires a root object and a valid visible hierarchy. Creature roots take a separate ground-shadow path at `0x00032ce0`, which E3 keeps for creatures.
+- **The draw.** The draw at `0x00032350` requires a root object and a valid visible hierarchy. Creature roots take a separate ground-shadow path at `0x00032ce0`, which Vibey keeps for creatures.
 - **The scene's casters.** Once per game view at its open, `scene_extract::layout::nearby_casters` walks live root objects in slot order. It keeps up to 32: spheres that meet the frustum, and outside-frustum spheres whose sweep away from the light meets the view within eight world units. It checks the definition's shadow policy and uses the default or owner-checked cache sample from `0x0003dc90`. Node matrices are copied only after the sweep passes.
 - **Where they live.** The casters are in `FrameScene::nearby_casters`. The frame graph's object-shadow stage (`frame_graph::shadows`) draws each one's tile and its receivers (opaque parts of the view's clusters; no object, as retail projects object shadows on the environment only) after that view's last opaque stage, with the same atlas and W-depth test ([native-renderer.md](../native-renderer.md), "Object shadows"). Test: `the_shadow_stage_runs_for_a_view_with_casters`.
 
@@ -41,9 +41,9 @@ One depth map per caster replaces retail's object-shadow masks (**Design**). The
 
 - **Caster draw.** **Design**: select the material's layer-10 depth writer at the LOD drawn, with the blended palette rows and its alpha test, and keep the retail shadow for a caster with a part that has no supported depth writer. Built: depth only, the caster's world-space triangles (blended, skinned) through the tile's rows under a viewport and scissor on its rectangle. The material's writer and alpha test are not used yet.
 - **Receivers.** The caster itself, the instances whose spheres meet the tile's box swept along the direction, and the cluster parts that do. The frame graph's object-shadow stage takes the cluster parts only ([native-shadows.md](native-shadows.md), "The object shadows in the one frame"). **Design**: each is drawn with its material's layer-11 receiver pass, which samples a depth map and multiplies the frame (**R**: implementation 3 in [native-shadows.md](native-shadows.md)), at equal depth.
-- **Coverage of that pass.** **R**. Across 165 distinct template names, 72 have a layer-10 depth writer and 69 have it and the multiplying receiver in the same LOD. Only 15 have the pair in every LOD. At the selected LOD a missing receiver uses an E3 receiver based on the material's depth vertex path, admitted only when it reproduces the same position, normal and coverage inputs ([counts per map](../notes/e3-lighting.md)).
+- **Coverage of that pass.** **R**. Across 165 distinct template names, 72 have a layer-10 depth writer and 69 have it and the multiplying receiver in the same LOD. Only 15 have the pair in every LOD. At the selected LOD a missing receiver uses a Vibey receiver based on the material's depth vertex path, admitted only when it reproduces the same position, normal and coverage inputs ([counts per map](../notes/vibey-lighting.md)).
 - **Where.** At retail's object-shadow point, before layer 7, so self-illumination and environment maps are added over the shadow as in retail. Retail's mask chain is not drawn for a caster with a tile.
-- **Self-shadowing** is the caster receiving its own tile. **R**. Implementation 3 writes the vertex normal dotted with hardware `c[41]` to diffuse RGB. Its six populated vertex classifications use the normal in world space, transformed by the rigid or skinning rows where needed. The shadow setup at `0x00048f85` supplies the direction towards the light. The pixel combiner interpolates between unity and the depth comparison using that vertex colour. A triangle whose three vertex terms clamp to zero keeps destination RGB, and at a terminator the interpolated gate can be fractional. The alpha-only receivers have a different gate ([program evidence](../notes/e3-lighting.md)).
+- **Self-shadowing** is the caster receiving its own tile. **R**. Implementation 3 writes the vertex normal dotted with hardware `c[41]` to diffuse RGB. Its six populated vertex classifications use the normal in world space, transformed by the rigid or skinning rows where needed. The shadow setup at `0x00048f85` supplies the direction towards the light. The pixel combiner interpolates between unity and the depth comparison using that vertex colour. A triangle whose three vertex terms clamp to zero keeps destination RGB, and at a terminator the interpolated gate can be fractional. The alpha-only receivers have a different gate ([program evidence](../notes/vibey-lighting.md)).
 - **Not done.** The first-person model neither casts into tiles nor receives them; it has its own projection.
 
 ## Built
@@ -69,7 +69,7 @@ Each `0x00032350` call the hook matches is an `ObjectShadow` of its view. It car
 
 Retail never reads either. A BSP switch withdraws the world until the next one loads. A part's mesh is built at its first ask and kept; the frame graph uploads it once per device and drops the upload when its world is gone.
 
-`sun_casters::receivers` takes what the shadow's layer 11 draws on, each once: an object skinned like a caster, and a structure cluster's or placement's part from the world receivers. The layer must be in the scene whole. A structure part the world does not hold (a transparent part, another BSP's) or no world for the scene refuses the shadow (`CasterRefusal::WorldReceiver`) and it keeps retail's mask. Tests: `world_entries_receive_from_the_loaded_structure` and `world_receivers_serve_only_their_maps_current_bsp` (`sun_casters.rs`), `a_box_shadows_the_structure_it_stands_on` (`tests/world_layers_gpu/sun_tiles.rs`), `e3_draws_a_shadow_on_the_structure_and_keeps_the_mask_without_its_world` (`tests/world_layers_gpu/frame_graph.rs`).
+`sun_casters::receivers` takes what the shadow's layer 11 draws on, each once: an object skinned like a caster, and a structure cluster's or placement's part from the world receivers. The layer must be in the scene whole. A structure part the world does not hold (a transparent part, another BSP's) or no world for the scene refuses the shadow (`CasterRefusal::WorldReceiver`) and it keeps retail's mask. Tests: `world_entries_receive_from_the_loaded_structure` and `world_receivers_serve_only_their_maps_current_bsp` (`sun_casters.rs`), `a_box_shadows_the_structure_it_stands_on` (`tests/world_layers_gpu/sun_tiles.rs`), `vibey_draws_a_shadow_on_the_structure_and_keeps_the_mask_without_its_world` (`tests/world_layers_gpu/frame_graph.rs`).
 
 ### The plan and the cache
 
@@ -79,13 +79,13 @@ The atlas persists. A tile is cleared and redrawn only when its rows hash, direc
 
 ### The receiver program
 
-The receiver is E3's own program, the fallback for a material with no layer-11 receiver. Its vertex gate is the world normal dotted with the direction towards the light, clamped to `[0, 1]`. The pixel term is `1 - gate * strength * (1 - lit)`, with `lit` the Sharp comparison ([the edge](e3-lighting.md#the-edge)) kept inside the tile's rectangle. It multiplies the frame's RGB and does not write alpha, and a triangle whose three gates are zero multiplies by exactly one.
+The receiver is Vibey's own program, the fallback for a material with no layer-11 receiver. Its vertex gate is the world normal dotted with the direction towards the light, clamped to `[0, 1]`. The pixel term is `1 - gate * strength * (1 - lit)`, with `lit` the Sharp comparison ([the edge](vibey-lighting.md#the-edge)) kept inside the tile's rectangle. It multiplies the frame's RGB and does not write alpha, and a triangle whose three gates are zero multiplies by exactly one.
 
 The lookup is offset 1.5 texels along the normal with one texel of depth bias, so a caster does not shade its own lit faces. Receivers draw with `LessEqual` and no depth write over the frame's depth, through the same invariant vertex transform that laid it, once for each tile whose box they meet.
 
 ### The frame graph's stage
 
-For an E3 draw on the guest-draw pass (`draw_private`, `draw_display`, `draw_display_on`), `frame_graph::sun` takes each marked shadow with its caster admitted, its receivers drawn, a 24-bit scene depth, a viewport, ops that end on the scene's colour and depth, and nothing they write or sample read after them.
+For a Vibey draw on the guest-draw pass (`draw_private`, `draw_display`, `draw_display_on`), `frame_graph::sun` takes each marked shadow with its caster admitted, its receivers drawn, a 24-bit scene depth, a viewport, ops that end on the scene's colour and depth, and nothing they write or sample read after them.
 
 - The planner places the admitted casters' tiles, and the frame's first stage draws the tiles that changed.
 - For each shadow with a tile, its marked ops are not applied (binds, samples and flare queries excepted). A scene stage after its last op multiplies the scene's colour by its receivers against its tile.
@@ -93,20 +93,20 @@ For an E3 draw on the guest-draw pass (`draw_private`, `draw_display`, `draw_dis
 - Each device keeps its atlas and planner. A draw that fails, or a plan no stage drew, invalidates the atlas.
 - Every other shadow keeps its ops and retail's mask, its cause named (`frame_graph::SunSkip`). The scaled display and the mixed-size private draw take no sun stage: their shadows keep retail's mask.
 
-Test: `e3_skips_an_admitted_shadows_mask_and_retail_replays_it_unchanged` (`tests/world_layers_gpu/frame_graph.rs`).
+Test: `vibey_skips_an_admitted_shadows_mask_and_retail_replays_it_unchanged` (`tests/world_layers_gpu/frame_graph.rs`).
 
 ### Counters
 
-`E3Report::add_sun`: caster draws are `e3.sun_tiles`, receivers are `e3.sun`, and `sun_tiles`, `sun_tiles_redrawn` and `atlas_halved` are the plan's.
+`VibeyReport::add_sun`: caster draws are `vibey.sun_tiles`, receivers are `vibey.sun`, and `sun_tiles`, `sun_tiles_redrawn` and `atlas_halved` are the plan's.
 
 ## Not verified
 
 - An outdoor gameplay tick differs from retail around every caster, and no retail mask pass is drawn for a caster with a tile.
 - GPU ms with 8, 16 and 32 casters (`sim.spawn`) at 1x and 4x, and `sun_tiles_redrawn` at 60 fps.
-- The L8 live check: with the caster behind the camera, compare 1x retail and E3 captures, and read `render.stats` `private_frame.e3.sun_tiles_offscreen` above 0 and `e3.sun` draws. Lab sim-thread frame-step increase under 0.1 ms.
-- That retail's layer-11 receiver gives an acceptable terminator when a caster receives its own tile. E3's own receiver is checked on an invented L-shaped caster only (`an_l_shaped_caster_shadows_itself`).
+- The L8 live check: with the caster behind the camera, compare 1x retail and Vibey captures, and read `render.stats` `private_frame.vibey.sun_tiles_offscreen` above 0 and `vibey.sun` draws. Lab sim-thread frame-step increase under 0.1 ms.
+- That retail's layer-11 receiver gives an acceptable terminator when a caster receives its own tile. Vibey's own receiver is checked on an invented L-shaped caster only (`an_l_shaped_caster_shadows_itself`).
 
 ## Related
 
-[e3-lighting.md](e3-lighting.md), [native-shadows.md](native-shadows.md),
-[framescene.md](../../frame-scene/frame-scene.md), [notes/e3-lighting.md](../notes/e3-lighting.md).
+[vibey-lighting.md](vibey-lighting.md), [native-shadows.md](native-shadows.md),
+[framescene.md](../../frame-scene/frame-scene.md), [notes/vibey-lighting.md](../notes/vibey-lighting.md).

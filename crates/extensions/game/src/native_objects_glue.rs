@@ -1904,8 +1904,8 @@ fn load_objects(
     }
 }
 
-/// Each definition's model for E3's sun tiles
-/// (docs/rewrites/native-render/lighting/e3-lighting.md, "Sun shadows from objects"): its render
+/// Each definition's model for Vibey's sun tiles
+/// (docs/rewrites/native-render/lighting/vibey-lighting.md, "Sun shadows from objects"): its render
 /// model with its default variant (`model_load::default_model`), the CPU
 /// mesh the sun's casters are skinned from. Definitions of one render
 /// model that choose the same regions share one model. A definition whose

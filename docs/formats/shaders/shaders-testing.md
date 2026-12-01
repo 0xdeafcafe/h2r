@@ -31,7 +31,7 @@ Switch: none. Test environment: `SHADERS_NO_GPU` (forces the GPU tests to pass t
 
 `tests/shadow.rs` uses synthetic raw-bit depth textures. It checks every comparison function with D24, D16, F24 and F16, in PROJECT2D and PROJECT3D, against stored values below, equal to and above the reference. It also checks `r/q` clamping, exact decoding (neighbouring 24-bit values that any depth filtering would blur), 2x2 PCF weights, and wrap, mirror and clamp addressing. NEVER and ALWAYS must not sample.
 
-The expected values come from the ordering alone, and the interpreter and the GPU must both match exactly (461 fragments on the GPU). The hard option has golden WGSL for retail and for E3 (`tests/golden/shadow_retail.wgsl`, `shadow_e3.wgsl`; retail's text must not change), one tap on both, and stages of one map comparing at their mean coordinate.
+The expected values come from the ordering alone, and the interpreter and the GPU must both match exactly (461 fragments on the GPU). The hard option has golden WGSL for retail and for Vibey (`tests/golden/shadow_retail.wgsl`, `shadow_vibey.wgsl`; retail's text must not change), one tap on both, and stages of one map comparing at their mean coordinate.
 
 ## Corpus tests
 

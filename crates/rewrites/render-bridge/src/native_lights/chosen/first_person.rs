@@ -1,5 +1,5 @@
 //! A first-person object part and what the first-person light draw takes
-//! (docs/rewrites/native-render/lighting/e3-lighting.md, "The flashlight and the first-person
+//! (docs/rewrites/native-render/lighting/vibey-lighting.md, "The flashlight and the first-person
 //! pass"): each light's layers 12 and 13 over the first-person view's
 //! object parts, posed by their node rows.
 
@@ -32,7 +32,7 @@ pub struct FirstPersonPart {
 }
 
 
-/// The indices into `scene.lights` of the first-person lights E3 adds to
+/// The indices into `scene.lights` of the first-person lights Vibey adds to
 /// `view`, a first-person view: its game view's first-person set
 /// ([`super::ViewChoice::first_person`]) less the lights retail's own pass
 /// records (`recorded`, their datums), the host lights, and the lights

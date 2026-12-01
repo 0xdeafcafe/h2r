@@ -47,16 +47,16 @@ pub struct FrameReport {
     pub draws: u64,
     pub render_passes: u64,
     pub submits: u64,
-    /// What E3 lighting chose and drew; `None` under the other lightings.
-    pub e3: Option<E3Counts>,
+    /// What Vibey lighting chose and drew; `None` under the other lightings.
+    pub vibey: Option<VibeyCounts>,
 }
 
-/// What the Lighting row's E3 did in one frame (docs/graphics/
-/// e3-lighting-lights.md): the render thread's own choice of lights
+/// What the Lighting row's Vibey did in one frame (docs/graphics/
+/// vibey-lighting-lights.md): the render thread's own choice of lights
 /// ([`crate::light_choice::choose`]) and the draws of the stages only an
-/// E3 frame records ([`Stage::lighting_only`]).
+/// Vibey frame records ([`Stage::lighting_only`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct E3Counts {
+pub struct VibeyCounts {
     /// Lights lit in the frame, across its views.
     pub lights_lit: u32,
     /// Candidates the views' shares of the cap left unlit.
@@ -65,10 +65,10 @@ pub struct E3Counts {
     pub lights_beyond_guest: u32,
     /// Lights in the views' first-person sets.
     pub first_person_lights: u32,
-    /// Draws of the lights only E3 records: the beyond-guest lights and
+    /// Draws of the lights only Vibey records: the beyond-guest lights and
     /// the first-person set.
     pub light_draws: u32,
-    /// Shadows Ultra (docs/rewrites/native-render/lighting/e3-lighting-cones.md): the cones the
+    /// Shadows Ultra (docs/rewrites/native-render/lighting/vibey-lighting-cones.md): the cones the
     /// renderer shadows itself, of which the content flagged off, the
     /// views whose flashlight holds a slot, the lit cones the four slots
     /// left unshadowed, and the frustums that make no projection.
@@ -83,7 +83,7 @@ pub struct E3Counts {
     pub cones_kept: u32,
 }
 
-impl E3Counts {
+impl VibeyCounts {
     /// The counts of `choice`, with no draws yet.
     pub fn of(choice: &crate::light_choice::LightChoice) -> Self {
         Self {
@@ -316,7 +316,7 @@ impl<'a, 'g> Walk<'a, 'g> {
             arena: gpu.uploads.begin(),
             written: HashMap::new(),
             bound: (TargetRef::SceneColour, TargetRef::SceneDepth),
-            report: FrameReport { id, options, stages: 0, draws: 0, render_passes: 0, submits: 0, e3: None },
+            report: FrameReport { id, options, stages: 0, draws: 0, render_passes: 0, submits: 0, vibey: None },
             watch: Watch { observer, recording, run: None, passes: 0, stage: None },
             timing: gpu.timer.begin(gpu.device),
         }
@@ -416,10 +416,10 @@ impl<'a, 'g> Walk<'a, 'g> {
                 }
             }
             FrameOp::Cone(mark) => {
-                if let (true, Some(e3)) = (self.options.cones_shadowed(), self.report.e3.as_mut()) {
+                if let (true, Some(vibey)) = (self.options.cones_shadowed(), self.report.vibey.as_mut()) {
                     match mark {
-                        ConeMark::Drawn => e3.cones_drawn += 1,
-                        ConeMark::Kept => e3.cones_kept += 1,
+                        ConeMark::Drawn => vibey.cones_drawn += 1,
+                        ConeMark::Kept => vibey.cones_kept += 1,
                     }
                 }
             }
@@ -583,7 +583,7 @@ impl<'a, 'g> Walk<'a, 'g> {
             Some((words, height)) => mirror::inputs(&inputs, words, height),
             None => inputs,
         };
-        let e3_only = stage.lighting_only() == Some(crate::lighting::Lighting::E3);
+        let vibey_only = stage.lighting_only() == Some(crate::lighting::Lighting::Vibey);
         let draws_before = self.report.draws;
         self.report.stages += 1;
         if self.watch.recording {
@@ -619,8 +619,8 @@ impl<'a, 'g> Walk<'a, 'g> {
                 }
             }
         }
-        if let (true, Some(e3)) = (e3_only, self.report.e3.as_mut()) {
-            e3.light_draws += (self.report.draws - draws_before) as u32;
+        if let (true, Some(vibey)) = (vibey_only, self.report.vibey.as_mut()) {
+            vibey.light_draws += (self.report.draws - draws_before) as u32;
         }
     }
 
@@ -766,12 +766,12 @@ pub(crate) fn walk(
     let mut extra = graph_stages(ops, cameras, scene, &options);
     let view = |slot: SlotAt, size: (u32, u32)| view_inputs(cameras, slot, size);
     let mut walk = Walk::new(gpu, targets, options, scene.id, observer);
-    // E3 chooses its lights from every view's candidates, as the stages
+    // Vibey chooses its lights from every view's candidates, as the stages
     // beyond the guest's were chosen when the frame was built.
-    walk.report.e3 = (options.lighting == crate::lighting::Lighting::E3)
+    walk.report.vibey = (options.lighting == crate::lighting::Lighting::Vibey)
         .then(|| {
             let lit = crate::light_choice::choose(scene);
-            let counts = E3Counts::of(&lit);
+            let counts = VibeyCounts::of(&lit);
             match options.shadows {
                 crate::options::Shadows::Ultra => counts.with_cones(crate::cone_shadows::choose(scene, &lit).work),
                 _ => counts,

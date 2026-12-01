@@ -10,7 +10,7 @@
 //!
 //! | Light | Faces | Fit |
 //! |---|---|---|
-//! | A frustum (shape code 2) | one | [`crate::cone_shadows::Cone::of`], the tile E3 lighting draws |
+//! | A frustum (shape code 2) | one | [`crate::cone_shadows::Cone::of`], the tile Vibey lighting draws |
 //! | A sphere | six, +x, -x, +y, -y, +z, -z | [`cube_face`]: a 90 degree perspective a texel wider than the face, so the filter never reads past a seam |
 //!
 //! There is no cap on lights: [`plan`] gives each light its faces in the
@@ -73,7 +73,7 @@ impl Source {
         if self.cone.is_some() { 1 } else { CUBE_FACES }
     }
 
-    /// The source of `light`'s effective volume: a frustum as E3 lighting
+    /// The source of `light`'s effective volume: a frustum as Vibey lighting
     /// fits it, a sphere as its centre and radius. `None` for a light with
     /// no volume, a shape that is neither or a volume that is not finite.
     pub fn of(light: &Light) -> Option<Self> {

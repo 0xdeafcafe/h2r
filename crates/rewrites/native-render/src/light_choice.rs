@@ -1,6 +1,6 @@
-//! E3 lighting's own choice of lights (docs/rewrites/native-render/lighting/e3-lighting.md,
+//! Vibey lighting's own choice of lights (docs/rewrites/native-render/lighting/vibey-lighting.md,
 //! "Lights: which, and how many"). Retail mode draws the lights the guest
-//! drew, in its order. E3 mode chooses from every candidate the scene
+//! drew, in its order. Vibey mode chooses from every candidate the scene
 //! holds for a view (`FrameScene::lights`), before retail's ranking and
 //! trim:
 //!
@@ -22,7 +22,7 @@
 //!   recorded-light pass does.
 //! - **Beyond the guest's** ([`ViewChoice::beyond_guest`]): the lit game
 //!   lights the guest did not draw. The light passes' owner draws them
-//!   (`render_bridge::native_lights::chosen`) as scene stages only an E3
+//!   (`render_bridge::native_lights::chosen`) as scene stages only a Vibey
 //!   frame records; the guest's own lights and the host lights draw in
 //!   every mode.
 //!
@@ -93,7 +93,7 @@ pub struct ViewChoice {
     pub first_person: Vec<u32>,
     /// Candidates the view's share left unlit.
     pub over_cap: u32,
-    /// The lit game lights the guest did not draw, in draw order: E3's
+    /// The lit game lights the guest did not draw, in draw order: Vibey's
     /// own light passes.
     pub beyond_guest: Vec<u32>,
 }
@@ -218,7 +218,7 @@ pub fn choose_view(lights: &[Light], first: u32, cap: usize) -> ViewChoice {
     }
 }
 
-/// The lights E3 lights in `scene`.
+/// The lights Vibey lights in `scene`.
 pub fn choose(scene: &FrameScene) -> LightChoice {
     // Split screen shares the cap between game views: a view's first-person
     // draw is no seat of its own.
@@ -474,7 +474,7 @@ mod tests {
         let mut lights: Vec<Light> = (0..20)
             .map(|k| light(k, 1, 1.0 + k as f32, 1.0))
             .collect();
-        // The guest drew 0..=2 (unlit by E3's score, but candidates) and
+        // The guest drew 0..=2 (unlit by Vibey's score, but candidates) and
         // 18..=19 (the highest).
         for k in [0, 1, 2, 18, 19] {
             lights[k].guest_selected = true;

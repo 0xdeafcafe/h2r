@@ -1546,7 +1546,7 @@ fn gpu_pending(why: &str) -> bool {
 struct RunPass {
     light: PreparedLight,
     /// The lighting whose frames draw the pass, `None` for every one
-    /// (E3's own lights draw in E3 alone, `Stage::lighting_only`).
+    /// (Vibey's own lights draw in Vibey alone, `Stage::lighting_only`).
     only: Option<native_render::lighting::Lighting>,
     /// Whether the pass is a shadowed cone's or the unshadowed draw of a
     /// cone the renderer shadows (`Stage::cones`).
@@ -1562,10 +1562,10 @@ impl RunPass {
         Self { light, only: Some(lighting), cones: None }
     }
 
-    /// A pass of a cone's shadow sequence: drawn in E3 frames that shadow
+    /// A pass of a cone's shadow sequence: drawn in Vibey frames that shadow
     /// cones alone.
     fn shadowed_cone(light: PreparedLight) -> Self {
-        Self { light, only: Some(native_render::lighting::Lighting::E3), cones: Some(Cones::Shadowed) }
+        Self { light, only: Some(native_render::lighting::Lighting::Vibey), cones: Some(Cones::Shadowed) }
     }
 }
 

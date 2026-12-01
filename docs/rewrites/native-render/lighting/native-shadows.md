@@ -124,7 +124,7 @@ Casters are skinned on the CPU (`sun_casters::skin`) from the scene's node matri
 
 The caster walk includes the local biped independently of its first-person colour draw. The sphere sweeps along the lighting sample’s forward vector. The tile and its receiver use the opposite direction, towards the light, as in retail’s `c[41]` at `0x00048f85`.
 
-The design of the tiles is [e3-lighting-sun.md](e3-lighting-sun.md). The mask chain above (layers 10 and 11 with the filter) is not drawn by the one frame. Limits: the shadows draw after the opaque block, so layer 7 is shadowed too (retail draws its shadows before layer 7); retail's distance fade and its four-caster ranking are not applied; creatures' ground shadows are not drawn. Tests: `a_view_with_casters_gets_the_shadow_stage_after_its_last_opaque_stage` (`frame_graph/shadows.rs`), `the_shadow_stage_runs_for_a_view_with_casters` (`tests/world_layers_gpu/frame_graph.rs`).
+The design of the tiles is [vibey-lighting-sun.md](vibey-lighting-sun.md). The mask chain above (layers 10 and 11 with the filter) is not drawn by the one frame. Limits: the shadows draw after the opaque block, so layer 7 is shadowed too (retail draws its shadows before layer 7); retail's distance fade and its four-caster ranking are not applied; creatures' ground shadows are not drawn. Tests: `a_view_with_casters_gets_the_shadow_stage_after_its_last_opaque_stage` (`frame_graph/shadows.rs`), `the_shadow_stage_runs_for_a_view_with_casters` (`tests/world_layers_gpu/frame_graph.rs`).
 
 ### Shadow entries
 
@@ -158,10 +158,10 @@ Missing specular indices return both layers of the typed light to their guest sl
 
 ## Not verified
 
-- Pixel parity against D3D for the layer 10, 11 and 14 replacements, on the Old Mombasa level and on the E3 lighting setting at render scale 2.
+- Pixel parity against D3D for the layer 10, 11 and 14 replacements, on the Old Mombasa level and on the Vibey lighting setting at render scale 2.
 - Object filter and application sites that those scenes do not exercise.
 - The frame cost of row gathering, mask setup, decoding and per-range preparation.
 
 ## Related
 
-[native-lights.md](native-lights.md), [native-shadow-layers.md](native-shadow-layers.md) (the design for recording these layers from the scene), [layer-draw.md](../../engine/layer-draw.md), [e3-lighting.md](e3-lighting.md), [native-ab.md](../../../graphics/notes/native-ab.md).
+[native-lights.md](native-lights.md), [native-shadow-layers.md](native-shadow-layers.md) (the design for recording these layers from the scene), [layer-draw.md](../../engine/layer-draw.md), [vibey-lighting.md](vibey-lighting.md), [native-ab.md](../../../graphics/notes/native-ab.md).

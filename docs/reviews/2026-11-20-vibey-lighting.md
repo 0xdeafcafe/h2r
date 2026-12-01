@@ -1,18 +1,18 @@
-# E3 lighting review: the design against the 2003 system and against FrameScene
+# Vibey lighting review: the design against the 2003 system and against FrameScene
 
 Review of 2026-11-20. Frozen: later work is in
-[e3-lighting.md](../rewrites/native-render/lighting/e3-lighting.md) and the code.
+[vibey-lighting.md](../rewrites/native-render/lighting/vibey-lighting.md) and the code.
 
-Status: independent review, 2026-11-20, of e3-lighting.md as it stood at
+Status: independent review, 2026-11-20, of vibey-lighting.md as it stood at
 `00dd7430f`. Nothing was built or run for it. The evidence is the repo's
 docs and code named in each finding, the public record collected in
 [pstencil-history.md](../rewrites/native-render/post/pstencil-history.md), and one public
 repository read as reference on the day (Sev's shadow shaders, recorded in
-[notes/e3-lighting.md](../rewrites/native-render/notes/e3-lighting.md)). No leaked build,
+[notes/vibey-lighting.md](../rewrites/native-render/notes/vibey-lighting.md)). No leaked build,
 source or archive was opened. No game data is on this page.
 
 Labels: **Code** read in this repository at the path given. **P**, **P\***,
-**C** as in e3-lighting.md (a developer's statement, the same through a
+**C** as in vibey-lighting.md (a developer's statement, the same through a
 secondary quotation, a community finding). **Estimate** arithmetic to be
 checked by a measurement.
 
@@ -28,7 +28,7 @@ checked by a measurement.
    lighting half shipped; its shadow half and its content did not.
 3. **Everything that is built sits on the path that is going away.** The
    Lighting row lives in `d3d::scaled`, which FrameScene slice 6 takes out
-   of game views and slice 10 deletes. With E3 on, the native shadow stage
+   of game views and slice 10 deletes. With Vibey on, the native shadow stage
    stands down today, so the row currently works against "one rendering
    path".
 4. **The observer design is superseded.** `FrameScene` is the observer.
@@ -46,9 +46,9 @@ What the public record supports, and how the page used it:
 | Whether the E3 2003 demo itself ran volumes | Not settled. Perez: the January 2003 engine is "the graphics engine we went to E3 2003 with" (**P**). Jones fought the Pelican's volumes during demo preparation (**P\***). TCRF: the May builds "seem to feature" volumes (**C**). Lehto: dropped after the 2002 trailer (**P\***). Digsite: "already cut by the E3 demo" (**C**) | The page reads as if the demo's look is the volume renderer's look. It should say the look is the target and the mechanism behind the stage demo is not established. |
 | The level's sun shadows in the demo | Halopedia: sharp, and from the lightmap; softened for retail (**C**) | Target item 9 says lightmaps gave ambient only. That is the pstencil plan (Perez), not what the demo is documented to show. The demo's level shadows were a sharper bake, which retail data cannot give back. "Objects only" for the sun is therefore close to what the demo did, not a compromise. |
 | Objects self-shadow under the sun | Halopedia (**C**), Staten (**P\***) | Listed as a goal, with no design. Retail's object shadows are a filtered silhouette mask with no depth, so they cannot self-shadow; the design needs a depth map per caster. |
-| Lamps and light objects cast shadows; retail keeps the lights and flags the shadows off | Halopedia (**C**), the disc: 1,275 of 1,596 light definitions carry the no-shadow bit (**Code**, e3-lighting.md "Definition flags read off the code") | Treated as a guest-side "mod" that edits tag data the guest reads. On a renderer that owns its light list this is a render-side choice that never reaches guest memory. |
+| Lamps and light objects cast shadows; retail keeps the lights and flags the shadows off | Halopedia (**C**), the disc: 1,275 of 1,596 light definitions carry the no-shadow bit (**Code**, vibey-lighting.md "Definition flags read off the code") | Treated as a guest-side "mod" that edits tag data the guest reads. On a renderer that owns its light list this is a render-side choice that never reaches guest memory. |
 | Headlights, weapon fire and explosions light the scene | Perez (**P\***), Halopedia (**C**), the Digsite tag set's effect lights (**C**) | No design. The retail engine trims its visible lights hard (a weight threshold, a sort and trim, eight for the first-person pass). MCC's restoration reads dark for the same reason (**C**). This is a light-count policy, and the page has none. |
-| "Stencil-like" in the community restoration | The page and pstencil.md say Sev's sharp mode is a single tap | Not so at that repository's head: every variant filters a wide footprint and the sharp one then steepens the result around half coverage (notes/e3-lighting.md, 2026-11-20). The restoration's hard edge is a filtered edge made steep, which is anti-aliased and hides the map's texel grid. The page's one nearest tap is a different edge: hard, and stepped wherever a map texel is larger than a screen pixel. |
+| "Stencil-like" in the community restoration | The page and pstencil.md say Sev's sharp mode is a single tap | Not so at that repository's head: every variant filters a wide footprint and the sharp one then steepens the result around half coverage (notes/vibey-lighting.md, 2026-11-20). The restoration's hard edge is a filtered edge made steep, which is anti-aliased and hides the map's texel grid. The page's one nearest tap is a different edge: hard, and stepped wherever a map texel is larger than a screen pixel. |
 
 The page's headline, "there is nothing of the cut renderer to switch back
 on in the retail game", is half right. No volume path survives (the
@@ -59,7 +59,7 @@ and a layer-13 tangent-space specular pass
 (`crates/rewrites/native-render/src/light_look.rs`,
 [native-lights.md](../rewrites/native-render/lighting/native-lights.md) "Implementations";
 10,137 resolved lists on each of those layers against 16,622 on the
-lightmap layer, e3-lighting.md "Pass taxonomy: the layers"). pstencil.md
+lightmap layer, vibey-lighting.md "Pass taxonomy: the layers"). pstencil.md
 already says the `lightaccum_*` names are passes retail ships. The design
 never drew the conclusion.
 
@@ -68,7 +68,7 @@ never drew the conclusion.
 | Part of the page | State | Why |
 |---|---|---|
 | "The Lighting setting": scaled shadow copies in the view, `shadow_scale`, `follow_lighting`, `LightingAb`, `H2_BOOT_GFX_SHADOWS`, `H2_BOOT_GFX_LIGHTING_AB` | Built, on a path with an end date | All of it is `crates/platform/d3d/src/scaled.rs` and its tests. [framescene.md](../rewrites/frame-scene/frame-scene.md) section 8.3: from slice 6 the scene is drawn once at the display scale and there is no reference copy; section 11 deletes `scaled.rs` in slice 10. |
-| The same row, today | Works against the native stage | native-shadows.md, "Rules and limits": "Scaled and E3 display copies and interpolated replay use the original renderer." Turning E3 on moves shadowed lights back to D3D draws. |
+| The same row, today | Works against the native stage | native-shadows.md, "Rules and limits": "Scaled and Vibey display copies and interpolated replay use the original renderer." Turning Vibey on moves shadowed lights back to D3D draws. |
 | `PixelOptions::hard_shadow` (`crates/formats/shaders/src/psh/shadow.rs`) | Survives | It is an option of the pixel translator, which the native light and shadow passes also go through (`native_render::program::translate_pass`). |
 | "Phase 0 findings" | Survives, and is the most used part | Cited by the native lights, shadows, world and water pages and by `engine::points`. It is reference material sitting inside a design page. |
 | `engine::render` record views, `tags::effects::light`, `h2 lights`, `shadowlab` | Survive | None depends on the D3D path. |

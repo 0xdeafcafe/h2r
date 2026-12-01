@@ -197,7 +197,7 @@ impl RenderOptions {
         Some(match field {
             "lighting" => match self.lighting {
                 Lighting::Retail => "retail",
-                Lighting::E3 => "e3",
+                Lighting::Vibey => "vibey",
                 Lighting::Dynamic => "dynamic",
                 Lighting::RelightOn => "relight-on",
                 Lighting::RelightOff => "relight-off",
@@ -217,10 +217,10 @@ impl RenderOptions {
     }
 
     /// Whether the renderer shadows the cones it chose
-    /// (docs/rewrites/native-render/lighting/e3-lighting-cones.md): E3 lighting, whose chosen
+    /// (docs/rewrites/native-render/lighting/vibey-lighting-cones.md): Vibey lighting, whose chosen
     /// lights exist, with Shadows Ultra.
     pub fn cones_shadowed(&self) -> bool {
-        self.lighting == Lighting::E3 && self.shadows == Shadows::Ultra
+        self.lighting == Lighting::Vibey && self.shadows == Shadows::Ultra
     }
 
     /// The first option whose stage is not built, as the walk names it
@@ -286,7 +286,7 @@ mod tests {
     #[test]
     fn every_variable_parses_and_a_bad_one_is_refused_by_name() {
         let all = [
-            ("H2_LIGHTING", "e3"),
+            ("H2_LIGHTING", "vibey"),
             ("H2_SHADOWS", "Ultra"),
             ("H2_REFLECTIONS", "planar"),
             ("H2_AA", "edge"),
@@ -297,7 +297,7 @@ mod tests {
         assert_eq!(
             o,
             RenderOptions {
-                lighting: Lighting::E3,
+                lighting: Lighting::Vibey,
                 shadows: Shadows::Ultra,
                 reflections: Reflections::Planar,
                 anti_aliasing: AntiAliasing::Edge,
@@ -327,7 +327,7 @@ mod tests {
             let mut o = RenderOptions::default();
             assert_eq!(o.apply(field, "bogus").is_err(), true, "{field}");
             let names = match field {
-                "lighting" => vec!["retail", "e3", "dynamic"],
+                "lighting" => vec!["retail", "vibey", "dynamic"],
                 "shadows" => Shadows::ALL.iter().map(|v| v.name()).collect(),
                 "reflections" => Reflections::ALL.iter().map(|v| v.name()).collect(),
                 "anti_aliasing" => AntiAliasing::ALL.iter().map(|v| v.name()).collect(),
@@ -384,7 +384,7 @@ mod tests {
         assert_eq!(o.unbuilt(), None, "Edge has its stage");
         let o = RenderOptions { shadows: Shadows::Ultra, ..Default::default() };
         assert_eq!(o.unbuilt(), None, "Ultra has its stage");
-        let o = RenderOptions { lighting: Lighting::E3, shadows: Shadows::High, ..Default::default() };
-        assert_eq!(o.unbuilt(), None, "E3 and High are drawn");
+        let o = RenderOptions { lighting: Lighting::Vibey, shadows: Shadows::High, ..Default::default() };
+        assert_eq!(o.unbuilt(), None, "Vibey and High are drawn");
     }
 }

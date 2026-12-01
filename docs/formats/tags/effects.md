@@ -434,7 +434,7 @@ instances); bytes are left to [function.rs](#function-curve-data).
 ### ligh (light), root 0xe4, three function blocks
 
 Evidence: **V** the disc (`h2 lights --all`, all 1,596 records), **E** the
-engine's light update and render path ([e3-lighting.md](../../rewrites/native-render/lighting/e3-lighting.md),
+engine's light update and render path ([vibey-lighting.md](../../rewrites/native-render/lighting/vibey-lighting.md),
 "The light record"), **D** eight study copies of the Digsite E3 tag set's
 light tags ([pstencil.md](../../rewrites/native-render/post/pstencil.md)), read outside the
 repository. An editing-kit `.light` file holds the same fields in the same
@@ -443,7 +443,7 @@ order after a 0x40-byte header and a 16-byte field-set header (file offset
 
 | Offset | Field | Meaning | Evidence |
 |---|---|---|---|
-| +0 u32 | `flags` | bit 3 no shadow; others in e3-lighting.md "Definition flags" | E, D (the only difference in a shadow/no-shadow pair) |
+| +0 u32 | `flags` | bit 3 no shadow; others in vibey-lighting.md "Definition flags" | E, D (the only difference in a shadow/no-shadow pair) |
 | +4 u16 | `kind` | 0 sphere (1,349 records), 1 orthogonal (2: one tag, `shq_panic`), 2 frustum, a projected cone (245); 3 (pyramid) not on the disc. Names of 1 and 3 S | V, D |
 | +0x08 f32[2] | | 1, 1 on most lights | unreviewed |
 | +0x18 f32 | `radius` | a sphere's radius, world units; zero on all but 8 cones, and on 125 spheres | V, D |
@@ -542,7 +542,7 @@ Engine: case `jpt!` of the part-creation switch (`0x0017a97f`) calls
 - Scalar meanings (flags, ranges, colours, responses) are unreviewed;
   decal and lens flare need their creation and render code traced
   (`0x0017e670`/`0x0017ef10` for decals; lens render not located). The light
-  path and the `ligh +0` bits it tests are in [e3-lighting.md](../../rewrites/native-render/lighting/e3-lighting.md),
+  path and the `ligh +0` bits it tests are in [vibey-lighting.md](../../rewrites/native-render/lighting/vibey-lighting.md),
   "Phase 0 findings".
 - `MGS2` is the class the engine creates; its role is unconfirmed.
 - Reference counts (all 30 maps, shared tags counted per map): deca 1,970 resolved,

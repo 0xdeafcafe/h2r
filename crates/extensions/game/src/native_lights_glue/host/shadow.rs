@@ -345,7 +345,7 @@ pub(crate) struct Freeze {
     pub map: (u32, u32),
     /// The cone's tile when the renderer shadows it ([`Tile::map`]).
     pub tile: Option<Tile>,
-    /// Part of a cone the renderer shadows (E3 with Shadows Ultra): the
+    /// Part of a cone the renderer shadows (Vibey with Shadows Ultra): the
     /// freeze is drawn there alone.
     pub cone: bool,
 }
@@ -356,7 +356,7 @@ impl Stage for Freeze {
     }
 
     fn lighting_only(&self) -> Option<native_render::lighting::Lighting> {
-        self.cone.then_some(native_render::lighting::Lighting::E3)
+        self.cone.then_some(native_render::lighting::Lighting::Vibey)
     }
 
     fn cones(&self) -> Option<native_render::stage::Cones> {

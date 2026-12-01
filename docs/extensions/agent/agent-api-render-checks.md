@@ -25,7 +25,7 @@ h2 agent render.view '{"reset": true}'
 h2 agent render.capture '{"tick": 9000}'
 h2 agent render.capture '{"pass": 3}'          # the next tick's frame, pass 3
 h2 agent render.capture '{"lighting":"retail"}' # latest sealed scene, private draw
-h2 agent render.capture '{"lighting":"e3","tick":42}' # use the first reply's tick
+h2 agent render.capture '{"lighting":"vibey","tick":42}' # use the first reply's tick
 h2 agent render.capture '{"lighting":"relight-off","tick":42}' # installed lamp, same scene
 h2 agent render.scene '{"dump": true}'
 h2 agent render.object '{"id": "scenery.e591027a"}'   # or a bare "0xe3d00161"
@@ -117,7 +117,7 @@ h2 agent render.parity '{"arm": true}'
   `CurrentViewParams` and `CurrentView` in
   `crates/extensions/agent-proto/src/render.rs`, the method in
   `crates/extensions/game/src/agent_spawn_view.rs`. The private camera is a spectator view: a pose replayed from the player's eye also draws that player's own body, which can cover part of the picture.
-- **`render.capture`.** With `lighting: "retail" | "e3" | "relight-on" |
+- **`render.capture`.** With `lighting: "retail" | "vibey" | "relight-on" |
   "relight-off"` or `options: {lighting, shadows, reflections,
   anti_aliasing, texture_filtering, ambient_occlusion}` (each a row's value
   name, [graphics-options.md](../../rewrites/native-render/post/graphics-options.md); a row left
@@ -539,7 +539,7 @@ h2 agent render.parity '{"arm": true}'
   fractional grids, and `scene_owned_scaled_refused_<reason>` counts the
   scaled owner's refusals by their first reason: `grid` (an axis
   minifies or passes the scale limit), `two_copies`, `busy`, `sealed`,
-  `history` (1x E3 with older pixels), `targets`, `live_views`,
+  `history` (1x Vibey with older pixels), `targets`, `live_views`,
   `samples` and `stages` ([framescene.md](../../rewrites/frame-scene/frame-scene.md),
   slice 8, "Fractional grids").
   The private renderer reports its own publication queue in
@@ -590,7 +590,7 @@ h2 agent render.parity '{"arm": true}'
   a typed stage before arming gives way to the next complete guest
   frame. The reference readback uses the ordinary display surface,
   before gamma, at its display scale. The reference requires Retail display
-  lighting. An E3 display returns `UNAVAILABLE` because its scaled shadow
+  lighting. a Vibey display returns `UNAVAILABLE` because its scaled shadow
   maps use a different filter from the sealed renderer's baseline. The
   worker draws that present's sealed inputs on fresh targets at the
   observed scale. Smaller auxiliary levels retain their guest dimensions.

@@ -189,7 +189,7 @@ The feature reads how layer 3's items switch the stencil before asking the host 
 
 Each part writes what its own item would where it is drawn (`ALWAYS`, `REPLACE` on pass), so which part is last at a pixel is the depth test's, as on the D3D path (S: coplanar ties may differ). The native pass sets no device state, so the layer's D3D items and everything after it see the state the layer started in: mode 1 whenever an item switches, which is what the game's last switching item leaves (`0x0004d720`). `native_world_glue`'s test checks the per-mode writes and that state against `engine::render::stencil::for_mode` over every stored value.
 
-Nothing after layer 3 tests the stencil from engine code. Every caller of `0x00015370` passes mode 0, 1 or 2 (the light passes 0), and only `0x00015370` and the quad `0x0003bf20` set `STENCILFUNC` (e3-lighting.md, "Stencil: every use, named"). The transparents and objects draw without the stencil (S).
+Nothing after layer 3 tests the stencil from engine code. Every caller of `0x00015370` passes mode 0, 1 or 2 (the light passes 0), and only `0x00015370` and the quad `0x0003bf20` set `STENCILFUNC` (vibey-lighting.md, "Stencil: every use, named"). The transparents and objects draw without the stencil (S).
 
 **Only the world's layer 3.** The layer draw also runs for the first-person render (`0x0003fdf0`, after the transparents): layers 1, 3, 8, 20 and 7 of a list holding the player's first-person models only, under its own projection. Its caller sets `0x00485a76` (so the stencil plan says "off") and no depth clear happens under that flag (`0x0004004f`..`0x00040066`). About a third of all layer-3 draws are these.
 

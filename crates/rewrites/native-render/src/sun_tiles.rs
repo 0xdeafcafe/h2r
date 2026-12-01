@@ -1,5 +1,5 @@
-//! E3 lighting's sun shadows from objects: the tile plan
-//! (docs/rewrites/native-render/lighting/e3-lighting.md, "Sun shadows from objects").
+//! Vibey lighting's sun shadows from objects: the tile plan
+//! (docs/rewrites/native-render/lighting/vibey-lighting.md, "Sun shadows from objects").
 //!
 //! Each caster gets an orthographic depth tile fitted to its bounding
 //! sphere along its own direction towards the light. The tile's edge is

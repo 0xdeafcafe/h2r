@@ -143,7 +143,7 @@ Elsewhere:
 | `render_bridge::scene_step` | `the_carried_slots_are_placed_only_with_their_option` |
 | `boot::scene_glue` | `the_sinks_frame_is_reported_by_slot_and_per_game_view` |
 | `agent_proto` | `a_scenes_carried_part_prints_only_when_the_sink_recorded` |
-| `native-render/tests/world_layers_gpu/frame_graph.rs` | typed and carried draws on shared attachments, a copy followed by a later sample, same-tick private retail/E3 equality |
+| `native-render/tests/world_layers_gpu/frame_graph.rs` | typed and carried draws on shared attachments, a copy followed by a later sample, same-tick private retail/Vibey equality |
 | mailbox, threaded worker, parity RPC | replacement, kept capture frames and a publisher that never waits; original-command fallback, visibility tickets, retained snapshots, a following menu frame; a private clear changed to exercise the differing-pixel result |
 
 ## Cutover status and gate

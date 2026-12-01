@@ -1,4 +1,4 @@
-//! A scene light as a sphere the light pass draws (docs/rewrites/native-render/lighting/e3-lighting.md,
+//! A scene light as a sphere the light pass draws (docs/rewrites/native-render/lighting/vibey-lighting.md,
 //! "Lights: which, and how many"): its datum, the sphere its passes light,
 //! the constants extraction made for it without a shadow
 //! (`LightCandidate::constants`, `unshadowed`) or with one
@@ -66,7 +66,7 @@ fn game_keys(scene: &FrameScene, previous: &[ViewKey]) -> Vec<ViewKey> {
     keys
 }
 
-/// The choice E3 makes for `view`, a game view of `scene` (the one open
+/// The choice Vibey makes for `view`, a game view of `scene` (the one open
 /// during the frame step, or a sealed one): the render thread's own
 /// ([`light_choice::choose_view`]) with the view's share of
 /// [`light_choice::LIT_CAP`]. The share counts the views the scene has so
@@ -104,7 +104,7 @@ pub fn guest_casts(scene: &FrameScene, view: &View, previous: &[ViewKey]) -> Vec
 }
 
 /// The lit game lights of `view` the guest did not draw
-/// ([`ViewChoice::beyond_guest`]), in draw order: E3's own light passes.
+/// ([`ViewChoice::beyond_guest`]), in draw order: Vibey's own light passes.
 /// The ones the renderer shadows under Shadows Ultra
 /// ([`native_render::cone_shadows::view_shadows`]: cones only, four a
 /// frame, the flashlight first, the view's share of the slots) come with
@@ -209,7 +209,7 @@ mod tests {
         assert!(!casts.contains(&1), "the lowest score is the one over the cap");
     }
 
-    /// The scene's own lights are untouched: the byte is on the copies E3
+    /// The scene's own lights are untouched: the byte is on the copies Vibey
     /// draws.
     #[test]
     fn the_scene_keeps_its_lights_unshadowed() {

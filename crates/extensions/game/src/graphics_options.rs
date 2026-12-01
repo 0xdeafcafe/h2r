@@ -61,11 +61,11 @@ pub static PRESET: Def = row!(
 pub static LIGHTING: Def = row!(
     "graphics.lighting",
     "Lighting",
-    "Retail is the game's own lights. E3 lights each pixel with the 16 best lights, the first-person \
-     and flashlight lights too: about 1 ms a frame more at 4x on a base M3 (an estimate).",
+    "Retail is the game's own lights. Vibey is retail lighting plus a live sun and its shadows, in the spirit of the 2003 E3 demo, \
+     with the 16 best lights per pixel: about 1 ms a frame more at 4x on a base M3 (an estimate).",
     "H2_LIGHTING",
     Some(lighting_env),
-    [choice(0, "retail", "Retail"), choice(1, "e3", "E3")]
+    [choice(0, "retail", "Retail"), choice(1, "vibey", "Vibey")]
 );
 
 pub static SHADOWS: Def = row!(
@@ -417,7 +417,7 @@ mod tests {
         let (s, problems) = with_env(&[("H2_LIGHTING", "relight-on")]);
         assert!(problems.is_empty(), "{problems:?}");
         assert_eq!(get(&s, &LIGHTING), 0);
-        let (s, _) = with_env(&[("H2_LIGHTING", "e3")]);
+        let (s, _) = with_env(&[("H2_LIGHTING", "vibey")]);
         assert_eq!(get(&s, &LIGHTING), 1);
     }
 

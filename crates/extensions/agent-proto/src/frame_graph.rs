@@ -1,7 +1,7 @@
 //! FrameScene pass graph diagnostics shared by the renderer and agent clients.
 
-mod e3;
-pub use e3::{E3Pass, E3PassName, E3Report};
+mod vibey;
+pub use vibey::{VibeyPass, VibeyPassName, VibeyReport};
 
 use serde::{Deserialize, Serialize};
 
@@ -35,9 +35,9 @@ pub struct FrameGraphStats {
     /// The Graphics rows the frame was drawn with (docs/rewrites/native-render/post/graphics-options.md).
     #[serde(default)]
     pub options: CaptureOptions,
-    /// Work submitted by the four E3 lighting stages on this graph draw.
+    /// Work submitted by the four Vibey lighting stages on this graph draw.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub e3: Option<E3Report>,
+    pub vibey: Option<VibeyReport>,
     pub passes: usize,
     pub draws: u64,
     pub clears: u64,
@@ -63,9 +63,9 @@ pub struct DisplayStats {
     /// The Graphics rows the frame was drawn with (docs/rewrites/native-render/post/graphics-options.md).
     #[serde(default)]
     pub options: CaptureOptions,
-    /// Work submitted by the four E3 lighting stages on this graph draw.
+    /// Work submitted by the four Vibey lighting stages on this graph draw.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub e3: Option<E3Report>,
+    pub vibey: Option<VibeyReport>,
     pub render_passes: u64,
     pub backend_draws: u64,
     pub submits: u64,    /// The GPU time of each stage, from an earlier frame's timestamp queries.

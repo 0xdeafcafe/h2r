@@ -1,6 +1,6 @@
 # Halo 2's stencil lighting: the pstencil engine, how it worked and why it was cut
 
-Status: Reference (research). The cut renderer as public sources describe it; it states nothing about our code. Our reading of the retail engine is in [e3-lighting.md](../lighting/e3-lighting.md) and [pstencil.md](pstencil.md).
+Status: Reference (research). The cut renderer as public sources describe it; it states nothing about our code. Our reading of the retail engine is in [vibey-lighting.md](../lighting/vibey-lighting.md) and [pstencil.md](pstencil.md).
 
 Compiled November 2026 from public sources: VICE's Bungie oral history, a contemporary xbox.com interview with the system's author, Bungie.net posts (via archived citations), developer tweets, Halo Waypoint's Digsite articles, Halopedia, The Cutting Room Floor, Wikipedia and Eurogamer, the Digsite team's public repositories and Steam Workshop Q&A. Leaked archives are covered through news and wiki documentation only; nothing here links to them. The library of footage, the recovery story, the leak coverage and the full source list are in [notes/2026-11-pstencil-research.md](../notes/2026-11-pstencil-research.md).
 
@@ -183,7 +183,7 @@ Labels: **P** a developer's own statement; **P\*** a statement read through a se
 
 Modders report that the tools say "stencil" but produce shadow maps, and that true stencil lighting cannot be restored without engine source (C). The community restoration says its lights are "not pstencil" and points to replacement pixel shaders with a sharp one-tap mode and a soft three-tap mode over the existing shadow-map path (C). Most of the demo's light objects remain in retail with shadow casting off (C, not checked against tags).
 
-One community claim to discount: that retail still has true stencil lights (Zanzibar's swinging lights, Foundation's fan room; ResetEra, 2018, C). Our reading of the retail engine found no shadow-volume path ([e3-lighting.md](../lighting/e3-lighting.md), "Stencil: every use, named"); those are lights without the "no stencil shadow" flag, drawn with shadow buffers. Halo-2-HD's README and write-up describe render targets and resolution only, and no claim about Halo 2 Vista restoring any of it was found. Not found, after looking: unused shader templates or passes for shadow volumes, tag fields for volume geometry, and any technical write-up of the original renderer.
+One community claim to discount: that retail still has true stencil lights (Zanzibar's swinging lights, Foundation's fan room; ResetEra, 2018, C). Our reading of the retail engine found no shadow-volume path ([vibey-lighting.md](../lighting/vibey-lighting.md), "Stencil: every use, named"); those are lights without the "no stencil shadow" flag, drawn with shadow buffers. Halo-2-HD's README and write-up describe render targets and resolution only, and no claim about Halo 2 Vista restoring any of it was found. Not found, after looking: unused shader templates or passes for shadow volumes, tag fields for volume geometry, and any technical write-up of the original renderer.
 
 **The techniques of the time.** Bungie cited "SIGGRAPH papers" without naming them. The public techniques it could have built on, none confirmed as its source (S):
 

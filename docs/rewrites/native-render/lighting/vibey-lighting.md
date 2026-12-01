@@ -1,4 +1,4 @@
-# E3 lighting: stencil shadows and dynamic lighting
+# Vibey lighting: stencil shadows and dynamic lighting
 
 Status: Partly built. The native frame graph accepts the Lighting mode, draws the guest's shadow maps as tiles with the Sharp edge, plans and draws sun tiles from objects onto their receivers, chooses its own lights and draws those beyond the guest's. One atlas shared by the sun and the local lights is Design.
 Code: `crates/rewrites/native-render/src/frame_graph.rs` (display and private lighting), `crates/formats/shaders/src/psh/shadow.rs` (the shadow comparison), `crates/rewrites/engine/src/render.rs` (views of the light record), `crates/rewrites/native-render/src/light_look.rs` (retail's light passes, native). The sun, light-choice and cone files are named on the sub-pages. Tests: `crates/rewrites/native-render/tests/world_layers_gpu/frame_graph.rs`, `crates/formats/shaders/tests/shadow.rs`.
@@ -11,31 +11,31 @@ It is not a recovery of Bungie's renderer. Retail has no shadow-volume path ("St
 | Page | What it holds |
 |---|---|
 | this page | the technique, what retail has, the mode's rules, the interfaces, the budget, the slices, the retail findings (Phase 0) |
-| [e3-lighting-target.md](../../../graphics/e3-lighting-target.md) | the target look with its sources, and the evidence labels |
-| [e3-lighting-sun.md](e3-lighting-sun.md) | sun shadows from objects |
-| [e3-lighting-lights.md](e3-lighting-lights.md) | the renderer's choice of lights, the flashlight and the first-person pass |
-| [e3-lighting-cones.md](e3-lighting-cones.md) | shadows from local lights: the guest's tiles and the renderer's cones |
-| [e3-lighting-setting.md](../../../graphics/e3-lighting-setting.md) | the Lighting row on the D3D path |
-| [notes/e3-lighting.md](../notes/e3-lighting.md) | measurements and research records |
+| [vibey-lighting-target.md](../../../graphics/vibey-lighting-target.md) | the target look with its sources, and the evidence labels |
+| [vibey-lighting-sun.md](vibey-lighting-sun.md) | sun shadows from objects |
+| [vibey-lighting-lights.md](vibey-lighting-lights.md) | the renderer's choice of lights, the flashlight and the first-person pass |
+| [vibey-lighting-cones.md](vibey-lighting-cones.md) | shadows from local lights: the guest's tiles and the renderer's cones |
+| [vibey-lighting-setting.md](../../../graphics/vibey-lighting-setting.md) | the Lighting row on the D3D path |
+| [notes/vibey-lighting.md](../notes/vibey-lighting.md) | measurements and research records |
 
-The Graphics page's Lighting row (`graphics.lighting`, [graphics-options.md](../post/graphics-options.md)) or `H2_LIGHTING=e3` selects the mode; the native frame graph reads it from `RenderOptions::lighting` each frame (`frame_graph::walk`, `ExternalAttachments::lighting`), and `render.capture {"lighting": "e3"}` draws it privately. The D3D path is deleted. The history of the cut renderer is in [pstencil-history.md](../post/pstencil-history.md), the Digsite tag set's lights in [pstencil.md](../post/pstencil.md), and the review this design answers in [2026-11-20-e3-lighting.md](../../../reviews/2026-11-20-e3-lighting.md). No leaked build, source or archive is used for this work, and none may be.
+The Graphics page's Lighting row (`graphics.lighting`, [graphics-options.md](../post/graphics-options.md)) or `H2_LIGHTING=vibey` selects the mode; the native frame graph reads it from `RenderOptions::lighting` each frame (`frame_graph::walk`, `ExternalAttachments::lighting`), and `render.capture {"lighting": "vibey"}` draws it privately. The D3D path is deleted. The history of the cut renderer is in [pstencil-history.md](../post/pstencil-history.md), the Digsite tag set's lights in [pstencil.md](../post/pstencil.md), and the review this design answers in [2026-11-20-vibey-lighting.md](../../../reviews/2026-11-20-vibey-lighting.md). No leaked build, source or archive is used for this work, and none may be.
 
-Evidence labels (**P**, **C**, **R**, **S**, **Design**, **Estimate**) are defined in [e3-lighting-target.md](../../../graphics/e3-lighting-target.md).
+Evidence labels (**P**, **C**, **R**, **S**, **Design**, **Estimate**) are defined in [vibey-lighting-target.md](../../../graphics/vibey-lighting-target.md).
 
 ## What this means for the technique
 
-**Shadow maps, not stencil volumes** (**Design**). Every public description of the look is of properties a dense shadow map with a steep edge also has (hard edges, everything casting, self-shadowing). Whether the stage demo itself still ran volumes is not settled in the public record ([pstencil-history.md](../post/pstencil-history.md), section 5), so the look is the target ([e3-lighting-target.md](../../../graphics/e3-lighting-target.md)) and the mechanism is ours.
+**Shadow maps, not stencil volumes** (**Design**). Every public description of the look is of properties a dense shadow map with a steep edge also has (hard edges, everything casting, self-shadowing). Whether the stage demo itself still ran volumes is not settled in the public record ([pstencil-history.md](../post/pstencil-history.md), section 5), so the look is the target ([vibey-lighting-target.md](../../../graphics/vibey-lighting-target.md)) and the mechanism is ours.
 
 | # | Reason | Detail |
 |---:|---|---|
-| 1 | Cost | the prototype put volumes at or above a one-tap map at every scale; volume fill grows with the pixels, a map with its edge ([notes/e3-lighting.md](../notes/e3-lighting.md), "shadow prototype") |
+| 1 | Cost | the prototype put volumes at or above a one-tap map at every scale; volume fill grows with the pixels, a map with its edge ([notes/vibey-lighting.md](../notes/vibey-lighting.md), "shadow prototype") |
 | 2 | Open meshes | 37% of the casters' triangles lie in closed pieces and none of the level's clusters do (same note). Bungie's own reasons for leaving volumes are these two: Perez's "geometry/lighting fidelity compromises" (**P**), Jones on the Pelican's volumes filling the screen (**P\***), Griesemer on exteriors (**P\***) |
 | 3 | Blended frames | at 60 and 120 fps the renderer draws poses blended between two scenes. A map is the caster drawn again with the vertex program it has. A volume needs a silhouette per light, per caster, per display frame from skinned positions, and wgpu has no geometry stage |
 | 4 | The stencil buffer is taken | retail's marks write 0 or `0xff` over whole draws ("Stencil: every use, named"); counting volumes would need a second depth-stencil at the display scale |
 | 5 | The content | ordinary lit templates can supply the depth and receiver programs, and a caster's alpha-tested depth pass can punch holes in the map (census per LOD in the notes) |
 | 6 | The sun is baked | it is not a light in retail data, so a volume would end in the same multiply over baked light that a map ends in |
 
-What volumes would still give is an exact edge at any magnification and no bias. On maps that is met by density (a map fitted to each caster, [e3-lighting-sun.md](e3-lighting-sun.md)) and by "The edge". No volume fallback is kept; the experiment's row is in [notes/not-adopted.md](../../notes/not-adopted.md). Ray queries are not used.
+What volumes would still give is an exact edge at any magnification and no bias. On maps that is met by density (a map fitted to each caster, [vibey-lighting-sun.md](vibey-lighting-sun.md)) and by "The edge". No volume fallback is kept; the experiment's row is in [notes/not-adopted.md](../../notes/not-adopted.md). Ray queries are not used.
 
 One community claim to discount: that retail still has true stencil lights (Zanzibar's swinging lights, Foundation's fan room; ResetEra, 2018, **C**). The retail reading found no shadow-volume path (**R**); those are lights without the no-shadow flag, drawn with shadow maps.
 
@@ -73,13 +73,13 @@ What retail does not have: volumes, the sun as a light, depth in object shadows.
 
 ### The scene does not know the mode
 
-`FrameScene` holds what both modes need, extracted the same way whatever the setting: every live light that can reach the view, not only those the guest chose to draw; each instance's node matrices and lighting record; the guest's own shadow lists. The lighting mode is a parameter of the render thread's frame (`native_render`, per display frame). Retail mode draws the lights the guest drew and its shadow lists as they are. E3 mode makes its own choices from the same scene. `scene-extract`, `feature` and `boot`'s frame step never read the setting.
+`FrameScene` holds what both modes need, extracted the same way whatever the setting: every live light that can reach the view, not only those the guest chose to draw; each instance's node matrices and lighting record; the guest's own shadow lists. The lighting mode is a parameter of the render thread's frame (`native_render`, per display frame). Retail mode draws the lights the guest drew and its shadow lists as they are. Vibey mode makes its own choices from the same scene. `scene-extract`, `feature` and `boot`'s frame step never read the setting.
 
 So one sealed scene can be drawn both ways, which is how pictures are compared ("Interfaces"), and the scene's summary hash is the same with the mode on and off, which is how "render-only" is checked.
 
 ### Sun shadows from objects
 
-One depth map per caster, in place of retail's object-shadow masks (**Design**). Detail and what is built: [e3-lighting-sun.md](e3-lighting-sun.md).
+One depth map per caster, in place of retail's object-shadow masks (**Design**). Detail and what is built: [vibey-lighting-sun.md](vibey-lighting-sun.md).
 
 | Rule | Value |
 |---|---|
@@ -92,7 +92,7 @@ One depth map per caster, in place of retail's object-shadow masks (**Design**).
 
 ### Lights: which, and how many
 
-The renderer chooses the lit lights from the scene's candidates. Detail and what is built: [e3-lighting-lights.md](e3-lighting-lights.md).
+The renderer chooses the lit lights from the scene's candidates. Detail and what is built: [vibey-lighting-lights.md](vibey-lighting-lights.md).
 
 | Rule | Value |
 |---|---|
@@ -102,11 +102,11 @@ The renderer chooses the lit lights from the scene's candidates. Detail and what
 | Shading | the material's own layer-12 and 13 passes; no new shading maths |
 | Host lights | Forge monitors' lights rank after every game light, unshadowed |
 
-Retail mode draws the candidates the guest drew, in its order. The renderer's lights beyond the guest's are E3-only scene stages (`d3d::ExternalPass::lighting_only`).
+Retail mode draws the candidates the guest drew, in its order. The renderer's lights beyond the guest's are Vibey-only scene stages (`d3d::ExternalPass::lighting_only`).
 
 ### Shadows from local lights
 
-Cone lights cast and sphere lights do not (**Design**); the no-shadow flag is ignored for cones, at most four shadowed lights a frame. Detail and what is built: [e3-lighting-cones.md](e3-lighting-cones.md).
+Cone lights cast and sphere lights do not (**Design**); the no-shadow flag is ignored for cones, at most four shadowed lights a frame. Detail and what is built: [vibey-lighting-cones.md](vibey-lighting-cones.md).
 
 | Rule | Value |
 |---|---|
@@ -123,13 +123,13 @@ The shadow comparison in `shaders::psh::shadow` has three forms:
 |---|---|---|
 | Retail | the NV2A's comparison with its 2x2 filter | retail lighting |
 | Hard | one nearest tap (`PixelOptions::hard_shadow`) | the Lighting setting on the D3D path |
-| Sharp | four bilinear comparison taps over a 3x3 texel tent, then a ramp centred on half coverage and one screen pixel wide (from the term's screen derivative) | E3 lighting on the native frame graph: every receiver of a tile (`ShaderProvider::set_sharp_shadows`) |
+| Sharp | four bilinear comparison taps over a 3x3 texel tent, then a ramp centred on half coverage and one screen pixel wide (from the term's screen derivative) | Vibey lighting on the native frame graph: every receiver of a tile (`ShaderProvider::set_sharp_shadows`) |
 
-A nearest tap is hard but stepped wherever a map texel is larger than a pixel, and a lamp's cone at 4x always has such texels. Filtering and then steepening gives a crisp, anti-aliased edge at any density and rounds off only features under about a texel and a half. The community restoration's "stencil-like" shaders make their edge the same way, with a far wider filter ([notes/e3-lighting.md](../notes/e3-lighting.md), "Sev's shadow-apply shaders"). Sun tiles are dense enough that the two forms differ by less than a pixel there.
+A nearest tap is hard but stepped wherever a map texel is larger than a pixel, and a lamp's cone at 4x always has such texels. Filtering and then steepening gives a crisp, anti-aliased edge at any density and rounds off only features under about a texel and a half. The community restoration's "stencil-like" shaders make their edge the same way, with a far wider filter ([notes/vibey-lighting.md](../notes/vibey-lighting.md), "Sev's shadow-apply shaders"). Sun tiles are dense enough that the two forms differ by less than a pixel there.
 
 ### The flashlight and the first-person pass
 
-The view's active flashlight holds one lit and one shadowed slot (**Design**), and the chosen first-person lights retail's pass did not record draw over the first-person parts. The first-person model stays outside the shadow maps. Disc facts on flashlights and headlights, the definition bits the view test reads, and the first-person pass: [e3-lighting-lights.md](e3-lighting-lights.md).
+The view's active flashlight holds one lit and one shadowed slot (**Design**), and the chosen first-person lights retail's pass did not record draw over the first-person parts. The first-person model stays outside the shadow maps. Disc facts on flashlights and headlights, the definition bits the view test reads, and the first-person pass: [vibey-lighting-lights.md](vibey-lighting-lights.md).
 
 ### Blended frames
 
@@ -178,18 +178,18 @@ report views attempted, elapsed nanoseconds and unread batches.
 
 On a replayable game view the render thread draws one sealed scene into a private target with either mode. A completed native draw publishes its own report.
 
-- `render.capture` takes `lighting: "retail" | "e3"`: the same sealed scene
+- `render.capture` takes `lighting: "retail" | "vibey"`: the same sealed scene
   drawn in that mode into a private target, the setting untouched. A retail
-  and an E3 capture of one tick go to `render.compare`.
-- `render.frame` reports five lighting stages under the completed E3
-  graph's `e3.passes`: `e3.tiles`, `e3.sun_tiles`, `e3.sun`, `e3.marks` and
-  `e3.lights`. Each has its submitted draw count and an optional GPU
-  time. `e3.tiles` counts the caster draws into tiles and `e3.marks` the
-  receivers compared with the Sharp edge. `e3.sun_tiles` counts
-  the caster draws into the sun's tiles and `e3.sun` their receivers. `e3.lights`
+  and a Vibey capture of one tick go to `render.compare`.
+- `render.frame` reports five lighting stages under the completed Vibey
+  graph's `vibey.passes`: `vibey.tiles`, `vibey.sun_tiles`, `vibey.sun`, `vibey.marks` and
+  `vibey.lights`. Each has its submitted draw count and an optional GPU
+  time. `vibey.tiles` counts the caster draws into tiles and `vibey.marks` the
+  receivers compared with the Sharp edge. `vibey.sun_tiles` counts
+  the caster draws into the sun's tiles and `vibey.sun` their receivers. `vibey.lights`
   counts the ranges of the chosen lights' stages beyond the guest's. No stage has a timestamp query yet, so `gpu_ns` is null.
-- `render.stats` and `render.scene` expose the E3 graph's per-draw
-  counters under `display_frame.e3` and `private_frame.e3`:
+- `render.stats` and `render.scene` expose the Vibey graph's per-draw
+  counters under `display_frame.vibey` and `private_frame.vibey`:
   `lights_lit`, `lights_shadowed`, `lights_over_cap`, `lights_beyond_guest`, `sun_tiles`,
   `sun_tiles_redrawn`, `sun_tiles_offscreen`, `atlas_halved`, `tiles_refused`,
   `cones_shadowed`, `cones_flagged_off`, `flashlight_shadowed`,
@@ -198,7 +198,7 @@ On a replayable game view the render thread draws one sealed scene into a privat
   tiles drawn, one per shadowed light of the guest's, and `tiles_refused`
   the shadow maps left at the guest's size. `lights_lit`,
   `lights_over_cap` and `lights_beyond_guest` are the renderer's choice
-  ("Built: the choice"); an E3 draw also draws the lights beyond the
+  ("Built: the choice"); a Vibey draw also draws the lights beyond the
   guest's, a retail draw the guest's alone. The five cone
   counters are the renderer's choice of shadowed lights ("Built: the
   shadowed cones"); `cones_drawn` counts the cone tiles drawn for the
@@ -210,7 +210,7 @@ No setting selects the mode. A capture names its mode explicitly.
 
 ## Budget
 
-At render scale 4 (2560x1920), one view, per display frame, on the M3 lab laptop. All **Estimate**: scaled from the prototype's M1 Max timings ([notes/e3-lighting.md](../notes/e3-lighting.md), "Budget arithmetic"), to be replaced by the first lab A/B ("Measurements"). The stages have no timestamp queries, so the first numbers are the difference in render-thread and frame time between the retail and E3 runs, at 1x and 4x.
+At render scale 4 (2560x1920), one view, per display frame, on the M3 lab laptop. All **Estimate**: scaled from the prototype's M1 Max timings ([notes/vibey-lighting.md](../notes/vibey-lighting.md), "Budget arithmetic"), to be replaced by the first lab A/B ("Measurements"). The stages have no timestamp queries, so the first numbers are the difference in render-thread and frame time between the retail and Vibey runs, at 1x and 4x.
 
 | Part | GPU ms |
 |---|---:|
@@ -237,7 +237,7 @@ The caps are constants, not a governor: a picture must not depend on how fast th
 | A failure is local | a light or tile the mode cannot draw is drawn as retail would, and counted |
 | No game data in the repo | passes are tested on invented scenes |
 
-The checks: `sim.hashes` identical between two launches with `H2_LIGHTING` `retail` and `e3`; `render.scene`'s hash identical at every compared tick; a test in `scene-extract` that its inputs do not include the setting.
+The checks: `sim.hashes` identical between two launches with `H2_LIGHTING` `retail` and `vibey`; `render.scene`'s hash identical at every compared tick; a test in `scene-extract` that its inputs do not include the setting.
 
 ## Slices
 
@@ -250,12 +250,12 @@ Nothing is built on the tenant path or on `d3d::scaled`. Every picture check is 
 | L0 | Static research (`h2 disasm`, `h2 shader`, `h2 lights`): the object-shadow chain, template coverage on layers 10 and 11, the receiver programs' vertex gate, `0x000c17f0`'s context, the candidate list and its trim, which attachment lights are flashlights and headlights | Built | each **S** becomes **R** or the design changes; readers of any new record tested on invented bytes | counts per map, in the notes |
 | L1 | `shaders::psh::shadow` provides Sharp beside Retail and Hard; `PixelOptions::sharp_shadow` selects it per stage | Built | golden WGSL for the three forms; a GPU test with a slanted caster at map-to-screen ratios 1:1, 1:2 and 1:4: the lit-to-dark ramp is at most 1.5 pixels wide and its centre within a texel of the caster's outline; retail's golden file unchanged | none |
 | L2 | `frame_scene::Light` holds each candidate and both constant sets; `scene_extract::lights` reads the view's visibility gather; `render.scene` reports the counts | Built | a synthetic guest with 20 lights gives 20 candidates with the guest's five marked; the scene hash and `sim.hashes` do not change with `H2_LIGHTING` | sim-thread extraction time, both modes |
-| L3 | The mode as a render-thread parameter; `render.capture {lighting}`; the pass rows and counters | Built | with no E3 pass, a retail and an E3 capture of one tick are identical (`max_channel == 0`) | none |
-| L4 | Local-light shadows: the guest's shadow maps as tiles at `shadow_scale`, the Sharp edge on layer 11 ([e3-lighting-cones.md](e3-lighting-cones.md)) | Built | `render_scale::e3_tiles_give_a_replayed_shadow_the_sharp_edge`; the plan's tests in `tiles.rs`. Game: the E3 capture differs from retail's only within eight pixels of retail's shadow edges, `e3.tiles` and `e3.marks` have draws, `lights_shadowed` is one per shadowed light, `tiles_refused` is 0 | frame and render-thread time of E3 against retail at 1x and 4x; the first numbers for the budget |
-| L5 | Sun tiles: plan, cache, atlas, caster and receiver draws, the scene's marks, the models and world receivers, the frame graph's stage ([e3-lighting-sun.md](e3-lighting-sun.md)). The materials' layer-10 and layer-11 programs are not used yet | Built on invented scenes | `a_box_on_a_plane_casts_a_hard_shadow`, `a_box_shadows_the_structure_it_stands_on`, `an_l_shaped_caster_shadows_itself`, `nonpositive_normal_terms_keep_rgb_and_mixed_terms_interpolate`, `a_still_casters_tile_is_not_redrawn_and_a_moved_one_is` (`tests/world_layers_gpu/sun_tiles.rs`). Game, pending: an outdoor tick differs from retail around every caster, and no retail mask pass is drawn for a caster with a tile | GPU ms with 8, 16 and 32 casters (`sim.spawn`) at 1x and 4x; `sun_tiles_redrawn` at 60 fps |
-| L6 | The renderer's light choice and the first-person pass ([e3-lighting-lights.md](e3-lighting-lights.md)). Lights on third-person objects are drawn over the open view's object parts, and a part with subparts or auxiliary depth draws its spans and its view's rows and clip | Built; live check pending | `twenty_candidates_draw_the_sixteen_highest_in_score_order_every_run`, `the_first_person_set_the_guest_did_not_record_is_drawn_over_the_eye`, `a_no_shadow_cone_beyond_the_guest_casts_and_a_sphere_never_does`. Game, pending: `scene_e3_lights_drawn` above zero, `e3.lights` draws in the E3 capture and none in retail; firing in a dark street (`input.pad`) lights the firer and the ground, and a Warthog's headlights light a biped in front of it | GPU ms of `e3.lights` against `lights_lit` |
-| L7 | Shadows from cones the content flagged off, with Shadows Ultra: choice, four slots, the flashlight first, each chosen cone drawn as the guest's shadowed lights are (target 9, layers 10, 11, 14, 12, 13), the sequence taken in E3 frames with Ultra alone, counters. A cone the guest draws unshadowed, the flashlight included, is shadowed in its place, the flashlight's tile 2048 | Built; live check pending | `a_no_shadow_cone_casts_and_a_sphere_does_not`, `a_no_shadow_cone_beyond_the_guest_casts_and_a_sphere_never_does`, `a_no_shadow_cone_shadows_the_ground_in_e3_and_not_in_retail`, `a_guests_flashlight_is_shadowed_in_ultra_and_not_drawn_unshadowed`. Game, pending: a lamp placement and the flashlight cast in the E3 capture; `cones_shadowed` and `cones_drawn` above zero, `cones_kept` zero | the flashlight frame: all of the mode's passes at 4x, the worst case the budget must hold |
-| L8 | Extract nearby offscreen casters and shadow visible ground | Built; live check pending | seeded pool and lifted lighting-sample differentials; GPU test `a_caster_behind_the_camera_shadows_the_ground_in_view`. Live: `render.stats` `private_frame.e3.sun_tiles_offscreen > 0` and `e3.sun` draws on an outdoor tick with the caster behind the camera | lab sim-thread frame-step increase under 0.1 ms |
+| L3 | The mode as a render-thread parameter; `render.capture {lighting}`; the pass rows and counters | Built | with no Vibey pass, a retail and a Vibey capture of one tick are identical (`max_channel == 0`) | none |
+| L4 | Local-light shadows: the guest's shadow maps as tiles at `shadow_scale`, the Sharp edge on layer 11 ([vibey-lighting-cones.md](vibey-lighting-cones.md)) | Built | `render_scale::vibey_tiles_give_a_replayed_shadow_the_sharp_edge`; the plan's tests in `tiles.rs`. Game: the Vibey capture differs from retail's only within eight pixels of retail's shadow edges, `vibey.tiles` and `vibey.marks` have draws, `lights_shadowed` is one per shadowed light, `tiles_refused` is 0 | frame and render-thread time of Vibey against retail at 1x and 4x; the first numbers for the budget |
+| L5 | Sun tiles: plan, cache, atlas, caster and receiver draws, the scene's marks, the models and world receivers, the frame graph's stage ([vibey-lighting-sun.md](vibey-lighting-sun.md)). The materials' layer-10 and layer-11 programs are not used yet | Built on invented scenes | `a_box_on_a_plane_casts_a_hard_shadow`, `a_box_shadows_the_structure_it_stands_on`, `an_l_shaped_caster_shadows_itself`, `nonpositive_normal_terms_keep_rgb_and_mixed_terms_interpolate`, `a_still_casters_tile_is_not_redrawn_and_a_moved_one_is` (`tests/world_layers_gpu/sun_tiles.rs`). Game, pending: an outdoor tick differs from retail around every caster, and no retail mask pass is drawn for a caster with a tile | GPU ms with 8, 16 and 32 casters (`sim.spawn`) at 1x and 4x; `sun_tiles_redrawn` at 60 fps |
+| L6 | The renderer's light choice and the first-person pass ([vibey-lighting-lights.md](vibey-lighting-lights.md)). Lights on third-person objects are drawn over the open view's object parts, and a part with subparts or auxiliary depth draws its spans and its view's rows and clip | Built; live check pending | `twenty_candidates_draw_the_sixteen_highest_in_score_order_every_run`, `the_first_person_set_the_guest_did_not_record_is_drawn_over_the_eye`, `a_no_shadow_cone_beyond_the_guest_casts_and_a_sphere_never_does`. Game, pending: `scene_vibey_lights_drawn` above zero, `vibey.lights` draws in the Vibey capture and none in retail; firing in a dark street (`input.pad`) lights the firer and the ground, and a Warthog's headlights light a biped in front of it | GPU ms of `vibey.lights` against `lights_lit` |
+| L7 | Shadows from cones the content flagged off, with Shadows Ultra: choice, four slots, the flashlight first, each chosen cone drawn as the guest's shadowed lights are (target 9, layers 10, 11, 14, 12, 13), the sequence taken in Vibey frames with Ultra alone, counters. A cone the guest draws unshadowed, the flashlight included, is shadowed in its place, the flashlight's tile 2048 | Built; live check pending | `a_no_shadow_cone_casts_and_a_sphere_does_not`, `a_no_shadow_cone_beyond_the_guest_casts_and_a_sphere_never_does`, `a_no_shadow_cone_shadows_the_ground_in_vibey_and_not_in_retail`, `a_guests_flashlight_is_shadowed_in_ultra_and_not_drawn_unshadowed`. Game, pending: a lamp placement and the flashlight cast in the Vibey capture; `cones_shadowed` and `cones_drawn` above zero, `cones_kept` zero | the flashlight frame: all of the mode's passes at 4x, the worst case the budget must hold |
+| L8 | Extract nearby offscreen casters and shadow visible ground | Built; live check pending | seeded pool and lifted lighting-sample differentials; GPU test `a_caster_behind_the_camera_shadows_the_ground_in_view`. Live: `render.stats` `private_frame.vibey.sun_tiles_offscreen > 0` and `vibey.sun` draws on an outdoor tick with the caster behind the camera | lab sim-thread frame-step increase under 0.1 ms |
 | L9 | Tuning against the target look on captures at pstencil-history.md's footage times; then the D3D-path row's code goes with `scaled.rs` (FrameScene slice 10) | Design | a table in the notes: each target item, met or not, with the capture's tick | the laptop A/B below, three pairs |
 
 L8 extends the set of caster instances. The light-gather sequence uses its own L8 for submitting typed passes for lights the guest has already gathered ([native-light-gather.md](native-light-gather.md#l8-the-passes-typed-l)). Split screen and 120 fps are checked in L6 and L7 with the caps shared.
@@ -263,7 +263,7 @@ L8 extends the set of caster instances. The light-gather sequence uses its own L
 **Measurements.** Numbers come from the lab laptop ([lab.md](../../../apps/cli/lab.md)). Both arms use the native game-frame owner; its completed game-view counters in `render.scene` identify the frames the native graph presented. Local runs supply the pictures.
 
 ```sh
-for mode in retail e3; do
+for mode in retail vibey; do
   h2 lab run --name "Lighting $mode" --host laptop --branch "$B" --level 03a_oldmombasa --difficulty heroic \
     --frames 5000 --stats-from 3000 --build-env H2_OPT=2 --fresh-data \
     --env H2_FEATURES=frame-scene.sink --env H2_RENDER_SCALE=4 --env H2_LIGHTING=$mode \
@@ -277,25 +277,25 @@ Read fps, p50 and p99 frame time and the render thread's time per display frame;
 retail=$(h2 agent render.capture '{"lighting":"retail"}')
 tick=$(printf '%s\n' "$retail" | jq -r '.tick')
 h2 agent render.frame '{"source":"private","arm":true}'
-e3=$(h2 agent render.capture "$(jq -nc --argjson t "$tick" '{tick:$t,lighting:"e3"}')")
+vibey=$(h2 agent render.capture "$(jq -nc --argjson t "$tick" '{tick:$t,lighting:"vibey"}')")
 retail_path=$(printf '%s\n' "$retail" | jq -r '.path')
-e3_path=$(printf '%s\n' "$e3" | jq -r '.path')
-h2 agent render.compare "$(jq -nc --arg a "$retail_path" --arg b "$e3_path" '{a:$a,b:$b}')"
-h2 agent render.frame '{"source":"private"}'   # frame.private_frame.e3.passes
-h2 agent render.stats                        # private_frame.e3
+vibey_path=$(printf '%s\n' "$vibey" | jq -r '.path')
+h2 agent render.compare "$(jq -nc --arg a "$retail_path" --arg b "$vibey_path" '{a:$a,b:$b}')"
+h2 agent render.frame '{"source":"private"}'   # frame.private_frame.vibey.passes
+h2 agent render.stats                        # private_frame.vibey
 ```
 
-Each slice adds a dated entry to [notes/e3-lighting.md](../notes/e3-lighting.md) with its commit and these numbers.
+Each slice adds a dated entry to [notes/vibey-lighting.md](../notes/vibey-lighting.md) with its commit and these numbers.
 
 ## The Lighting setting
 
 | Where the row is read | Effect |
 |---|---|
-| D3D path ([e3-lighting-setting.md](../../../graphics/e3-lighting-setting.md)) | the scaled backend keeps a copy of each guest shadow map at the nearest integral vertical render scale (at least 2x, `d3d::scaled::shadow_scale`) and compares it with one nearest tap (`PixelOptions::hard_shadow`): the Hard form of "The edge". The guest sees retail; only the edge of retail's own dynamic-light shadows changes |
+| D3D path ([vibey-lighting-setting.md](../../../graphics/vibey-lighting-setting.md)) | the scaled backend keeps a copy of each guest shadow map at the nearest integral vertical render scale (at least 2x, `d3d::scaled::shadow_scale`) and compares it with one nearest tap (`PixelOptions::hard_shadow`): the Hard form of "The edge". The guest sees retail; only the edge of retail's own dynamic-light shadows changes |
 | Native frame graph, at the display frame | the row supplies the mode; a scaled display hands the frame to the graph on any grid `RenderScale::replayable_display` accepts, whole or fractional, otherwise the D3D path draws it |
 | An explicit private capture | supplies its own mode |
 
-In E3 mode the graph's draws on fresh attachments draw the guest's shadow maps as tiles with the Sharp edge ([e3-lighting-cones.md](e3-lighting-cones.md)).
+In Vibey mode the graph's draws on fresh attachments draw the guest's shadow maps as tiles with the Sharp edge ([vibey-lighting-cones.md](vibey-lighting-cones.md)).
 
 ## Phase 0 findings
 
@@ -476,10 +476,10 @@ sky, transparents, fog and the rest. The view can tag every draw with
 ## Not verified
 
 - Every number under "Budget". Only a frame on the lab laptop can give them.
-- That retail's layer-11 receiver pass gives an acceptable terminator when a caster receives its own tile ([e3-lighting-sun.md](e3-lighting-sun.md)).
+- That retail's layer-11 receiver pass gives an acceptable terminator when a caster receives its own tile ([vibey-lighting-sun.md](vibey-lighting-sun.md)).
 - That 16 lit lights are enough for a firefight to read as the footage does, and that four shadowed ones are.
 - That a game frame's shadow maps reach the replay in a form the tile plan admits. A refused level stays retail; `tiles_refused` on a capture says whether any is.
-- The Lighting setting's pictures in a level: the runs so far caught no frame where the two modes differ on screen ([notes/e3-lighting.md](../notes/e3-lighting.md)).
+- The Lighting setting's pictures in a level: the runs so far caught no frame where the two modes differ on screen ([notes/vibey-lighting.md](../notes/vibey-lighting.md)).
 
 ## Related
 
@@ -488,8 +488,8 @@ sky, transparents, fog and the rest. The view can tag every draw with
 [native-gels.md](../objects/native-gels.md), [high-resolution.md](../post/high-resolution.md),
 [shaders.md](../../../formats/shaders/shaders.md), [effects.md](../../../formats/tags/effects.md),
 [pstencil.md](../post/pstencil.md), [pstencil-history.md](../post/pstencil-history.md),
-[e3-lighting-target.md](../../../graphics/e3-lighting-target.md), [e3-lighting-sun.md](e3-lighting-sun.md),
-[e3-lighting-lights.md](e3-lighting-lights.md), [e3-lighting-cones.md](e3-lighting-cones.md),
-[notes/e3-lighting.md](../notes/e3-lighting.md),
+[vibey-lighting-target.md](../../../graphics/vibey-lighting-target.md), [vibey-lighting-sun.md](vibey-lighting-sun.md),
+[vibey-lighting-lights.md](vibey-lighting-lights.md), [vibey-lighting-cones.md](vibey-lighting-cones.md),
+[notes/vibey-lighting.md](../notes/vibey-lighting.md),
 [notes/not-adopted.md](../../notes/not-adopted.md),
-[the review](../../../reviews/2026-11-20-e3-lighting.md).
+[the review](../../../reviews/2026-11-20-vibey-lighting.md).

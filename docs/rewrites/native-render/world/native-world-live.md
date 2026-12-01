@@ -49,7 +49,7 @@ The same image refresh reaches other holders:
 | The lights' gels | `GpuWorld::rewrite_gel` |
 | The lights' pass textures and the decorators' | their own glue; a decorator's geometry is prepared again after a model or section edit ([realtime-edits.md](../../../apps/studio/realtime-edits.md), "The native refresh") |
 
-E3's sun receivers (`native_render::sun_casters::SunWorld`) keep the geometry they loaded until the world reloads. The editor's preview (`GpuWorld::set_section_vertices`) moves vertices without recomputing bounds.
+Vibey's sun receivers (`native_render::sun_casters::SunWorld`) keep the geometry they loaded until the world reloads. The editor's preview (`GpuWorld::set_section_vertices`) moves vertices without recomputing bounds.
 
 ## Related
 

@@ -395,7 +395,7 @@ coordinator's; lanes write code and tests.
   `layer.object_shadow.11` count no backend draw; `light_passes` counts
   none where layers 12 and 13 are alone too; `object_shadow` counts
   exactly the filter's quads.
-- `render.compare` as slice 3, and at the E3 lighting setting, where
+- `render.compare` as slice 3, and at the Vibey lighting setting, where
   the scaled copies draw their layers like the rest.
 
 **Slice 5.**
@@ -463,7 +463,7 @@ coordinator's; lanes write code and tests.
 - A private chain has no guest reader of target 10 or 11. A guest draw
   that would read target 10 (the guest's filter) runs only after a
   spill has copied the private mask there.
-- Scaled and E3 display copies and interpolated replay draw their
+- Scaled and Vibey display copies and interpolated replay draw their
   shadow layers from the scene, in slot 3 before layer 7. Nothing keeps
   the original renderer.
 - A query-counting draw, a material animation and a template callback

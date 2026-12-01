@@ -44,7 +44,7 @@ fn walk(present: u64) {
         render_passes: 0,
         backend_draws: 0,
         submits: 0,
-        e3: None,
+        vibey: None,
         gpu: None,
     };
     let mut graph = GraphRecording::begin_display_on(&PROBE, DisplayEpoch::current(), stats).expect("armed");

@@ -75,7 +75,7 @@ A record in a hologram group (cookie 3) is made as `0x00044c90` makes it for `0x
 | 10, 11, 14 | the shadow stage's groups | `native_lights_glue/host/shadow.rs` gathers the open view's object parts (`ObjectRow`, `object_membership`) per light; no item here |
 | 12, 13 | the light stage's sphere draws | `native_lights_glue/host.rs` `open_objects` takes the open view's scene parts the light's sphere meets; no item here |
 | 6, 16 | water and fog | `native_water`/`native_fog` plan the structure's clusters and placements only (`scene_step::record_late`), so an object part's layer 6 and 16 passes are not drawn (a gap, not a stage) |
-| 0, 4, 9, 22, 23 | nowhere | no pass on the disc holds them ([e3-lighting.md](../lighting/e3-lighting.md), "Pass taxonomy: the layers") |
+| 0, 4, 9, 22, 23 | nowhere | no pass on the disc holds them ([vibey-lighting.md](../lighting/vibey-lighting.md), "Pass taxonomy: the layers") |
 | 24 and up | nowhere | panic: `object layer … has no one_frame stage` |
 
 `native_objects_glue::frame::placed` is this table (`Opaque`, `Item`, `Elsewhere`), over every layer 0..=21.

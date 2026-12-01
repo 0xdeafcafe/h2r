@@ -117,7 +117,7 @@ velocities need a factor.
 
 `crates/formats/tags/src/defs/ligh.txt` is the Halo 2 `ligh` of
 [effects.md](../../../formats/tags/effects.md) (E readers in
-[e3-lighting.md](../../../rewrites/native-render/lighting/e3-lighting.md), "The light record"). All
+[vibey-lighting.md](../../../rewrites/native-render/lighting/vibey-lighting.md), "The light record"). All
 190 distinct retail lights round-trip byte-identical.
 
 Halo 1's `ligh` (`h1::Light`, `0x160`, no blocks; V on 304 lights of six

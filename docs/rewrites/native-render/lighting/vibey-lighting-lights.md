@@ -1,10 +1,10 @@
-# E3 lighting: the choice of lights and the first-person pass
+# Vibey lighting: the choice of lights and the first-person pass
 
-Status: Built; the live check is pending. The choice, its first-person set and its counters are built, and the lights beyond the guest's are drawn over the structure, placement and third-person object parts they meet and over the first-person parts, unshadowed or, under Shadows Ultra, as the shadowed cones the renderer chose ([e3-lighting-cones.md](e3-lighting-cones.md)).
+Status: Built; the live check is pending. The choice, its first-person set and its counters are built, and the lights beyond the guest's are drawn over the structure, placement and third-person object parts they meet and over the first-person parts, unshadowed or, under Shadows Ultra, as the shadowed cones the renderer chose ([vibey-lighting-cones.md](vibey-lighting-cones.md)).
 Code: `crates/rewrites/native-render/src/light_choice.rs` (the choice), `crates/rewrites/render-bridge/src/native_lights/chosen.rs` and `chosen/first_person.rs` (drawing them), `crates/extensions/game/src/native_lights_glue/host.rs` and `host/first_person.rs` (the draws), `crates/rewrites/scene-extract/src/lights.rs` (candidates). Tests: `light_choice.rs`, `native_lights/chosen.rs`, `native_lights/chosen/first_person.rs`, `native_lights_glue/host/first_person.rs`, `crates/rewrites/native-render/tests/world_layers_gpu/frame_graph.rs`.
 Switch: `H2_LIGHTING` (`retail`), listed in [switches.md](../../../runtime/switches.md).
 
-E3 mode chooses its own lit lights from the scene's candidates instead of the guest's ranking. The sections "Lights: which, and how many" and "The flashlight and the first-person pass" of [e3-lighting.md](e3-lighting.md) are the summary; this page is the design and what is built.
+Vibey mode chooses its own lit lights from the scene's candidates instead of the guest's ranking. The sections "Lights: which, and how many" and "The flashlight and the first-person pass" of [vibey-lighting.md](vibey-lighting.md) are the summary; this page is the design and what is built.
 
 | Rule | Value |
 |---|---|
@@ -17,10 +17,10 @@ E3 mode chooses its own lit lights from the scene's candidates instead of the gu
 
 ## Lights: which, and how many
 
-The lights are retail's: 428 scenario placements, 1,033 object attachments (headlights, the flashlight, projectiles) and 834 effect parts (muzzle flashes, explosions) over the disc's 30 maps, of 1,349 sphere and 245 cone definitions ([effects.md](../../../formats/tags/effects.md), "ligh"). At most 350 are live at once ("The light record" in [e3-lighting.md](e3-lighting.md)).
+The lights are retail's: 428 scenario placements, 1,033 object attachments (headlights, the flashlight, projectiles) and 834 effect parts (muzzle flashes, explosions) over the disc's 30 maps, of 1,349 sphere and 245 cone definitions ([effects.md](../../../formats/tags/effects.md), "ligh"). At most 350 are live at once ("The light record" in [vibey-lighting.md](vibey-lighting.md)).
 
 - **Candidates.** The two flashlight attachments are mutually exclusive for a given owner and view.
-- **Score.** Retail stores projected size and fade weight separately ("The light render path" in [e3-lighting.md](e3-lighting.md)).
+- **Score.** Retail stores projected size and fade weight separately ("The light render path" in [vibey-lighting.md](vibey-lighting.md)).
 - **Lit.** A light whose owner chain reaches the view's own unit (its flashlight, its weapon's flash) is placed first. The Xbox drew a handful and the MCC restoration reads dark for culling early (**C**, [pstencil.md](../post/pstencil.md)); 16 is set by the budget, not by taste.
 - **Shading.** The implementation is picked by retail's choosers (`engine::light_passes`) with the renderer's shadow decision in place of the guest's. Specular is drawn where retail would draw it. The bump map is whatever the material's pass binds, so there is no table of normal maps to build.
 - **Extent.** Receivers are the instances and cluster parts that meet the light's bounds, under a scissor from the sphere's screen rectangle.
@@ -35,7 +35,7 @@ Retail mode draws the candidates the guest drew, in its order.
 - A light's score is its candidate's projected-size priority times its intensity. A missing, negative or non-finite product scores zero.
 - Order: the view's own lights first, then the highest scores, ties by lower datum index, then by handle, then the host lights by seat. The order is total, so a scene gives the same lights in the same order whatever the candidates' order.
 - The views of split screen share `LIT_CAP` equally, the remainder going one each to the first views (`view_caps`: three views take 6, 5 and 5). A second record of a view is chosen alike and counted once.
-- Under E3 the frame graph reports `lights_lit`, `lights_over_cap` and `lights_beyond_guest` (the lit game lights the guest did not draw, `ViewChoice::beyond_guest`).
+- Under Vibey the frame graph reports `lights_lit`, `lights_over_cap` and `lights_beyond_guest` (the lit game lights the guest did not draw, `ViewChoice::beyond_guest`).
 - **The view's own lights** are its first-person lights (definition bit 5), which the view test admits only for the view's local first-person owner. The scene carries neither the view's unit nor an owner chain, so a light attached to the view's weapon takes its place by score.
 
 **Host lights** (`frame_scene::Light::host_light`, `host: Some(seat)`) have no datum and no `ligh` tag ([forge-monitor-appearance.md](../../../extensions/forge/forge-monitor-appearance.md), "Colours, tint and light"). The frame step adds them to each game view after the game's candidates (`render_bridge::scene_step::set_host_lights`). They rank after every game light whatever their score, carry no steps and no shadow, and draw from `render_bridge::native_lights::host` (constants) and `native_lights_glue::host` (layers 12 and 13 over the structure the sphere meets) once the main view's light pass is over.
@@ -54,18 +54,18 @@ flowchart LR
 `render_bridge::native_lights::chosen` chooses the open view as the render thread does (`light_choice::choose_view`), with its share of the cap from the views of this scene so far and the scene before (`light_choice::share_of`). A frame whose views change chooses on the render thread from the views it has, so its counters and drawn lights can differ for that frame.
 
 - Each lit game light the guest did not draw is drawn from the constants extraction made for it without a shadow (`LightCandidate::constants`, `unshadowed`), as a sphere of its bounds. `native_lights_glue::host` draws its layers 12 and 13 over the structure and placement parts the sphere meets, as it draws a host light.
-- Each light is a scene stage of E3 alone (`Stage::lighting_only`) with its materials, gel and geometry retained. The frame graph records it in an E3 draw and skips it in any other; the render thread's live recording, on the retail reference, takes it and draws nothing. Where the render thread takes no scene stage, no chosen light is drawn.
-- **Shadowed.** A chosen light draws its unshadowed constants, but under Shadows Ultra for a cone the choice shadows ([e3-lighting-cones.md](e3-lighting-cones.md)), which draws its shadowed constants over its shadow sequence in place.
+- Each light is a scene stage of Vibey alone (`Stage::lighting_only`) with its materials, gel and geometry retained. The frame graph records it in a Vibey draw and skips it in any other; the render thread's live recording, on the retail reference, takes it and draws nothing. Where the render thread takes no scene stage, no chosen light is drawn.
+- **Shadowed.** A chosen light draws its unshadowed constants, but under Shadows Ultra for a cone the choice shadows ([vibey-lighting-cones.md](vibey-lighting-cones.md)), which draws its shadowed constants over its shadow sequence in place.
 - **Objects.** The open view's object parts the sphere meets are lit as the structure is, each as a gathered object entry with its node rows. A part drawn as subparts or with auxiliary depth is named once and left out; the light still draws over the rest.
 - **Not drawn.** A chosen light is left undrawn when its candidate holds no constants or its gel is drawn by a shader into target 13 (the guest's passes produce that gel and did not run for it). 
 
-Counters: `e3.lights` counts the ranges of the stages an E3 draw recorded. `scene_e3_lights_drawn`, `scene_e3_lights_kept`, `scene_e3_lights_unread` and `scene_e3_lights_shadowed` count the frame step's outcomes.
+Counters: `vibey.lights` counts the ranges of the stages a Vibey draw recorded. `scene_vibey_lights_drawn`, `scene_vibey_lights_kept`, `scene_vibey_lights_unread` and `scene_vibey_lights_shadowed` count the frame step's outcomes.
 
-Tests: `twenty_candidates_draw_the_sixteen_highest_in_score_order_every_run`, `ties_take_the_lower_index_and_only_candidates_are_lit`, `the_views_own_light_is_lit_first`, `split_screen_shares_the_cap`, `the_lights_beyond_the_guests_are_the_lit_ones_it_did_not_draw`, `a_views_choice_from_its_slice_matches_the_frames` and `a_views_share_counts_the_keys_seen_and_itself` (`light_choice.rs`); `the_lit_lights_the_guest_did_not_draw_are_drawn_unshadowed`, `the_cone_the_renderer_shadows_is_drawn_shadowed` and `a_light_without_constants_or_with_a_shader_gel_is_unread` (`render-bridge/src/native_lights/chosen.rs`); `e3_reports_its_choice_of_sixteen_lights_from_twenty` (`tests/world_layers_gpu/frame_graph.rs`).
+Tests: `twenty_candidates_draw_the_sixteen_highest_in_score_order_every_run`, `ties_take_the_lower_index_and_only_candidates_are_lit`, `the_views_own_light_is_lit_first`, `split_screen_shares_the_cap`, `the_lights_beyond_the_guests_are_the_lit_ones_it_did_not_draw`, `a_views_choice_from_its_slice_matches_the_frames` and `a_views_share_counts_the_keys_seen_and_itself` (`light_choice.rs`); `the_lit_lights_the_guest_did_not_draw_are_drawn_unshadowed`, `the_cone_the_renderer_shadows_is_drawn_shadowed` and `a_light_without_constants_or_with_a_shader_gel_is_unread` (`render-bridge/src/native_lights/chosen.rs`); `vibey_reports_its_choice_of_sixteen_lights_from_twenty` (`tests/world_layers_gpu/frame_graph.rs`).
 
 ## The flashlight and the first-person pass
 
-**R**. The Chief's `flashlight` marker carries both `flashlight_1p` and `flashlight_3p`. The Warthog attaches `warthog_headlights` at `headlights_light` and the Scorpion attaches `scorpion_headlight` at `headlight`. All four are frusta with bitmap gels and the no-shadow bit. The unsuffixed flashlight definition in two maps has no attachment ([disc counts](../notes/e3-lighting.md)).
+**R**. The Chief's `flashlight` marker carries both `flashlight_1p` and `flashlight_3p`. The Warthog attaches `warthog_headlights` at `headlights_light` and the Scorpion attaches `scorpion_headlight` at `headlight`. All four are frusta with bitmap gels and the no-shadow bit. The unsuffixed flashlight definition in two maps has no attachment ([disc counts](../notes/vibey-lighting.md)).
 
 **R**. The view test at `0x00031520` requires the local first-person owner for definition bit 5 (the first-person light) and excludes that owner for bit 6 (the third-person light). `0x0003e9c0` tests camera type and the root biped's player against the view user.
 
@@ -81,9 +81,9 @@ When retail's pass begins (its entry hook, before any slot), the frame step read
 - **Constants and flags.** The candidate's unshadowed constants, at its weight (retail's pass sets weight one), with the flags retail's pass sets: bit 0 as the light's own pass found it, bit 1 for a colour B component above zero, the shadow bits clear.
 - **Parts.** The first-person view's object items, each once in the order its layers first list it, with its node rows (`first_person::parts`). An item drawn as subparts takes the emitter's spans for them, and one with auxiliary depth its view's rows and clip ([native-lights.md](native-lights.md), "First-person lights"); an item without rows, or whose spans or aux depth were not read, is left out.
 - **The glue** (`native_lights_glue::host::first_person`) makes each part a gathered object entry of the map's model parts (its section's one vertex classification, its held part's range) and resolves its layer 12 and 13 passes as a group's object entry resolves (`LightsWorld::resolve_model`), the implementation the engine's for the light's flags and the material's integer input 4. A section whose buffers differ in classification, or a material with no pass in the layer, draws nothing for that part.
-- **Order.** Each light is one scene stage of E3 alone over the whole view. The stages queue before the recorded slots' passes. Both add to the target, so the order does not change the colour.
+- **Order.** Each light is one scene stage of Vibey alone over the whole view. The stages queue before the recorded slots' passes. Both add to the target, so the order does not change the colour.
 
-Counters: `scene_e3_first_person_lights_drawn`, `_kept`, `_unread`, `_far`, `scene_e3_first_person_parts` and `scene_e3_first_person_parts_left`.
+Counters: `scene_vibey_first_person_lights_drawn`, `_kept`, `_unread`, `_far`, `scene_vibey_first_person_parts` and `scene_vibey_first_person_parts_left`.
 
 Tests: `the_first_person_set_the_guest_did_not_record_is_drawn_over_the_eye`, `retails_first_person_flags_keep_the_sphere_and_take_colour_b_above_zero`, `a_light_reaches_the_eye_within_its_radius_and_the_reach` and `the_first_person_parts_are_its_object_parts_once_with_their_rows` (`render-bridge/src/native_lights/chosen/first_person.rs`); `a_first_person_light_draws_layer_12_over_its_parts_then_13`, `a_sections_classification_is_the_one_its_buffers_share` and `a_first_person_entry_finds_its_held_part` (`native_lights_glue/host/first_person.rs`); `the_recorded_lights_are_the_tables_slots_up_to_its_count` (`engine/src/render/light_gather/first_person.rs`).
 
@@ -94,10 +94,10 @@ These are effect-part lights (timed spheres) and lights attached to projectiles.
 ## Not verified
 
 - That 16 lit lights are enough for a firefight to read as the footage does.
-- In the game: `scene_e3_lights_drawn` above zero, `e3.lights` draws in the E3 capture and none in retail, and firing in a dark street (`input.pad`) lighting the firer and the ground.
+- In the game: `scene_vibey_lights_drawn` above zero, `vibey.lights` draws in the Vibey capture and none in retail, and firing in a dark street (`input.pad`) lighting the firer and the ground.
 
 ## Related
 
-[e3-lighting.md](e3-lighting.md), [e3-lighting-cones.md](e3-lighting-cones.md),
+[vibey-lighting.md](vibey-lighting.md), [vibey-lighting-cones.md](vibey-lighting-cones.md),
 [native-lights.md](native-lights.md), [native-light-gather.md](native-light-gather.md),
-[notes/e3-lighting.md](../notes/e3-lighting.md).
+[notes/vibey-lighting.md](../notes/vibey-lighting.md).

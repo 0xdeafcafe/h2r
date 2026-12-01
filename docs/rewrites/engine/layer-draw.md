@@ -15,7 +15,7 @@ flowchart LR
   D --> X["0x000445d0 end layer"]
 ```
 
-The scene passes draw layer by layer ([e3-lighting.md](../native-render/lighting/e3-lighting.md),
+The scene passes draw layer by layer ([vibey-lighting.md](../native-render/lighting/vibey-lighting.md),
 "Pass taxonomy: the layers"): `0x00044370` begins a layer, `0x00044550`
 draws the current list's entries for it, `0x000445d0` ends it. This page is
 the read of the draw, the entry loop and the shader draw begin. Its time is

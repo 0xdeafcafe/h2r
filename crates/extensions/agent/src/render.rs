@@ -1666,7 +1666,7 @@ mod frame_scene_tests {
         r.capture.set_writer();
         r.capture.tick_ended(7);
         for (tick, params, code) in [
-            (7, json!({"lighting": "e3"}), code::UNAVAILABLE),
+            (7, json!({"lighting": "vibey"}), code::UNAVAILABLE),
             (8, json!({"pass": 1, "lighting": "retail"}), code::INVALID_PARAMS),
             (9, json!({"lighting": "sharp"}), code::INVALID_PARAMS),
         ] {

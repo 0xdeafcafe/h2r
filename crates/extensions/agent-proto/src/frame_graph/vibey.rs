@@ -1,38 +1,38 @@
-//! The work attributable to native E3 lighting on one completed draw.
+//! The work attributable to native Vibey lighting on one completed draw.
 
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum E3PassName {
-    #[serde(rename = "e3.tiles")]
+pub enum VibeyPassName {
+    #[serde(rename = "vibey.tiles")]
     Tiles,
-    #[serde(rename = "e3.sun_tiles")]
+    #[serde(rename = "vibey.sun_tiles")]
     SunTiles,
-    #[serde(rename = "e3.sun")]
+    #[serde(rename = "vibey.sun")]
     Sun,
-    #[serde(rename = "e3.marks")]
+    #[serde(rename = "vibey.marks")]
     Marks,
-    #[serde(rename = "e3.lights")]
+    #[serde(rename = "vibey.lights")]
     Lights,
 }
 
 /// A logical lighting pass. Empty passes do not allocate a timestamp
 /// query or occupy a physical pass number for a snapshot.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct E3Pass {
-    pub name: E3PassName,
+pub struct VibeyPass {
+    pub name: VibeyPassName,
     pub draws: u32,
     /// Measured GPU interval in nanoseconds, null when unmeasured.
     pub gpu_ns: Option<u64>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct E3Report {
-    pub passes: [E3Pass; 5],
+pub struct VibeyReport {
+    pub passes: [VibeyPass; 5],
     pub lights_lit: u32,
     pub lights_shadowed: u32,
     pub lights_over_cap: u32,
-    /// Lit game lights the guest did not draw: E3's own light passes.
+    /// Lit game lights the guest did not draw: Vibey's own light passes.
     #[serde(default)]
     pub lights_beyond_guest: u32,
     pub sun_tiles: u32,

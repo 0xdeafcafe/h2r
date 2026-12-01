@@ -54,8 +54,8 @@ static LIGHTING: Def = Def {
         },
         Choice {
             value: 1,
-            name: "e3",
-            label: "E3",
+            name: "vibey",
+            label: "Vibey",
         },
     ]),
     default: settings::Value::Int(0),
@@ -259,7 +259,7 @@ fn settings_methods_check_what_they_are_given() {
         json!({"value": 90, "label": "90"})
     );
     assert_eq!(l["settings"][1]["apply"], json!("restart"));
-    assert_eq!(l["settings"][1]["choices"][1]["label"], json!("E3"));
+    assert_eq!(l["settings"][1]["choices"][1]["label"], json!("Vibey"));
     let set = call("settings.set", json!({"key": "graphics.fov", "value": 110})).unwrap();
     assert_eq!(
         (set["value"].clone(), set["changed"].clone()),
@@ -274,13 +274,13 @@ fn settings_methods_check_what_they_are_given() {
         .is_err()
     );
     assert!(call("settings.set", json!({"key": "nope", "value": 1})).is_err());
-    let e3 = call(
+    let vibey = call(
         "settings.set",
-        json!({"key": "graphics.lighting", "value": "e3"}),
+        json!({"key": "graphics.lighting", "value": "vibey"}),
     )
     .unwrap();
     assert_eq!(
-        (e3["value"].clone(), e3["pending"].clone()),
+        (vibey["value"].clone(), vibey["pending"].clone()),
         (json!(1), json!(true))
     );
     assert_eq!(answer(r#"{"jsonrpc":"2.0","method":"event"}"#), None);

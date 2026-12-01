@@ -21,16 +21,16 @@ settings:
     number: 4608
     feed: store.graphics.lighting
     title: Lighting
-    help: Retail is the game's own lights, at no extra cost. E3 lights each pixel with the 16 best lights, about 1 ms more.
+    help: Retail is the game's own lights, at no extra cost. Vibey is retail lighting plus a live sun and its shadows, in the spirit of the 2003 E3 demo. About 1 ms more.
     default: 0
     options:
       - { value: 0, label: "Retail" }
-      - { value: 1, label: "E3" }
+      - { value: 1, label: "Vibey" }
   - key: shadows
     number: 4609
     feed: store.graphics.shadows
     title: Shadows
-    help: "Retail is the game's own shadow maps, at no extra cost. High draws them larger with a sharp edge, about 0.4 ms more. Ultra also lets every lamp cast, four a frame, with E3 lighting: about 0.8 ms more. Off draws no object shadows."
+    help: "Retail is the game's own shadow maps, at no extra cost. High draws them larger with a sharp edge, about 0.4 ms more. Ultra also lets every lamp cast, four a frame, with Vibey lighting: about 0.8 ms more. Off draws no object shadows."
     default: 0
     options:
       - { value: 0, label: "Retail" }

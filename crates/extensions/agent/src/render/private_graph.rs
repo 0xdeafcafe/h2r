@@ -9,7 +9,7 @@ use std::sync::Mutex;
 use std::sync::atomic::Ordering;
 use timeline::host_clock::Instant;
 
-use agent_proto::frame_graph::{DisplayStats, E3Report, FrameGraphStats, PassSlot, Source};
+use agent_proto::frame_graph::{DisplayStats, FrameGraphStats, PassSlot, Source, VibeyReport};
 use agent_proto::{FrameRecord, OpRecord, PassRecord, SnapRecord};
 
 use super::private_capture::Written;
@@ -281,9 +281,9 @@ impl GraphRecording {
         render_passes: u64,
         backend_draws: u64,
         submits: u64,
-        e3: Option<E3Report>,
+        vibey: Option<VibeyReport>,
     ) {
-        self.stats.e3 = e3;
+        self.stats.vibey = vibey;
         self.stats.scene_hash = format!("{scene_hash:016x}");
         self.stats.render_passes = render_passes;
         self.stats.backend_draws = backend_draws;
@@ -418,7 +418,7 @@ pub(super) fn test_walk(probe: &'static FrameProbe, present: u64, f: impl FnOnce
         render_passes: 0,
         backend_draws: 0,
         submits: 0,
-        e3: None,
+        vibey: None,
         gpu: None,
     };
     let Some(mut graph) = GraphRecording::begin_display_on(probe, DisplayEpoch::current(), stats) else {
@@ -441,7 +441,7 @@ mod tests {
             frame: 8,
             tick: 14,
             present: 9,
-            lighting: CaptureLighting::E3,
+            lighting: CaptureLighting::Vibey,
             options: Default::default(),
             scene_hash: String::new(),
             passes: 0,
@@ -451,7 +451,7 @@ mod tests {
             render_passes: 0,
             backend_draws: 0,
             submits: 0,
-            e3: None,
+            vibey: None,
             gpu: None,
         }
     }
@@ -679,7 +679,7 @@ mod tests {
             present: 8,
             lighting: CaptureLighting::Retail,
             options: Default::default(),
-            e3: None,
+            vibey: None,
             gpu: None,
             render_passes: 0,
             backend_draws: 0,

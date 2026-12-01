@@ -798,38 +798,38 @@ The object-shadow list, row gather and caster each count calls to their own
 entry ([native-light-gather.md](../../rewrites/native-render/lighting/native-light-gather.md), L7).
 `counters` is `null` where the frame-stats window is not running.
 
-### render.stats: E3 counter meanings
+### render.stats: Vibey counter meanings
 
 record. The per-frame counters are `lights_lit`, `lights_shadowed`,
 `lights_over_cap`, `lights_beyond_guest`, `sun_tiles`, `sun_tiles_redrawn`, `sun_tiles_offscreen`, `atlas_halved`,
 `tiles_refused`, `cones_shadowed`, `cones_flagged_off`, `flashlight_shadowed`,
 `shadows_over_cap`, `cones_refused`, `cones_drawn` and `cones_kept`. They
-count the E3 renderer's selections and atlas work.
+count the Vibey renderer's selections and atlas work.
 The graph draws the guest's shadow maps as tiles
-([e3-lighting.md](../../rewrites/native-render/lighting/e3-lighting.md), "Shadows from local
-lights"): `e3.tiles` counts the caster draws into them, `e3.marks` the
+([vibey-lighting.md](../../rewrites/native-render/lighting/vibey-lighting.md), "Shadows from local
+lights"): `vibey.tiles` counts the caster draws into them, `vibey.marks` the
 receivers compared with the Sharp edge, `lights_shadowed` the tiles (one
 per shadowed light of the guest's) and `tiles_refused` the shadow maps
 left at the guest's size. The display on the guest's live attachments
 draws no tiles. `lights_lit` and `lights_over_cap` are the renderer's
-own choice of lights from the scene's candidates (e3-lighting.md,
+own choice of lights from the scene's candidates (vibey-lighting.md,
 "Lights: which, and how many"): the lights it chose, and the candidates
 its cap of 16 left out. `lights_beyond_guest` counts the chosen game
-lights the guest did not draw, and `e3.lights` the ranges of the stages
+lights the guest did not draw, and `vibey.lights` the ranges of the stages
 that draw them (layers 12 and 13 over the structure each light meets),
-which only an E3 draw records. The five cone counters are the renderer's
-choice of shadowed lights from those it lit (e3-lighting.md, "Built: the
+which only a Vibey draw records. The five cone counters are the renderer's
+choice of shadowed lights from those it lit (vibey-lighting.md, "Built: the
 shadowed cones"): the cones it shadows itself, the shadowed lights whose
 content flag was off, the views whose flashlight holds a slot, the lit
 cones its four slots left out, and the lit lights whose frustum makes no
 projection. A chosen light the renderer shadows reads its cone's term:
 `cones_drawn` counts the cone tiles drawn for those lights (their caster
-draws join `e3.tiles`, their receivers `e3.marks`) and `cones_kept` the
+draws join `vibey.tiles`, their receivers `vibey.marks`) and `cones_kept` the
 lights left undrawn because their cone could not be. `sun_tiles_offscreen` counts offscreen casters for which the graph
 submits a receiver draw, summed across views. A cached tile can have
 receiver draws with no redraw. The
 guest's light selections are in `render.scene.views`.
-Retail graph draws omit `e3`.
+Retail graph draws omit `vibey`.
 
 ### render.capture_clip: switch and writer limits
 
@@ -1104,18 +1104,18 @@ additional display-rate replays reuse the guest frame.
   `scene_host_lights_drawn`, `scene_host_lights_kept` and
   `scene_host_lights_unread` (the host's own lights, ML5, drawn by the
   light passes, made but kept, and whose constants did not read),
-  `scene_e3_lights_drawn`, `scene_e3_lights_kept`,
-  `scene_e3_lights_unread` and `scene_e3_lights_shadowed` (E3's chosen
-  lights beyond the guest's, queued as E3 stages, ready but not queued,
+  `scene_vibey_lights_drawn`, `scene_vibey_lights_kept`,
+  `scene_vibey_lights_unread` and `scene_vibey_lights_shadowed` (Vibey's chosen
+  lights beyond the guest's, queued as Vibey stages, ready but not queued,
   with no constants to draw from, and handed to the host with their
   shadowed implementations over the renderer's cone shadow),
-  `scene_e3_first_person_lights_drawn`, `scene_e3_first_person_lights_kept`,
-  `scene_e3_first_person_lights_unread` and
-  `scene_e3_first_person_lights_far` (E3's chosen first-person lights
-  retail's first-person pass did not record: queued as E3 stages over the
+  `scene_vibey_first_person_lights_drawn`, `scene_vibey_first_person_lights_kept`,
+  `scene_vibey_first_person_lights_unread` and
+  `scene_vibey_first_person_lights_far` (Vibey's chosen first-person lights
+  retail's first-person pass did not record: queued as Vibey stages over the
   first-person parts, ready but not queued, with no constants, and whose
-  sphere does not reach the eye), `scene_e3_first_person_parts` and
-  `scene_e3_first_person_parts_left` (the first-person object parts
+  sphere does not reach the eye), `scene_vibey_first_person_parts` and
+  `scene_vibey_first_person_parts_left` (the first-person object parts
   offered with them, and those left out: subparts, auxiliary depth or no
   rows),
   `scene_light_entries` and
@@ -1286,7 +1286,7 @@ additional display-rate replays reuse the guest frame.
   fractional grids, and `scene_owned_scaled_refused_<reason>` counts the
   scaled owner's refusals by their first reason: `grid` (an axis
   minifies or passes the scale limit), `two_copies`, `busy`, `sealed`,
-  `history` (1x E3 with older pixels), `targets`, `live_views`,
+  `history` (1x Vibey with older pixels), `targets`, `live_views`,
   `samples` and `stages` ([framescene.md](../../rewrites/frame-scene/frame-scene.md),
   slice 8, "Fractional grids").
   The private renderer reports its own publication queue in
@@ -1335,7 +1335,7 @@ additional display-rate replays reuse the guest frame.
 ### render.parity: reference readback and scale details
 
   before gamma, at its display scale. The reference requires Retail display
-  lighting. An E3 display returns `UNAVAILABLE` because its scaled shadow
+  lighting. a Vibey display returns `UNAVAILABLE` because its scaled shadow
   maps use a different filter from the sealed renderer's baseline. The
   worker draws that present's sealed inputs on fresh targets at the
   observed scale. Smaller auxiliary levels retain their guest dimensions.
@@ -3574,7 +3574,7 @@ Single lines whose names or values the page no longer carries.
 - `crates/rewrites/native-render/src/frame_graph/display_rate.rs`.
 - for these counters. `render.scene` includes them when the map epoch,
 - after a renderer reset. `render.scene` includes the same field when its
-- `e3.tiles`, `e3.sun_tiles`, `e3.sun`, `e3.marks` and `e3.lights`. Each row has
+- `vibey.tiles`, `vibey.sun_tiles`, `vibey.sun`, `vibey.marks` and `vibey.lights`. Each row has
 - `name`, submitted `draws` and `gpu_ns` (null for an empty or unmeasured
 - `H2_BOOT_GFX_BETWEEN=N` writes the first N display frames between
 - `render.capture_clip {"tick":9000,"ticks":180,"fps":120}` arms a clip on

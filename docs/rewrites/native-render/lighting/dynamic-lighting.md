@@ -68,9 +68,9 @@ where that design's checkpoint stops it or its fit refuses a level.
 | Object lighting record | `0x78` bytes per drawn object, computed by the guest each frame; `frame_scene::Lighting` | per frame | What the lit object programs read. Retail fills it with fake lights taken from lightmap samples (**P\***, Chen). What each input means is not read ([native-objects.md](../objects/native-objects.md), "Object lighting") |
 | Sky lights | `sky +0x78`: yaw and pitch (**E**); a parameters record with flags, colour, power, falloff distance and cutoff angle (**V**, values only; `crates/formats/tags/src/defs/sky_.txt`) | 71 lights on 91 skies: 67 skies have one, 2 have two, 22 none (**V**, [sky.md](../../../tools/h1/assets/sky.md)) | The sun's direction. Its colour and power are on the disc; how the bake scaled them is not known, and slice 1 fits it |
 | Light definitions | `ligh`: shape, radius or cone, falloff, cutoff, two colour pairs, brightness, gel, the no-shadow bit ([effects.md](../../../formats/tags/effects.md)) | 1,596 records (**V**) | Local lights, with their scenario placements, attachments and effect parts (`h2 lights`) |
-| Live lights | the light datum array, 350 records, settled at the per-light pass ([e3-lighting.md](e3-lighting.md), "The light record") | per frame | Retail already draws these as additive per-light passes over shadow buffers (layers 10 to 13) |
+| Live lights | the light datum array, 350 records, settled at the per-light pass ([vibey-lighting.md](vibey-lighting.md), "The light record") | per frame | Retail already draws these as additive per-light passes over shadow buffers (layers 10 to 13) |
 | Material bake inputs | the `shad +0x0c` parameter block: a self-illumination map, a colour and scalars (`crates/formats/tags/src/defs/shad.txt`) | 239 of 2,288 distinct tags have the colour and the map (**V**) | The draw path never reads the block (**E**). **S**: these are the bake's emitter inputs; the official tools name per-material lightmap power, half-life and diffuse scale (**P**, c20 materials) |
-| Self-illumination, environment maps, transfer lighting | layers 7, 8 and 5 (e3-lighting.md, "Pass taxonomy") | 3,417, 977 and 126 passes (**V**) | Additive and independent of the lightmap. Unchanged by the mode |
+| Self-illumination, environment maps, transfer lighting | layers 7, 8 and 5 (vibey-lighting.md, "Pass taxonomy") | 3,417, 977 and 126 passes (**V**) | Additive and independent of the lightmap. Unchanged by the mode |
 | Geometry | `tags::structure`, `tags::model`, [collision.md](../../../formats/tags/collision.md) | the whole level and every model | Shadow casters and rays, including what the camera cannot see |
 
 ### What is missing
@@ -104,7 +104,7 @@ frame, against a 16.7 ms frame at 60 fps. All are **Estimate**. The base:
 
 - shadowlab on an M1 Max at 4x: a sun map with one tap 1.13 ms, nine taps
   2.67 ms; a six-face point light 2.93 ms and 6.26 ms
-  ([notes/e3-lighting.md](../notes/e3-lighting.md)). Its sun map is 8192
+  ([notes/vibey-lighting.md](../notes/vibey-lighting.md)). Its sun map is 8192
   texels on a side at 4x and the level does not cast.
 - A base M3 scores about 46,000 to 48,000 in Geekbench Metal against
   105,000 to 112,000 for an M1 Max (**P\***), so M1 Max times are
@@ -117,7 +117,7 @@ frame, against a 16.7 ms frame at 60 fps. All are **Estimate**. The base:
 |---|---|---|---|
 | a | Direct lights and shadow maps only, no lightmap | 2 to 3.5 ms for the sun; 0.3 to 0.5 ms per shadowed spot (1024 map), 0.6 to 1 ms per shadowed sphere (six 512 faces) | **Breaks it.** Shadows are black or a flat ambient, interiors lose the light their emitters baked in. The `tex_bump` family carries an implementation lit from engine vectors, which the record builder selects on a BSP without a lightmap group (native-world.md, "Material translation"); this approach is that look |
 | b1 | a, plus indirect light baked by us offline (lightmap atlas or an irradiance volume) | as a; the baked term costs one fetch | **A relight.** Consistent, but not Bungie's bounce and missing the emitters that are not on the disc. Needs tuning per level and never converges on retail |
-| b2 | a, plus probes updated at run time (DDGI) | 3 to 5 ms more, and it needs ray tracing | **Breaks it.** Leaks through thin walls are the method's known weakness (**P**, Toth), and a level's clusters are open sheets: on Zanzibar none of 28 pieces is closed (**V**, notes/e3-lighting.md) |
+| b2 | a, plus probes updated at run time (DDGI) | 3 to 5 ms more, and it needs ray tracing | **Breaks it.** Leaks through thin walls are the method's known weakness (**P**, Toth), and a level's clusters are open sheets: on Zanzibar none of 28 pieces is closed (**V**, notes/vibey-lighting.md) |
 | b3 | Screen-space ambient occlusion or GI on top | 1 to 1.5 ms at half resolution for occlusion; more for GI | **Degrades it.** The lightmap already holds occlusion; a second darkening shows as dirt in corners. Screen-space GI needs a temporal filter, and the renderer has no motion vectors |
 | c | Hardware ray tracing: shadows or GI by ray query | over 12 ms for one shadow ray per pixel; 4 to 5 ms at half resolution with an upsample | Shadows would match the hybrid's; GI as b2. Over budget, and experimental in wgpu (below) |
 | d | Hybrid: the retail lightmap for indirect, the sun's direct part live | 2 to 3.5 ms | **Closest, and better where it differs**: objects cast and receive the sun, edges are as sharp as the shadow map instead of the lightmap. Equal to retail by construction when the live shadow equals the baked one |
@@ -425,15 +425,15 @@ translator option, before any shadow map exists.
   arms drew the same scene. Slice 0 adds GPU time per pass group to
   `render.stats`, because every later render lane needs it too.
 
-## Shared with E3 lighting
+## Shared with Vibey lighting
 
-[e3-lighting.md](e3-lighting.md) and this page want the same machinery
-with different settings. E3 lighting wants hard one-tap edges, per-pixel
+[vibey-lighting.md](vibey-lighting.md) and this page want the same machinery
+with different settings. Vibey lighting wants hard one-tap edges, per-pixel
 dynamic lights and a darker ambient; this mode wants retail's look with a
 live sun. Its target look says lightmaps give the ambient only and direct
 light is dynamic, which is the split.
 
-| Piece | This page | E3 lighting |
+| Piece | This page | Vibey lighting |
 |---|---|---|
 | The sun's direction from `sky` | slice 1 | its sun shadows from objects |
 | Sun cascades and their caster gather | slices 3 and 4 | the same maps, sampled with one tap |
@@ -486,15 +486,15 @@ them on the tenant path would be written twice.
 | 3 | **The sun on the world.** Cascades from the static world, `I + D · S` in layer 3, the setting's value | GPU tests on an invented wall and occluder; captures differ from retail only near baked sun-shadow edges; the cost from `render.stats` against slice 0's estimate |
 | 4 | **Objects cast.** Casters in the scene, skinned depth draws with blended rows | `sim.hashes` equal; a capture with an object's shadow on sunlit ground; the `alpha = 1` frame equal to the 30 fps frame |
 | 5 | **Objects receive.** Read what the lighting record's inputs mean from the lit vertex programs, shadow the record's direct term per pixel, split the per-vertex buckets | a differential on invented records; captures of a character under a ledge |
-| 6 | **Local lights.** A shadow map for every typed light, no cap on lights in view | shared with E3 lighting's per-pixel lights; `render.compare` with one light, shadow on and off |
+| 6 | **Local lights.** A shadow map for every typed light, no cap on lights in view | shared with Vibey lighting's per-pixel lights; `render.compare` with one light, shadow on and off |
 
 Slices 3 and 4 as built: `h2 lighting split <map> --light <sky id> --install` writes the `I` and `D` pages and a manifest with the sun's direction under `<data>/sunlight/<map>-bsp<N>/`. At map load, with that bundle present and the same gate as the lamp bake, the world's layer-3 programs are translated with `sun_stage` (the lightmap fetch becomes `I + D * S`) and `Lighting::Dynamic` selects that program arm. Each view fits three cascades (2048 squared, practical splits, texel-snapped spheres) and draws the static world and the scene's `nearby_casters` (skinned by the blended nodes) into them ahead of the world draws, through `ExternalDraws::writes`. Without a bundle the row logs once and draws retail. Parts that are alpha-tested cast solid shadows, the mirror pass keeps retail lightmaps, a live shader refresh drops the sun arm, and the cascades are redrawn every frame.
 
 Slice 5 gives objects the sun's shadow. An object's base layer-3 pass that reads its lighting is translated with `PixelOptions::sun_receive`, and scales its diffuse by `1 - share * (1 - S)`, `S` the cascade lookup and `share` the direct part of its lighting record (`sun_world::direct_share`). A zero share or a block that is off leaves the colour retail's.
 
-Slice 6 gives each typed light a shadow, behind the same Lighting `dynamic` value. A light the guest draws with a sphere or frustum volume is a local light (`local_shadows::Candidate::of`). Each game view's world stage ranks its lights, the edge of their reach nearest the eye first and then the brighter, and `local_shadows::plan` gives them faces in that order until the depth array's layers are used. There is no cap on lights, because `cone_shadows::SHADOW_CAP` is E3's atlas slots and does not apply in Dynamic.
+Slice 6 gives each typed light a shadow, behind the same Lighting `dynamic` value. A light the guest draws with a sphere or frustum volume is a local light (`local_shadows::Candidate::of`). Each game view's world stage ranks its lights, the edge of their reach nearest the eye first and then the brighter, and `local_shadows::plan` gives them faces in that order until the depth array's layers are used. There is no cap on lights, because `cone_shadows::SHADOW_CAP` is Vibey's atlas slots and does not apply in Dynamic.
 
-A light that does not fit is named once with `logging::gap!` and is lit with no shadow. The faces are drawn after the cascades from the same world and caster meshes. Each light's layer-11 receiver, compiled with `PixelOptions::local_shadow`, takes `xps_local_lit` where it compared the guest's map, and layers 14, 12 and 13 follow as before with no target 9, caster draw or freeze. Retail and E3 draw as before; where each piece lives is in [notes/2026-11-30-dynamic-lighting-slices-5-6.md](../../../graphics/notes/2026-11-30-dynamic-lighting-slices-5-6.md).
+A light that does not fit is named once with `logging::gap!` and is lit with no shadow. The faces are drawn after the cascades from the same world and caster meshes. Each light's layer-11 receiver, compiled with `PixelOptions::local_shadow`, takes `xps_local_lit` where it compared the guest's map, and layers 14, 12 and 13 follow as before with no target 9, caster draw or freeze. Retail and Vibey draw as before; where each piece lives is in [notes/2026-11-30-dynamic-lighting-slices-5-6.md](../../../graphics/notes/2026-11-30-dynamic-lighting-slices-5-6.md).
 
 ## Risks and open choices
 
@@ -529,7 +529,7 @@ Choices for the owner, with the design's pick:
 |---|---|---|
 | What "dynamic" means | the hybrid split; our own bake (b1); runtime GI (b2, c); indirect light relit live over transport traced offline ([live-gi.md](live-gi.md)) | the hybrid; the owner's choice is the live indirect term, with the hybrid under it |
 | The setting | a third value of the Lighting row; a row of its own | a third value |
-| Edge filter in `dynamic` | soft, sized to the bake's penumbra; hard, as E3 | soft; hard stays `e3` |
+| Edge filter in `dynamic` | soft, sized to the bake's penumbra; hard, as Vibey | soft; hard stays `vibey` |
 | When the bake runs | at first load of a level, cached; only by the command | at first load, with the command for all maps at once |
 | Where the runtime slices land | after FrameScene slice 6; on the tenant path at once | after slice 6 |
 | A moving sun | not designed; designed | not designed |
@@ -590,9 +590,9 @@ Read 2026-11-20, all public, nothing copied, no leaked file opened.
 [framescene.md](../../frame-scene/frame-scene.md), [native-renderer.md](../native-renderer.md),
 [native-world.md](../world/native-world.md), [native-objects.md](../objects/native-objects.md),
 [native-lights.md](native-lights.md), [native-shadows.md](native-shadows.md),
-[e3-lighting.md](e3-lighting.md), [live-gi.md](live-gi.md), [pstencil.md](../post/pstencil.md),
+[vibey-lighting.md](vibey-lighting.md), [live-gi.md](live-gi.md), [pstencil.md](../post/pstencil.md),
 [high-resolution.md](../post/high-resolution.md),
 [lighting.md](../../../formats/tags/lighting.md),
 [structure-bsp.md](../../../formats/tags/structure-bsp.md),
 [shader-instances.md](../../../formats/tags/shader-instances.md),
-[notes/e3-lighting.md](../notes/e3-lighting.md).
+[notes/vibey-lighting.md](../notes/vibey-lighting.md).

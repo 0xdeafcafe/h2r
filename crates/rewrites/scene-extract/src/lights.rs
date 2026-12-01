@@ -1,4 +1,4 @@
-//! Dynamic-light candidates for FrameScene (docs/rewrites/native-render/lighting/e3-lighting.md,
+//! Dynamic-light candidates for FrameScene (docs/rewrites/native-render/lighting/vibey-lighting.md,
 //! slice L2). The main view's visibility gather has already culled the
 //! light spheres. The guest's ranked and faded draw list is observed
 //! separately at the light-pass entries.

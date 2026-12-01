@@ -231,7 +231,7 @@ The loop at `0x000404b0` replays each nonempty slot in order. It has no BSP trav
 
 At the dynamic passes' constants call (`0x000311c8` return site), the source record tail includes the attachments that the item walk processes. Rust assigns one slot per dynamic light in order, copies each bit-10 record, and stops copying when the slot fills. Lights past the slot cap contribute records to the last slot.
 
-At first-person entry, `first_person::slots` compares the number of slots, light handles and complete record sequences with the guest table. The E3 light choice uses the Rust handles when equal and the guest handles otherwise. The replay and its mode filter are described in [native-light-gather.md](../lighting/native-light-gather.md#the-first-person-lights-e-0x000404b0-0x000402b0-0x0003fd70).
+At first-person entry, `first_person::slots` compares the number of slots, light handles and complete record sequences with the guest table. The Vibey light choice uses the Rust handles when equal and the guest handles otherwise. The replay and its mode filter are described in [native-light-gather.md](../lighting/native-light-gather.md#the-first-person-lights-e-0x000404b0-0x000402b0-0x0003fd70).
 
 ### The differential
 

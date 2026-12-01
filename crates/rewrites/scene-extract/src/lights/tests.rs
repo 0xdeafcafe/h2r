@@ -192,7 +192,7 @@ fn light_candidate_scene_hash_is_independent_of_lighting_setting() {
             .find_map(|line| line.strip_prefix("scene hash "))
             .unwrap().to_owned()
     };
-    assert_eq!(hash("retail"), hash("e3"));
+    assert_eq!(hash("retail"), hash("vibey"));
 }
 
 #[test]

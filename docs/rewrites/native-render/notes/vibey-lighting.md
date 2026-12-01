@@ -1,6 +1,6 @@
-# E3 lighting: measurements and prototype results
+# Vibey lighting: measurements and prototype results
 
-Evidence for [e3-lighting.md](../lighting/e3-lighting.md). Entries are dated, newest
+Evidence for [vibey-lighting.md](../lighting/vibey-lighting.md). Entries are dated, newest
 first. Nothing here states what the code does today; the design page does.
 The page's text was recorded at docs revision `af931e2fe`; the shadow
 prototype was `crates/tools/viewer/src/bin/shadowlab` (last at `25c47e967`; the
@@ -101,9 +101,9 @@ constant 41 with the shadow direction. The same procedure on the rigid
 into world space before the dot with incident input `v5`.
 
 ```sh
-h2 extract-shaders --disc "$H2_DISC" --out "$TMPDIR/e3-vsh"
-awk -F '\t' '$4 ~ /shadow_buffer_application_lightmap:[0-9]+$/ {print $1}' "$TMPDIR/e3-vsh/manifest.tsv" |
-  while read -r file; do cargo run -p shaders --example corpus -- "$TMPDIR/e3-vsh" --dump "$file"; done
+h2 extract-shaders --disc "$H2_DISC" --out "$TMPDIR/vibey-vsh"
+awk -F '\t' '$4 ~ /shadow_buffer_application_lightmap:[0-9]+$/ {print $1}' "$TMPDIR/vibey-vsh/manifest.tsv" |
+  while read -r file; do cargo run -p shaders --example corpus -- "$TMPDIR/vibey-vsh" --dump "$file"; done
 h2 disasm 0x00048ee0 110
 ```
 
@@ -145,7 +145,7 @@ matching, denominator and checksum rules are in
 The per-BSP output from that revision has not been measured here.
 
 ```sh
-cargo run -p cli --bin h2 -- lighting --all --disc "$H2_DISC" > "$TMPDIR/e3-lighting-census.txt"
+cargo run -p cli --bin h2 -- lighting --all --disc "$H2_DISC" > "$TMPDIR/vibey-lighting-census.txt"
 ```
 
 ## 2026-11-20: budget arithmetic for the native design
@@ -153,7 +153,7 @@ cargo run -p cli --bin h2 -- lighting --all --disc "$H2_DISC" > "$TMPDIR/e3-ligh
 Read at `00dd7430f`. No run: arithmetic on the 2026-11-16 prototype results
 below, for the "Budget" table on the design page. Every figure is an
 estimate until slice L4 of the design measures a frame on the lab laptop
-(`h2 lab run --env H2_LIGHTING=e3`, the design page's "Slices").
+(`h2 lab run --env H2_LIGHTING=vibey`, the design page's "Slices").
 
 - **Machine factor.** The prototype ran on an M1 Max and the target is an
   M3. The M3's GPU is taken as half as fast, so prototype times are
@@ -217,7 +217,7 @@ checks in the Xbox programs.
 
 ## 2026-11-16: the Lighting setting in levels
 
-Method: `h2 run` with `H2_BOOT_GFX` at `H2_RENDER_SCALE=2`, retail and E3
+Method: `h2 run` with `H2_BOOT_GFX` at `H2_RENDER_SCALE=2`, retail and Vibey
 lighting, the first level (Old Mombasa, `03a_oldmombasa`, to present 4087) and
 The Heretic. Reproduce with `H2_BOOT_GFX_SHADOWS=N` and
 `H2_BOOT_GFX_LIGHTING_AB=1` (see "The Lighting setting" on the design
@@ -225,7 +225,7 @@ page). Machine: the owner's Mac, Metal.
 
 The first level runs, Old Mombasa
 (`03a_oldmombasa`, to present 4087) and The Heretic, at 2x, showed every
-Old Mombasa frame byte for byte the same with and without E3. That is the
+Old Mombasa frame byte for byte the same with and without Vibey. That is the
 frames, not the path:
 
 - Layers 10 and 11 are the game's only shadow-map path. Shadow generate
@@ -252,10 +252,10 @@ frames, not the path:
   spots around the cinematic's lights; whether those frames held a shadow
   pass was not recorded.
 
-`e3_shadow_maps_survive_halos_render_target_pool` (render_scale.rs) runs
+`vibey_shadow_maps_survive_halos_render_target_pool` (render_scale.rs) runs
 that order for three frames: shadow pass, a colour level over the map's
 bytes drawn, swap. The map goes through the mirror every frame, and the
-last frame's E3 image is the single-pass scene's exactly, at 1x, 2x and
+last frame's Vibey image is the single-pass scene's exactly, at 1x, 2x and
 4x; it differs from retail's at the shadow's edges and nowhere else
 (within two map texels of the caster's outline); the guest's bytes and the
 reference's frame are the plain backend's.
@@ -263,17 +263,17 @@ reference's frame are the plain backend's.
 To catch the frames that do have shadows, the draw diagnostics list them
 (`shadow-map frames K  a-b, c, ...`, frames that drew with a depth texture
 bound) and `H2_BOOT_GFX_SHADOWS=N` writes the first N of them, the same
-frames in a retail and an E3 run.
+frames in a retail and a Vibey run.
 
 The first such run (to present 4000) listed 23 frames, `1745-1747,
-3981-4000`, and all 21 pairs were byte for byte the same in retail and E3.
+3981-4000`, and all 21 pairs were byte for byte the same in retail and Vibey.
 They were also entirely black, at 2x and at 1x, in both runs: the first
 frames after the level loads, still faded out, and a cut to black in the
 opening cinematic, under which the game still draws its lights' shadow
 passes (21 of them sampled the 2x copy). So `H2_BOOT_GFX_SHADOWS` now skips
 all-black frames and keeps looking.
 
-Run to present 8000, the lit frames differed between retail and E3, and
+Run to present 8000, the lit frames differed between retail and Vibey, and
 between two retail runs just as much, 1x frames included: this deep, two
 headless runs are not the same run. Polled visibility tests answer
 "incomplete" depending on host timing (d3d.md, "Visibility tests"; the
@@ -282,16 +282,16 @@ and preemptions differ too. So the comparison is made inside one run:
 `H2_BOOT_GFX_LIGHTING_AB=1` (`d3d::LightingAb`) puts a second view over the
 scaled backend, using it as its reference. The inner backend answers the
 guest from its 1x reference and draws the retail view; the outer view draws
-the same calls at the same scale with E3. Each captured frame is written as
-`frame-N-retail.png` and `frame-N-e3.png`.
-`the_lighting_ab_draws_retail_and_e3_from_one_run` (render_scale.rs) runs
+the same calls at the same scale with Vibey. Each captured frame is written as
+`frame-N-retail.png` and `frame-N-vibey.png`.
+`the_lighting_ab_draws_retail_and_vibey_from_one_run` (render_scale.rs) runs
 the pool order through it at 2x and 4x. Each image is byte for byte what
 a run in that mode alone draws, the two differ only within two map texels
 of the caster's outline, and the 1x reference and the guest's bytes are
 the plain backend's.
 
 The first A/B run (to present 8000, pairs from frame 4012) had all 40
-pairs byte for byte the same, with the E3 view drawing 273,913 shadow draws
+pairs byte for byte the same, with the Vibey view drawing 273,913 shadow draws
 and sampling 4,021 2x maps. Those frames are a blurred cinematic shot:
 each view's image is the 1x reference's, every pixel repeated 2x2
 (against a nearest upscale of `frame-N-1x.png` the mean difference is
@@ -427,7 +427,7 @@ Agreement, as a share of pixels facing the light:
   detail, whether silhouettes change enough to pop.
 - **Look.** Red and cyan in the grids: red is shadow only the volume casts,
   cyan only the map. Edge acne or peter-panning in `map-hard`, and how far
-  `map-pcf` softens the hard edge the E3 look wants.
+  `map-pcf` softens the hard edge the Vibey look wants.
 - **Not covered yet.** Alpha-tested casters (grates, foliage) are drawn
   solid by both techniques: the prototype does not read materials. Poses: models are
   drawn unposed, as the model viewer draws them. Cascades: one sun map only.
@@ -464,7 +464,7 @@ a mixture of spheres and no-shadow cones. The fixture compares sealed
 scene hashes in separate processes with each lighting setting.
 
 For the in-game check, use the same image, snapshot and recorded inputs
-on the lab laptop with `H2_LIGHTING=retail` and `H2_LIGHTING=e3`.
+on the lab laptop with `H2_LIGHTING=retail` and `H2_LIGHTING=vibey`.
 Keep the native renderer enabled. Take `h2 agent render.scene` at
 matching ticks and compare `tick`, `hash` and the per-view counts
 `lights_candidates`, `lights` and `lights_with_constants`. Compare

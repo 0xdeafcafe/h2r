@@ -37,7 +37,7 @@ The desktop shell redraws the latest frame to the resized drawable (`Shell::redr
 | Scales | the frame buffers, the depth buffer, the textures the game builds over both, and any render target the size of the back buffer |
 | Stays at guest size | the small square targets (bloom, blur, reflection and shadow buffers) |
 | One ratio per axis | 3840x2160 is 6 host pixels per guest pixel horizontally and 4.5 vertically; scissors, viewports and clears share rounded edges; fixed-size blur targets keep their texel spacing |
-| Shadow maps | scale only with E3 lighting: the view keeps a scaled copy of each depth level and samples it with one tap ([e3-lighting-setting.md](../../../graphics/e3-lighting-setting.md)) |
+| Shadow maps | scale only with Vibey lighting: the view keeps a scaled copy of each depth level and samples it with one tap ([vibey-lighting-setting.md](../../../graphics/vibey-lighting-setting.md)) |
 | MSAA, forced anisotropy | not built; both would be view-only |
 
 In offline play the guest walk always selects retail geometry whatever the LOD setting; the display draws the chosen selection through the substituting render paths ([projected size and level of detail](../../engine/occlusion-culling.md#projected-size-and-level-of-detail)).
@@ -133,7 +133,7 @@ Fixed-size intermediates keep their guest dimensions. When a draw pairs a guest-
 | Textures and the colour surface over the depth buffer (`0x509368`, `0x50936C`, `0x509370`) | Scale: built from the view's depth buffer | The menu's fog and distortion pass reads depth per pixel. Made on the GPU (see "Depth as a texture"). |
 | A render-to-texture level the size of the back buffer | Scale | Halo-2-HD reports one such intermediate, texaccum ([prior art](high-resolution-prior-art.md)). Left at 640x480 it would undo the feature. |
 | Fixed-size square targets (the `0x14850` 64x64 pair, the 128x128 and 512x512 targets seen in the first level) | Do not scale | Bloom and blur kernels are measured in texels. Scaling the target shrinks the blur on screen. |
-| Shadow maps (depth levels bound as `pNewZStencil`, sampled as `LIN_D24S8`) | 1x with retail lighting. With E3 lighting the view keeps a copy at the rounded vertical scale, at least 2x (`d3d::scaled::shadow_scale`), sampled with one tap ([e3-lighting-setting.md](../../../graphics/e3-lighting-setting.md)) | The comparison indexes the host texels it has (`textureDimensions`) at the guest's coordinate, so a bigger map needs no shader change; a sharper map with retail's 2x2 filter alone only narrows the soft edge. |
+| Shadow maps (depth levels bound as `pNewZStencil`, sampled as `LIN_D24S8`) | 1x with retail lighting. With Vibey lighting the view keeps a copy at the rounded vertical scale, at least 2x (`d3d::scaled::shadow_scale`), sampled with one tap ([vibey-lighting-setting.md](../../../graphics/vibey-lighting-setting.md)) | The comparison indexes the host texels it has (`textureDimensions`) at the guest's coordinate, so a bigger map needs no shader change; a sharper map with retail's 2x2 filter alone only narrows the soft edge. |
 | Ordinary textures | Never | They are the game's assets. |
 
 A render-to-texture level is classified by its guest size against the back buffer's guest size, checked when the host surface is created. An allow-list by render-target index (`0x14bc0` selects targets by index) is the fallback if a level needs an exception.
@@ -203,7 +203,7 @@ Feedback snapshots on equal-size surfaces copy exact host texels. Explicit guest
 Three rules follow:
 
 1. Texture-size uniforms take the guest size: `tex_scale` for texel-addressed (`LIN_`) textures, and the stage dimensions the engine writes into vertex constants ([shader-instances.md](../../../formats/tags/shader-instances.md), "Engine inputs"; those come from guest slots and need nothing).
-2. Code that indexes texels uses the host texture's real dimensions for the index and the guest size for the coordinate. The shadow comparison (`floor(uv * size)`, [shaders.md](../../../formats/shaders/shaders.md), "Shadow maps") is the one known case and matters for E3 lighting's scaled shadow maps.
+2. Code that indexes texels uses the host texture's real dimensions for the index and the guest size for the coordinate. The shadow comparison (`floor(uv * size)`, [shaders.md](../../../formats/shaders/shaders.md), "Shadow maps") is the one known case and matters for Vibey lighting's scaled shadow maps.
 3. Passes whose source and target are both unscaled are untouched, which is the main reason to leave the blur chain at guest size.
 
 ### Half-pixel shift
@@ -408,4 +408,4 @@ The wide view's remaining work, in order:
 
 ## Related
 
-[d3d.md](../../../graphics/d3d.md), [render-thread.md](../../render-bridge/render-thread.md), [e3-lighting.md](../lighting/e3-lighting.md), [shaders.md](../../../formats/shaders/shaders.md), [settings-menu.md](../../../formats/settings/settings-menu.md), [high-resolution-widescreen.md](high-resolution-widescreen.md), [high-resolution-prior-art.md](high-resolution-prior-art.md), [notes](../../../graphics/notes/high-resolution-seams-and-text.md).
+[d3d.md](../../../graphics/d3d.md), [render-thread.md](../../render-bridge/render-thread.md), [vibey-lighting.md](../lighting/vibey-lighting.md), [shaders.md](../../../formats/shaders/shaders.md), [settings-menu.md](../../../formats/settings/settings-menu.md), [high-resolution-widescreen.md](high-resolution-widescreen.md), [high-resolution-prior-art.md](high-resolution-prior-art.md), [notes](../../../graphics/notes/high-resolution-seams-and-text.md).

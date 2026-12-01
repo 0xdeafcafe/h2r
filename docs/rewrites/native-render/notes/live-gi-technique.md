@@ -13,7 +13,7 @@ Costs are per display frame on a base M3 at render scale 4 (2560x1920,
 
 - **A texture tap over the whole frame costs about 0.44 ms**
   (**Estimate**): shadowlab on an M1 Max at 4x took 2.67 ms with nine
-  shadow taps and 1.13 ms with one ([notes/e3-lighting.md](e3-lighting.md)),
+  shadow taps and 1.13 ms with one ([notes/vibey-lighting.md](vibey-lighting.md)),
   so 0.19 ms a tap, times the 2.3 dynamic-lighting.md takes for an M3.
   That is 0.09 ms per million taps. A comparison tap into an 8192 map is
   dearer than most, so it is an upper figure.
@@ -45,7 +45,7 @@ Why relit transport fits this game:
 
 - **The level is small and static.** Zanzibar's BSP is 12,462 cluster
   triangles and 3,727 in instance definitions (**V**,
-  [notes/e3-lighting.md](e3-lighting.md)). Tracing it once is
+  [notes/vibey-lighting.md](vibey-lighting.md)). Tracing it once is
   cheap, and the level BVH is the tool for it: a CPU BVH of the
   structure geometry with a ray query and sun visibility, which this
   design depends on and does not build.

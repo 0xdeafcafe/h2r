@@ -6,7 +6,7 @@
 //! retail's draw threshold gets one stage after its last opaque stage.
 //!
 //! The stage is the sun tiles' pass (`sun_tiles_gpu::SunShadows`, the
-//! design in docs/rewrites/native-render/lighting/e3-lighting-sun.md): each caster's skinned
+//! design in docs/rewrites/native-render/lighting/vibey-lighting-sun.md): each caster's skinned
 //! mesh is drawn into its tile of one depth atlas along its lighting
 //! sample's direction, and its receivers multiply the scene's colour
 //! against the tile at the guest's W-buffer depth. The frame's first

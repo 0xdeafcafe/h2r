@@ -188,7 +188,7 @@ fn last_run(t: &Temp, key: &str) -> std::path::PathBuf {
     let dir = t.path("runs/1");
     std::fs::create_dir_all(&dir).unwrap();
     let mut shots = Vec::new();
-    for name in ["flat-ground-retail", "flat-first-e3"] {
+    for name in ["flat-ground-retail", "flat-first-vibey"] {
         let path = dir.join(format!("{name}.png"));
         crate::api::stage_checks::Picture::filled(4, 4, [9, 9, 9, 255]).write(&path).unwrap();
         shots.push(json!({"name": name, "path": path}));
@@ -237,7 +237,7 @@ fn golden_keeps_the_last_runs_shots_under_its_key_and_tier_and_clears_them() {
     let dir = crate::api::stage_checks::golden_dir(&t.path("data"), "pogo", "k1", "fast");
     assert_eq!(kept["dir"], json!(dir));
     assert!(dir.join("flat-ground-retail.png").is_file());
-    assert!(dir.join("flat-first-e3.png").is_file());
+    assert!(dir.join("flat-first-vibey.png").is_file());
     use crate::api::stage_checks::{Goldens, goldens};
     assert_eq!(goldens(&t.path("data"), "pogo", "k1", "fast"), Goldens::Here(dir.clone()));
     // Another key or tier does not compare them, and says so.

@@ -536,7 +536,7 @@ fn gpu_compares_every_function_and_format() {
     assert!(compared > 400);
 }
 
-// --- Hard shadows (E3 lighting, docs/rewrites/native-render/lighting/e3-lighting.md, "The edge") ---
+// --- Hard shadows (Vibey lighting, docs/rewrites/native-render/lighting/vibey-lighting.md, "The edge") ---
 
 /// The programs the golden files hold: retail's lookups as the game's
 /// first level uses them (linear PROJECT3D `GREATER` on D24) and a point
@@ -632,11 +632,11 @@ fn retail_shadow_lookups_are_unchanged() {
     assert!(!json.contains("sharp_shadow"), "{json}");
 }
 
-/// E3's translation: one `textureLoad` per shadow stage and no filter
+/// Vibey's translation: one `textureLoad` per shadow stage and no filter
 /// weights, at the stage's coordinate or the mean of its group's.
 #[test]
-fn e3_shadow_lookups_are_one_tap() {
-    golden("shadow_e3.wgsl", &golden_text(Form::Hard));
+fn vibey_shadow_lookups_are_one_tap() {
+    golden("shadow_vibey.wgsl", &golden_text(Form::Hard));
     for (name, d, opts) in golden_programs(Form::Hard) {
         let ps = psh::translate(&d, &opts);
         for i in 0..2 {

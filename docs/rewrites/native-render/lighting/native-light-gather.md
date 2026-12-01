@@ -266,7 +266,7 @@ Guest state: the table and `[0x00509440]` (read), the record tail and `[0x004c0b
 
 ### L8: the passes typed (L)
 
-This slice belongs to the light-gather sequence. Extracting off-camera casters and measuring their effect on the simulation thread belong to the independent L8 in [e3-lighting.md](e3-lighting.md).
+This slice belongs to the light-gather sequence. Extracting off-camera casters and measuring their effect on the simulation thread belong to the independent L8 in [vibey-lighting.md](vibey-lighting.md).
 
 | Part | Behaviour |
 |---|---|
@@ -289,7 +289,7 @@ The registry rows of the five producers change to `native`. The resolved-draw li
 - **The guest's order.** Writes and guest calls are made in the order of the tables above. A light's records and lists are valid only until the next light's gather.
 - **Float state.** The x87 code (`0x00031b40`, the cluster radius in `0x00133390`) is ported through `x87::abi` under the caller's control word, and SSE under the caller's MXCSR, as `light_constants` does.
 - **No game data.** Thresholds, limits and steps are read from the image at their addresses or taken from the call site in the lifted code under test. None is written in the repository.
-- **Not in R3.** The frusta, the traversal and the part visibility (R4); the lighting selection of [e3-lighting.md](e3-lighting.md), which keeps reading `scene_extract::lights::candidates`.
+- **Not in R3.** The frusta, the traversal and the part visibility (R4); the lighting selection of [vibey-lighting.md](vibey-lighting.md), which keeps reading `scene_extract::lights::candidates`.
 
 ## Risks
 
@@ -318,4 +318,4 @@ The registry rows of the five producers change to `native`. The resolved-draw li
 
 ## Related
 
-[retire-d3d.md](../../../graphics/retire-d3d.md) (R3, R4), [native-light-gather-checks.md](../../../graphics/native-light-gather-checks.md), [native-lights.md](native-lights.md), [native-shadows.md](native-shadows.md), [native-shadow-layers.md](native-shadow-layers.md), [native-gels.md](../objects/native-gels.md), [native-renderer.md](../native-renderer.md) ("Scene list builders"), [framescene.md](../../frame-scene/frame-scene.md) (5.2, slice 3), [occlusion-culling.md](../../engine/occlusion-culling.md), [e3-lighting.md](e3-lighting.md) ("The light render path").
+[retire-d3d.md](../../../graphics/retire-d3d.md) (R3, R4), [native-light-gather-checks.md](../../../graphics/native-light-gather-checks.md), [native-lights.md](native-lights.md), [native-shadows.md](native-shadows.md), [native-shadow-layers.md](native-shadow-layers.md), [native-gels.md](../objects/native-gels.md), [native-renderer.md](../native-renderer.md) ("Scene list builders"), [framescene.md](../../frame-scene/frame-scene.md) (5.2, slice 3), [occlusion-culling.md](../../engine/occlusion-culling.md), [vibey-lighting.md](vibey-lighting.md) ("The light render path").

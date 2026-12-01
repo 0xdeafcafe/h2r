@@ -623,3 +623,11 @@ docs/dev/render-parity.md	-	repoint
 docs/engine/decal-builder-port.md	docs/rewrites/sim-effects/decal-builder-port.md	move
 docs/retail/engine-map.md	docs/retail/engine-map/README.md	move
 docs/retail/engine-map-formats.md	docs/retail/engine-map/formats.md	move
+docs/rewrites/native-render/lighting/e3-lighting.md	docs/rewrites/native-render/lighting/vibey-lighting.md	move
+docs/rewrites/native-render/lighting/e3-lighting-cones.md	docs/rewrites/native-render/lighting/vibey-lighting-cones.md	move
+docs/rewrites/native-render/lighting/e3-lighting-lights.md	docs/rewrites/native-render/lighting/vibey-lighting-lights.md	move
+docs/rewrites/native-render/lighting/e3-lighting-sun.md	docs/rewrites/native-render/lighting/vibey-lighting-sun.md	move
+docs/rewrites/native-render/notes/e3-lighting.md	docs/rewrites/native-render/notes/vibey-lighting.md	move
+docs/reviews/2026-11-20-e3-lighting.md	docs/reviews/2026-11-20-vibey-lighting.md	move
+docs/graphics/e3-lighting-setting.md	docs/graphics/vibey-lighting-setting.md	move
+docs/graphics/e3-lighting-target.md	docs/graphics/vibey-lighting-target.md	move

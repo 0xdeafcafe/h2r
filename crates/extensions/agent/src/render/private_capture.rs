@@ -430,7 +430,7 @@ mod tests {
         capture.tick_ended(7);
         let dir = Path::new("unused");
         let pass = FrameCaptureParams { pass: Some(0), ..Default::default() };
-        let lighting = FrameCaptureParams { lighting: Some(CaptureLighting::E3), ..Default::default() };
+        let lighting = FrameCaptureParams { lighting: Some(CaptureLighting::Vibey), ..Default::default() };
 
         let first = capture.arm(&pass, dir).unwrap();
         capture.tick_ended(8);
@@ -458,7 +458,7 @@ mod tests {
         )));
         c.set_private_source(Some(|_| Ok(None)));
         let p = FrameCaptureParams {
-            lighting: Some(CaptureLighting::E3),
+            lighting: Some(CaptureLighting::Vibey),
             ..Default::default()
         };
         let dir = Path::new("unused");
@@ -510,7 +510,7 @@ mod tests {
         });
         *LATEST.lock().unwrap() = Some(Arc::clone(&next));
         let later_params = FrameCaptureParams {
-            lighting: Some(CaptureLighting::E3),
+            lighting: Some(CaptureLighting::Vibey),
             tick: Some(43),
             options: None,
             pass: None,
@@ -528,7 +528,7 @@ mod tests {
         assert_eq!(error.code, code::UNAVAILABLE);
         assert_eq!(error.message, "reference present failed");
         assert!(!unclaimed.exists());
-        let b = capture(CaptureLighting::E3, Some(a.tick));
+        let b = capture(CaptureLighting::Vibey, Some(a.tick));
         for mode in [CaptureLighting::RelightOn, CaptureLighting::RelightOff] {
             let relit = capture(mode, Some(a.tick));
             assert_eq!((relit.tick, relit.present, &relit.scene_hash), (a.tick, a.present, &a.scene_hash));
@@ -546,11 +546,11 @@ mod tests {
         assert_ne!(a.path, b.path);
         assert_eq!(
             (a.lighting, b.lighting),
-            (Some(CaptureLighting::Retail), Some(CaptureLighting::E3))
+            (Some(CaptureLighting::Retail), Some(CaptureLighting::Vibey))
         );
         assert_eq!(
             *first.draws.lock().unwrap(),
-            [CaptureLighting::Retail, CaptureLighting::E3, CaptureLighting::RelightOn, CaptureLighting::RelightOff]
+            [CaptureLighting::Retail, CaptureLighting::Vibey, CaptureLighting::RelightOn, CaptureLighting::RelightOff]
         );
         let compared = compare_files(&CompareParams {
             a: a.path.clone(),
@@ -564,7 +564,7 @@ mod tests {
         c.set_private_source(Some(select));
         let old = FrameCaptureParams {
             tick: Some(42),
-            lighting: Some(CaptureLighting::E3),
+            lighting: Some(CaptureLighting::Vibey),
             options: None,
             pass: None,
             game_id: None,
@@ -600,12 +600,12 @@ mod tests {
         let e = c.arm(&with(bad, None), dir).unwrap_err();
         assert_eq!(e.code, code::INVALID_PARAMS);
         assert!(e.message.contains("options.shadows"), "{}", e.message);
-        let e3 = CaptureOptions { lighting: Some("e3".into()), ..Default::default() };
-        let e = c.arm(&with(e3.clone(), Some(CaptureLighting::Retail)), dir).unwrap_err();
+        let vibey = CaptureOptions { lighting: Some("vibey".into()), ..Default::default() };
+        let e = c.arm(&with(vibey.clone(), Some(CaptureLighting::Retail)), dir).unwrap_err();
         assert_eq!(e.code, code::INVALID_PARAMS);
         let pass = FrameCaptureParams { pass: Some(0), options: Some(CaptureOptions::default()), ..Default::default() };
         assert_eq!(c.arm(&pass, dir).unwrap_err().code, code::INVALID_PARAMS);
-        c.arm(&with(e3, Some(CaptureLighting::E3)), dir).unwrap();
+        c.arm(&with(vibey, Some(CaptureLighting::Vibey)), dir).unwrap();
         c.arm(&with(CaptureOptions::default(), None), dir).unwrap();
         // The default draw takes lighting alone; another row is named.
         let scene = Scene::new(1);

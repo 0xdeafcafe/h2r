@@ -33,7 +33,7 @@ works, and its page says which part. **Design**: written up, not built.
 | | Xbox in Developer Mode (UWP app): runs on a Series X and presents frames while the title boots; pads and levels are not verified | Partly built | [xbox](apps/uwp-host/xbox.md) |
 | Graphics | Native GPU renderer, on by default: world, objects, lights, shadows, transparents, decals, particles, fog, water, post, HUD and UI. Scene lists are built in Rust, the guest's opaque handlers are skipped, geometry is cached across frames, and anything it can't take falls back to D3D (`impl.render.native=off` turns it all off) | Built | [native renderer](rewrites/native-render/native-renderer.md) |
 | | Native and fixed resolutions, arbitrary display aspect, live resize and one copy drawn at display size in every session | Built | [high-res](rewrites/native-render/post/high-resolution.md) |
-| | E3 2003-style lighting: sharper shadow maps on the D3D path only (`H2_LIGHTING=e3`) | Built | [D3D path](graphics/e3-lighting-setting.md) |
+| | Vibey lighting (retail lighting plus a live sun and shadows): sharper shadow maps on the D3D path only (`H2_LIGHTING=vibey`) | Built | [D3D path](graphics/vibey-lighting-setting.md) |
 | | 60 and 120 fps over the 30 Hz tick: the setting, determinism harness and the frame owner's display frames between two scenes | Partly built | [high-framerate](extensions/game/high-framerate.md) |
 | Game | Expanded settings screens: Video, Controls, FOV, voice | Built | [settings](formats/settings/settings-menu.md) |
 | | Campaign skulls per profile, a Skulls page, our own skulls | Built | [skulls](extensions/game/skulls.md) |
@@ -146,7 +146,7 @@ No dates. Items move when they are measured, not when they are written down.
 
 **Later**
 
-- 60 and 120 fps over the 30 Hz tick in the game, and the rest of E3 lighting.
+- 60 and 120 fps over the 30 Hz tick in the game, and the rest of Vibey lighting.
 - Broader recording and sharing in Theater, in-game Forge tools, and Firefight with networked AI.
 - A Windows and Xbox host app.
 

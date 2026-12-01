@@ -176,7 +176,7 @@ own game cannot start (no disc, no current image, no GPU) it reports
 layer's results.
 
 The shots, and how each is taken. Every shot is taken twice from the
-same sealed scene, in `retail` and in `e3` lighting
+same sealed scene, in `retail` and in `vibey` lighting
 (`render.capture {lighting}`), and the checks run on both:
 
 - `ground`, `front`, `side`, `orbit-N`, `ruler`, `third`: a private

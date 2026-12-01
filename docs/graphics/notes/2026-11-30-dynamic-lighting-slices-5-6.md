@@ -25,7 +25,7 @@ Slice 6, local lights:
 |---|---|
 | Which lights | `local_shadows::Source::of`: a sphere volume is a sphere light, a frustum (shape code 2) is a cone as `cone_shadows::Cone::of` fits it; any other light has no source. `Candidate::of` adds the brightness and leaves out host lights |
 | Faces | a frustum has one face, its `Cone::rows`; a sphere has six, `cube_face` (+x, -x, +y, -y, +z, -z), each a 90 degree perspective a texel wider than its edge |
-| No cap | `local_shadows::plan` gives each source its faces in the caller's rank order until the depth array's layers (`max_layers`, the device's limit up to 1024) are used; a source that does not fit is in `Plan::refused`. `cone_shadows::SHADOW_CAP` is E3's atlas slots and is not read |
+| No cap | `local_shadows::plan` gives each source its faces in the caller's rank order until the depth array's layers (`max_layers`, the device's limit up to 1024) are used; a source that does not fit is in `Plan::refused`. `cone_shadows::SHADOW_CAP` is Vibey's atlas slots and is not read |
 | The rank | `local_shadows::rank`: the distance from the view's eye to the edge of the light's reach (0 inside it) first, then the brighter light, then the lower datum |
 | The offer | `Glue::frame_light_items` offers the guest's lights that have a source to their view (`local_shadows::offer`); the view's `WorldPass` takes them when it records |
 | The frame | `GpuWorld::sun_frame` (`local_frame`) ranks and plans the offer, names each refused light once with `logging::gap!`, makes the buffers and depth array (`LocalShadowMaps::prepare`) and publishes them for the device (`local_shadows::publish`); `SunFrame::record` draws the faces after the cascades. A view with no sun frame withdraws the last one |
@@ -35,4 +35,4 @@ Slice 6, local lights:
 | The sequence | `Glue::shadowed_light` with `local`: layers 11, 14, 12 and 13 as the guest's shadowed light draws them, with no target 9, caster draw or freeze. `RunPass::draws` gives each receiver its light's record by datum (`LocalDraw`, `xps.eye.w` the record plus one); a light with no record, or a view with no frame, draws no receiver and is lit |
 
 A pass compiled without `local_shadow` is retail's program byte for byte,
-and retail and E3 draw the guest's and E3's own passes as before.
+and retail and Vibey draw the guest's and Vibey's own passes as before.

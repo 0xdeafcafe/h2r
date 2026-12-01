@@ -88,7 +88,7 @@ fn shoot_pauses_at_one_tick_and_shoots_each_camera_in_both_lightings() {
         .iter()
         .map(|p| p["lighting"].as_str().unwrap())
         .collect();
-    assert_eq!(lightings, ["retail", "e3", "retail", "e3"]);
+    assert_eq!(lightings, ["retail", "vibey", "retail", "vibey"]);
     // Every capture asks for the tick the game paused at.
     assert!(game.params("render.capture").iter().all(|p| p["tick"] == 91));
 
@@ -100,7 +100,7 @@ fn shoot_pauses_at_one_tick_and_shoots_each_camera_in_both_lightings() {
         .collect();
     assert_eq!(
         names,
-        [("ground", "retail"), ("ground", "e3"), ("front", "retail"), ("front", "e3")]
+        [("ground", "retail"), ("ground", "vibey"), ("front", "retail"), ("front", "vibey")]
             .map(|(a, b)| (a.to_owned(), b.to_owned()))
     );
     for s in shots {
@@ -110,7 +110,7 @@ fn shoot_pauses_at_one_tick_and_shoots_each_camera_in_both_lightings() {
         assert_eq!(s["size"], json!([1280, 720]));
     }
     assert!(plan.out.join("flat-ground-retail.png").is_file());
-    assert!(plan.out.join("flat-front-e3.png").is_file());
+    assert!(plan.out.join("flat-front-vibey.png").is_file());
 }
 
 #[test]
@@ -221,7 +221,7 @@ fn first_is_the_players_own_view_after_the_cameras_in_both_lightings() {
     assert_eq!(shots[2]["name"], FIRST_SHOT);
     assert!(shots[2]["camera"].is_null());
     assert!(plan.out.join("flat-first-retail.png").is_file());
-    assert!(plan.out.join("flat-first-e3.png").is_file());
+    assert!(plan.out.join("flat-first-vibey.png").is_file());
 }
 
 #[test]

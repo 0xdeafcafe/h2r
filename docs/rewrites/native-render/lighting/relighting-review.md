@@ -6,7 +6,7 @@ Switch: the [Lighting setting](../../../runtime/switches.md).
 
 **Design.** Review Foundation, structure BSP 0, from the doorway of the fan
 room facing the floor and an adjoining wall. The fan room is described in
-[e3-lighting.md](e3-lighting.md). The proposed source is one stationary,
+[vibey-lighting.md](vibey-lighting.md). The proposed source is one stationary,
 spherical, baked scenario light in that room. Its placement index and
 eligibility are unverified. Read them locally. An empty eligible list, a
 room lit solely by dynamic lights, or a failed fit rules the site out.

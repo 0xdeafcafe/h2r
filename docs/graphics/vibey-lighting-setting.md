@@ -1,20 +1,20 @@
 # The Lighting row on the D3D path
 
-Status: Superseded. `d3d::scaled` is deleted: the Lighting row and `H2_LIGHTING` reach the native frame graph, whose E3 mode is [e3-lighting.md](../rewrites/native-render/lighting/e3-lighting.md). Of this page, the one-tap comparison (`PixelOptions::hard_shadow`) stands; the Shadows row's Sharp edge uses it.
+Status: Superseded. `d3d::scaled` is deleted: the Lighting row and `H2_LIGHTING` reach the native frame graph, whose Vibey mode is [vibey-lighting.md](../rewrites/native-render/lighting/vibey-lighting.md). Of this page, the one-tap comparison (`PixelOptions::hard_shadow`) stands; the Shadows row's Sharp edge uses it.
 Code: `crates/formats/shaders/src/psh/shadow.rs` (`PixelOptions::hard_shadow`). Tests: `crates/formats/shaders/tests/shadow.rs`.
 Switch: `H2_LIGHTING` (`retail`), listed in [switches.md](../runtime/switches.md).
 
-With `H2_LIGHTING=e3`, the scaled backend ([high-resolution.md](../rewrites/native-render/post/high-resolution.md)) draws the guest's own shadow maps larger and compares them with one tap, in the shown image only.
+With `H2_LIGHTING=vibey`, the scaled backend ([high-resolution.md](../rewrites/native-render/post/high-resolution.md)) draws the guest's own shadow maps larger and compares them with one tap, in the shown image only.
 
 | Changes | Does not change |
 |---|---|
 | the edge of retail's own dynamic-light shadows, in the view | the lights drawn, object shadows, the lightmaps, the guest, the simulation |
 
-The design for E3 lighting as a whole, on the native renderer, is in [e3-lighting.md](../rewrites/native-render/lighting/e3-lighting.md). The scaled shadow maps live on the path FrameScene removes ([framescene.md](../rewrites/frame-scene/frame-scene.md), section 11: `scaled.rs` goes in slice 10), so no further work lands here. In E3 the native shadow stand-down applies to the scaled copies ([native-shadows.md](../rewrites/native-render/lighting/native-shadows.md), "Rules and limits").
+The design for Vibey lighting as a whole, on the native renderer, is in [vibey-lighting.md](../rewrites/native-render/lighting/vibey-lighting.md). The scaled shadow maps live on the path FrameScene removes ([framescene.md](../rewrites/frame-scene/frame-scene.md), section 11: `scaled.rs` goes in slice 10), so no further work lands here. In Vibey the native shadow stand-down applies to the scaled copies ([native-shadows.md](../rewrites/native-render/lighting/native-shadows.md), "Rules and limits").
 
 ## How it works
 
-Retail shadows are depth textures: the shadow-generate layer (10) draws the casters into a depth level, and the shadow-apply layer (11) samples it as `LIN_D24S8` with the NV2A's hardware comparison and a 2x2 percentage-closer filter ([e3-lighting.md](../rewrites/native-render/lighting/e3-lighting.md), "Phase 0 findings"). E3 lighting makes that edge hard in the view only.
+Retail shadows are depth textures: the shadow-generate layer (10) draws the casters into a depth level, and the shadow-apply layer (11) samples it as `LIN_D24S8` with the NV2A's hardware comparison and a 2x2 percentage-closer filter ([vibey-lighting.md](../rewrites/native-render/lighting/vibey-lighting.md), "Phase 0 findings"). Vibey lighting makes that edge hard in the view only.
 
 The scaled backend ([high-resolution.md](../rewrites/native-render/post/high-resolution.md)) keeps a 1x reference that answers every read the guest makes, and a scaled view draws what is shown. In-place depth sampling (`Backend::depth_level_texture`,
 `gfx::depth_bits`) means a depth level
@@ -23,7 +23,7 @@ bound texture's real size (`textureDimensions`) and takes the coordinate in
 the guest's size (`tex_scale`), so a larger map needs no change there.
 
 - **Scaled shadow maps in the view** (`d3d::scaled`). Every `D24S8` depth
-  surface not of the frame's size is a shadow level. With E3 lighting the
+  surface not of the frame's size is a shadow level. With Vibey lighting the
   view keeps a copy of it at `shadow_scale` times its size, made at first
   use, with a colour surface of that size to draw through. A draw that writes
   the level into a guest-size target (layer 10) is drawn again into the copy
@@ -40,7 +40,7 @@ the guest's size (`tex_scale`), so a larger map needs no change there.
   (`d3d::scaled::shadow_scale`: 2, 2, 3, 4, 5, 6 for scales 1 to 6; 1 with
   retail lighting). At the render scale a shadow texel covers no more host
   pixels than it covers guest pixels at 1x, so a one-tap edge steps no coarser
-  on screen than retail's filtered one; the minimum of 2 makes E3 sharper than
+  on screen than retail's filtered one; the minimum of 2 makes Vibey sharper than
   retail at 640x480 too. One setting and one rescale point.
 - **One comparison tap** (`shaders::psh::PixelOptions::hard_shadow`, set by
   `Nv2aShaders` only when the view is told `set_hard_shadows`). A hard stage
@@ -50,7 +50,7 @@ the guest's size (`tex_scale`), so a larger map needs no change there.
   retail's layer 11 does that is not known (S); the code covers both.
   Retail's translation is unchanged (`retail_shadow_lookups_are_unchanged`
   compares against a golden file).
-- **At render scale 1** the view sleeps with retail lighting. With E3 it is
+- **At render scale 1** the view sleeps with retail lighting. With Vibey it is
   awake: the frame at 1x, the shadow maps at 2x.
 - **Live**: `ScaledBackend::follow_lighting` reads its source at every present
   and changes there, as the scale does. Nothing in the game installs a source. Copies at another factor are dropped
@@ -61,7 +61,7 @@ the guest's size (`tex_scale`), so a larger map needs no change there.
 
 ## Tests
 
-No game run: `crates/formats/shaders/tests/shadow.rs` (retail and E3 golden
+No game run: `crates/formats/shaders/tests/shadow.rs` (retail and Vibey golden
 WGSL; one tap on the interpreter and the GPU; the mean of two stages over one
 map).
 
@@ -76,11 +76,11 @@ The draw diagnostics list frames that drew with a depth texture bound
 (`shadow-map frames K  a-b, c, ...`) and `H2_BOOT_GFX_SHADOWS=N` writes the
 first N lit ones. Two headless runs differ this deep (polled visibility tests answer by host
 timing), so the comparison is made inside one run: `H2_BOOT_GFX_LIGHTING_AB=1` (`d3d::LightingAb`) puts a second view over
-the scaled backend; the inner view draws retail and the outer draws E3 from
+the scaled backend; the inner view draws retail and the outer draws Vibey from
 the same calls, and each captured frame is written as `frame-N-retail.png`
-and `frame-N-e3.png`. The report ends with `lighting A/B: K of M shadow-map
+and `frame-N-vibey.png`. The report ends with `lighting A/B: K of M shadow-map
 frames differ between the views (first: ...)`. Results of such runs are in
-[notes/e3-lighting.md](../rewrites/native-render/notes/e3-lighting.md).
+[notes/vibey-lighting.md](../rewrites/native-render/notes/vibey-lighting.md).
 
 ## Rules and limits
 
@@ -91,6 +91,6 @@ shadows baked into a level are unchanged.
 
 ## Related
 
-[e3-lighting.md](../rewrites/native-render/lighting/e3-lighting.md), [high-resolution.md](../rewrites/native-render/post/high-resolution.md),
+[vibey-lighting.md](../rewrites/native-render/lighting/vibey-lighting.md), [high-resolution.md](../rewrites/native-render/post/high-resolution.md),
 [d3d.md](d3d.md), [settings-menu.md](../formats/settings/settings-menu.md),
-[notes/e3-lighting.md](../rewrites/native-render/notes/e3-lighting.md).
+[notes/vibey-lighting.md](../rewrites/native-render/notes/vibey-lighting.md).

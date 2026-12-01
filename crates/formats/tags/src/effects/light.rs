@@ -10,7 +10,7 @@
 //! The shape, colour and intensity scalars are named from three sources,
 //! recorded per field below and in `docs/formats/tags/effects.md` ("ligh"): the
 //! disc's records (**V**), the engine's light update (**E**, docs/graphics/
-//! e3-lighting.md "The light record"), and paired study tags from the Digsite
+//! vibey-lighting.md "The light record"), and paired study tags from the Digsite
 //! E3 tag set, whose fields sit in the same order (**D**; read outside the
 //! repository, never copied). Everything else stays in [`Light::raw`].
 use super::EffectTag;

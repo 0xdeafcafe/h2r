@@ -2892,7 +2892,7 @@ pub fn object_effects(
 }
 
 /// `ligh +0` bit 3: the light casts no shadow (E,
-/// docs/rewrites/native-render/lighting/e3-lighting.md). Halo 1's dynamic lights cast none.
+/// docs/rewrites/native-render/lighting/vibey-lighting.md). Halo 1's dynamic lights cast none.
 pub const LIGHT_NO_SHADOW: u32 = 1 << 3;
 /// `ligh +4` kinds written: sphere and frustum (a projected cone).
 pub const LIGHT_SPHERE: u32 = 0;

@@ -57,12 +57,12 @@ fn a_frame_clears_and_runs_its_stages_at_the_capture_scale() {
         FrameOp::Bind { colour: TargetRef::SceneColour, depth: TargetRef::SceneDepth },
         clear([1.0, 0.0, 0.0, 1.0]),
         FrameOp::Stage { slot: at, stage: probe(None) },
-        FrameOp::Stage { slot: at, stage: probe(Some(Lighting::E3)) },
+        FrameOp::Stage { slot: at, stage: probe(Some(Lighting::Vibey)) },
     ]);
     let captured = renderer.capture_frame(&mut f, (1280, 960));
     assert_eq!(captured.size, [1280, 960]);
     assert!(captured.rgba.chunks_exact(4).all(|p| p == [255, 0, 0, 255]), "the clear fills the scene");
-    assert_eq!(captured.report.stages, 1, "the E3-only stage is not drawn under retail");
+    assert_eq!(captured.report.stages, 1, "the Vibey-only stage is not drawn under retail");
     assert_eq!(*seen.lock().unwrap(), [((1280, 960), Lighting::Retail)]);
 
     // The same frame draws again: its stages record each time.
@@ -847,7 +847,7 @@ fn shadows_high_makes_the_map_a_shadow_scale_tile_with_the_sharp_edge() {
     assert_eq!(high.report.options.shadows, Shadows::High);
 }
 
-/// A stage only an E3 frame records, that draws `draws` times.
+/// A stage only a Vibey frame records, that draws `draws` times.
 struct EThree {
     draws: usize,
 }
@@ -857,7 +857,7 @@ impl Stage for EThree {
         "lights"
     }
     fn lighting_only(&self) -> Option<Lighting> {
-        Some(Lighting::E3)
+        Some(Lighting::Vibey)
     }
     fn record(&mut self, _: &ExternalAttachments, _: &ViewInputs) -> StageWork {
         StageWork::Encoded(ExternalEncoded { ranges: 1, draws: self.draws, passes: 0, commands: Box::new(|_| {}) })
@@ -916,22 +916,22 @@ fn lit_frame(stage_draws: usize) -> Frame {
     }
 }
 
-/// Lighting E3 is drawn: the walk chooses the sixteen highest of twenty
+/// Lighting Vibey is drawn: the walk chooses the sixteen highest of twenty
 /// candidates for the view (the guest drew the five highest, so eleven lie
-/// beyond it), counts the draws of the stages only an E3 frame records,
-/// and draws none of them, and reports no E3 section, under Retail. The
+/// beyond it), counts the draws of the stages only a Vibey frame records,
+/// and draws none of them, and reports no Vibey section, under Retail. The
 /// scene and its hash are the same either way.
 #[test]
-fn e3_reports_its_choice_of_sixteen_lights_from_twenty() {
+fn vibey_reports_its_choice_of_sixteen_lights_from_twenty() {
     let Ok(ctx) = GfxContext::headless() else { return };
     let mut renderer = Renderer::new(ctx, (640, 480));
     let mut f = lit_frame(3);
     let retail = renderer.capture_frame_with(&mut f, (640, 480), native_render::RenderOptions::default());
-    let e3 = native_render::RenderOptions { lighting: Lighting::E3, ..Default::default() };
-    let drawn = renderer.capture_frame_with(&mut f, (640, 480), e3);
-    assert_eq!(retail.report.e3, None);
-    assert_eq!((retail.report.stages, retail.report.draws), (0, 0), "an E3-only stage is not drawn under Retail");
-    let counts = drawn.report.e3.expect("an E3 section");
+    let vibey = native_render::RenderOptions { lighting: Lighting::Vibey, ..Default::default() };
+    let drawn = renderer.capture_frame_with(&mut f, (640, 480), vibey);
+    assert_eq!(retail.report.vibey, None);
+    assert_eq!((retail.report.stages, retail.report.draws), (0, 0), "a Vibey-only stage is not drawn under Retail");
+    let counts = drawn.report.vibey.expect("a Vibey section");
     assert_eq!(
         (counts.lights_lit, counts.lights_over_cap, counts.lights_beyond_guest, counts.first_person_lights),
         (16, 4, 11, 8)
@@ -942,7 +942,7 @@ fn e3_reports_its_choice_of_sixteen_lights_from_twenty() {
     assert_eq!(retail.rgba, drawn.rgba);
 }
 
-/// A stage of a cone's sequence or of its unshadowed draw, drawn in E3
+/// A stage of a cone's sequence or of its unshadowed draw, drawn in Vibey
 /// frames alone, that draws `draws` times.
 struct ConeStage {
     cones: native_render::stage::Cones,
@@ -979,8 +979,8 @@ fn cone_frame() -> Frame {
         ops: vec![
             clear([0.5, 0.5, 0.5, 1.0]),
             FrameOp::OnCones(Box::new(clear([0.0, 0.0, 0.0, 1.0]))),
-            FrameOp::Stage { slot: at, stage: Box::new(ConeStage { cones: Cones::Shadowed, draws: 2, only: Some(Lighting::E3) }) },
-            FrameOp::Stage { slot: at, stage: Box::new(ConeStage { cones: Cones::Unshadowed, draws: 1, only: Some(Lighting::E3) }) },
+            FrameOp::Stage { slot: at, stage: Box::new(ConeStage { cones: Cones::Shadowed, draws: 2, only: Some(Lighting::Vibey) }) },
+            FrameOp::Stage { slot: at, stage: Box::new(ConeStage { cones: Cones::Unshadowed, draws: 1, only: Some(Lighting::Vibey) }) },
             FrameOp::Cone(ConeMark::Drawn),
             FrameOp::Cone(ConeMark::Kept),
         ],
@@ -1049,36 +1049,36 @@ fn cone_scene(edit: impl FnOnce(&mut frame_scene::Light)) -> std::sync::Arc<fram
     b.seal(Stamp::default()).expect("a scene")
 }
 
-/// Shadows Ultra under E3 draws a cone's shadow sequence, and not its
-/// unshadowed light; Retail lighting and E3 with High shadows draw the
+/// Shadows Ultra under Vibey draws a cone's shadow sequence, and not its
+/// unshadowed light; Retail lighting and Vibey with High shadows draw the
 /// unshadowed light alone and leave the ground as it was. The sequence here
 /// is invented (a clear that darkens the ground): the cone's own passes are
 /// `native_lights_glue::host`'s. The marks count in Ultra only, the scene is
 /// the same at every option, and the choice's counters name the flagged-off
 /// cone and not the sphere.
 #[test]
-fn a_no_shadow_cone_shadows_the_ground_in_e3_and_not_in_retail() {
+fn a_no_shadow_cone_shadows_the_ground_in_vibey_and_not_in_retail() {
     use native_render::options::Shadows;
     let Ok(ctx) = GfxContext::headless() else { return };
     let mut renderer = Renderer::new(ctx, (640, 480));
     let mut f = cone_frame();
     let with = |lighting, shadows| native_render::RenderOptions { lighting, shadows, ..Default::default() };
     let retail = renderer.capture_frame_with(&mut f, (640, 480), with(Lighting::Retail, Shadows::Ultra));
-    let high = renderer.capture_frame_with(&mut f, (640, 480), with(Lighting::E3, Shadows::High));
-    let ultra = renderer.capture_frame_with(&mut f, (640, 480), with(Lighting::E3, Shadows::Ultra));
+    let high = renderer.capture_frame_with(&mut f, (640, 480), with(Lighting::Vibey, Shadows::High));
+    let ultra = renderer.capture_frame_with(&mut f, (640, 480), with(Lighting::Vibey, Shadows::Ultra));
 
     let grey = |c: &native_render::frame_graph::CapturedFrame| c.rgba.chunks_exact(4).all(|p| p[0] == p[1] && p[1] == p[2] && p[0] > 100);
     assert!(grey(&retail), "Retail lighting: the ground stays grey");
-    assert_eq!(retail.report.e3, None);
+    assert_eq!(retail.report.vibey, None);
     assert_eq!((retail.report.stages, retail.report.draws), (0, 0), "no stage of the cone's draws in Retail");
-    assert_eq!(high.rgba, retail.rgba, "E3 with High shadows: the ground stays grey");
+    assert_eq!(high.rgba, retail.rgba, "Vibey with High shadows: the ground stays grey");
     assert_eq!((high.report.stages, high.report.draws), (1, 1), "the unshadowed light alone");
-    let counts = high.report.e3.expect("an E3 section");
+    let counts = high.report.vibey.expect("a Vibey section");
     assert_eq!((counts.cones_shadowed, counts.cones_drawn, counts.cones_kept), (0, 0, 0), "the marks count in Ultra alone");
 
     assert!(ultra.rgba.chunks_exact(4).all(|p| p[..3] == [0, 0, 0]), "Ultra: the cone's sequence darkens the ground");
     assert_eq!((ultra.report.stages, ultra.report.draws), (1, 2), "the sequence alone, not the unshadowed light");
-    let counts = ultra.report.e3.expect("an E3 section");
+    let counts = ultra.report.vibey.expect("a Vibey section");
     assert_eq!(
         (counts.cones_shadowed, counts.cones_flagged_off, counts.flashlight_shadowed, counts.shadows_over_cap),
         (1, 1, 0, 0),
@@ -1220,7 +1220,7 @@ mod reflections_full {
 /// in the guest's frame, the content flagged its shadow off): the walk's
 /// ops are what `native_lights_glue::host` pushes for it, the shadowed
 /// sequence behind `OnCones` and `Stage::cones`, and the guest's pass gated
-/// as the unshadowed draw. Under E3 with Ultra the flashlight records its
+/// as the unshadowed draw. Under Vibey with Ultra the flashlight records its
 /// sequence and no unshadowed draw, in slot 0 with the flashlight's tile;
 /// under High, and under Retail lighting with Ultra, it records the
 /// unshadowed draw alone, as it did before.
@@ -1241,7 +1241,7 @@ fn a_guests_flashlight_is_shadowed_in_ultra_and_not_drawn_unshadowed() {
         ops: vec![
             clear([0.5, 0.5, 0.5, 1.0]),
             FrameOp::OnCones(Box::new(clear([0.0, 0.0, 0.0, 1.0]))),
-            FrameOp::Stage { slot: at, stage: Box::new(ConeStage { cones: Cones::Shadowed, draws: 2, only: Some(Lighting::E3) }) },
+            FrameOp::Stage { slot: at, stage: Box::new(ConeStage { cones: Cones::Shadowed, draws: 2, only: Some(Lighting::Vibey) }) },
             // The guest's own pass: drawn in every lighting.
             FrameOp::Stage { slot: at, stage: Box::new(ConeStage { cones: Cones::Unshadowed, draws: 1, only: None }) },
             FrameOp::Cone(ConeMark::Drawn),
@@ -1258,8 +1258,8 @@ fn a_guests_flashlight_is_shadowed_in_ultra_and_not_drawn_unshadowed() {
 
     let with = |lighting, shadows| native_render::RenderOptions { lighting, shadows, ..Default::default() };
     let retail = renderer.capture_frame_with(&mut f, (640, 480), with(Lighting::Retail, Shadows::Ultra));
-    let high = renderer.capture_frame_with(&mut f, (640, 480), with(Lighting::E3, Shadows::High));
-    let ultra = renderer.capture_frame_with(&mut f, (640, 480), with(Lighting::E3, Shadows::Ultra));
+    let high = renderer.capture_frame_with(&mut f, (640, 480), with(Lighting::Vibey, Shadows::High));
+    let ultra = renderer.capture_frame_with(&mut f, (640, 480), with(Lighting::Vibey, Shadows::Ultra));
 
     assert_eq!((retail.report.stages, retail.report.draws), (1, 1), "Retail lighting: the unshadowed draw alone");
     assert_eq!((high.report.stages, high.report.draws), (1, 1), "High: the unshadowed draw alone");
@@ -1267,7 +1267,7 @@ fn a_guests_flashlight_is_shadowed_in_ultra_and_not_drawn_unshadowed() {
     assert!(retail.rgba.chunks_exact(4).all(|p| p[0] == p[1] && p[1] == p[2] && p[0] > 100), "the ground stays grey");
     assert_eq!((ultra.report.stages, ultra.report.draws), (1, 2), "Ultra: the sequence, and no unshadowed draw");
     assert!(ultra.rgba.chunks_exact(4).all(|p| p[..3] == [0, 0, 0]), "the sequence is drawn");
-    let counts = ultra.report.e3.expect("an E3 section");
+    let counts = ultra.report.vibey.expect("a Vibey section");
     assert_eq!((counts.cones_shadowed, counts.flashlight_shadowed, counts.cones_drawn, counts.cones_kept), (1, 1, 1, 0));
     assert_eq!(retail.scene_hash, ultra.scene_hash, "the scene does not know the option");
 }

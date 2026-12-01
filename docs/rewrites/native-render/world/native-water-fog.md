@@ -21,7 +21,7 @@ The Rust game view selects planar fog and water edge parts from the resident BSP
 
 ### The census
 
-Evidence: Code, from the lifted `render_scene_passes` and layer draw ports (`engine::render_loop::scene` and `layer`). Pass counts are V on the owner's disc (e3-lighting.md, "Pass taxonomy").
+Evidence: Code, from the lifted `render_scene_passes` and layer draw ports (`engine::render_loop::scene` and `layer`). Pass counts are V on the owner's disc (vibey-lighting.md, "Pass taxonomy").
 
 The late passes of `render_scene_passes` (`0x0002bcd0`), in order. View kinds 1 and 2's mode 2 skips them, and the fog byte `0x00485a76` gates the player chain after.
 

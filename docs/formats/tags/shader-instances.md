@@ -452,7 +452,7 @@ templates with no shader instance. Per map it counts model and BSP depth
 writers (layer 10), depth-map RGB receivers (layer 11) and pairs present
 at the same LOD. The last column requires both writers and the receiver
 at every LOD. The distinct-name summary counts a name if any copy meets
-that column's condition. [Shadow census](../../rewrites/native-render/notes/e3-lighting.md).
+that column's condition. [Shadow census](../../rewrites/native-render/notes/vibey-lighting.md).
 
 ## Disc results
 

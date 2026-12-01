@@ -161,7 +161,7 @@ impl SceneBuilder {
     }
 
     /// The view keys of the scene sealed before, sorted: with the open
-    /// scene's own, the views a frame step expects this frame (the E3
+    /// scene's own, the views a frame step expects this frame (the Vibey
     /// light choice's share, `native_render::light_choice::share_of`).
     pub fn previous_views(&self) -> &[ViewKey] {
         &self.previous.views

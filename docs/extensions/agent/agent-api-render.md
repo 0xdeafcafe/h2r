@@ -497,42 +497,42 @@ after a renderer reset. `render.scene` includes the same field when its
 sealed scene matches the private capture's map epoch, frame, tick and
 summary hash.
 
-A completed native E3 draw includes an `e3` object in its
+A completed native Vibey draw includes an `vibey` object in its
 `display_frame` or `private_frame`. The armed `render.frame` record
 includes it for the corresponding draw. Its `passes` array contains
-`e3.tiles`, `e3.sun_tiles`, `e3.sun`, `e3.marks` and `e3.lights`. Each row has
+`vibey.tiles`, `vibey.sun_tiles`, `vibey.sun`, `vibey.marks` and `vibey.lights`. Each row has
 `name`, submitted `draws` and `gpu_ns` (null for an empty or unmeasured
 stage). Snapshot indices refer to the attachment runs in the frame
 record. The per-frame counters are `lights_lit`, `lights_shadowed`,
 `lights_over_cap`, `lights_beyond_guest`, `sun_tiles`, `sun_tiles_redrawn`, `sun_tiles_offscreen`, `atlas_halved`,
 `tiles_refused`, `cones_shadowed`, `cones_flagged_off`, `flashlight_shadowed`,
 `shadows_over_cap`, `cones_refused`, `cones_drawn` and `cones_kept`. They
-count the E3 renderer's selections and atlas work.
+count the Vibey renderer's selections and atlas work.
 The graph draws the guest's shadow maps as tiles
-([e3-lighting.md](../../rewrites/native-render/lighting/e3-lighting.md), "Shadows from local
-lights"): `e3.tiles` counts the caster draws into them, `e3.marks` the
+([vibey-lighting.md](../../rewrites/native-render/lighting/vibey-lighting.md), "Shadows from local
+lights"): `vibey.tiles` counts the caster draws into them, `vibey.marks` the
 receivers compared with the Sharp edge, `lights_shadowed` the tiles (one
 per shadowed light of the guest's) and `tiles_refused` the shadow maps
 left at the guest's size. The display on the guest's live attachments
 draws no tiles. `lights_lit` and `lights_over_cap` are the renderer's
-own choice of lights from the scene's candidates (e3-lighting.md,
+own choice of lights from the scene's candidates (vibey-lighting.md,
 "Lights: which, and how many"): the lights it chose, and the candidates
 its cap of 16 left out. `lights_beyond_guest` counts the chosen game
-lights the guest did not draw, and `e3.lights` the ranges of the stages
+lights the guest did not draw, and `vibey.lights` the ranges of the stages
 that draw them (layers 12 and 13 over the structure each light meets),
-which only an E3 draw records. The five cone counters are the renderer's
-choice of shadowed lights from those it lit (e3-lighting-cones.md): the
+which only a Vibey draw records. The five cone counters are the renderer's
+choice of shadowed lights from those it lit (vibey-lighting-cones.md): the
 cones it shadows itself, the shadowed lights whose content flag was off,
 the views whose flashlight holds a slot, the lit cones its four slots left
 out, and the lit lights whose frustum makes no projection. They and the
 next two are zero unless Shadows is Ultra. `cones_drawn` counts the chosen
 cones whose shadow sequence the frame carries (their draws join
-`e3.lights`) and `cones_kept` the cones left unshadowed because the
+`vibey.lights`) and `cones_kept` the cones left unshadowed because the
 sequence could not be built. `sun_tiles_offscreen` counts offscreen casters for which the graph
 submits a receiver draw, summed across views. A cached tile can have
 receiver draws with no redraw. The
 guest's light selections are in `render.scene.views`.
-Retail graph draws omit `e3`.
+Retail graph draws omit `vibey`.
 
 `H2_BOOT_GFX_BETWEEN=N` writes the first N display frames between
 scenes as PNGs, with the guest frame before and after each

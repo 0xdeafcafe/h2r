@@ -509,7 +509,7 @@ pub(crate) fn frame_lights(
     })
 }
 
-/// E3's lit lights the guest did not draw in the open game view
+/// Vibey's lit lights the guest did not draw in the open game view
 /// ([`crate::native_lights::chosen::beyond_guest`]), chosen once the
 /// view's candidates are in the scene ([`frame_lights`]).
 pub(crate) fn beyond_guest() -> Vec<frame_scene::Light> {

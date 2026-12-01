@@ -173,7 +173,7 @@ unknown bytes as hex.
   evidence, as the other definitions have (docs/formats/tags/tag-definitions.md).
 - **Native pass knobs.** The `pass.*` toggles skip whole native passes
   ([agent-api-edit.md, "Pass toggles"](../../extensions/agent/agent-api-edit.md#pass-toggles)); no native
-  pass reads a parameter yet. The candidates are E3 lighting's shadow
+  pass reads a parameter yet. The candidates are Vibey lighting's shadow
   factor and the reprojection's limits, owned by other work at the moment.
 - **`impl.render.*` at run time.** Those switches choose guest-function
   overrides when the feature plan is built; switching one mid-run means

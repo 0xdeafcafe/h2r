@@ -1,6 +1,6 @@
 //! The scene's lights drawn as spheres over the structure
 //! ([`Glue::frame_light_items`]): the guest's chosen lights
-//! (`render_bridge::native_lights::chosen`, docs/rewrites/native-render/lighting/e3-lighting.md)
+//! (`render_bridge::native_lights::chosen`, docs/rewrites/native-render/lighting/vibey-lighting.md)
 //! and the host's own (`render_bridge::native_lights::host`,
 //! docs/extensions/forge/forge-monitor-appearance.md, ML5), sphere lights with no guest
 //! record. Each draws its layers 12 and 13 over the world's structure
@@ -157,8 +157,8 @@ impl Glue {
             };
             let _ = scene_drawn(self.host_light(mem, &ready, Sphere::from(&draw), (clusters, placements), None, None));
         }
-        // E3's own lights: the lit ones the guest did not draw, as stages an
-        // E3 frame alone records. A light with no constants or a shader gel
+        // Vibey's own lights: the lit ones the guest did not draw, as stages an
+        // Vibey frame alone records. A light with no constants or a shader gel
         // the guest's passes would make is not drawn. A cone the choice
         // shadows (`light.shadowed()`, Shadows Ultra) pushes its shadow
         // sequence too, drawn where the frame shadows cones; its unshadowed
@@ -174,14 +174,14 @@ impl Glue {
                 &ready,
                 Sphere::from(&draw),
                 (clusters, placements),
-                Some(Lighting::E3),
+                Some(Lighting::Vibey),
                 cones,
             ));
         }
     }
 
     /// The shadow sequence of a cone the choice shadows ([`Self::shadowed_light`]
-    /// with its passes taken in E3 frames with Shadows Ultra alone), and the
+    /// with its passes taken in Vibey frames with Shadows Ultra alone), and the
     /// gate the cone's unshadowed draw takes: [`Cones::Unshadowed`] when the
     /// sequence is in the frame. A cone with no caster draws unshadowed, as
     /// the guest's passes drop the shadow byte; one that cannot be drawn
@@ -213,8 +213,8 @@ impl Glue {
         }
     }
 
-    /// E3's first-person lights over the first-person view's parts: each
-    /// a stage of an E3 frame alone after the view's own draw, over the
+    /// Vibey's first-person lights over the first-person view's parts: each
+    /// a stage of a Vibey frame alone after the view's own draw, over the
     /// object parts of `view` ([`Self::lit_prepared`] with no structure).
     pub(super) fn first_person_light_items(
         &self,
@@ -237,7 +237,7 @@ impl Glue {
                 push_at(
                     view.key.view,
                     frame_types::Slot::Transparents,
-                    Box::new(RunPass::only(prepared, Lighting::E3)),
+                    Box::new(RunPass::only(prepared, Lighting::Vibey)),
                 );
             }
         }
@@ -440,7 +440,7 @@ impl Glue {
         // Layer 14 draws without the shadow block (`shadow_look`).
         let opacity = prepare(opacity, false)?;
         // A cone the renderer shadows (`cone`) takes the whole sequence in
-        // E3 frames with Shadows Ultra alone: its binds and clear are gated
+        // Vibey frames with Shadows Ultra alone: its binds and clear are gated
         // as its passes are, so every other frame leaves target 9 alone.
         let op = |op: FrameOp| {
             frame_builder().push(if cone { FrameOp::OnCones(Box::new(op)) } else { op });

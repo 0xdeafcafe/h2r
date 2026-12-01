@@ -1,5 +1,5 @@
-//! E3 lighting's sun shadows from objects, drawn
-//! (docs/rewrites/native-render/lighting/e3-lighting.md, "Sun shadows from objects").
+//! Vibey lighting's sun shadows from objects, drawn
+//! (docs/rewrites/native-render/lighting/vibey-lighting.md, "Sun shadows from objects").
 //!
 //! [`SunShadows`] owns the persistent depth atlas and the planner of its
 //! tiles ([`crate::sun_tiles`]). Each frame it:
@@ -11,7 +11,7 @@
 //! 3. draws every receiver of every tile it meets ([`SunShadows::draw_receivers`]),
 //!    the caster included, which is self-shadowing.
 //!
-//! The receiver is E3's own program (the design's fallback where a
+//! The receiver is Vibey's own program (the design's fallback where a
 //! material has no layer-11 receiver), built to retail's implementation 3
 //! rules: the vertex gate is the world normal dotted with the direction
 //! towards the light, clamped to `[0, 1]`, and the pixel term interpolates

@@ -29,7 +29,7 @@ use crate::app::subject::{STAGE_BAY, STAGE_MAP};
 pub const SHOT_TICK: u64 = 90;
 /// The lightings every shot is taken in, from the same sealed scene.
 pub const LIGHTINGS: [(&str, CaptureLighting); 2] =
-    [("retail", CaptureLighting::Retail), ("e3", CaptureLighting::E3)];
+    [("retail", CaptureLighting::Retail), ("vibey", CaptureLighting::Vibey)];
 /// Ticks of gameplay to let pass after the load before the stage is open.
 const SETTLE_TICKS: u64 = 30;
 
