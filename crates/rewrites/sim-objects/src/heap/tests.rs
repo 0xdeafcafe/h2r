@@ -227,3 +227,40 @@ fn a_resync_in_place_equals_an_import() {
     assert_eq!(held.block(at).unwrap().owner, 0x1234);
     assert_eq!(held, imported(&ram));
 }
+
+/// The header and block stores and the allocation-state compare through a
+/// memory that allows plain spans against one that refuses them
+/// (`guest_layout::testing::Logged`): the same bytes, the same answer, the
+/// same fault (docs/hooking/guest-layout/guest-layout.md, "Span accesses").
+#[test]
+fn the_pool_scatters_and_compares_the_same_with_spans() {
+    use guest_layout::testing::Logged;
+    let mut ram = guest(true, false, false);
+    for i in 0..3 {
+        assert!(pool::alloc(&mut ram, P, OWNERS + 4 * i, 0x40, 0).unwrap());
+    }
+    let store = imported(&ram);
+    let both = |m: &FlatRam| (Logged::new(m.clone(), true), Logged::new(m.clone(), false));
+    let (mut plain, mut each) = both(&guest(false, true, true));
+    store.scatter(&mut plain).unwrap();
+    store.scatter(&mut each).unwrap();
+    assert_eq!(plain.inner.bytes(), each.inner.bytes());
+    // Header: two stores in place of eight; each block one in place of four.
+    assert_eq!((plain.count(), each.count()), (2 + 3, 8 + 3 * 4));
+    assert_eq!(imported(&plain.inner), store);
+    let (plain, each) = both(&ram);
+    assert_eq!(store.agrees_with(&plain), Ok(true));
+    assert_eq!(store.agrees_with(&each), Ok(true));
+    // A header cut inside its words: the words before the cut land, then
+    // the same fault.
+    let cut = |keep: u32| FlatRam::from_bytes(ram.base(), ram.bytes()[..(P + keep - ram.base()) as usize].to_vec());
+    let (mut plain, mut each) = both(&cut(0x3a));
+    let (fa, fb) = (store.scatter(&mut plain), store.scatter(&mut each));
+    assert_eq!(fa, fb);
+    assert_eq!(fa, Err(Fault { addr: P + field::HIGHEST, len: 4, write: true }));
+    assert_eq!(plain.inner.bytes(), each.inner.bytes());
+    assert_eq!(*plain.log.borrow(), *each.log.borrow());
+    let (plain, each) = both(&cut(0x36));
+    assert_eq!(store.agrees_with(&plain), store.agrees_with(&each));
+    assert!(store.agrees_with(&each).is_err());
+}

@@ -162,6 +162,78 @@ impl<T: Field> Off<T> {
     }
 }
 
+/// `N` bytes of guest memory from `base` read in one access when the memory
+/// promises a plain read ([`Mem::read_plain`]), so each field decodes from
+/// the copy; when it does not, each field is read from the memory as
+/// [`Off::read`] would read it, in the order the caller asks. Either way a
+/// field gives the value or the fault its own read would
+/// (docs/hooking/guest-layout/guest-layout.md, "Span accesses"). The copy
+/// holds a shared borrow of the memory, so nothing writes it while the
+/// span lives. A field outside the `N` bytes panics.
+pub struct Span<'m, M: ?Sized, const N: usize> {
+    m: &'m M,
+    base: u32,
+    bytes: [u8; N],
+    plain: bool,
+}
+
+impl<'m, M: Mem + ?Sized, const N: usize> Span<'m, M, N> {
+    /// The span at `base`: one [`Mem::read_plain`] of `N` bytes.
+    #[inline]
+    pub fn read(m: &'m M, base: u32) -> Self {
+        let mut bytes = [0u8; N];
+        let plain = m.read_plain(base, &mut bytes);
+        Span { m, base, bytes, plain }
+    }
+
+    /// Whether the fields come from the copy (one read made) rather than
+    /// a read each.
+    pub fn is_plain(&self) -> bool {
+        self.plain
+    }
+
+    /// The span's first address.
+    pub fn base(&self) -> u32 {
+        self.base
+    }
+
+    /// Whether `len` bytes at `addr` lie inside the span.
+    #[inline]
+    pub fn covers(&self, addr: u32, len: usize) -> bool {
+        let off = addr.wrapping_sub(self.base) as usize;
+        off < N && len <= N - off
+    }
+
+    /// The field `f` of the structure at the span's base.
+    #[inline]
+    pub fn get<T: Field>(&self, f: Off<T>) -> Result<T, Fault> {
+        if self.plain {
+            let at = f.offset as usize;
+            return Ok(T::decode(&self.bytes[at..at + T::SIZE]));
+        }
+        f.read(self.m, self.base)
+    }
+
+    /// The value at the absolute address `addr` (inside the span), as
+    /// `Off::<T>::new(0).read(m, addr)` would read it.
+    #[inline]
+    pub fn at<T: Field>(&self, addr: u32) -> Result<T, Fault> {
+        self.get(Off::new(addr.wrapping_sub(self.base)))
+    }
+
+    /// `out.len()` bytes at offset `off`, as one `read_bytes` would read
+    /// them.
+    #[inline]
+    pub fn bytes(&self, off: u32, out: &mut [u8]) -> Result<(), Fault> {
+        if self.plain {
+            let at = off as usize;
+            out.copy_from_slice(&self.bytes[at..at + out.len()]);
+            return Ok(());
+        }
+        self.m.read_bytes(self.base.wrapping_add(off), out)
+    }
+}
+
 /// One declared field, for tests and listings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FieldInfo {

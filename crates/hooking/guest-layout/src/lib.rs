@@ -71,7 +71,7 @@ pub mod sound;
 pub mod tag;
 pub mod unit;
 
-pub use field::{Datum, Field, FieldInfo, MAX_FIELD, Off, View};
+pub use field::{Datum, Field, FieldInfo, MAX_FIELD, Off, Span, View};
 pub use record::RecordImage;
 pub use mem::{Fault, FlatRam, Mem, MemMut};
 
@@ -85,3 +85,5 @@ pub use unit::{Biped, Device, Unit, Weapon};
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod span_tests;

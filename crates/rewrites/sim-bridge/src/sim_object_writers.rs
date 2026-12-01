@@ -31,12 +31,18 @@ impl Mem for GuestMem<'_> {
         let len = buf.len() as u32;
         self.0.read_bytes(addr, buf, 1).map_err(|_| Fault { addr, len, write: false })
     }
+    fn read_plain(&self, addr: u32, buf: &mut [u8]) -> bool {
+        self.0.read_plain(addr, buf)
+    }
 }
 
 impl MemMut for GuestMem<'_> {
     fn write_bytes(&mut self, addr: u32, data: &[u8]) -> Result<(), Fault> {
         let len = data.len() as u32;
         self.0.write_bytes(addr, data, 1).map_err(|_| Fault { addr, len, write: true })
+    }
+    fn write_plain(&mut self, addr: u32, data: &[u8]) -> bool {
+        self.0.write_plain(addr, data)
     }
 }
 

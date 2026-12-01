@@ -218,3 +218,23 @@ fn no_map_is_no_table() {
     let ram = FlatRam::new(BASE, 0x1_0000);
     assert!(LightTable::import(&ram).unwrap().is_none());
 }
+
+/// The import through a memory that allows plain spans against one that
+/// refuses them (`guest_layout::testing::Logged`): the same table, fewer
+/// accesses, and the same fault when memory ends inside a live element
+/// (docs/hooking/guest-layout/guest-layout.md, "Span accesses").
+#[test]
+fn the_import_reads_the_same_with_spans() {
+    use guest_layout::testing::Logged;
+    let ram = guest();
+    let both = |m: &FlatRam| (Logged::new(m.clone(), true), Logged::new(m.clone(), false));
+    let (plain, each) = both(&ram);
+    let (a, b) = (LightTable::import(&plain).unwrap().unwrap(), LightTable::import(&each).unwrap().unwrap());
+    assert_eq!(a.encode(), b.encode());
+    assert!(plain.count() < each.count(), "import: {} with spans, {} field by field", plain.count(), each.count());
+    let short = FlatRam::from_bytes(ram.base(), ram.bytes()[..(DATA + 2 * STRIDE + 0x10 - ram.base()) as usize].to_vec());
+    let (plain, each) = both(&short);
+    let (fa, fb) = (LightTable::import(&plain).err(), LightTable::import(&each).err());
+    assert_eq!(fa, fb);
+    assert!(fa.is_some());
+}

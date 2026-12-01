@@ -96,6 +96,7 @@ fn rd<M: Mem + ?Sized>(m: &M, at: u32) -> Result<u32, Fault> {
     Ok(u32::from_le_bytes(b))
 }
 
+#[cfg(test)]
 fn wr<M: MemMut + ?Sized>(m: &mut M, at: u32, v: u32) -> Result<(), Fault> {
     m.write_bytes(at, &v.to_le_bytes())
 }
@@ -244,10 +245,11 @@ impl BlockPool {
         if addr == 0 {
             return Ok(true);
         }
-        let at = |off: u32| addr.wrapping_add(off);
-        Ok(rd(m, at(field::FREE))? == self.free
-            && rd(m, at(field::LOWEST))? == self.lowest()
-            && rd(m, at(field::HIGHEST))? == self.highest())
+        // The header in one read when the memory allows it, else a read
+        // per word in this order (`guest_layout::Span`).
+        let head = guest_layout::Span::<M, 0x40>::read(m, addr);
+        let word = |off: u32| head.get(guest_layout::Off::<u32>::new(off));
+        Ok(word(field::FREE)? == self.free && word(field::LOWEST)? == self.lowest() && word(field::HIGHEST)? == self.highest())
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Dirty> {
@@ -283,24 +285,46 @@ impl BlockPool {
         d.blocks = self.blocks.keys().copied().collect();
     }
 
+    /// The block header's four words, in one store when the memory allows
+    /// it (they are adjacent), else a store each in this order.
     fn write_block<M: MemMut + ?Sized>(&self, m: &mut M, at: u32, b: &Block) -> Result<(), Fault> {
-        wr(m, at, b.size)?;
-        wr(m, at.wrapping_add(4), b.owner)?;
-        wr(m, at.wrapping_add(8), self.above(at))?;
-        wr(m, at.wrapping_add(0x0c), self.below(at))
+        let mut image = [0u8; BLOCK_HEADER as usize];
+        for (i, v) in [b.size, b.owner, self.above(at), self.below(at)].into_iter().enumerate() {
+            image[i * 4..i * 4 + 4].copy_from_slice(&v.to_le_bytes());
+        }
+        m.write_fields(at, &image, &[(0, 4), (4, 4), (8, 4), (0x0c, 4)])
     }
 
+    /// The header's words and flags, in this order: the adjacent ones
+    /// (`BASE` to `FILL_GAPS`) in one store when the memory allows it,
+    /// `STAMPED` after the byte between left alone.
     fn write_header<M: MemMut + ?Sized>(&self, m: &mut M) -> Result<(), Fault> {
-        let at = |off: u32| self.addr.wrapping_add(off);
-        wr(m, at(field::BASE), self.base)?;
-        wr(m, at(field::SIZE), self.region)?;
-        wr(m, at(field::FREE), self.free)?;
-        wr(m, at(field::LOWEST), self.lowest())?;
-        wr(m, at(field::HIGHEST), self.highest())?;
-        for (off, on) in [(field::FIXED, self.fixed), (field::FILL_GAPS, self.fill_gaps), (field::STAMPED, self.stamped)] {
-            m.write_bytes(at(off), &[u8::from(on)])?;
+        let mut image = [0u8; 0x40];
+        let words = [
+            (field::BASE, self.base),
+            (field::SIZE, self.region),
+            (field::FREE, self.free),
+            (field::LOWEST, self.lowest()),
+            (field::HIGHEST, self.highest()),
+        ];
+        for (off, v) in words {
+            image[off as usize..off as usize + 4].copy_from_slice(&v.to_le_bytes());
         }
-        Ok(())
+        let flags = [(field::FIXED, self.fixed), (field::FILL_GAPS, self.fill_gaps), (field::STAMPED, self.stamped)];
+        for (off, on) in flags {
+            image[off as usize] = u8::from(on);
+        }
+        let fields = [
+            (field::BASE, 4),
+            (field::SIZE, 4),
+            (field::FREE, 4),
+            (field::LOWEST, 4),
+            (field::HIGHEST, 4),
+            (field::FIXED, 1),
+            (field::FILL_GAPS, 1),
+            (field::STAMPED, 1),
+        ];
+        m.write_fields(self.addr, &image, &fields)
     }
 
     /// Write what changed to the guest: the header when it did, and each

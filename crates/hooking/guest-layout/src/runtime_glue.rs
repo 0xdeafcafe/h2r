@@ -64,6 +64,13 @@ impl GuestMemory for RuntimeMemory<'_> {
         let r = self.guest.write_bytes(addr, data, 1);
         r.map_err(|f| self.latch(f, addr, data.len(), true))
     }
+    /// A plain access cannot fault, so there is nothing to latch.
+    fn read_plain(&self, addr: u32, buf: &mut [u8]) -> bool {
+        self.guest.read_plain(addr, buf)
+    }
+    fn write_plain(&mut self, addr: u32, data: &[u8]) -> bool {
+        self.guest.write_plain(addr, data)
+    }
 }
 
 fn regs_of(cpu: &CpuAbi) -> Regs {

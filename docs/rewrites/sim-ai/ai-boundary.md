@@ -147,7 +147,7 @@ them in place (**Built**). A crossing moves no whole array:
 |---|---|---|
 | `Pool::in_place` | `sim-world/src/pool.rs` | a pool built from salts and a `Source`; a live slot's record is a `OnceLock` filled from the source the first time `get`, `get_mut`, `iter`, `free` or `encode` reaches it |
 | `Pool::get_loaded` | same | the record if the pool holds it, never reading the source: what a scatter writes |
-| `Ai::refresh` | `sim-ai/src/guest.rs` | each array's header (one read of its `0x4c` bytes), bitmap and set bits' salts (`Take::InPlace`); the blocks and words as before |
+| `Ai::refresh` | `sim-ai/src/guest.rs` | each array's header (one read of its `0x4c` bytes), bitmap and set bits' salts (`Take::InPlace`; `read_salts` reads the salts that share a page in one plain span); the blocks and words as before, the pointer globals and words in six runs read once each (`Globals`) where the memory allows plain spans ([guest-layout.md](../../hooking/guest-layout/guest-layout.md), "Span accesses") |
 | `InPlace<T>` | same | the `Source`: `T::SIZE` bytes at `data + i * T::SIZE`, through the process's `GuestReader` |
 | `reading` | same | a crossing in (`Callouts::memory` in the row, the entry's `Cx` in `run_entry`) installs the reader over its `Cx` and holds the returned `Reading`; on the process's memory (`Cx::process_memory`, the runtime's) the reader stays after the crossing for a load outside one (a world save), on memory the entry owns (a harness's) the drop puts the previous reader back, so no entry handle outlives its entry |
 | `set_reader` | same | a harness's reader, over memory it keeps |

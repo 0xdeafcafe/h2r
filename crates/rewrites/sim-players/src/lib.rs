@@ -29,7 +29,7 @@ pub use records::{LEAVING, Player, PlayerGlobals};
 
 use guest_layout::datum_array::DatumArray;
 use guest_layout::RecordImage;
-use guest_layout::{Fault, Mem, MemMut, Off};
+use guest_layout::{Fault, Mem, MemMut, Off, Span};
 use sim_world::{Fnv64, Handle, Pool, Reader, RestoreError, StaleHandle, Writer, kind};
 
 /// Slots in retail's players array (`players_initialize` passes `0x10`).
@@ -217,31 +217,27 @@ impl PlayersState {
         let Some(addr) = guest_layout::global::PLAYERS.pointer(m)? else {
             return Ok(None);
         };
-        let array = DatumArray::at(addr);
-        let capacity = array.maximum_count(m)?.max(0) as u32;
-        let high = array.high_water(m)?.max(0) as u32;
-        let scan = Off::<i32>::new(0x34).read(m, addr)?.max(0) as u32;
-        let next_salt = Off::<u16>::new(0x40).read(m, addr)?;
-        let (data, bitmap) = (array.data(m)?, array.bitmap(m)?);
-        if array.element_size(m)? as u32 != PLAYER_SIZE {
+        // The header, the bitmap and each datum in one read apiece when the memory allows it,
+        // else the reads one field at a time, in this order (`guest_layout::Span`).
+        let head = Span::<M, { DatumArray::SIZE as usize }>::read(m, addr);
+        let capacity = head.get(DatumArray::MAXIMUM_COUNT)?.max(0) as u32;
+        let high = head.get(DatumArray::HIGH_WATER)?.max(0) as u32;
+        let scan = head.get(Off::<i32>::new(0x34))?.max(0) as u32;
+        let next_salt = head.get(Off::<u16>::new(0x40))?;
+        let (data, bitmap) = (head.get(DatumArray::DATA)?, head.get(DatumArray::BITMAP)?);
+        if head.get(DatumArray::ELEMENT_SIZE)? as u32 != PLAYER_SIZE {
             return Err(ImportError::Corrupt("element size is not a player's"));
         }
         if capacity != PLAYER_CAPACITY {
             return Err(ImportError::Corrupt("capacity is not the players'"));
         }
         let mut parts = Vec::with_capacity(high as usize);
-        for slot in 0..high {
-            let at = data.wrapping_add(slot * PLAYER_SIZE);
-            let word = Off::<u32>::new(0).read(m, bitmap.wrapping_add((slot >> 5) * 4))?;
-            let salt = Off::<u16>::new(0).read(m, at)?;
-            if salt == 0 || word & (1 << (slot & 31)) == 0 {
-                parts.push((0, None));
-                continue;
-            }
-            let mut bytes = [0u8; PLAYER_SIZE as usize];
-            m.read_bytes(at, &mut bytes)?;
-            parts.push((salt, Some(Player::from_retail(&bytes))));
-        }
+        guest_layout::datum_array::each_slot::<M, { PLAYER_SIZE as usize }>(m, data, bitmap, high, |_, salt, element| {
+            parts.push(match element {
+                Some(bytes) => (salt, Some(Player::from_retail(bytes))),
+                None => (0, None),
+            });
+        })?;
         let players = Pool::from_parts(capacity, next_salt, scan, parts).map_err(ImportError::Corrupt)?;
         let globals = import_globals(m, guest_layout::global::PLAYER_GLOBALS.pointer(m)?)?;
         let first_person = import_blob(m, guest_layout::global::FIRST_PERSON.pointer(m)?, FIRST_PERSON_SIZE)?;

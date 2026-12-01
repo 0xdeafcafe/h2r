@@ -119,6 +119,87 @@ impl GuestMemory for FakeGuest {
         }
         Ok(())
     }
+
+    /// Pages are mapped whole and an access has no side effects: one that
+    /// succeeds is plain, and one that fails changes nothing.
+    fn read_plain(&self, addr: u32, buf: &mut [u8]) -> bool {
+        self.read(addr, buf).is_ok()
+    }
+    fn write_plain(&mut self, addr: u32, data: &[u8]) -> bool {
+        self.write(addr, data).is_ok()
+    }
+}
+
+/// One access a [`Logged`] memory made: where, how many bytes, whether a
+/// write, and whether it was a plain span access.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Access {
+    pub addr: u32,
+    pub len: u32,
+    pub write: bool,
+    pub plain: bool,
+}
+
+/// A memory over `inner` that logs every access it forwards, for the
+/// tests that hold a span method to the field accesses it stands for
+/// (docs/hooking/guest-layout/guest-layout.md, "Span accesses"). With
+/// `plain` false it refuses every plain span, so a span method makes its
+/// field accesses one by one; with `plain` true it forwards them to
+/// `inner`. Comparing the two over copies of one memory shows the same
+/// bytes and faults, and the log counts the accesses each path makes. A
+/// refused plain span is not logged (it touches nothing).
+#[derive(Debug, Default)]
+pub struct Logged<M> {
+    pub inner: M,
+    pub plain: bool,
+    pub log: std::cell::RefCell<Vec<Access>>,
+}
+
+impl<M> Logged<M> {
+    pub fn new(inner: M, plain: bool) -> Self {
+        Logged { inner, plain, log: std::cell::RefCell::default() }
+    }
+    /// Accesses logged so far.
+    pub fn count(&self) -> usize {
+        self.log.borrow().len()
+    }
+    fn note(&self, addr: u32, len: usize, write: bool, plain: bool) {
+        self.log.borrow_mut().push(Access { addr, len: len as u32, write, plain });
+    }
+}
+
+impl<M: crate::Mem> crate::Mem for Logged<M> {
+    fn read_bytes(&self, addr: u32, buf: &mut [u8]) -> Result<(), MemFault> {
+        self.note(addr, buf.len(), false, false);
+        self.inner.read_bytes(addr, buf)
+    }
+    fn read_plain(&self, addr: u32, buf: &mut [u8]) -> bool {
+        if !self.plain {
+            return false;
+        }
+        let done = self.inner.read_plain(addr, buf);
+        if done {
+            self.note(addr, buf.len(), false, true);
+        }
+        done
+    }
+}
+
+impl<M: crate::MemMut> crate::MemMut for Logged<M> {
+    fn write_bytes(&mut self, addr: u32, data: &[u8]) -> Result<(), MemFault> {
+        self.note(addr, data.len(), true, false);
+        self.inner.write_bytes(addr, data)
+    }
+    fn write_plain(&mut self, addr: u32, data: &[u8]) -> bool {
+        if !self.plain {
+            return false;
+        }
+        let done = self.inner.write_plain(addr, data);
+        if done {
+            self.note(addr, data.len(), true, true);
+        }
+        done
+    }
 }
 
 #[cfg(test)]

@@ -42,7 +42,8 @@ store, whose structs are generated from the definition files
   `Fault`. Through a concrete memory a
   field read is a bounds check and a load; through `dyn` it is one
   virtual call, as before. `FlatRam` is a flat region for tests and for
-  copied-out state.
+  copied-out state. A record crossing the boundary moves in spans where
+  the memory allows it (below).
 - **Layouts today.** `object` (header and its flag bits, shared body and
   its physics flag bits, the definition's bounds, `ObjectType`), `unit`
   (unit, biped, weapon, device), `player`, `game` (game globals, options,
@@ -88,6 +89,40 @@ store, whose structs are generated from the definition files
 - **Raw offsets.** `tests/raw_offsets.rs` counts `+ 0x..` and
   `wrapping_add(0x..)` in each reader crate's sources against a budget
   that may only fall.
+
+### Span accesses
+
+Code that copies records across the arena boundary (the stores' imports
+and scatters: objects, lights, effects, players, the AI) would make one
+access per field, each a virtual call and a page-table lookup. It reads
+and writes whole spans instead, and the span gives exactly what the field
+accesses would: the same bytes in the guest, the same fault at the same
+address, the same values read.
+
+| Piece | Where | What it does |
+|---|---|---|
+| `Mem::read_plain`, `MemMut::write_plain` | `src/mem.rs` | one access over a span the memory promises is plain: every byte readable (or writable), so it cannot fault, and read or stored as it is (no zeros for an unmapped page, no store dropped). `false`, nothing changed, when the memory cannot promise that. The default promises nothing |
+| `GuestMemory::read_plain`, `write_plain` | `src/memory.rs` | the same on the engine trait; `dyn GuestMemory`'s `Mem` forwards to it |
+| `Guest::read_plain`, `write_plain` | `runtime/src/guest.rs` | the fast page table's one-lookup case: the span inside one page, allowed, no device. A store takes the fast path's barrier (trial save, write watch, HLE write log). `RuntimeMemory` and `sim_object_writers::GuestMem` forward to it |
+| `FlatRam`, `FlatMemory`, `FakeGuest` | `src/mem.rs`, `src/memory.rs`, `src/testing.rs` | plain whenever the access succeeds: no partial mapping, no side effect |
+| `Span<M, N>` | `src/field.rs` | `N` bytes from a base read once; each field then decodes from the copy, or, when the read was refused, is read from the memory as `Off::read` would, in the order asked |
+| `Mem::read_fields`, `MemMut::write_fields` | `src/mem.rs` | fields given as `(offset, len)`: read as one plain span, else one by one; written in order, adjacent fields as one plain store per run, else one by one. A gap between fields is never written |
+| `datum_array::each_slot` | `src/datum_array.rs` | a datum array's slots: the bitmap once and each element once when plain, else each slot's word, salt and (when live) element, in that order |
+| `testing::Logged` | `src/testing.rs` | a memory that logs each access and allows or refuses plain spans: the tests compare both paths over copies of one memory (`src/span_tests.rs`, and each store's tests) |
+
+Why a refused span falls back rather than reading anyway: the runtime's
+guest gives zeros for an unmapped read inside a Rust handler and drops an
+unmapped store (`runtime/src/ffi/unmapped.rs`), so a span over a partly unmapped
+range would read zeros where a field read gets bytes, or drop a whole
+store where a field store lands. A plain span is exactly the case where
+one access and the split accesses agree. Storing a run of adjacent fields
+at once leaves the same bytes; the write watch and the HLE write log see
+one range in place of several adjacent ones.
+
+Rust accesses are not charged to the guest clock: the lifted code's
+accessors charge (`runtime/src/ffi.rs`, `ExecCtx::spend_access`), `Guest::read_bytes`
+and `write_bytes` do not, and under the block clock a Rust handler is a
+fixed charge (`runtime::preempt::HLE_COST`). A span changes no charge.
 
 ## The switch table
 

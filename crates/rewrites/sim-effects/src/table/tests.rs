@@ -180,3 +180,23 @@ fn resync_in_place_refuses_a_table_the_guest_left_behind() {
     assert!(!t.resync_in_place(&q).unwrap());
     assert!(!t.resync_in_place(&FlatRam::new(BASE, 0x1_0000)).unwrap());
 }
+
+/// The import through a memory that allows plain spans against one that
+/// refuses them (`guest_layout::testing::Logged`): the same table, fewer
+/// accesses, and the same fault when memory ends inside a live element
+/// (docs/hooking/guest-layout/guest-layout.md, "Span accesses").
+#[test]
+fn the_import_reads_the_same_with_spans() {
+    use guest_layout::testing::Logged;
+    let ram = guest();
+    let both = |m: &FlatRam| (Logged::new(m.clone(), true), Logged::new(m.clone(), false));
+    let (plain, each) = both(&ram);
+    let (a, b) = (EffectTable::import(&plain).unwrap().unwrap(), EffectTable::import(&each).unwrap().unwrap());
+    assert_eq!(a.section_hash(), b.section_hash());
+    assert!(plain.count() < each.count(), "import: {} with spans, {} field by field", plain.count(), each.count());
+    let short = FlatRam::from_bytes(ram.base(), ram.bytes()[..(DATA + 2 * STRIDE + 0x10 - ram.base()) as usize].to_vec());
+    let (plain, each) = both(&short);
+    let (fa, fb) = (EffectTable::import(&plain).err(), EffectTable::import(&each).err());
+    assert_eq!(fa, fb);
+    assert!(fa.is_some());
+}

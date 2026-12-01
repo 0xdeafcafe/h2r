@@ -36,6 +36,20 @@ pub const KIND: u16 = kind::OBJECTS;
 /// Bytes per header: [`ObjectHeader::SIZE`].
 const STRIDE: u32 = ObjectHeader::SIZE;
 
+/// The objects array's header (`DatumArray`, 0x4c bytes) in one read when
+/// the memory allows it, else a read per field (`guest_layout::Span`).
+type ArrayHead<'m, M> = guest_layout::Span<'m, M, { DatumArray::SIZE as usize }>;
+/// One slot's header (`ObjectHeader`) the same way.
+type HeaderSpan<'m, M> = guest_layout::Span<'m, M, { STRIDE as usize }>;
+/// The header's `free_scan_start`.
+const FREE_SCAN_START: Off<i32> = Off::new(0x34);
+/// The header's `next_salt`.
+const NEXT_SALT: Off<u16> = Off::new(0x40);
+/// The allocation state a scatter writes, `(offset, len)` in the array
+/// header: `free_scan_start`, `high_water`, `active_count`, `next_salt`.
+/// Adjacent, so one store when the memory allows it.
+const ALLOCATION_STATE: [(u32, u32); 4] = [(0x34, 4), (0x38, 4), (0x3c, 4), (0x40, 2)];
+
 /// One object: its header (`ObjectHeader`) and its body bytes, which sit
 /// in guest memory at `body_addr`. The address is state: the guest's
 /// object memory pool places bodies in allocation order (`bf380` moves
@@ -441,14 +455,16 @@ impl ObjectTable {
         let Some(addr) = guest_layout::global::OBJECTS.pointer(m)? else {
             return Ok(None);
         };
-        let array = DatumArray::at(addr);
-        let mut t = Self::new(array.maximum_count(m)?.max(0) as u32, OBJECT_NAME);
-        t.read_in(m, addr, &crate::AnyWritten, false)?;
+        let head = ArrayHead::read(m, addr);
+        let mut t = Self::new(head.get(DatumArray::MAXIMUM_COUNT)?.max(0) as u32, OBJECT_NAME);
+        t.read_in(m, &head, &crate::AnyWritten, false)?;
         Ok(Some(t))
     }
 
     /// The guest's array read into this table in place (what [`Self::import`]
-    /// and the resyncs share): the headers and the bitmap in two bulk reads,
+    /// and the resyncs share): the array header from `head` (one read of
+    /// its 0x4c bytes when the memory allows it), the headers and the
+    /// bitmap in two bulk reads,
     /// the allocation state, and each live slot's body. A slot whose header
     /// the table holds already keeps its record when `unwritten` vouches
     /// for its body (only while the table is clean: a Rust write pending is
@@ -460,18 +476,17 @@ impl ObjectTable {
     fn read_in<M: Mem + ?Sized>(
         &mut self,
         m: &M,
-        addr: u32,
+        head: &ArrayHead<'_, M>,
         unwritten: &dyn crate::Unwritten,
         strict: bool,
     ) -> Result<bool, ImportError> {
-        let array = DatumArray::at(addr);
-        if array.element_size(m)? as u32 != STRIDE {
+        if head.get(DatumArray::ELEMENT_SIZE)? as u32 != STRIDE {
             return Err(ImportError::Corrupt("element size is not a header's"));
         }
-        let high = array.high_water(m)?.max(0) as u32;
-        let scan = Off::<i32>::new(0x34).read(m, addr)?.max(0) as u32;
-        let next_salt = Off::<u16>::new(0x40).read(m, addr)?;
-        let (data, bitmap) = (array.data(m)?, array.bitmap(m)?);
+        let high = head.get(DatumArray::HIGH_WATER)?.max(0) as u32;
+        let scan = head.get(FREE_SCAN_START)?.max(0) as u32;
+        let next_salt = head.get(NEXT_SALT)?;
+        let (data, bitmap) = (head.get(DatumArray::DATA)?, head.get(DatumArray::BITMAP)?);
         if high > self.capacity() {
             return Err(ImportError::Corrupt("counts exceed the pool"));
         }
@@ -582,21 +597,23 @@ impl ObjectTable {
         let Some(addr) = guest_layout::global::OBJECTS.pointer(m)? else {
             return Ok(false);
         };
-        let array = DatumArray::at(addr);
-        let (data, stride) = (array.data(m)?, array.element_size(m)? as u32);
-        let header = ObjectHeader::at(data.wrapping_add(u32::from(h.index()).wrapping_mul(stride)));
-        if header.salt(m)? != h.salt() {
+        let (data, stride) = {
+            let head = ArrayHead::read(m, addr);
+            (head.get(DatumArray::DATA)?, head.get(DatumArray::ELEMENT_SIZE)? as u32)
+        };
+        let header = HeaderSpan::read(m, data.wrapping_add(u32::from(h.index()).wrapping_mul(stride)));
+        if header.get(ObjectHeader::SALT)? != h.salt() {
             return Ok(false);
         }
-        let (body_addr, body_size) = (header.body(m)?, header.body_size(m)?);
+        let (body_addr, body_size) = (header.get(ObjectHeader::BODY)?, header.get(ObjectHeader::BODY_SIZE)?);
         let mut body = vec![0u8; if body_addr == 0 { 0 } else { usize::from(body_size) }];
         if !body.is_empty() {
             m.read_bytes(body_addr, &mut body)?;
         }
         let record = ObjectRecord {
-            flags: header.flags(m)?,
-            kind: header.kind(m)?,
-            cluster: header.cluster(m)?,
+            flags: header.get(ObjectHeader::FLAGS)?,
+            kind: header.get(ObjectHeader::KIND)?,
+            cluster: header.get(ObjectHeader::CLUSTER)?,
             body_size,
             body_addr,
             body,
@@ -694,11 +711,11 @@ impl ObjectTable {
         let Some(addr) = guest_layout::global::OBJECTS.pointer(m)? else {
             return Ok(false);
         };
-        let array = DatumArray::at(addr);
-        if array.data(m)? != self.data_addr || array.maximum_count(m)?.max(0) as u32 != self.capacity() {
+        let head = ArrayHead::read(m, addr);
+        if head.get(DatumArray::DATA)? != self.data_addr || head.get(DatumArray::MAXIMUM_COUNT)?.max(0) as u32 != self.capacity() {
             return Ok(false);
         }
-        match self.read_in(m, addr, unwritten, strict) {
+        match self.read_in(m, &head, unwritten, strict) {
             Ok(done) => Ok(done),
             Err(ImportError::Fault(f)) => Err(f),
             Err(ImportError::Corrupt(_)) => Ok(false),
@@ -807,11 +824,11 @@ impl ObjectTable {
         let Some(addr) = guest_layout::global::OBJECTS.pointer(m)? else {
             return Ok(false);
         };
-        let array = DatumArray::at(addr);
-        let scan = Off::<i32>::new(0x34).read(m, addr)?.max(0) as u32;
-        let count = Off::<i32>::new(0x3c).read(m, addr)?.max(0) as u32;
-        let next_salt = Off::<u16>::new(0x40).read(m, addr)?;
-        Ok(array.high_water(m)?.max(0) as u32 == self.high_water()
+        let head = ArrayHead::read(m, addr);
+        let scan = head.get(FREE_SCAN_START)?.max(0) as u32;
+        let count = head.get(DatumArray::ACTIVE_COUNT)?.max(0) as u32;
+        let next_salt = head.get(NEXT_SALT)?;
+        Ok(head.get(DatumArray::HIGH_WATER)?.max(0) as u32 == self.high_water()
             && scan == self.free_scan_start()
             && count == self.len()
             && next_salt == self.next_salt()
@@ -833,22 +850,25 @@ impl ObjectTable {
         let Some(addr) = guest_layout::global::OBJECTS.pointer(&*m)? else {
             return Ok(());
         };
-        let array = DatumArray::at(addr);
-        let (data, bitmap) = (array.data(&*m)?, array.bitmap(&*m)?);
-        let capacity = array.maximum_count(&*m)?.max(0) as u32;
+        let (data, bitmap, capacity) = {
+            let head = ArrayHead::read(&*m, addr);
+            (head.get(DatumArray::DATA)?, head.get(DatumArray::BITMAP)?, head.get(DatumArray::MAXIMUM_COUNT)?.max(0) as u32)
+        };
         let image = self.array_image(data, bitmap);
-        for at in [0x34usize, 0x38, 0x3c, 0x40] {
-            let len = if at == 0x40 { 2 } else { 4 };
-            m.write_bytes(addr.wrapping_add(at as u32), &image[at..at + len])?;
-        }
+        m.write_fields(addr, &image, &ALLOCATION_STATE)?;
         for &slot in slots {
             if u32::from(slot) >= capacity {
                 continue;
             }
             let mut header = [0u8; STRIDE as usize];
             let live = self.pool.handle_at(slot).and_then(|h| self.pool.get(h).map(|r| (h, r)));
+            // The guest's header once, when the memory allows it: the salt
+            // and body address checks below then read the copy (nothing
+            // writes the header before them).
+            let mut guest = [0u8; STRIDE as usize];
+            let guest = (live.is_some() && m.read_plain(data.wrapping_add(u32::from(slot) * STRIDE), &mut guest)).then_some(guest);
             if let Some((h, _)) = live {
-                if self.guest_reallocated(&*m, data, h)? {
+                if self.guest_reallocated(&*m, data, h, guest.as_ref())? {
                     // The guest freed this slot and made another object in it
                     // since the table read it: the table's copy is of an
                     // object that is gone, and writing it would clobber the
@@ -870,7 +890,7 @@ impl ObjectTable {
                 header[6..8].copy_from_slice(&r.body_size.to_le_bytes());
                 header[8..12].copy_from_slice(&r.body_addr.to_le_bytes());
                 if r.body_addr != 0 {
-                    self.write_body(m, data, slot, r, true)?;
+                    self.write_body(m, data, slot, r, true, guest.as_ref())?;
                 }
             }
             if live.is_none() {
@@ -894,12 +914,16 @@ impl ObjectTable {
     /// there now carries another salt (the guest deleted the object and made a
     /// new one, or freed the slot). A slot the table made itself is never
     /// reallocated by the guest this way.
-    fn guest_reallocated<M: Mem + ?Sized>(&self, m: &M, data: u32, h: Handle) -> Result<bool, Fault> {
+    /// `guest` is the slot's header already read plainly, when it was.
+    fn guest_reallocated<M: Mem + ?Sized>(&self, m: &M, data: u32, h: Handle, guest: Option<&[u8; STRIDE as usize]>) -> Result<bool, Fault> {
         if !self.imported.has(h.index()) {
             return Ok(false);
         }
-        let header = ObjectHeader::at(data.wrapping_add(u32::from(h.index()) * STRIDE));
-        Ok(header.salt(m)? != h.salt())
+        let salt = match guest {
+            Some(g) => u16::from_le_bytes([g[0], g[1]]),
+            None => ObjectHeader::at(data.wrapping_add(u32::from(h.index()) * STRIDE)).salt(m)?,
+        };
+        Ok(salt != h.salt())
     }
 
     /// Write `r`'s body at its address. A word the guest changed since the
@@ -911,10 +935,23 @@ impl ObjectTable {
     /// is not the one imported, lands whole, as the other bodies at that
     /// address are not this one's. A whole scatter ([`Self::scatter_at`])
     /// writes the headers first, over an arena it makes: it keeps nothing.
-    fn write_body<M: MemMut + ?Sized>(&self, m: &mut M, data: u32, slot: u16, r: &ObjectRecord, keep_guest: bool) -> Result<(), Fault> {
+    /// `guest` is the slot's header already read plainly, when it was.
+    fn write_body<M: MemMut + ?Sized>(
+        &self,
+        m: &mut M,
+        data: u32,
+        slot: u16,
+        r: &ObjectRecord,
+        keep_guest: bool,
+        guest: Option<&[u8; STRIDE as usize]>,
+    ) -> Result<(), Fault> {
         let header = data.wrapping_add(u32::from(slot) * STRIDE);
         let mut body = std::borrow::Cow::Borrowed(&r.body[..]);
-        if keep_guest && ObjectHeader::BODY.read(&*m, header)? == r.body_addr {
+        let guest_body = |m: &M| match guest {
+            Some(g) => Ok(u32::from_le_bytes([g[8], g[9], g[10], g[11]])),
+            None => ObjectHeader::BODY.read(m, header),
+        };
+        if keep_guest && guest_body(&*m)? == r.body_addr {
             if let Some(base) = self.imported.get(slot).filter(|b| b.len() == r.body.len() && !r.body.is_empty()) {
                 let mut guest = vec![0u8; r.body.len()];
                 m.read_bytes(r.body_addr, &mut guest)?;
@@ -962,9 +999,10 @@ impl ObjectTable {
         let Some(addr) = guest_layout::global::OBJECTS.pointer(&*m)? else {
             return Ok(());
         };
-        let array = DatumArray::at(addr);
-        let (data, bitmap) = (array.data(&*m)?, array.bitmap(&*m)?);
-        let old = array.high_water(&*m)?.max(0) as u32;
+        let (data, bitmap, old) = {
+            let head = ArrayHead::read(&*m, addr);
+            (head.get(DatumArray::DATA)?, head.get(DatumArray::BITMAP)?, head.get(DatumArray::HIGH_WATER)?.max(0) as u32)
+        };
         let span = old.max(self.high_water());
         let mut headers = self.headers_image(span);
         for slot in 0..span as usize {
@@ -977,13 +1015,10 @@ impl ObjectTable {
         m.write_bytes(data, &headers)?;
         m.write_bytes(bitmap, &self.bitmap_image(span))?;
         let image = self.array_image(data, bitmap);
-        for at in [0x34usize, 0x38, 0x3c, 0x40] {
-            let len = if at == 0x40 { 2 } else { 4 };
-            m.write_bytes(addr.wrapping_add(at as u32), &image[at..at + len])?;
-        }
+        m.write_fields(addr, &image, &ALLOCATION_STATE)?;
         for (h, r) in self.pool.iter() {
             if r.body_addr != 0 {
-                self.write_body(m, data, h.index(), r, false)?;
+                self.write_body(m, data, h.index(), r, false, None)?;
             }
         }
         self.heap.scatter(m)
@@ -1224,6 +1259,9 @@ impl MemMut for PoolMemMut<'_> {
 }
 
 pub mod lifecycle;
+
+#[cfg(test)]
+mod span_tests;
 
 #[cfg(test)]
 mod tests;

@@ -296,29 +296,26 @@ impl EffectTable {
         let Some(addr) = pointer(m)? else {
             return Ok(None);
         };
-        let array = DatumArray::at(addr);
-        let capacity = array.maximum_count(m)?.max(0) as u32;
-        let high = array.high_water(m)?.max(0) as u32;
-        let scan = Off::<i32>::new(0x34).read(m, addr)?.max(0) as u32;
-        let next_salt = Off::<u16>::new(0x40).read(m, addr)?;
-        let name = Off::<u16>::new(0).read(m, addr)?;
-        let (data, bitmap) = (array.data(m)?, array.bitmap(m)?);
-        if array.element_size(m)? as u32 != STRIDE {
+        // The header in one read and each element in one read when the memory allows it, else
+        // the reads one field at a time, in this order (`guest_layout::Span`,
+        // `guest_layout::datum_array::each_slot`).
+        let head = guest_layout::Span::<M, { DatumArray::SIZE as usize }>::read(m, addr);
+        let capacity = head.get(DatumArray::MAXIMUM_COUNT)?.max(0) as u32;
+        let high = head.get(DatumArray::HIGH_WATER)?.max(0) as u32;
+        let scan = head.get(Off::<i32>::new(0x34))?.max(0) as u32;
+        let next_salt = head.get(Off::<u16>::new(0x40))?;
+        let name = head.get(Off::<u16>::new(0))?;
+        let (data, bitmap) = (head.get(DatumArray::DATA)?, head.get(DatumArray::BITMAP)?);
+        if head.get(DatumArray::ELEMENT_SIZE)? as u32 != STRIDE {
             return Err(ImportError::Corrupt("element size is not an effect's"));
         }
         let mut parts = Vec::with_capacity(high as usize);
-        for slot in 0..high {
-            let at = data.wrapping_add(slot * STRIDE);
-            let word = Off::<u32>::new(0).read(m, bitmap.wrapping_add((slot >> 5) * 4))?;
-            let salt = Off::<u16>::new(0).read(m, at)?;
-            if salt == 0 || word & (1 << (slot & 31)) == 0 {
-                parts.push((0, None));
-                continue;
-            }
-            let mut bytes = [0u8; STRIDE as usize];
-            m.read_bytes(at, &mut bytes)?;
-            parts.push((salt, Some(Effect::from_retail(&bytes))));
-        }
+        guest_layout::datum_array::each_slot::<M, { STRIDE as usize }>(m, data, bitmap, high, |_, salt, element| {
+            parts.push(match element {
+                Some(bytes) => (salt, Some(Effect::from_retail(bytes))),
+                None => (0, None),
+            });
+        })?;
         let pool = Pool::from_parts(capacity, next_salt, scan, parts).map_err(ImportError::Corrupt)?;
         Ok(Some(Self { pool, name, header: addr, data, released: Mutex::new(Vec::new()), graves: Mutex::new(Vec::new()) }))
     }

@@ -25,6 +25,20 @@ pub trait GuestMemory {
     /// Store `data` at `addr`. All or nothing.
     fn write(&mut self, addr: u32, data: &[u8]) -> Result<(), MemFault>;
 
+    /// [`guest_layout::Mem::read_plain`]: `buf` filled in one access when the
+    /// span is plain memory, `false` (nothing else changed) when this memory
+    /// cannot promise that. The default promises nothing, so a span read
+    /// through it is the field reads it stands for.
+    fn read_plain(&self, _addr: u32, _buf: &mut [u8]) -> bool {
+        false
+    }
+    /// [`guest_layout::MemMut::write_plain`]: `data` stored in one access when
+    /// the span is plain writable memory, `false` (nothing written) when this
+    /// memory cannot promise that. The default promises nothing.
+    fn write_plain(&mut self, _addr: u32, _data: &[u8]) -> bool {
+        false
+    }
+
     /// Consume a runtime write subscription on this specific memory view.
     /// Render hosts which enter D3D directly share its subscription with
     /// the ABI handlers. A synthetic memory has no pending runtime writes.
@@ -216,12 +230,20 @@ impl guest_layout::Mem for dyn GuestMemory + '_ {
     fn read_bytes(&self, addr: u32, buf: &mut [u8]) -> Result<(), MemFault> {
         self.read(addr, buf)
     }
+    #[inline]
+    fn read_plain(&self, addr: u32, buf: &mut [u8]) -> bool {
+        GuestMemory::read_plain(self, addr, buf)
+    }
 }
 
 impl guest_layout::MemMut for dyn GuestMemory + '_ {
     #[inline]
     fn write_bytes(&mut self, addr: u32, data: &[u8]) -> Result<(), MemFault> {
         self.write(addr, data)
+    }
+    #[inline]
+    fn write_plain(&mut self, addr: u32, data: &[u8]) -> bool {
+        GuestMemory::write_plain(self, addr, data)
     }
 }
 
@@ -232,11 +254,19 @@ macro_rules! layout_mem {
             fn read_bytes(&self, addr: u32, buf: &mut [u8]) -> Result<(), MemFault> {
                 GuestMemory::read(self, addr, buf)
             }
+            #[inline]
+            fn read_plain(&self, addr: u32, buf: &mut [u8]) -> bool {
+                GuestMemory::read_plain(self, addr, buf)
+            }
         }
         impl guest_layout::MemMut for $t {
             #[inline]
             fn write_bytes(&mut self, addr: u32, data: &[u8]) -> Result<(), MemFault> {
                 GuestMemory::write(self, addr, data)
+            }
+            #[inline]
+            fn write_plain(&mut self, addr: u32, data: &[u8]) -> bool {
+                GuestMemory::write_plain(self, addr, data)
             }
         }
     )*};
@@ -262,6 +292,15 @@ impl GuestMemory for FlatMemory {
         })?;
         self.bytes[r].copy_from_slice(data);
         Ok(())
+    }
+
+    /// A flat run has no partial mappings and no side effects: an access
+    /// that succeeds is plain, and one that fails changes nothing.
+    fn read_plain(&self, addr: u32, buf: &mut [u8]) -> bool {
+        GuestMemory::read(self, addr, buf).is_ok()
+    }
+    fn write_plain(&mut self, addr: u32, data: &[u8]) -> bool {
+        GuestMemory::write(self, addr, data).is_ok()
     }
 }
 
@@ -513,6 +552,13 @@ mod runtime_memory {
                 len: data.len() as u32,
                 write: true,
             })
+        }
+        /// The fast page table's one-lookup case (`Guest::read_plain`).
+        fn read_plain(&self, addr: u32, buf: &mut [u8]) -> bool {
+            Guest::read_plain(self, addr, buf)
+        }
+        fn write_plain(&mut self, addr: u32, data: &[u8]) -> bool {
+            Guest::write_plain(self, addr, data)
         }
     }
 

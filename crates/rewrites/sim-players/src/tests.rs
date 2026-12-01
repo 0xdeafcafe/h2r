@@ -249,3 +249,23 @@ fn the_typed_block_is_the_stores_bytes() {
     assert!(none.block(0).is_none());
     assert!(!none.set_block(0, &block));
 }
+
+/// The import through a memory that allows plain spans against one that
+/// refuses them (`guest_layout::testing::Logged`): the same state, fewer
+/// accesses, and the same fault when memory ends inside a live element
+/// (docs/hooking/guest-layout/guest-layout.md, "Span accesses").
+#[test]
+fn the_import_reads_the_same_with_spans() {
+    use guest_layout::testing::Logged;
+    let ram = arena(&[0xec70, 0, 0xec72], 0xec73, 1);
+    let both = |m: &FlatRam| (Logged::new(m.clone(), true), Logged::new(m.clone(), false));
+    let (plain, each) = both(&ram);
+    let (a, b) = (PlayersState::import(&plain).unwrap().unwrap(), PlayersState::import(&each).unwrap().unwrap());
+    assert_eq!(a.encode(), b.encode());
+    assert!(plain.count() < each.count(), "import: {} with spans, {} field by field", plain.count(), each.count());
+    let short = FlatRam::from_bytes(ram.base(), ram.bytes()[..(DATA + 2 * PLAYER_SIZE + 0x10 - ram.base()) as usize].to_vec());
+    let (plain, each) = both(&short);
+    let (fa, fb) = (PlayersState::import(&plain).err(), PlayersState::import(&each).err());
+    assert_eq!(fa, fb);
+    assert!(fa.is_some());
+}

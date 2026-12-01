@@ -26,7 +26,7 @@
 use std::any::Any;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 
-use guest_layout::{DatumArray, Fault, Mem, MemMut, Off, RecordImage};
+use guest_layout::{DatumArray, Fault, Field, Mem, MemMut, Off, RecordImage, Span};
 use sim_world::{Pool, Reader, Record, RestoreError, Store, Writer, kind};
 
 use crate::flocks::FlockTables;
@@ -93,6 +93,65 @@ const FLOCK_TABLE_BYTES: usize = (16 + 9) * 7 * 4 + 8 * 3 * 4;
 
 fn global<M: Mem + ?Sized>(m: &M, at: u32) -> Result<u32, Fault> {
     Off::<u32>::new(0).read(m, at)
+}
+
+/// The runs of pointer globals and words an import reads, each read once when the memory allows
+/// it (`guest_layout::Span`): `[0x4f55cc, 0x4f55f4)`, `[0x4f9398, 0x4f93a4)`,
+/// `[0x502404, 0x502430)`, `[0x5044c4, 0x5044d4)`, `[0x51e9d8, 0x51e9e0)` and
+/// `[0x51eca4, 0x51ecb8)`. A value outside them, or in a run the memory cannot read plainly, is
+/// read as [`global`] reads it, when it is asked for. An import writes nothing, so the copies stay
+/// the guest's for its length.
+struct Globals<'m, M: ?Sized> {
+    m: &'m M,
+    near_actors: Span<'m, M, 0x28>,
+    near_dialogue: Span<'m, M, 0x0c>,
+    near_scripts: Span<'m, M, 0x2c>,
+    near_swarms: Span<'m, M, 0x10>,
+    near_squads: Span<'m, M, 0x08>,
+    near_flocks: Span<'m, M, 0x14>,
+}
+
+impl<'m, M: Mem + ?Sized> Globals<'m, M> {
+    fn read(m: &'m M) -> Self {
+        Globals {
+            m,
+            near_actors: Span::read(m, at::PLAYER_SLOTS),
+            near_dialogue: Span::read(m, at::VOCALISATIONS),
+            near_scripts: Span::read(m, at::CS_RECORDS),
+            near_swarms: Span::read(m, at::SWARM_SPAWNERS),
+            near_squads: Span::read(m, at::SQUADS),
+            near_flocks: Span::read(m, at::FIRING_SETS),
+        }
+    }
+
+    /// The `T` at `at`, as `Off::<T>::new(0).read(m, at)` reads it.
+    fn get<T: Field>(&self, at: u32) -> Result<T, Fault> {
+        let n = T::SIZE;
+        if self.near_actors.covers(at, n) {
+            return self.near_actors.at(at);
+        }
+        if self.near_dialogue.covers(at, n) {
+            return self.near_dialogue.at(at);
+        }
+        if self.near_scripts.covers(at, n) {
+            return self.near_scripts.at(at);
+        }
+        if self.near_swarms.covers(at, n) {
+            return self.near_swarms.at(at);
+        }
+        if self.near_squads.covers(at, n) {
+            return self.near_squads.at(at);
+        }
+        if self.near_flocks.covers(at, n) {
+            return self.near_flocks.at(at);
+        }
+        Off::<T>::new(0).read(self.m, at)
+    }
+
+    /// The pointer global at `at`, as [`global`] reads it.
+    fn pointer(&self, at: u32) -> Result<u32, Fault> {
+        self.get(at)
+    }
 }
 
 /// Reads guest memory from outside a memory closure: what an in-place pool loads a slot through.
@@ -208,12 +267,13 @@ enum Take {
 
 /// The array `at` names, read in: `None` while the guest has not made it.
 fn import_pool<T: RecordImage + 'static, M: Mem + ?Sized>(
-    m: &M,
+    g: &Globals<'_, M>,
     array_name: &'static str,
     at: u32,
     take: Take,
 ) -> Result<Option<Pool<T>>, ImportError> {
-    let addr = global(m, at)?;
+    let m = g.m;
+    let addr = g.pointer(at)?;
     if addr == 0 {
         return Ok(None);
     }
@@ -261,12 +321,8 @@ fn import_pool<T: RecordImage + 'static, M: Mem + ?Sized>(
         }
         Take::InPlace => {
             // A slot is live when its bit is set and its salt is not 0, as the whole read has it;
-            // only a set bit's salt is read.
-            let mut salts = Vec::with_capacity(high as usize);
-            for slot in 0..high {
-                let salt = if bit(slot) { Off::<u16>::new(0).read(m, data.wrapping_add(slot * stride))? } else { 0 };
-                salts.push(salt);
-            }
+            // only a set bit's salt is read ([`read_salts`]).
+            let salts = read_salts(m, data, stride, high, bit)?;
             let source = Arc::new(InPlace::<T> { array: array_name, data, _record: std::marker::PhantomData });
             Pool::in_place(capacity, next_salt, scan, salts, source).map_err(corrupt)?
         }
@@ -278,6 +334,54 @@ fn import_pool<T: RecordImage + 'static, M: Mem + ?Sized>(
 
 /// The datum header's valid byte.
 const VALID: u32 = 0x29;
+
+/// Bytes of the window [`read_salts`] reads plainly at once: one guest page, the span a fast
+/// page table answers for in one lookup.
+const SALT_WINDOW: u32 = 0x1000;
+
+/// The salt of each slot below `high` whose bit is set (0 for the others), the element at
+/// `data + slot * stride`. The set slots whose salts lie between the first of them and the end
+/// of its page are read in one plain read of the span from that salt to the last one's end, when
+/// the memory allows it and there are two or more; otherwise each salt is its own two-byte read,
+/// in slot order, the first fault returned, as reading them one by one does.
+fn read_salts<M: Mem + ?Sized>(m: &M, data: u32, stride: u32, high: u32, bit: impl Fn(u32) -> bool) -> Result<Vec<u16>, Fault> {
+    let mut salts = vec![0u16; high as usize];
+    let mut window = vec![0u8; SALT_WINDOW as usize];
+    let mut slot = 0;
+    while slot < high {
+        if !bit(slot) {
+            slot += 1;
+            continue;
+        }
+        let first = slot;
+        let start = first * stride;
+        // The set slots whose two salt bytes end inside the window from `start` to the end of
+        // its page.
+        let limit = SALT_WINDOW - (data.wrapping_add(start) & (SALT_WINDOW - 1));
+        let mut group = vec![first];
+        let mut next = first + 1;
+        while next < high && (next * stride).checked_add(2).is_some_and(|end| end - start <= limit) {
+            if bit(next) {
+                group.push(next);
+            }
+            next += 1;
+        }
+        let last = *group.last().expect("one slot");
+        let len = (last * stride + 2 - start) as usize;
+        if group.len() > 1 && m.read_plain(data.wrapping_add(start), &mut window[..len]) {
+            for &s in &group {
+                let at = (s * stride - start) as usize;
+                salts[s as usize] = u16::from_le_bytes([window[at], window[at + 1]]);
+            }
+        } else {
+            for &s in &group {
+                salts[s as usize] = Off::<u16>::new(0).read(m, data.wrapping_add(s * stride))?;
+            }
+        }
+        slot = next;
+    }
+    Ok(salts)
+}
 
 /// The dirty slots of `pool` into the guest's array at `at`, then the header words; the pool is
 /// clean after. A pool whose array the guest has not made is left as it is.
@@ -320,23 +424,25 @@ fn scatter_pool<T: RecordImage + Record, M: MemMut + ?Sized>(m: &mut M, at: u32,
         }
         m.write_bytes(word_at, &word.to_le_bytes())?;
     }
-    let put = |m: &mut M, off: u32, v: &[u8]| m.write_bytes(addr.wrapping_add(off), v);
-    put(m, 0x34, &(pool.free_scan_start() as i32).to_le_bytes())?;
-    put(m, 0x38, &(pool.high_water() as i32).to_le_bytes())?;
-    put(m, 0x3c, &(pool.len() as i32).to_le_bytes())?;
-    put(m, 0x40, &pool.next_salt().to_le_bytes())?;
+    // The allocation state's four fields are adjacent: one store when the memory allows it.
+    let mut head = [0u8; 0x42];
+    head[0x34..0x38].copy_from_slice(&(pool.free_scan_start() as i32).to_le_bytes());
+    head[0x38..0x3c].copy_from_slice(&(pool.high_water() as i32).to_le_bytes());
+    head[0x3c..0x40].copy_from_slice(&(pool.len() as i32).to_le_bytes());
+    head[0x40..0x42].copy_from_slice(&pool.next_salt().to_le_bytes());
+    m.write_fields(addr, &head, &[(0x34, 4), (0x38, 4), (0x3c, 4), (0x40, 2)])?;
     pool.clear_dirty();
     Ok(())
 }
 
 /// The block the pointer global `at` names, read in: `None` while the guest has not made it.
-fn import_block<T: RecordImage, M: Mem + ?Sized>(m: &M, at: u32) -> Result<Option<T>, Fault> {
-    let addr = global(m, at)?;
+fn import_block<T: RecordImage, M: Mem + ?Sized>(g: &Globals<'_, M>, at: u32) -> Result<Option<T>, Fault> {
+    let addr = g.pointer(at)?;
     if addr == 0 {
         return Ok(None);
     }
     let mut bytes = vec![0u8; T::SIZE];
-    m.read_bytes(addr, &mut bytes)?;
+    g.m.read_bytes(addr, &mut bytes)?;
     Ok(Some(T::from_retail(&bytes)))
 }
 
@@ -465,9 +571,10 @@ impl Ai {
     /// writers are authoritative until a port owns them. A part the guest has not made keeps its
     /// empty form.
     fn read_in<M: Mem + ?Sized>(&mut self, m: &M, take: Take) -> Result<(), ImportError> {
+        let g = Globals::read(m);
         macro_rules! pool {
             ($field:ident, $name:literal, $seed:expr, $at:expr) => {
-                self.$field = match import_pool(m, $name, $at, take)? {
+                self.$field = match import_pool(&g, $name, $at, take)? {
                     Some(p) => p,
                     None => Pool::new(self.$field.capacity(), $seed),
                 };
@@ -475,7 +582,7 @@ impl Ai {
         }
         macro_rules! block {
             ($field:ident, $at:expr) => {
-                self.$field = import_block(m, $at)?.unwrap_or_default();
+                self.$field = import_block(&g, $at)?.unwrap_or_default();
             };
         }
         block!(globals, at::GLOBALS);
@@ -500,25 +607,29 @@ impl Ai {
         block!(swarm_globals, at::SWARM_GLOBALS);
         block!(flock_globals, at::FLOCK_GLOBALS);
         block!(script_globals, at::SCRIPT_GLOBALS);
-        // The spawners: five records in one block.
-        let spawners = global(m, at::SWARM_SPAWNERS)?;
+        // The spawners: five records in one block, read as one span when the memory allows it,
+        // else a record at a time.
+        let spawners = g.pointer(at::SWARM_SPAWNERS)?;
         if spawners != 0 {
-            for (i, s) in self.swarm_spawners.iter_mut().enumerate() {
-                let mut bytes = vec![0u8; SwarmSpawner::SIZE];
-                m.read_bytes(spawners.wrapping_add((i * SwarmSpawner::SIZE) as u32), &mut bytes)?;
-                *s = SwarmSpawner::from_retail(&bytes);
+            let n = self.swarm_spawners.len();
+            let mut bytes = vec![0u8; n * SwarmSpawner::SIZE];
+            let fields: Vec<(u32, u32)> =
+                (0..n).map(|i| ((i * SwarmSpawner::SIZE) as u32, SwarmSpawner::SIZE as u32)).collect();
+            m.read_fields(spawners, &mut bytes, &fields)?;
+            for (s, record) in self.swarm_spawners.iter_mut().zip(bytes.chunks(SwarmSpawner::SIZE)) {
+                *s = SwarmSpawner::from_retail(record);
             }
         }
         let mut words = [0u8; 16];
         for (i, a) in at::CS_CONTEXT.iter().enumerate() {
-            m.read_bytes(*a, &mut words[i * 4..i * 4 + 4])?;
+            words[i * 4..i * 4 + 4].copy_from_slice(&g.get::<[u8; 4]>(*a)?);
         }
         self.cs_context = CsContext::from_retail(&words);
-        self.byte_4f55e0 = Off::<u8>::new(0).read(m, at::BYTE_4F55E0)?;
-        self.byte_4f55e5 = Off::<u8>::new(0).read(m, at::BYTE_4F55E5)?;
-        self.word_4686c4 = Off::<i16>::new(0).read(m, at::WORD_4686C4)?;
-        self.current_actor = global(m, at::CURRENT_ACTOR)?;
-        self.word_4f5768 = Off::<i16>::new(0).read(m, at::WORD_4F5768)?;
+        self.byte_4f55e0 = g.get::<u8>(at::BYTE_4F55E0)?;
+        self.byte_4f55e5 = g.get::<u8>(at::BYTE_4F55E5)?;
+        self.word_4686c4 = g.get::<i16>(at::WORD_4686C4)?;
+        self.current_actor = g.pointer(at::CURRENT_ACTOR)?;
+        self.word_4f5768 = g.get::<i16>(at::WORD_4F5768)?;
         let mut tables = vec![0u8; FLOCK_TABLE_BYTES];
         m.read_bytes(at::FLOCK_TABLES, &mut tables)?;
         self.flock_tables = tables_from(&tables);
@@ -577,14 +688,24 @@ impl Ai {
         scatter_block(m, at::SCRIPT_GLOBALS, &self.script_globals)?;
         let spawners = global(&*m, at::SWARM_SPAWNERS)?;
         if spawners != 0 {
-            for (i, s) in self.swarm_spawners.iter().enumerate() {
-                m.write_bytes(spawners.wrapping_add((i * SwarmSpawner::SIZE) as u32), &s.to_retail())?;
-            }
+            // Adjacent records: one store when the memory allows it, else a store each.
+            let image: Vec<u8> = self.swarm_spawners.iter().flat_map(|s| s.to_retail()).collect();
+            let fields: Vec<(u32, u32)> = (0..self.swarm_spawners.len())
+                .map(|i| ((i * SwarmSpawner::SIZE) as u32, SwarmSpawner::SIZE as u32))
+                .collect();
+            m.write_fields(spawners, &image, &fields)?;
         }
+        // The four words in two adjacent pairs, each pair one store when the memory allows it.
         let words = self.cs_context.to_retail();
+        let base = at::CS_CONTEXT[0];
+        let mut image = [0u8; 0x24];
+        let mut fields = [(0u32, 4u32); 4];
         for (i, a) in at::CS_CONTEXT.iter().enumerate() {
-            m.write_bytes(*a, &words[i * 4..i * 4 + 4])?;
+            let off = a - base;
+            image[off as usize..off as usize + 4].copy_from_slice(&words[i * 4..i * 4 + 4]);
+            fields[i] = (off, 4);
         }
+        m.write_fields(base, &image, &fields)?;
         m.write_bytes(at::CURRENT_ACTOR, &self.current_actor.to_le_bytes())?;
         m.write_bytes(at::WORD_4F5768, &self.word_4f5768.to_le_bytes())?;
         Ok(())
@@ -867,6 +988,44 @@ mod tests {
         drop(cx);
         assert!(Arc::ptr_eq(&before, reader_slot().as_ref().expect("put back")), "the previous reader is back");
         assert_eq!(Arc::strong_count(&owned), 1, "no reader keeps the entry's memory");
+    }
+
+    /// A refresh, a whole import and a scatter through a memory that allows plain spans against
+    /// one that refuses them (`guest_layout::testing::Logged`): the same store, the same bytes,
+    /// the same fault (docs/hooking/guest-layout/guest-layout.md, "Span accesses").
+    #[test]
+    fn the_crossings_read_and_write_the_same_with_spans() {
+        use guest_layout::testing::Logged;
+        let ram = laid().lock().unwrap().clone();
+        let both = |m: &FlatRam| (Logged::new(m.clone(), true), Logged::new(m.clone(), false));
+        let (plain, each) = both(&ram);
+        let (mut a, mut b) = (Ai::new(), Ai::new());
+        a.refresh(&plain).expect("refresh");
+        b.refresh(&each).expect("refresh");
+        assert_eq!(a.encode(), b.encode());
+        assert!(plain.count() < each.count(), "refresh: {} with spans, {} field by field", plain.count(), each.count());
+        let (plain, each) = both(&ram);
+        let (mut a, mut b) = (Ai::new(), Ai::new());
+        a.import(&plain).expect("import");
+        b.import(&each).expect("import");
+        assert_eq!(a.encode(), b.encode());
+        // The same edits scattered: the same bytes.
+        for ai in [&mut a, &mut b] {
+            let h = ai.clumps.handle_at(2).expect("live");
+            ai.clumps.get_mut(h).expect("live").set_first_actor(42);
+            ai.mark_all_dirty();
+        }
+        let (mut plain, mut each) = both(&ram);
+        a.scatter(&mut plain).expect("scatter");
+        b.scatter(&mut each).expect("scatter");
+        assert_eq!(plain.inner.bytes(), each.inner.bytes());
+        assert!(plain.count() < each.count(), "scatter: {} with spans, {} field by field", plain.count(), each.count());
+        // Memory that ends inside the script globals' run: the same fault.
+        let short = FlatRam::from_bytes(ram.base(), ram.bytes()[..(0x0050_2410 - ram.base()) as usize].to_vec());
+        let (plain, each) = both(&short);
+        let (fa, fb) = (Ai::new().import(&plain), Ai::new().import(&each));
+        assert_eq!(fa, fb);
+        assert!(fa.is_err());
     }
 
     #[test]

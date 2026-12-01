@@ -598,14 +598,14 @@ what the guest wrote since the last read.
 
 | Piece | Where | What it reads |
 |---|---|---|
-| `ObjectTable::resync_with` | `sim-objects/src/table.rs` | the array header, all headers and the bitmap (three bulk reads, every time); each body unless the `Unwritten` source vouches for it; the allocation state and every slot the guest made, freed or gave another salt, in place (`Pool::sync_slot`, `Pool::sync_state`). `false` only for another array or a corrupt one: then a whole `import` |
+| `ObjectTable::resync_with` | `sim-objects/src/table.rs` | the array header, all headers and the bitmap (three bulk reads, every time; the array header is one read when the memory allows a plain span, [guest-layout.md](../../hooking/guest-layout/guest-layout.md), "Span accesses"); each body unless the `Unwritten` source vouches for it; the allocation state and every slot the guest made, freed or gave another salt, in place (`Pool::sync_slot`, `Pool::sync_state`). `false` only for another array or a corrupt one: then a whole `import` |
 | `ObjectTable::resync_in_place` | same | the strict form: refuses any allocation or free (`agrees_with`) |
 | `BlockPool::resync` | `sim-objects/src/heap.rs` | the pool header in one read; each block header the source cannot vouch for in one 16-byte read, checked against the held list; the list walked again only when its shape changed |
 | `Unwritten`, `AnyWritten` | `sim-objects/src/unwritten.rs` | the vouch: `true` only for a range the guest certainly did not write; `AnyWritten` vouches for nothing |
 | `ObjectReads` | `sim-bridge/src/object_writes.rs` | a reader over one runtime write watch (`Guest::subscribe_writes`) on the span the bodies and block headers sit on: it drains the watch, reads a table again with the drain's pages as its `Unwritten`, and stamps the table with the drain (`ObjectTable::read_at`) |
 | `EntryObjects` | same | the tables the AI's entries hold between calls (`run_entry`), and the entries' `ObjectReads`, which their callouts' reads share (`take_stores`, `object_writes::sync`) |
 | `import_object_table_watched` | `sim-bridge/src/world.rs` | the world table after a callout (`import_callout`, under `Callouts::call` and `call_shared`), over the world's own `ObjectReads` |
-| `ObjectTable::scatter_dirty_at` | `sim-objects/src/table.rs` | the write side: the dirty slots and block headers only (`scatter_slots_at`). Every seam scatter of a shared table goes through it (`store::scatter_objects_at`, `world::scatter_object_table`, the players seam) |
+| `ObjectTable::scatter_dirty_at` | `sim-objects/src/table.rs` | the write side: the dirty slots and block headers only (`scatter_slots_at`): the allocation state in one store, each live slot's guest header in one read, a block header in one store and the pool header in two, where the memory allows plain spans. Every seam scatter of a shared table goes through it (`store::scatter_objects_at`, `world::scatter_object_table`, the players seam) |
 
 ```
 entry n:   drain watch ──► resync_with(pages) ──► port runs ──► scatter dirty slots ──► put

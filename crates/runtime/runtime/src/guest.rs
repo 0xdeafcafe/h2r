@@ -11,6 +11,8 @@ pub use trial::TrialStores;
 mod state;
 mod view;
 mod writeback;
+#[cfg(test)]
+mod plain_tests;
 #[cfg(feature = "guest-file-reads")]
 mod file_read;
 pub use writeback::{Writeback, WritebackView};
@@ -1858,6 +1860,59 @@ impl Guest {
         }
     }
 
+    /// [`read_bytes`](Self::read_bytes) when the fast page table alone
+    /// answers for the whole span (one page, readable, no device): the
+    /// bytes copied in one lookup and `true`. `false`, `out` untouched,
+    /// otherwise; the caller then reads as it would have. A plain read is
+    /// what reading any split of the span in turn gives (each part takes
+    /// the same fast path), uncharged like every Rust access.
+    #[inline]
+    pub fn read_plain(&self, addr: u32, out: &mut [u8]) -> bool {
+        match self.fast_offset(addr, out.len(), 1, 1) {
+            Some(at) => {
+                out.copy_from_slice(&self.ram[at..at + out.len()]);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// [`write_bytes`](Self::write_bytes) when the fast page table alone
+    /// answers for the whole span (one page, writable, no device): stored
+    /// with the fast path's barrier (trial save, write watch, HLE write
+    /// log) and `true`. `false`, nothing written, otherwise. Storing a
+    /// split of the span in turn would store the same bytes; the watch and
+    /// the log see one range in place of several adjacent ones.
+    #[inline]
+    pub fn write_plain(&mut self, addr: u32, value: &[u8]) -> bool {
+        match self.fast_offset(addr, value.len(), 2, 1) {
+            Some(at) => {
+                self.write_fast_at(at, addr, value);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// The fast path's store at physical `at` for virtual `addr`.
+    #[inline]
+    fn write_fast_at(&mut self, at: usize, addr: u32, value: &[u8]) {
+        if let Some(t) = &mut self.trial {
+            // Undone when the trial ends: nothing to report.
+            t.save(at, addr, &self.ram[at..at + value.len()]);
+            self.ram[at..at + value.len()].copy_from_slice(value);
+            return;
+        }
+        self.ram[at..at + value.len()].copy_from_slice(value);
+        // The write barrier, as in `write_bytes_from`'s mapped path.
+        if self.watch.active() {
+            self.watch.note(at, value.len());
+        }
+        if let Some(w) = &mut self.hle_writes {
+            w.store(addr, value);
+        }
+    }
+
     /// No bytes change unless every mapping in the access is writable.
     pub fn write_bytes(
         &mut self,
@@ -1878,20 +1933,7 @@ impl Guest {
         alignment: u32,
     ) -> Result<(), GuestFault> {
         if let Some(at) = self.fast_offset(addr, value.len(), 2, alignment) {
-            if let Some(t) = &mut self.trial {
-                // Undone when the trial ends: nothing to report.
-                t.save(at, addr, &self.ram[at..at + value.len()]);
-                self.ram[at..at + value.len()].copy_from_slice(value);
-                return Ok(());
-            }
-            self.ram[at..at + value.len()].copy_from_slice(value);
-            // The write barrier, as below.
-            if self.watch.active() {
-                self.watch.note(at, value.len());
-            }
-            if let Some(w) = &mut self.hle_writes {
-                w.store(addr, value);
-            }
+            self.write_fast_at(at, addr, value);
             return Ok(());
         }
         let mut index = match self.checked_start(addr, value.len(), Access::Write, alignment) {
