@@ -65,6 +65,10 @@ impl Host for Stub {
         Ok(())
     }
 
+    fn depth_of_field(&self, _: &mut dyn GuestMemory, _: &engine::depth_of_field::Plan, _: Fp) -> Result<(), String> {
+        Ok(())
+    }
+
     fn screen_effect(&self, _: &mut dyn GuestMemory, call: ScreenEffect, fp: Fp) -> Result<bool, String> {
         self.effects.lock().unwrap().push((call, fp));
         Ok(*self.ended.lock().unwrap())

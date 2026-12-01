@@ -77,6 +77,8 @@ pub fn plan(mem: &dyn GuestMemory, p: &Parameters, fp: Fp) -> Result<Plan, Strin
         taps: 4,
         spread: 0.5,
         blend: None,
+        lerp: None,
+        depth: None,
     });
     // 0x000211a0: each step's source at stages 0..3.
     for d in &blur.draws {
@@ -88,6 +90,8 @@ pub fn plan(mem: &dyn GuestMemory, p: &Parameters, fp: Fp) -> Result<Plan, Strin
             taps: 4,
             spread: f32::from_bits(d.spread),
             blend: None,
+            lerp: None,
+            depth: None,
         });
     }
     // The composite: the result at stage 0, one tap, 0x000222d0's blend.
@@ -101,8 +105,72 @@ pub fn plan(mem: &dyn GuestMemory, p: &Parameters, fp: Fp) -> Result<Plan, Strin
         taps: 1,
         spread: 0.0,
         blend: Blend::of_states(source, dest),
+        lerp: None,
+        depth: None,
     });
     Ok(plan)
+}
+
+/// The stored depth (`[0, 1]`) a fragment at the depth of field's split
+/// (`split`, 24-bit W units under `scale`) holds: the W-buffered
+/// fragment's depth floored, over the full scale, as
+/// `native_render::flare_gpu::reference` has it.
+pub fn depth_reference(split: f32, scale: f32) -> f32 {
+    if scale > 0.0 { (split.floor() / scale).clamp(0.0, 1.0) } else { 0.0 }
+}
+
+/// The draws of the cinematic depth of field `dof` (`0x00021a80`) on the
+/// frame `frame` (the window, signs and sizes), the near side first. Per
+/// side: the view down-sampled into the first buffer by one tap of the
+/// one-stage combiner (`0x00021bf2..0x00021c02`), `blurs` (`0x000211a0`
+/// with the screen effect's blur combiner) from there, and the result
+/// drawn back over the view through the one-stage combiner, blended to
+/// the view by the side's weight (constant alpha over its inverse), where
+/// the scene's depth is at most (near) or at least (far) the split
+/// `reference` (`[0, 1]`).
+pub fn depth_plan(
+    mut frame: Plan,
+    dof: &engine::depth_of_field::Plan,
+    view: u32,
+    blurs: [Option<&game_glow::Blur>; 2],
+    blur_combiner: &game_glow::Psdef,
+    reference: f32,
+) -> Result<Plan, String> {
+    let surface = |t: u32| Surface::of_target(t, view).ok_or(format!("target {t} in the depth of field"));
+    let one_stage = game_glow::depth_of_field_combiner();
+    let sides = [
+        (dof.near, blurs[0], wgpu::CompareFunction::LessEqual),
+        (dof.far, blurs[1], wgpu::CompareFunction::GreaterEqual),
+    ];
+    for (side, blur, compare) in sides {
+        let Some(side) = side else { continue };
+        let blur = blur.ok_or("a side without its blur")?;
+        if blur.copy.is_some() {
+            return Err("the blur copies its result (0x000351a0)".into());
+        }
+        let draw = |dest, stages, combiner, taps, spread| Draw {
+            dest,
+            stages,
+            combiner,
+            taps,
+            spread,
+            blend: None,
+            lerp: None,
+            depth: None,
+        };
+        frame.draws.push(draw(Surface::Down, [Some(Surface::View); 4], one_stage.0, 1, 0.0));
+        for d in &blur.draws {
+            frame.draws.push(draw(surface(d.dest)?, [Some(surface(d.source)?); 4], blur_combiner.0, 4, f32::from_bits(d.spread)));
+        }
+        let mut stages = [Some(Surface::View); 4];
+        stages[0] = Some(surface(blur.result)?);
+        frame.draws.push(Draw {
+            lerp: Some(side.weight),
+            depth: Some(glow::DrawDepth { reference, compare }),
+            ..draw(Surface::View, stages, one_stage.0, 1, 0.0)
+        });
+    }
+    Ok(frame)
 }
 
 /// A piece a screen effect needs that does not draw natively yet.
@@ -943,6 +1011,7 @@ impl GlowPass {
                 color: colour,
                 entry_sources,
                 intermediates,
+                depth: Some(&t.depth),
             },
             &self.plan,
         );
@@ -1146,6 +1215,34 @@ impl Host for Glue {
         let view = u32::from(mem.u32(glow::VIEW_TARGET).map_err(|_| "the view's target")? as u16);
         let opaque = reads_opaque(&*mem, view)?;
         let entry = plan.draws.first().ok_or("the glow has no down-sample")?;
+        let opaque_entry = std::array::from_fn(|n| opaque && entry.stages[n] == Some(Surface::View));
+        let pass = GlowPass {
+            refs: target_refs([GLOW_TARGETS[1], GLOW_TARGETS[2]]),
+            opaque_entry,
+            plan,
+            gpu: Arc::clone(&self.gpu),
+            entry: Arc::clone(&self.entry),
+        };
+        crate::native_targets_glue::push(&*mem, Slot::Transparents, pass);
+        Ok(())
+    }
+
+    fn depth_of_field(&self, mem: &mut dyn GuestMemory, dof: &engine::depth_of_field::Plan, fp: Fp) -> Result<(), String> {
+        let mem: &dyn GuestMemory = &*mem;
+        let frame = glow::read_frame(&Ro(mem)).ok_or("the window, signs or target sizes")?;
+        let view = u32::from(mem.u32(glow::VIEW_TARGET).map_err(|_| "the view's target")? as u16);
+        let view_target = view as u16 as i16 as i32 as u32;
+        // `0x000211a0` as the screen effect calls it: the blur combiner at
+        // strength 0 and `y` 0.
+        let blur_combiner = game_glow::blur_combiner(mem, 0, 0, fp.mxcsr, fp.x87_control).map_err(err("blur_combiner"))?;
+        let blur = |side: Option<engine::depth_of_field::Side>| -> Result<Option<game_glow::Blur>, String> {
+            side.map(|s| game_glow::blur(mem, &s.blur, fp.mxcsr).map_err(err("blur"))).transpose()
+        };
+        let blurs = [blur(dof.near)?, blur(dof.far)?];
+        let scale = mem.f32(engine::depth_of_field::DEPTH_SCALE).map_err(|_| "the depth scale")?;
+        let plan = depth_plan(frame, dof, view_target, [blurs[0].as_ref(), blurs[1].as_ref()], &blur_combiner, depth_reference(dof.split, scale))?;
+        let opaque = reads_opaque(&*mem, view)?;
+        let entry = plan.draws.first().ok_or("the depth of field has no down-sample")?;
         let opaque_entry = std::array::from_fn(|n| opaque && entry.stages[n] == Some(Surface::View));
         let pass = GlowPass {
             refs: target_refs([GLOW_TARGETS[1], GLOW_TARGETS[2]]),
@@ -1424,6 +1521,60 @@ mod tests {
         assert_eq!(GLOW_TARGETS[2], PostTarget::Role(TargetRole::Game(glow::TARGET_OTHER as u8)));
         m.set_u32(post_feature::TARGET0_COLOUR, 0).unwrap();
         assert!(post_slot(&m, PostTarget::View).is_err(), "no view surface");
+    }
+
+    /// 01b_spacestation's "Relax, would ya?" shot (`x02_01_dof`, focus 0.85,
+    /// near blur 0, far blur 0.5): one side, drawn as a down-sample of the
+    /// view, the blur's steps and a composite back over the view by the
+    /// side's weight, on the depth at or beyond the focus.
+    #[test]
+    fn the_relax_shot_draws_a_far_blur_over_the_view_beyond_the_focus() {
+        let dof = engine::depth_of_field::Plan {
+            state: engine::depth_of_field::State { focus: 0.85, near: 0.0, far: 0.5 },
+            split: 0.85 * (1.0 / 100.0) * 16_777_215.0,
+            near: None,
+            far: Some(engine::depth_of_field::Side {
+                amount: 0.5,
+                weight: 0.7955,
+                blur: BlurArgs { source: 7, steps: 0.5f32.to_bits(), scale: 1.0f32.to_bits(), growth: 0, dest: 8, other: u32::MAX, last: u32::MAX },
+            }),
+        };
+        let blur = game_glow::Blur {
+            draws: vec![game_glow::BlurDraw { source: 7, dest: 8, spread: 0.5f32.to_bits() }],
+            result: 8,
+            copy: None,
+        };
+        let frame = Plan {
+            window: [0.0, 0.0, 640.0, 480.0],
+            signs: [-0.5, 0.5],
+            view: (640, 480),
+            down: (160, 120),
+            other: (160, 120),
+            draws: Vec::new(),
+        };
+        let reference = depth_reference(dof.split, 16_777_215.0);
+        assert_eq!(reference, (0.85f32 * (1.0 / 100.0) * 16_777_215.0).floor() / 16_777_215.0);
+        let blur_combiner = game_glow::Psdef([1; game_glow::PSDEF_WORDS]);
+        let plan = depth_plan(frame, &dof, 0x12, [None, Some(&blur)], &blur_combiner, reference).unwrap();
+        let shape: Vec<_> = plan.draws.iter().map(|d| (d.dest, d.stages[0], d.taps)).collect();
+        assert_eq!(
+            shape,
+            vec![
+                (Surface::Down, Some(Surface::View), 1),
+                (Surface::Other, Some(Surface::Down), 4),
+                (Surface::View, Some(Surface::Other), 1),
+            ]
+        );
+        let composite = plan.draws.last().unwrap();
+        assert_eq!(composite.lerp, Some(0.7955));
+        assert_eq!(
+            composite.depth,
+            Some(glow::DrawDepth { reference, compare: wgpu::CompareFunction::GreaterEqual }),
+            "the far half is the depth at or beyond the split"
+        );
+        assert!(plan.draws[..2].iter().all(|d| d.lerp.is_none() && d.depth.is_none()));
+        assert_eq!(plan.draws[1].spread, 0.5);
+        assert_eq!(plan.quad(composite).dest[2], reference, "the quad sits at the split's depth");
     }
 
     /// The view reads as `X8` where the texture `0x00014f60` binds for it

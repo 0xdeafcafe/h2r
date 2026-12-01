@@ -23,6 +23,7 @@ flowchart LR
 |---|---|
 | Colour pass glow `0x000214f0` | the glow, as three stages over a copy of the view's colour target through the stage 3 combiner compiler ([The colour pass](#the-colour-pass)) |
 | Screen effects `0x0002d140` | each entry's shader compiled as stage 3 compiles layer 15, with the rectangle and the entry's function values; blur reads the scene as a texture, which the colour pass's copy gives |
+| Depth of field `0x00021a80` | a cutscene's focus blur, after the flare pass: the view down-sampled, blurred and blended back by depth through the glow's pass ([native-depth-of-field.md](native-depth-of-field.md)) |
 | Lens flares `0x0002df00` | a call with `late` set. The flare stage takes its eligible colour fans individually, across the target and shader changes the guest makes |
 
 ### The guest's colour pass (`0x000214f0`)
@@ -102,7 +103,7 @@ Every case the guest would draw and the native pass does not panics, `post: <cau
 | `screen effect: <cause>` | the plan, the saved sizes, `template_skipped` (a gate that does not read), a target sized twice, a missing piece (`template_pass`, `pass_target`, `view_target`, `blur`, `wide`, `stand_ins`), the view's texture, a slot, `template_restore` (a template cache restore entry through a state setter, `0x004038d8`), the device refusing the pass |
 | `screen effect <entry> on the graph's targets: <refusal>` | the GPU refuses a copy (`screen_gpu::ScreenRefused`) |
 
-While a map's screen effects load (`EffectsSlot`, on a thread of their own) a call makes its guest writes and draws nothing, counted `post_screen_effect_loading`. `render.scene` reports `post_colour_calls`, `post_colour_glows`, `post_screen_effect_calls` and `post_screen_effect_ended` (`native_post::counters`).
+While a map's screen effects load (`EffectsSlot`, on a thread of their own) a call makes its guest writes and draws nothing, counted `post_screen_effect_loading`. `render.scene` reports `post_colour_calls`, `post_colour_glows`, `post_screen_effect_calls`, `post_screen_effect_ended` and `post_depth_of_field` (`native_post::counters`).
 
 ## The Halo 1 scope
 

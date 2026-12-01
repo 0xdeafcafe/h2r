@@ -57,6 +57,10 @@ Its prologue sets `[0x004670bc]` to 1, resets the shader draw state (`0x00016b10
 
 The writer collects up to its count `[0x004c1a04]` entries of `0x10` bytes at `0x004c19c4`. Each can issue the filtered fan sequence at `0x00046ea0`, and the callback draws ordinary reflections ([retail trace](../notes/2026-11-24-lens-flares.md)). With the native renderer the glows are drawn in Rust (`native-flare-draw`, [d3d-visibility.md](../../../graphics/d3d-visibility.md#the-glow-in-rust)).
 
+## The cinematic depth of field
+
+The scene wrapper `0x00013680` ends with `0x00021a80` when a script's depth of field is live (the record `[0x005093e0]`, `+0x3c` set and a focus at `+0x40`): after everything `render_scene_passes` drew, before the HUD. Natively it runs at the end of the late draws in `one_frame/late.rs` ([native-depth-of-field.md](native-depth-of-field.md)).
+
 ## After the scene
 
 `0x00040890` is a full-screen fade: when the mode `[0x00485870]` is not 0 it draws the colour at `0x00485874..` (packed by `0x00131e50`) with a blend picked through the jump table at `0x00040dc0`. `0x00147af1` then composes the UI.

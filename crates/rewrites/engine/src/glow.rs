@@ -146,6 +146,21 @@ pub fn pass_b(mem: &dyn GuestMemory, p: &Parameters, x87_control: u16) -> Result
     Ok(d)
 }
 
+/// The depth of field's one-stage combiner (`0x00021d6a..0x00021d97`,
+/// the same words at `0x00021bb9..0x00021be3`, `0x00021df7..0x00021e20`
+/// and `0x00021f9f..0x00021fcc`): the block cleared, one stage
+/// (`[0x0048503c]` `0x11001`, `[0x00485040]` 1), the final combiner words
+/// `[0x00484f88]` 8 and `[0x00484f8c]` `0x1800`. Its down-sample and its
+/// composite draw one tap through it.
+pub fn depth_of_field_combiner() -> Psdef {
+    let mut d = Psdef::new();
+    d.set(0x0048_5040, 1);
+    d.set(0x0048_503c, 0x11001);
+    d.set(0x0048_4f88, 8);
+    d.set(0x0048_4f8c, 0x1800);
+    d
+}
+
 /// `0x00020f30` up to its selection (`0x0002115f`): the blur's combiner
 /// for `strength` (XMM3, the colour pass's fifth argument) and `y` (XMM0,
 /// its local `y`).

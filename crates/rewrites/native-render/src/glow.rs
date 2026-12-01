@@ -141,6 +141,32 @@ pub struct Draw {
     pub spread: f32,
     /// `None`: the blend the pass leaves off (the down-sample and blur).
     pub blend: Option<Blend>,
+    /// The blend constant of a lerp composite (`source * w + dest * (1 -
+    /// w)`: the depth of field's constant-colour blend states of
+    /// `0x000222d0`); overrides `blend`.
+    pub lerp: Option<f32>,
+    /// A depth test against the frame's depth attachment.
+    pub depth: Option<DrawDepth>,
+}
+
+/// A quad's depth test: its fragments, at `reference` (`[0, 1]`, the stored
+/// depth they are compared with), pass where `compare` holds against the
+/// frame's depth, which is loaded and kept.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DrawDepth {
+    pub reference: f32,
+    pub compare: wgpu::CompareFunction,
+}
+
+/// The lerp composite's blend: the constant colour over its inverse, on
+/// every channel.
+pub fn lerp_blend() -> wgpu::BlendState {
+    let component = wgpu::BlendComponent {
+        src_factor: wgpu::BlendFactor::Constant,
+        dst_factor: wgpu::BlendFactor::OneMinusConstant,
+        operation: wgpu::BlendOperation::Add,
+    };
+    wgpu::BlendState { color: component, alpha: component }
 }
 
 /// The glow of one call: where its quads are and what they draw.
@@ -227,7 +253,11 @@ impl Plan {
     /// `draw`'s vertex uniforms: `0x00034100`'s taps for its stages.
     pub fn quad(&self, draw: &Draw) -> Quad {
         let stages = draw.stages.map(|s| s.map(|s| self.size(s)));
-        quad(self.window, self.signs, self.size(draw.dest), stages, draw.taps, draw.spread)
+        let mut q = quad(self.window, self.signs, self.size(draw.dest), stages, draw.taps, draw.spread);
+        if let Some(d) = draw.depth {
+            q.dest[2] = d.reference;
+        }
+        q
     }
 }
 
@@ -486,6 +516,9 @@ pub struct GlowTarget<'a> {
     /// Resolved inputs of the downsample, including any XRGB alpha fixup.
     pub entry_sources: [Option<&'a wgpu::TextureView>; 4],
     pub intermediates: [Option<PostSurface<'a>>; 2],
+    /// The frame's depth attachment, for the draws that test it
+    /// ([`Draw::depth`]).
+    pub depth: Option<&'a wgpu::TextureView>,
 }
 
 impl From<Option<Blend>> for PostRaster {
@@ -900,7 +933,16 @@ impl GpuGlow {
                 return Err(Refused::Attachment(draw.dest));
             }
             let sizes = draw.stages.map(|s| s.map(|s| plan.size(s)));
-            let raster = rasters.map_or_else(|| draw.blend.into(), |states| states[index]);
+            let raster = match (rasters, draw.lerp) {
+                (Some(states), _) => states[index],
+                (None, Some(w)) => PostRaster {
+                    blend: Some(lerp_blend()),
+                    blend_constant: wgpu::Color { r: f64::from(w), g: f64::from(w), b: f64::from(w), a: f64::from(w) },
+                    writes: wgpu::ColorWrites::ALL,
+                    ..PostRaster::default()
+                },
+                (None, None) => draw.blend.into(),
+            };
             let program = self.quads.cached(&draw.combiner, sizes, false, raster.fragment())
                 .map_err(Refused::Program)?;
             let mut stages = [None; 4];
@@ -930,9 +972,13 @@ impl GpuGlow {
         let mut quads = Vec::with_capacity(prepared.len());
         for (draw, (dest, program, stages, raster)) in plan.draws.iter().zip(prepared) {
             let format = dest.view.texture().format();
-            let quad = self.quads.prepare(
+            let tested = match draw.depth {
+                None => None,
+                Some(d) => Some(QuadDepth { view: t.depth.ok_or(Refused::Record("depth attachment"))?, compare: d.compare }),
+            };
+            let quad = self.quads.prepare_tested(
                 (t.device, t.queue, t.uploads), &program, bytemuck::bytes_of(&plan.quad(draw)),
-                None, (dest, format, raster), stages,
+                None, (dest, format, raster), tested, stages,
             );
             quads.extend(quad.map_err(Refused::Record)?);
         }
@@ -1062,6 +1108,8 @@ mod tests {
             taps,
             spread,
             blend: None,
+            lerp: None,
+            depth: None,
         }
     }
 
@@ -1162,7 +1210,7 @@ mod tests {
                 (Surface::View, Surface::Down),
             ].map(|(dest, source)| Draw {
                 dest, stages: [Some(source), None, None, None], combiner: copy,
-                taps: 1, spread: 0.0, blend: None,
+                taps: 1, spread: 0.0, blend: None, lerp: None, depth: None,
             }).to_vec(),
         };
         for view_size in [(64, 36), (48, 27)] {
@@ -1195,13 +1243,13 @@ mod tests {
             let mut glow = GpuGlow::new();
             let target = GlowTarget {
                 device: &ctx.device, queue: &ctx.queue, uploads: &arena,
-                color: PostSurface { view: view.target().color, guest_size: plan.view }, entry_sources: [None; 4],
+                color: PostSurface { view: view.target().color, guest_size: plan.view }, entry_sources: [None; 4], depth: None,
                 intermediates: [Some(PostSurface { view: small.target().color, guest_size: plan.down }), None],
             };
             assert_eq!(glow.encode(target, &mut encoder, &plan), Err(Refused::Source(Surface::View)));
             glow.encode(GlowTarget {
                 device: &ctx.device, queue: &ctx.queue, uploads: &arena,
-                color: PostSurface { view: view.target().color, guest_size: plan.view }, entry_sources: [Some(&sample), None, None, None],
+                color: PostSurface { view: view.target().color, guest_size: plan.view }, entry_sources: [Some(&sample), None, None, None], depth: None,
                 intermediates: [Some(PostSurface { view: small.target().color, guest_size: plan.down }), None],
             }, &mut encoder, &plan).unwrap();
             arena.flush(&ctx.queue);
@@ -1249,12 +1297,12 @@ mod tests {
             down: (4, 4),
             other: (4, 4),
             draws: vec![
-                Draw { dest: Surface::Down, stages: [Some(Surface::View), None, None, None], combiner: copy, taps: 1, spread: 0.0, blend: None },
+                Draw { dest: Surface::Down, stages: [Some(Surface::View), None, None, None], combiner: copy, taps: 1, spread: 0.0, blend: None, lerp: None, depth: None },
                 Draw {
                     dest: Surface::Other, stages: [Some(Surface::Down), None, None, None], combiner: copy, taps: 1, spread: 0.5,
-                    blend: Some(Blend { inverse_dest_colour: false, keep_dest: true }),
+                    blend: Some(Blend { inverse_dest_colour: false, keep_dest: true }), lerp: None, depth: None,
                 },
-                Draw { dest: Surface::View, stages: [Some(Surface::Other), None, None, None], combiner: copy, taps: 1, spread: 0.0, blend: None },
+                Draw { dest: Surface::View, stages: [Some(Surface::Other), None, None, None], combiner: copy, taps: 1, spread: 0.0, blend: None, lerp: None, depth: None },
             ],
         };
         let texture = |size: (u32, u32), usage| ctx.device.create_texture(&wgpu::TextureDescriptor {
@@ -1286,7 +1334,7 @@ mod tests {
             let arena = gfx::ring::UploadPool::default().begin();
             let target = GlowTarget {
                 device: &ctx.device, queue: &ctx.queue, uploads: &arena,
-                color: PostSurface { view: &views[0], guest_size: plan.view }, entry_sources: [Some(&views[3]), None, None, None],
+                color: PostSurface { view: &views[0], guest_size: plan.view }, entry_sources: [Some(&views[3]), None, None, None], depth: None,
                 intermediates: [(1, plan.down), (2, plan.other)].map(|(i, guest_size)| {
                     Some(PostSurface { view: &views[i], guest_size })
                 }),

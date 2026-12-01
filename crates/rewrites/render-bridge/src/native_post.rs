@@ -59,6 +59,11 @@ pub trait Host: Send + Sync {
     /// point in the frame, as native passes on the graph's targets. `Err` names what it cannot draw.
     fn glow(&self, mem: &mut dyn GuestMemory, p: &Parameters, fp: Fp) -> Result<(), String>;
 
+    /// Draws the cinematic depth of field `plan` (`0x00021a80`) over the
+    /// view's colour, as native passes on the graph's targets. `Err`
+    /// names what it cannot draw.
+    fn depth_of_field(&self, mem: &mut dyn GuestMemory, plan: &engine::depth_of_field::Plan, fp: Fp) -> Result<(), String>;
+
     /// Runs the screen effect `call` past its value copy: its passes
     /// drawn as native passes, the guest's writes made ([`resize`],
     /// [`end_writes`]). `Ok(true)` when it ran to its end
@@ -70,6 +75,7 @@ static HOST: Mutex<Option<Arc<dyn Host>>> = Mutex::new(None);
 static GLOWS: AtomicU64 = AtomicU64::new(0);
 static EFFECTS: AtomicU64 = AtomicU64::new(0);
 static EFFECTS_ENDED: AtomicU64 = AtomicU64::new(0);
+static DEPTH_OF_FIELD: AtomicU64 = AtomicU64::new(0);
 
 /// Installs the host (boot). Without one every call panics.
 pub fn set_host(host: Arc<dyn Host>) {
@@ -118,6 +124,7 @@ pub fn counters() -> Vec<(String, u64)> {
         ("post_colour_glows".into(), c.glows),
         ("post_screen_effect_calls".into(), c.effects),
         ("post_screen_effect_ended".into(), c.effects_ended),
+        ("post_depth_of_field".into(), DEPTH_OF_FIELD.load(Ordering::Relaxed)),
     ]
 }
 
@@ -137,6 +144,24 @@ pub fn glow(mem: &mut dyn GuestMemory, p: &Parameters, fp: Fp) {
         // A glow the host cannot draw is a gap: logged once, not drawn.
         Err(cause) => {
             crate::gap::once(format_args!("post: glow: {cause}"));
+        }
+    }
+}
+
+/// The cinematic depth of field (`0x00021a80`, the end of the scene
+/// wrapper `0x00013680`) through the host, over the view's colour:
+/// nothing without a live state ([`engine::depth_of_field::plan`]).
+/// Counted `post_depth_of_field`.
+pub fn depth_of_field(mem: &mut dyn GuestMemory, fp: Fp) {
+    let plan = engine::depth_of_field::plan(&*mem).unwrap_or_else(|e| unhandled(format_args!("depth of field state ({e:?})")));
+    let Some(plan) = plan else { return };
+    match host().depth_of_field(mem, &plan, fp) {
+        Ok(()) => {
+            DEPTH_OF_FIELD.fetch_add(1, Ordering::Relaxed);
+        }
+        // A blur the host cannot draw is a gap: logged once, not drawn.
+        Err(cause) => {
+            crate::gap::once(format_args!("post: depth of field: {cause}"));
         }
     }
 }

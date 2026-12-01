@@ -154,5 +154,12 @@ pub(super) fn draw(
         crate::flare_pass::draw(mem, u32::from(key.view), float)
             .unwrap_or_else(|cause| panic!("one_frame: flare pass: {cause}"));
     }
+    // The cinematic depth of field (`0x00021a80`), the end of the scene
+    // wrapper `0x00013680`: after everything the scene passes drew, before
+    // the HUD. The wrapper's gates are the primary view's full-screen
+    // single view (`colour`) and the record's state.
+    if colour {
+        native_post::depth_of_field(mem, fp);
+    }
     Ok(late)
 }
