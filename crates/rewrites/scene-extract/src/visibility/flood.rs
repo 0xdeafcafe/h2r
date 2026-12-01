@@ -68,7 +68,16 @@ pub struct Tuning {
     /// Two windows merge when this times the sum of their areas exceeds
     /// the area of their union (`0x0043ff08`).
     pub merge: f32,
+    /// The image's projection rows (`0x00440b94`): per row the two axes
+    /// the straddle foot test drops the polygon onto (row `2 * axis + 1`
+    /// when the plane normal's largest component is positive, else
+    /// `2 * axis`).
+    pub rows: super::sphere::Rows,
 }
+
+/// The tolerance `0x00173910` passes the polygon test `0x0023a220`
+/// (`push 0x38d1b717`).
+const FOOT_TOLERANCE: f32 = f32::from_bits(0x38d1_b717);
 
 /// A screen rectangle: min x, max x, min y, max y.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -300,7 +309,8 @@ pub struct Projected {
 fn plane_distance(plane: [f32; 4], p: [f32; 3]) -> f64 {
     let [nx, ny, nz, d] = plane.map(f64::from);
     let [x, y, z] = p.map(f64::from);
-    ((z * nz + y * ny) + nx * x) - d
+    // `0x00173890` stores the x87 sum as a single before it compares.
+    f64::from((((z * nz + y * ny) + nx * x) - d) as f32)
 }
 
 /// `0x0011fc80` with the view's near plane `(0, 0, -1, 0)` and the offset
@@ -337,33 +347,36 @@ fn clip_near(points: &[[f32; 3]]) -> Vec<[f32; 3]> {
 }
 
 /// Whether the foot of the camera on the portal's plane is inside its
-/// polygon (`0x00173910`): the polygon and the foot dropped onto the two
-/// axes off the normal's largest, inside when no edge has it strictly on a
-/// different side from another.
-fn foot_inside(portal: &Portal, eye: [f32; 3], distance: f64) -> bool {
-    let n = [portal.plane[0], portal.plane[1], portal.plane[2]];
-    let foot = [0, 1, 2].map(|i| eye[i] - n[i] * distance as f32);
-    let axis = if n[2].abs() >= n[1].abs() && n[2].abs() >= n[0].abs() {
+/// polygon (`0x00173910`, whose test is `0x0023a220`). The foot is the eye
+/// plus the normal times the negated single-precision distance
+/// (`((z·nz + y·ny) + x·nx) − d`). The polygon and the foot are dropped
+/// onto the two axes the image's projection row for the normal's largest
+/// component and its sign picks (`0x00120850` picks the component). The foot
+/// is inside when no edge has it more than the tolerance outside the
+/// edge's right: `−tolerance > (py − ay)·(bx − ax) − (px − ax)·(by − ay)`
+/// fails for every edge. NaN is inside.
+fn foot_inside(portal: &Portal, eye: [f32; 3], rows: &super::sphere::Rows) -> bool {
+    let [nx, ny, nz, d] = portal.plane;
+    let abs = [nx.abs(), ny.abs(), nz.abs()];
+    let axis = if abs[2] >= abs[1] && abs[2] >= abs[0] {
         2
-    } else if n[1].abs() >= n[0].abs() {
+    } else if abs[1] >= abs[0] {
         1
     } else {
         0
     };
-    let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
-    let points: Vec<Point> = portal.vertices.iter().map(|p| [p[u], p[v]]).collect();
-    if points.len() < 3 {
-        return false;
-    }
+    let n = [nx, ny, nz];
+    let t = 0.0 - ((((eye[2] * nz) + (eye[1] * ny)) + (eye[0] * nx)) - d);
+    let foot = [0, 1, 2].map(|i| n[i] * t + eye[i]);
+    let [u, v] = rows[2 * axis + usize::from(n[axis] > 0.0)].map(usize::from);
     let f = [foot[u], foot[v]];
-    let (mut positive, mut negative) = (false, false);
-    for (i, &a) in points.iter().enumerate() {
-        let b = points[(i + 1) % points.len()];
-        let c = (b[0] - a[0]) * (f[1] - a[1]) - (b[1] - a[1]) * (f[0] - a[0]);
-        positive |= c > 0.0;
-        negative |= c < 0.0;
-    }
-    !(positive && negative)
+    let points: Vec<Point> = portal.vertices.iter().map(|p| [p[u], p[v]]).collect();
+    let tolerance = 0.0 - FOOT_TOLERANCE;
+    (0..points.len()).all(|i| {
+        let (a, b) = (points[i], points[(i + 1) % points.len()]);
+        let c = (f[1] - a[1]) * (b[0] - a[0]) - (f[0] - a[0]) * (b[1] - a[1]);
+        !(tolerance > c)
+    })
 }
 
 /// Projects `portal` for the view; `None` when it is culled: behind the
@@ -388,7 +401,7 @@ fn project_costed(portal: &Portal, lens: &Lens, tuning: &Tuning) -> (Option<Proj
             _ => (Facing::Front, false),
         }
     } else {
-        let inside = foot_inside(portal, lens.position, distance);
+        let inside = foot_inside(portal, lens.position, &tuning.rows);
         if !inside && clipped.is_empty() {
             return (None, MAX_CORNERS);
         }
@@ -770,6 +783,7 @@ pub(crate) mod tests {
         straddle: 0.01,
         widen: 0.05,
         merge: 0.8,
+        rows: [[1, 2], [1, 2], [2, 0], [2, 0], [0, 1], [0, 1]],
     };
 
     /// At the origin looking down +x, z up, 90 degrees square.

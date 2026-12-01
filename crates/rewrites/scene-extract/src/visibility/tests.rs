@@ -113,12 +113,28 @@ fn scene() -> Mem {
     m
 }
 
+/// The image's projection rows (`0x00440b94`: three halves each, `a` and
+/// `b` lead and the third is unused).
+fn projection_rows(m: &mut Mem, rows: [[u8; 2]; 6]) {
+    for (r, [a, b]) in rows.into_iter().enumerate() {
+        let at = PROJECTION_ROWS + 6 * r as u32;
+        let word = |m: &Mem, w: u32| m.0.get(&w).copied().unwrap_or(0);
+        for (k, v) in [a, b].into_iter().enumerate() {
+            let addr = at + 2 * k as u32;
+            let shift = (addr & 2) * 8;
+            let old = word(m, addr & !3);
+            m.w(addr & !3, (old & !(0xffff << shift)) | (u32::from(v) << shift));
+        }
+    }
+}
+
 pub(super) fn window_fields(m: &mut Mem) {
     let straddle = 0.01f64.to_bits();
     m.w(STRADDLE, straddle as u32);
     m.w(STRADDLE + 4, (straddle >> 32) as u32);
     m.f(WIDEN, 0.05);
     m.f(MERGE, 0.8);
+    projection_rows(m, ROWS);
     // The window frusta's values and the view frustum, no clip plane.
     let inputs = frusta::tests::INPUTS;
     m.f(FRUSTUM_UNIT, inputs.unit);
@@ -353,17 +369,7 @@ fn the_sphere_mode_floods_through_the_portal_and_lists_the_objects_its_sphere_re
         m.f(MAIN_VIS + VIS_SPHERE_CENTRE + 4 * i as u32, v);
     }
     m.f(MAIN_VIS + VIS_SPHERE_RADIUS, 1.2);
-    for (r, [a, b]) in ROWS.into_iter().enumerate() {
-        let at = PROJECTION_ROWS + 6 * r as u32;
-        // Rows of three halves: `a` and `b` lead each, the third is unused.
-        let word = |m: &Mem, w: u32| m.0.get(&w).copied().unwrap_or(0);
-        for (k, v) in [a, b].into_iter().enumerate() {
-            let addr = at + 2 * k as u32;
-            let shift = (addr & 2) * 8;
-            let old = word(&m, addr & !3);
-            m.w(addr & !3, (old & !(0xffff << shift)) | (u32::from(v) << shift));
-        }
-    }
+    projection_rows(&mut m, ROWS);
     m.f(SPHERE_FLOOD_MIN, 0.0);
     // Room 0's object 1 at (2, 0, 0) is within 1.2 + 0.5 of the centre;
     // room 1's are not.

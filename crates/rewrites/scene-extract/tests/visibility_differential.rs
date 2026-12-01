@@ -481,6 +481,66 @@ fn guest_objects(w: &World) -> Vec<u32> {
     out
 }
 
+/// Cameras for the straddle foot test (`0x00173910` with the polygon test
+/// `0x0023a220`): a portal's plane distance around the straddle distance,
+/// with the camera's foot on the plane in the polygon, on and just either
+/// side of an edge, and at a vertex.
+fn foot_cases(graph: &scene_extract::visibility::graph::PortalGraph, rng: &mut Rng, n: usize, straddle: f64) -> Vec<Case> {
+    let mut out = Vec::new();
+    let unit = |rng: &mut Rng| -> f32 { rng.u32() as f32 / u32::MAX as f32 * 2.0 - 1.0 };
+    let usable: Vec<_> = graph.portals.iter().filter(|p| p.vertices.len() >= 3).collect();
+    if usable.is_empty() {
+        return out;
+    }
+    while out.len() < n {
+        let p = usable[rng.below(usable.len() as u32) as usize];
+        let v = &p.vertices;
+        let m = v.len();
+        let i = rng.below(m as u32) as usize;
+        let (a, b) = (v[i], v[(i + 1) % m]);
+        let nrm = [p.plane[0], p.plane[1], p.plane[2]];
+        let foot = match rng.below(4) {
+            // On an edge, pushed in or out by a tiny or a large amount.
+            0 | 1 => {
+                let t = [0.0f32, 0.05, 0.5, 0.95, 1.0][rng.below(5) as usize];
+                let e = [0, 1, 2].map(|k| b[k] - a[k]);
+                let side = cross(nrm, e);
+                let l = (side[0] * side[0] + side[1] * side[1] + side[2] * side[2]).sqrt();
+                let push = [-0.3f32, -1e-3, -1e-5, 0.0, 1e-5, 1e-3, 0.3][rng.below(7) as usize];
+                [0, 1, 2].map(|k| a[k] + e[k] * t + side[k] / l * push)
+            }
+            // Beside a vertex.
+            2 => [0, 1, 2].map(|k| a[k] + unit(rng) * 0.02),
+            // Inside, by fan weights.
+            _ => {
+                let j = 1 + rng.below((m - 2) as u32) as usize;
+                let (w0, w1) = (rng.u32() as f32 / u32::MAX as f32, rng.u32() as f32 / u32::MAX as f32);
+                let (w0, w1) = if w0 + w1 > 1.0 { (1.0 - w0, 1.0 - w1) } else { (w0, w1) };
+                [0, 1, 2].map(|k| v[0][k] + (v[j][k] - v[0][k]) * w0 + (v[j + 1][k] - v[0][k]) * w1)
+            }
+        };
+        let d = (straddle * [0.0f64, 0.5, 0.99, 0.999999, 1.0, 1.000001, 1.01, 1.5][rng.below(8) as usize]) as f32;
+        let side = if rng.below(2) == 0 { 1.0 } else { -1.0 };
+        let position = [0, 1, 2].map(|k| foot[k] + nrm[k] * side * d);
+        let towards = if rng.below(3) != 0 { -side } else { side };
+        let forward = norm([0, 1, 2].map(|k| nrm[k] * towards + unit(rng) * [0.0f32, 0.3, 1.0][rng.below(3) as usize]));
+        if !forward.iter().all(|f| f.is_finite()) {
+            continue;
+        }
+        let up = if forward[2].abs() > 0.99 { [1.0, 0.0, 0.0] } else { [0.0, 0.0, 1.0] };
+        let wide = rng.below(2) == 0;
+        out.push(Case {
+            position,
+            forward,
+            up,
+            fov: [0.9f32, 1.2217305, 1.5][rng.below(3) as usize],
+            viewport: if wide { [0, 0, 720, 1280] } else { [0, 0, 480, 640] },
+            widescreen: wide && rng.below(2) == 0,
+        });
+    }
+    out
+}
+
 fn region_clusters(w: &World) -> Vec<u16> {
     let buf = w.r32(VIS);
     let count = w.r16(buf + 0xa6c);
@@ -573,7 +633,9 @@ fn the_rust_flood_equals_the_lifted_gather_over_the_discs_structures() {
             }
         };
         let mut rng = Rng(seed ^ u64::from(root) | 1);
-        let list = cases(&graph, &mut rng, per);
+        let mut list = cases(&graph, &mut rng, per);
+        let straddle = guest::tuning(&world).expect("tuning").straddle;
+        list.extend(foot_cases(&graph, &mut rng, per, straddle));
         say!("{path} {root:#x}: {} clusters, {} portals, {} cameras", graph.clusters.len(), graph.portals.len(), list.len());
         for k in list {
             t.cameras += 1;

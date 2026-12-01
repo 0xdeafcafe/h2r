@@ -90,6 +90,7 @@ pub fn tuning(mem: &dyn GuestRead) -> Result<Tuning, Decline> {
         straddle: required!(f64_at, mem, STRADDLE)?,
         widen: required!(f32_at, mem, WIDEN)?,
         merge: required!(f32_at, mem, MERGE)?,
+        rows: projection_rows(mem)?,
     };
     if t.straddle.is_finite() && t.widen.is_finite() && t.merge.is_finite() {
         Ok(t)
