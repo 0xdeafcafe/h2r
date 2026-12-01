@@ -1,17 +1,17 @@
 // The lifted game on screen (docs/runtime/web-runtime/web-runtime.md, "In the page"):
-// a full-screen canvas the game worker draws the game on, with the worker's
-// log, the step it is on and how the machine ended in a panel over it.
-// Self-contained: it starts the worker when it mounts and ends it when it
-// goes; its styles are its own (./liftedGame.css). Without WebGPU the
-// canvas stays dark and the panel says so: the game still runs.
+// a full-screen canvas the game worker draws the game on. The worker's log
+// goes to the console (`[halo2] ...`); a failure and the no-WebGPU notice go
+// to the room (`onError`, `onNote`). Self-contained: it starts the worker when
+// it mounts and ends it when it goes; its styles are its own
+// (./liftedGame.css). Without WebGPU the canvas stays dark: the game still runs.
 //
 // Input (./pageInput.ts): pads, keys, mouse buttons and look go to the game
 // only while it has focus. A click on the canvas focuses it and captures
 // the mouse for look; Esc (the browser's) lets the mouse go, and the next
-// Esc is the game's Start. The panel's Back button leaves the game.
+// Esc is the game's Start. The room's Back and Esc leave the game.
 
 import { ownedPads } from "../lib/pads";
-import { For, Show, createEffect, createSignal, on, onCleanup, onMount } from "solid-js";
+import { createEffect, on, onCleanup, onMount } from "solid-js";
 import { followVisibility } from "./workerFrames";
 import type { Opened } from "./disc";
 import { LIFTER_MODULE, devicePixels, hasWebGpu, RUNTIME_GLUE, RUNTIME_MODULE, discImage, liftCacheWanted, outcomeName, parseStep, ticksText, type GameReply, type GameRequest } from "./liftedRun";
@@ -32,7 +32,6 @@ const TUBE_PIXELS = { width: 640, height: 480 } as const;
 
 export function LiftedGame(props: {
   opened: Opened;
-  onBack: () => void;
   /** Each stage as the game reaches it. */
   onStage?: (stage: GameStage) => void;
   /** The download's bytes and the build's states as they come. */
@@ -40,13 +39,10 @@ export function LiftedGame(props: {
   /** What stopped the game: the worker's error, a disc it can't boot, or
    * the machine ending other than by a quit. */
   onError?: (message: string) => void;
-  /** The remembered disc's name when this is its boot: a failure says it
-   * won't start by itself next time (bootMark.ts). */
-  remembered?: string;
   /** The game quit to the dashboard (signed out from its main menu): the machine has ended. */
   onQuit?: () => void;
-  /** The panel starts closed: the room shows how far the game has come. */
-  quiet?: boolean;
+  /** A notice that is not a failure: the game runs but something is missing (no WebGPU). */
+  onNote?: (message: string) => void;
   /** The game plays on the room's TV (Home.tsx, the couch view): it draws at
    * the tube's 640 x 480, and each frame comes back through `onPicture`. */
   tube?: () => boolean;
@@ -59,28 +55,17 @@ export function LiftedGame(props: {
   bind?: (api: { capture(): void }) => void;
 }) {
   let canvas!: HTMLCanvasElement;
-  const [lines, setLines] = createSignal<string[]>([]);
-  const [now, setNow] = createSignal<string | null>(null);
-  const [end, setEnd] = createSignal<string | null>(null);
-  const [err, setErr] = createSignal<string | null>(null);
-  const [drawing, setDrawing] = createSignal<string | null>(null);
-  const [logOpen, setLogOpen] = createSignal(!props.quiet);
   let pictured = false;
-  /** The failure's headline: before the first picture it failed to start. */
-  const [failedHow, setFailedHow] = createSignal("");
+  let failed = false;
   let worker: Worker | null = null;
   let resize: ResizeObserver | null = null;
   let gone = false;
-  // Each line also goes to the console, where it can be read when the log
-  // panel is out of view (the room's TV).
-  const add = (line: string) => {
-    console.info(`[halo2] ${line}`);
-    setLines((l) => [...l.slice(-199), line]);
-  };
+  // The worker's log is the console's.
+  const add = (line: string) => console.info(`[halo2] ${line}`);
   const fail = (message: string) => {
-    if (err()) return;
-    setFailedHow(pictured ? "Halo 2 failed." : "Halo 2 failed to start.");
-    setErr(message);
+    if (failed) return;
+    failed = true;
+    console.error(`[halo2] ${message}`);
     props.onError?.(message);
   };
 
@@ -168,26 +153,25 @@ export function LiftedGame(props: {
       else if (r.kind === "download" || r.kind === "build") props.onInstall?.(r);
       else if (r.kind === "canvas") {
         add(r.text);
-        setDrawing(r.drawing ? null : r.text);
+        if (!r.drawing) {
+          console.warn(`[halo2] ${r.text}`);
+          props.onNote?.(r.text);
+        }
       } else if (r.kind === "step") {
-        setNow(`Step ${r.step}: ${describe(r.code, r.report)}`);
         // The first step that presents a frame: the game has a picture.
         if (!pictured && (outcomeName(r.code) === "presented" || (parseStep(r.report)?.frames ?? 0) > 0)) { pictured = true; props.onStage?.("picture"); }
       }
       else if (r.kind === "end") {
-        setNow(null);
-        setEnd(describe(r.code, r.report));
         add(`End: ${describe(r.code, r.report)}`);
         // Not a quit: the machine stopped under the game.
         const detail = parseStep(r.report)?.detail;
         fail(`The machine ${outcomeName(r.code)}${detail ? `: ${detail}` : ""}`);
       } else if (r.kind === "quit") {
-        setNow(null);
-        setEnd("The game quit to the dashboard");
+        add("The game quit to the dashboard");
         props.onQuit?.();
       } else {
-        fail(r.message);
         add(`Error: ${r.message}`);
+        fail(r.message);
       }
     };
     worker.onerror = (e) => fail(e.message || "The game worker stopped");
@@ -246,40 +230,6 @@ export function LiftedGame(props: {
         onClick={capture}
         onContextMenu={(e) => e.preventDefault()}
       />
-      <div class="lifted-game-panel" classList={{ "lifted-game-panel-closed": !logOpen() }}>
-        <header class="lifted-game-head">
-          <h2 class="lifted-game-title">The lifted game</h2>
-          <button type="button" class="lifted-game-toggle" aria-expanded={logOpen()} onClick={() => setLogOpen((o) => !o)}>
-            {logOpen() ? "Hide log" : "Show log"}
-          </button>
-        </header>
-        <Show when={logOpen()}>
-          <p class="lifted-game-note">Your default.xbe, lifted to WebAssembly in this tab, run on the web runtime and drawn by the native game's renderer on WebGPU.</p>
-        </Show>
-        <Show when={drawing()}>
-          <p class="lifted-game-end" role="status">{drawing()}</p>
-        </Show>
-        <Show when={now()}>
-          <p class="lifted-game-now" role="status">{now()}</p>
-        </Show>
-        <Show when={end()}>
-          <p class="lifted-game-end" role="status">{end()}</p>
-        </Show>
-        <Show when={err()}>
-          <p class="lifted-game-err" role="alert">
-            {failedHow()} {err()}
-            <Show when={props.remembered}>{(name) => <><br />{name()} won't start by itself next time: the room's menu offers to try it again.</>}</Show>
-          </p>
-        </Show>
-        <Show when={logOpen()}>
-          <ol class="lifted-game-log" aria-label="What the worker did">
-            <For each={lines()}>{(l) => <li>{l}</li>}</For>
-          </ol>
-        </Show>
-        <button type="button" class="lifted-game-back" onClick={() => props.onBack()}>
-          Back
-        </button>
-      </div>
     </section>
   );
 }

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { failureLeaves, introWanted, launches, stageOf } from "../../src/halo2/bootFlow";
+import { failureHead, failureLeaves, introWanted, launches, stageOf } from "../../src/halo2/bootFlow";
 import { broke, lastFailure, started, type Marked } from "../../src/halo2/bootMark";
 
 const iso: Marked = { kind: "iso", name: "halo2.iso", size: 100, modified: 5 };
@@ -70,5 +70,18 @@ describe("leaving a failure", () => {
     expect(failureLeaves({ failed: true, asking: true, inRoom: false })).toBe(false);
     expect(failureLeaves({ failed: false, asking: false, inRoom: false })).toBe(false);
     expect(failureLeaves({ failed: true, asking: false, inRoom: true })).toBe(false);
+  });
+});
+
+describe("a failure's first line", () => {
+  test("a failed read or build speaks of the disc or the build", () => {
+    expect(failureHead("read", false)).toBe("Halo 2 can't start from this disc.");
+    expect(failureHead("download", false)).toBe("Halo 2 couldn't be built for this browser.");
+    expect(failureHead("build", false)).toBe("Halo 2 couldn't be built for this browser.");
+  });
+
+  test("a refused boot fails to start; a trap after the picture stops", () => {
+    expect(failureHead("start", false)).toBe("Halo 2 failed to start.");
+    expect(failureHead("start", true)).toBe("Halo 2 stopped.");
   });
 });

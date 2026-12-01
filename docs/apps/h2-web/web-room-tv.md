@@ -179,7 +179,7 @@ The replica on the tube has its overlay layers too, drawn over its level
 into the same target (`layers.draw`, at the lens's `tall`). `Home.tsx`
 shows retail's TellUser there when an install fails, OK lit, over the CD
 player: line 1 "Halo 2 can't start from this disc." for the read, "Halo 2
-couldn't be built for this browser." for the rest; line 2 the report's
+couldn't be built for this browser." for a failed download or build, "Halo 2 failed to start." for a refused boot or a stop before the first picture, "Halo 2 stopped." after it (`bootFlow.ts` `failureHead`); line 2 the report's
 first problem or the error's own words. OK (Enter, a click, A or B) closes
 it with the failed step left lit; Back then gives the room back.
 

@@ -34,7 +34,7 @@ import { canRemember, discId, forget, last, discardLegacyScore, mark, pickFolder
 import { FINE_SECONDS, abandoned, broke, brokeText, fine, lastFailure, mayStartByItself, shortReason, started, type DiscId } from "./bootMark";
 import { INTRO, NO_INTRO, canSkip, introDone, introHolds, introStart, introStep, introStopped, tvShows, type IntroEvent } from "./introState";
 import { playIntro, type IntroPlayer } from "./intro";
-import { failureLeaves, introWanted, launches } from "./bootFlow";
+import { failureHead, failureLeaves, introWanted, launches } from "./bootFlow";
 import { VIEW_KEYS, deviceOf, firstDevice, playStation, prompt, viewButtons, type Device } from "./pageInput";
 import { HINT, createPlaceHint, hintText, type Place } from "./placeHint";
 
@@ -83,10 +83,7 @@ const DEMO_QUIT = 8;
 /** TellUser's first line for a failed install, by the step that failed
  * (boot-design-2 design.md, "Errors"); the second is the report's first
  * problem or the error's own words. */
-const FAILED = {
-  read: "Halo 2 can't start from this disc.",
-  build: "Halo 2 couldn't be built for this browser.",
-} as const;
+const FAILED = { read: failureHead("read", false) } as const;
 /** TellUser's last line when the remembered disc's boot broke (bootMark.ts). */
 const NOT_BY_ITSELF = "It won't start by itself next time.";
 
@@ -138,6 +135,8 @@ export function Home(props: { where: Accessor<Where> }) {
   const [prog, setProg] = createSignal<Progress | null>(null);
   /** The install's failure: the step, and the words TellUser shows on the
    * TV over the CD player. The step stays lit until Back. */
+  /** A notice that is not a failure (LiftedGame's `onNote`: no WebGPU), shown on the hint line. */
+  const [note, setNote] = createSignal("");
   const [failure, setFailure] = createSignal<{ step: InstallStepKey; text: string } | null>(null);
   /** A remembered disc waiting on the browser's permission: AskQuestion on
    * the TV over the CD player at 0%, its YES the gesture `reopen` needs. */
@@ -453,6 +452,7 @@ export function Home(props: { where: Accessor<Where> }) {
     const id = ++readId;
     setIdle(false);
     setFailure(null);
+    setNote("");
     installView.reset();
     setBusy(what);
     setProg(null);
@@ -718,7 +718,8 @@ export function Home(props: { where: Accessor<Where> }) {
   /** The install failed at `step`: TellUser on the TV over the CD player,
    * its first line by the step, then `why`. */
   function fail(step: InstallStepKey, why: string) {
-    setFailure({ step, text: why ? `${FAILED[step === "read" ? "read" : "build"]}\n${why}` : FAILED[step === "read" ? "read" : "build"] });
+    const head = failureHead(step, stage() === "picture");
+    setFailure({ step, text: why ? `${head}\n${why}` : head });
   }
 
   function onInstall(r: InstallReport) {
@@ -1064,7 +1065,7 @@ export function Home(props: { where: Accessor<Where> }) {
   };
   /** The one line under the room: press start when it sits idle; awake, a
    * remembered disc whose last boot broke. */
-  const line = () => (idle() && inRoom(phase()) ? prompt(device(), "start") : brokeLine() ?? (!live() ? failure()?.text ?? "" : ""));
+  const line = () => (idle() && inRoom(phase()) ? prompt(device(), "start") : (brokeLine() ?? (!live() ? failure()?.text ?? "" : "")) || note());
 
   /** The page's picture laid on the glass: the window's box scaled onto the screen's. */
   const placed = () => {
@@ -1147,8 +1148,7 @@ export function Home(props: { where: Accessor<Where> }) {
       <Show when={lifted() && opened()}>
         {(o) => (
           <div class="land-game" classList={{ "land-game-on": shown() !== "off", "land-game-glass": shown() === "glass", "land-game-full": shown() === "full", "land-game-tube": onTube() }} style={placed()}>
-            <LiftedGame opened={o()} quiet onBack={back} onQuit={quit} onStage={onStage} onInstall={onInstall} onError={gameFailed} remembered={boot ? kept()?.name : undefined}
-              tube={onTube} onPicture={(frame) => { const r = room(); if (r) r.feed(frame); else frame.close(); }}
+            <LiftedGame opened={o()} onNote={setNote} onQuit={quit} onStage={onStage} onInstall={onInstall} onError={gameFailed}              tube={onTube} onPicture={(frame) => { const r = room(); if (r) r.feed(frame); else frame.close(); }}
               viewTaken bind={(api) => { game = api; }} />
           </div>
         )}

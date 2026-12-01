@@ -197,14 +197,14 @@ live for the visit only.
 | `web/src/halo2/liveNet.ts` | the network's `h2rt` imports ("The network"): a synchronous `XMLHttpRequest` per request, the WebSockets by the runtime's ids, each socket event handed to `h2rt_net_event` |
 | `web/src/halo2/gameWorker.ts` | the sequence above: the runtime's glue imported, and its module and the lifter fetched from `web/public/halo2/game/` (or where the page names them), their bytes read posted as `download` against their Content-Lengths together (0 when one is missing or the body comes compressed; `sizeOf`, `runtimeWasmUrl` in `liftedRun.ts`) at most every 100 ms; the lift's stages as they start (the lifter's `env.h2lift_stage`, `liftStage` in `liftedRun.ts`), its end and a cache hit posted as `build` (`analyse`, `lift`, `plan`, `lower`, `done`, `cached`); a step that ends in a launch of the dashboard posted as `quit`; the canvas's device given to `h2rt_gpu`, the disc read with `FileReaderSync`, a step per `requestAnimationFrame` (a 60 Hz timer where the worker has none), on a clock that parks while the page is hidden (`frameClock` in `workerFrames.ts`; the page posts `visible` with `followVisibility`) so a hidden tab draws nothing |
 | `web/src/halo2/liftCache.ts` | the lifted module kept in the origin private file system between visits, named `lifted-<SHA-256 of default.xbe>-<SHA-256 of lift_web.wasm>.wasm` (the lifter's hash taken from the deploy's manifest when it names one, [web-play.md](../../apps/h2-web/web-play.md#heavy-files)): the lift is a pure function of the two, so a later visit with the same disc and lifter takes the module and skips step 2's lift. Storing an entry deletes the older ones; a store that fails only costs the next visit a lift; `?nocache` on the address lifts anyway |
-| `web/src/halo2/LiftedGame.tsx` | a full-screen canvas, handed to the worker (`transferControlToOffscreen`) with its size in device pixels and each change of it (`ResizeObserver`); over it a panel with the worker's log (hidden with Hide log), the current step and how the machine ended; Esc or Back returns. The worker's `download` and `build` go to the page through `onInstall`, its errors through `onError`, and the game's quit to the dashboard through `onQuit` |
+| `web/src/halo2/LiftedGame.tsx` | a full-screen canvas, handed to the worker (`transferControlToOffscreen`) with its size in device pixels and each change of it (`ResizeObserver`); the worker's log goes to the console (`[halo2] …`); the room's Esc or Back returns. The worker's `download` and `build` go to the page through `onInstall`, its errors through `onError`, and the game's quit to the dashboard through `onQuit` |
 | `web/src/halo2/Home.tsx` | Play opens it |
 
 The game is drawn by the native game's renderer ("The frame"): each step
 that sees the game's `Swap` draws the newest sealed frame on the canvas.
 A browser without WebGPU (`navigator.gpu`) keeps its canvas: the worker
 runs the same module with no device, which installs no renderer, and the
-panel says nothing is drawn. So does a `h2rt_gpu` that rejects.
+room's hint line says nothing is drawn (`onNote`). So does a `h2rt_gpu` that rejects.
 
 A panic traps the worker with only "unreachable". Its message goes to the
 log first, as `panic: …` (`host::log_panics`, `src/host.rs`): the page's
@@ -243,7 +243,7 @@ Homebrew's LLVM on macOS (Apple's clang has no wasm backend and Apple's
 to `clang` and `llvm-ar`/`llvm-ar-NN` on PATH, unless they are already set.
 On live.forbes.red the two `.wasm`
 files are blobs and the glue a static asset ([web-play.md](../../apps/h2-web/web-play.md#heavy-files)). The Pages workflow runs it
-with `continue-on-error`; without the modules the panel says they are not
+with `continue-on-error`; without the modules the room's failure message says they are not
 in the build.
 
 ## Services
@@ -431,7 +431,7 @@ step (`give` in `web/src/halo2/gameWorker.ts`):
   the first pad, as the desktop app's player one does
   (`services::install_xapi`). A click on the canvas focuses it and captures
   the mouse; the browser's Escape lets the mouse go, and the next Escape is
-  the game's Start. The panel's Back button leaves the game.
+  the game's Start. The room's Back and Esc leave the game.
 - **The room's view control.** In the room (`viewTaken`), Backquote and a
   PlayStation pad's touchpad click (`viewButton`) switch between the couch
   and full screen and never reach the game; neither is a control of the
@@ -717,7 +717,7 @@ The wire, the host's side and its limits are the native tunnel's
 - **Run** (Chrome, the same build): with focus on the canvas, Escape is
   Start (the title screen opens the profile list) and Space is A ("Create
   New Profile" opens the name keyboard), each as a tap of under a frame;
-  with focus on the panel's Back button, ArrowDown leaves the game's menu
+  with focus on the room's Back button, ArrowDown leaves the game's menu
   as it was. With the keyboard last used, the profile screen's prompts
   are keycaps ("SPACE Select", "V Back").
 - **Test**: `web/test/halo2/pageInput.test.ts`: the standard mapping's

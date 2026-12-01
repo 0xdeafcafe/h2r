@@ -332,7 +332,7 @@
 /* The game's or the editor's picture (Home.tsx, `arrive`): laid on the
    screen's glass by a transform of the whole window's box, faded in there,
    then grown to fill the window. Until it fills it, the room keeps the
-   pointer, and the game's panel stays shut. */
+   pointer. */
 :where(.h2p) .land-game {
   position: fixed; inset: 0; z-index: 50;
   transform-origin: 0 0;
@@ -342,7 +342,6 @@
 :where(.h2p) .land-game-on { opacity: 1; }
 :where(.h2p) .land-game-glass { transition: opacity 1.1s ease; }
 :where(.h2p) .land-game-full { pointer-events: auto; }
-:where(.h2p) .land-game:not(.land-game-full) .lifted-game-panel { display: none; }
 /* The game on the room's tube (Home.tsx, the couch view): its picture is the
    tube's (room.ts, `feed`), so its own canvas waits under the room. */
 :where(.h2p) .land-game-tube { z-index: -3; opacity: 0; transition: none; }

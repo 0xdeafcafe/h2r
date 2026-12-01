@@ -1,46 +1,4 @@
-/* The lifted game (LiftedGame.tsx): a full-screen canvas over the page,
-   the worker's status panel over its corner. Its own classes, all
+/* The lifted game (LiftedGame.tsx): a full-screen canvas over the page. Its own classes, all
    `lifted-game-`, so it touches nothing else. */
 .lifted-game { position: fixed; inset: 0; z-index: 50; background: #03040a; color: #dfe8f5; }
 .lifted-game-canvas { display: block; width: 100%; height: 100%; }
-.lifted-game-panel {
-  position: absolute;
-  top: 1rem;
-  left: 1rem;
-  box-sizing: border-box;
-  width: min(36rem, calc(100% - 2rem));
-  max-height: calc(100% - 2rem);
-  padding: 0.75rem 1rem;
-  display: grid;
-  gap: 0.5rem;
-  align-content: start;
-  background: rgba(10, 14, 20, 0.82);
-  border: 1px solid rgba(233, 238, 242, 0.14);
-  border-radius: 6px;
-  overflow: hidden;
-}
-.lifted-game-panel-closed { background: rgba(10, 14, 20, 0.6); }
-.lifted-game-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
-.lifted-game-title { margin: 0; font-size: 0.95rem; letter-spacing: 0.08em; text-transform: uppercase; }
-.lifted-game-note { margin: 0; opacity: 0.75; font-size: 0.85rem; }
-.lifted-game-now,
-.lifted-game-end { margin: 0; font-family: ui-monospace, monospace; font-size: 0.8rem; overflow-wrap: anywhere; }
-.lifted-game-end { color: #ffd58a; }
-.lifted-game-err { margin: 0; color: #ff9a8a; overflow-wrap: anywhere; }
-.lifted-game-log { margin: 0; padding-left: 1.5rem; font-family: ui-monospace, monospace; font-size: 0.75rem; max-height: 40dvh; overflow: auto; }
-.lifted-game-toggle,
-.lifted-game-back {
-  padding: 0.3rem 0.8rem;
-  color: inherit;
-  background: rgba(10, 14, 20, 0.6);
-  border: 1px solid rgba(233, 238, 242, 0.14);
-  border-radius: 4px;
-  font: inherit;
-  font-size: 0.8rem;
-  cursor: pointer;
-}
-.lifted-game-back { justify-self: start; }
-.lifted-game-toggle:hover,
-.lifted-game-toggle:focus-visible,
-.lifted-game-back:hover,
-.lifted-game-back:focus-visible { border-color: #7fc8ff; outline: none; }
