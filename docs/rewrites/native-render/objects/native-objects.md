@@ -201,6 +201,21 @@ A call the setup cannot build (a refusal of `Refusal`: memory, layout, x87 or MX
 
 A record's lighting class (`0x0002d000`, `records::light_class`) is 2 for the structure's lightmap instance or an object with the default lighting, and 3 otherwise. An object with a lightmap placement (body `+0x134` for slot type 6, below `0x7ff`) in a map whose lightmap group matches the active structure is class 1 when the group's row for the placement names the model (`+8` of the tag data) and the block the placement maps to (`group +0x44`, `+0x64`, `+0x5c`) is resident (`0x0012de70(block + 0xc, 3)`, `setup::touch_resource`; its cache stamp joins the record's writes). A model the row does not name, or a block that is not resident, is class 3. With mounted geometry (`frame_models`) nothing services the guest's resource queue, so a lookup that would need a queue entry, a priority raise or a stall (`Refusal::Residency`) leaves the block not resident: class 3, and the same for the model's extra resource (a resident extra resource sets effect bit 6 and caps the model tier at 4: `0x0004bda5`..`0x0004bdb4`, `0x0004be5f`). A mounted section is resident by its node map (`sections::pick`); the guest's cache is not consulted for it.
 
+#### Cinematic lighting
+
+A script lights a cutscene object from the scene block (`[0x004de2f4]`), not from the object's lightmap sample.
+
+| Builtin | Retail | Stores |
+|---|---|---|
+| `cinematic_lighting_set_primary_light` (`0x002a2280`) | leaf `0x000bbfc0` (`hs_runtime::host::leaves`) | direction `-(cos b cos a, sin b cos a, sin a)` (`a`, `b` the two reals in degrees, the first scaling `sin a`) at `+0x48`, copied to `+0x28`; colour at `+0x3c` as given; falloff `[0x0044ae88]` at `+0x34`, `+0x38`; `+0x6c` word `0xffff` |
+| `cinematic_lighting_set_secondary_light` (`0x002a22d0`) | leaf `0x000bc070` | the same direction at `+0x60`, colour at `+0x54` |
+| `cinematic_lighting_set_ambient_light` (`0x002a2320`) | `world::ambient_light` | the three reals at `+0x1c` |
+| `object_uses_cinematic_lighting` (`0x002a2230`) | `0x000bbf80`, `object::flag_1000000` | body `+4` bit 24, which is byte `+7` bit 0 |
+
+An object with that bit reads the block as its light. The setup copies `0x54` bytes from `scene + 0x1c` to its record's `+0x54` (`lighting::refresh`, retail `0x0004ba21` over `0x0003db22`), so the lighting's `+0x10` is the ambient, `+0x30` the primary colour, `+0x3c` its direction, `+0x48` the secondary colour and `+0x54` its direction. Vector inputs 15, 14, 17 and 16 read those (`layout::object_lighting::vector_input`), as does the shadow caster's direction (`scene + 0x28`, `nearby_casters`).
+
+The record's own sample is never made for it (`sample_targets` skips it), and its light class is 2 (`records::light_class`), which picks the layer-3 pass's implementation 2. The copy runs when the palette is not reused, as retail's does. The tests: `leaves::cinematic_light_tests`, `lighting::a_cinematic_lit_object_takes_the_scene_blocks_lights`.
+
 #### Speaking units
 
 A biped or vehicle whose dialogue state `S` (body `+i16 [+0x33e]`) passes `0x0010db60` (sequence `+0x36` on, and phase `+2` in 1..6 or fade `+0x40` at least `[0x45dbdc]`) or `0x0010edd0` (a clip at `+0x5c` and one of the 13 channels at `+0x6e` non-zero) is drawn from a copy of its pose (`0x000bd7ca..0x000bd907`). The setup builds that copy on its staged overlay (`native_scene_lists::setup::overlay`) and the palette composes from it; the sim's records and matrices are never written, so determinism is untouched.

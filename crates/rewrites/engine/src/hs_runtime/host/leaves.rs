@@ -1815,3 +1815,72 @@ pub mod object_leaves {
         Ok(u32::from(set))
     }
 }
+
+#[cfg(test)]
+mod cinematic_light_tests {
+    use super::*;
+    use guest_layout::testing::FakeGuest;
+
+    const BLOCK: u32 = 0x0060_0000;
+    /// The degrees-to-radians real the leaves read (`[0x0045dc54]`).
+    const TO_RADIANS: f32 = std::f32::consts::PI / 180.0;
+    const FALLOFF: f32 = 0.75;
+
+    fn world() -> FakeGuest {
+        let mut m = FakeGuest::new();
+        m.map(SCENE, 4)
+            .map(RADIANS, 4)
+            .map(LIGHT_FALLOFF, 4)
+            .map(BLOCK, 0x100)
+            .put_u32(SCENE, BLOCK)
+            .put_f32(RADIANS, TO_RADIANS)
+            .put_f32(LIGHT_FALLOFF, FALLOFF);
+        m
+    }
+
+    fn real(m: &FakeGuest, at: u32) -> f32 {
+        f32::from_bits(m.u32(BLOCK + at).unwrap())
+    }
+
+    fn vector(m: &FakeGuest, at: u32) -> [f32; 3] {
+        [real(m, at), real(m, at + 4), real(m, at + 8)]
+    }
+
+    fn near(got: [f32; 3], want: [f32; 3]) {
+        for (g, w) in got.into_iter().zip(want) {
+            assert!((g - w).abs() < 1e-6, "{got:?} vs {want:?}");
+        }
+    }
+
+    /// `0x000bbfc0`: the first real `a` and the second `b` (degrees), the
+    /// direction `-(cos b cos a, sin b cos a, sin a)`; the colour as given.
+    #[test]
+    fn the_primary_light_is_the_negated_direction_of_its_two_angles_and_the_colour() {
+        let mut m = world();
+        let bits = |x: f32| x.to_bits();
+        leaf_000bbfc0(&mut m, bits(30.0), bits(60.0), bits(0.25), bits(0.5), bits(1.5)).unwrap();
+        let (c60, s60, c30, s30) = ((60f32).to_radians().cos(), (60f32).to_radians().sin(), (30f32).to_radians().cos(), 0.5f32);
+        let want = [-(c60 * c30), -(s60 * c30), -s30];
+        near(vector(&m, 0x48), want);
+        near(vector(&m, 0x28), want);
+        assert_eq!(vector(&m, 0x3c), [0.25, 0.5, 1.5], "the colour is not scaled");
+        assert_eq!([real(&m, 0x34), real(&m, 0x38)], [FALLOFF; 2], "falloff");
+        assert_eq!(m.u16(BLOCK + 0x6c).unwrap(), 0xffff, "dirty");
+        assert_eq!(vector(&m, 0x54), [0.0; 3], "the secondary and ambient are not touched");
+        assert_eq!(vector(&m, 0x1c), [0.0; 3]);
+    }
+
+    /// `0x000bc070`: the same direction at `+0x60` and the colour at `+0x54`;
+    /// no copy, no falloff, no dirty word.
+    #[test]
+    fn the_secondary_light_stores_its_direction_and_colour_alone() {
+        let mut m = world();
+        let bits = |x: f32| x.to_bits();
+        leaf_000bc070(&mut m, bits(0.0), bits(0.0), bits(2.0), bits(3.0), bits(4.0)).unwrap();
+        near(vector(&m, 0x60), [-1.0, -0.0, -0.0]);
+        assert_eq!(vector(&m, 0x54), [2.0, 3.0, 4.0]);
+        assert_eq!(vector(&m, 0x48), [0.0; 3]);
+        assert_eq!(vector(&m, 0x28), [0.0; 3]);
+        assert_eq!(m.u16(BLOCK + 0x6c).unwrap(), 0);
+    }
+}

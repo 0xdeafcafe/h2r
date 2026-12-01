@@ -655,4 +655,48 @@ mod tests {
             .put_u8(RECORDS + VIEW_LOD + 2, LOD_ABSENT);
         assert_eq!(palette_reused(&m, RECORDS, frame, 2), Ok(false), "no LOD");
     }
+    /// `0x0004ba21`: an object whose body `+7` bit 0 is set (the script's
+    /// `object_uses_cinematic_lighting`) takes the scene block's lights
+    /// (`0x003db22`: `[0x004de2f4] + 0x1c`, `0x54` bytes) into its record's
+    /// `+0x54`, which is the lighting's `+0x10`. The lighting's vectors
+    /// 14..17 then read the cinematic primary colour (`+0x3c`) and
+    /// direction (`+0x48`) and the secondary's (`+0x54`, `+0x60`); the
+    /// ambient is `+0x1c`. Nothing outside those `0x54` bytes changes.
+    #[test]
+    fn a_cinematic_lit_object_takes_the_scene_blocks_lights() {
+        use scene_extract::layout::object_lighting::{Defaults, ShaderValues, vector_input};
+        const SCENE: u32 = 0x5000;
+        let mut m = FakeGuest::new();
+        m.map(ENTRY, 0x100)
+            .map(BODY, 0x200)
+            .map(SCENE, 0x100)
+            .map(0x004d_e000, 0x1000)
+            .put_u32(DEFAULT_LIGHTING, SCENE)
+            .put_u8(BODY + 7, 1)
+            .put_u16(BODY + 0xd0, 0)
+            .put_u8(ENTRY + 0xa8, 0xee);
+        for k in (0..0x84).step_by(4) {
+            m.put_f32(SCENE + k, k as f32);
+        }
+        let definition = BODY + 0x100;
+        let mut staged = Staged::new(&m);
+        refresh(&mut staged, HANDLE, BODY, definition, ENTRY, 5, 1.0).unwrap();
+        // The record's +0x54.. is the scene's +0x1c.. for 0x54 bytes.
+        for k in (0..0x54).step_by(4) {
+            assert_eq!(staged.u32(ENTRY + 0x54 + k).unwrap(), ((0x1c + k) as f32).to_bits(), "+{k:#x}");
+        }
+        assert_eq!(staged.u8(ENTRY + 0xa8).unwrap(), 0xee, "past the copy");
+        let mut words = [0u32; frame_scene::LIGHTING_WORDS];
+        for (i, w) in words.iter_mut().enumerate() {
+            *w = staged.u32(ENTRY + 0x44 + 4 * i as u32).unwrap();
+        }
+        let lighting = frame_scene::Lighting { words, root: None, functions: Default::default() };
+        let defaults = Defaults { vector: [0; 3], colour: [0; 3] };
+        let input = |n| vector_input(n, Some(&lighting), &defaults, ShaderValues::default()).unwrap().map(f32::from_bits);
+        assert_eq!(input(15), [60.0, 64.0, 68.0], "primary colour, scene +0x3c");
+        assert_eq!(input(14), [72.0, 76.0, 80.0], "primary direction, scene +0x48");
+        assert_eq!(input(17), [84.0, 88.0, 92.0], "secondary colour, scene +0x54");
+        assert_eq!(input(16), [96.0, 100.0, 104.0], "secondary direction, scene +0x60");
+        assert_eq!(lighting.vector(0x10).map(f32::from_bits), [28.0, 32.0, 36.0], "ambient, scene +0x1c");
+    }
 }
