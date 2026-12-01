@@ -496,10 +496,10 @@ got}], "at"}`.
 `crates/rewrites/engine/src/parity_trace.rs`). The tick driver writes the
 machine's physical RAM and mappings at each tick's entry, before the sim's
 rows, and at its exit, after the frame's services: the part of the Rust tick
-that retail's `GAME_TICK` does. Before the exit is written, the effects
-table's dirty slots are scattered to the arena (`parity::flush_effects`): the
-effect walk changes the Rust table only, and no guest row after it reads the
-store, so the arena would still show the effects the walk deleted.
+that retail's `GAME_TICK` does. Before the exit is written, every Rust
+store's dirty slots are scattered to the arena (`parity::flush_world`): a row
+changes the Rust table only, and a store no later guest row reads would still
+show its old state in the arena (the effects the effect walk deleted, say).
 
 Each entry also carries the sound frame clock's offset (trace version 3,
 `Tick::frame_offset`): the wall-driven ticks added to the game's tick number

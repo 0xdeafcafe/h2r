@@ -182,18 +182,18 @@ fn with(cx: &Cx, f: impl FnOnce(&mut Capture, &runtime::Guest, u32) -> Result<bo
     }
 }
 
-/// The effects table to the arena, so the exit holds what the Rust tick did
-/// to it. The effect walk (row 15) changes the Rust table only; the arena's
-/// copy is written when a later guest row reads the store, and none after
-/// the walk does, so the exit would show every effect the walk deleted still
-/// live (melee on Lockout: slot 6, which retail deletes, in the arena at the
-/// exit). A guest reader would have the table scattered by its seam; this is
-/// that scatter, at the tick's end.
-fn flush_effects(cx: &Cx) {
+/// Every dirty Rust store to the arena, so the exit holds what the Rust tick
+/// did. A row changes the Rust table only; the arena's copy is written when
+/// a later guest row reads the store, so a store no later row reads would
+/// show its old state at the exit (melee on Lockout: effect slot 6, which
+/// the effect walk deletes, still live in the arena). A guest reader would
+/// have the stores scattered by its seam; this is that scatter, at the
+/// tick's end.
+fn flush_world(cx: &Cx) {
     let world = crate::world::lock(&crate::world::WORLD);
-    let effects = sim_world::StoreSet::of(&[sim_world::StoreId::Effects]);
-    if let Err(e) = cx.write(|m| crate::world::scatter_dirty(effects, &world, m)) {
-        eprintln!("sim parity capture: the effects table did not scatter at the exit: {e:?}");
+    let all = sim_world::StoreSet::of(&sim_world::StoreId::ALL);
+    if let Err(e) = cx.write(|m| crate::world::scatter_dirty(all, &world, m)) {
+        eprintln!("sim parity capture: the Rust stores did not scatter at the exit: {e:?}");
     }
 }
 
@@ -219,7 +219,7 @@ pub fn entry(cx: &Cx, sound: &crate::sim_sound::entries::Shared) {
 /// last tick.
 pub fn exit(cx: &Cx, sound: &crate::sim_sound::entries::Shared) {
     if ACTIVE.load(Ordering::Acquire) {
-        flush_effects(cx);
+        flush_world(cx);
     }
     with(cx, |c, g, tick| {
         let Some(rec) = c.recorder.as_mut() else { return Ok(false) };
