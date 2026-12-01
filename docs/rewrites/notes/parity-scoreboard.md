@@ -63,3 +63,19 @@ was not the call holding the address, stores of registers loaded from one, and
 | walk | tick +74 `0x7fc5238e`, 692 bytes, 16 of 90 ticks differ | clean, 90 ticks |
 | melee | tick +0 game-state arena `+0x1b3bb0` | unchanged |
 | grenade | the oracle faults at `0x3fdb65` at tick +6 | unchanged |
+
+## 2026-12-01, master after `3199eff807`
+
+Every trace recaptured with this build: the capture scatters every dirty
+Rust store before the exit is recorded (`parity::flush_world`), so the
+earlier melee row, an effect the walk had deleted still live in the arena,
+was the capture's. The harness skips stale dead-stack bytes copied into
+live memory, which were the walk and jump rows (`havok_step` weld
+candidates holding an uninitialised local).
+
+| Scenario | Ticks | Clean for | First divergence | Owner |
+|---|---|---|---|---|
+| walk | 90 | 90 | clean | |
+| jump | 90 | 90 | clean | |
+| melee | 60 | 4 | tick +4 arena `+0x28e0`: the lifted `players_before` row writes `0x6c`, Rust leaves `0x01`; 30 of 60 ticks differ | game-state arena |
+| grenade | 120 | 5 | tick +5 `0x0050245c` (image .data `+0xa12dc`): the lifted `objects_after_physics` row writes `0x60`, Rust leaves 0; 38 of 51 ticks differ | image .data |
