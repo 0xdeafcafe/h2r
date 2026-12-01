@@ -2269,6 +2269,10 @@ points! { ALL;
     /// arrived (`length` bytes) into the game-state block. AL 1 when it
     /// came to `0x3fe000` bytes.
     SIM_STATE_RECEIVED @ 0x0006_aa20: [fn(world: edi, length: stack 0) -> al ret 4], Optional; "docs/live/coop/live-coop.md";
+    /// The frame's update-record run outside the tick, after sound: when the
+    /// session is due an update (`0x835c0`), the build, the apply and the
+    /// close over a record on the stack, with no phases between.
+    RECORD_UPDATE_IDLE @ 0x0006_81e0: [fn() ret 0]; "docs/retail/engine-map/network.md";
     /// Apply one update record (stack): player entries, the player-set
     /// change (`+0xDD0`, mask `+0xDD4`), events, the save flag (`+0x403C`).
     SIM_UPDATE_APPLY @ 0x0006_83a0: [fn(update: stack 0) ret 4], Optional; "docs/live/coop/live-coop.md";

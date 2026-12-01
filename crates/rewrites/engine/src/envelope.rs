@@ -20,6 +20,12 @@
 //! types 3 and 5 and any other do neither; every type then sets `[net+0x28]`
 //! to the record's update number plus one ([`close`]).
 //!
+//! The frame's own run of the record (`0x681e0`, after sound) calls the same
+//! build, apply and close with no phases between: it is a Rust entry
+//! (`sim_bridge::tick::run_record_idle`, point `RECORD_UPDATE_IDLE`) that runs
+//! this open and close over a record on its own stack, so no guest caller
+//! reaches the pruned `0x682e0` or `0x684e0`.
+//!
 //! The record stays guest bytes on the stack: the hooks edit it, the callees
 //! of the apply and of the gather take pointers into it, and the phases read
 //! its run flag. [`TickInput`](sim_world::TickInput) is what the driver reads

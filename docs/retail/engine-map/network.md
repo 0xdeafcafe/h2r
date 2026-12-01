@@ -9,7 +9,7 @@ Measured at: graph database built 2026-11-30 07:19 (`60d64ce0b1`), owner map at 
 | Size | 1,726 functions, 346 KB; 1,715 lifted, 3 Rust, 8 dropped (**Graph**) |
 | Windows | `0x52000` to `0x9b000` (owner map M); `0xa4000` to `0xb5270` replication (moved here from render by the lifted map's rule, **S**) |
 | Lifecycle slots | 0 (`0x8d690`, `0x8d6d0`); 4 (`0x8d9f0`, `0x8dd70`); 23 simulation (`0x67e30` init, `0x67eb0`, `0x67ee0`, `0x67f60`) (**Confirmed** table rows) |
-| Frame | `0x92f80`, `NETWORK_PRE_UPDATE` `0x8df50`, `0x680f0`, `0x59940`, the run gate `0x68250` before the tick budget; `NETWORK_POST_UPDATE` `0x8dfc0` after the ticks; `0x681e0` after sound; the render frame starts with `0x68290` ([main loop](README.md#frame-phases-in-observed-call-order)) |
+| Frame | `0x92f80`, `NETWORK_PRE_UPDATE` `0x8df50`, `0x680f0`, `0x59940`, the run gate `0x68250` before the tick budget; `NETWORK_POST_UPDATE` `0x8dfc0` after the ticks; `0x681e0` after sound (a Rust entry: the envelope's open and close, no phases); the render frame starts with `0x68290` ([main loop](README.md#frame-phases-in-observed-call-order)) |
 | Tick | the update record: build `0x682e0` and apply `SIM_UPDATE_APPLY` `0x683a0` open the tick, close `0x684e0` ends it ([tick order](README.md#inside-one-tick)) |
 | Indirect sites | 343: 335 unresolved, 6 vtable, 1 field, 1 variable |
 
