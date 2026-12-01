@@ -544,14 +544,49 @@ pub fn tick_sample(c: &CpuAbi, g: &mut runtime::Guest, entry: u32, fill: Fill) -
     // The two pushes and the call: the sample's return address 12 below.
     let at = entry.wrapping_sub(12);
     let cpu = *c;
+    let marks = VisitMarks::take(&*g)?;
     let sampled = {
         let j = |g: &mut runtime::Guest, esp| object::collide(&cpu, g, esp);
         let mut r = object::Run::new(&mut *g, &store, fpu, j);
         object::push_args(&mut r, at, 0x0003_e14b, &[first, out])?;
         object::sample(&mut r, at, fill.object, [first, out])?
     };
+    marks.put_back(g)?;
     fill.finish(g, sampled)?;
     Ok(sampled)
+}
+
+/// The three visit epochs of entry J, their active bytes and their mark
+/// arrays: the object visit's (`0x004de2f8..0x004e0300`) and the cluster
+/// flood's and instance walk's (`0x004e7411..` to the players globals).
+/// The retail tick takes no sample here (`0x0003dfe0` is the frame step's,
+/// docs/rewrites/sim-bridge/sim-render-split.md, "6. Render scratch and
+/// stamps"), so the ray's marks and epoch bumps are the render's: the tick's
+/// sample puts every one back, and the tick's counters are retail's.
+struct VisitMarks(Vec<(u32, Vec<u8>)>);
+
+impl VisitMarks {
+    const SPANS: [(u32, u32); 2] = [
+        (0x004d_e2f8, 0x004e_0300),
+        (0x004e_7411, guest_layout::points::PLAYER_GLOBALS.base),
+    ];
+
+    fn take(g: &impl Memory) -> Result<Self, GuestFault> {
+        let mut spans = Vec::with_capacity(Self::SPANS.len());
+        for (from, to) in Self::SPANS {
+            let mut bytes = vec![0u8; (to - from) as usize];
+            g.read_bytes(from, &mut bytes, 1)?;
+            spans.push((from, bytes));
+        }
+        Ok(Self(spans))
+    }
+
+    fn put_back(self, g: &mut impl Memory) -> Result<(), GuestFault> {
+        for (from, bytes) in self.0 {
+            g.write_bytes(from, &bytes, 1)?;
+        }
+        Ok(())
+    }
 }
 
 /// A tick record to sample: after `0x0003ddd0` returned `handle` for the
