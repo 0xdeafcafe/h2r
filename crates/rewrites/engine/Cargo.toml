@@ -90,6 +90,9 @@ lifted = { path = "../../runtime/lifted" }
 # over the trace's table, as the game's hooks do. A dev-dependency cycle: sim-bridge
 # depends on this crate.
 sim-bridge = { path = "../sim-bridge" }
+# tests/sim_parity.rs reads the traces from the cache's sim-parity directory
+# when H2_SIM_PARITY_DIR is not set.
+host-dirs.workspace = true
 
 [[test]]
 name = "it"

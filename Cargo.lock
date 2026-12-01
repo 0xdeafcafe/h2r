@@ -2099,6 +2099,7 @@ dependencies = [
  "analyze",
  "emit",
  "guest-layout",
+ "host-dirs",
  "hs",
  "ir",
  "lift",

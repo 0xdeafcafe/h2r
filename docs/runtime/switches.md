@@ -336,7 +336,7 @@ Read only by ignored tests, examples and benches. Most need the disc (`H2_DISC`)
 | Switch | What |
 |---|---|
 | `H2_DIFF_SEEDS` | comma-separated seeds; the layer test defaults to `1,7,99`, `differential` to its first default seed. Read by: `crates/rewrites/engine/tests/{differential,layer_differential}.rs` (`--features differential`, need `H2_XBE`). |
-| `H2_SIM_PARITY_DIR`, `H2_SIM_PARITY_TICKS`, `H2_SIM_PARITY_ONLY`, `H2_SIM_PARITY_STEPS`, `H2_SIM_PARITY_DUMP` | The sim parity harness (`crates/rewrites/engine/tests/sim_parity.rs`, `--features differential`, needs `H2_XBE`; `scripts/sim-parity.sh` sets the directory): the directory of `.h2pt` traces, the most ticks per trace, a name filter, the lifted steps one tick may take (default 400,000,000), and, set, every differing byte run printed with its owner and both sides' bytes. |
+| `H2_SIM_PARITY_DIR`, `H2_SIM_PARITY_TICKS`, `H2_SIM_PARITY_ONLY`, `H2_SIM_PARITY_STEPS`, `H2_SIM_PARITY_DUMP` | The sim parity harness (`crates/rewrites/engine/tests/sim_parity.rs`, `--features differential`, needs `H2_XBE`; `scripts/sim-parity.sh` sets the directory): the directory of `.h2pt` traces (default the cache's `sim-parity`; no traces fails the test), the most ticks per trace, a name filter, the lifted steps one tick may take (default 400,000,000), and, set, every differing byte run printed with its owner and both sides' bytes. |
 | `H2_DIFF_SCALE` | a multiplier on the cases per seed (default 1). Read by: `crates/rewrites/engine/tests/differential.rs`. |
 | `H2_WEB_STEPS`, `H2_WEB_SECS` | The browser boot on the host (`crates/runtime/web-runtime/tests/retail_boot.rs`, ignored, needs `H2_ISO`): the most page steps (default 600, ten logical seconds at 60 Hz) and wall seconds (default 600) it runs. |
 | `H2_EMIT_FULL` | `1`: build the whole image through generated C instead of only the functions the entry run lifted (minutes, cached afterwards). Read by: `crates/recompiler/emit/tests/entry.rs` (needs `H2_XBE`). |
@@ -385,6 +385,7 @@ The family rows in the tables here cover these names.
 | `H2_PROFILE*`, `H2_TIMELINE*`, `H2_FRAME_STATS*`, `H2_SAMPLE_*` | `H2_PROFILE` (output directory), `_HZ`, `_TOP`, `_CPU`; `H2_TIMELINE` (output file), `_CATS`; `H2_FRAME_STATS`, `_CSV`, `_FROM`; `H2_SAMPLE_DIR`, `H2_SAMPLE_SECONDS` ([profiling.md](../tools/perf/profiling.md)). |
 | `H2_PAD_*`, `H2_STEAM_*`, `H2_TOUCH_*`, `H2_VOICE_*` | Setting env names defined in `crates/extensions/game/src/setting_defs.rs`; `H2_PAD_SPEAKER*` and `H2_PAD_MUTE` are in [playstation-audio.md](../platform/audio/playstation-audio.md), `H2_PAD_CHECKPOINT` is a test input. |
 | `H2_OBJ_CACHE*` | `H2_OBJ_CACHE` (the object directory clang's objects and the fast tier's shard objects share) and `H2_OBJ_CACHE_MAX` (its size cap). |
+| `H2_CACHE_DIR` | The cache directory `h2-jobpool` keeps its pools and binary in (`scripts/jobpool`; default `~/Library/Caches/h2recomp`); its tests point it at a temporary directory ([the job pool](../dev/build-speed.md#the-job-pool)). |
 
 ## Waiting for a measurement
 

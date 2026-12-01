@@ -330,13 +330,14 @@ films and goldens get re-recorded per build.
 2b. **Tick parity from real states** (`crates/rewrites/engine/tests/sim_parity.rs`,
    `#[ignore]`, owner's XBE and a directory of traces). The whole Rust tick
    against the whole lifted `GAME_TICK`, tick by tick, from real game
-   states. The scenarios are `scripts/sim-parity-scenarios.tsv`.
+   states. The scenarios are `scripts/sim-parity-scenarios.tsv`. Each run's results go in
+   [parity-scoreboard.md](notes/parity-scoreboard.md).
 
    | Step | What | Where |
    |---|---|---|
    | capture | the machine's RAM and mappings at each Rust tick's entry (before the sim's rows) and exit (after the frame's services), as page deltas; the input and everything else between ticks is the next entry's delta | `sim.parity.capture` ([agent API](../extensions/agent/agent-api-sim.md#simparity-traces-for-the-parity-harness)), `scripts/sim-parity-capture.sh SCENARIO` |
    | run | for each tick, the lifted `GAME_TICK` on the IR interpreter from the entry state, every callee lifted, `fs` at the trace's KPCR | `run_lifted` |
-   | compare | every mapped byte of physical RAM against the Rust tick's exit, less the dead stack (the current thread's stack limit up to the entry `esp`) and the declared dead scratch: retail scratch the Rust ports leave unwritten, each range with its no-reader-before-the-next-writer evidence (the anim stream family's `0x504410..0x5044c4`, [anim-sampling.md](sim-anim/anim-sampling.md#writes)) | `compare`, `DEAD_SCRATCH` |
+   | compare | every mapped byte of physical RAM against the Rust tick's exit, less the dead stack (the current thread's stack limit up to the entry `esp`) and the declared dead scratch: retail scratch the Rust ports leave unwritten, each range with its no-reader-before-the-next-writer evidence (the anim stream family's globals, [anim-sampling.md](sim-anim/anim-sampling.md#writes)), and memory another thread writes during the tick that retail does not hold in guest memory (the emulated DirectSound arena `0xa0800000..0xa1000000`, which the sound streaming thread fills) | `compare`, `DEAD_SCRATCH`, `OTHER_THREADS` |
    | report | the first tick and lowest address that differ, the owner (a named global, a datum array and slot from the globals, the game-state arena, an image section, else the mapping), the lifted row that last wrote it, whether the Rust tick wrote it, and the owners of the rest | `scripts/sim-parity.sh` prints one row per map and scenario |
 
    Where the game runs a Rust entry over a Rust-owned store (the sound

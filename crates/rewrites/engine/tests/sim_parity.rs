@@ -78,11 +78,33 @@ const X87_CONTROL: u16 = 0x027f;
 /// `0x28c750`, `0x28cf40`, `0x28d6f0`) read (`h2 graph touches`). The
 /// decoders are reached only from `0x2798a0` and the codec table only from
 /// `0x1c73a0`; no function outside the family reads the ranges.
-const DEAD_SCRATCH: &[(Range<u32>, &str)] = &[(0x0050_4410..0x0050_44c4, "anim stream context and codec output")];
+///
+/// The same family's other globals (anim-sampling.md, "Writes"): the node
+/// masks `0x55e530..0x55e590`, zeroed in setup; the evaluator scratch
+/// `0x55ebb8..0x55ebe8`, which each codec writes before it reads (`0x28c5d0`
+/// writes `0x55ebd0..0x55ebe8` and reads each word after, and is the only
+/// function that touches them, `h2 graph touches 0x55ebd0 --span 24`); and
+/// `0x502430`, written only by `0x27a100`. The census there found no reader
+/// outside the family, and the native body leaves them unwritten.
+const DEAD_SCRATCH: &[(Range<u32>, &str)] = &[
+    (0x0050_2430..0x0050_2434, "anim family word 0x27a100 writes"),
+    (0x0050_4410..0x0050_44c4, "anim stream context and codec output"),
+    (0x0055_e530..0x0055_e590, "anim node masks"),
+    (0x0055_ebb8..0x0055_ebe8, "anim codec evaluator scratch"),
+];
 
-/// The [`DEAD_SCRATCH`] ranges.
+/// Memory another thread writes while the tick runs, which retail does not
+/// hold in guest memory at all: the emulated DirectSound's arena
+/// (`dsound::register::ARENA`), its objects and buffers. The game's sound
+/// streaming thread fills the buffers through `Lock` (and the xWMA decoder
+/// writes its PCM there) between the tick's entry and exit; retail's
+/// DirectSound keeps its state in the XDK library's own structures. Not
+/// compared.
+const OTHER_THREADS: &[(Range<u32>, &str)] = &[(0xa080_0000..0xa100_0000, "emulated DirectSound arena")];
+
+/// The ranges not compared: [`DEAD_SCRATCH`] and [`OTHER_THREADS`].
 fn dead_scratch() -> Vec<Range<u32>> {
-    DEAD_SCRATCH.iter().map(|(r, _)| r.clone()).collect()
+    DEAD_SCRATCH.iter().chain(OTHER_THREADS).map(|(r, _)| r.clone()).collect()
 }
 
 /// An entry the game's plan replaces whose lifted body reads a Rust-owned
@@ -1038,12 +1060,13 @@ fn env<T: std::str::FromStr>(name: &str) -> Option<T> {
 }
 
 #[test]
-#[ignore = "needs H2_XBE and H2_SIM_PARITY_DIR; run scripts/sim-parity.sh"]
+#[ignore = "needs H2_XBE and captured traces (H2_SIM_PARITY_DIR, else the cache's sim-parity)"]
 fn sim_parity_over_traces() {
-    let Some(dir) = std::env::var_os("H2_SIM_PARITY_DIR") else {
-        eprintln!("SKIPPED: set H2_SIM_PARITY_DIR to a directory of .h2pt traces");
-        return;
-    };
+    // No silent pass: with no traces to check the test fails.
+    let dir = std::env::var_os("H2_SIM_PARITY_DIR")
+        .map(std::path::PathBuf::from)
+        .or_else(|| host_dirs::cache().map(|c| c.join("sim-parity")))
+        .expect("no H2_SIM_PARITY_DIR and no cache directory");
     let image = lifted::image::Image::require();
     let k: Option<usize> = env("H2_SIM_PARITY_TICKS");
     let limit: u64 = env("H2_SIM_PARITY_STEPS").unwrap_or(400_000_000);
@@ -1054,6 +1077,11 @@ fn sim_parity_over_traces() {
         .filter(|p| p.extension().is_some_and(|x| x == "h2pt"))
         .filter(|p| only.as_deref().is_none_or(|o| p.file_stem().is_some_and(|s| s.to_string_lossy().contains(o))))
         .collect();
+    assert!(
+        !files.is_empty(),
+        "no .h2pt traces in {} (H2_SIM_PARITY_ONLY {only:?}): capture them with scripts/sim-parity-capture.sh",
+        dir.display()
+    );
     files.sort();
     let mut code = image.original();
     code.prime(guest_layout::points::GAME_TICK.base);
@@ -1202,12 +1230,13 @@ fn dead_scratch_is_not_compared() {
 /// clear of the arena pointer and the seed pointer the oracle reads.
 #[test]
 fn the_dead_scratch_table_holds_together() {
-    for (i, (a, _)) in DEAD_SCRATCH.iter().enumerate() {
-        for (b, _) in &DEAD_SCRATCH[i + 1..] {
+    let all: Vec<_> = DEAD_SCRATCH.iter().chain(OTHER_THREADS).collect();
+    for (i, (a, _)) in all.iter().enumerate() {
+        for (b, _) in &all[i + 1..] {
             assert!(a.end <= b.start || b.end <= a.start, "{a:?} overlaps {b:?}");
         }
     }
-    for (r, why) in DEAD_SCRATCH {
+    for (r, why) in all {
         assert!(r.start < r.end && !why.is_empty(), "{r:?}");
         assert!(!r.contains(&ARENA_POINTER) && !r.contains(&guest_layout::global::RANDOM_SEEDS.base), "{why}");
     }

@@ -1,0 +1,41 @@
+# Parity scoreboard
+
+Each entry is one run of the whole-tick parity harness
+([sim-rewrite.md](../sim-rewrite.md), "Verification ladder", rung 2b) over
+every captured trace. The Rust tick is compared with retail's `GAME_TICK`, which the
+oracle runs lifted from the same entry state. A fix counts when its
+scenario's first divergence moves later or the scenario goes clean.
+
+Reproduce:
+
+```sh
+# a game on the map, H2_AGENT set; one capture per scenario
+h2 agent input.pad '{"steps":[...]}' && h2 agent sim.parity.capture '{"name":"walk-lockout","scenario":"walk","ticks":90,"replace":true}'
+# every trace in the cache's sim-parity directory; H2_SIM_PARITY_DUMP=1 lists the differing bytes
+cargo xtask test -p engine --disc -E 'test(sim_parity_over_traces)'
+```
+
+## 2026-12-01, master after `3963c45a6a`
+
+Traces captured on Lockout (fast tier) from a scripted pad
+(`input.pad`), in trace format v3.
+
+| Scenario | Ticks | Clean for | First divergence | Owner |
+|---|---|---|---|---|
+| walk | 90 | 74 | tick +74 `0x7fc5238e`, the lifted `havok_step` row writes 0, Rust writes another value | mapping `0x7fc52000` (unnamed) |
+| jump | 90 | 6 | tick +6 `0x7fc537a8`, `havok_step` | mapping `0x7fc53000` (unnamed) |
+| melee | 60 | 0 | tick +0 game-state arena `+0x1b3bb0`: the lifted `effects` row writes 6, Rust leaves 7 | game-state arena |
+| grenade | 120 | 6 | the oracle stops at tick +6: the lifted code faults reading `0x1a14` at `0x3fdb65` in `objects_before_physics` (calls `0x3fdb20` from `0x1d30f`, `0x1d2f0` from `0xd3171`) | the harness |
+
+The harness changes in this run:
+
+- Two missing exclusions are added. Before them, every trace stopped at
+  tick +0 on the DirectSound arena.
+  - The anim family's other scratch (`DEAD_SCRATCH`, from
+    [anim-sampling.md](../sim-anim/anim-sampling.md#writes)) left the walk
+    diverging at tick +33 on `0x55ebd4`, the codec scratch of `0x28c5d0`.
+  - The emulated DirectSound arena (`OTHER_THREADS`) is written by the
+    sound streaming thread during the tick.
+- With no traces the run fails, where it used to pass skipped.
+- The one older trace, cyclotron-walk, is format v2, which this build
+  does not read.
