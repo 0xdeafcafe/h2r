@@ -6592,14 +6592,21 @@ dependencies = [
 name = "scene-extract"
 version = "0.1.0"
 dependencies = [
+ "analyze",
  "bytemuck",
  "engine",
  "frame-scene",
  "guest-layout",
  "hud-kit-core",
+ "ir",
+ "lift",
+ "lifted",
  "logging",
+ "map",
  "sim-objects",
  "sim-state",
+ "xbe",
+ "xiso",
 ]
 
 [[package]]
