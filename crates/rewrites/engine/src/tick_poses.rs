@@ -41,11 +41,16 @@ const MAX_DEPTH: usize = 32;
 /// `0x000bd7b5` does.
 const ANIMATE: u32 = 0x000b_db60;
 
+/// The graph preload `0x001dd9d0(edx graph definition; clip)`, `ret 4`: a
+/// cache request for the clip's resource, which never waits.
+const GRAPH_PRELOAD: u32 = 0x001d_d9d0;
+
 pub const GUEST_CALLS: &[u32] = &[
     points::OBJECT_NODE_MATRICES.base,
     ANIMATE,
     points::OBJECT_POSE_MATRIX.base,
     points::OBJECT_TRANSFORM_COMPOSE.base,
+    GRAPH_PRELOAD,
 ];
 
 static PHASES: AtomicU64 = AtomicU64::new(0);
@@ -166,6 +171,74 @@ pub async fn run(cx: &Cx, reserve: u32) -> Result<usize, EntryError> {
         }
     }
     Ok(built)
+}
+
+/// A speaking unit's overlay clips to request: `(graph definition, clip)`
+/// for each of the facial clip (state `+0x30`), track clip (`+0x34`) and
+/// channel clip (`+0x5c`) whose index half (`+0x32`, `+0x36`, `+0x5e`) is
+/// set, for every biped or vehicle (slot type
+/// 0 or 1) with an orientation block and a graph on its manager. An index
+/// half of `0xffff` names no clip.
+///
+/// Retail's setup requests these (`0x0010e7b3`, `0x0010e7e3`) and then
+/// samples them with the blocking get `0x001237e0`. The native setup never
+/// loads (docs/rewrites/sim-bridge/sim-render-split.md, "6. Render
+/// scratch and stamps"), so the tick end requests them and the get finds
+/// them resident by the time the unit speaks. The guest cache is outside
+/// the simulation's state.
+pub fn overlay_preloads(m: &dyn GuestMemory) -> Vec<(u32, u32)> {
+    let mut out = Vec::new();
+    let Ok(header) = m.u32(points::OBJECTS.base) else { return out };
+    if header == 0 {
+        return out;
+    }
+    let Ok(end) = m.u32(header.wrapping_add(layout::HIGH_WATER)) else { return out };
+    let Ok(data) = m.u32(header.wrapping_add(layout::DATA)) else { return out };
+    for index in 0..end.min(MAX_SLOTS) {
+        let slot = data.wrapping_add(index * SLOT);
+        let (Ok(salt), Ok(kind), Ok(body)) = (m.u16(slot), m.u8(slot.wrapping_add(3)), m.u32(slot.wrapping_add(8))) else {
+            continue;
+        };
+        if salt == 0 || kind > 1 || body == 0 {
+            continue;
+        }
+        if let Some(found) = unit_preloads(m, body) {
+            out.extend(found);
+        }
+    }
+    out
+}
+
+/// One unit's [`overlay_preloads`].
+fn unit_preloads(m: &dyn GuestMemory, body: u32) -> Option<Vec<(u32, u32)>> {
+    if m.u16(body.wrapping_add(0x112)).ok()? == 0xffff || m.u8(body.wrapping_add(0xb3)).ok()? != 0 {
+        return None;
+    }
+    let block = |field: u32| -> Option<u32> {
+        let offset = signed(m, body.wrapping_add(field)).ok()? as i32;
+        (offset >= 0).then(|| body.wrapping_add(offset as u32))
+    };
+    let state = block(0x33e)?;
+    let manager = block(0x12a)?;
+    let graph = m.u32(manager.wrapping_add(0x68)).ok().filter(|&g| g != u32::MAX)?;
+    let definition = tag_data(m, graph).ok().filter(|&d| d != 0)?;
+    let mut clips = Vec::new();
+    for field in [0x30, 0x34, 0x5c] {
+        let clip = m.u32(state.wrapping_add(field)).ok()?;
+        if clip >> 16 != 0xffff {
+            clips.push((definition, clip));
+        }
+    }
+    Some(clips)
+}
+
+/// Request every [`overlay_preloads`] clip (`0x001dd9d0`).
+pub async fn preload_overlays(cx: &Cx, reserve: u32) -> Result<usize, EntryError> {
+    let wanted = cx.read(|m| overlay_preloads(m));
+    for &(definition, clip) in &wanted {
+        cx.call(GuestCall::new(GRAPH_PRELOAD).reserve(reserve).edx(definition).args([clip])).await?;
+    }
+    Ok(wanted.len())
 }
 
 /// Tag data of `handle` (`[TAG_ENTRIES] + index * 16 + 8`).

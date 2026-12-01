@@ -204,3 +204,62 @@ fn a_biped_holding_its_pose_is_not_evaluated() {
     let r = phase(g, |_, _| Regs::default());
     assert_eq!(r.calls.len(), 1, "only the build");
 }
+
+/// A speaking unit in slot 0 of [`pool`]: orientation block, a state block
+/// at `+0x200` and a manager at `+0x300` whose graph is tag 5, whose tag
+/// data is `GRAPH_DEFINITION`.
+const GRAPH_DEFINITION: u32 = 0x9000;
+
+fn unit(state: &[(u32, u32)]) -> FakeGuest {
+    let mut g = pool(&[(1, 0, NONE)]);
+    let body = body_at(0);
+    g.put_u8(DATA + 3, 0).put_u16(body + 0x112, 0x40).put_u8(body + 0xb3, 0);
+    g.put_u16(body + 0x33e, 0x200).put_u16(body + 0x12a, 0x300);
+    g.put_u32(body + 0x300 + 0x68, 5);
+    g.put_u32(points::TAG_ENTRIES.base, 0x8000);
+    g.put_u32(0x8000 + 5 * 16 + 8, GRAPH_DEFINITION);
+    for &(at, value) in state {
+        g.put_u32(body + 0x200 + at, value);
+    }
+    g
+}
+
+#[test]
+fn a_speaking_units_overlay_clips_are_requested() {
+    // Facial clip 0x154ffff, tracks 0x2aa0001, channel clip 0x237ffff.
+    let g = unit(&[(0x30, 0x0154_ffff), (0x34, 0x02aa_0001), (0x5c, 0x0237_ffff)]);
+    assert_eq!(
+        overlay_preloads(&g),
+        vec![(GRAPH_DEFINITION, 0x0154_ffff), (GRAPH_DEFINITION, 0x02aa_0001), (GRAPH_DEFINITION, 0x0237_ffff)]
+    );
+    let r = {
+        let f = |cx: Cx| -> EntryFuture {
+            Box::pin(async move {
+                let n = preload_overlays(&cx, 0x4048).await?;
+                Ok(Ret::new(n as u32, 0))
+            })
+        };
+        entry::testing::run(&f, g, Regs { esp: STACK, ..Default::default() }, |_, _| Regs::default())
+    };
+    assert_eq!(r.result, Ok(Ret::new(3, 0)));
+    let got: Vec<_> = r.calls.iter().map(|c| (c.target, c.args.clone())).collect();
+    assert_eq!(got[0], (GRAPH_PRELOAD, vec![0x0154_ffff]));
+    assert_eq!(got.len(), 3);
+}
+
+#[test]
+fn an_unset_overlay_clip_is_not_requested() {
+    // No clip index (high half 0xffff).
+    let g = unit(&[(0x30, 0xffff_ffff), (0x34, 0xffff_ffff), (0x5c, 0xffff_ffff)]);
+    assert!(overlay_preloads(&g).is_empty());
+    // Only the channel clip has an index.
+    let g = unit(&[(0x30, 0xffff_0000), (0x34, 0xffff_0000), (0x5c, 0x0237_0000)]);
+    assert_eq!(overlay_preloads(&g), vec![(GRAPH_DEFINITION, 0x0237_0000)]);
+}
+
+#[test]
+fn a_unit_without_a_graph_requests_nothing() {
+    let mut g = unit(&[(0x30, 0x0154_0000), (0x34, 0x0155_0000), (0x5c, 0x0237_0000)]);
+    g.put_u32(body_at(0) + 0x300 + 0x68, NONE);
+    assert!(overlay_preloads(&g).is_empty());
+}

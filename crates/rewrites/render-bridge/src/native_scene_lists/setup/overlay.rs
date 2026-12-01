@@ -82,6 +82,19 @@ fn refuse<T>(why: PaletteRefusal) -> Result<T> {
     Err(Refusal::Palette(why))
 }
 
+/// A clip whose resource the animation cache does not hold is left out of
+/// the blend and the unit draws without it. Retail's get (`0x001237e0`)
+/// loads the resource and waits; the render never loads or waits
+/// (docs/rewrites/sim-bridge/sim-render-split.md), and the tick end
+/// requests these clips (`engine::tick_poses::preload_overlays`), so the
+/// clip is in once its read lands. Any other refusal stands.
+fn not_resident(why: Refusal) -> Result<()> {
+    match why {
+        Refusal::Palette(PaletteRefusal::OverlayUnresident { .. }) => Ok(()),
+        other => Err(other),
+    }
+}
+
 /// `0x000bd7ff..0x000bd907` for the unit at `body`: the overlaid records
 /// and matrices staged at [`RECORDS`] and [`MATRICES`], and the matrices'
 /// address for the palette. `pose` is the body's node matrices.
@@ -128,8 +141,8 @@ pub(super) fn apply(
         records: &mut records,
         mask: &mut mask,
     };
-    unit.channels(m)?;
-    unit.facial(m)?;
+    unit.channels(m).or_else(not_resident)?;
+    unit.facial(m).or_else(not_resident)?;
     if !fp.exact() {
         return refuse(PaletteRefusal::OverlayRebuild);
     }
@@ -960,7 +973,7 @@ mod tests {
     }
 
     #[test]
-    fn an_unresident_clip_and_a_short_record_block_are_named() {
+    fn an_unresident_clip_is_left_out_and_a_short_record_block_is_named() {
         let mut m = unit();
         m.put_u16(STATE + 0x36, 3)
             .put_f32(STATE + 0x40, 0.5)
@@ -980,12 +993,9 @@ mod tests {
             )
             .err()
         };
-        assert_eq!(
-            refusal(&m),
-            Some(Refusal::Palette(PaletteRefusal::OverlayUnresident {
-                clip: START
-            }))
-        );
+        // Not resident: the clip is left out and the unit draws without it
+        // (retail's get would load it and wait).
+        assert_eq!(refusal(&m), None);
         m.put_u16(BODY + 0x110, 2 * 32);
         assert_eq!(
             refusal(&m),

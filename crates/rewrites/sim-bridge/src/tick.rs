@@ -187,6 +187,7 @@ async fn build_poses(
 ) -> Result<usize, guest_layout::entry::EntryError> {
     cx.write(|m| crate::world::scatter_object_table(m, objects))?;
     let built = engine::tick_poses::run(cx, sim_tick::GUEST_RESERVE).await?;
+    engine::tick_poses::preload_overlays(cx, sim_tick::GUEST_RESERVE).await?;
     if built > 0 {
         cx.read(|m| crate::world::import_object_table(m, objects));
     }
