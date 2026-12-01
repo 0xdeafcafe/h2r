@@ -236,7 +236,18 @@ pub(crate) struct DedicatedJoin {
     pub route: Route,
     pub frames_from_host: bool,
     pub region: String,
+    /// The tunnel a browser's join keeps between its checks: its hello and
+    /// the host's QoS answer come over later frames (tunnel_client_web.rs).
+    /// Natively a check connects and asks within the one call, so none.
+    pub tunnel: Option<crate::TunnelHandle>,
+    /// When the browser's join first checked this host; it requeues once
+    /// [`DEDICATED_CHECK`] has gone by without a ready answer.
+    pub checking_since: Option<Instant>,
 }
+
+/// How long a browser's join waits for a dedicated host's tunnel to come
+/// up and its QoS to answer ready.
+pub(crate) const DEDICATED_CHECK: Duration = Duration::from_secs(10);
 
 #[derive(Clone)]
 pub(crate) struct DedicatedMatch {

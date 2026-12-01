@@ -40,7 +40,7 @@ impl Version {
 
 pub(crate) struct Lookup {
     pub nonce: [u8; 8],
-    kid: [u8; 8],
+    pub kid: [u8; 8],
     version: Option<u16>,
 }
 
@@ -59,7 +59,7 @@ pub(crate) fn decode_lookup(input: &[u8]) -> Option<Lookup> {
 
 /// Tag the opaque nonce to keep the query recognizable by legacy responders.
 /// The response carries its own version beyond the length-delimited title data.
-fn encode_lookup(nonce: u32, kid: [u8; 8], version: u16) -> [u8; LOOKUP_REQUEST_LEN] {
+pub(crate) fn encode_lookup(nonce: u32, kid: [u8; 8], version: u16) -> [u8; LOOKUP_REQUEST_LEN] {
     let mut request = [0; LOOKUP_REQUEST_LEN];
     request[..8].copy_from_slice(QUERY);
     request[8..12].copy_from_slice(&nonce.to_le_bytes());
@@ -381,6 +381,7 @@ impl Drop for Responder {
 /// run at a few frames a second) can miss one short window; a host that
 /// doesn't listen for the session never answers.
 pub(crate) const QUERY_TRIES: u32 = 3;
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 const QUERY_WAIT: Duration = Duration::from_millis(100);
 /// Asks the responder at `address` (its QoS port, + 2) about session
 /// `kid`; the error is the last try's.
@@ -466,18 +467,28 @@ pub(crate) fn version_refusal(error: &io::Error) -> Option<replication::Incompat
 }
 
 fn query_once(address: SocketAddrV4, kid: [u8; 8], probes: u16, local: u16) -> io::Result<Info> {
-    let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0))?;
-    socket.connect((address.ip().to_owned(), address.port() + 2))?;
-    socket.set_read_timeout(Some(QUERY_WAIT))?;
+    // The browser has no UDP: a dedicated host's responder is asked over
+    // its tunnel, which answers from the newest reply it holds
+    // (tunnel_page.rs) or WouldBlock until one comes.
     let request = encode_lookup(NONCE.fetch_add(1, Ordering::Relaxed) as u32, kid, local);
     let nonce = request[8..16].try_into().unwrap();
-    socket.send(&request)?;
+    #[cfg(target_arch = "wasm32")]
+    let reply = crate::tunnel_client::qos_lookup(address, &request)?;
+    #[cfg(not(target_arch = "wasm32"))]
     let mut response = [0; LOOKUP_REPLY_HEADER + MAX_LOOKUP_DATA + 3];
-    let len = socket.recv(&mut response)?;
-    decode_reply(&response[..len], nonce, probes, local)
+    #[cfg(not(target_arch = "wasm32"))]
+    let reply = {
+        let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0))?;
+        socket.connect((address.ip().to_owned(), address.port() + 2))?;
+        socket.set_read_timeout(Some(QUERY_WAIT))?;
+        socket.send(&request)?;
+        let len = socket.recv(&mut response)?;
+        &response[..len]
+    };
+    decode_reply(&reply, nonce, probes, local)
 }
 
-fn decode_reply(response: &[u8], nonce: [u8; 8], probes: u16, local: u16) -> io::Result<Info> {
+pub(crate) fn decode_reply(response: &[u8], nonce: [u8; 8], probes: u16, local: u16) -> io::Result<Info> {
     if reply_nonce(response) != Some(nonce) {
         return Err(io::ErrorKind::InvalidData.into());
     }

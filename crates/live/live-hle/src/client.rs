@@ -1491,6 +1491,8 @@ impl Worker {
                     route,
                     region,
                     frames_from_host,
+                    tunnel: None,
+                    checking_since: None,
                 })),
             });
         }
@@ -1525,17 +1527,23 @@ impl Worker {
         user: &Identity,
         join: &crate::matchmaking::DedicatedJoin,
     ) -> Result<crate::matchmaking::Step, Error> {
-        use crate::matchmaking::{DedicatedMatch, Outcome, Step};
+        use crate::matchmaking::{DEDICATED_CHECK, DedicatedJoin, DedicatedMatch, Outcome, Step};
 
         if !self.map_ready(&join.row, true) {
             return Ok(Step::RequeueDedicated);
         }
         let tunnel = if let Some(url) = &join.route.tunnel_url {
-            let server = &self.connection.as_ref().ok_or(Error::Protocol)?.id;
-            let bearer = issue_token(&user.key, &self.author(user), server, lxm::SESSIONS_RELAY, now());
-            match crate::connect_tunnel(url.as_str(), &bearer) {
-                Ok(handle) => Some((join.route.address, handle)),
-                Err(_) => return Ok(Step::RequeueDedicated),
+            match join.tunnel.clone().filter(|kept| !kept.closed()) {
+                Some(kept) => Some((join.route.address, kept)),
+                None => {
+                    let server = &self.connection.as_ref().ok_or(Error::Protocol)?.id;
+                    let bearer =
+                        issue_token(&user.key, &self.author(user), server, lxm::SESSIONS_RELAY, now());
+                    match crate::connect_tunnel(url.as_str(), &bearer) {
+                        Ok(handle) => Some((join.route.address, handle)),
+                        Err(_) => return Ok(Step::RequeueDedicated),
+                    }
+                }
             }
         } else {
             None
@@ -1545,6 +1553,23 @@ impl Worker {
             .as_ref()
             .map_or(join.route.address, |(_, handle)| handle.qos_base());
         let ready = crate::qos::ready_to_join(qos_base, kid, self.replication.get());
+        // The browser's tunnel says hello and hears the host's QoS answer
+        // over later frames: check again with the same connection until it
+        // answers ready, closes, or [`DEDICATED_CHECK`] runs out.
+        if WAITS.keeps_unanswered()
+            && matches!(ready, Ok(false))
+            && let Some((_, handle)) = &tunnel
+            && !handle.closed()
+        {
+            let since = join.checking_since.unwrap_or_else(Instant::now);
+            if since.elapsed() < DEDICATED_CHECK {
+                return Ok(Step::CheckDedicated(Box::new(DedicatedJoin {
+                    tunnel: Some(handle.clone()),
+                    checking_since: Some(since),
+                    ..join.clone()
+                })));
+            }
+        }
         Ok(Step::after_qos(ready, Step::RequeueDedicated, || {
             let mut row = join.row.clone();
             join.route.apply(&mut row);

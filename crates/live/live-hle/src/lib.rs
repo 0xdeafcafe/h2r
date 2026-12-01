@@ -71,10 +71,13 @@ pub use arbitration::{Arbitration, ArbitrationRound};
 mod storage_api;
 mod teams;
 pub mod traffic;
-// The dedicated tunnel's WebSocket: tungstenite natively; in the browser it
-// reports not connected until it runs over `live_net::page`.
+// The dedicated tunnel's WebSocket: tungstenite natively; in the browser the
+// page's (`live_net::page`), read once a frame by `tunnel_page`, which is
+// compiled natively too for its tests.
 #[cfg_attr(target_arch = "wasm32", path = "tunnel_client_web.rs")]
 pub mod tunnel_client;
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+mod tunnel_page;
 pub use tunnel_client::{TunnelHandle, connect_tunnel};
 pub use teams::{MEMBER_SIZE, TEAM_PROPERTIES_SIZE, TEAM_SIZE};
 mod ui;
@@ -425,8 +428,9 @@ impl Hle {
         }))
     }
     /// Once a frame, from a host whose Live worker has no thread of its
-    /// own (the browser): lets the worker's heartbeat go when due.
-    /// Natively it does nothing.
+    /// own (the browser): lets the worker's heartbeat go when due, and
+    /// takes what a dedicated host's tunnel received into the title's
+    /// sockets (tunnel_client_web.rs). Natively it does nothing.
     ///
     /// Where reads never wait ([`client::Waits::Poll`]) it also reads the
     /// joined session every [`JOINED_FRESH`] ([`Hle::joined`], no wait):
@@ -435,6 +439,8 @@ impl Hle {
     /// Firefight match) is at most that old plus a round trip when the
     /// game's start reads it, which it cannot wait for there.
     pub fn tick(&self) {
+        #[cfg(target_arch = "wasm32")]
+        tunnel_client::pump();
         let service = self.lock().service().cloned();
         if let Some(service) = service {
             service.tick();

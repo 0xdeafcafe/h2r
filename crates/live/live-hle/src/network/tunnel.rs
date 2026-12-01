@@ -5,7 +5,7 @@
 use super::{Network, Result, Socket, host, lock};
 use crate::{
     Hle, TunnelHandle,
-    tunnel_client::{channel_destination, port_offset},
+    tunnel_client::{Injector, channel_destination, port_offset},
 };
 use std::{net::SocketAddrV4, sync::Arc};
 
@@ -24,6 +24,21 @@ impl Drop for Route {
 pub(super) struct Connected {
     destination: SocketAddrV4,
     handle: TunnelHandle,
+}
+
+/// Puts a host datagram on the guest socket bound at `dest`, from the
+/// connection's injector address (which [`Network::tunnel_source`] shows
+/// the title as the host's). Over OS sockets it goes through the client's
+/// loopback UDP socket, so `select` and blocking reads wake on it.
+#[cfg(not(any(target_arch = "wasm32", feature = "memory-sockets")))]
+fn inject(udp: &Injector, _from: SocketAddrV4, dest: SocketAddrV4, payload: &[u8]) {
+    let _ = udp.send_to(payload, dest);
+}
+
+/// The in-memory sockets (the browser's, host_memory.rs) take it directly.
+#[cfg(any(target_arch = "wasm32", feature = "memory-sockets"))]
+fn inject(_udp: &Injector, from: SocketAddrV4, dest: SocketAddrV4, payload: &[u8]) {
+    crate::host::deliver(dest.port(), payload, from);
 }
 
 impl Hle {
@@ -59,7 +74,7 @@ impl Hle {
                     continue;
                 };
                 if let Some(dest) = channel_destination(&config, bound, port) {
-                    let _ = udp.send_to(payload, dest);
+                    inject(udp, injector, dest, payload);
                     break;
                 }
             }

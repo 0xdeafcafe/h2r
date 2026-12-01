@@ -33,7 +33,7 @@ url = "2"
 # The sockets under XNet, the dedicated tunnel's WebSocket and its socket
 # readiness are host services: native only. In the browser the socket
 # adapter answers WSASYSNOTREADY (host_windows.rs), the tunnel client
-# reports not connected (tunnel_client_web.rs) and there is no tunnel host
+# runs over the page's WebSocket (tunnel_client_web.rs) and there is no tunnel host
 # (tunnel_host_web.rs); docs/runtime/web-runtime/wasm32-port.md, "Host services".
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 polling = "3"

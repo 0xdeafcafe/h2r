@@ -201,7 +201,10 @@ fn url_ipv4(url: &str) -> io::Result<Ipv4Addr> {
         .ok_or_else(|| io::Error::other("the tunnel host has no IPv4 address for the datagram path"))
 }
 
-type Inject = Box<dyn Fn(&UdpSocket, u16, &[u8]) + Send + Sync>;
+/// What a host datagram is injected through: the loopback UDP socket.
+pub(crate) type Injector = UdpSocket;
+
+type Inject = Box<dyn Fn(&Injector, u16, &[u8]) + Send + Sync>;
 
 #[derive(Default)]
 pub(crate) struct ActorInbox {

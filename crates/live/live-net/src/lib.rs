@@ -12,12 +12,14 @@
 //!   page's fetch, and `page` is the seam the page supplies its fetch and
 //!   WebSocket through (`page::set_transport`). Until it does, every request
 //!   and socket answers [`NOT_CONNECTED`].
+//!
+//! `page` compiles natively too, so the clients that run over it can be
+//! tested with a stand-in socket; natively nothing installs a transport.
 
 /// What a request or a socket answers in the browser before the page has
-/// supplied its transport (`page`, wasm32 only).
+/// supplied its transport (`page`).
 pub const NOT_CONNECTED: &str = "not connected: the page has not supplied a network transport";
 
 #[cfg_attr(target_arch = "wasm32", path = "http_web.rs")]
 pub mod http;
-#[cfg(target_arch = "wasm32")]
 pub mod page;
