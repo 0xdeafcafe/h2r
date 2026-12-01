@@ -432,6 +432,87 @@ fn walk_of(m: &dyn GuestMemory, record: u32, filter: u32) -> Result<std::result:
     })
 }
 
+/// The groups' count (`0x004c19ac`) and the constant `0x0045dbbc` (one half)
+/// the entry's centre is scaled by.
+const GROUP_COUNT: u32 = 0x004c_19ac;
+const HALF: u32 = 0x0045_dbbc;
+
+/// The sorted entry each camouflage group draws under, as `0x000420a0`
+/// builds them: the key (`+0` the class 3, `+4` the depth, `+0x64` the
+/// centre) of the entry that holds the group, `None` for a group no entry
+/// holds (a group of another cookie that no camouflage group took).
+///
+/// Each group of cookie 1 not yet held starts an entry (`0x000420e0`..
+/// `0x00042140`: class 3, tie 0, handler `0x00041cc0`) and takes, in group
+/// order from 0, every group not yet held whose screen rectangle (`+0x10`
+/// `xmin`, `+0x14` `xmax`, `+0x18` `ymin`, `+0x1c` `ymax`) overlaps none of
+/// the entry's so far (`0x0004224b`..`0x00042282`; the cookie is not
+/// checked for these). The entry's depth is 0 less the least of the held
+/// groups' `+0` (`0x00042322`..`0x00042366`) and its centre half the sum of
+/// their least and greatest `+4`, `+8`, `+0xc` (`0x0004232b`..`0x00042389`).
+/// Only a group's own entry's capacity (`0x400`, `0x00042108`) is not
+/// modelled: the native list has its own.
+pub fn camouflage_entries(m: &dyn GuestMemory) -> Result<Vec<Option<SortedKey>>> {
+    let count = m.i32(GROUP_COUNT)?.clamp(0, 0x20) as usize;
+    let at = |g: usize, off: u32| GROUP_DATA.wrapping_add(g as u32 * GROUP_STRIDE).wrapping_add(off);
+    let half = m.f32(HALF)?;
+    let mut held = vec![false; count];
+    let mut keys = vec![None; count];
+    for i in 0..count {
+        if held[i] || m.u32(at(i, 0x20))? != 1 {
+            continue;
+        }
+        held[i] = true;
+        let mut members = vec![i];
+        let centre = |g: usize| -> Result<[f32; 3]> { Ok([m.f32(at(g, 4))?, m.f32(at(g, 8))?, m.f32(at(g, 0xc))?]) };
+        let mut least = centre(i)?;
+        let mut greatest = least;
+        let mut depth = m.f32(at(i, 0))?;
+        for j in 0..count {
+            if held[j] {
+                continue;
+            }
+            let b = [m.f32(at(j, 0x10))?, m.f32(at(j, 0x14))?, m.f32(at(j, 0x18))?, m.f32(at(j, 0x1c))?];
+            let mut overlaps = false;
+            for &k in &members {
+                let p = [m.f32(at(k, 0x10))?, m.f32(at(k, 0x14))?, m.f32(at(k, 0x18))?, m.f32(at(k, 0x1c))?];
+                if b[1] > p[0] && b[3] > p[2] && p[1] > b[0] && p[3] > b[2] {
+                    overlaps = true;
+                    break;
+                }
+            }
+            if overlaps {
+                continue;
+            }
+            held[j] = true;
+            members.push(j);
+            let c = centre(j)?;
+            for a in 0..3 {
+                // `comiss a, b; ja keep; mov`: the lesser, the first on a tie.
+                if !(c[a] > least[a]) {
+                    least[a] = c[a];
+                }
+                if c[a] > greatest[a] {
+                    greatest[a] = c[a];
+                }
+            }
+            let d = m.f32(at(j, 0))?;
+            if depth > d {
+                depth = d;
+            }
+        }
+        let key = SortedKey {
+            class: 3,
+            depth: 0.0 - depth,
+            centre: [(least[0] + greatest[0]) * half, (least[1] + greatest[1]) * half, (least[2] + greatest[2]) * half],
+        };
+        for &k in &members {
+            keys[k] = Some(key);
+        }
+    }
+    Ok(keys)
+}
+
 /// The second layer mask a camouflage group's items gain (`0x00041cc0`).
 fn camo_or(m: &dyn GuestMemory) -> Result<u32> {
     if m.u32(CAMO_INDEX)? == NONE || m.u8(CAMO_OFF)? != 0 {
@@ -476,6 +557,7 @@ fn record_loop(
         m.f32(VIEW_FORWARD + 8)?,
     ];
 
+    let camo_keys = if matches!(mounted, Some(Mounted::By(_))) { camouflage_entries(m)? } else { Vec::new() };
     let count = m.i32(RECORD_COUNT)?;
     for n in 0..count.max(0) as u32 {
         let index = m.u16(RECORDS.wrapping_add(2 * n))?;
@@ -576,7 +658,8 @@ fn record_loop(
                     shader,
                     level,
                     layers: (layers & keep) | join,
-                    key: None,
+                    // The group's own entry (`0x000420a0`).
+                    key: camo_keys.get(((m.u32(record + 0xc)? >> 4) & 0x1f) as usize).copied().flatten(),
                 });
                 continue;
             }
@@ -722,7 +805,7 @@ mod tests {
         m.put_u8(record + 0x1a, 0xff).put_u8(PIXEL_SIZES, 8).put_u8(ATTACHMENT_BYTES, 0xff);
         m.put_u8(LIGHTING + 0x76, shade).map(LIST, 0x40);
         m.map(VIEW_POSITION, 0x20).map(NODE_MATRICES, 0x100).map(OVERRIDES, 0x100);
-        m.put_u32(GROUP_DATA + group * GROUP_STRIDE + 0x20, cookie);
+        m.put_u32(GROUP_DATA + group * GROUP_STRIDE + 0x20, cookie).put_u32(GROUP_COUNT, group + 1);
         m
     }
 
@@ -745,6 +828,7 @@ mod tests {
         let made = mounted_records_by(&m, 0, &of).unwrap().made;
         assert_eq!(made.len(), 1);
         assert_eq!((made[0].layers, made[0].item, made[0].sorted), (0x4_8000, None, None));
+        assert_eq!(made[0].key.map(|k| (k.class, k.depth)), Some((3, 0.0)));
         // The lighting byte set keeps layers 3 and 15 of 0x11818e.
         let m = world_record(2, 1, 0x40, 0x8008);
         assert_eq!(mounted_records_by(&m, 0, &of).unwrap().made[0].layers, 0x4_8008);
@@ -758,6 +842,39 @@ mod tests {
         // A group of another cookie (the hologram's) is not walked here.
         let m = world_record(2, 3, 0xff, 0x8008);
         assert!(mounted_records_by(&m, 0, &of).unwrap().made.is_empty());
+    }
+
+    /// Groups of cookie 1 whose rectangles do not overlap share one entry
+    /// (`0x000420a0`): class 3, depth 0 less the least `+0`, centre half the
+    /// sum of the least and greatest positions. An overlapping group starts
+    /// the next entry.
+    #[test]
+    fn camouflage_groups_share_an_entry_unless_they_overlap() {
+        use guest_layout::testing::FakeGuest;
+        let mut m = FakeGuest::new();
+        m.put_u32(GROUP_COUNT, 3).put_f32(HALF, 0.5);
+        // Group: depth, position, rectangle (xmin, xmax, ymin, ymax).
+        let groups = [
+            (5.0, [2.0, 0.0, 4.0], [0.0, 1.0, 0.0, 1.0]),
+            (3.0, [6.0, 8.0, 0.0], [2.0, 3.0, 2.0, 3.0]),
+            (9.0, [1.0, 1.0, 1.0], [0.5, 2.5, 0.5, 2.5]),
+        ];
+        for (g, (depth, p, r)) in groups.iter().enumerate() {
+            let at = GROUP_DATA + g as u32 * GROUP_STRIDE;
+            m.put_f32(at, *depth).put_u32(at + 0x20, 1);
+            for k in 0..3 {
+                m.put_f32(at + 4 + 4 * k, p[k as usize]);
+            }
+            for k in 0..4 {
+                m.put_f32(at + 0x10 + 4 * k, r[k as usize]);
+            }
+        }
+        let keys = camouflage_entries(&m).unwrap();
+        let first = SortedKey { class: 3, depth: -3.0, centre: [4.0, 4.0, 2.0] };
+        assert_eq!(keys[0], Some(first));
+        assert_eq!(keys[1], Some(first));
+        // Group 2 overlaps group 0's rectangle: an entry of its own.
+        assert_eq!(keys[2], Some(SortedKey { class: 3, depth: -9.0, centre: [1.0, 1.0, 1.0] }));
     }
 
     #[test]
