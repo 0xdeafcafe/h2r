@@ -26,14 +26,17 @@ pub fn map<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> 
     }
     let cursor = AtomicUsize::new(0);
     let done: Mutex<Vec<(usize, Vec<R>)>> = Mutex::new(Vec::new());
+    let seats = crate::budget::Seats::new();
     std::thread::scope(|s| {
         for _ in 0..n {
             s.spawn(|| {
+                let seat = seats.take();
                 loop {
                     let start = cursor.fetch_add(CHUNK, Ordering::Relaxed);
                     if start >= items.len() {
                         break;
                     }
+                    let _token = seat.token();
                     let out: Vec<R> = items[start..(start + CHUNK).min(items.len())].iter().map(&f).collect();
                     done.lock().unwrap().push((start, out));
                 }
@@ -53,11 +56,14 @@ pub fn for_each_mut<T: Send>(items: &mut [T], f: impl Fn(&mut T) + Sync) {
         return;
     }
     let chunks = Mutex::new(items.chunks_mut(CHUNK));
+    let seats = crate::budget::Seats::new();
     std::thread::scope(|s| {
         for _ in 0..n {
             s.spawn(|| {
+                let seat = seats.take();
                 loop {
                     let Some(chunk) = chunks.lock().unwrap().next() else { break };
+                    let _token = seat.token();
                     chunk.iter_mut().for_each(&f);
                 }
             });

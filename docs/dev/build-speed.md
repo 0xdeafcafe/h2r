@@ -659,8 +659,12 @@ Every agent cargo shares one compile budget, so parallel lanes cannot
 load the machine past its cores. `h2-jobpool` (`scripts/jobpool`, Go) is a
 launchd daemon that holds two GNU make jobserver FIFOs in
 `~/Library/Caches/h2recomp/jobpool/`. Its PreToolUse hook puts
-`CARGO_MAKEFLAGS=--jobserver-auth=fifo:<pool>` before each cargo in a Bash
-command, and cargo and rustc take a token per job from that pool.
+`CARGO_MAKEFLAGS=--jobserver-auth=fifo:<pool>` before each cargo or `h2` in a
+Bash command. cargo and rustc take a token per job from that pool, and so do
+the image build's workers: lifting, C output and its clang shards, and the
+Cranelift shards (`emit::budget`, used by `emit::par`, `emit::compile`,
+`clif`). In a pool of workers the first runs on the process's own token
+and each other takes one per item.
 
 | Pool | Who | Tokens (10 cores) |
 |---|---|---|

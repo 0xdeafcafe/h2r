@@ -1059,12 +1059,15 @@ pub fn build_tiered(
     // serial work worth spreading over the cores on a no-op rebuild.
     let keyed: Mutex<Vec<(usize, bool, Keyed)>> = Mutex::new(Vec::new());
     let cursor = AtomicUsize::new(0);
+    let seats = crate::budget::Seats::new();
     std::thread::scope(|s| {
         for _ in 0..jobs.clamp(1, 16) {
             s.spawn(|| {
+                let seat = seats.take();
                 loop {
                     let i = cursor.fetch_add(1, Ordering::Relaxed);
                     let Some(src) = sources.get(i) else { break };
+                    let _token = seat.token();
                     let mut cold = false;
                     let r = std::fs::read(src).map_err(err).and_then(|text| {
                         cold = tiers.is_some_and(|t| !t.is_hot(&text));
@@ -1128,12 +1131,15 @@ pub fn build_tiered(
     let mut order: Vec<usize> = (0..todo.len()).collect();
     order.sort_by_key(|&i| std::cmp::Reverse(std::fs::metadata(&todo[i].0).map(|m| m.len()).unwrap_or(0)));
     let target = arch.target_args()?;
+    let seats = crate::budget::Seats::new();
     std::thread::scope(|s| {
         for _ in 0..jobs.max(1) {
             s.spawn(|| {
+                let seat = seats.take();
                 loop {
                     let i = next.fetch_add(1, Ordering::Relaxed);
                     let Some(&j) = order.get(i) else { break };
+                    let _token = seat.token();
                     let (src, obj, pin, _, cold) = todo[j];
                     let flags = if *cold { &cold_flags } else { &flags };
                     let tmp = match Temporary::new(obj) {

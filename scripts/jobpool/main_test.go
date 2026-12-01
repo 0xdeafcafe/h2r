@@ -13,6 +13,7 @@ func TestEachCargoCommandGetsThePool(t *testing.T) {
 	cases := map[string]string{
 		"cargo check -p a":                                          "CARGO_MAKEFLAGS=" + f + " cargo check -p a",
 		"cd x && cargo check -p a 2>&1 | tail -5":                   "cd x && CARGO_MAKEFLAGS=" + f + " cargo check -p a 2>&1 | tail -5",
+		"H2_OPT=2 h2 build --out d":                                 "CARGO_MAKEFLAGS=" + f + " H2_OPT=2 h2 build --out d",
 		"H2_TIER=fast rtk proxy cargo xtask test -p a; cargo check": "CARGO_MAKEFLAGS=" + f + " H2_TIER=fast rtk proxy cargo xtask test -p a; CARGO_MAKEFLAGS=" + f + " cargo check",
 	}
 	for in, want := range cases {
@@ -29,6 +30,7 @@ func TestTextAndOtherCommandsAreLeftAlone(t *testing.T) {
 		`echo "a && cargo b"`,
 		"cat > f <<EOF\ncargo check\nEOF",
 		"ls cargo",
+		"h2x build",
 		"CARGO_MAKEFLAGS=x cargo check",
 	} {
 		if got, ok := withPool(in, f); ok {

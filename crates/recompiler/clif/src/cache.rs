@@ -215,12 +215,15 @@ pub fn compile_to_files(
     let key_nanos = AtomicU64::new(0);
     let next = AtomicUsize::new(0);
     let results: Vec<Mutex<Option<Result<Made, Error>>>> = shards.iter().map(|_| Mutex::new(None)).collect();
+    let seats = emit::budget::Seats::new();
     std::thread::scope(|s| {
         for _ in 0..jobs.max(1) {
             s.spawn(|| {
+                let seat = seats.take();
                 loop {
                     let k = next.fetch_add(1, Ordering::Relaxed);
                     let Some(&i) = order.get(k) else { break };
+                    let _token = seat.token();
                     let (stem, os) = &shards[i];
                     let r = shard_object(isa, ident, stem, os, obj, &key_nanos);
                     let failed = r.is_err();

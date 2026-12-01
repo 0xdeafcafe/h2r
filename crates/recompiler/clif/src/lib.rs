@@ -152,12 +152,15 @@ pub fn compile_all(isa: &OwnedTargetIsa, owners: &[Owner], jobs: usize) -> Resul
     let next = AtomicUsize::new(0);
     let results: Vec<std::sync::Mutex<Option<Result<Vec<u8>, Error>>>> =
         shards.iter().map(|_| std::sync::Mutex::new(None)).collect();
+    let seats = emit::budget::Seats::new();
     std::thread::scope(|s| {
         for _ in 0..jobs.max(1) {
             s.spawn(|| {
+                let seat = seats.take();
                 loop {
                     let k = next.fetch_add(1, Ordering::Relaxed);
                     let Some(&i) = order.get(k) else { break };
+                    let _token = seat.token();
                     let (stem, os) = &shards[i];
                     let r = compile_shard(isa, stem, os);
                     let failed = r.is_err();

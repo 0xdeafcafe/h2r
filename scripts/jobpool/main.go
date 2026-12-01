@@ -324,7 +324,7 @@ func hook(in io.Reader, out io.Writer) error {
 }
 
 // withPool puts CARGO_MAKEFLAGS=<flags> before each simple command that
-// runs cargo (before its own assignments and any rtk). Quoted text and
+// runs cargo or h2 (before its own assignments and any rtk). Quoted text and
 // heredoc commands are left alone: a cargo there is text, not a command.
 func withPool(command, flags string) (string, bool) {
 	if flags == "" || strings.Contains(command, "CARGO_MAKEFLAGS") || strings.Contains(command, "<<") {
@@ -355,7 +355,7 @@ func withPool(command, flags string) (string, bool) {
 			continue
 		}
 		at := s + len(command[s:]) - len(strings.TrimLeft(command[s:], " \t"))
-		if runsCargo(command[at:]) {
+		if runsBuild(command[at:]) {
 			sb.WriteString(command[last:at])
 			sb.WriteString("CARGO_MAKEFLAGS=" + flags + " ")
 			last, changed = at, true
@@ -365,9 +365,10 @@ func withPool(command, flags string) (string, bool) {
 	return sb.String(), changed
 }
 
-// runsCargo says whether a simple command (assignments, then an optional
-// `rtk` or `rtk proxy`) runs cargo.
-func runsCargo(cmd string) bool {
+// runsBuild says whether a simple command (assignments, then an optional
+// `rtk` or `rtk proxy`) runs cargo or h2, whose image build workers
+// (emit::budget) draw from the same pool.
+func runsBuild(cmd string) bool {
 	words := strings.Fields(cmd)
 	i := 0
 	for i < len(words) && isAssignment(words[i]) {
@@ -379,7 +380,7 @@ func runsCargo(cmd string) bool {
 			i++
 		}
 	}
-	return i < len(words) && words[i] == "cargo"
+	return i < len(words) && (words[i] == "cargo" || words[i] == "h2")
 }
 
 func isAssignment(w string) bool {

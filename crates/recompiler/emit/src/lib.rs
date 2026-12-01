@@ -42,6 +42,7 @@
 //! atomic contract, a registration adapter) is in `RUNTIME-CONTRACT.md`.
 
 pub mod backedge;
+pub mod budget;
 pub mod c;
 pub mod clock;
 pub mod compile;
