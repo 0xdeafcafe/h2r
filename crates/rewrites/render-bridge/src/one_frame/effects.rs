@@ -200,18 +200,12 @@ async fn draw_location(cx: &Cx, system: u32, location: u32) -> Result<bool, Entr
     }
     let draw = cx.read(|m| m.u32(m.u32(object)?.wrapping_add(0x2c)))?;
     if draw == MODEL_DRAW {
-        // The guest draw's prologue sets device constants (0x3f7330), which
-        // has no native answer: its walk runs here, over its model data
-        // (`[object + 8]`, `0x00224d90`), and the model stage draws. The
-        // scratch is the guest stack below the entry's, where its calls
-        // have not yet been (the block and draw record are read back by the
-        // walk before the next call).
-        let scratch = cx.entry().esp.wrapping_sub(2 * crate::native_particle_walk::MODEL_SCRATCH);
-        cx.write(|m| {
-            let model = m.u32(object.wrapping_add(8)).unwrap_or_else(|_| model_fault());
-            crate::native_particle_walk::walk_model(m, scratch, system, location, model, MXCSR, X87_CONTROL);
-        });
-        return Ok(true);
+        // Not walked: the guest draw's prologue sets device constants
+        // (0x3f7330), and the native walk over guest stack scratch
+        // (`native_particle_walk::walk_model`) is held until the model stage
+        // draws its instances; no stage draws them yet.
+        crate::gap::once("one_frame: sorted particle model (PRTM draw 0x00224d90) has no stage");
+        return Ok(false);
     }
     if draw != DRAW {
         crate::gap::once(format_args!(
@@ -408,15 +402,13 @@ mod tests {
         assert!(run.calls.iter().all(|c| c.target != 0x0012_3456));
     }
 
-    /// The draw is never called: its walk is Rust's, and a model whose
-    /// data does not read stops by name (the guest's prologue would have
-    /// run device code first).
+    /// The draw is never called and its walk is held until the model stage
+    /// draws (the guest's prologue would run device code first).
     #[test]
-    #[should_panic(expected = "particle walk 0x00175610 refused: fault")]
-    fn a_particle_models_draw_runs_its_walk_here() {
+    fn a_particle_models_draw_is_a_gap_and_not_called() {
         let mut g = guest();
         g.put_u32(VTABLE + 0x2c, MODEL_DRAW);
-        let _ = entry::testing::run(
+        let run = entry::testing::run(
             &body,
             g,
             Regs {
@@ -425,6 +417,7 @@ mod tests {
             },
             callee,
         );
+        assert!(run.calls.iter().all(|c| c.target != MODEL_DRAW && c.target != DRAW));
     }
 
     #[test]
