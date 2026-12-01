@@ -124,7 +124,7 @@ pub struct PlayersState {
     /// The players freed through [`Self::delete`] since the last scatter, as
     /// they stood: `datum_delete` clears only the salt word, so the body
     /// stays in the guest's array. Not state.
-    graves: std::cell::RefCell<Vec<(u16, Vec<u8>)>>,
+    graves: std::sync::Mutex<Vec<(u16, Vec<u8>)>>,
 }
 
 impl Default for PlayersState {
@@ -147,14 +147,14 @@ impl PlayersState {
     /// the high water. `None` when the array is full.
     pub fn alloc(&mut self, record: Player) -> Option<Handle> {
         let h = self.players.alloc(record)?;
-        self.graves.get_mut().retain(|(slot, _)| *slot != h.index());
+        self.graves.get_mut().unwrap().retain(|(slot, _)| *slot != h.index());
         Some(h)
     }
 
     /// `datum_delete`, refusing a handle whose salt is not the slot's.
     pub fn delete(&mut self, h: Handle) -> Result<Player, StaleHandle> {
         let p = self.players.free(h)?;
-        let mut graves = self.graves.borrow_mut();
+        let mut graves = self.graves.lock().unwrap();
         graves.retain(|(slot, _)| *slot != h.index());
         graves.push((h.index(), p.bytes.to_vec()));
         drop(graves);
@@ -315,7 +315,7 @@ impl PlayersState {
                     image[slot * stride + 2..][..stride - 2].copy_from_slice(&guest[slot * stride + 2..][..stride - 2]);
                 }
             }
-            for (slot, bytes) in self.graves.borrow_mut().drain(..) {
+            for (slot, bytes) in self.graves.lock().unwrap().drain(..) {
                 let at = usize::from(slot) * stride;
                 if at + stride <= image.len() && bytes.len() == stride && self.players.handle_at(slot).is_none() {
                     image[at + 2..at + stride].copy_from_slice(&bytes[2..]);

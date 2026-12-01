@@ -8,7 +8,6 @@
 //! stands alone and Theater steps it ([`super::stepper`]).
 
 use std::any::Any;
-use std::cell::RefCell;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use guest_layout::{DatumArray, Fault, Mem, MemMut, Off};
@@ -42,12 +41,12 @@ pub struct Slab<R: Image> {
     /// The elements freed since the last scatter, as they stood when freed:
     /// `datum_delete` clears only the salt word, so the body stays in the
     /// guest's array.
-    graves: RefCell<Vec<(u16, Vec<u8>)>>,
+    graves: Mutex<Vec<(u16, Vec<u8>)>>,
 }
 
 impl<R: Image> Slab<R> {
     pub fn new(capacity: u32, name: u16) -> Self {
-        Self { pool: Pool::new(capacity, name), name, header: 0, data: 0, graves: RefCell::default() }
+        Self { pool: Pool::new(capacity, name), name, header: 0, data: 0, graves: Mutex::default() }
     }
 
     pub fn capacity(&self) -> u32 {
@@ -65,13 +64,13 @@ impl<R: Image> Slab<R> {
     /// `datum_new`: `None` when the pool is full.
     pub fn alloc(&mut self, record: R) -> Option<Handle> {
         let h = self.pool.alloc(record)?;
-        self.graves.get_mut().retain(|(slot, _)| *slot != h.index());
+        self.graves.get_mut().unwrap().retain(|(slot, _)| *slot != h.index());
         Some(h)
     }
     /// `datum_delete` (`16ba40`).
     pub fn free(&mut self, h: Handle) -> Result<R, StaleHandle> {
         let r = self.pool.free(h)?;
-        let mut graves = self.graves.borrow_mut();
+        let mut graves = self.graves.lock().unwrap();
         graves.retain(|(slot, _)| *slot != h.index());
         graves.push((h.index(), r.to_retail()));
         drop(graves);
@@ -114,7 +113,7 @@ impl<R: Image> Slab<R> {
             name: self.name,
             header: self.header,
             data: self.data,
-            graves: RefCell::default(),
+            graves: Mutex::default(),
         })
     }
 
@@ -149,7 +148,7 @@ impl<R: Image> Slab<R> {
             parts.push((salt, Some(R::from_retail(&bytes))));
         }
         let pool = Pool::from_parts(capacity, next_salt, scan, parts).map_err(ImportError::Corrupt)?;
-        Ok(Some(Self { pool, name, header: addr, data, graves: RefCell::default() }))
+        Ok(Some(Self { pool, name, header: addr, data, graves: Mutex::default() }))
     }
 
     /// Write the pool to the array `global` points at: the allocation
@@ -172,7 +171,7 @@ impl<R: Image> Slab<R> {
         for slot in 0..span as usize {
             elements[slot * R::SIZE..][..2].fill(0);
         }
-        for (slot, bytes) in self.graves.borrow_mut().drain(..) {
+        for (slot, bytes) in self.graves.lock().unwrap().drain(..) {
             let at = usize::from(slot) * R::SIZE;
             if at + R::SIZE <= elements.len() && bytes.len() == R::SIZE {
                 elements[at + 2..at + R::SIZE].copy_from_slice(&bytes[2..]);
