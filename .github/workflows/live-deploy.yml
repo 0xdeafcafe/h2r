@@ -268,7 +268,7 @@ jobs:
           name: web-studio
           path: web/public/halo2/studio
       - name: Deploy production
-        run: crates/live/live-worker/deploy.sh production --yes-production
+        run: crates/live/live-worker/deploy.sh production --yes-production --no-prune
       # Marks the commit shipped, so the next scheduled run skips it.
       - name: Mark the commit deployed
         run: mkdir -p .live-deployed && echo "${{ needs.gate.outputs.sha }}" > .live-deployed/sha
@@ -276,3 +276,9 @@ jobs:
         with:
           path: .live-deployed
           key: live-deployed-${{ needs.gate.outputs.sha }}
+      # Deletes what only older deploys used, once the commit is live and
+      # marked shipped; a slow or failed prune leaves the deploy standing.
+      - name: Prune old deploys
+        continue-on-error: true
+        timeout-minutes: 30
+        run: crates/live/live-worker/deploy.sh production --yes-production --prune-only

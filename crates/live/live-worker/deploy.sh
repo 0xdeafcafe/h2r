@@ -24,6 +24,8 @@
 #   --skip-build       deploy what build/ and web/dist already hold
 #   --dry-run          build and bundle, deploy nothing (no sign-in needed)
 #   --no-prune         keep every old site blob and host image tag (see Pruning)
+#   --prune-only       only prune, after a deploy of this commit made with
+#                      --no-prune; refuses unless /healthz answers this build
 #   --no-hosts         deploy without the dedicated host containers: a copy of
 #                      config with no container applications and LIVE_MAX_HOSTS
 #                      "0" (Live refuses host launches)
@@ -89,6 +91,7 @@ skip_build=0
 dry_run=0
 no_hosts=0
 no_prune=0
+prune_only=0
 for arg in "$@"; do
     case "$arg" in
         staging | cutover | production) env_name=$arg ;;
@@ -97,6 +100,7 @@ for arg in "$@"; do
         --dry-run) dry_run=1 ;;
         --no-hosts) no_hosts=1 ;;
         --no-prune) no_prune=1 ;;
+        --prune-only) prune_only=1 skip_build=1 ;;
         -h | --help) usage ;;
         *) echo "deploy.sh: unknown argument $arg" >&2; usage ;;
     esac
@@ -228,6 +232,117 @@ if [ "$dry_run" = 1 ]; then
     exit 0
 fi
 
+# ---- prune ----
+# After a healthy deploy: record this deploy in the bucket, then delete what
+# only older deploys used. site/deploys/index.tsv lists the deploys (time,
+# sha, host image tag) and site/deploys/<sha>.tsv each one's blobs; the
+# newest H2_LIVE_PRUNE_KEEP stay (the rollback window). Nothing here fails
+# the deploy: it has already gone out.
+prune() {
+    [ "$no_prune" = 0 ] || { echo "prune: --no-prune; nothing deleted"; return 0; }
+    keep=${H2_LIVE_PRUNE_KEEP:-5}
+    case "$keep" in '' | *[!0-9]* | 0) echo "prune: H2_LIVE_PRUNE_KEEP=$keep is not a positive number; nothing deleted"; return 0 ;; esac
+    case "$build_id" in *-dirty | unknown) echo "prune: build $build_id is not a commit; nothing deleted"; return 0 ;; esac
+    step "prune: blobs and host images of deploys older than the newest $keep"
+    helper=$(PATH="$home/cargo/bin:$PATH" RUSTUP_HOME="$home/rustup" CARGO_HOME="$home/cargo" \
+        RUSTC_WRAPPER='' CARGO_TARGET_DIR="$home/target" sh -c '
+        cd "$1" && cargo build -q --release -p live-prune &&
+        echo "$CARGO_TARGET_DIR/release/live-prune"' sh "$repo") || {
+        echo "prune: could not build crates/live/live-prune; nothing deleted"
+        return 0
+    }
+    work=$(mktemp -d "${TMPDIR:-/tmp}/h2-live-prune.XXXXXX") || return 0
+    tab=$(printf '\t')
+    sha=$build_id
+    r2() { wrangler r2 object "$@" --remote </dev/null; }
+    # The deploys' index, this deploy's blob list, and the new index.
+    r2 get "$bucket/site/deploys/index.tsv" --file "$work/index.tsv" >/dev/null 2>&1 || : > "$work/index.tsv"
+    if [ -f "$site_blobs/index.tsv" ]; then cut -f1 "$site_blobs/index.tsv" > "$work/cur.tsv"; else : > "$work/cur.tsv"; fi
+    "$helper" index --keep "$keep" --index "$work/index.tsv" --sha "$sha" --time "$(date +%s)" \
+        --host-tag "${host_tag:-}" --out "$work/new-index.tsv" > "$work/drops" ||
+        { rm -rf "$work"; echo "prune: the index is unusable; nothing deleted"; return 0; }
+    r2 put "$bucket/site/deploys/$sha.tsv" --file "$work/cur.tsv" --content-type text/tab-separated-values >/dev/null ||
+        { rm -rf "$work"; echo "prune: could not record this deploy's blob list; nothing deleted"; return 0; }
+    r2 put "$bucket/site/deploys/index.tsv" --file "$work/new-index.tsv" --content-type text/tab-separated-values >/dev/null ||
+        { rm -rf "$work"; echo "prune: could not write the index; nothing deleted"; return 0; }
+    # Blob lists: the window's, and the ones that left it.
+    kept_args=""
+    drop_args=""
+    while IFS=$tab read -r _ s _; do
+        [ -n "$s" ] || continue
+        if r2 get "$bucket/site/deploys/$s.tsv" --file "$work/kept-$s.tsv" >/dev/null 2>&1; then
+            kept_args="$kept_args --kept $work/kept-$s.tsv"
+        else
+            # A kept deploy whose list is gone: its blobs are unknown, so delete none.
+            echo "prune: no blob list for kept deploy $s; no blob is deleted"
+            rm -rf "$work"
+            return 0
+        fi
+    done < "$work/new-index.tsv"
+    while read -r _ s; do
+        [ -n "$s" ] || continue
+        if r2 get "$bucket/site/deploys/$s.tsv" --file "$work/drop-$s.tsv" >/dev/null 2>&1; then
+            drop_args="$drop_args --dropped $work/drop-$s.tsv"
+        fi
+    done < "$work/drops"
+    deleted=0
+    if [ -n "$drop_args" ]; then
+        # shellcheck disable=SC2086
+        "$helper" blobs $kept_args $drop_args > "$work/doomed" || : > "$work/doomed"
+        # Eight deletes at a time: each is a wrangler start of a few
+        # seconds, and the first prune after a long gap has hundreds.
+        : > "$work/deleted"
+        running=0
+        while read -r hash; do
+            [ -n "$hash" ] || continue
+            (r2 delete "$bucket/site/$hash" >/dev/null 2>&1 && echo "$hash" >> "$work/deleted" ||
+                echo "prune: warning: could not delete site/$hash") &
+            running=$((running + 1))
+            [ "$running" -lt 8 ] || { wait; running=0; }
+        done < "$work/doomed"
+        wait
+        deleted=$(grep -c . "$work/deleted" || true)
+    fi
+    while read -r _ s; do
+        [ -n "$s" ] || continue
+        r2 delete "$bucket/site/deploys/$s.tsv" >/dev/null 2>&1 ||
+            echo "prune: warning: could not delete site/deploys/$s.tsv"
+    done < "$work/drops"
+    echo "prune: $deleted site blobs deleted; $(grep -c . "$work/drops" || true) old deploy lists dropped"
+    # Host images: the window's tags, the one just deployed and any a
+    # container application runs stay.
+    if [ "$hosts_on" = 1 ] && [ -n "${host_tag:-}" ]; then
+        keep_tags="--keep $host_tag"
+        while IFS=$tab read -r _ _ t; do
+            [ -z "$t" ] || keep_tags="$keep_tags --keep $t"
+        done < "$work/new-index.tsv"
+        if wrangler containers images list --json > "$work/images.json" 2>/dev/null &&
+            wrangler containers list --json > "$work/apps.json" 2>/dev/null; then
+            # shellcheck disable=SC2086
+            if "$helper" tags --images "$work/images.json" --apps "$work/apps.json" $keep_tags > "$work/old-tags"; then
+                : > "$work/deleted-tags"
+                running=0
+                while read -r t; do
+                    [ -n "$t" ] || continue
+                    (wrangler containers images delete "h2-live-host:$t" </dev/null >/dev/null 2>&1 &&
+                        echo "$t" >> "$work/deleted-tags" ||
+                        echo "prune: warning: could not delete h2-live-host:$t") &
+                    running=$((running + 1))
+                    [ "$running" -lt 8 ] || { wait; running=0; }
+                done < "$work/old-tags"
+                wait
+                n=$(grep -c . "$work/deleted-tags" || true)
+                echo "prune: $n old host image tags deleted"
+            else
+                echo "prune: could not read the registry's tags; none deleted"
+            fi
+        else
+            echo "prune: could not list the registry or the container apps; no image tags deleted"
+        fi
+    fi
+    rm -rf "$work"
+}
+
 # ---- Cloudflare ----
 step "sign-in: wrangler whoami"
 who=$(wrangler whoami 2>&1) || true
@@ -276,6 +391,17 @@ sys.exit(0 if any(i.get("name") == "h2-live-host" and tag in i.get("tags", []) f
     rm -f "$config"
     config=$(python3 "$here/host_capacity.py" --deploy-file --host-image "$image")
     echo "containers run $image (commit $git_sha)"
+fi
+
+if [ "$prune_only" = 1 ]; then
+    base=${H2_LIVE_PUBLIC_URL:-}
+    [ "$env_name" = production ] && base="https://$server_id"
+    [ -n "$base" ] || die "--prune-only: no address to check $env_name at; set H2_LIVE_PUBLIC_URL"
+    seen=$(curl -fsS --max-time 10 -D - -o /dev/null "$base/healthz" 2>/dev/null | tr -d '\r' |
+        awk -F': *' 'tolower($1) == "x-h2-build" { print $2; exit }')
+    [ "$seen" = "$build_id" ] || die "--prune-only: $base runs build ${seen:-none}, not $build_id; nothing deleted"
+    prune || echo "prune: failed; the deploy stands"
+    exit 0
 fi
 
 step "R2: bucket $bucket"
@@ -452,109 +578,6 @@ if [ -n "$key" ]; then
     printf '%s' "$key" | wrangler secret put H2_LIVE_SERVER_KEY --env "$env_name"
     key=""
 fi
-
-# ---- prune ----
-# After a healthy deploy: record this deploy in the bucket, then delete what
-# only older deploys used. site/deploys/index.tsv lists the deploys (time,
-# sha, host image tag) and site/deploys/<sha>.tsv each one's blobs; the
-# newest H2_LIVE_PRUNE_KEEP stay (the rollback window). Nothing here fails
-# the deploy: it has already gone out.
-prune() {
-    [ "$no_prune" = 0 ] || { echo "prune: --no-prune; nothing deleted"; return 0; }
-    keep=${H2_LIVE_PRUNE_KEEP:-5}
-    case "$keep" in '' | *[!0-9]* | 0) echo "prune: H2_LIVE_PRUNE_KEEP=$keep is not a positive number; nothing deleted"; return 0 ;; esac
-    case "$build_id" in *-dirty | unknown) echo "prune: build $build_id is not a commit; nothing deleted"; return 0 ;; esac
-    step "prune: blobs and host images of deploys older than the newest $keep"
-    helper=$(PATH="$home/cargo/bin:$PATH" RUSTUP_HOME="$home/rustup" CARGO_HOME="$home/cargo" \
-        RUSTC_WRAPPER='' CARGO_TARGET_DIR="$home/target" sh -c '
-        cd "$1" && cargo build -q --release -p live-prune &&
-        echo "$CARGO_TARGET_DIR/release/live-prune"' sh "$repo") || {
-        echo "prune: could not build crates/live/live-prune; nothing deleted"
-        return 0
-    }
-    work=$(mktemp -d "${TMPDIR:-/tmp}/h2-live-prune.XXXXXX") || return 0
-    tab=$(printf '\t')
-    sha=$build_id
-    r2() { wrangler r2 object "$@" --remote </dev/null; }
-    # The deploys' index, this deploy's blob list, and the new index.
-    r2 get "$bucket/site/deploys/index.tsv" --file "$work/index.tsv" >/dev/null 2>&1 || : > "$work/index.tsv"
-    if [ -f "$site_blobs/index.tsv" ]; then cut -f1 "$site_blobs/index.tsv" > "$work/cur.tsv"; else : > "$work/cur.tsv"; fi
-    "$helper" index --keep "$keep" --index "$work/index.tsv" --sha "$sha" --time "$(date +%s)" \
-        --host-tag "${host_tag:-}" --out "$work/new-index.tsv" > "$work/drops" ||
-        { rm -rf "$work"; echo "prune: the index is unusable; nothing deleted"; return 0; }
-    r2 put "$bucket/site/deploys/$sha.tsv" --file "$work/cur.tsv" --content-type text/tab-separated-values >/dev/null ||
-        { rm -rf "$work"; echo "prune: could not record this deploy's blob list; nothing deleted"; return 0; }
-    r2 put "$bucket/site/deploys/index.tsv" --file "$work/new-index.tsv" --content-type text/tab-separated-values >/dev/null ||
-        { rm -rf "$work"; echo "prune: could not write the index; nothing deleted"; return 0; }
-    # Blob lists: the window's, and the ones that left it.
-    kept_args=""
-    drop_args=""
-    while IFS=$tab read -r _ s _; do
-        [ -n "$s" ] || continue
-        if r2 get "$bucket/site/deploys/$s.tsv" --file "$work/kept-$s.tsv" >/dev/null 2>&1; then
-            kept_args="$kept_args --kept $work/kept-$s.tsv"
-        else
-            # A kept deploy whose list is gone: its blobs are unknown, so delete none.
-            echo "prune: no blob list for kept deploy $s; no blob is deleted"
-            rm -rf "$work"
-            return 0
-        fi
-    done < "$work/new-index.tsv"
-    while read -r _ s; do
-        [ -n "$s" ] || continue
-        if r2 get "$bucket/site/deploys/$s.tsv" --file "$work/drop-$s.tsv" >/dev/null 2>&1; then
-            drop_args="$drop_args --dropped $work/drop-$s.tsv"
-        fi
-    done < "$work/drops"
-    deleted=0
-    if [ -n "$drop_args" ]; then
-        # shellcheck disable=SC2086
-        "$helper" blobs $kept_args $drop_args > "$work/doomed" || : > "$work/doomed"
-        while read -r hash; do
-            [ -n "$hash" ] || continue
-            if r2 delete "$bucket/site/$hash" >/dev/null 2>&1; then
-                deleted=$((deleted + 1))
-            else
-                echo "prune: warning: could not delete site/$hash"
-            fi
-        done < "$work/doomed"
-    fi
-    while read -r _ s; do
-        [ -n "$s" ] || continue
-        r2 delete "$bucket/site/deploys/$s.tsv" >/dev/null 2>&1 ||
-            echo "prune: warning: could not delete site/deploys/$s.tsv"
-    done < "$work/drops"
-    echo "prune: $deleted site blobs deleted; $(grep -c . "$work/drops" || true) old deploy lists dropped"
-    # Host images: the window's tags, the one just deployed and any a
-    # container application runs stay.
-    if [ "$hosts_on" = 1 ] && [ -n "${host_tag:-}" ]; then
-        keep_tags="--keep $host_tag"
-        while IFS=$tab read -r _ _ t; do
-            [ -z "$t" ] || keep_tags="$keep_tags --keep $t"
-        done < "$work/new-index.tsv"
-        if wrangler containers images list --json > "$work/images.json" 2>/dev/null &&
-            wrangler containers list --json > "$work/apps.json" 2>/dev/null; then
-            # shellcheck disable=SC2086
-            if "$helper" tags --images "$work/images.json" --apps "$work/apps.json" $keep_tags > "$work/old-tags"; then
-                n=0
-                while read -r t; do
-                    [ -n "$t" ] || continue
-                    if wrangler containers images delete "h2-live-host:$t" </dev/null >/dev/null 2>&1; then
-                        n=$((n + 1))
-                    else
-                        echo "prune: warning: could not delete h2-live-host:$t"
-                    fi
-                done < "$work/old-tags"
-                echo "prune: $n old host image tags deleted"
-            else
-                echo "prune: could not read the registry's tags; none deleted"
-            fi
-        else
-            echo "prune: could not list the registry or the container apps; no image tags deleted"
-        fi
-    fi
-    rm -rf "$work"
-}
 
 step "health: /healthz must answer with build $build_id"
 base=$url

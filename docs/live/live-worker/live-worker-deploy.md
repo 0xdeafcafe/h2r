@@ -122,6 +122,11 @@ stops the blob pruning for that run. A build with uncommitted changes
 (`-dirty`) is not recorded and prunes nothing.
 
 A failed step warns and the deploy stands. `--no-prune` skips all of it.
+`--prune-only` runs only this, after a `--no-prune` deploy of the same
+commit, and refuses unless `/healthz` answers that build. The deploy
+workflow prunes that way, in its own step after the commit is marked
+deployed, so a slow prune never holds a deploy back. Deletions go eight at
+a time, since each is one wrangler start.
 The window is what a `wrangler rollback` can reach: the Worker version
 rolled back to names blobs of an earlier deploy, so they stay.
 
