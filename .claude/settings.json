@@ -21,6 +21,15 @@
             "command": "python3 \"$CLAUDE_PROJECT_DIR/scripts/lane-no-wait.py\""
           }
         ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "h=\"$HOME/Library/Caches/h2recomp/bin/h2-jobpool\"; [ -x \"$h\" ] && exec \"$h\" hook; exit 0"
+          }
+        ]
       }
     ]
   }

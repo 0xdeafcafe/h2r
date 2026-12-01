@@ -653,6 +653,33 @@ or commit message that says "wait" passes.
 The coordinator builds, boots and runs the full tests over the merged
 branches.
 
+#### The job pool
+
+Every agent cargo shares one compile budget, so parallel lanes cannot
+load the machine past its cores. `h2-jobpool` (`scripts/jobpool`, Go) is a
+launchd daemon that holds two GNU make jobserver FIFOs in
+`~/Library/Caches/h2recomp/jobpool/`. Its PreToolUse hook puts
+`CARGO_MAKEFLAGS=--jobserver-auth=fifo:<pool>` before each cargo in a Bash
+command, and cargo and rustc take a token per job from that pool.
+
+| Pool | Who | Tokens (10 cores) |
+|---|---|---|
+| `lane` | subagents and lane worktrees | 6, fixed |
+| `batch` | the coordinator (main checkout, `COORDINATOR_WORKTREES`) | 9 while no lane compiles, 2 while one does |
+
+Each cargo also runs one job on its own implicit token. A lane's check
+never queues behind the coordinator's batch, so it ends inside the
+lane's prompt-cache window. The daemon rebalances every 2 s and resets
+both pools while no cargo or rustc runs, which returns tokens a killed
+cargo held. With the daemon down the hook changes nothing and cargo uses
+its own `-j`.
+
+```sh
+go run ./scripts/jobpool install   # build, copy to the cache's bin, start under launchd
+~/Library/Caches/h2recomp/bin/h2-jobpool status
+(cd scripts/jobpool && go test ./...)
+```
+
 ## CI
 
 kache is the local wrapper only; CI never needs it. The Linux workflow
