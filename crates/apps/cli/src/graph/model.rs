@@ -15,7 +15,7 @@ use anyhow::{Context, Result, bail};
 use serde_json::Value;
 
 /// Bumped when a table or column changes.
-pub const SCHEMA_VERSION: u32 = 3;
+pub const SCHEMA_VERSION: u32 = 4;
 
 /// Who runs a function in the current boot plans.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -141,6 +141,43 @@ pub struct OwnerRow {
     pub source: String,
 }
 
+/// One memory access, call, jump, switch or return of a lifted function,
+/// with the locations the value-set analysis gives its address or target
+/// (docs/recompiler/locate/locate.md).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Location {
+    pub func: u32,
+    pub site: u32,
+    /// `load`, `store`, `call`, `jump`, `switch` or `return`.
+    pub op: String,
+    pub bytes: u32,
+    /// `resolved` or `residue`.
+    pub verdict: String,
+    /// A resolved site's class (`absolute`, `indexed`, `frame`, `tls`,
+    /// `code`, `kernel`, `mixed`), or empty.
+    pub class: String,
+    /// A residue site's reason (`locate::Reason::name`), or empty.
+    pub reason: String,
+    /// The analysis's value: `base+interval` pairs, or `top(reason)`.
+    pub value: String,
+}
+
+/// The live in of a lifted function Rust calls: what a call into it from
+/// Rust must set.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveIn {
+    pub addr: u32,
+    /// Registers it reads before writing (space separated).
+    pub regs: String,
+    /// Registers that may be read: they reach a callee the analysis could
+    /// not resolve, or a restore from a frame it lost.
+    pub maybe: String,
+    /// Flags, XMM registers and x87 state it reads.
+    pub other: String,
+    /// It reads its stack arguments.
+    pub args: bool,
+}
+
 /// What `h2 graph clusters` and `core` compute for a function.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Metrics {
@@ -162,6 +199,8 @@ pub struct Model {
     pub regions: Vec<Region>,
     pub owners: Vec<OwnerRow>,
     pub analysis: BTreeMap<u32, Metrics>,
+    pub locations: Vec<Location>,
+    pub live_in: Vec<LiveIn>,
 }
 
 const SCHEMA: &str = "
@@ -187,6 +226,13 @@ CREATE TABLE owners(addr INTEGER NOT NULL, side TEXT NOT NULL, point TEXT NOT NU
 CREATE INDEX owners_addr ON owners(addr);
 CREATE TABLE analysis(addr INTEGER PRIMARY KEY, cluster INTEGER NOT NULL, kcore INTEGER NOT NULL,
   betw INTEGER NOT NULL);
+CREATE TABLE locations(func INTEGER NOT NULL, site INTEGER NOT NULL, op TEXT NOT NULL,
+  bytes INTEGER NOT NULL, verdict TEXT NOT NULL, class TEXT NOT NULL, reason TEXT NOT NULL,
+  value TEXT NOT NULL);
+CREATE INDEX locations_func ON locations(func);
+CREATE INDEX locations_reason ON locations(reason);
+CREATE TABLE live_in(addr INTEGER PRIMARY KEY, regs TEXT NOT NULL, maybe TEXT NOT NULL,
+  other TEXT NOT NULL, args INTEGER NOT NULL);
 ";
 
 fn q(s: &str) -> String {
@@ -257,7 +303,31 @@ impl Model {
             );
         }
         s.push_str(&self.analysis_inserts());
+        s.push_str(&self.location_inserts());
         s.push_str("COMMIT;\n");
+        s
+    }
+
+    /// The `locations` and `live_in` rows.
+    pub fn location_inserts(&self) -> String {
+        let mut s = String::new();
+        for l in &self.locations {
+            let _ = writeln!(
+                s,
+                "INSERT INTO locations VALUES({},{},{},{},{},{},{},{});",
+                l.func,
+                l.site,
+                q(&l.op),
+                l.bytes,
+                q(&l.verdict),
+                q(&l.class),
+                q(&l.reason),
+                q(&l.value)
+            );
+        }
+        for l in &self.live_in {
+            let _ = writeln!(s, "INSERT INTO live_in VALUES({},{},{},{},{});", l.addr, q(&l.regs), q(&l.maybe), q(&l.other), u8::from(l.args));
+        }
         s
     }
 
@@ -371,6 +441,21 @@ impl Model {
                 kind: s(&r, "kind"),
                 source: s(&r, "source"),
             });
+        }
+        for r in rows(path, "SELECT func, site, op, bytes, verdict, class, reason, value FROM locations")? {
+            m.locations.push(Location {
+                func: n(&r, "func"),
+                site: n(&r, "site"),
+                op: s(&r, "op"),
+                bytes: n(&r, "bytes"),
+                verdict: s(&r, "verdict"),
+                class: s(&r, "class"),
+                reason: s(&r, "reason"),
+                value: s(&r, "value"),
+            });
+        }
+        for r in rows(path, "SELECT addr, regs, maybe, other, args FROM live_in")? {
+            m.live_in.push(LiveIn { addr: n(&r, "addr"), regs: s(&r, "regs"), maybe: s(&r, "maybe"), other: s(&r, "other"), args: n(&r, "args") != 0 });
         }
         for r in rows(path, "SELECT addr, cluster, kcore, betw FROM analysis")? {
             m.analysis.insert(n(&r, "addr"), Metrics { cluster: n(&r, "cluster"), kcore: n(&r, "kcore"), between: r["betw"].as_u64().unwrap_or(0) });

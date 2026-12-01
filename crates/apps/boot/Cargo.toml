@@ -129,6 +129,10 @@ rules = ["game/rules"]
 runtime-test-probe = { path = "../../runtime/runtime/test-probe" }
 # tests/bridge.rs opens a generated dylib (recomp's native loader).
 libloading = { workspace = true }
+# tests/guest_call_live_in.rs: the live in of every guest callee.
+ir.workspace = true
+lift.workspace = true
+locate.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 libc = { workspace = true }

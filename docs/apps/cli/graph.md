@@ -27,7 +27,7 @@ text, or --json
 
 | Command | Answers |
 |---|---|
-| `build <xbe\|iso> [--no-symbols] [--symbols-db DIR]` | writes the database |
+| `build <xbe\|iso> [--no-symbols] [--symbols-db DIR] [--no-locations]` | writes the database; `--no-locations` skips the location analysis (about a minute) and leaves `locations` and `live_in` empty |
 | `callers <fn> [--depth N]`, `callees <fn> [--depth N]` | who calls it, whom it calls, N levels (default 1); `callees` also counts indirect call sites in the closure |
 | `path <a> <b>` | the shortest chain of edges, with the kind of each |
 | `reach <fn> [--limit N]` | the closure: functions and bytes by side (lifted, rust, dropped) and the edges crossing between lifted and Rust |
@@ -55,6 +55,8 @@ text, or --json
 | `regions` | name, address, size, kind, doc | `guest_layout::global::GLOBALS`, `guest_layout` and sim-bridge address constants, doc headings that cite a data address |
 | `owners` | address, side, point, feature, label, hook kind, source | the boot plans (`boot::registration::plan_facts`), host answers, and the declared guest callees (`Replaced::calls`) |
 | `analysis` | function, cluster, k-core, betweenness (x1000) | empty after `build`; `clusters` and `core` write it |
+| `locations` | function, site, op (`load`, `store`, `call`, `jump`, `switch`, `return`), bytes, verdict (`resolved` or `residue`), class, reason, value | `locate::analyse` over every lifted function ([locate.md](../../recompiler/locate/locate.md)); a residue row's reason says why its address or target is not bounded |
+| `live_in` | callee, registers, maybe registers, flags and XMM and x87 state, reads stack arguments | `locate::report::live_in` for each `owners` row with side `guest_call` |
 
 ### Data accesses
 
@@ -81,7 +83,9 @@ Indirect calls are `vtable` (`mov r,[G]; mov v,[r]; call [v+slot]`), `field` (`c
 
 An `address_taken` edge is skipped where a call, `ref` or `vtable` edge already joins the pair.
 
-A second hop (`analyze::tables::pointer_taken`) follows an array of data pointers: a function that holds the address of an object type registry, or of a static object with a vtable pointer, gets an edge to every function of each table a pointer in the array names (a pointer up to `0x100` bytes before a table's first word counts: it names the definition struct that holds the table). That is what gives `BIPED_UPDATE` a caller when the object dispatcher reads the type registry. The pointer words are `Graph::data_words`. Tables no function reads are counted in `meta` (`orphan_tables`, `orphan_table_functions`): their functions keep no caller. `declared` is per feature, not per port: the callee lists are declared by feature, so a feature's ports all show the feature's callees. The world rows' `Callee` tables (`game_seam`, `havok_shell`) name a callee per row, not per guest entry, and are not read.
+A second hop (`analyze::tables::pointer_taken`) follows an array of data pointers: a function that holds the address of an object type registry, or of a static object with a vtable pointer, gets an edge to every function of each table a pointer in the array names (a pointer up to `0x100` bytes before a table's first word counts: it names the definition struct that holds the table). That is what gives `BIPED_UPDATE` a caller when the object dispatcher reads the type registry.
+
+The pointer words are `Graph::data_words`. Tables no function reads are counted in `meta` (`orphan_tables`, `orphan_table_functions`): their functions keep no caller. `declared` is per feature, not per port: the callee lists are declared by feature, so a feature's ports all show the feature's callees. The world rows' `Callee` tables (`game_seam`, `havok_shell`) name a callee per row, not per guest entry, and are not read.
 
 ### Library code
 
@@ -95,7 +99,7 @@ A second hop (`analyze::tables::pointer_taken`) follows an array of data pointer
 | `dropped` | out of the lift: reachable only through replaced code (`emit::pruned::Replaced::keep`) |
 | `lifted` | compiled from the retail code |
 
-A declared guest callee is a lifted function Rust calls; it has an `owners` row with side `guest_call`.
+A declared guest callee is a lifted function Rust calls; it has an `owners` row with side `guest_call` and a `live_in` row: what a call into it from Rust must set.
 
 ## Structure
 

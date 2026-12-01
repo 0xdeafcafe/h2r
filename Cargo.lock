@@ -824,10 +824,12 @@ dependencies = [
  "kernel",
  "libc",
  "libloading",
+ "lift",
  "lifted",
  "live-hle",
  "live-proto",
  "live-telemetry",
+ "locate",
  "lockstep",
  "logging",
  "map",
@@ -1230,6 +1232,7 @@ dependencies = [
  "live-hle",
  "live-proto",
  "live-server",
+ "locate",
  "lockstep",
  "logging",
  "map",
@@ -2383,6 +2386,7 @@ dependencies = [
  "libc",
  "libloading",
  "lift",
+ "locate",
  "lowering",
  "opt",
  "oracle",
@@ -4735,6 +4739,18 @@ dependencies = [
  "tower-service",
  "wasm-bindgen",
  "worker",
+]
+
+[[package]]
+name = "locate"
+version = "0.1.0"
+dependencies = [
+ "analyze",
+ "iced-x86",
+ "ir",
+ "kernel",
+ "lift",
+ "xbe",
 ]
 
 [[package]]

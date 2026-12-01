@@ -1,0 +1,21 @@
+[package]
+name = "locate"
+description = "Where every memory operand of the lifted image can point: a value-set analysis per function over the IR"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+ir.workspace = true
+xbe.workspace = true
+
+[dev-dependencies]
+analyze.workspace = true
+lift.workspace = true
+# Synthetic functions for the unit tests, assembled and lowered by `lift`.
+iced-x86 = { version = "1", default-features = false, features = ["std", "decoder", "code_asm", "intel"] }
+# The kernel exports' stack cleanup, for calls through import slots.
+kernel.workspace = true
+
+[lints]
+workspace = true

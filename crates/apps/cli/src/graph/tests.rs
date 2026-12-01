@@ -204,6 +204,68 @@ fn the_sql_creates_every_table_and_escapes_text() {
     assert_eq!(sql, m.to_sql());
 }
 
+/// `mov eax, [0x485890]; mov ecx, [eax+0x10]; mov [0x500000], ecx; ret`.
+fn through_a_global() -> ir::IrFunction {
+    use ir::{BinOp, Control, Expr, Gpr, Segment, Slice, Stmt, Value, Width};
+    let t = |id| ir::Temp { id, width: Width::W32 };
+    let flat = |offset| ir::Addr { seg: Segment::Flat, offset };
+    let body = ir::IrInsn {
+        pc: 0x1000,
+        len: 16,
+        atomic: None,
+        stmts: vec![
+            Stmt::Load { dst: t(0), addr: flat(Value::u32(0x0048_5890)) },
+            Stmt::Assign { dst: t(1), expr: Expr::Binary { op: BinOp::Add, a: t(0).into(), b: Value::u32(0x10) } },
+            Stmt::Load { dst: t(2), addr: flat(t(1).into()) },
+            Stmt::Store { addr: flat(Value::u32(0x0050_0000)), value: t(2).into() },
+        ],
+        control: Control::Next,
+    };
+    let ret = ir::IrInsn {
+        pc: 0x1010,
+        len: 1,
+        atomic: None,
+        stmts: vec![Stmt::ReadReg { dst: t(3), reg: Gpr::Esp, slice: Slice::Full }, Stmt::Load { dst: t(4), addr: flat(t(3).into()) }],
+        control: Control::Return { target: t(4).into(), cleanup: 0 },
+    };
+    ir::IrFunction {
+        entry: 0x1000,
+        blocks: std::collections::BTreeMap::from([(0x1000, ir::IrBlock { start: 0x1000, insns: vec![body, ret] })]),
+        interior_entries: vec![],
+        errors: vec![],
+    }
+}
+
+#[test]
+fn every_site_gets_a_location_row_and_a_guest_callee_its_live_in() {
+    let functions = std::collections::BTreeMap::from([(0x1000, through_a_global())]);
+    let a = locate::analyse(&functions, &locate::NoImage, &std::collections::BTreeMap::new());
+    let (rows, live) = super::build::location_rows(&a, &BTreeSet::from([0x1000, 0x2000]));
+    let got: Vec<(u32, &str, &str, &str, &str)> = rows.iter().map(|l| (l.site, l.op.as_str(), l.verdict.as_str(), l.class.as_str(), l.reason.as_str())).collect();
+    assert_eq!(
+        got,
+        vec![
+            (0x1000, "load", "resolved", "absolute", ""),
+            (0x1000, "load", "residue", "", "pointer_in_global"),
+            (0x1000, "store", "resolved", "absolute", ""),
+            (0x1010, "load", "resolved", "frame", ""),
+            (0x1010, "return", "resolved", "frame", ""),
+        ]
+    );
+    // A callee the analysis has no result for gets no row.
+    assert_eq!(live.iter().map(|l| l.addr).collect::<Vec<_>>(), vec![0x1000]);
+    assert_eq!(live[0].regs, "");
+    let mut m = model();
+    m.locations = rows;
+    m.live_in = live;
+    let sql = m.to_sql();
+    for t in ["locations", "live_in"] {
+        assert!(sql.contains(&format!("CREATE TABLE {t}(")), "{t}");
+    }
+    assert!(sql.contains("INSERT INTO locations VALUES(4096,4096,'store',4,'resolved','absolute','','abs+0x500000');"), "{sql}");
+    assert!(sql.contains("INSERT INTO live_in VALUES(4096,'','','',0);"));
+}
+
 #[test]
 fn the_sqlite_json_reader_takes_rows_and_no_rows() {
     assert!(parse_rows(b"").unwrap().is_empty());

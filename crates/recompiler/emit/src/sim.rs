@@ -45,159 +45,25 @@ pub mod readers;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use ir::x87::{GUEST_CS, GUEST_DS, X87Arith, X87Const, X87Format, X87Op, X87Src, X87Unary};
-use ir::{Control, Dest, Flag, FlagValue, Gpr, Intrinsic, IrFunction, IrInsn, RepKind, Segment, Slice, SseOp, Stmt, Target, Temp, Value, Width};
+use ir::{Control, Dest, Flag, FlagValue, Intrinsic, IrFunction, IrInsn, RepKind, Segment, Slice, SseOp, Stmt, Target, Temp, Value, Width};
 
 use crate::c::{expr, ty, val};
 
 /// The C support code, pasted after `#include "h2gen.h"`.
 pub const HEADER: &str = include_str!("../c/h2tier.h");
 
-/// Resource bits of a [`Signature`]: GPRs are bits 0-7 ([`Gpr::index`]).
-const FLAG_SHIFT: u32 = 8;
-/// The seven modelled flags, in [`Flag::ALL`] order, start at bit 8.
-pub const FLAGS: u32 = 0x7f << FLAG_SHIFT;
-/// EFLAGS bits outside the seven modelled flags (IF, bit 1, ...).
-pub const EFLAGS_REST: u32 = 1 << 15;
-const XMM_SHIFT: u32 = 16;
-/// XMM0-7.
-pub const XMMS: u32 = 0xff << XMM_SHIFT;
-/// The whole x87 state: registers, TOP, status, last-instruction pointers.
-pub const X87: u32 = 1 << 24;
-/// Every resource.
-pub const ALL: u32 = 0xff | FLAGS | EFLAGS_REST | XMMS | X87;
+// The resource bits, the closure, signatures and liveness are the
+// location analysis's (`locate`, docs/recompiler/locate/locate.md): one
+// copy for the tier, its census and `h2 graph`.
+pub use locate::effect::{ALL, EFLAGS_REST, FLAGS, Signature, X87, XMMS};
+pub use locate::{Closure, Edges, edges};
+use locate::effect::{FLAG_SHIFT, cleanup, flag_index, liveness, touches_x87, xmm};
+
 /// EFLAGS bits the tier keeps as locals (`H2T_MODELLED`).
 const MODELLED: u32 = 0xcd5;
 
 const REG: [&str; 8] = ["eax", "ecx", "edx", "ebx", "esp", "ebp", "esi", "edi"];
 const FLAG: [&str; 7] = ["cf", "pf", "af", "zf", "sf", "df", "of"];
-
-fn gpr(g: Gpr) -> u32 {
-    1 << g.index()
-}
-
-fn flag_index(f: Flag) -> usize {
-    Flag::ALL.iter().position(|&x| x == f).expect("flag in Flag::ALL")
-}
-
-fn flag_bit(f: Flag) -> u32 {
-    1 << (FLAG_SHIFT + flag_index(f) as u32)
-}
-
-fn xmm(r: u8) -> u32 {
-    1 << (XMM_SHIFT + u32::from(r & 7))
-}
-
-/// The modelled flags an EFLAGS mask covers, as resource bits.
-fn modelled(mask: u32) -> u32 {
-    Flag::ALL.iter().filter(|f| mask & (1 << f.eflags_bit()) != 0).fold(0, |m, &f| m | flag_bit(f))
-}
-
-/// The functions the tier compiles: the roots and everything they reach
-/// through direct calls and tail transfers.
-#[derive(Debug, Default)]
-pub struct Closure {
-    pub functions: BTreeMap<u32, IrFunction>,
-    /// Direct targets discovery has no function for.
-    pub missing: BTreeSet<u32>,
-    /// The walk stopped at its limit.
-    pub truncated: bool,
-}
-
-/// Where control can leave a function for another.
-#[derive(Debug, Default)]
-pub struct Edges {
-    pub calls: BTreeSet<u32>,
-    pub tails: BTreeSet<u32>,
-    /// Calls and jumps through a register or memory (switches excluded).
-    pub indirect: Vec<u32>,
-}
-
-/// [`Edges`] of `f`.
-pub fn edges(f: &IrFunction) -> Edges {
-    let mut e = Edges::default();
-    for i in f.insns() {
-        match &i.control {
-            Control::Call { target, continuation, .. } => {
-                match target {
-                    Target::Direct(t) => {
-                        e.calls.insert(*t);
-                    }
-                    Target::Dynamic(_) => e.indirect.push(i.pc),
-                }
-                // A continuation that is another function's entry runs as a
-                // tail transfer into that function (`crate::plan`).
-                if !f.blocks.contains_key(continuation) {
-                    e.tails.insert(*continuation);
-                }
-            }
-            Control::Jump { target: Target::Direct(t), tail: true, .. } => {
-                e.tails.insert(*t);
-            }
-            Control::Jump { target: Target::Dynamic(_), .. } => e.indirect.push(i.pc),
-            Control::Branch { taken, fallthrough, .. } => {
-                for d in [taken, fallthrough] {
-                    if d.tail {
-                        e.tails.insert(d.pc);
-                    }
-                }
-            }
-            Control::Switch { cases, .. } => {
-                for d in cases.iter().filter(|d| d.tail) {
-                    e.tails.insert(d.pc);
-                }
-            }
-            _ => {}
-        }
-    }
-    e
-}
-
-impl Closure {
-    /// Lift `roots` and everything they reach by direct calls and tail
-    /// transfers, up to `limit` functions.
-    pub fn build(roots: &[u32], limit: usize, mut lift: impl FnMut(u32) -> Option<IrFunction>) -> Closure {
-        let mut c = Closure::default();
-        let mut seen: BTreeSet<u32> = roots.iter().copied().collect();
-        let mut work: VecDeque<u32> = roots.iter().copied().collect();
-        while let Some(pc) = work.pop_front() {
-            if c.functions.len() >= limit {
-                c.truncated = true;
-                break;
-            }
-            let Some(f) = lift(pc) else {
-                c.missing.insert(pc);
-                continue;
-            };
-            let e = edges(&f);
-            for t in e.calls.into_iter().chain(e.tails) {
-                if seen.insert(t) {
-                    work.push_back(t);
-                }
-            }
-            c.functions.insert(pc, f);
-        }
-        c
-    }
-}
-
-/// A recovered signature.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct Signature {
-    /// Resources the function may read before writing them, callees
-    /// included (live in at entry).
-    pub reads: u32,
-    /// Resources it or a callee may write.
-    pub writes: u32,
-    /// Resources its own statements write (what it spills at an exit).
-    pub own: u32,
-    /// x87 TOP change from entry to every return (mod 8), `None` if the
-    /// returns disagree or a callee's is unknown.
-    pub x87_delta: Option<u8>,
-    /// The `ret n` immediate, when every return agrees.
-    pub cleanup: Option<u16>,
-    /// The function's own statements touch x87 state.
-    pub uses_x87: bool,
-}
 
 /// Why a function stays on the reference tier.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -215,190 +81,6 @@ impl std::fmt::Display for Refusal {
             Refusal::X87Depth { pc } => write!(f, "x87 depth not static at {pc:#010x}"),
         }
     }
-}
-
-// ---- effects and liveness -------------------------------------------------
-
-#[derive(Debug, Default, Clone, Copy)]
-struct Effect {
-    uses: u32,
-    kills: u32,
-    writes: u32,
-}
-
-impl Effect {
-    fn read(&mut self, m: u32) {
-        self.uses |= m & !self.kills;
-    }
-    fn write(&mut self, m: u32, sure: bool) {
-        if sure {
-            self.kills |= m;
-        }
-        self.writes |= m;
-    }
-    fn then(&mut self, next: Effect) {
-        self.uses |= next.uses & !self.kills;
-        self.kills |= next.kills;
-        self.writes |= next.writes;
-    }
-}
-
-fn touches_x87(op: Intrinsic) -> bool {
-    matches!(
-        op,
-        Intrinsic::X87(_)
-            | Intrinsic::X87ReadControl
-            | Intrinsic::X87ReadStatus
-            | Intrinsic::X87Wait
-            | Intrinsic::MmxEnter
-            | Intrinsic::Emms
-    )
-}
-
-/// `sure` is false inside `If` and `Repeat` bodies: a write there may not
-/// happen, so it does not end a register's liveness.
-fn stmts_effect(list: &[Stmt], e: &mut Effect, sure: bool) {
-    for s in list {
-        match s {
-            Stmt::ReadReg { reg, .. } => e.read(gpr(*reg)),
-            Stmt::WriteReg { reg, slice, .. } => {
-                // A partial write keeps the other bits: it reads them.
-                if *slice != Slice::Full {
-                    e.read(gpr(*reg));
-                }
-                e.write(gpr(*reg), sure && *slice == Slice::Full);
-            }
-            Stmt::ReadFlag { flag, .. } => e.read(flag_bit(*flag)),
-            Stmt::WriteFlag { flag, .. } => e.write(flag_bit(*flag), sure),
-            Stmt::ReadEflags { .. } => e.read(FLAGS | EFLAGS_REST),
-            Stmt::WriteEflags { mask, .. } => {
-                e.write(modelled(*mask), sure);
-                e.read(EFLAGS_REST);
-                e.write(EFLAGS_REST, false);
-            }
-            Stmt::ReadXmm { reg, .. } => e.read(xmm(*reg)),
-            Stmt::WriteXmm { reg, .. } => e.write(xmm(*reg), sure),
-            Stmt::ReadMmx { .. } | Stmt::WriteMmx { .. } => {
-                e.read(X87);
-                e.write(X87, false);
-            }
-            Stmt::If { then, otherwise, .. } => {
-                stmts_effect(then, e, false);
-                stmts_effect(otherwise, e, false);
-            }
-            Stmt::Repeat { kind, body } => {
-                e.read(gpr(Gpr::Ecx));
-                stmts_effect(body, e, false);
-                if *kind != RepKind::Rep {
-                    e.read(flag_bit(Flag::Zf));
-                }
-                e.write(gpr(Gpr::Ecx), false);
-            }
-            Stmt::Intrinsic { op, .. } if touches_x87(*op) => {
-                e.read(X87);
-                e.write(X87, false);
-            }
-            Stmt::LazyFlags(l) => {
-                for (f, _) in &l.formula.flags {
-                    e.write(flag_bit(*f), sure);
-                }
-            }
-            _ => {}
-        }
-    }
-}
-
-fn callee_effect(e: &mut Effect, sigs: &BTreeMap<u32, Signature>, t: u32) {
-    if let Some(s) = sigs.get(&t) {
-        e.read(s.reads);
-        e.write(s.writes, false);
-    }
-}
-
-fn insn_effect(i: &IrInsn, f: &IrFunction, sigs: &BTreeMap<u32, Signature>) -> Effect {
-    let mut e = Effect::default();
-    stmts_effect(&i.stmts, &mut e, true);
-    match &i.control {
-        Control::Call { target, continuation, .. } => {
-            match target {
-                Target::Direct(t) => callee_effect(&mut e, sigs, *t),
-                Target::Dynamic(_) => {
-                    e.read(ALL);
-                    e.write(ALL, false);
-                }
-            }
-            if !f.blocks.contains_key(continuation) {
-                callee_effect(&mut e, sigs, *continuation);
-            }
-        }
-        Control::Jump { target: Target::Direct(t), tail: true, .. } => callee_effect(&mut e, sigs, *t),
-        Control::Jump { target: Target::Dynamic(_), .. } => {
-            e.read(ALL);
-            e.write(ALL, false);
-        }
-        Control::Branch { taken, fallthrough, .. } => {
-            for d in [taken, fallthrough] {
-                if d.tail {
-                    callee_effect(&mut e, sigs, d.pc);
-                }
-            }
-        }
-        Control::Switch { cases, .. } => {
-            for d in cases.iter().filter(|d| d.tail) {
-                callee_effect(&mut e, sigs, d.pc);
-            }
-        }
-        _ => {}
-    }
-    e
-}
-
-/// Local successors of a block, call continuations included.
-fn successors(f: &IrFunction, b: &ir::IrBlock) -> Vec<u32> {
-    let mut out = crate::backedge::successors(b, &f.blocks);
-    if let Some(Control::Call { continuation, .. }) = b.insns.last().map(|i| &i.control)
-        && f.blocks.contains_key(continuation)
-    {
-        out.push(*continuation);
-    }
-    out
-}
-
-/// (live in at entry, everything written, written by own statements).
-fn liveness(f: &IrFunction, sigs: &BTreeMap<u32, Signature>) -> (u32, u32, u32) {
-    let mut own = Effect::default();
-    for i in f.insns() {
-        stmts_effect(&i.stmts, &mut own, true);
-    }
-    let effects: BTreeMap<u32, Effect> = f
-        .blocks
-        .iter()
-        .map(|(&pc, b)| {
-            let mut e = Effect::default();
-            for i in &b.insns {
-                e.then(insn_effect(i, f, sigs));
-            }
-            (pc, e)
-        })
-        .collect();
-    let succ: BTreeMap<u32, Vec<u32>> = f.blocks.iter().map(|(&pc, b)| (pc, successors(f, b))).collect();
-    let mut live: BTreeMap<u32, u32> = effects.iter().map(|(&pc, e)| (pc, e.uses)).collect();
-    loop {
-        let mut changed = false;
-        for (&pc, e) in effects.iter().rev() {
-            let out = succ[&pc].iter().map(|s| live.get(s).copied().unwrap_or(0)).fold(0, |a, b| a | b);
-            let inn = e.uses | (out & !e.kills);
-            if live[&pc] != inn {
-                live.insert(pc, inn);
-                changed = true;
-            }
-        }
-        if !changed {
-            break;
-        }
-    }
-    let writes = effects.values().fold(0, |a, e| a | e.writes);
-    (live.get(&f.entry).copied().unwrap_or(0), writes, own.writes)
 }
 
 // ---- x87 stack depth -------------------------------------------------------
@@ -554,15 +236,6 @@ fn uses_fp(f: &IrFunction) -> bool {
     f.insns().any(|i| {
         any_stmt(&i.stmts, &|s: &Stmt| matches!(s, Stmt::Intrinsic { op, .. } if touches_x87(*op) || matches!(op, Intrinsic::Sse(_))))
     })
-}
-
-fn cleanup(f: &IrFunction) -> Option<u16> {
-    let mut seen = f.insns().filter_map(|i| match &i.control {
-        Control::Return { cleanup, .. } => Some(*cleanup),
-        _ => None,
-    });
-    let first = seen.next()?;
-    seen.all(|c| c == first).then_some(first)
 }
 
 // ---- the tier --------------------------------------------------------------
@@ -1317,6 +990,8 @@ const X87_SPILL: &str = "for (unsigned k_ = 0; k_ < 8u; k_++) { unsigned p_ = (f
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ir::Gpr;
+    use locate::effect::{Effect, gpr, stmts_effect};
 
     fn t(id: u32, width: Width) -> Temp {
         Temp { id, width }

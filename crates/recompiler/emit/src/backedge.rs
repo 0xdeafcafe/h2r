@@ -24,7 +24,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use ir::{Control, Dest, IrBlock, IrFunction, Target};
+use ir::IrFunction;
 
 /// The back-edges of one owner and the loop headers they target.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -39,20 +39,7 @@ pub struct Loops {
 
 /// Local successors of a block: the targets its last instruction can reach
 /// without leaving the handler.
-pub(crate) fn successors(b: &IrBlock, blocks: &BTreeMap<u32, IrBlock>) -> Vec<u32> {
-    let Some(last) = b.insns.last() else { return Vec::new() };
-    let local = |d: &Dest| (!d.tail).then_some(d.pc);
-    let out: Vec<u32> = match &last.control {
-        Control::Next => vec![last.next_pc()],
-        Control::Jump { target: Target::Direct(t), tail: false, .. } => vec![*t],
-        Control::Branch { taken, fallthrough, .. } => {
-            [local(taken), local(fallthrough)].into_iter().flatten().collect()
-        }
-        Control::Switch { cases, .. } => cases.iter().filter_map(local).collect(),
-        _ => Vec::new(),
-    };
-    out.into_iter().filter(|t| blocks.contains_key(t)).collect()
-}
+pub(crate) use locate::closure::successors;
 
 /// Find every back-edge of `f`.
 pub fn find(f: &IrFunction) -> Loops {
@@ -99,7 +86,7 @@ pub fn find(f: &IrFunction) -> Loops {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ir::{IrInsn, Value, Width};
+    use ir::{Control, Dest, IrBlock, IrInsn, Target, Value, Width};
 
     fn insn(pc: u32, len: u8, control: Control) -> IrInsn {
         IrInsn { pc, len, atomic: None, stmts: vec![], control }

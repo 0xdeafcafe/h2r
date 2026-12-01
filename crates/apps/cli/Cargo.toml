@@ -51,6 +51,9 @@ symbols = { workspace = true, optional = true }
 # `h2 ghidra export`: the named points and globals (docs/apps/cli/ghidra.md).
 guest-layout = { path = "../../hooking/guest-layout" }
 lift = { workspace = true, optional = true }
+# `h2 graph build`: every site's locations and the guest callees' live in
+# (docs/recompiler/locate/locate.md).
+locate = { workspace = true, optional = true }
 emit = { workspace = true, optional = true }
 ir = { workspace = true, optional = true }
 anyhow.workspace = true
@@ -196,6 +199,7 @@ desktop = [
     "dep:analyze",
     "dep:symbols",
     "dep:lift",
+    "dep:locate",
     "dep:emit",
     "dep:ir",
     "dep:studio-proto",

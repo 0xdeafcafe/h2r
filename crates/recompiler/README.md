@@ -8,6 +8,7 @@ The recompiler domain turns the retail XBE into host code: function discovery, l
 | [symbols](symbols/README.md) | Identifies statically linked XDK library functions by OOVPA signature. |
 | [lift](lift/README.md) | Lowers decoded x86 into the semantic IR. |
 | [ir](ir/README.md) | The semantic IR, its validator and the reference interpreter. |
+| [locate](locate/README.md) | Where every memory operand of the lifted image can point, with a reason for each site it cannot bound. |
 | [lowering](lowering/README.md) | The lowering decisions the back ends share (guest memory in place, direct calls) as recipes each one translates. |
 | [opt](opt/README.md) | IR-to-IR optimisation passes between lifting and emission. |
 | [emit](emit/README.md) | The C11 back end: planned IR to sharded, disposable C. |

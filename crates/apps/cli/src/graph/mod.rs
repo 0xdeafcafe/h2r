@@ -29,7 +29,7 @@ use model::{Model, Side};
 use query::{Report, SideFilter};
 
 const USAGE: &str = "usage:
-  h2 graph build <xbe|iso> [--db <file>] [--no-symbols] [--symbols-db <dir>]
+  h2 graph build <xbe|iso> [--db <file>] [--no-symbols] [--symbols-db <dir>] [--no-locations]
   h2 graph callers|callees <fn> [--depth N] [--direct] [--json] [--db <file>]
   h2 graph path <a> <b> [--direct] [--json]
   h2 graph reach <fn> [--limit N] [--direct] [--json]
@@ -69,6 +69,7 @@ struct Args {
     json: bool,
     direct: bool,
     no_symbols: bool,
+    no_locations: bool,
 }
 
 fn parse(args: Vec<String>) -> Result<Args> {
@@ -98,6 +99,7 @@ fn parse(args: Vec<String>) -> Result<Args> {
             "--json" => a.json = true,
             "--direct" => a.direct = true,
             "--no-symbols" => a.no_symbols = true,
+            "--no-locations" => a.no_locations = true,
             f if f.starts_with("--") => bail!("unknown option {f}\n{USAGE}"),
             _ => a.pos.push(s),
         }
@@ -246,11 +248,19 @@ fn run_build(a: &Args) -> Result<()> {
     let overlay = build::overlay(&x, &k, &facts.replaced, &facts.feature_calls, &facts.tick_edges, &consts);
     let mut m = build::from_analysis(&x, &analysis, &overlay);
     m.meta.insert("image".into(), path.display().to_string());
+    if !a.no_locations {
+        // Every lifted function's sites, and the live in of each guest
+        // function Rust calls (docs/recompiler/locate/locate.md).
+        let callees: std::collections::BTreeSet<u32> = overlay.owners.iter().filter(|o| o.side == "guest_call").map(|o| o.addr).collect();
+        let (locations, live_in) = build::locations(&x, &analysis, &callees)?;
+        m.locations = locations;
+        m.live_in = live_in;
+    }
     m.write(&db)?;
 
     let by = |s: Side| m.funcs.values().filter(|f| f.side == s).count();
     println!(
-        "wrote {}: {} functions ({} lifted, {} rust, {} dropped), {} edges, {} indirect calls, {} access rows, {} regions, {} owners",
+        "wrote {}: {} functions ({} lifted, {} rust, {} dropped), {} edges, {} indirect calls, {} access rows, {} regions, {} owners, {} located sites ({} residue), {} live-in rows",
         db.display(),
         m.funcs.len(),
         by(Side::Lifted),
@@ -261,6 +271,9 @@ fn run_build(a: &Args) -> Result<()> {
         m.accesses.len(),
         m.regions.len(),
         m.owners.len(),
+        m.locations.len(),
+        m.locations.iter().filter(|l| l.verdict == "residue").count(),
+        m.live_in.len(),
     );
     Ok(())
 }

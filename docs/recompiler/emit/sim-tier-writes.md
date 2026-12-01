@@ -26,7 +26,12 @@ abstractly, joined at blocks, and every store's address is classified:
 After a direct call, the registers the callee's recovered signature may
 write become unknown, and ESP moves by the return address and the
 callee's `ret n`. Indirect calls and jumps are listed, not followed; their
-callees are outside this census, and the list is the coverage gap.
+callees are outside this census, and the list is the coverage gap. The
+closure and the signatures are the location analysis's
+([locate.md](../locate/locate.md)), which bounds each address instead of
+classifying it and gives every site it cannot bound a reason; its residue
+on the same closure is in its
+[2026-12-01 note](../locate/notes/2026-12-01-p0-p1-residue.md).
 
 The arena is allocated at run time, so whether a "field" or "reachable"
 store lands inside it is a run-time question. This page names the roots;

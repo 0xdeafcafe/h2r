@@ -42,6 +42,7 @@ runtime = { path = "crates/runtime/runtime" }
 ir = { path = "crates/recompiler/ir" }
 opt = { path = "crates/recompiler/opt" }
 lift = { path = "crates/recompiler/lift" }
+locate = { path = "crates/recompiler/locate" }
 emit = { path = "crates/recompiler/emit" }
 clif = { path = "crates/recompiler/clif" }
 wasmgen-abi = { path = "crates/recompiler/wasmgen-abi" }
@@ -162,6 +163,9 @@ opt-level = 2
 [profile.dev.package.lift]
 opt-level = 2
 [profile.dev.package.ir]
+opt-level = 2
+# The location analysis walks every function of the image (the disc tests).
+[profile.dev.package.locate]
 opt-level = 2
 [profile.dev.package.lifted]
 opt-level = 2

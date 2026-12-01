@@ -9,7 +9,7 @@ use analyze::access::{AccessTarget, CallVia};
 use analyze::{Analysis, is_code_section};
 use xbe::Xbe;
 
-use super::model::{Acc, Edge, Func, Indirect, Model, OwnerRow, Region, Side};
+use super::model::{Acc, Edge, Func, Indirect, LiveIn, Location, Model, OwnerRow, Region, Side};
 use crate::ghidra::export::Knowledge;
 
 /// What the repository says about the image: who owns which function, what
@@ -299,6 +299,50 @@ pub fn from_analysis(x: &Xbe, analysis: &Analysis, overlay: &Overlay) -> Model {
 }
 
 /// Where the database goes unless `--db` says: `~/Library/Caches/h2recomp/graph/h2.db`.
+/// Lift every function of the image and run the location analysis
+/// (`locate`): the `locations` rows, and the `live_in` rows of `callees`.
+pub fn locations(x: &Xbe, analysis: &Analysis, callees: &BTreeSet<u32>) -> anyhow::Result<(Vec<Location>, Vec<LiveIn>)> {
+    let lifter = lift::Lifter::new(analysis, x)?;
+    let all: Vec<u32> = analysis.functions.keys().copied().collect();
+    let image = locate::Closure::build(&all, usize::MAX, |pc| lifter.lift(pc));
+    let kernel: BTreeMap<u32, u32> = kernel::EXPORTS.iter().map(|e| (e.ordinal, e.cleanup())).collect();
+    let a = locate::analyse(&image.functions, &locate::XbeImage::new(x), &kernel);
+    Ok(location_rows(&a, callees))
+}
+
+/// [`locations`]' rows from a finished analysis.
+pub fn location_rows(a: &locate::Analysis, callees: &BTreeSet<u32>) -> (Vec<Location>, Vec<LiveIn>) {
+    use locate::report::{Verdict, verdict};
+    let mut rows = Vec::new();
+    for (&func, r) in &a.results {
+        for site in &r.sites {
+            let (v, class, reason) = match verdict(site) {
+                Verdict::Resolved(c) => ("resolved", c.name(), ""),
+                Verdict::Residue(why) => ("residue", "", why.name()),
+            };
+            rows.push(Location {
+                func,
+                site: site.pc,
+                op: site.op.name().to_owned(),
+                bytes: site.bytes,
+                verdict: v.to_owned(),
+                class: class.to_owned(),
+                reason: reason.to_owned(),
+                value: site.addr.to_string(),
+            });
+        }
+    }
+    let live = callees
+        .iter()
+        .filter_map(|&f| {
+            let l = locate::report::live_in(a, f)?;
+            let (regs, other, maybe) = l.describe();
+            Some(LiveIn { addr: f, regs, maybe, other, args: l.args })
+        })
+        .collect();
+    (rows, live)
+}
+
 pub fn default_db() -> std::path::PathBuf {
     let home = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_else(std::env::temp_dir);
     home.join("Library/Caches/h2recomp/graph/h2.db")

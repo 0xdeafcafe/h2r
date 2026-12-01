@@ -9,6 +9,9 @@ timeline = { path = "../../runtime/timeline" }
 ir.workspace = true
 opt.workspace = true
 lift.workspace = true
+# The closure and register liveness, shared with the location analysis
+# (docs/recompiler/locate/locate.md).
+locate.workspace = true
 analyze.workspace = true
 xbe.workspace = true
 # The machine compile budget the build workers share (budget.rs).
