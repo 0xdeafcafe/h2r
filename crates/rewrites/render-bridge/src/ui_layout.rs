@@ -109,9 +109,14 @@ pub fn group_fit(
     if let Anchor::Point(point) = anchor
         && !projected_points_fitted
     {
-        // The tracked point is in the retail lens. Move its centre with
-        // the world; the artwork is fitted about that point.
-        fit[2] += (point[0] - (view[0] + view[2] * 0.5)) * (projection_factor - 1.0);
+        // The tracked point is in the retail lens. Move it with the world
+        // as the projection does: each axis from the view's centre by that
+        // axis's lens term (`canvas_fit::Lens::from_factor`: a wide window
+        // widens x, a narrow one shortens y). The artwork is fitted about
+        // that point.
+        let lens = canvas_fit::Lens::from_factor(projection_factor);
+        fit[2] += (point[0] - (view[0] + view[2] * 0.5)) * (lens.x - 1.0);
+        fit[3] += (point[1] - (view[1] + view[3] * 0.5)) * (lens.y - 1.0);
     }
     (fit != IDENTITY).then_some(fit)
 }
@@ -469,6 +474,46 @@ mod tests {
                 output.1 as f32 - at(fit, output, [0.0, 480.0])[1],
             );
             close(top, bottom);
+        }
+    }
+
+    /// The reticle: the guest projects the aim point (`0x001397b8`, the
+    /// centre anchor's y) and a mark's point in the retail 4:3 lens, and
+    /// the world is drawn through the window's lens (`canvas_fit::Lens`).
+    /// The fit puts the point where the world projects it, at every aspect,
+    /// field of view and view rectangle: the lens term on each axis moves
+    /// it from the view's centre; a projection already widened leaves it.
+    #[test]
+    fn the_reticle_stays_on_the_aim_point_the_world_projects_at_every_aspect_and_fov() {
+        let views = [(0, 0, 640, 480), (0, 0, 640, 240), (0, 240, 640, 240)];
+        let outputs = [(1440, 1080), (1920, 1200), (1920, 1080), (2520, 1080), (5120, 1440), (1080, 1920), (960, 1200)];
+        // The weapon's aim offset below the camera's forward, a mark off to the side.
+        let (back, side) = (0.12f32, 0.3f32);
+        for output in outputs {
+            let factor = canvas_fit::Lens::for_window(output).factor();
+            let lens = canvas_fit::Lens::for_window(output);
+            for fov in [70.0f32, 90.0, 110.0] {
+                // The vertical half-tangent the 4:3 camera gets from the horizontal field of view.
+                let t = (fov.to_radians() / 2.0).tan() * 0.75;
+                for view in views {
+                    let (x, y, w, h) = (view.0 as f32, view.1 as f32, view.2 as f32, view.3 as f32);
+                    let (cx, cy) = (x + w / 2.0, y + h / 2.0);
+                    // Retail projection of the aim point (x on the centre) and of a mark.
+                    let retail = [[cx, cy + back / t * h / 2.0], [cx + side / (t * w / h) * w / 2.0, cy + back / t * h / 2.0]];
+                    for point in retail {
+                        let world = [cx + (point[0] - cx) * lens.x, cy + (point[1] - cy) * lens.y];
+                        let fit = hud_fit(output, view, true, factor, false, Some((ANCHOR_CENTRE, point))).unwrap_or(IDENTITY);
+                        let placed = map_point(fit, point);
+                        close(placed[0], world[0]);
+                        close(placed[1], world[1]);
+                        // The guest's own widened projection gave `world` already.
+                        let fitted = hud_fit(output, view, true, factor, true, Some((ANCHOR_CENTRE, world))).unwrap_or(IDENTITY);
+                        let kept = map_point(fitted, world);
+                        close(kept[0], world[0]);
+                        close(kept[1], world[1]);
+                    }
+                }
+            }
         }
     }
 }

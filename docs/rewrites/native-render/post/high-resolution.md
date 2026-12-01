@@ -245,7 +245,7 @@ Widget bounds are in a 640x480 frame ([ui.md](../../../formats/tags/ui.md)). One
 |---|---|
 | a corner or an edge's middle, at a view edge | on the window's edge when the HUD layout is `Pinned`; on the edge of the safe area, the centred 4:3 box, when it is `Centered` |
 | an edge's middle or the centre, at the view's middle | on the window's middle |
-| a point the game projected (the crosshair, a tracked mark) | where it is, moved with the widened lens |
+| a point the game projected (the crosshair, a tracked mark) | where it is, moved from the view's centre by the lens term of each axis (x on a wide window, y on a narrow one), so it stays on what the world projects there at any aspect and field of view; test `the_reticle_stays_on_the_aim_point_the_world_projects_at_every_aspect_and_fov` |
 
 ```
  4:3                     16:9, pinned                    16:9, centred
