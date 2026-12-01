@@ -249,6 +249,7 @@ Worker variables (`[vars]` in wrangler.toml) and secrets. The names are `h2-live
 | `H2_LIVE_INVITE_ONLY` | Worker variable. `1`: account creation needs an invite. |
 | `H2_LIVE_PRIVATE` | Worker variable. `1`: reads need a token too. |
 | `H2_LIVE_BUILD` | Worker variable. The deployed commit, set by `deploy.sh` with `--var`. `/healthz` sends it as the `x-h2-build` header and the deploy check compares it. Unset on a deploy that bypasses the script. |
+| `H2_LIVE_PRUNE_KEEP` | `deploy.sh`. Deploys whose site blobs and host image tags survive the prune after a healthy deploy (default 5, at least 1); `--no-prune` skips it. |
 | `H2_LIVE_FORCE_CONTAINERS` | `deploy.sh`. `1`: roll the host container apps out even when the host image tag is unchanged (needed for a new `LIVE_MAX_HOSTS` or class change). |
 | `H2_LIVE_GAME_ART_URL` | Worker variable. Published game art, `<public bucket URL>/art/<stamp>` (what `h2 live assets publish` prints). `/art/game/*` redirects there and `/art/emblem/*` reads its manifest and masks. With it unset, both paths return 404 and the web app uses its own art pack. |
 

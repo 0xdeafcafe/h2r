@@ -280,6 +280,7 @@ what `wrangler r2 object put` takes, fails the deploy.
 |---|---|
 | Split | `web/scripts/halo2/site-blobs.ts`, run by deploy.sh on `web/dist/halo2` after the build: hashes each blob (SHA-256), moves it to `~/.cache/h2-live-worker/site-blobs/<sha256>` (`$H2_WORKER_HOME`) with an `index.tsv`, and writes the manifest `halo2/blobs.json` |
 | Upload | deploy.sh, before the deploy: `wrangler r2 object put <bucket>/site/<sha256> --remote` with the content type and `public, max-age=31536000, immutable`, for each blob the live Worker doesn't already serve ([live-worker-deploy.md](../../live/live-worker/live-worker-deploy.md#deploy), step 7) |
+| Prune | deploy.sh, after the health check: deletes `site/<sha256>` blobs that none of the last 5 deploys' lists (`site/deploys/<git sha>.tsv`) name ([live-worker-deploy.md](../../live/live-worker/live-worker-deploy.md#pruning)) |
 | Serve | `GET`/`HEAD /halo2/blob/<sha256>` in the Worker (`crates/live/live-worker/src/siteblob.rs`, `site_blob` in `entry.rs`) |
 | Resolve | `siteFile`/`siteUrl` in `web/src/halo2/siteBlobs.ts`; Studio's page does the same inline |
 

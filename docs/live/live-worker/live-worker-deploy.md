@@ -63,7 +63,7 @@ passes this config to Wrangler and removes its temporary copy on exit.
    production share `h2-live-blobs`, so both ask live.forbes.red; staging
    asks `$H2_LIVE_PUBLIC_URL`, and without it puts every blob again. A
    failed put stops the script before the deploy, so no page names a blob
-   the bucket lacks. Nothing is deleted.
+   the bucket lacks. Nothing is deleted here ([Pruning](#pruning)).
 8. **Key.** It asks for the key only if the Worker has no
    `H2_LIVE_SERVER_KEY` secret:
    - **staging:** it makes a fresh one;
@@ -80,6 +80,7 @@ passes this config to Wrangler and removes its temporary copy on exit.
    Worker has to exist to hold it). It is never printed.
 9. **Deploy.** `wrangler deploy --env <env>`; its failure stops the script.
 10. **Health.** `/healthz` and the discovery document's id.
+11. **Prune.** After a healthy deploy, see [Pruning](#pruning).
 
 `--dry-run` builds and bundles without signing in or uploading; it says
 how many site blobs a deploy would offer the bucket. `--skip-build` deploys
@@ -88,14 +89,41 @@ what `build/`, `web/dist` and `$H2_WORKER_HOME/site-blobs` already hold.
 The `site/` prefix is the deploy's own: none of the server's blobs
 (`live_server::blobs::PREFIXES`, `title/`, `retail-maps.sha256`) are under
 it, and `h2 live store copy` does not move it, since each deploy puts back
-what its build names. Blobs are content-addressed and never replaced or
-deleted, so each new build of a module adds one object; the lifter, the
-largest, is over 100 MiB. R2 bills storage by the GB-month and each put as
+what its build names. Blobs are content-addressed and never replaced, so
+each new build of a module adds one object; the lifter, the largest, is
+over 100 MiB. [Pruning](#pruning) deletes the ones no recent deploy names. R2 bills storage by the GB-month and each put as
 a Class A operation; reads through the Worker are Class B operations plus
 a Worker request each, with no egress charge, and a visitor's browser keeps
-each blob a year. Old blobs can be removed by hand
-(`bunx wrangler@4 r2 object delete <bucket>/site/<sha256> --remote`) once
-no deployed `blobs.json` names them.
+each blob a year.
+
+### Pruning
+
+Every deploy adds a 70 MiB engine module to R2 and a host image to the
+account's registry (Cloudflare caps container image storage at 50 GB per
+account), so a healthy deploy ends by deleting what no recent deploy needs.
+`prune` in deploy.sh does the wrangler calls; `crates/live/live-prune`
+decides what goes (unit-tested, `cargo xtask test -p live-prune`), and
+deploy.sh builds it with the Worker's toolchain.
+
+| What | Kept | Deleted |
+|---|---|---|
+| Site blobs | `site/<sha256>` named by the blob list of any of the newest `H2_LIVE_PRUNE_KEEP` deploys (default 5, this one among them) | the rest of the blobs named by a list that left the window |
+| Blob lists | `site/deploys/<git sha>.tsv`, one sha-256 per line, for the window's deploys | the lists that left the window |
+| Host images | tags of the window's deploys, the one just deployed and any a container application runs (staging's included) | other `h2-live-host` tags (`wrangler containers images delete`) |
+
+`site/deploys/index.tsv` (`unix time`, `git sha`, `host tag`, tab
+separated) is the inventory, because wrangler can't list R2. A deploy is
+recorded only after its health check passes. A blob put by a deploy that
+failed, and named by no later one, is in no list and stays until deleted
+by hand.
+
+A redeploy of a sha replaces its line. A kept deploy whose list is missing
+stops the blob pruning for that run. A build with uncommitted changes
+(`-dirty`) is not recorded and prunes nothing.
+
+A failed step warns and the deploy stands. `--no-prune` skips all of it.
+The window is what a `wrangler rollback` can reach: the Worker version
+rolled back to names blobs of an earlier deploy, so they stay.
 
 ### Deploy from CI
 

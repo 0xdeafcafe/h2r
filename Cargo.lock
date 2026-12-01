@@ -4222,6 +4222,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "live-prune"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "live-server"
 version = "0.1.0"
 dependencies = [

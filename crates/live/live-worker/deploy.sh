@@ -23,6 +23,7 @@
 #   --yes-production   required for cutover and production
 #   --skip-build       deploy what build/ and web/dist already hold
 #   --dry-run          build and bundle, deploy nothing (no sign-in needed)
+#   --no-prune         keep every old site blob and host image tag (see Pruning)
 #   --no-hosts         deploy without the dedicated host containers: a copy of
 #                      config with no container applications and LIVE_MAX_HOSTS
 #                      "0" (Live refuses host launches)
@@ -51,7 +52,15 @@
 # holds public code only: the game module comes with the private host-data
 # bundle. Without a staged h2 the deploy stops (or use --no-hosts).
 #
+# Pruning: after the health check passes, the R2 blobs and host image tags
+# that only deploys older than the newest 5 used are deleted
+# (docs/live/live-worker/live-worker-deploy.md, "Pruning"; the choices are
+# made by crates/live/live-prune). A failed prune warns and does not fail the
+# deploy.
+#
 # Environment:
+#   H2_LIVE_PRUNE_KEEP    deploys whose blobs and host image tags are kept
+#                         (default 5, at least 1)
 #   H2_LIVE_KEY_FILE      cutover/production: read the key from this file
 #                         (the machine server's server.key) instead of asking
 #   H2_LIVE_PUBLIC_URL    staging: the workers.dev address, for discovery
@@ -70,7 +79,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../../.." && pwd)
 
 usage() {
-    sed -n '2,66p' "$0" | sed 's/^# \{0,1\}//' >&2
+    sed -n '2,75p' "$0" | sed 's/^# \{0,1\}//' >&2
     exit 2
 }
 
@@ -79,6 +88,7 @@ yes_production=0
 skip_build=0
 dry_run=0
 no_hosts=0
+no_prune=0
 for arg in "$@"; do
     case "$arg" in
         staging | cutover | production) env_name=$arg ;;
@@ -86,6 +96,7 @@ for arg in "$@"; do
         --skip-build) skip_build=1 ;;
         --dry-run) dry_run=1 ;;
         --no-hosts) no_hosts=1 ;;
+        --no-prune) no_prune=1 ;;
         -h | --help) usage ;;
         *) echo "deploy.sh: unknown argument $arg" >&2; usage ;;
     esac
@@ -442,6 +453,109 @@ if [ -n "$key" ]; then
     key=""
 fi
 
+# ---- prune ----
+# After a healthy deploy: record this deploy in the bucket, then delete what
+# only older deploys used. site/deploys/index.tsv lists the deploys (time,
+# sha, host image tag) and site/deploys/<sha>.tsv each one's blobs; the
+# newest H2_LIVE_PRUNE_KEEP stay (the rollback window). Nothing here fails
+# the deploy: it has already gone out.
+prune() {
+    [ "$no_prune" = 0 ] || { echo "prune: --no-prune; nothing deleted"; return 0; }
+    keep=${H2_LIVE_PRUNE_KEEP:-5}
+    case "$keep" in '' | *[!0-9]* | 0) echo "prune: H2_LIVE_PRUNE_KEEP=$keep is not a positive number; nothing deleted"; return 0 ;; esac
+    case "$build_id" in *-dirty | unknown) echo "prune: build $build_id is not a commit; nothing deleted"; return 0 ;; esac
+    step "prune: blobs and host images of deploys older than the newest $keep"
+    helper=$(PATH="$home/cargo/bin:$PATH" RUSTUP_HOME="$home/rustup" CARGO_HOME="$home/cargo" \
+        RUSTC_WRAPPER='' CARGO_TARGET_DIR="$home/target" sh -c '
+        cd "$1" && cargo build -q --release -p live-prune &&
+        echo "$CARGO_TARGET_DIR/release/live-prune"' sh "$repo") || {
+        echo "prune: could not build crates/live/live-prune; nothing deleted"
+        return 0
+    }
+    work=$(mktemp -d "${TMPDIR:-/tmp}/h2-live-prune.XXXXXX") || return 0
+    tab=$(printf '\t')
+    sha=$build_id
+    r2() { wrangler r2 object "$@" --remote </dev/null; }
+    # The deploys' index, this deploy's blob list, and the new index.
+    r2 get "$bucket/site/deploys/index.tsv" --file "$work/index.tsv" >/dev/null 2>&1 || : > "$work/index.tsv"
+    if [ -f "$site_blobs/index.tsv" ]; then cut -f1 "$site_blobs/index.tsv" > "$work/cur.tsv"; else : > "$work/cur.tsv"; fi
+    "$helper" index --keep "$keep" --index "$work/index.tsv" --sha "$sha" --time "$(date +%s)" \
+        --host-tag "${host_tag:-}" --out "$work/new-index.tsv" > "$work/drops" ||
+        { rm -rf "$work"; echo "prune: the index is unusable; nothing deleted"; return 0; }
+    r2 put "$bucket/site/deploys/$sha.tsv" --file "$work/cur.tsv" --content-type text/tab-separated-values >/dev/null ||
+        { rm -rf "$work"; echo "prune: could not record this deploy's blob list; nothing deleted"; return 0; }
+    r2 put "$bucket/site/deploys/index.tsv" --file "$work/new-index.tsv" --content-type text/tab-separated-values >/dev/null ||
+        { rm -rf "$work"; echo "prune: could not write the index; nothing deleted"; return 0; }
+    # Blob lists: the window's, and the ones that left it.
+    kept_args=""
+    drop_args=""
+    while IFS=$tab read -r _ s _; do
+        [ -n "$s" ] || continue
+        if r2 get "$bucket/site/deploys/$s.tsv" --file "$work/kept-$s.tsv" >/dev/null 2>&1; then
+            kept_args="$kept_args --kept $work/kept-$s.tsv"
+        else
+            # A kept deploy whose list is gone: its blobs are unknown, so delete none.
+            echo "prune: no blob list for kept deploy $s; no blob is deleted"
+            rm -rf "$work"
+            return 0
+        fi
+    done < "$work/new-index.tsv"
+    while read -r _ s; do
+        [ -n "$s" ] || continue
+        if r2 get "$bucket/site/deploys/$s.tsv" --file "$work/drop-$s.tsv" >/dev/null 2>&1; then
+            drop_args="$drop_args --dropped $work/drop-$s.tsv"
+        fi
+    done < "$work/drops"
+    deleted=0
+    if [ -n "$drop_args" ]; then
+        # shellcheck disable=SC2086
+        "$helper" blobs $kept_args $drop_args > "$work/doomed" || : > "$work/doomed"
+        while read -r hash; do
+            [ -n "$hash" ] || continue
+            if r2 delete "$bucket/site/$hash" >/dev/null 2>&1; then
+                deleted=$((deleted + 1))
+            else
+                echo "prune: warning: could not delete site/$hash"
+            fi
+        done < "$work/doomed"
+    fi
+    while read -r _ s; do
+        [ -n "$s" ] || continue
+        r2 delete "$bucket/site/deploys/$s.tsv" >/dev/null 2>&1 ||
+            echo "prune: warning: could not delete site/deploys/$s.tsv"
+    done < "$work/drops"
+    echo "prune: $deleted site blobs deleted; $(grep -c . "$work/drops" || true) old deploy lists dropped"
+    # Host images: the window's tags, the one just deployed and any a
+    # container application runs stay.
+    if [ "$hosts_on" = 1 ] && [ -n "${host_tag:-}" ]; then
+        keep_tags="--keep $host_tag"
+        while IFS=$tab read -r _ _ t; do
+            [ -z "$t" ] || keep_tags="$keep_tags --keep $t"
+        done < "$work/new-index.tsv"
+        if wrangler containers images list --json > "$work/images.json" 2>/dev/null &&
+            wrangler containers list --json > "$work/apps.json" 2>/dev/null; then
+            # shellcheck disable=SC2086
+            if "$helper" tags --images "$work/images.json" --apps "$work/apps.json" $keep_tags > "$work/old-tags"; then
+                n=0
+                while read -r t; do
+                    [ -n "$t" ] || continue
+                    if wrangler containers images delete "h2-live-host:$t" </dev/null >/dev/null 2>&1; then
+                        n=$((n + 1))
+                    else
+                        echo "prune: warning: could not delete h2-live-host:$t"
+                    fi
+                done < "$work/old-tags"
+                echo "prune: $n old host image tags deleted"
+            else
+                echo "prune: could not read the registry's tags; none deleted"
+            fi
+        else
+            echo "prune: could not list the registry or the container apps; no image tags deleted"
+        fi
+    fi
+    rm -rf "$work"
+}
+
 step "health: /healthz must answer with build $build_id"
 base=$url
 [ "$env_name" = production ] && base="https://$server_id"
@@ -491,4 +605,5 @@ echo "$base/.well-known/h2live.json id: $(curl -fsS "$base/.well-known/h2live.js
 if [ "$env_name" = staging ] && [ -z "${H2_LIVE_PUBLIC_URL:-}" ]; then
     echo "discovery names https://$server_id; to name $base, deploy again with H2_LIVE_PUBLIC_URL=$base"
 fi
+prune || echo "prune: failed; the deploy stands"
 echo "deployed $env_name"
