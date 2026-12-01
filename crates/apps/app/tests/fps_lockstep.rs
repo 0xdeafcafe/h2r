@@ -151,6 +151,41 @@ fn every_fps_setting_leaves_the_guest_trace_identical() {
     }
 }
 
+/// Settings never change determinism (docs/rewrites/sim-render-split.md):
+/// under a fixed scale the frame cap leaves the tick rate and the trace
+/// alone. At 1.5x every guest frame is released 1/1.5 of its guest time
+/// in, at every setting, and the trace is real time's.
+#[test]
+fn a_fixed_scale_keeps_its_tick_rate_at_every_fps_setting() {
+    let log = recording();
+    let (replayer, _) = Replayer::new(log.clone());
+    let (real, _) = play(AppConfig::default(), Box::new(replayer));
+    for target in FpsTarget::ALL {
+        let (replayer, _) = Replayer::new(log.clone());
+        let config = AppConfig {
+            fps: target,
+            pacing: app::PacePolicy::scaled(1.5).unwrap(),
+            ..AppConfig::default()
+        };
+        let (trace, shown) = play(config, Box::new(replayer));
+        let v = compare(&real, &trace);
+        assert!(v.identical(), "{target}: {v}");
+        for (i, &wall) in shown.released.iter().enumerate() {
+            let guest = app::pacing::ticks_to_duration((i as u64 + 1) * synthetic::FRAME_TICKS);
+            let due = guest.as_nanos() as f64 / 1.5;
+            assert!(
+                (wall.as_nanos() as f64 - due).abs() < 1_000.0,
+                "{target}: frame {}: {wall:?}",
+                i + 1
+            );
+        }
+        // 45 ticks a wall second (the 60 frames take 1.33 s).
+        let first_second = shown.released.iter().filter(|&&t| t <= Duration::from_secs(1)).count();
+        assert_eq!(first_second, 45, "{target}");
+        assert_eq!(shown.taken, u64::from(FRAMES), "{target}: every guest frame reaches the screen");
+    }
+}
+
 #[test]
 fn explicitly_unpaced_play_exposes_the_fast_hosts_tick_rate() {
     let config = AppConfig {

@@ -32,6 +32,42 @@ pub struct RunOpts {
     pub movies: crate::movies_glue::Movies,
 }
 
+/// Guest seconds a wall second, as the host paces them ([`Host::game_speed`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum GameSpeed {
+    /// Held to wall time (`h2 play`'s default), or not paced by a host at
+    /// all (headless runs): nothing changes.
+    #[default]
+    RealTime,
+    /// Held to this many times wall time (`h2 play --speed X`, not 1).
+    Scaled(f64),
+    /// Not held (`h2 play --unpaced`): as fast as the host runs it.
+    Unpaced,
+}
+
+impl GameSpeed {
+    /// How a logical audio output plays guest time at this speed; `None`
+    /// at real time, which keeps the output it always had.
+    #[cfg(feature = "local-io")]
+    pub fn audio(self) -> Option<dsound::Speed> {
+        match self {
+            GameSpeed::RealTime => None,
+            GameSpeed::Scaled(x) => Some(dsound::Speed::Fixed(x)),
+            GameSpeed::Unpaced => Some(dsound::Speed::Measured),
+        }
+    }
+
+    /// The movie clock's rate: guest seconds a wall second when fixed.
+    /// Unpaced keeps the wall clock: a playing movie's `BinkWait` spins
+    /// charge it to guest time, so guest time runs at 1 while it plays.
+    pub fn movie_rate(self) -> f64 {
+        match self {
+            GameSpeed::Scaled(x) => x,
+            GameSpeed::RealTime | GameSpeed::Unpaced => 1.0,
+        }
+    }
+}
+
 /// What a run ended with, for callers and docs.
 pub struct RunReport {
     pub outcome: String,
@@ -76,6 +112,11 @@ pub struct Host {
     #[cfg(feature = "gpu")]
     /// The window runs unpaced: every sealed scene must reach the viewer.
     pub unpaced_display: bool,
+    /// How fast the host's pacer runs guest time against wall time
+    /// (`h2 play --speed`, `--unpaced`). Guest time is the clock: away from
+    /// real time, sound renders on it and plays at its speed, and movies
+    /// run at it (docs/apps/app/app.md, "Pacing").
+    pub game_speed: GameSpeed,
     #[cfg(feature = "local-io")]
     /// Where the logical-time audio output plays (an audio device), instead
     /// of a `NullSink` (`dsound_glue::install_with_sink`).

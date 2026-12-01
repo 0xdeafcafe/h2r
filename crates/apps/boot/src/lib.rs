@@ -1217,20 +1217,28 @@ fn run_configured(
                 // compare or record the machine (lockstep, a replay, a sim
                 // match, a theater export's sound) keep logical time
                 // (docs/platform/dsound/dsound.md, "Real-time output").
+                // Away from real time (`--speed`, `--unpaced`) guest time is
+                // the clock: the output renders on it and plays it at the
+                // game's speed (docs/platform/dsound/dsound.md, "Game speed").
                 let compared = lockstep_on || replaying || sim_mode.is_some();
-                let clock = if compared || host.film_capture.is_some() {
+                let speed = host.game_speed.audio();
+                let clock = if compared || host.film_capture.is_some() || speed.is_some() {
                     dsound_glue::AudioClock::Logical
                 } else {
                     dsound_glue::AudioClock::from_env()
                 };
-                Some(dsound_glue::install_with_sinks(
+                let audio = dsound_glue::install_with_sinks(
                     &loaded.runtime,
                     &k,
                     xbe_bytes,
                     open,
                     pad,
                     clock,
-                )?)
+                )?;
+                if let Some(speed) = speed {
+                    audio.output.set_speed(speed);
+                }
+                Some(audio)
             }
             (true, None) => Some(dsound_glue::install(&loaded.runtime, &k, xbe_bytes)?),
         }
@@ -1782,6 +1790,7 @@ fn run_configured(
                 .map(dsound_glue::Audio::mixer),
             #[cfg(not(feature = "local-io"))]
             None,
+            host.game_speed.movie_rate(),
         );
         if allow_attract && mode == bink_hle::Mode::Playback {
             attract.install(&mut features, agent.as_ref().map(|a| &a.agent))?;

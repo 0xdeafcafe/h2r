@@ -117,7 +117,7 @@ or has failed. Restart to use the finished clang build.
 Flags: `--out DIR`, `--data DIR`, `--slices N` (unlimited by
 default), `--transfers N`, `--aspect 4:3|16:9|source` (default play shape follows the drawable), `--scaling
 fit|integer|stretch`, `--nearest`, `--fullscreen`, `--no-audio`,
-`--no-gamepads`, `--no-vsync`, `--unpaced`, `--fps 30|60|120|uncapped`,
+`--no-gamepads`, `--no-vsync`, `--unpaced`, `--speed X` ([Pacing](#pacing)), `--fps 30|60|120|uncapped`,
 `--no-watermark`, `--no-mappack` (or `H2_MAPPACK=0`; a `mappack.iso` beside the
 disc is otherwise installed into `--data` once, docs/formats/content/map-pack.md), `--bindings FILE` (docs/platform/input/input.md
 TOML), `--icons auto|xbox|xbox360|playstation|keyboard|remote|steam` (button pictures in
@@ -160,8 +160,11 @@ How it is wired (all through `boot::run_hosted` and `boot::Host`, docs/runtime/b
 2. **D3D**: `d3d::GfxBackend::new(host.gfx_context()).on_present(host.present_hook())`,
    installed with `d3d_glue::install_with` (same write barrier, clocked
    vblanks, diagnostics and stopgaps as the headless run).
-3. **Audio**: boot's DirectSound output (audio-live) with **logical pacing
-   into a real device sink**: `Host::audio_sink` opens
+3. **Audio**: boot's DirectSound output (audio-live) into a real device
+   sink. At real time it renders on its own real-time clock
+   ([dsound.md](../../platform/dsound/dsound.md#real-time-output)); with
+   `--speed` or `--unpaced` it uses **logical pacing**, below, and plays at
+   the game's speed ([Pacing](#pacing)). `Host::audio_sink` opens
    `audio::output::DeviceSink::open_default()` on the output thread (a
    `NullSink` if there is no device or with `--no-audio`). Audio time is the
    kernel's logical time, advanced by boot after every slice exactly as in a
@@ -323,6 +326,37 @@ after each scheduler slice and each audio-only idle advance. A lead over
 or a pause rebases the clocks. All four Frame Rate choices use the same
 policy. The explicit benchmark option `--unpaced` selects
 `PacePolicy::Unpaced` and skips these sleeps.
+
+`--speed X` selects `PacePolicy::Scaled` (`PacePolicy::scaled`, 0.125 to
+8): the pacer holds guest time to X times wall time, the same allowances
+counted in wall time. `scaled(1.0)` is `REAL_TIME` itself, so real-time
+play has one path. The pacer never reads the frame rate, so under a fixed
+scale `--fps` changes the window and not the tick rate: 30 × X ticks a wall
+second at every setting, and the same trace
+(`fps_lockstep.rs`, `a_fixed_scale_keeps_its_tick_rate_at_every_fps_setting`).
+
+### One clock: guest time
+
+Guest time is the clock. The game reads only the kernel's logical clock,
+so whatever runs on it keeps the game's speed; what the host times on the
+wall clock follows the guest's speed only if it is told it.
+
+| Clock | Runs on | At `--speed X` / `--unpaced` |
+|---|---|---|
+| Kernel time: `KeQueryPerformanceCounter`, `KeTickCount`, `KeQuerySystemTime`, timers, vblanks (`kernel/src/clock.rs`) | guest | the pacer runs it at X, or free |
+| Sim ticks, script sleeps, physics, AI, the sound system's dialogue timing, subtitles (`cinematic_subtitle`), HUD message timers, retail UI timers | guest (vblanks and kernel time) | follow it |
+| Sound and dialogue output (`dsound` output, `boot::dsound_glue`) | wall at real time (`Pacing::Realtime`); guest otherwise | logical pacing, played at X or the measured guest speed ([dsound.md](../../platform/dsound/dsound.md#game-speed)) |
+| Movies (`bink-hle` movie clock) | wall | `ScaledClock` at X; unpaced, wall (its `BinkWait` spins hold guest time to it) |
+| The display: redraw schedule, 60/120 fps blends (`fps.rs`, `frame-scene/display.rs`) | wall, between scenes as they arrive | follows the scene cadence; changes no tick |
+| Our UI kit's dialog-close timing (`ui_kit/lifecycle.rs`) and HUD kit motion (`hud_kit.rs`) | wall | not yet scaled |
+| Input debounce (`ui_kit/screen.rs`), stream decode waits, perf counters | wall | about the host, not the game |
+
+Sound renders on guest time and plays with a plain linear resample at the
+guest/wall ratio, not a pitch-preserving stretch: frame `n` is due at
+guest time `n / rate` exactly, the resample is the one the playout already
+runs (no new DSP), and at 1 it multiplies by exactly 1, so real time plays
+the samples it always played (`real_time_plays_the_samples_it_always_played`).
+A 2× game sounds an octave up, as a tape played fast does.
 
 `VBlank` is the refresh arithmetic in guest ticks (`NTSC` 60000/1001 Hz,
 `HZ60`, `PAL50`): `count_at(ticks)`, `time_of(n)`, `next_after(ticks)`. The

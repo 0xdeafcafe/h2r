@@ -628,7 +628,7 @@ never reached the guest. `StreamHealth::unrouted_frames` counts on the
 
 ### Real-time output
 
-`h2 play` (and `h2host`) render on the output's own clock:
+`h2 play` at real time (and `h2host`) render on the output's own clock:
 `Pacing::Realtime { playout }`, picked by `boot::dsound_glue::AudioClock`.
 The logical output trailed wall time by every slow frame. In `h2 play`
 nothing makes logical time catch up, so a frame over budget drained the
@@ -681,7 +681,8 @@ running guest at its next safe point, as device pacing's `do_work` does.
 lockstep (`H2_LOCKSTEP`, `H2_INPUT_RECORD`, `H2_INPUT_REPLAY`), a replay,
 a sim match, and a theater export's sound (`Host::film_capture`). Headless
 runs (`h2 run`, `h2 serve`, tests) never had a device sink and stay
-logical. `H2_AUDIO_CLOCK=logical` turns the real-time output off.
+logical, and so does `h2 play` away from real time ("Game speed", below).
+`H2_AUDIO_CLOCK=logical` turns the real-time output off.
 
 Movie sound (`bink-hle`) is a stream in the same mixer, timed on the wall
 clock; under the real-time output it is consumed at wall rate too, so the
@@ -694,6 +695,48 @@ Tests: `realtime_pacing_keeps_the_device_fed_through_a_stalled_frame`
 never runs dry and packets complete in order), and
 `the_real_time_lead_tops_the_device_up_and_keeps_time_with_no_device`
 (`output::sim`).
+
+### Game speed
+
+`h2 play --speed X` and `--unpaced` run guest time faster or slower than
+wall time ([app.md](../../apps/app/app.md#pacing)). Guest time is the
+clock, so the output renders on it: `boot` picks the logical output
+(`AudioClock::Logical`) whenever `Host::game_speed` is not real time, and
+gives it `Output::set_speed` (`output.rs`, `Speed`):
+
+| `Host::game_speed` | `Speed` | plays at |
+|---|---|---|
+| `RealTime` | (none: `Pacing::Realtime`, unchanged) | 1 |
+| `Scaled(X)` | `Fixed(X)` | X |
+| `Unpaced` | `Measured` | `SpeedMeter`: logical time gained over the last second of wall time, over that second |
+
+`advance_to` renders frame `n` at logical time `n / rate`, as at 1, so
+guest-visible audio state is the same at any speed. The output thread
+plays the queue at `rate × speed` frames a wall second:
+
+- `Feed`'s step is `rate × speed / device rate` (times the jitter buffer's
+  trim), and its fill counts queued frames at `rate × speed`, so the
+  playout's targets stay in wall time. The side output does the same.
+- The resample is the playout's own linear one, a plain resample: a sound
+  lasts its guest time and is pitched by the speed (2× is an octave up).
+  A pitch-preserving stretch was not chosen. It would smear the transients
+  the game times to the frame, and at 1 the plain path is exactly the old
+  one.
+- The queues keep `speed` times their frames (`MAX_SPEED`, 8, when
+  measured), so the same wall time of audio fits.
+
+`SpeedMeter` holds its last speed while logical time stands still for 50
+ms (a pause, a host stall) and measures afresh once it moves, so a pause
+does not drag the pitch down after it. It is clamped to 0.125..8.
+
+Tests (`output::sim`): `a_fixed_speed_plays_guest_time_at_that_speed_and_pitch`
+(0.5×, 2× and 3×: every rendered frame played, the 220 Hz tone heard at
+220 × X within 1%, clean from 1× up; at 0.5× one gap while the lead grows
+to a frame's burst), `played_at_one_speed_a_faster_guest_overflows_the_queue`,
+`real_time_plays_the_samples_it_always_played` (hashes of the level and
+44.1 kHz runs taken with the code before speed existed),
+`the_meter_reads_guest_seconds_a_wall_second`,
+`the_queue_holds_the_same_wall_time_at_any_speed`.
 
 ### Playout: the jitter buffer (logical pacing)
 

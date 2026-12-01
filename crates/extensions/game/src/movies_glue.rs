@@ -189,8 +189,16 @@ pub fn describe(disc: &bink_hle::BikSource, transcodes: &bink_hle::Selection) ->
 fn with_source(
     source: Option<Arc<dyn bink_hle::MovieSource>>,
     mixer: Option<Arc<Mutex<audio::Mixer>>>,
+    rate: f64,
 ) -> Arc<bink_hle::BinkHle> {
-    let hle = bink_hle::BinkHle::new(source);
+    // Movie time runs at the game's speed (`GameSpeed::movie_rate`); at 1
+    // it is the wall clock itself.
+    let hle = if rate == 1.0 {
+        bink_hle::BinkHle::new(source)
+    } else {
+        let clock = bink_hle::ScaledClock::new(bink_hle::SystemClock::default(), rate);
+        bink_hle::BinkHle::with_clock(source, Arc::new(clock))
+    };
     if let Some(m) = mixer {
         hle.set_audio_out(Arc::new(bink_hle::MixerAudio::new(m)));
     }
@@ -199,7 +207,8 @@ fn with_source(
 
 /// Installs the movie HLE and returns the idle timer's per-movie guard.
 /// `disc_files` are the disc's movies ([`disc_files`]), played first;
-/// transcodes in the movie directory play what the disc lacks.
+/// transcodes in the movie directory play what the disc lacks. Movie time
+/// runs `rate` times wall time (`GameSpeed::movie_rate`).
 #[cfg(feature = "movie-playback")]
 pub fn install(
     rt: &runtime::Runtime,
@@ -208,6 +217,7 @@ pub fn install(
     disc_files: Vec<(String, vfs::FileSource)>,
     why_off: Option<&str>,
     mixer: Option<Arc<std::sync::Mutex<audio::Mixer>>>,
+    rate: f64,
 ) -> (
     bink_hle::Mode,
     Arc<bink_hle::BinkHle>,
@@ -237,7 +247,7 @@ pub fn install(
         (false, None) => Some(Arc::new(bik)),
         (false, Some(t)) => Some(Arc::new(bink_hle::FirstOf(vec![Arc::new(bik), t]))),
     };
-    let hle = with_source(source, mixer);
+    let hle = with_source(source, mixer, rate);
     let mut mode = bink_hle::Mode::Skip;
     rt.edit_dispatch(|d| mode = bink_hle::register(d, &hle).0);
     logging::info!(target: "movies", "{line}");
@@ -264,7 +274,7 @@ pub fn install_from_disc(
         return (bink_hle::Mode::Skip, hle);
     }
     let line = format!("playback ({bik})");
-    let hle = with_source(Some(Arc::new(bik)), mixer);
+    let hle = with_source(Some(Arc::new(bik)), mixer, 1.0);
     let mut mode = bink_hle::Mode::Skip;
     rt.edit_dispatch(|d| mode = bink_hle::register(d, &hle).0);
     logging::info!(target: "movies", "{line}");
@@ -280,6 +290,7 @@ pub fn install(
     _disc_files: Vec<(String, vfs::FileSource)>,
     why_off: Option<&str>,
     _mixer: Option<Arc<std::sync::Mutex<audio::Mixer>>>,
+    _rate: f64,
 ) -> (
     bink_hle::Mode,
     Arc<bink_hle::BinkHle>,
@@ -319,7 +330,7 @@ mod tests {
             bink_hle::Selection::NoneInstalled(dir.clone())
         );
         let rt = runtime::Runtime::new(runtime::Guest::new(), runtime::Dispatch::default());
-        let (mode, hle, _) = install(&rt, &Movies::Dir(dir.clone()), &disc, Vec::new(), None, None);
+        let (mode, hle, _) = install(&rt, &Movies::Dir(dir.clone()), &disc, Vec::new(), None, None, 1.0);
         assert_eq!(mode, bink_hle::Mode::Skip);
         assert!(!hle.has_source());
         let _ = std::fs::remove_dir_all(&dir);
@@ -366,13 +377,13 @@ mod tests {
         assert_eq!(describe(&bink_hle::BikSource::new(), &none), none.to_string());
 
         let rt = runtime::Runtime::new(runtime::Guest::new(), runtime::Dispatch::default());
-        let (mode, hle, _) = install(&rt, &Movies::Dir(dir.clone()), &disc, files.clone(), None, None);
+        let (mode, hle, _) = install(&rt, &Movies::Dir(dir.clone()), &disc, files.clone(), None, None, 1.0);
         assert_eq!(mode, bink_hle::Mode::Playback);
         assert!(hle.has_source());
         // Off and a skipping run ignore the disc.
-        let (mode, _, _) = install(&rt, &Movies::Off, &disc, files.clone(), None, None);
+        let (mode, _, _) = install(&rt, &Movies::Off, &disc, files.clone(), None, None, 1.0);
         assert_eq!(mode, bink_hle::Mode::Skip);
-        let (mode, _, _) = install(&rt, &Movies::Auto, &disc, files.clone(), Some("lockstep"), None);
+        let (mode, _, _) = install(&rt, &Movies::Auto, &disc, files.clone(), Some("lockstep"), None, 1.0);
         assert_eq!(mode, bink_hle::Mode::Skip);
         // The browser's install: the disc's or nothing.
         let (mode, hle) = install_from_disc(&rt, &files, None);

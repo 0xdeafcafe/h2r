@@ -22,7 +22,7 @@ const USAGE: &str = "usage:
   h2 play <disc.iso> [--out DIR] [--tier auto|bridge|fast|clang] [--data DIR] [--transfers N] [--slices N]
           [--aspect source|4:3|16:9] [--scaling fit|integer|stretch] [--nearest] [--fullscreen]
           [--title TEXT] [--tile I/N]
-          [--no-audio] [--no-gamepads] [--no-vsync] [--unpaced] [--bindings FILE] [--status]
+          [--no-audio] [--no-gamepads] [--no-vsync] [--unpaced | --speed X] [--bindings FILE] [--status]
           [--fps 30|60|120|uncapped] [--input-timeline FILE] [--frame-stats] [--no-watermark] [--no-mappack] [--no-halo1]
           [--movies DIR | --no-movies] [--film FILE]
           [--live | --live-server URL | --live-local | --offline] [--gamertag NAME] [--invite CODE]
@@ -77,6 +77,11 @@ guest presents. At 60, 120 or uncapped it repeats the newest picture between
 guest frames unless host interpolation or reprojection is enabled.
 --unpaced disables guest wall-clock pacing for benchmarks. For normal-speed
 gameplay with unrestricted window redraws, use --fps uncapped.
+--speed X holds the game at X times real time (0.125 to 8; 1 is real time).
+Guest time stays the clock: away from real time (--speed or --unpaced) sound
+and dialogue render on it and play at the game's speed (resampled, so pitched
+with it), movies run at X, and --fps changes only the window, never the tick
+rate.
 The Video screen saves frame rate and resolution in <data>/settings.toml.
 Native resolution follows the window in physical pixels. H2_RESOLUTION
 accepts native or WIDTHxHEIGHT; H2_RENDER_SCALE accepts a legacy multiplier.
@@ -395,6 +400,11 @@ fn hosted(
         presenter: Some(presenter),
         gfx_view: Some(view),
         unpaced_display: host.pace_policy() == app::PacePolicy::Unpaced,
+        game_speed: match host.pace_policy().speed() {
+            None => boot::run_opts::GameSpeed::Unpaced,
+            Some(x) if x == 1.0 => boot::run_opts::GameSpeed::RealTime,
+            Some(x) => boot::run_opts::GameSpeed::Scaled(x),
+        },
         audio_sink: Some(audio_sink(audio, boot::audio_spatial_wanted())),
         voice_io: Some(voice::host::HostVoiceIo::opener()),
         pad_speaker,
@@ -659,6 +669,14 @@ pub(crate) fn run_with_theater(
                 });
             }
             "--unpaced" => config.pacing = app::PacePolicy::Unpaced,
+            "--speed" => {
+                let v = val()?;
+                config.pacing = v
+                    .parse::<f64>()
+                    .ok()
+                    .and_then(app::PacePolicy::scaled)
+                    .with_context(|| format!("--speed {v}: a number from 0.125 to 8\n\n{USAGE}"))?;
+            }
             "--status" => config.log_status = true,
             "--no-watermark" => no_watermark = true,
             "--frame-stats" => {

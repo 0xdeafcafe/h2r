@@ -158,6 +158,90 @@ impl Default for Playout {
 /// cents, below what is heard on game audio.
 pub const MAX_RATE_TRIM: f64 = 0.005;
 
+/// How fast guest time runs against wall time, for playing what logical
+/// pacing renders ([`Output::set_speed`]; docs/platform/dsound/dsound.md,
+/// "Game speed"). Guest time is the clock: the mixer renders frame `n` at
+/// logical time `n / rate`, and the thread plays the queue at `speed` times
+/// its rate, a plain resample, so a sound lasts its guest time on the wall
+/// clock (and is pitched by the same factor, as a tape played fast is).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Speed {
+    /// Guest seconds a wall second, set by the runner's pacer (`h2 play
+    /// --speed`). 1 is real time, and plays exactly as before any speed.
+    Fixed(f64),
+    /// Measured from the logical time [`Output::advance_to`] is given
+    /// against the wall clock ([`SpeedMeter`]): an unpaced runner.
+    Measured,
+}
+
+/// Slowest and fastest playback speeds, guest seconds a wall second.
+pub const MIN_SPEED: f64 = 0.125;
+pub const MAX_SPEED: f64 = 8.0;
+
+/// Guest seconds per wall second, from samples of the logical clock: the
+/// logical time gained over the last [`SpeedMeter::WINDOW`] of wall time,
+/// over that wall time. Logical time that stands still for
+/// [`SpeedMeter::STALL`] (a pause, a load waiting on the host) holds the
+/// last speed and starts a fresh window when it moves again, so a pause
+/// does not drag the pitch down after it. Pure: the caller supplies both
+/// clocks.
+#[derive(Clone, Debug)]
+pub struct SpeedMeter {
+    /// (wall, logical ticks), oldest first.
+    samples: VecDeque<(Duration, u64)>,
+    /// Wall time logical time last moved.
+    moved: Duration,
+    speed: f64,
+}
+
+impl Default for SpeedMeter {
+    fn default() -> Self {
+        Self { samples: VecDeque::new(), moved: Duration::ZERO, speed: 1.0 }
+    }
+}
+
+impl SpeedMeter {
+    /// The span a measurement covers.
+    pub const WINDOW: Duration = Duration::from_secs(1);
+    /// The shortest span measured from: until then the speed holds.
+    pub const MIN_SPAN: Duration = Duration::from_millis(100);
+    /// Logical time standing still this long is a stall.
+    pub const STALL: Duration = Duration::from_millis(50);
+
+    /// Records logical time `ticks` (100 ns) at wall time `now` and returns
+    /// the speed, clamped to [`MIN_SPEED`]..=[`MAX_SPEED`]; 1 until the first
+    /// measurement.
+    pub fn record(&mut self, now: Duration, ticks: u64) -> f64 {
+        match self.samples.back() {
+            Some(&(_, last)) if ticks == last => {
+                if now.saturating_sub(self.moved) >= Self::STALL {
+                    self.samples.clear();
+                    self.samples.push_back((now, ticks));
+                }
+                return self.speed;
+            }
+            Some(&(_, last)) if ticks < last => self.samples.clear(),
+            _ => {}
+        }
+        self.moved = now;
+        self.samples.push_back((now, ticks));
+        while self.samples.len() > 2 && self.samples[1].0 + Self::WINDOW <= now {
+            self.samples.pop_front();
+        }
+        let (t0, g0) = self.samples[0];
+        let wall = now.saturating_sub(t0);
+        if wall >= Self::MIN_SPAN {
+            let guest = (ticks - g0) as f64 / 10_000_000.0;
+            self.speed = (guest / wall.as_secs_f64()).clamp(MIN_SPEED, MAX_SPEED);
+        }
+        self.speed
+    }
+
+    pub fn speed(&self) -> f64 {
+        self.speed
+    }
+}
+
 /// What the jitter buffer is doing ([`OutputStats::playout`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct PlayoutStats {
@@ -266,6 +350,9 @@ pub struct OutputStats {
     /// The longest time between two wakes since the last
     /// [`Output::take_window`], µs.
     pub max_wake_gap_us: u64,
+    /// The speed logical audio plays at ([`Speed`]): guest seconds a wall
+    /// second, as of the thread's last wake. 1 with any other pacing.
+    pub speed: f64,
 }
 
 /// The main sink's counters and their most recent changes, as sampled by
@@ -377,6 +464,19 @@ struct Shared {
     playout: Mutex<TimedStats<Option<PlayoutStats>>>,
     late_wakes: AtomicU64,
     max_wake_gap_us: AtomicU64,
+    /// Logical pacing: how fast the thread plays the queue.
+    #[cfg_attr(not(feature = "playback"), allow(dead_code))]
+    speed: Mutex<Speed>,
+    /// The speed in use, as `f64` bits (for [`OutputStats::speed`]).
+    speed_now: AtomicU64,
+    /// The logical time last given to [`Output::advance_to`], for
+    /// [`Speed::Measured`].
+    #[cfg_attr(not(feature = "playback"), allow(dead_code))]
+    logical: AtomicU64,
+    /// Frames the logical queues keep: the grid's limit, raised for a
+    /// speed above 1 ([`Output::set_speed`]).
+    #[cfg_attr(not(feature = "playback"), allow(dead_code))]
+    max_queued: AtomicUsize,
 }
 
 impl Shared {
@@ -541,13 +641,9 @@ impl Output {
     /// `advance_to`.
     #[cfg(feature = "playback")]
     pub fn enable_mix_thread(&mut self) {
-        let Some(grid) = &self.grid else {
-            return;
-        };
-        if self.clock_only || self.mix.is_some() {
+        if self.grid.is_none() || self.clock_only || self.mix.is_some() {
             return;
         }
-        let max = grid.lock().unwrap_or_else(|e| e.into_inner()).max_queued;
         let shared = Arc::clone(&self.shared);
         let tap = Arc::clone(&self.tap);
         let mut stereo = Vec::new();
@@ -559,6 +655,7 @@ impl Output {
                 if let Some(tap) = tap.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
                     tap(stereo_of(block, width, &mut stereo));
                 }
+                let max = shared.max_queued.load(Ordering::Acquire);
                 if let Some(side) = side {
                     shared.push_side(side, max);
                 }
@@ -605,6 +702,26 @@ impl Output {
             playout: s.playout.lock().unwrap_or_else(|e| e.into_inner()).stats,
             late_wakes: s.late_wakes.load(Ordering::Acquire),
             max_wake_gap_us: s.max_wake_gap_us.load(Ordering::Acquire),
+            speed: f64::from_bits(s.speed_now.load(Ordering::Acquire)),
+        }
+    }
+
+    /// How fast logical audio plays ([`Speed`]). With logical pacing the
+    /// thread plays the queue at that many guest seconds a wall second, and
+    /// the queues hold that much more audio (all of [`MAX_SPEED`]'s for
+    /// [`Speed::Measured`]), so the same wall time of it waits as at 1.
+    /// `Speed::Fixed(1.0)`, the default, is real time and plays as an
+    /// output that was never given a speed. With device or real-time
+    /// pacing it changes nothing: those render on the wall clock.
+    pub fn set_speed(&self, speed: Speed) {
+        let s = &self.shared;
+        *s.speed.lock().unwrap_or_else(|e| e.into_inner()) = speed;
+        if let Speed::Fixed(x) = speed {
+            s.speed_now.store(x.to_bits(), Ordering::Release);
+        }
+        if let Some(grid) = &self.grid {
+            let base = grid.lock().unwrap_or_else(|e| e.into_inner()).max_queued;
+            s.max_queued.store(queue_for_speed(base, speed), Ordering::Release);
         }
     }
 
@@ -647,6 +764,7 @@ impl Output {
         let Some(grid) = &self.grid else {
             return Ok(0);
         };
+        self.shared.logical.store(logical, Ordering::Release);
         let mut g = grid.lock().unwrap_or_else(|e| e.into_inner());
         let due = due_frames(logical.saturating_sub(g.origin), g.rate);
         let mut rendered = 0;
@@ -708,7 +826,8 @@ impl Output {
                     shared: &self.shared,
                     tap: &self.tap,
                 };
-                quantum.render(gate, block, side, width, g.max_queued, &mut stereo)?;
+                let max = self.shared.max_queued.load(Ordering::Acquire);
+                quantum.render(gate, block, side, width, max, &mut stereo)?;
             } else {
                 self.hle.advance_audio_leased(&self.runtime, QUANTUM, &self.lease)?;
             }
@@ -912,6 +1031,10 @@ impl Hle {
             playout: Mutex::new(TimedStats::default()),
             late_wakes: AtomicU64::new(0),
             max_wake_gap_us: AtomicU64::new(0),
+            speed: Mutex::new(Speed::Fixed(1.0)),
+            speed_now: AtomicU64::new(1.0f64.to_bits()),
+            logical: AtomicU64::new(0),
+            max_queued: AtomicUsize::new(0),
         });
         #[cfg(feature = "playback")]
         let (mode, grid) = match pacing {
@@ -953,6 +1076,10 @@ impl Hle {
             let grid = Grid { origin, done: 0, rate: mixer_rate, max_queued: 0, slots: 0 };
             (None, Some(Mutex::new(grid)))
         };
+        if let Some(g) = &grid {
+            let max = g.lock().unwrap_or_else(|e| e.into_inner()).max_queued;
+            shared.max_queued.store(max, Ordering::Release);
+        }
         // The web worker (wasm32-unknown-unknown) starts no thread: with
         // logical pacing, `advance_to` renders on the page's step and the
         // sample tap ([`Output::tap_samples`]) is the output; the sink is
@@ -1105,7 +1232,9 @@ fn run_logical<S: AudioSink>(
 ) {
     let mut feed = Feed::new(playout);
     feed.width = shared.width.load(Ordering::Acquire);
-    let mut last = timeline::host_clock::Instant::now();
+    let started = timeline::host_clock::Instant::now();
+    let mut last = started;
+    let mut meter = SpeedMeter::default();
     while !shared.stop.load(Ordering::Acquire) {
         std::thread::sleep(period);
         let now = timeline::host_clock::Instant::now();
@@ -1114,6 +1243,17 @@ fn run_logical<S: AudioSink>(
         if !shared.gate().open() {
             return;
         }
+        // Guest time is the clock: the queue plays at its speed.
+        let speed = match *shared.speed.lock().unwrap_or_else(|e| e.into_inner()) {
+            Speed::Fixed(x) => x,
+            Speed::Measured => {
+                let logical = shared.logical.load(Ordering::Acquire);
+                let x = meter.record(now.duration_since(started), logical);
+                shared.speed_now.store(x.to_bits(), Ordering::Release);
+                x
+            }
+        };
+        feed.speed = speed;
         sink.maintain();
         let short = feed.play(&mut sink, &shared.queue, rate);
         shared.note_dropped(short);
@@ -1122,11 +1262,26 @@ fn run_logical<S: AudioSink>(
         }
         if let Some(s) = side.as_mut() {
             s.maintain();
+            s.feed.speed = speed;
             s.play(rate);
         }
         publish_sink(&shared, &sink);
         shared.wakes.fetch_add(1, Ordering::AcqRel);
     }
+}
+
+/// The frames a logical queue keeps at `speed`: `base` (the grid's, at 1)
+/// times the most guest time a wall second can carry, so the same wall
+/// time of audio fits.
+fn queue_for_speed(base: usize, speed: Speed) -> usize {
+    let most = match speed {
+        Speed::Fixed(x) => x.clamp(1.0, MAX_SPEED),
+        Speed::Measured => MAX_SPEED,
+    };
+    if most == 1.0 {
+        return base;
+    }
+    (base as f64 * most).ceil() as usize
 }
 
 /// What one inline render step needs: the logical path's
@@ -1366,6 +1521,9 @@ fn run_realtime<S: AudioSink>(
 #[derive(Default)]
 struct Feed {
     width: usize,
+    /// Guest seconds a wall second ([`Speed`]): the queue's frames play
+    /// this much faster than their rate. 1 leaves every step as it was.
+    speed: f64,
     resampler: Option<(u32, LinearResampler)>,
     out: Vec<f32>,
     input: Vec<f32>,
@@ -1395,6 +1553,7 @@ impl Feed {
     fn new(playout: Option<Playout>) -> Self {
         Self {
             width: 2,
+            speed: 1.0,
             playout,
             jitter: Jitter {
                 target_ms: playout.map_or(0.0, |p| f64::from(p.target_ms)),
@@ -1423,12 +1582,16 @@ impl Feed {
     fn play(&mut self, sink: &mut dyn AudioSink, queue: &Mutex<VecDeque<f32>>, rate: u32) -> u64 {
         let to = sink.sample_rate().max(1);
         let rate = rate.max(1);
-        let nominal = f64::from(rate) / f64::from(to);
+        // The queue holds guest time: at `speed` its frames play at
+        // `rate * speed` wall frames a second. Times 1 is exact, so real
+        // time takes the same steps as with no speed at all.
+        let played_rate = f64::from(rate) * self.speed;
+        let nominal = played_rate / f64::from(to);
         let mut step = nominal;
         if let Some(p) = self.playout {
             let queued = queue.lock().unwrap_or_else(|e| e.into_inner()).len() / self.width;
             let fill_ms = sink.queued_frames() as f64 * 1000.0 / f64::from(to)
-                + queued as f64 * 1000.0 / f64::from(rate);
+                + queued as f64 * 1000.0 / played_rate;
             let stats = sink.stats();
             let j = &mut self.jitter;
             j.fill_ms = fill_ms;
@@ -1707,6 +1870,8 @@ mod sim {
         device_rate: u32,
         callback_frames: usize,
         seconds: u64,
+        /// Guest seconds a wall second the pacer holds (`PacePolicy::Scaled`).
+        speed: f64,
     }
 
     impl Scenario {
@@ -1720,6 +1885,7 @@ mod sim {
                 device_rate: 48_000,
                 callback_frames: 512,
                 seconds: 20,
+                speed: 1.0,
             }
         }
         fn level() -> Self {
@@ -1745,6 +1911,10 @@ mod sim {
         played_signal: u64,
         /// Mean ring + queue fill at the device rate, ms.
         mean_fill_ms: f64,
+        /// The played signal's frequency, Hz (the guest's is 220).
+        played_hz: f64,
+        /// FNV-1a over every played sample's bits, silence included.
+        played_hash: u64,
     }
 
     /// The test signal: smooth, never exactly zero, so silence and jumps show.
@@ -1755,7 +1925,7 @@ mod sim {
     fn run(s: Scenario, mut feed: Feed) -> Outcome {
         let mut rng = Lcg(0x5eed);
         let queue = Mutex::new(VecDeque::new());
-        let max_queued = (MIX / 4) as usize;
+        let max_queued = queue_for_speed((MIX / 4) as usize, Speed::Fixed(s.speed));
         let mut sink = SimSink::new(s.device_rate);
         let end = s.seconds * 1_000_000;
         // Guest: logical time `l` (µs since origin), the pacer's origin
@@ -1808,7 +1978,9 @@ mod sim {
                 }
                 busy_until = t + work;
                 l += s.frame_us;
-                let wall_of = |l: u64, o: (u64, u64)| o.1 + (l - o.0);
+                // Guest time since the origin takes 1/speed of it in wall
+                // time (exact at 1).
+                let wall_of = |l: u64, o: (u64, u64)| o.1 + ((l - o.0) as f64 / s.speed) as u64;
                 if busy_until > wall_of(l, origin) + 100_000 {
                     origin = (l, busy_until);
                 }
@@ -1840,7 +2012,128 @@ mod sim {
             .windows(2)
             .filter(|w| (w[1] - w[0]).abs() > 0.02)
             .count() as u64;
+        // Upward crossings of the signal's midline, over the time played.
+        let rises = played
+            .windows(2)
+            .filter(|w| w[0] != 0.0 && w[0] < 0.3 && w[1] >= 0.3)
+            .count();
+        out.played_hz = rises as f64 * f64::from(s.device_rate) / out.played_signal.max(1) as f64;
+        out.played_hash = sink.played.iter().fold(0xcbf2_9ce4_8422_2325, |h, v| {
+            (h ^ u64::from(v.to_bits())).wrapping_mul(0x0100_0000_01b3)
+        });
         out
+    }
+
+    #[test]
+    fn a_fixed_speed_plays_guest_time_at_that_speed_and_pitch() {
+        for speed in [0.5, 2.0, 3.0] {
+            // A level at 30 Hz whose work fits the frame's wall time.
+            let wall_frame = (33_333.0 / speed) as u64;
+            let s = Scenario {
+                work_us: (wall_frame / 6, wall_frame * 2 / 3),
+                speed,
+                ..Scenario::level()
+            };
+            let mut feed = Feed::new(Some(Playout::default()));
+            feed.speed = speed;
+            let o = run(s, feed);
+            eprintln!("{speed}x: {o:?}");
+            assert_eq!(o.dropped, 0, "{speed}x: {o:?}");
+            if speed >= 1.0 {
+                assert_eq!((o.underruns, o.discontinuities), (0, 0), "{speed}x: {o:?}");
+            } else {
+                // Below 1 a frame's burst outlasts the 50 ms lead in wall
+                // time: one clean gap while the target grows to it, as
+                // for a hitch, then clean.
+                assert!(o.starves <= 1 && o.discontinuities <= 2 * o.starves, "{speed}x: {o:?}");
+            }
+            // Every guest frame rendered is played, at `speed` a device
+            // frame (both 48 kHz), but for what is still buffered: at most
+            // the playout's largest lead (150 ms of wall time) and the last
+            // frame's burst.
+            let behind = o.produced as f64 - o.played_signal as f64 * speed;
+            let most = (150.0 * speed + 34.0) * 48.0;
+            assert!((-10.0..most).contains(&behind), "{speed}x: behind {behind}");
+            assert!(o.mean_fill_ms < 80.0, "{speed}x: {o:?}");
+            // A plain resample: the 220 Hz guest tone is heard at 220 x speed.
+            let want = 220.0 * speed;
+            assert!((o.played_hz - want).abs() < want * 0.01, "{speed}x: {} Hz", o.played_hz);
+        }
+    }
+
+    #[test]
+    fn played_at_one_speed_a_faster_guest_overflows_the_queue() {
+        // What the guest/wall ratio is for: a 2x guest played at 1 loses
+        // half of what it renders.
+        let s = Scenario { work_us: (2_000, 10_000), speed: 2.0, ..Scenario::level() };
+        let o = run(s, Feed::new(Some(Playout::default())));
+        assert!(o.dropped as f64 > o.produced as f64 * 0.4, "{o:?}");
+    }
+
+    /// The 1.0 path is bit-identical: the level and the 44.1 kHz device
+    /// play exactly the samples they played before guest speed existed
+    /// (hashes taken with that code: `Feed::play` dividing by the plain
+    /// rate and this harness's pacer adding guest time unscaled).
+    #[test]
+    fn real_time_plays_the_samples_it_always_played() {
+        let level = run(Scenario::level(), Feed::new(Some(Playout::default())));
+        let device = Scenario { device_rate: 44_100, ..Scenario::level() };
+        let k44 = run(device, Feed::new(Some(Playout::default())));
+        assert_eq!((level.played_hash, k44.played_hash), GOLDEN_ONE, "{level:?} {k44:?}");
+    }
+
+    const GOLDEN_ONE: (u64, u64) = (12_894_029_419_577_241_288, 9_446_935_038_881_099_775);
+
+    #[test]
+    fn the_meter_reads_guest_seconds_a_wall_second() {
+        let ms = Duration::from_millis;
+        let mut m = SpeedMeter::default();
+        // Nothing to measure from yet.
+        assert_eq!(m.record(ms(0), 0), 1.0);
+        assert_eq!(m.record(ms(50), 1_000_000), 1.0);
+        // A guest at 2x, sampled every 5 ms.
+        let mut t = 50;
+        while t < 1_500 {
+            t += 5;
+            m.record(ms(t), t * 20_000);
+        }
+        assert!((m.speed() - 2.0).abs() < 1e-9, "{}", m.speed());
+        // It slows to 1.5x: within a window the meter reads 1.5.
+        let base = t * 20_000;
+        let start = t;
+        while t < start + 1_200 {
+            t += 5;
+            m.record(ms(t), base + (t - start) * 15_000);
+        }
+        assert!((m.speed() - 1.5).abs() < 1e-9, "{}", m.speed());
+        // A pause: logical time stands still. The speed holds, and after
+        // it the window starts again rather than averaging the pause in.
+        let paused = base + (t - start) * 15_000;
+        for _ in 0..200 {
+            t += 5;
+            assert!((m.record(ms(t), paused) - 1.5).abs() < 1e-9);
+        }
+        let resumed = t;
+        while t < resumed + 200 {
+            t += 5;
+            m.record(ms(t), paused + (t - resumed) * 15_000);
+        }
+        assert!((m.speed() - 1.5).abs() < 1e-9, "{}", m.speed());
+        // Clamped at both ends.
+        let mut m = SpeedMeter::default();
+        m.record(ms(0), 0);
+        assert_eq!(m.record(ms(200), 1_000_000_000), MAX_SPEED);
+        let mut m = SpeedMeter::default();
+        m.record(ms(0), 0);
+        assert_eq!(m.record(ms(1000), 1), MIN_SPEED);
+    }
+
+    #[test]
+    fn the_queue_holds_the_same_wall_time_at_any_speed() {
+        assert_eq!(queue_for_speed(12_000, Speed::Fixed(1.0)), 12_000);
+        assert_eq!(queue_for_speed(12_000, Speed::Fixed(0.5)), 12_000);
+        assert_eq!(queue_for_speed(12_000, Speed::Fixed(2.5)), 30_000);
+        assert_eq!(queue_for_speed(12_000, Speed::Measured), 96_000);
     }
 
     #[test]

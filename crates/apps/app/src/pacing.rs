@@ -15,6 +15,10 @@
 //!   to catch up;
 //! * otherwise run.
 //!
+//! [`PacePolicy::Scaled`] holds guest time to a fixed multiple of wall time
+//! instead (`h2 play --speed X`): `X` guest seconds a wall second. Guest time
+//! stays the one clock the game reads; the speed only sets how fast it runs.
+//!
 //! [`VBlank`] expresses display-refresh arithmetic in the same tick units.
 
 use std::time::Duration;
@@ -86,6 +90,15 @@ pub enum PacePolicy {
         /// Guest time may fall this far behind before the pacer rebases.
         max_lag: Duration,
     },
+    /// Hold guest time to `speed` times wall time. The allowances are in
+    /// wall time, as for [`RealTime`](Self::RealTime). Build it with
+    /// [`PacePolicy::scaled`], which gives `RealTime` itself at 1.
+    Scaled {
+        /// Guest seconds per wall second (finite, above 0, not 1).
+        speed: f64,
+        max_lead: Duration,
+        max_lag: Duration,
+    },
 }
 
 impl PacePolicy {
@@ -94,6 +107,38 @@ impl PacePolicy {
         max_lead: Duration::from_millis(2),
         max_lag: Duration::from_millis(100),
     };
+
+    /// Slowest and fastest [`scaled`](Self::scaled) speeds.
+    pub const MIN_SPEED: f64 = 0.125;
+    pub const MAX_SPEED: f64 = 8.0;
+
+    /// Guest time at `speed` times wall time, with [`REAL_TIME`](Self::REAL_TIME)'s
+    /// allowances. 1 is `REAL_TIME` itself, so real-time play takes one path
+    /// whatever the flag says. `None` outside [`MIN_SPEED`](Self::MIN_SPEED)
+    /// ..= [`MAX_SPEED`](Self::MAX_SPEED) or not finite.
+    pub fn scaled(speed: f64) -> Option<PacePolicy> {
+        if !(Self::MIN_SPEED..=Self::MAX_SPEED).contains(&speed) {
+            return None;
+        }
+        if speed == 1.0 {
+            return Some(Self::REAL_TIME);
+        }
+        let PacePolicy::RealTime { max_lead, max_lag } = Self::REAL_TIME else {
+            unreachable!()
+        };
+        Some(PacePolicy::Scaled { speed, max_lead, max_lag })
+    }
+
+    /// Guest seconds per wall second the pacer holds: 1 for real time, the
+    /// scale for [`Scaled`](Self::Scaled), `None` unpaced (the host's speed,
+    /// which only a measurement can tell).
+    pub fn speed(&self) -> Option<f64> {
+        match *self {
+            PacePolicy::Unpaced => None,
+            PacePolicy::RealTime { .. } => Some(1.0),
+            PacePolicy::Scaled { speed, .. } => Some(speed),
+        }
+    }
 }
 
 impl Default for PacePolicy {
@@ -161,8 +206,10 @@ impl Pacer {
     /// Decide given the guest clock (`guest_ticks`, 100 ns) and wall time
     /// since any fixed point (`wall`).
     pub fn decide(&mut self, guest_ticks: u64, wall: Duration) -> PaceAction {
-        let PacePolicy::RealTime { max_lead, max_lag } = self.policy else {
-            return PaceAction::Run;
+        let (speed, max_lead, max_lag) = match self.policy {
+            PacePolicy::Unpaced => return PaceAction::Run,
+            PacePolicy::RealTime { max_lead, max_lag } => (None, max_lead, max_lag),
+            PacePolicy::Scaled { speed, max_lead, max_lag } => (Some(speed), max_lead, max_lag),
         };
         let Some((g0, w0)) = self.origin else {
             self.origin = Some((guest_ticks, wall));
@@ -173,7 +220,8 @@ impl Pacer {
             self.origin = Some((guest_ticks, wall));
             return PaceAction::Run;
         }
-        let guest = ticks_to_duration(guest_ticks - g0);
+        // Guest time elapsed, as the wall time it is due to take.
+        let guest = guest_to_wall(ticks_to_duration(guest_ticks - g0), speed);
         let real = wall - w0;
         if guest > real + max_lead {
             let d = guest - real;
@@ -189,6 +237,16 @@ impl Pacer {
             return PaceAction::Rebased { lag };
         }
         PaceAction::Run
+    }
+}
+
+/// The wall time `guest` (guest time elapsed) takes at `speed`; real time
+/// (`None`) takes it as it is, untouched by any arithmetic.
+fn guest_to_wall(guest: Duration, speed: Option<f64>) -> Duration {
+    match speed {
+        None => guest,
+        // Whole nanoseconds, rounded: exact for any span under 104 days.
+        Some(s) => Duration::from_nanos((guest.as_nanos() as f64 / s).round() as u64),
     }
 }
 
@@ -554,6 +612,83 @@ mod tests {
             "wall {wall:?} target {target:?}"
         );
         assert_eq!(p.stats().rebases, 0);
+    }
+
+    #[test]
+    fn scaled_one_is_real_time_itself() {
+        assert_eq!(PacePolicy::scaled(1.0), Some(PacePolicy::REAL_TIME));
+        assert_eq!(PacePolicy::REAL_TIME.speed(), Some(1.0));
+        assert_eq!(PacePolicy::Unpaced.speed(), None);
+        for bad in [0.0, -1.0, 0.1, 9.0, f64::NAN, f64::INFINITY] {
+            assert_eq!(PacePolicy::scaled(bad), None, "{bad}");
+        }
+    }
+
+    /// The 1.0 path is bit-identical: a `Scaled` built by hand at speed 1
+    /// (which `scaled` never makes) decides exactly as `REAL_TIME` over a
+    /// sweep of leads, lags, rebases and resets.
+    #[test]
+    fn a_speed_of_one_decides_exactly_as_real_time() {
+        let mut real = Pacer::new(PacePolicy::REAL_TIME);
+        let mut one = Pacer::new(PacePolicy::Scaled {
+            speed: 1.0,
+            max_lead: ms(2),
+            max_lag: ms(100),
+        });
+        let mut guest = 0u64;
+        let mut wall = Duration::ZERO;
+        let mut x = 0x9e37_79b9u64;
+        for i in 0..20_000u64 {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            guest += x % 400_000;
+            wall += Duration::from_nanos((x >> 20) % 45_000_000);
+            if i % 997 == 0 {
+                real.reset();
+                one.reset();
+            }
+            assert_eq!(real.decide(guest, wall), one.decide(guest, wall), "step {i}");
+        }
+        assert_eq!(real.stats(), one.stats());
+        assert!(real.stats().sleeps > 0 && real.stats().rebases > 0);
+    }
+
+    #[test]
+    fn a_fixed_scale_maps_guest_time_onto_wall_time() {
+        let mut p = Pacer::new(PacePolicy::scaled(2.0).unwrap());
+        p.decide(0, ms(0));
+        // 100 ms of guest time is due 50 ms of wall time in.
+        assert_eq!(p.decide(100 * MS, ms(10)), PaceAction::Sleep(ms(40)));
+        assert_eq!(p.decide(100 * MS, ms(50)), PaceAction::Run);
+        let mut p = Pacer::new(PacePolicy::scaled(0.5).unwrap());
+        p.decide(0, ms(0));
+        assert_eq!(p.decide(100 * MS, ms(10)), PaceAction::Sleep(ms(190)));
+        // Behind by more than the lag allowance, in wall time: rebase.
+        let mut p = Pacer::new(PacePolicy::scaled(4.0).unwrap());
+        p.decide(0, ms(0));
+        assert_eq!(p.decide(400 * MS, ms(201)), PaceAction::Rebased { lag: ms(101) });
+    }
+
+    #[test]
+    fn a_scaled_60hz_loop_runs_at_its_speed() {
+        for speed in [0.5, 1.5, 2.0, 3.0] {
+            let mut p = Pacer::new(PacePolicy::scaled(speed).unwrap());
+            let v = VBlank::HZ60;
+            let (mut guest, mut wall) = (0u64, Duration::ZERO);
+            p.decide(guest, wall);
+            for _ in 0..600 {
+                guest = v.next_after(guest);
+                wall += Duration::from_micros(300);
+                if let PaceAction::Sleep(d) = p.decide(guest, wall) {
+                    wall += d;
+                }
+            }
+            // Ten guest seconds take 10 / speed wall seconds, within the lead.
+            let target = ticks_to_duration(guest).div_f64(speed);
+            assert!(wall + ms(2) >= target && wall <= target + ms(1), "{speed}: {wall:?} {target:?}");
+            assert_eq!(p.stats().rebases, 0);
+        }
     }
 
     #[test]

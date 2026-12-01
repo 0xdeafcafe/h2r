@@ -314,8 +314,8 @@ missing file is a skip in this mode too.
   for the movie are ignored).
 - **Pacing.** `BinkWait` returns 1 until frame `FrameNum` is due:
   `(FrameNum - 1) * 1000 * den / num` ms of movie time. Movie time is the
-  wall clock (`SystemClock`, injectable as `Clock`) from `BinkOpen` or the
-  last loop; the sound starts at the same moment and plays at its own rate.
+  wall clock (`SystemClock`; `ScaledClock` at X under `h2 play --speed X`) from
+  `BinkOpen` or the last loop; the sound starts then and plays at its own rate.
   `BinkNextFrame` moves to the frame now due when the clock has run more
   than a frame ahead (dropping frames to keep time, as Bink does), never
   past the last frame. `BinkWait` only reads the clock: no feeding and no

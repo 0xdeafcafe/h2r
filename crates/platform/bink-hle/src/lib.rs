@@ -58,7 +58,7 @@ pub use select::{Selection, platform_decoder, select};
 #[cfg(feature = "playback")]
 pub use source::{
     AudioInfo, Clock, FirstOf, MovieDecoder, MovieSource, MovieStream, StreamInfo,
-    SyntheticDecoder, SystemClock, synthetic_audio_frames, synthetic_sample,
+    ScaledClock, SyntheticDecoder, SystemClock, synthetic_audio_frames, synthetic_sample,
 };
 #[cfg(feature = "transcode")]
 pub use source::{Mp4Source, TranscodedSource};

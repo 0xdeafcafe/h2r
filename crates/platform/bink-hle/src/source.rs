@@ -172,6 +172,28 @@ impl Clock for SystemClock {
     }
 }
 
+/// Another clock run `rate` times as fast: movie time when the host paces
+/// guest time at a fixed multiple of wall time (`h2 play --speed`), so a
+/// movie keeps the game's speed and the spin and decode it charges to the
+/// guest keep guest time at that speed too.
+pub struct ScaledClock<C> {
+    inner: C,
+    rate: f64,
+}
+impl<C: Clock> ScaledClock<C> {
+    pub fn new(inner: C, rate: f64) -> Self {
+        Self { inner, rate }
+    }
+}
+impl<C: Clock> Clock for ScaledClock<C> {
+    fn now_ms(&self) -> u64 {
+        self.now_us() / 1000
+    }
+    fn now_us(&self) -> u64 {
+        (self.inner.now_us() as f64 * self.rate) as u64
+    }
+}
+
 /// A decoder that ignores the file and renders a moving gradient. For
 /// bring-up: it exercises the whole playback path with no MP4 or codec.
 /// With `audio` set the stream also has a sound track as long as the
@@ -255,5 +277,30 @@ impl MovieStream for Synthetic {
     fn rewind_audio(&mut self) -> bool {
         self.audio_pos = 0;
         self.audio.is_some()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    struct Fixed(AtomicU64);
+    impl Clock for Fixed {
+        fn now_ms(&self) -> u64 {
+            self.0.load(Ordering::SeqCst) / 1000
+        }
+        fn now_us(&self) -> u64 {
+            self.0.load(Ordering::SeqCst)
+        }
+    }
+
+    #[test]
+    fn a_scaled_clock_runs_movie_time_at_the_game_speed() {
+        let c = ScaledClock::new(Fixed(AtomicU64::new(0)), 2.0);
+        c.inner.0.store(33_366, Ordering::SeqCst);
+        assert_eq!((c.now_us(), c.now_ms()), (66_732, 66));
+        let c = ScaledClock::new(Fixed(AtomicU64::new(1_000_000)), 0.5);
+        assert_eq!((c.now_us(), c.now_ms()), (500_000, 500));
     }
 }
