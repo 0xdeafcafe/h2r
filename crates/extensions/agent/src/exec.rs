@@ -217,6 +217,17 @@ impl GameCtx<'_> {
         self.defer_at_boundary(Box::new(move |_| poll()));
     }
 
+    /// [`Self::defer_host`] bounded by wall time alone: the work is the
+    /// render thread's, which a free-running headless game outpaces by more
+    /// than [`DEFER_TICKS_MAX`] ticks before one frame is drawn.
+    pub(crate) fn defer_host_wall(
+        &mut self,
+        wall: Duration,
+        mut poll: impl FnMut() -> Option<Result<Value, RpcError>> + Send + 'static,
+    ) {
+        self.later = Some(DeferredAnswer { poll: Box::new(move |_| poll()), ticks: u64::MAX, wall: wall.min(DEFER_WALL), paused_safe: true });
+    }
+
     /// A host-side action can complete on a Theater transport poll while the
     /// guest tick is still held. Its poll must not depend on guest execution.
     pub fn defer_at_boundary(&mut self, poll: Later) {

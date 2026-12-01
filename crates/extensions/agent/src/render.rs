@@ -1095,7 +1095,9 @@ pub fn add_frame_methods(agent: &Agent, capture: &'static FrameCapture, hosted: 
             )
         })?;
         let seq = (source.arm)(&p).map_err(|e| RpcError::new(code::INVALID_PARAMS, e))?;
-        ctx.defer_host(move || {
+        // Wall time, not ticks: a headless game ticks far faster than the
+        // render thread draws, and `take` fails a request no frame answers.
+        ctx.defer_host_wall(std::time::Duration::from_secs(30), move || {
             let taken = (source.take)(seq)?;
             let dir = agent_proto::cache_dir().join("frames");
             Some(
@@ -1758,6 +1760,20 @@ mod frame_scene_tests {
         let e = r.tick(5).expect("the frame walked");
         assert_eq!(e["error"]["code"], code::UNAVAILABLE, "{e}");
         assert!(e["error"]["message"].as_str().unwrap().contains("no scene snapshot"));
+    }
+
+    #[test]
+    fn render_target_waits_in_wall_time_not_ticks() {
+        let r = Rig::new();
+        r.hosted.set_target_source(TargetSource { arm: arm_target, take: take_target });
+        TARGET_READY.store(false, Ordering::Relaxed);
+        r.send(method::RENDER_TARGET, json!({"engine_texture": 17}));
+        for tick in [1, crate::exec::DEFER_TICKS_MAX + 100] {
+            assert_eq!(r.tick(tick), None, "tick {tick}: the renderer has not drawn yet");
+        }
+        TARGET_READY.store(true, Ordering::Relaxed);
+        let e = r.tick(crate::exec::DEFER_TICKS_MAX + 102).expect("the frame walked");
+        assert_eq!(e["error"]["code"], code::UNAVAILABLE, "{e}");
     }
 
     #[test]

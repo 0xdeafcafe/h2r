@@ -6,6 +6,8 @@
 //! frame's end, and the agent polls ([`take`]).
 
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
 use frame_types::TargetRef;
 
@@ -42,6 +44,22 @@ struct Armed {
     seen: usize,
     /// The snapshot the frame took last, for an engine texture.
     held: Option<wgpu::Texture>,
+    /// When it was armed, and how many frames had walked by then.
+    at: Instant,
+    walks: u64,
+}
+
+/// Frames the walk has finished: a request no frame answers while this
+/// stands still is waiting on a renderer that is not drawing.
+static WALKS: AtomicU64 = AtomicU64::new(0);
+
+/// How long an armed request waits for any frame to walk before [`take`]
+/// fails it with the reason.
+pub const NO_WALK_AFTER: Duration = Duration::from_secs(5);
+
+/// A frame's walk has finished (its end is where an end request answers).
+pub(crate) fn walked() {
+    WALKS.fetch_add(1, Ordering::Relaxed);
 }
 
 struct State {
@@ -108,18 +126,29 @@ pub fn arm(request: TapRequest) -> Result<u64, String> {
     let seq = s.next;
     s.next += 1;
     s.done = None;
-    s.armed = Some(Armed { seq, request, seen: 0, held: None });
+    s.armed = Some(Armed { seq, request, seen: 0, held: None, at: Instant::now(), walks: WALKS.load(Ordering::Relaxed) });
     Ok(seq)
 }
 
 /// The request `seq`'s answer: `None` while its frame has not walked, and
 /// `Err` when it was replaced or failed.
 pub fn take(seq: u64) -> Option<Result<TapImage, String>> {
+    take_at(seq, Instant::now())
+}
+
+fn take_at(seq: u64, now: Instant) -> Option<Result<TapImage, String>> {
     let mut s = lock();
     if s.done.as_ref().is_some_and(|(n, _)| *n == seq) {
         return s.done.take().map(|(_, r)| r);
     }
-    if s.armed.as_ref().is_some_and(|a| a.seq == seq) {
+    if let Some(a) = s.armed.as_ref().filter(|a| a.seq == seq) {
+        if now.saturating_duration_since(a.at) >= NO_WALK_AFTER && WALKS.load(Ordering::Relaxed) == a.walks {
+            s.armed = None;
+            return Some(Err(format!(
+                "no frame walked in {} s: the renderer is not drawing (no window or H2_BOOT_GFX, or the run is stalled in a load)",
+                NO_WALK_AFTER.as_secs()
+            )));
+        }
         return None;
     }
     Some(Err("a later render.target replaced this one".into()))
@@ -157,6 +186,15 @@ pub(crate) fn pending(stage: Option<&str>) -> Option<(u64, TapRequest, Option<wg
             hit.then(|| (a.seq, a.request.clone(), None))
         }
         (None, None) => Some((a.seq, a.request.clone(), a.held.take())),
+        (None, Some((want, nth))) => {
+            // The frame is over and the stage never ran that often: no
+            // later frame is the same, so answer now with why.
+            let msg = format!("stage {want:?} ran {} time(s) in the frame; no run {nth} to read after", a.seen);
+            let seq = a.seq;
+            s.armed = None;
+            s.done = Some((seq, Err(msg)));
+            None
+        }
         _ => None,
     }
 }
@@ -208,7 +246,6 @@ mod tests {
         assert!(take(seq).is_none(), "waits for its frame");
         assert!(pending(Some("other")).is_none());
         assert!(pending(Some("layers")).is_none(), "run 0 is not the one");
-        assert!(pending(None).is_none(), "a stage request is not an end request");
         let (n, ..) = pending(Some("layers")).expect("run 1 fires");
         assert_eq!(n, seq);
         answer(n, Ok(TapImage { size: (1, 1), format: "Rgba8Unorm".into(), rgba: vec![1, 2, 3, 4] }));
@@ -221,6 +258,30 @@ mod tests {
         assert!(waiting());
         cancel(second);
         assert!(!waiting());
+
+        // A stage the frame never ran fails at the frame's end, with why.
+        let seq = arm(request(TapSource::Target(TargetRef::SceneColour), Some(("never", 0)))).unwrap();
+        assert!(pending(Some("layers")).is_none());
+        assert!(pending(None).is_none());
+        assert!(!waiting());
+        let err = take(seq).unwrap().unwrap_err();
+        assert!(err.contains("never") && err.contains("0 time"), "{err}");
+    }
+
+    #[test]
+    fn a_request_no_frame_walks_for_fails_with_the_reason() {
+        let seq = arm(request(TapSource::EngineTexture(17), None)).unwrap();
+        let soon = Instant::now() + NO_WALK_AFTER / 2;
+        assert!(take_at(seq, soon).is_none(), "still within the wait");
+        let later = Instant::now() + NO_WALK_AFTER + Duration::from_secs(1);
+        assert!(take_at(seq, later).unwrap().unwrap_err().contains("no frame walked"));
+        assert!(!waiting(), "the failed request is withdrawn");
+
+        // Once a frame has walked, the wait is on that frame, not a failure.
+        let seq = arm(request(TapSource::EngineTexture(17), None)).unwrap();
+        walked();
+        assert!(take_at(seq, later).is_none());
+        cancel(seq);
     }
 
     #[test]

@@ -247,9 +247,12 @@ h2 agent render.parity '{"arm": true}'
   `crates/rewrites/native-render/src/target_tap.rs`, answered by the frame
   walk (`frame_graph.rs`, `Walk::tap`), and the source is
   `crates/extensions/game/src/render_target.rs`
-  (`agent::render::set_target_source`). The call waits for that frame (the
-  deferred answer's limits apply) and replaces an earlier `render.target`
-  still waiting.
+  (`agent::render::set_target_source`). The call waits for that frame in
+  wall time (30 s, not ticks: a headless game ticks far faster than the
+  render thread draws) and replaces an earlier `render.target` still
+  waiting. It fails at once with the reason when the frame ends without
+  the `stage` run asked for, and after 5 s when no frame has walked at all
+  (`target_tap::NO_WALK_AFTER`: no renderer is drawing).
 
   | Params | Reads |
   |---|---|
