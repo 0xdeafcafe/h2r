@@ -195,6 +195,15 @@ mod tests {
         assert_eq!(extent((640, 480), (1, 1)), (1, 1), "never empty");
     }
 
+    /// The frame's colour is 8-bit and not sRGB, as retail's backbuffer: the
+    /// hologram's `lerp(scene, 1 - scene, 0.3)` runs on gamma-encoded values.
+    #[test]
+    fn the_scene_colour_is_gamma_ldr_like_retail() {
+        let f = crate::frame_graph::targets::COLOUR_FORMAT;
+        assert_eq!(f, wgpu::TextureFormat::Rgba8Unorm);
+        assert!(!f.is_srgb());
+    }
+
     /// A camouflaged biped's layer 18 samples the snapshot of its entry:
     /// the colour drawn before it, downsampled, one per target copy and made
     /// again at another scale.
@@ -215,6 +224,9 @@ mod tests {
         let color = color.create_view(&Default::default());
         let first = snapshots.take(&ctx.device, &color, (640, 480), gfx::external::TargetCopy::Reference);
         assert_eq!(first.extent, (640, 480));
+        // Retail's copy is 8-bit and gamma-encoded as the backbuffer is: the
+        // snapshot is the colour's own format, never an sRGB or float view.
+        assert_eq!(first.view.texture().format(), wgpu::TextureFormat::Rgba8Unorm);
         assert_eq!((first.view.texture().width(), first.view.texture().height()), (640, 480));
         let mut encoder = ctx.device.create_command_encoder(&Default::default());
         first.record(&ctx.device, &mut encoder);
