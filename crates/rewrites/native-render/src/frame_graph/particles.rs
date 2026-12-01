@@ -212,6 +212,10 @@ impl Stage for ParticleStage {
         "particles"
     }
 
+    fn pass(&self) -> Option<crate::passes::Pass> {
+        Some(crate::passes::Pass::Particles)
+    }
+
     fn record(&mut self, t: &ExternalAttachments, _: &ViewInputs) -> StageWork {
         let began = timeline::host_clock::Instant::now();
         let work = StageWork::Encoded(self.encode_on(t).unwrap_or_else(|_| nothing()));
@@ -241,6 +245,31 @@ fn runs(reads: &[bool]) -> Vec<(bool, usize)> {
     out
 }
 
+/// Whether a system of `blend` draws: `pass.particles.distortion` skips the
+/// distortion ones ([`crate::passes`]).
+fn drawn_by_toggle(blend: Blend) -> bool {
+    blend != Blend::Distortion || crate::passes::drawn(crate::passes::Pass::ParticleDistortion)
+}
+
+#[cfg(test)]
+mod toggle_tests {
+    use super::*;
+    use crate::passes::{self, Pass};
+
+    #[test]
+    fn the_particle_toggles_name_the_stage_and_skip_only_distortion() {
+        assert_eq!(Pass::Particles.toggle(), "pass.particles");
+        assert_eq!(Pass::ParticleDistortion.toggle(), "pass.particles.distortion");
+        assert!(Blend::ALL.into_iter().all(drawn_by_toggle), "on by default");
+        passes::set_drawn(Pass::ParticleDistortion, false);
+        for blend in Blend::ALL {
+            assert_eq!(drawn_by_toggle(blend), blend != Blend::Distortion, "{blend:?}");
+        }
+        passes::set_drawn(Pass::ParticleDistortion, true);
+        assert!(drawn_by_toggle(Blend::Distortion));
+    }
+}
+
 impl ParticleStage {
     fn encode_on(&self, target: &ExternalAttachments) -> Result<ExternalEncoded, &'static str> {
         let viewport = texel_viewport(self.rect, target.size);
@@ -264,7 +293,7 @@ impl ParticleStage {
             .then(|| held.copies.take(device, &target.color, target.copy));
         let mut drawn = Vec::new();
         for (index, system) in self.set.systems.iter().enumerate() {
-            if system.births.is_empty() {
+            if system.births.is_empty() || !drawn_by_toggle(system.blend) {
                 continue;
             }
             let reads_frame = system.blend.plan().frame();

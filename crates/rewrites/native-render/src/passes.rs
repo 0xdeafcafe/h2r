@@ -38,10 +38,15 @@ pub enum Pass {
     Shadows,
     /// The post passes: the screen effects and the glow.
     Post,
+    /// Every particle system: the particle stage.
+    Particles,
+    /// Only the distortion systems ([`Blend::Distortion`]) of the particle
+    /// stage; the others draw.
+    ParticleDistortion,
 }
 
 impl Pass {
-    pub const ALL: [Pass; 9] = [
+    pub const ALL: [Pass; 11] = [
         Pass::Objects,
         Pass::TransparentObjects,
         Pass::SpeakingOverlay,
@@ -51,6 +56,8 @@ impl Pass {
         Pass::Water,
         Pass::Shadows,
         Pass::Post,
+        Pass::Particles,
+        Pass::ParticleDistortion,
     ];
 
     /// The `render.toggle` name: `pass.` and the pass's short name.
@@ -65,6 +72,8 @@ impl Pass {
             Pass::Water => "pass.water",
             Pass::Shadows => "pass.shadows",
             Pass::Post => "pass.post",
+            Pass::Particles => "pass.particles",
+            Pass::ParticleDistortion => "pass.particles.distortion",
         }
     }
 
@@ -85,6 +94,8 @@ impl Pass {
             Pass::Water => "water and the ocean (off: skipped)",
             Pass::Shadows => "object shadows, their filter and the private casters (off: skipped)",
             Pass::Post => "the post passes: screen effects and glow (off: skipped)",
+            Pass::Particles => "all particle systems (off: the particle stage is skipped)",
+            Pass::ParticleDistortion => "the distortion particle systems only, heat haze and the like (off: those are skipped)",
         }
     }
 
