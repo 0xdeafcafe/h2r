@@ -357,6 +357,130 @@ fn cases(graph: &scene_extract::visibility::graph::PortalGraph, rng: &mut Rng, n
     out
 }
 
+/// Objects the oracle places per camera: their headers, bodies and the
+/// cluster references the gather walks, over what [`install`] leaves empty.
+/// Each is a sphere (first and second alike) at a portal's plane, so it
+/// straddles the portal and is referenced from both its clusters or one,
+/// ahead of the camera, or at a portal. Undone by the rollback.
+struct Placed {
+    count: usize,
+}
+
+fn place_objects(w: &mut World, graph: &scene_extract::visibility::graph::PortalGraph, k: &Case, start: u32, rng: &mut Rng) -> Placed {
+    const POOL_HEADER: u32 = SCRATCH + 0x34_0000;
+    const BITMAP: u32 = SCRATCH + 0x37_0000;
+    const BODIES: u32 = SCRATCH + 0x38_0000;
+    const HEADS: [u32; 2] = [SCRATCH + 0x30_0000, SCRATCH + 0x30_4000];
+    const REF_HEADERS: [u32; 2] = [SCRATCH + 0x31_0000, SCRATCH + 0x31_0100];
+    const REF_DATA: [u32; 2] = [SCRATCH + 0x3c_0000, SCRATCH + 0x3d_0000];
+    const EPOCH: u32 = 0x004d_e2fc;
+    let unit = |rng: &mut Rng| -> f32 { rng.u32() as f32 / u32::MAX as f32 * 2.0 - 1.0 };
+    let count = 3 + rng.below(8) as usize;
+    let mut lists: std::collections::BTreeMap<(usize, u16), Vec<u32>> = Default::default();
+    w.w32(EPOCH, 0x100);
+    let data = w.r32(POOL_HEADER + 0x44);
+    for i in 0..count {
+        let handle = (0x4000 + i as u32) << 16 | i as u32;
+        let portal = &graph.portals[rng.below(graph.portals.len() as u32) as usize];
+        let n = portal.vertices.len().max(1) as f32;
+        let mut c = [0.0f32; 3];
+        for v in &portal.vertices {
+            for a in 0..3 {
+                c[a] += v[a] / n;
+            }
+        }
+        let radius = [0.05f32, 0.4, 1.0, 3.0, 8.0][rng.below(5) as usize];
+        let mut clusters: Vec<u16> = Vec::new();
+        let centre = match rng.below(3) {
+            // Straddling a portal: its centre within a radius of the plane.
+            0 => {
+                let off = unit(rng) * radius * 1.2;
+                for a in 0..3 {
+                    c[a] += portal.plane[a] * off + unit(rng) * 0.5;
+                }
+                clusters.extend(portal.clusters);
+                if rng.below(3) == 0 {
+                    clusters.truncate(1 + rng.below(2) as usize);
+                }
+                c
+            }
+            // Ahead of the camera, in the start cluster and a neighbour.
+            1 => {
+                let d = [1.0f32, 3.0, 8.0, 20.0, 60.0][rng.below(5) as usize];
+                let p = [0, 1, 2].map(|a| k.position[a] + k.forward[a] * d + unit(rng) * 3.0);
+                if start as u16 != u16::MAX {
+                    clusters.push(start as u16);
+                }
+                clusters.push(portal.clusters[rng.below(2) as usize]);
+                p
+            }
+            // At a portal, in either cluster.
+            _ => {
+                for a in 0..3 {
+                    c[a] += unit(rng) * 2.0;
+                }
+                clusters.push(portal.clusters[rng.below(2) as usize]);
+                c
+            }
+        };
+        let slot = data + 12 * i as u32;
+        let body = BODIES + 0x200 * i as u32;
+        w.w16(slot, (handle >> 16) as u16);
+        w.w8(slot + 2, guest_layout::object::header::ACTIVE);
+        w.w8(slot + 3, 1);
+        w.w16(slot + 6, 0x200);
+        w.w32(slot + 8, body);
+        // No siblings, children or parent (the guest walks the parent chain).
+        for off in [0xc, 0x10, 0x14] {
+            w.w32(body + off, u32::MAX);
+        }
+        w.w8(body + 0xaa, if rng.below(3) == 0 { 7 } else { 0 });
+        for a in 0..3 {
+            w.wf(body + 0x30 + 4 * a as u32, centre[a]);
+            w.wf(body + 0x50 + 4 * a as u32, centre[a] + unit(rng) * 0.3);
+        }
+        w.wf(body + 0x3c, radius);
+        w.wf(body + 0x5c, radius * (0.5 + rng.below(3) as f32 * 0.5));
+        clusters.sort_unstable();
+        clusters.dedup();
+        for cl in clusters {
+            if usize::from(cl) < graph.clusters.len() {
+                lists.entry((rng.below(2) as usize, cl)).or_default().push(handle);
+            }
+        }
+    }
+    w.w32(POOL_HEADER + 0x38, count as u32);
+    w.w32(POOL_HEADER + 0x48, BITMAP);
+    w.w32(BITMAP, ((1u64 << count) - 1) as u32);
+    // The references: a chain per list, in order.
+    let mut used = [0u32; 2];
+    for ((part, cl), handles) in lists {
+        w.w32(REF_HEADERS[part] + 0x44, REF_DATA[part]);
+        let first = used[part];
+        for (j, &h) in handles.iter().enumerate() {
+            let node = REF_DATA[part] + 12 * (used[part] + j as u32);
+            let index = used[part] + j as u32;
+            w.w16(node, 0x77);
+            w.w32(node + 4, h);
+            w.w32(node + 8, if j + 1 < handles.len() { 0x77 << 16 | (index + 1) } else { u32::MAX });
+        }
+        used[part] += handles.len() as u32;
+        w.w32(REF_HEADERS[part] + 0x38, used[part]);
+        w.w32(HEADS[part] + 4 * u32::from(cl), 0x77 << 16 | first);
+    }
+    Placed { count }
+}
+
+/// The handles the guest listed for the main view.
+fn guest_objects(w: &World) -> Vec<u32> {
+    let list = w.r32(VIS + 0x14);
+    let count = u32::from(w.r16(list + 4));
+    let handles = w.r32(list + 0xc);
+    let mut out: Vec<u32> = (0..count).map(|i| w.r32(handles + 4 * i)).collect();
+    out.sort_unstable();
+    out
+}
+
 fn region_clusters(w: &World) -> Vec<u16> {
     let buf = w.r32(VIS);
     let count = w.r16(buf + 0xa6c);
@@ -406,6 +530,9 @@ struct Tally {
     clusters_differ: u32,
     windows_differ: u32,
     declined: u32,
+    objects_equal: u32,
+    objects_differ: u32,
+    objects_listed: u32,
     shown: u32,
     start_checked: u32,
     start_differ: u32,
@@ -423,7 +550,7 @@ fn the_rust_flood_equals_the_lifted_gather_over_the_discs_structures() {
     let mut epoch = 0u64;
     let mut t = Tally {
         cameras: 0, started: 0, clusters_equal: 0, clusters_order: 0, clusters_differ: 0,
-        windows_differ: 0, declined: 0, shown: 0, start_checked: 0, start_differ: 0,
+        windows_differ: 0, declined: 0, objects_equal: 0, objects_differ: 0, objects_listed: 0, shown: 0, start_checked: 0, start_differ: 0,
     };
     for_each_structure(|path, root, bytes| {
         world.rollback(0);
@@ -477,6 +604,8 @@ fn the_rust_flood_equals_the_lifted_gather_over_the_discs_structures() {
                 }
             }
             world.w32(VIEW_CLUSTER, start);
+            let placed = place_objects(&mut world, &graph, &k, start, &mut rng);
+            let _ = placed.count;
             let mark = world.mark();
             let mut c = cpu();
             c.gpr[6] = RENDER_CAMERA; // esi
@@ -515,6 +644,16 @@ fn the_rust_flood_equals_the_lifted_gather_over_the_discs_structures() {
                 }
             };
             t.started += 1;
+            let guest_objs = guest_objects(&world);
+            t.objects_listed += guest_objs.len() as u32;
+            if guest_objs == rust.objects {
+                t.objects_equal += 1;
+            } else {
+                t.objects_differ += 1;
+                if t.objects_differ <= 8 {
+                    say!("OBJECTS {path} start {} pos {:?}\n  guest {guest_objs:x?}\n  rust  {:x?}", start as i32, k.position, rust.objects);
+                }
+            }
             let mut gs = guest_clusters.clone();
             gs.sort_unstable();
             let mut rs = rust.clusters.clone();
@@ -578,8 +717,8 @@ fn the_rust_flood_equals_the_lifted_gather_over_the_discs_structures() {
         }
     });
     say!(
-        "cameras {}, started {}, clusters equal {}, same set other order {}, differ {}, windows differ {}, rust declined {}, start walks {} ({} differ)",
-        t.cameras, t.started, t.clusters_equal, t.clusters_order, t.clusters_differ, t.windows_differ, t.declined, t.start_checked, t.start_differ
+        "cameras {}, started {}, clusters equal {}, same set other order {}, differ {}, windows differ {}, rust declined {}, objects equal {} differ {} (guest listed {}), start walks {} ({} differ)",
+        t.cameras, t.started, t.clusters_equal, t.clusters_order, t.clusters_differ, t.windows_differ, t.declined, t.objects_equal, t.objects_differ, t.objects_listed, t.start_checked, t.start_differ
     );
     let path = std::env::var("H2_VIS_REPORT").unwrap_or_else(|_| "/tmp/h2-vis-report.txt".into());
     std::fs::write(path, REPORT.lock().unwrap().as_bytes()).unwrap();
@@ -587,4 +726,5 @@ fn the_rust_flood_equals_the_lifted_gather_over_the_discs_structures() {
     assert_eq!(t.start_differ, 0, "the start cluster walk differs");
     assert_eq!(t.clusters_differ + t.clusters_order, 0, "the cluster lists differ");
     assert_eq!(t.windows_differ, 0, "the window frusta differ");
+    assert_eq!(t.objects_differ, 0, "the object lists differ");
 }
