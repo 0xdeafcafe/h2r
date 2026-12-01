@@ -198,6 +198,14 @@ target, resume, slot)`, answers the depth taken when, in order:
 Then it writes the frame (kind, target, resume, slot) at `depth`, adds one
 to `depth` and takes one from `budget`. Any failed check changes nothing.
 
+**Host calls.** `enter_host(layout)`, with parameters `(ctx, kind, target,
+resume, slot)`, is `enter` without check 4, for a callee that is no
+function entry of the module: its pass leads to the host-call thunk.
+`is_host(layout)`, with parameters `(ctx, index)`, answers 1 when
+`live[index]` is the thunk, so a tier calls the thunk instead of the
+entry's handler (an override or a watched entry). Both read the same
+block (`Layout`) and share `enter`'s body.
+
 **Back.** `back(layout, transfer_at)`, with parameters `(cpu, ctx, cont,
 slot, depth)`, goes on when the callee's transfer is a `RETURN` with route
 `RETURN_TARGET` to `cont`, no event, ESP above `slot`, the block is there,
@@ -226,14 +234,18 @@ sets `depth` back. The transfer's and `CpuAbi`'s offsets are in
   allowed, and values defined in a `When` are not used after it.
 - The wasm translation refuses a gated recipe (`wasmgen::recipe` panics):
   `WASM32` is ungated.
-- The wasm tier builds `enter` with `Thunk::Refused`: it has no host
-  calls in place, so an overridden entry leaves for the runner. The C
-  tier calls whatever `live` holds.
+- The wasm tier builds `enter` with `Thunk::Callee` and runs host calls
+  in place through its thunk import
+  ([wasm-tier.md](../wasmgen/wasm-tier.md), "Host calls in place"); the C
+  tier calls whatever `live` holds. `Thunk::Refused` is for a tier with
+  no thunk: an overridden entry leaves for the runner.
 - **The Cranelift tier has no direct calls.** Translating `enter` and
   `back` is the small part; it also needs the entry table and pcmap in
   its module, a handler entering itself again at the continuation, and
   lending its view and gate down the call where each handler takes its
   own ([cranelift-tier.md](../clif/cranelift-tier.md), section 3.6).
+  When it has them, host calls in place are `enter_host`, `is_host` and
+  the thunk as the wasm tier uses them.
 - **The C tier keeps its own path.** Its inline RAM path
   ([guest-memory.md](../emit/guest-memory.md), "The inline RAM path") holds
   the gate across consecutive accesses and up to `H2_GATE_TRIPS` loop
@@ -269,7 +281,9 @@ sets `depth` back. The transfer's and `CpuAbi`'s offsets are in
   layouts through the model: each refusal changes nothing, a passing
   enter records the frame and takes a level and a transfer, a passing
   back takes a transfer and restores the depth; the layouts equal the
-  runtime's offsets.
+  runtime's offsets. `enter_host_makes_enters_tests_but_the_elements`
+  and `is_host_tells_the_thunk_from_a_handler` check the host-call
+  recipes the same way.
 - **Test**: `lowering/tests/sse.rs` runs every SSE recipe through the
   model against `ir::interp::sse_op` over every pair of edge lanes (signed
   zeros, denormals, the exponent edges 66 to 68 and 186 to 188,
@@ -287,7 +301,9 @@ sets `depth` back. The transfer's and `CpuAbi`'s offsets are in
   also runs the wasm tier without the recipes and requires the same ends
   with fewer helper calls.
 - **Test**: `wasmgen/tests/direct.rs` runs the translated recipes against
-  the runner: a direct run ends as the runner's in fewer handler calls.
+  the runner: a direct run ends as the runner's in fewer handler calls,
+  and host calls in place end and stop at every slice end as the runner's
+  do.
 - **Test**: the per-tier tests stay as they are: `clif/tests/fastmem.rs`,
   `wasmgen/tests/fastmem.rs`, both differential tests.
 

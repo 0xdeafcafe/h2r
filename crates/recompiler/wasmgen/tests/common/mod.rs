@@ -25,6 +25,23 @@ pub const LIVE: u32 = 0x4000;
 /// What the entry table holds for an overridden entry.
 pub const THUNK: u32 = 0xdead;
 
+/// A Rust handler of this host (what the runtime's overrides and kernel
+/// exports are): it runs on the CPU and the context and returns the
+/// transfer the runner goes on with. The runner ([`Wasm::run`]) and the
+/// host-call thunk (`h2w_thunk_v1`) both run it for its address.
+pub type HostFn = fn(&mut CpuAbi, &mut Ctx) -> TransferAbi;
+
+/// A host function that adds `0x11` to EAX and returns as `ret` does: the
+/// return address popped, a `RETURN` to it.
+pub fn host_add(cpu: &mut CpuAbi, ctx: &mut Ctx) -> TransferAbi {
+    cpu.gpr[0] = cpu.gpr[0].wrapping_add(0x11);
+    let esp = cpu.gpr[4];
+    let ret = ctx.mem.read_u32(esp).expect("the return address");
+    cpu.gpr[4] = esp + 4;
+    cpu.eip = ret;
+    TransferAbi::new(RETURN, RETURN_TARGET, ret)
+}
+
 /// With a fast-memory view ([`Wasm::with_view`]): the view
 /// (`FastAccess`), the `MemoryShared` it names, guest RAM (physical 0)
 /// and the page table, as the runtime lays them out on wasm32
@@ -51,6 +68,18 @@ pub struct Host {
     view: bool,
     /// Accesses the module made in place, settled from the view.
     pub fast_accesses: u64,
+    /// The Rust handlers, by address ([`HostFn`]).
+    hosts: HashMap<u32, HostFn>,
+    /// Function and interior entries to handler index, for the thunk.
+    entries: HashMap<u32, u32>,
+    /// `h2w_call`, for the thunk to run a generated handler.
+    call: Option<TypedFunc<(i32, i32, i32, i32), i32>>,
+    /// The thunk's floor (`runtime::direct`): the frames below it are an
+    /// enclosing thunk's caller's.
+    floor: u32,
+    /// Host-call thunk calls, and the frames a thunk handed past.
+    pub thunks: usize,
+    pub thunk_handed: usize,
 }
 
 fn rd32(b: &[u8], at: u32) -> u32 {
@@ -97,8 +126,17 @@ impl Host {
         let n = self.ctx.mem.bytes.len();
         self.ctx.mem.bytes.copy_from_slice(&bytes[RAM as usize..RAM as usize + n]);
     }
+    /// The bits the test host's slice set on its own preempt word (a
+    /// helper or a host function spent the slice), onto the module's.
+    fn sync_word(&mut self, bytes: &mut [u8]) {
+        let w = self.ctx.preempt.swap(0, std::sync::atomic::Ordering::Relaxed);
+        if w != 0 {
+            wr32(bytes, PREEMPT, rd32(bytes, PREEMPT) | w);
+        }
+    }
     /// Generated code goes on: RAM and the budget back into the memory.
     fn enter_code(&mut self, bytes: &mut [u8]) {
+        self.sync_word(bytes);
         if !self.view {
             return;
         }
@@ -121,6 +159,15 @@ pub struct Wasm {
     direct: bool,
     /// Frames handed up so far.
     pub handed: usize,
+    /// The runner's trips in the last [`Wasm::run`]: every transfer it
+    /// routed, to a generated handler or a host function.
+    pub trips: usize,
+    /// Take the runtime's preemption at the runner's safe points: when
+    /// the preempt word has a bit but `IRQ_QUEUED`, record the transfer
+    /// the run would stop with and the CPU there in [`Wasm::stops`], clear
+    /// the word and the slice, and go on with it, as a resume does.
+    pub preempt_stops: bool,
+    pub stops: Vec<(TransferAbi, CpuAbi)>,
 }
 
 /// The direct-call block as a test reads it.
@@ -260,6 +307,12 @@ impl Wasm {
             strings,
             view: view.is_some(),
             fast_accesses: 0,
+            hosts: HashMap::new(),
+            entries: registry.entries.iter().map(|&(a, _, i)| (a, i)).collect(),
+            call: None,
+            floor: 0,
+            thunks: 0,
+            thunk_handed: 0,
         };
         let mut store = Store::new(&engine, host);
         let pages = if view.is_some() { VIEW_MEMORY_PAGES } else { 1 };
@@ -269,6 +322,16 @@ impl Wasm {
         linker.define(abi::IMPORT_MODULE, abi::MEMORY, memory).unwrap();
         for imp in &abi::IMPORTS {
             let ft = FuncType::new(imp.params.iter().map(|t| ty(*t)), imp.result.iter().map(|t| ty(*t)));
+            if imp.name == abi::THUNK {
+                linker
+                    .func_new(abi::IMPORT_MODULE, imp.name, ft, |mut caller, args, results| {
+                        let target = args[2].i32().unwrap() as u32;
+                        results[0] = Val::I32(thunk(&mut caller, target) as i32);
+                        Ok(())
+                    })
+                    .unwrap();
+                continue;
+            }
             let name = imp.name;
             let params = imp.params;
             let result = imp.result;
@@ -314,6 +377,7 @@ impl Wasm {
         }
         let instance = linker.instantiate_and_start(&mut store, &module).unwrap_or_else(|e| panic!("instantiate: {e}"));
         let call = instance.get_typed_func::<(i32, i32, i32, i32), i32>(&store, abi::EXPORT_CALL).unwrap();
+        store.data_mut().call = Some(call);
         let version = instance.get_typed_func::<(), i32>(&store, abi::EXPORT_VERSION).unwrap();
         assert_eq!(version.call(&mut store, ()).unwrap() as u32, abi::VERSION);
         // The context's first word points at the preempt word, which is 0.
@@ -337,7 +401,13 @@ impl Wasm {
         }
         let entries = registry.entries.iter().map(|&(a, _, i)| (a, i)).collect();
         let resumes = registry.resumes.iter().map(|&(pc, i, s)| (pc, (i, s))).collect();
-        Wasm { store, memory, call, entries, resumes, registry, direct: false, handed: 0 }
+        Wasm { store, memory, call, entries, resumes, registry, direct: false, handed: 0, trips: 0, preempt_stops: false, stops: Vec::new() }
+    }
+
+    /// Make `f` the Rust handler at `addr`: the runner and the thunk run it
+    /// for a transfer there, before any generated entry.
+    pub fn set_host(&mut self, addr: u32, f: HostFn) {
+        self.store.data_mut().hosts.insert(addr, f);
     }
 
     /// The entry index of function entry `addr` (its row plus one).
@@ -481,11 +551,31 @@ impl Wasm {
         let mut t = start;
         self.write_cpu(cpu);
         let mut calls = 0;
+        self.trips = 0;
+        self.stops.clear();
         while calls < max {
             if matches!(t.kind, FAULT | STOP) || (t.kind == RETURN && t.target_pc == HARNESS_EXIT) {
                 break;
             }
+            let (bytes, host) = self.memory.data_and_store_mut(&mut self.store);
+            host.sync_word(bytes);
+            if self.preempt_stops && self.preempt() & !abi::IRQ_QUEUED != 0 {
+                let c = self.read_cpu();
+                self.stops.push((t, c));
+                self.set_preempt(0);
+                self.ctx().slice = None;
+            }
             let target = t.target_pc;
+            if t.route == ENTRY
+                && let Some(f) = self.store.data().hosts.get(&target).copied()
+            {
+                let mut c = self.read_cpu();
+                c.eip = target;
+                t = f(&mut c, &mut self.store.data_mut().ctx);
+                self.write_cpu(&c);
+                self.trips += 1;
+                continue;
+            }
             let resolved = match t.route {
                 ENTRY => self.entries.get(&target).map(|i| (*i, target)),
                 RESUME | RETURN_TARGET => self.resumes.get(&target).copied(),
@@ -507,6 +597,7 @@ impl Wasm {
             assert_eq!(kind as u32, t.kind, "the result is the transfer's kind");
             assert_eq!((t.abi_version, t.struct_size), (abi::H2ABI_VERSION, transfer::SIZE));
             calls += 1;
+            self.trips += 1;
             if self.direct {
                 let depth = (DIRECT + abi::direct::DEPTH) as usize;
                 let m = self.memory.data_mut(&mut self.store);
@@ -527,4 +618,90 @@ impl Wasm {
     pub fn run_entry(&mut self, entry: u32, cpu: &mut CpuAbi) -> TransferAbi {
         self.run(cpu, TransferAbi::new(JUMP, ENTRY, entry), 100_000).0
     }
+}
+
+/// `h2w_thunk_v1` on this host, as `runtime::direct`'s host call does it:
+/// the transfer the caller recorded as its top frame, routed once as the
+/// runner would after a safe point with nothing to do (a host function,
+/// else the generated handler, run on the caller's frame; a target this
+/// host cannot resolve is handed up as it is, as the runner would stop
+/// with it); then the frames above the floor stay in the block only when
+/// a caller among them will take the result inline (the `direct_back`
+/// test), else they are handed past.
+fn thunk(caller: &mut wasmi::Caller<'_, Host>, target: u32) -> u32 {
+    use abi::direct as d;
+    let mem = caller.data().memory.unwrap();
+    {
+        let (bytes, host) = mem.data_and_store_mut(&mut *caller);
+        host.leave_code(bytes);
+        host.thunks += 1;
+    }
+    let (depth, top) = {
+        let b = mem.data(&*caller);
+        let depth = rd32(b, DIRECT + d::DEPTH);
+        assert!(depth > caller.data().floor, "the thunk's caller recorded its frame");
+        let at = DIRECT + d::FRAMES + d::FRAME_SIZE * (depth - 1);
+        (depth, [rd32(b, at), rd32(b, at + 4), rd32(b, at + 8), rd32(b, at + 12)])
+    };
+    assert_eq!(top[1], target, "the top frame is the thunk's transfer");
+    let transfer = if top[0] == abi::transfer::CALL {
+        let mut t = TransferAbi::new(abi::transfer::CALL, ENTRY, target);
+        t.resume_pc = top[2];
+        t
+    } else {
+        TransferAbi::new(JUMP, ENTRY, target)
+    };
+    let floor = std::mem::replace(&mut caller.data_mut().floor, depth);
+    let read_cpu = |b: &[u8]| unsafe { std::ptr::read_unaligned(b[FRAME as usize..].as_ptr().cast::<CpuAbi>()) };
+    let out = if let Some(f) = caller.data().hosts.get(&target).copied() {
+        let (bytes, host) = mem.data_and_store_mut(&mut *caller);
+        let mut c = read_cpu(bytes);
+        c.eip = target;
+        let t = f(&mut c, &mut host.ctx);
+        // SAFETY: CpuAbi is plain old data.
+        bytes[FRAME as usize..FRAME as usize + size_of::<CpuAbi>()].copy_from_slice(unsafe { bytes_of(&c) });
+        t
+    } else if let Some(&index) = caller.data().entries.get(&target) {
+        let call = caller.data().call.expect("h2w_call");
+        {
+            let (bytes, host) = mem.data_and_store_mut(&mut *caller);
+            let eip = (FRAME + abi::cpu::EIP) as usize;
+            bytes[eip..eip + 4].copy_from_slice(&target.to_le_bytes());
+            host.enter_code(bytes);
+        }
+        call.call(&mut *caller, (index as i32, FRAME as i32, CTX as i32, target as i32))
+            .unwrap_or_else(|e| panic!("handler {index} at {target:#x} trapped under the thunk: {e}"));
+        let (bytes, host) = mem.data_and_store_mut(&mut *caller);
+        host.leave_code(bytes);
+        let at = (FRAME + frame::TRANSFER) as usize;
+        // SAFETY: as in Wasm::read_transfer.
+        unsafe { std::ptr::read_unaligned(bytes[at..].as_ptr().cast::<TransferAbi>()) }
+    } else {
+        transfer
+    };
+    let (bytes, host) = mem.data_and_store_mut(&mut *caller);
+    let esp = read_cpu(bytes).gpr[4];
+    let budget = rd64(bytes, DIRECT + d::BUDGET);
+    let word = rd32(bytes, PREEMPT);
+    let caught = budget != 0
+        && word == 0
+        && out.kind == RETURN
+        && out.route == RETURN_TARGET
+        && out.event_id == 0
+        && (floor..depth).any(|i| {
+            let at = DIRECT + d::FRAMES + d::FRAME_SIZE * i;
+            rd32(bytes, at) == abi::transfer::CALL && rd32(bytes, at + 8) == out.target_pc && esp > rd32(bytes, at + 12)
+        });
+    if caught {
+        wr32(bytes, DIRECT + d::DEPTH, depth);
+    } else {
+        host.thunk_handed += (depth - floor) as usize;
+        wr32(bytes, DIRECT + d::DEPTH, floor);
+    }
+    host.floor = floor;
+    let at = (FRAME + frame::TRANSFER) as usize;
+    // SAFETY: TransferAbi is plain old data.
+    bytes[at..at + size_of::<TransferAbi>()].copy_from_slice(unsafe { bytes_of(&out) });
+    host.enter_code(bytes);
+    out.kind
 }

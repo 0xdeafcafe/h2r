@@ -18,7 +18,7 @@ import { cachedLift, entryName, opfsStore } from "./liftCache";
 import { functionImports, functionTable, liftStage, outcomeName, quitOf, runnable, runtimeWasmUrl, sizeOf, type GameReply, type GameRequest } from "./liftedRun";
 import { liveNet } from "./liveNet";
 import { frameClock } from "./workerFrames";
-import { measured, PHASES, StepStats } from "./stepStats";
+import { measured, PHASES, StepStats, TRIPS } from "./stepStats";
 import { PRESENTED, runFrame, type FrameResult, type FrameRuntime } from "./workerPace";
 import type { FrameInput } from "./pageInput";
 
@@ -64,6 +64,12 @@ interface Runtime {
   h2rt_phase_ns(which: number): number;
   /** The disc reader's counts so far (src/disc.rs `totals`): 0 reads asked, 1 their bytes, 2 page reads, 3 their bytes. */
   h2rt_disc_stats?(which: number): number;
+  /** The runner's trip counts so far, `TRIPS` order (./stepStats.ts; runtime::trips::NAMES). */
+  h2rt_trip_stats?(which: number): number;
+  /** Keep (1) or stop keeping (0) each trip's target. */
+  h2rt_trip_targets?(on: number): number;
+  /** The `n` busiest (trip, target) pairs kept, as lines in the result buffer; its length. */
+  h2rt_trip_top?(n: number): number;
   /** Feature `services`: pads in, audio time up to the kernel's, after each step. */
   h2rt_service?(): number;
   /** Feature `services`: the page's input for the next service (src/services.rs). */
@@ -472,7 +478,8 @@ async function start(q: Extract<GameRequest, { op: "start" }>) {
     if (drawing && q.canvas && (frame.presented || frame.drawn)) picture(q.canvas);
     if (dev) {
       const disc = [m.h2rt_disc_stats?.(0) ?? 0, m.h2rt_disc_stats?.(1) ?? 0, discReads.calls, discReads.bytes, discReads.ms];
-      const line = stats.take(performance.now(), { ticks: m.h2rt_ticks(), frames: m.h2rt_frames(), phases: PHASES.map((_, i) => m.h2rt_phase_ns(i)), disc });
+      const trips = m.h2rt_trip_stats ? TRIPS.map((_, i) => m.h2rt_trip_stats!(i)) : undefined;
+      const line = stats.take(performance.now(), { ticks: m.h2rt_ticks(), frames: m.h2rt_frames(), phases: PHASES.map((_, i) => m.h2rt_phase_ns(i)), disc, trips });
       if (line) {
         log(line);
         performance.clearMeasures();

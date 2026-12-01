@@ -14,7 +14,8 @@
 //!   integer is `i64`), so a runtime built for `wasm32-unknown-unknown` can
 //!   export its `extern "C"` functions as they are. Two differ from the C
 //!   prototypes: [`UNSUPPORTED`] takes a string id instead of two C
-//!   strings, and [`SSE`] is the SSE helper the Cranelift tier installs.
+//!   strings, [`SSE`] is the SSE helper the Cranelift tier installs, and
+//!   [`THUNK`] is the host-call thunk with a handler's signature.
 //! - exports a funcref table [`EXPORT_TABLE`] of handlers, one per owner in
 //!   entry order, [`EXPORT_CALL`] to call one, [`EXPORT_VERSION`], and the
 //!   custom sections [`SECTION_REGISTRY`] and [`SECTION_STRINGS`].
@@ -40,7 +41,7 @@
 //! section format.
 
 /// The contract's version, which [`EXPORT_VERSION`] answers.
-pub const VERSION: u32 = 3;
+pub const VERSION: u32 = 4;
 /// The `h2abi.h` version the `CpuAbi` and `TransferAbi` fields follow
 /// (`H2_ABI_VERSION`), written into every `TransferAbi`.
 pub const H2ABI_VERSION: u32 = 2;
@@ -90,11 +91,21 @@ pub const UNSUPPORTED: &str = "h2w_unsupported_v1";
 /// Cranelift tier calls it. `args` holds 16 bytes per operand, `out` 16
 /// bytes; the status is 0 or `H2SHIM_SIMD_EXCEPTION`.
 pub const SSE: &str = "h2w_sse_v1";
+/// `h2w_thunk_v1(cpu, ctx, target) -> kind`: the host-call thunk
+/// (`runtime::direct`, `h2rt_thunk`) with a handler's signature, on the
+/// caller's frame. A direct call invokes it for an entry the entry table
+/// holds as the thunk (an override) and for a target with no function
+/// entry of the module (a kernel import, an interior entry), after the
+/// enter test recorded its frame: it does what the runner would do for the
+/// transfer after a safe point that found nothing to do, and leaves the
+/// transfer of the handler it ran at `cpu + frame::TRANSFER`
+/// (docs/recompiler/wasmgen/wasm-tier.md, "Host calls in place").
+pub const THUNK: &str = "h2w_thunk_v1";
 
 /// Every function import, in import-index order. The runtime must provide
 /// all of them; a helper it does not implement answers
 /// [`X87_UNMODELLED`] (x87) or [`SHIM_UNMODELLED`] (the others).
-pub const IMPORTS: [Import; 44] = [
+pub const IMPORTS: [Import; 45] = [
     // h2abi.h: guest memory through the runtime. (ctx, pc, addr, width,
     // alignment, buf) -> 0 or an event id.
     f("h2abi_v1_read", &[P, I32, I32, I32, I32, P], Some(I32)),
@@ -146,6 +157,8 @@ pub const IMPORTS: [Import; 44] = [
     x87("h2x87_v1_load_env", &[P, I32, P]),
     // The SSE helper.
     f(SSE, &[P, I32, P, P], Some(I32)),
+    // The host-call thunk: a handler's signature.
+    f(THUNK, &[P, P, I32], Some(I32)),
 ];
 
 /// The index of the first x87 helper in [`IMPORTS`].

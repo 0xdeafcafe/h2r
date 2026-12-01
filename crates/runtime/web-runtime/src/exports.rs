@@ -270,6 +270,42 @@ pub extern "C" fn h2rt_disc_stats(which: u32) -> f64 {
     crate::disc::totals(which as usize).map_or(-1.0, |n| n as f64)
 }
 
+/// The runner's trip counts so far (`runtime::trips::NAMES` order: the
+/// trips by why control came back to the runner, then `direct`, `thunk`,
+/// `preempt`, `limit`); -1 for another `which` or before init. The `pace:`
+/// line's `trips:` part.
+#[unsafe(no_mangle)]
+pub extern "C" fn h2rt_trip_stats(which: u32) -> f64 {
+    MACHINE.with(|cell| {
+        cell.borrow().as_ref().and_then(|m| m.runtime().trips().get(which as usize).copied()).map_or(-1.0, |n| n as f64)
+    })
+}
+
+/// Keep the target of every runner trip from now on (`on` 1; clears what
+/// was kept), or stop (0); 1 when there is a machine.
+#[unsafe(no_mangle)]
+pub extern "C" fn h2rt_trip_targets(on: u32) -> u32 {
+    MACHINE.with(|cell| cell.borrow().as_ref().map(|m| m.runtime().record_trip_targets(on != 0)).is_some() as u32)
+}
+
+/// The `n` busiest (trip, target) pairs kept since `h2rt_trip_targets(1)`,
+/// one per line, `count trip target`, as text in the result buffer
+/// (`h2rt_result_ptr/len`); its length.
+#[unsafe(no_mangle)]
+pub extern "C" fn h2rt_trip_top(n: u32) -> u32 {
+    let text = MACHINE.with(|cell| {
+        cell.borrow().as_ref().map_or(String::new(), |m| trip_lines(&m.runtime().trip_targets(n as usize)))
+    });
+    let len = text.len() as u32;
+    set_result(text.into_bytes());
+    len
+}
+
+/// `count trip target` per line.
+fn trip_lines(top: &[(runtime::trips::Trip, u32, u64)]) -> String {
+    top.iter().map(|(trip, target, count)| format!("{count} {} {target:#010x}\n", trip.name())).collect()
+}
+
 /// How many times the guest has presented so far (0 before init).
 #[unsafe(no_mangle)]
 pub extern "C" fn h2rt_frames() -> u32 {

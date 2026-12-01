@@ -89,6 +89,19 @@ fn image_lifts_to_one_valid_module() {
         s.code as f64 / r.owners.max(1) as f64
     );
     assert_eq!(s.code + s.registry + s.strings + s.other, out.bytes.len(), "the sections add up to the module");
+    let t = out.sites;
+    eprintln!(
+        "sites: calls to an entry {}, to no entry {}, through a register or memory {}, not a site {}; \
+         tail jumps to an entry {}, to no entry {}, through a register or memory {}; returns {}",
+        t.call_entry,
+        t.call_no_entry,
+        t.call_dynamic,
+        t.call_not_site,
+        t.jump_entry,
+        t.jump_no_entry,
+        t.jump_dynamic,
+        t.returns
+    );
     for (w, n) in &why {
         eprintln!("  stubbed {n:6}: {w}");
     }

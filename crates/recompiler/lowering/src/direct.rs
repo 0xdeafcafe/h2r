@@ -279,11 +279,11 @@ impl Search {
 /// How a callee the entry table holds as the host-call thunk is treated.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Thunk {
-    /// Refused: the call leaves for the runner (the wasm tier: the thunk
-    /// is a Rust function, never a module handler).
+    /// Refused: the call leaves for the runner (a tier without host calls
+    /// in place).
     Refused,
-    /// Invoked as any callee (host calls in place, the C tier's
-    /// `FEATURE_HOST_CALLS`).
+    /// Invoked as any callee (host calls in place: the C tier's
+    /// `FEATURE_HOST_CALLS`, the wasm tier's `h2w_thunk_v1` import).
     Callee,
 }
 
@@ -295,12 +295,65 @@ pub enum Thunk {
 /// whole preempt word is 0. Then it records `{kind, target, resume, slot}`
 /// at `frames[depth]`, adds one to `depth`, takes one transfer from the
 /// budget and answers the depth it took; the site invokes `live[index]`'s
-/// handler with `target` as its start. Otherwise nothing changes.
+/// handler with `target` as its start ([`is_host`] tells a tier that
+/// cannot call `live[index]` itself whether that is the thunk). Otherwise
+/// nothing changes.
 pub fn enter(l: &Layout, thunk: Thunk) -> Recipe {
     let p = l.ptr();
     let mut b = Builder::new("direct enter", p);
     let ctx = b.param("ctx", p);
     let index = b.param("index", Ty::I32);
+    enter_body(&mut b, l, ctx, Some((index, thunk)));
+    b.finish()
+}
+
+/// The test before a call or jump whose target is no function entry of the
+/// module (a kernel import, an interior entry, code the module does not
+/// have), `(ctx, kind, target, resume, slot) -> depth`: [`enter`]'s tests
+/// but the entry table's element, which there is none of. The site then
+/// invokes the host-call thunk with `target`, which does what the runner
+/// would do for the transfer after a safe point that found nothing to do,
+/// as the C tier's `H2_ICALL` does for a target outside its text.
+pub fn enter_host(l: &Layout) -> Recipe {
+    let p = l.ptr();
+    let mut b = Builder::new("direct enter host", p);
+    let ctx = b.param("ctx", p);
+    enter_body(&mut b, l, ctx, None);
+    b.finish()
+}
+
+/// After a passing [`enter`] with [`Thunk::Callee`], `(ctx, index) -> 1 or
+/// 0`: whether `live[index]` is the host-call thunk (an overridden entry),
+/// for a tier whose site invokes its own handler for the entry and the
+/// thunk otherwise. No test: [`enter`] has made them.
+pub fn is_host(l: &Layout) -> Recipe {
+    let p = l.ptr();
+    let mut b = Builder::new("direct is host", p);
+    let ctx = b.param("ctx", p);
+    let index = b.param("index", Ty::I32);
+    let blk = b.load(p, ctx, l.ctx_direct);
+    let live = b.load(p, blk, l.live);
+    let handler = element(&mut b, l, live, index);
+    let t = b.load(p, blk, l.thunk);
+    let host = b.cmp(Cmp::Eq, handler, t);
+    b.result(Some(host));
+    b.finish()
+}
+
+/// `live[index]`.
+fn element(b: &mut Builder, l: &Layout, live: crate::steps::V, index: crate::steps::V) -> crate::steps::V {
+    let p = l.ptr();
+    let at = b.bin_c(Bin::Shl, index, u64::from(l.pointer.trailing_zeros()));
+    let at = b.zext(p, at);
+    let at = b.bin(Bin::Add, live, at);
+    b.load(p, at, 0)
+}
+
+/// [`enter`]'s and [`enter_host`]'s tests and records after `ctx` (and the
+/// index, for [`enter`]): the parameters `kind, target, resume, slot`
+/// follow.
+fn enter_body(b: &mut Builder, l: &Layout, ctx: crate::steps::V, index: Option<(crate::steps::V, Thunk)>) {
+    let p = l.ptr();
     let kind = b.param("kind", Ty::I32);
     let target = b.param("target", Ty::I32);
     let resume = b.param("resume", Ty::I32);
@@ -318,18 +371,17 @@ pub fn enter(l: &Layout, thunk: Thunk) -> Recipe {
     b.require(room);
     let room = b.cmp_c(Cmp::LtU, depth, u64::from(MAX_DEPTH));
     b.require(room);
-    let at = b.bin_c(Bin::Shl, index, u64::from(l.pointer.trailing_zeros()));
-    let at = b.zext(p, at);
-    let at = b.bin(Bin::Add, live, at);
-    let handler = b.load(p, at, 0);
-    let held = b.cmp_c(Cmp::Ne, handler, 0);
-    b.require(held);
-    if thunk == Thunk::Refused {
-        let t = b.load(p, blk, l.thunk);
-        let not_thunk = b.cmp(Cmp::Ne, handler, t);
-        b.require(not_thunk);
+    if let Some((index, thunk)) = index {
+        let handler = element(b, l, live, index);
+        let held = b.cmp_c(Cmp::Ne, handler, 0);
+        b.require(held);
+        if thunk == Thunk::Refused {
+            let t = b.load(p, blk, l.thunk);
+            let not_thunk = b.cmp(Cmp::Ne, handler, t);
+            b.require(not_thunk);
+        }
     }
-    quiet(&mut b, l, ctx, blk);
+    quiet(b, l, ctx, blk);
 
     let at = b.bin_c(Bin::Mul, depth, u64::from(FRAME_SIZE));
     let at = b.zext(p, at);
@@ -339,9 +391,8 @@ pub fn enter(l: &Layout, thunk: Thunk) -> Recipe {
     }
     let next = b.bin_c(Bin::Add, depth, 1);
     b.store(blk, l.depth, next);
-    take_transfer(&mut b, l, blk);
+    take_transfer(b, l, blk);
     b.result(Some(depth));
-    b.finish()
 }
 
 /// The test after a direct call returns, `(cpu, ctx, cont, slot, depth)`,

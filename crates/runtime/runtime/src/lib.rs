@@ -14,6 +14,7 @@ mod flat;
 pub mod cpu;
 #[allow(unsafe_code)]
 pub mod direct;
+pub mod trips;
 pub mod dispatch;
 mod entry_stats;
 mod coverage;

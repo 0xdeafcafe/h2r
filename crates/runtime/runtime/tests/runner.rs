@@ -1102,3 +1102,38 @@ fn watched_entries_are_counted_by_the_runner_and_clear_with_the_watch() {
     assert!(image.runtime.watched_entries().is_empty());
     assert_eq!(image.runtime.entry_counts(&[ENTRY], false), [(ENTRY, 0)]);
 }
+
+/// The runner counts every transfer it routes by why control came back to
+/// it (runtime::trips): the run's start, a generated handler's call to
+/// another, its call to a Rust handler; the counts reach the runtime's
+/// totals when the run ends, and the targets while it records them.
+#[test]
+fn trips_count_why_control_came_back_to_the_runner() {
+    use runtime::trips::{self, Trip};
+    let image = load_xbe(&synthetic_xbe()).unwrap();
+    image.runtime.memory().set_u32(THUNK, 0x11040).unwrap();
+    image.runtime.edit_dispatch(|d| {
+        register(d, ENTRY, entry_to_thunk);
+        register(d, WRAPPER, entry_to_thunk);
+        let _ = d.register_override(0x11040, "rewritten slot", |_, _, _| Ok(TransferAbi::stop(0)));
+    });
+    let before = image.runtime.trips();
+    image.runtime.record_trip_targets(true);
+    let mut ctx = image.context();
+    let mut cpu = image.cpu;
+    assert_eq!(Runner::default().run(&mut cpu, &mut ctx, ENTRY).kind, abi::STOP);
+    let after = image.runtime.trips();
+    let delta = |i: usize| after[i] - before[i];
+    for (trip, want) in [(Trip::Start, 1), (Trip::CallGenerated, 1), (Trip::CallHost, 1), (Trip::Return, 0)] {
+        assert_eq!(delta(trip as usize), want, "{}", trip.name());
+    }
+    assert_eq!(delta(trips::DIRECT) + delta(trips::THUNK) + delta(trips::PREEMPT), 0);
+    // Targets are kept from the context's next run.
+    assert!(image.runtime.trip_targets(10).is_empty());
+    let mut cpu = image.cpu;
+    Runner::default().run(&mut cpu, &mut ctx, ENTRY);
+    let top = image.runtime.trip_targets(10);
+    assert!(top.contains(&(Trip::CallHost, 0x11040, 1)), "{top:?}");
+    assert!(top.contains(&(Trip::Start, ENTRY, 1)), "{top:?}");
+    assert_eq!(trips::NAMES[Trip::CallHost as usize], Trip::CallHost.name());
+}

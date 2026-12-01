@@ -126,21 +126,30 @@ fn a_direct_run_ends_as_the_runners_in_fewer_handler_calls() {
 }
 
 #[test]
-fn what_the_entry_table_does_not_hold_goes_through_the_runner() {
+fn an_overridden_entry_runs_in_place_through_the_thunk_and_a_dead_one_goes_through_the_runner() {
     let (mut w, _) = module(false);
+    // B overridden: a Rust handler at B, which the runner runs too.
+    w.set_host(B, common::host_add);
     w.disable_direct();
-    let (want, routed, want_cpu, _) = run(&mut w, 3);
+    let (want, _, want_cpu, _) = run(&mut w, 3);
+    let routed = w.trips;
+    // A, B (the host) and the return into A three times, C, D, the return
+    // into A.
+    assert_eq!(routed, 1 + 6 + 1 + 1 + 1);
     let (b, d) = (w.entry_index(B), w.entry_index(D));
     let live = every_function_live(&w);
-    // B overridden (the thunk), D not live: A still runs C itself, and C
-    // leaves its tail jump to D for the runner.
+    // B the thunk, D not live: A runs B's host function in place through
+    // the thunk and C itself, and C leaves its tail jump to D for the
+    // runner.
     w.enable_direct(1_000, 32, move |i| if i == b { common::THUNK } else if i == d { 0 } else { live(i) });
-    let (got, calls, got_cpu, _) = run(&mut w, 3);
+    w.store.data_mut().thunks = 0;
+    let (got, _, got_cpu, _) = run(&mut w, 3);
     assert_eq!((got, got_cpu), (want, want_cpu));
-    // A, B and its return three times, then C (in A) hands D's jump up,
-    // D, and its return into A.
-    assert_eq!(calls, 1 + 6 + 1 + 1);
-    assert_eq!(1_000 - w.direct_view().budget, (routed - calls) as u64);
+    // A (B three times and C in place) hands D's jump up, D, and its
+    // return into A.
+    assert_eq!(w.trips, 3);
+    assert_eq!(w.store.data().thunks, 3, "each call of B through the thunk");
+    assert_eq!(1_000 - w.direct_view().budget, (routed - w.trips) as u64);
     assert_eq!(w.handed, 1, "C's frame, handed up with its jump");
 }
 
@@ -173,7 +182,8 @@ fn abi_irq_queued() -> u32 {
 fn a_call_the_callee_does_not_return_from_is_handed_up_with_its_frame() {
     let (mut w, _) = module(true);
     let live = every_function_live(&w);
-    w.enable_direct(1_000, 32, live);
+    // B's call to OUTSIDE is a direct call no more: no room for it.
+    w.enable_direct(1_000, 1, live);
     let (cpu, mem) = random_state(&mut Rng(9));
     let mut abi = CpuAbi::from_interp(&cpu);
     w.set_ctx(Ctx::new(mem));
@@ -193,6 +203,31 @@ fn a_call_the_callee_does_not_return_from_is_handed_up_with_its_frame() {
     // B's own call is in the transfer, from B's state: its return slot is
     // below A's.
     assert_eq!(abi.gpr[4], stack - 12);
+    assert_eq!(w.store.data().thunks, 0);
+}
+
+/// A target with no function entry (here, nothing this host can run) goes
+/// to the host-call thunk after the enter test, with its frame recorded;
+/// the thunk hands what it could not take up past the frames, as the
+/// runner would have stopped with it.
+#[test]
+fn a_call_to_no_entry_goes_through_the_thunk() {
+    let (mut w, _) = module(true);
+    let live = every_function_live(&w);
+    w.enable_direct(1_000, 32, live);
+    let (cpu, mem) = random_state(&mut Rng(9));
+    let mut abi = CpuAbi::from_interp(&cpu);
+    w.set_ctx(Ctx::new(mem));
+    w.disable_direct_bookkeeping();
+    w.store.data_mut().thunks = 0;
+    w.store.data_mut().thunk_handed = 0;
+    let (t, calls) = w.run(&mut abi, TransferAbi::new(JUMP, ENTRY, A), 1);
+    assert_eq!(calls, 1);
+    assert_eq!((t.kind, t.target_pc), (CALL, OUTSIDE), "{t:x?}");
+    assert_eq!(w.store.data().thunks, 1);
+    assert_eq!(w.store.data().thunk_handed, 2, "A's call of B and B's of OUTSIDE");
+    let v = w.direct_view();
+    assert_eq!((v.depth, v.budget), (0, 998));
 }
 
 const E: u32 = CODE_BASE + 0x4000;
@@ -257,14 +292,17 @@ fn indirect_calls_and_jumps_find_their_target_among_the_entries() {
         assert_eq!(1_000 - w.direct_view().budget, 5);
         assert_eq!(w.handed, 0);
     }
-    // A target that is no function entry is the runner's.
+    // A target that is no function entry is the thunk's, which hands up
+    // what this host cannot run, as the runner stops with it.
     w.disable_direct();
     let (want, routed, want_cpu, _) = run_from(&mut w, G, 1);
     assert_eq!((want.kind, want.target_pc, routed), (CALL, B + 1, 1), "{want:x?}");
     w.enable_direct(1_000, 32, live(&functions));
+    w.store.data_mut().thunks = 0;
     let (got, calls, got_cpu, _) = run_from(&mut w, G, 1);
     assert_eq!((got, calls, got_cpu), (want, 1, want_cpu));
-    assert_eq!(w.direct_view().budget, 1_000);
+    assert_eq!(w.store.data().thunks, 1);
+    assert_eq!(w.direct_view().budget, 999);
 }
 
 const H: u32 = CODE_BASE;
@@ -418,4 +456,175 @@ fn direct_callees_make_their_accesses_through_the_callers_view() {
         assert!(view.handed > 0, "seed {seed}: the chain was handed up");
         assert_eq!(1_000 - view.direct_view().budget, (want.calls - cut.calls) as u64, "seed {seed}");
     }
+}
+
+/// A function at `X` calling the host function at `OUTSIDE` through EDX
+/// and directly, then tail-jumping to it through EDX: three host calls,
+/// the last one's return the run's.
+const X: u32 = CODE_BASE + 0x7000;
+
+fn host_module() -> common::Wasm {
+    let mut all = functions(true);
+    all.push(function(X, |a| {
+        a.mov(edx, OUTSIDE)?;
+        a.call(edx)?;
+        a.call(OUTSIDE as u64)?;
+        a.add(eax, 2)?;
+        a.mov(edx, OUTSIDE)?;
+        a.jmp(edx)
+    }));
+    let owners = emit::plan(all);
+    let out = wasmgen::build(&owners, &wasmgen::Options::default()).unwrap_or_else(|e| panic!("{e}"));
+    wasmgen::validate(&out.bytes).unwrap_or_else(|e| panic!("invalid module: {e}"));
+    let mut w = common::Wasm::new(&out.bytes);
+    w.set_host(OUTSIDE, common::host_add);
+    w
+}
+
+/// Host calls in place: a call to a host function (a kernel import, an
+/// override), static, through a register or as a tail jump, runs through
+/// the thunk inside the module, so the chain of callers is not handed up
+/// and their returns stay in the module. The run ends as the runner's,
+/// in one trip instead of many, the transfers it did not route taken
+/// from the budget.
+#[test]
+fn host_calls_run_in_place_and_end_as_the_runners() {
+    let mut w = host_module();
+    let all: Vec<u32> = [A, B, C, D, X].iter().map(|&f| w.entry_index(f)).collect();
+    let live = move |i| if all.contains(&i) { 0x100 + i } else { 0 };
+    for (entry, want_trips, want_thunks) in [(A, 16, 3), (X, 6, 3)] {
+        for seed in 1..=4 {
+            w.disable_direct();
+            let (want, _, want_cpu, want_mem) = run_from(&mut w, entry, seed);
+            assert_eq!((want.kind, want.target_pc), (RETURN, HARNESS_EXIT), "{want:x?}");
+            let routed = w.trips;
+            assert_eq!(routed, want_trips, "{entry:#x}");
+            w.enable_direct(1_000, 32, live.clone());
+            w.store.data_mut().thunks = 0;
+            let (got, _, got_cpu, got_mem) = run_from(&mut w, entry, seed);
+            assert_eq!((got, got_cpu), (want, want_cpu), "{entry:#x} seed {seed}");
+            assert!(got_mem == want_mem, "{entry:#x} seed {seed}: memory differs");
+            assert_eq!(w.trips, 1, "{entry:#x}: one trip through the runner");
+            assert_eq!(w.store.data().thunks, want_thunks);
+            assert_eq!(1_000 - w.direct_view().budget, (routed - 1) as u64);
+        }
+    }
+}
+
+/// Each condition that keeps a direct call with the runner keeps a host
+/// call there too: a set word, no budget, no room. The run is the
+/// runner's, trip for trip, and the thunk never runs.
+#[test]
+fn a_set_word_no_budget_or_no_room_keeps_host_calls_with_the_runner() {
+    let mut w = host_module();
+    w.disable_direct();
+    let (want, _, want_cpu, _) = run_from(&mut w, X, 2);
+    let routed = w.trips;
+    let all: Vec<u32> = [A, B, C, D, X].iter().map(|&f| w.entry_index(f)).collect();
+    for (word, budget, cap) in [(abi_irq_queued(), 1_000, 32), (0, 0, 32), (0, 1_000, 0)] {
+        let all = all.clone();
+        w.enable_direct(budget, cap, move |i| if all.contains(&i) { 0x100 + i } else { 0 });
+        w.set_preempt(word);
+        w.store.data_mut().thunks = 0;
+        let (got, _, got_cpu, _) = run_from(&mut w, X, 2);
+        assert_eq!((got, got_cpu), (want, want_cpu), "word {word} budget {budget} cap {cap}");
+        assert_eq!(w.trips, routed, "word {word} budget {budget} cap {cap}");
+        assert_eq!(w.store.data().thunks, 0);
+        w.set_preempt(0);
+    }
+}
+
+/// A host function that stops (a blocking call): the thunk hands the
+/// stop up past every frame, and the run ends with it as the runner's.
+#[test]
+fn a_host_call_that_stops_is_handed_up() {
+    fn blocks(cpu: &mut CpuAbi, _: &mut Ctx) -> TransferAbi {
+        cpu.gpr[0] ^= 0x5a5a;
+        TransferAbi::new(emit::host::STOP, ENTRY, 0)
+    }
+    let mut w = host_module();
+    w.set_host(OUTSIDE, blocks);
+    w.disable_direct();
+    let (want, _, want_cpu, _) = run_from(&mut w, A, 6);
+    assert_eq!(want.kind, emit::host::STOP);
+    let all: Vec<u32> = [A, B, C, D, X].iter().map(|&f| w.entry_index(f)).collect();
+    w.enable_direct(1_000, 32, move |i| if all.contains(&i) { 0x100 + i } else { 0 });
+    w.store.data_mut().thunk_handed = 0;
+    let (got, _, got_cpu, _) = run_from(&mut w, A, 6);
+    assert_eq!((got, got_cpu), (want, want_cpu));
+    assert_eq!(w.trips, 1);
+    assert_eq!(w.store.data().thunk_handed, 2, "A's call of B and B's of OUTSIDE, past the thunk");
+    assert_eq!(w.direct_view().depth, 0);
+}
+
+/// A host function that spends one access of the slice, as a Rust handler
+/// charges what it reads, then returns as `host_add` does.
+fn host_charged(cpu: &mut CpuAbi, ctx: &mut Ctx) -> TransferAbi {
+    ctx.charged += 1;
+    if let Some(left) = ctx.slice.filter(|&l| l > 0) {
+        if left == 1 {
+            ctx.slice = Some(0);
+            ctx.preempt.fetch_or(wasmgen_abi::fastmem::SLICE, std::sync::atomic::Ordering::Relaxed);
+        } else {
+            ctx.slice = Some(left - 1);
+        }
+    }
+    common::host_add(cpu, ctx)
+}
+
+/// The guest's clock is exact with host calls in place: for a slice that
+/// ends at every access of the run in turn (in place, through the
+/// helpers or in a host function), the runner stops at the same
+/// transfers with the same CPU, and the run ends the same, with and
+/// without direct calls and host calls in place.
+#[test]
+fn a_slice_ending_at_every_access_stops_where_the_runners_does() {
+    let mut fns = memory_functions();
+    // I calls the host function first.
+    fns[1] = function(I, |a| {
+        a.call(OUTSIDE as u64)?;
+        a.mov(eax, dword_ptr(ebx))?;
+        a.add(eax, ecx)?;
+        a.mov(dword_ptr(ebx), eax)?;
+        a.mov(edx, dword_ptr(esi))?;
+        a.add(edx, eax)?;
+        a.mov(dword_ptr(esi + 4), edx)?;
+        a.ret()
+    });
+    let owners = emit::plan(fns);
+    let fast = wasmgen::build(&owners, &wasmgen::Options::default()).unwrap_or_else(|e| panic!("{e}"));
+    let mut w = common::Wasm::with_view(&fast.bytes, MEM_BASE, MEM_LEN as u32);
+    w.set_page(SLOW_AT >> 12, (SLOW_AT - MEM_BASE) & !0xfff, 0);
+    w.set_host(OUTSIDE, host_charged);
+    w.preempt_stops = true;
+    let all = [H, I, J, K];
+    let seed = 3;
+    w.disable_direct();
+    let whole = run_memory(&mut w, seed, None);
+    assert_eq!((whole.end.kind, whole.end.target_pc), (RETURN, HARNESS_EXIT), "{:x?}", whole.end);
+    let total = whole.counts.0 + whole.counts.1;
+    assert!(total > 20, "{total} accesses");
+    let mut stopped = 0;
+    for k in 1..=total {
+        w.disable_direct();
+        let want = run_memory(&mut w, seed, Some(k));
+        let want_stops = w.stops.clone();
+        // The last accesses are the final return's: the run ends before a
+        // safe point sees the bit.
+        assert!(want_stops.len() <= 1, "slice {k}: at most one stop");
+        stopped += want_stops.len();
+        let l = live_functions(&w, &all);
+        w.enable_direct(1_000, 32, l);
+        let got = run_memory(&mut w, seed, Some(k));
+        assert_eq!(w.stops.len(), want_stops.len(), "slice {k}");
+        for (g, s) in w.stops.iter().zip(&want_stops) {
+            assert_eq!(g.0, s.0, "slice {k}: the transfer it stops with");
+            assert_eq!(g.1, s.1, "slice {k}: the CPU it stops with");
+        }
+        assert_eq!((got.end, got.cpu), (want.end, want.cpu), "slice {k}");
+        assert!(got.mem == want.mem, "slice {k}: memory differs");
+        assert_eq!(got.counts.0 + got.counts.1, want.counts.0 + want.counts.1, "slice {k}: charged");
+        assert_eq!((got.end, got.cpu), (whole.end, whole.cpu), "slice {k}: the run ends as the whole one");
+    }
+    assert!(stopped as u64 + 3 >= total, "{stopped} of {total} slices stopped the run");
 }

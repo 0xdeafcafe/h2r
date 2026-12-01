@@ -68,6 +68,8 @@ pub struct Output {
     pub stubbed: Vec<(u32, String)>,
     /// Where the module's bytes go.
     pub sizes: Sizes,
+    /// How its handlers' control transfers go ([`sites`]).
+    pub sites: Sites,
 }
 
 /// The module's bytes by section, and its largest handler: what to shrink
@@ -105,8 +107,9 @@ impl std::fmt::Display for Error {
 impl std::error::Error for Error {}
 
 /// Type indices: the handler's, the version export's, `h2w_call`'s, the
-/// three direct-call helpers', the fast accesses', then one per distinct
-/// import signature.
+/// direct-call helpers' (`direct_enter_host` has `direct_back`'s,
+/// `direct_is_host` the fast accesses'), the fast accesses', then one per
+/// distinct import signature.
 const T_HANDLER: u32 = lower::T_HANDLER;
 const T_VERSION: u32 = 1;
 const T_CALL: u32 = 2;
@@ -132,10 +135,10 @@ pub fn build(owners: &[Owner], opts: &Options) -> Result<Output, Error> {
     let registry = registry(owners);
     let functions = callees(&registry);
     // The module's own functions after the imports: the version export,
-    // `h2w_call`, the three direct-call helpers, the handlers, then the
+    // `h2w_call`, the five direct-call helpers, the handlers, then the
     // fast-memory accesses and the SSE recipes.
     let n_imports = abi::IMPORTS.len() as u32;
-    let f_fast = n_imports + 5 + owners.len() as u32;
+    let f_fast = lower::F_FIRST_HANDLER + owners.len() as u32;
     let fast = opts.fast_memory.then_some(f_fast);
     let fast_bodies = if fast.is_some() { lower::fast_access() } else { Vec::new() };
     let f_sse = f_fast + fast_bodies.len() as u32;
@@ -212,16 +215,26 @@ pub fn build(owners: &[Owner], opts: &Options) -> Result<Output, Error> {
     let f_version = n_imports;
     let f_call = n_imports + 1;
     debug_assert_eq!(
-        (lower::F_DIRECT_ENTER, lower::F_DIRECT_BACK, lower::F_DIRECT_LOOKUP),
-        (n_imports + 2, n_imports + 3, n_imports + 4)
+        (
+            lower::F_DIRECT_ENTER,
+            lower::F_DIRECT_BACK,
+            lower::F_DIRECT_LOOKUP,
+            lower::F_DIRECT_ENTER_HOST,
+            lower::F_DIRECT_IS_HOST
+        ),
+        (n_imports + 2, n_imports + 3, n_imports + 4, n_imports + 5, n_imports + 6)
     );
-    let f_first = n_imports + 5;
+    let f_first = lower::F_FIRST_HANDLER;
     let mut fs = FunctionSection::new();
     fs.function(T_VERSION);
     fs.function(T_CALL);
     fs.function(T_ENTER);
     fs.function(T_BACK);
     fs.function(T_LOOKUP);
+    // direct_enter_host(ctx, kind, target, resume, slot) -> depth or -1.
+    fs.function(T_BACK);
+    // direct_is_host(ctx, index) -> 1 or 0.
+    fs.function(T_FAST);
     for _ in owners {
         fs.function(T_HANDLER);
     }
@@ -272,6 +285,8 @@ pub fn build(owners: &[Owner], opts: &Options) -> Result<Output, Error> {
         code.function(&direct_enter());
         code.function(&direct_back());
         code.function(&direct_lookup(&registry));
+        code.function(&direct_enter_host());
+        code.function(&direct_is_host());
     }
     for (o, f) in owners.iter().zip(&funcs) {
         if f.byte_len() > sizes.largest_body {
@@ -293,7 +308,77 @@ pub fn build(owners: &[Owner], opts: &Options) -> Result<Output, Error> {
     let before = m.len();
     m.section(&CustomSection { name: abi::SECTION_STRINGS.into(), data: abi::encode_strings(&strings.list).into() });
     sizes.strings = m.len() - before;
-    Ok(Output { bytes: m.finish(), registry, strings: strings.list, stubbed, sizes })
+    Ok(Output { bytes: m.finish(), registry, strings: strings.list, stubbed, sizes, sites: sites(owners) })
+}
+
+/// How the control transfers out of a module's handlers go, by site
+/// (`lowering::direct::site` and `tail`), counted over the lifted code:
+/// what a run can make in place and what always reaches the runner.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Sites {
+    /// Calls back to a selector of the caller, to a function entry of the
+    /// module (its handler, or the thunk while overridden), to a static
+    /// address with no entry (the thunk), through a register or memory
+    /// (looked up: a handler or the thunk).
+    pub call_entry: usize,
+    pub call_no_entry: usize,
+    pub call_dynamic: usize,
+    /// Calls whose continuation is no selector of the caller: always the
+    /// runner's.
+    pub call_not_site: usize,
+    /// Tail jumps (static ones, and a branch's or switch's destinations
+    /// that leave the handler) and jumps through a register or memory,
+    /// split as the calls are.
+    pub jump_entry: usize,
+    pub jump_no_entry: usize,
+    pub jump_dynamic: usize,
+    /// Returns: in place when the caller called this handler directly.
+    pub returns: usize,
+}
+
+/// [`Sites`] over `owners`, with the function entries their registry
+/// makes.
+pub fn sites(owners: &[Owner]) -> Sites {
+    use ir::Control;
+    use lowering::direct::{Callee, Site, site, tail};
+    let functions = callees(&registry(owners));
+    let mut s = Sites::default();
+    let mut count = |x: Option<Site>| match x {
+        Some(Site::Call { callee: Callee::Static(t), .. }) if functions.get(t).is_some() => s.call_entry += 1,
+        Some(Site::Call { callee: Callee::Static(_), .. }) => s.call_no_entry += 1,
+        Some(Site::Call { callee: Callee::Dynamic, .. }) => s.call_dynamic += 1,
+        Some(Site::Jump { callee: Callee::Static(t) }) if functions.get(t).is_some() => s.jump_entry += 1,
+        Some(Site::Jump { callee: Callee::Static(_) }) => s.jump_no_entry += 1,
+        Some(Site::Jump { callee: Callee::Dynamic }) => s.jump_dynamic += 1,
+        None => {}
+    };
+    let mut not_site = 0;
+    let mut returns = 0;
+    for o in owners {
+        for insn in o.func.blocks.values().flat_map(|b| &b.insns) {
+            match &insn.control {
+                Control::Branch { taken, fallthrough, .. } => {
+                    count(tail(*taken));
+                    count(tail(*fallthrough));
+                }
+                Control::Switch { cases, .. } => {
+                    let mut seen = std::collections::BTreeSet::new();
+                    for c in cases.iter().filter(|c| seen.insert(c.pc)) {
+                        count(tail(*c));
+                    }
+                }
+                Control::Return { .. } => returns += 1,
+                c @ Control::Call { .. } => match site(c, &o.selectors) {
+                    None => not_site += 1,
+                    x => count(x),
+                },
+                c => count(site(c, &o.selectors)),
+            }
+        }
+    }
+    s.call_not_site = not_site;
+    s.returns = returns;
+    s
 }
 
 /// Each function entry of `r` as a direct call names it
@@ -304,12 +389,29 @@ fn callees(r: &abi::Registry) -> Callees {
 
 /// `direct_enter(ctx, index, kind, target, resume, slot) -> depth or -1`:
 /// the shared enter test (`lowering::direct::enter` on the wasm32 block,
-/// the thunk refused), translated. It records the frame, takes a nesting
-/// level and a transfer, and answers the depth it took; else -1 and
-/// nothing changes.
+/// the thunk a callee: host calls in place), translated. It records the
+/// frame, takes a nesting level and a transfer, and answers the depth it
+/// took; else -1 and nothing changes.
 fn direct_enter() -> wasm_encoder::Function {
     use lowering::direct::{Layout, Thunk, enter};
-    recipe::function(&enter(&Layout::WASM32, Thunk::Refused), -1, -1)
+    recipe::function(&enter(&Layout::WASM32, Thunk::Callee), -1, -1)
+}
+
+/// `direct_enter_host(ctx, kind, target, resume, slot) -> depth or -1`:
+/// the shared enter test for a target with no function entry
+/// (`lowering::direct::enter_host`), translated; the site then invokes
+/// the host-call thunk (`h2w_thunk_v1`).
+fn direct_enter_host() -> wasm_encoder::Function {
+    use lowering::direct::{Layout, enter_host};
+    recipe::function(&enter_host(&Layout::WASM32), -1, -1)
+}
+
+/// `direct_is_host(ctx, index) -> 1 or 0`: after a passing
+/// `direct_enter`, whether the entry table holds the host-call thunk for
+/// the entry (`lowering::direct::is_host`), translated.
+fn direct_is_host() -> wasm_encoder::Function {
+    use lowering::direct::{Layout, is_host};
+    recipe::function(&is_host(&Layout::WASM32), 0, 0)
 }
 
 /// `direct_lookup(pc) -> (entry index, owner)`: the function entry of the

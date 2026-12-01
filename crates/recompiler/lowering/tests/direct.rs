@@ -7,7 +7,7 @@
 use std::collections::BTreeSet;
 
 use ir::{CallKind, Control, Dest, Target, Value, Width};
-use lowering::direct::{self, Callee, Callees, Entry, Layout, Site, Thunk, abi, back, enter, search};
+use lowering::direct::{self, Callee, Callees, Entry, Layout, Site, Thunk, abi, back, enter, enter_host, is_host, search};
 use lowering::model::{Memory, Ran, run};
 
 #[test]
@@ -143,6 +143,57 @@ fn enter_refuses_having_changed_nothing() {
         // A tier that invokes the thunk takes it as any callee.
         let mut m = world(&l);
         assert_eq!(run(&enter(&l, Thunk::Callee), &mut m, &[CTX, 4, 1, 0x4000, 0x1010, 0xff00]), Ran::Done(2));
+    }
+}
+
+/// A target with no function entry (a kernel import, an interior entry):
+/// the thunk takes it after the same tests but the element's, recording
+/// the frame and taking a level and a transfer as `enter` does; each
+/// refusal changes nothing.
+#[test]
+fn enter_host_makes_enters_tests_but_the_elements() {
+    for l in LAYOUTS {
+        let r = enter_host(&l);
+        let params = [CTX, u64::from(abi::JUMP), 0xfe00_0004, 0, 0xff00];
+        let mut m = world(&l);
+        assert_eq!(run(&r, &mut m, &params), Ran::Done(2));
+        let f = BLOCK + u64::from(l.frames) + 2 * u64::from(direct::FRAME_SIZE);
+        assert_eq!((m.u32(f), m.u32(f + 4), m.u32(f + 8), m.u32(f + 12)), (abi::JUMP, 0xfe00_0004, 0, 0xff00));
+        assert_eq!(m.u32(BLOCK + u64::from(l.depth)), 3);
+        assert_eq!(m.u64(BLOCK + u64::from(l.budget)), 99);
+        let cases: Vec<(&str, Box<dyn Fn(&mut Memory)>)> = vec![
+            ("no block", Box::new(move |m| m.write(CTX + u64::from(l.ctx_direct), l.pointer, 0))),
+            ("no entry table", Box::new(move |m| m.write(BLOCK + u64::from(l.live), l.pointer, 0))),
+            ("at the cap", Box::new(move |m| m.set_u32(BLOCK + u64::from(l.cap), 2))),
+            ("at MAX_DEPTH", Box::new(move |m| {
+                m.set_u32(BLOCK + u64::from(l.cap), 1000);
+                m.set_u32(BLOCK + u64::from(l.depth), direct::MAX_DEPTH);
+            })),
+            ("no budget", Box::new(move |m| m.set_u64(BLOCK + u64::from(l.budget), 0))),
+            ("a preempt bit", Box::new(|m| m.set_u32(PREEMPT, 1))),
+            ("an interrupt queued", Box::new(|m| m.set_u32(PREEMPT, direct::IRQ_QUEUED))),
+        ];
+        for (what, setup) in cases {
+            let mut m = world(&l);
+            setup(&mut m);
+            let before = m.snapshot();
+            assert_eq!(run(&r, &mut m, &params), Ran::Fallback, "{l:?}: {what}");
+            assert_eq!(m.snapshot(), before, "{what}: nothing changed");
+        }
+    }
+}
+
+/// After a passing enter, a tier that cannot call `live[index]` itself
+/// asks whether it is the thunk.
+#[test]
+fn is_host_tells_the_thunk_from_a_handler() {
+    for l in LAYOUTS {
+        for (index, want) in [(3, 0), (4, 1)] {
+            let mut m = world(&l);
+            let before = m.snapshot();
+            assert_eq!(run(&is_host(&l), &mut m, &[CTX, index]), Ran::Done(want), "{l:?}: index {index}");
+            assert_eq!(m.snapshot(), before, "nothing changed");
+        }
     }
 }
 

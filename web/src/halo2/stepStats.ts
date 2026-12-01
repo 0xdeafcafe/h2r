@@ -11,6 +11,28 @@ export const STATS_EVERY_MS = 5000;
 /** The runtime's step phases (`h2rt_phase_ns`, `machine::Phases::get`). */
 export const PHASES = ["queued", "slices", "present", "between"] as const;
 
+/** The runner's counts (`h2rt_trip_stats`, `runtime::trips::NAMES`): the
+ * trips by why control came back to the runner, then transfers made in
+ * place, host calls in place, slice ends and transfer-limit yields. */
+export const TRIPS = [
+  "start",
+  "interrupt",
+  "after-host",
+  "call-gen",
+  "call-host",
+  "jump-gen",
+  "jump-host",
+  "resume",
+  "return",
+  "other",
+  "direct",
+  "thunk",
+  "preempt",
+  "limit",
+] as const;
+/** How many of `TRIPS` are trips through the runner. */
+const TRIP_KINDS = 10;
+
 /** A frame is late when it came this many times the shortest interval after the last. */
 const LATE = 1.5;
 
@@ -25,6 +47,8 @@ export interface Totals {
    * their bytes (`h2rt_disc_stats` 0 and 1), then the page's `read_at`
    * calls, their bytes and the ms they took (counted by the worker). */
   disc?: number[];
+  /** The runner's counts so far, `TRIPS` order (`h2rt_trip_stats`). */
+  trips?: number[];
 }
 
 export class StepStats {
@@ -80,7 +104,8 @@ export class StepStats {
       `${per(totals.frames - this.base.frames)} presents/s, ${per(this.n.draws)} between/s, ${per(this.n.frames)} frames/s, ` +
       `${this.n.late} late, ${this.n.capped} capped, ${per(this.n.steps)} steps/s; ` +
       `ms a frame: step ${(this.ms.step / frames).toFixed(2)} (${phases}), service ${(this.ms.service / frames).toFixed(2)}, draw ${(this.ms.draw / frames).toFixed(2)}` +
-      discLine(totals.disc, this.base.disc, wall);
+      discLine(totals.disc, this.base.disc, wall) +
+      tripLine(totals.trips, this.base.trips, wall);
     this.since = now;
     this.base = totals;
     this.n = { frames: 0, late: 0, steps: 0, draws: 0, capped: 0 };
@@ -95,6 +120,22 @@ function discLine(now: number[] | undefined, base: number[] | undefined, wall: n
   if (!now || !base) return "";
   const per = (i: number) => ((now[i]! - base[i]!) * 1000) / wall;
   return `; disc: ${per(0).toFixed(1)} reads/s asked, ${per(2).toFixed(1)} page reads/s (${(per(3) / 1024).toFixed(0)} KiB/s, ${per(4).toFixed(1)} ms/s)`;
+}
+
+/** The runner's part of a line: its trips a second, by kind (the busiest
+ * first, none left out), then transfers made in place, host calls in place
+ * and slice ends a second; empty without counts. */
+export function tripLine(now: number[] | undefined, base: number[] | undefined, wall: number): string {
+  if (!now || !base) return "";
+  const per = (i: number) => ((now[i]! - base[i]!) * 1000) / wall;
+  const kinds = TRIPS.slice(0, TRIP_KINDS)
+    .map((name, i) => [name, per(i)] as const)
+    .filter(([, n]) => n > 0)
+    .sort((a, b) => b[1] - a[1]);
+  const total = kinds.reduce((sum, [, n]) => sum + n, 0);
+  const by = kinds.map(([name, n]) => `${name} ${n.toFixed(0)}`).join(", ");
+  const at = (name: (typeof TRIPS)[number]) => per(TRIPS.indexOf(name)).toFixed(0);
+  return `; trips: ${total.toFixed(0)}/s (${by}), in place ${at("direct")}/s, host in place ${at("thunk")}/s, slice ends ${at("preempt")}/s`;
 }
 
 /** `f` as a `performance.measure` span named `name` when `on`, for a trace. */

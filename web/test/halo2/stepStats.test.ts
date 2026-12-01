@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { STATS_EVERY_MS, StepStats } from "../../src/halo2/stepStats";
+import { STATS_EVERY_MS, StepStats, TRIPS } from "../../src/halo2/stepStats";
 
 describe("stepStats", () => {
   test("a line every few seconds: wall against logical, rates, late frames and phases", () => {
@@ -32,5 +32,17 @@ describe("stepStats", () => {
     const line = s.take(STATS_EVERY_MS, totals(5000, [410, 4e6, 10, 5 * 1024 * 1024, 20]))!;
     expect(line).toContain("; disc: 82.0 reads/s asked, 2.0 page reads/s (1024 KiB/s, 4.0 ms/s)");
     expect(s.take(STATS_EVERY_MS * 2, totals(10000))).not.toContain("disc:");
+  });
+
+  test("the runner's trips a second, busiest kind first, beside what ran in place", () => {
+    const s = new StepStats();
+    const totals = (ms: number, trips?: number[]) => ({ ticks: ms * 1e4, frames: 0, phases: [0, 0, 0, 0], trips });
+    const zero = TRIPS.map(() => 0);
+    expect(s.take(0, totals(0, zero))).toBeNull();
+    const n = (counts: Partial<Record<(typeof TRIPS)[number], number>>) => TRIPS.map((name) => counts[name] ?? 0);
+    // 5 s: 500 returns, 1000 host calls left to the runner, 50 starts; 9000 in place, 500 of them host calls; 50 slice ends.
+    const line = s.take(STATS_EVERY_MS, totals(5000, n({ return: 500, "call-host": 1000, start: 50, direct: 9000, thunk: 500, preempt: 50 })))!;
+    expect(line).toContain("; trips: 310/s (call-host 200, return 100, start 10), in place 1800/s, host in place 100/s, slice ends 10/s");
+    expect(s.take(STATS_EVERY_MS * 2, totals(10000))).not.toContain("trips:");
   });
 });

@@ -105,6 +105,7 @@ follow [meta/docs-style.md](meta/docs-style.md).
 - [debug-menu.md](extensions/debug-menu/debug-menu.md): our in-game debug menu: an overlay over the game image, in the 8x8 font, over the same registries as `h2 agent` (built and unit tested, not yet seen in the game)
 - [contract-thin-transfers-flat-ram.md](runtime/contract-thin-transfers-flat-ram.md): spec for the first recompiler-contract change: calls and host calls that stay off the runner, and one-instruction guest memory with a fixup table and card marking; why the opt-in flat RAM is slower; slices, gates and measurements (design only)
 - [contract-thin-transfers-flat-ram-target.md](runtime/contract-thin-transfers-flat-ram-target.md): spec section 4: the flat memory model and the thin transfers
+- [runner-trips.md](runtime/runner-trips.md): the runner's trips: every transfer it routes counted by why control came back to it, read on the host, in `retail_boot` and on the page's `pace:` line
 - [block-clock-imprecise-faults.md](runtime/block-clock-imprecise-faults.md): the fault census (`profile.faults`: which guest memory faults need a precise exit), the block clock (the default; the scheduler counts planned block costs, not accesses) and imprecise memory faults (the default)
 - [lab.md](apps/cli/lab.md): `h2 lab`: start levels on a second Mac over the LAN, build branches there, replay input recordings, fetch frame stats, profiles and logs
 - [lab-consent.md](apps/cli/lab-consent.md): the lab: player consent before a job, what happens when the player opens a game, memory limits

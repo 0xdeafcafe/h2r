@@ -64,6 +64,8 @@ pub struct ExecCtx {
     /// Recently resolved transfers, so a hot call or return skips the
     /// dispatch lock and hash lookups (`resolve_cached`).
     resolved: ResolveCache,
+    /// The runner's trips since the last run ended ([`crate::trips`]).
+    pub(crate) trips: crate::trips::Local,
 }
 
 /// Entries in the resolve cache. The game makes tens of thousands of
@@ -83,6 +85,7 @@ struct Resolved {
     handler: crate::dispatch::Handler,
     selector: u32,
     function: u32,
+    lifted: bool,
 }
 
 /// What [`ExecCtx::resolve_cached`] found for a transfer.
@@ -90,6 +93,10 @@ pub(crate) struct Resolution {
     pub handler: crate::dispatch::Handler,
     pub selector: u32,
     pub function: u32,
+    /// The handler is lifted code's: the function's registered original
+    /// (any tier's), not an override or a kernel export
+    /// ([`Runtime::is_original`]); the runner's trip counts split by it.
+    pub lifted: bool,
     pub generation: u64,
     /// The cache slot holding it, and the layout its execute check last
     /// passed under there.
@@ -170,6 +177,7 @@ impl ExecCtx {
             yield_at_limit: false,
             limit_yielded: false,
             resolved,
+            trips: Default::default(),
             profile: None,
             fast_memory: None,
             fast_memory_enabled: true,
@@ -204,6 +212,7 @@ impl ExecCtx {
                 handler: e.handler.clone(),
                 selector: e.selector,
                 function: e.function,
+                lifted: e.lifted,
                 generation,
                 slot,
                 layout: e.layout,
@@ -215,6 +224,7 @@ impl ExecCtx {
     fn resolve_miss(&mut self, t: TransferAbi, slot: usize) -> Option<Resolution> {
         let (generation, found) = self.runtime.resolve_with_generation(t);
         let (handler, selector, function) = found?;
+        let lifted = self.runtime.is_original(&handler, function);
         self.resolved.0[slot] = Some(Resolved {
             generation,
             layout: 0,
@@ -223,11 +233,13 @@ impl ExecCtx {
             handler: handler.clone(),
             selector,
             function,
+            lifted,
         });
         Some(Resolution {
             handler,
             selector,
             function,
+            lifted,
             generation,
             slot,
             layout: 0,

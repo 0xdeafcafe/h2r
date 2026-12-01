@@ -7,8 +7,9 @@
 //!   check against `h2w_abi_version`.
 //! - [`import_table`] is what it imports from module `h2`, in
 //!   `wasmgen_abi::IMPORTS` order: the runtime's own `extern "C"` helpers,
-//!   which in wasm32's C ABI have the imports' signatures, and two
-//!   adapters, [`h2w_unsupported_v1`] and the SSE helper.
+//!   which in wasm32's C ABI have the imports' signatures, and three
+//!   adapters, [`h2w_unsupported_v1`], the SSE helper and the host-call
+//!   thunk [`h2w_thunk_v1`].
 //! - [`register`] puts each registry row into the runtime's dispatch as a
 //!   generated original that runs its handler through a [`Handlers`]: on
 //!   wasm32 [`TableHandlers`], a `call_indirect` into this module's function
@@ -137,9 +138,12 @@ impl Frame {
 /// for a native handler. The handler's direct callees run on the same
 /// frame and read the same view, so one acquire and one release cover a
 /// whole chain of calls in place, as the C tier lends its view down a
-/// direct call (`FEATURE_DIRECT_VIEW`): the module calls no Rust that runs
-/// guest code (the host-call thunk is never a wasm direct callee), and the
-/// release comes before the runner sees the transfer.
+/// direct call (`FEATURE_DIRECT_VIEW`), and the release comes before the
+/// runner sees the transfer. The view is the context's own `FastAccess`:
+/// the host-call thunk ([`h2w_thunk_v1`]) settles what the chain counted
+/// before any Rust runs, and whatever it runs settles its own, re-arming
+/// the view's budget at what the slice has left, so the chain goes on
+/// counting against the same clock.
 /// Only on wasm32: a view is an address in the module's 32-bit memory.
 pub fn with_view<T>(fast: bool, frame: &mut Frame, ctx: &mut ExecCtx, f: impl FnOnce(&mut Frame, &mut ExecCtx) -> T) -> T {
     if !fast || cfg!(not(target_pointer_width = "32")) {
@@ -222,6 +226,29 @@ pub unsafe extern "C" fn h2w_unsupported_v1(exec: *mut ExecCtxOpaque, pc: u32, i
     unsafe { runtime::generated::h2shim_v1_unsupported(exec, pc, m.as_ptr(), d.as_ptr()) }
 }
 
+/// `h2w_thunk_v1(cpu, ctx, target) -> kind`: the runtime's host-call thunk
+/// (`runtime::direct::host_call_thunk`) with a handler's signature. `cpu`
+/// is the calling handler's frame, whose `CpuAbi` comes first; the thunk
+/// runs the transfer the caller's enter test recorded as the runner would
+/// after a quiet safe point (a Rust handler, a kernel export, or a
+/// generated handler through [`Handlers`] on a frame of its own), and the
+/// transfer it ends with goes at the frame's `TRANSFER`, as a handler
+/// leaves it.
+///
+/// # Safety
+/// Called by the lifted module only, from a direct call's site: `cpu` is
+/// the live frame of the handler making it and `exec` the live, exclusive
+/// context it was given.
+pub unsafe extern "C" fn h2w_thunk_v1(cpu: *mut u8, exec: *mut ExecCtxOpaque, target: u32) -> u32 {
+    // SAFETY: the caller's contract; the frame starts with a CpuAbi (the
+    // asserts above) and holds the transfer at TRANSFER.
+    unsafe {
+        let t = runtime::direct::host_call_thunk(cpu.cast::<CpuAbi>(), exec, target);
+        std::ptr::write_unaligned(cpu.add(abi::frame::TRANSFER as usize).cast::<TransferAbi>(), t);
+        t.kind
+    }
+}
+
 /// The helpers the module imports, in `wasmgen_abi::IMPORTS` order: each
 /// name and the address (on wasm32, this module's function table index) of
 /// what serves it.
@@ -273,6 +300,7 @@ pub fn import_table() -> [(&'static str, usize); abi::IMPORTS.len()] {
         ("h2x87_v1_save_commit", x::h2x87_v1_save_commit as *const () as usize),
         ("h2x87_v1_load_env", x::h2x87_v1_load_env as *const () as usize),
         (abi::SSE, ir::interp::sse_helper as *const () as usize),
+        (abi::THUNK, h2w_thunk_v1 as *const () as usize),
     ]
 }
 
@@ -397,6 +425,25 @@ mod tests {
             assert_eq!(*name, imp.name, "import {i}");
             assert_ne!(*f, 0, "{name}");
         }
+    }
+
+    /// The thunk's adapter leaves the runtime thunk's transfer in the frame
+    /// and answers its kind: here a fault, since no direct call recorded
+    /// the transfer (the runtime refuses a thunk entered any other way).
+    #[test]
+    fn the_thunk_adapter_leaves_its_transfer_in_the_frame() {
+        let rt = runtime();
+        let mut ctx = ExecCtx::new(Arc::clone(&rt), 1);
+        let mut f = Frame::default();
+        f.put_cpu(&CpuAbi::xbox_thread());
+        let exec = std::ptr::from_mut(&mut ctx).cast::<ExecCtxOpaque>();
+        // SAFETY: the frame is ours and starts with a CpuAbi; `exec` is the
+        // live, exclusive context.
+        let kind = unsafe { h2w_thunk_v1(f.0.as_mut_ptr(), exec, 0x1000) };
+        let t = f.transfer();
+        assert_eq!((kind, t.kind), (runtime::abi::FAULT, runtime::abi::FAULT));
+        assert!(t.valid_abi(), "{t:?}");
+        assert_ne!(t.event_id, 0);
     }
 
     #[test]

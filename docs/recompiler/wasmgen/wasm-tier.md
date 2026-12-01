@@ -100,8 +100,10 @@ there is no gate.
 A handler's direct callees ("Direct calls") run on its frame and read the
 same view, so the runtime acquires it once per call from the runner and
 settles it once when that call returns, as the C tier lends its view down
-a direct call. Nothing in between runs guest code from Rust (the
-host-call thunk is never a wasm direct callee). The access budget and the
+a direct call. A host call in place ("Host calls in place") runs Rust in
+between: the thunk settles the view's counts before the host function runs
+and charges them to the context, so the clock and the budget read the same
+as at a runner trip. The access budget and the
 direct calls meet in the preempt word: once an access in place sets the
 slice bit, the next `direct_enter` or `direct_back` refuses and the chain
 hands up to the runner.
@@ -109,12 +111,13 @@ hands up to the runner.
 ## Interfaces
 
 The contract is `crates/recompiler/wasmgen-abi/src/lib.rs`, version
-`wasmgen_abi::VERSION` (3); the runtime port builds against the same crate.
+`wasmgen_abi::VERSION` (4); the runtime port builds against the same crate.
 
 | Part | Contract |
 |---|---|
 | Memory | imported `h2.memory`, 32-bit, unshared by default (`Options::shared_memory` for a `SharedArrayBuffer` runtime); every pointer is an offset into it |
-| Imports | `wasmgen_abi::IMPORTS`, 44 functions in import-index order from module `h2`: the `h2abi.h`/`h2gen.h` prototypes in the wasm32 C ABI, so a runtime built for `wasm32-unknown-unknown` exports its `extern "C"` functions as they are |
+| Imports | `wasmgen_abi::IMPORTS`, 45 functions in import-index order from module `h2`: the `h2abi.h`/`h2gen.h` prototypes in the wasm32 C ABI, so a runtime built for `wasm32-unknown-unknown` exports its `extern "C"` functions as they are, and last the host-call thunk `h2w_thunk_v1(cpu, ctx, target) -> kind` ("Host calls in place") |
+| Functions | the imports, then the module's own: `h2w_abi_version`, `h2w_call`, `direct_enter`, `direct_back`, `direct_lookup`, `direct_enter_host`, `direct_is_host` (`lower::F_*`), then owner `i` at function index 52 + `i`, then the fast-memory and SSE functions |
 | Handler | `(cpu, ctx, start) -> kind`; the whole `TransferAbi` is at `cpu + frame::TRANSFER` |
 | Frame | `cpu` points at 448 bytes, 16-aligned: `CpuAbi` (288), the `TransferAbi` at 288, the fast-memory view at 316 (`i32`, 0 for none), 128 bytes of helper scratch at 320 |
 | Fast memory | `wasmgen_abi::fastmem`: the offsets in the view (`FastAccess`), the `MemoryShared` it names (page table, RAM, dirty words, watch flag) and a page entry, which are `lowering::fastmem::Layout::WASM32`; the runtime asserts its structures equal to it in its wasm32 build (`runtime::ffi::fast_layout`) |
@@ -151,11 +154,15 @@ translated by `wasmgen::recipe` as the access functions are:
 
 - `direct_enter(ctx, index, kind, target, resume, slot)`: the block is
   there and has an entry table, the nesting is under `cap` and
-  `MAX_DEPTH`, `live[index]` is neither 0 nor the thunk, the budget is not
-  0 and the whole preempt word is 0. Then it records the frame, takes a
-  level and a transfer, and the exit calls the callee's handler on the same
-  frame with the target as `start` (`call_indirect` into the module's own
-  table).
+  `MAX_DEPTH`, `live[index]` is not 0, the budget is not 0 and the whole
+  preempt word is 0 (`Thunk::Callee`). Then it records the frame, takes a
+  level and a transfer, and the exit calls the callee: its handler on the
+  same frame with the target as `start` (`call_indirect` into the module's
+  own table), or the thunk when `direct_is_host(ctx, index)` says `live`
+  holds it.
+- `direct_enter_host(ctx, kind, target, resume, slot)`: the same tests but
+  the entry's, for a target that is no function entry of the module; a
+  pass always calls the thunk.
 - `direct_back(cpu, ctx, cont, slot, depth)`: after a call, the callee's
   transfer is a plain return to the continuation with ESP above the slot,
   a transfer is left and the word is still 0. Then it takes the transfer,
@@ -177,9 +184,38 @@ tail jump name no callee at lowering. Their site marks the exit to look
 one up: `direct_lookup(target)` (`lib.rs`), the shared binary search
 (`lowering::direct::search`) compiled over the module's function entries, gives the callee's entry index and
 owning handler, or nothing for a target that is no function entry, which
-leaves for the runner. A found callee goes through `direct_enter` as a
-static one does. Host calls in place are not built: a call to a kernel
-import and a call to an overridden entry leave for the runner.
+goes through the thunk ("Host calls in place"). A found callee goes
+through `direct_enter` as a static one does.
+
+### Host calls in place
+
+A call or tail jump whose callee is no generated handler of the module,
+a kernel import's thunk, an override or a watched entry (`live` holds the
+thunk), a static target that is no function entry, a looked-up target the
+search does not find, is run in place through the module's import
+`h2w_thunk_v1` (`web_runtime::lifted::h2w_thunk_v1`, over
+`runtime::direct::host_call_thunk`), as the C tier's `FEATURE_HOST_CALLS`
+does (RUNTIME-CONTRACT.md §4, "Host calls"). The site has already left
+the transfer, the enter test has passed and taken a transfer from the
+budget, so the thunk is reached only where the runner would have routed
+the same transfer.
+
+The thunk is the runner's own `step` with the live
+frames replayed into the shadow stack: it settles the view's counts
+(`sync_accesses`), resolves the target, runs whatever the runner would
+(a Rust handler, an import, a generated handler nested on a fresh frame,
+or a fault for an unmapped target), and leaves its transfer in the frame.
+If that transfer is a plain return to the call's continuation, the word
+still 0 and budget left, `direct_back` takes it and the caller goes on;
+anything else, a blocking call, a stop, a set word, a fault, is handed
+up the chain to the runner with its frames, which routes it exactly as if
+no direct call had been made. A tail jump through the thunk hands its
+transfer up the same way.
+
+Every case a handler would have left for the runner still does when:
+the context has no block, the word is set, the budget is spent or the
+nesting is full. The C tier makes the same tests in `h2_direct_enter`
+and calls the same thunk (`h2rt_thunk`).
 
 ## Rules and limits
 
@@ -226,12 +262,28 @@ import and a call to an overridden entry leave for the runner.
 - **Test**: `tests/direct.rs`: a run with direct calls ends with the same
   transfer, CPU and memory as the run through the runner, in 1 handler
   call instead of 10, the budget short by the 9 transfers it made itself;
-  an overridden or dead callee, a set preempt word (with `IRQ_QUEUED` alone
-  the loop polls do not leave), no budget and no room each keep the call
-  with the runner; a callee that leaves is handed up with its frame;
+  an overridden callee runs in place through the thunk (10 runner trips
+  to 3) and a dead one goes through the runner, a set preempt word (with
+  `IRQ_QUEUED` alone the loop polls do not leave), no budget and no room
+  each keep the call with the runner; a callee that leaves is handed up
+  with its frame; a call to no entry goes through the thunk;
   calls and a tail jump through a register run in 1 handler call instead
   of 6, and a register call into the middle of a function stays with the
   runner (`indirect_calls_and_jumps_find_their_target_among_the_entries`).
+- **Test**: host calls in place (`tests/direct.rs`, a test host whose
+  thunk mirrors `runtime::direct::host_call`):
+  `host_calls_run_in_place_and_end_as_the_runners` (16 runner trips to 1
+  and 6 to 1, the same end, CPU and memory),
+  `a_set_word_no_budget_or_no_room_keeps_host_calls_with_the_runner`,
+  `a_host_call_that_stops_is_handed_up`, and
+  `a_slice_ending_at_every_access_stops_where_the_runners_does`: for every
+  access count up to the run's, a slice that ends there stops at the same
+  guest points with the same CPU at each stop and ends with the same
+  memory as the run through the runner alone.
+- **Measurement**: `tests/image.rs` prints the module's size, stage
+  times, stubbed owners and direct sites by kind (`wasmgen::Sites`);
+  `retail_boot` prints the runner's trips by kind
+  ([2026-12-01 note](../../runtime/notes/2026-12-01-runner-trips.md)).
 - **Test**: `direct_callees_make_their_accesses_through_the_callers_view`
   (`tests/direct.rs`): a chain of direct calls whose callees load and store
   on a page in the view and on one without its permission bit ends as the
@@ -258,12 +310,11 @@ import and a call to an overridden entry leave for the runner.
   `the_import_table_is_the_contracts_order`).
 - **Harness**: `retail_boot` lifts the retail image, runs it through wasmi
   on `WebMachine` and reports how far the boot gets
-  ([web-runtime.md](../../runtime/web-runtime/web-runtime.md)); not yet run.
+  ([web-runtime.md](../../runtime/web-runtime/web-runtime.md)); its
+  debug build needs `RUST_MIN_STACK=268435456`.
 
 ## Not verified
 
-- The retail image: `tests/image.rs` reports module size, stage times and
-  stubbed owners; it has not been run, so there are no numbers.
 - The wasm32 build of `wasmgen`, `wasmgen-abi` and their dependencies is
   read, not compiled on the machine the backend was written on; CI's wasm32
   check builds them.
@@ -274,9 +325,10 @@ import and a call to an overridden entry leave for the runner.
   harness drives it through wasmi only. The fast-memory view's layout
   assertions compile only in the wasm32 build, and its speed in a browser
   (whether the engine inlines the access functions) is not measured.
-- Direct calls in a browser: how many runner transfers they remove from a
-  frame, and the wasm stack the nesting cap (32 levels of handler frames)
-  takes in V8.
+- Direct calls and host calls in place in a browser: how many runner
+  trips they remove from a frame (the page's `pace:` line counts them,
+  [runner-trips.md](../../runtime/runner-trips.md)), and the wasm stack
+  the nesting cap (32 levels of handler frames) takes in V8.
 
 ## Related
 

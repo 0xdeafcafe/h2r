@@ -55,14 +55,24 @@ pub struct Shape<'a> {
 }
 
 /// The module's function indices of the direct-call helpers (`lib.rs`,
-/// `direct_enter`, `direct_back` and `direct_lookup`): after the imports,
-/// the version export and `h2w_call`.
+/// `direct_enter`, `direct_back`, `direct_lookup`, `direct_enter_host` and
+/// `direct_is_host`): after the imports, the version export and
+/// `h2w_call`.
 pub(crate) const F_DIRECT_ENTER: u32 = abi::IMPORTS.len() as u32 + 2;
 pub(crate) const F_DIRECT_BACK: u32 = abi::IMPORTS.len() as u32 + 3;
 pub(crate) const F_DIRECT_LOOKUP: u32 = abi::IMPORTS.len() as u32 + 4;
+pub(crate) const F_DIRECT_ENTER_HOST: u32 = abi::IMPORTS.len() as u32 + 5;
+pub(crate) const F_DIRECT_IS_HOST: u32 = abi::IMPORTS.len() as u32 + 6;
+/// How many functions the module has before its handlers: the imports,
+/// the version export, `h2w_call` and the five direct-call helpers.
+pub(crate) const F_FIRST_HANDLER: u32 = abi::IMPORTS.len() as u32 + 7;
 /// `dx` at an indirect site: look the exit's target up
 /// (`direct_lookup`).
 const LOOKUP: i32 = -1;
+/// `dx` at a site whose target has no function entry of the module (a
+/// static one, or a dynamic one the lookup did not find): the host-call
+/// thunk takes it (`direct_enter_host`, `h2w_thunk_v1`).
+const HOST: i32 = -2;
 /// The handler type's index (lib.rs, `T_HANDLER`).
 pub(crate) const T_HANDLER: u32 = 0;
 
@@ -263,8 +273,9 @@ pub(crate) struct Lower<'a> {
     rep: Vec<[Loc; 16]>,
     strings: &'a Strings,
     /// The direct-call exit's operands: the callee's entry index (0: none,
-    /// the exit leaves for the runner) and its owner; the depth the call
-    /// took and the kind it returned.
+    /// the exit leaves for the runner; [`LOOKUP`]: look it up; [`HOST`]:
+    /// no entry, the thunk's) and its owner; the depth the call took and
+    /// the kind it returned.
     dx: Loc,
     ox: Loc,
     my: Loc,
@@ -2564,20 +2575,29 @@ impl Lower<'_> {
 
     /// The exit about to be made goes to `target`: when that is a function
     /// entry of the module, name it in `dx`/`ox`, so the shared exit may
-    /// invoke it directly ([`Self::direct_exit`]).
+    /// invoke it directly ([`Self::direct_exit`]); else mark it for the
+    /// host-call thunk ([`HOST`]).
     fn direct_site(&mut self, target: u32) {
-        let Some(c) = self.functions.and_then(|f| f.get(target)) else { return };
-        self.i(I::I32Const(c.index as i32));
-        self.set(self.dx);
-        self.i(I::I32Const(c.owner as i32));
-        self.set(self.ox);
+        let Some(functions) = self.functions else { return };
+        match functions.get(target) {
+            Some(c) => {
+                self.i(I::I32Const(c.index as i32));
+                self.set(self.dx);
+                self.i(I::I32Const(c.owner as i32));
+                self.set(self.ox);
+            }
+            None => {
+                self.i(I::I32Const(HOST));
+                self.set(self.dx);
+            }
+        }
         self.direct_sites = true;
     }
 
     /// The exit about to be made goes to a target known only at run time:
     /// the shared exit looks it up among the module's function entries.
     fn indirect_site(&mut self) {
-        if self.functions.is_none_or(|f| f.is_empty()) {
+        if self.functions.is_none() {
             return;
         }
         self.i(I::I32Const(LOOKUP));
@@ -2587,16 +2607,21 @@ impl Lower<'_> {
 
     /// After the shared exit has spilled the state and written the
     /// transfer: when the exit named a callee (`dx`), try the direct call
-    /// (`wasmgen_abi::direct`). `direct_enter` makes the tests the runner's
-    /// safe point and dispatch would make and takes the transfer; the
-    /// callee runs on this frame; a call it returns from exactly to the
-    /// continuation (`direct_back`) enters this handler again there, with
-    /// the state the callee left in `CpuAbi`. Anything else returns the
-    /// callee's kind with its `CpuAbi` and transfer: this handler's locals
-    /// are stale then and are not spilled again.
+    /// (`wasmgen_abi::direct`). `direct_enter` (`direct_enter_host` for a
+    /// target with no function entry) makes the tests the runner's safe
+    /// point and dispatch would make and takes the transfer; the callee
+    /// runs on this frame: its handler, or the host-call thunk
+    /// (`h2w_thunk_v1`) for an entry the entry table holds as the thunk
+    /// and for a target with no entry; a call it returns from exactly to
+    /// the continuation (`direct_back`) enters this handler again there,
+    /// with the state the callee left in `CpuAbi`. Anything else returns
+    /// the callee's kind with its `CpuAbi` and transfer: this handler's
+    /// locals are stale then and are not spilled again.
     fn direct_exit(&mut self) {
         let esp = self.gpr[Gpr::Esp.index()];
-        // An indirect site: the entry index and owner of the target, or 0.
+        let thunk = abi::import_index(abi::THUNK).expect("the thunk import");
+        // An indirect site: the entry index and owner of the target, or
+        // the thunk's mark for none.
         self.get(self.dx);
         self.i(I::I32Const(LOOKUP));
         self.i(I::I32Eq);
@@ -2606,10 +2631,30 @@ impl Lower<'_> {
         self.i(I::Call(F_DIRECT_LOOKUP));
         self.set(self.ox);
         self.set(self.dx);
+        self.get(self.dx);
+        self.i(I::I32Eqz);
+        self.i(I::If(BlockType::Empty));
+        self.labels.push(Label::Other);
+        self.i(I::I32Const(HOST));
+        self.set(self.dx);
+        self.end();
         self.end();
         self.get(self.dx);
         self.i(I::If(BlockType::Empty));
         self.labels.push(Label::Other);
+        // The enter test: the thunk's for no entry, else the entry's.
+        self.get(self.dx);
+        self.i(I::I32Const(HOST));
+        self.i(I::I32Eq);
+        self.i(I::If(BlockType::Result(ValType::I32)));
+        self.labels.push(Label::Other);
+        self.get(CTX);
+        self.get(self.x[0]);
+        self.get(self.x[2]);
+        self.get(self.x[3]);
+        self.get(esp);
+        self.i(I::Call(F_DIRECT_ENTER_HOST));
+        self.i(I::Else);
         self.get(CTX);
         self.get(self.dx);
         self.get(self.x[0]);
@@ -2617,16 +2662,37 @@ impl Lower<'_> {
         self.get(self.x[3]);
         self.get(esp);
         self.i(I::Call(F_DIRECT_ENTER));
+        self.end();
         self.tee(self.my);
         self.i(I::I32Const(0));
         self.i(I::I32GeS);
         self.i(I::If(BlockType::Empty));
         self.labels.push(Label::Other);
+        // The thunk, or the entry's own handler.
+        self.get(self.dx);
+        self.i(I::I32Const(HOST));
+        self.i(I::I32Eq);
+        self.i(I::If(BlockType::Result(ValType::I32)));
+        self.labels.push(Label::Other);
+        self.i(I::I32Const(1));
+        self.i(I::Else);
+        self.get(CTX);
+        self.get(self.dx);
+        self.i(I::Call(F_DIRECT_IS_HOST));
+        self.end();
+        self.i(I::If(BlockType::Result(ValType::I32)));
+        self.labels.push(Label::Other);
+        self.get(CPU);
+        self.get(CTX);
+        self.get(self.x[2]);
+        self.i(I::Call(thunk));
+        self.i(I::Else);
         self.get(CPU);
         self.get(CTX);
         self.get(self.x[2]);
         self.get(self.ox);
         self.i(I::CallIndirect { type_index: T_HANDLER, table_index: 0 });
+        self.end();
         self.set(self.dk);
         self.get(self.x[0]);
         self.i(I::I32Const(transfer::CALL as i32));

@@ -5,6 +5,7 @@ use crate::{
     entry_stats::{self as es, DispatchCount},
     handler::{Invocation, execute_dispatched},
     kernel,
+    trips::{self, Trip},
 };
 pub const HARNESS_EXIT: u32 = 0xffff_fffc;
 
@@ -59,6 +60,7 @@ impl Runner {
             ctx.clear_return_observers();
         }
         ctx.census_run_end(&result);
+        ctx.trips_flush();
         result
     }
     /// Run a scoped guest call on its existing stack. Stop when its actual
@@ -83,6 +85,7 @@ impl Runner {
             ctx.clear_return_observers();
         }
         ctx.census_run_end(&result);
+        ctx.trips_flush();
         result
     }
 
@@ -165,10 +168,12 @@ impl Runner {
                 ctx.defer_preempt(reasons);
                 transfer = call;
                 diag.came = es::Came::Interrupt;
+                diag.from = trips::From::Interrupt;
                 continue;
             }
             let slice_expired = DIAG && diag.census && ctx.slice.expired;
             if let Some(stop) = ctx.preempt_decide(reasons, transfer) {
+                ctx.trips.counts[trips::PREEMPT] += 1;
                 if DIAG && let Some(census) = &ctx.runtime().dispatch_census {
                     census.note(if slice_expired {
                         DispatchCount::SlicePreempt
@@ -182,6 +187,7 @@ impl Runner {
             // takes the thread back when the budget is spent, and resumes
             // it with this transfer, rather than losing the run.
             if !SCOPED && remaining == 0 && ctx.yield_at_limit {
+                ctx.trips.counts[trips::LIMIT] += 1;
                 ctx.limit_yielded = true;
                 ctx.preempted = Some(transfer);
                 return TransferAbi::stop(0);
@@ -217,6 +223,8 @@ pub(crate) struct Diag {
     census: bool,
     /// H2_ENTRY_STATS: what returned the transfer about to be dispatched.
     came: es::Came,
+    /// The same for the trip counts ([`crate::trips`]), in every instance.
+    from: trips::From,
 }
 impl Diag {
     pub(crate) fn new<const DIAG: bool>(ctx: &ExecCtx) -> Self {
@@ -224,6 +232,7 @@ impl Diag {
             stats: DIAG && es::enabled(),
             census: DIAG && ctx.runtime().dispatch_census.is_some(),
             came: es::Came::Start,
+            from: trips::From::Start,
         }
     }
     /// The host-call thunk's (direct.rs): what it routes, a generated
@@ -295,6 +304,10 @@ pub(crate) fn step<const SCOPED: bool, const DIAG: bool, const THUNK: bool>(
         && let Some((continuation, origin, target)) = ctx.take_continuation_named(transfer.target_pc)
     {
         cpu.eip = transfer.target_pc;
+        if !THUNK {
+            ctx.trips.trip(Trip::of(diag.from, &transfer, false), transfer.target_pc);
+            diag.from = trips::From::Host;
+        }
         if DIAG && diag.stats {
             es::note(es::CONTINUATION, &transfer);
             diag.came = es::Came::Rust;
@@ -359,11 +372,16 @@ pub(crate) fn step<const SCOPED: bool, const DIAG: bool, const THUNK: bool>(
         handler,
         selector,
         function,
+        lifted,
         ..
     } = resolution;
     let native = matches!(handler, Handler::Native(_) | Handler::NativeAdapter(_));
     let generated = matches!(handler, Handler::Native(_));
     cpu.eip = transfer.target_pc;
+    if !THUNK {
+        ctx.trips.trip(Trip::of(diag.from, &transfer, lifted), transfer.target_pc);
+        diag.from = if lifted { trips::From::Generated } else { trips::From::Host };
+    }
     // The agent's guest.watch (guest_watch.rs): one relaxed load unarmed.
     if crate::guest_watch::armed() {
         crate::guest_watch::hit(cpu, ctx);

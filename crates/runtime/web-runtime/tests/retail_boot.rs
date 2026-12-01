@@ -420,6 +420,7 @@ fn retail_boot() {
     #[cfg(feature = "draw")]
     web.set_presenter(Box::new(web_runtime::services::draw::take().expect("draw: attach installed no renderer")));
 
+    web.runtime().record_trip_targets(true);
     let max_steps = number(std::env::var("H2_WEB_STEPS"), 600);
     let max_secs = number(std::env::var("H2_WEB_SECS"), 600) as f64;
     let t = Instant::now();
@@ -460,6 +461,14 @@ fn retail_boot() {
         t.elapsed().as_secs_f64(),
         report.detail
     );
+    // The runner's trips by kind (runtime::trips), and the busiest targets.
+    let trips = web.runtime().trips();
+    let line: Vec<String> =
+        runtime::trips::NAMES.iter().zip(trips).filter(|(_, n)| *n != 0).map(|(name, n)| format!("{name} {n}")).collect();
+    eprintln!("  trips: {}", line.join(", "));
+    for (trip, target, n) in web.runtime().trip_targets(25) {
+        eprintln!("  trip {n:10} {} {target:#010x}", trip.name());
+    }
     if let Some((owner, start)) = w.first_stub {
         eprintln!("  first stubbed owner entered: {owner:#010x} at {start:#010x}");
     }

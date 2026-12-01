@@ -26,6 +26,9 @@ pub struct Runtime {
     pub(crate) coverage: OnceLock<Arc<crate::coverage::Coverage>>,
     pub(crate) entry_counts: crate::entry_count::EntryCounts,
     pub(crate) dispatch_census: Option<crate::entry_stats::DispatchCensus>,
+    /// The runner's trips over every context's finished runs
+    /// ([`crate::trips`]).
+    pub(crate) trips: crate::trips::Totals,
     fault_census: crate::fault_census::FaultCensus,
     /// The registered modules' features, OR-ed
     /// ([`Dispatch::module_features`]): kept in step with the dispatch by
@@ -98,6 +101,7 @@ impl Runtime {
             dispatch_census: (std::env::var("H2_DISPATCH_STATS").as_deref() == Ok("1"))
                 .then(crate::entry_stats::DispatchCensus::default),
             fault_census: Default::default(),
+            trips: Default::default(),
             module_features: module_features.into(),
             live: OnceLock::new(),
             flat: Default::default(),
@@ -441,6 +445,19 @@ impl Runtime {
             if self.dispatch_generation() == generation {
                 return (generation, found);
             }
+        }
+    }
+    /// Whether `h` is the original registered for `function`: lifted
+    /// code, of whatever tier, rather than an override, a kernel export or
+    /// the entry fallback.
+    pub(crate) fn is_original(&self, h: &Handler, function: u32) -> bool {
+        let d = self.dispatch.read().unwrap_or_else(|e| e.into_inner());
+        match (h, d.resolve_original(function)) {
+            (Handler::Native(a), Some(Handler::Native(b))) | (Handler::NativeAdapter(a), Some(Handler::NativeAdapter(b))) => {
+                *a as usize == b as usize
+            }
+            (Handler::Rust(a), Some(Handler::Rust(b))) => Arc::ptr_eq(a, &b),
+            _ => false,
         }
     }
     fn resolve_in(d: &Dispatch, t: TransferAbi) -> Option<(Handler, u32, u32)> {

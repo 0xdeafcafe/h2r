@@ -493,6 +493,20 @@ pub(crate) unsafe extern "C" fn h2rt_thunk(
     }
 }
 
+/// [`h2rt_thunk`] for a tier that invokes it through an adapter of its own
+/// rather than through `H2Direct.thunk`: the wasm tier's `h2w_thunk_v1`
+/// (`web_runtime::lifted`), which a lifted module imports and calls on its
+/// frame after its enter test recorded the transfer
+/// (docs/recompiler/wasmgen/wasm-tier.md, "Host calls in place").
+///
+/// # Safety
+/// As [`h2rt_thunk`]: called only from generated code's side of a direct
+/// call, with the live, exclusive pair that code was invoked with.
+pub unsafe fn host_call_thunk(cpu: *mut CpuAbi, exec: *mut ExecCtxOpaque, target: u32) -> TransferAbi {
+    // SAFETY: the caller's contract.
+    unsafe { h2rt_thunk(cpu, exec, target) }
+}
+
 fn host_call<const DIAG: bool>(cpu: &mut CpuAbi, ctx: &mut ExecCtx, target: u32) -> TransferAbi {
     ctx.direct_take_lent();
     // The runner's checks before its safe point; the caller's quiet test
@@ -503,6 +517,7 @@ fn host_call<const DIAG: bool>(cpu: &mut CpuAbi, ctx: &mut ExecCtx, target: u32)
     if DIAG && !cpu.valid_abi() {
         return TransferAbi::fault(ctx.emit(Event::InvalidAbi));
     }
+    ctx.trips.counts[crate::trips::THUNK] += 1;
     let floor = ctx.direct.floor;
     let (depth, top) = {
         let s = ctx.direct.state();
@@ -902,6 +917,9 @@ impl ExecCtx {
     pub(crate) fn direct_end(&mut self, remaining: u64, count: bool) -> u64 {
         let left = self.direct.state().budget.min(remaining);
         let used = remaining - left;
+        if count {
+            self.trips.counts[crate::trips::DIRECT] += used;
+        }
         if count
             && used != 0
             && let Some(p) = &mut self.profile
