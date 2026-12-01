@@ -34,6 +34,7 @@ import { createHash } from "node:crypto";
 import { openAccountRequest } from "./account";
 import { mockGameArt } from "./gameart";
 import { Social } from "./social";
+import { Mailbox } from "./mailbox";
 import { Sessions } from "./sessions";
 import { streamAuthStep } from "./streamauth";
 import { mockMapGeometry } from "./arena";
@@ -133,6 +134,11 @@ function statsSummary(window: string) {
 const sessions = new Sessions(world, Math.max(0, Number(process.env.H2_MOCK_SESSIONS ?? 5) || 0), customMaps ? customFor : undefined);
 sessions.seed();
 setInterval(() => sessions.step(), 2500);
+// Texts and game invitations (mock/mailbox.ts): a web sign-up gets two
+// texts and an invitation a moment after it is made.
+const mailbox = new Mailbox(world, social, sessions);
+social.mail = mailbox;
+world.listeners.add({ onEvent: (ev) => { if (ev.type === "AccountCreated") mailbox.welcome((ev.data as { xuid: string }).xuid); }, onFrame: () => {} });
 // AI and vehicles in the frames of campaign games; H2_MOCK_ACTORS=1 puts them in every game.
 const actorsEverywhere = !!process.env.H2_MOCK_ACTORS && process.env.H2_MOCK_ACTORS !== "0";
 world.frameHooks.push(campaignHook(actorsEverywhere ? () => true : undefined));
@@ -264,6 +270,8 @@ async function handle(req: Request, server: Bun.Server<WsData>): Promise<Respons
   if (rec) return json(rec.body, rec.status);
   const sig = await signins.handle(req, u);
   if (sig) return json(sig.body, sig.status);
+  const box = mailbox.handle(req, u);
+  if (box) return json(box.body, box.status);
   const soc = await social.handle(req, u);
   if (soc) return json(soc.body, soc.status);
   const ses = sessions.handle(req, u);

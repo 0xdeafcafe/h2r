@@ -348,7 +348,14 @@ a game invitation only as the host of an open session, the server's rule
 
 The mock (`mock/social.ts`) seeds three clans and some friendships. A new web
 account gets a friend request and a clan invitation a few seconds after
-signing up, and seeded players accept whatever you send them.
+signing up, and seeded players accept whatever you send them. Its
+mailboxes (`mock/mailbox.ts`) serve the owner's read
+(`GET /v1/accounts/by-xuid/{xuid}/mailbox`) and take the four mailbox
+events on `POST /v1/events`, checked as the server checks them (texts to
+friends only, invitations to an open session you host, the owner deletes
+and answers). A new web account gets texts from Mochi and Biscuit and a
+game invitation from the host of an open session a few seconds after
+signing up; reply to Mochi once you have accepted her request.
 
 ### Fonts
 

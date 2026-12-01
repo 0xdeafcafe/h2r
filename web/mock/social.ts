@@ -22,6 +22,9 @@ const fail = (status: number, error: string, message: string, team_error?: strin
 export class Social {
   private friends = new Map<string, FriendsDoc>();
   readonly teams = new Map<string, Team>();
+  /** The mailboxes (mock/mailbox.ts), which check and fold their own events
+   *  on `POST /v1/events`. */
+  mail: { check(a: Account, b: { stream: string; type: string; data: unknown }): Reply | null; fold(ev: WireEvent): void } | null = null;
 
   constructor(private world: World) {}
 
@@ -175,10 +178,11 @@ export class Social {
     if (claims.lxm !== "events.write" || claims.aud !== HOST || !claims.exp || claims.exp * 1000 < Date.now()) return fail(401, "unauthorized", "token is not for events.write here");
     if (Math.abs(Date.parse(body.at) - Date.now()) > 5 * 60_000) return fail(400, "invalid", "event time is more than 5 minutes off");
 
-    const bad = body.type.startsWith("Friend") ? this.checkFriend(a, body as Required<typeof body>) : body.type.startsWith("Team") ? this.checkTeam(a, body as Required<typeof body>) : fail(400, "invalid", "the mock takes friend and team events here");
+    const mailEvent = !!this.mail && body.stream.startsWith("mailbox-");
+    const bad = body.type.startsWith("Friend") ? this.checkFriend(a, body as Required<typeof body>) : body.type.startsWith("Team") ? this.checkTeam(a, body as Required<typeof body>) : mailEvent ? this.mail!.check(a, body as Required<typeof body>) : fail(400, "invalid", "the mock takes friend, team and mailbox events here");
     if (bad) return bad;
     const ev = this.appendSigned(body as Required<typeof body>, compact);
-    this.fold(ev);
+    if (mailEvent) this.mail!.fold(ev); else this.fold(ev);
     if (ev.type === "TeamMemberRecruited") this.recruitNote({ stream: ev.stream, type: ev.type, data: ev.data }, a.xuid);
     this.respond(ev);
     return json({ position: ev.position }, 201);
