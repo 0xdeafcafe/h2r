@@ -128,10 +128,20 @@ rolled back to names blobs of an earlier deploy, so they stay.
 ### Deploy from CI
 
 `.github/workflows/live-deploy.yml` runs `deploy.sh production
---yes-production` on each push to master once the Linux workflow
-(`linux.yml`) passes for it, and on demand. The macOS and other platform
-workflows do not hold it back: the hosts run Linux. Every job checks out
-the commit the Linux workflow tested (`DEPLOY_SHA`, the run's `head_sha`),
+--yes-production` at most hourly (a schedule at minute 17) and on demand.
+Its `gate` job picks the commit: the newest master push the Linux
+workflow (`linux.yml`) passed, or the `sha` input of a manual run. A
+scheduled run skips a commit already deployed: the deploy job leaves a
+`live-deployed-<sha>` Actions cache entry, and the gate looks it up. A
+manual run always deploys, so a change ships sooner with:
+
+```sh
+gh workflow run live-deploy.yml                 # the newest passed commit
+gh workflow run live-deploy.yml -f sha=<commit> # a given one
+```
+
+The macOS and other platform workflows do not hold it back: the hosts run
+Linux. Every job checks out the gate's commit (`needs.gate.outputs.sha`),
 and four build jobs run in parallel before the deploy job:
 
 | Job | Builds | Artifact | The deploy job puts it in |
