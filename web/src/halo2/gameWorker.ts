@@ -18,6 +18,7 @@ import { cachedLift, entryName, opfsStore } from "./liftCache";
 import { functionImports, functionTable, liftStage, outcomeName, quitOf, runnable, runtimeWasmUrl, sizeOf, type GameReply, type GameRequest } from "./liftedRun";
 import { liveNet } from "./liveNet";
 import { frameClock } from "./workerFrames";
+import { measured, PHASES, StepStats } from "./stepStats";
 import type { FrameInput } from "./pageInput";
 
 interface Runtime {
@@ -52,6 +53,10 @@ interface Runtime {
   h2rt_settings?(): number;
   /** Presents so far. */
   h2rt_frames(): number;
+  /** The kernel's logical clock, 100 ns ticks. */
+  h2rt_ticks(): number;
+  /** Host ns the steps spent in a phase (./stepStats.ts `PHASES`). */
+  h2rt_phase_ns(which: number): number;
   /** Feature `services`: pads in, audio time up to the kernel's, after each step. */
   h2rt_service?(): number;
   /** Feature `services`: the page's input for the next service (src/services.rs). */
@@ -217,7 +222,6 @@ const seconds = (since: number) => `${((performance.now() - since) / 1000).toFix
 
 // The frame clock stops while the page is hidden (./workerFrames.ts).
 const clock = frameClock();
-const nextFrame = (f: () => void) => clock.next(() => f());
 
 /** The runtime through its glue: the raw `h2rt_*` exports, its memory and its function table. */
 async function loadRuntime(q: Extract<GameRequest, { op: "start" }>, wasm: Response): Promise<{ glue: RuntimeGlue; m: Runtime }> {
@@ -374,7 +378,11 @@ async function start(q: Extract<GameRequest, { op: "start" }>) {
 
   let step = 0;
   let pictured = false;
-  const run = () => {
+  // On a dev's page: a `pace:` line every few seconds, and the calls as
+  // performance.measure spans for a trace (./stepStats.ts).
+  const dev = agentUrl(self.location) !== null;
+  const stats = new StepStats();
+  const run = (t: number) => {
     let code: number;
     try {
       if (drawing && `${size.width}x${size.height}` !== sized) {
@@ -382,8 +390,12 @@ async function start(q: Extract<GameRequest, { op: "start" }>) {
         glue.h2rt_resize(size.width, size.height);
       }
       give(m);
-      code = m.h2rt_step();
-      m.h2rt_service?.();
+      if (dev) stats.frame(t);
+      const t0 = performance.now();
+      code = measured(dev, "h2rt_step", () => m.h2rt_step());
+      const t1 = performance.now();
+      measured(dev, "h2rt_service", () => m.h2rt_service?.());
+      if (dev) stats.step(t1 - t0, performance.now() - t1);
     } catch (e) {
       frames(e);
       post({ kind: "error", message: `Step ${step} trapped: ${message(e)}` });
@@ -419,10 +431,17 @@ async function start(q: Extract<GameRequest, { op: "start" }>) {
     }
     // In the same task as the present, while the frame is still the canvas's.
     if (drawing && q.canvas && presented) picture(q.canvas);
+    if (dev) {
+      const line = stats.take(performance.now(), { ticks: m.h2rt_ticks(), frames: m.h2rt_frames(), phases: PHASES.map((_, i) => m.h2rt_phase_ns(i)) });
+      if (line) {
+        log(line);
+        performance.clearMeasures();
+      }
+    }
     step++;
-    nextFrame(run);
+    clock.next(run);
   };
-  nextFrame(run);
+  clock.next(run);
 }
 
 /** Each port's pad name as the runtime has it. */

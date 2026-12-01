@@ -233,6 +233,20 @@ pub extern "C" fn h2rt_step() -> u32 {
     report.outcome.code()
 }
 
+/// The kernel's logical clock in 100 ns ticks (0 before init).
+#[unsafe(no_mangle)]
+pub extern "C" fn h2rt_ticks() -> f64 {
+    MACHINE.with(|cell| cell.borrow().as_ref().map_or(0.0, |m| m.kernel().clock().counter() as f64))
+}
+
+/// Host nanoseconds every step so far spent in phase `which`
+/// ([`crate::machine::Phases::get`]: 0 background work, 1 guest slices,
+/// 2 the present's draw); -1 for another `which` or before init.
+#[unsafe(no_mangle)]
+pub extern "C" fn h2rt_phase_ns(which: u32) -> f64 {
+    MACHINE.with(|cell| cell.borrow().as_ref().and_then(|m| m.spent().get(which)).map_or(-1.0, |ns| ns as f64))
+}
+
 /// How many times the guest has presented so far (0 before init).
 #[unsafe(no_mangle)]
 pub extern "C" fn h2rt_frames() -> u32 {

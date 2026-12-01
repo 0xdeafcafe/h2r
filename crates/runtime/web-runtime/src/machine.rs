@@ -68,6 +68,39 @@ pub struct StepReport {
     /// For the terminal outcomes, what happened: the exit codes, the stop,
     /// the deadlocked threads, the error.
     pub detail: String,
+    /// Host time this step spent in each phase.
+    pub phases: Phases,
+}
+
+/// Host time (nanoseconds, the machine's [`HostClock`]) a step spends in
+/// each of its phases; [`WebMachine::spent`] sums them over every step.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Phases {
+    /// The background work queued since the last step (`background::run_queued`).
+    pub queued: u64,
+    /// Guest scheduler slices, the present's draw left out.
+    pub slices: u64,
+    /// The present's draw ([`Presenter::present`]).
+    pub present: u64,
+}
+
+impl Phases {
+    fn add(&mut self, other: Phases) {
+        self.queued += other.queued;
+        self.slices += other.slices;
+        self.present += other.present;
+    }
+
+    /// The phase by the page's index (`h2rt_phase_ns`): 0 queued, 1 slices,
+    /// 2 present.
+    pub fn get(&self, which: u32) -> Option<u64> {
+        match which {
+            0 => Some(self.queued),
+            1 => Some(self.slices),
+            2 => Some(self.present),
+            _ => None,
+        }
+    }
 }
 
 /// A title launch the guest asked for (XLaunchNewImageA, queued by
@@ -106,6 +139,7 @@ pub struct WebMachine {
     storage: Option<Storage>,
     launches: Option<Launches>,
     finished: Option<(StepOutcome, String)>,
+    spent: Phases,
 }
 
 impl WebMachine {
@@ -191,7 +225,13 @@ impl WebMachine {
             storage: None,
             launches: None,
             finished: None,
+            spent: Phases::default(),
         }
+    }
+
+    /// Host time every step so far spent in each phase.
+    pub fn spent(&self) -> Phases {
+        self.spent
     }
 
     /// Where a stopped step looks for a launch the guest asked for: one
@@ -250,9 +290,12 @@ impl WebMachine {
     /// again.
     pub fn step(&mut self) -> StepReport {
         push_host_clocks(&*self.clock);
+        let started = self.clock.monotonic_ns();
         // The background work the last frame queued (a map's world and
         // objects, its lights), as threads would have run it meanwhile.
         background::run_queued();
+        let queued = self.clock.monotonic_ns();
+        let mut present = 0;
         let mut slices = 0;
         let mut skipped = 0;
         let outcome = loop {
@@ -306,10 +349,12 @@ impl WebMachine {
                 self.seen = count;
                 self.frames.restart(now);
                 if let Some(p) = self.presenter.as_mut() {
+                    let at = self.clock.monotonic_ns();
                     p.present(Presented {
                         frame: count,
                         logical_ticks: now,
                     });
+                    present = self.clock.monotonic_ns().saturating_sub(at);
                 }
                 break StepOutcome::Frame { presented: true };
             }
@@ -325,6 +370,12 @@ impl WebMachine {
                 break StepOutcome::Budget;
             }
         };
+        let phases = Phases {
+            queued: queued.saturating_sub(started),
+            slices: self.clock.monotonic_ns().saturating_sub(queued).saturating_sub(present),
+            present,
+        };
+        self.spent.add(phases);
         StepReport {
             outcome,
             slices,
@@ -332,6 +383,7 @@ impl WebMachine {
             frames: self.seen,
             skipped,
             detail: self.finished.as_ref().map(|f| f.1.clone()).unwrap_or_default(),
+            phases,
         }
     }
 
@@ -517,6 +569,38 @@ mod tests {
         assert!(seen[0].logical_ticks >= 166_667, "{:?}", seen[0]);
         // An ended machine answers the same again.
         assert_eq!(web.step().outcome, StepOutcome::Exited);
+    }
+
+    /// A clock the test and the machine share.
+    struct Shared(Arc<ManualClock>);
+    impl HostClock for Shared {
+        fn monotonic_ns(&self) -> u64 {
+            self.0.monotonic_ns()
+        }
+        fn wall_unix_ns(&self) -> u64 {
+            self.0.wall_unix_ns()
+        }
+    }
+
+    #[test]
+    fn a_step_times_its_present_apart_from_its_slices() {
+        struct Slow(Arc<ManualClock>);
+        impl Presenter for Slow {
+            fn present(&mut self, _: Presented) {
+                self.0.advance(5_000_000);
+            }
+        }
+        let mut web = sleeper(&Options::default());
+        let clock = Arc::new(ManualClock::new(0, 0));
+        web.clock = Box::new(Shared(clock.clone()));
+        web.set_presenter(Box::new(Slow(clock)));
+        let r = (0..100)
+            .map(|_| web.step())
+            .find(|r| r.outcome == StepOutcome::Frame { presented: true })
+            .expect("a present");
+        assert_eq!(r.phases, Phases { queued: 0, slices: 0, present: 5_000_000 });
+        assert_eq!(web.spent().get(2), Some(5_000_000));
+        assert_eq!(web.spent().get(3), None);
     }
 
     /// Thread 1 calls a stand-in for XLaunchNewImageA at `CODE`: it stops
