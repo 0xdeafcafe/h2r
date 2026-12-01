@@ -531,9 +531,9 @@ impl Glue {
             draws: draws.to_vec(),
             texaccum: texaccum.map(|t| t.size),
         });
-        let view = mem
+        let view = render_bridge::one_frame::scene_view(mem
             .u32(engine::render_loop::occlusion::guest::VIEW_INDEX)
-            .unwrap_or(u32::MAX);
+            .unwrap_or(u32::MAX));
         // The load the pass was planned against, held to the push.
         let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         if !state.as_ref().is_some_and(|state| {

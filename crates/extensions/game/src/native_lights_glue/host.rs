@@ -107,7 +107,7 @@ impl Glue {
         // look each up instead of the guest's map or the atlas tile.
         let dynamic = native_render::sun_world::receive_enabled();
         if dynamic {
-            let view = mem.u32(engine::render_loop::occlusion::guest::VIEW_INDEX).unwrap_or(0);
+            let view = render_bridge::one_frame::scene_view(mem.u32(engine::render_loop::occlusion::guest::VIEW_INDEX).unwrap_or(0));
             let offered = lights.iter().filter_map(native_render::local_shadows::Candidate::of).collect();
             native_render::local_shadows::offer(view as u8, offered);
         }

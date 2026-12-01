@@ -72,6 +72,34 @@ pub(in crate::one_frame) const VIEW_BIT: u8 = 0x80;
 /// default.
 static LIVE: AtomicBool = AtomicBool::new(false);
 
+/// Whether the texture camera's view is being drawn (`one_frame::texture_camera`).
+static DRAWING: AtomicBool = AtomicBool::new(false);
+
+/// Marks the texture camera's view as being drawn, or done.
+pub(in crate::one_frame) fn set_drawing(drawing: bool) {
+    DRAWING.store(drawing, Ordering::Relaxed);
+}
+
+/// The scene's view index for the guest's view index `index`
+/// (`VIEW_INDEX`, `0x004ba050`): the texture camera's view runs under its
+/// record copy's index, which is the game record's, so the guest's own
+/// tables stay those of the record; the scene names it [`VIEW_BIT`] apart
+/// ([`frame_scene::ViewKey`]). Everything that files into the open view
+/// by the guest's index (late layers, post, stages in a slot) goes
+/// through here, or it files into the game record's view instead of the
+/// open one.
+pub fn scene_view(index: u32) -> u32 {
+    scene_view_when(DRAWING.load(Ordering::Relaxed), index)
+}
+
+fn scene_view_when(drawing: bool, index: u32) -> u32 {
+    if drawing && index < u32::from(VIEW_BIT) {
+        index | u32::from(VIEW_BIT)
+    } else {
+        index
+    }
+}
+
 /// Whether this frame's texture camera picture is in target `0x12`.
 pub fn live() -> bool {
     LIVE.load(Ordering::Relaxed)
@@ -224,6 +252,16 @@ mod tests {
             up: [0.0, 0.0, 1.0],
             position: [10.0, 20.0, 30.0],
         }
+    }
+
+    /// The guest's view index in the texture camera's view is its record
+    /// copy's (0); the scene's is that with [`VIEW_BIT`], which is the open
+    /// view's key.
+    #[test]
+    fn the_scene_names_the_texture_view_by_the_view_bit() {
+        assert_eq!(scene_view_when(false, 0), 0, "the game record's own view");
+        assert_eq!((scene_view_when(true, 0), scene_view_when(true, 2)), (0x80, 0x82));
+        assert_eq!(scene_view_when(true, u32::MAX), u32::MAX, "no view stays none");
     }
 
     #[test]

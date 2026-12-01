@@ -40,6 +40,17 @@ pub fn texture_camera_live() -> bool {
     game::texture_camera::live()
 }
 
+/// The scene's view index for the guest's `VIEW_INDEX` (`game::texture_camera::scene_view`).
+pub fn scene_view(index: u32) -> u32 {
+    game::texture_camera::scene_view(index)
+}
+
+/// Sets the texture camera's drawing flag, for tests of what files by view.
+#[cfg(test)]
+pub(crate) fn set_texture_view_for_test(on: bool) {
+    game::texture_camera::set_drawing(on);
+}
+
 /// The local users from the Rust-owned player globals: guest memory's copy
 /// is not kept once the sim owns the players.
 fn sim_locals() -> vr::Locals {
@@ -93,7 +104,10 @@ async fn texture_camera(
     };
     if let Some(frame) = frame {
         let record = cx.write(|m| camera::build_record(m, addr, &frame))?;
-        game_view(cx, record, fpu, rows, rt, cpu, true).await?;
+        camera::set_drawing(true);
+        let drawn = game_view(cx, record, fpu, rows, rt, cpu, true).await;
+        camera::set_drawing(false);
+        drawn?;
         cx.write(camera::copy_to_target)?;
     } else {
         camera::set_live(false);

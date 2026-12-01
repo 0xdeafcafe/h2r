@@ -652,7 +652,7 @@ impl Host for Glue {
 
     fn draw(&self, mem: &dyn GuestMemory, plan: Plan) {
         let ready = self.ready(mem).expect("one_frame: decorator resources");
-        let view = mem.u32(engine::render_loop::occlusion::guest::VIEW_INDEX).expect("one_frame: decorator view index");
+        let view = render_bridge::one_frame::scene_view(mem.u32(engine::render_loop::occlusion::guest::VIEW_INDEX).expect("one_frame: decorator view index"));
         let token = crate::native_world_glue::view_token(crate::presents::presents() + 1, view);
         let draw = DrawKey { stencil: Default::default(), cull: Some((None, wgpu::FrontFace::Ccw)) };
         native_render::frame_builder().push(native_render::stage::FrameOp::Stage {
@@ -697,6 +697,7 @@ impl render_bridge::native_decal_decorators::Host for Glue {
         let plan = Plan::decal(item, gpu_material.index_count());
         drop(gpu);
         let view = mem.u32(engine::render_loop::occlusion::guest::VIEW_INDEX)
+            .map(render_bridge::one_frame::scene_view)
             .map_err(|_| "view index unavailable")?;
         let token = crate::native_world_glue::view_token(crate::presents::presents() + 1, view);
         native_render::stage::frame_builder().push(native_render::stage::FrameOp::Stage {

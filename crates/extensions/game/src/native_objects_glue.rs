@@ -947,7 +947,7 @@ impl Glue {
                 .unwrap_or(draws);
             Ok::<_, ObjectWalk>((draws, texaccum))
         })?;
-        let view = mem.u32(engine::render_loop::occlusion::guest::VIEW_INDEX).unwrap_or(u32::MAX);
+        let view = render_bridge::one_frame::scene_view(mem.u32(engine::render_loop::occlusion::guest::VIEW_INDEX).unwrap_or(u32::MAX));
         drop(planning);
         // The load the run was planned against, held to the push.
         let _state = match self.state.lock() {

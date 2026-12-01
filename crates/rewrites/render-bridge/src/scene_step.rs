@@ -360,6 +360,13 @@ pub(crate) fn game_record(mem: &dyn GuestMemory, key: ViewKey, camera: Camera,
     visible
 }
 
+/// The scene's view index for a guest view index
+/// (`crate::one_frame::scene_view`): the texture camera's view is the
+/// game record's index with its own bit.
+fn scene_view(index: u32) -> u8 {
+    crate::one_frame::scene_view(index) as u8
+}
+
 /// The open game view (a copy: its ranges index the scene being
 /// written).
 pub fn open_view(mem: &dyn GuestMemory) -> Option<View> {
@@ -379,7 +386,7 @@ pub(crate) fn open_kind(mem: &dyn GuestMemory, kind: ViewKind) -> Option<View> {
     let key = ViewKey {
         kind,
         player: 0,
-        view: m.read_u32(VIEW_INDEX).unwrap_or(0) as u8,
+        view: scene_view(m.read_u32(VIEW_INDEX).unwrap_or(0)),
     };
     let base = m.read_u32(CURRENT_LAYER) == Some(LIGHTMAP_LAYER);
     with_step(|step| {
@@ -529,16 +536,21 @@ fn late_key(mem: &dyn GuestMemory) -> Option<ViewKey> {
     let key = ViewKey {
         kind: ViewKind::Game,
         player: 0,
-        view: m.read_u32(VIEW_INDEX).unwrap_or(0) as u8,
+        view: scene_view(m.read_u32(VIEW_INDEX).unwrap_or(0)),
     };
-    if let Some(current) = with_step(|step| step.builder.scene()?.views.iter().rev()
-        .find(|v| v.key.kind == ViewKind::Game && v.key.view == key.view).map(|v| v.key)) {
+    if let Some(current) = with_step(|step| game_view_of(&step.builder, key.view)) {
         return Some(current);
     }
     if open_kind(mem, ViewKind::Game)?.key != key {
         return None;
     }
     Some(key)
+}
+
+/// The scene's latest game view of index `view` (the scene's, `scene_view`).
+fn game_view_of(builder: &SceneBuilder, view: u8) -> Option<ViewKey> {
+    builder.scene()?.views.iter().rev()
+        .find(|v| v.key.kind == ViewKind::Game && v.key.view == view).map(|v| v.key)
 }
 
 fn late_index(layer: u8) -> Option<usize> {
@@ -660,7 +672,7 @@ pub fn post_effect(mem: &dyn GuestMemory, datum: u32, values: u32, columns: u32,
     let key = ViewKey {
         kind: ViewKind::Game,
         player: 0,
-        view: mem.u32(VIEW_INDEX).unwrap_or(0) as u8,
+        view: scene_view(mem.u32(VIEW_INDEX).unwrap_or(0)),
     };
     with_step(|step| match step.builder.push_post_effect(key, effect) {
         Ok(()) => {
@@ -1041,6 +1053,26 @@ mod tests {
             )),
             "logged"
         );
+    }
+
+    /// The texture camera's view comes before the game record's, under the
+    /// same guest view index (0). A late pass in it (the ocean, the post)
+    /// files into the open view by that index: read as 0, it found no game
+    /// view of the scene and opened one, so the sorted layer 15 that came
+    /// after ran in a view the texture view's objects were not queued for.
+    /// Read as the scene's (`0x80`), it is the open view.
+    #[test]
+    fn a_late_pass_in_the_texture_view_files_into_that_view() {
+        let texture = ViewKey { kind: ViewKind::Game, player: u8::MAX, view: 0x80 };
+        let mut b = SceneBuilder::default();
+        b.begin(SceneId::default());
+        b.open_view(texture, camera()).unwrap();
+        assert_eq!(game_view_of(&b, 0), None, "by the guest's index the scene has no game view yet");
+        assert_eq!(game_view_of(&b, crate::one_frame::scene_view(0) as u8), None, "the flag is off");
+        crate::one_frame::set_texture_view_for_test(true);
+        let found = game_view_of(&b, crate::one_frame::scene_view(0) as u8);
+        crate::one_frame::set_texture_view_for_test(false);
+        assert_eq!(found, Some(texture));
     }
 
     #[test]

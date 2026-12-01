@@ -256,7 +256,7 @@ impl Glue {
 
 /// Pushes `stage` into the frame at `slot` of the open view.
 fn push(mem: &dyn GuestMemory, slot: frame_types::Slot, stage: Box<dyn Stage>) {
-    let view = mem.u32(engine::render_loop::occlusion::guest::VIEW_INDEX).unwrap_or(0);
+    let view = render_bridge::one_frame::scene_view(mem.u32(engine::render_loop::occlusion::guest::VIEW_INDEX).unwrap_or(0));
     push_at(view as u8, slot, stage);
 }
 

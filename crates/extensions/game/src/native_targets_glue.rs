@@ -19,7 +19,7 @@ use render_bridge::native_targets::{self, Bind, Host};
 /// `stage` at `slot` of the guest view the frame step is in
 /// (`engine::render_loop::occlusion::guest::VIEW_INDEX`, 0 outside one).
 pub fn push(mem: &dyn GuestMemory, slot: Slot, stage: impl Stage + 'static) {
-    let view = mem.u32(engine::render_loop::occlusion::guest::VIEW_INDEX).map_or(0, |v| u8::try_from(v).unwrap_or(0));
+    let view = mem.u32(engine::render_loop::occlusion::guest::VIEW_INDEX).map_or(0, |v| u8::try_from(render_bridge::one_frame::scene_view(v)).unwrap_or(0));
     frame_builder().push(FrameOp::Stage { slot: SlotAt { slot, view }, stage: Box::new(stage) });
 }
 
