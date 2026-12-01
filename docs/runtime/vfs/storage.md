@@ -205,13 +205,19 @@ sound lookup) ask `Vfs::file_source` for a file's backing, a
 |---|---|---|
 | `Host(HostFile)` | `len` bytes at `offset` of the host file at `path`, which the reader opens itself | `host_file` of the host, disc, override and package backends |
 | `Memory(Arc<[u8]>)` | the bytes, in memory | a rewrite's `Whole` result |
-| `Spliced(SplicedFile)` | a host region with an overlay over it | a rewrite's `Over` result, overlaid map packages |
+| `Spliced(SplicedFile)` | a base region with an overlay over it; the base (`SpliceBase`) is a host region (`Host`) or a shared reader's region (`Stream`) | a rewrite's `Over` result, overlaid map packages |
 | `Stream(StreamFile)` | `len` bytes at `offset` of a shared `ReadAt`, read through `StreamFile::read_at` or its `Read + Seek` view (`StreamFile::reader`) | `DiscBackend::shared`: a disc file with no host path |
 
 A disc opened by path gives `Host` for its files; one opened through a
 shared reader gives `Stream`, a region of the same reader the guest's reads
-go through. An overlay needs a host base, so a rewrite over a `Stream` file
-has no source outside the VFS.
+go through. An overlay over either is `Spliced` with that base
+(`SpliceBase::of` the inner file's source), so a rewrite over a `Stream`
+file (the browser's mainmenu.map, which the content set splices) still has
+a source outside the VFS; its unchanged ranges are read from the shared
+reader a whole range per call. Wrappers that do not serve a path themselves
+(`CampaignMapsBackend`, `SimStoreBackend`, `StoreMapBackend`, `AnyDisc`)
+forward `file_source` to their inner backend, so a `Stream` source is not
+lost under them.
 
 `RewriteBackend::new(inner, rewrite)` serves some of another backend's files
 with different contents (`Vfs::with_disc_rewrite` wraps the disc in one). For
@@ -223,7 +229,7 @@ bytes in `read_at`:
 | Result | Held | Served | Outside the VFS (`file_source`) |
 |---|---|---|---|
 | `Whole(bytes)` | the bytes | from memory | `FileSource::Memory` |
-| `Over(overlay)` | the overlay's runs | runs from memory, the rest from the inner file by offset (`Overlay::read_at`) | `FileSource::Spliced`: the inner file's host region with the overlay, or none without one |
+| `Over(overlay)` | the overlay's runs | runs from memory, the rest from the inner file by offset (`Overlay::read_at`) | `FileSource::Spliced`: the inner file's region (host or shared reader) with the overlay, or none when the inner file is neither |
 
 | Rewrite | Returns |
 |---|---|
@@ -311,7 +317,7 @@ base fails the mod read. [VFS content maps](../../../crates/runtime/vfs/src/cont
 
 | Mod map | Outside the VFS (`Vfs::file_source`) |
 |---|---|
-| PPF or IPS | `FileSource::Spliced`: the base's host region with the overlay |
+| PPF or IPS | `FileSource::Spliced`: the base's region (a host file's, or the browser disc's shared reader's) with the overlay |
 | whole map or BPS | `FileSource::Host`: the file |
 | either, under another header name | the name is a 32-byte run at `0x198` in the overlay, so `Spliced` |
 

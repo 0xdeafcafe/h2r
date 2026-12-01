@@ -438,6 +438,13 @@ impl<B: Backend> Backend for StoreMapBackend<B> {
         }
         self.inner.host_file(path)
     }
+    /// A file other than a map is the inner backend's, whatever its source.
+    fn file_source(&mut self, path: &str) -> Option<crate::FileSource> {
+        if is_map_path(path).is_some() {
+            return None;
+        }
+        self.inner.file_source(path)
+    }
     /// A film's digest of a store-served map reads it through the backend.
     fn film_source(&mut self, path: &str) -> Result<Option<crate::FilmMapSource>> {
         if is_map_path(path).is_some() {

@@ -699,7 +699,8 @@ pub mod tests {
             panic!("no spliced map")
         };
         // The base is the entry inside the image, not the image's start.
-        assert!(file.base.offset > 0);
+        let vfs::SpliceBase::Host(base) = &file.base else { panic!("not a host region") };
+        assert!(base.offset > 0);
         assert_eq!(file.read_all().unwrap(), b"disc ma!");
         let mut r = file.reader().unwrap();
         let mut tail = [0; 3];

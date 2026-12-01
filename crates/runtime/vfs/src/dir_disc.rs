@@ -289,6 +289,9 @@ impl Backend for AnyDisc {
     fn host_file(&mut self, path: &str) -> Option<HostFile> {
         either!(self, d => d.host_file(path))
     }
+    fn file_source(&mut self, path: &str) -> Option<crate::FileSource> {
+        either!(self, d => d.file_source(path))
+    }
     fn film_source(&mut self, path: &str) -> Result<Option<crate::FilmMapSource>> {
         match self {
             Self::Image(d) => d.film_region(path),

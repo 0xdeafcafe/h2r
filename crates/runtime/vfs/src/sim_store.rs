@@ -775,6 +775,17 @@ impl<B: Backend> Backend for SimStoreBackend<B> {
         }
         self.inner.host_file(path)
     }
+    /// A file the store does not serve is the inner backend's, whatever
+    /// its source.
+    fn file_source(&mut self, path: &str) -> Option<crate::FileSource> {
+        let stored = self
+            .ensure(path)
+            .is_some_and(|key| matches!(self.stores.get(&key), Some(Held::Store(_) | Held::Broken(_))));
+        if stored {
+            return None;
+        }
+        self.inner.file_source(path)
+    }
     fn film_source(&mut self, path: &str) -> Result<Option<crate::FilmMapSource>> {
         if let Some(key) = self.ensure(path) {
             match self.stores.get(&key) {

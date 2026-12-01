@@ -253,7 +253,7 @@ impl Served {
     /// its base region with the overlay (and the alias) over it.
     pub(crate) fn file_source(&self) -> crate::FileSource {
         let spliced = |base: HostFile, overlay| {
-            crate::FileSource::Spliced(crate::SplicedFile { base, overlay })
+            crate::FileSource::Spliced(crate::SplicedFile { base: crate::SpliceBase::Host(base), overlay })
         };
         match (&self.reader, self.alias) {
             (Reader::Overlay { base, overlay }, _) => spliced(base.host_file(), overlay.clone()),

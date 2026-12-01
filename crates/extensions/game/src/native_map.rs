@@ -700,6 +700,89 @@ mod tests {
         assert_eq!(read_from(&mounted, &path("missing")), None);
     }
 
+    /// The browser's disc has no host path (the page reads it through one
+    /// shared reader) and the content set rewrites mainmenu.map as an
+    /// overlay over it. The native loaders open the map the game loaded,
+    /// by its slot path, through the VFS: the overlay over the reader's
+    /// region, not a host file.
+    #[test]
+    fn a_map_spliced_over_a_disc_with_no_host_path_opens_by_its_slot() {
+        struct Page(Vec<u8>);
+        impl vfs::ReadAt for Page {
+            fn size(&self) -> u64 {
+                self.0.len() as u64
+            }
+            fn read_at(&self, offset: u64, buf: &mut [u8]) -> std::io::Result<usize> {
+                let at = (offset as usize).min(self.0.len());
+                let n = buf.len().min(self.0.len() - at);
+                buf[..n].copy_from_slice(&self.0[at..at + n]);
+                Ok(n)
+            }
+        }
+        /// `maps\level.map` on the page's disc, and nothing else.
+        struct PageDisc(Arc<Page>);
+        impl vfs::Backend for PageDisc {
+            fn read_only(&self) -> bool {
+                true
+            }
+            fn stat(&mut self, path: &str) -> vfs::Result<vfs::Metadata> {
+                let (len, attributes) = match path.to_ascii_lowercase().as_str() {
+                    "" | "maps" => (0, vfs::ATTR_DIRECTORY),
+                    "maps\\level.map" => (self.0.0.len() as u64, 0),
+                    _ => return Err(vfs::Error::ObjectNameNotFound),
+                };
+                let basic = vfs::BasicInfo { attributes: attributes | vfs::ATTR_READONLY, ..Default::default() };
+                Ok(vfs::Metadata { basic, end_of_file: len, allocation_size: len })
+            }
+            fn read_directory(&mut self, _: &str) -> vfs::Result<Vec<vfs::DirectoryEntry>> {
+                Ok(vec![])
+            }
+            fn read_at(&mut self, _: &str, offset: u64, buf: &mut [u8]) -> vfs::Result<usize> {
+                Ok(vfs::ReadAt::read_at(&*self.0, offset, buf).expect("in memory"))
+            }
+            fn volume_info(&mut self) -> vfs::Result<vfs::VolumeInfo> {
+                Err(vfs::Error::NotSupported)
+            }
+            fn file_source(&mut self, path: &str) -> Option<FileSource> {
+                self.stat(path).ok().filter(|m| !m.basic.is_directory())?;
+                Some(FileSource::Stream(vfs::StreamFile::whole(self.0.clone())))
+            }
+        }
+        /// Every map as an overlay over the disc's, its first byte written
+        /// back as it was.
+        struct Over;
+        impl vfs::Rewrite for Over {
+            fn wants(&self, path: &str) -> bool {
+                path.to_ascii_lowercase().starts_with("maps\\")
+            }
+            fn rewrite(&mut self, _: &str, _: &[u8]) -> Option<Vec<u8>> {
+                unreachable!("the VFS asks for the streamed rewrite")
+            }
+            fn rewrite_streamed(
+                &mut self,
+                _: &str,
+                source: &mut dyn content::patch::Source,
+            ) -> std::io::Result<Option<vfs::Rewritten>> {
+                let mut first = [0];
+                source.read_exact_at(0, &mut first)?;
+                let mut o = content::patch::Overlay::new(source.size());
+                o.write(0, &first);
+                Ok(Some(vfs::Rewritten::Over(o)))
+            }
+        }
+        let disc = PageDisc(Arc::new(Page(named_map("level"))));
+        let mut v = Vfs::new();
+        v.mount(vfs::CDROM_DEVICE, vfs::RewriteBackend::new(disc, Over)).unwrap();
+        let slot = format!("{}\\maps\\level.map", vfs::CDROM_DEVICE);
+        assert!(v.host_file(&slot).is_none(), "the page's disc has no host path");
+        assert!(matches!(v.file_source(&slot), Some(FileSource::Spliced(_))));
+        let v = Mutex::new(v);
+        let (map, _) = open_source_from_vfs(&v, "level", Some(&slot)).unwrap();
+        assert_eq!(map.header().name, "level");
+        let (map, _) = open_from_vfs(&v, "level").unwrap();
+        assert_eq!(map.header().name, "level");
+    }
+
     /// A live open's resource files read through the overlay: a
     /// replacement in the local map, one in a shared map, and an extent
     /// appended past the local map's end.

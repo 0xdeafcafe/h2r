@@ -99,7 +99,8 @@ pub struct HostFile {
 pub enum FileSource {
     Host(HostFile),
     Memory(std::sync::Arc<[u8]>),
-    /// A host region with an overlay over it: a map a rewrite streamed
+    /// A base region (a host file's, or the browser disc's shared
+    /// reader's) with an overlay over it: a map a rewrite streamed
     /// (`docs/runtime/vfs/storage.md`, "Filesystem implementations"), whose
     /// unchanged bytes stay in the base.
     Spliced(SplicedFile),
@@ -109,12 +110,43 @@ pub enum FileSource {
     Stream(crate::StreamFile),
 }
 
-/// A file served as a host region (the original) with an overlay over it:
+/// A file served as a base region (the original) with an overlay over it:
 /// the ranges the overlay does not hold are read from the base by offset.
 #[derive(Debug, Clone)]
 pub struct SplicedFile {
-    pub base: HostFile,
+    pub base: SpliceBase,
     pub overlay: std::sync::Arc<content::patch::Overlay>,
+}
+
+/// Where a [`SplicedFile`]'s unchanged bytes are read: a host file's
+/// region, or a region of a shared reader (the browser's disc, which has
+/// no host path: `docs/runtime/web-runtime/web-runtime.md`, "Host services").
+#[derive(Debug, Clone)]
+pub enum SpliceBase {
+    Host(HostFile),
+    Stream(crate::StreamFile),
+}
+
+impl SpliceBase {
+    /// The base an inner backend's [`FileSource`] gives, when that is one
+    /// region read by offset (not bytes rewritten on their own).
+    pub fn of(source: FileSource) -> Option<Self> {
+        match source {
+            FileSource::Host(file) => Some(Self::Host(file)),
+            FileSource::Stream(file) => Some(Self::Stream(file)),
+            FileSource::Memory(_) | FileSource::Spliced(_) => None,
+        }
+    }
+    /// The region's length.
+    pub fn len(&self) -> u64 {
+        match self {
+            Self::Host(file) => file.len,
+            Self::Stream(file) => file.len(),
+        }
+    }
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
 }
 
 impl SplicedFile {
@@ -127,11 +159,11 @@ impl SplicedFile {
     }
     /// The served bytes, opening the base.
     pub fn open(&self) -> std::io::Result<SplicedSource> {
-        Ok(SplicedSource {
-            file: std::fs::File::open(&self.base.path)?,
-            base: self.base.clone(),
-            overlay: std::sync::Arc::clone(&self.overlay),
-        })
+        let base = match &self.base {
+            SpliceBase::Host(file) => OpenBase::Host(std::fs::File::open(&file.path)?, file.clone()),
+            SpliceBase::Stream(file) => OpenBase::Stream(file.clone()),
+        };
+        Ok(SplicedSource { base, overlay: std::sync::Arc::clone(&self.overlay) })
     }
     /// The served bytes as a seekable stream (a map parsed from them).
     pub fn reader(&self) -> std::io::Result<content::patch::Reader<SplicedSource>> {
@@ -145,26 +177,38 @@ impl SplicedFile {
 
 /// An open [`SplicedFile`].
 pub struct SplicedSource {
-    file: std::fs::File,
-    base: HostFile,
+    base: OpenBase,
     overlay: std::sync::Arc<content::patch::Overlay>,
 }
 
-/// The base region of a [`SplicedSource`].
-struct BaseRegion<'a>(&'a mut std::fs::File, &'a HostFile);
+/// The base region of a [`SplicedSource`]: a host file opened once, or a
+/// shared reader's region (read as the overlay asks, a whole unchanged
+/// range per call).
+enum OpenBase {
+    Host(std::fs::File, HostFile),
+    Stream(crate::StreamFile),
+}
 
-impl content::patch::Source for BaseRegion<'_> {
+impl content::patch::Source for OpenBase {
     fn size(&self) -> u64 {
-        self.1.len
+        match self {
+            Self::Host(_, file) => file.len,
+            Self::Stream(file) => file.len(),
+        }
     }
     fn read_at(&mut self, offset: u64, buf: &mut [u8]) -> std::io::Result<usize> {
         use std::io::{Read, Seek, SeekFrom};
-        let n = self.1.len.saturating_sub(offset).min(buf.len() as u64) as usize;
-        if n == 0 {
-            return Ok(0);
+        match self {
+            Self::Host(open, file) => {
+                let n = file.len.saturating_sub(offset).min(buf.len() as u64) as usize;
+                if n == 0 {
+                    return Ok(0);
+                }
+                open.seek(SeekFrom::Start(file.offset + offset))?;
+                open.read(&mut buf[..n])
+            }
+            Self::Stream(file) => file.read_at(offset, buf),
         }
-        self.0.seek(SeekFrom::Start(self.1.offset + offset))?;
-        self.0.read(&mut buf[..n])
     }
 }
 
@@ -174,7 +218,7 @@ impl content::patch::Source for SplicedSource {
     }
     fn read_at(&mut self, offset: u64, buf: &mut [u8]) -> std::io::Result<usize> {
         self.overlay
-            .read_at(&mut BaseRegion(&mut self.file, &self.base), offset, buf)
+            .read_at(&mut self.base, offset, buf)
     }
 }
 

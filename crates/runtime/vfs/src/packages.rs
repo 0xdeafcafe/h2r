@@ -644,8 +644,8 @@ impl<B: Backend> Backend for PackageBackend<B> {
         };
         debug_assert_eq!(overlay.len(), len);
         let base = match base {
-            Some(base) => base,
-            None => self.inner.host_file(path)?,
+            Some(base) => crate::SpliceBase::Host(base),
+            None => crate::SpliceBase::of(self.inner.file_source(path)?)?,
         };
         Some(crate::FileSource::Spliced(crate::SplicedFile { base, overlay }))
     }

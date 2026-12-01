@@ -20,8 +20,8 @@ use std::sync::Arc;
 use content::patch::{Overlay, OverlayView, Source};
 
 use crate::{
-    Backend, DirectoryEntry, Error, FileSource, HostFile, Metadata, Result, SplicedFile,
-    VolumeInfo,
+    Backend, DirectoryEntry, Error, FileSource, HostFile, Metadata, Result, SpliceBase,
+    SplicedFile, VolumeInfo,
 };
 
 /// A directory enumeration can visit every map before the game opens one.
@@ -548,14 +548,15 @@ impl<B: Backend, R: Rewrite> Backend for RewriteBackend<B, R> {
         }
         self.inner.host_file(path)
     }
-    /// A rewritten file's bytes in memory, or the inner file's host region
-    /// with the overlay over it. An overlay over an inner file with no host
-    /// region has no source outside the VFS.
+    /// A rewritten file's bytes in memory, or the inner file's region (a
+    /// host file's, or the browser disc's shared reader's) with the overlay
+    /// over it. An overlay over an inner file that is neither has no source
+    /// outside the VFS.
     fn file_source(&mut self, path: &str) -> Option<FileSource> {
         match self.rewritten(path).ok()? {
             Some(Served::Bytes(bytes)) => Some(FileSource::Memory(bytes)),
             Some(Served::Over { overlay, .. }) => Some(FileSource::Spliced(SplicedFile {
-                base: self.inner.host_file(path)?,
+                base: SpliceBase::of(self.inner.file_source(path)?)?,
                 overlay,
             })),
             None => self.inner.file_source(path),
@@ -953,6 +954,73 @@ mod tests {
         assert_eq!(b.rewrite.asked, 1);
         // No host region under it: no source outside the VFS.
         assert!(b.file_source(MAP_A).is_none());
+    }
+
+    /// The browser's disc: bytes the page reads through one shared reader,
+    /// counting its calls, with no host path.
+    struct PageDisc {
+        bytes: Vec<u8>,
+        calls: std::sync::atomic::AtomicUsize,
+    }
+    impl crate::ReadAt for PageDisc {
+        fn size(&self) -> u64 {
+            self.bytes.len() as u64
+        }
+        fn read_at(&self, offset: u64, buf: &mut [u8]) -> io::Result<usize> {
+            self.calls.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let at = (offset as usize).min(self.bytes.len());
+            let n = buf.len().min(self.bytes.len() - at);
+            buf[..n].copy_from_slice(&self.bytes[at..at + n]);
+            Ok(n)
+        }
+    }
+    /// A disc backend whose files are regions of a [`PageDisc`].
+    struct Shared(std::sync::Arc<PageDisc>);
+    impl Backend for Shared {
+        fn read_only(&self) -> bool {
+            true
+        }
+        fn stat(&mut self, path: &str) -> Result<Metadata> {
+            Ok(meta(if path.is_empty() { 0 } else { self.0.bytes.len() as u64 }, path.is_empty()))
+        }
+        fn read_at(&mut self, _: &str, offset: u64, buffer: &mut [u8]) -> Result<usize> {
+            Ok(crate::ReadAt::read_at(&*self.0, offset, buffer).expect("in memory"))
+        }
+        fn read_directory(&mut self, _: &str) -> Result<Vec<DirectoryEntry>> {
+            Ok(vec![])
+        }
+        fn volume_info(&mut self) -> Result<VolumeInfo> {
+            Err(Error::NotSupported)
+        }
+        fn file_source(&mut self, _: &str) -> Option<FileSource> {
+            Some(FileSource::Stream(crate::StreamFile::whole(self.0.clone())))
+        }
+    }
+
+    /// A map the content set splices (the browser's mainmenu.map) over a
+    /// disc read through the page's reader has a source outside the VFS:
+    /// the overlay over the reader's region, read a whole unchanged range
+    /// per call, not a byte at a time.
+    #[test]
+    fn an_overlay_over_a_shared_reader_is_a_source_outside_the_vfs() {
+        let bytes: Vec<u8> = (0..200_000u64).map(big_byte).collect();
+        let disc = std::sync::Arc::new(PageDisc { bytes: bytes.clone(), calls: 0.into() });
+        let splice = Splice { head: b"daeh".to_vec(), keep: 150_000, tail: vec![7; 100], asked: 0 };
+        let mut b = RewriteBackend::new(Shared(disc.clone()), splice);
+        let Some(FileSource::Spliced(file)) = b.file_source(MAP_A) else {
+            panic!("no spliced source over the shared reader")
+        };
+        assert!(matches!(file.base, crate::SpliceBase::Stream(_)));
+        let mut want = bytes[..150_000].to_vec();
+        want[..4].copy_from_slice(b"daeh");
+        want[4] = bytes[0];
+        want.extend([7; 100]);
+        let before = disc.calls.load(std::sync::atomic::Ordering::Relaxed);
+        assert_eq!(file.read_all().unwrap(), want);
+        let calls = disc.calls.load(std::sync::atomic::Ordering::Relaxed) - before;
+        assert!(calls <= 2, "{calls} reads of the page's disc for one unchanged range");
+        // As the guest reads it through the VFS.
+        assert_eq!(read_all(&mut b, MAP_A), want);
     }
 
     #[test]

@@ -293,6 +293,13 @@ impl<B: Backend> Backend for CampaignMapsBackend<B> {
         };
         o.host.host_file(o.len)
     }
+    /// A file not ours is the inner backend's, whatever its source.
+    fn file_source(&mut self, path: &str) -> Option<crate::FileSource> {
+        if self.ours(path).is_none() && !self.is_stored_path(path) {
+            return self.inner.file_source(path);
+        }
+        self.host_file(path).map(crate::FileSource::Host)
+    }
 }
 
 #[cfg(test)]

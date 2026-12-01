@@ -511,8 +511,13 @@ reader. `storage::open_disc` mounts the disc with `vfs::DiscBackend::shared`
 over `storage::SharedDisc`, the page's `File` behind a lock, so
 `Vfs::file_source` gives each disc file as a `vfs::FileSource::Stream`: its
 extent in the image, read through the same `SharedDisc` the guest's reads
-use ([storage.md](../vfs/storage.md), "Filesystem implementations"). The
-partitions are `MemoryBackend`s and have no source outside the VFS.
+use ([storage.md](../vfs/storage.md), "Filesystem implementations"). A
+disc file the content set rewrites as an overlay (mainmenu.map, for the
+UI's screens, and the multiplayer maps) is a `vfs::FileSource::Spliced`
+whose base is that `Stream` region, so the native map loaders (world,
+lights, post, objects, all through `game::native_map::open`) open it by its
+slot path as natively, with no host disc path. The partitions are
+`MemoryBackend`s and have no source outside the VFS.
 
 Two seams are this crate's to fill:
 
