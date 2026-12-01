@@ -845,6 +845,11 @@ pub(crate) fn walk_eyes(
     for (eye, targets) in crate::stereo::eyes(&camera).into_iter().zip(eyes.iter_mut()) {
         let table = Cameras {
             views: vec![(view, eye)],
+            // The scene's own cameras the tick placed the first person's
+            // effects from, the same for either eye
+            // (`particle_set::first_person_camera`): the births re-express
+            // under the eye that draws them.
+            sealed: cameras.sealed.clone(),
             fog: cameras.fog.clone(),
             counts: cameras.counts,
         };
