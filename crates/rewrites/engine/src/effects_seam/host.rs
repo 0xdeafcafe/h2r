@@ -400,7 +400,9 @@ impl AliveHost for Host<'_, '_, '_> {
     /// `1794a0`, in Rust (`sim_effects::tree::has_function_values`).
     async fn active(&mut self) -> bool {
         let object = self.effect(|e| e.object());
-        effects::with_objects(&*self.a, |o| tree::has_function_values(o, object))
+        // `1794a0` reads the header of `eax`, the root `baf80` answered for
+        // the object, and walks the owner test from the object itself.
+        effects::with_objects(&*self.a, |o| tree::has_function_values(o, tree::root(o, object), object))
     }
 
     async fn function_value(&mut self, second: bool) -> bool {

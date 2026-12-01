@@ -68,12 +68,15 @@ pub fn marked(objects: &ObjectTable, object: u32) -> bool {
     panic!("effects: the object {object:#x}'s parent chain does not end");
 }
 
-/// `1794a0 (object: stack 0, eax: object) -> al`: whether the object has
-/// function values to follow: its header is [`header::ACTIVE`] (the slot's,
-/// salt not compared) and neither it nor an ancestor is [`marked`].
-pub fn has_function_values(objects: &ObjectTable, object: u32) -> bool {
-    let Some((_, record)) = objects.at_slot_of(object) else {
-        panic!("effects: the object {object:#x} of the function-values test is not in the objects store");
+/// `1794a0 (object: stack 0, eax: root) -> al`: whether the object has
+/// function values to follow. `eax` is `baf80`'s answer for the object (the
+/// alive test calls it first and leaves it in `eax`), so the header
+/// [`header::ACTIVE`] bit read is the root's, by slot with the salt not
+/// compared; the owner test `b9ce0` then walks from the stack's object and
+/// must find neither it nor an ancestor [`marked`].
+pub fn has_function_values(objects: &ObjectTable, root: u32, object: u32) -> bool {
+    let Some((_, record)) = objects.at_slot_of(root) else {
+        panic!("effects: the root {root:#x} of the function-values test is not in the objects store");
     };
     record.flags & header::ACTIVE != 0 && !marked(objects, object)
 }
@@ -210,12 +213,17 @@ mod tests {
     fn function_values_need_an_active_header_and_no_mark() {
         let (mut t, hs) = table(2);
         attach(&mut t, hs[1], hs[0]);
-        assert!(has_function_values(&t, hs[1].raw()));
+        let (child, parent) = (hs[1].raw(), hs[0].raw());
+        assert!(has_function_values(&t, parent, child));
+        // The header read is the root's, not the object's: a child whose own
+        // header is not active still follows while its root is.
         t.get_mut(hs[1]).unwrap().flags &= !header::ACTIVE;
-        assert!(!has_function_values(&t, hs[1].raw()), "not active");
+        assert!(has_function_values(&t, parent, child), "the root is active");
         t.get_mut(hs[1]).unwrap().flags |= header::ACTIVE;
-        t.get_mut(hs[0]).unwrap().flags |= header::DELETE;
-        assert!(!has_function_values(&t, hs[1].raw()), "the root is marked");
+        t.get_mut(hs[0]).unwrap().flags &= !header::ACTIVE;
+        assert!(!has_function_values(&t, parent, child), "the root is not active");
+        t.get_mut(hs[0]).unwrap().flags |= header::ACTIVE | header::DELETE;
+        assert!(!has_function_values(&t, parent, child), "the root is marked");
     }
 
     #[test]
@@ -248,6 +256,6 @@ mod tests {
         let (t, hs) = table(1);
         let stale = hs[0].raw() ^ 0x0001_0000;
         assert_eq!(root(&t, stale), stale);
-        assert!(has_function_values(&t, stale));
+        assert!(has_function_values(&t, stale, stale));
     }
 }
