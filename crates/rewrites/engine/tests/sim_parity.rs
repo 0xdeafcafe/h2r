@@ -84,10 +84,18 @@ const X87_CONTROL: u16 = 0x027f;
 /// `0x55ebb8..0x55ebe8`, which each codec writes before it reads (`0x28c5d0`
 /// writes `0x55ebd0..0x55ebe8` and reads each word after, and is the only
 /// function that touches them, `h2 graph touches 0x55ebd0 --span 24`); and
-/// `0x502430`, written only by `0x27a100`. The census there found no reader
-/// outside the family, and the native body leaves them unwritten.
+/// the direct test's override records, 32 bytes each from `0x502430`
+/// (`0x27a285`: `rep movsd` of 8 words to `0x502430 + node * 0x20`), written
+/// only by `0x27a100`. The mode-4 evaluators `0x2885f0..0x28c430` read a
+/// record only for a node whose bit `0x27a100` set in the masks at `0x55e530`
+/// in the same call (`h2 graph touches` has no access at `0x502430..0x502480`;
+/// a scan of the image's `.text` finds the immediates only in those evaluators
+/// and `0x27a285`). The census there found no reader outside the family, and
+/// the native body leaves them unwritten. Records 0 and 1 and half of record
+/// 2 (`0x502430..0x502480`) are declared: the grenade trace's first row is
+/// record 1 word 3 (`0x50245c`); `0x502487` onward holds other code's words.
 const DEAD_SCRATCH: &[(Range<u32>, &str)] = &[
-    (0x0050_2430..0x0050_2434, "anim family word 0x27a100 writes"),
+    (0x0050_2430..0x0050_2480, "anim direct-test override records 0x27a100 writes"),
     (0x0050_4410..0x0050_44c4, "anim stream context and codec output"),
     (0x0055_e530..0x0055_e590, "anim node masks"),
     (0x0055_ebb8..0x0055_ebe8, "anim codec evaluator scratch"),
