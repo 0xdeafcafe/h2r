@@ -57,7 +57,8 @@ screen's pod shows it. The room's replica makes the CD player and compiles
 its shaders in idle time after it starts; the site's (`Xdash.warm`)
 compiles it with the Games screen and the List.
 
-When the game boots (LiftedGame's `boot`, the start step) it launches:
+When the game boots (LiftedGame's `boot`, the start step) and the install
+has shown on the CD player for `CD_HOLD` (1.5 s, by-eye), it launches:
 `RoomState.launching` takes the replica from the CD player to the
 launcher's black ([cd-player.md](../../live/web/xdash/cd-player.md), "The
 launch"), which the intro's first frame or the game's picture then takes
@@ -106,7 +107,9 @@ click on the case or the Games screen's A is the gesture; where that fails
 `disc`) and the TV shows retail's AskQuestion over the CD player at 0%, no
 step lit or timed: "Halo 2 plays from halo2.iso on this computer." and "Let
 the browser read it again?", with "Press Enter or click YES." when the pad
-moved last. Its YES is the page's own button (`.land-tv-dialog`), so its
+moved last.
+
+Its YES is the page's own button (`.land-tv-dialog`), so its
 click or Enter is the gesture: `resume` runs again inside it. A refusal
 asks again. NO goes back, as B does (`answered`), so the player is never
 left at 0% with nothing to answer; starting the disc again asks again. A

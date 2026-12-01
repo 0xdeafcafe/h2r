@@ -24,9 +24,14 @@ its rules.
   default.xbe lifted (or taken from the browser's cache), each a step lit
   on the TV's CD player ([web-room-install.md](web-room-install.md)). Through all of it
   the movie is `waiting` and the page's menu and keys are as without it.
-- The race: the movie opens when the game's code is done and it boots,
-  LiftedGame's `boot` stage (`Compiled the lifted module` or `Booted the
-  machine` from `gameWorker.ts`; `Home.tsx` `bootIntro`). It has
+- The race: the movie opens at the launch: the game's code is done and it
+  boots, LiftedGame's `boot` stage (`Compiled the lifted module` or `Booted
+  the machine` from `gameWorker.ts`), and the install has shown on the CD
+  player for `CD_HOLD` (1.5 s, by-eye) (`Home.tsx` `launching`,
+  `bootIntro`). A game whose code is cached boots in under a second, so
+  without the hold the movie would start while the camera is still on its
+  way to the TV. A first picture before the launch is counted at the
+  launch, after the movie opens. It has
   `INTRO.firstFrame` (1.5 s) from there for its first frame. Meanwhile the
   TV's dashboard goes from the CD player to the launcher's black
   (retail's theLauncherLevel, `Home.tsx` `launching`), and `Room.film`

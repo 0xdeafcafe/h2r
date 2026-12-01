@@ -53,6 +53,11 @@ const TV_GLIDE = 2;
  * glide is about 95% there at 2.2 s, so 0.9 s played most of the flight
  * mid-glide [by-eye, the owner's pick]. */
 const FOCUS_GLIDE = 1.6;
+/** Seconds the install shows on the TV's CD player before the game may
+ * launch, so a disc whose game is cached (its boot in under a second) is
+ * still seen going in and copying before the launcher's black and the
+ * intro [by-eye]. */
+const CD_HOLD = 1.5;
 /** Seconds a wheel turn that stepped the camera (into or out of the glass,
  * or Back) holds the wheel: the rest of the same turn does nothing [by-eye]. */
 const WHEEL_HOLD = 0.7;
@@ -621,8 +626,6 @@ export function Home(props: { where: Accessor<Where> }) {
 
   function onStage(next: GameStage) {
     setStage(next);
-    if (next === "boot" || next === "picture") bootIntro();
-    if (next === "picture") send("ready");
   }
 
   /** The PC: the camera glides to its monitor, the BIOS runs, then the page
@@ -699,6 +702,9 @@ export function Home(props: { where: Accessor<Where> }) {
     else setFocused(true);
   }));
   createEffect(on(focused, (f) => { if (f) later(LEVEL_MOVE.seconds, () => { if (focused()) setOnCd(true); }); }));
+  /** The install has shown on the CD player for CD_HOLD: the game may launch. */
+  const [cdSeen, setCdSeen] = createSignal(false);
+  createEffect(on(onCd, (c) => { if (!c) setCdSeen(false); else later(CD_HOLD, () => { if (onCd()) setCdSeen(true); }); }));
   // The permission's AskQuestion on the TV while a disc waits on it.
   createEffect(on(() => [room(), onCd() && waiting()] as const, ([r, w]) => {
     if (!r) return;
@@ -873,8 +879,17 @@ export function Home(props: { where: Accessor<Where> }) {
   /** The game launches: its code is done and it boots (LiftedGame's `boot`,
    * the start step). The TV goes to the launcher's black (retail's
    * theLauncherLevel), which the intro's first frame or the game's own
-   * picture then takes; the CD player is not seen again this launch. */
-  const launching = () => !!opened() && (stage() === "boot" || stage() === "picture");
+   * picture then takes; the CD player is not seen again this launch. It
+   * waits for the install to have shown on the CD player (`cdSeen`). */
+  const launching = () => !!opened() && cdSeen() && (stage() === "boot" || stage() === "picture");
+  // The launch, once the CD player has been seen (`launching`): the intro
+  // races from here, and the game's first picture counts only after it, so
+  // neither comes in while the camera is still on its way to the TV.
+  createEffect(on([launching, stage], ([l, s], was) => {
+    if (!l) return;
+    if (!was?.[0]) bootIntro();
+    if (s === "picture") send("ready");
+  }));
 
   // The room follows the page: its phase, the install on the TV, the disc it remembers.
   createEffect(() => {
