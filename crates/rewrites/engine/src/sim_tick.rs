@@ -195,7 +195,7 @@ impl Callouts<'_> {
         let seam_row = self.declared(callee);
         self.cx.write(|m| self.seam.call_before(&seam_row, a.lend(), m))?;
         self.ledger.lock().unwrap_or_else(|e| e.into_inner()).record_callout(self.index);
-        let regs = self.cx.call(call).await?;
+        let regs = self.cx.call_as(callee.name, call).await?;
         self.cx.write(|m| self.seam.call_after(&seam_row, a.lend(), m))?;
         Ok(regs)
     }
@@ -211,7 +211,7 @@ impl Callouts<'_> {
         let seam_row = self.declared(callee);
         self.cx.write(|m| self.seam.call_before(&seam_row, &mut World::new(1), m))?;
         self.ledger.lock().unwrap_or_else(|e| e.into_inner()).record_callout(self.index);
-        let regs = self.cx.call(call).await?;
+        let regs = self.cx.call_as(callee.name, call).await?;
         self.cx.write(|m| self.seam.call_after(&seam_row, &mut World::new(1), m))?;
         Ok(regs)
     }

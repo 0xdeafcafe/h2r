@@ -80,7 +80,13 @@ pub const CO_OP_CLEARED: u32 = 0x0054_e7cc;
 /// `0x32` and changes nothing. Its meaning is not traced
 /// (docs/live/coop/live-coop.md §11.1); the switch refuses the same way.
 pub const CO_OP_GATE: u32 = 0x0054_d5a0;
-/// The playlist press's call after `LOBBY_MODE_SET(3)`. No arguments.
+/// The playlist press's call after `LOBBY_MODE_SET(3)`. ESI is the squad
+/// mode: it tail-jumps to `0x5b2c0` with ESI as it came, which stores it
+/// at the squad session's `+0x49a4` (`header::SQUAD_MODE`) and in the
+/// record it hands `0x75e80`. The playlist press holds 2
+/// (`header::SQUAD_MATCHMAKING`, `push 2; pop esi` at `0x2b21a8`);
+/// `LOBBY_MODE_SET` sets 1 before its own two calls (`0x199a30`,
+/// `0x199a46`).
 pub const MATCHMAKING_COMMIT: u32 = 0x0006_3fb0;
 /// Holds EAX as the lobby's hopper (`[0x54e7b8]` set, `[0x54e7bc]` the
 /// hopper); its EAX goes on to [`LOBBY_CHOICES_PUBLISH`].
@@ -249,7 +255,7 @@ pub async fn to_matchmaking(cx: &Cx, hopper: u32) -> Result<(), EntryError> {
     cx.call(GuestCall::new(LOBBY_CHOICES_CLEAR)).await?;
     cx.call(GuestCall::new(points::LOBBY_MODE_SET.base).args([RetailMode::Matchmaking.value()]))
         .await?;
-    cx.call(GuestCall::new(MATCHMAKING_COMMIT)).await?;
+    cx.call(GuestCall::new(MATCHMAKING_COMMIT).esi(super::header::SQUAD_MATCHMAKING)).await?;
     let held = cx
         .call(GuestCall::new(LOBBY_HOPPER_SET).eax(hopper))
         .await?

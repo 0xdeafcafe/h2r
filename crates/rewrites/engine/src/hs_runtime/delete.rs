@@ -72,7 +72,7 @@ impl GuestMem for Rt {
 impl Callout for Rt {
     async fn call(&mut self, what: &'static str, c: GuestCall) -> Regs {
         let reserve = self.cx.entry().esp.wrapping_sub(self.low);
-        match self.cx.call(c.reserve(reserve)).await {
+        match self.cx.call_as(what, c.reserve(reserve)).await {
             Ok(r) => r,
             Err(e) => panic!("hs guest kernel: {what}: the guest call failed: {e}"),
         }

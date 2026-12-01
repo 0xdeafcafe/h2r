@@ -446,6 +446,12 @@ pub fn passes_markdown(a: &Analysis) -> String {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LiveIn {
     pub regs: Vec<Gpr>,
+    /// The part of `regs` the function's own instructions read, not
+    /// through a callee.
+    pub own_regs: Vec<Gpr>,
+    /// `own_regs` and those it passes on to a callee whose own code (or
+    /// its callees' in turn) reads them.
+    pub deep_regs: Vec<Gpr>,
     pub flags: Vec<Flag>,
     /// Reaches only an unresolved callee: may be read.
     pub maybe_regs: Vec<Gpr>,
@@ -466,6 +472,8 @@ pub fn live_in(a: &Analysis, f: u32) -> Option<LiveIn> {
     let sig: Signature = a.sigs.get(&f).copied().unwrap_or_default();
     Some(LiveIn {
         regs: regs_of(s.uses),
+        own_regs: regs_of(s.own_uses),
+        deep_regs: regs_of(s.own_deep),
         flags: Flag::ALL.iter().enumerate().filter(|(i, _)| s.uses & (1 << (8 + i)) != 0).map(|(_, f)| *f).collect(),
         maybe_regs: regs_of(s.unknown_uses),
         xmm: (0..8u8).filter(|i| sig.reads & XMMS & (1 << (16 + u32::from(*i))) != 0).collect(),

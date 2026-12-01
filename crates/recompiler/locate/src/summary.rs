@@ -39,6 +39,13 @@ pub struct Summary {
     /// condition, a stored value, a callee's use or a changed exit value.
     /// Saving and restoring one is not a use.
     pub uses: Deps,
+    /// The part of `uses` the function's own instructions read, not
+    /// through a callee.
+    pub own_uses: Deps,
+    /// `own_uses` and the registers it passes on to a callee whose
+    /// `own_deep` lists them: `uses` without what reaches a callee only
+    /// through its exit values and other indirect uses.
+    pub own_deep: Deps,
     /// Entry resources that reach only an unresolved callee.
     pub unknown_uses: Deps,
     /// Entry resources whose pointed-to memory the function may write.
@@ -73,6 +80,8 @@ impl Summary {
             exits,
             preserves: if acc.exits.is_some() { preserves } else { 0 },
             uses: acc.uses & DEP_RESOURCES,
+            own_uses: acc.own_uses & DEP_RESOURCES,
+            own_deep: acc.own_deep & DEP_RESOURCES,
             unknown_uses: acc.unknown_uses & !acc.uses & DEP_RESOURCES,
             wt: acc.wt & DEP_RESOURCES,
             wt_any: acc.wt_any,
@@ -101,6 +110,8 @@ impl Summary {
             exits: std::array::from_fn(|i| if !self.returns { new.exits[i].clone() } else { self.exits[i].widen(&new.exits[i]) }),
             preserves: if !self.returns { new.preserves } else { self.preserves & new.preserves },
             uses: self.uses | new.uses,
+            own_uses: self.own_uses | new.own_uses,
+            own_deep: self.own_deep | new.own_deep,
             unknown_uses: (self.unknown_uses | new.unknown_uses) & !(self.uses | new.uses),
             wt: self.wt | new.wt,
             wt_any: self.wt_any || new.wt_any,
@@ -133,6 +144,10 @@ pub struct Analysis {
     pub(crate) summaries: BTreeMap<u32, Summary>,
     /// Functions walked alone (not in a recursive group) in the last pass.
     solo: BTreeSet<u32>,
+    /// For each function [`analyse_with`] was told does not read some
+    /// entry resources: its `uses | unknown_uses` before they were taken
+    /// out.
+    pub raw_uses: BTreeMap<u32, Deps>,
 }
 
 /// The summary passes, and the check of assumption A7.
@@ -182,12 +197,37 @@ const PASSES: usize = 4;
 /// it changes one of them takes that register out of A7, and the passes
 /// run again.
 pub fn analyse(functions: &BTreeMap<u32, IrFunction>, image: &dyn Image, kernel: &BTreeMap<u32, u32>) -> Analysis {
-    analyse_keeping(functions, image, kernel, crate::walk::CALLEE_SAVED)
+    analyse_told(functions, image, kernel, crate::walk::CALLEE_SAVED, &BTreeMap::new())
 }
 
 /// [`analyse`], with assumption A7 keeping at most the registers in `kept`
 /// (0: no A7).
 pub fn analyse_keeping(functions: &BTreeMap<u32, IrFunction>, image: &dyn Image, kernel: &BTreeMap<u32, u32>, kept: u8) -> Analysis {
+    analyse_told(functions, image, kernel, kept, &BTreeMap::new())
+}
+
+/// [`analyse`], told that each function of `not_read` does not read the
+/// entry resources its mask names: they are taken out of its summary's
+/// `uses` and `unknown_uses` in every pass, before any caller applies it,
+/// so they reach no caller's live in through it. The facts come from
+/// reading the guest code (the live-in check's allow-list,
+/// docs/recompiler/locate/locate.md "Live-in check").
+pub fn analyse_with(
+    functions: &BTreeMap<u32, IrFunction>,
+    image: &dyn Image,
+    kernel: &BTreeMap<u32, u32>,
+    not_read: &BTreeMap<u32, Deps>,
+) -> Analysis {
+    analyse_told(functions, image, kernel, crate::walk::CALLEE_SAVED, not_read)
+}
+
+fn analyse_told(
+    functions: &BTreeMap<u32, IrFunction>,
+    image: &dyn Image,
+    kernel: &BTreeMap<u32, u32>,
+    kept: u8,
+    not_read: &BTreeMap<u32, Deps>,
+) -> Analysis {
     let sigs = crate::effect::signatures(functions);
     let taken = crate::bind::address_taken(functions, image);
     let targets = crate::bind::pointer_targets(functions, image);
@@ -196,7 +236,7 @@ pub fn analyse_keeping(functions: &BTreeMap<u32, IrFunction>, image: &dyn Image,
     let mut prev: Option<Analysis> = None;
     let mut a = loop {
         let t0 = std::time::Instant::now();
-        let a = pass(functions, sigs.clone(), image, kernel, &extra, kept, prev.take());
+        let a = pass(functions, sigs.clone(), image, kernel, &extra, kept, prev.take(), not_read);
         stats.passes += 1;
         stats.walks.push(a.results.values().filter(|r| r.walked).count());
         stats.seconds.push(t0.elapsed().as_secs_f64());
@@ -269,7 +309,26 @@ fn pass(
     extra: &BTreeMap<u32, BTreeSet<u32>>,
     kept: u8,
     mut prev: Option<Analysis>,
+    not_read: &BTreeMap<u32, Deps>,
 ) -> Analysis {
+    let mut raw_uses = BTreeMap::new();
+    // The function's summary less what `not_read` says it does not read.
+    let told = |raw_uses: &mut BTreeMap<u32, Deps>, f: u32, mut r: FnResult| -> FnResult {
+        if let Some(&m) = not_read.get(&f) {
+            raw_uses.insert(f, r.summary.uses | r.summary.unknown_uses);
+            r.summary.uses &= !m;
+            r.summary.own_uses &= !m;
+            r.summary.own_deep &= !m;
+            r.summary.unknown_uses &= !m;
+            // An exit value cannot depend on a register the function does
+            // not read (a `push ecx` slot a callee fills, read back as the
+            // result), so no caller reading it reads the register.
+            for v in &mut r.summary.exits {
+                v.deps &= !m;
+            }
+        }
+        r
+    };
     let mut summaries: BTreeMap<u32, crate::summary::Summary> = BTreeMap::new();
     let mut results: BTreeMap<u32, FnResult> = BTreeMap::new();
     let mut unsettled = BTreeSet::new();
@@ -293,11 +352,15 @@ fn pass(
                     });
                 let mut r = if same { p.results.remove(&f)? } else { return None };
                 r.walked = false;
+                // A kept walk was told in its pass; keep what it found.
+                if let Some(&raw) = p.raw_uses.get(&f) {
+                    raw_uses.insert(f, raw);
+                }
                 Some(r)
             });
             let r = again.unwrap_or_else(|| {
                 let cx = Cx { summaries: &summaries, bottom: &none, sigs: &sigs, image, kernel, entry: None, globals: None, kept };
-                analyse_function(&functions[&f], &cx)
+                told(&mut raw_uses, f, analyse_function(&functions[&f], &cx))
             });
             summaries.insert(f, r.summary.clone());
             results.insert(f, r);
@@ -314,7 +377,7 @@ fn pass(
                 let bottom: BTreeSet<u32> = members.iter().copied().filter(|m| !summaries.contains_key(m)).collect();
                 let r = {
                     let cx = Cx { summaries: &summaries, bottom: &bottom, sigs: &sigs, image, kernel, entry: None, globals: None, kept };
-                    analyse_function(&functions[&m], &cx)
+                    told(&mut raw_uses, m, analyse_function(&functions[&m], &cx))
                 };
                 let next = match summaries.get(&m) {
                     Some(old) if round_no > 0 => old.widen(&r.summary),
@@ -339,7 +402,7 @@ fn pass(
             {
                 let cx = Cx { summaries: &summaries, bottom: &none, sigs: &sigs, image, kernel, entry: None, globals: None, kept };
                 for &m in &scc {
-                    round.push((m, analyse_function(&functions[&m], &cx)));
+                    round.push((m, told(&mut raw_uses, m, analyse_function(&functions[&m], &cx))));
                 }
             }
             for (m, r) in round {
@@ -349,7 +412,7 @@ fn pass(
             unsettled.extend(members);
         }
     }
-    Analysis { results, sigs, unsettled, binding: Default::default(), passes: Default::default(), summaries, solo }
+    Analysis { results, sigs, unsettled, binding: Default::default(), passes: Default::default(), summaries, solo, raw_uses }
 }
 
 /// Each function's direct callees and tail targets, and `extra`'s.

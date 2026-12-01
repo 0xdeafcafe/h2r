@@ -231,6 +231,14 @@ preempted must unwind to the scheduler. A body that calls guest code is an
 - `cx.call(GuestCall)` awaits a guest call and returns the callee's
   registers; `cx.read` and `cx.write` take guest memory for the closure only,
   so no guard is held across an await and the future is `Send + 'static`.
+  `cx.call_as(label, GuestCall)` is the same, for a funnel that names its
+  caller.
+- A register the `GuestCall` does not set keeps what the CPU held. In a
+  debug build both check the call against the callee's live in and panic
+  at the call, naming the callee, the register and the port, when the
+  callee reads one the call leaves unset
+  ([Live-in check](../../recompiler/locate/locate.md#live-in-check),
+  `H2_GUEST_LIVE_IN`).
 - The installer drives the future with `ExecCtx::call_guest`, parking it in
   the continuation (`hooks::entry`). The stack is put back after every
   call, and the caller's EBX, ESI, EDI, EBP and ESP on return.

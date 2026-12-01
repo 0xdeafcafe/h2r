@@ -1009,6 +1009,11 @@ fn run_from(
             continue;
         }
         let Some(GuestCall { target, args, eax, esi }) = call_of(step, BUFFER) else { continue };
+        {
+            use guest_layout::entry::live_in;
+            let set = if eax.is_some() { live_in::EAX } else { 0 } | if esi.is_some() { live_in::ESI } else { 0 };
+            live_in::check(&format!("level boot {step:?}"), target, set);
+        }
         for a in args.iter().rev() {
             cpu.esp = cpu.esp.wrapping_sub(4);
             mem.set_u32(cpu.esp, *a)?;

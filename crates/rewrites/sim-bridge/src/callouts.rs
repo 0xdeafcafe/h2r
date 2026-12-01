@@ -56,7 +56,7 @@ pub fn failed(what: &str, e: EntryError) -> ! {
 
 /// One awaited guest call, a fault named by `what`.
 pub async fn call(cx: &Cx, what: &str, call: GuestCall) -> Regs {
-    match cx.call(call).await {
+    match cx.call_as(what, call).await {
         Ok(r) => r,
         Err(e) => failed(what, e),
     }

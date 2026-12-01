@@ -1,8 +1,8 @@
 # Where every memory operand can point
 
 Status: Partly built. P0 (the location model and its outputs), P1 (the per-function value-set analysis with call summaries), P2 (values across functions: bindings from callers, global words, ESP across calls) and P4 (calls: indirect targets to a fixpoint, the stack change of calls no summary gives, the registers an unresolved call keeps) are built; P3 and P5 to P8 are design, with their plug-in points named below.
-Code: `crates/recompiler/locate/src/` (`analyse` in `summary.rs`, the walk in `walk.rs`, the stack pins in `pin.rs`, the bindings and global words in `bind.rs`, the domain in `domain.rs`, the report in `report.rs`). Tests: `crates/recompiler/locate/src/tests.rs`, `crates/recompiler/locate/tests/residue.rs` (disc), `crates/apps/boot/tests/guest_call_live_in.rs` (disc).
-Switch: none.
+Code: `crates/recompiler/locate/src/` (`analyse` in `summary.rs`, the walk in `walk.rs`, the stack pins in `pin.rs`, the bindings and global words in `bind.rs`, the domain in `domain.rs`, the report in `report.rs`). Tests: `crates/recompiler/locate/src/tests.rs`, `crates/recompiler/locate/tests/residue.rs` (disc), `crates/apps/boot/tests/guest_call_live_in.rs` (disc), `crates/hooking/guest-layout/src/entry/live_in/tests.rs`.
+Switch: `H2_GUEST_LIVE_IN`, `H2_UPDATE_LIVE_IN` ([switches.md](../../runtime/switches.md)).
 
 `locate` proves, for every load, store, indirect call, jump, switch and return of the lifted image, the set of locations it can touch, or says why it cannot. It runs over the lifted IR (`ir::IrFunction`), callees first, and assumes no calling convention: the image is link-time optimised, so a register keeps its value across a call only when the callee's summary proves it does. A site the analysis cannot bound is residue, and every residue site carries one [`Reason`](#reasons). The emit census (`emit::sim`), `h2 graph build` and the guest-callee live-in table all read it.
 
@@ -65,7 +65,7 @@ A stack probe (`_chkstk`, at 0x320560 on the retail image, sets ESP from a value
 
 #### Unresolved calls (A7)
 
-Under A7 an unresolved indirect call keeps EBX, ESI, EDI and EBP and reads none of them. The possible targets are the pointer targets (`bind::pointer_targets`): every lifted function an aligned word of a data section holds (`Image::data_holds`) or an instruction uses as a constant. After the passes, `summary::analyse_keeping` checks each pointer target that returns: a register whose exit value is anything other than its entry value or a register a callee returned is a violation, listed by `report::passes_markdown`, which also counts per register the targets whose walks cannot prove the register kept. The assumption stays on for every call, violators included: the ones read by hand are mid-function fragments the lifter took for function entries (0xc0120 restores EBX, ESI, EDI and EBP from stack words) and code that reloads EBP from memory; whether an unresolved call reaches them is what a run-time check of A7 has to test.
+Under A7 an unresolved indirect call keeps EBX, ESI, EDI and EBP and reads none of them. The possible targets are the pointer targets (`bind::pointer_targets`): every lifted function an aligned word of a data section holds (`Image::data_holds`) or an instruction uses as a constant. After the passes, the driver (`summary::analyse_keeping`, `analyse_with`) checks each pointer target that returns: a register whose exit value is anything other than its entry value or a register a callee returned is a violation, listed by `report::passes_markdown`, which also counts per register the targets whose walks cannot prove the register kept. The assumption stays on for every call, violators included: the ones read by hand are mid-function fragments the lifter took for function entries (0xc0120 restores EBX, ESI, EDI and EBP from stack words) and code that reloads EBP from memory; whether an unresolved call reaches them is what a run-time check of A7 has to test.
 
 ### Across functions
 
@@ -83,10 +83,22 @@ A summary's `uses`, from the walk without bindings, is the set of entry resource
 
 XMM and x87 state come from `effect::signatures`, the register liveness the sim tier also uses.
 
+Two narrower sets come with it:
+
+| Set | What it holds |
+|---|---|
+| `own_uses` | read by the function's own instructions: an address, a condition, a stored value or an argument it builds. A callee's use, and a value that only shapes a callee's exit value, are not in it |
+| `own_deep` | `own_uses`, and the entry resources the function passes on unchanged to a callee whose `own_deep` lists them (the register itself, or a stack argument slot) |
+
+`uses` over-reports in ways `own_uses` does not: a register handed to a callee that only saves it counts, and so does a register a callee's exit value names. `own_deep` keeps the pass-through case (a function that tail-jumps with ESI as it came, to a function that stores ESI) without those.
+
+Three rules keep a set-then-read register from counting as an entry read: `or r, -1` and `and r, 0` give a constant, as `xor r, r` does; a write of a register's low byte or word remembers what it wrote, so a later read of those bits while the register is unchanged depends only on that (`mov bl, [m]` then `test bl, bl` does not read EBX; the value read is still the one the whole register gives); and a register a callee's exit value depends on is a use of the caller only through `uses`.
+
 ## Interfaces
 
 - `locate::analyse(functions, image, kernel)` returns an `Analysis`: per function its sites (`walk::Site`), register-return relations, summary and pins, the passes' counts and A7 check (`summary::Passes`), and the binding rounds' counts (`bind::Binding`). `analyse_keeping` takes the registers A7 keeps (`walk::CALLEE_SAVED` in `analyse`; 0 turns A7 off).
-- `locate::report`: `verdict` (resolved with a class, or residue with a reason), `tally` and `markdown` for the residue report, `passes_markdown` for the passes and the A7 check, `binding_markdown` for the rounds, `live_in` and `live_in_markdown` for callees.
+- `locate::analyse_with(functions, image, kernel, not_read)` is `analyse`, told that each listed function does not read the listed entry registers: in every summary pass they leave its `uses`, `own_uses`, `own_deep`, `unknown_uses` and the dependencies of its exit values, and so reach no caller through it. `Analysis::raw_uses` keeps what the walk found before.
+- `locate::report`: `verdict` (resolved with a class, or residue with a reason), `tally` and `markdown` for the residue report, `passes_markdown` for the passes and the A7 check, `binding_markdown` for the rounds, `live_in` (with `own_regs` and `deep_regs`) and `live_in_markdown` for callees.
 - `walk::Image` is what the analysis reads of the image: `read_only` bytes, and for the bindings `initial` (loader words), `holds` (which entries a word of the image holds), `data_holds` (which entries an aligned word of a data section holds, A7's targets) and `data_pointers`. `XbeImage` answers all five; `NoImage` holds nothing, so every function may be bound.
 - `locate::{Closure, edges}` and `locate::effect` (`Signature`, `liveness`) are the closure and register liveness `emit::sim` re-exports.
 - `h2 graph build` writes a `locations` row per site and a `live_in` row per declared guest callee ([graph.md](../../apps/cli/graph.md#what-is-recorded)).
@@ -95,7 +107,19 @@ XMM and x87 state come from `effect::signatures`, the register liveness the sim 
 
 `crates/apps/boot/tests/guest_call_live_in.rs` lists, for every guest function the boot plans' Rust calls (`PlanFacts::feature_calls`: `Builder::calls_guest`, `calls_guest_at`, `calls_guest_slice` and the `GUEST_CALLS` lists), the registers, flags, XMM registers and x87 state it reads at entry. A Rust call through `guest_layout::entry::GuestCall` that leaves one of those registers unset hands the callee whatever the last guest code left there. The test keeps four such callees as fixtures, each found by a fix that added the register.
 
-A later check consumes the table as a generated constant: a build step writes `(callee, register mask)` pairs from the `live_in` rows, and `GuestCall` asserts in debug builds that every register in its target's mask is set. A register in the "maybe" column is required too, since the check must not miss one.
+`LOCATE_DUMP=<hex>[,<hex>...]` on that test writes each function's instructions, each direct call or tail jump with its callee's live in, and those callees the same way to a depth of `LOCATE_DUMP_DEPTH` (4 by default), as `target/tmp/live-in-<hex>.txt`; an address inside a function dumps the function. `LOCATE_ORIGINS=<file>`, lines of `<hex callee> <registers>`, writes `target/tmp/live-in-origins.md`: for each, the functions below it whose own code reads the register, following `own_deep`, and how many flagged callees each starts.
+
+### Live-in check
+
+A debug build checks every Rust call into a lifted guest function against the callee's live in, and fails at the call when the call leaves a register unset that the callee reads.
+
+- **The table.** `crates/hooking/guest-layout/src/entry/live_in/table.rs` is generated: one row per guest callee the boot plans declare, with three masks over the registers a `GuestCall` sets (EAX, ECX, EDX, EBX, ESI, EDI): `own` (`own_uses`), `deep` (`own_deep`) and `all` (`uses` and `unknown_uses`). `H2_UPDATE_LIVE_IN=1 H2_XBE=/path/default.xbe cargo xtask test -p boot --disc -E 'binary(guest_call_live_in)'` writes it; without the switch the test fails when the file is not what it would write.
+- **The allow-list.** `crates/hooking/guest-layout/src/entry/live_in/allow.rs` lists, per function, registers it does not read, each with the reason from its instructions. The generator passes them to `analyse_with`, so they leave that function's row and every caller's that reached them only through it. The test fails on an entry whose registers the walk no longer lists for that function.
+- **The check.** `guest_layout::entry::Cx::call` (and `Cx::call_as`, for funnels that name the port) is `#[track_caller]`, and under `cfg(debug_assertions)` compares the registers the `GuestCall` sets with its target's row; the level-boot steps call `live_in::check` before their own guest call. A release build checks nothing. It names the callee, each unset register with how the callee uses it (reads it, passes it to a callee that reads it, or may read it), and the port: the funnel's label, else the Rust file and line of the call.
+- **What it does.** `H2_GUEST_LIVE_IN` chooses. Unset or `own`, it panics on an unset register of `own` and counts the rest (`live_in::flagged`). `deep` panics on `deep`; `strict` on `all`; `warn` prints each to stderr; `log:<path>` appends each to the file; `off` does nothing. A missing register corrupts nothing at the call: the callee goes on with a stale pointer, and the fault comes ticks later somewhere else, so the default stops at the call.
+- **Scope.** Calls through `Cx::call` and the level-boot steps. Calls made straight through the CPU interface (`ctx.call_guest` in layout and keyboard glue) are not checked. EBP, the flags, XMM and x87 are not in the table: a `GuestCall` cannot set EBP, and the XMM liveness lists a register a callee only saves.
+
+Over the crates' tests (sim-bridge, engine, sim-objects, hooks, game, render-bridge, agent, sim-ai) the `own` tier with the allow-list flags nothing; `deep` and `all` still list registers that library functions only save ([the measurement](notes/2026-12-01-live-in-check.md)).
 
 ## Rules and limits
 
@@ -141,11 +165,13 @@ Each assumption is a residue site or a counted site, so a run-time check can tes
 - Residue before and after, register returns and fixtures: [notes/2026-12-01-p0-p1-residue.md](notes/2026-12-01-p0-p1-residue.md).
 - P2's residue by reason, ESP causes, bindings and the check against P1's resolved sites: [notes/2026-12-01-p2-residue.md](notes/2026-12-01-p2-residue.md).
 - P4's residue, the sites under A6 and A7, the A7 check, and the check against P2's resolved sites: [notes/2026-12-01-p4-residue.md](notes/2026-12-01-p4-residue.md).
+- The live-in check's flags by tier, the triage and the bug it found: [notes/2026-12-01-live-in-check.md](notes/2026-12-01-live-in-check.md).
 
 ## Not verified
 
 - No game run checks the assumptions A1 to A7; the residue report counts the sites that rely on them.
-- The live in over-approximates: a register an unresolved callee may preserve is a maybe, and a value that flows from a register into a callee's use counts as a use even when the callee then ignores it.
+- The live in over-approximates: a register an unresolved callee may preserve is a maybe, and a value that flows from a register into a callee's use counts as a use even when the callee then ignores it. `own_uses` still lists a register a function only saves when a read the walk cannot place exactly covers the slot it was saved in: a read through an ESP range, or a callee's stack-argument dependency whose argument span the summary does not bound, which the caller maps onto every slot above its ESP. A `push ecx` slot an x87 store fills counts too. The allow-list carries those.
+- The `deep` tier is not triaged: over the crates' tests it flags 303 (callee, register) pairs on 120 callees, most of them through a few library functions.
 
 ## Related
 

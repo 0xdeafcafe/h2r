@@ -180,6 +180,12 @@ pub(crate) struct State {
     set_by: [Option<(u32, Option<u32>)>; 8],
     /// Slots written since the last call: an unresolved callee's arguments.
     pushed: BTreeSet<i32>,
+    /// After a write to a register's low 8 or 16 bits: those bits, the
+    /// dependencies of the value written, and the whole register it left.
+    /// A read of the low bits while the register is still that value
+    /// depends only on what was written (`mov bl, [m]` then `test bl, bl`
+    /// does not read EBX).
+    low: [Option<(u32, Deps, Val)>; 8],
 }
 
 fn esp() -> usize {
@@ -213,7 +219,7 @@ impl State {
                 slots.insert(4 + 4 * i as i32, Slot { bytes: 4, val: v.clone().with_deps(DEP_ARGS | DEP_A4) });
             }
         }
-        State { regs, flags, slots, wild_from: None, escaped: false, set_by: [None; 8], pushed: BTreeSet::new() }
+        State { regs, flags, slots, wild_from: None, escaped: false, set_by: [None; 8], pushed: BTreeSet::new(), low: Default::default() }
     }
 
     fn esp_offset(&self) -> Option<i32> {
@@ -344,7 +350,8 @@ impl State {
             (Some(a), Some(b)) => Some(a.min(b)),
             (a, b) => a.or(b),
         });
-        State { regs, flags, slots, wild_from, escaped: self.escaped || o.escaped, set_by, pushed: self.pushed.union(&o.pushed).copied().collect() }
+        let low = std::array::from_fn(|i| if self.low[i] == o.low[i] { self.low[i].clone() } else { None });
+        State { regs, flags, slots, wild_from, escaped: self.escaped || o.escaped, set_by, pushed: self.pushed.union(&o.pushed).copied().collect(), low }
     }
 
     /// Every value unknown: the state past the widening limit.
@@ -446,10 +453,30 @@ enum Callee<'a> {
     Unknown(Reason, Option<u32>),
 }
 
+impl Acc {
+    /// A use by this function's own instructions.
+    fn own(&mut self, d: Deps) {
+        self.uses |= d;
+        self.own_uses |= d;
+        self.own_deep |= d;
+    }
+    /// A use through a callee's summary.
+    fn callee_uses(&mut self, d: Deps) {
+        self.uses |= d;
+    }
+}
+
 /// The function-wide facts every visit adds to.
 #[derive(Debug, Default, Clone)]
 pub(crate) struct Acc {
     pub uses: Deps,
+    /// The part of `uses` this function's own instructions read, not
+    /// through a callee's summary.
+    pub own_uses: Deps,
+    /// `own_uses` and what reaches a callee's `own_deep` (a register
+    /// passed on to a callee whose own code reads it), not a callee's
+    /// other uses.
+    pub own_deep: Deps,
     pub unknown_uses: Deps,
     pub wt: Deps,
     pub wt_any: bool,
@@ -746,6 +773,25 @@ impl<'a> Walk<'a> {
             && self.same(a, b)
         {
             return T::of(Val::konst(0));
+        }
+        // `or r, -1` and `and r, 0`: all ones or zero, whatever `r` held
+        // (`or esi, 0FFFFFFFFh` is how MSVC loads -1).
+        if let Expr::Binary { op: op @ (BinOp::Or | BinOp::And), a, b } = e
+            && w != Width::W1
+            && width_bits(w) <= 32
+        {
+            let all = w.mask();
+            let k = |v: &Value| match v {
+                Value::Const { bits, .. } => Some(*bits & all),
+                Value::Temp(_) => None,
+            };
+            for c in [k(a), k(b)].into_iter().flatten() {
+                match op {
+                    BinOp::Or if c == all => return T::of(Val::konst(all as u32)),
+                    BinOp::And if c == 0 => return T::of(Val::konst(0)),
+                    _ => {}
+                }
+            }
         }
         let deps = e.operands().fold(0, |d, v| d | self.value(v).deps);
         let ret = self.ret_of(&e.operands().collect::<Vec<_>>());
@@ -1085,7 +1131,7 @@ impl<'a> Walk<'a> {
                 st.escaped = true;
             }
             self.acc.esc |= val.deps;
-            self.acc.uses |= val.deps;
+            self.acc.own(val.deps);
             self.acc.wt |= addr.deps;
             let reachable = match addr.set() {
                 None => true,
@@ -1181,12 +1227,19 @@ impl<'a> Walk<'a> {
                         Slice::Low8 | Slice::Low16 => {
                             let bits = slice.width().bits();
                             let mask = (1i64 << bits) - 1;
+                            // The low bits a partial write left depend only
+                            // on what it wrote; the value is the one the
+                            // whole register gives.
+                            let deps = match &st.low[reg.index()] {
+                                Some((b, d, whole)) if *b >= bits && whole == r => *d,
+                                _ => r.deps,
+                            };
                             match r.as_ints() {
                                 Some(s) if s.is_single() => Val::konst((s.lo & mask) as u32),
                                 Some(s) if s.lo >= 0 && s.hi <= mask => Val::ints(s),
                                 _ => Val::ints(Si::unsigned(bits)),
                             }
-                            .with_deps(r.deps)
+                            .with_deps(deps)
                         }
                         Slice::High8 => match r.as_const() {
                             Some(c) => Val::konst((c >> 8) & 0xff),
@@ -1217,7 +1270,7 @@ impl<'a> Walk<'a> {
                     }
                     let i = reg.index();
                     st.regs[i] = match slice {
-                        Slice::Full => v,
+                        Slice::Full => v.clone(),
                         _ => {
                             let old = &st.regs[i];
                             let bits = slice.width().bits() + slice.shift();
@@ -1235,6 +1288,16 @@ impl<'a> Walk<'a> {
                             }
                             .with_deps(deps)
                         }
+                    };
+                    let bits = slice.width().bits();
+                    st.low[i] = match slice {
+                        Slice::Full => None,
+                        Slice::Low8 | Slice::Low16 => Some((bits, v.deps, st.regs[i].clone())),
+                        // A write to bits 8 to 15 leaves bits 0 to 7.
+                        Slice::High8 => match st.low[i].take() {
+                            Some((b, lv, _)) if b == 8 => Some((8, lv, st.regs[i].clone())),
+                            _ => None,
+                        },
                     };
                     st.set_by[i] = None;
                     st.forget_cmp_reg(*reg);
@@ -1278,7 +1341,7 @@ impl<'a> Walk<'a> {
                 Stmt::Load { dst, addr } => {
                     let a = self.value(&addr.offset);
                     let a = self.extend(a, dst.width.bytes());
-                    self.acc.uses |= a.deps;
+                    self.acc.own(a.deps);
                     self.pointer_use(&addr.offset, pc);
                     if addr.seg == Segment::Flat
                         && let Some(pairs) = a.set()
@@ -1313,7 +1376,7 @@ impl<'a> Walk<'a> {
                     let bytes = value.width().bytes();
                     let a = self.extend(a, bytes);
                     let v = if value.width().bits() > 32 { Val::top(Reason::FloatOrVector) } else { self.value(value) };
-                    self.acc.uses |= a.deps;
+                    self.acc.own(a.deps);
                     self.pointer_use(&addr.offset, pc);
                     self.store_effect(st, &a, addr.seg, &v, bytes);
                     self.escape(&v);
@@ -1323,11 +1386,11 @@ impl<'a> Walk<'a> {
                     }
                 }
                 Stmt::FaultIf { cond, .. } | Stmt::StopIf { cond, .. } => {
-                    self.acc.uses |= self.value(cond).deps;
+                    self.acc.own(self.value(cond).deps);
                 }
                 Stmt::If { cond, then, otherwise } => {
                     let c = self.value(cond);
-                    self.acc.uses |= c.deps;
+                    self.acc.own(c.deps);
                     match c.as_const() {
                         Some(1) => self.stmts(then, st, pc),
                         Some(_) => self.stmts(otherwise, st, pc),
@@ -1342,7 +1405,7 @@ impl<'a> Walk<'a> {
                 }
                 Stmt::Intrinsic { args, dsts, .. } => {
                     for a in args {
-                        self.acc.uses |= self.value(a).deps;
+                        self.acc.own(self.value(a).deps);
                     }
                     for d in dsts {
                         let r = if d.width.bits() <= 32 { Reason::Intrinsic } else { Reason::FloatOrVector };
@@ -1377,7 +1440,7 @@ impl<'a> Walk<'a> {
 
     fn repeat(&mut self, kind: RepKind, body: &[Stmt], st: &mut State, pc: u32) {
         let ecx = st.regs[Gpr::Ecx.index()].clone();
-        self.acc.uses |= ecx.deps;
+        self.acc.own(ecx.deps);
         let count = ecx.as_ints().filter(|s| s.in_u32()).map_or(Val::top(Reason::UnboundedIndex), Val::ints);
         let before = st.clone();
         self.rep = Some(count.clone());
@@ -1432,7 +1495,7 @@ impl<'a> Walk<'a> {
             }
             Control::Branch { cond, taken, fallthrough } => {
                 let c = self.value(cond);
-                self.acc.uses |= c.deps;
+                self.acc.own(c.deps);
                 let form = self.t(cond).and_then(|t| t.cond);
                 let mut out = Vec::new();
                 for (d, truth) in [(taken, true), (fallthrough, false)] {
@@ -1455,7 +1518,7 @@ impl<'a> Walk<'a> {
             }
             Control::Switch { target, shape, cases, .. } => {
                 let v = self.value(target);
-                self.acc.uses |= v.deps;
+                self.acc.own(v.deps);
                 let mut targets: Vec<u32> = cases.iter().map(|d| d.pc).collect();
                 targets.sort_unstable();
                 targets.dedup();
@@ -1510,7 +1573,7 @@ impl<'a> Walk<'a> {
                 }
             }
             Control::Return { target, .. } => {
-                self.acc.uses |= self.value(target).deps & !DEP_ARGS;
+                self.acc.own(self.value(target).deps & !DEP_ARGS);
                 self.exit(st);
                 Vec::new()
             }
@@ -1521,7 +1584,7 @@ impl<'a> Walk<'a> {
     /// Record an indirect transfer and resolve its targets.
     fn transfer_site(&mut self, st: &State, pc: u32, op: Op, v: &Value, kind: CallKind) -> Vec<Callee<'a>> {
         let val = self.value(v);
-        self.acc.uses |= val.deps;
+        self.acc.own(val.deps);
         let mut targets = match kind {
             CallKind::Kernel { .. } => None,
             _ => self.t(v).and_then(|t| t.table).and_then(|(si, bytes)| self.table(&si, bytes)).or_else(|| {
@@ -1599,8 +1662,10 @@ impl<'a> Walk<'a> {
             }
             // Its own entry value on some path is not a read of it.
             let deps = v.deps & !dep_reg(r);
+            // An exit value is a use for the caller that reads it, which
+            // may be none: not one of the function's own reads.
             if writes(v) {
-                self.acc.uses |= deps;
+                self.acc.callee_uses(deps);
             } else {
                 self.acc.unknown_uses |= deps;
             }
@@ -1796,11 +1861,17 @@ impl<'a> Walk<'a> {
                 }
                 // What the callee reads of ours.
                 let args = arg_slots(s.arg_reads);
-                self.acc.uses |= Self::caller_deps(&pre, s.uses & !DEP_ARGS, esp_off, 0);
+                self.acc.callee_uses(Self::caller_deps(&pre, s.uses & !DEP_ARGS, esp_off, 0));
+                self.acc.own_deep |= Self::caller_deps(&pre, s.own_deep & !DEP_ARGS, esp_off, 0);
                 self.acc.unknown_uses |= Self::caller_deps(&pre, s.unknown_uses & !DEP_ARGS, esp_off, 0);
                 if s.uses & DEP_ARGS != 0 {
                     for o in &args {
-                        self.acc.uses |= pre.slots[o].val.deps;
+                        self.acc.callee_uses(pre.slots[o].val.deps);
+                    }
+                }
+                if s.own_deep & DEP_ARGS != 0 {
+                    for o in &args {
+                        self.acc.own_deep |= pre.slots[o].val.deps;
                     }
                 }
                 if let Some(e) = esp_off

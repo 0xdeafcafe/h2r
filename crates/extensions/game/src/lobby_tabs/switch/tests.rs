@@ -300,6 +300,7 @@ fn multiplayer_runs_the_playlist_press_for_its_hopper() {
         ]
     );
     assert_eq!(run.calls[1].args, [3], "LOBBY_MODE_SET(3)");
+    assert_eq!(run.calls[2].esi, Some(2), "the squad mode the playlist press holds in ESI (0x2b21a8)");
     assert_eq!(run.calls[3].eax, Some(5), "the hopper");
     assert_eq!(
         run.calls[4].eax,

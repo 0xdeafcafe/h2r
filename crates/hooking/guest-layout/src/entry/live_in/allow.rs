@@ -1,0 +1,351 @@
+//! Registers the live-in table lists for a callee that a Rust call may
+//! leave unset (docs/recompiler/locate/locate.md, "Live-in check"). The
+//! analysis over-reports: a `push`/`pop` save, a `push ecx` that only
+//! reserves a slot an x87 store fills, a partial write (`mov bl, ..`)
+//! read back only in part, or a register handed to a callee that in turn
+//! only saves it, all count as reads. Each entry says why, from the guest
+//! code: `LOCATE_DUMP=<hex>` on the boot disc test `guest_call_live_in`
+//! writes a function's instructions, its callees' live in and its row.
+//! The generator feeds these to the analysis, so a caller that reaches the
+//! register only through the listed function loses it too; it fails on an
+//! entry whose registers the analysis no longer lists.
+
+#[allow(unused_imports)]
+use super::{EAX, EBX, ECX, EDI, EDX, ESI};
+
+/// Registers of `callee` a Rust call may leave unset, and why.
+#[derive(Clone, Copy, Debug)]
+pub struct NotNeeded {
+    pub callee: u32,
+    pub regs: u8,
+    pub why: &'static str,
+}
+
+const fn n(callee: u32, regs: u8, why: &'static str) -> NotNeeded {
+    NotNeeded { callee, regs, why }
+}
+
+/// By callee.
+#[rustfmt::skip]
+pub(super) const NOT_NEEDED: &[NotNeeded] = &[
+    n(
+        0x000158f0,
+        ESI | EDI,
+        "esi: push esi at 0x158f0 saves it; mov esi,[ecx*4+43E8A8h] at 0x15909 writes it before any read; pop esi at 0x15978/0x159a4; edi: push edi at 0x158f7 saves it; mov edi,eax at 0x1593c writes it before any read (0x3fde00 at 0x15931 reads only eax/edx); pop edi at 0x15973/0x1599f",
+    ),
+    n(
+        0x000159b0,
+        ESI | EDI,
+        "esi: push esi at 0x159b4 saves it; mov esi,[edx*4+43E8A8h] at 0x159b5 writes it right after; edi: push edi at 0x159bc saves it; mov edi,eax at 0x159ed writes it before 0x2d09c0 (0x159fd) or any read",
+    ),
+    n(
+        0x00015a60,
+        ESI | EDI,
+        "esi: push esi at 0x15a60 saves it; mov esi,[ecx*4+43E8A8h] at 0x15a61 writes it right after; edi: push edi at 0x15a68 saves it; mov edi,eax at 0x15aa2 writes it before any read",
+    ),
+    n(
+        0x00015b10,
+        ESI | EDI,
+        "esi: push esi at 0x15b10 saves it; mov esi,[eax*4+43E8D8h] at 0x15b11 writes it right after; edi: push edi at 0x15b18 saves it; mov edi,eax at 0x15b25 writes it before any read. The entry edi does reach 0x2d09c0 (0x15b20), which only saves it (push/pop edi around rep stos at 0x2d0a34/0x2d0a45). 0x2d09c0's own callee 0x2d152f lists edi only under 'maybe' (unresolved)",
+    ),
+    n(
+        0x0001e110,
+        EDI,
+        "edi: push edi at 0x1e113 saves it; mov edi,[468758h] at 0x1e174 writes it before 0x13e1a0 (0x1e1a7), the only callee that reads edi. 0x3312cc (0x1e128/0x1e14b) has live in []; pop edi at 0x1e1ac",
+    ),
+    n(
+        0x00059890,
+        EBX | ESI | EDI,
+        "ebx: push ebx at 0x5989e saves it; only bl is used (xor bl,bl 0x5989f, mov bl,1 0x598d6, mov al,bl 0x598de), pop 0x598e0; callees 0x59bd0 (push 0x59bd7, xor ebx 0x59bdd) and 0x65770 (push 0x65771, mov ebx,[edi+7650h] 0x65772) write it before reading; esi: 0x59890 never touches esi; its callees save it and write it before reading: 0x59bd0 (push 0x59be1, writes at 0x59c32 or 0x59c98 on every path) and 0x65770 (push 0x65778, mov esi,[edi+10h] 0x65779); edi: push edi at 0x598a3 saves it; mov edi,eax at 0x598a4 writes it before any read",
+    ),
+    n(
+        0x0005a220,
+        EBX,
+        "ebx: push ebx at 0x5a22f saves it; only bl is used (0x5a230, 0x5a24a, test 0x5a2b4), pop 0x5a2c2",
+    ),
+    n(
+        0x00063fb0,
+        EAX,
+        "eax: 0x63f00 (live in []) is called first; then al/eax are written (0x63fbc, 0x63fc7) and the tail callee 0x5b2c0 writes al/eax (0x5b2d3, 0x5b320, 0x5b382) before reading; entry eax reaches only the return value",
+    ),
+    n(
+        0x000a7870,
+        EBX | ESI | EDI,
+        "ebx: push ebx at 0xa7932 saves it and mov ebx at 0xa7933 writes it before the loop reads it; the entry value reaches only 0xb5830 (call at 0xa791f), which saves ebx (0xb5836) and writes bl (0xb5842) or ebx (0xb5884) before reading it; esi: push esi at 0xa78a0 saves it and xor esi,esi at 0xa78b9 writes it before any read; the early exit at 0xa7963 never touches esi; edi: push edi at 0xa78a1 saves it and every own read follows a write (0xa78dd, 0xa7940); the entry value reaches only 0xb57d0 (0xa78d8), whose own code doesn't read edi, and 0xb5830 (0xa791f), which saves it (0xb583c) and writes it (0xb583d)",
+    ),
+    n(
+        0x000b6f10,
+        ESI | EDI,
+        "esi: push esi at 0xb6f2a saves it; the loop writes it at 0xb6f40 and the skip path at 0xb6f88, both before any read; edi: push edi at 0xb6f2f saves it; the loop writes it at 0xb6f5b (lea edi,[ecx+edx*4]); the loop-skipped path (jle 0xb6f88) writes it at 0xb6f8e (or edi,-1); the callees 0xbc470/0x109580 only get it after those writes",
+    ),
+    n(
+        0x000b75a0,
+        EBX | ESI | EDI,
+        "ebx: push ebx at 0xb75a3 saves it and xor ebx,ebx at 0xb75aa writes it before any read; the arguments are eax, ecx and edx (optional vectors) and [esp+4]; esi: push esi at 0xb75a5 saves it and xor esi,esi at 0xb75a8 writes it before any read; edi: push edi at 0xb75ae saves it and mov edi,[esp+38h] at 0xb75af writes it before any read",
+    ),
+    n(
+        0x000b7b40,
+        EBX,
+        "ebx: push ebx at 0xb7b46 saves it; mov ebx,ebp at 0xb7b6c writes it before the call to 0x108a40; on the path that skips 0xb7b6c (the 0xb7b60 jump), the entry value reaches only 0x146bf0 (0xb7bcf), which saves ebx (0x146c00) and writes bl before reading it; or ebx,-1 at 0xb7c49/0xb7c91 writes it before every later read",
+    ),
+    n(
+        0x000bdb60,
+        EBX,
+        "ebx: push ebx at 0xbdb60 saves it; mov ebx,edx at 0xbdb6e writes it before any read or call (the first call is 0xbdb72, live in eax edi)",
+    ),
+    n(
+        0x000beb30,
+        EBX,
+        "ebx: push ebx at 0xbeb35 saves it; setne bl at 0xbeb6b writes bl, and only bl is read (0xbeb6e, 0xbeb70, 0xbec4c, 0xbec5f); the full write at 0xbebca comes before [ebx+14h] at 0xbec1a; the recursive call at 0xbeb95 has the same shape",
+    ),
+    n(
+        0x000cd0c0,
+        EBX | ESI | EDI,
+        "ebx: push ebx at 0xcd0cb saves it; the entry value reaches only 0xcd6a0 (0xcd12e), whose own code reads only edx; mov bx at 0xcd13b is then read only as bx/bl until the full writes at 0xcd265, 0xcd2d7, 0xcd351 and 0xcd36b; 0xcd7b0 (0xcd250) saves ebx and does xor bl,bl (0xcd7c3); esi: push esi at 0xcd0d1 saves it and lea esi at 0xcd0ec writes it before any read; edi: push edi at 0xcd0d2 saves it and mov edi,[esp+68h] at 0xcd0d3 writes it before any read",
+    ),
+    n(
+        0x000d6c80,
+        EBX | ESI | EDI,
+        "ebx, esi, edi: after and esp,0FFFFFFF8h, push ebx/esi/edi at 0xd6c92-0xd6c94 save them; mov edi,[ebp+8] at 0xd6c95, mov esi,[eax+ecx+8] at 0xd6ca2 and lea ebx,[edi+24h] at 0xd6cf9 write them before any read and before the first call (0xbb050 at 0xd6d09); pop at 0xd6e57-0xd6e59. The walk's own reads (0xd6d8f, 0xd6e30, 0xd6eca, 0xd6f7d) are the local [esp+18h], written at 0xd6d1d, read with an ESP range that covers the saved slots",
+    ),
+    n(
+        0x000f06e0,
+        EBX | ESI,
+        "ebx: push ebx at 0xf06e0 saves it (pop 0xf0739/0xf074e); or ebx,-1 at 0xf06e6 sets it to -1 before every use (cmp [esi+6],bx 0xf06eb, cmp cl,bl 0xf0717, the 1c7100 call 0xf0733), and 0xf0746 mov ebx,esi sets it for 1c7200; esi: push esi at 0xf06e1 saves it; mov esi,[esp+14h] at 0xf06e2 (the record argument) writes it before any read",
+    ),
+    n(
+        0x00111650,
+        ECX | EBX | ESI | EDI,
+        "ecx: 0x111656 mov ecx,[esp+84h] (the unit argument) is the first instruction after sub esp, so it is written before any read; ebx: push ebx at 0x11165d saves it; 0x111676 mov ebx,[edi+edx+8] writes it in the entry block before any read; pop at 0x112057; esi: push esi at 0x11165f saves it; 0x111682 movsx esi,[ebx+33Eh] writes it in the entry block before any read; pop at 0x112053; edi: push edi at 0x111667 saves it; 0x111668 lea edi,[eax+eax*2] writes it before any read; pop at 0x112052",
+    ),
+    n(
+        0x00115c70,
+        EBX | EDI,
+        "ebx: push ebx at 0x115cbb saves it and xor ebx,ebx at 0x115cbc writes it before the loop reads it (0x115cc3); pop at 0x115cfa; the other paths never touch ebx; edi: push edi at 0x115cb4 saves it and xor edi,edi at 0x115cb5 writes it; 0x115cbe mov edi,edi is alignment padding; pop at 0x115d04",
+    ),
+    n(
+        0x00119280,
+        ECX,
+        "ecx: push ecx at 0x119280 only reserves a stack slot; fistp at 0x119342 writes the slot before mov cx,[esp+8] reads it back (the analysis does not model x87 stores)",
+    ),
+    n(
+        0x00123550,
+        EBX | ESI,
+        "ebx: push ebx at 0x123559 saves it; xor ebx,ebx at 0x123568 writes it before the call to 0x13d370 and every read; esi: push esi at 0x12355a saves it; mov esi,eax at 0x12356f writes it before any read; the entry esi reaches only 0x13d370, which saves it (push esi 0x13d392) and writes it (mov esi,eax 0x13d395) before any read; pop at 0x12359e/0x12359f and 0x1235a1/0x1235a4. The walk's own reads (the stores at 0x12358e-0x123598, addressed from 0x13d370's result) are 0x13d370's stack-argument dependency, unbounded (its frame index at 0x13d461 has no bound), mapped onto the saved slots",
+    ),
+    n(
+        0x001237e0,
+        EBX | ESI | EDI,
+        "ebx: push ebx at 0x1237e0 saves it; mov ebx,esi at 0x1237e5 writes it before any read; esi: push esi at 0x1237e1 saves it; mov esi,eax at 0x1237e2 writes it before any read; edi: push edi at 0x1237e4 saves it; mov edi,[esi+0Ch] at 0x1237fc writes it; before that the entry edi reaches only 0x123680 and 0x16ba40, whose live in lists no edi; pop at 0x12389f-0x1238a3. The walk's own reads follow 0x1234a0's call to 0x13d370, whose unbounded stack-argument dependency is mapped onto the saved slots",
+    ),
+    n(
+        0x0012c770,
+        EAX,
+        "eax: mov ax,[ebp+0Eh] at 0x12c775 is a partial write and only ah is tested (0x12c779/0x12c782). Every later use writes eax first (or eax,-1 at 0x12c790, mov eax,[esp+14h] at 0x12c7ec, mov eax,ebx at 0x13d836 in the callee). The early return at 0x12c80f is a void ret 4",
+    ),
+    n(
+        0x00137f70,
+        ESI | EDI,
+        "esi: push esi at 0x137f70 saves it; xor esi,esi at 0x137f74 writes it before any read and before the first call (0x12be90 at 0x137f80); edi: push edi at 0x137f71 saves it; mov edi,eax at 0x137f72 writes it before any read; pop at 0x137f93/0x137fa1/0x137fcf. The walk's own read at 0x137f91 (cmp esi,edi after 0x137fe0) is that callee's stack-argument dependency mapped onto the saved slots",
+    ),
+    n(
+        0x0013d370,
+        EBX | ESI | EDI,
+        "ebx, esi, edi: push ebx at 0x13d381, push esi at 0x13d392 and push edi at 0x13d3e3 save them; xor ebx,ebx at 0x13d3b1, mov esi,eax at 0x13d395 and mov edi,[ebp+3Ch] at 0x13d3e4 write them before any read; every path to the unresolved call eax at 0x13d4c7 and to the callees 0x13d320, 0x13d830 and 0x16b840 runs through those writes; pop at 0x13d42e-0x13d431 and 0x13d809-0x13d80c. Its three arguments are on the stack (ret 0Ch). The walk lists them as maybe through the call eax",
+    ),
+    n(
+        0x00148044,
+        EBX,
+        "ebx: push ebx at 0x148044 saves it. xor bl,bl at 0x148045 then only bl is read (test bl,bl 0x148086, mov al,bl 0x148092); pop ebx at 0x148094. The upper 24 bits do pass on into 0x236299 (0x14808d), which saves ebx at 0x23629f, sets it with xor ebx,ebx at 0x236339 on one path, and on the 0x2362e6→0x23639d path reaches 0x1896c0 (sound play; no dump) as (entry & ~0xff)",
+    ),
+    n(
+        0x0014cdd0,
+        EBX | ESI | EDI,
+        "ebx: before the write at 0x14ce9b the only use is the call at 0x14ce7a to 0x1ca670, which calls 0x1ca2d0, which does not read ebx (see 0x1ca2d0 below); push 0x14ce9a saves; lea ebx,[ebx] at 0x14ceaa is a no-op; esi: push esi at 0x14cdd8 saves it; mov esi,[4E8C20h] at 0x14cdd9 writes it before any read; edi: the entry edi reaches only 0xcc170 (0x14ce66) before push edi at 0x14cea9 saves it and mov edi,ecx at 0x14cedb writes it; 0xcc170 saves it and hands it unchanged only to 0xbaeb0 (0xcc19f), which writes di at 0xbaec1 and then uses only di (movsx ecx,di 0xbaf03; mov [ebp+6],di 0xbaf0d, 0xbaf20, 0xbaf2b): the upper half inc edi at 0xbaee2 carries reaches nothing, and pop edi restores it. The walk's own read at 0x14d004 (al from 0x14e970) is that callee's stack-argument dependency mapped onto this frame's saved slots",
+    ),
+    n(
+        0x0014f2e0,
+        EBX | ESI | EDI,
+        "ebx: push ebx at 0x14f2ee saves it; lea ebx,[eax+eax*2] at 0x14f336 or lea ebx,[esp+1Ch] at 0x14f37b writes it before any read or call that reads it (0xb8540 at 0x14f356 comes after 0x14f336); esi: push esi at 0x14f2f0 saves it; mov esi,[esp+128h] at 0x14f2f1 writes it before any read; edi: push edi at 0x14f312 saves it; mov edi,[ebp+34h] at 0x14f31a, or on the other path mov edi,eax at 0x14f396, writes it; before 0x14f396 the entry edi reaches only 0x14f040 and 0x14ef00, whose live in lists no edi; pop at 0x14f6c5-0x14f6ca and 0x14f6d8-0x14f6db. The walk's own reads come from the stack-argument dependency of a callee with an unbounded argument span, mapped onto the saved slots",
+    ),
+    n(
+        0x001508e0,
+        EBX | ESI,
+        "ebx: push ebx at 0x15090e saves it; mov ebx,[4E0300h] at 0x15090f writes it before any read; the early-exit path 0x150903 never touches ebx; esi: push 0x150937 saves it; entry esi does reach the call to 0xbb050 at 0x150954, but 0xbb050 writes esi (0xbb155/0xbb1ad) before reading it; its only earlier callee is 0x14a5b0 (0xbb0e4), which writes esi at 0x14a5c8 before any read; esi is written at 0x150959 after the call",
+    ),
+    n(
+        0x001697c0,
+        EBX | ESI | EDI,
+        "ebx: push ebx at 0x1697cb saves it and mov ebx,[esp+44Ch] at 0x1697cc writes it before any read; esi: push esi at 0x1697e1 saves it and or esi,-1 at 0x16980a writes it before any read; edi: push edi at 0x1697e2 saves it; mov di at 0x169803 is then read only as di (0x169820, 0x16982b, 0x16985e, 0x169999, 0x1699bb); the upper bits reach only 0x1de630 (0x16987c), whose own code reads only eax; full writes at 0x169ae5, 0x169c2f and 0x169c53 come before every 32-bit read, including 0x244980 at 0x169c71, which does read [edi]",
+    ),
+    n(
+        0x00174420,
+        ECX | EBX,
+        "ecx: mov ecx,ebp at 0x17443d writes it before the first read (the call to 0x1751d0 at 0x17443f); no earlier instruction reads ecx; ebx: push 0x1745b0 and pop 0x174923 save and restore it; bl is written at 0x1745f6/0x17479b/0x17482b/0x17482f before every test bl, and only bl is read. Of the callees that get the full ebx, 0x165010 rewrites bl (xor bl,bl at 0x165019) and reads only bl; 0x40e30 passes it to 0x1bf50, which has no dump but whose port (render/light_gather/items.rs Lod::level) takes only the shader and the pixel size",
+    ),
+    n(
+        0x00176cb0,
+        EBX,
+        "ebx: push ebx at 0x176d56 saves it; mov ebx,ecx at 0x176d67 writes it before any read or call that takes ebx (0x179e80, 0x174420)",
+    ),
+    n(
+        0x00199a57,
+        EAX,
+        "eax: eax reaches only 0x592f0 (live in []) and 0x19a728 (which does not read it, see below); or eax,-1 at 0x199a8a writes it before the tail jump to 0x19a0af",
+    ),
+    n(
+        0x0019a0af,
+        EBX | ESI | EDI,
+        "ebx: inferred two calls deep: 0x19a0af never touches ebx; 0x641a0 saves it (push 0x641a0) and uses only bl (0x641a1, 0x641d0, 0x641dd); 0x65770 writes it at 0x65772; 0x5b490 and 0x74aa0 are not dumped and are not given ebx as an argument; edi: 0x641a0 saves it (push 0x641b1) and writes it (xor edi,edi 0x641b2) before 0x5b490, 0x74aa0 and 0x65770; the path at 0x641aa skips edi; 0x121040 does not touch it; esi: push esi at 0x19a0af saves it; mov esi,eax at 0x19a0b0 writes it before any read; the walk's own read at 0x19a0b9 (al from 0x641a0) is that callee's stack-argument dependency mapped onto the saved esi slot",
+    ),
+    n(
+        0x0019a2ce,
+        EBX,
+        "ebx: push ebx at 0x19a2d4 saves it; bl is written at 0x19a364 or 0x19a368 on every path to test bl,bl at 0x19a3e9; ebx is zeroed (0x19a3ef, 0x19a447) before the 0x19a951 calls and test ebx at 0x19a4a4",
+    ),
+    n(
+        0x0019a6f2,
+        EBX | EDI,
+        "ebx: inferred two calls deep: push ebx at 0x19a6f6 saves it; only bl is used (0x19a6f9, 0x19a70f, 0x19a722); 0x63ff0 saves it (push 0x63ff0), uses only bl, and gives 0x5bf10 xor ebx,ebx (0x64034); 0x5b790 is not dumped; edi: inferred two calls deep: neither 0x19a6f2 nor 0x63ff0 touches edi; it passes on to 0x5b790 and 0x5bf10 (not dumped), and 0x63ff0 gives both their session in ecx/edx and esi (0x64017, 0x64038), never in edi",
+    ),
+    n(
+        0x0019a728,
+        EAX | EBX | ESI | EDI,
+        "eax: eax is written at 0x19a73a, or reaches 0x64060, which calls 0x63f00 (live in []) and writes al/eax (0x64071, 0x6407d, 0x6408e) before reading; or ax,0FFFFh at 0x19a755 feeds 0x19a76d eax derived from 0x64060's return, not the entry value; ebx: inferred two calls deep: push ebx at 0x19a728 saves it; only bl is used (0x19a72e, 0x19a74b, 0x19a767); 0x64060 saves it (push 0x64060), uses only bl, and gives 0x5bf10 xor ebx (0x640ca); 0x5b9d0 and 0x5b8e0 are not dumped; esi: push esi at 0x19a729 saves it; mov esi,[esp+0Ch] at 0x19a72a writes it before any read; edi: 0x19a728 never touches edi; every callee writes it first: 0x19d620 (0x19d636), 0x64060 (push 0x64076, xor 0x64077, the path at 0x6406f skips edi), 0x19a76d via 0x64100 (xor 0x64112); 0x120e40 does not touch it",
+    ),
+    n(
+        0x0019a76d,
+        EBX | ESI | EDI,
+        "ebx: inferred two calls deep: push ebx at 0x19a76d saves it; only bl is used (0x19a776, 0x19a78a); 0x64100 saves it (push 0x64100), uses only bl, and gives 0x5bf10 xor ebx (0x64138); 0x5bc10 is not dumped; edi: 0x19a76d never touches edi; 0x64100 writes it (push 0x64111, xor 0x64112, the path at 0x6410a skips edi); 0x19a728 does not read it (above); esi: push esi at 0x19a76e saves it; mov esi,eax at 0x19a76f writes it before any read; the walk's own read at 0x19a77a (bl from 0x64100's al) is that callee's stack-argument dependency mapped onto the saved slots",
+    ),
+    n(
+        0x0019a78e,
+        EBX | ESI | EDI,
+        "ebx: push ebx at 0x19a78e saves it; xor ebx,ebx at 0x19a790 writes it before any read; esi: push esi at 0x19a78f saves it; mov esi,eax at 0x19a793 writes it before any read; edi: inferred two calls deep: 0x19a78e never touches edi; 0x19a2ce writes it (xor 0x19a386, which every read of edi follows); 0x19a8d0 does not touch it; 0x64900 passes it on to 0x5bf10 (not dumped) with the session in ecx (0x64911) and ebx set (0x64942)",
+    ),
+    n(
+        0x0019a864,
+        EBX | ESI | EDI,
+        "ebx: inferred two calls deep: 0x19a864 never touches ebx; 0x19a6f2 and 0x19a728 do not read it (above); 0x120e70 saves it (push 0x120e7f) and writes it at 0x120eb4; 0x212c20, called before that write, is not dumped; esi: push esi at 0x19a86d saves it; mov esi,[51098Ch] at 0x19a86e writes it; after pop esi at 0x19a8a1 the only callees are 0x19a728 (which writes it at 0x19a72a) and 0x19d220 (live in []); edi: inferred two calls deep: 0x19a864 never touches edi; 0x19a6f2 (above); 0x120e70 saves it (push 0x120e81) and writes it at 0x120ea9 or 0x120f1b, except at 0x212c20 (not dumped); 0x19a728 writes it before reading",
+    ),
+    n(
+        0x001a22b4,
+        ESI,
+        "esi: push esi at 0x1a22b4 saves it and xor esi,esi at 0x1a22bf writes it. Before that, entry esi only reaches 0x1a224e, which reads none itself and passes esi to 0x373b6a. That is CRT _CIfmod (no dump; its arguments are on the x87 stack, guest-layout points.rs:1816 and entry.rs:628), and as MSVC CRT code it keeps esi callee-saved",
+    ),
+    n(
+        0x001a47b1,
+        ECX,
+        "ecx: push ecx at 0x1a47b4 only reserves the out slot [ebp-4]; 0x18e2b0 (0x1a47c8, 0x1a47e9) is handed its address (lea eax,[ebp-4]) and stores the block there (mov [ecx],eax at 0x18e32a) on the path that returns al=1; when both calls fail, and dword ptr [ebp-4],0 at 0x1a47f2 writes it; mov eax,[ebp-4] at 0x1a47f6 reads it only after one of those. The entry ecx reaches callers only as this return value (0x1a47fd, then 0x22fa30 and 0x22f9bf, which test it)",
+    ),
+    n(
+        0x001b1f70,
+        EBX | ESI | EDI,
+        "ebx: push ebx at 0x1b1f84 saves it and mov ebx,edi at 0x1b1f8d writes it before any read; esi: push esi at 0x1b1f85 saves it and mov esi,[ebp+0Ch] at 0x1b1f86 writes it before any read; edi: push edi at 0x1b1f89 saves it and mov edi,[ebp+8] at 0x1b1f8a writes it before any read",
+    ),
+    n(
+        0x001ca2d0,
+        EBX,
+        "ebx: push ebx at 0x1ca2f3 saves it; lea ebx,[ebx] at 0x1ca31a is a no-op; bl is written at 0x1ca3e4 before test bl at 0x1ca460; xor ebx,ebx at 0x1ca46b writes it before [ebx+10h] at 0x1ca4ed",
+    ),
+    n(
+        0x001cb710,
+        EAX | EBX | EDI,
+        "eax: only al is read before a full write (xor al,al 0x1cb732 / mov al,[esp+0Eh] 0x1cb756, read at 0x1cb752 and 0x1cb75e); every exit path writes eax fully at 0x1cb82e (mov eax,esi) and returns al from [esp+0Eh] (0x1cb909); ebx: push ebx at 0x1cb711 saves it; or ebx,-1 at 0x1cb71d sets it to -1 before every use; pop at 0x1cb90f; edi: push edi at 0x1cb713 saves it; 0x1cb71b mov edi,esi writes it before the first read (0x1cb725); pop at 0x1cb90d",
+    ),
+    n(
+        0x001e3400,
+        EBX,
+        "ebx: push ebx at 0x1e3400 saves it and xor bl,bl at 0x1e3421 writes the bool that 0x1e22d0 and 0x1e13f0 test as bl (0x1e231a, 0x1e2340; 0x1e13f0 writes bl itself at 0x1e140c); only bits 8–31 of the entry value go on, inside the bool pushed at 0x1e239c",
+    ),
+    n(
+        0x001e34e0,
+        ESI,
+        "esi: push esi at 0x1e34ec saves it; mov esi,ebx at 0x1e34ed writes it before any read or call",
+    ),
+    n(
+        0x001e35f0,
+        ECX | EBX | ESI | EDI,
+        "ecx: push ecx at 0x1e35f0 only reserves the slot [esp+10h]; mov [esp+14h],edx at 0x1e3628 (after push edi) writes it before the only read, mov eax,[esp+10h] at 0x1e3640, reached only through 0x1e3634; esi: push esi at 0x1e35f3 saves it; lea esi,[ecx+ebp] at 0x1e3613 writes it before any read; edi: push edi at 0x1e35f4 saves it; mov edi,eax at 0x1e35f5 writes it before any read; ebx: push ebx at 0x1e35f1 saves it; mov bl,1 at 0x1e3616 writes bl, and only bl is read (0x1e36c0, 0x1e36c5); mov ebx,[esi+18h] at 0x1e3622 is a full write; the callees that get the full ebx write it before reading it (0x1e1500: mov ebx,[esp+14h] at 0x1e1509 before its first call; 0x203f60: mov ebx,[esi+44h] at 0x203f82 before its call)",
+    ),
+    n(
+        0x001e6bd0,
+        EBX | ESI | EDI,
+        "ebx: push 0x1e6c23 saves it; mov bl at 0x1e6c24 writes bl before test bl; xor ebx,ebx at 0x1e6cc8 writes it before any full read or call; esi: push 0x1e6c3b saves it; lea esi,[edi+2] at 0x1e6cca writes it before any read; the jump-table cases (0x1e6d7f, 0x1e6f47) come after it; edi: push 0x1e6c3c saves it; mov edi,eax at 0x1e6c3d writes it before any read; the paths that exit earlier never touch edi",
+    ),
+    n(
+        0x00201520,
+        EBX,
+        "ebx: push ebx at 0x201559 saves it and mov ebx,eax at 0x20157b writes it before any read; the early exit at 0x201533 comes before the push",
+    ),
+    n(
+        0x00213e30,
+        ECX | EDX | EBX,
+        "ecx: 0x213e30 writes ecx (lea at 0x213e69) before 0x11c920. Inside 0x214db0 only cl is written (0x214dbb) and only cl is read (cmp [edi+1],cl) until mov ecx,esi at 0x214e1d; 0x214d40, 0xb66f0 and 0x321fa0 don't read ecx; edx: 0x213e30 never reads edx; 0x214db0 writes mov edx,5Ch at 0x214dbd on every path before any use; ebx: push ebx at 0x213e36 saves it; lea ebx,[esp+10Ch] at 0x213e39 writes it before 0x214db0 (0x213e4d) reads it",
+    ),
+    n(
+        0x00213e90,
+        ECX | EDX | EBX,
+        "ecx: as 0x213e30: lea ecx at 0x213ec9 before 0x11c920; 0x214db0 writes only cl (0x214dbb) and reads only cl, then mov ecx,esi at 0x214e1d; edx: as 0x213e30: 0x214db0 writes edx at 0x214dbd before any use; ebx: same body as 0x213e30: push ebx at 0x213e96, lea ebx at 0x213e99 before 0x214db0",
+    ),
+    n(
+        0x002141f0,
+        ESI | EDI,
+        "esi: push esi at 0x21420a saves it and mov esi,[55BD04h] at 0x21420b writes the state before the switch at 0x21421b; edi: push edi at 0x214216 saves it; every own read (rep movsd/stosd, push edi, [edi]) follows a write in the same switch case (0x21424d, 0x214261, 0x214274, 0x214306, 0x21438b, 0x214493, 0x214545, 0x214686, 0x2146f9, 0x214798); the entry value reaches only 0x2141d0, 0x2141b0, 0x213d20 and 0x214100, whose own code doesn't read it",
+    ),
+    n(
+        0x0021e4b0,
+        ECX | EBX | EDI,
+        "ecx: 0x21e4c2 lea ecx,[eax+edx] writes it in the straight-line entry block before any read; ebx: push ebx at 0x21e4c1 saves it; xor bl,bl at 0x21e4eb and mov bl,1 at 0x21e667 are partial writes followed only by bl reads (0x21e6ca, 0x21e6d7, mov al,bl 0x21ead4); full write mov ebx,ebp at 0x21e6e3 before 21f4e0; the failure path into 21eae0 reaches no ebx read (21f290 only uses bl after mov bl,0F8h); edi: push edi at 0x21e4d6 saves it; mov edi,4 at 0x21e4e2 writes it before 163ba0 (which reads edi) and every later read",
+    ),
+    n(
+        0x0021eae0,
+        EBX | ESI | EDI,
+        "ebx: push ebx at 0x21eae0 saves it; the 21f290 call (0x21eae4) only uses bl after its own mov bl,0F8h; xor ebx,ebx at 0x21eaf1 comes before every read; esi: push esi at 0x21eae2 saves it; written by lea esi,.. at 0x21eb07/0x21eb49 before its reads (0x21eb18, 0x21eb5d); 21f290 and 2ae170 save and write their own esi; pop at 0x21ebad; edi: push edi at 0x21eae3 saves it; 21f290 saves it and does xor edi,edi (0x21f299); written at 0x21eaff/0x21eb3c (xor) and 0x21eb9d (mov edi,47F0D0h) before every read, including the 2ae170 call",
+    ),
+    n(
+        0x0021f290,
+        EBX,
+        "ebx: push ebx at 0x21f2a9 saves it; mov bl,0F8h at 0x21f2ab is a partial write and only bl is read afterwards (0x21f2d7, 0x21f314, 0x21f335); pop at 0x21f358",
+    ),
+    n(
+        0x002308e0,
+        EAX,
+        "eax: eax is first written by the 0x19028d and 0x8d7c0 calls (live in []), of which only al is tested; then mov eax,[ebp+0Ch] at 0x2308f9, 0x230941 or 0x2309c6 writes it on every path; 0x22eeee reads only edx",
+    ),
+    n(
+        0x0023643f,
+        EBX | ESI,
+        "ebx: push ebx at 0x23648a saves it; xor ebx,ebx at 0x2364b2 writes it before own reads; pop ebx at 0x236547. Caveat: the entry ebx reaches 0x163b20 (0x23647c; its own code reads [], all through 0x213f10, no dump) and 0x138110 (0x236492; own code reads [esi] only, then 0x7ad80, no dump). Rust already calls CACHE_STATE 0x163b20 with only eax elsewhere; esi: push esi at 0x23648b, then lea esi,[ebp-1128h] at 0x23648c before 0x138110 reads it; pop esi at 0x236546. The entry esi reaches only 0x163b20 (0x23647c), whose own code reads []",
+    ),
+    n(
+        0x0023bb70,
+        EBX,
+        "ebx: push ebx at 0x23bb76 saves it and mov bl,1 at 0x23bb77 writes it, after which only bl is read (0x23bc37); 0x1c5210 (0x23bc27) saves ebx (0x1c521c) and writes bl (0x1c536a) before reading it (0x1c53f4)",
+    ),
+    n(
+        0x0024cf66,
+        EBX | ESI | EDI,
+        "ebx: push ebx at 0x24cfb9 saves it; cvttss2si ebx at 0x24cfdf writes it before any own read; pop ebx at 0x24d6c1. Caveat: the entry ebx reaches 0x122540 (0x24cfcc; its own code reads only eax) → 0x1224c0 (font slot lookup, no dump, live in [ecx ebx]). It also reaches 0x1396c7 (0x24cfda; own code reads only eax and esi, and ebx goes only to 0x2b460 = floor, which takes a stack argument). If someone can dump 0x1224c0, confirm ebx is only saved there; esi: push esi at 0x24cfc3 saves it; lea esi,[ebp-0Ch] at 0x24cfd6 writes it before 0x1396c7 reads it. The only earlier callees, 0x24c80b, 0x13cb40, 0x14de70, 0x161b60 and 0x122540, don't read esi; edi: push edi at 0x24cf7f saves it; mov edi,[ebp+8] at 0x24cf80 writes it before any read (0x24c80b at 0x24cf6f has live in [])",
+    ),
+    n(
+        0x0024d8d3,
+        EAX | EDI,
+        "eax: no instruction reads entry eax. The first touch is the call to 0x14ddc0 at 0x24d8eb (live in ecx), which writes al (and the full eax at 0x14ddc7). After that eax is the result of 0x14de70 (0x24d8f4) or is written at 0x24d946/0x24d9e2 before each read; edi: push edi at 0x24d8ea saves it. On a record kind other than 0 or 1 (0x24d972 jne 0x24d9d2), entry edi does reach 0x24da18, which passes it to 0x16a040. 0x16a040 is COLLISION_SEGMENT_QUERY: eax start, ecx end, edx ignore_b, plus 3 stack arguments (guest-layout points.rs:477, docs/rewrites/sim-collision/collision-queries.md:68), so it does not read edi. 0x24da18 itself never reads edi. 0x16a040 has no dump",
+    ),
+    n(
+        0x0024da7d,
+        EAX,
+        "eax: 0x14ddc0 (0x24da94) writes al at 0x14ddc0 and only al is tested (0x24da99). eax is then written at 0x24dabc (mov eax,edx) or by 0x14de70 (or eax,-1) before the read at 0x24dabe. The ecx==-1 path (0x24da8d→0x24dc35) is a void return",
+    ),
+    n(
+        0x0029dd50,
+        EBX,
+        "ebx: push ebx at 0x29dd5b saves it and mov bl,1 at 0x29dd95 writes it, after which only bl is read (0x29de15); 0x1697c0 (0x29dd9d) writes ebx at 0x1697cc before reading it",
+    ),
+    n(
+        0x00321aae,
+        ECX,
+        "ecx: push ecx; push ecx at 0x321ab1/0x321ab2 only reserve the 8-byte slot [ebp-8]. The kernel import thunk 0x3303f3 (jmp [411588h], the system time) fills that slot through the pointer pushed at 0x321ab6, and it is read back at 0x321abc/0x321abf. ecx is written before the next read (0x321abf, 0x321adb)",
+    ),
+];

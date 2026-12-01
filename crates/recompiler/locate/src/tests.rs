@@ -747,3 +747,94 @@ fn a_recursive_callee_binds_only_what_its_own_calls_pass() {
     assert_eq!(pairs(st[0]), vec![(Base::Abs, Si::range(0x0050_0000, 0x0050_0010, 0x10))]);
     assert!(a.binding.settled);
 }
+
+#[test]
+fn own_deep_follows_a_register_passed_through_to_a_callee_that_reads_it() {
+    // f stores ESI; g tail-calls f with ESI as it came; h calls a callee
+    // that only returns ESI in EAX, and returns that.
+    let f = func(0x1000, |a| {
+        a.mov(dword_ptr(0x0050_0000), esi)?;
+        a.ret()
+    });
+    let g = func(0x2000, |a| {
+        a.mov(eax, 1)?;
+        a.jmp(0x1000u64)
+    });
+    let k = func(0x3000, |a| {
+        a.mov(eax, esi)?;
+        a.ret()
+    });
+    let h = func(0x4000, |a| {
+        a.call(0x3000u64)?;
+        a.ret()
+    });
+    let a = run(vec![f, g, k, h], &crate::NoImage);
+    let f = live_in(&a, 0x1000).unwrap();
+    assert_eq!((f.own_regs.clone(), f.deep_regs.clone()), (vec![Gpr::Esi], vec![Gpr::Esi]));
+    let g = live_in(&a, 0x2000).unwrap();
+    assert!(g.own_regs.is_empty(), "g's own code does not read esi: {g:?}");
+    assert_eq!(g.deep_regs, vec![Gpr::Esi], "g hands it on unchanged to f, whose own code reads it");
+    // h's exit value is its ESI, through k's: a use, but not its own read
+    // nor one it hands to a reader.
+    let h = live_in(&a, 0x4000).unwrap();
+    assert!(h.regs.contains(&Gpr::Esi), "{h:?}");
+    assert!(!h.own_regs.contains(&Gpr::Esi) && !h.deep_regs.contains(&Gpr::Esi), "{h:?}");
+}
+
+#[test]
+fn a_constant_or_a_low_byte_write_is_not_an_entry_read() {
+    // `or ebx, -1` sets EBX; `mov ecx, 5` then `test cl, cl` reads the byte
+    // just written.
+    let f = func(0x1000, |a| {
+        a.or(ebx, -1)?;
+        a.mov(dword_ptr(0x0050_0000), ebx)?;
+        a.mov(ecx, 5)?;
+        a.test(cl, cl)?;
+        a.mov(dword_ptr(0x0050_0004), ecx)?;
+        a.and(edx, 0)?;
+        a.mov(dword_ptr(0x0050_0008), edx)?;
+        a.ret()
+    });
+    let a = run(vec![f], &crate::NoImage);
+    let l = live_in(&a, 0x1000).unwrap();
+    assert!(l.regs.is_empty() && l.own_regs.is_empty(), "{l:?}");
+}
+
+#[test]
+fn a_register_the_caller_is_told_is_not_read_reaches_no_caller() {
+    let f = func(0x1000, |a| {
+        a.mov(dword_ptr(0x0050_0000), esi)?;
+        a.ret()
+    });
+    let g = func(0x2000, |a| a.jmp(0x1000u64));
+    let functions: BTreeMap<u32, IrFunction> = [f, g].into_iter().map(|f| (f.entry, f)).collect();
+    let not_read: BTreeMap<u32, crate::domain::Deps> = BTreeMap::from([(0x1000, 1 << Gpr::Esi.index())]);
+    let a = crate::analyse_with(&functions, &crate::NoImage, &BTreeMap::new(), &not_read);
+    assert!(live_in(&a, 0x1000).unwrap().regs.is_empty());
+    assert!(live_in(&a, 0x2000).is_none_or(|l| l.regs.is_empty() && l.deep_regs.is_empty()));
+    assert_eq!(a.raw_uses[&0x1000] & (1 << Gpr::Esi.index()), 1 << Gpr::Esi.index(), "raw_uses keeps what the walk found");
+}
+
+#[test]
+fn a_result_read_from_a_slot_of_a_register_the_function_is_told_it_does_not_read_is_not_a_read_of_it() {
+    // k reserves a slot with `push ecx`, which an unresolved callee may
+    // fill, and returns the slot; h stores k's result.
+    let k = func(0x1000, |a| {
+        a.push(ecx)?;
+        a.call(dword_ptr(0x0050_0100))?;
+        a.pop(eax)?;
+        a.ret()
+    });
+    let h = func(0x2000, |a| {
+        a.call(0x1000u64)?;
+        a.mov(dword_ptr(0x0050_0000), eax)?;
+        a.ret()
+    });
+    let functions: BTreeMap<u32, IrFunction> = [k, h].into_iter().map(|f| (f.entry, f)).collect();
+    let ecx_bit = 1 << Gpr::Ecx.index();
+    let plain = crate::analyse(&functions, &crate::NoImage, &BTreeMap::new());
+    assert!(live_in(&plain, 0x2000).unwrap().own_regs.contains(&Gpr::Ecx), "without the fact, h's store reads ecx through k's result");
+    let a = crate::analyse_with(&functions, &crate::NoImage, &BTreeMap::new(), &BTreeMap::from([(0x1000, ecx_bit)]));
+    let h = live_in(&a, 0x2000).unwrap();
+    assert!(!h.regs.contains(&Gpr::Ecx) && !h.own_regs.contains(&Gpr::Ecx), "{h:?}");
+}

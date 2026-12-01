@@ -129,7 +129,9 @@ rules = ["game/rules"]
 runtime-test-probe = { path = "../../runtime/runtime/test-probe" }
 # tests/bridge.rs opens a generated dylib (recomp's native loader).
 libloading = { workspace = true }
-# tests/guest_call_live_in.rs: the live in of every guest callee.
+# tests/guest_call_live_in.rs: the live in of every guest callee, and
+# LOCATE_DUMP's disassembly.
+iced-x86 = { version = "1", default-features = false, features = ["std", "decoder", "intel"] }
 ir.workspace = true
 lift.workspace = true
 locate.workspace = true

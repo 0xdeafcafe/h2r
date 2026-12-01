@@ -40,6 +40,8 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Waker};
 
+pub mod live_in;
+
 use crate::memory::{GuestMemory, MemFault};
 use crate::points::{Loc, Sig};
 
@@ -428,7 +430,28 @@ impl Cx {
         out.expect("Mem::with runs its closure")
     }
     /// Calls into the guest; resolves to the registers when it returns.
+    /// A debug build checks the call sets every register its target reads
+    /// at entry ([`live_in`]), naming this call's source line.
+    #[track_caller]
     pub fn call(&self, call: GuestCall) -> CallFuture {
+        if cfg!(debug_assertions) && live_in::missing(call.target, live_in::set_by(&call)).all != 0 {
+            let at = std::panic::Location::caller();
+            live_in::check(&format!("{}:{}", at.file(), at.line()), call.target, live_in::set_by(&call));
+        }
+        self.future(call)
+    }
+    /// [`Cx::call`] for a port that names its calls (`what`, as
+    /// `callouts::call` does): the live-in check names it and the source
+    /// line.
+    #[track_caller]
+    pub fn call_as(&self, what: &str, call: GuestCall) -> CallFuture {
+        if cfg!(debug_assertions) && live_in::missing(call.target, live_in::set_by(&call)).all != 0 {
+            let at = std::panic::Location::caller();
+            live_in::check(&format!("{what} ({}:{})", at.file(), at.line()), call.target, live_in::set_by(&call));
+        }
+        self.future(call)
+    }
+    fn future(&self, call: GuestCall) -> CallFuture {
         CallFuture {
             cx: self.clone(),
             call: Some(call),

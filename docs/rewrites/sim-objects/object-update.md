@@ -214,7 +214,9 @@ The rules, in `crates/rewrites/sim-bridge/src/callouts.rs`:
   hidden `ebx`/`xmm` arguments included). `GuestCall` sets `EAX`, `ECX`,
   `EDX`, `EBX`, `ESI`, `EDI`, `XMM0` to `XMM7` and the stack arguments;
   the result is read from the returned `Regs`. Each host module's header
-  tables its callees' registers in and out.
+  tables its callees' registers in and out. A debug build panics at a
+  callout that leaves a register unset the callee reads, by its label
+  ([Live-in check](../../recompiler/locate/locate.md#live-in-check)).
 - **State.** The kernel keeps its state in Rust; nothing but the
   arguments goes in and the result comes out. A callee that reads a pool
   the kernel holds (the lights' link and list removal) gets it written

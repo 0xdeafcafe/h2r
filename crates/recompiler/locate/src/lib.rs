@@ -27,8 +27,8 @@ mod tests;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub use closure::{Closure, Edges, edges};
-pub use domain::{Base, Reason, Root, Si, Val};
-pub use summary::{Analysis, Passes, Summary, analyse, analyse_keeping};
+pub use domain::{Base, Deps, Reason, Root, Si, Val};
+pub use summary::{Analysis, Passes, Summary, analyse, analyse_keeping, analyse_with};
 pub use walk::{FnResult, Image, NoImage, Op, Relation, Site};
 
 /// An XBE's sections as the loader maps them: the ones the guest cannot
