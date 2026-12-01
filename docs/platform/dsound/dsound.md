@@ -912,8 +912,9 @@ internals, which are unmatched):
 - **Flags and name.** Halo always passes flags 1 and the name `"DSPImage"`.
   The shim reads the name (an unmapped pointer faults), accepts only
   `"DSPImage"`, and stops on any other name and on flags other than 1 (the
-  file-based form). The `DSPImage` section in the XBE
-  is zeros on disc, which is consistent with the effects being a stand-in.
+  file-based form). The `DSPImage` section in the XBE holds the image
+  encrypted (nonzero from `+0x804`), so its programs and initial state are
+  not read.
 - **Effect indices read.** `GetEffectData(ds, effect, offset, buf, size)` is
   called for effects 4..7 at offset `0x20`, size 8 (`0x1913d0..0x191411`),
   and effects 1 and `0xb..0xe` at offset 0, size `0x3c` (`0x191451`). The
@@ -924,9 +925,8 @@ internals, which are unmatched):
   `E_INVALIDARG` (this model's own limit, the library has none); any use
   before the download is `DSERR_INVALIDCALL`.
 - **Zero initial effect state is an assumption.** The real initial state
-  lives in the DSP image, which is not available (the section is zeros on
-  disc). Zero is not derived from evidence; revisit it if sound init
-  misbehaves.
+  lives in the DSP image, which is encrypted in the XBE. Zero is not derived
+  from evidence; revisit it if sound init misbehaves.
 - **`XAudioSetEffectData` is dry too.** See the next section.
 - **The XHV voice effects run on the host.** Effects 0xb..=0xe are the
   per-port voice effects. On an Xbox each writes its port's voice mix into
@@ -1001,7 +1001,7 @@ The dry model keeps the observable parts: the checks and error codes above,
 the `+0x10 |= 4` flag, and the descriptor (`DirectSound::effect_desc(index)`).
 The converted DSP words are **not** computed: the converter and the biquad
 generator need the DSP image's constants and floating-point behaviour, and
-the dry image is zeros. So the destination range is left as the effect state
+the image is encrypted. So the destination range is left as the effect state
 holds it (zeros unless the game wrote it with `SetEffectData`), and `pRaw`
 receives exactly that range. This keeps one invariant: after the call,
 `*pRaw` equals `GetEffectData(index, dest_offset, dest_len)`. Do not take
@@ -1084,7 +1084,7 @@ builder (`0x220200..0x220700`) fills `SetFilter` (`0x2203e9`) and two
 
 | call | descriptor | model |
 |---|---|---|
-| `SetFilter(pDesc)` | `DSFILTERDESC`: `dwMode`, `dwQCoefficient`, 4 coefficient dwords; null = bypass | mode 1 (DLS2): low pass, cutoff word `c0`, damping word `c1` (`c2`, `c3`, a second pair Halo also fills, ignored). Mode 2 (PARAMEQ): two peaking bands `(c0, c1)`, `(c2, c3)` = (cutoff word, gain word), Q index `dwQCoefficient` 0..7. Mode 3 (MULTI): cutoff `c0`, damping `c1`, **response chosen by `dwQCoefficient` bits (1 low, 2 band, 4 high; 5 notch; others approximate or bypass)**. Mode 0 bypass |
+| `SetFilter(pDesc)` | `DSFILTERDESC`: `dwMode`, `dwQCoefficient`, 4 coefficient dwords; null = bypass | mode 1 (DLS2): low pass, cutoff word `c0`, damping word `c1`. Mode 2 (PARAMEQ): one peaking band `(c0, c1)` = (cutoff word, gain word), Q index `dwQCoefficient` 0..7 (the Q table **assumed**). `c2`, `c3` in modes 1 and 2 are the right pair, for a stereo voice's second channel, not modelled. Mode 3 (MULTI, Halo's filter type "both", mono only): low pass `c0`/`c1`, then a peaking band `(c2, c3)` at the Q index. Mode 0 bypass. Halo's type-to-mode mapping and converters: [dsp-effects.md](../audio/dsp-effects.md) |
 | `SetLFO(pDesc)` | `dwLFO`, `dwDelay`, `dwDelta`, `lPitchModulation`, `lFilterCutOffRange`, `lAmplitudeModulation` | `dwLFO` 1 = pitch LFO (Halo's first call, pitch only), otherwise the filter/amplitude LFO (second call). Delay `/1500` s, rate `delta·1500/65536` Hz, triangle from 0 after the delay. Depth units **assumed**: pitch 1/128 octave, cutoff 1/16 octave, amplitude 1/16 dB (Halo scales its tag floats by 128, 16, 16 and clamps to a signed byte) |
 | `SetEG(pDesc)` | `dwEG`, `dwMode`, `dwDelay`, `dwAttack`, `dwHold`, `dwDecay`, `dwRelease`, `dwSustain`, `lPitchScale`, `lFilterCutOff` | generator 1 = amplitude (Halo's fade: mode 2, attack and release set, sustain `0xff`); modes 1..5 pick the start stage, 0 bypasses. Times in 1/93.75 s (Halo multiplies seconds by 93.75). Release not entered. Generator 0 (pitch/filter) counted, not applied |
 | `SetHeadroom(mB)` | scalar | the voice is attenuated by `mB` (0..6000); Halo passes 0 |

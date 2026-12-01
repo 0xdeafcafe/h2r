@@ -31,6 +31,13 @@ pub enum TableEvent {
         track: Option<(sim_world::Handle, u8)>,
         /// The track sound it continues with no gap (a loop's next segment).
         follows: Option<sim_world::Handle>,
+        /// Instance `+8`: the custom playback word (`-1` for the tag's own
+        /// row), which names the filter, LFOs and DSP effect
+        /// (docs/platform/audio/audio.md, "DSP effects").
+        custom: u32,
+        /// Instance `+0x98`: the seed the playback parameters draw their
+        /// variance from (`0x219880`).
+        seed: u32,
         tick: u32,
     },
     /// A stop: the sound fades for `fade_ticks`, then ends with `Faded`.

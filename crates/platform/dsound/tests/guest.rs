@@ -2161,14 +2161,25 @@ fn stream_set_filter_low_pass_from_a_halo_descriptor() {
 }
 
 #[test]
-fn stream_set_filter_multi_high_pass_and_bypass() {
-    let hp = |rig: &mut Rig, s: u32| {
-        // MULTI, selector 4 (high pass), 1 kHz.
-        let d = dwords(rig, &[3, 4, audio::fx::hz_to_coeff(1000.0), 46341, 0, 0]);
+fn stream_set_filter_multi_low_pass_band_and_bypass() {
+    // MULTI is the filter type "both": the DLS2 low pass on the first pair,
+    // the parametric band on the second (`0x2201f0`).
+    let both = |rig: &mut Rig, s: u32| {
+        let d = dwords(
+            rig,
+            &[
+                3,
+                1,
+                audio::fx::hz_to_coeff(1000.0),
+                46341,
+                audio::fx::hz_to_coeff(100.0),
+                audio::fx::db_to_gain_word(-40.0),
+            ],
+        );
         assert_eq!(rig.call(STREAM_SET_FILTER, &[s, d]).eax, S_OK);
     };
-    assert!(db(stream_tone(100.0, hp)) < -30.0, "lows removed");
-    assert!(db(stream_tone(3000.0, hp)).abs() < 0.5, "highs kept");
+    assert!(db(stream_tone(100.0, both)) < -30.0, "the band cuts 100 Hz");
+    assert!(db(stream_tone(3000.0, both)) < -10.0, "the low pass cuts the highs");
     // Mode 0 and a null descriptor both bypass.
     let off = |rig: &mut Rig, s: u32| {
         let d = dwords(rig, &[1, 0, audio::fx::hz_to_coeff(200.0), 46341, 0, 0]);

@@ -116,6 +116,8 @@ fn started(h: Handle, selection: (i8, i8), tick: u32) -> TableEvent {
         submix_distance: false,
         track: None,
         follows: None,
+        custom: u32::MAX,
+        seed: 0,
         tick,
     }
 }
@@ -147,6 +149,8 @@ fn on_track(e: TableEvent, follows: Option<Handle>) -> TableEvent {
             submix_distance,
             track: Some((handle(90), 0)),
             follows,
+            custom: u32::MAX,
+            seed: 0,
             tick,
         },
         other => other,
@@ -789,6 +793,57 @@ fn clear_takes_every_voice_at_once() {
     let buffers = lock(&mixer).buffer_count();
     let streams = lock(&mixer).stream_count();
     assert_eq!((h.held(), buffers, streams), (0, 0, 0));
+}
+
+/// `radio_default`'s rows: the "both" filter scaled from 1200 Hz to
+/// 2400 Hz over the sound's scale, and `sfx_mono_distortion`.
+fn radio() -> PlaybackFx {
+    use sim_sound::feed::{DspEffectParams, EffectSend, FilterRow, PlaybackParam};
+    let p = |a: f32, b: f32| PlaybackParam { scale: [a, b], random: [0.0, 0.0] };
+    PlaybackFx {
+        seed: 3,
+        filter: Some(FilterRow { kind: 2, width: 1, params: [p(1200.0, 2400.0), p(3.0, 3.0), p(150.0, 150.0), p(-64.0, -64.0)] }),
+        effect: Some(EffectSend { bin: 0xd, effect: DspEffectParams::MonoDistortion([0.25, 120.0, -30.0, 0.5, 80.0, -30.0, 0.5]) }),
+        ..PlaybackFx::default()
+    }
+}
+
+#[test]
+fn a_playback_filters_its_voice_and_sends_it_to_its_effect() {
+    let (mut h, fake, mixer) = host();
+    fake.set(clip_key(TAG, 0, 0), Answer::Ready(clip(1000)));
+    fixture_event(&mut h, &started(handle(1), (0, 0), 0));
+    let fx = radio();
+    h.playback(handle(1), &fx);
+    h.frame(&scene(0));
+    let Plays::Buffer(id) = h.voices[&handle(1).raw()].plays else { panic!("a buffer") };
+    let bus = h.effects[&0xd];
+    {
+        let m = lock(&mixer);
+        let p = m.buffer(id).unwrap().params();
+        assert_eq!(p.fx.filter, crate::sim_sound::voice_fx::filter_at(&fx, 0.0, 1));
+        assert!(!p.fx.filter.is_bypass());
+        assert_eq!(p.mix_bins, Some(vec![(0xd, 0)]), "only the effect's input bin");
+        let e = m.mix_in(bus).unwrap();
+        assert_eq!(e.input_bin(), 0xd);
+        assert_eq!(e.params().fx.dsp, Some(audio::dspfx::DspEffect::MonoDistortion { params: [0.25, 120.0, -30.0, 0.5, 80.0, -30.0, 0.5] }));
+    }
+    // The scale moves: the filter is drawn again at it.
+    let mut source = SourceParams::default();
+    source.0[1] = 1.0f32.to_bits();
+    h.frame(&Scene { sources: vec![(handle(1), source)], ..scene(1) });
+    let filter = lock(&mixer).buffer(id).unwrap().params().fx.filter;
+    assert_eq!(filter, crate::sim_sound::voice_fx::filter_at(&fx, 1.0, 1));
+    assert_ne!(filter, crate::sim_sound::voice_fx::filter_at(&fx, 0.0, 1));
+    // A voice with no playback is untouched; the effect goes with a clear.
+    fake.set(clip_key(TAG, 0, 1), Answer::Ready(clip(1000)));
+    fixture_event(&mut h, &started(handle(2), (0, 1), 1));
+    h.frame(&scene(1));
+    let Plays::Buffer(plain) = h.voices[&handle(2).raw()].plays else { panic!("a buffer") };
+    assert!(lock(&mixer).buffer(plain).unwrap().params().fx.filter.is_bypass());
+    h.clear();
+    assert!(lock(&mixer).mix_in(bus).is_none());
+    assert!(h.effects.is_empty());
 }
 
 #[test]

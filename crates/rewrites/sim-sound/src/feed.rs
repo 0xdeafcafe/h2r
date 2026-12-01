@@ -103,6 +103,10 @@ pub trait TableHost: Send {
     /// first range is wanted soon. The host reads ahead of the start;
     /// nothing the sim reads changes.
     fn prefetch(&mut self, _tag: TagIndex, _range: i8, _permutation: i8) {}
+    /// A started sound's custom playback, read from its tag data after its
+    /// `Started` event: the filter, the LFOs and the DSP effect the host
+    /// applies to its voice.
+    fn playback(&mut self, _handle: Handle, _fx: &PlaybackFx) {}
     /// The table was emptied with no events (a map's create or drop):
     /// every voice goes at once.
     fn clear(&mut self) {}
@@ -257,5 +261,60 @@ mod tests {
         assert_eq!(heard_at(&source(2, 0, [4.0, 1.0, -1.0]), None), Some([-1.0, -1.0, 4.0]));
         assert_eq!(heard_at(&source(0, 0, [4.0, 1.0, -1.0]), Some(&EAR)), None);
         assert_eq!(heard_at(&source(3, 0, [4.0, 1.0, -1.0]), Some(&EAR)), None);
+    }
+}
+
+/// One playback parameter (`sound_playback_parameter_definition`, 16
+/// bytes): the value over the sound's scale from `scale[0]` to `scale[1]`,
+/// plus `random[0]` and a draw of up to `random[1]` either way
+/// (`0x219880`).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PlaybackParam {
+    pub scale: [f32; 2],
+    pub random: [f32; 2],
+}
+
+/// A playback filter row (`0x48` bytes): type (0 parametric EQ, 1 DLS2,
+/// 2 both), width, then left frequency, left gain, right frequency, right
+/// gain.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct FilterRow {
+    pub kind: u32,
+    pub width: i32,
+    pub params: [PlaybackParam; 4],
+}
+
+/// The GP DSP effect a sound's effect template names, with its parameters
+/// as the game writes them (docs/platform/audio/dsp-effects.md).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum DspEffectParams {
+    /// `sfx_mono_distortion` (DSP effect 1): level, pre frequency, pre gain,
+    /// pre Q, post frequency, post gain, post Q.
+    MonoDistortion([f32; 7]),
+}
+
+/// A DSP effect and the mix bin the voice sends to it on.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct EffectSend {
+    pub bin: u32,
+    pub effect: DspEffectParams,
+}
+
+/// A sound's custom playback (`0x222770`): the rows its tag's playback and
+/// its custom row name, and the seed their variance draws from.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PlaybackFx {
+    pub seed: u32,
+    pub filter: Option<FilterRow>,
+    /// Delay, frequency, pitch modulation.
+    pub pitch_lfo: Option<[PlaybackParam; 3]>,
+    /// Delay, frequency, cutoff modulation, gain modulation.
+    pub filter_lfo: Option<[PlaybackParam; 4]>,
+    pub effect: Option<EffectSend>,
+}
+
+impl PlaybackFx {
+    pub fn is_empty(&self) -> bool {
+        self.filter.is_none() && self.pitch_lfo.is_none() && self.filter_lfo.is_none() && self.effect.is_none()
     }
 }

@@ -23,3 +23,4 @@ pub mod request;
 pub mod reverb;
 pub mod scene;
 pub mod units;
+pub mod voice_fx;

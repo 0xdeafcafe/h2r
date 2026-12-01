@@ -258,6 +258,10 @@ pub struct SoundLedger {
     pub mouth_calls: u64,
     /// Events handed to the host by the service.
     pub service_events: u64,
+    /// Started sounds whose custom playback (filter, LFOs, DSP effect) a
+    /// guest read fault left unread (`sound.playback_faults`): the voice
+    /// plays dry.
+    pub playback_faults: u64,
     /// Runs of the sound phase, and their time on the monotonic clock.
     pub phase_runs: u64,
     pub phase_ns: u64,
@@ -519,6 +523,15 @@ impl Table {
         self.ledger.service_events += events.len() as u64;
         for e in &events {
             self.host.event(e);
+            // 0x2201f0 runs as the voice starts: its filter, LFOs and DSP
+            // effect come from the sound's playback rows.
+            if let TableEvent::Started { handle, tag, custom, seed, .. } = *e {
+                match super::voice_fx::playback_fx(m, tag.0, custom, seed) {
+                    Ok(Some(fx)) => self.host.playback(handle, &fx),
+                    Ok(None) => {}
+                    Err(_) => self.ledger.playback_faults += 1,
+                }
+            }
         }
         if let Ok(Some(reverb)) = super::reverb::environment(m) {
             self.host.environment(reverb);
@@ -583,6 +596,7 @@ impl Table {
             ("sound.loops_deleted", l.loops_deleted),
             ("sound.level_faults", l.level_faults),
             ("sound.service_events", l.service_events),
+            ("sound.playback_faults", l.playback_faults),
             ("sound.phase_runs", l.phase_runs),
             ("sound.phase_ns", l.phase_ns),
         ]

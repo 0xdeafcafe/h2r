@@ -24,6 +24,7 @@
 pub mod adpcm;
 pub mod devices;
 pub mod dsound;
+pub mod dspfx;
 pub mod format;
 pub mod fx;
 mod hrtf;

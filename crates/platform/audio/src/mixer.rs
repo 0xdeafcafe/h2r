@@ -1562,11 +1562,19 @@ mod tests {
                 "{hz} Hz: {g} dB, want {expect_db}"
             );
         }
-        // High-pass through MULTI.
-        let hp =
-            FilterSpec::from_dsfilter(fx::FILTER_MULTI, 4, [fx::hz_to_coeff(2000.0), 46341, 0, 0]);
+        // MULTI: the low pass on the left pair, a band cut on the right pair.
+        let multi = FilterSpec::from_dsfilter(
+            fx::FILTER_MULTI,
+            4,
+            [
+                fx::hz_to_coeff(2000.0),
+                46341,
+                fx::hz_to_coeff(200.0),
+                fx::db_to_gain_word(-40.0),
+            ],
+        );
         let (mut m, sid, _) = sine_stream(200.0, 1.0);
-        m.stream_mut(sid).unwrap().set_filter(hp);
+        m.stream_mut(sid).unwrap().set_filter(multi);
         assert!(20.0 * tone_gain(&mut m).log10() < -30.0);
         // Removing the filter restores the signal.
         let (mut m, sid, _) = sine_stream(4000.0, 1.0);

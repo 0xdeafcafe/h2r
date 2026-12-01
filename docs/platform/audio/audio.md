@@ -352,9 +352,17 @@ voice consumes, so packet completion is untouched (the pitch LFO and Doppler
 change playback rate by design).
 
 - **Filter** (`SetFilter`, `FilterSpec::from_dsfilter`): up to two cascaded
-  RBJ biquads (low, high, band, notch, peaking) at the host rate. Hardware
-  coefficient words decode as `4096·log2(2 sin(π f / 48000))` (cutoff),
-  `32768 / Q` (damping), `8192·(10^(dB/20) − 1)` (parametric gain).
+  RBJ biquads at the host rate. Hardware coefficient words decode as
+  `4096·log2(2 sin(π f / 48000))` (cutoff), `32768 / Q` (damping),
+  `8192·(10^(dB/20) − 1)` (parametric gain).
+
+  | Mode | Halo's filter type (`0x2201f0`) | Stages |
+  |---|---|---|
+  | 1 DLS2 | DLS2 | low pass at `c0`, resonance `c1` |
+  | 2 PARAMEQ | parametric EQ | one peaking band at `c0`, gain `c1`, Q from the width; `c2`/`c3` are a stereo voice's right pair, not modelled |
+  | 3 MULTI | both (mono voices only) | low pass `c0`/`c1`, then a peaking band at `c2`, gain `c3`, Q from the width |
+
+  The width's Q table (`parameq_q`) is a guess: the hardware's is not known.
 - **LFO** (`SetLFO`): two per voice, triangle, delay in 1/1500 s, rate
   `delta·1500/65536` Hz, depths for pitch, cutoff and amplitude.
 - **Envelope** (`SetEG`): amplitude delay, attack, hold, decay, sustain in
@@ -382,6 +390,12 @@ change playback rate by design).
 
 `docs/platform/dsound/dsound.md`, "Voice effects", has the descriptor layouts and which
 parts are assumptions.
+
+### DSP effects
+
+A sound's tag picks a filter, two LFOs and a GP DSP effect (the radio's
+distortion) through its playback rows; the mixer runs them natively
+(`crate::dspfx`). See [dsp-effects.md](dsp-effects.md).
 
 ## The announcer queue
 
@@ -520,9 +534,9 @@ The retail APU had a Motorola 56300 "GP" DSP running Microsoft's default
 effect image and the SDK's effect images. These are skipped:
 
 - **SFX/EP processing**: the DSP effect images themselves. The I3DL2 reverb
-  is replaced by a clean-room approximation (`crate::reverb`); the
-  crosstalk-cancellation effect and generic effects on mix bins are not
-  modelled.
+  is replaced by a clean-room approximation (`crate::reverb`) and the radio
+  distortion by `crate::dspfx` ([dsp-effects.md](dsp-effects.md)). The chorus, the
+  headset effects and the crosstalk-cancellation effect are not modelled.
 - **MCPX 3D DSP**: the DSP implemented positional audio with HRTF and XTalk.
   The mixer uses the panner or the optional headphone model described above.
 - **Dolby Digital / DTS encoding** for the S/PDIF output and 5.1 mixing:

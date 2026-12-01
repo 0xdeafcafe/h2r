@@ -300,6 +300,7 @@ pub fn put_voice_fx(w: &mut Writer, fx: &VoiceFx) {
         env,
         headroom_mb,
         i3dl2,
+        dsp,
     } = fx;
     let FilterSpec { stages } = filter;
     for s in stages {
@@ -311,6 +312,12 @@ pub fn put_voice_fx(w: &mut Writer, fx: &VoiceFx) {
     put_opt(w, env, put_env);
     put_i32(w, *headroom_mb);
     put_opt(w, i3dl2, put_i3dl2_source);
+    put_opt(w, dsp, |w, d| {
+        let crate::dspfx::DspEffect::MonoDistortion { params } = d;
+        for p in params {
+            put_f32(w, *p);
+        }
+    });
 }
 
 pub fn get_voice_fx(r: &mut Reader<'_>) -> Result<VoiceFx, Error> {
@@ -324,6 +331,13 @@ pub fn get_voice_fx(r: &mut Reader<'_>) -> Result<VoiceFx, Error> {
     fx.env = get_opt(r, get_env)?;
     fx.headroom_mb = get_i32(r)?;
     fx.i3dl2 = get_opt(r, get_i3dl2_source)?;
+    fx.dsp = get_opt(r, |r| {
+        let mut params = [0f32; 7];
+        for p in &mut params {
+            *p = get_f32(r)?;
+        }
+        Ok(crate::dspfx::DspEffect::MonoDistortion { params })
+    })?;
     Ok(fx)
 }
 
@@ -482,6 +496,8 @@ fn put_fx_state(w: &mut Writer, f: &FxState) {
         phase_off,
         // Not saved: a restored voice starts a new epoch.
         epoch: _,
+        // Rebuilt from the voice's effect; its sections start clean.
+        dsp: _,
     } = f;
     w.u64(*clock).u64(*env_start);
     put_f64(w, *doppler);

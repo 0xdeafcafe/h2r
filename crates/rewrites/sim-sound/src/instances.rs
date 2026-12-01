@@ -679,6 +679,8 @@ impl Sounds {
                     submix_distance: instance.options.word_06 & 2 != 0,
                     track: instance.track,
                     follows: request.follows,
+                    custom: instance.options.word_08,
+                    seed: instance.seed,
                     tick,
                 });
                 Ok(handle)

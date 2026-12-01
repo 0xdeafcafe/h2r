@@ -104,6 +104,19 @@ pub fn damping_to_q(word: u32) -> f32 {
     (1.0 / d.max(1.0 / 64.0)) as f32
 }
 
+/// `0x21e2d0(dB)`: a DLS2 resonance in dB to its damping word,
+/// `trunc(32768 * 10^(-dB / 20))` with dB limited to 22.5 and the word to
+/// `0xffff` (the inverse of [`damping_to_q`]).
+pub fn db_to_damping_word(db: f32) -> u32 {
+    let db = f64::from(db.min(22.5));
+    let v = (db * f64::from(f32::from_bits(0xbdeb_c8e3))).exp() * 32768.0;
+    if v >= 65535.0 {
+        0xffff
+    } else {
+        v.max(0.0) as u32
+    }
+}
+
 /// A parametric-EQ gain word to dB. Halo's converter (`0x21e330`) computes
 /// `v = (10^(dB/20) - 1) * 8192` and encodes it in 16 bits: a boost
 /// (`v >= 0`) is `v` limited to `0x7fff`; a cut (`v < 0`) is biased,
@@ -142,63 +155,46 @@ pub fn parameq_q(index: u32) -> f32 {
 
 impl FilterSpec {
     /// Builds a spec from a `DSFILTERDESC` (`dwMode`, `dwQCoefficient`,
-    /// four coefficient words), as Halo fills it:
+    /// four coefficient words), as Halo's playback filter (`0x2201f0`) fills
+    /// it from a sound's filter row, whose type names the mode
+    /// (`parametric EQ`, `DLS2`, `both (only valid for mono)`). The row's
+    /// left pair goes to `c[0..2]` and its right pair to `c[2..4]`:
     ///
-    /// - `DSFILTER_MODE_DLS2` (1): a two-pole resonant low pass. `c[0]` is
-    ///   the cutoff word and `c[1]` the damping word; `c[2]` and `c[3]`
-    ///   (a second cutoff/damping pair) are not modelled.
-    /// - `DSFILTER_MODE_PARAMEQ` (2): two peaking bands, `(c[0], c[1])` and
-    ///   `(c[2], c[3])` as (frequency word, gain word), sharing the Q of
-    ///   `dwQCoefficient` (0..=7, [`parameq_q`]).
-    /// - `DSFILTER_MODE_MULTI` (3): a state-variable filter with cutoff
-    ///   `c[0]` and damping `c[1]`. `dwQCoefficient` (0..=7, Halo clamps it)
-    ///   is taken as the output selector: bit 0 low pass, bit 1 band pass,
-    ///   bit 2 high pass. Combinations other than low+high (a notch) are
-    ///   approximated by their dominant member; 0 and 7 bypass. This reading
-    ///   of the selector is an assumption (see the docs).
+    /// - `DSFILTER_MODE_DLS2` (1, type `DLS2`): a two-pole resonant low pass,
+    ///   cutoff word `c[0]`, damping word `c[1]`. `c[2..4]` is the right
+    ///   voice of a stereo pair; one spec filters every channel, so it is not
+    ///   modelled.
+    /// - `DSFILTER_MODE_PARAMEQ` (2, type `parametric EQ`): one peaking band,
+    ///   (frequency word, gain word) `(c[0], c[1])`, Q index
+    ///   `dwQCoefficient` (the row's width, 0..=7, [`parameq_q`]). `c[2..4]`
+    ///   is the right voice's band, not modelled, as for DLS2.
+    /// - `DSFILTER_MODE_MULTI` (3, type `both`, mono only): the DLS2 low pass
+    ///   on `(c[0], c[1])` followed by the peaking band on `(c[2], c[3])`.
     ///
     /// Mode 0 and unknown modes bypass.
     pub fn from_dsfilter(mode: u32, q_coefficient: u32, c: [u32; 4]) -> Self {
+        let low_pass = |cut: u32, damping: u32| Stage {
+            kind: FilterKind::LowPass,
+            hz: coeff_to_hz(cut),
+            q: damping_to_q(damping),
+            gain_db: 0.0,
+        };
+        let band = |freq: u32, gain: u32| {
+            let db = gain_word_to_db(gain);
+            (db.abs() > 0.01).then(|| Stage {
+                kind: FilterKind::Peaking,
+                hz: coeff_to_hz(freq),
+                q: parameq_q(q_coefficient),
+                gain_db: db,
+            })
+        };
         let mut s = Self::default();
         match mode {
-            FILTER_DLS2 => {
-                s.stages[0] = Some(Stage {
-                    kind: FilterKind::LowPass,
-                    hz: coeff_to_hz(c[0]),
-                    q: damping_to_q(c[1]),
-                    gain_db: 0.0,
-                });
-            }
-            FILTER_PARAMEQ => {
-                let q = parameq_q(q_coefficient);
-                for (i, pair) in c.chunks(2).enumerate() {
-                    let db = gain_word_to_db(pair[1]);
-                    if db.abs() > 0.01 {
-                        s.stages[i] = Some(Stage {
-                            kind: FilterKind::Peaking,
-                            hz: coeff_to_hz(pair[0]),
-                            q,
-                            gain_db: db,
-                        });
-                    }
-                }
-            }
+            FILTER_DLS2 => s.stages[0] = Some(low_pass(c[0], c[1])),
+            FILTER_PARAMEQ => s.stages[0] = band(c[0], c[1]),
             FILTER_MULTI => {
-                let kind = match q_coefficient & 7 {
-                    1 | 3 => Some(FilterKind::LowPass),
-                    2 => Some(FilterKind::BandPass),
-                    4 | 6 => Some(FilterKind::HighPass),
-                    5 => Some(FilterKind::Notch),
-                    _ => None,
-                };
-                if let Some(kind) = kind {
-                    s.stages[0] = Some(Stage {
-                        kind,
-                        hz: coeff_to_hz(c[0]),
-                        q: damping_to_q(c[1]),
-                        gain_db: 0.0,
-                    });
-                }
+                s.stages[0] = Some(low_pass(c[0], c[1]));
+                s.stages[1] = band(c[2], c[3]);
             }
             _ => {}
         }
@@ -481,6 +477,9 @@ pub struct VoiceFx {
     /// `SetHeadroom`, millibels `0..=6000` (see [`headroom_gain`]).
     pub headroom_mb: i32,
     pub i3dl2: Option<I3dl2Source>,
+    /// A GP DSP effect the voice runs after the filter (`crate::dspfx`): a
+    /// mix-in on an effect's input bin carries it.
+    pub dsp: Option<crate::dspfx::DspEffect>,
 }
 
 impl VoiceFx {
@@ -493,6 +492,7 @@ impl VoiceFx {
                 .flatten()
                 .any(|l| l.filter_oct != 0.0 || l.amp_db != 0.0)
             || self.env.is_some()
+            || self.dsp.is_some()
     }
 
     fn modulates_pitch(&self) -> bool {
@@ -620,6 +620,7 @@ pub struct FxState {
     /// Counts [`FxState::reset`]s. A mixer that keeps the filter memory on
     /// another thread ([`crate::mixer::Synth`]) clears it when this changes.
     pub(crate) epoch: u32,
+    pub(crate) dsp: crate::dspfx::DspState,
 }
 
 /// Bound on the read-position offset pitch modulation may build up on a
@@ -639,6 +640,7 @@ impl Default for FxState {
             room_z: [0.0; 2],
             phase_off: 0.0,
             epoch: 0,
+            dsp: crate::dspfx::DspState::default(),
         }
     }
 }
@@ -730,6 +732,10 @@ impl FxState {
                 }
                 *sample = x as f32;
             }
+        }
+        match &fx.dsp {
+            Some(effect) => self.dsp.process(effect, buf, rate),
+            None => self.dsp.reset(),
         }
     }
 
@@ -890,29 +896,35 @@ mod tests {
     }
 
     #[test]
-    fn multi_selects_the_response() {
-        let c = [hz_to_coeff(1000.0), 46341, 0, 0];
-        let hp = fx_with(FilterSpec::from_dsfilter(FILTER_MULTI, 4, c));
-        assert!(db(gain_at(&hp, 100.0)) < -30.0, "low blocked");
-        assert!(db(gain_at(&hp, 8000.0)).abs() < 0.5, "high passed");
-        let bp = fx_with(FilterSpec::from_dsfilter(FILTER_MULTI, 2, c));
+    fn multi_is_the_low_pass_then_the_band() {
+        // Filter type "both" (radio_default in sound\global_fx): DLS2 at
+        // 1200 Hz with 3 dB resonance on the left pair, a -64 dB band at
+        // 150 Hz (width 1) on the right pair.
+        let c = [
+            hz_to_coeff(1200.0),
+            db_to_damping_word(3.0),
+            hz_to_coeff(150.0),
+            db_to_gain_word(-64.0),
+        ];
+        let spec = FilterSpec::from_dsfilter(FILTER_MULTI, 1, c);
+        assert_eq!(spec.stages[0].map(|s| s.kind), Some(FilterKind::LowPass));
+        assert_eq!(spec.stages[1].map(|s| s.kind), Some(FilterKind::Peaking));
+        let fx = fx_with(spec);
+        assert!(db(gain_at(&fx, 150.0)) < -40.0, "the band cuts 150 Hz");
         assert!(
-            db(gain_at(&bp, 1000.0)).abs() < 0.5,
-            "centre passes at unity"
+            db(gain_at(&fx, 6000.0)) < -20.0,
+            "the low pass cuts the highs"
         );
-        assert!(db(gain_at(&bp, 100.0)) < -15.0 && db(gain_at(&bp, 10_000.0)) < -15.0);
-        let lp = fx_with(FilterSpec::from_dsfilter(FILTER_MULTI, 1, c));
-        assert!(db(gain_at(&lp, 8000.0)) < -30.0 && db(gain_at(&lp, 100.0)).abs() < 0.3);
-        let notch = fx_with(FilterSpec::from_dsfilter(FILTER_MULTI, 5, c));
-        assert!(db(gain_at(&notch, 1000.0)) < -20.0 && db(gain_at(&notch, 100.0)).abs() < 1.0);
-        // Selector 0 and 7 bypass.
-        assert!(FilterSpec::from_dsfilter(FILTER_MULTI, 0, c).is_bypass());
-        assert!(FilterSpec::from_dsfilter(FILTER_MULTI, 7, c).is_bypass());
+        // The band's width is the Q table's guess (`parameq_q`), so only the order.
+        assert!(
+            db(gain_at(&fx, 1000.0)) > db(gain_at(&fx, 150.0)) + 20.0,
+            "the voice band passes above the cut"
+        );
         assert!(FilterSpec::from_dsfilter(FILTER_BYPASS, 3, c).is_bypass());
     }
 
     #[test]
-    fn parameq_boosts_and_cuts_two_bands() {
+    fn parameq_is_one_band_on_the_left_pair() {
         let c = [
             hz_to_coeff(500.0),
             8192,
@@ -921,10 +933,25 @@ mod tests {
         ];
         let fx = fx_with(FilterSpec::from_dsfilter(FILTER_PARAMEQ, 3, c));
         assert!((db(gain_at(&fx, 500.0)) - 6.0).abs() < 0.5, "boost");
-        assert!((db(gain_at(&fx, 4000.0)) + 6.0).abs() < 0.5, "cut");
+        assert!(
+            db(gain_at(&fx, 4000.0)).abs() < 1.0,
+            "the right pair is the right voice's"
+        );
         assert!(db(gain_at(&fx, 100.0)).abs() < 1.0 && db(gain_at(&fx, 15_000.0)).abs() < 1.0);
         // A zero-gain band is not a stage at all.
         assert!(FilterSpec::from_dsfilter(FILTER_PARAMEQ, 0, [0, 0, 0, 0]).is_bypass());
+    }
+
+    #[test]
+    fn the_damping_converter_inverts_to_the_resonance() {
+        // 0x21e2d0: 32768 * 10^(-dB/20), dB limited to 22.5.
+        assert_eq!(db_to_damping_word(0.0), 32768);
+        assert_eq!(db_to_damping_word(-6.0206), 65535);
+        assert_eq!(db_to_damping_word(22.5), db_to_damping_word(40.0));
+        for db in [0.0f32, 3.0, 9.0, 20.0] {
+            let q = damping_to_q(db_to_damping_word(db));
+            assert!((20.0 * q.log10() - db).abs() < 0.01, "{db}: {q}");
+        }
     }
 
     #[test]

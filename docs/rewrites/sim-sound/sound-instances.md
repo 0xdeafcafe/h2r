@@ -451,7 +451,9 @@ The listener's sound environment sets the reverb that mix bin 10 (the I3DL2 send
 
 `sim_bridge::sim_sound::reverb::environment` is `0x21ece0` on effect 0 (DSP index 9, the image's `reverbIndex`): the record's dB levels plus the wet level (`0x2197f0` of `[0x468834]`) are clamped by `0x12aff0` over -64..0, -64..10 and -64..20 dB and scaled to millibels (`* 6400`, `* 7400`, `* 8400`, less 6400); delays, rolloff, decay and the HF reference copy; diffusion and density go from fraction to percent. The frame service hands the twelve words to the host each frame the record is dirty (`TableHost::environment`), and the mixer host sets `Mixer::set_reverb` only when they change. Effect 1 (DSP index 8) is not used by the mixer.
 
-Retail effects on a voice that the feed still does not apply: the per-channel filter curves (`0x2201f0`, stream `SetFilter` and `SetLFO`), the 3D submix's I3DL2 source (`0x2211e0`: obstruction and occlusion) and its room send. See "Deletions".
+A started sound's playback rows (`0x222770`, `0x2201f0`: the filter, the pitch and filter LFOs, the DSP effect) are read after its `Started` event (`voice_fx::playback_fx`, `TableHost::playback`; a read fault counts `sound.playback_faults` and the voice plays dry). The mixer host sets them on the voice and sends a sound with an effect to the effect's mix-in ([dsp-effects.md](../../platform/audio/dsp-effects.md)).
+
+Retail effects on a voice that the feed still does not apply: a function-driven effect parameter (`radio_3d`), the chorus and headset effects, the 3D submix's I3DL2 source (`0x2211e0`: obstruction and occlusion) and its room send. See "Deletions".
 
 ## Frames without a tick
 
@@ -500,6 +502,7 @@ One ledger, `sim_sound::entries::SoundLedger` beside `Sounds::counters`, read by
 | `sound.loops_full` | loop starts the full loop pool (128) refused | 0 |
 | `sound.loop_calls`, `sound.loop_starts`, `sound.loops_freed_stale`, `sound.loops_deleted` | `0x21a250` calls with a tag; loops they started; loops the stale test (`0x21b0e0`) freed because no owner reached them in a pass; loops a map's dispose deleted | a held loop: `loop_calls` climbs every frame, `loop_starts` once |
 | `sound.service_events`, `sound.phase_runs`, `sound.phase_ns` | events handed to the host, sound phase runs and their time | `phase_runs` one a tick |
+| `sound.playback_faults` | started sounds whose playback rows faulted to read; they play dry | 0 |
 | `dsound.manager_calls` | DirectSound entries whose return address is sound code | 0 from D1 |
 | `feed.started`, `feed.culled` | starts given a voice (playing or waiting for its clip); starts past the voice limit | any |
 | `feed.clip_pending_dropped`, `feed.clip_refused`, `feed.clip_failed` | clips whose sound played out before they were ready (at its `PlayedOut`, or found past its length once decoded); refused by name (a codec stream with no tables); failed to read or decode (a map that would not open, a tag not in the library) | 0 on retail maps |
@@ -558,7 +561,7 @@ A refusal never plays or admits something else in its place. An unknown owner re
 ### 5. Deletions
 
 - Files: `crates/rewrites/sim-bridge/src/sim_sound/mixer_feed.rs` (what the feed does not do yet, below); `crates/extensions/game/src/audio_loops.rs` (`Sounds::loops` rows); `crates/extensions/game/src/registration.rs`; `crates/platform/dsound` (the sound core's registrations); docs: [dsound.md](../../platform/dsound/dsound.md), [audio.md](../../platform/audio/audio.md), [sim-rewrite.md](../sim-rewrite.md) (phase 4).
-- The feed's open items: velocity and Doppler, obstruction, the filter curves (`0x2201f0`) and a positioned sound's room send (I3DL2; the environment reverb itself is set, see "Environment reverb"), the propagation delay, the class ceilings and voice priority (`sim_sound::sources::VoicePriority`, `scheduling::CappedSelection`) in place of the first-come limit, and the detail sounds' placement.
+- The feed's open items: velocity and Doppler, obstruction, function-driven effect parameters and the chorus and headset effects ([dsp-effects.md](../../platform/audio/dsp-effects.md)), a positioned sound's room send (I3DL2; the environment reverb itself is set, see "Environment reverb"), the propagation delay, the class ceilings and voice priority (`sim_sound::sources::VoicePriority`, `scheduling::CappedSelection`) in place of the first-come limit, and the detail sounds' placement.
 - Exit: D2's and D3's gates; the game is heard on the owner's machine with `dsound.manager_calls` gone and `feed.clip_refused == 0` on a retail level.
 
 ## Evidence

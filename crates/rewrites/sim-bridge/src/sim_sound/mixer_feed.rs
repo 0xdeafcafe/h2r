@@ -27,7 +27,7 @@ use std::time::Duration;
 
 use audio::dsound::{Mode3d, PacketId, Source3d, Vec3};
 use sim_sound::events::{TICKS_PER_SECOND, TableEvent};
-use sim_sound::feed::{FeedKind, FeedVoice, FlatMix, Heard, Scene, TableHost};
+use sim_sound::feed::{FeedKind, FeedVoice, FlatMix, Heard, PlaybackFx, Scene, TableHost};
 use sim_sound::instances::{Handle, SourceParams, TagIndex};
 use sim_sound::owners::Reason;
 use sound_clips::{ClipError, ClipKey, Got};
@@ -227,6 +227,60 @@ fn route_bus(
     Some(vec![(bin, share); usize::from(channels)])
 }
 
+/// The mix-in a DSP effect runs on, made on its first use: input mix bin
+/// `bin` (`0x2226b0`'s), its output to the front pair at 0 dB. Retail's
+/// effect writes its output to bins the encrypted DSP image's chain
+/// decides; the front pair is this host's reading
+/// (docs/platform/audio/dsp-effects.md). Each start sets the parameters its
+/// sound's tag gives: the effect is shared, and the last start's stand, as
+/// each `XAudioSetEffectData` replaces the last.
+fn effect_bus(mixer: &mut audio::Mixer, buses: &mut BTreeMap<u32, audio::MixInId>, bin: u32, effect: audio::dspfx::DspEffect) {
+    let id = match buses.get(&bin) {
+        Some(&id) if mixer.mix_in(id).is_some() => id,
+        _ => {
+            let mut mix = audio::MixIn::new(bin);
+            mix.set_mix_bins(Some(vec![(audio::route::FRONT_LEFT, 0), (audio::route::FRONT_RIGHT, 0)]));
+            mix.play();
+            let id = mixer.add_mix_in(mix);
+            buses.insert(bin, id);
+            id
+        }
+    };
+    if let Some(mix) = mixer.mix_in_mut(id) {
+        mix.set_fx(audio::fx::VoiceFx { dsp: Some(effect), ..audio::fx::VoiceFx::default() });
+    }
+}
+
+/// A voice's playback effects for this frame (`0x2201f0`): all of them at
+/// its first frame, the filter again when its scale moves. `None` when
+/// nothing changes.
+fn playback_change(v: &mut Voice, channels: u16, current: audio::fx::VoiceFx) -> Option<audio::fx::VoiceFx> {
+    let fx = v.playback?;
+    let scale = v.source.scale();
+    match v.fx_scale {
+        None => {
+            v.fx_scale = Some(scale);
+            Some(super::voice_fx::voice_fx(&fx, scale, channels))
+        }
+        Some(last) if (scale - last).abs() > 1e-4 => {
+            v.fx_scale = Some(scale);
+            Some(audio::fx::VoiceFx { filter: super::voice_fx::filter_at(&fx, scale, channels), ..current })
+        }
+        Some(_) => None,
+    }
+}
+
+/// The bins of a voice whose sound sends to a DSP effect: every channel to
+/// the effect's input bin, mono-summed as a 3D submix is ([`route_bus`]).
+/// Retail sends such a voice only to the effect (`0x21fea5`: template flag
+/// bit 0 leaves the direct bins out).
+fn effect_bins(v: &Voice, channels: u16) -> Option<Vec<(u32, i32)>> {
+    let send = v.playback?.effect?;
+    let channels = channels.max(1);
+    let share = (-2000.0 * f32::from(channels).log10()).round() as i32;
+    Some(vec![(send.bin, share); usize::from(channels)])
+}
+
 /// The mixer listener's right, up and front axes, built as the mixer builds
 /// them (right = top x front, up = front x right; `Listener::axes`). The
 /// guest sets that listener to face +x (docs/platform/dsound/dsound.md, "Whose ears"),
@@ -323,6 +377,10 @@ struct Voice {
     bus: Option<audio::MixInId>,
     /// Why the last frame held it at the floor ([`FeedVoice::silent`]).
     silent: Option<&'static str>,
+    /// Its sound's custom playback ([`TableHost::playback`]), and the scale
+    /// its filter was last drawn at: `None` until the voice plays.
+    playback: Option<PlaybackFx>,
+    fx_scale: Option<f32>,
 }
 
 /// One segment waiting to be streamed: its reader and the frames cut from
@@ -460,6 +518,9 @@ pub struct MixerHost<C: Clips> {
     tracks: Arc<Mutex<Tracks>>,
     next_track: u32,
     counters: FeedCounters,
+    /// The DSP effects voices send to, by their input mix bin
+    /// ([`effect_bus`]).
+    effects: BTreeMap<u32, audio::MixInId>,
 }
 
 fn lock(m: &Mutex<audio::Mixer>) -> MutexGuard<'_, audio::Mixer> {
@@ -476,6 +537,7 @@ impl<C: Clips> MixerHost<C> {
             tracks: Arc::default(),
             next_track: 0,
             counters: FeedCounters::default(),
+            effects: BTreeMap::new(),
         }
     }
 
@@ -579,7 +641,7 @@ impl<C: Clips> MixerHost<C> {
             return;
         }
         let selection = (key.range as u8 as i8, key.permutation as u8 as i8);
-        let voice = |plays| Voice { plays, tag: info.0, selection, track: info.1, base_db: None, flat: None, pitch, distance, submix_distance, source, fade: None, ended: false, bus: None, silent: None };
+        let voice = |plays| Voice { plays, tag: info.0, selection, track: info.1, base_db: None, flat: None, pitch, distance, submix_distance, source, fade: None, ended: false, bus: None, silent: None, playback: None, fx_scale: None };
         // A loop's track, and any codec (WMA) sound: Halo plays those on its
         // sound core's streams, decoded as they play, never from a buffer
         // (docs/platform/dsound/dsound.md, "How Halo feeds its streams").
@@ -781,11 +843,19 @@ impl<C: Clips> MixerHost<C> {
                     let (rate, channels) = (b.format().sample_rate(), b.format().channels());
                     b.set_frequency(frequency(rate, v.pitch));
                     b.set_volume(mb);
-                    let bins = route_bus(&mut mixer, &mut v.bus, spatial, channels, submix_mb)
-                        .or_else(|| v.flat.map(|mix| flat_bins(mix, channels)));
+                    let current = b.params().fx.clone();
+                    let fx = playback_change(v, channels, current);
+                    let bins = match effect_bins(v, channels) {
+                        Some(bins) => Some(bins),
+                        None => route_bus(&mut mixer, &mut v.bus, spatial, channels, submix_mb)
+                            .or_else(|| v.flat.map(|mix| flat_bins(mix, channels))),
+                    };
                     if let Some(b) = mixer.buffer_mut(id) {
                         b.set_source_3d(None);
                         b.set_mix_bins(bins);
+                        if let Some(fx) = fx {
+                            b.set_fx(fx);
+                        }
                     }
                 }
                 Plays::Track(t) => {
@@ -795,9 +865,17 @@ impl<C: Clips> MixerHost<C> {
                         continue;
                     }
                     let (stream, rate, channels) = (track.stream, track.rate, track.channels);
-                    let bins = route_bus(&mut mixer, &mut track.bus, spatial, channels, submix_mb)
-                        .or_else(|| v.flat.map(|mix| flat_bins(mix, channels)));
+                    let current = mixer.stream(stream).map(|s| s.params().fx.clone()).unwrap_or_default();
+                    let fx = playback_change(v, channels, current);
+                    let bins = match effect_bins(v, channels) {
+                        Some(bins) => Some(bins),
+                        None => route_bus(&mut mixer, &mut track.bus, spatial, channels, submix_mb)
+                            .or_else(|| v.flat.map(|mix| flat_bins(mix, channels))),
+                    };
                     if let Some(s) = mixer.stream_mut(stream) {
+                        if let Some(fx) = fx {
+                            s.set_fx(fx);
+                        }
                         s.set_frequency(frequency(rate, v.pitch));
                         s.set_volume(mb);
                         s.set_source_3d(None);
@@ -927,6 +1005,16 @@ impl<C: Clips> TableHost for MixerHost<C> {
         }
     }
 
+    fn playback(&mut self, handle: Handle, fx: &PlaybackFx) {
+        let Some(v) = self.voices.get_mut(&handle.raw()) else { return };
+        v.playback = Some(*fx);
+        v.fx_scale = None;
+        if let Some(send) = fx.effect {
+            let mut mixer = lock(&self.mixer);
+            effect_bus(&mut mixer, &mut self.effects, send.bin, super::voice_fx::dsp_effect(&send.effect));
+        }
+    }
+
     fn prefetch(&mut self, tag: TagIndex, range: i8, permutation: i8) {
         self.counters.prefetched += 1;
         self.clips.prefetch(clip_key(tag, range, permutation));
@@ -965,6 +1053,9 @@ impl<C: Clips> TableHost for MixerHost<C> {
             }
         }
         tracks.map.clear();
+        for (_, id) in std::mem::take(&mut self.effects) {
+            mixer.remove_mix_in(id);
+        }
         drop(mixer);
         drop(tracks);
         self.voices.clear();

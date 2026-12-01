@@ -19,7 +19,7 @@ flowchart LR
 | Runtime | `runtime/` | 33 | [BOOT.md](runtime/boot.md) |
 | Input | `input/` | 6 | [input.md](platform/input/input.md) |
 | Graphics | `graphics/` | 50 | [graphics.md](platform/gfx/graphics.md) |
-| Audio and movies | `audio/` | 8 | [audio.md](platform/audio/audio.md) |
+| Audio and movies | `audio/` | 9 | [audio.md](platform/audio/audio.md) |
 | Performance | `perf/` | 19 | [README.md](tools/perf/README.md) |
 | Formats and tags | `formats/` | 22 | [map-format.md](formats/map/map-format.md) |
 | Engine | `engine/` | 40 | [engine-map](retail/engine-map/README.md) |
@@ -185,6 +185,7 @@ follow [meta/docs-style.md](meta/docs-style.md).
 ## Audio and movies (`audio/`)
 
 - [audio.md](platform/audio/audio.md) (**start here**): the mixer behind DirectSound (`crates/platform/audio`): voices, ADPCM, mix bins, effects, output
+- [dsp-effects.md](platform/audio/dsp-effects.md): the voice effects a sound's tag picks (filter, LFOs, the radio's distortion) and how the mixer runs them
 - [spatial-output.md](platform/audio/spatial-output.md): positioned sounds as spatial objects through AVAudioEngine on macOS (head-tracked AirPods, multichannel)
 - [dsound.md](platform/dsound/dsound.md): the guest-facing DirectSound shim (`crates/platform/dsound`): call sites, buffers, streams, audio stats
 - [wma.md](platform/wma/wma.md): ASF demuxing and native WMAv2 decoding (`crates/formats/asf`, `crates/platform/wma`)
