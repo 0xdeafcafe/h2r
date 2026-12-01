@@ -385,6 +385,7 @@ impl FrameSink {
                     force_opaque: opaque,
                     gamma,
                     src_rect,
+                    dst_rect: None,
                 },
             );
             ctx.queue.submit([enc.finish()]);

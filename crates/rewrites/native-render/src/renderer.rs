@@ -141,7 +141,9 @@ impl Renderer {
         // single walk; the present composes the two into the halves.
         let report = if crate::stereo::on() {
             let scale = scale_for(self.output);
-            let eyes = self.eyes.get_or_insert_with(|| [Targets::new(scale), Targets::new(scale)]);
+            let eyes = self
+                .eyes
+                .get_or_insert_with(|| [Targets::new(scale), Targets::new(scale)]);
             frame_graph::walk_eyes(&gpu, eyes, f, &cameras, self.options)
         } else {
             frame_graph::walk(&gpu, &mut self.targets, f, &cameras, self.options)
