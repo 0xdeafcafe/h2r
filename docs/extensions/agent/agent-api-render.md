@@ -396,6 +396,8 @@ names its `prt3`.
 |---|---|
 | `views`, `system_updates`, `stopped` | game views whose effects were prepared (`0x00176bb0`), particle systems given their per-view update (`0x00174420`), views whose system selection stopped |
 | `systems`, `unseen` | active particle systems (`[0x00510c74]`) the selection `0x00174220` walked, summed over views, and of those the ones outside the view's visible clusters (`[0x00547f88 + 0x21c]`) and not the viewer's own. `systems` 0 means no system exists; `unseen` equal to it means the view marked no cluster |
+| `sorted_draws` | sorted particle locations (handler `0x00173c90`, queued by `0x00174420`) drawn through their definition's draw, each one particle walk: `system_updates` above zero with this 0 means the updates queued nothing in the sorted list |
+| `layer_items` | particle items of scene list 0 (draw `0x00173d80`, a definition without layer 15): no layer draw takes them, a gap logged once |
 | `particles.live` | systems with births in the set the game last published |
 | `particles.walks`, `particles.births` | particle walks (`0x00175610`) answered in Rust, and their particles |
 | `particles.refused` | walks refused, by name: `orientation_<class>`, `template_<part>`, `callback_<address>`, ... |

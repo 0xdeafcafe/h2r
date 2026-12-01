@@ -19,7 +19,7 @@ pub use setup::{
 };
 mod transparents;
 pub(crate) mod visibility_setup;
-pub(crate) use transparents::{bsp as transparent_bsp, display_sort_key};
+pub(crate) use transparents::{bsp as transparent_bsp, dispatch_order, display_sort_key};
 
 use refusal::{ObjectModelRefusal, UnsupportedRefusal};
 use std::collections::HashMap;

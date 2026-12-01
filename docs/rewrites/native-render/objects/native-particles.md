@@ -357,7 +357,7 @@ The draw (`ParticleDraw::draw`) is the entry a render pass calls: it binds the s
 
 #### The per-view update
 
-The walk is reached from a system's per-view update `0x00174420`, which
+The walk is reached through a system's per-view update `0x00174420`, which
 the guest's visibility pass `0x00040e90` makes for the main view
 (`0x00040f18`..`0x00040f2a`): `0x00176bb0` (each effect in play and not
 culled, stopped or ended takes `0x00179880` and `0x00179e80`), then
@@ -368,8 +368,11 @@ clusters are marked (`one_frame::effects::update`,
 `first_person_effects::main_view`): the two prepares are guest calls, and
 the selection of `0x00174220` is Rust (`first_person_effects::select`,
 argument 0 the world's systems, 1 the first person's), each selected update
-a guest call. Without it no walk runs and no particle publishes, in
-gameplay or cutscenes. `render.scene` counts it: `scene_effect_views`,
+a guest call. Before the first person's effects the frame makes the
+pass's list resets (`0x00040ec0`..`0x00040ed8`: scene list 0's count,
+layers and first item, the sorted list's end and mark;
+`one_frame::effects::reset_lists`), which the first person's effects
+queue after in the game. `render.scene` counts it: `scene_effect_views`,
 `scene_effect_systems` (active systems walked), `scene_effect_unseen`
 (of those, outside the view's visible clusters),
 `scene_effect_system_updates`, `scene_effect_stopped`.
@@ -396,6 +399,42 @@ system in the viewer's own cluster is updated. The sorted region order
 (`[V]+0x1770`) and a window's rectangle are not written; a window
 whose rectangle makes no frustum takes no slot (in retail it takes one
 its region does not count, `0x00172f4d`).
+
+#### From the update to the walk
+
+The update draws nothing. For each location it keeps (`[system+0x30]`,
+`0x34`-byte locations in `[0x0051ec8c]`, chained at `+0xc`) it queues
+the location by its definition's shader layers (`0x001744b3`):
+
+| Layers | Queued by | Drawn by |
+|---|---|---|
+| bit 15 (layer 15) | `0x0001e4e0` (`0x001748cc`): a sorted entry, class 3, handler `0x00173c90`, payload the system and the location | the sorted dispatch `0x0001e370` (`0x0001e3f1`) |
+| any other | `0x00040e30` (`0x00174902`): a scene list 0 item, build `0x00173cb0`, draw `0x00173d80` | the layer draw, per layer |
+
+`0x00173c90` and `0x00173d80` call `0x00174f80` (ESI the system) with the
+location: the definition (`0x001751d0`), its group's singleton
+(`0x00137bd0`, `prt3` `0x00479868`, `PRTM` `0x00479874`) and the
+singleton's draw `[vtable + 0x2c]`: `prt3`'s `0x002242b0` → `0x002243c0`
+→ the walk with callback `0x00224550`, `PRTM`'s `0x00224d90` →
+`0x00224db0` → the walk with `0x00224fd0`. These are the walk's only
+callers. Around the draw, `0x00174f80` sets `c[15]` (`0x0016e210`,
+`0x00025ca0`, `0x00175056`), device state no stage reads.
+
+The native views run neither the sorted dispatch nor the layer draws.
+`one_frame::effects::draw` makes the sorted half after the view's draws:
+
+- Rows: the main view's (from the sorted list's end after the first
+  person's effects), then the first person's (from 0), as the dispatches
+  at `0x0002c19a` and `0x00040870` take them, each in the comparator's
+  order (`native_scene_lists::dispatch_order`).
+- Each `0x00173c90` row: the definition, singleton and draw as guest
+  calls, without the `c[15]` pair. A `PRTM` row (`0x00224d90`, shader
+  passes and a model-part callback on the device, no stage) and a
+  singleton or draw not known are gaps, not called.
+- Scene list 0's particle items have no drawer: counted, and a gap.
+- Counters: `scene_effect_sorted_draws` and `scene_effect_layer_items`
+  (`render.stats` `effects.sorted_draws`, `effects.layer_items`).
+- Tests: `one_frame::effects::tests`.
 
 #### Walking a system's particles
 

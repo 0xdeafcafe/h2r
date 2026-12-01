@@ -512,6 +512,12 @@ pub struct EffectStats {
     pub system_updates: u64,
     /// Views whose selection stopped at a system it does not read.
     pub stopped: u64,
+    /// Sorted particle locations (handler `0x00173c90`) drawn through
+    /// their definition's draw, each one particle walk (`0x00175610`).
+    pub sorted_draws: u64,
+    /// Particle items of scene list 0 (draw `0x00173d80`): no layer draw
+    /// takes them, so they draw nothing.
+    pub layer_items: u64,
     pub particles: EffectParticleStats,
     pub flares: EffectFlareStats,
 }

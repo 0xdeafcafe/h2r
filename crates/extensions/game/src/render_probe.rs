@@ -79,6 +79,8 @@ fn effect_stats_of(
         unseen: update("scene_effect_unseen"),
         system_updates: update("scene_effect_system_updates"),
         stopped: update("scene_effect_stopped"),
+        sorted_draws: update("scene_effect_sorted_draws"),
+        layer_items: update("scene_effect_layer_items"),
         particles: agent_proto::EffectParticleStats {
             live,
             walks: walks.taken,
@@ -200,6 +202,8 @@ mod tests {
             ("scene_effect_systems".to_owned(), 12),
             ("scene_effect_unseen".to_owned(), 4),
             ("scene_effect_system_updates".to_owned(), 8),
+            ("scene_effect_sorted_draws".to_owned(), 6),
+            ("scene_effect_layer_items".to_owned(), 1),
         ]
             .into_iter()
             .collect();
@@ -209,6 +213,7 @@ mod tests {
         let flares = render_bridge::flare_pass::PassStats { passes: 3, lenses: 2, reflections: 6 };
         let e = effect_stats_of(&updates, 2, walks, stage, flares);
         assert_eq!((e.views, e.systems, e.unseen, e.system_updates, e.stopped), (3, 12, 4, 8, 0), "a counter not reported is 0");
+        assert_eq!((e.sorted_draws, e.layer_items), (6, 1));
         assert_eq!((e.particles.live, e.particles.walks, e.particles.births, e.particles.drawn), (2, 5, 40, 4));
         assert_eq!(e.particles.refused.get("orientation_2"), Some(&2));
         let skipped: Vec<_> = e.particles.skipped.iter().map(|(k, v)| (k.as_str(), *v)).collect();

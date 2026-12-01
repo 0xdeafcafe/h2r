@@ -260,6 +260,16 @@ fn build_order(m: &dyn GuestMemory, cpu: &CpuAbi) -> Result<(Output, Vec<u16>)> 
     Ok((output, indices))
 }
 
+/// The rows `first..end` in the sorted dispatch's order (`0x0001e370`'s
+/// sort): the one frame's particle entries are drawn in it
+/// (`one_frame::effects::draw`). `None` when a row does not read.
+pub(crate) fn dispatch_order(m: &dyn GuestMemory, first: u32, end: u32) -> Option<Vec<u16>> {
+    if first > end || end > CAPACITY {
+        return None;
+    }
+    sorted(m, first, end).ok()
+}
+
 /// The live rows `first..end` in the order `TRANSPARENT_SORT` with the
 /// comparator `0x0001e700` leaves them.
 fn sorted(m: &dyn GuestMemory, first: u32, end: u32) -> Result<Vec<u16>> {

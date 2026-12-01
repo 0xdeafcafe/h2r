@@ -73,20 +73,27 @@ async fn draw_record(
             // 0x2bd0f calls the loading draw before the world passes. Its AL
             // skips those passes; the HUD, fade and controller widgets follow.
             if !cx.write(|m| game::loading_view(m, key, camera))? {
+                // The main view's list resets (0x40ec0..0x40ed8), which the
+                // first person's effects queue after in the original.
+                cx.write(effects::reset_lists)?;
                 // The pose gather (0x3d2c0) runs after the first-person reset:
                 // the frame runs the first-person effects with it, which the
                 // original runs inside the scene after the reset (0x3fdf0).
                 crate::native_first_person::frame_prepare(cx).await?;
+                let first_person = cx.read(effects::sorted_end)?;
                 let visible = cx.write(|m| game::gather_view(m, key, camera))?;
                 // The visibility pass's effects (0x40f18), after the clusters
-                // are marked: each system's per-view update makes the frame's
-                // particle walk.
+                // are marked: each system's per-view update queues its
+                // locations in the sorted list.
                 effects::update(cx).await?;
                 // Headless (no GPU world host): the view gathers and its
                 // effects update, but nothing is lit or drawn.
                 if crate::native_world::has_host() {
                     game::sample_lighting(rt, cpu, &visible.objects, stack);
                     cx.write(|m| game::draw_view(m, key, camera, fpu, stack, &visible))?;
+                    // The sorted dispatch's particle entries (0x1e370 ->
+                    // 0x173c90): each makes its particle walk (0x175610).
+                    effects::draw(cx, first_person).await?;
                 }
             }
             alternate::player(cx, addr, fpu, rows).await?;
@@ -173,6 +180,8 @@ fn game_views(cpu: &mut CpuAbi, ctx: &mut ExecCtx, at: u32) -> Result<TransferAb
 pub const GUEST_CALLS: &[u32] = &[upkeep::CACHE_RELEASE];
 /// The main view's effects update's calls.
 pub const EFFECT_CALLS: &[u32] = engine::render::light_gather::first_person_effects::GUEST_CALLS;
+/// The sorted particle entries' draw calls (`effects::draw`).
+pub const EFFECT_DRAW_CALLS: &[u32] = effects::GUEST_CALLS;
 
 /// Places the four entries, each replacing its guest body.
 pub fn install(b: &mut Builder) {
@@ -185,6 +194,7 @@ pub fn install(b: &mut Builder) {
         .replaces_guest();
     b.calls_guest_slice(GUEST_CALLS);
     b.calls_guest_slice(EFFECT_CALLS);
+    b.calls_guest_slice(EFFECT_DRAW_CALLS);
     b.calls_guest_slice(alternate::GUEST_CALLS);
     b.calls_guest_slice(hud::GUEST_CALLS);
     b.calls_guest_slice(hud::MARKER_CALLS);
