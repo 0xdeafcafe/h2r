@@ -124,11 +124,21 @@ pub struct SortedKey {
     pub centre: [f32; 3],
 }
 
+/// A record (`part` none) or a part the record loop left out, and why.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Skipped {
+    pub record: u16,
+    pub part: Option<u32>,
+    pub why: String,
+}
+
 /// What one call builds.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Items {
     pub writes: Writes,
     pub made: Vec<Made>,
+    /// The records and parts the loop left out, each with its cause.
+    pub skipped: Vec<Skipped>,
     /// List 0's layers after the loop: the layers the call can draw.
     pub layers: u32,
 }
@@ -366,6 +376,72 @@ pub fn mounted_records_by<'a>(
     record_loop(m, mode, Writes::new(), List::read(m, 0)?, m.u32(SORTED_COUNT)?, Some(Mounted::By(of)))
 }
 
+/// The group data of the record writer (`0x004c152c`, `0x24` a group): its
+/// `+0x20` holds the group's cookie (1 camouflage, 3 hologram).
+const GROUP_DATA: u32 = 0x004c_152c;
+const GROUP_STRIDE: u32 = 0x24;
+/// The group `0x00044ac0` walks (the main view's records).
+const MAIN_GROUP: u32 = 0x1f;
+/// The camouflage handler's state (`0x00041cc0`..`0x00041d02`): the
+/// sample index (`-1` none), its off byte, two strengths and the
+/// threshold that lifts the second camouflage layer in.
+const CAMO_INDEX: u32 = 0x004b_9f5c;
+const CAMO_OFF: u32 = 0x004b_9f88;
+const CAMO_STRENGTHS: [u32; 2] = [0x004b_9f78, 0x004b_9f7c];
+const CAMO_THRESHOLD: u32 = 0x0045_dbd8;
+/// The layer masks `0x00041cc0` hands `0x00044c90` per camouflage group:
+/// the part's layers keep `and` and gain `or` (`0x0003b9d0`), by whether the
+/// record's lighting byte `+0x76` is `0xff`.
+const CAMO_LAYERS_UNSET: (u32, u32) = (0x8000, 0x4_0000);
+const CAMO_AND: u32 = 0x0011_818e;
+const CAMO_OR_ONE: u32 = 0x4_0000;
+const CAMO_OR_BOTH: u32 = 0xc_0000;
+
+/// How a record's parts are made: the main view's walk (`0x00044ac0`), or
+/// a camouflage group's (`0x00044c90` as `0x00041cc0` calls it).
+#[derive(Clone, Copy)]
+enum Walk {
+    Main,
+    Camouflage,
+}
+
+/// The walk the record's group has (`0x00044c90`'s selector is the group;
+/// the cookie names the handler that calls it). A group of another cookie
+/// (the hologram's, `0x000423c0`) is not walked here.
+fn walk_of(m: &dyn GuestMemory, record: u32, filter: u32) -> Result<std::result::Result<Walk, String>> {
+    let flags = m.u32(record)?;
+    let packed = m.u32(record + 0xc)?;
+    if flags & filter & 0x1f_ffff == 0 {
+        return Ok(Err(format!("record flags {flags:#x} hold none of the walk's {filter:#x}")));
+    }
+    if flags & 1 == 0 {
+        return Ok(Err(format!("record flags {flags:#x} have bit 0 clear")));
+    }
+    if m.u8(record + 0x1a)? == 0 {
+        return Ok(Err("record fade byte is 0".to_owned()));
+    }
+    let group = (packed >> 4) & 0x1f;
+    if group == MAIN_GROUP {
+        return Ok(Ok(Walk::Main));
+    }
+    let cookie = m.u32(GROUP_DATA.wrapping_add(group * GROUP_STRIDE).wrapping_add(0x20))?;
+    Ok(if cookie == 1 {
+        Ok(Walk::Camouflage)
+    } else {
+        Err(format!("group {group} has cookie {cookie:#x}: no walk of it is ported (the hologram's is 0x000423c0)"))
+    })
+}
+
+/// The second layer mask a camouflage group's items gain (`0x00041cc0`).
+fn camo_or(m: &dyn GuestMemory) -> Result<u32> {
+    if m.u32(CAMO_INDEX)? == NONE || m.u8(CAMO_OFF)? != 0 {
+        return Ok(CAMO_OR_ONE);
+    }
+    let (a, b) = (m.f32(CAMO_STRENGTHS[0])?, m.f32(CAMO_STRENGTHS[1])?);
+    let strongest = if a > b { a } else { b };
+    Ok(if strongest > m.f32(CAMO_THRESHOLD)? { CAMO_OR_BOTH } else { CAMO_OR_ONE })
+}
+
 /// Where [`record_loop`] reads a record's section parts, when not from
 /// the guest's geometry cache: `'a` the parts', `'f` the lookup's.
 #[derive(Clone, Copy)]
@@ -411,34 +487,61 @@ fn record_loop(
         }
         let i = u32::from(index);
         let record = record_at(i);
-        if !selected(m, record, filter)? {
+        // The world objects' walk (`By`) takes the groups too: the records
+        // of a camouflage group are made as `0x00044c90` makes them.
+        let walk = if matches!(mounted, Some(Mounted::By(_))) {
+            match walk_of(m, record, filter)? {
+                Ok(walk) => walk,
+                Err(why) => {
+                    out.skipped.push(Skipped { record: index, part: None, why });
+                    continue;
+                }
+            }
+        } else if selected(m, record, filter)? {
+            Walk::Main
+        } else {
             continue;
-        }
+        };
         let kind = m.u32(record + 0xc)? & 0xf;
         let pixel = u32::from(m.u8(PIXEL_SIZES.wrapping_add(i))?);
         let shader_override = match m.u8(ATTACHMENT_BYTES.wrapping_add(i))? {
             0xff => NONE,
             s => m.u32(OVERRIDES + 4 * u32::from(s))?,
         };
-        let Some((definition, parts)) = geometry(m, record, mounted)? else { continue };
+        let Some((definition, parts)) = geometry(m, record, mounted)? else {
+            out.skipped.push(Skipped { record: index, part: None, why: "the model's section has no parts resident".to_owned() });
+            continue;
+        };
         for j in 0..parts.len() {
             let part = parts.part(j);
             let j = j as u32;
             let Some(scratch) = material(m, record, definition, part, kind)? else {
+                out.skipped.push(Skipped { record: index, part: Some(j), why: "the record's section is 0xff".to_owned() });
                 continue;
             };
-            if m.u32(record)? & 0x40 != 0 && !part.visible(m, m.u32(record + 0x14)?)? {
+            // 0x000460d0: the main view's walk only.
+            if matches!(walk, Walk::Main) && m.u32(record)? & 0x40 != 0 && !part.visible(m, m.u32(record + 0x14)?)? {
+                out.skipped.push(Skipped { record: index, part: Some(j), why: "no subpart of the part is visible under the record's mask".to_owned() });
                 continue;
             }
-            let shader = match shader_override {
-                NONE => scratch.shader,
-                s => s,
+            // 0x00044c90's shader argument: the record's override only for
+            // a record with bit 15, else none (-1) and the material's own.
+            let (shader, given) = match walk {
+                Walk::Main => match shader_override {
+                    NONE => (scratch.shader, true),
+                    s => (s, true),
+                },
+                Walk::Camouflage if m.u32(record)? & 0x8000 != 0 && shader_override != NONE => (shader_override, true),
+                Walk::Camouflage => (scratch.shader, false),
             };
             if shader == NONE {
+                out.skipped.push(Skipped { record: index, part: Some(j), why: "the part has no shader".to_owned() });
                 continue;
             }
             // 0x00041040, kind 0, the fifth argument 0, masks -1 and 0.
             if matches!(part.kind(m)?, 0 | 5) || scratch.shader == NONE {
+                let why = if scratch.shader == NONE { "the part's material has no shader" } else { "the part's kind is 0 or 5" };
+                out.skipped.push(Skipped { record: index, part: Some(j), why: why.to_owned() });
                 continue;
             }
             let pixels = ((pixel as f32 * scratch.size) * screen) * alpha;
@@ -447,9 +550,34 @@ fn record_loop(
             let layers = lod.layers(m, level)?;
             // The material's own shader at that level, and the shader's
             // first level (`0x000411c6`..`0x0004129d`).
-            let own = Lod::read(m, scratch.shader)?;
-            let own_layers = m.u32(own.levels.wrapping_add(level * 10 + 2))?;
-            if own_layers & 0x8080 != 0 && own_layers & 0xa == 0 && lod.layers(m, 0)? & (1 << 21) != 0 {
+            // Only a shader given as an argument gets the check; a shader
+            // of none (-1) jumps past it (`0x000411c6`).
+            if given {
+                let own = Lod::read(m, scratch.shader)?;
+                let own_layers = m.u32(own.levels.wrapping_add(level * 10 + 2))?;
+                if own_layers & 0x8080 != 0 && own_layers & 0xa == 0 && lod.layers(m, 0)? & (1 << 21) != 0 {
+                    out.skipped.push(Skipped { record: index, part: Some(j), why: "the bit-21 shader skip".to_owned() });
+                    continue;
+                }
+            }
+            if matches!(walk, Walk::Camouflage) {
+                // A group's call keeps its part whatever the layers
+                // (`0x000412ad`), takes no sorted entry (`0x00041361`) and
+                // its item's layers are masked and joined (`0x0003ba79`).
+                let (keep, join) = match m.u8(m.u32(record + 0x10)?.wrapping_add(0x76))? {
+                    0xff => CAMO_LAYERS_UNSET,
+                    _ => (CAMO_AND, camo_or(m)?),
+                };
+                out.made.push(Made {
+                    record: index,
+                    part: j,
+                    item: None,
+                    sorted: None,
+                    shader,
+                    level,
+                    layers: (layers & keep) | join,
+                    key: None,
+                });
                 continue;
             }
             let argument = ((pixel << 16 | i) << 8) | j;
@@ -550,6 +678,86 @@ mod tests {
         assert_eq!(sorted_class(2), 2);
         assert_eq!(sorted_class(1), 1);
         assert_eq!(sorted_class(3), 0);
+    }
+
+    /// One object record of group `group` (cookie `cookie`, lighting byte
+    /// `shade`) over a one-part model whose shader has one level of layers
+    /// `layers`.
+    fn world_record(group: u32, cookie: u32, shade: u8, layers: u32) -> guest_layout::testing::FakeGuest {
+        use guest_layout::testing::FakeGuest;
+        const TABLE: u32 = 0x0100_0000;
+        const DEFINITION: u32 = 0x0100_1000;
+        const MATERIALS: u32 = 0x0100_2000;
+        const SECTIONS: u32 = 0x0100_3000;
+        const SHADER_DATA: u32 = 0x0100_4000;
+        const INSTANCE: u32 = 0x0100_5000;
+        const TEMPLATE_DATA: u32 = 0x0100_6000;
+        const HEADER: u32 = 0x0100_7000;
+        const LEVELS: u32 = 0x0100_8000;
+        const LIGHTING: u32 = 0x0100_9000;
+        let (model, shader, template) = (0x10u32, 0x11u32, 0x12u32);
+        let mut m = FakeGuest::new();
+        m.put_u32(TAGS, TABLE);
+        m.put_u32(TABLE + model * 16 + 8, DEFINITION);
+        m.put_u32(TABLE + shader * 16 + 8, SHADER_DATA);
+        m.put_u32(TABLE + template * 16 + 8, TEMPLATE_DATA);
+        // The model: materials at +0x64, sections at +0x28 (no node).
+        m.put_u32(DEFINITION + 0x64, MATERIALS).put_u32(DEFINITION + 0x28, SECTIONS);
+        m.put_u32(MATERIALS + 0xc, shader);
+        m.put_u16(SECTIONS + 0x2c, 0xffff);
+        // The shader: classification 5 (one level, no scales), its template's one level.
+        m.put_u16(SHADER_DATA + 0x3c, 5).put_u32(SHADER_DATA + 0x24, INSTANCE);
+        m.put_u32(INSTANCE, template);
+        m.put_u32(TEMPLATE_DATA + 0x5c, HEADER);
+        m.put_u32(HEADER, 1).put_u32(HEADER + 4, LEVELS);
+        m.put_u32(LEVELS + 2, layers);
+        // The view and the constants.
+        m.put_f32(ONE, 1.0).put_f32(SCREEN_SCALE, 1.0).put_f32(ALPHA_SCALE, 1.0);
+        m.put_u32(SORTED_ENTRIES, 0x0100_a000).put_u32(CAMO_INDEX, NONE);
+        // One record: selected, in `group`, of the model, lit by LIGHTING.
+        m.put_u32(RECORD_COUNT, 1).put_u16(RECORDS, 0);
+        let record = record_at(0);
+        m.put_u32(record, 1).put_u32(record + 4, model);
+        m.put_u32(record + 0xc, group << 4).put_u32(record + 0x10, LIGHTING);
+        m.put_u8(record + 0x1a, 0xff).put_u8(PIXEL_SIZES, 8).put_u8(ATTACHMENT_BYTES, 0xff);
+        m.put_u8(LIGHTING + 0x76, shade).map(LIST, 0x40);
+        m.map(VIEW_POSITION, 0x20).map(NODE_MATRICES, 0x100).map(OVERRIDES, 0x100);
+        m.put_u32(GROUP_DATA + group * GROUP_STRIDE + 0x20, cookie);
+        m
+    }
+
+    fn part() -> Vec<SectionParts> {
+        vec![SectionParts {
+            parts: vec![ModelPart { kind: 2, flags: 0, material: 0, first_subpart: 0, subpart_count: 0, size: 0 }],
+            ..SectionParts::default()
+        }]
+    }
+
+    /// `0x00044c90` as `0x00041cc0` calls it makes a camouflage group's
+    /// parts, which `0x00044ac0` (group 31 only) leaves out: each part keeps
+    /// the layers the lighting byte's mask keeps and gains layer 18.
+    #[test]
+    fn a_camouflage_groups_parts_are_made_with_its_masks() {
+        let sections = part();
+        let of = |_: u32| Some(sections.as_slice());
+        // A shader of layers 3 and 15: the lighting byte unset keeps bit 15.
+        let m = world_record(2, 1, 0xff, 0x8008);
+        let made = mounted_records_by(&m, 0, &of).unwrap().made;
+        assert_eq!(made.len(), 1);
+        assert_eq!((made[0].layers, made[0].item, made[0].sorted), (0x4_8000, None, None));
+        // The lighting byte set keeps layers 3 and 15 of 0x11818e.
+        let m = world_record(2, 1, 0x40, 0x8008);
+        assert_eq!(mounted_records_by(&m, 0, &of).unwrap().made[0].layers, 0x4_8008);
+        // The camouflage's second layer joins when its strength passes the threshold.
+        let mut m = world_record(2, 1, 0x40, 0x8008);
+        m.put_u32(CAMO_INDEX, 0).put_f32(CAMO_STRENGTHS[0], 2.0).put_f32(CAMO_THRESHOLD, 1.0);
+        assert_eq!(mounted_records_by(&m, 0, &of).unwrap().made[0].layers, 0xc_8008);
+        // A part with no layers at all is kept, as a group's call keeps it.
+        let m = world_record(2, 1, 0xff, 0);
+        assert_eq!(mounted_records_by(&m, 0, &of).unwrap().made[0].layers, 0x4_0000);
+        // A group of another cookie (the hologram's) is not walked here.
+        let m = world_record(2, 3, 0xff, 0x8008);
+        assert!(mounted_records_by(&m, 0, &of).unwrap().made.is_empty());
     }
 
     #[test]

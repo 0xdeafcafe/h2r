@@ -376,6 +376,9 @@ pub struct DisplaySection {
     /// for [`frame_models`] ([`record_parts`]); empty for
     /// [`display_model`].
     pub parts: Vec<DisplayPart>,
+    /// What the item build left out of the record, each with its cause
+    /// (the whole record, or one of its parts): for the object ledger.
+    pub skipped: Vec<String>,
 }
 
 /// One part of a [`DisplaySection`], as the main view's item build
@@ -412,9 +415,12 @@ const RECORD_TABLE: u32 = 32;
 /// the guest's geometry cache (section `+0x34`), so a model only the
 /// native renderer loaded (a weapon on the ground, a grenade) would read
 /// no parts there and draw nothing.
-fn record_parts(m: &mut Staged<'_>, count: u32, parts: &MountedSections<'_>) -> Result<Vec<Vec<DisplayPart>>> {
+fn record_parts(
+    m: &mut Staged<'_>, count: u32, parts: &MountedSections<'_>,
+) -> Result<(Vec<Vec<DisplayPart>>, Vec<Vec<String>>)> {
     use engine::render::light_gather::first_person_items as items;
     let mut out = vec![Vec::new(); count as usize];
+    let mut skipped = vec![Vec::new(); count as usize];
     for first in (0..count).step_by(RECORD_TABLE as usize) {
         let n = (count - first).min(RECORD_TABLE);
         m.set_u32(items::RECORD_COUNT, n)?;
@@ -423,6 +429,13 @@ fn record_parts(m: &mut Staged<'_>, count: u32, parts: &MountedSections<'_>) -> 
             m.set_u16(items::RECORDS + 2 * i, (first + i) as u16)?;
         }
         let made = items::mounted_records_by(&*m, 0, parts).map_err(|_| Refusal::PartItems)?;
+        for s in made.skipped {
+            let why = match s.part {
+                Some(part) => format!("part {part}: {}", s.why),
+                None => s.why,
+            };
+            skipped.get_mut(usize::from(s.record)).ok_or(Refusal::Layout)?.push(why);
+        }
         for p in made.made {
             let parts = out.get_mut(usize::from(p.record)).ok_or(Refusal::Layout)?;
             parts.push(DisplayPart {
@@ -434,7 +447,7 @@ fn record_parts(m: &mut Staged<'_>, count: u32, parts: &MountedSections<'_>) -> 
             });
         }
     }
-    Ok(out)
+    Ok((out, skipped))
 }
 
 /// Section node remaps from the native renderer's mounted models, so no
@@ -649,9 +662,9 @@ fn model_records(
     }
     let count = overlay.u32(records::COUNT)?;
     // one_frame draws each part in the layers its item names.
-    let mut parts = match parts {
+    let (mut parts, mut skipped) = match parts {
         Some(mounted) => record_parts(&mut overlay, count, mounted)?,
-        None => Vec::new(),
+        None => (Vec::new(), Vec::new()),
     };
     let read = crate::native_world::Mem(&mut overlay);
     use scene_extract::layout::object_lighting::LightingRead;
@@ -698,6 +711,7 @@ fn model_records(
             rows: object_nodes::node_rows(&read, addr)
                 .map_err(|_| Refusal::Palette(PaletteRefusal::NodeRows { record: addr }))?,
             parts: parts.get_mut(i as usize).map(std::mem::take).unwrap_or_default(),
+            skipped: skipped.get_mut(i as usize).map(std::mem::take).unwrap_or_default(),
         });
     }
     functions::fill(&overlay, tags, &mut models);

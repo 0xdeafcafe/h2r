@@ -61,6 +61,8 @@ The native opaque stage supplies W depth, depth writes and clockwise culling. Ea
 
 The main view's record walk `0x00044ac0` gives each record's parts to `0x000449e0`, `0x00045ce0`, `0x000460d0` and `0x00041040` (kind 0, group 31, and-mask -1, or-mask 0; `0x00044bb0`..`0x00044c5c`). These are the first person's record-loop calls, so `setup::record_parts` runs that port (`first_person_items::records`) over the overlay's records, 32 at a time, with an empty sorted list. Per part it gives the shader (the record's override, else the material's), the level `0x0001bf50` picks by pixel size, and that level's layer word. A part the loop skips draws nothing: kind 0 or 5, no shader, no visible subpart, or the bit-21 skip.
 
+A record in a camouflage group (cookie 1 at `0x004c152c + 0x24 * group + 0x20`) is made as `0x00044c90` makes it for `0x00041cc0`: no subpart mask (`0x000460d0` is not called), the shader the material's own unless the record has bit 15, the bit-21 skip only for a given shader, the part kept whatever its layers, no sorted entry, and its layers `(layers & and) | or` (`0x8000`, `0x40000` with the lighting byte `+0x76` at `0xff`, else `0x11818e` and `0x40000`, or `0xc0000` once the camouflage strength `[0x4b9f78]`/`[0x4b9f7c]` passes `[0x45dbd8]`; `first_person_items::Walk`). A hologram group (cookie 3, `0x000423c0`) is not walked: its record is left out and the ledger names it. The camouflage group's own sorted entry (`0x00042850`) is not built yet, so a part in layer 18 or 19 reports "has no sorted entry". Each record or part the loop leaves out is named in `render.object` (`DisplaySection::skipped`).
+
 | Layer bit | Where it draws | Stage |
 |---|---|---|
 | 3 | slot 1, the opaque pass | a scene part, `ObjectsPass` (`plan_part_of`) |

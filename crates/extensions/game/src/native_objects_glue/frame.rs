@@ -310,6 +310,9 @@ impl Glue {
             };
             let mut made = Instanced { model, sections: sections.len() as u32, ..Instanced::default() };
             for section in sections {
+                for why in &section.skipped {
+                    made.skip(|| format!("section {}: {why}", section.section));
+                }
                 for part in &section.parts {
                     made.parts += 1;
                     let key = ItemKey {
