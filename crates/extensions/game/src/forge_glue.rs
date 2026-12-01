@@ -85,8 +85,11 @@ fn take_draft() -> Option<Draft> {
     DRAFT.lock().unwrap_or_else(|e| e.into_inner()).take()
 }
 
+/// The feature's switch: `H2_FEATURES=-forge` turns Forge off.
+pub const FEATURE: &str = "forge";
+
 pub fn requested() -> Result<bool, String> {
-    Ok(hooks::Switches::from_env()?.feature("forge", true))
+    Ok(hooks::Switches::from_env()?.feature(FEATURE, true))
 }
 
 fn current() -> Option<Shared> {
@@ -641,7 +644,7 @@ impl Drop for Driver {
 }
 
 fn manifest() -> Manifest {
-    Manifest::new("forge", "Local Forge monitor and Objects tool").doc("docs/extensions/forge/forge-design.md")
+    Manifest::new(FEATURE, "Local Forge monitor and Objects tool").doc("docs/extensions/forge/forge-design.md")
 }
 
 /// Whether the `forge` feature is on under `switches`, by its manifest's

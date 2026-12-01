@@ -438,6 +438,15 @@ region echoes do not work. Co-op's own link can run over the session
 relay's WebSocket (`crates/live/coop/src/relay_web.rs`); that is unchecked
 in a browser.
 
+### Firefight and Forge
+
+Firefight and Forge are off in the browser: each starts on a kit built
+from the disc into a data root, which the page has none of, and no
+pre-built kit comes from Live. The browser's plan switches both off
+(`game::plan::browser_switches`), so the lobby offers neither mode and the
+main menu has no FIREFIGHT row
+([web-runtime.md](../../runtime/web-runtime/web-runtime.md#the-feature-plan)).
+
 ### Kept between visits
 
 The game's saves and profiles (the hard disk's E: and C:) are kept for

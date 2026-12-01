@@ -161,9 +161,11 @@ mod enabled {
     }
 
     /// The plan's switches: boot's profile over the defaults, no light
-    /// host. The content set reads its features from the same ones.
+    /// host, with Firefight and Forge off (`game::plan::browser_switches`:
+    /// their kits need a data root). The content set reads its features
+    /// from the same ones.
     fn page_switches() -> hooks::Switches {
-        game::registration::profile_switches(hooks::Switches::defaults(), false)
+        game::plan::browser_switches(game::registration::profile_switches(hooks::Switches::defaults(), false))
     }
 
     /// The disc as the game reads it: through the content set's rewrite,

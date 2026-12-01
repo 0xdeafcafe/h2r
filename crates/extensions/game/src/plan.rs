@@ -138,6 +138,18 @@ pub fn text_settings(text: &str) -> (Settings, Vec<String>) {
     (Arc::new(store), problems.into_iter().map(|p| p.message).collect())
 }
 
+/// The browser's switches over `switches`: Firefight and Forge off. Each
+/// needs a kit built from the disc into a data root (Firefight's ground,
+/// Forge's session map), which the page has none of, and no pre-built kit
+/// comes from Live; so their lobby modes, the main menu's FIREFIGHT row,
+/// their pages and their content packages are not offered there
+/// (`web_runtime::services::page_switches`). Native hosts never call it.
+pub fn browser_switches(switches: hooks::Switches) -> hooks::Switches {
+    switches
+        .with(crate::firefight::feature::FEATURE, false)
+        .with(crate::forge_glue::FEATURE, false)
+}
+
 /// Audible-audio setup on DirectSound's mixer, every host's that plays
 /// sound (boot's audible path, the browser's `install_dsound`): the audio
 /// switches (`audio.hrtf`, `audio.distance_reverb`), then the game
@@ -273,6 +285,19 @@ mod tests {
         assert!(!mixer.lock().unwrap().distance_reverb());
     }
 
+    /// The browser's switches have Firefight and Forge off, so the lobby
+    /// offers neither mode; the native defaults have both on.
+    #[test]
+    fn the_browser_switches_turn_firefight_and_forge_off() {
+        let native = crate::registration::profile_switches(hooks::Switches::defaults(), false);
+        assert!(crate::firefight::feature::enabled(&native));
+        assert!(crate::forge_glue::enabled(&native));
+        let browser = browser_switches(native);
+        assert!(!crate::firefight::feature::enabled(&browser));
+        assert!(!crate::forge_glue::enabled(&browser));
+        assert!(!local_forge(&browser, None, false, false, false));
+    }
+
     /// The browser's settings (`web_runtime::page_settings`): the page's
     /// text in, a settings page's save into the store's text, and that text
     /// loads back with the save, for every setting the game defines.
@@ -305,7 +330,7 @@ mod tests {
             ..Default::default()
         })
         .unwrap();
-        let switches = crate::registration::profile_switches(hooks::Switches::defaults(), false);
+        let switches = browser_switches(crate::registration::profile_switches(hooks::Switches::defaults(), false));
         let mut features = hooks::Registry::new(switches);
         let nowhere = Path::new("");
         let game = register_game(

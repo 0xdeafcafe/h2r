@@ -292,8 +292,13 @@ boot's order: `register_core`, the render stream, `register_late`, Forge
 (`registration::local_forge`), the simulation (`SimNative`, the lightmap
 store), the viewer skips and, in a `gpu` build that presents, the frame
 step (`RenderFrame`). `services::install_plan` calls `register_game` with
-`registration::profile_switches(Switches::defaults(), false)` and these
-services:
+`registration::profile_switches(Switches::defaults(), false)` under
+`plan::browser_switches`, which turns Firefight and Forge off: each needs a
+kit built from the disc into a data root (the table under "Content"), and
+no pre-built kit comes from Live. So the lobby offers neither mode
+(`lobby_tabs::Present`), the main menu has no FIREFIGHT row, and their
+pages and content packages are left out; the game shows nothing that
+cannot start. The plan takes these services:
 
 | Service | The page's | The native host's |
 |---|---|---|
@@ -386,8 +391,8 @@ rather than left out silently:
 |---|---|
 | `map` and `map-patch` items built to `<data>/maps/` before the VFS mounts (`boot::packages::prepare_maps`; the content stage, `content/stage`) | the build writes map packages under the data root, which `new_maps::install_at_boot` then installs to `T:\$c` |
 | `convert` items (the Halo 1 maps, the Map Pack) | their input is a second disc and their output is under the data root |
-| Forge's session kit: a Forge-mode start builds the map with the `forge_kit` recipe (`game::map_variant::pick_kit`, boot's `forge_maps::DiscMaps`, feature `test-maps`) | `forge_build` reads the disc by path and writes the built package to `<data>/maps/forge-*`; boot installs the builder outside the plan, so the browser has none and the start is refused by name |
-| Firefight's ground (`firefight_kit::ground`, boot's `ground_builder`, feature `test-maps`) | the same: a build over the disc's maps into the data root |
+| Forge's session kit: a Forge-mode start builds the map with the `forge_kit` recipe (`game::map_variant::pick_kit`, boot's `forge_maps::DiscMaps`, feature `test-maps`) | `forge_build` reads the disc by path and writes the built package to `<data>/maps/forge-*`; boot installs the builder outside the plan. Forge is switched off in the browser (`plan::browser_switches`), so no Forge start is offered |
+| Firefight's ground (`firefight_kit::ground`, boot's `ground_builder`, feature `test-maps`) | the same: a build over the disc's maps into the data root. Firefight is switched off in the browser with Forge |
 | Saved map variants and Forge documents (`forge::files`, `<data>/map-variants/`) | `forge::files` writes with `std::fs` (temporary files, hard links, `canonicalize`), which has no file system on wasm32; a Files seam over OPFS is the next step |
 
 ### The agent API

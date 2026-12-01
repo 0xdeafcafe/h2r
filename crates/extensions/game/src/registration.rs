@@ -131,7 +131,7 @@ pub fn local_forge(
     host_light: bool,
     lockstep: bool,
 ) -> bool {
-    switches.feature("forge", true)
+    switches.feature(crate::forge_glue::FEATURE, true)
         && !host_light
         && !lockstep
         && match film {
