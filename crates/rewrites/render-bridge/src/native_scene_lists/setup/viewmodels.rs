@@ -91,7 +91,7 @@ fn extract(
     scratch.set_u32(records::COUNT, 0)?;
     scratch.set_u32(records::ATTACHMENT_COUNT, 0)?;
     scratch.set_u32(records::CURRENT_VIS, MAIN_VIS)?;
-    let walk = Walk { scene, ancestors: Vec::new(), private_groups: 0, records: Default::default() };
+    let walk = Walk { scene, ancestors: Vec::new(), private_groups: 0, records: Default::default(), overlaid: Default::default() };
     // The shield impact and overshield: the visit draws the arms' model
     // again with each overlay's shader on records with bit 15, before
     // the base records (`Walk::visit`, `0x0004bf8f`..`0x0004c032`).

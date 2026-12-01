@@ -347,6 +347,7 @@ fn setup(m: &dyn GuestMemory, cpu: &CpuAbi, lod: LodDetail) -> Result<Output> {
             ancestors: Vec::new(),
             private_groups: 0,
             records: Default::default(),
+            overlaid: Default::default(),
         }
         .visit(&mut staged, handle, &prepared, state, descend, false)?;
     }
@@ -661,12 +662,13 @@ fn model_records(
     overlay.set_u32(records::COUNT, 0)?;
     overlay.set_u32(records::ATTACHMENT_COUNT, 0)?;
     overlay.set_u32(records::CURRENT_VIS, MAIN_VIS)?;
-    let mut walk = Walk { scene, ancestors: Vec::new(), private_groups: 0, records: Default::default() };
+    let mut walk = Walk { scene, ancestors: Vec::new(), private_groups: 0, records: Default::default(), overlaid: Default::default() };
     if attachments {
         walk.visit(&mut overlay, handle, &prepared, state, true, false)?;
     } else {
         walk.emit(&mut overlay, &prepared, state, true)?;
     }
+    let overlaid = walk.overlaid.take();
     let count = overlay.u32(records::COUNT)?;
     // one_frame draws each part in the layers its item names.
     let (mut parts, mut skipped) = match parts {
@@ -692,9 +694,17 @@ fn model_records(
             },
         ))?;
         // An object's overlay pass and its base records are not adjacent
-        // (the pass walks the children between them), and the caller keeps
-        // one entry per (object, model): they join the first entry.
-        let slot = match models.iter().position(|(object, datum, _)| (object.handle, *datum) == (owner, model)) {
+        // (the pass walks the children between them) and the caller keeps
+        // one entry per (object, model), so only an overlaid object's
+        // records join its first entry; other objects keep retail's
+        // record-order entries (a second record group stays its own).
+        let joins = |object: u32| overlaid.contains(&object);
+        let found = if joins(owner) {
+            models.iter().position(|(object, datum, _)| (object.handle, *datum) == (owner, model))
+        } else {
+            models.len().checked_sub(1).filter(|&l| (models[l].0.handle, models[l].1) == (owner, model))
+        };
+        let slot = match found {
             Some(slot) => slot,
             None => {
             let mut frame = objects::read_object(&read, owner).ok_or(Refusal::ObjectModel(
@@ -742,6 +752,9 @@ struct Walk<'a> {
     /// lighting points into: a private walk's records name no owner the
     /// guest's bodies confirm (`viewmodels::extract`).
     records: std::cell::RefCell<Vec<WrittenRecord>>,
+    /// Objects that drew a function overlay pass: their base records come
+    /// after the pass's (children between), and join its entry.
+    overlaid: std::cell::RefCell<Vec<u32>>,
 }
 
 /// A render record `Walk::emit` wrote.
@@ -775,6 +788,7 @@ impl Walk<'_> {
                 }));
             }
             if let Some(overlay) = &prepared.function_overlay {
+                self.overlaid.borrow_mut().push(handle);
                 // The cookie-3 group belongs to the overlay pass alone: the
                 // base record below keeps the object's own group (31, no
                 // cookie) and so draws its own materials in the opaque and
