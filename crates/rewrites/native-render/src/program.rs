@@ -2477,6 +2477,18 @@ impl Gpu {
         self.textures_with(device, page, &HashMap::new(), frames, None)
     }
 
+    /// [`Gpu::textures_supplied`] with `frames`' views at the bitmap
+    /// stages an animated frame selects: a pass that samples both.
+    pub(crate) fn textures_supplied_framed(
+        &self,
+        device: &wgpu::Device,
+        page: Option<&wgpu::TextureView>,
+        supplied: &HashMap<usize, wgpu::TextureView>,
+        frames: [Option<&wgpu::TextureView>; 4],
+    ) -> Option<wgpu::BindGroup> {
+        self.textures_with(device, page, supplied, frames, None)
+    }
+
     /// Uploads `image` as stage `n` samples it (its signed channels
     /// biased as the stage's own image is): one image of an animated
     /// frame's bitmap.

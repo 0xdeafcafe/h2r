@@ -943,7 +943,9 @@ struct FogMaterial {
     groups: HashMap<Option<LightmapKey>, Vec<Option<wgpu::BindGroup>>>,
     /// The texture group of each pass that samples an engine texture, by
     /// page and pass, made for the view being drawn ([`FogSet::supply`]).
-    supplied: HashMap<(Option<LightmapKey>, usize), wgpu::BindGroup>,
+    /// A pass with animated frames too has one per choice of frame images
+    /// (the key's last field, as `frame_groups`').
+    supplied: HashMap<(Option<LightmapKey>, usize, [Option<u32>; 4]), wgpu::BindGroup>,
     /// Per pass, every image of each stage an animated frame reaches
     /// ([`FogProgram::frames`]), in image order; empty for the others.
     frame_views: Vec<[Vec<wgpu::TextureView>; 4]>,
@@ -989,11 +991,12 @@ impl FogMaterial {
         &'a self, groups: &'a [Option<wgpu::BindGroup>], lightmap: Option<LightmapKey>, n: usize,
         sample: Option<&LayerConstants>,
     ) -> Result<&'a wgpu::BindGroup, &'static str> {
-        if engine_stages(&self.passes[n].0.program).iter().any(Option::is_some) {
-            return self.supplied.get(&(lightmap, n)).ok_or("a layer pass's engine textures were not supplied for the view");
-        }
+        let engine = engine_stages(&self.passes[n].0.program).iter().any(Option::is_some);
         let views = &self.frame_views[n];
         if views.iter().all(Vec::is_empty) {
+            if engine {
+                return self.supplied.get(&(lightmap, n, [None; 4])).ok_or("a layer pass's engine textures were not supplied for the view");
+            }
             return groups.get(n).and_then(Option::as_ref).ok_or("a selected layer pass's textures did not bind");
         }
         let frames = sample.ok_or("a layer pass with animated frames has no sample")?.frames();
@@ -1007,6 +1010,9 @@ impl FogMaterial {
                 crate::layer_pass::frame_image(frame, v.len() as u32)
                     .ok_or("an animated frame binds the rasterizer default texture")?,
             );
+        }
+        if engine {
+            return self.supplied.get(&(lightmap, n, choice)).ok_or("a layer pass's engine textures were not supplied for the view");
         }
         self.frame_groups.get(&(lightmap, n, choice)).ok_or("an animated frame's texture group did not bind")
     }
@@ -1167,12 +1173,6 @@ impl FogSet {
                     left_out.insert(material, "its material's frame stages have no frame choice");
                     continue 'material;
                 }
-                // A pass's frame images and its per-view engine textures
-                // are not bound together.
-                if p.frames.iter().any(Option::is_some) && engine_stages(&g.program).iter().any(Option::is_some) {
-                    left_out.insert(material, "its material mixes frame images with per-view engine textures");
-                    continue 'material;
-                }
                 frame_views.push(views);
                 // A placement's draws take the rigid program, one holder
                 // per pass with its own pipeline keys
@@ -1230,7 +1230,9 @@ impl FogSet {
                 // Every choice of frame images, for each pass with frames.
                 let mut framed = Some(Vec::new());
                 for (n, ((g, _, _), views)) in m.passes.iter().zip(&m.frame_views).enumerate() {
-                    if views.iter().all(Vec::is_empty) {
+                    // A pass with engine textures makes its frame groups per
+                    // view ([`FogSet::supply`]).
+                    if views.iter().all(Vec::is_empty) || engine_stages(&g.program).iter().any(Option::is_some) {
                         continue;
                     }
                     let counts = views.each_ref().map(|v| (!v.is_empty()).then_some(v.len() as u32));
@@ -1330,11 +1332,17 @@ impl FogSet {
                     };
                     supplied.insert(stage, view.clone());
                 }
+                // One group per choice of frame images (one with none).
+                let counts = m.frame_views[n].each_ref().map(|v| (!v.is_empty()).then_some(v.len() as u32));
+                let choices = frame_choices(counts).ok_or("a pass's frame choices pass the limit")?;
                 for &lightmap in &pages_used {
                     let page = lightmap.and_then(|k| pages.get(&k)).map(|t| t.create_view(&wgpu::TextureViewDescriptor::default()));
-                    let group = m.passes[n].0.textures_supplied(device, page.as_ref(), &supplied)
-                        .ok_or("a pass's engine texture group did not bind")?;
-                    m.supplied.insert((lightmap, n), group);
+                    for choice in &choices {
+                        let chosen = std::array::from_fn(|k| choice[k].and_then(|i| m.frame_views[n][k].get(i as usize)));
+                        let group = m.passes[n].0.textures_supplied_framed(device, page.as_ref(), &supplied, chosen)
+                            .ok_or("a pass's engine texture group did not bind")?;
+                        m.supplied.insert((lightmap, n, *choice), group);
+                    }
                 }
             }
         }
@@ -2645,7 +2653,7 @@ mod selection_tests {
         let views = HashMap::from([(20u8, target.create_view(&wgpu::TextureViewDescriptor::default()))]);
         set.supply(&ctx.device, &views, &selected).unwrap();
         let m = &set.materials[&0];
-        assert!(m.supplied.contains_key(&(None, 0)));
+        assert!(m.supplied.contains_key(&(None, 0, [None; 4])));
         assert!(m.textures(&m.groups[&None], None, 0, None).is_ok());
     }
 
@@ -2671,7 +2679,7 @@ mod selection_tests {
             let image = crate::gpu::Image::solid([255; 4]);
             set.set_default_texture(crate::gpu::texture(&ctx.device, &ctx.queue, &image, "default"));
             set.supply(&ctx.device, &HashMap::new(), &selected).unwrap();
-            assert!(set.materials[&0].supplied.contains_key(&(None, 0)), "{id}");
+            assert!(set.materials[&0].supplied.contains_key(&(None, 0, [None; 4])), "{id}");
         }
         // Another id still needs its own view.
         let m = material(15, vec![vec![engine_pass(20)]]);
@@ -2758,6 +2766,69 @@ mod selection_tests {
         );
         assert!(m.textures(groups, None, 0, None).is_err(), "a framed pass needs its sample");
         assert!(m.textures(groups, None, 0, Some(&frame(-1.5))).is_err(), "the default texture is not bound");
+    }
+
+    /// A pass that samples an animated bitmap frame at one stage and a
+    /// per-view engine texture at another (a layer 15 BSP part's material)
+    /// has a shader-set entry: `supply` makes a group per frame image with
+    /// the view's texture, and the sample's frame picks one.
+    #[test]
+    fn a_pass_mixing_frame_images_and_engine_textures_has_an_entry() {
+        use crate::layer_pass::tests::{animated, identity, timed};
+        use tags::material::{AnimationKind, FrameStage, StageTexture, TextureSource};
+        let bitmap = TagId(0xe011_0012);
+        let mut i = imp(0, &[state(CULL_MODE, CW)]);
+        i.stage_states = implementation(Vec::new(), 1).stage_states;
+        i.textures[0] = Some(StageTexture {
+            source: TextureSource::Bitmap { bitmap, image: 0, lod_offset: 0.0 },
+            size: None,
+            stage_size: None,
+        });
+        let mut target = animated(AnimationKind::Bitmap, &[(0, 0)]);
+        target.stages = vec![FrameStage { stage: 0, images: 3 }];
+        i.animated = vec![target];
+        let m = material(15, vec![vec![i]]);
+        let props = [timed(4.0, identity([0.0, 8.0], 0))];
+        let pass = sampled_layer_passes(&m, 15, Selection::default(), &props).unwrap().remove(0);
+        let mut program = FogProgram::compile(&pass, &super::tests::cluster_code()).unwrap();
+        program.program.dims[0] = Some(shaders::psh::TextureDim::D2);
+        program.program.dims[1] = Some(shaders::psh::TextureDim::D2);
+        program.program.stages[1] = Stage::Engine(20);
+        assert_eq!(engine_stages(&program.program), [None, Some(20), None, None]);
+        let Ok(ctx) = gfx::GfxContext::headless() else { return };
+        let world = super::tests::world();
+        let parts: super::tests::Parts =
+            super::tests::parts(&world).into_iter().filter(|((o, _), _)| matches!(o, Owner::Cluster(_))).collect();
+        let mut set = FogSet::new(
+            &ctx.device, &ctx.queue, &world, parts, [(0, vec![program])].into(),
+            &mut |s| match s {
+                Stage::Bitmap { image, .. } => Some(Image::solid([image as u8 * 80, 0, 0, 255])),
+                _ => None,
+            },
+            &mut |_| None,
+        );
+        assert_eq!(set.len(), 1, "the mixed material is in the set");
+        assert!(set.refusal(Owner::Cluster(0), 0).is_none());
+        let selected = [(Owner::Cluster(0), 0)];
+        let target = ctx.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("refraction"),
+            size: wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let views = HashMap::from([(20u8, target.create_view(&wgpu::TextureViewDescriptor::default()))]);
+        set.supply(&ctx.device, &views, &selected).unwrap();
+        let m = &set.materials[&0];
+        assert_eq!(m.supplied.len(), 3, "a group per frame image");
+        let frame = |f: f32| {
+            LayerConstants::from_implementation(&implementation(Vec::new(), 0)).with_frames([Some(f), None, None, None])
+        };
+        let chosen = m.textures(&m.groups[&None], None, 0, Some(&frame(4.0))).unwrap();
+        assert!(std::ptr::eq(chosen, &m.supplied[&(None, 0, [Some(1), None, None, None])]));
     }
 }
 
