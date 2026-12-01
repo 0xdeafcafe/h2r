@@ -180,7 +180,8 @@ impl DeleteHost for DeleteCalls {
             .with_frame(GuestCall::new(SALT_CHECK))
             .eax(u32::from(salt))
             .ecx(((handle as i32) >> 16) as u32)
-            .edx(salt as i16 as i32 as u32);
+            .edx(salt as i16 as i32 as u32)
+            .esi(handle);
         call(&self.cx, "effect salt check 177590", c).await;
     }
 
