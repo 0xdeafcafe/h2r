@@ -484,6 +484,7 @@ fn rust_function(lib: &mut Library, ram: &Ram, x: f32, r: f32) -> Result<u32, De
         fp: Fp::new(),
         depth: 0,
         scripts: false,
+        import_in_xmm0: false,
     };
     let v = e.function(&f, x.to_bits(), r.to_bits())?;
     if !e.fp.exact() {
@@ -733,6 +734,31 @@ fn base(v: f32) -> Answer {
         active,
         xmm0: Some(v.to_bits()),
     }
+}
+
+/// An answer a type level gave (weapon, unit, biped, projectile, device,
+/// the crate's component): `xmm0` is that handler's own, not the value.
+fn level(v: f32) -> Answer {
+    Answer { xmm0: None, ..base(v) }
+}
+
+#[test]
+fn only_the_base_level_leaves_its_value_in_xmm0() {
+    // Guest `bab40` returns from `108d90` with the handler's `xmm0`: a
+    // type level stores its value from another register, so the shadow
+    // check must not compare `xmm0` for it (a unit answered 1.0 with 0.16
+    // left in the register).
+    let (mut ram, mut lib) = world();
+    ram.set8(BODY + 0xaa, 3);
+    ram.set32(BODY + 0xb4, NONE);
+    ram.zero(COMPONENT_DATA + 3 * 0xa0, 0xa0);
+    ram.set32(BODY + 0xb4, 0x0005_0003);
+    ram.set32(COMPONENT_DATA + 3 * 0xa0 + 4, 0x2000);
+    let from_level = value(&mut lib, &ram, OBJECT, 200).unwrap();
+    assert_eq!(from_level.value, 1.0f32.to_bits());
+    assert_eq!(from_level.xmm0, None);
+    ram.setf(BODY + 0xf0, 0.5);
+    assert_eq!(value(&mut lib, &ram, OBJECT, 42).unwrap().xmm0, Some(0.5f32.to_bits()));
 }
 
 #[test]
@@ -1134,21 +1160,21 @@ fn a_weapons_magazine_and_its_rounds_digits() {
     let (mut ram, mut lib) = weapon_world();
     let tenth = f32::from_bits(levels::TENTH);
     // No magazine: zero.
-    assert_eq!(value(&mut lib, &ram, OBJECT, 124), Ok(base(0.0)));
-    assert_eq!(value(&mut lib, &ram, OBJECT, 160), Ok(base(0.0)));
+    assert_eq!(value(&mut lib, &ram, OBJECT, 124), Ok(level(0.0)));
+    assert_eq!(value(&mut lib, &ram, OBJECT, 160), Ok(level(0.0)));
     ram.set32(DEF + 0x2c0, 2);
     ram.set32(DEF + 0x2c4, 0xb000);
     ram.zero(0xb000, 0xc0);
     ram.set16(0xb000 + 0x0a, 40);
     ram.set16(BODY + 0x22c, 23);
-    assert_eq!(value(&mut lib, &ram, OBJECT, 124), Ok(base(23.0 / 40.0)));
+    assert_eq!(value(&mut lib, &ram, OBJECT, 124), Ok(level(23.0 / 40.0)));
     // Magazine 1 holds no rounds at most: zero.
-    assert_eq!(value(&mut lib, &ram, OBJECT, 122), Ok(base(0.0)));
-    assert_eq!(value(&mut lib, &ram, OBJECT, 160), Ok(base(2.0 * tenth)), "tens");
-    assert_eq!(value(&mut lib, &ram, OBJECT, 151), Ok(base(3.0 * tenth)), "ones");
+    assert_eq!(value(&mut lib, &ram, OBJECT, 122), Ok(level(0.0)));
+    assert_eq!(value(&mut lib, &ram, OBJECT, 160), Ok(level(2.0 * tenth)), "tens");
+    assert_eq!(value(&mut lib, &ram, OBJECT, 151), Ok(level(3.0 * tenth)), "ones");
     // More than the most: clamped to 1.
     ram.set16(BODY + 0x22c, 50);
-    assert_eq!(value(&mut lib, &ram, OBJECT, 124), Ok(base(1.0)));
+    assert_eq!(value(&mut lib, &ram, OBJECT, 124), Ok(level(1.0)));
 }
 
 #[test]
@@ -1157,27 +1183,27 @@ fn a_weapons_barrels_bits_and_body_floats() {
     ram.set32(DEF + 0x2d0, 1);
     ram.setf(BODY + 0x1b8, 0.25);
     ram.setf(BODY + 0x1b4, 1.5);
-    assert_eq!(value(&mut lib, &ram, OBJECT, 170), Ok(base(0.25)), "barrel 0 at +1b8");
-    assert_eq!(value(&mut lib, &ram, OBJECT, 140), Ok(base(0.0)), "past the barrel count");
-    assert_eq!(value(&mut lib, &ram, OBJECT, 130), Ok(base(1.0)), "barrel 0 at +1b4, clamped");
+    assert_eq!(value(&mut lib, &ram, OBJECT, 170), Ok(level(0.25)), "barrel 0 at +1b8");
+    assert_eq!(value(&mut lib, &ram, OBJECT, 140), Ok(level(0.0)), "past the barrel count");
+    assert_eq!(value(&mut lib, &ram, OBJECT, 130), Ok(level(1.0)), "barrel 0 at +1b4, clamped");
     // The aged barrel: zero unless its tick is at most one old.
     ram.set32(BODY + 0x248, 1233);
-    assert_eq!(value(&mut lib, &ram, OBJECT, 120), Ok(base(1.0)));
+    assert_eq!(value(&mut lib, &ram, OBJECT, 120), Ok(level(1.0)));
     ram.set32(BODY + 0x248, 1200);
-    assert_eq!(value(&mut lib, &ram, OBJECT, 120), Ok(base(0.0)));
+    assert_eq!(value(&mut lib, &ram, OBJECT, 120), Ok(level(0.0)));
     ram.set8(BODY + 0x16e, 2);
-    assert_eq!(value(&mut lib, &ram, OBJECT, 138), Ok(base(1.0)), "+16e bit 1");
-    assert_eq!(value(&mut lib, &ram, OBJECT, 149), Ok(base(0.0)), "+16e bit 2");
+    assert_eq!(value(&mut lib, &ram, OBJECT, 138), Ok(level(1.0)), "+16e bit 1");
+    assert_eq!(value(&mut lib, &ram, OBJECT, 149), Ok(level(0.0)), "+16e bit 2");
     ram.setf(BODY + 0x184, 0.375);
-    assert_eq!(value(&mut lib, &ram, OBJECT, 102), Ok(base(0.375)));
+    assert_eq!(value(&mut lib, &ram, OBJECT, 102), Ok(level(0.375)));
     ram.set8(BODY + 0x175, 51);
-    assert_eq!(value(&mut lib, &ram, OBJECT, 110), Ok(base(51.0 * (1.0 / 255.0))));
+    assert_eq!(value(&mut lib, &ram, OBJECT, 110), Ok(level(51.0 * (1.0 / 255.0))));
     // `10cf50`: +12c bit 0 set and bit 1 clear.
-    assert_eq!(value(&mut lib, &ram, OBJECT, 100), Ok(base(0.0)));
+    assert_eq!(value(&mut lib, &ram, OBJECT, 100), Ok(level(0.0)));
     ram.set8(BODY + 0x12c, 1);
-    assert_eq!(value(&mut lib, &ram, OBJECT, 100), Ok(base(1.0)));
+    assert_eq!(value(&mut lib, &ram, OBJECT, 100), Ok(level(1.0)));
     ram.set8(BODY + 0x12c, 3);
-    assert_eq!(value(&mut lib, &ram, OBJECT, 100), Ok(base(0.0)));
+    assert_eq!(value(&mut lib, &ram, OBJECT, 100), Ok(level(0.0)));
     // A name the weapon does not know: no level answers.
     assert_eq!(value(&mut lib, &ram, OBJECT, 172), Ok(UNANSWERED));
 }
@@ -1198,32 +1224,32 @@ fn a_weapons_triggers_and_the_most_of_its_values() {
     ram.setf(BODY + 0x180, 0.25);
     ram.setf(DEF + 0x164, 2.0);
     let trigger: f32 = 1.0 - 15.0 / 2.0 * (1.0f32 / 30.0);
-    assert_eq!(value(&mut lib, &ram, OBJECT, 115), Ok(base(trigger)), "trigger 0");
-    assert_eq!(value(&mut lib, &ram, OBJECT, 121), Ok(base(0.0)), "past the trigger count");
-    assert_eq!(value(&mut lib, &ram, OBJECT, 171), Ok(base(0.6)), "the most: barrel 1");
+    assert_eq!(value(&mut lib, &ram, OBJECT, 115), Ok(level(trigger)), "trigger 0");
+    assert_eq!(value(&mut lib, &ram, OBJECT, 121), Ok(level(0.0)), "past the trigger count");
+    assert_eq!(value(&mut lib, &ram, OBJECT, 171), Ok(level(0.6)), "the most: barrel 1");
     ram.setf(BODY + 0x180, 0.4);
-    assert_eq!(value(&mut lib, &ram, OBJECT, 111), Ok(base(0.8)), "the most: the heat");
+    assert_eq!(value(&mut lib, &ram, OBJECT, 111), Ok(level(0.8)), "the most: the heat");
     // A trigger in state 2 counts f + (1 - f) x body +188.
     ram.set8(BODY + 0x20c, 2);
     ram.setf(BODY + 0x188, 1.0);
-    assert_eq!(value(&mut lib, &ram, OBJECT, 111), Ok(base(1.0)));
+    assert_eq!(value(&mut lib, &ram, OBJECT, 111), Ok(level(1.0)));
     // The world's byte +82 makes it zero.
     ram.set8(WORLD + 0x82, 1);
-    assert_eq!(value(&mut lib, &ram, OBJECT, 171), Ok(base(0.0)));
+    assert_eq!(value(&mut lib, &ram, OBJECT, 171), Ok(level(0.0)));
 }
 
 #[test]
 fn a_weapons_multiplayer_value_is_zero_unless_it_needs_the_game_type() {
     let (mut ram, mut lib) = weapon_world();
-    assert_eq!(value(&mut lib, &ram, OBJECT, 114), Ok(base(0.0)), "not multiplayer");
+    assert_eq!(value(&mut lib, &ram, OBJECT, 114), Ok(level(0.0)), "not multiplayer");
     ram.set32(GAME + 8, 2);
     ram.set32(GAME + 0x180, 0);
     ram.set16(DEF + 0x290, 1);
-    assert_eq!(value(&mut lib, &ram, OBJECT, 123), Ok(base(0.0)), "game type not 9");
+    assert_eq!(value(&mut lib, &ram, OBJECT, 123), Ok(level(0.0)), "game type not 9");
     ram.set32(GAME + 0x180, 9);
     assert_eq!(value(&mut lib, &ram, OBJECT, 116), Err(Decline::Import), "162b70 is the guest's");
     ram.set16(BODY + 0x17e, 0xffff);
-    assert_eq!(value(&mut lib, &ram, OBJECT, 116), Ok(base(0.0)));
+    assert_eq!(value(&mut lib, &ram, OBJECT, 116), Ok(level(0.0)));
 }
 
 #[test]
@@ -1235,13 +1261,13 @@ fn a_crate_answers_through_its_physics_component() {
     let record = COMPONENT_DATA + 3 * 0xa0;
     ram.zero(record, 0xa0);
     ram.set32(BODY + 0xb4, 0x0005_0003);
-    assert_eq!(value(&mut lib, &ram, OBJECT, 200), Ok(base(0.0)));
+    assert_eq!(value(&mut lib, &ram, OBJECT, 200), Ok(level(0.0)));
     ram.set32(record + 4, 0x2000);
-    assert_eq!(value(&mut lib, &ram, OBJECT, 200), Ok(base(1.0)), "+4 bit 13");
+    assert_eq!(value(&mut lib, &ram, OBJECT, 200), Ok(level(1.0)), "+4 bit 13");
     ram.set8(record + 0x1b, 51);
     ram.set8(record + 0x1a, 255);
-    assert_eq!(value(&mut lib, &ram, OBJECT, 210), Ok(base(51.0 * (1.0 / 255.0))));
-    assert_eq!(value(&mut lib, &ram, OBJECT, 211), Ok(base(255.0 * (1.0 / 255.0))));
+    assert_eq!(value(&mut lib, &ram, OBJECT, 210), Ok(level(51.0 * (1.0 / 255.0))));
+    assert_eq!(value(&mut lib, &ram, OBJECT, 211), Ok(level(255.0 * (1.0 / 255.0))));
     assert_eq!(value(&mut lib, &ram, OBJECT, 212), Ok(UNANSWERED));
     // The base level is still first.
     ram.setf(BODY + 0xf0, 0.5);
@@ -1267,7 +1293,9 @@ fn typed_world(ty: u8) -> (Ram, Library) {
 
 /// The level answered `name` with `want`, active when above zero.
 fn answers(lib: &mut Library, ram: &Ram, name: u32, want: f32) {
-    assert_eq!(value(lib, ram, OBJECT, name), Ok(base(want)), "name {name}");
+    // Names below 100 are the base level's, which leaves its value in `xmm0`.
+    let want = if name < 100 { base(want) } else { level(want) };
+    assert_eq!(value(lib, ram, OBJECT, name), Ok(want), "name {name}");
 }
 
 #[test]
@@ -1499,7 +1527,7 @@ fn a_bipeds_names() {
     }
     answers(&mut lib, &ram, 402, (3.0f64.sqrt() / 2.0) as f32);
     let single = Env { x87_control: 0x007f, ..ENV };
-    assert_eq!(lib.value(&ram, single, OBJECT, 402), Ok(base(3.0f32.sqrt() / 2.0)), "single precision");
+    assert_eq!(lib.value(&ram, single, OBJECT, 402), Ok(level(3.0f32.sqrt() / 2.0)), "single precision");
     let extended = Env { x87_control: 0x037f, ..ENV };
     assert_eq!(lib.value(&ram, extended, OBJECT, 402), Err(Decline::Float));
     let unready = Env { x87_ready: false, ..ENV };

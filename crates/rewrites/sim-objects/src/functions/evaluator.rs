@@ -430,6 +430,7 @@ impl Library {
             fp: Fp::new(),
             depth: 0,
             scripts,
+            import_in_xmm0: false,
         };
         let answer = e.value(handle, name)?;
         if !e.fp.exact() {
@@ -644,6 +645,11 @@ struct Eval<'a, M: Memory> {
     /// Answer the scripted override from the script variable table
     /// instead of declining it.
     scripts: bool,
+    /// Whether the last [`Self::import`] answer came from `bcc20`, the one
+    /// import handler that leaves its value in `xmm0` (the others store
+    /// the value from another register and leave `xmm0` as their last
+    /// arithmetic did).
+    import_in_xmm0: bool,
 }
 
 impl<M: Memory> Eval<'_, M> {
@@ -770,7 +776,8 @@ impl<M: Memory> Eval<'_, M> {
                 value,
                 al: active,
                 active,
-                xmm0: Some(value),
+                // `babe4` returns at `baca5` with the handler's `xmm0`.
+                xmm0: self.import_in_xmm0.then_some(value),
             });
         }
         let tag = self.w(body)? & 0xffff;
@@ -844,6 +851,7 @@ impl<M: Memory> Eval<'_, M> {
                     return Err(Decline::Import);
                 };
                 if let Some(answer) = answer {
+                    self.import_in_xmm0 = handler == g.base_import;
                     return Ok(Some(answer));
                 }
             }
