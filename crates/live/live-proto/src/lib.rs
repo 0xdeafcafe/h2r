@@ -823,6 +823,15 @@ pub enum StreamMessage {
     CaughtUp {
         position: u64,
     },
+    /// A WebRTC signal waits in the reader's own inbox in `session`
+    /// (`GET /v1/sessions/{id}/rtc?after=`), `seq` its number. Only a
+    /// reader that authenticated as the signal's recipient hears it; it is
+    /// never replayed, so a reader that (re)connects reads its inboxes once
+    /// after `caught_up` (docs/live/live-hle/webrtc-peers.md).
+    Rtc {
+        session: String,
+        seq: u64,
+    },
 }
 
 /// Maximum records in one binary message on a batched ingest socket.
@@ -1127,6 +1136,11 @@ mod wire_tests {
         assert_eq!(
             serde_json::to_value(&m).unwrap(),
             serde_json::json!({"kind": "caught_up", "position": 7})
+        );
+        let m = StreamMessage::Rtc { session: "s1".into(), seq: 9 };
+        assert_eq!(
+            serde_json::to_value(&m).unwrap(),
+            serde_json::json!({"kind": "rtc", "session": "s1", "seq": 9})
         );
         let c: ClientMessage = serde_json::from_str(r#"{"kind":"auth","token":"t"}"#).unwrap();
         assert_eq!(c, ClientMessage::Auth { token: "t".into() });

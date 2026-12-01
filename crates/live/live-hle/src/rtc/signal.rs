@@ -1,5 +1,6 @@
 //! Signalling over Live: `POST` and `GET /v1/sessions/{id}/rtc`, each with
-//! a fresh `sessions.rtc` token (a token is good once).
+//! a fresh `sessions.rtc` token (a token is good once), and the notice
+//! socket's address and auth message (`/v1/stream?only=rtc`, notices.rs).
 
 use std::{sync::Arc, time::Duration};
 
@@ -46,17 +47,36 @@ impl Signer {
         self.xuid
     }
 
-    fn bearer(&self) -> String {
+    fn token(&self, method: &str) -> String {
         let author = Author::Account {
             xuid: self.xuid,
             server: self.server.clone(),
         }
         .to_string();
         let now = time::OffsetDateTime::now_utc().unix_timestamp();
-        format!(
-            "Bearer {}",
-            issue_token(&self.key, &author, &self.server, lxm::SESSIONS_RTC, now)
-        )
+        issue_token(&self.key, &author, &self.server, method, now)
+    }
+
+    fn bearer(&self) -> String {
+        format!("Bearer {}", self.token(lxm::SESSIONS_RTC))
+    }
+
+    /// The notice socket's auth message: a fresh `read` token.
+    pub(crate) fn stream_auth(&self) -> String {
+        serde_json::json!({"kind": "auth", "token": self.token(lxm::READ)}).to_string()
+    }
+
+    /// The notice socket: `/v1/stream?only=rtc` on the API's host, `ws`
+    /// for `http` and `wss` for `https`.
+    pub(crate) fn stream_url(&self) -> String {
+        let base = if let Some(rest) = self.api.strip_prefix("https://") {
+            format!("wss://{rest}")
+        } else if let Some(rest) = self.api.strip_prefix("http://") {
+            format!("ws://{rest}")
+        } else {
+            self.api.clone()
+        };
+        format!("{base}/stream?only=rtc")
     }
 
     fn url(&self, session: &str) -> String {

@@ -14,12 +14,13 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use live_proto::sign::TOKEN_LEEWAY_S;
-use live_proto::{ClientMessage, ErrorCode, StreamMessage};
+use live_proto::{ClientMessage, ErrorCode, StreamMessage, Xuid};
 use serde::{Deserialize, Serialize};
 
 use crate::app::{ApiError, Live};
 use crate::games::{LiveFrame, WsText};
 use crate::packed::{Follow, GameBatch, Tick};
+use crate::rtc::Notice;
 use crate::sessions::Viewer;
 use crate::store::{Query, RecordedEvent};
 
@@ -49,6 +50,10 @@ pub struct StreamFilter {
     /// too, so the reader sees what that account may (a private server
     /// always asks for one).
     pub auth: bool,
+    /// `?only=rtc`: no events or frames, only the reader's WebRTC signal
+    /// notices (`StreamMessage::Rtc`) and `caught_up`; always authenticated.
+    #[serde(default)]
+    pub rtc_only: bool,
 }
 
 fn invalid(m: &str) -> ApiError {
@@ -80,6 +85,14 @@ impl StreamFilter {
                     .map_err(|_| invalid("from must be a position"))
             })
             .transpose()?;
+        let rtc_only = match p.get("only").map(String::as_str) {
+            None | Some("") => false,
+            Some("rtc") => true,
+            Some(_) => return Err(invalid("only must be rtc")),
+        };
+        if rtc_only && matches!(p.get("frames").map(String::as_str), Some("packed")) {
+            return Err(invalid("only=rtc carries no frames"));
+        }
         Ok(StreamFilter {
             from,
             stream: p.get("stream").filter(|s| !s.is_empty()).cloned(),
@@ -96,8 +109,14 @@ impl StreamFilter {
                 Some("8") => true,
                 Some(_) => return Err(invalid("frame_version must be 7 or 8")),
             },
-            auth: matches!(p.get("auth").map(String::as_str), Some("1" | "true")),
+            auth: rtc_only || matches!(p.get("auth").map(String::as_str), Some("1" | "true")),
+            rtc_only,
         })
+    }
+
+    /// Whether log events and live frames go to this reader.
+    fn shows_log(&self) -> bool {
+        !self.rtc_only
     }
 
     pub fn query(&self, after: u64, limit: usize) -> Query {
@@ -145,6 +164,10 @@ pub struct Resume {
     /// An authenticated reader's token end (unix seconds): the socket closes then
     /// unless a fresh token comes.
     pub expires: Option<i64>,
+    /// The account an authenticated reader signed its token as: the one
+    /// whose WebRTC signal notices it hears.
+    #[serde(default)]
+    pub account: Option<Xuid>,
 }
 
 pub struct StreamSession {
@@ -153,6 +176,7 @@ pub struct StreamSession {
     probe: Query,
     viewer: Viewer,
     expires: Option<i64>,
+    account: Option<Xuid>,
     /// `None` until the reader is let in (after its auth message, when one
     /// is due) and caught up.
     last: Option<u64>,
@@ -179,6 +203,7 @@ impl StreamSession {
             probe,
             viewer: Viewer::Anonymous,
             expires: None,
+            account: None,
             last: None,
             follow: Follow::default(),
             registered: false,
@@ -196,6 +221,7 @@ impl StreamSession {
             .expires
             .or_else(|| (r.viewer != Viewer::Anonymous).then_some(0));
         s.last = r.last;
+        s.account = r.account;
         s
     }
 
@@ -205,6 +231,7 @@ impl StreamSession {
             last: self.last,
             viewer: self.viewer,
             expires: self.expires,
+            account: self.account,
         }
     }
 
@@ -254,6 +281,9 @@ impl StreamSession {
         }
         let mut cursor = self.last.or(self.filter.from).unwrap_or(head);
         let mut out = Vec::new();
+        if !self.filter.shows_log() {
+            cursor = head;
+        }
         if cursor < head {
             let batch = self
                 .live
@@ -309,8 +339,9 @@ impl StreamSession {
             )),
         };
         match parsed {
-            Ok((viewer, exp)) => {
+            Ok((viewer, account, exp)) => {
                 self.viewer = viewer;
+                self.account = account;
                 self.expires = Some(exp);
                 Ok(waiting)
             }
@@ -340,7 +371,7 @@ impl StreamSession {
             return None;
         }
         *last = e.position;
-        (self.probe.matches(e) && self.sees_event(e))
+        (self.filter.shows_log() && self.probe.matches(e) && self.sees_event(e))
             .then(|| self.live.wire_for(e, self.viewer))
             .flatten()
             .map(|w| Out::json(&StreamMessage::Event { event: Box::new(w) }))
@@ -349,10 +380,22 @@ impl StreamSession {
     /// A live frame, for a JSON reader.
     pub fn on_frame(&self, f: &LiveFrame) -> Option<Out> {
         (self.is_open()
+            && self.filter.shows_log()
             && !self.filter.packed
             && self.filter.shows_game(&f.frame.game_id)
             && self.live.frame_shows(f, self.viewer))
         .then(|| Out::Text(f.json_message()))
+    }
+
+    /// A WebRTC signal held for an account: told to that account's own
+    /// open readers (`StreamMessage::Rtc`), and to no one else.
+    pub fn on_rtc(&self, n: &Notice) -> Option<Out> {
+        (self.is_open() && self.account == Some(n.to)).then(|| {
+            Out::json(&StreamMessage::Rtc {
+                session: n.session.clone(),
+                seq: n.seq,
+            })
+        })
     }
 
     /// A tick of every game's packed frames, for a packed reader.
@@ -494,6 +537,10 @@ mod tests {
         );
         assert!(StreamFilter::from_params(&params(&[("from", "x")])).is_err());
         assert!(StreamFilter::from_params(&params(&[("frames", "xml")])).is_err());
+        let rtc = StreamFilter::from_params(&params(&[("only", "rtc")])).unwrap();
+        assert!(rtc.rtc_only && rtc.auth, "a notice reader always authenticates");
+        assert!(StreamFilter::from_params(&params(&[("only", "rtc"), ("frames", "packed")])).is_err());
+        assert!(StreamFilter::from_params(&params(&[("only", "events")])).is_err());
     }
 
     #[tokio::test]
@@ -659,6 +706,7 @@ mod tests {
                 last: Some(0),
                 viewer: Viewer::Anonymous,
                 expires: Some(1_000),
+                account: None,
             },
         );
         assert_eq!(s.deadline(), Some(1_000 + TOKEN_LEEWAY_S));

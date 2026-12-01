@@ -469,14 +469,22 @@ impl Live {
         Ok((self.viewer_of(&author), account))
     }
 
-    /// The reader behind a `read` token sent on a stream, and the token's
-    /// expiry. The token is checked (and its `jti` spent) once.
-    pub fn read_viewer_until(&self, token: &str) -> Result<(Viewer, i64), ApiError> {
+    /// The reader behind a `read` token sent on a stream, the account it
+    /// signed as (None for the operator), and the token's expiry. The token
+    /// is checked (and its `jti` spent) once.
+    pub fn read_viewer_until(
+        &self,
+        token: &str,
+    ) -> Result<(Viewer, Option<live_proto::Xuid>, i64), ApiError> {
         let author = self.authenticate(Some(token), lxm::READ)?;
         let exp = live_proto::sign::Token::parse(token)
             .map(|t| t.claims.exp)
             .unwrap_or(0);
-        Ok((self.viewer_of(&author), exp))
+        let account = match &author {
+            Author::Account { xuid, .. } => Some(*xuid),
+            Author::Server(_) => None,
+        };
+        Ok((self.viewer_of(&author), account, exp))
     }
 
     /// [`wire_for`] against the current read model.

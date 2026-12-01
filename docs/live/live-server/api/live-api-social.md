@@ -437,6 +437,14 @@ serves them from the same in-memory `Live` as the native server.
   403. `GET` is open to any account allowed to send, and reads only its
   own inbox.
 - Responses are `Cache-Control: private, no-store`.
+- **Notices.** Each signal held is pushed to its recipient's own
+  [`/v1/stream`](#streams-websocket) sockets as `{"kind": "rtc", "session",
+  "seq"}` (`rtc::Notice`, `StreamSession::on_rtc`), so a client reads its
+  inbox when told and never polls it. A client holds `/v1/stream?only=rtc`
+  for this; any stream authenticated as the account hears its notices too.
+  Notices are not replayed: after each `caught_up` a client reads its
+  inboxes once. Both the native server (`http::run_stream`) and the
+  Worker's `LiveHub` (`sockets::pump`) fan them out.
 
 ## Streams (WebSocket)
 
@@ -448,7 +456,16 @@ as they are appended, then interleaves live frames:
 { "kind": "event", "event": { ...wire event... } }
 { "kind": "frame", "frame": { ...frame... } }
 { "kind": "caught_up", "position": 1042 }
+{ "kind": "rtc", "session": "…", "seq": 17 }
 ```
+
+`rtc` tells an authenticated reader that a [WebRTC signal](#webrtc-signalling)
+waits in its own inbox; no one else hears it, and it is never replayed.
+`?only=rtc` is a notice socket: no events or frames, only `caught_up` and
+the reader's `rtc` notices; it always authenticates (`auth` is implied, and
+`frames=packed` is refused). A notice socket that falls behind the
+server's notices (256) is closed with 1013, so the client reconnects and
+reads its inboxes again.
 
 `?games=<id>,<id>` limits frames to those games (events are always sent; they
 are small). Without it, frames for every live game are sent.

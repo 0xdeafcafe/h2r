@@ -312,3 +312,81 @@ async fn an_inbox_keeps_inbox_max_and_a_sender_is_rate_limited() {
     }
     assert_eq!(refused, Some(StatusCode::TOO_MANY_REQUESTS));
 }
+
+/// A notice-only `/v1/stream` socket (`?only=rtc`) for `who`, past its
+/// `caught_up`.
+async fn notices(
+    addr: std::net::SocketAddr,
+    h: &Harness,
+    who: &User,
+) -> tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>> {
+    use futures_util::SinkExt;
+    use tokio_tungstenite::tungstenite::Message;
+    let (mut ws, _) = tokio_tungstenite::connect_async(format!("ws://{addr}/v1/stream?only=rtc"))
+        .await
+        .unwrap();
+    let token = h.token(&who.key, &who.author, lxm::READ);
+    ws.send(Message::Text(json!({"kind": "auth", "token": token}).to_string().into()))
+        .await
+        .unwrap();
+    let first = next_text(&mut ws).await.expect("caught_up");
+    assert_eq!(first["kind"], "caught_up", "{first}");
+    ws
+}
+
+/// The next text message, or None after half a second of silence.
+async fn next_text<S>(ws: &mut S) -> Option<Value>
+where
+    S: futures_util::Stream<Item = Result<tokio_tungstenite::tungstenite::Message, tokio_tungstenite::tungstenite::Error>> + Unpin,
+{
+    use futures_util::StreamExt;
+    loop {
+        let msg = tokio::time::timeout(std::time::Duration::from_millis(500), ws.next())
+            .await
+            .ok()??
+            .unwrap();
+        if let tokio_tungstenite::tungstenite::Message::Text(t) = msg {
+            return Some(serde_json::from_str(&t).unwrap());
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_signal_is_a_notice_on_its_recipients_stream_and_no_one_elses() {
+    let h = harness().await;
+    let (host, joiner, other) = accounts(&h).await;
+    let id = session(&h, &host, Visibility::Public).await;
+    use std::future::IntoFuture;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(axum::serve(listener, h.app.clone()).into_future());
+
+    let mut host_ws = notices(addr, &h, &host).await;
+    let mut joiner_ws = notices(addr, &h, &joiner).await;
+    let mut other_ws = notices(addr, &h, &other).await;
+
+    // The joiner's offer lands in the host's inbox: the host is told.
+    let r = post(&h, &joiner, &id, offer("a1")).await;
+    let sent: Sent = serde_json::from_slice(&r.body).unwrap();
+    let n = next_text(&mut host_ws).await.expect("the host's notice");
+    assert_eq!(n, json!({"kind": "rtc", "session": id, "seq": sent.seq}));
+    assert_eq!(next_text(&mut joiner_ws).await, None, "the sender is not told");
+
+    // The host's answer lands in the joiner's: the joiner is told.
+    let answer = json!({"to": joiner.xuid, "link": "a1", "signal": {"kind": "answer", "sdp": "v=0"}});
+    let r = post(&h, &host, &id, answer).await;
+    let sent: Sent = serde_json::from_slice(&r.body).unwrap();
+    let n = next_text(&mut joiner_ws).await.expect("the joiner's notice");
+    assert_eq!(n, json!({"kind": "rtc", "session": id, "seq": sent.seq}));
+    assert_eq!(next_text(&mut host_ws).await, None);
+    // A third account in the session hears neither.
+    assert_eq!(next_text(&mut other_ws).await, None);
+
+    // An anonymous notice reader is refused: it must authenticate.
+    let (mut anon, _) = tokio_tungstenite::connect_async(format!("ws://{addr}/v1/stream?only=rtc"))
+        .await
+        .unwrap();
+    let r = post(&h, &joiner, &id, offer("a2")).await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert!(next_text(&mut anon).await.is_none_or(|v| v["kind"] != "rtc"));
+}

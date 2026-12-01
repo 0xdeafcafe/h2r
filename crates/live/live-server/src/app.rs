@@ -785,6 +785,12 @@ impl Live {
         self.feed.subscribe()
     }
 
+    /// WebRTC signals as they are held, for the recipients' `/v1/stream`
+    /// sockets (`rtc::Notice`).
+    pub fn rtc_notices(&self) -> broadcast::Receiver<Arc<crate::rtc::Notice>> {
+        self.rtc.notices()
+    }
+
     pub fn store(&self) -> &dyn Store {
         self.store.as_ref()
     }

@@ -17,12 +17,19 @@
 //! the network shows as base + n (`network/rtc.rs`). QoS lookups ride
 //! channel 2: the host answers them from its listeners, the joiner keeps
 //! the newest answer per session.
+//!
+//! Nothing polls the inbox: while it hosts or has a link, a console holds a
+//! notice socket to Live (`/v1/stream?only=rtc`, notices.rs) and reads a
+//! session's inbox only when told a signal waits there, and once after the
+//! socket (re)connects. Without that socket only a joiner whose link is
+//! still opening reads, every second, for at most [`CONNECT_WAIT`].
 
 // The page's peer: the browser's; compiled natively for its tests.
 #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 mod page;
 #[cfg(not(target_arch = "wasm32"))]
 mod native;
+mod notices;
 mod signal;
 pub use signal::Signer;
 
@@ -42,9 +49,12 @@ use timeline::host_clock::Instant;
 
 /// How long a link has to open.
 pub(crate) const CONNECT_WAIT: Duration = Duration::from_secs(30);
-/// How often the inbox is read while a link is opening, and otherwise.
-const STEP_BUSY: Duration = Duration::from_millis(250);
-const STEP_IDLE: Duration = Duration::from_secs(2);
+/// How often a round of signalling runs: the notice socket is drained and
+/// the links' own signals sent (no request unless there is something).
+const STEP: Duration = Duration::from_millis(50);
+/// Without a notice socket, a joiner's opening link reads its inbox this
+/// often; and a failed read is tried again after it.
+const FALLBACK_READ: Duration = Duration::from_secs(1);
 /// A joiner's link the title has not used for this long is closed (the
 /// title probes every session a search lists).
 const IDLE: Duration = Duration::from_secs(60);
@@ -207,11 +217,17 @@ struct Inner {
     hosted: Option<String>,
     /// Per session, the last signal read.
     cursors: BTreeMap<String, u64>,
+    /// Sessions whose inbox is to be read (a notice, or a reconnect).
+    wanted: BTreeSet<String>,
+    /// When the next read may go (after a failed one, or without notices).
+    read_at: Option<Instant>,
+    notices: Option<notices::Notices>,
     next_peer: u16,
     last_step: Option<Instant>,
     qos: Qos,
-    /// Signals sent, for the tests.
+    /// Signals sent and inbox reads, for the tests.
     sent: u64,
+    reads: u64,
 }
 
 /// A console's WebRTC links.
@@ -252,7 +268,8 @@ fn all() -> Vec<Arc<Links>> {
 }
 
 /// Once a frame in the browser ([`crate::Hle::tick`]): each console's
-/// links take what the page received, and the inbox is read when due.
+/// links take what the page received, and a round of signalling runs when
+/// due (the notice socket drained; an inbox read only when it said so).
 #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 pub(crate) fn tick() {
     for links in all() {
@@ -283,7 +300,11 @@ pub(crate) fn qos_lookup(address: SocketAddrV4, request: &[u8], wait: Duration) 
 impl Links {
     pub fn new(options: Options) -> Arc<Self> {
         let links = Arc::new_cyclic(|me| Self {
-            inner: Mutex::new(Inner { next_peer: 1, ..Inner::default() }),
+            inner: Mutex::new(Inner {
+                next_peer: 1,
+                notices: Some(notices::Notices::new(notices::open)),
+                ..Inner::default()
+            }),
             options,
             deliver: Mutex::new(None),
             answer_qos: Mutex::new(None),
@@ -617,42 +638,80 @@ impl Links {
         }
     }
 
-    /// Whether the inbox is due a read: often while a link opens, now and
-    /// then while there are links or a hosted session.
+    /// Whether a round of signalling is due ([`STEP`]).
     fn due(&self, now: Instant) -> bool {
-        let mut inner = lock(&self.inner);
-        let opening = inner.links.iter_mut().any(|l| l.transport.phase() == Phase::Connecting);
-        let every = if opening {
-            STEP_BUSY
-        } else if !inner.links.is_empty() || self.hosted(&inner).is_some() {
-            STEP_IDLE
-        } else {
-            return false;
-        };
-        inner
+        lock(&self.inner)
             .last_step
-            .is_none_or(|at| now.saturating_duration_since(at) >= every)
+            .is_none_or(|at| now.saturating_duration_since(at) >= STEP)
     }
 
-    /// One round of signalling: reads the inbox of each session with a link
-    /// (and the hosted one), hands each signal to its link or opens an
+    /// One round of signalling: keeps the notice socket while there is a
+    /// hosted session or a link, reads the inboxes it named (or, without
+    /// it, an opening joiner's), hands each signal to its link or opens an
     /// answering link for a new offer, sends every link's own signals, and
-    /// drops links that closed or never opened. Blocks on Live.
+    /// drops links that closed or never opened. Blocks on Live only for a
+    /// read or a send.
     pub fn step(&self) {
-        let (signer, sessions, hosted) = {
+        let now = Instant::now();
+        let (signer, reads, hosted) = {
             let mut inner = lock(&self.inner);
-            inner.last_step = Some(Instant::now());
-            let Some(signer) = self.signer(&inner) else { return };
-            let hosted = self.hosted(&inner);
+            let inner = &mut *inner;
+            inner.last_step = Some(now);
+            let signer = self.signer(inner);
+            let hosted = self.hosted(inner);
             let mut sessions: BTreeSet<String> = inner.links.iter().map(|l| l.session.clone()).collect();
             sessions.extend(hosted.clone());
-            (signer, sessions, hosted)
+            let listen = signer.as_ref().filter(|_| !sessions.is_empty());
+            let said = inner.notices.as_mut().map(|n| n.step(listen, now)).unwrap_or_default();
+            for notice in said {
+                match notice {
+                    notices::Notice::Ready => inner.wanted.extend(sessions.iter().cloned()),
+                    notices::Notice::Signal { session, seq } => {
+                        if sessions.contains(&session) && inner.cursors.get(&session).is_none_or(|c| seq > *c) {
+                            inner.wanted.insert(session);
+                        }
+                    }
+                }
+            }
+            inner.wanted.retain(|s| sessions.contains(s));
+            let listening = inner.notices.as_ref().is_some_and(notices::Notices::ready);
+            let read_due = inner.read_at.is_none_or(|at| now >= at);
+            if !listening && read_due {
+                // No notices: only a joiner still waiting for its answer reads.
+                for l in inner.links.iter_mut() {
+                    if l.role == Role::Offer && l.transport.phase() == Phase::Connecting {
+                        inner.wanted.insert(l.session.clone());
+                    }
+                }
+                if !inner.wanted.is_empty() {
+                    inner.read_at = Some(now + FALLBACK_READ);
+                }
+            }
+            let reads = if read_due && signer.is_some() {
+                std::mem::take(&mut inner.wanted)
+            } else {
+                BTreeSet::new()
+            };
+            let Some(signer) = signer else { return };
+            (signer, reads, hosted)
         };
-        for session in &sessions {
-            let after = lock(&self.inner).cursors.get(session).copied().unwrap_or(0);
-            if let Ok(inbox) = signer.read(session, after) {
-                for incoming in inbox.signals {
-                    self.incoming(session, hosted.as_deref() == Some(session.as_str()), incoming);
+        for session in &reads {
+            let after = {
+                let mut inner = lock(&self.inner);
+                inner.reads += 1;
+                inner.cursors.get(session).copied().unwrap_or(0)
+            };
+            match signer.read(session, after) {
+                Ok(inbox) => {
+                    for incoming in inbox.signals {
+                        self.incoming(session, hosted.as_deref() == Some(session.as_str()), incoming);
+                    }
+                }
+                Err(e) => {
+                    eprintln!("live: rtc: the inbox of session {session} was not read: {e}");
+                    let mut inner = lock(&self.inner);
+                    inner.wanted.insert(session.clone());
+                    inner.read_at = Some(Instant::now() + FALLBACK_READ);
                 }
             }
         }
@@ -745,6 +804,16 @@ impl Links {
     /// Signals this console sent (for the tests).
     pub fn signals_sent(&self) -> u64 {
         lock(&self.inner).sent
+    }
+
+    /// Inbox reads this console made (for the tests).
+    pub fn inbox_reads(&self) -> u64 {
+        lock(&self.inner).reads
+    }
+
+    /// Whether the notice socket is let in (for the tests).
+    pub fn listening(&self) -> bool {
+        lock(&self.inner).notices.as_ref().is_some_and(notices::Notices::ready)
     }
 }
 

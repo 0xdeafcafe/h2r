@@ -260,3 +260,52 @@ fn a_joiner_and_its_host_trade_datagrams_over_a_data_channel_signalled_through_l
     assert!(joiner_links.signals_sent() >= 1 && host_links.signals_sent() >= 1);
     drop(server);
 }
+
+/// A host that advertises holds Live's notice socket and makes no inbox
+/// read but the one after the socket is let in, however many rounds pass;
+/// a signal for it is a notice, and the notice one read.
+#[test]
+fn a_host_reads_its_inbox_only_when_live_says_a_signal_waits() {
+    let server = Server::new();
+    let host = server.account("RtcQuiet");
+    let joiner = server.account("RtcKnock");
+    let session = server.session(&host);
+    let (host_links, _rx) = console();
+    host_links.set_signer(Some(server.signer(&host)));
+    host_links.set_hosted(Some(session.clone()));
+    until("the notice socket", || {
+        host_links.step();
+        host_links.listening()
+    });
+    until("the read after connecting", || {
+        host_links.step();
+        host_links.inbox_reads() >= 1
+    });
+    assert_eq!(host_links.inbox_reads(), 1);
+
+    // Rounds with nothing told: no read.
+    for _ in 0..60 {
+        host_links.step();
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(host_links.inbox_reads(), 1, "no read without a notice");
+
+    // A signal lands in the host's inbox: one read.
+    let knock = Outgoing { to: None, link: "k1".into(), signal: Signal::Bye };
+    server.signer(&joiner).send(&session, &knock).unwrap();
+    until("the read the notice asks for", || {
+        host_links.step();
+        host_links.inbox_reads() >= 2
+    });
+    for _ in 0..15 {
+        host_links.step();
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(host_links.inbox_reads(), 2, "one notice, one read");
+
+    // Hosting nothing, the socket goes.
+    host_links.set_hosted(None);
+    host_links.step();
+    assert!(!host_links.listening());
+    drop(server);
+}

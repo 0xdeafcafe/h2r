@@ -21,6 +21,9 @@
 //!   roster. The host signals only an account that has signalled it and
 //!   whose signal is still held, or that is in the roster, or whose
 //!   invitation was accepted.
+//! - Each signal held is a notice on the recipient's own `/v1/stream`
+//!   sockets ([`Notice`], `StreamMessage::Rtc`), so a console reads its
+//!   inbox when told to and never polls it.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
@@ -66,13 +69,40 @@ impl Inner {
     }
 }
 
+/// A signal held for `to` in `session`: what a `/v1/stream` socket of
+/// that account is told (`StreamMessage::Rtc`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Notice {
+    pub session: String,
+    pub to: Xuid,
+    pub seq: u64,
+}
+
+/// Notices not yet taken by a slow stream before it lags (and misses some:
+/// a reader that lagged reads its inboxes again).
+const NOTICE_BACKLOG: usize = 256;
+
 /// The held signals.
-#[derive(Default)]
 pub struct Signals {
     inner: Mutex<Inner>,
+    notices: tokio::sync::broadcast::Sender<Arc<Notice>>,
+}
+
+impl Default for Signals {
+    fn default() -> Self {
+        Self {
+            inner: Mutex::default(),
+            notices: tokio::sync::broadcast::channel(NOTICE_BACKLOG).0,
+        }
+    }
 }
 
 impl Signals {
+    /// Every signal held from now on, as it is held.
+    pub fn notices(&self) -> tokio::sync::broadcast::Receiver<Arc<Notice>> {
+        self.notices.subscribe()
+    }
+
     /// Holds a signal from `from` for `to` in `session` until `now` plus
     /// the TTL; its `seq`. Refused when `from` has sent too many lately.
     pub fn push(
@@ -120,6 +150,13 @@ impl Signals {
         while q.len() > INBOX_MAX {
             q.pop_front();
         }
+        drop(g);
+        // No stream listening is no error: the reader catches up on connect.
+        let _ = self.notices.send(Arc::new(Notice {
+            session: session.to_string(),
+            to,
+            seq,
+        }));
         Ok(seq)
     }
 
@@ -339,6 +376,23 @@ mod tests {
         assert!(s.read("s", b, 0, 110 + SIGNAL_TTL_S).is_empty());
         assert_eq!(s.inboxes(), 0);
         assert!(!s.holds_from("s", b, a, 110 + SIGNAL_TTL_S));
+    }
+
+    #[test]
+    fn a_held_signal_is_a_notice_for_its_recipient() {
+        let s = Signals::default();
+        let mut notices = s.notices();
+        let seq = s.push("s", Xuid(1), Xuid(2), out("l"), 0).unwrap();
+        let n = notices.try_recv().unwrap();
+        assert_eq!(*n, Notice { session: "s".into(), to: Xuid(2), seq });
+        assert!(notices.try_recv().is_err());
+        // A refused signal is no notice.
+        for i in 1..SEND_MAX {
+            s.push("s", Xuid(1), Xuid(2 + u64::from(i)), out("l"), 0).unwrap();
+        }
+        while notices.try_recv().is_ok() {}
+        s.push("s", Xuid(1), Xuid(2), out("l"), 0).unwrap_err();
+        assert!(notices.try_recv().is_err());
     }
 
     #[test]

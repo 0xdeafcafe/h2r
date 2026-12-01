@@ -1,7 +1,7 @@
 # WebRTC peers
 
 Status: Partly built. Two native consoles trade datagrams over a str0m link signalled through Live (tested); the browser's half (the page's `RTCPeerConnection`) is built and unit-tested but has not run in a browser, and parties of three or more with a browser, host migration and TURN are not built.
-Code: `crates/live/live-hle/src/rtc/` (`Links`), `crates/live/live-hle/src/network/rtc.rs`, `crates/live/live-server/src/rtc.rs`, `crates/live/live-proto/src/rtc.rs`, `web/src/halo2/rtcPage.ts`, `web/src/halo2/rtcProxy.ts`. Tests: `rtc::tests` in live-hle, `crates/live/live-server/tests/rtc.rs`, `web/test/halo2/rtc.test.ts`.
+Code: `crates/live/live-hle/src/rtc/` (`Links`, `notices.rs`), `crates/live/live-hle/src/network/rtc.rs`, `crates/live/live-server/src/rtc.rs`, `crates/live/live-server/src/stream.rs` (`on_rtc`), `crates/live/live-proto/src/rtc.rs`, `web/src/halo2/rtcPage.ts`, `web/src/halo2/rtcProxy.ts`. Tests: `rtc::tests` and `rtc::notices::tests` in live-hle, `crates/live/live-server/tests/rtc.rs`, `web/test/halo2/rtc.test.ts`.
 Switch: none.
 
 A browser has no UDP, so a player in the browser reaches another player's
@@ -11,16 +11,26 @@ offer, answer and ICE candidates go through Live. A native console uses a
 link only for a browser peer; between native consoles the game's traffic
 stays plain UDP.
 
+Nothing polls an inbox. While a console hosts a session or has a link it
+holds a notice socket to Live, `/v1/stream?only=rtc`, and Live tells it
+there when a signal lands in its inbox; it reads that inbox then, and once
+each time the socket is let in (`caught_up`), for what came while it was
+down.
+
 ```mermaid
 sequenceDiagram
     participant J as Joiner (browser or native)
     participant L as Live /v1/sessions/{id}/rtc
     participant H as Host (native or browser)
+    H-->>L: /v1/stream?only=rtc (held while hosting)
+    J-->>L: /v1/stream?only=rtc (held while it has a link)
     J->>L: POST offer (to: host, link)
-    H->>L: GET ?after= (every 2 s while hosting)
+    L-->>H: notice {kind: rtc, session, seq}
+    H->>L: GET ?after=
     L-->>H: offer from J
     H->>L: POST answer (to: J), candidates
-    J->>L: GET ?after= (every 250 ms while opening)
+    L-->>J: notice
+    J->>L: GET ?after=
     L-->>J: answer, candidates
     J-->>H: ICE (host and STUN candidates), DTLS, SCTP
     J->>H: data channel "h2": [channel byte][datagram]
@@ -32,7 +42,7 @@ sequenceDiagram
 |---|---|---|
 | When | The title registers the host's XNADDR (`XNetXnAddrToInAddr`) or looks it up (`XNetQosLookup`) and the peer goes over a link (`Network::rtc_peer`) | Its Live client advertises a session (`client/publication.rs`, `rtc::set_hosted`); an offer for it opens an answering link (`Links::incoming`) |
 | The peer's address | The host's XNADDR endpoint (its XNet base, and `inaOnline`) | `10.78.x.y:3074`, one per link (`live_proto::rtc::PEER_NET`) |
-| Signalling | `Links::step` reads the inbox every 250 ms while a link opens, every 2 s otherwise | the same |
+| Signalling | `Links::step` runs every 50 ms: drains the notice socket (`rtc/notices.rs`), reads an inbox only for a notice or after `caught_up`, and posts the links' own signals | the same |
 | QoS (channel 2) | `rtc::qos_lookup` sends the lookup over the link and answers from the newest reply, as the browser's tunnel does | answered from its listeners (`qos::answer_lookup`), as its responder would |
 
 - **Which peers.** A browser (feature `memory-sockets` too) sends every
@@ -58,6 +68,18 @@ sequenceDiagram
   page socket (`net_rtc_open`, `live_net::page::rtc`): texts are signals
   (and the page's `{"kind":"open"}` and `{"kind":"closed"}`), binaries are
   frames. `rtc::tick` takes them once a frame (`Hle::tick`).
+- **Notices.** `Notices` holds `/v1/stream?only=rtc` while the console
+  has a signer and a hosted session or a link, authenticates with a
+  `read` token and sends a fresh one every 40 s (a token lasts 60 s),
+  and reconnects after a close, waiting 1 s doubling to 30 s. Natively the
+  socket is tungstenite on a thread of its own (`notices::native`); in the
+  browser it is the page's (`live_net::page::websocket`). A notice for a
+  `seq` the console has read is dropped; a failed read is tried again
+  after 1 s.
+- **Without notices.** While the socket is not let in (Live unreachable,
+  the page has no transport), only a joiner whose link is still opening
+  reads its inbox, every second, for at most the 30 s a link has to open.
+  A host reads nothing until the socket is back.
 - **Ending.** A link closes when the title unregisters the session's key,
   at `XNetCleanup`, on the peer's `bye` or closed channel, when it has not
   opened in 30 s, and (a joiner's) when the title has not used it for 60 s.
@@ -68,6 +90,7 @@ sequenceDiagram
 |---|---|
 | `POST /v1/sessions/{id}/rtc` | one `rtc::Outgoing` (`to`: none for the host; `link`; `signal`); a `sessions.rtc` token ([WebRTC signalling](../live-server/api/live-api-social.md#webrtc-signalling)) |
 | `GET /v1/sessions/{id}/rtc?after=` | the caller's `rtc::Inbox`; each request mints a fresh token (`rtc::Signer`) |
+| `GET /v1/stream?only=rtc` | the notice socket: `{"kind":"auth"}` with a `read` token, then `caught_up` and `{"kind":"rtc","session","seq"}` per signal held for this account ([Streams](../live-server/api/live-api-social.md#streams-websocket)) |
 | `Signal` | `offer {sdp}`, `answer {sdp}`, `candidate {candidate, mid}`, `bye` |
 | Data channel | label `h2`, `ordered: false`, `maxRetransmits: 0`; one datagram per message |
 | `net_rtc_open(id, ptr, len)` | the worker's import: `{"role": "offer"|"answer", "ice": [urls]}`; `net_ws_send` and `net_ws_close` take the link |
@@ -85,8 +108,11 @@ sequenceDiagram
   its own `10.78.x.y`, but a third console given that XNADDR has no link to
   it; members only reach the host.
 - Host migration opens no new links.
-- A native host polls its session's inbox every 2 s while it advertises,
-  browsers or not.
+- A host holds one notice socket while it advertises, browsers or not;
+  it sends a token every 40 s and reads nothing until told.
+- The Worker's `LiveHub` skips a notice for a socket busy with its own
+  message at that instant (`Sockets::each`); that console learns of the
+  signal only at its next reconnect.
 
 ## Evidence
 
@@ -95,6 +121,18 @@ sequenceDiagram
   open a str0m link on loopback, trade datagrams on channel 1 both ways, the
   host sees `10.78.0.1`, the joiner's QoS lookup is answered from the host's
   listeners, and leaving closes both sides.
+- **Test:** `a_host_reads_its_inbox_only_when_live_says_a_signal_waits`
+  (live-hle): a host on an embedded Live server holds the notice socket,
+  reads its inbox once after `caught_up`, makes no read over 60 rounds,
+  and one read for a joiner's signal; without a hosted session the socket
+  closes. `the_socket_authenticates_reports_and_reconnects_after_a_close`
+  (`rtc::notices`): auth, refresh, notices and the reconnect wait on a
+  stand-in socket.
+- **Test:** `a_signal_is_a_notice_on_its_recipients_stream_and_no_one_elses`
+  (`crates/live/live-server/tests/rtc.rs`): an offer is a notice on the
+  host's `/v1/stream?only=rtc` socket and the answer one on the joiner's,
+  carrying the `seq` the POST returned; neither the sender nor a third
+  account hears it.
 - **Test:** `web/test/halo2/rtc.test.ts`: the page's offer and answer roles,
   early candidates queued, frames dropped before the channel opens, the
   worker proxy's messages.
@@ -103,9 +141,12 @@ sequenceDiagram
 
 ## Not verified
 
-- That the wasm32 build compiles: `rtc/page.rs`, `rtc::tick` and
-  `net_rtc_open` in `crates/runtime/web-runtime` have not been built for
-  wasm32.
+- That the wasm32 build compiles: `rtc/page.rs`, `rtc::tick`, the
+  browser's notice socket (`notices::open`) and `net_rtc_open` in
+  `crates/runtime/web-runtime` have not been built for wasm32.
+- The notice socket through the deployed Worker (`LiveHub`'s
+  `sockets::pump`): built and unit-tested natively, not run against a
+  deploy.
 - A browser and a native console in one party: the page's
   `RTCPeerConnection` against str0m, with the game running.
 - That the title's session id (`XNKID`) at its first lookup is Live's

@@ -351,7 +351,7 @@ impl<S: Socket> Sockets<S> {
 }
 
 /// Fans the hub's feeds out to its sockets until the object goes away:
-/// events, JSON frames and packed ticks. It sets no timer (the timed
+/// events, JSON frames, packed ticks and WebRTC signal notices. It sets no timer (the timed
 /// checks run from the hub's alarm), so it does not keep the object from
 /// hibernating.
 pub async fn pump<S: Socket>(live: Arc<Live>, sockets: Rc<Sockets<S>>) {
@@ -359,8 +359,22 @@ pub async fn pump<S: Socket>(live: Arc<Live>, sockets: Rc<Sockets<S>>) {
     let mut feed = live.feed();
     let mut frames = live.frames();
     let mut ticks = live.packed().subscribe_all();
+    let mut notices = live.rtc_notices();
     loop {
         tokio::select! {
+            notice = notices.recv() => match notice {
+                Ok(n) => sockets.each(|s| s.on_rtc(&n).into_iter().collect()),
+                // Missed notices: a notice-only reader is closed to reconnect,
+                // and reads its inboxes again after caught_up.
+                Err(RecvError::Lagged(_)) => sockets.each(|s| {
+                    if s.filter().rtc_only {
+                        vec![Out::Close(1013, "rtc notices lagged".into())]
+                    } else {
+                        Vec::new()
+                    }
+                }),
+                Err(RecvError::Closed) => return,
+            },
             event = feed.recv() => match event {
                 Ok(e) => sockets.each(|s| s.on_event(&e).into_iter().collect()),
                 Err(RecvError::Lagged(_)) => sockets.catch_up_all().await,
