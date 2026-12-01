@@ -96,7 +96,7 @@ pub struct ObjectTable {
     data_addr: u32,
     /// Each live slot's body as the guest last had it when this table read it
     /// (an import, a refresh, an in-place resync). A scatter compares the
-    /// guest's body with it to name a stale write ([`Self::note_stale`]);
+    /// guest's body with it to keep a word the guest wrote after the read ([`Self::write_body`]);
     /// nothing else reads it, and it is not state.
     imported: Baseline,
     /// The buffers a read of the guest reuses ([`Self::read_in`]); not state.
@@ -110,7 +110,7 @@ pub struct ObjectTable {
 }
 
 /// Each slot's body as the guest last had it when the table read it, by
-/// slot: what [`ObjectTable::note_stale`] compares against, and what a
+/// slot: what [`ObjectTable::write_body`] compares against, and what a
 /// resync that skips a body keeps. A slot the table made itself, or never
 /// read, has none.
 #[derive(Default)]
@@ -798,7 +798,7 @@ impl ObjectTable {
     }
 
     /// [`Self::scatter_slots`], naming the seam that asked for it in the
-    /// stale-write diagnostic ([`Self::note_stale`]).
+    /// reallocated-slot diagnostic.
     pub fn scatter_slots_at<M: MemMut + ?Sized>(&self, m: &mut M, slots: &[u16], site: &'static str) -> Result<(), Fault> {
         let Some(addr) = guest_layout::global::OBJECTS.pointer(&*m)? else {
             return Ok(());
@@ -840,7 +840,7 @@ impl ObjectTable {
                 header[6..8].copy_from_slice(&r.body_size.to_le_bytes());
                 header[8..12].copy_from_slice(&r.body_addr.to_le_bytes());
                 if r.body_addr != 0 {
-                    self.write_body(m, slot, r, site)?;
+                    self.write_body(m, data, slot, r, true)?;
                 }
             }
             m.write_bytes(data.wrapping_add(u32::from(slot) * STRIDE), &header)?;
@@ -868,31 +868,30 @@ impl ObjectTable {
         Ok(header.salt(m)? != h.salt())
     }
 
-    /// Write `r`'s body at its address, naming the first word the guest
-    /// changed since the table read it ([`Self::note_stale`]). A word merge
-    /// is wrong here: a compacted or decoded record's address holds another
-    /// body than the one imported.
-    fn write_body<M: MemMut + ?Sized>(&self, m: &mut M, slot: u16, r: &ObjectRecord, site: &'static str) -> Result<(), Fault> {
-        self.note_stale(&*m, slot, r, site);
-        m.write_bytes(r.body_addr, &r.body)
-    }
-
-    /// Diagnostic before a body is written over the guest's: logs once per
-    /// `site` (target `gap`) when the guest changed a word since this table
-    /// read the body and the record did not, so the write puts the table's
-    /// stale word over the guest's newer one. It logs and carries on; it is
-    /// not a gap panic under `H2_GAPS=panic`, because the write is the
-    /// existing behaviour being measured.
-    fn note_stale<M: Mem + ?Sized>(&self, m: &M, slot: u16, r: &ObjectRecord, site: &'static str) {
-        if let Some((offset, guest, copy)) = self.stale_word(m, slot, r) {
-            logging::log_once!(
-                error,
-                target: "gap",
-                key: site,
-                "objects: stale body write at {site}: object slot {slot} (body {:#x}) offset {offset:#x}: guest has {guest:#010x}, the table's copy {copy:#010x} (unchanged since import) overwrites it",
-                r.body_addr
-            );
+    /// Write `r`'s body at its address. A word the guest changed since the
+    /// table read the body, and the record did not change, is the guest's
+    /// (a writer's flush puts the slots its edits dirtied, whole, over a body
+    /// the guest wrote in between): it is left as the guest has it
+    /// ([`Self::stale_word`]). That holds only while the slot's guest header
+    /// still names this address; a body a compaction moved, or a record that
+    /// is not the one imported, lands whole, as the other bodies at that
+    /// address are not this one's. A whole scatter ([`Self::scatter_at`])
+    /// writes the headers first, over an arena it makes: it keeps nothing.
+    fn write_body<M: MemMut + ?Sized>(&self, m: &mut M, data: u32, slot: u16, r: &ObjectRecord, keep_guest: bool) -> Result<(), Fault> {
+        let header = data.wrapping_add(u32::from(slot) * STRIDE);
+        let mut body = std::borrow::Cow::Borrowed(&r.body[..]);
+        if keep_guest && ObjectHeader::BODY.read(&*m, header)? == r.body_addr {
+            if let Some(base) = self.imported.get(slot).filter(|b| b.len() == r.body.len() && !r.body.is_empty()) {
+                let mut guest = vec![0u8; r.body.len()];
+                m.read_bytes(r.body_addr, &mut guest)?;
+                for (i, ((g, b), c)) in guest.chunks(4).zip(base.chunks(4)).zip(r.body.chunks(4)).enumerate() {
+                    if g != b && c == b {
+                        body.to_mut()[i * 4..i * 4 + g.len()].copy_from_slice(g);
+                    }
+                }
+            }
         }
+        m.write_bytes(r.body_addr, &body)
     }
 
     /// The first word (offset, guest's value, copy's value) of `r`'s body
@@ -923,9 +922,9 @@ impl ObjectTable {
         self.scatter_at(m, "scatter")
     }
 
-    /// [`Self::scatter`], naming the seam that asked for it in the
-    /// stale-write diagnostic ([`Self::note_stale`]).
-    pub fn scatter_at<M: MemMut + ?Sized>(&self, m: &mut M, site: &'static str) -> Result<(), Fault> {
+    /// [`Self::scatter`], naming the seam that asked for it (kept for the
+    /// callers' sake: a whole scatter has nothing to log by it).
+    pub fn scatter_at<M: MemMut + ?Sized>(&self, m: &mut M, _site: &'static str) -> Result<(), Fault> {
         let Some(addr) = guest_layout::global::OBJECTS.pointer(&*m)? else {
             return Ok(());
         };
@@ -942,7 +941,7 @@ impl ObjectTable {
         }
         for (h, r) in self.pool.iter() {
             if r.body_addr != 0 {
-                self.write_body(m, h.index(), r, site)?;
+                self.write_body(m, data, h.index(), r, false)?;
             }
         }
         self.heap.scatter(m)

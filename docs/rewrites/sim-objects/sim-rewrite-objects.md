@@ -637,8 +637,9 @@ mutably (`Seam::call_after`) so it can drain its watch.
 
 The row seams' reads (`import_stores`) still compare every body. A debug
 build and `H2_OBJECTS_COMPARE` check each in-place read against a whole
-import, and the stale-write diagnostic (`ObjectTable::note_stale`)
-compares each scattered body with the guest's copy as last read.
+import. A scattered body keeps each word the guest changed after the table
+read it and the record did not (`ObjectTable::write_body`, while the slot's guest header still names the
+body's address): a writer's flush of a dirty slot does not put a stale copy over a body the lifted code wrote in between.
 
 ## 6. Consuming phases 1 and 2
 

@@ -370,6 +370,24 @@ fn a_stale_copy_of_a_guest_word_is_named() {
     assert_eq!(t.stale_word(&p.ram, 1, t.get(h).unwrap()), None);
 }
 
+/// A dirty slot's flush keeps a word the guest wrote after the table read
+/// the body (the table's copy of it is unchanged), and still writes the word
+/// the table changed.
+#[test]
+fn a_flush_keeps_the_words_the_guest_wrote_since_the_read() {
+    let mut p = counted();
+    let mut t = ObjectTable::import(&p.ram).unwrap().unwrap();
+    let h = t.handle_at(1).unwrap();
+    // The table edits the flags and one body word (`+0x14`), so the slot is dirty.
+    t.get_mut(h).unwrap().body[0x14..0x18].copy_from_slice(&0xabcd_u32.to_le_bytes());
+    // The guest writes the health after the read.
+    p.body(1).set(&mut p.ram, Object::HEALTH, 0.25).unwrap();
+    t.scatter_slots_at(&mut p.ram, &t.dirty_slots(), "test").unwrap();
+    let body = guest_body(&p, 1);
+    assert_eq!(body[0x14..0x18], 0xabcd_u32.to_le_bytes(), "the table's word is written");
+    assert_eq!(p.body(1).get(&p.ram, Object::HEALTH).unwrap(), 0.25, "the guest's word stays");
+}
+
 /// The guest deleted slot 1's object and made another in it after the table
 /// read it; a scatter of the slot (a dirty slot at a writers flush) leaves
 /// the new object's header and body alone.
