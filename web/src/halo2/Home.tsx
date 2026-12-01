@@ -12,7 +12,8 @@
 
 import { ownedPads } from "../lib/pads";
 import { useNavigate } from "@solidjs/router";
-import { For, Show, createEffect, createSignal, getOwner, on, onCleanup, onMount, runWithOwner, type Accessor } from "solid-js";
+import { For, Show, batch, createEffect, createSignal, getOwner, on, onCleanup, onMount, runWithOwner, type Accessor } from "solid-js";
+import { WARM_CAP, drawsSmall, feeding, roomCovered, whenReady, type Shown, type Warming } from "./viewSwap";
 import { STUDIO_PAGE, roomPath, type RoomAt, type RoomRoot } from "../routes";
 import { outOfTheRoom, roomShown, takeAtTv, takeThroughTv } from "../RoomDoor";
 import { keepMenu, keptMenu, menuFor, menuWords } from "../dash/menu";
@@ -164,7 +165,12 @@ export function Home(props: { where: Accessor<Where> }) {
    * glass as the camera goes in, filling the window, or on the tube itself
    * with the camera on the couch (`couch`) or gliding from there into the
    * glass (`glide`). */
-  const [shown, setShown] = createSignal<"off" | "glass" | "full" | "tv" | "couch" | "glide">("off");
+  const [shown, setShown] = createSignal<Shown>("off");
+  /** The view being made ready before a swap (viewSwap.ts): the tube before
+   * the game leaves the window, the window once the glide covers it. */
+  const [warming, setWarming] = createSignal<Warming>(null);
+  /** The swap waiting on the next view's first frame. */
+  let warm: { ready(): void } | null = null;
   /** The game's picture is the tube's (the couch view, or the glide from it). */
   const onTube = () => shown() === "tv" || shown() === "couch" || shown() === "glide";
   /** Where the visitor is while the game's picture is up (placeHint.ts). */
@@ -434,7 +440,8 @@ export function Home(props: { where: Accessor<Where> }) {
     });
   });
   onCleanup(() => { gone = true; timers.forEach(clearTimeout); player?.stop(); room()?.stop(); releaseXdash(); });
-  createEffect(() => room()?.cover(report() || shown() === "full"));
+  // Out of sight, the room does nothing; it draws a fresh frame as it is uncovered (room.ts, `cover`).
+  createEffect(() => room()?.cover(roomCovered(shown(), report())));
   // The game gone, the dashboard has the tube back. Full screen keeps the
   // game's last frame on it, under the canvas fading in over the glass.
   createEffect(() => { if (shown() === "off") room()?.feed(null); });
@@ -665,13 +672,27 @@ export function Home(props: { where: Accessor<Where> }) {
    * picture on the tube (LiftedGame's `tube`, Room `feed`), the camera at
    * the TV's glass or back on the couch. */
   function toWatch(where: "tv" | "couch") {
-    viewTurn++;
+    const turn = ++viewTurn;
     watchSeat = where;
-    setGlass(null);
-    setShown(where);
-    const r = room();
-    r?.into(null);
-    r?.couch(where === "couch");
+    const swap = () => {
+      const r = room();
+      r?.into(null);
+      r?.couch(where === "couch");
+      // One flush: the tube's copies stay on, the room draws its first
+      // frame with the game's picture fresh on the tube (room.ts, `cover`),
+      // and the canvas goes, in the same task.
+      batch(() => {
+        setWarming(null);
+        setGlass(null);
+        setShown(where);
+      });
+    };
+    // From the window the tube is made ready first: the game's copies turn
+    // on, and the swap waits for the first one (or WARM_CAP), so the tube
+    // never shows a picture from the last time it was watched.
+    if (shown() !== "full") { swap(); return; }
+    setWarming("tube");
+    warm = whenReady({ cap: WARM_CAP, later, still: () => turn === viewTurn, then: swap });
   }
   /** Where stepping out of the game goes back to: the TV, or the couch if the visitor went there. */
   let watchSeat: "tv" | "couch" = "tv";
@@ -682,11 +703,29 @@ export function Home(props: { where: Accessor<Where> }) {
    * canvas takes it. */
   function toFull() {
     const turn = ++viewTurn;
-    setShown("glide");
+    const still = () => shown() === "glide" && turn === viewTurn;
+    batch(() => {
+      setWarming(null);
+      setShown("glide");
+    });
     const r = room();
     r?.couch(false);
     r?.into("tv");
-    whenCovered("tv", ARRIVE.into, () => shown() === "glide" && turn === viewTurn, () => setShown("full"));
+    // Covered, the game goes back to the window's size while the tube still
+    // shows it, and the canvas takes the window once its first frame at
+    // that size is drawn (or WARM_CAP).
+    whenCovered("tv", ARRIVE.into, still, () => {
+      setWarming("full");
+      warm = whenReady({
+        cap: WARM_CAP,
+        later,
+        still,
+        then: () => batch(() => {
+          setWarming(null);
+          setShown("full");
+        }),
+      });
+    });
   }
   /** Each switch of the view, so a glide's wait ends with it. */
   let viewTurn = 0;
@@ -880,7 +919,11 @@ export function Home(props: { where: Accessor<Where> }) {
     setIntro(NO_INTRO);
     timers.forEach(clearTimeout);
     timers.length = 0;
-    setShown("off");
+    viewTurn++;
+    batch(() => {
+      setWarming(null);
+      setShown("off");
+    });
     setGlass(null);
     setSeat("tv");
     closeSeat = "tv";
@@ -1148,7 +1191,9 @@ export function Home(props: { where: Accessor<Where> }) {
       <Show when={lifted() && opened()}>
         {(o) => (
           <div class="land-game" classList={{ "land-game-on": shown() !== "off", "land-game-glass": shown() === "glass", "land-game-full": shown() === "full", "land-game-tube": onTube() }} style={placed()}>
-            <LiftedGame opened={o()} onNote={setNote} onQuit={quit} onStage={onStage} onInstall={onInstall} onError={gameFailed}              tube={onTube} onPicture={(frame) => { const r = room(); if (r) r.feed(frame); else frame.close(); }}
+            <LiftedGame opened={o()} onNote={setNote} onQuit={quit} onStage={onStage} onInstall={onInstall} onError={gameFailed}              tube={() => feeding(shown(), warming())} small={() => drawsSmall(shown(), warming())}
+              onPicture={(frame) => { const r = room(); if (r) r.feed(frame); else frame.close(); if (warming() === "tube") warm?.ready(); }}
+              onSized={() => { if (warming() === "full") warm?.ready(); }}
               viewTaken bind={(api) => { game = api; }} />
           </div>
         )}

@@ -135,7 +135,10 @@ close-up on a screen holds still.
 Going into the TV, after Halo 2's intro has played on it ([web-intro.md](web-intro.md)): the game's picture fades in on the glass (`Home.tsx`,
 `arrive`), then the camera glides into the glass (`Room.into`, `INTO.glide`)
 until the glass covers the window, the picture growing with it, and then the
-picture is the window's (`whenCovered`). Back brings the camera out
+picture is the window's (`whenCovered`).
+
+While it fills the window the room stops drawing altogether (`Room.cover`; [web-room-tv.md](web-room-tv.md),
+"Switching views"). Back brings the camera out
 (`into(null)`). In a
 close view (`tv`, `pc`) the camera takes the slower `ATTENTION.glideTime`,
 keeps `ATTENTION.closeSway` of its sway, and the lens focuses on the glass.

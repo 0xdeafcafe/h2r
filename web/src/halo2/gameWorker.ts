@@ -20,6 +20,7 @@ import { liveNet } from "./liveNet";
 import { frameClock } from "./workerFrames";
 import { measured, PHASES, StepStats, TRIPS } from "./stepStats";
 import { PRESENTED, runFrame, type FrameResult, type FrameRuntime } from "./workerPace";
+import { TUBE_PIXELS, tubeCrop } from "./viewSwap";
 import type { FrameInput } from "./pageInput";
 
 interface Runtime {
@@ -122,16 +123,21 @@ let kept: Kept | null = null;
 /** The canvas's size the page last sent, and the size the runtime has. */
 let size = { width: 1, height: 1 };
 let sized = "";
+/** The page waits to hear that a frame at the size it sent is drawn (`sized`). */
+let sizing = false;
 /** The room's tube wants the picture (`{ op: "tube" }`), and a copy is on its way. */
 const tube = { on: false, busy: false };
 
 /** The canvas as this step left it, to the page for the room's tube: one
- * copy at a time, flipped so its bottom row comes first, as the tube reads
- * a picture (room.ts, `feed`). The copy stays on the GPU. */
+ * copy at a time, its middle at the tube's shape and size (viewSwap.ts,
+ * `tubeCrop`), so a frame drawn at the window's size, as the tube is made
+ * ready or the window is, lands unsquashed; flipped so its bottom row comes
+ * first, as the tube reads a picture (room.ts, `feed`). The copy stays on the GPU. */
 function picture(canvas: OffscreenCanvas) {
   if (!tube.on || tube.busy) return;
   tube.busy = true;
-  createImageBitmap(canvas, { imageOrientation: "flipY" })
+  const { sx, sy, sw, sh } = tubeCrop(canvas.width, canvas.height);
+  createImageBitmap(canvas, sx, sy, sw, sh, { imageOrientation: "flipY", resizeWidth: TUBE_PIXELS.width, resizeHeight: TUBE_PIXELS.height, resizeQuality: "medium" })
     .then((frame) => {
       if (tube.on) self.postMessage({ kind: "picture", frame } satisfies GameReply, [frame]);
       else frame.close();
@@ -475,7 +481,14 @@ async function start(q: Extract<GameRequest, { op: "start" }>) {
       post({ kind: "picture-ready", step });
     }
     // In the same task as the frame, while it is still the canvas's.
-    if (drawing && q.canvas && (frame.presented || frame.drawn)) picture(q.canvas);
+    if (drawing && q.canvas && (frame.presented || frame.drawn)) {
+      picture(q.canvas);
+      // The first frame at the size the page sent: the canvas may show.
+      if (sizing && sized === `${size.width}x${size.height}`) {
+        sizing = false;
+        post({ kind: "sized", width: size.width, height: size.height });
+      }
+    }
     if (dev) {
       const disc = [m.h2rt_disc_stats?.(0) ?? 0, m.h2rt_disc_stats?.(1) ?? 0, discReads.calls, discReads.bytes, discReads.ms];
       const trips = m.h2rt_trip_stats ? TRIPS.map((_, i) => m.h2rt_trip_stats!(i)) : undefined;
@@ -559,6 +572,9 @@ self.onmessage = (ev: MessageEvent<GameRequest>) => {
   const q = ev.data;
   if (q.op === "size") {
     size = { width: q.width, height: q.height };
+    // Drawn at this size already: the page need not wait.
+    if (sized === `${q.width}x${q.height}`) post({ kind: "sized", width: q.width, height: q.height });
+    else sizing = true;
     return;
   }
   if (q.op === "tube") {

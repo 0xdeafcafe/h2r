@@ -49,7 +49,7 @@ export type GameRequest =
       height: number;
     }
   | { op: "size"; width: number; height: number }
-  /** The room's tube wants the picture (Home.tsx, the couch view): after each step a copy of the canvas comes back as a `picture`. */
+  /** The room's tube wants the picture (Home.tsx, the couch view): after each step a copy of the canvas comes back as a `picture`. The canvas keeps its size; `size` changes that. */
   | { op: "tube"; on: boolean }
   | VisibleRequest
   /** Once a frame: the pads, keys, mouse buttons and look (./pageInput.ts). */
@@ -92,8 +92,10 @@ export type GameReply =
   /** The game asked for the dashboard (XLaunchNewImageA with no path, `quitOf`): the machine has ended. */
   | { kind: "quit" }
   | { kind: "error"; message: string }
-  /** The canvas as a step left it, flipped bottom row first, for the room's tube (`tube`). */
+  /** The canvas as a step left it, its middle at the tube's shape and size, flipped bottom row first, for the room's tube (`tube`). */
   | { kind: "picture"; frame: ImageBitmap }
+  /** The first frame drawn at the size the page last sent (`size`), or at once when the canvas has it already: the canvas is ready to show. */
+  | { kind: "sized"; width: number; height: number }
   /** A WebRTC link's message for the page, which owns the RTCPeerConnection (./rtcPage.ts): a worker has none. */
   | { kind: "rtc"; msg: RtcToPage };
 

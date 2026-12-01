@@ -21,15 +21,13 @@ import { Held, VIEW_KEYS, gameFocused, portNames, portReports } from "./pageInpu
 import { rtcPage, type PeerLike } from "./rtcPage";
 import { publicPath, siteFile } from "./siteBlobs";
 import { stageOf, type GameStage } from "./bootFlow";
+import { TUBE_PIXELS } from "./viewSwap";
 import "./liftedGame.css";
 
 export type { GameStage };
 
 /** How far the download and the build have got (liftedRun.ts `GameReply`). */
 export type InstallReport = Extract<GameReply, { kind: "download" | "build" }>;
-
-/** The game's size on the room's tube, in device pixels: the tube's own picture (dashboard.ts, SCREEN_W and SCREEN_H). */
-const TUBE_PIXELS = { width: 640, height: 480 } as const;
 
 export function LiftedGame(props: {
   opened: Opened;
@@ -44,11 +42,16 @@ export function LiftedGame(props: {
   onQuit?: () => void;
   /** A notice that is not a failure: the game runs but something is missing (no WebGPU). */
   onNote?: (message: string) => void;
-  /** The game plays on the room's TV (Home.tsx, the couch view): it draws at
-   * the tube's 640 x 480, and each frame comes back through `onPicture`. */
+  /** The room's TV wants the game's picture (Home.tsx, the couch view, or
+   * the tube made ready before it): each frame comes back through
+   * `onPicture`, its middle at the tube's 640 x 480 (viewSwap.ts). */
   tube?: () => boolean;
+  /** The game draws at the tube's 640 x 480 rather than the window's size. */
+  small?: () => boolean;
   /** A frame of the game's picture for the tube, the receiver's to close. */
   onPicture?: (frame: ImageBitmap) => void;
+  /** The first frame at the size last asked for (`small`) is drawn: the canvas is ready to show. */
+  onSized?: () => void;
   /** The room's views take their key (pageInput.ts, `VIEW_KEYS`): the game
    * never sees it. */
   viewTaken?: boolean;
@@ -115,14 +118,17 @@ export function LiftedGame(props: {
     return `${outcomeName(code)} · ${ticksText(s.ticks)} logical · ${s.frames} presents · ${s.slices} slices${s.detail ? ` · ${s.detail}` : ""}`;
   };
   const pixels = () => {
-    if (props.tube?.()) return { ...TUBE_PIXELS };
+    if (props.small?.()) return { ...TUBE_PIXELS };
     const r = canvas.getBoundingClientRect();
     return devicePixels(r.width, r.height, devicePixelRatio);
   };
   props.bind?.({ capture });
-  // On the room's tube, or back on the canvas: the size and the copies follow.
+  // The copies for the room's tube, and the size, each as Home asks
+  // (viewSwap.ts): the one view is made ready before the other is left.
   createEffect(on(() => !!props.tube?.(), (on) => {
     worker?.postMessage({ op: "tube", on } satisfies GameRequest);
+  }, { defer: true }));
+  createEffect(on(() => !!props.small?.(), () => {
     worker?.postMessage({ op: "size", ...pixels() } satisfies GameRequest);
   }, { defer: true }));
 
@@ -166,6 +172,10 @@ export function LiftedGame(props: {
           console.warn(`[halo2] ${r.text}`);
           props.onNote?.(r.text);
         }
+      } else if (r.kind === "sized") {
+        // Only the size last asked for: a window resize since is waited for in turn.
+        const want = pixels();
+        if (r.width === want.width && r.height === want.height) props.onSized?.();
       } else if (r.kind === "picture-ready") {
         // The first step that presents a frame: the game has a picture.
         if (!pictured) { pictured = true; props.onStage?.("picture"); }

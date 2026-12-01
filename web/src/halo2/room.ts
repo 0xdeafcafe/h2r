@@ -16,6 +16,7 @@ import { createDashboard, type TvReplica } from "./dashboard";
 import { CRT, TUBE_RASTER, TUBE_VERT, bowedAt, createTube } from "./crt";
 import { RATIO } from "../xdash/scene";
 import { createPost, type Post } from "./roomPost";
+import { Cover } from "./viewSwap";
 import { roomToneMapping } from "./roomGrade";
 import { createRoomSound, type RoomSound } from "./crtAudio";
 import { createBios } from "./bios";
@@ -33,7 +34,11 @@ import {
 export interface Room {
   /** Stops drawing and frees the GPU memory. */
   stop(): void;
-  /** Something covers the room (the disc report): draw a third of the frames. */
+  /** Something covers the room (the game filling the window, the disc
+   * report): its frame loop stops outright, no updates, draws or submits.
+   * Uncovered, it draws one fresh frame at once, in the caller's task, so
+   * the page shows a current room the moment the cover goes
+   * (viewSwap.ts, `Cover`). */
   cover(on: boolean): void;
   /** What the page is doing. */
   set(state: RoomState): void;
@@ -329,7 +334,20 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
   /** The tube's picture as a light: its mean colour, read back and eased (tubeLight.ts). */
   const tubeLight = createTubeLight(renderer, () => { if (still) wake(); });
 
-  let stopped = false, live = false, covered = false;
+  let stopped = false, live = false;
+  /** The room's cover (viewSwap.ts): the frame loop stops under it. */
+  const shade = new Cover({
+    stop() { cancelAnimationFrame(raf); raf = 0; },
+    drawNow() {
+      cancelAnimationFrame(raf);
+      raf = 0;
+      last = 0;
+      slow = counted = 0;
+      if (!live || stopped || document.hidden || renderer.getContext().isContextLost()) return;
+      owed = 3;
+      frame(performance.now());
+    },
+  });
   let state: RoomState = IDLE;
   let post: Post | undefined;
   let tube: ReturnType<typeof createTube> | undefined;
@@ -687,8 +705,11 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
     const share = 1 - THREE.MathUtils.smoothstep(t, 0, 0.7);
     const showing = share > 0 && anim.done && !film && !fed && (tube.level ?? 0) >= 1;
     // Its picture is kept from the TV's close-up on, so the glide in has no
-    // stall making it, and drawn only while it shows.
-    const [sw, sh] = showing || driving || into === "tv" ? sharpSize(glass.size[0]! / glass.size[1]!) : [0, 0];
+    // stall making it, and drawn only while it shows. Not while the game's
+    // picture is the tube's: the flat pass never shows it, and making the
+    // target as the glide starts stalls the room on the browser's check
+    // that it took it (fitTarget.ts), hundreds of milliseconds on a busy GPU.
+    const [sw, sh] = showing || ((driving || into === "tv") && !fed) ? sharpSize(glass.size[0]! / glass.size[1]!) : [0, 0];
     const sharp = dashboard.sharp(sw, sh, showing);
     if (!flatWarm && sw > 0) { flatWarm = true; renderer.compile(flatScene, camera); }
     flatShare = sharp ? share : 0;
@@ -917,7 +938,7 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
   function look() {
     pointerMoved = false;
     keyed = null;
-    hovered = covered || asked() ? null : under();
+    hovered = shade.covered || asked() ? null : under();
   }
   /** A message is on the TV (TellUser, AskQuestion): it owns the input, and
    * the room's things neither light nor take a click until it closes. */
@@ -928,7 +949,7 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
 
   /** The label for where the pointer is: what a click there will do. */
   function label(): { tip: Tip; x: number; y: number } | null {
-    if (covered || driving || !inRoom(state.phase) || !hovered || (pointerPx.touch && !keyed)) return null;
+    if (shade.covered || driving || !inRoom(state.phase) || !hovered || (pointerPx.touch && !keyed)) return null;
     const tip = tipFor(hovered, state.phase, state.remembered);
     const at = keyed ? placeOf(keyed) : pointerPx;
     return tip && at && { tip, x: at.x + 18, y: at.y + 22 };
@@ -937,7 +958,7 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
   /** Light what the pointer is on, label it, and let the picture ask for a disc. */
   function attend(dt: number) {
     if (asked() && !keyed) hovered = null;
-    const lit = hovered && !covered && !driving ? glowSet(hovered, state.phase, !!state.remembered) : [];
+    const lit = hovered && !shade.covered && !driving ? glowSet(hovered, state.phase, !!state.remembered) : [];
     // What was lit stays lit while its glow dies away.
     if (lit.length || glowLevel < 0.02) {
       for (const [target, objects] of shapes) {
@@ -959,7 +980,7 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
   function hear() {
     const xbox = centres.console, tv = centres.screen;
     if (!xbox || !tv) return;
-    let near = !covered && onConsole(hovered) ? 1 : 0;
+    let near = !shade.covered && onConsole(hovered) ? 1 : 0;
     camera.getWorldDirection(ahead);
     const cos = ahead.dot(toward.copy(xbox).sub(camera.position).normalize());
     const t = Math.max(0, Math.min(1, (cos - SPEAKERS.wide) / (SPEAKERS.on - SPEAKERS.wide)));
@@ -992,7 +1013,7 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
     return dashboard.barAt(u, 1 - v);
   }
   const onClick = (e: MouseEvent) => {
-    if (!within(e) || covered || asked()) return;
+    if (!within(e) || shade.covered || asked()) return;
     point(e);
     camera.updateMatrixWorld();
     const bar = barUnder();
@@ -1012,7 +1033,7 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
 
   /** The tray comes out for a disc and shuts on it; the disc flies between its case and the tray (`trayPlan`). */
   function stepTray(seconds: number, dt: number) {
-    const seated = !noDisc(state.phase), inviting = invites(covered ? null : hovered, state.phase, !!state.remembered);
+    const seated = !noDisc(state.phase), inviting = invites(shade.covered ? null : hovered, state.phase, !!state.remembered);
     if (still) {
       // Nothing travels: each rests where its journey would end.
       discAt = seated ? 1 : 0;
@@ -1120,17 +1141,18 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
   let owed = 3;
   function wake() {
     owed = 3;
-    if (still && live && !raf && !stopped && !document.hidden) raf = requestAnimationFrame(frame);
+    if (still && live && !raf && !stopped && !shade.covered && !document.hidden) raf = requestAnimationFrame(frame);
   }
 
   const frame = (now: number) => {
     raf = 0;
+    // Covered, the room does nothing at all until `cover(false)` draws it again.
+    if (shade.covered) return;
     if (!still || --owed > 0) raf = requestAnimationFrame(frame);
     const dt = last ? Math.min(0.1, (now - last) / 1000) : 0;
     last = still ? 0 : now;
     seconds += dt;
     frames++;
-    if (covered && frames % 3) return;
     if (pointerMoved) look();
     attend(dt);
     stepTray(seconds, dt);
@@ -1181,7 +1203,7 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
 
     // Over a quarter of the last second's frames longer than a 60 Hz frame
     // (`SLOW`): first fewer pixels, then a lower tier.
-    if (!covered && !still && dt > 0) {
+    if (!shade.covered && !still && dt > 0) {
       counted++;
       if (dt > SLOW.longFrame) slow++;
       if (counted >= SLOW.window) {
@@ -1204,7 +1226,7 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
     raf = 0;
     last = 0;
     slow = counted = 0;
-    if (live && !stopped && !document.hidden && !renderer.getContext().isContextLost()) { owed = 3; raf = requestAnimationFrame(frame); }
+    if (live && !stopped && !shade.covered && !document.hidden && !renderer.getContext().isContextLost()) { owed = 3; raf = requestAnimationFrame(frame); }
   };
   document.addEventListener("visibilitychange", visible);
   // With reduced motion the room rests between changes: a pad coming or going is one.
@@ -1232,7 +1254,7 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
     tvStartsOn: (screen) => { dashboard.startOn(screen); wake(); },
     menu: (words, selected, site) => dashboard.menu(words, selected, site),
     steer(by) {
-      if (covered || !inRoom(state.phase)) return;
+      if (shade.covered || !inRoom(state.phase)) return;
       const stops = keyStops(state.phase, !!state.remembered)
         .map((target) => ({ target, at: placeOf(target) }))
         .filter((s): s is { target: Target; at: { x: number; y: number } } => !!s.at)
@@ -1245,7 +1267,7 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
       wake();
     },
     aim(way) {
-      if (covered || !inRoom(state.phase)) return;
+      if (shade.covered || !inRoom(state.phase)) return;
       // Only what is on the screen: the pointer could not reach anything else either.
       const box = canvas.getBoundingClientRect();
       const stops = keyStops(state.phase, !!state.remembered)
@@ -1259,7 +1281,7 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
       wake();
     },
     choose() {
-      const act = keyed && !covered && actFor(keyed, state.phase, !!state.remembered);
+      const act = keyed && !shade.covered && actFor(keyed, state.phase, !!state.remembered);
       if (!act) return false;
       if (act === "wait") return true;
       if (anim.done) sound.cue("select");
@@ -1400,10 +1422,8 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
       wake();
     },
     cover(on) {
-      covered = on;
-      slow = counted = 0;
       if (on) { hovered = null; surface.style.cursor = ""; tip.show(null); }
-      wake();
+      shade.set(on);
     },
     lamp(on) {
       lampOn = on;

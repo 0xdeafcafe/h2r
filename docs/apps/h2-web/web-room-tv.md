@@ -1,7 +1,7 @@
 # The room's TV: the game from the couch and the handover through the glass
 
 Status: Built. Not yet seen with the game itself or in a browser (see "Not verified").
-Code: `web/src/halo2/Home.tsx` (`switchView`, `watchWheel`, `toWatch`, `toFull`, `seat`, `stepSeat`, `whenCovered`, `pickOnTv`), `room.ts` (`feed`, `couch`, `flatten`, `INTO`), `dashboard.ts` (`tvLens`, `lens`, `replica`), `web/src/dash/messageDialog.ts`, `LiftedGame.tsx` (`tube`, `onPicture`, `viewTaken`, `bind`), `gameWorker.ts` (`picture`), `pageInput.ts` (`VIEW_KEYS`, `viewButtons`, `playStation`), `placeHint.ts` (`createPlaceHint`, `hintText`, `HINT`), `web/src/dash/XdashMenu.tsx`, `web/src/halo2/tubeLight.ts` (`createTubeLight`, `meanLight`, `TUBE_LIGHT`). Tests: `web/test/halo2/couchView.test.ts`, `placeHint.test.ts`, `tubeLight.test.ts`.
+Code: `web/src/halo2/Home.tsx` (`switchView`, `watchWheel`, `toWatch`, `toFull`, `seat`, `stepSeat`, `whenCovered`, `pickOnTv`), `room.ts` (`feed`, `couch`, `cover`, `flatten`, `INTO`), `viewSwap.ts` (`feeding`, `drawsSmall`, `roomCovered`, `tubeCrop`, `whenReady`, `Cover`, `WARM_CAP`), `dashboard.ts` (`tvLens`, `lens`, `replica`), `web/src/dash/messageDialog.ts`, `LiftedGame.tsx` (`tube`, `small`, `onPicture`, `onSized`, `viewTaken`, `bind`), `gameWorker.ts` (`picture`, `sized`), `pageInput.ts` (`VIEW_KEYS`, `viewButtons`, `playStation`), `placeHint.ts` (`createPlaceHint`, `hintText`, `HINT`), `web/src/dash/XdashMenu.tsx`, `web/src/halo2/tubeLight.ts` (`createTubeLight`, `meanLight`, `TUBE_LIGHT`). Tests: `web/test/halo2/couchView.test.ts`, `viewSwap.test.ts`, `placeHint.test.ts`, `tubeLight.test.ts`.
 Switch: none.
 
 The game plays on the room's TV from three places: in it, the camera gone
@@ -77,9 +77,9 @@ sequenceDiagram
   participant P as Home.tsx / LiftedGame
   participant W as gameWorker.ts
   participant R as room.ts
-  P->>W: { op: "tube", on: true }, size 640 x 480
+  P->>W: { op: "tube", on: true }
   loop each step that presents
-    W->>W: createImageBitmap(canvas, flipY)
+    W->>W: createImageBitmap(canvas's middle at 4:3, 640 x 480, flipY)
     W->>P: { kind: "picture", frame } (transferred)
     P->>R: feed(frame)
     R->>R: upload into the tube's texture, close the last frame
@@ -88,8 +88,15 @@ sequenceDiagram
 
 The game draws with WebGPU on an `OffscreenCanvas` in its worker; the room
 is WebGL. The worker copies the canvas after each step that presented a
-frame, one copy on its way at a time, and the copy stays on the GPU. The
-tube shows it in the dashboard's place, and the dashboard is not redrawn
+frame, one copy on its way at a time, and the copy stays on the GPU.
+
+The copy is the canvas's middle at the tube's 4:3 (`tubeCrop`), scaled to 640
+x 480, so a frame drawn at the window's size (as a swap makes the next view
+ready) lands on the tube unsquashed and the tube's texture keeps one size.
+
+Watching, the game draws at 640 x 480 (`small`); the copies (`tube`) and
+the size are asked for apart, so each changes when its view is ready. The
+tube shows the copy in the dashboard's place, and the dashboard is not redrawn
 meanwhile. The intro's frames go another way, decoded on the CPU as RGBA
 (`Room.film`). Why a bitmap from the worker, and its cost:
 [notes/2026-11-30-tv-handover.md](notes/2026-11-30-tv-handover.md).
@@ -100,10 +107,27 @@ the room's things answer nothing (the phase is `boot`). Keys and pads reach
 the game in both views; a click on the room captures the mouse for it, as
 a click on its canvas does full screen (LiftedGame `bind`).
 
+### Switching views
+
+Each switch makes the next view's first frame before the swap, and what is
+out of sight does no GPU work (`viewSwap.ts`):
+
 | Switch | What happens |
 |---|---|
-| couch to full | the camera glides into the glass with the game on the tube (`glide`); once the glass covers the window the game's canvas takes it, over the game's last frame on the tube |
-| full to couch | the game's canvas goes under the room and the camera glides out to the couch |
+| full to the TV or the couch | the copies come on (`warming` `tube`) while the canvas still fills the window; the first copy goes on the tube, and in that task the room draws a fresh frame (`cover(false)`) and the canvas goes under it; the camera then glides out and the game drops to 640 x 480. A game that sends no copy swaps after `WARM_CAP` (0.5 s) |
+| the TV to the couch and back | the camera moves; the game stays on the tube |
+| the TV or the couch to full | the camera glides into the glass with the game on the tube (`glide`, at 640 x 480). Once the glass covers the window the game goes back to the window's size (`warming` `full`), its copies still on the tube, and the canvas takes the window when the worker says its first frame at that size is drawn (`sized`), or after `WARM_CAP`, over the game's last frame on the tube |
+
+While the game fills the window (or the disc report covers the room) the
+room's frame loop stops outright (`Room.cover`, `Cover`): no updates, no
+draws, no submits, no sound updates. The copies for the tube are off, and
+the dashboard is not drawn while the game is on the tube. Uncovered, the
+room draws one frame at once, in the caller's task, so the page never
+shows a stale room. The flat pass's target (`Dashboard.sharp`) is not made
+while the game's picture is the tube's: it never shows the game, and
+making it as the glide starts stalls the room on the browser's check that
+it took it (`fitTarget.ts`), 400 ms on a busy GPU. The numbers:
+[notes/2026-12-02-view-swaps.md](notes/2026-12-02-view-swaps.md).
 
 ## The aspect's morph
 
@@ -143,7 +167,8 @@ inside the tube's raster (`crt.ts`, `TUBE_RASTER`), after the room's tone
 mapping, depth of field and grain, so it reaches the window as the site
 draws it. Its share is `--tv-flat` on the room's surface, which fades the
 page's shade (`.land-shade`) with it. Its target and program are made
-while the TV is driven, so the morph starts without a stall.
+while the TV is driven, so the morph starts without a stall; with the
+game on the tube there is none.
 
 The handover
 waits for the share to reach 1 (`Room.whenInside`, at most 0.6 s), then
