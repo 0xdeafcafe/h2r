@@ -666,7 +666,17 @@ The matrix is the `prt3`'s: its stage-state animations (`distortion_ripple` hold
 
 The material path (`particle_material::Particle::material`) binds engine texture 23 as `effect_material::Texture::Target { target: 0x17 }`; another render target is still `engine_texture`.
 
-The frame is the stage's own colour target copied whole before its pass (`frame_graph/particles.rs`, `snapshot_gpu::ColourCopies`, the full-size texture copy the water edge blend uses), since an attachment cannot be sampled as it is drawn into. The copy is made once a view, only when a distortion system draws in it, and bound at binding 9 of the distortion pipelines alone (the other pipelines' layouts leave it out). A target that does not allow a texture copy (`snapshot_gpu::can_copy`) logs the system as a gap and draws nothing. The guest's own producer of target `0x17` is not read here; the copy holds the scene as drawn before this stage, which is the frame the guest's pass reads.
+The frame is a copy of the stage's colour target (`frame_graph/particles.rs`, `snapshot_gpu::ColourCopies`, the full-size texture copy the water edge blend uses), since an attachment cannot be sampled as it is drawn into. The systems are drawn in order and cut into runs by `runs`: each run of distortion systems begins with the copy, taken after every system drawn before it (the glow it bends), in a pass of its own; the other runs share passes between the copies. The copy is bound at binding 9 of the distortion pipelines alone. A target that does not allow a texture copy (`snapshot_gpu::can_copy`) logs the system as a gap and draws nothing.
+
+Retail's texture 23, read from the XBE (`0x00019a68` region of the engine texture select, `0x000199f4` for 23; entries `0x0001d770`, `0x0001df20`):
+
+| Field | Retail | Source |
+|---|---|---|
+| texture 23 | table entry `0x17`, a 320 x 240 `LIN_A8R8G8B8` surface, pitch 1280, placed at `[0x004b4c78]`, the data of entry 1 | `0x0001dade` (`0x0001df20` args: memory, 240, 320) |
+| its producer | none: no code binds `0x17` as a target, no copy into it; it aliases entry 1's memory | `0x00014bc0` select has no `0x17` |
+| lookup | `0x00014f60` then `0x0001dd60`; refused when `[0x4b5988]` is 0 or the clear byte `[0x4b5995]` is set | `0x000199f4` to `0x00019a30` |
+
+So retail does not read a clean frame copy: entry 1 is a 640 x 480 colour target (pitch 2560) and `0x17` views its first 120 rows as 320-wide rows. Whether the guest's own result of that read is the soft distortion in the 05a reference is not established here; the native draw reads the frame as drawn so far, which is what the pass is for. Not traced: the vertex program's `oT1` scale, the pass's sampler states (`ADDRESSU/V`, border), and the time entry 1 holds a given frame (the recorder `refdraws/frame-230.json` has no particle draws).
 
 Refused by name, and why:
 

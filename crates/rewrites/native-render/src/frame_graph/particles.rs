@@ -227,6 +227,20 @@ struct Drawn {
     system: usize,
 }
 
+/// The systems in draw order as runs of the same kind: `(reads the frame,
+/// count)`. Each run of frame readers begins with a fresh frame copy, so the
+/// systems drawn before it are in what it reads.
+fn runs(reads: &[bool]) -> Vec<(bool, usize)> {
+    let mut out: Vec<(bool, usize)> = Vec::new();
+    for &r in reads {
+        match out.last_mut() {
+            Some((k, n)) if *k == r => *n += 1,
+            _ => out.push((r, 1)),
+        }
+    }
+    out
+}
+
 impl ParticleStage {
     fn encode_on(&self, target: &ExternalAttachments) -> Result<ExternalEncoded, &'static str> {
         let viewport = texel_viewport(self.rect, target.size);
@@ -365,37 +379,46 @@ impl ParticleStage {
                     g.particles.mirror_staged(&compute, &mut uploads);
                 }
                 let encoder = uploads.encoder;
-                // An attachment cannot be sampled as it is drawn into: the
-                // distortion systems read the colour as it is before the pass.
-                if let Some(copy) = &frame {
-                    copy.record(encoder);
-                }
+                // An attachment cannot be sampled as it is drawn into: a
+                // distortion system reads a copy of the colour as it is when
+                // its run of systems starts, so the pass ends and the copy is
+                // recorded before each such run, and the systems drawn
+                // earlier (the glow it bends) are in it.
                 fn kept<V>() -> wgpu::Operations<V> {
                     wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store }
                 }
-                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: Some("particles"),
-                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                        view: &colour,
-                        depth_slice: None,
-                        resolve_target: None,
-                        ops: kept(),
-                    })],
-                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                        view: &depth,
-                        depth_ops: Some(kept()),
-                        stencil_ops: stencil.then(kept::<u32>),
-                    }),
-                    timestamp_writes: None,
-                    occlusion_query_set: None,
-                    multiview_mask: None,
-                });
                 let [x, y, w, h] = viewport;
-                pass.set_viewport(x, y, w, h, 0.0, 1.0);
-                for g in &guards {
-                    g.draw.draw(&mut pass, &g.particles, &g.binding);
+                let reads_of: Vec<bool> = drawn.iter().map(|d| set.systems[d.system].blend.plan().frame()).collect();
+                let mut at = 0;
+                for (reads, run) in runs(&reads_of) {
+                    if reads {
+                        if let Some(copy) = &frame {
+                            copy.record(encoder);
+                        }
+                    }
+                    let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                        label: Some("particles"),
+                        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                            view: &colour,
+                            depth_slice: None,
+                            resolve_target: None,
+                            ops: kept(),
+                        })],
+                        depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                            view: &depth,
+                            depth_ops: Some(kept()),
+                            stencil_ops: stencil.then(kept::<u32>),
+                        }),
+                        timestamp_writes: None,
+                        occlusion_query_set: None,
+                        multiview_mask: None,
+                    });
+                    pass.set_viewport(x, y, w, h, 0.0, 1.0);
+                    for g in &guards[at..at + run] {
+                        g.draw.draw(&mut pass, &g.particles, &g.binding);
+                    }
+                    at += run;
                 }
-                drop(pass);
                 note(|s| s.commands_us += began.elapsed().as_micros() as u64);
             }),
         })
@@ -405,6 +428,16 @@ impl ParticleStage {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_distortion_run_gets_its_own_pass_after_the_systems_it_bends() {
+        // glow, glow, distortion, distortion, glow: the frame is copied
+        // after the two glows, not before the pass, so the glow is in it.
+        assert_eq!(runs(&[false, false, true, true, false]), vec![(false, 2), (true, 2), (false, 1)]);
+        assert_eq!(runs(&[true]), vec![(true, 1)]);
+        assert!(runs(&[]).is_empty());
+    }
+
     use crate::gpu::Image;
     use crate::particle_set::System;
     use crate::particle_system::Spawn;
