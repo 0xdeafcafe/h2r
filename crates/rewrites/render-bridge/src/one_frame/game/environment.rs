@@ -65,7 +65,7 @@ pub(crate) async fn environment(cx: &Cx, addr: u32) -> Result<(), EntryError> {
         .edi(local + 0x28).edx(local + 0x38).reserve(RESERVE)).await?.eax & 0xff;
     cx.call(GuestCall::new(FOG).eax(local + 0x58).ecx(cluster)
         .args([camera, camera + 0xc, sky, 1]).reserve(RESERVE)).await?;
-    let controller = cx.write(|m| {
+    let (controller, user) = cx.write(|m| {
         if m.u8(local + 0x17)? != 0 {
             let mut rgb = [0; 12];
             m.read(local + 0x28, &mut rgb)?;
@@ -95,10 +95,11 @@ pub(crate) async fn environment(cx: &Cx, addr: u32) -> Result<(), EntryError> {
         m.set_u32(0x004b_9eec, m.u32(local + 0x38)?)?;
         m.set_u8(0x004b_9ee9, sky as u8)?;
         m.set_u32(0x004b_a038, m.u32(0x004b_a038)?.wrapping_add(1))?;
-        Ok::<_, MemFault>(controller)
+        Ok::<_, MemFault>((controller, user))
     })?;
     if controller != u32::MAX {
-        cx.call(GuestCall::new(CONTROLLER).ecx(controller).esi(local + 0x40).reserve(RESERVE)).await?;
+        // `2b90c`: `eax` is still the view's user (`[ebp+8]`, loaded at `2b8d9`).
+        cx.call(GuestCall::new(CONTROLLER).eax(user).ecx(controller).esi(local + 0x40).reserve(RESERVE)).await?;
     }
     cx.write(|m| {
         let mut controls = [0; 24];
