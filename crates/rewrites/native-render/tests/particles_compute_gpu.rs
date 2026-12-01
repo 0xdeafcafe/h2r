@@ -326,6 +326,56 @@ fn a_mirror_reused_over_frames_is_each_frames_births_alone() {
     }
 }
 
+/// The frame graph's path: each frame's definition, step and births staged
+/// in the submission's upload arena and copied in encoder order. Several
+/// systems a frame cost the arena's one queue write, and each system's
+/// particles are those the queue-written mirror makes.
+#[test]
+fn a_staged_mirror_is_the_queued_one_with_one_queue_write_a_submission() {
+    let Ok(ctx) = gfx::GfxContext::headless() else {
+        eprintln!("no wgpu adapter; skipping");
+        return;
+    };
+    let compute = ParticleCompute::new(&ctx.device);
+    let pool = gfx::ring::UploadPool::default();
+    let mut staged: Vec<_> = (0..3).map(|_| GpuParticles::new(&ctx.device, &compute, &plain(), &[], 16).unwrap()).collect();
+    let mut queued: Vec<_> = (0..3).map(|_| GpuParticles::new(&ctx.device, &compute, &plain(), &[], 16).unwrap()).collect();
+    for (frame, n) in [5u32, 2, 9].into_iter().enumerate() {
+        let births = |system: u32| -> Vec<Spawn> {
+            (0..n + system).map(|i| Spawn { age: 0.25 * system as f32, ..at([i as f32; 3], 4.0, 1000 * system + 100 * frame as u32 + i) }).collect()
+        };
+        let arena = pool.begin();
+        let mut enc = ctx.device.create_command_encoder(&Default::default());
+        let before = gfx::churn::snapshot();
+        {
+            let mut uploads = gfx::ring::EncoderUploads { arena: &arena, device: &ctx.device, queue: &ctx.queue, encoder: &mut enc };
+            for (i, s) in staged.iter_mut().enumerate() {
+                s.set_definition_staged(&mut uploads, &plain());
+                s.emit(&births(i as u32));
+                s.mirror_staged(&compute, &mut uploads);
+            }
+        }
+        let front = arena.upload_commands(&ctx.queue);
+        assert_eq!((gfx::churn::snapshot() - before).queue_writes, 1, "frame {frame}: the arena's one write for three systems");
+        ctx.queue.submit(front.into_iter().chain([enc.finish()]));
+        let mut enc = ctx.device.create_command_encoder(&Default::default());
+        for (i, s) in queued.iter_mut().enumerate() {
+            s.set_definition(&ctx.queue, &plain());
+            s.emit(&births(i as u32));
+            s.mirror(&compute, &ctx.queue, &mut enc);
+        }
+        ctx.queue.submit([enc.finish()]);
+        for (i, (a, b)) in staged.iter().zip(&queued).enumerate() {
+            let (ca, cb) = (counts(&ctx, a).count, counts(&ctx, b).count);
+            assert_eq!(ca, n + i as u32, "frame {frame}, system {i}: its births alone");
+            assert_eq!(ca, cb, "frame {frame}, system {i}");
+            let (pa, pb) = (particles(&ctx, a, ca), particles(&ctx, b, cb));
+            assert_eq!(bytemuck::cast_slice::<Particle, u8>(&pa), bytemuck::cast_slice::<Particle, u8>(&pb), "frame {frame}, system {i}: the same records");
+            assert_eq!(draw_args(&ctx, a), draw_args(&ctx, b), "frame {frame}, system {i}");
+        }
+    }
+}
+
 #[test]
 fn a_mirrored_birth_reads_its_spin_phase_wrapped_and_does_not_turn() {
     let Ok(ctx) = gfx::GfxContext::headless() else {

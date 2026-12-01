@@ -872,6 +872,55 @@ struct LitBuffer {
     indices: wgpu::Buffer,
     registers: Vec<u8>,
     formats: Vec<Attribute>,
+    /// The gathered PRT or structure-lit streams drawn with this buffer
+    /// lately, on the GPU ([`HeldStreams`]).
+    streams: HeldStreams,
+}
+
+/// The streams a buffer's PRT or structure-lit draws gathered
+/// ([`LitObjects::fill_prt`], [`LitObjects::fill_structure_lit`]), kept
+/// on the GPU between frames. The hook gathers a draw's stream every
+/// frame, but its bytes are the section's own and repeat: a stream equal
+/// byte for byte to one held draws from that one's buffer instead of
+/// being staged in the submission's uploads again. A held buffer is never
+/// written again; a new stream gets a buffer of its own, written ahead of
+/// the submission, and the least recently drawn of [`HELD_STREAMS`] goes.
+#[derive(Default)]
+struct HeldStreams(Vec<(Arc<Vec<[u8; SLOT]>>, wgpu::Buffer, mem_watch::Gauge)>);
+
+/// Streams held per buffer: a section drawn with two streams (two
+/// placements' structure-lit colours) keeps both.
+const HELD_STREAMS: usize = 2;
+
+static HELD_STREAM_BYTES: mem_watch::Counter = mem_watch::Counter::new("native.object_held_stream_bytes");
+
+impl HeldStreams {
+    /// The buffer holding `vertices` (non-empty), written through
+    /// `uploads` ahead of its submission when it is new.
+    fn buffer(
+        &mut self, device: &wgpu::Device, queue: &wgpu::Queue, uploads: &gfx::ring::SubmissionUploads,
+        vertices: &Arc<Vec<[u8; SLOT]>>,
+    ) -> wgpu::Buffer {
+        if let Some(at) = self.0.iter().position(|(held, ..)| Arc::ptr_eq(held, vertices) || held == vertices) {
+            let entry = self.0.remove(at);
+            let buffer = entry.1.clone();
+            self.0.push(entry);
+            return buffer;
+        }
+        let bytes: &[u8] = bytemuck::cast_slice(vertices.as_slice());
+        let buffer = gfx::churn::create_buffer(device, &wgpu::BufferDescriptor {
+            label: Some("native object held stream"),
+            size: bytes.len() as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        uploads.write_front(device, queue, &buffer, 0, bytes);
+        if self.0.len() == HELD_STREAMS {
+            self.0.remove(0);
+        }
+        self.0.push((Arc::clone(vertices), buffer.clone(), HELD_STREAM_BYTES.track(bytes.len() as u64)));
+        buffer
+    }
 }
 
 type InheritedState = std::sync::Mutex<Option<(bool, EntryStates, DrawState)>>;
@@ -1671,6 +1720,7 @@ impl LitObjects {
                 vertex_count: if b.registers.is_empty() { 0 } else { b.vertices.len() / b.registers.len() },
                 registers: b.registers.clone(),
                 formats: b.formats.clone(),
+                streams: HeldStreams::default(),
             })
             .collect();
         let Some(programs) = input.programs.into_iter().map(|p| self.program(device, queue, p)).collect::<Option<Vec<_>>>() else {
@@ -2422,7 +2472,7 @@ impl LitObjects {
         for (i, (planned, _)) in issued.iter().enumerate() {
             let (model, d) = (planned.0, &planned.1);
             let m = self.models.get_mut(&model).ok_or("object model unavailable")?;
-            let b = &m.buffers[d.buffer];
+            let b = &mut m.buffers[d.buffer];
             if d.ranges.iter().any(|r| r.is_empty() || u64::from(r.end) > b.indices.size() / 4) || b.vertices.size() == 0 {
                 return Err("object index range unavailable");
             }
@@ -2518,15 +2568,15 @@ impl LitObjects {
             }
             // Carry the resolved reference, including a marked part's mode 2.
             let state = gfx::state::RenderState { stencil: d.state.stencil, ..Default::default() };
-            // A PRT draw's stream, gathered at the hook, in this
-            // submission's uploads.
+            // A PRT draw's stream, gathered at the hook: held on the GPU
+            // while its bytes repeat ([`HeldStreams`]).
             let mut vertex_buffers = vec![(b.vertices.clone(), 0, b.vertices.size())];
             match &d.prt {
                 Some((_, None)) => return Err("object PRT stream not gathered"),
                 Some((_, Some(v))) if !v.vertices.is_empty() => {
-                    let bytes: &[u8] = bytemuck::cast_slice(v.vertices.as_slice());
-                    let (buffer, at) = uploads.stage(device, queue, bytes);
-                    vertex_buffers.push((buffer, at, bytes.len() as u64));
+                    let buffer = b.streams.buffer(device, queue, uploads, &v.vertices);
+                    let size = buffer.size();
+                    vertex_buffers.push((buffer, 0, size));
                 }
                 None | Some((_, Some(_))) => {}
             }
@@ -5501,6 +5551,45 @@ mod tests {
         // The program reads c[70]: two constants do not reach it.
         let short = LayerItem { prt: Some(PrtStream { constants: vec![[0.0; 4]; 2], ..stream }), ..item };
         assert!(plan(&short).unwrap_err().to_string().contains("c[70]"));
+    }
+
+    /// A gathered stream equal to one held draws from the held buffer: no
+    /// staged bytes, no queue write and no buffer the next frame. A new
+    /// stream gets a new buffer written ahead of its submission, and the
+    /// least recently drawn of [`HELD_STREAMS`] goes.
+    #[test]
+    fn a_repeated_gathered_stream_is_drawn_from_its_held_buffer() {
+        let Ok(ctx) = gfx::GfxContext::headless() else { return };
+        let pool = gfx::ring::UploadPool::default();
+        let stream = |tag: u8| Arc::new((0..48u8).map(|v| [v ^ tag; SLOT]).collect::<Vec<_>>());
+        let mut held = HeldStreams::default();
+        let frame = |held: &mut HeldStreams, vertices: &Arc<Vec<[u8; SLOT]>>| {
+            let arena = pool.begin();
+            let before = gfx::churn::snapshot();
+            let buffer = held.buffer(&ctx.device, &ctx.queue, &arena, vertices);
+            arena.flush(&ctx.queue);
+            ctx.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+            (buffer, gfx::churn::snapshot() - before)
+        };
+        // The arena's own ring, made once and pooled.
+        pool.begin().stage(&ctx.device, &ctx.queue, &[0; 4]);
+        let (a, spent) = frame(&mut held, &stream(1));
+        assert_eq!((spent.buffers_created, spent.queue_writes), (1, 1), "a new stream: its buffer, written once");
+        assert_eq!(a.size(), 48 * SLOT as u64);
+        // The next frame's gather is a new Vec with the same bytes.
+        let (again, spent) = frame(&mut held, &stream(1));
+        assert_eq!(again, a, "the held buffer");
+        assert_eq!((spent.buffers_created, spent.queue_writes), (0, 0), "nothing staged, nothing written");
+        let (b, _) = frame(&mut held, &stream(2));
+        assert_ne!(b, a);
+        assert_eq!(frame(&mut held, &stream(1)).0, a, "two streams held side by side");
+        // A third evicts the least recently drawn (stream 2).
+        let (c, _) = frame(&mut held, &stream(3));
+        assert_ne!(c, b);
+        assert_eq!(frame(&mut held, &stream(1)).0, a);
+        let (b2, spent) = frame(&mut held, &stream(2));
+        assert_ne!(b2, b, "stream 2 went: a buffer of its own again");
+        assert_eq!(spent.buffers_created, 1);
     }
 
     /// [`formats`]' type 1 with the streams a structure-lit record's draw

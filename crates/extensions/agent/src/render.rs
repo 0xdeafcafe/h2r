@@ -321,6 +321,7 @@ pub struct RenderSources {
     pub effects: Box<dyn Fn() -> Option<agent_proto::EffectStats> + Send>,
     pub counters: Box<dyn Fn() -> Option<Value> + Send>,
     pub water: Box<dyn Fn() -> Option<agent_proto::WaterStats> + Send>,
+    pub uploads: Box<dyn Fn() -> Option<agent_proto::UploadStats> + Send>,
 }
 
 /// Adds the frame recorders (over `probe`) and `render.stats` (over `sources`).
@@ -372,6 +373,7 @@ pub fn add_methods(agent: &Agent, probe: &'static FrameProbe, sources: RenderSou
             effects: (sources.effects)(),
             counters: (sources.counters)().unwrap_or(Value::Null),
             water: (sources.water)(),
+            uploads: (sources.uploads)(),
         };
         serde_json::to_value(s).map_err(|e| RpcError::new(code::INVALID_PARAMS, e.to_string()))
     });

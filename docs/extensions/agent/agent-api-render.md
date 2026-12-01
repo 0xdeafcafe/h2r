@@ -420,6 +420,19 @@ names its `prt3`.
 h2 agent render.stats | jq .effects.particles.refused
 ```
 
+`uploads` counts what the GPU upload rings (`gfx::ring`) handed the queue
+since the game started, over every thread: `writes`, the
+`queue.write_buffer` calls (one per ring flush, which is one per frame-graph
+submission for its upload arena), and `bytes`, what they carried, alignment
+gaps included (`gfx::ring::flushed`). Diff two readings and divide by the
+frames between them for a frame's share; in the browser each write is an
+IPC and a copy into the GPU process. Stages that write a buffer through the
+queue themselves are not in it. It is absent without the native renderer.
+
+```sh
+h2 agent render.stats | jq .uploads
+```
+
 `water` counts the water since the start: `found` (the loaded BSP's
 `edge_materials`, `edge_parts`, `pool_shaders`, `oceans`), `drawn`
 (`edge_views`, `ocean_stages`, `oceans` one per frame the ocean's pass

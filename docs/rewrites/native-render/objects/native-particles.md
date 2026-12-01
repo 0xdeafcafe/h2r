@@ -254,7 +254,7 @@ reads a count back or writes a vertex
 | scan, blocks | each particle's place in its block (bit 31 alive), each block's total then offset |
 | counts | `Counts`: `count`, `old`, `alive`, `spawned` |
 | indirect | the next update's dispatch (`args::UPDATE`), this scatter's (`args::SCATTER`), the draw (`args::DRAW`: 6 vertices, `count` instances) |
-| spawns, step | births and `dt`, written through the queue at `update` |
+| spawns, step | births and `dt`, written through the queue at `update`, or staged in the submission's upload arena and copied in encoder order at `mirror_staged` |
 | definition, sprites | the `Definition` uniform and its `Sprite` table |
 
 ```mermaid
@@ -710,7 +710,7 @@ Rust, published at the scene's seal (`native_particle_walk`,
 |---|---|
 | place | after the view's last op of carried `Opaque`, `AfterOpaque` or `AfterLights` (`AfterLights` spans slots 5 to 9), so before the sorted transparents `0x0001e370`; after the op's sun stages, before the bodies and markers at the same op |
 | view | `particle_set::view`: clip from the camera's view-projection, the billboard on its right and up, the W-buffer row `w * 16777215 / far`, floored, culled outside `[0, full scale]` |
-| record | per system: a pooled `GpuParticles` (one per view and system, its room the births rounded up to a power of two from 64, made again only when the room or the sprite table differs; its definition, view uniform and births are queue writes each frame), `mirror` (no survivor, each birth at its own age), then one `ParticleDraw::w_buffered` per system into one render pass on the scene's colour and depth, inside the view's viewport, sampling the system's bitmap with a linear sampler |
+| record | per system: a pooled `GpuParticles` (one per view and system, its room the births rounded up to a power of two from 64, made again only when the room or the sprite table differs; its definition, view uniform, step and births are staged each frame in the submission's upload arena, the view's bytes once for all its systems, and copied in encoder order ahead of the kernels: no queue write of their own, `GpuParticles::{set_definition_staged, mirror_staged}`), `mirror` (no survivor, each birth at its own age), then one `ParticleDraw::w_buffered` per system into one render pass on the scene's colour and depth, inside the view's viewport, sampling the system's bitmap with a linear sampler |
 | skip | no published set or none with a birth, no D24 depth, a view with no op before its sorted transparents; a view whose camera has no viewport (counted `no_camera`); a system `GpuParticles::new` refuses (`Capacity`, `Sprites`) is a gap, `particle stage: the system of bitmap <tag> is not made: <cause>`, counted `capacity` or `sprites` (`render.stats`' `effects.particles.skipped`) |
 
 A view's systems are made per recording, so two views never share births
@@ -743,7 +743,8 @@ stops calling `0xc0350`.
 - Coverage comes from the `particles` stage counters in `H2_FRAME_STATS` (suppressed, and positive reference and display ranges in view bucket `other`). Resource and range refusals are named counters, not receipts.
 - The feature test `crates/rewrites/render-bridge/tests/native_particles.rs` requires render-safe leaf and visibility hooks and verifies that the particle update and layered handlers have no particle hooks.
 - `crates/rewrites/native-render/tests/particles_compute_gpu.rs` runs an invented system for forty frames on the GPU and on the CPU reference, more than a workgroup of particles dying across blocks, and requires the same particles in the same order within float tolerance (frame windows are skipped within 1e-3 of a frame boundary). It checks that a dead particle is compacted out, that births past the capacity drop, and that the draw's instance count is the GPU's: a stale record past it is not drawn. It skips without a GPU adapter.
-- One `GpuParticles::update` per submission: the step and births go through the queue.
+- One `GpuParticles::update` or `mirror` per submission: the step and births go through the queue. `mirror_staged` copies them in encoder order, so a system may be mirrored again later in the same encoder.
+- `particles_compute_gpu.rs`' `a_staged_mirror_is_the_queued_one_with_one_queue_write_a_submission`: three systems mirrored through one arena make the arena's single queue write and the same particles and draw arguments as the queue-written mirror.
 - `frame_graph/particles.rs` tests: a published system plans one stage a view, after the op that ends in slot 9 and before the next that starts there, holding the system's own bitmap; no system, no birth, no D24 W-buffer or no game view plans none.
 - `frame_graph/ribbons.rs` tests: a view with a contrail or effect quad plans one stage after its last stage before the sorted transparents; particles alone, no item or no game view plan none. `ribbon_draw::tests`: each blend mode is the image's table row; mode 10 is opaque; the constant-colour modes, the invalid mode and the three-stage combiner are named refusals. `effect_bitmaps::tests`: a bitmap is taken by datum and image until cleared.
 

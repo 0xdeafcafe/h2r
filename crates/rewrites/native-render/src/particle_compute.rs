@@ -221,7 +221,15 @@ impl GpuParticles {
 
     /// Replace the definition from the next update on.
     pub fn set_definition(&self, queue: &wgpu::Queue, definition: &Definition) {
+        gfx::churn::queue_write();
         queue.write_buffer(&self.definition, 0, bytemuck::bytes_of(definition));
+    }
+
+    /// [`Self::set_definition`] through a submission's upload arena: the
+    /// bytes join its one staged write and are copied here in encoder
+    /// order, with no queue write of their own.
+    pub fn set_definition_staged(&self, uploads: &mut gfx::ring::EncoderUploads<'_>, definition: &Definition) {
+        uploads.write(&self.definition, 0, bytemuck::bytes_of(definition));
     }
 
     /// One step of `dt` seconds: age, kill, integrate and evaluate, compact,
@@ -240,13 +248,37 @@ impl GpuParticles {
         self.record(compute, queue, encoder, 0.0, 1);
     }
 
+    /// [`Self::mirror`] with the step and births staged in a submission's
+    /// upload arena and copied in encoder order, ahead of the kernels: no
+    /// queue write per system (docs/rewrites/native-render/objects/native-particles.md,
+    /// "The frame graph's particle stage").
+    pub fn mirror_staged(&mut self, compute: &ParticleCompute, uploads: &mut gfx::ring::EncoderUploads<'_>) {
+        let step = self.step_for(0.0, 1);
+        uploads.write(&self.step, 0, bytemuck::bytes_of(&step));
+        if !self.pending.is_empty() {
+            uploads.write(&self.spawns, 0, bytemuck::cast_slice(&self.pending));
+            self.pending.clear();
+        }
+        self.dispatch(compute, uploads.encoder);
+    }
+
+    fn step_for(&self, dt: f32, mirror: u32) -> Step {
+        Step { dt, spawns: self.pending.len() as u32, capacity: self.capacity, mirror }
+    }
+
     fn record(&mut self, compute: &ParticleCompute, queue: &wgpu::Queue, encoder: &mut wgpu::CommandEncoder, dt: f32, mirror: u32) {
-        let step = Step { dt, spawns: self.pending.len() as u32, capacity: self.capacity, mirror };
+        let step = self.step_for(dt, mirror);
+        gfx::churn::queue_write();
         queue.write_buffer(&self.step, 0, bytemuck::bytes_of(&step));
         if !self.pending.is_empty() {
+            gfx::churn::queue_write();
             queue.write_buffer(&self.spawns, 0, bytemuck::cast_slice(&self.pending));
             self.pending.clear();
         }
+        self.dispatch(compute, encoder);
+    }
+
+    fn dispatch(&mut self, compute: &ParticleCompute, encoder: &mut wgpu::CommandEncoder) {
         let from = self.current;
         // One pass: each dispatch is its own usage scope, so the scatter's
         // indirect read follows the offsets kernel's write.

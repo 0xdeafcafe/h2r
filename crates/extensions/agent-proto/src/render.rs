@@ -480,6 +480,22 @@ pub struct RenderStats {
     /// made by reason. Absent before any water was counted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub water: Option<WaterStats>,
+    /// The GPU upload rings' queue writes since the game started. Absent
+    /// without the native renderer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub uploads: Option<UploadStats>,
+}
+
+/// `render.stats`' `uploads`: what the upload rings (`gfx::ring`) handed
+/// the queue since the start, over every thread. Two readings apart,
+/// divided by the frames between them, are a frame's share.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UploadStats {
+    /// `queue.write_buffer` calls: one per ring flush, which is one per
+    /// frame-graph submission for its upload arena.
+    pub writes: u64,
+    /// The bytes those writes carried, alignment gaps included.
+    pub bytes: u64,
 }
 
 /// `render.stats`' `water` (docs/rewrites/native-render/world/native-water-fog.md,

@@ -160,7 +160,19 @@ pub fn sources() -> agent::render::RenderSources {
         effects: Box::new(|| None),
         counters: Box::new(counters),
         water: Box::new(water),
+        #[cfg(feature = "gpu")]
+        uploads: Box::new(uploads),
+        #[cfg(not(feature = "gpu"))]
+        uploads: Box::new(|| None),
     }
+}
+
+#[cfg(feature = "gpu")]
+/// The upload rings' queue writes since the start (`gfx::ring::flushed`):
+/// `render.stats`' `uploads`.
+fn uploads() -> Option<agent_proto::UploadStats> {
+    let (writes, bytes) = gfx::ring::flushed();
+    Some(agent_proto::UploadStats { writes, bytes })
 }
 
 /// The water's counts (`render_bridge::water_stats`): `render.stats`'

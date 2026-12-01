@@ -101,6 +101,7 @@ fn render_frame_and_stats_through_the_socket() {
                 w.refused.insert("ocean_occluded".into(), 2);
                 Some(w)
             }),
+            uploads: Box::new(|| Some(agent_proto::UploadStats { writes: 12, bytes: 4096 })),
         },
     );
     let server = Server::listen(&path, a.clone()).unwrap();
@@ -124,6 +125,7 @@ fn render_frame_and_stats_through_the_socket() {
     assert_eq!(s["ui"]["scale"], serde_json::json!([0.75, 1.0]));
     assert_eq!(s["ui"]["anchor"], "pinned");
     assert_eq!(s["ui"]["atlas_scale"], 3);
+    assert_eq!((&s["uploads"]["writes"], &s["uploads"]["bytes"]), (&json!(12), &json!(4096)));
     let e = &s["effects"];
     assert_eq!((&e["views"], &e["system_updates"]), (&json!(4), &json!(9)));
     assert_eq!((&e["systems"], &e["unseen"]), (&json!(11), &json!(2)));

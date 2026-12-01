@@ -336,7 +336,7 @@ impl ParticleStage {
         let ranges = drawn.len();
         let set = Arc::clone(&self.set);
         let view_bytes = view_uniform.as_bytes().to_vec();
-        let queue = target.queue.clone();
+        let (queue, device, arena) = (target.queue.clone(), target.device.clone(), target.uploads.clone());
         let (colour, depth) = (target.color.clone(), target.depth.clone());
         let stencil = target.depth_format.has_stencil_aspect();
         // Only a copy a drawn system reads is recorded.
@@ -349,16 +349,22 @@ impl ParticleStage {
             passes: 1,
             commands: Box::new(move |encoder| {
                 let began = timeline::host_clock::Instant::now();
-                // Each system's writes and births go through the queue, in
-                // place: this view's pooled systems are its own.
+                // Each system's view, definition, step and births are
+                // staged in the submission's upload arena (its one queue
+                // write) and copied here, in encoder order, ahead of the
+                // kernels and the draw: this view's pooled systems are its
+                // own. The view's bytes are staged once for all of them.
+                let mut uploads = gfx::ring::EncoderUploads { arena: &arena, device: &device, queue: &queue, encoder };
+                let (view_src, view_at) = arena.stage(&device, &queue, &view_bytes);
                 let mut guards: Vec<_> = drawn.iter().map(|d| d.pooled.lock().unwrap_or_else(|e| e.into_inner())).collect();
                 for (g, d) in guards.iter_mut().zip(&drawn) {
                     let system = &set.systems[d.system];
-                    queue.write_buffer(&g.view, 0, &view_bytes);
-                    g.particles.set_definition(&queue, &system.definition);
+                    uploads.copy(&view_src, view_at, &g.view, 0, view_bytes.len() as u64);
+                    g.particles.set_definition_staged(&mut uploads, &system.definition);
                     g.particles.emit(&system.births);
-                    g.particles.mirror(&compute, &queue, encoder);
+                    g.particles.mirror_staged(&compute, &mut uploads);
                 }
+                let encoder = uploads.encoder;
                 // An attachment cannot be sampled as it is drawn into: the
                 // distortion systems read the colour as it is before the pass.
                 if let Some(copy) = &frame {

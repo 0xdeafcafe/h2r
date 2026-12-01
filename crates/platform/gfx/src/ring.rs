@@ -33,6 +33,17 @@ static STAGING_BYTES: mem_watch::Counter = mem_watch::Counter::new("gfx.upload_r
 static BUFFER_BYTES: mem_watch::Counter = mem_watch::Counter::new("gfx.upload_ring_buffer_bytes");
 static IDLE_CPU_BYTES: mem_watch::Counter = mem_watch::Counter::new("gfx.upload_idle_cpu_bytes");
 static IDLE_GPU_BYTES: mem_watch::Counter = mem_watch::Counter::new("gfx.upload_idle_gpu_bytes");
+static FLUSH_WRITES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static FLUSH_BYTES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// What every upload ring handed the queue since the start, over all
+/// threads: `(writes, bytes)`, each write one `queue.write_buffer` of a
+/// flush ([`UploadRing::flush`]; `render.stats`' `uploads`). Two readings
+/// apart, divided by the frames between them, are a frame's share.
+pub fn flushed() -> (u64, u64) {
+    use std::sync::atomic::Ordering::Relaxed;
+    (FLUSH_WRITES.load(Relaxed), FLUSH_BYTES.load(Relaxed))
+}
 
 /// A growable upload buffer for one usage (vertex/index, or uniforms).
 pub struct UploadRing {
@@ -163,6 +174,8 @@ impl UploadRing {
             return;
         }
         crate::churn::queue_write();
+        FLUSH_WRITES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        FLUSH_BYTES.fetch_add(self.staged.len() as u64, std::sync::atomic::Ordering::Relaxed);
         queue.write_buffer(&self.buffer, self.staged_at, &self.staged);
         self.staged.clear();
     }
