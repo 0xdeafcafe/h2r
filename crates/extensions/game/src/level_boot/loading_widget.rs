@@ -33,6 +33,28 @@ pub(super) fn latch_name(latch: u8) -> &'static str {
     }
 }
 
+/// Local player one's slot flags (`0x54e8e0`, stride `0xc70`); bit 4 is "signed
+/// in", which the press-start screen sets when a player presses Start.
+const PLAYER_ONE_FLAGS: u32 = guest_layout::global::PLAYER_SLOTS.base;
+const SIGNED_IN: u32 = 0x10;
+
+/// A menu with no signed-in player sends the shell back to press-start: the
+/// network-screen sync (0x19b2d3..0x19b2fd, from `UI_UPDATE`'s 0x199b08) calls
+/// `request_mainmenu(0)` whenever the menu game (mode 3) has no slot with bit 4
+/// (0x18f911 counts them), and that root request puts press-start over the
+/// widget on every open. The difficulty menu is only reachable after a Start
+/// press, so retail's launch always has one; a direct launch signs player one in
+/// the same way. The slot's profile name stays empty (the campaign start gives
+/// the direct launch its default player).
+fn sign_in_player_one(mem: &mut runtime::Guest) -> Result<(), GuestFault> {
+    let flags = mem.u32(PLAYER_ONE_FLAGS)?;
+    if flags & SIGNED_IN == 0 {
+        logging::info!(target: "level_boot", "widget: no signed-in player (slot flags {flags:#x}); signing player one in so the shell does not return to press-start");
+        mem.set_u32(PLAYER_ONE_FLAGS, flags | SIGNED_IN)?;
+    }
+    Ok(())
+}
+
 pub(super) fn awaiting_campaign(mem: &runtime::Guest) -> bool {
     matches!(mem.u8(REQUEST_TAKEN), Ok(ARMED | SHOWING))
 }
@@ -92,6 +114,7 @@ fn choose_widget(
         mem.set_u32(SESSION_DIFFICULTY, difficulty)?;
         mem.set_u8(CHANGED, 1)?;
         mem.set_u8(RESTORE_CHECKPOINT, 0)?;
+        sign_in_player_one(mem)?;
         mem.set_u16(request, 0)?;
         mem.set_u16(request + 2, 1)?;
         mem.set_u32(request + 0x1c, LOADER)?;
@@ -241,6 +264,17 @@ mod tests {
             choose_widget(&mut m, request, &level).unwrap();
             assert_eq!(m.u32(request + 0x1c).unwrap(), 0x22f11e);
         }
+    }
+
+    #[test]
+    fn opening_the_widget_signs_player_one_in_and_keeps_other_flags() {
+        let mut m = runtime::Guest::new();
+        m.map_zeroed(PLAYER_ONE_FLAGS & !0xfff, 0x1000, Permissions::RW).unwrap();
+        m.set_u32(PLAYER_ONE_FLAGS, 0x0000_0101).unwrap();
+        sign_in_player_one(&mut m).unwrap();
+        assert_eq!(m.u32(PLAYER_ONE_FLAGS).unwrap(), 0x0000_0111);
+        sign_in_player_one(&mut m).unwrap();
+        assert_eq!(m.u32(PLAYER_ONE_FLAGS).unwrap(), 0x0000_0111);
     }
 
     #[test]
