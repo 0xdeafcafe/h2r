@@ -205,6 +205,14 @@ pub struct Definition {
     pub held: Held,
 }
 
+impl Definition {
+    /// A definition of all zeros: no property reads anything and every
+    /// scale is zero. A starting point for a test to fill in.
+    pub fn blank() -> Self {
+        bytemuck::Zeroable::zeroed()
+    }
+}
+
 /// The guest inputs a definition's properties read through
 /// [`Input::Held0`] to [`Input::Held3`]: each lane is a [`Spawn::guest`]
 /// slot, which the scatter copies into [`Particle::held`]. A mirrored

@@ -247,7 +247,7 @@ fn runs(reads: &[bool]) -> Vec<(bool, usize)> {
 
 /// Whether a system of `blend` draws: `pass.particles.distortion` skips the
 /// distortion ones ([`crate::passes`]).
-fn drawn_by_toggle(blend: Blend) -> bool {
+pub fn drawn_by_toggle(blend: Blend) -> bool {
     blend != Blend::Distortion || crate::passes::drawn(crate::passes::Pass::ParticleDistortion)
 }
 
@@ -527,6 +527,7 @@ mod tests {
 
     fn system(bitmap: &Arc<SpriteBitmap>, births: usize) -> System {
         System {
+            origin: Default::default(),
             bitmap: Arc::clone(bitmap),
             definition: bytemuck::Zeroable::zeroed(),
             sprites: vec![],

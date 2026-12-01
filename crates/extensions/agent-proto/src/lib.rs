@@ -72,6 +72,7 @@ pub use render::{
     FrameReply, FrameTotals, MarkerRow, MarkersParams, OpRecord, ParityParams,
     ParityReply, PassRecord, RenderStats, SceneCarried, SceneCarriedCensus, SceneCensusActivation,
     SceneCensusCheckpoint, SceneEntries, SceneEntryRecord, SceneLateRecord, SceneOpCounts,
+    RenderParticleSystem, RenderParticles, RenderParticlesParams, ParticleRange,
     RenderObject, RenderObjectParams, RenderObjectStage, PickHit, PickPart, RenderPick, RenderPickParams, RenderTargetParams, RenderTargetReply, pick_kind, SceneParams, object_stage, ScenePostFunction, ScenePostRecord, SceneReadUse, SceneReply, SceneSideTarget, SceneTargetUse,
     SceneUses, SceneViewRecord, SnapRecord, SpawnViewParams, UiStats, UploadStats, ViewParams, ViewRequest, WaterStats,
     frame_stage_counter, stalled_stages,
@@ -339,6 +340,9 @@ pub mod method {
     /// Why one object is or is not drawn in the last sealed frame, stage by
     /// stage ([`crate::RenderObjectParams`], [`crate::RenderObject`]).
     pub const RENDER_OBJECT: &str = "render.object";
+    /// The particle systems the native renderer holds in the last published
+    /// frame ([`crate::RenderParticlesParams`], [`crate::RenderParticles`]).
+    pub const RENDER_PARTICLES: &str = "render.particles";
     /// What is under one point of the main view: structure and objects
     /// along the camera's ray, nearest first ([`crate::RenderPickParams`],
     /// [`crate::RenderPick`]).

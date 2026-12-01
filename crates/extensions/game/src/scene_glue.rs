@@ -50,6 +50,7 @@ fn sealed_stages(scene: SceneId) -> BTreeMap<String, u64> {
 pub fn install() {
     agent::render::set_scene_source(source);
     crate::render_object::install();
+    crate::render_particles::install();
     crate::render_pick::install();
     crate::render_target::install();
 }

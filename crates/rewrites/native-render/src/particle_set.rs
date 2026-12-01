@@ -26,9 +26,21 @@ pub struct SpriteBitmap {
     pub image: Image,
 }
 
+/// Where a system came from, for `render.particles`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Origin {
+    /// The `prt3` tag's datum (0 when unknown).
+    pub tag: u32,
+    /// The `prt3` tag's path.
+    pub path: Option<String>,
+    /// The shader template's name.
+    pub template: &'static str,
+}
+
 /// One system: a definition and bitmap, and its particles this frame.
 #[derive(Clone)]
 pub struct System {
+    pub origin: Origin,
     pub bitmap: Arc<SpriteBitmap>,
     /// `particle_definition::definition`, then `particle_mirror::owned`.
     pub definition: Definition,

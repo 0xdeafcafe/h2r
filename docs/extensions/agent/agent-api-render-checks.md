@@ -29,6 +29,7 @@ h2 agent render.capture '{"lighting":"vibey","tick":42}' # use the first reply's
 h2 agent render.capture '{"lighting":"relight-off","tick":42}' # installed lamp, same scene
 h2 agent render.scene '{"dump": true}'
 h2 agent render.object '{"id": "scenery.e591027a"}'   # or a bare "0xe3d00161"
+h2 agent render.particles '{"filter": "ripple"}'       # particle systems held, with ranges
 h2 agent render.pick '{"x": 0.5, "y": 0.5}'            # what is under the crosshair
 h2 agent render.pick '{"x": 640, "y": 300, "unit": "pixels"}'
 h2 agent render.target '{"engine_texture": 17}'        # the scene snapshot the hologram samples
@@ -46,6 +47,7 @@ h2 agent render.parity '{"arm": true}'
 | `render.capture` | read | `{tick?, pass?, lighting?, game_id?}` | `{path, tick, present, pass?, lighting?, scene_hash, source?}` |
 | `render.scene` | read | `{dump?}` | `{sealed, map_epoch, frame, tick, hash, cut, views, counters, stalled, entries?, carried?, carried_census?, carried_activation?, carried_checkpoint?, first_person_visibility_first_mismatch?, dump?, display_frame?, private_frame?}` |
 | `render.object` | read | `{id, view?}`: an id as `world.object` takes it, or a bare `0x` handle | `{id, handle, frame, tick, view, outcome, stopped_at?, reason?, stages}` |
+| `render.particles` | read | `{filter?, limit?}`: a case-insensitive substring of the `prt3` path; at most `limit` systems (default 50) | `{total, systems: [{index, prt3?, datum, template, blend, live, births, drawn, stage?, skipped?, invisible, size, alpha, colour, age, normalized_age, bbox, nearest?}]}` |
 | `render.pick` | read | `{x, y, unit?, view?, limit?}`: a window point, pixels or `0..1` fractions | `{frame, view, window, origin, direction, hits: [{kind, distance, point, cluster?, instance?, bsp?, material?, part?, triangle?, shader?, parts?, id?, handle?, definition?, tested}], notes?}` |
 | `render.target` | read | `{target?, engine_texture?, stage?, nth?}`: exactly one of `target` and `engine_texture` | `{path, width, height, format}` |
 | `render.parity` | act | `{arm: true}` | `render.compare`'s fields plus `tick` |
@@ -268,6 +270,37 @@ h2 agent render.parity '{"arm": true}'
   ```sh
   h2 agent render.target '{"engine_texture": 17}'
   # {"path":".../frames/target-4242-1.png","width":320,"height":240,"format":"Rgba8Unorm"}
+  ```
+
+- **`render.particles`.** The particle systems of the set the game last
+  published to the frame graph, in draw order, with what their particles
+  hold. Types in `crates/extensions/agent-proto/src/render.rs`
+  (`RenderParticlesParams`, `RenderParticles`, `RenderParticleSystem`); the
+  source is `crates/extensions/game/src/render_particles.rs`
+  (`agent::render::set_particles_source`), computed on request on the CPU
+  from the published set (`native_render::particle_ranges` evaluates size,
+  alpha and colour as the update's `evaluate` does). A set with no particle
+  is not published, so it answers `total: 0`. `total` counts the set before
+  the filter and limit.
+
+  | Field | Meaning |
+  |---|---|
+  | `prt3`, `datum` | the `prt3` tag's path (absent when the map does not name it) and datum |
+  | `template`, `blend` | the shader template's name; the `Blend` (`Alpha`, `Additive`, `MultiplyAdd`, `Glass`, `AdditiveTint`, `AlphaTest`, `AlphaTint`, `Distortion`) |
+  | `live`, `births` | particles the system holds this frame (the set is the frame's particles alone); those at age 0 |
+  | `drawn`, `stage`, `skipped` | whether the particle stage draws the system (`stage: "particles"`, slot 9 after lights), else why not: no particle, or `pass.particles.distortion` off. The GPU's own refusals (capacity, sprites) are in `render.stats`' `effects.particles` |
+  | `invisible` | particles whose size or alpha is not above zero |
+  | `size`, `alpha` | `{min, max}` of the walk's size (world units) and alpha, alpha before the pack clamps it |
+  | `colour` | `[r, g, b]` `{min, max}` as drawn, 0 to 1 |
+  | `age`, `normalized_age` | `{min, max}` seconds, and over lifetime |
+  | `bbox` | `[min, max]` corners around the particles' world positions |
+  | `nearest` | distance from the main view's camera to the nearest particle; absent with no sealed scene |
+
+  A range with no value reads 0 to 0. The effect tag a system came from is
+  not known to the renderer, so there is no effect path.
+
+  ```sh
+  h2 agent render.particles '{"filter": "hyperspace_ripple"}'
   ```
 
 - **`render.pick`.** What is under one point of a view in the last sealed

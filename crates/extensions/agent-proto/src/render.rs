@@ -911,6 +911,80 @@ pub struct RenderObject {
     pub views: Vec<RenderObject>,
 }
 
+/// `render.particles`: the particle systems in the last published set
+/// (docs/extensions/agent/agent-api-render-checks.md, "render.particles").
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RenderParticlesParams {
+    /// Keep the systems whose `prt3` path contains this (case-insensitive).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub filter: Option<String>,
+    /// At most this many systems (default 50).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u32>,
+}
+
+/// A value's smallest and largest over a system's particles.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub struct ParticleRange {
+    pub min: f32,
+    pub max: f32,
+}
+
+/// One published particle system.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct RenderParticleSystem {
+    /// Position in the published set (draw order).
+    pub index: u32,
+    /// The `prt3` tag's path, when the map names it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prt3: Option<String>,
+    /// The `prt3` tag's datum, `0xe5a00010`.
+    pub datum: String,
+    /// The shader template's name.
+    pub template: String,
+    /// The blend: `Alpha`, `Additive`, `MultiplyAdd`, `Glass`,
+    /// `AdditiveTint`, `AlphaTest`, `AlphaTint` or `Distortion`.
+    pub blend: String,
+    /// Particles held this frame (the frame's births alone).
+    pub live: u32,
+    /// Of those, the ones at age 0.
+    pub births: u32,
+    /// Whether the frame graph's particle stage draws the system.
+    pub drawn: bool,
+    /// The stage that draws it (`particles`, slot 9 after lights); absent
+    /// when it is not drawn.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stage: Option<String>,
+    /// Why it is not drawn.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skipped: Option<String>,
+    /// Particles whose size or alpha is not above zero.
+    pub invisible: u32,
+    pub size: ParticleRange,
+    /// Before the pack clamps it to 0..1.
+    pub alpha: ParticleRange,
+    /// Red, green, blue as drawn, 0..1.
+    pub colour: [ParticleRange; 3],
+    /// Seconds.
+    pub age: ParticleRange,
+    /// Age over lifetime.
+    pub normalized_age: ParticleRange,
+    /// The box around the particles' world positions: min corner, max corner.
+    pub bbox: [[f32; 3]; 2],
+    /// The nearest particle to the main view's camera.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nearest: Option<f32>,
+}
+
+/// `render.particles`' answer.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct RenderParticles {
+    /// Systems in the published set, before the filter and limit.
+    pub total: u32,
+    pub systems: Vec<RenderParticleSystem>,
+}
+
 /// `render.target`: one render target of the next frame that walks, as a PNG
 /// (docs/extensions/agent/agent-api-render-checks.md, "render.target").
 /// Exactly one of `target` and `engine_texture`.

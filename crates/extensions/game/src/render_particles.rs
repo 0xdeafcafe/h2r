@@ -1,0 +1,150 @@
+//! `render.particles`' source (docs/extensions/agent/agent-api-render-checks.md,
+//! "render.particles"): the particle systems of the set the game last
+//! published to the frame graph (`native_render::particle_set`), with what
+//! their particles hold. Computed on request, on the CPU, from the
+//! published set alone (`native_render::particle_ranges`).
+
+use agent_proto::{ParticleRange, RenderParticleSystem, RenderParticles, RenderParticlesParams};
+use native_render::frame_graph::particles::drawn_by_toggle;
+use native_render::particle_ranges::{self, Range};
+use native_render::particle_set::Set;
+
+/// Systems an answer holds when the params give no limit.
+const DEFAULT_LIMIT: usize = 50;
+
+/// Registers the source with the agent.
+pub fn install() {
+    agent::render::set_particles_source(source);
+}
+
+fn source(p: &RenderParticlesParams) -> Result<RenderParticles, String> {
+    let set = native_render::particle_set::published();
+    let eye = render_bridge::scene_step::last()
+        .and_then(|scene| crate::render_object::main_view(&scene).map(|i| scene.views[i].camera.position));
+    Ok(answer(set.as_deref().unwrap_or(&Set::default()), eye, p))
+}
+
+fn range(r: Range) -> ParticleRange {
+    if r.is_set() { ParticleRange { min: r.min, max: r.max } } else { ParticleRange::default() }
+}
+
+/// The systems of `set` the params keep, with their particles' ranges.
+fn answer(set: &Set, eye: Option<[f32; 3]>, p: &RenderParticlesParams) -> RenderParticles {
+    let filter = p.filter.as_ref().map(|f| f.to_lowercase());
+    let limit = p.limit.map_or(DEFAULT_LIMIT, |l| l as usize);
+    let mut systems = Vec::new();
+    for (index, s) in set.systems.iter().enumerate() {
+        let path = s.origin.path.as_deref();
+        if let Some(f) = &filter
+            && !path.is_some_and(|n| n.to_lowercase().contains(f))
+        {
+            continue;
+        }
+        if systems.len() == limit {
+            break;
+        }
+        let r = particle_ranges::ranges(s, eye);
+        let live = s.births.len() as u32;
+        let skipped = if live == 0 {
+            Some("no particle this frame")
+        } else if !drawn_by_toggle(s.blend) {
+            Some("pass.particles.distortion is off")
+        } else {
+            None
+        };
+        systems.push(RenderParticleSystem {
+            index: index as u32,
+            prt3: path.map(str::to_owned),
+            datum: format!("{:#010x}", s.origin.tag),
+            template: s.origin.template.to_owned(),
+            blend: format!("{:?}", s.blend),
+            live,
+            births: s.births.iter().filter(|b| b.age <= 0.0).count() as u32,
+            drawn: skipped.is_none(),
+            stage: skipped.is_none().then(|| "particles".to_owned()),
+            skipped: skipped.map(str::to_owned),
+            invisible: r.invisible as u32,
+            size: range(r.size),
+            alpha: range(r.alpha),
+            colour: r.colour.map(range),
+            age: range(r.age),
+            normalized_age: range(r.life),
+            bbox: if live == 0 { [[0.0; 3]; 2] } else { r.bbox },
+            nearest: r.nearest,
+        });
+    }
+    RenderParticles { total: set.systems.len() as u32, systems }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use native_render::gpu::Image;
+    use native_render::particle_compute::Blend;
+    use native_render::particle_set::{Origin, SpriteBitmap, System};
+    use native_render::particle_system::{ColourProperty, Definition, Input, Property, Spawn};
+    use std::sync::Arc;
+
+    fn system(path: &str, blend: Blend, births: Vec<Spawn>) -> System {
+        let mut d: Definition = Definition::blank();
+        d.size = Property::constant(1.5);
+        d.size_scale = 2.0;
+        d.alpha = Property::constant(0.5);
+        d.tint = [1.0; 4];
+        d.colour = ColourProperty {
+            input: Input::Zero as u32,
+            range: Input::Zero as u32,
+            modifier_input: u32::MAX,
+            modifier: 0,
+            curve_lo: [[0.0; 4]; 4],
+            curve_hi: [[0.0; 4]; 4],
+            gradient: [[0.25, 0.5, 0.75, 0.0]; 8],
+        };
+        System {
+            origin: Origin { tag: 0xe5a0_0010, path: Some(path.to_owned()), template: "particle_additive" },
+            bitmap: Arc::new(SpriteBitmap { tag: 1, image: Image::solid([255; 4]) }),
+            definition: d,
+            sprites: vec![],
+            blend,
+            births,
+        }
+    }
+
+    fn born(at: [f32; 3], age: f32) -> Spawn {
+        Spawn { position: at, age, lifetime: 4.0, ..Default::default() }
+    }
+
+    #[test]
+    fn a_published_set_answers_with_its_counts_and_ranges_through_the_filter() {
+        let set = Set {
+            systems: vec![
+                system("fx\\particles\\ripple", Blend::Additive, vec![born([0.0, 0.0, 1.0], 0.0), born([4.0, 0.0, 1.0], 2.0)]),
+                system("fx\\particles\\smoke", Blend::Distortion, vec![born([9.0, 9.0, 9.0], 1.0)]),
+                system("fx\\particles\\empty", Blend::Alpha, vec![]),
+            ],
+        };
+        let all = answer(&set, Some([0.0, 0.0, 1.0]), &RenderParticlesParams::default());
+        assert_eq!(all.total, 3);
+        assert_eq!(all.systems.len(), 3);
+        let r = &all.systems[0];
+        assert_eq!((r.live, r.births, r.drawn), (2, 1, true));
+        assert_eq!(r.stage.as_deref(), Some("particles"));
+        assert_eq!((r.blend.as_str(), r.datum.as_str()), ("Additive", "0xe5a00010"));
+        assert_eq!((r.size.min, r.size.max), (3.0, 3.0));
+        assert_eq!((r.alpha.min, r.alpha.max), (0.5, 0.5));
+        assert_eq!((r.colour[0].min, r.colour[1].max, r.colour[2].max), (0.25, 0.5, 0.75));
+        assert_eq!((r.age.min, r.age.max, r.normalized_age.max), (0.0, 2.0, 0.5));
+        assert_eq!(r.bbox, [[0.0, 0.0, 1.0], [4.0, 0.0, 1.0]]);
+        assert_eq!(r.nearest, Some(0.0));
+        assert_eq!(r.invisible, 0);
+        assert_eq!(all.systems[2].skipped.as_deref(), Some("no particle this frame"));
+        assert!(!all.systems[2].drawn);
+
+        // A filter keeps matching paths, any case; the total stays the set's.
+        let one = answer(&set, None, &RenderParticlesParams { filter: Some("SMOKE".into()), limit: None });
+        assert_eq!((one.total, one.systems.len(), one.systems[0].index), (3, 1, 1));
+        assert_eq!(one.systems[0].nearest, None, "no camera, no distance");
+        let capped = answer(&set, None, &RenderParticlesParams { filter: None, limit: Some(2) });
+        assert_eq!(capped.systems.len(), 2);
+    }
+}

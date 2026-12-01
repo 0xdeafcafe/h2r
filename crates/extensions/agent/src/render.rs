@@ -23,6 +23,8 @@
 //! - `render.scene`: the host's [`SceneSource`] ([`set_scene_source`]).
 //! - `render.object`: why one object is or is not drawn, the host's
 //!   [`ObjectSource`] ([`set_object_source`]) over the guest's memory.
+//! - `render.particles`: the particle systems of the last published set, the
+//!   host's [`ParticlesSource`] ([`set_particles_source`]); CPU only.
 //! - `render.pick`: what is under a point of the main view, the host's
 //!   [`PickSource`] ([`set_pick_source`]) over the guest's memory.
 //! - `render.parity`: compares one presented reference frame to a private
@@ -410,6 +412,10 @@ pub type SceneSource = fn(dump: bool) -> Result<agent_proto::SceneReply, String>
 pub type ObjectSource =
     fn(&mut dyn guest_layout::GuestMemory, handle: u32, view: Option<&str>) -> Result<RenderObject, String>;
 
+/// Fills `render.particles`: the systems of the last published set, as the
+/// params ask. Reads CPU-side state only.
+pub type ParticlesSource = fn(&agent_proto::RenderParticlesParams) -> Result<agent_proto::RenderParticles, String>;
+
 /// Fills `render.pick`: what is under a point of a view at the last sealed
 /// frame, read with the guest's memory (the objects' spheres, the world's
 /// ray). The agent has checked the params' shape.
@@ -450,6 +456,7 @@ pub struct Hosted {
     scene: Mutex<Option<SceneSource>>,
     object: Mutex<Option<ObjectSource>>,
     pick: Mutex<Option<PickSource>>,
+    particles: Mutex<Option<ParticlesSource>>,
     target: Mutex<Option<TargetSource>>,
     parity: Mutex<Option<ParitySource>>,
     /// The last tick that ended; `u64::MAX` before the first.
@@ -471,6 +478,7 @@ impl Hosted {
             scene: Mutex::new(None),
             object: Mutex::new(None),
             pick: Mutex::new(None),
+            particles: Mutex::new(None),
             target: Mutex::new(None),
             parity: Mutex::new(None),
             last_tick: AtomicU64::new(u64::MAX),
@@ -487,6 +495,14 @@ impl Hosted {
 
     pub fn set_object_source(&self, f: ObjectSource) {
         *self.object.lock().unwrap_or_else(|e| e.into_inner()) = Some(f);
+    }
+
+    pub fn set_particles_source(&self, f: ParticlesSource) {
+        *self.particles.lock().unwrap_or_else(|e| e.into_inner()) = Some(f);
+    }
+
+    fn particles_source(&self) -> Option<ParticlesSource> {
+        *self.particles.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     pub fn set_pick_source(&self, f: PickSource) {
@@ -551,6 +567,11 @@ impl Hosted {
 /// Registers `render.object`'s source (boot's scene glue).
 pub fn set_object_source(f: ObjectSource) {
     HOSTED.set_object_source(f);
+}
+
+/// Registers `render.particles`' source (the game's particle host).
+pub fn set_particles_source(f: ParticlesSource) {
+    HOSTED.set_particles_source(f);
 }
 
 /// Registers `render.target`'s source (the game's renderer glue).
@@ -1084,6 +1105,21 @@ pub fn add_frame_methods(agent: &Agent, capture: &'static FrameCapture, hosted: 
         })?;
         reply_object.id = p.id;
         reply(serde_json::to_value(reply_object))
+    });
+    agent.add_method(method::RENDER_PARTICLES, Access::Read, move |v| {
+        let p: agent_proto::RenderParticlesParams = if v.is_null() {
+            Default::default()
+        } else {
+            serde_json::from_value(v).map_err(invalid)?
+        };
+        if p.limit == Some(0) {
+            return Err(RpcError::new(code::INVALID_PARAMS, "limit is at least 1"));
+        }
+        let source = hosted.particles_source().ok_or_else(|| {
+            RpcError::new(code::UNAVAILABLE, "render.particles reads the native renderer's particle set, and nothing registered one")
+        })?;
+        let r = source(&p).map_err(|e| RpcError::new(code::UNAVAILABLE, e))?;
+        reply(serde_json::to_value(r))
     });
     agent.add_game_method(method::RENDER_TARGET, Access::Read, move |v, ctx| {
         let p: agent_proto::RenderTargetParams = serde_json::from_value(v).map_err(invalid)?;
@@ -1645,6 +1681,36 @@ mod frame_scene_tests {
         assert!(bad["error"]["message"].as_str().unwrap().contains("no view game:9:9"));
         let strange = ask(json!({"id": "0xe3d00161", "views": 1}));
         assert_eq!(strange["error"]["code"], code::INVALID_PARAMS, "{strange}");
+    }
+
+    fn two_systems(p: &agent_proto::RenderParticlesParams) -> Result<agent_proto::RenderParticles, String> {
+        let one = |path: &str| agent_proto::RenderParticleSystem { prt3: Some(path.into()), live: 3, ..Default::default() };
+        let all = [one("fx\\a"), one("fx\\b")];
+        let kept: Vec<_> = all
+            .into_iter()
+            .filter(|s| p.filter.as_deref().is_none_or(|f| s.prt3.as_deref().unwrap_or("").contains(f)))
+            .take(p.limit.unwrap_or(50) as usize)
+            .collect();
+        Ok(agent_proto::RenderParticles { total: 2, systems: kept })
+    }
+
+    #[test]
+    fn render_particles_needs_a_source_and_passes_the_filter_and_limit() {
+        let r = Rig::new();
+        let ask = |p: Value| {
+            r.send(method::RENDER_PARTICLES, p);
+            r.agent.on_tick(&mut WithGuest(guest_layout::testing::FakeGuest::new()));
+            serde_json::from_str::<Value>(&r.rx.recv_timeout(Duration::from_millis(200)).unwrap()).unwrap()
+        };
+        assert_eq!(ask(json!({}))["error"]["code"], code::UNAVAILABLE);
+        r.hosted.set_particles_source(two_systems);
+        let all = ask(json!(null));
+        assert_eq!(all["result"]["systems"].as_array().unwrap().len(), 2, "{all}");
+        let b = ask(json!({"filter": "b"}));
+        assert_eq!(b["result"]["systems"][0]["prt3"], "fx\\b");
+        assert_eq!(b["result"]["total"], 2);
+        assert_eq!(ask(json!({"limit": 1}))["result"]["systems"].as_array().unwrap().len(), 1);
+        assert_eq!(ask(json!({"limit": 0}))["error"]["code"], code::INVALID_PARAMS);
     }
 
     fn picked(_: &mut dyn guest_layout::GuestMemory, p: &RenderPickParams) -> Result<agent_proto::RenderPick, String> {

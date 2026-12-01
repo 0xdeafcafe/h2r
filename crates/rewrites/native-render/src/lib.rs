@@ -150,6 +150,8 @@ pub mod particle_mirror;
 #[cfg(feature = "gpu")]
 pub mod particle_set;
 #[cfg(feature = "gpu")]
+pub mod particle_ranges;
+#[cfg(feature = "gpu")]
 pub mod effect_bitmaps;
 #[cfg(feature = "gpu")]
 pub mod ribbon_draw;

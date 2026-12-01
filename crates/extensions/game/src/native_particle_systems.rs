@@ -22,7 +22,7 @@ use guest_layout::memory::GuestMemory;
 use native_render::particle_compute::Blend;
 use native_render::particle_definition as pd;
 use native_render::particle_mirror::{self as nm, Key};
-use native_render::particle_set::{self, Set, SpriteBitmap, System};
+use native_render::particle_set::{self, Origin, Set, SpriteBitmap, System};
 use native_render::particle_system::{Definition, Look, Sprite, orientation};
 use render_bridge::particle_births::{Batch, ModelParticle};
 use tags::effects::{Ctx, EffectTag};
@@ -171,6 +171,7 @@ pub(crate) struct Part {
     sprites: Vec<Sprite>,
     blend: Blend,
     bitmap: Arc<SpriteBitmap>,
+    origin: Origin,
 }
 
 /// The running map, opened for its bitmaps and tag names.
@@ -308,16 +309,17 @@ pub(crate) fn admit<R: std::io::Read + std::io::Seek>(
     let page = sprite_page(m, key.definition, key.bitmap)?;
     let name = o.map.tag(tag.shader_template.id).ok().and_then(|t| t.name.clone());
     let template = template(name.as_deref())?;
+    let prt3 = o
+        .map
+        .tags()
+        .iter()
+        .find(|t| t.group == map::FourCC(*b"prt3") && t.location.is_some_and(|l| l.address == key.definition))
+        .map(|t| (t.id, t.name.clone()));
+    let origin = Origin { tag: prt3.as_ref().map_or(0, |(id, _)| id.0), path: prt3.as_ref().and_then(|(_, n)| n.clone()), template: template.name };
     let mut definition = built.definition;
     definition.look = look(m, key.definition, template, definition.look.orientation)?;
     if template.bump {
-        let tag = o
-            .map
-            .tags()
-            .iter()
-            .find(|t| t.group == map::FourCC(*b"prt3") && t.location.is_some_and(|l| l.address == key.definition))
-            .map(|t| t.id)
-            .ok_or("tag_unread")?;
+        let tag = prt3.as_ref().map(|(id, _)| *id).ok_or("tag_unread")?;
         if o.shaders.is_none() {
             o.shaders = Some(tags::material::ShaderLibrary::read(&mut o.map).map_err(|_| "shader_library")?);
         }
@@ -341,7 +343,7 @@ pub(crate) fn admit<R: std::io::Read + std::io::Seek>(
             b
         }
     };
-    Ok(Part { definition, sprites: built.sprites, blend: template.blend, bitmap })
+    Ok(Part { definition, sprites: built.sprites, blend: template.blend, bitmap, origin })
 }
 
 impl Systems {
@@ -463,6 +465,7 @@ impl render_bridge::native_particle_walk::Host for Systems {
                 continue;
             };
             systems.push(System {
+                origin: part.origin.clone(),
                 bitmap: Arc::clone(&part.bitmap),
                 definition: nm::owned(&part.definition, &b.key),
                 sprites: part.sprites.clone(),
