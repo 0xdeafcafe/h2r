@@ -93,7 +93,9 @@ pub(crate) fn skip_in_rust(fault: &GuestFault) -> bool {
 
 /// The Rust function and file:line that made the access: the first frame of
 /// a backtrace captured here that is not memory/ffi plumbing (std, logging,
-/// `runtime::guest`, `runtime::ffi`, `runtime::memory`). The file:line is
+/// `runtime::guest`, `runtime::ffi`, `runtime::memory`, any `GuestMemory`
+/// impl such as `SimOwned::read`, and the `guest_layout` read helpers), then
+/// ` via <the first plumbing frame that did the read>`. The file:line is
 /// there when the build has line tables; without them (dev and `play`, which
 /// inherits release, build no debug info) only the function name is, from the
 /// symbol table. Captured and symbolised when the line is formatted, which
@@ -103,11 +105,15 @@ struct RustCaller;
 impl std::fmt::Display for RustCaller {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let trace = std::backtrace::Backtrace::force_capture().to_string();
-        match first_caller(&trace) {
-            Some((func, Some(at))) => write!(f, " (Rust: {func} {at})"),
-            Some((func, None)) => write!(f, " (Rust: {func})"),
-            None => Ok(()),
+        let Some((func, at, via)) = first_caller(&trace) else { return Ok(()) };
+        write!(f, " (Rust: {func}")?;
+        if let Some(at) = at {
+            write!(f, " {at}")?;
         }
+        if let Some(via) = via {
+            write!(f, " via {via}")?;
+        }
+        f.write_str(")")
     }
 }
 
@@ -115,6 +121,9 @@ fn is_plumbing(func: &str) -> bool {
     let f = func.trim_start_matches('<');
     if f.contains("::tests::") {
         return false;
+    }
+    if is_memory_plumbing(f) {
+        return true;
     }
     [
         "std::", "core::", "alloc::", "backtrace::", "logging::", "tracing", "runtime::guest::",
@@ -124,9 +133,19 @@ fn is_plumbing(func: &str) -> bool {
     .any(|p| f.starts_with(p))
 }
 
+/// A `GuestMemory` impl or guest-layout read helper: the frame that did the
+/// read, which the line keeps as `via` after the caller that asked for it.
+fn is_memory_plumbing(f: &str) -> bool {
+    f.contains("guest_layout::memory::GuestMemory>::")
+        || f.starts_with("render_bridge::sim_view::SimOwned::")
+        || f.starts_with("guest_layout::")
+}
+
 /// The first non-plumbing frame of a `Backtrace`'s text: its function (the
-/// symbol hash dropped) and its `file:line`, if the frame has one.
-fn first_caller(trace: &str) -> Option<(String, Option<String>)> {
+/// symbol hash dropped), its `file:line` if the frame has one, and the first
+/// memory plumbing frame above it (the `GuestMemory` read that faulted).
+fn first_caller(trace: &str) -> Option<(String, Option<String>, Option<String>)> {
+    let mut via = None;
     let mut lines = trace.lines().peekable();
     while let Some(line) = lines.next() {
         let Some((n, func)) = line.trim().split_once(": ") else { continue };
@@ -138,6 +157,9 @@ fn first_caller(trace: &str) -> Option<(String, Option<String>)> {
             _ => func,
         };
         if is_plumbing(func) {
+            if via.is_none() && is_memory_plumbing(func.trim_start_matches('<')) {
+                via = Some(func.to_string());
+            }
             continue;
         }
         let at = lines.peek().and_then(|l| l.trim().strip_prefix("at ")).map(|a| {
@@ -148,7 +170,7 @@ fn first_caller(trace: &str) -> Option<(String, Option<String>)> {
                 _ => a.to_string(),
             }
         });
-        return Some((func.to_string(), at));
+        return Some((func.to_string(), at, via));
     }
     None
 }
@@ -263,10 +285,27 @@ mod tests {
             3: main\n";
         assert_eq!(
             first_caller(trace),
-            Some(("engine::ports::foo::bar".into(), Some("/src/foo.rs:42".into())))
+            Some(("engine::ports::foo::bar".into(), Some("/src/foo.rs:42".into()), None))
         );
         let bare = "   0: runtime::ffi::unmapped::skip\n   1: engine::baz\n";
-        assert_eq!(first_caller(bare), Some(("engine::baz".into(), None)));
+        assert_eq!(first_caller(bare), Some(("engine::baz".into(), None, None)));
+    }
+
+    #[test]
+    fn guest_memory_frames_are_skipped_but_kept_as_via() {
+        let trace = "   0: runtime::ffi::unmapped::skip\n   \
+            1: <render_bridge::sim_view::SimOwned as guest_layout::memory::GuestMemory>::read\n   \
+            2: guest_layout::memory::read_u32\n   \
+            3: guest_layout::datum::DatumArray::next_index\n   \
+            4: render_bridge::run_view::h0123456789abcdef\n             at /src/rv.rs:7:3\n";
+        assert_eq!(
+            first_caller(trace),
+            Some((
+                "render_bridge::run_view".into(),
+                Some("/src/rv.rs:7".into()),
+                Some("<render_bridge::sim_view::SimOwned as guest_layout::memory::GuestMemory>::read".into())
+            ))
+        );
     }
 
     #[test]
