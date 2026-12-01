@@ -217,3 +217,6 @@ pub fn bsp<R: Read + Seek>(
 pub fn bsp_count<R: Read + Seek>(map: &mut Map<R>) -> usize {
     load::scenario_bsps(map).map_or(0, |b| b.len())
 }
+
+#[cfg(test)]
+mod tests;
