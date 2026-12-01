@@ -6,7 +6,7 @@ Switch: none of its own; `H2_FASTMEM` decides whether the Cranelift tier uses th
 
 | Decision | Recipe | Layout | Translated by |
 |---|---|---|---|
-| May a guest load or store be made in place, and what does it count and mark | `lowering::fastmem::access` | `lowering::fastmem::Layout` (`WASM32`, `NATIVE64`) | `clif::recipe` (inline at each site), `wasmgen::recipe` (the module's `fast_access` function) |
+| May a guest load or store be made in place, and what does it count and mark | `lowering::fastmem::access` | `lowering::fastmem::Layout` (`WASM32`, `NATIVE64`) | `clif::recipe` (inline at each site), `wasmgen::recipe` (the module's `fast_access` functions) |
 | Which calls and jumps may go direct, to which callees | `lowering::direct::site`, `tail`, `Callees`, `search` (plain data, not recipes) | none | `wasmgen::lower` (the sites), `wasmgen` (`direct_lookup`) |
 | May a direct call enter its callee, and go on after it returns | `lowering::direct::enter`, `back` | `lowering::direct::Layout` (`WASM32`, `NATIVE64`) | `wasmgen::recipe` (the module's `direct_enter` and `direct_back` functions) |
 
@@ -69,7 +69,7 @@ both backends and the tests share. **Design**
 
 ### Guest memory
 
-`lowering::fastmem::access(layout, need, span)` is the access recipe. An
+`lowering::fastmem::access(layout, need, n)` is the access recipe. An
 access of `n` bytes at guest `addr` needing `READ` or `WRITE` is made in
 place when, in order:
 
@@ -84,20 +84,26 @@ place when, in order:
 
 Then it counts one access in the view (the count that reaches the budget
 sets the preempt word's `SLICE` bit), marks a written physical page dirty
-while the write watch is on (the bit, `dirty_lo = min(lo, word)`,
-`dirty_hi = max(hi, word + 1)`), and answers `ram + physical + (addr &
-4095)`. The caller makes the access there in the pieces
-`lowering::fastmem::pieces` gives (an 80-bit value is 8 bytes then 2), then
-runs the after-steps. The helper is `h2abi_v1_read` or `h2abi_v1_write`,
-which charges, checks and faults.
+while the write watch is on and the page's bit is clear (the bit,
+`dirty_lo = min(lo, word)`, `dirty_hi = max(hi, word + 1)`; a set bit
+already lies in `lo..hi`, as the drain clears both together), and answers
+`ram + physical + (addr & 4095)`. The caller makes the access there in the
+pieces `lowering::fastmem::pieces` gives (an 80-bit value is 8 bytes then
+2), then runs the after-steps. The helper is `h2abi_v1_read` or
+`h2abi_v1_write`, which charges, checks and faults.
 
-`need` and `span` are constants or parameters. The Cranelift tier builds
-one recipe per width and direction (`clif::recipe::access`, cached per
-process) and inlines it at every site, with a cold block for the helper.
-The wasm tier builds one recipe with both as parameters and translates it
-into one module function, `fast_access(view, addr, need, 4096 - n)`, which
-answers the host address or 0; `tests/fastmem.rs` checks the parameterised
-recipe does what the constant ones do.
+The count is the guest's clock, so it is exact on every tier and every
+access: the runtime settles it into the context's slice
+(`ExecCtx::spend_accesses`, `runtime/src/preempt.rs`), the kernel charges
+what a slice spent to logical time (`kernel::threads::ACCESSES_PER_TICK`)
+and preempts the thread when the slice's budget is reached.
+
+`need` and `n` are constants: `lowering::fastmem::all` builds one recipe
+per width in `WIDTHS` and direction, and `recipe_index` finds one. The
+Cranelift tier caches them per process (`clif::recipe::access`) and
+inlines one at every site, with a cold block for the helper. The wasm tier
+translates each into a module function `(view, addr) -> host or 0`
+(`wasmgen::lower::fast_access`), which each site calls.
 
 ### The layout
 
@@ -205,8 +211,9 @@ sets `depth` back. The transfer's and `CpuAbi`'s offsets are in
 - **Test**: `lowering/tests/fastmem.rs` checks the recipe on both layouts
   through the model: every failed check changes nothing, the answer,
   count, slice bit and dirty marking of a passing access, the gate taken
-  only entirely clear and only when gated, and the parameterised recipe
-  equal to the constant ones; the layouts equal the runtime's offsets.
+  only entirely clear and only when gated, a write to a page already
+  marked writing nothing, and `all` holding each width and direction at
+  its `recipe_index`; the layouts equal the runtime's offsets.
 - **Test**: `clif/tests/tiers.rs`,
   `every_tier_in_place_agrees_with_the_interpreter_and_each_other`: every
   fixture of emit's differential test from the same random states through
@@ -228,8 +235,12 @@ sets `depth` back. The transfer's and `CpuAbi`'s offsets are in
 
 - Frame time of either tier on the recipe against the hand-written
   sequences it replaces (the Cranelift tier's sequence differs by one
-  branch and counts before the access instead of after; the wasm tier's
-  marks `dirty_lo`/`dirty_hi` even when the bit was already set).
+  branch and counts before the access instead of after).
+- The wasm tier's size on the retail image with one access function per
+  width and direction, read from the call sites of a lift with the single
+  `(view, addr, need, 4096 - n)` function: 709,373 sites, each 5 bytes
+  shorter without the two constants, about 3.5 MB of the 153 MB module.
+  Not measured on a new lift.
 
 ## Related
 

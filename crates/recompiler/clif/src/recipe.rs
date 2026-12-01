@@ -9,22 +9,14 @@ use std::sync::OnceLock;
 use cranelift_codegen::ir::condcodes::IntCC;
 use cranelift_codegen::ir::{self as cir, AtomicRmwOp, Block, InstBuilder, MemFlagsData, Type, types};
 use cranelift_frontend::FunctionBuilder;
-use lowering::fastmem::{self, Need, Span};
+use lowering::fastmem;
 use lowering::steps::{Bin, Cmp, Recipe, Target, Ty};
 
 /// The access recipe for `bytes` bytes, a load or a store, on the native
 /// layout: built once per process.
 pub fn access(write: bool, bytes: u32) -> &'static Recipe {
-    const WIDTHS: [u32; 6] = [1, 2, 4, 8, 10, 16];
     static ALL: OnceLock<Vec<Recipe>> = OnceLock::new();
-    let all = ALL.get_or_init(|| {
-        [Need::Read, Need::Write]
-            .into_iter()
-            .flat_map(|need| WIDTHS.map(|n| fastmem::access(&crate::abi::FAST_LAYOUT, need, Span::Bytes(n))))
-            .collect()
-    });
-    let w = WIDTHS.iter().position(|&n| n == bytes).unwrap_or_else(|| panic!("an access of {bytes} bytes"));
-    &all[usize::from(write) * WIDTHS.len() + w]
+    &ALL.get_or_init(|| fastmem::all(&crate::abi::FAST_LAYOUT))[fastmem::recipe_index(write, bytes)]
 }
 
 fn mf() -> MemFlagsData {

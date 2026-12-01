@@ -241,8 +241,9 @@ pub const FRAME_ALIGN: u32 = 16;
 ///
 /// When an access of `n` bytes at guest `addr` is made in place, and what
 /// it then counts and marks, is the access recipe
-/// ([`lowering::fastmem::access`]); the module's `fast_access` function is
-/// that recipe translated. Anything else is the helper's.
+/// ([`lowering::fastmem::access`]); the module's access functions, one per
+/// width and direction, are those recipes translated. Anything else is the
+/// helper's.
 pub mod fastmem {
     use lowering::fastmem::Layout;
     const L: Layout = Layout::WASM32;

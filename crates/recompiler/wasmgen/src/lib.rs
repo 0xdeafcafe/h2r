@@ -39,7 +39,7 @@ pub struct Options {
     pub lenient: bool,
     /// Make a guest load or store in place when the frame's fast-memory
     /// view allows it (`wasmgen_abi::fastmem`), through the module's own
-    /// [`lower::fast_access`] function; off, every access calls
+    /// [`lower::fast_access`] functions; off, every access calls
     /// `h2abi_v1_read`/`write`. On by default.
     pub fast_memory: bool,
 }
@@ -100,14 +100,16 @@ impl std::fmt::Display for Error {
 impl std::error::Error for Error {}
 
 /// Type indices: the handler's, the version export's, `h2w_call`'s, the
-/// two direct-call helpers', then one per distinct import signature.
+/// three direct-call helpers', the fast accesses', then one per distinct
+/// import signature.
 const T_HANDLER: u32 = lower::T_HANDLER;
 const T_VERSION: u32 = 1;
 const T_CALL: u32 = 2;
 const T_ENTER: u32 = 3;
 const T_BACK: u32 = 4;
 const T_LOOKUP: u32 = 5;
-const T_FIRST_IMPORT: u32 = 6;
+const T_FAST: u32 = 6;
+const T_FIRST_IMPORT: u32 = 7;
 
 fn val(t: abi::Ty) -> ValType {
     match t {
@@ -126,7 +128,7 @@ pub fn build(owners: &[Owner], opts: &Options) -> Result<Output, Error> {
     let functions = callees(&registry);
     // The module's own functions after the imports: the version export,
     // `h2w_call`, the three direct-call helpers, the handlers, then the
-    // fast-memory access.
+    // fast-memory accesses.
     let n_imports = abi::IMPORTS.len() as u32;
     let f_fast = n_imports + 5 + owners.len() as u32;
     let fast = opts.fast_memory.then_some(f_fast);
@@ -158,6 +160,7 @@ pub fn build(owners: &[Owner], opts: &Options) -> Result<Output, Error> {
     types.ty().function([ValType::I32; 6], [ValType::I32]);
     types.ty().function([ValType::I32; 5], [ValType::I32]);
     types.ty().function([ValType::I32], [ValType::I32; 2]);
+    types.ty().function([ValType::I32; 2], [ValType::I32]);
     let mut sigs: Vec<(Vec<ValType>, Vec<ValType>)> = Vec::new();
     let mut import_types = Vec::with_capacity(abi::IMPORTS.len());
     for imp in &abi::IMPORTS {
@@ -208,9 +211,10 @@ pub fn build(owners: &[Owner], opts: &Options) -> Result<Output, Error> {
     for _ in owners {
         fs.function(T_HANDLER);
     }
-    if fast.is_some() {
-        // (view, addr, need, last) -> host address or 0: T_CALL's type.
-        fs.function(T_CALL);
+    let fast_bodies = if fast.is_some() { lower::fast_access() } else { Vec::new() };
+    for _ in &fast_bodies {
+        // (view, addr) -> host address or 0.
+        fs.function(T_FAST);
     }
     m.section(&fs);
 
@@ -258,8 +262,8 @@ pub fn build(owners: &[Owner], opts: &Options) -> Result<Output, Error> {
         }
         code.function(f);
     }
-    if fast.is_some() {
-        code.function(&lower::fast_access());
+    for f in &fast_bodies {
+        code.function(f);
     }
     drop(funcs);
     let before = m.len();

@@ -21,8 +21,9 @@
 //!
 //! Then it counts one access (the count that reaches the budget sets the
 //! preempt word's [`SLICE`] bit), marks a written physical page dirty while
-//! the write watch is on (the bit, and `lo = min(lo, word)`, `hi =
-//! max(hi, word + 1)`), and answers `ram + physical + (addr & 4095)`,
+//! the write watch is on and its bit is clear (the bit, and `lo = min(lo,
+//! word)`, `hi = max(hi, word + 1)`), and answers `ram + physical + (addr &
+//! 4095)`,
 //! where the caller loads or stores the width ([`pieces`]); on a gated
 //! layout the caller then lets the gate go ([`crate::steps::Recipe::after`]).
 //! Any failed check leaves for the checked helper (`h2abi_v1_read` /
@@ -131,46 +132,42 @@ impl Layout {
     }
 }
 
-/// The permission an access needs, as the recipe takes it.
+/// The permission an access needs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Need {
     Read,
     Write,
-    /// A parameter, `READ` or `WRITE`: one recipe for both (the wasm tier's
-    /// shared `fast_access` function).
-    Param,
 }
 
-/// How many bytes the access spans, as the recipe takes it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Span {
-    Bytes(u32),
-    /// A parameter, `last = 4096 - n`.
-    Param,
+/// The widths in bytes a guest access has. Every tier makes one recipe
+/// per width and direction ([`all`]) and picks it with [`recipe_index`].
+pub const WIDTHS: [u32; 6] = [1, 2, 4, 8, 10, 16];
+
+/// Where the recipe for an access of `bytes` bytes (a load, or a store
+/// with `write`) is in [`all`]'s list.
+pub fn recipe_index(write: bool, bytes: u32) -> usize {
+    let w = WIDTHS.iter().position(|&n| n == bytes).unwrap_or_else(|| panic!("an access of {bytes} bytes"));
+    usize::from(write) * WIDTHS.len() + w
 }
 
-/// The recipe for one access ([module docs](self)). Its parameters are
-/// `view` (a pointer) and `addr` (`I32`), then `need` and `last` (`I32`s)
-/// when they are [`Need::Param`] and [`Span::Param`]. It answers the host
-/// address to access; on a gated layout its [`Recipe::after`] lets the
-/// gate go.
-pub fn access(layout: &Layout, need: Need, span: Span) -> Recipe {
+/// Every access recipe on `layout`: the loads by [`WIDTHS`], then the
+/// stores.
+pub fn all(layout: &Layout) -> Vec<Recipe> {
+    [Need::Read, Need::Write].into_iter().flat_map(|need| WIDTHS.map(|n| access(layout, need, n))).collect()
+}
+
+/// The recipe for one access of `bytes` bytes that needs `need` ([module
+/// docs](self)). Its parameters are `view` (a pointer) and `addr` (`I32`).
+/// It answers the host address to access; on a gated layout its
+/// [`Recipe::after`] lets the gate go.
+pub fn access(layout: &Layout, need: Need, bytes: u32) -> Recipe {
+    assert!(WIDTHS.contains(&bytes), "an access of {bytes} bytes");
     let l = layout;
     let p = l.ptr();
     let mut b = Builder::new("fast access", p);
     let view = b.param("view", p);
     let addr = b.param("addr", Ty::I32);
-    let need_v = match need {
-        Need::Param => Some(b.param("need", Ty::I32)),
-        _ => None,
-    };
-    let last = match span {
-        Span::Param => b.param("last", Ty::I32),
-        Span::Bytes(n) => {
-            assert!((1..=16).contains(&n), "an access of {n} bytes");
-            b.konst(Ty::I32, u64::from(PAGE_BYTES - n))
-        }
-    };
+    let last = b.konst(Ty::I32, u64::from(PAGE_BYTES - bytes));
 
     // 1. A view.
     let has = b.cmp_c(Cmp::Ne, view, 0);
@@ -194,11 +191,9 @@ pub fn access(layout: &Layout, need: Need, span: Span) -> Recipe {
     let at = b.zext(p, at);
     let entry = b.bin(Bin::Add, pages, at);
     let permissions = b.load(Ty::I32, entry, l.page_permissions);
-    let allowed = match (need, need_v) {
-        (Need::Param, Some(n)) => b.bin(Bin::And, permissions, n),
-        (Need::Read, _) => b.bin_c(Bin::And, permissions, u64::from(READ)),
-        (Need::Write, _) => b.bin_c(Bin::And, permissions, u64::from(WRITE)),
-        (Need::Param, None) => unreachable!("a need parameter"),
+    let allowed = match need {
+        Need::Read => b.bin_c(Bin::And, permissions, u64::from(READ)),
+        Need::Write => b.bin_c(Bin::And, permissions, u64::from(WRITE)),
     };
     let allowed = b.cmp_c(Cmp::Ne, allowed, 0);
     b.require(allowed);
@@ -208,7 +203,10 @@ pub fn access(layout: &Layout, need: Need, span: Span) -> Recipe {
     b.require(in_ram);
 
     // Count it: the access that reaches the budget expires the slice
-    // (`h2_view_spend` with n = 1).
+    // (`h2_view_spend` with n = 1). The count is the guest's clock: the
+    // runtime settles it into the slice (`ExecCtx::spend_accesses`) and the
+    // kernel charges it to logical time (`kernel::threads::ACCESSES_PER_TICK`),
+    // so every access counts, exactly, on every tier.
     let count = b.load(Ty::I64, view, l.view_accesses);
     let count = b.bin_c(Bin::Add, count, 1);
     b.store(view, l.view_accesses, count);
@@ -221,19 +219,12 @@ pub fn access(layout: &Layout, need: Need, span: Span) -> Recipe {
     b.end_when();
 
     // A write while the watch is on marks its physical page
-    // (`h2_mark_dirty`): the bit, and the words the drain walks.
-    if need != Need::Read {
+    // (`h2_mark_dirty`): the bit, and the words the drain walks. A page
+    // whose bit is set already lies within those words (the drain clears
+    // the bits and the words together), so it writes nothing.
+    if need == Need::Write {
         let watching = b.load(Ty::I32, mem, l.watching);
-        let on = match need_v {
-            Some(n) => {
-                // WRITE is bit 1: (need >> 1) & watching & 1.
-                const _: () = assert!(WRITE == 2);
-                let w = b.bin_c(Bin::ShrU, n, 1);
-                b.bin(Bin::And, w, watching)
-            }
-            None => watching,
-        };
-        let on = b.bin_c(Bin::And, on, 1);
+        let on = b.bin_c(Bin::And, watching, 1);
         b.when(on);
         let frame = b.bin_c(Bin::ShrU, physical, u64::from(PAGE_BITS));
         let word = b.bin_c(Bin::ShrU, frame, 6);
@@ -245,6 +236,9 @@ pub fn access(layout: &Layout, need: Need, span: Span) -> Recipe {
         let at = b.zext(p, at);
         let at = b.bin(Bin::Add, mem, at);
         let old = b.load(Ty::I64, at, l.dirty);
+        let marked = b.bin(Bin::And, old, bit);
+        let fresh = b.cmp_c(Cmp::Eq, marked, 0);
+        b.when(fresh);
         let new = b.bin(Bin::Or, old, bit);
         b.store(at, l.dirty, new);
         let lo = b.load(Ty::I32, mem, l.dirty_lo);
@@ -254,6 +248,7 @@ pub fn access(layout: &Layout, need: Need, span: Span) -> Recipe {
         let end = b.bin_c(Bin::Add, word, 1);
         let hi = b.bin(Bin::MaxU, hi, end);
         b.store(mem, l.dirty_hi, hi);
+        b.end_when();
         b.end_when();
     }
 

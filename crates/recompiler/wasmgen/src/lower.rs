@@ -43,8 +43,10 @@ pub struct Shape<'a> {
     /// directly (`lowering::direct::Callees`). `None` leaves every
     /// transfer for the runner.
     pub functions: Option<&'a Callees>,
-    /// The function index of the module's [`fast_access`], when guest
-    /// accesses try it first; `None`, every access calls the helpers.
+    /// The function index of the module's first [`fast_access`] function
+    /// (the rest follow in `lowering::fastmem::recipe_index` order), when
+    /// guest accesses try them first; `None`, every access calls the
+    /// helpers.
     pub fast: Option<u32>,
 }
 
@@ -517,19 +519,18 @@ pub fn stub() -> wasm_encoder::Function {
     f
 }
 
-/// The module's fast-memory access, `(view, addr, need, last) -> host`:
+/// The module's fast-memory accesses, one function `(view, addr) -> host`
+/// per width and direction, in `lowering::fastmem::recipe_index` order:
 /// the host address (an offset into the shared memory) at which a guest
 /// access of `addr` may be made in place, or 0 when the helper must make
-/// it. It is the shared access recipe (`lowering::fastmem::access`) on the
-/// wasm32 layout with the permission and the span as parameters, so one
-/// function serves every site: `need` is `READ` or `WRITE`, `last` is
-/// `4096 - n` for an access of `n` bytes. A non-zero answer has counted
-/// the access and, for a write while the write watch is on, marked its
-/// physical page dirty; 0 has changed nothing. Every site passes constants
-/// for `need` and `last`, so an engine that inlines it folds them.
-pub fn fast_access() -> wasm_encoder::Function {
-    use lowering::fastmem::{Layout, Need, Span, access};
-    crate::recipe::function(&access(&Layout::WASM32, Need::Param, Span::Param), 0, 0)
+/// it. Each is the shared access recipe for its width and direction
+/// (`lowering::fastmem::access`) on the wasm32 layout, the same recipes
+/// the Cranelift tier inlines. A non-zero answer has counted the access
+/// and, for a write while the write watch is on, marked its physical page
+/// dirty; 0 has changed nothing.
+pub fn fast_access() -> Vec<wasm_encoder::Function> {
+    use lowering::fastmem::{Layout, all};
+    all(&Layout::WASM32).iter().map(|r| crate::recipe::function(r, 0, 0)).collect()
 }
 
 impl Lower<'_> {
@@ -2159,15 +2160,13 @@ impl Lower<'_> {
         self.if_leave(st, |l| l.exit_now(transfer::FAULT, transfer::ENTRY, S::C(0), S::C(0), st, S::C(pc as u64)));
     }
 
-    /// Ask [`fast_access`] where an `n`-byte access of `a` that needs
-    /// `need` may be made in place; the answer (0: the helper's) in a
+    /// Ask [`fast_access`] where an `n`-byte access of `a` (a store with
+    /// `write`) may be made in place; the answer (0: the helper's) in a
     /// fresh local.
-    fn fast_host(&mut self, f: u32, a: S, n: u32, need: u32) -> Loc {
+    fn fast_host(&mut self, f: u32, a: S, n: u32, write: bool) -> Loc {
         self.get(self.view);
         self.push32(a);
-        self.i(I::I32Const(need as i32));
-        self.i(I::I32Const(4096 - n as i32));
-        self.i(I::Call(f));
+        self.i(I::Call(f + lowering::fastmem::recipe_index(write, n) as u32));
         let h = self.t32();
         self.set(h);
         h
@@ -2181,7 +2180,7 @@ impl Lower<'_> {
             return unsupported("load of a W1 value");
         }
         let Some(f) = self.fast else { return self.helper_load(pc, a, w) };
-        let h = self.fast_host(f, a, n, abi::fastmem::READ);
+        let h = self.fast_host(f, a, n, false);
         let dst = match tybits(w) {
             b if b <= 32 => Val { bits: b, lo: S::L(self.t32()), hi: S::C(0) },
             64 => Val { bits: 64, lo: S::L(self.t64()), hi: S::C(0) },
@@ -2252,7 +2251,7 @@ impl Lower<'_> {
             return unsupported("store of a W1 value");
         }
         let Some(f) = self.fast else { return self.helper_store(pc, a, w, v) };
-        let h = self.fast_host(f, a, n, abi::fastmem::WRITE);
+        let h = self.fast_host(f, a, n, true);
         self.get(h);
         self.if_else(
             |l| {

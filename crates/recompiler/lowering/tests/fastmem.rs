@@ -3,10 +3,10 @@
 //! helper having changed nothing, a passing access counts, expires the
 //! slice at the budget, marks a written page dirty while watching and
 //! answers `ram + physical + offset`; the gate is taken only on a gated
-//! layout and is never left held. The one-recipe form (need and span as
-//! parameters, the wasm tier's) does exactly what the constant forms do.
+//! layout and is never left held; a page already marked is not marked
+//! again.
 
-use lowering::fastmem::{self, Layout, Need, Span, access};
+use lowering::fastmem::{self, Layout, Need, access};
 use lowering::model::{Memory, Ran, run, run_with};
 
 const VIEW: u64 = 0x1000;
@@ -68,7 +68,7 @@ impl World {
     /// One access of `n` bytes at `addr`, through the constant recipe.
     fn access(&mut self, addr: u32, n: u32, write: bool) -> Ran {
         let need = if write { Need::Write } else { Need::Read };
-        let r = access(&self.l, need, Span::Bytes(n));
+        let r = access(&self.l, need, n);
         let gate = SHARED + u64::from(self.l.gate);
         let gated = self.l.gated;
         run_with(&r, &mut self.mem, &[VIEW, u64::from(addr)], |m, _| {
@@ -81,7 +81,7 @@ impl World {
 }
 
 const LAYOUTS: [Layout; 2] = [Layout::WASM32, Layout::NATIVE64];
-const WIDTHS: [u32; 6] = [1, 2, 4, 8, 10, 16];
+const WIDTHS: [u32; 6] = fastmem::WIDTHS;
 
 #[test]
 fn the_layouts_are_the_runtimes() {
@@ -165,7 +165,7 @@ fn every_failed_check_leaves_for_the_helper_having_changed_nothing() {
                     let addr = setup(&mut w);
                     let view = if what == "no view" { 0 } else { VIEW };
                     let before = w.mem.snapshot();
-                    let r = access(&l, if write { Need::Write } else { Need::Read }, Span::Bytes(n));
+                    let r = access(&l, if write { Need::Write } else { Need::Read }, n);
                     assert_eq!(run(&r, &mut w.mem, &[view, u64::from(addr)]), Ran::Fallback, "{l:?} {what} n {n} write {write}");
                     assert_eq!(w.mem.snapshot(), before, "{l:?} {what}: nothing changed");
                 }
@@ -236,36 +236,33 @@ fn a_write_while_watching_marks_its_physical_page_and_nothing_else_does() {
     }
 }
 
-/// Every access the other tests make, through the one-recipe form with
-/// need and span as parameters: the same answer and the same memory.
+/// A write to a page whose bit is set writes nothing: the drain clears a
+/// page's bit and its words together, so a set bit already lies in them.
+/// Here the words are left empty on purpose, to show nothing is written.
 #[test]
-fn the_parameterised_recipe_does_what_the_constant_ones_do() {
+fn a_write_to_a_page_already_marked_writes_nothing() {
     for l in LAYOUTS {
-        let shared = access(&l, Need::Param, Span::Param);
-        assert_eq!(shared.params.len(), 4);
+        let mut w = World::new(l);
+        w.map(5, 0x41000, fastmem::READ | fastmem::WRITE);
+        w.set(l.watching, 1);
+        let frame = 0x41000u32 >> 12;
+        let word = SHARED + u64::from(l.dirty) + 8 * u64::from(frame >> 6);
+        w.mem.set_u64(word, 1 << (frame & 63));
+        let before = w.mem.snapshot();
+        assert_eq!(w.access(0x5000, 4, true), Ran::Done(RAM + 0x41000));
+        w.mem.set_u64(VIEW + u64::from(l.view_accesses), 0);
+        assert_eq!(w.mem.snapshot(), before, "{l:?}: only the count changed");
+    }
+}
+
+#[test]
+fn every_tier_finds_each_width_and_direction_at_its_index() {
+    for l in LAYOUTS {
+        let all = fastmem::all(&l);
+        assert_eq!(all.len(), 2 * WIDTHS.len());
         for n in WIDTHS {
-            for write in [false, true] {
-                let need = if write { Need::Write } else { Need::Read };
-                let bit = if write { fastmem::WRITE } else { fastmem::READ };
-                let fixed = access(&l, need, Span::Bytes(n));
-                for (perm, physical, watching, addr, gate) in [
-                    (3, 0x3000, 1, 0x5000, 0),
-                    (1, 0x3000, 1, 0x5000, 0),
-                    (2, 0x3000, 1, 0x5ffc, 0),
-                    (3, 0x3000, 0, 0x5fff, 0),
-                    (3, fastmem::RAM_SIZE, 1, 0x5000, 0),
-                    (3, 0x3000, 1, 0x5000, 2),
-                ] {
-                    let mut a = World::new(l);
-                    a.map(5, physical, perm);
-                    a.set(l.watching, watching);
-                    a.set(l.gate, gate);
-                    let mut b = World { l, mem: a.mem.clone() };
-                    let ra = run(&fixed, &mut a.mem, &[VIEW, addr]);
-                    let rb = run(&shared, &mut b.mem, &[VIEW, addr, u64::from(bit), u64::from(4096 - n)]);
-                    assert_eq!(ra, rb, "{l:?} n {n} write {write} perm {perm} addr {addr:#x}");
-                    assert_eq!(a.mem.snapshot(), b.mem.snapshot());
-                }
+            for (write, need) in [(false, Need::Read), (true, Need::Write)] {
+                assert_eq!(all[fastmem::recipe_index(write, n)], access(&l, need, n), "{l:?} n {n} write {write}");
             }
         }
     }

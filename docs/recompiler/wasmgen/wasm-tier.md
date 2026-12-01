@@ -71,22 +71,27 @@ entry per 4 KiB virtual page: physical page and permission bits), the RAM
 pointer, the dirty bitmap and the watch flag. A handler reads it once on
 entry.
 
-Each `Load` and `Store` calls the module's own `fast_access(view, addr,
-need, 4096 - n)` (`lower::fast_access`, the last function in the module,
-not an import): the shared access recipe (`lowering::fastmem::access` on
-the `WASM32` layout, with the permission and span as parameters,
-translated by `wasmgen::recipe`; [lowering.md](../lowering/lowering.md),
-"Guest memory"). It answers the host address, having counted the access
-and marked a written page dirty while watching, or 0, having changed
-nothing. The site makes one load or store of the access's width there
-(`i64.load16_u` for an 80-bit value's top); an answer of 0 takes the
-helper call, which charges, checks and faults.
+Each `Load` and `Store` calls the module's own access function for its
+width and direction, `(view, addr) -> host` (`lower::fast_access`: twelve
+functions at the end of the module, not imports, in
+`lowering::fastmem::recipe_index` order). Each is the shared access recipe
+for that width and direction (`lowering::fastmem::access` on the `WASM32`
+layout, translated by `wasmgen::recipe`; the same recipes the Cranelift
+tier inlines; [lowering.md](../lowering/lowering.md), "Guest memory"). It
+answers the host address, having counted the access and marked a written
+page dirty while watching, or 0, having changed nothing. The site makes
+one load or store of the access's width there (`i64.load16_u` for an
+80-bit value's top); an answer of 0 takes the helper call, which charges,
+checks and faults.
+
+The functions stay out of line: the retail image has about 709,000 access
+sites, so even a 40-byte inline path would add some 28 MB to the module.
 
 So the runtime keeps every page it wants to see on the helper path by
 clearing the page's bit: the access trap's armed pages, an alias
 executor's journal, MMIO (never mapped) and any partial page. Misaligned
 accesses inside a page are in place, as x86 and wasm allow them. With
-`Options::fast_memory` off the module has no `fast_access` and every
+`Options::fast_memory` off the module has no access functions and every
 access is a helper call; with no view (0 in the frame: an older runtime,
 a host harness, `fastmem=off`) every access in a fast module is too.
 The runtime runs on one thread and the view is the context's own, so
@@ -142,7 +147,7 @@ written the transfer, a named callee is tried through two module functions
 two tests are the shared direct-call decision
 ([lowering.md](../lowering/lowering.md), "Direct calls"); the two
 functions are its `enter` and `back` recipes on the `WASM32` layout,
-translated by `wasmgen::recipe` as `fast_access` is:
+translated by `wasmgen::recipe` as the access functions are:
 
 - `direct_enter(ctx, index, kind, target, resume, slot)`: the block is
   there and has an entry table, the nesting is under `cap` and
@@ -268,7 +273,7 @@ import and a call to an overridden entry leave for the runner.
 - The runtime half of the contract on wasm32 and in a browser: the host
   harness drives it through wasmi only. The fast-memory view's layout
   assertions compile only in the wasm32 build, and its speed in a browser
-  (whether the engine inlines `fast_access`) is not measured.
+  (whether the engine inlines the access functions) is not measured.
 - Direct calls in a browser: how many runner transfers they remove from a
   frame, and the wasm stack the nesting cap (32 levels of handler frames)
   takes in V8.
