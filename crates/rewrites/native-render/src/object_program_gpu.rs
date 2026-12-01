@@ -64,11 +64,21 @@ pub struct MaterialConstant18 {
     /// that reads the row without its material declaring it
     /// ([`ObjectPass::inherits_c20`]). `None` when it does not read.
     row20: Option<[u32; 4]>,
+    /// The device's `c[21..25]` at the entry (the shadow of
+    /// `SetVertexShaderConstant1`, `0x003f71d0`), which a draw whose
+    /// prologue uploads no structure block reads as they stand
+    /// ([`with_device_structure_rows`]). `None` when it does not read.
+    structure: Option<[[u32; 4]; 5]>,
 }
 
 impl MaterialConstant18 {
     pub fn new(device: Row, bank: Option<[u32; 4]>, dirty: Option<bool>) -> Self {
-        Self { device: device.map(f32::to_bits), bank, dirty, row20: None }
+        Self { device: device.map(f32::to_bits), bank, dirty, row20: None, structure: None }
+    }
+
+    /// With the device's `c[21..25]`.
+    pub fn with_structure_rows(self, structure: Option<[[u32; 4]; 5]>) -> Self {
+        Self { structure, ..self }
     }
 
     /// With the bank's register 2 (`SETUP_CONTEXT + 0x1650`).
@@ -159,7 +169,7 @@ impl MaterialConstant18 {
             return this;
         }
         let row = drawn.constants[18].map(f32::to_bits);
-        Self { device: row, bank: Some(row), dirty: Some(false), row20: this.row20 }
+        Self { device: row, bank: Some(row), dirty: Some(false), row20: this.row20, structure: this.structure }
     }
 }
 
@@ -2054,11 +2064,13 @@ impl LitObjects {
             if m.layers.iter().filter(same_part).any(|p| p.level == item.level) {
                 return Err(R::Shader);
             }
-            if m.layers.iter().any(|p| same_part(&p)) {
-                return Err(R::Level);
-            }
+            // A level whose pass did not compile leaves the part with the
+            // levels that did: name that cause, not the level.
             if let Some(why) = m.layer_refused.get(&(layer, item.key.shader)) {
                 return Err(R::NotCompiled(format!("shader {:#010x}: {why}", item.key.shader)));
+            }
+            if m.layers.iter().any(|p| same_part(&p)) {
+                return Err(R::Level);
             }
         }
         plan_layer_part_at_entry(
@@ -2759,7 +2771,7 @@ fn plan_layer_part_at_entry<'a>(
             vertex.constants[first..end].copy_from_slice(&prt.constants[..end - first]);
         }
         let mut pixel = object_pixel_uniforms(&pixel_base, &compiled.implementation, &inputs).map_err(R::Constants)?;
-        with_structure_parameters(compiled, structure, &mut vertex, &mut pixel).map_err(R::Constants)?;
+        with_device_structure_rows(compiled, structure, c18.and_then(|c| c.structure), &mut vertex, &mut pixel).map_err(R::Constants)?;
         let alpha_test = compiled.program.state.as_ref().ok_or_else(|| R::State("its pass has no state".into()))?.alpha_test;
         let imp = &compiled.implementation;
         let mut states = std::borrow::Cow::Borrowed(&imp.render_states);
@@ -2886,8 +2898,29 @@ fn uploaded(flags: PartFlags, structure: Option<&StructureParameters>) -> Result
 pub fn with_structure_parameters(
     compiled: &ObjectPass, structure: Option<&StructureParameters>, vertex: &mut VertexUniforms, pixel: &mut PixelUniforms,
 ) -> Result<(), String> {
+    with_device_structure_rows(compiled, structure, None, vertex, pixel)
+}
+
+/// [`with_structure_parameters`] for a draw whose prologue may upload
+/// nothing (a shader without flag bit 0, or a structure without a
+/// parameter block): the rows its program reads are then the device's,
+/// what the last upload left (`device`, the shadow's `c[21..25]` at the
+/// entry, [`MaterialConstant18::with_structure_rows`]). Without them such
+/// a program refuses.
+pub fn with_device_structure_rows(
+    compiled: &ObjectPass, structure: Option<&StructureParameters>, device: Option<[[u32; 4]; 5]>,
+    vertex: &mut VertexUniforms, pixel: &mut PixelUniforms,
+) -> Result<(), String> {
     let first = StructureParameters::FIRST_CONSTANT;
     let Some(p) = structure else {
+        if let Some(rows) = device {
+            for (n, row) in rows.iter().enumerate() {
+                if compiled.structure_reads >> n & 1 != 0 {
+                    vertex.constants[first + n] = row.map(f32::from_bits);
+                }
+            }
+            return Ok(());
+        }
         if compiled.structure_reads != 0 {
             let read = (0..5usize).find(|n| compiled.structure_reads >> n & 1 != 0).unwrap_or(0);
             return Err(format!(
@@ -4460,6 +4493,24 @@ mod tests {
         assert_eq!(pixel.bump_mat[0], before_p.bump_mat[0], "stage 0 takes none");
         assert_eq!(pixel.bump_mat[1], [0.5, 1.5, 3.5, 2.5]);
         assert_eq!(pixel.bump_mat[3], [20.5, 21.5, 23.5, 22.5]);
+    }
+
+    /// A draw whose prologue uploads no block (a shader without flag bit
+    /// 0) reads the device's `c[21..25]` as the last upload left them:
+    /// the rows its program reads take the device's, the pass's own rows
+    /// stay, and the bump matrices are untouched.
+    #[test]
+    fn an_unflagged_draw_reads_the_devices_structure_rows() {
+        let mut pass = equal_pass(0);
+        pass.structure_reads = 0b11000;
+        let device = [[1; 4], [2; 4], [3; 4], [0x3f80_0000; 4], [5; 4]];
+        let (mut vertex, mut pixel) = (VertexUniforms::default(), PixelUniforms::default());
+        let before = pixel.bump_mat;
+        with_device_structure_rows(&pass, None, Some(device), &mut vertex, &mut pixel).unwrap();
+        assert_eq!(vertex.constants[24], [1.0; 4], "c[24] is the device's");
+        assert_eq!(vertex.constants[21], [0.0; 4], "a row the program does not read");
+        assert_eq!(pixel.bump_mat, before);
+        assert!(with_device_structure_rows(&pass, None, None, &mut vertex, &mut pixel).is_err(), "no shadow, no draw");
     }
 
     /// A stage an animated frame reaches preloads every image of its

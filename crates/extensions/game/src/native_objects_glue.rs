@@ -1589,7 +1589,7 @@ pub(crate) fn entry_states_with(
     let Some(row) = bank else {
         unimplemented!("objects: the material bank's c[18] row at the setup context does not read");
     };
-    let c18 = MaterialConstant18::new(row.map(f32::from_bits), bank, dirty).with_row20(bank_row20(mem));
+    let c18 = MaterialConstant18::new(row.map(f32::from_bits), bank, dirty).with_row20(bank_row20(mem)).with_structure_rows(device_structure_rows(mem));
     (ObjectLayerEntry { states: entry.states, c18 }, entry.w_buffered)
 }
 
@@ -1603,6 +1603,18 @@ pub(crate) fn bank_row18(mem: &dyn GuestMemory) -> Option<[u32; 4]> {
         *word = mem.u32(SETUP_CONTEXT + 0x1630 + lane as u32 * 4).ok()?;
     }
     Some(row)
+}
+
+/// The device's `c[21..25]` (the shadow `SetVertexShaderConstant1` keeps),
+/// which a draw that uploads no structure block reads as they stand.
+/// `None` when it does not read.
+pub(crate) fn device_structure_rows(mem: &dyn GuestMemory) -> Option<[[u32; 4]; 5]> {
+    let first = frame_scene::StructureParameters::FIRST_CONSTANT;
+    let mut rows = [[0; 4]; 5];
+    for (n, row) in rows.iter_mut().enumerate() {
+        *row = device_state::constant(mem, first + n)?.map(f32::to_bits);
+    }
+    Some(rows)
 }
 
 /// Register 2 of the material bank (`SETUP_CONTEXT + 0x1650`), hardware
