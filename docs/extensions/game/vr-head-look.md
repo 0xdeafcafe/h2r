@@ -150,15 +150,20 @@ target's parallax at close range is not kept.
 `H2_HEAD_STEREO` draws the player's view once per eye
 (`native-render/src/stereo.rs`): the view's camera as the frame drew it
 (the head-look turn already on) becomes two, the positions offset
-±[`stereo::IPD`] / 2 (64 mm) along the camera's right and each viewport
-one half of the frame, the projection left to the half's own aspect.
-`Renderer::draw` walks the frame once per eye (`frame_graph::walk_eyes`)
-into the one presented target, the second eye keeping the first's
-colour; the made frames and the head-look refresh come with it, as they
-draw through the same path. The eyes skip the ops outside every game
-view: the overlay drawn once would span both halves, cut in two per eye
-(the HUD is not drawn in stereo). The first game view is the one that
-draws twice; a split-screen game with stereo is not built.
+±[`stereo::IPD`] / 2 (64 mm) along the camera's right: the same view
+through the same lens, the separation a present-time concern, not a
+camera one. `Renderer` keeps two eye targets (made at the first stereo
+draw, rescaled with the window); `Renderer::draw` walks the whole frame
+once per eye on its own target (`frame_graph::walk_eyes`), so the
+frame's whole-target ops (the guest's internal clears, the full-target
+edge pass) cannot reach across the seam; the made frames and the
+head-look refresh come with it, as they draw through the same path. The
+present composes the two into the window's halves: a blit whose
+`dst_rect` (`gfx::blit`) maps the eye into its half, scaled, the rest
+of the destination kept. The eyes skip the ops outside every game view:
+the overlay drawn once would span both halves, cut in two per eye (the
+HUD is not drawn in stereo). The first game view is the one that draws
+twice; a split-screen game with stereo is not built.
 
 ## Interfaces
 

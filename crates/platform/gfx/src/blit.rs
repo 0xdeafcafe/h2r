@@ -201,6 +201,11 @@ impl Blitter {
         pass.set_pipeline(pipeline);
         pass.set_bind_group(0, &bind_group, &[]);
         if let Some([x, y, w, h]) = opts.dst_rect {
+            // The triangle covers the viewport it is drawn in: mapping the
+            // viewport to the rectangle puts the source in it, scaled,
+            // rather than cropping a whole-target draw (the scissor holds
+            // the rectangle's edges against the remap's rounding).
+            pass.set_viewport(x as f32, y as f32, w as f32, h as f32, 0.0, 1.0);
             pass.set_scissor_rect(x, y, w, h);
         }
         pass.draw(0..3, 0..1);
