@@ -20,6 +20,7 @@
 use guest_layout::{DatumArray, Fault, Mem, MemMut, Off, RecordImage};
 use sim_world::{Fnv64, Handle, Pool, Record, RestoreError, StaleHandle, Writer, kind};
 
+use std::cell::RefCell;
 use std::future::Future;
 
 use crate::table::{ImportError, ObjectTable};
@@ -100,6 +101,10 @@ impl LightRecord {
 pub struct LightTable {
     pool: Pool<LightRecord>,
     name: u16,
+    /// The elements freed since the last scatter, as they stood when freed:
+    /// retail's `datum_delete` clears only the salt word, so the body stays
+    /// in the guest's array with the flags and list cell the expiry left.
+    graves: RefCell<Vec<(u16, [u8; STRIDE as usize])>>,
 }
 
 impl Default for LightTable {
@@ -116,7 +121,7 @@ impl LightTable {
     /// array header's name string (the first two bytes, as
     /// `data_initialize` ORs them into `next_salt`).
     pub fn new(capacity: u32, name: u16) -> Self {
-        Self { pool: Pool::new(capacity, name), name }
+        Self { pool: Pool::new(capacity, name), name, graves: RefCell::default() }
     }
 
     pub fn capacity(&self) -> u32 {
@@ -157,7 +162,13 @@ impl LightTable {
     }
     /// `datum_delete` (`16ba40`).
     pub fn delete(&mut self, h: Handle) -> Result<LightRecord, StaleHandle> {
-        self.pool.free(h)
+        let record = self.pool.free(h)?;
+        let mut bytes = [0u8; STRIDE as usize];
+        bytes.copy_from_slice(&record.bytes);
+        let mut graves = self.graves.borrow_mut();
+        graves.retain(|(slot, _)| *slot != h.index());
+        graves.push((h.index(), bytes));
+        Ok(record)
     }
     pub fn get(&self, h: Handle) -> Option<&LightRecord> {
         self.pool.get(h)
@@ -193,6 +204,7 @@ impl LightTable {
         Ok(Self {
             pool: Pool::decode(KIND, self.pool.capacity(), self.name, version, body)?,
             name: self.name,
+            graves: RefCell::default(),
         })
     }
 
@@ -226,7 +238,7 @@ impl LightTable {
             parts.push((salt, Some(LightRecord::from_retail(&bytes))));
         }
         let pool = Pool::from_parts(capacity, next_salt, scan, parts).map_err(ImportError::Corrupt)?;
-        Ok(Some(Self { pool, name }))
+        Ok(Some(Self { pool, name, graves: RefCell::default() }))
     }
 
     /// Write the pool to the guest's lights array: the allocation state,
@@ -240,7 +252,19 @@ impl LightTable {
         let array = DatumArray::at(addr);
         let (data, bitmap) = (array.data(&*m)?, array.bitmap(&*m)?);
         let span = (array.high_water(&*m)?.max(0) as u32).max(self.high_water());
+        // A freed slot keeps its body (`datum_delete` clears the salt word only):
+        // the guest's bytes, or the record as it stood when this table freed it.
         let mut elements = vec![0u8; (span * STRIDE) as usize];
+        m.read_bytes(data, &mut elements)?;
+        for slot in 0..span as usize {
+            elements[slot * STRIDE as usize..][..2].fill(0);
+        }
+        for (slot, bytes) in self.graves.borrow_mut().drain(..) {
+            let at = usize::from(slot) * STRIDE as usize;
+            if at + STRIDE as usize <= elements.len() {
+                elements[at + 2..at + STRIDE as usize].copy_from_slice(&bytes[2..]);
+            }
+        }
         let mut words = vec![0u32; span.div_ceil(32) as usize];
         for (h, r) in self.pool.iter() {
             let at = (u32::from(h.index()) * STRIDE) as usize;

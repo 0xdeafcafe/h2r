@@ -162,6 +162,10 @@ pub struct EffectTable {
     /// delete's `detach`, which the guest's record keeps outside the
     /// pool. Derived, never saved.
     released: Mutex<Vec<u32>>,
+    /// The elements freed since the last scatter, as they stood when
+    /// freed: `datum_delete` clears only the salt word, so the body stays
+    /// in the guest's array. Derived, never saved.
+    graves: Mutex<Vec<(u16, Vec<u8>)>>,
 }
 
 impl Default for EffectTable {
@@ -178,7 +182,7 @@ impl EffectTable {
     /// array header's name string (the first two bytes, as
     /// `data_initialize` ORs them into `next_salt`).
     pub fn new(capacity: u32, name: u16) -> Self {
-        Self { pool: Pool::new(capacity, name), name, header: 0, data: 0, released: Mutex::new(Vec::new()) }
+        Self { pool: Pool::new(capacity, name), name, header: 0, data: 0, released: Mutex::new(Vec::new()), graves: Mutex::new(Vec::new()) }
     }
 
     pub fn capacity(&self) -> u32 {
@@ -228,7 +232,11 @@ impl EffectTable {
     }
     /// `datum_delete` (`16ba40`).
     pub fn delete(&mut self, h: Handle) -> Result<Effect, StaleHandle> {
-        self.pool.free(h)
+        let record = self.pool.free(h)?;
+        let mut graves = self.graves.lock().unwrap_or_else(|e| e.into_inner());
+        graves.retain(|(slot, _)| *slot != h.index());
+        graves.push((h.index(), record.bytes.to_vec()));
+        Ok(record)
     }
     pub fn get(&self, h: Handle) -> Option<&Effect> {
         self.pool.get(h)
@@ -278,6 +286,7 @@ impl EffectTable {
             header: self.header,
             data: self.data,
             released: Mutex::new(Vec::new()),
+            graves: Mutex::new(Vec::new()),
         })
     }
 
@@ -311,7 +320,7 @@ impl EffectTable {
             parts.push((salt, Some(Effect::from_retail(&bytes))));
         }
         let pool = Pool::from_parts(capacity, next_salt, scan, parts).map_err(ImportError::Corrupt)?;
-        Ok(Some(Self { pool, name, header: addr, data, released: Mutex::new(Vec::new()) }))
+        Ok(Some(Self { pool, name, header: addr, data, released: Mutex::new(Vec::new()), graves: Mutex::new(Vec::new()) }))
     }
 
     /// [`Self::import`] done in place, for a table read at an earlier time:
@@ -369,6 +378,7 @@ impl EffectTable {
             }
         }
         self.released.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        self.graves.lock().unwrap_or_else(|e| e.into_inner()).clear();
         self.pool.clear_dirty();
         Ok(true)
     }
@@ -381,12 +391,25 @@ impl EffectTable {
     pub fn scatter<M: MemMut + ?Sized>(&self, m: &mut M) -> Result<(), Fault> {
         let Some(addr) = pointer(&*m)? else {
             self.released.lock().unwrap_or_else(|e| e.into_inner()).clear();
+            self.graves.lock().unwrap_or_else(|e| e.into_inner()).clear();
             return Ok(());
         };
         let array = DatumArray::at(addr);
         let (data, bitmap) = (array.data(&*m)?, array.bitmap(&*m)?);
         let span = (array.high_water(&*m)?.max(0) as u32).max(self.high_water());
+        // A freed slot keeps its body (`datum_delete` clears the salt word only):
+        // the guest's bytes, or the element as it stood when this table freed it.
         let mut elements = vec![0u8; (span * STRIDE) as usize];
+        m.read_bytes(data, &mut elements)?;
+        for slot in 0..span as usize {
+            elements[slot * STRIDE as usize..][..2].fill(0);
+        }
+        for (slot, bytes) in self.graves.lock().unwrap_or_else(|e| e.into_inner()).drain(..) {
+            let at = usize::from(slot) * STRIDE as usize;
+            if at + STRIDE as usize <= elements.len() {
+                elements[at + 2..at + STRIDE as usize].copy_from_slice(&bytes[2..]);
+            }
+        }
         let mut words = vec![0u32; span.div_ceil(32) as usize];
         for (h, r) in self.pool.iter() {
             let at = (u32::from(h.index()) * STRIDE) as usize;

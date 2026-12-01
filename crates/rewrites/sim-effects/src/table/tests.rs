@@ -70,6 +70,23 @@ fn no_array_pointer_is_no_table_and_a_delete_scatters_as_free() {
     assert_eq!((re.len(), re.high_water()), (1, 1));
 }
 
+/// `datum_delete` clears the salt word only: a freed element keeps its
+/// body, with the edits the delete's callers made before the free.
+#[test]
+fn a_freed_element_keeps_its_body_and_only_its_salt_clears() {
+    let mut ram = guest();
+    let mut t = EffectTable::import(&ram).unwrap().unwrap();
+    let h = t.handle_at(2).unwrap();
+    t.get_mut(h).unwrap().set_attachment(0x1234_5678);
+    t.delete(h).unwrap();
+    t.scatter(&mut ram).unwrap();
+    let mut after = vec![0u8; STRIDE as usize];
+    ram.read_bytes(DATA + 2 * STRIDE, &mut after).unwrap();
+    assert_eq!(&after[..2], &[0, 0], "the salt clears");
+    assert_eq!(&after[0xfc..0x100], &u32::MAX.to_le_bytes(), "the body is not zeroed");
+    assert_eq!(&after[0x8..0xc], &0x1234_5678u32.to_le_bytes(), "the edit before the free stays");
+}
+
 #[test]
 fn the_section_round_trips() {
     let t = EffectTable::import(&guest()).unwrap().unwrap();
