@@ -691,7 +691,12 @@ fn model_records(
                 lighting,
             },
         ))?;
-        if models.last().is_none_or(|(object, datum, _)| (object.handle, *datum) != (owner, model)) {
+        // An object's overlay pass and its base records are not adjacent
+        // (the pass walks the children between them), and the caller keeps
+        // one entry per (object, model): they join the first entry.
+        let slot = match models.iter().position(|(object, datum, _)| (object.handle, *datum) == (owner, model)) {
+            Some(slot) => slot,
+            None => {
             let mut frame = objects::read_object(&read, owner).ok_or(Refusal::ObjectModel(
                 ObjectModelRefusal::OwnerRead { object: owner },
             ))?;
@@ -699,8 +704,10 @@ fn model_records(
                 Refusal::Lighting(LightingRefusal::LightingRead { lighting, owner }),
             )?);
             models.push((frame, model, Vec::new()));
-        }
-        let (_, _, sections) = models.last_mut().expect("the record opened its model");
+            models.len() - 1
+            }
+        };
+        let (_, _, sections) = &mut models[slot];
         let word = read.read_u32(addr).ok_or(Refusal::Layout)?;
         if word & (native_render::object_walk::RECORD_AUX_STATE | native_render::object_walk::RECORD_STENCIL_MARK) != 0 {
             return Err(Refusal::Unsupported(UnsupportedRefusal::RecordWord {
@@ -1364,13 +1371,17 @@ mod setup_tests {
     #[test]
     fn a_function_overlay_keeps_the_base_parts_in_their_own_layers() {
         let (mut m, _) = fixture();
-        m.put_u32(HLMT + 0xf4, 0x1234_5678).put_u32(HLMT + 0xf8, 0x0300_05a6);
-        m.put_u16(ROOT + 0xc0, 0x140);
+        m.map(MAIN_VIS + 0x2a68, 16).map(0x0045_db00, 0x100).map(0x0044_09d4, 8).map(0x0044_aed4, 8).map(0x0050_9410, 8).put_f32(0x0045_dbc0, 1.0); let shield = shield_hit(&mut m, 0x88); m.put_f32(ROOT + 0xf4, 0.0);
+        m.put_u32(HLMT + 0xf4, shield).put_u32(HLMT + 0xf8, 0x0300_05a6);
+        m.put_u16(ROOT + 0xc0, 0x140).put_f32(ONE, 1.0);
         let frames = frame_models(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED, &test_parts).unwrap();
         let root: Vec<_> = frames.iter().filter(|(f, _, _)| f.handle == ROOT_HANDLE)
             .flat_map(|(_, _, sections)| sections.iter().flat_map(|s| s.parts.iter()))
             .collect();
+        let entries = frames.iter().filter(|(f, _, _)| f.handle == ROOT_HANDLE).count();
+        assert_eq!(entries, 1, "the overlay pass and the base records are one entry per object and model");
         assert!(root.iter().any(|p| p.shader == 0x4141_0004 && p.layers == 1 << 3), "base part in its own layer: {root:?}");
+        assert!(root.iter().any(|p| p.shader == shield), "the overlay's part: {root:?}");
     }
 
     /// The built-in names 0, `one` and `zero` are answered; other names and
