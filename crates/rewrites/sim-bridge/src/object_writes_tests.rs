@@ -201,6 +201,31 @@ fn a_dirty_scatter_writes_only_the_changed_pages() {
     assert_eq!(t.encode(), import(&g).encode());
 }
 
+/// A slot a writer borrowed and left as it was is dirty, but its scatter
+/// stores nothing (`ObjectTable::scatter_slots_at` writes only bytes that
+/// differ from the arena's): its body page stays unwritten for the next
+/// watched read, and the arena is what it was.
+#[test]
+fn a_dirty_slot_left_unchanged_keeps_its_page_unwritten() {
+    let (mut g, _) = guest();
+    let mut r = ObjectReads::new("test unchanged scatter");
+    let mut t = ObjectTable::default();
+    r.sync(&mut g, &mut t);
+    let before = import(&g).encode();
+    for slot in [0, 1, 4] {
+        let h = t.handle_at(slot).unwrap();
+        t.get_mut(h).unwrap();
+    }
+    assert_eq!(t.dirty_slots(), vec![0, 1, 4]);
+    t.scatter_dirty_at(&mut g as &mut dyn GuestMemory, "test").unwrap();
+    assert!(r.writes.drain(&mut g).is_some());
+    let pages = Pages { writes: &r.writes, guest: &g };
+    for slot in [0, 1, 4] {
+        assert!(pages.unwritten(body(slot), 0x130), "slot {slot}'s page was not written");
+    }
+    assert_eq!(import(&g).encode(), before);
+}
+
 /// A drain that found no page written vouches for the whole span at once,
 /// and a page is folded once per drain, then answered from the memo.
 #[test]

@@ -605,7 +605,7 @@ what the guest wrote since the last read.
 | `ObjectReads` | `sim-bridge/src/object_writes.rs` | a reader over one runtime write watch (`Guest::subscribe_writes`) on the span the bodies and block headers sit on: it drains the watch, reads a table again with the drain's pages as its `Unwritten`, and stamps the table with the drain (`ObjectTable::read_at`) |
 | `EntryObjects` | same | the tables the AI's entries hold between calls (`run_entry`), and the entries' `ObjectReads`, which their callouts' reads share (`take_stores`, `object_writes::sync`) |
 | `import_object_table_watched` | `sim-bridge/src/world.rs` | the world table after a callout (`import_callout`, under `Callouts::call` and `call_shared`), over the world's own `ObjectReads` |
-| `ObjectTable::scatter_dirty_at` | `sim-objects/src/table.rs` | the write side: the dirty slots and block headers only (`scatter_slots_at`): the allocation state in one store, each live slot's guest header in one read, a block header in one store and the pool header in two, where the memory allows plain spans. Every seam scatter of a shared table goes through it (`store::scatter_objects_at`, `world::scatter_object_table`, the players seam) |
+| `ObjectTable::scatter_dirty_at` | `sim-objects/src/table.rs` | the write side: the dirty slots and block headers only (`scatter_slots_at`): the allocation state in one store, each live slot's guest header in one read, a block header in one store and the pool header in two, where the memory allows plain spans. A header or bitmap word already in the arena, and a body the merge would leave as the guest has it, is not stored (see below). Every seam scatter of a shared table goes through it (`store::scatter_objects_at`, `world::scatter_object_table`, the players seam) |
 
 ```
 entry n:   drain watch ──► resync_with(pages) ──► port runs ──► scatter dirty slots ──► put
@@ -640,6 +640,32 @@ build and `H2_OBJECTS_COMPARE` check each in-place read against a whole
 import. A scattered body keeps each word the guest changed after the table
 read it and the record did not (`ObjectTable::write_body`, while the slot's guest header still names the
 body's address): a writer's flush of a dirty slot does not put a stale copy over a body the lifted code wrote in between.
+
+A slot is dirty when a writer borrowed it, changed or not, so
+`scatter_slots_at` stores only bytes that would change the arena. The
+arena ends as it would if every byte were stored; the pages it leaves
+alone stay out of the write watch, so the next watched read vouches for
+them:
+
+- A header (live or freed) and a bitmap word are stored unless a plain
+  read finds the same bytes there (`store_changed`). A memory that
+  refuses plain reads gets every store. A group of 32 slots' bitmap word
+  is reckoned once per call.
+- A body on the merge path is read into a buffer the table keeps. The
+  merge stores, word by word, the guest's word where the guest changed
+  it since the read and the record did not, else the record's. So a
+  record equal to the body read (every word the guest's), or to the
+  guest's body, stores the guest's own bytes: nothing is written. A
+  guest body still as read takes the record whole; otherwise the merge
+  runs in the buffer. The guest's body is still read, so a body that
+  faults faults as before.
+
+`table/skip_tests.rs` runs this scatter against the one that stored
+every byte, over seeded runs of Rust writes and borrows, lifted stores to
+headers and bodies, new salts, reads, deletes, allocations and reverts,
+through a memory that allows plain reads and one that refuses them. The
+arena, the table, its dirty slots, its bodies read and its freed headers
+are equal after every step.
 
 ## 6. Consuming phases 1 and 2
 

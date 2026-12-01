@@ -220,12 +220,17 @@ truth before it ran.
 
 The import of the objects and effects arrays reads the held table in place
 (`ObjectTable::resync_with`, `EffectTable::resync_in_place`): bulk reads of
-the array, and a slot that already agrees is left alone. The objects
-follow the guest's allocations and frees in place too; the effects'
-allocation state (high water, scan start, live count, next salt) and each
-slot's salt and liveness must agree with the table, or the seam falls back
-to a whole import. A debug build and `H2_OBJECTS_COMPARE` check each
-in-place read against a whole import.
+the array, and a slot that already agrees is left alone. Both follow the
+guest's allocations, frees and new salts in place (`Pool::sync_slot`,
+`Pool::sync_state`); another array (header, data address, name, capacity
+or stride) or a corrupt one falls back to a whole import. The effects
+read into buffers the table keeps, compare each held element with the
+guest's where it lies, and copy only an element that differs. A debug
+build and `H2_OBJECTS_COMPARE` check each in-place read against a whole
+import; `the_in_place_import_is_a_whole_import_after_every_step`
+(`sim-effects/src/table/tests.rs`) checks the effects' seam against a
+whole import over seeded runs of Rust writes, lifted stores, the guest's
+allocations and frees, and reverts.
 
 The AI's entries keep their own table between calls and read only the
 bodies a write watch cannot vouch for

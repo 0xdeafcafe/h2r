@@ -166,6 +166,16 @@ pub struct EffectTable {
     /// freed: `datum_delete` clears only the salt word, so the body stays
     /// in the guest's array. Derived, never saved.
     graves: Mutex<Vec<(u16, Vec<u8>)>>,
+    /// The buffers [`EffectTable::resync_in_place`] reads the guest's
+    /// array into, kept between reads. Not state.
+    bufs: ReadBufs,
+}
+
+/// [`EffectTable::resync_in_place`]'s buffers.
+#[derive(Default)]
+struct ReadBufs {
+    elements: Vec<u8>,
+    words: Vec<u8>,
 }
 
 impl Default for EffectTable {
@@ -182,7 +192,15 @@ impl EffectTable {
     /// array header's name string (the first two bytes, as
     /// `data_initialize` ORs them into `next_salt`).
     pub fn new(capacity: u32, name: u16) -> Self {
-        Self { pool: Pool::new(capacity, name), name, header: 0, data: 0, released: Mutex::new(Vec::new()), graves: Mutex::new(Vec::new()) }
+        Self {
+            pool: Pool::new(capacity, name),
+            name,
+            header: 0,
+            data: 0,
+            released: Mutex::new(Vec::new()),
+            graves: Mutex::new(Vec::new()),
+            bufs: ReadBufs::default(),
+        }
     }
 
     pub fn capacity(&self) -> u32 {
@@ -287,6 +305,7 @@ impl EffectTable {
             data: self.data,
             released: Mutex::new(Vec::new()),
             graves: Mutex::new(Vec::new()),
+            bufs: ReadBufs::default(),
         })
     }
 
@@ -317,67 +336,99 @@ impl EffectTable {
             });
         })?;
         let pool = Pool::from_parts(capacity, next_salt, scan, parts).map_err(ImportError::Corrupt)?;
-        Ok(Some(Self { pool, name, header: addr, data, released: Mutex::new(Vec::new()), graves: Mutex::new(Vec::new()) }))
+        Ok(Some(Self {
+            pool,
+            name,
+            header: addr,
+            data,
+            released: Mutex::new(Vec::new()),
+            graves: Mutex::new(Vec::new()),
+            bufs: ReadBufs::default(),
+        }))
     }
 
     /// [`Self::import`] done in place, for a table read at an earlier time:
-    /// the elements and the bitmap come in two bulk reads and an element
-    /// the table already holds is left alone. The result is a whole import's
-    /// (`resync_in_place_equals_import`). `false` when the table cannot
-    /// stand for the guest and a whole import is due: no array, another
-    /// array (header, data address, capacity or stride), an allocation or a
-    /// free since (the allocation state moved), or a slot whose salt or
-    /// liveness differs; the table is then to be replaced. Leaves the table
-    /// clean and the released attachments forgotten, as an import does.
+    /// the array header in one read and the elements and the bitmap in two
+    /// bulk reads, into buffers the table keeps. An element the table holds
+    /// with the guest's salt is compared where it lies and copied over only
+    /// when it differs; a slot the guest made, freed or gave another salt is
+    /// put as the guest has it (`Pool::sync_slot`), and the allocation state
+    /// is the guest's (`Pool::sync_state`). The result is a whole import's
+    /// (`resync_in_place_equals_import`). `false` when a whole import is
+    /// due: no array, another array (header, data address, name, capacity or
+    /// stride), or one that is not well formed; the table is then in an
+    /// unspecified state, to be replaced. Leaves the table clean and the
+    /// released attachments forgotten, as an import does.
     pub fn resync_in_place<M: Mem + ?Sized>(&mut self, m: &M) -> Result<bool, Fault> {
         let Some(addr) = pointer(m)? else {
             return Ok(false);
         };
-        let array = DatumArray::at(addr);
-        let (data, bitmap) = (array.data(m)?, array.bitmap(m)?);
-        let high = array.high_water(m)?.max(0) as u32;
-        let scan = Off::<i32>::new(0x34).read(m, addr)?.max(0) as u32;
-        let count = Off::<i32>::new(0x3c).read(m, addr)?.max(0) as u32;
-        let next_salt = Off::<u16>::new(0x40).read(m, addr)?;
+        let head = guest_layout::Span::<M, { DatumArray::SIZE as usize }>::read(m, addr);
+        let capacity = head.get(DatumArray::MAXIMUM_COUNT)?.max(0) as u32;
+        let high = head.get(DatumArray::HIGH_WATER)?.max(0) as u32;
+        let scan = head.get(Off::<i32>::new(0x34))?.max(0) as u32;
+        let next_salt = head.get(Off::<u16>::new(0x40))?;
+        let name = head.get(Off::<u16>::new(0))?;
+        let (data, bitmap) = (head.get(DatumArray::DATA)?, head.get(DatumArray::BITMAP)?);
         if addr != self.header
             || data != self.data
-            || Off::<u16>::new(0).read(m, addr)? != self.name
-            || array.maximum_count(m)?.max(0) as u32 != self.capacity()
-            || array.element_size(m)? as u32 != STRIDE
-            || (high, scan, count, next_salt) != (self.high_water(), self.free_scan_start(), self.len(), self.next_salt())
+            || name != self.name
+            || capacity != self.capacity()
+            || head.get(DatumArray::ELEMENT_SIZE)? as u32 != STRIDE
+            || high > capacity
         {
             return Ok(false);
         }
-        let mut elements = vec![0u8; (high * STRIDE) as usize];
-        let mut words = vec![0u8; (high.div_ceil(32) * 4) as usize];
-        if high > 0 {
-            m.read_bytes(data, &mut elements)?;
-            m.read_bytes(bitmap, &mut words)?;
-        }
-        for slot in 0..high {
-            let element = &elements[(slot * STRIDE) as usize..][..STRIDE as usize];
-            let salt = u16::from_le_bytes([element[0], element[1]]);
-            let word = u32::from_le_bytes(words[(slot >> 5) as usize * 4..][..4].try_into().unwrap());
-            let live = salt != 0 && word & (1 << (slot & 31)) != 0;
-            let Some(handle) = self.pool.handle_at(slot as u16) else {
-                if live {
-                    return Ok(false);
-                }
-                continue;
-            };
-            if !live || handle.salt() != salt {
-                return Ok(false);
-            }
-            let read = Effect::from_retail(element);
-            if self.pool.get(handle) != Some(&read) {
-                let Some(held) = self.pool.get_mut(handle) else { return Ok(false) };
-                *held = read;
-            }
+        let mut bufs = std::mem::take(&mut self.bufs);
+        let read = self.read_slots(m, &mut bufs, data, bitmap, high);
+        self.bufs = bufs;
+        read?;
+        if self.pool.sync_state(high, next_salt, scan).is_err() {
+            return Ok(false);
         }
         self.released.lock().unwrap_or_else(|e| e.into_inner()).clear();
         self.graves.lock().unwrap_or_else(|e| e.into_inner()).clear();
         self.pool.clear_dirty();
         Ok(true)
+    }
+
+    /// The slots of [`Self::resync_in_place`]: slot `n` is live when its
+    /// salt is not 0 and its bitmap bit is set, as `each_slot` reads it.
+    fn read_slots<M: Mem + ?Sized>(&mut self, m: &M, bufs: &mut ReadBufs, data: u32, bitmap: u32, high: u32) -> Result<(), Fault> {
+        bufs.elements.resize((high * STRIDE) as usize, 0);
+        bufs.words.resize((high.div_ceil(32) * 4) as usize, 0);
+        if high > 0 {
+            m.read_bytes(data, &mut bufs.elements)?;
+            m.read_bytes(bitmap, &mut bufs.words)?;
+        }
+        for slot in 0..high {
+            let element = &bufs.elements[(slot * STRIDE) as usize..][..STRIDE as usize];
+            let salt = u16::from_le_bytes([element[0], element[1]]);
+            let word = u32::from_le_bytes(bufs.words[(slot >> 5) as usize * 4..][..4].try_into().unwrap());
+            let live = salt != 0 && word & (1 << (slot & 31)) != 0;
+            let held = self.pool.handle_at(slot as u16);
+            if !live {
+                if held.is_some() || slot >= self.pool.high_water() {
+                    self.pool.sync_slot(slot as u16, 0, None);
+                }
+                continue;
+            }
+            match held.filter(|h| h.salt() == salt) {
+                Some(h) => {
+                    // The held element is the guest's with the salt word
+                    // zero (`Effect::from_retail`): compared in place, and
+                    // copied only where it differs.
+                    let same = self.pool.get(h).is_some_and(|e| e.bytes[..2] == [0, 0] && e.bytes[2..] == element[2..]);
+                    if !same {
+                        let e = self.pool.get_mut(h).expect("a live handle");
+                        e.bytes[..2].fill(0);
+                        e.bytes[2..].copy_from_slice(&element[2..]);
+                    }
+                }
+                None => self.pool.sync_slot(slot as u16, salt, Some(Effect::from_retail(element))),
+            }
+        }
+        Ok(())
     }
 
     /// Write the pool to the guest's effects array: the allocation state,
@@ -455,8 +506,8 @@ pub fn lock(t: &Mutex<EffectTable>) -> MutexGuard<'_, EffectTable> {
 /// leaves an empty table. An array that disagrees with itself is a bug in
 /// the writer that left it so.
 ///
-/// The held table is read in place ([`EffectTable::resync_in_place`]) when
-/// the guest has not allocated or freed since; a debug build checks the
+/// The held table is read in place ([`EffectTable::resync_in_place`]) while
+/// the guest's array is the one it read before; a debug build checks the
 /// result against a whole import.
 pub fn import(m: &(impl Mem + ?Sized), effects: &Mutex<EffectTable>) {
     {

@@ -127,6 +127,9 @@ pub struct ObjectTable {
     /// when freed: retail's `datum_delete` (`16ba40`) clears only the salt
     /// word, so the rest of the header stays in the guest's array. Not state.
     graves: Mutex<Vec<(u16, [u8; STRIDE as usize])>>,
+    /// The guest's copy of a body a scatter reads to merge with
+    /// ([`Self::write_body`]), kept between scatters. Not state.
+    body_buf: Mutex<Vec<u8>>,
 }
 
 /// Each slot's body as the guest last had it when the table read it, by
@@ -198,6 +201,7 @@ impl ObjectTable {
             graves: Mutex::default(),
             bufs: ReadBufs::default(),
             read_at: None,
+            body_buf: Mutex::default(),
         }
     }
 
@@ -444,7 +448,17 @@ impl ObjectTable {
         for (h, r) in pool.iter() {
             imported.set(h.index(), &r.body);
         }
-        Ok(Self { pool, name: self.name, heap, data_addr, imported, bufs: ReadBufs::default(), read_at: None, graves: Mutex::default() })
+        Ok(Self {
+            pool,
+            name: self.name,
+            heap,
+            data_addr,
+            imported,
+            bufs: ReadBufs::default(),
+            read_at: None,
+            graves: Mutex::default(),
+            body_buf: Mutex::default(),
+        })
     }
 
     /// The table the guest's objects array holds now (`global::OBJECTS`):
@@ -856,6 +870,9 @@ impl ObjectTable {
         };
         let image = self.array_image(data, bitmap);
         m.write_fields(addr, &image, &ALLOCATION_STATE)?;
+        // The bitmap word of the last group of 32 slots: the pool does not
+        // change during the call, so a group's word is reckoned once.
+        let mut group: Option<(u32, u32)> = None;
         for &slot in slots {
             if u32::from(slot) >= capacity {
                 continue;
@@ -897,15 +914,22 @@ impl ObjectTable {
                 header = self.freed_header(&*m, data, slot)?;
                 self.graves.lock().unwrap().retain(|(g, _)| *g != slot);
             }
-            m.write_bytes(data.wrapping_add(u32::from(slot) * STRIDE), &header)?;
+            store_changed(m, data.wrapping_add(u32::from(slot) * STRIDE), &header)?;
             let first = u32::from(slot) & !31;
-            let mut word = 0u32;
-            for bit in 0..32u32 {
-                if first + bit < capacity && self.pool.handle_at((first + bit) as u16).is_some() {
-                    word |= 1 << bit;
+            let word = match group {
+                Some((at, word)) if at == first => word,
+                _ => {
+                    let mut word = 0u32;
+                    for bit in 0..32u32 {
+                        if first + bit < capacity && self.pool.handle_at((first + bit) as u16).is_some() {
+                            word |= 1 << bit;
+                        }
+                    }
+                    group = Some((first, word));
+                    word
                 }
-            }
-            m.write_bytes(bitmap.wrapping_add((first >> 5) * 4), &word.to_le_bytes())?;
+            };
+            store_changed(m, bitmap.wrapping_add((first >> 5) * 4), &word.to_le_bytes())?;
         }
         self.heap.scatter_dirty(m)
     }
@@ -946,23 +970,37 @@ impl ObjectTable {
         guest: Option<&[u8; STRIDE as usize]>,
     ) -> Result<(), Fault> {
         let header = data.wrapping_add(u32::from(slot) * STRIDE);
-        let mut body = std::borrow::Cow::Borrowed(&r.body[..]);
         let guest_body = |m: &M| match guest {
             Some(g) => Ok(u32::from_le_bytes([g[8], g[9], g[10], g[11]])),
             None => ObjectHeader::BODY.read(m, header),
         };
         if keep_guest && guest_body(&*m)? == r.body_addr {
             if let Some(base) = self.imported.get(slot).filter(|b| b.len() == r.body.len() && !r.body.is_empty()) {
-                let mut guest = vec![0u8; r.body.len()];
-                m.read_bytes(r.body_addr, &mut guest)?;
-                for (i, ((g, b), c)) in guest.chunks(4).zip(base.chunks(4)).zip(r.body.chunks(4)).enumerate() {
-                    if g != b && c == b {
-                        body.to_mut()[i * 4..i * 4 + g.len()].copy_from_slice(g);
+                let mut buf = self.body_buf.lock().unwrap_or_else(|e| e.into_inner());
+                buf.clear();
+                buf.resize(r.body.len(), 0);
+                m.read_bytes(r.body_addr, &mut buf)?;
+                // Each word stored is the guest's where the guest changed it
+                // since the read and the record did not, else the record's.
+                // A record equal to the guest's body, or to the body read
+                // (every word then the guest's), stores the guest's own
+                // bytes: nothing is written. A guest body still as read
+                // takes the record whole.
+                if *buf == r.body || *base == r.body {
+                    return Ok(());
+                }
+                if *buf == *base {
+                    return m.write_bytes(r.body_addr, &r.body);
+                }
+                for ((g, b), c) in buf.chunks_mut(4).zip(base.chunks(4)).zip(r.body.chunks(4)) {
+                    if !(*g != *b && c == b) {
+                        g.copy_from_slice(c);
                     }
                 }
+                return m.write_bytes(r.body_addr, &buf);
             }
         }
-        m.write_bytes(r.body_addr, &body)
+        m.write_bytes(r.body_addr, &r.body)
     }
 
     /// The first word (offset, guest's value, copy's value) of `r`'s body
@@ -1023,6 +1061,19 @@ impl ObjectTable {
         }
         self.heap.scatter(m)
     }
+}
+
+/// Store `bytes` (at most a header) at `addr` unless a plain read finds them
+/// there already: the arena ends the same either way, and a page nothing
+/// changed stays out of the write watch. A memory that refuses the plain
+/// read gets the store.
+fn store_changed<M: MemMut + ?Sized>(m: &mut M, addr: u32, bytes: &[u8]) -> Result<(), Fault> {
+    let mut now = [0u8; STRIDE as usize];
+    let now = &mut now[..bytes.len()];
+    if m.read_plain(addr, now) && *now == *bytes {
+        return Ok(());
+    }
+    m.write_bytes(addr, bytes)
 }
 
 /// Where the table's array header appears in [`PoolMem`]: addresses past
@@ -1262,6 +1313,9 @@ pub mod lifecycle;
 
 #[cfg(test)]
 mod span_tests;
+
+#[cfg(test)]
+mod skip_tests;
 
 #[cfg(test)]
 mod tests;

@@ -161,24 +161,152 @@ fn resync_in_place_equals_import() {
     assert!(!t.is_dirty());
 }
 
-/// The in-place resync refuses what a whole import is due for.
+/// The in-place resync follows the guest's allocations, frees and new
+/// salts, and refuses what a whole import is due for: another array, or
+/// none.
 #[test]
-fn resync_in_place_refuses_a_table_the_guest_left_behind() {
+fn resync_in_place_follows_allocations_and_refuses_another_array() {
     let ram = guest();
-    let mut t = EffectTable::import(&ram).unwrap().unwrap();
-    // Something was allocated: the next salt moved.
+    // Something was allocated: the next salt moved, slot 1 is live.
     let mut q = guest();
     q.write_bytes(HEADER + 0x40, &0xe573u16.to_le_bytes()).unwrap();
-    assert!(!t.resync_in_place(&q).unwrap());
+    q.write_bytes(HEADER + 0x34, &3i32.to_le_bytes()).unwrap();
+    q.write_bytes(DATA + STRIDE, &0xe572u16.to_le_bytes()).unwrap();
+    q.write_bytes(BITMAP, &0b111u32.to_le_bytes()).unwrap();
+    let mut t = EffectTable::import(&ram).unwrap().unwrap();
+    assert!(t.resync_in_place(&q).unwrap());
+    assert_eq!(t.encode(), EffectTable::import(&q).unwrap().unwrap().encode());
+    assert_eq!(t.len(), 3);
     // A slot's salt changed.
     let mut q = guest();
     q.write_bytes(DATA, &0xe570u16.to_le_bytes()).unwrap();
-    assert!(!t.resync_in_place(&q).unwrap());
+    let mut t = EffectTable::import(&ram).unwrap().unwrap();
+    assert!(t.resync_in_place(&q).unwrap());
+    assert_eq!(t.encode(), EffectTable::import(&q).unwrap().unwrap().encode());
+    // The top slot freed: the high water drops.
+    let mut q = guest();
+    q.write_bytes(DATA + 2 * STRIDE, &0u16.to_le_bytes()).unwrap();
+    q.write_bytes(BITMAP, &0b1u32.to_le_bytes()).unwrap();
+    q.write_bytes(HEADER + 0x38, &1i32.to_le_bytes()).unwrap();
+    let mut t = EffectTable::import(&ram).unwrap().unwrap();
+    assert!(t.resync_in_place(&q).unwrap());
+    assert_eq!(t.encode(), EffectTable::import(&q).unwrap().unwrap().encode());
     // Another array, and none.
+    let mut t = EffectTable::import(&ram).unwrap().unwrap();
     let mut q = guest();
     q.write_bytes(HEADER + 0x44, &(DATA + 0x100).to_le_bytes()).unwrap();
     assert!(!t.resync_in_place(&q).unwrap());
     assert!(!t.resync_in_place(&FlatRam::new(BASE, 0x1_0000)).unwrap());
+}
+
+/// xorshift64, for the runs below.
+struct Rng(u64);
+
+impl Rng {
+    fn below(&mut self, n: u64) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0 % n
+    }
+}
+
+/// The guest's `datum_new` and `datum_delete` on the array in `ram`, as
+/// lifted code makes them: the salt word, the bitmap bit, the scan start,
+/// the high water, the live count and the next salt.
+fn guest_alloc(ram: &mut FlatRam) {
+    let word = |ram: &FlatRam, at: u32| {
+        let mut b = [0u8; 4];
+        ram.read_bytes(at, &mut b).unwrap();
+        u32::from_le_bytes(b)
+    };
+    let (scan, high, count) = (word(ram, HEADER + 0x34), word(ram, HEADER + 0x38), word(ram, HEADER + 0x3c));
+    let salt = word(ram, HEADER + 0x40) as u16;
+    let bits = word(ram, BITMAP);
+    let Some(slot) = (scan..high.max(scan) + 1).find(|&s| s < 32 && bits & (1 << s) == 0) else { return };
+    ram.write_bytes(DATA + slot * STRIDE, &salt.to_le_bytes()).unwrap();
+    ram.write_bytes(BITMAP, &(bits | 1 << slot).to_le_bytes()).unwrap();
+    ram.write_bytes(HEADER + 0x34, &(slot + 1).to_le_bytes()).unwrap();
+    ram.write_bytes(HEADER + 0x38, &high.max(slot + 1).to_le_bytes()).unwrap();
+    ram.write_bytes(HEADER + 0x3c, &(count + 1).to_le_bytes()).unwrap();
+    let next = if salt == 0xfffe { 0x8000 } else { salt + 1 };
+    ram.write_bytes(HEADER + 0x40, &next.to_le_bytes()).unwrap();
+}
+
+fn guest_free(ram: &mut FlatRam, slot: u32) {
+    let word = |ram: &FlatRam, at: u32| {
+        let mut b = [0u8; 4];
+        ram.read_bytes(at, &mut b).unwrap();
+        u32::from_le_bytes(b)
+    };
+    let bits = word(ram, BITMAP);
+    if bits & (1 << slot) == 0 {
+        return;
+    }
+    let bits = bits & !(1 << slot);
+    ram.write_bytes(DATA + slot * STRIDE, &0u16.to_le_bytes()).unwrap();
+    ram.write_bytes(BITMAP, &bits.to_le_bytes()).unwrap();
+    let scan = word(ram, HEADER + 0x34).min(slot);
+    ram.write_bytes(HEADER + 0x34, &scan.to_le_bytes()).unwrap();
+    ram.write_bytes(HEADER + 0x38, &(32 - bits.leading_zeros()).to_le_bytes()).unwrap();
+    ram.write_bytes(HEADER + 0x3c, &(word(ram, HEADER + 0x3c) - 1).to_le_bytes()).unwrap();
+}
+
+/// The import seam (`import`) over the held table against a whole import,
+/// through runs of Rust writes (scattered or not), lifted stores to the
+/// elements, the guest's allocations and frees, and reverts (the table
+/// decoded from a save, the arena put back): after every import the held
+/// table is the whole import's, and clean.
+#[test]
+fn the_in_place_import_is_a_whole_import_after_every_step() {
+    for seed in 1..=16u64 {
+        let mut r = Rng(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15));
+        let mut ram = guest();
+        let held = Mutex::new(EffectTable::import(&ram).unwrap().unwrap());
+        let mut saved: Option<(Vec<u8>, FlatRam)> = None;
+        let mut in_place = 0;
+        for step in 0..400 {
+            let slot = r.below(8) as u16;
+            match r.below(10) {
+                0 | 1 => {
+                    let mut t = lock(&held);
+                    if let Some(h) = t.handle_at(slot) {
+                        let at = 2 + r.below(STRIDE as u64 - 2) as usize;
+                        t.get_mut(h).unwrap().bytes[at] = r.below(3) as u8;
+                    }
+                }
+                2 => {
+                    let t = lock(&held);
+                    t.scatter(&mut ram).unwrap();
+                    t.clear_dirty();
+                }
+                3 | 4 => {
+                    let at = DATA + u32::from(slot) * STRIDE + 2 + r.below(STRIDE as u64 - 2) as u32;
+                    ram.write_bytes(at, &[r.below(3) as u8]).unwrap();
+                }
+                5 => guest_alloc(&mut ram),
+                6 => guest_free(&mut ram, u32::from(slot)),
+                7 => saved = Some((lock(&held).encode(), ram.clone())),
+                8 => {
+                    if let Some((enc, back)) = &saved {
+                        let t = lock(&held).decode(EffectTable::VERSION, enc).unwrap();
+                        *lock(&held) = t;
+                        ram = back.clone();
+                    }
+                }
+                _ => {
+                    in_place += usize::from(matches!(lock(&held).resync_in_place(&ram), Ok(true)));
+                    import(&ram, &held);
+                    let full = EffectTable::import(&ram).unwrap().unwrap();
+                    let t = lock(&held);
+                    assert!(t.encode() == full.encode(), "seed {seed}, step {step}: the held table is not the arena's");
+                    assert_eq!((t.header_addr(), t.datum_addr(1)), (full.header_addr(), full.datum_addr(1)));
+                    assert!(!t.is_dirty(), "seed {seed}, step {step}: the import leaves the table clean");
+                }
+            }
+        }
+        assert!(in_place > 10, "seed {seed}: {in_place} in-place reads");
+    }
 }
 
 /// The import through a memory that allows plain spans against one that
