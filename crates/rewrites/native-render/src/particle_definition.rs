@@ -265,7 +265,10 @@ pub fn definition(tag: &Particle, sheet: Option<&Sheet>, image: &Image<'_>) -> R
         gravity: [0.0; 3],
         drag: 0.0,
         fixed_window: tag.uv,
-        fixed_corners: tag.quad,
+        // The tag's `+0x9c` is the corner constant the emitter `0x0023ed30` hands the
+        // vertex shader: origin and extent `(x, y, w, h)` (the sprite path's `0x00224bdf`
+        // makes `(-r, -r, 2 s, 2 s)`), where `corners` is `(x0, y0, x1, y1)`.
+        fixed_corners: [tag.quad[0], tag.quad[1], tag.quad[0] + tag.quad[2], tag.quad[1] + tag.quad[3]],
         rotation: b.scalar(Slot::Rotation, p(Slot::Rotation))?,
         alpha: b.scalar(Slot::Alpha, p(Slot::Alpha))?,
         size: b.scalar(Slot::Size, p(Slot::Size))?,
@@ -567,7 +570,7 @@ mod tests {
         let d = definition(&t, None, &image()).unwrap();
         assert_eq!(d.flags, flag::FIXED_WINDOW | flag::SPIN | flag::FLIP_U | flag::FLIP_V);
         assert_eq!(d.fixed_window, [0.25, 0.5, 0.0, 0.125]);
-        assert_eq!(d.fixed_corners, [-1.0, -1.0, 2.0, 2.0]);
+        assert_eq!(d.fixed_corners, [-1.0, -1.0, 1.0, 1.0], "(x, y, w, h) -1, -1, 2, 2 spans -1 to 1");
         assert_eq!((d.angle_scale, d.spin), (image().angle_scale, image().spin), "scales from the image");
     }
 

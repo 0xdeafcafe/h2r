@@ -288,7 +288,7 @@ flowchart LR
 | colour (`0x00246d80`) | the same function's value into an 8-stop gradient |
 | alpha, colour | alpha times `tint.x`; RGB times `tint.yzw` and, with flag `0x180`, the particle's packed tint; clamped, packed RGBA (`pack4x8unorm`) |
 | rotation | property times `angle_scale`, plus `spin` with flag `0x2000` |
-| window, corners | flag `0x10000`: the definition's. Otherwise the sequence (`sequence_first`, plus the word's high half modulo `sequence_pick` with flag `0x10`), frame `t = frame property * frames` (less one with flag `0x8`), its sprite and the next, blended by `t`'s fraction unless flag `0x20`; corners from the registration point and each frame's aspect |
+| window, corners | flag `0x10000`: the definition's (`+0xac`; `+0x9c` is origin and extent `(x, y, w, h)`, so `(-1, -1, 2, 2)` spans -1 to 1 and the GPU holds it as `(x0, y0, x1, y1)`). Otherwise the sequence (`sequence_first`, plus the word's high half modulo `sequence_pick` with flag `0x10`), frame `t = frame property * frames` (less one with flag `0x8`), its sprite and the next, blended by `t`'s fraction unless flag `0x20`; corners from the registration point and each frame's aspect |
 | flips | flags 2 and 4 with the particle's word bits 0 and 16 |
 | size | property times `size_scale` |
 
