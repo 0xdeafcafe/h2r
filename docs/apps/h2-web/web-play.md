@@ -428,14 +428,20 @@ frame waits for its round trip.
 What works from the browser is what goes over HTTP: sign-in, presence,
 friends, messages, invites, stats, the message of the day and the hopper
 files, session lists. The game's traffic between consoles is UDP, which a
-browser has none of: its sockets are in memory and reach only each other,
-so joining or hosting a game and matchmaking's QoS probes do not work.
-Co-op's own link can run over the session relay's WebSocket
-(`crates/live/coop/src/relay_web.rs`); that is unchecked in a browser.
+browser has none of: its sockets are in memory. A match on a dedicated
+host is joined through the host's tunnel over the page's WebSocket,
+opened with a tunnel ticket, and the host's datagrams are delivered into
+those sockets ([web-runtime.md](../../runtime/web-runtime/web-runtime.md#game-traffic)).
+
+Hosting a game, joining a peer-hosted one and matchmaking's QoS probes and
+region echoes do not work. Co-op's own link can run over the session
+relay's WebSocket (`crates/live/coop/src/relay_web.rs`); that is unchecked
+in a browser.
 
 ## Not verified
 
 - The game signed in to Live in a browser: no browser build with `live` has run, and `web-runtime`'s and `live-hle`'s wasm32 paths (`client::Service::run_worker`, `Pending::wait`, `network::random`) have not been compiled for wasm32 here.
+- A browser joining a dedicated host's match: the tunnel client (`tunnel_client_web.rs`) has not been built for wasm32, and no browser has played a match through a host's tunnel. Whether matchmaking assigns a browser a dedicated host with no QoS probes or region echoes of its own is unchecked.
 - The wasm module has not been built here: `cargo build -p h2-web --target wasm32-unknown-unknown`, with the `boot` feature and without. What the `movie` feature adds to its size is unmeasured.
 - The intro movie has decoded only on the host (`movie.rs`, its first 30 frames of the retail disc's intro); in a browser its decode rate, whether its first frame beats `INTRO.firstFrame`, and the sound's sync are unchecked.
 - No retail disc has been opened in a browser, and the boot load has run only over built maps (`boot/tests.rs`): its counts on a retail main menu, and how long each step takes, are unmeasured.

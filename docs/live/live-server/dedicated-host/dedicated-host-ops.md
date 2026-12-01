@@ -255,6 +255,21 @@ drop packets. Bye or WebSocket close makes the address unreachable.
 The next receive skips pending packets from that peer and the next XNet
 address operation drops any cached mapping.
 
+### Tunnel tickets
+
+A native client upgrades with a `sessions.relay` bearer. A browser's
+WebSocket cannot send `Authorization`, so it buys a ticket with that
+bearer and upgrades with `?ticket=<ticket>`
+(`crates/live/live-server/src/hosts/tunnel_ticket.rs`; the browser's side
+is [Game traffic](../../../runtime/web-runtime/web-runtime.md#game-traffic)).
+
+| Piece | Rule |
+|---|---|
+| Buy | `POST /v1/hosts/{lease}/tunnel/ticket` with a `sessions.relay` account bearer (its `jti` is spent). The account must have a seat on the lease's roster, and the lease must be a tunnel lease, joinable or playing (`Live::tunnel_seat`). Answer: `{"ticket", "exp"}` |
+| Ticket | A compact JWS signed with the server's key, type `h2live-tunnel-ticket`, payload `{lease, xuid, exp}`; it lasts 15 s (`TUNNEL_TICKET_S`). A co-op relay ticket (`h2live-relay-ticket`) never opens a tunnel, nor a tunnel ticket a relay |
+| Upgrade | With no bearer, `GET /v1/hosts/{lease}/tunnel?ticket=` is admitted by `Live::tunnel_admission`: this server's signature, this lease, not run out, and not used before (one upgrade per ticket). The seat and state are checked again, and each home's own provider check follows: the local relay (`host_tunnel.rs`) and the Worker (`hostroom::upgrade`) |
+| Host | Sees what a bearer's upgrade gives it: the account's XUID as `x-h2-tunnel-peer`. The ticket stays with Live |
+
 ### Datagram path
 
 With `H2_TUNNEL_UDP_LISTEN` set the host also listens on UDP, and game

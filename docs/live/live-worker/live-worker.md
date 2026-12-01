@@ -330,9 +330,10 @@ enforces its own cap on estimated host spend over the UTC calendar month.
 [Cloudflare budget alerts](https://developers.cloudflare.com/billing/manage/budget-alerts/)
 
 `GET /v1/hosts/{lease}/tunnel` takes a fresh `sessions.relay` account
-bearer on each WebSocket upgrade. LiveHub checks the roster and match
-state, then sends a fresh upgrade to the lease's room. The account bearer
-stays in LiveHub.
+bearer on each WebSocket upgrade, or a browser's one-use tunnel ticket as
+`?ticket=` ([Tunnel tickets](../live-server/dedicated-host/dedicated-host-ops.md#tunnel-tickets)).
+LiveHub checks the roster and match state, then sends a fresh upgrade to
+the lease's room. The bearer or ticket stays in LiveHub.
 
 The room forwards the upgrade to TCP port 31100 and
 returns the WebSocket response. The supervisor uses the same port through

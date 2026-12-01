@@ -549,13 +549,17 @@ received messages; past that the oldest go, which a datagram path (the
 relay) survives.
 
 A browser's WebSocket cannot send request headers. A client that opens a
-socket with `Authorization` gets the co-op relay's way: for
-`wss://<live>/v1/sessions/<id>/relay` the transport posts the bearer to
-`/v1/sessions/<id>/relay/ticket` and opens the relay with
-`?ticket=<ticket>`, which admits one upgrade
-([live-api-social.md](../../live/live-server/api/live-api-social.md#co-op-relay)). Any other
-socket with `Authorization` (the dedicated tunnel, the telemetry ingest)
-is refused with that reason. `XMLHttpRequest` follows redirects itself,
+socket with `Authorization` gets a ticket instead (`net::ticket_url`):
+for `wss://<live>/v1/sessions/<id>/relay` the transport posts the bearer
+to `/v1/sessions/<id>/relay/ticket`, for a dedicated host's
+`wss://<live>/v1/hosts/<lease>/tunnel` to `/v1/hosts/<lease>/tunnel/ticket`,
+and opens the socket with `?ticket=<ticket>`, which admits one upgrade
+([live-api-social.md](../../live/live-server/api/live-api-social.md#co-op-relay),
+[Tunnel tickets](../../live/live-server/dedicated-host/dedicated-host-ops.md#tunnel-tickets)).
+Any other socket with `Authorization` (the telemetry ingest) is refused
+with that reason; other request headers are not sent.
+
+`XMLHttpRequest` follows redirects itself,
 so a request's `redirects(0)` does not hold, and headers the browser sets
 itself (`Content-Length`, `Host`) are dropped. Live shares the site's
 origin (live.forbes.red), so neither needs CORS.
@@ -585,6 +589,8 @@ services call `Hle::tick` between steps (`services::service`):
 - With no data root the game variant store is in memory and no saves are
   ported (`game_variants::install`), and the Custom Game browser's filters
   last for the run (`custom_games::browser_filters::install`).
+- `Hle::tick` also reads every dedicated host tunnel
+  (`tunnel_client::pump`, [Game traffic](#game-traffic)).
 - Its timers read the page's clock (`timeline::host_clock`).
 - Its random bytes (XNet's keys and nonces) come from the page's seed,
   `live_hle::seed_random`, a xoshiro256** stream (`network::seeded`).
@@ -604,11 +610,25 @@ waits: an empty socket answers `WSAEWOULDBLOCK` and readiness is answered
 at once. `live-hle`'s feature `memory-sockets` uses the same adapter
 natively, to run a game with the browser's sockets.
 
+### Game traffic
+
 The game's traffic between peers is UDP between the XNet ports
-([live-coop-live.md](../../live/coop/live-coop-live.md), section 15.2), so
-it goes nowhere from the browser. Carrying it to a dedicated host needs the
-dedicated tunnel (`tunnel_client.rs`) over the page's WebSocket, delivering
-into these sockets (`host_memory::deliver`); that does not exist.
+([live-coop-live.md](../../live/coop/live-coop-live.md), section 15.2).
+From the browser it goes only to a dedicated host, through the host's
+tunnel over the page's WebSocket; a peer-hosted match has no path
+(`crates/live/live-hle/src/tunnel_client_web.rs`, `tunnel_page.rs`).
+
+| Piece | In the browser |
+|---|---|
+| Open | The join (`client.rs`, `join_dedicated`) calls `connect_tunnel` with the lease's tunnel URL and a `sessions.relay` bearer; the transport buys a tunnel ticket with it and opens the socket. It returns before the host's hello |
+| Read | `Hle::tick` calls `tunnel_client::pump` once a step: each connection takes what the page queued (`PageTunnel::pump`), the hello first |
+| Join check | The join asks the host's QoS through the tunnel (`qos::query_once` on wasm32 calls `tunnel_client::qos_lookup`): the lookup goes as a frame on channel 2 and the answer, kept 2 s, answers the next lookup. Until then the check says not ready and runs again with the same connection (`DedicatedJoin.tunnel`), for up to 10 s (`DEDICATED_CHECK`), then requeues |
+| To the host | A send to the host's advertised address goes out as a datagram frame on its channel, as natively (`network/tunnel.rs`) |
+| From the host | A datagram frame goes into the title's socket bound to `1000 + channel` (`host_memory::deliver`), from the connection's own address, which the title sees as the host's (`Network::tunnel_source`) |
+| Not offered | The actor channel (its offer is a request header) and the datagram path (no UDP): the match uses retail replication over the WebSocket |
+
+The wire, the host's side and its limits are the native tunnel's
+([Host tunnel](../../live/live-server/dedicated-host/dedicated-host-ops.md#host-tunnel)).
 
 ## Rules and limits
 
@@ -700,12 +720,17 @@ into these sockets (`host_memory::deliver`); that does not exist.
 - The network: `src/net.rs` has not been built for wasm32 or run against
   Live, and its host tests (the wire, the queueing between steps, the
   waiting sends, the close, the relay's ticket route; `cargo xtask test -p
-  web-runtime -E 'test(net::)'`) have not been run.
+  web-runtime -E 'test(net::)'`) have not been run. The ticket route
+  tests (`test(ticket)`) pass natively.
 - The plan's Live features on wasm32: the `every` jobs, the queued
   account call and the browser branch of `variant_ext::wait_for_host` are
   `cfg` paths that have not been compiled for wasm32 or run in a page. The
   plan registering with Live and no data root is tested natively
   (`game::plan::tests`).
+- Game traffic: the tunnel client (`tunnel_client_web.rs`) has not been
+  built for wasm32 or run against a host; its connection (`tunnel_page.rs`)
+  passes natively with a stand-in socket
+  (`cargo xtask test -p live-hle -E 'test(tunnel_page)'`).
 
 - That the adapter's default limits and features cover every native
   stage: only the title screen has been drawn.

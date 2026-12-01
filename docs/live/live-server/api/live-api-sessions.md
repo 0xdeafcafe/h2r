@@ -540,8 +540,12 @@ Invalid JSON bodies return `400`. Requests exceeding a body cap return
 
 A client joins a tunnel endpoint with a WebSocket upgrade at
 `GET /v1/hosts/{lease}/tunnel`. The upgrade carries the roster member's
-`sessions.relay` bearer in the `Authorization` header. The client uses
-the endpoint URL directly and sends one frame per binary message.
+`sessions.relay` bearer in the `Authorization` header, or, from a
+browser, `?ticket=` with a one-use ticket that bearer bought at
+`POST /v1/hosts/{lease}/tunnel/ticket`
+([Tunnel tickets](../dedicated-host/dedicated-host-ops.md#tunnel-tickets)).
+The client uses the endpoint URL directly and sends one frame per binary
+message.
 
 | Byte offset | Size | Field |
 |---|---|---|

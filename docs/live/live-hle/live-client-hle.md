@@ -278,6 +278,15 @@ The worker sends a bye and closes
 the WebSocket when the route is cleared or the last handle drops. See the
 [dedicated host tunnel wire format](../live-server/api/live-api-sessions.md#dedicated-host-tunnel).
 
+In the browser the tunnel is the page's WebSocket, opened with a tunnel
+ticket, and read once a frame (`tunnel_client_web.rs`, `tunnel_page.rs`).
+`connect_tunnel` returns before the hello, the QoS lookup is a frame on
+the WebSocket answered over later frames, and the join checks again with
+the same connection until the host answers ready. Datagrams for the guest
+go into its in-memory socket on `1000 + offset`. No actor channel, no
+datagram path, no reconnect
+([Game traffic](../../runtime/web-runtime/web-runtime.md#game-traffic)).
+
 XNetCreateKey fills an 8-byte system-link ID and a 16-byte key from host OS
 randomness; XNetRandom fills the requested buffer. Register/unregister maintain
 a bounded key table. Unregistering a key removes its address associations and
