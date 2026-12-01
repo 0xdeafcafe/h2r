@@ -1166,3 +1166,41 @@ fn a_revert_preserves_event_order_and_the_next_weapon_gain() {
         }
     }
 }
+
+/// Records the sounds the table asks the host to read ahead.
+struct Reads(Arc<Mutex<Vec<(TagIndex, i8, i8)>>>);
+
+impl TableHost for Reads {
+    fn event(&mut self, _: &TableEvent) {}
+    fn frame(&mut self, _: &sim_sound::feed::Scene) {}
+    fn prefetch(&mut self, tag: TagIndex, range: i8, permutation: i8) {
+        self.0.lock().unwrap().push((tag, range, permutation));
+    }
+}
+
+/// `0x125f10` (`sound_impulse_predict`): a known sound with a range and a
+/// permutation is handed to the host as its first permutation of its first
+/// range, as retail requests it; no tag, an unknown tag and a sound with no
+/// range are not, and the table itself does not change.
+#[test]
+fn the_cache_request_hands_the_first_permutation_to_the_host() {
+    let t = table(Arc::new(Flat(10.0)));
+    let log = Arc::new(Mutex::new(Vec::new()));
+    t.lock().unwrap().set_host(Box::new(Reads(Arc::clone(&log))));
+    let before = format!("{:?}", t.lock().unwrap().sounds.counters());
+    for tag in [TAG.0, u32::MAX, 0xe100_0063] {
+        let r = Regs { edx: tag, ..regs() };
+        run_body(&t, Body::Prefetch, guest(1), r, |_, _| Regs::default());
+    }
+    assert_eq!(*log.lock().unwrap(), [(TAG, 0, 0)]);
+    assert_eq!(format!("{:?}", t.lock().unwrap().sounds.counters()), before, "the table is not changed");
+    // A sound whose tag has no range is not requested.
+    let mut tags = tags();
+    tags.sounds.insert(TagIndex(0xe100_0009), SoundTag { range_count: 0, promotion: 0xff, ..SoundTag::default() });
+    let t = Arc::new(Mutex::new(Table::new(Arc::new(tags), Arc::new(Flat(10.0)))));
+    let log = Arc::new(Mutex::new(Vec::new()));
+    t.lock().unwrap().set_host(Box::new(Reads(Arc::clone(&log))));
+    let r = Regs { edx: 0xe100_0009, ..regs() };
+    run_body(&t, Body::Prefetch, guest(1), r, |_, _| Regs::default());
+    assert!(log.lock().unwrap().is_empty());
+}

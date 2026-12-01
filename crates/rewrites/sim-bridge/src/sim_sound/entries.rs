@@ -106,7 +106,8 @@ pub enum Body {
     BspLoaded,
     /// `0x125b40`: the outbox handed to the host; no sim work.
     Service,
-    /// `0x125f10`: nothing in the sim; the clip source decodes on demand.
+    /// `0x125f10`: the first permutation of the sound's first range, read
+    /// ahead by the host ([`Table::prefetch`]); nothing in the table changes.
     Prefetch,
     /// `0x21d110`: a start row for the sound's effect, the gate
     /// ([`crate::sim_sound::gate::start_gate`]) and the rule,
@@ -524,6 +525,29 @@ impl Table {
         }
         let scene = Scene { tick, ears, sources, gains };
         self.host.frame(&scene);
+    }
+
+    /// `0x125f10`: `tag`'s first permutation of its first range is wanted
+    /// soon, and the host reads it ahead. Retail's request is the same
+    /// permutation (the first range's `+8` word, its first permutation) and
+    /// is skipped for no tag, a sound with no range or a range with no
+    /// permutation. The table does not change; `snapshot` is the tag's rows
+    /// when the table reads them from the map.
+    pub fn prefetch(&mut self, tag: TagIndex, snapshot: Option<&Snapshot>) {
+        if tag.0 == NONE {
+            return;
+        }
+        let tags: &dyn SoundTags = match (&self.tags, snapshot) {
+            (Some(t), _) => &**t,
+            (None, Some(s)) => s,
+            (None, None) => return,
+        };
+        let wanted = tags.sound(tag).is_some_and(|sound| {
+            sound.range_count != 0 && tags.range(sound.first_range as u16).is_some_and(|range| range.count != 0)
+        });
+        if wanted {
+            self.host.prefetch(tag, 0, 0);
+        }
     }
 
     fn refuse(&mut self, addr: u32) {
@@ -1278,7 +1302,17 @@ pub async fn run(cx: Cx, table: Shared, entry: &'static Entry) -> EntryResult {
             cx.write(|m| lock(&table).service(m, tick, ears));
             Ok(Ret::new(0, 0))
         }
-        Body::Prefetch | Body::LoadPump => Ok(Ret::new(0, 0)),
+        Body::Prefetch => {
+            let tag = TagIndex(cx.entry().edx);
+            let fixed = lock(&table).tags.clone();
+            let snapshot = match fixed {
+                Some(_) => None,
+                None => cx.read(|m| Snapshot::of_tag(m, tag, -1)).ok(),
+            };
+            lock(&table).prefetch(tag, snapshot.as_ref());
+            Ok(Ret::new(0, 0))
+        }
+        Body::LoadPump => Ok(Ret::new(0, 0)),
         Body::StartRecord => Ok(Ret::new(start_layer::start_record(&cx, &table).await?, 4)),
         Body::StartLayerNew => Ok(Ret::new(start_layer::tag_start(&cx, &table).await?, 4)),
         Body::StartLayerPlay => {

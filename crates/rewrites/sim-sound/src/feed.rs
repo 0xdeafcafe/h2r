@@ -3,7 +3,7 @@
 //! table's state is the same with any host.
 
 use crate::events::TableEvent;
-use crate::instances::SourceParams;
+use crate::instances::{SourceParams, TagIndex};
 use crate::spatial::SourceSpace;
 use sim_world::Handle;
 
@@ -99,6 +99,10 @@ pub trait TableHost: Send {
     /// environment sets for the I3DL2 send (`0x21ece0`), given each frame
     /// the environment is marked. The host keeps what it last applied.
     fn environment(&mut self, _reverb: [u32; 12]) {}
+    /// `sound_impulse_predict` (`0x125f10`): `tag`'s first permutation of its
+    /// first range is wanted soon. The host reads ahead of the start;
+    /// nothing the sim reads changes.
+    fn prefetch(&mut self, _tag: TagIndex, _range: i8, _permutation: i8) {}
     /// The table was emptied with no events (a map's create or drop):
     /// every voice goes at once.
     fn clear(&mut self) {}

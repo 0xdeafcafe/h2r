@@ -262,7 +262,12 @@ fn prepare_model(
         return Err(Refusal::ObjectModel(ObjectModelRefusal::SavedLod { old }));
     }
     let first_person = pose.is_some();
-    let initial = if lod == LodDetail::Highest {
+    // Retail's chooser never runs for an object with the cinematic LOD flag
+    // (`object_cinematic_lod`, body flags bit 19, tested at `0x0004be0e`..
+    // `0x0004be21`): its tier is 5, past the render's tier limit. The
+    // display path's Highest keeps that tier for it.
+    let cinematic = !first_person && m.u32(at(requested_body, 4)?)? & (1 << 19) != 0;
+    let initial = if lod == LodDetail::Highest && !cinematic {
         finest_lod(m, model, requested_body, first_person)?
     } else {
         initial

@@ -157,6 +157,32 @@ fn a_key_is_decoded_once_and_shared() {
 }
 
 #[test]
+fn a_prefetch_decodes_ahead_so_the_start_finds_the_clip_ready() {
+    let lib = Memory::new().with(1, header(1, 0, 1), 0, vec![block(9), block(-9)]);
+    let source = ClipSource::new(lib, None, ClipSource::DEFAULT_BUDGET);
+    source.prefetch(key(1, 0));
+    // The one decode is the prefetch's: the start only waits for it.
+    source.wait(key(1, 0), WAIT).unwrap();
+    assert!(matches!(source.get(key(1, 0)), Ok(Got::Ready(_))));
+    assert_eq!(source.stats().decoded, 1);
+}
+
+#[test]
+fn a_prefetch_that_cannot_read_leaves_the_failure_to_the_start() {
+    // A codec stream without tables is refused by the start, by name; the
+    // prefetch asks for nothing, so it neither fails nor counts a refusal.
+    let lib = Memory::new().with(1, header(1, 2, 4), 0, vec![vec![0; 64]]);
+    let source = ClipSource::new(lib, None, ClipSource::DEFAULT_BUDGET);
+    source.prefetch(key(1, 0));
+    source.prefetch(key(9, 0));
+    assert_eq!(source.stats().refused_without_tables, 0);
+    assert!(matches!(
+        source.stream(key(1, 0)),
+        Err(ClipError::Refused(m)) if m == NEEDS_EXECUTABLE
+    ));
+}
+
+#[test]
 fn the_cache_never_drops_a_clip_a_voice_holds() {
     // Each clip is 64 samples = 128 bytes; the budget holds one.
     let mut lib = Memory::new();

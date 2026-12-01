@@ -11,7 +11,7 @@
 //!
 //! | Evaluator | Builtin | Call |
 //! |---|---|---|
-//! | `0x2a9d70` | `sound_impulse_predict` | none (`0x125f10`, the cache request, is nothing in the sim) |
+//! | `0x2a9d70` | `sound_impulse_predict` | `0x125f10`: `edx` p0 (the cache request: the host reads the sound ahead) |
 //! | `0x2a9db0` | `sound_impulse_start` | `0x189a50`: `edi` p0, `esi` p1, `eax` p3, stack p2 |
 //! | `0x2a9e00` | `sound_impulse_start_effect` | `0x189cd0(p0, p1, p2, C, C, -1, 0)`, `C` = `[0x444ae0]` |
 //! | `0x2a9e60` | `sound_impulse_start_3d` | `0x189cd0(p0, p1, p2, dB(p3), dB(p4), -1, 0)` |
@@ -194,9 +194,11 @@ fn run(h: &mut dyn Host, call: SoundCall) -> HostResult<Cell> {
     Ok(VOID)
 }
 
-/// `0x2a9d70`: the cache request `0x125f10` is nothing in the sim.
-fn impulse_predict(_: &mut dyn Host, _: &[Cell]) -> HostResult<Cell> {
-    Ok(VOID)
+/// `0x2a9d70`: `0x125f10(; edx p0)`, the cache request.
+fn impulse_predict(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
+    let mut c = SoundCall::new(0x0012_5f10, SoundThen::Void);
+    c.edx = a[0].0;
+    run(h, c)
 }
 
 /// `0x2a9db0`.

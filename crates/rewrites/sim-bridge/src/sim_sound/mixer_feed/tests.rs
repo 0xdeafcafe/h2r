@@ -27,6 +27,8 @@ struct Fake {
     decoding: Arc<Mutex<Vec<ClipKey>>>,
     /// Keys that are codec (WMA) sounds.
     codec: Arc<Mutex<Vec<ClipKey>>>,
+    /// Keys read ahead.
+    prefetched: Arc<Mutex<Vec<ClipKey>>>,
 }
 
 impl Fake {
@@ -77,6 +79,9 @@ impl Clips for Fake {
     }
     fn is_codec(&mut self, key: ClipKey) -> bool {
         self.codec.lock().unwrap().contains(&key)
+    }
+    fn prefetch(&mut self, key: ClipKey) {
+        self.prefetched.lock().unwrap().push(key);
     }
 }
 
@@ -971,4 +976,14 @@ fn the_environment_sets_the_mixers_reverb_once() {
     // The same environment again leaves the running reverb (and its tail) alone.
     h.environment(words);
     assert_eq!(lock(&mixer).reverb(), Some(&env));
+}
+
+#[test]
+fn a_cache_request_reads_the_sounds_clip_ahead_and_plays_nothing() {
+    let (mut h, fake, _) = host();
+    h.prefetch(TAG, 0, 0);
+    assert_eq!(*fake.prefetched.lock().unwrap(), [clip_key(TAG, 0, 0)]);
+    assert!(fake.asked.lock().unwrap().is_empty(), "nothing is asked for yet");
+    assert!(h.voices().is_empty());
+    assert!(h.counters().contains(&("feed.prefetched", 1)));
 }

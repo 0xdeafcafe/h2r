@@ -1369,6 +1369,26 @@ mod setup_tests {
         assert!(display_model(&m, ROOT_HANDLE, LodDetail::Retail, None).is_none());
     }
 
+    /// An ordinary (unflagged) root past every detail threshold, still
+    /// visible: the chooser would pick the coarsest tier.
+    fn far_unflagged(m: &mut FakeGuest) {
+        m.put_u32(ROOT + 4, 1 << 24)
+            .put_f32(ROOT + 0x30, 100_000.0)
+            .put_f32(DEFAULT_MODEL_DISTANCE, 200_000.0)
+            .put_f32(ONE, 1.0)
+            .put_f32(FADE_SPAN_SCALE, 2.0)
+            .put_f32(FADE_MIN, 0.01)
+            .put_f32(0x0044_ae88, 0.2)
+            .put_f32(0x0045_dc5c, 0.8)
+            .put_f32(BYTE_SCALE, 255.0)
+            .put_f32(LOD_FRACTION_MAX, 1.0)
+            .put_u16(0x17520 + 4, 0)
+            .put_u32(HLMT + 0xc4, 1 << 1);
+        for (i, threshold) in [100., 80., 60., 40., 20., 0.].into_iter().enumerate() {
+            m.put_f32(HLMT + 0x34 + i as u32 * 4, threshold);
+        }
+    }
+
     #[test]
     fn highest_selects_the_finest_section_at_long_range_on_a_private_overlay() {
         let (mut m, _) = fixture();
@@ -1424,6 +1444,7 @@ mod setup_tests {
     #[test]
     fn highest_stops_at_the_render_tier_limit() {
         let (mut m, _) = fixture();
+        far_unflagged(&mut m);
         m.put_u32(0x004b_a01c, 4).put_u16(0x17520 + 14, 1).put_u16(0x17520 + 12, 0);
         let (_, _, capped) = display_model(&m, ROOT_HANDLE, LodDetail::Highest, None).unwrap();
         assert_eq!(capped[0].section, 0, "tier 4's section, not tier 5's");
@@ -1432,9 +1453,27 @@ mod setup_tests {
         assert_eq!(open[0].section, 1);
     }
 
+    /// `object_cinematic_lod` (`0x002a2140`, `0x000bbf40`) sets body flag
+    /// bit 19; retail's `0x0004bcc0` then stores tier 5 without the
+    /// chooser or the tier-limit cap (`0x0004be21` to `0x0004becb`). The
+    /// display path's Highest keeps that tier too.
+    #[test]
+    fn the_cinematic_lod_flag_draws_tier_5_past_the_tier_limit_under_highest() {
+        let (mut m, _) = fixture();
+        far_unflagged(&mut m);
+        m.put_u32(0x004b_a01c, 4).put_u16(0x17520 + 14, 1).put_u16(0x17520 + 12, 0);
+        let (_, _, plain) = display_model_why(&m, ROOT_HANDLE, LodDetail::Highest, None).unwrap();
+        assert_eq!(plain[0].section, 0, "an ordinary object stops at the limit");
+        let flags = m.u32(ROOT + 4).unwrap();
+        m.put_u32(ROOT + 4, flags | (1 << 19));
+        let (_, _, flagged) = display_model_why(&m, ROOT_HANDLE, LodDetail::Highest, None).unwrap();
+        assert_eq!(flagged[0].section, 1, "tier 5's section, not the capped tier 4's");
+    }
+
     #[test]
     fn highest_uses_the_next_authored_tier_when_the_finest_is_absent() {
         let (mut m, _) = fixture();
+        far_unflagged(&mut m);
         m.put_u16(0x17520 + 14, u16::MAX)
             .put_u16(0x17520 + 12, 1);
         let (_, _, highest) = display_model(&m, ROOT_HANDLE, LodDetail::Highest, None).unwrap();

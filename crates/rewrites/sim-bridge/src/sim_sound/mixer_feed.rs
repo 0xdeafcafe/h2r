@@ -58,6 +58,9 @@ pub trait Clips: Send {
     fn get(&mut self, key: ClipKey) -> Result<Got, ClipError>;
     /// The clip a chunk at a time, for a track's stream.
     fn stream(&mut self, key: ClipKey) -> Result<Box<dyn Chunks>, ClipError>;
+    /// Reads `key` ahead of its start, without waiting (`sound_impulse_predict`,
+    /// `0x125f10`).
+    fn prefetch(&mut self, _key: ClipKey) {}
     /// Whether `key` is a codec (WMA) sound, which plays from a stream.
     fn is_codec(&mut self, _key: ClipKey) -> bool {
         false
@@ -93,6 +96,9 @@ impl Clips for sound_clips::ClipSource {
     }
     fn is_codec(&mut self, key: ClipKey) -> bool {
         sound_clips::ClipSource::is_codec(self, key)
+    }
+    fn prefetch(&mut self, key: ClipKey) {
+        sound_clips::ClipSource::prefetch(self, key);
     }
 }
 
@@ -266,6 +272,8 @@ pub struct FeedCounters {
     pub streamed_chunks: u64,
     /// Following segments cut in by [`SEAM_LEAD_MS`]'s excess.
     pub seam_cuts: u64,
+    /// Sounds read ahead of their start (`sound_impulse_predict`).
+    pub prefetched: u64,
 }
 
 /// A voice as the mixer plays it, for tests and `audio.loops`.
@@ -919,6 +927,11 @@ impl<C: Clips> TableHost for MixerHost<C> {
         }
     }
 
+    fn prefetch(&mut self, tag: TagIndex, range: i8, permutation: i8) {
+        self.counters.prefetched += 1;
+        self.clips.prefetch(clip_key(tag, range, permutation));
+    }
+
     fn environment(&mut self, reverb: [u32; 12]) {
         let env = audio::reverb::I3dl2Listener::from_words(reverb);
         let mut mixer = lock(&self.mixer);
@@ -996,6 +1009,7 @@ impl<C: Clips> TableHost for MixerHost<C> {
             ("feed.clip_failed", c.clip_failed),
             ("feed.streamed_chunks", c.streamed_chunks),
             ("feed.seam_cuts", c.seam_cuts),
+            ("feed.prefetched", c.prefetched),
         ]
     }
 }

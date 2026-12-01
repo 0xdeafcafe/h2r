@@ -1187,6 +1187,9 @@ fn the_sound_starts_call_the_sound_system_with_the_evaluators_registers() {
     call(&mut m, 0x002a_9e60, &[1, 2, 3, 40, 50]);
     call(&mut m, 0x002a_9ed0, &[1, 2, 3, 4]);
     let neg = u32::MAX;
+    // `0x2a9d70` hands the tag to the cache request (`0x125f10`, `edx`).
+    let mut predict = SoundCall::new(0x0012_5f10, SoundThen::Void);
+    predict.edx = 7;
     let mut start = SoundCall::new(0x0018_9a50, SoundThen::Void);
     (start.edi, start.esi, start.eax, start.stack) = (1, 2, 4, vec![3]);
     let words = |tail: [u32; 4]| {
@@ -1197,12 +1200,13 @@ fn the_sound_starts_call_the_sound_system_with_the_evaluators_registers() {
     assert_eq!(
         m.sound_calls,
         [
+            predict,
             start,
             words([0xaaaa, 0xaaaa, neg, 0]),
             words([41, 51, neg, 0]),
             words([0xaaaa, 0xaaaa, 4, 0]),
         ],
-        "the predict makes no call; the 3d start converts both gains"
+        "the predict requests the tag; the 3d start converts both gains"
     );
 }
 

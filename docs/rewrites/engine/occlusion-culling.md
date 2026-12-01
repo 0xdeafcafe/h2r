@@ -211,7 +211,11 @@ reaches only the display draws.
   guest's chooser always runs at retail selection (a legacy film's
   multiplier divides the distance for pose-independent models). The
   substituting paths take the finest authored tier under the limit that can draw every
-  active region, the next when a section is absent. Shared setup keeps
+  active region, the next when a section is absent. An object with the
+  cinematic LOD flag (body flags bit 19, set by `object_cinematic_lod`,
+  `0x002a2140` into `0x000bbf40`) keeps retail's tier 5, stored without the
+  chooser or the cap (`0x0004be21` to `0x0004becb`); a missing tier-5
+  section leaves it on the guest's records. Shared setup keeps
   retail selection for pose-dependent sections (`hlmt + 0xc4`). Their
   render setup can clear the live object's dirty bit and evaluate shared
   node matrices at `0x000bd7b2`. Draws outside the display substitution's

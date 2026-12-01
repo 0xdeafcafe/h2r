@@ -169,6 +169,30 @@ struct State {
     entries: HashMap<ClipKey, Entry>,
     bytes: usize,
     clock: u64,
+    /// Codec streams opened ahead of their start ([`ClipSource::prefetch`]),
+    /// oldest first, at most [`WARM_LIMIT`].
+    warm: Vec<(ClipKey, Warm)>,
+}
+
+/// Codec streams kept opened ahead of their start. A prediction no start
+/// follows is dropped past this, oldest first.
+const WARM_LIMIT: usize = 8;
+
+/// A codec stream opened ahead of its start.
+enum Warm {
+    /// A worker is reading and decoding its first run.
+    Pending,
+    /// Its packets are split, its decoder made and its first run decoded:
+    /// the first [`ChunkReader::next_chunk`] costs nothing.
+    Ready { state: CodecState, first: PcmChunk },
+}
+
+/// What the worker thread does.
+enum Job {
+    /// Decode the whole permutation into a clip ([`ClipSource::get`]).
+    Decode(ClipKey),
+    /// Open a codec stream and decode its first run ([`ClipSource::prefetch`]).
+    Warm(ClipKey),
 }
 
 struct Inner {
@@ -185,6 +209,41 @@ struct Inner {
 impl Inner {
     fn lock(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// A codec stream's packets split and its decoder made.
+    fn open_codec(&self, key: &ClipKey) -> Result<CodecState, ClipError> {
+        let tables = self
+            .tables
+            .clone()
+            .ok_or_else(|| ClipError::Refused(NEEDS_EXECUTABLE.into()))?;
+        let data = self.encoded(key)?;
+        let split = wma::asf_packets(&data).map_err(wma_error)?;
+        let decoder = wma::Decoder::new_shared(tables, split.format).map_err(wma_error)?;
+        Ok(CodecState {
+            decoder,
+            packets: split.packets.into(),
+            declared_frames: split.declared_frames,
+            done: false,
+        })
+    }
+
+    /// The worker's [`Job::Warm`]: the stream opened and its first run
+    /// decoded, kept for [`ClipSource::stream`] unless that already ran
+    /// without it. A failure is left for the stream's own read to report.
+    fn warm(&self, key: ClipKey) {
+        let made = self.open_codec(&key).and_then(|mut state| {
+            let first = state.read()?;
+            Ok(first.map(|first| (state, first)))
+        });
+        let mut s = self.lock();
+        let Some(at) = s.warm.iter().position(|(k, _)| *k == key) else { return };
+        match made {
+            Ok(Some((state, first))) => s.warm[at].1 = Warm::Ready { state, first },
+            _ => {
+                s.warm.remove(at);
+            }
+        }
     }
 
     fn encoded(&self, key: &ClipKey) -> Result<Vec<u8>, ClipError> {
@@ -248,7 +307,7 @@ impl Inner {
 /// The keyed clip cache: one decode per key, on a worker thread.
 pub struct ClipSource {
     inner: Arc<Inner>,
-    queue: Sender<ClipKey>,
+    queue: Sender<Job>,
 }
 
 impl ClipSource {
@@ -268,14 +327,19 @@ impl ClipSource {
             refused: AtomicU64::new(0),
             evicted: AtomicU64::new(0),
         });
-        let (queue, jobs) = mpsc::channel::<ClipKey>();
+        let (queue, jobs) = mpsc::channel::<Job>();
         let worker = Arc::clone(&inner);
         std::thread::Builder::new()
             .name("sound-clips".into())
             .spawn(move || {
-                while let Ok(key) = jobs.recv() {
-                    let result = worker.decode_key(&key);
-                    worker.finish(key, result);
+                while let Ok(job) = jobs.recv() {
+                    match job {
+                        Job::Decode(key) => {
+                            let result = worker.decode_key(&key);
+                            worker.finish(key, result);
+                        }
+                        Job::Warm(key) => worker.warm(key),
+                    }
                 }
             })
             .expect("the sound-clips worker thread starts");
@@ -311,7 +375,7 @@ impl ClipSource {
         }
         s.entries.insert(key, Entry::Pending);
         drop(s);
-        let _ = self.queue.send(key);
+        let _ = self.queue.send(Job::Decode(key));
         Ok(Got::Pending)
     }
 
@@ -333,6 +397,33 @@ impl ClipSource {
         }
     }
 
+    /// Starts reading `key` ahead of its start, without waiting: a codec
+    /// stream (dialogue, music) is opened and its first run decoded on the
+    /// worker thread, so the [`Self::stream`] that follows plays at once; any
+    /// other permutation is queued as [`Self::get`] queues it. Nothing here
+    /// can fail the start that follows: what does not read is read again,
+    /// and reported, by that start.
+    pub fn prefetch(&self, key: ClipKey) {
+        let Ok(header) = self.inner.library.header(key.tag) else { return };
+        if !needs_executable(&header) {
+            let _ = self.get(key);
+            return;
+        }
+        if self.inner.tables.is_none() {
+            return;
+        }
+        let mut s = self.inner.lock();
+        if s.warm.iter().any(|(k, _)| *k == key) {
+            return;
+        }
+        if s.warm.len() == WARM_LIMIT {
+            s.warm.remove(0);
+        }
+        s.warm.push((key, Warm::Pending));
+        drop(s);
+        let _ = self.queue.send(Job::Warm(key));
+    }
+
     /// A long permutation chunk by chunk, for `audio::Stream`.
     pub fn stream(&self, key: ClipKey) -> Result<ChunkReader, ClipError> {
         let header = self.inner.library.header(key.tag)?;
@@ -345,6 +436,18 @@ impl ClipSource {
             Kind::Codec => ReaderKind::Codec { state: None },
         };
         let count = self.inner.library.chunk_count(&key)?;
+        let mut kind = kind;
+        let mut first = None;
+        // A stream opened ahead is taken over. One still opening is
+        // dropped: this reader opens its own, and the worker's is let go.
+        let mut s = self.inner.lock();
+        if let Some(at) = s.warm.iter().position(|(k, _)| *k == key) {
+            if let (_, Warm::Ready { state, first: run }) = s.warm.remove(at) {
+                kind = ReaderKind::Codec { state: Some(state) };
+                first = Some(run);
+            }
+        }
+        drop(s);
         let (channels, rate) = match &kind {
             ReaderKind::Adpcm { channels, rate } => (*channels as u16, *rate),
             ReaderKind::Codec { .. } => (2, 44100),
@@ -356,6 +459,7 @@ impl ClipSource {
             next: 0,
             count,
             carry: Vec::new(),
+            first,
             channels,
             rate,
         })
@@ -430,6 +534,8 @@ pub struct ChunkReader {
     next: usize,
     count: usize,
     carry: Vec<u8>,
+    /// A codec stream's first run, decoded ahead ([`ClipSource::prefetch`]).
+    first: Option<PcmChunk>,
     pub channels: u16,
     pub rate: u32,
 }
@@ -470,40 +576,13 @@ impl ChunkReader {
                 }
             }
             ReaderKind::Codec { state } => {
+                if let Some(first) = self.first.take() {
+                    return Ok(Some(first));
+                }
                 if state.is_none() {
-                    let tables = self
-                        .inner
-                        .tables
-                        .clone()
-                        .ok_or_else(|| ClipError::Refused(NEEDS_EXECUTABLE.into()))?;
-                    let data = self.inner.encoded(&self.key)?;
-                    let split = wma::asf_packets(&data).map_err(wma_error)?;
-                    let decoder =
-                        wma::Decoder::new_shared(tables, split.format).map_err(wma_error)?;
-                    *state = Some(CodecState {
-                        decoder,
-                        packets: split.packets.into(),
-                        declared_frames: split.declared_frames,
-                        done: false,
-                    });
+                    *state = Some(self.inner.open_codec(&self.key)?);
                 }
-                let s = state.as_mut().expect("made above");
-                let mut pcm = Vec::new();
-                while !s.done && pcm.len() < Self::CODEC_FRAMES * 2 {
-                    match s.packets.pop_front() {
-                        Some(packet) => pcm.extend(s.decoder.push(&packet).map_err(wma_error)?),
-                        None => {
-                            s.done = true;
-                            pcm.extend(s.decoder.finish().map_err(wma_error)?);
-                            if s.decoder.frames != s.declared_frames {
-                                return Err(ClipError::Failed(
-                                    "WMA: decoded frame count differs from packet headers".into(),
-                                ));
-                            }
-                        }
-                    }
-                }
-                Ok((!pcm.is_empty()).then_some(PcmChunk { pcm }))
+                state.as_mut().expect("made above").read()
             }
         }
     }
@@ -520,4 +599,27 @@ struct CodecState {
 
 fn wma_error(e: wma::Error) -> ClipError {
     ClipError::Failed(format!("WMA: {e}"))
+}
+
+impl CodecState {
+    /// The next run: packets decoded until [`ChunkReader::CODEC_FRAMES`]
+    /// frames are in hand, or the stream ends (`None` once nothing is left).
+    fn read(&mut self) -> Result<Option<PcmChunk>, ClipError> {
+        let mut pcm = Vec::new();
+        while !self.done && pcm.len() < ChunkReader::CODEC_FRAMES * 2 {
+            match self.packets.pop_front() {
+                Some(packet) => pcm.extend(self.decoder.push(&packet).map_err(wma_error)?),
+                None => {
+                    self.done = true;
+                    pcm.extend(self.decoder.finish().map_err(wma_error)?);
+                    if self.decoder.frames != self.declared_frames {
+                        return Err(ClipError::Failed(
+                            "WMA: decoded frame count differs from packet headers".into(),
+                        ));
+                    }
+                }
+            }
+        }
+        Ok((!pcm.is_empty()).then_some(PcmChunk { pcm }))
+    }
 }
