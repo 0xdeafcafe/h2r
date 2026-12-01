@@ -73,7 +73,11 @@ The virtual keyboard screen's draw (`0x00237c04`) is read by `ui_overlay::list::
 
 The quads (`0x00237c59` to `0x00237dfa`) need the name box shown (`+0x50` not past the tick `[0x0054d5b8]`, flag byte `+0x42` bit 1 clear), a typed buffer and the quad enable word on. Both stretch a whole image over the typed text's bounds in the name box: a highlight first, when the screen's byte `+0x828` is set and the buffer is not empty (image 1 of the bitmap the globals' first element at `+0x10c`, `+0x64` names, white, alpha 1), then a bar (the first image of sequence 0 of the bitmap `wigl +0x114` names, white) whose alpha byte is `(cos(tick * [0x0045e508]) + 1) * 0.5` times the screen's alpha at `+0x64` and 255, rounded to nearest even and cut to 8 bits by the shift into the colour's top byte. The bar spans the first `(+0x81c - +0x818) / 2` characters. The overlay takes the bounds from the laid-out glyphs (`UiText::shape_layout`), not from the guest's measure (`0x0022d13d`, `0x0013e9c0`), and an empty name box makes no quads.
 
-A refused entry is a run of its own with an empty part (`Claim::leave_out`); a list the host will not place, or whose viewport is not the full screen, is one empty run (`claim_nothing`); a list too long to read is logged and its guest draws run as the game has them. A text token whose body is not ported writes nothing and is logged once (`ui text: token <name> is not ported`). Sim and memory-corruption stops stay panics.
+A refused entry is a run of its own with an empty part (`Claim::leave_out`); a list the host will not place, or whose viewport is not the full screen, is one empty run (`claim_nothing`); a list too long to read is logged and its guest draws run as the game has them.
+
+A run with no renderer (`h2 run`, `h2 serve`) has no host. Each list it reads is one empty run (`claim_nothing`) and not a gap, since nothing draws there (`native_hud::menu_list`). The disc test `boot/tests/headless_menu.rs` runs to the main menu with no host.
+
+Without that claim the guest's draws would run. A bitmap widget's draw (`0x00235e5e` > `0x0023675a`) reaches the D3D screen quad `0x00052040` once the texture cache has its bitmap (`0x00012360`), and stops at `D3D_MakeRequestedSpace`. A text token whose body is not ported writes nothing and is logged once (`ui text: token <name> is not ported`). Sim and memory-corruption stops stay panics.
 
 The gaps count by reason in `render.stats`:
 

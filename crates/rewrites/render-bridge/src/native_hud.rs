@@ -320,8 +320,22 @@ fn sample_model_views(cpu: &runtime::CpuAbi, mem: &mut runtime::Guest, part: &fr
 
 /// A screen's sorted list at [`ui_overlay::LIST_READY`]: its claim, when
 /// the host draws menus, or why the game draws it.
+///
+/// With no host (a run with no renderer: `h2 run`, `h2 serve`) nothing
+/// draws, so every drawn entry is claimed with nothing to draw and its
+/// guest draw left out, as a refused list's are, but not a gap. The
+/// guest's draws have no device: a bitmap widget's (`0x00235e5e` >
+/// `0x0023675a`) reaches the D3D screen quad `0x00052040` once the
+/// texture cache has its bitmap, and `D3D_MakeRequestedSpace` there
+/// panics.
 fn menu_list(mem: &mut dyn GuestMemory, ebp: u32, edi: u32) {
-    let Some(host) = host() else { return };
+    let Some(host) = host() else {
+        let Some(list) = ui_overlay::at_list(&*mem, ebp, edi) else { return ui_overlay::unlisted(&*mem, ebp) };
+        if !ui_overlay::open(ui_overlay::claim_nothing(&list)).is_empty() {
+            left_open();
+        }
+        return;
+    };
     // A host that will not place the overlay, or a viewport that is not
     // the full screen, leaves the whole list a gap: its guest draws are
     // left out and nothing is drawn (`MenuRefusal::gap`).

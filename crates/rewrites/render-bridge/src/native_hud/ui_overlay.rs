@@ -842,6 +842,35 @@ mod tests {
         assert_eq!(at_list(&mem, ebp, root), None);
     }
 
+    /// The crash this guards: a run with no renderer (`h2 run`) has no
+    /// host, so the main menu's lists were not claimed and each widget's
+    /// guest draw ran; a bitmap widget's reached the D3D screen quad
+    /// `0x00052040` and `D3D_MakeRequestedSpace`. With no host every
+    /// drawn entry is left out, and the claim closes clean.
+    #[test]
+    fn with_no_host_every_drawn_entry_of_a_list_is_left_out() {
+        forget();
+        assert!(super::super::host().is_none(), "no unit test sets a host");
+        let mut mem = FakeGuest::new();
+        let (ebp, root) = (0x9000, 0x1000);
+        let first = ebp - LIST_FROM_EBP;
+        mem.put_u32(ebp - COUNT_FROM_EBP, 2)
+            .put_f32(ebp - NEAR_FROM_EBP, -1.0)
+            .put_f32(ebp - FAR_FROM_EBP, 1.0)
+            .put_u32(ebp + USER_FROM_EBP, 1)
+            .put_u32(first, 0x1100)
+            .put_f32(first + 4, 0.0)
+            .put_u32(first + ENTRY_BYTES, 0x1200)
+            .put_f32(first + ENTRY_BYTES + 4, 0.5);
+        super::super::menu_list(&mut mem, ebp, root);
+        assert_eq!(at_item(ebp, 0), Item::Place(0));
+        assert_eq!(run_part(ebp, 0, &mem).map(|p| p.items.len()), Ok(0), "nothing to draw");
+        placed(ebp, 0, true);
+        assert_eq!(at_item(ebp, 1), Item::Skip, "never the game's draw");
+        assert!(close(ebp).is_empty(), "both claimed, both left out");
+        forget();
+    }
+
     #[test]
     fn a_run_can_refresh_its_entries_without_reading_other_ordinals() {
         let mut mem = FakeGuest::new();
