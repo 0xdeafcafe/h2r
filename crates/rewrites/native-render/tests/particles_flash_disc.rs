@@ -76,11 +76,64 @@ fn smg_flash_quad_is_centred_and_sized_as_retail() {
     let (wa, ha) = (sp.window[1] - sp.window[0], sp.window[3] - sp.window[2]);
     let (sx, sy) = if wa > ha { (1.0, ha / wa) } else { (wa / ha, 1.0) };
     // The callback with the draw's scale (`draw + 0xc`) at one.
-    let want = [-2.0 * sp.registration[0] / wa * sx, -2.0 * sp.registration[1] / ha * sy, 2.0 * sx, 2.0 * sy];
+    let (ox, oy) = (-2.0 * sp.registration[0] / wa * sx, -2.0 * sp.registration[1] / ha * sy);
+    // (x0, y0, x1, y1): the far corner is the origin plus the extent.
+    let want = [ox, oy, ox + 2.0 * sx, oy + 2.0 * sy];
     eprintln!("window {:?} reg {:?} size {} corners {:?} want {:?}", sp.window, sp.registration, p.size, p.corners, want);
     for i in 0..4 {
         assert!((p.corners[i] - want[i]).abs() < 1e-4 * want[i].abs().max(1.0), "corners {:?} vs {want:?}", p.corners);
     }
+
+    // The draw's maths (particle_draw.wgsl `vs`, facing 0: right, up the
+    // view's axes) on the CPU, with the camera measured on ascension: the
+    // quad's centre on screen is the particle's projection plus the retail
+    // registration offset, whatever the pass's rotation.
+    let (yaw, pitch) = (2.0472f32, 0.3292f32);
+    let fwd = [yaw.cos() * pitch.cos(), yaw.sin() * pitch.cos(), pitch.sin()];
+    let right = norm([fwd[1], -fwd[0], 0.0]);
+    let up = cross(right, fwd);
+    let eye = [2.930f32, -4.938, 1.248];
+    let depth = 0.228f32;
+    let pos = [0, 1, 2].map(|i| eye[i] + fwd[i] * depth);
+    let tan_h = (56.02f32.to_radians() / 2.0).tan();
+    let tan_v = tan_h * 480.0 / 640.0;
+    let project = |w: [f32; 3]| {
+        let d = [w[0] - eye[0], w[1] - eye[1], w[2] - eye[2]];
+        let z = dot(d, fwd);
+        [dot(d, right) / (z * tan_h), dot(d, up) / (z * tan_v)]
+    };
+    let (sz, k, sn) = (0.076f32, p.rotation.cos(), p.rotation.sin());
+    let corner = |cx: f32, cy: f32| {
+        let l = [(p.corners[0] + (p.corners[2] - p.corners[0]) * cx) * sz, (p.corners[1] + (p.corners[3] - p.corners[1]) * cy) * sz];
+        let t = [l[0] * k - l[1] * sn, l[0] * sn + l[1] * k];
+        project([0, 1, 2].map(|i| pos[i] + right[i] * t[0] + up[i] * t[1]))
+    };
+    let q = [corner(0.0, 0.0), corner(1.0, 0.0), corner(1.0, 1.0), corner(0.0, 1.0)];
+    let centre = [(q[0][0] + q[2][0]) / 2.0, (q[0][1] + q[2][1]) / 2.0];
+    let at = project([0, 1, 2].map(|i| pos[i]));
+    // The registration offset, rotated: the local centre of the corners.
+    let c = [(p.corners[0] + p.corners[2]) / 2.0 * sz, (p.corners[1] + p.corners[3]) / 2.0 * sz];
+    let want_c = project([0, 1, 2].map(|i| pos[i] + right[i] * (c[0] * k - c[1] * sn) + up[i] * (c[0] * sn + c[1] * k)));
+    eprintln!("particle px {:?} quad centre {centre:?} (ndc)", [(at[0] + 1.0) * 320.0, (1.0 - at[1]) * 240.0]);
+    for i in 0..2 {
+        assert!((centre[i] - want_c[i]).abs() < 1e-3, "quad centre {centre:?} vs particle + registration offset {want_c:?}");
+    }
+    // Half the quad's width on screen: 2 * aspect * size / 2 over depth, in pixels.
+    let half_px = (q[1][0] - q[0][0]).abs() * 320.0 / 2.0;
+    eprintln!("half size {half_px} px");
+}
+
+fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+}
+
+fn norm(a: [f32; 3]) -> [f32; 3] {
+    let l = dot(a, a).sqrt();
+    [a[0] / l, a[1] / l, a[2] / l]
 }
 
 fn particles(ctx: &gfx::GfxContext, s: &GpuParticles) -> Vec<Particle> {

@@ -180,7 +180,8 @@ impl System {
             p.next_window = flipped(b, flips);
             let (wa, wb) = (window_size(a), window_size(b));
             let inv = [lerp(1.0 / wa[0], 1.0 / wb[0], f), lerp(1.0 / wa[1], 1.0 / wb[1], f)];
-            p.corners = [-2.0 * reg[0] * inv[0] * s[0], -2.0 * reg[1] * inv[1] * s[1], 2.0 * s[0], 2.0 * s[1]];
+            let o = [-2.0 * reg[0] * inv[0], -2.0 * reg[1] * inv[1]];
+            p.corners = [o[0] * s[0], o[1] * s[1], (o[0] + 2.0) * s[0], (o[1] + 2.0) * s[1]];
             p.blend = f;
         }
         if flags & flag::SPIN != 0 {

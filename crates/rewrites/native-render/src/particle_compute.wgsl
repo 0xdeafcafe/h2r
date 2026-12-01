@@ -240,13 +240,14 @@ fn evaluate(p: ptr<function, Particle>) {
         (*p).next_window = flipped(b, flips);
         // 0x00224bdf: the registration is in the sheet's uv, so the origin is
         // twice its share of the window (1 / window, mixed), under the aspect;
-        // the extent is two aspects.
+        // the extent is two aspects, so the far corner is the origin plus it
+        // (`corners` is (x0, y0, x1, y1), as the draw's mix takes it).
         let inv = vec2<f32>(
             lerp(1.0 / window_size(a).x, 1.0 / window_size(b).x, f),
             lerp(1.0 / window_size(a).y, 1.0 / window_size(b).y, f),
         );
         let origin = -2.0 * reg * inv;
-        (*p).corners = vec4<f32>(origin.x * s.x, origin.y * s.y, 2.0 * s.x, 2.0 * s.y);
+        (*p).corners = vec4<f32>(origin.x * s.x, origin.y * s.y, (origin.x + 2.0) * s.x, (origin.y + 2.0) * s.y);
         (*p).blend = f;
     }
 
