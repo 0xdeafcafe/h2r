@@ -1424,12 +1424,14 @@ pub(crate) mod tests {
         let constant = |lo: f32| {
             let mut f = identity([lo, lo], 0);
             f[0] = 1;
+            f.extend([0u8; 8]);
             f
         };
         let target = frame_target(&[(1, 4)], &[(0, 0), (1, 1)]);
         let imp = implementation(0, InputReads::default(), vec![target]);
         let held = [timed(4.0, constant(0.0)), timed(4.0, identity([0.0, 1.0], 0))];
-        assert!(sample_constants(&imp, &held, Some(3.0), false, 0).is_ok(), "image 0 at every clock");
+        let r = sample_constants(&imp, &held, Some(3.0), false, 0);
+        assert!(r.is_ok(), "image 0 at every clock: {:?}", r.err());
         let moving = [timed(4.0, identity([0.0, 8.0], 0)), held[1].clone()];
         assert!(matches!(
             sample_constants(&imp, &moving, Some(3.0), false, 0),
