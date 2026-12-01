@@ -294,6 +294,14 @@ far more often than the game polls, and a per-sync spend would leave almost
 every `XInputGetState` a centred right stick. `crates/platform/input/tests/mouse_look.rs` and `crates/platform/xapi/tests/mouse_look.rs`
 cover this at slice-rate syncs and game-rate reads.
 
+Nothing builds a backlog. A read carries only the motion since the read
+before, whatever the event, sync or present rate, so once a read has
+followed the last motion every later read sees a centred right stick, even
+after flicks that saturate it. A controller's stick is a position, so the
+read after it is let go sees it centred, however many syncs ran in between
+(`no_turn_is_left_once_the_mouse_stops_at_any_event_and_sync_rate`,
+`a_released_stick_reads_centred_however_many_syncs_ran`).
+
 The virtual pad applies no deadzone, but Halo applies its own after reading
 XInput. Very slow mouse movement can fall inside it; raise `sensitivity` if
 small movements do not turn. Mouse look still feels different from a real

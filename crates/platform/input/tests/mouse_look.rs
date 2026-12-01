@@ -134,3 +134,115 @@ fn motion_is_spent_once_the_guest_has_read_it() {
     manager.sync();
     assert_eq!(manager.get_state(handle).unwrap().gamepad.thumb_rx, 0);
 }
+
+/// Host steps of 1 ms: `syncs_per_ms` syncs a step, each after
+/// `events_per_sync` mouse events of `counts` while the mouse moves (the
+/// first `moving` ms), and a guest read every `read_every` ms throughout.
+/// Returns each read's step and right-stick x.
+fn run_then_stop(
+    ms: u32,
+    moving: u32,
+    counts: f64,
+    events_per_sync: u32,
+    syncs_per_ms: u32,
+    read_every: u32,
+) -> Vec<(u32, i16)> {
+    let now = Arc::new(Mutex::new(Instant::now()));
+    let hand = Arc::clone(&now);
+    let keyboard =
+        KeyboardMouse::with_clock(Bindings::default(), Arc::new(move || *hand.lock().unwrap()));
+    let convert = ConvertConfig::default();
+    let mut manager = InputManager::new(convert).unwrap();
+    manager.add_backend(Box::new(KeyboardFallback::new(
+        keyboard.clone(),
+        None,
+        convert,
+    )));
+    manager.sync();
+    let handle = manager.open(PortIndex::new(0).unwrap()).unwrap();
+    manager.get_state(handle).unwrap();
+    let mut reads = Vec::new();
+    for step in 1..=ms {
+        *now.lock().unwrap() += Duration::from_millis(1);
+        for _ in 0..syncs_per_ms {
+            if step <= moving {
+                for _ in 0..events_per_sync {
+                    keyboard.mouse_motion(counts, 0.0);
+                }
+            }
+            manager.sync();
+        }
+        if step % read_every == 0 {
+            reads.push((step, manager.get_state(handle).unwrap().gamepad.thumb_rx));
+        }
+    }
+    reads
+}
+
+/// Many mouse events and syncs (presents) between two guest reads never
+/// build a backlog: a read carries only the motion since the read before,
+/// so once a read has followed the last motion, every later read sees a
+/// centred right stick, saturated flicks included.
+#[test]
+fn no_turn_is_left_once_the_mouse_stops_at_any_event_and_sync_rate() {
+    let moving = 500;
+    for events_per_sync in [1, 8] {
+        for syncs_per_ms in [1, 4, 16] {
+            for read_every in [16, 33, 100] {
+                for counts in [1.0, 50.0] {
+                    let case = format!(
+                        "{events_per_sync} events/sync, {syncs_per_ms} syncs/ms, read every {read_every} ms, {counts} counts"
+                    );
+                    let reads = run_then_stop(1000, moving, counts, events_per_sync, syncs_per_ms, read_every);
+                    let during: Vec<_> = reads.iter().filter(|(s, _)| *s <= moving).collect();
+                    assert!(during.iter().skip(1).all(|(_, x)| *x > 0), "{case}: {during:?}");
+                    // The first read after the stop may carry the last
+                    // motion; every one after it is centred.
+                    let after: Vec<_> = reads.iter().filter(|(s, _)| *s > moving).skip(1).collect();
+                    assert!(!after.is_empty(), "{case}");
+                    assert!(after.iter().all(|(_, x)| *x == 0), "{case}: {after:?}");
+                }
+            }
+        }
+    }
+}
+
+/// A controller's stick is a position: however many syncs run between two
+/// guest reads, the read after the stick is let go sees it centred.
+#[test]
+fn a_released_stick_reads_centred_however_many_syncs_ran() {
+    use input::{HostBackend, HostPad, HostPadId, HostPadState};
+
+    struct Pad(Arc<Mutex<HostPadState>>);
+    impl HostBackend for Pad {
+        fn name(&self) -> &str {
+            "pad"
+        }
+        fn poll(&mut self) -> Vec<HostPad> {
+            vec![HostPad {
+                id: HostPadId(1),
+                name: "pad".into(),
+                state: *self.0.lock().unwrap(),
+                physical: true,
+                supports_rumble: false,
+            }]
+        }
+    }
+    let state = Arc::new(Mutex::new(HostPadState::default()));
+    let mut manager = InputManager::new(ConvertConfig::default()).unwrap();
+    manager.add_backend(Box::new(Pad(Arc::clone(&state))));
+    manager.sync();
+    let handle = manager.open(PortIndex::new(0).unwrap()).unwrap();
+    for syncs in [1, 10, 1000] {
+        state.lock().unwrap().right_stick = (1.0, 0.0);
+        for _ in 0..syncs {
+            manager.sync();
+        }
+        assert!(manager.get_state(handle).unwrap().gamepad.thumb_rx > 30_000, "{syncs} syncs");
+        state.lock().unwrap().right_stick = (0.0, 0.0);
+        for _ in 0..syncs {
+            manager.sync();
+        }
+        assert_eq!(manager.get_state(handle).unwrap().gamepad.thumb_rx, 0, "{syncs} syncs");
+    }
+}
