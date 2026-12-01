@@ -109,6 +109,14 @@ pub(super) fn give(m: &dyn GuestMemory, tags: u32, shaders: &[u32], lighting: &m
     lighting.functions = evaluate(m, lighting.word(0), &wanted);
 }
 
+/// `bab40`'s value of `name` for `object` (0 when it answers false), the
+/// scripted override included: the export function of a model's
+/// `function` attachment (`0x0004c043`). `Err` names why the evaluator
+/// declines.
+pub(super) fn value(m: &dyn GuestMemory, object: u32, name: u32) -> std::result::Result<f32, &'static str> {
+    function_answer(&Read(m), ENV, object, name)
+}
+
 /// `names`' values for `object`, and the zero name every provider read of
 /// a property without a range input asks.
 fn evaluate(m: &dyn GuestMemory, object: u32, names: &[u32]) -> FunctionValues {

@@ -256,8 +256,9 @@ impl Glue {
                         note(handle, DrawNote::Refused { kind: "dirty_pose", why: why.to_string() });
                         continue;
                     }
-                    // An export function or scripted override on the overlay: a
-                    // named gap, nothing drawn. Built-in names are answered.
+                    // An overlay function the evaluator declines: a named gap,
+                    // nothing drawn. Built-ins, export names and scripted
+                    // overrides it answers are drawn.
                     Err(why @ render_bridge::native_scene_lists::FrameModelsError::FunctionOverlay { .. }) => {
                         log_gap(handle, "(object function overlay gap)", &why);
                         note(handle, DrawNote::Refused { kind: "function_overlay", why: why.to_string() });

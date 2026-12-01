@@ -1411,6 +1411,22 @@ mod setup_tests {
         assert_eq!(builtin_function_value(7, 1.0), None);
     }
 
+    /// An attachment whose function is an export name, or whose body has
+    /// the scripted-override bit, takes `bab40`'s evaluator value
+    /// (`0x000ba8c0`, `0x0010aac0`) as the overlay's alpha: the built-in
+    /// names never reach it, and a decline stays a named refusal.
+    #[test]
+    fn an_export_function_or_scripted_override_takes_the_evaluators_value() {
+        use super::sections::overlay_value;
+        let eval = |v: f32| move |_: u32| Ok(v);
+        let never = |_: u32| -> Result<f32, &'static str> { panic!("a built-in name asks no evaluator") };
+        assert_eq!(overlay_value(0, 0x140, 1.0, never), Ok(1.0));
+        assert_eq!(overlay_value(0x0400_05a7, 0x140, 1.0, never), Ok(0.0));
+        assert_eq!(overlay_value(0x0300_1234, 0x140, 1.0, eval(0.25)), Ok(0.25));
+        assert_eq!(overlay_value(0, 0x340, 1.0, eval(0.5)), Ok(0.5), "bit 9 is asked first");
+        assert_eq!(overlay_value(0x0300_1234, 0x140, 1.0, |_| Err("library")), Err("library"));
+    }
+
     #[test]
     fn private_sections_use_the_current_permutation_and_leave_the_record_list_untouched() {
         let (mut m, _) = fixture();

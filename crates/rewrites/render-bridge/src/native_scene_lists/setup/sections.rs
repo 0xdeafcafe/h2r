@@ -110,7 +110,7 @@ pub(super) fn prepare(
             }
         }
     }
-    effects(m, scene, hlmt, body, &mut prepared)?;
+    effects(m, scene, handle, hlmt, body, &mut prepared)?;
     if first_person {
         let player = m.u32(VIEW_PLAYER)?;
         if player != NONE {
@@ -410,6 +410,7 @@ pub(super) fn suppressed(m: &dyn GuestMemory, objects: Pool, mut handle: u32) ->
 fn effects(
     m: &dyn GuestMemory,
     scene: Scene<'_>,
+    handle: u32,
     hlmt: u32,
     body: u32,
     prepared: &mut Prepared,
@@ -467,35 +468,54 @@ fn effects(
         }
         let attachment = m.u32(at(hlmt, 0xf4)?)?;
         if attachment != NONE {
-            // `0x0004c043` calls `bab40(object, function, &value)`. Its
-            // body `+0xc0` bit 9 (a scripted override, `0x0010aac0`) is
-            // tested first and can run callbacks: a named gap. Then the
-            // built-in names answer without any object state: 0 and the
-            // `one` name give 1.0 (`0x000bac8e`), the `zero` name gives
-            // false. Any other name goes to the export evaluator, which
-            // the render does not run: that kind alone is a named gap.
+            // `0x0004c043` calls `bab40(object, function, &value)` and
+            // draws the overlay when it answers true with a value above
+            // the epsilon. `bab40` asks the scripted override first (body
+            // `+0xc0` bit 9, `0x0010aac0`), then the built-in names
+            // (0 and `one` give 1.0, `zero` false: `0x000bac8e`), then the
+            // export evaluator `0x000ba8c0`. The Rust evaluator
+            // (`functions::value`) answers all three from the guest's
+            // object tables; a false answer is a value of 0. Only a name
+            // or state it declines is a named gap.
             let function = m.u32(at(hlmt, 0xf8)?)?;
             let flags = m.u16(at(body, 0xc0)?)?;
-            let value = if flags & 0x200 != 0 {
-                None
-            } else {
-                builtin_function_value(function, m.f32(ONE)?)
-            };
-            let Some(value) = value else {
-                return Err(Refusal::ObjectModel(ObjectModelRefusal::FunctionOverlay {
+            let value = overlay_value(function, flags, m.f32(ONE)?, |name| {
+                super::functions::value(m, handle, name)
+            })
+            .map_err(|_| {
+                Refusal::ObjectModel(ObjectModelRefusal::FunctionOverlay {
                     attachment,
                     function,
                     flags,
-                }));
-            };
-            if let Some(alpha) = value
-                && alpha > m.f32(DISTANCE_EPSILON)?
-            {
+                })
+            })?;
+            if value > m.f32(DISTANCE_EPSILON)? {
+                let alpha = value;
                 prepared.function_overlay = Some(Overlay { attachment, alpha });
             }
         }
     }
     Ok(())
+}
+
+/// `bab40`'s value of `function` (0 when it answers false) for the
+/// overlay `0x0004c043`: a scripted override (`flags` bit 9) goes to
+/// `evaluate` (it asks the script variable table, `0x0010aac0`), then the
+/// built-in names answer from the image's `one`, and any other name goes
+/// to `evaluate` (the export evaluator `0x000ba8c0`). `Err` is the reason
+/// the evaluator declines.
+pub(super) fn overlay_value(
+    function: u32,
+    flags: u16,
+    one: f32,
+    evaluate: impl FnOnce(u32) -> std::result::Result<f32, &'static str>,
+) -> std::result::Result<f32, &'static str> {
+    if flags & 0x200 == 0
+        && let Some(answer) = builtin_function_value(function, one)
+    {
+        return Ok(answer.unwrap_or(0.0));
+    }
+    evaluate(function)
 }
 
 /// The `bab40` built-in names (`0x000baba1`..`0x000babbb`): `Some(Some(v))`
