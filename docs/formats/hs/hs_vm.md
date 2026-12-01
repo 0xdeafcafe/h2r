@@ -509,9 +509,9 @@ The AI leaves (`0x2732e0` `ai_vitality_pinned`, `0x273f30` `ai_swarm_count`,
 `ai_enter_squad_vehicles`, `0x276050` `ai_combat_status`, `0x2766f0` `cs_command_script_running`, `0x276770`
 `cs_command_script_queued`, `0x277380` `cs_stop_custom_animation`) walk the
 AI reference through `hs_runtime/ai.rs` (`Walk`, `Tree`) over guest memory.
-Callees with no port are named gaps:
-`0x1a6fe0` (`ai_fighting_count` of an actor) logs once and leaves the answer
-unchanged.
+`0x1a6fe0` (the first behaviour layer of a kind) is ported in `leaves.rs`
+(`behaviour_layer`); `ai_fighting_count` of an actor ends on it for kind
+`0x38` (`0x1e1de0`).
 
 `0x274470` (`ai_enter_squad_vehicles`) lists the seats of the
 squad's vehicles (`0xc8a40`, at most `0x140`), marks the taken ones
