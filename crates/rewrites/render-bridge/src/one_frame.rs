@@ -33,6 +33,13 @@ pub fn effect_counters() -> Vec<(String, u64)> {
 /// entry), which the tick reads.
 pub const FRAME_COUNTER: u32 = 0x004b_a034;
 
+/// Whether this frame's texture camera picture is in render target `0x12`
+/// (`game::texture_camera`): what a cinematic screen's layer 3 samples as
+/// engine texture 18, instead of the rasterizer default.
+pub fn texture_camera_live() -> bool {
+    game::texture_camera::live()
+}
+
 /// The local users from the Rust-owned player globals: guest memory's copy
 /// is not kept once the sim owns the players.
 fn sim_locals() -> vr::Locals {
@@ -64,11 +71,51 @@ async fn draw_record(
     if cx.read(|m| m.u32(addr))? != 0 {
         return alternate::draw(cx, addr, fpu).await;
     }
-    cx.write(game::texture_camera)?;
+    texture_camera(cx, addr, fpu, rows, rt, cpu).await?;
+    game_view(cx, addr, fpu, rows, rt, cpu, false).await
+}
+
+/// `0x00025820` for a game record: the texture camera's view, then its
+/// colour copied into target `0x12` (`game::texture_camera`).
+async fn texture_camera(
+    cx: &Cx,
+    addr: u32,
+    fpu: Fpu,
+    rows: hud::Rows<'_>,
+    rt: &runtime::Runtime,
+    cpu: &CpuAbi,
+) -> Result<(), EntryError> {
+    use game::texture_camera as camera;
+    let wanted = cx.write(camera::wanted)?;
+    let frame = match wanted {
+        Some(wanted) => camera::frame(cx, wanted).await?,
+        None => None,
+    };
+    if let Some(frame) = frame {
+        let record = cx.write(|m| camera::build_record(m, addr, &frame))?;
+        game_view(cx, record, fpu, rows, rt, cpu, true).await?;
+        cx.write(camera::copy_to_target)?;
+    } else {
+        camera::set_live(false);
+    }
+    Ok(cx.write(camera::end)?)
+}
+
+/// `0x0002b790`: one game record's view, the texture camera's (`texture`)
+/// or the game's own.
+async fn game_view(
+    cx: &Cx,
+    addr: u32,
+    fpu: Fpu,
+    rows: hud::Rows<'_>,
+    rt: &runtime::Runtime,
+    cpu: &CpuAbi,
+    texture: bool,
+) -> Result<(), EntryError> {
     game::environment(cx, addr).await?;
     if cx.read(|m| game::drawn(m, addr))? {
         let stack = cx.entry().esp;
-        let (key, camera) = cx.write(|m| game::open_view(m, addr, fpu, stack))?;
+        let (key, camera) = cx.write(|m| game::open_view(m, addr, fpu, stack, texture))?;
         if game::scene_setup(cx, addr, fpu).await? {
             // 0x2bd0f calls the loading draw before the world passes. Its AL
             // skips those passes; the HUD, fade and controller widgets follow.
@@ -99,6 +146,9 @@ async fn draw_record(
             alternate::player(cx, addr, fpu, rows).await?;
         }
         cx.write(game::pop_context)?;
+    }
+    if texture {
+        return Ok(());
     }
     Ok(cx.write(game::after_record)?)
 }

@@ -2,6 +2,7 @@
 //! projection from that record before opening the view in the frame scene.
 
 pub(super) mod projection;
+pub(super) mod texture_camera;
 mod environment;
 pub(super) use environment::{GUEST_CALLS, environment};
 
@@ -23,35 +24,10 @@ const CONTEXT_SLOTS: u32 = 2;
 /// The context's exposure block pointer (`+0x290`): the record's `+0xf4`.
 const CONTEXT_EXPOSURE: u32 = 0x290;
 const RECORD_EXPOSURE: u32 = 0xf4;
-/// The texture camera `0x00025820` renders before a game record: its
-/// object (none -1, or 0 before the first frame), the 0x30-byte record and
-/// the off byte the view setup reads.
-const TEXTURE_CAMERA: u32 = 0x004b_9970;
-const TEXTURE_CAMERA_SIZE: usize = 0x30;
-const SCENARIO: u32 = 0x004e_0350;
-const CINEMATIC: u32 = 0x0051_0c50;
-const SCALE_OFF: u32 = 0x0050_93fc;
 /// After each game record (`0x0002b6ca`): no flare view, and the last
 /// view's forward kept at `0x00485b14`.
 const LAST_FORWARD: u32 = 0x0048_5b14;
 const CAMERA_FORWARD: u32 = camera::RENDER_CAMERA + 0xc;
-
-/// `0x00025820` for a game record. The texture camera's extra view is
-/// not built; a requested one is a gap, logged once by name. Unless the
-/// cinematic byte holds it, the camera is cleared for the next frame.
-pub(super) fn texture_camera(m: &mut dyn GuestMemory) -> Result<(), MemFault> {
-    let object = m.u32(TEXTURE_CAMERA)?;
-    if m.u32(SCENARIO)? != 0 && object != u32::MAX && object != 0 {
-        crate::gap::once(format_args!("one_frame: the texture camera view (object {object:#010x})"));
-    }
-    let cinematic = m.u32(CINEMATIC)?;
-    if cinematic == 0 || m.u8(cinematic + 5)? == 0 {
-        m.write(TEXTURE_CAMERA, &[0; TEXTURE_CAMERA_SIZE])?;
-        m.set_u32(TEXTURE_CAMERA, u32::MAX)?;
-        m.set_u8(SCALE_OFF, 0)?;
-    }
-    Ok(())
-}
 
 /// `0x0002b911`: whether the record's camera draws.
 pub(super) fn drawn(m: &dyn GuestMemory, addr: u32) -> Result<bool, MemFault> {
@@ -139,13 +115,20 @@ pub(super) fn publish_camera(mem: &mut dyn GuestMemory, source: u32, fpu: Fpu,
         .expect("one_frame: unusable render camera"))
 }
 
-pub(super) fn open_view(mem: &mut dyn GuestMemory, addr: u32, fpu: Fpu, stack: u32)
+/// Opens the view of the record at `addr`; `camera_view` is the texture
+/// camera's own view ([`texture_camera`]), whose index carries
+/// [`texture_camera::VIEW_BIT`] so the record it copies keeps its own key.
+pub(super) fn open_view(mem: &mut dyn GuestMemory, addr: u32, fpu: Fpu, stack: u32, camera_view: bool)
     -> Result<(ViewKey, frame_scene::Camera), MemFault> {
     let index = mem.u32(addr + 4)?;
     let player = mem.u32(addr + 8)?;
+    let index = u8::try_from(index)
+        .ok()
+        .filter(|i| i & texture_camera::VIEW_BIT == 0)
+        .expect("one_frame: invalid game view index");
     let key = ViewKey {
         kind: ViewKind::Game,
-        view: u8::try_from(index).expect("one_frame: invalid game view index"),
+        view: if camera_view { index | texture_camera::VIEW_BIT } else { index },
         player: if player == u32::MAX {
             u8::MAX
         } else {
@@ -318,35 +301,6 @@ mod tests {
         guest_layout::FlatMemory::new(0x0040_0000, 0x0018_0000)
     }
 
-    #[test]
-    fn texture_camera_clears_unless_the_cinematic_holds_it() {
-        let mut mem = frame_memory();
-        mem.write(TEXTURE_CAMERA, &[7; TEXTURE_CAMERA_SIZE]).unwrap();
-        mem.set_u32(TEXTURE_CAMERA, 0).unwrap();
-        mem.set_u8(SCALE_OFF, 1).unwrap();
-        mem.set_u32(SCENARIO, 0x1000).unwrap();
-        texture_camera(&mut mem).unwrap();
-        assert_eq!(mem.u32(TEXTURE_CAMERA).unwrap(), u32::MAX);
-        assert_eq!(mem.u32(TEXTURE_CAMERA + 0x2c).unwrap(), 0);
-        assert_eq!(mem.u8(SCALE_OFF).unwrap(), 0);
-
-        let cinematic = 0x0050_0000;
-        mem.set_u32(CINEMATIC, cinematic).unwrap();
-        mem.set_u8(cinematic + 5, 1).unwrap();
-        mem.set_u8(SCALE_OFF, 1).unwrap();
-        mem.set_u32(TEXTURE_CAMERA + 0x2c, 9).unwrap();
-        texture_camera(&mut mem).unwrap();
-        assert_eq!((mem.u32(TEXTURE_CAMERA + 0x2c).unwrap(), mem.u8(SCALE_OFF).unwrap()), (9, 1));
-    }
-
-    #[test]
-    fn a_requested_texture_camera_is_a_gap() {
-        let mut mem = frame_memory();
-        mem.set_u32(SCENARIO, 0x1000).unwrap();
-        mem.set_u32(TEXTURE_CAMERA, 0xe123_0004).unwrap();
-        assert!(texture_camera(&mut mem).is_ok());
-        assert!(!crate::gap::once("one_frame: the texture camera view (object 0xe1230004)"), "logged");
-    }
 
     #[test]
     fn a_record_draws_only_above_the_least_field_of_view() {

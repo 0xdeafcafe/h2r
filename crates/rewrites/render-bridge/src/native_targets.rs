@@ -157,6 +157,15 @@ pub trait Host: Send + Sync {
     fn copy_view(&self, _mem: &mut dyn GuestMemory, _target: u32) -> bool {
         false
     }
+    /// The scene colour of the view just drawn copied into game target
+    /// `target` (`Game(target)`), whether or not the guest holds that
+    /// target, then the scene's colour and depth cleared for the next view:
+    /// the texture camera's picture (`0x000352e0(0x12, 1)`, then the next
+    /// view's own clear, `one_frame::game::texture_camera`). `false`:
+    /// refused.
+    fn take_scene(&self, _mem: &mut dyn GuestMemory, _target: u32) -> bool {
+        false
+    }
     /// The open shader's restore list as `0x00018900` writes it
     /// ([`crate::open_shader`]). `false`: a state the device does not take.
     fn restore(&self, _mem: &mut dyn GuestMemory, _writes: &[crate::open_shader::Write]) -> bool {

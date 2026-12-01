@@ -297,6 +297,19 @@ impl Host for Targets {
         true
     }
 
+    fn take_scene(&self, _: &mut dyn GuestMemory, target: u32) -> bool {
+        let Ok(target) = u8::try_from(target) else { return false };
+        let mut frame = frame_builder();
+        frame.push(FrameOp::Copy { from: TargetRef::SceneColour, to: TargetRef::Game(target) });
+        // The next view opens on a frame as the first does.
+        frame.push(FrameOp::Clear {
+            colour: TargetRef::SceneColour,
+            depth: TargetRef::SceneDepth,
+            clear: native_render::frame_graph::FRAME_CLEAR,
+        });
+        true
+    }
+
     fn restore(&self, _: &mut dyn GuestMemory, _: &[render_bridge::open_shader::Write]) -> bool {
         true
     }
