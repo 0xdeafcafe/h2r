@@ -1145,7 +1145,7 @@ Left out, on purpose:
 - **Doppler on mix-ins**: a mix-in has no samples to resample.
 
 Assumptions to check against hardware or xemu: the MULTI selector bits,
-the PARAMEQ Q table (`0.5..8`), the LFO depth units, the `dwEG` generator
+the PARAMEQ Q table (`8..0.5`, index 0 narrowest), the LFO depth units, the `dwEG` generator
 numbering, the `DSEG_MODE` stage numbers beyond attack (2), triangle LFO
 shape and the 5 kHz default I3DL2 HF reference for a source. The coefficient
 word encodings (cutoff, damping, gain, EG and LFO time units) are read from

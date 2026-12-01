@@ -147,10 +147,12 @@ pub fn db_to_gain_word(db: f32) -> u32 {
 }
 
 /// Q for a parametric-EQ `dwQCoefficient` index `0..=7`. The hardware's
-/// table is not known; this one spans 0.5 (broad) to 8 (narrow) in equal
-/// ratio steps.
+/// table is not known; this one reads the row's width as a width: it spans
+/// 8 (index 0, narrow) to 0.5 (index 7, broad) in equal ratio steps. Read
+/// the other way, `radio_default`'s -64 dB band (width 1) took 13 to 23 dB
+/// off 500 to 1200 Hz.
 pub fn parameq_q(index: u32) -> f32 {
-    0.5 * 16f32.powf(index.min(7) as f32 / 7.0)
+    8.0 * 16f32.powf(-(index.min(7) as f32) / 7.0)
 }
 
 impl FilterSpec {
@@ -1274,5 +1276,26 @@ mod tests {
         let mut buf = vec![0.5f32; 16];
         FxState::default().process(&fx, &mut buf, 0, 8);
         assert!(buf.iter().all(|v| v.is_finite()));
+    }
+
+    /// `radio_default`'s filter row (sound\global_fx: "both", width 1, DLS2 at
+    /// 1200 Hz with 3 dB resonance, a -64 dB band at 150 Hz) cuts the lows
+    /// and the highs and leaves the voice band at its level. A broad band
+    /// took 13 to 23 dB off 500 to 1200 Hz and made every radio line quiet.
+    #[test]
+    fn the_radio_filter_leaves_the_voice_band_at_its_level() {
+        let c = [
+            hz_to_coeff(1200.0),
+            db_to_damping_word(3.0),
+            hz_to_coeff(150.0),
+            db_to_gain_word(-64.0),
+        ];
+        let fx = fx_with(FilterSpec::from_dsfilter(FILTER_MULTI, 1, c));
+        for hz in [800.0, 1200.0] {
+            assert!(db(gain_at(&fx, hz)) > -3.0, "{hz} Hz: {}", db(gain_at(&fx, hz)));
+        }
+        assert!(db(gain_at(&fx, 500.0)) > -8.0, "500 Hz: {}", db(gain_at(&fx, 500.0)));
+        assert!(db(gain_at(&fx, 150.0)) < -40.0, "the band still cuts 150 Hz");
+        assert!(db(gain_at(&fx, 100.0)) < -12.0, "the lows are cut");
     }
 }

@@ -81,7 +81,7 @@ words is in the title's `DSPImage` section, which is encrypted. So
 `dspfx::DspState` is a reading of the parameter layout, not a port: pre
 section, clip at the level, post section, each channel alone. The effect's
 output goes to the front pair at 0 dB; retail's output bins are in the
-image's chain. The parametric EQ's Q table (`fx::parameq_q`) is a guess too.
+image's chain. The parametric EQ's Q table (`fx::parameq_q`, the width read as a width: 8 at index 0 to 0.5 at index 7) is a guess too; read the other way, the radio's -64 dB band at width 1 took 13 to 23 dB off 500 to 1200 Hz.
 
 ## Not verified
 
