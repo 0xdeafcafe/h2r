@@ -178,6 +178,14 @@ by `sim_bridge::sim_native::mopp_ray`):
 4. When the walk ends, return with `ret 0x14` and the caller's EBX, ESI,
    EDI, EBP.
 
+After each callback the walk checks what it decoded against the guest.
+The code's bytes (`mopp::Source`) must be unchanged, as must the VM's code
+and inverse scale, both ray ends and the float constants. The write watch's
+revision is page-granular and only says when to compare: the code shares
+its page with data the callbacks write on every ray, so a moved revision
+with the same bytes carries on (`Setup::check_code`). A callback that
+rewrites the code itself declines (`data`, "collector walk inputs").
+
 No callback runs in the guest. A slot that resolves anywhere else is
 `unimplemented!("collision: mopp_ray: <slot> <address>")`. The targets
 (**E**, `h2 disasm` and the XBE's vtables):

@@ -12,7 +12,9 @@ use crate::preflight::CollisionMemory;
 use crate::{Bail, CollisionWorld, GuestRead, data_bail};
 use guest_layout::entry::GuestCall;
 use runtime::CpuAbi;
+use crate::mopp::{Source, Tree};
 use sim_core::det;
+use std::sync::Arc;
 
 const VM_LEN: usize = 0x68;
 const VM_INPUT: u32 = 0x20;
@@ -26,6 +28,7 @@ pub(super) struct Setup {
     code: u32,
     bytes: [u8; VM_LEN],
     revision: u64,
+    tree: Arc<Tree>,
     constants: Constants,
 }
 
@@ -40,6 +43,7 @@ impl Setup {
         collector: u32,
         inverse_scale: u32,
         revision: u64,
+        tree: Arc<Tree>,
         constants: Constants,
     ) -> Result<Self, Bail> {
         let fraction = m.u32(collector.wrapping_add(l::COLLECTOR_FRACTION))?;
@@ -63,21 +67,36 @@ impl Setup {
             code,
             bytes,
             revision,
+            tree,
             constants,
         })
+    }
+
+    fn check_code(&mut self, g: &mut impl CollisionMemory) -> Result<(), Bail> {
+        // The revision is the write watch's: it moves for any write to a
+        // page under the code, and the code shares its page with data the
+        // callbacks write every ray. Retail reads the code in place, so
+        // only a change to the bytes the walk decoded matters: compare
+        // them when the revision moved.
+        let now = g.mopp_revision(self.code)?;
+        if now != self.revision {
+            let (_, source) = Source::read(&Read(&*g, (0, 0)), self.code)?;
+            if source != *self.tree.source() {
+                return Err(data_bail(
+                    "collector walk inputs",
+                    format_args!("mopp code {:#010x} bytes changed (revision {} became {now})", self.code, self.revision),
+                ));
+            }
+            self.revision = now;
+        }
+        Ok(())
     }
 
     // The walk owns the bytecode, original ray, reciprocal and floating
     // constants. A callback is free to modify any of them. A trial whose
     // inputs changed cannot use the pre-callback walk for the remainder.
-    fn check_walk_inputs(&self, g: &mut impl CollisionMemory) -> Result<(), Bail> {
-        let now = g.mopp_revision(self.code)?;
-        if now != self.revision {
-            return Err(data_bail(
-                "collector walk inputs",
-                format_args!("mopp code {:#010x} revision {} became {now}", self.code, self.revision),
-            ));
-        }
+    fn check_walk_inputs(&mut self, g: &mut impl CollisionMemory) -> Result<(), Bail> {
+        self.check_code(g)?;
         let m = Read(&*g, (0, 0));
         let mut code_and_inverse = [0; 8];
         let mut endpoints = [0; 0x20];
@@ -314,5 +333,50 @@ impl<'w> CollectorCast<'w> {
             ])));
         }
         Ok(None)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::CollisionWorld;
+    use crate::mopp::{HEADER_BYTES, SIZE};
+    use runtime::{Guest, guest::Permissions};
+    use sim_core::Epoch;
+
+    // The code's page also holds data a callback writes on every ray: the
+    // watch's revision moves, the bytes the walk decoded do not.
+    #[test]
+    fn a_write_beside_the_code_moves_the_revision_without_declining_the_walk() {
+        static EPOCH: Epoch = Epoch::new();
+        let world = CollisionWorld::new(&EPOCH);
+        let code = 0x10000;
+        let mut g = Guest::new();
+        g.map(code, 0x1000, 0, Permissions::RW).unwrap();
+        g.set_u32(code + SIZE, HEADER_BYTES + 4).unwrap();
+        let revision = g.mopp_revision(code).unwrap();
+        let tree = world.mopp(&Read(&g, (0, 0)), code, revision).unwrap();
+        let mut setup = Setup {
+            vm: 0,
+            code,
+            bytes: [0; VM_LEN],
+            revision,
+            tree,
+            constants: Constants {
+                zero: 0,
+                one: 0,
+                unit: [0; 4],
+                root_scale: 0,
+            },
+        };
+        g.set_u8(code + 0x800, 1).unwrap();
+        setup.check_code(&mut g).unwrap();
+        assert_ne!(setup.revision, revision);
+        // The next callback writes again: still the same bytes.
+        g.set_u8(code + 0x801, 1).unwrap();
+        setup.check_code(&mut g).unwrap();
+        // A write into the bytecode is what the walk cannot follow.
+        g.set_u8(code + HEADER_BYTES, 0x31).unwrap();
+        assert!(setup.check_code(&mut g).is_err());
     }
 }

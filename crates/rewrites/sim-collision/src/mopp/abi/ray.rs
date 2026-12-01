@@ -113,6 +113,7 @@ fn prepare(
         collector,
         root.inverse_scale,
         revision,
+        tree.clone(),
         constants,
     )?;
     Ok((setup, RayWalk::new(Program(tree), ray, &root)))
