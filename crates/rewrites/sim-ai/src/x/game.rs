@@ -81,15 +81,39 @@ pub fn f1469f0(cx: &mut AiCx, scale: f32) -> i32 {
     x.fist32(fp::ld(&x, product))
 }
 
-/// `6b380`: whether this machine sends unit controls over the network. False under `TickInput`
-/// (docs/rewrites/sim-ai/ai-port-plan.md, "Interfaces"; **S**).
-pub fn net_unit_control_wanted(_cx: &mut AiCx) -> bool {
-    false
+/// `[0x4cf772]`: a byte that holds the send off while it is set.
+const SESSION_HOLD: u32 = 0x004c_f772;
+/// `[0x4cf77c]`: the network session pointer; its word `+8` is the session's state.
+const SESSION: u32 = 0x004c_f77c;
+
+/// The gate of `1e4390` at `1e44d2` to `1e44e6`: `[0x4cf772]` is clear and the session (`[0x4cf77c]`) has a state (`+8`)
+/// that is not zero.
+pub fn net_unit_control_wanted(cx: &mut AiCx) -> bool {
+    let mut hold = [0u8; 1];
+    cx.mem_read(SESSION_HOLD, &mut hold);
+    if hold[0] != 0 {
+        return false;
+    }
+    let session = cx.mem_u32(SESSION);
+    cx.mem_u32(session.wrapping_add(8)) != 0
 }
 
-/// `690d0` (`ecx` the session, `edx` a slot, stack 0 the packet): the network send of a unit control.
-/// Not ported: it is reached only while [`net_unit_control_wanted`] holds, which it never does here.
-pub fn f690d0(_cx: &mut AiCx, _packet: &crate::records::UnitControl) {}
+/// `690d0` (`ecx` the session `[0x4cf77c]`, `edx` a slot, stack 0 the packet): the unit control is queued for the network. Unless
+/// the session's state (`+8`) is 3 or 5, or the slot's record (`session + 0x8fc + slot * 0x90`) has its first word all ones, the
+/// record takes the game tick (`[[0x510c54]+8]`) at `+0x10` and the packet's `0x7c` bytes at `+0x14`.
+pub fn f690d0(cx: &mut AiCx, slot: u32, packet: &crate::records::UnitControl) {
+    let session = cx.mem_u32(SESSION);
+    let state = cx.mem_u32(session.wrapping_add(8));
+    if state == 3 || state == 5 {
+        return;
+    }
+    let record = session.wrapping_add(0x8fc).wrapping_add(slot.wrapping_mul(0x90));
+    if cx.mem_u32(record) == u32::MAX {
+        return;
+    }
+    cx.set_mem_u32(record.wrapping_add(0x10), cx.tick.tick);
+    cx.mem_write(record.wrapping_add(0x14), &packet.bytes);
+}
 
 /// `210850` (`eax` a pointer to three floats, written, `esi` a pointer to a scenario point of four words):
 /// the point's place in the world: its three floats when its word `+0xc` is none, else carried by the
@@ -110,4 +134,108 @@ pub async fn f210a30(cx: &mut AiCx<'_>, a: [u32; 4], b: [u32; 4]) -> f32 {
     use crate::entry::{Mem, Reg, Slot};
     let mut mem = [Some(Mem::new(Slot::Reg(Reg::Eax), &a)), Some(Mem::new(Slot::Reg(Reg::Edi), &b))];
     super::call_mem(cx, 0x210a30, &[], &[], &mut mem).await.float
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use sim_game::GameState;
+    use sim_players::PlayersState;
+    use sim_world::{Rng, Tick};
+
+    use super::*;
+    use crate::cx::Objects;
+    use crate::entry::{Args, Ret};
+    use crate::records::UnitControl;
+    use crate::tags::AiTags;
+    use crate::x::{Host, HostFuture, Stores};
+    use crate::{Ai, Nav};
+
+    #[derive(Default)]
+    struct Mem(BTreeMap<u32, u8>);
+
+    impl Host for Mem {
+        fn callout<'a>(&'a mut self, _addr: u32, _args: &'a mut Args, _st: Stores<'a>) -> HostFuture<'a> {
+            Box::pin(async { Ret::default() })
+        }
+        fn read_mem(&mut self, addr: u32, out: &mut [u8]) {
+            for (i, b) in out.iter_mut().enumerate() {
+                *b = self.0.get(&(addr + i as u32)).copied().unwrap_or(0);
+            }
+        }
+        fn write_mem(&mut self, addr: u32, bytes: &[u8]) {
+            for (i, b) in bytes.iter().enumerate() {
+                self.0.insert(addr + i as u32, *b);
+            }
+        }
+    }
+
+    fn word(m: &mut Mem, addr: u32) -> u32 {
+        let mut b = [0u8; 4];
+        m.read_mem(addr, &mut b);
+        u32::from_le_bytes(b)
+    }
+
+    /// Runs `body` over an empty store at tick 77 and the host memory `m`.
+    fn with_cx<T>(m: &mut Mem, body: impl FnOnce(&mut AiCx<'_>) -> T) -> T {
+        let (mut ai, mut objects, mut rng) = (Ai::new(), Objects::default(), Rng::new(1));
+        let (players, game, nav, tags) = (PlayersState::default(), GameState::default(), Nav::default(), AiTags::default());
+        let mut cx = AiCx {
+            ai: &mut ai,
+            objects: &mut objects,
+            players: &players,
+            game: &game,
+            rng: &mut rng,
+            tick: Tick::new(77, 30),
+            tags: &tags,
+            nav: &nav,
+            host: m,
+        };
+        body(&mut cx)
+    }
+
+    const SESSION_AT: u32 = 0x0100_0000;
+
+    fn session(m: &mut Mem, state: u32) {
+        m.write_mem(SESSION, &SESSION_AT.to_le_bytes());
+        m.write_mem(SESSION_AT + 8, &state.to_le_bytes());
+    }
+
+    /// `1e44d2`: sent when `[0x4cf772]` is clear and the session's `+8` is not zero.
+    #[test]
+    fn the_unit_control_gate_reads_the_session() {
+        let mut m = Mem::default();
+        assert!(!with_cx(&mut m, |cx| net_unit_control_wanted(cx)));
+        session(&mut m, 2);
+        assert!(with_cx(&mut m, |cx| net_unit_control_wanted(cx)));
+        m.write_mem(SESSION_HOLD, &[1]);
+        assert!(!with_cx(&mut m, |cx| net_unit_control_wanted(cx)));
+    }
+
+    /// `690d0`: the slot's record takes the tick at `+0x10` and the 0x7c packet bytes at `+0x14`, unless the session's
+    /// state is 3 or 5 or the record's first word is all ones.
+    #[test]
+    fn a_unit_control_is_queued_in_the_slots_record() {
+        let mut packet = UnitControl::default();
+        packet.bytes[0] = 0x86;
+        packet.bytes[0x7b] = 0x5a;
+        let record = SESSION_AT + 0x8fc + 2 * 0x90;
+        let mut m = Mem::default();
+        session(&mut m, 2);
+        m.write_mem(record, &0u32.to_le_bytes());
+        with_cx(&mut m, |cx| f690d0(cx, 2, &packet));
+        assert_eq!(word(&mut m, record + 0x10), 77);
+        assert_eq!(word(&mut m, record + 0x14) & 0xff, 0x86);
+        assert_eq!(word(&mut m, record + 0x14 + 0x78) >> 24, 0x5a);
+        // No record for a slot whose first word is all ones, none in session state 3 or 5.
+        let (mut none, mut busy) = (Mem::default(), Mem::default());
+        session(&mut none, 2);
+        none.write_mem(record, &u32::MAX.to_le_bytes());
+        session(&mut busy, 3);
+        for m in [&mut none, &mut busy] {
+            with_cx(m, |cx| f690d0(cx, 2, &packet));
+            assert_eq!(word(m, record + 0x10), 0);
+        }
+    }
 }

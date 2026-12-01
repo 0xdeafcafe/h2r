@@ -447,7 +447,7 @@ pub async fn unit_control(cx: &mut AiCx<'_>, actor: Handle) {
     let unit_now = cx.actor(actor).unit();
     x::unit::fc6de0(cx, Handle::from_raw(unit_now), &p).await;
     if control_slot != NONE && x::game::net_unit_control_wanted(cx) {
-        x::game::f690d0(cx, &p);
+        x::game::f690d0(cx, control_slot, &p);
     }
 }
 
