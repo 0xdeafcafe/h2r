@@ -21,7 +21,7 @@ crates = [
 about = "XBE to host code: analysis, lifting, IR, the C, Cranelift and WebAssembly back ends, their oracles"
 uses = ["formats"]
 crates = [
-    "analyze", "clif", "emit", "hostfault", "ir", "lift", "opt", "oracle",
+    "analyze", "clif", "emit", "hostfault", "ir", "lift", "lowering", "opt", "oracle",
     "sim-tier", "simd", "sse-oracle", "symbols", "wasmgen", "wasmgen-abi", "x87",
 ]
 

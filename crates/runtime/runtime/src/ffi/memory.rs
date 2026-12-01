@@ -657,11 +657,12 @@ pub unsafe extern "C" fn h2abi_v1_fast_release(exec: *mut crate::ExecCtxOpaque) 
 }
 
 /// Where the inline path's fields lie on this target, from the structures
-/// themselves: what the wasm tier's handlers read through the view the
-/// web runtime puts in each frame (`wasmgen_abi::fastmem`, which
-/// `web-runtime` asserts equal to these when built for wasm32). Byte
-/// offsets: the first four from a [`FastAccess`], the next six from a
-/// [`MemoryShared`], the last two in a `FastPage`.
+/// themselves. Byte offsets: the first four from a [`FastAccess`], the
+/// next seven from a [`MemoryShared`], the last three in a `FastPage`.
+/// Every tier's generated code reads them as
+/// [`lowering::fastmem::Layout`] (docs/recompiler/lowering/lowering.md),
+/// which this target's must equal: asserted below, so a change to one of
+/// the structures fails the build until the shared layout follows it.
 pub mod fast_layout {
     use super::{FastAccess, MemoryData, MemoryShared};
     use crate::guest::FastPage;
@@ -670,6 +671,7 @@ pub mod fast_layout {
     pub const VIEW_ACCESSES: usize = offset_of!(FastAccess, accesses);
     pub const VIEW_BUDGET: usize = offset_of!(FastAccess, budget);
     pub const VIEW_PREEMPT: usize = offset_of!(FastAccess, preempt);
+    pub const GATE: usize = offset_of!(MemoryShared, gate);
     const DATA: usize = offset_of!(MemoryShared, data);
     pub const PAGES: usize = DATA + offset_of!(MemoryData, pages);
     pub const RAM: usize = DATA + offset_of!(MemoryData, ram);
@@ -683,14 +685,25 @@ pub mod fast_layout {
     pub const RAM_SIZE: usize = crate::guest::RAM_SIZE;
     pub const DIRTY_WORDS: usize = super::DIRTY_WORDS;
     pub const SLICE: u32 = crate::preempt::SLICE;
+    pub const GATE_HELD: u32 = super::GATE_HELD;
 }
 
-#[cfg(target_pointer_width = "32")]
+/// This target's structures are the shared layout for its pointer width
+/// (`lowering::fastmem::Layout::HOST`: `WASM32` on wasm32, `NATIVE64` on
+/// a 64-bit host).
 const _: () = {
-    use fast_layout as l;
-    assert!(l::VIEW_MEMORY == 0 && l::VIEW_ACCESSES == 8 && l::VIEW_BUDGET == 16 && l::VIEW_PREEMPT == 24);
-    assert!(l::PAGES == 8 && l::RAM == 12 && l::DIRTY == 16);
-    assert!(l::DIRTY_LO == 16 + 8 * DIRTY_WORDS && l::DIRTY_HI == l::DIRTY_LO + 4 && l::WATCHING == l::DIRTY_HI + 4);
+    use fast_layout as r;
+    use lowering::fastmem as s;
+    const L: s::Layout = s::Layout::HOST;
+    assert!(r::VIEW_MEMORY == L.view_memory as usize && r::VIEW_ACCESSES == L.view_accesses as usize);
+    assert!(r::VIEW_BUDGET == L.view_budget as usize && r::VIEW_PREEMPT == L.view_preempt as usize);
+    assert!(r::GATE == L.gate as usize && r::PAGES == L.pages as usize && r::RAM == L.ram as usize);
+    assert!(r::DIRTY == L.dirty as usize && r::DIRTY_LO == L.dirty_lo as usize);
+    assert!(r::DIRTY_HI == L.dirty_hi as usize && r::WATCHING == L.watching as usize);
+    assert!(r::PAGE_PHYSICAL == L.page_physical as usize && r::PAGE_PERMISSIONS == L.page_permissions as usize);
+    assert!(r::PAGE_SIZE == L.page_size as usize && L.pointer as usize == size_of::<usize>());
+    assert!(r::RAM_SIZE == s::RAM_SIZE as usize && r::DIRTY_WORDS == s::DIRTY_WORDS as usize);
+    assert!(r::SLICE == s::SLICE && r::GATE_HELD == s::GATE_HELD);
 };
 
 #[cfg(target_pointer_width = "64")]

@@ -14,6 +14,8 @@ xbe.workspace = true
 # The machine compile budget the build workers share (budget.rs).
 jobserver = "0.1"
 x87.workspace = true
+# The fast-memory layout every tier reads (the test host's paged view).
+lowering = { workspace = true, default-features = false }
 # Independent execution only for opt-in native-lowering validation.
 oracle = { path = "../oracle", optional = true, features = ["unicorn"] }
 

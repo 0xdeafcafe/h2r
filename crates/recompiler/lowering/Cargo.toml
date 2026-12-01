@@ -1,0 +1,19 @@
+[package]
+name = "lowering"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+description = "The lowering decisions every code generator shares: guest memory in place and direct calls, as one description each backend translates (docs/recompiler/lowering/lowering.md)"
+
+# The layouts and recipes need nothing, so the runtime and wasmgen-abi use
+# them without the IR (default-features = false). `ir` adds the direct-call
+# site classification over lifted control flow.
+[features]
+default = ["ir"]
+ir = ["dep:ir"]
+
+[dependencies]
+ir = { workspace = true, optional = true }
+
+[lints]
+workspace = true

@@ -26,8 +26,9 @@
 //!
 //! Guest memory: a handler built with fast memory reads the view the
 //! runtime put at `cpu + frame::VIEW` ([`fastmem`]) and makes an access
-//! that the view's page table allows in place, in the shared memory;
-//! everything else, and every access while the view is 0, goes through
+//! that the view's page table allows in place, in the shared memory, by
+//! the access recipe every tier shares (`lowering::fastmem`); everything
+//! else, and every access while the view is 0, goes through
 //! `h2abi_v1_read`/`h2abi_v1_write`.
 //!
 //! A handler may invoke another handler of its module itself, on the same
@@ -231,64 +232,60 @@ pub mod frame {
 /// The frame's alignment.
 pub const FRAME_ALIGN: u32 = 16;
 
-/// The fast-memory view at `cpu + frame::VIEW`: the native tier's inline
-/// RAM path (`crates/recompiler/emit/c/h2fastmem.h`) over the runtime's own
-/// structures as wasm32 lays them out (`runtime::ffi::FastAccess`,
-/// `MemoryShared`, `MemoryData`, `guest::FastPage`), byte offsets. The
-/// runtime asserts them when it is built for wasm32
-/// (`runtime::ffi::fast_layout`, checked in `web-runtime`'s
-/// `lifted.rs`).
+/// The fast-memory view at `cpu + frame::VIEW`: the runtime's
+/// `FastAccess`, `MemoryShared` and page table as wasm32 lays them out,
+/// byte offsets. They are [`lowering::fastmem::Layout::WASM32`], the one
+/// description of the runtime's structures every tier reads
+/// (docs/recompiler/lowering/lowering.md); the runtime asserts its own
+/// layout equal to it (`runtime::ffi::fast_layout`).
 ///
-/// An access of `n` bytes at guest `addr` is made in place when the view
-/// is not 0, `addr`'s offset in its 4 KiB page is at most `4096 - n`, the
-/// page table is there, the page's entry has the permission bit
-/// ([`READ`](fastmem::READ) or [`WRITE`](fastmem::WRITE)) and its
-/// physical page lies in RAM. It then counts one access (and sets the
-/// preempt word's slice bit when the count reaches the budget), marks a
-/// written page dirty while the write watch is on, and loads or stores at
-/// `ram + physical + (addr & 4095)`. Anything else is the helper's.
+/// When an access of `n` bytes at guest `addr` is made in place, and what
+/// it then counts and marks, is the access recipe
+/// ([`lowering::fastmem::access`]); the module's `fast_access` function is
+/// that recipe translated. Anything else is the helper's.
 pub mod fastmem {
+    use lowering::fastmem::Layout;
+    const L: Layout = Layout::WASM32;
+
     /// `FastAccess.memory`: the `MemoryShared` (`i32`).
-    pub const VIEW_MEMORY: u32 = 0;
+    pub const VIEW_MEMORY: u32 = L.view_memory;
     /// `FastAccess.accesses`: accesses made in place since the runtime
     /// last settled them (`i64`).
-    pub const VIEW_ACCESSES: u32 = 8;
+    pub const VIEW_ACCESSES: u32 = L.view_accesses;
     /// `FastAccess.budget`: the count at which the slice expires (`i64`;
     /// all ones: never).
-    pub const VIEW_BUDGET: u32 = 16;
+    pub const VIEW_BUDGET: u32 = L.view_budget;
     /// `FastAccess.preempt`: the address of the preempt word (`i32`).
-    pub const VIEW_PREEMPT: u32 = 24;
+    pub const VIEW_PREEMPT: u32 = L.view_preempt;
     /// The preempt word's slice bit (`runtime::preempt::SLICE`).
-    pub const SLICE: u32 = 1;
+    pub const SLICE: u32 = lowering::fastmem::SLICE;
 
-    /// `MemoryShared.data`, from the `MemoryShared`.
-    pub const DATA: u32 = 8;
     /// `MemoryData.pages`, from the `MemoryShared`: the page table, one
     /// [`PAGE_SIZE`] entry per 4 KiB virtual page; 0 while there is none
     /// (`i32`).
-    pub const PAGES: u32 = DATA;
+    pub const PAGES: u32 = L.pages;
     /// `MemoryData.ram`: guest physical address 0 (`i32`).
-    pub const RAM: u32 = DATA + 4;
+    pub const RAM: u32 = L.ram;
     /// `MemoryData.dirty`: one bit per 4 KiB physical page, 64 to an
     /// `i64` word.
-    pub const DIRTY: u32 = DATA + 8;
+    pub const DIRTY: u32 = L.dirty;
     /// `runtime::guest::RAM_SIZE` (`H2_RAM_SIZE`).
-    pub const RAM_SIZE: u32 = 0x0480_0000;
+    pub const RAM_SIZE: u32 = lowering::fastmem::RAM_SIZE;
     /// Words of [`DIRTY`].
-    pub const DIRTY_WORDS: u32 = RAM_SIZE >> 18;
+    pub const DIRTY_WORDS: u32 = lowering::fastmem::DIRTY_WORDS;
     /// `MemoryData.dirty_lo` and `dirty_hi`: the words of [`DIRTY`] that
     /// may be non-zero, `lo..hi` (`i32`s).
-    pub const DIRTY_LO: u32 = DIRTY + 8 * DIRTY_WORDS;
-    pub const DIRTY_HI: u32 = DIRTY_LO + 4;
+    pub const DIRTY_LO: u32 = L.dirty_lo;
+    pub const DIRTY_HI: u32 = L.dirty_hi;
     /// `MemoryData.watching`: bit 0 set while the write watch is on.
-    pub const WATCHING: u32 = DIRTY_HI + 4;
+    pub const WATCHING: u32 = L.watching;
 
     /// `FastPage`: the physical address, then the permission bits.
-    pub const PAGE_PHYSICAL: u32 = 0;
-    pub const PAGE_PERMISSIONS: u32 = 4;
-    pub const PAGE_SIZE: u32 = 8;
-    pub const READ: u32 = 1;
-    pub const WRITE: u32 = 2;
+    pub const PAGE_PHYSICAL: u32 = L.page_physical;
+    pub const PAGE_PERMISSIONS: u32 = L.page_permissions;
+    pub const PAGE_SIZE: u32 = L.page_size;
+    pub const READ: u32 = lowering::fastmem::READ;
+    pub const WRITE: u32 = lowering::fastmem::WRITE;
 }
 
 /// The execution context `ctx` points at: the runtime's, opaque to the

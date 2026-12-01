@@ -13,12 +13,12 @@ use ir::interp::FlatMemory;
 
 /// `H2_RAM_SIZE`: a page's physical address is in place only up to
 /// `RAM_SIZE - 4096`.
-pub const RAM_SIZE: u32 = 0x0480_0000;
+pub const RAM_SIZE: u32 = lowering::fastmem::RAM_SIZE;
 /// One dirty bit per 4 KiB physical page, 64 to a word.
-pub const DIRTY_WORDS: usize = (RAM_SIZE >> 18) as usize;
+pub const DIRTY_WORDS: usize = lowering::fastmem::DIRTY_WORDS as usize;
 /// A page table entry's permission bits.
-pub const READ: u32 = 1;
-pub const WRITE: u32 = 2;
+pub const READ: u32 = lowering::fastmem::READ;
+pub const WRITE: u32 = lowering::fastmem::WRITE;
 
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
@@ -51,12 +51,26 @@ pub(super) struct FastAccess {
     preempt: *const AtomicU32,
 }
 
-#[cfg(target_pointer_width = "64")]
+/// The structures are the runtime's, as every tier reads them
+/// (`lowering::fastmem::Layout::HOST`).
 const _: () = {
     use std::mem::offset_of;
-    assert!(offset_of!(MemoryShared, data) == 8);
-    assert!(size_of::<MemoryData>() == 32 + 8 * DIRTY_WORDS);
-    assert!(size_of::<FastAccess>() == 32);
+    const L: lowering::fastmem::Layout = lowering::fastmem::Layout::HOST;
+    assert!(offset_of!(FastAccess, memory) == L.view_memory as usize);
+    assert!(offset_of!(FastAccess, accesses) == L.view_accesses as usize);
+    assert!(offset_of!(FastAccess, budget) == L.view_budget as usize);
+    assert!(offset_of!(FastAccess, preempt) == L.view_preempt as usize);
+    assert!(offset_of!(MemoryShared, gate) == L.gate as usize);
+    let data = offset_of!(MemoryShared, data);
+    assert!(data + offset_of!(MemoryData, pages) == L.pages as usize);
+    assert!(data + offset_of!(MemoryData, ram) == L.ram as usize);
+    assert!(data + offset_of!(MemoryData, dirty) == L.dirty as usize);
+    assert!(data + offset_of!(MemoryData, dirty_lo) == L.dirty_lo as usize);
+    assert!(data + offset_of!(MemoryData, dirty_hi) == L.dirty_hi as usize);
+    assert!(data + offset_of!(MemoryData, watching) == L.watching as usize);
+    assert!(offset_of!(FastPage, physical) == L.page_physical as usize);
+    assert!(offset_of!(FastPage, permissions) == L.page_permissions as usize);
+    assert!(size_of::<FastPage>() == L.page_size as usize);
 };
 
 /// The view and what it points at. Boxed parts keep their addresses while

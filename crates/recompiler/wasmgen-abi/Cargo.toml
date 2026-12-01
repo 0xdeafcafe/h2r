@@ -5,8 +5,10 @@ version.workspace = true
 license.workspace = true
 description = "The import, memory and section contract between wasmgen's modules and the browser runtime (docs/recompiler/wasmgen/wasm-tier.md)"
 
-# No dependencies: the runtime's wasm32 build and the lifter both use it.
+# The runtime's wasm32 build and the lifter both use it: its one dependency
+# is the layout every tier shares, without the IR.
 [dependencies]
+lowering = { workspace = true, default-features = false }
 
 [lints]
 workspace = true

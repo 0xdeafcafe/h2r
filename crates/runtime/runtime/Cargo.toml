@@ -24,6 +24,9 @@ rustc-hash = { workspace = true }
 libc = { workspace = true }
 # The flat RAM window's fault region (src/window.rs).
 hostfault = { path = "../../recompiler/hostfault" }
+# The fast-memory layout every tier's generated code reads, asserted
+# equal to this target's structures (ffi::fast_layout). No IR.
+lowering = { workspace = true, default-features = false }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Security", "Win32_System_Memory", "Win32_System_SystemInformation"] }

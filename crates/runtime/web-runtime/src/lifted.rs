@@ -124,41 +124,11 @@ impl Frame {
     }
 }
 
-/// The view's layout is the runtime's own structures on wasm32
-/// (`runtime::ffi::fast_layout`); on a 64-bit host the pointers are wider
-/// and no handler reads a view (the test harnesses pass 0).
-#[cfg(target_pointer_width = "32")]
-const _: () = {
-    use abi::fastmem as a;
-    use runtime::ffi::fast_layout as r;
-    assert!(r::VIEW_MEMORY == a::VIEW_MEMORY as usize);
-    assert!(r::VIEW_ACCESSES == a::VIEW_ACCESSES as usize);
-    assert!(r::VIEW_BUDGET == a::VIEW_BUDGET as usize);
-    assert!(r::VIEW_PREEMPT == a::VIEW_PREEMPT as usize);
-    assert!(r::PAGES == a::PAGES as usize);
-    assert!(r::RAM == a::RAM as usize);
-    assert!(r::DIRTY == a::DIRTY as usize);
-    assert!(r::DIRTY_LO == a::DIRTY_LO as usize);
-    assert!(r::DIRTY_HI == a::DIRTY_HI as usize);
-    assert!(r::WATCHING == a::WATCHING as usize);
-    assert!(r::PAGE_PHYSICAL == a::PAGE_PHYSICAL as usize);
-    assert!(r::PAGE_PERMISSIONS == a::PAGE_PERMISSIONS as usize);
-    assert!(r::PAGE_SIZE == a::PAGE_SIZE as usize);
-};
-
-/// What holds on every target: the sizes and bits that are not pointers.
-const _: () = {
-    use abi::fastmem as a;
-    use runtime::ffi::fast_layout as r;
-    assert!(r::RAM_SIZE == a::RAM_SIZE as usize);
-    assert!(r::DIRTY_WORDS == a::DIRTY_WORDS as usize);
-    assert!(r::PAGE_SIZE == a::PAGE_SIZE as usize);
-    assert!(r::PAGE_PHYSICAL == a::PAGE_PHYSICAL as usize);
-    assert!(r::PAGE_PERMISSIONS == a::PAGE_PERMISSIONS as usize);
-    assert!(r::SLICE == a::SLICE);
-    assert!(r::VIEW_ACCESSES == a::VIEW_ACCESSES as usize);
-    assert!(r::VIEW_BUDGET == a::VIEW_BUDGET as usize);
-};
+// The view's layout (`wasmgen_abi::fastmem`) is
+// `lowering::fastmem::Layout::WASM32`, which the runtime asserts equal to
+// its own structures when built for wasm32 (`runtime::ffi::fast_layout`);
+// on a 64-bit host the pointers are wider and no handler reads a view (the
+// test harnesses pass 0).
 
 /// Run `f` (one handler call on `frame`) with the context's fast-memory
 /// view in the frame when `fast` (`h2abi_v1_fast_acquire`: none while

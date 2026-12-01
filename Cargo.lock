@@ -1299,7 +1299,12 @@ dependencies = [
  "iced-x86",
  "ir",
  "lift",
+ "lowering",
  "timeline",
+ "wasmgen",
+ "wasmgen-abi",
+ "wasmi",
+ "x87",
  "xbe",
 ]
 
@@ -2378,6 +2383,7 @@ dependencies = [
  "libc",
  "libloading",
  "lift",
+ "lowering",
  "opt",
  "oracle",
  "runtime",
@@ -4779,6 +4785,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "lowering"
+version = "0.1.0"
+dependencies = [
+ "ir",
+]
+
+[[package]]
 name = "lsp-server"
 version = "0.7.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6735,6 +6748,7 @@ dependencies = [
  "iced-x86",
  "libc",
  "logging",
+ "lowering",
  "map",
  "runtime-test-probe",
  "rustc-hash 2.1.3",
@@ -9466,6 +9480,7 @@ dependencies = [
  "iced-x86",
  "ir",
  "lift",
+ "lowering",
  "wasm-encoder",
  "wasmgen-abi",
  "wasmi",
@@ -9478,6 +9493,9 @@ dependencies = [
 [[package]]
 name = "wasmgen-abi"
 version = "0.1.0"
+dependencies = [
+ "lowering",
+]
 
 [[package]]
 name = "wasmi"

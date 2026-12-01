@@ -4,7 +4,7 @@ The contract between the WebAssembly modules `wasmgen` makes and the browser run
 
 ## Where it sits
 
-`recompiler` domain. No dependencies, so the runtime's wasm32 build uses it as it is. Used by `wasmgen`.
+`recompiler` domain. Its one dependency is `lowering` without the IR (the fast-memory layout every tier shares), so the runtime's wasm32 build uses it as it is. Used by `wasmgen`.
 
 ## Tests
 

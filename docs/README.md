@@ -51,6 +51,7 @@ follow [meta/docs-style.md](meta/docs-style.md).
 - [sse-oracle.md](recompiler/sse-oracle/sse-oracle.md): SSE/MMX results measured on Rosetta 2 (`crates/recompiler/sse-oracle`)
 - [cranelift-tier.md](recompiler/clif/cranelift-tier.md): Cranelift fast start, the background clang build and the shared module contract
 - [wasm-tier.md](recompiler/wasmgen/wasm-tier.md): the WebAssembly backend, its import contract (`wasmgen-abi`) and the lift from XBE bytes in the browser
+- [lowering.md](recompiler/lowering/lowering.md): the lowering decisions the back ends share (guest memory in place, direct calls) as recipes each one translates, and the runtime layout they read
 - [dispatch-coverage.md](recompiler/analyze/dispatch-coverage.md): indirect-dispatch coverage of the campaign's main tables, and how to reproduce it
 - [xdk-libraries.md](recompiler/symbols/xdk-libraries.md): how `h2 symbols` identifies statically linked XDK library code
 - [BUILD-CACHE.md](recompiler/emit/build-cache.md): generated-source and object caches, locking, iteration builds, `H2_EMIT_TARGET`; read before changing the build

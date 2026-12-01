@@ -38,7 +38,9 @@ workspace_library(
     package = "wasmgen-abi",
     tree = ":lib-tree",
     version = "0.1.0",
-    deps = [],
+    deps = [
+        "//crates/recompiler/lowering:lowering",
+    ],
 )
 
 workspace_test(
@@ -51,5 +53,7 @@ workspace_test(
     package = "wasmgen-abi",
     tree = ":test-tree",
     version = "0.1.0",
-    deps = [],
+    deps = [
+        "//crates/recompiler/lowering:lowering",
+    ],
 )

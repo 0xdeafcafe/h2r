@@ -46,7 +46,8 @@ draw = ["services", "dep:native-render", "dep:gfx", "game/gpu", "dep:wasm-bindge
 [dependencies]
 background = { path = "../background" }
 # The contract with the lifted module (docs/recompiler/wasmgen/wasm-tier.md): imports,
-# frame, registry and strings sections. No dependencies of its own.
+# frame, registry and strings sections; its one dependency is the shared
+# fast-memory layout (lowering, without the IR).
 wasmgen-abi.workspace = true
 runtime = { workspace = true, optional = true }
 # No default features: zstd is C (docs/runtime/web-runtime/web-runtime.md).
