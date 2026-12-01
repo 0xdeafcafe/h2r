@@ -490,7 +490,8 @@ impl StepHost for StepCalls {
     }
 
     async fn refresh_done(&mut self, b: &mut ObjectRecord) {
-        self.call_body("refresh done b8b70", b, GuestCall::new(REFRESH_DONE)).await;
+        let object = self.object;
+        self.call_body("refresh done b8b70", b, GuestCall::new(REFRESH_DONE).esi(object)).await;
     }
 
     async fn delete(&mut self, object: u32) {
