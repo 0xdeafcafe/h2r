@@ -12,6 +12,7 @@
 use guest_layout::memory::{GuestMemory, MemFault};
 
 use super::leaves::{object_body, object_leaves};
+use super::unit_lists::{object_lights, record_prediction, unlink_light};
 
 /// The object array pointer (`[0x004e0300]`), the game time block pointer
 /// (`[0x00510c54]`, the tick at `+8`), the descriptor table of the unit
@@ -282,9 +283,9 @@ fn marked(m: &mut dyn GuestMemory, object: u32) -> Result<bool, MemFault> {
 /// for deletion or whose body is hidden does. With body `+4` bit 4, each of
 /// the attachment records (`+0x11e`, count `+0x11c >> 3`, 8 bytes: a type
 /// byte, a light datum) of type 0 with a light unlinks it from the light
-/// lists (`0xc3220`, with `lights`) and links it back (`0xc2d00`, with
-/// `lists`); bit 6 is the object lights `0xc1720`; those three callees are
-/// named gaps, reached only by a body that has the bit. Then the first child
+/// lists (`0xc3220`, with `lights`, ported in `unit_lists`) and links it
+/// back (`0xc2d00`, with `lists`, a named gap); bit 6 is the object lights
+/// `0xc1720` (`unit_lists::object_lights`). Then the first child
 /// (`+0x10`) recursively with `(lights, lists, 1, ignore)` and, with
 /// `recurse`, the next sibling (`+0xc`) in the same call.
 pub(super) fn refresh_attachments(
@@ -315,7 +316,7 @@ pub(super) fn refresh_attachments(
                 let light = m.u32(record.wrapping_add(4))?;
                 if m.u8(record)? == 0 && light != u32::MAX {
                     if lights {
-                        logging::gap!((), "attachment refresh: the light unlink 0xc3220 (light {light:#x}) of 0xbef30 is not ported: no lifted fallback");
+                        unlink_light(m, light)?;
                     }
                     if lists {
                         logging::gap!((), "attachment refresh: the light link 0xc2d00 (light {light:#x}) of 0xbef30 is not ported: no lifted fallback");
@@ -325,7 +326,7 @@ pub(super) fn refresh_attachments(
             }
         }
         if flags >> 6 & 1 != 0 {
-            logging::gap!((), "attachment refresh: the object lights 0xc1720 (object {object:#x}) of 0xbef30 is not ported: no lifted fallback");
+            object_lights(m, object, lights, lists)?;
         }
         let child = m.u32(body.wrapping_add(0x10))?;
         if child != u32::MAX {
@@ -339,20 +340,6 @@ pub(super) fn refresh_attachments(
             return Ok(());
         }
         object = next;
-    }
-    Ok(())
-}
-
-/// `0x000b8b70(unit: esi)`: the prediction record. It does nothing unless
-/// the root-flag bit `6` of the slot's flag byte (`+2`) and body `+4` bit 9
-/// are both set; the record itself (`0xb88e0` into `0xb8b70`'s buffer, then
-/// `0x1cadf0` over the table `0x4de2e0`) is a named gap.
-fn record_prediction(m: &mut dyn GuestMemory, unit: u32) -> Result<(), MemFault> {
-    let data = m.u32(m.u32(OBJECTS)?.wrapping_add(0x44))?;
-    let slot = data.wrapping_add((unit & 0xffff).wrapping_mul(12));
-    let body = m.u32(slot.wrapping_add(8))?;
-    if m.u8(slot.wrapping_add(2))? >> 6 & 1 != 0 && m.u32(body.wrapping_add(4))? >> 9 & 1 != 0 {
-        logging::gap!((), "seat exit: the prediction record 0xb8b70 (unit {unit:#x}) is not ported: no lifted fallback");
     }
     Ok(())
 }
@@ -735,14 +722,5 @@ mod tests {
         g.put_u8(BODY + 4, 1).put_u8(SLOTS + 2, 0x40);
         assert!(set_attached(&mut g, 0, false).is_err(), "the unhide touches the child too");
         assert_eq!(g.u8(BODY + 4).unwrap() & 1, 0, "the bit is cleared before the touch");
-    }
-
-    #[test]
-    fn the_prediction_record_waits_for_the_root_bit_and_the_net_bit() {
-        let mut g = guest();
-        record_prediction(&mut g, 0).unwrap();
-        g.put_u8(SLOTS + 2, 0x40).put_u32(BODY + 4, 0x200);
-        let gap = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| record_prediction(&mut g, 0)));
-        assert!(gap.is_err(), "both bits set reach the named gap");
     }
 }

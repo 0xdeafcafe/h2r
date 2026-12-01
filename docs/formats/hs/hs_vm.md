@@ -363,7 +363,7 @@ Ported evaluators (each read against `h2 disasm`):
 | | `0x2a2580`, `0x2a2660` | `object_set_shield` (the fraction clamped to 0..1, a NaN kept, times the body's full shield), `object_set_shield_stun_infinite` |
 | | `0x2a2140`, `0x2a21e0`, `0x2a2230` | object flag bits 19, 21, 24 (`+4`) set from a boolean (callees `0xbbf40`, `0xbc150`, `0xbbf80`) |
 | | `0x2a1920`, `0x2a19a0`, `0x2a1b50` | the byte `+0x19` bits 1 and 0, the byte `+0xc0` bit 7 (which a true argument clears) |
-| | `0x2a1610` | `object_hide` (`0xb9c60`: body flag bit 0, the attachment refresh `0xbef30` in Rust, its light and object-light callees `0xc3220`/`0xc2d00`/`0xc1720` and the prediction record `0xb8b70`'s body named gaps, each reached only by a body that has the bit) |
+| | `0x2a1610` | `object_hide` (`0xb9c60`: body flag bit 0, the attachment refresh `0xbef30`, the light unlink `0xc3220`, the object lights `0xc1720` and the prediction record `0xb8b70` in Rust (`hs_runtime/host/unit_lists.rs`); the light link `0xc2d00` is a named gap, reached only by a body that has the bit) |
 | | `0x2a20c0`, `0x2a2100` | `object_cannot_take_damage`, `object_can_take_damage` (`0xd87e0`: bit 7 of the word `+0x10a` over the list, then the children with flag bit 26) |
 | | `0x2a2610` | `object_set_shield_stun` (the tick rate times the real, `fistp`, clamped to 0..0x7ffe) |
 | | `0x2a4780`, `0x2a46b0`, `0x2a4a20` | the device float `+0x134`, device word `+0x1cc` bits 4 and 2 (checked, type mask `0x80`) |
@@ -539,7 +539,7 @@ animation transition `0x10f430`, the attach flag `0xb9c60` (with `0xb9d20`),
 the seat request builders `0xd12b0`/`0xd1360`, the pending-bit clear
 `0xe69c0`, the action cancel `0xce040`, the seat event `0xa8b10` and the
 actor exit order `0x1bba20`; the teardown around them (the detach
-`0xb9a90`/`0xb9b90`, the prediction record `0xb8b70`'s body, the animation state
+`0xb9a90`/`0xb9b90`, the animation state
 machine `0x1cd070` and its calls, the lookups `0xcbd50`/`0xcdeb0`, the calls
 `0xe8720`, `0xee460`, `0xcc810`, `0xe0070`, `0xbd020`, `0x1bba70`,
 `0x1bbcc0`, `0xdb670`, `0xd1000`, `0x114240`, the event record `0xb5a70`,
