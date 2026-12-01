@@ -7,7 +7,7 @@ use std::collections::{BTreeSet, HashMap};
 
 use cranelift_codegen::ir::condcodes::IntCC;
 use cranelift_codegen::ir::{
-    self as cir, AbiParam, ArgumentPurpose, AtomicRmwOp, Block, InstBuilder, MemFlagsData, Signature, StackSlotData,
+    self as cir, AbiParam, ArgumentPurpose, Block, InstBuilder, MemFlagsData, Signature, StackSlotData,
     StackSlotKind, TrapCode, Type, types,
 };
 use cranelift_codegen::isa::CallConv;
@@ -19,6 +19,7 @@ use ir::{
 };
 
 use crate::abi::*;
+use lowering::steps::{Env, Recipe, Walked, walk, walk_after};
 
 /// Why a function could not be lowered.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -993,8 +994,8 @@ impl<'a, 'b> Lower<'a, 'b> {
         self.b.ins().symbol_value(types::I64, gv)
     }
 
-    /// A guest load: in place where the view allows it ([`Lower::fast_host`]),
-    /// else through `h2abi_v1_read`.
+    /// A guest load: in place where the shared access recipe allows it
+    /// ([`Lower::fast_host`]), else through `h2abi_v1_read`.
     fn guest_load(&mut self, pc: u32, a: cir::Value, w: Width) -> R<cir::Value> {
         let n = w.bytes();
         if n == 0 {
@@ -1007,7 +1008,7 @@ impl<'a, 'b> Lower<'a, 'b> {
         let (slow, done) = (self.b.create_block(), self.b.create_block());
         self.b.append_block_param(done, t);
         self.b.set_cold_block(slow);
-        let (mem, host) = self.fast_host(a, n, fastmem::READ, slow);
+        let (recipe, mut env, host) = self.fast_host(a, n, false, slow);
         let g = mf();
         let v = match w {
             Width::W80 | Width::W128 => {
@@ -1021,7 +1022,7 @@ impl<'a, 'b> Lower<'a, 'b> {
             }
             _ => self.b.ins().load(t, g, host, 0),
         };
-        self.fast_done(mem);
+        self.fast_after(recipe, &mut env, a, slow);
         self.b.ins().jump(done, &[cir::BlockArg::Value(v)]);
 
         self.b.switch_to_block(slow);
@@ -1059,7 +1060,7 @@ impl<'a, 'b> Lower<'a, 'b> {
         }
         let (slow, done) = (self.b.create_block(), self.b.create_block());
         self.b.set_cold_block(slow);
-        let (mem, host) = self.fast_host(a, n, fastmem::WRITE, slow);
+        let (recipe, mut env, host) = self.fast_host(a, n, true, slow);
         let g = mf();
         match w {
             Width::W80 | Width::W128 => {
@@ -1075,7 +1076,7 @@ impl<'a, 'b> Lower<'a, 'b> {
                 self.b.ins().store(g, v, host, 0);
             }
         }
-        self.fast_done(mem);
+        self.fast_after(recipe, &mut env, a, slow);
         self.b.ins().jump(done, &[]);
 
         self.b.switch_to_block(slow);
@@ -1098,129 +1099,35 @@ impl<'a, 'b> Lower<'a, 'b> {
         self.if_leave(st, |l| l.exit_now(FAULT, ENTRY, V::C(0), V::C(0), st.into(), V::C(pc)));
     }
 
-    /// The inline RAM path's check, `h2fastmem.h`'s `h2_fast_copy`: may
-    /// `n` bytes at guest `a` be accessed in place with `need`
-    /// ([`fastmem::READ`] or [`fastmem::WRITE`])? Jumps to `slow` having
-    /// accessed nothing (and not holding the gate) when there is no view,
-    /// the span crosses its page, the gate is not entirely clear (held, or
-    /// a Rust guard waiting for it), there is no page table, the page's
-    /// entry lacks the permission (unmapped, MMIO, or a page the runtime
-    /// watches: trap, journal) or its physical page is not wholly in RAM.
-    /// Otherwise it goes on holding the gate, with a store's physical page
-    /// marked dirty while the write watch is on, and answers the shared
-    /// memory and the host address; the caller accesses there and calls
-    /// [`Lower::fast_done`].
-    fn fast_host(&mut self, a: cir::Value, n: u32, need: u32, slow: Block) -> (cir::Value, cir::Value) {
-        let (q, i, f) = (types::I64, types::I32, mf());
+    /// The inline RAM path: the shared access recipe
+    /// (`lowering::fastmem::access`, the view's checks, its count and a
+    /// store's dirty bit) for `n` bytes at guest `a`, translated in place
+    /// ([`crate::recipe`]). Every failed check goes to `slow` having
+    /// accessed nothing and not holding the gate. Otherwise it goes on
+    /// holding the gate and answers the host address; the caller accesses
+    /// there and calls [`Lower::fast_after`].
+    fn fast_host(
+        &mut self,
+        a: cir::Value,
+        n: u32,
+        write: bool,
+        slow: Block,
+    ) -> (&'static Recipe, Env<cir::Value>, cir::Value) {
         let view = self.view.expect("the view is acquired at entry");
-        let next = |l: &mut Self, ok: cir::Value, bad: Block| {
-            let go = l.b.create_block();
-            l.b.ins().brif(ok, go, &[], bad, &[]);
-            l.b.switch_to_block(go);
-        };
-        let has = self.b.ins().icmp_imm_u(IntCC::NotEqual, view, 0i64);
-        next(self, has, slow);
-        let off = self.b.ins().band_imm_u(a, 0xfffi64);
-        let fits = self.b.ins().icmp_imm_u(IntCC::UnsignedLessThanOrEqual, off, i64::from(4096 - n));
-        next(self, fits, slow);
-        let mem = self.b.ins().load(q, f, view, fastmem::VIEW_MEMORY);
-        let (zero, held) = (self.i32c(0), self.i32c(fastmem::GATE_HELD));
-        let gate = self.b.ins().iadd_imm_u(mem, i64::from(fastmem::GATE));
-        let was = self.b.ins().atomic_cas(f, gate, zero, held);
-        let taken = self.b.ins().icmp_imm_u(IntCC::Equal, was, 0i64);
-        next(self, taken, slow);
-
-        // Holding the gate: every way to the helper lets it go first.
-        let held = self.b.current_block().expect("in a block");
-        let release = self.b.create_block();
-        self.b.set_cold_block(release);
-        self.b.switch_to_block(release);
-        self.gate_release(mem);
-        self.b.ins().jump(slow, &[]);
-        self.b.switch_to_block(held);
-        let pages = self.b.ins().load(q, f, mem, fastmem::PAGES);
-        let table = self.b.ins().icmp_imm_u(IntCC::NotEqual, pages, 0i64);
-        next(self, table, release);
-        let page = self.b.ins().ushr_imm_u(a, 12i64);
-        let page = self.b.ins().uextend(q, page);
-        let at = self.b.ins().imul_imm_u(page, i64::from(fastmem::PAGE_SIZE));
-        let entry = self.b.ins().iadd(pages, at);
-        let physical = self.b.ins().load(i, f, entry, fastmem::PAGE_PHYSICAL);
-        let permissions = self.b.ins().load(i, f, entry, fastmem::PAGE_PERMISSIONS);
-        let allowed = self.b.ins().band_imm_u(permissions, i64::from(need));
-        let allowed = self.b.ins().icmp_imm_u(IntCC::NotEqual, allowed, 0i64);
-        let in_ram =
-            self.b.ins().icmp_imm_u(IntCC::UnsignedLessThanOrEqual, physical, i64::from(fastmem::RAM_SIZE - 4096));
-        let ok = self.b.ins().band(allowed, in_ram);
-        next(self, ok, release);
-
-        if need == fastmem::WRITE {
-            // h2_mark_dirty: the physical page's bit, and the bitmap's
-            // lo/hi words, while the write watch is on.
-            let watching = self.b.ins().load(i, f, mem, fastmem::WATCHING);
-            let on = self.b.ins().band_imm_u(watching, 1i64);
-            let (mark, cont) = (self.b.create_block(), self.b.create_block());
-            self.b.set_cold_block(mark);
-            self.b.ins().brif(on, mark, &[], cont, &[]);
-            self.b.switch_to_block(mark);
-            let p = self.b.ins().ushr_imm_u(physical, 12i64);
-            let word = self.b.ins().ushr_imm_u(p, 6i64);
-            let bit = self.b.ins().band_imm_u(p, 63i64);
-            let bit = self.b.ins().uextend(q, bit);
-            let one = self.b.ins().iconst(q, 1);
-            let bit = self.b.ins().ishl(one, bit);
-            let w64 = self.b.ins().uextend(q, word);
-            let at = self.b.ins().ishl_imm_u(w64, 3i64);
-            let at = self.b.ins().iadd(mem, at);
-            let old = self.b.ins().load(q, f, at, fastmem::DIRTY);
-            let new = self.b.ins().bor(old, bit);
-            self.b.ins().store(f, new, at, fastmem::DIRTY);
-            let lo = self.b.ins().load(i, f, mem, fastmem::DIRTY_LO);
-            let lo = self.b.ins().umin(lo, word);
-            self.b.ins().store(f, lo, mem, fastmem::DIRTY_LO);
-            let hi = self.b.ins().load(i, f, mem, fastmem::DIRTY_HI);
-            let end = self.b.ins().iadd_imm_u(word, 1i64);
-            let hi = self.b.ins().umax(hi, end);
-            self.b.ins().store(f, hi, mem, fastmem::DIRTY_HI);
-            self.b.ins().jump(cont, &[]);
-            self.b.switch_to_block(cont);
-        }
-        let ram = self.b.ins().load(q, f, mem, fastmem::RAM);
-        let physical = self.b.ins().uextend(q, physical);
-        let off = self.b.ins().uextend(q, off);
-        let host = self.b.ins().iadd(ram, physical);
-        let host = self.b.ins().iadd(host, off);
-        (mem, host)
+        let r = crate::recipe::access(write, n);
+        let mut env = Env::new(r);
+        let params = [view, a];
+        let mut t = crate::recipe::Clif::new(&mut self.b, &params, slow);
+        let Walked::Done(Some(host)) = walk(r, &mut t, &mut env) else { unreachable!("a code generator walks to the end") };
+        (r, env, host)
     }
 
-    /// `H2_GATE_RELEASE`: clear the held bit alone, so a waiting guard is next.
-    fn gate_release(&mut self, mem: cir::Value) {
-        let gate = self.b.ins().iadd_imm_u(mem, i64::from(fastmem::GATE));
-        let keep = self.i32c(!fastmem::GATE_HELD);
-        self.b.ins().atomic_rmw(types::I32, mf(), AtomicRmwOp::And, gate, keep);
-    }
-
-    /// After an access in place: let the gate go and charge it
-    /// (`h2_fast_charge`: the access that reaches the budget sets the
-    /// preempt word's slice bit).
-    fn fast_done(&mut self, mem: cir::Value) {
-        let (q, f) = (types::I64, mf());
-        self.gate_release(mem);
+    /// After an access in place: the recipe's after-steps (the gate let go).
+    fn fast_after(&mut self, r: &Recipe, env: &mut Env<cir::Value>, a: cir::Value, slow: Block) {
         let view = self.view.expect("the view is acquired at entry");
-        let n = self.b.ins().load(q, f, view, fastmem::VIEW_ACCESSES);
-        let n = self.b.ins().iadd_imm_u(n, 1i64);
-        self.b.ins().store(f, n, view, fastmem::VIEW_ACCESSES);
-        let budget = self.b.ins().load(q, f, view, fastmem::VIEW_BUDGET);
-        let spent = self.b.ins().icmp(IntCC::Equal, n, budget);
-        let (expire, cont) = (self.b.create_block(), self.b.create_block());
-        self.b.set_cold_block(expire);
-        self.b.ins().brif(spent, expire, &[], cont, &[]);
-        self.b.switch_to_block(expire);
-        let preempt = self.b.ins().load(q, f, view, fastmem::VIEW_PREEMPT);
-        let bit = self.i32c(fastmem::SLICE);
-        self.b.ins().atomic_rmw(types::I32, f, AtomicRmwOp::Or, preempt, bit);
-        self.b.ins().jump(cont, &[]);
-        self.b.switch_to_block(cont);
+        let params = [view, a];
+        let mut t = crate::recipe::Clif::new(&mut self.b, &params, slow);
+        walk_after(r, &mut t, env);
     }
 
     fn atomic(&mut self, insn: &IrInsn, a: &Atomic) -> R<()> {

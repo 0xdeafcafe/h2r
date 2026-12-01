@@ -43,20 +43,12 @@ impl Bridge {
 }
 
 // The fast tier's inline RAM path reads the runtime's fast-memory view at
-// fixed offsets (`clif::abi::fastmem`, docs/recompiler/clif/cranelift-tier.md
-// section 3.5): they are the runtime's, and the bridge field its
-// installer copies is this bridge's `fast_acquire`.
+// the shared layout (`clif::abi::FAST_LAYOUT`, `lowering::fastmem::Layout`,
+// which the runtime asserts its structures equal to), and the bridge field
+// its installer copies is this bridge's `fast_acquire`.
 #[cfg(all(feature = "desktop-runtime", target_pointer_width = "64"))]
 const _: () = {
-    use clif::abi::fastmem as c;
-    use runtime::ffi::fast_layout as r;
-    assert!(c::VIEW_MEMORY as usize == r::VIEW_MEMORY && c::VIEW_ACCESSES as usize == r::VIEW_ACCESSES);
-    assert!(c::VIEW_BUDGET as usize == r::VIEW_BUDGET && c::VIEW_PREEMPT as usize == r::VIEW_PREEMPT);
-    assert!(c::PAGES as usize == r::PAGES && c::RAM as usize == r::RAM && c::DIRTY as usize == r::DIRTY);
-    assert!(c::DIRTY_LO as usize == r::DIRTY_LO && c::DIRTY_HI as usize == r::DIRTY_HI && c::WATCHING as usize == r::WATCHING);
-    assert!(c::PAGE_PHYSICAL as usize == r::PAGE_PHYSICAL && c::PAGE_PERMISSIONS as usize == r::PAGE_PERMISSIONS);
-    assert!(c::PAGE_SIZE as usize == r::PAGE_SIZE && c::RAM_SIZE as usize == r::RAM_SIZE);
-    assert!(c::DIRTY_WORDS as usize == r::DIRTY_WORDS && c::SLICE == r::SLICE);
+    assert!(clif::abi::FAST_LAYOUT.pointer == 8 && clif::abi::FAST_LAYOUT.gated);
     assert!(std::mem::offset_of!(Bridge, fast_acquire) == clif::abi::BOOT_FAST_ACQUIRE * 8);
 };
 

@@ -15,6 +15,7 @@ pub mod abi;
 pub mod cache;
 pub mod lower;
 pub mod module;
+mod recipe;
 mod x87;
 
 use std::collections::BTreeMap;

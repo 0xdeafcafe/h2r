@@ -112,35 +112,9 @@ pub fn slot(name: &str) -> Option<usize> {
         .or_else(|| emit::host::X87_BRIDGE_SYMBOLS.iter().position(|n| *n == name).map(|i| X87_SLOT + i))
 }
 
-/// The fast-memory view `h2abi_v1_fast_acquire` lends (`h2fastmem.h`'s
-/// `H2FastAccess` and `H2MemoryShared`, `runtime::ffi::FastAccess` and
-/// `MemoryShared`) on a 64-bit host, byte offsets: the first four from the
-/// view, the next six from the shared memory it points at, the last two
-/// in a page table entry. `recomp`'s fast-tier test asserts them equal to
-/// `runtime::ffi::fast_layout`.
-pub mod fastmem {
-    pub const VIEW_MEMORY: i32 = 0;
-    pub const VIEW_ACCESSES: i32 = 8;
-    pub const VIEW_BUDGET: i32 = 16;
-    pub const VIEW_PREEMPT: i32 = 24;
-    /// The gate word, first in the shared memory: bit 0 held, bit 1 a Rust
-    /// guard waiting. Generated code takes only a clear gate.
-    pub const GATE: i32 = 0;
-    pub const GATE_HELD: u32 = 1;
-    pub const PAGES: i32 = 8;
-    pub const RAM: i32 = 16;
-    pub const DIRTY: i32 = 24;
-    /// `H2_RAM_SIZE`.
-    pub const RAM_SIZE: u32 = 0x0480_0000;
-    pub const DIRTY_WORDS: u32 = RAM_SIZE >> 18;
-    pub const DIRTY_LO: i32 = DIRTY + 8 * DIRTY_WORDS as i32;
-    pub const DIRTY_HI: i32 = DIRTY_LO + 4;
-    pub const WATCHING: i32 = DIRTY_HI + 4;
-    pub const PAGE_PHYSICAL: i32 = 0;
-    pub const PAGE_PERMISSIONS: i32 = 4;
-    pub const PAGE_SIZE: u32 = 8;
-    pub const READ: u32 = 1;
-    pub const WRITE: u32 = 2;
-    /// The preempt word's slice bit, set by the access that reaches the budget.
-    pub const SLICE: u32 = 1;
-}
+/// The fast-memory view `h2abi_v1_fast_acquire` lends: the runtime's
+/// structures on a 64-bit host, [`lowering::fastmem::Layout::NATIVE64`]
+/// (docs/recompiler/lowering/lowering.md), which the runtime asserts its
+/// own layout equal to (`runtime::ffi::fast_layout`). What a handler does
+/// with it is the shared access recipe (`lowering::fastmem::access`).
+pub const FAST_LAYOUT: lowering::fastmem::Layout = lowering::fastmem::Layout::NATIVE64;

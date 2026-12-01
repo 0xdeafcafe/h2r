@@ -210,39 +210,32 @@ inline RAM path"). The view is null with fast memory off, in a
 flat-RAM runtime, or in a host that lends none (the table's slot before
 an installer fills it answers null).
 
-Every guest load and store then tries the inline path in place
-(`clif::lower`'s `fast_host`, the sequence of `h2fastmem.h`'s
-`h2_fast_copy`): a view, a span inside its 4 KiB page, the gate taken
-from entirely clear (an atomic compare-and-swap of 0 to held), a page
-table, the page's permission bit and a physical page inside RAM. Then
-the width (1, 2, 4, 8, 10 or 16 bytes) is loaded or stored at `ram +
-physical + offset`; a store while the write watch is on first sets its
-physical page's dirty bit and widens `dirty_lo`/`dirty_hi`. The gate is
-released (its held bit alone, so a waiting Rust guard is next) and the
-access is counted in the view; the one that reaches the view's budget
-sets the preempt word's slice bit. The runner settles the count after
-the handler returns (`ffi::call_native`). The handler takes the gate per
-access, never across one: nothing else changes the view's page table,
-RAM pointer or watch flag while it is held.
+Every guest load and store then runs the shared access recipe in place
+(`lowering::fastmem::access` on the `NATIVE64` layout, translated by
+`clif::recipe` from `clif::lower`'s `fast_host`;
+[lowering.md](../lowering/lowering.md), "Guest memory"): its checks, the
+gate taken from entirely clear, the access counted and a written page
+marked dirty, then the width (1, 2, 4, 8, 10 or 16 bytes) loaded or stored
+at the address it answers and the gate let go. The runner settles the
+count after the handler returns (`ffi::call_native`). The handler takes
+the gate per access, never across one.
 
-Anything else (no view, a page crossing, a gate held or wanted, an
-unmapped page or MMIO, a page whose bit the runtime cleared to watch it
-(trap, journal), a physical page past RAM) releases the gate if it was
-taken and calls the checked accessor, in a cold block:
-`h2abi_v1_read(ctx, pc, addr, width, 1, buf)` with `buf` a stack slot,
-and `h2abi_v1_write` likewise. A non-zero status is the event id; the
-handler leaves through the exit with `FAULT`. `Segment::Fs` adds
-`cpu->fs_base`. There is no access accounting: the fast path charges one
-per access, as the helpers do.
+A failed check goes to a cold block, through one that lets the gate go
+once it is held, and calls the checked accessor:
+`h2abi_v1_read(ctx, pc, addr, width, 1, buf)` with `buf` a stack slot, and
+`h2abi_v1_write` likewise. A non-zero status is the event id; the handler
+leaves through the exit with `FAULT`. `Segment::Fs` adds `cpu->fs_base`.
+There is no access accounting: the fast path charges one per access, as
+the helpers do.
 
 `H2_FASTMEM=0` at the fast build, as at clang's, lowers every access to
 the checked accessor and asks for no view (`clif::lower::fast_memory`,
 `Shape::fast_memory`); the object cache's key includes it.
 
-The offsets the sequence reads are `clif::abi::fastmem`, for a 64-bit
-host; `recomp::shim` asserts at compile time that they are
-`runtime::ffi::fast_layout`'s and that the boot bridge's `fast_acquire`
-is the field the installer copies.
+The offsets the recipe reads are `clif::abi::FAST_LAYOUT`
+(`lowering::fastmem::Layout::NATIVE64`), which the runtime asserts equal
+to its structures (`runtime::ffi::fast_layout`); `recomp::shim` asserts
+that the boot bridge's `fast_acquire` is the field the installer copies.
 
 ### 3.6 Control flow and transfers
 
@@ -430,7 +423,9 @@ A function the backend cannot lower (an unsupported construct, a Cranelift verif
   access that reaches the budget sets the slice bit.
   `cranelift_in_place_matches_the_interpreter_and_c` in `differential.rs`
   runs every fixture with the paged view in both the Cranelift and the
-  clang module.
+  clang module, and `tests/tiers.rs` adds the wasm tier with its view:
+  all four end alike, and the Cranelift and wasm tiers, on the same
+  recipe, make the same accesses in place.
 - `emit::compile`'s unit tests check that the link's arguments compile
   nothing for any target; `clif`'s that every import has its own table
   slot; `ir::interp`'s that the SSE helper reads operands at their widths
