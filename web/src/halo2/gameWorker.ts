@@ -12,6 +12,7 @@
 // frame on the canvas. The disc is read with FileReaderSync, a few
 // kilobytes at a time, as worker.ts reads it for h2-web.
 
+import { agentUrl, bindAgent, connectAgent, type AgentRuntime } from "./agentLink";
 import { cachedLift, entryName, opfsStore } from "./liftCache";
 import { functionImports, functionTable, liftStage, outcomeName, parseStep, quitOf, runnable, runtimeWasmUrl, sizeOf, type GameReply, type GameRequest } from "./liftedRun";
 import { liveNet } from "./liveNet";
@@ -56,6 +57,11 @@ interface Runtime {
   h2rt_input_release?(): number;
   /** Feature `services`: a WebSocket's event, between steps (src/net.rs). */
   h2rt_net_event?(id: number, kind: number, ptr: number, len: number): number;
+  /** Feature `services`: the agent API's relayed connections (src/services.rs, `agent`; ./agentLink.ts). */
+  h2rt_agent_open?(id: number): number;
+  h2rt_agent_line?(id: number, ptr: number, len: number): number;
+  h2rt_agent_close?(id: number): number;
+  h2rt_agent_serve?(): number;
 }
 
 /** The runtime's wasm-bindgen glue (`--target web`, scripts/game-web.sh). */
@@ -239,10 +245,30 @@ async function gpu(glue: RuntimeGlue, q: Extract<GameRequest, { op: "start" }>):
   }
 }
 
+/** The runtime's agent exports for ./agentLink.ts; a nonzero answer throws. */
+function agentRuntime(m: Runtime): AgentRuntime {
+  const ok = (what: string, code: number | undefined) => {
+    if (code !== 0) throw new Error(`${what} answered ${code}`);
+  };
+  return {
+    open: (id) => ok("h2rt_agent_open", m.h2rt_agent_open?.(id)),
+    line: (id, line) => withBytes(m, encoder.encode(line), (ptr, len) => ok("h2rt_agent_line", m.h2rt_agent_line?.(id, ptr, len))),
+    close: (id) => ok("h2rt_agent_close", m.h2rt_agent_close?.(id)),
+    serve: () => {
+      const code = m.h2rt_agent_serve?.();
+      const text = decoder.decode(result(m));
+      if (code !== 0) throw new Error(text || `h2rt_agent_serve answered ${code}`);
+      return text;
+    },
+  };
+}
+
 async function start(q: Extract<GameRequest, { op: "start" }>) {
   disc = q.disc;
   size = { width: q.width, height: q.height };
   let t = performance.now();
+  // The agent API, on localhost with the dev server's relay only (./agentLink.ts).
+  const agentLink = connectAgent(agentUrl(self.location));
   const [runtimeWasm, lifterModule] = await download([[runtimeWasmUrl(q.runtime, q.runtimeWasm), "web runtime"], [q.lifter, "lifter"]]);
   const [{ glue, m }, lifterBytes] = await Promise.all([loadRuntime(q, runtimeWasm!), lifterModule!.arrayBuffer()]);
   rt = m;
@@ -317,7 +343,10 @@ async function start(q: Extract<GameRequest, { op: "start" }>) {
   const section = (name: string) => new Uint8Array(WebAssembly.Module.customSections(module, name)[0] ?? new ArrayBuffer(0));
   const registry = section("h2w.registry");
   const strings = section("h2w.strings");
-  const options = new TextEncoder().encode(q.options);
+  const link = await agentLink;
+  const withAgent = link !== null && typeof m.h2rt_agent_serve === "function";
+  if (link && !withAgent) link.socket.close();
+  const options = new TextEncoder().encode(withAgent ? `${q.options} agent=1`.trim() : q.options);
   const put = (b: Uint8Array) => ({ ptr: block(m, b), len: b.length });
   const [reg, str, opt] = [put(registry), put(strings), put(options)] as const;
   t = performance.now();
@@ -325,6 +354,8 @@ async function start(q: Extract<GameRequest, { op: "start" }>) {
   for (const b of [reg, str, opt]) if (b.len) m.h2rt_free(b.ptr, b.len);
   if (ok !== 0) throw new Error(`The runtime refused the boot: ${decoder.decode(result(m))}`);
   log(`Booted the machine in ${seconds(t)}; stepping once per frame`);
+  const agent = withAgent ? bindAgent(link!, agentRuntime(m), log) : null;
+  if (agent) log("agent: the dev server relays h2 agent to this game (docs/extensions/agent/agent-api.md, \"The browser game\")");
 
   let step = 0;
   const run = () => {
@@ -345,6 +376,9 @@ async function start(q: Extract<GameRequest, { op: "start" }>) {
     const out = result(m);
     // A changed hard disk comes first; the report follows. Not kept yet.
     const report = decoder.decode(out.subarray(m.h2rt_saves()));
+    // The agent's answers due at this step, after the step's result is read
+    // (they share the result buffer).
+    agent?.serve();
     if (quitOf(code, report)) {
       post({ kind: "quit" });
       log(`The game quit to the dashboard at step ${step}`);

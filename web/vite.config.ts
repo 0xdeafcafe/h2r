@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { defineConfig, type Plugin } from "vite";
 import solid from "vite-plugin-solid";
+import { AGENT_PATH, startAgentRelay } from "./mock/agentRelay";
 import { fillNames } from "./src/brand";
 import { PLAY_ROOT } from "./src/routes";
 
@@ -11,6 +12,34 @@ const mock = process.env.H2_LIVE_URL ?? "http://127.0.0.1:8075";
  * proxy names it; a local server keeps this origin's Host. */
 const remote = mock.startsWith("https:");
 const art = process.env.H2_GAME_ART_URL ?? mock;
+/** The agent relay's port on 127.0.0.1 (mock/agentRelay.ts); the dev server
+ * proxies AGENT_PATH to it. */
+const agentPort = Number(process.env.H2_AGENT_RELAY_PORT ?? 5175);
+
+/** The agent API for the browser game on the dev server
+ * (docs/extensions/agent/agent-api.md, "The browser game"): the relay that
+ * gives each page's game a socket `h2 agent` finds and carries its lines
+ * over the page's WebSocket. The dev server only, under Bun (`bun run dev`):
+ * the build has none, so the site never relays. */
+function agentRelay(): Plugin {
+  return {
+    name: "h2-agent-relay",
+    apply: "serve",
+    configureServer(server) {
+      const log = (text: string) => server.config.logger.info(text);
+      if (typeof Bun === "undefined") {
+        log("agent relay: off (it runs under Bun: bun run dev)");
+        return;
+      }
+      try {
+        const relay = startAgentRelay({ port: agentPort, log });
+        server.httpServer?.on("close", () => relay.stop());
+      } catch (e) {
+        server.config.logger.warn(`agent relay: off (${e instanceof Error ? e.message : String(e)})`);
+      }
+    },
+  };
+}
 
 /** three.js's Basis Universal transcoder, served at /halo2/basis/ for the
  * room's KTX2 textures (src/halo2/room.ts): KTX2Loader fetches the two files
@@ -40,7 +69,7 @@ function basisTranscoder(): Plugin {
 export default defineConfig({
   // The product names into index.html (src/brand.ts), where the server
   // also reads them for link previews.
-  plugins: [solid(), { name: "h2-brand-names", transformIndexHtml: fillNames }, basisTranscoder()],
+  plugins: [solid(), { name: "h2-brand-names", transformIndexHtml: fillNames }, basisTranscoder(), agentRelay()],
   base: "/",
   optimizeDeps: { entries: ["index.html", "couch/halo2/edit/index.html"] },
   // h2r in the browser's workers (src/halo2/) are ES modules.
@@ -60,6 +89,8 @@ export default defineConfig({
       // H2_GAME_ART_URL points just this at another server (say, a real one beside the mock).
       "/art/game": { target: art, changeOrigin: art.startsWith("https:") },
       "^/art/emblem/": { target: art, changeOrigin: art.startsWith("https:") },
+      // The agent relay (agentRelay above), for a page's game worker on localhost.
+      [AGENT_PATH]: { target: `ws://127.0.0.1:${agentPort}`, ws: true },
     },
   },
   build: {
