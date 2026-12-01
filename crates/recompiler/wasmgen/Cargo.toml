@@ -15,6 +15,8 @@ analyze.workspace = true
 lift.workspace = true
 xbe.workspace = true
 wasmgen-abi.workspace = true
+# The recipes every tier shares (guest memory in place, direct calls).
+lowering.workspace = true
 wasm-encoder = { version = "0.263", default-features = false, features = ["std"] }
 wasmparser = { version = "0.228", optional = true }
 

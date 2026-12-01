@@ -53,7 +53,7 @@ fn image_lifts_to_one_valid_module() {
     }
     eprintln!(
         "wasm: {} functions, {} lifted, {} owners; analyse {:.1}s, lift {:.1}s, plan {:.1}s, lower+encode {:.1}s, \
-         total {total:.1}s; validate {validate:.1}s; module {:.1} MB, {} entries, {} resumes, {} strings; {} stubbed",
+         total {total:.1}s; validate {validate:.1}s; module {:.1} MB ({} bytes), {} entries, {} resumes, {} strings; {} stubbed",
         r.functions,
         r.lifted,
         r.owners,
@@ -62,6 +62,7 @@ fn image_lifts_to_one_valid_module() {
         r.plan_secs,
         r.lower_secs,
         out.bytes.len() as f64 / 1e6,
+        out.bytes.len(),
         out.registry.entries.len(),
         out.registry.resumes.len(),
         out.strings.len() / 2,

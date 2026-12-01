@@ -73,17 +73,14 @@ entry.
 
 Each `Load` and `Store` calls the module's own `fast_access(view, addr,
 need, 4096 - n)` (`lower::fast_access`, the last function in the module,
-not an import), which answers the host address to load or store `n` bytes
-at, or 0. It answers 0, having changed nothing, when the view is 0, the
-span crosses its page, there is no table, the page's entry lacks the
-permission bit, or its physical page is not wholly in RAM. Otherwise it
-counts the access in the view (the access that reaches its budget sets
-the preempt word's slice bit, as `h2_view_spend` does), marks the
-physical page dirty for a store while the write watch is on (the bit and
-the `lo..hi` words the next memory guard drains, as `h2_mark_dirty`
-does), and the site makes one load or store of the access's width there
-(`i64.load16_u` for an 80-bit value's top). An answer of 0 takes the
-helper call as before, which charges, checks and faults.
+not an import): the shared access recipe (`lowering::fastmem::access` on
+the `WASM32` layout, with the permission and span as parameters,
+translated by `wasmgen::recipe`; [lowering.md](../lowering/lowering.md),
+"Guest memory"). It answers the host address, having counted the access
+and marked a written page dirty while watching, or 0, having changed
+nothing. The site makes one load or store of the access's width there
+(`i64.load16_u` for an 80-bit value's top); an answer of 0 takes the
+helper call, which charges, checks and faults.
 
 So the runtime keeps every page it wants to see on the helper path by
 clearing the page's bit: the access trap's armed pages, an alias
@@ -115,7 +112,7 @@ The contract is `crates/recompiler/wasmgen-abi/src/lib.rs`, version
 | Imports | `wasmgen_abi::IMPORTS`, 44 functions in import-index order from module `h2`: the `h2abi.h`/`h2gen.h` prototypes in the wasm32 C ABI, so a runtime built for `wasm32-unknown-unknown` exports its `extern "C"` functions as they are |
 | Handler | `(cpu, ctx, start) -> kind`; the whole `TransferAbi` is at `cpu + frame::TRANSFER` |
 | Frame | `cpu` points at 448 bytes, 16-aligned: `CpuAbi` (288), the `TransferAbi` at 288, the fast-memory view at 316 (`i32`, 0 for none), 128 bytes of helper scratch at 320 |
-| Fast memory | `wasmgen_abi::fastmem`: the offsets in the view (`FastAccess`), the `MemoryShared` it names (page table, RAM, dirty words, watch flag) and a page entry, as the runtime's structures lie on wasm32; `web-runtime` asserts them against `runtime::ffi::fast_layout` in its wasm32 build |
+| Fast memory | `wasmgen_abi::fastmem`: the offsets in the view (`FastAccess`), the `MemoryShared` it names (page table, RAM, dirty words, watch flag) and a page entry, which are `lowering::fastmem::Layout::WASM32`; the runtime asserts its structures equal to it in its wasm32 build (`runtime::ffi::fast_layout`) |
 | Context | opaque but for its first two words: the address of the `u32` preempt word, and of the direct-call block or 0 (`wasmgen_abi::ctx`) |
 | Direct-call block | `H2Direct` as the wasm32 runtime lays it out (`wasmgen_abi::direct`): the entry table, the thunk, the budget, the nesting and the live frames |
 | Exports | `h2w_table` (handler `i` is owner `i` in entry order), `h2w_call(index, cpu, ctx, start)`, `h2w_abi_version` |

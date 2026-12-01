@@ -9,6 +9,7 @@
 //! or on wasm32.
 
 pub mod lower;
+mod recipe;
 mod x87;
 
 use emit::{EntryKind, Owner};
