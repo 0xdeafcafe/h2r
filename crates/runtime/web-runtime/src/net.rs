@@ -483,6 +483,16 @@ mod page {
             }
             Ok(Box::new(PageSocket { id }))
         }
+
+        fn rtc(&self, config: &str) -> Result<Box<dyn WebSocket>, String> {
+            let id = sockets(Sockets::open);
+            // SAFETY: `config` is readable for the call.
+            if unsafe { host::net_rtc_open(id, config.as_ptr(), config.len() as u32) } != 0 {
+                sockets(|s| s.forget(id));
+                return Err("the page could not open a WebRTC link".to_owned());
+            }
+            Ok(Box::new(PageSocket { id }))
+        }
     }
 
     /// One of the page's WebSockets, by its id in [`SOCKETS`].

@@ -65,6 +65,16 @@ pub trait Transport: Send + Sync {
     /// says how they travel (an `authorization` header as a subprotocol, or
     /// through a ticket the page fetches first).
     fn websocket(&self, url: &str, headers: &[(String, String)]) -> Result<Box<dyn WebSocket>, String>;
+    /// Open a WebRTC link through the page's `RTCPeerConnection`, with
+    /// `config` its JSON (`{"role": "offer"|"answer", "ice": [urls]}`). It
+    /// reads and writes as a socket: a text is one signalling message (the
+    /// peer's going in, the page's own coming out, and the page's
+    /// `{"kind":"open"}` and `{"kind":"closed"}`), a binary is one datagram
+    /// frame (docs/live/live-hle/webrtc-peers.md). A page without one refuses.
+    fn rtc(&self, config: &str) -> Result<Box<dyn WebSocket>, String> {
+        let _ = config;
+        Err("this page has no WebRTC".to_owned())
+    }
 }
 
 static TRANSPORT: OnceLock<Box<dyn Transport>> = OnceLock::new();
@@ -77,6 +87,14 @@ pub fn set_transport(transport: Box<dyn Transport>) -> bool {
 /// The installed transport, if the page has supplied one.
 pub fn transport() -> Option<&'static dyn Transport> {
     TRANSPORT.get().map(|t| &**t)
+}
+
+/// Open a WebRTC link through the page ([`Transport::rtc`]), or
+/// [`crate::NOT_CONNECTED`].
+pub fn rtc(config: &str) -> Result<Box<dyn WebSocket>, String> {
+    transport()
+        .ok_or_else(|| crate::NOT_CONNECTED.to_owned())?
+        .rtc(config)
 }
 
 /// Open a WebSocket through the page, or [`crate::NOT_CONNECTED`].

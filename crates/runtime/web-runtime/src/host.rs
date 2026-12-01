@@ -48,12 +48,17 @@ unsafe extern "C" {
     pub(crate) fn net_ws_send(id: u32, kind: u32, ptr: *const u8, len: u32) -> u32;
     /// Close socket `id`; the page sends no more of its events.
     pub(crate) fn net_ws_close(id: u32);
+    /// Open a WebRTC link `id` with the JSON config at `ptr` (role and ICE
+    /// servers); 0, or 1 when the page refused. It is a socket like the
+    /// others: `net_ws_send` and `net_ws_close` take it, its events come
+    /// through `h2rt_net_event` (docs/live/live-hle/webrtc-peers.md).
+    pub(crate) fn net_rtc_open(id: u32, ptr: *const u8, len: u32) -> u32;
 }
 
 #[cfg(all(target_arch = "wasm32", target_os = "unknown", feature = "draw"))]
 pub(crate) use bindgen::{file_size, log, now_ms, read_at, wall_ms};
 #[cfg(all(target_arch = "wasm32", target_os = "unknown", feature = "draw"))]
-pub(crate) use bindgen::{net_http, net_http_take, net_ws_close, net_ws_open, net_ws_send};
+pub(crate) use bindgen::{net_http, net_http_take, net_rtc_open, net_ws_close, net_ws_open, net_ws_send};
 
 /// The `h2rt` imports through wasm-bindgen (feature `draw`), wrapped in
 /// the raw imports' signatures so their callers are the same.
@@ -83,6 +88,8 @@ mod bindgen {
         fn page_net_ws_send(id: u32, kind: u32, ptr: u32, len: u32) -> u32;
         #[wasm_bindgen(js_namespace = h2rt, js_name = net_ws_close)]
         fn page_net_ws_close(id: u32);
+        #[wasm_bindgen(js_namespace = h2rt, js_name = net_rtc_open)]
+        fn page_net_rtc_open(id: u32, ptr: u32, len: u32) -> u32;
     }
 
     /// Copy up to `len` bytes at `offset` of the file `handle` to `ptr`;
@@ -164,6 +171,15 @@ mod bindgen {
     /// None; `unsafe` for the raw import's callers.
     pub(crate) unsafe fn net_ws_close(id: u32) {
         page_net_ws_close(id)
+    }
+
+    /// Open WebRTC link `id` with the JSON config at `ptr`; 0, or 1 when
+    /// the page refused.
+    ///
+    /// # Safety
+    /// `ptr..ptr+len` is readable UTF-8.
+    pub(crate) unsafe fn net_rtc_open(id: u32, ptr: *const u8, len: u32) -> u32 {
+        page_net_rtc_open(id, ptr as u32, len)
     }
 }
 
