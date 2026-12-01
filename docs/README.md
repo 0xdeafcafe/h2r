@@ -89,6 +89,9 @@ follow [meta/docs-style.md](meta/docs-style.md).
 - [web-room-pads.md](apps/h2-web/web-room-pads.md): the room's Duke controllers: one on the bench for each pad on a port, its cable in the console's matching port, how one comes and goes, and `duke_import.mjs`
 - [web-room-install.md](apps/h2-web/web-room-install.md): Halo 2's install as the TV's Audio CD player shows it: the four steps, the forward-only bar and their weights, each step's time (`installState.ts`)
 - [web-runtime.md](runtime/web-runtime/web-runtime.md): the runtime in the browser: guest RAM in linear memory, the kernel stepped a frame at a time, the disc and saves through the page, the lifted module's side of the wasm contract, the browser's lifter and game worker, and the renderer's seam
+- [web-network.md](runtime/web-runtime/web-network.md): the network in the browser: the worker's requests, WebSockets and WebRTC links, tickets, the Live HLE on one thread, the in-memory sockets and the tunnel client
+- [web-content.md](runtime/web-runtime/web-content.md): files, content and saves in the browser: the disc reader, the baked content set, and the saves and settings kept between visits
+- [web-input.md](runtime/web-runtime/web-input.md): input in the browser: pads, keyboard, mouse, focus and button icons from the page
 - [wasm32-port.md](runtime/web-runtime/wasm32-port.md): the game crates on `wasm32-unknown-unknown`: per crate, what stops the build and what fails at run time, and the wasm32 check that keeps the clean ones clean
 - [agent-api-render-checks.md](extensions/agent/agent-api-render-checks.md): the agent API, FrameScene checks and residual D3D work
 - [agent-api-host.md](extensions/agent/agent-api-host.md): the agent API, load timeline, `host.*`, lobby and `ui.*`
@@ -457,6 +460,7 @@ Reading and converting Halo 1 data:
 - [live-client-hle.md](live/live-hle/live-client-hle.md): client HLE: sign-in, sockets, System Link, service logon
 - [live-client-hle-services.md](live/live-hle/live-client-hle-services.md): client HLE: feedback, mute list, bans, storage, stats, messages
 - [live-client-hle-offline.md](live/live-hle/live-client-hle-offline.md): client HLE: Live not set up, invitations, sessions, teams
+- [game-traffic.md](live/live-hle/game-traffic.md): how game traffic travels (direct UDP, the co-op relay, a dedicated host's UDP or tunnel, WebRTC links) and what each path needs, browsers and matchmaking included
 - [webrtc-peers.md](live/live-hle/webrtc-peers.md): a browser player's game traffic to another console over a WebRTC data channel, signalled through Live
 - [live-api.md](live/live-server/api/live-api.md): the service's HTTP and WebSocket contract
 - [live-api-events.md](live/live-server/api/live-api-events.md): events and read endpoints

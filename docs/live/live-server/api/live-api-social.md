@@ -383,7 +383,7 @@ port + 4.
   another session or not signed by this server HTTP 403. Membership is
   checked again at the upgrade, and the socket is then the same as a
   bearer's. The browser's transport does this itself
-  ([web-runtime.md](../../../runtime/web-runtime/web-runtime.md), "The network").
+  ([web-network.md](../../../runtime/web-runtime/web-network.md#tickets)).
 - The session must be open and created with `flags: "coop"` or
   `flags: "forge"` (a shared Forge session, [forge-design.md](../../../extensions/forge/forge-design.md)).
   The account

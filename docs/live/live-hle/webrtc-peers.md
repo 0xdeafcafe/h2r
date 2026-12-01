@@ -115,6 +115,7 @@ sequenceDiagram
 
 ## Related
 
-- [web-runtime.md](../../runtime/web-runtime/web-runtime.md#game-traffic): the browser's game traffic and the dedicated host tunnel.
+- [game-traffic.md](game-traffic.md): every path the game's traffic takes, and what each needs.
+- [web-network.md](../../runtime/web-runtime/web-network.md): the browser's transport the link rides on.
 - [live-client-hle.md](live-client-hle.md): sockets and XNet.
 - [live-api-social.md](../live-server/api/live-api-social.md#webrtc-signalling): the signalling routes.

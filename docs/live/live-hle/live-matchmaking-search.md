@@ -374,7 +374,7 @@ available, with `frames_from_host: false`.
 
 The browser build measures nothing: it has no UDP and runs no region
 echoes, and it reaches a dedicated host only through the host's tunnel
-([web-runtime.md](../../runtime/web-runtime/web-runtime.md#game-traffic)).
+([game-traffic.md](game-traffic.md#dedicated-host)).
 Its ticket says `browser: true` and carries no samples; the queue answers
 it `probing` with no targets, never offers it to other players as a probe
 target and never elects it as a host (`matchmaking::Waiting::host`).

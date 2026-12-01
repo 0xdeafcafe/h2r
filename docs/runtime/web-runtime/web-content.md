@@ -1,0 +1,124 @@
+# Files, content and saves in the browser
+
+Status: Partly built. The disc reader, the baked content set, the in-memory partitions and the kept saves and settings are built; the content set has not been run in a browser, and the saves' keeping has run only against a stubbed origin private file system ("Not verified").
+Code: `crates/runtime/web-runtime/src/storage.rs` (`open_disc`, `SharedDisc`), `src/content.rs` (`content::mount`), `build.rs` (the baked packages), `src/page_settings.rs`, `crates/tools/workspace/src/serve.rs` (`install_entries`, `rewrite`), `crates/runtime/vfs/src/memory.rs` (`MemoryBackend`), `crates/runtime/vfs/src/stream.rs` (`StreamFile`), `web/src/halo2/gameKeep.ts`. Tests: the unit tests in `src/content.rs` (feature `services`) and `src/storage.rs`, `crates/tools/workspace/src/serve.rs`, `crates/runtime/vfs/src/memory.rs`, `web/test/halo2/gameKeep.test.ts`, `crates/formats/settings/src/store.rs` (`a_text_store_saves_into_its_text_and_loads_back`), `crates/extensions/game/src/plan.rs` (`text_settings_round_trip_a_save`).
+Switch: none.
+
+The browser game has no data root and no host file system. It reads the
+visitor's disc through the page, serves our content packages baked into
+the module through one rewrite of that disc, keeps the hard disk's
+partitions in memory, and hands the saves and settings to the page to
+keep between visits. This page is the Files service of
+[web-runtime.md](web-runtime.md#services).
+
+## The disc and the host readers
+
+The host-side readers (`game::native_map`, `game::map_override`,
+`game::hot_glue`, the rules' sound lookup) read the disc through the page's
+reader. `storage::open_disc` mounts the disc with `vfs::DiscBackend::shared`
+over `storage::SharedDisc`, the page's `File` behind a lock, so
+`Vfs::file_source` gives each disc file as a `vfs::FileSource::Stream`: its
+extent in the image, read through the same `SharedDisc` the guest's reads
+use ([storage.md](../vfs/storage.md), "Filesystem implementations"). A
+disc file the content set rewrites as an overlay (mainmenu.map, for the
+UI's screens, and the multiplayer maps) is a `vfs::FileSource::Spliced`
+whose base is that `Stream` region, so the native map loaders (world,
+lights, post, objects, all through `game::native_map::open`) open it by its
+slot path as natively, with no host disc path. The partitions are
+`MemoryBackend`s and have no source outside the VFS.
+
+## Content
+
+The game's content packages reach the browser as they reach the native
+game: baked into the module and served through one rewrite of the disc
+([studio-redesign.md](../../apps/studio/studio-redesign.md), "How the game
+consumes packages"). `build.rs` writes the table of every package under
+`content/` (the one `crates/apps/boot/build.rs` writes), so the module
+carries our packages with no file read and no site file; nothing from the
+visitor's disc is baked. `content::mount`, called by `WebMachine::init`
+through `services::content_disc` before the kernel's VFS mounts, does
+what `boot::packages::at_boot` does, with the same functions:
+
+1. The set: the baked packages over no data root
+   (`workspace::GameSet::baked_only`, what `GameSet::read` gives over an
+   empty one), a package whose feature the plan's switches turn off left
+   out whole (`services::page_switches`, the plan's own).
+2. The set items (`workspace::serve::install_entries`): the `variant`
+   items as the built-in list entries, the `map-variant` items in the map
+   variant store.
+3. The disc through the set's rewrite (`workspace::serve::rewrite`, a
+   `vfs::RewriteBackend` over the disc): the per-map items (our screens,
+   settings pages and skins on mainmenu, the pogo stick on every
+   multiplayer map, and the rest), the pogo stick's weapons and the
+   superbounce HUD font read from what the game is served, and the kits.
+
+The kits (`workspace::kits`), on the page's inputs:
+
+| Kit | Package | Input here | Served |
+|---|---|---|---|
+| `glyphs` | `core` | the page's button icons (`game::icons::Icons`, auto) | every font file with the icon sets, then the bot mark's gear, the Mods list's marks, the HUD's arrows and rings and the superbounce medals (`game::bot_mark`) |
+| `campaign-cards` | `halo1` | none: the cards are found under a data root | mainmenu without level pictures, as a native boot with no campaign |
+
+The HUD kit's HUDs (`hud` items) are compiled into `hud-kit-core` and
+reach the browser with the plan.
+
+The rewrite keeps no cache, where the native one keeps its built maps
+under `<data>/packages/cache/`: each map a package is for is built in
+memory on its first read in a visit, and the `vfs::RewriteBackend` holds
+it as natively.
+
+What needs a data root does not reach the browser, and is named here
+rather than left out silently:
+
+| Native | Why not here |
+|---|---|
+| `map` and `map-patch` items built to `<data>/maps/` before the VFS mounts (`boot::packages::prepare_maps`; the content stage, `content/stage`) | the build writes map packages under the data root, which `new_maps::install_at_boot` then installs to `T:\$c` |
+| `convert` items (the Halo 1 maps, the Map Pack) | their input is a second disc and their output is under the data root |
+| Forge's session kit: a Forge-mode start builds the map with the `forge_kit` recipe (`game::map_variant::pick_kit`, boot's `forge_maps::DiscMaps`, feature `test-maps`) | `forge_build` reads the disc by path and writes the built package to `<data>/maps/forge-*`; boot installs the builder outside the plan. Forge is switched off in the browser (`plan::browser_switches`), so no Forge start is offered |
+| Firefight's ground (`firefight_kit::ground`, boot's `ground_builder`, feature `test-maps`) | the same: a build over the disc's maps into the data root. Firefight is switched off in the browser with Forge |
+| Saved map variants and Forge documents (`forge::files`, `<data>/map-variants/`) | `forge::files` writes with `std::fs` (temporary files, hard links, `canonicalize`), which has no file system on wasm32; a Files seam over OPFS is the next step |
+
+## Kept between visits
+
+The worker keeps two files in the origin private file system, beside the
+lifted module (`web/src/halo2/gameKeep.ts`, over `liftCache.ts`'s
+`opfsStore`), and hands both back at the next boot:
+
+| File | Holds | Out of the runtime | Into it |
+|---|---|---|---|
+| `h2-saves-<SHA-256 of default.xbe>.bin` | the hard disk's E: and C: as a store blob ([web-runtime.md](web-runtime.md#interfaces), Storage): the saves and profiles, for that disc | `h2rt_saves()` after a step | `h2rt_init`'s `saves` |
+| `h2-settings.toml` | the game's `settings.toml`: every settings page, the skulls, the HUD position, the Graphics rows, per-profile values; one for every disc | `h2rt_settings()` after a step | `h2rt_settings_load` before `h2rt_init` |
+
+The plan's settings store holds the file as text
+(`settings::Store::load_text`, [settings-menu.md](../../formats/settings/settings-menu.md#where-settings-persist)):
+each save edits the text and moves its revision, and `page_settings::changed`
+hands the text out once per move.
+
+The worker offers each copy to a keeper
+(`keeper` in `gameKeep.ts`), which writes the newest copy two seconds
+(`KEEP_EVERY`) after the first change it has not written, so a stream of
+changes is written every two seconds and not each step. It writes what
+waits at once when the page hides (`{ op: "visible", visible: false }`)
+and when the machine ends or quits.
+
+A write is a temporary file moved over
+the entry, as the lifted module's is; one that fails (quota, a private
+window) loses only that copy, and the next change writes again. No store
+(a browser with no origin private file system) keeps nothing and boots
+with an empty hard disk and every setting at its default.
+
+## Not verified
+
+- The content set in a browser: that `workspace` and the rewrite run for
+  `wasm32-unknown-unknown`, that our screens and the `glyphs` kit's marks
+  are drawn, and a map's build time and memory there (each visit builds a
+  map in memory on its first read, with no cache).
+- Saves and settings kept across visits in a browser: `gameKeep.test.ts`
+  runs the keeping against a stubbed origin private file system.
+
+## Related
+
+- [web-runtime.md](web-runtime.md): the runtime and its services.
+- [storage.md](../vfs/storage.md): the VFS's backends and file sources.
+- [studio-redesign.md](../../apps/studio/studio-redesign.md): how the game consumes packages.
+- [settings-menu.md](../../formats/settings/settings-menu.md#where-settings-persist): the settings store.

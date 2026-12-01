@@ -421,22 +421,15 @@ options (`live`, `live_accounts`, `live_seed`;
 
 `LiftedGame.tsx` reads them as it starts the worker. The runtime installs
 the Live client with them (`services::install_live`), and the game signs in
-through the page's network ([web-runtime.md](../../runtime/web-runtime/web-runtime.md),
-"The network"): each request a synchronous one in the game's worker, so a
+through the page's network ([web-network.md](../../runtime/web-runtime/web-network.md)): each request a synchronous one in the game's worker, so a
 frame waits for its round trip.
 
-What works from the browser is what goes over HTTP: sign-in, presence,
-friends, messages, invites, stats, the message of the day and the hopper
-files, session lists. The game's traffic between consoles is UDP, which a
-browser has none of: its sockets are in memory. A match on a dedicated
-host is joined through the host's tunnel over the page's WebSocket,
-opened with a tunnel ticket, and the host's datagrams are delivered into
-those sockets ([web-runtime.md](../../runtime/web-runtime/web-runtime.md#game-traffic)).
-
-Hosting a game, joining a peer-hosted one and matchmaking's QoS probes and
-region echoes do not work. Co-op's own link can run over the session
-relay's WebSocket (`crates/live/coop/src/relay_web.rs`); that is unchecked
-in a browser.
+Sign-in, presence, friends, messages, invites, stats, the message of the
+day, the hopper files and session lists go over HTTP and need nothing more
+in the browser. The game's own traffic has no UDP there:
+it reaches a dedicated host through the host's tunnel and any other
+console over a WebRTC link, and matchmaking places a browser only on a
+tunnel host ([game-traffic.md](../../live/live-hle/game-traffic.md)).
 
 ### Firefight and Forge
 
@@ -456,13 +449,12 @@ once for every disc, both in the browser's origin private file system
 beside the lifted module (`web/src/halo2/gameKeep.ts`). The next visit
 boots with them. A change is written within two seconds, and at once when
 the tab hides or the game ends; nothing leaves the visitor's browser
-([web-runtime.md](../../runtime/web-runtime/web-runtime.md#kept-between-visits)).
+([web-content.md](../../runtime/web-runtime/web-content.md#kept-between-visits)).
 
 ## Not verified
 
 - Saves and settings kept across visits in a browser: the worker's wiring (`gameKeep.ts` in `gameWorker.ts`) and the `h2rt_settings_load` and `h2rt_settings` exports have not run in a browser; `gameKeep.test.ts` runs the keeping against a stubbed origin private file system.
-- The game signed in to Live in a browser: no browser build with `live` has run, and `web-runtime`'s and `live-hle`'s wasm32 paths (`client::Service::run_worker`, `Pending::wait`, `network::random`) have not been compiled for wasm32 here.
-- A browser joining a dedicated host's match: the tunnel client (`tunnel_client_web.rs`) has not been built for wasm32, and no browser has played a match through a host's tunnel. Whether matchmaking assigns a browser a dedicated host with no QoS probes or region echoes of its own is unchecked.
+- The game signed in to Live in a browser, and its game traffic: no browser build with `live` has played against Live ([game-traffic.md](../../live/live-hle/game-traffic.md#not-verified)).
 - The wasm module has not been built here: `cargo build -p h2-web --target wasm32-unknown-unknown`, with the `boot` feature and without. What the `movie` feature adds to its size is unmeasured.
 - The intro movie has decoded only on the host (`movie.rs`, its first 30 frames of the retail disc's intro); in a browser its decode rate, whether its first frame beats `INTRO.firstFrame`, and the sound's sync are unchecked.
 - No retail disc has been opened in a browser, and the boot load has run only over built maps (`boot/tests.rs`): its counts on a retail main menu, and how long each step takes, are unmeasured.

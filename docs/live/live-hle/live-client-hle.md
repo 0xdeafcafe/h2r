@@ -142,7 +142,7 @@ configuration. They require neither an XBE nor a built game image.
 
 ## Client HLE: sockets and System Link
 
-The XNet boundary now uses host IPv4 sockets on macOS and Linux. Socket handles
+The XNet boundary uses host IPv4 sockets on macOS and Linux. Socket handles
 are increasing guest integers, not host descriptors. `socket` accepts UDP,
 TCP and Xbox VDP (protocol 254). VDP uses a UDP socket and carries the title's
 payload unchanged.
@@ -151,11 +151,8 @@ The host does not implement Xbox IPsec, VDP encryption,
 Xbox broadcast authentication or interoperability with retail consoles.
 Two HLE clients use the same plaintext transport.
 
-A browser peer is reached over a WebRTC data channel instead of UDP: its
-XNADDR says browser (`live_proto::rtc::BROWSER_ENET`), sends to its XNet
-ports go as frames on the link and its frames enter the bound sockets from
-the link's injector (`network/rtc.rs`,
-[webrtc-peers.md](webrtc-peers.md)).
+Which path a peer's datagrams take (UDP, a dedicated host's tunnel or a
+WebRTC link for a browser peer) is [game-traffic.md](game-traffic.md).
 
 The implemented socket entries are socket, bind, connect, send, sendto, recv,
 recvfrom, select, __WSAFDIsSet, ioctlsocket, setsockopt, getsockopt, shutdown,
@@ -205,10 +202,10 @@ The four transport channels are:
 
 Base+2 (3076) is the HLE QoS responder. Its worker sleeps until a query
 arrives or network cleanup signals it to stop, then releases the socket.
-Base+4 (3078) is reserved for the co-op
-pad-exchange transport (`coop::link::UdpLink`, [live-coop.md](../coop/live-coop.md),
-section 8), which would bind it on the host itself; nothing binds it today,
-since Co-op over Live uses the game's own path, and no guest socket maps to it.
+Base+4 (3078) is the co-op channel (`coop::link::UdpPort`,
+[live-coop.md](../coop/live-coop.md), section 8), which the shared Forge
+session's link binds on the host itself (`forge_glue/link.rs`); no guest
+socket maps to it, and Co-op over Live uses the game's own ports.
 
 The option wrapper maps the game's options to SO_REUSEADDR (`4`), SO_LINGER
 (`0x80`), SO_BROADCAST (`0x20`), SO_SNDBUF (`0x1001`), SO_RCVBUF (`0x1002`) and
@@ -285,13 +282,8 @@ the WebSocket when the route is cleared or the last handle drops. See the
 [dedicated host tunnel wire format](../live-server/api/live-api-sessions.md#dedicated-host-tunnel).
 
 In the browser the tunnel is the page's WebSocket, opened with a tunnel
-ticket, and read once a frame (`tunnel_client_web.rs`, `tunnel_page.rs`).
-`connect_tunnel` returns before the hello, the QoS lookup is a frame on
-the WebSocket answered over later frames, and the join checks again with
-the same connection until the host answers ready. Datagrams for the guest
-go into its in-memory socket on `1000 + offset`. No actor channel, no
-datagram path, no reconnect
-([Game traffic](../../runtime/web-runtime/web-runtime.md#game-traffic)).
+ticket and read once a frame, with no actor channel, datagram path or
+reconnect ([web-network.md](../../runtime/web-runtime/web-network.md#game-traffic)).
 
 XNetCreateKey fills an 8-byte system-link ID and a 16-byte key from host OS
 randomness; XNetRandom fills the requested buffer. Register/unregister maintain
@@ -449,8 +441,7 @@ How they wait is `client::WAITS` (`crates/live/live-hle/src/client.rs`):
 | Browser (wasm32) | `Poll` | takes what is there and returns at once; an unanswered request is kept (`client::Asked`, one per read, by what it asked; `State::keep_relay_ask`) and a later read takes its answer |
 
 The browser's worker is a service on the page's one thread
-([web-runtime.md](../../runtime/web-runtime/web-runtime.md), "The
-network"). A read never runs it: running the queue from inside a read
+([web-network.md](../../runtime/web-runtime/web-network.md#the-live-hle-on-one-thread)). A read never runs it: running the queue from inside a read
 would run every queued job and service under whatever lock the read's
 caller holds, which panics on a second lock of a `Mutex` or borrow of a
 `RefCell`. The worker runs between steps, and the read made on a later

@@ -24,6 +24,7 @@ without the crate's `native` feature, so the routes are not forked.
 | Event stream (`/v1/stream`), live frames, packed ticks | `LiveHub`, hibernatable WebSockets | The feed and frames come from the read model. Hibernation means idle viewers cost nothing. |
 | Game ingest (`/v1/ingest`) | `LiveHub` | Frames feed the read model and the stream. A per-game object is the fallback if one hub's CPU is not enough. |
 | Co-op relay (`/v1/sessions/{id}/relay`) | `CoopRelay`, one object per session id | Its traffic stays off the hub's thread, and the object can sit near the players (location hint). |
+| WebRTC signals (`/v1/sessions/{id}/rtc`) | `LiveHub`, in memory | Plain HTTP in the main router, held 60 s; the game's traffic then goes peer to peer ([game-traffic.md](../live-hle/game-traffic.md#webrtc-links)). |
 | Content, cloud saves, published art | R2 bucket `BLOBS` (published art in a public bucket) | `BlobStore` over R2 (`crates/live/live-worker/src/r2.rs`). |
 | Screenshot classification | Workers AI binding `SCREENSHOT_AI` | A shared server classifier adapter sends only the normalised WebP to Clef Flash and reads its NSFW score. Without a valid result, the image stays pending. |
 | Title files | R2, under `title/<sha256>` (`live_server::titleblobs`) | A Durable Object's SQLite row holds at most 2 MB, but a title file may be up to 2 MiB (`MAX_TITLE_FILE`). Ones already in the log's `blobs` table are still read from there. |

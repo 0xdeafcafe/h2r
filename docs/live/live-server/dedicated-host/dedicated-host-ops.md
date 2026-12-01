@@ -119,7 +119,7 @@ bundles or give each deployment its own cache.
 
 ## Routing, assignment and arbitration
 
-**Game traffic.** System Link discovers pregame hosts by UDP broadcast. Live discovers through a session ID, XNADDR/key and QoS description. Both reach the game over XNet’s UDP mapping. Keep base through base+6 reachable (game channels +0/+1/+5/+6, QoS +2). On a home router this generally requires port forwarding. The HLE provides no general NAT traversal or transport encryption. Existing public/friends listings use the observed HTTP source address. A successful XNetConnect only records an address mapping. Cloud egress and public UDP ingress can differ. Verify the advertised endpoint externally and allow an authenticated managed ingress separate from the local bind address. The existing WebSocket relay admits an open **co-op** host and one guest for messages up to 1,200 bytes. It cannot carry a retail multiplayer match today. A multiplayer fallback needs authenticated multi-peer channel mapping, datagram boundaries, expiry, limits and real route measurements. [XNet transport](../../live-hle/live-client-hle.md#client-hle-sockets-and-system-link) · [Join and address restrictions](../../live-custom-games.md) · [Relay](../../../../crates/live/live-server/src/relay.rs) · [Worker counterpart](../../../../crates/live/live-worker/src/relayroom.rs)
+**Game traffic.** A dedicated host takes the game's datagrams as direct UDP on base to base + 6 (`udp` transport) or through its tunnel (`tunnel`); which clients can use which, and what each needs, is [game-traffic.md](../../live-hle/game-traffic.md). A `udp` host's advertised endpoint must be reachable from outside: cloud egress and public UDP ingress can differ, so verify it externally.
 
 **Assignment.** [Ping-aware OptiMatch](../../live-hle/live-matchmaking-search.md#9-ping-aware-optimatch-assignments)
 can reserve an opted-in solo cohort for a registered dedicated endpoint.
@@ -261,7 +261,7 @@ A native client upgrades with a `sessions.relay` bearer. A browser's
 WebSocket cannot send `Authorization`, so it buys a ticket with that
 bearer and upgrades with `?ticket=<ticket>`
 (`crates/live/live-server/src/hosts/tunnel_ticket.rs`; the browser's side
-is [Game traffic](../../../runtime/web-runtime/web-runtime.md#game-traffic)).
+is [web-network.md](../../../runtime/web-runtime/web-network.md#game-traffic)).
 
 | Piece | Rule |
 |---|---|
