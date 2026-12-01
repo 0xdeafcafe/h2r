@@ -295,11 +295,25 @@ pub fn render_options(settings: Option<&Arc<settings::Store>>) -> Result<LiveOpt
         return Ok(Box::new(move || launch));
     };
     crate::graphics_options::install(store);
+    let rows = graphics_rows(store);
+    Ok(Box::new(move || rows(launch)))
+}
+
+#[cfg(feature = "gpu")]
+/// The Graphics rows of `store`, read live, over `launch` (the options a
+/// host started with: the `H2_*` variables natively, the page's in the
+/// browser, `web_runtime::services::draw`). A value a row does not know
+/// is the row's default. The relight review values of `H2_LIGHTING` are
+/// launch values with no row, so they stay as the launch set them. The
+/// store's preset sync (`graphics_options::install`) is the caller's, once.
+pub fn graphics_rows(
+    store: &Arc<settings::Store>,
+) -> impl Fn(native_render::RenderOptions) -> native_render::RenderOptions + Send + 'static {
     let rows: Vec<(&'static str, &'static settings::Def, settings::Setting<u32>)> = crate::graphics_options::ROWS
         .iter()
         .map(|(field, def)| (*field, *def, store.handle::<u32>(def.key)))
         .collect();
-    Ok(Box::new(move || {
+    move |launch| {
         let mut options = launch;
         for (field, def, value) in &rows {
             let value = i64::from(value.get());
@@ -314,7 +328,7 @@ pub fn render_options(settings: Option<&Arc<settings::Store>>) -> Result<LiveOpt
             }
         }
         options
-    }))
+    }
 }
 
 #[cfg(feature = "gpu")]
@@ -387,6 +401,25 @@ mod tests {
         assert_eq!(fps_from(Some(" 60 ")), 60);
         assert_eq!(fps_from(Some("fast")), 30);
         assert_eq!(fps_from(None), 30);
+    }
+
+    /// The browser's draw reads the store's Graphics rows over the page's
+    /// options (`web_runtime::services::draw`): a row set in the menu
+    /// lands on the next read; a field with no row keeps the launch value.
+    #[cfg(feature = "gpu")]
+    #[test]
+    fn graphics_rows_lay_the_store_over_the_launch_options() {
+        let store = Arc::new(settings::Store::defaults(crate::setting_defs::ALL));
+        let rows = graphics_rows(&store);
+        let launch = native_render::RenderOptions::default();
+        let before = rows(launch);
+        let mut off = before;
+        off.apply("shadows", "off").unwrap();
+        assert_ne!(before, off, "the Shadows row starts on");
+        store
+            .set(crate::graphics_options::SHADOWS.key, settings::Value::Int(3))
+            .unwrap();
+        assert_eq!(rows(launch), off);
     }
 }
 

@@ -984,7 +984,10 @@ mod enabled {
     ///    `WebMachine::set_presenter`.
     ///
     /// [`resize`] and [`set_options`] carry the canvas's size and the
-    /// Graphics rows between steps. The frame owner is the host service:
+    /// page's options between steps; the in-game Graphics rows of the
+    /// plan's settings store lie over the page's options at each frame
+    /// (`render_glue::graphics_rows`), as boot's lie over its launch
+    /// options. The frame owner is the host service:
     /// on wasm32 `install_game` hands it to the page
     /// (`render_glue::take_page_frames`) and [`PageDraw`] draws each sealed
     /// frame in the step that saw its `Swap`; natively (the host tests) it
@@ -1011,6 +1014,22 @@ mod enabled {
 
         static VIEW: Mutex<Option<View>> = Mutex::new(None);
 
+        /// The settings store's Graphics rows over the page's options
+        /// (`render_glue::graphics_rows`), once `install` has the store.
+        type Rows = Box<dyn Fn(native_render::RenderOptions) -> native_render::RenderOptions + Send>;
+        static ROWS: Mutex<Option<Rows>> = Mutex::new(None);
+
+        /// What the renderer draws with: the page's options ([`prepare`],
+        /// [`set_options`]) under the in-game Graphics rows, read live, as
+        /// boot lays the rows over its launch options.
+        fn options() -> native_render::RenderOptions {
+            let page = view().map(|v| v.options).unwrap_or_default();
+            match lock(&ROWS).as_ref() {
+                Some(rows) => rows(page),
+                None => page,
+            }
+        }
+
         thread_local! {
             /// The page's device and presenter, until `attach` installs the
             /// renderer on them.
@@ -1036,7 +1055,7 @@ mod enabled {
             }
         }
 
-        /// The Graphics rows, from the next frame.
+        /// The page's options under the Graphics rows, from the next frame.
         pub fn set_options(options: native_render::RenderOptions) {
             if let Some(view) = lock(&VIEW).as_mut() {
                 view.options = options;
@@ -1064,8 +1083,9 @@ mod enabled {
         /// `install_headless` without one.
         ///
         /// - output and options: the canvas's size ([`resize`]) and the
-        ///   page's rows ([`set_options`]), read live, as boot's window
-        ///   size and Graphics rows are.
+        ///   settings store's Graphics rows over the page's options
+        ///   ([`set_options`]), read live, as boot's window size and
+        ///   Graphics rows are.
         /// - fps: the Frame Rate row of the plan's settings store
         ///   (`render_glue::frame_rate`), for the native frame owner's
         ///   display frames between scenes; the page draws each sealed
@@ -1081,7 +1101,9 @@ mod enabled {
                 return game::render_glue::install_headless(rt).map_err(|e| format!("render: {e:#}"));
             };
             let output = output();
-            let options: game::render_glue::LiveOptions = Box::new(|| view().map(|v| v.options).unwrap_or_default());
+            game::graphics_options::install(settings);
+            *lock(&ROWS) = Some(Box::new(game::render_glue::graphics_rows(settings)));
+            let options: game::render_glue::LiveOptions = Box::new(options);
             game::render_glue::install_game(
                 rt,
                 ctx,
@@ -1142,7 +1164,7 @@ mod enabled {
             fn present(&mut self, _frame: Presented) {
                 if let Some(view) = view() {
                     self.frames.resize(view.size);
-                    self.frames.set_options(view.options);
+                    self.frames.set_options(options());
                 }
                 if self.frames.frame() {
                     self.drawn += 1;
@@ -1185,15 +1207,6 @@ mod enabled {
             assert_eq!(out, [0.25, 0.25], "the oldest frame went first");
         }
 
-        #[test]
-        fn pad_words_are_the_xinput_report() {
-            let g = gamepad_from_words(0x0011, 0x0403_02ff, 0x0807_0605, 0x8000_7fff, 0x0001_ffff);
-            assert_eq!(g.buttons, input::Buttons(0x0011));
-            assert_eq!(g.analog, [0xff, 2, 3, 4, 5, 6, 7, 8]);
-            assert_eq!((g.thumb_lx, g.thumb_ly), (i16::MAX, i16::MIN));
-            assert_eq!((g.thumb_rx, g.thumb_ry), (-1, 1));
-        }
-
         /// The browser's DirectSound install sets its mixer up as boot's
         /// audible path does: the page's switches reach it.
         #[test]
@@ -1202,6 +1215,15 @@ mod enabled {
             mixer.lock().unwrap().set_distance_reverb(!page_switches().distance_reverb());
             audible(&mixer);
             assert_eq!(mixer.lock().unwrap().distance_reverb(), page_switches().distance_reverb());
+        }
+
+        #[test]
+        fn pad_words_are_the_xinput_report() {
+            let g = gamepad_from_words(0x0011, 0x0403_02ff, 0x0807_0605, 0x8000_7fff, 0x0001_ffff);
+            assert_eq!(g.buttons, input::Buttons(0x0011));
+            assert_eq!(g.analog, [0xff, 2, 3, 4, 5, 6, 7, 8]);
+            assert_eq!((g.thumb_lx, g.thumb_ly), (i16::MAX, i16::MIN));
+            assert_eq!((g.thumb_rx, g.thumb_ry), (-1, 1));
         }
 
         #[test]

@@ -141,15 +141,17 @@ The page (`src/exports.rs`):
 | `h2rt_mouse_motion(dx, dy)` | pointer-lock motion in CSS pixels, +y down: the right stick (`services::mouse_motion`) |
 | `h2rt_input_release()` | the game lost focus: every key and button let go (`services::release_input`) |
 | `h2rt_audio_take(out, max)`, `h2rt_audio_rate()` | up to `max` waiting samples, interleaved stereo `f32`, at 48 kHz |
-| `h2rt_gpu(canvas, render)` | feature `draw`, wasm-bindgen, async (`src/page_gpu.rs`): the WebGPU device and presenter on the worker's `OffscreenCanvas` at its size, with the Graphics rows `render`, for the next `h2rt_init` (`services::draw::prepare`); resolves to the adapter's name, rejects with why there is no device. The device's uncaptured errors go to the log (the first 16): the browser reports a refused shader or pipeline there, after the call, so `gfx::program::validated_resource` keeps the resource |
-| `h2rt_resize(width, height)`, `h2rt_render_options(render)` | feature `draw`, wasm-bindgen: the canvas's size in device pixels and the Graphics rows from the next frame (`services::draw::resize`, `set_options`) |
+| `h2rt_gpu(canvas, render)` | feature `draw`, wasm-bindgen, async (`src/page_gpu.rs`): the WebGPU device and presenter on the worker's `OffscreenCanvas` at its size, with the page's options `render`, for the next `h2rt_init` (`services::draw::prepare`); resolves to the adapter's name, rejects with why there is no device. The device's uncaptured errors go to the log (the first 16): the browser reports a refused shader or pipeline there, after the call, so `gfx::program::validated_resource` keeps the resource |
+| `h2rt_resize(width, height)`, `h2rt_render_options(render)` | feature `draw`, wasm-bindgen: the canvas's size in device pixels and the page's options from the next frame (`services::draw::resize`, `set_options`); the in-game Graphics rows lie over the page's options at each frame, so the worker calls neither for them |
 | `h2rt_net_event(id, kind, ptr, len)` | feature `services`: a WebSocket event for the runtime's socket `id`, between steps ("The network"); 0, or 1 for an unknown `kind` |
 | `h2rt_agent_open(id)`, `h2rt_agent_line(id, ptr, len)`, `h2rt_agent_close(id)` | feature `services`, with option `agent=1`: a connection the dev server relays opened, a JSON-RPC line from it (UTF-8), and its close (`services::agent`, over `agent::relay::Relay`); 0, or 1 when the game has no agent |
 | `h2rt_agent_serve()` | the same: answers what is due between steps (`AgentGlue::after_slice`) and leaves every waiting line in the result buffer, one record a line, `<id> <line>` or `<id>` for a connection the agent dropped (`web_runtime::agent::encode`); 0, or 1 with the error there |
 
 `render` is `field=value` pairs (`native_render::options::FIELDS`, the
 values `RenderOptions::apply` reads) separated by `&`, `;`, commas or
-spaces, over the retail rows; empty is retail.
+spaces, over the retail rows; empty is retail. They are the page's launch
+options, as the `H2_*` variables are natively: the Graphics rows of the
+settings store lie over them.
 
 The lifter (`crates/apps/lift-web`): `h2lift_alloc`, `h2lift_free`,
 `h2lift_run(ptr, len)` (0 with the module's bytes in the result buffer, or
@@ -308,7 +310,7 @@ passes:
 |---|---|---|
 | device, presenter | the canvas's (`services::draw::prepare`, before `WebMachine::init`) | the frame owner presents on it |
 | output | the canvas's size, read live (`services::draw::resize`) | the window's size natively |
-| options | the page's Graphics rows, read live (`services::draw::set_options`) | `render_glue::render_options` natively |
+| options | the plan's settings store's Graphics rows over the page's options, read live (`render_glue::graphics_rows`, `services::draw::set_options`): a row changed in the in-game Graphics page draws from the next frame | `render_glue::render_options`: the same rows over the `H2_*` launch options |
 | fps | `render_glue::frame_rate` over the plan's settings store | the same row; only the native owner's display frames read it |
 | loading_screen | `true` | as a played window; the loading screen thread is native only, so the page draws none |
 | profile | `run_plan::compiled_render_hooks()`, `film::RenderHooks::Gpu` in the `gpu` build | boot's with no film |

@@ -9,8 +9,10 @@
 //!   installs boot's renderer on them and sets the machine's presenter
 //!   (`services::draw::take`).
 //! - [`h2rt_resize`] and [`h2rt_render_options`], between steps: the
-//!   canvas's size and the Graphics rows (`services::draw::resize`,
-//!   `services::draw::set_options`), from the next frame.
+//!   canvas's size and the page's render options (`services::draw::resize`,
+//!   `services::draw::set_options`), from the next frame. The in-game
+//!   Graphics rows lie over the page's options at each frame
+//!   (`services::draw`), so the page needs no call for them.
 //!
 //! A worker without WebGPU calls neither: `h2rt_init` installs no renderer
 //! and the machine runs with no canvas.
