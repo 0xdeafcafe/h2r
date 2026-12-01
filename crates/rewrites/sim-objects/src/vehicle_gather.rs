@@ -102,7 +102,7 @@ pub async fn gather<H: Callout>(h: &mut H, entry: u32, buffer: u32, object: u32)
 
     // The body's velocity, the row's node and the world matrix.
     h.call("gather velocity ba1d0", GuestCall::new(ROOT_VELOCITY).eax(object).ecx(l(0x20)).args([0])).await;
-    h.call("gather row prepare 1d0b20", GuestCall::new(ROW_PREPARE).eax(0).ecx(row)).await;
+    h.call("gather row prepare 1d0b20", GuestCall::new(ROW_PREPARE).eax(0).ecx(row).esi(buffer.wrapping_add(0x3c))).await;
     let node = h.read_u32(h.read_u32(h.read_u32(row.wrapping_add(0x70)).wrapping_add(0x40)).wrapping_add(0x3c));
     let (w70, w74, w78) = (h.read_u32(node.wrapping_add(0x70)), h.read_u32(node.wrapping_add(0x74)), h.read_u32(node.wrapping_add(0x78)));
     h.write_u32(buffer.wrapping_add(0x60), w70);
