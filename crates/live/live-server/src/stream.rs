@@ -27,6 +27,67 @@ use crate::store::{Query, RecordedEvent};
 /// WebSocket close code for a missing, bad or expired token.
 pub const CLOSE_UNAUTHORIZED: u16 = 4401;
 
+/// WebSocket close code for a notice-only reader that missed notices
+/// ([`StreamSession::notices_lost`]): try again (reconnect and re-read).
+pub const CLOSE_NOTICES_LOST: u16 = 1013;
+
+/// WebRTC notices held for a session that could not take them when they
+/// came (the Worker's `LiveHub` socket busy with its own message), to be
+/// sent when it is free. Notices coalesce per (signal session, recipient)
+/// to the highest seq: a notice only says the inbox holds something past
+/// a seq, and the reader reads everything after its own cursor anyway.
+/// More recipients than [`NoticeQueue::MAX`] and the queue is dropped and
+/// the session told it lost notices.
+#[derive(Debug, Default)]
+pub struct NoticeQueue {
+    held: Vec<Notice>,
+    lost: bool,
+}
+
+impl NoticeQueue {
+    /// Distinct (session, recipient) pairs held before the queue gives up.
+    pub const MAX: usize = 256;
+
+    /// Holds `n`, or raises an older notice for the same inbox to its seq.
+    pub fn push(&mut self, n: &Notice) {
+        if self.lost {
+            return;
+        }
+        if let Some(h) = self
+            .held
+            .iter_mut()
+            .find(|h| h.to == n.to && h.session == n.session)
+        {
+            h.seq = h.seq.max(n.seq);
+        } else if self.held.len() < Self::MAX {
+            self.held.push(n.clone());
+        } else {
+            self.lost();
+        }
+    }
+
+    /// Notices were missed before they could be held.
+    pub fn lost(&mut self) {
+        self.held = Vec::new();
+        self.lost = true;
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.held.is_empty() && !self.lost
+    }
+
+    /// What `session` is to be sent for the notices held, oldest seq
+    /// first; empties the queue.
+    pub fn drain(&mut self, session: &StreamSession) -> Vec<Out> {
+        let mut held = std::mem::take(&mut self.held);
+        if std::mem::take(&mut self.lost) {
+            return session.notices_lost().into_iter().collect();
+        }
+        held.sort_by_key(|n| n.seq);
+        held.iter().filter_map(|n| session.on_rtc(n)).collect()
+    }
+}
+
 /// Events a catch-up reads at a time. A row can carry the whole signed batch.
 const PAGE: usize = 8;
 
@@ -398,6 +459,16 @@ impl StreamSession {
         })
     }
 
+    /// The reader missed notices (it fell behind them, or a queue of them
+    /// could not be kept): a notice-only reader is closed with 1013 to
+    /// reconnect, and reads its inboxes again after `caught_up`. Any other
+    /// reader goes on; it does not act on notices.
+    pub fn notices_lost(&self) -> Option<Out> {
+        self.filter
+            .rtc_only
+            .then(|| Out::Close(CLOSE_NOTICES_LOST, "rtc notices lagged".into()))
+    }
+
     /// A tick of every game's packed frames, for a packed reader.
     pub fn on_tick(&mut self, tick: &Tick) -> Option<Out> {
         if !self.is_open() || !self.filter.packed {
@@ -715,6 +786,56 @@ mod tests {
             s.expired(1_000 + TOKEN_LEEWAY_S),
             Some(Out::Close(CLOSE_UNAUTHORIZED, _))
         ));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A busy session's notices coalesce per inbox to the highest seq and
+    /// go to their recipient only; one that cannot be held closes a
+    /// notice reader with 1013 (and only a notice reader).
+    #[tokio::test]
+    async fn held_notices_coalesce_and_a_lost_one_closes_a_notice_reader() {
+        let (live, dir) = live(false).await;
+        let me = Xuid(0x0009_0000_0000_0001);
+        let reader = |rtc_only| {
+            StreamSession::resumed(
+                live.clone(),
+                Resume {
+                    filter: StreamFilter { rtc_only, auth: rtc_only, ..Default::default() },
+                    last: Some(0),
+                    viewer: Viewer::Anonymous,
+                    expires: Some(i64::MAX / 2),
+                    account: Some(me),
+                },
+            )
+        };
+        let (notices, other) = (reader(true), reader(false));
+        assert!(notices.is_open());
+        let n = |session: &str, to, seq| Notice { session: session.into(), to, seq };
+
+        let mut q = NoticeQueue::default();
+        assert!(q.is_empty());
+        q.push(&n("s1", me, 4));
+        q.push(&n("s1", me, 9));
+        q.push(&n("s1", me, 6));
+        q.push(&n("s2", me, 7));
+        q.push(&n("s1", Xuid(2), 8));
+        let sent: Vec<_> = q.drain(&notices).iter().map(|o| (text(o)["session"].clone(), text(o)["seq"].clone())).collect();
+        assert_eq!(sent, [("s2".into(), 7.into()), ("s1".into(), 9.into())]);
+        assert!(q.is_empty() && q.drain(&notices).is_empty());
+
+        // More inboxes than it holds: the reader missed some.
+        for i in 0..=NoticeQueue::MAX as u64 {
+            q.push(&n(&format!("s{i}"), me, i + 1));
+        }
+        assert!(!q.is_empty());
+        assert_eq!(
+            q.drain(&notices),
+            [Out::Close(CLOSE_NOTICES_LOST, "rtc notices lagged".into())]
+        );
+        assert!(q.is_empty());
+        q.lost();
+        assert!(q.drain(&other).is_empty(), "a full reader goes on");
+        assert_eq!(other.notices_lost(), None);
         let _ = std::fs::remove_dir_all(dir);
     }
 }

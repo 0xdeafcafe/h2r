@@ -1155,12 +1155,12 @@ async fn run_stream(
             },
             notice = notices.recv() => match notice {
                 Ok(n) => session.on_rtc(&n).into_iter().collect(),
-                // Missed notices: the reader reads its inboxes again after
-                // the next caught_up, so a lagged one closes it to reconnect.
-                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) if session.filter().rtc_only => {
-                    vec![Out::Close(1013, "rtc notices lagged".into())]
+                // The receiver holds what came while this task was busy
+                // (sending, replaying); past its backlog the reader missed
+                // some, and a notice reader is closed to reconnect and re-read.
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                    session.notices_lost().into_iter().collect()
                 }
-                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => Vec::new(),
                 Err(tokio::sync::broadcast::error::RecvError::Closed) => return Ok(()),
             },
             batch = recv_packed(&mut packed) => match batch {

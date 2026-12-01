@@ -390,3 +390,31 @@ async fn a_signal_is_a_notice_on_its_recipients_stream_and_no_one_elses() {
     assert_eq!(r.status, StatusCode::OK);
     assert!(next_text(&mut anon).await.is_none_or(|v| v["kind"] != "rtc"));
 }
+
+/// A notice socket that does not read while signals land is not skipped:
+/// each notice waits for it, in order (past the server's backlog it would
+/// be closed with 1013 instead, `notices_lost`).
+#[tokio::test]
+async fn a_slow_notice_socket_still_hears_every_notice() {
+    let h = harness().await;
+    let (host, joiner, _) = accounts(&h).await;
+    let id = session(&h, &host, Visibility::Public).await;
+    use std::future::IntoFuture;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(axum::serve(listener, h.app.clone()).into_future());
+
+    let mut host_ws = notices(addr, &h, &host).await;
+    let mut seqs = Vec::new();
+    for i in 0..8 {
+        let r = post(&h, &joiner, &id, offer(&format!("a{i}"))).await;
+        seqs.push(serde_json::from_slice::<Sent>(&r.body).unwrap().seq);
+    }
+    // The host reads only now.
+    let mut heard = Vec::new();
+    while let Some(n) = next_text(&mut host_ws).await {
+        assert_eq!(n["kind"], "rtc");
+        heard.push(n["seq"].as_u64().unwrap());
+    }
+    assert_eq!(heard, seqs);
+}

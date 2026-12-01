@@ -8,7 +8,9 @@
 //! session sits behind an async lock, since opening or catching up awaits
 //! the store and the runtime may hand in the next message meanwhile. The
 //! pump skips a session that is busy, and the session is caught up to the
-//! log ([`replay`]) before it is let go.
+//! log ([`replay`]) before it is let go. WebRTC notices are not in the log,
+//! so a busy session's are held on its entry ([`NoticeQueue`]) and sent as
+//! it is let go ([`Sockets::release`]); a notice is never skipped.
 //!
 //! Nothing here runs on a timer: token expiry and the auth deadline are
 //! checked from the hub's alarm ([`Sockets::check`], due at
@@ -30,7 +32,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use live_server::Live;
-use live_server::stream::{Out, Resume, StreamFilter, StreamSession};
+use live_server::rtc::Notice;
+use live_server::stream::{NoticeQueue, Out, Resume, StreamFilter, StreamSession};
 use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
 
@@ -134,6 +137,9 @@ struct Entry<S> {
     /// that owes an auth message has `AUTH_TIMEOUT` from then.
     since: f64,
     session: Rc<Mutex<StreamSession>>,
+    /// Notices that came while the session was busy, sent when it is let
+    /// go.
+    notices: NoticeQueue,
 }
 
 pub struct Sockets<S> {
@@ -196,6 +202,7 @@ impl<S: Socket> Sockets<S> {
                 ws: ws.clone(),
                 since: now_ms(),
                 session,
+                notices: NoticeQueue::default(),
             },
         );
         if !guard.awaits_auth() {
@@ -206,6 +213,24 @@ impl<S: Socket> Sockets<S> {
             }
         }
         self.attach(&ws, id, &guard);
+        self.release(id, &guard);
+    }
+
+    /// Sends what a session was held while it was busy, before its lock
+    /// is let go (no await between): the notices that came meanwhile, or
+    /// a close if some could not be held. Drops it if its socket closed.
+    fn release(&self, id: u64, session: &StreamSession) {
+        let mut entries = self.entries.borrow_mut();
+        let Some(e) = entries.get_mut(&id) else {
+            return;
+        };
+        if e.notices.is_empty() {
+            return;
+        }
+        let out = e.notices.drain(session);
+        if !out.is_empty() && !send(&e.ws, out) {
+            entries.remove(&id);
+        }
     }
 
     /// The socket's session, rebuilt from its attachment if this instance
@@ -239,6 +264,7 @@ impl<S: Socket> Sockets<S> {
                 ws: ws.clone(),
                 since: now_ms(),
                 session: session.clone(),
+                notices: NoticeQueue::default(),
             },
         );
         Some((a.id, session))
@@ -271,6 +297,7 @@ impl<S: Socket> Sockets<S> {
         if session.resume() != before {
             self.attach(&ws, id, &session);
         }
+        self.release(id, &session);
     }
 
     pub fn closed(&self, ws: &S) {
@@ -291,6 +318,36 @@ impl<S: Socket> Sockets<S> {
             let out = f(&mut session);
             out.is_empty() || send(&e.ws, out)
         });
+    }
+
+    /// A WebRTC notice (`None`: notices were missed) to every session; a
+    /// busy one holds it until it is let go.
+    fn notify(&self, n: Option<&Notice>) {
+        let mut entries = self.entries.borrow_mut();
+        entries.retain(|_, e| {
+            let Ok(session) = e.session.try_lock() else {
+                match n {
+                    Some(n) => e.notices.push(n),
+                    None => e.notices.lost(),
+                }
+                return true;
+            };
+            let out: Vec<Out> = match n {
+                Some(n) => session.on_rtc(n).into_iter().collect(),
+                None => session.notices_lost().into_iter().collect(),
+            };
+            out.is_empty() || send(&e.ws, out)
+        });
+    }
+
+    /// Notices held for busy sessions, for the tests.
+    #[cfg(test)]
+    fn held(&self) -> usize {
+        self.entries
+            .borrow()
+            .values()
+            .filter(|e| !e.notices.is_empty())
+            .count()
     }
 
     /// Closes readers that owe an auth message and have not sent it in
@@ -345,6 +402,8 @@ impl<S: Socket> Sockets<S> {
             let keep = replay(&ws, &mut session, false, REPLAY_SEND_BUDGET).await;
             if !keep {
                 self.entries.borrow_mut().remove(&id);
+            } else {
+                self.release(id, &session);
             }
         }
     }
@@ -363,16 +422,10 @@ pub async fn pump<S: Socket>(live: Arc<Live>, sockets: Rc<Sockets<S>>) {
     loop {
         tokio::select! {
             notice = notices.recv() => match notice {
-                Ok(n) => sockets.each(|s| s.on_rtc(&n).into_iter().collect()),
+                Ok(n) => sockets.notify(Some(&n)),
                 // Missed notices: a notice-only reader is closed to reconnect,
                 // and reads its inboxes again after caught_up.
-                Err(RecvError::Lagged(_)) => sockets.each(|s| {
-                    if s.filter().rtc_only {
-                        vec![Out::Close(1013, "rtc notices lagged".into())]
-                    } else {
-                        Vec::new()
-                    }
-                }),
+                Err(RecvError::Lagged(_)) => sockets.notify(None),
                 Err(RecvError::Closed) => return,
             },
             event = feed.recv() => match event {
@@ -685,5 +738,64 @@ mod tests {
         assert_eq!(session.resume().last, Some(s.live.position()));
         assert!(session.filter().packed && session.filter().v8);
         assert!(!session.behind());
+    }
+
+    /// A notice that comes while a notice reader is busy with its own
+    /// message (here, its auth message waiting on an earlier one) is held and sent
+    /// as the session is let go, not skipped: a host must hear of a
+    /// joiner's offer. Notices that cannot be held close it with 1013.
+    #[tokio::test]
+    async fn a_busy_sockets_notices_are_held_until_it_is_free() {
+        let s = server(true).await;
+        let (key, author) = account(&s.live, "Alpha").await;
+        let sockets = Sockets::<Fake>::default();
+        let rtc = || StreamFilter { rtc_only: true, auth: true, ..Default::default() };
+
+        // An idle reader of the account, to learn its xuid and to show an
+        // idle one hears a notice at once.
+        let idle = Fake::default();
+        sockets.accept(s.live.clone(), idle.clone(), rtc()).await;
+        sockets.message(&s.live, idle.clone(), &auth(&key, &author, None)).await;
+        let to = idle.attachment().unwrap().resume.account.expect("an account");
+        let notice = |seq| Notice { session: "s1".into(), to, seq };
+
+        let busy_then = |lost: bool| {
+            let ws = Fake::default();
+            let sockets = &sockets;
+            let live = &s.live;
+            let token = auth(&key, &author, None);
+            async move {
+                sockets.accept(live.clone(), ws.clone(), rtc()).await;
+                let (_, session) = sockets.adopt(live, &ws).unwrap();
+                // Busy (as with an earlier message across an await): the
+                // auth message waits its turn behind this lock.
+                let busy = session.lock().await;
+                tokio::join!(sockets.message(live, ws.clone(), &token), async {
+                    if lost {
+                        sockets.notify(None);
+                    } else {
+                        sockets.notify(Some(&notice(3)));
+                        sockets.notify(Some(&notice(5)));
+                        sockets.notify(Some(&notice(4)));
+                    }
+                    assert_eq!(sockets.held(), 1, "held for the busy one only");
+                    assert!(ws.kinds().is_empty(), "nothing sent while busy");
+                    drop(busy);
+                });
+                ws
+            }
+        };
+
+        let ws = busy_then(false).await;
+        assert_eq!(ws.kinds(), ["caught_up", "rtc"], "after caught_up, coalesced");
+        assert_eq!(ws.0.borrow().sent[1]["seq"], 5);
+        assert_eq!(sockets.held(), 0);
+        let heard: Vec<_> = idle.0.borrow().sent.iter().filter(|m| m["kind"] == "rtc").map(|m| m["seq"].clone()).collect();
+        assert_eq!(heard, [3, 5, 4], "an idle reader hears each at once");
+
+        let ws = busy_then(true).await;
+        assert_eq!(ws.0.borrow().closed, Some(1013));
+        assert_eq!(idle.0.borrow().closed, Some(1013), "an idle notice reader that missed some closes too");
+        assert_eq!(sockets.held(), 0);
     }
 }

@@ -110,9 +110,6 @@ sequenceDiagram
 - Host migration opens no new links.
 - A host holds one notice socket while it advertises, browsers or not;
   it sends a token every 40 s and reads nothing until told.
-- The Worker's `LiveHub` skips a notice for a socket busy with its own
-  message at that instant (`Sockets::each`); that console learns of the
-  signal only at its next reconnect.
 
 ## Evidence
 

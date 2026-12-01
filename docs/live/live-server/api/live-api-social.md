@@ -465,7 +465,12 @@ waits in its own inbox; no one else hears it, and it is never replayed.
 the reader's `rtc` notices; it always authenticates (`auth` is implied, and
 `frames=packed` is refused). A notice socket that falls behind the
 server's notices (256) is closed with 1013, so the client reconnects and
-reads its inboxes again.
+reads its inboxes again. No notice is skipped: on a machine each socket's
+task takes them from its own backlog (`http::run_stream`); on the Worker a
+socket busy with its own message holds them (`stream::NoticeQueue`,
+coalesced per inbox to the highest `seq`) and is sent them when it is free
+(`live-worker` `Sockets::release`), or closed with 1013 if more than 256
+inboxes' would have to be held.
 
 `?games=<id>,<id>` limits frames to those games (events are always sent; they
 are small). Without it, frames for every live game are sent.
