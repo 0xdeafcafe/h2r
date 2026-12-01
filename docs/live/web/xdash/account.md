@@ -75,8 +75,11 @@ one camera (the owner's decision). ACCOUNT's four bars are rows too;
   x 100.429) whose widest icon, Icon_01 at 0.46 across, ends 0.04 left of
   the arrows. Each mark sits at its bar's centre y, taken from the bar's
   meshes.
-- **The status lines.** `showStatus(false)` hides the three status lines
-  and their icons, on a single friend's or message's state.
+- **The status lines.** The three status lines show on every list state
+  (ACCOUNT, FRIENDS, MESSAGES), each line and count always, a zero
+  written ("0 Game Invitations", "0 Friend Requests"; the owner's
+  decision). `showStatus(false)` hides them and their icons only on a
+  single friend's or message's state.
 - **The state change.** `crossfade(now, change)` runs `change` (rows,
   pocket, message, status lines) so the words it replaces fade out as the
   new ones fade in over `LIVE_STATE_FADE`, 0.25 s, with no flight: the

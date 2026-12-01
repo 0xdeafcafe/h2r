@@ -142,6 +142,23 @@ describe("the FRIENDS states (liveFlow.ts)", () => {
     expect(liveFromPath("friends", "ADD FRIEND", d)).toEqual({ kind: "friends" });
   });
 
+  test("the status lines show on every list state, zeros written (ACCOUNT, FRIENDS, MESSAGES)", () => {
+    const none: LiveData = { rows: friendsRows({ friends: [], requests_in: [], requests_out: [] }, presence, NOW), ctx: { sessions: [], viewer: "me" }, mail: [], now: NOW };
+    const zeros = ["0 Game Invitations", "0 Friends Online", "0 Friend Requests"];
+    for (const kind of ["account", "friends", "messages"] as const) expect(liveView({ kind }, none).status).toEqual(zeros as [string, string, string]);
+    // Drawn: each line's holder is shown and holds its words.
+    const s = createLiveScreen();
+    s.showStatus(true);
+    s.setStatus(zeros as [string, string, string]);
+    ["Text_FRIENDS_01", "Text_FRIENDS_02", "Text_FRIENDS_03"].forEach((n, i) => {
+      const h = s.level.group.getObjectByName(n)!;
+      expect(h.visible).toBe(true);
+      const said: string[] = [];
+      h.traverse((x) => { if ("lines" in x) said.push(...(x.lines as { text: string }[]).map((l) => l.text)); });
+      expect(said.join(" ")).toBe(zeros[i]!);
+    });
+  });
+
   describe("the highlight follows people, not places (liveLit, livePickIndex, pointerMoved)", () => {
     const view = (rows: string[], lit = 0) => ({ id: "friends", bars: rows.map((key) => ({ key, word: key, mark: null })), lit });
     const drawn = (v: ReturnType<typeof view>, selected: number, moved: boolean) => ({ id: v.id, keys: v.bars.map((b) => b.key), selected, moved });

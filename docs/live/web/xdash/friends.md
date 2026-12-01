@@ -215,7 +215,8 @@ highlight lands on MESSAGES (`liveResolve`).
 `friendPanel(counts)` returns the three status lines, in the order of
 `LIVE_STATUS` (`web/src/xdash/live.ts`): "N Game Invitation(s)", "N Friend(s)
 Online" and "N Friend Request(s)". Zero is written as a number and 1 is
-singular. `friendCounts(rows, invites)` counts the requests to you and the
+singular; no line or count hides at zero, on ACCOUNT, FRIENDS and
+MESSAGES alike (the owner's decision). `friendCounts(rows, invites)` counts the requests to you and the
 friends playing, online or away; invitations are pending game invites only
 (owner's decision M2), so the caller passes that count. `liveStatus(data)`
 gives the lines from the level's data, which follow the friends document,
