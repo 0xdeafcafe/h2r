@@ -57,8 +57,12 @@ screen's pod shows it. The room's replica makes the CD player and compiles
 its shaders in idle time after it starts; the site's (`Xdash.warm`)
 compiles it with the Games screen and the List.
 
-When the game boots (LiftedGame's `boot`, the start step) and the install
-has shown on the CD player for `CD_HOLD` (1.5 s, by-eye), it launches:
+The compiled module (LiftedGame's `boot`) lights the start step. When the
+runtime has taken the boot (LiftedGame's `run`, `h2rt_init` returned 0)
+and the install has shown on the CD player for `CD_HOLD` (1.5 s, by-eye),
+it launches (`web/src/halo2/bootFlow.ts` `launches`); a retry of a disc
+whose last boot broke launches only with the game's picture, the CD player
+staying until then ([web-play.md](web-play.md), "A disc that broke"):
 `RoomState.launching` takes the replica from the CD player to the
 launcher's black ([cd-player.md](../../live/web/xdash/cd-player.md), "The
 launch"), which the intro's first frame or the game's picture then takes
@@ -69,11 +73,14 @@ and the wheel in and out of the glass, until the game's picture arrives;
 Back to the room no longer does anything: from the launch the way out is
 the game's own menu ([web-room-tv.md](web-room-tv.md)).
 
-A failed step (the read, a disc that can't boot, the worker's error)
-keeps the disc in (`phaseOf`'s `failed`, phase `disc`) and shows retail's
-TellUser over the CD player ([web-room-tv.md](web-room-tv.md), "The
-replica's messages"). OK leaves the failed step lit with its clock
-stopped; Back gives the room back and resets the install. Without the
+A failed step (the read, a disc that can't boot, the runtime refusing the
+boot, the worker's error, a trap before the picture) keeps the disc in
+(`phaseOf`'s `failed`, phase `disc`), ends the launch and cuts the intro,
+and shows retail's TellUser over the CD player
+([web-room-tv.md](web-room-tv.md), "The replica's messages"). OK on it
+goes Back, as Escape does: the room back, the install reset, the list
+offering the disc again. With the message gone, B, Escape, a click or a
+tap do the same (`bootFlow.ts` `failureLeaves`). Without the
 room, the failure's words are the page's hint line.
 
 ## Every way in

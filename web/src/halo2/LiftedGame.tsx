@@ -19,25 +19,16 @@ import { gameLiveOptions } from "./gameLive";
 import { padPorts } from "./padPorts";
 import { Held, VIEW_KEYS, gameFocused, portNames, portReports } from "./pageInput";
 import { publicPath, siteFile } from "./siteBlobs";
+import { stageOf, type GameStage } from "./bootFlow";
 import "./liftedGame.css";
 
-/** How far the game has come up, for the room's setup screen (Home.tsx):
- * fetching the runtime and the lifter, lifting default.xbe, booting the
- * machine, and its first picture. */
-export type GameStage = "fetch" | "lift" | "boot" | "picture";
+export type { GameStage };
 
 /** How far the download and the build have got (liftedRun.ts `GameReply`). */
 export type InstallReport = Extract<GameReply, { kind: "download" | "build" }>;
 
 /** The game's size on the room's tube, in device pixels: the tube's own picture (dashboard.ts, SCREEN_W and SCREEN_H). */
 const TUBE_PIXELS = { width: 640, height: 480 } as const;
-
-/** The stage a worker's log line starts. */
-export function stageOf(line: string): GameStage | null {
-  if (line.startsWith("Loaded the runtime")) return "lift";
-  if (line.startsWith("Compiled the lifted module") || line.startsWith("Booted the machine")) return "boot";
-  return null;
-}
 
 export function LiftedGame(props: {
   opened: Opened;

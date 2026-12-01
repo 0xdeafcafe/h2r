@@ -34,6 +34,7 @@ import { canRemember, discId, forget, last, discardLegacyScore, mark, pickFolder
 import { FINE_SECONDS, abandoned, broke, brokeText, fine, lastFailure, mayStartByItself, shortReason, started, type DiscId } from "./bootMark";
 import { INTRO, NO_INTRO, canSkip, introDone, introHolds, introStart, introStep, introStopped, tvShows, type IntroEvent } from "./introState";
 import { playIntro, type IntroPlayer } from "./intro";
+import { failureLeaves, introWanted, launches } from "./bootFlow";
 import { VIEW_KEYS, deviceOf, firstDevice, playStation, prompt, viewButtons, type Device } from "./pageInput";
 import { HINT, createPlaceHint, hintText, type Place } from "./placeHint";
 
@@ -205,7 +206,7 @@ export function Home(props: { where: Accessor<Where> }) {
     const owner = getOwner();
     if (DEMO === "ask") void import("./roomDemo").then(({ demoRemembered }) => setWaiting(demoRemembered()));
     if (DEMO === "reading") { setBusy("Reading the disc image"); setProg({ step: "maps", done: 5, total: 13, current: "coagulation.map" }); }
-    if (DEMO === "disc" || DEMO === "boot" || DEMO === "launch" || DEMO === "quit") void import("./roomDemo").then(({ demoDisc }) => { setOpened(demoDisc()); if (DEMO === "boot") { setStage("lift"); setFetched({ done: 31_000_000, total: 31_000_000 }); setBuilt("analyse"); } if (DEMO === "launch" || DEMO === "quit") { setStage("boot"); setFetched("cached"); setBuilt("cached"); } if (DEMO === "quit") stepSeat("glass"); });
+    if (DEMO === "disc" || DEMO === "boot" || DEMO === "launch" || DEMO === "quit") void import("./roomDemo").then(({ demoDisc }) => { setOpened(demoDisc()); if (DEMO === "boot") { setStage("lift"); setFetched({ done: 31_000_000, total: 31_000_000 }); setBuilt("analyse"); } if (DEMO === "launch" || DEMO === "quit") { setStage("run"); setFetched("cached"); setBuilt("cached"); } if (DEMO === "quit") stepSeat("glass"); });
     if (DEMO === "broke") void import("./roomDemo").then(({ demoBroken }) => setKept(demoBroken()));
     else void last().then(setKept);
     void discardLegacyScore();
@@ -350,8 +351,11 @@ export function Home(props: { where: Accessor<Where> }) {
       else return;
       e.preventDefault();
     };
+    // A failure off the TV (its OK answered or never shown): a click or tap goes Back, as Escape does.
     const introPoint = (e: PointerEvent) => {
-      if (introHolds(intro()) && !(e.target instanceof Element && e.target.closest("button, a"))) skip();
+      if (e.target instanceof Element && e.target.closest("button, a")) return;
+      if (introHolds(intro())) skip();
+      else if (failureLeaves({ failed: !!failure(), asking: asking(), inRoom: inRoom(phase()) })) goBack();
     };
     let padHeld = { go: true, back: true }, padRaf = 0;
     let askHeld = [true, true, true, true];
@@ -453,6 +457,8 @@ export function Home(props: { where: Accessor<Where> }) {
     setBusy(what);
     setProg(null);
     boot = of ? { disc: of, settled: false } : null;
+    // Its last boot broke ("Try … anyway"): this one has no launch show (bootFlow.ts).
+    setRetry(!!of && !!lastFailure(kept()));
     if (of) markKept((r) => started(r, of, Date.now()));
     /** The read failed: for the remembered disc, a boot that broke. */
     const readFailed = (why: string) => {
@@ -512,6 +518,9 @@ export function Home(props: { where: Accessor<Where> }) {
     await take(files, `Reading ${r.name}`, discId(r));
   }
 
+  /** This boot is a retry of the remembered disc whose last boot broke:
+   * no intro and no launcher's black before the game's picture (bootFlow.ts). */
+  const [retry, setRetry] = createSignal(false);
   /** The boot of the remembered disc under way: which disc, and whether it
    * has come up fine or broken yet (`take`, `bootFine`, `bootBroke`). */
   let boot: { disc: DiscId; settled: boolean } | null = null;
@@ -561,6 +570,9 @@ export function Home(props: { where: Accessor<Where> }) {
     // NO goes back, as B does: a player left at 0% with nothing to answer
     // was a dead end. Starting the disc again asks again.
     else if (a === "no" && w) goBack();
+    // OK on a failure: Back to the room, as Escape does, where the menu offers
+    // "Try <name> anyway" (bootFlow.ts `failureLeaves`).
+    else if (a === "ok" && failure()) goBack();
   }
 
   /** The disc is in and can boot: the game comes up on the TV. The address
@@ -579,7 +591,7 @@ export function Home(props: { where: Accessor<Where> }) {
    * for the boot (`bootIntro`); until then the setup screen shows. */
   function startIntro() {
     const source = opened()?.intro;
-    setIntro(introStart(!!room() && live() && !!source && !matchMedia("(prefers-reduced-motion: reduce)").matches));
+    setIntro(introStart(introWanted({ room: !!room() && live(), reducedMotion: matchMedia("(prefers-reduced-motion: reduce)").matches, hasIntro: !!source, retry: retry() })));
   }
 
   /** The game's code is done and it boots: the intro races INTRO.firstFrame
@@ -720,7 +732,7 @@ export function Home(props: { where: Accessor<Where> }) {
     opened: !!opened(),
     download: fetched(),
     build: built(),
-    start: stage() === "boot" || stage() === "picture" ? stage() as "boot" | "picture" : null,
+    start: stage() === "boot" || stage() === "run" ? "boot" : stage() === "picture" ? "picture" : null,
     failed: failure()?.step ?? null,
   });
   /** The install's view on the CD player: its bar held forward, its steps timed. */
@@ -738,6 +750,8 @@ export function Home(props: { where: Accessor<Where> }) {
   function gameFailed(why: string) {
     const ofKept = !!boot;
     bootBroke(why);
+    // Before the game's picture the movie, racing or playing, is cut: the failure shows at once.
+    if (stage() !== "picture") send("failed");
     fail(INSTALL_STEPS[stepOf(install())]!.key, ofKept ? `${why}\n${NOT_BY_ITSELF}` : why);
   }
 
@@ -792,7 +806,7 @@ export function Home(props: { where: Accessor<Where> }) {
    * not yet launched. From the launch on (the intro, then the game) the
    * way out is the game's own main menu, and `, the touchpad or the Xbox
    * button steps out to watch it on the TV. */
-  const mayGoBack = () => !inRoom(phase()) && !editor() && !driving() && !report() && !asking() && !launching();
+  const mayGoBack = () => !inRoom(phase()) && !editor() && !driving() && !report() && !asking() && (!launching() || !!failure());
   /** The game is coming up and not yet on the glass or the tube: the camera
    * is the visitor's to step (`seat`). */
   const installing = () => !inRoom(phase()) && phase() !== "editor" && shown() === "off";
@@ -875,6 +889,7 @@ export function Home(props: { where: Accessor<Where> }) {
     setLifted(false);
     setReport(false);
     setStage(null);
+    setRetry(false);
     setFetched(null);
     setBuilt(null);
     setBusy(null);
@@ -995,12 +1010,14 @@ export function Home(props: { where: Accessor<Where> }) {
     return waiting() && !busy() ? { ...v, lit: -1, rows: v.rows.map((r) => ({ ...r, time: "" })) } : v;
   };
 
-  /** The game launches: its code is done and it boots (LiftedGame's `boot`,
-   * the start step). The TV goes to the launcher's black (retail's
+  /** The game launches: the runtime has taken the boot (LiftedGame's `run`,
+   * past h2rt_init). The TV goes to the launcher's black (retail's
    * theLauncherLevel), which the intro's first frame or the game's own
    * picture then takes; the CD player is not seen again this launch. It
-   * waits for the install to have shown on the CD player (`cdSeen`). */
-  const launching = () => !!opened() && cdSeen() && (stage() === "boot" || stage() === "picture");
+   * waits for the install to have shown on the CD player (`cdSeen`); a
+   * failure before the picture ends it, and a retry of a disc that broke
+   * launches only with the picture (bootFlow.ts `launches`). */
+  const launching = () => launches({ opened: !!opened(), cdSeen: cdSeen(), stage: stage(), failed: !!failure(), retry: retry() });
   // The launch, once the CD player has been seen (`launching`): the intro
   // races from here, and the game's first picture counts only after it, so
   // neither comes in while the camera is still on its way to the TV.

@@ -1,7 +1,7 @@
 # h2r in the browser
 
 Status: Partly built. The site reads a disc image or a game folder, browses each map's tags, and Play runs the lifted game; it does not run the game yet: the browser runs our Rust game once it builds for wasm32 ("Playing in the browser").
-Code: `web/src/halo2/` (`Home.tsx`, `disc.ts`, `worker.ts`, `remember.ts`, `bootMark.ts`, `siteBlobs.ts`, `intro.ts`, `introState.ts`, `gameLive.ts`), `web/scripts/halo2/site-blobs.ts` and `crates/live/live-worker/src/siteblob.rs` (the heavy files), `crates/apps/h2-web/src/lib.rs` (the exports), `crates/apps/h2-web/src/report.rs` (the reports), `crates/apps/h2-web/src/boot.rs` (the boot load), `crates/apps/h2-web/src/movie.rs` (the intro movie). Tests: `web/test/halo2/` (`gameLive.test.ts` for Xbox Live, `bootMark.test.ts` for a disc that broke), `crates/apps/h2-web/src/report.rs` (`mod tests`), `crates/apps/h2-web/src/boot/tests.rs`, `crates/apps/h2-web/src/movie.rs` (`mod tests`; the retail intro's test reads `H2_ISO` or `disc/halo2.iso` and skips without one).
+Code: `web/src/halo2/` (`Home.tsx`, `disc.ts`, `worker.ts`, `remember.ts`, `bootMark.ts`, `bootFlow.ts`, `siteBlobs.ts`, `intro.ts`, `introState.ts`, `gameLive.ts`), `web/scripts/halo2/site-blobs.ts` and `crates/live/live-worker/src/siteblob.rs` (the heavy files), `crates/apps/h2-web/src/lib.rs` (the exports), `crates/apps/h2-web/src/report.rs` (the reports), `crates/apps/h2-web/src/boot.rs` (the boot load), `crates/apps/h2-web/src/movie.rs` (the intro movie). Tests: `web/test/halo2/` (`gameLive.test.ts` for Xbox Live, `bootMark.test.ts` and `bootFlow.test.ts` for a disc that broke), `crates/apps/h2-web/src/report.rs` (`mod tests`), `crates/apps/h2-web/src/boot/tests.rs`, `crates/apps/h2-web/src/movie.rs` (`mod tests`; the retail intro's test reads `H2_ISO` or `disc/halo2.iso` and skips without one).
 Switch: the module's `boot` feature (on by default) holds the boot load, its `movie` feature (on by default) the intro movie.
 
 A route of the Live web app at live.forbes.red/halo2/ ("Building and
@@ -104,6 +104,16 @@ A remembered disc whose boot broke is never started by itself again
   start." (or "Halo 2 failed." after its picture) and "<name> won't start
   by itself next time", and the TV's TellUser ends "It won't start by
   itself next time."
+- "Try <name> anyway" boots with no launch show (`web/src/halo2/bootFlow.ts`
+  `introWanted`, `launches`): no intro movie and no launcher's black; the
+  CD player's install stays on the TV until the game's picture, so a boot
+  that breaks again shows its failure at once.
+- Any failure (the read, the runtime refusing the boot, a trap, the
+  machine ending, the worker's error) is left the way Escape leaves it:
+  OK on the TellUser, B, Escape, Backspace, a click or a tap off the
+  page's buttons go Back to the room (`failureLeaves`, `Home.tsx`
+  `answered`, `introPoint`), where the list offers "Try <name> anyway" and
+  Forget it.
 
 ## Interfaces
 

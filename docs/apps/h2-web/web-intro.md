@@ -1,16 +1,16 @@
 # The intro movie on the room's TV
 
 Status: Partly built. The movie plays from the visitor's disc on the room's TV; it is unchecked in a browser ("Not verified").
-Code: `web/src/halo2/intro.ts` (`playIntro`), `introState.ts` (`INTRO`, `introStep`), `Home.tsx` (`startIntro`, `bootIntro`, `send`, `skip`), `room.ts` (`Room.film`), `crtAudio.ts` (`RoomSound.stream`), `pageInput.ts` (`prompt`, `deviceOf`, `firstDevice`); the decoder in `crates/apps/h2-web/src/movie.rs`. Tests: `web/test/halo2/introState.test.ts`, `web/test/halo2/pageInput.test.ts`, `crates/apps/h2-web/src/movie.rs` (`mod tests`).
+Code: `web/src/halo2/intro.ts` (`playIntro`), `introState.ts` (`INTRO`, `introStep`), `bootFlow.ts` (`introWanted`, `launches`), `Home.tsx` (`startIntro`, `bootIntro`, `send`, `skip`), `room.ts` (`Room.film`), `crtAudio.ts` (`RoomSound.stream`), `pageInput.ts` (`prompt`, `deviceOf`, `firstDevice`); the decoder in `crates/apps/h2-web/src/movie.rs`. Tests: `web/test/halo2/introState.test.ts`, `web/test/halo2/bootFlow.test.ts`, `web/test/halo2/pageInput.test.ts`, `crates/apps/h2-web/src/movie.rs` (`mod tests`).
 Switch: none. The module's `movie` feature (on by default) holds the decoder ([web-play.md](web-play.md), "The intro movie").
 
 | The movie | The TV shows | Skip | The game's picture |
 |---|---|---|---|
 | `waiting`: the game's code is not done | the CD player and its progress | no | waits |
-| `racing`: the game boots, the movie is opened, no frame yet | the launcher's black | no | waits |
+| `racing`: the runtime took the boot, the movie is opened, no frame yet | the launcher's black | no | waits |
 | `playing` | the movie, with the loading line under it | once the game's first frame is in | waits for the end or a skip |
 | `over`: ended, skipped, or failed part way | the launcher's black | no | arrives once ready |
-| `none`: lost the race, no intro, reduced motion | the launcher's black once the game boots | no | arrives once ready |
+| `none`: lost the race, no intro, reduced motion, a retry of a disc that broke | the launcher's black once the runtime takes the boot (on a retry, the CD player until the game's picture) | no | arrives once ready |
 
 ## How it works
 
@@ -24,11 +24,14 @@ its rules.
   default.xbe lifted (or taken from the browser's cache), each a step lit
   on the TV's CD player ([web-room-install.md](web-room-install.md)). Through all of it
   the movie is `waiting` and the page's menu and keys are as without it.
-- The race: the movie opens at the launch: the game's code is done and it
-  boots, LiftedGame's `boot` stage (`Compiled the lifted module` or `Booted
-  the machine` from `gameWorker.ts`), and the install has shown on the CD
-  player for `CD_HOLD` (1.5 s, by-eye) (`Home.tsx` `launching`,
-  `bootIntro`). A game whose code is cached boots in under a second, so
+- The race: the movie opens at the launch: the runtime has taken the
+  boot, LiftedGame's `run` stage (`Booted the machine` from
+  `gameWorker.ts`, logged once `h2rt_init` returned 0), and the install has
+  shown on the CD player for `CD_HOLD` (1.5 s, by-eye) (`bootFlow.ts`
+  `launches`, `Home.tsx` `launching`, `bootIntro`). The compiled module
+  (`Compiled the lifted module`, the `boot` stage) lights the CD player's
+  start step but does not launch: a boot the runtime refuses fails on the
+  CD player with no black and no movie before it. A game whose code is cached boots in under a second, so
   without the hold the movie would start while the camera is still on its
   way to the TV. A first picture before the launch is counted at the
   launch, after the movie opens. It has
@@ -59,6 +62,14 @@ its rules.
 - No movie: without the live room, with reduced motion, without an intro
   on the disc, or with a module built without its `movie` feature. The
   launcher's black holds from the boot until the game's picture arrives.
+- A retry: "Try <name> anyway" for a disc whose last boot broke
+  ([web-play.md](web-play.md), "A disc that broke") plays no movie and has
+  no launcher's black: the CD player's install, its start step lit, stays
+  on the TV until the game's picture takes it (`introWanted`, `launches`).
+- A failure before the game's picture (the runtime's refusal, a trap on
+  step 0) ends the launch and cuts the movie, racing or playing
+  (`Home.tsx` `gameFailed`): the TV goes back to the CD player with the
+  failure's TellUser at once.
 
 ## Prompts
 
