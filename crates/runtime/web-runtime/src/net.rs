@@ -307,12 +307,15 @@ impl Sockets {
     }
 }
 
-/// The co-op relay's ticket route for a relay WebSocket URL
+/// The ticket route for a WebSocket URL that takes one: the co-op relay
 /// (`wss://host/v1/sessions/<id>/relay` to
-/// `https://host/v1/sessions/<id>/relay/ticket`), or `None` for any other
+/// `https://host/v1/sessions/<id>/relay/ticket`) and a dedicated host's
+/// tunnel (`wss://host/v1/hosts/<lease>/tunnel` to
+/// `https://host/v1/hosts/<lease>/tunnel/ticket`), or `None` for any other
 /// URL. A browser's WebSocket cannot send an `Authorization` header, so the
-/// transport spends the bearer on the ticket route and opens the relay with
-/// the ticket (docs/live/live-worker/live-worker.md, "The co-op relay").
+/// transport spends the bearer on the ticket route and opens the socket with
+/// the ticket (docs/live/live-worker/live-worker.md, "The co-op relay";
+/// docs/live/live-server/dedicated-host/dedicated-host-ops.md, "Tunnel tickets").
 pub fn ticket_url(ws_url: &str) -> Option<String> {
     let (scheme, rest) = ws_url.split_once("://")?;
     let http = match scheme.to_ascii_lowercase().as_str() {
@@ -324,7 +327,9 @@ pub fn ticket_url(ws_url: &str) -> Option<String> {
     let path = &rest[rest.find('/')?..];
     let segments: Vec<&str> = path.trim_end_matches('/').split('/').collect();
     match segments.as_slice() {
-        ["", "v1", "sessions", id, "relay"] if !id.is_empty() => Some(format!("{http}://{}/ticket", rest.trim_end_matches('/'))),
+        ["", "v1", "sessions", id, "relay"] | ["", "v1", "hosts", id, "tunnel"] if !id.is_empty() => {
+            Some(format!("{http}://{}/ticket", rest.trim_end_matches('/')))
+        }
         _ => None,
     }
 }
@@ -713,7 +718,7 @@ mod tests {
     }
 
     #[test]
-    fn the_relay_url_has_a_ticket_route_and_nothing_else_does() {
+    fn the_relay_and_host_tunnel_urls_have_ticket_routes_and_nothing_else_does() {
         assert_eq!(
             ticket_url("wss://live.example/v1/sessions/abc/relay").as_deref(),
             Some("https://live.example/v1/sessions/abc/relay/ticket")
@@ -722,7 +727,12 @@ mod tests {
             ticket_url("ws://127.0.0.1:8080/v1/sessions/abc/relay?x=1").as_deref(),
             Some("http://127.0.0.1:8080/v1/sessions/abc/relay/ticket")
         );
-        assert_eq!(ticket_url("wss://live.example/v1/hosts/l/tunnel"), None);
+        assert_eq!(
+            ticket_url("wss://live.example/v1/hosts/hl-l/tunnel").as_deref(),
+            Some("https://live.example/v1/hosts/hl-l/tunnel/ticket")
+        );
+        assert_eq!(ticket_url("wss://live.example/v1/hosts//tunnel"), None);
+        assert_eq!(ticket_url("wss://live.example/v1/hosts/regions/weur/echo"), None);
         assert_eq!(ticket_url("wss://live.example/v1/ingest"), None);
         assert_eq!(ticket_url("wss://live.example/v1/sessions//relay"), None);
         assert_eq!(ticket_url("https://live.example/v1/sessions/abc/relay"), None);
