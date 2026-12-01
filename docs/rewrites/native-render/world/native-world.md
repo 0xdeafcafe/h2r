@@ -393,7 +393,7 @@ The decals stage checks engine vertex shader 3 against `GAME_VIEW_GIVEN` itself 
 
 In the per-vertex implementation, the classification can declare baked colour (semantic 14) at `v6`. The colour descriptor supplies packed ARGB (`2e`) or three RGB bytes (`2f`, alpha 1). Its bucket offset is in vertices, and the rigid pipeline fetches normalised RGBA at that location. A placement whose shader uses the special BSP parameter setup stays with the sorted handler, which runs that setup and skips the bucket bind.
 
-A cluster reads its section's own `lightmap_texcoords`. A definition has no `1f` of its own, so a placement reads its run of the bucket (`load::instance_run`, `load::bucket_slice`), and the lighting vectors (`30`) the same way (S: the bucket's `30` stream is indexed like its `1f`).
+A cluster reads its section's own `lightmap_texcoords`. A definition has no `1f` of its own, so a placement reads its run of the bucket (`load::instance_run`, `load::bucket_run`), and the lighting vectors (`30`) the same way (S: the bucket's `30` stream is indexed like its `1f`). A run reads the definition's vertex count from its first vertex: a placement whose run is shorter than the definition (the last in its bucket; waterworks instance 1 has 44 of the definition's 48 vertices) reads the next placement's values, then zero past the stream's end. The vertices past the run are ones no part indexes (highest index 43), so nothing drawn reads them.
 
 **Per-view constants.** `c[0..17]` are the same for every draw of a view. Every call of the constant uploads (`0x003f7330`, `0x003f7230`, `0x003f7410`, `0x003f71d0`, `0x003f7280`) starts at `c[18]` or above but three:
 

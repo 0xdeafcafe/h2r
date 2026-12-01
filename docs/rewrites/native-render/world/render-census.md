@@ -73,5 +73,5 @@ runs the disc and writes the report to `H2_RENDER_CENSUS_OUT`.
 |---|---|
 | `layer 3: AnimationSample(..)` | the pass samples an animated property the program cannot take |
 | `layer 3: EngineTexture(n)` | a stage binds an engine texture the world pass does not supply |
-| `part inputs not supplied ... (instance)` | an instanced part whose rigid program needs a vertex input the stream lacks |
+| `<what> (program::part_fit; section <bits>, program <bits>) (instance)` | a part whose section lacks a vertex input its program reads (`WorldDraw::inputs` against `MaterialProgram::inputs`), by register |
 | `missing_table`, `bitmap_image`, `no_bitmap`, `template_<name>` | `particle_definition::Refused` and `admit`'s refusals by name |

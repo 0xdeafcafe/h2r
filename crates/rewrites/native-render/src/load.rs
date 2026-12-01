@@ -359,12 +359,12 @@ pub fn load_world<R: Read + Seek>(
         let with_own;
         let def = match own {
             Some((b, first)) => {
-                let lightmap_uvs = bucket_slice(&b.lightmap_uvs, first, n).map(<[_]>::to_vec);
-                let lighting = bucket_slice(&b.lighting, first, n).map(<[_]>::to_vec);
+                let lightmap_uvs = bucket_run(&b.lightmap_uvs, first, n);
+                let lighting = bucket_run(&b.lighting, first, n);
                 with_own = SectionInput {
                     bucket_colors: b.colors.is_some(),
                     baked_colors: match &b.colors {
-                        Some(colors) => bucket_slice(colors, first, n).unwrap_or_default().to_vec(),
+                        Some(colors) => bucket_run(colors, first, n).unwrap_or_default(),
                         None => def.baked_colors.clone(),
                     },
                     lightmap_uvs: lightmap_uvs.unwrap_or_else(|| def.lightmap_uvs.clone()),
@@ -513,6 +513,26 @@ pub fn instance_run<'a>(
 pub fn bucket_slice<T>(stream: &[T], offset: Option<u16>, vertices: usize) -> Option<&[T]> {
     let first = usize::from(offset?);
     stream.get(first..first.checked_add(vertices)?).filter(|s| !s.is_empty())
+}
+
+/// The `vertices` values the structure draw reads from a bucket stream
+/// for an instance whose first vertex is `offset` (`bucket_slice`), where
+/// a run that ends before the definition's last vertex reads the next
+/// placement's values and then, at the stream's end, nothing: the
+/// definition's vertices past the run (`None` when `offset` is `0xffff`
+/// or past the stream) are zero. The run holds exactly the vertices the
+/// definition's parts index (waterworks instance 1: 44 per placement,
+/// the definition 48 vertices, the highest index 43), so nothing drawn
+/// reads the padding.
+pub fn bucket_run<T: Clone + Default>(stream: &[T], offset: Option<u16>, vertices: usize) -> Option<Vec<T>> {
+    let first = usize::from(offset?);
+    let run = stream.get(first..)?;
+    if run.is_empty() || vertices == 0 {
+        return None;
+    }
+    let mut out = run[..run.len().min(vertices)].to_vec();
+    out.resize(vertices, T::default());
+    Some(out)
 }
 
 /// A P8 lightmap page's indices (one byte per texel) through a palette of
@@ -826,6 +846,21 @@ mod tests {
         assert_eq!(bucket_slice(&uvs, Some(4), 3), None, "past the bucket");
         assert_eq!(bucket_slice(&uvs, None, 3), None, "0xffff: no lightmap vertices");
         assert_eq!(bucket_slice::<[f32; 2]>(&[], Some(0), 0), None, "nothing to take");
+    }
+
+    /// Waterworks instance 1 (`vertex-lit`): bucket 4 holds 88 vertices,
+    /// the placements start at 0 and 44, the definition has 48 vertices
+    /// and its parts index at most 43: the last placement's run is short
+    /// of the definition and the rest is padding.
+    #[test]
+    fn a_run_short_of_its_definition_is_padded_with_zeros() {
+        let stream: Vec<[f32; 3]> = (0..88).map(|i| [i as f32, 0.0, 0.0]).collect();
+        let first = bucket_run(&stream, Some(0), 48).unwrap();
+        assert_eq!((first.len(), first[43][0], first[47][0]), (48, 43.0, 47.0), "the next placement's values follow");
+        let last = bucket_run(&stream, Some(44), 48).unwrap();
+        assert_eq!((last.len(), last[43][0], last[44], last[47]), (48, 87.0, [0.0; 3], [0.0; 3]));
+        assert_eq!(bucket_run(&stream, Some(88), 48), None, "past the bucket");
+        assert_eq!(bucket_run(&stream, None, 48), None, "0xffff: no lightmap vertices");
     }
 
     #[test]

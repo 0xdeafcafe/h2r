@@ -138,11 +138,12 @@ pub fn bsp<R: Read + Seek>(
         None => material_programs(map, &mut files, &layer3, &world, &page_ready, &mut decoder,
             &mut layered_images, &key, None, false),
     };
-    let Programs { absent_opaque, parts: prepared, images, refused, rigid_refused, palettized, .. } = out;
+    let Programs { absent_opaque, parts: prepared, programs, images, refused, rigid_refused, palettized, .. } = out;
     let mut stage_images = images;
 
     let mut found = BspCensus { failed_sections, palettized: palettized.len(), ..Default::default() };
-    let reason_of = |m: u16, owner: Owner| -> String {
+    let reason_of = |d: &native_render::world::WorldDraw| -> String {
+        let (m, owner) = (d.material, d.owner);
         if let Some((why, _)) = refused.iter().find(|(_, ms)| ms.contains(&m)) {
             return why.clone();
         }
@@ -151,7 +152,19 @@ pub fn bsp<R: Read + Seek>(
         {
             return format!("instance: {why}");
         }
-        "part inputs not supplied by the vertex stream (program::part_fit)".to_owned()
+        // The program compiled and this part does not fit it: the part's own
+        // reason, with the section's inputs (`d.inputs`) and the program's.
+        let Some(p) = programs.get(&m) else {
+            return "part inputs not supplied by the vertex stream (program::part_fit)".to_owned();
+        };
+        let inputs = match owner {
+            Owner::Cluster(_) => p.inputs,
+            Owner::Instance(_) => p.rigid.as_ref().map_or(p.inputs, |r| r.inputs),
+        };
+        match program::part_fit(d, inputs, p, &page_ready) {
+            Err(why) => format!("{why} (program::part_fit; section {:#x}, program {inputs:#x})", d.inputs),
+            Ok(()) => "part inputs not supplied by the vertex stream (program::part_fit)".to_owned(),
+        }
     };
     for d in &world.draws {
         found.parts += 1;
@@ -160,7 +173,7 @@ pub fn bsp<R: Read + Seek>(
         } else if !absent_opaque.contains(&d.material) {
             found.refused.push(PartRefusal {
                 class: "bsp-opaque",
-                reason: reason_of(d.material, d.owner),
+                reason: reason_of(d),
                 shader: layer3.shaders.get(usize::from(d.material)).copied(),
                 owner: owner_name(d.owner),
             });
