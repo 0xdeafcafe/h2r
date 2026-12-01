@@ -1,0 +1,57 @@
+#!/bin/zsh
+# Run one headless bot match per multiplayer map (`h2 sim run`, no
+# rendering, unpaced) and collect each log: a crash, how many ticks it
+# played, and the named gaps. Covers the sim a player meets (combat,
+# grenades, deaths, respawns) much faster than a drawn game.
+#
+#   scripts/bot-sweep [out-dir] [map ...]
+#
+# Writes <out>/summary.tsv, <out>/<map>.log, <out>/<map>.json and
+# <out>/gaps.txt (every distinct gap line over all maps, by count).
+# One game at a time: refuses while another runs.
+set -u
+root=$(git rev-parse --show-toplevel)
+cd $root
+iso=$(git rev-parse --path-format=absolute --git-common-dir)/../disc/halo2.iso
+image=/Volumes/Builds/h2recomp/image
+out=${1:-${RUSH_KEEP:-$TMPDIR}/bots-$(date +%m%d-%H%M)}
+shift 2>/dev/null
+maps=("$@")
+(( ${#maps} )) || maps=(lockout ascension zanzibar coagulation midship beavercreek burial_mounds colossus cyclotron foundation headlong waterworks)
+mkdir -p $out
+if pgrep -f "h2 pla[y] |h2 sim ru[n] " >/dev/null; then
+  echo "bot-sweep: a game is running; not starting one beside it" >&2
+  exit 3
+fi
+export H2_TIER=fast
+cargo build --profile play -p cli 2>&1 | grep -E "^error" -A8 && exit 1
+target/play/h2 build $iso --tier fast --out $image 2>&1 | tail -1
+sum=$out/summary.tsv
+print -r -- $'map\texit\tticks\tgaps\tfirst_panic' > $sum
+for map in $maps; do
+  m=$out/$map.toml
+  cat > $m <<EOF
+map = "$map"
+game_type = "slayer"
+time_limit_s = 180
+score_limit = 50
+team_play = false
+seed = 7
+max_ticks = 5400
+max_wall_s = 300
+render_every = 0
+pace = "unpaced"
+EOF
+  for i in 1 2 3 4 5 6 7 8; do
+    print -r -- $'\n[[bot]]\nname = "B'$i$'"\nskill = "legendary"\nteam = '$((i % 2)) >> $m
+  done
+  target/play/h2 sim run $m --disc $iso --tier fast --out $image --data ${TMPDIR:-/tmp}/bot-sweep-data --report $out/$map.json >$out/$map.log 2>&1
+  code=$?
+  ticks=$(grep -o '"ticks": *[0-9]*' $out/$map.json 2>/dev/null | head -1 | grep -o '[0-9]*$')
+  gaps=$(grep -c 'ERROR gap\|WARN gap' $out/$map.log)
+  panic=$(grep -A1 -m1 'panicked at' $out/$map.log | tail -1 | cut -c1-140)
+  print -r -- "$map	$code	${ticks:--}	$gaps	${panic:--}" >> $sum
+  print -r -- "$map: exit $code ticks ${ticks:--} gaps $gaps ${panic:+CRASH}"
+done
+grep -h 'gap:\|panicked at' $out/*.log | sed -E 's/0x[0-9a-f]+/0x_/g' | sort | uniq -c | sort -rn > $out/gaps.txt
+echo "bot-sweep: $sum ($(wc -l < $out/gaps.txt) distinct gap lines in gaps.txt)"

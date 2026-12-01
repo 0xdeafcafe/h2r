@@ -41,6 +41,13 @@ further down.
 
 It refuses to start while another `h2 play` runs. Headless `h2 run` and `h2 serve` have no native renderer, so they do not reproduce render crashes.
 
+Two sweeps run the same build over many levels, one game at a time, and write a `summary.tsv` beside one log per level:
+
+| Script | What it plays | What it reports |
+|---|---|---|
+| `scripts/bot-sweep [out] [map ...]` | one headless 8-bot Slayer match per multiplayer map (`h2 sim run`, unpaced, 5,400 ticks) | exit, ticks played, gap count, first panic; `gaps.txt` lists every distinct gap line over all maps by count |
+| `scripts/symptom-sweep [out] [level ...]` | the drawn game per level: 5 s walking forward and firing | crash, mean fps, the mixer's peak and loudness over 3 s (`audio.meter`), gap and particle refusal counts |
+
 ## What the target directory shows
 
 Read from a 70 GB shared target directory on 2026-11-20 (52 GB in
