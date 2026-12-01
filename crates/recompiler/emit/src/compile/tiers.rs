@@ -271,12 +271,12 @@ mod tests {
     #[test]
     fn cold_flags_change_only_the_level_and_are_validated() {
         let t = Tiers::new("1", "0x1").unwrap();
-        let flags: Vec<String> = ["-std=c11", "-O2", super::DEBUG_FLAGS[0]]
+        let flags: Vec<String> = ["-std=c11", "-O2", crate::compile::DEBUG_FLAGS[0]]
             .map(String::from)
             .into();
         assert_eq!(
             t.cold_flags(&flags),
-            ["-std=c11", "-O1", super::DEBUG_FLAGS[0]]
+            ["-std=c11", "-O1", crate::compile::DEBUG_FLAGS[0]]
         );
         assert!(Tiers::new("3", "0x1").is_err());
         assert!(Tiers::new("0", "no addresses here").is_err());
