@@ -11,7 +11,7 @@ description = "The Cranelift fast tier: planned IR straight to host objects (doc
 ir.workspace = true
 emit.workspace = true
 # The access recipe and the runtime layout every tier shares.
-lowering.workspace = true
+lowering = { workspace = true, features = ["ir"] }
 cranelift-codegen = { version = "=0.137.2", default-features = false, features = ["std", "host-arch", "unwind"] }
 cranelift-frontend = "=0.137.2"
 cranelift-module = "=0.137.2"

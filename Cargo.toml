@@ -45,7 +45,7 @@ lift = { path = "crates/recompiler/lift" }
 emit = { path = "crates/recompiler/emit" }
 clif = { path = "crates/recompiler/clif" }
 wasmgen-abi = { path = "crates/recompiler/wasmgen-abi" }
-lowering = { path = "crates/recompiler/lowering" }
+lowering = { path = "crates/recompiler/lowering", default-features = false }
 simd = { path = "crates/recompiler/simd" }
 sim-core = { path = "crates/rewrites/sim-core" }
 sim-effects = { path = "crates/rewrites/sim-effects" }
