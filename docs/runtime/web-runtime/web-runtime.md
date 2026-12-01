@@ -550,20 +550,24 @@ so a request's `redirects(0)` does not hold, and headers the browser sets
 itself (`Content-Length`, `Host`) are dropped. Live shares the site's
 origin (live.forbes.red), so neither needs CORS.
 
-No Live client runs in the browser's plan yet: the plan's `Host::live` is
-`None`. Installing the Live HLE there needs, in `crates/live/live-hle`:
+The Live HLE (`crates/live/live-hle`) runs on the page's one thread:
 
-- its HTTP worker run between steps instead of on a thread
-  (`client::Service::start` spawns `h2-live-http`, and `thread::spawn`
-  answers an error on wasm32, so `Hle::with_server_options` fails);
-- its timers on the page's clock (`timeline::host_clock`) instead of
-  `Instant::now`, which panics on wasm32 (`client.rs`, `sessions.rs`,
-  `matchmaking.rs`, `invites.rs`, `clankermatch.rs`, `qos.rs`);
-- its accounts as bytes: `LiveConfig::accounts_path` is read with
-  `std::fs`, which answers `Unsupported`. The site's accounts are the same
-  records (`web/src/state/account.ts`: `loadAccounts` reads IndexedDB
-  `h2live`, which a worker on the origin can read, and `accountsFile` writes
-  the native `accounts.json`).
+- Its HTTP worker is a background service (`client::Service::run_worker`,
+  `background::serve`, [background-work.md](../background/background-work.md)):
+  the commands the game queued reach it at the start of the next step,
+  each request a synchronous one. `Hle::tick`, once a step, wakes it so
+  the heartbeat goes when due. A retry goes at once (`pause_for`), and a
+  read that waits on an answer (`Pending::wait`) runs the services once
+  and takes what is there.
+- Its timers read the page's clock (`timeline::host_clock`).
+- Its random bytes (XNet's keys and nonces) come from the page's seed,
+  `live_hle::seed_random`, a xoshiro256** stream (`network::seeded`).
+- Its accounts are bytes, `LiveConfig::accounts_json`, read in place of
+  `accounts_path`: the site's records are the same (`web/src/state/account.ts`,
+  `accountsFile`).
+- The region QoS echoes (`client.rs`, a thread each) and the QoS
+  measurement (`qos::measure`, UDP) do not run there, so a matchmaking
+  probe fails; the browser is never a QoS responder.
 
 The title's own sockets are in memory (`crates/live/live-hle/src/host_memory.rs`):
 datagram sockets open, bind (port 0 takes a free one) and send, so the

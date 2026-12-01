@@ -51,6 +51,7 @@ fn the_new_account_identity_opens_the_prompt_asking_for_a_gamertag() {
     let path = dir.join("live").join("accounts.json");
     let hle = Hle::with_server_options(
         LiveConfig {
+            accounts_json: None,
             enabled: true,
             accounts_path: Some(path.clone()),
             server_url: Some("http://127.0.0.1:9".into()),

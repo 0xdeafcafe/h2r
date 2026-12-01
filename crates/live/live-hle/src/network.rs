@@ -13,7 +13,7 @@ use crate::{NetworkConfig, host, qos, qos_memory::QosMemory, traffic};
 use runtime::{Runtime, guest::Access};
 use std::{
     collections::BTreeMap,
-    io::{self, Read},
+    io,
     net::{Ipv4Addr, SocketAddrV4},
     sync::{
         Arc, Mutex, MutexGuard,
@@ -1344,12 +1344,74 @@ pub(crate) fn lookup_line(
         .collect();
     format!("live: join: qos lookup: {}", each.join("; "))
 }
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn random(len: usize) -> Result<Vec<u8>> {
+    use std::io::Read;
     let mut bytes = vec![0; len];
     std::fs::File::open("/dev/urandom")
         .and_then(|mut f| f.read_exact(&mut bytes))
         .map_err(|_| 10055u32)?;
     Ok(bytes)
+}
+/// The browser has no `/dev/urandom`: its bytes come from the page's seed
+/// ([`crate::seed_random`]); none until it is given.
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn random(len: usize) -> Result<Vec<u8>> {
+    seeded::bytes(len).ok_or(10055)
+}
+
+/// A xoshiro256** stream from the host's 32 random bytes (the page's
+/// `crypto.getRandomValues`), for a host with no system random source.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+pub(crate) mod seeded {
+    use std::sync::Mutex;
+
+    static STATE: Mutex<Option<[u64; 4]>> = Mutex::new(None);
+
+    pub fn seed(seed: [u8; 32]) {
+        let mut s = [0u64; 4];
+        for (word, chunk) in s.iter_mut().zip(seed.chunks_exact(8)) {
+            *word = u64::from_le_bytes(chunk.try_into().expect("eight bytes"));
+        }
+        // An all-zero state never leaves zero.
+        if s == [0; 4] {
+            s[0] = 0x9e37_79b9_7f4a_7c15;
+        }
+        *STATE.lock().unwrap_or_else(|e| e.into_inner()) = Some(s);
+    }
+
+    pub fn bytes(len: usize) -> Option<Vec<u8>> {
+        let mut guard = STATE.lock().unwrap_or_else(|e| e.into_inner());
+        let s = guard.as_mut()?;
+        let mut out = Vec::with_capacity(len + 8);
+        while out.len() < len {
+            let result = s[1].wrapping_mul(5).rotate_left(7).wrapping_mul(9);
+            let t = s[1] << 17;
+            s[2] ^= s[0];
+            s[3] ^= s[1];
+            s[1] ^= s[2];
+            s[0] ^= s[3];
+            s[2] ^= t;
+            s[3] = s[3].rotate_left(45);
+            out.extend_from_slice(&result.to_le_bytes());
+        }
+        out.truncate(len);
+        Some(out)
+    }
+
+    #[cfg(test)]
+    mod tests {
+        /// No bytes before a seed; after one, a stream that differs call to call.
+        #[test]
+        fn seeded_random_needs_a_seed_and_moves_on() {
+            super::seed([7; 32]);
+            let a = super::bytes(24).unwrap();
+            let b = super::bytes(24).unwrap();
+            assert_eq!(a.len(), 24);
+            assert_ne!(a, b);
+            assert_ne!(a, vec![0; 24]);
+        }
+    }
 }
 fn pointers(rt: &Runtime, p: u32, count: u32) -> Result<Vec<u32>> {
     Ok(read(rt, p, count as usize * 4)?

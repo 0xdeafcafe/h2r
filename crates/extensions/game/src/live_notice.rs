@@ -289,6 +289,7 @@ mod tests {
 
     fn config(enabled: bool, server_url: Option<&str>) -> LiveConfig {
         LiveConfig {
+            accounts_json: None,
             enabled,
             accounts_path: None,
             server_url: server_url.map(Into::into),

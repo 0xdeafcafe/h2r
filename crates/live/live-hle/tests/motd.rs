@@ -136,6 +136,7 @@ impl World {
         std::fs::write(&path, serde_json::to_vec(&accounts).unwrap()).unwrap();
         let hle = Hle::with_server_options(
             LiveConfig {
+                accounts_json: None,
                 enabled: true,
                 accounts_path: Some(path.clone()),
                 server_url: Some(url.into()),

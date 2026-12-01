@@ -80,7 +80,14 @@ pub use teams::{MEMBER_SIZE, TEAM_PROPERTIES_SIZE, TEAM_SIZE};
 mod ui;
 pub use network_config::{COOP_PORT_OFFSET, NetworkConfig};
 
-pub use config::{ConfigError, LiveConfig, NEW_ACCOUNT_TAG, NEW_ACCOUNT_XUID};
+/// The 32 random bytes XNet's keys and nonces are drawn from on a host
+/// with no system random source (the browser, from the page's
+/// `crypto.getRandomValues`). Natively the system's are used and this
+/// is not needed.
+pub fn seed_random(seed: [u8; 32]) {
+    network::seeded::seed(seed);
+}
+pub use config::{AccountsJson, ConfigError, LiveConfig, NEW_ACCOUNT_TAG, NEW_ACCOUNT_XUID};
 use entries::{Entry, Operation};
 use runtime::{CpuAbi, Dispatch, Event, ExecCtx, GuestFault, TransferAbi};
 pub use state::USER_SIZE;
@@ -366,6 +373,7 @@ impl Hle {
             && (!config.enabled
                 || config.server_url.is_none()
                 || config.accounts_path.is_some()
+                || config.accounts_json.is_some()
                 || config.offer_new_account)
         {
             return Err(ConfigError::HostCredential);
@@ -394,6 +402,15 @@ impl Hle {
             network: network::Network::new(network, version),
             tape: std::sync::OnceLock::new(),
         }))
+    }
+    /// Once a frame, from a host whose Live worker has no thread of its
+    /// own (the browser): lets the worker's heartbeat go when due.
+    /// Natively it does nothing.
+    pub fn tick(&self) {
+        let service = self.lock().service().cloned();
+        if let Some(service) = service {
+            service.tick();
+        }
     }
     /// Reads the accounts file again (after [`account_setup::save`]), so a
     /// new or recovered account is listed by `XOnlineGetUsers` and can sign

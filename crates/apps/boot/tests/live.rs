@@ -13,6 +13,7 @@ fn disabled_live_leaves_console_dispatch_and_guest_mappings_unchanged() {
     let before = rt.memory().mappings().to_vec();
     let console = k.console_config();
     let config = LiveConfig {
+        accounts_json: None,
         enabled: false,
         accounts_path: Some("/nonexistent/live.json".into()),
         server_url: None,
@@ -38,6 +39,7 @@ fn enabled_live_registers_boundary_sets_existing_phy_config_and_stores_url() {
     console.language = 3;
     k.set_console_config(console);
     let config = LiveConfig {
+        accounts_json: None,
         enabled: true,
         accounts_path: None,
         server_url: Some("https://live.example/base".into()),
@@ -60,6 +62,7 @@ fn enabled_live_registers_boundary_sets_existing_phy_config_and_stores_url() {
 fn invalid_account_configuration_does_not_enable_phy_or_register_partial_boundary() {
     let (rt, k) = world();
     let config = LiveConfig {
+        accounts_json: None,
         enabled: true,
         accounts_path: Some("/nonexistent/live.json".into()),
         server_url: None,
@@ -131,6 +134,7 @@ fn explicit_network_settings_reach_hle_without_changing_live_config_contract() {
     let (rt, k) = world();
     let before = rt.memory().mappings().to_vec();
     let config = LiveConfig {
+        accounts_json: None,
         enabled: true,
         accounts_path: None,
         server_url: Some("https://service.example/base".into()),
@@ -167,6 +171,7 @@ fn disabled_explicit_network_install_ignores_invalid_network_and_accounts() {
     let (rt, k) = world();
     let before = rt.memory().mappings().to_vec();
     let config = LiveConfig {
+        accounts_json: None,
         enabled: false,
         accounts_path: Some("/nonexistent/live-hle.json".into()),
         server_url: None,

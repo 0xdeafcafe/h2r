@@ -176,10 +176,24 @@ impl Pending {
     /// Synchronous reads own this completion and retain their original deadline.
     /// Guest task polling continues to use the nonblocking `take`.
     pub fn wait(&self, timeout: Duration) -> Option<Result<Reply, u32>> {
-        let guard = self.0.result.lock().unwrap_or_else(|e| e.into_inner());
-        let (mut result, _) = self.0.ready.wait_timeout_while(guard, timeout, |r| r.is_none())
-            .unwrap_or_else(|e| e.into_inner());
-        result.take()
+        // The browser's worker is a background service on this thread: give
+        // it its commands, then read the answer, which is there or never.
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = timeout;
+            if let Some(done) = self.take() {
+                return Some(done);
+            }
+            background::run_queued();
+            self.take()
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let guard = self.0.result.lock().unwrap_or_else(|e| e.into_inner());
+            let (mut result, _) = self.0.ready.wait_timeout_while(guard, timeout, |r| r.is_none())
+                .unwrap_or_else(|e| e.into_inner());
+            result.take()
+        }
     }
     fn finish(&self, value: Result<Reply, u32>) {
         *self.0.result.lock().unwrap_or_else(|e| e.into_inner()) = Some(value);
@@ -429,70 +443,29 @@ impl Service {
         let has_map_pack = options.maps.as_ref().is_some_and(|maps| maps.has_map_pack());
         let addon_hoppers = Arc::new(AtomicU32::new(0));
         let hoppers_by_worker = addon_hoppers.clone();
-        std::thread::Builder::new()
-            .name("h2-live-http".into())
-            .spawn(move || {
-                let agent = live_net::http::AgentBuilder::new()
-                    .timeout(options.request_timeout)
-                    .redirects(0)
-                    .build();
-                let mut worker = Worker {
-                    base,
-                    maps: options.maps.clone(),
-                    addon_hoppers: hoppers_by_worker,
-                    software: Software::from_options(&options),
-                    replication,
-                    agent,
-                    publisher: options.publisher,
-                    connection: None,
-                    active: None,
-                    metrics: counters,
-                    seen: seen_by_worker,
-                    retry: options.retry,
-                    grace: options.connection_grace,
-                    ping_batch: true,
-                    retry_after: Cell::new(None),
-                    last_message: RefCell::new(String::new()),
-                };
-                let mut next_ping = Instant::now() + options.heartbeat_interval;
-                loop {
-                    worker.cancelled();
-                    if Instant::now() >= next_ping {
-                        worker.ping();
-                        next_ping = Instant::now() + options.heartbeat_interval;
-                    }
-                    let wait = next_ping.saturating_duration_since(Instant::now());
-                    match receiver.recv_timeout(wait) {
-                        Ok(mut command) => {
-                            let result = worker.run(&command);
-                            if result.is_ok()
-                                && let Work::Presence { user, .. } = &command.work
-                                && let Some(active) = worker.active.as_mut()
-                            {
-                                // A newer presence went through: nothing older is owed.
-                                active.unsent.remove(user);
-                            }
-                            if let Err(error) = result
-                                && !command.session.cancelled()
-                            {
-                                worker.metrics.last_error.store(error, Ordering::Release);
-                                if let Work::Presence { user, value } = &command.work {
-                                    worker.presence_failed(&command.session, *user, value, error);
-                                }
-                            }
-                            if let Some(then) = command.then.take() {
-                                then(result.clone());
-                            }
-                            command.result.finish(result);
-                        }
-                        Err(mpsc::RecvTimeoutError::Timeout) => {}
-                        Err(mpsc::RecvTimeoutError::Disconnected) => {
-                            worker.sign_out();
-                            break;
-                        }
-                    }
-                }
-            })?;
+        let agent = live_net::http::AgentBuilder::new()
+            .timeout(options.request_timeout)
+            .redirects(0)
+            .build();
+        let worker = Worker {
+            base,
+            maps: options.maps.clone(),
+            addon_hoppers: hoppers_by_worker,
+            software: Software::from_options(&options),
+            replication,
+            agent,
+            publisher: options.publisher,
+            connection: None,
+            active: None,
+            metrics: counters,
+            seen: seen_by_worker,
+            retry: options.retry,
+            grace: options.connection_grace,
+            ping_batch: true,
+            retry_after: Cell::new(None),
+            last_message: RefCell::new(String::new()),
+        };
+        Self::run_worker(worker, receiver, options.heartbeat_interval)?;
         Ok(Self {
             machine,
             has_map_pack,
@@ -501,6 +474,69 @@ impl Service {
             metrics,
             seen,
         })
+    }
+    /// The worker on its own thread, sleeping between commands and pings.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn run_worker(
+        mut worker: Worker,
+        receiver: mpsc::Receiver<Command>,
+        heartbeat: Duration,
+    ) -> std::io::Result<()> {
+        std::thread::Builder::new()
+            .name("h2-live-http".into())
+            .spawn(move || {
+                let mut next_ping = Instant::now() + heartbeat;
+                loop {
+                    worker.cancelled();
+                    if Instant::now() >= next_ping {
+                        worker.ping();
+                        next_ping = Instant::now() + heartbeat;
+                    }
+                    let wait = next_ping.saturating_duration_since(Instant::now());
+                    match receiver.recv_timeout(wait) {
+                        Ok(command) => worker.handle(command),
+                        Err(mpsc::RecvTimeoutError::Timeout) => {}
+                        Err(mpsc::RecvTimeoutError::Disconnected) => {
+                            worker.sign_out();
+                            break;
+                        }
+                    }
+                }
+            })
+            .map(drop)
+    }
+    /// The browser has one thread: the worker is a background service the
+    /// web runtime gives its commands at the start of each step, each
+    /// request a synchronous one (docs/runtime/web-runtime/web-runtime.md,
+    /// "The network"). [`Service::tick`] sends it a wake each step, so the
+    /// heartbeat goes when due.
+    #[cfg(target_arch = "wasm32")]
+    fn run_worker(
+        mut worker: Worker,
+        receiver: mpsc::Receiver<Command>,
+        heartbeat: Duration,
+    ) -> std::io::Result<()> {
+        let mut next_ping = Instant::now() + heartbeat;
+        background::serve("h2-live-http", receiver, move |batch| {
+            worker.cancelled();
+            if Instant::now() >= next_ping {
+                worker.ping();
+                next_ping = Instant::now() + heartbeat;
+            }
+            for command in batch {
+                worker.handle(command);
+            }
+            background::Flow::Continue
+        })
+    }
+    /// Once a frame from a host with no worker thread (the browser): wakes
+    /// the worker so its heartbeat goes when due. Natively the worker's
+    /// thread keeps its own time and this does nothing.
+    pub fn tick(&self) {
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = self.submit(&Session::new(0), Work::Wake);
+        }
     }
     pub fn addon_hopper(&self, hopper: u32) -> bool {
         hopper < live_proto::hopper::HOPPERS as u32
@@ -668,6 +704,14 @@ impl Service {
             last_error: self.metrics.last_error.load(Ordering::Acquire),
         }
     }
+}
+/// A retry's pause. The browser's one thread cannot sleep, so there a
+/// retry goes at once.
+fn pause_for(d: Duration) {
+    #[cfg(not(target_arch = "wasm32"))]
+    std::thread::sleep(d);
+    #[cfg(target_arch = "wasm32")]
+    let _ = d;
 }
 struct Connection {
     api: String,
@@ -931,7 +975,7 @@ impl Worker {
                 return Err(answered.unwrap_or(error));
             }
             let pause = self.retry_after.get().unwrap_or(wait);
-            std::thread::sleep(pause.min(self.retry.max_wait));
+            pause_for(pause.min(self.retry.max_wait));
             wait = wait.saturating_mul(2);
             attempt += 1;
         }
@@ -1011,7 +1055,7 @@ impl Worker {
         for attempt in 1..=attempts {
             match self.fetch_match(user, session) {
                 Err(Error::Status(404)) if attempt < attempts => {
-                    std::thread::sleep(wait.min(self.retry.max_wait));
+                    pause_for(wait.min(self.retry.max_wait));
                     wait = wait.saturating_mul(2);
                 }
                 Err(Error::Status(404)) => {
@@ -2022,6 +2066,29 @@ impl Worker {
                 ))
             }
         }
+    }
+    /// Runs one command and answers it.
+    fn handle(&mut self, mut command: Command) {
+        let result = self.run(&command);
+        if result.is_ok()
+            && let Work::Presence { user, .. } = &command.work
+            && let Some(active) = self.active.as_mut()
+        {
+            // A newer presence went through: nothing older is owed.
+            active.unsent.remove(user);
+        }
+        if let Err(error) = result
+            && !command.session.cancelled()
+        {
+            self.metrics.last_error.store(error, Ordering::Release);
+            if let Work::Presence { user, value } = &command.work {
+                self.presence_failed(&command.session, *user, value, error);
+            }
+        }
+        if let Some(then) = command.then.take() {
+            then(result.clone());
+        }
+        command.result.finish(result);
     }
     fn run(&mut self, c: &Command) -> Result<Reply, u32> {
         if matches!(c.work, Work::Wake) {

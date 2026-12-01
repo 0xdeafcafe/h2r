@@ -170,6 +170,7 @@ impl World {
 fn hle_with(path: &Path, url: &str) -> Arc<Hle> {
     Hle::with_server_options(
         LiveConfig {
+            accounts_json: None,
             enabled: true,
             accounts_path: Some(path.into()),
             server_url: Some(url.into()),
@@ -381,6 +382,7 @@ fn without_a_server_an_identity_waiting_for_a_code_is_an_invalid_user() {
     let path = session_with(&dir, live_proto::Xuid(0x0009_0000_0000_4321), "Offline");
     let hle = Hle::with_address(
         LiveConfig {
+            accounts_json: None,
             enabled: true,
             accounts_path: Some(path),
             server_url: None,
@@ -419,6 +421,7 @@ fn hle_offering(dir: &Path, url: &str) -> (Arc<Hle>, PathBuf) {
     let path = dir.join("live").join("accounts.json");
     let hle = Hle::with_server_options(
         LiveConfig {
+            accounts_json: None,
             enabled: true,
             accounts_path: Some(path.clone()),
             server_url: Some(url.into()),

@@ -133,6 +133,7 @@ pub fn config(data: &Path, env: Option<&str>) -> (LiveConfig, Vec<String>) {
             };
             lines.push(format!("on, {server}{note}"));
             LiveConfig {
+                accounts_json: None,
                 enabled: true,
                 accounts_path: Some(accounts_path(data)),
                 server_url: Some(server),
@@ -176,6 +177,7 @@ mod tests {
         assert_eq!(
             config,
             LiveConfig {
+                accounts_json: None,
                 enabled: true,
                 accounts_path: Some(data.join("live/accounts.json")),
                 server_url: Some(live_proto::DEFAULT_SERVER.into()),

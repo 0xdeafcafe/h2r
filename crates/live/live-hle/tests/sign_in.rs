@@ -32,6 +32,7 @@ fn config() -> LiveConfig {
         {"xuid":"0009000011112222","gamertag":"Second"}
     ]"#).unwrap();
     LiveConfig {
+        accounts_json: None,
         enabled: true,
         accounts_path: Some(path),
         server_url: None,
@@ -222,6 +223,7 @@ fn boundary_inventory_matches_the_report_and_has_no_duplicate_addresses() {
 #[test]
 fn disabled_registers_nothing_and_never_reads_an_accounts_file() {
     let h = hle(LiveConfig {
+        accounts_json: None,
         enabled: false,
         accounts_path: Some("/does/not/exist".into()),
         server_url: None,

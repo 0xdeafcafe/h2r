@@ -281,6 +281,7 @@ impl World {
 fn hle_with(path: &Path, url: &str) -> Arc<Hle> {
     Hle::with_server_options(
         LiveConfig {
+            accounts_json: None,
             enabled: true,
             accounts_path: Some(path.into()),
             server_url: Some(url.into()),

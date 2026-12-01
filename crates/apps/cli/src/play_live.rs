@@ -382,6 +382,7 @@ pub fn start(
             write_waiting(&places.session_accounts, &need, &client.base)?;
             return Ok(Session {
                 config: boot::LiveConfig {
+                    accounts_json: None,
                     enabled: true,
                     accounts_path: Some(places.session_accounts.clone()),
                     server_url: Some(client.base.clone()),
@@ -460,6 +461,7 @@ pub fn start(
     live_accounts::save(&places.session_accounts, std::slice::from_ref(&account))?;
     Ok(Session {
         config: boot::LiveConfig {
+            accounts_json: None,
             enabled: true,
             accounts_path: Some(places.session_accounts.clone()),
             server_url: Some(client.base.clone()),

@@ -13,6 +13,10 @@ use std::{
 pub struct LiveConfig {
     pub enabled: bool,
     pub accounts_path: Option<PathBuf>,
+    /// The accounts file's bytes, for a host with no files (the browser,
+    /// docs/runtime/web-runtime/web-runtime.md "The network"): read in place
+    /// of `accounts_path` when set.
+    pub accounts_json: Option<AccountsJson>,
     /// Base URL for all Live service calls. None selects local sign-in only.
     pub server_url: Option<String>,
     /// List [`NEW_ACCOUNT_TAG`] for sign-in beside the accounts, and read a
@@ -20,6 +24,16 @@ pub struct LiveConfig {
     /// in game ([`crate::signin`]). The app builds set it
     /// ([`crate::platform::config`]); they have no terminal to ask in.
     pub offer_new_account: bool,
+}
+
+/// An accounts file held in memory. It holds private keys, so its Debug
+/// shows only its length.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct AccountsJson(pub Vec<u8>);
+impl std::fmt::Debug for AccountsJson {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "AccountsJson({} bytes)", self.0.len())
+    }
 }
 
 /// The identity listed when [`LiveConfig::offer_new_account`] is set; its
@@ -75,9 +89,10 @@ impl LiveConfig {
         if !self.enabled {
             return Ok(Vec::new());
         }
-        let mut accounts = match (&self.accounts_path, self.offer_new_account) {
-            (None, _) => Vec::new(),
-            (Some(path), offer) => match std::fs::read(path) {
+        let mut accounts = match (&self.accounts_json, &self.accounts_path, self.offer_new_account) {
+            (Some(json), _, _) => parse_accounts(&json.0)?,
+            (None, None, _) => Vec::new(),
+            (None, Some(path), offer) => match std::fs::read(path) {
                 Ok(json) => parse_accounts(&json)?,
                 // The app's first start: no account yet, made in game.
                 Err(e) if offer && e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
@@ -208,6 +223,23 @@ mod tests {
             .collect();
         assert_eq!(listed, [("Ready", false, true), ("Away", true, false)]);
     }
+    /// The browser's accounts come as bytes, read in place of any path; their
+    /// Debug shows no key.
+    #[test]
+    fn accounts_json_is_read_in_place_of_the_file() {
+        let key = KeyPair::generate();
+        let data = serde_json::json!([{"xuid":"0009000000000001", "gamertag":"Visitor", "key":key.private_jwk()}]);
+        let config = LiveConfig {
+            enabled: true,
+            accounts_path: Some("/nonexistent/live-hle-accounts.json".into()),
+            accounts_json: Some(AccountsJson(serde_json::to_vec(&data).unwrap())),
+            server_url: Some("https://live.example".into()),
+            offer_new_account: false,
+        };
+        let accounts = config.accounts().unwrap();
+        assert_eq!((accounts[0].gamertag.as_str(), accounts[0].key.is_some()), ("Visitor", true));
+        assert!(!format!("{config:?}").contains("\"d\""), "no key in Debug");
+    }
     #[test]
     fn accounts_parse_private_jwks_without_exposing_secrets() {
         let key = KeyPair::generate();
@@ -261,6 +293,7 @@ mod tests {
         assert_eq!(
             LiveConfig::default(),
             LiveConfig {
+                accounts_json: None,
                 enabled: false,
                 accounts_path: None,
                 server_url: None,
@@ -268,6 +301,7 @@ mod tests {
             }
         );
         let config = LiveConfig {
+            accounts_json: None,
             enabled: true,
             accounts_path: Some("/nonexistent/live-hle-accounts.json".into()),
             server_url: Some("https://server.example/base".into()),
@@ -278,6 +312,7 @@ mod tests {
     #[test]
     fn the_app_lists_a_new_account_row_and_starts_with_no_file() {
         let config = LiveConfig {
+            accounts_json: None,
             enabled: true,
             accounts_path: Some("/nonexistent/live-hle-accounts.json".into()),
             server_url: Some("https://server.example/base".into()),

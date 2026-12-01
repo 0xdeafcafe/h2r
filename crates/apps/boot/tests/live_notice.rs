@@ -154,6 +154,7 @@ fn local_only_live_installs_nothing() {
     let rt = Runtime::new(Guest::new(), Dispatch::default());
     let before = rt.memory().mappings().to_vec();
     let config = LiveConfig {
+        accounts_json: None,
         enabled: true,
         accounts_path: None,
         server_url: None,

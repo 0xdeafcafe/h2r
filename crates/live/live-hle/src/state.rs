@@ -326,6 +326,10 @@ impl State {
             Err(e) => eprintln!("live: reading the accounts after sign-in: {e}"),
         }
     }
+    /// The Live worker, when this console has a server.
+    pub(crate) fn service(&self) -> Option<&Service> {
+        self.service.as_ref()
+    }
     /// The prompt closed: forget a sign-in that has nothing more to ask
     /// and that the logon has taken in (or that was cancelled).
     pub fn signin_dismiss(&mut self) {
