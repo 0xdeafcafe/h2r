@@ -21,6 +21,8 @@
 //!   frame owner's readback of the presented frame, the game's
 //!   `frame_writer`) writes, or which [`FrameProbe`] reads a pass of.
 //! - `render.scene`: the host's [`SceneSource`] ([`set_scene_source`]).
+//! - `render.object`: why one object is or is not drawn, the host's
+//!   [`ObjectSource`] ([`set_object_source`]) over the guest's memory.
 //! - `render.parity`: compares one presented reference frame to a private
 //!   rendering of its sealed scene, through the host's [`ParitySource`].
 //!
@@ -36,7 +38,7 @@ use timeline::host_clock::Instant;
 use agent_proto::{
     CaptureCamera, CaptureLighting, CaptureReply, CaptureSource, CompareParams, DrawRecord, FrameCaptureParams,
     FrameParams, FrameRecord, FrameReply, ParityParams, PassRecord, RenderStats, RpcError,
-    SceneParams, SceneReply, code, method,
+    RenderObject, RenderObjectParams, SceneParams, SceneReply, code, method,
 };
 use live_proto::maps::{MapId, Sha256};
 use serde_json::{Map, Value};
@@ -374,12 +376,19 @@ pub fn add_methods(agent: &Agent, probe: &'static FrameProbe, sources: RenderSou
 /// Fills `render.scene` (boot's scene glue registers it).
 pub type SceneSource = fn(dump: bool) -> Result<agent_proto::SceneReply, String>;
 
+/// Fills `render.object`: the object stages for `handle` in `view` (`None`
+/// the first game view) at the last sealed frame, read with the guest's
+/// memory. The agent sets `id`.
+pub type ObjectSource =
+    fn(&mut dyn guest_layout::GuestMemory, handle: u32, view: Option<&str>) -> Result<RenderObject, String>;
+
 mod parity;
 pub use parity::{ParityRequest, ParitySource};
 
 /// The host's scene and parity sources, and the last tick that ended.
 pub struct Hosted {
     scene: Mutex<Option<SceneSource>>,
+    object: Mutex<Option<ObjectSource>>,
     parity: Mutex<Option<ParitySource>>,
     /// The last tick that ended; `u64::MAX` before the first.
     last_tick: AtomicU64,
@@ -398,6 +407,7 @@ impl Hosted {
     pub const fn new() -> Hosted {
         Hosted {
             scene: Mutex::new(None),
+            object: Mutex::new(None),
             parity: Mutex::new(None),
             last_tick: AtomicU64::new(u64::MAX),
         }
@@ -409,6 +419,14 @@ impl Hosted {
 
     pub fn set_parity_source(&self, f: Option<ParitySource>) {
         *self.parity.lock().unwrap_or_else(|e| e.into_inner()) = f;
+    }
+
+    pub fn set_object_source(&self, f: ObjectSource) {
+        *self.object.lock().unwrap_or_else(|e| e.into_inner()) = Some(f);
+    }
+
+    fn object_source(&self) -> Option<ObjectSource> {
+        *self.object.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     fn scene_source(&self) -> Option<SceneSource> {
@@ -448,6 +466,11 @@ impl Hosted {
         let f = self.scene_source()?;
         f(false).ok().filter(|s| s.sealed).map(|s| s.hash)
     }
+}
+
+/// Registers `render.object`'s source (boot's scene glue).
+pub fn set_object_source(f: ObjectSource) {
+    HOSTED.set_object_source(f);
 }
 
 /// Registers `render.scene`'s source (boot's scene glue).
@@ -957,6 +980,21 @@ pub fn add_frame_methods(agent: &Agent, capture: &'static FrameCapture, hosted: 
         };
         reply(serde_json::to_value(hosted.scene(p.dump)?))
     });
+    agent.add_game_method(method::RENDER_OBJECT, Access::Read, move |v, ctx| {
+        let p: RenderObjectParams = serde_json::from_value(v).map_err(invalid)?;
+        let source = hosted.object_source().ok_or_else(|| {
+            RpcError::new(
+                code::UNAVAILABLE,
+                "render.object reads the native renderer's gather, and nothing registered one",
+            )
+        })?;
+        let datum = crate::raw::datum(ctx, &p.id)?;
+        let mut reply_object = ctx.with_guest(|m| {
+            source(m, datum, p.view.as_deref()).map_err(|e| RpcError::new(code::UNAVAILABLE, e))
+        })?;
+        reply_object.id = p.id;
+        reply(serde_json::to_value(reply_object))
+    });
     agent.add_game_method(method::RENDER_PARITY, Access::Act, move |v, ctx| {
         let p: ParityParams = serde_json::from_value(v).map_err(invalid)?;
         if !p.arm {
@@ -1421,6 +1459,66 @@ mod frame_scene_tests {
                 ..Default::default()
             },
         }));
+    }
+
+    struct WithGuest(guest_layout::testing::FakeGuest);
+
+    impl crate::Reader for WithGuest {
+        fn status(&mut self) -> crate::GameStatus {
+            crate::GameStatus { tick: Some(5), ..Default::default() }
+        }
+        fn objects(&mut self) -> Result<Vec<agent_proto::Object>, String> {
+            Ok(vec![agent_proto::Object {
+                id: "scenery.e591027a".into(),
+                kind: agent_proto::Kind::Scenery,
+                ..Default::default()
+            }])
+        }
+        fn with_guest(&mut self, f: &mut dyn FnMut(&mut dyn guest_layout::GuestMemory)) -> bool {
+            f(&mut self.0);
+            true
+        }
+    }
+
+    fn explained(_: &mut dyn guest_layout::GuestMemory, handle: u32, view: Option<&str>) -> Result<RenderObject, String> {
+        if view == Some("game:9:9") {
+            return Err("the sealed scene has no view game:9:9".into());
+        }
+        Ok(RenderObject {
+            handle: format!("{handle:#010x}"),
+            outcome: "not_drawn".into(),
+            stopped_at: Some("object_list".into()),
+            reason: Some("not referenced by any of the view's 2 reached clusters".into()),
+            ..Default::default()
+        })
+    }
+
+    #[test]
+    fn render_object_names_an_id_or_a_handle_and_says_why_without_a_source() {
+        let r = Rig::new();
+        let ask = |p: Value| {
+            r.send(method::RENDER_OBJECT, p);
+            r.agent.on_tick(&mut WithGuest(guest_layout::testing::FakeGuest::new()));
+            serde_json::from_str::<Value>(&r.rx.recv_timeout(Duration::from_millis(200)).unwrap()).unwrap()
+        };
+        let e = ask(json!({"id": "0xe3d00161"}));
+        assert_eq!(e["error"]["code"], code::UNAVAILABLE, "{e}");
+        assert!(e["error"]["message"].as_str().unwrap().contains("nothing registered"));
+
+        r.hosted.set_object_source(explained);
+        // A bare handle, and a listed id, reach the source as their handle.
+        let by_handle = ask(json!({"id": "0xe3d00161"}));
+        assert_eq!(by_handle["result"]["handle"], "0xe3d00161", "{by_handle}");
+        assert_eq!(by_handle["result"]["id"], "0xe3d00161");
+        assert_eq!(by_handle["result"]["stopped_at"], "object_list");
+        let by_id = ask(json!({"id": "scenery.e591027a"}));
+        assert_eq!(by_id["result"]["handle"], "0xe591027a", "{by_id}");
+        assert_eq!(by_id["result"]["id"], "scenery.e591027a");
+        let bad = ask(json!({"id": "0xe3d00161", "view": "game:9:9"}));
+        assert_eq!(bad["error"]["code"], code::UNAVAILABLE, "{bad}");
+        assert!(bad["error"]["message"].as_str().unwrap().contains("no view game:9:9"));
+        let strange = ask(json!({"id": "0xe3d00161", "views": 1}));
+        assert_eq!(strange["error"]["code"], code::INVALID_PARAMS, "{strange}");
     }
 
     #[test]

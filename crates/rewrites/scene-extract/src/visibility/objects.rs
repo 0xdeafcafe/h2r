@@ -108,16 +108,59 @@ impl Clip {
     }
 }
 
+/// Why the walk considered an object and did not list it
+/// ([`object_set_explained`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Rejected {
+    /// The view's flags keep only [`KEPT_TYPE`] objects of a cluster's first
+    /// reference partition, and this one's type byte is `kind`.
+    Partition { kind: u8 },
+    /// The view's clip (its mode's test) did not reach the object's sphere
+    /// from the cluster's windows.
+    Clip,
+    /// The list was full (it holds one fewer than its capacity).
+    ListFull,
+}
+
+/// One object a cluster referenced that the view did not list: the first
+/// cluster that tried it (its most telling cause), and the sphere tested.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Rejection {
+    pub handle: u32,
+    pub why: Rejected,
+    pub cluster: u16,
+    pub centre: [f32; 3],
+    pub radius: f32,
+}
+
+impl Rejected {
+    /// A rejection that says more wins when several clusters rejected one
+    /// object: a full list over a clip over a partition.
+    fn rank(self) -> u8 {
+        match self {
+            Self::ListFull => 2,
+            Self::Clip => 1,
+            Self::Partition { .. } => 0,
+        }
+    }
+}
+
 struct Set<'a> {
     world: &'a ObjectWorld,
     listed: Vec<u32>,
     seen: HashSet<u32>,
+    rejected: Vec<Rejection>,
 }
 
 impl Set<'_> {
+    fn reject(&mut self, handle: u32, cluster: u16, why: Rejected, info: &ObjectInfo) {
+        self.rejected.push(Rejection { handle, why, cluster, centre: info.centre, radius: info.radius });
+    }
+
     fn add(
         &mut self,
         handle: u32,
+        cluster: u16,
         admitted: impl FnOnce(&ObjectInfo) -> bool,
     ) -> Result<(), Decline> {
         let index = handle & 0xffff;
@@ -130,12 +173,16 @@ impl Set<'_> {
         }
         let info = self.world.objects.get(&handle).ok_or(Decline::field("object handle"))?;
         if !(self.world.view_flags & view_flags::ADMIT_ALL != 0 || admitted(info)) {
+            let info = *info;
+            self.reject(handle, cluster, Rejected::Clip, &info);
             return Ok(());
         }
         // The list holds one fewer than its capacity. The guest's walk
         // (`0x00133050`, [`super::object_rows`]) drops an object that does
         // not fit and does not stamp it, and walks on.
         if self.listed.len() + 1 >= self.world.capacity {
+            let info = *info;
+            self.reject(handle, cluster, Rejected::ListFull, &info);
             return Ok(());
         }
         self.seen.insert(index);
@@ -154,10 +201,21 @@ pub fn object_set(
 }
 
 pub(super) fn object_set_with_clip(world: &ObjectWorld, reached: &Reached, clip: &Clip) -> Result<Vec<u32>, Decline> {
+    object_set_explained(world, reached, clip).map(|(listed, _)| listed)
+}
+
+/// [`object_set`] with the objects the walk considered and did not list,
+/// each once, ascending by handle (`render.object`).
+pub fn object_set_explained(
+    world: &ObjectWorld,
+    reached: &Reached,
+    clip: &Clip,
+) -> Result<(Vec<u32>, Vec<Rejection>), Decline> {
     let mut set = Set {
         world,
         listed: Vec::new(),
         seen: HashSet::new(),
+        rejected: Vec::new(),
     };
     if world.view_flags & view_flags::NO_OBJECTS == 0 && !reached.clusters.is_empty() {
         for &cluster in &reached.clusters {
@@ -168,17 +226,20 @@ pub(super) fn object_set_with_clip(world: &ObjectWorld, reached: &Reached, clip:
                 if world.view_flags & view_flags::FIRST_PARTITION_TYPE == 0
                     || info.kind == KEPT_TYPE
                 {
-                    set.add(handle, seen)?;
+                    set.add(handle, cluster, seen)?;
+                } else {
+                    let info = *info;
+                    set.reject(handle, cluster, Rejected::Partition { kind: info.kind }, &info);
                 }
             }
             for &handle in second {
-                set.add(handle, seen)?;
+                set.add(handle, cluster, seen)?;
             }
         }
         if let Some(sky) = world.sky {
             let [first, second] = world.refs.get(&sky).ok_or(Decline::field("cluster object references"))?;
             for &handle in first.iter().chain(second) {
-                set.add(handle, |_| true)?;
+                set.add(handle, sky, |_| true)?;
             }
         }
     }
@@ -190,7 +251,12 @@ pub(super) fn object_set_with_clip(world: &ObjectWorld, reached: &Reached, clip:
         listed.push(player);
     }
     listed.sort_unstable();
-    Ok(listed)
+    let mut rejected = set.rejected;
+    rejected.retain(|r| listed.binary_search(&r.handle).is_err());
+    // One per handle: the cause that ranks highest, the first cluster's on a tie.
+    rejected.sort_by_key(|r| (r.handle, std::cmp::Reverse(r.why.rank())));
+    rejected.dedup_by_key(|r| r.handle);
+    Ok((listed, rejected))
 }
 
 #[cfg(test)]
@@ -355,5 +421,31 @@ mod tests {
             Err(Decline::layout()),
             "slot 1 under two salts"
         );
+    }
+
+    #[test]
+    fn an_object_the_walk_dropped_says_why() {
+        let (mut w, r) = world();
+        // 0x10003 is outside cluster 2's window; 0x10005 is in cluster 7, which
+        // is not reached, so nothing considers it.
+        let (listed, rejected) = object_set_explained(&w, &r, &frusta(&r)).unwrap();
+        assert_eq!(listed, [0x10001, 0x10002, 0x10004]);
+        assert_eq!(
+            rejected,
+            [Rejection { handle: 0x10003, why: Rejected::Clip, cluster: 2, centre: [10.0, 3.0, 0.0], radius: 0.5 }]
+        );
+        // A full list: the second cluster's objects fall to it.
+        w.capacity = 3;
+        let (_, rejected) = object_set_explained(&w, &r, &Clip::All).unwrap();
+        let by = |h| rejected.iter().find(|r| r.handle == h).map(|r| r.why);
+        assert_eq!(by(0x10002), Some(Rejected::ListFull));
+        assert_eq!(by(0x10003), Some(Rejected::ListFull));
+        assert_eq!(by(0x10001), None, "listed");
+        // The type partition.
+        let (mut w, r) = world();
+        w.view_flags = view_flags::FIRST_PARTITION_TYPE;
+        let (_, rejected) = object_set_explained(&w, &r, &frusta(&r)).unwrap();
+        let kind = rejected.iter().find(|r| r.handle == 0x10001).unwrap();
+        assert_eq!((kind.why, kind.cluster), (Rejected::Partition { kind: 0 }, 1));
     }
 }

@@ -52,7 +52,9 @@ fn handle(id: &str) -> Option<u32> {
     (hex.len() == 8).then(|| u32::from_str_radix(hex, 16).ok()).flatten()
 }
 
-fn datum(ctx: &mut GameCtx<'_>, id: &str) -> Result<u32, RpcError> {
+/// The object handle an id or a bare `0x` handle names
+/// (`world.raw`, `render.object`).
+pub(crate) fn datum(ctx: &mut GameCtx<'_>, id: &str) -> Result<u32, RpcError> {
     if let Some(datum) = handle(id) {
         return Ok(datum);
     }

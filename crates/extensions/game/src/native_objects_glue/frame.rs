@@ -14,6 +14,7 @@ use gfx::state::{
 use native_render::layer_sort::SortKey;
 use native_render::object_program_gpu::ObjectLayerEntry;
 use render_bridge::native_scene_lists::DisplayPart;
+use render_bridge::object_ledger::{self, DrawNote, Instanced};
 
 /// The opaque pass opens with depth writes and clockwise culling. The
 /// mounted material supplies each part's overrides when planning the draw.
@@ -158,10 +159,22 @@ impl Glue {
         builder: &mut SceneBuilder,
     ) {
         let owner = mem.u32(0x004c_1bd0).expect("one_frame: first-person owner");
+        // `render.object`'s page of this view (`render_bridge::object_ledger`).
+        let view = builder.view().map(|v| v.key.to_string()).unwrap_or_default();
+        let note = |handle: u32, note: DrawNote| object_ledger::note_draw(&view, handle, note);
         let drawn: Vec<u32> = handles
             .iter()
             .copied()
-            .filter(|&handle| handle != owner && crate::forge_controls::parked() != Some(handle))
+            .filter(|&handle| {
+                if handle == owner {
+                    note(handle, DrawNote::Excluded("the first-person owner: its body draws as the first-person model"));
+                } else if crate::forge_controls::parked() == Some(handle) {
+                    note(handle, DrawNote::Excluded("parked by Forge's controls"));
+                } else {
+                    return true;
+                }
+                false
+            })
             .collect();
         if drawn.is_empty() {
             return;
@@ -223,21 +236,28 @@ impl Glue {
                     // tick has built it. docs/rewrites/native-render/objects/native-objects.md.
                     Err(why @ render_bridge::native_scene_lists::FrameModelsError::DirtyPose { .. }) => {
                         log_gap(handle, "until a tick builds its pose", &why);
+                        note(handle, DrawNote::Refused { kind: "dirty_pose", why: why.to_string() });
                         continue;
                     }
                     // An export function or scripted override on the overlay: a
                     // named gap, nothing drawn. Built-in names are answered.
                     Err(why @ render_bridge::native_scene_lists::FrameModelsError::FunctionOverlay { .. }) => {
                         log_gap(handle, "(object function overlay gap)", &why);
+                        note(handle, DrawNote::Refused { kind: "function_overlay", why: why.to_string() });
                         continue;
                     }
                     // Any other refusal is a render gap: logged once, the
                     // object skipped (render gaps never panic).
                     Err(why @ render_bridge::native_scene_lists::FrameModelsError::Refused(_)) => {
                         log_gap(handle, "(model or pose extraction gap)", &why);
+                        note(handle, DrawNote::Refused { kind: "refused", why: why.to_string() });
                         continue;
                     }
                 };
+            if records.is_empty() {
+                let why = render_bridge::native_scene_lists::why_no_records(mem, handle, lod);
+                note(handle, DrawNote::NoRecords(why.sentence()));
+            }
             extracted.extend(
                 records
                     .into_iter()
@@ -267,6 +287,7 @@ impl Glue {
             let (handle, model) = (object.handle, *model);
             let Some(cover) = coverage.get(&TagId(model)) else {
                 log_render_gap(format!("object {handle:#x} mounted model {model:#x} has no coverage"));
+                note(handle, DrawNote::NotResident { model });
                 continue;
             };
             let instance = match builder
@@ -283,11 +304,14 @@ impl Glue {
                 Ok(instance) => instance,
                 Err(why) => {
                     log_render_gap(format!("object {handle:#x} model {model:#x} instance: {why:?}"));
+                    note(handle, DrawNote::InstanceRefused { model, why: format!("{why:?}") });
                     continue;
                 }
             };
+            let mut made = Instanced { model, sections: sections.len() as u32, ..Instanced::default() };
             for section in sections {
                 for part in &section.parts {
+                    made.parts += 1;
                     let key = ItemKey {
                         record: 0,
                         shader: part.shader,
@@ -297,6 +321,7 @@ impl Glue {
                     };
                     let Some(&triangle_list) = cover.triangle_lists.get(&(section.section, part.part)) else {
                         log_render_gap(format!("model {model:#x} section {} part {} is not a drawn part", section.section, part.part));
+                        made.skip(|| format!("section {} part {} is not a drawn part", section.section, part.part));
                         continue;
                     };
                     let flags = if triangle_list {
@@ -312,8 +337,10 @@ impl Glue {
                                         "model {model:#x} opaque section {} part {} shader {:#x}: no layer-3 program",
                                         section.section, part.part, part.shader
                                     ));
+                                    made.skip(|| format!("section {} part {} shader {:#x} has no layer-3 program", section.section, part.part, part.shader));
                                     continue;
                                 }
+                                made.opaque += 1;
                                 builder
                                     .push_part_flagged(
                                         instance,
@@ -331,11 +358,15 @@ impl Glue {
                                 let sorted = if is_sorted(layer) {
                                     match sort_key(handle, model, part) {
                                         Some(key) => Some(key),
-                                        None => continue,
+                                        None => {
+                                            made.skip(|| format!("section {} part {} layer {layer} has no sorted entry", section.section, part.part));
+                                            continue;
+                                        }
                                     }
                                 } else {
                                     None
                                 };
+                                made.items += 1;
                                 candidates.push(Candidate {
                                 layer,
                                 handle,
@@ -348,15 +379,19 @@ impl Glue {
                                 sorted,
                             })
                             }
-                            Some(Placed::Elsewhere) => {}
-                            None => log_render_gap(format!(
-                                "model {model:#x} section {} part {} shader {:#x} layers {:#x}: object layer {layer} has no one_frame stage",
-                                section.section, part.part, part.shader, part.layers
-                            )),
+                            Some(Placed::Elsewhere) => made.elsewhere += 1,
+                            None => {
+                                log_render_gap(format!(
+                                    "model {model:#x} section {} part {} shader {:#x} layers {:#x}: object layer {layer} has no one_frame stage",
+                                    section.section, part.part, part.shader, part.layers
+                                ));
+                                made.skip(|| format!("section {} part {} layer {layer} has no one_frame stage", section.section, part.part));
+                            }
                         }
                     }
                 }
             }
+            note(handle, DrawNote::Instanced(made));
         }
         drop(coverage);
 

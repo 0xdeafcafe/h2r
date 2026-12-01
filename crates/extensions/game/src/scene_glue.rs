@@ -49,6 +49,7 @@ fn sealed_stages(scene: SceneId) -> BTreeMap<String, u64> {
 /// Registers the source with the agent.
 pub fn install() {
     agent::render::set_scene_source(source);
+    crate::render_object::install();
 }
 
 /// The live mirror's `camera` layer (docs/apps/live-mirror/live-mirror.md,
@@ -252,11 +253,42 @@ fn light_layers(scene: &FrameScene, view: &frame_scene::View) -> BTreeMap<String
     out
 }
 
+/// An instance with no part in the dump says why (`no_parts`): the object
+/// stage's cause for it, from the ledger page of this scene's frame
+/// (`render_bridge::object_ledger`); `render.object` says the same by stage.
+fn note_no_parts(scene: &FrameScene, dump: &mut serde_json::Value) {
+    let Some((id, page)) = render_bridge::object_ledger::sealed() else { return };
+    if id != scene.id {
+        return;
+    }
+    let Some(instances) = dump.get_mut("instances").and_then(|i| i.as_array_mut()) else { return };
+    for view in &scene.views {
+        let key = view.key.to_string();
+        for i in view.instances.start..view.instances.end {
+            let Some(instance) = scene.instances.get(i as usize) else { continue };
+            if instance.parts.start != instance.parts.end {
+                continue;
+            }
+            let why = render_bridge::object_ledger::no_parts_reason(&page, &key, instance.key.0)
+                .or_else(|| {
+                    page.views.get(&key).and_then(|p| p.draws.get(&instance.key.0)).map(|_| {
+                        "the object stage made the instance with no opaque part and left no other cause".to_owned()
+                    })
+                });
+            if let (Some(why), Some(row)) = (why, instances.get_mut(i as usize)) {
+                row["no_parts"] = serde_json::Value::String(why);
+            }
+        }
+    }
+}
+
 fn write_dump(scene: &FrameScene) -> Result<String, String> {
     let dir = agent_proto::cache_dir().join("scenes");
     std::fs::create_dir_all(&dir).map_err(|e| format!("creating {}: {e}", dir.display()))?;
     let path = dir.join(format!("scene-{}-{}.json", scene.id.frame, scene.id.tick));
-    let json = serde_json::to_vec(scene).map_err(|e| format!("scene to JSON: {e}"))?;
+    let mut value = serde_json::to_value(scene).map_err(|e| format!("scene to JSON: {e}"))?;
+    note_no_parts(scene, &mut value);
+    let json = serde_json::to_vec(&value).map_err(|e| format!("scene to JSON: {e}"))?;
     std::fs::write(&path, json).map_err(|e| format!("writing {}: {e}", path.display()))?;
     Ok(path.display().to_string())
 }
@@ -380,6 +412,62 @@ mod tests {
         );
         assert_eq!(view.cut, scene.views[0].cut);
         assert_eq!(view.drawn, [0x0001_0005, 0x0002_0009]);
+    }
+
+    #[test]
+    fn a_dump_says_why_an_instance_has_no_parts() {
+        use render_bridge::object_ledger::{self as ledger, DrawNote, Instanced};
+        let id = SceneId { map_epoch: 5, frame: 2, tick: 8 };
+        let mut b = SceneBuilder::default();
+        b.begin(id);
+        let camera = RenderCamera {
+            position: [0.0; 3],
+            forward: [1.0, 0.0, 0.0],
+            up: [0.0, 0.0, 1.0],
+            fov: 1.0,
+            projection_xy: None,
+            viewport: [0, 0, 480, 640],
+            near: 0.1,
+            far: 100.0,
+        };
+        b.open_view(ViewKey { kind: ViewKind::Game, player: 0, view: 0 }, camera).unwrap();
+        let nodes = [NodeMatrix::IDENTITY];
+        let mut push = |handle| {
+            b.push_instance(InstanceInput {
+                key: InstanceKey(handle),
+                definition: 1,
+                model: 2,
+                nodes: &nodes,
+                sphere: ([0.0; 3], 1.0),
+                lighting: None,
+                defaults: None,
+            })
+            .unwrap()
+        };
+        push(0xe3d1_0162);
+        push(0xe3d0_0161);
+        // Neither instance has a part; only the first was noted by the stage.
+        let scene = b.seal(Stamp::default()).unwrap();
+
+        ledger::clear();
+        ledger::begin();
+        let none = Instanced { model: 2, sections: 1, parts: 2, elsewhere: 2, ..Default::default() };
+        ledger::note_draw("game:0:0", 0xe3d1_0162, DrawNote::Instanced(none));
+        ledger::seal(id);
+        let mut dump = serde_json::to_value(&*scene).unwrap();
+        note_no_parts(&scene, &mut dump);
+        let why = dump["instances"][0]["no_parts"].as_str().expect("a reason on the bare instance");
+        assert!(why.contains("draw only in layers another stage owns"), "{why}");
+        // An instance the object stage never noted keeps no reason it cannot give.
+        assert!(dump["instances"][1].get("no_parts").is_none(), "{}", dump["instances"][1]);
+
+        // Another frame's page is not this scene's.
+        ledger::begin();
+        ledger::seal(SceneId { frame: 3, ..id });
+        let mut other = serde_json::to_value(&*scene).unwrap();
+        note_no_parts(&scene, &mut other);
+        assert!(other["instances"][0].get("no_parts").is_none());
+        ledger::clear();
     }
 
     #[test]

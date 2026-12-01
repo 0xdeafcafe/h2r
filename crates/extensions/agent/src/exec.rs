@@ -1814,13 +1814,24 @@ impl State {
     }
 
     fn object(&self, reader: &mut dyn Reader, p: ObjectParams) -> Result<ObjectResult, RpcError> {
-        if ObjectId::parse(&p.id).is_none() {
+        // A bare handle (`0xe3d00161`, as `sim.objects` and the log name one)
+        // finds the listed object of that datum, whatever its kind; a player
+        // by its unit's.
+        let handle = bare_handle(&p.id);
+        if handle.is_none() && ObjectId::parse(&p.id).is_none() {
             return Err(RpcError::new(
                 code::INVALID_PARAMS,
-                format!("{} is not an id (player.N or kind.xxxxxxxx)", p.id),
+                format!("{} is not an id (player.N, kind.xxxxxxxx or a 0x handle)", p.id),
             ));
         }
-        match self.objects(reader)?.into_iter().find(|o| o.id == p.id) {
+        let wanted = |o: &Object| match handle {
+            Some(h) => {
+                o.unit.as_deref().is_some_and(|u| u32::from_str_radix(u, 16) == Ok(h))
+                    || ObjectId::parse(&o.id).is_some_and(|id| id.kind != Kind::Player && id.key == h)
+            }
+            None => o.id == p.id,
+        };
+        match self.objects(reader)?.into_iter().find(wanted) {
             Some(object) => Ok(ObjectResult {
                 at: self.at(),
                 object,
@@ -2206,4 +2217,10 @@ mod tick_count_tests {
         assert!(c.contains_key(&format!("sim_tick_phase_{}_ns", SYSTEMS.len())), "one counter per row of the table");
         assert!(!c.contains_key(&format!("sim_tick_phase_{}_ns", SYSTEMS.len() + 1)) && !c.contains_key("sim_loop_ms"));
     }
+}
+
+/// `0xe3d00161`: a bare object handle.
+fn bare_handle(id: &str) -> Option<u32> {
+    let hex = id.strip_prefix("0x")?;
+    (hex.len() == 8).then(|| u32::from_str_radix(hex, 16).ok()).flatten()
 }

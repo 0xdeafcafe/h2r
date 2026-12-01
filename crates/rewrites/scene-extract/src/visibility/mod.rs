@@ -146,6 +146,22 @@ pub struct GameSections {
     /// of the screen): what the decorator grid walk culls its cells by.
     /// `None` in modes 1 and 2, and for a view with no start cluster.
     pub view: Option<frusta::Frustum>,
+    /// The objects the clusters referenced and the view did not list
+    /// ([`objects::object_set_explained`]).
+    pub rejected: Vec<objects::Rejection>,
+    /// What the object walk read of the view, for `render.object`.
+    pub facts: ObjectFacts,
+}
+
+/// What the view's object walk read besides the lists: the view's flags,
+/// the clip's mode, how many clusters it walked and the list's capacity.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ObjectFacts {
+    pub view_flags: u32,
+    pub capacity: usize,
+    /// 0 portal windows, 1 sphere, 2 not clipped.
+    pub clip_mode: u8,
+    pub clusters: usize,
 }
 
 impl GraphCache {
@@ -195,6 +211,8 @@ impl GraphCache {
                 start, clusters: Vec::new(), placements: Vec::new(), objects: Vec::new(),
                 clip: objects::Clip::Frusta(frusta::WindowFrusta::default()),
                 view: None,
+                rejected: Vec::new(),
+                facts: ObjectFacts::default(),
             });
         }
         let bsp = view.structure;
@@ -240,8 +258,14 @@ impl GraphCache {
         .into_iter()
         .collect();
         let world = guest::object_world(mem, view, &reached.clusters)?;
-        let objects = objects::object_set_with_clip(&world, &reached, &clip)?;
-        Ok(GameSections { start, clusters: reached.clusters, placements, objects, clip, view: view_frustum })
+        let (objects, rejected) = objects::object_set_explained(&world, &reached, &clip)?;
+        let facts = ObjectFacts {
+            view_flags: world.view_flags,
+            capacity: world.capacity,
+            clip_mode: view.mode as u8,
+            clusters: reached.clusters.len(),
+        };
+        Ok(GameSections { start, clusters: reached.clusters, placements, objects, clip, view: view_frustum, rejected, facts })
     }
 
     pub fn forget(&mut self) {

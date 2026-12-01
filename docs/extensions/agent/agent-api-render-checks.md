@@ -28,6 +28,7 @@ h2 agent render.capture '{"lighting":"retail"}' # latest sealed scene, private d
 h2 agent render.capture '{"lighting":"e3","tick":42}' # use the first reply's tick
 h2 agent render.capture '{"lighting":"relight-off","tick":42}' # installed lamp, same scene
 h2 agent render.scene '{"dump": true}'
+h2 agent render.object '{"id": "scenery.e591027a"}'   # or a bare "0xe3d00161"
 h2 agent sim.hashes '{"from_tick": 3000}'
 h2 agent render.parity '{"arm": true}'
 ```
@@ -40,6 +41,7 @@ h2 agent render.parity '{"arm": true}'
 | `render.view.current` | read | `{seat?}` | `{eye: [x,y,z], yaw, pitch, fov, private?}` |
 | `render.capture` | read | `{tick?, pass?, lighting?, game_id?}` | `{path, tick, present, pass?, lighting?, scene_hash, source?}` |
 | `render.scene` | read | `{dump?}` | `{sealed, map_epoch, frame, tick, hash, cut, views, counters, stalled, entries?, carried?, carried_census?, carried_activation?, carried_checkpoint?, first_person_visibility_first_mismatch?, dump?, display_frame?, private_frame?}` |
+| `render.object` | read | `{id, view?}`: an id as `world.object` takes it, or a bare `0x` handle | `{id, handle, frame, tick, view, outcome, stopped_at?, reason?, stages}` |
 | `render.parity` | act | `{arm: true}` | `render.compare`'s fields plus `tick` |
 | `sim.hashes` | read | `{from_tick?, max?}` | `{rows: [{tick, gameplay, arena?}], dropped, resets, truncated?}` |
 
@@ -199,6 +201,37 @@ h2 agent render.parity '{"arm": true}'
   uses. `digest` is the SHA-256 of the exact PNG the display writer saves.
   The Live CLI adds the capture permit when it submits the image.
   `game_id` cannot be combined with `pass` or `lighting`.
+- **`render.object`.** Why one object is or is not drawn in the last
+  sealed frame, by the stage of the native gather that decided it. Types
+  in `crates/extensions/agent-proto/src/render.rs`
+  (`RenderObject`, `RenderObjectStage`, `object_stage`); the source is
+  `crates/extensions/game/src/render_object.rs` (`agent::render::set_object_source`),
+  reading the guest's state now and the frame's verdicts from
+  `render_bridge::object_ledger`, a page the object stage and each view's
+  gather write while a frame builds and the seal publishes. `id` is a
+  `world.object` id (`scenery.e591027a`, `player.0`) or a bare handle
+  (`0xe3d00161`), which also reaches objects `world.query` does not list;
+  `view` names the view (`game:0:0`, the default: the first game view).
+  `outcome` is `drawn` (an instance with opaque parts), `partial` (an
+  instance whose parts draw in other layers' items only) or `not_drawn`;
+  then `stopped_at` is the first failing stage and `reason` its text. A
+  ledger page of another frame than the sealed scene (a frame sealed
+  between the two reads) answers without verdicts and says so in
+  `reason`: ask again. `stages`, in the order an object passes them, each
+  `{stage, verdict, detail, data?}` with `verdict` `pass`, `fail`,
+  `info` (read, not a test) or `unknown` (the frame carries nothing):
+
+  | `stage` | What it reads |
+  |---|---|
+  | `state` | The live guest state of the handle (`fail` when the slot is free or holds another salt): header flags (`0x10` deleted), body flags (bit 0 hidden), parent, definition and its render model, the origin (body `+0x64`), the bounding sphere (`+0x30`, `+0x3c`) and the scenario placement. A cinematic's animated objects keep their origin where it was made; their nodes, not the origin, place them, so `world.object`'s `pos` can read `(0, 0, 0)` for a drawn object. |
+  | `cluster` | The header's cluster against the view's visible clusters (`info`). |
+  | `object_list` | The view's object list. A `fail` names the cause: culled by the view's clip (portal windows, the view sphere or none) from which cluster, with the sphere tested; dropped by a full list; dropped by the first-partition type flag; the view's no-objects flag; or not referenced by any of the reached clusters (nothing tested it). The causes come from `scene_extract::visibility::objects::object_set_explained`. |
+  | `records` | What the object stage did with a listed object: left to another stage (the first-person owner, Forge's parked control), no render records (`NoRecords`: suppressed by it or an ancestor being deleted or hidden, no render model, LOD opacity 0 at its size and distance, or no permutation or region selected), extraction refused (stale pose, function overlay, any other named refusal), model not resident, the builder's refusal, or the instance made with its sections, parts and where they draw. |
+  | `parts` | The instance's opaque (layer 3) parts in the scene; with none, the stage's cause, including each part the stage dropped and why. |
+
+  With `render.scene {"dump": true}` an instance with no parts has a
+  `no_parts` string in the scene file's `instances` row, the same cause
+  as `parts`. The ledger keeps one frame; a map change clears it.
 - **`render.scene`.** Map activation or snapshot load clears the last
   scene and any private capture pin immediately. `sealed` stays false
   until a frame on the new timeline seals. The last sealed `FrameScene`

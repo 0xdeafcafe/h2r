@@ -414,6 +414,25 @@ fn world_object_finds_by_id_and_says_gone() {
 }
 
 #[test]
+fn world_object_takes_a_bare_handle_as_the_docs_say() {
+    let a = Agent::new();
+    let (c, rx) = client(&a);
+    // The same object as `vehicle.e0040004`, by the handle sim.objects names.
+    ask(&a, c, 1, method::WORLD_OBJECT, json!({"id": "0xe0040004"}));
+    // Another salt on the slot, a short handle, and one that is no object.
+    ask(&a, c, 2, method::WORLD_OBJECT, json!({"id": "0xe0050004"}));
+    ask(&a, c, 3, method::WORLD_OBJECT, json!({"id": "0xe004"}));
+    a.between_slices(&mut level(), 0);
+    let found = next(&rx);
+    assert_eq!(found["result"]["object"]["id"], "vehicle.e0040004", "{found}");
+    assert_eq!(found["result"]["object"]["pos"], json!([2.0, 0.0, 0.0]));
+    assert_eq!(next(&rx)["error"]["code"], code::GONE);
+    let short = next(&rx);
+    assert_eq!(short["error"]["code"], code::INVALID_PARAMS);
+    assert!(short["error"]["message"].as_str().unwrap().contains("0x handle"), "{short}");
+}
+
+#[test]
 fn control_needs_a_claim_and_only_one_holds_it() {
     let a = Agent::new();
     let (c1, rx1) = client(&a);

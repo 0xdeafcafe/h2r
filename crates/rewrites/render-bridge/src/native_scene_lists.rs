@@ -14,7 +14,7 @@ mod sim_view_tests;
 pub(crate) use setup::append_viewmodels;
 pub use setup::{
     DisplayGeometry, DisplayPart, DisplaySection, MountedSections, SAMPLE_FRAME_DEPTH, display_model, display_model_why, frame_models,
-    section_parts, FrameModelsError,
+    section_parts, FrameModelsError, NoRecords, ObjectFacts, object_facts, why_no_records,
     sample_first_person, sample_roots,
 };
 mod transparents;

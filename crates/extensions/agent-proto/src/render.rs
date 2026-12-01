@@ -817,6 +817,69 @@ pub struct CaptureCamera {
     pub up: [f32; 3],
 }
 
+/// `render.object`: one object, by the id `world.object` takes
+/// (`scenery.e591027a`) or a bare handle (`0xe3d00161`).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RenderObjectParams {
+    pub id: String,
+    /// The view to answer for (`game:0:0`); the first game view without it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub view: Option<String>,
+}
+
+/// The stages of the native gather, in the order an object passes them.
+pub mod object_stage {
+    /// The guest's state for the handle: its flags, parent and spheres.
+    pub const STATE: &str = "state";
+    /// The view's visible clusters against the object's own.
+    pub const CLUSTER: &str = "cluster";
+    /// The gather's object list for the view.
+    pub const OBJECT_LIST: &str = "object_list";
+    /// The object stage's records and instance.
+    pub const RECORDS: &str = "records";
+    /// The parts the stage put into the scene.
+    pub const PARTS: &str = "parts";
+}
+
+/// One stage of the gather and what it decided for the object.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct RenderObjectStage {
+    /// One of [`object_stage`].
+    pub stage: String,
+    /// `pass`, `fail` (the object stops here), `info` (read, not a test) or
+    /// `unknown` (the frame carries nothing for it).
+    pub verdict: String,
+    /// What the stage read or decided, as text.
+    pub detail: String,
+    /// The values behind the text.
+    #[serde(default, skip_serializing_if = "serde_json::Value::is_null")]
+    pub data: serde_json::Value,
+}
+
+/// `render.object`'s answer.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct RenderObject {
+    /// As asked.
+    pub id: String,
+    /// The object handle, `0xe3d00161`.
+    pub handle: String,
+    /// The sealed frame the answer is for.
+    pub frame: u64,
+    pub tick: u32,
+    pub view: String,
+    /// `drawn` (an instance with layer-3 parts), `partial` (an instance
+    /// whose parts draw in other layers only), or `not_drawn`.
+    pub outcome: String,
+    /// The first failing stage's name, when `not_drawn` or `partial`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stopped_at: Option<String>,
+    /// Why, as a sentence, when `outcome` is not `drawn`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    pub stages: Vec<RenderObjectStage>,
+}
+
 /// `render.scene`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct SceneParams {
@@ -1543,6 +1606,28 @@ mod tests {
         assert_eq!(v["carried"]["side_targets"][0]["ops"]["after_lights"], 2);
         assert_eq!(v["carried"]["readbacks"]["pixel_count"], 4);
         assert_eq!(serde_json::from_value::<SceneReply>(v).unwrap(), r);
+    }
+
+    #[test]
+    fn render_object_takes_an_id_and_names_its_stages() {
+        let p: RenderObjectParams = serde_json::from_value(serde_json::json!({"id": "0xe3d00161"})).unwrap();
+        assert_eq!((p.id.as_str(), p.view), ("0xe3d00161", None));
+        assert!(serde_json::from_value::<RenderObjectParams>(serde_json::json!({"id": "x", "views": 1})).is_err());
+        let r = RenderObject {
+            id: "scenery.e591027a".into(),
+            outcome: "not_drawn".into(),
+            stopped_at: Some(object_stage::OBJECT_LIST.into()),
+            stages: vec![RenderObjectStage {
+                stage: object_stage::OBJECT_LIST.into(),
+                verdict: "fail".into(),
+                detail: "no visible cluster references it".into(),
+                data: serde_json::Value::Null,
+            }],
+            ..Default::default()
+        };
+        let v = serde_json::to_value(&r).unwrap();
+        assert!(v["stages"][0].get("data").is_none(), "no data, no key");
+        assert_eq!(serde_json::from_value::<RenderObject>(v).unwrap(), r);
     }
 
     #[test]

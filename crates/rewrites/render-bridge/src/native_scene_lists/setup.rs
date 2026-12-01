@@ -2,6 +2,7 @@
 //! cache writes staged until the last child has been visited.
 
 mod adjust;
+mod explain;
 mod functions;
 mod lighting;
 mod overlay;
@@ -11,6 +12,7 @@ mod sections;
 mod staged;
 mod viewmodels;
 pub(crate) use viewmodels::append as append_viewmodels;
+pub use explain::{NoRecords, ObjectFacts, object_facts, why_no_records};
 pub use lighting::{SAMPLE_FRAME_DEPTH, sample_first_person, sample_roots};
 
 use records::ObjectRecord;

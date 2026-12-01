@@ -1,0 +1,427 @@
+//! `render.object`'s source (docs/extensions/agent/agent-api-render-checks.md,
+//! "render.object"): one object's path through the native gather at the last
+//! sealed frame, stage by stage. The guest's state is read now; the gather's
+//! verdicts are the sealed frame's page of `render_bridge::object_ledger`.
+
+use agent_proto::object_stage as stage;
+use agent_proto::{RenderObject, RenderObjectStage};
+use frame_scene::FrameScene;
+use guest_layout::GuestMemory;
+use render_bridge::native_scene_lists::{ObjectFacts, object_facts};
+use render_bridge::object_ledger::{self, DrawNote, GatherNote, Page, ViewPage};
+use render_bridge::object_ledger::Rejected;
+use serde_json::{Value, json};
+
+/// Registers the source with the agent.
+pub fn install() {
+    agent::render::set_object_source(source);
+}
+
+fn source(m: &mut dyn GuestMemory, handle: u32, view: Option<&str>) -> Result<RenderObject, String> {
+    let scene = render_bridge::scene_step::last().ok_or("no scene has sealed yet")?;
+    let page = object_ledger::sealed().filter(|(id, _)| *id == scene.id).map(|(_, page)| page);
+    let facts = object_facts(m, handle);
+    explain(&scene, page.as_ref(), handle, view, facts)
+}
+
+fn st(stage: &str, verdict: &str, detail: impl Into<String>, data: Value) -> RenderObjectStage {
+    RenderObjectStage { stage: stage.to_owned(), verdict: verdict.to_owned(), detail: detail.into(), data }
+}
+
+fn xyz(v: [f32; 3]) -> String {
+    format!("({:.2}, {:.2}, {:.2})", v[0], v[1], v[2])
+}
+
+/// The answer from the sealed `scene`, its ledger `page` (none when the
+/// ledger holds another frame's), and the guest's `facts` for `handle`.
+pub fn explain(
+    scene: &FrameScene,
+    page: Option<&Page>,
+    handle: u32,
+    view: Option<&str>,
+    facts: Result<ObjectFacts, String>,
+) -> Result<RenderObject, String> {
+    let (index, v) = scene
+        .views
+        .iter()
+        .enumerate()
+        .find(|(_, v)| match view {
+            Some(name) => v.key.to_string() == name,
+            None => v.key.kind == frame_scene::ViewKind::Game,
+        })
+        .ok_or_else(|| match view {
+            Some(name) => format!("the sealed scene has no view {name} (it has: {})", scene.views.iter().map(|v| v.key.to_string()).collect::<Vec<_>>().join(", ")),
+            None => "the sealed scene has no game view".to_owned(),
+        })?;
+    let key = v.key.to_string();
+    let mut out = RenderObject {
+        handle: format!("{handle:#010x}"),
+        frame: scene.id.frame,
+        tick: scene.id.tick as u32,
+        view: key.clone(),
+        ..Default::default()
+    };
+    let view_page: Option<&ViewPage> = page.and_then(|p| p.views.get(&key));
+    let gather = scene.cluster_gathers.get(index).and_then(Option::as_ref);
+    let note: Option<&GatherNote> = view_page.and_then(|p| p.gather.as_ref());
+    let mut stages = Vec::new();
+
+    // state
+    let facts = match facts {
+        Ok(f) => {
+            let deleted = f.header_flags & 0x10 != 0;
+            let hidden = f.body_flags & 1 != 0;
+            stages.push(st(
+                stage::STATE,
+                "info",
+                format!(
+                    "live: header flags {:#04x}{}, body flags {:#x}{}, parent {}, origin {} (the cinematic's nodes can place it elsewhere), bound {} r {:.2}, placement {}",
+                    f.header_flags,
+                    if deleted { " (deleted)" } else { "" },
+                    f.body_flags,
+                    if hidden { " (hidden)" } else { "" },
+                    if f.parent == u32::MAX { "none".to_owned() } else { format!("{:#010x}", f.parent) },
+                    xyz(f.position),
+                    xyz(f.bound_centre),
+                    f.bound_radius,
+                    f.placement,
+                ),
+                json!({
+                    "header_flags": f.header_flags, "kind": f.kind, "cluster": f.cluster,
+                    "body_flags": f.body_flags, "deleted": deleted, "hidden": hidden,
+                    "parent": (f.parent != u32::MAX).then(|| format!("{:#010x}", f.parent)),
+                    "definition": format!("{:#010x}", f.definition),
+                    "render_model": f.render_model.filter(|m| *m != u32::MAX).map(|m| format!("{m:#010x}")),
+                    "position": f.position, "bound_centre": f.bound_centre,
+                    "bound_radius": f.bound_radius, "placement": f.placement,
+                }),
+            ));
+            Some(f)
+        }
+        Err(why) => {
+            stages.push(st(stage::STATE, "fail", why, Value::Null));
+            None
+        }
+    };
+
+    // cluster
+    if let (Some(f), Some(g)) = (&facts, gather) {
+        let seen = g.visible.contains(&f.cluster);
+        stages.push(st(
+            stage::CLUSTER,
+            "info",
+            format!(
+                "header cluster {} is {} of the view's {} visible clusters",
+                f.cluster,
+                if seen { "one" } else { "not among the" },
+                g.visible.len()
+            ),
+            json!({"cluster": f.cluster, "visible": seen, "visible_clusters": g.visible.len()}),
+        ));
+    }
+
+    // object list
+    let listed = gather.is_some_and(|g| g.objects.contains(&handle));
+    match gather {
+        None => stages.push(st(stage::OBJECT_LIST, "unknown", "the view carries no gather", Value::Null)),
+        Some(_) if listed => {
+            stages.push(st(stage::OBJECT_LIST, "pass", "in the view's object list", json!({"source": gather.map(|g| g.source.name())})));
+        }
+        Some(g) => {
+            let rejected = note.and_then(|n| n.rejected.binary_search_by_key(&handle, |r| r.handle).ok().map(|i| n.rejected[i]));
+            let flags = note.map(|n| n.facts.view_flags);
+            let (detail, data) = match (rejected, note) {
+                (Some(r), Some(n)) => {
+                    let mode = ["portal windows", "the view sphere", "no clip"].get(usize::from(n.facts.clip_mode)).copied().unwrap_or("?");
+                    let text = match r.why {
+                        Rejected::Clip => format!(
+                            "culled by the view's clip ({mode}) from cluster {}: sphere {} r {:.2} is outside",
+                            r.cluster, xyz(r.centre), r.radius
+                        ),
+                        Rejected::ListFull => format!(
+                            "dropped: the view's object list was full (capacity {}); cluster {} referenced it",
+                            n.facts.capacity, r.cluster
+                        ),
+                        Rejected::Partition { kind } => format!(
+                            "dropped: view flag 0x400 keeps only type-7 objects of a cluster's first partition; it is type {kind} (cluster {})",
+                            r.cluster
+                        ),
+                    };
+                    (text, json!({"rejected": format!("{:?}", r.why), "cluster": r.cluster, "centre": r.centre, "radius": r.radius}))
+                }
+                (None, Some(n)) if n.facts.view_flags & 0x40 != 0 => (
+                    "the view lists no objects (view flag 0x40)".to_owned(),
+                    json!({"view_flags": n.facts.view_flags}),
+                ),
+                (None, Some(n)) => (
+                    format!(
+                        "not referenced by any of the view's {} reached clusters (it is in no cluster's object references there, so nothing tested it)",
+                        n.facts.clusters
+                    ),
+                    json!({"view_flags": flags, "clusters_reached": n.facts.clusters}),
+                ),
+                (_, None) => (
+                    format!(
+                        "not in the view's {} listed objects; the gather left no notes (the gather was not Rust-made, or this frame's page is gone)",
+                        g.objects.len()
+                    ),
+                    Value::Null,
+                ),
+            };
+            stages.push(st(stage::OBJECT_LIST, "fail", detail, data));
+        }
+    }
+
+    // records and parts
+    let instance = scene.instances_of(v).iter().find(|i| i.key.0 == handle);
+    let notes = view_page.and_then(|p| p.draws.get(&handle));
+    if listed || instance.is_some() {
+        match notes {
+            None if instance.is_some() => {
+                stages.push(st(stage::RECORDS, "pass", "an instance is in the scene (no stage note: another stage made it)", Value::Null))
+            }
+            None => stages.push(st(
+                stage::RECORDS,
+                "unknown",
+                "the object stage left no note for it in this view",
+                Value::Null,
+            )),
+            Some(notes) => {
+                for n in notes {
+                    let (verdict, detail, data) = match n {
+                        DrawNote::Excluded(why) => ("fail", format!("left to another stage: {why}"), Value::Null),
+                        DrawNote::NoRecords(why) => ("fail", format!("no render records: {why}"), Value::Null),
+                        DrawNote::Refused { kind, why } => ("fail", format!("extraction refused ({kind}): {why}"), Value::Null),
+                        DrawNote::NotResident { model } => (
+                            "fail",
+                            format!("model {model:#010x} is not resident in the mounted models"),
+                            json!({"model": format!("{model:#010x}")}),
+                        ),
+                        DrawNote::InstanceRefused { model, why } => (
+                            "fail",
+                            format!("the scene builder refused the instance of model {model:#010x}: {why}"),
+                            Value::Null,
+                        ),
+                        DrawNote::Instanced(i) => (
+                            "pass",
+                            format!(
+                                "model {:#010x}: {} section(s), {} part(s): {} opaque, {} in item layers, {} in other stages' layers",
+                                i.model, i.sections, i.parts, i.opaque, i.items, i.elsewhere
+                            ),
+                            json!({
+                                "model": format!("{:#010x}", i.model), "sections": i.sections, "parts": i.parts,
+                                "opaque": i.opaque, "items": i.items, "elsewhere": i.elsewhere, "skipped": i.skipped,
+                            }),
+                        ),
+                    };
+                    stages.push(st(stage::RECORDS, verdict, detail, data));
+                }
+            }
+        }
+    }
+    if let Some(i) = instance {
+        let parts = i.parts.end - i.parts.start;
+        let reason = notes.and_then(|n| {
+            n.iter().find_map(|n| match n {
+                DrawNote::Instanced(i) => i.no_parts(),
+                _ => None,
+            })
+        });
+        stages.push(if parts > 0 {
+            st(stage::PARTS, "pass", format!("{parts} opaque part(s) in the scene"), json!({"parts": parts}))
+        } else {
+            st(
+                stage::PARTS,
+                "fail",
+                format!("an instance with no opaque part: {}", reason.as_deref().unwrap_or("the stage left no cause")),
+                json!({"parts": 0}),
+            )
+        });
+    }
+
+    // outcome
+    let items = notes
+        .into_iter()
+        .flatten()
+        .any(|n| matches!(n, DrawNote::Instanced(i) if i.items > 0));
+    let first_fail = stages.iter().find(|s| s.verdict == "fail");
+    let opaque = instance.is_some_and(|i| i.parts.end > i.parts.start);
+    out.outcome = match (instance, opaque, items) {
+        (Some(_), true, _) => "drawn",
+        (Some(_), false, true) => "partial",
+        _ => "not_drawn",
+    }
+    .to_owned();
+    if out.outcome != "drawn" {
+        if let Some(f) = first_fail {
+            out.stopped_at = Some(f.stage.clone());
+            out.reason = Some(f.detail.clone());
+        } else if page.is_none() {
+            out.reason = Some("the ledger holds another frame than the sealed scene: ask again".to_owned());
+        }
+    }
+    out.stages = stages;
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+    use std::sync::Arc;
+
+    use frame_scene::scene::ClusterGather;
+    use frame_scene::{
+        InstanceInput, InstanceKey, ItemKey, NodeMatrix, RenderCamera, SceneBuilder, SceneId, Stamp, ViewKey, ViewKind,
+        VisibilitySource,
+    };
+    use render_bridge::object_ledger::{GatherFacts, Instanced, Rejection};
+
+    use super::*;
+
+    const KEY: &str = "game:0:0";
+
+    fn scene(objects: &[u32], instances: &[(u32, u32)]) -> Arc<FrameScene> {
+        let mut b = SceneBuilder::default();
+        b.begin(SceneId { map_epoch: 1, frame: 9, tick: 4 });
+        let camera = RenderCamera {
+            position: [0.0; 3],
+            forward: [1.0, 0.0, 0.0],
+            up: [0.0, 0.0, 1.0],
+            fov: 1.0,
+            projection_xy: None,
+            viewport: [0, 0, 480, 640],
+            near: 0.1,
+            far: 100.0,
+        };
+        b.open_view(ViewKey { kind: ViewKind::Game, player: 0, view: 0 }, camera).unwrap();
+        b.set_clusters([3, 4]).unwrap();
+        b.set_cluster_gather(ClusterGather {
+            mode: 0,
+            visible: vec![3, 4],
+            structure: vec![3, 4],
+            objects: objects.to_vec(),
+            source: VisibilitySource::Rust,
+        })
+        .unwrap();
+        let nodes = [NodeMatrix::IDENTITY];
+        for &(handle, parts) in instances {
+            let i = b
+                .push_instance(InstanceInput {
+                    key: InstanceKey(handle),
+                    definition: 1,
+                    model: 2,
+                    nodes: &nodes,
+                    sphere: ([0.0; 3], 1.0),
+                    lighting: None,
+                    defaults: None,
+                })
+                .unwrap();
+            for part in 0..parts {
+                let key = ItemKey { record: 1, shader: 2, section: 0, part: part as u8, implementation: 0 };
+                b.push_part(i, part, key, 3, &[[0.0; 4]; 3]).unwrap();
+            }
+        }
+        b.seal(Stamp::default()).unwrap()
+    }
+
+    fn facts(cluster: u16) -> ObjectFacts {
+        ObjectFacts {
+            header_flags: 0x01,
+            kind: 6,
+            cluster,
+            body_flags: 0,
+            parent: u32::MAX,
+            definition: 0xe100_0001,
+            render_model: Some(0xe200_0001),
+            position: [0.0; 3],
+            bound_centre: [10.0, 2.0, 1.0],
+            bound_radius: 0.8,
+            placement: -1,
+        }
+    }
+
+    fn page(gather: GatherNote, draws: &[(u32, DrawNote)]) -> Page {
+        let mut v = ViewPage { gather: Some(gather), draws: BTreeMap::new() };
+        for (h, n) in draws {
+            v.draws.entry(*h).or_default().push(n.clone());
+        }
+        Page { views: BTreeMap::from([(KEY.to_owned(), v)]) }
+    }
+
+    fn gather_note(rejected: Vec<Rejection>) -> GatherNote {
+        GatherNote { facts: GatherFacts { view_flags: 0, capacity: 64, clip_mode: 0, clusters: 2 }, rejected }
+    }
+
+    #[test]
+    fn an_object_no_cluster_references_stops_at_the_list_with_that_cause() {
+        let s = scene(&[0xe100_0001], &[]);
+        let p = page(gather_note(Vec::new()), &[]);
+        let r = explain(&s, Some(&p), 0xe591_027a, None, Ok(facts(9))).unwrap();
+        assert_eq!((r.outcome.as_str(), r.stopped_at.as_deref()), ("not_drawn", Some("object_list")));
+        let why = r.reason.unwrap();
+        assert!(why.contains("not referenced by any of the view's 2 reached clusters"), "{why}");
+        let cluster = r.stages.iter().find(|s| s.stage == "cluster").unwrap();
+        assert!(cluster.detail.contains("not among the"), "{}", cluster.detail);
+    }
+
+    #[test]
+    fn a_culled_object_names_the_clip_and_its_sphere() {
+        let s = scene(&[], &[]);
+        let rej = Rejection { handle: 0xe591_027a, why: Rejected::Clip, cluster: 4, centre: [10.0, 2.0, 1.0], radius: 0.8 };
+        let p = page(gather_note(vec![rej]), &[]);
+        let r = explain(&s, Some(&p), 0xe591_027a, None, Ok(facts(4))).unwrap();
+        let why = r.reason.unwrap();
+        assert!(why.contains("culled by the view's clip (portal windows) from cluster 4"), "{why}");
+        assert!(why.contains("(10.00, 2.00, 1.00)"), "{why}");
+    }
+
+    #[test]
+    fn a_listed_object_with_no_records_says_which_check() {
+        let h = 0xe3d0_0161;
+        let s = scene(&[h], &[]);
+        let p = page(gather_note(Vec::new()), &[(h, DrawNote::NoRecords("suppressed: object 0xe3d00161 in its attachment chain is hidden (body flag bit 0)".into()))]);
+        let r = explain(&s, Some(&p), h, None, Ok(facts(3))).unwrap();
+        assert_eq!(r.stopped_at.as_deref(), Some("records"));
+        assert!(r.reason.unwrap().contains("hidden (body flag bit 0)"));
+        let list = r.stages.iter().find(|s| s.stage == "object_list").unwrap();
+        assert_eq!(list.verdict, "pass");
+    }
+
+    #[test]
+    fn an_instance_with_zero_parts_carries_the_stages_cause() {
+        let h = 0xe3d1_0162;
+        let s = scene(&[h], &[(h, 0)]);
+        let made = Instanced { model: 0xe200_0002, sections: 1, parts: 2, items: 0, elsewhere: 2, ..Default::default() };
+        let p = page(gather_note(Vec::new()), &[(h, DrawNote::Instanced(made))]);
+        let r = explain(&s, Some(&p), h, None, Ok(facts(3))).unwrap();
+        assert_eq!((r.outcome.as_str(), r.stopped_at.as_deref()), ("not_drawn", Some("parts")));
+        assert!(r.reason.unwrap().contains("draw only in layers another stage owns"));
+    }
+
+    #[test]
+    fn a_drawn_object_passes_every_stage_and_a_partial_one_says_so() {
+        let h = 0xe100_0005;
+        let made = Instanced { model: 1, sections: 1, parts: 3, opaque: 3, ..Default::default() };
+        let s = scene(&[h], &[(h, 3)]);
+        let p = page(gather_note(Vec::new()), &[(h, DrawNote::Instanced(made))]);
+        let r = explain(&s, Some(&p), h, None, Ok(facts(3))).unwrap();
+        assert_eq!((r.outcome.as_str(), r.stopped_at, r.reason), ("drawn", None, None));
+        assert!(r.stages.iter().all(|s| s.verdict != "fail"));
+
+        let layered = Instanced { model: 1, sections: 1, parts: 2, items: 2, ..Default::default() };
+        let s = scene(&[h], &[(h, 0)]);
+        let p = page(gather_note(Vec::new()), &[(h, DrawNote::Instanced(layered))]);
+        let r = explain(&s, Some(&p), h, None, Ok(facts(3))).unwrap();
+        assert_eq!(r.outcome, "partial");
+    }
+
+    #[test]
+    fn a_missing_object_a_foreign_ledger_and_a_missing_view_are_named() {
+        let s = scene(&[], &[]);
+        let r = explain(&s, None, 7, None, Err("handle 0x00000007 is not a live object".into())).unwrap();
+        assert_eq!(r.stopped_at.as_deref(), Some("state"));
+        assert!(explain(&s, None, 7, Some("game:3:0"), Err(String::new())).unwrap_err().contains("no view game:3:0"));
+        let none = FrameScene::default();
+        assert!(explain(&none, None, 7, None, Err(String::new())).unwrap_err().contains("no game view"));
+    }
+}

@@ -37,6 +37,8 @@ pub mod native_map_work;
 #[cfg(feature = "native-render")]
 pub mod native_objects;
 #[cfg(feature = "native-render")]
+pub mod object_ledger;
+#[cfg(feature = "native-render")]
 pub mod native_particles;
 #[cfg(feature = "native-render")]
 pub mod particle_births;

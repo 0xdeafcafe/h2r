@@ -216,6 +216,7 @@ fn begin_step(step: &mut Step, m: &Ro<'_>) {
         UNSEALED.fetch_add(1, Ordering::Relaxed);
     }
     step.sequence = step.sequence.wrapping_add(1);
+    crate::object_ledger::begin();
     step.builder.begin(id(m));
     step.shadow_open = false;
     step.menu = false;
@@ -317,6 +318,10 @@ pub(crate) fn game_record(mem: &dyn GuestMemory, key: ViewKey, camera: Camera,
                 ),
                 why => panic!("one_frame: view {} BSP visibility: {}", key.view, why),
             });
+        crate::object_ledger::note_gather(&key.to_string(), crate::object_ledger::GatherNote {
+            facts: visible.facts,
+            rejected: visible.rejected.clone(),
+        });
         step.builder.open_view(key, camera).expect("one_frame: open game view");
         // The view setup's fog ramps (`0x00025a10`): the context's block,
         // which `environment` wrote for this view.
@@ -786,6 +791,7 @@ pub fn seal() {
             menu: step.menu,
         })?;
         native_render::part_scene::account(&scene);
+        crate::object_ledger::seal(scene.id);
         step.tick = Some(tick);
         // Publish under the same lock that retires the open and sealed scenes.
         // A slow observer may return after a map change.
@@ -846,6 +852,7 @@ fn reset_timeline(why: Cut) {
             UNSEALED.fetch_add(1, Ordering::Relaxed);
         }
         step.builder.discard(why);
+        crate::object_ledger::clear();
         step.visibility_lens = VisibilityLens::Retail;
         step.tick = None;
         LAST.lock().unwrap_or_else(|e| e.into_inner()).take();

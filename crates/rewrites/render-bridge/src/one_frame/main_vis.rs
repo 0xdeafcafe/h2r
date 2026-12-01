@@ -138,6 +138,8 @@ mod tests {
             objects: Vec::new(),
             clip: Clip::Frusta(WindowFrusta(windows)),
             view: Some(frustum(9.0)),
+            rejected: Vec::new(),
+            facts: Default::default(),
         }
     }
 

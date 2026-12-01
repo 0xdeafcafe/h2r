@@ -13,8 +13,19 @@ another object answers `GONE` and never another object's data.
 |---|---|---|
 | `world.count` | `{group_by: "kind" \| "team"}` | `{at, total, groups}`: the cheap first call |
 | `world.query` | `{kind?, near?, tag?, fields?, limit?, offset?}` | `{at, total, offset, objects, more}` |
-| `world.object` | `{id}` | `{at, object}`: every field the reader has for one object |
+| `world.object` | `{id}` | `{at, object}`: every field the reader has for one object; `id` is `kind.xxxxxxxx`, `player.N` or a bare handle (`0xe3d00161`) |
 
+- **Handles.** `world.object` takes a bare `0x` handle as `sim.objects`
+  and the log name one: it finds the listed object of that datum (a
+  player by its unit's), whatever its kind, and answers `GONE` for a
+  handle `world.query` does not list (a cinematic's actors, for one;
+  `world.raw` and [`render.object`](agent-api-render-checks.md) reach
+  those).
+- **`pos` of a cinematic's objects.** `pos` is the body's origin (`+0x64`).
+  A cinematic's scenery and actors are placed by their animated nodes, so
+  the origin can stay `(0, 0, 0)` for an object that draws; the reader is
+  not at fault. `render.object`'s `state` stage gives the bounding sphere
+  the renderer culls by.
 - **Kinds** (`agent_proto::Kind`): `player`, `actor` (AI biped), `vehicle`,
   `machine`, `body` (a dead biped), `scenery`, `weapon` and `equipment`
   (lying in the world; held ones are their unit's `weapon`), `control` (a

@@ -72,7 +72,7 @@ pub use render::{
     FrameReply, FrameTotals, MarkerRow, MarkersParams, OpRecord, ParityParams,
     ParityReply, PassRecord, RenderStats, SceneCarried, SceneCarriedCensus, SceneCensusActivation,
     SceneCensusCheckpoint, SceneEntries, SceneEntryRecord, SceneLateRecord, SceneOpCounts,
-    SceneParams, ScenePostFunction, ScenePostRecord, SceneReadUse, SceneReply, SceneSideTarget, SceneTargetUse,
+    RenderObject, RenderObjectParams, RenderObjectStage, SceneParams, object_stage, ScenePostFunction, ScenePostRecord, SceneReadUse, SceneReply, SceneSideTarget, SceneTargetUse,
     SceneUses, SceneViewRecord, SnapRecord, SpawnViewParams, UiStats, ViewParams, ViewRequest, WaterStats,
     frame_stage_counter, stalled_stages,
 };
@@ -328,6 +328,9 @@ pub mod method {
     pub const RENDER_CAPTURE_CLIP_STATUS: &str = "render.capture_clip.status";
     /// The last sealed `FrameScene`'s counts ([`crate::SceneParams`]).
     pub const RENDER_SCENE: &str = "render.scene";
+    /// Why one object is or is not drawn in the last sealed frame, stage by
+    /// stage ([`crate::RenderObjectParams`], [`crate::RenderObject`]).
+    pub const RENDER_OBJECT: &str = "render.object";
     /// The native particle path's geometry refusals by named check, each
     /// with the first refused draw's shape (no params).
     pub const RENDER_PARTICLES_REFUSALS: &str = "render.particles.refusals";

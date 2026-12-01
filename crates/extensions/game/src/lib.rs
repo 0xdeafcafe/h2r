@@ -249,6 +249,8 @@ pub(crate) mod relight;
 pub mod native_world_layers_glue;
 #[cfg(feature = "gpu")]
 pub mod scene_glue;
+#[cfg(feature = "gpu")]
+pub mod render_object;
 pub mod new_maps;
 #[cfg(feature = "test-maps")]
 pub mod test_maps;
