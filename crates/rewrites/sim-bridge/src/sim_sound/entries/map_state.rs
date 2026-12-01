@@ -241,7 +241,8 @@ pub async fn bsp_loaded(cx: &Cx, table: &Shared) -> Result<u64, EntryError> {
         if cx.read(|m| m.u8(at.wrapping_add(sg::LISTENER_ACTIVE)))? == 0 {
             continue;
         }
-        let leaf = cx.call(GuestCall::new(LEAF_FIND).eax(0).ecx(index)).await?.eax;
+        // `125a0e`: `edx` is the listener row plus 0x30, the point `14a280` weighs the leaf by.
+        let leaf = cx.call(GuestCall::new(LEAF_FIND).eax(0).ecx(index).edx(at.wrapping_add(0x30))).await?.eax;
         calls += 1;
         cx.write(|m| -> Result<(), MemFault> {
             m.set_u32(at, leaf)?;
