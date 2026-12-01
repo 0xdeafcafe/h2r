@@ -51,7 +51,7 @@ A root object with neither the default lighting (body `+7` bit 0) nor a BSP ligh
 
 Nothing in one_frame runs that, and the setup's records are private, so a record is never sampled (`+8` stays -1) and the setup refuses `LightingRefusal::SampleDue` with the object, record, frames and size. Every dynamic object hits it at its first frame (a machine, a weapon on the ground, a vehicle). `0x0003dfe0` and its light build have no Rust port; the object sample it calls, `0x000d1850`, is `engine::sim_lightmap::object::sample`.
 
-Every drawn part an item key can name (index below 256) is lit, with its layer passes (`native_objects_glue::has_part_index`); retail's record walk gives a section any number of parts (Delta Halo's `x05_building_debris` has parts 21 to 24 with layers 1 and 3). A pass that samples engine texture 18 or 27 (a cinematic's `texture_camera` screen in layer 3) binds the rasterizer data's default texture, as the table's cases `0x000198bf` and `0x00019ad5` do while no view is given for them (`object_program::bind_default_engine_textures`, applied by `load_model_tinted`); a requested texture camera view stays a gap of its own (`one_frame::game::texture_camera`).
+Every drawn part an item key can name (index below 256) is lit, with its layer passes (`native_objects_glue::has_part_index`); retail's record walk gives a section any number of parts (Delta Halo's `x05_building_debris` has parts 21 to 24 with layers 1 and 3). A pass that samples engine texture 18 or 27 (a cinematic's `texture_camera` screen in layer 3) binds the rasterizer data's default texture, as the table's cases `0x000198bf` and `0x00019ad5` do while no view is given for them (`object_program::bind_default_engine_textures`, applied by `load_model_tinted`); a requested texture camera view stays a gap of its own (`one_frame::game::texture_camera`). A stage whose bitmap parameter names no bitmap (`TextureSource::Default`; Cortana's layer-15 `cortana_default_transparent_one_sided` stage 1) binds the same texture: `0x000143c0` with datum -1 loads the rasterizer data's `+0x64` and image 0 (`0x000143ce`, `0x000143d1`).
 
 #### The entry state
 
@@ -221,10 +221,13 @@ The base level's emblem names (`bc970`, through `bcfa2`: the emblem toggle and a
 
 | Declined (the guest's) | Why |
 |---|---|
-| a scripted override (body `+c0` bit 9) | `10aac0` |
 | a base callout (`bca70`, `bcbb0`, `bcad0`, `bcb10`, `bcb60`, `c18e0`, the facing angle) | calls the evaluator does not carry (the clock names `bcad0`, `bcb10` and `bcb60` read the wall clock through `139030`) |
 | every name the vehicle level (`f6d10`) answers | `f78b0`, `f78e0`, `24590` and x87 dot products over the body's vectors; a name it does not answer goes on to the next level |
 | the weapon's game type 9 value | `162b70` |
+
+A scripted override (body `+c0` bit 9) is answered here from the script variable table (`Library::value_scripted`, as `bab40` asks `0x0010aac0` first, and `ba8c0` asks it for each export's input name). The table at `[0x005107f4]` has 32 rows of `0x14` bytes (name, start, end, start tick, length in ticks) and, at `+0x280`, each row's object handle. The first row of the object and name gives `end` once `tick - start tick` reaches the length (signed compare) or the length is 0, else `start + (elapsed / length) * (end - start)` with the tick at `[[0x00510c54] + 8]`.
+
+No row goes on to the built-in names and the exports as for any object. A cutscene's projection (Cortana's hologram) is such an object: the script's `object_set_function_variable` writes its rows. The sim's shadow arm keeps declining overrides (`Decline::Override`): its prediction carries `bab40`'s `ecx`, which the override path leaves as it was.
 
 A declined name leaves the draw its refusal `animated constants: object_animation`, and the setup says the name and the reason (`Decline::name`) once a run (`object_functions`, `object function declined`). The plasma shields' names are `shield_hit` (the Master Chief's, property 1) and `shield_glow_source` (the Elite's, properties 1 and 20), exports of the biped definition driven by the base level's `current_shield_damage` (body `+f4`); the emblem parts' are `emblem_toggle_foreground`, `emblem_foreground_index` and `emblem_background_index`; the skin's, `shield_vitality`, `elite_burnt` and `scripted_object_function_a` (world `+70`). A lighting whose callback is not `0x000be8b0`, or no lighting, gives no values: only game-time properties read.
 

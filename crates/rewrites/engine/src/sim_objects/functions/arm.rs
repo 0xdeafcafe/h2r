@@ -283,7 +283,9 @@ pub fn function_value(m: &impl Memory, env: Env, handle: u32, name: u32) -> Opti
 pub fn function_answer(m: &impl Memory, env: Env, handle: u32, name: u32) -> Result<f32, &'static str> {
     let mut library = LIBRARY.lock().unwrap_or_else(|e| e.into_inner());
     let library = library.get_or_insert_with(|| load(m)).as_mut().ok_or("library")?;
-    let answer = library.value(m, env, handle, name).map_err(Decline::name)?;
+    // The scripted override too (`bab40` asks `0x0010aac0` first): the
+    // native draws read the value the script variable table gives.
+    let answer = library.value_scripted(m, env, handle, name).map_err(Decline::name)?;
     Ok(if answer.al != 0 { f32::from_bits(answer.value) } else { 0.0 })
 }
 

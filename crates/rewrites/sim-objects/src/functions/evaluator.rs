@@ -50,6 +50,9 @@ pub trait Memory {
 /// The null datum handle.
 pub const NONE: u32 = u32::MAX;
 
+/// The script variable table pointer (`[0x005107f4]`), `10aac0`'s.
+pub const SCRIPT_VARIABLES: u32 = 0x0051_07f4;
+
 /// Nested `bab40` calls (scale functions, parents) past this are declined.
 pub const MAX_DEPTH: u32 = 16;
 
@@ -400,8 +403,23 @@ impl Library {
         self.definitions.len()
     }
 
-    /// `bab40(handle, name)`.
+    /// `bab40(handle, name)`. A body with the scripted override bit
+    /// declines ([`Decline::Override`]): the guest's `10aac0` answers.
     pub fn value(&mut self, m: &impl Memory, env: Env, handle: u32, name: u32) -> R<Answer> {
+        self.value_in(m, env, handle, name, false)
+    }
+
+    /// [`Self::value`] answering the scripted override as well: a body
+    /// with bit 9 at `+c0` asks the script variable table first
+    /// (`Eval::scripted`, `10aac0`), and goes on to the exports when the
+    /// table has no row for the object and name, as `bab40` does. The
+    /// answer's `active` byte is not retail's for a scripted export, so the
+    /// shadow arm never takes this path; the native draws read the value.
+    pub fn value_scripted(&mut self, m: &impl Memory, env: Env, handle: u32, name: u32) -> R<Answer> {
+        self.value_in(m, env, handle, name, true)
+    }
+
+    fn value_in(&mut self, m: &impl Memory, env: Env, handle: u32, name: u32, scripts: bool) -> R<Answer> {
         if !det::fast_env(env.mxcsr) || env.x87_control & 0xc00 != 0 || !det::host_fast_env() {
             return Err(Decline::Float);
         }
@@ -411,6 +429,7 @@ impl Library {
             env,
             fp: Fp::new(),
             depth: 0,
+            scripts,
         };
         let answer = e.value(handle, name)?;
         if !e.fp.exact() {
@@ -622,6 +641,9 @@ struct Eval<'a, M: Memory> {
     env: Env,
     fp: Fp,
     depth: u32,
+    /// Answer the scripted override from the script variable table
+    /// instead of declining it.
+    scripts: bool,
 }
 
 impl<M: Memory> Eval<'_, M> {
@@ -673,6 +695,38 @@ impl<M: Memory> Eval<'_, M> {
         Ok((self.h(body.wrapping_add(0xc0))? >> 9) & 1 != 0)
     }
 
+    /// `10aac0(name)` with the handle in `ebx`: the script variable table
+    /// at `[0x005107f4]` has 32 rows of `0x14` bytes (name, start, end,
+    /// start tick, length in ticks) and, at `+0x280`, each row's object
+    /// handle. The first row of this handle and name answers: `end` once
+    /// `elapsed = tick - start tick` reaches the length (signed) or the
+    /// length is 0, else `start + (elapsed / length) * (end - start)`.
+    /// `None` for the null handle or no row. `tick` is `[[0x00510c54] + 8]`.
+    fn scripted(&mut self, handle: u32, name: u32) -> R<Option<u32>> {
+        if handle == NONE {
+            return Ok(None);
+        }
+        let table = self.w(SCRIPT_VARIABLES)?;
+        for row in 0..32u32 {
+            let at = table.wrapping_add(row * 0x14);
+            if self.w(table.wrapping_add(0x280 + row * 4))? != handle || self.w(at)? != name {
+                continue;
+            }
+            let (start, end) = (self.w(at.wrapping_add(4))?, self.w(at.wrapping_add(8))?);
+            let length = self.w(at.wrapping_add(0x10))? as i32;
+            let clock = self.w(self.k().globals.game_time)?;
+            let elapsed = self.w(clock.wrapping_add(8))?.wrapping_sub(self.w(at.wrapping_add(0xc))?) as i32;
+            if elapsed >= length || length == 0 {
+                return Ok(Some(end));
+            }
+            let fraction = self.fp.div(det::from_int(elapsed), det::from_int(length));
+            let span = self.fp.sub(end, start);
+            let travel = self.fp.mul(fraction, span);
+            return Ok(Some(self.fp.add(travel, start)));
+        }
+        Ok(None)
+    }
+
     /// `bab40`.
     fn value(&mut self, handle: u32, name: u32) -> R<Answer> {
         if self.depth >= MAX_DEPTH {
@@ -687,7 +741,12 @@ impl<M: Memory> Eval<'_, M> {
     fn value_at(&mut self, handle: u32, name: u32) -> R<Answer> {
         let body = self.body(handle)?;
         if self.overridden(body)? {
-            return Err(Decline::Override);
+            if !self.scripts {
+                return Err(Decline::Override);
+            }
+            if let Some(value) = self.scripted(handle, name)? {
+                return Ok(Answer { value, al: 1, active: 0, xmm0: None });
+            }
         }
         let k = *self.k();
         if name == 0 || name == k.name_one {
@@ -886,7 +945,14 @@ impl<M: Memory> Eval<'_, M> {
         let k = *self.k();
         let (function, time) = e.function.as_ref().ok_or(Decline::Fault)?;
         if self.overridden(body)? {
-            return Err(Decline::Override);
+            if !self.scripts {
+                return Err(Decline::Override);
+            }
+            // `0x000ba91a`: the export's input name; the value goes to
+            // the export's out pointer and `al` is 1.
+            if let Some(value) = self.scripted(handle, e.input)? {
+                return Ok((value, 1));
+            }
         }
         let not_range = e.flags & 2 == 0;
         let (mut v, mut a) = self.import_or_zero(handle, body, e.input)?;

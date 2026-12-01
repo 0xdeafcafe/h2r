@@ -483,6 +483,7 @@ fn rust_function(lib: &mut Library, ram: &Ram, x: f32, r: f32) -> Result<u32, De
         env: ENV,
         fp: Fp::new(),
         depth: 0,
+        scripts: false,
     };
     let v = e.function(&f, x.to_bits(), r.to_bits())?;
     if !e.fp.exact() {
@@ -1611,4 +1612,47 @@ fn a_vehicles_names_are_the_guests_and_the_rest_pass_on() {
         assert_eq!(value(&mut lib, &ram, OBJECT, name), Ok(UNANSWERED), "name {name}");
     }
     assert!(LEVELS.vehicle_answers(615) && !LEVELS.vehicle_answers(644));
+}
+
+const SCRIPTS: u32 = 0x7_0000;
+
+/// One script variable row (`10aac0`'s table).
+#[allow(clippy::too_many_arguments)]
+fn script_row(ram: &mut Ram, row: u32, handle: u32, name: u32, start: f32, end: f32, tick: u32, length: u32) {
+    ram.set32(SCRIPT_VARIABLES, SCRIPTS);
+    let at = SCRIPTS + row * 0x14;
+    ram.set32(at, name);
+    ram.setf(at + 4, start);
+    ram.setf(at + 8, end);
+    ram.set32(at + 0xc, tick);
+    ram.set32(at + 0x10, length);
+    ram.set32(SCRIPTS + 0x280 + row * 4, handle);
+}
+
+#[test]
+fn a_scripted_override_answers_from_the_script_variable_table() {
+    let (mut ram, mut lib) = world();
+    for row in 0..32 {
+        ram.set32(SCRIPTS + 0x280 + row * 4, NONE);
+    }
+    ram.set16(BODY + 0xc0, 0x200);
+    let scripted = |lib: &mut Library, ram: &Ram, name| lib.value_scripted(ram, ENV, OBJECT, name);
+    // Halfway through 10 ticks from 1.0 to 3.0 (the clock is at 1234).
+    script_row(&mut ram, 0, OBJECT, 77, 1.0, 3.0, 1229, 10);
+    assert_eq!(
+        scripted(&mut lib, &ram, 77),
+        Ok(Answer { value: 2.0f32.to_bits(), al: 1, active: 0, xmm0: None })
+    );
+    // The retail-facing entry still declines.
+    assert_eq!(value(&mut lib, &ram, OBJECT, 77), Err(Decline::Override));
+    // Past its length, or a zero length, the end value holds.
+    script_row(&mut ram, 0, OBJECT, 77, 1.0, 3.0, 1229, 5);
+    assert_eq!(scripted(&mut lib, &ram, 77).map(|a| a.value), Ok(3.0f32.to_bits()));
+    script_row(&mut ram, 0, OBJECT, 77, 1.0, 3.0, 1229, 0);
+    assert_eq!(scripted(&mut lib, &ram, 77).map(|a| a.value), Ok(3.0f32.to_bits()));
+    // Another object's row is not this object's: the call goes on to the
+    // built-in names, 0 being 1.0.
+    script_row(&mut ram, 0, PARENT, 77, 1.0, 3.0, 1229, 10);
+    assert_eq!(scripted(&mut lib, &ram, 77).map(|a| a.al), Ok(0));
+    assert_eq!(scripted(&mut lib, &ram, 0).map(|a| a.value), Ok(1.0f32.to_bits()));
 }

@@ -777,15 +777,25 @@ pub struct EngineBound {
 /// in layer 3, which would otherwise refuse by name. A texture camera view
 /// is a gap of its own (`one_frame::game::texture_camera`), so the draw
 /// shows what retail does while no camera is requested.
+///
+/// A stage whose bitmap parameter names no bitmap
+/// ([`TextureSource::Default`]) binds it too: `0x000143c0` called with
+/// datum -1 (`cmp eax,-1`) loads the rasterizer data's `+0x64`
+/// (`[[0x00485a80] + 0x64]`, [`tags::material::RASTERIZER_DEFAULT`]) and
+/// image 0 (`xor ecx,ecx`, `0x000143d1`). Cortana's layer-15 passes
+/// (`cortana_default_transparent_one_sided` stage 1) bind it, and the
+/// look refuses the stage by name without it.
 pub fn bind_default_engine_textures(material: &mut tags::material::Material, default: map::TagId) {
     use crate::screen_look::{Bound, EngineWords, bound};
     use tags::material::{RASTERIZER_DEFAULT, StageTexture, TextureSource};
     let passes = material.layers.iter_mut().flat_map(|l| &mut l.passes);
     for imp in passes.flat_map(|p| &mut p.implementations) {
         for t in imp.textures.iter_mut().flatten() {
-            let TextureSource::Engine(id @ (18 | 27)) = t.source else { continue };
-            if bound(id, &EngineWords::LAYER) != (Bound::Bitmap { offset: RASTERIZER_DEFAULT, image: 0 }) {
-                continue;
+            match t.source {
+                TextureSource::Default => {}
+                TextureSource::Engine(id @ (18 | 27))
+                    if bound(id, &EngineWords::LAYER) == (Bound::Bitmap { offset: RASTERIZER_DEFAULT, image: 0 }) => {}
+                _ => continue,
             }
             *t = StageTexture {
                 source: TextureSource::Bitmap { bitmap: default, image: 0, lod_offset: 0.0 },
@@ -1292,6 +1302,37 @@ pub(crate) mod tests {
         assert_eq!(source(got[1]), want);
         assert_eq!(source(got[2]), Some(TextureSource::Engine(3)), "the accumulation target stays the host's");
         assert!(got[3].is_none());
+    }
+
+    #[test]
+    fn a_stage_with_no_bitmap_parameter_binds_the_default_texture() {
+        use tags::material::{Material, ResolvedLayer, ResolvedPass, StageTexture, TextureSource};
+        let stage = |source| Some(StageTexture { source, size: None, stage_size: None });
+        let mut imp = lit();
+        let own = TextureSource::Bitmap { bitmap: map::TagId(0xe000_0005), image: 2, lod_offset: 0.0 };
+        imp.textures = [stage(TextureSource::Default), stage(own), stage(TextureSource::None), None];
+        let mut material = Material {
+            shader: map::TagId(0xe000_0001),
+            template: map::TagId(0xe000_0003),
+            inputs: Default::default(),
+            layers: vec![ResolvedLayer {
+                lod: 0,
+                layer: 15,
+                passes: vec![ResolvedPass { index: 0, pass: map::TagId(0xe000_0004), implementations: vec![imp] }],
+            }],
+        };
+        let default = map::TagId(0xe000_0099);
+        let look = |material: &Material| {
+            let imp = &material.layers[0].passes[0].implementations[0];
+            object_look(map::TagId(0xe000_0004), imp).map(|l| l.textures)
+        };
+        assert!(look(&material).is_err(), "the look refuses a default stage by name");
+        bind_default_engine_textures(&mut material, default);
+        let got = &material.layers[0].passes[0].implementations[0].textures;
+        let source = |t: Option<StageTexture>| t.map(|t| t.source);
+        assert_eq!(source(got[0]), Some(TextureSource::Bitmap { bitmap: default, image: 0, lod_offset: 0.0 }));
+        assert_eq!(source(got[1]), Some(own), "a stage with its own bitmap keeps it");
+        assert_eq!(source(got[2]), Some(TextureSource::None));
     }
 
     /// The registers `v0..v6` from the vertex buffer.

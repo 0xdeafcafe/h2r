@@ -2193,7 +2193,8 @@ fn load_model_tinted(
             .map_err(|e| e.to_string())
             .and_then(|mut material| {
                 // Engine textures 18 and 27 bind the default texture while
-                // no view is given for them (a `texture_camera` screen).
+                // no view is given for them (a `texture_camera` screen), and
+                // so does a stage whose bitmap parameter names none.
                 if let Some(default) = default_texture {
                     native_render::object_program::bind_default_engine_textures(&mut material, default);
                 }
