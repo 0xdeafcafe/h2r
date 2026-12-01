@@ -65,6 +65,25 @@ workspace_test(
 )
 
 workspace_test(
+    name = "direct",
+    crate = "direct",
+    crate_root = "crates/recompiler/lowering/tests/direct.rs",
+    description = "The lowering decisions every code generator shares: guest memory in place and direct calls, as one description each backend translates (docs/recompiler/lowering/lowering.md)",
+    features = [
+        "default",
+        "ir",
+    ],
+    manifest = "crates/recompiler/lowering",
+    package = "lowering",
+    tree = ":test-tree",
+    version = "0.1.0",
+    deps = [
+        "//crates/recompiler/ir:ir",
+        ":lowering",
+    ],
+)
+
+workspace_test(
     name = "fastmem",
     crate = "fastmem",
     crate_root = "crates/recompiler/lowering/tests/fastmem.rs",

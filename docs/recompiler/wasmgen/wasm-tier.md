@@ -114,7 +114,7 @@ The contract is `crates/recompiler/wasmgen-abi/src/lib.rs`, version
 | Frame | `cpu` points at 448 bytes, 16-aligned: `CpuAbi` (288), the `TransferAbi` at 288, the fast-memory view at 316 (`i32`, 0 for none), 128 bytes of helper scratch at 320 |
 | Fast memory | `wasmgen_abi::fastmem`: the offsets in the view (`FastAccess`), the `MemoryShared` it names (page table, RAM, dirty words, watch flag) and a page entry, which are `lowering::fastmem::Layout::WASM32`; the runtime asserts its structures equal to it in its wasm32 build (`runtime::ffi::fast_layout`) |
 | Context | opaque but for its first two words: the address of the `u32` preempt word, and of the direct-call block or 0 (`wasmgen_abi::ctx`) |
-| Direct-call block | `H2Direct` as the wasm32 runtime lays it out (`wasmgen_abi::direct`): the entry table, the thunk, the budget, the nesting and the live frames |
+| Direct-call block | `H2Direct` as the wasm32 runtime lays it out (`wasmgen_abi::direct`): the entry table, the thunk, the budget, the nesting and the live frames, at the offsets of `lowering::direct::Layout::WASM32`, which the runtime asserts its block equal to (`runtime::direct`) |
 | Exports | `h2w_table` (handler `i` is owner `i` in entry order), `h2w_call(index, cpu, ctx, start)`, `h2w_abi_version` |
 | Sections | `h2w.registry`: features, owners, entries and resumes in table indices (`Registry::encode`); `h2w.strings` (`encode_strings`); `custom_section` finds either in a module's bytes, for a host without `WebAssembly.Module.customSections` |
 
@@ -137,7 +137,12 @@ would have done exactly that, as the C tier's `H2_DCALL` and `H2_DJUMP` do
 runner transfer. Every site shares the handler's one exit
 (`lower::Lower::direct_exit`): after the exit has spilled the state and
 written the transfer, a named callee is tried through two module functions
-(`lib.rs`):
+(`lib.rs`). Which sites name a callee (`lowering::direct::site` and
+`tail`), which entries are callees (`lowering::direct::Callees`) and the
+two tests are the shared direct-call decision
+([lowering.md](../lowering/lowering.md), "Direct calls"); the two
+functions are its `enter` and `back` recipes on the `WASM32` layout,
+translated by `wasmgen::recipe` as `fast_access` is:
 
 - `direct_enter(ctx, index, kind, target, resume, slot)`: the block is
   there and has an entry table, the nesting is under `cap` and
@@ -164,8 +169,8 @@ the runner.
 
 An indirect call (continuation a selector of the caller) and an indirect
 tail jump name no callee at lowering. Their site marks the exit to look
-one up: `direct_lookup(target)` (`lib.rs`), a binary search compiled
-over the module's function entries, gives the callee's entry index and
+one up: `direct_lookup(target)` (`lib.rs`), the shared binary search
+(`lowering::direct::search`) compiled over the module's function entries, gives the callee's entry index and
 owning handler, or nothing for a target that is no function entry, which
 leaves for the runner. A found callee goes through `direct_enter` as a
 static one does. Host calls in place are not built: a call to a kernel
@@ -234,8 +239,12 @@ import and a call to an overridden entry leave for the runner.
   `web-runtime`'s `rows_register_as_originals_and_malformed_ones_are_refused`
   (the rows make the entry table) and
   `the_cpu_and_transfer_layouts_are_the_contracts` (`IRQ_QUEUED`,
-  `MAX_DEPTH`). The block's wasm32 offsets are asserted at compile time in
-  `crates/runtime/runtime/src/direct.rs` for a 32-bit target.
+  `MAX_DEPTH`). The block's offsets are asserted at compile time in
+  `crates/runtime/runtime/src/direct.rs` equal to
+  `lowering::direct::Layout::HOST`, so its wasm32 build to `WASM32`.
+- **Test**: `lowering/tests/direct.rs`: the sites, the callees and the
+  lookup, and the enter and back recipes on both layouts through the
+  model ([lowering.md](../lowering/lowering.md), "Evidence").
 - **Test**: `a_stubbed_owner_still_makes_a_valid_module`; every module the
   tests build passes `wasmgen::validate` (wasmparser).
 - **Test**: the runtime's side pins its `CpuAbi` and `TransferAbi` offsets,

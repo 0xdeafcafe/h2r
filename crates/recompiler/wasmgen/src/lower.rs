@@ -22,6 +22,7 @@ use ir::{
     IrFunction, IrInsn, RepKind, Segment, Slice, Stmt, StopReason, Target, Temp, UnOp, Value, Width,
 };
 use wasm_encoder::{BlockType, Instruction as I, MemArg, ValType};
+use lowering::direct::{self as direct_rules, Callee, Callees, Site};
 use wasmgen_abi::{self as abi, cpu, frame, transfer};
 
 /// Why a function could not be lowered.
@@ -39,21 +40,12 @@ pub struct Shape<'a> {
     pub selectors: &'a BTreeSet<u32>,
     pub headers: &'a BTreeSet<u32>,
     /// The module's function entries a call or tail jump may invoke
-    /// directly (`wasmgen_abi::direct`). `None` leaves every transfer for
-    /// the runner.
-    pub functions: Option<&'a HashMap<u32, Callee>>,
+    /// directly (`lowering::direct::Callees`). `None` leaves every
+    /// transfer for the runner.
+    pub functions: Option<&'a Callees>,
     /// The function index of the module's [`fast_access`], when guest
     /// accesses try it first; `None`, every access calls the helpers.
     pub fast: Option<u32>,
-}
-
-/// A function entry of the module, as a direct call names it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Callee {
-    /// Its entry index: its row in the registry's entries, plus one.
-    pub entry: u32,
-    /// Its owner's handler: an index into the module's table.
-    pub owner: u32,
 }
 
 /// The module's function indices of the direct-call helpers (`lib.rs`,
@@ -274,7 +266,7 @@ pub(crate) struct Lower<'a> {
     /// Some exit sets `dx`.
     direct_sites: bool,
     selectors: &'a BTreeSet<u32>,
-    functions: Option<&'a HashMap<u32, Callee>>,
+    functions: Option<&'a Callees>,
     /// [`Shape::fast`], and the local holding the frame's view.
     fast: Option<u32>,
     view: Loc,
@@ -2494,7 +2486,7 @@ impl Lower<'_> {
     /// destination. `Ok(true)` when it falls into the next case instead.
     fn goto(&mut self, d: Dest) -> R<bool> {
         if d.tail {
-            self.direct_site(d.pc);
+            self.mark(direct_rules::tail(d));
             self.exit_now(transfer::JUMP, transfer::ENTRY, S::C(d.pc as u64), S::C(0), S::C(0), S::C(d.pc as u64));
             return Ok(false);
         }
@@ -2524,12 +2516,23 @@ impl Lower<'_> {
         })
     }
 
+    /// The exit about to be made is the direct-call site `s`
+    /// (`lowering::direct::site`, `tail`), if any: name its callee for the
+    /// shared exit.
+    fn mark(&mut self, s: Option<Site>) {
+        match s.map(Site::callee) {
+            Some(Callee::Static(t)) => self.direct_site(t),
+            Some(Callee::Dynamic) => self.indirect_site(),
+            None => {}
+        }
+    }
+
     /// The exit about to be made goes to `target`: when that is a function
     /// entry of the module, name it in `dx`/`ox`, so the shared exit may
     /// invoke it directly ([`Self::direct_exit`]).
     fn direct_site(&mut self, target: u32) {
-        let Some(c) = self.functions.and_then(|f| f.get(&target)).copied() else { return };
-        self.i(I::I32Const(c.entry as i32));
+        let Some(c) = self.functions.and_then(|f| f.get(target)) else { return };
+        self.i(I::I32Const(c.index as i32));
         self.set(self.dx);
         self.i(I::I32Const(c.owner as i32));
         self.set(self.ox);
@@ -2636,10 +2639,7 @@ impl Lower<'_> {
                 falls = self.goto(Dest::local(*t))?;
             }
             Control::Jump { target, .. } => {
-                match target {
-                    Target::Direct(t) => self.direct_site(*t),
-                    Target::Dynamic(_) => self.indirect_site(),
-                }
+                self.mark(direct_rules::site(&insn.control, self.selectors));
                 let t = self.target(target)?;
                 self.xfer(transfer::JUMP, transfer::ENTRY, t, 0);
             }
@@ -2682,15 +2682,10 @@ impl Lower<'_> {
                 self.halt(pc, abi::SHIM_UNKNOWN_TARGET, S::L(key));
             }
             Control::Call { target, continuation, .. } => {
-                // A static call whose continuation is this handler's own
-                // selector may invoke its callee directly: a return there
-                // enters this handler again with that start.
-                if self.selectors.contains(continuation) {
-                    match target {
-                        Target::Direct(t) => self.direct_site(*t),
-                        Target::Dynamic(_) => self.indirect_site(),
-                    }
-                }
+                // A call back to this handler's own selector may invoke its
+                // callee directly: a return there enters this handler
+                // again with that start (`lowering::direct::site`).
+                self.mark(direct_rules::site(&insn.control, self.selectors));
                 let t = self.target(target)?;
                 self.xfer(transfer::CALL, transfer::ENTRY, t, *continuation);
             }

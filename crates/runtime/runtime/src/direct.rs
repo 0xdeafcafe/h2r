@@ -136,25 +136,26 @@ pub(crate) struct DirectState {
     view: *mut crate::ffi::FastAccess,
 }
 
-#[cfg(target_pointer_width = "64")]
-const _: () = {
-    assert!(size_of::<Frame>() == 16);
-    assert!(size_of::<DirectState>() == 56 + 16 * 64 + 8);
-};
-
-/// The wasm32 layout the wasm tier's handlers read (`wasmgen_abi::direct`,
-/// which names these offsets for the module).
-#[cfg(target_pointer_width = "32")]
+/// The block is the shared direct-call layout on this host
+/// (`lowering::direct::Layout::HOST`), which the wasm tier's handlers
+/// (`wasmgen_abi::direct`) and h2gen.h's `H2Direct` read.
 const _: () = {
     use std::mem::offset_of;
-    assert!(size_of::<Frame>() == 16);
-    assert!(offset_of!(DirectState, live) == 0);
-    assert!(offset_of!(DirectState, thunk) == 8);
-    assert!(offset_of!(DirectState, budget) == 24);
-    assert!(offset_of!(DirectState, depth) == 32);
-    assert!(offset_of!(DirectState, cap) == 36);
-    assert!(offset_of!(DirectState, frames) == 48);
-    assert!(size_of::<DirectState>() == 1080);
+    const L: lowering::direct::Layout = lowering::direct::Layout::HOST;
+    assert!(MAX_DEPTH == lowering::direct::MAX_DEPTH);
+    assert!(size_of::<Frame>() == lowering::direct::FRAME_SIZE as usize);
+    assert!(offset_of!(DirectState, live) == L.live as usize);
+    assert!(offset_of!(DirectState, pcmap) == L.pcmap as usize);
+    assert!(offset_of!(DirectState, thunk) == L.thunk as usize);
+    assert!(offset_of!(DirectState, text_lo) == L.text_lo as usize);
+    assert!(offset_of!(DirectState, text_hi) == L.text_hi as usize);
+    assert!(offset_of!(DirectState, budget) == L.budget as usize);
+    assert!(offset_of!(DirectState, depth) == L.depth as usize);
+    assert!(offset_of!(DirectState, cap) == L.cap as usize);
+    assert!(offset_of!(DirectState, gate) == L.gate as usize);
+    assert!(offset_of!(DirectState, frames) == L.frames as usize);
+    assert!(offset_of!(DirectState, view) == L.view as usize);
+    assert!(size_of::<DirectState>() == L.size as usize);
 };
 
 /// The rows of the module registered with an entry table

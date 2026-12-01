@@ -1,6 +1,6 @@
 # lowering
 
-The lowering decisions the code generators share, written once as recipes each one translates: whether a guest load or store is made in place and what it then counts and marks (`fastmem`), and the runtime structures' layout those recipes read. A recipe is straight-line host steps (`steps`); `model` evaluates one over a byte memory, the reference the backends are tested against.
+The lowering decisions the code generators share, written once as recipes each one translates: whether a guest load or store is made in place and what it then counts and marks (`fastmem`), which calls and jumps go direct and when one may enter its callee and go on after it (`direct`), and the runtime structures' layout those recipes read. A recipe is straight-line host steps (`steps`); `model` evaluates one over a byte memory, the reference the backends are tested against.
 
 ## Where it sits
 

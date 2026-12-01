@@ -289,63 +289,71 @@ pub mod fastmem {
 }
 
 /// The execution context `ctx` points at: the runtime's, opaque to the
-/// handler but for its first two words.
+/// handler but for its first two words
+/// (`lowering::direct::Layout::WASM32`).
 pub mod ctx {
+    use lowering::direct::Layout;
     /// An `i32` holding the address of the `u32` preempt word. A loop
     /// header polls the word; set bits other than [`IRQ_QUEUED`](super::IRQ_QUEUED)
     /// leave with `JUMP`/`RESUME` to the header (RUNTIME-CONTRACT.md, "Loop
     /// safe points").
-    pub const PREEMPT: u32 = 0;
+    pub const PREEMPT: u32 = Layout::WASM32.ctx_preempt;
     /// An `i32` holding the address of the context's [`direct`](super::direct)
     /// block, or 0: then every call and jump leaves for the runner.
-    pub const DIRECT: u32 = 4;
+    pub const DIRECT: u32 = Layout::WASM32.ctx_direct;
 }
 
 /// The preempt word's sticky bit for a non-empty interrupt queue
 /// (`runtime::preempt::IRQ_QUEUED`): not a reason to leave at a loop
 /// header, but a reason not to make a direct call.
-pub const IRQ_QUEUED: u32 = 16;
+pub const IRQ_QUEUED: u32 = lowering::direct::IRQ_QUEUED;
 
 /// The direct-call block (`H2Direct` in h2gen.h, the runtime's
 /// `direct::DirectState`) as the wasm32 runtime lays it out: byte offsets
-/// from the address at [`ctx::DIRECT`]. The runtime owns it; a handler
-/// reads `live`, `thunk`, `budget`, `depth` and `cap` and writes `budget`,
-/// `depth` and `frames`.
+/// from the address at [`ctx::DIRECT`], which are
+/// `lowering::direct::Layout::WASM32` (the runtime asserts its own equal
+/// to it). The runtime owns it; a handler reads `live`, `thunk`,
+/// `budget`, `depth` and `cap` and writes `budget`, `depth` and `frames`.
 ///
-/// A static call or tail jump to a function entry of this module, whose
-/// row in [`Registry::entries`] is `r` (entry index `r + 1`), invokes that
-/// entry's handler directly when all of these hold: the block is present,
-/// `live` is set, `depth < cap` and `depth <` [`MAX_DEPTH`](direct::MAX_DEPTH),
-/// `live[r + 1]` is neither 0 nor `thunk` (the runtime keeps it so while
-/// dispatch resolves the entry to this handler: no override, lifted code
-/// with the execute bit), `budget` is not 0 and the whole preempt word is
-/// 0. It then records `{kind, target, resume, slot = ESP}` at
-/// `frames[depth]`, adds one to `depth`, takes one from `budget`, and calls
-/// the handler with the target as `start`. A call whose callee returns
-/// exactly to its continuation (`RETURN`/`RETURN_TARGET`, event 0, ESP above
-/// the slot) with the budget and the word still allowing it takes one
-/// more from `budget`, sets `depth` back and goes on from the continuation
-/// as if entered there. Anything else is handed up: the handler returns
-/// the callee's kind, with `CpuAbi` and the transfer as the callee left
-/// them, and the runner replays the live frames.
+/// Which calls and tail jumps may go direct, and the tests a handler makes
+/// on this block before the call and after the callee returns, are the
+/// shared direct-call recipes (`lowering::direct`: `site`, `Callees`,
+/// `enter`, `back`); the module's `direct_enter` and `direct_back`
+/// functions are those recipes translated. Anything the tests refuse is
+/// handed up: the handler returns the callee's kind, with `CpuAbi` and the
+/// transfer as the callee left them, and the runner replays the live
+/// frames.
 pub mod direct {
+    use lowering::direct::Layout;
+    const L: Layout = Layout::WASM32;
     /// `uintptr_t *live`: the runtime's entry table, 0 until there is one.
-    pub const LIVE: u32 = 0;
+    pub const LIVE: u32 = L.live;
     /// The host-call thunk's table index, which `live` holds for an
     /// overridden entry.
-    pub const THUNK: u32 = 8;
+    pub const THUNK: u32 = L.thunk;
     /// `uint64_t budget`: transfers the runner has left.
-    pub const BUDGET: u32 = 24;
-    pub const DEPTH: u32 = 32;
-    pub const CAP: u32 = 36;
+    pub const BUDGET: u32 = L.budget;
+    pub const DEPTH: u32 = L.depth;
+    pub const CAP: u32 = L.cap;
     /// `frames[MAX_DEPTH]`, [`FRAME_SIZE`] bytes each: kind, target,
     /// resume, slot.
-    pub const FRAMES: u32 = 48;
-    pub const FRAME_SIZE: u32 = 16;
-    pub const MAX_DEPTH: u32 = 64;
+    pub const FRAMES: u32 = L.frames;
+    pub const FRAME_SIZE: u32 = lowering::direct::FRAME_SIZE;
+    pub const MAX_DEPTH: u32 = lowering::direct::MAX_DEPTH;
     /// The block's size on wasm32.
-    pub const SIZE: u32 = 1080;
+    pub const SIZE: u32 = L.size;
 }
+
+/// The `TransferAbi` and `CpuAbi` fields the shared direct-call recipes
+/// read are this contract's.
+const _: () = {
+    use lowering::direct::abi as d;
+    assert!(d::TRANSFER_KIND == transfer::KIND && d::TRANSFER_ROUTE == transfer::ROUTE);
+    assert!(d::TRANSFER_TARGET_PC == transfer::TARGET_PC && d::TRANSFER_EVENT_ID == transfer::EVENT_ID);
+    assert!(d::CPU_ESP == cpu::GPR + 4 * 4);
+    assert!(d::CALL == transfer::CALL && d::JUMP == transfer::JUMP && d::RETURN == transfer::RETURN);
+    assert!(d::RETURN_TARGET == transfer::RETURN_TARGET);
+};
 
 // h2gen.h / h2abi.h constants the handlers use.
 pub const SHIM_HALT: u32 = 8;

@@ -13,6 +13,7 @@ mod recipe;
 mod x87;
 
 use emit::{EntryKind, Owner};
+use lowering::direct::Callees;
 use wasm_encoder::{
     CodeSection, ConstExpr, CustomSection, ElementSection, Elements, EntityType, ExportKind, ExportSection,
     FunctionSection, ImportSection, MemoryType, Module, RefType, TableSection, TableType, TypeSection, ValType,
@@ -274,216 +275,75 @@ pub fn build(owners: &[Owner], opts: &Options) -> Result<Output, Error> {
     Ok(Output { bytes: m.finish(), registry, strings: strings.list, stubbed, sizes })
 }
 
-/// Each function entry of `r` as a direct call names it: entry index (row
-/// plus one) and owner.
-fn callees(r: &abi::Registry) -> std::collections::HashMap<u32, lower::Callee> {
-    r.entries
-        .iter()
-        .enumerate()
-        .filter(|(_, e)| e.1 == abi::ENTRY_FUNCTION)
-        .map(|(row, &(addr, _, owner))| (addr, lower::Callee { entry: row as u32 + 1, owner }))
-        .collect()
-}
-
-fn mem32(offset: u32) -> wasm_encoder::MemArg {
-    wasm_encoder::MemArg { offset: offset as u64, align: 2, target: wasm_encoder::MemArgTarget::Memory(0), ordering: None }
-}
-
-fn mem64(offset: u32) -> wasm_encoder::MemArg {
-    wasm_encoder::MemArg { offset: offset as u64, align: 3, target: wasm_encoder::MemArgTarget::Memory(0), ordering: None }
+/// Each function entry of `r` as a direct call names it
+/// (`lowering::direct::Callees`): entry index (row plus one) and owner.
+fn callees(r: &abi::Registry) -> Callees {
+    Callees::new(r.entries.iter().map(|&(addr, kind, owner)| (addr, kind == abi::ENTRY_FUNCTION, owner)))
 }
 
 /// `direct_enter(ctx, index, kind, target, resume, slot) -> depth or -1`:
-/// `h2_direct_static` and `h2_direct_enter` (h2gen.h). With the context's
-/// direct block present, its entry table set, nesting under the cap,
-/// `live[index]` neither 0 nor the thunk, a transfer left and the whole
-/// preempt word 0, it records the frame at `frames[depth]`, takes a
-/// nesting level and a transfer, and answers the depth it took; else -1
-/// and nothing changes (`wasmgen_abi::direct`).
+/// the shared enter test (`lowering::direct::enter` on the wasm32 block,
+/// the thunk refused), translated. It records the frame, takes a nesting
+/// level and a transfer, and answers the depth it took; else -1 and
+/// nothing changes.
 fn direct_enter() -> wasm_encoder::Function {
-    use abi::direct as d;
-    use wasm_encoder::Instruction as I;
-    let (ctx, index, kind, target, resume, slot) = (0, 1, 2, 3, 4, 5);
-    let (blk, depth, f) = (6, 7, 8);
-    let mut c = wasm_encoder::Function::new([(3, ValType::I32)]);
-    let bail = |c: &mut wasm_encoder::Function| {
-        c.instruction(&I::If(wasm_encoder::BlockType::Empty));
-        c.instruction(&I::I32Const(-1));
-        c.instruction(&I::Return);
-        c.instruction(&I::End);
-    };
-    for i in [I::LocalGet(ctx), I::I32Load(mem32(abi::ctx::DIRECT)), I::LocalTee(blk), I::I32Eqz] {
-        c.instruction(&i);
-    }
-    bail(&mut c);
-    for i in [I::LocalGet(blk), I::I32Load(mem32(d::LIVE)), I::I32Eqz] {
-        c.instruction(&i);
-    }
-    bail(&mut c);
-    for i in [I::LocalGet(blk), I::I32Load(mem32(d::DEPTH)), I::LocalTee(depth), I::LocalGet(blk), I::I32Load(mem32(d::CAP)), I::I32GeU] {
-        c.instruction(&i);
-    }
-    bail(&mut c);
-    for i in [I::LocalGet(depth), I::I32Const(d::MAX_DEPTH as i32), I::I32GeU] {
-        c.instruction(&i);
-    }
-    bail(&mut c);
-    for i in [
-        I::LocalGet(blk),
-        I::I32Load(mem32(d::LIVE)),
-        I::LocalGet(index),
-        I::I32Const(2),
-        I::I32Shl,
-        I::I32Add,
-        I::I32Load(mem32(0)),
-        I::LocalTee(f),
-        I::I32Eqz,
-    ] {
-        c.instruction(&i);
-    }
-    bail(&mut c);
-    for i in [I::LocalGet(f), I::LocalGet(blk), I::I32Load(mem32(d::THUNK)), I::I32Eq] {
-        c.instruction(&i);
-    }
-    bail(&mut c);
-    for i in [I::LocalGet(blk), I::I64Load(mem64(d::BUDGET)), I::I64Eqz] {
-        c.instruction(&i);
-    }
-    bail(&mut c);
-    for i in [I::LocalGet(ctx), I::I32Load(mem32(abi::ctx::PREEMPT)), I::I32Load(mem32(0))] {
-        c.instruction(&i);
-    }
-    bail(&mut c);
-    // The frame: blk + FRAMES + FRAME_SIZE * depth.
-    for i in [I::LocalGet(blk), I::LocalGet(depth), I::I32Const(d::FRAME_SIZE as i32), I::I32Mul, I::I32Add, I::LocalSet(f)] {
-        c.instruction(&i);
-    }
-    for (k, v) in [kind, target, resume, slot].into_iter().enumerate() {
-        for i in [I::LocalGet(f), I::LocalGet(v), I::I32Store(mem32(d::FRAMES + 4 * k as u32))] {
-            c.instruction(&i);
-        }
-    }
-    for i in [
-        I::LocalGet(blk),
-        I::LocalGet(depth),
-        I::I32Const(1),
-        I::I32Add,
-        I::I32Store(mem32(d::DEPTH)),
-        I::LocalGet(blk),
-        I::LocalGet(blk),
-        I::I64Load(mem64(d::BUDGET)),
-        I::I64Const(1),
-        I::I64Sub,
-        I::I64Store(mem64(d::BUDGET)),
-        I::LocalGet(depth),
-        I::End,
-    ] {
-        c.instruction(&i);
-    }
-    c
+    use lowering::direct::{Layout, Thunk, enter};
+    recipe::function(&enter(&Layout::WASM32, Thunk::Refused), -1, -1)
 }
 
 /// `direct_lookup(pc) -> (entry index, owner)`: the function entry of the
-/// module at exactly `pc`, through a binary search compiled over their
-/// addresses, or (0, 0). What an indirect call or jump looks its target up
-/// with, as the C tier looks in its pcmap.
+/// module at exactly `pc`, or (0, 0), through the shared lookup
+/// (`lowering::direct::search`: a binary search compiled over their
+/// addresses, leaves of up to four tests). What an indirect call or jump
+/// looks its target up with, as the C tier looks in its pcmap.
 fn direct_lookup(r: &abi::Registry) -> wasm_encoder::Function {
+    use lowering::direct::Search;
     use wasm_encoder::Instruction as I;
-    let rows: Vec<(u32, lower::Callee)> = {
-        let mut v: Vec<_> = callees(r).into_iter().collect();
-        v.sort_by_key(|(a, _)| *a);
-        v
-    };
-    fn search(c: &mut wasm_encoder::Function, rows: &[(u32, lower::Callee)]) {
-        if rows.len() <= 4 {
-            for (a, k) in rows {
-                for i in [
-                    I::LocalGet(0),
-                    I::I32Const(*a as i32),
-                    I::I32Eq,
-                    I::If(wasm_encoder::BlockType::Empty),
-                    I::I32Const(k.entry as i32),
-                    I::I32Const(k.owner as i32),
-                    I::Return,
-                    I::End,
-                ] {
-                    c.instruction(&i);
+    fn emit(c: &mut wasm_encoder::Function, s: &Search) {
+        match s {
+            Search::Leaf(rows) => {
+                for (a, e) in rows {
+                    for i in [
+                        I::LocalGet(0),
+                        I::I32Const(*a as i32),
+                        I::I32Eq,
+                        I::If(wasm_encoder::BlockType::Empty),
+                        I::I32Const(e.index as i32),
+                        I::I32Const(e.owner as i32),
+                        I::Return,
+                        I::End,
+                    ] {
+                        c.instruction(&i);
+                    }
                 }
             }
-            return;
+            Search::Split { pivot, lo, hi } => {
+                for i in [I::LocalGet(0), I::I32Const(*pivot as i32), I::I32LtU, I::If(wasm_encoder::BlockType::Empty)] {
+                    c.instruction(&i);
+                }
+                emit(c, lo);
+                c.instruction(&I::Else);
+                emit(c, hi);
+                c.instruction(&I::End);
+            }
         }
-        let (lo, hi) = rows.split_at(rows.len() / 2);
-        for i in [I::LocalGet(0), I::I32Const(hi[0].0 as i32), I::I32LtU, I::If(wasm_encoder::BlockType::Empty)] {
-            c.instruction(&i);
-        }
-        search(c, lo);
-        c.instruction(&I::Else);
-        search(c, hi);
-        c.instruction(&I::End);
     }
     let mut c = wasm_encoder::Function::new([]);
-    search(&mut c, &rows);
+    emit(&mut c, &lowering::direct::search(&callees(r)));
     for i in [I::I32Const(0), I::I32Const(0), I::End] {
         c.instruction(&i);
     }
     c
 }
 
-/// `direct_back(cpu, ctx, cont, slot, depth) -> 0 or 1`: `h2_direct_back`
-/// (h2gen.h). 1, with a transfer taken and the nesting back at `depth`,
-/// when the callee's transfer is a plain return to `cont` with ESP above
-/// `slot`, the block still present, a transfer left and the whole preempt
-/// word 0; else 0 and nothing changes.
+/// `direct_back(cpu, ctx, cont, slot, depth) -> 0 or 1`: the shared back
+/// test (`lowering::direct::back` on the wasm32 block, the callee's
+/// transfer in the frame), translated. 1, with a transfer taken and the
+/// nesting back at `depth`, after a plain return to `cont` with the budget
+/// and the word still allowing it; else 0 and nothing changes.
 fn direct_back() -> wasm_encoder::Function {
-    use abi::{direct as d, frame::TRANSFER, transfer as t};
-    use wasm_encoder::Instruction as I;
-    let (cpu, ctx, cont, slot, depth) = (0, 1, 2, 3, 4);
-    let blk = 5;
-    let mut c = wasm_encoder::Function::new([(1, ValType::I32)]);
-    let bail = |c: &mut wasm_encoder::Function| {
-        c.instruction(&I::If(wasm_encoder::BlockType::Empty));
-        c.instruction(&I::I32Const(0));
-        c.instruction(&I::Return);
-        c.instruction(&I::End);
-    };
-    for (off, want) in [(t::KIND, I::I32Const(t::RETURN as i32)), (t::ROUTE, I::I32Const(t::RETURN_TARGET as i32)), (t::TARGET_PC, I::LocalGet(cont)), (t::EVENT_ID, I::I32Const(0))] {
-        for i in [I::LocalGet(cpu), I::I32Load(mem32(TRANSFER + off)), want, I::I32Ne] {
-            c.instruction(&i);
-        }
-        bail(&mut c);
-    }
-    for i in [I::LocalGet(cpu), I::I32Load(mem32(abi::cpu::GPR + 4 * 4)), I::LocalGet(slot), I::I32LeU] {
-        c.instruction(&i);
-    }
-    bail(&mut c);
-    for i in [I::LocalGet(ctx), I::I32Load(mem32(abi::ctx::DIRECT)), I::LocalTee(blk), I::I32Eqz] {
-        c.instruction(&i);
-    }
-    bail(&mut c);
-    for i in [I::LocalGet(blk), I::I64Load(mem64(d::BUDGET)), I::I64Eqz] {
-        c.instruction(&i);
-    }
-    bail(&mut c);
-    for i in [I::LocalGet(ctx), I::I32Load(mem32(abi::ctx::PREEMPT)), I::I32Load(mem32(0))] {
-        c.instruction(&i);
-    }
-    bail(&mut c);
-    for i in [
-        I::LocalGet(blk),
-        I::LocalGet(blk),
-        I::I64Load(mem64(d::BUDGET)),
-        I::I64Const(1),
-        I::I64Sub,
-        I::I64Store(mem64(d::BUDGET)),
-        I::LocalGet(blk),
-        I::LocalGet(depth),
-        I::I32Store(mem32(d::DEPTH)),
-        I::I32Const(1),
-        I::End,
-    ] {
-        c.instruction(&i);
-    }
-    c
+    use lowering::direct::{Layout, back};
+    recipe::function(&back(&Layout::WASM32, abi::frame::TRANSFER), 0, 1)
 }
 
 /// The `h2gen_module` tables for `owners`, in table indices: every entry

@@ -12,9 +12,12 @@
 //! - [`steps`]: the step language, the builder and the walk a backend
 //!   drives.
 //! - [`fastmem`]: the fast-memory view's layout and the access recipe.
+//! - [`direct`]: which calls and jumps may go direct, the callees a module
+//!   offers, the direct-call block's layout and the enter and back tests.
 //! - [`model`]: recipes evaluated over a byte memory, the reference the
 //!   backends' translations are tested against.
 
+pub mod direct;
 pub mod fastmem;
 pub mod model;
 pub mod steps;

@@ -1,6 +1,6 @@
 # A Cranelift fast tier for the first build
 
-Status: Partly built. `crates/recompiler/clif` lowers all integer, control-flow, memory, transfer, flag, atomic and REP constructs, and x87 and SSE through helper calls; its module is Cranelift objects only, linked by the platform's linker, so a fast build needs no C compiler. `boot::tier` runs it when asked (`fast`, or `bridge` with clang's module building in the background). Not built: inline fast memory, direct calls, native floating point and hot swap (section 8).
+Status: Partly built. `crates/recompiler/clif` lowers all integer, control-flow, memory, transfer, flag, atomic and REP constructs, and x87 and SSE through helper calls; its module is Cranelift objects only, linked by the platform's linker, so a fast build needs no C compiler. `boot::tier` runs it when asked (`fast`, or `bridge` with clang's module building in the background). Not built: direct calls, native floating point and hot swap (section 8).
 Code: `crates/recompiler/clif/src/lib.rs` (`compile_shard`, `build_dylib`), `crates/recompiler/clif/src/cache.rs` (the object cache), `crates/recompiler/clif/src/lower.rs`, `crates/recompiler/clif/src/module.rs`, `crates/recompiler/emit/src/compile.rs` (`link_objects`), `crates/runtime/recomp/src/tier.rs`. Tests: `crates/recompiler/clif/tests/differential.rs`, `crates/recompiler/clif/tests/cache.rs`, `crates/runtime/recomp/tests/fast_tier.rs`.
 Switch: `H2_TIER` and `--tier` (`fast`, `clang`, `auto`), `H2_CLIF_OPT`, `H2_CLIF_CACHE`, listed in [switches.md](../../runtime/switches.md).
 
@@ -250,12 +250,17 @@ that the boot bridge's `fast_acquire` is the field the installer copies.
   is the transfer, the entry table and the resume table.
 - **Direct calls** (`H2_DCALL`) are not built: every call
   goes back to the runner. The module declares no
-  `H2GEN_FEATURE_DIRECT_CALLS`, which the runtime already handles. They
-  can be added later by porting `h2_direct_enter`/`h2_direct_back` and
-  emitting the entry table (`H2GEN_FEATURE_ENTRY_TABLE`) and declaring
-  host calls in place (`H2GEN_FEATURE_HOST_CALLS`: call whatever `live`
-  holds, and the block's `thunk` for an indirect target outside the
-  text); the `H2Direct` layout is in `h2gen.h`. Its loop polls compare the whole preempt word,
+  `H2GEN_FEATURE_DIRECT_CALLS`, which the runtime already handles. The
+  decision is shared ([lowering.md](../lowering/lowering.md), "Direct
+  calls"): `lowering::direct::site` names the sites, and `enter` and
+  `back` on `Layout::NATIVE64` with `Thunk::Callee` are the tests, ready
+  to translate with `clif::recipe::Clif`. What is missing is the rest:
+  emitting the entry table and pcmap (`H2GEN_FEATURE_ENTRY_TABLE`),
+  declaring host calls in place (`H2GEN_FEATURE_HOST_CALLS`: call
+  whatever `live` holds, and the block's `thunk` for an indirect target
+  outside the text), a handler entering itself again at the
+  continuation after `back`, and lending the view and gate down the call
+  where each handler now takes its own. Its loop polls compare the whole preempt word,
   so the module must not set the entry-table bit until they mask
   `IRQ_QUEUED` (RUNTIME-CONTRACT.md section 4, "Loop safe points").
 - **Loop safe points**: each loop header polls the context's preempt word

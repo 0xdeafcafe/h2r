@@ -1,12 +1,14 @@
 # Shared lowering recipes
 
-Status: Partly built. Guest memory in place is shared by the Cranelift and wasm tiers; the C tier keeps its own `h2fastmem.h` path (below, "Rules and limits").
-Code: `crates/recompiler/lowering/src/` (`steps`, `fastmem`, `model`). Tests: `crates/recompiler/lowering/tests/fastmem.rs`, `crates/recompiler/clif/tests/tiers.rs`.
+Status: Partly built. Guest memory in place is shared by the Cranelift and wasm tiers; direct calls are shared by the wasm tier alone, the Cranelift tier having none yet; the C tier keeps its own `h2fastmem.h` and `h2gen.h` paths (below, "Rules and limits").
+Code: `crates/recompiler/lowering/src/` (`steps`, `fastmem`, `direct`, `model`). Tests: `crates/recompiler/lowering/tests/fastmem.rs`, `crates/recompiler/lowering/tests/direct.rs`, `crates/recompiler/clif/tests/tiers.rs`.
 Switch: none of its own; `H2_FASTMEM` decides whether the Cranelift tier uses the access recipe, listed in [switches.md](../../runtime/switches.md).
 
 | Decision | Recipe | Layout | Translated by |
 |---|---|---|---|
 | May a guest load or store be made in place, and what does it count and mark | `lowering::fastmem::access` | `lowering::fastmem::Layout` (`WASM32`, `NATIVE64`) | `clif::recipe` (inline at each site), `wasmgen::recipe` (the module's `fast_access` function) |
+| Which calls and jumps may go direct, to which callees | `lowering::direct::site`, `tail`, `Callees`, `search` (plain data, not recipes) | none | `wasmgen::lower` (the sites), `wasmgen` (`direct_lookup`) |
+| May a direct call enter its callee, and go on after it returns | `lowering::direct::enter`, `back` | `lowering::direct::Layout` (`WASM32`, `NATIVE64`) | `wasmgen::recipe` (the module's `direct_enter` and `direct_back` functions) |
 
 The three code generators build from the same lifted program. A decision
 that is not about the target is written once, in `crates/recompiler/lowering`,
@@ -24,6 +26,10 @@ flowchart LR
     A -->|steps| W[wasmgen::recipe]
     A -->|steps| M[model: byte memory]
     R[runtime::ffi::fast_layout] -.asserts equal.-> L
+    D[direct::Layout] --> E[direct::enter / back]
+    E -->|steps| W
+    E -->|steps| M
+    S[runtime::direct::DirectState] -.asserts equal.-> D
 ```
 
 ### Recipes
@@ -109,6 +115,52 @@ dirty bitmap, `dirty_lo`, `dirty_hi`, watch flag) and `FastPage` from the
 So a change to a runtime structure fails the runtime's build until the
 layout follows it, and every tier reading the layout follows with it.
 
+### Direct calls
+
+A direct call is a handler invoking the callee's handler itself where the
+runner would have done exactly that (RUNTIME-CONTRACT.md §4, "Direct
+calls"). `lowering::direct` decides it once.
+
+**Sites.** `site(control, selectors)` classifies an instruction's control
+transfer: a call whose continuation is one of the handler's own
+selectors is a call site (a return there enters the handler again at that
+start); a jump leaving the handler, static or dynamic, is a jump site;
+`tail(dest)` does the same for a tail destination of a branch. A static
+site names its target, a dynamic one is looked up at run time.
+
+**Callees.** `Callees::new` takes the registry's entry rows in order; a
+function entry is a callee, named by its entry index (row plus one) and
+its owner. `search` builds the binary search over their addresses (leaves
+of up to `LEAF` tests) that a dynamic site looks its target up with.
+
+**Enter.** `enter(layout, thunk)`, with parameters `(ctx, index, kind,
+target, resume, slot)`, answers the depth taken when, in order:
+
+| # | Check |
+|---|---|
+| 1 | the context's direct-call block is not 0 |
+| 2 | it has an entry table (`live`) |
+| 3 | `depth` is under `cap` and under `MAX_DEPTH` |
+| 4 | `live[index]` is not 0, nor the thunk unless `Thunk::Callee` (a tier that invokes host calls in place) |
+| 5 | `budget` is not 0 |
+| 6 | the whole preempt word is 0 (`IRQ_QUEUED` included) |
+
+Then it writes the frame (kind, target, resume, slot) at `depth`, adds one
+to `depth` and takes one from `budget`. Any failed check changes nothing.
+
+**Back.** `back(layout, transfer_at)`, with parameters `(cpu, ctx, cont,
+slot, depth)`, goes on when the callee's transfer is a `RETURN` with route
+`RETURN_TARGET` to `cont`, no event, ESP above `slot`, the block is there,
+`budget` is not 0 and the preempt word is 0; then it takes a transfer and
+sets `depth` back. The transfer's and `CpuAbi`'s offsets are in
+`lowering::direct::abi`, which `wasmgen-abi` asserts equal to its own.
+
+**Layout.** `Layout::for_pointer(pointer)` gives the context's two words
+(`ctx_preempt`, `ctx_direct`) and every offset of `H2Direct` from the
+`#[repr(C)]` rules: `WASM32` for the wasm tier (`wasmgen_abi::direct`),
+`NATIVE64` for h2gen.h's 64-bit block, `HOST` for the build, which
+`runtime::direct` asserts its `DirectState` equal to.
+
 ## Interfaces
 
 - `lowering` depends on `ir` only for its default feature; `runtime`,
@@ -124,12 +176,24 @@ layout follows it, and every tier reading the layout follows with it.
   allowed, and values defined in a `When` are not used after it.
 - The wasm translation refuses a gated recipe (`wasmgen::recipe` panics):
   `WASM32` is ungated.
+- The wasm tier builds `enter` with `Thunk::Refused`: it has no host
+  calls in place, so an overridden entry leaves for the runner. The C
+  tier calls whatever `live` holds.
+- **The Cranelift tier has no direct calls.** Translating `enter` and
+  `back` is the small part; it also needs the entry table and pcmap in
+  its module, a handler entering itself again at the continuation, and
+  lending its view and gate down the call where each handler takes its
+  own ([cranelift-tier.md](../clif/cranelift-tier.md), section 3.6).
 - **The C tier keeps its own path.** Its inline RAM path
   ([guest-memory.md](../emit/guest-memory.md), "The inline RAM path") holds
   the gate across consecutive accesses and up to `H2_GATE_TRIPS` loop
   headers, batches its count (`H2_ACC_ONE`), lends its view and gate down
   direct calls, has the flat window with fault fixups and the span groups,
-  all in macros clang optimises as a whole. Rewriting it onto the recipe
+  all in macros clang optimises as a whole. Its direct calls
+  (`H2_DCALL`, `H2_DJUMP`, `h2_direct_enter`, `h2_direct_back` in h2gen.h)
+  make the same checks as `enter` and `back` but also lend the view and
+  gate, call host thunks in place and cover branch tails through its
+  parts; they stay with it for the same reason. Rewriting it onto the recipe
   would change the code clang sees in every handler, and the rule for
   sharing it is that it measures no worse; that needs a clang build and a
   frame-time run on `h2 lab`, which were not made. It reads the same
@@ -149,6 +213,14 @@ layout follows it, and every tier reading the layout follows with it.
   the interpreter, C and Cranelift with the paged view, and wasm with its
   view, ending alike with the same CPU state, memory and accesses charged;
   the Cranelift and wasm tiers make exactly the same accesses in place.
+- **Test**: `lowering/tests/direct.rs` checks the sites, the callees and
+  that the lookup finds exactly them, and `enter` and `back` on both
+  layouts through the model: each refusal changes nothing, a passing
+  enter records the frame and takes a level and a transfer, a passing
+  back takes a transfer and restores the depth; the layouts equal the
+  runtime's offsets.
+- **Test**: `wasmgen/tests/direct.rs` runs the translated recipes against
+  the runner: a direct run ends as the runner's in fewer handler calls.
 - **Test**: the per-tier tests stay as they are: `clif/tests/fastmem.rs`,
   `wasmgen/tests/fastmem.rs`, both differential tests.
 
