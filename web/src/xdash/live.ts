@@ -264,16 +264,33 @@ export function createLiveScreen(firstOrder = 3000): LiveScreen {
     const u = ((x as THREE.Mesh).material as THREE.ShaderMaterial | undefined)?.uniforms?.fade;
     if ((x as THREE.Mesh).isMesh && u) u.value = k;
   });
+  /** A word node or mark gone from the level, with what it alone holds:
+   * each word paints its own canvas texture and material (kit.ts
+   * `dataText`), so a node left undisposed holds GPU memory, and refilling
+   * the words on every data change ran the context out (WebGL context
+   * lost, the level's text gone). A mark shares its icon's geometry. */
+  const drop = (o: THREE.Object3D) => {
+    o.removeFromParent();
+    o.traverse((x) => {
+      const mesh = x as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      if (!o.userData.sharedGeometry) mesh.geometry.dispose();
+      for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+        ((m as THREE.ShaderMaterial).uniforms?.map?.value as THREE.Texture | null | undefined)?.dispose();
+        m.dispose();
+      }
+    });
+  };
   const endFade = () => {
     if (!fade) return;
-    for (const o of fade.out) o.removeFromParent();
+    for (const o of fade.out) drop(o);
     for (const o of fade.in) setFade(o, 1);
     fade = null;
   };
   /** A word node's end: kept to fade out during a crossfade, else gone. */
   const retire = (o: THREE.Object3D | null | undefined) => {
     if (!o) return;
-    if (crossing && fade) fade.out.push(o); else o.removeFromParent();
+    if (crossing && fade) fade.out.push(o); else drop(o);
   };
   /** A word node's start: faded in during a crossfade. */
   const born = (o: THREE.Object3D) => {
@@ -387,6 +404,7 @@ export function createLiveScreen(firstOrder = 3000): LiveScreen {
     if (!src) return;
     const c = src.clone(true);
     c.name = `mark_${i + 1}`;
+    c.userData.sharedGeometry = true;
     c.visible = true;
     c.matrixAutoUpdate = false;
     c.matrix.copy(src.matrixWorld);

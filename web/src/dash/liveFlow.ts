@@ -364,3 +364,17 @@ export function liveFromPath(section: "account" | "friends" | "messages", tag: s
   const row = data.rows.find((r) => r.kind !== "add" && r.word.toLowerCase() === t);
   return row ? { kind: "friend", key: row.key } : { kind: "friends" };
 }
+
+const sameState = (a: LiveState, b: LiveState) => JSON.stringify(a) === JSON.stringify(b);
+
+/** The state the route says, for the route's effect (Dashboard.tsx), or null
+ *  to keep `current`: when `current` already says `path`, or the route gives
+ *  `current` again. Some routes never read back as themselves (a tag in
+ *  other letter case, a gamertag or message id the data lacks, an address
+ *  the router hasn't written yet), so the answer is a fixed point: once
+ *  applied, the next call gives null and the effect settles. */
+export function liveFollow(current: LiveState, route: { section: "account" | "friends" | "messages"; tag: string | undefined; path: string }, data: Pick<LiveData, "rows" | "mail">): LiveState | null {
+  if (livePath(current, data) === route.path) return null;
+  const next = liveFromPath(route.section, route.tag, data);
+  return sameState(next, current) ? null : next;
+}

@@ -10,8 +10,8 @@
 // Backspace (or b) goes back; the mouse and touch work too.
 
 import { gameMapTitle } from "../state/maps";
-import { For, Match, Show, Switch, createEffect, createMemo, createSignal, on, onCleanup, onMount, type JSX } from "solid-js";
-import { useNavigate, useParams } from "@solidjs/router";
+import { For, Match, Show, Switch, createEffect, createMemo, createSignal, on, onCleanup, onMount, untrack, type JSX } from "solid-js";
+import { useLocation, useNavigate, useParams } from "@solidjs/router";
 import { live } from "../state/live";
 import { identity, download } from "../state/identity";
 import { accountByGamertag, liveGames, standings, teamStandings, type GameState, type AccountState } from "../state/reducer";
@@ -64,7 +64,7 @@ import { useMotd } from "../state/motd";
 import { motdHeader } from "../lib/motd";
 import { MENU_WORDS, keepMenu, keptItem, keptMenu, menuFor, replicaRoute, settingsRows, type MenuId, type SectionId } from "./menu";
 import XdashMenu, { type LiveInput, type XdashMenuApi } from "./XdashMenu";
-import { ASK, KEYBOARD_TITLE, liveBack, liveFromPath, livePath, livePick, liveResolve, liveView, notifyCues, notifySnapshot, type LiveData, type LivePick, type LiveState, type NotifySnapshot } from "./liveFlow";
+import { ASK, KEYBOARD_TITLE, liveBack, liveFollow, livePath, livePick, liveResolve, liveView, notifyCues, notifySnapshot, type LiveData, type LivePick, type LiveState, type NotifySnapshot } from "./liveFlow";
 import { canInvite, friendsRows, hostedSession, type PresenceInfo } from "../xdash/friendsModel";
 import { emptyFriends, friendWrites } from "../api/social";
 import { social } from "../state/social";
@@ -180,6 +180,7 @@ const OPEN_AFTER = 0.35;
 
 export default function Dashboard() {
   const params = useParams<{ section?: string; tag?: string }>();
+  const routed = useLocation();
   const navigate = useNavigate();
 
   const section = createMemo((): SectionId | null => SECTION_IDS.find((s) => s === params.section) ?? null);
@@ -758,16 +759,20 @@ export default function Dashboard() {
   // The route says the state (`/dash/account/signins`, `/dash/friends/<gamertag>`,
   // `/dash/messages/<id>`); a state's own change pushes its route (`toLive`),
   // and the HALO 2 state keeps its friend's. The data may land after the
-  // route: the state follows.
+  // route: the state follows. The path is the router's, which moves with
+  // `params`: the page's address is written only once a navigation settles,
+  // so the menu's pick saw the old one, and the effect, reading the state it
+  // set, looped until the stack ran out (`liveFollow` settles; the state is
+  // read untracked).
   let livePending: string | null = null;
   createEffect(() => {
     const s = section(), d = liveData();
     if (!d || (s !== "account" && s !== "friends" && s !== "messages")) return;
-    const path = location.pathname.replace(/\/+$/, "");
+    const path = routed.pathname.replace(/\/+$/, "");
     if (livePending && livePending !== path) return;
     livePending = null;
-    if (livePath(liveState(), d) === path) return;
-    setLiveState(liveFromPath(s, params.tag ? safeDecode(params.tag) : undefined, d));
+    const next = liveFollow(untrack(liveState), { section: s, tag: params.tag ? safeDecode(params.tag) : undefined, path }, d);
+    if (next) setLiveState(next);
   });
   const liveShown = createMemo(() => { const d = liveData(); return d && onLive() ? liveView(liveState(), d) : null; });
   // The notifications (owner's decision M3): a sound when an invitation or a
@@ -790,7 +795,7 @@ export default function Dashboard() {
     const next = liveResolve(to, d);
     setLiveState(next);
     const path = livePath(next, d);
-    if (path !== location.pathname) { livePending = path; navigate(path); }
+    if (path !== routed.pathname) { livePending = path; navigate(path); }
   }
   const liveHeader = createMemo(() => {
     const d = new Date(minute() * 60000);

@@ -7,7 +7,7 @@ import type { FriendsDoc } from "../src/api/social";
 import type { MailboxItem } from "../src/api/mailbox";
 import { parseSession, type Session } from "../src/lib/sessions";
 import { canInvite, friendActions, friendsRows, hostedSession, type FriendCtx, type PresenceInfo } from "../src/xdash/friendsModel";
-import { ASK, liveBack, liveFromPath, livePath, livePick, liveResolve, liveView, type LiveData } from "../src/dash/liveFlow";
+import { ASK, liveBack, liveFollow, liveFromPath, livePath, livePick, liveResolve, liveView, type LiveData, type LiveState } from "../src/dash/liveFlow";
 import { createLiveScreen, LIVE_STATE_FADE, MESSAGE_LINES, messageWindow } from "../src/xdash/live";
 
 // The replica's words are painted on canvases: a stand-in, as only the scene matters here.
@@ -141,6 +141,31 @@ describe("the FRIENDS states (liveFlow.ts)", () => {
     expect(liveFromPath("friends", "Nobody", d)).toEqual({ kind: "friends" });
     expect(liveFromPath("friends", "ADD FRIEND", d)).toEqual({ kind: "friends" });
   });
+
+  // The route's effect (Dashboard.tsx) applies `liveFollow` until it gives
+  // null. Picking FRIENDS on the main menu ran it with the page's address
+  // still "/" (the router writes it once the navigation settles): a route
+  // that never reads back as itself, and the effect set a fresh state on
+  // every run until the stack ran out.
+  test("following a route settles, whatever the address says", () => {
+    const settle = (section: "account" | "friends" | "messages", tag: string | undefined, path: string) => {
+      let state: LiveState = { kind: "friends" }, runs = 0;
+      for (let next = liveFollow(state, { section, tag, path }, d); next; next = liveFollow(state, { section, tag, path }, d)) {
+        state = next;
+        if (++runs > 2) throw new Error(`no fixed point for ${path}`);
+      }
+      return state;
+    };
+    expect(settle("friends", undefined, "/")).toEqual({ kind: "friends" });
+    expect(settle("account", undefined, "/")).toEqual({ kind: "account" });
+    expect(settle("account", "signins", "/dash/account/signins/")).toEqual({ kind: "signins" });
+    expect(settle("friends", "cortana", "/dash/friends/cortana")).toEqual({ kind: "friend", key: "f:c1" });
+    expect(settle("friends", "Nobody", "/dash/friends/Nobody")).toEqual({ kind: "friends" });
+    expect(settle("messages", "999", "/dash/messages/999")).toEqual({ kind: "messages" });
+    expect(settle("messages", "20", "/dash/messages/20")).toEqual({ kind: "message", id: 20 });
+    // A state that says its route is kept, `lit` and all.
+    expect(liveFollow({ kind: "friends", lit: "f:c1" }, { section: "friends", tag: undefined, path: "/dash/friends" }, d)).toBeNull();
+  });
 });
 
 describe("the Live level's state crossfade and message window (live.ts)", () => {
@@ -166,6 +191,32 @@ describe("the Live level's state crossfade and message window (live.ts)", () => 
     s.advance(10 + LIVE_STATE_FADE);
     expect(s.fading).toBe(false);
     expect(fades(word).every((v) => v === 1)).toBe(true);
+  });
+
+  // Each word paints its own texture and material: a replaced one undisposed
+  // held GPU memory until the context was lost and the level's text with it.
+  test("a replaced word gives up its material, at once or when its crossfade ends", () => {
+    const s = createLiveScreen();
+    s.setStatus(["0 Game Invitations", "0 Friends Online", "0 Friend Requests"]);
+    const holder = s.level.group.getObjectByName("Text_FRIENDS_01")!;
+    const disposed = (o: THREE.Object3D) => {
+      const seen: boolean[] = [];
+      o.traverse((x) => { const m = (x as THREE.Mesh).material as THREE.Material | undefined; if ((x as THREE.Mesh).isMesh && m) { const i = seen.push(false) - 1; m.addEventListener("dispose", () => { seen[i] = true; }); } });
+      return () => seen.length > 0 && seen.every(Boolean);
+    };
+    // The filled word: bodyText's group (it carries its `lines`).
+    const word = () => { let w: THREE.Object3D | null = null; holder.traverse((x) => { if ("lines" in x) w = x; }); return w! as THREE.Object3D; };
+    const first = word();
+    const gone = disposed(first);
+    s.setStatus(["1 Game Invitation", "0 Friends Online", "0 Friend Requests"]);
+    expect(first.parent).toBeNull();
+    expect(gone()).toBe(true);
+    const second = word();
+    const gone2 = disposed(second);
+    s.crossfade(5, () => s.setStatus(["2 Game Invitations", "0 Friends Online", "0 Friend Requests"]));
+    expect(gone2()).toBe(false);
+    s.advance(5 + LIVE_STATE_FADE);
+    expect(gone2()).toBe(true);
   });
 
   test("a change without a crossfade swaps at once", () => {

@@ -82,7 +82,9 @@ one camera (the owner's decision). ACCOUNT's four bars are rows too;
   new ones fade in over `LIVE_STATE_FADE`, 0.25 s, with no flight: the
   account List's own state change (`STATE_FADE`), by eye, as no retail
   scene has these states. A word node keeps its own `fade` uniform; a mark
-  takes its own copy of its material for that. The highlight's texture swap
+  takes its own copy of its material for that. A replaced word or mark is
+  disposed (its canvas texture, material and, for a word, its quad) when
+  it leaves: at once, or when its crossfade ends. The highlight's texture swap
   is at once.
 - **The message area's window.** The area holds `MESSAGE_LINES`, 8 lines:
   its height, 8.5 node units, over the Body face's line drop of 1.

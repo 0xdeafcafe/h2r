@@ -1,7 +1,7 @@
 # The 3D dashboard's FRIENDS and MESSAGES screens
 
 Status: Built: `/dash/friends` and `/dash/messages` signed in.
-Code: `web/src/xdash/friendsModel.ts` (`friendsRows`, `friendActions`, `gameActions`, `hostedSession`, `canInvite`, `friendCounts`, `friendPanel`), `web/src/dash/liveFlow.ts` (`liveView`, `livePick`, `liveBack`, `livePath`, `liveFromPath`, `mailDetail`, `messageActions`, `liveStatus`, `notifySnapshot`, `notifyCues`, `ASK`), `web/src/dash/XdashMenu.tsx` (`live`, `showLive`), `web/src/dash/Dashboard.tsx` (`liveAct`, `runLive`). Tests: `web/test/xdash-friends-model.test.ts`, `web/test/xdash-friends-screen.test.ts`, `web/test/xdash-messages-screen.test.ts`, `web/test/xdash-live-notify.test.ts`, `web/test/xdash-live-tv.test.ts`.
+Code: `web/src/xdash/friendsModel.ts` (`friendsRows`, `friendActions`, `gameActions`, `hostedSession`, `canInvite`, `friendCounts`, `friendPanel`), `web/src/dash/liveFlow.ts` (`liveView`, `livePick`, `liveBack`, `livePath`, `liveFromPath`, `liveFollow`, `mailDetail`, `messageActions`, `liveStatus`, `notifySnapshot`, `notifyCues`, `ASK`), `web/src/dash/XdashMenu.tsx` (`live`, `showLive`), `web/src/dash/Dashboard.tsx` (`liveAct`, `runLive`). Tests: `web/test/xdash-friends-model.test.ts`, `web/test/xdash-friends-screen.test.ts`, `web/test/xdash-messages-screen.test.ts`, `web/test/xdash-live-notify.test.ts`, `web/test/xdash-live-tv.test.ts`.
 Switch: none.
 
 The FRIENDS screen is the Live Today level's four menu bars, message area
@@ -19,6 +19,15 @@ FRIENDS. Signed out, `/dash/friends` keeps the 2D page (`Social.tsx`).
 Inside the level a state change crossfades the words over 0.25 s, with no
 flight (`crossfade`, [account.md](account.md#the-list-states)); the
 highlight lands on the state's own bar.
+
+The route and the state follow each other. A state's change pushes its
+route (`toLive`); a route the page didn't push (loaded, the menu's pick,
+the browser's back) sets the state (`liveFollow`, from the router's path,
+which moves with the route's params, not the page's address, which the
+router writes once the navigation settles). `liveFollow` gives null once
+the state says the route, or when the route gives the same state again,
+so a route that never reads back as itself (a gamertag in other letter
+case, a gamertag or message id the data lacks) settles.
 
 | State | Route | Pocket | Bars | Status lines |
 |---|---|---|---|---|
