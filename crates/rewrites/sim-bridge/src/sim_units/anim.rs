@@ -139,7 +139,9 @@ impl AnimHost for UnitCalls {
         }
         let g = s.below(GuestCall::new(0x0010_ee70).edx(vector).args([seat.wrapping_add(1)]));
         let x = self.callout("seat 10ee70", g).await.eax;
-        let y = self.callout("seat 13e420", s.below(GuestCall::new(0x0013_e420).args([x]))).await.eax;
+        // `1119d3`: `10ee70` is a plain `ret`, so the `push edx` (seat + 1) before it is still
+        // on the stack and is `13e420`'s second argument, its bit count.
+        let y = self.callout("seat 13e420", s.below(GuestCall::new(0x0013_e420).args([x, seat.wrapping_add(1)]))).await.eax;
         let g = s.below(GuestCall::new(0x000b_a160).eax(unit.raw()).args([frame]));
         self.callout("seat frame ba160", g).await;
         let g = s.below(GuestCall::new(0x001c_73a0).eax(block).esi(local).args([0, y.wrapping_sub(1)]));
