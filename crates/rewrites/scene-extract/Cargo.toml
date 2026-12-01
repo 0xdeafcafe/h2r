@@ -17,6 +17,15 @@ hud-kit-core = { path = "../hud-kit-core" }
 
 [dev-dependencies]
 sim-objects = { workspace = true, features = ["synth"] }
+# tests/visibility_differential.rs: the lifted producers as the oracle, over
+# the disc's structure BSPs (ignored without H2_XBE and H2_DISC).
+analyze.workspace = true
+xbe.workspace = true
+ir.workspace = true
+lift.workspace = true
+lifted = { path = "../../runtime/lifted" }
+map.workspace = true
+xiso.workspace = true
 
 [lints]
 workspace = true
