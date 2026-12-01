@@ -237,6 +237,25 @@ mod tests {
         assert!((pitch - 0.1f32.atan2(1.0)).abs() < 1e-6);
     }
 
+    /// The tutorial's gate (`test_mindread_up`): the threshold is the
+    /// retail constant `[0x45dcdc]` (15 degrees, written to `[0x54e880]` by
+    /// the static initialiser `0x3777d0`), and `player0_looking_up` is true
+    /// from a look pitched 15 degrees up, false below it.
+    #[test]
+    fn looking_up_passes_at_the_tutorials_fifteen_degrees() {
+        let mut g = guest();
+        g.put_u32(CTRL + 0xc, 0x8000_0000).put_u32(CTRL + 0x10, NONE);
+        g.put_u32(PLAYER_DATA + UNIT, 0x8000_0000);
+        g.put_u32(super::super::OBJECTS, OBJECT_ARRAY).put_u32(OBJECT_ARRAY + 0x44, OBJECT_DATA);
+        g.put_u32(OBJECT_DATA + 8, BODY);
+        g.put_u32(LOOK_THRESHOLD, 0.261_799_4f32.to_bits());
+        for (degrees, up) in [(20.0f32, 1), (16.0, 1), (10.0, 0), (0.0, 0), (-20.0, 0)] {
+            let r = degrees.to_radians();
+            g.put_f32(BODY + LOOK_VECTOR, r.cos()).put_f32(BODY + LOOK_VECTOR + 4, 0.0).put_f32(BODY + LOOK_VECTOR + 8, r.sin());
+            assert_eq!(builtin(&mut g, 0x002a_9400).0, up, "{degrees} degrees");
+        }
+    }
+
     #[test]
     fn no_player_or_no_unit_looks_neither_way_past_a_positive_threshold() {
         let mut g = guest();
