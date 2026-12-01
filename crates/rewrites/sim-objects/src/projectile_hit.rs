@@ -75,6 +75,8 @@ pub mod addr {
     pub const RANDOM_STATE: u32 = 0x004e_7408;
     /// The pointer to the up vector.
     pub const UP_VECTOR: u32 = 0x0046_87b0;
+    /// The pointer to the down vector, `1201a0`'s fallback in `ecx`.
+    pub const DOWN_VECTOR: u32 = 0x0046_87bc;
     /// The pointer to the sound vector, which a velocity is also set to.
     pub const SOUND_VECTOR: u32 = 0x0046_87a4;
     /// The word that marks "no surface".

@@ -38,7 +38,9 @@ pub async fn effects<H: Callout>(h: &mut H, c: &Hit) {
     let flags = h.read_u32(c.me + body::FLAGS);
     h.write_u8(l(0x20), u8::from(!bit(flags, 5) && (bit(flags, 4) || word == 3)));
 
-    h.call("projectile face 1201a0", GuestCall::new(addr::FACE).eax(l(slot::COPY))).await;
+    // `fb7dd`: `ecx` is the fallback vector `1201a0` copies when the direction is too short.
+    let fallback = h.read_u32(addr::DOWN_VECTOR);
+    h.call("projectile face 1201a0", GuestCall::new(addr::FACE).eax(l(slot::COPY)).ecx(fallback)).await;
     h.call(
         "projectile chain point 1763a0",
         GuestCall::new(addr::CHAIN_POINT).eax(l(0x180)).ecx(c.r(rec::POSITION)).edx(l(slot::COPY)).args([c.r(rec::NORMAL)]),
