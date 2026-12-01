@@ -843,6 +843,9 @@ pub mod object_stage {
     pub const RECORDS: &str = "records";
     /// The parts the stage put into the scene.
     pub const PARTS: &str = "parts";
+    /// What the object is lit with: its sample point, the cinematic flag,
+    /// the lights, ambient and colour slots, and the scene block's lights.
+    pub const LIGHTING: &str = "lighting";
 }
 
 /// One stage of the gather and what it decided for the object.

@@ -32,6 +32,24 @@ pub struct ObjectFacts {
     pub bound_radius: f32,
     /// Body `+0x1a`, signed: the scenario placement; negative for none.
     pub placement: i16,
+    /// The scene block's lights now (`[0x004de2f4] + 0x1c`, `0x54` bytes),
+    /// which a cinematic-lit object (body `+4` bit 24) takes as its light;
+    /// `None` when the block does not read.
+    pub scene_lights: Option<[u32; SCENE_LIGHT_WORDS]>,
+}
+
+/// Words of the scene block's lights (`0x54` bytes from `+0x1c`).
+pub const SCENE_LIGHT_WORDS: usize = 0x54 / 4;
+
+/// The scene block's lights as the cinematic lighting builtins leave them
+/// (`0x000bbfc0`, `0x000bc070`, `0x002a2320`), read from guest memory.
+pub fn scene_lights(m: &dyn GuestMemory) -> Option<[u32; SCENE_LIGHT_WORDS]> {
+    let block = m.u32(0x004d_e2f4).ok()?;
+    let mut words = [0u32; SCENE_LIGHT_WORDS];
+    for (i, w) in words.iter_mut().enumerate() {
+        *w = m.u32(block.checked_add(0x1c + 4 * i as u32)?).ok()?;
+    }
+    Some(words)
 }
 
 /// Why [`frame_models`] had no records for an object that read without a
@@ -102,6 +120,7 @@ pub fn object_facts(m: &dyn GuestMemory, handle: u32) -> std::result::Result<Obj
             bound_centre: m.vec3(at(body, 0x30)?)?,
             bound_radius: m.f32(at(body, 0x3c)?)?,
             placement: m.u16(at(body, 0x1a)?)? as i16,
+            scene_lights: scene_lights(m),
         })
     };
     read().map_err(|why| match why {

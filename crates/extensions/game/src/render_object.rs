@@ -7,7 +7,7 @@ use agent_proto::object_stage as stage;
 use agent_proto::{RenderObject, RenderObjectStage};
 use frame_scene::FrameScene;
 use guest_layout::GuestMemory;
-use render_bridge::native_scene_lists::{ObjectFacts, object_facts};
+use render_bridge::native_scene_lists::{ObjectFacts, SCENE_LIGHT_WORDS, object_facts};
 use render_bridge::object_ledger::{self, DrawNote, GatherNote, Page, ViewPage};
 use render_bridge::object_ledger::Rejected;
 use serde_json::{Value, json};
@@ -53,6 +53,89 @@ pub(crate) fn main_view(scene: &FrameScene) -> Option<usize> {
         .min_by_key(|(_, v)| v.key)
         .or_else(|| scene.views.iter().enumerate().filter(|(_, v)| game(v)).min_by_key(|(_, v)| v.key))
         .map(|(i, _)| i)
+}
+
+/// Body `+4` bit 24: `object_uses_cinematic_lighting`.
+const CINEMATIC_LIGHTING: u32 = 1 << 24;
+
+fn floats(words: &[u32]) -> Vec<f32> {
+    words.iter().map(|w| f32::from_bits(*w)).collect()
+}
+
+fn vec3(l: &frame_scene::Lighting, offset: u32) -> [f32; 3] {
+    let v = l.vector(offset);
+    [f32::from_bits(v[0]), f32::from_bits(v[1]), f32::from_bits(v[2])]
+}
+
+/// The `lighting` stage: what the object's lighting is made from and what
+/// the scene holds for it. The lighting is the copy the instance carries
+/// (the cache record's `+0x44`, `0x78` bytes; docs/rewrites/native-render/objects/native-objects.md,
+/// "Object lighting"). The sample point is body `+0x30`, the bounding
+/// sphere's centre (`0x0003dfe0` samples it; the origin at `+0x64` is not
+/// read). A cinematic-lit object (body `+4` bit 24) takes the scene block's
+/// lights instead of a sample, so the lighting's `+0x10..+0x64` must equal
+/// the block's `+0x1c..+0x70`: `scene_block_copied` says whether it does.
+fn lighting_stage(f: &ObjectFacts, lighting: Option<&frame_scene::Lighting>) -> RenderObjectStage {
+    let cinematic = f.body_flags & CINEMATIC_LIGHTING != 0;
+    let scene = f.scene_lights;
+    let scene_json = scene.map(|w| {
+        let v = |o: usize| [f32::from_bits(w[o]), f32::from_bits(w[o + 1]), f32::from_bits(w[o + 2])];
+        json!({
+            "ambient": v(0), "primary_colour": v(8), "primary_direction": v(11),
+            "secondary_colour": v(14), "secondary_direction": v(17),
+            "falloff": [f32::from_bits(w[6]), f32::from_bits(w[7])],
+        })
+    });
+    let Some(l) = lighting else {
+        let detail = format!(
+            "the instance carries no lighting{}",
+            if cinematic { " (cinematic-lit: it would take the scene block's lights)" } else { "" }
+        );
+        return st(
+            stage::LIGHTING,
+            "unknown",
+            detail,
+            json!({"cinematic": cinematic, "sample_point": f.bound_centre, "origin": f.position, "scene_block": scene_json}),
+        );
+    };
+    let copied = scene.map(|w| (0..SCENE_LIGHT_WORDS).all(|i| l.word(0x10 + 4 * i as u32) == w[i]));
+    let count = l.colour_count();
+    let slots: Vec<[f32; 3]> = (0..u32::from(count).min(4))
+        .map(|s| {
+            // `0x00131bb0`: a packed `0x00RRGGBB` word over 255.
+            let c = l.word(0x64 + 4 * s);
+            [16, 8, 0].map(|shift| ((c >> shift) & 0xff) as f32 * (1.0 / 255.0))
+        })
+        .collect();
+    let dark = |v: [f32; 3]| v.iter().all(|c| *c <= 0.0);
+    let (ambient, primary, secondary) = (vec3(l, 0x10), vec3(l, 0x30), vec3(l, 0x48));
+    let source = if cinematic { "the scene block (cinematic lighting)" } else { "the object's own sample (the lightmap at the bound centre)" };
+    let mut detail = format!(
+        "lit from {source}: ambient {} primary {} secondary {}, {count} colour slot(s), implementation byte {:#04x}",
+        xyz(ambient), xyz(primary), xyz(secondary), l.implementation_byte(),
+    );
+    if cinematic && copied == Some(false) {
+        detail.push_str("; the lighting is NOT the scene block's lights");
+    }
+    if dark(ambient) && dark(primary) && dark(secondary) && count == 0 {
+        detail.push_str("; every light is zero, so the object draws black");
+    }
+    st(
+        stage::LIGHTING,
+        "info",
+        detail,
+        json!({
+            "cinematic": cinematic,
+            "source": if cinematic { "scene_block" } else { "sample" },
+            "sample_point": f.bound_centre, "origin": f.position,
+            "owner": format!("{:#010x}", l.word(0)),
+            "ambient": ambient, "primary_colour": primary, "primary_direction": vec3(l, 0x3c),
+            "secondary_colour": secondary, "secondary_direction": vec3(l, 0x54),
+            "sample": floats(&[l.word(0x1c), l.word(0x20), l.word(0x24)]),
+            "colour_count": count, "implementation_byte": l.implementation_byte(), "colour_slots": slots,
+            "scene_block": scene_json, "scene_block_copied": copied,
+        }),
+    )
 }
 
 /// The answer from the sealed `scene`, its ledger `page` (none when the
@@ -281,6 +364,11 @@ fn explain_view(
         });
     }
 
+    // lighting
+    if let Some(f) = &facts {
+        stages.push(lighting_stage(f, instance.and_then(|i| i.lighting.as_ref())));
+    }
+
     // outcome
     let items = notes
         .into_iter()
@@ -379,6 +467,7 @@ mod tests {
             bound_centre: [10.0, 2.0, 1.0],
             bound_radius: 0.8,
             placement: -1,
+            scene_lights: None,
         }
     }
 
@@ -455,6 +544,48 @@ mod tests {
         let p = page(gather_note(Vec::new()), &[(h, DrawNote::Instanced(layered))]);
         let r = explain(&s, Some(&p), h, None, Ok(facts(3))).unwrap();
         assert_eq!(r.outcome, "partial");
+    }
+
+    fn lit(words: &[(u32, f32)]) -> frame_scene::Lighting {
+        let mut w = [0u32; frame_scene::LIGHTING_WORDS];
+        for (offset, v) in words {
+            w[(*offset / 4) as usize] = v.to_bits();
+        }
+        frame_scene::Lighting { words: w, root: None, functions: Default::default() }
+    }
+
+    /// A cinematic-lit object's lighting stage says where it is lit from,
+    /// the colours and directions it draws with, and whether the scene
+    /// block's lights reached it.
+    #[test]
+    fn the_lighting_stage_names_the_cinematic_lights_and_whether_they_reached_the_object() {
+        let mut block = [0u32; SCENE_LIGHT_WORDS];
+        for (i, w) in block.iter_mut().enumerate() {
+            *w = (i as f32 + 1.0).to_bits();
+        }
+        let mut f = facts(3);
+        f.body_flags = 0x0128_0900;
+        f.scene_lights = Some(block);
+        // The lighting's +0x10.. is the block's +0x1c..
+        let words: Vec<(u32, f32)> = (0..SCENE_LIGHT_WORDS as u32).map(|i| (0x10 + 4 * i, i as f32 + 1.0)).collect();
+        let l = lit(&words);
+        let s = lighting_stage(&f, Some(&l));
+        assert_eq!(s.verdict, "info");
+        assert_eq!(s.data["cinematic"], json!(true));
+        assert_eq!(s.data["source"], json!("scene_block"));
+        assert_eq!(s.data["scene_block_copied"], json!(true));
+        assert_eq!(s.data["ambient"], json!([1.0, 2.0, 3.0]));
+        assert_eq!(s.data["primary_colour"], json!([9.0, 10.0, 11.0]));
+        assert_eq!(s.data["secondary_colour"], json!([15.0, 16.0, 17.0]));
+        assert_eq!(s.data["sample_point"], json!([10.0, 2.0, 1.0]));
+        assert!(!s.detail.contains("black") && !s.detail.contains("NOT"));
+        // A lighting the scene block did not reach, all zero, is named.
+        let s = lighting_stage(&f, Some(&lit(&[])));
+        assert_eq!(s.data["scene_block_copied"], json!(false));
+        assert!(s.detail.contains("NOT the scene block's lights"), "{}", s.detail);
+        assert!(s.detail.contains("draws black"), "{}", s.detail);
+        // No lighting on the instance is unknown, not a guess.
+        assert_eq!(lighting_stage(&f, None).verdict, "unknown");
     }
 
     #[test]
