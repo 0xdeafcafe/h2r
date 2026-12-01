@@ -736,7 +736,10 @@ Its semantics:
     module's `pcmap`, the runtime's host-call thunk and the module's text
     range. A runtime without the block refuses the module by its feature
     bit, and a direct-call module needs the entry table and host calls in
-    place (§2, §3).
+    place (§2, §3). The wasm tier's modules make static direct calls and
+    tail jumps on the same block in its wasm32 layout, with no pcmap, view
+    or host calls (`wasmgen_abi::direct`; docs/recompiler/wasmgen/wasm-tier.md,
+    "Direct calls").
   - `live[i]` is the handler a call to entry index `i` may invoke, or 0.
     The runtime keeps it (`runtime::direct::Live`): a function entry's row
     handler while no enabled override takes its address and the address

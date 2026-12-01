@@ -18,6 +18,12 @@ use wasmi::{Engine, FuncType, Linker, Memory, MemoryType, Module, Store, TypedFu
 pub const FRAME: u32 = 0x1000;
 pub const CTX: u32 = 0x2000;
 pub const PREEMPT: u32 = 0x2010;
+/// The context's direct-call block (`wasmgen_abi::direct`), when on, and
+/// its entry table.
+pub const DIRECT: u32 = 0x3000;
+pub const LIVE: u32 = 0x4000;
+/// What the entry table holds for an overridden entry.
+pub const THUNK: u32 = 0xdead;
 
 #[repr(C, align(16))]
 struct HostFrame([u8; frame::SIZE as usize]);
@@ -35,6 +41,22 @@ pub struct Wasm {
     call: TypedFunc<(i32, i32, i32, i32), i32>,
     pub entries: HashMap<u32, u32>,
     pub resumes: HashMap<u32, (u32, u32)>,
+    pub registry: abi::Registry,
+    /// Direct calls are on: after each handler call, [`Wasm::run`] does
+    /// what the runner's `direct_end` does with the frames a hand-up left
+    /// (counts them, drops them).
+    direct: bool,
+    /// Frames handed up so far.
+    pub handed: usize,
+}
+
+/// The direct-call block as a test reads it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DirectView {
+    pub budget: u64,
+    pub depth: u32,
+    /// `frames[..depth]`: kind, target, resume, slot.
+    pub frames: Vec<[u32; 4]>,
 }
 
 /// # Safety
@@ -196,7 +218,60 @@ impl Wasm {
         m[PREEMPT as usize..PREEMPT as usize + 4].copy_from_slice(&0u32.to_le_bytes());
         let entries = registry.entries.iter().map(|&(a, _, i)| (a, i)).collect();
         let resumes = registry.resumes.iter().map(|&(pc, i, s)| (pc, (i, s))).collect();
-        Wasm { store, memory, call, entries, resumes }
+        Wasm { store, memory, call, entries, resumes, registry, direct: false, handed: 0 }
+    }
+
+    /// The entry index of function entry `addr` (its row plus one).
+    pub fn entry_index(&self, addr: u32) -> u32 {
+        self.registry.entries.iter().position(|e| e.0 == addr).expect("an entry row") as u32 + 1
+    }
+
+    /// Turn direct calls on: the context's second word points at a block
+    /// whose entry table holds `live(entry index)` for each row, with
+    /// `budget` transfers and nesting cap `cap`.
+    pub fn enable_direct(&mut self, budget: u64, cap: u32, live: impl Fn(u32) -> u32) {
+        use abi::direct as d;
+        let rows = self.registry.entries.len() as u32;
+        let m = self.memory.data_mut(&mut self.store);
+        let put = |m: &mut [u8], at: u32, v: u32| m[at as usize..at as usize + 4].copy_from_slice(&v.to_le_bytes());
+        m[DIRECT as usize..(DIRECT + d::SIZE) as usize].fill(0);
+        put(m, DIRECT + d::LIVE, LIVE);
+        put(m, DIRECT + d::THUNK, THUNK);
+        m[(DIRECT + d::BUDGET) as usize..(DIRECT + d::BUDGET) as usize + 8].copy_from_slice(&budget.to_le_bytes());
+        put(m, DIRECT + d::CAP, cap);
+        put(m, LIVE, 0);
+        for i in 1..=rows {
+            put(m, LIVE + 4 * i, live(i));
+        }
+        put(m, CTX + abi::ctx::DIRECT, DIRECT);
+        self.direct = true;
+        self.handed = 0;
+    }
+
+    /// Turn direct calls off: the context's second word is 0.
+    pub fn disable_direct(&mut self) {
+        let m = self.memory.data_mut(&mut self.store);
+        m[(CTX + abi::ctx::DIRECT) as usize..(CTX + abi::ctx::DIRECT) as usize + 4].fill(0);
+        self.direct = false;
+    }
+
+    /// Keep direct calls on but leave the frames a hand-up left in the
+    /// block, for a test to read.
+    pub fn disable_direct_bookkeeping(&mut self) {
+        self.direct = false;
+    }
+
+    pub fn direct_view(&self) -> DirectView {
+        use abi::direct as d;
+        let m = self.memory.data(&self.store);
+        let word = |at: u32| u32::from_le_bytes(m[at as usize..at as usize + 4].try_into().unwrap());
+        let at = (DIRECT + d::BUDGET) as usize;
+        let budget = u64::from_le_bytes(m[at..at + 8].try_into().unwrap());
+        let depth = word(DIRECT + d::DEPTH);
+        let frames = (0..depth.min(d::MAX_DEPTH))
+            .map(|i| std::array::from_fn(|k| word(DIRECT + d::FRAMES + d::FRAME_SIZE * i + 4 * k as u32)))
+            .collect();
+        DirectView { budget, depth, frames }
     }
 
     pub fn ctx(&mut self) -> &mut Ctx {
@@ -262,6 +337,12 @@ impl Wasm {
             assert_eq!(kind as u32, t.kind, "the result is the transfer's kind");
             assert_eq!((t.abi_version, t.struct_size), (abi::H2ABI_VERSION, transfer::SIZE));
             calls += 1;
+            if self.direct {
+                let depth = (DIRECT + abi::direct::DEPTH) as usize;
+                let m = self.memory.data_mut(&mut self.store);
+                self.handed += u32::from_le_bytes(m[depth..depth + 4].try_into().unwrap()) as usize;
+                m[depth..depth + 4].fill(0);
+            }
         }
         *cpu = self.read_cpu();
         (t, calls)

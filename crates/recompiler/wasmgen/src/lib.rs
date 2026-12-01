@@ -86,11 +86,14 @@ impl std::fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-/// Type indices: the handler's, the version export's, `h2w_call`'s, then
-/// one per distinct import signature.
-const T_HANDLER: u32 = 0;
+/// Type indices: the handler's, the version export's, `h2w_call`'s, the
+/// two direct-call helpers', then one per distinct import signature.
+const T_HANDLER: u32 = lower::T_HANDLER;
 const T_VERSION: u32 = 1;
 const T_CALL: u32 = 2;
+const T_ENTER: u32 = 3;
+const T_BACK: u32 = 4;
+const T_FIRST_IMPORT: u32 = 5;
 
 fn val(t: abi::Ty) -> ValType {
     match t {
@@ -105,10 +108,13 @@ pub fn build(owners: &[Owner], opts: &Options) -> Result<Output, Error> {
     for o in owners {
         strings.add(&o.func);
     }
+    let registry = registry(owners);
+    let functions = callees(&registry);
     let bodies = emit::par::map(owners, |o| {
-        let shape = lower::Shape { selectors: &o.selectors, headers: &o.loops.headers };
+        let shape = lower::Shape { selectors: &o.selectors, headers: &o.loops.headers, functions: Some(&functions) };
         lower::function(&o.func, &shape, &strings)
     });
+    drop(functions);
     let mut stubbed = Vec::new();
     let mut sizes = Sizes::default();
     let mut funcs = Vec::with_capacity(owners.len());
@@ -128,6 +134,8 @@ pub fn build(owners: &[Owner], opts: &Options) -> Result<Output, Error> {
     types.ty().function([ValType::I32; 3], [ValType::I32]);
     types.ty().function([], [ValType::I32]);
     types.ty().function([ValType::I32; 4], [ValType::I32]);
+    types.ty().function([ValType::I32; 6], [ValType::I32]);
+    types.ty().function([ValType::I32; 5], [ValType::I32]);
     let mut sigs: Vec<(Vec<ValType>, Vec<ValType>)> = Vec::new();
     let mut import_types = Vec::with_capacity(abi::IMPORTS.len());
     for imp in &abi::IMPORTS {
@@ -141,7 +149,7 @@ pub fn build(owners: &[Owner], opts: &Options) -> Result<Output, Error> {
                 sigs.len() - 1
             }
         };
-        import_types.push(3 + k as u32);
+        import_types.push(T_FIRST_IMPORT + k as u32);
     }
     m.section(&types);
 
@@ -165,10 +173,13 @@ pub fn build(owners: &[Owner], opts: &Options) -> Result<Output, Error> {
     let n_imports = abi::IMPORTS.len() as u32;
     let f_version = n_imports;
     let f_call = n_imports + 1;
-    let f_first = n_imports + 2;
+    debug_assert_eq!((lower::F_DIRECT_ENTER, lower::F_DIRECT_BACK), (n_imports + 2, n_imports + 3));
+    let f_first = n_imports + 4;
     let mut fs = FunctionSection::new();
     fs.function(T_VERSION);
     fs.function(T_CALL);
+    fs.function(T_ENTER);
+    fs.function(T_BACK);
     for _ in owners {
         fs.function(T_HANDLER);
     }
@@ -208,6 +219,8 @@ pub fn build(owners: &[Owner], opts: &Options) -> Result<Output, Error> {
         c.instruction(&I::CallIndirect { type_index: T_HANDLER, table_index: 0 });
         c.instruction(&I::End);
         code.function(&c);
+        code.function(&direct_enter());
+        code.function(&direct_back());
     }
     for (o, f) in owners.iter().zip(&funcs) {
         if f.byte_len() > sizes.largest_body {
@@ -220,7 +233,6 @@ pub fn build(owners: &[Owner], opts: &Options) -> Result<Output, Error> {
     m.section(&code);
     sizes.code = m.len() - before;
 
-    let registry = registry(owners);
     let before = m.len();
     m.section(&CustomSection { name: abi::SECTION_REGISTRY.into(), data: registry.encode().into() });
     sizes.registry = m.len() - before;
@@ -228,6 +240,172 @@ pub fn build(owners: &[Owner], opts: &Options) -> Result<Output, Error> {
     m.section(&CustomSection { name: abi::SECTION_STRINGS.into(), data: abi::encode_strings(&strings.list).into() });
     sizes.strings = m.len() - before;
     Ok(Output { bytes: m.finish(), registry, strings: strings.list, stubbed, sizes })
+}
+
+/// Each function entry of `r` as a direct call names it: entry index (row
+/// plus one) and owner.
+fn callees(r: &abi::Registry) -> std::collections::HashMap<u32, lower::Callee> {
+    r.entries
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| e.1 == abi::ENTRY_FUNCTION)
+        .map(|(row, &(addr, _, owner))| (addr, lower::Callee { entry: row as u32 + 1, owner }))
+        .collect()
+}
+
+fn mem32(offset: u32) -> wasm_encoder::MemArg {
+    wasm_encoder::MemArg { offset: offset as u64, align: 2, target: wasm_encoder::MemArgTarget::Memory(0), ordering: None }
+}
+
+fn mem64(offset: u32) -> wasm_encoder::MemArg {
+    wasm_encoder::MemArg { offset: offset as u64, align: 3, target: wasm_encoder::MemArgTarget::Memory(0), ordering: None }
+}
+
+/// `direct_enter(ctx, index, kind, target, resume, slot) -> depth or -1`:
+/// `h2_direct_static` and `h2_direct_enter` (h2gen.h). With the context's
+/// direct block present, its entry table set, nesting under the cap,
+/// `live[index]` neither 0 nor the thunk, a transfer left and the whole
+/// preempt word 0, it records the frame at `frames[depth]`, takes a
+/// nesting level and a transfer, and answers the depth it took; else -1
+/// and nothing changes (`wasmgen_abi::direct`).
+fn direct_enter() -> wasm_encoder::Function {
+    use abi::direct as d;
+    use wasm_encoder::Instruction as I;
+    let (ctx, index, kind, target, resume, slot) = (0, 1, 2, 3, 4, 5);
+    let (blk, depth, f) = (6, 7, 8);
+    let mut c = wasm_encoder::Function::new([(3, ValType::I32)]);
+    let bail = |c: &mut wasm_encoder::Function| {
+        c.instruction(&I::If(wasm_encoder::BlockType::Empty));
+        c.instruction(&I::I32Const(-1));
+        c.instruction(&I::Return);
+        c.instruction(&I::End);
+    };
+    for i in [I::LocalGet(ctx), I::I32Load(mem32(abi::ctx::DIRECT)), I::LocalTee(blk), I::I32Eqz] {
+        c.instruction(&i);
+    }
+    bail(&mut c);
+    for i in [I::LocalGet(blk), I::I32Load(mem32(d::LIVE)), I::I32Eqz] {
+        c.instruction(&i);
+    }
+    bail(&mut c);
+    for i in [I::LocalGet(blk), I::I32Load(mem32(d::DEPTH)), I::LocalTee(depth), I::LocalGet(blk), I::I32Load(mem32(d::CAP)), I::I32GeU] {
+        c.instruction(&i);
+    }
+    bail(&mut c);
+    for i in [I::LocalGet(depth), I::I32Const(d::MAX_DEPTH as i32), I::I32GeU] {
+        c.instruction(&i);
+    }
+    bail(&mut c);
+    for i in [
+        I::LocalGet(blk),
+        I::I32Load(mem32(d::LIVE)),
+        I::LocalGet(index),
+        I::I32Const(2),
+        I::I32Shl,
+        I::I32Add,
+        I::I32Load(mem32(0)),
+        I::LocalTee(f),
+        I::I32Eqz,
+    ] {
+        c.instruction(&i);
+    }
+    bail(&mut c);
+    for i in [I::LocalGet(f), I::LocalGet(blk), I::I32Load(mem32(d::THUNK)), I::I32Eq] {
+        c.instruction(&i);
+    }
+    bail(&mut c);
+    for i in [I::LocalGet(blk), I::I64Load(mem64(d::BUDGET)), I::I64Eqz] {
+        c.instruction(&i);
+    }
+    bail(&mut c);
+    for i in [I::LocalGet(ctx), I::I32Load(mem32(abi::ctx::PREEMPT)), I::I32Load(mem32(0))] {
+        c.instruction(&i);
+    }
+    bail(&mut c);
+    // The frame: blk + FRAMES + FRAME_SIZE * depth.
+    for i in [I::LocalGet(blk), I::LocalGet(depth), I::I32Const(d::FRAME_SIZE as i32), I::I32Mul, I::I32Add, I::LocalSet(f)] {
+        c.instruction(&i);
+    }
+    for (k, v) in [kind, target, resume, slot].into_iter().enumerate() {
+        for i in [I::LocalGet(f), I::LocalGet(v), I::I32Store(mem32(d::FRAMES + 4 * k as u32))] {
+            c.instruction(&i);
+        }
+    }
+    for i in [
+        I::LocalGet(blk),
+        I::LocalGet(depth),
+        I::I32Const(1),
+        I::I32Add,
+        I::I32Store(mem32(d::DEPTH)),
+        I::LocalGet(blk),
+        I::LocalGet(blk),
+        I::I64Load(mem64(d::BUDGET)),
+        I::I64Const(1),
+        I::I64Sub,
+        I::I64Store(mem64(d::BUDGET)),
+        I::LocalGet(depth),
+        I::End,
+    ] {
+        c.instruction(&i);
+    }
+    c
+}
+
+/// `direct_back(cpu, ctx, cont, slot, depth) -> 0 or 1`: `h2_direct_back`
+/// (h2gen.h). 1, with a transfer taken and the nesting back at `depth`,
+/// when the callee's transfer is a plain return to `cont` with ESP above
+/// `slot`, the block still present, a transfer left and the whole preempt
+/// word 0; else 0 and nothing changes.
+fn direct_back() -> wasm_encoder::Function {
+    use abi::{direct as d, frame::TRANSFER, transfer as t};
+    use wasm_encoder::Instruction as I;
+    let (cpu, ctx, cont, slot, depth) = (0, 1, 2, 3, 4);
+    let blk = 5;
+    let mut c = wasm_encoder::Function::new([(1, ValType::I32)]);
+    let bail = |c: &mut wasm_encoder::Function| {
+        c.instruction(&I::If(wasm_encoder::BlockType::Empty));
+        c.instruction(&I::I32Const(0));
+        c.instruction(&I::Return);
+        c.instruction(&I::End);
+    };
+    for (off, want) in [(t::KIND, I::I32Const(t::RETURN as i32)), (t::ROUTE, I::I32Const(t::RETURN_TARGET as i32)), (t::TARGET_PC, I::LocalGet(cont)), (t::EVENT_ID, I::I32Const(0))] {
+        for i in [I::LocalGet(cpu), I::I32Load(mem32(TRANSFER + off)), want, I::I32Ne] {
+            c.instruction(&i);
+        }
+        bail(&mut c);
+    }
+    for i in [I::LocalGet(cpu), I::I32Load(mem32(abi::cpu::GPR + 4 * 4)), I::LocalGet(slot), I::I32LeU] {
+        c.instruction(&i);
+    }
+    bail(&mut c);
+    for i in [I::LocalGet(ctx), I::I32Load(mem32(abi::ctx::DIRECT)), I::LocalTee(blk), I::I32Eqz] {
+        c.instruction(&i);
+    }
+    bail(&mut c);
+    for i in [I::LocalGet(blk), I::I64Load(mem64(d::BUDGET)), I::I64Eqz] {
+        c.instruction(&i);
+    }
+    bail(&mut c);
+    for i in [I::LocalGet(ctx), I::I32Load(mem32(abi::ctx::PREEMPT)), I::I32Load(mem32(0))] {
+        c.instruction(&i);
+    }
+    bail(&mut c);
+    for i in [
+        I::LocalGet(blk),
+        I::LocalGet(blk),
+        I::I64Load(mem64(d::BUDGET)),
+        I::I64Const(1),
+        I::I64Sub,
+        I::I64Store(mem64(d::BUDGET)),
+        I::LocalGet(blk),
+        I::LocalGet(depth),
+        I::I32Store(mem32(d::DEPTH)),
+        I::I32Const(1),
+        I::End,
+    ] {
+        c.instruction(&i);
+    }
+    c
 }
 
 /// The `h2gen_module` tables for `owners`, in table indices: every entry

@@ -521,6 +521,32 @@ impl Dispatch {
     pub(crate) fn entry_table(&self) -> Option<&Arc<crate::direct::EntryTable>> {
         self.entry_table.as_ref()
     }
+    /// The entry table of a module registered entry by entry
+    /// ([`register_generated_rust`](Self::register_generated_rust)) whose
+    /// handlers make direct calls by entry index (the wasm tier's lifted
+    /// module, `wasmgen_abi::direct`): `rows` in the module's order, row
+    /// `r` being entry index `r + 1`, each an address registered here and
+    /// whether it is a function entry. From the next edit the runtime keeps
+    /// [`Live`](crate::direct::Live) for them as for a C module's table; a
+    /// function row's element is nonzero (the original's adapter) while the
+    /// entry resolves to its generated handler and is lifted executable
+    /// code, the host-call thunk while an override takes it, 0 otherwise.
+    /// The table has no pcmap, so Rust's calls in place
+    /// ([`ExecCtx::call_inline`](crate::ExecCtx::call_inline)) reach
+    /// every target through the thunk. Refused when dispatch already has
+    /// an entry table or a row is not registered.
+    pub fn set_entry_rows(&mut self, rows: &[(u32, bool)]) -> Result<(), RegistrationError> {
+        if self.entry_table.is_some() {
+            return Err(RegistrationError::SecondEntryTable);
+        }
+        if let Some(&(addr, _)) = rows.iter().find(|(a, _)| !self.generated.contains_key(a)) {
+            return Err(RegistrationError::MissingOwner(addr));
+        }
+        let original = crate::direct::h2rt_original as GuestFn;
+        let rows = rows.iter().map(|&(a, function)| (a, function.then_some(original))).collect();
+        self.set_entry_table(crate::direct::EntryTable::new(rows, std::ptr::null(), (0, 0)));
+        Ok(())
+    }
     pub(crate) fn set_entry_table(&mut self, table: crate::direct::EntryTable) {
         self.entry_table = Some(Arc::new(table));
     }

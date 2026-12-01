@@ -24,11 +24,16 @@
 //! its helper scratch. The result is the transfer's kind; the whole
 //! transfer is at `cpu + frame::TRANSFER`.
 //!
+//! A handler may invoke another handler of its module itself, on the same
+//! frame and context, where the runner would have done exactly that: a
+//! direct call (the context's [`direct`] block; RUNTIME-CONTRACT.md §4,
+//! "Direct calls", as the C tier does it).
+//!
 //! Bump [`VERSION`] on any change to a name, a signature, an offset or a
 //! section format.
 
 /// The contract's version, which [`EXPORT_VERSION`] answers.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 /// The `h2abi.h` version the `CpuAbi` and `TransferAbi` fields follow
 /// (`H2_ABI_VERSION`), written into every `TransferAbi`.
 pub const H2ABI_VERSION: u32 = 2;
@@ -217,12 +222,62 @@ pub mod frame {
 pub const FRAME_ALIGN: u32 = 16;
 
 /// The execution context `ctx` points at: the runtime's, opaque to the
-/// handler but for its first word.
+/// handler but for its first two words.
 pub mod ctx {
     /// An `i32` holding the address of the `u32` preempt word. A loop
-    /// header polls the word; non-zero leaves with `JUMP`/`RESUME` to the
-    /// header (RUNTIME-CONTRACT.md, "Loop safe points").
+    /// header polls the word; set bits other than [`IRQ_QUEUED`](super::IRQ_QUEUED)
+    /// leave with `JUMP`/`RESUME` to the header (RUNTIME-CONTRACT.md, "Loop
+    /// safe points").
     pub const PREEMPT: u32 = 0;
+    /// An `i32` holding the address of the context's [`direct`](super::direct)
+    /// block, or 0: then every call and jump leaves for the runner.
+    pub const DIRECT: u32 = 4;
+}
+
+/// The preempt word's sticky bit for a non-empty interrupt queue
+/// (`runtime::preempt::IRQ_QUEUED`): not a reason to leave at a loop
+/// header, but a reason not to make a direct call.
+pub const IRQ_QUEUED: u32 = 16;
+
+/// The direct-call block (`H2Direct` in h2gen.h, the runtime's
+/// `direct::DirectState`) as the wasm32 runtime lays it out: byte offsets
+/// from the address at [`ctx::DIRECT`]. The runtime owns it; a handler
+/// reads `live`, `thunk`, `budget`, `depth` and `cap` and writes `budget`,
+/// `depth` and `frames`.
+///
+/// A static call or tail jump to a function entry of this module, whose
+/// row in [`Registry::entries`] is `r` (entry index `r + 1`), invokes that
+/// entry's handler directly when all of these hold: the block is present,
+/// `live` is set, `depth < cap` and `depth <` [`MAX_DEPTH`](direct::MAX_DEPTH),
+/// `live[r + 1]` is neither 0 nor `thunk` (the runtime keeps it so while
+/// dispatch resolves the entry to this handler: no override, lifted code
+/// with the execute bit), `budget` is not 0 and the whole preempt word is
+/// 0. It then records `{kind, target, resume, slot = ESP}` at
+/// `frames[depth]`, adds one to `depth`, takes one from `budget`, and calls
+/// the handler with the target as `start`. A call whose callee returns
+/// exactly to its continuation (`RETURN`/`RETURN_TARGET`, event 0, ESP above
+/// the slot) with the budget and the word still allowing it takes one
+/// more from `budget`, sets `depth` back and goes on from the continuation
+/// as if entered there. Anything else is handed up: the handler returns
+/// the callee's kind, with `CpuAbi` and the transfer as the callee left
+/// them, and the runner replays the live frames.
+pub mod direct {
+    /// `uintptr_t *live`: the runtime's entry table, 0 until there is one.
+    pub const LIVE: u32 = 0;
+    /// The host-call thunk's table index, which `live` holds for an
+    /// overridden entry.
+    pub const THUNK: u32 = 8;
+    /// `uint64_t budget`: transfers the runner has left.
+    pub const BUDGET: u32 = 24;
+    pub const DEPTH: u32 = 32;
+    pub const CAP: u32 = 36;
+    /// `frames[MAX_DEPTH]`, [`FRAME_SIZE`] bytes each: kind, target,
+    /// resume, slot.
+    pub const FRAMES: u32 = 48;
+    pub const FRAME_SIZE: u32 = 16;
+    pub const MAX_DEPTH: u32 = 64;
+    /// The block's size on wasm32.
+    pub const SIZE: u32 = 1080;
 }
 
 // h2gen.h / h2abi.h constants the handlers use.

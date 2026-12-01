@@ -43,8 +43,9 @@ after `crates/recompiler/clif/src/lower.rs`:
 | Registers, flags, EFLAGS rest | `i32` locals, loaded from `CpuAbi` on entry, spilled at the one exit |
 | Blocks and interior selectors | cases of one dispatch loop: `block $exit (loop $top (block ... (br_table label)) case 0 ... case N-1))`; a local edge sets `label` and branches to `$top`, or falls into the next case |
 | Entry selector | a binary search over the owner's selectors; no match is `H2SHIM_BAD_ENTRY` |
-| Loop headers | a poll case per header: the context's preempt word, non-zero leaves `JUMP`/`RESUME` to the header |
+| Loop headers | a poll case per header: the context's preempt word; any bit but `IRQ_QUEUED` leaves `JUMP`/`RESUME` to the header |
 | Exits | the six exit locals (kind, route, target, resume, event, EIP) and a branch to `$exit`, which spills, writes EIP and the `TransferAbi`, and returns the kind |
+| Static calls and tail jumps | a call to a function entry of the module whose continuation is one of the caller's selectors, and a tail jump to one, also name the callee (`dx`, `ox`) for the exit, which may invoke it directly ("Direct calls") |
 | `If`, `FaultIf`, `StopIf`, `Repeat` | wasm `if` and `loop`; an exit from a `Repeat` body restores the flags it began with |
 | Integer IR | Cranelift's types: up to 32 bits an `i32` holding its type's bits zero-extended (W1 and W8 are 8-bit), W64 an `i64`, W80 and W128 a pair of `i64`s; division is total, as in clif |
 | Guest memory, atomics | `h2abi_v1_read`/`write` and the three atomic imports, through the frame's scratch |
@@ -59,7 +60,7 @@ clif's list plus 128-bit multiply, rotate, ctz and clz.
 ## Interfaces
 
 The contract is `crates/recompiler/wasmgen-abi/src/lib.rs`, version
-`wasmgen_abi::VERSION` (1); the runtime port builds against the same crate.
+`wasmgen_abi::VERSION` (2); the runtime port builds against the same crate.
 
 | Part | Contract |
 |---|---|
@@ -67,7 +68,8 @@ The contract is `crates/recompiler/wasmgen-abi/src/lib.rs`, version
 | Imports | `wasmgen_abi::IMPORTS`, 44 functions in import-index order from module `h2`: the `h2abi.h`/`h2gen.h` prototypes in the wasm32 C ABI, so a runtime built for `wasm32-unknown-unknown` exports its `extern "C"` functions as they are |
 | Handler | `(cpu, ctx, start) -> kind`; the whole `TransferAbi` is at `cpu + frame::TRANSFER` |
 | Frame | `cpu` points at 448 bytes, 16-aligned: `CpuAbi` (288), the `TransferAbi` at 288, 128 bytes of helper scratch at 320 |
-| Context | opaque but for its first word: the address of the `u32` preempt word |
+| Context | opaque but for its first two words: the address of the `u32` preempt word, and of the direct-call block or 0 (`wasmgen_abi::ctx`) |
+| Direct-call block | `H2Direct` as the wasm32 runtime lays it out (`wasmgen_abi::direct`): the entry table, the thunk, the budget, the nesting and the live frames |
 | Exports | `h2w_table` (handler `i` is owner `i` in entry order), `h2w_call(index, cpu, ctx, start)`, `h2w_abi_version` |
 | Sections | `h2w.registry`: features, owners, entries and resumes in table indices (`Registry::encode`); `h2w.strings` (`encode_strings`); `custom_section` finds either in a module's bytes, for a host without `WebAssembly.Module.customSections` |
 
@@ -81,6 +83,41 @@ handler never addresses it directly (**Design**).
 on, its default, host behaviour is unchanged. On wasm32 the `host` module
 and its dependencies are left out by `cfg(target_arch)` whatever the
 feature says, so `emit` builds there with its default features.
+
+### Direct calls
+
+A handler invokes another handler of its module itself where the runner
+would have done exactly that, as the C tier's `H2_DCALL` and `H2_DJUMP` do
+(RUNTIME-CONTRACT.md §4, "Direct calls"), so a call and its return cost no
+runner transfer. Every site shares the handler's one exit
+(`lower::Lower::direct_exit`): after the exit has spilled the state and
+written the transfer, a named callee is tried through two module functions
+(`lib.rs`):
+
+- `direct_enter(ctx, index, kind, target, resume, slot)`: the block is
+  there and has an entry table, the nesting is under `cap` and
+  `MAX_DEPTH`, `live[index]` is neither 0 nor the thunk, the budget is not
+  0 and the whole preempt word is 0. Then it records the frame, takes a
+  level and a transfer, and the exit calls the callee's handler on the same
+  frame with the target as `start` (`call_indirect` into the module's own
+  table).
+- `direct_back(cpu, ctx, cont, slot, depth)`: after a call, the callee's
+  transfer is a plain return to the continuation with ESP above the slot,
+  a transfer is left and the word is still 0. Then it takes the transfer,
+  sets the nesting back, and the handler enters itself again at the
+  continuation (`START` = continuation, a branch to the `$reenter` loop
+  around the body), reloading the state the callee left.
+
+Anything else returns the callee's kind with its `CpuAbi` and transfer
+(a hand-up); the runner replays the frames left live. The runtime keeps
+`live` from the registry's entry rows (`Dispatch::set_entry_rows`,
+[web-runtime.md](../../runtime/web-runtime/web-runtime.md)): nonzero while
+the entry resolves to its handler and is lifted executable code, the thunk
+while an override or an entry watch takes it. A context whose second word
+is 0 (direct calls off, the host test harnesses) makes every call through
+the runner. Indirect calls and host calls in place are not built: an
+indirect call, a call to a kernel import and a call to an overridden entry
+leave for the runner.
 
 ## Rules and limits
 
@@ -110,6 +147,19 @@ feature says, so `emit` builds there with its default features.
   atomics, REP strings, x87, native SSE) from 48 random states each, through
   wasmi, against `ir::interp`; ends, CPU and memory match.
 - **Test**: `a_set_preempt_word_leaves_at_the_loop_header_and_resumes`.
+- **Test**: `tests/direct.rs`: a run with direct calls ends with the same
+  transfer, CPU and memory as the run through the runner, in 1 handler
+  call instead of 10, the budget short by the 9 transfers it made itself;
+  an overridden or dead callee, a set preempt word (with `IRQ_QUEUED` alone
+  the loop polls do not leave), no budget and no room each keep the call
+  with the runner; a callee that leaves is handed up with its frame.
+- **Test**: the runtime's `direct::tests::entry_rows_keep_a_live_table_without_a_pcmap`
+  and `the_original_adapter_runs_the_generated_handler_at_its_start`;
+  `web-runtime`'s `rows_register_as_originals_and_malformed_ones_are_refused`
+  (the rows make the entry table) and
+  `the_cpu_and_transfer_layouts_are_the_contracts` (`IRQ_QUEUED`,
+  `MAX_DEPTH`). The block's wasm32 offsets are asserted at compile time in
+  `crates/runtime/runtime/src/direct.rs` for a 32-bit target.
 - **Test**: `a_stubbed_owner_still_makes_a_valid_module`; every module the
   tests build passes `wasmgen::validate` (wasmparser).
 - **Test**: the runtime's side pins its `CpuAbi` and `TransferAbi` offsets,
@@ -132,6 +182,9 @@ feature says, so `emit` builds there with its default features.
   largest owners.
 - The runtime half of the contract on wasm32 and in a browser: the host
   harness drives it through wasmi only.
+- Direct calls in a browser: how many runner transfers they remove from a
+  frame, and the wasm stack the nesting cap (32 levels of handler frames)
+  takes in V8.
 
 ## Related
 

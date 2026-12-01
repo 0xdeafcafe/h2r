@@ -13,7 +13,10 @@
 //!   generated original that runs its handler through a [`Handlers`]: on
 //!   wasm32 [`TableHandlers`], a `call_indirect` into this module's function
 //!   table, where the page put the module's `h2w_table`; on a host, the test
-//!   harness's wasm engine (`tests/retail_boot.rs`).
+//!   harness's wasm engine (`tests/retail_boot.rs`). The entry rows also
+//!   make the runtime's entry table (`Dispatch::set_entry_rows`), which the
+//!   module's direct calls read through the context's second word
+//!   (`wasmgen_abi::direct`).
 //!
 //! A handler is `(cpu, ctx, start) -> kind` over a [`Frame`]: the runtime's
 //! `CpuAbi` is copied into the frame, the handler runs, and the CPU and the
@@ -105,6 +108,42 @@ impl Frame {
         // SAFETY: the transfer's 28 bytes are inside the frame; any bit
         // pattern is a TransferAbi (the runtime checks its header).
         unsafe { std::ptr::read_unaligned(self.0[at..].as_ptr().cast::<TransferAbi>()) }
+    }
+}
+
+/// Spare frames for handler calls, taken and given back around each call
+/// with one atomic swap each (the runner makes one call per transfer).
+/// Handlers nest only through Rust (a call in place under a Rust handler),
+/// and a nested call takes a fresh frame; one spare is kept.
+#[derive(Default)]
+pub struct FramePool(std::sync::atomic::AtomicPtr<Frame>);
+
+impl FramePool {
+    pub fn take(&self) -> Box<Frame> {
+        let p = self.0.swap(std::ptr::null_mut(), std::sync::atomic::Ordering::Acquire);
+        if p.is_null() {
+            Box::default()
+        } else {
+            // SAFETY: `give` stored it from Box::into_raw, and the swap
+            // took it out, so this is its only owner.
+            unsafe { Box::from_raw(p) }
+        }
+    }
+
+    pub fn give(&self, frame: Box<Frame>) {
+        use std::sync::atomic::Ordering;
+        let p = Box::into_raw(frame);
+        if self.0.compare_exchange(std::ptr::null_mut(), p, Ordering::Release, Ordering::Relaxed).is_err() {
+            // SAFETY: `p` came from Box::into_raw just above and was not
+            // stored.
+            drop(unsafe { Box::from_raw(p) });
+        }
+    }
+}
+
+impl Drop for FramePool {
+    fn drop(&mut self) {
+        drop(self.take());
     }
 }
 
@@ -233,7 +272,9 @@ pub fn register(rt: &Runtime, lifted: &Lifted, handlers: Arc<dyn Handlers>) -> R
             d.register_resume(pc, r.owners[index as usize], start)
                 .map_err(|e| format!("lifted module: resume {pc:#010x}: {e}"))?;
         }
-        Ok(())
+        // Row r is entry index r + 1, as the module's direct calls name it.
+        let rows: Vec<(u32, bool)> = r.entries.iter().map(|&(a, kind, _)| (a, kind == abi::ENTRY_FUNCTION)).collect();
+        d.set_entry_rows(&rows).map_err(|e| format!("lifted module: entry table: {e}"))
     })?;
     let strings = (0..lifted.strings.len())
         .map(|i| {
@@ -248,13 +289,13 @@ pub fn register(rt: &Runtime, lifted: &Lifted, handlers: Arc<dyn Handlers>) -> R
 /// The handlers on wasm32: the page grew this module's function table and
 /// put the lifted module's `h2w_table` at `[base, base + count)`, so
 /// handler `i` is the function pointer `base + i`, of the contract's type
-/// `(cpu, ctx, start) -> kind`. One frame per handler in flight (handlers
-/// do not nest, so one in practice).
+/// `(cpu, ctx, start) -> kind`. One frame per handler in flight
+/// ([`FramePool`]); a handler's direct callees share its frame.
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
 pub struct TableHandlers {
     base: u32,
     count: u32,
-    frames: std::sync::Mutex<Vec<Box<Frame>>>,
+    frames: FramePool,
 }
 
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
@@ -266,7 +307,7 @@ impl TableHandlers {
     /// This module's function table holds the lifted module's handlers,
     /// in order, at `[base, base + count)` for as long as the runtime runs.
     pub unsafe fn new(base: u32, count: u32) -> Self {
-        Self { base, count, frames: std::sync::Mutex::new(Vec::new()) }
+        Self { base, count, frames: FramePool::default() }
     }
 }
 
@@ -274,7 +315,7 @@ impl TableHandlers {
 impl Handlers for TableHandlers {
     fn call(&self, index: u32, cpu: &mut CpuAbi, ctx: &mut ExecCtx, start: u32) -> TransferAbi {
         assert!(index < self.count, "handler {index} outside the lifted table ({})", self.count);
-        let mut frame = self.frames.lock().unwrap_or_else(|e| e.into_inner()).pop().unwrap_or_default();
+        let mut frame = self.frames.take();
         frame.put_cpu(cpu);
         // SAFETY: `new`'s contract: table index base + index is a handler
         // of the contract's type, and on wasm32 a function pointer is its
@@ -287,7 +328,7 @@ impl Handlers for TableHandlers {
         unsafe { f(frame.0.as_mut_ptr(), exec, start) };
         *cpu = frame.cpu();
         let t = frame.transfer();
-        self.frames.lock().unwrap_or_else(|e| e.into_inner()).push(frame);
+        self.frames.give(frame);
         t
     }
 }
@@ -337,6 +378,8 @@ mod tests {
             ]
         );
         assert_eq!(abi::FEATURE_IMPRECISE_FAULTS, runtime::generated::FEATURE_IMPRECISE_FAULTS);
+        assert_eq!(abi::IRQ_QUEUED, runtime::preempt::IRQ_QUEUED);
+        assert_eq!(abi::direct::MAX_DEPTH, runtime::direct::MAX_DEPTH);
         assert_eq!(abi::ENTRY_FUNCTION, runtime::generated::ENTRY_FUNCTION);
         assert_eq!(abi::ENTRY_INTERIOR, runtime::generated::ENTRY_INTERIOR);
     }
@@ -353,6 +396,23 @@ mod tests {
         let at = abi::frame::TRANSFER as usize;
         f.0[at..at + bytes.len()].copy_from_slice(bytes);
         assert_eq!(f.transfer(), t);
+    }
+
+    #[test]
+    fn the_frame_pool_keeps_one_spare_and_hands_a_nested_call_a_new_one() {
+        let pool = FramePool::default();
+        let mut outer = pool.take();
+        outer.0[0] = 7;
+        let p = std::ptr::from_ref::<Frame>(&outer);
+        pool.give(outer);
+        let outer = pool.take();
+        assert_eq!(std::ptr::from_ref::<Frame>(&outer), p, "the spare comes back");
+        let inner = pool.take();
+        assert_ne!(std::ptr::from_ref::<Frame>(&inner), p, "nested: a frame of its own");
+        pool.give(inner);
+        pool.give(outer);
+        let again = pool.take();
+        assert_ne!(std::ptr::from_ref::<Frame>(&again), p, "one spare kept");
     }
 
     #[test]
@@ -403,6 +463,8 @@ mod tests {
                 assert!(d.has_generated(a), "{a:#x}");
             }
             assert!(d.has_resume(0x2008));
+            // The entry rows made the entry table.
+            assert_eq!(d.set_entry_rows(&[]), Err(runtime::dispatch::RegistrationError::SecondEntryTable));
         });
         let original = rt.resolve_original(0x1010).expect("an original at the interior entry");
         let mut ctx = ExecCtx::new(Arc::clone(&rt), 1);

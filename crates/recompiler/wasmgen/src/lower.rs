@@ -38,7 +38,28 @@ pub(crate) fn unsupported<T>(what: impl Into<String>) -> R<T> {
 pub struct Shape<'a> {
     pub selectors: &'a BTreeSet<u32>,
     pub headers: &'a BTreeSet<u32>,
+    /// The module's function entries a call or tail jump may invoke
+    /// directly (`wasmgen_abi::direct`). `None` leaves every transfer for
+    /// the runner.
+    pub functions: Option<&'a HashMap<u32, Callee>>,
 }
+
+/// A function entry of the module, as a direct call names it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Callee {
+    /// Its entry index: its row in the registry's entries, plus one.
+    pub entry: u32,
+    /// Its owner's handler: an index into the module's table.
+    pub owner: u32,
+}
+
+/// The module's function indices of the two direct-call helpers
+/// (`lib.rs`, `direct_enter` and `direct_back`): after the imports, the
+/// version export and `h2w_call`.
+pub(crate) const F_DIRECT_ENTER: u32 = abi::IMPORTS.len() as u32 + 2;
+pub(crate) const F_DIRECT_BACK: u32 = abi::IMPORTS.len() as u32 + 3;
+/// The handler type's index (lib.rs, `T_HANDLER`).
+pub(crate) const T_HANDLER: u32 = 0;
 
 /// The module's strings for [`abi::UNSUPPORTED`]: `(mnemonic, detail)` to
 /// the mnemonic's id; the detail is the next one.
@@ -188,6 +209,9 @@ fn stop_code(r: StopReason) -> u32 {
 /// A branch target in the label stack.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Label {
+    /// Around the whole body: a direct call that returned inline enters
+    /// the handler again at its continuation.
+    Reenter,
     Exit,
     Top,
     Case(usize),
@@ -233,6 +257,17 @@ pub(crate) struct Lower<'a> {
     /// every exit from the body restores.
     rep: Vec<[Loc; 16]>,
     strings: &'a Strings,
+    /// The direct-call exit's operands: the callee's entry index (0: none,
+    /// the exit leaves for the runner) and its owner; the depth the call
+    /// took and the kind it returned.
+    dx: Loc,
+    ox: Loc,
+    my: Loc,
+    dk: Loc,
+    /// Some exit sets `dx`.
+    direct_sites: bool,
+    selectors: &'a BTreeSet<u32>,
+    functions: Option<&'a HashMap<u32, Callee>>,
 }
 
 /// Whether `f` makes any x87 helper call (a failure case is needed).
@@ -276,6 +311,13 @@ pub fn function(f: &IrFunction, shape: &Shape<'_>, strings: &Strings) -> R<wasm_
         temps: HashMap::new(),
         rep: Vec::new(),
         strings,
+        dx: Loc::A(0),
+        ox: Loc::A(0),
+        my: Loc::A(0),
+        dk: Loc::A(0),
+        direct_sites: false,
+        selectors: shape.selectors,
+        functions: shape.functions,
     };
     l.gpr = std::array::from_fn(|_| l.fixed32());
     l.flag = std::array::from_fn(|_| l.fixed32());
@@ -286,6 +328,10 @@ pub fn function(f: &IrFunction, shape: &Shape<'_>, strings: &Strings) -> R<wasm_
     l.label = l.fixed32();
     l.x87_status = l.fixed32();
     l.x87_pc = l.fixed32();
+    l.dx = l.fixed32();
+    l.ox = l.fixed32();
+    l.my = l.fixed32();
+    l.dk = l.fixed32();
 
     // Cases: every IR block, and every selector inside one, in order, so
     // a block runs into its interior selectors by falling through; then
@@ -311,6 +357,8 @@ pub fn function(f: &IrFunction, shape: &Shape<'_>, strings: &Strings) -> R<wasm_
         l.n_cases += 1;
     }
 
+    l.i(I::Loop(BlockType::Empty));
+    l.labels.push(Label::Reenter);
     l.block(Label::Exit);
     l.reload_all();
 
@@ -358,10 +406,13 @@ pub fn function(f: &IrFunction, shape: &Shape<'_>, strings: &Strings) -> R<wasm_
         debug_assert_eq!(p, case);
         l.start_case(case);
         case += 1;
-        // One load of the context's preempt word.
+        // One load of the context's preempt word; a queued interrupt alone
+        // is no reason to leave (the runtime's IRQ_QUEUED).
         l.get(CTX);
         l.i(I::I32Load(mem(abi::ctx::PREEMPT, 2)));
         l.i(I::I32Load(mem(0, 2)));
+        l.i(I::I32Const(!abi::IRQ_QUEUED as i32));
+        l.i(I::I32And);
         l.if_(|l| {
             l.exit_now(transfer::JUMP, transfer::RESUME, S::C(h as u64), S::C(0), S::C(0), S::C(h as u64));
             Ok(())
@@ -401,7 +452,13 @@ pub fn function(f: &IrFunction, shape: &Shape<'_>, strings: &Strings) -> R<wasm_
         l.get(l.x[k]);
         l.i(I::I32Store(mem(t + off, 2)));
     }
+    if l.direct_sites {
+        l.direct_exit();
+    }
     l.get(l.x[0]);
+    l.i(I::Return);
+    l.end();
+    l.i(I::Unreachable);
     l.i(I::End);
     Ok(l.finish())
 }
@@ -2291,6 +2348,7 @@ impl Lower<'_> {
     /// destination. `Ok(true)` when it falls into the next case instead.
     fn goto(&mut self, d: Dest) -> R<bool> {
         if d.tail {
+            self.direct_site(d.pc);
             self.exit_now(transfer::JUMP, transfer::ENTRY, S::C(d.pc as u64), S::C(0), S::C(0), S::C(d.pc as u64));
             return Ok(false);
         }
@@ -2320,6 +2378,77 @@ impl Lower<'_> {
         })
     }
 
+    /// The exit about to be made goes to `target`: when that is a function
+    /// entry of the module, name it in `dx`/`ox`, so the shared exit may
+    /// invoke it directly ([`Self::direct_exit`]).
+    fn direct_site(&mut self, target: u32) {
+        let Some(c) = self.functions.and_then(|f| f.get(&target)).copied() else { return };
+        self.i(I::I32Const(c.entry as i32));
+        self.set(self.dx);
+        self.i(I::I32Const(c.owner as i32));
+        self.set(self.ox);
+        self.direct_sites = true;
+    }
+
+    /// After the shared exit has spilled the state and written the
+    /// transfer: when the exit named a callee (`dx`), try the direct call
+    /// (`wasmgen_abi::direct`). `direct_enter` makes the tests the runner's
+    /// safe point and dispatch would make and takes the transfer; the
+    /// callee runs on this frame; a call it returns from exactly to the
+    /// continuation (`direct_back`) enters this handler again there, with
+    /// the state the callee left in `CpuAbi`. Anything else returns the
+    /// callee's kind with its `CpuAbi` and transfer: this handler's locals
+    /// are stale then and are not spilled again.
+    fn direct_exit(&mut self) {
+        let esp = self.gpr[Gpr::Esp.index()];
+        self.get(self.dx);
+        self.i(I::If(BlockType::Empty));
+        self.labels.push(Label::Other);
+        self.get(CTX);
+        self.get(self.dx);
+        self.get(self.x[0]);
+        self.get(self.x[2]);
+        self.get(self.x[3]);
+        self.get(esp);
+        self.i(I::Call(F_DIRECT_ENTER));
+        self.tee(self.my);
+        self.i(I::I32Const(0));
+        self.i(I::I32GeS);
+        self.i(I::If(BlockType::Empty));
+        self.labels.push(Label::Other);
+        self.get(CPU);
+        self.get(CTX);
+        self.get(self.x[2]);
+        self.get(self.ox);
+        self.i(I::CallIndirect { type_index: T_HANDLER, table_index: 0 });
+        self.set(self.dk);
+        self.get(self.x[0]);
+        self.i(I::I32Const(transfer::CALL as i32));
+        self.i(I::I32Eq);
+        self.i(I::If(BlockType::Empty));
+        self.labels.push(Label::Other);
+        self.get(CPU);
+        self.get(CTX);
+        self.get(self.x[3]);
+        self.get(esp);
+        self.get(self.my);
+        self.i(I::Call(F_DIRECT_BACK));
+        self.i(I::If(BlockType::Empty));
+        self.labels.push(Label::Other);
+        self.get(self.x[3]);
+        self.set(START);
+        self.i(I::I32Const(0));
+        self.set(self.dx);
+        let d = self.depth(Label::Reenter);
+        self.i(I::Br(d));
+        self.end();
+        self.end();
+        self.get(self.dk);
+        self.i(I::Return);
+        self.end();
+        self.end();
+    }
+
     fn xfer(&mut self, kind: u32, route: u32, target: S, resume: u32) {
         // The transfer's EIP is its target.
         self.exit_now(kind, route, target, S::C(resume as u64), S::C(0), target);
@@ -2339,6 +2468,9 @@ impl Lower<'_> {
                 falls = self.goto(Dest::local(*t))?;
             }
             Control::Jump { target, .. } => {
+                if let Target::Direct(t) = target {
+                    self.direct_site(*t);
+                }
                 let t = self.target(target)?;
                 self.xfer(transfer::JUMP, transfer::ENTRY, t, 0);
             }
@@ -2381,6 +2513,14 @@ impl Lower<'_> {
                 self.halt(pc, abi::SHIM_UNKNOWN_TARGET, S::L(key));
             }
             Control::Call { target, continuation, .. } => {
+                // A static call whose continuation is this handler's own
+                // selector may invoke its callee directly: a return there
+                // enters this handler again with that start.
+                if let Target::Direct(t) = target
+                    && self.selectors.contains(continuation)
+                {
+                    self.direct_site(*t);
+                }
                 let t = self.target(target)?;
                 self.xfer(transfer::CALL, transfer::ENTRY, t, *continuation);
             }

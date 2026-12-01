@@ -68,6 +68,11 @@
 //! past them, the shadow stack stays as the runner would have it, and
 //! `depth` drops to the floor so nothing is replayed twice.
 //!
+//! A module registered entry by entry (the wasm tier's,
+//! `wasmgen_abi::direct`) gives its rows with [`Dispatch::set_entry_rows`]:
+//! the same [`Live`], with [`h2rt_original`] for a live function row and no
+//! pcmap, and the module's handlers make the same tests on the same block.
+//!
 //! Calls in place from Rust ([`ExecCtx::call_inline`];
 //! docs/runtime/sim-10x-callouts.md). A Rust handler that would return
 //! `CALL target` to the runner and be entered again at the return site
@@ -135,6 +140,21 @@ pub(crate) struct DirectState {
 const _: () = {
     assert!(size_of::<Frame>() == 16);
     assert!(size_of::<DirectState>() == 56 + 16 * 64 + 8);
+};
+
+/// The wasm32 layout the wasm tier's handlers read (`wasmgen_abi::direct`,
+/// which names these offsets for the module).
+#[cfg(target_pointer_width = "32")]
+const _: () = {
+    use std::mem::offset_of;
+    assert!(size_of::<Frame>() == 16);
+    assert!(offset_of!(DirectState, live) == 0);
+    assert!(offset_of!(DirectState, thunk) == 8);
+    assert!(offset_of!(DirectState, budget) == 24);
+    assert!(offset_of!(DirectState, depth) == 32);
+    assert!(offset_of!(DirectState, cap) == 36);
+    assert!(offset_of!(DirectState, frames) == 48);
+    assert!(size_of::<DirectState>() == 1080);
 };
 
 /// The rows of the module registered with an entry table
@@ -392,6 +412,35 @@ impl Direct {
         let s = unsafe { self.owned.as_ref() };
         let depth = (s.depth as usize).min(MAX_DEPTH as usize);
         &s.frames[(self.floor as usize).min(depth)..depth]
+    }
+}
+
+/// What the entry table holds for a function row of a module that makes
+/// its direct calls by entry index alone ([`Dispatch::set_entry_rows`]):
+/// the generated original at `start`, run as the runner runs it. Only
+/// Rust calls it through the table (none does while the module has no
+/// pcmap); the module's own direct calls invoke its handlers themselves.
+///
+/// # Safety
+/// The handler ABI's: the live, exclusive pair a handler is given.
+pub(crate) unsafe extern "C" fn h2rt_original(
+    cpu: *mut CpuAbi,
+    exec: *mut ExecCtxOpaque,
+    start: u32,
+) -> TransferAbi {
+    // SAFETY: the caller's contract.
+    let (cpu, ctx) = unsafe { (&mut *cpu, &mut *exec.cast::<ExecCtx>()) };
+    let floor = ctx.direct.floor;
+    // As in h2rt_thunk: a panic must not unwind through `extern "C"`.
+    let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        match ctx.runtime().resolve_original(start) {
+            Some(original) => original.invoke(cpu, ctx, start),
+            None => TransferAbi::fault(ctx.emit(Event::InvalidTransfer)),
+        }
+    }));
+    match caught {
+        Ok(transfer) => transfer,
+        Err(payload) => ctx.direct_panicked(payload, floor),
     }
 }
 
@@ -1098,6 +1147,65 @@ mod tests {
         d.register_override(0x1001, "elsewhere", |_, _, _| Ok(TransferAbi::stop(3)));
         live.sync_overrides(&d);
         assert_eq!(live.get(1), a as *const () as usize);
+    }
+
+    /// A module registered entry by entry, with function entries at 0x1000
+    /// and 0x2000 and an interior one at 0x1010, its rows in that order,
+    /// on lifted executable code.
+    fn rows_runtime() -> std::sync::Arc<crate::Runtime> {
+        use crate::{Guest, Runtime, guest::Permissions};
+        let mut g = Guest::new();
+        g.map_zeroed(0x1000, 0x2000, Permissions::RX).unwrap();
+        g.guard_code(0x1000, 0x2000).unwrap();
+        let mut d = Dispatch::default();
+        for a in [0x1000, 0x1010, 0x2000] {
+            d.register_generated_rust(a, |cpu, _, start| {
+                cpu.eax = start;
+                Ok(TransferAbi::stop(0))
+            })
+            .unwrap();
+        }
+        d.set_entry_rows(&[(0x1000, true), (0x1010, false), (0x2000, true)]).unwrap();
+        Runtime::new(g, d)
+    }
+
+    #[test]
+    fn entry_rows_keep_a_live_table_without_a_pcmap() {
+        let original = h2rt_original as GuestFn as usize;
+        let thunk = h2rt_thunk as GuestFn as usize;
+        let rt = rows_runtime();
+        let live = rt.live_checked().expect("the rows make an entry table");
+        assert_eq!((live.get(1), live.get(2), live.get(3)), (original, 0, original));
+        rt.edit_dispatch(|d| d.register_override(0x2000, "o", |_, _, _| Ok(TransferAbi::stop(2))));
+        let live = rt.live_checked().unwrap();
+        assert_eq!((live.get(1), live.get(3)), (original, thunk));
+        // A context's block points at it, with no pcmap: every target of a
+        // Rust call in place is the thunk's.
+        let mut ctx = ExecCtx::new(rt.clone(), 1);
+        ctx.direct_begin(5);
+        let s = ctx.direct.state();
+        assert!(!s.live.is_null());
+        assert_eq!(s.budget, 5);
+        assert_eq!(s.handler_at(0x1000), thunk);
+        rt.edit_dispatch(|d| {
+            assert_eq!(d.set_entry_rows(&[(0x1000, true)]), Err(crate::dispatch::RegistrationError::SecondEntryTable));
+        });
+        let mut d = Dispatch::default();
+        assert_eq!(
+            d.set_entry_rows(&[(0x3000, true)]),
+            Err(crate::dispatch::RegistrationError::MissingOwner(0x3000))
+        );
+    }
+
+    #[test]
+    fn the_original_adapter_runs_the_generated_handler_at_its_start() {
+        let rt = rows_runtime();
+        let mut ctx = ExecCtx::new(rt, 1);
+        let mut c = CpuAbi::xbox_thread();
+        let t = crate::ffi::call_native(h2rt_original, &mut c, &mut ctx, 0x1010);
+        assert_eq!((t, c.eax), (TransferAbi::stop(0), 0x1010));
+        let t = crate::ffi::call_native(h2rt_original, &mut c, &mut ctx, 0x1004);
+        assert_eq!(t.kind, abi::FAULT, "no original there");
     }
 
     #[test]
