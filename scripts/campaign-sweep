@@ -1,0 +1,75 @@
+#!/bin/zsh
+# Play each campaign level unpaced with god mode on for a while and
+# collect what goes wrong: a crash, how far the sim got (map ticks and
+# their rate), and the named gaps. The player walks forward firing and
+# turning, so the level's AI, weapons, effects and scripts run.
+#
+#   scripts/campaign-sweep [out-dir] [level ...]
+#       CAMPAIGN_SECONDS (default 240) wall seconds per level
+#
+# Writes <out>/summary.tsv, one log per level and <out>/gaps.txt (every
+# distinct gap and panic line over all levels, by count). One game at a
+# time: refuses while another runs (docs/dev/build-speed.md, "Boot check").
+set -u
+root=$(git rev-parse --show-toplevel)
+cd $root
+iso=$(git rev-parse --path-format=absolute --git-common-dir)/../disc/halo2.iso
+image=/Volumes/Builds/h2recomp/image
+out=${1:-${RUSH_KEEP:-$TMPDIR}/campaign-$(date +%m%d-%H%M)}
+shift 2>/dev/null
+levels=("$@")
+(( ${#levels} )) || levels=(01a_tutorial 01b_spacestation 03a_oldmombasa 03b_newmombasa 04a_gasgiant 04b_floodlab 05a_deltaapproach 05b_deltatowers 06a_sentinelwalls 06b_floodzone 07a_highcharity 07b_forerunnership 08a_deltacliffs 08b_deltacontrol)
+secs=${CAMPAIGN_SECONDS:-240}
+mkdir -p $out
+if pgrep -f "h2 pla[y] |h2 sim ru[n] " >/dev/null; then
+  echo "campaign-sweep: a game is running; not starting one beside it" >&2
+  exit 3
+fi
+export H2_TIER=fast
+export H2_AGENT=${TMPDIR:-/tmp}/campaign-agent.sock
+cargo build --profile play -p cli 2>&1 | grep -E "^error" -A8 && exit 1
+target/play/h2 build $iso --tier fast --out $image 2>&1 | tail -1
+h2=target/play/h2
+num() { print -r -- $1 | grep -o "\"$2\": *[0-9]*" | head -1 | grep -o '[0-9]*$' }
+sum=$out/summary.tsv
+print -r -- $'level\tstate\tmap_ticks\tticks_per_s\tlast_map\tgaps\tfirst_panic' > $sum
+for level in $levels; do
+  log=$out/$level.log
+  rm -f $H2_AGENT
+  $h2 play $iso --tier fast --out $image --level $level --unpaced >$log 2>&1 &
+  pid=$!
+  state=no-player
+  for _ in $(seq 1 120); do
+    kill -0 $pid 2>/dev/null || { state=exited; break; }
+    grep -q "panicked at" $log && { state=crash; break; }
+    $h2 agent player.mark '{"slot":0}' 2>/dev/null | grep -q '"pos"' && { state=playing; break; }
+    sleep 1
+  done
+  ticks=- rate=- map=-
+  if [ $state = playing ]; then
+    $h2 agent cheat.set '{"name":"god","value":true}' >/dev/null 2>&1
+    $h2 agent cheat.set '{"name":"infinite_ammo","value":true}' >/dev/null 2>&1
+    s=$($h2 agent session.status 2>/dev/null); t0=$(num "$s" map_ticks); w0=$SECONDS
+    end=$((SECONDS + secs)); turn=1
+    while (( SECONDS < end )); do
+      kill -0 $pid 2>/dev/null || { state=exited-in-play; break; }
+      grep -q "panicked at" $log && { state=crash-in-play; break; }
+      turn=$((-turn))
+      $h2 agent input.pad '{"steps":[{"left":[0,1],"right":['$turn',0],"rt":1.0,"ticks":20},{"left":[0,1],"rt":1.0,"lt":1.0,"ticks":280},{}]}' >/dev/null 2>&1
+      sleep 10
+    done
+    s=$($h2 agent session.status 2>/dev/null)
+    ticks=$(num "$s" map_ticks)
+    map=$(print -r -- $s | grep -o '"map": *"[^"]*"' | head -1 | sed 's/.*"\([^"]*\)"$/\1/')
+    [ -n "$ticks" ] && [ -n "$t0" ] && (( SECONDS > w0 )) && rate=$(( (ticks - t0) / (SECONDS - w0) ))
+  fi
+  kill $pid 2>/dev/null
+  wait $pid 2>/dev/null
+  gaps=$(grep -c 'ERROR gap\|WARN gap' $log)
+  panic=$(grep -A1 -m1 'panicked at' $log | tail -1 | cut -c1-140)
+  print -r -- "$level	$state	${ticks:--}	$rate	${map:--}	$gaps	${panic:--}" >> $sum
+  print -r -- "$level: $state ticks ${ticks:--} (${rate}/s) gaps $gaps"
+done
+rm -f $H2_AGENT
+grep -h 'gap:\|panicked at' $out/*.log | sed -E 's/0x[0-9a-f]+/0x_/g' | sort | uniq -c | sort -rn > $out/gaps.txt
+echo "campaign-sweep: $sum ($(wc -l < $out/gaps.txt) distinct gap lines in gaps.txt)"
