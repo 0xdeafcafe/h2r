@@ -318,8 +318,25 @@ missing file is a skip in this mode too.
   `BinkOpen` or the last loop; the sound starts then and plays at its own rate.
   `BinkNextFrame` moves to the frame now due when the clock has run more
   than a frame ahead (dropping frames to keep time, as Bink does), never
-  past the last frame. `BinkWait` only reads the clock: no feeding and no
-  mixer lock.
+  past the last frame. `BinkWait` only reads the clock (one `now_us` read a
+  call): no feeding and no mixer lock.
+- **Spin yield.** In the browser one thread runs every guest thread under the
+  cooperative scheduler, so a guest thread spinning on `BinkWait` holds the
+  step while the game's main thread waits; a profile of the title screen
+  (8.8 s) spent about 850 ms (10% of the worker) in the clock import for the
+  spin's reads alone. With `BinkHle::set_yield_spin` on (the default on
+  `wasm32`, off natively, where the spin costs only its own core and timing is
+  unchanged), a "not yet" that follows another within 4 ms (`SPIN_GAP_US`) does
+  not return: it charges the spin's wall time and calls `NtYieldExecution`
+  with `BinkWait`'s own entry as the return address over the untouched
+  arguments (`playback.rs`, `BinkHle::wait`), so the other guest threads run
+  (or the kernel clock advances to its next deadline) and `BinkWait` runs
+  again. The re-entered call answers 1 and starts a new spin, charging
+  nothing: the other threads' slice is not the spin's time. A call further
+  than 4 ms from the last (a frame loop polling) is answered, never held. No
+  Rust state is held across the yield, so snapshots are unaffected. The
+  movie's clock stays the wall clock; only the spinning moves to the
+  scheduler (`a_spinning_bink_wait_yields_the_thread_only_when_asked`).
 
   Why not the sound's position: the first playback build used it, and the intro
   ran at 0.3 to 0.5 fps with about 1.4 s of game CPU per present (`mean ms cpu

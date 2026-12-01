@@ -4,9 +4,28 @@ use crate::{MovieOpenError, Request, RequestOutcome, read_cstr};
 use crate::audio_out::{MovieAudioOut, MovieVoice};
 use crate::source::{AudioInfo, Clock, MovieSource, MovieStream, StreamInfo, SystemClock};
 use runtime::{CpuAbi, ExecCtx, GuestFault, TransferAbi, guest::Permissions};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 type R = Result<TransferAbi, GuestFault>;
+
+/// `NtYieldExecution`'s kernel ordinal (`kernel::ord::NT_YIELD_EXECUTION`).
+const NT_YIELD_EXECUTION: u32 = 238;
+/// Two "not yet" answers closer than this (us of the [`Clock`]) are one
+/// spin; a farther one is a poll from a frame loop, which is never held.
+const SPIN_GAP_US: u64 = 4_000;
+
+/// What `BinkWait` does for a handle at its current frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Waited {
+    /// The frame is due: answer 0.
+    Due,
+    /// Not yet: answer 1, and charge the guest this many accesses.
+    NotYet(u64),
+    /// Not yet, and the caller is spinning: give the thread's slice up
+    /// (charging this many accesses) and ask again when it is next run.
+    Yield(u64),
+}
 
 const SLOTS: u32 = 8;
 const SLOT_SIZE: u32 = 0x40;
@@ -156,6 +175,9 @@ pub struct BinkHle {
     /// handle or audio voice until BinkOpen consumes it.
     prepared: Mutex<Option<(String, Movie)>>,
     clock: Arc<dyn Clock>,
+    /// A spinning `BinkWait` hands its slice to the scheduler
+    /// ([`BinkHle::set_yield_spin`]).
+    yield_spin: AtomicBool,
     /// Where movie sound plays; `None` plays movies silent.
     audio: Mutex<Option<Arc<dyn MovieAudioOut>>>,
     /// Where to start the search for a free page.
@@ -193,6 +215,7 @@ impl BinkHle {
             source,
             prepared: Mutex::new(None),
             clock,
+            yield_spin: AtomicBool::new(cfg!(target_arch = "wasm32")),
             audio: Mutex::new(None),
             arena_hint: if HLE_RESERVED.contains(&hint) {
                 hint & !0xfff
@@ -205,6 +228,15 @@ impl BinkHle {
                 requests: Vec::new(),
             }),
         })
+    }
+    /// Whether a `BinkWait` that is not yet due, called again within
+    /// [`SPIN_GAP_US`] of the last, yields the guest thread to the kernel's
+    /// scheduler (`NtYieldExecution`) rather than answering and being spun
+    /// on. On by default in the browser, where one thread runs every guest
+    /// thread and a spinning one holds the step; off natively, where the
+    /// spin costs only its own core.
+    pub fn set_yield_spin(&self, on: bool) {
+        self.yield_spin.store(on, Ordering::Relaxed);
     }
     /// Play movie sound here (the game's mixer, [`crate::MixerAudio`]).
     /// Movies opened before this call stay silent.
@@ -446,13 +478,36 @@ impl BinkHle {
     /// a call). Without it the spin moves logical time about 4 ns a call,
     /// the mixer renders the movie's sound at a fraction of real time, and
     /// the output plays its first note and then runs dry.
+    ///
+    /// In the browser ([`BinkHle::set_yield_spin`]) a spin's repeat call does
+    /// not return: it re-enters `BinkWait` through `NtYieldExecution`, so the
+    /// guest's other threads run (or the kernel's clock advances to its next
+    /// deadline) and the guest sees the answer only once the frame is due or
+    /// the spin is broken. No Rust state is held across the yield.
     pub(crate) fn wait(&self, cpu: &mut CpuAbi, ctx: &mut ExecCtx) -> R {
-        let (eax, accesses) = {
+        let waited = {
             let mem = ctx.memory();
             let h = mem.u32(cpu.esp.wrapping_add(4))?;
             match self.slot_index(h) {
                 Some(_) => self.wait_at(h, mem.u32(h + F_FRAME_NUM)?),
-                None => (0, 0),
+                None => Waited::Due,
+            }
+        };
+        let (eax, accesses) = match waited {
+            Waited::Due => (0, 0),
+            Waited::NotYet(a) => (1, a),
+            Waited::Yield(a) => {
+                if a > 0 {
+                    ctx.charge_accesses(a);
+                }
+                // Call the yield with BinkWait's own entry as its return
+                // address, over the untouched arguments.
+                let mut mem = ctx.memory();
+                return mem.call(
+                    cpu,
+                    runtime::kernel::function_token(NT_YIELD_EXECUTION),
+                    crate::addr::BINK_WAIT,
+                );
             }
         };
         if accesses > 0 {
@@ -462,27 +517,31 @@ impl BinkHle {
         ctx.memory().ret(cpu, 4)
     }
 
-    /// `BinkWait`'s answer for handle `h` at frame `n`, and the guest
-    /// accesses its spin is charged.
-    fn wait_at(&self, h: u32, n: u32) -> (u32, u64) {
+    /// `BinkWait`'s decision for handle `h` at frame `n`. One clock read.
+    pub(crate) fn wait_at(&self, h: u32, n: u32) -> Waited {
         let Some(i) = self.slot_index(h) else {
-            return (0, 0);
+            return Waited::Due;
         };
-        let now = self.clock.now_ms();
         let now_us = self.clock.now_us();
+        let now = now_us / 1000;
         let mut inner = self.lock();
         let Some(s) = inner.slots[i].as_mut() else {
-            return (0, 0);
+            return Waited::Due;
         };
         if s.position_ms(now) >= s.due_ms(n) {
             s.spin_from_us = None;
-            return (0, 0);
+            return Waited::Due;
         }
-        let spun = s
-            .spin_from_us
-            .map_or(0, |from| now_us.saturating_sub(from).min(s.frame_us()));
+        let gap = s.spin_from_us.map(|from| now_us.saturating_sub(from));
+        let spun = gap.map_or(0, |g| g.min(s.frame_us()));
+        if self.yield_spin.load(Ordering::Relaxed) && gap.is_some_and(|g| g < SPIN_GAP_US) {
+            // The slice the other threads take is not this spin's time: the
+            // re-entered call starts a spin again, charging nothing.
+            s.spin_from_us = None;
+            return Waited::Yield(spun * ACCESSES_PER_US);
+        }
         s.spin_from_us = Some(now_us);
-        (1, spun * ACCESSES_PER_US)
+        Waited::NotYet(spun * ACCESSES_PER_US)
     }
 
     /// `BinkDoFrame(bnk)`: decode the current frame into the host buffer.

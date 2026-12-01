@@ -65,6 +65,13 @@ struct World {
 fn world(
     hle: impl FnOnce(Arc<Manual>) -> Arc<BinkHle>,
 ) -> (World, Arc<BinkHle>, Vec<bink_hle::Registered>, Mode) {
+    world_with(hle, |_| {})
+}
+
+fn world_with(
+    hle: impl FnOnce(Arc<Manual>) -> Arc<BinkHle>,
+    more: impl FnOnce(&mut Dispatch),
+) -> (World, Arc<BinkHle>, Vec<bink_hle::Registered>, Mode) {
     let mut g = Guest::new();
     // Code pages the overrides sit on (dispatch needs executable memory).
     g.map_zeroed(0x0015_0000, 0x1_0000, Permissions::RWX)
@@ -82,6 +89,7 @@ fn world(
     let hle = hle(Arc::clone(&clock));
     let mut d = Dispatch::default();
     let (mode, reg) = register(&mut d, &hle);
+    more(&mut d);
     let rt = Runtime::new(g, d);
     (
         World {
@@ -1202,6 +1210,50 @@ fn a_spin_on_bink_wait_charges_its_wall_time_to_the_guest() {
         assert!(w.ctx.take_slice_spent() < 1_000, "frame {frame}: the decode");
     }
     assert_eq!(wrap.shown, [0, 1, 2, 3, 4, 5]);
+}
+
+/// In the browser a spinning BinkWait gives the guest thread's slice up: the
+/// second "not yet" in a spin re-enters BinkWait through NtYieldExecution
+/// (the scheduler runs the other guest threads), and a due frame answers 0
+/// without a yield. Natively (the default) it never yields.
+#[test]
+fn a_spinning_bink_wait_yields_the_thread_only_when_asked() {
+    let yields = Arc::new(AtomicU64::new(0));
+    for on in [false, true] {
+        yields.store(0, Ordering::SeqCst);
+        let y = Arc::clone(&yields);
+        let (mut w, hle, _, _) = world_with(
+            |c| BinkHle::with_clock(Some(Arc::new(Any(synthetic(4, 2, 300, false)))), c),
+            move |d| {
+                d.register_override(
+                    runtime::kernel::function_token(238),
+                    "NtYieldExecution",
+                    move |cpu, ctx, _| {
+                        y.fetch_add(1, Ordering::SeqCst);
+                        cpu.eax = 0;
+                        ctx.memory().ret(cpu, 0)
+                    },
+                );
+            },
+        );
+        hle.set_yield_spin(on);
+        w.put_str(SCRATCH, "intro_60.bik");
+        let (h, _) = w.call(BINK_OPEN, &[SCRATCH, 0]);
+        w.call(BINK_DO_FRAME, &[h]);
+        w.call(BINK_NEXT_FRAME, &[h]);
+        // Not due, the clock standing still: every call answers 1 whether
+        // it yielded on the way or not, with the arguments popped.
+        for _ in 0..5 {
+            assert_eq!(w.call(BINK_WAIT, &[h]), (1, 0), "yield_spin {on}");
+        }
+        // Every call after the first is a spin's repeat: it yields once, and
+        // the re-entered call answers 1 and starts the spin again.
+        assert_eq!(yields.load(Ordering::SeqCst), if on { 4 } else { 0 });
+        // Due: answered at once, no yield.
+        w.clock.0.fetch_add(100, Ordering::SeqCst);
+        assert_eq!(w.call(BINK_WAIT, &[h]), (0, 0));
+        assert_eq!(yields.load(Ordering::SeqCst), if on { 4 } else { 0 });
+    }
 }
 
 /// What one BinkWait costs through the runner (release numbers in the
