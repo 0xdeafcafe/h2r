@@ -24,9 +24,13 @@ use std::ops::Range;
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TriangleMap {
     strip: bool,
-    /// `kept[k]`: triangles kept before position `k`; one longer than the
-    /// positions.
-    kept: Vec<u32>,
+    /// The triangle positions (windows of a strip, chunks of a list) the
+    /// buffer does not keep, ascending: usually none, so a part costs no
+    /// table. Triangles kept before position `k` are `k` less the dropped
+    /// ones before it ([`Self::kept_before`]).
+    dropped: Vec<u32>,
+    /// The triangle positions.
+    positions: u32,
     /// Source indices of the part.
     len: u32,
 }
@@ -40,23 +44,30 @@ impl TriangleMap {
             let (a, b, c) = (t[0], t[1], t[2]);
             a != b && b != c && a != c && vertices.is_none_or(|n| t.iter().all(|&i| usize::from(i) < n))
         };
-        let mut kept = vec![0];
-        let mut n = 0;
+        let mut dropped = Vec::new();
+        let mut positions = 0u32;
         let mut push = |keep: bool| {
-            n += u32::from(keep);
-            kept.push(n);
+            if !keep {
+                dropped.push(positions);
+            }
+            positions += 1;
         };
         if strip {
             raw.windows(3).for_each(|w| push(kept_triangle(w)));
         } else {
             raw.chunks_exact(3).for_each(|t| push(kept_triangle(t)));
         }
-        Self { strip, kept, len: raw.len() as u32 }
+        Self { strip, dropped, positions, len: raw.len() as u32 }
+    }
+
+    /// Triangles kept before position `k` (`k` up to the positions).
+    fn kept_before(&self, k: u32) -> Option<u32> {
+        (k <= self.positions).then(|| k - self.dropped.partition_point(|&d| d < k) as u32)
     }
 
     /// Triangles the native buffer holds for the part.
     pub fn triangles(&self) -> u32 {
-        self.kept.last().copied().unwrap_or(0)
+        self.kept_before(self.positions).unwrap_or(0)
     }
 
     /// Whether the map describes a native range of `native` indices.
@@ -84,11 +95,11 @@ impl TriangleMap {
         if span.start > span.end || span.end > self.len {
             return None;
         }
-        let at = |k: u32| self.kept.get(k as usize).map(|&n| 3 * n);
+        let at = |k: u32| self.kept_before(k).map(|n| 3 * n);
         if self.strip {
             let reversed = span.start % 2 != 0;
             if span.end - span.start < 3 {
-                let k = at(span.start.min(self.kept.len() as u32 - 1))?;
+                let k = at(span.start.min(self.positions))?;
                 return Some((k..k, reversed));
             }
             Some((at(span.start)?..at(span.end - 2)?, reversed))
@@ -135,6 +146,22 @@ impl TriangleMap {
 #[cfg(all(test, feature = "gpu"))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_part_that_drops_nothing_holds_no_table() {
+        let raw: Vec<u16> = (0..300).map(|i| (i % 7) as u16).collect();
+        let clean = TriangleMap::new(&[0, 1, 2, 3, 4, 5], false, None);
+        assert_eq!((clean.dropped.capacity(), clean.triangles()), (0, 2));
+        // A degenerate triangle is the one entry, and the counts after it
+        // are one less.
+        let degenerate = TriangleMap::new(&[0, 1, 2, 3, 3, 5, 6, 7, 8], false, None);
+        assert_eq!(degenerate.dropped, vec![1]);
+        assert_eq!(degenerate.triangles(), 2);
+        assert_eq!(degenerate.span(0..3), Some(0..3));
+        assert_eq!(degenerate.span(3..6), Some(3..3));
+        assert_eq!(degenerate.span(6..9), Some(3..6));
+        assert!(TriangleMap::new(&raw, true, None).dropped.len() <= raw.len());
+    }
 
     /// The native triangles of `raw` as the loaders make them.
     fn native(raw: &[u16], strip: bool) -> Vec<[u16; 3]> {
