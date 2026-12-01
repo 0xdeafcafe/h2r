@@ -91,6 +91,8 @@ mod postprocess {
     pub const COLOURS: u32 = 0xc;
     pub const VECTORS: u32 = 0x14;
     pub const ANIMATIONS: u32 = 0x54;
+    pub const BITMAPS: u32 = 0x4;
+    pub const PARAMETER_BITMAPS: u32 = 0x5c;
 }
 
 /// `c[18]` as the draw takes it: the window as the sprite gives it
@@ -240,36 +242,33 @@ fn refused_template(name: &str) -> &'static str {
     n
 }
 
-/// The image every sprite of the bitmap at `bitmap` cuts from (sprite
-/// `+0`, i16): 0 for a bitmap that is not of sprites, or has none.
-/// Sprites on two images are refused (`sprite_pages`): a system samples
-/// one texture.
-pub fn sprite_page(m: &dyn GuestMemory, bitmap: u32) -> Result<i16, &'static str> {
-    let unread = |_| "bitmap_unread";
-    if m.u16(bitmap).map_err(unread)? != pd::SPRITES {
+/// The image of the bitmap at `bitmap` that the `prt3` at `definition`
+/// draws with. Retail binds one: `0x002243c0` takes the system's bitmap from
+/// the compiled shader's first parameter bitmap (postprocess `+0x5c`, the
+/// `i16` index `0x00224459` reads into the bitmaps block at `+4`, 12-byte
+/// entries), and the shader begin binds that entry's image (`+4`, as
+/// `0x00016f60` sets the slot frame, `0x0001b0a0` wrapping it by the
+/// bitmap's image count at `+0x44`). Nothing in the draw or its callback
+/// reads a sprite's own image (`+0`), so sprites of one sheet on several
+/// images all sample this one, with the windows they hold.
+pub fn sprite_page(m: &dyn GuestMemory, definition: u32, bitmap: u32) -> Result<i16, &'static str> {
+    let unread = |_| "tag_unread";
+    let block = |at: u32| -> Result<(u32, u32), &'static str> {
+        Ok((m.u32(at).map_err(unread)?, m.u32(at.wrapping_add(4)).map_err(unread)?))
+    };
+    let (count, pp) = block(definition.wrapping_add(postprocess::BLOCK))?;
+    if count == 0 {
         return Ok(0);
     }
-    let (count, at) = (m.u32(bitmap + 0x3c).map_err(unread)?, m.u32(bitmap + 0x40).map_err(unread)?);
-    if count > 256 {
-        return Err("bitmap_sequences");
+    let (slots, at) = block(pp.wrapping_add(postprocess::PARAMETER_BITMAPS))?;
+    let index = if slots == 0 { -1 } else { m.u16(at).map_err(unread)? as i16 };
+    let (entries, table) = block(pp.wrapping_add(postprocess::BITMAPS))?;
+    if index < 0 || index as u32 >= entries {
+        return Ok(0);
     }
-    let mut page = None;
-    for s in 0..count {
-        let sequence = at.wrapping_add(s * 0x3c);
-        let (n, sprites) = (m.u32(sequence + 0x34).map_err(unread)?, m.u32(sequence + 0x38).map_err(unread)?);
-        if n > 1024 {
-            return Err("bitmap_sprites");
-        }
-        for k in 0..n {
-            let image = m.u16(sprites.wrapping_add(k * 0x20)).map_err(unread)? as i16;
-            match page {
-                None => page = Some(image),
-                Some(p) if p != image => return Err("sprite_pages"),
-                Some(_) => {}
-            }
-        }
-    }
-    Ok(page.unwrap_or(0))
+    let image = m.u32(table.wrapping_add(12 * index as u32 + 4)).map_err(unread)? as i32;
+    let images = m.u32(bitmap.wrapping_add(0x44)).map_err(|_| "bitmap_unread")?;
+    native_render::layer_pass::frame_image(image as f32, images).map(|i| i as i16).ok_or("bitmap_image")
 }
 
 /// The running map's name (the cache header's, `CACHE_MAP_NAME`).
@@ -293,7 +292,7 @@ pub(crate) fn admit<R: std::io::Read + std::io::Seek>(
     }
     let built = mirror_host::build(m, key)?;
     let tag = Particle::decode_at(&mut Ctx::new(&mut Guest(m)), key.definition).map_err(|_| "tag_unread")?;
-    let page = sprite_page(m, key.bitmap)?;
+    let page = sprite_page(m, key.definition, key.bitmap)?;
     let name = o.map.tag(tag.shader_template.id).ok().and_then(|t| t.name.clone());
     let template = template(name.as_deref())?;
     let mut definition = built.definition;
@@ -530,30 +529,37 @@ mod tests {
     }
 
     const BITMAP: u32 = 0x1000;
-    const SEQUENCES: u32 = 0x1100;
-    const SPRITES: u32 = 0x1200;
+    const SLOTS: u32 = 0x1100;
+    const ENTRIES: u32 = 0x1200;
 
-    /// A sprites bitmap of one sequence whose sprites cut from `images`.
-    fn sheet(images: &[i16]) -> FlatMemory {
+    /// A `prt3` whose compiled shader's parameter bitmap 0 is entry `index`
+    /// of two (images 1 and 3), over a bitmap of `images` images.
+    fn shaded(index: i16, images: u32) -> FlatMemory {
         let mut m = FlatMemory::new(0x1000, 0x1000);
-        m.set_u16(BITMAP, pd::SPRITES).unwrap();
-        m.set_u32(BITMAP + 0x3c, 1).unwrap();
-        m.set_u32(BITMAP + 0x40, SEQUENCES).unwrap();
-        m.set_u32(SEQUENCES + 0x34, images.len() as u32).unwrap();
-        m.set_u32(SEQUENCES + 0x38, SPRITES).unwrap();
-        for (k, &i) in images.iter().enumerate() {
-            m.set_u16(SPRITES + 0x20 * k as u32, i as u16).unwrap();
-        }
+        m.set_u32(PRT3 + 0x8c, 1).unwrap();
+        m.set_u32(PRT3 + 0x90, PP).unwrap();
+        m.set_u32(PP + 0x4, 2).unwrap();
+        m.set_u32(PP + 0x8, ENTRIES).unwrap();
+        m.set_u32(ENTRIES + 4, 1).unwrap();
+        m.set_u32(ENTRIES + 12 + 4, 3).unwrap();
+        m.set_u32(PP + 0x5c, 1).unwrap();
+        m.set_u32(PP + 0x60, SLOTS).unwrap();
+        m.set_u16(SLOTS, index as u16).unwrap();
+        m.set_u32(BITMAP + 0x44, images).unwrap();
         m
     }
 
     #[test]
-    fn a_systems_sprites_cut_from_one_image() {
-        assert_eq!(sprite_page(&sheet(&[2, 2, 2]), BITMAP), Ok(2));
-        assert_eq!(sprite_page(&sheet(&[]), BITMAP), Ok(0));
-        assert_eq!(sprite_page(&sheet(&[0, 1]), BITMAP), Err("sprite_pages"));
-        let mut plain = sheet(&[1]);
-        plain.set_u16(BITMAP, 0).unwrap();
-        assert_eq!(sprite_page(&plain, BITMAP), Ok(0), "not a sprites bitmap");
+    fn a_system_binds_the_one_image_its_shader_names_whatever_its_sprites_say() {
+        // Retail reads the shader's slot (0x00016f60), wrapped by the
+        // bitmap's image count (0x0001b0a0); a sprite's own image is never read.
+        assert_eq!(sprite_page(&shaded(0, 4), PRT3, BITMAP), Ok(1));
+        assert_eq!(sprite_page(&shaded(1, 4), PRT3, BITMAP), Ok(3));
+        assert_eq!(sprite_page(&shaded(1, 2), PRT3, BITMAP), Ok(1), "3 wraps over 2 images");
+        assert_eq!(sprite_page(&shaded(1, 0), PRT3, BITMAP), Err("bitmap_image"), "no images");
+        assert_eq!(sprite_page(&shaded(-1, 4), PRT3, BITMAP), Ok(0), "no parameter bitmap");
+        let mut bare = shaded(0, 4);
+        bare.set_u32(PRT3 + 0x8c, 0).unwrap();
+        assert_eq!(sprite_page(&bare, PRT3, BITMAP), Ok(0), "no compiled shader");
     }
 }
