@@ -345,7 +345,7 @@ and nothing to change.
   (`HostVariantExt`).
 - `boot::variant_ext`: `in_game`, `decide`, `key`, `part` (alone, System
   Link, Live host, Live guest), `heard` and `wait_for_host` (the guest's
-  poll), the `Transport` feature on `GAME_ACTIVATE`, `Decision`,
+  poll; one read with no wait in the browser), the `Transport` feature on `GAME_ACTIVATE`, `Decision`,
   `Vitality`. `skulls_custom`'s tick applies Low Gravity times the
   variant's gravity through `gravity_step`.
 - Movement speed: `variant_ext::{Speed, Decision::speed, scale_player_speeds}`,

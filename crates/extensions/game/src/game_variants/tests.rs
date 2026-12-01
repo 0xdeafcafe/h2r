@@ -5,6 +5,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
+use std::time::Duration;
 
 use content::Sha256;
 use variants::ext::{Mode, Script};
@@ -492,6 +493,44 @@ fn the_live_refresh_saves_each_variant_with_its_script() {
     super::refresh_from(&s, |_| Err(FetchError::Offline), |_, _| Err(FetchError::NotFound));
     assert_eq!(s.lock().unwrap().entries().len(), 2);
     let _ = std::fs::remove_dir_all(&root);
+}
+
+/// The browser's refresh: reads that answer "not yet" are asked again at
+/// the next step, never waited on, and the store ends as the blocking
+/// refresh leaves it, in memory.
+#[test]
+fn a_stepped_live_refresh_asks_again_until_answered_and_fills_an_in_memory_store() {
+    use live_hle::game_variants::FetchError;
+    use std::cell::Cell;
+    let blob = ir(6);
+    let s = Mutex::new(Store::in_memory());
+    let listed = vec![live("v1", "Tag", Some(blob.as_slice())), live("v2", "Plain", None)];
+    let (lists, fetches) = (Cell::new(0), Cell::new(0));
+    let list = |w: Duration| {
+        assert!(w.is_zero(), "a step never waits");
+        lists.set(lists.get() + 1);
+        if lists.get() < 3 { Err(FetchError::Timeout(0)) } else { Ok(listed.clone()) }
+    };
+    let fetch = |_: &str, w: Duration| {
+        assert!(w.is_zero(), "a step never waits");
+        fetches.set(fetches.get() + 1);
+        if fetches.get() < 2 { Err(FetchError::Timeout(0)) } else { Ok(blob.clone()) }
+    };
+    let mut r = super::Refresh::default();
+    let mut steps = 0;
+    while !r.step(&s, list, fetch) {
+        steps += 1;
+        assert!(steps < 10);
+    }
+    assert_eq!((lists.get(), fetches.get(), steps), (3, 2, 3));
+    let s = s.lock().unwrap();
+    assert_eq!(s.entries().len(), 2);
+    assert_eq!(s.script(prefix(&Sha256::of(&blob))), Some(blob.as_slice()));
+
+    // Offline: done at once, nothing kept.
+    let empty = Mutex::new(Store::in_memory());
+    assert!(super::Refresh::default().step(&empty, |_| Err(FetchError::Offline), |_, _| Err(FetchError::NotFound)));
+    assert!(empty.lock().unwrap().entries().is_empty());
 }
 
 #[test]

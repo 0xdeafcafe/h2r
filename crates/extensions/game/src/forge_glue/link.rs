@@ -145,9 +145,7 @@ impl HleTransport {
             let hle = Arc::clone(hle);
             let slot = Arc::clone(&relay.link);
             let asked = session;
-            let _ = background::spawn("forge-relay", move || {
-                connect_relay(hle, asked, slot);
-            });
+            start_relay(hle, asked, slot);
         }
         Some(Arc::clone(&relay.link))
     }
@@ -155,26 +153,84 @@ impl HleTransport {
 
 /// Asks the Live worker for the session's relay URL and token until it
 /// answers, connects, and puts the link in `slot`. Gives up after
-/// [`RELAY_TRIES`] answers that refuse, leaving the direct path alone.
-fn connect_relay(
-    hle: Arc<live_hle::Hle>,
-    session: String,
-    slot: Arc<Mutex<Option<coop::relay::RelayLink>>>,
-) {
-    for _ in 0..RELAY_TRIES {
-        if let Some(Ok((url, token))) = hle.coop_relay(&session, std::time::Duration::from_secs(2)) {
-            match coop::relay::RelayLink::connect(&url, &token) {
-                Ok(link) => {
-                    *slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(link);
-                    logging::info!(target: "forge", "the co-op relay of session {session} is up");
-                    return;
-                }
-                Err(e) => logging::info!(target: "forge", "the co-op relay of session {session}: {e}"),
+/// [`RELAY_TRIES`] tries that refuse, leaving the direct path alone.
+/// Natively a background thread that waits up to 2 s for each answer and
+/// sleeps [`RELAY_PAUSE`] between tries.
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+fn start_relay(hle: Arc<live_hle::Hle>, session: String, slot: Arc<Mutex<Option<coop::relay::RelayLink>>>) {
+    let _ = background::spawn("forge-relay", move || {
+        for _ in 0..RELAY_TRIES {
+            if try_relay(&hle, &session, &slot, std::time::Duration::from_secs(2)) == Try::Up {
+                return;
             }
+            std::thread::sleep(RELAY_PAUSE);
         }
-        std::thread::sleep(std::time::Duration::from_millis(500));
+    });
+}
+
+/// [`start_relay`] in the browser, whose one thread can neither wait nor
+/// sleep: a `background::every` job, one try each [`RELAY_PAUSE`]. A try
+/// takes the answer the worker gave since the last one
+/// (`live_hle::Hle::coop_relay` never waits there). A try that finds the
+/// request still in flight counts a fifth of one that refuses, so the job
+/// gives up after about as long as the native connector's tries take.
+#[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+fn start_relay(hle: Arc<live_hle::Hle>, session: String, slot: Arc<Mutex<Option<coop::relay::RelayLink>>>) {
+    let mut spent = 0;
+    let _ = background::every("forge-relay", RELAY_PAUSE, move || {
+        spent += match try_relay(&hle, &session, &slot, std::time::Duration::ZERO) {
+            Try::Up => return background::Flow::Stop,
+            Try::Pending => 1,
+            Try::Refused => 5,
+        };
+        if spent < RELAY_TRIES * 5 {
+            background::Flow::Continue
+        } else {
+            background::Flow::Stop
+        }
+    });
+}
+
+/// What one relay try came to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Try {
+    /// The link is in the slot.
+    Up,
+    /// No answer yet: the worker still has the request (the browser's
+    /// reads never wait).
+    Pending,
+    /// An answer that refuses, no answer within a wait, or a connect that
+    /// failed.
+    Refused,
+}
+
+/// One try: the session's relay URL and token (waiting at most `wait`),
+/// then the connect.
+fn try_relay(
+    hle: &live_hle::Hle,
+    session: &str,
+    slot: &Mutex<Option<coop::relay::RelayLink>>,
+    wait: std::time::Duration,
+) -> Try {
+    let Some(answer) = hle.coop_relay(session, wait) else {
+        return if wait.is_zero() { Try::Pending } else { Try::Refused };
+    };
+    let Ok((url, token)) = answer else { return Try::Refused };
+    match coop::relay::RelayLink::connect(&url, &token) {
+        Ok(link) => {
+            *slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(link);
+            logging::info!(target: "forge", "the co-op relay of session {session} is up");
+            Try::Up
+        }
+        Err(e) => {
+            logging::info!(target: "forge", "the co-op relay of session {session}: {e}");
+            Try::Refused
+        }
     }
 }
+
+/// The pause between relay tries.
+const RELAY_PAUSE: std::time::Duration = std::time::Duration::from_millis(500);
 
 /// The relay's answers that refuse before the connector gives up: the
 /// flag the host sets may still be on its way to the server.

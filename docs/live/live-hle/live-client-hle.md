@@ -439,9 +439,22 @@ network"). A read never runs it: running the queue from inside a read
 would run every queued job and service under whatever lock the read's
 caller holds, which panics on a second lock of a `Mutex` or borrow of a
 `RefCell`. The worker runs between steps, and the read made on a later
-step takes the answer. A read made once, such as a guest's
-`host_variant_ext` at game start, takes the "not yet" answer: the server's
-answer reaches the cache for the next one.
+step takes the answer. The host's callers poll there in place of
+waiting: the co-op watchers, the Forge relay's connector and the game
+variants' refresh are `background::every` jobs
+([background-work.md](../../runtime/background/background-work.md)), each
+read taking the answer the one before asked for.
+
+A read made once cannot poll: a game start reads the joined host's
+advertisement (`host_variant_ext`, `host_skulls`, `host_rules`,
+`host_firefight`) and must answer before the game copies its options. So
+in the browser `Hle::tick` reads the joined session every
+`live_hle::JOINED_FRESH` (500 ms) while this console has joined one, and
+the start's read takes the cache that keeps: the host's advertisement at
+most that old plus a round trip. A guest's `variant_ext::wait_for_host`
+there asks once; options the host published for another game (it had not
+yet put this one's on its session) are let go, and the guest plays the
+game's own rules.
 
 ### Outages
 

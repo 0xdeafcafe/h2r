@@ -300,7 +300,13 @@ struct Asks {
     rules_ir: client::Asked<String>,
     game_variants: client::Asked<()>,
     presence: client::Asked<()>,
+    /// When [`Hle::tick`] last read the joined session ([`JOINED_FRESH`]).
+    joined_read: Mutex<Option<timeline::host_clock::Instant>>,
 }
+/// How often [`Hle::tick`] reads the joined session again where reads
+/// never wait (the browser), so a read at a game's start finds the host's
+/// latest advertisement already in.
+pub const JOINED_FRESH: std::time::Duration = std::time::Duration::from_millis(500);
 impl Hle {
     /// Record every Live entry the guest calls onto `tape`, or answer them
     /// from it (a client film's replay, [`tape`]). Set once, before the
@@ -421,10 +427,21 @@ impl Hle {
     /// Once a frame, from a host whose Live worker has no thread of its
     /// own (the browser): lets the worker's heartbeat go when due.
     /// Natively it does nothing.
+    ///
+    /// Where reads never wait ([`client::Waits::Poll`]) it also reads the
+    /// joined session every [`JOINED_FRESH`] ([`Hle::joined`], no wait):
+    /// each read takes the answer to the one before and asks again, so the
+    /// host's advertisement (its skulls, variant options, rules and
+    /// Firefight match) is at most that old plus a round trip when the
+    /// game's start reads it, which it cannot wait for there.
     pub fn tick(&self) {
         let service = self.lock().service().cloned();
         if let Some(service) = service {
             service.tick();
+        }
+        let now = timeline::host_clock::Instant::now();
+        if client::WAITS.keeps_unanswered() && due(&self.asks.joined_read, now, JOINED_FRESH) {
+            let _ = self.joined(std::time::Duration::ZERO);
         }
     }
     /// Reads the accounts file again (after [`account_setup::save`]), so a
@@ -1004,7 +1021,10 @@ impl Hle {
     /// Co-op ping, the host's side: keeps the QoS responder up (it answers
     /// the guest's pings), and returns the slowest round trip a guest
     /// reported in the last `fresh`.
+    /// The browser is never a QoS responder (it has no UDP), so there it
+    /// only reads what was reported: nothing.
     pub fn guest_ping(&self, fresh: std::time::Duration) -> Option<u16> {
+        #[cfg(not(target_arch = "wasm32"))]
         if let Err(e) = self.network.ensure_responder() {
             eprintln!("live: co-op ping: the QoS responder did not start: {e}");
         }
@@ -1568,4 +1588,38 @@ fn perform(
         }
     };
     (performed, outputs)
+}
+
+/// Whether something done every `every`, last at `last`, is due at `now`;
+/// when it is, `now` becomes its last time.
+fn due(
+    last: &Mutex<Option<timeline::host_clock::Instant>>,
+    now: timeline::host_clock::Instant,
+    every: std::time::Duration,
+) -> bool {
+    let mut last = last.lock().unwrap_or_else(|e| e.into_inner());
+    if last.is_some_and(|at| now.saturating_duration_since(at) < every) {
+        return false;
+    }
+    *last = Some(now);
+    true
+}
+
+#[cfg(test)]
+mod due_tests {
+    use super::*;
+
+    /// The tick's read of the joined session goes at the first tick, then
+    /// once each period.
+    #[test]
+    fn a_periodic_read_is_due_first_and_then_once_a_period() {
+        let last = Mutex::new(None);
+        let t0 = timeline::host_clock::Instant::now();
+        let ms = std::time::Duration::from_millis;
+        assert!(due(&last, t0, JOINED_FRESH));
+        assert!(!due(&last, t0 + ms(100), JOINED_FRESH));
+        assert!(!due(&last, t0 + JOINED_FRESH - ms(1), JOINED_FRESH));
+        assert!(due(&last, t0 + JOINED_FRESH, JOINED_FRESH));
+        assert!(!due(&last, t0 + JOINED_FRESH + ms(1), JOINED_FRESH));
+    }
 }

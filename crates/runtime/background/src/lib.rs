@@ -168,6 +168,34 @@ where
     }
 }
 
+/// Calls `f` now and then every `period` until it answers [`Flow::Stop`]:
+/// work that polls (a retry, a refresh, a watcher). Natively a [`spawn`]ed
+/// thread that sleeps `period` between calls. In the browser no thread can
+/// sleep, so [`run_queued`] calls `f` at the start of the first step and
+/// then at the first step at least `period` after its last call, by the
+/// host's clock (`timeline::host_clock`). `f` must not wait for anything
+/// the page runs: take what is there and come back next time.
+pub fn every<F>(name: impl Into<String>, period: std::time::Duration, f: F) -> io::Result<()>
+where
+    F: FnMut() -> Flow + Send + 'static,
+{
+    #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+    {
+        let mut f = f;
+        spawn(name, move || {
+            while f() == Flow::Continue {
+                std::thread::sleep(period);
+            }
+        })
+        .map(drop)
+    }
+    #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+    {
+        page::every(name.into(), period, f);
+        Ok(())
+    }
+}
+
 /// The browser's background: one thread, so a job waits in a queue until
 /// the page runs it between frames, or until its [`Job::join`]. Built on
 /// every target so its tests run natively.
@@ -316,6 +344,31 @@ mod page {
         lock(&SERVICES).push(Arc::new(Mutex::new(Some(Box::new(service)))));
     }
 
+    /// [`super::every`] in the browser: a service whose turn calls `f`
+    /// when `period` has passed since its last call (at once the first
+    /// time). A call is not a message handled: a [`recv`] keeps no `every`
+    /// service turning, and takes what `f` sent with its last `try_recv`.
+    pub fn every(name: String, period: std::time::Duration, mut f: impl FnMut() -> super::Flow + Send + 'static) {
+        use timeline::host_clock::Instant;
+        let mut due: Option<Instant> = None;
+        let service = move || {
+            let now = Instant::now();
+            if due.is_some_and(|d| now < d) {
+                return (true, false);
+            }
+            let observe = *lock(&OBSERVE);
+            if let Some(observe) = observe {
+                observe(&name);
+            }
+            if f() == super::Flow::Stop {
+                return (false, false);
+            }
+            due = Some(Instant::now() + period);
+            (true, false)
+        };
+        lock(&SERVICES).push(Arc::new(Mutex::new(Some(Box::new(service)))));
+    }
+
     impl<T: Send> Job<T> {
         pub fn join(self) -> std::thread::Result<T> {
             self.slot.run();
@@ -392,6 +445,35 @@ mod page {
             drop(tx);
             run_queued();
             assert!(lock(&SERVICES).is_empty(), "a service with no senders is dropped");
+        }
+
+        /// An `every` job runs at the first step, then only once its period
+        /// has passed, until it stops; a `recv` does not keep it turning.
+        #[test]
+        fn a_page_every_job_runs_when_due_until_it_stops() {
+            let _serial = lock(&SERIAL);
+            static RAN: AtomicU32 = AtomicU32::new(0);
+            every("slow".into(), std::time::Duration::from_secs(3600), || {
+                RAN.fetch_add(1, Ordering::SeqCst);
+                crate::Flow::Continue
+            });
+            run_queued();
+            run_queued();
+            assert_eq!(RAN.load(Ordering::SeqCst), 1, "once, then not before its period");
+            let (_kept, never) = std::sync::mpsc::channel::<u32>();
+            assert!(recv(&never).is_err(), "a recv does not spin on it");
+            lock(&SERVICES).clear();
+
+            static FAST: AtomicU32 = AtomicU32::new(0);
+            every("fast".into(), std::time::Duration::ZERO, || {
+                let n = FAST.fetch_add(1, Ordering::SeqCst) + 1;
+                if n == 3 { crate::Flow::Stop } else { crate::Flow::Continue }
+            });
+            for _ in 0..5 {
+                run_queued();
+            }
+            assert_eq!(FAST.load(Ordering::SeqCst), 3, "a step each until it stopped");
+            assert!(lock(&SERVICES).is_empty(), "a stopped job is dropped");
         }
 
         /// A page `recv` runs the services until its reply comes, and errs,
@@ -547,6 +629,20 @@ mod tests {
             hs.into_iter().map(|h| h.join().unwrap()).sum()
         });
         assert_eq!(sum, 3);
+    }
+
+    #[test]
+    fn an_every_thread_calls_until_it_stops() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut n = 0;
+        every("bg-every", std::time::Duration::from_millis(1), move || {
+            n += 1;
+            tx.send(n).unwrap();
+            if n == 3 { Flow::Stop } else { Flow::Continue }
+        })
+        .unwrap();
+        let got: Vec<u32> = rx.iter().collect();
+        assert_eq!(got, vec![1, 2, 3], "and its sender went with it");
     }
 
     #[cfg(target_vendor = "apple")]

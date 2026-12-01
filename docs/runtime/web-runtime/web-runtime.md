@@ -572,6 +572,19 @@ services call `Hle::tick` between steps (`services::service`):
   it takes what is there, keeps an unanswered request, and a read on a
   later step takes its answer
   ([live-client-hle.md](../../live/live-hle/live-client-hle.md#host-facing-reads)).
+  `Hle::tick` also reads the joined session every `live_hle::JOINED_FRESH`,
+  so a game start's one read finds the host's advertisement in.
+- The plan's Live features that poll or wait on threads natively are
+  `background::every` jobs here
+  ([background-work.md](../background/background-work.md)): the co-op
+  pinger and guest watcher (`coop_live::start_watchers`), the Forge
+  relay's connector (`forge_glue::link::start_relay`) and the game
+  variants' refresh (`game_variants::Refresh`). A sign-in screen's account
+  call (`account_setup::Job`) is a queued job. A guest's start asks for its
+  host's variant options once (`variant_ext::wait_for_host`).
+- With no data root the game variant store is in memory and no saves are
+  ported (`game_variants::install`), and the Custom Game browser's filters
+  last for the run (`custom_games::browser_filters::install`).
 - Its timers read the page's clock (`timeline::host_clock`).
 - Its random bytes (XNet's keys and nonces) come from the page's seed,
   `live_hle::seed_random`, a xoshiro256** stream (`network::seeded`).
@@ -580,7 +593,8 @@ services call `Hle::tick` between steps (`services::service`):
   `accountsFile`).
 - The region QoS echoes (`client.rs`, a thread each) and the QoS
   measurement (`qos::measure`, UDP) do not run there, so a matchmaking
-  probe fails; the browser is never a QoS responder.
+  probe fails; the browser is never a QoS responder (`Hle::guest_ping`
+  starts none), and a co-op ping has no answer.
 
 The title's own sockets are in memory (`crates/live/live-hle/src/host_memory.rs`):
 datagram sockets open, bind (port 0 takes a free one) and send, so the
@@ -687,6 +701,11 @@ into these sockets (`host_memory::deliver`); that does not exist.
   Live, and its host tests (the wire, the queueing between steps, the
   waiting sends, the close, the relay's ticket route; `cargo xtask test -p
   web-runtime -E 'test(net::)'`) have not been run.
+- The plan's Live features on wasm32: the `every` jobs, the queued
+  account call and the browser branch of `variant_ext::wait_for_host` are
+  `cfg` paths that have not been compiled for wasm32 or run in a page. The
+  plan registering with Live and no data root is tested natively
+  (`game::plan::tests`).
 
 - That the adapter's default limits and features cover every native
   stage: only the title screen has been drawn.

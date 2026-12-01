@@ -208,3 +208,44 @@ pub fn register_game(features: &mut hooks::Registry, host: Host<'_>) -> anyhow::
         native_sources,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The browser's plan (`web_runtime::services::install_plan`): the
+    /// page's switches, no data root, packages or disc, no telemetry, and
+    /// a Live HLE signed in to a server. It registers, and the features
+    /// Live turns on keep off the filesystem with no data root.
+    #[test]
+    fn the_browser_plan_registers_with_live_and_no_data_root() {
+        let rt = Runtime::new(runtime::Guest::new(), runtime::Dispatch::default());
+        let live = live_hle::Hle::new(live_hle::LiveConfig {
+            enabled: true,
+            server_url: Some("https://live.example".into()),
+            ..Default::default()
+        })
+        .unwrap();
+        let switches = crate::registration::profile_switches(hooks::Switches::defaults(), false);
+        let mut features = hooks::Registry::new(switches);
+        let nowhere = Path::new("");
+        let game = register_game(
+            &mut features,
+            Host {
+                rt: &rt,
+                vfs: None,
+                settings: Some(memory_settings()),
+                data_root: nowhere,
+                packages: nowhere,
+                disc: nowhere,
+                live: Some(live),
+                telemetry: Err("the browser has no telemetry transport".to_owned()),
+                xa: None,
+                presents: false,
+            },
+        );
+        assert!(game.is_ok(), "{:#}", game.err().unwrap());
+        let store = crate::game_variants::store();
+        assert!(store.lock().unwrap().root().is_none(), "the game variant store is in memory");
+    }
+}

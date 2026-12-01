@@ -540,6 +540,12 @@ at the next open) it is written as its bundle and the pending file goes.
   fetch fails). The next load lists them, and
   a later game, offline or on System Link, finds the script on disk.
   Offline or signed out, a line says why and the store keeps what it had.
+  In the browser the refresh is a `game_variants::Refresh` stepped by a
+  `background::every` job, each read asked again at the next step until
+  its answer comes or its wait has passed
+  ([web-runtime.md](../../runtime/web-runtime/web-runtime.md), "The
+  network"); with no data root the store is in memory and nothing is
+  ported.
 - **Porting.** At boot, on a thread of its own, every saved variant under
   `UDATA\4D530064` (`variants::save::SaveStore`) not yet ported becomes
   a bundle under `ported/` (`variants::portable::port`), keyed by the

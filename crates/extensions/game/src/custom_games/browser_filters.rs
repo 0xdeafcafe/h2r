@@ -62,15 +62,17 @@ pub fn install(
     let Some(hle) = hle.filter(|h| h.config().enabled && h.config().server_url.is_some()) else {
         return Ok(());
     };
-    let path = data_root.join(FILE);
-    let filters = match load(&path) {
-        Ok(filters) => filters,
-        Err(error) => {
+    // A host with no data root (the browser) keeps the filters for the run
+    // only: no file to read or write.
+    let path = (!data_root.as_os_str().is_empty()).then(|| data_root.join(FILE));
+    let filters = match &path {
+        None => BrowserFilters::default(),
+        Some(path) => load(path).unwrap_or_else(|error| {
             logging::warn!(target: "custom_games", "{}: {error}", path.display());
             BrowserFilters::default()
-        }
+        }),
     };
-    let browser = Arc::new(Browser::new(filters.clone(), Some(path), Some(hle)));
+    let browser = Arc::new(Browser::new(filters.clone(), path, Some(hle)));
     let page = Arc::new(page(Arc::clone(&browser), Vec::new()));
     if registry.add(&KitTexts(Arc::clone(&page)))?
         && registry.add(&page.class())?

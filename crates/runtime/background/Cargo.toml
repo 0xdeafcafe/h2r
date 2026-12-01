@@ -6,6 +6,9 @@ version.workspace = true
 license.workspace = true
 
 [dependencies]
+# The host's clock (std's natively, the page's on wasm32): when an `every`
+# job is due in the browser.
+timeline = { path = "../timeline" }
 
 [target.'cfg(any(target_os = "linux", target_os = "android"))'.dependencies]
 # setpriority: a thread's own nice value on Linux.

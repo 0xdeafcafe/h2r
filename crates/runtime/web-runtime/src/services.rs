@@ -644,11 +644,11 @@ mod enabled {
     /// `game::registration`'s `register_core` and `register_late`, the
     /// render stream, Forge and the simulation), with the page's services:
     /// the kernel's VFS for files, XAPI with the page's pads, settings in
-    /// memory, no Live HLE and no telemetry transport (the network's
-    /// transport is installed, `crate::net`, but the HLE's HTTP worker is a
-    /// thread and its timers read std's clock, neither of which a wasm32
-    /// worker has: docs/runtime/web-runtime/web-runtime.md, "The network") and the
-    /// canvas as the presenter (`presents`). The sim's clock is the page's
+    /// memory, no data root, the Live HLE when the page gives `live`
+    /// ([`install_live`]; its worker and the plan's Live features run
+    /// between steps: docs/runtime/web-runtime/web-runtime.md, "The
+    /// network"), no telemetry transport and the canvas as the presenter
+    /// (`presents`). The sim's clock is the page's
     /// (`PageClock::install_host_clock`, before the machine).
     fn install_plan(
         rt: &Arc<Runtime>,

@@ -127,7 +127,7 @@ pub async fn steps_within(
     limit: Option<std::time::Duration>,
 ) -> EntryResult {
     let copy = GuestCall::new(guest_layout::points::CACHE_COPY_STEP.base);
-    let began = std::time::Instant::now();
+    let began = timeline::host_clock::Instant::now();
     let mut eax = cx.call(copy.clone()).await?.eax;
     for _ in 1..steps {
         if limit.is_some_and(|l| began.elapsed() >= l) {

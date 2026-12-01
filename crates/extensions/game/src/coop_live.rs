@@ -1826,23 +1826,33 @@ async fn open_then_tick(cx: Cx, loader: u32) -> Result<Ret, EntryError> {
 /// The guest watcher: once a second, while this console is in a squad
 /// session with a second machine and is not its host, asks the HLE which
 /// session it joined (no guest memory is held).
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
 fn watch(lobby: std::sync::Weak<Lobby>, live: Arc<dyn Live>, stop: Arc<AtomicBool>) {
     while !stop.load(Ordering::SeqCst) {
-        std::thread::sleep(std::time::Duration::from_secs(1));
+        std::thread::sleep(WATCH_EVERY);
         let Some(lobby) = lobby.upgrade() else { return };
-        if lobby.role() == Role::Host {
-            continue;
-        }
-        let in_lobby = lobby
-            .session()
-            .is_some_and(|s| s.peers >= 2 && !s.is_host());
-        if in_lobby || matches!(lobby.role(), Role::Guest(_)) {
-            lobby.joined(&live.joined());
-        }
+        watch_once(&lobby, &*live);
+    }
+}
+
+/// How often the guest watcher asks.
+const WATCH_EVERY: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// One look of the guest watcher.
+fn watch_once(lobby: &Lobby, live: &dyn Live) {
+    if lobby.role() == Role::Host {
+        return;
+    }
+    let in_lobby = lobby
+        .session()
+        .is_some_and(|s| s.peers >= 2 && !s.is_host());
+    if in_lobby || matches!(lobby.role(), Role::Guest(_)) {
+        lobby.joined(&live.joined());
     }
 }
 
 /// The pinger: a round of [`Lobby::ping_once`] every [`PING_EVERY`].
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
 fn pinger(lobby: std::sync::Weak<Lobby>, stop: Arc<AtomicBool>) {
     while !stop.load(Ordering::SeqCst) {
         std::thread::sleep(PING_EVERY);
@@ -1910,7 +1920,16 @@ pub fn install(
             lobby: Arc::clone(&lobby),
         })
         .map_err(|e| anyhow::anyhow!("coop-live: {e}"))?;
-    let weak = Arc::downgrade(&lobby);
+    start_watchers(Arc::downgrade(&lobby), live)?;
+    Ok(true)
+}
+
+/// The pinger and the guest watcher: a thread each natively. The browser
+/// has one thread, where a spawn is refused and a sleep panics, so there
+/// they are `background::every` jobs the page runs between steps
+/// (docs/runtime/web-runtime/web-runtime.md, "The network").
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+fn start_watchers(weak: std::sync::Weak<Lobby>, live: Arc<dyn Live>) -> std::io::Result<()> {
     let stop = Arc::new(AtomicBool::new(false));
     {
         let (weak, stop) = (weak.clone(), Arc::clone(&stop));
@@ -1921,7 +1940,27 @@ pub fn install(
     std::thread::Builder::new()
         .name("h2-coop-watch".into())
         .spawn(move || watch(weak, live, stop))?;
-    Ok(true)
+    Ok(())
+}
+
+#[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+fn start_watchers(weak: std::sync::Weak<Lobby>, live: Arc<dyn Live>) -> std::io::Result<()> {
+    use background::Flow;
+    let ping = weak.clone();
+    background::every("h2-coop-ping", PING_EVERY, move || match ping.upgrade() {
+        Some(lobby) => {
+            lobby.ping_once();
+            Flow::Continue
+        }
+        None => Flow::Stop,
+    })?;
+    background::every("h2-coop-watch", WATCH_EVERY, move || match weak.upgrade() {
+        Some(lobby) => {
+            watch_once(&lobby, &*live);
+            Flow::Continue
+        }
+        None => Flow::Stop,
+    })
 }
 
 /// The three screens' classes over `lobby`: the host's (Start starts),

@@ -39,7 +39,6 @@
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use timeline::host_clock::Instant;
 
 use hooks::{BuildError, Builder, Flow, Manifest};
 use live_hle::HostVariantExt;
@@ -377,11 +376,30 @@ pub fn part(session: Option<(&Session, u32)>) -> Part {
 
 /// Asks `ask` (the HLE, waiting at most its argument) until the host's
 /// options are for this variant, for at most `budget`.
+///
+/// In the browser the game's start cannot wait: its one thread runs the
+/// Live worker between steps, and a sleep there panics. It asks once,
+/// with no wait, and takes the joined session as `live_hle::Hle::tick`
+/// last read it (every `live_hle::JOINED_FRESH`); options for another
+/// game there are let go, and the guest plays the game's own rules.
+#[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+pub fn wait_for_host(own: u64, _budget: Duration, ask: impl Fn(Duration) -> HostVariantExt) -> Heard {
+    match heard(&ask(Duration::ZERO), own) {
+        Heard::Wait => Heard::Nothing(
+            "the host's session named another variant at this start, which the browser cannot wait out".into(),
+        ),
+        h => h,
+    }
+}
+
+/// Natively the start waits for the host, polling.
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
 pub fn wait_for_host(
     own: u64,
     budget: Duration,
     ask: impl Fn(Duration) -> HostVariantExt,
 ) -> Heard {
+    use timeline::host_clock::Instant;
     let until = Instant::now() + budget;
     loop {
         let left = until.saturating_duration_since(Instant::now());

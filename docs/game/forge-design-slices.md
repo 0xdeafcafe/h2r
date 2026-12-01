@@ -298,7 +298,8 @@ its URL and `sessions.relay` token from `Hle::coop_relay`) for two
 machines that cannot reach each other directly: the host's
 advertisements say the session runs while it does (`flags: "forge"`,
 `Hle::set_forge`), which is what the relay admits, and a lane's relay
-connects on a thread of its own so the game never waits on it.
+connects on a background job of its own so the game never waits on it
+(in the browser a `background::every` job, one try each 500 ms).
 `forge_glue/link.rs`'s tests run the whole of it over a
 fake co-op link: the session opens on both sides, a placement on the
 host reaches the guest, a late guest gets a lane and a leaving one

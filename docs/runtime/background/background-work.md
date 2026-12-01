@@ -1,7 +1,7 @@
 # Background work
 
 Status: Built.
-Code: `crates/runtime/background/src/lib.rs` (`background::spawn`, `Job`, `serve`, `Flow`, `recv`, `run_queued`, `spawn_scoped`, `lower_current`, `workers`), `crates/runtime/web-runtime/src/machine.rs` (`WebMachine::step`). Tests: the crate's own (`cargo test -p background`).
+Code: `crates/runtime/background/src/lib.rs` (`background::spawn`, `Job`, `serve`, `every`, `Flow`, `recv`, `run_queued`, `spawn_scoped`, `lower_current`, `workers`), `crates/runtime/web-runtime/src/machine.rs` (`WebMachine::step`). Tests: the crate's own (`cargo test -p background`).
 Switch: `H2_BACKGROUND_THREADS` (unset: a quarter of the cores), listed in [switches.md](../switches.md).
 
 Work in the game process that nothing on the frame waits for runs on
@@ -29,6 +29,15 @@ starts lowers itself.
   batch and answers `Flow::Continue` or `Flow::Stop`; the service ends
   then or when its senders are gone. A browser service's senders never
   block on it (`try_send`, an unbounded channel, `try_recv` replies).
+- Work that polls (a retry, a refresh, a watcher) is a
+  `background::every(name, period, f)`: `f` is called at once and then
+  every `period` until it answers `Flow::Stop`. Natively a spawned thread
+  sleeps `period` between calls. In the browser no thread can sleep (std's
+  `thread::sleep` panics there), so `run_queued` calls `f` at the first
+  step and then at the first step at least `period` after its last call,
+  by the host's clock (`timeline::host_clock`). `f` takes what is there and
+  returns; a call is not a message handled, so `recv` keeps no `every`
+  job turning.
 - A job that must wait for a service's answer calls
   `background::recv(&receiver)`: natively `recv`, in the browser it gives
   the services their messages until the answer comes, and errs when none
@@ -73,6 +82,9 @@ starts lowers itself.
 | `film-upload` | `crates/extensions/game/src/theater.rs` | a host film's upload |
 | `h2-mods` | `crates/extensions/game/src/mods_screen.rs` | the mod list reader ([maps.md](../../formats/content/maps.md)) |
 | `cloud-saves` | `crates/live/cloud-saves/src/engine.rs` (`Worker::spawn`) | pushing changed saves |
+| `forge-relay` | `crates/extensions/game/src/forge_glue/link.rs` (`start_relay`) | connecting the Live session's co-op relay for the Forge lanes: a job that waits for each answer natively, an `every` job of one try each 500 ms in the browser |
+| `h2-coop-ping`, `h2-coop-watch`, `h2-game-variants-live` (browser) | `crates/extensions/game/src/coop_live.rs` (`start_watchers`), `game_variants/mod.rs` (`start_refresh`) | `every` jobs in the browser only; natively these are threads of their own at the default priority |
+| `h2-live-setup` (browser) | `crates/live/live-hle/src/account_setup.rs` (`Job::spawn`) | a sign-in screen's account call; natively a thread of its own |
 
 ## Rules and limits
 

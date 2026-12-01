@@ -556,6 +556,8 @@ pub fn shared_accounts_path(session_accounts: &Path) -> Option<PathBuf> {
 }
 
 /// One setup call on its own thread, polled from the game's frame loop.
+/// In the browser, which has one thread, a `background::spawn` job the page
+/// runs between steps (its request a synchronous one there).
 pub struct Job<T> {
     result: Mutex<mpsc::Receiver<T>>,
 }
@@ -563,12 +565,16 @@ pub struct Job<T> {
 impl<T: Send + 'static> Job<T> {
     pub fn spawn(work: impl FnOnce() -> T + Send + 'static) -> Self {
         let (tx, rx) = mpsc::channel();
+        let run = move || {
+            let _ = tx.send(work());
+        };
+        #[cfg(not(target_arch = "wasm32"))]
         std::thread::Builder::new()
             .name("h2-live-setup".into())
-            .spawn(move || {
-                let _ = tx.send(work());
-            })
+            .spawn(run)
             .expect("spawning the setup thread");
+        #[cfg(target_arch = "wasm32")]
+        let _ = background::spawn("h2-live-setup", run);
         Job {
             result: Mutex::new(rx),
         }

@@ -38,7 +38,9 @@ workspace_library(
     package = "background",
     tree = ":lib-tree",
     version = "0.1.0",
-    deps = [] + select({
+    deps = [
+        "//crates/runtime/timeline:timeline",
+    ] + select({
         "config//os:linux": [
             "//third-party/rust:libc",
         ],
@@ -56,7 +58,9 @@ workspace_test(
     package = "background",
     tree = ":test-tree",
     version = "0.1.0",
-    deps = [] + select({
+    deps = [
+        "//crates/runtime/timeline:timeline",
+    ] + select({
         "config//os:linux": [
             "//third-party/rust:libc",
         ],
