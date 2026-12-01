@@ -57,6 +57,24 @@ fn choose_widget(
         mem.u32(request + 8).unwrap_or(0),
         mem.u32(request + 0x1c).unwrap_or(0),
     );
+    // EBP is request + 0x20: [ebp+4] is the caller of 0x1483c3 (0x147aa8 is
+    // UI_UPDATE's own per-update request), [ebp+8] its reason; the words are what
+    // that update tests (0x54d734, 0x54d738, mode 0x54d5a8, 0x4e0350) and the
+    // window-5 element's first words (0x54d72c).
+    logging::info!(
+        target: "level_boot",
+        "widget: root request from {:#x} reason {} ; lists {:#x} {:#x} mode {} 4e0350 {:#x} ; element 54d72c {:#x} {:#x} {:#x} {:#x}",
+        mem.u32(request + 0x24).unwrap_or(0),
+        mem.u32(request + 0x28).unwrap_or(0),
+        mem.u32(0x54d734).unwrap_or(0),
+        mem.u32(0x54d738).unwrap_or(0),
+        mem.u8(0x54d5a8).unwrap_or(0),
+        mem.u32(0x4e0350).unwrap_or(0),
+        mem.u32(0x54d72c).unwrap_or(0),
+        mem.u32(0x54d730).unwrap_or(0),
+        mem.u32(0x54d734).unwrap_or(0),
+        mem.u32(0x54d738).unwrap_or(0),
+    );
     if latch == ARMED {
         logging::info!(
             target: "level_boot",
@@ -154,7 +172,7 @@ impl Feature for CampaignWidget {
             |c| {
                 let mut mem = c.ctx.runtime().memory();
                 let latch = mem.u8(REQUEST_TAKEN)?;
-                logging::info!(target: "level_boot", "widget: a loading screen closed, latch {}", latch_name(latch));
+                logging::info!(target: "level_boot", "widget: a loading screen closed from {:#x}, latch {}", mem.u32(c.cpu.esp)?, latch_name(latch));
                 if latch == SHOWING {
                     logging::info!(target: "level_boot", "widget: closed before the campaign start; the direct launch is released");
                     mem.set_u8(REQUEST_TAKEN, SPENT)?;
