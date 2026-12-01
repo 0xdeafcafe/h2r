@@ -146,6 +146,8 @@ const decoder = new TextDecoder();
  * 4 GiB) comes back negative, so both are taken unsigned. */
 const bytesAt = (memory: WebAssembly.Memory, ptr: number, len: number) => new Uint8Array(memory.buffer, ptr >>> 0, len >>> 0);
 
+const { rtcFromPage, ...netImports } = liveNet(() => rt);
+
 const h2rt = {
   read_at(handle: number, offset: number, ptr: number, len: number): number {
     if (handle !== DISC || !disc || offset >= disc.size) return 0;
@@ -161,8 +163,8 @@ const h2rt = {
   log(ptr: number, len: number) {
     log(`runtime: ${decoder.decode(bytesAt(rt!.memory, ptr, len))}`);
   },
-  // Live's HTTP and WebSockets (./liveNet.ts).
-  ...liveNet(() => rt),
+  // Live's HTTP, WebSockets and WebRTC links (./liveNet.ts).
+  ...netImports,
 };
 // The runtime's imports are wasm-bindgen imports of this global (src/host.rs).
 (self as unknown as { h2rt: typeof h2rt }).h2rt = h2rt;
@@ -490,6 +492,11 @@ self.onmessage = (ev: MessageEvent<GameRequest>) => {
     clock.visible(q.visible);
     // The page hid: what waits is written now, before the tab can go.
     if (!q.visible) void kept?.flush();
+    return;
+  }
+  // Between steps, as a WebSocket's events come.
+  if (q.op === "rtc") {
+    rtcFromPage(q.msg);
     return;
   }
   if (q.op === "input") {

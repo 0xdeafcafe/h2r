@@ -18,6 +18,7 @@ import { LIFTER_MODULE, devicePixels, hasWebGpu, RUNTIME_GLUE, RUNTIME_MODULE, d
 import { gameLiveOptions } from "./gameLive";
 import { padPorts } from "./padPorts";
 import { Held, VIEW_KEYS, gameFocused, portNames, portReports } from "./pageInput";
+import { rtcPage, type PeerLike } from "./rtcPage";
 import { publicPath, siteFile } from "./siteBlobs";
 import { stageOf, type GameStage } from "./bootFlow";
 import "./liftedGame.css";
@@ -140,9 +141,17 @@ export function LiftedGame(props: {
     const offscreen = hasWebGpu(navigator) ? canvas.transferControlToOffscreen() : undefined;
     worker = new Worker(new URL("./gameWorker.ts", import.meta.url), { type: "module" });
     onCleanup(followVisibility(worker));
+    // The game's WebRTC links: a worker has no RTCPeerConnection (./rtcPage.ts).
+    const rtc = rtcPage({
+      peer: (config) => new RTCPeerConnection(config) as unknown as PeerLike,
+      post: (msg, transfer) => worker?.postMessage({ op: "rtc", msg } satisfies GameRequest, transfer),
+      log: (text) => add(text),
+    });
+    onCleanup(() => rtc.closeAll());
     worker.onmessage = (ev: MessageEvent<GameReply>) => {
       const r = ev.data;
-      if (r.kind === "picture") {
+      if (r.kind === "rtc") rtc.handle(r.msg);
+      else if (r.kind === "picture") {
         if (props.onPicture && props.tube?.()) props.onPicture(r.frame);
         else r.frame.close();
       } else if (r.kind === "log") {

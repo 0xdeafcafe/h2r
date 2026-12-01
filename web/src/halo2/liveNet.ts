@@ -11,9 +11,16 @@
 //   the runtime's ids. A socket's events reach the runtime between steps
 //   (they only fire while no step runs) through `h2rt_net_event`, which
 //   queues them for the clients' `try_recv`.
+// - `net_rtc_open` opens a WebRTC link (./rtcProxy.ts) under a socket id:
+//   the page owns the RTCPeerConnection (./rtcPage.ts) and the proxy relays
+//   to it, so `net_ws_send` and `net_ws_close` work on it unchanged. What
+//   the page answers comes in through `rtcFromPage`, between steps.
 //
 // The wire is net.rs's, little-endian: a string or byte block is a u32
 // length and its bytes.
+
+import type { GameReply } from "./liftedRun";
+import { parseRtcOpen, RtcSocket, type RtcPost, type RtcToWorker } from "./rtcProxy";
 
 export const EVENT_OPEN = 0;
 export const EVENT_BINARY = 1;
@@ -71,6 +78,8 @@ export interface SocketLike {
 export interface NetDeps {
   xhr: () => XhrLike;
   socket: (url: string) => SocketLike;
+  /** Posts a WebRTC link's message to the page (./rtcProxy.ts); without it `net_rtc_open` refuses. */
+  rtc?: RtcPost;
 }
 
 const encoder = new TextEncoder();
@@ -192,6 +201,7 @@ export function sendRequest(q: NetRequest, make: () => XhrLike): NetAnswer {
 const browserDeps: NetDeps = {
   xhr: () => new XMLHttpRequest() as unknown as XhrLike,
   socket: (url) => new WebSocket(url) as unknown as SocketLike,
+  rtc: (msg, transfer) => self.postMessage({ kind: "rtc", msg } satisfies GameReply, transfer),
 };
 
 /** The `net_*` imports over `runtime` (null until it has loaded). */
@@ -213,6 +223,21 @@ export function liveNet(runtime: () => NetRuntime | null, deps: NetDeps = browse
     new Uint8Array(m.memory.buffer, p >>> 0, payload.length).set(payload);
     m.h2rt_net_event(id, kind, p, payload.length);
     m.h2rt_free(p, payload.length);
+  };
+
+  /** Hand socket `id`'s events to the runtime as they come. */
+  const wire = (id: number, ws: SocketLike) => {
+    ws.onopen = () => deliver(id, EVENT_OPEN, new Uint8Array(0));
+    ws.onmessage = (e) => {
+      if (typeof e.data === "string") deliver(id, EVENT_TEXT, encoder.encode(e.data));
+      else if (e.data instanceof ArrayBuffer) deliver(id, EVENT_BINARY, new Uint8Array(e.data));
+    };
+    ws.onerror = () => deliver(id, EVENT_ERROR, new Uint8Array(0));
+    ws.onclose = (e) => {
+      sockets.delete(id);
+      deliver(id, EVENT_CLOSE, closePayload(e.code, e.reason));
+    };
+    sockets.set(id, ws);
   };
 
   return {
@@ -240,17 +265,20 @@ export function liveNet(runtime: () => NetRuntime | null, deps: NetDeps = browse
         return 1;
       }
       ws.binaryType = "arraybuffer";
-      ws.onopen = () => deliver(id, EVENT_OPEN, new Uint8Array(0));
-      ws.onmessage = (e) => {
-        if (typeof e.data === "string") deliver(id, EVENT_TEXT, encoder.encode(e.data));
-        else if (e.data instanceof ArrayBuffer) deliver(id, EVENT_BINARY, new Uint8Array(e.data));
-      };
-      ws.onerror = () => deliver(id, EVENT_ERROR, new Uint8Array(0));
-      ws.onclose = (e) => {
-        sockets.delete(id);
-        deliver(id, EVENT_CLOSE, closePayload(e.code, e.reason));
-      };
-      sockets.set(id, ws);
+      wire(id, ws);
+      return 0;
+    },
+    /** A WebRTC link under socket `id`; the bytes are `{"role","ice"}` JSON. */
+    net_rtc_open(id: number, ptr: number, len: number): number {
+      const open = parseRtcOpen(decoder.decode(at(ptr, len)));
+      if (!open || !deps.rtc) return 1;
+      let ws: RtcSocket;
+      try {
+        ws = new RtcSocket(id, deps.rtc, open.role, open.ice);
+      } catch {
+        return 1;
+      }
+      wire(id, ws);
       return 0;
     },
     net_ws_send(id: number, kind: number, ptr: number, len: number): number {
@@ -274,6 +302,11 @@ export function liveNet(runtime: () => NetRuntime | null, deps: NetDeps = browse
       } catch {
         // Already closing.
       }
+    },
+    /** A WebRTC link's message from the page (GameRequest `rtc`): not an import. */
+    rtcFromPage(msg: RtcToWorker): void {
+      const ws = sockets.get(msg.id);
+      if (ws instanceof RtcSocket) ws.fromPage(msg);
     },
   };
 }

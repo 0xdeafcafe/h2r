@@ -6,6 +6,7 @@
 import type { Opened } from "./disc";
 import { BUILD_STAGES, type BuildStage } from "./installState";
 import type { FrameInput } from "./pageInput";
+import type { RtcToPage, RtcToWorker } from "./rtcProxy";
 import type { VisibleRequest } from "./workerFrames";
 
 /** What scripts/game-web.sh builds into web/public/halo2/game/: the web runtime's wasm-bindgen glue
@@ -52,7 +53,9 @@ export type GameRequest =
   | { op: "tube"; on: boolean }
   | VisibleRequest
   /** Once a frame: the pads, keys, mouse buttons and look (./pageInput.ts). */
-  | ({ op: "input" } & FrameInput);
+  | ({ op: "input" } & FrameInput)
+  /** A WebRTC link's message from the page's connection (./rtcPage.ts) to its proxy socket (./rtcProxy.ts). */
+  | { op: "rtc"; msg: RtcToWorker };
 
 /** The runtime's module: where the page put it, else beside the glue, as the glue looks for it. */
 export function runtimeWasmUrl(glue: string, wasm?: string): string {
@@ -89,7 +92,9 @@ export type GameReply =
   | { kind: "quit" }
   | { kind: "error"; message: string }
   /** The canvas as a step left it, flipped bottom row first, for the room's tube (`tube`). */
-  | { kind: "picture"; frame: ImageBitmap };
+  | { kind: "picture"; frame: ImageBitmap }
+  /** A WebRTC link's message for the page, which owns the RTCPeerConnection (./rtcPage.ts): a worker has none. */
+  | { kind: "rtc"; msg: RtcToPage };
 
 /** The lifter's stage number (`h2lift_stage(n)`, `wasmgen::LiftStage`: 1 analyse to 4 lower) as the build's stage. */
 export function liftStage(n: number): BuildStage | null {
