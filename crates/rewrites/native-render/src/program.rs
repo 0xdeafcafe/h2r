@@ -479,7 +479,11 @@ pub fn compile_section_lit(
     dims: [Option<TextureDim>; 4],
     sun: bool,
 ) -> Result<MaterialProgram, String> {
-    world_parity(&pass.look)?;
+    // A stage addressed as `BORDER` reads its border colour in the shader
+    // (the host has no border addressing): the sentinel viewscreen's
+    // default texture is bordered.
+    let _border = border_scope();
+    world_parity_with(&pass.look, true)?;
     world_constants_read(&pass.look, microcode)?;
     let sun_stage = sun
         .then(|| pass.look.textures.iter().position(|s| *s == Stage::Lightmap))
@@ -721,6 +725,8 @@ pub fn compile_section_rigid_lit(
     dims: [Option<TextureDim>; 4],
     sun: bool,
 ) -> Result<RigidProgram, String> {
+    // The material's border reads, as [`compile_section_lit`] translates them.
+    let _border = border_scope();
     let program =
         vsh::Program::parse(microcode).map_err(|e| format!("rigid vertex program: {e:?}"))?;
     let read = constants_read(&program)?;
@@ -837,12 +843,19 @@ pub fn constants_read(program: &vsh::Program) -> Result<Vec<u8>, String> {
 /// - **Border addressing** on a sampled stage (the D3D path may supply
 ///   the border in the shader).
 pub fn world_parity(look: &PassLook) -> Result<(), String> {
+    world_parity_with(look, false)
+}
+
+/// [`world_parity`] with the border of a sampled stage supplied by the
+/// shader (`border`, [`border_scope`]) instead of refused.
+pub fn world_parity_with(look: &PassLook, border: bool) -> Result<(), String> {
     let def = PixelShaderDef::from_bytes(&look.pixel_shader)
         .map_err(|e| format!("pixel shader: {e:?}"))?;
-    pixel_parity(
+    pixel_parity_with(
         &def,
         &look.stage_states,
         look.textures.map(|s| s != Stage::Empty),
+        border,
     )
 }
 

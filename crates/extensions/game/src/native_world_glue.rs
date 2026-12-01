@@ -1786,6 +1786,7 @@ fn material_programs<R: std::io::Read + std::io::Seek>(
         }
     };
     let normalization = lib.rasterizer_datum(tags::material::RASTERIZER_NORMALIZATION);
+    let default_texture = lib.rasterizer_datum(tags::material::RASTERIZER_DEFAULT);
     let mut dimensions = HashMap::new();
     for m in materials {
         if !key.current() { break; }
@@ -1818,7 +1819,7 @@ fn material_programs<R: std::io::Read + std::io::Seek>(
                 let inputs = tags::material::EngineInputs::for_shader(&s);
                 let pass = lib.selected_implementation(shader, selection, Some(&inputs), None)
                     .map_err(|e| format!("material: {e}"))?;
-                look::selected_bsp_pass_sampled(&pass, &inputs, normalization, &properties, true)
+                look::selected_bsp_pass_sampled(&pass, &inputs, normalization, default_texture, &properties, true)
                     .map_err(|r| format!("layer 3: {r:?}"))
             });
         let compiled = pass

@@ -159,7 +159,7 @@ pub struct WorldPass {
 /// faces: the 43 px on 03a).
 pub fn layer3_pass(material: &Material) -> Result<WorldPass, Refusal> {
     let (pass, imp) = layer3_selected(material)?;
-    world_pass(world_implementation_look(pass, imp, None)?, imp, &material.inputs)
+    world_pass(world_implementation_look(pass, imp, None, None)?, imp, &material.inputs)
 }
 
 /// [`layer3_pass`] for a pass whose constants animate: compiled from its
@@ -173,7 +173,7 @@ pub fn layer3_pass_sampled(
 ) -> Result<(WorldPass, Option<crate::layer_pass::PassAnimation>), Refusal> {
     let (pass, imp) = layer3_selected(material)?;
     let (imp, animation) = sampled(imp, properties, false)?;
-    Ok((world_pass(world_implementation_look(pass, &imp, None)?, &imp, &material.inputs)?, animation))
+    Ok((world_pass(world_implementation_look(pass, &imp, None, None)?, &imp, &material.inputs)?, animation))
 }
 
 /// `frames`: the draws bind the image an animated bitmap frame selects
@@ -198,7 +198,7 @@ pub fn unlit_bsp_pass(
     pass: &tags::material::SelectedImplementation, inputs: &EngineInputs, normalization: Option<TagId>,
 ) -> Result<WorldPass, Refusal> {
     let imp = unlit_bsp_implementation(pass)?;
-    let look = world_implementation_look(pass.pass, imp, normalization)?;
+    let look = world_implementation_look(pass.pass, imp, normalization, None)?;
     world_pass(look, imp, inputs)
 }
 
@@ -209,21 +209,23 @@ pub fn unlit_bsp_pass_sampled(
     properties: &[tags::shader::AnimatedProperty],
 ) -> Result<(WorldPass, Option<crate::layer_pass::PassAnimation>), Refusal> {
     unlit_bsp_implementation(pass)?;
-    selected_bsp_pass_sampled(pass, inputs, normalization, properties, false)
+    selected_bsp_pass_sampled(pass, inputs, normalization, None, properties, false)
 }
 
 /// Compile the implementation selected by the structure render record.
-/// `frames`: the caller binds the image an animated bitmap frame selects
+/// `default_texture`: the rasterizer data's default bitmap
+/// (`tags::material::RASTERIZER_DEFAULT`), which engine texture 18 binds
+/// in the world pass ([`look_with_engine`]). `frames`: the caller binds the image an animated bitmap frame selects
 /// (the world's frame groups, `ProgramSet`); else a moving frame refuses.
 /// The part mask covers every pass in the layer, so a batched material
 /// must still have exactly one pass.
 pub fn selected_bsp_pass_sampled(
     pass: &tags::material::SelectedImplementation, inputs: &EngineInputs, normalization: Option<TagId>,
-    properties: &[tags::shader::AnimatedProperty], frames: bool,
+    default_texture: Option<TagId>, properties: &[tags::shader::AnimatedProperty], frames: bool,
 ) -> Result<(WorldPass, Option<crate::layer_pass::PassAnimation>), Refusal> {
     if pass.layer_passes != 1 { return Err(Refusal::Passes(pass.layer_passes)); }
     let (imp, animation) = sampled(&pass.implementation, properties, frames)?;
-    let look = world_implementation_look(pass.pass, &imp, normalization)?;
+    let look = world_implementation_look(pass.pass, &imp, normalization, default_texture)?;
     Ok((world_pass(look, &imp, inputs)?, animation))
 }
 
@@ -312,7 +314,7 @@ fn layer3_selected(material: &Material) -> Result<(TagId, &ResolvedImplementatio
 /// why it stays on the D3D path: its vertex program, stage textures and
 /// instance constants, nothing animated or computed per draw.
 pub fn implementation_look(pass: TagId, imp: &ResolvedImplementation) -> Result<PassLook, Refusal> {
-    look_with_engine(pass, imp, None, None, false)
+    look_with_engine(pass, imp, None, None, None, false)
 }
 
 /// The image of the rasterizer data's `+0x14` bitmap that engine texture
@@ -330,7 +332,7 @@ pub fn rasterizer_image(id: u8) -> u32 {
 pub fn implementation_look_with_rasterizer(
     pass: TagId, imp: &ResolvedImplementation, rasterizer: Option<TagId>,
 ) -> Result<PassLook, Refusal> {
-    look_with_engine(pass, imp, None, rasterizer, false)
+    look_with_engine(pass, imp, None, rasterizer, None, false)
 }
 
 /// [`implementation_look_with_rasterizer`] with the globals' vector
@@ -341,7 +343,7 @@ pub fn implementation_look_with_rasterizer(
 pub fn implementation_look_with_engine(
     pass: TagId, imp: &ResolvedImplementation, normalization: Option<TagId>, rasterizer: Option<TagId>,
 ) -> Result<PassLook, Refusal> {
-    look_with_engine(pass, imp, normalization, rasterizer, false)
+    look_with_engine(pass, imp, normalization, rasterizer, None, false)
 }
 
 /// Target 1 is a live render texture. Its size bindings can share a row
@@ -369,14 +371,21 @@ fn texaccum_dimensions(imp: &ResolvedImplementation) -> Vec<(tags::material::Eng
 }
 
 fn world_implementation_look(
-    pass: TagId, imp: &ResolvedImplementation, normalization: Option<TagId>,
+    pass: TagId, imp: &ResolvedImplementation, normalization: Option<TagId>, default_texture: Option<TagId>,
 ) -> Result<PassLook, Refusal> {
-    look_with_engine(pass, imp, normalization, None, true)
+    look_with_engine(pass, imp, normalization, None, default_texture, true)
 }
 
+/// `default_texture`: where the world pass (`world_accumulation`) binds
+/// engine texture 18. The switch (`0x000198bf`) takes target `0x14` or
+/// `0x12` when `0x00025960` finds it live and `[0x00485607]` is clear, else
+/// the rasterizer default, image 0; the native frame makes neither target
+/// (`frame_graph::targets::guest_target(Game(0x14))` is `None`), so the
+/// stage binds the default ([`crate::screen_look::bound`] under
+/// `EngineWords::LAYER`). `None` refuses it.
 fn look_with_engine(
     pass: TagId, imp: &ResolvedImplementation, normalization: Option<TagId>, rasterizer: Option<TagId>,
-    world_accumulation: bool,
+    default_texture: Option<TagId>, world_accumulation: bool,
 ) -> Result<PassLook, Refusal> {
     use crate::object_program::TEXACCUM_TEXTURE;
     let vertex_shader = imp.vertex_shader.ok_or(Refusal::NoVertexShader)?;
@@ -401,6 +410,15 @@ fn look_with_engine(
             Some(TextureSource::Engine(1)) => Stage::Bitmap {
                 bitmap: normalization.ok_or(Refusal::EngineTexture(1))?, image: 0,
             },
+            Some(TextureSource::Engine(18)) if world_accumulation && default_texture.is_some() => {
+                use crate::screen_look::{Bound, EngineWords, bound};
+                match bound(18, &EngineWords::LAYER) {
+                    Bound::Bitmap { offset: tags::material::RASTERIZER_DEFAULT, image } => {
+                        Stage::Bitmap { bitmap: default_texture.ok_or(Refusal::EngineTexture(18))?, image }
+                    }
+                    _ => return Err(Refusal::EngineTexture(18)),
+                }
+            }
             Some(TextureSource::Engine(id @ (14 | 15))) => Stage::Bitmap {
                 bitmap: rasterizer.ok_or(Refusal::EngineTexture(id))?, image: rasterizer_image(id),
             },
@@ -626,6 +644,25 @@ mod tests {
         assert_eq!(unlit_bsp_pass(&selected, &EngineInputs::default(), Some(cube)), Err(Refusal::MissingImplementation(3)));
         selected.layer_passes = 2;
         assert_eq!(unlit_bsp_pass(&selected, &EngineInputs::default(), Some(cube)), Err(Refusal::Passes(2)));
+    }
+
+    /// The world's layer 3 binds engine texture 18 as the switch does with
+    /// neither target `0x14` nor `0x12` live (`0x000198bf`): the rasterizer
+    /// default, image 0 (`+0x64`); without that bitmap it refuses.
+    #[test]
+    fn engine_texture_18_is_the_rasterizer_default_in_the_world_pass() {
+        let mut imp = opaque(implementation(0, true), &[]);
+        imp.textures[2] = texture(TextureSource::Engine(18));
+        let selected = tags::material::SelectedImplementation {
+            pass: TagId(13), layer_passes: 1, render_writes: Vec::new(), implementation: imp,
+        };
+        let default = TagId(0xe000_0064);
+        let (pass, _) = selected_bsp_pass_sampled(&selected, &EngineInputs::default(), None, Some(default), &[], true).unwrap();
+        assert_eq!(pass.look.textures[2], Stage::Bitmap { bitmap: default, image: 0 });
+        assert_eq!(
+            selected_bsp_pass_sampled(&selected, &EngineInputs::default(), None, None, &[], true).unwrap_err(),
+            Refusal::EngineTexture(18)
+        );
     }
 
     #[test]
