@@ -494,8 +494,9 @@ fn launch(r: &Remote, mut req: RunReq, src: &Source) -> Result<(Conn, Value)> {
     if req.perf && !req.build.features.iter().any(|f| f == "perf") && !src.current {
         req.build.features.push("perf".into());
     }
-    // Instruction lines in a profile need the image built with line tables.
-    if req.perf {
+    // Instruction lines in a profile need the image built with line tables;
+    // --current runs the host's image as it is.
+    if req.perf && !src.current {
         req.build.env.entry("H2_DEBUG".into()).or_insert_with(|| "lines".into());
     }
     // Refuse what the host would before syncing anything.
