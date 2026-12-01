@@ -182,6 +182,21 @@ fn with(cx: &Cx, f: impl FnOnce(&mut Capture, &runtime::Guest, u32) -> Result<bo
     }
 }
 
+/// The effects table to the arena, so the exit holds what the Rust tick did
+/// to it. The effect walk (row 15) changes the Rust table only; the arena's
+/// copy is written when a later guest row reads the store, and none after
+/// the walk does, so the exit would show every effect the walk deleted still
+/// live (melee on Lockout: slot 6, which retail deletes, in the arena at the
+/// exit). A guest reader would have the table scattered by its seam; this is
+/// that scatter, at the tick's end.
+fn flush_effects(cx: &Cx) {
+    let world = crate::world::lock(&crate::world::WORLD);
+    let effects = sim_world::StoreSet::of(&[sim_world::StoreId::Effects]);
+    if let Err(e) = cx.write(|m| crate::world::scatter_dirty(effects, &world, m)) {
+        eprintln!("sim parity capture: the effects table did not scatter at the exit: {e:?}");
+    }
+}
+
 /// The tick's entry, before the sim's rows.
 pub fn entry(cx: &Cx, sound: &crate::sim_sound::entries::Shared) {
     let r = cx.entry();
@@ -203,6 +218,9 @@ pub fn entry(cx: &Cx, sound: &crate::sim_sound::entries::Shared) {
 /// The tick's exit, after the frame's services. Ends the capture at its
 /// last tick.
 pub fn exit(cx: &Cx, sound: &crate::sim_sound::entries::Shared) {
+    if ACTIVE.load(Ordering::Acquire) {
+        flush_effects(cx);
+    }
     with(cx, |c, g, tick| {
         let Some(rec) = c.recorder.as_mut() else { return Ok(false) };
         rec.exit(g.physical_ram(), tick, &sound_section(sound)).map_err(|e| e.to_string())?;
