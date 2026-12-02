@@ -4,8 +4,8 @@ A co-op campaign hosted by one person, filled out with Clankers: up to
 15 of them (the owner's ask, 2026-12-02), who **assist** — fight
 alongside, have a personality, do not clear the level for the player,
 do not crowd them, and do not take the good pickups — and each coop
-player is a **slightly unique character**, as Halo 3's Chief / Arbiter /
-Elites were, drawn from Halo 2's own cast.
+player is a **slightly unique character**: the two heroes and the
+Sangheili armours, as Halo 3's Chief / Arbiter / Elites were.
 
 This page is the design. Built on tests: the Clanker brain's co-op mode
 ([section 4](#4-the-assist-brain-built-on-tests)). Everything else is
@@ -90,7 +90,7 @@ The synchronous update carries all sixteen players whatever they are; a
 game measures what that costs the host's upstream
 ([live-coop-join.md](live-coop-join.md) 13.5's ~44 KB/s guess).
 
-## 3. Characters: the roster (design)
+## 3. Characters: the roster (design; decided)
 
 Every campaign map's globals carry **four** player representation
 slots, and only one is filled: element 0 the Master Chief on his
@@ -99,22 +99,22 @@ levels, element 1 the Arbiter (dervish) on his (04a, 04b, 06a, 06b,
 bipeds, are in
 [notes/2026-12-02-coop-roster-census.md](notes/2026-12-02-coop-roster-census.md).
 
-The roster:
+The owner's pick (2026-12-02): **heroes and armours only** — the two
+heroes and the Sangheili armour variants, not the wider cast (no
+Grunts, Jackals or named humans in the squad).
 
 - **Player 1** keeps the level's own character — the person plays the
   level's hero.
 - **Player 2** is the other hero beside them: the Arbiter on a Chief
   level, the Chief on an Arbiter's. The Chief's biped is on every map;
   the Arbiter's on all but 00a, 01a, 03a, 03b, 05a, 05b and 07b, where
-  the ladder takes an Elite (or a Marine, on 01a, whose cast is four
-  bodies).
-- **Players 3 and up** draw from the level's own cast, in seat order:
-  Marines (male, female, crewman, massive), an Elite and an Elite
-  Ranger, Miranda, Lord Hood, a Grunt, a Jackal — whoever the map
-  ships, each Clanker a different one until the cast runs out (01a has
-  four bodies), then in order again; the ladder ends at the map's own
-  hero's body. The Grunt and the Jackal are the charm: Halo 2's
-  campaign cast as your squad.
+  the ladder takes the armour variant instead.
+- **Players 3 and up** cycle the Sangheili armours the map carries:
+  the Elite (`elite`), the Ranger (`elite_ranger`), and the Heretic
+  (`heretic`, on 04a and 04b) — each seat the next armour, around
+  again, so a full squad of fifteen reads as a shield wall of
+  helmets. On 01a, whose cast is the Chief and three Marines, every
+  seat past the hero falls back to the Chief's own body.
 
 Mechanism (no new engine code paths; all of it the `set_body` trick
 with a scratch element):
@@ -133,6 +133,13 @@ with a scratch element):
    correct view; a Clanker has no first-person view at all.
 4. Humans stay on the stock body unless they pick otherwise; the
    Clankers take the roster.
+5. Names to datums: the loaded game's tag index carries no tag names
+   (retail drops them; `guest_layout::tags` reads group, datum,
+   address, size), so the table holds each retail map's biped **datums**
+   as the census read them — stable across every disc — and a map the
+   table does not know (a conversion, a mod) falls back to the stock
+   bodies. The general path, resolving the roster's handful of names
+   when the map loads, is a later slice on the same interface.
 
 What must be true for a body to be in a roster table, and is a game-run
 question: the biped holds every weapon a player can carry, enters every
@@ -211,6 +218,9 @@ no context, no humans or no weights change nothing.
 - The roster bodies: every weapon in a player's hands, every vehicle
   seat, AI targeting, the HUD's name over each; 05a and 05b with no
   dervish biped; 01a with the smallest cast.
+- Whether a campaign biped takes a player's colours as the
+  multiplayer ones do: with armours only, a full squad cycles three
+  helmets, and per-player colours would keep repeats distinct.
 - A Clanker's respawn (the co-op respawn anchors around the squad's
   middle), and the checkpoint rule with fifteen near players (up to 15
   `SAVE_SAFE` runs, [live-coop-join.md](live-coop-join.md) 13.5).
