@@ -8,10 +8,11 @@ player is a **slightly unique character**: the two heroes and the
 Sangheili armours, as Halo 3's Chief / Arbiter / Elites were.
 
 This page is the design. Built on tests: the Clanker brain's co-op mode
-([section 4](#4-the-assist-brain-built-on-tests)) and the roster module
-([section 3](#3-characters-the-roster-design-decided)). Everything else
-is staged ([section 6](#6-staged-plan)). Evidence labels as
-[live-coop.md](live-coop.md) and [bots.md](../bots/bots.md) use them.
+([section 4](#4-the-assist-brain-built-on-tests)), the roster module
+([section 3](#3-characters-the-roster-design-decided)) and the session
+seating lift ([section 2](#2-seating-fifteen-phantoms-in-a-synchronous-session)).
+Everything else is staged ([section 6](#6-staged-plan)). Evidence labels
+as [live-coop.md](live-coop.md) and [bots.md](../bots/bots.md) use them.
 
 ## 1. What exists already
 
@@ -39,49 +40,48 @@ is staged ([section 6](#6-staged-plan)). Evidence labels as
 
 ## 2. Seating: fifteen phantoms in a synchronous session
 
-The phantom path today seats only in distributed multiplayer; four
-gates in `crates/live/bots/src/phantom/session.rs` refuse a campaign:
-
-| gate | today | for co-op |
-|---|---|---|
-| `multiplayer` | game options mode 2 | campaign options mode 1 |
-| `host_session` | world mode 4 (distributed server) | world mode 2 (synchronous server) |
-| `host_lobby` / `owned_session` | protocol 2 (distributed) | protocol 1 (synchronous) |
-| `host_session` | session class 4 | the co-op squad's pregame class |
-
+The phantom path seats in distributed multiplayer through four gates in
+`crates/live/bots/src/phantom/session.rs`, each refusing a campaign:
+the multiplayer options mode, world mode 4, protocol 2, session class 4.
 None of the made-up peer, player or configuration writes are
-distributed-specific; they are plain session memory writes. The lift is
-a co-op arm, like `coop_live::Arm`, that seats phantoms in a campaign
-lobby (pregame) and holds them through the game start into the
-synchronous session, where `coop_players` already treats every player
-alike.
+distributed-specific; they are plain session memory writes. **Built**
+(the session lift): `session::coop_session` takes a running campaign on
+the synchronous path — options mode 1, world mode 2, protocol 1, no
+class gate, this console the host — `session::coop_lobby` the campaign's
+pregame lobby before the start, `Phantoms::tick` tries them before the
+multiplayer pair, and `owned_session` keeps phantoms in a synchronous
+session only while it is a co-op one. `MACHINE_IN_GAME` is already
+answered for phantoms unconditionally, and `session::unwait_phantoms`
+already covers world mode 2, so the spawn pass and the server's start
+wait needed no change.
 
-`MACHINE_IN_GAME` is already answered for phantoms unconditionally (not
-gated to multiplayer), and `session::unwait_phantoms` already covers
-world mode 2, so the spawn pass and the server's start wait need no
-change.
+### The pad in a synchronous world (traced)
 
-### The open trace: the pad in a synchronous world
+A phantom's action in multiplayer is sampled when the **distributed**
+server gathers its slot (`0x84990`); only slot mode 4 is answered. On
+the synchronous server that gather is not the path — the slots
+themselves say so:
 
-A phantom's action today is sampled when the **distributed** server
-gathers its slot (`0x84990`); only slot mode 4 is answered. In a
-synchronous server (world mode 2) the traced equivalents are:
+- `0x694c0` (the slot maker), game mode 3 (synchronous server): a
+  player with a local user gets slot mode 0, a remote player slot mode
+  **3** — the mode whose slots `0x6a81c` fills with arriving client
+  actions. [traced, 2026-12-03]
+- `0x847d0` (the action store): slot mode 1 or 2 stores direct
+  (`0x848a7`, the authoritative path); any other mode — 3 and 4 — takes
+  the remote path, the quantize-and-store through the builder at
+  `0x86f90`. A phantom's mode-3 slot takes the same path a remote
+  client's arriving action does. [traced, 2026-12-03]
+- So the supply is a **push**, not a gather answer: per tick the host
+  runs the pair it runs for its own local users on the synchronous
+  server — `0x6a3b0(world, machine id, user)` then `0x847d0(slot,
+  action)`, the §5.1 write-up's pair — with the phantom's machine id.
+  The distributed gather and today's `Phantoms::slot_action` hook are
+  simply not involved in world 2.
 
-- the host's own local path: `0x69040`'s else branch calls
-  `0x6a3b0(world, machine id, user)` then `0x847d0(slot, action)`, and
-  `0x847d0` is traced to take worlds 1 and 2 as authoritative;
-- `0x6a81c`, which copies a whole `0x5c` action into a mode-3 slot and
-  stamps it;
-- the update build at `0x138db0` / `0x14d6c3`, which collects sixteen
-  `0x5c` actions into the tick record every console applies.
-
-**Not traced**: whether the synchronous server gathers remote slots
-through `0x84990` each tick as the distributed server does, and what
-slot mode `0x694c0` gives a phantom's player in world 2. The first
-game run answers it ([section 7](#7-what-needs-a-game-run)); the
-fallback is to push the phantom's action per tick through
-`0x6a3b0` + `0x847d0` with the phantom's machine id — the same pair the
-§5.1 write-up documents for seating.
+Still a game run: that the pushed action reaches the synchronous update
+every console applies (the build at `0x138db0` walks the world's
+players by mask), and that nothing else polls a phantom's slot
+expecting a live view.
 
 ### Capacity and pace
 
@@ -201,17 +201,17 @@ no context, no humans or no weights change nothing.
 |---|---|---|
 | 0 | **The assist brain** (section 4) — built | yes |
 | 1 | **The roster module** (`coop_roster`, on the co-op arm beside `coop-players`): the per-level datum table, the seat ladder, the spawn window around `PLAYER_SPAWN` — built | yes, as `coop_players` is |
-| 2 | **Seating**: the co-op arm in `phantom::session` (section 2's four gates) + the lobby `clankers` rows for a co-op lobby + the glue that reads campaign AI into perception and sets the co-op context | the session gates and the lobby rows are; the in-game action path is the trace above |
+| 2 | **Seating**: the session lift (`coop_session`, `coop_lobby`, the tick phases) — built; the per-tick action push (§2's pair) and the glue that reads campaign AI into perception and sets the co-op context remain | the session lift is; the push needs the game run below |
 | 3 | **The first game run**: three consoles or instances, one human and two Clankers through 01a and 05a; then the roster's bodies through one level each | no |
 | 4 | Pace and upstream at 16, script handling for players 3+ (the stage-2 items of [live-coop-join.md](live-coop-join.md) 13.4), vehicle seat choice | partly |
 
 ## 7. What needs a game run
 
-- The synchronous gather: does `0x84990` run on the synchronous server
-  (world 2) as on the distributed one, and what slot mode does
-  `0x694c0` give a phantom there? The lines: a phantom seated in a
-  campaign either moves or stands still at spawn; `h2 agent bots.stats`
-  shows its pad sampled or not.
+- The pushed action: a phantom seated in a campaign, its pad pushed
+  per tick through the §2 pair — does it move? `h2 agent bots.stats`
+  shows the pad sampled; a standing Clanker means the store or the
+  update build refuses it, and the line to look for is the store's
+  return at `0x847d0`.
 - Fifteen Clankers' host-thread cost at 30 Hz (batched brains;
   [bots-phantom-runtime.md](../bots/phantoms/bots-phantom-runtime.md)
   5.3's under-0.1 ms per bot per tick says it fits) and the synchronous

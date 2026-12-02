@@ -78,6 +78,9 @@ pub const ID_LEN: usize = 12;
 /// telemetry reads them.
 pub const OPTIONS: u32 = 8;
 pub const MODE_MULTIPLAYER: u32 = 2;
+/// The campaign mode (co-op's game starts with it; `0x6ec80` builds the
+/// campaign options when the session has no multiplayer variant).
+pub const MODE_CAMPAIGN: u32 = 1;
 pub const VARIANT_FLAGS: u32 = 0x134 + 0x48;
 /// The game-time record's ticks per second (`[GAME_TIME] + 2`).
 pub(crate) const GAME_TIME_RATE: u32 = 2;
