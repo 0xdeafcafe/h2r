@@ -1868,6 +1868,8 @@ impl GpuWorld {
             return (!self.fixed.prepare(device, color, depth, None, None, &wgpu::StencilState::default(), usage))
                 .then_some("the fixed stage's pipelines");
         };
+        // A change of the Texture Filtering row binds the groups again.
+        p.refilter(device);
         let state = &self.stencil.state;
         if !p.selected_pipelines(device, color, depth, state, &selection.materials, usage) {
             return Some("a material's pipeline");
@@ -1928,6 +1930,7 @@ impl GpuWorld {
 
     fn prepare_pipelines(&mut self, device: &wgpu::Device, color: wgpu::TextureFormat, depth: wgpu::TextureFormat) {
         if let Some(p) = &mut self.programs {
+            p.refilter(device);
             p.pipelines(device, color, depth, &self.stencil.state, self.inherited_cull);
         } else {
             self.fixed.prepare(device, color, depth, None, None, &wgpu::StencilState::default(), PipelineUse::Direct);

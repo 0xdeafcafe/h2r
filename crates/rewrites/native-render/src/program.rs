@@ -2003,7 +2003,7 @@ pub(crate) struct Gpu {
     /// Per clamp of the Texture Filtering row, the stages' samplers where
     /// that clamp changes them (`None`: the stage keeps `samplers`), made
     /// when the row first draws and never pipelines.
-    raised: std::sync::Mutex<HashMap<u16, [Option<wgpu::Sampler>; 4]>>,
+    pub(crate) raised: std::sync::Mutex<HashMap<u16, [Option<wgpu::Sampler>; 4]>>,
     stage_views: [Option<wgpu::TextureView>; 4],
     /// Every image of each stage an animated bitmap frame reaches
     /// ([`MaterialProgram::frame_images`]), in image order.
@@ -2169,12 +2169,21 @@ pub struct ProgramSet {
     /// bitmap frames, by material, the batch's page and each frame stage's
     /// image: [`frame_choices`](crate::fog_gpu::frame_choices) of them.
     frame_groups: HashMap<(u16, Option<LightmapKey>, [Option<u32>; 4]), wgpu::BindGroup>,
+    /// Per batch of the world, its material and lightmap page: what
+    /// [`ProgramSet::refilter`] binds the groups again from.
+    batch_keys: Vec<(u16, Option<LightmapKey>)>,
+    /// The Texture Filtering row's clamp
+    /// ([`crate::options::texture_filtering_clamp`]) the groups' samplers
+    /// were made for ([`ProgramSet::refilter`]).
+    filtering: Option<u16>,
 }
 
 /// What [`ProgramSet::install_sun`] publishes.
 struct SunBatches {
     /// Per batch of the world, as `batch_groups`.
     batches: Vec<Option<BatchTextures>>,
+    /// The indirect and direct page of each lightmap page the groups bind.
+    pages: HashMap<LightmapKey, (wgpu::TextureView, wgpu::TextureView)>,
     /// The unit vector towards the sun.
     to_sun: [f32; 3],
 }
@@ -2183,6 +2192,8 @@ struct SunBatches {
 struct RelitBatch {
     on: BatchTextures,
     off: BatchTextures,
+    /// The lamp-on and lamp-off pages `on` and `off` bind.
+    pages: [wgpu::TextureView; 2],
     /// This page/palette pair includes texels affected by the chosen lamp.
     changed: bool,
 }
@@ -2994,6 +3005,37 @@ impl Rigid {
     }
 }
 
+/// Each batch's texture group (`keys`: its material and lightmap page)
+/// with its page of `pages` bound, and the frame groups of each material
+/// with animated frames: one group per material and page, shared by its
+/// batches. A batch whose material has no program, or whose group does
+/// not bind, has none.
+#[allow(clippy::type_complexity)]
+fn bind_batches(
+    device: &wgpu::Device,
+    materials: &HashMap<u16, Gpu>,
+    keys: &[(u16, Option<LightmapKey>)],
+    pages: &HashMap<LightmapKey, Option<wgpu::TextureView>>,
+) -> (Vec<Option<BatchTextures>>, HashMap<(u16, Option<LightmapKey>, [Option<u32>; 4]), wgpu::BindGroup>) {
+    let mut groups = HashMap::new();
+    let mut frame_groups = HashMap::new();
+    let batch_groups = keys
+        .iter()
+        .map(|&(material, lightmap)| {
+            let g = materials.get(&material)?;
+            groups
+                .entry((material, lightmap))
+                .or_insert_with(|| {
+                    let page = lightmap.and_then(|k| pages.get(&k).cloned().flatten());
+                    frame_groups.extend(g.frame_groups(device, material, lightmap, page.as_ref()));
+                    g.batch_binding(device, page.as_ref())
+                })
+                .clone()
+        })
+        .collect();
+    (batch_groups, frame_groups)
+}
+
 impl ProgramSet {
     /// Uploads `programs` (by material) for `world`. `stage_image` decodes
     /// a stage's bitmap image; `lightmap` gives a batch's page. A material
@@ -3042,34 +3084,18 @@ impl ProgramSet {
                 materials.insert(material, g);
             }
         }
+        // The pages the program batches sample, each uploaded once.
         let mut pages: HashMap<LightmapKey, Option<wgpu::TextureView>> = HashMap::new();
-        let mut groups = HashMap::new();
-        let mut frame_groups = HashMap::new();
-        let batch_groups = world
-            .batches
-            .iter()
-            .map(|b| {
-                let g = materials.get(&b.material)?;
-                groups
-                    .entry((b.material, b.lightmap))
-                    .or_insert_with(|| {
-                        let page = b.lightmap.and_then(|k| {
-                            pages
-                                .entry(k)
-                                .or_insert_with(|| {
-                                    lightmap(k).map(|i| {
-                                        texture(device, queue, &i, "native world lightmap")
-                                    })
-                                })
-                                .clone()
-                        });
-                        let group = g.batch_binding(device, page.as_ref());
-                        frame_groups.extend(g.frame_groups(device, b.material, b.lightmap, page.as_ref()));
-                        group
-                    })
-                    .clone()
-            })
-            .collect();
+        for b in &world.batches {
+            if let (true, Some(k)) = (materials.contains_key(&b.material), b.lightmap) {
+                pages.entry(k).or_insert_with(|| {
+                    lightmap(k).map(|i| texture(device, queue, &i, "native world lightmap"))
+                });
+            }
+        }
+        let batch_keys: Vec<_> = world.batches.iter().map(|b| (b.material, b.lightmap)).collect();
+        let filtering = crate::options::texture_filtering_clamp();
+        let (batch_groups, frame_groups) = bind_batches(device, &materials, &batch_keys, &pages);
         Self {
             materials,
             rigid,
@@ -3079,7 +3105,59 @@ impl ProgramSet {
             cull: InheritedCull::default(),
             pages,
             frame_groups,
+            batch_keys,
+            filtering,
         }
+    }
+
+    /// Binds the batch, frame, relit and sun groups again when the Texture
+    /// Filtering row's clamp ([`crate::options::texture_filtering_clamp`])
+    /// is not the one they were built with, so a change of the row reaches
+    /// the world's stages at the next draw
+    /// (docs/rewrites/native-render/post/graphics-options.md, "Texture
+    /// Filtering"). The programs and pipelines stay; the groups are made
+    /// as the load made them, from the kept pages. Returns whether it
+    /// bound them again.
+    pub(crate) fn refilter(&mut self, device: &wgpu::Device) -> bool {
+        let clamp = crate::options::texture_filtering_clamp();
+        if clamp == self.filtering {
+            return false;
+        }
+        self.filtering = clamp;
+        let (batch_groups, frame_groups) = bind_batches(device, &self.materials, &self.batch_keys, &self.pages);
+        self.batch_groups = batch_groups;
+        self.frame_groups = frame_groups;
+        let keys = &self.batch_keys;
+        if let Some(relit) = &mut self.relit {
+            let mut made: HashMap<(u16, Option<LightmapKey>), (Option<BatchTextures>, Option<BatchTextures>)> = HashMap::new();
+            for (batch, key) in relit.iter_mut().zip(keys) {
+                let (Some(batch), Some(gpu)) = (batch.as_mut(), self.materials.get(&key.0)) else { continue };
+                let (on, off) = made.entry(*key).or_insert_with(|| {
+                    (gpu.batch_binding(device, Some(&batch.pages[0])), gpu.batch_binding(device, Some(&batch.pages[1])))
+                });
+                // A group that does not bind again keeps the one it had.
+                if let (Some(on), Some(off)) = (on, off) {
+                    (batch.on, batch.off) = (on.clone(), off.clone());
+                }
+            }
+        }
+        if let Some(sun) = &mut self.sun {
+            let mut made: HashMap<(u16, Option<LightmapKey>), Option<BatchTextures>> = HashMap::new();
+            for (batch, key) in sun.batches.iter_mut().zip(keys) {
+                let (Some(batch), Some(gpu), Some((i, d))) =
+                    (batch.as_mut(), self.materials.get(&key.0), key.1.and_then(|k| sun.pages.get(&k)))
+                else {
+                    continue;
+                };
+                let group = made.entry(*key).or_insert_with(|| {
+                    gpu.textures_sun(device, Some(i), Some(d)).map(BatchTextures::Resident)
+                });
+                if let Some(group) = group {
+                    *batch = group.clone();
+                }
+            }
+        }
+        true
     }
 
     /// Bind complete reconstructed RGBA pages at the same sampler slots as
@@ -3116,6 +3194,7 @@ impl ProgramSet {
                 std::collections::hash_map::Entry::Vacant(e) => e.insert(RelitBatch {
                     on: gpu.batch_binding(device, Some(on_view)).ok_or("lamp-on binding unavailable")?,
                     off: gpu.batch_binding(device, Some(off_view)).ok_or("lamp-off binding unavailable")?,
+                    pages: [on_view.clone(), off_view.clone()],
                     changed: *changed,
                 }),
             };
@@ -3177,7 +3256,7 @@ impl ProgramSet {
         if batches.iter().flatten().next().is_none() {
             return Err("no native world batch samples a lightmap page");
         }
-        self.sun = Some(SunBatches { batches, to_sun });
+        self.sun = Some(SunBatches { batches, pages, to_sun });
         Ok(())
     }
 
@@ -4403,6 +4482,54 @@ mod tests {
             assert_eq!(vb, frame_vertex(&vertex, &view).to_bytes());
             assert_eq!(pb, frame_pixel(&pixel, &view).to_bytes());
         }
+    }
+
+    #[test]
+    fn a_change_of_texture_filtering_binds_the_world_groups_again_at_the_next_draw() {
+        let Ok(ctx) = gfx::GfxContext::headless() else {
+            return;
+        };
+        use crate::options::{TextureFiltering, set_texture_filtering};
+        let page = LightmapKey { page: 1, palette: Some(2) };
+        let batch = |material| crate::world::Batch { material, lightmap: Some(page), first_draw: 0, draw_count: 0 };
+        let world = World { batches: vec![batch(0), batch(0), batch(1)], ..Default::default() };
+        let mut program = compile(&plain_look(), &plain_program()).unwrap();
+        program.dims[..2].fill(Some(TextureDim::D2));
+        program.stages[0] = Stage::Bitmap { bitmap: map::TagId(7), image: 1 };
+        program.stages[1] = Stage::Lightmap;
+        program.samplers[0] = Some(stage_states());
+        set_texture_filtering(TextureFiltering::Retail);
+        let mut set = ProgramSet::new(
+            &ctx.device,
+            &ctx.queue,
+            &world,
+            [(0, program.clone()), (1, program)].into(),
+            &mut |_| Some(Image::solid([7; 4])),
+            &mut |_| Some(Image::solid([9; 4])),
+        );
+        let built = set.batch_groups.clone();
+        assert!(built.iter().all(Option::is_some));
+        assert!(!set.refilter(&ctx.device), "the row the groups were built with binds nothing again");
+        assert_eq!(set.batch_groups, built);
+
+        set_texture_filtering(TextureFiltering::X16);
+        assert!(set.refilter(&ctx.device));
+        for (n, (now, then)) in set.batch_groups.iter().zip(&built).enumerate() {
+            assert!(now.is_some());
+            assert_ne!(now, then, "batch {n} binds the raised samplers");
+        }
+        assert_eq!(set.batch_groups[0], set.batch_groups[1], "a material and page still share one group");
+        for m in [0, 1] {
+            let raised = set.materials[&m].raised.lock().unwrap();
+            assert!(raised.contains_key(&16), "material {m}'s groups read the row's clamp");
+        }
+        let raised = set.batch_groups.clone();
+        assert!(!set.refilter(&ctx.device));
+        assert_eq!(set.batch_groups, raised, "an unchanged row keeps the groups");
+
+        set_texture_filtering(TextureFiltering::Retail);
+        assert!(set.refilter(&ctx.device));
+        assert_ne!(set.batch_groups, raised, "back to retail binds the guest's samplers again");
     }
 
     #[test]

@@ -954,6 +954,45 @@ struct FogMaterial {
     frame_groups: HashMap<(Option<LightmapKey>, usize, [Option<u32>; 4]), wgpu::BindGroup>,
 }
 
+/// One page's texture groups ([`FogMaterial::bind`]): each pass's, then
+/// each frame group by page, pass and choice of frame images.
+type PageGroups = (Vec<Option<wgpu::BindGroup>>, Vec<((Option<LightmapKey>, usize, [Option<u32>; 4]), wgpu::BindGroup)>);
+
+impl FogMaterial {
+    /// The passes' texture groups for lightmap page `lightmap` with `page`
+    /// bound, and the group of every choice of frame images: `None` when
+    /// one does not bind. A pass that samples an engine texture has
+    /// neither: its groups are made per view ([`FogSet::supply`]).
+    fn bind(&self, device: &wgpu::Device, lightmap: Option<LightmapKey>, page: Option<&wgpu::TextureView>) -> Option<PageGroups> {
+        let groups = self
+            .passes
+            .iter()
+            .map(|(g, _, _)| {
+                // Made per view: [`FogSet::supply`].
+                if engine_stages(&g.program).iter().any(Option::is_some) {
+                    return Some(None);
+                }
+                g.textures(device, page).map(Some)
+            })
+            .collect::<Option<Vec<_>>>()?;
+        // Every choice of frame images, for each pass with frames.
+        let mut framed = Vec::new();
+        for (n, ((g, _, _), views)) in self.passes.iter().zip(&self.frame_views).enumerate() {
+            // A pass with engine textures makes its frame groups per
+            // view ([`FogSet::supply`]).
+            if views.iter().all(Vec::is_empty) || engine_stages(&g.program).iter().any(Option::is_some) {
+                continue;
+            }
+            let counts = views.each_ref().map(|v| (!v.is_empty()).then_some(v.len() as u32));
+            for choice in frame_choices(counts).unwrap_or_default() {
+                let chosen = std::array::from_fn(|k| choice[k].and_then(|i| views[k].get(i as usize)));
+                framed.push(((lightmap, n, choice), g.textures_framed(device, page, chosen)?));
+            }
+        }
+        Some((groups, framed))
+    }
+}
+
 /// The most texture groups one pass's frame images make (the product of
 /// its frame stages' image counts): `object_program_gpu::MAX_FRAME_IMAGES`.
 pub const MAX_FRAME_GROUPS: u32 = crate::object_program_gpu::MAX_FRAME_IMAGES;
@@ -1036,9 +1075,41 @@ pub struct FogSet {
     /// Each offered part the set does not draw, with why
     /// ([`FogSet::refusal`]).
     refusals: HashMap<(Owner, u8), &'static str>,
+    /// The Texture Filtering row's clamp
+    /// ([`crate::options::texture_filtering_clamp`]) the groups' samplers
+    /// were made for ([`FogSet::refilter`]).
+    filtering: Option<u16>,
 }
 
 impl FogSet {
+    /// Binds each material's page and frame groups again when the Texture
+    /// Filtering row's clamp is not the one they were built with, so a
+    /// change of the row reaches the layer's stages at the next draw
+    /// (docs/rewrites/native-render/post/graphics-options.md, "Texture
+    /// Filtering"). The pipelines stay; the groups bind the kept pages. A
+    /// page whose groups do not bind again keeps the ones it had. The
+    /// per-view groups ([`FogSet::supply`]) are made each draw already.
+    /// Returns whether it bound them again.
+    pub(crate) fn refilter(&mut self, device: &wgpu::Device) -> bool {
+        let clamp = crate::options::texture_filtering_clamp();
+        if clamp == self.filtering {
+            return false;
+        }
+        self.filtering = clamp;
+        let pages = &self.pages;
+        for m in self.materials.values_mut() {
+            let lightmaps: Vec<Option<LightmapKey>> = m.groups.keys().copied().collect();
+            for lightmap in lightmaps {
+                let page = lightmap.and_then(|k| pages.get(&k)).map(|t| t.create_view(&wgpu::TextureViewDescriptor::default()));
+                if let Some((groups, framed)) = m.bind(device, lightmap, page.as_ref()) {
+                    m.groups.insert(lightmap, groups);
+                    m.frame_groups.extend(framed);
+                }
+            }
+        }
+        true
+    }
+
     /// Gives the set the view an engine stage 18 or 27 binds when the
     /// frame's words choose the default texture: the bitmap bound as a
     /// tag bitmap, not a frame-graph target.
@@ -1206,6 +1277,7 @@ impl FogSet {
         let mut pages: HashMap<LightmapKey, Option<wgpu::TextureView>> = HashMap::new();
         let mut out = Vec::new();
         let mut missing: Vec<u16> = Vec::new();
+        let filtering = crate::options::texture_filtering_clamp();
         for (key, (first_index, index_count, lightmap, material)) in parts {
             let Some(m) = materials.get_mut(&material) else { continue };
             if !m.groups.contains_key(&lightmap) {
@@ -1216,39 +1288,7 @@ impl FogSet {
                         .clone(),
                     None => None,
                 };
-                let groups = m
-                    .passes
-                    .iter()
-                    .map(|(g, _, _)| {
-                        // Made per view: [`FogSet::supply`].
-                        if engine_stages(&g.program).iter().any(Option::is_some) {
-                            return Some(None);
-                        }
-                        g.textures(device, page.as_ref()).map(Some)
-                    })
-                    .collect::<Option<Vec<_>>>();
-                // Every choice of frame images, for each pass with frames.
-                let mut framed = Some(Vec::new());
-                for (n, ((g, _, _), views)) in m.passes.iter().zip(&m.frame_views).enumerate() {
-                    // A pass with engine textures makes its frame groups per
-                    // view ([`FogSet::supply`]).
-                    if views.iter().all(Vec::is_empty) || engine_stages(&g.program).iter().any(Option::is_some) {
-                        continue;
-                    }
-                    let counts = views.each_ref().map(|v| (!v.is_empty()).then_some(v.len() as u32));
-                    for choice in frame_choices(counts).unwrap_or_default() {
-                        let chosen = std::array::from_fn(|k| choice[k].and_then(|i| views[k].get(i as usize)));
-                        match g.textures_framed(device, page.as_ref(), chosen) {
-                            Some(group) => {
-                                if let Some(f) = framed.as_mut() {
-                                    f.push(((lightmap, n, choice), group));
-                                }
-                            }
-                            None => framed = None,
-                        }
-                    }
-                }
-                match groups.zip(framed) {
+                match m.bind(device, lightmap, page.as_ref()) {
                     Some((groups, framed)) => {
                         m.groups.insert(lightmap, groups);
                         m.frame_groups.extend(framed);
@@ -1274,7 +1314,7 @@ impl FogSet {
             kept
         });
         let pages = crate::gpu::page_textures_of(&pages);
-        Self { ready_formats: HashSet::new(), materials, parts: out.into_iter().collect(), pages, default_view: None, refusals }
+        Self { ready_formats: HashSet::new(), materials, parts: out.into_iter().collect(), pages, default_view: None, refusals, filtering }
     }
 
     /// How many materials draw natively.
@@ -1554,7 +1594,9 @@ impl FogSet {
         met_culls(self.materials.values().flat_map(|m| m.passes.iter().map(|(g, state, _)| (g, state))))
     }
 
-    /// Makes the pipelines for these target formats (before the pass).
+    /// Makes the pipelines for these target formats (before the pass),
+    /// the groups bound again first after a change of the Texture
+    /// Filtering row ([`FogSet::refilter`]).
     pub fn pipelines(&mut self, device: &wgpu::Device, color: wgpu::TextureFormat, depth: wgpu::TextureFormat) {
         self.prepare_pipelines(device, color, depth, PipelineUse::Direct);
     }
@@ -1571,6 +1613,9 @@ impl FogSet {
         &mut self, device: &wgpu::Device, color: wgpu::TextureFormat, depth: wgpu::TextureFormat,
         stencil: &wgpu::StencilState, usage: PipelineUse,
     ) -> bool {
+        // Every draw makes its pipelines first: a change of the Texture
+        // Filtering row binds the groups again here.
+        self.refilter(device);
         if self.ready_formats.contains(&(color, depth, stencil.clone())) { return true; }
         let stencil = stencil.clone();
         let met = self.met_culls();
@@ -2766,6 +2811,67 @@ mod selection_tests {
         );
         assert!(m.textures(groups, None, 0, None).is_err(), "a framed pass needs its sample");
         assert!(m.textures(groups, None, 0, Some(&frame(-1.5))).is_err(), "the default texture is not bound");
+    }
+
+    /// A set built at Retail binds its page and frame groups again when the
+    /// Texture Filtering row changes, at the draw's pipeline step, and
+    /// keeps them while the row stays.
+    #[test]
+    fn a_change_of_texture_filtering_binds_the_layer_groups_again_at_the_next_draw() {
+        use crate::layer_pass::tests::{animated, identity, timed};
+        use crate::options::{TextureFiltering, set_texture_filtering};
+        use tags::material::{AnimationKind, FrameStage, StageTexture, TextureSource};
+        let bitmap = TagId(0xe011_0011);
+        let mut i = imp(0, &[state(CULL_MODE, CW)]);
+        i.stage_states = implementation(Vec::new(), 1).stage_states;
+        i.textures[0] = Some(StageTexture {
+            source: TextureSource::Bitmap { bitmap, image: 0, lod_offset: 0.0 },
+            size: None,
+            stage_size: None,
+        });
+        let mut target = animated(AnimationKind::Bitmap, &[(0, 0)]);
+        target.stages = vec![FrameStage { stage: 0, images: 2 }];
+        i.animated = vec![target];
+        let m = material(15, vec![vec![i]]);
+        let props = [timed(4.0, identity([0.0, 8.0], 0))];
+        let pass = sampled_layer_passes(&m, 15, Selection::default(), &props).unwrap().remove(0);
+        let mut program = FogProgram::compile(&pass, &super::tests::cluster_code()).unwrap();
+        program.program.dims[0] = Some(shaders::psh::TextureDim::D2);
+        let Ok(ctx) = gfx::GfxContext::headless() else { return };
+        let world = super::tests::world();
+        let parts: super::tests::Parts =
+            super::tests::parts(&world).into_iter().filter(|((o, _), _)| matches!(o, Owner::Cluster(_))).collect();
+        set_texture_filtering(TextureFiltering::Retail);
+        let mut set = FogSet::new(
+            &ctx.device, &ctx.queue, &world, parts, [(0, vec![program])].into(),
+            &mut |_| Some(Image::solid([80, 0, 0, 255])),
+            &mut |_| None,
+        );
+        assert_eq!(set.len(), 1);
+        let groups = |set: &FogSet| {
+            let m = &set.materials[&0];
+            let mut framed: Vec<_> = m.frame_groups.iter().map(|(k, g)| (*k, g.clone())).collect();
+            framed.sort_by_key(|(k, _)| k.2);
+            (m.groups[&None].clone(), framed)
+        };
+        let (built, built_framed) = groups(&set);
+        assert_eq!(built_framed.len(), 2, "a group per image");
+        let (color, depth) = (wgpu::TextureFormat::Rgba8Unorm, wgpu::TextureFormat::Depth32Float);
+        set.pipelines(&ctx.device, color, depth);
+        assert_eq!(groups(&set), (built.clone(), built_framed.clone()), "the row the groups were built with keeps them");
+
+        set_texture_filtering(TextureFiltering::X8);
+        set.pipelines(&ctx.device, color, depth);
+        let (raised, raised_framed) = groups(&set);
+        assert_eq!(raised.len(), built.len());
+        assert_ne!(raised, built, "the pass binds the raised samplers");
+        assert_eq!(raised_framed.len(), 2);
+        for ((k, now), (_, then)) in raised_framed.iter().zip(&built_framed) {
+            assert_ne!(now, then, "frame group {k:?} binds the raised samplers");
+        }
+        assert!(set.materials[&0].passes[0].0.raised.lock().unwrap().contains_key(&8));
+        assert!(!set.refilter(&ctx.device), "an unchanged row keeps the groups");
+        set_texture_filtering(TextureFiltering::Retail);
     }
 
     /// A pass that samples an animated bitmap frame at one stage and a
