@@ -74,3 +74,42 @@ H2_PERF_FROM=level h2 run disc/halo2.iso --out <variant dir>
 ```
 
 and take the frames from the load's present plus 150.
+
+## 2026-12-02: the callout seam's AI read
+
+Commit `160be29fd`: the seam around the AI row's callouts
+(`sim-bridge/src/world.rs`, `import_callout`) reads the AI store back over a
+write watch of its own (`import_ai_watched`) instead of whole. A 1000 Hz
+profile of the game thread at 06b_floodzone's start (`H2_PROFILE`), base
+`2aa11ed0c` against `160be29fd`, share of samples:
+
+| frames | before | after |
+|---|---|---|
+| `sim_ai::update::ai_update` (the row) | 12.4% | 6.9% |
+| `import_callout` | 9.5% | 4.3% |
+| the AI read in it (`import_ai`, then `import_ai_watched`) | 8.1% | 2.5% |
+
+The level-start corpus on `160be29fd` (same build settings and machine as
+above; the base column is `2aa11ed0c`'s run from the table above, and for
+04b_floodlab its reruns):
+
+| level | frames over 33 ms, base | new, run 1 | new, run 2 |
+|---|---|---|---|
+| 01a_tutorial | 1 | 0 | |
+| 01b_spacestation | 15 | 15 | |
+| 03a_oldmombasa | 18 | 18 | |
+| 03b_newmombasa | 56 | 38 | 49 |
+| 04b_floodlab | 4 | 4 | |
+| 05b_deltatowers | 24 | 18 | |
+| 06a_sentinelwalls | 9 | 7 | |
+| 06b_floodzone | 504 | 419 | 431 |
+| 07a_highcharity | 0 | 0 | |
+| 07b_forerunnership | 100 | 53 | 59 |
+| 08a_deltacliffs | 4 | 4 | |
+| 08b_deltacontrol | 4 | 5 | |
+| all 12 (run 1) | 739 | 581 | |
+
+`2aa11ed0c`'s 06b_floodzone gave 454 frames over 33 ms in a profiled run
+the same day, so a single 06b run moves by about 10%. A quarter of the
+06b samples are the runner's own dispatch loop (`Runner::run_inner` as
+the leaf frame), which no store read explains.
