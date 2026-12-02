@@ -355,7 +355,15 @@ mod encoder {
         profile: Profile,
         record: RenderRecord,
         rgba: Vec<u8>,
+        /// The time since the render thread offered the frame before
+        /// this one: the feed's own gap, whatever the encoder thread was
+        /// doing (a new sidecar's first write blocks while VideoToolbox
+        /// starts, longer than [`GAP`]).
+        gap: Duration,
     }
+
+    /// When the render thread last offered a frame.
+    static LAST_OFFER: Mutex<Option<Instant>> = Mutex::new(None);
 
     /// One live sidecar: the child process, its stdin and the size it
     /// was spawned for. A frame of a different size ends it and the
@@ -365,7 +373,6 @@ mod encoder {
         stdin: ChildStdin,
         size: (u32, u32),
         profile: Profile,
-        last_write: Instant,
     }
 
     /// Whether `ffmpeg` is on the PATH; looked up once.
@@ -411,7 +418,6 @@ mod encoder {
                 stdin,
                 size,
                 profile,
-                last_write: Instant::now(),
             },
             stdout,
         ))
@@ -553,18 +559,26 @@ mod encoder {
         });
         // The immersive frame goes whole (cropped to even sizes for 4:2:0);
         // the preview's is halved.
+        let now = Instant::now();
+        let gap = LAST_OFFER
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .replace(now)
+            .map_or(Duration::ZERO, |was| now - was);
         let job = match super::profile() {
             Profile::Immersive => Job {
                 size: (size.0 & !1, size.1 & !1),
                 profile: Profile::Immersive,
                 record,
                 rgba: cropped(width, height, rgba),
+                gap,
             },
             Profile::Preview => Job {
                 size: (size.0 / 2 & !1, size.1 / 2 & !1),
                 profile: Profile::Preview,
                 record,
                 rgba: halved(width, height, rgba),
+                gap,
             },
         };
         let _ = inbox.try_send(job);
@@ -611,14 +625,17 @@ mod encoder {
     /// the stream's end.
     fn run(recv: std::sync::mpsc::Receiver<Job>) {
         let mut sidecar = None;
-        for Job { size, profile, record, rgba } in recv {
+        for Job { size, profile, record, rgba, gap } in recv {
             // A new size or profile, or (immersive) a feed that went
             // quiet for [`GAP`], ends the sidecar: the next one's first
-            // unit is an IDR.
+            // unit is an IDR. The gap is the render thread's, not the
+            // time since the last write: a fresh sidecar's first write
+            // blocks while the encoder starts, and timing that respawned
+            // the sidecar every frame, so nothing was ever encoded.
             let stale = |live: &Sidecar| {
                 live.size != size
                     || live.profile != profile
-                    || (profile == Profile::Immersive && live.last_write.elapsed() > GAP)
+                    || (profile == Profile::Immersive && gap > GAP)
             };
             if sidecar.as_ref().is_none_or(stale) {
                 if let Some(mut dead) = sidecar.take() {
@@ -641,7 +658,6 @@ mod encoder {
                 }
             }
             let live = sidecar.as_mut().expect("just made");
-            live.last_write = Instant::now();
             if profile == Profile::Immersive {
                 PENDING
                     .lock()
