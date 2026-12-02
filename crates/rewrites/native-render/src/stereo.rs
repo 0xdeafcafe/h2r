@@ -33,6 +33,12 @@ pub fn on() -> bool {
     ON.load(Ordering::Relaxed)
 }
 
+/// Whether the stereo draw runs: the switch is on, or a headset pose is
+/// held ([`crate::immersive`]), whose eyes are its own.
+pub fn active() -> bool {
+    on() || crate::immersive::present()
+}
+
 /// The left and right eye of `camera`: the same view through the same
 /// lens (the viewport and the projection terms are the camera's own),
 /// the positions offset along the camera's right by half the [`IPD`]

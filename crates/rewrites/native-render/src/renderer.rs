@@ -32,6 +32,12 @@ fn scale_for(output: (u32, u32)) -> RenderScale {
     RenderScale::for_output(output.0, output.1).unwrap_or_else(|e| panic!("renderer: output {output:?}: {e}"))
 }
 
+/// The eye targets' scale: the headset's extent when immersive, the
+/// window's otherwise.
+fn eye_scale(output: (u32, u32), immersive: bool) -> RenderScale {
+    if immersive { crate::immersive::eye_scale() } else { scale_for(output) }
+}
+
 impl Renderer {
     /// A renderer on `ctx` for a display of `output` pixels, with the
     /// launch's options (the variables `RenderOptions::from_env` reads);
@@ -103,8 +109,9 @@ impl Renderer {
         self.output = output;
         self.targets.set_scale(scale_for(output));
         if let Some(eyes) = &mut self.eyes {
+            let scale = eye_scale(output, crate::immersive::present());
             for eye in eyes {
-                eye.set_scale(scale_for(output));
+                eye.set_scale(scale);
             }
         }
     }
@@ -114,6 +121,8 @@ impl Renderer {
     /// it drew with.
     pub fn draw(&mut self, f: &mut Frame, from: Option<(&FrameScene, f32)>) -> (FrameReport, Cameras) {
         self.targets.begin_scene(&f.scene);
+        // One pose per present, for both eyes (`crate::immersive`).
+        let pose = crate::immersive::latch();
         let blended = from.map(|(a, alpha)| frame_scene::blend::blend(a, &f.scene, alpha));
         let mut cameras = Cameras::blended(&f.scene, blended.as_ref());
         // The head's motion since the scene sealed (`head_present`): the
@@ -139,12 +148,19 @@ impl Renderer {
         // The stereo draw (`crate::stereo`): the player's view drawn once
         // per eye on the eye targets, in place of the whole frame's
         // single walk; the present composes the two into the halves.
-        let report = if crate::stereo::on() {
-            let scale = scale_for(self.output);
+        let report = if pose.is_some() || crate::stereo::on() {
+            // A headset pose (`crate::immersive`) sizes the eye targets
+            // by the headset's extent, not the window's, and places the
+            // eyes: the retail aim camera (or the chase anchor) times the
+            // tracked eye. One pose for both eyes, latched above.
+            let scale = eye_scale(self.output, pose.is_some());
             let eyes = self
                 .eyes
                 .get_or_insert_with(|| [Targets::new(scale), Targets::new(scale)]);
-            frame_graph::walk_eyes(&gpu, eyes, f, &cameras, self.options)
+            for eye in eyes.iter_mut() {
+                eye.set_scale(scale);
+            }
+            frame_graph::walk_eyes(&gpu, eyes, f, &cameras, self.options, pose.as_ref())
         } else {
             frame_graph::walk(&gpu, &mut self.targets, f, &cameras, self.options)
         };
@@ -168,7 +184,7 @@ impl Renderer {
             let target = presenter.target(&frame);
             let opts = gfx::blit::BlitOptions { linear: true, force_opaque: true, ..Default::default() };
             if let Some(eyes) = self.eyes.as_mut()
-                && crate::stereo::on()
+                && crate::stereo::active()
             {
                 // The eyes compose into the window's halves: each blit
                 // covers its half, the rest of the surface kept.

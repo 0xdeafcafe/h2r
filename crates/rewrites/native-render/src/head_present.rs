@@ -34,7 +34,8 @@ static LAST_TURNED: AtomicU32 = AtomicU32::new(0);
 pub fn turned(cameras: &mut Cameras) -> u32 {
     let (live, sealed) = {
         let state = head_seal::lock();
-        (state.live, state.sealed)
+        // The headset's eyes carry the head (`crate::immersive`): no turn.
+        (state.live.filter(|_| !crate::immersive::present()), state.sealed)
     };
     let Some((player, live_yaw, live_pitch)) = live else {
         LAST_TURNED.store(0, Ordering::Relaxed);

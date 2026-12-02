@@ -832,13 +832,17 @@ pub(crate) fn walk(
 /// on the screen's plane. A frame with no game view (a movie, a menu
 /// without a scene) draws whole on both eyes, so neither half keeps an
 /// older frame. The report is the second eye's walk; the cameras the
-/// caller holds stay the whole frame's own.
+/// caller holds stay the whole frame's own. `immersive` is the headset's
+/// pose, latched once for the present: its pair
+/// ([`crate::immersive::eyes`] on the retail or anchored base) replaces
+/// the derived one.
 pub(crate) fn walk_eyes(
     gpu: &Gpu<'_>,
     eyes: &mut [Targets; 2],
     frame: &mut Frame,
     cameras: &Cameras,
     options: RenderOptions,
+    immersive: Option<&crate::immersive::ImmersivePose>,
 ) -> FrameReport {
     let Some((view, camera)) = cameras.views.first().copied() else {
         let [left, right] = eyes;
@@ -846,7 +850,11 @@ pub(crate) fn walk_eyes(
         return walk_with(gpu, right, frame, cameras, options);
     };
     let mut report = None;
-    for (eye, targets) in crate::stereo::eyes(&camera).into_iter().zip(eyes.iter_mut()) {
+    let pair = match immersive {
+        Some(pose) => crate::immersive::eyes(&crate::immersive::base_camera(&camera), pose),
+        None => crate::stereo::eyes(&camera),
+    };
+    for (eye, targets) in pair.into_iter().zip(eyes.iter_mut()) {
         let table = Cameras {
             views: vec![(view, eye)],
             // The scene's own cameras the tick placed the first person's

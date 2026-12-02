@@ -188,6 +188,44 @@ on the screen's plane; a frame with no game view (a movie, a menu
 without a scene) draws whole on both eyes. The first game view is the one that draws
 twice; a split-screen game with stereo is not built.
 
+### Immersive cameras
+
+With a headset pose held (`native_render::immersive::set_pose`, an
+`ImmersivePose`: head and both eyes in LOCAL space, recentred origin,
+OpenXR axes, metres), the stereo draw places the eyes from the headset
+instead of deriving them (`native-render/src/immersive.rs`, `stereo::active`,
+`frame_graph::walk_eyes`).
+
+| Piece | Rule |
+|---|---|
+| Eye camera | the base camera times the tracked eye: XR x, y, -z are the base's right, up, forward; position = base + metres / 3.048; orientation = the tracked quaternion's axes in that basis, so roll and lean are kept |
+| Lens | `projection_xy = [2/(r-l), 2/(u-d), (r+l)/(r-l), (u+d)/(u-d)]` over the four field-of-view tangents; the retail near, far and W-depth and the guest viewport are kept |
+| Targets | each eye its own size, the headset's per-eye extent (`set_eye_extent`, default 1920x1920), independent of the window; the window preview blits them into its halves |
+| One pose per present | `Renderer::draw` latches the pose once (`immersive::latch`) for both eyes |
+| Head look | bypassed while a pose is held: the eyes carry the head (`game_record` turns nothing, `head_present::turned` is zero) |
+| Gather | `game_record` gathers once through `immersive::cover`, one camera whose frustum holds both eyes' frusta and origins (set back until both sit inside), widened by the head margin |
+
+Vehicle chase camera. The base is the retail aim camera, except while
+the player's director is the following camera (director callback
+`0x0023cbb0`, `DirectorKind::Following`: the third-person camera the
+game installs behind a vehicle; read in `scene_step::chase_camera` from
+`engine::camera_mode::CAMERAS + user * CAMERA_LEN + 0xc`, published by
+`immersive::set_chase`). Then the eyes stand at an `Anchor`, like
+watching a remote-control car: a world viewpoint, upright and level, whose
+position eases to the chase camera's (`ANCHOR_POSITION_TAU` 0.8 s) and
+whose heading follows the camera's only slowly (`ANCHOR_YAW_TAU` 4 s,
+at most `ANCHOR_YAW_RATE` 0.1 rad/s), so the camera's yaw swings behind
+a turning vehicle never reach the eyes; head motion is the only rotation.
+
+The anchor cuts to the chase camera on entering and drops on leaving.
+The vehicle's own position is not read: the chase camera's position
+stands for it. The Pogo chase camera is a host camera, not this director,
+and is not anchored.
+
+Tests: `immersive::tests` (the four asymmetric edge rays map to the clip
+edges, eye separation, roll, lean, the cover holds both frusta, the anchor
+ignores chase-camera swings and follows position lazily, the eye extent).
+
 ## The eye stream
 
 The pose server serves the presented frame as one Annex-B H.264 stream:

@@ -263,6 +263,20 @@ fn head_own(head: HeadLook, key: ViewKey) -> bool {
         && key.view & crate::one_frame::VIEW_BIT == 0
 }
 
+/// Whether the director of `key`'s local user is the following camera
+/// (`0x23cbb0`, `DirectorKind::Following`): the third-person camera the
+/// game installs behind a vehicle, which the immersive eyes replace with a
+/// world anchor (docs/extensions/game/vr-head-look.md, "Immersive
+/// cameras"). The director record is `CAMERAS + user * CAMERA_LEN`, its
+/// update callback at `+0xc`.
+fn chase_camera(m: &Ro<'_>, key: ViewKey) -> bool {
+    use engine::camera_mode::{CAMERAS, CAMERA_LEN};
+    /// `engine::camera_mode::director_kind`'s `Following` callback.
+    const FOLLOWING: u32 = 0x0023_cbb0;
+    key.player < 4
+        && m.read_u32(CAMERAS + u32::from(key.player) * CAMERA_LEN + 0xc) == Some(FOLLOWING)
+}
+
 /// `camera` turned by `head` when `key` is one of `head`'s own game
 /// views and the offset is not a zero one. The second return is the
 /// offset applied, `None` when the view keeps its camera.
@@ -386,9 +400,16 @@ pub(crate) fn game_record(mem: &dyn GuestMemory, key: ViewKey, camera: Camera,
         }
         set_game_clear(&mut step.builder, key, clear);
         let epoch = crate::native_map_work::bsp_generation();
-        let head_view = step.head.is_some_and(|head| head_own(head, key));
+        // The headset's eyes carry the head (`native_render::immersive`):
+        // the head-look turn is bypassed while a pose is held.
+        let pose = native_render::immersive::latch();
+        let player_view = key.kind == ViewKind::Game && key.view == 0;
+        if player_view {
+            native_render::immersive::set_chase(chase_camera(&m, key));
+        }
+        let head_view = pose.is_none() && step.head.is_some_and(|head| head_own(head, key));
         let camera = match step.head {
-            Some(head) if head_own(head, key) => {
+            Some(head) if pose.is_none() && head_own(head, key) => {
                 // What the view sealed with, for the present-rate refresh's
                 // turn since the seal; the gather below widens by its margin.
                 native_render::head_seal::seal(key.view, head.player, head.yaw, head.pitch);
@@ -407,14 +428,21 @@ pub(crate) fn game_record(mem: &dyn GuestMemory, key: ViewKey, camera: Camera,
             }
             _ => camera,
         };
+        // The eyes' two origins and frusta in one camera: the base is the
+        // retail aim camera, or the chase anchor, times each tracked eye.
+        let cover = pose.filter(|_| player_view).map(|pose| {
+            let base = native_render::immersive::peek_base(&camera);
+            native_render::immersive::cover(&native_render::immersive::eyes(&base, &pose))
+        });
         let gather_camera = match step.visibility_lens {
+            _ if cover.is_some() => cover.unwrap_or(camera),
             VisibilityLens::Display(factor) => native_render::camera::display_camera(camera, factor),
             VisibilityLens::Guest { frustum, .. } => native_render::camera::display_camera(camera, frustum),
             VisibilityLens::Retail => camera,
         };
         // The head's motion since the seal (`head_present`) draws within a
         // margin: the gather covers whatever turn the presents may take.
-        let gather_camera = if head_view {
+        let gather_camera = if head_view || cover.is_some() {
             native_render::camera::margin_camera(gather_camera, native_render::camera::HEAD_MARGIN)
         } else {
             gather_camera
