@@ -44,9 +44,11 @@ static int nal_type_at(const uint8_t *p, size_t n, size_t i) {
 /// Where the IDR slice starts in a key access unit, or 0 (treat the
 /// whole unit as the first buffer when no IDR is found).
 static size_t idr_offset(const uint8_t *p, size_t n) {
-    for (size_t i = 0; i + 5 < n; i++) {
-        if (START_CODE_AT(p, i) && nal_type_at(p, n, i) == 5)
-            return i;
+    // x264 writes slices behind the short start code (00 00 01): only
+    // the delimiter and the parameter sets carry the long one.
+    for (size_t i = 0; i + 4 < n; i++) {
+        if (p[i] == 0 && p[i + 1] == 0 && p[i + 2] == 1 && (p[i + 3] & 0x1f) == 5)
+            return i > 0 && p[i - 1] == 0 ? i - 1 : i;
     }
     return 0;
 }
@@ -111,6 +113,10 @@ static int configure(const uint8_t *csd, size_t csd_len) {
     }
     g_format = AMediaFormat_new();
     AMediaFormat_setString(g_format, AMEDIAFORMAT_KEY_MIME, "video/avc");
+    // configure refuses a video format without a size (-10000); the
+    // stream's SPS carries the real one, this only has to cover it.
+    AMediaFormat_setInt32(g_format, AMEDIAFORMAT_KEY_WIDTH, 2048);
+    AMediaFormat_setInt32(g_format, AMEDIAFORMAT_KEY_HEIGHT, 1024);
     AMediaFormat_setBuffer(g_format, "csd-0", csd, csd_len);
     media_status_t st = AMediaCodec_configure(g_codec, g_format, g_window, NULL, 0);
     if (st != AMEDIA_OK) {

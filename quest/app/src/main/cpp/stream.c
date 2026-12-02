@@ -126,7 +126,7 @@ static ssize_t reader_take(struct reader *r, uint8_t *out, size_t n) {
 }
 
 /// The access-unit splitter: a unit starts at a long start code ahead of
-/// an AUD (9) or an SPS (7); the tail is the start of a unit still
+/// an AUD (9), or of an SPS (7) after a slice; the tail is the start of a unit still
 /// arriving. `held` carries the bytes between reads.
 static void feed_units(uint8_t *held, size_t *held_len, uint8_t *chunk, size_t n) {
     size_t total = *held_len + n;
@@ -136,12 +136,20 @@ static void feed_units(uint8_t *held, size_t *held_len, uint8_t *chunk, size_t n
 
     size_t marks[512];
     unsigned nmarks = 0;
+    // An AUD always starts a unit; an SPS only after a slice, so x264's
+    // AUD, SPS, PPS, IDR stay one unit (the server's split_units rule).
+    bool has_slice = false;
     for (size_t i = 0; i + 5 < total && nmarks < 512; i++) {
         if (buf[i] == 0 && buf[i + 1] == 0 && buf[i + 2] == 0 &&
             buf[i + 3] == 1) {
             int t = (int)(buf[i + 4] & 0x1f);
-            if ((t == 9 || t == 7) && i > 0)
+            bool ends = t == 9 || (t == 7 && has_slice);
+            if (ends && i > 0) {
                 marks[nmarks++] = i;
+                has_slice = false;
+            }
+            if (t >= 1 && t <= 5)
+                has_slice = true;
         }
     }
 

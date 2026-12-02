@@ -235,6 +235,9 @@ fn serve(mut stream: TcpStream) {
 /// ring entry ([`chunk`]), until the client goes away (a write error)
 /// or the encoder has failed. On a build with no encoder the answer is
 /// 501 and the connection closes.
+/// The newest `/eyes` client's ticket; see [`serve_eyes`].
+static EYES_TICKET: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 fn serve_eyes(stream: &mut TcpStream) {
     if !crate::head_eyes::available() {
         let body =
@@ -247,6 +250,12 @@ fn serve_eyes(stream: &mut TcpStream) {
         _ = stream.write_all(body);
         return;
     }
+    // One viewer: the ring's drain is a single consumer, so two streams
+    // would split the frames between them. The newest client takes the
+    // stream and every older one ends; an adb reverse tunnel keeps a dead
+    // app's connection open forever, and it would otherwise go on
+    // stealing frames from the live one.
+    let ticket = EYES_TICKET.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
     crate::head_eyes::attach();
     let mut live = stream
         .write_all(EYES_HEAD.as_bytes())
@@ -273,7 +282,9 @@ fn serve_eyes(stream: &mut TcpStream) {
         }
         // The encoder gave up: end the stream rather than leave the
         // page waiting on a tail that never comes.
-        live = live && crate::head_eyes::available();
+        live = live
+            && crate::head_eyes::available()
+            && EYES_TICKET.load(std::sync::atomic::Ordering::SeqCst) == ticket;
     }
     let _ = stream.write_all(chunk_end());
     let _ = stream.flush();
