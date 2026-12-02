@@ -13,11 +13,13 @@ pub mod autonav;
 pub mod bounce_route;
 pub mod brain;
 pub mod cache;
+pub mod coop;
 pub mod decisions;
 pub mod drill;
 pub mod emote;
 pub mod experience;
 pub mod firefight;
+
 pub mod glass;
 pub mod glitches;
 pub mod goto;
