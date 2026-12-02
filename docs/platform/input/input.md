@@ -309,6 +309,30 @@ aim-by-position scheme. Gentler options if it feels bad: smoothing across
 frames, or an acceleration curve. Neither is implemented. There is also no "walk" modifier for half stick
 deflection yet.
 
+### Menu pointer (`pointer.rs`)
+
+Pointers over the game's menus: the host mouse and VR hands, as state the
+window feed writes and the pad read reads. Lock-free (atomics), no backend.
+
+| Item | Meaning |
+|---|---|
+| `PointerId` | `Mouse`, `Hand(0)`, `Hand(1)`; `Pointers<N>` has `N` slots (global: `SLOTS`) |
+| position | `Option<[f32; 2]>`, `[0, 1]` over the presented frame, top-left origin; `None` is off screen or in a bar |
+| buttons | `Primary` (the game's A), `Secondary` (B); `take_edges` returns presses and releases since the last take |
+| scroll | `add_scroll` accumulates notches; `take_scroll` returns and clears them |
+| `motion_seq` | counts position changes |
+| `active()` | the pointer that last moved or was pressed |
+| `menu_up` | a menu owns the screen; set by the pad read, read by the window |
+
+The window (`apps/app/src/shell.rs`) feeds the mouse only while `menu_up` is
+set, no debug menu is open and the theater player is not playing (Forge and
+the theater keep the mouse): the cursor in the frame (`keymap::frame_point`,
+over the last drawn viewport), left and right buttons, the wheel
+(`keymap::mouse_action` returns `Pointer`). Mouse look is unchanged
+otherwise. When `menu_up` rises the shell releases mouse capture and hides
+the OS cursor; when it falls it shows the cursor, clears the mouse slot and
+restores capture if it was held.
+
 ### On-screen touch controls (`touch.rs`, iOS)
 
 The iOS app's own touch overlay reports held buttons, the move thumb's

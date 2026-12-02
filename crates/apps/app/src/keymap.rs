@@ -301,6 +301,9 @@ pub struct MouseContext {
     pub down: bool,
     /// The left button.
     pub left: bool,
+    /// A menu owns the screen and the mouse is its pointer
+    /// ([`input::pointer::menu_up`]).
+    pub menu_up: bool,
 }
 
 /// What to do with a mouse button event.
@@ -310,16 +313,21 @@ pub enum MouseAction {
     Capture,
     /// Forward to the keyboard+mouse pad.
     Forward,
+    /// Feed the menu pointer ([`input::pointer`]).
+    Pointer,
     /// Drop it.
     Ignore,
 }
 
 /// Mouse routing. While Cmd is held nothing is captured or forwarded (Cmd
 /// releases capture, and a Cmd-click must not grab it back). Without
-/// capture enabled, buttons always go to the pad.
+/// capture enabled, buttons always go to the pad. While a menu is up the
+/// mouse is its pointer and is never captured.
 pub fn mouse_action(c: MouseContext) -> MouseAction {
     if c.super_held {
         MouseAction::Ignore
+    } else if c.menu_up {
+        MouseAction::Pointer
     } else if !c.capture_enabled || c.captured {
         MouseAction::Forward
     } else if c.down && c.left {
@@ -327,6 +335,32 @@ pub fn mouse_action(c: MouseContext) -> MouseAction {
     } else {
         MouseAction::Ignore
     }
+}
+
+/// A window position (physical pixels) as a point of the presented frame:
+/// `[0, 1]` on both axes, top-left origin. `None` outside the frame (the
+/// bars around it). Before a frame has been drawn (`viewport` empty) the
+/// frame is the whole window.
+pub fn frame_point(
+    at: (f64, f64),
+    viewport: crate::scale::Viewport,
+    window: (u32, u32),
+) -> Option<[f32; 2]> {
+    let (x, y, w, h) = if viewport.is_empty() {
+        (0.0, 0.0, f64::from(window.0), f64::from(window.1))
+    } else {
+        (
+            f64::from(viewport.x),
+            f64::from(viewport.y),
+            f64::from(viewport.width),
+            f64::from(viewport.height),
+        )
+    };
+    if !(w > 0.0 && h > 0.0 && at.0.is_finite() && at.1.is_finite()) {
+        return None;
+    }
+    let (u, v) = ((at.0 - x) / w, (at.1 - y) / h);
+    ((0.0..=1.0).contains(&u) && (0.0..=1.0).contains(&v)).then_some([u as f32, v as f32])
 }
 
 #[cfg(test)]
@@ -565,6 +599,7 @@ mod tests {
             super_held: false,
             down: true,
             left: true,
+            menu_up: false,
         };
         assert_eq!(mouse_action(c), MouseAction::Capture);
         assert_eq!(
@@ -623,6 +658,52 @@ mod tests {
                 ..c
             }),
             MouseAction::Forward
+        );
+    }
+
+    #[test]
+    fn a_window_position_is_a_point_of_the_presented_frame() {
+        use crate::scale::Viewport;
+        let bars = Viewport { x: 100, y: 0, width: 800, height: 600 };
+        assert_eq!(frame_point((100.0, 0.0), bars, (1000, 600)), Some([0.0, 0.0]));
+        assert_eq!(frame_point((500.0, 300.0), bars, (1000, 600)), Some([0.5, 0.5]));
+        assert_eq!(frame_point((50.0, 300.0), bars, (1000, 600)), None, "in a bar");
+        assert_eq!(
+            frame_point((500.0, 300.0), Viewport::default(), (1000, 600)),
+            Some([0.5, 0.5]),
+            "no frame yet: the window"
+        );
+        assert_eq!(frame_point((f64::NAN, 0.0), bars, (1000, 600)), None);
+    }
+
+    #[test]
+    fn a_menu_up_takes_the_mouse_as_a_pointer() {
+        let c = MouseContext {
+            capture_enabled: true,
+            captured: false,
+            super_held: false,
+            down: true,
+            left: true,
+            menu_up: true,
+        };
+        assert_eq!(mouse_action(c), MouseAction::Pointer);
+        for ctx in [
+            MouseContext { down: false, ..c },
+            MouseContext { left: false, ..c },
+            MouseContext { captured: true, ..c },
+            MouseContext { capture_enabled: false, ..c },
+        ] {
+            assert_eq!(mouse_action(ctx), MouseAction::Pointer, "{ctx:?}");
+        }
+        assert_eq!(
+            mouse_action(MouseContext { super_held: true, ..c }),
+            MouseAction::Ignore,
+            "Cmd still hands the mouse to the host"
+        );
+        assert_eq!(
+            mouse_action(MouseContext { menu_up: false, ..c }),
+            MouseAction::Capture,
+            "no menu, no pointer: mouse look is unchanged"
         );
     }
 }

@@ -40,6 +40,7 @@ pub mod layouts;
 pub mod lightbar;
 pub mod look;
 pub mod pad_hid;
+pub mod pointer;
 pub mod report;
 pub mod steam;
 pub mod steam_pad;

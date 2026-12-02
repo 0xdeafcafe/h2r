@@ -8,6 +8,7 @@ use timeline::host_clock::Instant as HostInstant;
 use gfx::GfxContext;
 use input::backend::keyboard::KeyboardMouse;
 use input::bindings::MouseButton;
+use input::pointer::{self, Button as PButton, PointerId};
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalSize, PhysicalSize};
 use winit::event::{DeviceEvent, DeviceId, ElementState, Ime, MouseScrollDelta, WindowEvent};
@@ -66,6 +67,9 @@ struct Gpu {
     /// The adapter's backend, lower case (`metal`), for the watermark.
     backend: String,
     source: FrameSource,
+    /// Where the guest frame landed at the last draw: the menu pointer's
+    /// frame.
+    last_viewport: Viewport,
     #[cfg(target_os = "macos")]
     metal_resize: Option<crate::metal_resize::MetalResize>,
     #[cfg(target_os = "macos")]
@@ -140,6 +144,11 @@ struct Shell {
     theater_refresh: Instant,
     theater_screenshot: Option<std::path::PathBuf>,
     theater_cursor: Option<(f64, f64)>,
+    /// The mouse is a menu pointer ([`input::pointer::menu_up`] seen last
+    /// turn): the OS cursor is hidden and mouse capture released.
+    menu_pointer: bool,
+    /// Mouse capture was held when the menu came up; restored when it goes.
+    capture_before_menu: bool,
     /// What `host.screenshot`'s capture needs ([`agent_proto::host_shot`]),
     /// once the window and its frame handoff are up.
     shot_parts: Arc<Mutex<Option<(GfxContext, FrameSource)>>>,
@@ -263,6 +272,8 @@ pub(crate) fn run(config: AppConfig, guest: GuestFn) -> anyhow::Result<ExitRepor
         theater_refresh: now,
         theater_screenshot: None,
         theater_cursor: None,
+        menu_pointer: false,
+        capture_before_menu: false,
         shot_parts: Arc::default(),
         display: DisplaySchedule::new(config_fps),
         redraw_gate: RedrawGate::default(),
@@ -526,6 +537,7 @@ impl Shell {
             ctx,
             surface,
             source,
+            last_viewport: Viewport::default(),
             #[cfg(target_os = "macos")]
             metal_resize,
             #[cfg(target_os = "macos")]
@@ -566,6 +578,7 @@ impl Shell {
         let frame = g.source.latest();
         let view = target.texture.create_view(&Default::default());
         let viewport = g.surface.viewport(frame.as_ref());
+        g.last_viewport = viewport;
         let mut enc = g
             .ctx
             .device
@@ -863,6 +876,43 @@ impl Shell {
         }
         if self.config.status_in_title {
             g.window.set_title(&line);
+        }
+    }
+
+    /// A menu is up and nothing with priority (the debug menu, the theater
+    /// player) owns the mouse: it is the menu pointer.
+    fn menu_pointer_live(&self) -> bool {
+        pointer::menu_up()
+            && !self.theater_view.playing
+            && !self.config.debug_menu.as_ref().is_some_and(debug_menu::Shared::is_open)
+    }
+
+    /// Follows [`menu_pointer_live`](Self::menu_pointer_live): on rising,
+    /// release mouse capture and hide the OS cursor (the game draws its
+    /// own); on falling, show it again, restore capture if it was held and
+    /// let go of the pointer.
+    fn follow_menu_pointer(&mut self) {
+        let live = self.menu_pointer_live();
+        if live == self.menu_pointer {
+            return;
+        }
+        self.menu_pointer = live;
+        if live {
+            self.capture_before_menu = self.captured;
+            self.capture(false);
+            if let Some(g) = &self.gpu {
+                g.window.set_cursor_visible(false);
+            }
+        } else {
+            pointer::set_pos(PointerId::Mouse, None);
+            pointer::set_button(PointerId::Mouse, PButton::Primary, false);
+            pointer::set_button(PointerId::Mouse, PButton::Secondary, false);
+            if let Some(g) = &self.gpu {
+                g.window.set_cursor_visible(true);
+            }
+            if std::mem::take(&mut self.capture_before_menu) {
+                self.capture(true);
+            }
         }
     }
 
@@ -1274,7 +1324,28 @@ impl ApplicationHandler<UserEvent> for Shell {
             WindowEvent::CursorMoved { position, .. } if self.config.theater.is_some() => {
                 self.theater_cursor = Some((position.x, position.y));
             }
-            WindowEvent::CursorLeft { .. } => self.theater_cursor = None,
+            WindowEvent::CursorMoved { position, .. } if self.menu_pointer_live() => {
+                if let Some(g) = &self.gpu {
+                    let size = g.window.inner_size();
+                    let at = keymap::frame_point(
+                        (position.x, position.y),
+                        g.last_viewport,
+                        (size.width, size.height),
+                    );
+                    pointer::set_pos(PointerId::Mouse, at);
+                }
+            }
+            WindowEvent::CursorLeft { .. } => {
+                self.theater_cursor = None;
+                pointer::set_pos(PointerId::Mouse, None);
+            }
+            WindowEvent::MouseWheel { delta, .. } if self.menu_pointer_live() => {
+                let notches = match delta {
+                    MouseScrollDelta::LineDelta(_, y) => y,
+                    MouseScrollDelta::PixelDelta(p) => p.y as f32 * 0.05,
+                };
+                pointer::add_scroll(PointerId::Mouse, notches);
+            }
             WindowEvent::MouseWheel { delta, .. } if self.theater_view.playing => {
                 let amount = match delta {
                     MouseScrollDelta::LineDelta(_, y) => y,
@@ -1330,8 +1401,19 @@ impl ApplicationHandler<UserEvent> for Shell {
                     super_held: self.super_held,
                     down,
                     left: button == winit::event::MouseButton::Left,
+                    menu_up: self.menu_pointer_live(),
                 });
                 match action {
+                    keymap::MouseAction::Pointer => {
+                        use winit::event::MouseButton as B;
+                        match button {
+                            B::Left => pointer::set_button(PointerId::Mouse, PButton::Primary, down),
+                            B::Right => {
+                                pointer::set_button(PointerId::Mouse, PButton::Secondary, down);
+                            }
+                            _ => {}
+                        }
+                    }
                     keymap::MouseAction::Capture => self.capture(true),
                     keymap::MouseAction::Forward => {
                         if let (Some(kb), Some(b)) = (&self.keyboard, keymap::mouse_button(button))
@@ -1364,6 +1446,7 @@ impl ApplicationHandler<UserEvent> for Shell {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        self.follow_menu_pointer();
         let text_active = self
             .keyboard
             .as_ref()
