@@ -90,6 +90,10 @@ pub struct ImmersivePose {
     pub epoch: u32,
     #[serde(default)]
     pub origin: Origin,
+    /// The headset's recommended per-eye swapchain extent in pixels; the
+    /// eye targets take it (`native_render::immersive::set_eye_extent`).
+    #[serde(default)]
+    pub extent: [u32; 2],
 }
 
 /// The body of `POST /pose {"mode":"immersive", ...}`.
@@ -158,11 +162,31 @@ pub fn apply_immersive(next: ImmersivePose) -> bool {
     #[cfg(feature = "gpu")]
     if took {
         let pose = recentred(&next);
+        let [w, h] = eye_extent(next.extent);
+        native_render::immersive::set_eye_extent(w, h);
         native_render::immersive::set_pose(Some(pose));
         drive_look(&pose);
         crate::head_eyes::latch_pose(record_pose(&next));
     }
     took
+}
+
+/// The largest eye side the stream carries: two eyes side by side stay
+/// within 3840x1920, the hardware encoder's measured 72 Hz size
+/// (docs/extensions/game/notes/2026-12-02-immersive-encoder-bench.md).
+pub const EYE_MAX: u32 = 1920;
+
+/// The headset's per-eye extent scaled down, aspect kept, so its larger
+/// side is at most [`EYE_MAX`] and both sides even; zero stays zero
+/// (not sent).
+pub fn eye_extent([w, h]: [u32; 2]) -> [u32; 2] {
+    let side = w.max(h);
+    if side <= EYE_MAX {
+        return [w, h];
+    }
+    // Even sides: the encoder's 4:2:0 chroma halves them.
+    let fit = |v: u32| ((u64::from(v) * u64::from(EYE_MAX) / u64::from(side)) as u32) & !1;
+    [fit(w), fit(h)]
 }
 
 /// The pose a frame's render record carries: the raw LOCAL-space sample
@@ -668,6 +692,7 @@ pub(crate) mod tests {
             id,
             epoch,
             origin: Origin::default(),
+            extent: [0, 0],
         }
     }
 
@@ -799,5 +824,13 @@ pub(crate) mod tests {
         assert!(near(&r.head.1, &[0.0, 0.0, 0.0]), "{:?}", r.head.1);
         assert!(near(&r.eyes[0].1, &[0.0, 0.0, -1.0]), "{:?}", r.eyes[0].1);
         assert_eq!(r.eyes[0].2, pose.eyes[0].fov);
+    }
+
+    #[test]
+    fn the_eye_extent_fits_the_stream() {
+        assert_eq!(eye_extent([0, 0]), [0, 0]);
+        assert_eq!(eye_extent([1680, 1760]), [1680, 1760]);
+        // Quest 3's recommended 2064x2208 keeps its aspect under 1920.
+        assert_eq!(eye_extent([2064, 2208]), [1794, 1920]);
     }
 }
