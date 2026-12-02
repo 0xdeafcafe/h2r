@@ -158,8 +158,29 @@ pub fn apply_immersive(next: ImmersivePose) -> bool {
     #[cfg(feature = "gpu")]
     if took {
         native_render::immersive::set_pose(Some(recentred(&next)));
+        crate::head_eyes::latch_pose(record_pose(&next));
     }
     took
+}
+
+/// The pose a frame's render record carries: the raw LOCAL-space sample
+/// (the headset reprojects against LOCAL, so no recentre is applied).
+pub fn record_pose(pose: &ImmersivePose) -> crate::render_record::ImmersivePose {
+    use crate::render_record::{EyeView, Pose};
+    let eye = |e: &EyePose| EyeView {
+        pose: Pose { pos: e.p, quat: e.q },
+        left: e.fov[0],
+        right: e.fov[1],
+        up: e.fov[2],
+        down: e.fov[3],
+    };
+    crate::render_record::ImmersivePose {
+        pose_id: pose.id,
+        epoch: pose.epoch,
+        time_ns: pose.time,
+        head: Pose { pos: pose.head.p, quat: pose.head.q },
+        eyes: [eye(&pose.eyes[0]), eye(&pose.eyes[1])],
+    }
 }
 
 /// Forgets the latched immersive pose.
