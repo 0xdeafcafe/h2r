@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::io::Write as _;
 use std::path::Path;
 
-use agent_proto::{CaptureStats, CountStats, PhaseStats, Spike};
+use agent_proto::{CaptureStats, CountStats, PhaseStats, SimPart, Spike, SpikeSim};
 use timeline::phase::{COUNTERS, Counter, FrameSample, PHASES, Phase};
 
 /// Where frames come from: the frame-stats collection in the game, a list
@@ -43,11 +43,77 @@ pub trait Sampler: Send {
 }
 
 /// One game tick seen during the capture: when it ended, and where.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct TickMark {
     pub ns: u64,
     pub tick: Option<u64>,
     pub map: Option<String>,
+    /// What the simulation did since the last mark, when the host reports
+    /// it ([`TickSimSource`]).
+    pub sim: Option<TickSim>,
+}
+
+/// What the simulation did between two tick marks: the ticks the driver
+/// ran, their rows, the store seams and the rows' guest callouts.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct TickSim {
+    pub ticks: u32,
+    pub tick_ns: u64,
+    pub trips: u64,
+    pub rows: Vec<TickPart>,
+    pub seams: Vec<TickPart>,
+    pub callouts: Vec<TickPart>,
+}
+
+/// One row, seam or callee's calls and time in a [`TickSim`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct TickPart {
+    pub name: String,
+    pub calls: u64,
+    pub ns: u64,
+}
+
+/// Where the simulation's side of each tick mark comes from: the game's
+/// tick ledger and counters (`game::agent_glue`), a list in tests.
+pub trait TickSimSource: Send {
+    /// What changed since the last call; the first call starts from now.
+    fn take(&mut self) -> Option<TickSim>;
+}
+
+/// Parts listed per kind in a spike's [`SpikeSim`].
+pub const SIM_PARTS: usize = 8;
+
+/// The sim of the ticks that ended inside the frame `(end - total, end]`,
+/// summed: `None` when none reported one.
+fn spike_sim(marks: &[TickMark], f: &FrameSample) -> Option<SpikeSim> {
+    let start = f.end_ns.saturating_sub(f.total_ns);
+    let lo = marks.partition_point(|m| m.ns <= start);
+    let hi = marks.partition_point(|m| m.ns <= f.end_ns);
+    let sims: Vec<&TickSim> = marks[lo..hi].iter().filter_map(|m| m.sim.as_ref()).collect();
+    if sims.is_empty() {
+        return None;
+    }
+    let sum = |pick: fn(&TickSim) -> &Vec<TickPart>| -> Vec<SimPart> {
+        let mut by: BTreeMap<&str, (u64, u64)> = BTreeMap::new();
+        for s in &sims {
+            for p in pick(s) {
+                let e = by.entry(&p.name).or_default();
+                e.0 += p.calls;
+                e.1 += p.ns;
+            }
+        }
+        let mut v: Vec<(&str, (u64, u64))> = by.into_iter().filter(|(_, (_, ns))| *ns > 0).collect();
+        v.sort_by(|a, b| b.1.1.cmp(&a.1.1).then(a.0.cmp(b.0)));
+        v.into_iter().take(SIM_PARTS).map(|(n, (calls, ns))| SimPart { name: n.to_owned(), calls, ms: round(ns as f64 / 1e6) }).collect()
+    };
+    Some(SpikeSim {
+        ticks: sims.iter().map(|s| s.ticks).sum(),
+        tick_ms: ms(sims.iter().map(|s| s.tick_ns).sum()),
+        trips: sims.iter().map(|s| s.trips).sum(),
+        rows: sum(|s| &s.rows),
+        seams: sum(|s| &s.seams),
+        callouts: sum(|s| &s.callouts),
+    })
 }
 
 /// The tick a frame that ended at `ns` belongs to: the last tick that had
@@ -238,6 +304,7 @@ pub fn summarise(
                     .collect(),
                 top: top(f),
                 causes: causes(f, &typical),
+                sim: spike_sim(marks, f),
             }
         })
         .collect();
@@ -329,11 +396,13 @@ mod tests {
                 ns: 0,
                 tick: Some(500),
                 map: Some("03a_oldmombasa".into()),
+                ..Default::default()
             },
             TickMark {
                 ns: 1_000_000_000,
                 tick: Some(530),
                 map: Some("03a_oldmombasa".into()),
+                ..Default::default()
             },
         ]
     }
@@ -368,6 +437,44 @@ mod tests {
         assert_eq!((s.spikes.len(), s.over_budget), (1, 2));
         let s = summarise(&frames, &marks(), 100.0, 10);
         assert!(s.spikes.is_empty());
+    }
+
+    /// A spike sums the sims of the ticks that ended inside it, and only
+    /// those: its rows, seams and callouts by name, most time first.
+    #[test]
+    fn a_spike_carries_the_sim_of_the_ticks_inside_it() {
+        let part = |name: &str, calls, ms: u64| TickPart { name: name.into(), calls, ns: ms * 1_000_000 };
+        let sim = |row_ms, callout_ms| TickSim {
+            ticks: 1,
+            tick_ns: (row_ms + 1) * 1_000_000,
+            trips: 100,
+            rows: vec![part("ai", 1, row_ms), part("objects", 1, 1)],
+            seams: vec![part("sim-world ai", 4, 2)],
+            callouts: vec![part("actor_update_guest", 3, callout_ms)],
+        };
+        let mark = |ms: u64, s: Option<TickSim>| TickMark { ns: ms * 1_000_000, sim: s, ..Default::default() };
+        // A 50 ms frame from 100 to 150 ms with two ticks inside; one tick before it, one after.
+        let marks = vec![
+            mark(90, Some(sim(30, 30))),
+            mark(110, Some(sim(20, 5))),
+            mark(140, Some(sim(10, 7))),
+            mark(160, Some(sim(30, 30))),
+        ];
+        let mut f = frame(0, 150, 50, 0, 0);
+        f.total_ns = 50_000_000;
+        let s = spike_sim(&marks, &f).expect("two ticks ended in the frame");
+        assert_eq!((s.ticks, s.tick_ms, s.trips), (2, 32.0, 200));
+        assert_eq!(s.rows[0], SimPart { name: "ai".into(), calls: 2, ms: 30.0 });
+        assert_eq!(s.rows[1].name, "objects");
+        assert_eq!(s.seams[0], SimPart { name: "sim-world ai".into(), calls: 8, ms: 4.0 });
+        assert_eq!(s.callouts[0], SimPart { name: "actor_update_guest".into(), calls: 6, ms: 12.0 });
+        // A frame with no reporting tick inside has none.
+        let mut quiet = frame(1, 100, 5, 0, 0);
+        quiet.total_ns = 5_000_000;
+        assert_eq!(spike_sim(&marks, &quiet), None);
+        // Wired into the summary: the 50 ms frame is a spike and carries it.
+        let stats = summarise(&[f], &marks, 33.3, 5);
+        assert_eq!(stats.spikes[0].sim.as_ref().map(|s| s.ticks), Some(2));
     }
 
     #[test]

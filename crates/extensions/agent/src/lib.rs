@@ -107,7 +107,7 @@ mod tap;
 mod trace;
 pub mod variants;
 
-pub use capture::{FrameSource, Sampler, TickMark, summarise, write_csv};
+pub use capture::{FrameSource, Sampler, TickMark, TickPart, TickSim, TickSimSource, summarise, write_csv};
 pub use exec::{
     Access, Agent, ConnId, DEFER_TICKS_MAX, GameCtx, GameMethod, Gate, HostMethod, Later,
     Page, SnapshotMachine, Snapshots, TICK_STALE, TICKER_CONN, Ticker, query,

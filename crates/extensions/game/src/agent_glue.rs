@@ -704,9 +704,63 @@ pub fn add_runtime_methods(agent: &agent::Agent, rt: &std::sync::Arc<runtime::Ru
     let trips = std::sync::Arc::clone(&rt);
     agent.add_method(method::PROFILE_TRIPS, Access::Read, move |v| trips_json(&trips, &v));
     agent.add_method(method::PROFILE_STORES, Access::Read, |v| stores_json(&v));
+    agent.set_tick_sim_source(Box::new(TickSims::new(std::sync::Arc::clone(&rt))));
     agent.add_method(method::PROFILE_MEMORY_PAGES, Access::Read, move |v| {
         memory_pages(&rt, &v)
     });
+}
+
+/// The simulation's side of `profile.capture`'s tick marks: what the tick
+/// driver's ledger (`sim_bridge::tick::LEDGER`), the store seams and the
+/// rows' callouts (`engine::store_stats`) and the runner's trips
+/// (`profile.trips`' trip kinds) moved since the last mark.
+struct TickSims {
+    rt: std::sync::Arc<runtime::Runtime>,
+    ledger: engine::sim_tick::Ledger,
+    seams: Vec<(&'static engine::store_stats::Seam, engine::store_stats::Counts)>,
+    callouts: Vec<(&'static engine::store_stats::Seam, engine::store_stats::Counts)>,
+    trips: u64,
+}
+
+impl TickSims {
+    fn new(rt: std::sync::Arc<runtime::Runtime>) -> Self {
+        Self { rt, ledger: engine::sim_tick::Ledger::new(), seams: Vec::new(), callouts: Vec::new(), trips: 0 }
+    }
+}
+
+impl agent::TickSimSource for TickSims {
+    fn take(&mut self) -> Option<agent::TickSim> {
+        let ledger = *sim_bridge::tick::LEDGER.lock().unwrap_or_else(|e| e.into_inner());
+        let (seams, callouts) = (engine::store_stats::snapshot(), engine::store_stats::callout_snapshot());
+        // The trip kinds come first in the counts; `direct` and after are not trips.
+        let kinds = runtime::trips::NAMES.iter().position(|n| *n == "direct").unwrap_or(runtime::trips::NAMES.len());
+        let trips: u64 = self.rt.trips()[..kinds].iter().sum();
+        let parts = |d: Vec<(&'static str, engine::store_stats::Counts)>| -> Vec<agent::TickPart> {
+            d.into_iter().map(|(n, c)| agent::TickPart { name: n.to_owned(), calls: c.calls, ns: c.ns }).collect()
+        };
+        let before = std::mem::replace(&mut self.ledger, ledger);
+        let ticks = ledger.ticks().saturating_sub(before.ticks());
+        let rows = engine::sim_tick::SYSTEMS
+            .iter()
+            .enumerate()
+            .map(|(i, row)| agent::TickPart {
+                name: row.name.to_owned(),
+                calls: ticks,
+                ns: ledger.phase_ns(i).saturating_sub(before.phase_ns(i)),
+            })
+            .filter(|p| p.ns > 0)
+            .collect();
+        let sim = agent::TickSim {
+            ticks: u32::try_from(ticks).unwrap_or(u32::MAX),
+            tick_ns: ledger.tick_ns().saturating_sub(before.tick_ns()),
+            trips: trips.saturating_sub(self.trips),
+            rows,
+            seams: parts(engine::store_stats::changes(&seams, &self.seams)),
+            callouts: parts(engine::store_stats::changes(&callouts, &self.callouts)),
+        };
+        (self.seams, self.callouts, self.trips) = (seams, callouts, trips);
+        Some(sim)
+    }
 }
 
 /// The counters `profile.stores` answers from: zero, or the last `reset`.
@@ -1594,6 +1648,33 @@ mod tests {
             json!({"steps": [{"buttons": ["a"], "ms": 50}]}),
         );
         assert_eq!(r["result"]["queued"], 1, "{r}");
+    }
+
+    /// The capture's tick source reports what moved since its last report:
+    /// the ledger's ticks and rows, the store seams and the callouts.
+    #[test]
+    fn tick_sims_report_what_moved_since_the_last_take() {
+        use agent::TickSimSource as _;
+        let rt = runtime::Runtime::new(runtime::Guest::new(), runtime::Dispatch::default());
+        let mut sims = TickSims::new(rt);
+        sims.take();
+        let seam = engine::store_stats::seam("test tick seam", "read", "");
+        let callee = engine::store_stats::callout("test tick callee");
+        drop(seam.time());
+        drop(callee.time());
+        drop(callee.time());
+        let mut phase = [0u64; engine::sim_tick::SYSTEMS.len()];
+        phase[2] = 5_000_000;
+        sim_bridge::tick::LEDGER.lock().unwrap().finish_tick(1, &phase, 6_000_000);
+        let s = sims.take().expect("a report");
+        assert_eq!((s.ticks, s.tick_ns), (1, 6_000_000));
+        let row = engine::sim_tick::SYSTEMS[2].name;
+        assert!(s.rows.iter().any(|p| p.name == row && p.ns == 5_000_000 && p.calls == 1), "{:?}", s.rows);
+        assert!(s.seams.iter().any(|p| p.name == "test tick seam" && p.calls == 1), "{:?}", s.seams);
+        assert!(s.callouts.iter().any(|p| p.name == "test tick callee" && p.calls == 2), "{:?}", s.callouts);
+        // Nothing since: an empty report.
+        let s = sims.take().expect("a report");
+        assert_eq!((s.ticks, s.rows.len(), s.seams.len(), s.callouts.len()), (0, 0, 0, 0));
     }
 
     /// `profile.stores` answers each seam's crossings since the last

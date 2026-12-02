@@ -9,8 +9,10 @@
 //! how many of its crossings the write watch vouched for, the pages the
 //! watch found written, and the items (object slots, AI pools) it read and
 //! kept. The counters are relaxed atomics, always on: a crossing costs two
-//! clock reads and a few adds. [`tick_marks`] takes what changed since the
-//! last call, for the per-tick breakdown a capture keeps.
+//! clock reads and a few adds. The guest callouts of the tick's rows count
+//! the same way in a list of their own ([`callout`]). A reader keeps its
+//! last snapshot and takes the [`changes`] from it: the agent's capture
+//! does so at every tick, for each slow frame's breakdown.
 
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::{Mutex, MutexGuard};
@@ -141,24 +143,37 @@ pub fn snapshot() -> Vec<(&'static Seam, Counts)> {
     seams().iter().map(|s| (*s, s.counts())).collect()
 }
 
-/// The last [`tick_marks`] call's counters, to take the change from.
-static LAST: Mutex<Vec<(&'static str, Counts)>> = Mutex::new(Vec::new());
+/// The guest functions the tick's `World` rows call out to
+/// (`crate::sim_tick::Callouts::call`), each a [`Seam`] with `dir`
+/// `callout`: its calls and their time, the seams around the call included.
+static CALLOUTS: Mutex<Vec<&'static Seam>> = Mutex::new(Vec::new());
 
-/// What each seam did since the last call (seams that did nothing are left
-/// out): the tick driver calls it once a tick, for the tick's breakdown.
-pub fn tick_marks() -> Vec<(&'static str, Counts)> {
-    let now = snapshot();
-    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
-    let out = now
-        .iter()
+/// The callout counter for the callee named `name`, made on first use.
+pub fn callout(name: &'static str) -> &'static Seam {
+    let mut all = CALLOUTS.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(s) = all.iter().find(|s| s.name == name) {
+        return s;
+    }
+    let s: &'static Seam = Box::leak(Box::new(Seam { name, dir: "callout", unit: "", ..Seam::default() }));
+    all.push(s);
+    s
+}
+
+/// Every callee's counters since the process started.
+pub fn callout_snapshot() -> Vec<(&'static Seam, Counts)> {
+    CALLOUTS.lock().unwrap_or_else(|e| e.into_inner()).iter().map(|s| (*s, s.counts())).collect()
+}
+
+/// What changed from `before` to `now`, by name, leaving out what did
+/// nothing: a reader of the counters keeps its last snapshot and diffs.
+pub fn changes(now: &[(&'static Seam, Counts)], before: &[(&'static Seam, Counts)]) -> Vec<(&'static str, Counts)> {
+    now.iter()
         .filter_map(|(s, c)| {
-            let before = last.iter().find(|(n, _)| *n == s.name).map_or(Counts::default(), |(_, b)| *b);
-            let d = c.minus(before);
+            let b = before.iter().find(|(x, _)| x.name == s.name).map_or(Counts::default(), |(_, b)| *b);
+            let d = c.minus(b);
             (d.calls > 0).then_some((s.name, d))
         })
-        .collect();
-    *last = now.into_iter().map(|(s, c)| (s.name, c)).collect();
-    out
+        .collect()
 }
 
 #[cfg(test)]
@@ -180,15 +195,18 @@ mod tests {
     }
 
     #[test]
-    fn tick_marks_give_what_changed_since_the_last_call() {
-        let s = seam("test seam marks", "write", "");
+    fn changes_give_what_moved_between_two_snapshots() {
+        let s = seam("test seam changes", "write", "");
+        let c = callout("test callee");
         drop(s.time());
-        let _ = tick_marks();
-        assert!(!tick_marks().iter().any(|(n, _)| *n == "test seam marks"), "nothing new");
+        let before = snapshot();
+        assert!(!changes(&snapshot(), &before).iter().any(|(n, _)| *n == "test seam changes"), "nothing new");
         drop(s.time());
         drop(s.time());
-        let m = tick_marks();
-        let (_, c) = m.iter().find(|(n, _)| *n == "test seam marks").expect("the seam moved");
-        assert_eq!(c.calls, 2);
-    }
-}
+        let moved = changes(&snapshot(), &before);
+        let (_, d) = moved.iter().find(|(n, _)| *n == "test seam changes").expect("the seam moved");
+        assert_eq!(d.calls, 2);
+        drop(c.time());
+        assert!(!snapshot().iter().any(|(x, _)| x.name == "test callee"), "callouts are not seams");
+        assert_eq!(callout_snapshot().iter().find(|(x, _)| x.name == "test callee").map(|(_, c)| c.calls), Some(1));
+    }}

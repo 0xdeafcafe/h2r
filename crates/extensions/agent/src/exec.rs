@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::SyncSender;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 
-use crate::capture::{self, FrameSource, Sampler, TickMark, TimelineFrames};
+use crate::capture::{self, FrameSource, Sampler, TickMark, TickSimSource, TimelineFrames};
 use crate::loads::{LoadTracker, TimelineTotals, TotalsSource};
 use crate::tap::{self as input, AgentTap, Chain, Input};
 use crate::trace::{self, Recorders};
@@ -347,6 +347,8 @@ struct State {
     frames: Option<Box<dyn FrameSource>>,
     /// A sampling profiler, when the game was built with one.
     sampler: Option<Box<dyn Sampler>>,
+    /// The simulation's side of each tick mark, when the host reports it.
+    tick_sim: Option<Box<dyn TickSimSource>>,
     /// Level loads and stalls, from the ticks (`load.timeline`).
     loads: LoadTracker,
     /// Frame-stats running totals (`timeline::phase` unless a test sets
@@ -904,6 +906,12 @@ impl Agent {
     /// The sampling profiler `profile.capture {"sample": true}` runs.
     pub fn set_sampler(&self, sampler: Box<dyn Sampler>) {
         self.lock().sampler = Some(sampler);
+    }
+
+    /// What the simulation did at each tick, for each spike's `sim` in
+    /// `profile.capture` (the game's tick ledger and counters).
+    pub fn set_tick_sim_source(&self, source: Box<dyn TickSimSource>) {
+        self.lock().tick_sim = Some(source);
     }
 
     /// Where `world.*` results' `tag_name`s come from (the loaded map's
@@ -1935,6 +1943,10 @@ impl State {
             }
             Some(s) => s.start(),
         });
+        // The source's next report starts from here.
+        if let Some(t) = self.tick_sim.as_mut() {
+            t.take();
+        }
         self.capture = Some(Capturing {
             conn,
             id,
@@ -1968,12 +1980,14 @@ impl State {
             ns: timeline::now_ns(),
             tick: self.game.tick,
             map: self.game.map.clone(),
+            sim: None,
         }
     }
 
     fn mark_tick(&mut self) {
         if self.capture.is_some() {
-            let m = self.tick_mark();
+            let mut m = self.tick_mark();
+            m.sim = self.tick_sim.as_mut().and_then(|t| t.take());
             if let Some(c) = self.capture.as_mut() {
                 c.marks.push(m);
             }

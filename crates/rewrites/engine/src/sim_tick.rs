@@ -191,6 +191,7 @@ impl Callouts<'_> {
     /// across it: the guest may change any slot of the stores in the callee's
     /// `writes`, so the body resolves its handles again.
     pub async fn call(&self, a: &mut Access<'_>, callee: &Callee, call: GuestCall) -> Result<Regs, EntryError> {
+        let _t = crate::store_stats::callout(callee.name).time();
         let seam_row = self.declared(callee);
         self.cx.write(|m| self.seam.call_before(&seam_row, a.lend(), m))?;
         self.ledger.lock().unwrap_or_else(|e| e.into_inner()).record_callout(self.index);
@@ -206,6 +207,7 @@ impl Callouts<'_> {
     /// (the players) is [`call`](Self::call)'s, and the seam panics by name if
     /// it is asked for one here.
     pub async fn call_shared(&self, callee: &Callee, call: GuestCall) -> Result<Regs, EntryError> {
+        let _t = crate::store_stats::callout(callee.name).time();
         let seam_row = self.declared(callee);
         self.cx.write(|m| self.seam.call_before(&seam_row, &mut World::new(1), m))?;
         self.ledger.lock().unwrap_or_else(|e| e.into_inner()).record_callout(self.index);

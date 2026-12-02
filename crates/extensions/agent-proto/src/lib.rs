@@ -1271,6 +1271,36 @@ pub struct Spike {
     /// `guest_cpu` (see docs/extensions/agent/agent-api.md, phase 5).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub causes: Vec<String>,
+    /// The simulation's part of the frame: the game ticks that ended in it,
+    /// when the host reports them (docs/extensions/agent/agent-api-render.md,
+    /// "Simulation in a spike").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sim: Option<SpikeSim>,
+}
+
+/// The game ticks that ended in a slow frame: their time, and where it went.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SpikeSim {
+    /// Ticks the driver ran in the frame, and their bodies' time.
+    pub ticks: u32,
+    pub tick_ms: f64,
+    /// Trips the runner routed in the frame (`profile.trips`' trip kinds,
+    /// summed, docs/runtime/runner-trips.md): each a transfer that came
+    /// back to the dispatch loop, a measure of the loop's work.
+    pub trips: u64,
+    /// The costliest tick rows, store seams (`profile.stores`) and guest
+    /// callouts of the rows, most time first.
+    pub rows: Vec<SimPart>,
+    pub seams: Vec<SimPart>,
+    pub callouts: Vec<SimPart>,
+}
+
+/// One row, seam or callee in a [`SpikeSim`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SimPart {
+    pub name: String,
+    pub calls: u64,
+    pub ms: f64,
 }
 
 /// What a capture's frames say.

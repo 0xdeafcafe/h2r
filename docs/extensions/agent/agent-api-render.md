@@ -57,6 +57,20 @@ h2 agent profile.entries '{"ranges":[["0x337000","0x388000"]]}'   # the network 
   `render_thread` and `pushbuf_decode` (that phase is at least 40% of the
   frame's busy time), else `guest_cpu` when the guest's own time is the
   biggest phase. These are what the counters show, not a proof.
+- **Simulation in a spike.** Each spike also has `sim`, the game ticks
+  that ended inside the frame, when the host reports them (the game does:
+  `game::agent_glue`, `TickSims`; `agent::TickSimSource`):
+  `ticks` and `tick_ms`, the tick bodies' time from the tick driver's
+  ledger (as `sim.ledger` reads it); `trips`, the runner's trips in the
+  frame (`profile.trips`' trip kinds summed: transfers that came back to
+  the dispatch loop); and the 8 costliest of each of `rows` (the tick's
+  rows by name, `calls` the ticks that ran them), `seams` (the store seams
+  of `profile.stores`) and `callouts` (the guest functions the tick's
+  `World` rows called, by callee name, each call's seams included;
+  `engine::store_stats::callout`), each `{name, calls, ms}`. Seams and
+  callouts nest in rows, and some seams in callouts, so the lists overlap
+  and do not sum to the frame. A frame no reporting tick ended in has no
+  `sim` (`crates/extensions/agent/src/capture.rs`, `spike_sim`).
 - **Native renderer counters.** `profile.counters` and `profile.capture`
   use the field names of `H2_FRAME_STATS_CSV`. Each response and capture
   CSV includes native columns with activity in its window; the streaming
@@ -235,8 +249,9 @@ h2 agent profile.entries '{"ranges":[["0x337000","0x388000"]]}'   # the network 
   by store (`world import ai`, `world scatter objects`, `callout import
   players`, ...) and the AI row's own (`ai row enter`, `ai row leave`).
   Nested seams count in both (a scatter inside a row's seam is its own
-  seam). The counters are always on: two clock reads and a few relaxed
-  adds per crossing.
+  seam). The guest callouts of the tick's rows are timed the same way but
+  listed only in a capture's spikes (`sim.callouts`, above). The counters
+  are always on: two clock reads and a few relaxed adds per crossing.
 - **Sampling.** `sample: true` also runs the in-process sampler
   (`profile.sample.*`, `boot::sampling`) over the window, and `sampling` is
   what `profile.sample.stop` answers: the module-relative dump
