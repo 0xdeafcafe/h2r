@@ -154,13 +154,72 @@ pub fn immersive_pose() -> Option<ImmersivePose> {
 
 /// Latches one immersive sample into the process-wide slot.
 pub fn apply_immersive(next: ImmersivePose) -> bool {
-    latch(&mut IMMERSIVE.lock().unwrap_or_else(|e| e.into_inner()), next)
+    let took = latch(&mut IMMERSIVE.lock().unwrap_or_else(|e| e.into_inner()), next);
+    #[cfg(feature = "gpu")]
+    if took {
+        native_render::immersive::set_pose(Some(recentred(&next)));
+    }
+    took
 }
 
 /// Forgets the latched immersive pose.
 pub fn clear_immersive() {
     *IMMERSIVE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    #[cfg(feature = "gpu")]
+    native_render::immersive::set_pose(None);
 }
+
+#[cfg(feature = "gpu")]
+/// The quaternion `[x, y, z, w]` turning `a` radians about +Y.
+fn yaw_quat(a: f32) -> [f32; 4] {
+    [0.0, (a * 0.5).sin(), 0.0, (a * 0.5).cos()]
+}
+
+#[cfg(feature = "gpu")]
+/// `a * b` for `[x, y, z, w]` quaternions.
+fn quat_mul(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
+    let [ax, ay, az, aw] = a;
+    let [bx, by, bz, bw] = b;
+    [
+        aw * bx + ax * bw + ay * bz - az * by,
+        aw * by - ax * bz + ay * bw + az * bx,
+        aw * bz + ax * by - ay * bx + az * bw,
+        aw * bw - ax * bx - ay * by - az * bz,
+    ]
+}
+
+#[cfg(feature = "gpu")]
+/// One LOCAL-space pose in the recentred frame: the recentre origin's
+/// position taken off, then its yaw undone, so straight ahead at the
+/// recentre is the camera's forward and the head there is the eye point.
+fn unorigin(o: &Origin, q: [f32; 4], p: [f32; 3]) -> ([f32; 4], [f32; 3]) {
+    let (s, c) = (-o.yaw).sin_cos();
+    let d = [p[0] - o.p[0], p[1] - o.p[1], p[2] - o.p[2]];
+    let p = [d[0] * c + d[2] * s, d[1], -d[0] * s + d[2] * c];
+    (quat_mul(yaw_quat(-o.yaw), q), p)
+}
+
+#[cfg(feature = "gpu")]
+/// The pose the renderer draws with: [`unorigin`] on the head and both
+/// eyes, the field of view untouched.
+pub fn recentred(pose: &ImmersivePose) -> native_render_pose::ImmersivePose {
+    let head = unorigin(&pose.origin, pose.head.q, pose.head.p);
+    let eye = |e: &EyePose| {
+        let (q, p) = unorigin(&pose.origin, e.q, e.p);
+        (q, p, e.fov)
+    };
+    native_render_pose::ImmersivePose {
+        epoch: pose.epoch,
+        id: pose.id,
+        time: pose.time,
+        head,
+        eyes: [eye(&pose.eyes[0]), eye(&pose.eyes[1])],
+    }
+}
+
+#[cfg(feature = "gpu")]
+use native_render::immersive as native_render_pose;
+
 
 /// What one pose POST asks for.
 #[derive(Debug, Default, Deserialize, PartialEq)]
@@ -617,5 +676,24 @@ pub(crate) mod tests {
             None,
             "a null angle is no angle"
         );
+    }
+
+    #[cfg(feature = "gpu")]
+    #[test]
+    fn the_recentre_origin_is_the_eye_point_looking_forward() {
+        let yaw = 0.5f32;
+        let o = Origin { yaw, p: [1.0, 1.5, 2.0] };
+        let mut pose = sample(1, 1);
+        pose.origin = o;
+        pose.head = XrPose { q: yaw_quat(yaw), p: o.p };
+        // a metre ahead of the head at the recentre (its -Z, turned by yaw)
+        let ahead = [o.p[0] - yaw.sin(), o.p[1], o.p[2] - yaw.cos()];
+        pose.eyes[0].p = ahead;
+        let r = recentred(&pose);
+        let near = |a: &[f32], b: &[f32]| a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-5);
+        assert!(near(&r.head.0, &[0.0, 0.0, 0.0, 1.0]), "{:?}", r.head.0);
+        assert!(near(&r.head.1, &[0.0, 0.0, 0.0]), "{:?}", r.head.1);
+        assert!(near(&r.eyes[0].1, &[0.0, 0.0, -1.0]), "{:?}", r.eyes[0].1);
+        assert_eq!(r.eyes[0].2, pose.eyes[0].fov);
     }
 }
