@@ -214,8 +214,9 @@ vertices, `(v1 - v0) x (v2 - v0)`, normalised unless its x87 length is
 below `[0x45dbdc]`; a ray parallel to it has fraction 0. The fraction must
 be below the hit's and in `[0, 1]`, and the hit point, projected by the
 normal's major axis and sign (`0x440b94`), inside the ring (`0x23a220`,
-no edge with the point on its right). Its projected ring sits 0x40 below
-its entry ESP, so a ring past eight vertices declines (`data`).
+no edge with the point on its right). Retail's projected ring sits 0x40 below
+its entry ESP, eight vertices; the port casts a longer ring whole, up to
+`structure::MAX_RING`, and declines one past that (`data`).
 
 The vertices cast `0x2fd5c0` clips the ray by each plane `(n, d)` of the
 array at `+0xd4` (count `+0xd8`, signed), last first. Both ends' distances
