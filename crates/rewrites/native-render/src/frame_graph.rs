@@ -869,15 +869,22 @@ pub(crate) fn walk_eyes(
         // the ring's zoomed image is a second walk composed below.
         scopes = crate::immersive::scopes(&camera, &base, &pair);
     }
+    // The camera the tick placed the first person's effects from, taken
+    // through each eye as the eye is taken from the drawn camera: the
+    // gun's rows stay in the drawn camera's frame while the eye walks off
+    // it, so the births follow (`particle_set::first_person_camera`).
+    let sealed_pair = cameras.sealed(view).map(|sealed| match immersive {
+        Some(pose) => crate::immersive::eyes(&crate::immersive::base_camera(&sealed), pose),
+        None => crate::stereo::eyes(&sealed),
+    });
     for (n, (eye, targets)) in pair.into_iter().zip(eyes.iter_mut()).enumerate() {
         crate::immersive::set_eye(immersive.map(|_| n));
-        // The scene's own cameras the tick placed the first person's
-        // effects from, the same for either eye
-        // (`particle_set::first_person_camera`): the births re-express
-        // under the eye that draws them.
         let table_of = |camera: RenderCamera| Cameras {
             views: vec![(view, camera)],
-            sealed: cameras.sealed.clone(),
+            sealed: match &sealed_pair {
+                Some(pair) => cameras.sealed.iter().map(|&(v, c)| (v, if v == view { pair[n] } else { c })).collect(),
+                None => cameras.sealed.clone(),
+            },
             fog: cameras.fog.clone(),
             counts: cameras.counts,
         };

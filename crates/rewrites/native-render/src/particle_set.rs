@@ -203,4 +203,38 @@ mod tests {
         // The lens is the drawn one: the same camera gives itself.
         assert_eq!(first_person_camera(&drawn, &drawn), drawn);
     }
+
+    #[test]
+    fn an_eyes_first_person_birth_lands_where_the_view_models_marker_does_in_each_eye() {
+        use crate::immersive::{ImmersivePose, eyes};
+        // The tick sealed one camera; a made frame blended the drawn base
+        // away from it, so the gun's rows sit in the base's frame.
+        let sealed = camera();
+        let base = RenderCamera { position: [1.1, 2.3, 3.1], forward: [0.96, 0.28, 0.0], ..camera() };
+        // Asymmetric fields, a head turned and tilted, an IPD.
+        let fov = [-40f32, 50.0, 45.0, -35.0].map(f32::to_radians);
+        let (yaw, pitch) = (20f32.to_radians(), -8f32.to_radians());
+        let (sy, cy, sp, cp) = ((yaw / 2.0).sin(), (yaw / 2.0).cos(), (pitch / 2.0).sin(), (pitch / 2.0).cos());
+        // Yaw about +y (XR up), then pitch about +x.
+        let q = [cy * sp, sy * cp, -sy * sp, cy * cp];
+        let pose = ImmersivePose {
+            epoch: 0,
+            id: 1,
+            time: 0,
+            head: (q, [0.0, 0.05, 0.0]),
+            eyes: [(q, [-0.032, 0.05, 0.0], fov), (q, [0.032, 0.05, 0.0], fov)],
+        };
+        let (drawn, placed) = (eyes(&base, &pose), eyes(&sealed, &pose));
+        let (flash, gun) = (marker(&sealed), marker(&base));
+        for n in 0..2 {
+            let got = ndc(&first_person_camera(&placed[n], &drawn[n]), flash);
+            let want = ndc(&drawn[n], gun);
+            for i in 0..3 {
+                assert!((got[i] - want[i]).abs() <= 1e-4 * want[i].abs().max(1.0), "eye {n} {i}: {got:?} {want:?}");
+            }
+            // The sealed pose with no eye offset under the eye's lens misses.
+            let off = ndc(&first_person_camera(&sealed, &drawn[n]), flash);
+            assert!((off[0] - want[0]).abs() > 1e-3 || (off[1] - want[1]).abs() > 1e-3, "eye {n}: {off:?} {want:?}");
+        }
+    }
 }

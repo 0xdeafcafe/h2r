@@ -886,6 +886,15 @@ own view draws it, with `particle_set::first_person_camera`: the sealed pose
 draws through `P Vd (Vd⁻¹ Vs) p = P Vs p`, so the system rides with the gun
 as the gun does under any drawn camera.
 
+A stereo or immersive eye is the drawn camera taken through the eye (the
+tracked pose and its asymmetric lens, `immersive::eyes`; the IPD offset,
+`stereo::eyes`), while the gun's rows stay in the drawn camera's frame. So
+`frame_graph::walk_eyes` hands each eye's walk (and its scope walk) the
+sealed camera taken through the same eye as that view's sealed pose: the
+first-person camera is then the eye's own pose and lens over the sealed
+frame, and a birth at the gun's marker projects to the view model's marker
+in each eye under head turn, IPD and the off-centre lens.
+
 A view's systems are made per recording, so two views never share births
 in one submission. Pipelines, kernels and sprite textures are kept per
 device; a bitmap no longer published is dropped. The stage counts as
