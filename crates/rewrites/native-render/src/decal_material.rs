@@ -71,10 +71,20 @@ const RGB_OUTPUT1: u32 = 0x0048_5020;
 
 /// `0x00043a40`'s material for `mode`; `offset` is the bits of
 /// `[0x0045e48c]`.
+///
+/// Modes 0 to 5 test the depth `LESSEQUAL` and do not write it
+/// (`0x00043b83..0x00043bad`: methods `0x40354` = `0x203` and `0x4035c` = 0,
+/// the device's `ZFUNC` and `ZWRITEENABLE` slots `0x0040757c` and
+/// `0x00407598`). A decal lies on the surface it marks, so a decal that
+/// wrote its offset depth would hide the next one over the same ground:
+/// two decals at one depth fight pixel by pixel.
 pub fn material(mode: Mode, offset: u32) -> Material {
     use state::*;
     let mut b = Block([0; WORDS]);
     let mut states = Vec::new();
+    if mode != Mode::Opaque {
+        states.extend([(ZFUNC, 0x203), (ZWRITE, 0)]);
+    }
     match mode {
         Mode::Opaque => {
             states.extend([(ZFUNC, 0x207), (ZWRITE, 1)]);
@@ -186,15 +196,20 @@ mod tests {
     fn each_mode_sets_the_wrappers_states_in_order() {
         let get = |m| material(Mode::from_guest(m).unwrap(), 0x3f80_0000).states;
         assert_eq!(get(6), [(0x39, 0x207), (0x40, 1), (0x3b, 0), (0x51, 0)]);
+        // Modes 0 to 5: depth LESSEQUAL, not written, before the blend.
+        let depth = [(0x39, 0x203), (0x40, 0)];
         let tail = [(0x51, 1), (0x4e, 0x3f80_0000), (0x4d, 0)];
-        assert_eq!(get(0)[..4], [(0x3b, 1), (0x3e, 1), (0x3f, 0x303), (0x4a, 0x8006)]);
-        assert_eq!(get(0)[4..], tail);
+        for m in 0..6 {
+            assert_eq!(get(m)[..2], depth, "mode {m}");
+        }
+        assert_eq!(get(0)[2..6], [(0x3b, 1), (0x3e, 1), (0x3f, 0x303), (0x4a, 0x8006)]);
+        assert_eq!(get(0)[6..], tail);
         assert_eq!(get(1), get(0));
         assert_eq!(get(5), get(0));
-        assert_eq!(get(2)[..4], [(0x3b, 1), (0x3e, 0x306), (0x3f, 0x300), (0x4a, 0x8006)]);
-        assert_eq!(get(3)[2], (0x3f, 0));
-        assert_eq!(get(4)[..4], [(0x3b, 1), (0x3e, 1), (0x3f, 1), (0x4a, 0x8008)]);
-        assert_eq!(get(4)[4..], tail);
+        assert_eq!(get(2)[2..6], [(0x3b, 1), (0x3e, 0x306), (0x3f, 0x300), (0x4a, 0x8006)]);
+        assert_eq!(get(3)[4], (0x3f, 0));
+        assert_eq!(get(4)[2..6], [(0x3b, 1), (0x3e, 1), (0x3f, 1), (0x4a, 0x8008)]);
+        assert_eq!(get(4)[6..], tail);
     }
 
     #[test]

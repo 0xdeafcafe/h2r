@@ -557,6 +557,30 @@ mod tests {
         }
     }
 
+    /// The depth state `0x00043a40` leaves at the draw: modes 0 to 5 test
+    /// W `LESSEQUAL` with the retail offset (`[0x0045e48c]` = -200.0, slope
+    /// 0) and write no depth, so a decal never hides the next one on the
+    /// same ground; mode 6 neither tests nor offsets.
+    #[test]
+    fn decals_test_the_depth_with_the_retail_offset_and_do_not_write_it() {
+        use gfx::state::{CompareFunc, DepthBufferMode};
+        let retail_offset = (-200.0f32).to_bits();
+        for n in 0..Mode::COUNT as i16 {
+            let mode = Mode::from_guest(n).unwrap();
+            let (render, _) = mode_state(mode, retail_offset).unwrap();
+            if mode == Mode::Opaque {
+                assert_eq!(render.depth_mode, DepthBufferMode::Disabled);
+                assert!(!render.solid_offset_enable);
+                continue;
+            }
+            assert_eq!(render.depth_mode, DepthBufferMode::W, "{mode:?}");
+            assert_eq!(render.depth_func, CompareFunc::LessEqual, "{mode:?}");
+            assert!(!render.depth_write, "{mode:?} writes no depth");
+            assert!(render.solid_offset_enable, "{mode:?}");
+            assert_eq!((render.depth_bias, render.depth_bias_slope_scale), (-200.0, 0.0), "{mode:?}");
+        }
+    }
+
     #[test]
     fn a_window_is_the_cameras_viewport_as_a_rectangle() {
         assert_eq!(window([10, 20, 110, 220]), ClipRect { x: 20, y: 10, width: 200, height: 100 });

@@ -311,6 +311,49 @@ fn constant_bias_offsets_w_before_the_depth_test() {
     }
 }
 
+/// A decal mode's own states (`decal_material::material`): W `LESSEQUAL`,
+/// no depth write, the constant offset. A decal a little behind an earlier
+/// one on the same ground, within the offset, still draws over it: the
+/// first wrote no depth for the second to fail against.
+#[test]
+fn a_decal_does_not_hide_the_next_one_on_the_same_ground() {
+    let Ok(ctx) = gfx::GfxContext::headless() else {
+        eprintln!("no GPU adapter; skipped");
+        return;
+    };
+    let mut cache = DecalCache::default();
+    let pool = gfx::ring::UploadPool::default();
+    let table = gfx::xdk::RenderStateTable::halo2();
+    let material = native_render::decal_material::material(Mode::Alpha0, (-0.4f32).to_bits());
+    let make = |color, w| {
+        let mut prepared = decal(4., color, false);
+        prepared.mode = Mode::Alpha0;
+        prepared.shader.w_buffered = true;
+        prepared.shader.integer_depth = false;
+        let render = &mut prepared.shader.render;
+        render.depth_mode = DepthBufferMode::W;
+        for &(index, value) in &material.states {
+            render.set_guest(table, u32::from(index), value).unwrap();
+        }
+        prepared.shader.vertex.constants[21][3] = w;
+        prepared.shader.microcode = program(&[
+            Inst::mac(vsh::MacOp::Mov, Some(O::v(0)), None, None)
+                .to_out(false, vsh::OutReg::Pos, 14),
+            Inst::mac(vsh::MacOp::Mov, Some(O::c(21)), None, None)
+                .to_out(false, vsh::OutReg::Pos, 1),
+            Inst::mac(vsh::MacOp::Mov, Some(O::v(9)), None, None)
+                .to_out(false, vsh::OutReg::D0, 15),
+        ]);
+        prepared
+    };
+    let scene = [(make([1., 0., 0.], 0.6), None), (make([0., 1., 0.], 0.61), None)];
+    let i = ((32 * SIZE + 10) * 4) as usize;
+    for packets in [false, true] {
+        let pixels = frame(&ctx, &mut cache, &pool, &scene, packets, TargetCopy::Display);
+        assert_eq!(&pixels[i..i + 4], &[0, 255, 0, 255], "packets {packets}");
+    }
+}
+
 #[test]
 fn reference_and_display_draw_their_own_constants_and_scissors() {
     let Ok(ctx) = gfx::GfxContext::headless() else {

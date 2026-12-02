@@ -130,13 +130,23 @@ constant for modes 0 through 5 is loaded from `[0x0045e48c]`; it is not a
 copied constant here. Mode 6 takes the no-offset branch. The wrapper disables
 solid offset again at `0x0002c38d`.
 
+Modes 0 to 5 test the depth and never write it. A decal lies on the
+surface it marks, and the offset only lifts it in front of that surface:
+if a decal wrote its offset depth, the next decal over the same ground
+(overlapping scorch marks, a record's neighbouring quads) would test
+against an equal depth and fight it pixel by pixel. The native material
+sets both states (`decal_material::material`; tests
+`decals_test_the_depth_with_the_retail_offset_and_do_not_write_it` in
+`native_decals_glue.rs`, `a_decal_does_not_hide_the_next_one_on_the_same_ground`
+in `native-render/tests/decals_gpu.rs`).
+
 The scene draw takes counter-clockwise
 culling for modes 0 through 5 and disables culling for mode 6, as
 `render_bridge::pass_setup::states` does.
 
 | Mode | Depth and polygon offset | Blend |
 |---|---|---|
-| 0, 1 | `ZENABLE=D3DZB_USEW`, final `ZFUNC=ALWAYS`, `ZWRITEENABLE=1`; solid offset enabled, slope 0, constant from `[0x0045e48c]` | enabled, `ONE / INVSRCALPHA`, `ADD` |
+| 0, 1 | `ZENABLE=D3DZB_USEW`, `ZFUNC=LESSEQUAL`, `ZWRITEENABLE=0` (`0x00043b83..0x00043bad`); solid offset enabled, slope 0, constant from `[0x0045e48c]` (-200.0 in the retail XBE) | enabled, `ONE / INVSRCALPHA`, `ADD` |
 | 2 | same | enabled, `DESTCOLOR / SRCCOLOR`, `ADD` |
 | 3 | same | enabled, `DESTCOLOR / ZERO`, `ADD` |
 | 4 | same | enabled, `MAX` (factors `ONE / ONE` do not affect `MAX`) |
