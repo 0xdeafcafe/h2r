@@ -23,13 +23,16 @@
 //! | child `vt[+0x24]` | `0x002fe1c0`, the same wrapper with its child at `+0x10` (vtable `0x00455f30`) | [`wrapper_ray`] |
 //! | child `vt[+0x24]` | `0x002df720`, a MOPP tree shape: entry I again | [`tree_ray`] |
 //! | convex `vt[+0x20]` | `0x001edf50`, the structure polygon | [`polygon_cast`] |
+//! | convex `vt[+0x20]` | `0x002fd5c0`, the convex vertices shape (vtables `0x00455d48`, `0x00456008`: a `phmo` polyhedron) | [`vertices_cast`] |
 //! | collector `vt[0]` | `0x001829b0`, Halo's phantom ray collector (vtable `0x00453b88`) | [`phantom_collector`] |
 //! | collector `vt[0]` | `0x00244c10`, entry E's instance collector (vtable `0x00459e48`) | [`instance_collector`] |
 //!
 //! SSE runs through [`Fp::guest`] under the guest's MXCSR, which gains the
 //! flags it raises. The polygon's x87 length runs in the guest's precision
 //! and declines (`float`) on an operand or result off the normal range;
-//! the x87 status word is not modelled, as for the walk. Stack scratch the
+//! its x87 status word is not modelled, as for the walk. The vertices
+//! cast's x87 runs on [`X87`] under the guest's control word for any
+//! operand, and its exception flags go to the status word. Stack scratch the
 //! callees keep below the entry ESP (hit records, the polygon's projected
 //! ring) is dead at I's return and stays in Rust; the shapes the children
 //! build go into the buffer the walk passes, as retail's do. The shapes
@@ -61,6 +64,8 @@ pub mod target {
     pub const EMPTY_RAY: u32 = 0x002d_ae30;
     pub const INSTANCE_RAY: u32 = 0x0024_4be0;
     pub const POLYGON_CAST: u32 = 0x001e_df50;
+    /// The convex vertices shape's cast (vtables `0x00455d48`, `0x00456008`).
+    pub const VERTICES_CAST: u32 = 0x002f_d5c0;
     pub const PHANTOM_COLLECTOR: u32 = 0x0018_29b0;
     pub const TRANSFORM_RAY: u32 = 0x002d_eb20;
     pub const WRAPPER_RAY: u32 = 0x002f_c0a0;
@@ -849,6 +854,12 @@ pub fn convex_ray(
     let fraction = rd(g, collector.wrapping_add(4))?;
     let hit = match method(g, shape, 0x20)? {
         target::POLYGON_CAST => polygon_cast(&*g, fp, precision, shape, input, fraction)?,
+        target::VERTICES_CAST => {
+            let fpu = X87::new(cpu.x87.control);
+            let hit = vertices_cast(&*g, fp, &fpu, shape, input, fraction)?;
+            cpu.x87.status |= fpu.flags() & 0x3f;
+            hit
+        }
         other => unimplemented!("collision: mopp_ray: convex ray cast {other:#010x}"),
     };
     let Some(mut hit) = hit else { return Ok(0) };
@@ -1118,6 +1129,92 @@ pub fn polygon_cast(
         return Ok(None);
     }
     Ok(Some(Hit { normal: [nx, ny, nz, 0], key: 0, fraction: t }))
+}
+
+/// A plane's signed distance to a point, as `0x002fd5c0` sums it: `mulps`
+/// the plane by the point, then `(y + x) + (z + d)` with `addss` in lane 0
+/// and `addps` over the shuffled lanes (whose flags count too).
+fn plane_distance(fp: &mut Fp, plane: [u32; 4], p: [u32; 4]) -> u32 {
+    let m = fp.mul4(plane, p);
+    let yx = fp.add(m[1], m[0]);
+    let zd = fp.add(m[2], plane[3]);
+    fp.add4([yx, m[1], m[1], m[1]], [zd, m[2], m[2], m[2]])[0]
+}
+
+/// `0x002fd5c0` (out, input, hit; `ret 0xc`): the convex vertices shape's
+/// ray (Havok's vtable `0x00455d48`; Halo's `0x00456008` is a physics
+/// model's polyhedron, `phmo` shape type 4). It clips the ray against each
+/// plane `(n, d)` of the array at `+0xd4` (count `+0xd8`), last first:
+/// both ends' distances in SSE ([`plane_distance`]), each tested against
+/// `[0x0045dbd8]` (zero) by the x87. Both ends outside a plane miss; both
+/// inside go on. Otherwise `t = start / (start - end)` in the x87's
+/// precision: an entering plane at or past the entry fraction (from `-1`)
+/// takes it and gives the normal; a leaving one not below the exit
+/// fraction (from the hit's) takes that. An exit below the entry misses.
+/// A hit is an entry at or past zero: the whole plane as the normal (its
+/// `d` in lane 3), key `-1` and the entry fraction. The x87 runs on
+/// `fpu`, which gathers the flags it raises; NaN operands run as the x87
+/// orders them (unordered).
+pub fn vertices_cast(
+    g: &impl Memory,
+    fp: &mut Fp,
+    fpu: &X87,
+    shape: u32,
+    input: u32,
+    fraction: u32,
+) -> Result<Option<Hit>, Bail> {
+    use Ordering::{Equal, Greater, Less};
+    // `dec edx; js`: the count as signed.
+    let last = (rd(g, shape.wrapping_add(0xd8))? as i32).wrapping_sub(1);
+    if last < 0 {
+        return Ok(None);
+    }
+    let planes = rd(g, shape.wrapping_add(0xd4))?;
+    let (from, to) = (vec4(g, input)?, vec4(g, input.wrapping_add(0x10))?);
+    let zero = rd(g, layout::ZERO)?;
+    // `fld m32; fcomp m32`: C0 is set below and unordered.
+    let below = |v: u32| !matches!(fpu.compare(fpu.load32(v), fpu.load32(zero), false), Some(Greater | Equal));
+    // `fld start; fsub end; fdivr start`.
+    let crossing = |start: u32, end: u32| fpu.div(fpu.load32(start), fpu.sub(fpu.load32(start), fpu.load32(end)));
+    let (mut enter, mut exit) = (0xbf80_0000u32, fraction);
+    // `xmm5`, from an unwritten stack slot until an entering plane.
+    let mut normal = None;
+    for i in (0..=last as u32).rev() {
+        let plane = vec4(g, planes.wrapping_add(16 * i))?;
+        let start = plane_distance(fp, plane, from);
+        let end = plane_distance(fp, plane, to);
+        match (below(start), below(end)) {
+            (false, false) => return Ok(None),
+            (true, true) => continue,
+            (false, true) => {
+                let t = crossing(start, end);
+                // `fld enter; fcomp st(1); test ah, 0x41; jp`.
+                if matches!(fpu.compare(fpu.load32(enter), t, false), Some(Less | Equal)) {
+                    enter = fpu.store32(t);
+                    normal = Some(plane);
+                }
+            }
+            (true, false) => {
+                let t = crossing(start, end);
+                // `fld exit; fcomp st(1); test ah, 5; jnp`.
+                if fpu.compare(fpu.load32(exit), t, false) != Some(Less) {
+                    exit = fpu.store32(t);
+                }
+            }
+        }
+        if fpu.compare(fpu.load32(exit), fpu.load32(enter), false) == Some(Less) {
+            return Ok(None);
+        }
+    }
+    if fpu.compare(fpu.load32(enter), fpu.load32(zero), false) == Some(Less) {
+        return Ok(None);
+    }
+    // An entry at or past `[0x0045dbd8]` came from a plane unless that
+    // constant is below -1: retail would return its stack garbage.
+    let normal = normal.ok_or_else(|| {
+        data_bail("vertices_cast 0x002fd5c0", format_args!("a hit at {enter:#010x} from no plane (zero {zero:#010x})"))
+    })?;
+    Ok(Some(Hit { normal, key: u32::MAX, fraction: enter }))
 }
 
 /// `0x001829b0`, `ret 8`: Halo's phantom ray collector. `this+8` is the

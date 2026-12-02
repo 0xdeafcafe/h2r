@@ -197,13 +197,15 @@ No callback runs in the guest. A slot that resolves anywhere else is
 | | `0x2fc1d0` | a list collection (`0x455e00`, `0x455fc0`; an array of eight-byte elements at `+0x0c`) | returns `[[coll+0x0c] + key * 8]`, the element's shape; the buffer is untouched |
 | | `0x1ee4d0` | an object BSP (`0x456194`, tree `0x455f58`) | the surface polygon, owner `+0x30` |
 | | `0x244bb0` | instanced geometry (`0x459e0c`, entry E's tree) | the shape `0x459de4` naming `+0x0c` and the key |
-| child `vt[+0x24]` | `0x2df110` | the polygon `0x4560b8` | `vt[+0x20]` `0x1edf50` casts at the collector's fraction; a hit's normal is turned by `[body+8] + 0x20` |
+| child `vt[+0x24]` | `0x2df110` | a convex shape: the polygon `0x4560b8`, the convex vertices shape | its `vt[+0x20]` casts at the collector's fraction (rows below); a hit's normal is turned by `[body+8] + 0x20` |
 | | `0x2dae30` | the empty shape | returns |
 | | `0x244be0` | an instance key's shape | a hit at fraction one to the collector |
 | | `0x2deb20` | the transform shape `0x4553f0` | both ray ends into the child's space (`R^T (p - t)`, packed); a body for the child whose motion composes the body's with the shape's (`0x2da450`); the child's ray with the same collector |
 | | `0x2fc0a0` | a shape over one child (`+0x0c`) | the child's ray with a body naming the child |
 | | `0x2fe1c0` | the same over a child at `+0x10` (`0x455f30`) | as `0x2fc0a0` |
 | | `0x2df720` | a MOPP tree shape | entry I again, below this frame, with the shape's collection and code and no filter (`0x2df670`) |
+| convex `vt[+0x20]` | `0x1edf50` | the polygon `0x4560b8` | the polygon cast (below) |
+| | `0x2fd5c0` | the convex vertices shape: Havok's `0x455d48` and Halo's `0x456008`, a `phmo` polyhedron (shape type 4, built by `0x1ea9c0`) | the vertices cast (below) |
 | collector `vt[0]` | `0x1829b0` | Halo's phantom ray collector (`0x453b88`, from `0x182800`) | keeps a facing hit below one and its result's fraction, not on the ignored object |
 | | `0x244c10` | entry E's instance collector (`0x459e48`) | marks the key, then the placement test `0x1691a0` (the same code as E's native trace, `instance::placement`) and the fraction update (steps 1 to 4 under [entry E](#entry-e---instance-trace-of-one-cluster)) |
 
@@ -214,6 +216,22 @@ be below the hit's and in `[0, 1]`, and the hit point, projected by the
 normal's major axis and sign (`0x440b94`), inside the ring (`0x23a220`,
 no edge with the point on its right). Its projected ring sits 0x40 below
 its entry ESP, so a ring past eight vertices declines (`data`).
+
+The vertices cast `0x2fd5c0` clips the ray by each plane `(n, d)` of the
+array at `+0xd4` (count `+0xd8`, signed), last first. Both ends' distances
+`n.p + d` are packed SSE (`mulps`, then `(y + x) + (z + d)`), and the x87
+tests each against `[0x45dbd8]` (zero): both ends outside a plane miss,
+both inside go on. Otherwise `t = start / (start - end)` in the x87's
+precision.
+
+An entering plane whose `t` is at or past the entry fraction
+(from -1) stores it and becomes the normal; a leaving one whose `t` is not
+below the exit fraction (from the hit's) stores that; an exit below the
+entry misses. A hit is an entry at or past zero, written as the whole plane
+(its `d` in lane 3), key -1 and the entry fraction. The port
+(`callbacks::vertices_cast`) runs the x87 on `det::X87` under the guest's
+control word for any operand and puts its exception flags in the status
+word.
 
 The nesting rays (`0x2deb20`, `0x2fc0a0`, `0x2fe1c0`, `0x2df720`) keep their locals
 at retail's stack addresses below the callee's ESP, because the nested

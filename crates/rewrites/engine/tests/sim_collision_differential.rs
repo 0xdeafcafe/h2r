@@ -54,6 +54,8 @@ mod anim_records;
 mod mopp_box_walk;
 #[path = "sim_collision_differential/mopp_ray_walk.rs"]
 mod mopp_ray_walk;
+#[path = "sim_collision_differential/vertices_cast.rs"]
+mod vertices_cast;
 #[path = "sim_collision_differential/sphere.rs"]
 mod sphere;
 #[path = "sim_collision_differential/geometry.rs"]

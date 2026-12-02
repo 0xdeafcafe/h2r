@@ -541,3 +541,101 @@ fn an_unknown_callback_is_named_not_run_in_the_guest() {
     let call = GuestCall::new(0xdead).ecx(SHAPE);
     let _ = super::call(&mut g, world(), &mut cpu(0x027f), &call);
 }
+
+const VERTICES_VT: u32 = ARENA + 0x4200;
+const PLANES: u32 = ARENA + 0x4300;
+
+/// `SHAPE` as a convex vertices shape: the cube `[-1, 1]^3` as six planes
+/// `n.p + d <= 0` at [`PLANES`], in the ray scene of [`ray_scene`].
+fn cube_scene(from: [f32; 3], to: [f32; 3]) -> Guest {
+    let mut g = ray_scene(from, to);
+    g.set_u32(layout::ZERO, 0).unwrap();
+    g.set_u32(SHAPE, VERTICES_VT).unwrap();
+    g.set_u32(VERTICES_VT + 0x20, target::VERTICES_CAST).unwrap();
+    g.set_u32(SHAPE + 0xd4, PLANES).unwrap();
+    g.set_u32(SHAPE + 0xd8, 6).unwrap();
+    for (i, (axis, sign)) in [0u32, 1, 2].into_iter().flat_map(|a| [(a, 1.0f32), (a, -1.0)]).enumerate() {
+        let at = PLANES + 16 * i as u32;
+        for k in 0..3 {
+            g.set_u32(at + 4 * k, if k == axis { f(sign) } else { 0 }).unwrap();
+        }
+        g.set_u32(at + 12, f(-1.0)).unwrap();
+    }
+    g
+}
+
+fn vertices(g: &Guest, control: u16, fraction: f32) -> (Option<Hit>, u16) {
+    let mut fp = Fp::guest(0x1f80);
+    let fpu = X87::new(control);
+    let hit = vertices_cast(g, &mut fp, &fpu, SHAPE, INPUT, f(fraction)).unwrap();
+    (hit, fpu.flags())
+}
+
+#[test]
+fn a_ray_into_the_cube_reaches_the_phantom_collector_in_every_precision() {
+    for control in [0x027f, 0x007f, 0x037f] {
+        let mut g = cube_scene([0.5, 0.25, 3.0], [0.5, 0.25, -1.0]);
+        cast(&mut g, control);
+        assert_eq!(g.u8(COLLECTOR + 0x10).unwrap(), 1, "the hit byte");
+        assert_eq!(g.u32(COLLECTOR + 4).unwrap(), f(0.5), "the early-out fraction");
+        assert_eq!(g.u32(RESULT + 0x18).unwrap(), f(0.5));
+        let normal = [0x1c, 0x20, 0x24].map(|o| g.u32(RESULT + o).unwrap());
+        assert_eq!(normal, [0, 0, f(1.0)]);
+    }
+}
+
+#[test]
+fn the_vertices_cast_takes_the_entering_plane_whole_and_key_minus_one() {
+    let g = cube_scene([0.5, 0.25, 3.0], [0.5, 0.25, -1.0]);
+    let (hit, _) = vertices(&g, 0x027f, 1.0);
+    assert_eq!(hit, Some(Hit { normal: [0, 0, f(1.0), f(-1.0)], key: u32::MAX, fraction: f(0.5) }));
+    // The exit plane (z = -1, at fraction 1) leaves the entry standing; a
+    // hit fraction below the entry is an exit before it.
+    assert_eq!(vertices(&g, 0x027f, 0.4).0, None);
+}
+
+#[test]
+fn a_ray_from_inside_past_or_short_of_the_cube_misses() {
+    for (from, to) in [
+        // From inside: no plane is entered.
+        ([0.0, 0.0, 0.0], [0.0, 0.0, 3.0]),
+        // Both ends outside one plane.
+        ([3.0, 3.0, 3.0], [3.0, 3.0, -3.0]),
+        ([0.0, 0.0, 3.0], [0.0, 0.0, 2.0]),
+        // Past the edge: x = 1 is left before z = 1 is entered.
+        ([0.5, 0.0, 2.0], [3.5, 0.0, -1.0]),
+    ] {
+        let g = cube_scene(from, to);
+        assert_eq!(vertices(&g, 0x027f, 1.0).0, None, "{from:?} to {to:?}");
+    }
+}
+
+#[test]
+fn an_empty_plane_array_misses_without_reading_it() {
+    let mut g = cube_scene([0.5, 0.25, 3.0], [0.5, 0.25, -1.0]);
+    g.set_u32(SHAPE + 0xd8, 0).unwrap();
+    g.set_u32(SHAPE + 0xd4, 0xdead_0000).unwrap();
+    assert_eq!(vertices(&g, 0x027f, 1.0).0, None);
+}
+
+#[test]
+fn an_inexact_crossing_rounds_in_the_x87_and_raises_its_precision_flag() {
+    for control in [0x027f, 0x007f, 0x037f] {
+        let mut g = cube_scene([0.5, 0.25, 2.0], [0.5, 0.25, -1.0]);
+        let (hit, flags) = vertices(&g, control, 1.0);
+        assert_eq!(hit.unwrap().fraction, f(1.0 / 3.0), "control {control:#x}");
+        assert_eq!(flags & 0x20, 0x20, "control {control:#x}: PE");
+        // Through the convex ray, the flag reaches the status word.
+        let c = cast(&mut g, control);
+        assert_eq!(c.x87.status & 0x20, 0x20, "control {control:#x}");
+        assert_eq!(g.u32(RESULT + 0x18).unwrap(), f(1.0 / 3.0));
+    }
+}
+
+#[test]
+fn a_misaligned_plane_array_faults_as_movaps_would() {
+    let mut g = cube_scene([0.5, 0.25, 3.0], [0.5, 0.25, -1.0]);
+    g.set_u32(SHAPE + 0xd4, PLANES + 4).unwrap();
+    let mut fp = Fp::guest(0x1f80);
+    assert_eq!(vertices_cast(&g, &mut fp, &X87::new(0x027f), SHAPE, INPUT, f(1.0)), Err(Bail::Fault));
+}
