@@ -199,6 +199,10 @@ struct BodyIndex {
     /// The array read (`data`, `bitmap`, `high_water`); `None` until a read
     /// built the index.
     array: Option<(u32, u32, u32)>,
+    /// The array a whole read read, whose index is not built yet: a read
+    /// that can list the pages written builds it first. A table read whole
+    /// at every crossing never pays for it.
+    stale: Option<(u32, u32, u32)>,
     /// Each slot's body `(addr, len)`, `(0, 0)` for none.
     at: Vec<(u32, u32)>,
     /// `(page, slot)` for each page each body lies on, sorted.
@@ -209,7 +213,7 @@ struct BodyIndex {
 
 impl BodyIndex {
     fn rebuild(&mut self, pool: &Pool<ObjectRecord>, array: (u32, u32, u32)) {
-        self.array = Some(array);
+        (self.array, self.stale) = (Some(array), None);
         self.at.clear();
         self.at.resize(array.2 as usize, (0, 0));
         self.by_page.clear();
@@ -228,6 +232,14 @@ impl BodyIndex {
             }
         }
         self.by_page.sort_unstable();
+    }
+
+    /// The lowest body byte and one past the highest of `pool`'s records.
+    fn extent_of(pool: &Pool<ObjectRecord>) -> Option<(u32, u32)> {
+        pool.iter()
+            .filter(|(_, r)| r.body_addr != 0 && !r.body.is_empty())
+            .map(|(_, r)| (r.body_addr, r.body_addr.saturating_add(r.body.len() as u32)))
+            .reduce(|(a, b), (c, d)| (a.min(c), b.max(d)))
     }
 
     /// The slots whose body lies on `page`.
@@ -570,7 +582,12 @@ impl ObjectTable {
         let trust = !self.is_dirty();
         let unwritten: &dyn crate::Unwritten = if trust { unwritten } else { &crate::AnyWritten };
         let array = (data, bitmap, high);
-        let listed = if strict { None } else { unwritten.written_pages().filter(|w| self.listable(array, w)) };
+        let pages = if strict { None } else { unwritten.written_pages() };
+        // A whole read leaves the index stale; it is rebuilt only for a read that can use it.
+        if pages.is_some() && self.bodies.stale == Some(array) {
+            self.bodies.rebuild(&self.pool, array);
+        }
+        let listed = pages.filter(|w| self.listable(array, w));
         let mut bufs = std::mem::take(&mut self.bufs);
         let read = match &listed {
             Some(w) => self.read_listed(m, &mut bufs, array, unwritten, w),
@@ -581,12 +598,13 @@ impl ObjectTable {
             Ok(true) => {}
             Ok(false) => return Ok(false),
             Err(e) => {
-                self.bodies.array = None;
+                (self.bodies.array, self.bodies.stale) = (None, None);
                 return Err(e);
             }
         }
         if listed.is_none() {
-            self.bodies.rebuild(&self.pool, array);
+            self.bodies.array = None;
+            self.bodies.stale = Some(array);
         }
         self.pool.sync_state(high, next_salt, scan).map_err(ImportError::Corrupt)?;
         // The guest's array is what the table now agrees with.
@@ -790,7 +808,8 @@ impl ObjectTable {
     /// ([`crate::Unwritten::written_pages`]): the headers, the bitmap and
     /// the bodies as the last read found them. `None` before a read.
     pub fn read_span(&self) -> Option<(u32, u32)> {
-        let (data, bitmap, high) = self.bodies.array?;
+        let (data, bitmap, high) = self.bodies.array.or(self.bodies.stale)?;
+        let extent = if self.bodies.array.is_some() { self.bodies.extent } else { BodyIndex::extent_of(&self.pool) };
         let mut span = (data, data + high * STRIDE);
         let mut take = |lo: u32, hi: u32| {
             if lo < hi {
@@ -798,7 +817,7 @@ impl ObjectTable {
             }
         };
         take(bitmap, bitmap + high.div_ceil(32) * 4);
-        if let Some((lo, hi)) = self.bodies.extent {
+        if let Some((lo, hi)) = extent {
             take(lo, hi);
         }
         Some(span)
