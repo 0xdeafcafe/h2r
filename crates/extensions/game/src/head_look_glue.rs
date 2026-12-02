@@ -289,6 +289,38 @@ mod tests {
         input::head_look::clear();
     }
 
+    /// Tracking on or off, the immersive pose never reaches the sim: it
+    /// writes no head-look request, so `overtake` has no excess to
+    /// spend into the player's facing.
+    #[test]
+    fn immersive_tracking_leaves_the_player_facing_alone() {
+        let _g = lock();
+        let _i = crate::head_pose_server::tests::IMMERSIVE_TEST
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        input::head_look::clear();
+        crate::head_pose_server::clear_immersive();
+        let pose = crate::head_pose_server::parse_immersive(
+            br#"{"mode":"immersive","head":{"q":[0,0.7,0,0.7],"p":[0,1.6,0]},
+            "eyes":[{"q":[0,0,0,1],"p":[0,1.6,0],"fov":[-0.8,0.8,0.8,-0.8]},
+                    {"q":[0,0,0,1],"p":[0,1.6,0],"fov":[-0.8,0.8,0.8,-0.8]}],
+            "time":1,"id":1,"epoch":0}"#,
+        )
+        .expect("parses");
+        // Tracking off: nothing asked of the sim.
+        assert_eq!(excess(), None);
+        assert!(input::head_look::raw().is_none());
+        // Tracking on: the pose latches for the renderer, and the
+        // head-look accumulator (the only input `overtake` reads) stays
+        // exactly as it was.
+        assert!(crate::head_pose_server::apply_immersive(pose));
+        assert_eq!(crate::head_pose_server::immersive_pose(), Some(pose));
+        assert_eq!(excess(), None);
+        assert!(input::head_look::raw().is_none());
+        assert!(input::head_look::current().is_none());
+        crate::head_pose_server::clear_immersive();
+    }
+
     #[test]
     fn a_disabled_producer_reports_disabled() {
         let _g = lock();

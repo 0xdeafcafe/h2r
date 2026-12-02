@@ -58,6 +58,19 @@ void stream_stop(void);
 void stream_send_pose(float dyaw, float dpitch);
 /// Non-blocking: queues a recenter to post.
 void stream_send_recenter(void);
+/// One immersive pose sample, all in LOCAL space, metres, quaternions
+/// x y z w, fov = left right up down in radians (left and down negative).
+struct h2_immersive {
+    float head_q[4], head_p[3];
+    float eye_q[2][4], eye_p[2][3], eye_fov[2][4];
+    int64_t time; // XrTime, predicted display time
+    uint64_t id;  // rising sample id
+    uint32_t epoch; // bumped on every recentre
+    float origin_yaw, origin_p[3]; // the recentre origin of this epoch
+};
+/// Non-blocking: keeps only the newest sample; the poster sends it as
+/// POST /pose {"mode":"immersive", ...} on its persistent connection.
+void stream_send_immersive(const struct h2_immersive *s);
 /// Whether a /eyes connection is live right now.
 bool stream_connected(void);
 

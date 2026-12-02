@@ -230,6 +230,39 @@ is long). `GET /eyes` writes the pinned key and then the ring as HTTP
 chunks, one chunk per entry, and closes the connection when the client
 goes away or the encoder has failed.
 
+## Immersive pose
+
+The Quest app also posts the full tracked pose, for the immersive
+camera. It is a view input only: the pose never goes through
+`head_look` or `overtake`, so the player's facing, aim and the sim are
+the same with tracking on or off
+(`head_look_glue::tests::immersive_tracking_leaves_the_player_facing_alone`).
+
+After `xrWaitFrame` the app locates the VIEW space and both eyes in
+LOCAL at `predictedDisplayTime` and posts, newest sample only, on one
+persistent connection (`quest/app/src/main/cpp/xr.c`, `stream.c`):
+
+```json
+{"mode":"immersive",
+ "head":{"q":[x,y,z,w],"p":[x,y,z]},
+ "eyes":[{"q":[..],"p":[..],"fov":[l,r,u,d]}, {..}],
+ "time":<XrTime ns>, "id":<n>, "epoch":<n>,
+ "origin":{"yaw":<rad>,"p":[x,y,z]}}
+```
+
+Metres, quaternions x y z w, fov angles in radians (left and down
+negative). The thumbstick click recentres: the app captures the head's
+position and heading as `origin` and bumps `epoch`; the trigger is left
+for the pointer. `head_pose_server::parse_immersive` refuses non-finite
+numbers, zero quaternions and inverted fovs with a 400.
+
+`head_pose_server::latch` keeps the newest sample: a lower epoch (from
+before a recentre) is dropped, within an epoch only a higher `id` lands,
+a higher epoch always lands. `{stop: true}` clears it.
+`head_pose_server::immersive_pose() -> Option<ImmersivePose>` is the
+read for the stereo cameras; units stay metres (the renderer applies
+the inverse of `origin` and the metres-to-game-units scale).
+
 ## Interfaces
 
 | Side | Who | What |

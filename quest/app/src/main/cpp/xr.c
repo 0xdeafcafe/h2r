@@ -48,6 +48,14 @@ void gl_draw_eye(const int32_t viewport[4], const float pos[3],
 static XrInstance g_instance;
 static XrSession g_session;
 static XrSpace g_local;
+static XrSpace g_view; // the head, located in g_local every frame
+
+// Immersive pose: the sample id, the recentre epoch and its origin.
+// The game applies the inverse of the origin; the app only reports it.
+static uint64_t g_pose_id;
+static uint32_t g_epoch;
+static float g_origin_yaw;
+static float g_origin_p[3];
 static XrSwapchain g_swapchain;
 static uint32_t g_swap_w, g_swap_h;
 static GLuint g_framebuffer;
@@ -181,6 +189,12 @@ static int make_session(XrSystemId system, bool passthrough) {
         .poseInReferenceSpace = {{0, 0, 0, 1}, {0, 0, 0}},
     };
     CHK(xrCreateReferenceSpace(g_session, &rs, &g_local));
+    XrReferenceSpaceCreateInfo vs = {
+        .type = XR_TYPE_REFERENCE_SPACE_CREATE_INFO,
+        .referenceSpaceType = XR_REFERENCE_SPACE_TYPE_VIEW,
+        .poseInReferenceSpace = {{0, 0, 0, 1}, {0, 0, 0}},
+    };
+    CHK(xrCreateReferenceSpace(g_session, &vs, &g_view));
     return 0;
 }
 
@@ -262,12 +276,14 @@ static int make_actions(void) {
     };
     strcpy(ai.actionName, "recenter");
     strcpy(ai.localizedActionName, "recenter");
+    // The thumbstick click recenters; the trigger is reserved for the
+    // pointer.
     CHK(xrCreateAction(g_actions, &ai, &g_trigger));
 
     // Bindings are suggested before the sets attach: after attaching,
     // suggestions are refused. The controller profile's name moved with
     // the hardware generations, so each is tried and none is fatal -
-    // recenter is the only thing the trigger buys.
+    // recenter is the only thing the thumbstick click buys.
     static const char *profiles[] = {
         "/interaction_profiles/oculus/touch_controller",
         "/interaction_profiles/by/meta/quest_controller",
@@ -278,10 +294,10 @@ static int make_actions(void) {
         XrPath profile, left, right;
         if (xrStringToPath(g_instance, profiles[p], &profile) != XR_SUCCESS)
             continue;
-        if (xrStringToPath(g_instance, "/user/hand/left/input/trigger/click",
+        if (xrStringToPath(g_instance, "/user/hand/left/input/thumbstick/click",
                            &left) != XR_SUCCESS)
             continue;
-        if (xrStringToPath(g_instance, "/user/hand/right/input/trigger/click",
+        if (xrStringToPath(g_instance, "/user/hand/right/input/thumbstick/click",
                            &right) != XR_SUCCESS)
             continue;
         XrActionSuggestedBinding bindings[2] = {
@@ -299,7 +315,7 @@ static int make_actions(void) {
             LOGW("bindings on %s: %d %s", profiles[p], (int)r, xrstr(r));
     }
     if (!bound)
-        LOGW("no trigger binding; recenter falls back to none");
+        LOGW("no thumbstick binding; recenter falls back to none");
 
     CHK(xrAttachSessionActionSets(g_session,
         &(XrSessionActionSetsAttachInfo){
@@ -381,6 +397,7 @@ void xr_teardown(void) {
     g_instance = XR_NULL_HANDLE;
     g_session = XR_NULL_HANDLE;
     g_local = XR_NULL_HANDLE;
+    g_view = XR_NULL_HANDLE;
     g_swapchain = XR_NULL_HANDLE;
     g_actions = XR_NULL_HANDLE;
     g_trigger = XR_NULL_HANDLE;
@@ -514,7 +531,18 @@ int xr_run(void) {
                 continue;
             }
 
-            // The trigger recenters both the screen and the game's head.
+            // The head, located in LOCAL at the same predicted time as
+            // the eyes.
+            XrSpaceLocation head_loc = {.type = XR_TYPE_SPACE_LOCATION};
+            XrResult hr = xrLocateSpace(g_view, g_local,
+                                        frame.predictedDisplayTime, &head_loc);
+            bool head_ok = hr == XR_SUCCESS &&
+                (head_loc.locationFlags & XR_SPACE_LOCATION_POSITION_VALID_BIT) &&
+                (head_loc.locationFlags & XR_SPACE_LOCATION_ORIENTATION_VALID_BIT);
+
+            // The thumbstick click recenters both the screen and the
+            // game's head: it captures the head's position and heading
+            // as the new origin and bumps the epoch.
             // Syncing is refused until the session has focus - nobody
             // wearing the headset is not fatal, just quiet.
             XrResult sr = xrSyncActions(g_session,
@@ -535,16 +563,50 @@ int xr_run(void) {
                     trig.changedSinceLastSync) {
                     stream_send_recenter();
                     screen_ahead(&views[0].pose, 2.4f);
+                    if (head_ok) {
+                        const XrQuaternionf *o = &head_loc.pose.orientation;
+                        g_origin_yaw = atan2f(
+                            2 * (o->w * o->y + o->x * o->z),
+                            1 - 2 * (o->x * o->x + o->y * o->y));
+                        g_origin_p[0] = head_loc.pose.position.x;
+                        g_origin_p[1] = head_loc.pose.position.y;
+                        g_origin_p[2] = head_loc.pose.position.z;
+                        g_epoch++;
+                    }
                 }
             } else if (sr != XR_SESSION_NOT_FOCUSED) {
                 LOGW("xrSyncActions: %d %s", (int)sr, xrstr(sr));
             }
 
-            // the head's motion, posted as deltas like the page posts it
+            // The immersive sample, newest only. The head-look deltas
+            // are not sent: an immersive pose is view-only, and the
+            // game never turns the player's facing from it.
             float yaw, pitch;
             head_angles(&views[0].pose, &yaw, &pitch);
-            if (have_pose && g_state == XR_SESSION_STATE_FOCUSED) {
-                stream_send_pose(wrap_pi(yaw - last_yaw), pitch - last_pitch);
+            if (head_ok && g_state == XR_SESSION_STATE_FOCUSED) {
+                struct h2_immersive s;
+                const XrPosef *hp = &head_loc.pose;
+                s.head_q[0] = hp->orientation.x; s.head_q[1] = hp->orientation.y;
+                s.head_q[2] = hp->orientation.z; s.head_q[3] = hp->orientation.w;
+                s.head_p[0] = hp->position.x; s.head_p[1] = hp->position.y;
+                s.head_p[2] = hp->position.z;
+                for (int e = 0; e < 2; e++) {
+                    const XrPosef *ep = &views[e].pose;
+                    s.eye_q[e][0] = ep->orientation.x; s.eye_q[e][1] = ep->orientation.y;
+                    s.eye_q[e][2] = ep->orientation.z; s.eye_q[e][3] = ep->orientation.w;
+                    s.eye_p[e][0] = ep->position.x; s.eye_p[e][1] = ep->position.y;
+                    s.eye_p[e][2] = ep->position.z;
+                    s.eye_fov[e][0] = views[e].fov.angleLeft;
+                    s.eye_fov[e][1] = views[e].fov.angleRight;
+                    s.eye_fov[e][2] = views[e].fov.angleUp;
+                    s.eye_fov[e][3] = views[e].fov.angleDown;
+                }
+                s.time = (int64_t)frame.predictedDisplayTime;
+                s.id = ++g_pose_id;
+                s.epoch = g_epoch;
+                s.origin_yaw = g_origin_yaw;
+                memcpy(s.origin_p, g_origin_p, sizeof(s.origin_p));
+                stream_send_immersive(&s);
             }
             last_yaw = yaw;
             last_pitch = pitch;

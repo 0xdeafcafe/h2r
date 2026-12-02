@@ -49,6 +49,119 @@ const EYES_HEAD: &str = "HTTP/1.1 200 OK\r\n\
 /// read: a quiet stream holds the connection open, it does not spin.
 const EYES_WAIT: Duration = Duration::from_secs(5);
 
+/// A head pose in the headset's LOCAL space: metres, quaternion
+/// `[x, y, z, w]` (OpenXR's order).
+#[derive(Debug, Clone, Copy, Default, Deserialize, PartialEq)]
+pub struct XrPose {
+    pub q: [f32; 4],
+    pub p: [f32; 3],
+}
+
+/// One eye: its pose and its field of view as angles in radians,
+/// `[left, right, up, down]` (left and down negative).
+#[derive(Debug, Clone, Copy, Default, Deserialize, PartialEq)]
+pub struct EyePose {
+    pub q: [f32; 4],
+    pub p: [f32; 3],
+    pub fov: [f32; 4],
+}
+
+/// The recentre origin: where the head stood and which way it faced
+/// when the wearer last clicked the thumbstick. Heading is yaw about
+/// LOCAL's up axis, radians.
+#[derive(Debug, Clone, Copy, Default, Deserialize, PartialEq)]
+pub struct Origin {
+    pub yaw: f32,
+    pub p: [f32; 3],
+}
+
+/// The latched immersive pose (docs/extensions/game/vr-head-look.md,
+/// "Immersive pose"): the newest sample the headset posted, in metres.
+/// View only; nothing here writes the player's facing.
+#[derive(Debug, Clone, Copy, Default, Deserialize, PartialEq)]
+pub struct ImmersivePose {
+    pub head: XrPose,
+    pub eyes: [EyePose; 2],
+    /// The OpenXR predicted display time, nanoseconds.
+    pub time: i64,
+    /// Sample id, rising within one epoch.
+    pub id: u64,
+    /// Recentre count; a higher epoch carries a new origin.
+    pub epoch: u32,
+    #[serde(default)]
+    pub origin: Origin,
+}
+
+/// The body of `POST /pose {"mode":"immersive", ...}`.
+#[derive(Debug, Deserialize)]
+struct ImmersiveBody {
+    mode: String,
+    #[serde(flatten)]
+    pose: ImmersivePose,
+}
+
+impl ImmersivePose {
+    /// Whether every number is usable: finite, quaternions non-zero,
+    /// each fov left < right and down < up inside a half turn.
+    pub fn valid(&self) -> bool {
+        let quat = |q: &[f32; 4]| {
+            q.iter().all(|v| v.is_finite()) && q.iter().map(|v| v * v).sum::<f32>() > 1e-6
+        };
+        let fov = |f: &[f32; 4]| {
+            f.iter().all(|v| v.is_finite() && v.abs() < std::f32::consts::FRAC_PI_2)
+                && f[0] < f[1]
+                && f[3] < f[2]
+        };
+        quat(&self.head.q)
+            && self.head.p.iter().all(|v| v.is_finite())
+            && self.origin.yaw.is_finite()
+            && self.origin.p.iter().all(|v| v.is_finite())
+            && self.eyes.iter().all(|e| {
+                quat(&e.q) && e.p.iter().all(|v| v.is_finite()) && fov(&e.fov)
+            })
+    }
+}
+
+/// Parses an immersive POST body. `None` when it is not one (no
+/// `"mode":"immersive"`, or fields missing or unusable).
+pub fn parse_immersive(body: &[u8]) -> Option<ImmersivePose> {
+    let parsed = serde_json::from_slice::<ImmersiveBody>(body).ok()?;
+    (parsed.mode == "immersive" && parsed.pose.valid()).then_some(parsed.pose)
+}
+
+static IMMERSIVE: std::sync::Mutex<Option<ImmersivePose>> = std::sync::Mutex::new(None);
+
+/// Latches `next` over `held`: a lower epoch is a sample from before a
+/// recentre and drops; within an epoch only a higher id lands (the
+/// connection can deliver a stale one late); a higher epoch always
+/// lands, its id starting over. Returns whether it latched.
+pub fn latch(held: &mut Option<ImmersivePose>, next: ImmersivePose) -> bool {
+    let take = match held {
+        None => true,
+        Some(cur) => next.epoch > cur.epoch || (next.epoch == cur.epoch && next.id > cur.id),
+    };
+    if take {
+        *held = Some(next);
+    }
+    take
+}
+
+/// The newest latched immersive pose; `None` before the headset has
+/// posted one, or after it stopped. Lane 2's read.
+pub fn immersive_pose() -> Option<ImmersivePose> {
+    *IMMERSIVE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Latches one immersive sample into the process-wide slot.
+pub fn apply_immersive(next: ImmersivePose) -> bool {
+    latch(&mut IMMERSIVE.lock().unwrap_or_else(|e| e.into_inner()), next)
+}
+
+/// Forgets the latched immersive pose.
+pub fn clear_immersive() {
+    *IMMERSIVE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
 /// What one pose POST asks for.
 #[derive(Debug, Default, Deserialize, PartialEq)]
 pub struct PoseParams {
@@ -112,13 +225,21 @@ impl PoseParams {
     }
 }
 
+/// Whether a POST body names the immersive form.
+fn is_immersive(body: &[u8]) -> bool {
+    body.windows(11).any(|w| w == b"\"immersive\"")
+}
+
 /// Applies one POST's action to the accumulator.
 pub fn apply(action: PoseAction) {
     match action {
         PoseAction::Pose(yaw, pitch) => input::head_look::set(0, yaw, pitch),
         PoseAction::Turn(yaw, pitch) => input::head_look::add(yaw, pitch),
         PoseAction::Recenter => input::head_look::recenter(),
-        PoseAction::Stop => input::head_look::clear(),
+        PoseAction::Stop => {
+            input::head_look::clear();
+            clear_immersive();
+        }
     }
 }
 
@@ -187,6 +308,19 @@ fn serve(mut stream: TcpStream) {
                 "text/html; charset=utf-8",
                 PAGE.as_bytes().to_vec(),
             ),
+            ("POST", "/pose") if is_immersive(&request.body) => {
+                match parse_immersive(&request.body) {
+                    Some(pose) => {
+                        apply_immersive(pose);
+                        ("HTTP/1.1 204 No Content", "text/plain", Vec::new())
+                    }
+                    None => (
+                        "HTTP/1.1 400 Bad Request",
+                        "text/plain",
+                        b"{mode:\"immersive\", head, eyes[2], time, id, epoch}".to_vec(),
+                    ),
+                }
+            }
             ("POST", "/pose") => {
                 let action = serde_json::from_slice::<PoseParams>(&request.body)
                     .ok()
@@ -352,8 +486,80 @@ pub fn start_from_env() {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+
+    /// The tests share the process-wide latch; one at a time.
+    pub(crate) static IMMERSIVE_TEST: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    fn sample(id: u64, epoch: u32) -> ImmersivePose {
+        let eye = EyePose {
+            q: [0.0, 0.0, 0.0, 1.0],
+            p: [0.03, 1.6, 0.0],
+            fov: [-0.8, 0.7, 0.75, -0.8],
+        };
+        ImmersivePose {
+            head: XrPose { q: [0.0, 0.0, 0.0, 1.0], p: [0.0, 1.6, 0.0] },
+            eyes: [eye, eye],
+            time: 1000 + id as i64,
+            id,
+            epoch,
+            origin: Origin::default(),
+        }
+    }
+
+    const BODY: &str = r#"{"mode":"immersive","head":{"q":[0,0,0,1],"p":[0,1.6,0]},
+        "eyes":[{"q":[0,0,0,1],"p":[-0.03,1.6,0],"fov":[-0.8,0.7,0.75,-0.8]},
+                {"q":[0,0,0,1],"p":[0.03,1.6,0],"fov":[-0.7,0.8,0.75,-0.8]}],
+        "time":123456789,"id":7,"epoch":2,"origin":{"yaw":0.5,"p":[1,1.5,2]}}"#;
+
+    #[test]
+    fn an_immersive_post_parses_into_the_pose() {
+        let pose = parse_immersive(BODY.as_bytes()).expect("parses");
+        assert_eq!((pose.id, pose.epoch, pose.time), (7, 2, 123456789));
+        assert_eq!(pose.eyes[1].p, [0.03, 1.6, 0.0]);
+        assert_eq!(pose.eyes[1].fov, [-0.7, 0.8, 0.75, -0.8]);
+        assert_eq!(pose.origin, Origin { yaw: 0.5, p: [1.0, 1.5, 2.0] });
+        assert!(is_immersive(BODY.as_bytes()));
+        // The head-look forms are not immersive posts.
+        assert_eq!(parse_immersive(br#"{"yaw":0.1,"pitch":0.0}"#), None);
+        // Unusable numbers are refused, not latched.
+        let bad = BODY.replace("[-0.8,0.7,0.75,-0.8]", "[0.8,0.7,0.75,-0.8]");
+        assert_eq!(parse_immersive(bad.as_bytes()), None, "left past right");
+        let zero = BODY.replacen("[0,0,0,1]", "[0,0,0,0]", 1);
+        assert_eq!(parse_immersive(zero.as_bytes()), None, "a zero quaternion");
+        let missing = BODY.replace(r#""eyes""#, r#""eyez""#);
+        assert_eq!(parse_immersive(missing.as_bytes()), None, "no eyes");
+    }
+
+    #[test]
+    fn the_latch_keeps_the_newest_sample_and_the_epoch_rules() {
+        let mut held = None;
+        assert!(latch(&mut held, sample(5, 0)));
+        assert!(!latch(&mut held, sample(5, 0)), "the same id");
+        assert!(!latch(&mut held, sample(4, 0)), "a late older id");
+        assert!(latch(&mut held, sample(6, 0)));
+        // A recentre: the new epoch lands with its id starting over.
+        assert!(latch(&mut held, sample(1, 1)));
+        assert_eq!(held.unwrap().epoch, 1);
+        // A sample from before the recentre is discarded.
+        assert!(!latch(&mut held, sample(99, 0)));
+        assert_eq!((held.unwrap().id, held.unwrap().epoch), (1, 1));
+    }
+
+    #[test]
+    fn a_recentre_carries_its_origin_and_stop_forgets_the_pose() {
+        let _g = IMMERSIVE_TEST.lock().unwrap_or_else(|e| e.into_inner());
+        clear_immersive();
+        assert_eq!(immersive_pose(), None);
+        assert!(apply_immersive(sample(3, 0)));
+        let mut a = sample(1, 1);
+        a.origin = Origin { yaw: 1.0, p: [2.0, 1.4, -1.0] };
+        assert!(apply_immersive(a));
+        assert_eq!(immersive_pose().unwrap().origin, a.origin);
+        apply(PoseAction::Stop);
+        assert_eq!(immersive_pose(), None, "the producer is gone");
+    }
 
     #[test]
     fn a_post_is_a_pose_a_recenter_or_a_stop() {

@@ -37,6 +37,10 @@ static bool g_thread_created, g_pose_created;
 static volatile bool g_running;
 static volatile bool g_connected;
 
+// the newest immersive sample, overwritten in place (never queued)
+static struct h2_immersive g_imm;
+static bool g_imm_pending;
+
 // the pose queue: many producers (the render thread), one consumer
 static struct motion g_queue[POSE_QUEUE];
 static unsigned g_queue_head, g_queue_tail;
@@ -265,6 +269,55 @@ static void *pose_loop(void *unused) {
             }
         }
 
+        // The immersive sample first: only the newest is ever sent.
+        struct h2_immersive imm;
+        bool imm_got = false;
+        pthread_mutex_lock(&g_queue_lock);
+        if (g_imm_pending) {
+            imm = g_imm;
+            g_imm_pending = false;
+            imm_got = true;
+        }
+        pthread_mutex_unlock(&g_queue_lock);
+        if (imm_got) {
+            if (fd < 0)
+                fd = connect_server();
+            if (fd >= 0) {
+                char body[768];
+                int n = snprintf(body, sizeof(body),
+                    "{\"mode\":\"immersive\","
+                    "\"head\":{\"q\":[%.6f,%.6f,%.6f,%.6f],\"p\":[%.5f,%.5f,%.5f]},"
+                    "\"eyes\":["
+                    "{\"q\":[%.6f,%.6f,%.6f,%.6f],\"p\":[%.5f,%.5f,%.5f],\"fov\":[%.5f,%.5f,%.5f,%.5f]},"
+                    "{\"q\":[%.6f,%.6f,%.6f,%.6f],\"p\":[%.5f,%.5f,%.5f],\"fov\":[%.5f,%.5f,%.5f,%.5f]}],"
+                    "\"time\":%lld,\"id\":%llu,\"epoch\":%u,"
+                    "\"origin\":{\"yaw\":%.6f,\"p\":[%.5f,%.5f,%.5f]}}",
+                    imm.head_q[0], imm.head_q[1], imm.head_q[2], imm.head_q[3],
+                    imm.head_p[0], imm.head_p[1], imm.head_p[2],
+                    imm.eye_q[0][0], imm.eye_q[0][1], imm.eye_q[0][2], imm.eye_q[0][3],
+                    imm.eye_p[0][0], imm.eye_p[0][1], imm.eye_p[0][2],
+                    imm.eye_fov[0][0], imm.eye_fov[0][1], imm.eye_fov[0][2], imm.eye_fov[0][3],
+                    imm.eye_q[1][0], imm.eye_q[1][1], imm.eye_q[1][2], imm.eye_q[1][3],
+                    imm.eye_p[1][0], imm.eye_p[1][1], imm.eye_p[1][2],
+                    imm.eye_fov[1][0], imm.eye_fov[1][1], imm.eye_fov[1][2], imm.eye_fov[1][3],
+                    (long long)imm.time, (unsigned long long)imm.id, imm.epoch,
+                    imm.origin_yaw, imm.origin_p[0], imm.origin_p[1], imm.origin_p[2]);
+                char head[160];
+                int hn = snprintf(head, sizeof(head),
+                                  "POST /pose HTTP/1.1\r\nhost: localhost\r\n"
+                                  "content-type: application/json\r\n"
+                                  "content-length: %d\r\n\r\n", n);
+                if (n > 0 && n < (int)sizeof(body) &&
+                    send_all(fd, head, (size_t)hn) && send_all(fd, body, (size_t)n)) {
+                    char sink[256];
+                    while (read_line(fd, sink, sizeof(sink)) > 0 && sink[0] != 0) {}
+                } else {
+                    close(fd);
+                    fd = -1;
+                }
+            }
+        }
+
         bool posted = false;
         if (have || recenter) {
             if (fd < 0)
@@ -302,7 +355,7 @@ static void *pose_loop(void *unused) {
             close(fd);
             fd = -1;
         }
-        usleep(33333); // the 30 fps cadence
+        usleep(2000); // fast enough for the 72 Hz immersive sample
     }
     if (fd >= 0)
         close(fd);
@@ -345,6 +398,13 @@ void stream_send_pose(float dyaw, float dpitch) {
             .dyaw = dyaw, .dpitch = dpitch};
         g_queue_tail = next;
     }
+    pthread_mutex_unlock(&g_queue_lock);
+}
+
+void stream_send_immersive(const struct h2_immersive *s) {
+    pthread_mutex_lock(&g_queue_lock);
+    g_imm = *s;
+    g_imm_pending = true;
     pthread_mutex_unlock(&g_queue_lock);
 }
 
