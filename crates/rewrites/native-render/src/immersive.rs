@@ -14,16 +14,15 @@
 //!   is [`lens`]: `projection_xy` from the four field-of-view tangents,
 //!   the retail near and far and W-depth untouched.
 //! - **The base.** The retail aim camera, except while the director is a
-//!   vehicle chase camera ([`set_chase`]): the eyes then stand at a
-//!   world-anchored viewpoint ([`Anchor`]) that follows lazily and never
-//!   takes the chase camera's yaw swings.
+//!   vehicle chase camera ([`set_chase`]): the eyes then stand at the
+//!   chase camera's position with its heading only, levelled
+//!   ([`chase_base`]), less the head's look offset ([`set_look`]).
 //! - **The size.** [`eye_scale`] makes the eye targets the headset's
 //!   per-eye extent ([`set_eye_extent`], 1920x1920), not the window's.
 //! - **The gather.** [`cover`] is one camera whose frustum holds both
 //!   eyes' frusta, for the portal flood.
 
 use std::sync::Mutex;
-use std::time::Instant;
 
 use frame_scene::RenderCamera;
 use gfx::renderer::RenderScale;
@@ -56,11 +55,10 @@ struct State {
     pose: Option<ImmersivePose>,
     chase: bool,
     extent: (u32, u32),
-    anchor: Option<Anchor>,
-    last: Option<Instant>,
+    look: f32,
 }
 
-static STATE: Mutex<State> = Mutex::new(State { pose: None, chase: false, extent: DEFAULT_EXTENT, anchor: None, last: None });
+static STATE: Mutex<State> = Mutex::new(State { pose: None, chase: false, extent: DEFAULT_EXTENT, look: 0.0 });
 
 fn lock() -> std::sync::MutexGuard<'static, State> {
     STATE.lock().unwrap_or_else(|e| e.into_inner())
@@ -71,8 +69,7 @@ pub fn set_pose(pose: Option<ImmersivePose>) {
     let mut s = lock();
     s.pose = pose;
     if pose.is_none() {
-        s.anchor = None;
-        s.last = None;
+        s.look = 0.0;
     }
 }
 
@@ -108,6 +105,17 @@ pub fn eye_scale() -> RenderScale {
 /// (`render_bridge::scene_step::game_record`).
 pub fn set_chase(chase: bool) {
     lock().chase = chase;
+}
+
+/// The head-look offset (radians, + turns left) the game side sends the
+/// sim while the view is a chase camera; zero otherwise.
+pub fn set_look(yaw: f32) {
+    lock().look = if yaw.is_finite() { yaw } else { 0.0 };
+}
+
+/// The offset [`set_look`] holds.
+pub fn look() -> f32 {
+    lock().look
 }
 
 /// Whether the last view was a chase camera.
@@ -156,7 +164,7 @@ fn basis(camera: &RenderCamera) -> Option<([f32; 3], [f32; 3], [f32; 3])> {
     Some((r, cross(r, f), f))
 }
 
-/// The eye of `base` (the retail aim camera, or the anchor's) at the
+/// The eye of `base` (the retail aim camera, or the levelled chase camera) at the
 /// tracked `eye`: XR x, y, -z are the base's right, up, forward; the
 /// position is the base's plus the metres over [`WORLD_UNIT_M`]; the
 /// lens is [`lens`], the retail near, far and guest viewport kept. A base
@@ -222,88 +230,26 @@ pub fn cover(eyes: &[RenderCamera; 2]) -> RenderCamera {
     }
 }
 
-/// How fast the anchor catches the chase camera's position: the time
-/// constant in seconds.
-pub const ANCHOR_POSITION_TAU: f32 = 0.8;
-/// How fast the anchor's heading follows the chase camera's: the time
-/// constant in seconds.
-pub const ANCHOR_YAW_TAU: f32 = 4.0;
-/// The most the anchor's heading may turn, radians per second, so a swing
-/// of the camera behind a turning vehicle does not reach it.
-pub const ANCHOR_YAW_RATE: f32 = 0.1;
-
-/// The world-anchored viewpoint the eyes stand at while the retail camera
-/// is a vehicle chase camera: a position that eases toward the chase
-/// camera's and a heading that all but ignores its swings, upright
-/// (+z up), so the head is the only rotation, as when watching a remote
-/// control car.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Anchor {
-    pub position: [f32; 3],
-    /// Heading about +z from +x towards +y, radians.
-    pub yaw: f32,
-}
-
-impl Anchor {
-    /// An anchor at `chase`'s position and heading (the cut on entering
-    /// the chase camera).
-    pub fn at(chase: &RenderCamera) -> Self {
-        let f = chase.forward;
-        Self { position: chase.position, yaw: f[1].atan2(f[0]) }
-    }
-
-    /// Follows `chase` over `dt` seconds.
-    pub fn follow(&mut self, chase: &RenderCamera, dt: f32) {
-        if !(dt.is_finite() && dt > 0.0) {
-            return;
-        }
-        let k = 1.0 - (-dt / ANCHOR_POSITION_TAU).exp();
-        for i in 0..3 {
-            self.position[i] += (chase.position[i] - self.position[i]) * k;
-        }
-        let target = chase.forward[1].atan2(chase.forward[0]);
-        let tau = std::f32::consts::TAU;
-        let mut diff = (target - self.yaw).rem_euclid(tau);
-        if diff > tau / 2.0 {
-            diff -= tau;
-        }
-        let cap = ANCHOR_YAW_RATE * dt;
-        self.yaw += (diff * (1.0 - (-dt / ANCHOR_YAW_TAU).exp())).clamp(-cap, cap);
-    }
-
-    /// The upright, level camera at the anchor, with `chase`'s lens.
-    pub fn camera(&self, chase: &RenderCamera) -> RenderCamera {
-        RenderCamera {
-            position: self.position,
-            forward: [self.yaw.cos(), self.yaw.sin(), 0.0],
-            up: [0.0, 0.0, 1.0],
-            ..*chase
-        }
-    }
-}
-
 /// The base camera for this present: `retail`, or while the director is a
-/// chase camera the anchor's, advanced to now. Call once per draw.
+/// chase camera its levelled heading ([`chase_base`]), less the head's
+/// look offset ([`set_look`]).
 pub fn base_camera(retail: &RenderCamera) -> RenderCamera {
-    let mut s = lock();
-    let now = Instant::now();
-    let dt = s.last.replace(now).map_or(0.0, |t| now.duration_since(t).as_secs_f32().min(0.1));
-    if !s.chase {
-        s.anchor = None;
+    let s = lock();
+    if s.chase { chase_base(retail, s.look) } else { *retail }
+}
+
+/// The chase camera `retail` at its own position, levelled: its heading
+/// only (no pitch, no roll, +z up; the head supplies those), turned back
+/// by `look` radians (+ turns left, as the head-look offset does) so the
+/// offset the sim's chase camera took on from the head is not drawn
+/// twice and the world never turns faster than the head.
+pub fn chase_base(retail: &RenderCamera, look: f32) -> RenderCamera {
+    let f = retail.forward;
+    let heading = f[1].atan2(f[0]) - look;
+    if !heading.is_finite() {
         return *retail;
     }
-    let anchor = s.anchor.get_or_insert_with(|| Anchor::at(retail));
-    anchor.follow(retail, dt);
-    anchor.camera(retail)
-}
-
-/// [`base_camera`] without advancing the anchor: the gather's read.
-pub fn peek_base(retail: &RenderCamera) -> RenderCamera {
-    let s = lock();
-    match s.anchor.filter(|_| s.chase) {
-        Some(anchor) => anchor.camera(retail),
-        None => *retail,
-    }
+    RenderCamera { forward: [heading.cos(), heading.sin(), 0.0], up: [0.0, 0.0, 1.0], ..*retail }
 }
 
 #[cfg(test)]
@@ -414,34 +360,32 @@ mod tests {
     }
 
     #[test]
-    fn the_anchor_does_not_turn_with_chase_camera_swings() {
-        let mut a = Anchor::at(&chase_at(0.0));
-        // The chase camera swings 90 degrees and back in a second.
-        for i in 0..60 {
-            let t = i as f32 / 60.0;
-            a.follow(&chase_at(std::f32::consts::FRAC_PI_2 * (std::f32::consts::PI * t).sin()), 1.0 / 60.0);
-        }
-        assert!(a.yaw.abs() < 0.1, "{}", a.yaw);
-        // Held for long enough, the heading does come round.
-        for _ in 0..60 * 60 {
-            a.follow(&chase_at(1.0), 1.0 / 60.0);
-        }
-        assert!((a.yaw - 1.0).abs() < 0.05, "{}", a.yaw);
-        // Upright and level whatever the chase camera's pitch.
-        let cam = a.camera(&RenderCamera { forward: [0.0, 0.6, 0.8], ..retail() });
-        assert_eq!((cam.up, cam.forward[2]), ([0.0, 0.0, 1.0], 0.0));
+    fn the_chase_base_is_the_levelled_heading_less_the_look() {
+        // Level and upright whatever the chase camera's pitch, at its position.
+        let tilted = RenderCamera { forward: [0.0, 0.6, 0.8], ..retail() };
+        let b = chase_base(&tilted, 0.0);
+        assert_eq!((b.position, b.up), (tilted.position, [0.0, 0.0, 1.0]));
+        assert!(b.forward[2].abs() < 1e-6 && (b.forward[1] - 1.0).abs() < 1e-5, "{:?}", b.forward);
+        // The look turns the heading back: chase 0.5 rad left, look 0.2 -> 0.3.
+        let b = chase_base(&chase_at(0.5), 0.2);
+        assert!((b.forward[1].atan2(b.forward[0]) - 0.3).abs() < 1e-5);
+        // A chase camera that does not read keeps itself.
+        let bad = RenderCamera { forward: [f32::NAN, 0.0, 0.0], ..retail() };
+        assert!(chase_base(&bad, 0.0).forward[0].is_nan());
     }
 
     #[test]
-    fn the_anchor_follows_the_position_lazily() {
-        let mut a = Anchor::at(&retail());
-        let moved = RenderCamera { position: [11.0, 2.0, 3.0], ..retail() };
-        a.follow(&moved, 0.1);
-        assert!(a.position[0] > 1.0 && a.position[0] < 4.0, "{:?}", a.position);
-        for _ in 0..600 {
-            a.follow(&moved, 0.1);
-        }
-        assert!((a.position[0] - 11.0).abs() < 0.01);
+    fn only_a_chase_camera_changes_the_base() {
+        set_pose(None);
+        set_chase(false);
+        assert_eq!(base_camera(&retail()), retail());
+        set_chase(true);
+        set_look(0.25);
+        assert_eq!(base_camera(&chase_at(1.0)), chase_base(&chase_at(1.0), 0.25));
+        // Ending the pose forgets the look.
+        set_pose(None);
+        assert_eq!(look(), 0.0);
+        set_chase(false);
     }
 
     #[test]

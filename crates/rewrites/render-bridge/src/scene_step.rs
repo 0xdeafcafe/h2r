@@ -265,8 +265,8 @@ fn head_own(head: HeadLook, key: ViewKey) -> bool {
 
 /// Whether the director of `key`'s local user is the following camera
 /// (`0x23cbb0`, `DirectorKind::Following`): the third-person camera the
-/// game installs behind a vehicle, which the immersive eyes replace with a
-/// world anchor (docs/extensions/game/vr-head-look.md, "Immersive
+/// game installs behind a vehicle, which the immersive eyes take the levelled
+/// heading of (docs/extensions/game/vr-head-look.md, "Immersive
 /// cameras"). The director record is `CAMERAS + user * CAMERA_LEN`, its
 /// update callback at `+0xc`.
 fn chase_camera(m: &Ro<'_>, key: ViewKey) -> bool {
@@ -429,9 +429,9 @@ pub(crate) fn game_record(mem: &dyn GuestMemory, key: ViewKey, camera: Camera,
             _ => camera,
         };
         // The eyes' two origins and frusta in one camera: the base is the
-        // retail aim camera, or the chase anchor, times each tracked eye.
+        // retail aim camera, or the levelled chase camera, times each tracked eye.
         let cover = pose.filter(|_| player_view).map(|pose| {
-            let base = native_render::immersive::peek_base(&camera);
+            let base = native_render::immersive::base_camera(&camera);
             native_render::immersive::cover(&native_render::immersive::eyes(&base, &pose))
         });
         let gather_camera = match step.visibility_lens {

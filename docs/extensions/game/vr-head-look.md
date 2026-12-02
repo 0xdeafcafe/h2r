@@ -210,21 +210,32 @@ the player's director is the following camera (director callback
 `0x0023cbb0`, `DirectorKind::Following`: the third-person camera the
 game installs behind a vehicle; read in `scene_step::chase_camera` from
 `engine::camera_mode::CAMERAS + user * CAMERA_LEN + 0xc`, published by
-`immersive::set_chase`). Then the eyes stand at an `Anchor`, like
-watching a remote-control car: a world viewpoint, upright and level, whose
-position eases to the chase camera's (`ANCHOR_POSITION_TAU` 0.8 s) and
-whose heading follows the camera's only slowly (`ANCHOR_YAW_TAU` 4 s,
-at most `ANCHOR_YAW_RATE` 0.1 rad/s), so the camera's yaw swings behind
-a turning vehicle never reach the eyes; head motion is the only rotation.
+`immersive::set_chase`). Then the eyes follow behind the vehicle like the
+retail chase camera: `immersive::chase_base` is its position and its
+heading only, levelled (+z up, no pitch or roll; the head supplies
+those), turned back by the head's look offset, so the world never turns
+faster than the head.
 
-The anchor cuts to the chase camera on entering and drops on leaving.
-The vehicle's own position is not read: the chase camera's position
-stands for it. The Pogo chase camera is a host camera, not this director,
-and is not anchored.
+Head swing. While a pose is held and the view is the chase camera, the
+recentred head yaw (`head_pose_server::head_yaw` of `recentred`) beyond a
+15 degree deadzone (`CHASE_LOOK_DEADZONE`), times `CHASE_LOOK_K` (0.3), is
+the look offset: `input::head_look::set(0, yaw, 0)`, as a flat pose sets
+it, and `immersive::set_look` for the base. It is an offset, not a rate:
+the head back inside the deadzone returns the camera. It clears when the
+head is inside the deadzone, the view leaves the chase camera or the pose
+ends (`head_pose_server::drive_look`, `release_look`); only an offset the
+pose sent is cleared. The offset reaches the sim only as the overtake
+past the window's edge (`head_look_glue::overtake`); inside the window,
+and while a pose is held, the scene step draws no head-look turn. The
+Pogo chase camera is a host camera, not this director, and is not
+levelled.
 
 Tests: `immersive::tests` (the four asymmetric edge rays map to the clip
-edges, eye separation, roll, lean, the cover holds both frusta, the anchor
-ignores chase-camera swings and follows position lazily, the eye extent).
+edges, eye separation, roll, lean, the cover holds both frusta, the chase
+base is the levelled heading less the look, the eye extent);
+`head_look_glue::tests` (on foot the pose leaves the facing alone; in a
+chase camera nothing inside the deadzone, `K * (yaw - dead)` signed
+beyond it, cleared on leaving).
 
 ## The eye stream
 

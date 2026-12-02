@@ -834,7 +834,7 @@ pub(crate) fn walk(
 /// older frame. The report is the second eye's walk; the cameras the
 /// caller holds stay the whole frame's own. `immersive` is the headset's
 /// pose, latched once for the present: its pair
-/// ([`crate::immersive::eyes`] on the retail or anchored base) replaces
+/// ([`crate::immersive::eyes`] on the retail or chase base) replaces
 /// the derived one.
 pub(crate) fn walk_eyes(
     gpu: &Gpu<'_>,

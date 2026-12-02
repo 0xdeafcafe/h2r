@@ -151,7 +151,7 @@ impl Renderer {
         let report = if pose.is_some() || crate::stereo::on() {
             // A headset pose (`crate::immersive`) sizes the eye targets
             // by the headset's extent, not the window's, and places the
-            // eyes: the retail aim camera (or the chase anchor) times the
+            // eyes: the retail aim camera (or the levelled chase camera) times the
             // tracked eye. One pose for both eyes, latched above.
             let scale = eye_scale(self.output, pose.is_some());
             let eyes = self

@@ -157,7 +157,9 @@ pub fn apply_immersive(next: ImmersivePose) -> bool {
     let took = latch(&mut IMMERSIVE.lock().unwrap_or_else(|e| e.into_inner()), next);
     #[cfg(feature = "gpu")]
     if took {
-        native_render::immersive::set_pose(Some(recentred(&next)));
+        let pose = recentred(&next);
+        native_render::immersive::set_pose(Some(pose));
+        drive_look(&pose);
         crate::head_eyes::latch_pose(record_pose(&next));
     }
     took
@@ -187,7 +189,72 @@ pub fn record_pose(pose: &ImmersivePose) -> crate::render_record::ImmersivePose 
 pub fn clear_immersive() {
     *IMMERSIVE.lock().unwrap_or_else(|e| e.into_inner()) = None;
     #[cfg(feature = "gpu")]
-    native_render::immersive::set_pose(None);
+    {
+        native_render::immersive::set_pose(None);
+        release_look();
+    }
+}
+
+/// The head yaw beyond which a chase camera starts to swing.
+pub const CHASE_LOOK_DEADZONE: f32 = 15.0 * std::f32::consts::PI / 180.0;
+/// The chase camera's swing per radian of head yaw past the deadzone.
+pub const CHASE_LOOK_K: f32 = 0.3;
+
+/// The look offset for a recentred head `yaw` (+ left) in a chase camera:
+/// `K * (yaw - dead)` with the yaw's sign past the deadzone, none inside.
+/// An offset, not a rate: the head back at centre returns the camera.
+pub fn chase_look(yaw: f32) -> Option<f32> {
+    let past = yaw.abs() - CHASE_LOOK_DEADZONE;
+    (yaw.is_finite() && past > 0.0).then(|| yaw.signum() * CHASE_LOOK_K * past)
+}
+
+#[cfg(feature = "gpu")]
+/// Whether the immersive pose owns the head-look request (so a flat pose
+/// or the agent's is never cleared by it).
+static LOOK_OWNED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+#[cfg(feature = "gpu")]
+/// The recentred head's yaw about +Y, + turning left: the heading of its
+/// forward (-Z) as `atan2(-x, -z)`.
+fn head_yaw(q: [f32; 4]) -> f32 {
+    let [x, y, z, w] = q;
+    let n = (x * x + y * y + z * z + w * w).sqrt();
+    if n <= 1e-6 {
+        return 0.0;
+    }
+    let (x, y, z, w) = (x / n, y / n, z / n, w / n);
+    // The rotated forward (0, 0, -1): x = -2(xz + wy), z = -(1 - 2(x^2 + y^2)).
+    let fx = -2.0 * (x * z + w * y);
+    let fz = -(1.0 - 2.0 * (x * x + y * y));
+    (-fx).atan2(-fz)
+}
+
+#[cfg(feature = "gpu")]
+/// Sends the chase camera's look offset for `pose`'s head
+/// ([`chase_look`], as the flat pose's `input::head_look::set`), and
+/// tells the renderer; clears both when the view is not a chase camera or
+/// the head is inside the deadzone.
+fn drive_look(pose: &native_render_pose::ImmersivePose) {
+    use std::sync::atomic::Ordering::Relaxed;
+    let look = native_render::immersive::chase().then(|| chase_look(head_yaw(pose.head.0))).flatten();
+    match look {
+        Some(yaw) => {
+            let yaw = yaw.clamp(-input::head_look::YAW_LIMIT, input::head_look::YAW_LIMIT);
+            input::head_look::set(0, yaw, 0.0);
+            native_render::immersive::set_look(yaw);
+            LOOK_OWNED.store(true, Relaxed);
+        }
+        None => release_look(),
+    }
+}
+
+#[cfg(feature = "gpu")]
+/// Clears the offset this module sent, if it sent one.
+fn release_look() {
+    if LOOK_OWNED.swap(false, std::sync::atomic::Ordering::Relaxed) {
+        input::head_look::clear();
+    }
+    native_render::immersive::set_look(0.0);
 }
 
 #[cfg(feature = "gpu")]

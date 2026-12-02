@@ -289,7 +289,7 @@ mod tests {
         input::head_look::clear();
     }
 
-    /// Tracking on or off, the immersive pose never reaches the sim: it
+    /// On foot, tracking on or off, the immersive pose never reaches the sim: it
     /// writes no head-look request, so `overtake` has no excess to
     /// spend into the player's facing.
     #[test]
@@ -300,6 +300,8 @@ mod tests {
             .unwrap_or_else(|e| e.into_inner());
         input::head_look::clear();
         crate::head_pose_server::clear_immersive();
+        #[cfg(feature = "gpu")]
+        native_render::immersive::set_chase(false);
         let pose = crate::head_pose_server::parse_immersive(
             br#"{"mode":"immersive","head":{"q":[0,0.7,0,0.7],"p":[0,1.6,0]},
             "eyes":[{"q":[0,0,0,1],"p":[0,1.6,0],"fov":[-0.8,0.8,0.8,-0.8]},
@@ -319,6 +321,66 @@ mod tests {
         assert!(input::head_look::raw().is_none());
         assert!(input::head_look::current().is_none());
         crate::head_pose_server::clear_immersive();
+    }
+
+    /// In a chase camera the recentred head yaw past the deadzone is the
+    /// look offset, `K * (yaw - dead)` signed; inside it nothing; and it
+    /// clears on leaving the chase camera.
+    #[cfg(feature = "gpu")]
+    #[test]
+    fn immersive_tracking_in_a_chase_camera_sends_the_look_offset() {
+        use crate::head_pose_server::{CHASE_LOOK_DEADZONE as DEAD, CHASE_LOOK_K as K};
+        let _g = lock();
+        let _i = crate::head_pose_server::tests::IMMERSIVE_TEST
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        input::head_look::clear();
+        crate::head_pose_server::clear_immersive();
+        // The head turned `yaw` left: an XR quaternion about +Y.
+        let post = |id: u64, yaw: f32| {
+            let (s, c) = (yaw * 0.5).sin_cos();
+            let body = format!(
+                r#"{{"mode":"immersive","head":{{"q":[0,{s},0,{c}],"p":[0,1.6,0]}},
+                "eyes":[{{"q":[0,0,0,1],"p":[0,1.6,0],"fov":[-0.8,0.8,0.8,-0.8]}},
+                        {{"q":[0,0,0,1],"p":[0,1.6,0],"fov":[-0.8,0.8,0.8,-0.8]}}],
+                "time":1,"id":{id},"epoch":0}}"#
+            );
+            let pose = crate::head_pose_server::parse_immersive(body.as_bytes()).expect("parses");
+            assert!(crate::head_pose_server::apply_immersive(pose));
+        };
+        native_render::immersive::set_chase(true);
+        post(1, DEAD * 0.9);
+        assert!(input::head_look::raw().is_none(), "inside the deadzone");
+        for (id, yaw) in [(2, 0.8f32), (3, -0.8)] {
+            post(id, yaw);
+            let want = yaw.signum() * K * (yaw.abs() - DEAD);
+            let got = input::head_look::raw().expect("sent");
+            assert_eq!(got.player, 0);
+            assert!((got.yaw - want).abs() < 1e-4, "{} vs {want}", got.yaw);
+            assert_eq!(got.pitch, 0.0);
+            assert!((native_render::immersive::look() - want).abs() < 1e-4);
+        }
+        // The head back at centre returns the camera.
+        post(4, 0.0);
+        assert!(input::head_look::raw().is_none());
+        // Beyond again, then the chase camera ends: cleared.
+        post(5, 0.8);
+        assert!(input::head_look::raw().is_some());
+        native_render::immersive::set_chase(false);
+        post(6, 0.8);
+        assert!(input::head_look::raw().is_none());
+        assert_eq!(native_render::immersive::look(), 0.0);
+        crate::head_pose_server::clear_immersive();
+    }
+
+    #[test]
+    fn the_chase_look_is_an_offset_past_the_deadzone() {
+        use crate::head_pose_server::{CHASE_LOOK_DEADZONE as DEAD, CHASE_LOOK_K as K, chase_look};
+        assert_eq!(chase_look(0.0), None);
+        assert_eq!(chase_look(DEAD), None);
+        assert_eq!(chase_look(f32::NAN), None);
+        assert!((chase_look(DEAD + 0.5).unwrap() - 0.5 * K).abs() < 1e-6);
+        assert!((chase_look(-DEAD - 0.5).unwrap() + 0.5 * K).abs() < 1e-6);
     }
 
     #[test]
