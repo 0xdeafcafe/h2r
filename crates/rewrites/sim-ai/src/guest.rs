@@ -507,6 +507,16 @@ fn scatter_block<T: RecordImage, M: MemMut + ?Sized>(m: &mut M, at: u32, block: 
     Ok(())
 }
 
+/// `bytes` stored at `at` when the guest's differ, as a block is ([`scatter_block`]).
+fn store_changed<M: MemMut + ?Sized>(m: &mut M, at: u32, bytes: &[u8]) -> Result<(), Fault> {
+    let mut held = vec![0u8; bytes.len()];
+    m.read_bytes(at, &mut held)?;
+    if held != bytes {
+        m.write_bytes(at, bytes)?;
+    }
+    Ok(())
+}
+
 fn f32_at(bytes: &[u8], i: usize) -> f32 {
     f32::from_le_bytes(bytes[i * 4..i * 4 + 4].try_into().expect("four bytes"))
 }
@@ -804,9 +814,15 @@ impl Ai {
             image[off as usize..off as usize + 4].copy_from_slice(&words[i * 4..i * 4 + 4]);
             fields[i] = (off, 4);
         }
-        m.write_fields(base, &image, &fields)?;
-        m.write_bytes(at::CURRENT_ACTOR, &self.current_actor.to_le_bytes())?;
-        m.write_bytes(at::WORD_4F5768, &self.word_4f5768.to_le_bytes())?;
+        let mut held = [0u8; 0x24];
+        m.read_fields(base, &mut held, &fields)?;
+        // The bytes between the fields are not compared: `read_fields` leaves them unspecified.
+        let differs = fields.iter().any(|&(o, n)| held[o as usize..(o + n) as usize] != image[o as usize..(o + n) as usize]);
+        if differs {
+            m.write_fields(base, &image, &fields)?;
+        }
+        store_changed(m, at::CURRENT_ACTOR, &self.current_actor.to_le_bytes())?;
+        store_changed(m, at::WORD_4F5768, &self.word_4f5768.to_le_bytes())?;
         Ok(())
     }
 
@@ -1094,18 +1110,18 @@ mod tests {
         assert_eq!(ai.clumps.get(h).expect("live").first_actor(), 7);
     }
 
-    /// A scatter of a store the entry left alone stores nothing in a pool or a block: the valid
-    /// bytes and the blocks the guest holds already are not written again. The `.data` words go
-    /// every time.
+    /// A scatter of a store the entry left alone stores nothing: the valid bytes, the blocks and
+    /// the `.data` words the guest holds already are not written again, so a write watch over
+    /// them finds its pages unwritten.
     #[test]
-    fn a_scatter_of_an_untouched_store_writes_no_pool_or_block() {
+    fn a_scatter_of_an_untouched_store_stores_nothing() {
         let mem = laid();
         let mut ai = Ai::new();
         ai.refresh(&*mem.lock().unwrap()).expect("refresh");
         let mut logged = guest_layout::testing::Logged::new(mem.lock().unwrap().clone(), true);
         ai.scatter(&mut logged).expect("scatter");
         let writes: Vec<u32> = logged.log.borrow().iter().filter(|a| a.write).map(|a| a.addr).collect();
-        assert!(writes.iter().all(|&a| a < 0x0060_0000), "stores into the laid-out heap: {writes:x?}");
+        assert!(writes.is_empty(), "stores: {writes:x?}");
         assert_eq!(logged.inner.bytes(), mem.lock().unwrap().bytes());
     }
 
