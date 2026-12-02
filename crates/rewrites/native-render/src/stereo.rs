@@ -15,9 +15,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use frame_scene::RenderCamera;
 
-/// The eye separation, metres: the two pupils' distance the parallax
-/// recreates.
-pub const IPD: f32 = 0.064;
+/// The eye separation in world units: 64 mm of pupil distance, a world
+/// unit being 3.048 m (10 ft). Taken as 0.064 world units it was three
+/// times too wide, and the headset's eyes could not fuse the pair.
+pub const IPD: f32 = 0.064 / 3.048;
 
 static ON: AtomicBool = AtomicBool::new(false);
 

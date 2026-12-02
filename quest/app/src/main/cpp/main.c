@@ -12,6 +12,7 @@
 struct app g;
 
 int xr_run(void);
+void xr_teardown(void);
 void codec_stop(void);
 void stream_stop(void);
 
@@ -21,6 +22,7 @@ static void *render_thread(void *unused) {
     LOGI("render thread done: %d", r);
     codec_stop();
     stream_stop();
+    xr_teardown();
     __atomic_store_n(&g.thread_started, 0, __ATOMIC_SEQ_CST);
     return NULL;
 }

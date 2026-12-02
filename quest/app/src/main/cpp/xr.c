@@ -67,7 +67,10 @@ static XrPassthroughLayerFB g_passthrough_layer;
 
 static float g_screen_pos[3] = {0.0f, 1.55f, -2.4f};
 static float g_screen_quat[4] = {0, 0, 0, 1};
-static float g_screen_width = 2.4f;
+// 3.36 m wide at 2.4 m spans 70 degrees, the game camera's horizontal
+// field of view: the picture keeps the angles it was drawn with, so the
+// stereo pair's depth reads true (at 2.4 m wide it was small and flat).
+static float g_screen_width = 3.36f;
 static XrEnvironmentBlendMode g_blend = XR_ENVIRONMENT_BLEND_MODE_OPAQUE;
 
 static const char *xrstr(XrResult r) {
@@ -366,6 +369,25 @@ static void screen_ahead(const XrPosef *view, float distance) {
     g_screen_quat[1] = sinf(eyaw / 2);
     g_screen_quat[2] = 0;
     g_screen_quat[3] = cosf(eyaw / 2);
+}
+
+/// Destroys the instance (its session, spaces, swapchain, actions and
+/// passthrough go with it) so a resume starts clean: a pause that ended
+/// the render thread without this left the instance alive, and the next
+/// resume's xrCreateInstance answered XR_ERROR_LIMIT_REACHED.
+void xr_teardown(void) {
+    if (g_instance != XR_NULL_HANDLE)
+        xrDestroyInstance(g_instance);
+    g_instance = XR_NULL_HANDLE;
+    g_session = XR_NULL_HANDLE;
+    g_local = XR_NULL_HANDLE;
+    g_swapchain = XR_NULL_HANDLE;
+    g_actions = XR_NULL_HANDLE;
+    g_trigger = XR_NULL_HANDLE;
+    g_passthrough = XR_NULL_HANDLE;
+    g_passthrough_layer = XR_NULL_HANDLE;
+    g_passthrough_on = false;
+    g_state = XR_SESSION_STATE_UNKNOWN;
 }
 
 int xr_run(void) {
