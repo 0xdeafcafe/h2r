@@ -25,7 +25,7 @@ use std::sync::Mutex;
 use guest_layout::entry::{Cx, EntryError};
 use guest_layout::memory::{GuestMemory, MemFault};
 use sim_game::GameState;
-use sim_world::{StoreId, Tick, World};
+use sim_world::{StoreId, StoreSet, Tick, World};
 
 use crate::sim_tick::{Ledger, Rows, Run, SYSTEMS, Seam, System, WorldLend};
 
@@ -136,6 +136,22 @@ pub fn scatter(m: &mut dyn GuestMemory, g: &Mutex<GameState>) -> Result<(), MemF
         keep(save::scatter(m, &s), &mut |g| g.dirty.save = true);
     }
     first
+}
+
+/// A `World` row's leave, for the game store: the records a row changed go
+/// out first, then, when the row wrote the players, the records and the
+/// rows' inputs (the players' globals among them) are read again. The
+/// import replaces every record, so without the scatter it put back the
+/// guest's stale copy of whatever a `World` row had changed since the last
+/// seam: row 20's game-over flag and countdown (`E+0x1121`, `E+0x1124`) were
+/// set again from zero every tick by `first_person`'s leave, the countdown
+/// never ran out, and `0x547f6f` never asked for the revert after a death.
+pub fn leave(writes: StoreSet, m: &mut dyn GuestMemory, g: &Mutex<GameState>) -> Result<(), MemFault> {
+    scatter(m, g)?;
+    if writes.contains(StoreId::Players) {
+        import(&*m, g)?;
+    }
+    Ok(())
 }
 
 /// The seam of a game-store row run on its own: the records go out before

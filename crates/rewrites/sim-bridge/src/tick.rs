@@ -283,12 +283,10 @@ impl sim_tick::Seam for WorldSeam {
         if row.entry == engine::players_phases::FIRST_PERSON {
             world.get_mut::<sim_players::PlayersState>().capture_first_person(&*m)?;
         }
-        // The game store's inputs include the players' globals: a row that
-        // writes the players refreshes them, as a seam row's import does.
-        if row.writes.contains(sim_world::StoreId::Players) {
-            engine::game_seam::import(&*m, &sim_game::GAME)?;
-        }
-        Ok(())
+        // The game records a row changed go out, and a row that writes the
+        // players refreshes the game store's inputs (the players' globals),
+        // as a seam row's import does: `game_seam::leave`.
+        engine::game_seam::leave(row.writes, m, &sim_game::GAME)
     }
 
     fn call_before(

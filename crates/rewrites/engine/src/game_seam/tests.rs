@@ -170,6 +170,50 @@ fn a_client_is_not_asked_for_the_game_over_check() {
     assert_eq!(guest.u8(0x0063_4000 + check::OVER).unwrap(), 0);
 }
 
+/// The campaign after the player's death, tick by tick as the bridge runs
+/// it: the tick's first read of the guest, row 20 over the World, then
+/// `first_person`'s leave (a row that writes the players and makes no
+/// callout while the player is dead). The countdown runs out and `0x547f6f`
+/// asks for the revert. With the leave a bare import, the guest's stale
+/// flag (still 0) came back every tick, row 20 started the countdown again
+/// from its top, and the revert was never asked.
+#[test]
+fn a_death_runs_the_countdown_out_through_a_players_rows_leave_and_asks_for_the_revert() {
+    const E: u32 = 0x0063_4000;
+    const P: u32 = 0x0063_6000;
+    const T: u32 = 0x0063_7000;
+    let mut g = base();
+    g.map(E, 0x2000).map(P, 0x100).map(T, 0x100);
+    // A single machine (mode 1, kind 1) at 30 Hz with a 0.1 s countdown:
+    // three ticks. Every player is dead (`P+4`).
+    g.put_u32(check::ENGINE, E).put_u32(E + 8, 1).put_u8(E + 0xc, 1);
+    g.put_u32(check::PLAYERS, P).put_u8(P + 4, 1);
+    g.put_u32(check::TIME, T).put_u16(T + 2, 30).put_f32(T + 4, 1.0 / 30.0).put_u32(T + 8, 100);
+    retail_globals(&mut g);
+    g.put_f32(check::COUNTDOWN_SECONDS, 0.1).put_f32(check::TWO_32, 4_294_967_296.0).put_f32(check::GATE_SECONDS, 10.0);
+    let first_person = SYSTEMS.iter().find(|r| r.name == "first_person").expect("the first-person row");
+    assert!(first_person.writes.contains(StoreId::Players), "the row this test leaves writes the players");
+    let check_row = row(check::ENTRY).expect("row 20");
+    let game: Shared = Arc::default();
+    let mut world = World::new(1);
+    world.attach(Box::new(GameStore(Arc::clone(&game)))).unwrap();
+    let mut asked = None;
+    for tick in 1..=6 {
+        import(&g, &game).unwrap();
+        {
+            let mut a = sim_world::Access::new(&mut world, check_row.name, check_row.reads, check_row.writes);
+            sim_game::rows::game_over_check(&mut a, &Tick { tick, rate_hz: 30, dt: 1.0 / 30.0 });
+        }
+        leave(first_person.writes, &mut g, &game).unwrap();
+        assert_eq!(g.u8(E + check::OVER).unwrap(), 1, "tick {tick}: the guest holds the game-over flag");
+        if asked.is_none() && g.u8(check::ENDED).unwrap() == 1 {
+            asked = Some(tick);
+        }
+    }
+    assert_eq!(asked, Some(3), "the countdown of three ticks runs out and asks for the revert");
+    assert!(!sim_game::lock(&game).dirty.any(), "the leave left the records clean");
+}
+
 #[test]
 fn the_fade_row_runs_the_end_fade_in_rust_once_when_due_and_records_it() {
     let mut g = base();

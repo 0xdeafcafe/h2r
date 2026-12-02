@@ -216,7 +216,8 @@ changed. A system holds no record borrow across a callout: it resolves the
 handle again afterwards, the rule the object views already keep
 (`sim-objects/src/view.rs`). An import after a guest row replaces the store's
 slots from the arena, which is correct because the guest was handed the
-truth before it ran.
+truth before it ran. The game store's leave is in
+[sim-world.md](sim-world.md#world-rows-and-callouts).
 
 The import of the objects and effects arrays reads the held table in place
 (`ObjectTable::resync_with`, `EffectTable::resync_with`): bulk reads of

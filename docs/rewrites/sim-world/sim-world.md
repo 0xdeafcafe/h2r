@@ -105,6 +105,18 @@ imports what the row reads from outside the stores (derived state in the
 world: `World::input`, a store's `env`) and `Seam::leave` writes what the
 guest's remaining readers take from it. The tests' seam does neither.
 
+The game store's import replaces every record, so the bridge's leave
+(`engine::game_seam::leave`, from `sim_bridge::tick::WorldSeam::leave`)
+scatters the game records a row changed before, after a row that writes
+the players, it reads the store's inputs (the players' globals) again.
+The guest holds every game record a `World` row changed before any later
+import runs, the tick's first one included. A bare import there would put
+back the guest's stale copy: row 20's game-over flag and countdown would
+start again every tick at `first_person`'s leave, and a death would never
+ask for the revert (`0x547f6f`;
+`a_death_runs_the_countdown_out_through_a_players_rows_leave_and_asks_for_the_revert`,
+`engine/src/game_seam/tests.rs`).
+
 ```text
 row body                     Callouts::call(a, callee, call)
   a.write(store) ...           seam.before(callee)  scatter dirty slots of callee.reads + writes
