@@ -39,6 +39,8 @@ EGLDisplay gl_display(void);
 EGLContext gl_context(void);
 GLuint gl_texture(void);
 void gl_use_program(void);
+void gl_blit_eye(const int32_t viewport[4], const uint16_t rect[4],
+                 unsigned pic_w, unsigned pic_h, const float tex_matrix[16]);
 void gl_draw_eye(const int32_t viewport[4], const float pos[3],
                  const float quat[4], const float fov[4], float near_z,
                  float far_z, const float screen_pos[3],
@@ -601,6 +603,8 @@ int xr_run(void) {
                     s.eye_fov[e][2] = views[e].fov.angleUp;
                     s.eye_fov[e][3] = views[e].fov.angleDown;
                 }
+                s.extent[0] = g_swap_w / 2;
+                s.extent[1] = g_swap_h;
                 s.time = (int64_t)frame.predictedDisplayTime;
                 s.id = ++g_pose_id;
                 s.epoch = g_epoch;
@@ -626,6 +630,26 @@ int xr_run(void) {
             float height = ch > 0 ? g_screen_width * (float)ch / (float)cw
                                   : g_screen_width / 2.0f;
 
+            // The latched picture's record decides the submission. An
+            // immersive picture of this epoch is blitted per eye and
+            // submitted with the poses and fovs it was drawn from, so
+            // the compositor timewarps from them to the display pose;
+            // one of another epoch (drawn before a recentre) is dropped.
+            // Floating (mode 0, or no record) is the world-locked screen.
+            struct render_record rec;
+            bool have_rec = codec_latched_record(&rec);
+            bool immersive = have_rec && rec.mode == 1;
+            if (immersive && rec.epoch != g_epoch) {
+                static uint32_t last_dropped = UINT32_MAX;
+                if (last_dropped != rec.epoch) {
+                    LOGW("xr: dropping a picture of epoch %u (now %u)",
+                         rec.epoch, g_epoch);
+                    last_dropped = rec.epoch;
+                }
+                goto empty_frame;
+            }
+            unsigned pw = cw ? cw : 3840, ph = ch ? ch : 1920;
+
             uint32_t index;
             CHK(xrAcquireSwapchainImage(g_swapchain, NULL, &index));
             CHK(xrWaitSwapchainImage(g_swapchain,
@@ -645,8 +669,20 @@ int xr_run(void) {
             for (uint32_t e = 0; e < 2; e++) {
                 layer_views[e].type =
                     XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW;
-                layer_views[e].pose = views[e].pose;
-                layer_views[e].fov = views[e].fov;
+                layer_views[e].next = NULL;
+                if (immersive) {
+                    const struct record_eye *re = &rec.eye[e];
+                    layer_views[e].pose.orientation = (XrQuaternionf){
+                        re->pose.quat[0], re->pose.quat[1],
+                        re->pose.quat[2], re->pose.quat[3]};
+                    layer_views[e].pose.position = (XrVector3f){
+                        re->pose.pos[0], re->pose.pos[1], re->pose.pos[2]};
+                    layer_views[e].fov = (XrFovf){re->fov[0], re->fov[1],
+                                                  re->fov[2], re->fov[3]};
+                } else {
+                    layer_views[e].pose = views[e].pose;
+                    layer_views[e].fov = views[e].fov;
+                }
                 layer_views[e].subImage.swapchain = g_swapchain;
                 layer_views[e].subImage.imageRect.offset =
                     (XrOffset2Di){e == 0 ? 0 : (int32_t)g_swap_w / 2, 0};
@@ -654,6 +690,13 @@ int xr_run(void) {
                     (XrExtent2Di){(int32_t)g_swap_w / 2, (int32_t)g_swap_h};
                 layer_views[e].subImage.imageArrayIndex = 0;
 
+                int32_t viewport[4] = {e == 0 ? 0 : (int32_t)g_swap_w / 2,
+                                       0, (int32_t)g_swap_w / 2,
+                                       (int32_t)g_swap_h};
+                if (immersive) {
+                    gl_blit_eye(viewport, rec.rect[e], pw, ph, tex_matrix);
+                    continue;
+                }
                 float fov[4] = {views[e].fov.angleLeft, views[e].fov.angleRight,
                                 views[e].fov.angleUp, views[e].fov.angleDown};
                 float pos[3] = {views[e].pose.position.x, views[e].pose.position.y,
@@ -662,9 +705,6 @@ int xr_run(void) {
                                  views[e].pose.orientation.y,
                                  views[e].pose.orientation.z,
                                  views[e].pose.orientation.w};
-                int32_t viewport[4] = {e == 0 ? 0 : (int32_t)g_swap_w / 2,
-                                       0, (int32_t)g_swap_w / 2,
-                                       (int32_t)g_swap_h};
                 gl_draw_eye(viewport, pos, quat, fov, 0.05f, 100.0f,
                             g_screen_pos, g_screen_quat, g_screen_width,
                             height, e == 0 ? 0.0f : 0.5f, tex_matrix);
@@ -698,6 +738,27 @@ int xr_run(void) {
                     .environmentBlendMode = g_blend,
                     .layerCount = nlayers,
                     .layers = layers}));
+            continue;
+        empty_frame:
+            // a discarded picture: the frame ends with the passthrough
+            // alone rather than a stale-epoch view
+            {
+                const XrCompositionLayerBaseHeader *pt[1];
+                uint32_t npt = 0;
+                if (g_passthrough_on)
+                    pt[npt++] = (XrCompositionLayerBaseHeader *)&(
+                        XrCompositionLayerPassthroughFB){
+                        .type = XR_TYPE_COMPOSITION_LAYER_PASSTHROUGH_FB,
+                        .layerHandle = g_passthrough_layer,
+                        .space = g_local};
+                CHK(xrEndFrame(g_session,
+                    &(XrFrameEndInfo){
+                        .type = XR_TYPE_FRAME_END_INFO,
+                        .displayTime = frame.predictedDisplayTime,
+                        .environmentBlendMode = g_blend,
+                        .layerCount = npt,
+                        .layers = pt}));
+            }
         } else {
             // nothing to render: an empty frame keeps the session alive
             CHK(xrEndFrame(g_session,

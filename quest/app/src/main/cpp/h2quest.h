@@ -71,6 +71,7 @@ struct h2_immersive {
     float head_q[4], head_p[3];
     float eye_q[2][4], eye_p[2][3], eye_fov[2][4];
     int64_t time; // XrTime, predicted display time
+    uint32_t extent[2]; // the swapchain's per-eye width, height
     uint64_t id;  // rising sample id
     uint32_t epoch; // bumped on every recentre
     float origin_yaw, origin_p[3]; // the recentre origin of this epoch

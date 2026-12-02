@@ -182,7 +182,7 @@ static void *eyes_loop(void *unused) {
             sleep(2);
             continue;
         }
-        static const char req[] = "GET /eyes HTTP/1.1\r\nhost: localhost\r\n\r\n";
+        static const char req[] = "GET /eyes?profile=immersive HTTP/1.1\r\nhost: localhost\r\n\r\n";
         if (!send_all(fd, req, sizeof(req) - 1)) {
             close(fd);
             g_connected = false;
@@ -290,6 +290,7 @@ static void *pose_loop(void *unused) {
                     "\"eyes\":["
                     "{\"q\":[%.6f,%.6f,%.6f,%.6f],\"p\":[%.5f,%.5f,%.5f],\"fov\":[%.5f,%.5f,%.5f,%.5f]},"
                     "{\"q\":[%.6f,%.6f,%.6f,%.6f],\"p\":[%.5f,%.5f,%.5f],\"fov\":[%.5f,%.5f,%.5f,%.5f]}],"
+                    "\"extent\":[%u,%u],"
                     "\"time\":%lld,\"id\":%llu,\"epoch\":%u,"
                     "\"origin\":{\"yaw\":%.6f,\"p\":[%.5f,%.5f,%.5f]}}",
                     imm.head_q[0], imm.head_q[1], imm.head_q[2], imm.head_q[3],
@@ -300,6 +301,7 @@ static void *pose_loop(void *unused) {
                     imm.eye_q[1][0], imm.eye_q[1][1], imm.eye_q[1][2], imm.eye_q[1][3],
                     imm.eye_p[1][0], imm.eye_p[1][1], imm.eye_p[1][2],
                     imm.eye_fov[1][0], imm.eye_fov[1][1], imm.eye_fov[1][2], imm.eye_fov[1][3],
+                    imm.extent[0], imm.extent[1],
                     (long long)imm.time, (unsigned long long)imm.id, imm.epoch,
                     imm.origin_yaw, imm.origin_p[0], imm.origin_p[1], imm.origin_p[2]);
                 char head[160];

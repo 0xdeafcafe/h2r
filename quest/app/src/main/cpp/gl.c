@@ -16,7 +16,7 @@ static EGLSurface g_surface;
 
 static GLuint g_program;
 static GLuint g_vao, g_vbo;
-static GLint g_mvp, g_model, g_tex, g_half;
+static GLint g_mvp, g_model, g_tex, g_rect;
 
 GLuint g_external; // the decoder's texture (GL_TEXTURE_EXTERNAL_OES)
 
@@ -43,11 +43,11 @@ static const char *FS =
     "in vec2 vUv;\n"
     "uniform samplerExternalOES uTex;\n"
     "uniform mat4 uTexMatrix;\n"
-    "uniform vec2 uHalf;\n"
+    "uniform vec4 uRect;\n" // u0 u1 v0 v1 of the sampled region
     "out vec4 o;\n"
     "void main() {\n"
     "  vec2 t = (uTexMatrix * vec4(vUv, 0.0, 1.0)).xy;\n"
-    "  o = texture(uTex, vec2(mix(uHalf.x, uHalf.y, t.x), t.y));\n"
+    "  o = texture(uTex, vec2(mix(uRect.x, uRect.y, t.x), mix(uRect.z, uRect.w, t.y)));\n"
     "}\n";
 
 int gl_init(void) {
@@ -107,7 +107,7 @@ int gl_init(void) {
     g_mvp = glGetUniformLocation(g_program, "uMvp");
     g_model = glGetUniformLocation(g_program, "uModel");
     g_tex = glGetUniformLocation(g_program, "uTexMatrix");
-    g_half = glGetUniformLocation(g_program, "uHalf");
+    g_rect = glGetUniformLocation(g_program, "uRect");
 
     // the quad: corners and [0,1] uv
     static const float verts[] = {
@@ -166,6 +166,30 @@ void gl_draw_eye(const int32_t viewport[4], const float pos[3],
     glUniformMatrix4fv(g_mvp, 1, GL_FALSE, mvp);
     glUniformMatrix4fv(g_model, 1, GL_FALSE, identity);
     glUniformMatrix4fv(g_tex, 1, GL_FALSE, tex_matrix);
-    glUniform2f(g_half, half, half + 0.5f);
+    glUniform4f(g_rect, half, half + 0.5f, 0.0f, 1.0f);
+    glDrawArrays(GL_TRIANGLES, 0, 6);
+}
+
+/// An immersive eye: `rect` (x, y, w, h in pixels of the `pic_w` x `pic_h`
+/// picture, y from the top) filled into `viewport` of the bound
+/// framebuffer. No quad in the world: a full-viewport quad, the rect's
+/// texels one to one (scaled) into the eye's swapchain image.
+void gl_blit_eye(const int32_t viewport[4], const uint16_t rect[4],
+                 unsigned pic_w, unsigned pic_h, const float tex_matrix[16]) {
+    glViewport(viewport[0], viewport[1], (GLsizei)viewport[2], (GLsizei)viewport[3]);
+    mat4 mvp, model;
+    mat_identity(mvp);
+    mat_identity(model);
+    model[0] = 2.0f; // the unit quad (+-0.5) to the clip square (+-1)
+    model[5] = 2.0f;
+    glUniformMatrix4fv(g_mvp, 1, GL_FALSE, mvp);
+    glUniformMatrix4fv(g_model, 1, GL_FALSE, model);
+    glUniformMatrix4fv(g_tex, 1, GL_FALSE, tex_matrix);
+    // the quad's v runs bottom up and the SurfaceTexture matrix flips it,
+    // so the sampler's t.y is 0 at the picture's top row: v0 is the rect's
+    // top edge
+    float w = (float)pic_w, h = (float)pic_h;
+    glUniform4f(g_rect, rect[0] / w, (rect[0] + rect[2]) / w, rect[1] / h,
+                (rect[1] + rect[3]) / h);
     glDrawArrays(GL_TRIANGLES, 0, 6);
 }

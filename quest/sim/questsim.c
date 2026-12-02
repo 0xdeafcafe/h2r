@@ -3,15 +3,24 @@
 // frame of the game's side-by-side eye stream. A CPU rasteriser stands in
 // for GL; the geometry, the per-eye half and the texture flip are the app's.
 //
-//   questsim <frame.ppm> <out.ppm> [head_yaw_deg] [head_pitch_deg]
+//   questsim <frame.ppm> <out.ppm> [head_yaw_deg] [head_pitch_deg] [stream.h264]
 //
 // The output is the two eye images side by side (left eye left), each the
 // size of one eye's swapchain image over two, over a grey "room".
+//
+// With the Annex-B stream the frame was decoded from, its first render
+// record (the app's record.c) decides the picture, as xr.c does: an
+// immersive one (mode 1) shows what each eye's swapchain image gets, the
+// record's rect blitted over the whole eye (no screen, no head yaw: the
+// compositor places it with the record's poses, printed); a floating one,
+// or none, is the screen as before.
 #include <math.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include "../app/src/main/cpp/record.h"
 #include "../app/src/main/cpp/xrmath.h"
 
 // Quest 3's per-eye fields of view (radians), left eye; the right eye
@@ -94,6 +103,34 @@ static void draw_eye(unsigned char *out, int stride, int x0, const mat4 mvp,
     }
 }
 
+static unsigned char *read_all(const char *path, size_t *n) {
+    FILE *f = fopen(path, "rb");
+    if (!f) return NULL;
+    fseek(f, 0, SEEK_END);
+    long len = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    unsigned char *buf = malloc((size_t)len);
+    if (!buf || fread(buf, 1, (size_t)len, f) != (size_t)len) return NULL;
+    fclose(f);
+    *n = (size_t)len;
+    return buf;
+}
+
+/// xr.c's gl_blit_eye on the CPU: the record's rect of the picture over
+/// the whole eye image, scaled (the shader's linear filter is a nearest
+/// here). Rect y runs from the picture's top.
+static void blit_eye(unsigned char *out, int stride, int x0, const unsigned char *frame,
+                     int fw, int fh, const uint16_t rect[4]) {
+    for (int y = 0; y < EYE_H; y++)
+        for (int x = 0; x < EYE_W; x++) {
+            int fx = rect[0] + (int)((x + 0.5f) / EYE_W * rect[2]);
+            int fy = rect[1] + (int)((y + 0.5f) / EYE_H * rect[3]);
+            if (fx >= fw) fx = fw - 1;
+            if (fy >= fh) fy = fh - 1;
+            memcpy(out + ((size_t)y * stride + x0 + x) * 3, frame + ((size_t)fy * fw + fx) * 3, 3);
+        }
+}
+
 int main(int argc, char **argv) {
     if (argc < 3) {
         fprintf(stderr, "usage: questsim <frame.ppm> <out.ppm> [yaw_deg] [pitch_deg]\n");
@@ -109,12 +146,33 @@ int main(int argc, char **argv) {
     float screen_pos[3] = {0, 1.6f, -SCREEN_DISTANCE}, screen_quat[4] = {0, 0, 0, 1};
     float screen_h = SCREEN_WIDTH * (float)fh / (float)fw; // xr.c: the frame's aspect
 
+    struct render_record rec;
+    bool have_rec = false;
+    if (argc > 5) {
+        size_t n = 0;
+        unsigned char *stream = read_all(argv[5], &n);
+        have_rec = stream && record_parse(stream, n, &rec);
+        if (have_rec)
+            fprintf(stderr, "record: mode %u epoch %u frame %llu pose %llu\n", rec.mode, rec.epoch,
+                    (unsigned long long)rec.frame_id, (unsigned long long)rec.pose_id);
+        else
+            fprintf(stderr, "no render record in %s (floating)\n", argv[5]);
+    }
+    bool immersive = have_rec && rec.mode == 1;
+
     int W = EYE_W * 2;
     unsigned char *out = malloc((size_t)W * EYE_H * 3);
     memset(out, 60, (size_t)W * EYE_H * 3);
     float head[4];
     quat_yaw_pitch(yaw, pitch, head);
-    for (int e = 0; e < 2; e++) {
+    for (int e = 0; e < 2 && immersive; e++) {
+        blit_eye(out, W, e * EYE_W, frame, fw, fh, rec.rect[e]);
+        fprintf(stderr, "eye %d: rect %u,%u %ux%u  pos %.3f %.3f %.3f  fov %.3f %.3f %.3f %.3f\n", e,
+                rec.rect[e][0], rec.rect[e][1], rec.rect[e][2], rec.rect[e][3], rec.eye[e].pose.pos[0],
+                rec.eye[e].pose.pos[1], rec.eye[e].pose.pos[2], rec.eye[e].fov[0], rec.eye[e].fov[1],
+                rec.eye[e].fov[2], rec.eye[e].fov[3]);
+    }
+    for (int e = 0; e < 2 && !immersive; e++) {
         float off[3] = {e == 0 ? -EYE_HALF_IPD : EYE_HALF_IPD, 0, 0}, d[3];
         rotate(head, off, d);
         float pos[3] = {d[0], 1.6f + d[1], d[2]};

@@ -299,12 +299,13 @@ persistent connection (`quest/app/src/main/cpp/xr.c`, `stream.c`):
 {"mode":"immersive",
  "head":{"q":[x,y,z,w],"p":[x,y,z]},
  "eyes":[{"q":[..],"p":[..],"fov":[l,r,u,d]}, {..}],
- "time":<XrTime ns>, "id":<n>, "epoch":<n>,
+ "extent":[w,h], "time":<XrTime ns>, "id":<n>, "epoch":<n>,
  "origin":{"yaw":<rad>,"p":[x,y,z]}}
 ```
 
 Metres, quaternions x y z w, fov angles in radians (left and down
-negative). The thumbstick click recentres: the app captures the head's
+negative). `extent` is the headset's per-eye swapchain size, the size
+the eye targets should be rendered at. The thumbstick click recentres: the app captures the head's
 position and heading as `origin` and bumps `epoch`; the trigger is left
 for the pointer. `head_pose_server::parse_immersive` refuses non-finite
 numbers, zero quaternions and inverted fovs with a 400.
@@ -346,6 +347,34 @@ frames fed, in order (`head_eyes::stamp`). The headset reads it with
 unit's PTS from its frame id and, after each `updateTexImage`, finds
 the picture's record by the SurfaceTexture timestamp
 (`codec_latched_record`).
+
+### The app's submission
+
+The Quest app asks for `GET /eyes?profile=immersive`
+(`quest/app/src/main/cpp/stream.c`) and configures the decoder for
+3840x1920 (`codec.c`). Each frame, after `updateTexImage`, `xr.c` reads
+the latched picture's render record (`codec_latched_record`) and submits
+by its mode:
+
+| Record | Submission |
+|---|---|
+| mode 1, epoch equal to the app's | `gl_blit_eye` (`gl.c`) draws each eye's record rect over that eye's half of the swapchain image: a full-viewport quad, no screen in the world. The two `XrCompositionLayerProjectionView`s carry that record's eye poses and fovs, in LOCAL space |
+| mode 1, another epoch | the picture is dropped, once-logged; the frame ends with the passthrough layer alone |
+| mode 0, or no record | the floating screen: a world-locked quad per eye, with the located poses |
+
+The compositor reprojects the view from the pose the picture was
+rendered at to the pose at display time, so head motion between the
+game's render and the display is timewarped rather than waited out; the
+frame ends at the current predicted display time. A picture the codec
+holds over a refresh is submitted again with the same record poses.
+The swapchain is the runtime's recommended per-eye extent, twice as
+wide for the pair, and the app reports that extent in the immersive
+post.
+
+`quest/sim/run.sh` reads the same record from the stream
+(`record.c`) and, for an immersive picture, writes what each eye's
+swapchain image gets (the rect blit) and prints the record's poses;
+a floating picture is drawn as the screen.
 
 ## Interfaces
 
