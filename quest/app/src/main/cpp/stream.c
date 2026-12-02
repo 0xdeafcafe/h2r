@@ -32,6 +32,8 @@ struct motion {
 };
 
 static pthread_t g_thread;
+static pthread_t g_pose_thread;
+static bool g_thread_created, g_pose_created;
 static volatile bool g_running;
 static volatile bool g_connected;
 
@@ -228,8 +230,6 @@ static void *eyes_loop(void *unused) {
 /// The /pose poster: one connection, one request per queued motion.
 /// Motion deltas are cumulative between posts, so nothing is lost when
 /// the connection is down.
-static pthread_t g_pose_thread;
-
 static void *pose_loop(void *unused) {
     (void)unused;
     int fd = -1;
@@ -302,17 +302,30 @@ static void *pose_loop(void *unused) {
 
 int stream_start(void) {
     g_running = true;
-    if (pthread_create(&g_thread, NULL, eyes_loop, NULL) != 0)
+    if (pthread_create(&g_thread, NULL, eyes_loop, NULL) == 0)
+        g_thread_created = true;
+    else
         return -1;
-    if (pthread_create(&g_pose_thread, NULL, pose_loop, NULL) != 0)
+    if (pthread_create(&g_pose_thread, NULL, pose_loop, NULL) == 0)
+        g_pose_created = true;
+    else
         return -1;
     return 0;
 }
 
 void stream_stop(void) {
+    // Only what was created this run is joined: a resume after the
+    // process sat idle can fail before stream_start, and joining a
+    // zero handle aborts the process.
     g_running = false;
-    pthread_join(g_thread, NULL);
-    pthread_join(g_pose_thread, NULL);
+    if (g_thread_created) {
+        pthread_join(g_thread, NULL);
+        g_thread_created = false;
+    }
+    if (g_pose_created) {
+        pthread_join(g_pose_thread, NULL);
+        g_pose_created = false;
+    }
 }
 
 void stream_send_pose(float dyaw, float dpitch) {
