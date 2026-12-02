@@ -253,13 +253,42 @@ impl GpuParticles {
     /// queue write per system (docs/rewrites/native-render/objects/native-particles.md,
     /// "The frame graph's particle stage").
     pub fn mirror_staged(&mut self, compute: &ParticleCompute, uploads: &mut gfx::ring::EncoderUploads<'_>) {
+        self.stage_mirror(uploads);
+        self.dispatch(compute, uploads.encoder);
+    }
+
+    /// The upload half of [`Self::mirror_staged`]: the step and the births
+    /// are copied in encoder order, and no kernel is recorded. A frame with
+    /// several systems stages every one, then runs the kernels of all of
+    /// them with [`Self::dispatch_all`]: a copy between two systems' kernels
+    /// ends the compute pass (a blit encoder on Metal) and the next system
+    /// begins another.
+    pub fn stage_mirror(&mut self, uploads: &mut gfx::ring::EncoderUploads<'_>) {
         let step = self.step_for(0.0, 1);
         uploads.write(&self.step, 0, bytemuck::bytes_of(&step));
         if !self.pending.is_empty() {
             uploads.write(&self.spawns, 0, bytemuck::cast_slice(&self.pending));
             self.pending.clear();
         }
-        self.dispatch(compute, uploads.encoder);
+    }
+
+    /// The kernels of every system, in one compute pass, in the order given:
+    /// each system's three dispatches are the ones [`Self::mirror_staged`]
+    /// records, and the systems share no buffer, so they need no barrier
+    /// between them. Returns what was recorded.
+    pub fn dispatch_all<'a>(
+        systems: impl IntoIterator<Item = &'a mut GpuParticles>,
+        compute: &ParticleCompute,
+        encoder: &mut wgpu::CommandEncoder,
+    ) -> Recorded {
+        let mut recorded = Recorded::default();
+        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("particle update"), timestamp_writes: None });
+        recorded.passes = 1;
+        for system in systems {
+            system.dispatch_in(compute, &mut pass);
+            recorded.dispatches += 3;
+        }
+        recorded
     }
 
     fn step_for(&self, dt: f32, mirror: u32) -> Step {
@@ -279,21 +308,23 @@ impl GpuParticles {
     }
 
     fn dispatch(&mut self, compute: &ParticleCompute, encoder: &mut wgpu::CommandEncoder) {
+        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("particle update"), timestamp_writes: None });
+        self.dispatch_in(compute, &mut pass);
+    }
+
+    /// The three kernels in `pass`. Each dispatch is its own usage scope,
+    /// so the scatter's indirect read follows the offsets kernel's write.
+    fn dispatch_in(&mut self, compute: &ParticleCompute, pass: &mut wgpu::ComputePass<'_>) {
         let from = self.current;
-        // One pass: each dispatch is its own usage scope, so the scatter's
-        // indirect read follows the offsets kernel's write.
-        {
-            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("particle update"), timestamp_writes: None });
-            pass.set_pipeline(&compute.update);
-            pass.set_bind_group(0, &self.update[from], &[]);
-            pass.dispatch_workgroups_indirect(&self.args, args::UPDATE);
-            pass.set_pipeline(&compute.offsets);
-            pass.set_bind_group(0, &self.offsets, &[]);
-            pass.dispatch_workgroups(1, 1, 1);
-            pass.set_pipeline(&compute.scatter);
-            pass.set_bind_group(0, &self.scatter[from], &[]);
-            pass.dispatch_workgroups_indirect(&self.args, args::SCATTER);
-        }
+        pass.set_pipeline(&compute.update);
+        pass.set_bind_group(0, &self.update[from], &[]);
+        pass.dispatch_workgroups_indirect(&self.args, args::UPDATE);
+        pass.set_pipeline(&compute.offsets);
+        pass.set_bind_group(0, &self.offsets, &[]);
+        pass.dispatch_workgroups(1, 1, 1);
+        pass.set_pipeline(&compute.scatter);
+        pass.set_bind_group(0, &self.scatter[from], &[]);
+        pass.dispatch_workgroups_indirect(&self.args, args::SCATTER);
         self.current = 1 - from;
     }
 
@@ -316,6 +347,15 @@ impl GpuParticles {
     fn current(&self) -> usize {
         self.current
     }
+}
+
+/// What [`GpuParticles::dispatch_all`] recorded.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Recorded {
+    /// Compute passes begun.
+    pub passes: u32,
+    /// Compute dispatches.
+    pub dispatches: u32,
 }
 
 /// How a system's particles blend into the target: one a particle shader

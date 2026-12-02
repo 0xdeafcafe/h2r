@@ -93,6 +93,8 @@ pub struct StageStats {
     /// (`record`), and recording their commands (`commands`).
     pub record_us: u64,
     pub commands_us: u64,
+    /// Compute passes recorded: one a frame's view, whatever its systems.
+    pub compute_passes: u64,
 }
 
 static STATS: Mutex<StageStats> = Mutex::new(StageStats {
@@ -105,6 +107,7 @@ static STATS: Mutex<StageStats> = Mutex::new(StageStats {
     reused: 0,
     record_us: 0,
     commands_us: 0,
+    compute_passes: 0,
 });
 
 fn note(f: impl FnOnce(&mut StageStats)) {
@@ -437,8 +440,13 @@ impl ParticleStage {
                     uploads.copy(src, at, &g.view, 0, view_bytes.len() as u64);
                     g.particles.set_definition_staged(&mut uploads, &system.definition);
                     g.particles.emit(&system.births);
-                    g.particles.mirror_staged(&compute, &mut uploads);
+                    g.particles.stage_mirror(&mut uploads);
                 }
+                // Every system's kernels in one compute pass, after all the
+                // copies: a copy between two systems' kernels would end the
+                // pass and begin another a system.
+                let recorded = GpuParticles::dispatch_all(guards.iter_mut().map(|g| &mut g.particles), &compute, uploads.encoder);
+                note(|s| s.compute_passes += u64::from(recorded.passes));
                 let encoder = uploads.encoder;
                 // An attachment cannot be sampled as it is drawn into: a
                 // distortion system reads a copy of the colour as it is when

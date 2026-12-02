@@ -376,6 +376,55 @@ fn a_staged_mirror_is_the_queued_one_with_one_queue_write_a_submission() {
     }
 }
 
+/// The frame's kernels are one compute pass for N systems, whatever N, with
+/// the staged copies all before it; each system's particles are those of a
+/// pass a system.
+#[test]
+fn n_staged_systems_run_their_kernels_in_one_compute_pass() {
+    let Ok(ctx) = gfx::GfxContext::headless() else {
+        eprintln!("no wgpu adapter; skipping");
+        return;
+    };
+    let compute = ParticleCompute::new(&ctx.device);
+    let pool = gfx::ring::UploadPool::default();
+    for n in [1usize, 5, 50] {
+        let mut batched: Vec<_> = (0..n).map(|_| GpuParticles::new(&ctx.device, &compute, &plain(), &[], 16).unwrap()).collect();
+        let mut single: Vec<_> = (0..n).map(|_| GpuParticles::new(&ctx.device, &compute, &plain(), &[], 16).unwrap()).collect();
+        let births = |i: usize| -> Vec<Spawn> {
+            (0..1 + i % 7).map(|k| Spawn { age: 0.5, ..at([k as f32; 3], 4.0, 100 * i as u32 + k as u32) }).collect()
+        };
+        let arena = pool.begin();
+        let mut enc = ctx.device.create_command_encoder(&Default::default());
+        let recorded = {
+            let mut uploads = gfx::ring::EncoderUploads { arena: &arena, device: &ctx.device, queue: &ctx.queue, encoder: &mut enc };
+            for (i, s) in batched.iter_mut().enumerate() {
+                s.set_definition_staged(&mut uploads, &plain());
+                s.emit(&births(i));
+                s.stage_mirror(&mut uploads);
+            }
+            GpuParticles::dispatch_all(batched.iter_mut(), &compute, uploads.encoder)
+        };
+        assert_eq!((recorded.passes, recorded.dispatches), (1, 3 * n as u32), "{n} systems: one pass");
+        let front = arena.upload_commands(&ctx.queue);
+        ctx.queue.submit(front.into_iter().chain([enc.finish()]));
+        let mut enc = ctx.device.create_command_encoder(&Default::default());
+        for (i, s) in single.iter_mut().enumerate() {
+            s.set_definition(&ctx.queue, &plain());
+            s.emit(&births(i));
+            s.mirror(&compute, &ctx.queue, &mut enc);
+        }
+        ctx.queue.submit([enc.finish()]);
+        for (i, (a, b)) in batched.iter().zip(&single).enumerate() {
+            let (ca, cb) = (counts(&ctx, a).count, counts(&ctx, b).count);
+            assert_eq!(ca, 1 + (i % 7) as u32, "{n} systems, system {i}: its births");
+            assert_eq!(ca, cb);
+            let (pa, pb) = (particles(&ctx, a, ca), particles(&ctx, b, cb));
+            assert_eq!(bytemuck::cast_slice::<Particle, u8>(&pa), bytemuck::cast_slice::<Particle, u8>(&pb), "{n} systems, system {i}");
+            assert_eq!(draw_args(&ctx, a), draw_args(&ctx, b));
+        }
+    }
+}
+
 #[test]
 fn a_mirrored_birth_reads_its_spin_phase_wrapped_and_does_not_turn() {
     let Ok(ctx) = gfx::GfxContext::headless() else {
