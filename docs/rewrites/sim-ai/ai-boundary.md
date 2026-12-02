@@ -152,12 +152,18 @@ them in place (**Built**). A crossing moves no whole array:
 | `reading` | same | a crossing in (`Callouts::memory` in the row, the entry's `Cx` in `run_entry`) installs the reader over its `Cx` and holds the returned `Reading`; on the process's memory (`Cx::process_memory`, the runtime's) the reader stays after the crossing for a load outside one (a world save), on memory the entry owns (a harness's) the drop puts the previous reader back, so no entry handle outlives its entry |
 | `set_reader` | same | a harness's reader, over memory it keeps |
 | `Ai::import` | same | every record now (`Take::Whole`): the harnesses' read, whose memory is gone after it |
+| `Ai::refresh_with` | same | a watched crossing: a pool whose global names the array the last crossing read (`PoolPlace`), which holds no write of its own and whose header, elements and bitmap the `Unwritten` source vouches for, is kept as held, loaded records and all; every other pool, and every block and word, as `Ai::refresh` reads it |
+| `AiReads` | `sim-bridge/src/ai_reads.rs` | `run_entry`'s crossing in: a write watch over every pool's array (`Ai::read_span`), drained at each entry; it vouches for a store read at its previous drain (`Watched::read_at`, which a nested entry's drain breaks) |
 
 The crossings in are `enter` and `body` in `engine/src/ai_update/row.rs`,
 `import_ai` in `sim-bridge/src/world.rs` (a callout's seam),
 `take_stores` in `sim-bridge/src/sim_ai_host.rs` and `run_entry` in
 `sim-bridge/src/sim_ai_entries.rs`. Every crossing out scatters first, so
-a refresh drops what the pool held and loses nothing. A slot never loaded
+a refresh drops what the pool held and loses nothing. `run_entry`'s
+crossing in keeps the pools the guest left alone since the last entry
+(`AiReads`): the scatter stores a pool's valid byte only when the guest's
+differs, so an entry that wrote nothing to a pool leaves its pages
+unwritten. A slot never loaded
 is the guest's record already: the scatter skips it even when it is dirty.
 
 A load takes guest memory for itself, so a slot loaded inside a memory

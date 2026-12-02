@@ -1,0 +1,83 @@
+//! The AI's pools the entries read, kept between calls while the guest
+//! leaves them alone (docs/rewrites/sim-ai/ai-boundary.md, "Two copies, one
+//! state"): an entry's crossing in reads each pool's header, bitmap and
+//! salts again, and a pool whose bytes no store reached since the last
+//! entry read it is kept as held ([`sim_ai::Ai::refresh_with`]). What the
+//! guest wrote comes from a write watch over every pool's array, as for the
+//! objects (`crate::object_writes`). The blocks and words are read every
+//! time.
+//!
+//! The watch vouches for a store only when it was read at the watch's
+//! previous drain, which the store carries (`Ai::watched`): a nested entry
+//! drains in between, and the outer entry's store is then read whole. A
+//! memory that is not the runtime's (a test's) has no watch, and every
+//! pool is read.
+
+use std::sync::atomic::Ordering;
+use std::sync::{LazyLock, Mutex, MutexGuard};
+
+use guest_layout::memory::GuestMemory;
+use runtime::Guest;
+use sim_ai::Ai;
+use sim_ai::guest::ImportError;
+use sim_objects::{AnyWritten, Unwritten};
+
+use crate::object_writes::{NEXT_READER, ObjectWrites, Pages};
+
+/// A reader of the AI store over one write watch.
+pub struct AiReads {
+    id: u32,
+    writes: ObjectWrites,
+    /// Crossings the watch vouched for, for the tests.
+    vouched: u64,
+}
+
+impl AiReads {
+    pub fn new(owner: &'static str) -> Self {
+        Self { id: NEXT_READER.fetch_add(1, Ordering::Relaxed), writes: ObjectWrites::new(owner), vouched: 0 }
+    }
+
+    /// `ai` brought up to the guest: [`Ai::refresh_with`] the watch's
+    /// pages when the store was read at this watch's previous drain, else
+    /// [`Ai::refresh`]. Leaves the store stamped with this drain.
+    pub fn refresh(&mut self, m: &mut dyn GuestMemory, ai: &mut Ai) -> Result<(), ImportError> {
+        let Some(g) = m.machine_mut() else {
+            ai.watched.read_at = None;
+            return ai.refresh(&*m);
+        };
+        let since = self.writes.drain(g);
+        let vouched = since.is_some() && ai.watched.read_at == since.map(|n| (self.id, n));
+        ai.watched.read_at = None;
+        {
+            let guest: &Guest = g;
+            let pages = Pages::new(&self.writes, guest);
+            let unwritten: &dyn Unwritten = if vouched { &pages } else { &AnyWritten };
+            ai.refresh_with(guest as &dyn GuestMemory, unwritten)?;
+        }
+        self.vouched += u64::from(vouched);
+        let at = self.writes.watch_span(g, ai.read_span());
+        ai.watched.read_at = at.map(|n| (self.id, n));
+        Ok(())
+    }
+
+    /// Crossings the watch vouched for so far.
+    pub fn vouched(&self) -> u64 {
+        self.vouched
+    }
+}
+
+/// The entries' reads ([`crate::sim_ai_entries`]).
+static ENTRY_AI: LazyLock<Mutex<AiReads>> = LazyLock::new(|| Mutex::new(AiReads::new("sim-ai entry pools")));
+
+fn lock() -> MutexGuard<'static, AiReads> {
+    ENTRY_AI.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// [`AiReads::refresh`] over the entries' watch.
+pub fn refresh(m: &mut dyn GuestMemory, ai: &mut Ai) -> Result<(), ImportError> {
+    lock().refresh(m, ai)
+}
+
+#[cfg(test)]
+#[path = "ai_reads_tests.rs"]
+mod tests;

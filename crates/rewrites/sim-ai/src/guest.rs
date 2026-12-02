@@ -271,7 +271,7 @@ fn import_pool<T: RecordImage + 'static, M: Mem + ?Sized>(
     array_name: &'static str,
     at: u32,
     take: Take,
-) -> Result<Option<Pool<T>>, ImportError> {
+) -> Result<Option<(Pool<T>, PoolPlace)>, ImportError> {
     let m = g.m;
     let addr = g.pointer(at)?;
     if addr == 0 {
@@ -329,8 +329,47 @@ fn import_pool<T: RecordImage + 'static, M: Mem + ?Sized>(
     };
     // The header's valid byte: `data_make_valid` sets it, the map's disposal clears it.
     pool.set_valid(valid);
-    Ok(Some(pool))
+    Ok(Some((pool, PoolPlace { addr, data, bitmap, capacity, stride })))
 }
+
+/// Where a pool's guest array lay when a crossing last read it: the array header, its data and
+/// bitmap, and the capacity and stride they span. Not state.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PoolPlace {
+    addr: u32,
+    data: u32,
+    bitmap: u32,
+    capacity: u32,
+    stride: u32,
+}
+
+impl PoolPlace {
+    /// The bytes a pool read from here stands for: the header, every element and the bitmap.
+    fn ranges(&self) -> [(u32, u32); 3] {
+        [
+            (self.addr, DatumArray::SIZE),
+            (self.data, self.capacity.saturating_mul(self.stride)),
+            (self.bitmap, self.capacity.div_ceil(32) * 4),
+        ]
+    }
+}
+
+/// What a watched crossing ([`Ai::refresh_with`]) knows of the last read, beside the store: each
+/// pool's place and the write watch's drain the store agrees with the guest at. Not state: a new
+/// or decoded store has none, and its first crossing reads every pool.
+#[derive(Clone, Debug, Default)]
+pub struct Watched {
+    /// `(watch, drain)`, set by the watch's reader in `sim-bridge` right after it read the store.
+    pub read_at: Option<(u32, u64)>,
+    places: [PoolPlace; POOLS],
+}
+
+/// The pools a crossing reads.
+const POOLS: usize = 15;
+
+/// Pools a watched crossing kept as held, and pools it read, for the tests and the profiles.
+pub static POOLS_KEPT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+pub static POOLS_READ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// The datum header's valid byte.
 const VALID: u32 = 0x29;
@@ -392,8 +431,14 @@ fn scatter_pool<T: RecordImage + Record, M: MemMut + ?Sized>(m: &mut M, at: u32,
         pool.clear_dirty();
         return Ok(());
     }
-    // The valid byte goes every time: it is neither a slot nor dirty-tracked.
-    m.write_bytes(addr.wrapping_add(VALID), &[u8::from(pool.is_valid())])?;
+    // The valid byte is neither a slot nor dirty-tracked: stored when the guest's differs, so a
+    // pool the entry left alone keeps its header page unwritten for the next watched crossing.
+    let valid = [u8::from(pool.is_valid())];
+    let mut held = [0u8];
+    m.read_bytes(addr.wrapping_add(VALID), &mut held)?;
+    if held != valid {
+        m.write_bytes(addr.wrapping_add(VALID), &valid)?;
+    }
     if dirty.is_empty() {
         return Ok(());
     }
@@ -556,7 +601,7 @@ impl Ai {
     /// the harnesses' import (`tests/differential/oracle.rs`), whose memory is gone after it. A
     /// crossing in the game is [`Self::refresh`].
     pub fn import<M: Mem + ?Sized>(&mut self, m: &M) -> Result<(), ImportError> {
-        crossing(|| self.read_in(m, Take::Whole))
+        crossing(|| self.read_in(m, Take::Whole, None))
     }
 
     /// A crossing into the AI (docs/rewrites/sim-ai/ai-boundary.md, "Two copies, one state"):
@@ -564,20 +609,60 @@ impl Ai {
     /// holds (a crossing out scattered it). No record is read: a slot is read through the
     /// process's [`GuestReader`] the first time a port touches it.
     pub fn refresh<M: Mem + ?Sized>(&mut self, m: &M) -> Result<(), ImportError> {
-        crossing(|| self.read_in(m, Take::InPlace))
+        crossing(|| self.read_in(m, Take::InPlace, None))
+    }
+
+    /// [`Self::refresh`] with a write watch's vouch: a pool whose global names the array the last
+    /// crossing read, which holds no write of its own and whose header, elements and bitmap
+    /// `unwritten` vouches for is kept as held, its loaded records with it; every other pool, and
+    /// every block and word, is read as [`Self::refresh`] reads it. The caller passes a vouch only
+    /// for a store read at its watch's previous drain ([`Watched::read_at`]).
+    pub fn refresh_with<M: Mem + ?Sized>(&mut self, m: &M, unwritten: &dyn sim_objects::Unwritten) -> Result<(), ImportError> {
+        crossing(|| self.read_in(m, Take::InPlace, Some(unwritten)))
+    }
+
+    /// The span a crossing's write watch should cover for [`Self::refresh_with`]: every pool's
+    /// header, elements and bitmap as the last crossing found them. `None` before one.
+    pub fn read_span(&self) -> Option<(u32, u32)> {
+        self.watched
+            .places
+            .iter()
+            .filter(|p| p.addr != 0)
+            .flat_map(|p| p.ranges())
+            .filter(|&(_, len)| len != 0)
+            .map(|(a, len)| (a, a.saturating_add(len)))
+            .reduce(|(a, b), (c, d)| (a.min(c), b.max(d)))
     }
 
     /// The guest's arrays and blocks into the store, replacing what it holds: the guest's
     /// writers are authoritative until a port owns them. A part the guest has not made keeps its
     /// empty form.
-    fn read_in<M: Mem + ?Sized>(&mut self, m: &M, take: Take) -> Result<(), ImportError> {
+    fn read_in<M: Mem + ?Sized>(&mut self, m: &M, take: Take, keep: Option<&dyn sim_objects::Unwritten>) -> Result<(), ImportError> {
         let g = Globals::read(m);
+        let mut index = 0usize;
         macro_rules! pool {
             ($field:ident, $name:literal, $seed:expr, $at:expr) => {
-                self.$field = match import_pool(&g, $name, $at, take)? {
-                    Some(p) => p,
-                    None => Pool::new(self.$field.capacity(), $seed),
+                let i = index;
+                index += 1;
+                let place = self.watched.places[i];
+                let kept = match keep {
+                    Some(u) => {
+                        place.addr != 0
+                            && g.pointer($at)? == place.addr
+                            && !self.$field.is_dirty()
+                            && place.ranges().iter().all(|&(a, len)| len == 0 || u.unwritten(a, len))
+                    }
+                    None => false,
                 };
+                if kept {
+                    POOLS_KEPT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                } else {
+                    POOLS_READ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    (self.$field, self.watched.places[i]) = match import_pool(&g, $name, $at, take)? {
+                        Some((p, place)) => (p, place),
+                        None => (Pool::new(self.$field.capacity(), $seed), PoolPlace::default()),
+                    };
+                }
             };
         }
         macro_rules! block {
@@ -634,6 +719,7 @@ impl Ai {
         m.read_bytes(at::FLOCK_TABLES, &mut tables)?;
         self.flock_tables = tables_from(&tables);
         self.limits_from_pools();
+        debug_assert_eq!(index, POOLS);
         Ok(())
     }
 
@@ -944,6 +1030,70 @@ mod tests {
         let read = Arc::clone(&mem);
         set_reader(Arc::new(move |addr, buf| read.lock().unwrap().read_bytes(addr, buf)));
         mem
+    }
+
+    /// The pages whose bytes differ between two copies of the same memory.
+    fn changed_pages(before: &FlatRam, after: &FlatRam) -> Vec<u32> {
+        let mut pages: Vec<u32> = (before.bytes().iter().zip(after.bytes()).enumerate())
+            .filter(|(_, (a, b))| a != b)
+            .map(|(i, _)| (before.base() + i as u32) >> 12)
+            .collect();
+        pages.dedup();
+        pages
+    }
+
+    /// A watched crossing keeps every pool whose array the guest left alone, reads a pool whose
+    /// pages it wrote, and reads a pool with a write of its own whatever the vouch; what it holds
+    /// after is what a whole import holds.
+    #[test]
+    fn a_watched_refresh_keeps_the_pools_the_guest_left_alone() {
+        use std::sync::atomic::Ordering::Relaxed;
+        let mem = laid();
+        let span = (0x0040_0000, 0x0080_0000);
+        let listed = |pages: Vec<u32>| sim_objects::ListedPages { span, pages };
+        let mut ai = Ai::new();
+        ai.refresh_with(&*mem.lock().unwrap(), &sim_objects::AnyWritten).expect("refresh");
+        let span_read = ai.read_span().expect("pools read");
+        assert!(span_read.0 >= 0x0060_0000 && span_read.1 <= 0x0080_0000, "{span_read:x?}");
+        let kept = POOLS_KEPT.load(Relaxed);
+        ai.refresh_with(&*mem.lock().unwrap(), &listed(Vec::new())).expect("refresh");
+        assert_eq!(POOLS_KEPT.load(Relaxed) - kept, POOLS as u64);
+        // The guest frees clump slot 2: not listed, the held pool stands; listed, it is read.
+        let before = mem.lock().unwrap().clone();
+        let mut other = Ai::new();
+        other.refresh(&*mem.lock().unwrap()).expect("refresh");
+        let h = other.clumps.handle_at(2).expect("live");
+        other.clumps.free(h).expect("live");
+        other.scatter(&mut *mem.lock().unwrap()).expect("scatter");
+        let pages = changed_pages(&before, &mem.lock().unwrap());
+        assert!(!pages.is_empty());
+        ai.refresh_with(&*mem.lock().unwrap(), &listed(Vec::new())).expect("refresh");
+        assert_eq!(ai.clumps.len(), 2, "the vouch is the caller's promise");
+        ai.refresh_with(&*mem.lock().unwrap(), &listed(pages)).expect("refresh");
+        assert_eq!(ai.clumps.len(), 1);
+        let mut whole = Ai::new();
+        whole.import(&*mem.lock().unwrap()).expect("import");
+        assert_eq!(ai.encode(), whole.encode());
+        // A pool with a write of its own is read, vouch or not.
+        let h = ai.clumps.handle_at(0).expect("live");
+        ai.clumps.get_mut(h).expect("live").set_first_actor(99);
+        ai.refresh_with(&*mem.lock().unwrap(), &listed(Vec::new())).expect("refresh");
+        assert_eq!(ai.clumps.get(h).expect("live").first_actor(), 7);
+    }
+
+    /// A scatter of a store the entry left alone stores nothing: the valid bytes the guest holds
+    /// already are not written again.
+    #[test]
+    fn a_scatter_of_an_untouched_store_writes_no_pool() {
+        let mem = laid();
+        let mut ai = Ai::new();
+        ai.refresh(&*mem.lock().unwrap()).expect("refresh");
+        let before = mem.lock().unwrap().clone();
+        let mut ram = before.clone();
+        ai.scatter(&mut ram).expect("scatter");
+        let span = ai.read_span().expect("pools read");
+        let pages = changed_pages(&before, &ram);
+        assert!(pages.iter().all(|p| (p << 12) + 0x1000 <= span.0 || p << 12 >= span.1), "{pages:x?} in {span:x?}");
     }
 
     #[test]

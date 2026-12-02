@@ -135,8 +135,9 @@ pub async fn run_entry(cx: Cx, sig: Sig, thunk: Thunk, needs_tags: bool) -> Entr
             Err(sim_players::ImportError::Fault(_)) => crate::player_reads::HeldPlayers::empty(),
             Err(e) => panic!("sim-ai entry: the guest's players array is corrupt: {e:?}"),
         };
+        // The AI's pools the guest left alone since the last entry are kept (`crate::ai_reads`).
+        crate::ai_reads::refresh(&mut *m, &mut ai).unwrap_or_else(|e| panic!("sim-ai entry: refresh the AI: {e:?}"));
         let m: &dyn guest_layout::memory::GuestMemory = &*m;
-        ai.refresh(m).unwrap_or_else(|e| panic!("sim-ai entry: refresh the AI: {e:?}"));
         // The engine's globals and the live team pair tables (`1df560`, `1df5d0`, `20f040`).
         let game = engine::game_seam::ai_view(m)
             .unwrap_or_else(|e| panic!("sim-ai entry: the engine's globals and the pair tables: {e:?}"));

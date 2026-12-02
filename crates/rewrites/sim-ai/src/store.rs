@@ -112,6 +112,9 @@ pub struct Ai {
     /// `0x4f55b4` to `0x4f55cc` and `[0x51e9b0]`, `[0x51e9b4]`: the scratch buffers the path search borrows
     /// (`1caae0`, `1cab80`).
     pub scratch: crate::top_tail::ScratchPool,
+    /// Each pool's place at the last crossing and the write watch's drain it agrees with the
+    /// guest at ([`crate::guest::Ai::refresh_with`]). Not state.
+    pub watched: crate::guest::Watched,
 }
 
 impl Ai {
@@ -157,6 +160,7 @@ impl Ai {
             word_4f5768: 0,
             flock_tables: Default::default(),
             scratch: Default::default(),
+            watched: Default::default(),
         }
     }
 }
