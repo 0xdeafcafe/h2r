@@ -477,6 +477,19 @@ Not done: a tab header, and the left and right of a value row, are not
 clicked. The pointer lands on them and logs a gap once per screen id; the
 pad still works.
 
+**Cursor art** (`content/ui/art/`, original, the SVG sources in `src/`;
+the Covenant fin has PNGs only). The pointer follows the active player's
+character; human is the default.
+
+| Character | Pointer | Pressed | VR dot |
+|---|---|---|---|
+| Spartan, default | `cursor-human.png` (arrow, stencil slots, ice-blue tail) | `cursor-human-pressed.png` | `cursor-dot-human.png` |
+| Elite | `cursor-covenant.png` (swept violet fin) | `cursor-covenant-pressed.png` | `cursor-dot-covenant.png` |
+
+Every image is 128 px. The pointers' hot spot is (8, 8) in both
+characters, so a switch never moves the click point; the dots' is
+(64, 64).
+
 ## Rules and limits
 
 - **Continue on A over the focused row only.** A selects the focused row (Start Level goes on, a value row changes), B goes back, and the class takes no extra buttons (`ListClass::action_buttons(&[])`). A list has a visible Start Level row first. X, Start or A over any row as a continue reads as a mystery.
