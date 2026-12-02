@@ -278,6 +278,107 @@ pub fn host_session(m: &dyn GuestMemory) -> Result<u32, NotNow> {
     Ok(s)
 }
 
+/// The host's session, when a phantom can join a co-op campaign now
+/// (docs/live/coop/live-coop-clankers.md section 2): a campaign running
+/// on the retail synchronous path, this console the synchronous server
+/// (world mode 2), the squad session live and synchronous, this console
+/// its host. No class gate: the co-op squad's session is the pregame
+/// class, not the multiplayer one, and a campaign never runs beside a
+/// multiplayer engine on one console.
+pub fn coop_session(m: &dyn GuestMemory) -> Result<u32, NotNow> {
+    let running = guest::game_tick(m).is_some() && campaign(m);
+    if !running {
+        return Err(NotNow::Wait);
+    }
+    let ready = m.u8(points::NETWORK_READY.base).ok().unwrap_or(0) != 0;
+    let s = crate::lobby::game_session(m).unwrap_or(0);
+    let sim = m.u32(SIM_GLOBALS).unwrap_or(0);
+    if !ready || s == 0 || sim == 0 {
+        return Err(NotNow::NotHost(format!(
+            "no network session (network ready {ready}, session {s:#x}, simulation {sim:#x})"
+        )));
+    }
+    let shown = |v: Option<u32>| v.map_or_else(|| "?".to_owned(), |v| v.to_string());
+    let mode = m.u32(sim + SIM_MODE).ok();
+    if mode != Some(WORLD_SYNC_SERVER) {
+        return Err(NotNow::NotHost(format!(
+            "the simulation is not the synchronous server (world mode {}, {}; the server's is \
+             {WORLD_SYNC_SERVER}; session host peer {}, this console's peer {}, peer count {})",
+            shown(mode),
+            mode.map_or("unreadable", world_mode_name),
+            shown_index(m.u32(s + HOST_PEER).ok()),
+            shown_index(m.u32(s + LOCAL_PEER).ok()),
+            shown(m.u32(s + PEER_COUNT).ok()),
+        )));
+    }
+    let state = m.u32(s + STATE).ok();
+    if state != Some(STATE_LIVE) {
+        return Err(NotNow::NotHost(format!(
+            "the session is not live (state {}, live is {STATE_LIVE})",
+            shown(state)
+        )));
+    }
+    let protocol = m.u32(s + PROTOCOL).ok();
+    if protocol != Some(PROTOCOL_SYNCHRONOUS) {
+        return Err(NotNow::NotHost(format!(
+            "the session is not synchronous (protocol {}): a co-op campaign's is \
+             {PROTOCOL_SYNCHRONOUS}",
+            shown(protocol)
+        )));
+    }
+    let (host, local) = (m.u32(s + HOST_PEER).ok(), m.u32(s + LOCAL_PEER).ok());
+    if host.is_none() || host != local {
+        return Err(NotNow::NotHost(format!(
+            "this console does not host it (session host peer {}, this console's peer {})",
+            shown_index(host),
+            shown_index(local)
+        )));
+    }
+    Ok(s)
+}
+
+/// The pregame lobby of a co-op campaign this console hosts: a squad
+/// session, live, synchronous and this console's. Retail makes no
+/// synchronous lobby but a campaign's, so the protocol alone tells it;
+/// the game has not started ([`coop_session`] takes that), or has ended
+/// and the host is back in it.
+pub fn coop_lobby(m: &dyn GuestMemory) -> Result<u32, NotNow> {
+    if guest::game_tick(m).is_some() {
+        return Err(NotNow::Wait);
+    }
+    let Ok(f) = crate::lobby::membership(m) else {
+        return Err(NotNow::Wait);
+    };
+    if !crate::lobby::joinable(&f) {
+        return Err(NotNow::Wait);
+    }
+    let s = crate::lobby::game_session(m).unwrap_or(0);
+    let shown = |v: Option<u32>| v.map_or_else(|| "?".to_owned(), |v| v.to_string());
+    let state = m.u32(s + STATE).ok();
+    if state != Some(STATE_LIVE) {
+        return Err(NotNow::NotHost(format!(
+            "the lobby's session is not live (state {}, live is {STATE_LIVE})",
+            shown(state)
+        )));
+    }
+    let protocol = m.u32(s + PROTOCOL).ok();
+    if protocol != Some(PROTOCOL_SYNCHRONOUS) {
+        return Err(NotNow::NotHost(format!(
+            "the lobby's session is not synchronous (protocol {}): a co-op campaign's lobby is",
+            shown(protocol)
+        )));
+    }
+    let (host, local) = (m.u32(s + HOST_PEER).ok(), m.u32(s + LOCAL_PEER).ok());
+    if host.is_none() || host != local {
+        return Err(NotNow::NotHost(format!(
+            "this console does not host it (session host peer {}, this console's peer {})",
+            shown_index(host),
+            shown_index(local)
+        )));
+    }
+    Ok(s)
+}
+
 /// A peer index as the log shows it: -1 for none.
 fn shown_index(v: Option<u32>) -> String {
     v.map_or_else(|| "?".to_owned(), |v| (v as i32).to_string())
@@ -289,6 +390,12 @@ fn shown_index(v: Option<u32>) -> String {
 pub const HOST_STATES: std::ops::RangeInclusive<u32> = 5..=8;
 /// The distributed protocol (`+0x4dac`), every shipped multiplayer engine's.
 pub const PROTOCOL_DISTRIBUTED: u32 = 2;
+/// The synchronous protocol: `0x64060` gives a session with no
+/// multiplayer variant this one, which is the co-op campaign's
+/// (docs/live/coop/live-coop-lockstep.md section 1.1).
+pub const PROTOCOL_SYNCHRONOUS: u32 = 1;
+/// The synchronous server's world mode ([`world_mode_name`]).
+pub const WORLD_SYNC_SERVER: u32 = 2;
 
 /// What the session game start (`0x6ec80`) reads to choose the game mode
 /// (the simulation world's follows from it, [`world_mode`]), as the bots'
@@ -528,13 +635,21 @@ pub fn host_lobby(m: &dyn GuestMemory) -> Result<u32, NotNow> {
     Ok(s)
 }
 
-/// The live distributed session this console hosts, game or lobby, if
-/// any: phantoms already in it stay while it lasts (between a lobby and
-/// its game's first hosted frame, and from the game back to the lobby).
+/// The live session this console hosts, game or lobby, if any: phantoms
+/// already in it stay while it lasts (between a lobby and its game's
+/// first hosted frame, and from the game back to the lobby). The
+/// distributed one is a multiplayer's; the synchronous one counts only
+/// while it is a co-op one, so a menu's leftover synchronous session
+/// keeps nobody.
 pub fn owned_session(m: &dyn GuestMemory) -> Option<u32> {
     let s = live_session(m)?;
     let host = m.u32(s + HOST_PEER).ok()?;
-    (host == m.u32(s + LOCAL_PEER).ok()? && m.u32(s + PROTOCOL).ok()? == PROTOCOL_DISTRIBUTED)
+    let ours = host == m.u32(s + LOCAL_PEER).ok()?;
+    let protocol = m.u32(s + PROTOCOL).ok()?;
+    (ours
+        && (protocol == PROTOCOL_DISTRIBUTED
+            || (protocol == PROTOCOL_SYNCHRONOUS
+                && (coop_session(m).is_ok() || coop_lobby(m).is_ok()))))
         .then_some(s)
 }
 
@@ -1002,6 +1117,14 @@ fn multiplayer(m: &dyn GuestMemory) -> bool {
         return false;
     };
     g != 0 && m.u32(g + guest::OPTIONS).ok() == Some(guest::MODE_MULTIPLAYER)
+}
+
+/// A campaign runs (options mode 1), the co-op path's game.
+fn campaign(m: &dyn GuestMemory) -> bool {
+    let Ok(g) = m.u32(points::GAME_GLOBALS.base) else {
+        return false;
+    };
+    g != 0 && m.u32(g + guest::OPTIONS).ok() == Some(guest::MODE_CAMPAIGN)
 }
 
 /// Moves both membership counters (`+UPDATE`, `+CHANGES`) on, as the

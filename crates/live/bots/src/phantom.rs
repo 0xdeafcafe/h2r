@@ -704,14 +704,19 @@ impl Phantoms {
         let game = if barred || retiring {
             Err(session::NotNow::Wait)
         } else {
-            session::host_session(&*m)
+            // A co-op campaign first (its options mode is not the
+            // multiplayer one, so `host_session` would only Wait);
+            // then a hosted multiplayer game.
+            session::coop_session(&*m).or_else(|_| session::host_session(&*m))
         };
         let lobby = match &game {
             Ok(_) => Err(session::NotNow::Wait),
             Err(_) if retiring => Err(session::NotNow::Wait),
             Err(_) if barred => Err(session::NotNow::NotHost(NOT_THE_MATCH.into())),
             Err(_) if b.game_only => Err(session::NotNow::Wait),
-            Err(_) => session::host_lobby(&*m),
+            // The co-op lobby first, so a multiplayer lobby keeps its own
+            // diagnosis when both refuse.
+            Err(_) => session::coop_lobby(&*m).or_else(|_| session::host_lobby(&*m)),
         };
         let phase = match (&game, &lobby) {
             (Ok(s), _) => Some(Phase::Game(*s)),
