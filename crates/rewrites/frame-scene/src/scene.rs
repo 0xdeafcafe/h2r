@@ -379,6 +379,15 @@ pub struct PartDraw {
     /// draw takes as its entry's spans; `None` where extraction did not
     /// read them.
     pub emissions: Option<Vec<Range<u32>>>,
+    /// The shader level the item draws at (`0x0001bf50`'s level row): the
+    /// layer-3 program of that level of the part's material. Zero for any
+    /// other layer's part and for a part drawn at the first level.
+    #[serde(skip_serializing_if = "is_first_level")]
+    pub level: u8,
+}
+
+fn is_first_level(level: &u8) -> bool {
+    *level == 0
 }
 
 /// The main visibility lists before layer masks and part selection. Cluster

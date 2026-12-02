@@ -24,7 +24,7 @@ use crate::light_gpu::{StaticLightTexture, uniforms_layout};
 use crate::look::Stage;
 use crate::object_lighting::ShaderValues;
 use crate::object_program::{
-    IMPLEMENTATIONS, ObjectInputs, ObjectPass, Row, animated_blocks, object_layer3, object_pass_shaped, object_pixel_uniforms,
+    IMPLEMENTATIONS, ObjectInputs, ObjectPass, Row, animated_blocks, object_layer3_at, object_layer3_levels, object_pass_shaped, object_pixel_uniforms,
     object_vertex_uniforms,
 };
 use crate::object_program::{object_layer_levels, object_layer_pass, object_layer_pass_in, object_layer_passes, texaccum_dimensions};
@@ -305,6 +305,10 @@ fn bitmap_stage(
 pub struct LitPart {
     pub section: u16,
     pub part: u8,
+    /// The shader level whose layer-3 pass its programs compile: an item
+    /// draws the level its `+0x15` names. A level whose pass is the lower
+    /// level's has no part of its own ([`part_at`]).
+    pub level: u8,
     pub decompression: [Row; 3],
     /// Its material's shader tag datum (diagnostics).
     pub shader_tag: u32,
@@ -1056,7 +1060,7 @@ struct LitModel {
     programs: Vec<LitProgram>,
     buffers: Vec<LitBuffer>,
     parts: Vec<LitPart>,
-    part_index: HashMap<(u16, u8), usize>,
+    part_index: HashMap<(u16, u8, u8), usize>,
     layers: Vec<LitLayerPart>,
     /// Layer, level, section, part and shader datum to its index in `layers`: a
     /// part draws its own material's passes, and in the sorted handlers'
@@ -1452,8 +1456,15 @@ pub struct PlannedDraw {
 impl PlannedDraw {
     /// The draw as [`crate::object_tap`] records it before the encode: its
     /// state and ranges, outcome `dropped` until the encode makes its packets.
-    pub fn tapped(&self, pass: &str, target: (u32, u32)) -> crate::object_tap::DrawTap {
+    /// With the pass's `depth` format, the depth write and compare are the
+    /// pipeline's own ([`draw_depth_stencil`]), what the encode builds the
+    /// draw with; without one (a draw held before any encode), the plan's.
+    pub fn tapped(&self, pass: &str, target: (u32, u32), depth: Option<wgpu::TextureFormat>) -> crate::object_tap::DrawTap {
         let s = &self.state;
+        let (depth_write, depth_compare) = match depth.map(|format| draw_depth_stencil(s, format)) {
+            Some(d) => (d.depth_write_enabled.unwrap_or(false), d.depth_compare.unwrap_or(wgpu::CompareFunction::Always)),
+            None => (s.depth_write, s.depth_compare),
+        };
         crate::object_tap::DrawTap {
             pass: pass.to_owned(),
             target,
@@ -1470,8 +1481,8 @@ impl PlannedDraw {
             palette: (self.scene_rows.start, self.scene_rows.end - self.scene_rows.start),
             cull: format!("{:?}", s.primitive.cull_mode),
             front_face: format!("{:?}", s.primitive.front_face),
-            depth_write: s.depth_write,
-            depth_compare: format!("{:?}", s.depth_compare),
+            depth_write,
+            depth_compare: format!("{depth_compare:?}"),
             blend: format!("{:?}", s.blend),
             alpha_test: s.alpha_test.is_some(),
             color_writes: u32::from(s.color_writes.bits()),
@@ -2051,6 +2062,7 @@ impl LitObjects {
             strip: Some(part.flags.contains(PartFlags::STRIP)),
             time,
             row20,
+            level: part.level,
         };
         let mut draw = self.plan_inputs(index, inputs, &part.key, scene.rows_of(part), entry, true)?;
         draw.scene_rows = part.rows.clone();
@@ -2068,7 +2080,7 @@ impl LitObjects {
         &self, index: u32, inputs: PartInputs<'_>, key: &ItemKey, rows: &[Row], entry: &EntryStates, scene: bool,
     ) -> Result<PlannedDraw, String> {
         let m = self.models.get(&index).ok_or("its model is not uploaded")?;
-        let part = m.part_index.get(&(key.section, key.part)).copied();
+        let part = part_at(&m.part_index, key.section, key.part, inputs.level);
         plan_indexed_part(&m.parts, part, &|program| m.programs.get(program).map(|p| (&p.pass, Some(&p.inherited))), inputs, key, rows, entry, scene)
     }
 
@@ -2473,7 +2485,7 @@ impl LitObjects {
         let label = crate::object_tap::pass_label();
         let start = crate::object_tap::len();
         for (_, d) in draws.iter().filter(|(_, d)| d.instance.0 == armed) {
-            crate::object_tap::note(d.tapped(&label, target_size));
+            crate::object_tap::note(d.tapped(&label, target_size, Some(depth_format)));
         }
         let made = self.draws_with_view_inner(device, queue, uploads, color_format, depth_format, target_size, view, projection_factor, draws, texaccum, view_copy, scene_copy, camera, require_pipeline);
         match &made {
@@ -2960,6 +2972,10 @@ struct PartInputs<'a> {
     /// (`MaterialConstant18::row20`), for a pass that reads it undeclared
     /// ([`ObjectPass::inherits_c20`]); `None` refuses one.
     row20: Option<[u32; 4]>,
+    /// The shader level the item draws its layer-3 pass at
+    /// ([`LitPart::level`]); a level the material has no distinct layer 3
+    /// for draws the nearest lower one ([`part_at`]).
+    level: u8,
 }
 
 impl<'a> PartInputs<'a> {
@@ -2974,6 +2990,7 @@ impl<'a> PartInputs<'a> {
             structure: None,
             structure_lit: false,
             row20: None,
+            level: 0,
         }
     }
 }
@@ -3094,12 +3111,19 @@ fn part_ranges(
     }
 }
 
-fn index_parts(parts: &[LitPart]) -> HashMap<(u16, u8), usize> {
+fn index_parts(parts: &[LitPart]) -> HashMap<(u16, u8, u8), usize> {
     let mut index = HashMap::with_capacity(parts.len());
     for (i, p) in parts.iter().enumerate() {
-        index.entry((p.section, p.part)).or_insert(i);
+        index.entry((p.section, p.part, p.level)).or_insert(i);
     }
     index
+}
+
+/// The lit part an item at shader `level` draws: the part compiled for
+/// that level, or, where the material's layer 3 at the level is the one of
+/// a lower level (no part was made for it), the nearest lower level's.
+fn part_at(index: &HashMap<(u16, u8, u8), usize>, section: u16, part: u8, level: u8) -> Option<usize> {
+    (0..=level).rev().find_map(|l| index.get(&(section, part, l)).copied())
 }
 
 /// The program and buffer a part draws for the implementation its record
@@ -3520,12 +3544,35 @@ pub fn lit_model(
     }
     let mut ids: Vec<u16> = materials.keys().copied().collect();
     ids.sort_unstable();
-    for m in ids {
+    // Layer 3 at every shader level the material has: an item draws the
+    // level its `+0x15` names (`0x0001bf50`), and a level's pass can be
+    // another pass altogether (the dervish's level 0 is `lightmap_env`
+    // over layer 1's depth, its later levels `lightmap_tex_env_clamped`
+    // writing their own). A level whose pass is the nearest lower level's
+    // makes no part of its own ([`part_at`]).
+    let mut work: Vec<(u16, usize)> = Vec::new();
+    for &m in &ids {
+        work.push((m, 0));
+        let material = &materials[&m].material;
+        let levels = object_layer3_levels(material);
+        for (i, &level) in levels.iter().enumerate().filter(|&(_, &l)| l > 0) {
+            let lower = levels[..i].last().and_then(|&l| object_layer3_at(material, l).ok());
+            if object_layer3_at(material, level).ok().is_some_and(|p| Some(p) == lower) {
+                continue;
+            }
+            work.push((m, level));
+        }
+    }
+    for (m, level) in work {
         let lit = &materials[&m];
-        let pass = match object_layer3(&lit.material) {
+        let pass = match object_layer3_at(&lit.material, level) {
             Ok(p) => p,
-            Err(e) => {
+            Err(e) if level == 0 => {
                 out.refused.push((m, e));
+                continue;
+            }
+            Err(e) => {
+                out.layer_refused.push((m, crate::look::LIGHTMAP_LAYER as u8, e));
                 continue;
             }
         };
@@ -3698,14 +3745,18 @@ pub fn lit_model(
         }
         let declared = pass.implementations.len();
         for (n, e) in &reasons {
-            if mask != 0 && model_draws_implementation(*n, declared) {
+            if level == 0 && mask != 0 && model_draws_implementation(*n, declared) {
                 out.implementation_refused.push((m, *n, e.clone()));
             }
         }
         let reasons: Vec<String> = reasons.into_iter().map(|(_, e)| e).collect();
         if mask == 0 {
             let why = if reasons.is_empty() { "no implementation".to_string() } else { reasons.join("; ") };
-            out.refused.push((m, why));
+            if level == 0 {
+                out.refused.push((m, why));
+            } else {
+                out.layer_refused.push((m, crate::look::LIGHTMAP_LAYER as u8, format!("level {level}: {why}")));
+            }
             continue;
         }
         let mut by_section: Vec<[Option<(usize, usize)>; IMPLEMENTATIONS]> = Vec::with_capacity(secs.len());
@@ -3721,6 +3772,7 @@ pub fn lit_model(
             out.input.parts.push(LitPart {
                 section: s.index,
                 part,
+                level: level as u8,
                 decompression: s.decompression,
                 shader_tag: lit.material.shader.0,
                 shader: lit.shader,
@@ -3732,8 +3784,12 @@ pub fn lit_model(
                 listed,
             });
         }
-        out.taken.push(m);
-        out.implementations &= mask;
+        // The material counts as taken by its first level; a later level
+        // is another pass of the same material over the same parts.
+        if level == 0 {
+            out.taken.push(m);
+            out.implementations &= mask;
+        }
     }
     if out.taken.is_empty() {
         out.implementations = 0;
@@ -4571,6 +4627,7 @@ mod tests {
         LitPart {
             section,
             part,
+            level: 0,
             decompression: [[0.0; 4]; 3],
             shader_tag: 0xe5da_0465,
             shader: ShaderValues::default(),
@@ -4839,11 +4896,24 @@ mod tests {
     fn model_index_matches_the_first_part_in_each_section_and_is_rebuilt_per_model() {
         let p = |section, number| part(section, number, [None; IMPLEMENTATIONS]);
         let index = index_parts(&[p(0, 2), p(1, 2), p(0, 2)]);
-        assert_eq!(index.get(&(0, 2)), Some(&0));
-        assert_eq!(index.get(&(1, 2)), Some(&1));
+        assert_eq!(index.get(&(0, 2, 0)), Some(&0));
+        assert_eq!(index.get(&(1, 2, 0)), Some(&1));
         let replacement = index_parts(&[p(1, 2)]);
-        assert_eq!(replacement.get(&(1, 2)), Some(&0));
-        assert!(!replacement.contains_key(&(0, 2)));
+        assert_eq!(replacement.get(&(1, 2, 0)), Some(&0));
+        assert!(!replacement.contains_key(&(0, 2, 0)));
+    }
+
+    /// An item draws its own shader level's layer-3 part; a level with none
+    /// of its own (the same pass as a lower level's) draws the nearest lower.
+    #[test]
+    fn an_item_draws_the_part_of_its_own_level_or_the_nearest_lower() {
+        let at = |level| LitPart { level, ..part(0, 2, [None; IMPLEMENTATIONS]) };
+        let index = index_parts(&[at(0), at(1), at(3)]);
+        assert_eq!(part_at(&index, 0, 2, 0), Some(0));
+        assert_eq!(part_at(&index, 0, 2, 1), Some(1));
+        assert_eq!(part_at(&index, 0, 2, 2), Some(1), "level 2 is level 1's pass");
+        assert_eq!(part_at(&index, 0, 2, 5), Some(2));
+        assert_eq!(part_at(&index, 1, 2, 1), None, "another part");
     }
 
     fn key(section: u16, part: u8, implementation: usize) -> ItemKey {
@@ -5132,6 +5202,69 @@ mod tests {
             state(RenderStateType::ZWriteEnable, 0),
         ];
         imp
+    }
+
+    /// An item draws the layer-3 pass of its own shader level: a level
+    /// whose pass differs gets a part of its own over the same buffer, a
+    /// level with the lower level's pass gets none and draws that one.
+    #[test]
+    fn layer_3_compiles_a_part_for_each_level_whose_pass_differs() {
+        use crate::object_program::tests::{lit, rigid_program};
+        use tags::material::{ResolvedLayer, ResolvedPass};
+        let mut bytes = Vec::new();
+        for k in 0..3 {
+            for v in [k as f32, 0.0, 0.0, 0.5, 0.5, 0.0, 0.0, 1.0] {
+                bytes.extend(v.to_le_bytes());
+            }
+        }
+        let section = LitSection {
+            index: 4,
+            geometry: 0,
+            influences: 0,
+            decompression: [[1.0; 4]; 3],
+            streams: vec![Some((1, StreamData { bytes: &bytes, stride: 32 }))],
+            vertex_count: 3,
+            parts: vec![(0, 0, vec![[0, 1, 2]])],
+            subparts: HashMap::new(),
+            listed: HashMap::new(),
+        };
+        // Level 0 draws over layer 1's depth (EQUAL, no write); the later
+        // levels write their own.
+        let mut over = lit();
+        over.render_states = vec![
+            state(RenderStateType::AlphaBlendEnable, 0),
+            state(RenderStateType::ZWriteEnable, 0),
+            state(RenderStateType::ZFunc, gfx::state::CompareFunc::Equal.xbox_value()),
+        ];
+        let mut own = lit();
+        own.render_states = vec![state(RenderStateType::AlphaBlendEnable, 0), state(RenderStateType::ZWriteEnable, 1)];
+        let pass = |imp| ResolvedPass { index: 0, pass: map::TagId(0xe000_0001), implementations: vec![imp] };
+        let layer3 = |lod, imp| ResolvedLayer { lod, layer: crate::look::LIGHTMAP_LAYER, passes: vec![pass(imp)] };
+        let material = tags::material::Material {
+            shader: map::TagId(0xe000_0010),
+            template: map::TagId(0xe000_0011),
+            inputs: Default::default(),
+            layers: vec![layer3(0, over), layer3(1, own.clone()), layer3(2, own)],
+        };
+        let mut materials = HashMap::new();
+        materials.insert(0, LitMaterial { material, shader: ShaderValues::default(), properties: Vec::new() });
+        let mut vertex = |_: map::TagId, _: u16, _: u8| Ok::<_, String>((rigid_program(), vec![0u16, 3, 2]));
+        let mut image = |_: usize, _: map::TagId, _: u32| -> Option<Image> { None };
+        let build = lit_model(&[section], &materials, &formats(), &EngineStages::default(), &mut vertex, &mut image);
+        assert_eq!(build.taken, vec![0], "{:?}", build.refused);
+        let levels: Vec<u8> = build.input.parts.iter().map(|p| p.level).collect();
+        assert_eq!(levels, [0, 1], "level 2's pass is level 1's, so it makes no part");
+        let state_of = |p: &LitPart| {
+            let program = p.implementations[0].expect("compiled").0;
+            let s = build.input.programs[program].pass.program.state.as_ref().expect("a state");
+            (s.depth_write, s.depth_compare)
+        };
+        assert_eq!(state_of(&build.input.parts[0]), (false, wgpu::CompareFunction::Equal));
+        assert_eq!(state_of(&build.input.parts[1]), (true, wgpu::CompareFunction::LessEqual));
+        let buffer = |p: &LitPart| p.implementations[0].unwrap().1;
+        assert_eq!(buffer(&build.input.parts[0]), buffer(&build.input.parts[1]), "the same section buffer");
+        let index = index_parts(&build.input.parts);
+        assert_eq!(part_at(&index, 4, 0, 2), Some(1), "an item at level 2 draws level 1's");
     }
 
     #[test]

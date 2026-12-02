@@ -94,15 +94,30 @@ fn check_inputs(imp: &ResolvedImplementation, has_layer_inputs: bool) -> Result<
 pub fn object_layer3(
     material: &tags::material::Material,
 ) -> Result<&tags::material::ResolvedPass, String> {
+    object_layer3_at(material, 0)
+}
+
+/// The one layer-3 pass at shader level `level` of an object material, or
+/// why not. An item draws the level its `+0x15` names (`0x0001bf50`,
+/// `0x00041040`), so every level compiles.
+pub fn object_layer3_at(
+    material: &tags::material::Material,
+    level: usize,
+) -> Result<&tags::material::ResolvedPass, String> {
     let layer = material
         .layers
         .iter()
-        .find(|l| l.lod == 0 && l.layer == crate::look::LIGHTMAP_LAYER)
-        .ok_or("no layer 3")?;
+        .find(|l| l.lod == level && l.layer == crate::look::LIGHTMAP_LAYER)
+        .ok_or_else(|| format!("no layer 3 at level {level}"))?;
     match layer.passes.as_slice() {
         [one] => Ok(one),
-        passes => Err(format!("{} passes in layer 3", passes.len())),
+        passes => Err(format!("{} passes in layer 3 at level {level}", passes.len())),
     }
+}
+
+/// The shader levels `material` has layer-3 passes of, in order.
+pub fn object_layer3_levels(material: &tags::material::Material) -> Vec<usize> {
+    object_layer_levels(material, crate::look::LIGHTMAP_LAYER as u8)
 }
 
 /// The pipeline state of an object pass's implementation, or why not:

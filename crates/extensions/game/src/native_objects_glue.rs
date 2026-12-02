@@ -2248,11 +2248,9 @@ fn load_model_tinted(
     let required_masks: HashMap<_, _> = materials.iter().filter_map(|(&index, material)| {
         let material = &material.material;
         let base = native_render::object_program::object_layer3(material).ok()?;
-        // The native uploader compiles the base LOD. Another material LOD
-        // is covered only when it resolves to the same pass and inputs.
-        let same_passes = material.layers.iter().filter(|l| l.layer == look::LIGHTMAP_LAYER)
-            .all(|layer| layer.passes.as_slice() == std::slice::from_ref(base));
-        if !same_passes { return None; }
+        // The native uploader compiles every level's layer 3
+        // (`LitPart::level`); the implementations an item at level 0 draws
+        // are the ones that must all be present.
         // A model record draws implementation 1, 2 or 3, or a pass's only one.
         let declared = base.implementations.len();
         let drawn = base.implementations.iter().map(|imp| imp.index)
@@ -2331,11 +2329,12 @@ fn model_draws<'a>(
 
 /// Each part with index data and the native implementations it carries:
 /// its own, and those only a structure-lit record draws, over the streams
-/// its draw adds (`LitPart::structure_lit`).
+/// its draw adds (`LitPart::structure_lit`). The first level's parts: the
+/// later levels' make no part for a record that drew nothing at level 0.
 fn implementation_masks(lit: &LitModelInput) -> HashMap<(u16, u8), u8> {
     lit.parts
         .iter()
-        .filter(|p| !p.indices.is_empty())
+        .filter(|p| p.level == 0 && !p.indices.is_empty())
         .map(|p| {
             let mut mask = 0u8;
             for slots in [&p.implementations, &p.structure_lit] {
@@ -3237,6 +3236,7 @@ mod tests {
         let part = |section, part, implementations| LitPart {
             section,
             part,
+            level: 0,
             decompression: [[0.0; 4]; 3],
             shader_tag: 0xe5da_0465,
             shader: Default::default(),

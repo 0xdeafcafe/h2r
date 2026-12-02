@@ -21,6 +21,8 @@ mod markers_gpu;
 mod model_rows_differential;
 #[path = "models_gpu.rs"]
 mod models_gpu;
+#[path = "object_layer3_levels_disc.rs"]
+mod object_layer3_levels_disc;
 #[path = "object_lighting_differential.rs"]
 mod object_lighting_differential;
 #[path = "offscreen_caster_differential.rs"]

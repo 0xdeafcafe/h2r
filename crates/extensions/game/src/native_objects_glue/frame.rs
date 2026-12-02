@@ -368,14 +368,19 @@ impl Glue {
                                     continue;
                                 }
                                 made.opaque += 1;
+                                // Layer 3 draws the item's own shader level
+                                // (`0x0001bf50`; only the sorted layer 15 is
+                                // always level 0, [`item_level`]).
                                 builder
-                                    .push_part_flagged(
+                                    .push_part_at_level(
                                         instance,
                                         slot,
                                         key,
                                         3,
                                         flags,
                                         None,
+                                        None,
+                                        item_level(3, part.level),
                                         &section.rows,
                                     )
                                     .expect("one_frame: object part order");
@@ -887,7 +892,7 @@ fn tap_held(set: &[(u32, PlannedDraw)], view: u8, why: &str) {
     let Some(armed) = native_render::object_tap::armed() else { return };
     let label = format!("objects:view{view}:held");
     for (_, d) in set.iter().filter(|(_, d)| d.instance.0 == armed) {
-        let mut tap = d.tapped(&label, (0, 0));
+        let mut tap = d.tapped(&label, (0, 0), None);
         tap.reason = Some(why.to_owned());
         native_render::object_tap::note(tap);
     }

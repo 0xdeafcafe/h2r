@@ -89,6 +89,7 @@ fn scene(kind: ViewKind, cam: Camera, n: NodeMatrix, tick: u32) -> FrameScene {
         flags: PartFlags::NONE,
         subparts: None,
         emissions: None,
+        level: 0,
     });
     s
 }

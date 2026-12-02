@@ -403,6 +403,24 @@ impl SceneBuilder {
         emissions: Option<Vec<std::ops::Range<u32>>>,
         rows: &[Row],
     ) -> Result<u32, BuildError> {
+        self.push_part_at_level(instance, slot, key, layer, flags, subparts, emissions, 0, rows)
+    }
+
+    /// [`Self::push_part_emitted`] for a part drawn at shader level
+    /// `level` ([`PartDraw::level`]).
+    #[allow(clippy::too_many_arguments)]
+    pub fn push_part_at_level(
+        &mut self,
+        instance: u32,
+        slot: u32,
+        key: ItemKey,
+        layer: u8,
+        flags: PartFlags,
+        subparts: Option<Subparts>,
+        emissions: Option<Vec<std::ops::Range<u32>>>,
+        level: u8,
+        rows: &[Row],
+    ) -> Result<u32, BuildError> {
         let (scene, open) = self.open_mut()?;
         let view = &scene.views[open];
         if instance + 1 != view.instances.end || view.instances.is_empty() {
@@ -424,6 +442,7 @@ impl SceneBuilder {
             flags,
             subparts,
             emissions,
+            level,
         });
         scene.instances[instance as usize].parts.end = index + 1;
         Ok(index)
