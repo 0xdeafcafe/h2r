@@ -88,11 +88,17 @@ fn on_particle(mem: &dyn GuestMemory, esp: u32, eax: u32) {
 /// the handler's (`from`) panics; a material the host cannot make is a
 /// gap, logged once by name.
 fn cut(mem: &mut dyn GuestMemory, kind: Kind, esp: u32, from: u32) {
-    let prefix = kind.prefix();
     let caller = mem.u32(esp).ok();
     if caller != Some(from) {
-        unimplemented!("{prefix}: setup called from {caller:x?}, not {from:#x}");
+        unimplemented!("{}: setup called from {caller:x?}, not {from:#x}", kind.prefix());
     }
+    cut_material(mem, kind);
+}
+
+/// The host makes the material of the setup of `kind`: the cut, without
+/// the caller's check.
+fn cut_material(mem: &mut dyn GuestMemory, kind: Kind) {
+    let prefix = kind.prefix();
     let host = crate::native_particles::HOST.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let Some(host) = host else { unimplemented!("{prefix}: no_host") };
     if let Err(cause) = host.material_cut(&mut *mem, kind) {
@@ -101,12 +107,24 @@ fn cut(mem: &mut dyn GuestMemory, kind: Kind, esp: u32, from: u32) {
 }
 
 fn on_contrail(mem: &dyn GuestMemory, esp: u32) {
+    let entry = esp.checked_add(4).and_then(|a| mem.u32(a).ok());
+    hold_contrail(mem, entry);
+}
+
+fn hold_contrail(mem: &dyn GuestMemory, entry: Option<u32>) {
     let word = |a: u32| mem.u32(a).ok();
-    let held = esp
-        .checked_add(4)
-        .and_then(word)
-        .and_then(|e| contrail_material::read(&word, e).map(|i| (e, i)));
+    let held = entry.and_then(|e| contrail_material::read(&word, e).map(|i| (e, i)));
     *CONTRAIL.lock().unwrap_or_else(|e| e.into_inner()) = held;
+}
+
+/// The contrail setup `0x00043720` for the entry data `entry` (the
+/// polygon entry's `+0x40`), from the Rust dispatch of the polygon
+/// handler `0x00035b00` (`crate::one_frame::effects`): the setup's inputs
+/// are held for the draw whose context is `entry`, and the host makes the
+/// material, as at the setup's call.
+pub fn contrail_setup(mem: &mut dyn GuestMemory, entry: u32) {
+    hold_contrail(&*mem, Some(entry));
+    cut_material(mem, Kind::Contrail);
 }
 
 /// The two observers.

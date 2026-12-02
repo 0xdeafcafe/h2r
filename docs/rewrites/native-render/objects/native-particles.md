@@ -44,8 +44,11 @@ Code evidence from the owner's executable, inspected with `h2 disasm`:
 - `0x00042b20` enumerates contrail records and channels. `0x00043740`
   queues a sorted entry through `0x0001e5e0`, with material setup
   `0x00043720`, builder `0x00042cf0`, stride 24 and two vertices per point.
-  The existing `0x00035b00` sorted handler selects the live declaration and
-  invokes `0x0004b220`. That dispatcher is unchanged.
+  The sorted handler `0x00035b00` runs the setup, selects the declaration
+  and invokes `0x0004b220`. The native views run neither the walk (slot 9,
+  `0x0002c18d`, mask -13) nor the handler: `one_frame::effects` makes both
+  ([Contrails, light volumes and lightning in the native
+  views](#contrails-light-volumes-and-lightning-in-the-native-views)).
 - `0x00042cf0` retains ownership of ribbon construction: camera facing,
   endpoint fading, curve evaluation and point state. The native decoder
   checks its completed bytes, with a live FLOAT3/FLOAT2/D3DCOLOR layout at
@@ -87,7 +90,7 @@ material setups never run.
 
 | Guest | Rust | Item |
 |---|---|---|
-| `0x0004f7e0(ecx bitmap, samples, count, image, cos, sin, chain, _, depth)` (`ret 0x20`), from the light volume `0x0004f010` and the trail `0x000508d0` | `sprites`: one billboard a sample (stride `0x18`: position, two sizes, colour), the larger size its width | `Billboard`, `BillboardPass::LightVolume`, blend mode 3 |
+| `0x0004f7e0(ecx bitmap, samples, count, image, cos, sin, chain, option, depth)` (`ret 0x20`), from the light volume `0x0004f010` and the trail `0x000508d0` | `sprites`: one billboard a sample (stride `0x18`: position, two sizes, colour), the larger size its width, turned by words 3 and 4; with `chain` (the trail's), `chained`: see below | `Billboard`, `BillboardPass::LightVolume`, blend mode 3 |
 | `0x0002e9e0`'s reflection loop, from `0x0002f023` (`FLARE_REFLECTION_DRAW`) to the billboard call's return `0x0002f24c` | `reflection`: the bitmap the lens tag's (`+0x24`), the image the reflection's (`+4`), depth tested by its flag bit 3 | `Billboard`, `BillboardPass::Reflection { secondary }` |
 
 The one frame makes the reflection loop in Rust (`render_bridge::flare_pass`): at the end of a late game view's post it resets the late list (`0x004c19c0`, `0x004c1a04`), walks the view's active class 0 to 3 flares as the walker `0x00020bb0(view, 0xf, 0, 0, 0, 0x0002e9e0)` does, and ports the callback's culls and per-reflection set-up (visibility `0x00020d80`, the spin `0x0002f2d0`, the lens's functions through `engine::screen_effects::{property_at, function_at}`). Each reflection that survives is a `ReflectionFrame` turned into a billboard item of the open view by `native_billboards::reflection_billboard`, the code the hook at `0x0002f023` also uses. Tests: `flare_pass` `the_passs_reflections_and_glows_reach_the_frame`, `frame-scene` `a_flare_reflection_reaches_the_views_frame`.
@@ -111,9 +114,31 @@ alpha the vertex alpha, `s` register 8) is `StripDraw.mode.z` of
 `particle_draw.wgsl`'s strip draw. The bitmap is decoded from the
 running map by the effects' host (`Host::register_bitmap`).
 
-Panics by name: the chained sprites (`0x000501e0`, `0x00030830`), the
-depth-faded sprite (`0x000484b0`), the default bitmap, a bitmap that does
-not decode, no open view.
+A chain (`0x0004f87b`..`0x0004f9e5`) is one sprite a pair of samples.
+For each pair, the leaf:
+
+- calls the guest's sample maker `0x000501e0` (ECX the first sample, ESI
+  the sample it makes, DL word 6);
+- takes the direction from the first sample to the second, normalised
+  unless shorter than `[0x0045dbdc]` (the length is the x87's, in `f64`;
+  the divide is SSE);
+- projects it with `0x00030830` (ECX `0x004b9e14`, EDX the made sample,
+  the matrix `0x004b9ecc`);
+- turns the sprite by the cosine and sine of the projection's angle
+  (`fpatan`, in `f64`), or (1, 0) when it does not project.
+
+The made samples, the direction and the projection sit in the leaf's
+frame below its return address, as the guest's do. The leaf is an async
+entry (`native_light_volume_sprites`) so it can make those calls. Tests:
+`native_billboards::tests`
+(`a_chain_makes_a_sprite_of_each_pair_turned_along_it`,
+`a_chains_direction_is_normalised_unless_shorter_than_the_least`,
+`a_chain_longer_than_the_frame_is_refused`).
+
+Gaps, logged once by name (`light volume sprites: <cause>`): the
+depth-faded sprite (`0x000484b0`), the default bitmap, a chain of more
+than 256 samples (`chain_count`, more than the leaf's frame holds), a
+bitmap that does not decode, no open view.
 
 ### Additional immediate effect leaves
 
@@ -134,10 +159,10 @@ is unchanged; each owned leaf executes at its original position.
 | Handler / producer | Evidence and disposition |
 | --- | --- |
 | Particle `0x002243c0` | Material and particle iteration reach the existing `0x0023ed30` decoder. Parent and `0x00174420` writes remain guest-owned. |
-| Sorted beam `0x00156e10` | Producer `0x00156b60` also queues direct-layer callback `0x00156fe0`. Both call `0x00157020`. Its only geometry emission is `0x0015743d` → `0x0023ed30`; there is no separate unresolved beam draw in this helper. Property evaluation and material/program selection still run. |
-| Sorted dynamic `0x00035b00` | Producer `0x0001e5e0`, used by contrails. Exact builder `0x00042cf0` admitted; others give `UnownedDynamicBuilder` or `DynamicDeclarationOrMode`. |
-| MGS2 `0x0004f010` | Producer `0x00042850`; reached by effect parts, object attachments and lights. Evaluated volume elements feed shared billboard helper `0x0004f7e0`, admitted per leaf. |
-| tdtl `0x000508d0` | Producer `0x000429a0`; reached by attachments/lights. Curve/state updates precede `0x0004f7e0`; they remain guest-owned. |
+| Sorted beam `0x00156e10` | Producer `0x00156b60` also queues direct-layer callback `0x00156fe0`. Both call `0x00157020`. Its only geometry emission is `0x0015743d` → `0x0023ed30`; there is no separate unresolved beam draw in this helper. Property evaluation and material/program selection still run. The native views do not dispatch its rows: a gap (`one_frame: sorted effect beams`). |
+| Sorted dynamic `0x00035b00` | Producer `0x0001e5e0`, used by contrails. Exact builder `0x00042cf0` admitted; others give `UnownedDynamicBuilder` or `DynamicDeclarationOrMode`. In the native views the handler is Rust (`one_frame::effects::draw_contrail`). |
+| MGS2 `0x0004f010` | Producer `0x00042850`; reached by effect parts, object attachments and lights. Evaluated volume elements feed shared billboard helper `0x0004f7e0`, admitted per leaf. The native views call it per row from `one_frame::effects`. |
+| tdtl `0x000508d0` | Producer `0x000429a0`; reached by attachments/lights. Curve/state updates precede `0x0004f7e0` (a chain, `0x00051648`); they remain guest-owned. The native views call it per row from `one_frame::effects`. |
 | Geometry `0x00041020` | Producer `0x00041040`; the transparents stage owns this handler and its `0x0004cbf0`/`0x0004d0b0` callbacks. No particles-stage hook is installed here. |
 | Layered geometry `0x00041cc0` / `0x000423c0` | Producers `0x000420a0` / `0x00042760` queue camouflage and hologram. The object layers own their planned ranges, and the transparents stage records remaining standard indexed ranges at their guest layer targets. |
 | Material callbacks `0x00244610` / `0x002be650` | Generic producer `0x00041490`, material callback `0x000d4bc0`, geometry callbacks `0x00244470` / `0x002be5d0`. Both reach `0x0019f680`: admits its completed triangle strip, preserving ring/outline construction, material evaluation and degenerates. |
@@ -435,6 +460,47 @@ The native views run neither the sorted dispatch nor the layer draws.
 - Counters: `scene_effect_sorted_draws` and `scene_effect_layer_items`
   (`render.stats` `effects.sorted_draws`, `effects.layer_items`).
 - Tests: `one_frame::effects::tests`.
+
+#### Contrails, light volumes and lightning in the native views
+
+The same `one_frame::effects::draw` makes the rest of the view's effect
+rows. Before it reads the rows, it runs the contrail walk that the native
+views skip (`0x00042b20`, slot 9 at `0x0002c18d`, just before the dispatch
+at `0x0002c19a`):
+
+- The walk (`queue_contrails`): each used record of the contrail array
+  `[0x004ea944]` in index order (the used bits at `+0x48`, the count at
+  `+0x38`, records of `0x48` at `+0x44`). The record's definition is the
+  tag instance of its `+4`. Each of the four channels is queued by
+  `0x00043740` (ESI the record, EBX the definition, the channel on the
+  stack) when the definition's layer (`+0x18`, shifted by its low five
+  bits) is in the mask `0xfffffff3` and the channel's point count (the
+  signed word at `+0x30 + 2 * channel`) is 2 or more.
+- A contrail row (handler `0x00035b00`, `draw_contrail`): the setup
+  `[data]` (`0x00043720`) with the context `data + 0x1c` is made by
+  `effect_materials::contrail_setup`, which holds the setup's inputs for
+  that context and has the host make the material. Then the dynamic upload
+  `0x0004b220` runs as a guest call (ECX the stride `[data + 0x14]`; 0,
+  the primitive `[data + 0xc]`, the count `[data + 0x18]`, the builder
+  `[data + 4]`, the context). Its publish (`EFFECT_PUBLISH`) makes the
+  ribbon item (`native_effect_items`), as when the guest handler ran.
+  The handler's device setup (`0x00016b10`, the declaration, `0x0001c6b0`,
+  `0x0001c710`, `0x0001cf50`) is not made: `0x0001c710` reaches D3D gaps,
+  and the ribbon takes its material from the setup's inputs and its
+  format from the builder. A setup other than `0x00043720`, or a post
+  (`[data + 8]`), is a gap and the row is not drawn.
+- A light volume row (`0x0004f010`) or a lightning row (`0x000508d0`):
+  its handler runs as a guest call with the payload. It reaches the sprite
+  leaf `0x0004f7e0` ([Billboards](#billboards)), and the lightning reaches
+  it as a chain.
+- A sorted beam row (`0x00156e10`) is a gap: no stage draws it.
+- Counters (`render.scene`): `scene_effect_contrails_queued`,
+  `scene_effect_contrail_draws`, `scene_effect_light_volumes`,
+  `scene_effect_lightning`.
+- Tests: `one_frame::effects::tests`
+  (`the_contrail_walk_queues_the_masked_channels_of_two_points_or_more`,
+  `contrail_light_volume_and_lightning_rows_are_drawn_by_their_handler`,
+  `a_contrail_row_not_the_queues_is_not_drawn`).
 
 #### Walking a system's particles
 

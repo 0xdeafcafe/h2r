@@ -2,9 +2,17 @@
 //! per-view update" and "From the update to the walk"): what the guest's
 //! visibility pass `0x00040e90` does for the effects at
 //! `0x00040ec0`..`0x00040ed8` (the list resets) and `0x00040f18`..`0x00040f2a`
-//! (the update), which the native views no longer run, and the particle
-//! entries of the sorted dispatch `0x0001e370`, which the native views do
-//! not run either.
+//! (the update), which the native views no longer run, the view's
+//! contrail walk (`0x00042b20` at `0x0002c18d`) and the effect entries of
+//! the sorted dispatch `0x0001e370` (particles, contrails, light volumes
+//! and lightning), which the native views do not run either.
+//!
+//! Contrails: the walk queues each drawn channel through `0x00043740`,
+//! whose polygon entry's handler `0x00035b00` the dispatch here replaces
+//! ([`draw_contrail`]): the setup's material, then the dynamic upload
+//! `0x0004b220`, whose publish the host makes a ribbon of. Light volumes
+//! (`0x0004f010`) and lightning (`0x000508d0`) run their own handler, which
+//! reaches the sprite leaf `0x0004f7e0` (`crate::native_billboards`).
 //!
 //! A system's per-view update `0x00174420` draws nothing itself: for each
 //! location it keeps, it queues the location. A definition whose shader
@@ -34,6 +42,10 @@ static SYSTEMS: AtomicU64 = AtomicU64::new(0);
 static UNSEEN: AtomicU64 = AtomicU64::new(0);
 static SORTED_DRAWS: AtomicU64 = AtomicU64::new(0);
 static LAYER_ITEMS: AtomicU64 = AtomicU64::new(0);
+static CONTRAILS_QUEUED: AtomicU64 = AtomicU64::new(0);
+static CONTRAIL_DRAWS: AtomicU64 = AtomicU64::new(0);
+static LIGHT_VOLUMES: AtomicU64 = AtomicU64::new(0);
+static LIGHTNING: AtomicU64 = AtomicU64::new(0);
 
 /// The sorted handler `0x00174420` queues a location under (`0x001748be`).
 pub const SORTED_PARTICLES: u32 = 0x0017_3c90;
@@ -58,9 +70,48 @@ const LAYER: u32 = 0xf;
 /// A scene list's item (`0x0003ba44`..`0x0003ba53`): the draw at `+4`.
 const ITEM: u32 = 0x18;
 
+/// The contrail polygon handler `0x0003_5b00`, the sorted handler of the
+/// entries the contrail queue [`CONTRAIL_QUEUE`] makes through `0x0001e5e0`.
+pub const CONTRAIL_ROWS: u32 = 0x0003_5b00;
+/// The light volume's (`MGS2`) sorted handler, stdcall `(data)`, `ret 4`,
+/// queued by `0x00042850`.
+pub const LIGHT_VOLUME_ROWS: u32 = 0x0004_f010;
+/// The lightning's (`tdtl`) sorted handler, stdcall `(data)`, `ret 4`,
+/// queued by `0x000429a0`.
+pub const LIGHTNING_ROWS: u32 = 0x0005_08d0;
+/// An effect's beam (`0x00156e10`), queued by `0x00157020`.
+pub const BEAM_ROWS: u32 = 0x0015_6e10;
+/// `0x00043740` (ESI the contrail, EBX its definition, the channel on the
+/// stack, `ret 4`): queues the channel's polygon entry (`0x0001e5e0`, the
+/// handler [`CONTRAIL_ROWS`], the builder `0x00042cf0`, the setup
+/// `0x00043720`).
+pub const CONTRAIL_QUEUE: u32 = 0x0004_3740;
+/// The dynamic upload `0x0004b220` the contrail handler draws through.
+pub const DYNAMIC_DRAW: u32 = 0x0004_b220;
+/// The contrail setup the queue gives its entries.
+pub const CONTRAIL_SETUP: u32 = 0x0004_3720;
+/// The contrail walk `0x00042b20`'s mask at `0x0002c18b` (`push -13`):
+/// every channel layer but 2 and 3.
+pub const CONTRAIL_MASK: u32 = 0xffff_fff3;
+/// The contrail data array (`[0x004ea944]`): `+0x38` its count, `+0x44`
+/// its records, `+0x48` its used bits.
+const CONTRAILS: u32 = 0x004e_a944;
+/// The tag instances (`[0x004e3b44]`, 16 bytes a tag, the definition at
+/// `+8`).
+const TAG_INSTANCES: u32 = 0x004e_3b44;
+/// A contrail record's size (`lea eax, [ebp + ebp*8]` times 8).
+const CONTRAIL: u32 = 0x48;
+
 /// Image entries [`draw`] calls, besides the definition `0x001751d0`
 /// ([`fx::GUEST_CALLS`]).
-pub const GUEST_CALLS: &[u32] = &[DEFINITION_OBJECT, DRAW];
+pub const GUEST_CALLS: &[u32] = &[
+    DEFINITION_OBJECT,
+    DRAW,
+    CONTRAIL_QUEUE,
+    DYNAMIC_DRAW,
+    LIGHT_VOLUME_ROWS,
+    LIGHTNING_ROWS,
+];
 
 /// The main view's list resets (`0x00040ec0`..`0x00040ed8`, the view kind
 /// `[vis + 0x2a78]` 0): scene list 0's count, layers and first item, and
@@ -106,15 +157,17 @@ pub(super) async fn update(cx: &Cx) -> Result<(), EntryError> {
     }
 }
 
-/// The sorted dispatch's particle entries (`0x0001e370`, its loop
-/// `0x0001e3d0`..`0x0001e404`): the main view's rows
+/// The view's contrails queued ([`queue_contrails`], `0x00042b20` at
+/// `0x0002c18d`), then the sorted dispatch's effect entries (`0x0001e370`,
+/// its loop `0x0001e3d0`..`0x0001e404`): the main view's rows
 /// (`first_person..end`, the dispatch at `0x0002c19a`), then the first
 /// person's (`0..first_person`, at `0x00040870`), each range in the
-/// comparator's order. Every row whose handler is [`SORTED_PARTICLES`]
-/// is drawn as `0x00173c90` draws it ([`draw_location`]); the other
-/// handlers are not this pass's. Scene list 0's particle items are
-/// counted: no layer draw takes them, a gap.
+/// comparator's order. A row is drawn by its handler ([`draw_row`]):
+/// particles, contrails, light volumes and lightning; the geometry rows
+/// are not this pass's. Scene list 0's particle items are counted: no
+/// layer draw takes them, a gap.
 pub(super) async fn draw(cx: &Cx, view: u8, first_person: u32) -> Result<(), EntryError> {
+    queue_contrails(cx).await?;
     let end = cx.read(sorted_end)?.min(lists::SORTED_CAPACITY);
     let first_person = first_person.min(end);
     let mut drawn = 0;
@@ -149,27 +202,152 @@ async fn draw_rows(cx: &Cx, first: u32, end: u32) -> Result<u64, EntryError> {
     };
     let mut drawn = 0;
     for row in order {
-        if let Some((system, location)) = cx.read(|m| particle_row(m, u32::from(row)))? {
-            drawn += u64::from(draw_location(cx, system, location).await?);
-        }
+        drawn += u64::from(draw_row(cx, u32::from(row)).await?);
     }
     Ok(drawn)
 }
 
-/// Row `row`'s system and location when its handler is
-/// [`SORTED_PARTICLES`] (`0x0001e3e3`): the payload `0x00173c90` reads,
-/// `+0x24` and `+0x28`.
-fn particle_row(m: &dyn GuestMemory, row: u32) -> Result<Option<(u32, u32)>, MemFault> {
-    let entry = m
-        .u32(lists::SORTED_ENTRIES)?
-        .wrapping_add(row * lists::SORTED_ENTRY);
-    if m.u32(entry.wrapping_add(0x20))? != SORTED_PARTICLES {
-        return Ok(None);
+/// Row `row` as the dispatch calls its handler (`0x0001e3e3`, `call ecx`
+/// with the entry's `+0x24`, the payload): whether it drew a particle
+/// location.
+async fn draw_row(cx: &Cx, row: u32) -> Result<bool, EntryError> {
+    let (handler, data) = cx.read(|m| -> Result<_, MemFault> {
+        let entry = m
+            .u32(lists::SORTED_ENTRIES)?
+            .wrapping_add(row * lists::SORTED_ENTRY);
+        Ok((m.u32(entry.wrapping_add(0x20))?, entry.wrapping_add(0x24)))
+    })?;
+    match handler {
+        SORTED_PARTICLES => {
+            let (system, location) =
+                cx.read(|m| Ok::<_, MemFault>((m.u32(data)?, m.u32(data.wrapping_add(4))?)))?;
+            draw_location(cx, system, location).await
+        }
+        CONTRAIL_ROWS => {
+            draw_contrail(cx, data).await?;
+            Ok(false)
+        }
+        LIGHT_VOLUME_ROWS | LIGHTNING_ROWS => {
+            // Each draws its samples through the sprite leaf `0x0004f7e0`
+            // (`native_billboards`), which makes them billboards.
+            let counter = if handler == LIGHT_VOLUME_ROWS { &LIGHT_VOLUMES } else { &LIGHTNING };
+            counter.fetch_add(1, Ordering::Relaxed);
+            cx.call(GuestCall::new(handler).args([data]).reserve(fx::RESERVE)).await?;
+            Ok(false)
+        }
+        BEAM_ROWS => {
+            crate::gap::once("one_frame: sorted effect beams (0x00156e10) have no stage");
+            Ok(false)
+        }
+        _ => Ok(false),
     }
-    Ok(Some((
-        m.u32(entry.wrapping_add(0x24))?,
-        m.u32(entry.wrapping_add(0x28))?,
-    )))
+}
+
+/// The contrail walk `0x00042b20` with [`CONTRAIL_MASK`]: every used
+/// record of the contrail array, in index order, and of each its four
+/// channels (the words at `+0x30`) every one with two points or more
+/// whose definition's layer (`+0x18`) is in the mask, queued by
+/// [`CONTRAIL_QUEUE`]. The guest's walk runs in the view's slot 9, which
+/// the native views do not run. Returns the channels queued.
+pub(super) async fn queue_contrails(cx: &Cx) -> Result<u32, EntryError> {
+    let mut queued = 0;
+    let mut next = cx.read(|m| next_contrail(m, 0))?;
+    while let Some(index) = next {
+        let (record, definition) = cx.read(|m| contrail(m, index))?;
+        for channel in 0..4 {
+            if cx.read(|m| channel_queued(m, record, definition, channel, CONTRAIL_MASK))? {
+                let call = GuestCall::new(CONTRAIL_QUEUE)
+                    .esi(record)
+                    .ebx(definition)
+                    .args([channel])
+                    .reserve(fx::RESERVE);
+                cx.call(call).await?;
+                queued += 1;
+            }
+        }
+        next = cx.read(|m| next_contrail(m, index + 1))?;
+    }
+    CONTRAILS_QUEUED.fetch_add(u64::from(queued), Ordering::Relaxed);
+    Ok(queued)
+}
+
+/// The first used contrail at or after `from` (`0x0016bc00`, the array's
+/// bits at `+0x48` up to its count `+0x38`).
+fn next_contrail(m: &dyn GuestMemory, from: u32) -> Result<Option<u32>, MemFault> {
+    let array = m.u32(CONTRAILS)?;
+    let count = m.u32(array.wrapping_add(0x38))? as i32;
+    let bits = m.u32(array.wrapping_add(0x48))?;
+    for index in from..u32::try_from(count).unwrap_or(0) {
+        if m.u32(bits.wrapping_add(index / 32 * 4))? & (1 << (index % 32)) != 0 {
+            return Ok(Some(index));
+        }
+    }
+    Ok(None)
+}
+
+/// Contrail `index`'s record and its definition (the tag instance of the
+/// record's `+4`).
+fn contrail(m: &dyn GuestMemory, index: u32) -> Result<(u32, u32), MemFault> {
+    let array = m.u32(CONTRAILS)?;
+    let record = m
+        .u32(array.wrapping_add(0x44))?
+        .wrapping_add((index & 0xffff) * CONTRAIL);
+    let tag = m.u32(record.wrapping_add(4))? & 0xffff;
+    let definition = m.u32(m.u32(TAG_INSTANCES)?.wrapping_add(tag * 16 + 8))?;
+    Ok((record, definition))
+}
+
+/// Whether the walk queues `channel` of the contrail `record`
+/// (`0x00042ba3`..`0x00042bbd`): the definition's layer in `mask` (`shl`
+/// by its low five bits), and the channel's point count (signed) 2 or
+/// more.
+fn channel_queued(m: &dyn GuestMemory, record: u32, definition: u32, channel: u32, mask: u32) -> Result<bool, MemFault> {
+    let layer = u32::from(m.u8(definition.wrapping_add(0x18))?) & 31;
+    if mask & (1 << layer) == 0 {
+        return Ok(false);
+    }
+    Ok(m.u16(record.wrapping_add(0x30 + 2 * channel))? as i16 >= 2)
+}
+
+/// The contrail polygon handler `0x00035b00` for the entry data `data`
+/// (the entry's `+0x24`): the setup `[data]` with the vertex context
+/// `data + 0x1c` (`0x00043720`, whose material the host makes,
+/// `crate::effect_materials::contrail_setup`), then the dynamic upload
+/// `0x0004b220` (ECX the stride `[data + 0x14]`; `0`, the primitive
+/// `[data + 0xc]`, the count `[data + 0x18]`, the builder `[data + 4]`,
+/// the context), whose publish the host makes a ribbon of
+/// (`native_particles`, `EFFECT_PUBLISH`). The handler's device setup
+/// (`0x00016b10`, the declaration of `[data + 0x10]`, `0x0001c6b0`,
+/// `0x0001c710`, `0x0001cf50`) is not made: the ribbon takes its material
+/// from the setup's inputs and its format from the builder, not the
+/// device. A setup or a post (`[data + 8]`) the queue does not give is a
+/// gap and the row is not drawn.
+async fn draw_contrail(cx: &Cx, data: u32) -> Result<(), EntryError> {
+    let words = cx.read(|m| -> Result<[u32; 7], MemFault> {
+        let mut w = [0; 7];
+        for (k, v) in w.iter_mut().enumerate() {
+            *v = m.u32(data.wrapping_add(4 * k as u32))?;
+        }
+        Ok(w)
+    })?;
+    let [setup, builder, post, primitive, _declaration, stride, count] = words;
+    if (setup != 0 && setup != CONTRAIL_SETUP) || post != 0 {
+        crate::gap::once(format_args!(
+            "one_frame: contrail row setup {setup:#x} post {post:#x} not the queue's"
+        ));
+        return Ok(());
+    }
+    let context = data.wrapping_add(0x1c);
+    if setup != 0 {
+        cx.write(|m| crate::effect_materials::contrail_setup(m, context));
+    }
+    let call = GuestCall::new(DYNAMIC_DRAW)
+        .ecx(stride)
+        .args([0, primitive, count, builder, context])
+        .reserve(fx::RESERVE);
+    cx.call(call).await?;
+    CONTRAIL_DRAWS.fetch_add(1, Ordering::Relaxed);
+    Ok(())
 }
 
 /// `0x00173c90` for `system` and `location`: `0x00174f80` (ESI the system)
@@ -259,10 +437,17 @@ fn layer_items(m: &dyn GuestMemory) -> Result<u64, MemFault> {
 /// update (`scene_effect_system_updates`), views that stopped at a
 /// system they do not read (`scene_effect_stopped`), sorted particle
 /// locations drawn through their definition's draw
-/// (`scene_effect_sorted_draws`) and scene list 0's particle items left
-/// undrawn (`scene_effect_layer_items`).
+/// (`scene_effect_sorted_draws`), scene list 0's particle items left
+/// undrawn (`scene_effect_layer_items`), contrail channels queued
+/// (`scene_effect_contrails_queued`) and drawn
+/// (`scene_effect_contrail_draws`), and light volume and lightning rows
+/// drawn (`scene_effect_light_volumes`, `scene_effect_lightning`).
 pub fn counters() -> Vec<(String, u64)> {
     [
+        ("scene_effect_contrails_queued", &CONTRAILS_QUEUED),
+        ("scene_effect_contrail_draws", &CONTRAIL_DRAWS),
+        ("scene_effect_light_volumes", &LIGHT_VOLUMES),
+        ("scene_effect_lightning", &LIGHTNING),
         ("scene_effect_views", &VIEWS),
         ("scene_effect_systems", &SYSTEMS),
         ("scene_effect_unseen", &UNSEEN),
@@ -325,7 +510,146 @@ mod tests {
             .put_u32(lists::LIST + 0x14, ITEMS);
         g.put_u32(ITEMS + 4, 0x0004_d0b0)
             .put_u32(ITEMS + ITEM + 4, LAYER_PARTICLES);
+        // An empty contrail array.
+        g.map(0x004e_0000, 0x0001_0000).map(ARRAY, 0x1000);
+        g.put_u32(CONTRAILS, ARRAY)
+            .put_u32(ARRAY + 0x44, ARRAY + 0x100)
+            .put_u32(ARRAY + 0x48, ARRAY + 0x80);
         g
+    }
+
+    const ARRAY: u32 = 0x0064_0000;
+    const TAGS: u32 = 0x0065_0000;
+    const SHOWN: u32 = 0x0066_0000;
+    const HIDDEN: u32 = 0x0066_0100;
+
+    /// Three contrails, the second unused: the first's definition is on
+    /// layer 0 (in the mask), its channels 2, 1, 3 and -1 points; the
+    /// third's on layer 2 (masked out), with points.
+    fn contrails(g: &mut FakeGuest) {
+        g.map(TAGS, 0x100).map(SHOWN, 0x200);
+        g.put_u32(ARRAY + 0x38, 3).put_u32(ARRAY + 0x80, 0b101);
+        g.put_u32(TAG_INSTANCES, TAGS)
+            .put_u32(TAGS + 5 * 16 + 8, SHOWN)
+            .put_u32(TAGS + 6 * 16 + 8, HIDDEN);
+        g.put_u32(SHOWN + 0x18, 0).put_u32(HIDDEN + 0x18, 2);
+        let record = |i: u32| ARRAY + 0x100 + i * CONTRAIL;
+        g.put_u32(record(0) + 4, 0xe000_0005)
+            .put_u32(record(0) + 0x30, 0x0001_0002)
+            .put_u32(record(0) + 0x34, 0xffff_0003);
+        g.put_u32(record(2) + 4, 0xe000_0006)
+            .put_u32(record(2) + 0x30, 0x0005_0005);
+    }
+
+    /// The walk queues each used contrail's channels of two points or
+    /// more whose definition's layer is in the mask, in order, as
+    /// `0x00042b20` calls `0x00043740`.
+    #[test]
+    fn the_contrail_walk_queues_the_masked_channels_of_two_points_or_more() {
+        let mut g = guest();
+        contrails(&mut g);
+        let body = |cx: Cx| -> EntryFuture {
+            Box::pin(async move {
+                let queued = queue_contrails(&cx).await?;
+                Ok(Ret::new(queued, 0))
+            })
+        };
+        let run = entry::testing::run(&body, g, Regs { esp: STACK, ..Default::default() }, callee);
+        assert_eq!(run.result, Ok(Ret::new(2, 0)));
+        let queued: Vec<_> = run
+            .calls
+            .iter()
+            .filter(|c| c.target == CONTRAIL_QUEUE)
+            .map(|c| (c.esi, c.ebx, c.args.clone()))
+            .collect();
+        let first = Some(ARRAY + 0x100);
+        assert_eq!(queued, [(first, Some(SHOWN), vec![0]), (first, Some(SHOWN), vec![2])]);
+        let mut g = guest();
+        contrails(&mut g);
+        assert!(!channel_queued(&g, ARRAY + 0x100, SHOWN, 0, 1 << 3).unwrap(), "a layer out of the mask");
+        g.put_u8(SHOWN + 0x18, 0x23);
+        assert!(channel_queued(&g, ARRAY + 0x100, SHOWN, 0, 1 << 3).unwrap(), "the shift takes five bits");
+    }
+
+    struct Host(std::sync::atomic::AtomicU32);
+    impl crate::native_particles::Host for Host {
+        fn material_cut(&self, _: &mut dyn GuestMemory, kind: crate::effect_materials::Kind) -> Result<(), &'static str> {
+            assert_eq!(kind, crate::effect_materials::Kind::Contrail);
+            self.0.fetch_add(1, Ordering::Relaxed);
+            Ok(())
+        }
+        fn publish(&self, _: &mut dyn GuestMemory, _: crate::native_particles::Producer, _: u32) {}
+        fn finish(&self, _: &mut dyn GuestMemory, _: crate::native_particles::Producer) {}
+    }
+
+    /// The rows are drawn by their handler in the dispatch's order: a
+    /// contrail through its setup's material and the dynamic upload with
+    /// the polygon handler's arguments, a light volume and a lightning by
+    /// their own handler with the payload; a beam is a gap.
+    #[test]
+    fn contrail_light_volume_and_lightning_rows_are_drawn_by_their_handler() {
+        let host = std::sync::Arc::new(Host(0.into()));
+        crate::native_particles::set_host(host.clone());
+        let mut g = guest();
+        g.put_u32(lists::SORTED_COUNT, 5);
+        let handlers = [(0, LIGHTNING_ROWS, -4.0), (1, CONTRAIL_ROWS, -5.0), (2, BEAM_ROWS, -3.0), (3, LIGHT_VOLUME_ROWS, -2.0), (4, CONTRAIL_ROWS, -1.0)];
+        for (i, handler, depth) in handlers {
+            let e = ROWS + i * lists::SORTED_ENTRY;
+            g.put_u32(e, 3).put_f32(e + 4, depth).put_u32(e + 0x20, handler);
+        }
+        // Two contrail entries as `0x0001e5e0` builds them: the setup, the
+        // builder, no post, the primitive, the declaration, the stride and
+        // the count; the second has no setup.
+        for (i, setup, count) in [(1, CONTRAIL_SETUP, 8), (4, 0, 6)] {
+            let data = ROWS + i * lists::SORTED_ENTRY + 0x24;
+            for (k, w) in [setup, 0x0004_2cf0, 0, 4, 0x28, 0x18, count].into_iter().enumerate() {
+                g.put_u32(data + 4 * k as u32, w);
+            }
+        }
+        let body = |cx: Cx| -> EntryFuture {
+            Box::pin(async move {
+                draw(&cx, 0, 0).await?;
+                Ok(Ret::new(0, 0))
+            })
+        };
+        let run = entry::testing::run(&body, g, Regs { esp: STACK, ..Default::default() }, callee);
+        assert_eq!(run.result, Ok(Ret::new(0, 0)));
+        let data = |i: u32| ROWS + i * lists::SORTED_ENTRY + 0x24;
+        let drawn: Vec<_> = run
+            .calls
+            .iter()
+            .filter(|c| [DYNAMIC_DRAW, LIGHT_VOLUME_ROWS, LIGHTNING_ROWS, BEAM_ROWS].contains(&c.target))
+            .map(|c| (c.target, c.ecx, c.args.clone()))
+            .collect();
+        assert_eq!(
+            drawn,
+            [
+                (DYNAMIC_DRAW, Some(0x18), vec![0, 4, 8, 0x0004_2cf0, data(1) + 0x1c]),
+                (LIGHTNING_ROWS, None, vec![data(0)]),
+                (LIGHT_VOLUME_ROWS, None, vec![data(3)]),
+                (DYNAMIC_DRAW, Some(0x18), vec![0, 4, 6, 0x0004_2cf0, data(4) + 0x1c]),
+            ],
+            "farthest first; the beam is not called"
+        );
+        assert_eq!(host.0.load(Ordering::Relaxed), 1, "the material of the one setup");
+    }
+
+    /// A contrail row whose setup or post is not the queue's is a gap and
+    /// not drawn.
+    #[test]
+    fn a_contrail_row_not_the_queues_is_not_drawn() {
+        let mut g = guest();
+        g.put_u32(lists::SORTED_COUNT, 1);
+        g.put_u32(ROWS + 0x20, CONTRAIL_ROWS).put_u32(ROWS + 0x24, 0x0012_3456);
+        let body = |cx: Cx| -> EntryFuture {
+            Box::pin(async move {
+                draw(&cx, 0, 0).await?;
+                Ok(Ret::new(0, 0))
+            })
+        };
+        let run = entry::testing::run(&body, g, Regs { esp: STACK, ..Default::default() }, callee);
+        assert_eq!(run.result, Ok(Ret::new(0, 0)));
+        assert!(run.calls.iter().all(|c| c.target != DYNAMIC_DRAW && c.target != 0x0012_3456));
     }
 
     fn body(cx: Cx) -> EntryFuture {

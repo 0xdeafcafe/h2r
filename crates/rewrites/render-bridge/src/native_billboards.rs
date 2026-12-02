@@ -7,19 +7,20 @@
 //!
 //! | Guest | Here |
 //! |---|---|
-//! | `0x0004f7e0(ecx bitmap, samples, count, image, cos, sin, chain, _, depth)` (`ret 0x20`), from the light volume `0x0004f010` and the lightning `0x000508d0` | [`sprites`]: one billboard a sample, its bitmap the call's, blend mode 3 |
+//! | `0x0004f7e0(ecx bitmap, samples, count, image, cos, sin, chain, option, depth)` (`ret 0x20`), from the light volume `0x0004f010` and the lightning `0x000508d0` | [`sprites`]: one billboard a sample, its bitmap the call's, blend mode 3; a chain (the lightning's) [`chained`]: one billboard a pair of samples, each turned along its pair |
 //! | the reflection loop of `0x0002e9e0`, from `0x0002f023` to the billboard call's return `0x0002f24c` | [`reflection_billboard`]: one billboard, its bitmap the lens tag's (`+0x24`) image the reflection's (`+4`); the loop itself is `crate::flare_pass`, the hook at the site ([`reflection`]) reads the guest's frame |
 //!
-//! A call this cannot make a billboard of panics by name
+//! A call this cannot make a billboard of is a gap, logged once by name
 //! (`light volume sprites: <cause>`, `flare reflection: <cause>`): the
-//! chained sprites (`0x000501e0`, `0x00030830`), the depth-faded sprite
-//! (`0x000484b0`), the default bitmap, a bitmap the host cannot register,
-//! no open view.
+//! depth-faded sprite (`0x000484b0`), the default bitmap, a chain longer
+//! than the leaf's frame holds, a bitmap the host cannot register, no
+//! open view.
 
 use std::sync::Arc;
 
 use frame_scene::effect::{Billboard, BillboardPass, EffectItem, EffectMaterial};
-use guest_layout::memory::GuestMemory;
+use guest_layout::entry::{Cx, EntryError, EntryFuture, GuestCall, Ret};
+use guest_layout::memory::{GuestMemory, MemFault};
 use guest_layout::points::scene_effects::{FLARE_REFLECTION_DRAW, FLARE_REFLECTION_NEXT};
 use hooks::Builder;
 
@@ -35,6 +36,32 @@ pub const BLEND: i16 = 3;
 /// the position, two sizes, the colour.
 pub const SAMPLE: u32 = 0x18;
 
+/// The chain's sample maker `0x000501e0` (ECX a sample, ESI the sample it
+/// makes, DL word 6; `ret`), called for each pair of samples
+/// (`0x0004f8c3`).
+pub const CHAIN_SAMPLE: u32 = 0x0005_01e0;
+/// The direction's projection `0x00030830` (ECX the view `0x004b9e14`,
+/// EDX the made sample, ESI the direction, EBX the result's two floats;
+/// the matrix `0x004b9ecc`, 1, 1 on the stack; AL whether it projects),
+/// called at `0x0004f969`.
+pub const CHAIN_PROJECT: u32 = 0x0003_0830;
+const CHAIN_VIEW: u32 = 0x004b_9e14;
+const CHAIN_MATRIX: u32 = 0x004b_9ecc;
+/// The image's 1.0 (`0x0045dbc0`) and the shortest direction it
+/// normalises (`0x0045dbdc`).
+const ONE: u32 = 0x0045_dbc0;
+const SHORTEST: u32 = 0x0045_dbdc;
+/// The samples a chain has room for: the leaf's frame holds 256 turns
+/// (`+0xc8`) and 255 made samples (`+0x8c8`).
+pub const CHAIN_MAX: i32 = 256;
+/// The leaf's frame (`0x20b8` and its four saves), which the chain's
+/// scratch takes below the call's return address: the direction at `+0`,
+/// the projection at `+0x10`, the made samples at `+0x100`.
+const CHAIN_FRAME: u32 = 0x20c8;
+
+/// Image entries the chain ([`chained`]) calls.
+pub const GUEST_CALLS: &[u32] = &[CHAIN_SAMPLE, CHAIN_PROJECT];
+
 /// The sprites' arguments: stack words 0 to 7 of `0x0004f7e0`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SpriteCall {
@@ -45,6 +72,8 @@ pub struct SpriteCall {
     pub turn: [f32; 2],
     /// Word 5: the sprites turn along the chain of samples.
     pub chain: bool,
+    /// Word 6: the chain's sample maker's DL.
+    pub chain_option: bool,
     /// Word 7: the depth-faded sprite (`0x000484b0`).
     pub depth: bool,
 }
@@ -59,27 +88,132 @@ pub fn sprite_call(mem: &dyn GuestMemory, esp: u32, bitmap: u32) -> Result<Sprit
         image: word(2)? as u16 as i16,
         turn: [f32::from_bits(word(3)?), f32::from_bits(word(4)?)],
         chain: word(5)? as u8 != 0,
+        chain_option: word(6)? as u8 != 0,
         depth: word(7)? as u8 != 0,
     })
 }
 
-/// The call's billboards. The leaf takes the larger size as its width and
-/// the second as its height (`0x0004fd9f`..`0x0004fdd3`) and draws nothing
-/// where either is not above zero.
+/// The call's billboards when it is not a chain ([`chained`] makes a
+/// chain's). The leaf takes the larger size as its width and the second
+/// as its height (`0x0004fd9f`..`0x0004fdd3`) and draws nothing where
+/// either is not above zero; each turns by the call's words 3 and 4.
 pub fn sprites(mem: &dyn GuestMemory, call: &SpriteCall) -> Result<Vec<Billboard>, &'static str> {
     if call.chain {
         return Err("chain (0x000501e0, 0x00030830)");
     }
+    refused(call)?;
+    billboards(mem, call, call.samples, call.count, |_| call.turn)
+}
+
+/// What no sprite of the call is made for.
+fn refused(call: &SpriteCall) -> Result<(), &'static str> {
     if call.depth {
         return Err("depth_faded (0x000484b0)");
     }
     if call.bitmap == u32::MAX {
         return Err("default_bitmap");
     }
+    Ok(())
+}
+
+/// The direction from the chain's sample at `sample` to the next
+/// (`0x0004f8c8`..`0x0004f94b`): the difference, normalised by `one`
+/// over its length unless the length is below `shortest`. The length is
+/// the x87's (`fsqrt` of the squares summed x, z, y, at the game's 53-bit
+/// precision: an `f64`), stored to an `f32` before the SSE divide.
+pub fn chain_direction(mem: &dyn GuestMemory, sample: u32, one: f32, shortest: f32) -> Result<[f32; 3], &'static str> {
+    let f = |o: u32| mem.u32(sample.wrapping_add(o)).map(f32::from_bits).map_err(|_| "sample_unread");
+    let d = [f(SAMPLE)? - f(0)?, f(SAMPLE + 4)? - f(4)?, f(SAMPLE + 8)? - f(8)?];
+    let square = |c: f32| f64::from(c) * f64::from(c);
+    let length = (square(d[0]) + square(d[2]) + square(d[1])).sqrt();
+    if f64::from(shortest) > length.abs() {
+        return Ok(d);
+    }
+    let scale = one / length as f32;
+    Ok(d.map(|c| scale * c))
+}
+
+/// The turn a projected direction gives (`0x0004f976`..`0x0004f9a7`):
+/// the cosine and sine of `atan2(y, x)` (x87, here in `f64`), or none
+/// (1, 0) when the projection failed.
+pub fn chain_turn(projected: Option<[f32; 2]>) -> [f32; 2] {
+    match projected {
+        Some([x, y]) => {
+            let angle = f64::from(y).atan2(f64::from(x));
+            [angle.cos() as f32, angle.sin() as f32]
+        }
+        None => [1.0, 0.0],
+    }
+}
+
+/// A chain's billboards (`0x0004f87b`..`0x0004f9e5`): for each pair of
+/// samples the sample maker makes a sample from the first ([`CHAIN_SAMPLE`])
+/// and the leaf turns it along the pair ([`chain_direction`] projected by
+/// [`CHAIN_PROJECT`], [`chain_turn`]); the made samples, one fewer than
+/// the call's, are the sprites. The made samples, the direction and the
+/// projection are in the leaf's frame below the call's return address, as
+/// the guest's.
+pub async fn chained(cx: &Cx, call: &SpriteCall) -> Result<Result<Vec<Billboard>, &'static str>, EntryError> {
+    if let Err(cause) = refused(call) {
+        return Ok(Err(cause));
+    }
+    if call.count > CHAIN_MAX {
+        return Ok(Err("chain_count"));
+    }
+    let pairs = call.count.saturating_sub(1).max(0);
+    let frame = cx.entry().esp.wrapping_sub(CHAIN_FRAME);
+    let (direction, projected, made) = (frame, frame + 0x10, frame + 0x100);
+    let (one, shortest) = cx.read(|m| Ok::<_, MemFault>((m.f32(ONE)?, m.f32(SHORTEST)?)))?;
+    let mut turns = Vec::with_capacity(pairs as usize);
+    for i in 0..pairs as u32 {
+        let (sample, out) = (call.samples.wrapping_add(i * SAMPLE), made + i * SAMPLE);
+        let make = GuestCall::new(CHAIN_SAMPLE)
+            .ecx(sample)
+            .esi(out)
+            .edx(u32::from(call.chain_option))
+            .reserve(CHAIN_FRAME);
+        cx.call(make).await?;
+        let d = match cx.read(|m| chain_direction(m, sample, one, shortest)) {
+            Ok(d) => d,
+            Err(cause) => return Ok(Err(cause)),
+        };
+        cx.write(|m| -> Result<(), MemFault> {
+            for (k, c) in d.into_iter().enumerate() {
+                m.set_u32(direction + 4 * k as u32, c.to_bits())?;
+            }
+            Ok(())
+        })?;
+        let project = GuestCall::new(CHAIN_PROJECT)
+            .ecx(CHAIN_VIEW)
+            .edx(out)
+            .esi(direction)
+            .ebx(projected)
+            .args([CHAIN_MATRIX, 1, 1])
+            .reserve(CHAIN_FRAME);
+        let al = cx.call(project).await?.eax as u8;
+        let result = if al != 0 {
+            Some(cx.read(|m| Ok::<_, MemFault>([m.f32(projected)?, m.f32(projected + 4)?]))?)
+        } else {
+            None
+        };
+        turns.push(chain_turn(result));
+    }
+    Ok(cx.read(|m| billboards(m, call, made, pairs, |i| turns[i as usize])))
+}
+
+/// The billboards of `count` samples at `samples`, the sample `i`'s turn
+/// `turn(i)`.
+fn billboards(
+    mem: &dyn GuestMemory,
+    call: &SpriteCall,
+    samples: u32,
+    count: i32,
+    turn: impl Fn(u32) -> [f32; 2],
+) -> Result<Vec<Billboard>, &'static str> {
     let material = EffectMaterial { bitmap: call.bitmap, image: call.image, blend: BLEND, flags: 0, map_flags: 0 };
     let mut out = Vec::new();
-    for i in 0..u32::try_from(call.count).unwrap_or(0) {
-        let at = call.samples.wrapping_add(i * SAMPLE);
+    for i in 0..u32::try_from(count).unwrap_or(0) {
+        let at = samples.wrapping_add(i * SAMPLE);
         let f = |o: u32| mem.u32(at.wrapping_add(o)).map(f32::from_bits).map_err(|_| "sample_unread");
         let (first, second) = (f(0xc)?, f(0x10)?);
         let width = if first > second { first } else { second };
@@ -89,7 +223,7 @@ pub fn sprites(mem: &dyn GuestMemory, call: &SpriteCall) -> Result<Vec<Billboard
         out.push(Billboard {
             position: [f(0)?, f(4)?, f(8)?],
             extent: [width, second],
-            turn: call.turn,
+            turn: turn(i),
             colour: mem.u32(at.wrapping_add(0x14)).map_err(|_| "sample_unread")?,
             depth_tested: true,
             pass: BillboardPass::LightVolume,
@@ -217,24 +351,30 @@ pub(crate) fn push(mem: &dyn GuestMemory, billboards: Vec<Billboard>) -> Result<
     Ok(())
 }
 
-fn sprites_call(cpu: &mut runtime::CpuAbi, ctx: &mut runtime::ExecCtx, _: u32) -> Result<runtime::TransferAbi, runtime::GuestFault> {
-    let rt = Arc::clone(ctx.runtime());
-    {
-        let mem = rt.memory();
-        let made = sprite_call(&*mem, cpu.esp, cpu.ecx).and_then(|call| sprites(&*mem, &call)).and_then(|b| push(&*mem, b));
-        if let Err(cause) = made {
+/// The sprite leaf `0x0004f7e0`: its billboards pushed, a chain's made
+/// through the guest's sample maker and projection ([`chained`]). AL 1,
+/// the bitmap bound (`0x0004fe06`..`0x0004fe0b`); `ret 0x20`.
+fn sprites_entry(cx: Cx) -> EntryFuture {
+    Box::pin(async move {
+        let e = cx.entry();
+        let made = match cx.read(|m| sprite_call(m, e.esp, e.ecx)) {
+            Ok(call) if call.chain => chained(&cx, &call).await?,
+            Ok(call) => cx.read(|m| sprites(m, &call)),
+            Err(cause) => Err(cause),
+        };
+        if let Err(cause) = made.and_then(|b| cx.read(|m| push(m, b))) {
             crate::gap::once(format_args!("light volume sprites: {cause}"));
         }
-    }
-    // AL: the bitmap bound (`0x0004fe06`..`0x0004fe0b`).
-    cpu.eax = (cpu.eax & !0xff) | 1;
-    ctx.memory().ret(cpu, 0x20)
+        Ok(Ret::new((e.eax & !0xff) | 1, 0x20))
+    })
 }
 
 pub(crate) fn build(b: &mut Builder) {
     b.raw()
-        .implement(&guest_layout::points::LIGHT_VOLUME_SPRITES, "native_light_volume_sprites", sprites_call)
-        .context_only().replaces_guest();
+        .implement_async(&guest_layout::points::LIGHT_VOLUME_SPRITES, "native_light_volume_sprites", sprites_entry)
+        .context_only()
+        .replaces_guest();
+    b.calls_guest_slice(GUEST_CALLS);
     b.raw()
         .implement(&FLARE_REFLECTION_DRAW, "native_flare_reflection", |cpu, ctx, _| {
             let rt = Arc::clone(ctx.runtime());
@@ -303,6 +443,101 @@ mod tests {
         assert_eq!(sprites(&m, &sprite_call(&m, ESP, 1).unwrap()), Err("depth_faded (0x000484b0)"));
         call_frame(&mut m, 1, 0, 0);
         assert_eq!(sprites(&m, &sprite_call(&m, ESP, u32::MAX).unwrap()), Err("default_bitmap"));
+    }
+
+    #[test]
+    fn a_chains_direction_is_normalised_unless_shorter_than_the_least() {
+        let mut m = FlatMemory::new(BASE, 0x1000);
+        for (i, p) in [[1.0, 2.0, 3.0], [4.0, 6.0, 3.0]].into_iter().enumerate() {
+            for (k, c) in p.into_iter().enumerate() {
+                put(&mut m, SAMPLES + i as u32 * SAMPLE + 4 * k as u32, c);
+            }
+        }
+        assert_eq!(chain_direction(&m, SAMPLES, 1.0, 1e-4), Ok([0.6, 0.8, 0.0]));
+        assert_eq!(chain_direction(&m, SAMPLES, 1.0, 6.0), Ok([3.0, 4.0, 0.0]), "shorter than the least: as it is");
+        assert_eq!(chain_turn(None), [1.0, 0.0]);
+        let [c, s] = chain_turn(Some([0.0, 2.0]));
+        assert!(c.abs() < 1e-7 && s == 1.0, "{c} {s}");
+    }
+
+    /// A chain of three samples is two sprites: each pair's sample made by
+    /// the guest's sample maker into the leaf's frame, turned by its
+    /// projected direction, or not turned when the projection fails.
+    #[test]
+    fn a_chain_makes_a_sprite_of_each_pair_turned_along_it() {
+        use guest_layout::entry::{self, Regs};
+        use guest_layout::testing::FakeGuest;
+        const STACK: u32 = 0x0030_0000;
+        let mut g = FakeGuest::new();
+        g.map(STACK - 0x3000, 0x4000).map(BASE, 0x1000).map(0x0045_d000, 0x1000);
+        g.put_f32(ONE, 1.0).put_f32(SHORTEST, 1e-4);
+        for (k, w) in [SAMPLES, 3, 2, 0, 0, 1, 1, 0].into_iter().enumerate() {
+            g.put_u32(STACK + 4 + 4 * k as u32, w);
+        }
+        for i in 0..3 {
+            g.put_f32(SAMPLES + i * SAMPLE, i as f32);
+        }
+        thread_local! {
+            static PROJECTS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+        }
+        PROJECTS.with(|p| p.set(0));
+        let callee = |c: &GuestCall, m: &mut dyn GuestMemory| -> Regs {
+            let mut eax = 0;
+            match c.target {
+                CHAIN_SAMPLE => {
+                    // The made sample: the first's x plus 10, sizes 2 and 1.
+                    let x = m.u32(c.ecx.unwrap()).map(f32::from_bits).unwrap();
+                    let out = c.esi.unwrap();
+                    for (o, v) in [(0, x + 10.0), (0xc, 2.0), (0x10, 1.0)] {
+                        m.set_u32(out + o, f32::to_bits(v)).unwrap();
+                    }
+                    m.set_u32(out + 0x14, 0xff00_00ff).unwrap();
+                    assert_eq!(c.edx, Some(1), "word 6 in DL");
+                }
+                CHAIN_PROJECT => {
+                    assert_eq!((c.ecx, c.args.as_slice()), (Some(CHAIN_VIEW), &[CHAIN_MATRIX, 1, 1][..]));
+                    let d = c.esi.unwrap();
+                    assert_eq!(m.u32(d).map(f32::from_bits), Ok(1.0), "the unit direction");
+                    let at = c.ebx.unwrap();
+                    m.set_u32(at, 0).unwrap();
+                    m.set_u32(at + 4, f32::to_bits(3.0)).unwrap();
+                    eax = u32::from(PROJECTS.with(|p| p.replace(p.get() + 1)) == 0);
+                }
+                _ => {}
+            }
+            Regs { eax, ..Default::default() }
+        };
+        let body = |cx: Cx| -> EntryFuture {
+            Box::pin(async move {
+                let call = cx.read(|m| sprite_call(m, STACK, 0xe001_0002)).unwrap();
+                let b = chained(&cx, &call).await?.unwrap();
+                assert_eq!(b.len(), 2);
+                assert_eq!(b.iter().map(|b| b.position[0]).collect::<Vec<_>>(), [10.0, 11.0]);
+                assert!(b[0].turn[0].abs() < 1e-7 && b[0].turn[1] == 1.0, "turned up: {:?}", b[0].turn);
+                assert_eq!(b[1].turn, [1.0, 0.0], "no projection: not turned");
+                assert_eq!((b[0].extent, b[0].colour), ([2.0, 1.0], 0xff00_00ff));
+                Ok(Ret::new(0, 0))
+            })
+        };
+        let run = entry::testing::run(&body, g, Regs { esp: STACK, ..Default::default() }, callee);
+        assert_eq!(run.result, Ok(Ret::new(0, 0)));
+        let made: Vec<_> = run.calls.iter().filter(|c| c.target == CHAIN_SAMPLE).map(|c| (c.ecx, c.esi)).collect();
+        let frame = STACK - CHAIN_FRAME;
+        assert_eq!(
+            made,
+            [(Some(SAMPLES), Some(frame + 0x100)), (Some(SAMPLES + SAMPLE), Some(frame + 0x100 + SAMPLE))]
+        );
+    }
+
+    #[test]
+    fn a_chain_longer_than_the_frame_is_refused() {
+        let call = SpriteCall { bitmap: 1, samples: 0, count: CHAIN_MAX + 1, image: 0, turn: [1.0, 0.0], chain: true, chain_option: false, depth: false };
+        let fut = move |cx: Cx| -> EntryFuture {
+            Box::pin(async move { Ok(Ret::new(u32::from(chained(&cx, &call).await? == Err("chain_count")), 0)) })
+        };
+        let g = guest_layout::testing::FakeGuest::new();
+        let run = guest_layout::entry::testing::run(&fut, g, guest_layout::entry::Regs::default(), |_, _| Default::default());
+        assert_eq!(run.result, Ok(Ret::new(1, 0)));
     }
 
     #[test]

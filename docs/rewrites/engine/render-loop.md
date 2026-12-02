@@ -265,7 +265,10 @@ vertical one). Rust builds the records and writes them once its byte arm is prov
   and layer 6 unless bit 4 of `0x004b9fe0` (then `0x0003c3c0`),
   `0x00025dc0`, `0x0002c340`; then for every kind `0x000c3e90`,
   `0x00036b50`, layer 15, `0x001595d0`, `0x00042b20(-13)` and the
-  transparents `0x0001e370` when the second argument's byte is set.
+  transparents `0x0001e370` when the second argument's byte is set. The
+  native views make the contrail walk `0x00042b20(-13)` and the
+  transparents' effect rows in Rust (`one_frame::effects`,
+  [native-particles.md](../native-render/objects/native-particles.md#contrails-light-volumes-and-lightning-in-the-native-views)).
 - **After** (not kind 2): `0x00025dc0` again, and with the fog byte
   `0x00485a76` set around it, the player object chain (`0x004b9ed8`,
   `0x00155760`, `0x0014ddc0`, `0x0014de70`, `0x000cbd50`, the shader tag
