@@ -72,6 +72,16 @@ fn boundary(mem: &mut dyn GuestMemory, producer: Producer, data: Option<u32>) {
     }
 }
 
+/// The host's draw of a dynamic upload Rust staged in place of the
+/// guest's `0x0004b220` (`crate::one_frame::effects`): `frame` holds the
+/// call as the helper's frame does (the return address, then its five
+/// stack arguments), `data` the builder's generated stream. Whether the
+/// host made the draw; false with no host.
+pub(crate) fn draw_staged(mem: &mut dyn GuestMemory, frame: u32, data: u32) -> bool {
+    let host = HOST.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    host.is_some_and(|h| h.try_dynamic(mem, frame, Some(data)))
+}
+
 struct DynamicTail {
     edi: u32,
     esi: u32,

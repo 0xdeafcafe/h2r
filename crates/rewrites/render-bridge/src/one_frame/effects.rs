@@ -86,10 +86,22 @@ pub const BEAM_ROWS: u32 = 0x0015_6e10;
 /// handler [`CONTRAIL_ROWS`], the builder `0x00042cf0`, the setup
 /// `0x00043720`).
 pub const CONTRAIL_QUEUE: u32 = 0x0004_3740;
-/// The dynamic upload `0x0004b220` the contrail handler draws through.
-pub const DYNAMIC_DRAW: u32 = 0x0004_b220;
 /// The contrail setup the queue gives its entries.
 pub const CONTRAIL_SETUP: u32 = 0x0004_3720;
+/// The ribbon builder the queue gives its entries (`0x00042cf0`, stdcall
+/// `(stream, bytes, context)`, `ret 0xc`).
+pub const CONTRAIL_BUILD: u32 = native_render::effect_geometry::CONTRAIL_BUILD;
+/// Where the contrail handler's call of the dynamic upload returns to.
+const CONTRAIL_RETURN: u32 = 0x0003_5b81;
+/// The dynamic upload's push words for a draw, its five header words
+/// included, are fewer than this (`0x0004b23e`).
+const PUSH_WORDS: u32 = 0x800;
+/// The staged upload's frame: its return address and five arguments,
+/// padded.
+const STAGE_FRAME: u32 = 0x20;
+/// Bytes [`stage_contrail`] stages below the frame's reserve: the frame,
+/// then the largest stream the upload draws.
+const STAGE: u32 = STAGE_FRAME + PUSH_WORDS * 4;
 /// The contrail walk `0x00042b20`'s mask at `0x0002c18b` (`push -13`):
 /// every channel layer but 2 and 3.
 pub const CONTRAIL_MASK: u32 = 0xffff_fff3;
@@ -108,7 +120,7 @@ pub const GUEST_CALLS: &[u32] = &[
     DEFINITION_OBJECT,
     DRAW,
     CONTRAIL_QUEUE,
-    DYNAMIC_DRAW,
+    CONTRAIL_BUILD,
     LIGHT_VOLUME_ROWS,
     LIGHTNING_ROWS,
 ];
@@ -312,16 +324,15 @@ fn channel_queued(m: &dyn GuestMemory, record: u32, definition: u32, channel: u3
 /// The contrail polygon handler `0x00035b00` for the entry data `data`
 /// (the entry's `+0x24`): the setup `[data]` with the vertex context
 /// `data + 0x1c` (`0x00043720`, whose material the host makes,
-/// `crate::effect_materials::contrail_setup`), then the dynamic upload
-/// `0x0004b220` (ECX the stride `[data + 0x14]`; `0`, the primitive
-/// `[data + 0xc]`, the count `[data + 0x18]`, the builder `[data + 4]`,
-/// the context), whose publish the host makes a ribbon of
-/// (`native_particles`, `EFFECT_PUBLISH`). The handler's device setup
-/// (`0x00016b10`, the declaration of `[data + 0x10]`, `0x0001c6b0`,
-/// `0x0001c710`, `0x0001cf50`) is not made: the ribbon takes its material
-/// from the setup's inputs and its format from the builder, not the
-/// device. A setup or a post (`[data + 8]`) the queue does not give is a
-/// gap and the row is not drawn.
+/// `crate::effect_materials::contrail_setup`), then what the dynamic
+/// upload `0x0004b220` does with it (ECX the stride `[data + 0x14]`; `0`,
+/// the primitive `[data + 0xc]`, the count `[data + 0x18]`, the builder
+/// `[data + 4]`, the context), made here: [`stage_contrail`]. The handler's
+/// device setup (`0x00016b10`, the declaration of `[data + 0x10]`,
+/// `0x0001c6b0`, `0x0001c710`, `0x0001cf50`) is not made: the ribbon takes
+/// its material from the setup's inputs and its format from the builder,
+/// not the device. A setup, a builder or a post (`[data + 8]`) the queue
+/// does not give is a gap and the row is not drawn.
 async fn draw_contrail(cx: &Cx, data: u32) -> Result<(), EntryError> {
     let words = cx.read(|m| -> Result<[u32; 7], MemFault> {
         let mut w = [0; 7];
@@ -331,9 +342,9 @@ async fn draw_contrail(cx: &Cx, data: u32) -> Result<(), EntryError> {
         Ok(w)
     })?;
     let [setup, builder, post, primitive, _declaration, stride, count] = words;
-    if (setup != 0 && setup != CONTRAIL_SETUP) || post != 0 {
+    if (setup != 0 && setup != CONTRAIL_SETUP) || post != 0 || builder != CONTRAIL_BUILD {
         crate::gap::once(format_args!(
-            "one_frame: contrail row setup {setup:#x} post {post:#x} not the queue's"
+            "one_frame: contrail row setup {setup:#x} builder {builder:#x} post {post:#x} not the queue's"
         ));
         return Ok(());
     }
@@ -341,13 +352,57 @@ async fn draw_contrail(cx: &Cx, data: u32) -> Result<(), EntryError> {
     if setup != 0 {
         cx.write(|m| crate::effect_materials::contrail_setup(m, context));
     }
-    let call = GuestCall::new(DYNAMIC_DRAW)
-        .ecx(stride)
-        .args([0, primitive, count, builder, context])
-        .reserve(fx::RESERVE);
-    cx.call(call).await?;
-    CONTRAIL_DRAWS.fetch_add(1, Ordering::Relaxed);
+    if stage_contrail(cx, Upload { stride, primitive, count, builder, context }).await? {
+        CONTRAIL_DRAWS.fetch_add(1, Ordering::Relaxed);
+    }
     Ok(())
+}
+
+/// The contrail polygon handler's call of the dynamic upload (`0x00035b7c`).
+#[derive(Clone, Copy)]
+struct Upload {
+    stride: u32,
+    primitive: u32,
+    count: u32,
+    builder: u32,
+    context: u32,
+}
+
+/// The dynamic upload `0x0004b220` for the contrail handler's call, without
+/// the push buffer. The guest reserves its words in the device's push
+/// buffer first (`0x0001cf50`, then `0x003fae10`, which reaches
+/// `D3D_MakeRequestedSpace`), and only then reaches the sites the host
+/// draws at (`EFFECT_QUAD_READY`, `EFFECT_PUBLISH`); the native views have
+/// no push buffer, so the reserve is a gap there. This stages the call
+/// below the frame's reserve instead ([`STAGE`]): the helper's frame (the
+/// return address `0x00035b81`, its five stack arguments) and a stream of
+/// the words its builder writes. A stream of `0x800` words or more with
+/// its five header words is drawn by neither (`0x0004b23e`). The builder
+/// (stdcall `(stream, bytes, context)`, `ret 0xc`) fills the stream, and
+/// the host draws it as `EFFECT_PUBLISH` would
+/// (`crate::native_particles::draw_staged`). Whether it was drawn.
+async fn stage_contrail(cx: &Cx, up: Upload) -> Result<bool, EntryError> {
+    let bytes = up.stride.wrapping_mul(up.count);
+    if (bytes >> 2) + 5 >= PUSH_WORDS {
+        return Ok(false);
+    }
+    let frame = cx.entry().esp.wrapping_sub(fx::RESERVE + STAGE);
+    let stream = frame.wrapping_add(STAGE_FRAME);
+    cx.write(|m| -> Result<(), MemFault> {
+        for (k, w) in [CONTRAIL_RETURN, 0, up.primitive, up.count, up.builder, up.context].into_iter().enumerate() {
+            m.set_u32(frame.wrapping_add(4 * k as u32), w)?;
+        }
+        Ok(())
+    })?;
+    let build = GuestCall::new(up.builder)
+        .args([stream, bytes, up.context])
+        .reserve(fx::RESERVE + STAGE);
+    cx.call(build).await?;
+    let drawn = cx.write(|m| crate::native_particles::draw_staged(m, frame, stream));
+    if !drawn {
+        crate::gap::once("one_frame: no host draws the contrail's stream");
+    }
+    Ok(drawn)
 }
 
 /// `0x00173c90` for `system` and `location`: `0x00174f80` (ESI the system)
@@ -466,6 +521,8 @@ mod tests {
     use super::*;
     use guest_layout::entry::{self, EntryFuture, Regs, Ret};
     use guest_layout::testing::FakeGuest;
+    /// The dynamic upload the contrail handler calls (`0x0004b220`).
+    use native_render::effect_geometry::DYNAMIC_DRAW;
 
     const STACK: u32 = 0x0030_0000;
     const ROWS: u32 = 0x0060_0000;
@@ -571,26 +628,63 @@ mod tests {
         assert!(channel_queued(&g, ARRAY + 0x100, SHOWN, 0, 1 << 3).unwrap(), "the shift takes five bits");
     }
 
-    struct Host(std::sync::atomic::AtomicU32);
+    /// A staged upload the host was handed: its frame's six words and its
+    /// stream.
+    type Staged = ([u32; 6], Vec<u32>);
+
+    #[derive(Default)]
+    struct Host {
+        cuts: std::sync::atomic::AtomicU32,
+        staged: std::sync::Mutex<Vec<Staged>>,
+    }
     impl crate::native_particles::Host for Host {
+        fn try_dynamic(&self, mem: &mut dyn GuestMemory, esp: u32, data: Option<u32>) -> bool {
+            let data = data.expect("a staged upload is a publish");
+            let frame: [u32; 6] = std::array::from_fn(|k| mem.u32(esp + 4 * k as u32).unwrap());
+            let words = frame[3] * 0x18 / 4;
+            let stream = (0..words).map(|k| mem.u32(data + 4 * k).unwrap()).collect();
+            self.staged.lock().unwrap().push((frame, stream));
+            true
+        }
         fn material_cut(&self, _: &mut dyn GuestMemory, kind: crate::effect_materials::Kind) -> Result<(), &'static str> {
             assert_eq!(kind, crate::effect_materials::Kind::Contrail);
-            self.0.fetch_add(1, Ordering::Relaxed);
+            self.cuts.fetch_add(1, Ordering::Relaxed);
             Ok(())
         }
         fn publish(&self, _: &mut dyn GuestMemory, _: crate::native_particles::Producer, _: u32) {}
         fn finish(&self, _: &mut dyn GuestMemory, _: crate::native_particles::Producer) {}
     }
 
+    /// The push-buffer reserve `0x0004b220` runs before its builder
+    /// (`0x0001cf50`, `0x003fae10`): in the native views it reaches
+    /// `D3D_MakeRequestedSpace`, which has no device, so any of them faults.
+    /// The builder writes its word index plus the context, for each word.
+    fn contrail_callee(c: &GuestCall, m: &mut dyn GuestMemory) -> Regs {
+        assert!(
+            ![DYNAMIC_DRAW, 0x0001_cf50, 0x003f_ae10, 0x003f_aae0].contains(&c.target),
+            "the push reserve {:#x} ran: D3D_MakeRequestedSpace has no device in the native views",
+            c.target
+        );
+        if c.target == CONTRAIL_BUILD {
+            let [stream, bytes, context] = c.args[..] else { panic!("builder args {:?}", c.args) };
+            for k in 0..bytes / 4 {
+                m.set_u32(stream + 4 * k, context + k).unwrap();
+            }
+        }
+        callee(c, m)
+    }
+
     /// The rows are drawn by their handler in the dispatch's order: a
-    /// contrail through its setup's material and the dynamic upload with
-    /// the polygon handler's arguments, a light volume and a lightning by
-    /// their own handler with the payload; a beam is a gap.
+    /// contrail through its setup's material and its builder into a stream
+    /// the host draws (the dynamic upload's push reserve never runs), a
+    /// light volume and a lightning by their own handler with the payload;
+    /// a beam is a gap.
     #[test]
     fn contrail_light_volume_and_lightning_rows_are_drawn_by_their_handler() {
-        let host = std::sync::Arc::new(Host(0.into()));
+        let host = std::sync::Arc::new(Host::default());
         crate::native_particles::set_host(host.clone());
         let mut g = guest();
+        g.map(STACK - 0x4000, 0x3000);
         g.put_u32(lists::SORTED_COUNT, 5);
         let handlers = [(0, LIGHTNING_ROWS, -4.0), (1, CONTRAIL_ROWS, -5.0), (2, BEAM_ROWS, -3.0), (3, LIGHT_VOLUME_ROWS, -2.0), (4, CONTRAIL_ROWS, -1.0)];
         for (i, handler, depth) in handlers {
@@ -612,26 +706,67 @@ mod tests {
                 Ok(Ret::new(0, 0))
             })
         };
-        let run = entry::testing::run(&body, g, Regs { esp: STACK, ..Default::default() }, callee);
+        let run = entry::testing::run(&body, g, Regs { esp: STACK, ..Default::default() }, contrail_callee);
         assert_eq!(run.result, Ok(Ret::new(0, 0)));
         let data = |i: u32| ROWS + i * lists::SORTED_ENTRY + 0x24;
+        let stream = STACK - fx::RESERVE - STAGE + STAGE_FRAME;
         let drawn: Vec<_> = run
             .calls
             .iter()
-            .filter(|c| [DYNAMIC_DRAW, LIGHT_VOLUME_ROWS, LIGHTNING_ROWS, BEAM_ROWS].contains(&c.target))
-            .map(|c| (c.target, c.ecx, c.args.clone()))
+            .filter(|c| [CONTRAIL_BUILD, LIGHT_VOLUME_ROWS, LIGHTNING_ROWS, BEAM_ROWS].contains(&c.target))
+            .map(|c| (c.target, c.args.clone()))
             .collect();
         assert_eq!(
             drawn,
             [
-                (DYNAMIC_DRAW, Some(0x18), vec![0, 4, 8, 0x0004_2cf0, data(1) + 0x1c]),
-                (LIGHTNING_ROWS, None, vec![data(0)]),
-                (LIGHT_VOLUME_ROWS, None, vec![data(3)]),
-                (DYNAMIC_DRAW, Some(0x18), vec![0, 4, 6, 0x0004_2cf0, data(4) + 0x1c]),
+                (CONTRAIL_BUILD, vec![stream, 8 * 0x18, data(1) + 0x1c]),
+                (LIGHTNING_ROWS, vec![data(0)]),
+                (LIGHT_VOLUME_ROWS, vec![data(3)]),
+                (CONTRAIL_BUILD, vec![stream, 6 * 0x18, data(4) + 0x1c]),
             ],
             "farthest first; the beam is not called"
         );
-        assert_eq!(host.0.load(Ordering::Relaxed), 1, "the material of the one setup");
+        let build = run.calls.iter().find(|c| c.target == CONTRAIL_BUILD).unwrap();
+        assert!(build.esp(STACK) < stream - STAGE_FRAME, "the builder's frame is below the staged upload");
+        let staged = host.staged.lock().unwrap().clone();
+        let expected = |i: u32, count: u32| {
+            let context = data(i) + 0x1c;
+            ([CONTRAIL_RETURN, 0, 4, count, CONTRAIL_BUILD, context], (0..count * 6).map(|k| context + k).collect::<Vec<_>>())
+        };
+        assert_eq!(staged, [expected(1, 8), expected(4, 6)], "the helper's frame and the builder's stream, as EFFECT_PUBLISH hands them");
+        assert_eq!(host.cuts.load(Ordering::Relaxed), 1, "the material of the one setup");
+    }
+
+    /// A stream of `0x800` push words or more with its header is drawn by
+    /// neither the guest's upload nor here: the builder is not called.
+    #[test]
+    fn a_contrail_stream_past_the_push_limit_is_not_built() {
+        let host = std::sync::Arc::new(Host::default());
+        crate::native_particles::set_host(host.clone());
+        let mut g = guest();
+        g.map(STACK - 0x4000, 0x3000);
+        g.put_u32(lists::SORTED_COUNT, 1).put_u32(ROWS + 0x20, CONTRAIL_ROWS);
+        // 0x154 vertices of 0x18 bytes: 0x7f8 words, 0x7fd with the header.
+        let data = ROWS + 0x24;
+        for (k, w) in [0, CONTRAIL_BUILD, 0, 4, 0x28, 0x18, 0x154].into_iter().enumerate() {
+            g.put_u32(data + 4 * k as u32, w);
+        }
+        let run = entry::testing::run(&body0, g, Regs { esp: STACK, ..Default::default() }, contrail_callee);
+        assert_eq!(run.result, Ok(Ret::new(0, 0)));
+        assert_eq!(run.calls.iter().filter(|c| c.target == CONTRAIL_BUILD).count(), 1, "0x7fd words are drawn");
+        let mut g = run.guest;
+        g.put_u32(data + 0x18, 0x155);
+        let run = entry::testing::run(&body0, g, Regs { esp: STACK, ..Default::default() }, contrail_callee);
+        assert_eq!(run.result, Ok(Ret::new(0, 0)));
+        assert!(run.calls.iter().all(|c| c.target != CONTRAIL_BUILD), "0x800 words are not");
+        assert_eq!(host.staged.lock().unwrap().len(), 1);
+    }
+
+    fn body0(cx: Cx) -> EntryFuture {
+        Box::pin(async move {
+            draw(&cx, 0, 0).await?;
+            Ok(Ret::new(0, 0))
+        })
     }
 
     /// A contrail row whose setup or post is not the queue's is a gap and

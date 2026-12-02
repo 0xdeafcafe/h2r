@@ -59,7 +59,10 @@ Code evidence from the owner's executable, inspected with `h2 disasm`:
   count, builder and context on the stack. Only mode zero is admitted.
   The primitive index is resolved through the live table at `0x0043fdc0`;
   it is not assumed to be the NV2A topology. Its push-size limit is checked
-  before allocation. The original callback and allocator still run.
+  before allocation. Where the guest helper runs, its callback and
+  allocator run; for the native views' contrails `one_frame::effects`
+  makes the helper's work without the allocator (the push reserve is a
+  D3D gap there) and runs only the callback.
 - `0x00052040` calls the same upload helper with builder `0x00052020`,
   which copies four 20-byte FLOAT3/FLOAT2 vertices. These effect quads are
   admitted only with a proven declaration and strip/fan/quad topology.
@@ -479,16 +482,29 @@ at `0x0002c19a`):
 - A contrail row (handler `0x00035b00`, `draw_contrail`): the setup
   `[data]` (`0x00043720`) with the context `data + 0x1c` is made by
   `effect_materials::contrail_setup`, which holds the setup's inputs for
-  that context and has the host make the material. Then the dynamic upload
-  `0x0004b220` runs as a guest call (ECX the stride `[data + 0x14]`; 0,
-  the primitive `[data + 0xc]`, the count `[data + 0x18]`, the builder
-  `[data + 4]`, the context). Its publish (`EFFECT_PUBLISH`) makes the
-  ribbon item (`native_effect_items`), as when the guest handler ran.
-  The handler's device setup (`0x00016b10`, the declaration, `0x0001c6b0`,
-  `0x0001c710`, `0x0001cf50`) is not made: `0x0001c710` reaches D3D gaps,
-  and the ribbon takes its material from the setup's inputs and its
-  format from the builder. A setup other than `0x00043720`, or a post
-  (`[data + 8]`), is a gap and the row is not drawn.
+  that context and has the host make the material. Then what the dynamic
+  upload `0x0004b220` does with the handler's call (ECX the stride
+  `[data + 0x14]`; 0, the primitive `[data + 0xc]`, the count
+  `[data + 0x18]`, the builder `[data + 4]`, the context) is made in Rust
+  (`stage_contrail`), not by calling it: the guest helper reserves its
+  words in the device's push buffer (`0x0001cf50`, then `0x003fae10`,
+  which reaches `D3D_MakeRequestedSpace`) before it reaches
+  `EFFECT_QUAD_READY` or `EFFECT_PUBLISH`, and the native views have no
+  push buffer, so the reserve is a D3D gap. `stage_contrail` writes the
+  helper's frame (the return address `0x00035b81` and its five stack
+  arguments) below the frame's reserve, with room under it for the
+  largest stream the helper draws (fewer than `0x800` words with its five
+  header words, `0x0004b23e`; a longer one is drawn by neither). The
+  builder (stdcall `(stream, bytes, context)`) runs as a guest call into
+  that stream, and the host draws it as `EFFECT_PUBLISH` hands it
+  (`native_particles::draw_staged`, then `Host::try_dynamic`), which makes
+  the ribbon item (`native_effect_items`). The handler's device setup
+  (`0x00016b10`, the declaration, `0x0001c6b0`, `0x0001c710`,
+  `0x0001cf50`) is not made: `0x0001c710` reaches D3D gaps, and the ribbon
+  takes its material from the setup's inputs and its format from the
+  builder. A setup other than `0x00043720`, a builder other than
+  `0x00042cf0`, or a post (`[data + 8]`), is a gap and the row is not
+  drawn.
 - A light volume row (`0x0004f010`) or a lightning row (`0x000508d0`):
   its handler runs as a guest call with the payload. It reaches the sprite
   leaf `0x0004f7e0` ([Billboards](#billboards)), and the lightning reaches
@@ -500,7 +516,9 @@ at `0x0002c19a`):
 - Tests: `one_frame::effects::tests`
   (`the_contrail_walk_queues_the_masked_channels_of_two_points_or_more`,
   `contrail_light_volume_and_lightning_rows_are_drawn_by_their_handler`,
-  `a_contrail_row_not_the_queues_is_not_drawn`).
+  `a_contrail_stream_past_the_push_limit_is_not_built`,
+  `a_contrail_row_not_the_queues_is_not_drawn`; their guest faults on a
+  call of `0x0004b220`, `0x0001cf50`, `0x003fae10` or `0x003faae0`).
 
 #### Walking a system's particles
 
