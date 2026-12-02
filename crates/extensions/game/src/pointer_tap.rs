@@ -7,7 +7,6 @@
 //! press/release pair. A click holds A once the focus is on the hovered
 //! widget, and gives up after [`CLICK_MS`]. The wheel is one step; the
 //! hover rests until the pointer moves again.
-#![allow(dead_code)] // Wired by the pointer's input lane and the agent lane.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
@@ -57,6 +56,51 @@ pub trait PointerSource: Send {
     fn output(&self) -> (u32, u32);
     /// `menu_up`: whether a guest menu takes the pad, published every read.
     fn publish_menu_up(&mut self, up: bool);
+}
+
+/// [`PointerSource`] over `input::pointer`: the active slot's position,
+/// motion (a changed `motion_seq`), button edges and wheel notches.
+pub struct InputPointer {
+    seen: Option<(input::pointer::PointerId, u32)>,
+    /// The game frame's size now; the 4:3 canvas size without a renderer.
+    output: Option<crate::run_opts::NativeSize>,
+}
+
+impl InputPointer {
+    pub fn new(output: Option<crate::run_opts::NativeSize>) -> Self {
+        Self { seen: None, output }
+    }
+}
+
+impl PointerSource for InputPointer {
+    fn read(&mut self) -> Option<PointerInput> {
+        use input::pointer::{self, Button};
+        let id = pointer::active();
+        let seq = pointer::motion_seq(id);
+        let moved = self.seen.is_some_and(|(i, s)| i != id || s != seq);
+        self.seen = Some((id, seq));
+        let edges = pointer::take_edges(id);
+        let edge = |b| match (edges.pressed(b), edges.released(b)) {
+            (true, _) => Some(true),
+            (false, true) => Some(false),
+            _ => None,
+        };
+        Some(PointerInput {
+            pos: pointer::pos(id),
+            moved,
+            primary_edge: edge(Button::Primary),
+            secondary_edge: edge(Button::Secondary),
+            scroll: pointer::take_scroll(id).round() as i32,
+        })
+    }
+
+    fn output(&self) -> (u32, u32) {
+        self.output.as_ref().map_or((640, 480), |f| f())
+    }
+
+    fn publish_menu_up(&mut self, up: bool) {
+        input::pointer::set_menu_up(up);
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

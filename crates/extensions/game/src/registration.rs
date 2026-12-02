@@ -841,6 +841,17 @@ pub fn register_late_for_profile(
     // the agent's tap, over a recording's or replay's, so a recording logs the
     // pad the guest got and a replay overwrites it.
     crate::superbounce_assist::install_tap(xa);
+    // The menu pointer's tap (pointer_tap.rs): installed after the assist, so
+    // it sits over it and, like it, under the agent's tap and over a
+    // recording's or replay's. A recording logs the pad with the pointer's
+    // bits in it and a replay overwrites them, so a film replays the same
+    // menu presses without the pointer. The assist only steers in a
+    // superbounce match, which has no menu, so the two never both act.
+    #[cfg(feature = "gpu")]
+    let pointer_output = i.output.clone();
+    #[cfg(not(feature = "gpu"))]
+    let pointer_output = None;
+    crate::pointer_tap::install_tap(xa, Box::new(crate::pointer_tap::InputPointer::new(pointer_output)));
     // H2_AGENT=<socket>: the agent API (agent_glue.rs, docs/extensions/agent/agent-api.md).
     let agent = match i.agent {
         // Over TCP (the Xbox app) a refused port must not stop the game:

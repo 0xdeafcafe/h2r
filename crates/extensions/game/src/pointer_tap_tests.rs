@@ -319,3 +319,22 @@ fn a_screen_change_drops_the_pending_goal() {
 fn unused_dir_constant_matches_the_pad() {
     assert_eq!(UP, Dir::Up.bits());
 }
+
+#[test]
+fn input_pointer_drives_the_pad_bits() {
+    use input::pointer::{self, Button, PointerId};
+    let (m, _) = fixture();
+    let mut tap = PointerTap::new(None, Box::new(InputPointer::new(None)));
+    // The first read learns the motion count and finds nothing to do.
+    assert_eq!(tap.bits(&m), 0);
+    assert!(pointer::menu_up());
+    // The mouse lands on row 2 and clicks: the focus is walked first.
+    pointer::set_pos(PointerId::Mouse, Some([320.0 / 640.0, 240.0 / 480.0]));
+    pointer::set_button(PointerId::Mouse, Button::Primary, true);
+    assert_eq!(tap.bits(&m), DOWN);
+    // Edges and motion are taken once.
+    let mut source = InputPointer::new(None);
+    assert!(!source.read().unwrap().moved);
+    assert_eq!(source.read().unwrap().primary_edge, None);
+    assert_eq!(source.output(), (640, 480));
+}
