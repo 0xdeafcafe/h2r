@@ -7,13 +7,31 @@
 // images come back as EGLImages wrapped into textures.
 #include "h2quest.h"
 
+// The platform header declares the Android loader binding and the ES
+// graphics types only under these; the OES image-target entry point
+// comes with GL_GLEXT_PROTOTYPES. The passthrough calls are extension
+// functions: they resolve off the instance, not at link time.
+#define XR_USE_PLATFORM_ANDROID 1
+#define XR_USE_GRAPHICS_API_OPENGL_ES 1
+#define GL_GLEXT_PROTOTYPES 1
+
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 #include <GLES2/gl2ext.h>
 #include <math.h>
 #include <openxr/openxr.h>
 #include <openxr/openxr_platform.h>
+#include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
+
+static PFN_xrCreatePassthroughFB xrCreatePassthroughFB_fn;
+static PFN_xrCreatePassthroughLayerFB xrCreatePassthroughLayerFB_fn;
+
+// The loader exports this; its header prototype hides behind the
+// extension-prototypes gate, so it is spelled here.
+XRAPI_ATTR XrResult XRAPI_CALL
+xrInitializeLoaderKHR(const XrLoaderInitInfoBaseHeaderKHR *loader_init);
 
 // the pieces gl.c owns
 int gl_init(void);
@@ -50,6 +68,7 @@ static XrPassthroughLayerFB g_passthrough_layer;
 static float g_screen_pos[3] = {0.0f, 1.55f, -2.4f};
 static float g_screen_quat[4] = {0, 0, 0, 1};
 static float g_screen_width = 2.4f;
+static XrEnvironmentBlendMode g_blend = XR_ENVIRONMENT_BLEND_MODE_OPAQUE;
 
 static const char *xrstr(XrResult r) {
     static char buf[64]; // one caller thread; outlives the log line
@@ -61,12 +80,26 @@ static const char *xrstr(XrResult r) {
     do {                                                                      \
         XrResult r_ = (call);                                                 \
         if (r_ != XR_SUCCESS) {                                               \
-            LOGE("%s: %s", #call, xrstr(r_));                                 \
+            LOGE("%s: %d %s", #call, (int)r_, xrstr(r_));                     \
             return -1;                                                        \
         }                                                                     \
     } while (0)
 
 static int make_instance(void) {
+    // Android needs the loader told about the JVM before anything else:
+    // its runtime discovery queries the broker through this context.
+    XrLoaderInitInfoAndroidKHR loader_init = {
+        .type = XR_TYPE_LOADER_INIT_INFO_ANDROID_KHR,
+        .applicationVM = g.vm,
+        .applicationContext = g.context,
+    };
+    XrResult r = xrInitializeLoaderKHR(
+        (const XrLoaderInitInfoBaseHeaderKHR *)&loader_init);
+    if (r != XR_SUCCESS) {
+        LOGE("xrInitializeLoader: %d %s", (int)r, xrstr(r));
+        return -1;
+    }
+
     XrInstanceCreateInfoAndroidKHR android = {
         .type = XR_TYPE_INSTANCE_CREATE_INFO_ANDROID_KHR,
         .applicationVM = g.vm,
@@ -78,7 +111,7 @@ static int make_instance(void) {
     };
     strcpy(info.applicationInfo.applicationName, "h2quest");
     info.applicationInfo.applicationVersion = 1;
-    strcpy(info.engineInfo.engineName, "none");
+    strcpy(info.applicationInfo.engineName, "none");
     info.applicationInfo.apiVersion = XR_CURRENT_API_VERSION;
 
     // The passthrough extension is asked of the runtime, not of the
@@ -87,18 +120,21 @@ static int make_instance(void) {
     uint32_t next = 0;
     if (xrEnumerateInstanceExtensionProperties(NULL, 0, &next, NULL) ==
         XR_SUCCESS) {
-        XrExtensionProperties props[16] = {0};
-        for (unsigned i = 0; i < 16; i++)
-            props[i].type = XR_TYPE_EXTENSION_PROPERTIES;
-        if (next < 16) {
-            xrEnumerateInstanceExtensionProperties(NULL, next, &next, props);
-            for (unsigned i = 0; i < next; i++) {
-                if (!strcmp(props[i].extensionName,
-                            XR_FB_PASSTHROUGH_EXTENSION_NAME)) {
-                    passthrough = true;
-                    break;
+        XrExtensionProperties *props = calloc(next, sizeof(*props));
+        if (props) {
+            for (unsigned i = 0; i < next; i++)
+                props[i].type = XR_TYPE_EXTENSION_PROPERTIES;
+            uint32_t got = 0;
+            if (xrEnumerateInstanceExtensionProperties(NULL, next, &got,
+                                                       props) == XR_SUCCESS)
+                for (unsigned i = 0; i < got; i++) {
+                    if (!strcmp(props[i].extensionName,
+                                XR_FB_PASSTHROUGH_EXTENSION_NAME)) {
+                        passthrough = true;
+                        break;
+                    }
                 }
-            }
+            free(props);
         }
     }
 
@@ -108,11 +144,18 @@ static int make_instance(void) {
     info.enabledExtensionNames = exts;
 
     CHK(xrCreateInstance(&info, &g_instance));
+    if (passthrough) {
+        xrGetInstanceProcAddr(g_instance, "xrCreatePassthroughFB",
+            (PFN_xrVoidFunction *)&xrCreatePassthroughFB_fn);
+        xrGetInstanceProcAddr(g_instance, "xrCreatePassthroughLayerFB",
+            (PFN_xrVoidFunction *)&xrCreatePassthroughLayerFB_fn);
+    }
     LOGI("xr: instance up (passthrough %d)", passthrough);
     return passthrough ? 0 : 1; // 1: up, but no passthrough
 }
 
 static int make_session(XrSystemId system, bool passthrough) {
+    (void)passthrough; // the passthrough object is made after the session
     XrGraphicsBindingOpenGLESAndroidKHR binding = {
         .type = XR_TYPE_GRAPHICS_BINDING_OPENGL_ES_ANDROID_KHR,
         .display = gl_display(),
@@ -123,13 +166,6 @@ static int make_session(XrSystemId system, bool passthrough) {
         .next = &binding,
         .systemId = system,
     };
-    if (passthrough) {
-        si.next = &(XrSessionCreateInfoPassthroughFB){
-            .type = XR_TYPE_SESSION_CREATE_INFO_PASSTHROUGH_FB,
-            .next = &binding,
-            .flags = XR_SESSION_CREATE_PASSTHROUGH_BIT_FB,
-        };
-    }
     CHK(xrCreateSession(g_instance, &si, &g_session));
 
     XrReferenceSpaceCreateInfo rs = {
@@ -173,8 +209,25 @@ static int make_swapchain(XrSystemId system) {
     };
     CHK(xrCreateSwapchain(g_session, &sci, &g_swapchain));
 
-    // Each image is an EGLImage: wrap it into a texture once, the frame
-    // renders into that texture through the framebuffer.
+    // Blend modes are the runtime's to offer; OPAQUE is what a Quest
+    // gives and what we take.
+    uint32_t blends = 0;
+    CHK(xrEnumerateEnvironmentBlendModes(g_instance, system,
+                                         XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO,
+                                         0, &blends, NULL));
+    if (blends > 0) {
+        XrEnvironmentBlendMode modes[4];
+        if (blends > 4)
+            blends = 4;
+        CHK(xrEnumerateEnvironmentBlendModes(g_instance, system,
+                                             XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO,
+                                             blends, &blends, modes));
+        g_blend = modes[0];
+    }
+    LOGI("xr: blend mode %u", (unsigned)g_blend);
+
+    // The ES binding's swapchain images are GL texture names already;
+    // the frame renders into the acquired one through the framebuffer.
     XrSwapchainImageOpenGLESKHR images[3] = {
         {.type = XR_TYPE_SWAPCHAIN_IMAGE_OPENGL_ES_KHR},
         {.type = XR_TYPE_SWAPCHAIN_IMAGE_OPENGL_ES_KHR},
@@ -182,11 +235,8 @@ static int make_swapchain(XrSystemId system) {
     };
     CHK(xrEnumerateSwapchainImages(g_swapchain, 3, &g_image_count,
                                    (XrSwapchainImageBaseHeader *)images));
-    for (uint32_t i = 0; i < g_image_count; i++) {
-        glGenTextures(1, &g_image_textures[i]);
-        glBindTexture(GL_TEXTURE_2D, g_image_textures[i]);
-        glEGLImageTargetTexture2DOES(GL_TEXTURE_2D, images[i].image);
-    }
+    for (uint32_t i = 0; i < g_image_count; i++)
+        g_image_textures[i] = images[i].image;
     glGenFramebuffers(1, &g_framebuffer);
     LOGI("xr: swapchain %ux%u, %u images", g_swap_w, g_swap_h, g_image_count);
     return 0;
@@ -206,33 +256,56 @@ static int make_actions(void) {
     strcpy(ai.actionName, "recenter");
     strcpy(ai.localizedActionName, "recenter");
     CHK(xrCreateAction(g_actions, &ai, &g_trigger));
+
+    // Bindings are suggested before the sets attach: after attaching,
+    // suggestions are refused. The controller profile's name moved with
+    // the hardware generations, so each is tried and none is fatal -
+    // recenter is the only thing the trigger buys.
+    static const char *profiles[] = {
+        "/interaction_profiles/oculus/touch_controller",
+        "/interaction_profiles/by/meta/quest_controller",
+        "/interaction_profiles/by/meta/touch_plus",
+    };
+    bool bound = false;
+    for (unsigned p = 0; p < 3 && !bound; p++) {
+        XrPath profile, left, right;
+        if (xrStringToPath(g_instance, profiles[p], &profile) != XR_SUCCESS)
+            continue;
+        if (xrStringToPath(g_instance, "/user/hand/left/input/trigger/click",
+                           &left) != XR_SUCCESS)
+            continue;
+        if (xrStringToPath(g_instance, "/user/hand/right/input/trigger/click",
+                           &right) != XR_SUCCESS)
+            continue;
+        XrActionSuggestedBinding bindings[2] = {
+            {.action = g_trigger, .binding = left},
+            {.action = g_trigger, .binding = right},
+        };
+        XrResult r = xrSuggestInteractionProfileBindings(g_instance,
+            &(XrInteractionProfileSuggestedBinding){
+                .type = XR_TYPE_INTERACTION_PROFILE_SUGGESTED_BINDING,
+                .interactionProfile = profile,
+                .countSuggestedBindings = 2,
+                .suggestedBindings = bindings});
+        bound = r == XR_SUCCESS;
+        if (!bound)
+            LOGW("bindings on %s: %d %s", profiles[p], (int)r, xrstr(r));
+    }
+    if (!bound)
+        LOGW("no trigger binding; recenter falls back to none");
+
     CHK(xrAttachSessionActionSets(g_session,
         &(XrSessionActionSetsAttachInfo){
             .type = XR_TYPE_SESSION_ACTION_SETS_ATTACH_INFO,
             .countActionSets = 1,
             .actionSets = &g_actions}));
-
-    XrPath profile;
-    XrPath trigger_path;
-    xrStringToPath(g_instance, "/interaction_profiles/oculus/touch_controller", &profile);
-    XrActionSuggestedBinding bindings[2];
-    xrStringToPath(g_instance, "/user/hand/left/input/trigger/click", &trigger_path);
-    bindings[0] = (XrActionSuggestedBinding){.action = g_trigger, .binding = trigger_path};
-    xrStringToPath(g_instance, "/user/hand/right/input/trigger/click", &trigger_path);
-    bindings[1] = (XrActionSuggestedBinding){g_trigger, trigger_path};
-    CHK(xrSuggestInteractionProfileBindings(g_instance,
-        &(XrInteractionProfileSuggestedBinding){
-            .type = XR_TYPE_INTERACTION_PROFILE_SUGGESTED_BINDING,
-            .interactionProfile = profile,
-            .countSuggestedBindings = 2,
-            .suggestedBindings = bindings}));
     return 0;
 }
 
 static int start_passthrough(bool passthrough) {
     if (!passthrough)
         return 1;
-    XrResult r = xrCreatePassthroughFB(g_session,
+    XrResult r = xrCreatePassthroughFB_fn(g_session,
         &(XrPassthroughCreateInfoFB){
             .type = XR_TYPE_PASSTHROUGH_CREATE_INFO_FB,
             .flags = XR_PASSTHROUGH_IS_RUNNING_AT_CREATION_BIT_FB},
@@ -241,7 +314,7 @@ static int start_passthrough(bool passthrough) {
         LOGW("passthrough create: %s", xrstr(r));
         return 1;
     }
-    r = xrCreatePassthroughLayerFB(g_session,
+    r = xrCreatePassthroughLayerFB_fn(g_session,
         &(XrPassthroughLayerCreateInfoFB){
             .type = XR_TYPE_PASSTHROUGH_LAYER_CREATE_INFO_FB,
             .passthrough = g_passthrough,
@@ -301,6 +374,25 @@ int xr_run(void) {
         &system));
     if (gl_init() != 0)
         return -1;
+
+    // The ES binding asks its graphics requirements before the session.
+    {
+        PFN_xrGetOpenGLESGraphicsRequirementsKHR requirements;
+        xrGetInstanceProcAddr(g_instance, "xrGetOpenGLESGraphicsRequirementsKHR",
+                              (PFN_xrVoidFunction *)&requirements);
+        if (!requirements) {
+            LOGE("no xrGetOpenGLESGraphicsRequirementsKHR");
+            return -1;
+        }
+        XrGraphicsRequirementsOpenGLESKHR req = {
+            .type = XR_TYPE_GRAPHICS_REQUIREMENTS_OPENGL_ES_KHR};
+        XrResult r = requirements(g_instance, system, &req);
+        if (r != XR_SUCCESS) {
+            LOGE("graphics requirements: %d %s", (int)r, xrstr(r));
+            return -1;
+        }
+    }
+
     if (make_session(system, has_passthrough == 0) != 0)
         return -1;
     if (make_swapchain(system) != 0)
@@ -321,17 +413,54 @@ int xr_run(void) {
         return -1;
 
     float last_yaw = 0, last_pitch = 0;
-    bool have_pose = false, screen_placed = false;
+    bool have_pose = false, screen_placed = false, running = false;
 
     while (!g.quit) {
+        // The session's events come first: READY is answered with the
+        // begin, STOPPING ends us.
+        XrEventDataBuffer ev = {.type = XR_TYPE_EVENT_DATA_BUFFER};
+        while (xrPollEvent(g_instance, &ev) == XR_SUCCESS) {
+            if (ev.type == XR_TYPE_EVENT_DATA_SESSION_STATE_CHANGED) {
+                XrEventDataSessionStateChanged *s =
+                    (XrEventDataSessionStateChanged *)&ev;
+                g_state = s->state;
+                LOGI("xr: session state %u", g_state);
+                if (g_state == XR_SESSION_STATE_READY && !running) {
+                    XrResult r = xrBeginSession(g_session,
+                        &(XrSessionBeginInfo){
+                            .type = XR_TYPE_SESSION_BEGIN_INFO,
+                            .primaryViewConfigurationType =
+                                XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO});
+                    if (r == XR_SUCCESS) {
+                        running = true;
+                    } else {
+                        LOGE("xrBeginSession: %d %s", (int)r, xrstr(r));
+                    }
+                }
+                if (g_state == XR_SESSION_STATE_STOPPING) {
+                    xrEndSession(g_session);
+                    return 0;
+                }
+            }
+            ev = (XrEventDataBuffer){.type = XR_TYPE_EVENT_DATA_BUFFER};
+        }
+        if (!running) {
+            usleep(100000);
+            continue;
+        }
+
         XrFrameWaitInfo wait = {.type = XR_TYPE_FRAME_WAIT_INFO};
         XrFrameState frame = {.type = XR_TYPE_FRAME_STATE};
-        CHK(xrWaitFrame(g_session, &wait, &frame));
+        XrResult wr = xrWaitFrame(g_session, &wait, &frame);
+        if (wr != XR_SUCCESS) {
+            LOGW("xrWaitFrame: %d %s", (int)wr, xrstr(wr));
+            running = false;
+            continue;
+        }
         CHK(xrBeginFrame(g_session,
             &(XrFrameBeginInfo){.type = XR_TYPE_FRAME_BEGIN_INFO}));
 
-        if (frame.shouldRender && g_state != XR_SESSION_STATE_FOCUSED_HIDDEN &&
-            g_state != XR_SESSION_STATE_STOPPING) {
+        if (frame.shouldRender && g_state != XR_SESSION_STATE_STOPPING) {
             XrViewState vstate = {.type = XR_TYPE_VIEW_STATE};
             XrView views[2] = {
                 {.type = XR_TYPE_VIEW},
@@ -353,29 +482,36 @@ int xr_run(void) {
                         .type = XR_TYPE_FRAME_END_INFO,
                         .displayTime = frame.predictedDisplayTime,
                         .environmentBlendMode =
-                            XR_ENVIRONMENT_BLEND_MODE_ALPHA_BLEND,
+                            g_blend,
                         .layerCount = 0,
                         .layers = NULL}));
                 continue;
             }
 
-            // the trigger recenters both the screen and the game's head
-            CHK(xrSyncActions(g_session,
+            // The trigger recenters both the screen and the game's head.
+            // Syncing is refused until the session has focus - nobody
+            // wearing the headset is not fatal, just quiet.
+            XrResult sr = xrSyncActions(g_session,
                 &(XrActionsSyncInfo){
                     .type = XR_TYPE_ACTIONS_SYNC_INFO,
                     .countActiveActionSets = 1,
                     .activeActionSets = &(XrActiveActionSet){
-                        .actionSet = g_actions, .subactionPath = XR_NULL_PATH}}));
-            XrActionStateBoolean trig = {
-                .type = XR_TYPE_ACTION_STATE_BOOLEAN};
-            CHK(xrGetActionStateBoolean(g_session,
-                &(XrActionStateGetInfo){
-                    .type = XR_TYPE_ACTION_STATE_GET_INFO,
-                    .action = g_trigger},
-                &trig));
-            if (trig.isActive && trig.currentState && !trig.wasActive) {
-                stream_send_recenter();
-                screen_ahead(&views[0].pose, 2.4f);
+                        .actionSet = g_actions, .subactionPath = XR_NULL_PATH}});
+            if (sr == XR_SUCCESS) {
+                XrActionStateBoolean trig = {
+                    .type = XR_TYPE_ACTION_STATE_BOOLEAN};
+                CHK(xrGetActionStateBoolean(g_session,
+                    &(XrActionStateGetInfo){
+                        .type = XR_TYPE_ACTION_STATE_GET_INFO,
+                        .action = g_trigger},
+                    &trig));
+                if (trig.isActive && trig.currentState &&
+                    trig.changedSinceLastSync) {
+                    stream_send_recenter();
+                    screen_ahead(&views[0].pose, 2.4f);
+                }
+            } else if (sr != XR_SESSION_NOT_FOCUSED) {
+                LOGW("xrSyncActions: %d %s", (int)sr, xrstr(sr));
             }
 
             // the head's motion, posted as deltas like the page posts it
@@ -471,7 +607,7 @@ int xr_run(void) {
                 &(XrFrameEndInfo){
                     .type = XR_TYPE_FRAME_END_INFO,
                     .displayTime = frame.predictedDisplayTime,
-                    .environmentBlendMode = XR_ENVIRONMENT_BLEND_MODE_ALPHA_BLEND,
+                    .environmentBlendMode = g_blend,
                     .layerCount = nlayers,
                     .layers = layers}));
         } else {
@@ -481,25 +617,9 @@ int xr_run(void) {
                     .type = XR_TYPE_FRAME_END_INFO,
                     .displayTime = frame.predictedDisplayTime,
                     .environmentBlendMode =
-                        XR_ENVIRONMENT_BLEND_MODE_ALPHA_BLEND,
+                        g_blend,
                     .layerCount = 0,
                     .layers = NULL}));
-        }
-
-        XrEventDataBuffer ev = {.type = XR_TYPE_EVENT_DATA_BUFFER,
-                                .next = NULL};
-        while (xrPollEvent(g_instance, &ev) == XR_SUCCESS) {
-            if (ev.type == XR_TYPE_EVENT_DATA_SESSION_STATE_CHANGED) {
-                XrEventDataSessionStateChanged *s =
-                    (XrEventDataSessionStateChanged *)&ev;
-                g_state = s->state;
-                LOGI("xr: session state %u", g_state);
-                if (g_state == XR_SESSION_STATE_STOPPING) {
-                    xrEndSession(g_session);
-                    return 0;
-                }
-            }
-            ev = (XrEventDataBuffer){.type = XR_TYPE_EVENT_DATA_BUFFER};
         }
     }
     return 0;

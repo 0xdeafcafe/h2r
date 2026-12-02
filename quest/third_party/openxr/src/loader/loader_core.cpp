@@ -844,7 +844,10 @@ LOADER_EXPORT XRAPI_ATTR XrResult XRAPI_CALL xrGetInstanceProcAddr(XrInstance in
 }
 
 #ifdef XR_KHR_LOADER_INIT_SUPPORT
-LOADER_EXPORT XRAPI_ATTR XrResult XRAPI_CALL xrInitializeLoaderKHR(const XrLoaderInitInfoBaseHeaderKHR *loaderInitInfo) {
+// Patched from stock: the header's extern "C" declaration of this sits
+// behind XR_EXTENSION_PROTOTYPES, so without this the definition lands
+// C++-mangled and no C caller can link it.
+extern "C" LOADER_EXPORT XRAPI_ATTR XrResult XRAPI_CALL xrInitializeLoaderKHR(const XrLoaderInitInfoBaseHeaderKHR *loaderInitInfo) {
     return LoaderXrInitializeLoaderKHR(loaderInitInfo);
 }
 #endif

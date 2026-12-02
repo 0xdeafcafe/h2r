@@ -5,6 +5,7 @@
 
 #include <android/native_activity.h>
 #include <string.h>
+#include <unistd.h>
 
 struct app g;
 
@@ -18,23 +19,28 @@ static void *render_thread(void *unused) {
     LOGI("render thread done: %d", r);
     codec_stop();
     stream_stop();
-    g.thread_started = 0;
+    __atomic_store_n(&g.thread_started, 0, __ATOMIC_SEQ_CST);
     return NULL;
 }
 
 static void start_thread(struct ANativeActivity *activity) {
+    // A previous thread may still be winding down (it clears the flag
+    // on its way out); wait for it rather than stack two sessions.
+    for (int i = 0; i < 20 && g.thread_started; i++)
+        usleep(100000);
     if (g.thread_started)
         return;
     g.thread_started = 1;
     g.quit = 0;
     pthread_create(&g.thread, NULL, render_thread, NULL);
+    pthread_detach(g.thread);
 }
 
 static void stop_thread(void) {
-    if (!g.thread_started)
-        return;
+    // Never join from the activity thread: the render thread may be
+    // blocked in xrWaitFrame, and a blocked main thread is an ANR - the
+    // system killed us for exactly that. Set the flag and let go.
     g.quit = 1;
-    pthread_join(g.thread, NULL);
 }
 
 static void on_start(ANativeActivity *activity) { (void)activity; }

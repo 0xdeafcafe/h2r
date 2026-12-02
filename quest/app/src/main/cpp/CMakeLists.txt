@@ -1,15 +1,20 @@
 # The Quest player app: OpenXR + MediaCodec, one native activity.
 #
 # The OpenXR loader builds from the vendored Khronos SDK source
-# (third_party/openxr, see the README) - on Android the loader finds the
-# runtime's binder service, so no per-vendor SDK is needed.
+# (third_party/openxr, see the README) through its root build, which
+# owns the generated headers the loader needs; on Android the loader
+# finds the runtime's binder service, so no per-vendor SDK is needed.
 cmake_minimum_required(VERSION 3.22.1)
 project(h2quest LANGUAGES C)
 
 set(OPENXR_SDK "${CMAKE_CURRENT_SOURCE_DIR}/../../../../third_party/openxr"
     CACHE PATH "OpenXR SDK source (loader)")
 
-add_subdirectory("${OPENXR_SDK}/src/loader" openxr-loader EXCLUDE_FROM_ALL)
+set(BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(BUILD_API_LAYERS OFF CACHE BOOL "" FORCE)
+set(BUILD_CONFORMANCE_TESTS OFF CACHE BOOL "" FORCE)
+set(BUILD_LOADER ON CACHE BOOL "" FORCE)
+add_subdirectory("${OPENXR_SDK}" openxr EXCLUDE_FROM_ALL)
 
 add_library(h2quest SHARED
     main.c
@@ -18,6 +23,9 @@ add_library(h2quest SHARED
     codec.c
     stream.c
 )
+
+target_include_directories(h2quest PRIVATE "${OPENXR_SDK}/include"
+                                           "${OPENXR_SDK}/src/common")
 
 target_link_libraries(h2quest
     openxr_loader

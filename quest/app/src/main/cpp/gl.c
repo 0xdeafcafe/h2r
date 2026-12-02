@@ -5,6 +5,7 @@
 #include "h2quest.h"
 
 #include <EGL/egl.h>
+#include <GLES2/gl2ext.h> // the OES external-texture pieces
 #include <string.h>
 
 static EGLDisplay g_display;
@@ -17,33 +18,35 @@ static GLint g_mvp, g_model, g_tex, g_half;
 
 GLuint g_external; // the decoder's texture (GL_TEXTURE_EXTERNAL_OES)
 
-static const char *VS = R"(#version 300 es
-in vec2 aPos;
-in vec2 aUv;
-uniform mat4 uMvp;
-uniform mat4 uModel;
-out vec2 vUv;
-void main() {
-  vUv = aUv;
-  gl_Position = uMvp * uModel * vec4(aPos, 0.0, 1.0);
-})";
+static const char *VS =
+    "#version 300 es\n"
+    "in vec2 aPos;\n"
+    "in vec2 aUv;\n"
+    "uniform mat4 uMvp;\n"
+    "uniform mat4 uModel;\n"
+    "out vec2 vUv;\n"
+    "void main() {\n"
+    "  vUv = aUv;\n"
+    "  gl_Position = uMvp * uModel * vec4(aPos, 0.0, 1.0);\n"
+    "}\n";
 
 // The decoder's texture comes through a SurfaceTexture: its matrix maps
 // the quad's [0,1] coordinates onto the image (flipping Y), and the
 // side-by-side frame's half for this eye sits in the u range the
 // uniforms pick.
-static const char *FS = R"(#version 300 es
-#extension GL_OES_EGL_image_external_essl3 : require
-precision mediump float;
-in vec2 vUv;
-uniform samplerExternalOES uTex;
-uniform mat4 uTexMatrix;
-uniform vec2 uHalf;
-out vec4 o;
-void main() {
-  vec2 t = (uTexMatrix * vec4(vUv, 0.0, 1.0)).xy;
-  o = texture(uTex, vec2(mix(uHalf.x, uHalf.y, t.x), t.y));
-})";
+static const char *FS =
+    "#version 300 es\n"
+    "#extension GL_OES_EGL_image_external_essl3 : require\n"
+    "precision mediump float;\n"
+    "in vec2 vUv;\n"
+    "uniform samplerExternalOES uTex;\n"
+    "uniform mat4 uTexMatrix;\n"
+    "uniform vec2 uHalf;\n"
+    "out vec4 o;\n"
+    "void main() {\n"
+    "  vec2 t = (uTexMatrix * vec4(vUv, 0.0, 1.0)).xy;\n"
+    "  o = texture(uTex, vec2(mix(uHalf.x, uHalf.y, t.x), t.y));\n"
+    "}\n";
 
 // Minimal column-major mat4 helpers; the array layout is OpenGL's.
 typedef float mat4[16];

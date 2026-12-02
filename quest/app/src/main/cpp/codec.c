@@ -144,9 +144,8 @@ void codec_feed(const uint8_t *au, size_t len) {
     if (idx < 0)
         return; // the codec is behind: drop the frame, the live edge wins
 
-    uint8_t *buf = NULL;
     size_t cap = 0;
-    AMediaCodec_getInputBuffer(g_codec, (size_t)idx, &buf, &cap);
+    uint8_t *buf = AMediaCodec_getInputBuffer(g_codec, (size_t)idx, &cap);
     if (!buf || cap < len) {
         AMediaCodec_queueInputBuffer(g_codec, (size_t)idx, 0, 0, 0, 0);
         LOGW("input buffer %zu < access unit %zu", cap, len);
