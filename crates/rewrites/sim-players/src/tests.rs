@@ -101,6 +101,38 @@ fn scatter_writes_the_state_back_bit_for_bit() {
     assert_eq!(i32::from_le_bytes(high), 1);
 }
 
+/// A memory that counts its stores.
+struct Counting(FlatRam, usize);
+
+impl Mem for Counting {
+    fn read_bytes(&self, addr: u32, buf: &mut [u8]) -> Result<(), guest_layout::Fault> {
+        self.0.read_bytes(addr, buf)
+    }
+}
+
+impl MemMut for Counting {
+    fn write_bytes(&mut self, addr: u32, data: &[u8]) -> Result<(), guest_layout::Fault> {
+        self.1 += 1;
+        self.0.write_bytes(addr, data)
+    }
+}
+
+/// A scatter of the state the guest holds stores nothing, so the pages a
+/// write watch covers stay unwritten; a changed player stores its datum.
+#[test]
+fn a_scatter_of_what_the_guest_holds_stores_nothing() {
+    let ram = arena(&[0xec70, 0, 0xec72], 0xec73, 1);
+    let s = PlayersState::import(&ram).unwrap().unwrap();
+    let mut m = Counting(ram.clone(), 0);
+    s.scatter(&mut m).unwrap();
+    assert_eq!((m.1, &m.0), (0, &ram), "nothing differs, nothing stored");
+    let mut changed = PlayersState::import(&ram).unwrap().unwrap();
+    let h = changed.players.handle_at(2).unwrap();
+    changed.players.get_mut(h).unwrap().bytes[4] ^= 1;
+    changed.scatter(&mut m).unwrap();
+    assert_eq!(m.1, 1, "the one changed datum");
+}
+
 /// `datum_delete` clears the salt word only: a freed player keeps its body,
 /// with the edits made before the free.
 #[test]

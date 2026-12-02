@@ -284,11 +284,15 @@ impl PlayersState {
     /// datum and bitmap word up to the larger of the old and new high water
     /// (so a freed slot's salt and bit clear), and the two blocks at their
     /// addresses. The array's own storage (`data`, `bitmap`,
-    /// `maximum_count`) is the guest's and stays.
+    /// `maximum_count`) is the guest's and stays. Each datum, the bitmap,
+    /// each header field and each block is stored only when the guest's
+    /// bytes differ ([`store_changed`]), so a scatter of a store the guest
+    /// already holds leaves its pages unwritten for the write watches
+    /// (`sim_bridge::player_reads`).
     pub fn scatter<M: MemMut + ?Sized>(&self, m: &mut M) -> Result<(), Fault> {
         self.scatter_records(m)?;
         if self.first_person.addr != 0 {
-            m.write_bytes(self.first_person.addr, &self.first_person.bytes)?;
+            store_changed(m, self.first_person.addr, &self.first_person.bytes)?;
         }
         Ok(())
     }
@@ -317,15 +321,19 @@ impl PlayersState {
                     image[at + 2..at + stride].copy_from_slice(&bytes[2..]);
                 }
             }
-            m.write_bytes(data, &image)?;
-            m.write_bytes(bitmap, &self.bitmap_image(span))?;
+            for (slot, (new, held)) in image.chunks(stride).zip(guest.chunks(stride)).enumerate() {
+                if new != held {
+                    m.write_bytes(data.wrapping_add((slot * stride) as u32), new)?;
+                }
+            }
+            store_changed(m, bitmap, &self.bitmap_image(span))?;
             for (at, v) in self.array_fields() {
                 let len = if at == 0x40 { 2 } else { 4 };
-                m.write_bytes(addr.wrapping_add(at), &v[..len])?;
+                store_changed(m, addr.wrapping_add(at), &v[..len])?;
             }
         }
         if self.globals.addr != 0 {
-            m.write_bytes(self.globals.addr, &self.globals.record.bytes)?;
+            store_changed(m, self.globals.addr, &self.globals.record.bytes)?;
         }
         Ok(())
     }
@@ -464,6 +472,17 @@ impl Mem for PlayersMem<'_> {
         buf.copy_from_slice(bytes);
         Ok(())
     }
+}
+
+/// `bytes` stored at `at` when the guest's differ, else nothing written: a
+/// scatter of what the guest holds leaves its pages unwritten.
+fn store_changed<M: MemMut + ?Sized>(m: &mut M, at: u32, bytes: &[u8]) -> Result<(), Fault> {
+    let mut held = vec![0u8; bytes.len()];
+    m.read_bytes(at, &mut held)?;
+    if held != bytes {
+        m.write_bytes(at, bytes)?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
