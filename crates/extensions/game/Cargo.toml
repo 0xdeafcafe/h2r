@@ -79,6 +79,8 @@ assets = { path = "../../platform/assets" }
 native-render = { path = "../../rewrites/native-render", optional = true }
 # The frame step's scene (docs/rewrites/frame-scene/frame-scene.md); pure, no GPU.
 frame-scene = { path = "../../rewrites/frame-scene" }
+# Widget rectangles as the UI draw reads them (the pointer's hit test, pointer_tap.rs).
+scene-extract = { path = "../../rewrites/scene-extract" }
 # The HUD walk the overlay stage draws the HUD from (hud_overlay.rs,
 # docs/rewrites/native-render/post/native-post-hud.md "The HUD on the overlay").
 hud-edit = { path = "../../tools/hud-edit", optional = true }

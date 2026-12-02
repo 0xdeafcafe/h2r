@@ -9,10 +9,10 @@ use serde_json::{Value, json};
 
 use crate::{list_class, ui_kit::dialog_tag, ui_watch};
 
-const LIST: u32 = 1;
-const ITEM: u32 = 2;
-const BUTTON: u32 = 3;
-const TABS: u32 = 5;
+pub(crate) const LIST: u32 = 1;
+pub(crate) const ITEM: u32 = 2;
+pub(crate) const BUTTON: u32 = 3;
+pub(crate) const TABS: u32 = 5;
 const TEXT: u32 = 6;
 const SHADER_BITMAP: u32 = 9;
 const RECENT_PLAYERS: u32 = 0x0045_b4a0; // 0x2b3968
@@ -123,6 +123,7 @@ fn profile_navigation(
     }
 }
 
+#[derive(Clone, Debug)]
 pub(crate) struct Target {
     pub token: String,
     pub focused_row: Option<u32>,
@@ -200,16 +201,35 @@ pub(crate) fn target(m: &dyn GuestMemory) -> Option<Target> {
     owner(m, None).map(|o| o.target)
 }
 
+/// The receiver and where its focus sits, for the pointer
+/// (`crate::pointer_tap`): the focused leaf, the list it is a row of and
+/// the row's index, as `ui.audit` reads them.
+pub(crate) struct Pointed {
+    pub target: Target,
+    pub leaf: u32,
+    pub list: Option<u32>,
+    pub row: Option<u32>,
+}
+
+pub(crate) fn pointed(m: &dyn GuestMemory) -> Option<Pointed> {
+    owner(m, None).map(|o| Pointed {
+        leaf: o.focus.widget,
+        list: o.focus.list,
+        row: o.focus.row,
+        target: o.target,
+    })
+}
+
 /// The settled receiver exposed when a kit value picker dismisses its overlay.
 pub(crate) fn target_beneath(m: &dyn GuestMemory, closing: u32) -> Option<Target> {
     owner(m, Some(closing)).map(|o| o.target)
 }
 
-struct Widget {
-    at: u32,
-    kind: u32,
-    enabled: bool,
-    children: Vec<Widget>,
+pub(crate) struct Widget {
+    pub at: u32,
+    pub kind: u32,
+    pub enabled: bool,
+    pub children: Vec<Widget>,
 }
 
 impl Widget {
@@ -222,7 +242,7 @@ impl Widget {
     }
 
     // A damaged hierarchy must not monopolize a tick or recurse forever.
-    fn read(
+    pub(crate) fn read(
         m: &dyn GuestMemory,
         at: u32,
         seen: &mut HashSet<u32>,

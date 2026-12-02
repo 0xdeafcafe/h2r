@@ -98,6 +98,14 @@ pub fn map_point(fit: [f32; 4], p: [f32; 2]) -> [f32; 2] {
     [p[0] * fit[0] + fit[2], p[1] * fit[1] + fit[3]]
 }
 
+/// The guest-window point that `fit` maps to `p`: the inverse of
+/// [`map_point`] (a point on the display, back to the canvas). The identity
+/// for a degenerate fit.
+pub fn unmap_point(fit: [f32; 4], p: [f32; 2]) -> [f32; 2] {
+    let back = |v: f32, s: f32, o: f32| if s == 0.0 { v } else { (v - o) / s };
+    [back(p[0], fit[0], fit[2]), back(p[1], fit[1], fit[3])]
+}
+
 /// A guest-pixel rectangle (`x, y, width, height`) under `fit`, each edge
 /// mapped and rounded: the clip a fitted draw keeps its scissor in. An edge
 /// on the canvas boundary (0 or the 640x480 far side) of a shrunk axis stays
@@ -244,6 +252,15 @@ pub fn anamorphic_guest_frame(presentation: (u32, u32), guest_raster: bool) -> b
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn unmap_point_inverts_map_point() {
+        let fit = super::window_fit((1920, 1080), [320.0, 240.0]).unwrap();
+        for p in [[0.0, 0.0], [320.0, 240.0], [600.0, 17.5]] {
+            let q = super::unmap_point(fit, super::map_point(fit, p));
+            assert!((q[0] - p[0]).abs() < 1e-3 && (q[1] - p[1]).abs() < 1e-3, "{p:?} {q:?}");
+        }
+    }
+
     use super::*;
 
     // (name, aspect w:h as integers, base window multiple)

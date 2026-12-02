@@ -365,6 +365,7 @@ pub mod trace;
 pub mod tweakers;
 pub mod ui;
 mod ui_audit;
+pub(crate) mod pointer_tap;
 pub mod ui_art;
 pub mod ui_back;
 pub mod ui_kit;

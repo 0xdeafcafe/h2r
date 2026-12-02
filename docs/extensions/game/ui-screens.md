@@ -431,6 +431,52 @@ commands from the focused `RowSpec::prompts`.
 The skulls page logs `skulls page: ...` lines ([skulls.md](skulls.md) "What it
 logs"); the sign-in prompt logs `signin prompt: ...` lines ([live.md](../../live/live.md)).
 
+## Pointer
+
+A mouse or a VR hand drives the retail menus through the pad. The pointer
+tap (`crates/extensions/game/src/pointer_tap.rs`) sits on controller 0's
+`XInputGetState`, hit-tests the guest's widget tree and adds d-pad, A and B
+bits, so each screen's own handlers run unchanged. It reads the pointer
+(`input::pointer`: a frame position, a moved flag, button edges, wheel
+notches) and publishes `menu_up`, true while a screen takes the pad.
+
+```
+pointer -> hit(frame pos) -> widget under it
+             focus == widget? -- no -> d-pad step, release, re-read
+                               \- yes -> (click) A held
+```
+
+| Input | Pad |
+|---|---|
+| Hover, pointer moved | d-pad steps until the focus is the widget: up or down between rows of one list, the larger axis between the rest. One step is a press and a release, so a step is one `0x24c1c5` focus step. The focus is left alone while the pointer rests. |
+| Primary press | The same walk, then A held two reads once the focused widget is, or is inside, the hovered one. Dropped after 500 ms. |
+| Secondary press | B. |
+| Wheel notch | One up or down step; the hover walk stops until the pointer moves. |
+
+A walk ends when a step leaves the focus where it was (a list's edge, a
+widget the d-pad cannot reach) or after 48 steps. A new screen drops it.
+
+`hit` names the owner and the widget under a point: the same owner
+`ui.audit` reports (a dialog wins over the menu beneath; none while the
+screen's transition bits, `+0x42 & 3`, are set), then the last enabled
+candidate in the tree whose rectangle holds the point.
+
+| Candidate | Rule |
+|---|---|
+| Row | Type 2, enabled, `+0x70` bound, child of a type 1 list; `row` is the datum index. |
+| Button | Type 3, enabled; `row` is `+0xf8`. |
+| Tab strip | Type 5; only its selected child (`+0x70`) is searched. |
+
+A rectangle is the widget header (`+0x20`, moved by the animated offset at
+`+0x58`) in canvas units, read by `scene_extract::ui::widget_rect`. The
+pointer's frame position becomes a canvas point by scaling to 640x480 and
+undoing the window's uniform fit (`canvas_fit::unmap_point`, the inverse of
+`map_point`), so a pillarboxed frame hits what it draws.
+
+Not done: a tab header, and the left and right of a value row, are not
+clicked. The pointer lands on them and logs a gap once per screen id; the
+pad still works.
+
 ## Rules and limits
 
 - **Continue on A over the focused row only.** A selects the focused row (Start Level goes on, a value row changes), B goes back, and the class takes no extra buttons (`ListClass::action_buttons(&[])`). A list has a visible Start Level row first. X, Start or A over any row as a continue reads as a mystery.
