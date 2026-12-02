@@ -61,3 +61,22 @@ fn the_pools_the_guest_left_alone_are_kept() {
     r.refresh(&mut g, &mut fresh).unwrap();
     assert_eq!(POOLS_READ.load(Relaxed) - read, 15);
 }
+
+/// Two readers over one store (the callout seam's and an entry's nested in
+/// a callout): each read stamps the store with its own reader, so the other
+/// reads it whole next, and a guest store between reads is never missed.
+#[test]
+fn a_store_another_reader_read_last_is_read_whole() {
+    let mut g = guest();
+    let (mut outer, mut inner) = (AiReads::new("test outer"), AiReads::new("test inner"));
+    let mut ai = Ai::new();
+    outer.refresh(&mut g, &mut ai).unwrap();
+    inner.refresh(&mut g, &mut ai).unwrap();
+    let read = POOLS_READ.load(Relaxed);
+    outer.refresh(&mut g, &mut ai).unwrap();
+    assert_eq!(POOLS_READ.load(Relaxed) - read, 15);
+    assert_eq!(outer.vouched(), 0);
+    // The outer reader's next crossing, with nothing between, vouches again.
+    outer.refresh(&mut g, &mut ai).unwrap();
+    assert_eq!(outer.vouched(), 1);
+}

@@ -1,4 +1,4 @@
-//! The AI's pools the entries read, kept between calls while the guest
+//! The AI's pools the entries and the world's callout seam read, kept between calls while the guest
 //! leaves them alone (docs/rewrites/sim-ai/ai-boundary.md, "Two copies, one
 //! state"): an entry's crossing in reads each pool's header, bitmap and
 //! salts again, and a pool whose bytes no store reached since the last
@@ -76,6 +76,15 @@ fn lock() -> MutexGuard<'static, AiReads> {
 /// [`AiReads::refresh`] over the entries' watch.
 pub fn refresh(m: &mut dyn GuestMemory, ai: &mut Ai) -> Result<(), ImportError> {
     lock().refresh(m, ai)
+}
+
+/// The world's reads after a callout (`crate::world::import_callout`): the
+/// AI row's callouts read the store back after each guest call.
+static CALLOUT_AI: LazyLock<Mutex<AiReads>> = LazyLock::new(|| Mutex::new(AiReads::new("sim-world ai")));
+
+/// [`AiReads::refresh`] over the callout seam's watch.
+pub fn refresh_callout(m: &mut dyn GuestMemory, ai: &mut Ai) -> Result<(), ImportError> {
+    CALLOUT_AI.lock().unwrap_or_else(|e| e.into_inner()).refresh(m, ai)
 }
 
 #[cfg(test)]

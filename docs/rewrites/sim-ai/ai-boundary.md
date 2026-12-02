@@ -153,17 +153,18 @@ them in place (**Built**). A crossing moves no whole array:
 | `set_reader` | same | a harness's reader, over memory it keeps |
 | `Ai::import` | same | every record now (`Take::Whole`): the harnesses' read, whose memory is gone after it |
 | `Ai::refresh_with` | same | a watched crossing: a pool whose global names the array the last crossing read (`PoolPlace`), which holds no write of its own and whose header, elements and bitmap the `Unwritten` source vouches for, is kept as held, loaded records and all; every other pool, and every block and word, as `Ai::refresh` reads it |
-| `AiReads` | `sim-bridge/src/ai_reads.rs` | `run_entry`'s crossing in: a write watch over every pool's array (`Ai::read_span`), drained at each entry; it vouches for a store read at its previous drain (`Watched::read_at`, which a nested entry's drain breaks) |
+| `AiReads` | `sim-bridge/src/ai_reads.rs` | the watched crossings in, one reader each for `run_entry` and a callout's seam (`import_ai_watched`): a write watch over every pool's array (`Ai::read_span`), drained at each crossing; it vouches for a store this reader read at its previous drain (`Watched::read_at`, which another reader's read or a nested crossing's drain breaks) |
 
 The crossings in are `enter` and `body` in `engine/src/ai_update/row.rs`,
-`import_ai` in `sim-bridge/src/world.rs` (a callout's seam),
+`import_ai` and `import_ai_watched` in `sim-bridge/src/world.rs` (a row's
+seam and a callout's),
 `take_stores` in `sim-bridge/src/sim_ai_host.rs` and `run_entry` in
 `sim-bridge/src/sim_ai_entries.rs`. Every crossing out scatters first, so
 a refresh drops what the pool held and loses nothing. `run_entry`'s
-crossing in keeps the pools the guest left alone since the last entry
-(`AiReads`): the scatter stores a pool's valid byte, a block and the
-spawners only when the guest's bytes differ, so an entry that wrote
-nothing to a pool leaves its pages unwritten. A slot never loaded
+crossing in and a callout's keep the pools the guest left alone since
+that reader's last crossing (`AiReads`): the scatter stores a pool's
+valid byte, a block and the spawners only when the guest's bytes differ,
+so a crossing that wrote nothing to a pool leaves its pages unwritten. A slot never loaded
 is the guest's record already: the scatter skips it even when it is dirty.
 
 A load takes guest memory for itself, so a slot loaded inside a memory

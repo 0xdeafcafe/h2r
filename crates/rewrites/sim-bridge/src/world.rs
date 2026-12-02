@@ -135,6 +135,19 @@ pub fn import_ai(m: &(impl guest_layout::Mem + ?Sized)) {
     }
 }
 
+/// [`import_ai`] over a write watch (docs/rewrites/sim-ai/ai-boundary.md,
+/// "Two copies, one state"): a pool whose array no store reached since the
+/// store was last read this way is kept, loaded records and all
+/// (`crate::ai_reads`). The seam around a callout ([`import_callout`]) reads
+/// through it; a memory with no runtime guest (a test's) reads every pool.
+pub fn import_ai_watched(m: &mut dyn guest_layout::memory::GuestMemory) {
+    let mut ai = sim_ai::guest::lock(&sim_ai::guest::AI);
+    match crate::ai_reads::refresh_callout(m, &mut ai) {
+        Ok(()) | Err(sim_ai::guest::ImportError::Fault(_)) => {}
+        Err(e) => panic!("ai: the guest's AI arrays are corrupt: {e:?}"),
+    }
+}
+
 /// The shared effect table: the pool is the truth for the effects array
 /// (`[4ea93c]`), and the world saves it in its effects section. The
 /// process's table is the one its [`WORLD`] holds ([`effects`]).
@@ -542,10 +555,10 @@ pub fn check_objects_level(row: &str, m: &dyn guest_layout::memory::GuestMemory)
 /// After a callout: read back what the callee writes. Unlike
 /// [`import_stores`] it reads the object table alone (not the lights and
 /// effects arrays), the players, and the shared random stream; the game
-/// store's inputs are read when the row leaves. The object table and the
-/// effects array are read over their write watches
-/// ([`import_object_table_watched`], `crate::effect_writes::import_watched`):
-/// only what the guest wrote since the last such read.
+/// store's inputs are read when the row leaves. The object table, the
+/// effects array and the AI's pools are read over their write watches
+/// ([`import_object_table_watched`], `crate::effect_writes::import_watched`,
+/// [`import_ai_watched`]): only what the guest wrote since the last such read.
 pub fn import_callout(stores: StoreSet, world: &mut World, m: &mut dyn guest_layout::memory::GuestMemory) -> Result<(), MemFault> {
     if stores.contains(StoreId::Objects) {
         import_object_table_watched(&mut *m, &OBJECT_TABLE);
@@ -553,15 +566,15 @@ pub fn import_callout(stores: StoreSet, world: &mut World, m: &mut dyn guest_lay
     if stores.contains(StoreId::Effects) {
         crate::effect_writes::import_watched(&mut *m, &EFFECT_TABLE);
     }
+    if stores.contains(StoreId::Ai) {
+        import_ai_watched(&mut *m);
+    }
     let m: &dyn guest_layout::memory::GuestMemory = &*m;
     if stores.contains(StoreId::Lights) {
         import_lights(m, &LIGHTS);
     }
     if stores.contains(StoreId::Players) {
         engine::players_seam::refresh_players(world, m);
-    }
-    if stores.contains(StoreId::Ai) {
-        import_ai(m);
     }
     if stores.contains(StoreId::Rng) {
         world.rng = engine::players_seam::read_seed(m)?;
