@@ -60,6 +60,13 @@ fn gpu_stage(draws: &[native_render::object_tap::DrawTap], view: u8, was_armed: 
     let mine: Vec<RenderObjectGpuDraw> = draws
         .iter()
         .filter(|d| d.pass.starts_with(&prefix))
+        // A part planned and never encoded stays listed; one with a draw does not.
+        .filter(|d| {
+            d.outcome != "planned"
+                || !draws.iter().any(|e| {
+                    e.outcome != "planned" && e.pass.starts_with(&prefix) && (e.part, e.implementation) == (d.part, d.implementation)
+                })
+        })
         .map(|d| RenderObjectGpuDraw {
             pass: d.pass.clone(),
             outcome: d.outcome.clone(),
@@ -86,6 +93,7 @@ fn gpu_stage(draws: &[native_render::object_tap::DrawTap], view: u8, was_armed: 
         })
         .collect();
     let encoded = mine.iter().filter(|d| d.outcome == "encoded").count();
+    let planned_only = mine.iter().filter(|d| d.outcome == "planned").count();
     let data = serde_json::to_value(RenderObjectGpu { was_armed, draws: mine.clone() }).unwrap_or(Value::Null);
     if mine.is_empty() {
         let detail = if was_armed {
@@ -95,7 +103,7 @@ fn gpu_stage(draws: &[native_render::object_tap::DrawTap], view: u8, was_armed: 
         };
         return st(stage::GPU, "unknown", detail, data);
     }
-    let mut detail = format!("{encoded} of {} draw(s) encoded", mine.len());
+    let mut detail = format!("{encoded} of {} draw(s) encoded ({planned_only} part(s) planned, none made)", mine.len());
     for d in &mine {
         detail.push_str(&format!("; part {} {} in {}", d.part, d.outcome, d.pass));
         match &d.reason {
@@ -889,5 +897,37 @@ mod tests {
         add_gpu_stage(&mut out, &[dropped], true);
         assert_eq!(out.stages.last().unwrap().verdict, "fail");
         assert!(out.reason.as_deref().unwrap_or("").contains("pipeline pending"));
+    }
+
+    #[test]
+    fn the_gpu_stage_lists_every_part_across_passes_and_the_planned_never_encoded() {
+        use native_render::object_tap::DrawTap;
+        let s = scene(&[0xe58400fb], &[(0xe58400fb, 5)]);
+        let d = |pass: &str, part: usize, outcome: &str| DrawTap {
+            pass: pass.into(),
+            part,
+            outcome: outcome.into(),
+            packets: usize::from(outcome == "encoded"),
+            ranges: vec![(0, 36)],
+            ..Default::default()
+        };
+        let mut recs = vec![
+            d("objects:view0:opaque", 0, "encoded"),
+            d("objects:view0:opaque", 1, "encoded"),
+            d("objects:view0:late", 2, "encoded"),
+            d("objects:view0:late:mirror", 2, "encoded"),
+            d("objects:view0:held", 3, "dropped"),
+        ];
+        for part in 0..5 {
+            recs.push(d("objects:view0:planned", part, "planned"));
+        }
+        let mut out = explain(&s, None, 0xe58400fb, None, Ok(facts(3))).unwrap();
+        add_gpu_stage(&mut out, &recs, true);
+        let data: RenderObjectGpu = serde_json::from_value(out.stages.last().unwrap().data.clone()).unwrap();
+        let by = |o: &str| data.draws.iter().filter(|d| d.outcome == o).map(|d| d.part).collect::<Vec<_>>();
+        assert_eq!(by("encoded"), [0, 1, 2, 2]);
+        assert_eq!(by("dropped"), [3]);
+        assert_eq!(by("planned"), [4]);
+        assert_eq!(data.draws.len(), 6);
     }
 }

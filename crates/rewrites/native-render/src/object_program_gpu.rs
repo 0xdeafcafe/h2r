@@ -2471,14 +2471,14 @@ impl LitObjects {
         // An armed object: note its draws, then what the encode made of them
         // ([`crate::object_tap`]).
         let label = crate::object_tap::pass_label();
-        crate::object_tap::begin(&label);
+        let start = crate::object_tap::len();
         for (_, d) in draws.iter().filter(|(_, d)| d.instance.0 == armed) {
             crate::object_tap::note(d.tapped(&label, target_size));
         }
         let made = self.draws_with_view_inner(device, queue, uploads, color_format, depth_format, target_size, view, projection_factor, draws, texaccum, view_copy, scene_copy, camera, require_pipeline);
         match &made {
-            Ok(_) => crate::object_tap::encoded_pass(&label),
-            Err(why) => crate::object_tap::drop_pass(&label, why),
+            Ok(_) => crate::object_tap::encoded_from(start),
+            Err(why) => crate::object_tap::drop_from(start, why),
         }
         made
     }

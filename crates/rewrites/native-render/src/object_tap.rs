@@ -49,10 +49,11 @@ pub struct DrawTap {
 
 struct Tap {
     armed: Option<u32>,
+    frame: u64,
     draws: Vec<DrawTap>,
 }
 
-static TAP: Mutex<Tap> = Mutex::new(Tap { armed: None, draws: Vec::new() });
+static TAP: Mutex<Tap> = Mutex::new(Tap { armed: None, frame: 0, draws: Vec::new() });
 
 thread_local! {
     static PASS: RefCell<Option<String>> = const { RefCell::new(None) };
@@ -94,35 +95,58 @@ pub fn pass_label() -> String {
     PASS.with(|p| p.borrow().clone()).unwrap_or_else(|| "objects".to_owned())
 }
 
-/// Starts an encode of `label`: the records of its last encode go.
-pub fn begin(label: &str) {
+/// Starts the records of scene frame `frame`: those of another frame go.
+/// Every pass of one frame (the plan, each encode in each view and slot)
+/// adds to the same set.
+pub fn begin_frame(frame: u64) {
     let mut t = tap();
-    if t.armed.is_some() {
-        t.draws.retain(|d| d.pass != label);
+    if t.frame != frame {
+        t.frame = frame;
+        t.draws.clear();
     }
 }
 
-/// Keeps a record.
+/// Keeps a record, unless an equal one is kept (an encode that runs twice).
 pub fn note(draw: DrawTap) {
-    tap().draws.push(draw);
+    let mut t = tap();
+    if !t.draws.contains(&draw) {
+        t.draws.push(draw);
+    }
 }
 
-/// Marks the records of the encode `label` as dropped for `reason`.
-pub fn drop_pass(label: &str, reason: &str) {
-    for d in tap().draws.iter_mut().filter(|d| d.pass == label) {
+/// How many records are kept: the start of what an encode is about to add.
+pub fn len() -> usize {
+    tap().draws.len()
+}
+
+/// Marks the records from `start` on as dropped for `reason`.
+pub fn drop_from(start: usize, reason: &str) {
+    for d in tap().draws.iter_mut().skip(start) {
         d.outcome = "dropped".to_owned();
         d.reason = Some(reason.to_owned());
         d.packets = 0;
     }
 }
 
-/// Marks the records of the encode `label` as encoded: one packet per range.
-pub fn encoded_pass(label: &str) {
-    for d in tap().draws.iter_mut().filter(|d| d.pass == label) {
+/// Marks the records from `start` on as encoded: one packet per range.
+pub fn encoded_from(start: usize) {
+    for d in tap().draws.iter_mut().skip(start) {
         d.outcome = "encoded".to_owned();
         d.reason = None;
         d.packets = d.ranges.len();
     }
+}
+
+/// A part the scene holds for the object, before any encode.
+pub fn note_planned(pass: &str, part: usize, implementation: usize) {
+    note(DrawTap {
+        pass: pass.to_owned(),
+        part,
+        implementation,
+        outcome: "planned".to_owned(),
+        reason: Some("no objects-pass packet was made for it this frame (a plan refusal, another layer's pass, or an encode not yet run)".to_owned()),
+        ..Default::default()
+    });
 }
 
 /// The records, in encode order.
@@ -140,26 +164,30 @@ mod tests {
     use super::*;
 
     #[test]
-    fn records_only_while_armed_and_a_later_encode_replaces_the_last() {
+    fn a_frame_keeps_every_draw_of_every_pass_and_the_next_frame_replaces_them() {
         disarm();
         arm(7);
-        assert_eq!(armed(), Some(7));
-        begin("objects:view0:opaque");
-        note(DrawTap { pass: "objects:view0:opaque".into(), outcome: "encoded".into(), packets: 2, ..Default::default() });
-        note(DrawTap { pass: "objects:view0:late".into(), outcome: "encoded".into(), ..Default::default() });
-        drop_pass("objects:view0:opaque", "object pipeline pending or invalid");
+        begin_frame(1);
+        let draw = |pass: &str, part: usize| DrawTap { pass: pass.into(), part, outcome: "dropped".into(), ranges: vec![(0, 3)], ..Default::default() };
+        // Two encodes of one pass and slot, as two sorted runs make.
+        note(draw("objects:view0:opaque", 1));
+        note(draw("objects:view0:opaque", 2));
+        note(draw("objects:view0:late", 3));
+        note(draw("objects:view0:opaque", 2));
+        assert_eq!(snapshot().len(), 3, "all parts listed, an equal record once");
+        drop_from(0, "pending");
+        encoded_from(2);
         let s = snapshot();
-        assert_eq!(s.len(), 2);
-        assert_eq!(s[0].outcome, "dropped");
-        assert_eq!(s[0].packets, 0);
-        assert_eq!(s[0].reason.as_deref(), Some("object pipeline pending or invalid"));
-        assert_eq!(s[1].outcome, "encoded");
-        begin("objects:view0:opaque");
-        assert_eq!(snapshot().len(), 1, "the pass's last encode goes at the next");
+        assert_eq!((s[0].outcome.as_str(), s[0].reason.as_deref()), ("dropped", Some("pending")));
+        assert_eq!((s[2].outcome.as_str(), s[2].packets), ("encoded", 1));
+        note_planned("objects:view0:planned", 9, 0);
+        assert_eq!(snapshot().last().unwrap().outcome, "planned");
+        begin_frame(1);
+        assert_eq!(snapshot().len(), 4, "the same frame adds");
+        begin_frame(2);
+        assert!(snapshot().is_empty(), "another frame replaces");
         arm(8);
-        assert!(snapshot().is_empty(), "arming another handle drops the records");
-        disarm();
-        begin("x");
         assert!(snapshot().is_empty());
+        disarm();
     }
 }

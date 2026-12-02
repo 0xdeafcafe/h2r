@@ -523,8 +523,19 @@ impl Glue {
             // Hardware `c[20]` through the parts: the bank's register 2,
             // then what each drawn pass that declares it leaves.
             let mut row20 = layer_entry.c18.row20();
-            native_render::object_tap::begin(&format!("objects:view{}:plan", view.key.view));
+            native_render::object_tap::begin_frame(scene.id.frame);
             for instance in scene.instances_of(view) {
+                if native_render::object_tap::armed() == Some(instance.key.0) {
+                    // Every part the scene holds for it: kept as planned
+                    // until an encode's packet replaces it.
+                    for part in scene.parts_of(instance) {
+                        native_render::object_tap::note_planned(
+                            &format!("objects:view{}:planned", view.key.view),
+                            part.key.part as usize,
+                            part.key.implementation as usize,
+                        );
+                    }
+                }
                 let model = Some(models.drawn_model(instance.model, tint))
                     .filter(|&m| lit.has(m))
                     .unwrap_or(instance.model);
@@ -875,7 +886,6 @@ mod tests {
 fn tap_held(set: &[(u32, PlannedDraw)], view: u8, why: &str) {
     let Some(armed) = native_render::object_tap::armed() else { return };
     let label = format!("objects:view{view}:held");
-    native_render::object_tap::begin(&label);
     for (_, d) in set.iter().filter(|(_, d)| d.instance.0 == armed) {
         let mut tap = d.tapped(&label, (0, 0));
         tap.reason = Some(why.to_owned());
