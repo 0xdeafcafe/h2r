@@ -29,10 +29,10 @@ another object answers `GONE` and never another object's data.
 - **Kinds** (`agent_proto::Kind`): `player`, `actor` (AI biped), `vehicle`,
   `machine`, `body` (a dead biped), `scenery`, `weapon` and `equipment`
   (lying in the world; held ones are their unit's `weapon`), `control` (a
-  device's switch or panel), `crate`, `creature`. The last six come from a
-  second pass over the object header table by the header's type byte
-  (`Kind::of_object_type`). Projectiles, effects, particles, garbage,
-  light fixtures and sound scenery are not listed.
+  device's switch or panel), `crate`, `creature`, `projectile` (type 5, in
+  flight). The last seven come from a second pass over the object header
+  table by the header's type byte (`Kind::of_object_type`). Effects,
+  particles, garbage, light fixtures and sound scenery are not listed.
 - **Query.** `near` is `{point | player, radius}` and sorts nearest first,
   adding `distance`. `fields` trims each object (`id` and `kind` stay).
   `tag` keeps one definition tag: a datum (8 hex digits, `0x` optional) or

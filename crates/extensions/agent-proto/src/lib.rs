@@ -761,10 +761,12 @@ pub enum Kind {
     Crate,
     /// A creature (type 12).
     Creature,
+    /// A projectile in flight (type 5): a bullet, bolt or thrown grenade.
+    Projectile,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 11] = [
+    pub const ALL: [Kind; 12] = [
         Kind::Player,
         Kind::Actor,
         Kind::Vehicle,
@@ -776,6 +778,7 @@ impl Kind {
         Kind::Control,
         Kind::Crate,
         Kind::Creature,
+        Kind::Projectile,
     ];
 
     /// The kind objects of engine object type `t` (the object header's
@@ -785,6 +788,7 @@ impl Kind {
         Some(match t {
             2 => Kind::Weapon,
             3 => Kind::Equipment,
+            5 => Kind::Projectile,
             6 => Kind::Scenery,
             8 => Kind::Control,
             11 => Kind::Crate,
@@ -806,6 +810,7 @@ impl Kind {
             Kind::Control => "control",
             Kind::Crate => "crate",
             Kind::Creature => "creature",
+            Kind::Projectile => "projectile",
         }
     }
 

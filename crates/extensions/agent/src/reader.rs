@@ -576,7 +576,7 @@ mod tests {
         assert_eq!(s.placement, Some(3));
         assert!((s.yaw.unwrap() - 90.0).abs() < 1e-9, "{:?}", s.yaw);
         assert_eq!(s.pitch, Some(0.0));
-        let kinds: Vec<_> = [2, 3, 8, 11, 12]
+        let kinds: Vec<_> = [2, 3, 5, 8, 11, 12]
             .into_iter()
             .map(|t| thing_object(&thing(t, None)).unwrap().kind)
             .collect();
@@ -585,6 +585,7 @@ mod tests {
             [
                 Kind::Weapon,
                 Kind::Equipment,
+                Kind::Projectile,
                 Kind::Control,
                 Kind::Crate,
                 Kind::Creature
@@ -592,7 +593,7 @@ mod tests {
         );
         // A held weapon, and the types with readers of their own.
         assert_eq!(thing_object(&thing(2, Some(0xe000_0001))), None);
-        for t in [0, 1, 4, 5, 7, 9, 10] {
+        for t in [0, 1, 4, 7, 9, 10] {
             assert_eq!(thing_object(&thing(t, None)), None, "type {t}");
         }
     }
