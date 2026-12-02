@@ -104,7 +104,92 @@ pub fn frame(result: &ReadbackResult) {
     let Ok((size, rgba)) = result else {
         return;
     };
-    encoder::encode(*size, rgba);
+    encoder::encode(*size, rgba, next_record(*size));
+}
+
+/// How the stream encodes.
+///
+/// `Preview` is the page's stream: the frame halved, x264, a key every
+/// 30 frames, no render record. `Immersive` is the headset's: the full
+/// frame (both eye targets side by side), hardware H.264, no B-frames
+/// and no lookahead, a render record SEI in every access unit
+/// ([`crate::render_record`]) and a fresh IDR after a gap in the feed
+/// ([`GAP`]). Chosen per `/eyes` connection (`?profile=immersive`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Profile {
+    Preview,
+    Immersive,
+}
+
+static IMMERSIVE: AtomicBool = AtomicBool::new(false);
+
+/// Picks the profile for the next frames; the sidecar respawns at the
+/// change.
+pub fn set_profile(profile: Profile) {
+    IMMERSIVE.store(profile == Profile::Immersive, Ordering::Relaxed);
+}
+
+/// The profile in force.
+pub fn profile() -> Profile {
+    if IMMERSIVE.load(Ordering::Relaxed) {
+        Profile::Immersive
+    } else {
+        Profile::Preview
+    }
+}
+
+/// A feed gap that ends the sidecar: the next frame starts a fresh
+/// one, whose first access unit is an IDR, so a decoder that lost
+/// frames across the gap recovers at once.
+const GAP: Duration = Duration::from_millis(250);
+
+/// The pose the next frames are drawn from, latched by the pose server
+/// (lane 1's `ImmersivePose`; a stub until it lands).
+static LATEST_POSE: Mutex<Option<crate::render_record::ImmersivePose>> = Mutex::new(None);
+static FRAME_ID: AtomicU64 = AtomicU64::new(1);
+
+/// Latches the pose the frames from now on are drawn from.
+pub fn latch_pose(pose: crate::render_record::ImmersivePose) {
+    *LATEST_POSE.lock().unwrap_or_else(|e| e.into_inner()) = Some(pose);
+}
+
+/// The render record for the frame being fed: a fresh frame id, the
+/// latched pose (the default one, in floating mode, when none was
+/// latched) and the two eye rectangles, the frame's halves.
+fn next_record(size: (u32, u32)) -> crate::render_record::RenderRecord {
+    use crate::render_record::{Mode, Rect, RenderRecord};
+    let pose = *LATEST_POSE.lock().unwrap_or_else(|e| e.into_inner());
+    let half = (size.0 / 2) as u16;
+    let high = size.1 as u16;
+    RenderRecord {
+        frame_id: FRAME_ID.fetch_add(1, Ordering::Relaxed),
+        mode: if pose.is_some() && profile() == Profile::Immersive {
+            Mode::Immersive
+        } else {
+            Mode::Floating
+        },
+        pose: pose.unwrap_or_default(),
+        rects: [
+            Rect { x: 0, y: 0, w: half, h: high },
+            Rect { x: half, y: 0, w: half, h: high },
+        ],
+    }
+}
+
+/// Stamps the access units a sidecar produced with the records of the
+/// frames it was fed, in order (no B-frames: output order is input
+/// order). A unit with no record left goes out as it is.
+fn stamp(
+    units: Vec<Vec<u8>>,
+    pending: &mut VecDeque<crate::render_record::RenderRecord>,
+) -> Vec<Vec<u8>> {
+    units
+        .into_iter()
+        .map(|unit| match pending.pop_front() {
+            Some(record) => crate::render_record::insert_sei(&unit, &record),
+            None => unit,
+        })
+        .collect()
 }
 
 /// The frames the readback has handed over, for the once-a-second
@@ -248,7 +333,15 @@ mod encoder {
     use std::thread;
     use std::time::Duration;
 
-    use super::{BROKEN, push, split_units};
+    use super::{BROKEN, GAP, Profile, push, split_units, stamp};
+    use crate::render_record::RenderRecord;
+    use std::collections::VecDeque;
+    use std::sync::Mutex;
+    use std::time::Instant;
+
+    /// The records of the frames the live sidecar was fed and has not
+    /// yet answered, oldest first ([`stamp`] takes them in order).
+    static PENDING: Mutex<VecDeque<RenderRecord>> = Mutex::new(VecDeque::new());
 
     /// The encoder thread's inbox. The encode is handed off the render
     /// thread entirely; two frames of room, and a third frame arriving
@@ -259,6 +352,8 @@ mod encoder {
     /// One presented frame for the encoder thread.
     struct Job {
         size: (u32, u32),
+        profile: Profile,
+        record: RenderRecord,
         rgba: Vec<u8>,
     }
 
@@ -269,6 +364,8 @@ mod encoder {
         child: Child,
         stdin: ChildStdin,
         size: (u32, u32),
+        profile: Profile,
+        last_write: Instant,
     }
 
     /// Whether `ffmpeg` is on the PATH; looked up once.
@@ -293,20 +390,104 @@ mod encoder {
     /// Annex-B H.264 out on stdout, x264's headers repeated ahead of
     /// every key frame and an access-unit delimiter ahead of every
     /// frame (what [`super::split_units`] cuts on).
-    fn spawn(size: (u32, u32)) -> Option<(Sidecar, std::process::ChildStdout)> {
+    fn spawn(size: (u32, u32), profile: Profile) -> Option<(Sidecar, std::process::ChildStdout)> {
+        let args = match profile {
+            Profile::Preview => preview_args(size),
+            Profile::Immersive => immersive_args(size),
+        };
         let mut child = Command::new("ffmpeg")
-            .args([
-                "-hide_banner",
-                "-loglevel",
-                "error",
-                "-f",
-                "rawvideo",
-                "-pix_fmt",
-                "rgba",
-                "-s",
-            ])
-            .arg(format!("{}x{}", size.0, size.1))
-            .args([
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .ok()?;
+        let stdin = child.stdin.take()?;
+        let stdout = child.stdout.take()?;
+        PENDING.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        Some((
+            Sidecar {
+                child,
+                stdin,
+                size,
+                profile,
+                last_write: Instant::now(),
+            },
+            stdout,
+        ))
+    }
+
+    /// The immersive sidecar's arguments: the full RGBA frame in, NV12
+    /// out of ffmpeg's own scaler (swscale, about 4 ms a 3840x1920 frame
+    /// on one core, docs/extensions/game/notes/2026-12-02-immersive-encoder-bench.md;
+    /// the conversion moves to the GPU readback when that is the
+    /// limit), VideoToolbox H.264 with `-realtime 0` (which sustains 72
+    /// fps at 3840x1920 where `-realtime 1` does not), no B-frames, no
+    /// lookahead, one key a second, an access-unit delimiter ahead of
+    /// every frame and every frame passed through at its own time.
+    fn immersive_args(size: (u32, u32)) -> Vec<String> {
+        [
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            // No `-fflags nobuffer`: it drops a frame, and the records
+            // line up with the units one to one.
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "rgba",
+            "-s",
+            &format!("{}x{}", size.0, size.1),
+            "-framerate",
+            "72",
+            "-i",
+            "pipe:0",
+            "-vf",
+            "format=nv12",
+            "-c:v",
+            "h264_videotoolbox",
+            "-realtime",
+            "0",
+            "-bf",
+            "0",
+            "-g",
+            "72",
+            "-b:v",
+            "40M",
+            "-profile:v",
+            "high",
+            "-bsf:v",
+            "h264_metadata=aud=insert",
+            "-fps_mode",
+            "passthrough",
+            "-flush_packets",
+            "1",
+            "-f",
+            "h264",
+            "pipe:1",
+        ]
+        .map(str::to_owned)
+        .to_vec()
+    }
+
+    /// The preview sidecar's arguments: x264, as the page's stream has
+    /// always been.
+    fn preview_args(size: (u32, u32)) -> Vec<String> {
+        let mut args: Vec<String> = [
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "rgba",
+            "-s",
+        ]
+        .map(str::to_owned)
+        .to_vec();
+        args.push(format!("{}x{}", size.0, size.1));
+        args.extend(
+            [
                 "-framerate",
                 "30",
                 "-i",
@@ -345,15 +526,10 @@ mod encoder {
                 "-f",
                 "h264",
                 "pipe:1",
-            ])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .ok()?;
-        let stdin = child.stdin.take()?;
-        let stdout = child.stdout.take()?;
-        Some((Sidecar { child, stdin, size }, stdout))
+            ]
+            .map(str::to_owned),
+        );
+        args
     }
 
     /// Encodes one presented frame: the rows handed to the encoder
@@ -363,7 +539,7 @@ mod encoder {
     /// bytes and the encoder a quarter of the pixels, worth several
     /// frames a second on a busy machine where the whole frame was
     /// worth one.
-    pub(super) fn encode(size: (u32, u32), rgba: &[u8]) {
+    pub(super) fn encode(size: (u32, u32), rgba: &[u8], record: RenderRecord) {
         let (width, height) = (size.0 as usize, size.1 as usize);
         if width == 0 || height == 0 || rgba.len() < width * height * 4 {
             return;
@@ -375,10 +551,37 @@ mod encoder {
                 .spawn(move || run(recv));
             send
         });
-        let _ = inbox.try_send(Job {
-            size: (size.0 / 2 & !1, size.1 / 2 & !1),
-            rgba: halved(width, height, rgba),
-        });
+        // The immersive frame goes whole (cropped to even sizes for 4:2:0);
+        // the preview's is halved.
+        let job = match super::profile() {
+            Profile::Immersive => Job {
+                size: (size.0 & !1, size.1 & !1),
+                profile: Profile::Immersive,
+                record,
+                rgba: cropped(width, height, rgba),
+            },
+            Profile::Preview => Job {
+                size: (size.0 / 2 & !1, size.1 / 2 & !1),
+                profile: Profile::Preview,
+                record,
+                rgba: halved(width, height, rgba),
+            },
+        };
+        let _ = inbox.try_send(job);
+    }
+
+    /// `rgba` cropped to even width and height, which are what 4:2:0
+    /// needs; a frame that is already even is copied whole.
+    fn cropped(width: usize, height: usize, rgba: &[u8]) -> Vec<u8> {
+        let (out_w, out_h) = (width & !1, height & !1);
+        if (out_w, out_h) == (width, height) {
+            return rgba[..width * height * 4].to_vec();
+        }
+        let mut out = Vec::with_capacity(out_w * out_h * 4);
+        for y in 0..out_h {
+            out.extend_from_slice(&rgba[y * width * 4..][..out_w * 4]);
+        }
+        out
     }
 
     /// `rgba`'s rows halved in both directions, each kept pixel the
@@ -408,14 +611,22 @@ mod encoder {
     /// the stream's end.
     fn run(recv: std::sync::mpsc::Receiver<Job>) {
         let mut sidecar = None;
-        for Job { size, rgba } in recv {
-            if sidecar.as_ref().is_none_or(|live: &Sidecar| live.size != size) {
+        for Job { size, profile, record, rgba } in recv {
+            // A new size or profile, or (immersive) a feed that went
+            // quiet for [`GAP`], ends the sidecar: the next one's first
+            // unit is an IDR.
+            let stale = |live: &Sidecar| {
+                live.size != size
+                    || live.profile != profile
+                    || (profile == Profile::Immersive && live.last_write.elapsed() > GAP)
+            };
+            if sidecar.as_ref().is_none_or(stale) {
                 if let Some(mut dead) = sidecar.take() {
                     let _ = dead.stdin.flush();
                     let _ = dead.child.kill();
                     let _ = dead.child.wait();
                 }
-                match spawn(size) {
+                match spawn(size, profile) {
                     Some((live, stdout)) => {
                         let _ = thread::Builder::new()
                             .name("head-eyes-read".to_owned())
@@ -430,6 +641,13 @@ mod encoder {
                 }
             }
             let live = sidecar.as_mut().expect("just made");
+            live.last_write = Instant::now();
+            if profile == Profile::Immersive {
+                PENDING
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .push_back(record);
+            }
             if live.stdin.write_all(&rgba).is_err() || live.stdin.flush().is_err() {
                 eprintln!("head eyes: the encoder went away mid-stream");
                 BROKEN.store(true, Ordering::Relaxed);
@@ -457,6 +675,11 @@ mod encoder {
                 Ok(read) => {
                     held.extend_from_slice(&chunk[..read]);
                     let (units, rest) = split_units(&held);
+                    let units = if super::profile() == Profile::Immersive {
+                        stamp(units, &mut PENDING.lock().unwrap_or_else(|e| e.into_inner()))
+                    } else {
+                        units
+                    };
                     for unit in units {
                         push(unit);
                     }
@@ -477,7 +700,7 @@ mod encoder {
         let size = (320u32, 240u32);
         let rgba = vec![128u8; size.0 as usize * size.1 as usize * 4];
         for _ in 0..3 {
-            encode(size, &rgba);
+            encode(size, &rgba, Default::default());
         }
         thread::sleep(Duration::from_secs(2));
         let bytes: usize = super::drain(Duration::ZERO)
@@ -503,7 +726,12 @@ mod encoder {
         false
     }
 
-    pub(super) fn encode(_size: (u32, u32), _rgba: &[u8]) {}
+    pub(super) fn encode(
+        _size: (u32, u32),
+        _rgba: &[u8],
+        _record: crate::render_record::RenderRecord,
+    ) {
+    }
 
     pub(super) fn selftest() -> String {
         "no encoder in this build".to_owned()
@@ -618,6 +846,42 @@ mod tests {
         let taken = drain(Duration::ZERO);
         assert_eq!(taken.len(), 1);
         assert_eq!(taken[0].seq, third_seq);
+    }
+
+    #[test]
+    fn a_stream_of_units_is_stamped_with_its_records_in_order() {
+        use crate::render_record::{RenderRecord, parse_sei};
+        // A key unit (AUD, SPS, PPS, IDR) then two deltas, as the
+        // immersive sidecar writes them, split and stamped.
+        let stream = [
+            &[0, 0, 0, 1, 9, 0xf0, 0, 0, 0, 1, 7, 0x64, 0, 0, 0, 1, 8, 0xee, 0, 0, 1, 5, 2][..],
+            &[0, 0, 0, 1, 9, 0xf0, 0, 0, 1, 1, 3][..],
+            &[0, 0, 0, 1, 9, 0xf0, 0, 0, 1, 1, 4][..],
+            &[0, 0, 0, 1, 9, 0xf0][..],
+        ]
+        .concat();
+        let (units, rest) = split_units(&stream);
+        assert_eq!(units.len(), 3);
+        assert_eq!(rest, &[0, 0, 0, 1, 9, 0xf0][..]);
+        let mut pending: VecDeque<RenderRecord> = (10..14)
+            .map(|frame_id| RenderRecord { frame_id, ..Default::default() })
+            .collect();
+        let stamped = stamp(units, &mut pending);
+        let ids: Vec<u64> = stamped.iter().map(|u| parse_sei(u).expect("stamped").frame_id).collect();
+        assert_eq!(ids, [10, 11, 12], "every unit, the key one first, carries its record");
+        assert_eq!(pending.len(), 1, "the fourth frame's record waits for its unit");
+        assert!(carries_key(&stamped[0]), "the stamped key unit is still a key");
+        // With no record left a unit goes out as it is.
+        let bare = stamp(vec![vec![0, 0, 0, 1, 9, 0xf0]], &mut VecDeque::new());
+        assert_eq!(bare, vec![vec![0, 0, 0, 1, 9, 0xf0]]);
+    }
+
+    #[test]
+    fn the_eye_rects_are_the_frames_halves() {
+        let record = next_record((3840, 1920));
+        assert_eq!((record.rects[0].x, record.rects[0].w), (0, 1920));
+        assert_eq!((record.rects[1].x, record.rects[1].w, record.rects[1].h), (1920, 1920, 1920));
+        assert_eq!(next_record((8, 8)).frame_id, record.frame_id + 1);
     }
 
     #[test]

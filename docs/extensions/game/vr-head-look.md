@@ -300,6 +300,37 @@ a higher epoch always lands. `{stop: true}` clears it.
 `head_pose_server::immersive_pose() -> Option<ImmersivePose>` is the
 read for the stereo cameras; units stay metres (the renderer applies
 the inverse of `origin` and the metres-to-game-units scale).
+### The immersive profile
+
+`GET /eyes?profile=immersive` (the Quest player) selects the headset's
+encode (`head_eyes::Profile::Immersive`); bare `/eyes` stays the page's
+preview above. The sidecar then takes the full frame, both eye targets
+side by side, cropped to even sizes and not halved, and encodes with
+VideoToolbox H.264 (`h264_videotoolbox`, high profile, 40 Mbps):
+`-realtime 0 -bf 0`, no lookahead, a key every 72 frames, an
+access-unit delimiter ahead of every frame, `-fps_mode passthrough`.
+`-realtime 0` is the setting that sustains 72 fps at 3840x1920, 107 fps
+on the bench against 59 for `-realtime 1`
+([the bench note](notes/2026-12-02-immersive-encoder-bench.md)).
+RGBA to NV12 is ffmpeg's own scaler on the sidecar's CPU, about 4 ms a
+frame at that size; it moves into the GPU readback when it is the
+limit. A feed gap past 250 ms ends the sidecar and the next frame
+starts a new one, so the first unit after a gap is an IDR.
+
+Every access unit, keyframes included, carries the frame's render
+record as a UUID SEI NAL ahead of its first slice
+(`crates/extensions/game/src/render_record.rs`): the NAL is type 6,
+payload type 5, a 16-byte UUID (`h2recomp-render` and a version byte)
+and a 164-byte little-endian body (version, mode, epoch, frame id, pose
+id, XrTime in ns, the head pose, both eyes' poses and four fov angles,
+both eye rectangles; the offsets are on `render_record::encode_body`),
+emulation-prevented like any NAL. The sidecar emits one unit per frame
+fed and no B-frames reorder them, so the units take the records of the
+frames fed, in order (`head_eyes::stamp`). The headset reads it with
+`record_parse` (`quest/app/src/main/cpp/record.c`); `codec.c` sets each
+unit's PTS from its frame id and, after each `updateTexImage`, finds
+the picture's record by the SurfaceTexture timestamp
+(`codec_latched_record`).
 
 ## Interfaces
 

@@ -1,0 +1,396 @@
+//! The render record: what a frame of the immersive eye stream was
+//! drawn from, carried in the frame's own access unit as a UUID SEI NAL
+//! (docs/extensions/game/vr-head-look.md, "Frame identity"). The
+//! headset reads it back per decoded picture and submits the picture
+//! with the poses and fovs it was drawn with.
+//!
+//! One SEI NAL (type 6, payload type 5, `user_data_unregistered`) per
+//! access unit, keyframes included, inserted ahead of the first slice
+//! so it follows the parameter sets. The payload is [`UUID`] then a
+//! fixed little-endian body ([`BODY_LEN`] bytes, layout on
+//! [`encode_body`]); the NAL escapes with emulation prevention bytes
+//! like any other. The reader is `quest/app/src/main/cpp/record.c`,
+//! pinned to the same fixture bytes (`render_record_fixture.hex`).
+
+/// The SEI payload's 16-byte UUID: "h2recomp-render" and a version byte.
+pub const UUID: [u8; 16] = *b"h2recomp-render\x01";
+
+/// The body's version byte.
+pub const VERSION: u8 = 1;
+
+/// The fixed body's length in bytes.
+pub const BODY_LEN: usize = 164;
+
+/// A rigid pose in the LOCAL space: metres and a unit quaternion (x, y,
+/// z, w).
+///
+/// Stub of lane 1's pose types, spelled here until they land; the wire
+/// layout is what the headset parses.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Pose {
+    pub pos: [f32; 3],
+    pub quat: [f32; 4],
+}
+
+/// One eye's pose and field of view, the four tangent angles in
+/// radians as OpenXR names them.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct EyeView {
+    pub pose: Pose,
+    pub left: f32,
+    pub right: f32,
+    pub up: f32,
+    pub down: f32,
+}
+
+/// The pose a frame was drawn from. Stub of lane 1's `ImmersivePose`.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct ImmersivePose {
+    pub pose_id: u64,
+    /// Bumps on a recentre: a picture of another epoch is discarded.
+    pub epoch: u32,
+    /// The pose's XrTime, nanoseconds.
+    pub time_ns: i64,
+    pub head: Pose,
+    pub eyes: [EyeView; 2],
+}
+
+/// How the frame was drawn: a floating screen (menus, loading,
+/// cinematics) or the immersive eyes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[repr(u8)]
+pub enum Mode {
+    #[default]
+    Floating = 0,
+    Immersive = 1,
+}
+
+/// An eye's rectangle in the encoded picture, pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Rect {
+    pub x: u16,
+    pub y: u16,
+    pub w: u16,
+    pub h: u16,
+}
+
+/// One frame's render record.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct RenderRecord {
+    pub frame_id: u64,
+    pub mode: Mode,
+    pub pose: ImmersivePose,
+    pub rects: [Rect; 2],
+}
+
+fn put_pose(out: &mut Vec<u8>, pose: &Pose) {
+    for v in pose.pos.iter().chain(pose.quat.iter()) {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+}
+
+/// The record's fixed body, little-endian:
+///
+/// | offset | field |
+/// |---|---|
+/// | 0 | version u8, mode u8 (0 floating, 1 immersive), flags u16 (0) |
+/// | 4 | epoch u32 |
+/// | 8 | frame id u64 |
+/// | 16 | pose id u64 |
+/// | 24 | time ns i64 |
+/// | 32 | head pose: pos 3 x f32, quat 4 x f32 (28) |
+/// | 60 | per eye, left then right: pose 7 x f32, fov left right up down 4 x f32 (44 each) |
+/// | 148 | per eye rect: x y w h, 4 x u16 (8 each) |
+pub fn encode_body(record: &RenderRecord) -> Vec<u8> {
+    let mut out = Vec::with_capacity(BODY_LEN);
+    out.push(VERSION);
+    out.push(record.mode as u8);
+    out.extend_from_slice(&0u16.to_le_bytes());
+    out.extend_from_slice(&record.pose.epoch.to_le_bytes());
+    out.extend_from_slice(&record.frame_id.to_le_bytes());
+    out.extend_from_slice(&record.pose.pose_id.to_le_bytes());
+    out.extend_from_slice(&record.pose.time_ns.to_le_bytes());
+    put_pose(&mut out, &record.pose.head);
+    for eye in &record.pose.eyes {
+        put_pose(&mut out, &eye.pose);
+        for v in [eye.left, eye.right, eye.up, eye.down] {
+            out.extend_from_slice(&v.to_le_bytes());
+        }
+    }
+    for rect in &record.rects {
+        for v in [rect.x, rect.y, rect.w, rect.h] {
+            out.extend_from_slice(&v.to_le_bytes());
+        }
+    }
+    debug_assert_eq!(out.len(), BODY_LEN);
+    out
+}
+
+struct Reader<'a>(&'a [u8]);
+
+impl Reader<'_> {
+    fn take<const N: usize>(&mut self) -> [u8; N] {
+        let (head, rest) = self.0.split_at(N);
+        self.0 = rest;
+        head.try_into().expect("split at N")
+    }
+    fn f32(&mut self) -> f32 {
+        f32::from_le_bytes(self.take())
+    }
+    fn u16(&mut self) -> u16 {
+        u16::from_le_bytes(self.take())
+    }
+    fn pose(&mut self) -> Pose {
+        Pose {
+            pos: [self.f32(), self.f32(), self.f32()],
+            quat: [self.f32(), self.f32(), self.f32(), self.f32()],
+        }
+    }
+}
+
+/// The record in a [`encode_body`] body; `None` for another version, a
+/// wrong length or an unknown mode.
+pub fn decode_body(body: &[u8]) -> Option<RenderRecord> {
+    if body.len() != BODY_LEN || body[0] != VERSION {
+        return None;
+    }
+    let mode = match body[1] {
+        0 => Mode::Floating,
+        1 => Mode::Immersive,
+        _ => return None,
+    };
+    let mut r = Reader(&body[4..]);
+    let epoch = u32::from_le_bytes(r.take());
+    let frame_id = u64::from_le_bytes(r.take());
+    let pose_id = u64::from_le_bytes(r.take());
+    let time_ns = i64::from_le_bytes(r.take());
+    let head = r.pose();
+    let mut eyes = [EyeView::default(); 2];
+    for eye in &mut eyes {
+        eye.pose = r.pose();
+        eye.left = r.f32();
+        eye.right = r.f32();
+        eye.up = r.f32();
+        eye.down = r.f32();
+    }
+    let mut rects = [Rect::default(); 2];
+    for rect in &mut rects {
+        *rect = Rect {
+            x: r.u16(),
+            y: r.u16(),
+            w: r.u16(),
+            h: r.u16(),
+        };
+    }
+    Some(RenderRecord {
+        frame_id,
+        mode,
+        pose: ImmersivePose {
+            pose_id,
+            epoch,
+            time_ns,
+            head,
+            eyes,
+        },
+        rects,
+    })
+}
+
+/// The record as one SEI NAL behind a long start code: header 0x06,
+/// payload type 5, payload size, [`UUID`], the body, the RBSP stop bit,
+/// with emulation prevention applied after the header.
+pub fn encode_sei(record: &RenderRecord) -> Vec<u8> {
+    let mut rbsp = Vec::with_capacity(BODY_LEN + 24);
+    rbsp.push(5);
+    let mut left = UUID.len() + BODY_LEN;
+    while left >= 255 {
+        rbsp.push(255);
+        left -= 255;
+    }
+    rbsp.push(left as u8);
+    rbsp.extend_from_slice(&UUID);
+    rbsp.extend_from_slice(&encode_body(record));
+    rbsp.push(0x80);
+    let mut out = vec![0, 0, 0, 1, 0x06];
+    let mut zeros = 0;
+    for b in rbsp {
+        if zeros >= 2 && b <= 3 {
+            out.push(3);
+            zeros = 0;
+        }
+        out.push(b);
+        zeros = if b == 0 { zeros + 1 } else { 0 };
+    }
+    out
+}
+
+/// The NALs of an Annex-B access unit: `(start of the start code, start
+/// of the NAL header, end)`, the start code of either length.
+fn nals(au: &[u8]) -> Vec<(usize, usize, usize)> {
+    let mut marks = Vec::new();
+    let mut at = 0;
+    while at + 3 <= au.len() {
+        if au[at] == 0 && au[at + 1] == 0 && au[at + 2] == 1 {
+            let begin = if at > 0 && au[at - 1] == 0 { at - 1 } else { at };
+            marks.push((begin, at + 3));
+            at += 3;
+        } else {
+            at += 1;
+        }
+    }
+    let mut out = Vec::new();
+    for (i, &(begin, header)) in marks.iter().enumerate() {
+        let end = marks.get(i + 1).map_or(au.len(), |next| next.0);
+        out.push((begin, header, end));
+    }
+    out
+}
+
+/// The access unit with the record's SEI NAL inserted ahead of its
+/// first slice (a NAL of type 1 to 5), so the parameter sets of a key
+/// unit stay ahead of it. A unit with no slice gets it at the end.
+pub fn insert_sei(au: &[u8], record: &RenderRecord) -> Vec<u8> {
+    let at = nals(au)
+        .into_iter()
+        .find(|&(_, header, end)| header < end && (1..=5).contains(&(au[header] & 0x1f)))
+        .map_or(au.len(), |(begin, _, _)| begin);
+    let sei = encode_sei(record);
+    let mut out = Vec::with_capacity(au.len() + sei.len());
+    out.extend_from_slice(&au[..at]);
+    out.extend_from_slice(&sei);
+    out.extend_from_slice(&au[at..]);
+    out
+}
+
+/// The record in an access unit's SEI NAL, the first one carrying
+/// [`UUID`]; `None` when the unit has none (or it is malformed).
+pub fn parse_sei(au: &[u8]) -> Option<RenderRecord> {
+    for (_, header, end) in nals(au) {
+        if header >= end || au[header] & 0x1f != 6 {
+            continue;
+        }
+        // Remove emulation prevention.
+        let mut rbsp = Vec::with_capacity(end - header);
+        let mut zeros = 0;
+        for &b in &au[header + 1..end] {
+            if zeros >= 2 && b == 3 {
+                zeros = 0;
+                continue;
+            }
+            zeros = if b == 0 { zeros + 1 } else { 0 };
+            rbsp.push(b);
+        }
+        let mut at = 0;
+        while at + 2 <= rbsp.len() {
+            let kind = rbsp[at];
+            at += 1;
+            let mut size = 0usize;
+            while *rbsp.get(at)? == 255 {
+                size += 255;
+                at += 1;
+            }
+            size += *rbsp.get(at)? as usize;
+            at += 1;
+            let payload = rbsp.get(at..at + size)?;
+            if kind == 5 && payload.len() == UUID.len() + BODY_LEN && payload[..16] == UUID {
+                return decode_body(&payload[16..]);
+            }
+            at += size;
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample() -> RenderRecord {
+        let pose = |a: f32| Pose {
+            pos: [a, a + 0.5, -a],
+            quat: [0.0, 0.0, 0.0, 1.0],
+        };
+        RenderRecord {
+            frame_id: 0x0102_0304_0506,
+            mode: Mode::Immersive,
+            pose: ImmersivePose {
+                pose_id: 77,
+                epoch: 3,
+                time_ns: 1_234_567_890_123,
+                head: pose(1.0),
+                eyes: [
+                    EyeView { pose: pose(2.0), left: -0.9, right: 0.8, up: 0.85, down: -0.95 },
+                    EyeView { pose: pose(3.0), left: -0.8, right: 0.9, up: 0.85, down: -0.95 },
+                ],
+            },
+            rects: [
+                Rect { x: 0, y: 0, w: 1920, h: 1920 },
+                Rect { x: 1920, y: 0, w: 1920, h: 1920 },
+            ],
+        }
+    }
+
+    fn unit(slice: u8, sets: bool) -> Vec<u8> {
+        let mut au = vec![0, 0, 0, 1, 9, 0xf0];
+        if sets {
+            au.extend_from_slice(&[0, 0, 0, 1, 7, 0x64, 0, 0, 0, 1, 8, 0xee]);
+        }
+        au.extend_from_slice(&[0, 0, 1, slice, 0x88, 1, 2, 3]);
+        au
+    }
+
+    #[test]
+    fn the_record_round_trips_through_its_sei() {
+        let record = sample();
+        assert_eq!(parse_sei(&encode_sei(&record)), Some(record));
+        // A default record is all zeros: every run of them is escaped,
+        // so no start code forms inside the NAL.
+        let zero = encode_sei(&RenderRecord::default());
+        assert!(!zero[5..].windows(3).any(|w| w == [0, 0, 0] || w == [0, 0, 1]));
+        assert_eq!(parse_sei(&zero), Some(RenderRecord::default()));
+    }
+
+    #[test]
+    fn the_sei_goes_ahead_of_the_slice_and_behind_the_parameter_sets() {
+        let record = sample();
+        for (slice, sets) in [(0x65, true), (0x41, false)] {
+            let au = unit(slice, sets);
+            let out = insert_sei(&au, &record);
+            assert_eq!(parse_sei(&out), Some(record), "key {sets}");
+            let kinds: Vec<u8> = nals(&out).iter().map(|&(_, h, _)| out[h] & 0x1f).collect();
+            let want: &[u8] = if sets { &[9, 7, 8, 6, 5] } else { &[9, 6, 1] };
+            assert_eq!(kinds, want);
+            // Take the SEI back out and the original unit is left.
+            let sei = encode_sei(&record);
+            let at = out.windows(sei.len()).position(|w| w == sei).unwrap();
+            let mut back = out.clone();
+            back.drain(at..at + sei.len());
+            assert_eq!(back, au);
+        }
+    }
+
+    #[test]
+    fn a_unit_with_no_record_or_a_wrong_one_parses_to_none() {
+        assert_eq!(parse_sei(&unit(0x65, true)), None);
+        let mut sei = encode_sei(&sample());
+        sei[8] ^= 0xff; // inside the UUID
+        assert_eq!(parse_sei(&sei), None);
+        let mut body = encode_body(&sample());
+        body[0] = 2;
+        assert_eq!(decode_body(&body), None);
+        assert_eq!(decode_body(&body[..10]), None);
+    }
+
+    /// The bytes `quest/app/src/main/cpp/record_test.c` parses: the
+    /// sample's SEI NAL. `PRINT_FIXTURE=1` prints it to regenerate.
+    const FIXTURE: &str = include_str!("render_record_fixture.hex");
+
+    #[test]
+    fn the_quest_fixture_is_this_encoder() {
+        let hex: String = encode_sei(&sample()).iter().map(|b| format!("{b:02x}")).collect();
+        if std::env::var_os("PRINT_FIXTURE").is_some() {
+            println!("FIXTURE:{hex}");
+        }
+        assert_eq!(FIXTURE.trim(), hex);
+    }
+}

@@ -350,7 +350,16 @@ fn serve(mut stream: TcpStream) {
         // The eye stream holds the connection for as long as the
         // client stays: it answers outside the request loop, which
         // ends with the connection (`connection: close`).
-        if request.method == "GET" && request.path == "/eyes" {
+        // `/eyes?profile=immersive` asks for the headset's encode (full
+        // frame, hardware H.264, a render record SEI per access unit);
+        // bare `/eyes` is the page's preview stream.
+        let (route, query) = request.path.split_once('?').unwrap_or((&request.path, ""));
+        if request.method == "GET" && route == "/eyes" {
+            crate::head_eyes::set_profile(if query.split('&').any(|q| q == "profile=immersive") {
+                crate::head_eyes::Profile::Immersive
+            } else {
+                crate::head_eyes::Profile::Preview
+            });
             serve_eyes(&mut stream);
             return;
         }

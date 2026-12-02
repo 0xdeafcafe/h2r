@@ -22,7 +22,22 @@ static ANativeWindow *g_window;
 static jobject g_st;     // android.graphics.SurfaceTexture (global ref)
 static jobject g_surface; // android.view.Surface around it (global ref)
 static JNIEnv *g_jni;   // the thread that ran codec_start (GL thread)
-static jmethodID g_update, g_matrix;
+static jmethodID g_update, g_matrix, g_timestamp;
+
+/// The records of the access units in flight, keyed by the PTS each
+/// went in with. The picture a SurfaceTexture latches carries that PTS
+/// (as nanoseconds), so the record of what was drawn is found by
+/// timestamp, not by counting frames.
+#define RECORDS 64
+static struct {
+    uint64_t pts_us;
+    bool used;
+    struct render_record rec;
+} g_records[RECORDS];
+static struct render_record g_latched; // the last updateTexImage's record
+static bool g_have_latched;
+/// The immersive stream's clock: one frame at 72 fps per frame id.
+#define FRAME_US 13889
 
 static bool g_started;      // configured and running
 static uint64_t g_pts_us;   // the input clock
@@ -68,6 +83,7 @@ int codec_start(JNIEnv *env, GLuint tex) {
     jmethodID sizing = (*env)->GetMethodID(env, stc, "setDefaultBufferSize", "(II)V");
     g_update = (*env)->GetMethodID(env, stc, "updateTexImage", "()V");
     g_matrix = (*env)->GetMethodID(env, stc, "getTransformMatrix", "([F)V");
+    g_timestamp = (*env)->GetMethodID(env, stc, "getTimestamp", "()J");
     jobject st = (*env)->NewObject(env, stc, ctor, (jint)tex);
     (*env)->CallVoidMethod(env, st, sizing, (jint)2048, (jint)1024);
     if ((*env)->ExceptionCheck(env)) {
@@ -146,6 +162,15 @@ void codec_feed(const uint8_t *au, size_t len) {
             return;
     }
 
+    // The unit's render record, when the immersive stream stamped one:
+    // the PTS follows its frame id, and the record waits for the
+    // picture that decodes from it.
+    uint64_t pts_us = g_pts_us;
+    struct render_record rec;
+    bool stamped = record_parse(au, len, &rec);
+    if (stamped)
+        pts_us = (rec.frame_id + 1) * FRAME_US;
+
     ssize_t idx = AMediaCodec_dequeueInputBuffer(g_codec, 50);
     if (idx < 0)
         return; // the codec is behind: drop the frame, the live edge wins
@@ -160,7 +185,7 @@ void codec_feed(const uint8_t *au, size_t len) {
     memcpy(buf, au, len);
     media_status_t st =
         AMediaCodec_queueInputBuffer(g_codec, (size_t)idx, 0, len,
-                                     g_pts_us, 0);
+                                     pts_us, 0);
     if (st != AMEDIA_OK) {
         // a dead decoder rebuilds itself at the next key frame
         LOGE("queueInputBuffer: %d - the decoder rebuilds at the next key",
@@ -170,7 +195,15 @@ void codec_feed(const uint8_t *au, size_t len) {
         g_codec = NULL;
         return;
     }
-    g_pts_us += 33333; // the 30 fps clock the server encodes at
+    if (stamped) {
+        unsigned slot = (unsigned)(rec.frame_id % RECORDS);
+        g_records[slot].pts_us = pts_us;
+        g_records[slot].used = true;
+        g_records[slot].rec = rec;
+        g_pts_us = pts_us + FRAME_US;
+    } else {
+        g_pts_us += 33333; // the 30 fps clock the preview stream encodes at
+    }
 }
 
 void codec_update_texture(float *matrix16) {
@@ -203,10 +236,33 @@ void codec_update_texture(float *matrix16) {
         (*g_jni)->ExceptionClear(g_jni);
         return; // no frame yet: keep the last texture
     }
+    // The picture now in the texture: its SurfaceTexture timestamp is
+    // the PTS it went in with, nanoseconds, which names its record.
+    jlong ts_ns = (*g_jni)->CallLongMethod(g_jni, g_st, g_timestamp);
+    if ((*g_jni)->ExceptionCheck(g_jni)) {
+        (*g_jni)->ExceptionClear(g_jni);
+        ts_ns = 0;
+    }
+    g_have_latched = false;
+    if (ts_ns > 0) {
+        uint64_t pts_us = (uint64_t)ts_ns / 1000;
+        unsigned slot = (unsigned)((pts_us / FRAME_US - 1) % RECORDS);
+        if (g_records[slot].used && g_records[slot].pts_us == pts_us) {
+            g_latched = g_records[slot].rec;
+            g_have_latched = true;
+        }
+    }
     jfloatArray m = (*g_jni)->NewFloatArray(g_jni, 16);
     (*g_jni)->CallVoidMethod(g_jni, g_st, g_matrix, m);
     (*g_jni)->GetFloatArrayRegion(g_jni, m, 0, 16, matrix16);
     (*g_jni)->DeleteLocalRef(g_jni, m);
+}
+
+bool codec_latched_record(struct render_record *out) {
+    if (!g_have_latched)
+        return false;
+    *out = g_latched;
+    return true;
 }
 
 unsigned codec_width(void) { return g_width; }
@@ -235,4 +291,6 @@ void codec_stop(void) {
         g_st = NULL;
     }
     g_started = false;
+    memset(g_records, 0, sizeof g_records);
+    g_have_latched = false;
 }
