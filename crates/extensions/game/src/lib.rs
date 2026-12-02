@@ -61,6 +61,7 @@ pub mod coop_latency;
 pub mod coop_live;
 pub mod coop_look;
 pub mod coop_players;
+pub mod coop_roster;
 pub mod coop_probe;
 pub mod custom_games;
 pub mod debug_menu_glue;

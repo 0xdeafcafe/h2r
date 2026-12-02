@@ -938,6 +938,7 @@ fn the_co_op_features_block_snapshots_only_while_armed() {
             crate::coop_jip::FEATURE,
             LIVE_ID,
             crate::coop_players::FEATURE,
+            crate::coop_roster::FEATURE,
         ]
     );
     arm.disarm();
