@@ -208,10 +208,31 @@ pub fn chase_look(yaw: f32) -> Option<f32> {
     (yaw.is_finite() && past > 0.0).then(|| yaw.signum() * CHASE_LOOK_K * past)
 }
 
-#[cfg(feature = "gpu")]
-/// Whether the immersive pose owns the head-look request (so a flat pose
-/// or the agent's is never cleared by it).
-static LOOK_OWNED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// The chase swing the head asks for (radians, + turns left), as f32
+/// bits; the tick turns the aim by its change ([`chase_swing_step`]).
+static SWING_WANTED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+/// The swing the aim has taken so far.
+static SWING_APPLIED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// The swing the head asks for now.
+pub fn chase_swing() -> f32 {
+    f32::from_bits(SWING_WANTED.load(std::sync::atomic::Ordering::Relaxed))
+}
+
+fn set_swing(yaw: f32) {
+    SWING_WANTED.store(yaw.to_bits(), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// One tick's share of the swing: the change since the last tick, which
+/// the tick turns the aim by (+ left), and records as taken. An offset,
+/// not a rate: the head back inside the deadzone asks for 0 and the aim
+/// turns back by what it took.
+pub fn chase_swing_step() -> f32 {
+    use std::sync::atomic::Ordering::Relaxed;
+    let want = chase_swing();
+    let had = f32::from_bits(SWING_APPLIED.swap(want.to_bits(), Relaxed));
+    want - had
+}
 
 #[cfg(feature = "gpu")]
 /// The recentred head's yaw about +Y, + turning left: the heading of its
@@ -230,31 +251,17 @@ fn head_yaw(q: [f32; 4]) -> f32 {
 }
 
 #[cfg(feature = "gpu")]
-/// Sends the chase camera's look offset for `pose`'s head
-/// ([`chase_look`], as the flat pose's `input::head_look::set`), and
-/// tells the renderer; clears both when the view is not a chase camera or
-/// the head is inside the deadzone.
+/// Asks for the chase swing for `pose`'s head ([`chase_look`]); none when
+/// the view is not a chase camera or the head is inside the deadzone.
 fn drive_look(pose: &native_render_pose::ImmersivePose) {
-    use std::sync::atomic::Ordering::Relaxed;
     let look = native_render::immersive::chase().then(|| chase_look(head_yaw(pose.head.0))).flatten();
-    match look {
-        Some(yaw) => {
-            let yaw = yaw.clamp(-input::head_look::YAW_LIMIT, input::head_look::YAW_LIMIT);
-            input::head_look::set(0, yaw, 0.0);
-            native_render::immersive::set_look(yaw);
-            LOOK_OWNED.store(true, Relaxed);
-        }
-        None => release_look(),
-    }
+    set_swing(look.unwrap_or(0.0));
 }
 
 #[cfg(feature = "gpu")]
-/// Clears the offset this module sent, if it sent one.
+/// The swing ends with the pose: the aim turns back by what it took.
 fn release_look() {
-    if LOOK_OWNED.swap(false, std::sync::atomic::Ordering::Relaxed) {
-        input::head_look::clear();
-    }
-    native_render::immersive::set_look(0.0);
+    set_swing(0.0);
 }
 
 #[cfg(feature = "gpu")]

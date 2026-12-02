@@ -213,29 +213,33 @@ game installs behind a vehicle; read in `scene_step::chase_camera` from
 `immersive::set_chase`). Then the eyes follow behind the vehicle like the
 retail chase camera: `immersive::chase_base` is its position and its
 heading only, levelled (+z up, no pitch or roll; the head supplies
-those), turned back by the head's look offset, so the world never turns
-faster than the head.
+those). The view is the chase camera's heading plus the head's.
 
 Head swing. While a pose is held and the view is the chase camera, the
-recentred head yaw (`head_pose_server::head_yaw` of `recentred`) beyond a
-15 degree deadzone (`CHASE_LOOK_DEADZONE`), times `CHASE_LOOK_K` (0.3), is
-the look offset: `input::head_look::set(0, yaw, 0)`, as a flat pose sets
-it, and `immersive::set_look` for the base. It is an offset, not a rate:
-the head back inside the deadzone returns the camera. It clears when the
-head is inside the deadzone, the view leaves the chase camera or the pose
-ends (`head_pose_server::drive_look`, `release_look`); only an offset the
-pose sent is cleared. The offset reaches the sim only as the overtake
-past the window's edge (`head_look_glue::overtake`); inside the window,
-and while a pose is held, the scene step draws no head-look turn. The
-Pogo chase camera is a host camera, not this director, and is not
-levelled.
+recentred head yaw (`head_pose_server::head_yaw` of `recentred`) past a
+15 degree deadzone (`CHASE_LOOK_DEADZONE`), times `CHASE_LOOK_K` (0.3),
+is the swing (`head_pose_server::chase_swing`). Each tick
+`head_look_glue::chase_swing` turns player 0's aim by the swing's change
+(`chase_swing_step`), the same player-control write a controller turn
+makes, so the retail chase camera swings round behind the aim as it does
+for the right stick. It is an offset, not a rate: the head back inside
+the deadzone, the view leaving the chase camera or the pose ending asks
+for 0, and the aim turns back by what it took. The flat head-look
+request is never set. The Pogo chase camera is a host camera, not this
+director, and is not levelled.
+
+| Head yaw | Swing |
+|---|---|
+| inside 15 deg | none |
+| 60 deg left | 0.3 x 45 = 13.5 deg left |
+| back to centre | the aim turns back |
 
 Tests: `immersive::tests` (the four asymmetric edge rays map to the clip
 edges, eye separation, roll, lean, the cover holds both frusta, the chase
-base is the levelled heading less the look, the eye extent);
+base is the levelled heading, the eye extent);
 `head_look_glue::tests` (on foot the pose leaves the facing alone; in a
 chase camera nothing inside the deadzone, `K * (yaw - dead)` signed
-beyond it, cleared on leaving).
+beyond it, spent once per change, turned back on leaving).
 
 ## The eye stream
 

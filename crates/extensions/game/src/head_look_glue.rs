@@ -90,6 +90,7 @@ impl Feature for HeadLookGlue {
         b.tick()
             .after("overtake head look past the window's edge", move |c| {
                 overtake(&c.ctx);
+                chase_swing(&c.ctx);
                 Ok(())
             })
             // Both rows write the player's facing; the touch turn lands
@@ -141,6 +142,25 @@ fn overtake(c: &hooks::TickCtx) {
     // it (the look locked, no record): the view holds the window's edge,
     // and past it nothing extends until the head moves again.
     input::head_look::absorb(yaw, pitch);
+}
+
+/// One tick's chase swing (docs/extensions/game/vr-head-look.md,
+/// "Immersive cameras"): the headset's head turned past the deadzone in a
+/// vehicle chase camera turns player 0's aim by the swing's change, the
+/// same player-control write a controller turn makes, so the chase
+/// camera swings round behind the aim as it does for the right stick.
+fn chase_swing(c: &hooks::TickCtx) {
+    let yaw = crate::head_pose_server::chase_swing_step();
+    if yaw == 0.0 {
+        return;
+    }
+    let mut m = c.memory();
+    if matches!(m.u8(crate::touch_glue::LOOK_LOCKED), Ok(0))
+        && let Some(pc) = crate::touch_glue::record(&*m, 0)
+    {
+        // +yaw turns left; `touch_glue::turn` takes a right turn.
+        crate::touch_glue::turn(&mut *m, pc, (-f64::from(yaw), 0.0));
+    }
 }
 
 /// The game views the last scene turned by the offset, as the agent
@@ -323,19 +343,23 @@ mod tests {
         crate::head_pose_server::clear_immersive();
     }
 
-    /// In a chase camera the recentred head yaw past the deadzone is the
-    /// look offset, `K * (yaw - dead)` signed; inside it nothing; and it
-    /// clears on leaving the chase camera.
+    /// In a chase camera the recentred head yaw past the deadzone asks for
+    /// a swing of `K * (yaw - dead)` signed, which the ticks spend as aim
+    /// turns; inside it nothing; leaving the chase camera turns it back.
+    /// The flat head-look request stays empty throughout.
     #[cfg(feature = "gpu")]
     #[test]
-    fn immersive_tracking_in_a_chase_camera_sends_the_look_offset() {
-        use crate::head_pose_server::{CHASE_LOOK_DEADZONE as DEAD, CHASE_LOOK_K as K};
+    fn immersive_tracking_in_a_chase_camera_swings_the_aim() {
+        use crate::head_pose_server::{
+            CHASE_LOOK_DEADZONE as DEAD, CHASE_LOOK_K as K, chase_swing, chase_swing_step,
+        };
         let _g = lock();
         let _i = crate::head_pose_server::tests::IMMERSIVE_TEST
             .lock()
             .unwrap_or_else(|e| e.into_inner());
         input::head_look::clear();
         crate::head_pose_server::clear_immersive();
+        chase_swing_step();
         // The head turned `yaw` left: an XR quaternion about +Y.
         let post = |id: u64, yaw: f32| {
             let (s, c) = (yaw * 0.5).sin_cos();
@@ -350,27 +374,22 @@ mod tests {
         };
         native_render::immersive::set_chase(true);
         post(1, DEAD * 0.9);
-        assert!(input::head_look::raw().is_none(), "inside the deadzone");
-        for (id, yaw) in [(2, 0.8f32), (3, -0.8)] {
-            post(id, yaw);
-            let want = yaw.signum() * K * (yaw.abs() - DEAD);
-            let got = input::head_look::raw().expect("sent");
-            assert_eq!(got.player, 0);
-            assert!((got.yaw - want).abs() < 1e-4, "{} vs {want}", got.yaw);
-            assert_eq!(got.pitch, 0.0);
-            assert!((native_render::immersive::look() - want).abs() < 1e-4);
-        }
-        // The head back at centre returns the camera.
-        post(4, 0.0);
-        assert!(input::head_look::raw().is_none());
-        // Beyond again, then the chase camera ends: cleared.
-        post(5, 0.8);
-        assert!(input::head_look::raw().is_some());
+        assert_eq!(chase_swing(), 0.0, "inside the deadzone");
+        assert_eq!(chase_swing_step(), 0.0);
+        let want = |yaw: f32| yaw.signum() * K * (yaw.abs() - DEAD);
+        post(2, 0.8);
+        assert!((chase_swing() - want(0.8)).abs() < 1e-5);
+        assert!((chase_swing_step() - want(0.8)).abs() < 1e-5, "the tick takes the change");
+        assert_eq!(chase_swing_step(), 0.0, "and only once");
+        post(3, -0.8);
+        assert!((chase_swing_step() - (want(-0.8) - want(0.8))).abs() < 1e-5);
+        // The chase camera ends: the aim turns back by what it took.
         native_render::immersive::set_chase(false);
-        post(6, 0.8);
-        assert!(input::head_look::raw().is_none());
-        assert_eq!(native_render::immersive::look(), 0.0);
+        post(4, 0.8);
+        assert!((chase_swing_step() + want(-0.8)).abs() < 1e-5);
+        assert!(input::head_look::raw().is_none(), "never the flat request");
         crate::head_pose_server::clear_immersive();
+        chase_swing_step();
     }
 
     #[test]

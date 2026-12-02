@@ -16,7 +16,9 @@
 //! - **The base.** The retail aim camera, except while the director is a
 //!   vehicle chase camera ([`set_chase`]): the eyes then stand at the
 //!   chase camera's position with its heading only, levelled
-//!   ([`chase_base`]), less the head's look offset ([`set_look`]).
+//!   ([`chase_base`]). Turning the head swings that chase camera round
+//!   like the right stick (the game side turns the aim), so the view is
+//!   the chase camera's plus the head's.
 //! - **The size.** [`eye_scale`] makes the eye targets the headset's
 //!   per-eye extent ([`set_eye_extent`], 1920x1920), not the window's.
 //! - **The gather.** [`cover`] is one camera whose frustum holds both
@@ -55,10 +57,9 @@ struct State {
     pose: Option<ImmersivePose>,
     chase: bool,
     extent: (u32, u32),
-    look: f32,
 }
 
-static STATE: Mutex<State> = Mutex::new(State { pose: None, chase: false, extent: DEFAULT_EXTENT, look: 0.0 });
+static STATE: Mutex<State> = Mutex::new(State { pose: None, chase: false, extent: DEFAULT_EXTENT });
 
 fn lock() -> std::sync::MutexGuard<'static, State> {
     STATE.lock().unwrap_or_else(|e| e.into_inner())
@@ -69,7 +70,6 @@ pub fn set_pose(pose: Option<ImmersivePose>) {
     let mut s = lock();
     s.pose = pose;
     if pose.is_none() {
-        s.look = 0.0;
     }
 }
 
@@ -105,17 +105,6 @@ pub fn eye_scale() -> RenderScale {
 /// (`render_bridge::scene_step::game_record`).
 pub fn set_chase(chase: bool) {
     lock().chase = chase;
-}
-
-/// The head-look offset (radians, + turns left) the game side sends the
-/// sim while the view is a chase camera; zero otherwise.
-pub fn set_look(yaw: f32) {
-    lock().look = if yaw.is_finite() { yaw } else { 0.0 };
-}
-
-/// The offset [`set_look`] holds.
-pub fn look() -> f32 {
-    lock().look
 }
 
 /// Whether the last view was a chase camera.
@@ -231,21 +220,16 @@ pub fn cover(eyes: &[RenderCamera; 2]) -> RenderCamera {
 }
 
 /// The base camera for this present: `retail`, or while the director is a
-/// chase camera its levelled heading ([`chase_base`]), less the head's
-/// look offset ([`set_look`]).
+/// chase camera its levelled heading ([`chase_base`]).
 pub fn base_camera(retail: &RenderCamera) -> RenderCamera {
-    let s = lock();
-    if s.chase { chase_base(retail, s.look) } else { *retail }
+    if lock().chase { chase_base(retail) } else { *retail }
 }
 
 /// The chase camera `retail` at its own position, levelled: its heading
-/// only (no pitch, no roll, +z up; the head supplies those), turned back
-/// by `look` radians (+ turns left, as the head-look offset does) so the
-/// offset the sim's chase camera took on from the head is not drawn
-/// twice and the world never turns faster than the head.
-pub fn chase_base(retail: &RenderCamera, look: f32) -> RenderCamera {
+/// only (no pitch, no roll, +z up; the head supplies those).
+pub fn chase_base(retail: &RenderCamera) -> RenderCamera {
     let f = retail.forward;
-    let heading = f[1].atan2(f[0]) - look;
+    let heading = f[1].atan2(f[0]);
     if !heading.is_finite() {
         return *retail;
     }
@@ -360,18 +344,18 @@ mod tests {
     }
 
     #[test]
-    fn the_chase_base_is_the_levelled_heading_less_the_look() {
+    fn the_chase_base_is_the_levelled_heading() {
         // Level and upright whatever the chase camera's pitch, at its position.
         let tilted = RenderCamera { forward: [0.0, 0.6, 0.8], ..retail() };
-        let b = chase_base(&tilted, 0.0);
+        let b = chase_base(&tilted);
         assert_eq!((b.position, b.up), (tilted.position, [0.0, 0.0, 1.0]));
         assert!(b.forward[2].abs() < 1e-6 && (b.forward[1] - 1.0).abs() < 1e-5, "{:?}", b.forward);
-        // The look turns the heading back: chase 0.5 rad left, look 0.2 -> 0.3.
-        let b = chase_base(&chase_at(0.5), 0.2);
-        assert!((b.forward[1].atan2(b.forward[0]) - 0.3).abs() < 1e-5);
+        // The heading is the chase camera's own.
+        let b = chase_base(&chase_at(0.5));
+        assert!((b.forward[1].atan2(b.forward[0]) - 0.5).abs() < 1e-5);
         // A chase camera that does not read keeps itself.
         let bad = RenderCamera { forward: [f32::NAN, 0.0, 0.0], ..retail() };
-        assert!(chase_base(&bad, 0.0).forward[0].is_nan());
+        assert!(chase_base(&bad).forward[0].is_nan());
     }
 
     #[test]
@@ -380,11 +364,7 @@ mod tests {
         set_chase(false);
         assert_eq!(base_camera(&retail()), retail());
         set_chase(true);
-        set_look(0.25);
-        assert_eq!(base_camera(&chase_at(1.0)), chase_base(&chase_at(1.0), 0.25));
-        // Ending the pose forgets the look.
-        set_pose(None);
-        assert_eq!(look(), 0.0);
+        assert_eq!(base_camera(&chase_at(1.0)), chase_base(&chase_at(1.0)));
         set_chase(false);
     }
 
