@@ -182,7 +182,7 @@ pub fn ramp_bitmap(word: &dyn Fn(u32) -> Option<u32>) -> Result<u32, &'static st
 }
 
 #[cfg(feature = "gpu")]
-pub use gpu::{FogOtherTarget, FogQuadGpu, FogQuadTarget, blend};
+pub use gpu::{DepthWords, FogOtherTarget, FogQuadGpu, FogQuadTarget, blend};
 
 #[cfg(feature = "gpu")]
 mod gpu {
@@ -216,16 +216,19 @@ fn fs_main(@builtin(position) at: vec4f) -> @location(0) vec4f {
 }
 "#;
 
-    /// The depth-words pass and its last copy.
+    /// The depth-words pass and its last copy: the guest's target 3
+    /// (`[0x00509370]`, a colour surface over the depth buffer's memory) as
+    /// a texture, for the strip here and the second fog's fans
+    /// (`crate::fog_fans`).
     #[derive(Default)]
-    struct DepthWords {
+    pub struct DepthWords {
         pipeline: Option<wgpu::RenderPipeline>,
         copy: Option<(wgpu::Texture, wgpu::TextureView)>,
     }
 
     impl DepthWords {
         /// Records `depth` written as words into the copy, sized as it.
-        fn record(&mut self, device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder, depth: &wgpu::TextureView) -> Result<wgpu::TextureView, &'static str> {
+        pub fn record(&mut self, device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder, depth: &wgpu::TextureView) -> Result<wgpu::TextureView, &'static str> {
             let texture = depth.texture();
             if !texture.format().has_depth_aspect() || texture.sample_count() != 1
                 || !texture.usage().contains(wgpu::TextureUsages::TEXTURE_BINDING)
@@ -268,7 +271,10 @@ fn fs_main(@builtin(position) at: vec4f) -> @location(0) vec4f {
                     sample_count: 1,
                     dimension: wgpu::TextureDimension::D2,
                     format: wgpu::TextureFormat::Rgba8Unorm,
-                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+                    // Copied out to be read back (the tests).
+                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                        | wgpu::TextureUsages::TEXTURE_BINDING
+                        | wgpu::TextureUsages::COPY_SRC,
                     view_formats: &[],
                 });
                 let v = t.create_view(&Default::default());

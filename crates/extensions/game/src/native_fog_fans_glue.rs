@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex};
 use guest_layout::memory::GuestMemory;
 use frame_types::{Slot, TargetRef};
 use native_render::fog_fans::{FanTarget, FogFansGpu};
+use native_render::frame_graph::targets::TARGET3_SLOT;
 use native_render::glow::PostSurface;
 use native_render::program::ViewInputs;
 use native_render::{FrameOp, Stage, StageWork, frame_builder};
@@ -30,6 +31,11 @@ enum Bound {
     /// into [`Stage::samples`]'s list, and its guest size (a fan's pixel
     /// coordinates are in the guest's).
     Target(usize, (u32, u32)),
+    /// Target 3 (`[0x00509370]`): the guest's colour surface over the
+    /// depth buffer's memory, so the view's depth as its `D24S8` words
+    /// (`FogFansGpu::depth_words`). The index into [`Stage::samples`]'s
+    /// list (the scene depth) and target 3's guest size.
+    Depth(usize, (u32, u32)),
     Texture(Arc<DecalBitmap>),
 }
 
@@ -57,9 +63,15 @@ impl Stage for FanPass {
             // A target the frame graph does not make samples nothing: the
             // fan names `fan_stage` once and draws nothing.
             Some(Bound::Target(n, size)) => t.sampled.get(*n).and_then(Option::as_ref).map(|l| (l.view.clone(), *size)),
-            Some(Bound::Dest) | None => None,
+            Some(Bound::Dest | Bound::Depth(..)) | None => None,
         });
         let dest_read = self.stages.each_ref().map(|b| matches!(b, Some(Bound::Dest)));
+        // Target 3's stages: the scene depth sampled, made into words in
+        // the encoder before the fan.
+        let depth_read = self.stages.each_ref().map(|b| match b {
+            Some(Bound::Depth(n, size)) => t.sampled.get(*n).and_then(Option::as_ref).map(|l| (l.view.clone(), *size)),
+            _ => None,
+        });
         let (fan, guest) = (Arc::clone(&self.fan), view.guest_size);
         let (device, queue, uploads, color, color_format) =
             (t.device.clone(), t.queue.clone(), t.uploads.clone(), t.color.clone(), t.color_format);
@@ -70,6 +82,16 @@ impl Stage for FanPass {
             }
             let Some((_, pass)) = gpu.as_mut() else { return };
             let mut views = textures.clone();
+            for (n, depth) in depth_read.iter().enumerate() {
+                let Some((depth, size)) = depth else { continue };
+                match pass.depth_words(&device, encoder, depth) {
+                    Ok(v) => views[n] = Some((v, *size)),
+                    Err(why) => {
+                        render_bridge::gap::once(format_args!("fog fans: {why}"));
+                        return;
+                    }
+                }
+            }
             for (n, dest) in dest_read.iter().enumerate() {
                 if *dest {
                     // A fan that samples the target it draws into reads a copy.
@@ -115,6 +137,14 @@ impl Host for Draw {
                     let r = target_ref(&*mem, header, true);
                     if r == dest {
                         Some(Bound::Dest)
+                    } else if r == TargetRef::Slot(TARGET3_SLOT) {
+                        // Target 3 aliases the depth buffer: its texels are
+                        // the depth's words, not a colour target of the
+                        // graph's (a fan that draws into it, `dl` clear,
+                        // is the branch above and reads its own copy).
+                        let size = native_render::frame_graph::targets::guest_target(r).map_or((0, 0), |t| t.size);
+                        sampled.push(TargetRef::SceneDepth);
+                        Some(Bound::Depth(sampled.len() - 1, size))
                     } else {
                         let size = native_render::frame_graph::targets::guest_target(r).map_or((0, 0), |t| t.size);
                         sampled.push(r);

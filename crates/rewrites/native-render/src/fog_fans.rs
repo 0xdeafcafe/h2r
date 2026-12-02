@@ -140,6 +140,7 @@ mod gpu {
     pub struct FogFansGpu {
         quads: QuadDrawer,
         snapshot: Option<wgpu::Texture>,
+        words: crate::fog_quad::DepthWords,
     }
 
     impl FogFansGpu {
@@ -170,6 +171,14 @@ mod gpu {
             let Some(copy) = self.snapshot.as_ref() else { return Err("fan_snapshot") };
             encoder.copy_texture_to_texture(s.as_image_copy(), copy.as_image_copy(), s.size());
             Ok(copy.create_view(&wgpu::TextureViewDescriptor::default()))
+        }
+
+        /// Target 3 as a fan samples it: the guest's surface over the
+        /// depth buffer's memory, so the bound `depth` written as its
+        /// `D24S8` words (`crate::fog_quad::DepthWords`), recorded into
+        /// `encoder`.
+        pub fn depth_words(&mut self, device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder, depth: &wgpu::TextureView) -> Result<wgpu::TextureView, &'static str> {
+            self.words.record(device, encoder, depth)
         }
 
         /// Records `draw` into `encoder` over `t`. `Err` names why nothing
@@ -245,5 +254,57 @@ mod tests {
         let stage = Some(FanStage { coords: Coords::Unit, wrap: true });
         assert!(FanDraw::from_fan([0; WORDS], p, c, [stage, None, None, None], FanRaster::Opaque).is_ok());
         assert_eq!(FanDraw::from_fan([0; WORDS], p, c, [stage, None, stage, None], FanRaster::Opaque), Err(Refusal::NotFinite));
+    }
+
+    /// Target 3 is the guest's colour surface over the depth buffer: a fan
+    /// that samples it reads the view's depth as `D24S8` words in
+    /// `A8R8G8B8` (a the top byte, r and g the next two, b the stencil's
+    /// 0), not a colour target of its own. Skips without an adapter.
+    #[cfg(feature = "gpu")]
+    #[test]
+    fn target_3_is_the_depth_as_its_words() {
+        let Ok(ctx) = gfx::GfxContext::headless() else { return };
+        let depth = ctx.device.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size: wgpu::Extent3d { width: 4, height: 4, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Depth32Float,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let view = depth.create_view(&Default::default());
+        let mut encoder = ctx.device.create_command_encoder(&Default::default());
+        // 0.75 of the 24-bit scale: 0xbfffff (12582911.25 rounds down).
+        drop(encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: &view,
+                depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(0.75), store: wgpu::StoreOp::Store }),
+                stencil_ops: None,
+            }),
+            ..Default::default()
+        }));
+        let words = FogFansGpu::new().depth_words(&ctx.device, &mut encoder, &view).unwrap();
+        let buffer = ctx.device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: 256 * 4,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        encoder.copy_texture_to_buffer(
+            words.texture().as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buffer,
+                layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(256), rows_per_image: Some(4) },
+            },
+            words.texture().size(),
+        );
+        ctx.queue.submit([encoder.finish()]);
+        buffer.slice(..).map_async(wgpu::MapMode::Read, |_| {});
+        ctx.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        let bytes = buffer.slice(..).get_mapped_range().unwrap().to_vec();
+        // Rgba8Unorm's r, g, b, a: the word's bits 23..16, 15..8, 7..0, 31..24.
+        assert_eq!(bytes[..4], [0xff, 0xff, 0x00, 0xbf]);
     }
 }
