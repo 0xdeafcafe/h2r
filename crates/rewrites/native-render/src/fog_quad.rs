@@ -553,6 +553,164 @@ mod tests {
         assert_eq!(FogQuadDraw::from_fan([0; WORDS], p), Err(Shape::NotFinite));
     }
 
+    /// The depth ramp's strip (view modes 1, 4 and 5) on a headless
+    /// device: stage 0 reads the bound depth as `D24S8` words, stage 1
+    /// dots their `HILO_1` halves with coordinate 1 and stage 2 samples the
+    /// ramp at that dot, so a nearer half of the view takes less of the
+    /// ramp than a farther one. Skips without an adapter.
+    #[cfg(feature = "gpu")]
+    #[test]
+    fn the_strip_samples_the_ramp_at_each_pixels_depth() {
+        use shaders::psh::bits::{CHAN_ALPHA, REG_T2, final_efg, inputs};
+        let Ok(ctx) = gfx::GfxContext::headless() else { return };
+        let (w, h) = (64u32, 32u32);
+        let tex = |label, format, usage| {
+            ctx.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some(label),
+                size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage,
+                view_formats: &[],
+            })
+        };
+        let attach = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
+        let color = tex("colour", wgpu::TextureFormat::Rgba8Unorm, attach | wgpu::TextureUsages::COPY_SRC);
+        let depth = tex("depth", wgpu::TextureFormat::Depth32Float, attach);
+        let (color_view, depth_view) = (color.create_view(&Default::default()), depth.create_view(&Default::default()));
+        // The depth: 0.25 on the left half, 0.75 on the right.
+        let module = ctx.device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: None,
+            source: wgpu::ShaderSource::Wgsl(DEPTH_HALVES.into()),
+        });
+        let pipeline = ctx.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: None,
+            layout: None,
+            vertex: wgpu::VertexState { module: &module, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[] },
+            primitive: Default::default(),
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: wgpu::TextureFormat::Depth32Float,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::Always),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: Default::default(),
+            fragment: None,
+            multiview_mask: None,
+            cache: None,
+        });
+        let mut encoder = ctx.device.create_command_encoder(&Default::default());
+        {
+            // The colour starts zeroed: black.
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &depth_view,
+                    depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
+                    stencil_ops: None,
+                }),
+                ..Default::default()
+            });
+            pass.set_pipeline(&pipeline);
+            pass.draw(0..6, 0..2);
+        }
+        // The ramp: texel i of 256 is i in every channel.
+        let ramp = ctx.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("ramp"),
+            size: wgpu::Extent3d { width: 256, height: 1, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let texels: Vec<u8> = (0..=255u8).flat_map(|i| [i; 4]).collect();
+        ctx.queue.write_texture(
+            ramp.as_image_copy(),
+            &texels,
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(1024), rows_per_image: Some(1) },
+            ramp.size(),
+        );
+        let ramp_view = ramp.create_view(&Default::default());
+        // The block: 2D, DOTPRODUCT, DOT_ST (HILO_1 at stages 1 and 2), the
+        // final combiner the ramp's sample.
+        let def = shaders::psh::PixelShaderDef {
+            texture_modes: 0x2621,
+            dot_mapping: 0x44,
+            combiner_count: 0x0001_1001,
+            final_inputs_abcd: inputs(0, 0, 0, REG_T2),
+            final_inputs_efg: final_efg(0, 0, REG_T2 | CHAN_ALPHA, 0),
+            ..Default::default()
+        };
+        let b = def.to_bytes();
+        let combiner: [u32; WORDS] = std::array::from_fn(|i| u32::from_le_bytes([b[4 * i], b[4 * i + 1], b[4 * i + 2], b[4 * i + 3]]));
+        // Coordinate 0 the pixel, 1 the dot (s = the depth's high half), 2
+        // t at the middle.
+        let at = |x: f32, y: f32| ([x, y], [[x, y, 0.0, 1.0], [1.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.5, 0.0], [x, y, 0.0, 1.0]]);
+        let (fw, fh) = (w as f32, h as f32);
+        let draw = FogOtherDraw {
+            combiner,
+            strip: [at(0.0, 0.0), at(0.0, fh), at(fw, 0.0), at(fw, fh)],
+            z: 0.0,
+            w: 1.0,
+            depth_test: false,
+            plate: false,
+            ramp: None,
+        };
+        let uploads = gfx::ring::UploadPool::default().begin();
+        let target = FogOtherTarget {
+            device: &ctx.device,
+            queue: &ctx.queue,
+            uploads: &uploads,
+            color: &color_view,
+            color_format: wgpu::TextureFormat::Rgba8Unorm,
+            depth: &depth_view,
+            guest: (w, h),
+            z_scale: 16_777_215.0,
+            ramp: Some(&ramp_view),
+        };
+        assert_eq!(FogQuadGpu::new().record_other(target, &mut encoder, &draw, None), Ok(true));
+        let buffer = ctx.device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: u64::from(w * h * 4),
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        encoder.copy_texture_to_buffer(
+            color.as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buffer,
+                layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * 4), rows_per_image: Some(h) },
+            },
+            color.size(),
+        );
+        uploads.flush(&ctx.queue);
+        ctx.queue.submit([encoder.finish()]);
+        buffer.slice(..).map_async(wgpu::MapMode::Read, |_| {});
+        ctx.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        let pixels = buffer.slice(..).get_mapped_range().unwrap().to_vec();
+        let red = |x: u32| pixels[((h / 2 * w + x) * 4) as usize];
+        // Over black, the blend leaves the ramp's colour: 0.25 and 0.75 of
+        // the ramp (the high half is 65535/65536 of the depth).
+        let (near, far) = (red(w / 4), red(3 * w / 4));
+        assert!(near.abs_diff(64) <= 3, "near {near}, far {far}");
+        assert!(far.abs_diff(191) <= 3, "near {near}, far {far}");
+    }
+
+    /// Two halves of the view at depths 0.25 and 0.75 (instance 0 the
+    /// left, 1 the right).
+    #[cfg(feature = "gpu")]
+    const DEPTH_HALVES: &str = "
+@vertex fn vs(@builtin(vertex_index) i: u32, @builtin(instance_index) k: u32) -> @builtin(position) vec4f {
+    var xs = array(0.0, 1.0, 0.0, 1.0, 1.0, 0.0);
+    var ys = array(-1.0, -1.0, 1.0, -1.0, 1.0, 1.0);
+    return vec4f(xs[i] - f32(1u - k), ys[i], 0.25 + 0.5 * f32(k), 1.0);
+}
+";
+
     #[test]
     fn the_blend_constant_is_white_with_alpha_zero() {
         assert_eq!(blend_constant(BLEND_COLOUR), [1.0, 1.0, 1.0, 0.0]);
