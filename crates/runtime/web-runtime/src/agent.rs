@@ -44,6 +44,7 @@ const METHODS: &[&str] = &[
     "game.menu",
     "profile.trips",
     "profile.faults",
+    "profile.stores",
 ];
 
 /// Method groups the browser answers, by prefix: reads of the game at a
@@ -119,6 +120,7 @@ mod tests {
             "hs.eval",
             "profile.trips",
             "profile.faults",
+            "profile.stores",
         ] {
             assert_eq!(browser_gate(m), Ok(()), "{m}");
         }

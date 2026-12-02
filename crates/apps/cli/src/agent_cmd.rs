@@ -110,6 +110,9 @@ or a short form:
   faults [N]             profile.faults: the fault census, every guest memory
                          fault and whether execution went on from it, with
                          the N (20) most frequent fault PCs
+  stores [reset|N]       profile.stores: what each store seam cost (crossings,
+                         time, vouched reads, pages written, items read and
+                         kept), the N (20) costliest; reset starts from zero
   render                 render.stats: in-between frames and why they held,
                          the frame-stats counters
   state save <name> [replace]  state.save: the whole machine at the next tick
@@ -776,6 +779,14 @@ fn parse_call(words: &[String]) -> Result<(String, Value)> {
                 Some(_) => json!({ "top": number(arg, "faults")? }),
             },
         ),
+        "stores" => (
+            method::PROFILE_STORES,
+            match arg.map(String::as_str) {
+                None => Value::Null,
+                Some("reset") => json!({ "reset": true }),
+                Some(_) => json!({ "top": number(arg, "stores")? }),
+            },
+        ),
         "object" => (
             method::WORLD_OBJECT,
             json!({ "id": arg.context("object needs an id, e.g. actor.e1230045")? }),
@@ -1068,6 +1079,9 @@ mod tests {
         assert_eq!(c("slowpages off"), ("profile.memory.pages".into(), json!({"census": false})));
         assert_eq!(c("slowpages 5"), ("profile.memory.pages".into(), json!({"top": 5})));
         assert_eq!(c("faults"), ("profile.faults".into(), Value::Null));
+        assert_eq!(c("stores"), ("profile.stores".into(), Value::Null));
+        assert_eq!(c("stores 5"), ("profile.stores".into(), json!({"top": 5})));
+        assert_eq!(c("stores reset"), ("profile.stores".into(), json!({"reset": true})));
         assert_eq!(c("loads 3"), ("load.timeline".into(), json!({"last": 3})));
         assert_eq!(
             c("state save fight"),

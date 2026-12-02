@@ -60,6 +60,9 @@ fn the_pools_the_guest_left_alone_are_kept() {
     let read = POOLS_READ.load(Relaxed);
     r.refresh(&mut g, &mut fresh).unwrap();
     assert_eq!(POOLS_READ.load(Relaxed) - read, 15);
+    // The agent's counters (`profile.stores`) saw every crossing: four vouched, each pool once a crossing.
+    let c = engine::store_stats::seam("test ai", "watched", "pools").counts();
+    assert_eq!((c.calls, c.vouched, c.read + c.kept), (6, 4, 6 * 15));
 }
 
 /// Two readers over one store (the callout seam's and an entry's nested in

@@ -51,6 +51,7 @@ pub fn enter(row: &System, world: &mut World, m: &dyn GuestMemory) -> Result<(),
         return Ok(());
     }
     world.rng = crate::players_seam::read_seed(m)?;
+    let _t = crate::seam_static!("ai row enter", "read", "").time();
     match sim_ai::guest::lock(&sim_ai::guest::AI).refresh(m) {
         Ok(()) => Ok(()),
         Err(sim_ai::guest::ImportError::Fault(f)) => Err(fault(f)),
@@ -64,6 +65,7 @@ pub fn leave(row: &System, world: &mut World, m: &mut dyn GuestMemory) -> Result
     if row.entry != ENTRY {
         return Ok(());
     }
+    let _t = crate::seam_static!("ai row leave", "write", "").time();
     sim_ai::guest::lock(&sim_ai::guest::AI).scatter(&mut *m).map_err(fault)?;
     scatter_objects_at(&mut *m, &world.get::<ObjectStore>().0, "ai_update row leave")?;
     crate::players_seam::scatter_seed(&world.rng, m)

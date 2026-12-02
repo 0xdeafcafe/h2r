@@ -19,7 +19,7 @@ use std::sync::{LazyLock, Mutex, MutexGuard};
 use guest_layout::memory::GuestMemory;
 use runtime::Guest;
 use sim_ai::Ai;
-use sim_ai::guest::ImportError;
+use sim_ai::guest::{ImportError, POOLS_KEPT, POOLS_READ};
 use sim_objects::{AnyWritten, Unwritten};
 
 use crate::object_writes::{NEXT_READER, ObjectWrites, Pages};
@@ -30,18 +30,35 @@ pub struct AiReads {
     writes: ObjectWrites,
     /// Crossings the watch vouched for, for the tests.
     vouched: u64,
+    /// The agent's counters for this reader (`profile.stores`), by `owner`.
+    seam: &'static engine::store_stats::Seam,
 }
 
 impl AiReads {
     pub fn new(owner: &'static str) -> Self {
-        Self { id: NEXT_READER.fetch_add(1, Ordering::Relaxed), writes: ObjectWrites::new(owner), vouched: 0 }
+        Self {
+            id: NEXT_READER.fetch_add(1, Ordering::Relaxed),
+            writes: ObjectWrites::new(owner),
+            vouched: 0,
+            seam: engine::store_stats::seam(owner, "watched", "pools"),
+        }
     }
 
     /// `ai` brought up to the guest: [`Ai::refresh_with`] the watch's
     /// pages when the store was read at this watch's previous drain, else
     /// [`Ai::refresh`]. Leaves the store stamped with this drain.
     pub fn refresh(&mut self, m: &mut dyn GuestMemory, ai: &mut Ai) -> Result<(), ImportError> {
+        let _t = self.seam.time();
+        let (kept, read) = (POOLS_KEPT.load(Ordering::Relaxed), POOLS_READ.load(Ordering::Relaxed));
+        let r = self.refresh_in(m, ai);
+        let kept = POOLS_KEPT.load(Ordering::Relaxed).wrapping_sub(kept);
+        self.seam.items(POOLS_READ.load(Ordering::Relaxed).wrapping_sub(read), kept);
+        r
+    }
+
+    fn refresh_in(&mut self, m: &mut dyn GuestMemory, ai: &mut Ai) -> Result<(), ImportError> {
         let Some(g) = m.machine_mut() else {
+            self.seam.watched(false, 0);
             ai.watched.read_at = None;
             return ai.refresh(&*m);
         };
@@ -55,6 +72,7 @@ impl AiReads {
             ai.refresh_with(guest as &dyn GuestMemory, unwritten)?;
         }
         self.vouched += u64::from(vouched);
+        self.seam.watched(vouched, self.writes.pages_written());
         let at = self.writes.watch_span(g, ai.read_span());
         ai.watched.read_at = at.map(|n| (self.id, n));
         Ok(())

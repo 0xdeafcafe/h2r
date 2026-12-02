@@ -14,6 +14,7 @@ Status: Built. Part of the [agent API](agent-api.md), which holds the wire, the 
 | `profile.entries` | `{addrs?, ranges?, reset?}` | how often each lifted function entry in a set is entered (below) |
 | `profile.faults` | `{top?}` | the fault census: every guest memory fault and whether execution went on from it |
 | `profile.trips` | `{top?, targets?}` | the runner's trip census: every count by kind and the busiest (trip, target) pairs |
+| `profile.stores` | `{top?, reset?}` | what each store seam cost: crossings and time, and a watched reader's vouched reads, pages written and items read and kept (below) |
 | `profile.sample.start`, `.stop`, `.status` | `{hz?}`, `{inline?, symbols?}`, none | the in-process sampler; `symbols` names the frames |
 
 ```sh
@@ -25,6 +26,7 @@ h2 agent flatmem
 h2 agent slowpages on              # start the slow-access census
 h2 agent slowpages 30              # outside pages and the 30 slowest
 h2 agent faults
+h2 agent stores reset; sleep 10; h2 agent stores   # store seams over 10 s
 h2 agent profile.entries '{"ranges":[["0x337000","0x388000"]]}'   # the network stack
 ```
 
@@ -209,6 +211,32 @@ h2 agent profile.entries '{"ranges":[["0x337000","0x388000"]]}'   # the network 
   next run's end), `false` stops; absent leaves it. An `after-host` target
   is the Rust handler that returned, a continuation's the guest call its
   maker waited on.
+- **Store seams.** `profile.stores {top, reset}` answers what each store
+  seam cost since the process started or the last `reset: true` (which
+  then starts from zero; `engine::store_stats`, answered by
+  `game::agent_glue`). A seam is a place where a store crosses between the
+  guest's memory and the Rust side. Each has `name`, `dir` (`read`, a whole
+  import; `watched`, a read over a write watch; `write`, a scatter),
+  `calls`, `ms` and `us_per_call`; `seams` lists the `top` (20 by default,
+  1 to 500) costliest, and `total_ms` sums every seam. A `watched` seam
+  is one reader of
+  [sim-rewrite-objects.md](../../rewrites/sim-objects/sim-rewrite-objects.md)
+  ("Reading the guest again") or
+  [ai-boundary.md](../../rewrites/sim-ai/ai-boundary.md) ("Two copies, one
+  state"), named by its watch's owner (`sim-world objects`, `sim-world ai`,
+  `sim-world effects`, `sim-ai entry objects`, `sim-ai entry pools`,
+  `sim-ai entry players`). It adds `vouched`, the crossings the watch
+  vouched for (for the players, the crossings that kept the held store),
+  `whole`, the rest, and `pages_written`, the pages the watch found
+  written over its crossings. The objects' and the AI's readers add `unit`
+  (`slots`, `pools`), `read` and `kept`: the slots a listed read visited
+  (a read that compares every body counts none), and the AI pools read
+  again and kept. The other seams are the world's row and callout seams
+  by store (`world import ai`, `world scatter objects`, `callout import
+  players`, ...) and the AI row's own (`ai row enter`, `ai row leave`).
+  Nested seams count in both (a scatter inside a row's seam is its own
+  seam). The counters are always on: two clock reads and a few relaxed
+  adds per crossing.
 - **Sampling.** `sample: true` also runs the in-process sampler
   (`profile.sample.*`, `boot::sampling`) over the window, and `sampling` is
   what `profile.sample.stop` answers: the module-relative dump

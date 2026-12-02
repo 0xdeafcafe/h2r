@@ -437,15 +437,25 @@ fn scatter_stores(
     // The `World` rows' records (`sim_game::rows`) go out before every seam
     // row, whatever its sets: a row that does not name the game store can
     // still be followed by a read of the guest's copy.
-    note(engine::game_seam::scatter(m, &sim_game::GAME));
+    note({
+        let _t = engine::seam_static!("world scatter game", "write", "").time();
+        engine::game_seam::scatter(m, &sim_game::GAME)
+    });
     // The lights too: row 16 (`lights`) is a `World` row, and the guest
     // readers after it (the link `c2d00`, the frame's light gather) read the
     // array the row left.
-    note(scatter_lights(m, &LIGHTS));
+    note({
+        let _t = engine::seam_static!("world scatter lights", "write", "").time();
+        scatter_lights(m, &LIGHTS)
+    });
     for store in stores.iter() {
         match store {
-            StoreId::Objects => note(scatter_object_table(&mut *m, &objects())),
+            StoreId::Objects => {
+                let _t = engine::seam_static!("world scatter objects", "write", "").time();
+                note(scatter_object_table(&mut *m, &objects()))
+            }
             StoreId::Ai => {
+                let _t = engine::seam_static!("world scatter ai", "write", "").time();
                 // The blocks go with the arrays: a row that names the AI hands the guest all of it.
                 let sent = sim_ai::guest::lock(&sim_ai::guest::AI)
                     .scatter(&mut *m)
@@ -453,6 +463,7 @@ fn scatter_stores(
                 note(sent);
             }
             StoreId::Effects => {
+                let _t = engine::seam_static!("world scatter effects", "write", "").time();
                 let shared = effects();
                 let t = sim_effects::table::lock(&shared);
                 if t.is_dirty() {
@@ -464,6 +475,7 @@ fn scatter_stores(
                 }
             }
             StoreId::Players => {
+                let _t = engine::seam_static!("world scatter players", "write", "").time();
                 let t = world.get::<PlayersState>();
                 if force_players || t.players.is_dirty() {
                     let sent = if live_seats {
@@ -500,28 +512,35 @@ pub fn scatter_object_table(m: &mut dyn guest_layout::memory::GuestMemory, objec
 /// import reads the lights and effects arrays with them.
 pub fn import_stores(stores: StoreSet, world: &mut World, m: &dyn guest_layout::memory::GuestMemory) -> Result<(), MemFault> {
     if stores.contains(StoreId::Objects) {
+        let _t = engine::seam_static!("world import objects", "read", "").time();
         import_objects(m, &objects());
     } else {
         if stores.contains(StoreId::Lights) {
+            let _t = engine::seam_static!("world import lights", "read", "").time();
             import_lights(m, &LIGHTS);
         }
         if stores.contains(StoreId::Effects) {
+            let _t = engine::seam_static!("world import effects", "read", "").time();
             sim_effects::table::import(m, &effects());
         }
     }
     if stores.contains(StoreId::Players) {
+        let _t = engine::seam_static!("world import players", "read", "").time();
         engine::players_seam::refresh_players(world, m);
     }
     if stores.contains(StoreId::Ai) {
+        let _t = engine::seam_static!("world import ai", "read", "").time();
         import_ai(m);
     }
     if stores.contains(StoreId::Physics) {
+        let _t = engine::seam_static!("world import physics", "read", "").time();
         import_heap(m, &HAVOK_HEAP);
     }
     // The game store's records and the inputs of the `World` rows: the
     // players' globals and the engine's are among the inputs, so a row that
     // writes the players refreshes them too. A fault is returned.
     if stores.contains(StoreId::Game) || stores.contains(StoreId::Players) {
+        let _t = engine::seam_static!("world import game", "read", "").time();
         engine::game_seam::import(m, &sim_game::GAME)?;
     }
     Ok(())
@@ -571,9 +590,11 @@ pub fn import_callout(stores: StoreSet, world: &mut World, m: &mut dyn guest_lay
     }
     let m: &dyn guest_layout::memory::GuestMemory = &*m;
     if stores.contains(StoreId::Lights) {
+        let _t = engine::seam_static!("callout import lights", "read", "").time();
         import_lights(m, &LIGHTS);
     }
     if stores.contains(StoreId::Players) {
+        let _t = engine::seam_static!("callout import players", "read", "").time();
         engine::players_seam::refresh_players(world, m);
     }
     if stores.contains(StoreId::Rng) {

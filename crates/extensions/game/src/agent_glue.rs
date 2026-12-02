@@ -703,9 +703,67 @@ pub fn add_runtime_methods(agent: &agent::Agent, rt: &std::sync::Arc<runtime::Ru
     });
     let trips = std::sync::Arc::clone(&rt);
     agent.add_method(method::PROFILE_TRIPS, Access::Read, move |v| trips_json(&trips, &v));
+    agent.add_method(method::PROFILE_STORES, Access::Read, |v| stores_json(&v));
     agent.add_method(method::PROFILE_MEMORY_PAGES, Access::Read, move |v| {
         memory_pages(&rt, &v)
     });
+}
+
+/// The counters `profile.stores` answers from: zero, or the last `reset`.
+static STORES_BASE: std::sync::Mutex<Vec<(&'static str, engine::store_stats::Counts)>> = std::sync::Mutex::new(Vec::new());
+
+/// `profile.stores {top, reset}`: each store seam's crossings since the
+/// start or the last `reset: true` (which then starts from zero), the
+/// costliest `top` first (docs/extensions/agent/agent-api-render.md).
+fn stores_json(v: &Value) -> std::result::Result<Value, RpcError> {
+    let mut rest = v.clone();
+    let reset = match rest.as_object_mut().and_then(|o| o.remove("reset")) {
+        None => false,
+        Some(Value::Bool(b)) => b,
+        Some(_) => return Err(RpcError::new(code::INVALID_PARAMS, "reset: true or false")),
+    };
+    let top = top_param(&rest, 20)?;
+    let now = engine::store_stats::snapshot();
+    let mut base = STORES_BASE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut rows: Vec<(&engine::store_stats::Seam, engine::store_stats::Counts)> = now
+        .iter()
+        .map(|&(s, c)| {
+            let b = base.iter().find(|(n, _)| *n == s.name).map_or(Default::default(), |(_, b)| *b);
+            (s, c.minus(b))
+        })
+        .filter(|(_, c)| c.calls > 0)
+        .collect();
+    rows.sort_by(|a, b| b.1.ns.cmp(&a.1.ns).then(a.0.name.cmp(b.0.name)));
+    let total_ns: u64 = rows.iter().map(|(_, c)| c.ns).sum();
+    let seams: Vec<Value> = rows.iter().take(top).map(|(s, c)| store_row(s, c)).collect();
+    if reset {
+        *base = now.into_iter().map(|(s, c)| (s.name, c)).collect();
+    }
+    Ok(json!({ "total_ms": total_ns as f64 / 1e6, "seams": seams }))
+}
+
+/// One seam's row: a watched reader adds its
+/// vouched crossings and pages, and items when it counts them.
+fn store_row(s: &engine::store_stats::Seam, c: &engine::store_stats::Counts) -> Value {
+    let mut row = json!({
+        "name": s.name,
+        "dir": s.dir,
+        "calls": c.calls,
+        "ms": c.ns as f64 / 1e6,
+        "us_per_call": c.ns as f64 / 1e3 / c.calls.max(1) as f64,
+    });
+    let o = row.as_object_mut().expect("an object");
+    if s.dir == "watched" {
+        o.insert("vouched".into(), json!(c.vouched));
+        o.insert("whole".into(), json!(c.calls - c.vouched.min(c.calls)));
+        o.insert("pages_written".into(), json!(c.pages));
+    }
+    if !s.unit.is_empty() {
+        o.insert("unit".into(), json!(s.unit));
+        o.insert("read".into(), json!(c.read));
+        o.insert("kept".into(), json!(c.kept));
+    }
+    row
 }
 
 /// `profile.trips {top, targets}`: the runner's trip counts
@@ -1536,5 +1594,31 @@ mod tests {
             json!({"steps": [{"buttons": ["a"], "ms": 50}]}),
         );
         assert_eq!(r["result"]["queued"], 1, "{r}");
+    }
+
+    /// `profile.stores` answers each seam's crossings since the last
+    /// `reset`, with a watched reader's vouched, whole and written pages.
+    #[test]
+    fn profile_stores_answers_each_seam_since_the_last_reset() {
+        let watched = engine::store_stats::seam("test glue watched", "watched", "pools");
+        let row = |v: &Value, name: &str| v["seams"].as_array().unwrap().iter().find(|r| r["name"] == name).cloned();
+        for vouched in [true, false] {
+            let _t = watched.time();
+            watched.watched(vouched, 3);
+            watched.items(2, 13);
+        }
+        let v = stores_json(&json!({"top": 500, "reset": true})).unwrap();
+        let r = row(&v, "test glue watched").expect("the seam is listed");
+        assert_eq!((r["calls"].as_u64(), r["vouched"].as_u64(), r["whole"].as_u64()), (Some(2), Some(1), Some(1)), "{r}");
+        assert_eq!((r["pages_written"].as_u64(), r["read"].as_u64(), r["kept"].as_u64()), (Some(6), Some(4), Some(26)), "{r}");
+        assert_eq!(r["unit"], "pools");
+        // After the reset only what is new: nothing, so the seam is left out.
+        let v = stores_json(&json!({"top": 500})).unwrap();
+        assert!(row(&v, "test glue watched").is_none(), "{v}");
+        drop(watched.time());
+        let r = row(&stores_json(&json!({"top": 500})).unwrap(), "test glue watched").expect("listed again");
+        assert_eq!(r["calls"].as_u64(), Some(1));
+        assert!(stores_json(&json!({"reset": 1})).is_err());
+        assert!(stores_json(&json!({"nope": 1})).is_err());
     }
 }

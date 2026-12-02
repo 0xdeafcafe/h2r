@@ -35,12 +35,20 @@ pub struct EffectReads {
     imports: u64,
     /// Reads the watch vouched for, for the tests.
     vouched: u64,
+    /// The agent's counters for this reader (`profile.stores`), by `owner`.
+    seam: &'static engine::store_stats::Seam,
 }
 
 impl EffectReads {
     /// A reader whose subscription is named `owner`.
     pub fn new(owner: &'static str) -> Self {
-        Self { id: NEXT_READER.fetch_add(1, Ordering::Relaxed), writes: ObjectWrites::new(owner), imports: 0, vouched: 0 }
+        Self {
+            id: NEXT_READER.fetch_add(1, Ordering::Relaxed),
+            writes: ObjectWrites::new(owner),
+            imports: 0,
+            vouched: 0,
+            seam: engine::store_stats::seam(owner, "watched", ""),
+        }
     }
 
     /// `effects` brought up to the guest: read again in place, the watch's
@@ -49,8 +57,10 @@ impl EffectReads {
     /// whole import in its place when the guest's array is another one.
     /// Leaves the table clean and stamped with this drain.
     pub fn sync(&mut self, m: &mut dyn GuestMemory, effects: &Mutex<EffectTable>) {
+        let _t = self.seam.time();
         let mut held = table::lock(effects);
         if m.machine().is_none() {
+            self.seam.watched(false, 0);
             self.imports += u64::from(table::import_with(&*m, &mut held, &AnyWritten));
             held.set_read_at(None);
             return;
@@ -66,6 +76,7 @@ impl EffectReads {
         };
         self.imports += u64::from(imported);
         self.vouched += u64::from(vouched);
+        self.seam.watched(vouched, self.writes.pages_written());
         let at = self.writes.watch_span(g, held.elements_span());
         held.set_read_at(at.map(|n| (self.id, n)));
     }

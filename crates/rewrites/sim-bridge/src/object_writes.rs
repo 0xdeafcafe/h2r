@@ -123,12 +123,20 @@ pub struct ObjectReads {
     imports: u64,
     /// Reads the watch vouched for, for the tests.
     vouched: u64,
+    /// The agent's counters for this reader (`profile.stores`), by `owner`.
+    seam: &'static engine::store_stats::Seam,
 }
 
 impl ObjectReads {
     /// A reader whose subscription is named `owner`.
     pub fn new(owner: &'static str) -> Self {
-        Self { id: NEXT_READER.fetch_add(1, Ordering::Relaxed), writes: ObjectWrites::new(owner), imports: 0, vouched: 0 }
+        Self {
+            id: NEXT_READER.fetch_add(1, Ordering::Relaxed),
+            writes: ObjectWrites::new(owner),
+            imports: 0,
+            vouched: 0,
+            seam: engine::store_stats::seam(owner, "watched", "slots"),
+        }
     }
 
     /// `table` brought up to the guest: read again in place, the watch's
@@ -137,7 +145,17 @@ impl ObjectReads {
     /// import in its place when the guest's array is another one. Leaves
     /// the table clean and stamped with this drain.
     pub fn sync(&mut self, m: &mut dyn GuestMemory, table: &mut ObjectTable) {
+        let _t = self.seam.time();
+        let listed = sim_objects::table::LISTED_SLOTS.load(Ordering::Relaxed);
+        self.sync_in(m, table);
+        // The slots a listed read visited; a read that compares every body counts none.
+        let visited = sim_objects::table::LISTED_SLOTS.load(Ordering::Relaxed).wrapping_sub(listed);
+        self.seam.items(visited, 0);
+    }
+
+    fn sync_in(&mut self, m: &mut dyn GuestMemory, table: &mut ObjectTable) {
         if m.machine().is_none() {
+            self.seam.watched(false, 0);
             self.imports += u64::from(sync_table(&*m, table, &AnyWritten));
             table.set_read_at(None);
             return;
@@ -153,6 +171,7 @@ impl ObjectReads {
         };
         self.imports += u64::from(imported);
         self.vouched += u64::from(vouched);
+        self.seam.watched(vouched, self.writes.pages_written());
         let at = self.writes.watch(g, table);
         table.set_read_at(at.map(|n| (self.id, n)));
     }
@@ -274,6 +293,7 @@ impl ObjectWrites {
         }
         self.clean = false;
         self.memo.clear();
+        self.ranges.clear();
         for (id, owner) in g.write_watch_owners() {
             if owner == self.owner {
                 g.unsubscribe_writes(id);
@@ -281,6 +301,11 @@ impl ObjectWrites {
         }
         self.watch = Some(Watch { id: g.subscribe_writes(self.owner), epoch, span: None });
         None
+    }
+
+    /// Pages the last drain found written, anywhere the watch covers.
+    pub(crate) fn pages_written(&self) -> u64 {
+        self.ranges.iter().map(|r| u64::from(r.len >> PAGE_SHIFT)).sum()
     }
 
     /// After a read of `table`: watch the span its bodies and block headers

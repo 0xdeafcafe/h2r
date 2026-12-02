@@ -283,6 +283,12 @@ pub mod method {
     /// (`false` stops keeping them), each named by its override when it
     /// has one.
     pub const PROFILE_TRIPS: &str = "profile.trips";
+    /// What each store seam cost (`{"top": 20, "reset": true}`;
+    /// `engine::store_stats`): every place a store crosses between the
+    /// guest's memory and the Rust side, with its crossings and time, and a
+    /// watched reader's vouched crossings, written pages and the items it
+    /// read and kept, since the start or the last `reset`.
+    pub const PROFILE_STORES: &str = "profile.stores";
     /// How often each lifted function entry in a set is entered
     /// (`{addrs?, ranges?, reset?}`; `runtime::entry_count`), with the
     /// entries never hit listed at 0.

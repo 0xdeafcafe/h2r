@@ -51,24 +51,35 @@ pub struct PlayerReads {
     held: Option<HeldPlayers>,
     /// Whole reads made, for the tests.
     reads: u64,
+    /// The agent's counters for this reader (`profile.stores`), by `owner`.
+    seam: &'static engine::store_stats::Seam,
 }
 
 impl PlayerReads {
     pub fn new(owner: &'static str) -> Self {
-        Self { id: NEXT_READER.fetch_add(1, Ordering::Relaxed), writes: ObjectWrites::new(owner), held: None, reads: 0 }
+        Self {
+            id: NEXT_READER.fetch_add(1, Ordering::Relaxed),
+            writes: ObjectWrites::new(owner),
+            held: None,
+            reads: 0,
+            seam: engine::store_stats::seam(owner, "watched", ""),
+        }
     }
 
     /// The players as the guest has them now: the held store when the
     /// watch vouches that the guest wrote none of its bytes since it was
     /// read, else a whole read. `Err` for a corrupt array.
     pub fn take(&mut self, m: &mut dyn GuestMemory) -> Result<HeldPlayers, ImportError> {
+        let _t = self.seam.time();
         let held = self.held.take();
         let places = places(&*m)?;
         let Some(g) = m.machine_mut() else {
+            self.seam.watched(false, 0);
             self.reads += 1;
             return Ok(HeldPlayers { state: read(&*m)?, places, read_at: None });
         };
         let since = self.writes.drain(g);
+        let pages_written = self.writes.pages_written();
         let state = {
             let guest: &Guest = g;
             let pages = Pages::new(&self.writes, guest);
@@ -78,6 +89,7 @@ impl PlayerReads {
                     && h.places == places
                     && ranges(places).all(|(a, len)| pages.unwritten(a, len))
             });
+            self.seam.watched(kept.is_some(), pages_written);
             match kept {
                 Some(h) => h.state,
                 None => {
