@@ -157,8 +157,28 @@ pub fn immersive_pose() -> Option<ImmersivePose> {
 }
 
 /// Latches one immersive sample into the process-wide slot.
+/// How long the held sample counts as the headset's own: a producer
+/// silent this long has gone (the app restarted, or another poster),
+/// and whatever posts next is taken whatever its epoch and id, or a
+/// restarted app's id 0 would lose to the old one's forever.
+pub const HELD_FOR: std::time::Duration = std::time::Duration::from_secs(1);
+
+static LAST_TAKEN: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+
 pub fn apply_immersive(next: ImmersivePose) -> bool {
-    let took = latch(&mut IMMERSIVE.lock().unwrap_or_else(|e| e.into_inner()), next);
+    let now = std::time::Instant::now();
+    let took = {
+        let mut held = IMMERSIVE.lock().unwrap_or_else(|e| e.into_inner());
+        let mut last = LAST_TAKEN.lock().unwrap_or_else(|e| e.into_inner());
+        if last.is_none_or(|at| now - at > HELD_FOR) {
+            *held = None;
+        }
+        let took = latch(&mut held, next);
+        if took {
+            *last = Some(now);
+        }
+        took
+    };
     #[cfg(feature = "gpu")]
     if took {
         let pose = recentred(&next);

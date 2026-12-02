@@ -39,7 +39,7 @@ static const char *VS =
 static const char *FS =
     "#version 300 es\n"
     "#extension GL_OES_EGL_image_external_essl3 : require\n"
-    "precision mediump float;\n"
+    "precision highp float;\n"
     "in vec2 vUv;\n"
     "uniform samplerExternalOES uTex;\n"
     "uniform mat4 uTexMatrix;\n"
@@ -47,7 +47,11 @@ static const char *FS =
     "out vec4 o;\n"
     "void main() {\n"
     "  vec2 t = (uTexMatrix * vec4(vUv, 0.0, 1.0)).xy;\n"
-    "  o = texture(uTex, vec2(mix(uRect.x, uRect.y, t.x), mix(uRect.z, uRect.w, t.y)));\n"
+    "  vec4 c = texture(uTex, vec2(mix(uRect.x, uRect.y, t.x), mix(uRect.z, uRect.w, t.y)));\n"
+    // The picture is sRGB-encoded and the swapchain is sRGB: the store
+    // encodes, so the shader hands it linear (or the compositor shows
+    // the encoded values as linear: the washed-out look).
+    "  o = vec4(pow(c.rgb, vec3(2.2)), c.a);\n"
     "}\n";
 
 int gl_init(void) {

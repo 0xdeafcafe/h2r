@@ -222,7 +222,9 @@ static int make_swapchain(XrSystemId system) {
         .type = XR_TYPE_SWAPCHAIN_CREATE_INFO,
         .usageFlags = XR_SWAPCHAIN_USAGE_SAMPLED_BIT |
                       XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT,
-        .format = GL_RGBA8,
+        // sRGB, as the compositor expects: the shader writes linear and
+        // the store encodes.
+        .format = GL_SRGB8_ALPHA8,
         .sampleCount = 1,
         .width = g_swap_w,
         .height = g_swap_h,
@@ -649,6 +651,23 @@ int xr_run(void) {
                 goto empty_frame;
             }
             unsigned pw = cw ? cw : 3840, ph = ch ? ch : 1920;
+            // Once a second: how old the shown picture's pose is at
+            // display, and how far the head has turned from it - the
+            // numbers behind lag and a part-filled view.
+            if (immersive) {
+                static int tick;
+                if (++tick % 72 == 0) {
+                    const float *a = rec.eye[0].pose.quat;
+                    XrQuaternionf b = views[0].pose.orientation;
+                    float dot = fabsf(a[0] * b.x + a[1] * b.y + a[2] * b.z + a[3] * b.w);
+                    if (dot > 1.0f)
+                        dot = 1.0f;
+                    LOGI("xr: picture %llu pose age %.0f ms, head turned %.1f deg since",
+                         (unsigned long long)rec.frame_id,
+                         (double)(frame.predictedDisplayTime - rec.time_ns) / 1e6,
+                         (double)(2.0f * acosf(dot) * 57.29578f));
+                }
+            }
 
             uint32_t index;
             CHK(xrAcquireSwapchainImage(g_swapchain, NULL, &index));
