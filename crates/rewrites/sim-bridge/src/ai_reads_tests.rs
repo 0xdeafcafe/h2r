@@ -66,20 +66,37 @@ fn the_pools_the_guest_left_alone_are_kept() {
 }
 
 /// Two readers over one store (the callout seam's and an entry's nested in
-/// a callout): each read stamps the store with its own reader, so the other
-/// reads it whole next, and a guest store between reads is never missed.
+/// a callout): a store either read is trusted by the other while the other
+/// has not drained since, since that read agreed with the guest after the
+/// other's last drain. A store read before the other's last drain is read
+/// whole, and a guest store between reads is never missed.
 #[test]
-fn a_store_another_reader_read_last_is_read_whole() {
+fn a_store_another_reader_read_since_is_trusted() {
     let mut g = guest();
     let (mut outer, mut inner) = (AiReads::new("test outer"), AiReads::new("test inner"));
     let mut ai = Ai::new();
     outer.refresh(&mut g, &mut ai).unwrap();
     inner.refresh(&mut g, &mut ai).unwrap();
+    // The inner read came after the outer's drain: the outer trusts it.
     let read = POOLS_READ.load(Relaxed);
     outer.refresh(&mut g, &mut ai).unwrap();
-    assert_eq!(POOLS_READ.load(Relaxed) - read, 15);
-    assert_eq!(outer.vouched(), 0);
-    // The outer reader's next crossing, with nothing between, vouches again.
+    assert_eq!((POOLS_READ.load(Relaxed) - read, outer.vouched()), (0, 1));
+    // And the inner trusts the outer's, a guest store between included.
+    let header = word(&g, at::CLUMPS);
+    let mut valid = [0u8];
+    GuestMemory::read(&g, header + 0x29, &mut valid).unwrap();
+    GuestMemory::write(&mut g, header + 0x29, &valid).unwrap();
+    let read = POOLS_READ.load(Relaxed);
+    inner.refresh(&mut g, &mut ai).unwrap();
+    let reread = POOLS_READ.load(Relaxed) - read;
+    assert!((1..15).contains(&reread), "{reread} pools read again");
+    assert_eq!(inner.vouched(), 1);
+    // A store read before the other's last drain: read whole.
+    let mut stale = Ai::new();
+    outer.refresh(&mut g, &mut stale).unwrap();
+    inner.refresh(&mut g, &mut ai).unwrap();
     outer.refresh(&mut g, &mut ai).unwrap();
-    assert_eq!(outer.vouched(), 1);
+    let read = POOLS_READ.load(Relaxed);
+    inner.refresh(&mut g, &mut stale).unwrap();
+    assert_eq!(POOLS_READ.load(Relaxed) - read, 15, "stale was read before inner's last drain");
 }

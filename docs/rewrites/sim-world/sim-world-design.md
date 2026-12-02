@@ -242,8 +242,9 @@ read over the runtime's write watch (`sim-bridge/src/effect_writes.rs`,
 drained at each read. The array header and the bitmap are read every time.
 An element is kept without a read when all of these hold:
 
-- the table was stamped by this watch's previous drain
-  (`EffectTable::read_at`; a decoded or newly imported table has no stamp);
+- the table was read at or after this watch's previous drain, by any
+  watch (`EffectTable::read_at`, a drain in the process-wide sequence; a
+  decoded or newly imported table has no stamp);
 - the table is clean: no dirty slot, freed grave or released attachment
   waiting for a scatter;
 - the watch saw no store to any page of the element since that drain;

@@ -398,7 +398,7 @@ fn the_watched_import_reads_only_written_slots_and_is_a_whole_import() {
         let mut ram = Watched { ram: guest(), written: Default::default(), element_reads: Default::default() };
         let mut held = EffectTable::import(&ram).unwrap().unwrap();
         let mut drain = 0u64;
-        held.set_read_at(Some((1, drain)));
+        held.set_read_at(Some(drain));
         let mut saved: Option<(Vec<u8>, FlatRam)> = None;
         let mut imports = 0;
         for step in 0..600 {
@@ -454,7 +454,7 @@ fn the_watched_import_reads_only_written_slots_and_is_a_whole_import() {
                         continue;
                     };
                     imports += 1;
-                    let vouched = held.read_at() == Some((1, drain));
+                    let vouched = held.read_at() == Some(drain);
                     let written = std::mem::take(&mut *ram.written.borrow_mut());
                     ram.element_reads.set(0);
                     let unwritten: &dyn Unwritten = if vouched { &Pages(&written) } else { &AnyWritten };
@@ -463,7 +463,7 @@ fn the_watched_import_reads_only_written_slots_and_is_a_whole_import() {
                     }
                     skipped += u64::from(full.high_water() * STRIDE) - ram.element_reads.get().min(u64::from(full.high_water() * STRIDE));
                     drain += 1;
-                    held.set_read_at(Some((1, drain)));
+                    held.set_read_at(Some(drain));
                     assert!(held.encode() == full.encode(), "seed {seed}, step {step}: the held table is not the arena's");
                     assert!(!held.is_dirty(), "seed {seed}, step {step}: the import leaves the table clean");
                 }

@@ -7,15 +7,14 @@
 //! What the guest wrote comes from one subscription over the elements'
 //! span (`[data, data + capacity * stride)`, [`EffectTable::elements_span`]),
 //! drained at each read, the pages folded as for the objects
-//! (`crate::object_writes`). The pages vouch for a table only when it was
-//! read at the drain just before this one, which the table carries
-//! ([`EffectTable::read_at`]); a decoded or newly imported table carries
-//! none and is read whole. A table with a Rust write not scattered is read
+//! (`crate::object_writes`). The pages vouch for a table read at or after
+//! this watch's previous drain, which the table carries
+//! ([`EffectTable::read_at`], `crate::object_writes::vouches`); a decoded
+//! or newly imported table carries none and is read whole. A table with a Rust write not scattered is read
 //! whole too ([`EffectTable::resync_with`]). A memory that is not the
 //! runtime's (a test's) has no watch, and every element is read. Debug
 //! builds check each in-place read against a whole import.
 
-use std::sync::atomic::Ordering;
 use std::sync::{LazyLock, Mutex};
 
 use guest_layout::memory::GuestMemory;
@@ -23,13 +22,12 @@ use runtime::Guest;
 use sim_effects::table::{self, EffectTable};
 use sim_objects::{AnyWritten, Unwritten};
 
-use crate::object_writes::{NEXT_READER, ObjectWrites, Pages};
+use crate::object_writes::{ObjectWrites, Pages, vouches};
 
 /// A reader of the effects table over one write watch: a table it read is
 /// stamped with the drain it agrees with the guest at, and the next drain
-/// vouches for it when the stamp is that drain's.
+/// vouches for it when the stamp is at or after this watch's previous one.
 pub struct EffectReads {
-    id: u32,
     writes: ObjectWrites,
     /// Whole imports made, for the tests.
     imports: u64,
@@ -43,7 +41,6 @@ impl EffectReads {
     /// A reader whose subscription is named `owner`.
     pub fn new(owner: &'static str) -> Self {
         Self {
-            id: NEXT_READER.fetch_add(1, Ordering::Relaxed),
             writes: ObjectWrites::new(owner),
             imports: 0,
             vouched: 0,
@@ -53,8 +50,8 @@ impl EffectReads {
 
     /// `effects` brought up to the guest: read again in place, the watch's
     /// pages vouching for the elements the guest left alone when the table
-    /// was read at this watch's previous drain, else every element read; a
-    /// whole import in its place when the guest's array is another one.
+    /// was read at or after this watch's previous drain, else every element
+    /// read; a whole import in its place when the guest's array is another one.
     /// Leaves the table clean and stamped with this drain.
     pub fn sync(&mut self, m: &mut dyn GuestMemory, effects: &Mutex<EffectTable>) {
         let _t = self.seam.time();
@@ -67,7 +64,7 @@ impl EffectReads {
         }
         let g = m.machine_mut().expect("a memory with a machine lends it");
         let since = self.writes.drain(g);
-        let vouched = since.is_some() && held.read_at() == since.map(|n| (self.id, n));
+        let vouched = vouches(since, held.read_at());
         let imported = {
             let guest: &Guest = g;
             let pages = Pages::new(&self.writes, guest);
@@ -78,7 +75,7 @@ impl EffectReads {
         self.vouched += u64::from(vouched);
         self.seam.watched(vouched, self.writes.pages_written());
         let at = self.writes.watch_span(g, held.elements_span());
-        held.set_read_at(at.map(|n| (self.id, n)));
+        held.set_read_at(at);
     }
 
     /// Whole imports made so far.

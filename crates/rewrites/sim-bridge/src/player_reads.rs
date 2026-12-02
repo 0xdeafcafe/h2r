@@ -8,12 +8,12 @@
 //! three globals that name them are read every time, so a map's new arrays
 //! are always seen.
 //!
-//! A table is vouched for only when it was read at the watch's previous
-//! drain; a nested entry drains in between, and the outer entry's store is
-//! then read again. A memory that is not the runtime's (a test's) has no
-//! watch, and the store is read every time.
+//! A store is vouched for when it was read at or after the watch's
+//! previous drain (`crate::object_writes::vouches`); a nested entry drains
+//! in between, and a store the outer entry read before that is read again.
+//! A memory that is not the runtime's (a test's) has no watch, and the
+//! store is read every time.
 
-use std::sync::atomic::Ordering;
 use std::sync::{LazyLock, Mutex, MutexGuard};
 
 use guest_layout::memory::GuestMemory;
@@ -22,18 +22,18 @@ use runtime::Guest;
 use sim_objects::Unwritten;
 use sim_players::{FIRST_PERSON_SIZE, GLOBALS_SIZE, ImportError, PLAYER_CAPACITY, PLAYER_SIZE, PlayersState};
 
-use crate::object_writes::{NEXT_READER, ObjectWrites, Pages};
+use crate::object_writes::{ObjectWrites, Pages, vouches};
 
 /// The guest's players arrays' addresses: the array header, its data and
 /// bitmap, the globals block and the first-person block (0 for none).
 type Places = [u32; 5];
 
 /// A store read at a drain: the store, the places it was read from, and
-/// the drain (`(reader, drain)`) it agrees with the guest at.
+/// the drain it agrees with the guest at.
 pub struct HeldPlayers {
     pub state: PlayersState,
     places: Places,
-    read_at: Option<(u32, u64)>,
+    read_at: Option<u64>,
 }
 
 impl HeldPlayers {
@@ -46,7 +46,6 @@ impl HeldPlayers {
 
 /// The entries' held store and the watch over its bytes.
 pub struct PlayerReads {
-    id: u32,
     writes: ObjectWrites,
     held: Option<HeldPlayers>,
     /// Whole reads made, for the tests.
@@ -58,7 +57,6 @@ pub struct PlayerReads {
 impl PlayerReads {
     pub fn new(owner: &'static str) -> Self {
         Self {
-            id: NEXT_READER.fetch_add(1, Ordering::Relaxed),
             writes: ObjectWrites::new(owner),
             held: None,
             reads: 0,
@@ -84,8 +82,7 @@ impl PlayerReads {
             let guest: &Guest = g;
             let pages = Pages::new(&self.writes, guest);
             let kept = held.filter(|h| {
-                since.is_some()
-                    && h.read_at == since.map(|n| (self.id, n))
+                vouches(since, h.read_at)
                     && h.places == places
                     && ranges(places).all(|(a, len)| pages.unwritten(a, len))
             });
@@ -99,7 +96,7 @@ impl PlayerReads {
             }
         };
         let at = self.writes.watch_span(g, span(places));
-        Ok(HeldPlayers { state, places, read_at: at.map(|n| (self.id, n)) })
+        Ok(HeldPlayers { state, places, read_at: at })
     }
 
     /// The store back after the entry, for the next one.

@@ -602,7 +602,7 @@ what the guest wrote since the last read.
 | `ObjectTable::resync_in_place` | same | the strict form: refuses any allocation or free (`agrees_with`) |
 | `BlockPool::resync` | `sim-objects/src/heap.rs` | the pool header in one read; with the pages listed and the blocks in the listed span, only the block headers on a listed page (`check_listed`), else each block header the source cannot vouch for, each in one 16-byte read, checked against the held list; the list walked again only when its shape changed |
 | `Unwritten`, `AnyWritten`, `WrittenPages` | `sim-objects/src/unwritten.rs` | the vouch: `true` only for a range the guest certainly did not write; `AnyWritten` vouches for nothing. A source may also list the virtual pages of a span the guest may have written (`written_pages`): every other byte of the span is unwritten |
-| `ObjectReads` | `sim-bridge/src/object_writes.rs` | a reader over one runtime write watch (`Guest::subscribe_writes`) on the span the headers, the bitmap, the bodies and the block headers sit on (`ObjectTable::read_span`, the pool's region): it drains the watch, reads a table again with the drain's pages as its `Unwritten`, and stamps the table with the drain (`ObjectTable::read_at`) |
+| `ObjectReads` | `sim-bridge/src/object_writes.rs` | a reader over one runtime write watch (`Guest::subscribe_writes`) on the span the headers, the bitmap, the bodies and the block headers sit on (`ObjectTable::read_span`, the pool's region): it drains the watch, reads a table again with the drain's pages as its `Unwritten`, and stamps the table with the drain's number in the process-wide sequence (`ObjectTable::read_at`) |
 | `EntryObjects` | same | the tables the AI's entries hold between calls (`run_entry`), and the entries' `ObjectReads`, which their callouts' reads share (`take_stores`, `object_writes::sync`) |
 | `import_object_table_watched` | `sim-bridge/src/world.rs` | the world table after a callout (`import_callout`, under `Callouts::call` and `call_shared`), over the world's own `ObjectReads` |
 | `ObjectTable::scatter_dirty_at` | `sim-objects/src/table.rs` | the write side: the dirty slots and block headers only (`scatter_slots_at`): the allocation state in one store, each live slot's guest header in one read, a block header in one store and the pool header in two, where the memory allows plain spans. A header or bitmap word already in the arena, and a body the merge would leave as the guest has it, is not stored (see below). Every seam scatter of a shared table goes through it (`store::scatter_objects_at`, `world::scatter_object_table`, the players seam) |
@@ -614,11 +614,16 @@ guest code:      └──────────── stores to object pages 
 entry n+1: drain watch ──► body on an unwritten page: kept; any other body: read, compared
 ```
 
-The watch vouches for a table only when the table's stamp is the
-previous drain of the same watch. A nested entry (a callout's guest code
-calling another entry) drains in between, so the outer table is compared
-in whole the next time. The entries and the world each have their own
-watch, so neither's drains break the other's vouch.
+Every drain of every watch takes the next number of one process-wide
+sequence, and a read stamps its table with the number of the drain it
+followed. A watch's drain holds every write since that watch's previous
+drain, so it vouches for a table whose stamp is at or after that drain, read
+by any watch (`object_writes::vouches`): the table agreed with the guest
+then, and every write since is in the drain. A nested entry (a callout's
+guest code calling another entry) drains in between, so a table the outer
+entry read before it is compared in whole the next time. The entries and
+the world each have their own watch, and each trusts the other's reads
+made since its own last drain.
 
 A layout change, a
 sim epoch bump (`sim_core::epoch::SIM`) or a memory with no runtime guest

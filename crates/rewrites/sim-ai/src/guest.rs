@@ -360,7 +360,7 @@ impl PoolPlace {
 #[derive(Clone, Debug, Default)]
 pub struct Watched {
     /// `(watch, drain)`, set by the watch's reader in `sim-bridge` right after it read the store.
-    pub read_at: Option<(u32, u64)>,
+    pub read_at: Option<u64>,
     places: [PoolPlace; POOLS],
 }
 
@@ -624,7 +624,7 @@ impl Ai {
     /// crossing read, which holds no write of its own and whose header, elements and bitmap
     /// `unwritten` vouches for is kept as held, its loaded records with it; every other pool, and
     /// every block and word, is read as [`Self::refresh`] reads it. The caller passes a vouch only
-    /// for a store read at its watch's previous drain ([`Watched::read_at`]).
+    /// for a store read at or after its watch's previous drain ([`Watched::read_at`]).
     pub fn refresh_with<M: Mem + ?Sized>(&mut self, m: &M, unwritten: &dyn sim_objects::Unwritten) -> Result<(), ImportError> {
         crossing(|| self.read_in(m, Take::InPlace, Some(unwritten)))
     }

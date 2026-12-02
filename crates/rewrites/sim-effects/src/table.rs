@@ -173,7 +173,7 @@ pub struct EffectTable {
     /// The write watch's drain the table last agreed with the guest at
     /// (`(watch, drain)`), `None` when no watch read it. Derived, never
     /// saved: a decoded or imported table starts with `None`.
-    read_at: Option<(u32, u64)>,
+    read_at: Option<u64>,
 }
 
 /// [`EffectTable::resync_in_place`]'s buffers.
@@ -244,12 +244,12 @@ impl EffectTable {
     }
     /// The write watch's drain the table last agreed with the guest at
     /// (`(watch, drain)`), `None` when no watch read it.
-    pub fn read_at(&self) -> Option<(u32, u64)> {
+    pub fn read_at(&self) -> Option<u64> {
         self.read_at
     }
     /// Note the write watch's drain the table agrees with the guest at:
     /// the watch's reader sets it right after it read the table.
-    pub fn set_read_at(&mut self, at: Option<(u32, u64)>) {
+    pub fn set_read_at(&mut self, at: Option<u64>) {
         self.read_at = at;
     }
     /// The bytes of the guest's array the elements may take, from the last

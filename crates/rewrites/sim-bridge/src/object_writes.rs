@@ -13,11 +13,15 @@
 //! another salt wrote its header and bit, so it is always seen. A body on
 //! a page no store reached since the table last read it is not read again.
 //!
-//! The pages vouch for a table only when it was read at the drain just
-//! before this one, which the table carries ([`ObjectTable::read_at`]): a
-//! nested entry (a callout's guest code calling another entry) drains in
-//! between, and a table read before that drain is then compared in whole,
-//! never trusted. A memory that is not the runtime's (a test's) has no
+//! Every drain of every reader takes the next number of one process-wide
+//! sequence, and a read stamps its table with the number of the drain it
+//! followed ([`ObjectTable::read_at`]). A reader's pages hold every write
+//! since its own previous drain, so they vouch for a table read at or after
+//! that drain, by any reader ([`vouches`]): the table agreed with the guest
+//! then, and every later write is in the pages. A table read before it (a
+//! nested entry, a callout's guest code calling another entry, drains in
+//! between and takes the outer one's table read earlier) is compared in
+//! whole, never trusted. A memory that is not the runtime's (a test's) has no
 //! watch, and every body is compared. Debug builds and
 //! `H2_OBJECTS_COMPARE` check each in-place read against a whole import.
 //!
@@ -29,7 +33,7 @@
 //! machinery (`ObjectWrites::watch_span`, `Pages`).
 
 use std::cell::{Cell, OnceCell};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{LazyLock, Mutex, MutexGuard};
 
 use guest_layout::memory::GuestMemory;
@@ -109,15 +113,24 @@ impl EntryObjects {
     }
 }
 
-/// Each reader's number, the first half of [`ObjectTable::read_at`].
-pub(crate) static NEXT_READER: AtomicU32 = AtomicU32::new(1);
+/// The process-wide drain sequence: every reader's drains take the next
+/// number, so drains of different readers are ordered.
+static DRAIN_SEQ: AtomicU64 = AtomicU64::new(0);
+
+/// Whether a drain whose pages hold every write since drain `since` (this
+/// reader's previous one; `None` when the subscription is new) vouches for
+/// a store stamped `stamp`: the store agreed with the guest right after
+/// drain `stamp`, of whichever reader, so every write since is in the pages
+/// when `stamp` is at or after `since`.
+pub(crate) fn vouches(since: Option<u64>, stamp: Option<u64>) -> bool {
+    matches!((since, stamp), (Some(p), Some(s)) if s >= p)
+}
 
 /// A reader of object tables over one write watch: a table it read is
 /// stamped with the drain it agrees with the guest at
-/// ([`ObjectTable::set_read_at`]), and the next drain vouches for it when
-/// the stamp is that drain's.
+/// ([`ObjectTable::set_read_at`]), and a later drain vouches for it while
+/// no drain of this reader fell between ([`vouches`]).
 pub struct ObjectReads {
-    id: u32,
     writes: ObjectWrites,
     /// Whole imports made, for the tests.
     imports: u64,
@@ -131,7 +144,6 @@ impl ObjectReads {
     /// A reader whose subscription is named `owner`.
     pub fn new(owner: &'static str) -> Self {
         Self {
-            id: NEXT_READER.fetch_add(1, Ordering::Relaxed),
             writes: ObjectWrites::new(owner),
             imports: 0,
             vouched: 0,
@@ -141,7 +153,7 @@ impl ObjectReads {
 
     /// `table` brought up to the guest: read again in place, the watch's
     /// pages vouching for what the guest left alone when the table was read
-    /// at this watch's previous drain, else every body compared; a whole
+    /// at or after this watch's previous drain, else every body compared; a whole
     /// import in its place when the guest's array is another one. Leaves
     /// the table clean and stamped with this drain.
     pub fn sync(&mut self, m: &mut dyn GuestMemory, table: &mut ObjectTable) {
@@ -162,7 +174,7 @@ impl ObjectReads {
         }
         let g = m.machine_mut().expect("a memory with a machine lends it");
         let since = self.writes.drain(g);
-        let vouched = since.is_some() && table.read_at() == since.map(|n| (self.id, n));
+        let vouched = vouches(since, table.read_at());
         let imported = {
             let guest: &Guest = g;
             let pages = Pages { writes: &self.writes, guest };
@@ -173,7 +185,7 @@ impl ObjectReads {
         self.vouched += u64::from(vouched);
         self.seam.watched(vouched, self.writes.pages_written());
         let at = self.writes.watch(g, table);
-        table.set_read_at(at.map(|n| (self.id, n)));
+        table.set_read_at(at);
     }
 
     /// Whole imports made so far.
@@ -226,9 +238,9 @@ const WRITTEN: u8 = 2;
 pub(crate) struct ObjectWrites {
     owner: &'static str,
     watch: Option<Watch>,
-    /// Drains so far: a table read right after drain `n` is vouched for by
-    /// drain `n + 1`'s pages.
-    drains: u64,
+    /// This reader's last drain, in the process-wide sequence: a read right
+    /// after it is stamped with it.
+    last: Option<u64>,
     ranges: Vec<DirtyRange>,
     /// Physical pages written, one bit each, from the last drain.
     written: Vec<u64>,
@@ -249,7 +261,7 @@ impl ObjectWrites {
         Self {
             owner,
             watch: None,
-            drains: 0,
+            last: None,
             ranges: Vec::new(),
             written: Vec::new(),
             clean: false,
@@ -260,11 +272,12 @@ impl ObjectWrites {
     }
 
     /// Take the pages written since the last drain. `Some(n)`: they are
-    /// every write since drain `n`. `None`: the subscription is new (none,
-    /// or the guest's layout or the sim moved), and vouches for nothing.
+    /// every write since drain `n` (this reader's previous, in the
+    /// process-wide sequence). `None`: the subscription is new (none, or
+    /// the guest's layout or the sim moved), and vouches for nothing.
     pub(crate) fn drain(&mut self, g: &mut Guest) -> Option<u64> {
-        let since = self.drains;
-        self.drains += 1;
+        let seq = DRAIN_SEQ.fetch_add(1, Ordering::Relaxed) + 1;
+        let previous = self.last.replace(seq);
         self.written.fill(0);
         self.listed.take();
         let epoch = (g.write_watch_epoch(), sim_core::epoch::SIM.get());
@@ -289,7 +302,7 @@ impl ObjectWrites {
                 let pages = ((hi - 1) >> PAGE_SHIFT) - self.memo_base + 1;
                 self.memo.resize(pages as usize, Cell::new(UNKNOWN));
             }
-            return Some(since);
+            return previous;
         }
         self.clean = false;
         self.memo.clear();
@@ -337,7 +350,7 @@ impl ObjectWrites {
     /// vouched at, `None` with no subscription.
     pub(crate) fn watch_span(&mut self, g: &mut Guest, span: Option<(u32, u32)>) -> Option<u64> {
         let w = self.watch.as_mut()?;
-        let at = Some(self.drains);
+        let at = self.last;
         let Some((lo, hi)) = span.filter(|(lo, hi)| lo < hi) else { return at };
         if w.span.is_some_and(|(a, b)| a <= lo && hi <= b) {
             return at;

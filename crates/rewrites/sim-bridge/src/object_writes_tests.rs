@@ -83,7 +83,7 @@ fn a_guest_write_between_two_entries_is_seen_by_the_second() {
     // watched span is. The listing names the one page written.
     store_health(&mut g, &p, 0, 0.5);
     let since = e.reads.writes.drain(&mut g);
-    assert_eq!(since.map(|n| (e.reads.id, n)), e.held.last().unwrap().read_at());
+    assert_eq!(since, e.held.last().unwrap().read_at(), "the held table was read right after the previous drain");
     let pages = Pages { writes: &e.reads.writes, guest: &g };
     assert!(!pages.unwritten(body(0), 0x130));
     assert!(!pages.unwritten(body(1), 0x130));
@@ -202,9 +202,11 @@ fn a_callouts_read_keeps_the_entrys_vouch() {
 }
 
 /// Two readers over their own watches (the entries' and the world's) do
-/// not break each other's vouch: a table carries its reader's stamp.
+/// not break each other's vouch: a table carries the drain its last read
+/// followed, of whichever reader, and either vouches for a read made since
+/// its own last drain.
 #[test]
-fn two_readers_keep_their_own_vouch() {
+fn two_readers_vouch_for_each_others_reads() {
     let (mut g, p) = guest();
     let mut a = ObjectReads::new("test reader a");
     let mut b = ObjectReads::new("test reader b");
@@ -220,9 +222,17 @@ fn two_readers_keep_their_own_vouch() {
     assert_eq!(ta.encode(), import(&g).encode());
     assert_eq!((a.imports(), a.vouched()), (1, 4));
     assert_eq!((b.imports(), b.vouched()), (1, 3));
-    // A table the other reader stamped is compared whole, not vouched for.
+    // A table the other reader read after b's last drain is vouched for,
+    // a guest store between included, and agrees with a whole import.
+    store_health(&mut g, &p, 0, 7.0);
     b.sync(&mut g, &mut ta);
-    assert_eq!(b.vouched(), 3);
+    assert_eq!(b.vouched(), 4);
+    assert_eq!(ta.get(ta.handle_at(0).unwrap()).unwrap().field(Object::HEALTH), 7.0);
+    assert_eq!(ta.encode(), import(&g).encode());
+    // tb was read before a's last drain: a compares it whole.
+    a.sync(&mut g, &mut tb);
+    assert_eq!(a.vouched(), 4);
+    assert_eq!(tb.encode(), import(&g).encode());
 }
 
 /// A Rust write scattered as dirty slots only (`ObjectTable::scatter_dirty_at`,

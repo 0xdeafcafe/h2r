@@ -153,7 +153,7 @@ them in place (**Built**). A crossing moves no whole array:
 | `set_reader` | same | a harness's reader, over memory it keeps |
 | `Ai::import` | same | every record now (`Take::Whole`): the harnesses' read, whose memory is gone after it |
 | `Ai::refresh_with` | same | a watched crossing: a pool whose global names the array the last crossing read (`PoolPlace`), which holds no write of its own and whose header, elements and bitmap the `Unwritten` source vouches for, is kept as held, loaded records and all; every other pool, and every block and word, as `Ai::refresh` reads it |
-| `AiReads` | `sim-bridge/src/ai_reads.rs` | the watched crossings in, one reader each for `run_entry` and a callout's seam (`import_ai_watched`): a write watch over every pool's array (`Ai::read_span`), drained at each crossing; it vouches for a store this reader read at its previous drain (`Watched::read_at`, which another reader's read or a nested crossing's drain breaks) |
+| `AiReads` | `sim-bridge/src/ai_reads.rs` | the watched crossings in, one reader each for `run_entry` and a callout's seam (`import_ai_watched`): a write watch over every pool's array (`Ai::read_span`), drained at each crossing; it vouches for a store any reader read at or after this reader's previous drain (`Watched::read_at`, a drain in the process-wide sequence of `sim-bridge/src/object_writes.rs`; a store read before a nested crossing's drain is read whole) |
 
 The crossings in are `enter` and `body` in `engine/src/ai_update/row.rs`,
 `import_ai` and `import_ai_watched` in `sim-bridge/src/world.rs` (a row's

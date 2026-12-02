@@ -131,7 +131,7 @@ pub struct ObjectTable {
     /// later drain of the same watch vouches for the pages written since;
     /// `None` for a table no watch read. Not state: a new or decoded table
     /// has none.
-    read_at: Option<(u32, u64)>,
+    read_at: Option<u64>,
     /// The headers of the objects freed since the last scatter, as they stood
     /// when freed: retail's `datum_delete` (`16ba40`) clears only the salt
     /// word, so the rest of the header stays in the guest's array. Not state.
@@ -309,12 +309,12 @@ impl ObjectTable {
     }
     /// The write watch's drain the table last agreed with the guest at
     /// (`(watch, drain)`), `None` when no watch read it.
-    pub fn read_at(&self) -> Option<(u32, u64)> {
+    pub fn read_at(&self) -> Option<u64> {
         self.read_at
     }
     /// Note the write watch's drain the table agrees with the guest at:
     /// the watch's reader sets it right after it read the table.
-    pub fn set_read_at(&mut self, at: Option<(u32, u64)>) {
+    pub fn set_read_at(&mut self, at: Option<u64>) {
         self.read_at = at;
     }
     /// [`Self::scatter_slots_at`] for the dirty slots alone, and the table

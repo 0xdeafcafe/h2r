@@ -7,9 +7,10 @@
 //! objects (`crate::object_writes`). The blocks and words are read every
 //! time.
 //!
-//! The watch vouches for a store only when it was read at the watch's
-//! previous drain, which the store carries (`Ai::watched`): a nested entry
-//! drains in between, and the outer entry's store is then read whole. A
+//! The watch vouches for a store read at or after its previous drain, by
+//! either reader, which the store carries (`Ai::watched`;
+//! `crate::object_writes::vouches`): a nested entry drains in between, and
+//! a store the outer entry read before that is then read whole. A
 //! memory that is not the runtime's (a test's) has no watch, and every
 //! pool is read.
 
@@ -22,11 +23,10 @@ use sim_ai::Ai;
 use sim_ai::guest::{ImportError, POOLS_KEPT, POOLS_READ};
 use sim_objects::{AnyWritten, Unwritten};
 
-use crate::object_writes::{NEXT_READER, ObjectWrites, Pages};
+use crate::object_writes::{ObjectWrites, Pages, vouches};
 
 /// A reader of the AI store over one write watch.
 pub struct AiReads {
-    id: u32,
     writes: ObjectWrites,
     /// Crossings the watch vouched for, for the tests.
     vouched: u64,
@@ -37,7 +37,6 @@ pub struct AiReads {
 impl AiReads {
     pub fn new(owner: &'static str) -> Self {
         Self {
-            id: NEXT_READER.fetch_add(1, Ordering::Relaxed),
             writes: ObjectWrites::new(owner),
             vouched: 0,
             seam: engine::store_stats::seam(owner, "watched", "pools"),
@@ -45,8 +44,8 @@ impl AiReads {
     }
 
     /// `ai` brought up to the guest: [`Ai::refresh_with`] the watch's
-    /// pages when the store was read at this watch's previous drain, else
-    /// [`Ai::refresh`]. Leaves the store stamped with this drain.
+    /// pages when the store was read at or after this watch's previous
+    /// drain, else [`Ai::refresh`]. Leaves the store stamped with this drain.
     pub fn refresh(&mut self, m: &mut dyn GuestMemory, ai: &mut Ai) -> Result<(), ImportError> {
         let _t = self.seam.time();
         let (kept, read) = (POOLS_KEPT.load(Ordering::Relaxed), POOLS_READ.load(Ordering::Relaxed));
@@ -63,7 +62,7 @@ impl AiReads {
             return ai.refresh(&*m);
         };
         let since = self.writes.drain(g);
-        let vouched = since.is_some() && ai.watched.read_at == since.map(|n| (self.id, n));
+        let vouched = vouches(since, ai.watched.read_at);
         ai.watched.read_at = None;
         {
             let guest: &Guest = g;
@@ -74,7 +73,7 @@ impl AiReads {
         self.vouched += u64::from(vouched);
         self.seam.watched(vouched, self.writes.pages_written());
         let at = self.writes.watch_span(g, ai.read_span());
-        ai.watched.read_at = at.map(|n| (self.id, n));
+        ai.watched.read_at = at;
         Ok(())
     }
 
