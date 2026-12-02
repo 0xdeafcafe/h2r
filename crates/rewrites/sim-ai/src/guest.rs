@@ -491,12 +491,20 @@ fn import_block<T: RecordImage, M: Mem + ?Sized>(g: &Globals<'_, M>, at: u32) ->
     Ok(Some(T::from_retail(&bytes)))
 }
 
+/// The block into the guest when its bytes differ from the guest's: a block the entry left alone
+/// stores nothing, so its page stays unwritten for the next watched crossing ([`Ai::refresh_with`]).
 fn scatter_block<T: RecordImage, M: MemMut + ?Sized>(m: &mut M, at: u32, block: &T) -> Result<(), Fault> {
     let addr = global(&*m, at)?;
     if addr == 0 {
         return Ok(());
     }
-    m.write_bytes(addr, &block.to_retail())
+    let image = block.to_retail();
+    let mut held = vec![0u8; image.len()];
+    m.read_bytes(addr, &mut held)?;
+    if held != image {
+        m.write_bytes(addr, &image)?;
+    }
+    Ok(())
 }
 
 fn f32_at(bytes: &[u8], i: usize) -> f32 {
@@ -775,11 +783,16 @@ impl Ai {
         let spawners = global(&*m, at::SWARM_SPAWNERS)?;
         if spawners != 0 {
             // Adjacent records: one store when the memory allows it, else a store each.
+            // Stored only when the guest's differ, as a block is ([`scatter_block`]).
             let image: Vec<u8> = self.swarm_spawners.iter().flat_map(|s| s.to_retail()).collect();
             let fields: Vec<(u32, u32)> = (0..self.swarm_spawners.len())
                 .map(|i| ((i * SwarmSpawner::SIZE) as u32, SwarmSpawner::SIZE as u32))
                 .collect();
-            m.write_fields(spawners, &image, &fields)?;
+            let mut held = vec![0u8; image.len()];
+            m.read_fields(spawners, &mut held, &fields)?;
+            if held != image {
+                m.write_fields(spawners, &image, &fields)?;
+            }
         }
         // The four words in two adjacent pairs, each pair one store when the memory allows it.
         let words = self.cs_context.to_retail();
@@ -1081,19 +1094,19 @@ mod tests {
         assert_eq!(ai.clumps.get(h).expect("live").first_actor(), 7);
     }
 
-    /// A scatter of a store the entry left alone stores nothing: the valid bytes the guest holds
-    /// already are not written again.
+    /// A scatter of a store the entry left alone stores nothing in a pool or a block: the valid
+    /// bytes and the blocks the guest holds already are not written again. The `.data` words go
+    /// every time.
     #[test]
-    fn a_scatter_of_an_untouched_store_writes_no_pool() {
+    fn a_scatter_of_an_untouched_store_writes_no_pool_or_block() {
         let mem = laid();
         let mut ai = Ai::new();
         ai.refresh(&*mem.lock().unwrap()).expect("refresh");
-        let before = mem.lock().unwrap().clone();
-        let mut ram = before.clone();
-        ai.scatter(&mut ram).expect("scatter");
-        let span = ai.read_span().expect("pools read");
-        let pages = changed_pages(&before, &ram);
-        assert!(pages.iter().all(|p| (p << 12) + 0x1000 <= span.0 || p << 12 >= span.1), "{pages:x?} in {span:x?}");
+        let mut logged = guest_layout::testing::Logged::new(mem.lock().unwrap().clone(), true);
+        ai.scatter(&mut logged).expect("scatter");
+        let writes: Vec<u32> = logged.log.borrow().iter().filter(|a| a.write).map(|a| a.addr).collect();
+        assert!(writes.iter().all(|&a| a < 0x0060_0000), "stores into the laid-out heap: {writes:x?}");
+        assert_eq!(logged.inner.bytes(), mem.lock().unwrap().bytes());
     }
 
     #[test]

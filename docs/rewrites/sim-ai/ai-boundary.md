@@ -161,9 +161,9 @@ The crossings in are `enter` and `body` in `engine/src/ai_update/row.rs`,
 `sim-bridge/src/sim_ai_entries.rs`. Every crossing out scatters first, so
 a refresh drops what the pool held and loses nothing. `run_entry`'s
 crossing in keeps the pools the guest left alone since the last entry
-(`AiReads`): the scatter stores a pool's valid byte only when the guest's
-differs, so an entry that wrote nothing to a pool leaves its pages
-unwritten. A slot never loaded
+(`AiReads`): the scatter stores a pool's valid byte, a block and the
+spawners only when the guest's bytes differ, so an entry that wrote
+nothing to a pool leaves its pages unwritten. A slot never loaded
 is the guest's record already: the scatter skips it even when it is dirty.
 
 A load takes guest memory for itself, so a slot loaded inside a memory
