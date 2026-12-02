@@ -528,6 +528,8 @@ Reading and converting Halo 1 data:
 - [live-coop-test.md](live/coop/live-coop-test.md): `h2 coop test`, one command on one Mac
 - [live-coop-join.md](live/coop/live-coop-join.md): more than two players and join in progress
 - [live-coop-live.md](live/coop/live-coop-live.md): co-op over Live, latency and prediction
+- [live-coop-clankers.md](live/coop/live-coop-clankers.md): co-op Clankers: the assist brain (built on tests), seating in a synchronous session, and each player a character of the level's own cast
+- [co-op roster census](live/coop/notes/2026-12-02-coop-roster-census.md): every campaign map's player representations and bipeds
 - [live-voice.md](platform/voice/live-voice.md): voice chat, voice messages and the mute list: how the title does voice, and the host design (design only, not built)
 - [live-voice-host.md](platform/voice/live-voice-host.md): voice host design
 - [live-gamestate.md](retail/live-gamestate.md): retail game-state addresses and layouts for the scoreboard and map
