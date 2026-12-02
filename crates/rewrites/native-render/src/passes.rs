@@ -1,5 +1,5 @@
 //! Live pass switches (docs/extensions/agent/agent-api-edit.md, "Pass
-//! toggles"): one per pass an object goes through, each a bit the frame
+//! toggles"): one per pass an object or the fog goes through, each a bit the frame
 //! graph ([`crate::frame_graph`]) and the object setup read without a lock.
 //! A stage names its pass with [`crate::stage::Stage::pass`]; the frame
 //! graph skips a stage whose pass is off. The speaking-unit overlay is a
@@ -43,10 +43,14 @@ pub enum Pass {
     /// Only the distortion systems ([`Blend::Distortion`]) of the particle
     /// stage; the others draw.
     ParticleDistortion,
+    /// The fog: the planar fog's screen quad and the other setup's strip
+    /// (`0x00025d50`), the layer-16 fog passes and the second fog's fans
+    /// (`0x00025dc0`).
+    Fog,
 }
 
 impl Pass {
-    pub const ALL: [Pass; 11] = [
+    pub const ALL: [Pass; 12] = [
         Pass::Objects,
         Pass::TransparentObjects,
         Pass::SpeakingOverlay,
@@ -58,6 +62,7 @@ impl Pass {
         Pass::Post,
         Pass::Particles,
         Pass::ParticleDistortion,
+        Pass::Fog,
     ];
 
     /// The `render.toggle` name: `pass.` and the pass's short name.
@@ -74,6 +79,7 @@ impl Pass {
             Pass::Post => "pass.post",
             Pass::Particles => "pass.particles",
             Pass::ParticleDistortion => "pass.particles.distortion",
+            Pass::Fog => "pass.fog",
         }
     }
 
@@ -96,6 +102,7 @@ impl Pass {
             Pass::Post => "the post passes: screen effects and glow (off: skipped)",
             Pass::Particles => "all particle systems (off: the particle stage is skipped)",
             Pass::ParticleDistortion => "the distortion particle systems only, heat haze and the like (off: those are skipped)",
+            Pass::Fog => "the fog: the screen quad or strip, the layer-16 fog passes and the patchy fog's fans (off: skipped)",
         }
     }
 

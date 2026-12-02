@@ -371,6 +371,8 @@ impl native_render::Stage for FogViewPass {
         "fog"
     }
 
+    fn pass(&self) -> Option<native_render::passes::Pass> { Some(native_render::passes::Pass::Fog) }
+
     /// The fog's draws join the render pass open on the attachments,
     /// their uniforms written ahead of them (`ExternalDraws::writes`).
     fn record(&mut self, t: &gfx::external::ExternalAttachments, view: &ViewInputs) -> native_render::StageWork {

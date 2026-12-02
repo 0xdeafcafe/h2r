@@ -123,6 +123,7 @@ fn source(dump: bool) -> Result<SceneReply, String> {
         return Ok(SceneReply {
             counters,
             first_person_visibility_first_mismatch: render_bridge::native_lights::slot_visibility::first_mismatch(),
+            atmosphere: atmosphere(),
             ..SceneReply::default()
         });
     };
@@ -228,7 +229,24 @@ fn summary(scene: &FrameScene, counters: BTreeMap<String, u64>) -> SceneReply {
         carried_activation: None,
         first_person_visibility_first_mismatch: render_bridge::native_lights::slot_visibility::first_mismatch(),
         dump: None,
+        atmosphere: atmosphere(),
     }
+}
+
+/// The last game view's screen fog call (`render_bridge::native_fog_quad::last`).
+fn atmosphere() -> Option<agent_proto::SceneAtmosphere> {
+    render_bridge::native_fog_quad::last().map(|a| agent_proto::SceneAtmosphere {
+        calls: a.calls,
+        setup: a.setup.to_owned(),
+        mode: a.mode,
+        density: a.density,
+        colour: a.colour,
+        near: a.near,
+        far: a.far,
+        clip_far: a.clip_far,
+        ramp: a.ramp,
+        placed: a.placed,
+    })
 }
 
 /// A late layer's summary (docs/rewrites/frame-scene/frame-scene.md, slice 5).

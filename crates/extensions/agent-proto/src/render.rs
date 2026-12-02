@@ -1265,6 +1265,41 @@ pub struct SceneReply {
     /// The JSON file written when `dump` was asked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dump: Option<String>,
+    /// The last game view's screen fog call (`0x00025d50`): its branch,
+    /// the fog block words it read and what it placed. `None` before a
+    /// game view has drawn.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub atmosphere: Option<SceneAtmosphere>,
+}
+
+/// One game view's screen fog call (`0x00025d50`,
+/// docs/graphics/retire-d3d-fog-quad.md): the atmosphere's haze.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct SceneAtmosphere {
+    /// Screen fog calls since the start: it advances while game views
+    /// draw.
+    pub calls: u64,
+    /// The branch: `skipped` (the fog byte), `none` (no fan), `quad`
+    /// (modes 2 and 3), `strip` (modes 1, 4 and 5: the depth ramp) or
+    /// `plate` (the weather plate's composite).
+    pub setup: String,
+    /// The fog block's mode (`[0x0048574c]`, made by `0x00130de0`): 0
+    /// none, 1 a ramp's density (`+0x28` or `+0x40`) above 0, 2 only
+    /// `+0x58` above 0, 3 to 5 a fog plane's (`+0xac`) above 0.
+    pub mode: u32,
+    /// The block's density and colour (`[0x004857b4]`, `[0x004857a8]`).
+    pub density: f32,
+    pub colour: [f32; 3],
+    /// The near and far ramps' start and end (`+0x2c`/`+0x30`,
+    /// `+0x44`/`+0x48`) and the clip far the fan is placed at.
+    pub near: [f32; 2],
+    pub far: [f32; 2],
+    pub clip_far: f32,
+    /// The ramp bitmap's datum the strip samples at stage 2.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ramp: Option<u32>,
+    /// Whether a stage was placed this call.
+    pub placed: bool,
 }
 
 /// Totals over sink frames, including targets that only appeared during loading.

@@ -64,6 +64,56 @@ fn cause(e: engine::light_constants::Error) -> &'static str {
     }
 }
 
+/// What the last call read and placed (the agent API's `render.scene`
+/// `atmosphere`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Atmosphere {
+    /// Calls since the start.
+    pub calls: u64,
+    /// `skipped`, `none`, `quad`, `strip` or `plate`.
+    pub setup: &'static str,
+    pub mode: u32,
+    pub density: f32,
+    pub colour: [f32; 3],
+    pub near: [f32; 2],
+    pub far: [f32; 2],
+    pub clip_far: f32,
+    pub ramp: Option<u32>,
+    pub placed: bool,
+}
+
+static LAST: Mutex<Option<Atmosphere>> = Mutex::new(None);
+
+/// The last screen fog call of a game view, `None` before one.
+pub fn last() -> Option<Atmosphere> {
+    LAST.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// Notes a call's branch and what it read.
+fn note(mem: &dyn GuestMemory, setup: &'static str, ramp: Option<u32>, placed: bool) {
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    let calls = last.as_ref().map_or(0, |l| l.calls) + 1;
+    *last = Some(Atmosphere { calls, ..read(mem, setup, ramp, placed) });
+}
+
+/// A call's record without its count; an unread word reads as 0.
+fn read(mem: &dyn GuestMemory, setup: &'static str, ramp: Option<u32>, placed: bool) -> Atmosphere {
+    use engine::planar_fog::other;
+    let f = |a: u32| mem.u32(a).map(f32::from_bits).unwrap_or(0.0);
+    Atmosphere {
+        calls: 0,
+        setup,
+        mode: mem.u32(pf::global::MODE).unwrap_or(0),
+        density: f(pf::global::DENSITY),
+        colour: [0, 4, 8].map(|o| f(pf::global::COLOUR + o)),
+        near: [f(other::NEAR_START), f(other::NEAR_END)],
+        far: [f(other::FAR_START), f(other::FAR_END)],
+        clip_far: f(pf::global::CLIP_FAR),
+        ramp,
+        placed,
+    }
+}
+
 fn fan(q: &FogQuad) -> [[f32; 4]; 4] {
     q.positions.map(|p| p.map(f32::from_bits))
 }
@@ -79,7 +129,14 @@ pub fn draw_view(mem: &mut dyn GuestMemory, mxcsr: u32, x87_control: u16) -> boo
 fn draw_with(mem: &mut dyn GuestMemory, mxcsr: u32, x87_control: u16, host: Option<&dyn Host>) -> bool {
     let setup = pf::setup(&*mem).unwrap_or_else(|_| unported("unread_setup"));
     match setup {
-        pf::Setup::Skipped | pf::Setup::None => false,
+        pf::Setup::Skipped => {
+            note(&*mem, "skipped", None, false);
+            false
+        }
+        pf::Setup::None => {
+            note(&*mem, "none", None, false);
+            false
+        }
         pf::Setup::Quad => {
             // `0x00026520`: the gate, then its state and the fan.
             let draws = pf::draws(&*mem, mxcsr).unwrap_or_else(|e| unported(cause(e)));
@@ -89,6 +146,7 @@ fn draw_with(mem: &mut dyn GuestMemory, mxcsr: u32, x87_control: u16, host: Opti
                 let draw = FogQuadDraw::from_fan(quad.combiner, fan(&quad)).unwrap_or_else(|s| unported(s.cause()));
                 host.unwrap_or_else(|| unported("host")).draw(&*mem, &draw);
             }
+            note(&*mem, "quad", None, draws);
             pf::gate_writes(mem).unwrap_or_else(|_| unported("depth_write"));
             draws
         }
@@ -109,6 +167,7 @@ fn draw_with(mem: &mut dyn GuestMemory, mxcsr: u32, x87_control: u16, host: Opti
                 native_render::fog_quad::ramp_bitmap(&|a| mem.u32(a).ok()).unwrap_or_else(|why| unported(why))
             });
             host.unwrap_or_else(|| unported("host")).draw_other(&*mem, &FogOtherDraw { ramp, ..draw });
+            note(&*mem, if plate { "plate" } else { "strip" }, ramp, true);
             if !plate {
                 pf::gate_writes(mem).unwrap_or_else(|_| unported("depth_write"));
             }
@@ -177,6 +236,17 @@ mod tests {
         assert_eq!(draws[0].combiner[engine::planar_fog::word::CONSTANT0], 0x8066_80b2);
         // The setup's gate write.
         assert_eq!(m.u32(pf::global::DEPTH).unwrap(), 1024.0f32.to_bits());
+    }
+
+    /// `render.scene`'s `atmosphere` reads the block the call read.
+    #[test]
+    fn the_record_reads_the_fog_block_the_call_read() {
+        let mut m = fogged_view();
+        m.set_f32(engine::planar_fog::other::NEAR_START, 8.0).unwrap();
+        m.set_f32(engine::planar_fog::other::FAR_END, 300.0).unwrap();
+        let a = read(&m, "quad", None, true);
+        assert_eq!((a.setup, a.mode, a.density, a.colour), ("quad", 2, 0.5, [0.4, 0.5, 0.7]));
+        assert_eq!((a.near[0], a.far[1], a.clip_far, a.placed), (8.0, 300.0, 1024.0, true));
     }
 
     #[test]

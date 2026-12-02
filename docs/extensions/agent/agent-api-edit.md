@@ -69,7 +69,7 @@ Tag names come from the map file the game loaded ([`world`](agent-api-world.md#w
 
 ### Pass toggles
 
-Each native pass an object or a particle goes through is a `render.toggle` that skips
+Each native pass an object, a particle or the fog goes through is a `render.toggle` that skips
 it live, for finding which pass draws a fault. All start on; nothing is
 saved.
 
@@ -86,6 +86,7 @@ saved.
 | `pass.post` | the screen effects and the post glow |
 | `pass.particles` | every particle system: the whole particle stage (`frame_graph/particles.rs`) |
 | `pass.particles.distortion` | only the `Blend::Distortion` systems of the particle stage; the others draw |
+| `pass.fog` | the fog: the screen quad or depth-ramp strip (`0x00025d50`), the layer-16 fog passes and the patchy fog's fans (`0x00025dc0`) |
 
 A stage names its pass with `Stage::pass`
 (`crates/rewrites/native-render/src/stage.rs`) and the frame graph skips

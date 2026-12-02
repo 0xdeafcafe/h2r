@@ -47,6 +47,8 @@ impl Stage for FogQuadPass {
         "fog quad"
     }
 
+    fn pass(&self) -> Option<native_render::passes::Pass> { Some(native_render::passes::Pass::Fog) }
+
     fn record(&mut self, t: &gfx::external::ExternalAttachments, view: &ViewInputs) -> StageWork {
         let (draw, test, guest, z_scale) = (Arc::clone(&self.draw), w_test(view), view.guest_size, view.z_scale);
         let (device, queue, uploads, color, color_format, depth) =
@@ -82,6 +84,8 @@ impl Stage for FogOtherPass {
     fn name(&self) -> &'static str {
         "fog other"
     }
+
+    fn pass(&self) -> Option<native_render::passes::Pass> { Some(native_render::passes::Pass::Fog) }
 
     /// The strips test depth only when `[0x0048575d]` is 0
     /// (`FogOtherDraw::depth_test`).

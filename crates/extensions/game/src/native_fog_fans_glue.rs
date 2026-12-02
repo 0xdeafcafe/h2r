@@ -45,6 +45,8 @@ impl Stage for FanPass {
         "fog fan"
     }
 
+    fn pass(&self) -> Option<native_render::passes::Pass> { Some(native_render::passes::Pass::Fog) }
+
     fn samples(&self) -> Vec<TargetRef> {
         self.sampled.clone()
     }

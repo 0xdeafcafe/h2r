@@ -404,6 +404,16 @@ h2 agent render.parity '{"arm": true}'
   Its counters are `scene_first_person_visibility_checked`, `_equal`,
   `_differ`, `_declined_unread` and `_declined_layout`.
 
+  `atmosphere` is the last game view's screen fog call (`0x00025d50`,
+  [retire-d3d-fog-quad.md](../../graphics/retire-d3d-fog-quad.md)):
+  `calls` (it advances while game views draw), `setup` (`skipped` for
+  the fog byte, `none`, `quad` for modes 2 and 3, `strip` for the depth
+  ramp of modes 1, 4 and 5, `plate` for the weather plate's composite),
+  the block's `mode`, `density`, `colour`, the `near` and `far` ramps'
+  start and end, `clip_far`, the strip's `ramp` bitmap datum, and
+  `placed`, whether a stage was placed (`render_bridge::native_fog_quad::last`).
+  Absent before a game view has drawn.
+
   `stalled` names the native stages that queued nothing in the sealed
   frame although its views gave them work: a stage that waits for good,
   or returns early, draws nothing without an error, and this is where it
