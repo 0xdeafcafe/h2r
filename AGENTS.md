@@ -45,13 +45,14 @@ Use the agent API whenever it can do the job, before anything else.
   C changed are rebuilt. Reuse the same `--out` for repeated builds too, so
   the emit receipt skips lifting and C emission
   ([docs/recompiler/emit/build-cache.md](docs/recompiler/emit/build-cache.md)).
-- **Game checks run on the fast tier.** `.claude/settings.json` sets
-  `H2_TIER=fast` for every agent command, so `h2 run`, `h2 sim`, `h2 serve`
-  and `h2 build` use the Cranelift module, built in under a minute, and
-  never wait on or start a clang build ([docs/recompiler/clif/cranelift-tier.md](docs/recompiler/clif/cranelift-tier.md)).
-  Pass `--tier clang` only when the check is about frame time or clang's
-  code itself; perf numbers come from `h2 lab`, which builds on its host.
-  Agents in other harnesses set `H2_TIER=fast` themselves.
+- **Game checks run on the clang tier, the game players run.** `.claude/settings.json`
+  sets `H2_TIER=clang` and `H2_OBJ_CACHE` for every agent command, so
+  `h2 run`, `h2 sim`, `h2 serve` and `h2 build` use clang's module, rebuilt
+  only for the shards whose C changed. Don't use the fast (Cranelift) tier
+  for checks or measurements: it runs the game differently (no direct
+  calls) and its numbers don't carry to the real game
+  ([docs/recompiler/clif/cranelift-tier.md](docs/recompiler/clif/cranelift-tier.md)).
+  Agents in other harnesses set `H2_TIER=clang` themselves.
 - **`H2_OPT` must match** between `h2 build` and `h2 run`/`h2 sim`, or the
   image silently recompiles.
 - **Rust:** kache is the machine-wide `rustc-wrapper` (`~/.cargo/config.toml`),

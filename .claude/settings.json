@@ -1,6 +1,7 @@
 {
   "env": {
-    "H2_TIER": "fast"
+    "H2_TIER": "clang",
+    "H2_OBJ_CACHE": "~/Library/Caches/h2recomp/obj"
   },
   "hooks": {
     "PreToolUse": [
