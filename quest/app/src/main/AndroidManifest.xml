@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- The game over adb reverse on the headset's own loopback. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+    <uses-feature android:name="android.hardware.vr.headtracking"
+                  android:required="true" />
+
+    <application
+        android:label="@string/app_name"
+        android:hasCode="false"
+        android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen">
+
+        <activity
+            android:name="android.app.NativeActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:screenOrientation="landscape"
+            android:excludeFromRecents="true"
+            android:resizeableActivity="false"
+            android:configChanges="orientation|screenSize|keyboard|keyboardHidden|navigation|uiMode|screenLayout|smallestScreenSize|density">
+
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+
+            <!-- The VR app: focus aware so the menu button reaches us. -->
+            <meta-data android:name="com.oculus.vr.focusaware"
+                       android:value="true" />
+            <meta-data android:name="android.app.lib_name"
+                       android:value="h2quest" />
+        </activity>
+    </application>
+</manifest>

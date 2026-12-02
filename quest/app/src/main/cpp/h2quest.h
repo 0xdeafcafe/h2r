@@ -1,0 +1,64 @@
+// h2 quest player: a native OpenXR app that plays the game's eye stream
+// (GET /eyes on the pose server, Annex-B H.264) on a floating screen in
+// passthrough, and posts the head's motion to the game (POST /pose,
+// {dyaw, dpitch}) - the same protocol the WebXR page speaks.
+//
+// The stream reaches the headset over adb reverse (the game's
+// H2_HEAD_POSE_ADB sets it up), so the app is a plain loopback client.
+#ifndef H2QUEST_H
+#define H2QUEST_H
+
+#include <jni.h>
+#include <pthread.h>
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include <GLES3/gl3.h>
+#include <android/log.h>
+
+#define LOGI(...) __android_log_print(ANDROID_LOG_INFO, "h2quest", __VA_ARGS__)
+#define LOGW(...) __android_log_print(ANDROID_LOG_WARN, "h2quest", __VA_ARGS__)
+#define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "h2quest", __VA_ARGS__)
+
+/// The app's shared state: lifecycle flags from the activity thread,
+/// everything else owned by the thread that made it.
+struct app {
+    // activity thread writes, render thread reads
+    volatile int resumed;
+    volatile int quit;
+    JavaVM *vm;
+    jobject context; // a global ref, for the codec's JNI
+
+    pthread_t thread; // the render thread (XR + GL)
+    int thread_started;
+};
+
+extern struct app g;
+
+// codec.c - the stream's decoder, MediaCodec into a GL texture.
+/// Prepares the decoder around `tex` (GL_TEXTURE_EXTERNAL_OES, bound and
+/// allocated by the caller on the GL thread) and the JVM for the
+/// SurfaceTexture JNI. 0 on success.
+int codec_start(JNIEnv *env, GLuint tex);
+void codec_stop(void);
+/// One Annex-B access unit in. Owned by the caller only for the call.
+void codec_feed(const uint8_t *au, size_t len);
+/// The decoded size so far, for the screen's aspect.
+unsigned codec_width(void);
+unsigned codec_height(void);
+/// On the GL thread: brings the newest decoded frame into the texture
+/// and fills `matrix` with the SurfaceTexture's 4x4 sampler matrix.
+void codec_update_texture(float *matrix16);
+
+// stream.c - the /eyes reader and the /pose poster.
+int stream_start(void);
+void stream_stop(void);
+/// Non-blocking: queues one motion to post (the render thread's call).
+void stream_send_pose(float dyaw, float dpitch);
+/// Non-blocking: queues a recenter to post.
+void stream_send_recenter(void);
+/// Whether a /eyes connection is live right now.
+bool stream_connected(void);
+
+#endif

@@ -1,0 +1,213 @@
+// The stream's decoder: MediaCodec straight into a GL texture.
+//
+// The server's Annex-B access units go in as-is. The first AU the
+// server sends is the pinned key frame, whose SPS/PPS (everything ahead
+// of the IDR slice) become csd-0 - Annex-B is what Android expects for
+// video/avc. The decoder is configured into a Surface wrapped around a
+// SurfaceTexture the GL thread owns; each rendered frame the GL thread
+// drains the codec's output (surface mode still needs the dequeue /
+// release-with-render dance) and pulls the newest image with
+// updateTexImage. Every MediaCodec complaint lands in logcat.
+#include "h2quest.h"
+
+#include <android/native_window.h>
+#include <android/native_window_jni.h>
+#include <media/NdkMediaCodec.h>
+#include <media/NdkMediaFormat.h>
+#include <string.h>
+
+static AMediaCodec *g_codec;
+static AMediaFormat *g_format;
+static ANativeWindow *g_window;
+static jobject g_st;     // android.graphics.SurfaceTexture (global ref)
+static jobject g_surface; // android.view.Surface around it (global ref)
+static JNIEnv *g_jni;   // the thread that ran codec_start (GL thread)
+static jmethodID g_update, g_matrix;
+
+static bool g_started;      // configured and running
+static uint64_t g_pts_us;   // the input clock
+static unsigned g_width, g_height;
+
+/// One Annex-B access unit's bytes.
+struct au {
+    const uint8_t *p;
+    size_t n;
+};
+
+#define START_CODE_AT(b, i) \
+    ((b)[(i)] == 0 && (b)[(i) + 1] == 0 && (b)[(i) + 2] == 0 && (b)[(i) + 3] == 1)
+
+static int nal_type_at(const uint8_t *p, size_t n, size_t i) {
+    return i + 4 < n ? (int)(p[i + 4] & 0x1f) : -1;
+}
+
+/// Where the IDR slice starts in a key access unit, or 0 (treat the
+/// whole unit as the first buffer when no IDR is found).
+static size_t idr_offset(const uint8_t *p, size_t n) {
+    for (size_t i = 0; i + 5 < n; i++) {
+        if (START_CODE_AT(p, i) && nal_type_at(p, n, i) == 5)
+            return i;
+    }
+    return 0;
+}
+
+int codec_start(JNIEnv *env, GLuint tex) {
+    g_jni = env;
+
+    // The SurfaceTexture bound to our external texture, and a Surface
+    // around it for the decoder. 2048x1024 covers any halved frame the
+    // server sends today.
+    jclass stc = (*env)->FindClass(env, "android/graphics/SurfaceTexture");
+    if (!stc) {
+        LOGE("no SurfaceTexture class");
+        return -1;
+    }
+    jmethodID ctor = (*env)->GetMethodID(env, stc, "<init>", "(I)V");
+    jmethodID sizing = (*env)->GetMethodID(env, stc, "setDefaultBufferSize", "(II)V");
+    g_update = (*env)->GetMethodID(env, stc, "updateTexImage", "()V");
+    g_matrix = (*env)->GetMethodID(env, stc, "getTransformMatrix", "([F)V");
+    jobject st = (*env)->NewObject(env, stc, ctor, (jint)tex);
+    (*env)->CallVoidMethod(env, st, sizing, (jint)2048, (jint)1024);
+    if ((*env)->ExceptionCheck(env)) {
+        (*env)->ExceptionClear(env);
+        LOGW("SurfaceTexture sizing threw; using the default");
+    }
+
+    jclass sc = (*env)->FindClass(env, "android/view/Surface");
+    jmethodID sctor = (*env)->GetMethodID(env, sc, "<init>",
+                                          "(Landroid/graphics/SurfaceTexture;)V");
+    jobject surface = (*env)->NewObject(env, sc, sctor, st);
+
+    g_st = (*env)->NewGlobalRef(env, st);
+    g_surface = (*env)->NewGlobalRef(env, surface);
+    (*env)->DeleteLocalRef(env, st);
+    (*env)->DeleteLocalRef(env, surface);
+
+    g_window = ANativeWindow_fromSurface(env, g_surface);
+    if (!g_window) {
+        LOGE("no ANativeWindow from the surface");
+        return -1;
+    }
+    LOGI("codec: SurfaceTexture ready");
+    return 0;
+}
+
+/// Configures and starts the decoder once the first key AU is at hand.
+static int configure(const uint8_t *csd, size_t csd_len) {
+    g_codec = AMediaCodec_createDecoderByType("video/avc");
+    if (!g_codec) {
+        LOGE("no video/avc decoder on this device");
+        return -1;
+    }
+    g_format = AMediaFormat_new();
+    AMediaFormat_setString(g_format, AMEDIAFORMAT_KEY_MIME, "video/avc");
+    AMediaFormat_setBuffer(g_format, "csd-0", csd, csd_len);
+    media_status_t st = AMediaCodec_configure(g_codec, g_format, g_window, NULL, 0);
+    if (st != AMEDIA_OK) {
+        LOGE("configure: %d", (int)st);
+        return -1;
+    }
+    st = AMediaCodec_start(g_codec);
+    if (st != AMEDIA_OK) {
+        LOGE("start: %d", (int)st);
+        return -1;
+    }
+    g_started = true;
+    LOGI("codec: running (csd %zu bytes)", csd_len);
+    return 0;
+}
+
+void codec_feed(const uint8_t *au, size_t len) {
+    if (!g_started) {
+        // The first unit must be a key one: its parameter sets configure
+        // the decoder and the rest of it is the first input buffer.
+        size_t idr = idr_offset(au, len);
+        if (idr == 0 || idr > 512) {
+            LOGW("first unit has no parameter sets ahead of its slice (%zu)", len);
+            return;
+        }
+        if (configure(au, idr) != 0)
+            return;
+    }
+
+    ssize_t idx = AMediaCodec_dequeueInputBuffer(g_codec, 50);
+    if (idx < 0)
+        return; // the codec is behind: drop the frame, the live edge wins
+
+    uint8_t *buf = NULL;
+    size_t cap = 0;
+    AMediaCodec_getInputBuffer(g_codec, (size_t)idx, &buf, &cap);
+    if (!buf || cap < len) {
+        AMediaCodec_queueInputBuffer(g_codec, (size_t)idx, 0, 0, 0, 0);
+        LOGW("input buffer %zu < access unit %zu", cap, len);
+        return;
+    }
+    memcpy(buf, au, len);
+    AMediaCodec_queueInputBuffer(g_codec, (size_t)idx, 0, len,
+                                 g_pts_us, 0);
+    g_pts_us += 33333; // the 30 fps clock the server encodes at
+}
+
+void codec_update_texture(float *matrix16) {
+    if (!g_started)
+        return;
+
+    // Surface mode still dequeues output: each buffer returns with no
+    // bytes and renders to the surface when released.
+    for (int i = 0; i < 4; i++) {
+        AMediaCodecBufferInfo info;
+        ssize_t idx = AMediaCodec_dequeueOutputBuffer(g_codec, &info, 0);
+        if (idx >= 0) {
+            AMediaCodec_releaseOutputBuffer(g_codec, (size_t)idx, true);
+        } else if (idx == AMEDIACODEC_INFO_OUTPUT_FORMAT_CHANGED) {
+            AMediaFormat *out = AMediaCodec_getOutputFormat(g_codec);
+            int32_t w = 0, h = 0;
+            AMediaFormat_getInt32(out, "width", &w);
+            AMediaFormat_getInt32(out, "height", &h);
+            g_width = w > 0 ? (unsigned)w : g_width;
+            g_height = h > 0 ? (unsigned)h : g_height;
+            AMediaFormat_delete(out);
+            LOGI("codec: decoded %ux%u", g_width, g_height);
+        } else {
+            break; // nothing more right now
+        }
+    }
+
+    (*g_jni)->CallVoidMethod(g_jni, g_st, g_update);
+    if ((*g_jni)->ExceptionCheck(g_jni)) {
+        (*g_jni)->ExceptionClear(g_jni);
+        return; // no frame yet: keep the last texture
+    }
+    jfloatArray m = (*g_jni)->NewFloatArray(g_jni, 16);
+    (*g_jni)->CallVoidMethod(g_jni, g_st, g_matrix, m);
+    (*g_jni)->GetFloatArrayRegion(g_jni, m, 0, 16, matrix16);
+    (*g_jni)->DeleteLocalRef(g_jni, m);
+}
+
+unsigned codec_width(void) { return g_width; }
+unsigned codec_height(void) { return g_height; }
+
+void codec_stop(void) {
+    if (g_codec) {
+        AMediaCodec_stop(g_codec);
+        AMediaCodec_delete(g_codec);
+        g_codec = NULL;
+    }
+    if (g_format) {
+        AMediaFormat_delete(g_format);
+        g_format = NULL;
+    }
+    if (g_window) {
+        ANativeWindow_release(g_window);
+        g_window = NULL;
+    }
+    if (g_jni && g_surface) {
+        (*g_jni)->DeleteGlobalRef(g_jni, g_surface);
+        g_surface = NULL;
+    }
+    if (g_jni && g_st) {
+        (*g_jni)->DeleteGlobalRef(g_jni, g_st);
+        g_st = NULL;
+    }
+    g_started = false;
+}

@@ -1,0 +1,336 @@
+// The game's stream client: /eyes in, /pose out, over the headset's
+// own loopback (adb reverse carries it to the game on the machine).
+//
+// One reader thread owns a /eyes connection for its life: the chunked
+// framing comes off the socket, the access units split out of the byte
+// stream at their delimiters (the same cut the server's ring makes:
+// an AUD or an SPS starts a unit), and each unit goes to the codec. The
+// render thread's motions and recovers queue out through a small lock:
+// one /pose connection, reused until it breaks.
+#include "h2quest.h"
+
+#include <arpa/inet.h>
+#include <errno.h>
+#include <math.h>
+#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+#ifndef H2QUEST_PORT
+#define H2QUEST_PORT 8771
+#endif
+
+#define POSE_QUEUE 64
+
+struct motion {
+    float dyaw, dpitch;
+    bool recenter;
+};
+
+static pthread_t g_thread;
+static volatile bool g_running;
+static volatile bool g_connected;
+
+// the pose queue: many producers (the render thread), one consumer
+static struct motion g_queue[POSE_QUEUE];
+static unsigned g_queue_head, g_queue_tail;
+static pthread_mutex_t g_queue_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static int connect_server(void) {
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (fd < 0)
+        return -1;
+    struct sockaddr_in addr = {0};
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons(H2QUEST_PORT);
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) < 0) {
+        close(fd);
+        return -1;
+    }
+    return fd;
+}
+
+/// Reads a line (through CRLF) off the socket. 0 at EOF.
+static ssize_t read_line(int fd, char *out, size_t cap) {
+    size_t n = 0;
+    while (n + 1 < cap) {
+        char c;
+        ssize_t r = recv(fd, &c, 1, 0);
+        if (r <= 0)
+            return 0;
+        if (c == '\n') {
+            out[n] = 0;
+            return (ssize_t)n;
+        }
+        if (c != '\r')
+            out[n++] = c;
+    }
+    out[cap - 1] = 0;
+    return (ssize_t)cap - 1;
+}
+
+static bool send_all(int fd, const void *buf, size_t len) {
+    const char *p = buf;
+    while (len > 0) {
+        ssize_t w = send(fd, p, len, 0);
+        if (w <= 0)
+            return false;
+        p += w;
+        len -= (size_t)w;
+    }
+    return true;
+}
+
+/// One buffered socket reader, so the chunked stream is consumed in
+/// large reads.
+struct reader {
+    int fd;
+    uint8_t buf[64 * 1024];
+    size_t len, pos;
+};
+
+static ssize_t reader_fill(struct reader *r) {
+    if (r->pos < r->len)
+        return (ssize_t)(r->len - r->pos);
+    ssize_t got = recv(r->fd, r->buf, sizeof(r->buf), 0);
+    if (got <= 0)
+        return 0;
+    r->len = (size_t)got;
+    r->pos = 0;
+    return got;
+}
+
+static ssize_t reader_take(struct reader *r, uint8_t *out, size_t n) {
+    size_t done = 0;
+    while (done < n) {
+        ssize_t have = reader_fill(r);
+        if (have <= 0)
+            return done ? (ssize_t)done : 0;
+        size_t take = n - done < r->len - r->pos ? n - done : r->len - r->pos;
+        memcpy(out + done, r->buf + r->pos, take);
+        r->pos += take;
+        done += take;
+    }
+    return (ssize_t)done;
+}
+
+/// The access-unit splitter: a unit starts at a long start code ahead of
+/// an AUD (9) or an SPS (7); the tail is the start of a unit still
+/// arriving. `held` carries the bytes between reads.
+static void feed_units(uint8_t *held, size_t *held_len, uint8_t *chunk, size_t n) {
+    size_t total = *held_len + n;
+    uint8_t *buf = malloc(total);
+    memcpy(buf, held, *held_len);
+    memcpy(buf + *held_len, chunk, n);
+
+    size_t marks[512];
+    unsigned nmarks = 0;
+    for (size_t i = 0; i + 5 < total && nmarks < 512; i++) {
+        if (buf[i] == 0 && buf[i + 1] == 0 && buf[i + 2] == 0 &&
+            buf[i + 3] == 1) {
+            int t = (int)(buf[i + 4] & 0x1f);
+            if ((t == 9 || t == 7) && i > 0)
+                marks[nmarks++] = i;
+        }
+    }
+
+    size_t start = 0;
+    for (unsigned m = 0; m < nmarks; m++) {
+        if (marks[m] > start) {
+            codec_feed(buf + start, marks[m] - start);
+            start = marks[m];
+        }
+    }
+    // the last mark's unit (and any unmarked tail) waits for its end
+    *held_len = total - start;
+    memcpy(held, buf + start, *held_len);
+    free(buf);
+}
+
+static void *eyes_loop(void *unused) {
+    (void)unused;
+    uint8_t held[256 * 1024];
+    size_t held_len = 0;
+
+    while (g_running) {
+        int fd = connect_server();
+        if (fd < 0) {
+            g_connected = false;
+            sleep(2);
+            continue;
+        }
+        if (!send_all(fd, "GET /eyes HTTP/1.1\r\nhost: localhost\r\n\r\n", 37)) {
+            close(fd);
+            g_connected = false;
+            sleep(2);
+            continue;
+        }
+
+        // the status line and the headers, then chunks
+        char line[256];
+        bool chunked = false;
+        while (read_line(fd, line, sizeof(line)) > 0) {
+            if (line[0] == 0)
+                break;
+            if (!strncasecmp(line, "transfer-encoding:", 18) &&
+                strstr(line, "chunked"))
+                chunked = true;
+        }
+        if (!chunked) {
+            LOGW("eyes: not a chunked answer: %.32s", line);
+            close(fd);
+            g_connected = false;
+            sleep(2);
+            continue;
+        }
+        g_connected = true;
+        LOGI("eyes: streaming");
+        held_len = 0;
+
+        struct reader r = {.fd = fd};
+        bool open = true;
+        while (open && g_running) {
+            char size_line[32];
+            if (read_line(fd, size_line, sizeof(size_line)) <= 0)
+                break;
+            unsigned long long sz = strtoull(size_line, NULL, 16);
+            if (sz == 0)
+                break; // the end chunk
+            static uint8_t chunk[512 * 1024];
+            if (sz > sizeof(chunk)) {
+                LOGW("eyes: chunk %llu over the buffer", sz);
+                break;
+            }
+            if (reader_take(&r, chunk, sz) != (ssize_t)sz)
+                break;
+            char crlf[2];
+            reader_take(&r, (uint8_t *)crlf, 2);
+            feed_units(held, &held_len, chunk, sz);
+        }
+        g_connected = false;
+        LOGI("eyes: connection closed");
+        close(fd);
+        if (g_running)
+            sleep(1); // and around again: the server serves a new one
+    }
+    return NULL;
+}
+
+/// The /pose poster: one connection, one request per queued motion.
+/// Motion deltas are cumulative between posts, so nothing is lost when
+/// the connection is down.
+static pthread_t g_pose_thread;
+
+static void *pose_loop(void *unused) {
+    (void)unused;
+    int fd = -1;
+    float dyaw = 0, dpitch = 0;
+    bool have = false, recenter = false;
+
+    while (g_running) {
+        struct motion m;
+        bool got = false;
+        pthread_mutex_lock(&g_queue_lock);
+        if (g_queue_head != g_queue_tail) {
+            m = g_queue[g_queue_head % POSE_QUEUE];
+            g_queue_head = (g_queue_head + 1) % POSE_QUEUE;
+            got = true;
+        }
+        pthread_mutex_unlock(&g_queue_lock);
+        if (got) {
+            if (m.recenter) {
+                recenter = true;
+            } else {
+                dyaw += m.dyaw;
+                dpitch += m.dpitch;
+                have = true;
+            }
+        }
+
+        bool posted = false;
+        if (have || recenter) {
+            if (fd < 0)
+                fd = connect_server();
+            if (fd >= 0) {
+                char body[96];
+                int n;
+                if (recenter)
+                    n = snprintf(body, sizeof(body), "{\"recenter\":true}");
+                else
+                    n = snprintf(body, sizeof(body),
+                                 "{\"dyaw\":%.4f,\"dpitch\":%.4f}", dyaw, dpitch);
+                char head[160];
+                int hn = snprintf(head, sizeof(head),
+                                  "POST /pose HTTP/1.1\r\nhost: localhost\r\n"
+                                  "content-type: application/json\r\n"
+                                  "content-length: %d\r\n\r\n", n);
+                if (send_all(fd, head, (size_t)hn) && send_all(fd, body, (size_t)n)) {
+                    // drain the answer's head so the connection stays reusable
+                    char sink[256];
+                    while (read_line(fd, sink, sizeof(sink)) > 0 && sink[0] != 0) {}
+                    posted = true;
+                }
+            }
+        }
+        if (posted) {
+            if (recenter)
+                recenter = false;
+            if (have) {
+                dyaw = 0;
+                dpitch = 0;
+                have = false;
+            }
+        } else if (fd >= 0) {
+            close(fd);
+            fd = -1;
+        }
+        usleep(33333); // the 30 fps cadence
+    }
+    if (fd >= 0)
+        close(fd);
+    return NULL;
+}
+
+int stream_start(void) {
+    g_running = true;
+    if (pthread_create(&g_thread, NULL, eyes_loop, NULL) != 0)
+        return -1;
+    if (pthread_create(&g_pose_thread, NULL, pose_loop, NULL) != 0)
+        return -1;
+    return 0;
+}
+
+void stream_stop(void) {
+    g_running = false;
+    pthread_join(g_thread, NULL);
+    pthread_join(g_pose_thread, NULL);
+}
+
+void stream_send_pose(float dyaw, float dpitch) {
+    pthread_mutex_lock(&g_queue_lock);
+    unsigned next = (g_queue_tail + 1) % POSE_QUEUE;
+    if (next != g_queue_head) { // a full queue drops the oldest motion
+        g_queue[g_queue_tail % POSE_QUEUE] = (struct motion){
+            .dyaw = dyaw, .dpitch = dpitch};
+        g_queue_tail = next;
+    }
+    pthread_mutex_unlock(&g_queue_lock);
+}
+
+void stream_send_recenter(void) {
+    pthread_mutex_lock(&g_queue_lock);
+    unsigned next = (g_queue_tail + 1) % POSE_QUEUE;
+    if (next != g_queue_head) {
+        g_queue[g_queue_tail % POSE_QUEUE] =
+            (struct motion){.recenter = true};
+        g_queue_tail = next;
+    }
+    pthread_mutex_unlock(&g_queue_lock);
+}
+
+bool stream_connected(void) { return g_connected; }

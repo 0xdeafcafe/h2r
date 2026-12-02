@@ -132,7 +132,10 @@ same absolute excess every tick), `{recenter: true}` a recalibration
 The page is the player too: its Enter VR button starts the stream, the
 immersive session and the drawing in one (`GET /eyes` over WebCodecs,
 one eye per lens; the Video button is the flat preview of the same
-stream). On USB,
+stream). The native Quest app (`quest/`, the OpenXR + MediaCodec
+player) is the headset's player in place of the page: same `/eyes`,
+same `/pose` motions, the pair on a floating screen in passthrough. On
+USB,
 `adb reverse tcp:<port> tcp:<port>` on the headset puts the page at
 `http://localhost:<port>/`, a secure context, so the immersive session
 starts; `H2_HEAD_POSE_ADB=1` has the game make the reverse mapping

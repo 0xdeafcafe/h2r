@@ -279,6 +279,49 @@ function spsOf(au) {
   return null;
 }
 
+// The decoder config walks a ladder, one step per fresh decoder, a 3 s
+// settle watch on each: a configure can hang on a device decoder (no
+// answer at all), which no error path catches - only a timeout does.
+// Step 1 is the stream's own parameter sets with the latency hint; the
+// hint goes next (a known hang suspect), then a fixed high-4.0 string.
+let cfgStep = 0, cfgDeadline = 0, cfgLive = false, lastKeyAu = null;
+function configSteps(derived) {
+  return [
+    { codec: derived, optimizeForLatency: true, avc: { format: 'annexb' } },
+    { codec: derived, avc: { format: 'annexb' } },
+    { codec: 'avc1.640028', avc: { format: 'annexb' } },
+  ];
+}
+function tryConfigure() {
+  const sps = spsOf(lastKeyAu);
+  if (!sps) return;
+  const derived =
+    'avc1' + sps.map(b => b.toString(16).padStart(2, '0')).join('');
+  const steps = configSteps(derived);
+  if (cfgStep >= steps.length) {
+    report('decode gave up after ' + steps.length + ' configs');
+    videoStop();
+    return;
+  }
+  decCfg = steps[cfgStep];
+  report('decode config ' + decCfg.codec +
+         (decCfg.optimizeForLatency ? ' +latency' : '') +
+         ' (step ' + (cfgStep + 1) + ' of ' + steps.length + ')');
+  cfgLive = true;
+  cfgDeadline = performance.now() + 3000;
+  decoder.configure(decCfg)
+    .then(() => { cfgLive = false; report('decode configured ' + decCfg.codec); })
+    .catch(e => { cfgLive = false; report('decode config failed: ' + e.message);
+                  nextConfigStep(); });
+}
+function nextConfigStep() {
+  cfgStep++;
+  if (decoder && decoder.state !== 'closed') decoder.close();
+  decoder = new VideoDecoder({ output: onDecoded, error: onDecodeErr });
+  decCfg = null;
+  if (lastKeyAu) tryConfigure(); // the held key reconfigures at once
+}
+
 function emit(au) {
   if (!decoder || decoder.state === 'closed') return;
   if (!hasSlice(au)) return; // parameter sets alone wait for their picture
@@ -286,28 +329,8 @@ function emit(au) {
   if (!haveKey) {
     if (!key) return; // hold until the first key
     haveKey = true;
-    const sps = spsOf(au);
-    if (!sps) return; // no parameter sets with the key: wait for a set
-    decCfg = { codec: 'avc1' + sps.map(b => b.toString(16).padStart(2, '0')).join(''),
-               ...decOpts };
-    report('decode config ' + decCfg.codec);
-    decoder.configure(decCfg)
-      .then(() => report('decode configured ' + decCfg.codec))
-      .catch(e => {
-        // The stream's own parameter sets can understate the level the
-        // frame needs; a high 4.0 string declares enough for any halved
-        // frame and decodes the same bitstream. One retry on a fresh
-        // decoder (a failed configure closes it), then give up.
-        report('decode config failed (' + decCfg.codec + '): ' + e.message +
-               ' - retrying avc1.640028');
-        if (decoder && decoder.state !== 'closed') decoder.close();
-        decoder = new VideoDecoder({ output: onDecoded, error: onDecodeErr });
-        decCfg = { codec: 'avc1.640028', ...decOpts };
-        decoder.configure(decCfg)
-          .then(() => report('decode configured ' + decCfg.codec))
-          .catch(e2 => { lastErr = 'decode: ' + e2.message;
-                         report('decode config failed: ' + e2.message); videoStop(); });
-      });
+    lastKeyAu = au;
+    tryConfigure();
   }
   if (decoder.state !== 'configured') return;
   if (decoder.decodeQueueSize > 40 && !key) return; // decode behind: skip to key
