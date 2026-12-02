@@ -83,6 +83,11 @@ pub struct Stats {
     pub cluster_budget_reads: u64,
     /// The x87 precision control seen at the vector-test entries.
     pub precision: Precision,
+    /// Entry I's convex casts by shape (`polygon`, `vertices`, `sphere`,
+    /// `capsule`, `box`, `triangle`) and `swept`, those reached through a
+    /// sweep shape.
+    #[serde(default)]
+    pub convex_casts: BTreeMap<String, u64>,
     /// Entry I's parity arm: the native ray walk against the guest's.
     #[serde(default)]
     pub ray: RayParity,

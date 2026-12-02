@@ -106,7 +106,7 @@ game exposes these counters at a tick boundary. See the
 
 | Method | Access | Params and result |
 |---|---|---|
-| `collision.stats` | read | No parameters. Returns `switch`, `entries`, `decodes`, `decode_failures`, `flushes`, `bsps`, `mopps`, `bytes`, `array_bytes`, `budget_bytes`, `ring_fallbacks`, `cluster_budget_reads`, `precision` (aggregate single, reserved, double and extended x87 calls at C and D), `vector` and `context` (C’s and D’s crossing exits under `answered`), and `instance`, `flood`, `visit`, `query` and `ray`, which stay zero in a running game: they hold the differential tests' comparisons. |
+| `collision.stats` | read | No parameters. Returns `switch`, `entries`, `decodes`, `decode_failures`, `flushes`, `bsps`, `mopps`, `bytes`, `array_bytes`, `budget_bytes`, `ring_fallbacks`, `cluster_budget_reads`, `precision` (aggregate single, reserved, double and extended x87 calls at C and D), `convex_casts` (entry I's convex casts by shape: `polygon`, `vertices`, `sphere`, `capsule`, `box`, `triangle`, and `swept` for those reached through a sweep shape), `vector` and `context` (C’s and D’s crossing exits under `answered`), and `instance`, `flood`, `visit`, `query` and `ray`, which stay zero in a running game: they hold the differential tests' comparisons. |
 | `collision.trace` | read | `{start, delta, flags}` where `start` and `delta` are three finite binary32 world coordinates and `flags` is an unsigned 32-bit whole-query mask. |
 | `collision.sources` | read | No parameters. Checks the source fingerprints of each resident native BSP and MOPP against guest RAM. |
 | `collision.sources.clear` | claim | No parameters. Returns the same check and drops all resident entries from the collision world at that tick boundary. |

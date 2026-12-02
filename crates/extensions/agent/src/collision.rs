@@ -63,6 +63,11 @@ fn wire(s: &world::Stats) -> Stats {
             double: s.precision[2],
             extended: s.precision[3],
         },
+        convex_casts: sim_collision::CONVEX_CASTS
+            .iter()
+            .zip(s.convex_casts)
+            .map(|(name, n)| ((*name).to_owned(), n))
+            .collect(),
         vector: parity(&s.vector),
         context: parity(&s.context),
         instance: parity(&s.instance),
@@ -103,6 +108,7 @@ mod tests {
         s.cluster_budget_reads = 19;
         s.entries[Entry::Location as usize].bails[Bail::Budget as usize] = 6;
         s.precision = [1, 0, 5, 0];
+        s.convex_casts = [0, 4, 0, 2, 0, 0, 1];
         s.context.matched = 5;
         s.instance.mismatched = 6;
         s.flood.matched = 3;
@@ -153,6 +159,7 @@ mod tests {
         assert_eq!(w.instance.mismatched, 6);
         assert_eq!(w.flood.matched, 3);
         assert_eq!(w.visit.unverified["alias"], 2);
+        assert_eq!((w.convex_casts.len(), w.convex_casts["vertices"], w.convex_casts["capsule"], w.convex_casts["swept"]), (7, 4, 2, 1));
         assert_eq!(w.query.matched, 7);
         assert_eq!(w.vector.first_mismatch, s.vector.first_mismatch);
         assert_eq!(w.ray.unverified.len(), Bail::ALL.len());

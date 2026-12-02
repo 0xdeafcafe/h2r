@@ -889,6 +889,7 @@ pub fn convex_ray(
     // three arguments and the return address.
     let cast_esp = (esp.wrapping_sub(4) & !0xf).wrapping_sub(0x40);
     let hit = convex_cast(&*g, fp, &fpu, precision, shape, input, fraction, cast_esp)?;
+    count_cast(&*g, world, shape)?;
     cpu.x87.status |= fpu.flags() & 0x3f;
     let Some(mut hit) = hit else { return Ok(0) };
     hit.key = rd(g, body.wrapping_add(4))?;
@@ -953,6 +954,32 @@ pub fn convex_cast(
         };
     }
     Err(data_bail("convex_ray 0x002df110", format_args!("more than {MAX_SWEEP_DEPTH} nested sweep shapes at {shape:#010x}")))
+}
+
+/// Count the cast `shape` ran for `collision.stats` (`CONVEX_CASTS`).
+fn count_cast(g: &impl Memory, world: &CollisionWorld, shape: u32) -> Result<(), Bail> {
+    let (mut shape, mut swept) = (shape, false);
+    for _ in 0..=MAX_SWEEP_DEPTH {
+        let kind = match method(g, shape, 0x20)? {
+            target::SWEEP_CAST => {
+                (shape, swept) = (rd(g, shape.wrapping_add(0x30))?, true);
+                continue;
+            }
+            target::POLYGON_CAST => 0,
+            target::VERTICES_CAST => 1,
+            target::SPHERE_CAST => 2,
+            target::CAPSULE_CAST => 3,
+            target::BOX_CAST => 4,
+            target::TRIANGLE_CAST => 5,
+            _ => return Ok(()),
+        };
+        world.count_convex_cast(kind);
+        if swept {
+            world.count_convex_cast(6);
+        }
+        break;
+    }
+    Ok(())
 }
 
 /// `ucomiss`: a NaN operand declines rather than modelling which raise IE.

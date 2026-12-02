@@ -62,6 +62,9 @@ pub enum Entry {
 }
 
 pub const ENTRIES: usize = 11;
+/// Entry I's convex casts by shape (`convex_ray`, `0x002df110`), and
+/// `swept`, the casts reached through `hkConvexSweepShape`.
+pub const CONVEX_CASTS: [&str; 7] = ["polygon", "vertices", "sphere", "capsule", "box", "triangle", "swept"];
 /// Retained map arrays, BSP owners and address index capacity.
 pub const MAP_BUDGET: u64 = 32 << 20;
 /// Bounds address-index bookkeeping independently of decoded array size:
@@ -199,6 +202,8 @@ pub struct Stats {
     /// x87 precision control seen at the vector-test entries, by the PC
     /// field (single, reserved, double, extended).
     pub precision: [u64; 4],
+    /// Entry I's convex casts, by [`CONVEX_CASTS`].
+    pub convex_casts: [u64; CONVEX_CASTS.len()],
 }
 
 /// The first eight distinct words have dedicated atomic counters. Additional
@@ -242,6 +247,7 @@ struct Counters {
     mxcsr: [WordCounts<u32>; ENTRIES],
     x87_control: [WordCounts<u16>; ENTRIES],
     ray: RayCounters,
+    convex_casts: [AtomicU64; CONVEX_CASTS.len()],
     vector: Mutex<VectorParity>,
     context: Mutex<VectorParity>,
     instance: Mutex<VectorParity>,
@@ -796,6 +802,13 @@ impl CollisionWorld {
         self.counters.x87_control[entry as usize].observe(control);
     }
 
+    /// Count one convex cast of [`CONVEX_CASTS`] `kind`.
+    pub fn count_convex_cast(&self, kind: usize) {
+        if let Some(n) = self.counters.convex_casts.get(kind) {
+            n.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
     pub fn stats(&self) -> Stats {
         let c = &self.counters;
         let load = |a: &AtomicU64| a.load(Ordering::Relaxed);
@@ -839,6 +852,7 @@ impl CollisionWorld {
             ring_fallbacks: inner.ring_fallbacks,
             cluster_budget_reads: inner.cluster_budget_reads,
             precision,
+            convex_casts: std::array::from_fn(|k| load(&c.convex_casts[k])),
         }
     }
 }

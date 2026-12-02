@@ -46,7 +46,7 @@ pub use bsp::{Bsp, Consts};
 pub use clusters::{Flood, FloodQuery, Topology, TopologyKey, Visit, VisitQuery};
 pub use mem::{Fault, GuestRead};
 pub use world::{
-    CollisionWorld, EPOCH, Entry, EntryStats, RayParity, SourceFingerprint, Stats,
+    CONVEX_CASTS, CollisionWorld, EPOCH, Entry, EntryStats, RayParity, SourceFingerprint, Stats,
     VectorParity, WORLD, invalidate, stats, take_bail,
 };
 

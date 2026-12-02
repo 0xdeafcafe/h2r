@@ -200,8 +200,12 @@ fn a_sweep_shape_casts_its_child() {
     g.set_u32(CHILD + 0x0c, f(1.0)).unwrap();
     g.set_u32(SHAPE_VT + 0x20, target::SWEEP_CAST).unwrap();
     g.set_u32(SHAPE + 0x30, CHILD).unwrap();
+    let before = world().stats().convex_casts;
     cast(&mut g, 0x027f);
     assert_eq!(collected(&g), (1, f(0.5), [0, 0, f(1.0)]));
+    // `collision.stats` counts the sphere, swept.
+    let after = world().stats().convex_casts;
+    assert_eq!((after[2] - before[2], after[6] - before[6], after[3] - before[3]), (1, 1, 0));
 }
 
 #[test]
