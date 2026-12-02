@@ -182,9 +182,10 @@ edge pass) cannot reach across the seam; the made frames and the
 head-look refresh come with it, as they draw through the same path. The
 present composes the two into the window's halves: a blit whose
 `dst_rect` (`gfx::blit`) maps the eye into its half, scaled, the rest
-of the destination kept. The eyes skip the ops outside every game view:
-the overlay drawn once would span both halves, cut in two per eye (the
-HUD is not drawn in stereo). The first game view is the one that draws
+of the destination kept. Each eye also draws the ops outside the game
+views (the HUD, the UI, movies, the fade) with no disparity, so they sit
+on the screen's plane; a frame with no game view (a movie, a menu
+without a scene) draws whole on both eyes. The first game view is the one that draws
 twice; a split-screen game with stereo is not built.
 
 ## The eye stream

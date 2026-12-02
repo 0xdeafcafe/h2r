@@ -819,7 +819,7 @@ pub(crate) fn walk(
     cameras: &Cameras,
     options: RenderOptions,
 ) -> FrameReport {
-    walk_with(gpu, targets, frame, cameras, options, false)
+    walk_with(gpu, targets, frame, cameras, options)
 }
 
 /// Draws `frame` once per eye (the stereo draw, [`crate::stereo`]): the
@@ -827,10 +827,12 @@ pub(crate) fn walk(
 /// camera's eyes ([`crate::stereo::eyes`]) - each eye the whole frame on
 /// a target of its own, so the frame's whole-target ops (its clears, the
 /// edge pass) cannot reach across; the present composes the two into
-/// the window's halves. Both eyes skip the ops outside every game view
-/// (the overlay drawn once would span the composed halves, per eye be
-/// cut in two; `stereo`'s doc holds the gap). The report is the second
-/// eye's walk; the cameras the caller holds stay the whole frame's own.
+/// the window's halves. Each eye draws the ops outside the game views
+/// too (the HUD, the UI, the movies, the fade) at no disparity: they sit
+/// on the screen's plane. A frame with no game view (a movie, a menu
+/// without a scene) draws whole on both eyes, so neither half keeps an
+/// older frame. The report is the second eye's walk; the cameras the
+/// caller holds stay the whole frame's own.
 pub(crate) fn walk_eyes(
     gpu: &Gpu<'_>,
     eyes: &mut [Targets; 2],
@@ -839,7 +841,9 @@ pub(crate) fn walk_eyes(
     options: RenderOptions,
 ) -> FrameReport {
     let Some((view, camera)) = cameras.views.first().copied() else {
-        return walk_with(gpu, &mut eyes[0], frame, cameras, options, false);
+        let [left, right] = eyes;
+        walk_with(gpu, left, frame, cameras, options);
+        return walk_with(gpu, right, frame, cameras, options);
     };
     let mut report = None;
     for (eye, targets) in crate::stereo::eyes(&camera).into_iter().zip(eyes.iter_mut()) {
@@ -853,20 +857,18 @@ pub(crate) fn walk_eyes(
             fog: cameras.fog.clone(),
             counts: cameras.counts,
         };
-        report = Some(walk_with(gpu, targets, frame, &table, options, true));
+        report = Some(walk_with(gpu, targets, frame, &table, options));
     }
     report.unwrap()
 }
 
-/// [`walk`] with the stereo eye's one knob: the eye skips the ops
-/// outside every game view (the overlay, the fade and the UI).
+/// One walk of `frame` onto `targets`: [`walk`], or one stereo eye's.
 fn walk_with(
     gpu: &Gpu<'_>,
     targets: &mut Targets,
     frame: &mut Frame,
     cameras: &Cameras,
     options: RenderOptions,
-    outside_views: bool,
 ) -> FrameReport {
     // A value whose stage is not built is named, never drawn as retail.
     if let Some(what) = options.unbuilt() {
@@ -905,14 +907,6 @@ fn walk_with(
         .then(|| last_stages(ops, Slot::in_game_view).into_iter().map(|(i, _)| i).max())
         .flatten();
     for i in 0..ops.len() {
-        // The stereo eyes skip the ops outside every game view: the
-        // overlay drawn once spans both halves, per eye it is cut in two.
-        if outside_views
-            && let FrameOp::Stage { slot, .. } = &ops[i]
-            && !slot.slot.in_game_view()
-        {
-            continue;
-        }
         if let FrameOp::Mirror { view: mirrored, words, height } = &ops[i] {
             let (mirrored, words, height) = (*mirrored, **words, *height);
             if options.reflections != Reflections::Retail {

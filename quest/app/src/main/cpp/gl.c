@@ -8,6 +8,8 @@
 #include <GLES2/gl2ext.h> // the OES external-texture pieces
 #include <string.h>
 
+#include "xrmath.h"
+
 static EGLDisplay g_display;
 static EGLContext g_context;
 static EGLSurface g_surface;
@@ -47,73 +49,6 @@ static const char *FS =
     "  vec2 t = (uTexMatrix * vec4(vUv, 0.0, 1.0)).xy;\n"
     "  o = texture(uTex, vec2(mix(uHalf.x, uHalf.y, t.x), t.y));\n"
     "}\n";
-
-// Minimal column-major mat4 helpers; the array layout is OpenGL's.
-typedef float mat4[16];
-
-static void mat_identity(mat4 m) { memset(m, 0, sizeof(mat4)); m[0] = m[5] = m[10] = m[15] = 1.0f; }
-
-static void mat_mul(const mat4 a, const mat4 b, mat4 out) {
-    for (int c = 0; c < 4; c++)
-        for (int r = 0; r < 4; r++) {
-            float v = 0;
-            for (int k = 0; k < 4; k++)
-                v += a[k * 4 + r] * b[c * 4 + k];
-            out[c * 4 + r] = v;
-        }
-}
-
-/// The OpenXR projection for a view's fov, [0,1] depth like the spec.
-void gl_proj(float l, float r, float t, float b, float n, float f, mat4 out) {
-    memset(out, 0, sizeof(mat4));
-    out[0] = 2 * n / (r - l);
-    out[5] = 2 * n / (t - b);
-    out[8] = (r + l) / (r - l);
-    out[9] = (t + b) / (t - b);
-    out[10] = f / (n - f);
-    out[11] = -1;
-    out[14] = f * n / (n - f);
-}
-
-/// A pose (x,y,z + x,y,z,w quaternion) as its model matrix.
-void gl_pose_model(const float pos[3], const float quat[4], mat4 out) {
-    float x = quat[0], y = quat[1], z = quat[2], w = quat[3];
-    out[0] = 1 - 2 * (y * y + z * z);
-    out[1] = 2 * (x * y + w * z);
-    out[2] = 2 * (x * z - w * y);
-    out[3] = 0;
-    out[4] = 2 * (x * y - w * z);
-    out[5] = 1 - 2 * (x * x + z * z);
-    out[6] = 2 * (y * z + w * x);
-    out[7] = 0;
-    out[8] = 2 * (x * z + w * y);
-    out[9] = 2 * (y * z - w * x);
-    out[10] = 1 - 2 * (x * x + y * y);
-    out[11] = 0;
-    out[12] = pos[0];
-    out[13] = pos[1];
-    out[14] = pos[2];
-    out[15] = 1;
-}
-
-/// The view matrix of a camera pose: the inverse of its model (rigid).
-void gl_pose_view(const float pos[3], const float quat[4], mat4 out) {
-    float x = quat[0], y = quat[1], z = quat[2], w = quat[3];
-    float r[9] = {
-        1 - 2 * (y * y + z * z), 2 * (x * y + w * z), 2 * (x * z - w * y),
-        2 * (x * y - w * z), 1 - 2 * (x * x + z * z), 2 * (y * z + w * x),
-        2 * (x * z + w * y), 2 * (y * z - w * x), 1 - 2 * (x * x + y * y)};
-    // transpose (inverse rotation)
-    float rt[9] = {r[0], r[3], r[6], r[1], r[4], r[7], r[2], r[5], r[8]};
-    float t[3] = {
-        -(rt[0] * pos[0] + rt[1] * pos[1] + rt[2] * pos[2]),
-        -(rt[3] * pos[0] + rt[4] * pos[1] + rt[5] * pos[2]),
-        -(rt[6] * pos[0] + rt[7] * pos[1] + rt[8] * pos[2])};
-    out[0] = rt[0]; out[1] = rt[3]; out[2] = rt[6]; out[3] = 0;
-    out[4] = rt[1]; out[5] = rt[4]; out[6] = rt[7]; out[7] = 0;
-    out[8] = rt[2]; out[9] = rt[5]; out[10] = rt[8]; out[11] = 0;
-    out[12] = t[0]; out[13] = t[1]; out[14] = t[2]; out[15] = 1;
-}
 
 int gl_init(void) {
     g_display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
@@ -223,16 +158,9 @@ void gl_draw_eye(const int32_t viewport[4], const float pos[3],
                  float half, const float tex_matrix[16]) {
     glViewport(viewport[0], viewport[1], (GLsizei)viewport[2], (GLsizei)viewport[3]);
 
-    mat4 proj, view, vp, model, scaled, scale, mvp, identity;
-    gl_proj(fov[0], fov[1], fov[2], fov[3], near_z, far_z, proj);
-    gl_pose_view(pos, quat, view);
-    mat_mul(proj, view, vp);
-    gl_pose_model(screen_pos, screen_quat, model);
-    mat_identity(scale);
-    scale[0] = width;
-    scale[5] = height;
-    mat_mul(model, scale, scaled);
-    mat_mul(vp, scaled, mvp);
+    mat4 mvp, identity;
+    xm_screen_mvp(pos, quat, fov, near_z, far_z, screen_pos, screen_quat,
+                  width, height, mvp);
     mat_identity(identity);
 
     glUniformMatrix4fv(g_mvp, 1, GL_FALSE, mvp);

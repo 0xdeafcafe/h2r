@@ -1,0 +1,23 @@
+// The floating screen's matrices, free of GL and OpenXR so the laptop
+// simulator (quest/sim) runs the very same code the headset does.
+#pragma once
+
+typedef float mat4[16]; // column-major, OpenGL's layout
+
+void mat_identity(mat4 m);
+void mat_mul(const mat4 a, const mat4 b, mat4 out);
+/// The projection for an OpenXR view's field of view: the four angles in
+/// radians (left and down negative), GL clip depth [-1, 1].
+void xm_proj(float left, float right, float up, float down, float near_z,
+             float far_z, mat4 out);
+/// A pose (position + x,y,z,w quaternion) as its model matrix.
+void xm_pose_model(const float pos[3], const float quat[4], mat4 out);
+/// The view matrix of a camera pose: the inverse of its model.
+void xm_pose_view(const float pos[3], const float quat[4], mat4 out);
+/// The screen quad's model-view-projection for one eye: the unit quad
+/// (corners at +-0.5) scaled to `width` x `height` metres at the screen's
+/// pose, seen through the eye's pose and field of view.
+void xm_screen_mvp(const float eye_pos[3], const float eye_quat[4],
+                   const float fov[4], float near_z, float far_z,
+                   const float screen_pos[3], const float screen_quat[4],
+                   float width, float height, mat4 out);

@@ -20,6 +20,7 @@ add_library(h2quest SHARED
     main.c
     xr.c
     gl.c
+    xrmath.c
     codec.c
     stream.c
 )
