@@ -477,6 +477,7 @@ impl AgentGlue {
                 let inner = x.take_input_tap().map(|t| (t, chain));
                 let tap = agent.input_tap(inner);
                 crate::ui_press::install(&agent, tap.menu_pad());
+                crate::pointer_agent::install(&agent);
                 if ticks {
                     crate::agent_route::install(registry, &agent, tap.route_ports(), data_root)?;
                 }

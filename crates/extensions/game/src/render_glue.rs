@@ -81,7 +81,10 @@ pub fn install_game(
     anyhow::ensure!(FRAMES.set(publisher).is_ok(), "the renderer is installed once per process");
     render_bridge::scene_step::set_seal_observer(Some(render_bridge::scene_step::SealObserver { sealed, reset }));
     crate::native_world_glue::set_render_device(ctx.device.clone(), ctx.queue.clone());
-    let renderer = native_render::Renderer::new(ctx, output());
+    let mut renderer = native_render::Renderer::new(ctx, output());
+    // The menu pointer's cursor: the display's renderer only, so a private
+    // capture carries none (crate::pointer_cursor).
+    renderer.set_cursor(Box::new(crate::pointer_cursor::GameCursor));
     let live_output = output.clone();
     let display = native_render::frame_graph::display_rate::Display::new(fps);
     let owner = native_render::FrameOwner::new(renderer, presenter, frames, display).with_options(options)

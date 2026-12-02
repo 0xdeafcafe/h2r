@@ -316,6 +316,15 @@ pub mod method {
     pub const UI_AUDIT: &str = "ui.audit";
     /// Deliver one menu action guarded by the input owner and focus from `ui.audit`.
     pub const UI_PRESS: &str = "ui.press";
+    /// Move a menu pointer (`{pointer?, pos|null}`); answers the widget under it.
+    pub const POINTER_SET: &str = "pointer.set";
+    /// Click a menu pointer's button over a widget (`{pointer?, button, pos?}`);
+    /// answers after the press and release, like `ui.press`.
+    pub const POINTER_CLICK: &str = "pointer.click";
+    /// Turn a menu pointer's wheel (`{pointer?, notches}`).
+    pub const POINTER_SCROLL: &str = "pointer.scroll";
+    /// The menu pointers, the widget under one and the focus (`{pos?}`).
+    pub const POINTER_STATE: &str = "pointer.state";
     /// Live screen channels and the generic Back target, read at a game boundary.
     pub const UI_STACK: &str = "ui.stack";
     /// Record the next whole frame's passes, draws and targets, or read

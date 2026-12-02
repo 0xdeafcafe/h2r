@@ -400,6 +400,55 @@ h2 agent hs.eval '{"expression":"my_global"}'
 h2 agent hs.eval '{"expression":"(begin (set counter 3) counter)","type":"short"}'
 ```
 
+## `pointer`: the menu pointer
+
+These four drive the same `input::pointer` slots a mouse or a VR hand does,
+so the pointer tap ([ui-screens.md](../game/ui-screens.md#pointer)) hit-tests
+the guest's widgets and presses the pad at the game's own pad reads. They
+need the process's XAPI input tap, as `ui.press` does. `pointer` is `mouse`
+(the default), `hand0` or `hand1`. `pos` is `[u, v]` from 0 to 1 over the
+presented frame, top-left origin; outside that is `INVALID_PARAMS`.
+
+| Method | Params | Result |
+|---|---|---|
+| `pointer.set` | `{pointer?, pos}`, `pos` null to take it off the screen | `{under}` |
+| `pointer.click` | `{pointer?, button, pos?}`, `button` is `primary` (A) or `secondary` (B) | `{delivered, button, pointer, target, widget, row}` |
+| `pointer.scroll` | `{pointer?, notches}` | `{pointer, notches}` |
+| `pointer.state` | `{pos?}` | `{menu_up, active, pointers, under, focus, pending}` |
+
+`under` is `null` or `{target, screen, widget, kind, list, row, rect}`:
+`target` is the `ui.audit` token of the screen that owns the pad, `kind` is
+`row`, `button` or `tabs`, and `rect` is `[x0, y0, x1, y1]` on the 640x480
+canvas. `pointer.set` moves the pointer; the hover walk then follows at the
+next pad reads, so read `pointer.state` and `ui.audit` to see the focus
+arrive.
+
+`pointer.click` holds the button, waits for the tap to walk the focus to the
+widget and to press and release A (B for `secondary`), and answers then,
+the way `ui.press` does. `delivered` is false, with a `reason`, when the tap
+gave up (the focus did not reach the widget, or the screen changed). It is
+`GONE` when nothing is under the pointer (`primary`), `UNAVAILABLE` when no
+menu takes the pad or the game is paused, `BUSY` while an earlier pointer
+action is still in flight, and `INVALID_PARAMS` for `primary` with no `pos`
+and no position set. A `secondary` click needs a menu but no widget.
+
+`pointer.scroll` adds wheel notches (positive away from the user, one step
+each) to the active pointer; `UNAVAILABLE` with no menu up, or when `pointer`
+is not the active one (set or click it first). It answers at once.
+
+`pointer.state` lists each pointer's `pos` and held buttons, the active one,
+`menu_up`, the `focus` (`{target, screen, widget, list, row}`) and
+`pending` (a walk or pulse is in flight). With `pos` it is a pure hit test of
+that point and moves nothing; without it, `under` is the active pointer's.
+
+```sh
+h2 agent pointer.set '{"pos":[0.5,0.4]}'
+h2 agent pointer.click '{"button":"primary"}'
+h2 agent pointer.state '{"pos":[0.9,0.9]}'
+```
+
+Source: [`pointer_agent.rs`](../../../crates/extensions/game/src/pointer_agent.rs).
+
 ## `input`: act like a player
 
 Input goes through the normal pad path, so the game cannot tell an agent

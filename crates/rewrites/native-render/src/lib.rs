@@ -175,6 +175,8 @@ pub mod lighting;
 #[cfg(feature = "gpu")]
 pub mod options;
 #[cfg(feature = "gpu")]
+pub mod cursor;
+#[cfg(feature = "gpu")]
 pub mod render_scale;
 #[cfg(feature = "gpu")]
 pub mod renderer;

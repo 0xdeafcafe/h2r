@@ -245,6 +245,12 @@ impl<const N: usize> Pointers<N> {
 
 static GLOBAL: Pointers<SLOTS> = Pointers::new();
 
+/// The process's pointers, for a caller that takes them as a value (the
+/// agent's `pointer.*` methods).
+pub fn global() -> &'static Pointers<SLOTS> {
+    &GLOBAL
+}
+
 /// [`Pointers::set_pos`] on the process's pointers.
 pub fn set_pos(id: PointerId, pos: Option<[f32; 2]>) {
     GLOBAL.set_pos(id, pos);

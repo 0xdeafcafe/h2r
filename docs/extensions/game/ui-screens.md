@@ -490,6 +490,27 @@ Every image is 128 px. The pointers' hot spot is (8, 8) in both
 characters, so a switch never moves the click point; the dots' is
 (64, 64).
 
+### The cursor
+
+While `menu_up` is true and the active pointer has a position, the display
+renderer draws one cursor quad over the frame's last view
+(`native_render::cursor`, appended after the frame's ops in
+`Renderer::draw`). It goes through the overlay stage's `OverlayGpu` as a
+movie frame whose texels are the art, so no program of its own exists. The
+position is read at draw time. Only the display's renderer has a cursor
+source (`render_glue::install_game`), so a private capture carries none.
+
+| | |
+|---|---|
+| Size | 32 px on the 640x480 canvas, scaled by `min(w / 640, h / 480)` of the target |
+| Hot spot | (8, 8) of the 128 px source, on the pointer |
+| Art | `content/ui/art/cursor-{human,covenant}[-pressed].png`; pressed while the primary button is held |
+| Species | The model byte of controller 0's profile appearance block (`live_telemetry::layout::APPEARANCE_MODEL`, read by `pointer_cursor::note_species` at each pad read): Elite (1) takes covenant, anything else human |
+
+A missing or unreadable file is one `logging::gap!` and the cursor draws
+nothing for that variant; the OS cursor is hidden while a menu is up. A
+variant is loaded once per process.
+
 ## Rules and limits
 
 - **Continue on A over the focused row only.** A selects the focused row (Start Level goes on, a value row changes), B goes back, and the class takes no extra buttons (`ListClass::action_buttons(&[])`). A list has a visible Start Level row first. X, Start or A over any row as a continue reads as a mystery.

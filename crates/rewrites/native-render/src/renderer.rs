@@ -21,6 +21,8 @@ pub struct Renderer {
     uploads: gfx::ring::UploadPool,
     blitter: gfx::blit::Blitter,
     timer: gfx::timing::StageTimer,
+    /// The menu pointer's cursor; only the display's renderer has one.
+    cursor: Option<crate::cursor::Cursor>,
 }
 
 fn scale_for(output: (u32, u32)) -> RenderScale {
@@ -50,7 +52,15 @@ impl Renderer {
             uploads: gfx::ring::UploadPool::default(),
             blitter,
             timer,
+            cursor: None,
         }
+    }
+
+    /// Draws the menu pointer's cursor over each frame this renderer draws
+    /// (`crate::cursor`). Only the display's renderer is given one, so a
+    /// private capture carries none.
+    pub fn set_cursor(&mut self, source: Box<dyn crate::cursor::CursorSource>) {
+        self.cursor = Some(crate::cursor::Cursor::new(source));
     }
 
     pub fn context(&self) -> &gfx::GfxContext {
@@ -106,7 +116,15 @@ impl Renderer {
             std::mem::replace(&mut f.scene, posed)
         });
         let gpu = Gpu { ctx: &self.ctx, device: &self.ctx.device, queue: &self.ctx.queue, uploads: &self.uploads, timer: &self.timer };
+        // The cursor is one overlay quad after the frame's last op, read at
+        // draw time; the frame keeps its ops for a later draw, so it is
+        // taken off again.
+        let kept = f.ops.len();
+        if let Some(ops) = self.cursor.as_mut().and_then(|c| c.ops()) {
+            f.ops.extend(ops);
+        }
         let report = frame_graph::walk(&gpu, &mut self.targets, f, &cameras, self.options);
+        f.ops.truncate(kept);
         if let Some(own) = own {
             f.scene = own;
         }

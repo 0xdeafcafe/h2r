@@ -9,7 +9,8 @@
 //! hover rests until the pointer moves again.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use guest_layout::memory::{GuestMemory, MemFault};
 use guest_layout::DatumHandle;
@@ -100,6 +101,44 @@ impl PointerSource for InputPointer {
 
     fn publish_menu_up(&mut self, up: bool) {
         input::pointer::set_menu_up(up);
+    }
+}
+
+/// What the tap tells the agent (`crate::pointer_agent`): written at each
+/// pad read, read at the agent's boundaries. The process has one
+/// ([`TapShared::global`]); tests make their own.
+#[derive(Default)]
+pub struct TapShared {
+    /// Pad reads the tap has made with a menu up or not.
+    reads: AtomicU64,
+    /// A hover, a click or a pulse is still being walked.
+    pending: AtomicBool,
+    /// A and B pulses the tap has held and released.
+    delivered: AtomicU64,
+    out_w: AtomicU32,
+    out_h: AtomicU32,
+}
+
+impl TapShared {
+    pub fn global() -> Arc<TapShared> {
+        static G: OnceLock<Arc<TapShared>> = OnceLock::new();
+        G.get_or_init(Arc::default).clone()
+    }
+    pub fn reads(&self) -> u64 {
+        self.reads.load(Relaxed)
+    }
+    pub fn pending(&self) -> bool {
+        self.pending.load(Relaxed)
+    }
+    pub fn delivered(&self) -> u64 {
+        self.delivered.load(Relaxed)
+    }
+    /// The presented frame's size at the last read; the canvas before any.
+    pub fn output(&self) -> (u32, u32) {
+        match (self.out_w.load(Relaxed), self.out_h.load(Relaxed)) {
+            (0, _) | (_, 0) => (640, 480),
+            o => o,
+        }
     }
 }
 
@@ -272,6 +311,7 @@ pub struct PointerTap {
     gap: u32,
     queued: Option<u16>,
     screen: u32,
+    shared: Arc<TapShared>,
 }
 
 impl PointerTap {
@@ -295,7 +335,15 @@ impl PointerTap {
             gap: 0,
             queued: None,
             screen: 0,
+            shared: TapShared::global(),
         }
+    }
+
+    /// The same tap reporting to `shared` rather than the process's.
+    #[cfg(test)]
+    pub fn with_shared(mut self, shared: Arc<TapShared>) -> Self {
+        self.shared = shared;
+        self
     }
 
     fn reset(&mut self) {
@@ -306,7 +354,22 @@ impl PointerTap {
     }
 
     /// The pad bits to add at this read.
-    fn bits(&mut self, m: &dyn GuestMemory) -> u16 {
+    pub(crate) fn bits(&mut self, m: &dyn GuestMemory) -> u16 {
+        crate::pointer_cursor::note_species(m);
+        let bits = self.step(m);
+        let s = &self.shared;
+        let (w, h) = self.source.output();
+        s.out_w.store(w, Relaxed);
+        s.out_h.store(h, Relaxed);
+        s.pending.store(
+            self.goal.is_some() || self.hold.is_some() || self.gap > 0 || self.queued.is_some(),
+            Relaxed,
+        );
+        s.reads.fetch_add(1, Relaxed);
+        bits
+    }
+
+    fn step(&mut self, m: &dyn GuestMemory) -> u16 {
         let input = self.source.read();
         let owner = ui_audit::pointed(m);
         self.source.publish_menu_up(owner.is_some());
@@ -347,6 +410,9 @@ impl PointerTap {
             self.hold = (left > 1).then_some((bits, left - 1));
             if self.hold.is_none() {
                 self.gap = HOLD_READS;
+                if bits & (A | B) != 0 {
+                    self.shared.delivered.fetch_add(1, Relaxed);
+                }
             }
             return bits;
         }
@@ -547,4 +613,4 @@ pub fn install_tap<S: xapi::Storage>(
 
 #[cfg(test)]
 #[path = "pointer_tap_tests.rs"]
-mod tests;
+pub(crate) mod tests;
