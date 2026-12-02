@@ -454,7 +454,7 @@ impl Host for Glue {
         let selection = {
             let mut guard = ready.gpu();
             let gpu = guard.as_mut().expect("one_frame: resident world missing GPU resources");
-            configure_world(gpu, depth, None, &stencil);
+            configure_world(gpu, depth, Some(layer_3_cull()), &stencil);
             let mut selection = gpu.select_unculled(&parts).expect("one_frame: BSP part selection");
             let size = native_render::frame_graph::targets::game(1).expect("world: accumulation target").size;
             gpu.select_accumulation_size(&mut selection, Some(size));
@@ -468,7 +468,7 @@ impl Host for Glue {
         native_render::frame_builder().push(native_render::stage::FrameOp::Stage {
             slot: frame_types::SlotAt { slot: frame_types::Slot::Opaque, view: view.key.view },
             stage: Box::new(WorldPass {
-                selection, ready, camera: view.camera, cull_camera, stencil, cull: None,
+                selection, ready, camera: view.camera, cull_camera, stencil, cull: Some(layer_3_cull()),
                 token: view_token(scene.id.frame, view.key.view.into()),
                 casters: scene.nearby_casters.iter()
                     .filter(|(i, _)| scene.views.get(*i as usize).is_some_and(|v| v.key == view.key))
@@ -988,6 +988,17 @@ pub fn inherited_cull((cull, front): (gfx::state::CullMode, gfx::state::FrontFac
         gfx::translate::Capabilities::from_features(wgpu::Features::empty()),
     );
     (p.cull_mode, p.front_face)
+}
+
+/// The cull layer 3's passes that set no `CULLMODE` draw with. Layer 3 is a
+/// layer draw (`0x00044550`, mask `0x00bffdee`, docs/rewrites/engine/layer-draw.md),
+/// which sets `[0x004670bc]`, so the first shader draw after it (`0x0001bbf0`)
+/// runs the layer setup: `CULLMODE` and `FRONTFACE` clockwise
+/// ([`native_render::fog_gpu::layer_cull`]), a front-face cull. A one-sided
+/// panel seen from behind (01a's `panel_mech_ext_window` outside the armour
+/// room's window) is then never drawn.
+pub(crate) fn layer_3_cull() -> native_render::program::Cull {
+    inherited_cull(native_render::fog_gpu::layer_cull())
 }
 
 fn configure_world(

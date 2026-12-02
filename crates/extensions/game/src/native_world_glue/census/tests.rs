@@ -83,3 +83,64 @@ fn the_tutorials_window_glass_plans_into_the_blended_transparents() {
         assert!((p.program.pixel.c1[0][3] - 0.5).abs() < 0.01, "{n}: c1.a");
     }
 }
+
+
+/// 01a's armour room window: the exterior panel `panel_mech_ext_window`
+/// (cluster 23 parts 2 and 3) lies outside the glass and faces away from
+/// the room. Its layer-3 pass sets no `CULLMODE`, so it draws with the
+/// layer setup's cull (`0x0001bbf0`: `CULLMODE` and `FRONTFACE` clockwise,
+/// [`layer_3_cull`]), which drops every triangle wound clockwise on the
+/// screen: from the spawn camera only the far side face of the parts stays,
+/// and the window shows the stars and the station.
+#[test]
+#[ignore = "needs the disc (H2_DISC)"]
+fn the_tutorials_exterior_window_panel_is_culled_from_the_armour_room() {
+    let (mut map, files) = open("01a_tutorial");
+    let mut raw = Raw(files);
+    let loaded = load::load_world(&mut map, &mut raw, 0).unwrap();
+    let w = &loaded.world;
+    let name = |map: &Map<_>, m: u16| map.tag(loaded.shaders[usize::from(m)]).ok().and_then(|t| t.name.clone()).unwrap_or_default();
+    let panel = |part: u8| w.draws.iter().find(|d| d.owner == Owner::Cluster(23) && d.part == part).unwrap();
+    for part in [2, 3] {
+        assert!(name(&map, panel(part).material).ends_with("panel_mech_ext_window"), "cluster 23 part {part}");
+    }
+
+    // The pass leaves `CULLMODE` to the device.
+    let mut lib = tags::material::ShaderLibrary::read(&mut map).unwrap();
+    let material = lib.material(loaded.shaders[usize::from(panel(3).material)], None).unwrap();
+    let pass = native_render::look::layer3_pass(&material).unwrap();
+    assert!(pass.inherits_cull, "the panel's layer-3 pass sets no CULLMODE");
+    assert_eq!(layer_3_cull(), (Some(wgpu::Face::Front), wgpu::FrontFace::Cw));
+
+    // The spawn camera (render.pick's origin) looking out of the window.
+    let eye = [29.52f32, -49.88, 3.68];
+    // `FrontFace::Cw` with a front-face cull keeps the triangles wound
+    // counter-clockwise on the screen: in the right-handed world, those
+    // whose (b - a) x (c - a) points at the eye.
+    let kept = |d: &native_render::world::WorldDraw| -> Vec<u32> {
+        let range = d.first_index as usize..(d.first_index + d.index_count) as usize;
+        w.indices[range].chunks_exact(3).enumerate().filter_map(|(n, t)| {
+            let [a, b, c] = [t[0], t[1], t[2]].map(|i| w.vertices[i as usize].position);
+            let (u, v) = ([b[0] - a[0], b[1] - a[1], b[2] - a[2]], [c[0] - a[0], c[1] - a[1], c[2] - a[2]]);
+            let normal = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+            let facing = normal[0] * (eye[0] - a[0]) + normal[1] * (eye[1] - a[1]) + normal[2] * (eye[2] - a[2]);
+            (facing > 0.0).then_some(n as u32)
+        }).collect()
+    };
+    // The triangle `render.pick` found through the glass (part 3, triangle 37) is culled.
+    assert!(!kept(panel(3)).contains(&37), "the picked triangle is a back face");
+    // What stays of the two parts lies in the plane y -55.3, the far side
+    // of the panel's housing, off the window.
+    for part in [2, 3] {
+        let d = panel(part);
+        for n in kept(d) {
+            let at = d.first_index as usize + 3 * n as usize;
+            let y = w.indices[at..at + 3].iter().map(|&i| w.vertices[i as usize].position[1]).fold(f32::MAX, f32::min);
+            assert!(y < -55.0, "part {part} triangle {n} kept at y {y}");
+        }
+    }
+    // The room's own walls (cluster 49) are what the camera looks at: mostly kept.
+    let room: Vec<_> = w.draws.iter().filter(|d| d.owner == Owner::Cluster(49)).collect();
+    let (kept_room, all_room) = room.iter().fold((0, 0), |(k, a), d| (k + kept(d).len(), a + d.index_count as usize / 3));
+    assert!(kept_room * 2 > all_room, "the room faces the camera: {kept_room} of {all_room}");
+}
