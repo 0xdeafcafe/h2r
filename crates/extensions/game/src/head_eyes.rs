@@ -36,7 +36,7 @@ pub type ReadbackResult = Result<((u32, u32), Vec<u8>), String>;
 /// One encoded access unit in the ring: the entry's place in the
 /// stream, and its Annex-B bytes. `seq` counts pushes, so a client can
 /// note the entries a full ring dropped before it connected.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Entry {
     pub seq: u64,
     pub bytes: Vec<u8>,
@@ -46,16 +46,20 @@ pub struct Entry {
 /// encoder loses the front: a live stream is worth fresh over whole.
 const CAP: usize = 8 * 1024 * 1024;
 
-/// The ring, and how many encoded bytes it holds.
+/// The ring, and how many encoded bytes it holds. The newest key access
+/// unit sits outside the cap ([`last_key`]): a client joining between
+/// key frames starts at it, not at the next one.
 #[derive(Default)]
 struct Ring {
     queue: VecDeque<Entry>,
     bytes: usize,
+    key: Option<Entry>,
 }
 
 static RING: Mutex<Ring> = Mutex::new(Ring {
     queue: VecDeque::new(),
     bytes: 0,
+    key: None,
 });
 static RING_ADDED: Condvar = Condvar::new();
 /// The next entry's `seq`.
@@ -128,13 +132,21 @@ pub fn selftest() -> String {
 
 /// Pushes one entry onto the ring, evicting from the front while the
 /// ring is past [`CAP`]. Empty bytes are refused: an empty entry would
-/// read as the chunked stream's end.
+/// read as the chunked stream's end. A key access unit also becomes the
+/// pinned one.
 fn push(bytes: Vec<u8>) {
     if bytes.is_empty() {
         return;
     }
     let seq = SEQ.fetch_add(1, Ordering::Relaxed);
+    let key = carries_key(&bytes);
     let mut ring = RING.lock().unwrap_or_else(|e| e.into_inner());
+    if key {
+        ring.key = Some(Entry {
+            seq,
+            bytes: bytes.clone(),
+        });
+    }
     ring.bytes += bytes.len();
     ring.queue.push_back(Entry { seq, bytes });
     while ring.bytes > CAP
@@ -144,6 +156,23 @@ fn push(bytes: Vec<u8>) {
     }
     drop(ring);
     RING_ADDED.notify_one();
+}
+
+/// Whether Annex-B bytes carry a random access point: a sequence
+/// parameter set (7) or an IDR slice (5) behind a start code.
+fn carries_key(bytes: &[u8]) -> bool {
+    (0..bytes.len().saturating_sub(4)).any(|at| {
+        bytes[at..].starts_with(&START_CODE) && matches!(bytes[at + 4] & 0x1f, 5 | 7)
+    })
+}
+
+/// The pinned key access unit: what a client joining between key frames
+/// starts at ([`crate::head_pose_server::serve_eyes`] writes it first).
+pub(crate) fn last_key() -> Option<Entry> {
+    RING.lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .key
+        .clone()
 }
 
 /// Waits up to `timeout` for entries and takes everything queued. An
@@ -293,7 +322,10 @@ mod encoder {
                 "-bufsize",
                 "3M",
                 "-g",
-                "90",
+                // A key often enough that a client joining past the
+                // pinned one waits seconds, not a key interval: at the
+                // encode rate of a busy machine 90 frames is minutes.
+                "30",
                 "-x264-params",
                 "repeat-headers=1:aud=1",
                 "-f",
@@ -509,6 +541,29 @@ mod tests {
         let (units, rest) = split_units(&stream);
         assert!(units.is_empty());
         assert_eq!(rest, &stream[..]);
+    }
+
+    #[test]
+    fn the_newest_key_entry_pins_and_survives_eviction() {
+        let _ = drain(Duration::ZERO);
+        // A delta frame (a non-IDR slice, type 1), then a key one (an
+        // IDR, type 5): the pin takes the key, only the key.
+        push(vec![0, 0, 0, 1, 1, 0]);
+        assert!(last_key().is_none(), "no key yet");
+        push(vec![0, 0, 0, 1, 5, 0]);
+        assert_eq!(
+            last_key().expect("pinned").bytes,
+            vec![0, 0, 0, 1, 5, 0],
+            "the newest key entry"
+        );
+        // A newer delta does not replace it; eviction does not drop it.
+        push(vec![1u8; CAP]);
+        assert_eq!(
+            last_key().expect("still pinned").bytes,
+            vec![0, 0, 0, 1, 5, 0],
+            "pinned past the cap"
+        );
+        assert_eq!(drain(Duration::ZERO).len(), 1, "only the cap-sized entry");
     }
 
     #[test]

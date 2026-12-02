@@ -252,6 +252,15 @@ fn serve_eyes(stream: &mut TcpStream) {
         .write_all(EYES_HEAD.as_bytes())
         .and_then(|()| stream.flush())
         .is_ok();
+    // The pinned key access unit first, so a client joining between key
+    // frames decodes from its first chunk instead of waiting the
+    // interval out.
+    if live && let Some(key) = crate::head_eyes::last_key() {
+        live = stream
+            .write_all(&chunk(&key.bytes))
+            .and_then(|()| stream.flush())
+            .is_ok();
+    }
     while live {
         for entry in crate::head_eyes::drain(EYES_WAIT) {
             live = stream

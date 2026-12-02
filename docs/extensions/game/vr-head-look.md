@@ -202,7 +202,7 @@ per sealed frame, and the stream starts when the client connects.
 A sidecar `ffmpeg` encodes, the movie transcode's own precedent for a
 user-owned encoder (`crates/formats/movies`): raw RGBA rows on its
 stdin, halved on the way in, and Annex-B back on its stdout, libx264
-ultrafast at 6 Mbps, high profile, a key frame every 90 and the
+ultrafast at 6 Mbps, high profile, a key frame every 30 and the
 headers repeated ahead of each one, split into access units by their
 delimiters. The module sits behind the `head-eyes` feature (on with
 `gpu`); a build without it, a machine without `ffmpeg`, or an encoder
@@ -217,11 +217,13 @@ the bisect).
 Encoded frames collect in a ring capped at 8 MiB that
 drops its oldest entries first, so a slow client reads the live edge
 instead of a growing backlog, and each entry keeps its sequence number
-for a client to note gaps by. `GET /eyes` writes the ring as HTTP
+for a client to note gaps by. The newest key access unit is pinned
+outside the cap, and a joining client is handed it before the live
+entries, so it decodes from its first chunk rather than at the next key
+(a key frame every 30; at the encode rate of a busy machine an interval
+is long). `GET /eyes` writes the pinned key and then the ring as HTTP
 chunks, one chunk per entry, and closes the connection when the client
-goes away or the encoder has failed. The stream carries the parameter
-sets with every key frame, so a client joining mid-stream decodes at
-the next one.
+goes away or the encoder has failed.
 
 ## Interfaces
 
