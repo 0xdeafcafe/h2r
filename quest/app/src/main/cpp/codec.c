@@ -133,6 +133,8 @@ static int configure(const uint8_t *csd, size_t csd_len) {
     // stream's SPS carries the real one, this only has to cover it.
     AMediaFormat_setInt32(g_format, AMEDIAFORMAT_KEY_WIDTH, 3840);
     AMediaFormat_setInt32(g_format, AMEDIAFORMAT_KEY_HEIGHT, 1920);
+    // A 3840x1920 key unit runs ~350 KB; the decoder's input buffers take it.
+    AMediaFormat_setInt32(g_format, AMEDIAFORMAT_KEY_MAX_INPUT_SIZE, 4 << 20);
     AMediaFormat_setBuffer(g_format, "csd-0", csd, csd_len);
     media_status_t st = AMediaCodec_configure(g_codec, g_format, g_window, NULL, 0);
     if (st != AMEDIA_OK) {

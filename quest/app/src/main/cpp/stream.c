@@ -129,6 +129,11 @@ static ssize_t reader_take(struct reader *r, uint8_t *out, size_t n) {
     return (ssize_t)done;
 }
 
+/// The most a unit still arriving may hold: a 3840x1920 key unit at the
+/// immersive profile's 40 Mbit/s is ~350 KB, so a few MB leaves room for
+/// a burst; a tail past it is a broken stream and is dropped.
+#define HELD_MAX (4u << 20)
+
 /// The access-unit splitter: a unit starts at a long start code ahead of
 /// an AUD (9), or of an SPS (7) after a slice; the tail is the start of a unit still
 /// arriving. `held` carries the bytes between reads.
@@ -165,14 +170,20 @@ static void feed_units(uint8_t *held, size_t *held_len, uint8_t *chunk, size_t n
         }
     }
     // the last mark's unit (and any unmarked tail) waits for its end
-    *held_len = total - start;
-    memcpy(held, buf + start, *held_len);
+    size_t tail = total - start;
+    if (tail > HELD_MAX) {
+        LOGW("eyes: a %zu-byte unit with no end; dropped", tail);
+        tail = 0;
+    }
+    *held_len = tail;
+    memcpy(held, buf + start, tail);
     free(buf);
 }
 
 static void *eyes_loop(void *unused) {
     (void)unused;
-    uint8_t held[256 * 1024];
+    // On the heap: a key unit is far past a thread stack's comfort.
+    uint8_t *held = malloc(HELD_MAX);
     size_t held_len = 0;
 
     while (g_running) {
@@ -220,7 +231,7 @@ static void *eyes_loop(void *unused) {
             unsigned long long sz = strtoull(size_line, NULL, 16);
             if (sz == 0)
                 break; // the end chunk
-            static uint8_t chunk[512 * 1024];
+            static uint8_t chunk[HELD_MAX];
             if (sz > sizeof(chunk)) {
                 LOGW("eyes: chunk %llu over the buffer", sz);
                 break;
@@ -237,6 +248,7 @@ static void *eyes_loop(void *unused) {
         if (g_running)
             sleep(1); // and around again: the server serves a new one
     }
+    free(held);
     return NULL;
 }
 
