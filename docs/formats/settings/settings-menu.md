@@ -136,15 +136,21 @@ A host-side file, not the guest profile.
 - The guest profile is signed and sized by the game, and writes to it go
   through retail code. Our settings are per install, not per gamertag, and
   do not travel with a save someone else loads.
-- Format: TOML. An unknown key is reported and names the key. A value the
-  game does not know (out of range, not one of a choice's names, the wrong
-  type) resets the setting to its default: the load reports it once by key,
-  and the file entry is rewritten to the default. The same holds for a bad
-  variable (the setting runs its default and is not locked) and for a `Store::set`
-  of such a value (`Outcome::reset` carries the log line). A choice's known
-  values are the ones the game offers. The one exception is a device the host lists
-  (`settings::HOST_LISTED`: the voice microphone and output): a device that is not plugged in shows the
-  default, is reported, and stays in the file for the next run. A file that is not TOML is reported and never overwritten.
+- Format: TOML. An unknown key is reported and names the key. A file value
+  the build does not know (out of range, not one of a choice's names, the
+  wrong type) runs and shows as the setting's default: the load reports it
+  once by key ("runs as the default, ...; kept in the file") and never
+  writes over it, since another build (newer, older, another worktree's or
+  the lab's) may know it. The player's next set of that setting replaces
+  it, a set of the default included (`Store::set`, `Entry::kept`). A
+  device the host lists (`settings::HOST_LISTED`: the voice microphone and
+  output) that is not plugged in is the same case, reported as "shown as
+  the default". A bad variable runs the default and does not lock the
+  setting, and a `Store::set` of an unknown value sets the default
+  (`Outcome::reset` carries the log line). A choice's known values are the
+  ones the game offers; a renamed value keeps its old name as an alias
+  (`Def::aliases`: the Lighting row's `e3` is Vibey). A file that is not
+  TOML is reported and never overwritten.
 - Writes are atomic: a temporary file, then a rename (`settings::file`).
 - Precedence, highest first: flag, environment variable, settings file,
   default. Flags and variables win so scripts, benchmarks and `--follow` runs

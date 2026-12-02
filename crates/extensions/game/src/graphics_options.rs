@@ -30,6 +30,9 @@ const fn choice(value: i64, name: &'static str, label: &'static str) -> Choice {
 /// The `Def` of a Graphics row with these choices and its variable.
 macro_rules! row {
     ($key:literal, $label:literal, $help:literal, $env:literal, $parse:expr, [$($c:expr),+ $(,)?]) => {
+        row!($key, $label, $help, $env, $parse, [$($c),+], &[])
+    };
+    ($key:literal, $label:literal, $help:literal, $env:literal, $parse:expr, [$($c:expr),+ $(,)?], $aliases:expr) => {
         Def {
             key: $key,
             label: $label,
@@ -38,7 +41,7 @@ macro_rules! row {
             default: Value::Int(0),
             env: Some($env),
             flag: None,
-            aliases: &[],
+            aliases: $aliases,
             parse_env: $parse,
             apply: Apply::Live,
             scope: Scope::View,
@@ -65,8 +68,14 @@ pub static LIGHTING: Def = row!(
      with the 16 best lights per pixel: about 1 ms a frame more at 4x on a base M3 (an estimate).",
     "H2_LIGHTING",
     Some(lighting_env),
-    [choice(0, "retail", "Retail"), choice(1, "vibey", "Vibey")]
+    [choice(0, "retail", "Retail"), choice(1, "vibey", "Vibey")],
+    LIGHTING_ALIASES
 );
+
+/// Vibey's name before it was Vibey: a file (or `H2_LIGHTING`) that says
+/// `e3` runs Vibey, and the row's next save writes `vibey`. Without it a
+/// file saved before the rename runs the row at Retail.
+const LIGHTING_ALIASES: &[(&str, Value)] = &[("e3", Value::Int(1))];
 
 pub static SHADOWS: Def = row!(
     "graphics.shadows",
@@ -428,11 +437,11 @@ mod tests {
         assert_eq!(get(&s, &LIGHTING), 0);
     }
 
-    /// A value the game does not offer resets the setting to its default,
-    /// from the file (and the file entry is rewritten), the environment and
-    /// a set. Full is an offered value (slice 8).
+    /// A value the game does not offer runs the setting at its default,
+    /// from the file (which keeps it, for a build that offers it), the
+    /// environment and a set. Full is an offered value (slice 8).
     #[test]
-    fn an_unknown_reflections_value_resets_to_retail() {
+    fn an_unknown_reflections_value_runs_as_retail() {
         let dir = std::env::temp_dir().join(format!("h2-gfx-unknown-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -443,8 +452,7 @@ mod tests {
         assert_eq!(get(&s, &SHADOWS), 1, "a known value stays");
         assert!(problems.iter().any(|p| p.message.contains("graphics.reflections") || p.message.contains("reset to the default")), "{problems:?}");
         let text = std::fs::read_to_string(&path).unwrap();
-        assert!(!text.contains("mirror"), "{text}");
-        assert!(text.contains("reflections"), "{text}");
+        assert!(text.contains("reflections = \"mirror\""), "kept for a build that offers it: {text}");
         std::fs::write(&path, "[graphics]\nreflections = \"full\"\n").unwrap();
         let (s, problems) = Store::load(&crate::setting_defs::defs(), Some(&path), &|_| None, &[]);
         assert!(problems.is_empty(), "{problems:?}");
@@ -475,6 +483,57 @@ mod tests {
                 assert!(row.offered.contains(&v.as_int().unwrap()), "{}", row.def.key);
             }
         }
+    }
+
+    /// The player's raised rows survive a load, a build that does not know
+    /// one of them, and a save of another row; a file from before the
+    /// Vibey rename runs Vibey.
+    #[test]
+    fn raised_rows_survive_a_build_that_does_not_know_them() {
+        let dir = std::env::temp_dir().join(format!("h2-gfx-keep-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.toml");
+        let load = || {
+            let (s, problems) = Store::load(&crate::setting_defs::defs(), Some(&path), &|_| None, &[]);
+            let s = Arc::new(s);
+            install(&s);
+            (s, problems)
+        };
+        // Vibey's old name, and a value of a later build.
+        std::fs::write(
+            &path,
+            "[graphics]\nlighting = \"e3\"\nshadows = \"ultra\"\nreflections = \"mirror\"\ntexture_filtering = \"16x\"\n",
+        )
+        .unwrap();
+        let (s, problems) = load();
+        assert_eq!(get(&s, &LIGHTING), 1, "e3 is Vibey");
+        assert_eq!((get(&s, &SHADOWS), get(&s, &TEXTURE_FILTERING)), (2, 3));
+        assert_eq!(get(&s, &REFLECTIONS), 0, "runs as Retail here");
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert_eq!(get(&s, &PRESET), 2);
+        // The player raises another row; nothing else in the file moves.
+        s.set(AMBIENT_OCCLUSION.key, Value::Int(1)).unwrap();
+        let t: toml::Table = std::fs::read_to_string(&path).unwrap().parse().unwrap();
+        let g = &t["graphics"];
+        assert_eq!(g["lighting"].as_str(), Some("e3"));
+        assert_eq!(g["shadows"].as_str(), Some("ultra"));
+        assert_eq!(g["reflections"].as_str(), Some("mirror"));
+        assert_eq!(g["texture_filtering"].as_str(), Some("16x"));
+        assert_eq!(g["ambient_occlusion"].as_str(), Some("contact"));
+        assert_eq!(g["preset"].as_str(), Some("custom"));
+        // The next run reads every row back, and the renderer gets them.
+        let (s, _) = load();
+        let values: Vec<i64> = ROWS.iter().map(|(_, d)| get(&s, d)).collect();
+        assert_eq!(values, [1, 2, 0, 0, 3, 1]);
+        let names = names(&s).unwrap();
+        assert_eq!(names[0], ("lighting", "vibey"));
+        assert_eq!(names[5], ("ambient_occlusion", "contact"));
+        // Choosing Retail on the row writes it over the kept value.
+        s.set(REFLECTIONS.key, Value::Int(0)).unwrap();
+        let t: toml::Table = std::fs::read_to_string(&path).unwrap().parse().unwrap();
+        assert_eq!(t["graphics"]["reflections"].as_str(), Some("retail"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

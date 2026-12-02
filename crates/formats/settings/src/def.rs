@@ -161,7 +161,9 @@ pub struct Def {
 
 /// Settings whose choices are the devices the host lists this run
 /// (`game::voice_settings`). The file may name a device that is not
-/// plugged in; it is kept for the next run, not reset.
+/// plugged in; it is kept for the next run, as every file value this
+/// build does not know is (`Store::load`), and the load says "shown as
+/// the default" for it.
 pub const HOST_LISTED: &[&str] = &["voice.microphone", "voice.output"];
 
 impl Def {

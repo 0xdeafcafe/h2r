@@ -194,6 +194,10 @@ struct Entry {
     running: Value,
     saved: Value,
     source: Source,
+    /// The file holds a value this build does not know (another build's,
+    /// or a device not plugged in): `saved` is the default, and the file
+    /// keeps its entry until a set writes one, even a set of the default.
+    kept: bool,
 }
 
 impl Entry {
@@ -317,9 +321,6 @@ impl Store {
             });
         }
         let mut entries = Vec::new();
-        // Settings whose file entry holds a value the game does not know:
-        // rewritten to the default once the store is built.
-        let mut rewrite: Vec<&'static Def> = Vec::new();
         for &def in defs {
             let mut report = |message: String| {
                 problems.push(Problem {
@@ -330,6 +331,7 @@ impl Store {
             // A value the game does not know (a file's, the environment's)
             // is not used: the setting resets to its default.
             let reset_to = format!("reset to the default, {}", def.name(def.default));
+            let mut kept = false;
             let from_file = table.as_ref().and_then(|t| match file::lookup(t, def) {
                 Ok(v) => v,
                 Err(e) => {
@@ -338,14 +340,14 @@ impl Store {
                         None if in_memory => file::TEXT.to_owned(),
                         None => String::new(),
                     };
-                    if def.host_listed() {
-                        // A device that is not plugged in: shown as the
-                        // default, kept in the file for the next run.
-                        report(format!("{path}: {e}; shown as the default, {}", def.name(def.default)));
-                    } else {
-                        report(format!("{path}: {e}; {reset_to}"));
-                        rewrite.push(def);
-                    }
+                    // A value this build does not know runs and shows as
+                    // the default, and the file keeps it: another build
+                    // (newer, older, another worktree's) may know it, and
+                    // a device that is not plugged in may be back next
+                    // run. Only the player's next set replaces it.
+                    let what = if def.host_listed() { "shown as the default" } else { "runs as the default" };
+                    report(format!("{path}: {e}; {what}, {}; kept in the file", def.name(def.default)));
+                    kept = true;
                     Some(def.default)
                 }
             });
@@ -396,6 +398,7 @@ impl Store {
                 running,
                 saved,
                 source,
+                kept,
             });
         }
         let profiles = table
@@ -406,21 +409,8 @@ impl Store {
                 })
             })
             .unwrap_or_default();
-        let mut doc = in_memory.then(|| table.clone().unwrap_or_default());
-        let mut revision = 0;
-        for def in rewrite {
-            let written = match (file, doc.as_mut()) {
-                (Some(path), _) => file::write_value(path, def, def.default),
-                (None, Some(doc)) => file::set_value(doc, def, def.default).map(|()| revision += 1),
-                (None, None) => Ok(()),
-            };
-            if let Err(e) = written {
-                problems.push(Problem {
-                    key: Some(def.key),
-                    message: format!("{}: not rewritten to the default: {e}", def.key),
-                });
-            }
-        }
+        let doc = in_memory.then(|| table.clone().unwrap_or_default());
+        let revision = 0;
         let store = Store {
             file: file.map(Path::to_path_buf),
             inner: Mutex::new(Inner {
@@ -573,7 +563,7 @@ impl Store {
                 ),
             };
             let e = &mut g.entries[i];
-            if e.source.locks() || e.saved == v {
+            if e.source.locks() || (e.saved == v && !e.kept) {
                 let state = e.state();
                 return Ok(Outcome {
                     state,
@@ -582,9 +572,14 @@ impl Store {
                     reset,
                 });
             }
+            // A kept file value is replaced by the player's choice, even
+            // the default this build already runs.
             e.saved = v;
             let ran = def.apply == Apply::Live && e.run_with(v);
             let not_saved = self.save(&mut g, |p| file::write_value(p, def, v), |doc| file::set_value(doc, def, v));
+            if not_saved.is_none() {
+                g.entries[i].kept = false;
+            }
             let state = g.entries[i].state();
             let fire = ran.then(|| callbacks(&g, i));
             let outcome = Outcome {
@@ -778,7 +773,7 @@ mod tests {
     /// A store over the settings file held as text (the browser's): each
     /// save moves the revision and lands in the text, which loads back to
     /// the same saved values, profiles and text values; an unknown value in
-    /// the text is reset there, as in a file.
+    /// the text runs as the default and is kept there, as in a file.
     #[test]
     fn a_text_store_saves_into_its_text_and_loads_back() {
         let (store, problems) = Store::load_text(ALL, "", &|_| None, &[]);
@@ -806,7 +801,10 @@ mod tests {
         assert_eq!(problems.len(), 1, "{problems:?}");
         assert!(problems[0].message.starts_with("the settings text:"), "{problems:?}");
         assert_eq!(bad.get(FOV.key), Some(Value::Int(70)));
-        assert_eq!(bad.revision(), 1);
+        assert_eq!(bad.revision(), 0, "loading saves nothing");
+        assert!(bad.text().unwrap().contains("fov = 9999"), "the text keeps it for a build that knows it");
+        bad.set(FOV.key, Value::Int(70)).unwrap();
+        assert_eq!(bad.revision(), 1, "the player's choice of the default replaces it");
         assert!(bad.text().unwrap().contains("fov = 70"));
 
         let (broken, problems) = Store::load_text(ALL, "not = [toml", &|_| None, &[]);
@@ -893,20 +891,35 @@ mod tests {
     }
 
     #[test]
-    fn an_unknown_file_value_resets_to_the_default_and_the_file_is_rewritten() {
+    fn an_unknown_file_value_runs_as_the_default_and_the_file_keeps_it() {
         let path = tmp("reset-file");
-        std::fs::write(&path, "[graphics]\nfps = 45\nfov = 95\n").unwrap();
+        let text = "[graphics]\nfps = 45\nfov = 95\n";
+        std::fs::write(&path, text).unwrap();
         let (s, p) = load(&path, &[], &[]);
         assert_eq!(s.get("graphics.fps"), Some(Value::Int(30)));
         assert_eq!(s.state("graphics.fps").unwrap().saved, Value::Int(30));
         assert_eq!(s.get("graphics.fov"), Some(Value::Int(95)), "a known value stays");
         assert_eq!(p.len(), 1, "{p:?}");
-        assert!(p[0].message.contains("reset to the default"), "{}", p[0]);
+        assert!(p[0].message.contains("runs as the default, 30; kept in the file"), "{}", p[0]);
+        // Another build may know the value: loading never writes over it.
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+        // A set of another value replaces it.
+        s.set("graphics.fps", Value::Int(60)).unwrap();
+        let table: toml::Table = std::fs::read_to_string(&path).unwrap().parse().unwrap();
+        assert_eq!(table["graphics"]["fps"].as_integer(), Some(60));
+        assert_eq!(table["graphics"]["fov"].as_integer(), Some(95));
+        // So does a set of the default this build already runs: the
+        // player chose it.
+        std::fs::write(&path, text).unwrap();
+        let (s, _) = load(&path, &[], &[]);
+        let out = s.set("graphics.fps", Value::Int(30)).unwrap();
+        assert!(out.changed && out.not_saved.is_none(), "{out:?}");
         let table: toml::Table = std::fs::read_to_string(&path).unwrap().parse().unwrap();
         assert_eq!(table["graphics"]["fps"].as_integer(), Some(30));
-        assert_eq!(table["graphics"]["fov"].as_integer(), Some(95));
         let (_, p) = load(&path, &[], &[]);
-        assert!(p.is_empty(), "the rewritten file is clean: {p:?}");
+        assert!(p.is_empty(), "the file the player wrote is clean: {p:?}");
+        // Once written, a set of the same value writes nothing more.
+        assert!(!s.set("graphics.fps", Value::Int(30)).unwrap().changed);
     }
 
     #[test]
