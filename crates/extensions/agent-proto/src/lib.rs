@@ -402,6 +402,9 @@ pub mod method {
     /// the effect, particle, decal and light arrays' live counts) read now,
     /// and the report's `guest_census` block so far (docs/live/sim-bench/sim.md §6).
     pub const SIM_GUEST_CENSUS: &str = "sim.guest_census";
+    /// The live dynamic lights, from the guest's lights array and the sim's
+    /// light table (docs/extensions/agent/agent-api-checks.md, "sim.lights").
+    pub const SIM_LIGHTS: &str = "sim.lights";
 }
 
 /// Error codes. The negative ones are JSON-RPC's own.

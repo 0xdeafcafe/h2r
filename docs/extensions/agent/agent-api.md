@@ -135,6 +135,7 @@ connection to hold `session.claim`.
 | `collision.sources`, `collision.sources.clear` | read, claim | [`collision`](agent-api-checks.md#collision-the-native-collision-world) |
 | `anim.graph_walk`, `anim.manager` | read | [`anim`](agent-api-checks.md#anim-the-animation-graph-walk) |
 | `sim.arms` | read | [`sim.arms`](agent-api-checks.md#simarms-the-native-sim-gate-read) |
+| `sim.lights` | read | [`sim.lights`](agent-api-checks.md#simlights-the-live-dynamic-lights) |
 | `input.list`, `input.log.read` | read | [Input logs](agent-api-input.md#input-act-like-a-player) |
 | `trace.*`, `flight.*` | read | [Tick traces and the flight recorder](agent-api-checks.md#tick-traces-and-the-flight-recorder) |
 | `guest.watch`, `guest.watch.read`, `guest.watch.stop` | act, read, act | [Guest call watch](agent-api-checks.md#guest-call-watch) |

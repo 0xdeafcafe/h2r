@@ -56,6 +56,12 @@ pub fn objects() -> SharedObjects {
     Arc::clone(&OBJECT_TABLE)
 }
 
+/// The light table the process's [`WORLD`] holds as its lights store, for a
+/// reader between ticks (`sim.lights`).
+pub fn lights() -> SharedLights {
+    Arc::clone(&LIGHTS)
+}
+
 // The object table and its store are `sim_objects::store`, so a `World` row
 // in `engine` reaches them through the world's typed lookup.
 pub use sim_objects::store::{OBJECT_TABLE, ObjectStore, SharedObjects, lock_objects};

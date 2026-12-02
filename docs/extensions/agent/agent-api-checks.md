@@ -96,6 +96,35 @@ h2 agent sim.arms
 Run the scenario, read `sim.arms`, and flip a phase on only when its
 subsystem is `clean` with `checked` large enough for the scenario.
 
+## `sim.lights`: the live dynamic lights
+
+`sim.lights` (read, no parameters) lists the dynamic lights at the tick
+boundary, from the guest's lights array (`[0x4e030c]`, `0x110` bytes an
+element) beside the sim's light table (`sim_objects::store::LIGHTS`,
+the world's lights store). Code: `crates/extensions/game/src/lights_agent.rs`.
+
+| Field | Meaning |
+|---|---|
+| `tick` | the game tick (game time `+8`) |
+| `count`, `lights` | the guest's live lights in slot order |
+| `store_count` | the lights the sim's table holds |
+| `store_only` | handles the table holds and the guest's array does not |
+
+Each light: `handle`, `slot`, `flags` with `active` (bit 1), `linked`
+(bit 3, in the cluster lists) and `timed` (bit 4, faded over the
+definition's lifetime), `definition` (the `ligh` datum), `created_tick`,
+`owner` (`+0x4c`) and `parent` (`+0x58`, the marker parent) with
+`marker`, `position` (`+0x84`), `bounds_centre` and `bounds_radius`,
+`radius` (`+0xec`), `intensity` (`+0xc4`), `weight` (`+0xd0`), the two
+colours, and `in_store`: whether the sim's table holds the handle. The
+two copies agree at a tick boundary; a light in one and not the other is
+a seam that lost a write ([object-update.md](../../rewrites/sim-objects/object-update.md),
+"Slice 5 bodies").
+
+```sh
+h2 agent sim.lights | jq '.lights[] | {handle, created_tick, radius, intensity, in_store}'
+```
+
 ## `collision`: the native collision world
 
 The collision world counts native answers, declined queries and

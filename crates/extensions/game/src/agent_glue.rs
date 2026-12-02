@@ -384,6 +384,19 @@ impl AgentGlue {
                 Ok(serde_json::to_value(r).expect("superbounce.medal_test serialises"))
             },
         );
+        // The live dynamic lights, guest array and sim table side by side
+        // (lights_agent.rs; docs/extensions/agent/agent-api-checks.md, "sim.lights").
+        agent.add_game_method(crate::lights_agent::METHOD, Access::Read, |params, ctx| {
+            let (guest, tick) = ctx.read_guest(|m| {
+                let tick = m
+                    .u32(guest_layout::points::GAME_TIME.base)
+                    .and_then(|t| m.u32(t.wrapping_add(8)))
+                    .ok();
+                (crate::lights_agent::guest_lights(m), tick)
+            })?;
+            let store = Some(crate::lights_agent::store_handles());
+            crate::lights_agent::answer(&params, guest, store, tick)
+        });
         // A structure BSP's breakable glass: which pieces are broken
         // (bots::guest::breakable; docs/live/bots/bots.md, "Breaking the
         // glass"), to check the bots' break step in a game.
