@@ -190,8 +190,15 @@ impl BlockPool {
         (self.addr, self.base, self.region, self.free) = (addr, word(field::BASE), word(field::SIZE), word(field::FREE));
         (self.fixed, self.fill_gaps, self.stamped) = (flag(field::FIXED), flag(field::FILL_GAPS), flag(field::STAMPED));
         let (lowest, highest) = (word(field::LOWEST), word(field::HIGHEST));
-        if !moved && lowest == self.lowest() && highest == self.highest() && self.check_blocks(m, unwritten)? {
-            return Ok(());
+        if !moved && lowest == self.lowest() && highest == self.highest() {
+            let listed = unwritten.written_pages().filter(|w| lowest == 0 || w.covers(lowest, highest - lowest + BLOCK_HEADER));
+            let same = match listed {
+                Some(w) => self.check_listed(m, &w)?,
+                None => self.check_blocks(m, unwritten)?,
+            };
+            if same {
+                return Ok(());
+            }
         }
         self.blocks.clear();
         let (mut below, mut block) = (0u32, lowest);
@@ -230,6 +237,26 @@ impl BlockPool {
                 (b.size, b.owner) = (size, owner);
             }
             below = at;
+        }
+        Ok(true)
+    }
+
+    /// [`Self::check_blocks`] for the block headers on `w`'s pages alone:
+    /// every other block header lies in the span, on a page the guest did
+    /// not write since the last read.
+    fn check_listed<M: Mem + ?Sized>(&mut self, m: &M, w: &crate::WrittenPages<'_>) -> Result<bool, Fault> {
+        let mut at = Vec::new();
+        for (a, b) in w.ranges() {
+            at.extend(self.blocks.range(a.saturating_sub(BLOCK_HEADER - 1)..b).map(|(a, _)| *a));
+        }
+        at.dedup();
+        for a in at {
+            let [size, owner, up, down] = block_words(m, a)?;
+            if up != self.above(a) || down != self.below(a) {
+                return Ok(false);
+            }
+            let b = self.blocks.get_mut(&a).expect("a listed block");
+            (b.size, b.owner) = (size, owner);
         }
         Ok(true)
     }

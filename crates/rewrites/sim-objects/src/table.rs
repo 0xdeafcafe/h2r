@@ -33,6 +33,11 @@ pub const OBJECT_NAME: u16 = 0x626f;
 /// The section kind this table is saved under.
 pub const KIND: u16 = kind::OBJECTS;
 
+/// Reads that visited the listed pages' slots alone, and the slots they
+/// visited, for the tests and the profiles.
+pub static LISTED_READS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+pub static LISTED_SLOTS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 /// Bytes per header: [`ObjectHeader::SIZE`].
 const STRIDE: u32 = ObjectHeader::SIZE;
 
@@ -117,6 +122,10 @@ pub struct ObjectTable {
     imported: Baseline,
     /// The buffers a read of the guest reuses ([`Self::read_in`]); not state.
     bufs: ReadBufs,
+    /// Where each live slot's body sat at the last read, by page, so a
+    /// read the write watch lists pages for visits only the slots on them
+    /// ([`Self::read_listed`]). Not state.
+    bodies: BodyIndex,
     /// The write watch's drain this table last agreed with the guest at
     /// (`(watch, drain)`, set by the watch's reader in `sim-bridge`), so a
     /// later drain of the same watch vouches for the pages written since;
@@ -177,6 +186,55 @@ struct ReadBufs {
     headers: Vec<u8>,
     words: Vec<u8>,
     body: Vec<u8>,
+    /// The slots a listed read visits.
+    visit: Vec<u16>,
+}
+
+/// The table's bodies at its last read, by page ([`ObjectTable::read_listed`]):
+/// the array the read was of, each live slot's body range, and the slots
+/// whose body lies on each page. Rebuilt by a whole read, and by a listed
+/// read that saw a body move.
+#[derive(Default)]
+struct BodyIndex {
+    /// The array read (`data`, `bitmap`, `high_water`); `None` until a read
+    /// built the index.
+    array: Option<(u32, u32, u32)>,
+    /// Each slot's body `(addr, len)`, `(0, 0)` for none.
+    at: Vec<(u32, u32)>,
+    /// `(page, slot)` for each page each body lies on, sorted.
+    by_page: Vec<(u32, u16)>,
+    /// The lowest body byte and one past the highest, `None` with no body.
+    extent: Option<(u32, u32)>,
+}
+
+impl BodyIndex {
+    fn rebuild(&mut self, pool: &Pool<ObjectRecord>, array: (u32, u32, u32)) {
+        self.array = Some(array);
+        self.at.clear();
+        self.at.resize(array.2 as usize, (0, 0));
+        self.by_page.clear();
+        self.extent = None;
+        for (h, r) in pool.iter() {
+            let len = r.body.len() as u32;
+            let Some(slot) = self.at.get_mut(usize::from(h.index())) else { continue };
+            if r.body_addr == 0 || len == 0 {
+                continue;
+            }
+            *slot = (r.body_addr, len);
+            let end = r.body_addr.saturating_add(len);
+            self.extent = Some(self.extent.map_or((r.body_addr, end), |(a, b)| (a.min(r.body_addr), b.max(end))));
+            for page in r.body_addr >> 12..=(end - 1) >> 12 {
+                self.by_page.push((page, h.index()));
+            }
+        }
+        self.by_page.sort_unstable();
+    }
+
+    /// The slots whose body lies on `page`.
+    fn on_page(&self, page: u32) -> impl Iterator<Item = u16> + '_ {
+        let at = self.by_page.partition_point(|&(p, _)| p < page);
+        self.by_page[at..].iter().take_while(move |&&(p, _)| p == page).map(|&(_, s)| s)
+    }
 }
 
 impl Default for ObjectTable {
@@ -200,6 +258,7 @@ impl ObjectTable {
             imported: Baseline::default(),
             graves: Mutex::default(),
             bufs: ReadBufs::default(),
+            bodies: BodyIndex::default(),
             read_at: None,
             body_buf: Mutex::default(),
         }
@@ -455,6 +514,7 @@ impl ObjectTable {
             data_addr,
             imported,
             bufs: ReadBufs::default(),
+            bodies: BodyIndex::default(),
             read_at: None,
             graves: Mutex::default(),
             body_buf: Mutex::default(),
@@ -485,8 +545,11 @@ impl ObjectTable {
     /// replaced by the guest's, as an import does), else the body is read
     /// into a reused buffer and taken only when it differs. A slot the guest
     /// freed, made or gave another salt is put as the guest has it, unless
-    /// `strict`, which refuses it (`Ok(false)`). The object memory pool
-    /// follows ([`BlockPool::resync`]). Leaves the table clean.
+    /// `strict`, which refuses it (`Ok(false)`). When `unwritten` lists the
+    /// pages written and they leave the array where the last read found it,
+    /// only the slots on those pages are visited ([`Self::read_listed`]).
+    /// The object memory pool follows ([`BlockPool::resync`]). Leaves the
+    /// table clean.
     fn read_in<M: Mem + ?Sized>(
         &mut self,
         m: &M,
@@ -506,11 +569,24 @@ impl ObjectTable {
         }
         let trust = !self.is_dirty();
         let unwritten: &dyn crate::Unwritten = if trust { unwritten } else { &crate::AnyWritten };
+        let array = (data, bitmap, high);
+        let listed = if strict { None } else { unwritten.written_pages().filter(|w| self.listable(array, w)) };
         let mut bufs = std::mem::take(&mut self.bufs);
-        let read = self.read_slots(m, &mut bufs, (data, bitmap, high), unwritten, strict);
+        let read = match &listed {
+            Some(w) => self.read_listed(m, &mut bufs, array, unwritten, w),
+            None => self.read_slots(m, &mut bufs, array, unwritten, strict),
+        };
         self.bufs = bufs;
-        if !read? {
-            return Ok(false);
+        match read {
+            Ok(true) => {}
+            Ok(false) => return Ok(false),
+            Err(e) => {
+                self.bodies.array = None;
+                return Err(e);
+            }
+        }
+        if listed.is_none() {
+            self.bodies.rebuild(&self.pool, array);
         }
         self.pool.sync_state(high, next_salt, scan).map_err(ImportError::Corrupt)?;
         // The guest's array is what the table now agrees with.
@@ -525,6 +601,88 @@ impl ObjectTable {
         }
         self.data_addr = data;
         self.clear_dirty();
+        Ok(true)
+    }
+
+    /// Whether a read with the pages `w` lists can visit only the slots on
+    /// them: the index is of this array (data, bitmap and high water as the
+    /// last read found them), and the headers, the bitmap and every body
+    /// the index holds lie in the listed span.
+    fn listable(&self, (data, bitmap, high): (u32, u32, u32), w: &crate::WrittenPages<'_>) -> bool {
+        self.bodies.array == Some((data, bitmap, high))
+            && high > 0
+            && w.covers(data, high * STRIDE)
+            && w.covers(bitmap, high.div_ceil(32) * 4)
+            && self.bodies.extent.is_none_or(|(lo, hi)| w.covers(lo, hi - lo))
+    }
+
+    /// [`Self::read_slots`] for the slots `w`'s pages hold alone: a header
+    /// or a bitmap word on a listed page, or a body the index puts on one.
+    /// Every other slot's header, bit and body lie on pages the guest did
+    /// not write since the last read, which left the table as the guest
+    /// had them. The index is rebuilt when a visited slot's body moved.
+    fn read_listed<M: Mem + ?Sized>(
+        &mut self,
+        m: &M,
+        bufs: &mut ReadBufs,
+        (data, bitmap, high): (u32, u32, u32),
+        unwritten: &dyn crate::Unwritten,
+        w: &crate::WrittenPages<'_>,
+    ) -> Result<bool, ImportError> {
+        let (headers_end, words_len) = (data + high * STRIDE, high.div_ceil(32) * 4);
+        let mut visit = std::mem::take(&mut bufs.visit);
+        visit.clear();
+        for (a, b) in w.ranges() {
+            let (lo, hi) = (a.max(data), b.min(headers_end));
+            if lo < hi {
+                visit.extend(((lo - data) / STRIDE..=(hi - 1 - data) / STRIDE).map(|s| s as u16));
+            }
+            let (lo, hi) = (a.max(bitmap), b.min(bitmap + words_len));
+            if lo < hi {
+                visit.extend(((lo - bitmap) * 8..((hi - bitmap) * 8).min(high)).map(|s| s as u16));
+            }
+        }
+        for page in w.pages {
+            visit.extend(self.bodies.on_page(*page));
+        }
+        visit.sort_unstable();
+        visit.dedup();
+        LISTED_READS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        LISTED_SLOTS.fetch_add(visit.len() as u64, std::sync::atomic::Ordering::Relaxed);
+        // Many slots: the two bulk reads; a few: each slot's header and
+        // bitmap word on its own.
+        let bulk = visit.len() as u32 * 8 > high;
+        if bulk {
+            bufs.headers.resize((high * STRIDE) as usize, 0);
+            bufs.words.resize(words_len as usize, 0);
+            m.read_bytes(data, &mut bufs.headers)?;
+            m.read_bytes(bitmap, &mut bufs.words)?;
+        }
+        let mut moved = false;
+        for &slot in &visit {
+            let s = u32::from(slot);
+            let (mut h, mut word) = ([0u8; STRIDE as usize], [0u8; 4]);
+            if bulk {
+                let at = (s * STRIDE) as usize;
+                h.copy_from_slice(&bufs.headers[at..at + STRIDE as usize]);
+                word.copy_from_slice(&bufs.words[(s >> 5) as usize * 4..][..4]);
+            } else {
+                m.read_bytes(data + s * STRIDE, &mut h)?;
+                m.read_bytes(bitmap + (s >> 5) * 4, &mut word)?;
+            }
+            self.read_slot(m, bufs, slot, &h, u32::from_le_bytes(word), unwritten, false)?;
+            let now = self
+                .pool
+                .handle_at(slot)
+                .and_then(|h| self.pool.get(h))
+                .filter(|r| r.body_addr != 0 && !r.body.is_empty())
+                .map_or((0, 0), |r| (r.body_addr, r.body.len() as u32));
+            moved |= self.bodies.at.get(usize::from(slot)) != Some(&now);
+        }
+        bufs.visit = visit;
+        if moved {
+            self.bodies.rebuild(&self.pool, (data, bitmap, high));
+        }
         Ok(true)
     }
 
@@ -546,60 +704,104 @@ impl ObjectTable {
             m.read_bytes(data, &mut bufs.headers)?;
             m.read_bytes(bitmap, &mut bufs.words)?;
         }
+        let (headers, words) = (std::mem::take(&mut bufs.headers), std::mem::take(&mut bufs.words));
+        let mut done = Ok(true);
         for slot in 0..high {
             let at = (slot * STRIDE) as usize;
-            let h = &bufs.headers[at..at + STRIDE as usize];
-            let salt = u16::from_le_bytes([h[0], h[1]]);
-            let word = u32::from_le_bytes(bufs.words[(slot >> 5) as usize * 4..][..4].try_into().unwrap());
-            let live = salt != 0 && word & (1 << (slot & 31)) != 0;
-            let held = self.pool.handle_at(slot as u16);
-            if !live {
-                if strict && held.is_some() {
-                    return Ok(false);
-                }
-                if held.is_some() || slot >= self.pool.high_water() {
-                    self.pool.sync_slot(slot as u16, 0, None);
-                }
-                self.imported.forget(slot as u16);
-                continue;
-            }
-            let held = held.filter(|h| h.salt() == salt);
-            if strict && held.is_none() {
-                return Ok(false);
-            }
-            let (flags, kind) = (h[2], h[3]);
-            let cluster = u16::from_le_bytes([h[4], h[5]]);
-            let body_size = u16::from_le_bytes([h[6], h[7]]);
-            let body_addr = u32::from_le_bytes([h[8], h[9], h[10], h[11]]);
-            let fields = (flags, kind, cluster, body_size, body_addr);
-            let len = if body_addr == 0 { 0 } else { usize::from(body_size) };
-            let same_header = held
-                .and_then(|h| self.pool.get(h))
-                .is_some_and(|r| (r.flags, r.kind, r.cluster, r.body_size, r.body_addr) == fields);
-            if same_header && self.imported.has(slot as u16) && (len == 0 || unwritten.unwritten(body_addr, len as u32)) {
-                // The guest left the body as the table last read it.
-                continue;
-            }
-            bufs.body.resize(len, 0);
-            if len != 0 {
-                m.read_bytes(body_addr, &mut bufs.body)?;
-            }
-            self.imported.set(slot as u16, &bufs.body);
-            match held {
-                Some(h) => {
-                    if !(same_header && self.pool.get(h).is_some_and(|r| r.body == bufs.body)) {
-                        let r = self.pool.get_mut(h).expect("a live handle");
-                        (r.flags, r.kind, r.cluster, r.body_size, r.body_addr) = fields;
-                        r.body.clone_from(&bufs.body);
-                    }
-                }
-                None => {
-                    let record = ObjectRecord { flags, kind, cluster, body_size, body_addr, body: bufs.body.clone() };
-                    self.pool.sync_slot(slot as u16, salt, Some(record));
+            let h: &[u8; STRIDE as usize] = headers[at..at + STRIDE as usize].try_into().unwrap();
+            let word = u32::from_le_bytes(words[(slot >> 5) as usize * 4..][..4].try_into().unwrap());
+            match self.read_slot(m, bufs, slot as u16, h, word, unwritten, strict) {
+                Ok(true) => {}
+                other => {
+                    done = other;
+                    break;
                 }
             }
         }
+        (bufs.headers, bufs.words) = (headers, words);
+        done
+    }
+
+    /// One slot of [`Self::read_slots`], from its guest header `h` and the
+    /// bitmap word that holds its bit; `false` when `strict` refuses it.
+    #[allow(clippy::too_many_arguments)]
+    fn read_slot<M: Mem + ?Sized>(
+        &mut self,
+        m: &M,
+        bufs: &mut ReadBufs,
+        slot: u16,
+        h: &[u8; STRIDE as usize],
+        word: u32,
+        unwritten: &dyn crate::Unwritten,
+        strict: bool,
+    ) -> Result<bool, ImportError> {
+        let salt = u16::from_le_bytes([h[0], h[1]]);
+        let live = salt != 0 && word & (1 << (slot & 31)) != 0;
+        let held = self.pool.handle_at(slot);
+        if !live {
+            if strict && held.is_some() {
+                return Ok(false);
+            }
+            if held.is_some() || u32::from(slot) >= self.pool.high_water() {
+                self.pool.sync_slot(slot, 0, None);
+            }
+            self.imported.forget(slot);
+            return Ok(true);
+        }
+        let held = held.filter(|h| h.salt() == salt);
+        if strict && held.is_none() {
+            return Ok(false);
+        }
+        let (flags, kind) = (h[2], h[3]);
+        let cluster = u16::from_le_bytes([h[4], h[5]]);
+        let body_size = u16::from_le_bytes([h[6], h[7]]);
+        let body_addr = u32::from_le_bytes([h[8], h[9], h[10], h[11]]);
+        let fields = (flags, kind, cluster, body_size, body_addr);
+        let len = if body_addr == 0 { 0 } else { usize::from(body_size) };
+        let same_header = held
+            .and_then(|h| self.pool.get(h))
+            .is_some_and(|r| (r.flags, r.kind, r.cluster, r.body_size, r.body_addr) == fields);
+        if same_header && self.imported.has(slot) && (len == 0 || unwritten.unwritten(body_addr, len as u32)) {
+            // The guest left the body as the table last read it.
+            return Ok(true);
+        }
+        bufs.body.resize(len, 0);
+        if len != 0 {
+            m.read_bytes(body_addr, &mut bufs.body)?;
+        }
+        self.imported.set(slot, &bufs.body);
+        match held {
+            Some(h) => {
+                if !(same_header && self.pool.get(h).is_some_and(|r| r.body == bufs.body)) {
+                    let r = self.pool.get_mut(h).expect("a live handle");
+                    (r.flags, r.kind, r.cluster, r.body_size, r.body_addr) = fields;
+                    r.body.clone_from(&bufs.body);
+                }
+            }
+            None => {
+                let record = ObjectRecord { flags, kind, cluster, body_size, body_addr, body: bufs.body.clone() };
+                self.pool.sync_slot(slot, salt, Some(record));
+            }
+        }
         Ok(true)
+    }
+
+    /// The span a read's write watch should cover for the listed reads
+    /// ([`crate::Unwritten::written_pages`]): the headers, the bitmap and
+    /// the bodies as the last read found them. `None` before a read.
+    pub fn read_span(&self) -> Option<(u32, u32)> {
+        let (data, bitmap, high) = self.bodies.array?;
+        let mut span = (data, data + high * STRIDE);
+        let mut take = |lo: u32, hi: u32| {
+            if lo < hi {
+                span = (span.0.min(lo), span.1.max(hi));
+            }
+        };
+        take(bitmap, bitmap + high.div_ceil(32) * 4);
+        if let Some((lo, hi)) = self.bodies.extent {
+            take(lo, hi);
+        }
+        Some(span)
     }
 
     /// Re-read object `h`'s header fields and body from the guest, for a

@@ -505,3 +505,122 @@ fn resync_with_reads_only_what_was_written() {
     assert!(t.resync_with(&p.ram, &WrittenOnly(Vec::new())).unwrap());
     assert_eq!(t.encode(), ObjectTable::import(&p.ram).unwrap().unwrap().encode());
 }
+
+/// The pages whose bytes differ between two copies of the same memory:
+/// the least a write watch reports for the writes between them.
+fn changed_pages(before: &FlatRam, after: &FlatRam) -> Vec<u32> {
+    let base = before.base();
+    let mut pages: Vec<u32> = before
+        .bytes()
+        .iter()
+        .zip(after.bytes())
+        .enumerate()
+        .filter(|(_, (a, b))| a != b)
+        .map(|(i, _)| (base + i as u32) >> 12)
+        .collect();
+    pages.dedup();
+    pages
+}
+
+/// The span the synthetic pool's array, bitmap and bodies lie in.
+const LISTED_SPAN: (u32, u32) = (synth::POOL, synth::BODIES + synth::CAPACITY as u32 * synth::BODY_SIZE);
+
+/// A read with the written pages listed visits only the slots on them: a
+/// body written on a page not listed is kept as held, a header written on
+/// one not listed too (the caller's promise), and a listed page's slots
+/// are read.
+#[test]
+fn a_listed_read_visits_only_the_listed_pages() {
+    let mut p = counted();
+    let mut t = ObjectTable::import(&p.ram).unwrap().unwrap();
+    assert_eq!(t.read_span(), Some((synth::BITMAP, synth::BODIES + 4 * synth::BODY_SIZE + 0x130)));
+    let page = |a: u32| a >> 12;
+    let body = |slot: u16| synth::BODIES + u32::from(slot) * synth::BODY_SIZE;
+    for slot in [1u16, 4] {
+        p.body(slot).set(&mut p.ram, Object::HEALTH, 0.25).unwrap();
+    }
+    // Slots 0 to 3 share a page; slot 4 has one of its own.
+    let listed = |pages: Vec<u32>| crate::ListedPages { span: LISTED_SPAN, pages };
+    let reads = LISTED_READS.load(std::sync::atomic::Ordering::Relaxed);
+    assert!(t.resync_with(&p.ram, &listed(vec![page(body(1))])).unwrap());
+    assert!(LISTED_READS.load(std::sync::atomic::Ordering::Relaxed) > reads);
+    assert_eq!(t.get(t.handle_at(1).unwrap()).unwrap().body, guest_body(&p, 1));
+    assert_ne!(t.get(t.handle_at(4).unwrap()).unwrap().body, guest_body(&p, 4));
+    assert!(t.resync_with(&p.ram, &listed(vec![page(body(4))])).unwrap());
+    assert_eq!(t.encode(), ObjectTable::import(&p.ram).unwrap().unwrap().encode());
+    // A header the listing leaves out is kept; listed, it is read.
+    p.header(3).set(&mut p.ram, ObjectHeader::CLUSTER, 5u16).unwrap();
+    assert!(t.resync_with(&p.ram, &listed(Vec::new())).unwrap());
+    assert_ne!(t.get(t.handle_at(3).unwrap()).unwrap().cluster, 5);
+    assert!(t.resync_with(&p.ram, &listed(vec![page(synth::DATA)])).unwrap());
+    assert_eq!(t.encode(), ObjectTable::import(&p.ram).unwrap().unwrap().encode());
+}
+
+/// Every guest change a listed read can meet (a body written, a header
+/// field, a free, an allocation into a hole, a body moved to another page,
+/// the high water moving), each followed by a read with the pages the
+/// change wrote listed: the table is what a whole import gives, and a
+/// moved body is found on its new page afterwards.
+#[test]
+fn a_listed_read_equals_an_import() {
+    let mut p = counted();
+    let mut t = ObjectTable::import(&p.ram).unwrap().unwrap();
+    let steps: Vec<Box<dyn Fn(&mut Synth)>> = vec![
+        Box::new(|p| p.body(0).set(&mut p.ram, Object::HEALTH, 0.125).unwrap()),
+        Box::new(|p| p.header(4).set(&mut p.ram, ObjectHeader::FLAGS, header::ACTIVE | header::AWAKE).unwrap()),
+        // A free lowers the scan start to the slot.
+        Box::new(|p| {
+            p.free(1);
+            p.ram.write_bytes(synth::POOL + 0x34, &1i32.to_le_bytes()).unwrap();
+        }),
+        Box::new(|p| {
+            p.add(2, 0xef67, ObjectType::Weapon, header::ACTIVE);
+            p.ram.write_bytes(synth::POOL + 0x40, &0xef68u16.to_le_bytes()).unwrap();
+            p.header(2).set(&mut p.ram, ObjectHeader::BODY_SIZE, 0x130).unwrap();
+            p.body(2).set(&mut p.ram, Object::HEALTH, 0.75).unwrap();
+        }),
+        // Slot 3's body moves to slot 9's place, a page of its own.
+        Box::new(|p| {
+            let mut b = vec![0u8; 0x130];
+            guest_layout::Mem::read_bytes(&p.ram, synth::BODIES + 3 * synth::BODY_SIZE, &mut b).unwrap();
+            p.ram.write_bytes(synth::BODIES + 9 * synth::BODY_SIZE, &b).unwrap();
+            p.header(3).set(&mut p.ram, ObjectHeader::BODY, synth::BODIES + 9 * synth::BODY_SIZE).unwrap();
+        }),
+        Box::new(|p| p.body(3).set(&mut p.ram, Object::HEALTH, 0.0625).unwrap()),
+        Box::new(|p| {
+            p.ram.write_bytes(synth::BODIES + 9 * synth::BODY_SIZE + 0x20, &[7; 4]).unwrap();
+        }),
+        Box::new(|p| {
+            p.free(4);
+            p.set_high_water(4);
+        }),
+        Box::new(|_| {}),
+    ];
+    for (i, step) in steps.iter().enumerate() {
+        let before = p.ram.clone();
+        step(&mut p);
+        let listed = crate::ListedPages { span: LISTED_SPAN, pages: changed_pages(&before, &p.ram) };
+        assert!(t.resync_with(&p.ram, &listed).unwrap(), "step {i}");
+        assert_eq!(t.encode(), ObjectTable::import(&p.ram).unwrap().unwrap().encode(), "step {i}");
+        assert_eq!(t.differences(&ObjectTable::import(&p.ram).unwrap().unwrap()), Vec::<String>::new(), "step {i}");
+        assert!(!t.is_dirty());
+    }
+}
+
+/// A span that leaves a body out, or a table with a Rust write pending,
+/// reads whole: what the listing does not cover is compared.
+#[test]
+fn a_listing_that_does_not_cover_the_table_reads_whole() {
+    let mut p = counted();
+    let mut t = ObjectTable::import(&p.ram).unwrap().unwrap();
+    p.header(3).set(&mut p.ram, ObjectHeader::CLUSTER, 5u16).unwrap();
+    let short = crate::ListedPages { span: (synth::POOL, synth::BODIES + synth::BODY_SIZE), pages: Vec::new() };
+    assert!(t.resync_with(&p.ram, &short).unwrap());
+    assert_eq!(t.get(t.handle_at(3).unwrap()).unwrap().cluster, 5);
+    p.header(3).set(&mut p.ram, ObjectHeader::CLUSTER, 6u16).unwrap();
+    let h = t.handle_at(0).unwrap();
+    t.get_mut(h).unwrap().body[0] ^= 0xff;
+    let all = crate::ListedPages { span: LISTED_SPAN, pages: Vec::new() };
+    assert!(t.resync_with(&p.ram, &all).unwrap());
+    assert_eq!(t.encode(), ObjectTable::import(&p.ram).unwrap().unwrap().encode());
+}

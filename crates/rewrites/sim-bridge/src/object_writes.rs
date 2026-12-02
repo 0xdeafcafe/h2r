@@ -6,12 +6,12 @@
 //!
 //! What the guest wrote comes from the runtime's write watch
 //! ([`runtime::Guest::subscribe_writes`]): one subscription over the pages
-//! the bodies and block headers sit on, drained at each entry. A body on a
-//! page no store reached since the table last read it is not read again;
-//! every other body is read and compared ([`ObjectTable::resync_with`]).
-//! The headers, the bitmap and the allocation state are read every time (a
-//! few bulk reads), so a slot the guest made, freed or gave another salt
-//! is always seen.
+//! the headers, the bitmap, the bodies and the block headers sit on,
+//! drained at each entry. [`Pages`] lists the pages written, and the table
+//! visits only the slots whose header, bitmap bit or body lies on one
+//! ([`ObjectTable::resync_with`]): a slot the guest made, freed or gave
+//! another salt wrote its header and bit, so it is always seen. A body on
+//! a page no store reached since the table last read it is not read again.
 //!
 //! The pages vouch for a table only when it was read at the drain just
 //! before this one, which the table carries ([`ObjectTable::read_at`]): a
@@ -28,14 +28,14 @@
 //! reader (`crate::effect_writes`) keeps a watch of its own over the same
 //! machinery (`ObjectWrites::watch_span`, `Pages`).
 
-use std::cell::Cell;
+use std::cell::{Cell, OnceCell};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{LazyLock, Mutex, MutexGuard};
 
 use guest_layout::memory::GuestMemory;
 use runtime::{DirtyRange, Guest, WatchId};
 use sim_objects::heap::BLOCK_HEADER;
-use sim_objects::{AnyWritten, ObjectTable, Unwritten};
+use sim_objects::{AnyWritten, ObjectTable, Unwritten, WrittenPages};
 
 /// The entries' watch's owner name.
 const OWNER: &str = "sim-ai entry objects";
@@ -220,6 +220,9 @@ pub(crate) struct ObjectWrites {
     /// many bodies and block headers share is folded once per drain.
     memo: Vec<Cell<u8>>,
     memo_base: u32,
+    /// The virtual pages of the watched span the last drain found written,
+    /// sorted, made when [`Pages`] is first asked to list them.
+    listed: OnceCell<Vec<u32>>,
 }
 
 impl ObjectWrites {
@@ -233,6 +236,7 @@ impl ObjectWrites {
             clean: false,
             memo: Vec::new(),
             memo_base: 0,
+            listed: OnceCell::new(),
         }
     }
 
@@ -243,6 +247,7 @@ impl ObjectWrites {
         let since = self.drains;
         self.drains += 1;
         self.written.fill(0);
+        self.listed.take();
         let epoch = (g.write_watch_epoch(), sim_core::epoch::SIM.get());
         if let Some(w) = &self.watch
             && w.epoch == epoch
@@ -295,10 +300,9 @@ impl ObjectWrites {
         if low != 0 {
             take(low, high.saturating_add(BLOCK_HEADER));
         }
-        for (_, r) in table.iter() {
-            if r.body_addr != 0 && !r.body.is_empty() {
-                take(r.body_addr, r.body_addr.saturating_add(r.body.len() as u32));
-            }
+        // The headers, the bitmap and every body as the read found them.
+        if let Some((lo, hi)) = table.read_span() {
+            take(lo, hi);
         }
         self.watch_span(g, span)
     }
@@ -339,6 +343,12 @@ impl<'a> Pages<'a> {
 }
 
 impl Unwritten for Pages<'_> {
+    fn written_pages(&self) -> Option<WrittenPages<'_>> {
+        let (lo, hi) = self.writes.watch.as_ref()?.span?;
+        let pages = self.writes.listed.get_or_init(|| self.list(lo, hi));
+        Some(WrittenPages { span: (lo, hi), pages })
+    }
+
     fn unwritten(&self, addr: u32, len: u32) -> bool {
         let Some((lo, hi)) = self.writes.watch.as_ref().and_then(|w| w.span) else { return false };
         let Some(end) = addr.checked_add(len) else { return false };
@@ -367,6 +377,42 @@ impl Unwritten for Pages<'_> {
 }
 
 impl Pages<'_> {
+    /// The virtual pages of `[lo, hi)` whose physical page the last drain
+    /// found written: each drained range is taken back through the
+    /// mappings the span lies in, so the cost is the written ranges, not
+    /// the span's pages.
+    fn list(&self, lo: u32, hi: u32) -> Vec<u32> {
+        let mut pages = Vec::new();
+        if self.writes.clean {
+            return pages;
+        }
+        let maps = self.guest.mappings();
+        let first = maps.partition_point(|m| u64::from(m.virtual_start) + u64::from(m.len) <= u64::from(lo));
+        for m in &maps[first..] {
+            if m.virtual_start >= hi {
+                break;
+            }
+            // The part of the span this mapping backs, virtual and physical.
+            let (va, vb) = (m.virtual_start.max(lo), (u64::from(m.virtual_start) + u64::from(m.len)).min(u64::from(hi)) as u32);
+            if va >= vb {
+                continue;
+            }
+            let pa = m.physical_start + (va - m.virtual_start);
+            let pb = pa + (vb - va);
+            for r in &self.writes.ranges {
+                let (ra, rb) = (r.addr & 0x7fff_ffff, (r.addr & 0x7fff_ffff).saturating_add(r.len));
+                let (a, b) = (ra.max(pa), rb.min(pb));
+                if a < b {
+                    let (a, b) = (va + (a - pa), va + (b - pa));
+                    pages.extend(a >> PAGE_SHIFT..=(b - 1) >> PAGE_SHIFT);
+                }
+            }
+        }
+        pages.sort_unstable();
+        pages.dedup();
+        pages
+    }
+
     /// Whether the physical page behind virtual page `page` was not written
     /// since the last drain.
     fn page_unwritten(&self, page: u32) -> bool {

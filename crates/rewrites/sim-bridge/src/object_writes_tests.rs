@@ -79,7 +79,8 @@ fn a_guest_write_between_two_entries_is_seen_by_the_second() {
     e.put(t);
 
     // What the watch vouches for: the page of slots 0 and 1 is written, the
-    // page of slot 4 is not, and nothing outside the watched span is.
+    // page of slot 4 and the headers are not, and nothing outside the
+    // watched span is. The listing names the one page written.
     store_health(&mut g, &p, 0, 0.5);
     let since = e.reads.writes.drain(&mut g);
     assert_eq!(since.map(|n| (e.reads.id, n)), e.held.last().unwrap().read_at());
@@ -87,7 +88,51 @@ fn a_guest_write_between_two_entries_is_seen_by_the_second() {
     assert!(!pages.unwritten(body(0), 0x130));
     assert!(!pages.unwritten(body(1), 0x130));
     assert!(pages.unwritten(body(4), 0x130));
-    assert!(!pages.unwritten(synth::DATA, 12));
+    assert!(pages.unwritten(synth::DATA, 12));
+    assert!(!pages.unwritten(synth::TAG_DATA, 4));
+    let listed = pages.written_pages().expect("a watched span");
+    assert_eq!(listed.pages, &[body(0) >> 12]);
+    assert!(listed.covers(synth::DATA, 5 * 12) && listed.covers(body(4), 0x130));
+}
+
+/// Entries between guest writes read only the slots on the written pages
+/// (`ObjectTable::read_listed`), and still give what an import gives: a
+/// body written, a header written, a free and an allocation.
+#[test]
+fn entries_read_only_the_written_pages_slots() {
+    use std::sync::atomic::Ordering::Relaxed;
+    let (mut g, p) = guest();
+    let mut e = EntryObjects::default();
+    let t = e.take(&mut g);
+    e.put(t);
+    let (reads, slots) = (sim_objects::table::LISTED_READS.load(Relaxed), sim_objects::table::LISTED_SLOTS.load(Relaxed));
+    store_health(&mut g, &p, 4, 0.25);
+    let t = e.take(&mut g);
+    assert_eq!(t.encode(), import(&g).encode());
+    assert_eq!(sim_objects::table::LISTED_READS.load(Relaxed), reads + 1);
+    assert_eq!(sim_objects::table::LISTED_SLOTS.load(Relaxed), slots + 1, "slot 4 alone");
+    e.put(t);
+    {
+        let m: &mut dyn GuestMemory = &mut g;
+        p.header(1).set(m, ObjectHeader::CLUSTER, 9u16).unwrap();
+    }
+    let t = e.take(&mut g);
+    assert_eq!(t.get(t.handle_at(1).unwrap()).unwrap().cluster, 9);
+    assert_eq!(t.encode(), import(&g).encode());
+    e.put(t);
+    let mut q = pool();
+    q.free(1);
+    guest_layout::MemMut::write_bytes(&mut q.ram, synth::POOL + 0x34, &1i32.to_le_bytes()).unwrap();
+    q.add(2, 0xef65, ObjectType::Scenery, header::ACTIVE);
+    q.header(2).set(&mut q.ram, ObjectHeader::BODY_SIZE, 0x130).unwrap();
+    guest_layout::MemMut::write_bytes(&mut q.ram, synth::POOL + 0x40, &0xef66u16.to_le_bytes()).unwrap();
+    let mut bytes = vec![0u8; LEN as usize];
+    guest_layout::Mem::read_bytes(&q.ram, synth::BASE, &mut bytes).unwrap();
+    GuestMemory::write(&mut g, synth::BASE, &bytes).unwrap();
+    let t = e.take(&mut g);
+    assert_eq!(t.encode(), import(&g).encode());
+    assert_eq!(e.imports(), 1);
+    assert_eq!(sim_objects::table::LISTED_READS.load(Relaxed), reads + 3);
 }
 
 /// A nested entry (a callout's guest code calling another entry) drains in
@@ -238,7 +283,9 @@ fn the_pages_answer_from_the_drain_once() {
     assert!(r.writes.clean);
     let pages = Pages { writes: &r.writes, guest: &g };
     assert!(pages.unwritten(body(0), 0x130) && pages.unwritten(body(4), 0x130));
-    assert!(!pages.unwritten(synth::DATA, 12), "outside the span is never vouched for");
+    assert!(pages.unwritten(synth::DATA, 12), "the headers are in the span");
+    assert!(!pages.unwritten(synth::TAG_DATA, 4), "outside the span is never vouched for");
+    assert_eq!(pages.written_pages().map(|w| w.pages.len()), Some(0));
     store_health(&mut g, &p, 1, 0.5);
     r.writes.drain(&mut g);
     assert!(!r.writes.clean);

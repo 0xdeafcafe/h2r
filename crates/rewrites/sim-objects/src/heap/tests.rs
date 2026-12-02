@@ -196,8 +196,11 @@ fn a_resync_in_place_equals_an_import() {
     }
     let mut ram = guest(true, false, false);
     let mut held = imported(&ram);
+    // The same pool read with the pages each step wrote listed.
+    let mut listed = imported(&ram);
     let mut live: Vec<u32> = Vec::new();
     for step in 0..40u32 {
+        let before = ram.clone();
         match step % 4 {
             0 | 1 => {
                 let owner = OWNERS + 4 * step;
@@ -215,7 +218,24 @@ fn a_resync_in_place_equals_an_import() {
         held.resync(&ram, &crate::AnyWritten).unwrap();
         assert_eq!(held, imported(&ram), "step {step}");
         assert!(!held.is_dirty());
+        let base = before.base();
+        let mut pages: Vec<u32> = (before.bytes().iter().zip(ram.bytes()).enumerate())
+            .filter(|(_, (a, b))| a != b)
+            .map(|(i, _)| (base + i as u32) >> 12)
+            .collect();
+        pages.dedup();
+        listed.resync(&ram, &crate::ListedPages { span: (R, R + SIZE), pages }).unwrap();
+        assert_eq!(listed, imported(&ram), "listed, step {step}");
     }
+    // A block header off the listed pages is kept as held; on one, read.
+    let at = listed.lowest();
+    let size = word(&ram, at);
+    put(&mut ram, at, size + 0x10);
+    listed.resync(&ram, &crate::ListedPages { span: (R, R + SIZE), pages: Vec::new() }).unwrap();
+    assert_eq!(listed.block(at).unwrap().size, size);
+    listed.resync(&ram, &crate::ListedPages { span: (R, R + SIZE), pages: vec![at >> 12] }).unwrap();
+    assert_eq!(listed.block(at).unwrap().size, size + 0x10);
+    put(&mut ram, at, size);
     // An owner word the guest rewrote in place: read when not vouched for,
     // kept as held when vouched for (the vouch is the caller's promise).
     let at = held.lowest();
