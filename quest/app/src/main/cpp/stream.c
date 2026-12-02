@@ -170,7 +170,8 @@ static void *eyes_loop(void *unused) {
             sleep(2);
             continue;
         }
-        if (!send_all(fd, "GET /eyes HTTP/1.1\r\nhost: localhost\r\n\r\n", 37)) {
+        static const char req[] = "GET /eyes HTTP/1.1\r\nhost: localhost\r\n\r\n";
+        if (!send_all(fd, req, sizeof(req) - 1)) {
             close(fd);
             g_connected = false;
             sleep(2);
