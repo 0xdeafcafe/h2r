@@ -854,7 +854,20 @@ pub(crate) fn walk_eyes(
         Some(pose) => crate::immersive::eyes(&crate::immersive::base_camera(&camera), pose),
         None => crate::stereo::eyes(&camera),
     };
-    for (eye, targets) in pair.into_iter().zip(eyes.iter_mut()) {
+    // The HUD stands on a plane ahead of the head and the reticle at the
+    // firing ray's hit, each eye placing them through its own pose
+    // (`crate::immersive::hud_placement`, read by the overlay stage).
+    if let Some(pose) = immersive {
+        let base = crate::immersive::base_camera(&camera);
+        crate::immersive::set_hud(crate::immersive::hud_placements(pose, &base, &pair, crate::immersive::aim_distance()));
+        // A zoomed view keeps its eyes unzoomed here: the ring's zoomed
+        // image is not drawn yet (`immersive::scope` holds its geometry).
+        if crate::immersive::zoom_of(&camera) > 1.0 {
+            logging::error_once!(target: "native_render", "immersive: the scope's zoomed ring is not drawn; the eyes show the unzoomed view");
+        }
+    }
+    for (n, (eye, targets)) in pair.into_iter().zip(eyes.iter_mut()).enumerate() {
+        crate::immersive::set_eye(immersive.map(|_| n));
         let table = Cameras {
             views: vec![(view, eye)],
             // The scene's own cameras the tick placed the first person's
@@ -867,6 +880,7 @@ pub(crate) fn walk_eyes(
         };
         report = Some(walk_with(gpu, targets, frame, &table, options));
     }
+    crate::immersive::set_eye(None);
     report.unwrap()
 }
 

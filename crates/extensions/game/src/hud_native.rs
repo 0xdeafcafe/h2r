@@ -528,6 +528,13 @@ pub fn draw_widget(
     if all.is_empty() {
         return true;
     }
+    // The reticle is the centre anchor's widget: marked, so the headset
+    // draw can stand it at the firing ray's world point.
+    if widget.anchor == render_bridge::native_hud::kept::CROSSHAIR_ANCHOR {
+        for item in &mut all.items {
+            item.reticle = true;
+        }
+    }
     // The group's fit, as the guest's anchor call sets it for its quads
     // (`render_aspect`), and the enclosing one back after them.
     let group = crate::render_aspect::hud_group_fit(widget.anchor, widget.point);

@@ -349,6 +349,10 @@ pub struct OverlayItem {
     /// [`Overlay::model_views`], a movie frame's in [`Overlay::movies`], a
     /// hold's texture id; `None` for the other kinds.
     pub detail: Option<u32>,
+    /// The HUD's reticle (the centre anchor's widget): the headset draw
+    /// stands it at the firing ray's world point
+    /// (docs/extensions/game/vr-head-look.md, "HUD in the headset").
+    pub reticle: bool,
     /// The overlay slot the item draws in: [`ViewSlot::Hud`],
     /// [`ViewSlot::Fade`] or [`ViewSlot::Ui`] (the default).
     pub slot: ViewSlot,
@@ -502,6 +506,7 @@ impl Overlay {
             shader_stages: [None; 4],
             stage_uv: None,
             detail: None,
+            reticle: false,
             slot: ViewSlot::Ui,
         });
         Ok(self.items.len() as u32 - 1)
@@ -568,6 +573,7 @@ impl Overlay {
             shader_stages: [None; 4],
             stage_uv: None,
             detail: None,
+            reticle: false,
             slot: ViewSlot::Ui,
         });
         Ok(self.items.len() as u32 - 1)
@@ -594,6 +600,7 @@ impl Overlay {
             shader_stages: [None; 4],
             stage_uv: None,
             detail: Some(detail),
+            reticle: false,
             slot: ViewSlot::Ui,
         });
         self.items.len() as u32 - 1

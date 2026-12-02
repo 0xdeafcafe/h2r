@@ -119,3 +119,67 @@ pub fn fit_overlay(overlay: &mut Overlay, fit: Fit) {
         *c = ClipRect { x: m.0, y: m.1, width: m.2, height: m.3 };
     }
 }
+
+/// The HUD on the headset's plane (docs/extensions/game/vr-head-look.md,
+/// "HUD in the headset"): every item in the HUD slot moves by `fit`
+/// (`x' = x * sx + ox`, [`crate::immersive::HudPlacement::fit`]) so the
+/// canvas lands on the plane; a crosshair item also moves by `shift`
+/// canvas pixels, to stand where the eye sees the firing ray's world
+/// point. Items in the fade and UI slots are not moved. A clip is moved
+/// with its item and kept inside the canvas.
+pub fn place_hud(overlay: &mut Overlay, fit: Fit, shift: [f32; 2]) {
+    let size = overlay.size.map(|v| v as f32);
+    for item in overlay.items.iter_mut().filter(|i| i.slot == frame_scene::ViewSlot::Hud) {
+        let by = if item.reticle { shift } else { [0.0; 2] };
+        let at = |p: [f32; 2]| [p[0] * fit[0] + fit[2] + by[0], p[1] * fit[1] + fit[3] + by[1]];
+        if let Some(vertices) = overlay.vertices.get_mut(item.vertices.start as usize..item.vertices.end as usize) {
+            for v in vertices {
+                v.position = at(v.position);
+            }
+        }
+        if let Some(glyphs) = overlay.glyphs.get_mut(item.glyphs.start as usize..item.glyphs.end as usize) {
+            for g in glyphs {
+                let [x0, y0] = at([g.rect[0], g.rect[1]]);
+                let [x1, y1] = at([g.rect[2], g.rect[3]]);
+                g.rect = [x0, y0, x1, y1];
+            }
+        }
+        let c = item.clip;
+        let edge = |v: f32, axis: usize| v.clamp(0.0, size[axis]).round() as u32;
+        let (x0, y0) = (edge(c.x as f32 * fit[0] + fit[2] + by[0], 0), edge(c.y as f32 * fit[1] + fit[3] + by[1], 1));
+        let x1 = edge((c.x + c.width) as f32 * fit[0] + fit[2] + by[0], 0);
+        let y1 = edge((c.y + c.height) as f32 * fit[1] + fit[3] + by[1], 1);
+        item.clip = ClipRect { x: x0, y: y0, width: x1.saturating_sub(x0), height: y1.saturating_sub(y0) };
+    }
+}
+
+#[cfg(test)]
+mod hud_place_tests {
+    use super::*;
+    use frame_scene::{OverlayBlend, ViewSlot};
+
+    fn quad(overlay: &mut Overlay, slot: ViewSlot) {
+        overlay.push_fill(ClipRect::full(overlay.size), [0.0, 0.0, 640.0, 480.0], [1.0; 4], OverlayBlend::ALPHA).unwrap();
+        overlay.set_slot(slot);
+    }
+
+    /// The HUD slot's items go to the plane and the fade's stay.
+    #[test]
+    fn only_the_hud_slot_moves_to_the_plane() {
+        let mut hud = Overlay::new([640, 480]);
+        quad(&mut hud, ViewSlot::Hud);
+        let mut fade = Overlay::new([640, 480]);
+        quad(&mut fade, ViewSlot::Fade);
+        let mut all = Overlay::new([640, 480]);
+        all.append(&hud).unwrap();
+        all.append(&fade).unwrap();
+        let before = all.clone();
+        place_hud(&mut all, [0.5, 0.5, 80.0, 60.0], [0.0; 2]);
+        let first = all.vertices_of(&all.items[0]);
+        assert_eq!(first[0].position, [80.0, 60.0]);
+        assert_eq!(first[2].position, [400.0, 300.0]);
+        assert_eq!(all.items[0].clip, ClipRect { x: 80, y: 60, width: 320, height: 240 });
+        assert_eq!(all.vertices_of(&all.items[1]), before.vertices_of(&before.items[1]));
+        assert_eq!(all.items[1].clip, before.items[1].clip);
+    }
+}

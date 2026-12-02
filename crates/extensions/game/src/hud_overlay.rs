@@ -643,11 +643,23 @@ impl Stage for OverlayPass {
         }
         // Only a fitted pass moves its items: an unfitted one plans the
         // shared items as they are, with no copy a frame.
-        let fitted = self.fit.map(|fit| {
+        // In the headset the HUD slot's items go on the head-locked plane
+        // of the eye being drawn, the crosshair to the firing ray's world
+        // point ("HUD in the headset"); outside an immersive walk there is
+        // no placement and the pass is exactly as above.
+        let plane = native_render::immersive::hud_placement()
+            .filter(|_| self.overlay.items.iter().any(|i| i.slot == frame_scene::ViewSlot::Hud));
+        let fitted = (self.fit.is_some() || plane.is_some()).then(|| {
             let mut overlay = (*self.overlay).clone();
-            let strips = if self.widen { widen::extensions(&overlay, fit) } else { Vec::new() };
-            fit_overlay(&mut overlay, Some(fit));
-            widen::splice(&mut overlay, strips);
+            if let Some(fit) = self.fit {
+                let strips = if self.widen { widen::extensions(&overlay, fit) } else { Vec::new() };
+                fit_overlay(&mut overlay, Some(fit));
+                widen::splice(&mut overlay, strips);
+            }
+            if let Some(plane) = plane {
+                let canvas = overlay.size.map(|v| v as f32);
+                native_render::ui_fit::place_hud(&mut overlay, plane.fit(canvas), plane.reticle_shift(canvas));
+            }
             overlay
         });
         let overlay: &Overlay = fitted.as_ref().unwrap_or(&*self.overlay);
