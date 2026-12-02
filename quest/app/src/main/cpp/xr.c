@@ -37,6 +37,11 @@ static XrActionSet g_actions;
 static XrAction g_trigger;
 static XrSessionState g_state;
 
+// the swapchain's images, each an EGLImage wrapped into a texture the
+// frame renders into
+static GLuint g_image_textures[3];
+static uint32_t g_image_count;
+
 // passthrough, when the runtime has it
 static bool g_passthrough_on;
 static XrPassthroughFB g_passthrough;
@@ -47,9 +52,9 @@ static float g_screen_quat[4] = {0, 0, 0, 1};
 static float g_screen_width = 2.4f;
 
 static const char *xrstr(XrResult r) {
-    char buf[64];
+    static char buf[64]; // one caller thread; outlives the log line
     xrResultToString(g_instance, r, buf);
-    return buf; // XrResultToString's buffer is caller-owned
+    return buf;
 }
 
 #define CHK(call)                                                             \
@@ -76,17 +81,31 @@ static int make_instance(void) {
     strcpy(info.engineInfo.engineName, "none");
     info.applicationInfo.apiVersion = XR_CURRENT_API_VERSION;
 
+    // The passthrough extension is asked of the runtime, not of the
+    // loader: instance extensions are enumerated before the instance.
+    bool passthrough = false;
+    uint32_t next = 0;
+    if (xrEnumerateInstanceExtensionProperties(NULL, 0, &next, NULL) ==
+        XR_SUCCESS) {
+        XrExtensionProperties props[16] = {0};
+        for (unsigned i = 0; i < 16; i++)
+            props[i].type = XR_TYPE_EXTENSION_PROPERTIES;
+        if (next < 16) {
+            xrEnumerateInstanceExtensionProperties(NULL, next, &next, props);
+            for (unsigned i = 0; i < next; i++) {
+                if (!strcmp(props[i].extensionName,
+                            XR_FB_PASSTHROUGH_EXTENSION_NAME)) {
+                    passthrough = true;
+                    break;
+                }
+            }
+        }
+    }
+
     const char *exts[] = {XR_KHR_OPENGL_ES_ENABLE_EXTENSION_NAME,
                           XR_FB_PASSTHROUGH_EXTENSION_NAME};
-    info.enabledExtensionCount = 1; // ES binding for sure
+    info.enabledExtensionCount = 1 + (passthrough ? 1 : 0);
     info.enabledExtensionNames = exts;
-
-    PFN_xrVoidFunction unused;
-    bool passthrough = xrGetInstanceProcAddr(
-                           XR_NULL_HANDLE, "xrCreatePassthroughFB",
-                           &unused) == XR_SUCCESS;
-    if (passthrough)
-        info.enabledExtensionCount = 2;
 
     CHK(xrCreateInstance(&info, &g_instance));
     LOGI("xr: instance up (passthrough %d)", passthrough);
@@ -153,8 +172,23 @@ static int make_swapchain(XrSystemId system) {
         .mipCount = 1,
     };
     CHK(xrCreateSwapchain(g_session, &sci, &g_swapchain));
+
+    // Each image is an EGLImage: wrap it into a texture once, the frame
+    // renders into that texture through the framebuffer.
+    XrSwapchainImageOpenGLESKHR images[3] = {
+        {.type = XR_TYPE_SWAPCHAIN_IMAGE_OPENGL_ES_KHR},
+        {.type = XR_TYPE_SWAPCHAIN_IMAGE_OPENGL_ES_KHR},
+        {.type = XR_TYPE_SWAPCHAIN_IMAGE_OPENGL_ES_KHR},
+    };
+    CHK(xrEnumerateSwapchainImages(g_swapchain, 3, &g_image_count,
+                                   (XrSwapchainImageBaseHeader *)images));
+    for (uint32_t i = 0; i < g_image_count; i++) {
+        glGenTextures(1, &g_image_textures[i]);
+        glBindTexture(GL_TEXTURE_2D, g_image_textures[i]);
+        glEGLImageTargetTexture2DOES(GL_TEXTURE_2D, images[i].image);
+    }
     glGenFramebuffers(1, &g_framebuffer);
-    LOGI("xr: swapchain %ux%u", g_swap_w, g_swap_h);
+    LOGI("xr: swapchain %ux%u, %u images", g_swap_w, g_swap_h, g_image_count);
     return 0;
 }
 
@@ -375,18 +409,9 @@ int xr_run(void) {
                     .type = XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO,
                     .timeout = XR_INFINITE_DURATION}));
 
-            XrSwapchainImageOpenGLESKHR images[3] = {
-                {.type = XR_TYPE_SWAPCHAIN_IMAGE_OPENGL_ES_KHR},
-                {.type = XR_TYPE_SWAPCHAIN_IMAGE_OPENGL_ES_KHR},
-                {.type = XR_TYPE_SWAPCHAIN_IMAGE_OPENGL_ES_KHR},
-            };
-            uint32_t nimg = 3;
-            CHK(xrEnumerateSwapchainImages(g_swapchain, nimg, &nimg,
-                                           (XrSwapchainImageBaseHeader *)images));
-
             glBindFramebuffer(GL_FRAMEBUFFER, g_framebuffer);
             glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
-                                   GL_TEXTURE_2D, images[index].image, 0);
+                                   GL_TEXTURE_2D, g_image_textures[index], 0);
             glClearColor(0, 0, 0, 1);
             glClear(GL_COLOR_BUFFER_BIT);
             gl_use_program();

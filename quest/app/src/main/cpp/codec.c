@@ -93,7 +93,17 @@ int codec_start(JNIEnv *env, GLuint tex) {
 }
 
 /// Configures and starts the decoder once the first key AU is at hand.
+/// Each key AU retries while the decoder has not come up, so a failed
+/// attempt must leave nothing behind.
 static int configure(const uint8_t *csd, size_t csd_len) {
+    if (g_codec) {
+        AMediaCodec_delete(g_codec);
+        g_codec = NULL;
+    }
+    if (g_format) {
+        AMediaFormat_delete(g_format);
+        g_format = NULL;
+    }
     g_codec = AMediaCodec_createDecoderByType("video/avc");
     if (!g_codec) {
         LOGE("no video/avc decoder on this device");
@@ -143,8 +153,18 @@ void codec_feed(const uint8_t *au, size_t len) {
         return;
     }
     memcpy(buf, au, len);
-    AMediaCodec_queueInputBuffer(g_codec, (size_t)idx, 0, len,
-                                 g_pts_us, 0);
+    media_status_t st =
+        AMediaCodec_queueInputBuffer(g_codec, (size_t)idx, 0, len,
+                                     g_pts_us, 0);
+    if (st != AMEDIA_OK) {
+        // a dead decoder rebuilds itself at the next key frame
+        LOGE("queueInputBuffer: %d - the decoder rebuilds at the next key",
+             (int)st);
+        g_started = false;
+        AMediaCodec_delete(g_codec);
+        g_codec = NULL;
+        return;
+    }
     g_pts_us += 33333; // the 30 fps clock the server encodes at
 }
 
