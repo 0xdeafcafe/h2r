@@ -118,8 +118,9 @@ static int make_instance(void) {
     // loader: instance extensions are enumerated before the instance.
     bool passthrough = false;
     uint32_t next = 0;
-    if (xrEnumerateInstanceExtensionProperties(NULL, 0, &next, NULL) ==
-        XR_SUCCESS) {
+    XrResult er = xrEnumerateInstanceExtensionProperties(NULL, 0, &next, NULL);
+    LOGI("xr: %u instance extensions (%d)", next, (int)er);
+    if (er == XR_SUCCESS && next > 0) {
         XrExtensionProperties *props = calloc(next, sizeof(*props));
         if (props) {
             for (unsigned i = 0; i < next; i++)
@@ -128,10 +129,13 @@ static int make_instance(void) {
             if (xrEnumerateInstanceExtensionProperties(NULL, next, &got,
                                                        props) == XR_SUCCESS)
                 for (unsigned i = 0; i < got; i++) {
-                    if (!strcmp(props[i].extensionName,
-                                XR_FB_PASSTHROUGH_EXTENSION_NAME)) {
-                        passthrough = true;
-                        break;
+                    LOGI("xr: ext %s", props[i].extensionName);
+                    if (strstr(props[i].extensionName, "passthrough") ||
+                        strstr(props[i].extensionName, "Passthrough")) {
+                        LOGI("xr: has %s", props[i].extensionName);
+                        if (!strcmp(props[i].extensionName,
+                                    XR_FB_PASSTHROUGH_EXTENSION_NAME))
+                            passthrough = true;
                     }
                 }
             free(props);

@@ -27,13 +27,18 @@ under it puts the screen in the room rather than in a void.
 
 ## Building
 
-Needs JDK 17+, the Android SDK (platform 34, build-tools 34.0.0, CMake
-3.22.1, NDK 27), and Gradle 8.9+:
+The app has no Java code, so neither has its build: `build.sh` compiles
+with the NDK's clang through CMake and packages with aapt2, zipalign
+and apksigner - no Gradle, no JVM (the one Java-shaped thing is the
+debug keystore at `~/.android/debug.keystore`):
 
 ```sh
-ANDROID_HOME=~/Library/Android/sdk gradle -p quest :app:assembleDebug
-adb install -r quest/app/build/outputs/apk/debug/app-debug.apk
+ANDROID_HOME=~/Library/Android/sdk quest/build.sh
+adb install -r quest/app/build/manual/h2quest.apk
 ```
+
+Gradle works too (`gradle -p quest :app:assembleDebug`), for those who
+want it, and produces the same app with more ceremony.
 
 The game side runs as ever:
 
