@@ -201,7 +201,8 @@ const START_CODE: [u8; 4] = [0, 0, 0, 1];
 
 /// Splits Annex-B bytes into access units at their delimiters: a unit
 /// ends where the next delimiter NAL (type 9, the `aud=1` the sidecar
-/// asks for) or a sequence or picture parameter set (7, 8) begins, so
+/// asks for) or a sequence or picture parameter set (7, 8) after a
+/// slice begins, so
 /// every ring entry ends a whole frame and a client joining the stream
 /// at any entry has the parameter sets ahead of the frame that needs
 /// them. What is left over is the start of a unit still arriving.
@@ -209,12 +210,25 @@ fn split_units(bytes: &[u8]) -> (Vec<Vec<u8>>, &[u8]) {
     let mut units = Vec::new();
     let mut start = 0usize;
     let mut at = 0usize;
+    // A parameter set heads a new unit only after a slice: behind a
+    // delimiter (x264's AUD, SPS, PPS, IDR) it stays with its key frame,
+    // so the pinned key unit carries the sets its slice needs.
+    let mut has_slice = false;
     while at + 4 < bytes.len() {
         if bytes[at..].starts_with(&START_CODE) {
             let kind = bytes[at + 4] & 0x1f;
-            if (kind == 9 || kind == 7 || kind == 8) && at > start {
+            let ends = match kind {
+                9 => true,
+                7 | 8 => has_slice,
+                _ => false,
+            };
+            if ends && at > start {
                 units.push(bytes[start..at].to_vec());
                 start = at;
+                has_slice = false;
+            }
+            if (1..=5).contains(&kind) {
+                has_slice = true;
             }
             at += 4;
         } else {
@@ -533,6 +547,24 @@ mod tests {
         assert_eq!(units.len(), 1, "{units:?}");
         assert!(rest.starts_with(&[0, 0, 0, 1, 7]), "the held entry carries the set");
         assert!(rest.ends_with(&[0, 0, 0, 1, 5, 2]), "with the key frame behind it");
+    }
+
+    #[test]
+    fn a_key_unit_keeps_its_parameter_sets() {
+        // x264's key frame: delimiter, SPS, PPS, IDR. One unit, so the
+        // pin (newest unit carrying a key) holds all four.
+        let stream = [
+            &[0, 0, 0, 1, 9, 0xf0][..],
+            &[0, 0, 0, 1, 7, 0x64][..],
+            &[0, 0, 0, 1, 8, 0xee][..],
+            &[0, 0, 0, 1, 5, 2][..],
+            &[0, 0, 0, 1, 9, 0xf0][..],
+        ]
+        .concat();
+        let (units, rest) = split_units(&stream);
+        assert_eq!(units.len(), 1, "{units:?}");
+        assert_eq!(units[0].len(), 24, "{units:?}");
+        assert_eq!(rest, &[0, 0, 0, 1, 9, 0xf0][..]);
     }
 
     #[test]
