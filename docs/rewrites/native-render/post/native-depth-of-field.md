@@ -1,7 +1,7 @@
 # Native depth of field
 
 Status: Partly built. The state, the blur steps and the weights are retail's; the split by depth is a depth test on the scene, not retail's two renders. Not yet seen on a running game.
-Code: `crates/rewrites/engine/src/depth_of_field.rs`, `glow.rs` (`depth_of_field_combiner`); `crates/rewrites/render-bridge/src/native_post.rs` (`depth_of_field`), `one_frame/late.rs`; `crates/extensions/game/src/native_post_glue.rs` (`depth_plan`); `crates/rewrites/native-render/src/glow.rs` (`Draw::lerp`, `Draw::depth`). Tests: `engine::depth_of_field::tests`, `native_post_glue::tests::the_relax_shot_draws_a_far_blur_over_the_view_beyond_the_focus`.
+Code: `crates/rewrites/engine/src/depth_of_field.rs`, `glow.rs` (`depth_of_field_combiner`); `crates/rewrites/render-bridge/src/native_post.rs` (`depth_of_field`), `one_frame/late.rs`; `crates/extensions/game/src/native_post_glue.rs` (`depth_plan`); `crates/rewrites/native-render/src/glow.rs` (`Draw::lerp`, `Draw::depth`). Tests: `engine::depth_of_field::tests`, `native_post_glue::tests::the_relax_shot_draws_a_far_blur_over_the_view_beyond_the_focus`, `native_post_glue::tests::each_side_blurs_only_its_own_half_of_the_depth`.
 Switch: `impl.render.native` (on), listed in [switches.md](../../../runtime/switches.md).
 
 A cutscene script's `cinematic_screen_effect_set_depth_of_field` blurs what is nearer or farther than a focus distance. The native post draws it after the view's scene, with the glow's blur.
@@ -33,7 +33,9 @@ The glue (`depth_plan`) turns it into `glow::Draw`s on the glow's targets 7 and 
 |---|---|
 | down-sample | view to target 7, one tap, the one-stage combiner (`glow::depth_of_field_combiner`: `[0x0048503c]` `0x11001`, `[0x00484f88]` 8, `[0x00484f8c]` `0x1800`) |
 | blur steps | `glow::blur` with `BlurArgs { steps: blur, scale: 1.0, growth: 0 }`, the blur combiner at strength 0, `y` 0 |
-| composite | the result to the view through the one-stage combiner, `Draw::lerp` the weight (constant colour over its inverse), `Draw::depth` the split: at most it for the near side, at least it for the far side |
+| composite | the result to the view through the one-stage combiner, `Draw::lerp` the weight (constant colour over its inverse), `Draw::depth` the split: the near side where the stored depth is at most it (`DrawDepth::at_or_nearer`, `GreaterEqual`), the far side where it is at least it (`DrawDepth::at_or_beyond`, `LessEqual`) |
+
+The GPU's depth test puts the fragment first: the quad sits at the split and passes where `split <op> stored`. The stored depth grows away from the eye (the scene draws `LessEqual`), so the far side's compare is `LessEqual` and the near side's `GreaterEqual`. The test `each_side_blurs_only_its_own_half_of_the_depth` checks a subject nearer than the focus and a background beyond it against both composites (`DrawDepth::passes`).
 
 A side the host cannot draw is a gap, `post: depth of field: <cause>`, logged once; `render.scene` counts `post_depth_of_field`.
 

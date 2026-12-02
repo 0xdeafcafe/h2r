@@ -158,6 +158,39 @@ pub struct DrawDepth {
     pub compare: wgpu::CompareFunction,
 }
 
+impl DrawDepth {
+    /// Passes where the stored depth is at or beyond `reference` (farther:
+    /// the scene's depth grows away from the eye, its own test
+    /// `LessEqual`). The fragment is the left operand, so the far side
+    /// is `reference <= stored`.
+    pub fn at_or_beyond(reference: f32) -> Self {
+        Self { reference, compare: wgpu::CompareFunction::LessEqual }
+    }
+
+    /// Passes where the stored depth is at or nearer than `reference`:
+    /// `reference >= stored`.
+    pub fn at_or_nearer(reference: f32) -> Self {
+        Self { reference, compare: wgpu::CompareFunction::GreaterEqual }
+    }
+
+    /// Whether a pixel whose stored depth is `stored` passes, as the GPU
+    /// tests it: the fragment (`reference`) against the stored value.
+    pub fn passes(&self, stored: f32) -> bool {
+        use wgpu::CompareFunction as C;
+        let f = self.reference;
+        match self.compare {
+            C::Never => false,
+            C::Less => f < stored,
+            C::Equal => f == stored,
+            C::LessEqual => f <= stored,
+            C::Greater => f > stored,
+            C::NotEqual => f != stored,
+            C::GreaterEqual => f >= stored,
+            C::Always => true,
+        }
+    }
+}
+
 /// The lerp composite's blend: the constant colour over its inverse, on
 /// every channel.
 pub fn lerp_blend() -> wgpu::BlendState {

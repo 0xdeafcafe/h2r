@@ -138,11 +138,14 @@ pub fn depth_plan(
 ) -> Result<Plan, String> {
     let surface = |t: u32| Surface::of_target(t, view).ok_or(format!("target {t} in the depth of field"));
     let one_stage = game_glow::depth_of_field_combiner();
+    // The GPU tests the quad's fragment (at the split) against the stored
+    // depth: the near side is the stored depth at or below the split, the
+    // far side at or above it.
     let sides = [
-        (dof.near, blurs[0], wgpu::CompareFunction::LessEqual),
-        (dof.far, blurs[1], wgpu::CompareFunction::GreaterEqual),
+        (dof.near, blurs[0], glow::DrawDepth::at_or_nearer(reference)),
+        (dof.far, blurs[1], glow::DrawDepth::at_or_beyond(reference)),
     ];
-    for (side, blur, compare) in sides {
+    for (side, blur, depth) in sides {
         let Some(side) = side else { continue };
         let blur = blur.ok_or("a side without its blur")?;
         if blur.copy.is_some() {
@@ -166,7 +169,7 @@ pub fn depth_plan(
         stages[0] = Some(surface(blur.result)?);
         frame.draws.push(Draw {
             lerp: Some(side.weight),
-            depth: Some(glow::DrawDepth { reference, compare }),
+            depth: Some(depth),
             ..draw(Surface::View, stages, one_stage.0, 1, 0.0)
         });
     }
@@ -1569,12 +1572,62 @@ mod tests {
         assert_eq!(composite.lerp, Some(0.7955));
         assert_eq!(
             composite.depth,
-            Some(glow::DrawDepth { reference, compare: wgpu::CompareFunction::GreaterEqual }),
-            "the far half is the depth at or beyond the split"
+            Some(glow::DrawDepth { reference, compare: wgpu::CompareFunction::LessEqual }),
+            "the far half is the depth at or beyond the split: the quad at the split, LessEqual the stored depth"
         );
+        let test = composite.depth.unwrap();
+        let (nearer, beyond) = (reference * 0.5, (reference * 2.0).min(1.0));
+        assert!(test.passes(beyond), "a pixel beyond the focus takes the far blur");
+        assert!(test.passes(reference), "and one at it");
+        assert!(!test.passes(nearer), "a pixel nearer than the focus stays sharp");
         assert!(plan.draws[..2].iter().all(|d| d.lerp.is_none() && d.depth.is_none()));
         assert_eq!(plan.draws[1].spread, 0.5);
         assert_eq!(plan.quad(composite).dest[2], reference, "the quad sits at the split's depth");
+    }
+
+    /// 01b's rack focus `x02_07_dof_01` (focus 1.5, both sides blurred):
+    /// the near composite blurs only what is nearer than the focus and the
+    /// far composite only what is beyond it, as the stored depth (W over
+    /// the far plane, growing away from the eye) holds them. The two
+    /// compares swapped blur the subject and leave the background sharp.
+    #[test]
+    fn each_side_blurs_only_its_own_half_of_the_depth() {
+        let side = |amount: f32| engine::depth_of_field::Side {
+            amount,
+            weight: 1.0,
+            blur: BlurArgs { source: 7, steps: amount.to_bits(), scale: 1.0f32.to_bits(), growth: 0, dest: 8, other: u32::MAX, last: u32::MAX },
+        };
+        let dof = engine::depth_of_field::Plan {
+            state: engine::depth_of_field::State { focus: 1.5, near: 1.0, far: 0.75 },
+            split: 1.5 * (1.0 / 100.0) * 16_777_215.0,
+            near: Some(side(1.0)),
+            far: Some(side(0.75)),
+        };
+        let blur = game_glow::Blur {
+            draws: vec![game_glow::BlurDraw { source: 7, dest: 8, spread: 1.0f32.to_bits() }],
+            result: 8,
+            copy: None,
+        };
+        let frame = Plan {
+            window: [0.0, 0.0, 640.0, 480.0],
+            signs: [-0.5, 0.5],
+            view: (640, 480),
+            down: (160, 120),
+            other: (160, 120),
+            draws: Vec::new(),
+        };
+        let reference = depth_reference(dof.split, 16_777_215.0);
+        let blur_combiner = game_glow::Psdef([1; game_glow::PSDEF_WORDS]);
+        let plan = depth_plan(frame, &dof, 0x12, [Some(&blur), Some(&blur)], &blur_combiner, reference).unwrap();
+        let composites: Vec<_> = plan.draws.iter().filter_map(|d| d.depth).collect();
+        assert_eq!(composites.len(), 2, "one composite a side");
+        let (near, far) = (composites[0], composites[1]);
+        // A subject at 1 world unit, the focus at 1.5, the background at 40,
+        // in stored depth (the far plane 100).
+        let at = |units: f32| depth_reference(units * (1.0 / 100.0) * 16_777_215.0, 16_777_215.0);
+        let (subject, background) = (at(1.0), at(40.0));
+        assert!(near.passes(subject) && !near.passes(background), "the near blur is the subject's");
+        assert!(far.passes(background) && !far.passes(subject), "the far blur is the background's");
     }
 
     /// The view reads as `X8` where the texture `0x00014f60` binds for it
