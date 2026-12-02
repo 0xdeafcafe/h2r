@@ -964,13 +964,14 @@ impl Glue {
         if !consume(mem) {
             return Err(refused(ReservationCause::Consumed));
         }
-        push_objects(view, ObjectsPass { slot, models: Arc::clone(&models), draws, texaccum: texaccum.map(|t| t.size) });
+        push_objects(view, ObjectsPass { slot, view: 0, models: Arc::clone(&models), draws, texaccum: texaccum.map(|t| t.size) });
         Ok(())
     }
 }
 
 /// Pushes an objects stage in view `view`'s opaque slot.
-fn push_objects(view: u32, pass: ObjectsPass) {
+fn push_objects(view: u32, mut pass: ObjectsPass) {
+    pass.view = view;
     native_render::stage::frame_builder().push(native_render::stage::FrameOp::Stage {
         slot: frame_types::SlotAt {
             slot: match pass.slot {
@@ -2646,6 +2647,8 @@ pub(crate) fn vertex_program(
 struct ObjectsPass {
     /// The view slot the run draws in ([`render_bridge::native_objects::SLOT`]).
     slot: ViewSlot,
+    /// The view it draws in, set by [`push_objects`]; the tap's label.
+    view: u32,
     models: Arc<Models>,
     /// The planned draws with their model index.
     draws: Vec<(u32, PlannedDraw)>,
@@ -2700,6 +2703,13 @@ impl native_render::stage::Stage for ObjectsPass {
 }
 
 impl ObjectsPass {
+    /// The label `render.object`'s `gpu` stage names this encode by
+    /// ([`native_render::object_tap`]).
+    fn tap_label(&self, mirror: bool) -> String {
+        let slot = if self.slot == ViewSlot::OpaqueBase { "opaque" } else { "late" };
+        format!("objects:view{}:{slot}{}", self.view, if mirror { ":mirror" } else { "" })
+    }
+
     /// Whether a draw samples the texture camera's picture (engine texture 18).
     fn wants_camera(&self) -> bool {
         self.draws.iter().any(|(_, d)| d.camera)
@@ -2725,6 +2735,7 @@ impl ObjectsPass {
             return Err("planned object indices empty");
         }
         let view = ViewInputs { size: t.size, ..*request };
+        native_render::object_tap::set_pass(Some(self.tap_label(false)));
         // The Lighting row's Dynamic value: the world stage of this view
         // wrote the sun's block ahead of its draws, so the objects' lit
         // passes take the cascades' shadow (docs/rewrites/native-render/lighting/dynamic-lighting.md,
@@ -2764,6 +2775,7 @@ impl ObjectsPass {
         // The sun's block holds the view's rows, not the mirror's: the
         // reflection keeps retail's colour, as the world's does.
         lit.set_sun_live(false);
+        native_render::object_tap::set_pass(Some(self.tap_label(true)));
         lit.draws_with_view(&t.device, &t.queue, &t.uploads, t.color_format, t.depth_format, t.size, &view,
             crate::native_world_glue::projection_factor(), &turned, accumulation, None, None, picture, true)
     }

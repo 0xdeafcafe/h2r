@@ -868,6 +868,63 @@ pub mod object_stage {
     /// What the object is lit with: its sample point, the cinematic flag,
     /// the lights, ambient and colour slots, and the scene block's lights.
     pub const LIGHTING: &str = "lighting";
+    /// What the objects stage's encode did with the object's draws: the
+    /// packets it made or why it made none. Filled once the handle is armed
+    /// (the first ask arms it) and a later frame has encoded the pass.
+    pub const GPU: &str = "gpu";
+}
+
+/// The `gpu` stage's `data`: the armed object's draws in the objects
+/// encode of one view.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct RenderObjectGpu {
+    /// Whether the handle was already armed before this ask. False on the
+    /// ask that arms it: the draws then wait for the next encode.
+    pub was_armed: bool,
+    /// The draws the encode saw, in encode order, plus those dropped
+    /// before it (plan refusals, a held pass).
+    pub draws: Vec<RenderObjectGpuDraw>,
+}
+
+/// One planned draw of the object (a part's record) and what the encode did.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct RenderObjectGpuDraw {
+    /// The encode: `objects:view0:opaque`, `objects:view0:late` (`:mirror`
+    /// in the ocean's mirror), or `objects:view0:plan` / `:held` for a draw
+    /// dropped before it.
+    pub pass: String,
+    /// `encoded` or `dropped`.
+    pub outcome: String,
+    /// Why, when `dropped`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    /// The target's size in texels, as the encode saw it (zero for a draw
+    /// dropped before it).
+    pub target: [u32; 2],
+    pub part: usize,
+    pub implementation: usize,
+    /// Indices into the model's lit programs and buffers.
+    pub program: usize,
+    pub buffer: usize,
+    /// Packets made: one per index range.
+    pub packets: usize,
+    /// Per packet: `[first_index, index_count]`.
+    pub ranges: Vec<[u32; 2]>,
+    /// Indexed packets read the vertex buffer from vertex 0.
+    pub base_vertex: i32,
+    /// The part's whole index range: `[first, count]`.
+    pub part_indices: [u32; 2],
+    /// The part's rows in the scene's node palette: `[first, count]`.
+    pub palette: [u32; 2],
+    pub cull: String,
+    pub front_face: String,
+    pub depth_write: bool,
+    pub depth_compare: String,
+    pub blend: String,
+    pub alpha_test: bool,
+    pub color_writes: u32,
+    pub stencil: bool,
+    pub stipple: bool,
 }
 
 /// One stage of the gather and what it decided for the object.
@@ -1879,6 +1936,26 @@ mod tests {
         assert_eq!(v["carried"]["side_targets"][0]["ops"]["after_lights"], 2);
         assert_eq!(v["carried"]["readbacks"]["pixel_count"], 4);
         assert_eq!(serde_json::from_value::<SceneReply>(v).unwrap(), r);
+    }
+
+    #[test]
+    fn render_object_gpu_data_round_trips_and_names_its_stage() {
+        assert_eq!(object_stage::GPU, "gpu");
+        let g = RenderObjectGpu {
+            was_armed: true,
+            draws: vec![RenderObjectGpuDraw {
+                pass: "objects:view0:opaque".into(),
+                outcome: "dropped".into(),
+                reason: Some("object pipeline pending or invalid".into()),
+                ranges: vec![[0, 36]],
+                ..Default::default()
+            }],
+        };
+        let v = serde_json::to_value(&g).unwrap();
+        assert_eq!(v["draws"][0]["ranges"][0][1], 36);
+        assert_eq!(serde_json::from_value::<RenderObjectGpu>(v).unwrap(), g);
+        let ok = serde_json::to_value(RenderObjectGpuDraw { outcome: "encoded".into(), ..Default::default() }).unwrap();
+        assert!(ok.get("reason").is_none(), "no reason, no key");
     }
 
     #[test]

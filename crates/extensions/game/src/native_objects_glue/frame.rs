@@ -523,6 +523,7 @@ impl Glue {
             // Hardware `c[20]` through the parts: the bank's register 2,
             // then what each drawn pass that declares it leaves.
             let mut row20 = layer_entry.c18.row20();
+            native_render::object_tap::begin(&format!("objects:view{}:plan", view.key.view));
             for instance in scene.instances_of(view) {
                 let model = Some(models.drawn_model(instance.model, tint))
                     .filter(|&m| lit.has(m))
@@ -557,6 +558,12 @@ impl Glue {
                     let mut draw = match planned {
                         Ok(draw) => draw,
                         Err(why) => {
+                            if native_render::object_tap::armed() == Some(instance.key.0) {
+                                native_render::object_tap::note_plan_refusal(
+                                    &format!("objects:view{}:plan", view.key.view),
+                                    format!("part {} implementation {}: the plan refused it: {why}", part.key.part, part.key.implementation),
+                                );
+                            }
                             log_render_gap(format!("model {:#x} part {:?}: {why}", instance.model, part.key));
                             continue;
                         }
@@ -602,10 +609,12 @@ impl Glue {
                 match lit.frame_pipelines_ready(&gpu, colour, depth, set) {
                     Ok(true) => {}
                     Ok(false) => {
+                        tap_held(set, view.key.view, "an object pipeline is not resident yet: the whole objects pass is held for the frame");
                         render_bridge::frame_wait::hold("objects");
                         return;
                     }
                     Err(why) => {
+                        tap_held(set, view.key.view, &format!("object pipeline: {why}: the whole objects pass is dropped for the frame"));
                         log_render_gap(format!("object pipeline: {why}"));
                         return;
                     }
@@ -668,6 +677,7 @@ impl Glue {
                 u32::from(view_index),
                 ObjectsPass {
                     slot: ViewSlot::OpaqueBase,
+                    view: 0,
                     models: Arc::clone(&models),
                     draws,
                     texaccum,
@@ -857,5 +867,18 @@ mod tests {
     fn the_sorted_handler_draws_level_0() {
         assert_eq!(item_level(SORTED_LAYER, 2), 0);
         assert_eq!(item_level(7, 2), 2);
+    }
+}
+
+/// Notes an armed object's draws in `set` as dropped before the encode
+/// (`render.object`'s `gpu` stage, [`native_render::object_tap`]).
+fn tap_held(set: &[(u32, PlannedDraw)], view: u8, why: &str) {
+    let Some(armed) = native_render::object_tap::armed() else { return };
+    let label = format!("objects:view{view}:held");
+    native_render::object_tap::begin(&label);
+    for (_, d) in set.iter().filter(|(_, d)| d.instance.0 == armed) {
+        let mut tap = d.tapped(&label, (0, 0));
+        tap.reason = Some(why.to_owned());
+        native_render::object_tap::note(tap);
     }
 }

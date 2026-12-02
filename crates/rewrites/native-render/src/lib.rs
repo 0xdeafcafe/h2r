@@ -136,6 +136,7 @@ pub mod ocean_gpu;
 #[cfg(feature = "gpu")]
 pub mod object_state;
 pub mod object_streams;
+pub mod object_tap;
 pub mod model_view;
 pub mod overlay;
 pub mod ui_fit;

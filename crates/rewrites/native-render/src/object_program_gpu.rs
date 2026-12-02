@@ -1450,6 +1450,36 @@ pub struct PlannedDraw {
 }
 
 impl PlannedDraw {
+    /// The draw as [`crate::object_tap`] records it before the encode: its
+    /// state and ranges, outcome `dropped` until the encode makes its packets.
+    pub fn tapped(&self, pass: &str, target: (u32, u32)) -> crate::object_tap::DrawTap {
+        let s = &self.state;
+        crate::object_tap::DrawTap {
+            pass: pass.to_owned(),
+            target,
+            part: self.part,
+            implementation: self.implementation,
+            program: self.program,
+            buffer: self.buffer,
+            outcome: "dropped".to_owned(),
+            reason: Some("the encode did not reach it".to_owned()),
+            packets: 0,
+            ranges: self.ranges.iter().map(|r| (r.start, r.end - r.start)).collect(),
+            base_vertex: 0,
+            part_indices: (self.indices.start, self.indices.end - self.indices.start),
+            palette: (self.scene_rows.start, self.scene_rows.end - self.scene_rows.start),
+            cull: format!("{:?}", s.primitive.cull_mode),
+            front_face: format!("{:?}", s.primitive.front_face),
+            depth_write: s.depth_write,
+            depth_compare: format!("{:?}", s.depth_compare),
+            blend: format!("{:?}", s.blend),
+            alpha_test: s.alpha_test.is_some(),
+            color_writes: u32::from(s.color_writes.bits()),
+            stencil: s.stencil.enable,
+            stipple: self.stipple.is_some(),
+        }
+    }
+
     /// Bind the pose of the scene being drawn, including the newest tick
     /// when a blend ends or the frame is captured again at 30 Hz.
     pub fn set_model_rows(&mut self, scene_rows: &[Row]) {
@@ -2419,6 +2449,42 @@ impl LitObjects {
     /// refused without its copy.
     #[allow(clippy::too_many_arguments)]
     pub fn draws_with_view(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        uploads: &gfx::ring::SubmissionUploads,
+        color_format: wgpu::TextureFormat,
+        depth_format: wgpu::TextureFormat,
+        target_size: (u32, u32),
+        view: &ViewInputs,
+        projection_factor: f32,
+        draws: &[(u32, PlannedDraw)],
+        texaccum: Option<Texaccum<'_>>,
+        view_copy: Option<Texaccum<'_>>,
+        scene_copy: Option<Texaccum<'_>>,
+        camera: Option<Texaccum<'_>>,
+        require_pipeline: bool,
+    ) -> Result<ExternalDraws, &'static str> {
+        let Some(armed) = crate::object_tap::armed() else {
+            return self.draws_with_view_inner(device, queue, uploads, color_format, depth_format, target_size, view, projection_factor, draws, texaccum, view_copy, scene_copy, camera, require_pipeline);
+        };
+        // An armed object: note its draws, then what the encode made of them
+        // ([`crate::object_tap`]).
+        let label = crate::object_tap::pass_label();
+        crate::object_tap::begin(&label);
+        for (_, d) in draws.iter().filter(|(_, d)| d.instance.0 == armed) {
+            crate::object_tap::note(d.tapped(&label, target_size));
+        }
+        let made = self.draws_with_view_inner(device, queue, uploads, color_format, depth_format, target_size, view, projection_factor, draws, texaccum, view_copy, scene_copy, camera, require_pipeline);
+        match &made {
+            Ok(_) => crate::object_tap::encoded_pass(&label),
+            Err(why) => crate::object_tap::drop_pass(&label, why),
+        }
+        made
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn draws_with_view_inner(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,

@@ -4,7 +4,7 @@
 //! verdicts are the sealed frame's page of `render_bridge::object_ledger`.
 
 use agent_proto::object_stage as stage;
-use agent_proto::{RenderObject, RenderObjectStage};
+use agent_proto::{RenderObject, RenderObjectGpu, RenderObjectGpuDraw, RenderObjectStage};
 use frame_scene::FrameScene;
 use guest_layout::GuestMemory;
 use render_bridge::native_scene_lists::{ObjectFacts, SCENE_LIGHT_WORDS, object_facts};
@@ -28,7 +28,85 @@ fn source(m: &mut dyn GuestMemory, handle: u32, view: Option<&str>) -> Result<Re
         Some(map) => crate::render_object_shaders::resolve(map, shader, implementation),
         None => Err("no map is loaded".to_owned()),
     };
-    explain_with(&scene, page.as_ref(), handle, view, facts, &shaders)
+    let mut out = explain_with(&scene, page.as_ref(), handle, view, facts, &shaders)?;
+    // The gpu stage: arm the tap for this handle (a no-op when armed) and
+    // read what the objects encode has recorded for it.
+    let was_armed = native_render::object_tap::armed() == Some(handle);
+    native_render::object_tap::arm(handle);
+    let draws = native_render::object_tap::snapshot();
+    add_gpu_stage(&mut out, &draws, was_armed);
+    Ok(out)
+}
+
+/// Appends the `gpu` stage to `out` and to each of its `views`.
+fn add_gpu_stage(out: &mut RenderObject, draws: &[native_render::object_tap::DrawTap], was_armed: bool) {
+    let mut views = std::mem::take(&mut out.views);
+    for v in std::iter::once(&mut *out).chain(views.iter_mut()) {
+        let Some(n) = v.view.rsplit(':').next().and_then(|n| n.parse::<u8>().ok()) else { continue };
+        let st = gpu_stage(draws, n, was_armed);
+        if st.verdict == "fail" && v.stopped_at.is_none() {
+            v.stopped_at = Some(st.stage.clone());
+            v.reason = Some(st.detail.clone());
+        }
+        v.stages.push(st);
+    }
+    out.views = views;
+}
+
+/// The `gpu` stage for view `view`: the recorded draws whose pass is that
+/// view's.
+fn gpu_stage(draws: &[native_render::object_tap::DrawTap], view: u8, was_armed: bool) -> RenderObjectStage {
+    let prefix = format!("objects:view{view}:");
+    let mine: Vec<RenderObjectGpuDraw> = draws
+        .iter()
+        .filter(|d| d.pass.starts_with(&prefix))
+        .map(|d| RenderObjectGpuDraw {
+            pass: d.pass.clone(),
+            outcome: d.outcome.clone(),
+            reason: d.reason.clone(),
+            target: [d.target.0, d.target.1],
+            part: d.part,
+            implementation: d.implementation,
+            program: d.program,
+            buffer: d.buffer,
+            packets: d.packets,
+            ranges: d.ranges.iter().map(|&(a, b)| [a, b]).collect(),
+            base_vertex: d.base_vertex,
+            part_indices: [d.part_indices.0, d.part_indices.1],
+            palette: [d.palette.0, d.palette.1],
+            cull: d.cull.clone(),
+            front_face: d.front_face.clone(),
+            depth_write: d.depth_write,
+            depth_compare: d.depth_compare.clone(),
+            blend: d.blend.clone(),
+            alpha_test: d.alpha_test,
+            color_writes: d.color_writes,
+            stencil: d.stencil,
+            stipple: d.stipple,
+        })
+        .collect();
+    let encoded = mine.iter().filter(|d| d.outcome == "encoded").count();
+    let data = serde_json::to_value(RenderObjectGpu { was_armed, draws: mine.clone() }).unwrap_or(Value::Null);
+    if mine.is_empty() {
+        let detail = if was_armed {
+            "armed, and no draw of this object reached the objects encode or the plan since: its parts did not become draws, or the pass did not run".to_owned()
+        } else {
+            "armed by this ask: the next frame that encodes the objects pass fills this stage; ask again".to_owned()
+        };
+        return st(stage::GPU, "unknown", detail, data);
+    }
+    let mut detail = format!("{encoded} of {} draw(s) encoded", mine.len());
+    for d in &mine {
+        detail.push_str(&format!("; part {} {} in {}", d.part, d.outcome, d.pass));
+        match &d.reason {
+            Some(r) => detail.push_str(&format!(" ({r})")),
+            None => detail.push_str(&format!(
+                ": {} packet(s), program {}, cull {}, blend {}",
+                d.packets, d.program, d.cull, d.blend
+            )),
+        }
+    }
+    st(stage::GPU, if encoded > 0 { "pass" } else { "fail" }, detail, data)
 }
 
 /// A part's material: the shader datum and the layer-3 implementation its
@@ -775,5 +853,41 @@ mod tests {
         let list = r.stages.iter().find(|s| s.stage == "object_list").unwrap();
         assert_eq!(list.data["visible_cluster_list"], json!([3, 4]));
         assert_eq!(list.data["start_cluster"], json!(3));
+    }
+    #[test]
+    fn the_gpu_stage_reports_encoded_and_dropped_draws_per_view() {
+        use native_render::object_tap::DrawTap;
+        let s = scene(&[0xe591_027a], &[(0xe591_027a, 1)]);
+        let mut out = explain(&s, None, 0xe591_027a, None, Ok(facts(3))).unwrap();
+        // Nothing recorded: armed by this ask.
+        add_gpu_stage(&mut out, &[], false);
+        let g = out.stages.last().unwrap();
+        assert_eq!((g.stage.as_str(), g.verdict.as_str()), ("gpu", "unknown"));
+        assert!(g.detail.contains("armed by this ask"));
+        // One encoded draw in this view, one dropped in another.
+        let encoded = DrawTap {
+            pass: "objects:view0:opaque".into(),
+            outcome: "encoded".into(),
+            packets: 1,
+            ranges: vec![(0, 36)],
+            target: (640, 480),
+            ..Default::default()
+        };
+        let other = DrawTap { pass: "objects:view1:opaque".into(), outcome: "dropped".into(), reason: Some("x".into()), ..Default::default() };
+        let mut out = explain(&s, None, 0xe591_027a, None, Ok(facts(3))).unwrap();
+        add_gpu_stage(&mut out, &[encoded.clone(), other], true);
+        let g = out.stages.last().unwrap();
+        assert_eq!(g.verdict, "pass");
+        let data: RenderObjectGpu = serde_json::from_value(g.data.clone()).unwrap();
+        assert!(data.was_armed);
+        assert_eq!(data.draws.len(), 1, "only this view's draws");
+        assert_eq!(data.draws[0].ranges, vec![[0, 36]]);
+        assert_eq!(data.draws[0].target, [640, 480]);
+        // Every draw dropped: the stage fails and names the stop.
+        let dropped = DrawTap { outcome: "dropped".into(), reason: Some("object pipeline pending or invalid".into()), ..encoded };
+        let mut out = explain(&s, None, 0xe591_027a, None, Ok(facts(3))).unwrap();
+        add_gpu_stage(&mut out, &[dropped], true);
+        assert_eq!(out.stages.last().unwrap().verdict, "fail");
+        assert!(out.reason.as_deref().unwrap_or("").contains("pipeline pending"));
     }
 }
