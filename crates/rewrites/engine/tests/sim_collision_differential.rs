@@ -56,6 +56,10 @@ mod mopp_box_walk;
 mod mopp_ray_walk;
 #[path = "sim_collision_differential/vertices_cast.rs"]
 mod vertices_cast;
+#[path = "sim_collision_differential/convex_casts.rs"]
+mod convex_casts;
+#[path = "sim_collision_differential/capsule_cast.rs"]
+mod capsule_cast;
 #[path = "sim_collision_differential/sphere.rs"]
 mod sphere;
 #[path = "sim_collision_differential/geometry.rs"]

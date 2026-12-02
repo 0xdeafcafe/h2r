@@ -639,3 +639,6 @@ fn a_misaligned_plane_array_faults_as_movaps_would() {
     let mut fp = Fp::guest(0x1f80);
     assert_eq!(vertices_cast(&g, &mut fp, &X87::new(0x027f), SHAPE, INPUT, f(1.0)), Err(Bail::Fault));
 }
+
+mod capsule;
+mod shapes;

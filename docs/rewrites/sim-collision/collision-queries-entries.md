@@ -197,7 +197,7 @@ No callback runs in the guest. A slot that resolves anywhere else is
 | | `0x2fc1d0` | a list collection (`0x455e00`, `0x455fc0`; an array of eight-byte elements at `+0x0c`) | returns `[[coll+0x0c] + key * 8]`, the element's shape; the buffer is untouched |
 | | `0x1ee4d0` | an object BSP (`0x456194`, tree `0x455f58`) | the surface polygon, owner `+0x30` |
 | | `0x244bb0` | instanced geometry (`0x459e0c`, entry E's tree) | the shape `0x459de4` naming `+0x0c` and the key |
-| child `vt[+0x24]` | `0x2df110` | a convex shape: the polygon `0x4560b8`, the convex vertices shape | its `vt[+0x20]` casts at the collector's fraction (rows below); a hit's normal is turned by `[body+8] + 0x20` |
+| child `vt[+0x24]` | `0x2df110` | a convex shape: the polygon `0x4560b8`, the convex vertices shape, the sphere, capsule, box and triangle, the sweep shape | its `vt[+0x20]` casts at the collector's fraction (rows below); a hit's normal is turned by `[body+8] + 0x20` |
 | | `0x2dae30` | the empty shape | returns |
 | | `0x244be0` | an instance key's shape | a hit at fraction one to the collector |
 | | `0x2deb20` | the transform shape `0x4553f0` | both ray ends into the child's space (`R^T (p - t)`, packed); a body for the child whose motion composes the body's with the shape's (`0x2da450`); the child's ray with the same collector |
@@ -206,6 +206,12 @@ No callback runs in the guest. A slot that resolves anywhere else is
 | | `0x2df720` | a MOPP tree shape | entry I again, below this frame, with the shape's collection and code and no filter (`0x2df670`) |
 | convex `vt[+0x20]` | `0x1edf50` | the polygon `0x4560b8` | the polygon cast (below) |
 | | `0x2fd5c0` | the convex vertices shape: Havok's `0x455d48` and Halo's `0x456008`, a `phmo` polyhedron (shape type 4, built by `0x1ea9c0`) | the vertices cast (below) |
+| | `0x2deda0` | the sphere: Havok's `0x455418` and Halo's `0x4554c0`, a `phmo` sphere (type 0); radius `+0x0c` | the sphere cast (below) |
+| | `0x2de1b0` | the capsule: Havok's `0x455458` and Halo's `0x455500`, a `phmo` pill (type 1); radius `+0x0c`, axis `+0x10` to `+0x20` | the capsule cast (below) |
+| | `0x2fe550` | the box: Havok's `0x455d88` and Halo's `0x455ef0`, a `phmo` box (type 2); half extents `+0x10` | the box cast (below) |
+| | `0x2fcc80` | the triangle: Havok's `0x455e78` and Halo's `0x456048`, a `phmo` triangle (type 3); vertices `+0x10`, `+0x20`, `+0x30` | the triangle cast (below) |
+| | `0x2dbe90` | `hkConvexSweepShape` (`0x4122f0`, child `+0x30`) | the child's `vt[+0x20]` with the same arguments |
+| | `0x32131e` | `_purecall`: the abstract `hkConvexShape` (`0x455388`), a shape mid-construction or destruction | refused (`data`); retail ends with R6025 |
 | collector `vt[0]` | `0x1829b0` | Halo's phantom ray collector (`0x453b88`, from `0x182800`) | keeps a facing hit below one and its result's fraction, not on the ignored object |
 | | `0x244c10` | entry E's instance collector (`0x459e48`) | marks the key, then the placement test `0x1691a0` (the same code as E's native trace, `instance::placement`) and the fraction update (steps 1 to 4 under [entry E](#entry-e---instance-trace-of-one-cluster)) |
 
@@ -232,7 +238,57 @@ entry misses. A hit is an entry at or past zero, written as the whole plane
 (its `d` in lane 3), key -1 and the entry fraction. The port
 (`callbacks::vertices_cast`) runs the x87 on `det::X87` under the guest's
 control word for any operand and puts its exception flags in the status
-word.
+word. The casts below do the same (`callbacks::convex_cast` dispatches
+them), with the SSE lane-exact on `Fp::guest`, packed operations over all
+four lanes.
+
+The sphere cast `0x2deda0` (about the origin) takes `d = to - from` and
+`b = d.from`; a ray not heading in (`b` not below zero) misses. When
+`|d|^2 r^2 * [0x412430] (100) < b^2` it centres the root on the ray's
+closest point (at `-b / |d|^2`; a ray shorter than the radius misses),
+otherwise on `from`. The root must be below one and not negative. A hit is
+the point at it over the radius (all four lanes), key -1 and the root; the
+hit's earlier fraction is not read.
+
+The capsule cast `0x2de1b0` misses when the start is within the radius of
+its closest point on the axis (`0x2ddfc0`) or the ray's line passes
+farther than the radius from the axis's (`0x2dddf0`). The cylinder entry
+`s - sqrt(r^2 - dist^2) / |d_perp|` (the unit axis and `1/|d_perp|` by
+`rsqrtss` and one Newton step) over one misses.
+
+An entry not below zero whose point projects strictly inside the axis is
+a side hit: the point's offset from the axis, normalised, key -1 and the
+entry. Otherwise, unless the start lies outside the radius of its axis
+point and the entry is below zero, the ray relative to an end (`+0x20`
+when the entry point's height along the axis is above zero or unordered,
+else `+0x10`) goes to the sphere cast on a sphere on the stack. That
+sphere's destructor (`0xdc370`) looks its stack address up in the property
+map at `[0x48011c]` when its unwritten `+4` word has bit 15 set; the port
+refuses (`data`) if the map holds it, as retail would free the entry.
+
+The box cast `0x2fe550` sorts both ends against `h` and `-h` with
+`cmpleps`: both beyond one face, or `from` inside, miss. Per crossed face,
+`+` faces first, z to x, the x87 takes `t = a / (a - b)` from the ends'
+heights above it. From outside it raises the entry (from 0) to `t` when
+not below it and takes that axis's sign as the normal; from inside it
+lowers the exit (the hit's fraction) unless it is already below.
+
+An exit below the entry misses. A hit is the axis normal, key -1 and the
+entry. A NaN crossing never enters; retail then hands on the normal its
+stack held, which the port refuses (`data`).
+
+The triangle cast `0x2fcc80` takes `n = (v1 - v0) x (v2 - v0)`; the ends'
+heights `s`, `e` above the plane must straddle it, or `s` be zero and `e`
+not. `t = s / (s - e)` must be below the hit's fraction, and the point at
+it inside each edge by `|n|^2 * [0x45ddfc]` (`-1e-4`). A hit is `n`,
+negated unless `s > 0`, scaled by `rsqrtss` and one Newton step, key -1
+and `t`.
+
+The engine differentials (`sim_collision_differential::convex_casts`,
+`capsule_cast` and `vertices_cast`) run each cast against the lifted
+original on 6000 random cases (NaN, infinite, subnormal, huge and tiny
+operands, every precision control, several MXCSRs) and compare the out
+byte, the hit record, the MXCSR and the x87 flags.
 
 The nesting rays (`0x2deb20`, `0x2fc0a0`, `0x2fe1c0`, `0x2df720`) keep their locals
 at retail's stack addresses below the callee's ESP, because the nested
@@ -244,8 +300,9 @@ Not ported, each named when reached: the level's other key types
 (`0x1ef070`), the type-2 destructor, any other child ray (the shape vtables at `0x455e44` and `0x456088`
 hold `0x2fc980`, a shape whose ray goes through its own `vt[+0x20]` and a
 packed transform; the collections' own ray `0x2fbe90`, the large
-collection walk, is reached when a collection is itself a child),
-convex cast or collector.
+collection walk, is reached when a collection is itself a child), other
+convex cast (every `vt[+0x20]` the XBE's convex vtables hold is in the
+table) or collector.
 
 ### The float interpreter, standalone
 

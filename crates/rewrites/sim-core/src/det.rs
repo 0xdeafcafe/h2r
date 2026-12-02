@@ -303,6 +303,44 @@ impl Fp {
     pub fn mul4(&mut self, a: Vec4, b: Vec4) -> Vec4 {
         self.packed(Op::Mul, a, b)
     }
+
+    /// `sqrtss`: the correctly rounded root. Off the fast path (a negative,
+    /// NaN, infinite or subnormal operand) only [`Fp::guest`] models it.
+    #[inline]
+    pub fn sqrt(&mut self, a: u32) -> u32 {
+        let fast = lanes::ordinary1(a) && a >> 31 == 0;
+        let host = f32::from_bits(a).sqrt().to_bits();
+        if let Some(m) = self.guest
+            && !(fast && fast_env(m))
+            && (fast || !self.strict)
+        {
+            return self.model(m, host, |m| simd::sqrtss(m, 0, a).map(|r| r as u32));
+        }
+        self.ok &= fast;
+        host
+    }
+
+    /// `cmpleps a, b`: each lane all ones when `a <= b`, else zero
+    /// (unordered is false). The compare signals: under [`Fp::guest`] a NaN
+    /// lane raises IE and a subnormal DE; otherwise every lane must pass
+    /// [`Fp::check_compared`].
+    #[inline]
+    pub fn cmple4(&mut self, a: Vec4, b: Vec4) -> Vec4 {
+        let host = std::array::from_fn(|i| if f32::from_bits(a[i]) <= f32::from_bits(b[i]) { u32::MAX } else { 0 });
+        if let Some(m) = self.guest
+            && !self.strict
+        {
+            let pack = |v: Vec4| v.iter().rev().fold(0u128, |bits, &x| (bits << 32) | u128::from(x));
+            return self.model(m, host, |m| {
+                simd::cmpps(m, pack(a), pack(b), 2).map(|r| std::array::from_fn(|i| (r >> (32 * i)) as u32))
+            });
+        }
+        for i in 0..4 {
+            self.check_compared(a[i]);
+            self.check_compared(b[i]);
+        }
+        host
+    }
 }
 
 /// `rsqrtss`/`rsqrtps` per lane: the Pentium III estimate. Raises nothing.

@@ -24,17 +24,23 @@
 //! | child `vt[+0x24]` | `0x002df720`, a MOPP tree shape: entry I again | [`tree_ray`] |
 //! | convex `vt[+0x20]` | `0x001edf50`, the structure polygon | [`polygon_cast`] |
 //! | convex `vt[+0x20]` | `0x002fd5c0`, the convex vertices shape (vtables `0x00455d48`, `0x00456008`: a `phmo` polyhedron) | [`vertices_cast`] |
+//! | convex `vt[+0x20]` | `0x002deda0`, the sphere (`0x00455418`, `0x004554c0`: a `phmo` sphere) | [`sphere_cast`] |
+//! | convex `vt[+0x20]` | `0x002de1b0`, the capsule (`0x00455458`, `0x00455500`: a `phmo` pill) | [`capsule_cast`] |
+//! | convex `vt[+0x20]` | `0x002fe550`, the box (`0x00455d88`, `0x00455ef0`: a `phmo` box) | [`box_cast`] |
+//! | convex `vt[+0x20]` | `0x002fcc80`, the triangle (`0x00455e78`, `0x00456048`: a `phmo` triangle) | [`triangle_cast`] |
+//! | convex `vt[+0x20]` | `0x002dbe90`, `hkConvexSweepShape` (`0x004122f0`) | its child's (`+0x30`), in [`convex_cast`] |
+//! | convex `vt[+0x20]` | `0x0032131e`, `_purecall` of the abstract `hkConvexShape` (`0x00455388`) | refused (`data`) |
 //! | collector `vt[0]` | `0x001829b0`, Halo's phantom ray collector (vtable `0x00453b88`) | [`phantom_collector`] |
 //! | collector `vt[0]` | `0x00244c10`, entry E's instance collector (vtable `0x00459e48`) | [`instance_collector`] |
 //!
 //! SSE runs through [`Fp::guest`] under the guest's MXCSR, which gains the
 //! flags it raises. The polygon's x87 length runs in the guest's precision
 //! and declines (`float`) on an operand or result off the normal range;
-//! its x87 status word is not modelled, as for the walk. The vertices
-//! cast's x87 runs on [`X87`] under the guest's control word for any
+//! its x87 status word is not modelled, as for the walk. The other convex
+//! casts' x87 runs on [`X87`] under the guest's control word for any
 //! operand, and its exception flags go to the status word. Stack scratch the
 //! callees keep below the entry ESP (hit records, the polygon's projected
-//! ring) is dead at I's return and stays in Rust; the shapes the children
+//! ring, the capsule's end sphere) is dead at I's return and stays in Rust; the shapes the children
 //! build go into the buffer the walk passes, as retail's do. The shapes
 //! that nest (the transform, the wrapper, the tree) keep their locals in
 //! guest memory at retail's stack addresses below the callee's ESP
@@ -53,6 +59,11 @@ use sim_havok::mem::{Journal, Words};
 use sim_havok::structure::{self, Args, Fallback};
 use std::cmp::Ordering;
 
+mod capsule;
+mod shapes;
+pub use capsule::{capsule_cast, capsule_cast_keyed, sphere_key};
+pub use shapes::{box_cast, sphere_cast, sphere_ray, triangle_cast};
+
 /// The addresses the slots resolve to, and the data they read.
 pub mod target {
     pub const GROUP_FILTER: u32 = 0x002d_f8f0;
@@ -66,6 +77,19 @@ pub mod target {
     pub const POLYGON_CAST: u32 = 0x001e_df50;
     /// The convex vertices shape's cast (vtables `0x00455d48`, `0x00456008`).
     pub const VERTICES_CAST: u32 = 0x002f_d5c0;
+    /// The sphere's cast (Havok's vtable `0x00455418`, Halo's `0x004554c0`).
+    pub const SPHERE_CAST: u32 = 0x002d_eda0;
+    /// The capsule's cast (Havok's vtable `0x00455458`, Halo's pill `0x00455500`).
+    pub const CAPSULE_CAST: u32 = 0x002d_e1b0;
+    /// The box's cast (Havok's vtable `0x00455d88`, Halo's `0x00455ef0`).
+    pub const BOX_CAST: u32 = 0x002f_e550;
+    /// The triangle's cast (Havok's vtable `0x00455e78`, Halo's `0x00456048`).
+    pub const TRIANGLE_CAST: u32 = 0x002f_cc80;
+    /// `hkConvexSweepShape`'s cast (vtable `0x004122f0`): its child's.
+    pub const SWEEP_CAST: u32 = 0x002d_be90;
+    /// `_purecall`, `vt[+0x20]` of the abstract `hkConvexShape` (vtable
+    /// `0x00455388`). Never a cast: retail ends the game with R6025.
+    pub const PURE_CALL: u32 = 0x0032_131e;
     pub const PHANTOM_COLLECTOR: u32 = 0x0018_29b0;
     pub const TRANSFORM_RAY: u32 = 0x002d_eb20;
     pub const WRAPPER_RAY: u32 = 0x002f_c0a0;
@@ -117,6 +141,13 @@ pub mod data {
     /// The projection rows, `(2 * axis + flip) * 6` bytes in: `u`, `v` as
     /// `i16`.
     pub const PROJECTION: u32 = 0x0044_0b94;
+    /// `[1, 1, 1, 1]`, `100.0` and `[-0.0; 4]` (the sign mask), as the
+    /// convex casts read them.
+    pub const ONES: u32 = 0x0041_2420;
+    pub const HUNDRED: u32 = 0x0041_2430;
+    pub const SIGNS: u32 = 0x0041_24a0;
+    /// The triangle cast's edge tolerance, `-1e-4`, times `|n|^2`.
+    pub const EDGE_TOLERANCE: u32 = 0x0045_ddfc;
     /// The polygon cast's projected ring sits `0x40` below its entry ESP,
     /// eight bytes a vertex: a ninth would overwrite its return address.
     /// The port casts longer rings whole, up to `structure::MAX_RING`.
@@ -247,7 +278,7 @@ pub fn shape_ray(
         target::EMPTY_RAY => c.eax.unwrap_or(c.shape),
         target::CONVEX_RAY => {
             let precision = Precision::from_control(cpu.x87.control)?;
-            convex_ray(g, world, cpu, fp, precision, c.shape, c.input, c.body, c.collector)?
+            convex_ray(g, world, cpu, fp, precision, c.shape, c.input, c.body, c.collector, c.esp)?
         }
         target::INSTANCE_RAY => instance_ray(g, world, cpu, fp, c.body, c.collector)?,
         target::TRANSFORM_RAY => transform_ray(g, world, cpu, fp, c)?,
@@ -850,18 +881,15 @@ pub fn convex_ray(
     input: u32,
     body: u32,
     collector: u32,
+    esp: u32,
 ) -> Result<u32, Bail> {
     let fraction = rd(g, collector.wrapping_add(4))?;
-    let hit = match method(g, shape, 0x20)? {
-        target::POLYGON_CAST => polygon_cast(&*g, fp, precision, shape, input, fraction)?,
-        target::VERTICES_CAST => {
-            let fpu = X87::new(cpu.x87.control);
-            let hit = vertices_cast(&*g, fp, &fpu, shape, input, fraction)?;
-            cpu.x87.status |= fpu.flags() & 0x3f;
-            hit
-        }
-        other => unimplemented!("collision: mopp_ray: convex ray cast {other:#010x}"),
-    };
+    let fpu = X87::new(cpu.x87.control);
+    // `0x002df110`'s frame: `push ebp`, aligned down, `0x2c` and `esi`, the
+    // three arguments and the return address.
+    let cast_esp = (esp.wrapping_sub(4) & !0xf).wrapping_sub(0x40);
+    let hit = convex_cast(&*g, fp, &fpu, precision, shape, input, fraction, cast_esp)?;
+    cpu.x87.status |= fpu.flags() & 0x3f;
     let Some(mut hit) = hit else { return Ok(0) };
     hit.key = rd(g, body.wrapping_add(4))?;
     let basis = rd(g, body.wrapping_add(8))?.wrapping_add(0x20);
@@ -877,6 +905,54 @@ pub fn convex_ray(
     }
     hit.normal = out;
     collect(g, world, cpu, fp, collector, body, &hit)
+}
+
+/// How many `hkConvexSweepShape`s a cast passes through before it refuses:
+/// retail would follow a cycle until its stack ran out.
+const MAX_SWEEP_DEPTH: u32 = 16;
+
+/// A convex shape's `vt[+0x20]` (out, input, hit; `ret 0xc`) by its
+/// address: `fraction` is the hit's `+0x14` as the caller left it, `esp`
+/// the cast's ESP at its first instruction (the capsule's destructor reads
+/// its stack sphere's address). The x87 casts run on `fpu`.
+#[allow(clippy::too_many_arguments)]
+pub fn convex_cast(
+    g: &impl Memory,
+    fp: &mut Fp,
+    fpu: &X87,
+    precision: Precision,
+    shape: u32,
+    input: u32,
+    fraction: u32,
+    esp: u32,
+) -> Result<Option<Hit>, Bail> {
+    let (mut shape, mut esp) = (shape, esp);
+    for _ in 0..=MAX_SWEEP_DEPTH {
+        return match method(g, shape, 0x20)? {
+            target::POLYGON_CAST => polygon_cast(g, fp, precision, shape, input, fraction),
+            target::VERTICES_CAST => vertices_cast(g, fp, fpu, shape, input, fraction),
+            target::SPHERE_CAST => sphere_cast(g, fp, fpu, shape, input),
+            target::CAPSULE_CAST => capsule_cast_keyed(g, fp, fpu, shape, input, Some(sphere_key(esp))),
+            target::BOX_CAST => box_cast(g, fp, fpu, shape, input, fraction),
+            target::TRIANGLE_CAST => triangle_cast(g, fp, fpu, shape, input, fraction),
+            // `0x002dbe90`: the child's cast at `+0x30`, same arguments,
+            // below `esi`, the three arguments and the return address.
+            target::SWEEP_CAST => {
+                shape = rd(g, shape.wrapping_add(0x30))?;
+                esp = esp.wrapping_sub(0x14);
+                continue;
+            }
+            target::PURE_CALL => Err(data_bail(
+                "convex_ray 0x002df110",
+                format_args!(
+                    "shape {shape:#010x} has the abstract hkConvexShape's vtable {:#010x}: its cast is _purecall 0x0032131e, which ends retail with R6025",
+                    rd(g, shape)?
+                ),
+            )),
+            other => unimplemented!("collision: mopp_ray: convex ray cast {other:#010x}"),
+        };
+    }
+    Err(data_bail("convex_ray 0x002df110", format_args!("more than {MAX_SWEEP_DEPTH} nested sweep shapes at {shape:#010x}")))
 }
 
 /// `ucomiss`: a NaN operand declines rather than modelling which raise IE.
