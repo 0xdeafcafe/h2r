@@ -3754,10 +3754,12 @@ pub fn lit_model(
             let why = if reasons.is_empty() { "no implementation".to_string() } else { reasons.join("; ") };
             if level == 0 {
                 out.refused.push((m, why));
-            } else {
-                out.layer_refused.push((m, crate::look::LIGHTMAP_LAYER as u8, format!("level {level}: {why}")));
+                continue;
             }
-            continue;
+            // A later level that compiled nothing still makes its parts,
+            // with no program: an item at that level plans no draw and
+            // says so, rather than drawing the lower level's pass.
+            out.layer_refused.push((m, crate::look::LIGHTMAP_LAYER as u8, format!("level {level}: {why}")));
         }
         let mut by_section: Vec<[Option<(usize, usize)>; IMPLEMENTATIONS]> = Vec::with_capacity(secs.len());
         let mut lit_by_section: Vec<[Option<(usize, usize)>; IMPLEMENTATIONS]> = Vec::with_capacity(secs.len());
@@ -4861,6 +4863,63 @@ mod tests {
         assert!(!makes_target_copy(PartFlags::SHADER_FLAG, [Some(&copying)]), "the frame's copy made");
         assert!(!makes_target_copy(PartFlags::TARGET_UNCOPIED, [Some(&copying)]), "no shader flag, no call");
         assert!(!makes_target_copy(pending | PartFlags::STRUCTURE_PARAMETERS, [Some(&plain)]), "an upload is not a copy");
+    }
+
+    /// A scene part's level (`frame_scene::PartDraw::level`, set by
+    /// `push_part_at_level`) picks the layer-3 program the planned draw
+    /// takes: level 0 the one over layer 1's depth (EQUAL, no write), level 1
+    /// the one writing its own, and a level with no part of its own the
+    /// nearest lower level's.
+    #[test]
+    fn a_scene_parts_level_picks_the_program_its_planned_draw_takes() {
+        use frame_scene::{InstanceInput, InstanceKey, NodeMatrix, PartFlags, RenderCamera, SceneBuilder, SceneId, Stamp, ViewKey, ViewKind};
+        let Ok(ctx) = gfx::GfxContext::headless() else { return };
+        let equal = equal_pass(0);
+        let mut writing = equal_pass(0);
+        writing.implementation.render_states = vec![
+            state(RenderStateType::AlphaBlendEnable, 0),
+            state(RenderStateType::ZWriteEnable, 1),
+        ];
+        let registers: Vec<_> = (0u8..16).filter(|i| equal.program.inputs & (1u16 << i) != 0).collect();
+        let buffer = LitBufferInput {
+            vertices: vec![[0; SLOT]; 3 * registers.len()],
+            formats: vec![Attribute::Float(4); registers.len()],
+            registers, indices: vec![0, 1, 2],
+        };
+        let program = |pass| LitProgramInput { source_map: None, pass, images: Default::default(), layered: Default::default(), frames: Default::default(), layered_frames: Default::default() };
+        let at = |level, program| LitPart { level, ..part(0, 0, [Some((program, 0)), None, None, None, None]) };
+        let mut objects = LitObjects::new(&ctx.device);
+        assert!(objects.add_model(&ctx.device, &ctx.queue, 7, LitModelInput {
+            layer_refused: Default::default(),
+            programs: vec![program(equal), program(writing)],
+            buffers: vec![buffer],
+            parts: vec![at(0, 0), at(1, 1)],
+            layers: Vec::new(),
+        }));
+        let mut b = SceneBuilder::default();
+        b.begin(SceneId { map_epoch: 1, frame: 1, tick: 1 });
+        let camera = RenderCamera {
+            position: [0.0; 3], forward: [1.0, 0.0, 0.0], up: [0.0, 0.0, 1.0], fov: 1.0,
+            projection_xy: None, viewport: [0, 0, 640, 480], near: 0.1, far: 100.0,
+        };
+        b.open_view(ViewKey { kind: ViewKind::Game, player: 0, view: 0 }, camera).unwrap();
+        let nodes = [NodeMatrix::IDENTITY];
+        let f = frame();
+        let i = b.push_instance(InstanceInput {
+            key: InstanceKey(1), definition: 2, model: 7, nodes: &nodes, sphere: f.sphere, lighting: f.lighting, defaults: f.defaults,
+        }).unwrap();
+        let k = key(0, 0, 0);
+        for (slot, level) in [0u8, 1, 2].into_iter().enumerate() {
+            b.push_part_at_level(i, slot as u32, k, 3, PartFlags::NONE, None, None, level, &[[0.0; 4]; 3]).unwrap();
+        }
+        let scene = b.seal(Stamp::default()).unwrap();
+        let drawn = |n: usize| {
+            let draw = objects.plan_part_of(7, &scene, &scene.instances[0], &scene.parts[n], &entry(), None, None, false, None).unwrap();
+            (draw.program, draw.state.depth_write, draw.state.depth_compare)
+        };
+        assert_eq!(drawn(0), (0, false, wgpu::CompareFunction::Equal), "level 0");
+        assert_eq!(drawn(1), (1, true, wgpu::CompareFunction::LessEqual), "level 1");
+        assert_eq!(drawn(2), (1, true, wgpu::CompareFunction::LessEqual), "level 2 has no part: level 1's");
     }
 
     /// The device at the layer-3 call: W-buffered, LessEqual written,

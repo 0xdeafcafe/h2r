@@ -2504,6 +2504,13 @@ fn lit_parts(o: &mut Opened, geo: &RenderModelGeometry, materials: &HashMap<u16,
     for (material, implementation, why) in &build.implementation_refused {
         log_implementation_refusal(*material, *implementation, why);
     }
+    // A later shader level of layer 3 that did not compile leaves its
+    // items with no draw; the reason is named here.
+    for (material, layer, why) in &build.layer_refused {
+        if usize::from(*layer) == look::LIGHTMAP_LAYER {
+            logging::warn!(target: "native_objects", "material {material} layer 3 {why} (items at that level draw nothing)");
+        }
+    }
     // A record can override any drawn part, including one whose own
     // material has no base pass.
     if (!overrides.is_empty() || o.hologram_material.is_some()) && sections.iter().any(|s| !s.parts.is_empty()) {
