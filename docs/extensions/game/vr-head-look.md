@@ -246,7 +246,8 @@ beyond it, spent once per change, turned back on leaving).
 With a pose held, the retail HUD art is kept and drawn on a head-locked
 plane, the reticle stands at the firing ray's world point, and a scope
 zooms only inside its ring (`native-render/src/immersive.rs`,
-`ui_fit::place_hud`, `game::hud_overlay::OverlayPass::record`).
+`ui_fit::place_hud`, `game::hud_overlay::OverlayPass::record`,
+`game::aim_hit`).
 
 | Piece | Rule |
 |---|---|
@@ -255,28 +256,55 @@ zooms only inside its ring (`native-render/src/immersive.rs`,
 | Reticle | the widget at the centre anchor is marked (`OverlayItem::reticle`, set in `hud_native::draw_widget`). `reticle_ndc` projects the world point of the firing ray (the retail aim camera's ray, `aim_distance` world units out; a miss, `f32::INFINITY`, is the direction alone) through each eye, and `HudPlacement::reticle_shift` moves the art from the plane's centre to it: the reticles converge at the hit distance, and at infinity they coincide |
 | Floating | no pose means no `HudPlacement` (`hud_placement()` is `None`): the overlay pass is the same code path and draws what it drew before |
 
-The firing ray's hit distance is a sim read not yet wired
-(`set_aim_distance`, the player unit's aim-ray collision result);
-until it is, the reticle stands `AIM_STUB` (30 world units) along the aim
-ray. The navpoint and waypoint markers keep their retail screen
-position on the plane; placing them by their world points per eye wants
-each tracked widget's world point (its anchor's projected point is the
-retail screen one).
+Aim hit. `game::aim_hit` casts the player unit's firing ray each tick
+(`head_look_glue`'s tick row, only with a pose held) and hands its hit
+distance to `immersive::set_aim_distance`; a miss is infinity. The ray is
+the one the shot aim `0x001a4c00` casts at `0x001a4ed7` through collision
+entry J `0x001697c0` (`engine::sim_seats::aim::shot`): start the unit's
+sight point (`0x000cafc0`, `h1_hud_text::weapon::origin::eye`), delta the
+unit's aiming vector (`unit +0x168`) times the float at `0x0045dd60`,
+flags the immediate at `0x001a4ece`, and the unit's root handle's low word
+ignored. It runs read-only through `sim_collision::queries::abi::query::trace`
+(the planner `collision.trace` runs), so the simulation sees nothing. With
+no unit, or a cast the planner declines (a logged `aim_hit` error), the
+reticle stands `AIM_STUB` (30 world units) along the aim ray.
+
+Markers. A navpoint's arrow and outline and a waypoint marker are guest
+quads (`OverlayKind::Navpoint`, `Waypoint`); `HudTagQuad::tracked` marks
+them and `hud_native::draw` sets `OverlayItem::marker` on their items. The
+HUD holds no world point for them (the guest projects the point and draws
+the quad at the projection), so the placement unprojects the item's retail
+screen centre through the retail aim camera (`RenderCamera::ray`) and
+each eye sees that world direction (`HudPlacement::marker_shift`,
+`ui_fit::place_hud`): the marker holds its world direction as the head
+moves, at no disparity. A marker the game drew outside `MARKER_INNER` of
+its view (0.9 clip) is an arrow pinned to the screen's edge for a target
+off the view, and stays on the plane. The depth of the point is not in
+what the HUD draws, so a near marker's disparity is the infinite one.
 
 Scope. `zoom_of` reads the zoom from the retail camera's narrowed field
 against the unzoomed 70 degree horizontal view (the weapon's zoom level
-is the exact read). `scope` is the ring (`SCOPE_RING_RAD` about the aim
-ray's direction) per eye, and `Scope::lens` the eye's lens magnified by
+is the exact read). `scopes` is the ring per eye (`SCOPE_RING_RAD` about
+the aim ray's direction), and `Scope::lens` the eye's lens magnified by
 the zoom about the ring's centre: inside the ring the zoomed lens, outside
-the unzoomed eye (`seen`). Drawing the ring's zoomed image is not wired:
-the eyes show the unzoomed view and `walk_eyes` logs once that the zoomed
-ring is not drawn. It needs a second walk of each eye with
-`Scope::camera`, masked to the ring.
+the unzoomed eye (`seen`). `walk_eyes` draws each eye unzoomed, then, for a
+zoomed view, walks the frame again on scratch targets through
+`Scope::camera` and composes that walk over the eye inside the ring only:
+the blit's `BlitOptions::ring` ellipse (`Scope::texels`: the ellipse and
+its bounding box in the eye's texels) discards outside it and the rest of
+the eye keeps its unzoomed image. The HUD and reticle are in both walks at
+the eye's own placement, so the ring shows them where the eye does.
 
 Tests: `immersive::tests` (the plane's disparity at 2 m, head-locked, the
 canvas fit, reticle convergence at a hit distance and none at infinity,
-the reticle shift, the scope zooms inside the ring only, no placement
-when floating); `ui_fit::hud_place_tests` (only the HUD slot moves).
+the reticle shift, the scope zooms inside its ring only, the ring's
+texels and box, a scope per eye only while zoomed, a marker at its world
+direction per eye and holding it as the head turns, an edge marker or none
+staying on the plane, no placement when floating); `ui_fit::hud_place_tests`
+(only the HUD slot moves); `aim_hit::tests` (the ray from the aim and
+reach, a degenerate aim casts nothing, a hit's fraction and a miss's
+infinity); `render_bridge::native_hud::hud_overlay` (only navpoint and
+waypoint quads are tracked).
 
 ## The eye stream
 

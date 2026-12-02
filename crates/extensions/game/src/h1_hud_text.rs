@@ -23,7 +23,7 @@ pub(crate) mod prompts;
 mod silhouettes;
 mod timer;
 mod tint;
-mod weapon;
+pub(crate) mod weapon;
 
 const HUD: u32 = 0x0050_23f4;
 const HUD_FLAGS: u32 = 0x0051_0c98;

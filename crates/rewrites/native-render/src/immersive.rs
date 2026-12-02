@@ -320,14 +320,34 @@ pub fn hud_plane(head: &Placed, eye: &EyePose) -> Option<[f32; 4]> {
 /// controller aims; each eye projects the one world point through its own
 /// pose, so the two reticles converge at that distance.
 pub fn reticle_ndc(eye: &RenderCamera, base: &RenderCamera, distance: f32) -> Option<[f32; 2]> {
-    let dir = norm(base.forward)?;
+    direction_ndc(eye, base.position, norm(base.forward)?, distance)
+}
+
+/// Where the point `distance` world units from `origin` along the unit
+/// `dir` (infinity: the direction alone) lands in `eye`'s clip space;
+/// `None` when it is not in front of the eye.
+pub fn direction_ndc(eye: &RenderCamera, origin: [f32; 3], dir: [f32; 3], distance: f32) -> Option<[f32; 2]> {
     let point = if distance.is_finite() {
-        [base.position[0] + dir[0] * distance, base.position[1] + dir[1] * distance, base.position[2] + dir[2] * distance, 1.0]
+        [origin[0] + dir[0] * distance, origin[1] + dir[1] * distance, origin[2] + dir[2] * distance, 1.0]
     } else {
         [dir[0], dir[1], dir[2], 0.0]
     };
     let clip = frame_scene::transform(&eye.view_projection(), point);
     (clip[3] > 1e-6 && clip[0].is_finite() && clip[1].is_finite()).then(|| [clip[0] / clip[3], clip[1] / clip[3]])
+}
+
+/// A tracked marker (a navpoint or waypoint) is stood in the world only
+/// while the game drew it inside this part of its view (clip units); a
+/// marker the game pinned to the screen's edge (an arrow for a target off
+/// the view) keeps its place on the HUD plane.
+pub const MARKER_INNER: f32 = 0.9;
+
+/// The retail aim camera and the eye that draws it: what a tracked marker
+/// is placed from.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MarkerView {
+    pub base: RenderCamera,
+    pub eye: RenderCamera,
 }
 
 /// One eye's HUD placement: the plane's clip extents
@@ -337,6 +357,8 @@ pub struct HudPlacement {
     /// `[left, right, bottom, top]` in the eye's clip space.
     pub plane: [f32; 4],
     pub reticle: Option<[f32; 2]>,
+    /// What the tracked markers are placed from ([`Self::marker_shift`]).
+    pub markers: Option<MarkerView>,
 }
 
 impl HudPlacement {
@@ -357,6 +379,29 @@ impl HudPlacement {
         let c = [(xl + xr) * 0.5, (yb + yt) * 0.5];
         [(r[0] - c[0]) * canvas[0] * 0.5, -(r[1] - c[1]) * canvas[1] * 0.5]
     }
+
+    /// The canvas pixels a tracked marker moves, from where the plane
+    /// places it, to stand where the eye sees the world point the game
+    /// drew it at. `centre` is the marker's retail screen position in
+    /// canvas pixels (the guest's projection of its world point through
+    /// the retail camera): it is unprojected to its world ray
+    /// ([`RenderCamera::ray`]) and the ray's direction seen by the eye
+    /// ([`direction_ndc`]), so a marker holds its world direction as the
+    /// head moves. The point's depth is not in what the HUD draws, so it
+    /// stands at infinity. `None` leaves the marker on the plane: no view,
+    /// a centre outside [`MARKER_INNER`], or a direction behind the eye.
+    pub fn marker_shift(&self, canvas: [f32; 2], centre: [f32; 2]) -> Option<[f32; 2]> {
+        let view = self.markers.as_ref()?;
+        let ndc = [centre[0] / canvas[0] * 2.0 - 1.0, 1.0 - centre[1] / canvas[1] * 2.0];
+        if !ndc.iter().all(|v| v.abs() <= MARKER_INNER) {
+            return None;
+        }
+        let (origin, dir) = view.base.ray(ndc);
+        let seen = direction_ndc(&view.eye, origin, dir, f32::INFINITY)?;
+        let [sx, sy, ox, oy] = self.fit(canvas);
+        let want = [(seen[0] + 1.0) * 0.5 * canvas[0], (1.0 - seen[1]) * 0.5 * canvas[1]];
+        Some([want[0] - (centre[0] * sx + ox), want[1] - (centre[1] * sy + oy)])
+    }
 }
 
 /// Both eyes' placements for `pose` on `base`, with `cameras` its eyes
@@ -368,7 +413,11 @@ pub fn hud_placements(
     distance: f32,
 ) -> [Option<HudPlacement>; 2] {
     std::array::from_fn(|i| {
-        hud_plane(&pose.head, &pose.eyes[i]).map(|plane| HudPlacement { plane, reticle: reticle_ndc(&cameras[i], base, distance) })
+        hud_plane(&pose.head, &pose.eyes[i]).map(|plane| HudPlacement {
+            plane,
+            reticle: reticle_ndc(&cameras[i], base, distance),
+            markers: Some(MarkerView { base: *base, eye: cameras[i] }),
+        })
     })
 }
 
@@ -441,6 +490,36 @@ impl Scope {
     pub fn camera(&self, eye: &RenderCamera) -> RenderCamera {
         RenderCamera { projection_xy: self.lens(eye).or(eye.projection_xy), ..*eye }
     }
+
+    /// The ring on an eye target of `extent` texels: the ellipse
+    /// `[centre x, centre y, radius x, radius y]` in texels (y down), and
+    /// its bounding box `[x, y, width, height]` clamped to the target.
+    /// `None` when the box is empty (the ring is off the target).
+    pub fn texels(&self, extent: (u32, u32)) -> Option<([f32; 4], [u32; 4])> {
+        let (w, h) = (extent.0 as f32, extent.1 as f32);
+        let ring = [
+            (self.centre[0] * 0.5 + 0.5) * w,
+            (0.5 - self.centre[1] * 0.5) * h,
+            self.radius[0] * 0.5 * w,
+            self.radius[1] * 0.5 * h,
+        ];
+        if !ring.iter().all(|v| v.is_finite()) || ring[2] <= 0.0 || ring[3] <= 0.0 {
+            return None;
+        }
+        let edge = |lo: f32, hi: f32, max: u32| (lo.floor().clamp(0.0, max as f32) as u32, hi.ceil().clamp(0.0, max as f32) as u32);
+        let (x0, x1) = edge(ring[0] - ring[2], ring[0] + ring[2], extent.0);
+        let (y0, y1) = edge(ring[1] - ring[3], ring[1] + ring[3], extent.1);
+        (x1 > x0 && y1 > y0).then_some((ring, [x0, y0, x1 - x0, y1 - y0]))
+    }
+}
+
+/// Both eyes' scopes for the retail camera `retail` (its zoom,
+/// [`zoom_of`]) on `base` with `cameras` its eyes ([`eyes`]): the rings
+/// the zoomed second walk of each eye is masked to. `None` for an eye when
+/// unzoomed or the aim is not in front of it.
+pub fn scopes(retail: &RenderCamera, base: &RenderCamera, cameras: &[RenderCamera; 2]) -> [Option<Scope>; 2] {
+    let zoom = zoom_of(retail);
+    cameras.map(|eye| scope(&eye, base, zoom))
 }
 
 /// Where a world direction is seen on `eye` with `scope`: through the
@@ -629,7 +708,7 @@ mod tests {
 
     #[test]
     fn the_fit_puts_the_canvas_on_the_plane() {
-        let p = HudPlacement { plane: [-0.2, 0.6, -0.3, 0.5], reticle: None };
+        let p = HudPlacement { plane: [-0.2, 0.6, -0.3, 0.5], reticle: None, markers: None };
         let fit = p.fit([640.0, 480.0]);
         let to_clip = |x: f32, y: f32| [(x * fit[0] + fit[2]) / 320.0 - 1.0, 1.0 - (y * fit[1] + fit[3]) / 240.0];
         let tl = to_clip(0.0, 0.0);
@@ -661,7 +740,7 @@ mod tests {
 
     #[test]
     fn the_reticle_shift_lands_the_art_on_the_world_point() {
-        let p = HudPlacement { plane: [-0.2, 0.2, -0.1, 0.1], reticle: Some([0.1, -0.05]) };
+        let p = HudPlacement { plane: [-0.2, 0.2, -0.1, 0.1], reticle: Some([0.1, -0.05]), markers: None };
         // Right 0.1 clip is 32 canvas px; down 0.05 clip is 12 canvas px.
         let s = p.reticle_shift([640.0, 480.0]);
         assert!((s[0] - 32.0).abs() < 1e-4 && (s[1] - 12.0).abs() < 1e-4, "{s:?}");
@@ -696,10 +775,98 @@ mod tests {
     }
 
     #[test]
+    fn the_scope_ring_is_an_ellipse_in_texels_and_its_box() {
+        let eye = eye_camera(&retail(), (ID, [0.0; 3], fov()));
+        let s = scope(&eye, &retail(), 4.0).unwrap();
+        let (ring, [x, y, w, h]) = s.texels((1920, 1920)).unwrap();
+        // The ring's centre, texels y down, and the radii from the lens.
+        assert!((ring[0] - (s.centre[0] * 0.5 + 0.5) * 1920.0).abs() < 1e-2);
+        assert!((ring[1] - (0.5 - s.centre[1] * 0.5) * 1920.0).abs() < 1e-2);
+        assert!((ring[2] - s.radius[0] * 960.0).abs() < 1e-2 && ring[2] > 0.0);
+        // The box holds the ellipse, to the whole texel.
+        assert!(x as f32 <= ring[0] - ring[2] && (x + w) as f32 >= ring[0] + ring[2]);
+        assert!(y as f32 <= ring[1] - ring[3] && (y + h) as f32 >= ring[1] + ring[3]);
+        assert!(w <= (2.0 * ring[2]) as u32 + 2 && h <= (2.0 * ring[3]) as u32 + 2);
+        // A ring off the target has no box; one on its edge is clamped.
+        let off = Scope { centre: [3.0, 0.0], ..s };
+        assert_eq!(off.texels((1920, 1920)), None);
+        let edge = Scope { centre: [1.0, 0.0], ..s }.texels((1920, 1920)).unwrap().1;
+        assert_eq!(edge[0] + edge[2], 1920);
+    }
+
+    #[test]
+    fn each_eye_has_a_scope_only_while_zoomed() {
+        let base = retail();
+        let pair = eyes(&base, &pose());
+        assert_eq!(scopes(&RenderCamera { fov: zoom_reference_fov(), ..base }, &base, &pair), [None, None]);
+        let zoomed = RenderCamera { fov: zoom_reference_fov() / 4.0, ..base };
+        let [l, r] = scopes(&zoomed, &base, &pair);
+        let (l, r) = (l.unwrap(), r.unwrap());
+        // Both rings are about the aim ray's direction, which the eyes
+        // place alike (it is at infinity), through the same lens.
+        assert!((l.centre[0] - r.centre[0]).abs() < 1e-5 && (l.zoom - r.zoom).abs() < 1e-6);
+        assert!(l.zoom > 4.0 && l.zoom < 4.5);
+    }
+
+    #[test]
+    fn a_marker_stands_at_its_world_direction_per_eye() {
+        let base = retail();
+        let pair = eyes(&base, &pose());
+        let canvas = [640.0, 480.0];
+        let place = |p: &HudPlacement, centre: [f32; 2]| {
+            let fit = p.fit(canvas);
+            let s = p.marker_shift(canvas, centre).unwrap();
+            // Where the marker ends up, back in the eye's clip space.
+            [
+                (centre[0] * fit[0] + fit[2] + s[0]) / canvas[0] * 2.0 - 1.0,
+                1.0 - (centre[1] * fit[1] + fit[3] + s[1]) / canvas[1] * 2.0,
+            ]
+        };
+        let placements = hud_placements(&pose(), &base, &pair, 30.0);
+        // A marker the game drew 100 canvas pixels right of the centre.
+        let centre = [420.0, 240.0];
+        let ndc = [centre[0] / 640.0 * 2.0 - 1.0, 0.0];
+        let (origin, dir) = base.ray(ndc);
+        for (i, p) in placements.iter().enumerate() {
+            let p = p.unwrap();
+            let want = direction_ndc(&pair[i], origin, dir, f32::INFINITY).unwrap();
+            let got = place(&p, centre);
+            assert!((got[0] - want[0]).abs() < 1e-4 && (got[1] - want[1]).abs() < 1e-4, "{got:?} {want:?}");
+        }
+        // The world direction holds as the head turns: a head yawed
+        // sees it elsewhere than the unturned head does, as the world is.
+        let (s, c) = (0.15f32.sin(), 0.15f32.cos());
+        let turned = ImmersivePose {
+            eyes: [([0.0, s, 0.0, c], [-0.032, 0.0, 0.0], fov()), ([0.0, s, 0.0, c], [0.032, 0.0, 0.0], fov())],
+            ..pose()
+        };
+        let after = hud_placements(&turned, &base, &eyes(&base, &turned), 30.0)[0].unwrap();
+        let before = placements[0].unwrap();
+        assert!((place(&after, centre)[0] - place(&before, centre)[0]).abs() > 0.1);
+        // A marker at the retail centre is where the aim ray is seen.
+        let at_aim = place(&before, [320.0, 240.0]);
+        let aim = reticle_ndc(&pair[0], &base, f32::INFINITY).unwrap();
+        assert!((at_aim[0] - aim[0]).abs() < 1e-4 && (at_aim[1] - aim[1]).abs() < 1e-4);
+    }
+
+    #[test]
+    fn a_marker_at_the_views_edge_or_without_a_view_stays_on_the_plane() {
+        let base = retail();
+        let pair = eyes(&base, &pose());
+        let p = hud_placements(&pose(), &base, &pair, 30.0)[0].unwrap();
+        let canvas = [640.0, 480.0];
+        // An arrow the game pinned to the edge: outside `MARKER_INNER`.
+        assert_eq!(p.marker_shift(canvas, [636.0, 240.0]), None);
+        assert_eq!(p.marker_shift(canvas, [320.0, 4.0]), None);
+        assert!(p.marker_shift(canvas, [330.0, 250.0]).is_some());
+        assert_eq!(HudPlacement { markers: None, ..p }.marker_shift(canvas, [330.0, 250.0]), None);
+    }
+
+    #[test]
     fn a_floating_draw_has_no_hud_placement() {
         set_pose(None);
         assert_eq!(hud_placement(), None);
-        let p = HudPlacement { plane: [-0.2, 0.2, -0.1, 0.1], reticle: None };
+        let p = HudPlacement { plane: [-0.2, 0.2, -0.1, 0.1], reticle: None, markers: None };
         set_hud([Some(p), None]);
         set_eye(Some(0));
         assert_eq!(hud_placement(), Some(p));

@@ -91,6 +91,7 @@ impl Feature for HeadLookGlue {
             .after("overtake head look past the window's edge", move |c| {
                 overtake(&c.ctx);
                 chase_swing(&c.ctx);
+                aim_distance(&c.ctx);
                 Ok(())
             })
             // Both rows write the player's facing; the touch turn lands
@@ -162,6 +163,24 @@ fn chase_swing(c: &hooks::TickCtx) {
         crate::touch_glue::turn(&mut *m, pc, (-f64::from(yaw), 0.0));
     }
 }
+
+/// One tick's firing-ray distance for the headset's reticle
+/// (docs/extensions/game/vr-head-look.md, "HUD in the headset"): player
+/// 0's aim ray cast through the collision entry the shot aim casts
+/// through ([`crate::aim_hit`]), its hit distance or infinity for a miss
+/// handed to the renderer's reticle. Nothing without a headset pose; with
+/// no unit or a declined cast the reticle stands at its stub distance.
+#[cfg(feature = "gpu")]
+fn aim_distance(c: &hooks::TickCtx) {
+    if !native_render::immersive::present() {
+        return;
+    }
+    let distance = crate::aim_hit::distance(&mut c.memory(), 0);
+    native_render::immersive::set_aim_distance(distance);
+}
+
+#[cfg(not(feature = "gpu"))]
+fn aim_distance(_: &hooks::TickCtx) {}
 
 /// The game views the last scene turned by the offset, as the agent
 /// reads them; none without a frame step.

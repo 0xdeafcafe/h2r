@@ -24,11 +24,16 @@ pub struct BlitOptions<'a> {
     /// pass loads instead of clearing). `None` covers the whole
     /// destination and clears it first.
     pub dst_rect: Option<[u32; 4]>,
+    /// An ellipse in destination pixels, `[centre x, centre y, radius x,
+    /// radius y]`: the source drawn inside it only, the rest of the
+    /// destination kept (set `dst_rect` too, so the pass loads). A
+    /// non-positive radius is no ellipse.
+    pub ring: Option<[f32; 4]>,
 }
 
 impl Default for BlitOptions<'_> {
     fn default() -> Self {
-        Self { src_rect: [0.0, 0.0, 1.0, 1.0], linear: false, force_opaque: false, gamma: None, dst_rect: None }
+        Self { src_rect: [0.0, 0.0, 1.0, 1.0], linear: false, force_opaque: false, gamma: None, dst_rect: None, ring: None }
     }
 }
 
@@ -157,6 +162,7 @@ impl Blitter {
             0.0,
             0.0,
         ];
+        params.extend_from_slice(&opts.ring.filter(|r| r[2] > 0.0 && r[3] > 0.0).unwrap_or([0.0; 4]));
         for i in 0..256 {
             let channel = |c: usize| opts.gamma.map_or(i as f32 / 255.0, |g| g[c * 256 + i] as f32 / 255.0);
             params.extend_from_slice(&[channel(0), channel(1), channel(2), 0.0]);

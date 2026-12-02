@@ -2973,6 +2973,7 @@ dependencies = [
  "shaders",
  "sim-bench",
  "sim-bridge",
+ "sim-collision",
  "sim-effects",
  "sim-sound",
  "sim-state",

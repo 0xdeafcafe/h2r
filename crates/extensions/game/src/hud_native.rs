@@ -301,10 +301,15 @@ pub fn draw(
             return true;
         }
     };
-    let Some(overlay) = build(&p, at, FRAME, ClipRect::full(FRAME)) else {
+    let Some(mut overlay) = build(&p, at, FRAME, ClipRect::full(FRAME)) else {
         refuse(&format!("quad of shader {:#x} does not build", at.shader), &"overlay");
         return true;
     };
+    // A navpoint or waypoint: marked, so the headset draw can stand it
+    // where its world direction is seen.
+    for item in overlay.items.iter_mut().filter(|_| at.tracked) {
+        item.marker = true;
+    }
     if at.widget {
         if !crate::hud_overlay::place_hud(mem, overlay) {
             refuse(&format!("quad of shader {:#x} is not placed", at.shader), &"hud");
@@ -505,7 +510,7 @@ pub fn draw_widget(
             refuse("a widget's shader inputs do not read", &widget.shader);
             return true;
         };
-        let at = HudTagQuad { bitmap: widget.bitmap, image: quad.image, shader: widget.shader, hud_input, widget: true };
+        let at = HudTagQuad { bitmap: widget.bitmap, image: quad.image, shader: widget.shader, hud_input, widget: true, tracked: false };
         let mut p = match predict(mem, &at, &quad.vertices) {
             Ok(p) => p,
             Err(why) => {
@@ -725,7 +730,7 @@ mod tests {
     }
 
     fn quad() -> HudTagQuad {
-        HudTagQuad { bitmap: 0xe100_0040, image: 2, shader: 0xe200_0007, hud_input: [0.5, 0.0, 0.0, 0.0], widget: true }
+        HudTagQuad { bitmap: 0xe100_0040, image: 2, shader: 0xe200_0007, hud_input: [0.5, 0.0, 0.0, 0.0], widget: true, tracked: false }
     }
 
     fn predicted() -> Predicted {

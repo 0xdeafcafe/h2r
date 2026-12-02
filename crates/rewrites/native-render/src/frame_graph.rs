@@ -835,10 +835,14 @@ pub(crate) fn walk(
 /// caller holds stay the whole frame's own. `immersive` is the headset's
 /// pose, latched once for the present: its pair
 /// ([`crate::immersive::eyes`] on the retail or chase base) replaces
-/// the derived one.
+/// the derived one. A zoomed headset view draws each eye a second time
+/// through [`crate::immersive::Scope::camera`] on `scope`'s scratch
+/// targets, and composes that walk over the eye inside the scope's ring
+/// only (the ring's ellipse, `BlitOptions::ring`).
 pub(crate) fn walk_eyes(
     gpu: &Gpu<'_>,
     eyes: &mut [Targets; 2],
+    scope: &mut ScopeGear<'_>,
     frame: &mut Frame,
     cameras: &Cameras,
     options: RenderOptions,
@@ -857,31 +861,77 @@ pub(crate) fn walk_eyes(
     // The HUD stands on a plane ahead of the head and the reticle at the
     // firing ray's hit, each eye placing them through its own pose
     // (`crate::immersive::hud_placement`, read by the overlay stage).
+    let mut scopes = [None; 2];
     if let Some(pose) = immersive {
         let base = crate::immersive::base_camera(&camera);
         crate::immersive::set_hud(crate::immersive::hud_placements(pose, &base, &pair, crate::immersive::aim_distance()));
-        // A zoomed view keeps its eyes unzoomed here: the ring's zoomed
-        // image is not drawn yet (`immersive::scope` holds its geometry).
-        if crate::immersive::zoom_of(&camera) > 1.0 {
-            logging::error_once!(target: "native_render", "immersive: the scope's zoomed ring is not drawn; the eyes show the unzoomed view");
-        }
+        // A zoomed view keeps each eye unzoomed outside the scope's ring;
+        // the ring's zoomed image is a second walk composed below.
+        scopes = crate::immersive::scopes(&camera, &base, &pair);
     }
     for (n, (eye, targets)) in pair.into_iter().zip(eyes.iter_mut()).enumerate() {
         crate::immersive::set_eye(immersive.map(|_| n));
-        let table = Cameras {
-            views: vec![(view, eye)],
-            // The scene's own cameras the tick placed the first person's
-            // effects from, the same for either eye
-            // (`particle_set::first_person_camera`): the births re-express
-            // under the eye that draws them.
+        // The scene's own cameras the tick placed the first person's
+        // effects from, the same for either eye
+        // (`particle_set::first_person_camera`): the births re-express
+        // under the eye that draws them.
+        let table_of = |camera: RenderCamera| Cameras {
+            views: vec![(view, camera)],
             sealed: cameras.sealed.clone(),
             fog: cameras.fog.clone(),
             counts: cameras.counts,
         };
-        report = Some(walk_with(gpu, targets, frame, &table, options));
+        report = Some(walk_with(gpu, targets, frame, &table_of(eye), options));
+        if let Some(ring) = scopes[n] {
+            draw_scope(gpu, targets, scope, frame, &table_of(ring.camera(&eye)), options, &ring);
+        }
     }
     crate::immersive::set_eye(None);
     report.unwrap()
+}
+
+/// The scratch a scope's zoomed walk draws on and the blitter that
+/// composes it: the renderer's, kept across frames.
+pub(crate) struct ScopeGear<'a> {
+    pub targets: &'a mut Option<Targets>,
+    pub blitter: &'a mut gfx::blit::Blitter,
+}
+
+/// The scope's zoomed image over `eye`: `frame` walked again on the
+/// scratch targets through the scope's camera (`cameras`), then its ring
+/// (the ellipse, inside its bounding box) blitted onto the eye's colour,
+/// so only the ring is zoomed and the rest of the eye keeps its unzoomed
+/// walk. The HUD and the reticle sit in both walks at the same place (the
+/// placements are the eye's), so the ring shows them as the eye does.
+#[allow(clippy::too_many_arguments)]
+fn draw_scope(
+    gpu: &Gpu<'_>,
+    eye: &mut Targets,
+    gear: &mut ScopeGear<'_>,
+    frame: &mut Frame,
+    cameras: &Cameras,
+    options: RenderOptions,
+    ring: &crate::immersive::Scope,
+) {
+    let scale = eye.scale();
+    let scratch = gear.targets.get_or_insert_with(|| Targets::new(scale));
+    scratch.set_scale(scale);
+    walk_with(gpu, scratch, frame, cameras, options);
+    let (Some(src), Some(dst)) = (scratch.get(gpu.device, TargetRef::SceneColour), eye.get(gpu.device, TargetRef::SceneColour)) else {
+        return;
+    };
+    let Some((ellipse, [x, y, w, h])) = ring.texels(dst.size) else { return };
+    let (tw, th) = (dst.size.0 as f32, dst.size.1 as f32);
+    let opts = gfx::blit::BlitOptions {
+        src_rect: [x as f32 / tw, y as f32 / th, w as f32 / tw, h as f32 / th],
+        linear: true,
+        dst_rect: Some([x, y, w, h]),
+        ring: Some(ellipse),
+        ..Default::default()
+    };
+    let mut encoder = gpu.device.create_command_encoder(&Default::default());
+    gear.blitter.blit_on(gpu.device, &mut encoder, &src.view, &dst.view, dst.format, opts);
+    gpu.queue.submit([encoder.finish()]);
 }
 
 /// One walk of `frame` onto `targets`: [`walk`], or one stereo eye's.

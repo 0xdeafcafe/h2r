@@ -23,7 +23,7 @@ pub(super) fn position(
 // H1 0x3e480 measures from the unit's sight point, even when a vehicle's
 // third-person camera is behind the player. H2 0xcafc0 identifies the same
 // biped heights, seat marker and body-marker paths in the native records.
-pub(super) fn eye(mem: &dyn GuestMemory, unit: DatumHandle) -> Result<Option<[f32; 3]>, MemFault> {
+pub(crate) fn eye(mem: &dyn GuestMemory, unit: DatumHandle) -> Result<Option<[f32; 3]>, MemFault> {
     let Some((kind, body)) = objects::get(mem, unit)? else {
         return Ok(None);
     };

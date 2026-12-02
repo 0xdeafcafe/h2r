@@ -353,6 +353,10 @@ pub struct OverlayItem {
     /// stands it at the firing ray's world point
     /// (docs/extensions/game/vr-head-look.md, "HUD in the headset").
     pub reticle: bool,
+    /// A tracked HUD marker (a navpoint's arrow or outline, a waypoint):
+    /// the headset draw stands it where the eye sees its world direction
+    /// (docs/extensions/game/vr-head-look.md, "HUD in the headset").
+    pub marker: bool,
     /// The overlay slot the item draws in: [`ViewSlot::Hud`],
     /// [`ViewSlot::Fade`] or [`ViewSlot::Ui`] (the default).
     pub slot: ViewSlot,
@@ -507,6 +511,7 @@ impl Overlay {
             stage_uv: None,
             detail: None,
             reticle: false,
+            marker: false,
             slot: ViewSlot::Ui,
         });
         Ok(self.items.len() as u32 - 1)
@@ -574,6 +579,7 @@ impl Overlay {
             stage_uv: None,
             detail: None,
             reticle: false,
+            marker: false,
             slot: ViewSlot::Ui,
         });
         Ok(self.items.len() as u32 - 1)
@@ -601,6 +607,7 @@ impl Overlay {
             stage_uv: None,
             detail: Some(detail),
             reticle: false,
+            marker: false,
             slot: ViewSlot::Ui,
         });
         self.items.len() as u32 - 1

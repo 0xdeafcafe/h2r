@@ -125,12 +125,24 @@ pub fn fit_overlay(overlay: &mut Overlay, fit: Fit) {
 /// (`x' = x * sx + ox`, [`crate::immersive::HudPlacement::fit`]) so the
 /// canvas lands on the plane; a crosshair item also moves by `shift`
 /// canvas pixels, to stand where the eye sees the firing ray's world
-/// point. Items in the fade and UI slots are not moved. A clip is moved
-/// with its item and kept inside the canvas.
-pub fn place_hud(overlay: &mut Overlay, fit: Fit, shift: [f32; 2]) {
+/// point, and a tracked marker (`OverlayItem::marker`) by what `marker`
+/// returns for its retail screen centre in canvas pixels
+/// ([`crate::immersive::HudPlacement::marker_shift`]; `None` leaves it on
+/// the plane). Items in the fade and UI slots are not moved. A clip is
+/// moved with its item and kept inside the canvas.
+pub fn place_hud(overlay: &mut Overlay, fit: Fit, shift: [f32; 2], marker: &dyn Fn([f32; 2]) -> Option<[f32; 2]>) {
     let size = overlay.size.map(|v| v as f32);
     for item in overlay.items.iter_mut().filter(|i| i.slot == frame_scene::ViewSlot::Hud) {
-        let by = if item.reticle { shift } else { [0.0; 2] };
+        let by = if item.reticle {
+            shift
+        } else if item.marker {
+            let corners = overlay.vertices.get(item.vertices.start as usize..item.vertices.end as usize).unwrap_or(&[]);
+            let n = corners.len().max(1) as f32;
+            let centre = corners.iter().fold([0.0; 2], |a, v| [a[0] + v.position[0] / n, a[1] + v.position[1] / n]);
+            marker(centre).unwrap_or([0.0; 2])
+        } else {
+            [0.0; 2]
+        };
         let at = |p: [f32; 2]| [p[0] * fit[0] + fit[2] + by[0], p[1] * fit[1] + fit[3] + by[1]];
         if let Some(vertices) = overlay.vertices.get_mut(item.vertices.start as usize..item.vertices.end as usize) {
             for v in vertices {
@@ -174,7 +186,7 @@ mod hud_place_tests {
         all.append(&hud).unwrap();
         all.append(&fade).unwrap();
         let before = all.clone();
-        place_hud(&mut all, [0.5, 0.5, 80.0, 60.0], [0.0; 2]);
+        place_hud(&mut all, [0.5, 0.5, 80.0, 60.0], [0.0; 2], &|_| None);
         let first = all.vertices_of(&all.items[0]);
         assert_eq!(first[0].position, [80.0, 60.0]);
         assert_eq!(first[2].position, [400.0, 300.0]);

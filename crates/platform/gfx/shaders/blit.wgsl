@@ -4,6 +4,7 @@
 struct Params {
     rect: vec4<f32>,   // source rect in normalised coordinates: x, y, w, h
     opaque: vec4<f32>, // x > 0.5: force alpha to 1 (X8R8G8B8 and friends)
+    ring: vec4<f32>,   // z > 0: an ellipse (centre x, y, radius x, y in destination pixels); outside it draws nothing
     gamma: array<vec4<f32>, 256>,
 };
 
@@ -29,6 +30,12 @@ fn vs_main(@builtin(vertex_index) i: u32) -> VsOut {
 
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
+    if (params.ring.z > 0.0) {
+        let d = (in.clip.xy - params.ring.xy) / params.ring.zw;
+        if (dot(d, d) > 1.0) {
+            discard;
+        }
+    }
     var c = textureSample(src, smp, in.uv);
     if (params.opaque.y > 0.5) {
         let idx = vec3<u32>(round(clamp(c.rgb, vec3<f32>(0.0), vec3<f32>(1.0)) * 255.0));

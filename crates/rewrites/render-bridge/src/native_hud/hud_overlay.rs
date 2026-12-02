@@ -17,6 +17,11 @@ pub struct HudTagQuad {
     /// frame, a navpoint, waypoint or indicator), not a menu shader
     /// bitmap's ([`menu_shader_quad`]) or a text widget's.
     pub widget: bool,
+    /// A tracked marker's quad (a navpoint's arrow or outline, a
+    /// waypoint, [`super::kept::OverlayKind`]): the game placed it at the
+    /// projection of a world point, which the headset draw stands in the
+    /// world again (`OverlayItem::marker`).
+    pub tracked: bool,
 }
 
 pub const MATERIAL_INPUTS: u32 = 0x004e_6980;
@@ -75,7 +80,8 @@ pub fn tag_quad(mem: &dyn GuestMemory, frame: u32) -> Option<HudTagQuad> {
     }
     let (bitmap, image, shader) = arguments(mem, frame)?;
     let hud_input = inputs(mem)?;
-    Some(HudTagQuad { bitmap, image, shader, hud_input, widget: true })
+    let tracked = matches!(super::kept::quad_kind(caller), super::kept::OverlayKind::Navpoint | super::kept::OverlayKind::Waypoint);
+    Some(HudTagQuad { bitmap, image, shader, hud_input, widget: true, tracked })
 }
 
 /// A menu shader bitmap widget's quad (type 9): its definition's bitmap,
@@ -87,7 +93,7 @@ pub fn menu_shader_quad(mem: &dyn GuestMemory, frame: u32) -> Option<HudTagQuad>
     }
     let (bitmap, image, shader) = arguments(mem, frame)?;
     let hud_input = ui_inputs(mem)?;
-    Some(HudTagQuad { bitmap, image, shader, hud_input, widget: false })
+    Some(HudTagQuad { bitmap, image, shader, hud_input, widget: false, tracked: false })
 }
 
 /// A pointer to the record whose `+0x3fc` is the datum of the `unic` tag
@@ -381,6 +387,8 @@ mod tests {
             let quad = tag_quad(&m, frame).unwrap_or_else(|| panic!("{caller:#x}"));
             assert_eq!((quad.bitmap, quad.shader), (0xaa00_0001, 0xbb00_0002));
             assert!(quad.widget);
+            // Only the navpoint's and the waypoint's are tracked markers.
+            assert_eq!(quad.tracked, matches!(caller, 0x24eca5) || caller == super::super::kept::WAYPOINT_QUAD_RETURN, "{caller:#x}");
         }
         m.put_u32(frame + 4, MENU_SHADER_RETURN);
         assert!(tag_quad(&m, frame).is_none());

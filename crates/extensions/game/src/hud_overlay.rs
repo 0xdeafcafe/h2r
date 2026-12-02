@@ -658,7 +658,7 @@ impl Stage for OverlayPass {
             }
             if let Some(plane) = plane {
                 let canvas = overlay.size.map(|v| v as f32);
-                native_render::ui_fit::place_hud(&mut overlay, plane.fit(canvas), plane.reticle_shift(canvas));
+                native_render::ui_fit::place_hud(&mut overlay, plane.fit(canvas), plane.reticle_shift(canvas), &|centre| plane.marker_shift(canvas, centre));
             }
             overlay
         });

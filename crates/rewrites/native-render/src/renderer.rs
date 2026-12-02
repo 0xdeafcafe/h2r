@@ -26,6 +26,9 @@ pub struct Renderer {
     /// The side-by-side texture the eye stream reads, made at the eye
     /// targets' size twice wide.
     stream: Option<wgpu::Texture>,
+    /// The scratch targets a headset scope's zoomed walk draws on
+    /// (`frame_graph::walk_eyes`), made when a zoomed view first draws.
+    scope: Option<Targets>,
     options: RenderOptions,
     uploads: gfx::ring::UploadPool,
     blitter: gfx::blit::Blitter,
@@ -66,6 +69,7 @@ impl Renderer {
             eyes: None,
             eyes_immersive: false,
             stream: None,
+            scope: None,
             options,
             uploads: gfx::ring::UploadPool::default(),
             blitter,
@@ -122,6 +126,7 @@ impl Renderer {
                 eye.set_scale(scale);
             }
         }
+        self.scope = None;
     }
 
     /// `f` drawn on the display's targets, with each view's camera blended
@@ -169,7 +174,8 @@ impl Renderer {
             for eye in eyes.iter_mut() {
                 eye.set_scale(scale);
             }
-            frame_graph::walk_eyes(&gpu, eyes, f, &cameras, self.options, pose.as_ref())
+            let mut scope = frame_graph::ScopeGear { targets: &mut self.scope, blitter: &mut self.blitter };
+            frame_graph::walk_eyes(&gpu, eyes, &mut scope, f, &cameras, self.options, pose.as_ref())
         } else {
             frame_graph::walk(&gpu, &mut self.targets, f, &cameras, self.options)
         };
