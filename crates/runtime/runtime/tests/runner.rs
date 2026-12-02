@@ -1137,3 +1137,79 @@ fn trips_count_why_control_came_back_to_the_runner() {
     assert!(top.contains(&(Trip::Start, ENTRY, 1)), "{top:?}");
     assert_eq!(trips::NAMES[Trip::CallHost as usize], Trip::CallHost.name());
 }
+
+/// A chain of ports calling ports through continuations, as the sim's
+/// ports do (`ExecCtx::call_guest`): PORT_A calls PORT_B, which calls
+/// TRAMP, which tail-jumps to the leaf; each continuation adds to EAX and
+/// returns. With `wake`, PORT_B
+/// sets the preempt word before its callout. Returns the trip counts' delta
+/// and the guest's EAX and ESP at the end.
+fn port_chain(wake: bool) -> (runtime::trips::Counts, u32, u32) {
+    use runtime::{ExecCtx, Guest, Runtime, guest::Permissions, preempt};
+    const PORT_A: u32 = 0x40_1000;
+    const PORT_B: u32 = 0x40_2000;
+    const LEAF: u32 = 0x40_3000;
+    const TRAMP: u32 = 0x40_4000;
+    let mut guest = Guest::new();
+    guest.map_zeroed(0x40_0000, 0x1_0000, Permissions::RX).unwrap();
+    guest.map_zeroed(0x10_0000, 0x1_0000, Permissions::RW).unwrap();
+    guest.set_u32(0x11_0000 - 4, runtime::runner::HARNESS_EXIT).unwrap();
+    let mut dispatch = Dispatch::default();
+    dispatch.register_override(PORT_A, "port a", |cpu, ctx, _| {
+        let rt = ctx.runtime().clone();
+        ctx.call_guest(cpu, &mut rt.memory(), PORT_B, |cpu, ctx| {
+            cpu.eax += 1;
+            ctx.memory().ret(cpu, 0)
+        })
+    });
+    dispatch.register_override(PORT_B, "port b", move |cpu, ctx, _| {
+        if wake {
+            ctx.runtime().request_preempt(preempt::INTERRUPT);
+        }
+        let rt = ctx.runtime().clone();
+        ctx.call_guest(cpu, &mut rt.memory(), TRAMP, |cpu, ctx| {
+            cpu.eax += 10;
+            ctx.memory().ret(cpu, 0)
+        })
+    });
+    dispatch.register_override(TRAMP, "tramp", |_, _, _| Ok(TransferAbi::jump(LEAF)));
+    dispatch.register_override(LEAF, "leaf", |cpu, ctx, _| {
+        cpu.eax += 100;
+        ctx.memory().ret(cpu, 0)
+    });
+    let rt = Runtime::new(guest, dispatch);
+    let mut ctx = ExecCtx::new(rt.clone(), 1);
+    let mut cpu = CpuAbi { esp: 0x11_0000 - 4, ..CpuAbi::default() };
+    let before = rt.trips();
+    let t = Runner { max_transfers: 100 }.run(&mut cpu, &mut ctx, PORT_A);
+    assert_eq!(t.kind, abi::STOP);
+    assert_eq!(cpu.eip, runtime::runner::HARNESS_EXIT);
+    assert!(ctx.live_continuations().is_empty());
+    let after = rt.trips();
+    (std::array::from_fn(|i| after[i] - before[i]), cpu.eax, cpu.esp)
+}
+
+/// The runner routes a port's callout, a Rust handler's tail jump and the
+/// callee's return into its continuation itself, without its loop's top,
+/// while the safe point would find nothing to do: the chain the run
+/// started with costs one trip (its start; the return to the harness ends
+/// the run), its two callouts, the jump and the two returns are
+/// `callout`s. A callout made with the word set goes round the
+/// loop's top, which takes the word; the rest of the chain is routed again.
+/// The guest ends the same either way.
+#[test]
+fn the_runner_routes_a_port_chain_in_place() {
+    use runtime::trips::{self, Trip};
+    let (quiet, eax, esp) = port_chain(false);
+    assert_eq!((eax, esp), (111, 0x11_0000));
+    assert_eq!(quiet[Trip::Start as usize], 1);
+    assert_eq!(quiet[Trip::AfterHost as usize], 0);
+    assert_eq!(quiet[trips::CALLOUT], 5);
+    let (woken, eax, esp) = port_chain(true);
+    assert_eq!((eax, esp), (111, 0x11_0000));
+    assert_eq!(woken[Trip::Start as usize], 1);
+    assert_eq!(woken[Trip::AfterHost as usize], 1, "PORT_B's callout went round the safe point");
+    assert_eq!(woken[trips::CALLOUT], 4);
+    let trips = |c: &trips::Counts| c[..Trip::ALL.len()].iter().sum::<u64>() + c[trips::CALLOUT];
+    assert_eq!(trips(&quiet), trips(&woken), "the same transfers, routed either way");
+}

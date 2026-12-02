@@ -254,7 +254,9 @@ sets `depth` back. The transfer's and `CpuAbi`'s offsets are in
   all in macros clang optimises as a whole. Its direct calls
   (`H2_DCALL`, `H2_DJUMP`, `h2_direct_enter`, `h2_direct_back` in h2gen.h)
   make the same checks as `enter` and `back` but also lend the view and
-  gate, call host thunks in place and cover branch tails through its
+  gate, call host thunks in place (`H2_HCALL` for a static call to a
+  target that is no function entry, as `enter_host`) and cover branch
+  tails through its
   parts; they stay with it for the same reason. Rewriting it onto the recipe
   would change the code clang sees in every handler, and the rule for
   sharing it is that it measures no worse; that needs a clang build and a

@@ -763,11 +763,16 @@ Its semantics:
     and jumps, and calls through a kernel import slot, look the evaluated
     target PC up in `pcmap` and use what `live` holds for that index; a
     target outside `[text_lo, text_hi)` uses the host-call thunk
-    (`H2_ICALL`, `H2_IJUMP`). Both call forms require a continuation
+    (`H2_ICALL`, `H2_IJUMP`). A static `call` to a target that is no
+    function entry of the module (an override whose guest code the lift
+    left out, an address outside the text) calls the host-call thunk
+    (`H2_HCALL`), as the wasm tier's `direct_enter_host` does. Every call
+    form requires a continuation
     selector in the calling handler. Lazy flags and the access count are
     settled before entering the target.
   - It is direct only if, at that moment: `live` holds a handler for the
-    target (or the target is outside the text); `depth` is
+    target (or the target is outside the text, or no function entry for
+    `H2_HCALL`); `depth` is
     under `cap`; the whole preempt word, `IRQ_QUEUED` included, is 0 (so
     the runner's safe point would do nothing); and the block's `budget`
     (the runner's `max_transfers` left) is non-zero. Otherwise the handler

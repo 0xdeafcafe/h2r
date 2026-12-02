@@ -57,8 +57,8 @@
 //! continuation and kernel tokens, resolution, the execute check, the
 //! handler, stop recovery) and returns the handler's transfer. A Rust
 //! handler's callout (a CALL whose return is a live continuation token,
-//! `ExecCtx::call_guest*`) and the callee's RETURN to that token are routed
-//! by the thunk too, one [`step`] after another, while the safe point
+//! `ExecCtx::call_guest*`), the callee's RETURN to that token and a tail
+//! JUMP to an entry are routed by the thunk too, one [`step`] after another, while the safe point
 //! before each would find nothing to do (the word zero, no latched fault,
 //! no return observer, a transfer left): the callee runs, then the
 //! continuation, as the runner would have run them, and only the handler's
@@ -569,13 +569,17 @@ fn host_call<const DIAG: bool>(cpu: &mut CpuAbi, ctx: &mut ExecCtx, target: u32)
             && ctx.direct.state().frames[floor as usize..depth as usize]
                 .iter()
                 .any(|f| f.kind == abi::CALL && f.resume == out.target_pc && cpu.esp > f.slot);
-        if caught || !callout_in_place::<DIAG>(cpu, ctx, out, remaining) {
+        if caught
+            || !(callout_in_place::<DIAG>(cpu, ctx, out, remaining) || tail_jump_in_place::<DIAG>(cpu, ctx, out, remaining))
+        {
             break (out, caught);
         }
         // The runner's frame record for the transfer, as its step makes it.
         ctx.frames.unwind(cpu.esp);
-        if out.kind == abi::CALL {
-            ctx.frames.call(out.target_pc, out.resume_pc, cpu.esp);
+        match out.kind {
+            abi::CALL => ctx.frames.call(out.target_pc, out.resume_pc, cpu.esp),
+            abi::JUMP => ctx.frames.enter(out.target_pc),
+            _ => {}
         }
         ctx.census_continue();
         ctx.trips.counts[crate::trips::THUNK] += 1;
@@ -610,7 +614,7 @@ fn host_call<const DIAG: bool>(cpu: &mut CpuAbi, ctx: &mut ExecCtx, target: u32)
 /// end or request), no latched fault, no return observer, a transfer left
 /// and, in the diagnostic instance, a valid CPU header.
 #[inline]
-fn callout_in_place<const DIAG: bool>(cpu: &CpuAbi, ctx: &ExecCtx, out: TransferAbi, remaining: u64) -> bool {
+pub(crate) fn callout_in_place<const DIAG: bool>(cpu: &CpuAbi, ctx: &ExecCtx, out: TransferAbi, remaining: u64) -> bool {
     let token = match (out.kind, out.route) {
         (abi::CALL, abi::ENTRY) => out.resume_pc,
         (abi::RETURN, abi::RETURN_TARGET | abi::ENTRY | abi::RESUME) => out.target_pc,
@@ -625,6 +629,25 @@ fn callout_in_place<const DIAG: bool>(cpu: &CpuAbi, ctx: &ExecCtx, out: Transfer
         && ctx.return_observers.is_empty()
         && (!DIAG || cpu.valid_abi())
         && ctx.continuation_live(token)
+}
+
+/// Does the host-call thunk route `out` itself as well: a tail jump to an
+/// entry (a port that ends by jumping to another, as `ANIM_MANAGER_0x1dd840`
+/// jumps to `0x1236f0`), with the same quiet safe point as
+/// [`callout_in_place`]? Its target's return to the generated caller is
+/// then the plain return that caller takes inline.
+#[inline]
+pub(crate) fn tail_jump_in_place<const DIAG: bool>(cpu: &CpuAbi, ctx: &ExecCtx, out: TransferAbi, remaining: u64) -> bool {
+    out.kind == abi::JUMP
+        && out.route == abi::ENTRY
+        && !crate::continuation::is_token_address(out.target_pc)
+        && remaining != 0
+        && out.event_id == 0
+        && out.valid_abi()
+        && ctx.leave_word() == 0
+        && ctx.pending_fault.is_none()
+        && ctx.return_observers.is_empty()
+        && (!DIAG || cpu.valid_abi())
 }
 
 impl DirectState {
@@ -1181,6 +1204,52 @@ mod tests {
         assert_eq!((out.kind, out.target_pc), (abi::CALL, OUT_CALLEE), "the callout, for the runner");
         assert_eq!((ctx.direct.state().depth, ctx.direct.state().budget), (0, 80));
         assert_eq!(c.eax, 5, "the callee has not run");
+    }
+
+    /// A Rust handler that ends with a tail jump to another (a port jumping
+    /// to the next): the thunk routes the jump, and the target's return
+    /// comes back to the generated caller inline. With the word set the
+    /// jump is handed up.
+    #[test]
+    fn the_thunk_routes_a_tail_jump_in_place() {
+        use crate::{Guest, Runtime, guest::Permissions};
+        let context = || {
+            let mut d = Dispatch::default();
+            d.register_override(OUT_TARGET, "jumps on", |c, _, _| {
+                c.eax += 1;
+                Ok(TransferAbi::jump(OUT_CALLEE))
+            });
+            d.register_override(OUT_CALLEE, "tail", |c, ctx, _| {
+                c.eax *= 2;
+                ctx.memory().ret(c, 0)
+            });
+            let rt = Runtime::new(Guest::new(), d);
+            rt.memory().map_zeroed(OUT_TARGET, 0x1000, Permissions::RX).unwrap();
+            rt.memory().map_zeroed(OUT_SLOT & !0xfff, 0x1000, Permissions::RW).unwrap();
+            rt.memory().set_u32(OUT_SLOT, OUT_RESUME).unwrap();
+            let mut ctx = ExecCtx::new(rt, 1);
+            let s = ctx.direct.state();
+            s.budget = 80;
+            s.depth = 1;
+            s.frames[0] = Frame { kind: abi::CALL, target: OUT_TARGET, resume: OUT_RESUME, slot: OUT_SLOT };
+            (CpuAbi { esp: OUT_SLOT, eax: 5, ..CpuAbi::default() }, ctx)
+        };
+        let (mut c, mut ctx) = context();
+        let before = ctx.frames.snapshot(0);
+        let out = host_call::<false>(&mut c, &mut ctx, OUT_TARGET);
+        assert_eq!(out, TransferAbi::ret(OUT_RESUME));
+        assert_eq!((c.eax, c.esp), (12, OUT_SLOT + 4));
+        let s = ctx.direct.state();
+        assert_eq!((s.depth, s.budget), (1, 80 - 1), "the jump, as the runner's transfer; caught inline");
+        assert_eq!(ctx.trips.counts[crate::trips::THUNK], 2);
+        assert_eq!(ctx.frames.snapshot(0), before);
+
+        let (mut c, mut ctx) = context();
+        ctx.wake(crate::preempt::REQUEST);
+        let out = host_call::<false>(&mut c, &mut ctx, OUT_TARGET);
+        assert_eq!(out, TransferAbi::jump(OUT_CALLEE), "the jump, for the runner");
+        assert_eq!((ctx.direct.state().depth, ctx.direct.state().budget), (0, 80));
+        assert_eq!(c.eax, 6, "the tail has not run");
     }
 
     const PANIC_TARGET: u32 = 0x1000;

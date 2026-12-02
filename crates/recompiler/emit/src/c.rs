@@ -1423,6 +1423,31 @@ impl Emitter<'_> {
                     ),
                 );
             }
+            // A static call, back to this handler, to a target that is no
+            // function entry of the module (an override whose guest code
+            // the lift left out, an address outside the text): H2_HCALL
+            // calls the host-call thunk as H2_DCALL calls a handler, as the
+            // wasm tier's `direct_enter_host` does, or leaves for the runner
+            // as below.
+            Control::Call { target: Target::Direct(t), continuation, .. }
+                if direct.is_none()
+                    && self.shape.functions.is_some()
+                    && self.shape.selectors.contains(continuation)
+                    && self.in_part(*continuation) =>
+            {
+                self.settle(lazy::ALL, d);
+                let label = if self.shape.loops.headers.contains(continuation) { "P" } else { "L" };
+                let (spill, reload) =
+                    if self.x87 { ("H2X87_SPILL()", "H2X87_RELOAD()") } else { ("(void)0", "(void)0") };
+                let refresh = if self.polled { "H2_ACC_REFRESH()" } else { "(void)0" };
+                let dirty = self.dirty_at(pc);
+                self.line(
+                    d,
+                    format!(
+                        "H2_HCALL({t:#x}u, {continuation:#x}u, {label}_{continuation:08x}, {spill}, {reload}, {refresh}, {dirty:#x}u);"
+                    ),
+                );
+            }
             // A call through a pointer or a kernel import slot, back to this
             // handler: H2_ICALL finds the target's entry index in the
             // module's pcmap and its handler in the runtime's entry table,

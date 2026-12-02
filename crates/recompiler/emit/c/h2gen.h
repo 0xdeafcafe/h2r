@@ -1166,6 +1166,14 @@ static inline H2Handler h2_direct_indirect(const H2Direct *d, uint32_t pc) {
     if (!i) return NULL;
     return (H2Handler)__atomic_load_n(&d->live[i], __ATOMIC_RELAXED);
 }
+/* A static call to a target that is no function entry of this module (an
+ * override whose guest code the lift left out, an address outside the
+ * text): the host-call thunk, which routes it as the runner would (the
+ * wasm tier's direct_enter_host), or NULL without room. */
+static inline H2Handler h2_direct_host(const H2Direct *d) {
+    if (!h2_direct_room(d)) return NULL;
+    return d->thunk;
+}
 /* After charging: still quiet? Take a transfer and a nesting level and
  * record the frame at *my. */
 static inline int h2_direct_enter(H2Direct *d, ExecCtxOpaque *ctx, uint32_t kind, uint32_t target,
@@ -1270,7 +1278,12 @@ static inline int h2_direct_back(H2Direct *d, ExecCtxOpaque *ctx, const CpuAbi *
 #define H2_DCALL(fn, idx, target, cont, label, spill, reload, refresh, dirty)               \
     H2_CALL_SLOT_(h2_direct_static(d_, (idx)), fn, target, cont, label, spill, reload, refresh, dirty)
 #define H2_DJUMP(fn, idx, target, spill, dirty) H2_JUMP_SLOT_(h2_direct_static(d_, (idx)), fn, target, spill, dirty)
+/* A static call to a target that is no function entry: the host-call
+ * thunk, in place. */
+#define H2_HCALL(target, cont, label, spill, reload, refresh, dirty)                        \
+    H2_CALL_SLOT_(h2_direct_host(d_), f_, target, cont, label, spill, reload, refresh, dirty)
 #else
+#define H2_HCALL(target, cont, label, spill, reload, refresh, dirty) H2_XFER(H2_CALL, H2_ENTRY, (target), (cont))
 #define H2_DCALL(fn, idx, target, cont, label, spill, reload, refresh, dirty) H2_XFER(H2_CALL, H2_ENTRY, (target), (cont))
 #define H2_DJUMP(fn, idx, target, spill, dirty) H2_XFER(H2_JUMP, H2_ENTRY, (target), 0u)
 #endif

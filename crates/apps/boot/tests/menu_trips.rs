@@ -3,12 +3,12 @@
 //! presents, and writes the counts and the busiest targets, named by their
 //! overrides, to `$TMPDIR/h2-menu-trips.txt`.
 //!
-//! Needs the disc. The fast-tier module is `$H2_BOOT_DYLIB`, else the one
-//! `h2 run --tier fast` uses (`$TMPDIR/h2boot/fast`), built first when it
-//! is missing or stale:
+//! Needs the disc. The module is `$H2_BOOT_DYLIB`, else the one `h2 run`
+//! uses under `$TMPDIR/h2boot` for `H2_TIER` (clang's unless it says
+//! `fast`), built first when it is missing or stale:
 //!
 //! ```sh
-//! H2_DISC=disc/halo2.iso cargo xtask test -p boot --disc -E 'test(menu_trips)'
+//! H2_OBJ_CACHE=~/Library/Caches/h2recomp/obj H2_DISC=disc/halo2.iso cargo xtask test -p boot --disc -E 'test(menu_trips)'
 //! ```
 
 use std::fmt::Write as _;
@@ -37,19 +37,19 @@ fn menu_trips_disc() {
     unsafe { std::env::set_var("H2_GAPS", "log") };
     let image = std::env::var_os("H2_XBE").map_or_else(|| disc.clone(), PathBuf::from);
     let xbe = boot::read_xbe(&image).unwrap();
-    // The module `h2 run --tier fast` uses, built here when it is missing
-    // or from another generator.
+    // The module `h2 run` uses for `H2_TIER` (clang's by default, the fast
+    // tier's for `fast`), built here when it is missing or from another
+    // image or generator.
     let dylib = match std::env::var_os("H2_BOOT_DYLIB") {
         Some(p) => PathBuf::from(p),
         None => {
             let out = std::env::temp_dir().join("h2boot");
-            let lib = recomp::tier::fast_dylib(&out);
             boot::register_image_entries();
-            if !recomp::tier::fast_current(&xbe, &lib) {
-                let jobs = std::thread::available_parallelism().map_or(4, |n| n.get());
-                recomp::tier::build_fast(&xbe, &out, jobs).unwrap();
-            }
-            lib
+            let choice = recomp::tier::Choice::from_env().unwrap();
+            let jobs = std::thread::available_parallelism().map_or(4, |n| n.get());
+            let plan = recomp::tier::prepare(&xbe, &disc, &out, choice, jobs, false).unwrap();
+            eprintln!("menu_trips: {} module {}", plan.tier.name(), plan.dylib.display());
+            plan.dylib
         }
     };
     assert!(dylib.exists(), "no module at {}", dylib.display());

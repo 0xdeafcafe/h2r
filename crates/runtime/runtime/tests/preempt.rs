@@ -307,3 +307,100 @@ fn charging_n_accesses_is_n_charged_accesses() {
     unsafe { ffi::h2abi_v1_charge(e, 1000) };
     assert_eq!(slice_state(&mut ctx), (0, 1000, u64::MAX));
 }
+
+const BODY: u32 = 0x40_2000;
+const CALLEE: u32 = 0x40_3000;
+const AFTER: u32 = 0x40_4000;
+
+type Words = Arc<std::sync::Mutex<Vec<u32>>>;
+
+/// BODY waits on a guest call to CALLEE from an atomic continuation, as an
+/// async hook body does, then jumps to AFTER, which returns to the harness.
+/// CALLEE jumps to itself, one transfer a trip, noting the word at each
+/// trip's start; `trip(n, ctx)` runs on the `n`th and says whether to
+/// return.
+fn atomic_body(trip: impl Fn(usize, &mut ExecCtx) -> bool + Send + Sync + 'static) -> (Arc<Runtime>, CpuAbi, Words) {
+    let mut guest = Guest::new();
+    guest.map_zeroed(0x40_0000, 0x1_0000, Permissions::RX).unwrap();
+    guest.map_zeroed(0x10_0000, 0x1_0000, Permissions::RW).unwrap();
+    guest.set_u32(0x11_0000 - 4, runtime::runner::HARNESS_EXIT).unwrap();
+    let words: Words = Arc::default();
+    let seen = words.clone();
+    let mut dispatch = Dispatch::default();
+    dispatch.register_override(BODY, "body", |cpu, ctx, _| {
+        let rt = ctx.runtime().clone();
+        ctx.call_guest_atomic(cpu, &mut rt.memory(), CALLEE, "body", |_, _| Ok(TransferAbi::jump(AFTER)))
+    });
+    dispatch.register_override(CALLEE, "callee", move |cpu, ctx, _| {
+        let n = {
+            let mut words = seen.lock().unwrap();
+            words.push(ctx.leave_word());
+            words.len()
+        };
+        if trip(n, ctx) {
+            return ctx.memory().ret(cpu, 0);
+        }
+        Ok(TransferAbi::jump(CALLEE))
+    });
+    dispatch.register_override(AFTER, "after", |cpu, ctx, _| ctx.memory().ret(cpu, 0));
+    let cpu = CpuAbi { esp: 0x11_0000 - 4, ..CpuAbi::default() };
+    (Runtime::new(guest, dispatch), cpu, words)
+}
+
+/// The run stopped for the slice's end right after the body, and the next
+/// slice carries on to the end.
+fn ends_after_the_body(rt: &Runtime, cpu: &mut CpuAbi, ctx: &mut ExecCtx, t: TransferAbi) {
+    assert_eq!((t.kind, t.event_id), (abi::STOP, 0));
+    assert_eq!(ctx.take_preempted(), Some(TransferAbi::jump(AFTER)), "the slice ends right after the body");
+    assert!(ctx.live_continuations().is_empty());
+    assert_eq!(rt.preempt_pending(), 0, "the held reasons were taken");
+    ctx.arm_preemption(10);
+    let t = Runner::default().run_from(cpu, ctx, TransferAbi::jump(AFTER));
+    assert_eq!(t.kind, abi::STOP);
+    assert!(ctx.take_preempted().is_none());
+    assert_eq!(cpu.eip, runtime::runner::HARNESS_EXIT);
+}
+
+#[test]
+fn an_atomic_body_holds_the_slice_end_with_the_word_clear_and_ends_it_after() {
+    // The guest call spends the slice on its first trip, the host asks for
+    // a preemption on its second, and it returns on its fourth.
+    let (rt, mut cpu, words) = atomic_body(|n, ctx| {
+        if n == 1 {
+            ctx.charge_accesses(10);
+        }
+        if n == 2 {
+            ctx.runtime().request_preempt(preempt::REQUEST);
+        }
+        n == 4
+    });
+    let mut ctx = ExecCtx::new(rt.clone(), 1);
+    ctx.arm_preemption(10);
+    let t = Runner::default().run(&mut cpu, &mut ctx, BODY);
+    // Both waited for the body with the word clear.
+    assert_eq!(*words.lock().unwrap(), [0, 0, 0, 0]);
+    ends_after_the_body(&rt, &mut cpu, &mut ctx, t);
+}
+
+#[test]
+fn a_body_that_spends_its_grace_comes_back_at_every_safe_point() {
+    // Every trip spends a whole slice, as a spin on work only the host does
+    // would: the first HOLD_GRACE expiries give it another budget with the
+    // word clear; after the next, every trip finds the word set, so a
+    // generated loop leaves at every header and spends transfers.
+    let grace = preempt::HOLD_GRACE as usize;
+    let trips = grace + 4;
+    let (rt, mut cpu, words) = atomic_body(move |n, ctx| {
+        ctx.charge_accesses(10);
+        n == trips
+    });
+    let mut ctx = ExecCtx::new(rt.clone(), 1);
+    ctx.arm_preemption(10);
+    let t = Runner::default().run(&mut cpu, &mut ctx, BODY);
+    // Trips 1 to HOLD_GRACE + 1 start with the word clear; the expiry on
+    // the last of them finds no grace left.
+    let mut want = vec![0; grace + 1];
+    want.resize(trips, preempt::SLICE);
+    assert_eq!(*words.lock().unwrap(), want);
+    ends_after_the_body(&rt, &mut cpu, &mut ctx, t);
+}

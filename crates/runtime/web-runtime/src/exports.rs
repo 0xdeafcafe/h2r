@@ -272,7 +272,7 @@ pub extern "C" fn h2rt_disc_stats(which: u32) -> f64 {
 
 /// The runner's trip counts so far (`runtime::trips::NAMES` order: the
 /// trips by why control came back to the runner, then `direct`, `thunk`,
-/// `preempt`, `limit`); -1 for another `which` or before init. The `pace:`
+/// `preempt`, `limit`, `callout`); -1 for another `which` or before init. The `pace:`
 /// line's `trips:` part.
 #[unsafe(no_mangle)]
 pub extern "C" fn h2rt_trip_stats(which: u32) -> f64 {

@@ -13,7 +13,8 @@ export const PHASES = ["queued", "slices", "present", "between"] as const;
 
 /** The runner's counts (`h2rt_trip_stats`, `runtime::trips::NAMES`): the
  * trips by why control came back to the runner, then transfers made in
- * place, host calls in place, slice ends and transfer-limit yields. */
+ * place, host calls in place, slice ends, transfer-limit yields and the
+ * callouts the runner routed in place. */
 export const TRIPS = [
   "start",
   "interrupt",
@@ -29,6 +30,7 @@ export const TRIPS = [
   "thunk",
   "preempt",
   "limit",
+  "callout",
 ] as const;
 /** How many of `TRIPS` are trips through the runner. */
 const TRIP_KINDS = 10;
@@ -135,7 +137,7 @@ export function tripLine(now: number[] | undefined, base: number[] | undefined, 
   const total = kinds.reduce((sum, [, n]) => sum + n, 0);
   const by = kinds.map(([name, n]) => `${name} ${n.toFixed(0)}`).join(", ");
   const at = (name: (typeof TRIPS)[number]) => per(TRIPS.indexOf(name)).toFixed(0);
-  return `; trips: ${total.toFixed(0)}/s (${by}), in place ${at("direct")}/s, host in place ${at("thunk")}/s, slice ends ${at("preempt")}/s`;
+  return `; trips: ${total.toFixed(0)}/s (${by}), in place ${at("direct")}/s, host in place ${at("thunk")}/s, callouts in place ${at("callout")}/s, slice ends ${at("preempt")}/s`;
 }
 
 /** `f` as a `performance.measure` span named `name` when `on`, for a trace. */

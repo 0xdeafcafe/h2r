@@ -33,12 +33,13 @@ Whether a target's handler is generated code is decided once per
 resolution (`Runtime::is_original`, kept in the resolve cache as
 `Resolved::lifted`). Beside the trips the census counts `direct`
 (transfers made in place: direct calls, their returns and host calls in
-place, `direct_end`), `thunk` (host calls in place, `host_call`),
-`thunk` (transfers the host-call thunk routed: host calls in place and
-the callouts it routes, `host_call`), `preempt` (runs a safe point
-stopped) and `limit` (runs that gave up their thread at the transfer
-limit). The host-call thunk runs the runner's `step` too, but its
-transfers are not trips.
+place, `direct_end`), `thunk` (transfers the host-call thunk routed: host
+calls in place and the callouts and tail jumps it routes, `host_call`),
+`preempt` (runs a safe point stopped), `limit` (runs that gave up their
+thread at the transfer limit) and `callout` (callouts and their returns
+the runner routed without its loop's top, "Callouts in place"). The
+host-call thunk and the runner's callout routing run the runner's `step`
+too, but their transfers are not trips.
 
 A context counts in plain fields (`trips::Local`) and adds them to its
 runtime's totals when a run ends (`ExecCtx::trips_flush`, after the run's
@@ -69,7 +70,10 @@ When the handler runs in the host-call thunk (a host call in place, or
 the token itself (`direct::callout_in_place`), each with the runner's
 `step`, its frame record and a transfer from the budget, as long as the
 safe point before it would find nothing to do: the word is 0, no fault is
-latched, no return observer is open and a transfer is left. The callee
+latched, no return observer is open and a transfer is left. A handler's
+tail jump to an entry (a port that ends by jumping to the next, as
+`ANIM_MANAGER_0x1dd840` jumps to `0x1236f0`) is routed the same way, so
+the target's return reaches the generated caller inline. The callee
 runs nested on the thunk's frame, then the continuation, then the next
 callout, one after another (the host stack does not grow with them), and
 only the handler's last transfer leaves the thunk: the plain return its
@@ -78,15 +82,41 @@ callee that blocks, faults, sets the word or makes a transfer that is no
 callout ends the routing there, and the runner takes the transfer, with
 the continuation still live, as it would have.
 
+The runner does the same for a chain it entered itself (a port it called
+for a `call-host` or a `start`, a continuation a generated callee
+returned to): after a `step`, while the transfer is a callout, a Rust
+handler's tail jump or a return into a live token and the same test
+holds, with no interrupt
+queued and nothing for the slice's decision to do (natively the word
+carries `IRQ_QUEUED` only with an entry table; `ExecCtx::slice_quiet`),
+`run_inner` routes it with `step` at once, without its loop's top. Each
+is a `callout`, not a trip; anything else goes round the loop's top as
+before.
+
+Two things keep chains out of the runner in the first place:
+
+- The C tier calls the host-call thunk in place for a static call to a
+  target that is no function entry of the module (`H2_HCALL`: a port
+  that replaces its guest code, which the lift leaves out, such as
+  `FUNCTION_EVALUATE`), as the wasm tier's `direct_enter_host` does.
+- A slice that expires inside an atomic continuation (an async hook body
+  waiting on a guest call, such as the tick's walks) holds its end with
+  the preempt word clear
+  ([snapshots-quiescence.md](snapshot/snapshots-quiescence.md), "Atomic
+  continuations"). With the word set for the rest of the body, every
+  direct call, host call in place and callout in place refused and every
+  loop header left: on the main menu that was most of the `resume`,
+  `call-gen`, `call-host` and `return` trips.
+
 ## Interfaces
 
 - Host: `Runtime::trips()` gives the counts in `trips::NAMES` order (the
-  ten kinds, then `direct`, `thunk`, `preempt`, `limit`).
+  ten kinds, then `direct`, `thunk`, `preempt`, `limit`, `callout`).
 - Agent API: `profile.trips {top, targets}` gives the counts by name and
   the busiest targets, named by their overrides; `targets: true` starts
   keeping them ([agent-api-render.md](../extensions/agent/agent-api-render.md)).
 - `menu_trips_disc` (boot's tests, `--disc`) boots headless to the main
-  menu, keeps the targets over presents 480 to 600 and writes the counts
+  menu on the module `h2 run` uses for `H2_TIER` (clang's by default), keeps the targets over presents 480 to 600 and writes the counts
   and the busiest 60 to `$TMPDIR/h2-menu-trips.txt`.
 - Browser (`web-runtime`'s exports,
   [web-runtime.md](web-runtime/web-runtime.md)): `h2rt_trip_stats(which)`
@@ -96,7 +126,8 @@ the continuation still live, as it would have.
   (`h2rt_result_ptr`, `h2rt_result_len`).
 - The page's `pace:` line, on a page on this machine, ends with
   `trips: N/s (kind n, …)`, the busiest kind first, then `in place`,
-  `host in place` and `slice ends` a second (`stepStats.ts`, `tripLine`).
+  `host in place`, `callouts in place` and `slice ends` a second
+  (`stepStats.ts`, `tripLine`).
 - `retail_boot` prints the counts and the busiest targets at the end.
 
 ## Rules and limits
@@ -106,7 +137,12 @@ the continuation still live, as it would have.
 - A host call in place is a `thunk`, not a trip; a host call the runner
   routes is `call-host` and the trip after its return `after-host`.
 - A callout the thunk routes, and its return, are `thunk`s; one the
-  runner routes is three trips.
+  runner routes without its loop's top is a `callout`; one that goes
+  round the loop's top (the word set, an interrupt queued, a slice end
+  due) is a trip.
+- Only a Rust handler's callouts and tail jumps, and returns into tokens,
+  are routed in place; every transfer generated code hands the runner
+  goes round its loop's top.
 - The thunk routes only a call whose return is a live continuation token
   and a return to one; a scoped run (`Runner::scoped`) whose return
   address were a token would not stop there inside the thunk.
@@ -126,9 +162,21 @@ the continuation still live, as it would have.
   live; `a_callout_that_stops_or_finds_the_word_set_is_handed_up`: a
   blocking callee's STOP and a callout made with the word set reach the
   runner as before.
-- **Measurement**: the main menu's trips on the fast tier, where every
-  transfer is the runner's, and what host calls and callouts in place
-  leave of them ([2026-12-01 main menu note](notes/2026-12-01-menu-trips.md)).
+- **Test**: `the_thunk_routes_a_tail_jump_in_place`: a handler's tail
+  jump to another runs inside the thunk and its return is caught inline;
+  with the word set it is handed up.
+- **Test**: `the_runner_routes_a_port_chain_in_place`: a chain of two
+  ports and a leaf the runner started costs one trip and four
+  `callout`s; with the word set before a callout that one goes round the
+  loop's top, and the guest ends the same.
+- **Test**: `an_atomic_body_holds_the_slice_end_with_the_word_clear_and_ends_it_after`,
+  `a_body_that_spends_its_grace_comes_back_at_every_safe_point`
+  (preempt.rs); `hle_return_keeps_callers_inline` (emit's direct.rs): a
+  static call to a Rust handler outside the module's text is a host call
+  in place on the C tier.
+- **Measurement**: the main menu's trips on the fast tier, and on the
+  clang tier before and after the hold, `H2_HCALL` and the callout and
+  tail-jump routing ([main menu note](notes/2026-12-01-menu-trips.md)).
 - **Measurement**: the retail image's direct sites and the trips of the
   wasm boot through wasmi ([2026-12-01 note](notes/2026-12-01-runner-trips.md)).
 

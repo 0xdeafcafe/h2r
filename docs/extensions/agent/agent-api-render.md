@@ -218,7 +218,7 @@ h2 agent profile.entries '{"ranges":[["0x337000","0x388000"]]}'   # the network 
 - **Trips.** `profile.trips {top, targets}` is the runner's trip census
   (`runtime::trips`, [runner-trips.md](../../runtime/runner-trips.md)):
   `counts`, every count by name (the ten trip kinds, then `direct`,
-  `thunk`, `preempt`, `limit`) since the process started, and `targets`,
+  `thunk`, `preempt`, `limit`, `callout`) since the process started, and `targets`,
   the `top` (20 by default, 1 to 500) busiest `{trip, target, name,
   count}` kept so far, `name` the override at `target` when it has one.
   `targets: true` starts keeping targets from zero (each context from its

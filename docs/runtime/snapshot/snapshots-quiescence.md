@@ -89,9 +89,27 @@ snapshot saves and no origin rebuilds, and a slice that ended inside one
 (a preempt request lands on any transfer of the guest call, e.g. inside the
 node-matrix call `0x000bd090`) left the machine blocked. `ExecCtx::call_guest_atomic` makes
 the continuation atomic: while one is live on a context, `preempt_decide`
-does not give up the thread; it asks for the next safe point again until the
-body has finished (`Continuations::atomic_live`). A slice therefore ends
-between entries, and `state.save` finds none.
+does not give up the thread (`Continuations::atomic_live`).
+
+It holds the
+slice's end and its reasons (`Slice::held`) and leaves the preempt word
+clear, so the guest call runs as it does inside a slice: its loops do not
+leave at their headers and its direct calls, host calls and callouts go
+ahead in place. When the last atomic continuation has run (or is
+cancelled), `ExecCtx::release_held_slice` sets the held reasons on the
+word again, and the next safe point ends the slice, before the transfer
+the body's continuation returned. A slice therefore ends between entries,
+and `state.save` finds none.
+
+The hold is bounded by accesses: each held safe point with the slice's
+budget spent gives the body another budget of the slice's armed length,
+up to `preempt::HOLD_GRACE` (16) of them. After that, or for a slice armed
+for host requests only, every safe point sets the word again, so a body
+that spins (on work only the host does) leaves its loops at every header
+and spends transfers, which the browser's `transfer_yields` bounds.
+Tests: `crates/runtime/runtime/tests/preempt.rs`
+(`an_atomic_body_holds_the_slice_end_with_the_word_clear_and_ends_it_after`,
+`a_body_that_spends_its_grace_comes_back_at_every_safe_point`).
 
 The one exception is the browser's
 `Machine::transfer_yields`, which ends a slice that spends its transfers

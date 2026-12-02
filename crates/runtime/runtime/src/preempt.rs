@@ -197,7 +197,21 @@ pub(crate) struct Slice {
     pub expired: bool,
     /// Accesses made since the context was armed, past the budget too.
     pub spent: u64,
+    /// The accesses the context was armed with.
+    pub len: u64,
+    /// The reasons a safe point held back while an atomic continuation was
+    /// live ([`ExecCtx::preempt_decide`]): set on the word again when the
+    /// last one leaves the pool ([`ExecCtx::release_held_slice`]).
+    pub held: u32,
+    /// The extra budgets of `len` accesses held safe points have given
+    /// this slice ([`HOLD_GRACE`]).
+    pub grace: u32,
 }
+
+/// How many more budgets of its armed length a slice that expired inside an
+/// atomic continuation runs with its word clear before every safe point
+/// asks for the next again ([`ExecCtx::preempt_decide`]).
+pub const HOLD_GRACE: u32 = 16;
 
 impl Runtime {
     /// Wake every context's loops for a safe point: `reasons` is any of
@@ -229,6 +243,9 @@ impl ExecCtx {
             left: accesses,
             expired: false,
             spent: 0,
+            len: accesses,
+            held: 0,
+            grace: 0,
         };
     }
     /// Stop counting and ignore preemption requests (the default).
@@ -315,6 +332,10 @@ impl ExecCtx {
             }
             self.slice.left = self.slice.left.saturating_sub(count);
         }
+        self.sync_access_budget();
+    }
+    /// Give the access views the slice's [`access_budget`](Self::access_budget).
+    fn sync_access_budget(&mut self) {
         let budget = self.access_budget();
         if let Some(view) = &mut self.fast_memory {
             view.set_budget(budget);
@@ -338,6 +359,31 @@ impl ExecCtx {
         }
         self.word.take()
     }
+    /// Whether [`preempt_decide`](Self::preempt_decide) has nothing to do
+    /// at a safe point that takes no wake bits: the slice has not expired,
+    /// or its end is held for an atomic continuation with accesses left
+    /// (`HOLD_GRACE`), so the decision would hold it again unchanged.
+    #[inline]
+    pub(crate) fn slice_quiet(&self) -> bool {
+        !self.slice.expired || (self.slice.held != 0 && self.slice.left != 0)
+    }
+    /// A continuation left the pool: if a safe point held the slice's end
+    /// for an atomic one and none is live now, set the held reasons on the
+    /// word, so the next loop header, direct call or safe point comes back
+    /// to the runner and ends the slice there, as it would have when the
+    /// word stayed set.
+    #[inline]
+    pub(crate) fn release_held_slice(&mut self) {
+        if self.slice.held != 0 {
+            self.release_held_cold();
+        }
+    }
+    #[cold]
+    fn release_held_cold(&mut self) {
+        if !self.atomic_continuation_live() {
+            self.word.request(std::mem::take(&mut self.slice.held));
+        }
+    }
     /// A delivered interrupt pre-empted this safe point: keep the reasons
     /// it did not handle for the next one.
     pub(crate) fn defer_preempt(&self, reasons: u32) {
@@ -360,14 +406,34 @@ impl ExecCtx {
             return None;
         }
         // A body that finishes within the slice is waiting on a guest call:
-        // the slice goes on, and the request is made again for the next
-        // safe point (a transfer later), until the body is done.
+        // the slice goes on until it is done. The reasons are held and set
+        // on the word again when the last atomic continuation leaves the
+        // pool ([`ExecCtx::release_held_slice`]), so the next safe point
+        // after the body ends the slice. Meanwhile the word stays clear, so
+        // the guest call runs as it does inside a slice (its loops do not
+        // leave, its direct calls, host calls and callouts go ahead in
+        // place), for up to `HOLD_GRACE` more budgets of the slice's
+        // accesses; with none left (a slice armed for requests only, or a
+        // body that has used them all, such as one spinning on work only
+        // the host does) every safe point asks for the next, so its loops
+        // leave at every header and spend transfers, which
+        // `yield_at_transfer_limit` bounds.
         if self.atomic_continuation_live() {
             let slice = if self.slice.expired { SLICE } else { 0 };
-            self.word.request(slice | (reasons & REQUEST));
+            self.slice.held |= slice | (reasons & REQUEST);
+            if self.slice.left == 0 && self.slice.len != 0 && self.slice.grace < HOLD_GRACE {
+                self.slice.grace += 1;
+                self.slice.left = self.slice.len;
+                self.sync_access_budget();
+            }
+            if self.slice.left == 0 {
+                self.word.request(self.slice.held);
+            }
             return None;
         }
         self.slice.expired = false;
+        self.slice.held = 0;
+        self.slice.grace = 0;
         self.preempted = Some(transfer);
         Some(TransferAbi::stop(0))
     }

@@ -73,6 +73,9 @@ const HC_K: u32 = CODE + 0x1d00;
 /// call), which holds FAR.
 const HC_I: u32 = CODE + 0x1d80;
 const KSLOT: u32 = DATA + 0x48;
+/// Calls FAR by its address (`call FAR`): a static target that is no
+/// function entry of the module (`H2_HCALL`).
+const HC_S: u32 = CODE + 0x1e00;
 /// Outside the module's text (`[text_lo, text_hi)` ends at its last
 /// entry), mapped executable by [`host_leaves`].
 const FAR: u32 = 0x500000;
@@ -437,6 +440,17 @@ fn funcs() -> Vec<IrFunction> {
             a.call(eax)?;
             a.add(ebx, eax)?;
             log(a, 45)?;
+            a.dec(ecx)?;
+            a.jnz(l)?;
+            a.ret()
+        }),
+        function(HC_S, |a| {
+            let mut l = a.create_label();
+            a.mov(ecx, 3)?;
+            a.set_label(&mut l)?;
+            a.call(FAR as u64)?;
+            a.add(ebx, eax)?;
+            log(a, 47)?;
             a.dec(ecx)?;
             a.jnz(l)?;
             a.ret()
@@ -877,9 +891,11 @@ fn a_native_override_is_never_learned_as_an_indirect_target() {
     let t = Runner { max_transfers: 8 }.run(&mut m.cpu, &mut m.ctx, IND_JUMP);
     assert!(matches!(m.ctx.event(t.event_id), Some(runtime::Event::TransferLimit)));
     // IND_JUMP's own jump is direct, into the host-call thunk (the entry
-    // table holds it for the overridden O); the override's jumps back to O
-    // are each the runner's, never a direct call to the original.
-    assert_eq!(m.direct_transfers(), 1);
+    // table holds it for the overridden O); the override's tail jumps back
+    // to O are routed by the thunk, each resolved again to the override and
+    // never a direct call to the original, until the budget is spent and
+    // the last is handed up to the runner.
+    assert_eq!(m.direct_transfers(), 7);
 }
 
 /// Two callees whose addresses once shared a slot of a hashed table: each
@@ -1435,7 +1451,8 @@ fn far_leaf(
 /// A Rust handler that just returns no longer costs its callers their host
 /// frames: A calls B calls C (a Rust override) three times, K calls FAR (a
 /// Rust handler outside the module's text) through a register three times,
-/// and I calls it through a kernel import slot three times; once the runner
+/// I calls it through a kernel import slot three times and S calls it by
+/// its address three times; once the runner
 /// has started the run nothing passes it again until the return to the
 /// harness. Every mode ends the same. Each caller holds the RAM gate at
 /// its call (the return address it pushes) and lends it with the view; the
@@ -1446,15 +1463,15 @@ fn hle_return_keeps_callers_inline() {
     agree("host leaves", |m| {
         host_leaves(m);
         let mut out = run_twice(HC_A)(m);
-        for entry in [HC_K, HC_I] {
+        for entry in [HC_K, HC_I, HC_S] {
             m.reset();
             out.extend(run_twice(entry)(m));
         }
         out
     });
     // A->B, B->C (the thunk) and both returns, per trip; K->FAR and
-    // I->FAR (the thunk) and the return, per trip.
-    for (entry, direct) in [(HC_A, 12), (HC_K, 6), (HC_I, 6)] {
+    // I->FAR and S->FAR (the thunk) and the return, per trip.
+    for (entry, direct) in [(HC_A, 12), (HC_K, 6), (HC_I, 6), (HC_S, 6)] {
         let mut m = Machine::new(Mode::On);
         host_leaves(&mut m);
         m.run_counting(entry);

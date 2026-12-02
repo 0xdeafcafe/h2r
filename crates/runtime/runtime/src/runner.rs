@@ -199,6 +199,30 @@ impl Runner {
                 Step::Next(next) => transfer = next,
                 Step::Done(done) => return done,
             }
+            // A Rust handler's callout or tail jump and the callee's return
+            // into its continuation are routed here, without the loop's
+            // top, while the safe point before each would find nothing to
+            // do (the word is 0, no interrupt is queued, the slice's
+            // decision has nothing to do), as the host-call thunk routes
+            // them (direct.rs, `callout_in_place`): the chains of ports
+            // calling ports that the runner itself entered
+            // (docs/runtime/runner-trips.md, "Callouts in place").
+            while (crate::direct::callout_in_place::<DIAG>(cpu, ctx, transfer, remaining)
+                || (diag.from == trips::From::Host
+                    && crate::direct::tail_jump_in_place::<DIAG>(cpu, ctx, transfer, remaining)))
+                && !ctx.runtime().interrupts.any_pending()
+                && ctx.slice_quiet()
+            {
+                ctx.census_continue();
+                ctx.trips.counts[trips::CALLOUT] += 1;
+                diag.routed = true;
+                let routed = step::<SCOPED, DIAG, false>(cpu, ctx, transfer, scope, &mut remaining, &mut diag);
+                diag.routed = false;
+                match routed {
+                    Step::Next(next) => transfer = next,
+                    Step::Done(done) => return done,
+                }
+            }
         }
     }
 }
@@ -225,6 +249,9 @@ pub(crate) struct Diag {
     came: es::Came,
     /// The same for the trip counts ([`crate::trips`]), in every instance.
     from: trips::From,
+    /// The transfer being routed is a callout the runner routes in place:
+    /// counted as `callout`, not as a trip.
+    routed: bool,
 }
 impl Diag {
     pub(crate) fn new<const DIAG: bool>(ctx: &ExecCtx) -> Self {
@@ -233,6 +260,7 @@ impl Diag {
             census: DIAG && ctx.runtime().dispatch_census.is_some(),
             came: es::Came::Start,
             from: trips::From::Start,
+            routed: false,
         }
     }
     /// The host-call thunk's (direct.rs): what it routes, a generated
@@ -307,7 +335,9 @@ pub(crate) fn step<const SCOPED: bool, const DIAG: bool, const THUNK: bool>(
         if !THUNK {
             // A continuation's token is new each time; the census names it
             // by the guest call its maker waited on.
-            ctx.trips.trip(Trip::of(diag.from, &transfer, false), target);
+            if !diag.routed {
+                ctx.trips.trip(Trip::of(diag.from, &transfer, false), target);
+            }
             ctx.trips.host = target;
             diag.from = trips::From::Host;
         }
@@ -322,6 +352,9 @@ pub(crate) fn step<const SCOPED: bool, const DIAG: bool, const THUNK: bool>(
             ctx,
             transfer.target_pc,
         );
+        // A body that waited on this call and is done now ends a slice a
+        // safe point held for it (preempt.rs).
+        ctx.release_held_slice();
         *remaining = ctx.direct_end(*remaining, !THUNK);
         return Step::Next(next);
     }
@@ -382,7 +415,9 @@ pub(crate) fn step<const SCOPED: bool, const DIAG: bool, const THUNK: bool>(
     let generated = matches!(handler, Handler::Native(_));
     cpu.eip = transfer.target_pc;
     if !THUNK {
-        ctx.trips.trip(Trip::of(diag.from, &transfer, lifted), transfer.target_pc);
+        if !diag.routed {
+            ctx.trips.trip(Trip::of(diag.from, &transfer, lifted), transfer.target_pc);
+        }
         if !lifted {
             ctx.trips.host = transfer.target_pc;
         }

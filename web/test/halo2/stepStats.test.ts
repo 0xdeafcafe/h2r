@@ -40,9 +40,11 @@ describe("stepStats", () => {
     const zero = TRIPS.map(() => 0);
     expect(s.take(0, totals(0, zero))).toBeNull();
     const n = (counts: Partial<Record<(typeof TRIPS)[number], number>>) => TRIPS.map((name) => counts[name] ?? 0);
-    // 5 s: 500 returns, 1000 host calls left to the runner, 50 starts; 9000 in place, 500 of them host calls; 50 slice ends.
-    const line = s.take(STATS_EVERY_MS, totals(5000, n({ return: 500, "call-host": 1000, start: 50, direct: 9000, thunk: 500, preempt: 50 })))!;
-    expect(line).toContain("; trips: 310/s (call-host 200, return 100, start 10), in place 1800/s, host in place 100/s, slice ends 10/s");
+    // 5 s: 500 returns, 1000 host calls left to the runner, 50 starts; 9000 in place, 500 of them host calls; 250 callouts the runner routed in place; 50 slice ends.
+    const line = s.take(STATS_EVERY_MS, totals(5000, n({ return: 500, "call-host": 1000, start: 50, direct: 9000, thunk: 500, callout: 250, preempt: 50 })))!;
+    expect(line).toContain(
+      "; trips: 310/s (call-host 200, return 100, start 10), in place 1800/s, host in place 100/s, callouts in place 50/s, slice ends 10/s",
+    );
     expect(s.take(STATS_EVERY_MS * 2, totals(10000))).not.toContain("trips:");
   });
 });

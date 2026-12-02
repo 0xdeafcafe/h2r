@@ -463,7 +463,9 @@ impl ExecCtx {
     /// unwind. The caller must discard the corresponding guest stack frames.
     pub fn clear_continuations(&mut self) -> usize {
         self.clear_return_observers();
-        self.continuations.clear()
+        let n = self.continuations.clear();
+        self.release_held_slice();
+        n
     }
     /// An atomic continuation ([`ExecCtx::call_guest_atomic`]) is live: the
     /// slice does not end yet.
@@ -486,6 +488,8 @@ impl ExecCtx {
         other.clear_return_observers();
         std::mem::swap(&mut self.continuations, &mut other.continuations);
         std::mem::swap(&mut self.interrupt_token, &mut other.interrupt_token);
+        self.release_held_slice();
+        other.release_held_slice();
     }
     /// The continuation pool as plain data, for a machine snapshot: refuses
     /// while a continuation that is not rebuildable is live.
@@ -505,6 +509,7 @@ impl ExecCtx {
     ) -> Result<(), crate::continuation::LayoutError> {
         self.continuations.restore(layout, rebuild)?;
         self.clear_return_observers();
+        self.release_held_slice();
         Ok(())
     }
     /// A delivered interrupt callback is running on this context: the
@@ -526,7 +531,11 @@ impl ExecCtx {
         if !crate::continuation::is_token_address(pc) {
             return None;
         }
-        self.continuations.take(pc)
+        let taken = self.continuations.take(pc);
+        if taken.is_some() {
+            self.release_held_slice();
+        }
+        taken
     }
     /// [`Self::take_continuation`] with the maker's name and the guest call
     /// it waited on, for the gap report (ffi/unmapped.rs).
@@ -538,6 +547,8 @@ impl ExecCtx {
         if !crate::continuation::is_token_address(pc) {
             return None;
         }
+        // The runner releases a held slice after the continuation has run
+        // (`runner::step`): it may wait on another guest call.
         self.continuations.take_named(pc)
     }
 

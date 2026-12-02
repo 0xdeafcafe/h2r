@@ -25,9 +25,12 @@
 //! Beside them, not trips: `direct` (transfers generated code made in
 //! place, direct calls, their inline returns and host calls in place),
 //! `thunk` (transfers the host-call thunk routed: host calls in place and
-//! the callouts and returns it routes, `direct::host_call`),
-//! `preempt` (runs a safe point stopped: a slice end or a request) and
-//! `limit` (runs that gave up their thread at the transfer limit).
+//! the callouts, tail jumps and returns it routes, `direct::host_call`),
+//! `preempt` (runs a safe point stopped: a slice end or a request),
+//! `limit` (runs that gave up their thread at the transfer limit) and
+//! `callout` (a Rust handler's callouts and tail jumps and the returns into
+//! continuations the runner routed without its loop's top,
+//! `runner::Runner::run_inner`).
 use crate::{TransferAbi, abi};
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -113,9 +116,10 @@ pub const DIRECT: usize = Trip::ALL.len();
 pub const THUNK: usize = DIRECT + 1;
 pub const PREEMPT: usize = DIRECT + 2;
 pub const LIMIT: usize = DIRECT + 3;
+pub const CALLOUT: usize = DIRECT + 4;
 /// Every count's name, in index order: the trips, then `direct`, `thunk`,
-/// `preempt`, `limit`.
-pub const NAMES: [&str; LIMIT + 1] = [
+/// `preempt`, `limit`, `callout`.
+pub const NAMES: [&str; CALLOUT + 1] = [
     "start",
     "interrupt",
     "after-host",
@@ -130,6 +134,7 @@ pub const NAMES: [&str; LIMIT + 1] = [
     "thunk",
     "preempt",
     "limit",
+    "callout",
 ];
 
 /// Counts by index ([`NAMES`]).

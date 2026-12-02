@@ -60,7 +60,8 @@ starts lowers itself.
   services that ended are dropped when the outermost pass returns.
 - A guest thread that waits on background work without ending its slice
   (a spin inside an async hook body, whose atomic continuation holds off
-  preemption) would wait for good in the browser: the queue runs only
+  preemption; after `preempt::HOLD_GRACE` more budgets of accesses it
+  leaves its loops at every header) would wait for good in the browser: the queue runs only
   between steps. The machine there hands the page its thread back when
   such a slice spends its transfers, and resumes the thread first at the
   next step, after `run_queued` (`kernel::Machine::transfer_yields`,
