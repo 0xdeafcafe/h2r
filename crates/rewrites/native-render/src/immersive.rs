@@ -33,6 +33,7 @@
 use std::sync::Mutex;
 
 use frame_scene::RenderCamera;
+#[cfg(feature = "gpu")]
 use gfx::renderer::RenderScale;
 
 /// Metres in a world unit (10 ft).
@@ -127,6 +128,7 @@ pub fn eye_extent() -> (u32, u32) {
     lock().extent
 }
 
+#[cfg(feature = "gpu")]
 /// The scale that makes a 640x480 guest canvas the eye extent.
 pub fn eye_scale() -> RenderScale {
     let (w, h) = eye_extent();
@@ -668,6 +670,7 @@ mod tests {
         set_chase(false);
     }
 
+    #[cfg(feature = "gpu")]
     #[test]
     fn the_eye_extent_is_its_own_size() {
         set_eye_extent(0, 5);
