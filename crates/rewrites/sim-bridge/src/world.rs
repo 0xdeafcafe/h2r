@@ -506,23 +506,25 @@ pub fn scatter_object_table(m: &mut dyn guest_layout::memory::GuestMemory, objec
     sim_objects::store::scatter_objects_at(m, objects, "world seam")
 }
 
-/// After a row: read each held store in `stores` back from the arena. An
-/// import replaces the store's slots, which is right because the guest was
-/// handed the truth before it ran; it leaves the store clean. The objects'
-/// import reads the lights and effects arrays with them.
-pub fn import_stores(stores: StoreSet, world: &mut World, m: &dyn guest_layout::memory::GuestMemory) -> Result<(), MemFault> {
+/// After a row: read each held store in `stores` back from the arena. A
+/// read replaces what the guest changed, which is right because the guest
+/// was handed the truth before it ran; it leaves the store clean. The
+/// objects' read takes the lights and effects arrays with them. The object
+/// table and the effects array are read over the world's write watches, as
+/// after a callout ([`import_object_table_watched`],
+/// `crate::effect_writes::import_watched`): only what the guest wrote since
+/// the last such read.
+pub fn import_stores(stores: StoreSet, world: &mut World, m: &mut dyn guest_layout::memory::GuestMemory) -> Result<(), MemFault> {
     if stores.contains(StoreId::Objects) {
-        let _t = engine::seam_static!("world import objects", "read", "").time();
-        import_objects(m, &objects());
-    } else {
-        if stores.contains(StoreId::Lights) {
-            let _t = engine::seam_static!("world import lights", "read", "").time();
-            import_lights(m, &LIGHTS);
-        }
-        if stores.contains(StoreId::Effects) {
-            let _t = engine::seam_static!("world import effects", "read", "").time();
-            sim_effects::table::import(m, &effects());
-        }
+        import_object_table_watched(&mut *m, &OBJECT_TABLE);
+    }
+    if stores.contains(StoreId::Objects) || stores.contains(StoreId::Effects) {
+        crate::effect_writes::import_watched(&mut *m, &EFFECT_TABLE);
+    }
+    let m: &dyn guest_layout::memory::GuestMemory = &*m;
+    if stores.contains(StoreId::Objects) || stores.contains(StoreId::Lights) {
+        let _t = engine::seam_static!("world import lights", "read", "").time();
+        import_lights(m, &LIGHTS);
     }
     if stores.contains(StoreId::Players) {
         let _t = engine::seam_static!("world import players", "read", "").time();

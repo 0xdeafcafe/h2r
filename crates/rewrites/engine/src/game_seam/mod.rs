@@ -147,8 +147,8 @@ impl Seam for RowSeam<'_> {
     fn before(&self, _: &System, m: &mut dyn GuestMemory) -> Result<(), MemFault> {
         scatter(m, self.0)
     }
-    fn after(&self, callee: &System, m: &dyn GuestMemory) -> Result<(), MemFault> {
-        if callee.writes.contains(StoreId::Game) { import(m, self.0) } else { Ok(()) }
+    fn after(&self, callee: &System, m: &mut dyn GuestMemory) -> Result<(), MemFault> {
+        if callee.writes.contains(StoreId::Game) { import(&*m, self.0) } else { Ok(()) }
     }
 }
 

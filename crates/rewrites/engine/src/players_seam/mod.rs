@@ -104,7 +104,7 @@ impl Seam for RowSeam {
     fn before(&self, _: &System, _: &mut dyn GuestMemory) -> Result<(), MemFault> {
         Ok(())
     }
-    fn after(&self, _: &System, _: &dyn GuestMemory) -> Result<(), MemFault> {
+    fn after(&self, _: &System, _: &mut dyn GuestMemory) -> Result<(), MemFault> {
         Ok(())
     }
     fn enter(&self, row: &System, record: u32, world: &mut World, m: &mut dyn GuestMemory) -> Result<(), MemFault> {

@@ -640,10 +640,13 @@ pages, and a listed read costs the slots on those pages, not the array.
 
 A table with a Rust write not scattered is read whole, whatever the vouch.
 Every seam scatter writes only the dirty slots, so the bodies a port left
-alone keep their pages unwritten. The callout seam lends its memory
-mutably (`Seam::call_after`) so it can drain its watch.
+alone keep their pages unwritten. The callout seam and the row seam lend
+their memory mutably (`Seam::call_after`, `Seam::after`) so they can drain
+the watch.
 
-The row seams' reads (`import_stores`) still compare every body. A debug
+The row seams' reads (`import_stores`, the tick's first read of
+`TICK_ENTRY` among them) go over the same watch as the callout's
+(`import_object_table_watched`). A debug
 build and `H2_OBJECTS_COMPARE` check each in-place read against a whole
 import. A scattered body keeps each word the guest changed after the table
 read it and the record did not (`ObjectTable::write_body`, while the slot's guest header still names the

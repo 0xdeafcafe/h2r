@@ -191,7 +191,9 @@ schedule"). The driver (`sim_tick::run_rows`) calls `Rows::seam` around each
 such row: `sim_bridge::tick::WorldSeam` scatters the dirty slots
 (`Pool::dirty_slots`) of the stores in `reads` and `writes` before it, and
 imports the stores in `writes` after it
-(`sim_bridge::world::scatter_dirty`, `import_stores`).
+(`sim_bridge::world::scatter_dirty`, `import_stores`; the object table and
+the effects array over the world's write watches, so only what the guest
+wrote since the last read).
 
 The stores the bridge
 holds are the objects (with the lights and effects arrays), the players and

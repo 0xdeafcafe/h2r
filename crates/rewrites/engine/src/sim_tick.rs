@@ -496,8 +496,10 @@ pub trait Seam: Sync {
     /// Before the row: scatter the dirty slots of `row.seam_before()`. A
     /// memory fault is returned, and ends the tick as any guest fault does.
     fn before(&self, row: &System, m: &mut dyn guest_layout::memory::GuestMemory) -> Result<(), guest_layout::memory::MemFault>;
-    /// After the row: import `row.writes`. A memory fault is returned.
-    fn after(&self, row: &System, m: &dyn guest_layout::memory::GuestMemory) -> Result<(), guest_layout::memory::MemFault>;
+    /// After the row: import `row.writes`. The memory is lent mutably so a
+    /// seam can drain its write watches (`sim_bridge::world::import_stores`);
+    /// it writes no guest state. A memory fault is returned.
+    fn after(&self, row: &System, m: &mut dyn guest_layout::memory::GuestMemory) -> Result<(), guest_layout::memory::MemFault>;
     /// Before a `World` row, with the world the driver lent it: import what
     /// the row reads from outside the stores (the update record, the
     /// engine's globals), as typed derived state in the world. `record` is
@@ -553,7 +555,7 @@ impl Seam for NoSeam {
     fn before(&self, _: &System, _: &mut dyn guest_layout::memory::GuestMemory) -> Result<(), guest_layout::memory::MemFault> {
         Ok(())
     }
-    fn after(&self, _: &System, _: &dyn guest_layout::memory::GuestMemory) -> Result<(), guest_layout::memory::MemFault> {
+    fn after(&self, _: &System, _: &mut dyn guest_layout::memory::GuestMemory) -> Result<(), guest_layout::memory::MemFault> {
         Ok(())
     }
 }
@@ -1180,7 +1182,7 @@ pub async fn run_table(
                     };
                     row_failed(i, phase, cx.call(c).await)?;
                 }
-                row_failed(i, phase, cx.read(|m| rows.seam.after(phase, m)))?;
+                row_failed(i, phase, cx.write(|m| rows.seam.after(phase, m)))?;
             }
             if let Some(sim) = sim {
                 cx.write(|m| PRESENT_SEEDS.swap_out(m, sim));
@@ -1474,7 +1476,7 @@ mod tests {
             self.push(format!("before {} {:?}", row.name, names(row.seam_before())));
             Ok(())
         }
-        fn after(&self, row: &System, _: &dyn guest_layout::memory::GuestMemory) -> Result<(), guest_layout::memory::MemFault> {
+        fn after(&self, row: &System, _: &mut dyn guest_layout::memory::GuestMemory) -> Result<(), guest_layout::memory::MemFault> {
             self.push(format!("after {} {:?}", row.name, names(row.writes)));
             Ok(())
         }

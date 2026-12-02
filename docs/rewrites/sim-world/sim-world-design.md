@@ -262,9 +262,9 @@ restore moves its epoch and starts the subscription over, which vouches for
 nothing. A memory that is not the runtime's (a test's) has no watch and
 every element is read.
 
-The other imports of the effects (a row's
-`import_stores`, `import_objects`) read every element and leave the stamp
-as it is: the table still agrees with the guest, and every store since the
+A row's read (`import_stores`) goes over the same watch. The other
+imports of the effects (`import_objects`) read every element and leave the
+stamp as it is: the table still agrees with the guest, and every store since the
 stamped drain is still in the next drain.
 
 `EffectTable::scatter` stores only the elements, bitmap and allocation state

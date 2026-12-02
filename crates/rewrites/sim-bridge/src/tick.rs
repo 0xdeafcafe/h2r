@@ -247,11 +247,11 @@ impl sim_tick::Seam for WorldSeam {
     fn after(
         &self,
         row: &sim_tick::System,
-        m: &dyn guest_layout::memory::GuestMemory,
+        m: &mut dyn guest_layout::memory::GuestMemory,
     ) -> Result<(), guest_layout::memory::MemFault> {
-        crate::world::import_stores(row.writes, &mut crate::world::lock(&crate::world::WORLD), m)?;
+        crate::world::import_stores(row.writes, &mut crate::world::lock(&crate::world::WORLD), &mut *m)?;
         if crate::world::objects_compare_on() {
-            crate::world::check_objects_level(row.name, m);
+            crate::world::check_objects_level(row.name, &*m);
         }
         Ok(())
     }
@@ -266,7 +266,7 @@ impl sim_tick::Seam for WorldSeam {
         // The tick's first row reads what the guest wrote since the last
         // tick, in whole.
         if row.entry == sim_tick::RECORD_BUILD {
-            crate::world::import_stores(crate::world::TICK_ENTRY, world, &*m)?;
+            crate::world::import_stores(crate::world::TICK_ENTRY, world, &mut *m)?;
         }
         engine::ai_update::row::enter(row, world, &*m)?;
         engine::players_seam::enter(row, record, world, m)
@@ -975,7 +975,7 @@ pub(crate) mod tests {
             self.0.lock().unwrap().push((true, row.name));
             Ok(())
         }
-        fn after(&self, row: &sim_tick::System, _: &dyn GuestMemory) -> Result<(), guest_layout::memory::MemFault> {
+        fn after(&self, row: &sim_tick::System, _: &mut dyn GuestMemory) -> Result<(), guest_layout::memory::MemFault> {
             self.0.lock().unwrap().push((false, row.name));
             Ok(())
         }

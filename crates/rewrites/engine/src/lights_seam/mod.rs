@@ -60,10 +60,10 @@ impl Seam for RowSeam {
         scatter_objects_at(m, &self.objects, "lights_seam RowSeam::before")
     }
 
-    fn after(&self, row: &System, m: &dyn GuestMemory) -> Result<(), MemFault> {
+    fn after(&self, row: &System, m: &mut dyn GuestMemory) -> Result<(), MemFault> {
         assert!(!row.writes.contains(StoreId::Objects), "lights_seam: no callee writes the objects");
         if row.writes.contains(StoreId::Lights) {
-            import_lights(m, &self.lights);
+            import_lights(&*m, &self.lights);
         }
         Ok(())
     }
