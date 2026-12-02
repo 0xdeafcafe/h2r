@@ -187,6 +187,28 @@ pub async fn run_entry(cx: Cx, sig: Sig, thunk: Thunk, needs_tags: bool) -> Entr
     })
 }
 
+/// One call of an entry that reads the tags and its arguments only ([`sim_ai::entry::Entry::tags_only`]):
+/// no store is imported or written back, as `run_entry` does around every other entry. The AI's
+/// sound lookups are 200 calls a frame in a fight, and the stores cost 25 us a call.
+async fn run_tags_only(cx: Cx, sig: Sig, body: sim_ai::entry::TagsThunk) -> EntryResult {
+    let entry = cx.entry();
+    let mut args = Args::none();
+    for &r in sig.regs {
+        args.regs[r as usize] = reg(&entry, r);
+    }
+    for i in 0..usize::from(sig.stack) {
+        args.stack[i] = cx.arg(i as u32)?;
+    }
+    let tags = cx.read(|m| sim_ai::guest::tags(m));
+    let ret = body(&tags, &args);
+    let pop = u16::from(sig.stack) * 4;
+    Ok(match sig.ret {
+        RetKind::None => Ret::new(0, pop),
+        RetKind::Al | RetKind::Eax => Ret::new(ret.eax, pop),
+        RetKind::Float => Ret::new(0, pop).with_xmm0(ret.float),
+    })
+}
+
 /// Installs every entry of `sim-ai` the guest calls from outside the AI.
 pub(crate) fn install(b: &mut Builder) {
     // The functions the ports call that stay the guest's.
@@ -200,8 +222,14 @@ pub(crate) fn install(b: &mut Builder) {
             let (sig, thunk) = (e.sig, e.call);
             let needs_tags = !sim_ai::lifecycle::PORTS.iter().any(|(at, _)| *at == e.addr);
             let label: &'static str = Box::leak(format!("sim-ai: {:#x}", e.addr).into_boxed_str());
-            let hook =
-                b.raw().implement_async(point_of(e.addr), label, move |cx| -> EntryFuture { Box::pin(run_entry(cx, sig, thunk, needs_tags)) });
+            let hook = match e.tags_only() {
+                Some(body) => {
+                    b.raw().implement_async(point_of(e.addr), label, move |cx| -> EntryFuture { Box::pin(run_tags_only(cx, sig, body)) })
+                }
+                None => b
+                    .raw()
+                    .implement_async(point_of(e.addr), label, move |cx| -> EntryFuture { Box::pin(run_entry(cx, sig, thunk, needs_tags)) }),
+            };
             if e.is_replaces_guest() {
                 hook.replaces_guest();
             }

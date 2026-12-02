@@ -185,11 +185,26 @@ pub struct Entry {
     pub sig: Sig,
     pub call: Thunk,
     replaces: bool,
+    tags_only: Option<TagsThunk>,
 }
+
+/// The body of an entry that reads the AI's tags and its arguments and nothing else: a hook may
+/// call it without importing the AI, the objects or the players around the call.
+pub type TagsThunk = fn(&crate::tags::AiTags, &Args) -> Ret;
 
 impl Entry {
     pub const fn new(addr: u32, sig: Sig, call: Thunk) -> Self {
-        Self { addr, sig, call, replaces: false }
+        Self { addr, sig, call, replaces: false, tags_only: None }
+    }
+    /// Marks the entry as reading only the tags and its arguments: `body` gives what `call` gives,
+    /// with no store.
+    pub const fn reads_tags_only(mut self, body: TagsThunk) -> Self {
+        self.tags_only = Some(body);
+        self
+    }
+    /// The tags-only body, when the entry has one.
+    pub const fn tags_only(&self) -> Option<TagsThunk> {
+        self.tags_only
     }
     /// Marks the entry: no `gap!` is left under it, so the hook stays while
     /// lifted callers exist and the guest body leaves the lift.

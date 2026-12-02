@@ -96,8 +96,14 @@ pub const ENTRIES: &[Entry] = &[
     // `25bcb0` and `25bcf0` are not `replaces_guest`: `25d020` under them holds two named gaps.
     // `25d670` is not hooked: it answers a guest pointer into the prop or track array, which the Rust
     // copy cannot give; it is a two-copy reader (the lifted copy runs, `f25d670` serves the ports).
-    Entry::new(0x249c20, Sig::new(&[Reg::Eax, Reg::Ecx], 0, RetKind::Al), sense::thunk_249c20).replaces_guest(),
-    Entry::new(0x249d60, Sig::new(&[Reg::Eax, Reg::Ecx], 0, RetKind::Float), sense::thunk_249d60).replaces_guest(),
+    // `249c20` and `249d60` read the bsp's sound tables and their two clusters only: a hook calls
+    // them with no store imported (`sim_bridge::sim_ai_entries`), 200 calls a frame in a fight.
+    Entry::new(0x249c20, Sig::new(&[Reg::Eax, Reg::Ecx], 0, RetKind::Al), sense::thunk_249c20)
+        .replaces_guest()
+        .reads_tags_only(|t, a| Ret::al(sound_deafened(t, a.eax() as i32, a.ecx() as i32))),
+    Entry::new(0x249d60, Sig::new(&[Reg::Eax, Reg::Ecx], 0, RetKind::Float), sense::thunk_249d60)
+        .replaces_guest()
+        .reads_tags_only(|t, a| Ret::float(sound_distance(t, a.eax() as i32, a.ecx() as i32))),
     Entry::new(0x25a130, Sig::new(&[Reg::Eax, Reg::Ecx, Reg::Edx], 0, RetKind::None), sense::thunk_25a130).replaces_guest(),
     Entry::new(0x25aa10, Sig::new(&[Reg::Eax], 1, RetKind::None), sense::thunk_25aa10).replaces_guest(),
     Entry::new(0x25aba0, Sig::new(&[Reg::Eax], 0, RetKind::None), sense::thunk_25aba0).replaces_guest(),
@@ -1104,10 +1110,15 @@ fn stale(cx: &AiCx, now: u32, since: u32) -> bool {
 /// pair (the bsp's table at `+0xe8`, one byte a pair), 0 for the same cluster. A bsp without the
 /// table is where retail reads page 0: a named crash.
 pub fn f249ed0(cx: &AiCx, a: i16, b: i16) -> u8 {
+    sound_coarse(cx.tags, a, b)
+}
+
+/// [`f249ed0`] over the tags alone.
+pub fn sound_coarse(tags: &crate::tags::AiTags, a: i16, b: i16) -> u8 {
     if a == b {
         return 0;
     }
-    let s = cx.tags.l2.bsp_sound(0x249ed0);
+    let s = tags.l2.bsp_sound(0x249ed0);
     let i = crate::tags_l2::pair_index(i32::from(a), i32::from(b), s.clusters);
     let Some(table) = &s.coarse else {
         panic!("sim-ai: perception (0x249ed0): the bsp has no coarse sound table, retail reads page 0");
@@ -1122,12 +1133,17 @@ pub fn f249ed0(cx: &AiCx, a: i16, b: i16) -> u8 {
 /// the bit of the pair in the bsp's audibility element (`+0x224`); with none, the top bit of the
 /// coarse byte (`249ed0`). A cluster with itself is not.
 pub fn f249c20(cx: &AiCx, a: i32, b: i32) -> bool {
+    sound_deafened(cx.tags, a, b)
+}
+
+/// [`f249c20`] over the tags alone.
+pub fn sound_deafened(tags: &crate::tags::AiTags, a: i32, b: i32) -> bool {
     if a == b {
         return false;
     }
-    let s = cx.tags.l2.bsp_sound(0x249c20);
+    let s = tags.l2.bsp_sound(0x249c20);
     let Some(fine) = &s.fine else {
-        return f249ed0(cx, a as i16, b as i16) >> 7 != 0;
+        return sound_coarse(tags, a as i16, b as i16) >> 7 != 0;
     };
     let i = crate::tags_l2::pair_index(a, b, s.clusters);
     match fine.bits.get((i >> 5) as usize) {
@@ -1141,12 +1157,17 @@ pub fn f249c20(cx: &AiCx, a: i32, b: i32) -> bool {
 /// 0xff is 256; else `(byte - 1) / 253` of the way (`0x3b81848e`). With no element, the coarse byte's
 /// low seven bits times `0x40010204`. A cluster with itself is 0.
 pub fn f249d60(cx: &AiCx, a: i32, b: i32) -> f32 {
+    sound_distance(cx.tags, a, b)
+}
+
+/// [`f249d60`] over the tags alone.
+pub fn sound_distance(tags: &crate::tags::AiTags, a: i32, b: i32) -> f32 {
     if a == b {
         return 0.0;
     }
-    let s = cx.tags.l2.bsp_sound(0x249d60);
+    let s = tags.l2.bsp_sound(0x249d60);
     let Some(fine) = &s.fine else {
-        let v = i32::from(f249ed0(cx, a as i16, b as i16) & 0x7f);
+        let v = i32::from(sound_coarse(tags, a as i16, b as i16) & 0x7f);
         return v as f32 * f32::from_bits(0x4001_0204);
     };
     let i = crate::tags_l2::pair_index(a, b, s.clusters);
