@@ -168,6 +168,33 @@ class MapImage:
                 out.append(self.names[i])
         return sorted(out)
 
+    def roster_datums(self):
+        """The hero and armour bipeds the co-op roster uses, with their
+        datums (the runtime table keys by the level's own hero datum)."""
+        want = {
+            "objects\\characters\\masterchief\\masterchief": "chief",
+            "objects\\characters\\dervish\\dervish": "dervish",
+            "objects\\characters\\elite\\elite": "elite",
+            "objects\\characters\\elite\\elite_ranger\\elite_ranger": "ranger",
+            "objects\\characters\\heretic\\heretic": "heretic",
+        }
+        bipd = int.from_bytes(b"bipd", "big")
+        out = {}
+        for s in self.slots:
+            if not s or s[0] != bipd:
+                continue
+            name = self.names[self.slots.index(s)]
+            if name in want:
+                out[want[name]] = s[1]
+        return out
+        # The group fourcc reads big-endian out of the little-endian word.
+        bipd = int.from_bytes(b"bipd", "big")
+        out = []
+        for i, s in enumerate(self.slots):
+            if s and s[0] == bipd:
+                out.append(self.names[i])
+        return sorted(out)
+
     def representations(self):
         # The index header names the globals tag (ih +16).
         index = self.w(0x10)
@@ -186,7 +213,7 @@ class MapImage:
                 group, datum = struct.unpack("<II", self.b[el + field : el + field + 8])
                 if datum in (0, 0xFFFFFFFF) or group in (0, 0xFFFFFFFF):
                     return None
-                return self.name_of(datum)
+                return (datum, self.name_of(datum))
 
             out.append((tagref(0x0), tagref(0x8), tagref(0xB0)))
         return out
@@ -212,6 +239,10 @@ def main():
         print(f"== {name}")
         for i, (hands, body, unit) in enumerate(m.representations()):
             print(f"  [{i}] unit={unit} hands={hands} body={body}")
+        # The roster's bipeds with their datums, as the runtime table
+        # wants them (the loaded game's tag index carries no names).
+        for path, datum in sorted(m.roster_datums().items()):
+            print(f"  roster {path} {datum:#010x}")
         if with_bipds:
             for b in m.bipds():
                 print(f"  bipd {b}")

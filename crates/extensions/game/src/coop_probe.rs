@@ -1503,6 +1503,9 @@ pub fn install_live(
             // Players 3 to 16 (docs/live/coop/live-coop.md section 12), on the
             // same arm.
             crate::coop_players::install(registry, Arc::clone(&arm))?;
+            // Each player a hero or a Sangheili armour
+            // (docs/live/coop/live-coop-clankers.md section 3).
+            crate::coop_roster::install(registry, Arc::clone(&arm))?;
             // Join in progress (section 14), on the same arm.
             crate::coop_jip::install(registry, Arc::clone(&arm))?;
             // The latency line a second (section 15).

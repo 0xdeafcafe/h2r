@@ -8,8 +8,9 @@ player is a **slightly unique character**: the two heroes and the
 Sangheili armours, as Halo 3's Chief / Arbiter / Elites were.
 
 This page is the design. Built on tests: the Clanker brain's co-op mode
-([section 4](#4-the-assist-brain-built-on-tests)). Everything else is
-staged ([section 6](#6-staged-plan)). Evidence labels as
+([section 4](#4-the-assist-brain-built-on-tests)) and the roster module
+([section 3](#3-characters-the-roster-design-decided)). Everything else
+is staged ([section 6](#6-staged-plan)). Evidence labels as
 [live-coop.md](live-coop.md) and [bots.md](../bots/bots.md) use them.
 
 ## 1. What exists already
@@ -131,8 +132,8 @@ with a scratch element):
 3. A player on a non-stock body gets that species' first-person hands
    where the map has them, so a guest human on such a body keeps a
    correct view; a Clanker has no first-person view at all.
-4. Humans stay on the stock body unless they pick otherwise; the
-   Clankers take the roster.
+4. Every seat takes the roster — a second human is the Arbiter beside
+   the Chief, not a second Chief.
 5. Names to datums: the loaded game's tag index carries no tag names
    (retail drops them; `guest_layout::tags` reads group, datum,
    address, size), so the table holds each retail map's biped **datums**
@@ -199,7 +200,7 @@ no context, no humans or no weights change nothing.
 | # | what | testable without a game |
 |---|---|---|
 | 0 | **The assist brain** (section 4) — built | yes |
-| 1 | **The roster module**: the per-level tables, the fallback ladder, the spawn-window write around `PLAYER_SPAWN`, riding the `coop-players` hook | yes, as `coop_players` is |
+| 1 | **The roster module** (`coop_roster`, on the co-op arm beside `coop-players`): the per-level datum table, the seat ladder, the spawn window around `PLAYER_SPAWN` — built | yes, as `coop_players` is |
 | 2 | **Seating**: the co-op arm in `phantom::session` (section 2's four gates) + the lobby `clankers` rows for a co-op lobby + the glue that reads campaign AI into perception and sets the co-op context | the session gates and the lobby rows are; the in-game action path is the trace above |
 | 3 | **The first game run**: three consoles or instances, one human and two Clankers through 01a and 05a; then the roster's bodies through one level each | no |
 | 4 | Pace and upstream at 16, script handling for players 3+ (the stage-2 items of [live-coop-join.md](live-coop-join.md) 13.4), vehicle seat choice | partly |
