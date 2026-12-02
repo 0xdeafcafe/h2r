@@ -522,6 +522,12 @@ impl Blend {
 /// The draw pipeline for one target format and blend.
 pub struct ParticleDraw {
     pipeline: wgpu::RenderPipeline,
+    /// The same draw with its depth from the vertex stage
+    /// ([`crate::particle_system::early_depth`]), where the blend does not
+    /// write depth: no `frag_depth`, so the GPU may test depth before the
+    /// fragment shader runs. Its layout differs (the view is read by the
+    /// vertex stage alone), so it has bind groups of its own.
+    early: Option<wgpu::RenderPipeline>,
     /// The pipeline reads the frame copy ([`DrawPlan::frame`]).
     frame: bool,
 }
@@ -530,6 +536,7 @@ pub struct ParticleDraw {
 /// sprite texture.
 pub struct DrawBinding {
     groups: [wgpu::BindGroup; 2],
+    early: Option<[wgpu::BindGroup; 2]>,
 }
 
 impl ParticleDraw {
@@ -571,39 +578,45 @@ impl ParticleDraw {
     ) -> Self {
         let module = draw_module(device, "particle draw");
         let plan = blend.plan();
-        let fragment = plan.fragments[usize::from(w_buffered)];
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("particle draw"),
-            layout: None,
-            vertex: wgpu::VertexState {
-                module: &module,
-                entry_point: Some("vs"),
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
-            primitive: wgpu::PrimitiveState { cull_mode: None, ..Default::default() },
-            depth_stencil: depth.map(|format| wgpu::DepthStencilState {
-                format,
-                depth_write_enabled: Some(plan.depth_write),
-                depth_compare: Some(wgpu::CompareFunction::LessEqual),
-                stencil: stencil.clone(),
-                bias: Default::default(),
-            }),
-            multisample: wgpu::MultisampleState::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &module,
-                entry_point: Some(fragment),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: color,
-                    blend: plan.blend,
-                    write_mask: plan.write_mask,
-                })],
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
-        Self { pipeline, frame: plan.frame() }
+        let build = |vertex: &str, fragment: &str| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("particle draw"),
+                layout: None,
+                vertex: wgpu::VertexState {
+                    module: &module,
+                    entry_point: Some(vertex),
+                    compilation_options: Default::default(),
+                    buffers: &[],
+                },
+                primitive: wgpu::PrimitiveState { cull_mode: None, ..Default::default() },
+                depth_stencil: depth.map(|format| wgpu::DepthStencilState {
+                    format,
+                    depth_write_enabled: Some(plan.depth_write),
+                    depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                    stencil: stencil.clone(),
+                    bias: Default::default(),
+                }),
+                multisample: wgpu::MultisampleState::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &module,
+                    entry_point: Some(fragment),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: color,
+                        blend: plan.blend,
+                        write_mask: plan.write_mask,
+                    })],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let pipeline = build("vs", plan.fragments[usize::from(w_buffered)]);
+        // The depth-less fragment entry, with the depth in the vertex's
+        // clip z, for a blend that only tests (a written depth stays the
+        // fragment's).
+        let early = (w_buffered && depth.is_some() && !plan.depth_write).then(|| build("vs_early", plan.fragments[0]));
+        Self { pipeline, early, frame: plan.frame() }
     }
 
     /// Bind `system` for drawing with `view` (a [`crate::particle_system::View`]
@@ -632,29 +645,52 @@ impl ParticleDraw {
         sampler: &wgpu::Sampler,
         frame: Option<&wgpu::TextureView>,
     ) -> DrawBinding {
-        let layout = self.pipeline.get_bind_group_layout(0);
         let frame = self.frame.then(|| frame.expect("a distortion draw binds the frame copy"));
-        let groups = [0, 1].map(|i: usize| {
-            let mut entries = vec![
-                wgpu::BindGroupEntry { binding: 0, resource: system.particles[i].as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 1, resource: view.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(texture) },
-                wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(sampler) },
-                wgpu::BindGroupEntry { binding: 8, resource: system.definition.as_entire_binding() },
-            ];
-            if let Some(frame) = frame {
-                entries.push(wgpu::BindGroupEntry { binding: 9, resource: wgpu::BindingResource::TextureView(frame) });
-            }
-            device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("particle draw"), layout: &layout, entries: &entries })
-        });
-        DrawBinding { groups }
+        let groups = |pipeline: &wgpu::RenderPipeline| {
+            let layout = pipeline.get_bind_group_layout(0);
+            [0, 1].map(|i: usize| {
+                let mut entries = vec![
+                    wgpu::BindGroupEntry { binding: 0, resource: system.particles[i].as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 1, resource: view.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(texture) },
+                    wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(sampler) },
+                    wgpu::BindGroupEntry { binding: 8, resource: system.definition.as_entire_binding() },
+                ];
+                if let Some(frame) = frame {
+                    entries.push(wgpu::BindGroupEntry { binding: 9, resource: wgpu::BindingResource::TextureView(frame) });
+                }
+                device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("particle draw"),
+                    layout: &layout,
+                    entries: &entries,
+                })
+            })
+        };
+        let early = self.early.as_ref().map(groups);
+        DrawBinding { groups: groups(&self.pipeline), early }
     }
 
     /// The draw entry: the system's current particles into the open pass,
     /// one `draw_indirect` whose instance count the last update wrote.
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, system: &GpuParticles, binding: &DrawBinding) {
-        pass.set_pipeline(&self.pipeline);
-        pass.set_bind_group(0, &binding.groups[system.current()], &[]);
+        self.draw_with(pass, system, binding, false);
+    }
+
+    /// [`ParticleDraw::draw`], with the depth from the vertex stage when
+    /// `early` and the draw has that pipeline (a blend that writes no
+    /// depth, built W-buffered). The caller decides by
+    /// [`crate::particle_system::early_depth`].
+    pub fn draw_with(&self, pass: &mut wgpu::RenderPass<'_>, system: &GpuParticles, binding: &DrawBinding, early: bool) {
+        match (early, &self.early, &binding.early) {
+            (true, Some(pipeline), Some(groups)) => {
+                pass.set_pipeline(pipeline);
+                pass.set_bind_group(0, &groups[system.current()], &[]);
+            }
+            _ => {
+                pass.set_pipeline(&self.pipeline);
+                pass.set_bind_group(0, &binding.groups[system.current()], &[]);
+            }
+        }
         pass.draw_indirect(system.indirect(), args::DRAW);
     }
 }

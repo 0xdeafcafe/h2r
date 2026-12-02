@@ -385,6 +385,51 @@ impl View {
     }
 }
 
+impl View {
+    /// Whether the W-buffer value is one value over a camera-facing
+    /// quad: the quad lies on `right` and `up`, so `w_row` must have no
+    /// component along either (to a millionth of their lengths, a real
+    /// view's float noise being a hundred times less).
+    pub fn w_is_flat_across_facing_quads(&self) -> bool {
+        let norm = |v: &[f32]| v.iter().map(|x| x * x).sum::<f32>().sqrt();
+        let w = &self.w_row[..3];
+        let along = |axis: &[f32; 4]| {
+            let d: f32 = w.iter().zip(axis).map(|(a, b)| a * b).sum();
+            d.abs() <= 1e-6 * norm(w) * norm(&axis[..3])
+        };
+        norm(w) > 0.0 && along(&self.right) && along(&self.up)
+    }
+
+    /// The W-buffer value the W-buffered draw stores for the world position
+    /// `p` (`particle_draw.wgsl` `w_depth`): `None` where it is culled.
+    pub fn stored_depth(&self, p: [f32; 3]) -> Option<f32> {
+        let mut w: f32 = self.w_row[..3].iter().zip(p).map(|(a, b)| a * b).sum::<f32>() + self.w_row[3];
+        let [full, min, max, flags] = self.depth;
+        let flags = flags as u32;
+        if w < min || w > max {
+            if flags & depth::CLAMP == 0 {
+                return None;
+            }
+            w = w.clamp(min, max);
+        }
+        if flags & depth::FLOOR != 0 {
+            w = w.floor();
+        }
+        Some((w / full).clamp(0.0, 1.0))
+    }
+}
+
+/// Whether a system's draw may take its depth from the vertex stage
+/// (`particle_draw.wgsl` `vs_early`, so no `frag_depth` and an early depth
+/// test): a blend that writes no depth ([`crate::particle_compute::DrawPlan::depth_write`]),
+/// the quad on the view's right and up ([`orientation::VIEW`]) and a view
+/// whose W-buffer row is flat across it
+/// ([`View::w_is_flat_across_facing_quads`]). The axis orientations tilt
+/// the quad, so its W varies over its pixels; they keep the fragment's.
+pub fn early_depth(blend: crate::particle_compute::Blend, orientation: u32, view: &View) -> bool {
+    !blend.plan().depth_write && orientation == orientation::VIEW && view.w_is_flat_across_facing_quads()
+}
+
 /// [`View::depth`]'s flags.
 pub mod depth {
     /// The integer depth format's floor.
@@ -449,5 +494,91 @@ mod tests {
         assert_eq!(size_of::<Sprite>(), 32);
         assert_eq!(size_of::<View>(), 144);
         assert_eq!(MAX_CAPACITY, 65_536);
+    }
+
+    use crate::particle_compute::Blend;
+
+    fn camera(forward: [f32; 3], up: [f32; 3]) -> frame_scene::RenderCamera {
+        frame_scene::RenderCamera {
+            position: [1.0, 2.0, 3.0],
+            forward,
+            up,
+            fov: 70f32.to_radians(),
+            projection_xy: None,
+            viewport: [0, 0, 480, 640],
+            near: 0.0625,
+            far: 1024.0,
+        }
+    }
+
+    /// The depth-test decision of one pixel against a stored depth, as
+    /// the pipeline's LESS_EQUAL makes it.
+    fn passes(depth: Option<f32>, stored: f32) -> bool {
+        depth.is_some_and(|d| d <= stored)
+    }
+
+    #[test]
+    fn the_early_depth_decides_as_the_fragments_per_pixel_depth_does() {
+        let step = 1.0 / crate::particle_set::view(&camera([1.0, 0.0, 0.0], [0.0, 0.0, 1.0])).depth[0];
+        // Looking down x, down y, tilted, and a head turn: the VR eyes' poses.
+        let poses = [
+            ([1.0, 0.0, 0.0], [0.0, 0.0, 1.0]),
+            ([0.0, 1.0, 0.0], [0.0, 0.0, 1.0]),
+            ([0.6, 0.0, 0.8], [-0.8, 0.0, 0.6]),
+            ([0.3, 0.9, -0.2], [0.1, 0.2, 0.95]),
+        ];
+        let mut tested = 0;
+        for (forward, up) in poses {
+            let view = crate::particle_set::view(&camera(forward, up));
+            assert!(view.w_is_flat_across_facing_quads(), "{forward:?}: a camera's W row is its view depth");
+            for blend in Blend::ALL.into_iter().filter(|b| !b.plan().depth_write) {
+                assert!(early_depth(blend, orientation::VIEW, &view), "{blend:?}");
+            }
+            for k in 0..40 {
+                let t = k as f32;
+                let centre = [4.0 + t * 7.3 % 90.0, (t * 1.7 % 20.0) - 8.0, (t * 2.9 % 12.0) - 3.0];
+                let (size, rotation) = (0.05 + t * 0.07 % 2.0, t * 0.9);
+                let mut flat = None;
+                for corner in [[-1.0f32, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]] {
+                    let (sin, cos) = rotation.sin_cos();
+                    let (x, y) = (size * (corner[0] * cos - corner[1] * sin), size * (corner[0] * sin + corner[1] * cos));
+                    let at: [f32; 3] = std::array::from_fn(|i| centre[i] + view.right[i] * x + view.up[i] * y);
+                    // The fragment path: the depth at the pixel's own position.
+                    let per_pixel = view.stored_depth(at);
+                    // The vertex path: the depth at the centre, for every pixel.
+                    let early = *flat.get_or_insert_with(|| view.stored_depth(centre));
+                    assert_eq!(per_pixel.is_some(), early.is_some(), "{forward:?} {centre:?}: the same quads are culled");
+                    if let (Some(a), Some(b)) = (per_pixel, early) {
+                        assert!((a - b).abs() <= step, "{forward:?} {centre:?}: {a} against {b}");
+                        // Against a buffer two steps either side of the particle,
+                        // and the extremes: the same decision. At the depth itself
+                        // the two differ only by float noise, one step.
+                        for stored in [a - 2.0 * step, a + 2.0 * step, 0.0, 1.0] {
+                            assert_eq!(passes(per_pixel, stored), passes(early, stored), "{stored}");
+                            tested += 1;
+                        }
+                    }
+                }
+            }
+        }
+        assert!(tested > 500, "{tested} decisions compared");
+    }
+
+    #[test]
+    fn only_a_depth_free_camera_facing_system_takes_the_early_depth() {
+        let view = crate::particle_set::view(&camera([1.0, 0.0, 0.0], [0.0, 0.0, 1.0]));
+        for blend in Blend::ALL {
+            assert_eq!(
+                early_depth(blend, orientation::VIEW, &view),
+                !blend.plan().depth_write,
+                "{blend:?}: a written depth is the fragment's"
+            );
+            assert!(!early_depth(blend, orientation::AXIS, &view), "{blend:?}: a tilted quad's W varies");
+            assert!(!early_depth(blend, orientation::PLANE, &view), "{blend:?}");
+        }
+        // A quad plane with a share along the W row: W varies across it.
+        let mut skewed = view;
+        skewed.up = [view.w_row[0], view.w_row[1], view.w_row[2], 0.0];
+        assert!(!early_depth(Blend::Additive, orientation::VIEW, &skewed));
     }
 }

@@ -864,3 +864,116 @@ fn a_held_guest_input_is_the_births_own_value() {
     assert_eq!(alpha, [64, 191], "guest slot 2, not slot 0");
     assert_eq!(got[0].held, [0.25, 0.0, 0.0, 0.0], "an unused lane reads 0");
 }
+
+/// Three squares at depths 0.25, 0.4 and 0.75 (the view's W row is z over
+/// a full scale of 1), drawn over a depth buffer cleared to 0.5 with `blend`,
+/// by the fragment's depth or the vertex's (`early`). `None` without an adapter.
+fn drawn_against_depth(blend: Blend, early: bool) -> Option<Picture> {
+    let ctx = gfx::GfxContext::headless().ok()?;
+    const SIZE: u32 = 64;
+    let compute = ParticleCompute::new(&ctx.device);
+    let spawns = [at([-0.5, 0.0, 0.25], 4.0, 1), at([0.0, 0.0, 0.4], 4.0, 2), at([0.5, 0.0, 0.75], 4.0, 3)];
+    let mut s = GpuParticles::new(&ctx.device, &compute, &plain(), &[], 3).unwrap();
+    s.emit(&spawns);
+    let view = View {
+        clip_from_world: [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 0.5, 0.0], [0.0, 0.0, 0.5, 1.0]],
+        right: [1.0, 0.0, 0.0, 0.0],
+        up: [0.0, 1.0, 0.0, 0.0],
+        w_row: [0.0, 0.0, 1.0, 0.0],
+        depth: [1.0, 0.0, 1.0, 0.0],
+        eye: [0.0, 0.0, -5.0, 1.0],
+    };
+    assert!(native_render::particle_system::early_depth(blend, orientation::VIEW, &view));
+    use wgpu::util::DeviceExt;
+    let view = ctx.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: None,
+        contents: bytemuck::bytes_of(&view),
+        usage: wgpu::BufferUsages::UNIFORM,
+    });
+    let texture = |size, format, usage| {
+        ctx.device.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size: wgpu::Extent3d { width: size, height: size, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage,
+            view_formats: &[],
+        })
+    };
+    let rgba = wgpu::TextureFormat::Rgba8Unorm;
+    let white = texture(1, rgba, wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST);
+    ctx.queue.write_texture(
+        white.as_image_copy(),
+        &[255; 4],
+        wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(4), rows_per_image: None },
+        wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+    );
+    let target = texture(SIZE, rgba, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC);
+    let tv = target.create_view(&Default::default());
+    let depth = texture(SIZE, wgpu::TextureFormat::Depth32Float, wgpu::TextureUsages::RENDER_ATTACHMENT);
+    let dv = depth.create_view(&Default::default());
+    let sampler = ctx.device.create_sampler(&Default::default());
+    let draw = ParticleDraw::w_buffered(&ctx.device, rgba, wgpu::TextureFormat::Depth32Float, blend);
+    let frame = blend.plan().frame().then(|| white.create_view(&Default::default()));
+    let binding =
+        draw.bind_frame(&ctx.device, &s, &view, &white.create_view(&Default::default()), &sampler, frame.as_ref());
+    let mut enc = ctx.device.create_command_encoder(&Default::default());
+    s.mirror(&compute, &ctx.queue, &mut enc);
+    {
+        let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: None,
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &tv,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+            })],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: &dv,
+                depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(0.5), store: wgpu::StoreOp::Store }),
+                stencil_ops: None,
+            }),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        draw.draw_with(&mut pass, &s, &binding, early);
+    }
+    let out = ctx.device.create_buffer(&wgpu::BufferDescriptor {
+        label: None,
+        size: u64::from(SIZE * SIZE * 4),
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    enc.copy_texture_to_buffer(
+        target.as_image_copy(),
+        wgpu::TexelCopyBufferInfo {
+            buffer: &out,
+            layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(SIZE * 4), rows_per_image: Some(SIZE) },
+        },
+        wgpu::Extent3d { width: SIZE, height: SIZE, depth_or_array_layers: 1 },
+    );
+    ctx.queue.submit([enc.finish()]);
+    out.slice(..).map_async(wgpu::MapMode::Read, |r| r.unwrap());
+    ctx.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+    let px = out.slice(..).get_mapped_range().unwrap().to_vec();
+    Some((SIZE, px))
+}
+
+#[test]
+fn the_vertex_stage_depth_draws_the_pixels_the_fragments_depth_does() {
+    for blend in Blend::ALL.into_iter().filter(|b| !b.plan().depth_write) {
+        let Some(by_fragment) = drawn_against_depth(blend, false) else {
+            eprintln!("no wgpu adapter; skipping");
+            return;
+        };
+        let by_vertex = drawn_against_depth(blend, true).unwrap();
+        assert_eq!(by_fragment, by_vertex, "{blend:?}: the same picture");
+        // The squares at 0.25 and 0.4 are in front of the buffer's 0.5, the one
+        // at 0.75 behind it.
+        assert!(lit(&by_vertex) > 0, "{blend:?}: something drawn");
+        assert_eq!(pixel(&by_vertex, 48, 32), [0, 0, 0, 255], "{blend:?}: the square behind the buffer is hidden");
+    }
+}

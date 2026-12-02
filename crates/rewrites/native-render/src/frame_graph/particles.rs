@@ -20,7 +20,7 @@ use wgpu::util::DeviceExt;
 
 use crate::particle_compute::{Blend, DrawBinding, GpuParticles, ParticleCompute, ParticleDraw, Refused};
 use crate::particle_set::{self, Set, SpriteBitmap};
-use crate::particle_system::MAX_CAPACITY;
+use crate::particle_system::{MAX_CAPACITY, early_depth};
 use crate::snapshot_gpu::{ColourCopies, ColourCopy, can_copy};
 use crate::program::ViewInputs;
 use crate::stage::{FrameOp, Stage, StageWork};
@@ -483,8 +483,11 @@ impl ParticleStage {
                         multiview_mask: None,
                     });
                     pass.set_viewport(x, y, w, h, 0.0, 1.0);
-                    for g in &guards[at..at + run] {
-                        g.draw.draw(&mut pass, &g.particles, &g.binding);
+                    for (g, d) in guards[at..at + run].iter().zip(&drawn[at..at + run]) {
+                        let system = &set.systems[d.system];
+                        let view = if d.first_person { &first_person_uniform } else { &view_uniform };
+                        let early = early_depth(system.blend, system.definition.look.orientation, view);
+                        g.draw.draw_with(&mut pass, &g.particles, &g.binding, early);
                     }
                     at += run;
                 }

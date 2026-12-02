@@ -99,8 +99,7 @@ fn facing(p: Particle) -> Facing {
     return f;
 }
 
-@vertex
-fn vs(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> Out {
+fn particle_vertex(v: u32, i: u32) -> Out {
     let p = particles[i];
     var corners = CORNERS;
     let c = corners[v];
@@ -118,6 +117,30 @@ fn vs(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> Out {
     out.colour.a = out.colour.a * f.fade;
     out.blend = p.blend;
     out.w = dot(view.w_row, vec4<f32>(world, 1.0));
+    return out;
+}
+
+@vertex
+fn vs(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> Out {
+    return particle_vertex(v, i);
+}
+
+// The depth-test-only draw of a camera-facing quad
+// (particle_system.rs `early_depth`): the quad lies in one plane of
+// constant W, so the W-buffer value `w_depth` stores is one value for all
+// its pixels and is the vertices' clip z over clip w, which the hardware
+// tests before the fragment shader runs. The matrix's own clip of z (what
+// the rasteriser did before the fragment wrote its own depth) and the W
+// clip range cull the whole quad by sending every vertex outside.
+@vertex
+fn vs_early(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> Out {
+    var out = particle_vertex(v, i);
+    let d = w_depth(out.w);
+    if (d.y == 0.0 || out.clip.z < 0.0 || out.clip.z > out.clip.w) {
+        out.clip = vec4<f32>(2.0, 2.0, 2.0, 1.0);
+    } else {
+        out.clip.z = d.x * out.clip.w;
+    }
     return out;
 }
 
@@ -247,23 +270,31 @@ struct Stored {
 // The W-buffered draw: the depth tested is the guest's W-buffer value, as
 // its programs store it (cull_gpu.rs `DepthModel::program`): W held to
 // the clip range (out of it culled, or clamped), floored for an integer
-// format, over the full scale. `colour` is sampled first, in uniform
-// control flow.
-fn w_stored(in: Out, colour: vec4<f32>) -> Stored {
+// format, over the full scale. `x` is the depth, `y` 0 for a culled W.
+fn w_depth(w_in: f32) -> vec2<f32> {
     let flags = u32(view.depth.w);
-    var w = in.w;
+    var w = w_in;
     if (w < view.depth.y || w > view.depth.z) {
         if ((flags & 2u) == 0u) {
-            discard;
+            return vec2<f32>(0.0, 0.0);
         }
         w = clamp(w, view.depth.y, view.depth.z);
     }
     if ((flags & 1u) != 0u) {
         w = floor(w);
     }
+    return vec2<f32>(clamp(w / view.depth.x, 0.0, 1.0), 1.0);
+}
+
+// `colour` is sampled first, in uniform control flow.
+fn w_stored(in: Out, colour: vec4<f32>) -> Stored {
+    let d = w_depth(in.w);
+    if (d.y == 0.0) {
+        discard;
+    }
     var out: Stored;
     out.colour = colour;
-    out.depth = clamp(w / view.depth.x, 0.0, 1.0);
+    out.depth = d.x;
     return out;
 }
 
