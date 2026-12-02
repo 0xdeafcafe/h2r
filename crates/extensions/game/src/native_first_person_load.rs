@@ -598,15 +598,7 @@ fn lit_parts(
     let mut programs: HashMap<(TagId, u16, u8), Result<(Vec<u8>, Vec<u16>), String>> =
         HashMap::new();
     for lit in materials.values().chain(overlays.iter().flat_map(|m| m.values())) {
-        let vertex_shaders = lit
-            .material
-            .layers
-            .iter()
-            .filter(|layer| (layer.lod == 0 && layer.layer == look::LIGHTMAP_LAYER) || crate::native_objects_glue::drawn_layer(layer.layer))
-            .flat_map(|layer| &layer.passes)
-            .flat_map(|pass| &pass.implementations)
-            .filter_map(|implementation| implementation.vertex_shader);
-        for shader in vertex_shaders {
+        for shader in native_render::object_program_gpu::object_vertex_shaders(&lit.material) {
             for section in &sections {
                 let key = (shader, section.geometry, section.influences);
                 programs.entry(key).or_insert_with(|| {

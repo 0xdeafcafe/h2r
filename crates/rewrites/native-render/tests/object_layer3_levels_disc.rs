@@ -100,3 +100,40 @@ fn object_layer3_levels_of_the_elite_keep_their_own_states() {
     }
     assert!(seen > 0, "an Elite shader of the change-color template");
 }
+
+#[test]
+#[ignore = "reads the Halo 2 disc ($H2_DISC)"]
+fn object_layer3_levels_of_the_dervish_have_their_vertex_programs_read() {
+    use native_render::object_program_gpu::object_vertex_shaders;
+    let disc = std::env::var_os("H2_DISC").expect("set H2_DISC");
+    let mut iso = xiso::Xiso::open(BufReader::new(std::fs::File::open(&disc).unwrap())).unwrap();
+    let e = iso
+        .entries()
+        .unwrap()
+        .into_iter()
+        .find(|e| e.path.rsplit(['/', '\\']).next() == Some("06a_sentinelwalls.map"))
+        .expect("06a_sentinelwalls.map on the disc");
+    let mut m = map::Map::from_reader(Cursor::new(iso.read(&e).unwrap())).unwrap();
+    let mut lib = ShaderLibrary::read(&mut m).unwrap();
+    let ids: Vec<_> = m
+        .tags()
+        .iter()
+        .filter(|t| t.group.0 == *b"shad" && t.name.as_deref().is_some_and(|n| n.ends_with("dervish_cloth")))
+        .map(|t| t.id)
+        .collect();
+    assert!(!ids.is_empty());
+    for id in ids {
+        let material = lib.material(id, None).unwrap();
+        let read: std::collections::HashSet<_> = object_vertex_shaders(&material).collect();
+        let later = material
+            .layers
+            .iter()
+            .filter(|l| l.layer == 3 && l.lod > 0)
+            .flat_map(|l| &l.passes)
+            .flat_map(|p| &p.implementations)
+            .filter_map(|i| i.vertex_shader)
+            .collect::<Vec<_>>();
+        assert!(!later.is_empty(), "the dervish's cloth has layer 3 past level 0");
+        assert!(later.iter().all(|vs| read.contains(vs)), "every level's layer-3 vertex program is read");
+    }
+}

@@ -2442,15 +2442,7 @@ fn lit_parts(o: &mut Opened, geo: &RenderModelGeometry, materials: &HashMap<u16,
     // stage decoder borrows the map after).
     let mut programs: HashMap<(TagId, u16, u8), Result<(Vec<u8>, Vec<u16>), String>> = HashMap::new();
     for lit in materials.values().chain(overrides.iter().flat_map(|m| m.values())) {
-        let vertex_shaders = lit
-            .material
-            .layers
-            .iter()
-            .filter(|l| (l.lod == 0 && l.layer == look::LIGHTMAP_LAYER) || drawn_layer(l.layer))
-            .flat_map(|l| &l.passes)
-            .flat_map(|p| &p.implementations)
-            .filter_map(|i| i.vertex_shader);
-        for vs in vertex_shaders {
+        for vs in native_render::object_program_gpu::object_vertex_shaders(&lit.material) {
             for s in &sections {
                 let key = (vs, s.geometry, s.influences);
                 programs

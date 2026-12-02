@@ -454,6 +454,20 @@ pub const OBJECT_LAYERS: [u8; 11] = [
     crate::layers_load::TRANSPARENT_LAYER,
 ];
 
+/// The vertex shaders a material's object passes read, which the load
+/// reads a program of per section classification: layer 3 at every shader
+/// level (an item draws the level its `+0x15` names) and the world layers
+/// [`OBJECT_LAYERS`], at every level too.
+pub fn object_vertex_shaders(material: &tags::material::Material) -> impl Iterator<Item = map::TagId> + '_ {
+    material
+        .layers
+        .iter()
+        .filter(|l| l.layer == crate::look::LIGHTMAP_LAYER || OBJECT_LAYERS.iter().any(|&o| usize::from(o) == l.layer))
+        .flat_map(|l| &l.passes)
+        .flat_map(|p| &p.implementations)
+        .filter_map(|i| i.vertex_shader)
+}
+
 /// Active camouflage, the layer the sorted handler `0x00041cc0` draws its
 /// records' camouflage passes in (`scene_extract::layout::world_layers::sorted_site`).
 pub const CAMO_LAYER: u8 = 18;
@@ -5261,6 +5275,25 @@ mod tests {
             state(RenderStateType::ZWriteEnable, 0),
         ];
         imp
+    }
+
+    /// The programs the load reads cover layer 3 at every shader level, not
+    /// only the first: an item at level 1 compiles that level's passes.
+    #[test]
+    fn the_vertex_shaders_read_cover_every_levels_layer_3() {
+        use crate::object_program::tests::lit;
+        use tags::material::{ResolvedLayer, ResolvedPass};
+        let layer = |lod, layer, vs| {
+            let mut imp = lit();
+            imp.vertex_shader = Some(map::TagId(vs));
+            ResolvedLayer { lod, layer, passes: vec![ResolvedPass { index: 0, pass: map::TagId(1), implementations: vec![imp] }] }
+        };
+        let material = tags::material::Material {
+            shader: map::TagId(2), template: map::TagId(3), inputs: Default::default(),
+            layers: vec![layer(0, 3, 0xe000_0100), layer(1, 3, 0xe000_0101), layer(2, 3, 0xe000_0102), layer(1, 16, 0xe000_0199)],
+        };
+        let read: Vec<u32> = object_vertex_shaders(&material).map(|t| t.0).collect();
+        assert_eq!(read, [0xe000_0100, 0xe000_0101, 0xe000_0102], "layer 16 is not an object layer");
     }
 
     /// An item draws the layer-3 pass of its own shader level: a level
