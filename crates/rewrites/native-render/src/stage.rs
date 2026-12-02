@@ -45,23 +45,68 @@ pub type ReadbackResult = Result<((u32, u32), Vec<u8>), String>;
 /// frame owner after it presents the frame. Dropped unanswered (the
 /// mailbox replaced the frame before it was drawn, past its kept
 /// capacity), it is answered with an error.
-pub struct Readback(Option<Box<dyn FnOnce(ReadbackResult) + Send>>);
+///
+/// It has up to two askers: the window's (a capture, `H2_BOOT_GFX`) and
+/// the eye stream's. With a headset pose held the eye stream is answered
+/// with the two eye targets side by side at their own size
+/// ([`crate::renderer::Renderer::read_eyes`]); without one it gets the
+/// window's frame like the other.
+pub struct Readback {
+    window: Option<Answer>,
+    eyes: Option<Answer>,
+}
+
+type Answer = Box<dyn FnOnce(ReadbackResult) + Send>;
 
 impl Readback {
     pub fn new(answer: impl FnOnce(ReadbackResult) + Send + 'static) -> Self {
-        Self(Some(Box::new(answer)))
+        Self { window: Some(Box::new(answer)), eyes: None }
     }
 
-    pub fn answer(mut self, result: ReadbackResult) {
-        if let Some(f) = self.0.take() {
+    /// A readback only the eye stream asks.
+    pub fn eyes(answer: impl FnOnce(ReadbackResult) + Send + 'static) -> Self {
+        Self { window: None, eyes: Some(Box::new(answer)) }
+    }
+
+    /// Adds the eye stream as an asker.
+    pub fn with_eyes(mut self, answer: impl FnOnce(ReadbackResult) + Send + 'static) -> Self {
+        self.eyes = Some(Box::new(answer));
+        self
+    }
+
+    /// The window's answer is still owed.
+    pub fn wants_window(&self) -> bool {
+        self.window.is_some()
+    }
+
+    /// The eye stream's answer is still owed.
+    pub fn wants_eyes(&self) -> bool {
+        self.eyes.is_some()
+    }
+
+    /// Answers the eye stream's asker, if any.
+    pub fn answer_eyes(&mut self, result: ReadbackResult) {
+        if let Some(f) = self.eyes.take() {
             f(result);
+        }
+    }
+
+    /// Answers every asker still waiting with the window's frame.
+    pub fn answer(mut self, result: ReadbackResult) {
+        match (self.window.take(), self.eyes.take()) {
+            (Some(w), Some(e)) => {
+                e(result.clone());
+                w(result);
+            }
+            (Some(f), None) | (None, Some(f)) => f(result),
+            (None, None) => {}
         }
     }
 }
 
 impl Drop for Readback {
     fn drop(&mut self) {
-        if let Some(f) = self.0.take() {
+        for f in [self.window.take(), self.eyes.take()].into_iter().flatten() {
             f(Err("the frame was replaced by a newer one before it was presented".into()));
         }
     }

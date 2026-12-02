@@ -160,13 +160,22 @@ impl FrameOwner {
         // A sealed frame is the game's own, drawn whole or blended toward.
         let shown = self.show(marks, false);
         // `render.capture` and `H2_BOOT_GFX`: the frame as presented.
-        if let Some(readback) = readback {
-            let result = if shown {
-                self.presenter.read_back(self.renderer.context())
-            } else {
-                Err("the surface had no frame to present (occluded or reconfigured)".into())
-            };
-            readback.answer(result);
+        if let Some(mut readback) = readback {
+            // The eye stream: with a headset pose the two eye targets at
+            // their own size, not the window's frame.
+            if readback.wants_eyes()
+                && let Some(eyes) = self.renderer.read_eyes()
+            {
+                readback.answer_eyes(eyes);
+            }
+            if readback.wants_window() || readback.wants_eyes() {
+                let result = if shown {
+                    self.presenter.read_back(self.renderer.context())
+                } else {
+                    Err("the surface had no frame to present (occluded or reconfigured)".into())
+                };
+                readback.answer(result);
+            }
         }
     }
 

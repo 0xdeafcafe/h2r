@@ -124,14 +124,16 @@ fn readback_for(
         return None;
     }
     ATTACHED.store(n, Ordering::Relaxed);
-    Some(native_render::Readback::new(move |result| {
-        // The eye stream takes the frame before the PNG: its encoder
-        // re-gates on the live client count
-        // ([`crate::head_eyes::frame`]), so a client that left while
-        // the frame was read costs nothing.
-        if eyes {
-            crate::head_eyes::frame(&result);
-        }
+    // The eye stream is its own asker: with a headset pose it is answered
+    // with the two eye targets side by side at their own size, and its
+    // encoder re-gates on the live client count
+    // ([`crate::head_eyes::frame`]), so a client that left while the
+    // frame was read costs nothing. A capture and `H2_BOOT_GFX` keep the
+    // window's frame.
+    if write.is_none() && shot.is_none() {
+        return Some(native_render::Readback::eyes(|result| crate::head_eyes::frame(&result)));
+    }
+    let window = native_render::Readback::new(move |result| {
         let png = result.and_then(|((w, h), rgba)| {
             let mut png = Vec::new();
             crate::render_glue::encode_png(&mut png, &rgba, w, h)
@@ -159,7 +161,8 @@ fn readback_for(
             });
             capture.written(n, written);
         }
-    }))
+    });
+    Some(if eyes { window.with_eyes(|result| crate::head_eyes::frame(&result)) } else { window })
 }
 
 #[cfg(test)]

@@ -20,6 +20,12 @@ pub struct Renderer {
     /// The stereo eyes' own targets, made when the stereo draw first
     /// runs and rescaled with the window (`crate::stereo`).
     eyes: Option<[Targets; 2]>,
+    /// The last draw was the immersive one: the eye targets hold the
+    /// headset's two images at their own size ([`Self::read_eyes`]).
+    eyes_immersive: bool,
+    /// The side-by-side texture the eye stream reads, made at the eye
+    /// targets' size twice wide.
+    stream: Option<wgpu::Texture>,
     options: RenderOptions,
     uploads: gfx::ring::UploadPool,
     blitter: gfx::blit::Blitter,
@@ -58,6 +64,8 @@ impl Renderer {
             output,
             targets: Targets::new(scale_for(output)),
             eyes: None,
+            eyes_immersive: false,
+            stream: None,
             options,
             uploads: gfx::ring::UploadPool::default(),
             blitter,
@@ -148,6 +156,7 @@ impl Renderer {
         // The stereo draw (`crate::stereo`): the player's view drawn once
         // per eye on the eye targets, in place of the whole frame's
         // single walk; the present composes the two into the halves.
+        self.eyes_immersive = pose.is_some();
         let report = if pose.is_some() || crate::stereo::on() {
             // A headset pose (`crate::immersive`) sizes the eye targets
             // by the headset's extent, not the window's, and places the
@@ -209,6 +218,48 @@ impl Renderer {
         true
     }
 
+    /// The headset's two eye targets side by side at their own size, read
+    /// back for the eye stream: left eye at x = 0, right at x = eye width,
+    /// each 1:1 from its target, `(2 * eye_w, eye_h)`. `None` unless the
+    /// last draw was the immersive one; the window is untouched.
+    pub fn read_eyes(&mut self) -> Option<Result<((u32, u32), Vec<u8>), String>> {
+        if !self.eyes_immersive {
+            return None;
+        }
+        let eyes = self.eyes.as_mut()?;
+        let left = eyes[0].get(&self.ctx.device, TargetRef::SceneColour)?;
+        let right = eyes[1].get(&self.ctx.device, TargetRef::SceneColour)?;
+        let (w, h) = left.size;
+        let size = (w * 2, h);
+        if self.stream.as_ref().is_none_or(|t| (t.width(), t.height()) != size) {
+            self.stream = Some(self.ctx.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("eye stream"),
+                size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: gfx::presenter::SINK_FORMAT,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            }));
+        }
+        let stream = self.stream.as_ref()?;
+        let view = stream.create_view(&Default::default());
+        let mut encoder = self.ctx.device.create_command_encoder(&Default::default());
+        for (eye, x) in [(&left, 0), (&right, w)] {
+            let opts = gfx::blit::BlitOptions {
+                force_opaque: true,
+                dst_rect: Some([x, 0, w, h]),
+                ..Default::default()
+            };
+            self.blitter.blit(&self.ctx, &mut encoder, &eye.view, &view, gfx::presenter::SINK_FORMAT, opts);
+        }
+        self.ctx.queue.submit([encoder.finish()]);
+        Some(
+            gfx::readback::try_read_texture(&self.ctx, stream, wgpu::TextureAspect::All, 4, size).map(|rgba| (size, rgba)),
+        )
+    }
+
     /// `f` drawn privately at `size` and read back (screenshots, film
     /// thumbnails, `render.capture`).
     pub fn capture(&mut self, f: &mut Frame, size: (u32, u32)) -> Image {
@@ -233,5 +284,37 @@ impl Renderer {
     pub fn capture_with(&mut self, f: &mut Frame, size: (u32, u32), options: RenderOptions) -> Image {
         let captured = self.capture_frame_with(f, size, options);
         Image::from_rgba(captured.size[0], captured.size[1], captured.rgba, Vec::new())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The eye stream reads `(2 * eye_w, eye_h)` while the headset's eyes
+    /// are drawn, and nothing (the window is read instead) otherwise.
+    /// Skips without an adapter.
+    #[test]
+    fn the_eye_stream_reads_both_eye_targets_at_their_own_size() {
+        let Ok(ctx) = gfx::GfxContext::headless() else {
+            eprintln!("no wgpu adapter; skipping");
+            return;
+        };
+        let window = (640, 360);
+        let mut renderer = Renderer::with_options(ctx, window, RenderOptions::default());
+        assert!(renderer.read_eyes().is_none(), "no eyes drawn: the window is the stream");
+
+        let scale = eye_scale(window, true);
+        let eyes = [Targets::new(scale), Targets::new(scale)];
+        let eye = eyes[0].size();
+        renderer.eyes = Some(eyes);
+        renderer.eyes_immersive = false;
+        assert!(renderer.read_eyes().is_none(), "stereo without a pose is the window's too");
+
+        renderer.eyes_immersive = true;
+        let ((w, h), rgba) = renderer.read_eyes().expect("a pose is held").expect("read");
+        assert_eq!((w, h), (2 * eye.0, eye.1));
+        assert_ne!((w, h), window);
+        assert_eq!(rgba.len(), (w * h * 4) as usize);
     }
 }

@@ -285,13 +285,22 @@ The pose server serves the presented frame as one Annex-B H.264 stream:
 (`crates/extensions/game/src/head_pose_server.rs`), the encoder and
 ring in `crates/extensions/game/src/head_eyes.rs`. The stream is the
 stereo pair as the window composes it, whether or not `H2_HEAD_STEREO`
-is on.
+is on. With a headset pose held (`native_render::immersive::present()`)
+the stream is the two eye targets side by side at their own size,
+`2 * eye_w` by `eye_h` (3840x1920 at the default 1920x1920 extent), left
+eye at x = 0 and right at x = `eye_w`, each 1:1 from its target; the
+window keeps showing what it shows. Without a pose it is the window's
+frame.
 
 The frame writer's readback is the tap
 (`crates/extensions/game/src/frame_writer.rs`): when a client is on
-the stream, the readback that serves a capture and `H2_BOOT_GFX` hands
-the same presented frame to `head_eyes::frame` too, on the render
-thread, in the one answer; with no client the tap is one relaxed load
+the stream, the sealed frame's `native_render::Readback` carries a
+second asker for it beside a capture's and `H2_BOOT_GFX`'s, answered on
+the render thread, which hands the frame to `head_eyes::frame`. The frame owner answers it from
+`Renderer::read_eyes` (the eye targets blitted 1:1 into one offscreen
+side-by-side texture and read back) while a pose is held, and from the
+window like the other askers otherwise; a capture and `H2_BOOT_GFX`
+always read the window. With no client the tap is one relaxed load
 per sealed frame, and the stream starts when the client connects.
 
 A sidecar `ffmpeg` encodes, the movie transcode's own precedent for a
