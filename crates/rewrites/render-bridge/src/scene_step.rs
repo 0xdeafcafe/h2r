@@ -447,7 +447,13 @@ pub(crate) fn game_record(mem: &dyn GuestMemory, key: ViewKey, camera: Camera,
         } else {
             gather_camera
         };
-        let visible = step.visibility.game_sections(&m, epoch, &gather_camera, view)
+        // The headset's cover holds several times retail's solid angle: the
+        // flood's pools scale with it (`flood::Limits::for_window`).
+        let limits = match scene_extract::visibility::flood::Lens::new(&gather_camera) {
+            Some(lens) if cover.is_some() => scene_extract::visibility::flood::Limits::for_window(lens.window),
+            _ => scene_extract::visibility::flood::Limits::RETAIL,
+        };
+        let visible = step.visibility.game_sections_with(&m, epoch, &gather_camera, view, limits)
             .unwrap_or_else(|why| match why {
                 scene_extract::visibility::Decline::Layout => panic!(
                     "one_frame: view {} BSP visibility: layout check at {}",

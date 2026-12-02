@@ -56,6 +56,63 @@ pub const MAX_REGIONS: usize = 128;
 /// Windows the frustum list holds (`0x00172ee0`): the build ends there.
 pub const MAX_WINDOWS: usize = 0x200;
 
+/// The pools a flood fills. [`Limits::RETAIL`] is the guest's own, sized
+/// for its 70 degree camera; [`Limits::for_window`] scales them for a view
+/// that holds several times that solid angle (the headset's cover camera,
+/// `native_render::immersive::cover`), so the walk is not cut short while
+/// portals are still in view. Retail's pools in a wide view drop the
+/// deeper nodes and clusters, which shows as missing geometry along a
+/// straight window edge.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Limits {
+    pub nodes: usize,
+    pub queued: usize,
+    pub corners: usize,
+    pub regions: usize,
+    pub windows: usize,
+}
+
+impl Limits {
+    pub const RETAIL: Self = Self {
+        nodes: MAX_NODES,
+        queued: MAX_QUEUED,
+        corners: MAX_WINDOW_CORNERS,
+        regions: MAX_REGIONS,
+        windows: MAX_WINDOWS,
+    };
+
+    /// The most clusters a structure holds (the guest's visible-cluster
+    /// bits, `0x200`): regions cannot pass it.
+    pub const CLUSTERS: usize = 0x200;
+
+    /// The retail pools times `factor`, regions held to [`Self::CLUSTERS`].
+    pub const fn scaled(factor: usize) -> Self {
+        let r = Self::RETAIL;
+        let regions = r.regions * factor;
+        Self {
+            nodes: r.nodes * factor,
+            queued: r.queued * factor + (factor - 1),
+            corners: r.corners * factor,
+            regions: if regions < Self::CLUSTERS { regions } else { Self::CLUSTERS },
+            windows: r.windows * factor,
+        }
+    }
+
+    /// The pools for a view whose tangent window is `window` (min x, max
+    /// x, min y, max y): retail's, scaled by how many times the window's
+    /// area holds that of retail's 4:3, 70 degree one (to the next whole
+    /// number, at most 16).
+    pub fn for_window(window: [f32; 4]) -> Self {
+        let width = 2.0 * 35f32.to_radians().tan();
+        let retail = width * width * 0.75;
+        let area = (window[1] - window[0]) * (window[3] - window[2]);
+        if !(area.is_finite() && area > retail) {
+            return Self::RETAIL;
+        }
+        Self::scaled((area / retail).ceil().min(16.0) as usize)
+    }
+}
+
 /// Values the flood reads from the running image's data, not committed:
 /// the scene step reads them each frame (`super::guest::tuning`).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -588,8 +645,20 @@ pub fn flood(
     open: &OpenPortals,
     start: u16,
 ) -> Result<Reached, Decline> {
+    flood_with(graph, lens, tuning, open, start, Limits::RETAIL)
+}
+
+/// [`flood`] with the pools of `limits`.
+pub fn flood_with(
+    graph: &PortalGraph,
+    lens: &Lens,
+    tuning: &Tuning,
+    open: &OpenPortals,
+    start: u16,
+    limits: Limits,
+) -> Result<Reached, Decline> {
     let mut reached = Reached::default();
-    walk(graph, lens, tuning, open, start)?.add_regions(&mut reached);
+    walk_with(graph, lens, tuning, open, start, limits)?.add_regions_with(&mut reached, limits);
     Ok(reached)
 }
 
@@ -602,6 +671,18 @@ pub fn walk(
     tuning: &Tuning,
     open: &OpenPortals,
     start: u16,
+) -> Result<Walk, Decline> {
+    walk_with(graph, lens, tuning, open, start, Limits::RETAIL)
+}
+
+/// [`walk`] with the pools of `limits`.
+pub fn walk_with(
+    graph: &PortalGraph,
+    lens: &Lens,
+    tuning: &Tuning,
+    open: &OpenPortals,
+    start: u16,
+    limits: Limits,
 ) -> Result<Walk, Decline> {
     if usize::from(start) >= graph.clusters.len() {
         return Err(Decline::layout());
@@ -625,7 +706,7 @@ pub fn walk(
             if slot.is_none() {
                 // `0x00173520` answers null with its pool full, and caches
                 // nothing: the portal is skipped each time it is met.
-                if projected_corners > MAX_WINDOW_CORNERS {
+                if projected_corners > limits.corners {
                     continue;
                 }
                 let (made, cost) = project_costed(portal, lens, tuning);
@@ -655,7 +736,7 @@ pub fn walk(
             }
             // A full node pool, or a vertex pool without room for another
             // window, makes no node through this portal.
-            if nodes.len() >= MAX_NODES || corners > MAX_WINDOW_CORNERS {
+            if nodes.len() >= limits.nodes || corners > limits.corners {
                 continue;
             }
             let polygon = clip(&view.polygon, &nodes[n].polygon);
@@ -673,7 +754,7 @@ pub fn walk(
             });
             // With the ring full the node stays, its cluster reached, but
             // is not walked from.
-            if queue.len() < MAX_QUEUED {
+            if queue.len() < limits.queued {
                 queue.push_back(nodes.len() - 1);
             }
         }
@@ -690,6 +771,11 @@ impl Walk {
     /// [`MAX_REGIONS`] regions, or any node met with [`MAX_WINDOWS`] slots
     /// taken, ends the build: what is left gets neither.
     pub fn add_regions(&self, into: &mut Reached) {
+        self.add_regions_with(into, Limits::RETAIL);
+    }
+
+    /// [`Self::add_regions`] with the region and window caps of `limits`.
+    pub fn add_regions_with(&self, into: &mut Reached, limits: Limits) {
         let nodes = &self.nodes;
         let mut newest = std::collections::HashMap::new();
         for (i, node) in nodes.iter().enumerate() {
@@ -701,13 +787,13 @@ impl Walk {
                 continue;
             }
             if !into.clusters.contains(&cluster) {
-                if into.clusters.len() >= MAX_REGIONS {
+                if into.clusters.len() >= limits.regions {
                     return;
                 }
                 into.clusters.push(cluster);
             }
             for j in (0..=i).rev().filter(|&j| nodes[j].cluster == cluster) {
-                if into.windows.len() >= MAX_WINDOWS {
+                if into.windows.len() >= limits.windows {
                     return;
                 }
                 if let Some(rect) = self.windows[j] {
@@ -1116,6 +1202,34 @@ pub(crate) mod tests {
             !r.windows.contains(&(1, rect_of(&g, MAX_NODES - 1))),
             "the 256th doorway makes none"
         );
+    }
+
+    #[test]
+    fn a_wide_view_scales_the_pools_and_a_retail_one_keeps_them() {
+        let retail = 2.0 * 35f32.to_radians().tan();
+        let window = |w: f32, h: f32| [-w, w, -h, h];
+        assert_eq!(Limits::for_window(window(retail * 0.49, retail * 0.37)), Limits::RETAIL);
+        assert_eq!(Limits::for_window([f32::NAN, 1.0, -1.0, 1.0]), Limits::RETAIL);
+        // The Quest cover, half angle 0.87 and the head margin: several times retail's area.
+        let t = (0.87f32 + 10f32.to_radians()).tan();
+        let wide = Limits::for_window(window(t, t));
+        assert!(wide.nodes >= 8 * MAX_NODES && wide.windows >= 8 * MAX_WINDOWS, "{wide:?}");
+        assert_eq!(wide.regions, Limits::CLUSTERS, "regions stop at the structure's clusters");
+        assert!(wide.queued >= wide.nodes - 1);
+    }
+
+    #[test]
+    fn the_wide_pools_walk_on_where_retails_stop() {
+        // 300 doorways from room 0 into room 1, all in view: retail's pool
+        // makes 256 nodes, a pool twice its size all 301.
+        let g = graph(grid(300, 8.0, 4, |_| [0, 1]), 2);
+        let lens = Lens::new(&ahead()).unwrap();
+        let open = OpenPortals::all(g.portals.len());
+        let retail = flood_with(&g, &lens, &TUNING, &open, 0, Limits::RETAIL).unwrap();
+        assert_eq!(retail.windows.len(), MAX_NODES);
+        let wide = flood_with(&g, &lens, &TUNING, &open, 0, Limits::scaled(2)).unwrap();
+        assert_eq!(wide.windows.len(), 301);
+        assert_eq!(wide.clusters, [0, 1]);
     }
 
     #[test]

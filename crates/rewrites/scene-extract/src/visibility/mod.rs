@@ -207,6 +207,16 @@ impl GraphCache {
         &mut self, mem: &dyn GuestRead, epoch: u64, camera: &RenderCamera,
         view: &guest::ViewInputs,
     ) -> Result<GameSections, Decline> {
+        self.game_sections_with(mem, epoch, camera, view, flood::Limits::RETAIL)
+    }
+
+    /// [`Self::game_sections`] with the flood's pools `limits`: a lens
+    /// wider than retail's reaches more portals than retail's pools hold
+    /// ([`flood::Limits::for_window`]).
+    pub fn game_sections_with(
+        &mut self, mem: &dyn GuestRead, epoch: u64, camera: &RenderCamera,
+        view: &guest::ViewInputs, limits: flood::Limits,
+    ) -> Result<GameSections, Decline> {
         let start = view.start;
         if start == u16::MAX {
             return Ok(GameSections {
@@ -224,7 +234,7 @@ impl GraphCache {
             0 => {
                 let lens = flood::Lens::new(camera).ok_or(Decline::Camera)?;
                 let open = guest::open_portals(mem, graph.portals.len())?;
-                let reached = flood::flood(graph, &lens, &guest::tuning(mem)?, &open, start)?;
+                let reached = flood::flood_with(graph, &lens, &guest::tuning(mem)?, &open, start, limits)?;
                 // `0x000441b0`: the view record's clip plane, its forward and the
                 // forward's dot with the position plus the near distance.
                 let [fx, fy, fz] = camera.forward;

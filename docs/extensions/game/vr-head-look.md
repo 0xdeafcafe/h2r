@@ -203,7 +203,7 @@ instead of deriving them (`native-render/src/immersive.rs`, `stereo::active`,
 | Targets | each eye its own size, the headset's per-eye extent (`set_eye_extent`, default 1920x1920), independent of the window; the window preview blits them into its halves |
 | One pose per present | `Renderer::draw` latches the pose once (`immersive::latch`) for both eyes |
 | Head look | bypassed while a pose is held: the eyes carry the head (`game_record` turns nothing, `head_present::turned` is zero) |
-| Gather | `game_record` gathers once through `immersive::cover`, one camera whose frustum holds both eyes' frusta and origins (set back until both sit inside), widened by the head margin |
+| Gather | `game_record` gathers once through `immersive::cover`, one camera whose frustum holds both eyes' frusta and origins (set back until both sit inside), widened by the head margin; the cover holds every corner ray of both eyes for any base pitch (a test pins it). Its portal flood runs with pools scaled to the cover's tangent window (`flood::Limits::for_window`: nodes, queue, vertices, regions up to the 512 clusters, windows), because retail's pools (256 nodes, 128 regions, 512 windows) are sized for the 70 degree camera and drop the deeper clusters of a view several times wider. The guest's visibility struct `V` keeps its own 128 regions and 512 windows, so what reads `V` (the particle selection) sees the first of them |
 
 Vehicle chase camera. The base is the retail aim camera, except while
 the player's director is the following camera (director callback
