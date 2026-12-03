@@ -7,7 +7,7 @@
 //! compares the path only). So when a package installed mid-session (a
 //! Live join, the editor) changes what `maps\<name>.map` serves, a slot
 //! still holding the old copy would be served stale. This feature watches
-//! once a frame (before the sound service that follows `RENDER_FRAME`, on the main thread, where the copy
+//! once a frame (after the sound service that follows `RENDER_FRAME`, on the main thread, where the copy
 //! machine `0x2141f0` also runs), at most twice a second: for each
 //! multiplayer or campaign slot (3, 4, 5) that is not the current map's,
 //! while the copy machine is idle, it asks the VFS whether the map that
@@ -247,7 +247,7 @@ impl hooks::Feature for MapSlots {
         let vfs = Arc::clone(&self.vfs);
         let last: Mutex<Option<Instant>> = Mutex::new(None);
         b.raw().observe_after(
-            // A main-loop row: the sound service follows the render with
+            // A main-loop row: the sound service (the last item) follows the render with
             // nothing between, and the render's chain stays free of it.
             &hooks::points::SOUND_UPDATE,
             "drop outdated map slots",

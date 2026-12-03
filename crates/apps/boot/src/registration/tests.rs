@@ -1422,7 +1422,7 @@ fn the_scene_thread_runs_the_views_and_render_frames_chain_holds_only_the_frame_
     use hooks::Kind::{ObserveAfter, ObserveBefore};
     assert!(at("LOOP_RUMBLE", ObserveAfter, "bots", "phantom pads"));
     assert!(at("SOUND_UPDATE", ObserveBefore, "return-to-menu", "hand back to the main menu's frames"));
-    assert!(at("SOUND_UPDATE", ObserveBefore, "map-slots", "drop outdated map slots"));
+    assert!(at("SOUND_UPDATE", ObserveAfter, "map-slots", "drop outdated map slots"));
     // The seal is the last row at the frame step's exit, after the stores' leave rows.
     let exit: Vec<_> = plan.render_rows.iter().filter(|r| r.at == hooks::render_rows::At::FrameEnd).collect();
     assert_eq!(exit.last().map(|r| (r.feature, r.label)), Some(("frame-scene", "frame_scene_seal")));

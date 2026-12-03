@@ -216,7 +216,7 @@ The frame step's views can run on a thread of their own, `scene`, against a copy
 |---|---|---|
 | `render-frame`: the frame step | `RENDER_FRAME` (implementation) | stays on the game thread: it runs the world skip, the frame wait and the present, and calls the views, which are what move |
 | `frame-scene`: `frame_scene_seal` | render row, `At::FrameEnd`, observe after (last at the exit, after the stores' leave rows) | the frame step's exit: the same moment as after the body, and it also runs for a frame with no views |
-| `map-slots`: drop outdated map slots | `SOUND_UPDATE`, observe before | reads guest memory and the VFS every few seconds, nothing of the frame |
+| `map-slots`: drop outdated map slots | `SOUND_UPDATE`, observe after | reads guest memory and the VFS every few seconds, nothing of the frame |
 | `return-to-menu`: hand back to the main menu's frames | `SOUND_UPDATE`, observe before | counts presents, not the view |
 | `agent-matchmaking`: observe matchmaking lifecycle | `LOOP_RUMBLE`, observe after | records into the agent's shared trace |
 | `bots`: phantom pads | `LOOP_RUMBLE`, observe after | writes the phantoms' pads into live RAM, which the scene thread may never do |
