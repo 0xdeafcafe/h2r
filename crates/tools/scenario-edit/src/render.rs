@@ -9,7 +9,9 @@
 //! with `dear-imgui-wgpu`.
 use crate::geometry::{Camera, Marker, Tri, Vec3, block_color, marker_triangles_styled};
 use crate::layers::{LayerId, Layers};
+pub use crate::marker_view::Vertex;
 use crate::scene::{Atmosphere, Blend, Scene, SceneVertex, sun_tint};
+pub use crate::scene::{LIGHTMAP_FILL, LIGHTMAP_SCALE};
 use map::TagId;
 /// The section a native world draws for a cluster or a placement
 /// ([`Viewport::set_native_section`]).
@@ -74,20 +76,6 @@ impl Shading {
 pub const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 /// Background colour (linear).
 pub const CLEAR: [f64; 3] = [0.02, 0.025, 0.035];
-
-#[repr(C)]
-#[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable)]
-pub struct Vertex {
-    pub position: [f32; 3],
-    pub normal: [f32; 3],
-    pub color: [f32; 3],
-    /// Straight alpha, interpolated across overlay faces.
-    pub alpha: f32,
-    /// The glyph's centre: the vertex is pushed out from it as the glyph
-    /// grows with distance ([`crate::geometry::glyph_scale`]). Equal to
-    /// `position` for geometry that keeps its size.
-    pub center: [f32; 3],
-}
 
 /// One placed copy of a mesh: model-space axes scaled, the translation,
 /// and a tint (rgb multiplies; alpha mixes in the selection highlight).
@@ -445,15 +433,6 @@ fn albedo(v: V) -> vec4<f32> {
 }
 "#;
 
-/// How much brighter than its stored value a lightmap texel lights. The
-/// game modulates the base map by the lightmap doubled, in gamma space
-/// (D3D8, no sRGB); in linear light that is a factor of 2^2.2.
-pub const LIGHTMAP_SCALE: f32 = 4.595;
-/// Light added to every lightmapped surface, so none is pure black in the
-/// editor. Small: lightmaps are not dark once the viewport reaches the
-/// window intact ([`Viewport::ui_view`]); 0.22 had been compensating for
-/// a window that showed linear values as encoded ones.
-pub const LIGHTMAP_FILL: f32 = 0.05;
 /// What a [`Blend::Double`] surface's linear picture is scaled by before
 /// the blend doubles it: `2^2.2 / 2`, so the product is the game's
 /// doubled modulation in gamma space.

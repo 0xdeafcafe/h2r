@@ -23,7 +23,7 @@ serde_json.workspace = true
 hud-kit-core.workspace = true
 # The preview draws through the HUD editor's renderer and placement.
 hud-edit = { path = "../hud-edit" }
-scenario-edit = { path = "../scenario-edit" }
+scenario-edit = { path = "../scenario-edit", default-features = false }
 # The synthetic source's invented map: its flat bitmaps go through the
 # Halo 1 bitmap converter, the one tool that writes a whole Halo 2 `bitm`.
 h1map = { path = "../h1map" }

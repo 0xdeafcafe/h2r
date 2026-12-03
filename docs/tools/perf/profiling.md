@@ -1,16 +1,18 @@
 # Performance tooling
 
 Status: Built. `h2 profile` and `h2 bench` need the CLI's `perf` cargo feature; `boot/menu-hold` has no registered boot driver (see "Boot hook").
-Code: `crates/runtime/timeline/src/lib.rs`, `crates/tools/perf/src` (`cli.rs`, `sample.rs`, `profile.rs`, `budget.rs`, `bench.rs`, `hotloop.rs`). Tests: in those crates.
+Code: `crates/runtime/timeline/src/lib.rs`, `crates/tools/perf/src` (`sample.rs`, `profile.rs`, `budget.rs`, `bench.rs`, `hotloop.rs`), `crates/tools/perf-cli/src/lib.rs` (`h2 profile` and `h2 bench`). Tests: in those crates.
 Switch: `H2_PROFILE*`, `H2_TIMELINE*`, `H2_PERF_FROM`, listed in [switches.md](../../runtime/switches.md).
 
-Three tools for finding out where time goes, in two crates:
+The capture, analysis and command entry points live in three crates.
 
 - `crates/runtime/timeline`: dependency-free timeline events, written as Chrome
   trace-event JSON. The runtime, kernel and d3d call it directly.
 - `crates/tools/perf`: the sampling profiler, `perf::Session` (the profiler plus
-  a timeline capture around any run), and the benchmark harness. Behind
-  `h2 profile` and `h2 bench`.
+  a timeline capture around any run), and the benchmark harness.
+- `crates/tools/perf-cli`: flag parsing, file I/O and report output for
+  `h2 profile` and `h2 bench`. The running game links the capture code
+  in `perf`.
 
 The commands are behind the CLI's `perf` cargo feature, off by default so
 ordinary `h2` builds skip the profiler's dependencies:
@@ -392,7 +394,7 @@ feature, which the CLI's `perf` feature turns on.
    (`crates/tools/perf/src/boot.rs`) is the hook: `boot_to_menu()` runs until the
    main menu is up and `step()` runs one iteration of the slice loop.
    `perf::boot::set_boot_driver` registers a factory before
-   `perf::cli::bench` or `perf::cli::profile` runs. Nothing in `crates/apps/boot`
+   `perf_cli::bench` or `perf_cli::profile` runs. Nothing in `crates/apps/boot`
    or `crates/apps/cli` calls it, so the scenario reports itself skipped.
    `perf::boot::hold` counts frames with `timeline::frames()` and reports
    frames per wall-clock second.

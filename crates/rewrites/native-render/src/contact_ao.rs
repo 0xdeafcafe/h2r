@@ -13,6 +13,8 @@
 //! target. It reads depth and writes colour only: nothing of the guest,
 //! the scene or the simulation changes.
 
+use std::sync::{Arc, OnceLock};
+
 use wgpu::util::DeviceExt;
 
 /// Spheres a view's mask holds: the nearest to the eye.
@@ -30,6 +32,23 @@ pub const PASSES: usize = 2;
 
 const HALF_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R8Unorm;
 const FLOATS: usize = 16 + MAX_SPHERES * 4;
+pub const OVERRIDE_FILE: &str = "contact_ao.wgsl";
+const STOCK: &str = include_str!("contact_ao.wgsl");
+
+type Source = fn(u64) -> Option<(u64, Option<Arc<str>>)>;
+type Report = fn(u64, Result<(), String>) -> bool;
+
+/// The host's override hub supplies requests and admits their publication.
+struct Reload {
+    source: Source,
+    report: Report,
+}
+
+static RELOAD: OnceLock<Reload> = OnceLock::new();
+
+pub fn install_reload(source: Source, report: Report) {
+    let _ = RELOAD.set(Reload { source, report });
+}
 
 /// What a view gives the passes: its projection, far plane and the
 /// spheres, in view space.
@@ -81,7 +100,7 @@ impl ContactView {
 /// The commands of one application, recorded on the frame's encoder.
 pub type Commands = Box<dyn Fn(&mut wgpu::CommandEncoder) + Send>;
 
-struct Pipes {
+pub(crate) struct Pipes {
     format: wgpu::TextureFormat,
     occlusion_layout: wgpu::BindGroupLayout,
     apply_layout: wgpu::BindGroupLayout,
@@ -100,13 +119,20 @@ struct Half {
 pub struct ContactAo {
     pipes: Option<Pipes>,
     half: Option<Half>,
+    seen: u64,
+    candidate: Option<(u64, background::Job<Result<Pipes, String>>)>,
+    active: Option<Arc<Pipes>>,
 }
 
 fn uniform_entry() -> wgpu::BindGroupLayoutEntry {
     wgpu::BindGroupLayoutEntry {
         binding: 0,
         visibility: wgpu::ShaderStages::FRAGMENT,
-        ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None },
+        ty: wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Uniform,
+            has_dynamic_offset: false,
+            min_binding_size: wgpu::BufferSize::new((FLOATS * size_of::<f32>()) as u64),
+        },
         count: None,
     }
 }
@@ -138,10 +164,10 @@ fn half_entry() -> wgpu::BindGroupLayoutEntry {
 }
 
 impl Pipes {
-    fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Self {
+    fn new(device: &wgpu::Device, format: wgpu::TextureFormat, source: &str) -> Self {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("contact occlusion"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("contact_ao.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(source.into()),
         });
         let layout = |label: &str, entries: &[wgpu::BindGroupLayoutEntry]| {
             device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some(label), entries })
@@ -202,9 +228,82 @@ impl Pipes {
             apply_layout,
         }
     }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn validate(
+        device: &wgpu::Device,
+        format: wgpu::TextureFormat,
+        source: &str,
+    ) -> Result<Self, String> {
+        let oom = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
+        let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
+        let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let pipes = Self::new(device, format, source);
+        let errors = [
+            pollster::block_on(validation.pop()),
+            pollster::block_on(internal.pop()),
+            pollster::block_on(oom.pop()),
+        ];
+        match errors.into_iter().flatten().next() {
+            Some(error) => Err(error.to_string()),
+            None => Ok(pipes),
+        }
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn validate(_: &wgpu::Device, _: wgpu::TextureFormat, _: &str) -> Result<Self, String> {
+        Err("native Contact AO reload requires a native GPU backend".into())
+    }
 }
 
 impl ContactAo {
+    /// Latches the complete override pair once for a frame. The stock
+    /// pair remains available while validation runs or a request fails.
+    pub(crate) fn frame_override(
+        &mut self,
+        device: &wgpu::Device,
+        format: wgpu::TextureFormat,
+    ) -> Option<Arc<Pipes>> {
+        if let Some(reload) = RELOAD.get() {
+            self.apply_reload(device, format, reload);
+        }
+        self.active.clone()
+    }
+
+    fn apply_reload(&mut self, device: &wgpu::Device, format: wgpu::TextureFormat, reload: &Reload) {
+        if self.candidate.as_ref().is_some_and(|(_, job)| job.is_finished()) {
+            let (request, job) = self.candidate.take().expect("finished contact pipelines");
+            match job.join().unwrap_or_else(|_| Err("Contact AO pipeline validation panicked".into())) {
+                Ok(pipes) if (reload.report)(request, Ok(())) => self.active = Some(Arc::new(pipes)),
+                Ok(_) => {}
+                Err(error) => {
+                    (reload.report)(request, Err(error));
+                }
+            }
+        }
+        let Some((request, source)) = (reload.source)(self.seen) else {
+            return;
+        };
+        let Some(source) = source else {
+            self.seen = request;
+            if (reload.report)(request, Ok(())) {
+                self.active = None;
+            }
+            return;
+        };
+        if self.candidate.is_some() {
+            return;
+        }
+        self.seen = request;
+        let device = device.clone();
+        match background::spawn("contact AO shader", move || Pipes::validate(&device, format, &source)) {
+            Ok(job) => self.candidate = Some((request, job)),
+            Err(error) => {
+                (reload.report)(request, Err(error.to_string()));
+            }
+        }
+    }
+
     /// The commands that darken `colour` (of `size` texels and `format`)
     /// under `view`'s mask, over the texels `rect` (`x, y, width,
     /// height`), reading the scene's `depth`. `None` when the rectangle
@@ -219,6 +318,20 @@ impl ContactAo {
         size: (u32, u32),
         rect: [f32; 4],
         view: &ContactView,
+    ) -> Option<Commands> {
+        self.encode_with(device, colour, format, depth, size, rect, view, None)
+    }
+
+    pub(crate) fn encode_with(
+        &mut self,
+        device: &wgpu::Device,
+        colour: &wgpu::TextureView,
+        format: wgpu::TextureFormat,
+        depth: &wgpu::TextureView,
+        size: (u32, u32),
+        rect: [f32; 4],
+        view: &ContactView,
+        frame_pipes: Option<&Pipes>,
     ) -> Option<Commands> {
         let depth_texture = depth.texture();
         if !depth_texture.format().has_depth_aspect() || size.0 == 0 || size.1 == 0 {
@@ -236,8 +349,9 @@ impl ContactAo {
         let (hx0, hy0) = (x0 / 2, y0 / 2);
         let (hx1, hy1) = (x1.div_ceil(2).min(half_size.0), y1.div_ceil(2).min(half_size.1));
 
-        if self.pipes.as_ref().is_none_or(|p| p.format != format) {
-            self.pipes = Some(Pipes::new(device, format));
+        let frame_pipes = frame_pipes.filter(|pipes| pipes.format == format);
+        if frame_pipes.is_none() && self.pipes.as_ref().is_none_or(|p| p.format != format) {
+            self.pipes = Some(Pipes::new(device, format, STOCK));
         }
         if self.half.as_ref().is_none_or(|h| h.size != half_size) {
             let texture = device.create_texture(&wgpu::TextureDescriptor {
@@ -252,7 +366,7 @@ impl ContactAo {
             });
             self.half = Some(Half { size: half_size, view: texture.create_view(&Default::default()) });
         }
-        let pipes = self.pipes.as_ref()?;
+        let pipes = frame_pipes.or(self.pipes.as_ref())?;
         let half = self.half.as_ref()?;
 
         let depth_only = depth_texture.create_view(&wgpu::TextureViewDescriptor {
@@ -362,6 +476,62 @@ pub(crate) mod tests {
         wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::empty())
             .validate(&module)
             .unwrap();
+    }
+
+    #[test]
+    #[cfg(not(target_arch = "wasm32"))]
+    fn contact_override_validates_both_passes_before_publication() {
+        let Ok(ctx) = gfx::GfxContext::headless() else {
+            eprintln!("no GPU here; skipping");
+            return;
+        };
+        let format = crate::frame_graph::targets::COLOUR_FORMAT;
+        let valid = STOCK.replace("vec4f(a, a, a, 1.0)", "vec4f(a * 0.9, a, a, 1.0)");
+        assert!(Pipes::validate(&ctx.device, format, &valid).is_ok());
+        assert!(Pipes::validate(&ctx.device, format, "invalid wgsl").is_err());
+
+        // Only the apply pass binds the half-resolution texture. Its
+        // incompatibility must reject the complete pair.
+        let mismatched = STOCK.replace("@binding(2)", "@binding(7)");
+        assert!(Pipes::validate(&ctx.device, format, &mismatched).is_err());
+
+        // The pipeline also refuses a uniform larger than the host writes.
+        let oversized = STOCK.replace("array<vec4f, 64>", "array<vec4f, 65>");
+        assert!(Pipes::validate(&ctx.device, format, &oversized).is_err());
+        assert!(Pipes::validate(&ctx.device, format, STOCK).is_ok());
+    }
+
+    #[test]
+    #[cfg(not(target_arch = "wasm32"))]
+    fn contact_override_reverts_to_stock_while_validation_runs() {
+        let Ok(ctx) = gfx::GfxContext::headless() else {
+            eprintln!("no GPU here; skipping");
+            return;
+        };
+        let format = crate::frame_graph::targets::COLOUR_FORMAT;
+        let active = Arc::new(Pipes::validate(&ctx.device, format, STOCK).unwrap());
+        let (release, waiting) = std::sync::mpsc::channel::<()>();
+        let candidate = background::spawn("pending contact test", move || {
+            let _ = waiting.recv();
+            Err("superseded validation".into())
+        }).unwrap();
+        let mut ao = ContactAo {
+            seen: 1,
+            candidate: Some((1, candidate)),
+            active: Some(active),
+            ..ContactAo::default()
+        };
+        let reload = Reload {
+            source: |seen| (seen < 2).then_some((2, None)),
+            report: |request, result| request == 2 && result.is_ok(),
+        };
+        ao.apply_reload(&ctx.device, format, &reload);
+        assert!(ao.active.is_none());
+        assert_eq!(ao.seen, 2);
+        let (_, job) = ao.candidate.take().expect("validation still running");
+        assert!(!job.is_finished());
+        release.send(()).unwrap();
+        assert!(job.join().unwrap().is_err());
     }
 
     #[test]

@@ -105,44 +105,6 @@ workspace_test(
 )
 
 workspace_test(
-    name = "budget_cli",
-    crate = "budget_cli",
-    crate_root = "crates/tools/perf/tests/budget_cli.rs",
-    description = "Performance tooling: guest-aware sampling profiler, timeline capture, benchmark harness",
-    features = [],
-    manifest = "crates/tools/perf",
-    package = "perf",
-    tree = ":test-tree",
-    version = "0.1.0",
-    deps = [
-        "//crates/platform/gfx:gfx",
-        "//crates/recompiler/emit:emit",
-        "//crates/recompiler/ir:ir",
-        "//crates/recompiler/lift:lift",
-        "//crates/runtime/kernel:kernel",
-        "//crates/runtime/mem-watch:mem-watch",
-        "//crates/runtime/runtime:runtime",
-        "//crates/runtime/timeline:timeline",
-        "//third-party/rust:addr2line",
-        "//third-party/rust:anyhow",
-        "//third-party/rust:iced-x86",
-        "//third-party/rust:libloading",
-        "//third-party/rust:rustc-demangle",
-        "//third-party/rust:serde",
-        "//third-party/rust:serde_json",
-        ":perf",
-    ] + select({
-        "config//os:linux": [
-            "//third-party/rust:libc",
-        ],
-        "config//os:macos": [
-            "//third-party/rust:libc",
-        ],
-        "DEFAULT": [],
-    }),
-)
-
-workspace_test(
     name = "end_to_end",
     crate = "end_to_end",
     crate_root = "crates/tools/perf/tests/end_to_end.rs",

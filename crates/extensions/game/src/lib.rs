@@ -129,6 +129,8 @@ pub mod aim_hit;
 pub mod head_look_glue;
 pub mod head_pose_adb;
 pub mod head_pose_server;
+#[cfg(feature = "gpu")]
+mod xr_projection;
 pub mod head_testcard;
 pub mod host_audit;
 pub mod host_lobby;
@@ -270,6 +272,7 @@ pub mod render_object_shaders;
 pub mod render_particles;
 #[cfg(feature = "gpu")]
 pub mod render_lights;
+#[cfg(feature = "gpu")]
 pub mod render_pick;
 #[cfg(feature = "gpu")]
 pub mod render_target;

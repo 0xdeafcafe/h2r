@@ -23,6 +23,9 @@ pub struct Renderer {
     /// The last draw was the immersive one: the eye targets hold the
     /// headset's two images at their own size ([`Self::read_eyes`]).
     eyes_immersive: bool,
+    /// This renderer's own last draw and HUD layer for their asynchronous reads.
+    eye_draw: Option<crate::immersive::Drawn>,
+    eye_hud: bool,
     /// The side-by-side texture the eye stream reads, made at the eye
     /// targets' size twice wide.
     stream: Option<wgpu::Texture>,
@@ -50,7 +53,7 @@ pub struct Renderer {
 /// frame then carries no HUD). A failed eyes read answers at once.
 struct Join {
     answer: Option<crate::stage::EyeAnswer>,
-    drawn: Option<(u32, u64, std::time::Instant, bool)>,
+    drawn: Option<crate::immersive::Drawn>,
     want_hud: bool,
     eyes: Option<Result<((u32, u32), Vec<u8>), String>>,
     hud: Option<Option<Vec<u8>>>,
@@ -84,8 +87,8 @@ fn scale_for(output: (u32, u32)) -> RenderScale {
 
 /// The eye targets' scale: the headset's extent when immersive, the
 /// window's otherwise.
-fn eye_scale(output: (u32, u32), immersive: bool) -> RenderScale {
-    if immersive { crate::immersive::eye_scale() } else { scale_for(output) }
+fn eye_scale(output: (u32, u32), extent: Option<(u32, u32)>) -> RenderScale {
+    extent.map_or_else(|| scale_for(output), crate::immersive::eye_scale)
 }
 
 impl Renderer {
@@ -110,6 +113,8 @@ impl Renderer {
             targets: Targets::new(scale_for(output)),
             eyes: None,
             eyes_immersive: false,
+            eye_draw: None,
+            eye_hud: false,
             stream: None,
             eyes_reader: None,
             hud_reader: None,
@@ -166,7 +171,7 @@ impl Renderer {
         self.output = output;
         self.targets.set_scale(scale_for(output));
         if let Some(eyes) = &mut self.eyes {
-            let scale = eye_scale(output, crate::immersive::present());
+            let scale = eye_scale(output, self.eye_draw.map(|draw| draw.sample.extent));
             for eye in eyes {
                 eye.set_scale(scale);
             }
@@ -182,7 +187,8 @@ impl Renderer {
         self.resolve_timing(None);
         self.targets.begin_scene(&f.scene);
         // One pose per present, for both eyes (`crate::immersive`).
-        let pose = crate::immersive::latch_for_draw();
+        let draw = crate::immersive::latch_for_draw();
+        let pose = draw.map(|draw| draw.sample.draw_pose);
         let blended = from.map(|(a, alpha)| frame_scene::blend::blend(a, &f.scene, alpha));
         let mut cameras = Cameras::blended(&f.scene, blended.as_ref());
         // The head's motion since the scene sealed (`head_present`): the
@@ -214,7 +220,7 @@ impl Renderer {
             // by the headset's extent, not the window's, and places the
             // eyes: the retail aim camera (or the levelled chase camera) times the
             // tracked eye. One pose for both eyes, latched above.
-            let scale = eye_scale(self.output, pose.is_some());
+            let scale = eye_scale(self.output, draw.map(|draw| draw.sample.extent));
             let eyes = self
                 .eyes
                 .get_or_insert_with(|| [Targets::new(scale), Targets::new(scale)]);
@@ -227,6 +233,8 @@ impl Renderer {
             frame_graph::walk(&gpu, &mut self.targets, f, &cameras, self.options, gfx::timing::Source::Display)
         };
         self.timing = timing;
+        self.eye_draw = draw;
+        self.eye_hud = draw.is_some() && crate::immersive::last_layered().hud;
         f.ops.truncate(kept);
         if let Some(own) = own {
             f.scene = own;
@@ -363,16 +371,16 @@ impl Renderer {
     /// next frame. `answer` gets an error when nothing was immersive or
     /// the ring of staging buffers is full (the encoder is behind: the
     /// newest frame wins). The answer sees the draw it was queued for as
-    /// [`crate::immersive::last_drawn`].
+    /// [`crate::immersive::answered_draw`].
     pub fn read_eyes_async(&mut self, answer: crate::stage::EyeAnswer) {
         let Some(size) = self.compose_eyes() else {
             answer(Err("the last draw was not the immersive one".into()));
             return;
         };
-        let drawn = crate::immersive::last_drawn();
+        let drawn = self.eye_draw;
         // A frame with the HUD on its layer reads the layer's target too,
         // and the answer carries both ([`Join`]).
-        let want_hud = crate::immersive::last_layered().hud;
+        let want_hud = self.eye_hud;
         let join = std::sync::Arc::new(std::sync::Mutex::new(Join { answer: Some(answer), drawn, want_hud, eyes: None, hud: None }));
         if want_hud {
             let hud = crate::hud_layer::texture(&self.ctx.device);
@@ -437,7 +445,7 @@ mod tests {
         let mut renderer = Renderer::with_options(ctx, window, RenderOptions::default());
         assert!(renderer.read_eyes().is_none(), "no eyes drawn: the window is the stream");
 
-        let scale = eye_scale(window, true);
+        let scale = eye_scale(window, Some((1920, 1920)));
         let eyes = [Targets::new(scale), Targets::new(scale)];
         let eye = eyes[0].size();
         renderer.eyes = Some(eyes);
@@ -451,6 +459,53 @@ mod tests {
         assert_eq!(rgba.len(), (w * h * 4) as usize);
     }
 
+    #[test]
+    fn delayed_readback_keeps_the_sample_queued_with_its_frame() {
+        use crate::immersive::{Drawn, ImmersivePose, Sample, answered_draw};
+        let pose = ImmersivePose {
+            epoch: 5,
+            id: 2,
+            time: 1,
+            head: ([0.0, 0.0, 0.0, 1.0], [1.0, 0.0, 0.0]),
+            eyes: [
+                ([0.0, 0.0, 0.0, 1.0], [1.0, 0.0, 0.0], [-0.8, 0.7, 0.6, -0.9]),
+                ([0.0, 0.0, 0.0, 1.0], [1.1, 0.0, 0.0], [-0.7, 0.9, 0.4, -0.6]),
+            ],
+        };
+        let now = std::time::Instant::now();
+        let queued = Drawn {
+            sample: Sample { draw_pose: pose, local_pose: pose, extent: (1200, 1600), generation: 4, overscan_degrees: 9.0, received_at: now },
+            at: now,
+            cinematic: true,
+        };
+        let (send, receive) = std::sync::mpsc::channel();
+        let join = std::sync::Mutex::new(Join {
+            answer: Some(Box::new(move |_| send.send(answered_draw().unwrap()).unwrap())),
+            drawn: Some(queued),
+            want_hud: true,
+            eyes: None,
+            hud: None,
+        });
+        Join::arrive(&join, |j| j.eyes = Some(Ok(((2400, 1600), Vec::new()))));
+        assert!(receive.try_recv().is_err());
+
+        // The HUD finishes after a different draw's pose, generation and extent.
+        let mut newer = queued;
+        newer.sample.generation += 1;
+        newer.sample.local_pose.epoch += 1;
+        newer.sample.local_pose.eyes[1].2 = [-0.5, 0.5, 0.5, -0.5];
+        newer.sample.extent = (640, 480);
+        crate::immersive::answering(Some(newer), || {
+            Join::arrive(&join, |j| j.hud = Some(None));
+            assert_eq!(answered_draw().unwrap().sample.generation, 5);
+        });
+        let answer = receive.try_recv().unwrap();
+        assert_eq!(answer.sample.generation, 4);
+        assert_eq!(answer.sample.local_pose, pose);
+        assert_eq!(answer.sample.extent, (1200, 1600));
+        assert!(answer.cinematic);
+    }
+
     /// The pipelined read returns before its answer, which comes from a
     /// worker with the same rows the blocking read gives and with the
     /// draw it was queued for as the last drawn.
@@ -462,7 +517,7 @@ mod tests {
         };
         let window = (640, 360);
         let mut renderer = Renderer::with_options(ctx, window, RenderOptions::default());
-        let scale = eye_scale(window, true);
+        let scale = eye_scale(window, Some((1920, 1920)));
         renderer.eyes = Some([Targets::new(scale), Targets::new(scale)]);
         let (tx, rx) = std::sync::mpsc::channel();
         let again = tx.clone();
@@ -475,7 +530,7 @@ mod tests {
         let caller = std::thread::current().id();
         renderer.read_eyes_async(Box::new(move |r| {
             assert_ne!(std::thread::current().id(), caller);
-            assert!(crate::immersive::last_drawn().is_none(), "answering the draw it was queued for");
+            assert!(crate::immersive::answered_draw().is_none(), "answering the draw it was queued for");
             again.send(("immersive", r)).unwrap();
         }));
         let (_, rows) = rx.recv_timeout(std::time::Duration::from_secs(10)).expect("answered");

@@ -17,6 +17,8 @@ use crate::{Error, Result};
 use map::{FourCC, Map, TagId};
 use std::io::{Read, Seek};
 
+pub mod streams;
+
 /// The scenario's BSPs in active-index order (docs/formats/tags/structure-bsp.md).
 pub fn scenario_bsp_ids(scenario: &TagView<'_>) -> Result<Vec<TagId>> {
     Ok(scenario

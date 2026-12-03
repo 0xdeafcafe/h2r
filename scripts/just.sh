@@ -69,6 +69,25 @@ h2_mappack() {
   fi
 }
 
+# Selects one Cargo unit set for both map import and play.
+h2_mac_play_args() {
+  case "${profile:-play}" in
+    play | release) ;;
+    *) h2_die "profile must be play or release, not '$profile'" ;;
+  esac
+  play_cargo=(cargo run --profile "${profile:-play}" -p cli --bin h2)
+  case "${perf:-off}" in
+    on) play_cargo+=(--features perf) ;;
+    off) ;;
+    *) h2_die "perf must be on or off, not '$perf'" ;;
+  esac
+  case "${timings:-off}" in
+    on) play_cargo+=(--timings) ;;
+    off) play_cargo+=(-q) ;;
+    *) h2_die "timings must be on or off, not '$timings'" ;;
+  esac
+}
+
 # Checks maps= and module=, and fills $build_args for platform/*/build.sh.
 h2_build_args() {
   build_args=()

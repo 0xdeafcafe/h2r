@@ -95,7 +95,7 @@ pub struct ImmersivePose {
     #[serde(default)]
     pub origin: Origin,
     /// The headset's recommended per-eye swapchain extent in pixels; the
-    /// eye targets take it (`native_render::immersive::set_eye_extent`).
+    /// eye targets take it (`native_render::immersive::set_sample`).
     #[serde(default)]
     pub extent: [u32; 2],
     /// Both controllers' poses, left first (docs/extensions/game/vr-head-look.md,
@@ -155,7 +155,18 @@ pub fn parse_immersive(body: &[u8]) -> Option<ImmersivePose> {
     (parsed.mode == "immersive" && parsed.pose.valid()).then_some(parsed.pose)
 }
 
-static IMMERSIVE: std::sync::Mutex<Option<ImmersivePose>> = std::sync::Mutex::new(None);
+struct PoseState {
+    held: Option<ImmersivePose>,
+    last_taken: Option<std::time::Instant>,
+    cleared_at: Option<std::time::Instant>,
+}
+
+static IMMERSIVE: std::sync::Mutex<PoseState> =
+    std::sync::Mutex::new(PoseState { held: None, last_taken: None, cleared_at: None });
+
+fn immersive_state() -> std::sync::MutexGuard<'static, PoseState> {
+    IMMERSIVE.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 /// Latches `next` over `held`: a lower epoch is a sample from before a
 /// recentre and drops; within an epoch only a higher id lands (the
@@ -175,7 +186,7 @@ pub fn latch(held: &mut Option<ImmersivePose>, next: ImmersivePose) -> bool {
 /// The newest latched immersive pose; `None` before the headset has
 /// posted one, or after it stopped. Lane 2's read.
 pub fn immersive_pose() -> Option<ImmersivePose> {
-    *IMMERSIVE.lock().unwrap_or_else(|e| e.into_inner())
+    immersive_state().held
 }
 
 /// Latches one immersive sample into the process-wide slot.
@@ -185,41 +196,74 @@ pub fn immersive_pose() -> Option<ImmersivePose> {
 /// restarted app's id 0 would lose to the old one's forever.
 pub const HELD_FOR: std::time::Duration = input::hands::HELD_FOR;
 
-static LAST_TAKEN: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
-
 pub fn apply_immersive(next: ImmersivePose) -> bool {
     let now = std::time::Instant::now();
-    let took = {
-        let mut held = IMMERSIVE.lock().unwrap_or_else(|e| e.into_inner());
-        let mut last = LAST_TAKEN.lock().unwrap_or_else(|e| e.into_inner());
-        if last.is_none_or(|at| now - at > HELD_FOR) {
-            *held = None;
-        }
-        let took = latch(&mut held, next);
-        if took {
-            *last = Some(now);
-        }
-        took
-    };
+    #[cfg(feature = "gpu")]
+    let projection = crate::xr_projection::project(next.eyes.map(|eye| eye.fov));
+
+    // A newer post or stop may have landed while the projection ran.
+    // Order the acceptance, controllers and renderer publication together.
+    let mut state = immersive_state();
+    if state.cleared_at.is_some_and(|last| now < last) {
+        return false;
+    }
+    if state.last_taken.is_none_or(|last| now - last > HELD_FOR) {
+        state.held = None;
+    }
+    let took = latch(&mut state.held, next);
     if let Some(pad) = next.pad {
-        // A stale sample's taps are still real; its state is not.
+        // A stale sample's taps are still real; its held state is not.
         input::backend::headset::Headset::global().push(pad, now, took);
     }
     if took {
+        state.last_taken = Some(state.last_taken.map_or(now, |last| last.max(now)));
         if let Some(hands) = next.hands {
             input::hands::set_at(recentred_hands(&next.origin, hands), now);
         }
-    }
-    #[cfg(feature = "gpu")]
-    if took {
-        let pose = recentred(&next);
-        let [w, h] = eye_extent(overscan_extent(next.extent, next.eyes[0].fov));
-        native_render::immersive::set_eye_extent(w, h);
-        native_render::immersive::set_pose(Some(pose));
-        drive_look(&pose);
-        crate::head_eyes::latch_pose(record_pose(&next));
+        #[cfg(feature = "gpu")]
+        {
+            projection.accept();
+            let sample = draw_sample(&next, projection.eyes, projection.generation, projection.degrees, now);
+            native_render::immersive::set_sample(Some(sample));
+            drive_look(&sample.draw_pose);
+        }
     }
     took
+}
+
+#[cfg(feature = "gpu")]
+fn draw_sample(
+    next: &ImmersivePose,
+    fovs: ::xr_projection::EyeFovs,
+    generation: u32,
+    overscan_degrees: f32,
+    received_at: std::time::Instant,
+) -> native_render_pose::Sample {
+    let [w, h] = eye_extent(overscan_extent(next.extent, next.eyes[0].fov));
+    let mut draw_pose = local_pose(next, fovs);
+    draw_pose.head = unorigin(&next.origin, next.head.q, next.head.p);
+    for (q, p, _) in &mut draw_pose.eyes {
+        (*q, *p) = unorigin(&next.origin, *q, *p);
+    }
+    native_render_pose::Sample {
+        draw_pose,
+        local_pose: local_pose(next, fovs),
+        extent: (w, h),
+        generation,
+        overscan_degrees,
+        received_at,
+    }
+}
+
+#[cfg(feature = "gpu")]
+fn local_pose(pose: &ImmersivePose, fovs: ::xr_projection::EyeFovs) -> native_render_pose::ImmersivePose {
+    native_render_pose::ImmersivePose {
+        epoch: pose.epoch,
+        id: pose.id,
+        time: pose.time,
+        head: (pose.head.q, pose.head.p),
+        eyes: std::array::from_fn(|i| (pose.eyes[i].q, pose.eyes[i].p, fovs[i])),
+    }
 }
 
 /// The largest eye the stream carries, width by height. Two eyes side by
@@ -246,7 +290,7 @@ pub fn eye_extent([w, h]: [u32; 2]) -> [u32; 2] {
     [fit(w), fit(h)]
 }
 
-/// The overscan margin per side, in radians (12 degrees). A picture is
+/// The stock 12-degree overscan projection. The picture is
 /// shown 100 to 150 ms after the pose it was drawn from; a head turning at
 /// 80 to 100 degrees a second (a look around, not a flick) moves 8 to 15
 /// degrees in that time, and the margin covers it, so the picture's edge
@@ -254,21 +298,9 @@ pub fn eye_extent([w, h]: [u32; 2]) -> [u32; 2] {
 /// capped ([`EYE_CAP`]), so every degree of margin is pixels taken from
 /// the centre. Each eye is drawn, and its render record
 /// carries, the headset's fov widened by this much on every side.
-pub const OVERSCAN: f32 = 12.0 * std::f32::consts::PI / 180.0;
-
-/// The widest half angle an overscanned fov reaches: under the 90 degrees
-/// where a tangent diverges, and past any headset's own.
-const OVERSCAN_LIMIT: f32 = 85.0 * std::f32::consts::PI / 180.0;
-
-/// `fov` (left, right, up, down; left and down negative) widened by
-/// [`OVERSCAN`] on every side, each angle held under [`OVERSCAN_LIMIT`].
-pub fn overscan_fov([l, r, u, d]: [f32; 4]) -> [f32; 4] {
-    [
-        (l - OVERSCAN).max(-OVERSCAN_LIMIT),
-        (r + OVERSCAN).min(OVERSCAN_LIMIT),
-        (u + OVERSCAN).min(OVERSCAN_LIMIT),
-        (d - OVERSCAN).max(-OVERSCAN_LIMIT),
-    ]
+/// The stock projection also sets the target extent during live tuning.
+pub fn overscan_fov(fov: [f32; 4]) -> [f32; 4] {
+    ::xr_projection::widen(fov, ::xr_projection::OVERSCAN_DEGREES)
 }
 
 /// The eye extent for the widened fov: the headset's `extent` grown by the
@@ -288,31 +320,19 @@ pub fn overscan_extent([w, h]: [u32; 2], fov: [f32; 4]) -> [u32; 2] {
     ]
 }
 
-/// The pose a frame's render record carries: the raw LOCAL-space sample
-/// (the headset reprojects against LOCAL, so no recentre is applied).
-pub fn record_pose(pose: &ImmersivePose) -> crate::render_record::ImmersivePose {
-    use crate::render_record::{EyeView, Pose};
-    let eye = |e: &EyePose| {
-        let [left, right, up, down] = overscan_fov(e.fov);
-        EyeView { pose: Pose { pos: e.p, quat: e.q }, left, right, up, down }
-    };
-    crate::render_record::ImmersivePose {
-        pose_id: pose.id,
-        epoch: pose.epoch,
-        time_ns: pose.time,
-        head: Pose { pos: pose.head.p, quat: pose.head.q },
-        eyes: [eye(&pose.eyes[0]), eye(&pose.eyes[1])],
-    }
-}
 
 /// Forgets the latched immersive pose.
 pub fn clear_immersive() {
-    *IMMERSIVE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    let mut state = immersive_state();
+    state.held = None;
+    // A projection that began before this clear must not republish.
+    state.last_taken = None;
+    state.cleared_at = Some(std::time::Instant::now());
     input::hands::clear();
     input::backend::headset::Headset::global().clear();
     #[cfg(feature = "gpu")]
     {
-        native_render::immersive::set_pose(None);
+        native_render::immersive::set_sample(None);
         release_look();
     }
 }
@@ -426,24 +446,6 @@ pub fn recentred_hands(o: &Origin, hands: [input::hands::Hand; 2]) -> [input::ha
         };
         input::hands::Hand { grip: pose(h.grip), aim: pose(h.aim), v: dir(h.v), w: dir(h.w), ok: h.ok }
     })
-}
-
-#[cfg(feature = "gpu")]
-/// The pose the renderer draws with: [`unorigin`] on the head and both
-/// eyes, the field of view widened by [`OVERSCAN`].
-pub fn recentred(pose: &ImmersivePose) -> native_render_pose::ImmersivePose {
-    let head = unorigin(&pose.origin, pose.head.q, pose.head.p);
-    let eye = |e: &EyePose| {
-        let (q, p) = unorigin(&pose.origin, e.q, e.p);
-        (q, p, overscan_fov(e.fov))
-    };
-    native_render_pose::ImmersivePose {
-        epoch: pose.epoch,
-        id: pose.id,
-        time: pose.time,
-        head,
-        eyes: [eye(&pose.eyes[0]), eye(&pose.eyes[1])],
-    }
 }
 
 #[cfg(feature = "gpu")]
@@ -1039,7 +1041,7 @@ pub(crate) mod tests {
         // a metre ahead of the head at the recentre (its -Z, turned by yaw)
         let ahead = [o.p[0] - yaw.sin(), o.p[1], o.p[2] - yaw.cos()];
         pose.eyes[0].p = ahead;
-        let r = recentred(&pose);
+        let r = draw_sample(&pose, pose.eyes.map(|eye| overscan_fov(eye.fov)), 0, 12.0, std::time::Instant::now()).draw_pose;
         let near = |a: &[f32], b: &[f32]| a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-5);
         assert!(near(&r.head.0, &[0.0, 0.0, 0.0, 1.0]), "{:?}", r.head.0);
         assert!(near(&r.head.1, &[0.0, 0.0, 0.0]), "{:?}", r.head.1);
@@ -1060,12 +1062,13 @@ pub(crate) mod tests {
     #[test]
     fn the_fov_is_widened_by_the_overscan_on_every_side() {
         let w = overscan_fov([-0.8, 0.7, 0.75, -0.8]);
+        let margin = ::xr_projection::OVERSCAN_DEGREES.to_radians();
         let near = |a: f32, b: f32| (a - b).abs() < 1e-6;
-        assert!(near(w[0], -0.8 - OVERSCAN) && near(w[1], 0.7 + OVERSCAN));
-        assert!(near(w[2], 0.75 + OVERSCAN) && near(w[3], -0.8 - OVERSCAN));
+        assert!(near(w[0], -0.8 - margin) && near(w[1], 0.7 + margin));
+        assert!(near(w[2], 0.75 + margin) && near(w[3], -0.8 - margin));
         // a huge fov stays where a tangent is finite, and still valid
         let big = overscan_fov([-1.5, 1.5, 1.5, -1.5]);
-        assert!(big.iter().all(|a| a.abs() <= OVERSCAN_LIMIT));
+        assert!(big.iter().all(|a| a.abs() <= ::xr_projection::FOV_LIMIT));
         let mut pose = sample(1, 1);
         pose.eyes[0].fov = big;
         assert!(pose.valid());
@@ -1086,11 +1089,12 @@ pub(crate) mod tests {
         assert!(cw <= EYE_CAP[0] && ch <= EYE_CAP[1] && cw % 2 == 0 && ch % 2 == 0);
     }
 
+    #[cfg(feature = "gpu")]
     #[test]
     fn the_record_carries_the_widened_fov_and_round_trips() {
         let pose = sample(3, 1);
         let rec = crate::render_record::RenderRecord {
-            pose: record_pose(&pose),
+            pose: crate::head_eyes::record_pose(local_pose(&pose, pose.eyes.map(|eye| overscan_fov(eye.fov)))),
             mode: crate::render_record::Mode::Immersive,
             ..Default::default()
         };

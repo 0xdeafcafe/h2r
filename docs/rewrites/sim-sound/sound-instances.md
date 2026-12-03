@@ -406,7 +406,7 @@ assets::ResourceFiles ─────────┼─> sound-clips ─> Clip {
 audio::adpcm, wma::Tables ─────┘        ^ Studio audition, h2 sound, MixerHost
 ```
 
-`crates/platform/sound-clips` is the one decoder. It takes Studio's `decode`, `decode_permutation`, `load_tables`, `needs_executable`, `Clip` and the `Raw` resource reader out of `crates/apps/studio/src/app/audition.rs`, and the copies `wma_pcm` and `codec_stream` out of `crates/apps/cli/src/sound.rs`. Studio keeps its `Output` and `Playback`.
+`crates/platform/sound-clips` is the one decoder. It takes Studio's `decode`, `decode_permutation`, `load_tables`, `needs_executable`, `Clip` and the `Raw` resource reader out of `crates/apps/studio/src/app/audition.rs`, and the copies `wma_pcm` and `codec_stream` out of `crates/apps/h2-tools/src/sound.rs`. Studio keeps its `Output` and `Playback`.
 
 | Type | Does |
 |---|---|
@@ -552,7 +552,7 @@ A refusal never plays or admits something else in its place. An unknown owner re
 
 ### 1. `sound-clips`
 
-- Files: `crates/platform/sound-clips/{Cargo.toml,src/lib.rs,src/source.rs}` (new); `crates/apps/studio/src/app/audition.rs`, `crates/apps/cli/src/sound.rs` (use it); `Cargo.toml` (workspace dependency); `docs/platform/audio/audio.md` ("Formats").
+- Files: `crates/platform/sound-clips/{Cargo.toml,src/lib.rs,src/source.rs}` (new); `crates/apps/studio/src/app/audition.rs`, `crates/apps/h2-tools/src/sound.rs` (use it); `Cargo.toml` (workspace dependency); `docs/platform/audio/audio.md` ("Formats").
 - Tests: `an_adpcm_permutation_decodes_at_the_headers_rate`, `a_codec_stream_without_tables_is_refused_by_name`, `an_unknown_compression_is_refused_not_guessed`, `a_key_is_decoded_once_and_shared`, `the_cache_never_drops_a_clip_a_voice_holds`, `a_long_permutation_streams_chunk_by_chunk`.
 - Exit: Studio's audition tests and `h2 sound`'s tests pass on the crate; no app crate holds a decoder.
 

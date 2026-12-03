@@ -1,6 +1,6 @@
 # Faster h2 builds and live iteration
 
-Status: Design.
+Status: Partly built. Mac build selection, incremental Quest packaging, the tool and preview dependency cuts, Contact AO reload and XR projection reload are built. Matched warm builds, headset verification and the workspace UI compiler cut remain open.
 Code: `justfile` (`mac-play`), `platform/quest/build.sh`, `crates/apps/cli/src/tools.rs`, `crates/extensions/game/src/head_pose_server.rs`, `crates/rewrites/native-render/src/renderer.rs`.
 Switch: none.
 
@@ -33,7 +33,7 @@ Time the linker separately only if the result could change the executable design
 the raw build result and exit status alongside a short summary, and retain the logs
 with the benchmark run.
 
-The manual VR workflow runs `cargo build --release -p cli` after packaging the APK. `just mac-play` uses `cargo h2 play` and its `play` profile. For the profiled VR case, the first candidate is `cargo build --profile play -p cli --bin h2 --features perf --timings` followed by launching that binary with the usual VR configuration and measuring through agent readiness. Keep a stable feature set across the loop and use the built binary for repeat launches and agent requests.
+`just mac-play profile=play perf=on timings=on` runs the profiled VR case with the configured headset settings. Use `profile=release` for the paired build and `out=` to reuse the image directory. Keep a stable feature set across the loop and use the built binary for repeat launches and agent requests.
 
 Use the existing image receipt and the shared object cache. A host-only edit reuses a
 valid image. A generator, entry plan, ABI or image configuration edit follows the
@@ -43,9 +43,8 @@ Make APK packaging a separate stage driven by headset edits. Preserve CMake/Ninj
 outputs for the same SDK, NDK and build configuration. Stage, sign and verify the
 candidate APK before atomically replacing the published file.
 
-Install that artifact through the existing headset workflow. Test both APK replacement
-and CMake output reuse. The manual script clears its build and output directory at
-startup.
+Install the published artifact through the headset workflow. Test APK replacement
+and CMake output reuse together.
 
 Use the existing target seeding, pruning and build ownership mechanisms. Keep one
 target directory per checkout, and retain the active iteration artifacts across
@@ -72,9 +71,9 @@ a measured improvement before changing the default build path.
 
 ### Crate dependencies
 
-1. **Reduce the final executable's work.** Measure `h2` front-end/codegen and link as far as tooling allows. Use the existing `h2-tools` forwarding pattern to identify independent authoring, inspection and Live/admin command implementations that a local play build can leave out. Preserve installed `h2` syntax, completion, exit codes and platform packaging. Scope the completion generator’s source inputs with the command split. Test the profile forwarded to `h2-tools` under `play` as well as release. `tools::Launch::current` uses disabled debug assertions to infer release. Trial one real command family or one slimmer play entry point. Rerun the edit matrix and keep the shape that improves the normal entry point. If commit stamping repeatedly rebuilds `app`, preserve the watermark and move its stamp consumption to the smallest executable boundary that owns it.
-2. **Move one high-churn host seam out of `game`.** Start from the functions changed in the XR and CPU cases. Put shared values and interfaces below the callers. Wire XR transport or capture analysis from the composition root with host-owned input/output. For an XR transport split, the test is a body-only change in the transport leaving `game` fresh in the local play build. Track any remaining `h2` compile-plus-link separately. For CPU work, distinguish in-process sampling from dump analysis and symbolisation. Reuse the existing `profile.*` agent methods for the live capture, and make analysis separately buildable where the dependency graph permits it.
-3. **Remove concrete tool reverse dependencies.** Split map transforms from `scenario-edit`'s native preview, and put shared content transforms below `workspace` and `game`. Keep runtime-only registry installation and font observers in runtime composition. Preserve the editor's native preview path and boot's test-map and Forge operations. Measure GPU edits again once these edges move. Compare resolved graphs and dirty units for desktop, desktop with `perf`, and `h2-tools`. Check the actual `boot/test-maps` and Forge paths because the desktop CLI enables test maps.
+1. **Reduce the final executable's work.** `h2-tools` owns the sound and animation commands. The main CLI's completion generator reads their usage files and forwards through the caller's `dev`, `play` or release profile. Measure `h2` front-end, code generation and link when evaluating further command moves. A smaller play entry point is a candidate if the final executable remains on the measured critical path.
+2. **Move high-churn code out of `game`.** `perf-cli` owns the profiling command handlers and report formatting. The live sampler stays in `perf` and answers the existing `profile.*` agent methods. XR policy edits use the reloadable module below. Test any future XR transport cut with a body-only change leaving `game` fresh in the local play build. Track the final `h2` compiler time separately.
+3. **Remove concrete tool reverse dependencies.** `scenario-edit` keeps its native preview for Studio. Offline tools and boot test maps select the headless map transforms. Separating `workspace` from `game` starts with the authored UI schema and screen catalogue, then moves tag injection and card and font transforms below both crates. Preserve registry installation and font observers in runtime composition. Compare resolved graphs and dirty units for desktop, desktop with `perf`, and `h2-tools`.
 
 **Acceptance**
 
@@ -142,8 +141,9 @@ rollback. Retire older generations once neither a caller nor the rollback slot
 references them. Recoverable failures include build, signature, load, ABI and
 returned-value errors.
 
-A native module crash can terminate the process. The release path uses the built-in
-implementation, which also serves as the development reset.
+A native module crash can terminate the process. The host defaults to the built-in
+implementation, which also serves as the development reset. Loading a module
+requires an opted-in macOS host with a trusted artifact directory.
 
 Subsecond is an alternative for a small isolated experiment. Its documented tip-crate limit prevents edits under `game` or `native-render` from applying to the current `h2` binary. Revisit it if it can patch a representative workspace edit with a simpler integration than the module boundary.
 
@@ -165,14 +165,14 @@ that rejecting one eye’s output recomputes both eyes together.
 Record warm edit-to-active time and verify the stock release path. Report any encoder
 reconfiguration separately from loss of the headset connection.
 
-[XR pose and projection call sites](../../crates/extensions/game/src/head_pose_server.rs#L190) · [Frame latch](../../crates/rewrites/native-render/src/renderer.rs#L185) · [Record lookup](../../crates/extensions/game/src/head_eyes.rs#L204) · [Existing native ABI loader](../../crates/runtime/recomp/src/native_load.rs#L149) · [VR draw and stream design](../extensions/game/vr-head-look.md) · [Subsecond workspace limits](https://docs.rs/subsecond/latest/subsecond/index.html#workspace-support)
+[XR pose and projection call sites](../../crates/extensions/game/src/head_pose_server.rs#L190) · [Frame latch](../../crates/rewrites/native-render/src/renderer.rs#L185) · [Stream record](../../crates/extensions/game/src/head_eyes.rs#L204) · [Existing native ABI loader](../../crates/runtime/recomp/src/native_load.rs#L149) · [VR draw and stream design](../extensions/game/vr-head-look.md) · [Subsecond workspace limits](https://docs.rs/subsecond/latest/subsecond/index.html#workspace-support)
 
 ## Evidence and open decisions
 
-Start with the build matrix and a native shader candidate. The smaller play entry
-point and XR Rust module can be tried once their respective dependency and pose
-boundaries are understood. Use the measured warm results to choose a build default and
-to rank the remaining crate cuts.
+Use the warm build matrix to choose a build default and rank the remaining crate
+cuts. A smaller play entry point is worth measuring if the final executable stays on
+the critical path. Extract the UI schema and screen catalogue before splitting the
+`workspace` tag transforms and runtime callbacks.
 
 Use the first live captures to decide which additional passes, XR policies or capture
 controls merit the same treatment. Successful first milestones are a measured faster

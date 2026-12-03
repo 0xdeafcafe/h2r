@@ -1,4 +1,4 @@
-//! `h2 profile budget` (perf::cli::budget) on synthetic traces, and the
+//! `h2 profile budget` (perf_cli::budget) on synthetic traces, and the
 //! timeline crate's own output read back by `perf::budget`. Its own test
 //! binary: the round trip records on the process-wide timeline.
 use std::path::PathBuf;
@@ -40,7 +40,7 @@ const TRACE: &str = r#"{"traceEvents":[
 
 fn run(args: &[&str]) -> anyhow::Result<(i32, String)> {
     let mut out = Vec::new();
-    let code = perf::cli::budget_to(args.iter().map(|s| s.to_string()).collect(), &mut out)?;
+    let code = perf_cli::budget_to(args.iter().map(|s| s.to_string()).collect(), &mut out)?;
     Ok((code, String::from_utf8(out).unwrap()))
 }
 
@@ -83,9 +83,9 @@ fn json_has_every_frame() {
 #[test]
 fn profile_dispatches_budget() {
     let d = Scratch::new("dispatch");
-    let code = perf::cli::profile(vec!["budget".into(), d.file(TRACE)]).unwrap();
+    let code = perf_cli::profile(vec!["budget".into(), d.file(TRACE)]).unwrap();
     assert_eq!(code, 0);
-    let e = perf::cli::profile(vec!["budget".into()]).unwrap_err();
+    let e = perf_cli::profile(vec!["budget".into()]).unwrap_err();
     assert!(e.to_string().contains("usage: h2 profile budget"), "{e}");
 }
 

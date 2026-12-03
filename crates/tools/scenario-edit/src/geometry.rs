@@ -13,6 +13,7 @@ use std::io::{Read, Seek};
 use std::path::Path;
 use std::sync::LazyLock;
 use tags::geometry::{RawSource, Section, TagView};
+use tags::structure::streams::{BucketStreams, bucket_slice, bucket_streams, instance_run};
 use tags::structure::{Lightmap, LightmapGroup, LightmapRenderInfo, StructureRender};
 
 mod gameplay;
@@ -367,7 +368,7 @@ pub fn select_group(
 /// and how each BSP is lit. A lightmap that does not decode leaves its
 /// parts unlit. Placed instanced geometry takes its own lightmap
 /// coordinates from the group's buckets, as the structure draw binds them
-/// (`native_render::load::{bucket_streams, instance_run, bucket_slice}`);
+/// (`tags::structure::streams`);
 /// the definition's, which every placement shares, only when it has none.
 pub fn world_parts_lit<R: Read + Seek>(
     map: &mut Map<R>,
@@ -399,7 +400,7 @@ pub fn world_parts_lit<R: Read + Seek>(
         });
         let buckets = group
             .as_ref()
-            .map(|g| native_render::load::bucket_streams(g, raw))
+            .map(|g| bucket_streams(g, raw))
             .unwrap_or_default();
         let lit = Lit {
             pages,
@@ -415,7 +416,7 @@ pub fn world_parts_lit<R: Read + Seek>(
 struct Lit<'a> {
     pages: Option<usize>,
     group: Option<&'a LightmapGroup>,
-    buckets: &'a [native_render::load::BucketStreams],
+    buckets: &'a [BucketStreams],
 }
 
 impl Lit<'_> {
@@ -428,8 +429,8 @@ impl Lit<'_> {
     /// Instance `index`'s own lightmap coordinates for a definition of
     /// `vertices` vertices, from its bucket run.
     fn instance_uvs(&self, index: usize, vertices: usize) -> Option<&[[f32; 2]]> {
-        let (bucket, first) = native_render::load::instance_run(self.group?, self.buckets, index)?;
-        native_render::load::bucket_slice(&bucket.lightmap_uvs, first, vertices)
+        let (bucket, first) = instance_run(self.group?, self.buckets, index)?;
+        bucket_slice(&bucket.lightmap_uvs, first, vertices)
     }
 }
 

@@ -22,7 +22,7 @@ content-kit = { path = "../content-kit" }
 forge-shapes = { path = "../../formats/forge-shapes" }
 forge-build = { path = "../forge-build" }
 # The placements and the derived package.
-scenario-edit = { path = "../scenario-edit" }
+scenario-edit = { path = "../scenario-edit", default-features = false }
 map.workspace = true
 tags.workspace = true
 content.workspace = true

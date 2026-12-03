@@ -1,5 +1,5 @@
 //! The offline map, tag and script tools live in the `h2-tools` binary
-//! (crates/apps/h2-tools), which links none of the game. `h2 <tool> ...`
+//! (crates/apps/h2-tools). `h2 <tool> ...`
 //! runs it with the same words and exits with its status
 //! (docs/apps/h2-tools/cli-tools.md).
 //!
@@ -17,6 +17,8 @@ use anyhow::{Context, Result, bail};
 
 /// The commands `h2-tools` runs (crates/apps/h2-tools/src/main.rs).
 pub(crate) const TOOLS: &[&str] = &[
+    "anim",
+    "sound",
     "rules",
     "variants",
     "firefight",
@@ -76,8 +78,38 @@ struct Launch {
     /// Under `cargo run` of this package: cargo, and this package's
     /// manifest directory.
     cargo: Option<(OsString, PathBuf)>,
-    /// Built without debug assertions: `cargo run --release`'s profile.
-    release: bool,
+    profile: CargoProfile,
+}
+
+#[derive(Clone, Copy)]
+enum CargoProfile {
+    Dev,
+    Play,
+    Release,
+}
+
+impl CargoProfile {
+    fn from_executable(exe: &Path) -> Self {
+        match exe
+            .parent()
+            .and_then(Path::file_name)
+            .and_then(|s| s.to_str())
+        {
+            Some("play") => Self::Play,
+            Some("release") => Self::Release,
+            Some("debug") => Self::Dev,
+            _ if cfg!(debug_assertions) => Self::Dev,
+            _ => Self::Release,
+        }
+    }
+
+    fn args(self) -> &'static [&'static str] {
+        match self {
+            Self::Dev => &[],
+            Self::Play => &["--profile", "play"],
+            Self::Release => &["--release"],
+        }
+    }
 }
 
 impl Launch {
@@ -93,9 +125,9 @@ impl Launch {
             _ => None,
         };
         Ok(Self {
+            profile: CargoProfile::from_executable(&exe),
             exe,
             cargo,
-            release: !cfg!(debug_assertions),
         })
     }
 }
@@ -104,11 +136,9 @@ impl Launch {
 fn command(words: &[String], launch: &Launch) -> Result<Command> {
     if let Some((cargo, manifest_dir)) = &launch.cargo {
         let mut c = Command::new(cargo);
-        c.arg("run");
-        if launch.release {
-            c.arg("--release");
-        }
-        c.arg("-q")
+        c.arg("run")
+            .args(launch.profile.args())
+            .arg("-q")
             .arg("--manifest-path")
             .arg(manifest_dir.join("../h2-tools/Cargo.toml"))
             .args(["--bin", "h2-tools", "--"])
@@ -171,7 +201,7 @@ mod tests {
         Launch {
             exe,
             cargo: None,
-            release: true,
+            profile: CargoProfile::Release,
         }
     }
 
@@ -189,6 +219,8 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         for (cmd, rest) in [
+            ("anim", "--all"),
+            ("sound", "--all beavercreek"),
             ("firefight", "kit beavercreek"),
             ("rules", "lsp"),
             ("variants", "port a.bin"),
@@ -260,24 +292,36 @@ mod tests {
 
     #[test]
     fn under_cargo_run_the_tools_are_built_with_the_same_profile() {
-        let launch = |release| Launch {
-            exe: PathBuf::from("/nowhere/h2"),
-            cargo: Some(("/bin/cargo".into(), PathBuf::from("/src/crates/apps/cli"))),
-            release,
+        let launch = |dir| {
+            let exe = Path::new("target/aarch64-apple-darwin")
+                .join(dir)
+                .join("h2");
+            Launch {
+                profile: CargoProfile::from_executable(&exe),
+                exe,
+                cargo: Some(("/bin/cargo".into(), PathBuf::from("/src/crates/apps/cli"))),
+            }
         };
         let w = words(&["firefight", "kit", "beavercreek"]);
-        let c = command(&w, &launch(true)).unwrap();
-        assert_eq!(c.get_program(), std::ffi::OsStr::new("/bin/cargo"));
         let manifest = Path::new("/src/crates/apps/cli")
             .join("../h2-tools/Cargo.toml")
             .to_string_lossy()
             .into_owned();
-        let mut want = words(&["run", "--release", "-q", "--manifest-path"]);
-        want.push(manifest);
-        want.extend(words(&["--bin", "h2-tools", "--"]));
-        want.extend(w.clone());
-        assert_eq!(args(&c), want);
-        assert!(!args(&command(&w, &launch(false)).unwrap()).contains(&"--release".to_owned()));
+        for (dir, flags) in [
+            ("debug", &[][..]),
+            ("play", &["--profile", "play"][..]),
+            ("release", &["--release"][..]),
+        ] {
+            let c = command(&w, &launch(dir)).unwrap();
+            assert_eq!(c.get_program(), std::ffi::OsStr::new("/bin/cargo"));
+            let mut want = words(&["run"]);
+            want.extend(words(flags));
+            want.extend(words(&["-q", "--manifest-path"]));
+            want.push(manifest.clone());
+            want.extend(words(&["--bin", "h2-tools", "--"]));
+            want.extend(w.clone());
+            assert_eq!(args(&c), want);
+        }
     }
 
     /// The tool sees exactly the words given, and its exit status comes back.

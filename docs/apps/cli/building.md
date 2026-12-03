@@ -40,7 +40,7 @@ recipe and lists the keys it takes.
 | `doctor` | `scripts/doctor.sh`: each target's prerequisites, ok or MISSING with the install command; free disk | nothing |
 | `inputs` | prints the disc and map pack the recipes would use | |
 | `mac [iso=]` | `cargo h2 build`: the game module for this Mac, in `$TMPDIR/h2boot` | Rust (the pinned version), clang |
-| `mac-play [iso= mappack=]` | `cargo h2 play`; a map pack kept somewhere other than beside the disc is imported first (`h2 import-mappack`) | as `mac` |
+| `mac-play [iso= mappack= out= profile= perf= timings=]` | Builds and runs `h2 play` in the checkout's Cargo target. Imports a map pack kept elsewhere first. | as `mac` |
 | `mac-install [iso=]` | `platform/macos/install.sh` packages the installed `h2` executable and the disc path in `~/Applications/Halo 2.app` and registers Live session links with macOS | macOS, the desktop CLI on PATH, the player's disc |
 | `tvos [maps= module= iso= mappack=]` | `platform/tvos/build.sh`: runtime, module, disc and boot cache in `platform/tvos/build/` | Xcode, the appletvos SDK, rust-src |
 | `tvos-install [device=]` | `xcodebuild`, `devicectl device install app`, then `devicectl device process launch --console` | a signing team in `platform/tvos/Local.xcconfig`, a paired Apple TV |
@@ -56,6 +56,13 @@ recipe and lists the keys it takes.
 
 ### Arguments
 
+- `profile=play|release` selects the Mac play build. The default `play`
+  profile enables incremental compilation. `release` selects the lab's
+  Rust profile for a paired build comparison.
+- `perf=on` enables the CPU sampling profiler for Mac play. `timings=on`
+  writes Cargo's compilation timeline and prints its path.
+- `out=DIR` passes the existing game image directory to `h2 play`. Reusing
+  it with the same tier and optimisation lets play check the existing stamp.
 - `module=build|skip` (default `build`): `skip` keeps the existing game
   module (`build.sh --no-module`). The module build is the slow part, a
   full-image lift, emit and clang; rebuild it whenever the generator, the

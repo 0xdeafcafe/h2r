@@ -31,6 +31,7 @@ render-bridge = { path = "../../rewrites/render-bridge", default-features = fals
 # The data-point registry and the UI primitives (docs/rewrites/ui-prim/ui-primitives.md).
 ui-prim = { path = "../../rewrites/ui-prim" }
 canvas-fit = { path = "../../platform/canvas-fit" }
+xr-projection = { path = "../../platform/xr-projection" }
 sim-bridge = { path = "../../rewrites/sim-bridge" }
 # The loop pool `audio.loops` reads (audio_loops.rs).
 sim-sound.workspace = true
@@ -174,6 +175,9 @@ head-eyes = []
 [dev-dependencies]
 # The fixture generated module, for hooks run through the real Runner.
 runtime-test-probe = { path = "../../runtime/runtime/test-probe" }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+libloading = { workspace = true }
 
 [target.'cfg(unix)'.dependencies]
 libc = { workspace = true }

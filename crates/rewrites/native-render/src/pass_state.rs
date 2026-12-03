@@ -11,8 +11,9 @@
 //! (S: that an implementation's restore states bring the device back to
 //! those defaults between draws is not traced).
 
-use gfx::state::{CompareFunc, DepthBufferMode, RenderState, RenderStateType};
-use gfx::xdk::{HALO2_BUILD, RenderStateTable};
+pub use gfx::pass_state::{DepthOffset, StateRefusal};
+use gfx::pass_state::Source;
+use gfx::state::{CompareFunc, DepthBufferMode};
 use tags::shader::RenderStateValue;
 
 /// The native pipeline state of one pass implementation.
@@ -38,28 +39,6 @@ pub struct PassState {
     /// it adds it to the fragment's W depth ([`DepthOffset::apply`]); one
     /// that does not refuses it ([`PassState::no_depth_offset`]).
     pub depth_offset: Option<DepthOffset>,
-}
-
-/// A pass's polygon offset (`SOLIDOFFSETENABLE`, `POLYGONOFFSETZOFFSET`,
-/// `POLYGONOFFSETZSLOPESCALE`), in the depth buffer's units, as the NV2A
-/// adds it to the stored depth: `units` plus `slope` times the fragment's
-/// depth slope. The native programs write W depth themselves
-/// (`PixelOptions::w_buffer`), so the offset is the fragment's
-/// (`PixelUniforms::depth` y and z), not the pipeline's depth bias.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct DepthOffset {
-    pub units: f32,
-    pub slope: f32,
-}
-
-impl DepthOffset {
-    /// `pixel` with this offset: the frame's depth scale is
-    /// `program::frame_pixel`'s, which keeps the offset set here.
-    pub fn apply(offset: Option<Self>, pixel: &mut shaders::psh::PixelUniforms) {
-        let o = offset.unwrap_or(DepthOffset { units: 0.0, slope: 0.0 });
-        pixel.depth[1] = o.units;
-        pixel.depth[2] = o.slope;
-    }
 }
 
 impl PassState {
@@ -115,90 +94,25 @@ impl PassState {
     }
 }
 
-/// Why an implementation's states keep it on the D3D path.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum StateRefusal {
-    /// A state the pass depends on is not set by the implementation (it
-    /// would inherit whatever the previous draw left).
-    Unset(&'static str),
-    /// A value `gfx` does not decode.
-    Invalid { state: u8, value: u32 },
-    /// A polygon offset ([`PassState::depth_offset`]) where the native
-    /// pass that would draw it does not, or one that is not finite.
-    DepthBias,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum StateSource {
-    Implementation,
-    Geometry,
-    LiveObject,
-}
-
 /// The pipeline state of an implementation with `states` applied on entry.
 pub fn pass_state(states: &[RenderStateValue]) -> Result<PassState, StateRefusal> {
-    decode_states(states, StateSource::Implementation)
+    decode_states(states, Source::Implementation)
 }
 
 /// Geometry with an explicit empty colour mask only updates depth and stencil.
 pub(crate) fn geometry_pass_state(states: &[RenderStateValue]) -> Result<PassState, StateRefusal> {
-    decode_states(states, StateSource::Geometry)
+    decode_states(states, Source::Geometry)
 }
 
 /// An object program compiles its alpha test at load. At issue the object
 /// planner resolves its blend, depth and stencil from the live device.
 pub(crate) fn object_program_state(states: &[RenderStateValue]) -> Result<PassState, StateRefusal> {
-    decode_states(states, StateSource::LiveObject)
+    decode_states(states, Source::LiveObject)
 }
 
-fn decode_states(states: &[RenderStateValue], source: StateSource) -> Result<PassState, StateRefusal> {
-    let table = RenderStateTable::for_build(HALO2_BUILD);
-    let mut rs = RenderState::default();
-    let mut set = Vec::with_capacity(states.len());
-    for s in states {
-        let slot = u32::from(s.state);
-        rs.set_guest(&table, slot, s.value)
-            .map_err(|_| StateRefusal::Invalid { state: s.state, value: s.value })?;
-        if let Some(t) = RenderStateType::from_guest_index(&table, slot) {
-            set.push(t);
-        }
-    }
-    let has = |t: RenderStateType| set.contains(&t);
-    let live_object_state = source == StateSource::LiveObject;
-    let masked = source == StateSource::Geometry && has(RenderStateType::ColorWriteEnable)
-        && gfx::translate::color_writes(rs.color_write).is_empty();
-    if masked {
-        rs.blend_enable = false;
-    }
-    if !live_object_state && !masked && !has(RenderStateType::AlphaBlendEnable) {
-        return Err(StateRefusal::Unset("ALPHABLENDENABLE"));
-    }
-    if !live_object_state && rs.blend_enable && !has(RenderStateType::SrcBlend) {
-        return Err(StateRefusal::Unset("SRCBLEND"));
-    }
-    if !live_object_state && rs.blend_enable && !has(RenderStateType::DestBlend) {
-        return Err(StateRefusal::Unset("DESTBLEND"));
-    }
-    // A pass that turns the depth buffer off (`ZENABLE` 0, the screen
-    // effects') neither tests nor writes it, whatever ZWRITEENABLE holds.
-    let depth_off = has(RenderStateType::ZEnable) && rs.depth_mode == DepthBufferMode::Disabled;
-    if !live_object_state && !has(RenderStateType::ZWriteEnable) && !depth_off {
-        return Err(StateRefusal::Unset("ZWRITEENABLE"));
-    }
-    // The fog words (`FOGENABLE` and the fog unit's, `fog_gpu::FogWords`)
-    // are not the pipeline's: the NV2A applies fog only where a combiner
-    // reads the fog register, and every native builder programs its own
-    // final combiner. A builder that draws a fog read feeds the register
-    // per view (the world layers' `FogWords`, the screen passes'
-    // `PostRaster::fog`); the others refuse the read
-    // (`program::pixel_parity`).
-    let stencil = if live_object_state { None } else { own_stencil(&rs, &has)? };
-    let depth_offset = depth_offset(&rs, &has)?;
-    if live_object_state && depth_offset.is_some() {
-        // An object's offset is resolved at issue (`object_state`), which
-        // draws none.
-        return Err(StateRefusal::DepthBias);
-    }
+fn decode_states(states: &[RenderStateValue], source: Source) -> Result<PassState, StateRefusal> {
+    let gfx::pass_state::Decoded { render: rs, stencil, depth_offset } =
+        gfx::pass_state::decode(states.iter().map(|s| (s.state, s.value)), source)?;
     let (depth_write, depth_compare) = match rs.depth_mode {
         DepthBufferMode::Disabled => (false, wgpu::CompareFunction::Always),
         DepthBufferMode::Z | DepthBufferMode::W => (rs.depth_write, gfx::translate::compare_function(rs.depth_func)),
@@ -222,75 +136,11 @@ fn decode_states(states: &[RenderStateValue], source: StateSource) -> Result<Pas
     })
 }
 
-/// The polygon offset of the fill mode in effect, when the implementation
-/// turns it on with a non-zero offset. Both values must then be set by the
-/// pass itself (`Unset`), or it would draw with the previous draw's.
-fn depth_offset(
-    rs: &RenderState,
-    has: &dyn Fn(RenderStateType) -> bool,
-) -> Result<Option<DepthOffset>, StateRefusal> {
-    use gfx::state::FillMode;
-    use RenderStateType as R;
-    let enabled = match rs.fill_mode {
-        FillMode::Point => rs.point_offset_enable,
-        FillMode::Wireframe => rs.wireframe_offset_enable,
-        FillMode::Solid => rs.solid_offset_enable,
-    };
-    if !enabled {
-        return Ok(None);
-    }
-    if !has(R::PolygonOffsetZOffset) {
-        return Err(StateRefusal::Unset("POLYGONOFFSETZOFFSET"));
-    }
-    if !has(R::PolygonOffsetZSlopeScale) {
-        return Err(StateRefusal::Unset("POLYGONOFFSETZSLOPESCALE"));
-    }
-    if !rs.depth_bias.is_finite() || !rs.depth_bias_slope_scale.is_finite() {
-        return Err(StateRefusal::DepthBias);
-    }
-    Ok((rs.depth_bias != 0.0 || rs.depth_bias_slope_scale != 0.0)
-        .then_some(DepthOffset { units: rs.depth_bias, slope: rs.depth_bias_slope_scale }))
-}
-
-/// The stencil words of an implementation that sets any: `STENCILENABLE`
-/// 0 turns the test off whatever the device holds; 1 takes the test whole
-/// from the pass, so every word it reads must be set there, or the pass
-/// would inherit the previous draw's (`Unset`). A word set without
-/// `STENCILENABLE` is refused too: the device's enable decides whether it
-/// is read.
-fn own_stencil(
-    rs: &RenderState,
-    has: &dyn Fn(RenderStateType) -> bool,
-) -> Result<Option<gfx::state::StencilState>, StateRefusal> {
-    use RenderStateType as R;
-    const WORDS: [(RenderStateType, &str); 7] = [
-        (R::StencilFunc, "STENCILFUNC"),
-        (R::StencilRef, "STENCILREF"),
-        (R::StencilMask, "STENCILMASK"),
-        (R::StencilWriteMask, "STENCILWRITEMASK"),
-        (R::StencilFail, "STENCILFAIL"),
-        (R::StencilZFail, "STENCILZFAIL"),
-        (R::StencilPass, "STENCILPASS"),
-    ];
-    if !has(R::StencilEnable) {
-        return match WORDS.iter().any(|&(t, _)| has(t)) {
-            true => Err(StateRefusal::Unset("STENCILENABLE")),
-            false => Ok(None),
-        };
-    }
-    if !rs.stencil.enable {
-        return Ok(Some(gfx::state::StencilState { enable: false, ..Default::default() }));
-    }
-    if let Some(&(_, name)) = WORDS.iter().find(|&&(t, _)| !has(t)) {
-        return Err(StateRefusal::Unset(name));
-    }
-    Ok(Some(rs.stencil))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gfx::state::{BlendFactor, BlendOp, CullMode};
+    use gfx::state::{BlendFactor, BlendOp, CullMode, RenderStateType};
+    use gfx::xdk::{HALO2_BUILD, RenderStateTable};
 
     fn slot(t: RenderStateType) -> u8 {
         let table = RenderStateTable::for_build(HALO2_BUILD);

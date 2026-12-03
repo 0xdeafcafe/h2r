@@ -1,12 +1,13 @@
 //! `h2-tools`: the offline map, tag and script tools. They read and write
-//! map, tag, script and disc files and never boot the game, so this binary
-//! links none of the runtime, renderer, audio or agent server and relinks in
-//! seconds. `h2 <tool> ...` runs it with the same words
+//! map, tag, script and disc files. `h2 <tool> ...` runs the separate tool
+//! binary with the same words
 //! (crates/apps/cli/src/tools.rs, docs/apps/h2-tools/cli-tools.md).
 
 use anyhow::{Result, bail};
 use cli_common::{default_disc, load_xbe, open_iso, safe_out};
 
+mod anim;
+mod anim_usage;
 mod collision;
 mod effects;
 mod extract_shaders;
@@ -26,6 +27,8 @@ mod scripts;
 mod shader;
 mod siege_cmd;
 mod strings;
+mod sound;
+mod sound_usage;
 mod studio_link;
 mod superbounce_cmd;
 mod tag_project_cmd;
@@ -55,6 +58,8 @@ sits beside h2 (docs/apps/h2-tools/cli-tools.md).
   tags extract|build ...  the tag repository (h2 tags extract --help)
   tags project|edits ...  the workspace's projects and edit files (h2 tags project --help)
   tag <map> <tag name>    decode one tag; optional group and --disc <iso>
+  sound <map> <tag>      export a sound tag to WAV; --all <map> validates all sounds
+  anim <map> <tag>       inspect an animation graph; --all [map] validates animations
   firefight kit MAP [--home red|blue] [--probe]  build a Firefight package
                           from a disc map (docs/formats/firefight/firefight.md)
   map testbuild --out DIR builder load-test maps for H2_MAP_DIR (docs/formats/map/map-builder.md)
@@ -119,6 +124,8 @@ fn main() -> Result<()> {
         "tags" if tag_repo_cmd::handles(&rest) => tag_repo_cmd::run(rest),
         "tags" if tag_project_cmd::handles(&rest) => tag_project_cmd::run(rest),
         "maps" | "tags" | "tag" => maps::run(&cmd, rest),
+        "sound" => sound::run(rest),
+        "anim" => anim::run(rest),
         "collision" => collision::run(rest),
         "superbounce" => superbounce_cmd::run(rest),
         "siege" => siege_cmd::run(rest),

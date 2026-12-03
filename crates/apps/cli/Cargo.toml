@@ -31,7 +31,7 @@ h1map = { path = "../../tools/h1map", optional = true }
 h1convert = { path = "../../tools/h1convert", optional = true }
 # `h2 lighting split`: the solver's shadow mask uses the state tables (CPU only).
 gfx = { path = "../../platform/gfx", default-features = false, optional = true }
-scenario-edit = { path = "../../tools/scenario-edit", optional = true }
+scenario-edit = { path = "../../tools/scenario-edit", default-features = false, optional = true }
 # The built-in Firefight kits build themselves at start (firefight_kits.rs), the Elite from the tag tree.
 firefight-kit = { path = "../../tools/firefight-kit", optional = true }
 content-kit = { path = "../../tools/content-kit", optional = true }
@@ -99,9 +99,6 @@ audio = { path = "../../platform/audio", optional = true }
 voice = { workspace = true, features = ["device"], optional = true }
 vfs.workspace = true
 iced-x86 = { version = "1", default-features = false, features = ["std", "decoder", "intel"], optional = true }
-asf = { path = "../../formats/asf", optional = true }
-wma = { path = "../../platform/wma", optional = true }
-sound-clips = { path = "../../platform/sound-clips", optional = true }
 live-hle = { path = "../../live/live-hle", optional = true }
 live-proto.workspace = true
 live-server.workspace = true
@@ -130,7 +127,7 @@ tungstenite = { version = "0.26", features = ["rustls-tls-webpki-roots"] }
 notify = { version = "9", default-features = false, features = ["macos_fsevent"], optional = true }
 # `h2 profile` and `h2 bench` (docs/tools/perf/profiling.md): off by default so ordinary
 # builds skip the profiler's dependencies. `cargo run -p cli --features perf`.
-perf = { path = "../../tools/perf", optional = true }
+perf-cli = { path = "../../tools/perf-cli", optional = true }
 
 [dev-dependencies]
 time = "0.3"
@@ -215,9 +212,6 @@ desktop = [
     "dep:audio",
     "dep:voice",
     "dep:iced-x86",
-    "dep:asf",
-    "dep:wma",
-    "dep:sound-clips",
     "dep:cloud-saves",
     "dep:image",
     "dep:flate2",
@@ -228,7 +222,7 @@ desktop = [
     "dep:rustls",
     "dep:subtle",
 ]
-perf = ["desktop", "dep:perf", "boot/perf"]
+perf = ["desktop", "dep:perf-cli", "boot/perf"]
 
 [[test]]
 name = "emit_options"

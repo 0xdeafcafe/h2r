@@ -175,6 +175,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "native-preview")]
     fn flag_type_changes_the_pennant_and_the_renderer_uses_its_team_tint() {
         let flag = marker(BlockKind::NetgameFlags, 2);
         let tint = [0.25, 0.75, 0.5];

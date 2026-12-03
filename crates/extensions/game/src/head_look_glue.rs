@@ -350,9 +350,46 @@ fn install_methods(agent: &agent::Agent) {
         vr_hands_set(params, std::time::Instant::now()).map_err(invalid)?;
         Ok(serde_json::Value::Null)
     });
+    #[cfg(feature = "gpu")]
+    install_projection_methods(agent);
     agent.add_game_method(method::RENDER_HEAD_CURRENT, agent::Access::Read, |_, _| {
         serde_json::to_value(current())
             .map_err(|err| RpcError::new(code::UNAVAILABLE, err.to_string()))
+    });
+}
+
+#[cfg(feature = "gpu")]
+fn install_projection_methods(agent: &agent::Agent) {
+    use crate::xr_projection;
+    use agent_proto::{VrProjectionGeneration, VrProjectionSetParams};
+
+    fn projection_status() -> Result<serde_json::Value, RpcError> {
+        serde_json::to_value(crate::xr_projection::status())
+            .map_err(|err| RpcError::new(code::UNAVAILABLE, err.to_string()))
+    }
+
+    agent.add_method(method::VR_PROJECTION, agent::Access::Read, |_| projection_status());
+    agent.add_method(method::VR_PROJECTION_SET, agent::Access::Act, |params| {
+        let params = serde_json::from_value::<VrProjectionSetParams>(params).map_err(|err| invalid(err.to_string()))?;
+        let degrees = match (params.overscan_degrees, params.reset) {
+            (Some(degrees), false) => degrees,
+            (None, true) => ::xr_projection::OVERSCAN_DEGREES,
+            _ => return Err(invalid("give `overscan_degrees` or `reset: true`")),
+        };
+        xr_projection::set(degrees).map_err(invalid)?;
+        projection_status()
+    });
+    #[cfg(target_os = "macos")]
+    agent.add_method(method::VR_PROJECTION_RELOAD, agent::Access::Act, |params| {
+        let selected = serde_json::from_value::<VrProjectionGeneration>(params).map_err(|err| invalid(err.to_string()))?;
+        xr_projection::reload(selected.generation)
+            .map_err(|err| RpcError::new(code::UNAVAILABLE, err))?;
+        projection_status()
+    });
+    agent.add_method(method::VR_PROJECTION_REVERT, agent::Access::Act, |params| {
+        let selected = serde_json::from_value::<VrProjectionGeneration>(params).map_err(|err| invalid(err.to_string()))?;
+        xr_projection::revert(selected.generation).map_err(invalid)?;
+        projection_status()
     });
 }
 

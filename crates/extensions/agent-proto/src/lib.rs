@@ -66,7 +66,7 @@ pub use client::{CallError, Client, ConnectionShutdown};
 pub use endpoint::Endpoint;
 pub use load::{LoadParams, LoadRecord, LoadSegment, Loads};
 pub use pad::{AtTick, Now, PAD_BUTTONS, PadParams, PadStep};
-pub use vr::{VrHand, VrHandsReply, VrHandsSetParams, VrPad, VrPose};
+pub use vr::{VrHand, VrHandsReply, VrHandsSetParams, VrPad, VrPose, VrProjectionGeneration, VrProjectionReply, VrProjectionSetParams};
 pub use render::{
     CaptureCamera, CaptureLighting, CaptureOptions, CaptureReply, CaptureSource, CompareParams, CompareReply,
     CurrentView, CurrentViewParams, DisplayRateStats, DrawRecord, EffectFlareStats, EffectParticleStats, EffectStats,
@@ -377,6 +377,10 @@ pub mod method {
     /// Inject hands and a pad as if the headset had posted them, or forget
     /// them ([`crate::VrHandsSetParams`]).
     pub const VR_HANDS_SET: &str = "vr.hands.set";
+    pub const VR_PROJECTION: &str = "vr.projection";
+    pub const VR_PROJECTION_SET: &str = "vr.projection.set";
+    pub const VR_PROJECTION_RELOAD: &str = "vr.projection.reload";
+    pub const VR_PROJECTION_REVERT: &str = "vr.projection.revert";
     /// Arm a sequence of headless display presents, including in-between frames.
     pub const RENDER_CAPTURE_CLIP: &str = "render.capture_clip";
     /// Read the number of display frames written by a clip capture.

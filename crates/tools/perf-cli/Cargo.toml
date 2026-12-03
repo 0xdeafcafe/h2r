@@ -1,0 +1,15 @@
+[package]
+name = "perf-cli"
+description = "Command handling and reports for h2 profile and h2 bench"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+perf = { path = "../perf" }
+serde_json.workspace = true
+timeline = { path = "../../runtime/timeline" }
+
+[lints]
+workspace = true

@@ -154,10 +154,23 @@ fn main() {
     }
     let out = env::var_os("OUT_DIR").unwrap();
     let mut forms = Forms::new();
-    for dir in ["src", "../h2-tools/src"] {
-        read(Path::new(dir), &mut forms, None);
+    read(Path::new("src"), &mut forms, None);
+    // `main.rs` declares the tools' modules. Watch it and the completion
+    // inputs individually so the tools' implementation-only edits can leave
+    // h2 fresh. Sound and animation keep their usage literals in *_usage.rs.
+    for entry in fs::read_dir("../h2-tools/src").unwrap() {
+        let path = entry.unwrap().path();
+        if matches!(
+            path.file_name().and_then(|s| s.to_str()),
+            Some("anim.rs" | "sound.rs")
+        ) {
+            continue;
+        }
+        if path.is_dir() || path.extension().is_some_and(|s| s == "rs") {
+            read(&path, &mut forms, None);
+        }
     }
-    read(Path::new("../../tools/perf/src/cli.rs"), &mut forms, None);
+    read(Path::new("../../tools/perf-cli/src/usage.rs"), &mut forms, None);
     read(
         Path::new("../studio-proto/src/lib.rs"),
         &mut forms,

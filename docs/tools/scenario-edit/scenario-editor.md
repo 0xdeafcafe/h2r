@@ -11,6 +11,12 @@ grew (appended to the metadata), the header sizes that grow with it, and
 the header checksum. It never writes the source, and nothing
 from the disc goes into the repository.
 
+Studio uses the default `native-preview` feature for the viewport and
+material previews. The command-line map tools and boot's test-map recipes
+use `scenario-edit` with default features disabled. Both paths read
+lightmap bucket streams through `tags::structure::streams` and decode
+material pass state through `gfx::pass_state`.
+
 Evidence labels are those of [forge.md](../../extensions/forge/forge.md): **E** read from the
 retail XBE with a disassembler, **V** checked over every scenario on the
 owner's disc (the ignored test `disc_scenarios_read_and_fields_are_plausible`),

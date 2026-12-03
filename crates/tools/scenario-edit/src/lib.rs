@@ -14,8 +14,8 @@
 //! - [`Session`]: the editor state and commands with no UI (open, select,
 //!   add, remove, drag, gizmo gestures, undo, save, packages), drawn by
 //!   `h2-editor` (`crates/apps/studio`).
-//! - [`geometry`], [`render`]: the structure BSP and markers, the camera
-//!   and picking, and an offscreen wgpu viewport (no UI toolkit).
+//! - [`geometry`]: the structure BSP and markers, the camera and picking.
+//!   The `native-preview` feature adds the offscreen wgpu viewport in `render`.
 //! - [`scene`]: the map's art for the viewport: the BSP textured with each
 //!   shader's base map, and the placed objects' render models.
 //! - [`marker_view`]: the game type markers of the open map (spawns, goals,
@@ -31,7 +31,7 @@
 //!   geometry's included.
 //! - [`object_collision`]: each placed object's `coll` BSPs and `phmo`
 //!   shapes, posed by their nodes, as wire shapes.
-//! - [`native_view`]: the viewport's world on the native renderer: one
+//! - `native_view` (with `native-preview`): the viewport's world on the native renderer: one
 //!   BSP through `native_render::load` and `GpuWorld`, and the Lighting
 //!   modes.
 //!
@@ -51,11 +51,13 @@ pub mod geometry;
 pub mod layers;
 pub mod layout;
 pub mod marker_view;
+#[cfg(feature = "native-preview")]
 pub mod native_view;
 pub mod nav_view;
 pub mod object_collision;
 pub mod package;
 pub mod recipe;
+#[cfg(feature = "native-preview")]
 pub mod render;
 pub mod save;
 pub mod scenario;

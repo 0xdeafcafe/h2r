@@ -37,8 +37,6 @@ mod tools;
 #[cfg(feature = "desktop")]
 mod completion;
 #[cfg(feature = "desktop")]
-mod anim;
-#[cfg(feature = "desktop")]
 mod bitmap;
 #[cfg(feature = "desktop")]
 mod render_census;
@@ -184,8 +182,6 @@ mod mac_app;
 mod play_live;
 #[cfg(feature = "desktop")]
 mod settings_cmd;
-#[cfg(feature = "desktop")]
-mod sound;
 #[cfg(feature = "desktop")]
 mod forge_looks;
 #[cfg(feature = "desktop")]
@@ -401,8 +397,8 @@ first .iso in the repo's disc/ folder.";
 #[cfg(all(feature = "desktop", feature = "perf"))]
 fn perf_cmd(cmd: &str, args: Vec<String>) -> Result<()> {
     let code = match cmd {
-        "profile" => perf::cli::profile(args)?,
-        _ => perf::cli::bench(args)?,
+        "profile" => perf_cli::profile(args)?,
+        _ => perf_cli::bench(args)?,
     };
     std::process::exit(code);
 }
@@ -475,9 +471,6 @@ fn desktop_command(cmd: String, mut args: impl Iterator<Item = String>) -> Resul
     if cmd == "lighting" {
         return lighting::run(args.collect());
     }
-    if cmd == "sound" {
-        return sound::run(args.collect());
-    }
     if cmd == "server-map" {
         return server_map::run(args.collect());
     }
@@ -528,9 +521,6 @@ fn desktop_command(cmd: String, mut args: impl Iterator<Item = String>) -> Resul
             return bots_test_cmd::run(args);
         }
         return bots_nav::run(args);
-    }
-    if cmd == "anim" {
-        return anim::run(args.collect());
     }
     if cmd == "play" {
         return play_cmd::run(args.collect());

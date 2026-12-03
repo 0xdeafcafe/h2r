@@ -107,3 +107,30 @@ mod tests {
         assert!(serde_json::from_value::<VrHandsSetParams>(serde_json::json!({"hands": [null]})).is_err());
     }
 }
+
+/// A change to the margin used by the next accepted immersive pose.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VrProjectionSetParams {
+    pub overscan_degrees: Option<f32>,
+    #[serde(default)]
+    pub reset: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VrProjectionGeneration {
+    pub generation: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct VrProjectionReply {
+    pub overscan_degrees: f32,
+    /// Generation zero is the stock host policy.
+    pub active_generation: u32,
+    pub previous_generation: u32,
+    pub applied_generation: Option<u32>,
+    pub applied_overscan_degrees: Option<f32>,
+    pub last_error: Option<String>,
+    pub reload_enabled: bool,
+}

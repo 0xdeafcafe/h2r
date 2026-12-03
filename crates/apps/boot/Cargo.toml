@@ -103,7 +103,7 @@ perf = { path = "../../tools/perf", optional = true }
 forge.workspace = true
 forge-doc.workspace = true
 # Test-map recipes built into packages (test_maps_recipes.rs).
-scenario-edit = { path = "../../tools/scenario-edit", optional = true }
+scenario-edit = { path = "../../tools/scenario-edit", default-features = false, optional = true }
 firefight-kit = { path = "../../tools/firefight-kit", optional = true }
 # The AI ground builder Forge's rows run (ground_builder.rs).
 forge-build = { path = "../../tools/forge-build", optional = true }

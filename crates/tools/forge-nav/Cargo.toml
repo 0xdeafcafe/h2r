@@ -17,7 +17,7 @@ bots = { path = "../../live/bots" }
 collision-build = { path = "../collision-build" }
 map.workspace = true
 # Reading a built map's placements, flags and object collision.
-scenario-edit = { path = "../scenario-edit" }
+scenario-edit = { path = "../scenario-edit", default-features = false }
 tags.workspace = true
 
 [lints]

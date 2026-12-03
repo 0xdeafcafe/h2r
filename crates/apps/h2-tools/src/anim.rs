@@ -9,10 +9,9 @@ use map::{FourCC, Map};
 use tags::anim::{Animation, AnimationGraph};
 use tags::anim_sample::{AnimationClip, Codec, Pose};
 
+use crate::anim_usage::USAGE;
 use crate::safe_out::OutDir;
 use crate::sound::{Resources, open};
-
-const USAGE: &str = "usage: h2 anim <map-name-or-file> <jmad tag name> [--anim NAME] [--json PATH] [--force] [--actions] [--disc disc.iso]\n       h2 anim --all [map-name-or-file] [--disc disc.iso]\n\nPrints a summary of a jmad animation graph: skeleton nodes, modes/classes/types,\nand the animation list with frame counts, node counts and codecs. --anim NAME\nshows one animation in detail. --json PATH writes the sampled transforms\n(every frame, every node: rotation as an x,y,z,w quaternion, translation, scale)\nof the --anim animation, or of all animations of the graph without --anim, to PATH;\nan existing file is only replaced with --force. --actions lists every action.\n--all decodes and samples every frame of every animation (of all disc maps\nwithout a map argument) and prints codec counts; the exit status is non-zero if\nanything fails to decode.";
 
 pub(super) fn run(args: Vec<String>) -> Result<()> {
     let mut args = args.into_iter();

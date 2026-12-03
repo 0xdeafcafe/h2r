@@ -4,14 +4,10 @@ Status: Built. The Halo 1 importer, the map pack installer and the other offline
 Code: `crates/apps/h2-tools/src/main.rs` (the command table), `crates/apps/cli/src/tools.rs` (`h2`'s forwarding), `crates/apps/cli-common/src/lib.rs` (what both share). Tests: `crates/apps/cli/src/tools.rs` (`tests`), `crates/apps/cli-common/src/lib.rs`, `crates/apps/h2-tools/tests/shader_all.rs` and each command's own `tests` module.
 Switch: none.
 
-The offline map, tag and script tools read and write map, tag, script and
-disc files and never boot the game. They live in a second binary,
-`h2-tools`, which links none of the runtime, renderer, audio or agent
-server, so a change to a tool relinks a small binary instead of the game.
-`h2 <tool> ...` runs `h2-tools <tool> ...` with the same words, so every
-command keeps its `h2` spelling. The rule: a command moves to `h2-tools`
-only when nothing it needs is under `boot`, the game or a Live command
-that stays in `h2`.
+`h2-tools` reads and writes map, tag, script and disc files in its own
+process. Its scenario tools use placement and map transforms, and sound
+export uses device-free codecs. `h2 <tool> ...` forwards the same words
+and exit status. Commands that use `boot` or the local game session run in `h2`.
 
 ## How it works
 
@@ -28,10 +24,10 @@ Where `h2-tools` comes from (`tools::command`):
 1. Under `cargo run` of the `cli` package (`cargo h2`): cargo sets
    `CARGO` and `CARGO_MANIFEST_DIR` for the program it runs, and the
    latter equals the directory `cli` was compiled from. `h2` then runs
-   `cargo run [--release] -q --manifest-path crates/apps/h2-tools/Cargo.toml
-   --bin h2-tools -- <words>`, with `--release` when `h2` itself was built
-   without debug assertions. The tools are rebuilt when their code changed,
-   so an older `h2-tools` in the target directory is never run.
+   `cargo run -q --manifest-path crates/apps/h2-tools/Cargo.toml
+   --bin h2-tools -- <words>`. It reads the build profile from the executable's
+   Cargo directory for `dev`, `play` and `release`. Cargo rebuilds the tools
+   when their inputs change.
 2. Otherwise: `h2-tools` (`h2-tools.exe` on Windows) in the directory of
    the running `h2`, or of the file it links to. When neither has one, the
    command fails with `h2-tools not found next to <path to h2>`, followed
@@ -60,6 +56,7 @@ The commands `h2-tools` runs (`tools::TOOLS`):
 | `object`, `strings`, `effect`, `lights`, `shader`, `hs` | `object.rs`, `strings.rs`, `effects.rs`, `lights.rs`, `shader.rs`, `scripts.rs` |
 | `hs lsp` | `hs_lsp.rs` (over `hs::ide`), `studio_link.rs` (the editor commands' calls to Studio) |
 | `extract-shaders` | `extract_shaders.rs` |
+| `sound`, `anim` | `sound.rs`, `anim.rs` |
 
 Three subcommands of those stay in `h2` (`tools::forwards`): `h2 maps
 install`, which runs the game's own installer (`boot::new_maps`,
@@ -88,12 +85,9 @@ Building and installing:
 
 ## Rules and limits
 
-- A tool depends on format and tool crates only. A command that needs
-  `boot`, the game crate, the kernel, audio or a module that a runtime
-  command also uses stays in `h2`. These offline commands stay for that
-  reason: `bitmap` (its reader is shared with `lighting`), `lighting`
-  (Live's sky and the input crate), `sound` and `anim` (the audio
-  crate's ADPCM decoder), `font` and `ui` (`boot`'s icons and screens),
+- The `h2` binary owns offline commands that share modules with runtime
+  commands. They include `bitmap` (its reader is shared with `lighting`), `lighting`
+  (Live's sky and the input crate), `font` and `ui` (`boot`'s icons and screens),
   `movies` (the Theater export), `import halo1`, `h1` and `parity` (the
   importer `h2 play` runs), `import-mappack` (the kernel's content
   signature, and `h2 play`), `bots nav`, `server-map`, `info`, `ls`,
@@ -102,9 +96,9 @@ Building and installing:
 - `h2` with only the `host` feature (the dedicated host) forwards the same
   commands; the host container ships no `h2-tools`, and none of its
   commands are tools.
-- `cargo h2 <tool>` picks the profile from debug assertions, so a custom
-  profile is not passed on, and cargo's own `--target-dir` flag is not
-  either (`CARGO_TARGET_DIR` is, through the environment).
+- `cargo h2 <tool>` uses the `play` profile for both binaries. For a custom
+  profile outside `dev`, `play` and `release`, invoke `h2-tools` with the
+  profile directly. Cargo reads `CARGO_TARGET_DIR` from the environment.
 
 ## Not verified
 

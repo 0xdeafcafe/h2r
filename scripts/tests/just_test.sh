@@ -114,7 +114,16 @@ expect "xbox-deploy passes ip= as H2_XBOX" "deploy.sh to 10.0.0.2" -- xbox-deplo
 expect "xbox-deploy needs an address" "no console address" -- xbox-deploy
 expect "mac-install packages a reference to the selected disc" "macos/install.sh $disc/halo2.iso" -- mac-install
 expect "mac builds with h2 build" "cargo h2 build $disc/halo2.iso" -- mac
-expect "mac-play imports a map pack kept elsewhere" "cargo h2 import-mappack $(cd "$work/elsewhere" && pwd -P)/pack.iso --disc $disc/halo2.iso" -- mac-play mappack="$work/elsewhere/pack.iso"
+play_cargo="cargo run --profile play -p cli --bin h2 -q"
+expect "mac-play defaults to the play profile" "$play_cargo -- play $disc/halo2.iso" -- mac-play
+pack=$(cd "$work/elsewhere" && pwd -P)/pack.iso
+expect "mac-play imports a map pack kept elsewhere with the same profile" \
+  "$play_cargo -- import-mappack $pack --disc $disc/halo2.iso"$'\n'"$play_cargo -- play $disc/halo2.iso" \
+  -- mac-play mappack="$pack"
+: >"$disc/other.iso"
+expect "mac-play passes the chosen profile, perf, timings, disc and image output" \
+  "cargo run --profile release -p cli --bin h2 --features perf --timings -- play $disc/other.iso --out $work/image" \
+  -- mac-play profile=release perf=on timings=on iso="$disc/other.iso" out="$work/image"
 
 if [ "$fails" -ne 0 ]; then
   echo "just_test: $fails failed"

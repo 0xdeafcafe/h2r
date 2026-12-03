@@ -17,7 +17,7 @@ game-markers = { path = "../../formats/game-markers" }
 # The block-out definitions and the starter set.
 forge-shapes = { path = "../../formats/forge-shapes" }
 map.workspace = true
-scenario-edit = { path = "../scenario-edit" }
+scenario-edit = { path = "../scenario-edit", default-features = false }
 tags.workspace = true
 thiserror.workspace = true
 

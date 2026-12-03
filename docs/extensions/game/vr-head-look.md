@@ -200,8 +200,8 @@ instead of deriving them (`native-render/src/immersive.rs`, `stereo::active`,
 |---|---|
 | Eye camera | the base camera times the tracked eye: XR x, y, -z are the base's right, up, forward; position = base + metres / 3.048; orientation = the tracked quaternion's axes in that basis, so roll and lean are kept |
 | Lens | `projection_xy = [2/(r-l), 2/(u-d), (r+l)/(r-l), (u+d)/(u-d)]` over the four field-of-view tangents; the retail near, far and W-depth and the guest viewport are kept |
-| Targets | each eye its own size, the headset's per-eye extent (`set_eye_extent`, default 1920x1920, capped by `EYE_CAP`), independent of the window; the window preview blits them into its halves |
-| One pose per present | `Renderer::draw` latches the pose once (`immersive::latch`) for both eyes |
+| Targets | each eye its own size, the headset's per-eye extent (`set_sample`, default 1920x1920, capped by `EYE_CAP`), independent of the window; the window preview blits them into its halves |
+| One pose per present | `Renderer::draw` latches the sample once (`immersive::latch_for_draw`) for both eyes |
 | Head look | bypassed while a pose is held: the eyes carry the head (`game_record` turns nothing, `head_present::turned` is zero) |
 | Gather | `game_record` gathers once through `immersive::cover`, one camera whose frustum holds both eyes' frusta and origins (set back until both sit inside), widened by the head margin; the cover holds every corner ray of both eyes for any base pitch (a test pins it). Its portal flood runs with pools scaled to the cover's tangent window (`flood::Limits::for_window`: nodes, queue, vertices, regions up to the 512 clusters, windows), because retail's pools (256 nodes, 128 regions, 512 windows) are sized for the 70 degree camera and drop the deeper clusters of a view several times wider. The guest's visibility struct `V` keeps its own 128 regions and 512 windows, so what reads `V` (the particle selection) sees the first of them |
 
@@ -622,6 +622,8 @@ frame at that size; it moves into the GPU readback when it is the
 limit. A feed gap past 250 ms ends the sidecar and the next frame
 starts a new one, so the first unit after a gap is an IDR.
 
+### Frame identity
+
 Every access unit, keyframes included, carries the frame's render
 record as a UUID SEI NAL ahead of its first slice
 (`crates/extensions/game/src/render_record.rs`): the NAL is type 6,
@@ -683,23 +685,19 @@ QOI, canvas, the quad's angle, the layer flags, the swapchain format and the pix
 ### Overscan
 
 A picture is shown 100 to 150 ms after the pose it was drawn from, so a
-head turn moves the view past the picture's edge. Each eye is drawn
-with the headset's fov widened by `OVERSCAN` (12 degrees) on every side
-(`head_pose_server::overscan_fov`; 80 to 100 degrees a second, a look
-around, covers 8 to 15 degrees in the 100 to 150 ms a picture is late). Each angle stays under 85
-degrees. The renderer's eye cameras take the widened fov
-(`recentred`), and the render record carries it
-(`record_pose`), so the app submits the projection layer with the fov
-the picture was drawn at and the compositor reprojects the centre
-onto the headset's own view.
+head turn moves the view past the picture's edge. The stock policy in
+`crates/platform/xr-projection/src/lib.rs` widens the headset's field of
+view by 12 degrees per side and caps the angles at 85 degrees.
 
-The eye target's extent grows with the fov: `overscan_extent` scales the
-headset's recommended extent by the ratio of the widened tangent span
-to its own on each axis (pixels are uniform in the tangent, so the
-centre keeps the headset's pixel size), then `eye_extent` scales it
-to fit `EYE_CAP` (2048x2304) and keeps both sides even. Past the cap
-the pixel size falls with the widening, so each degree of overscan
-costs the centre its pixels (see Resolution).
+The pose server publishes one stereo sample with the recentred eye
+cameras, LOCAL-space stream pose, extent and projection generation. The
+renderer latches the sample once for both eyes. The asynchronous
+readback carries the exact sample into the frame's render record.
+
+`overscan_extent` grows the recommended eye extent by the stock ratio of
+widened to recommended tangent spans. Then `eye_extent` caps it at
+2048×2304 for the stream. Live projection changes keep that stock extent
+so iterating on the projection keeps the encoder's dimensions.
 
 The compositor reprojects the view from the pose the picture was
 rendered at to the pose at display time, so head motion between the
@@ -714,6 +712,39 @@ post.
 (`record.c`) and, for an immersive picture, writes what each eye's
 swapchain image gets (the rect blit) and prints the record's poses;
 a floating picture is drawn as the screen.
+
+### Live projection
+
+The agent can set the overscan margin for the next accepted pose or
+reset it to 12 degrees. The reply gives the selected margin and the
+projection generation in the latest accepted sample.
+
+```sh
+h2 agent vr.projection.set '{"overscan_degrees":8}'
+h2 agent vr.projection.set '{"reset":true}'
+```
+
+The macOS development module runs just the stereo projection math.
+Start the host with the trusted absolute artifact directory described in
+[switches.md](../../runtime/switches.md). Use the same directory with
+`scripts/build-xr-projection` and give each build a new positive generation.
+
+```sh
+scripts/build-xr-projection 1
+h2 agent vr.projection.reload '{"generation":1}'
+h2 agent vr.projection
+h2 agent vr.projection.revert '{"generation":0}'
+```
+
+The host validates the candidate's version, size and stereo output.
+Invalid output in either eye recomputes both eyes with a known-good
+policy. Reload and revert take effect at the next accepted pose.
+
+The ABI covers scalar angles and fixed-size arrays. The host retains
+ownership of the poses, transport, encoder and renderer. Load only
+trusted development modules because their code runs in the host process.
+
+[Projection API](../agent/agent-api-input.md#vrprojection-live-headset-projection)
 
 ### Colour and the test card
 
