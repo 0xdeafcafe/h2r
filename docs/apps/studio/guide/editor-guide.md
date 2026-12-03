@@ -201,6 +201,12 @@ cargo run --release -p studio -- --disc disc/halo2.iso
 
 (The package is called `studio`; the program it builds is `h2-editor`.)
 
+### Studio release updates
+
+When a build replaces the running release's executable, Studio shows
+**Studio update ready** in the status bar and Log. Save your work and
+reopen Studio to pick up the build. The notice runs in windowed releases.
+
 Options:
 
 | Option | What it does |

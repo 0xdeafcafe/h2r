@@ -75,11 +75,7 @@ layout restores the default). The file's `[Studio][Tags]` section, after
 Dear ImGui's own, keeps the field panel's **Show unnamed fields** and
 **Show as** choices (`fields::Settings`, written on quit by `main.rs`).
 
-A running release checks its executable path for a newer build and reports
-**Studio update ready: save your work and reopen Studio to use it** in the
-status bar and Log. Save and reopen Studio when convenient; Studio does not
-save or restart automatically. Debug builds and headless or `--serve` runs
-do not check.
+Save and reopen Studio when its [release update notice](guide/editor-guide.md#studio-release-updates) appears.
 
 ## The window
 
