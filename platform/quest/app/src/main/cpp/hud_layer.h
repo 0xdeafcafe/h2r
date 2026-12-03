@@ -12,11 +12,11 @@
 /// crates/rewrites/native-render/src/immersive.rs), so the HUD keeps the
 /// angles it has on a flat screen. The headset sees about 100 degrees
 /// across, so the canvas edges, where the HUD's corner pieces sit, stay in
-/// view with room to turn the eyes. 0.9 m: just past the helmet, easy to focus
+/// view with room to turn the eyes. 1.2 m: past arm.s reach, roomy, easy to focus
 /// (nearer strains focus and doubles it when looking past it); the angles,
 /// not the distance, set its size, so this is the one number to tune.
 #define HUD_FOV_DEG 70.0f
-#define HUD_DISTANCE_M 0.9f
+#define HUD_DISTANCE_M 1.2f
 
 /// The quad's width in metres at HUD_DISTANCE_M for HUD_FOV_DEG.
 static inline float hud_width_m(void) {
