@@ -1,8 +1,9 @@
 # A second executor
 
 Status: Built as a building block, tested on synthetic code; the
-phantoms' action build runs on its alias.
-Code: `crates/runtime/runtime/src/executor.rs` (`SecondExecutor`, `Alias`), `crates/runtime/runtime/src/cow.rs`, `crates/runtime/runtime/src/guest/journal.rs`, `crates/runtime/runtime/src/guest/trial.rs`. Tests: `crates/recompiler/emit/tests/second_executor.rs`, `executor.rs`.
+phantoms' action build runs on its alias; the scene thread is built and
+tested, and no frame runs on it in play yet.
+Code: `crates/runtime/runtime/src/executor.rs` (`SecondExecutor`, `Alias`), `crates/rewrites/render-bridge/src/scene_executor.rs` (`SceneThread`), `crates/runtime/runtime/src/cow.rs`, `crates/runtime/runtime/src/guest/journal.rs`, `crates/runtime/runtime/src/guest/trial.rs`. Tests: `crates/recompiler/emit/tests/second_executor.rs`, `executor.rs`, `crates/rewrites/render-bridge/tests/scene_executor.rs`.
 Switch: `impl.sim.phantom-alias` (on), listed in [switches.md](switches.md).
 
 It runs guest code on a second host thread, at the same time as the game
@@ -266,6 +267,47 @@ thread the live state for a moment, with no alias:
 The per-effect bodies' arm predicts each segment this way
 ([effects-parts.md](../rewrites/sim-effects/effects-parts.md)).
 
+## The scene thread
+
+`render_bridge::scene_executor::SceneThread` runs the frame step on a
+`SecondExecutor` on its own host thread, `scene`, at user-interactive QoS
+(`background::raise_current`). The serial frame on the game thread is the
+default: nothing launches frames from the tick yet (the overlap loop, its
+barriers and the carry of render-owned lines between views are not built).
+
+```text
+game  | tick k |launch: idle? snapshot, send| tick k+1 ............ |poll/join|
+scene |        ......................|call views on view k|send back| idle
+```
+
+| Step | Thread | What |
+|---|---|---|
+| `launch` | game | `Busy` if a frame is in flight (counted, never a wait); `Serial(reason)` if overlap is off; else `snapshot(&main)` and the executor and CPU go to the thread |
+| run | scene | one `call(cpu, entry, args)` on the view; a panic is caught and is a failed frame |
+| `poll` / `join` | game | the executor comes back (`executor()`: its view and `written()`), the outcome settles the policy |
+
+What runs on the view: generated code, chains made only of context-only
+hooks (`SecondExecutor::new` keeps them), and the chains `ALLOWED` names
+by override name (`hooks::plan::Chain::override_name`,
+`plan:<point>[<features>]`). The list holds the frame step's views
+(`RENDER_GAME_VIEWS`, `RENDER_SIDE_VIEW`, feature `render-frame`). A
+feature that hooks one of them renames the chain, so it is refused until
+the list names it. No kernel import is ever allowed.
+
+The refusal policy (`Policy`):
+
+| Event | Result |
+|---|---|
+| a refusal | a `gap` line once per name; the frame is not published; `scene_refused` and `scene_refused:<name>` |
+| the third in a session | overlap off for the session, one error line; each later `launch` is `Serial("overlap off: 3 refusals, the last <name>")`, counted under `serial_reasons:<reason>` |
+| `new_session` | overlap on, count 0 |
+| a fault, cancel or panic | `scene_failed`, an error line, not published |
+
+Counters (`SceneThread::counters`): `scene_launched`, `scene_published`,
+`scene_refused`, `scene_failed`, `scene_busy_skips`, `scene_fork_ns`,
+`scene_ns`, `scene_refused:<name>`, `serial_reasons:<reason>`. Nothing
+is serial without a reason row.
+
 ## 4. Tests and measurements
 
 Unit tests in `crates/runtime/runtime` (Rust stores only): `cow` (a copy keeps
@@ -304,6 +346,24 @@ and run through the real runtime:
   stores; an undo in the middle of every other round. Every round
   journals the same seven pages, live RAM is byte for byte as it was, and
   the live Guest's write watch reports nothing.
+
+`crates/rewrites/render-bridge/tests/scene_executor.rs`, on a real runtime
+with a Rust frame step under the `render-frame` id:
+
+- `the_scene_thread_reads_a_frozen_view_and_never_writes_live_ram`: 120
+  rounds; each, the frame reads a 16 KB array, waits on
+  the `scene` thread while the test thread adds 1 to every word and writes
+  another page, then reads it again. Both reads are the frozen sum, its
+  stores are in `written()` and not in live RAM, and the live Guest's write
+  watch holds only the tick's pages. A second launch in flight is `Busy`.
+- `a_refusal_is_named_unpublished_and_counted_and_three_turn_overlap_off`:
+  an override off the list and `KeQuerySystemTime` are refused by name; the
+  third refusal turns overlap off and the next launch is serial with the
+  reason counted.
+- `a_chain_another_feature_joined_is_refused_by_its_name`: an observer
+  beside the views refuses the chain as
+  `plan:RENDER_GAME_VIEWS[render-frame,zz-joiner]` before anything in it
+  runs.
 
 The alias's unit tests in `executor.rs`
 (`an_alias_stores_to_live_ram_in_place_and_undo_puts_every_byte_back`,

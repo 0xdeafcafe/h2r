@@ -113,6 +113,8 @@ pub mod game_random;
 pub mod one_frame;
 #[cfg(feature = "native-render")]
 pub mod render_frame;
+#[cfg(feature = "native-render")]
+pub mod scene_executor;
 pub mod producers;
 pub mod rasterizer;
 pub mod render_timing;

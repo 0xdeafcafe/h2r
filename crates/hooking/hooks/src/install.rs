@@ -462,16 +462,7 @@ fn place(d: &mut runtime::Dispatch, c: Chain, body: Body) {
     after.reverse();
     let after = Arc::new(after);
     let implement = c.implement.as_ref().map(|h| Link::new(h, Arc::new(())));
-    let name = format!(
-        "plan:{}[{}]",
-        point.name,
-        c.hooks()
-            .map(|h| h.feature)
-            .collect::<BTreeSet<_>>()
-            .into_iter()
-            .collect::<Vec<_>>()
-            .join(",")
-    );
+    let name = c.override_name();
     if let Some(shadow) = c.shadow {
         let body = body.clone();
         let implement = implement.clone();

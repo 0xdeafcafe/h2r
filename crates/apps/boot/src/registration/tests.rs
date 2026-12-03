@@ -1380,6 +1380,51 @@ fn a_default_play_fits_the_guest_camera_and_renders_on_its_own_stream() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// The scene executor (docs/runtime/second-executor.md, "The scene
+/// thread") runs the frame step's views in a default play: their chain is
+/// the frame step's alone, so its name is on the allow list. And the hooks
+/// that still keep `RENDER_FRAME`'s chain off it, each with why: a ratchet,
+/// the list only shrinks as each one leaves the chain
+/// (docs/rewrites/sim-bridge/sim-render-split.md, "The scene thread").
+#[cfg(feature = "desktop-runtime")]
+#[test]
+fn the_scene_thread_runs_the_views_and_render_frames_chain_names_what_keeps_it_off() {
+    let profile = super::compiled_render_hooks();
+    let play = Case { coop_live: true, ..Case::full("") };
+    let plan = registry_for_profile(&play, profile).build(&hooks::Base).unwrap();
+    let on = |id: &str| plan.features.iter().any(|f| f.id == id && f.off.is_none());
+    let chain = |name: &str| plan.chains.values().find(|c| c.point.name == name).unwrap();
+    let views = chain("RENDER_GAME_VIEWS").override_name();
+    assert!(render_bridge::scene_executor::allows(&views), "{views}");
+    let frame = chain("RENDER_FRAME");
+    assert!(frame.render_thread().is_err());
+    // Each hook in the chain with what keeps it off: after the body (the
+    // chain then calls the body through its shadow, a Rust continuation),
+    // or not context-only.
+    let line = |slot: &str, h: &hooks::Hook| format!("{slot} {}: {}", h.feature, h.label);
+    let mut blocking: Vec<String> = frame
+        .observe_before
+        .iter()
+        .chain(&frame.before)
+        .chain(&frame.implement)
+        .filter(|h| on(h.feature) && !h.context_only)
+        .map(|h| line("not context-only", h))
+        .chain(frame.after.iter().chain(&frame.observe_after).filter(|h| on(h.feature)).map(|h| line("after the body", h)))
+        .collect();
+    blocking.sort();
+    assert_eq!(
+        blocking,
+        [
+            "after the body frame-scene: frame_scene_seal",
+            "after the body map-slots: drop outdated map slots",
+            "after the body return-to-menu: hand back to the main menu's frames",
+            "not context-only agent-matchmaking: observe matchmaking lifecycle",
+            "not context-only bots: phantom pads",
+            "not context-only render-frame: render: the frame step",
+        ]
+    );
+}
+
 /// Every rendering session holds the flare state in the render's store,
 /// lockstep and replays included, so its bytes in the arena are the
 /// simulation's alone (docs/rewrites/sim-bridge/sim-render-split.md, slice 6).

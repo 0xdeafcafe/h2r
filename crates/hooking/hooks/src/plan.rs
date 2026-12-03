@@ -179,7 +179,21 @@ pub struct Chain {
     pub observe_after: Vec<Hook>,
 }
 
+/// [`Chain::override_name`] of a chain at `point` holding hooks of
+/// `features` (in any order, repeats allowed).
+pub fn override_name<'a>(point: &Point, features: impl IntoIterator<Item = &'a str>) -> String {
+    let features: std::collections::BTreeSet<_> = features.into_iter().collect();
+    format!("plan:{}[{}]", point.name, features.into_iter().collect::<Vec<_>>().join(","))
+}
+
 impl Chain {
+    /// The name the installed chain's override has in the dispatch:
+    /// `plan:<point>[<features, sorted>]`. A second executor's allow list
+    /// names chains by it, so a feature that joins a chain changes the name
+    /// and the chain is refused until the list names it too.
+    pub fn override_name(&self) -> String {
+        override_name(self.point, self.hooks().map(|h| h.feature))
+    }
     pub fn hooks(&self) -> impl Iterator<Item = &Hook> {
         self.observe_before
             .iter()
