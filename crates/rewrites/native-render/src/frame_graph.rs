@@ -964,11 +964,15 @@ pub(crate) fn walk_eyes(
         // The first eye is timed on its own submission; the second carries
         // the caller's source, so the frame's timing is the last eye's.
         let eye_source = if n == 0 { gfx::timing::Source::Private } else { source };
+        crate::immersive::set_walk_camera(Some(eye));
         report = Some(walk_with(gpu, targets, frame, &table_of(eye), options, eye_source));
         if let Some(ring) = scopes[n] {
-            draw_scope(gpu, targets, scope, frame, &table_of(ring.camera(&eye)), options, &ring);
+            let zoomed = ring.camera(&eye);
+            crate::immersive::set_walk_camera(Some(zoomed));
+            draw_scope(gpu, targets, scope, frame, &table_of(zoomed), options, &ring);
         }
     }
+    crate::immersive::set_walk_camera(None);
     crate::immersive::set_eye(None);
     crate::immersive::end_layered();
     report.unwrap()

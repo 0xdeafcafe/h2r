@@ -474,7 +474,9 @@ pub(crate) fn game_record(mem: &dyn GuestMemory, key: ViewKey, camera: Camera,
         step.builder
             .set_view_fog(fog)
             .expect("one_frame: game view fog");
-        let casters = scene_extract::layout::nearby_casters::extract(&m, &camera);
+        // The headset's casters are tested against the cover, which holds
+        // both eyes' frusta; flat play keeps the retail camera's.
+        let casters = scene_extract::layout::nearby_casters::extract(&m, &caster_camera(cover, gather_camera, camera));
         step.builder.add_nearby_casters(casters).expect("one_frame: nearby shadow casters");
         step.builder.set_clusters(visible.clusters.iter().copied()).expect("one_frame: game view clusters");
         step.builder.set_cluster_gather(frame_scene::scene::ClusterGather {
@@ -502,6 +504,12 @@ pub(crate) fn game_record(mem: &dyn GuestMemory, key: ViewKey, camera: Camera,
         });
     }
     visible
+}
+
+/// The camera the nearby shadow casters are tested against: the
+/// headset's cover while one is held, else the view's own camera.
+fn caster_camera(cover: Option<Camera>, gather: Camera, camera: Camera) -> Camera {
+    cover.map_or(camera, |_| gather)
 }
 
 /// The scene's view index for a guest view index
@@ -1166,6 +1174,26 @@ impl Feature for FrameSceneStep {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_casters_are_tested_against_the_cover_only_while_one_is_held() {
+        let retail = frame_scene::RenderCamera { fov: 1.0, ..test_camera() };
+        let gather = frame_scene::RenderCamera { fov: 2.0, ..retail };
+        assert_eq!(super::caster_camera(None, gather, retail), retail);
+        assert_eq!(super::caster_camera(Some(gather), gather, retail), gather);
+    }
+
+    fn test_camera() -> frame_scene::RenderCamera {
+        frame_scene::RenderCamera {
+            position: [0.0; 3],
+            forward: [1.0, 0.0, 0.0],
+            up: [0.0, 0.0, 1.0],
+            fov: 1.0,
+            projection_xy: None,
+            viewport: [0, 0, 480, 640],
+            near: 0.1,
+            far: 100.0,
+        }
+    }
     use super::*;
 
     const GREY: [f32; 4] = [0.25, 0.25, 0.5, 0.0];

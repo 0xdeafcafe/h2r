@@ -227,4 +227,35 @@ mod tests {
         m.f(BODIES + 0x200, f32::NAN);
         assert!(extract(&m, &cam).is_empty());
     }
+
+    /// A caster far to the side of the retail frustum, inside a wider
+    /// camera's (the headset's cover holds both eyes): kept under the
+    /// wide one, left out under the retail one.
+    #[test]
+    fn a_caster_outside_the_retail_frustum_but_inside_a_wider_one_is_kept() {
+        let mut m = Mem::default();
+        camera_record(&mut m, 0x1000);
+        let retail = camera::read(&m, 0x1000).unwrap();
+        let h = object(&mut m, 0, 0, 1);
+        m.w(TAG_INSTANCES, 0x2000);
+        m.w(0x2008, 0x3000);
+        m.w(0x3018, 2);
+        m.w(BODIES + 4, 1 << 24);
+        m.w(BODIES + 0x14, u32::MAX);
+        m.w(BODIES + 0xa8, 0);
+        m.w(DEFAULT_LIGHTING, 0x4000);
+        let sample = 0x401c;
+        m.f(sample + 0xc, -1.0);
+        m.f(sample + 0x10, 0.0);
+        m.f(sample + 0x14, 0.0);
+        m.f(sample + 0x1c, 0.75);
+        m.w(HEADERS, h >> 16);
+        // Ahead of the camera and well off to its left.
+        m.f(BODIES + 0x30, retail.position[0] + 10.0);
+        m.f(BODIES + 0x34, retail.position[1] + 25.0);
+        let wide = Camera { fov: 2.6, projection_xy: None, ..retail };
+        let narrow = Camera { fov: 1.0, projection_xy: None, ..retail };
+        assert!(extract(&m, &narrow).is_empty(), "outside the retail frustum and out of reach");
+        assert_eq!(extract(&m, &wide).first().map(|c| c.handle), Some(h), "inside the wide one");
+    }
 }

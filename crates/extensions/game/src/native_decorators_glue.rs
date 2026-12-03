@@ -765,7 +765,7 @@ impl DecoratorPass {
         let viewport = [0.0, 0.0, t.size.0 as f32, t.size.1 as f32];
         // Each instance by its group's sphere, on the GPU; with no camera
         // or no GPU world every one draws.
-        let culled = self.plan.camera.and_then(|camera| {
+        let culled = self.plan.camera.map(native_render::immersive::walk_camera_or).and_then(|camera| {
             let mut world = self.ready.gpu();
             let world = world.as_mut()?;
             let [x, y, width, height] = viewport;

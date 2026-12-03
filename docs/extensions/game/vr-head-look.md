@@ -205,6 +205,23 @@ instead of deriving them (`native-render/src/immersive.rs`, `stereo::active`,
 | Head look | bypassed while a pose is held: the eyes carry the head (`game_record` turns nothing, `head_present::turned` is zero) |
 | Gather | `game_record` gathers once through `immersive::cover`, one camera whose frustum holds both eyes' frusta and origins (set back until both sit inside), widened by the head margin; the cover holds every corner ray of both eyes for any base pitch (a test pins it). Its portal flood runs with pools scaled to the cover's tangent window (`flood::Limits::for_window`: nodes, queue, vertices, regions up to the 512 clusters, windows), because retail's pools (256 nodes, 128 regions, 512 windows) are sized for the 70 degree camera and drop the deeper clusters of a view several times wider. The guest's visibility struct `V` keeps its own 128 regions and 512 windows, so what reads `V` (the particle selection) sees the first of them |
 
+### Culling
+
+Every decision a frame makes about what is in view, and the camera it
+reads while a headset pose is held:
+
+| Decision | Camera |
+|---|---|
+| BSP clusters, portal flood, window frusta, the object list, placements, the decorator grid's view frustum (`visibility::game_sections_with`) | the cover (`immersive::cover`), widened by the head margin |
+| The guest's visibility struct `V` (the particle selection, `0x00174420`), written by `one_frame::main_vis::publish` | the cover's regions and windows, capped at V's 128 regions and 512 windows (guest memory, not widened) |
+| Nearby shadow casters (`nearby_casters::extract`, `scene_step::caster_camera`) | the cover; flat play keeps the view's camera |
+| The decorators' GPU cull and its occlusion map (`native_decorators_glue::DecoratorPass::encoded`) | the walking eye's camera (`immersive::walk_camera_or`, set per eye and per scope ring by `frame_graph::walk_eyes`); the plan carries the camera the scene sealed with |
+| The world's GPU cull, the models' instance cull (`model_gpu::prepare`), lights' passes, particles, ribbons, reflections | the eye's camera from the walk's camera table |
+| Decorator distance (`in_range`) and sun tile size (`view_diameter`) | the sealed camera's position: a distance measure, not a view test |
+
+The layer cull (`LayerViewPass::camera`) is never set, so the layers
+draw the gathered clusters whole.
+
 Vehicle chase camera. The base is the retail aim camera, except while
 the player's director is the following camera (director callback
 `0x0023cbb0`, `DirectorKind::Following`: the third-person camera the

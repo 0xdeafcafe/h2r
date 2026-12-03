@@ -107,10 +107,12 @@ struct State {
     rig: Option<f32>,
     /// The retail camera's position the newest [`base_camera`] was given.
     retail_position: Option<[f32; 3]>,
+    /// The camera the walk in progress draws with ([`set_walk_camera`]).
+    walk_camera: Option<RenderCamera>,
 }
 
 static STATE: Mutex<State> =
-    Mutex::new(State { pose: None, drawn: None, drawn_cinematic: false, chase: false, menu: false, cinematic: false, zoomed: false, extent: DEFAULT_EXTENT, aim: None, eye: None, hud: [None; 2], layered: Layered::NONE, drawn_layered: Layered::NONE, rig: None, retail_position: None });
+    Mutex::new(State { pose: None, drawn: None, drawn_cinematic: false, chase: false, menu: false, cinematic: false, zoomed: false, extent: DEFAULT_EXTENT, aim: None, eye: None, hud: [None; 2], layered: Layered::NONE, drawn_layered: Layered::NONE, rig: None, retail_position: None, walk_camera: None });
 
 /// Which parts of an immersive frame are drawn on layers of their own
 /// instead of into the eyes (docs/extensions/game/vr-head-look.md, "HUD in
@@ -737,6 +739,20 @@ pub fn set_hud(placements: [Option<HudPlacement>; 2]) {
 /// The eye being walked, or `None` outside an immersive walk.
 pub fn set_eye(eye: Option<usize>) {
     lock().eye = eye;
+}
+
+/// The camera the eye walk in progress draws with (the eye's, or the
+/// scope ring's), `None` outside an immersive walk.
+pub fn set_walk_camera(camera: Option<RenderCamera>) {
+    lock().walk_camera = camera;
+}
+
+/// `planned` for a decision a stage makes from a camera the scene
+/// carried (the retail camera the frame sealed with): while an eye walks,
+/// the eye's own camera instead, so a cull or an occlusion map follows
+/// what the eye draws (docs/extensions/game/vr-head-look.md, "Culling").
+pub fn walk_camera_or(planned: RenderCamera) -> RenderCamera {
+    lock().walk_camera.unwrap_or(planned)
 }
 
 /// The HUD placement of the eye being walked; `None` in the floating
@@ -1425,5 +1441,31 @@ mod tests {
             assert_eq!(take_answered_hud(), None);
         });
         assert_eq!(take_answered_hud(), None);
+    }
+
+    /// A stage's planned camera is the eye's while an eye walks.
+    #[test]
+    fn a_planned_camera_is_the_walking_eyes_while_an_eye_walks() {
+        let planned = RenderCamera { fov: 1.0, ..eyes_test_camera() };
+        let eye = RenderCamera { fov: 1.8, ..planned };
+        set_walk_camera(None);
+        assert_eq!(walk_camera_or(planned), planned);
+        set_walk_camera(Some(eye));
+        assert_eq!(walk_camera_or(planned), eye);
+        set_walk_camera(None);
+        assert_eq!(walk_camera_or(planned), planned);
+    }
+
+    fn eyes_test_camera() -> RenderCamera {
+        RenderCamera {
+            position: [0.0; 3],
+            forward: [1.0, 0.0, 0.0],
+            up: [0.0, 0.0, 1.0],
+            fov: 1.0,
+            projection_xy: None,
+            viewport: [0, 0, 480, 640],
+            near: 0.1,
+            far: 100.0,
+        }
     }
 }
