@@ -156,6 +156,11 @@ pub struct Admitted {
     pub hands: Option<[Hand; 2]>,
     /// The held right stick's x.
     pub rx: f32,
+    /// The left grip's pressed state as the newest admitted sample left it
+    /// (the level the interaction command's edge is made from).
+    pub left_grip: bool,
+    /// The newest admitted sample's `(epoch, id)`: the command's sequence.
+    pub newest: Option<(u32, u64)>,
     /// What fired on this tick's samples.
     pub fired: Fired,
     /// How many samples this tick admitted.
@@ -173,6 +178,7 @@ pub struct Admission {
     head: Option<([f32; 4], [f32; 3])>,
     hands: Option<[Hand; 2]>,
     rx: f32,
+    left_grip: bool,
     gestures: Gestures,
 }
 
@@ -183,7 +189,14 @@ impl Admission {
     }
 
     /// Admits `batch` on game tick `tick` and reports what is held.
-    pub fn step(&mut self, tick: u64, mut batch: Vec<Sample>) -> Admitted {
+    pub fn step(&mut self, tick: u64, batch: Vec<Sample>) -> Admitted {
+        self.step_masked(tick, batch, [false; 2])
+    }
+
+    /// [`step`](Self::step) with the hands in `owned` (left first) held by
+    /// an interaction: their gestures are suppressed
+    /// ([`Gestures::step_masked`]).
+    pub fn step_masked(&mut self, tick: u64, mut batch: Vec<Sample>, owned: [bool; 2]) -> Admitted {
         if self
             .at
             .is_some_and(|at| tick.saturating_sub(at) > HELD_TICKS)
@@ -193,6 +206,7 @@ impl Admission {
             self.head = None;
             self.hands = None;
             self.rx = 0.0;
+            self.left_grip = false;
             self.gestures.clear();
         }
         batch.sort_by_key(Sample::key);
@@ -214,7 +228,8 @@ impl Admission {
             }
             if let Some(hands) = s.hands {
                 self.hands = Some(hands);
-                let f = self.gestures.step(&hands, s.left_grip, now);
+                self.left_grip = s.left_grip;
+                let f = self.gestures.step_masked(&hands, s.left_grip, now, owned);
                 out.fired.melee |= f.melee;
                 out.fired.reload |= f.reload;
             }
@@ -226,6 +241,8 @@ impl Admission {
             head: self.head.filter(|_| held),
             hands: self.hands.filter(|_| held),
             rx: if held { self.rx } else { 0.0 },
+            left_grip: held && self.left_grip,
+            newest: self.newest.filter(|_| held),
             ..out
         }
     }

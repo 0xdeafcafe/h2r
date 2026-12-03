@@ -1,0 +1,1061 @@
+//! The hands' interaction commands and the authority that arbitrates them
+//! (docs/extensions/game/vr-head-look.md, "Hand interactions"): one recorded
+//! command per seat per hand per game tick, resolved at a fixed point before
+//! the tick's collision queries, so who holds what is a function of the
+//! admitted inputs ([`crate::hand_admit`]) and the sim's own state, not of
+//! when a sample arrived, how often the headset posts, or what the renderer
+//! drew.
+//!
+//! * [`Commands::make`] turns a seat's [`Admitted`] into a [`Command`]: the
+//!   hand's grip pose quantised ([`QPose`]: 1 cm, a packed quaternion), the
+//!   grip edge (the level against the previous tick's), the proposed
+//!   [`Target`] (datum and generation, the sim's choice), and the pose's
+//!   validity. The command carries the admitted sample's `(epoch, id)`.
+//! * [`Authority::resolve`] takes the tick's commands in `(seat, hand,
+//!   sequence)` order (the stable tie-break for simultaneous claims), asks
+//!   the [`World`] whether the target is current, legal, in reach and
+//!   unobstructed, and records each [`Outcome`]. A retry of a command (the
+//!   same tick again) is ignored; an older tick is rejected.
+//! * A hand has one [`Owner`]: free, reload, biped, shield or swap.
+//!   [`Authority::owned`] says which hands hold a world interaction, and
+//!   [`Admission::step_masked`](crate::hand_admit::Admission::step_masked)
+//!   feeds their gestures nothing.
+//! * Tracking loss freezes the last valid pose for [`FREEZE_TICKS`] ticks,
+//!   then lowers the hold gently; a held grip needs a fresh edge to grab
+//!   again. Death, a vehicle and a level transfer clear reservations
+//!   ([`Authority::clear_seat`], [`Authority::clear_all`]).
+//! * The last [`HISTORY`] accepted poses of a held hand give the release
+//!   velocity, in the recentred (rig) frame; a recentre (a new epoch), snap
+//!   turn or teleport resets them ([`Authority::reset_history`]).
+
+use std::collections::{BTreeMap, VecDeque};
+
+use serde::{Deserialize, Serialize};
+
+use crate::hand_admit::{Admitted, SEATS, TICKS_PER_SECOND};
+use crate::hands::OK_POSITION;
+
+/// Ticks a lost hand's last valid pose is held before the hold is lowered.
+pub const FREEZE_TICKS: u8 = 3;
+/// Accepted tick poses kept for the release velocity.
+pub const HISTORY: usize = 3;
+/// The farthest a hand's grip is from the recentred origin, m: a pose past
+/// it is a bad sample, whatever the target.
+pub const MAX_LOCAL_REACH: f32 = 1.5;
+/// The fastest a release leaves the hand, m/s.
+pub const MAX_RELEASE_SPEED: f32 = 12.0;
+/// Records the authority keeps.
+pub const LOG_CAP: usize = 64;
+
+/// A target as the sim named it: its datum and the generation it had.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct Target {
+    pub datum: u32,
+    pub generation: u16,
+}
+
+/// Which hand.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum Side {
+    Left,
+    Right,
+}
+
+impl Side {
+    fn index(self) -> usize {
+        self as usize
+    }
+}
+
+/// A grip edge since the previous tick.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Edge {
+    #[default]
+    None,
+    Press,
+    Release,
+}
+
+/// What a hand holds.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Owner {
+    #[default]
+    Free,
+    Reload,
+    Biped,
+    Shield,
+    Swap,
+}
+
+/// A grip pose as the sim admits it: position in whole centimetres and the
+/// orientation as a smallest-three quaternion packed in a `u32` (two bits
+/// for the dropped component, ten for each of the others).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QPose {
+    pub p: [i32; 3],
+    pub q: u32,
+}
+
+const SQ: f32 = std::f32::consts::FRAC_1_SQRT_2;
+
+impl QPose {
+    /// Quantises a pose in metres and `[x, y, z, w]`.
+    pub fn new(p: [f32; 3], q: [f32; 4]) -> Self {
+        let cm = |m: f32| (m * 100.0).round() as i32;
+        let len = q.iter().map(|c| c * c).sum::<f32>().sqrt();
+        let q = if len > 1e-6 && len.is_finite() {
+            q.map(|c| c / len)
+        } else {
+            [0.0, 0.0, 0.0, 1.0]
+        };
+        let big = (0..4)
+            .max_by(|&a, &b| q[a].abs().total_cmp(&q[b].abs()).then(b.cmp(&a)))
+            .unwrap_or(3);
+        let sign = if q[big] < 0.0 { -1.0 } else { 1.0 };
+        let mut packed = big as u32;
+        for i in (0..4).filter(|&i| i != big) {
+            let v = (q[i] * sign / SQ).clamp(-1.0, 1.0) * 0.5 + 0.5;
+            packed = (packed << 10) | (v * 1023.0).round() as u32;
+        }
+        Self {
+            p: [cm(p[0]), cm(p[1]), cm(p[2])],
+            q: packed,
+        }
+    }
+
+    /// The position, metres.
+    pub fn metres(&self) -> [f32; 3] {
+        self.p.map(|c| c as f32 / 100.0)
+    }
+
+    /// The orientation, `[x, y, z, w]`.
+    pub fn rotation(&self) -> [f32; 4] {
+        let big = (self.q >> 30) as usize;
+        let mut q = [0.0f32; 4];
+        let mut rest = self.q;
+        let mut sum = 0.0;
+        for i in (0..4).rev().filter(|&i| i != big) {
+            let v = ((rest & 1023) as f32 / 1023.0 - 0.5) * 2.0 * SQ;
+            rest >>= 10;
+            q[i] = v;
+            sum += v * v;
+        }
+        q[big] = (1.0 - sum).max(0.0).sqrt();
+        q
+    }
+}
+
+/// One hand's command for one tick.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Command {
+    pub seat: u8,
+    pub tick: u64,
+    /// The newest admitted sample's `(epoch, id)`; `(0, 0)` before any.
+    pub seq: (u32, u64),
+    pub hand: Side,
+    /// The sim's proposed target for a grab.
+    pub target: Option<Target>,
+    pub edge: Edge,
+    /// The grip's pressed level.
+    pub grip: bool,
+    pub pose: QPose,
+    /// The pose is tracked and usable.
+    pub valid: bool,
+}
+
+/// One seat's command source: the previous tick's grip levels, for the edge.
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
+pub struct Commands {
+    grip: [bool; 2],
+}
+
+impl Commands {
+    /// Forgets the grip levels (undo, a restored tick, the headset gone).
+    pub fn clear(&mut self) {
+        *self = Self::default();
+    }
+
+    /// The left hand's command for `tick` from what the tick admitted.
+    /// Only the left grip is posted today; `target` is the sim's pick.
+    pub fn make(
+        &mut self,
+        seat: u8,
+        tick: u64,
+        adm: &Admitted,
+        target: Option<Target>,
+    ) -> Command {
+        let side = Side::Left;
+        let held = adm.hands.map(|h| h[side.index()]);
+        let valid = held.is_some_and(|h| h.ok & OK_POSITION != 0 && h.valid());
+        let grip = adm.hands.is_some() && adm.left_grip;
+        let was = std::mem::replace(&mut self.grip[side.index()], grip);
+        let edge = match (was, grip) {
+            (false, true) => Edge::Press,
+            (true, false) => Edge::Release,
+            _ => Edge::None,
+        };
+        let pose = held
+            .filter(|_| valid)
+            .map_or_else(QPose::default, |h| QPose::new(h.grip.p, h.grip.q));
+        Command {
+            seat,
+            tick,
+            seq: adm.newest.unwrap_or_default(),
+            hand: side,
+            target: target.filter(|_| valid),
+            edge,
+            grip,
+            pose,
+            valid,
+        }
+    }
+}
+
+/// What the sim says about a target; the authority asks, the sim answers
+/// from its own state.
+pub trait World {
+    /// The target's current generation; `None` once it is gone.
+    fn generation(&self, datum: u32) -> Option<u16>;
+    /// What `side` of `seat` would hold if it took `target`; `None` if the
+    /// session's feature set or the slot does not allow it.
+    fn legal(&self, seat: u8, side: Side, target: Target) -> Option<Owner>;
+    /// Whether the hand at `hand` (recentred metres) reaches `target`:
+    /// canonical gameplay scale, the sweep from the player against the
+    /// BSP and objects.
+    fn reach(&self, seat: u8, hand: [f32; 3], target: Target) -> Reach;
+}
+
+/// The world's answer to a reach.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Reach {
+    Clear,
+    TooFar,
+    Obstructed,
+}
+
+/// Why a command was refused.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Reason {
+    /// An older tick than the hand's newest.
+    Late,
+    /// The hand already holds something.
+    Owned,
+    NoTarget,
+    /// The target's generation is not current (or it is gone).
+    Stale,
+    /// Another hand holds the target.
+    Claimed,
+    Illegal,
+    TooFar,
+    Obstructed,
+    /// The hand is not tracked.
+    Untracked,
+}
+
+/// Why holds were cleared.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Cause {
+    Death,
+    Vehicle,
+    Level,
+}
+
+/// What a command did.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub enum Outcome {
+    Accepted {
+        owner: Owner,
+        target: Option<Target>,
+    },
+    Rejected(Reason),
+    /// A hold ended: `velocity` in m/s, rig space, from the last accepted
+    /// poses; `gentle` after a tracking loss (no velocity).
+    Released {
+        target: Option<Target>,
+        velocity: [f32; 3],
+        gentle: bool,
+    },
+    /// The hand is lost and its last valid pose is held.
+    Frozen,
+    Cleared(Cause),
+}
+
+/// One recorded result.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Record {
+    pub tick: u64,
+    pub seat: u8,
+    pub hand: Side,
+    pub seq: (u32, u64),
+    pub outcome: Outcome,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+struct HandState {
+    owner: Owner,
+    target: Option<Target>,
+    /// Consecutive ticks without a valid pose.
+    lost: u8,
+    /// The newest tick resolved.
+    last_tick: Option<u64>,
+    /// The epoch of the poses in `history`.
+    epoch: Option<u32>,
+    /// Accepted `(tick, position cm)`, oldest first.
+    history: Vec<(u64, [i32; 3])>,
+}
+
+impl HandState {
+    fn release(&mut self) -> (Option<Target>, [f32; 3]) {
+        let velocity = self.velocity();
+        let target = self.target.take();
+        self.owner = Owner::Free;
+        self.lost = 0;
+        self.history.clear();
+        (target, velocity)
+    }
+
+    /// Release velocity from the oldest and newest accepted poses.
+    fn velocity(&self) -> [f32; 3] {
+        let (Some(&(t0, p0)), Some(&(t1, p1))) = (self.history.first(), self.history.last())
+        else {
+            return [0.0; 3];
+        };
+        if t1 <= t0 {
+            return [0.0; 3];
+        }
+        let dt = (t1 - t0) as f32 / TICKS_PER_SECOND as f32;
+        let v = [0, 1, 2].map(|i| (p1[i] - p0[i]) as f32 / 100.0 / dt);
+        let speed = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+        if speed > MAX_RELEASE_SPEED {
+            v.map(|c| c * MAX_RELEASE_SPEED / speed)
+        } else {
+            v
+        }
+    }
+}
+
+/// Every seat's hands, the reservations and the log.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Authority {
+    hands: [[HandState; 2]; SEATS],
+    /// Target datum to the hand that holds it.
+    reserved: BTreeMap<u32, (u8, Side)>,
+    log: VecDeque<Record>,
+}
+
+impl Authority {
+    /// What `side` of `seat` holds.
+    pub fn owner(&self, seat: u8, side: Side) -> Owner {
+        self.hands
+            .get(seat as usize)
+            .map_or(Owner::Free, |h| h[side.index()].owner)
+    }
+
+    /// The target `side` of `seat` holds.
+    pub fn target(&self, seat: u8, side: Side) -> Option<Target> {
+        self.hands
+            .get(seat as usize)
+            .and_then(|h| h[side.index()].target)
+    }
+
+    /// The hands (left first) whose gestures are suppressed: those holding
+    /// a world interaction. A reload owner keeps its gestures (the grab is
+    /// the reload).
+    pub fn owned(&self, seat: u8) -> [bool; 2] {
+        self.hands.get(seat as usize).map_or([false; 2], |h| {
+            h.each_ref()
+                .map(|s| !matches!(s.owner, Owner::Free | Owner::Reload))
+        })
+    }
+
+    /// The recorded results, oldest first.
+    pub fn log(&self) -> &VecDeque<Record> {
+        &self.log
+    }
+
+    /// Forgets everything (undo, a restored tick).
+    pub fn clear(&mut self) {
+        *self = Self::default();
+    }
+
+    fn record(&mut self, rec: Record) -> Record {
+        self.log.push_back(rec);
+        while self.log.len() > LOG_CAP {
+            self.log.pop_front();
+        }
+        rec
+    }
+
+    /// The hand takes the gun's grip: a reload, which wins over a world
+    /// grab. `false` if the hand holds something.
+    pub fn claim_reload(&mut self, tick: u64, seat: u8, side: Side, seq: (u32, u64)) -> bool {
+        let Some(h) = self
+            .hands
+            .get_mut(seat as usize)
+            .map(|h| &mut h[side.index()])
+        else {
+            return false;
+        };
+        if h.owner != Owner::Free {
+            return false;
+        }
+        h.owner = Owner::Reload;
+        self.record(Record {
+            tick,
+            seat,
+            hand: side,
+            seq,
+            outcome: Outcome::Accepted {
+                owner: Owner::Reload,
+                target: None,
+            },
+        });
+        true
+    }
+
+    /// Resets `seat`'s velocity histories (a snap turn or teleport; a
+    /// recentre resets them itself): a throw measures the poses after it.
+    pub fn reset_history(&mut self, seat: u8) {
+        if let Some(h) = self.hands.get_mut(seat as usize) {
+            h.iter_mut().for_each(|s| s.history.clear());
+        }
+    }
+
+    /// Releases `seat`'s holds and reservations (death, a vehicle).
+    pub fn clear_seat(&mut self, tick: u64, seat: u8, cause: Cause) {
+        for side in [Side::Left, Side::Right] {
+            let Some(h) = self
+                .hands
+                .get_mut(seat as usize)
+                .map(|h| &mut h[side.index()])
+            else {
+                return;
+            };
+            let held = h.owner != Owner::Free;
+            let (target, _) = h.release();
+            if let Some(t) = target {
+                self.reserved.remove(&t.datum);
+            }
+            if held {
+                self.record(Record {
+                    tick,
+                    seat,
+                    hand: side,
+                    seq: (0, 0),
+                    outcome: Outcome::Cleared(cause),
+                });
+            }
+        }
+    }
+
+    /// Releases every hold and resets tick order (a level transfer).
+    pub fn clear_all(&mut self, tick: u64, cause: Cause) {
+        for seat in 0..SEATS as u8 {
+            self.clear_seat(tick, seat, cause);
+        }
+        self.reserved.clear();
+        self.hands
+            .iter_mut()
+            .flatten()
+            .for_each(|h| h.last_tick = None);
+    }
+
+    /// Resolves one tick's commands, in `(seat, hand, sequence)` order, and
+    /// returns what was recorded. Run it once a tick, before the tick's
+    /// collision queries.
+    pub fn resolve(&mut self, commands: &[Command], world: &dyn World) -> Vec<Record> {
+        let mut sorted: Vec<&Command> = commands
+            .iter()
+            .filter(|c| (c.seat as usize) < SEATS)
+            .collect();
+        sorted.sort_by_key(|c| (c.seat, c.hand, c.seq));
+        let mut out = Vec::new();
+        for c in sorted {
+            if let Some(outcome) = self.one(c, world) {
+                out.push(self.record(Record {
+                    tick: c.tick,
+                    seat: c.seat,
+                    hand: c.hand,
+                    seq: c.seq,
+                    outcome,
+                }));
+            }
+        }
+        out
+    }
+
+    fn release_hold(&mut self, seat: u8, side: Side) -> (Option<Target>, [f32; 3]) {
+        let (target, velocity) = self.hands[seat as usize][side.index()].release();
+        if let Some(t) = target {
+            self.reserved.remove(&t.datum);
+        }
+        (target, velocity)
+    }
+
+    fn one(&mut self, c: &Command, world: &dyn World) -> Option<Outcome> {
+        let hand = &mut self.hands[c.seat as usize][c.hand.index()];
+        match hand.last_tick {
+            Some(t) if c.tick == t => return None,
+            Some(t) if c.tick < t => return Some(Outcome::Rejected(Reason::Late)),
+            _ => {}
+        }
+        hand.last_tick = Some(c.tick);
+
+        if !c.valid {
+            hand.lost = hand.lost.saturating_add(1);
+            if hand.owner != Owner::Free {
+                if hand.lost > FREEZE_TICKS {
+                    let (target, _) = self.release_hold(c.seat, c.hand);
+                    return Some(Outcome::Released {
+                        target,
+                        velocity: [0.0; 3],
+                        gentle: true,
+                    });
+                }
+                return Some(Outcome::Frozen);
+            }
+            return (c.edge == Edge::Press).then_some(Outcome::Rejected(Reason::Untracked));
+        }
+        hand.lost = 0;
+        if hand.epoch != Some(c.seq.0) {
+            // A recentre carries a new origin: the old poses mean nothing.
+            hand.epoch = Some(c.seq.0);
+            hand.history.clear();
+        }
+
+        if hand.owner != Owner::Free {
+            hand.history.push((c.tick, c.pose.p));
+            if hand.history.len() > HISTORY {
+                hand.history.remove(0);
+            }
+            if c.edge == Edge::Release {
+                let (target, velocity) = self.release_hold(c.seat, c.hand);
+                return Some(Outcome::Released {
+                    target,
+                    velocity,
+                    gentle: false,
+                });
+            }
+            return (c.edge == Edge::Press).then_some(Outcome::Rejected(Reason::Owned));
+        }
+        if c.edge != Edge::Press {
+            return None;
+        }
+
+        let Some(target) = c.target else {
+            return Some(Outcome::Rejected(Reason::NoTarget));
+        };
+        let pos = c.pose.metres();
+        if pos.iter().map(|v| v * v).sum::<f32>().sqrt() > MAX_LOCAL_REACH {
+            return Some(Outcome::Rejected(Reason::TooFar));
+        }
+        if world.generation(target.datum) != Some(target.generation) {
+            return Some(Outcome::Rejected(Reason::Stale));
+        }
+        if self.reserved.contains_key(&target.datum) {
+            return Some(Outcome::Rejected(Reason::Claimed));
+        }
+        let Some(owner) = world.legal(c.seat, c.hand, target) else {
+            return Some(Outcome::Rejected(Reason::Illegal));
+        };
+        match world.reach(c.seat, pos, target) {
+            Reach::TooFar => return Some(Outcome::Rejected(Reason::TooFar)),
+            Reach::Obstructed => return Some(Outcome::Rejected(Reason::Obstructed)),
+            Reach::Clear => {}
+        }
+        let hand = &mut self.hands[c.seat as usize][c.hand.index()];
+        hand.owner = owner;
+        hand.target = Some(target);
+        hand.history = vec![(c.tick, c.pose.p)];
+        self.reserved.insert(target.datum, (c.seat, c.hand));
+        Some(Outcome::Accepted {
+            owner,
+            target: Some(target),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::hand_admit::{Admission, Sample};
+    use crate::hands::{Hand, Pose};
+
+    fn hand(p: [f32; 3], v: [f32; 3]) -> Hand {
+        let at = Pose {
+            q: [0.0, 0.0, 0.0, 1.0],
+            p,
+        };
+        Hand {
+            grip: at,
+            aim: at,
+            v,
+            w: [0.0; 3],
+            ok: 3,
+        }
+    }
+
+    fn sample(epoch: u32, id: u64, left: [f32; 3], grip: bool) -> Sample {
+        Sample {
+            epoch,
+            id,
+            head: Some(([0.0, 0.0, 0.0, 1.0], [0.0, 1.6, 0.0])),
+            hands: Some([hand(left, [0.0; 3]), hand([0.3, -0.3, -0.3], [0.0; 3])]),
+            left_grip: grip,
+            rx: Some(0.0),
+        }
+    }
+
+    const BOX: Target = Target {
+        datum: 7,
+        generation: 2,
+    };
+    const AT: [f32; 3] = [-0.3, -0.3, -0.3];
+
+    struct Scene {
+        live: Vec<(u32, u16)>,
+        reach: Reach,
+        owner: Owner,
+    }
+
+    impl Scene {
+        fn new() -> Self {
+            Self {
+                live: vec![(7, 2), (8, 1)],
+                reach: Reach::Clear,
+                owner: Owner::Biped,
+            }
+        }
+    }
+
+    impl World for Scene {
+        fn generation(&self, datum: u32) -> Option<u16> {
+            self.live.iter().find(|(d, _)| *d == datum).map(|&(_, g)| g)
+        }
+        fn legal(&self, _: u8, _: Side, _: Target) -> Option<Owner> {
+            Some(self.owner)
+        }
+        fn reach(&self, _: u8, _: [f32; 3], _: Target) -> Reach {
+            self.reach
+        }
+    }
+
+    /// Runs one seat's tick batches through admission, the command maker
+    /// and the authority, proposing `BOX` throughout.
+    fn run(batches: &[Vec<Sample>]) -> (Vec<Command>, Vec<Record>) {
+        let (mut adm, mut cmds, mut auth) = (
+            Admission::default(),
+            Commands::default(),
+            Authority::default(),
+        );
+        let (mut all, mut recs) = (Vec::new(), Vec::new());
+        for (t, b) in batches.iter().enumerate() {
+            let a = adm.step_masked(t as u64, b.clone(), auth.owned(0));
+            let c = cmds.make(0, t as u64, &a, Some(BOX));
+            recs.extend(auth.resolve(&[c], &Scene::new()));
+            all.push(c);
+        }
+        (all, recs)
+    }
+
+    /// A grab at tick 3 and a release at tick 8, the hand moving along -z.
+    fn script(id_of: impl Fn(usize) -> u64) -> Vec<Vec<Sample>> {
+        (0..12)
+            .map(|t| {
+                let grip = (3..8).contains(&t);
+                vec![sample(
+                    0,
+                    id_of(t),
+                    [-0.3, -0.3, -0.3 - 0.01 * t as f32],
+                    grip,
+                )]
+            })
+            .collect()
+    }
+
+    fn strip(c: &[Command]) -> Vec<Command> {
+        c.iter().map(|c| Command { seq: (0, 0), ..*c }).collect()
+    }
+
+    fn admit(tick: u64, s: Sample) -> Admitted {
+        Admission::default().step(tick, vec![s])
+    }
+
+    #[test]
+    fn quantised_poses_round_trip_to_a_centimetre_and_a_fraction_of_a_degree() {
+        let q = [0.1, -0.5, 0.3, 0.8];
+        let len = q.iter().map(|c| c * c).sum::<f32>().sqrt();
+        let got = QPose::new([0.123, -0.456, 0.789], q).rotation();
+        for (g, w) in got.iter().zip(q) {
+            assert!((g - w / len).abs() < 2e-3, "{got:?}");
+        }
+        assert_eq!(QPose::new([0.123, -0.456, 0.789], q).p, [12, -46, 79]);
+        let neg = QPose::new([0.0; 3], q.map(|c| -c)).rotation();
+        let dot: f32 = neg.iter().zip(got).map(|(a, b)| a * b).sum();
+        assert!(dot.abs() > 0.9999, "q and -q are one rotation");
+    }
+
+    #[test]
+    fn identical_admitted_inputs_at_different_sample_cadences_give_identical_streams() {
+        let slow = script(|t| t as u64);
+        // Three samples a tick, the first two stale poses that the third
+        // supersedes: the admitted pose at each tick is the same.
+        let fast: Vec<Vec<Sample>> = slow
+            .iter()
+            .enumerate()
+            .map(|(t, b)| {
+                let last = b[0];
+                let mut v: Vec<Sample> = (0..2)
+                    .map(|k| Sample {
+                        id: t as u64 * 3 + k,
+                        ..sample(0, 0, [9.0, 9.0, 9.0], !last.left_grip)
+                    })
+                    .collect();
+                v.push(Sample {
+                    id: t as u64 * 3 + 2,
+                    ..last
+                });
+                v
+            })
+            .collect();
+        let (a, ra) = run(&slow);
+        let (b, rb) = run(&fast);
+        assert_eq!(strip(&a), strip(&b));
+        let outcomes = |r: &[Record]| r.iter().map(|r| (r.tick, r.outcome)).collect::<Vec<_>>();
+        assert_eq!(outcomes(&ra), outcomes(&rb));
+        assert!(matches!(
+            ra[0].outcome,
+            Outcome::Accepted {
+                owner: Owner::Biped,
+                ..
+            }
+        ));
+        assert!(matches!(
+            ra[1].outcome,
+            Outcome::Released { gentle: false, .. }
+        ));
+        assert_eq!((ra[0].tick, ra[1].tick), (3, 8));
+    }
+
+    #[test]
+    fn duplicate_late_and_reordered_samples_give_the_clean_stream() {
+        let clean = script(|t| t as u64);
+        let want = run(&clean);
+        let messy: Vec<Vec<Sample>> = clean
+            .iter()
+            .enumerate()
+            .map(|(t, b)| {
+                let mut v: Vec<Sample> = b.iter().rev().chain(b.iter()).copied().collect();
+                if t > 0 {
+                    // The previous tick's sample arrives again, late.
+                    v.insert(0, clean[t - 1][0]);
+                }
+                v
+            })
+            .collect();
+        assert_eq!(run(&messy), want);
+    }
+
+    #[test]
+    fn a_retry_of_a_command_is_ignored_and_an_older_tick_is_rejected() {
+        let adm = admit(5, sample(0, 1, AT, true));
+        let c = Commands::default().make(0, 5, &adm, Some(BOX));
+        let mut auth = Authority::default();
+        let w = Scene::new();
+        assert_eq!(auth.resolve(&[c], &w).len(), 1);
+        assert!(auth.resolve(&[c], &w).is_empty(), "the same tick again");
+        let older = Command { tick: 4, ..c };
+        assert_eq!(
+            auth.resolve(&[older], &w)[0].outcome,
+            Outcome::Rejected(Reason::Late)
+        );
+        assert_eq!(auth.owner(0, Side::Left), Owner::Biped, "state untouched");
+    }
+
+    #[test]
+    fn two_seats_claiming_one_target_resolve_by_seat_whatever_the_order() {
+        let adm = admit(1, sample(0, 1, AT, true));
+        let mk = |seat| Commands::default().make(seat, 1, &adm, Some(BOX));
+        let w = Scene::new();
+        for order in [[0u8, 1], [1, 0]] {
+            let mut auth = Authority::default();
+            let cmds = order.map(mk);
+            let got = auth.resolve(&cmds, &w);
+            assert_eq!(got.len(), 2);
+            assert_eq!((got[0].seat, got[1].seat), (0, 1));
+            assert!(matches!(got[0].outcome, Outcome::Accepted { .. }));
+            assert_eq!(got[1].outcome, Outcome::Rejected(Reason::Claimed));
+            assert_eq!(auth.target(0, Side::Left), Some(BOX));
+            assert_eq!(auth.owner(1, Side::Left), Owner::Free);
+        }
+    }
+
+    #[test]
+    fn a_stale_gone_far_obstructed_or_missing_target_is_rejected_by_name() {
+        let adm = admit(1, sample(0, 1, AT, true));
+        let c = |t| Commands::default().make(0, 1, &adm, t);
+        let try_one = |cmd: Command, w: &Scene| Authority::default().resolve(&[cmd], w)[0].outcome;
+        let w = Scene::new();
+        let stale = Target {
+            generation: 1,
+            ..BOX
+        };
+        assert_eq!(
+            try_one(c(Some(stale)), &w),
+            Outcome::Rejected(Reason::Stale)
+        );
+        let gone = Target {
+            datum: 99,
+            generation: 0,
+        };
+        assert_eq!(try_one(c(Some(gone)), &w), Outcome::Rejected(Reason::Stale));
+        assert_eq!(try_one(c(None), &w), Outcome::Rejected(Reason::NoTarget));
+        let far = Scene {
+            reach: Reach::TooFar,
+            ..Scene::new()
+        };
+        assert_eq!(
+            try_one(c(Some(BOX)), &far),
+            Outcome::Rejected(Reason::TooFar)
+        );
+        let wall = Scene {
+            reach: Reach::Obstructed,
+            ..Scene::new()
+        };
+        assert_eq!(
+            try_one(c(Some(BOX)), &wall),
+            Outcome::Rejected(Reason::Obstructed)
+        );
+        // A pose past the local reach is refused before the world is asked.
+        let wild = admit(1, sample(0, 1, [-3.0, 0.0, 0.0], true));
+        let wild = Commands::default().make(0, 1, &wild, Some(BOX));
+        assert_eq!(try_one(wild, &w), Outcome::Rejected(Reason::TooFar));
+        // A rejected grab reserves nothing.
+        let mut auth = Authority::default();
+        auth.resolve(&[c(Some(stale))], &w);
+        let later = Command {
+            tick: 2,
+            ..c(Some(BOX))
+        };
+        assert_eq!(
+            auth.resolve(&[later], &w)[0].outcome,
+            Outcome::Accepted {
+                owner: Owner::Biped,
+                target: Some(BOX)
+            }
+        );
+    }
+
+    #[test]
+    fn a_release_velocity_comes_from_the_last_three_accepted_poses() {
+        // 1 cm a tick along -z, held from tick 3, released on 8.
+        let (_, recs) = run(&script(|t| t as u64));
+        let Outcome::Released {
+            velocity, target, ..
+        } = recs[1].outcome
+        else {
+            panic!("{recs:?}")
+        };
+        assert_eq!(target, Some(BOX));
+        assert!((velocity[2] + 0.3).abs() < 1e-4, "{velocity:?}");
+        assert!(velocity[0].abs() < 1e-6 && velocity[1].abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_recentre_resets_the_velocity_history() {
+        // Epoch 1 starts at tick 7, mid-hold: the hand's steps before it
+        // say nothing about the new origin.
+        let batches: Vec<Vec<Sample>> = (0..12)
+            .map(|t| {
+                let (epoch, id) = if t < 7 {
+                    (0, t as u64)
+                } else {
+                    (1, t as u64 - 7)
+                };
+                let z = if t < 7 { -0.3 - 0.01 * t as f32 } else { 0.5 };
+                vec![sample(epoch, id, [-0.3, -0.3, z], (3..8).contains(&t))]
+            })
+            .collect();
+        let (_, recs) = run(&batches);
+        let Outcome::Released { velocity, .. } = recs[1].outcome else {
+            panic!("{recs:?}")
+        };
+        assert_eq!(velocity, [0.0; 3], "ticks 7 and 8 sit at the new origin");
+        // The same stream without the new epoch throws at the jump.
+        let flat: Vec<Vec<Sample>> = batches
+            .iter()
+            .enumerate()
+            .map(|(t, b)| {
+                b.iter()
+                    .map(|s| Sample {
+                        epoch: 0,
+                        id: t as u64,
+                        ..*s
+                    })
+                    .collect()
+            })
+            .collect();
+        let (_, recs) = run(&flat);
+        let Outcome::Released { velocity, .. } = recs[1].outcome else {
+            panic!("{recs:?}")
+        };
+        assert!(velocity[2] > 1.0, "{velocity:?}");
+        // A snap turn or teleport resets it on demand.
+        let mut auth = Authority::default();
+        let adm = admit(1, sample(0, 1, AT, true));
+        auth.resolve(
+            &[Commands::default().make(0, 1, &adm, Some(BOX))],
+            &Scene::new(),
+        );
+        auth.reset_history(0);
+        assert!(auth.hands[0][0].history.is_empty());
+    }
+
+    #[test]
+    fn tracking_loss_freezes_three_ticks_then_lowers_and_needs_a_fresh_grip() {
+        let w = Scene::new();
+        let mut auth = Authority::default();
+        let (mut cmds, mut adm) = (Commands::default(), Admission::default());
+        let mut tick = 0u64;
+        let mut step = |auth: &mut Authority, mut s: Sample, lost: bool| {
+            tick += 1;
+            if lost {
+                s.hands = Some([Hand::untracked(), Hand::untracked()]);
+            }
+            let a = adm.step(tick, vec![Sample { id: tick, ..s }]);
+            let c = cmds.make(0, tick, &a, Some(BOX));
+            auth.resolve(&[c], &w).first().map(|r| r.outcome)
+        };
+        let held = sample(0, 0, AT, true);
+        assert!(matches!(
+            step(&mut auth, held, false),
+            Some(Outcome::Accepted { .. })
+        ));
+        for _ in 0..3 {
+            assert_eq!(step(&mut auth, held, true), Some(Outcome::Frozen));
+            assert_eq!(auth.owner(0, Side::Left), Owner::Biped);
+        }
+        assert_eq!(
+            step(&mut auth, held, true),
+            Some(Outcome::Released {
+                target: Some(BOX),
+                velocity: [0.0; 3],
+                gentle: true
+            })
+        );
+        assert_eq!(auth.owner(0, Side::Left), Owner::Free);
+        // Tracking returns with the grip still down: no edge, no grab.
+        assert_eq!(step(&mut auth, held, false), None);
+        assert_eq!(auth.owner(0, Side::Left), Owner::Free);
+        // Let go, squeeze again.
+        step(
+            &mut auth,
+            Sample {
+                left_grip: false,
+                ..held
+            },
+            false,
+        );
+        assert!(matches!(
+            step(&mut auth, held, false),
+            Some(Outcome::Accepted { .. })
+        ));
+        // A hand back inside the window keeps its hold.
+        step(&mut auth, held, true);
+        assert_eq!(step(&mut auth, held, false), None);
+        assert_eq!(auth.owner(0, Side::Left), Owner::Biped);
+    }
+
+    #[test]
+    fn death_a_vehicle_and_a_level_clear_the_holds_and_their_reservations() {
+        let adm = admit(1, sample(0, 1, AT, true));
+        let w = Scene::new();
+        for cause in [Cause::Death, Cause::Vehicle] {
+            let mut auth = Authority::default();
+            auth.resolve(&[Commands::default().make(0, 1, &adm, Some(BOX))], &w);
+            auth.clear_seat(2, 0, cause);
+            assert_eq!(auth.owner(0, Side::Left), Owner::Free);
+            assert_eq!(auth.log().back().unwrap().outcome, Outcome::Cleared(cause));
+            // Another seat can take it at once.
+            let other = Commands::default().make(1, 3, &adm, Some(BOX));
+            assert!(matches!(
+                auth.resolve(&[other], &w)[0].outcome,
+                Outcome::Accepted { .. }
+            ));
+        }
+        let mut auth = Authority::default();
+        auth.resolve(&[Commands::default().make(0, 9, &adm, Some(BOX))], &w);
+        auth.clear_all(10, Cause::Level);
+        assert_eq!(auth.owner(0, Side::Left), Owner::Free);
+        // Ticks restart with the level.
+        let again = Commands::default().make(0, 1, &adm, Some(BOX));
+        assert!(matches!(
+            auth.resolve(&[again], &w)[0].outcome,
+            Outcome::Accepted { .. }
+        ));
+    }
+
+    #[test]
+    fn reload_owns_the_hand_against_a_world_grab_until_the_grip_lets_go() {
+        let mut auth = Authority::default();
+        assert!(auth.claim_reload(1, 0, Side::Left, (0, 1)));
+        assert!(!auth.claim_reload(1, 0, Side::Left, (0, 1)), "already owned");
+        assert_eq!(auth.owned(0), [false, false], "reload keeps its gestures");
+        let adm = admit(2, sample(0, 2, AT, true));
+        let c = Commands::default().make(0, 2, &adm, Some(BOX));
+        assert_eq!(
+            auth.resolve(&[c], &Scene::new())[0].outcome,
+            Outcome::Rejected(Reason::Owned)
+        );
+        let up = Commands {
+            grip: [true, false],
+        }
+        .make(0, 3, &admit(3, sample(0, 3, AT, false)), None);
+        assert!(matches!(
+            auth.resolve(&[up], &Scene::new())[0].outcome,
+            Outcome::Released { target: None, .. }
+        ));
+        assert_eq!(auth.owner(0, Side::Left), Owner::Free);
+    }
+
+    /// The right hand thrusting forward fast, the left at rest.
+    fn thrust(id: u64) -> Sample {
+        let t = id as f32 / 30.0;
+        let mut s = sample(0, id, AT, false);
+        s.hands = Some([
+            hand(AT, [0.0; 3]),
+            hand([0.3, -0.3, -0.3 - 3.0 * t], [0.0, 0.0, -3.0]),
+        ]);
+        s
+    }
+
+    fn melee_ticks(owned: [bool; 2]) -> usize {
+        let mut a = Admission::default();
+        (0..12)
+            .filter(|&t| a.step_masked(t, vec![thrust(t)], owned).fired.melee)
+            .count()
+    }
+
+    #[test]
+    fn gestures_are_suppressed_for_an_owning_hand_only() {
+        assert_eq!(melee_ticks([false, false]), 1, "the thrust is a melee");
+        assert_eq!(melee_ticks([true, false]), 1, "a left hold leaves the right's melee");
+        assert_eq!(melee_ticks([false, true]), 0, "a right hold silences its own");
+        // The grab-reload (left grip near the right grip) is the left
+        // hand's: a left hold silences it, a right hold does not.
+        let near = {
+            let mut s = sample(0, 1, AT, true);
+            s.hands = Some([hand([0.3, -0.3, -0.3], [0.0; 3]); 2]);
+            s
+        };
+        let reload = |owned| {
+            Admission::default()
+                .step_masked(1, vec![near], owned)
+                .fired
+                .reload
+        };
+        assert!(reload([false; 2]));
+        assert!(!reload([true, false]));
+        assert!(reload([false, true]));
+    }
+}

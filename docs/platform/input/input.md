@@ -245,6 +245,8 @@ with the recentred hands at the tick's own time, `hand_admit::Admission`;
 fired gesture holds its retail button for `PULSE_TICKS` (two game ticks,
 `Headset::hold_pulses`), the same ticks however fast the host runs:
 
+A hand that holds a world interaction (`hand_command`, [Hand interactions](../../extensions/game/vr-head-look.md#hand-interactions)) feeds its gestures nothing (`Admission::step_masked`).
+
 | Gesture | Fires when | Button |
 |---|---|---|
 | Melee | either hand moves horizontally (forward or sideways, not up or down) faster than `MELEE_SPEED` (2.2 m/s) over `MELEE_DISTANCE` (0.12 m); `MELEE_REFRACTORY` (0.5 s) before the next | B |

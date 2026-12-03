@@ -813,6 +813,28 @@ gesture ticks for one trace) and `hand_aim_glue::tests` (equal facing,
 gestures and pulses for reordered, duplicated and thinned posts, with the
 renderer's scope state changed).
 
+### Hand interactions
+
+A hand's reach for a world object is one recorded command per seat, hand and
+tick (`input::hand_command`), made from the tick's admitted inputs, so the
+same admitted inputs give the same commands and results however the samples
+were posted. Nothing in the game uses it yet beyond its tests; the hand weapon
+swap and the Grunt carry are its first callers.
+
+| Part | Contract |
+|---|---|
+| Command | `Commands::make(seat, tick, &Admitted, target)`: hand, the sim's proposed `Target` (datum and generation), the grip edge (the admitted left grip against the previous tick's: a press and release inside one tick make no edge), the grip pose quantised (`QPose`: 1 cm and a smallest-three `u32` quaternion), validity (position tracked and finite), and the admitted sample's `(epoch, id)` |
+| Authority | `Authority::resolve(&[Command], &dyn World)` once a tick, before the tick's collision queries, in `(seat, hand, sequence)` order (the stable tie-break: the lower seat takes a contested target). It checks, in order: the tick (the same tick again is ignored, an older one is `Late`), the hand is free, a target, a pose within `MAX_LOCAL_REACH` (1.5 m) of the origin, the generation is current (`Stale`), nobody else holds the target (`Claimed`), `World::legal` and `World::reach` (`TooFar`, `Obstructed`: the sim's sweep from the player at canonical scale). Every result is a `Record` in a ring of `LOG_CAP` |
+| Ownership | a hand is `Free`, `Reload`, `Biped`, `Shield` or `Swap`. A held hand refuses a second grab (`Owned`); `claim_reload` takes a free hand for the gun grip, which wins over a world grab. `Authority::owned(seat)` is the hands holding a world interaction |
+| Gestures | `Admission::step_masked(tick, batch, owned)` feeds an owned hand's samples to no gesture: no melee run, no right-hand flick, no left grab, and the hand's history clears so it rearms from neutral at release. The other hand keeps its gestures. A reload owner keeps its own |
+| Tracking loss | the last valid pose is held for `FREEZE_TICKS` (3) ticks (`Frozen`), then the hold ends gently (`Released { gentle: true }`, no velocity). A grip held through the loss has no new edge, so a grab needs a fresh press |
+| Release | the velocity (m/s, recentred frame) from the oldest and newest of the last `HISTORY` (3) accepted poses, clamped to `MAX_RELEASE_SPEED`. A new epoch (a recentre) clears the history; `reset_history` does it for a snap turn or teleport |
+| Clears | `clear_seat` (death, a vehicle) and `clear_all` (a level transfer) release holds and reservations. `Authority` and `Commands` are `Serialize` for snapshots |
+
+Pinned by `input::hand_command::tests` (cadence, duplicate, late and
+reordered samples, two seats on one target, stale grips, recentre, tracking
+loss, clears, gesture suppression).
+
 ### Soft snap
 
 Near an enemy the aim the game uses leans toward it, as a spring, and lets

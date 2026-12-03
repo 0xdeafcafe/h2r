@@ -68,12 +68,28 @@ impl Gestures {
     /// time, never a clock: [`crate::hand_admit`]); `left_grip` is the left
     /// grip's pressed state.
     pub fn step(&mut self, hands: &[Hand; 2], left_grip: bool, now: Duration) -> Fired {
+        self.step_masked(hands, left_grip, now, [false; 2])
+    }
+
+    /// [`step`](Self::step) with the hands in `owned` (left first) held by
+    /// an interaction ([`crate::hand_command`]): an owned hand feeds no
+    /// melee run, the owned right hand feeds no flick, and the owned left
+    /// hand's grip fires no grab. Their history clears, so the hand
+    /// rearms from neutral once it is released. The other hand keeps its
+    /// gestures.
+    pub fn step_masked(
+        &mut self,
+        hands: &[Hand; 2],
+        left_grip: bool,
+        now: Duration,
+        owned: [bool; 2],
+    ) -> Fired {
         let mut fired = Fired::default();
 
         let quiet = self.last_melee.is_none_or(|t| now.saturating_sub(t) >= MELEE_REFRACTORY);
         for (i, h) in hands.iter().enumerate() {
             let speed = (h.v[0] * h.v[0] + h.v[2] * h.v[2]).sqrt();
-            if h.ok & OK_POSITION == 0 || speed < MELEE_SPEED {
+            if owned[i] || h.ok & OK_POSITION == 0 || speed < MELEE_SPEED {
                 self.run[i] = None;
                 continue;
             }
@@ -90,12 +106,12 @@ impl Gestures {
 
         let both = hands.iter().all(|h| h.ok & OK_POSITION != 0);
         let near = both && dist(hands[0].grip.p, hands[1].grip.p) < GRAB_DISTANCE;
-        let grab = left_grip && near;
+        let grab = left_grip && near && !owned[0];
         fired.reload |= grab && !self.grabbing;
         self.grabbing = grab;
 
         let right = &hands[1];
-        if right.ok & OK_ORIENTATION != 0 {
+        if right.ok & OK_ORIENTATION != 0 && !owned[1] {
             let pitch = pitch_deg(right.aim.q);
             if pitch <= -FLICK_DOWN_DEG {
                 self.flick_down.get_or_insert(now);
