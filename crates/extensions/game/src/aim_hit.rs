@@ -58,6 +58,21 @@ impl Ray {
         Some(Ray { start, delta: aim.map(|v| v / len * scale), flags, ignore: [root & 0xffff, u32::MAX] })
     }
 
+    /// The same ray starting `by` world units along it, its reach that much
+    /// shorter; `None` when that leaves no reach.
+    pub fn past(&self, by: f32) -> Option<Ray> {
+        let len = self.length();
+        if !(len > by) {
+            return None;
+        }
+        let k = by / len;
+        Some(Ray {
+            start: [0, 1, 2].map(|i| self.start[i] + self.delta[i] * k),
+            delta: self.delta.map(|v| v * (1.0 - k)),
+            ..*self
+        })
+    }
+
     pub fn length(&self) -> f32 {
         self.delta.iter().map(|v| v * v).sum::<f32>().sqrt()
     }
@@ -284,18 +299,40 @@ pub fn cast(mem: &mut runtime::ffi::MemoryGuard<'_>, ray: &Ray) -> Option<f32> {
         return None;
     }
     let world = WORLD.get_or_init(|| CollisionWorld::new(&EPOCH));
-    match query::trace(&mut **mem, world, ray.start.map(f32::to_bits), ray.delta.map(f32::to_bits), ray.flags, ray.ignore) {
-        Ok(hit) => Some(reach(hit.hit_type, f32::from_bits(hit.fraction), ray.length())),
+    let mut trace = |r: &Ray| match query::trace(&mut **mem, world, r.start.map(f32::to_bits), r.delta.map(f32::to_bits), r.flags, r.ignore) {
+        Ok(hit) => Some(reach(hit.hit_type, f32::from_bits(hit.fraction), r.length())),
         Err(why) => {
             logging::error_once!(target: "aim_hit", "a cast was declined ({}); the reticle stands at its stub distance", why.name());
             None
         }
+    };
+    let d = trace(ray)?;
+    // A hit this close is the unit's own held weapon, which the cast does
+    // not ignore and which sways in and out of the ray: cast again from
+    // past it (seen with vr.rig: one held ray alternating 0.03 and 9.35).
+    match ray.past(NEAR) {
+        Some(on) if d < NEAR => trace(&on).map(|e| NEAR + e),
+        _ => Some(d),
     }
 }
+
+/// Hits nearer than this, world units (0.25, about 0.76 m), are taken as
+/// the unit's own weapon and cast past ([`cast`]).
+pub const NEAR: f32 = 0.25;
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_ray_past_a_near_hit_starts_further_on_and_reaches_the_same_end() {
+        let r = Ray::new([0.0; 3], [1.0, 0.0, 0.0], 10.0, 0, 7).unwrap();
+        let p = r.past(NEAR).unwrap();
+        assert_eq!(p.start, [NEAR, 0.0, 0.0]);
+        assert!((p.length() - (10.0 - NEAR)).abs() < 1e-5);
+        assert_eq!(p.ignore, r.ignore);
+        assert!(Ray::new([0.0; 3], [1.0, 0.0, 0.0], 0.1, 0, 7).unwrap().past(NEAR).is_none());
+    }
 
     #[test]
     fn a_ray_is_the_aim_times_the_reach_from_the_eye() {

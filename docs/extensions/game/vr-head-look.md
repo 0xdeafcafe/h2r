@@ -293,7 +293,9 @@ blend is our reading of `0x1a4c00`, not the shot itself: the shot's own
 target point (`0x1a6a80`) and bend clamp are not ported, so a prediction that
 misses the fired shot is a bug in `blend_toward`'s inputs, not a second aim.
 
-#### Dual wield
+#The aim casts (`aim_hit::cast`) look past a hit nearer than `NEAR` (0.25 world units): the unit's held weapon is not in the cast's ignore list and sways in and out of a ray from the hand or eye, which made one held ray alternate between a 0.03 and a 9 unit hit.
+
+### Dual wield
 
 With a left weapon (`Unit::LEFT_WEAPON_INDEX` names a weapon in the unit's
 slots) the reticle is drawn twice. `aim_hit::left_shot` is the right shot's
