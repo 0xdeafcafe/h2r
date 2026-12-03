@@ -707,10 +707,35 @@ pub(crate) fn record_post(key: ViewKey, params: frame_scene::late::PostParams, c
     })
 }
 
-/// Adds `item` to the open view's effects, after those it has. `Err` when
-/// no view is open.
+/// Whether the effects being drawn are the game view's sorted rows
+/// ([`set_world_effects`]).
+static WORLD_EFFECTS: AtomicBool = AtomicBool::new(false);
+
+/// Marks the effects drawn from here on as the game view's sorted rows
+/// (`one_frame::effects::draw`, the rows the dispatch at `0x0002c19a`
+/// draws) or, off, as the open view's.
+pub(crate) fn set_world_effects(on: bool) {
+    WORLD_EFFECTS.store(on, Ordering::Relaxed);
+}
+
+/// Adds `item` to its view's effects, after those it has. `Err` when no
+/// view is open. The game view's sorted rows are drawn after its first
+/// person opened a view (`one_frame::late`), which in the game they
+/// precede: they are the world's and go to the game view
+/// ([`SceneBuilder::push_world_effect`]). Anything else goes to the open
+/// view: the first person's own rows, and the flare pass, which the game
+/// draws after the first person.
 pub fn push_effect(item: frame_scene::effect::EffectItem) -> Result<(), frame_scene::BuildError> {
-    with_step(|step| step.builder.push_effect(item))
+    let world = WORLD_EFFECTS.load(Ordering::Relaxed);
+    with_step(|step| push_effect_into(&mut step.builder, item, world))
+}
+
+fn push_effect_into(
+    builder: &mut SceneBuilder,
+    item: frame_scene::effect::EffectItem,
+    world: bool,
+) -> Result<(), frame_scene::BuildError> {
+    if world { builder.push_world_effect(item) } else { builder.push_effect(item) }
 }
 
 /// Runs `f` with the scene being written and its open view (`None`
@@ -1023,6 +1048,28 @@ mod tests {
             near: 0.1,
             far: 100.0,
         }
+    }
+
+    /// The game view's sorted effects and flares are drawn after its first
+    /// person opened a view: a projectile's contrail or light volume goes
+    /// to the game view, drawn with the world's camera and depth; the first
+    /// person's own rows (and the flare pass) go to the open view. Pushed to the open view,
+    /// a bolt was drawn under the first person's projection: missing or a
+    /// dark streak in first person, right in third person or the death cam.
+    #[test]
+    fn world_effects_drawn_after_the_first_person_opens_go_to_the_game_view() {
+        use frame_scene::effect::{EffectItem, EffectMaterial, Ribbon};
+        let mut b = SceneBuilder::default();
+        b.begin(SceneId::default());
+        b.open_view(game(0), camera()).unwrap();
+        b.open_view(ViewKey { kind: ViewKind::FirstPerson, ..game(0) }, camera()).unwrap();
+        let material = EffectMaterial { bitmap: 0xe000_0002, image: 0, blend: 3, flags: 0, map_flags: 0 };
+        let ribbon = |effect| EffectItem::Ribbon(Ribbon { effect, vertices: vec![0; 48], stride: 24, material });
+        push_effect_into(&mut b, ribbon(1), true).unwrap();
+        push_effect_into(&mut b, ribbon(2), false).unwrap();
+        let s = b.seal(Stamp::default()).unwrap();
+        assert_eq!(s.views[0].effects.items(), [ribbon(1)], "the bolt's ribbon is the game view's");
+        assert_eq!(s.views[1].effects.items(), [ribbon(2)], "the weapon's own row stays in the first person's");
     }
 
     /// The first game view's clear is the frame's opening clear, and a

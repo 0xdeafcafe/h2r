@@ -186,8 +186,13 @@ pub(super) async fn draw(cx: &Cx, view: u8, first_person: u32) -> Result<(), Ent
     for (first, end, owner) in [(first_person, end, None), (0, first_person, Some(view))] {
         // The first person's rows are the weapon's own effects: their
         // particles are placed from this view's camera and ride with the gun.
+        // The main view's rows are the world's (projectiles' contrails and
+        // light volumes): they go to the game view, though the first
+        // person has opened its view by now (`crate::scene_step::push_effect`).
         crate::native_particle_walk::set_origin(owner);
+        crate::scene_step::set_world_effects(owner.is_none());
         let rows = draw_rows(cx, first, end).await;
+        crate::scene_step::set_world_effects(false);
         crate::native_particle_walk::set_origin(None);
         drawn += rows?;
     }
