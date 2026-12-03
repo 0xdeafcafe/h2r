@@ -899,10 +899,10 @@ The transform moves the skinned palette before layer 1 and layer 3 copy it.
 |---|---|
 | Two-handed weapon | Both arms keep their retail pose relative to the gun, including the support arm with left tracking lost. |
 | Arm override | `Hide` and `HideUntracked` collapse the selected arm nodes to one point. The left set is `l_*` (graph flag `0x20`). The Chief’s left region also contains right fingers. The private pose feeds the inverse bind, blends and section remaps. |
-| Dual wield | Both guns follow the right controller. The left gun keeps its own retail dual animation and the left reticle uses its own ray. |
+| Dual wield | The right gun (slot 0) follows the right controller. The left gun (slot 1, the weapon object `hand_pose::Kind::LeftWeapon` names, so crossed hands keep each gun with its own hand) follows the left controller while that hand is tracked: `hand_pose::current_left_grip` places its own root with its own measured grip mirrored across the gun's left axis (`Grip::mirrored`: contact point and barrel axis Y negated, roll negated, the physical muzzle unchanged), from `DrawHands::left`. With the left hand untracked, or `Grip::left_gun` = `LeftGun::WithRight`, the left gun takes the right gun's transform. The arms stay rigid on the right gun. Render only: shot rays, the reticle points and the sim do not read the left placement. The left gun keeps its own retail dual animation and the left reticle uses its own ray. |
 | Look-down body | Hidden during placement. Releasing the right hand restores the retail body and rows together. |
 | Muzzle flash | `particle_set::first_person_camera` moves births through the inverse of the extract’s transform. Tracers start at the simulated muzzle. |
-| Hand samples | The tick enables hand aim. The draw samples both hands together. A sample with an unusable right hand releases placement. |
+| Hand samples | The tick enables hand aim. The draw samples both hands together (`hand_aim_glue::draw_hand`: `right` and `left` each `None` unless both pose bits are valid). A sample with an unusable right hand releases placement. An absent left hand beside a tracked right one is `ok` 0 in the sample and leaves the right gun alone. |
 
 | Projection of a part with auxiliary depth | Rows |
 |---|---|

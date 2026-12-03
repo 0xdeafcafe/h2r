@@ -11,6 +11,18 @@ pub enum ArmPolicy {
     HideUntracked,
 }
 
+/// Where a dual-wielded left gun is drawn. The slot 1 gun is a separate
+/// weapon object; render only, shot rays never read it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LeftGun {
+    /// At the left controller with the mirrored grip while it is tracked;
+    /// with the right gun's transform while it is not.
+    #[default]
+    LeftHand,
+    /// Always with the right gun's transform.
+    WithRight,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Side {
     Left,
@@ -40,6 +52,7 @@ pub struct Grip {
     pub roll_deg: f32,
     pub left_arm: ArmPolicy,
     pub right_arm: ArmPolicy,
+    pub left_gun: LeftGun,
 }
 
 impl Default for Grip {
@@ -51,6 +64,26 @@ impl Default for Grip {
             roll_deg: 0.,
             left_arm: ArmPolicy::Rigid,
             right_arm: ArmPolicy::Rigid,
+            left_gun: LeftGun::LeftHand,
+        }
+    }
+}
+
+impl Grip {
+    /// The grip a left hand takes on the slot 1 gun: retail reparents that
+    /// gun's root to `l_hand` with local Y negated, so the contact point,
+    /// barrel axis and roll mirror across the gun's own left axis. The tip
+    /// is a physical point on the unmirrored model and stays.
+    pub fn mirrored(&self) -> Self {
+        let flip = |mut v: [f32; 3]| {
+            v[1] = -v[1];
+            v
+        };
+        Self {
+            point: flip(self.point),
+            axis: flip(self.axis),
+            roll_deg: -self.roll_deg,
+            ..*self
         }
     }
 }

@@ -148,8 +148,7 @@ pub fn parse_immersive(body: &[u8]) -> Option<ImmersivePose> {
     let mut parsed = serde_json::from_slice::<ImmersiveBody>(body).ok()?;
     if let Some(hands) = parsed.pose.hands.as_mut() {
         for h in hands.iter_mut().filter(|h| !h.valid()) {
-            let still = input::hands::Pose { q: [0.0, 0.0, 0.0, 1.0], p: [0.0; 3] };
-            *h = input::hands::Hand { grip: still, aim: still, ..Default::default() };
+            *h = input::hands::Hand::untracked();
         }
     }
     (parsed.mode == "immersive" && parsed.pose.valid()).then_some(parsed.pose)

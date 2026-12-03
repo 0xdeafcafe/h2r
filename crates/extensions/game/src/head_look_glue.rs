@@ -320,7 +320,10 @@ fn vr_hands_set(params: VrHandsSetParams, now: std::time::Instant) -> Result<(),
         return Err("a pad number is not finite".into());
     }
     // Checked before either lands, so a bad request changes nothing.
-    let hands = params.hands.map(|h| h.map(from_wire));
+    // A hand that says `ok` 0 is untracked, as the headset's post takes it
+    // (`head_pose_server::parse_immersive`): it needs no usable quaternion,
+    // so one tracked hand and one absent one inject together.
+    let hands = params.hands.map(|h| h.map(|w| input::hands::untracked_if_absent(from_wire(w))));
     if hands.is_some_and(|h| !h.iter().all(input::hands::Hand::valid)) {
         return Err("a hand has a non-finite number or a zero quaternion".into());
     }

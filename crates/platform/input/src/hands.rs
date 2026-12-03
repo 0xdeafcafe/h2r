@@ -60,6 +60,12 @@ impl Pose {
 }
 
 impl Hand {
+    /// A hand that is not tracked: `ok` 0 at the identity, no motion.
+    pub fn untracked() -> Self {
+        let still = Pose { q: [0.0, 0.0, 0.0, 1.0], p: [0.0; 3] };
+        Self { grip: still, aim: still, ..Self::default() }
+    }
+
     /// Whether every number is usable: finite, quaternions non-zero.
     pub fn valid(&self) -> bool {
         self.grip.valid()
@@ -126,6 +132,14 @@ static SLOT: Mutex<Option<Latched>> = Mutex::new(None);
 
 fn slot() -> std::sync::MutexGuard<'static, Option<Latched>> {
     SLOT.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// A hand posted with `ok` 0 (no valid position or orientation) is
+/// untracked whatever numbers it carries, so a tracked hand and an absent
+/// one encode in one sample; a hand claiming a valid part keeps its numbers
+/// and [`Hand::valid`] judges them.
+pub fn untracked_if_absent(hand: Hand) -> Hand {
+    if hand.ok & (OK_POSITION | OK_ORIENTATION) == 0 { Hand::untracked() } else { hand }
 }
 
 /// Latches `hands` as arriving now. Hands with an unusable number are
@@ -224,6 +238,21 @@ mod tests {
         assert_eq!(latched(t0).unwrap().hands[0], hand([1.0, 0.0, 0.0], [0.0; 3]));
         clear();
         assert!(current().is_none());
+    }
+
+    #[test]
+    fn an_absent_hand_encodes_beside_a_tracked_one() {
+        let _g = lock();
+        clear();
+        let good = hand([0.0; 3], [0.0; 3]);
+        let absent = Hand { ok: 0, ..Hand::default() };
+        assert!(!absent.valid(), "zero quaternions as posted");
+        assert!(set([untracked_if_absent(absent), good]));
+        assert_eq!(current().unwrap()[0], Hand::untracked());
+        let mut claims = absent;
+        claims.ok = OK_POSITION;
+        assert_eq!(untracked_if_absent(claims), claims, "a claimed part is judged, not replaced");
+        clear();
     }
 
     #[test]

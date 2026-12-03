@@ -64,6 +64,14 @@ fn right_weapon_root(rows: &[ModelRoot], unit: u32, right: Option<u32>) -> Optio
         && r.root.is_finite()).map(|r| r.root)
 }
 
+/// The dual-wielded left gun's row: the slot 1 weapon object, found by
+/// its identity (not by which side it is drawn on), so crossed hands keep
+/// each gun's own hand. Needs the right weapon, or it is no dual wield.
+fn left_weapon_row(rows: &[ModelRoot], unit: u32, right: Option<u32>) -> Option<&ModelRoot> {
+    right?;
+    rows.iter().find(|r| Kind::from_owner(r.moved, r.owner, unit, right) == Kind::LeftWeapon && r.root.is_finite())
+}
+
 /// The transparents' layer, drawn at its template's level 0 (`0x00040fbe`).
 const SORTED_LAYER: u8 = 15;
 
@@ -159,11 +167,23 @@ fn extract(
     let roots = model_roots(m)?;
     let right = right_weapon(m, body);
     let weapon_root = right_weapon_root(&roots, owner, right);
-    let measured = right.and_then(|h| objects.body(m, h).ok())
-        .and_then(|b| m.u32(b).ok())
-        .and_then(|def| set?.weapon_grips.get(&(def as u16)));
-    let grip = measured.filter(|_| weapon_root.is_some()).copied().unwrap_or_default();
+    let measured = |handle: Option<u32>| {
+        handle.and_then(|h| objects.body(m, h).ok())
+            .and_then(|b| m.u32(b).ok())
+            .and_then(|def| set?.weapon_grips.get(&(def as u16)).copied())
+    };
+    let grip = measured(right).filter(|_| weapon_root.is_some()).unwrap_or_default();
     let gun = hand_pose::current_grip(&camera, weapon_root.as_ref(), &grip);
+    // Slot 1 follows the left controller with its own mirrored grip while the
+    // left hand is tracked; otherwise it keeps the right gun's transform.
+    let left_gun = left_weapon_row(&roots, owner, right).zip(gun.as_ref()).and_then(|(row, _)| {
+        let grip = measured(Some(row.owner)).unwrap_or_default();
+        hand_pose::current_left_grip(&camera, Some(&row.root), &grip)
+    });
+    let placement_of = |kind: Kind| match kind {
+        Kind::LeftWeapon => left_gun.as_ref().or(gun.as_ref()),
+        _ => gun.as_ref(),
+    };
     if let Some(mut aux) = builder.open().and_then(|(_, view)| view.aux_depth) {
         aux.at_hand = gun.is_some();
         builder.set_aux_depth(aux).map_err(|_| Refusal::Layout)?;
@@ -256,7 +276,7 @@ fn extract(
                 if let (Some(lighting), Some(of)) = (object.lighting.as_mut(), shaders.get(&handle)) {
                     super::functions::give(m, scene.tags, of, lighting);
                 }
-                if let Some(placement) = &gun {
+                if let Some(placement) = placement_of(kind) {
                     if let Some(row) = roots.iter().find(|r| r.owner == handle && r.model == model && r.moved)
                         && let Some(n) = set.and_then(|s| s.node_count(model))
                     {
@@ -291,7 +311,7 @@ fn extract(
             .ok_or(Refusal::ObjectModel(ObjectModelRefusal::FirstPersonItems))?;
         let mut rows = object_nodes::node_rows(&mem, address)
             .map_err(|_| Refusal::Palette(PaletteRefusal::NodeRows { record: address }))?;
-        if let Some(placement) = &gun {
+        if let Some(placement) = placement_of(kind) {
             // These are the final draw rows. The private pose already went through
             // side hiding, inverse bind, blends, remaps and rigid section selection.
             hand_pose::apply_rows(&placement.x, &mut rows);
@@ -397,6 +417,69 @@ mod tests {
         assert_eq!((left.scale, left.forward, left.left, left.up), (0., [0.; 3], [0.; 3], [0.; 3]));
         assert_eq!(left.position, p.retail_grip.position);
         assert!(original.bytes.iter().all(|&b| b == 0x3f));
+    }
+
+    /// A dual wield frame: the left gun's root mirrored at the left hand.
+    fn dual_setup() -> (frame_scene::Camera, ModelRoot, ModelRoot, ModelRoot) {
+        let camera = frame_scene::Camera { position: [1., 2., 3.], forward: [1., 0., 0.], up: [0., 0., 1.],
+            fov: 1., projection_xy: None, near: 0.1, far: 100., viewport: [0, 0, 480, 640] };
+        const UNIT: u32 = 0xe001_0001;
+        (camera, row(UNIT, true, [0., 0., 0.9]), row(0xe002_0002, true, [0.15, -0.06, 0.92]), row(0xe003_0003, true, [0.15, 0.06, 0.92]))
+    }
+
+    #[test]
+    fn the_left_gun_follows_the_left_hand_and_the_right_gun_the_right() {
+        use hand_pose::{Anchors, Grip, GunHand};
+        let (camera, _, right, left) = dual_setup();
+        let at = |y: f32| GunHand { offset: [0.3, y, -0.2], forward: [1., 0., 0.], up: [0., 0., 1.] };
+        let grip = Grip { point: [0.01, -0.02, 0.], ..Grip::default() };
+        let place = |root: &ModelRoot, hand: &GunHand, grip: &Grip| hand_pose::place(&camera, Anchors::root(Some(&root.root)), Some(hand), true, grip).unwrap();
+        let (r, l) = (place(&right, &at(-0.25), &grip), place(&left, &at(0.25), &grip.mirrored()));
+        let world = |p: &hand_pose::Placement, root: &ModelRoot, g: &Grip| p.x.point(root.root.point(g.point));
+        assert!(world(&r, &right, &grip).iter().zip([1.3, 1.75, 2.8]).all(|(a, b)| (a - b).abs() < 1e-5), "right gun at the right hand");
+        let m = grip.mirrored();
+        assert!(world(&l, &left, &m).iter().zip([1.3, 2.25, 2.8]).all(|(a, b)| (a - b).abs() < 1e-5), "left gun at the left hand, own X");
+        assert_eq!(m.point, [0.01, 0.02, 0.], "the contact mirrors across the gun's left axis");
+        assert!(l.x != r.x, "two guns, two transforms");
+        // Moving only the right hand leaves the left gun's X bit for bit.
+        let _ = place(&right, &at(-0.5), &grip);
+        assert_eq!(l.x, place(&left, &at(0.25), &grip.mirrored()).x);
+    }
+
+    #[test]
+    fn crossed_hands_keep_each_guns_identity() {
+        const UNIT: u32 = 0xe001_0001;
+        let (_, arms, right, left) = dual_setup();
+        // The left gun's row sits right of the right gun's; identity is the object, not the side.
+        let rows = [arms, row(left.owner, true, [0.15, -0.3, 0.92]), row(right.owner, true, [0.15, 0.3, 0.92])];
+        assert_eq!(left_weapon_row(&rows, UNIT, Some(right.owner)).unwrap().owner, left.owner);
+        assert_eq!(right_weapon_root(&rows, UNIT, Some(right.owner)).unwrap().position, [0.15, 0.3, 0.92]);
+        assert!(left_weapon_row(&rows, UNIT, None).is_none(), "no right weapon: no dual wield");
+        assert!(left_weapon_row(&[arms, right], UNIT, Some(right.owner)).is_none(), "a single weapon has no left gun");
+    }
+
+    #[test]
+    fn a_lost_left_hand_falls_back_to_the_right_transform() {
+        use hand_pose::{DrawHands, Grip, GunHand, LeftGun};
+        let (camera, _, _, left) = dual_setup();
+        let hand = |y: f32| GunHand { offset: [0.3, y, -0.2], forward: [1., 0., 0.], up: [0., 0., 1.] };
+        let published = hand(-0.25);
+        hand_pose::set_gun_hand(None);
+        assert!(hand_pose::current_left_grip(&camera, Some(&left.root), &Grip::default()).is_none());
+        hand_pose::set_gun_hand(Some(published));
+        hand_pose::set_provider(Some(|| Some(DrawHands { right: Some(GunHand { offset: [0.3, -0.25, -0.2], forward: [1., 0., 0.], up: [0., 0., 1.] }), left: None })));
+        let _ = hand_pose::current_grip(&camera, None, &Grip::default());
+        assert!(hand_pose::current_left_grip(&camera, Some(&left.root), &Grip::default()).is_none(), "left lost: With right");
+        hand_pose::set_provider(Some(|| Some(DrawHands {
+            right: Some(GunHand { offset: [0.3, -0.25, -0.2], forward: [1., 0., 0.], up: [0., 0., 1.] }),
+            left: Some(GunHand { offset: [0.3, 0.25, -0.2], forward: [1., 0., 0.], up: [0., 0., 1.] }),
+        })));
+        let _ = hand_pose::current_grip(&camera, None, &Grip::default());
+        assert!(hand_pose::current_left_grip(&camera, Some(&left.root), &Grip::default()).is_some(), "left tracked: its own hand");
+        let with_right = Grip { left_gun: LeftGun::WithRight, ..Grip::default() };
+        assert!(hand_pose::current_left_grip(&camera, Some(&left.root), &with_right).is_none(), "With right asks for no left placement");
+        hand_pose::set_provider(None);
+        hand_pose::set_gun_hand(None);
     }
 
     #[test]

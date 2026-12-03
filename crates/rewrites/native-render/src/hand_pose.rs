@@ -3,7 +3,7 @@
 mod defaults;
 mod placement;
 pub use defaults::measured_grip;
-pub use placement::{place, Anchors, ArmPolicy, Grip, Kind, Placement, Side};
+pub use placement::{place, Anchors, ArmPolicy, Grip, Kind, LeftGun, Placement, Side};
 
 use std::sync::Mutex;
 
@@ -28,16 +28,20 @@ pub struct GunHand {
 /// [`set_provider`]).
 pub type Provider = fn() -> Option<DrawHands>;
 
-/// One extrapolated sample for both hands. An untracked right hand releases placement.
+/// One extrapolated sample for both hands. An untracked right hand releases
+/// placement; an untracked left hand is `None`, which sends a dual-wielded
+/// left gun back to the right gun's transform.
 pub struct DrawHands {
     pub right: Option<GunHand>,
-    pub left_tracked: bool,
+    pub left: Option<GunHand>,
 }
 
 struct State {
     hand: Option<GunHand>,
     /// The hand the newest extract placed the gun at (the provider's, else `hand`).
     applied: Option<GunHand>,
+    /// The tracked left hand the newest extract saw (the provider's).
+    applied_left: Option<GunHand>,
     provider: Option<Provider>,
     /// The transform the newest first-person extract applied.
     last: Option<NodeMatrix>,
@@ -49,7 +53,7 @@ struct State {
 }
 
 static STATE: Mutex<State> =
-    Mutex::new(State { hand: None, applied: None, provider: None, last: None, camera: None, grip: None });
+    Mutex::new(State { hand: None, applied: None, applied_left: None, provider: None, last: None, camera: None, grip: None });
 
 /// What the newest first-person extract applied: the retail camera the rows
 /// were composed in, the transform `X`, and where `X` carries the retail
@@ -94,6 +98,7 @@ pub fn set_gun_hand(hand: Option<GunHand>) {
     s.hand = hand.filter(finite);
     if s.hand.is_none() {
         s.applied = None;
+        s.applied_left = None;
         s.last = None;
         s.camera = None;
         s.grip = None;
@@ -182,18 +187,37 @@ pub fn current_grip(camera: &Camera, weapon_root: Option<&NodeMatrix>, grip: &Gr
     };
     // The provider runs outside the lock: it reads other state.
     let sample = published.and_then(|_| provider.and_then(|p| p()));
-    let (hand, left_tracked) = match sample {
-        Some(sample) => (sample.right.filter(finite), sample.left_tracked),
-        None => (published, false),
+    let (hand, left) = match sample {
+        Some(sample) => (sample.right.filter(finite), sample.left.filter(finite)),
+        None => (published, None),
     };
     let mut s = lock();
     s.applied = hand;
-    let placed = place(camera, Anchors::root(weapon_root), hand.as_ref(), left_tracked, grip);
+    s.applied_left = left;
+    let placed = place(camera, Anchors::root(weapon_root), hand.as_ref(), left.is_some(), grip);
     s.last = placed.map(|p| p.x);
     s.camera = placed.map(|_| *camera);
     let from_weapon = weapon_root.is_some_and(|r| r.is_finite());
     s.grip = placed.map(|p| (p.retail_grip, from_weapon));
     placed
+}
+
+/// Where a dual-wielded left gun (slot 1, rooted at `weapon_root`) is drawn
+/// when it follows the left controller: [`current_grip`]'s extract saw a
+/// tracked left hand and a right hand, and `grip` (the left gun's own,
+/// mirrored here) asks for [`LeftGun::LeftHand`]. `None` leaves the gun
+/// with the right gun's transform. The hand names the gun by the weapon
+/// object, so crossed hands keep which gun is which.
+pub fn current_left_grip(camera: &Camera, weapon_root: Option<&NodeMatrix>, grip: &Grip) -> Option<Placement> {
+    let (right, left) = {
+        let s = lock();
+        (s.applied, s.applied_left)
+    };
+    if grip.left_gun != LeftGun::LeftHand {
+        return None;
+    }
+    right?;
+    place(camera, Anchors::root(weapon_root), left.as_ref(), true, &grip.mirrored())
 }
 
 #[cfg(test)]
@@ -335,12 +359,12 @@ mod tests {
         let tick = GunHand { offset: [0.0, 0.1, -0.1], forward: [1.0, 0.0, 0.0], up: [0.0, 0.0, 1.0] };
         set_gun_hand(Some(tick));
         let at_tick = current(&cam, None).unwrap();
-        set_provider(Some(|| Some(DrawHands { right: Some(GunHand { offset: [0.0, 0.3, -0.1], forward: [1.0, 0.0, 0.0], up: [0.0, 0.0, 1.0] }), left_tracked: true })));
+        set_provider(Some(|| Some(DrawHands { right: Some(GunHand { offset: [0.0, 0.3, -0.1], forward: [1.0, 0.0, 0.0], up: [0.0, 0.0, 1.0] }), left: None })));
         let at_draw = current(&cam, None).unwrap();
         assert!(near(at_draw.point(grip(&cam)), [0.0, 0.3, 0.9]), "{:?}", at_draw.point(grip(&cam)));
         assert!(!near(at_draw.point([0.0; 3]), at_tick.point([0.0; 3])), "the draw's hand, not the tick's");
         assert_eq!(last_gun().unwrap().hand.offset, [0.0, 0.3, -0.1]);
-        set_provider(Some(|| Some(DrawHands { right: None, left_tracked: true })));
+        set_provider(Some(|| Some(DrawHands { right: None, left: None })));
         assert!(current(&cam, None).is_none());
         assert!(last_gun().is_none());
         set_provider(Some(|| None));

@@ -54,6 +54,11 @@ pub fn right_hand_usable(hands: Option<[input::hands::Hand; 2]>) -> Option<input
     hands.map(|h| h[1]).filter(|h| h.ok & OK_ORIENTATION != 0 && h.ok & OK_POSITION != 0)
 }
 
+/// Whether the left hand is posted with a usable pose.
+pub fn left_hand_usable(hands: Option<[input::hands::Hand; 2]>) -> Option<input::hands::Hand> {
+    hands.map(|h| h[0]).filter(|h| h.ok & OK_ORIENTATION != 0 && h.ok & OK_POSITION != 0)
+}
+
 /// What the tick needs to know before it aims.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Gates {
@@ -291,6 +296,18 @@ pub fn gun_hand_at(
     Some(input::hand_limits::gun_frame(rig, head, hand.grip.p, hand.aim.q))
 }
 
+/// [`gun_hand_at`] for the left controller: the frame a dual-wielded left
+/// gun (slot 1) is drawn at. Render only; aim never reads it. `None` when
+/// the left hand is not usable, which leaves the gun with the right one.
+pub fn left_gun_hand_at(
+    rig: f32,
+    head: Option<([f32; 4], [f32; 3])>,
+    hands: Option<[input::hands::Hand; 2]>,
+) -> Option<([f32; 3], [f32; 3], [f32; 3])> {
+    let hand = left_hand_usable(hands)?;
+    Some(input::hand_limits::gun_frame(rig, head, hand.grip.p, hand.aim.q))
+}
+
 /// What the first person's extract asks per draw
 /// (`native_render::hand_pose::set_provider`): the gun moves with every
 /// frame, not once a tick.
@@ -300,10 +317,10 @@ fn draw_hand() -> Option<native_render::hand_pose::DrawHands> {
     let rig = native_render::immersive::rig()?;
     let head = native_render::immersive::latch().map(|p| p.head);
     let hands = input::hands::at(Instant::now());
-    let both = OK_ORIENTATION | OK_POSITION;
+    let gun = |(offset, forward, up)| GunHand { offset, forward, up };
     Some(DrawHands {
-        right: gun_hand_at(rig, head, hands).map(|(offset, forward, up)| GunHand { offset, forward, up }),
-        left_tracked: hands.is_some_and(|h| h[0].ok & both == both),
+        right: gun_hand_at(rig, head, hands).map(gun),
+        left: left_gun_hand_at(rig, head, hands).map(gun),
     })
 }
 
@@ -552,6 +569,21 @@ mod tests {
         assert!(right_hand_usable(Some([hand(3), hand(OK_POSITION)])).is_none());
         assert!(right_hand_usable(Some([hand(3), hand(OK_ORIENTATION)])).is_none());
         assert!(right_hand_usable(Some([hand(0), hand(3)])).is_some(), "the left hand is not asked");
+    }
+
+    #[test]
+    fn the_left_gun_frame_comes_from_the_left_hand_alone() {
+        let at = |x: f32| {
+            let pose = Pose { q: [0.0, 0.0, 0.0, 1.0], p: [x, 0.0, -0.4] };
+            Hand { grip: pose, aim: pose, ok: 3, ..Hand::default() }
+        };
+        let (left, right) = (at(-0.2), at(0.2));
+        let l = left_gun_hand_at(0.0, None, Some([left, right])).unwrap();
+        assert_eq!(l, gun_hand_at(0.0, None, Some([right, left])).unwrap(), "the left hand's own pose");
+        assert!(l != gun_hand_at(0.0, None, Some([left, right])).unwrap());
+        assert!(left_gun_hand_at(0.0, None, Some([hand(OK_POSITION), right])).is_none(), "a lost left hand gives none");
+        assert!(gun_hand_at(0.0, None, Some([hand(0), right])).is_some(), "and leaves the right gun");
+        assert!(left_gun_hand_at(0.0, None, None).is_none());
     }
 
     #[test]
