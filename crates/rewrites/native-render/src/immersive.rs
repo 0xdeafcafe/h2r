@@ -104,6 +104,7 @@ pub struct Drawn {
     pub cinematic: bool,
     /// The foveation the readback's NV12 was warped with (set by the
     /// renderer for an NV12 answer; `None` for RGBA rows, drawn size).
+    #[cfg(feature = "gpu")]
     pub warped: Option<gfx::foveation::Foveation>,
 }
 
@@ -283,13 +284,14 @@ pub fn latch_for_draw() -> Option<Drawn> {
     // The main menu uses the cinematic camera and the floating screen.
     let cinematic = state.cinematic || state.menu;
     state.drawn_cinematic = cinematic;
-    state.sample.map(|sample| Drawn { sample, at: std::time::Instant::now(), cinematic, warped: None })
+    state.sample.map(|sample| Drawn { sample, at: std::time::Instant::now(), cinematic, #[cfg(feature = "gpu")] warped: None })
 }
 
 /// The stream's warp for eyes drawn at `render` (each eye) under `sample`:
 /// to the sample's encoded eye with the stock foveation
 /// (`gfx::foveation`, docs/extensions/game/vr-head-look.md "Foveated
 /// encoding"), no warp when the sizes match.
+#[cfg(feature = "gpu")]
 pub fn stream_warp(sample: &Sample, render: (u32, u32)) -> gfx::foveation::Warp {
     let encoded = if sample.encoded.0 > 0 && sample.encoded.1 > 0 { sample.encoded } else { render };
     gfx::foveation::Warp::new(render, encoded)
