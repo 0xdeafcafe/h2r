@@ -187,14 +187,12 @@ pub fn visible_candidate(m: &dyn GuestMemory, light: u32, definition: u32, flags
     Ok(candidate_refusal(m, light, definition, flags)?.is_none())
 }
 
-/// The candidate verdict of the light record at `light`: `inactive` when
-/// [`active`] fails, else [`candidate_refusal`]'s name, else `candidate`.
-/// Its definition and flags are its `+4` datum's tag data and first word,
-/// as [`candidate_rows`] reads them.
+/// The candidate verdict of the light record at `light`:
+/// [`candidate_refusal`]'s name, else `candidate`. [`active`] is left
+/// out: its visible weight (`+0x100`) is the frame's, which a reader at a
+/// tick boundary does not see. Its definition and flags are its `+4`
+/// datum's tag data and first word, as [`candidate_rows`] reads them.
 pub fn candidate_verdict(m: &dyn GuestMemory, light: u32) -> Result<&'static str> {
-    if !active(m, light)? {
-        return Ok("inactive");
-    }
     let definition = tag(m, ptr(m, TAGS)?, m.u32(at(light, 4)?)?)?;
     let flags = m.u32(definition)?;
     Ok(candidate_refusal(m, light, definition, flags)?.unwrap_or("candidate"))

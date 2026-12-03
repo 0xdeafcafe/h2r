@@ -70,7 +70,8 @@ pub struct GuestLight {
     /// lists did not read).
     pub listed: Option<bool>,
     /// `0x00031590`'s verdict (`visible::candidate_verdict`): `candidate`,
-    /// `inactive`, or the test that drops it; `None` when it did not read.
+    /// or the test that drops it (`active` left out: its `+0x100` is the
+    /// frame's); `None` when it did not read.
     pub candidate: Option<&'static str>,
     /// Its row of the main view's history, `None` when it holds none.
     pub ranked: Option<Ranked>,

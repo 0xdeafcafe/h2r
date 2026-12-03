@@ -127,11 +127,15 @@ frame's light fields `0x000c12d0` measure the camera's distance to),
 
 `candidate` is the visible-light candidate test `0x00031590`'s verdict
 on the light now (`light_gather::visible::candidate_verdict`):
-`candidate`, `inactive` (not lit, or its intensity, visible weight or
-colours below their thresholds), or the first test that drops it:
-`owner` (definition bit `0x20` and not the local first-person owner, or
-bit `0x40` and that owner), `render_mode`, `unclustered`, `lights_off`,
-`engine`, `shape`. `ranked` is the light's row of the main view's light
+`candidate`, or the first test that drops it: `owner` (definition bit
+`0x20` and not the local first-person owner, or bit `0x40` and that
+owner), `render_mode`, `unclustered`, `lights_off`, `engine`, `shape`
+(`0x000c17f0`: a sphere whose scaled radius, definition `+0x18` times
+`+0xc4`, is not above `[0x0045dbdc]`, or a volume too small). The `active`
+test before them is left out: it reads the visible weight `+0x100`,
+which the frame writes and a tick boundary reads as 0. A zero-radius
+light such as 06b's plasma grenade stick light (`ligh` radius 0, its
+lens flare its only picture) is `shape`, as in retail. `ranked` is the light's row of the main view's light
 history (`0x005234e8`, as the last frame's ranking `0x0004ac30` left
 it; `null` when the history holds none): `row` (the draw order),
 `weight` (the faded weight), `priority`, `root_owner`, `keep`
