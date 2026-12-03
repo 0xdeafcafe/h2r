@@ -941,6 +941,9 @@ pub(crate) fn walk_eyes(
     // firing ray's hit, each eye placing them through its own pose
     // (`crate::immersive::hud_placement`, read by the overlay stage).
     let mut scopes = [None; 2];
+    // Every frustum test of both eyes' walks reads one volume, the union
+    // of the eyes as drawn (`crate::immersive::cull_camera_or`).
+    crate::immersive::set_walk_cover(immersive.map(|_| crate::immersive::cull_cover(&pair)));
     if let Some(pose) = immersive {
         // Reticle, markers and scope are seen along the retail camera.
         let base = crate::immersive::sight_camera(&camera);
@@ -1014,6 +1017,7 @@ pub(crate) fn walk_eyes(
         }
     }
     crate::immersive::set_walk_camera(None);
+    crate::immersive::set_walk_cover(None);
     crate::immersive::set_eye(None);
     crate::immersive::end_layered();
     report.unwrap()

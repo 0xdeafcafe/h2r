@@ -139,6 +139,8 @@ struct State {
     drawn_rig: Option<DrawnRig>,
     /// The camera the walk in progress draws with ([`set_walk_camera`]).
     walk_camera: Option<RenderCamera>,
+    /// The drawn eyes' cull cover for the walk in progress ([`set_walk_cover`]).
+    walk_cover: Option<RenderCamera>,
 }
 
 /// What an immersive walk drew from: the retail camera, the base the eyes
@@ -172,7 +174,7 @@ pub fn has_aim_point() -> bool {
 }
 
 static STATE: Mutex<State> =
-    Mutex::new(State { sample: None, drawn_cinematic: false, chase: false, menu: false, cinematic: false, zoomed: false, extent: DEFAULT_EXTENT, encoded: DEFAULT_EXTENT, aim: None, aim_left: None, eye: None, hud: [None; 2], layered: Layered::NONE, drawn_layered: Layered::NONE, rig: None, retail_position: None, drawn_rig: None, walk_camera: None });
+    Mutex::new(State { sample: None, drawn_cinematic: false, chase: false, menu: false, cinematic: false, zoomed: false, extent: DEFAULT_EXTENT, encoded: DEFAULT_EXTENT, aim: None, aim_left: None, eye: None, hud: [None; 2], layered: Layered::NONE, drawn_layered: Layered::NONE, rig: None, retail_position: None, drawn_rig: None, walk_camera: None, walk_cover: None });
 
 /// Which parts of an immersive frame are drawn on layers of their own
 /// instead of into the eyes (docs/extensions/game/vr-head-look.md, "HUD in
@@ -480,9 +482,19 @@ pub fn pose_eyes(base: &RenderCamera, pose: &ImmersivePose) -> [RenderCamera; 2]
     eyes_in(base, pose, cinematic())
 }
 
+/// The least near distance [`cover`] gives, world units: the near plane
+/// sits at the eyes, but a lens needs a positive near.
+pub const COVER_NEAR_FLOOR: f32 = 1e-3;
+
+/// What [`cull_cover`] widens the drawn eyes' cover by on every side,
+/// radians, past the eyes' own overscan: the box tests' rounding.
+pub const CULL_MARGIN: f32 = 2.0 * std::f32::consts::PI / 180.0;
+
 /// One camera whose frustum holds both eyes' frusta: looking along the
 /// eyes' mean forward, symmetric, with the tangents that bound every
-/// corner ray of both eyes, set back until both origins sit inside. The
+/// corner ray of both eyes, set back until both origins sit inside, its
+/// near plane through the nearer eye (no nearer than
+/// [`COVER_NEAR_FLOOR`], no farther than the eyes' own near). The
 /// gather's flood and cull read it in place of the single camera.
 pub fn cover(eyes: &[RenderCamera; 2]) -> RenderCamera {
     let (Some(b0), Some(b1)) = (basis(&eyes[0]), basis(&eyes[1])) else { return eyes[0] };
@@ -512,14 +524,29 @@ pub fn cover(eyes: &[RenderCamera; 2]) -> RenderCamera {
         let o = [0, 1, 2].map(|i| e.position[i] - mid[i]);
         back = back.max((dot(o, r).abs() / tx).max(dot(o, u).abs() / ty) - dot(o, f));
     }
+    let position = axpy(-back, f, mid);
+    // The eyes' depth along the cover: the near plane goes through the
+    // nearer, so nothing between the set-back origin and the eyes is cut.
+    let at_eyes = eyes.iter().map(|e| dot([0, 1, 2].map(|i| e.position[i] - position[i]), f)).fold(f32::MAX, f32::min);
+    let own = eyes[0].near.min(eyes[1].near);
     RenderCamera {
-        position: axpy(-back, f, mid),
+        position,
         forward: f,
         up: u,
         fov: 2.0 * ty.atan(),
         projection_xy: Some([1.0 / tx, 1.0 / ty, 0.0, 0.0]),
+        near: at_eyes.min(own).max(COVER_NEAR_FLOOR),
         ..eyes[0]
     }
+}
+
+/// The camera a walk's frustum tests read: the [`cover`] of the eyes as
+/// drawn (their tracked poses and overscanned fields, the pair
+/// `frame_graph::walk_eyes` draws), widened by [`CULL_MARGIN`]. One
+/// volume for both eyes and the scope ring inside them
+/// (docs/extensions/game/vr-head-look.md, "Culling").
+pub fn cull_cover(eyes: &[RenderCamera; 2]) -> RenderCamera {
+    crate::camera::margin_camera(cover(eyes), CULL_MARGIN)
 }
 
 /// The base camera for this present: `retail`, the rig heading while hand
@@ -851,6 +878,29 @@ pub fn walk_camera_or(planned: RenderCamera) -> RenderCamera {
     lock().walk_camera.unwrap_or(planned)
 }
 
+/// The camera the eye walk in progress draws with, `None` outside one:
+/// the lens an occlusion test projects onto that eye's depth by. The
+/// eye's rows are its camera's as is (`frame_graph::view_inputs`), so no
+/// display factor applies.
+pub fn walking_camera() -> Option<RenderCamera> {
+    lock().walk_camera
+}
+
+/// The drawn eyes' [`cull_cover`] for the walk in progress, `None`
+/// outside an immersive walk.
+pub fn set_walk_cover(cover: Option<RenderCamera>) {
+    lock().walk_cover = cover;
+}
+
+/// `planned` for a frustum test a stage makes from a camera the scene
+/// carried: while an eye walks, the drawn eyes' [`cull_cover`] instead,
+/// so a box either eye (or its scope ring) can see is kept. An occlusion
+/// test reads the walking eye's own camera ([`walk_camera_or`]): the
+/// pyramid it reads is that eye's depth.
+pub fn cull_camera_or(planned: RenderCamera) -> RenderCamera {
+    lock().walk_cover.unwrap_or(planned)
+}
+
 /// The HUD placement of the eye being walked; `None` in the floating
 /// draw, where the HUD stays on the screen as retail draws it.
 pub fn hud_placement() -> Option<HudPlacement> {
@@ -1094,6 +1144,58 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// The head turned 45 degrees left of the game's facing, near a wall:
+    /// a box just inside either eye's edge, outside the retail camera's
+    /// frustum, and a box nearer the eyes than the retail near plane are
+    /// kept by the walk's frustum ([`cull_camera_or`], the drawn eyes'
+    /// [`cull_cover`]); outside a walk the retail camera culls them.
+    #[test]
+    fn a_box_inside_either_drawn_eye_but_outside_the_retail_camera_is_kept() {
+        use crate::cull::Frustum;
+        use crate::world::Aabb;
+        let _g = frame_types::world_scale::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        frame_types::world_scale::set(1.0);
+        let retail = RenderCamera { projection_xy: None, fov: 70f32.to_radians(), ..retail() };
+        let (s, c) = (22.5f32.to_radians().sin(), 22.5f32.to_radians().cos());
+        let turned = [0.0, s, 0.0, c];
+        let mut pose = pose();
+        pose.eyes = pose.eyes.map(|(_, p, fov)| (turned, p, fov));
+        let pair = eyes(&retail, &pose);
+        let tiny = |p: [f32; 3]| Aabb { min: p.map(|v| v - 0.005), max: p.map(|v| v + 0.005) };
+        let sides = |cam: &RenderCamera, b: &Aabb| Frustum::sides(&cam.view_projection()).may_see(b);
+        let whole = |cam: &RenderCamera, b: &Aabb| Frustum::from_view_projection(&cam.view_projection()).may_see(b);
+        // Points just inside each eye's four edges, 0.5 to 20 units out.
+        let mut aside = [0usize; 2];
+        let mut boxes = Vec::new();
+        for (n, e) in pair.iter().enumerate() {
+            for ndc in [[-0.97, 0.0], [0.97, 0.0], [0.0, -0.97], [0.0, 0.97], [-0.97, 0.97], [0.97, -0.97]] {
+                let (o, d) = e.ray(ndc);
+                for t in [0.5, 3.0, 20.0] {
+                    let b = tiny(axpy(t, d, o));
+                    assert!(whole(e, &b), "inside eye {n} at {ndc:?} {t}");
+                    if !sides(&retail, &b) {
+                        aside[n] += 1;
+                        boxes.push(b);
+                    }
+                }
+            }
+        }
+        assert!(aside[0] > 0 && aside[1] > 0, "each eye sees past the retail camera: {aside:?}");
+        // Nearer the eyes than the retail near (0.0625), straight ahead.
+        let near = tiny(axpy(0.02, pair[0].forward, pair[0].position));
+        set_walk_cover(None);
+        assert!(boxes.iter().all(|b| !sides(&cull_camera_or(retail), b)), "the retail camera culls them");
+        set_walk_cover(Some(cull_cover(&pair)));
+        let cull = cull_camera_or(retail);
+        set_walk_cover(None);
+        for b in &boxes {
+            assert!(sides(&cull, b) && whole(&cull, b), "kept: {b:?}");
+        }
+        assert!(whole(&cull, &near), "the near plane is at the eyes");
+        assert!(!whole(&RenderCamera { near: retail.near, ..cover(&pair) }, &near), "a retail near would cut it");
+        assert!(cull.near < retail.near && cull.near >= COVER_NEAR_FLOOR);
     }
 
     /// The base tests share the chase, cinematic and rig statics.

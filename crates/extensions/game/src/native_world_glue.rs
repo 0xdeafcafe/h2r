@@ -424,7 +424,7 @@ impl Host for Glue {
     }
 
     fn draw_scene(&self, mem: &dyn GuestMemory, scene: &frame_scene::FrameScene,
-        view: &frame_scene::View, placements: &[u16]) {
+        view: &frame_scene::View, placements: &[u16], select: Option<RenderCamera>) {
         let ready = {
             let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
             // BSP residency is published at the frame boundary. A loading
@@ -435,7 +435,7 @@ impl Host for Glue {
             ready
         };
         let cull_camera = native_render::camera::display_camera(view.camera, projection_factor());
-        let frustum = GpuWorld::draw_frustum(&cull_camera.view_projection(), true);
+        let frustum = GpuWorld::draw_frustum(&select.unwrap_or(cull_camera).view_projection(), true);
         let owners = scene.clusters_of(view).iter().map(|&id| Owner::Cluster(id.into()))
             .chain(placements.iter().map(|&id| Owner::Instance(id.into())));
         let bounds = ready.part_bounds.read().unwrap_or_else(|e| e.into_inner());
@@ -1082,11 +1082,16 @@ impl native_render::stage::Stage for WorldPass {
             (&t.device, &level.view)
         });
         // The pyramid's screen: the lens into the request's rectangle.
-        let lens = native_render::camera::display_camera(self.camera, projection_factor());
+        // While an eye walks (docs/extensions/game/vr-head-look.md,
+        // "Culling"): the pyramid is that eye's depth, so the occlusion lens
+        // is the eye's camera, and the frustum is both drawn eyes' cover.
+        let lens = native_render::immersive::walking_camera()
+            .unwrap_or_else(|| native_render::camera::display_camera(self.camera, projection_factor()));
+        let cull_camera = native_render::immersive::cull_camera_or(self.cull_camera);
         let [x, y, width, height] = stage_viewport(request, t.size);
         let occlusion = Some((t.depth.texture(), &lens, PassViewport { x, y, width, height }, self.token));
         let culled = gpu.culled_selection_draws(&t.uploads, &t.device, &t.queue, t.color_format, t.depth_format, t.size,
-            selection, &view, &self.cull_camera, t.lighting, accumulation, occlusion);
+            selection, &view, &cull_camera, t.lighting, accumulation, occlusion);
         // The Lighting row's Dynamic value: this view's cascades and block,
         // from the lens the view shows. A level with no sun bake draws
         // retail's lightmaps, said once.
@@ -1096,7 +1101,10 @@ impl native_render::stage::Stage for WorldPass {
             // with it and published for the light passes after this stage;
             // a view with no sun withdraws the last frame's.
             let lights = native_render::local_shadows::take_offer(self.view);
-            let frame = gpu.sun_frame(&view, &self.cull_camera, &casters, &lights);
+            // The cascades are fitted to the depth slices the view's pixels
+            // pick them by: an eye's own camera while one walks.
+            let sun_camera = native_render::immersive::walking_camera().unwrap_or(self.cull_camera);
+            let frame = gpu.sun_frame(&view, &sun_camera, &casters, &lights);
             if frame.is_none() {
                 native_render::local_shadows::withdraw(&t.device);
                 note_no_sun(&self.ready, gpu.has_sun());

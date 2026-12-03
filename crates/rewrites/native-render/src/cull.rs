@@ -159,23 +159,4 @@ mod tests {
             assert_eq!(drawn, visible);
         }
     }
-
-    /// A decorator group beyond the retail camera's edge but inside one
-    /// eye's frustum draws: the cull reads the walking eye's camera
-    /// (`immersive::walk_camera_or`), not the one the scene sealed with.
-    #[test]
-    fn a_box_outside_the_retail_frustum_but_inside_the_walking_eye_is_kept() {
-        let retail = RenderCamera { fov: 70f32.to_radians(), ..camera() };
-        let eye = RenderCamera { fov: 100f32.to_radians(), ..retail };
-        let aside = cube([10.0, 11.0, 0.0], 1.0);
-        let cull = |planned: RenderCamera| {
-            Frustum::sides(&crate::immersive::walk_camera_or(planned).view_projection()).may_see(&aside)
-        };
-        crate::immersive::set_walk_camera(None);
-        assert!(!cull(retail), "the flat camera culls it");
-        crate::immersive::set_walk_camera(Some(eye));
-        let kept = cull(retail);
-        crate::immersive::set_walk_camera(None);
-        assert!(kept, "the eye's frustum keeps it");
-    }
 }

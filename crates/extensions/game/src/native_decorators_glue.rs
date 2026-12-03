@@ -765,11 +765,16 @@ impl DecoratorPass {
         let viewport = [0.0, 0.0, t.size.0 as f32, t.size.1 as f32];
         // Each instance by its group's sphere, on the GPU; with no camera
         // or no GPU world every one draws.
-        let culled = self.plan.camera.map(native_render::immersive::walk_camera_or).and_then(|camera| {
+        // While an eye walks the frustum is both drawn eyes' cover and the
+        // occlusion lens that eye's camera, whose depth the pyramid holds
+        // (docs/extensions/game/vr-head-look.md, "Culling").
+        let culled = self.plan.camera.and_then(|planned| {
+            let camera = native_render::immersive::cull_camera_or(planned);
             let mut world = self.ready.gpu();
             let world = world.as_mut()?;
             let [x, y, width, height] = viewport;
-            let lens = native_render::camera::display_camera(camera, display_factor());
+            let lens = native_render::immersive::walking_camera()
+                .unwrap_or_else(|| native_render::camera::display_camera(planned, display_factor()));
             let occlusion = Some((t.depth.texture(), &lens, PassViewport { x, y, width, height }, self.token));
             let occludable: Vec<bool> = bound.iter().map(|b| b.occludable).collect();
             Some(world.culled_decorators(

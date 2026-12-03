@@ -77,9 +77,13 @@ pub trait Host: Send + Sync {
         false
     }
 
-    /// Draw the opaque sections of a Rust-built frame scene.
+    /// Draw the opaque sections of a Rust-built frame scene. `select`: the
+    /// camera the parts are chosen by when the view's gather read another
+    /// than the view's own (the headset's cover,
+    /// docs/extensions/game/vr-head-look.md "Culling"); `None`, the view's
+    /// display lens.
     fn draw_scene(&self, _mem: &dyn GuestMemory, _scene: &frame_scene::FrameScene,
-        _view: &View, _placements: &[u16]) {
+        _view: &View, _placements: &[u16], _select: Option<frame_scene::RenderCamera>) {
         unimplemented!("one_frame: world host has no scene producer")
     }
 }
@@ -100,10 +104,10 @@ pub fn set_host(host: Arc<dyn Host>) {
 
 /// Queue the open view on the installed renderer.
 pub(crate) fn draw_scene(mem: &dyn GuestMemory, scene: &frame_scene::FrameScene,
-    view: &View, placements: &[u16]) {
+    view: &View, placements: &[u16], select: Option<frame_scene::RenderCamera>) {
     let host = HOST.lock().unwrap_or_else(|e| e.into_inner()).clone();
     if let Some(host) = host {
-        host.draw_scene(mem, scene, view, placements);
+        host.draw_scene(mem, scene, view, placements, select);
     }
 }
 

@@ -208,16 +208,32 @@ instead of deriving them (`native-render/src/immersive.rs`, `stereo::active`,
 ### Culling
 
 Every decision a frame makes about what is in view, and the camera it
-reads while a headset pose is held:
+reads while a headset pose is held. Two volumes serve them: the gather's
+cover, taken when the scene is built from the pose latched then and
+widened by the head margin (`HEAD_MARGIN`, 10 degrees) for the turn
+until the present; and the walk's cover (`immersive::cull_cover`, set by
+`frame_graph::walk_eyes` for both eyes' walks and read through
+`immersive::cull_camera_or`), the cover of the eyes as drawn (their
+tracked poses and overscanned fields) widened by `CULL_MARGIN` (2
+degrees). Each cover's near plane goes through the nearer eye
+(`immersive::cover`, never nearer than `COVER_NEAR_FLOOR`), so nothing
+between the eyes and the retail near distance is cut.
 
 | Decision | Camera |
 |---|---|
-| BSP clusters, portal flood, window frusta, the object list, placements, the decorator grid's view frustum (`visibility::game_sections_with`) | the cover (`immersive::cover`), widened by the head margin |
-| The guest's visibility struct `V` (the particle selection, `0x00174420`), written by `one_frame::main_vis::publish` | the cover's regions and windows, capped at V's 128 regions and 512 windows (guest memory, not widened) |
-| Nearby shadow casters (`nearby_casters::extract`, `scene_step::caster_camera`) | the cover; flat play keeps the view's camera |
-| The decorators' GPU cull and its occlusion map (`native_decorators_glue::DecoratorPass::encoded`) | the walking eye's camera (`immersive::walk_camera_or`, set per eye and per scope ring by `frame_graph::walk_eyes`); the plan carries the camera the scene sealed with |
-| The world's GPU cull, the models' instance cull (`model_gpu::prepare`), lights' passes, particles, ribbons, reflections | the eye's camera from the walk's camera table |
+| BSP clusters, portal flood, window frusta, the object list, placements, the decorator grid's view frustum (`visibility::game_sections_with`) | the gather's cover |
+| The guest's visibility struct `V` (the particle selection, `0x00174420`), written by `one_frame::main_vis::publish` | the gather's cover's regions and windows, capped at V's 128 regions and 512 windows (guest memory, not widened) |
+| Nearby shadow casters (`nearby_casters::extract`, `scene_step::caster_camera`) | the gather's cover; flat play keeps the view's camera |
+| The world's parts chosen on the CPU (`native_world_glue::display_section_parts`, the `select` camera `scene_step::game_record` hands `native_world::draw_scene`) | the gather's cover |
+| The world's GPU frustum cull (`WorldPass::record`) and the decorators' (`DecoratorPass::encoded`) | the walk's cover |
+| Their occlusion test against the depth pyramid | the walking eye's camera (`immersive::walking_camera`, the eye or scope ring being drawn): the pyramid is that eye's depth, and its rows are the eye camera's with no display factor |
+| The sun's cascades (`GpuWorld::sun_frame`) | the walking eye's camera: the cascades are fitted to the depth slices that eye's pixels pick |
+| The models' instance cull (`model_gpu::prepare`), lights' passes, particles, ribbons, reflections | the eye's camera from the walk's camera table: each draws with that camera, so its own frustum is exact |
 | Decorator distance (`in_range`) and sun tile size (`view_diameter`) | the sealed camera's position: a distance measure, not a view test |
+
+No headset test reads the retail camera: it is the unit's eye, which
+hand aim turns with the hand, not where the head looks. Flat play reads
+the view's own display lens for every row.
 
 The layer cull (`LayerViewPass::camera`) is never set, so the layers
 draw the gathered clusters whole.
@@ -252,7 +268,9 @@ director, and is not levelled.
 | back to centre | the aim turns back |
 
 Tests: `immersive::tests` (the four asymmetric edge rays map to the clip
-edges, eye separation, roll, lean, the cover holds both frusta, the chase
+edges, eye separation, roll, lean, the cover holds both frusta, a box
+inside either drawn eye but outside the retail camera, or nearer than the
+retail near, is kept by the walk's cover, the chase
 base is the levelled heading, the eye extent);
 `head_look_glue::tests` (on foot the pose leaves the facing alone; in a
 chase camera nothing inside the deadzone, `K * (yaw - dead)` signed
