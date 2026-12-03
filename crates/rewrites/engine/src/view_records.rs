@@ -314,6 +314,17 @@ enum CameraSource {
     Override { pose: [[u8; 12]; 3], lens: [u32; 2] },
 }
 
+fn lens_factor(m: &dyn GuestMemory, span: (u16, u16), grid: (u16, u16)) -> Result<f32> {
+    let a = sx(grid.1).wrapping_mul(sx(span.0)).wrapping_mul(100);
+    let b = sx(span.1).wrapping_mul(sx(grid.0));
+    let addr = match div(a, b)?.0 {
+        200 => FOV_FACTOR_200,
+        50 => FOV_FACTOR_50,
+        _ => FOV_FACTOR,
+    };
+    Ok(m.f32(addr)?)
+}
+
 fn view_camera_source(s: &Shadowed<'_>, observer: u32) -> Result<CameraSource> {
     let o = s.u32(CAMERA_OVERRIDE)?;
     if o != 0 && s.u8(o + 0x1120)? != 0 && s.u32(o + 8)? == 3 && override_ready(s)? {
@@ -361,14 +372,7 @@ fn camera(s: &mut Shadowed<'_>, name: &'static str, out: u32, source: CameraSour
         };
         s.put_u32(name, out + 0x28, fov)?;
         s.put_u32(name, out + 0x2c, other)?;
-        let a = sx(grid.1).wrapping_mul(sx(span.0)).wrapping_mul(100);
-        let b = sx(span.1).wrapping_mul(sx(grid.0));
-        let factor = match div(a, b)?.0 {
-            200 => FOV_FACTOR_200,
-            50 => FOV_FACTOR_50,
-            _ => FOV_FACTOR,
-        };
-        let factor = s.f32(factor)?;
+        let factor = lens_factor(s, span, grid)?;
         let fov = s.f32(out + 0x28)? * factor;
         s.put_u32(name, out + 0x28, fov.to_bits())?;
         let other = s.f32(out + 0x2c)? * factor;
@@ -473,6 +477,60 @@ impl Locals {
     }
 }
 
+fn layout(s: &Shadowed<'_>, locals: Locals) -> Result<(i32, u32)> {
+    let display = s.u32(DISPLAY)?;
+    let count = if display != 0 && s.u8(display + 5)? != 0 {
+        1
+    } else {
+        i32::from(locals.count).clamp(1, 4)
+    };
+    let split = if count > 1 {
+        let o = s.u32(CAMERA_OVERRIDE)?;
+        let lens = o != 0 && s.u8(o + 1)? != 0 && s.u16(o + 2)? != u16::MAX && s.u32(o + 8)? == 3;
+        if !lens && s.u8(WIDESCREEN)? != 0 { 2 } else { 1 }
+    } else { 0 };
+    Ok((count, split))
+}
+
+/// Seat's camera origin at this instant, using the same source and view
+/// selection as `build`, without reading or writing a render record.
+/// Invalid or unavailable camera data is not an aim input.
+pub fn seat_camera_origin(m: &dyn GuestMemory, locals: Locals, seat: u8) -> Result<Option<[f32; 3]>> {
+    let s = Shadowed::new(m);
+    let (count, split) = layout(&s, locals)?;
+    let Some(view) = locals.players.iter().enumerate().filter(|(_, p)| **p != u32::MAX)
+        .take(count as usize).position(|(i, _)| i == usize::from(seat)) else {
+        return Ok(None);
+    };
+    let observer = if s.u16(ACTIVE_BSP_INDEX)? != u16::MAX {
+        OBSERVERS + OBSERVER_SIZE * u32::from(seat)
+    } else { 0 };
+    let source = view_camera_source(&s, observer)?;
+    let (position, forward, vertical) = match source {
+        CameraSource::Observer(0) => (
+            s.vec3(s.u32(DEFAULT_POSITION)?)?,
+            s.vec3(s.u32(DEFAULT_FORWARD)?)?,
+            f32::from_bits(default_angle(&s, Mode::from_cw(0x027f))?),
+        ),
+        source => {
+            let (position, forward, lens) = match source {
+                CameraSource::Observer(o) => (s.vec3(o)?, s.vec3(o + 0x20)?, s.f32(o + 0x4c)?),
+                CameraSource::Override { pose, lens } => {
+                    let vector = |b: [u8; 12]| std::array::from_fn(|i| f32::from_le_bytes(b[i * 4..i * 4 + 4].try_into().unwrap()));
+                    (vector(pose[0]), vector(pose[1]), f32::from_bits(lens[0]))
+                }
+            };
+            let g = grid(split, count);
+            let (span, _) = cell(view as i32, g, count, split)?;
+            (position, forward, lens * lens_factor(&s, span, g)?)
+        }
+    };
+    let length = forward.into_iter().map(|x| x * x).sum::<f32>().sqrt();
+    Ok((position.into_iter().chain(forward).all(f32::is_finite)
+        && length.is_finite() && length >= 1e-4
+        && vertical > 0.0 && vertical < std::f32::consts::PI).then_some(position))
+}
+
 /// `0x002234e0` up to its `render_views` call, in `float`, for the local
 /// users `locals`.
 pub fn build(m: &dyn GuestMemory, float: Float, locals: Locals) -> Result<Built> {
@@ -487,20 +545,7 @@ pub fn build(m: &dyn GuestMemory, float: Float, locals: Locals) -> Result<Built>
             s.put_u32("countdowns", counter, (v - 1) as u32)?;
         }
     }
-    let display = s.u32(DISPLAY)?;
-    let count: i32 = if display != 0 && s.u8(display + 5)? != 0 {
-        1
-    } else {
-        let n = locals.count;
-        if n < 1 { 1 } else if n > 4 { 4 } else { i32::from(n) }
-    };
-    let split = if count > 1 {
-        let o = s.u32(CAMERA_OVERRIDE)?;
-        let lens = o != 0 && s.u8(o + 1)? != 0 && s.u16(o + 2)? != u16::MAX && s.u32(o + 8)? == 3;
-        if !lens && s.u8(WIDESCREEN)? != 0 { 2 } else { 1 }
-    } else {
-        0
-    };
+    let (count, split) = layout(&s, locals)?;
     let mut player: i32 = -1;
     for view in 0..count {
         player += 1;
@@ -679,6 +724,52 @@ mod tests {
     }
 
     #[test]
+    fn seat_origin_matches_built_camera_without_reading_render_records() {
+        struct NoRecords(FakeGuest);
+        impl GuestMemory for NoRecords {
+            fn read(&self, addr: u32, buf: &mut [u8]) -> std::result::Result<(), MemFault> {
+                assert!(u64::from(addr) + buf.len() as u64 <= u64::from(RECORDS)
+                    || addr >= RECORDS + RECORD_SIZE * 5, "render record read");
+                self.0.read(addr, buf)
+            }
+            fn write(&mut self, addr: u32, data: &[u8]) -> std::result::Result<(), MemFault> {
+                self.0.write(addr, data)
+            }
+        }
+        let mut m = image();
+        for (i, v) in [3.0, -4.0, 7.0].into_iter().enumerate() {
+            m.put_f32(OBSERVERS + i as u32 * 4, v);
+        }
+        let locals = Locals::read(&m).unwrap();
+        let origin = seat_camera_origin(&m, locals, 0).unwrap().unwrap();
+        assert_eq!(origin, [3.0, -4.0, 7.0]);
+        let mut out = m.clone();
+        build(&m, float(), locals).unwrap().proposal.apply(&mut out).unwrap();
+        assert_eq!(out.vec3(RECORDS + record::CAMERA).unwrap(), origin);
+        // A record from a different frame, including an invalid lens and
+        // player, cannot change the tick's camera or its eligibility.
+        for i in 0..RECORD_SIZE * 5 { m.put_u8(RECORDS + i, 0xff); }
+        assert_eq!(seat_camera_origin(&NoRecords(m.clone()), locals, 0).unwrap(), Some(origin));
+        assert_eq!(seat_camera_origin(&m, Locals::NONE, 0).unwrap(), None);
+        m.put_f32(OBSERVERS + 0x4c, 0.0);
+        assert_eq!(seat_camera_origin(&m, locals, 0).unwrap(), None);
+    }
+
+    #[test]
+    fn seat_selection_and_default_camera_follow_the_view_builder() {
+        let mut m = image();
+        let locals = Locals { count: 1, players: [u32::MAX, 42, u32::MAX, u32::MAX] };
+        m.put_u16(ACTIVE_BSP_INDEX, u16::MAX);
+        m.put_f32(0x0061_0000, 2.0);
+        let mut out = m.clone();
+        build(&m, float(), locals).unwrap().proposal.apply(&mut out).unwrap();
+        assert_eq!(seat_camera_origin(&m, locals, 0).unwrap(), None);
+        assert_eq!(seat_camera_origin(&m, locals, 1).unwrap(), Some(out.vec3(RECORDS + record::CAMERA).unwrap()));
+        let hidden = Locals { count: 1, players: [1, 42, u32::MAX, u32::MAX] };
+        assert_eq!(seat_camera_origin(&m, hidden, 1).unwrap(), None);
+    }
+
+    #[test]
     fn two_side_by_side_views_take_the_split_factor_and_borders() {
         let mut m = image();
         m.put_u16(0x0060_0008, 2);
@@ -719,6 +810,7 @@ mod tests {
             let mut out = m.clone();
             build(&m, float(), Locals::read(&m).unwrap()).unwrap().proposal.apply(&mut out).unwrap();
             let camera = RECORDS + record::CAMERA;
+            assert_eq!(seat_camera_origin(&m, Locals::read(&m).unwrap(), 0).unwrap(), Some(out.vec3(camera).unwrap()));
             if take {
                 for k in 0..9 {
                     assert_eq!(out.f32(camera + 4 * k).unwrap(), (k + 1) as f32);

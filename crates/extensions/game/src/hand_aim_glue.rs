@@ -62,7 +62,7 @@ pub fn left_hand_usable(hands: Option<[input::hands::Hand; 2]>) -> Option<input:
 /// What the tick needs to know before it aims.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Gates {
-    /// A headset pose is held and the renderer has a retail camera.
+    /// A headset pose is held and the local observer has a valid camera.
     pub headset: bool,
     pub hand: bool,
     pub on_foot: bool,
@@ -355,7 +355,27 @@ fn tick(c: &hooks::TickCtx, st: &mut State, live: &AtomicBool) {
     input::backend::headset::Headset::global().hold_pulses(tick, adm.fired);
     let hand = right_hand_usable(adm.hands);
     let head = adm.head;
-    let camera = crate::spectator_view::drawn_view(&*m, 0).map(|v| v.eye);
+    let rig = immersive::rig();
+    let camera = if head.is_some() || rig.is_some() {
+        // The frame uses the same local-user store. Release guest memory
+        // before borrowing it, then read the observer under guest memory.
+        drop(m);
+        let locals = sim_bridge::world::with_players(|players| {
+            if players.globals.addr == 0 {
+                engine::view_records::Locals::NONE
+            } else {
+                let globals = &players.globals.record;
+                engine::view_records::Locals {
+                    count: globals.local_player_count() as i16,
+                    players: globals.local_users(),
+                }
+            }
+        });
+        m = c.memory();
+        engine::view_records::seat_camera_origin(&*m, locals, 0).ok().flatten()
+    } else {
+        None
+    };
     let pc = crate::touch_glue::record(&*m, 0);
     let gates = Gates {
         headset: head.is_some() && camera.is_some(),
@@ -369,11 +389,11 @@ fn tick(c: &hooks::TickCtx, st: &mut State, live: &AtomicBool) {
     // the tick and the sim's own state, through the rig heading the
     // previous tick's aim set (the sim's, not a draw's).
     if crate::hand_interact::enabled() {
-        let view = pc.zip(camera).zip(immersive::rig()).map(|((pc, camera), rig)| (pc, rig, camera));
+        let view = rig.zip(camera);
         crate::hand_interact::drive(
             &mut m,
             &adm,
-            &crate::hand_interact::Frame { tick, view, on_foot: gates.on_foot, cinematic: gates.cinematic },
+            &crate::hand_interact::Frame { tick, control: pc, view, on_foot: gates.on_foot, cinematic: gates.cinematic },
         );
     }
     let ticks = TICKS.fetch_add(1, Ordering::Relaxed) + 1;

@@ -818,7 +818,7 @@ own state (`input::hand_admit`, `hand_aim_glue::tick`):
 | Hands and head | the newest admitted, as posted: no extrapolation (`hands::at` is for drawing only) |
 | Gestures | `Gestures::step` on every admitted sample at the tick's own time (`hand_admit::tick_time`, 30 ticks a second); the pad holds a fired button for `PULSE_TICKS` (2) game ticks (`Headset::hold_pulses`) |
 | Time | the game tick (`[GAME_TIME]+8`); `dt` is the ticks since the last live step over 30. A tick that goes back (undo, restore) or a change between in-game and menu forgets the latched admission and releases the aim; a second run on one tick does nothing. Outside a game the row counts its own runs |
-| Camera position | the retail view record of seat 0 in guest memory (`spectator_view::drawn_view`) |
+| Camera position | seat 0's current observer and camera override in guest memory, selected using the sim's local-user map (`view_records::seat_camera_origin`). The same source, split lens and override readiness rules build the render camera; a missing seat, unreadable or invalid camera releases aim. No render record is read |
 | Zoom | the unit's zoom level byte (`aim_hit::zoomed`) with retail's camera ratio (`input::touch_look::zoom`, set by the `0x187130` hook before the field of view setting applies): 1 unzoomed. The eye walk's scope ring is not read, so a restyled or suppressed ring cannot change the aim |
 | Chase camera | player 0's director callback is the following camera (`CAMERAS + 0xc`), read from guest memory |
 | Cinematic, look lock, seat, eye, reach, assist target | guest memory, as before |

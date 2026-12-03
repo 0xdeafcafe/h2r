@@ -592,9 +592,9 @@ pub fn install(registry: &mut hooks::Registry) -> anyhow::Result<bool> {
 #[cfg(feature = "gpu")]
 pub struct Frame {
     pub tick: u64,
-    /// Player control's record, the rig heading and the retail camera:
-    /// `None` when the headset has no view.
-    pub view: Option<(u32, f32, [f32; 3])>,
+    pub control: Option<u32>,
+    /// The rig heading and camera origin, when a headset view is available.
+    pub view: Option<(f32, [f32; 3])>,
     pub on_foot: bool,
     pub cinematic: bool,
 }
@@ -616,7 +616,7 @@ pub fn drive(m: &mut runtime::ffi::MemoryGuard<'_>, adm: &Admitted, f: &Frame) {
         }
         *LAST.lock().unwrap_or_else(|e| e.into_inner()) = None;
     };
-    let Some((pc, rig, camera)) = f.view else {
+    let Some(pc) = f.control else {
         return off(None);
     };
     let unit = DatumHandle(m.u32(pc + crate::touch_glue::PC_UNIT).unwrap_or(u32::MAX));
@@ -629,6 +629,9 @@ pub fn drive(m: &mut runtime::ffi::MemoryGuard<'_>, adm: &Admitted, f: &Frame) {
     if f.cinematic {
         return off(None);
     }
+    let Some((rig, camera)) = f.view else {
+        return off(None);
+    };
     let raw = crate::pickup_cue::candidate(&**m, 0)
         .ok()
         .flatten()
