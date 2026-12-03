@@ -577,6 +577,20 @@ static bool read_pad(int64_t now, struct h2_pad *out) {
         }
         if (h == 0) { in.lx = x; in.ly = y; } else { in.rx = x; in.ry = y; }
     }
+    // Every 3 s: the bound interaction profile and what the pad reads, so a
+    // headset log says whether the controllers reach us at all.
+    static int64_t said;
+    if (now - said > 3000000000ll) {
+        said = now;
+        XrInteractionProfileState ps = {.type = XR_TYPE_INTERACTION_PROFILE_STATE};
+        char name[XR_MAX_PATH_LENGTH] = "none";
+        uint32_t n = 0;
+        if (xrGetCurrentInteractionProfile(g_session, R, &ps) == XR_SUCCESS &&
+            ps.interactionProfile != XR_NULL_PATH)
+            xrPathToString(g_instance, ps.interactionProfile, sizeof name, &n, name);
+        LOGI("pad: profile %s; a%d b%d x%d y%d menu%d l(%.2f,%.2f) r(%.2f,%.2f) lt%.2f rt%.2f",
+             name, in.a, in.b, in.x, in.y, in.menu, in.lx, in.ly, in.rx, in.ry, in.lt, in.rt);
+    }
     return pad_step(&g_pad_state, &in, now, out);
 }
 
@@ -929,6 +943,13 @@ int xr_run(void) {
             struct render_record rec;
             bool have_rec = codec_latched_record(&rec);
             bool immersive = have_rec && rec.mode == 1;
+            // The floating screen appears where the head looks whenever it
+            // comes back (the first picture, a menu, a cutscene), never
+            // where LOCAL happened to face when the app started.
+            static bool was_immersive = true;
+            if (!immersive && was_immersive && head_ok)
+                screen_ahead(&views[0].pose, 2.4f);
+            was_immersive = immersive;
             if (immersive && rec.epoch != g_epoch) {
                 static uint32_t last_dropped = UINT32_MAX;
                 if (last_dropped != rec.epoch) {
