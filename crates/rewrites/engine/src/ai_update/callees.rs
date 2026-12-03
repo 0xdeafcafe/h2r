@@ -10,7 +10,9 @@
 //! objects, collision, weapons and vehicles read and write them, and the seam moves each
 //! ([`super::row`]). A callee that reaches another store (the effects its notices make, the
 //! sound its dialogue plays) writes the guest's copy of it, which the next row that names it
-//! imports; none is declared until a port needs its result in Rust.
+//! imports; none is declared until a port needs its result in Rust. Two kinds of callee declare
+//! less, since the seam's moves cost more than they do: the level lookups ([`level`]: no store)
+//! and the getters ([`getter`]: what they read, nothing written).
 
 use sim_world::{StoreId, StoreSet};
 
@@ -24,6 +26,24 @@ const fn callee(entry: u32, name: &'static str) -> Callee {
         writes: StoreSet::of(&[StoreId::Ai, StoreId::Objects, StoreId::Rng]),
     }
 }
+
+/// A callee that reads the level's structure, the tags or its arguments and no store: the seam moves
+/// nothing around it. The collision lookups (a point's leaf and cluster, a cluster's flags, planes
+/// and matrix bit, the sphere and segment tests), as `sim_ai::x::call_level` marks them.
+const fn level(entry: u32, name: &'static str) -> Callee {
+    Callee { entry, name, reads: StoreSet::EMPTY, writes: StoreSet::EMPTY }
+}
+
+/// A getter: it reads `reads` and writes no store (its result is a register or a scratch block), so
+/// the seam puts `reads` before it and reads nothing back after it. The AI calls these for every
+/// actor and every thing it notices: an object's position (`b9dd0`) and type (`badc0`), and an
+/// actor's character tag elements (`1e4f90`, `1e51a0`, `1e5240`, pointers into the tag data).
+const fn getter(entry: u32, name: &'static str, reads: StoreSet) -> Callee {
+    Callee { entry, name, reads, writes: StoreSet::EMPTY }
+}
+
+const OBJECTS: StoreSet = StoreSet::of(&[StoreId::Objects]);
+const ACTOR: StoreSet = StoreSet::of(&[StoreId::Ai, StoreId::Objects]);
 
 /// Every callee, in address order.
 pub const TABLE: &[Callee] = &[
@@ -39,12 +59,12 @@ pub const TABLE: &[Callee] = &[
     callee(0x000b8d30, "obj_b8d30"),
     callee(0x000b9a90, "obj_b9a90"),
     callee(0x000b9c60, "obj_b9c60"),
-    callee(0x000b9dd0, "obj_b9dd0"),
+    getter(0x000b9dd0, "obj_b9dd0", OBJECTS),
     callee(0x000b9ef0, "obj_b9ef0"),
     callee(0x000b9fc0, "obj_b9fc0"),
     callee(0x000ba160, "obj_ba160"),
     callee(0x000ba1d0, "obj_ba1d0"),
-    callee(0x000badc0, "obj_badc0"),
+    getter(0x000badc0, "obj_badc0", OBJECTS),
     callee(0x000baeb0, "obj_baeb0"),
     callee(0x000baf40, "obj_baf40"),
     callee(0x000baf80, "obj_baf80"),
@@ -83,16 +103,16 @@ pub const TABLE: &[Callee] = &[
     callee(0x00118e10, "unit_118e10"),
     callee(0x00118e80, "unit_118e80"),
     callee(0x00118f90, "obj_118f90"),
-    callee(0x0011bed0, "coll_11bed0"),
-    callee(0x0011bf30, "coll_11bf30"),
-    callee(0x0011c010, "coll_11c010"),
-    callee(0x0011c120, "coll_11c120"),
+    level(0x0011bed0, "coll_11bed0"),
+    level(0x0011bf30, "coll_11bf30"),
+    level(0x0011c010, "coll_11c010"),
+    level(0x0011c120, "coll_11c120"),
     callee(0x0011df30, "math_11df30"),
     callee(0x0011dfb0, "obj_11dfb0"),
     callee(0x0011e000, "math_11e000"),
     callee(0x0011e130, "math_11e130"),
-    callee(0x0011e5e0, "coll_11e5e0"),
-    callee(0x0011ea30, "coll_11ea30"),
+    level(0x0011e5e0, "coll_11e5e0"),
+    level(0x0011ea30, "coll_11ea30"),
     callee(0x0013e270, "cache_13e270"),
     callee(0x0013e2d0, "cache_13e2d0"),
     callee(0x0013e320, "cache_13e320"),
@@ -103,7 +123,7 @@ pub const TABLE: &[Callee] = &[
     callee(0x00142700, "obj_142700"),
     callee(0x001427f0, "obj_1427f0"),
     callee(0x00142a60, "math_142a60"),
-    callee(0x0014a280, "coll_14a280"),
+    level(0x0014a280, "coll_14a280"),
     callee(0x0015e020, "game_15e020"),
     callee(0x001697c0, "coll_1697c0"),
     callee(0x0016a040, "coll_16a040"),
@@ -205,9 +225,9 @@ pub const TABLE: &[Callee] = &[
     callee(0x001e3480, "ai_1e3480"),
     callee(0x001e3a00, "ai_1e3a00"),
     callee(0x001e4290, "ai_1e4290"),
-    callee(0x001e4f90, "ai_1e4f90"),
-    callee(0x001e51a0, "ai_1e51a0"),
-    callee(0x001e5240, "ai_1e5240"),
+    getter(0x001e4f90, "ai_1e4f90", ACTOR),
+    getter(0x001e51a0, "ai_1e51a0", ACTOR),
+    getter(0x001e5240, "ai_1e5240", ACTOR),
     callee(0x001e5450, "ai_1e5450"),
     callee(0x001eb640, "ai_1eb640"),
     callee(0x001ec570, "ai_1ec570"),
@@ -721,7 +741,7 @@ mod tests {
             let text = std::fs::read_to_string(&path).unwrap();
             for at in text.match_indices("cx, 0x").map(|(i, _)| i + 6) {
                 let pre = &text[..at - 6];
-                if !(pre.ends_with("call(") || pre.ends_with("call_mem(")) {
+                if !(pre.ends_with("call(") || pre.ends_with("call_mem(") || pre.ends_with("call_level(")) {
                     continue;
                 }
                 let hex: String = text[at..].chars().take_while(|c| c.is_ascii_hexdigit() || *c == '_').filter(|c| *c != '_').collect();
@@ -732,5 +752,30 @@ mod tests {
             }
         }
         assert!(missing.is_empty(), "wrappers call addresses with no TABLE row: {missing:?}");
+    }
+
+    /// A wrapper that calls through `call_level` (a callee that touches no store) has a row that
+    /// moves no store, and each getter writes none: the seam puts what it reads before it and
+    /// reads nothing back after it.
+    #[test]
+    fn the_level_lookups_move_no_store_and_the_getters_write_none() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../sim-ai/src/x");
+        let mut level = Vec::new();
+        for file in std::fs::read_dir(&dir).unwrap() {
+            let text = std::fs::read_to_string(file.unwrap().path()).unwrap();
+            for (i, _) in text.match_indices("call_level(cx, 0x") {
+                let hex: String = text[i + 17..].chars().take_while(|c| c.is_ascii_hexdigit() || *c == '_').filter(|c| *c != '_').collect();
+                level.push(u32::from_str_radix(&hex, 16).unwrap());
+            }
+        }
+        assert!(level.contains(&0x11bf30), "perception's cluster lookup is one: {level:x?}");
+        for addr in level {
+            let row = TABLE.iter().find(|c| c.entry == addr).expect("a row");
+            assert!(row.reads.is_empty() && row.writes.is_empty(), "{} moves a store", row.name);
+        }
+        for addr in [0xb9dd0, 0xbadc0, 0x1e4f90, 0x1e51a0, 0x1e5240] {
+            let row = TABLE.iter().find(|c| c.entry == addr).expect("a row");
+            assert!(row.writes.is_empty() && !row.reads.is_empty(), "{} is a getter", row.name);
+        }
     }
 }
