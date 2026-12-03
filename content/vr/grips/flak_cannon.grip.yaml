@@ -1,0 +1,26 @@
+# The flak_cannon's grip, measured in the first-person rig (crates/rewrites/native-render/src/hand_pose/defaults.rs).
+# Root-local, world units: the stock centimetres (18, -5, -19) and muzzle (78, 0, 2) divided by 304.8.
+format: 1
+weapon: objects\weapons\support_high\flak_cannon\flak_cannon
+character: all
+grip:
+  from: root
+  p:
+  - 0.05905512
+  - -0.0164042
+  - -0.06233596
+barrel:
+  from: root
+  axis:
+  - 1.0
+  - 0.0
+  - 0.0
+  roll_deg: 0.0
+  tip:
+  - 0.2559055
+  - 0.0
+  - 0.00656168
+arms:
+  right: rigid
+  left: rigid
+animation: locked

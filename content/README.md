@@ -20,8 +20,9 @@ matchmaking scripts (`rules` items) and the default hopper's playlists
 package together.
 
 `vr` holds how the right hand holds a weapon in VR (`vr-grip` items, one YAML a
-weapon; docs/extensions/game/vr-head-look.md, "Editing the grip live"). It
-changes no map.
+weapon, the 20 of the measured table; docs/extensions/game/vr-head-look.md,
+"Editing the grip live"). It changes no map: the game reads it loose from
+`content/vr` at each map load, as the stock grips.
 
 `halo1` and `map-pack` hold recipes (`convert` items), not maps: the
 converters read the user's own Halo 1 and Map Pack discs at prepare time

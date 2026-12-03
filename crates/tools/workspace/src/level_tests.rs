@@ -340,3 +340,48 @@ fn store_levels_assemble_once_and_record_what_they_served() {
     let rec = served.lock().unwrap()["midship"].clone();
     assert!(rec.error.is_some());
 }
+
+/// The shotgun's `vr-grip` file, as packaged.
+const GRIP: &str = include_str!("../../../../content/vr/grips/shotgun.grip.yaml");
+
+/// A package of one `vr-grip` item (client scope) for every map, holding `text`.
+fn grip_only(text: &str) -> Loaded {
+    pkg(
+        "vr",
+        &[],
+        &[("vr-grip", "grips/shotgun.grip.yaml", None, "all")],
+        &[("grips/shotgun.grip.yaml", text.as_bytes())],
+    )
+}
+
+/// Saving a grip (Studio rewrites the file) is the whole of a `vr-grip`
+/// package's change: no map byte and no level id moves, so no image is built
+/// again.
+#[test]
+fn a_grip_only_package_leaves_the_map_bytes_and_level_identity_alone() {
+    let s = store("grip");
+    let base = Sha256::of(&s.bytes);
+    let moved = GRIP.replace("-0.108267725", "-0.2");
+    assert_ne!(GRIP, moved, "the save changed the file");
+    let (stock, saved) = (grip_only(GRIP), grip_only(&moved));
+    assert_ne!(stock.package.id, saved.package.id, "the package itself did change");
+    for set in [vec![stock.clone()], vec![saved.clone()]] {
+        let level = assemble(&s.tags, &s.images, &set, "tiny").unwrap();
+        assert!(level.image.is_none() && !level.built());
+        assert_eq!(level.id, level_id("tiny", base, &[]), "the retail identity");
+        assert_eq!(level.map_id, Some(MapId::retail("tiny", base)));
+        assert!(level.packages.is_empty());
+    }
+    assert!(!s.images.exists(), "no image is written");
+    // Beside a package that does change the map, the grip changes nothing of it.
+    let alone = vec![adds_c("c")];
+    let (bytes, _) = build_map(&s.bytes, &alone, &target()).unwrap();
+    let a = assemble(&s.tags, &s.images, &alone, "tiny").unwrap();
+    for grip in [stock, saved] {
+        let set = vec![adds_c("c"), grip];
+        let (got, _) = build_map(&s.bytes, &set, &target()).unwrap();
+        assert!(got == bytes, "the built map bytes are the same");
+        let b = assemble(&s.tags, &s.images, &set, "tiny").unwrap();
+        assert_eq!((b.id, b.packages), (a.id, a.packages.clone()));
+    }
+}

@@ -1063,13 +1063,23 @@ The retail facts the hand interactions rest on (a plasma stuck to a biped, the A
 
 ### Editing the grip live
 
-The stock grip is a `vr-grip` item, `content/vr/grips/shotgun.grip.yaml`
-(`agent_proto::VrGripDoc`, `workspace::vr_grip`): the contact (`grip.p`), the
-muzzle (`barrel.tip`), the barrel axis and roll, and the arm policies, in
-root-local world units. Its values are the L1 conversion of the measured
-centimetres (`defaults.rs`), and the item converts to
-`hand_pose::measured_grip` bit for bit (`game::vr_grip` test). The item changes
-no map; the game still draws with the measured table at stock.
+The stock grip is a `vr-grip` item of the `content/vr` package, one YAML a
+weapon (`agent_proto::VrGripDoc`, `workspace::vr_grip`): the contact (`grip.p`),
+the muzzle (`barrel.tip`), the barrel axis and roll, and the arm policies, in
+root-local world units. The package holds the 20 weapons of the measured table
+(`hand_pose::MEASURED_WEAPONS`, `defaults.rs`), generated from it, and each
+item converts to `hand_pose::measured_grip` bit for bit
+(`game::vr_grip_package` test `the_packaged_items_are_the_measured_table_bit_for_bit`;
+`regenerate_the_measured_items --ignored` rewrites the files). The items change
+no map.
+
+The map loader reads `content/vr` from the working directory at each load
+(`vr_grip_package::install`) and makes each item the stock of its weapon
+(`hand_pose::set_packaged_grips`, `hand_pose::stock_grip`), so a Studio Save is
+the stock on the next load, with no rebuild: the watcher builds nothing for
+`content/vr`. A weapon with no item, or a package that is missing or does not
+read, keeps `hand_pose::measured_grip` and is logged once as a gap that names
+the weapons.
 
 `vr.grip.set` pins a different contact for the weapon in the right hand while
 the game runs, with no rebuild, restart or map change. The table lives in
@@ -1078,7 +1088,7 @@ the game runs, with no rebuild, restart or map change. The table lives in
 | Part | Rule |
 |---|---|
 | Resolve | The map loader publishes each `weap` tag path with its datum once per load (`hand_pose::publish_weapons`). A call names the map, the full path and optionally the datum; each must match what the load holds. |
-| Pin | A first-person extract reads the table once (`hand_pose::pin_grip`), before both eyes walk its rows. The edit draws only for its map, its load and its datum; another load or weapon draws the measured grip. |
+| Pin | A first-person extract reads the table once (`hand_pose::pin_grip`), before both eyes walk its rows. The edit draws only for its map, its load and its datum; another load or weapon draws the stock grip. |
 | Generation | Each accepted set or reset takes the next generation; 0 is stock. A call's `base` must be the generation in force, or it is `stale_generation` and the last good grip stands. A new load drops the edit and takes a generation. The extract notes the generation it drew (`vr.grip` `applied`, `vr.rig` `gun.grip_generation`). |
 | Lease | The session must be a solo game (`SessionKind::Local`) that no Live rule refuses. The weapon must already be in the right hand: the call never equips. |
 | Shot | The grip is presentation. The shot's ray is the controller's aim through hand aim and reads nothing from the table (`game::vr_grip` test). |

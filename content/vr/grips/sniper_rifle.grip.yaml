@@ -1,0 +1,26 @@
+# The sniper_rifle's grip, measured in the first-person rig (crates/rewrites/native-render/src/hand_pose/defaults.rs).
+# Root-local, world units: the stock centimetres (-20, -5, -11) and muzzle (120, 0, 2) divided by 304.8.
+format: 1
+weapon: objects\weapons\rifle\sniper_rifle\sniper_rifle
+character: all
+grip:
+  from: root
+  p:
+  - -0.0656168
+  - -0.0164042
+  - -0.03608924
+barrel:
+  from: root
+  axis:
+  - 1.0
+  - 0.0
+  - 0.0
+  roll_deg: 0.0
+  tip:
+  - 0.3937008
+  - 0.0
+  - 0.00656168
+arms:
+  right: rigid
+  left: rigid
+animation: locked

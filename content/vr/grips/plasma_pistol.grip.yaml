@@ -1,0 +1,26 @@
+# The plasma_pistol's grip, measured in the first-person rig (crates/rewrites/native-render/src/hand_pose/defaults.rs).
+# Root-local, world units: the stock centimetres (-12, -4, -8) and muzzle (18, 0, 0) divided by 304.8.
+format: 1
+weapon: objects\weapons\pistol\plasma_pistol\plasma_pistol
+character: all
+grip:
+  from: root
+  p:
+  - -0.03937008
+  - -0.01312336
+  - -0.02624672
+barrel:
+  from: root
+  axis:
+  - 1.0
+  - 0.0
+  - 0.0
+  roll_deg: 0.0
+  tip:
+  - 0.05905512
+  - 0.0
+  - 0.0
+arms:
+  right: rigid
+  left: rigid
+animation: locked

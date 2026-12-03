@@ -1,0 +1,26 @@
+# The magnum's grip, measured in the first-person rig (crates/rewrites/native-render/src/hand_pose/defaults.rs).
+# Root-local, world units: the stock centimetres (1, -4, -2) and muzzle (17, 0, 8) divided by 304.8.
+format: 1
+weapon: objects\weapons\pistol\magnum\magnum
+character: all
+grip:
+  from: root
+  p:
+  - 0.00328084
+  - -0.01312336
+  - -0.00656168
+barrel:
+  from: root
+  axis:
+  - 1.0
+  - 0.0
+  - 0.0
+  roll_deg: 0.0
+  tip:
+  - 0.05577428
+  - 0.0
+  - 0.02624672
+arms:
+  right: rigid
+  left: rigid
+animation: locked

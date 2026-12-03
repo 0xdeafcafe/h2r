@@ -13,7 +13,7 @@
 use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard};
 
-use super::{Grip, measured_grip};
+use super::{Grip, stock_grip};
 
 /// What a call names: the map, the weapon's full path, and optionally its
 /// datum and the generation the caller last saw.
@@ -209,7 +209,7 @@ fn applied_of(
 pub fn set(req: &Request<'_>, contact: [f32; 3]) -> Result<Applied, Refusal> {
     let mut t = lock();
     let (datum, _) = t.resolve(req)?;
-    let stock = measured_grip(req.weapon).ok_or(Refusal::Weapon)?;
+    let stock = stock_grip(req.weapon).ok_or(Refusal::Weapon)?;
     if t.equipped != Some(datum) {
         return Err(Refusal::NotEquipped);
     }
@@ -237,7 +237,7 @@ pub fn set(req: &Request<'_>, contact: [f32; 3]) -> Result<Applied, Refusal> {
 pub fn reset(req: &Request<'_>) -> Result<Applied, Refusal> {
     let mut t = lock();
     let (datum, _) = t.resolve(req)?;
-    let stock = measured_grip(req.weapon).ok_or(Refusal::Weapon)?;
+    let stock = stock_grip(req.weapon).ok_or(Refusal::Weapon)?;
     t.stale(req)?;
     if t.edit.as_ref().is_some_and(|e| e.datum == datum) {
         t.edit = None;
@@ -297,6 +297,7 @@ pub(crate) static SERIAL: Mutex<()> = Mutex::new(());
 
 #[cfg(test)]
 mod tests {
+    use super::super::{measured_grip, set_packaged_grips};
     use super::*;
 
     const SHOTGUN: &str = r"objects\weapons\rifle\shotgun\shotgun";
@@ -474,5 +475,32 @@ mod tests {
             set(&req(SHOTGUN, Some(1)), one),
             Err(Refusal::Stale { current: 2 })
         );
+    }
+
+    #[test]
+    fn a_packaged_grip_is_the_stock_that_set_and_reset_compare_with() {
+        let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        clear();
+        publish();
+        let packaged = Grip {
+            point: [-0.3, -0.02, -0.04],
+            ..measured_grip(SHOTGUN).unwrap()
+        };
+        set_packaged_grips([(SHOTGUN.to_uppercase(), packaged)]);
+        assert_eq!(stock_grip(SHOTGUN), Some(packaged), "the path is compared without case");
+        assert_eq!(
+            stock_grip(SMG),
+            measured_grip(SMG),
+            "a weapon the package lacks keeps the measured grip"
+        );
+        equipped();
+        assert!(
+            set(&req(SHOTGUN, None), packaged.point).unwrap().stock,
+            "the packaged contact is the stock one"
+        );
+        let reset = reset(&req(SHOTGUN, None)).unwrap();
+        assert_eq!((reset.contact, reset.stock), (packaged.point, true));
+        set_packaged_grips([]);
+        assert_eq!(stock_grip(SHOTGUN), measured_grip(SHOTGUN));
     }
 }

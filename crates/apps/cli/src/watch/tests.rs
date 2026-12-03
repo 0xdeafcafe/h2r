@@ -52,6 +52,10 @@ fn the_classifier_table() {
         ),
         ("content/modes/rules/matchmaking/team_slayer.rules", BuiltinRules),
         ("scratch/my_mode.rules", Rules),
+        // Content the game reads loose at each map load.
+        ("content/vr/grips/shotgun.grip.yaml", Nothing),
+        ("content/vr/package.toml", Nothing),
+        ("content/ui/screens/clankers.yaml", Host),
         // The web app.
         ("web/src/dash/page.tsx", Web),
         ("web/package.json", Web),

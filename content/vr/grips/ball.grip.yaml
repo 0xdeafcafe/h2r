@@ -1,0 +1,22 @@
+# The ball's grip, measured in the first-person rig (crates/rewrites/native-render/src/hand_pose/defaults.rs).
+# Root-local, world units: the stock centimetres (-1, -11, -6) and no muzzle divided by 304.8.
+format: 1
+weapon: objects\weapons\multiplayer\ball\ball
+character: all
+grip:
+  from: root
+  p:
+  - -0.00328084
+  - -0.03608924
+  - -0.01968504
+barrel:
+  from: root
+  axis:
+  - 1.0
+  - 0.0
+  - 0.0
+  roll_deg: 0.0
+arms:
+  right: rigid
+  left: rigid
+animation: locked

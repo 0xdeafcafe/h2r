@@ -1,9 +1,26 @@
 # The shotgun's grip, measured in the first-person rig (crates/rewrites/native-render/src/hand_pose/defaults.rs).
 # Root-local, world units: the stock centimetres (-33, -4, -11) and muzzle (52, 0, -1) divided by 304.8.
 format: 1
-weapon: 'objects\weapons\rifle\shotgun\shotgun'
+weapon: objects\weapons\rifle\shotgun\shotgun
 character: all
-grip: {from: root, p: [-0.108267725, -0.01312336, -0.03608924]}
-barrel: {from: root, axis: [1, 0, 0], roll_deg: 0, tip: [0.17060368, 0.0, -0.00328084]}
-arms: {right: rigid, left: rigid}
+grip:
+  from: root
+  p:
+  - -0.108267725
+  - -0.01312336
+  - -0.03608924
+barrel:
+  from: root
+  axis:
+  - 1.0
+  - 0.0
+  - 0.0
+  roll_deg: 0.0
+  tip:
+  - 0.17060368
+  - 0.0
+  - -0.00328084
+arms:
+  right: rigid
+  left: rigid
 animation: locked

@@ -72,6 +72,8 @@ pub mod vr_capture;
 pub mod vr_rig;
 #[cfg(feature = "gpu")]
 pub mod vr_grip;
+#[cfg(feature = "gpu")]
+pub mod vr_grip_package;
 pub mod debug_readout;
 pub mod debug_views;
 pub mod dsound_glue;
@@ -284,6 +286,7 @@ pub mod render_object_shaders;
 pub mod render_particles;
 #[cfg(feature = "gpu")]
 pub mod render_lights;
+#[cfg(feature = "gpu")]
 pub mod render_flares;
 #[cfg(feature = "gpu")]
 pub mod render_effects;

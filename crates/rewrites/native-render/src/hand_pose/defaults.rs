@@ -1,7 +1,61 @@
 //! Root-local measurements in centimetres at scale 1, from
 //! docs/extensions/game/notes/2026-12-03-first-person-rig-facts.md.
 //! Resolve the full weap path at map load; two tags can share a basename.
+use std::collections::HashMap;
+use std::sync::Mutex;
+
 use super::Grip;
+
+/// The grips the loaded `content/vr` package names, by lowercased weapon
+/// path (docs/extensions/game/vr-head-look.md, "Editing the grip live").
+static PACKAGED: Mutex<Option<HashMap<String, Grip>>> = Mutex::new(None);
+
+/// Makes `grips` the stock for the weapons they name. The map loader calls
+/// it once per load, before the weapons are resolved; an empty set leaves
+/// every weapon on its measured grip.
+pub fn set_packaged_grips(grips: impl IntoIterator<Item = (String, Grip)>) {
+    let grips = grips
+        .into_iter()
+        .map(|(path, grip)| (path.to_ascii_lowercase(), grip))
+        .collect();
+    *PACKAGED.lock().unwrap_or_else(|e| e.into_inner()) = Some(grips);
+}
+
+/// The stock grip of `weapon`: the packaged item's, else the measured
+/// default ([`measured_grip`]).
+pub fn stock_grip(weapon: &str) -> Option<Grip> {
+    let packaged = PACKAGED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .and_then(|g| g.get(&weapon.to_ascii_lowercase()).copied());
+    packaged.or_else(|| measured_grip(weapon))
+}
+
+/// Every weapon path [`measured_grip`] names: the items of `content/vr`
+/// (`weapon_paths_each_have_a_measured_grip` keeps the two in step).
+pub const MEASURED_WEAPONS: [&str; 20] = [
+    r"objects\weapons\rifle\battle_rifle\battle_rifle",
+    r"objects\weapons\pistol\magnum\magnum",
+    r"objects\weapons\pistol\needler\needler",
+    r"objects\weapons\pistol\plasma_pistol\plasma_pistol",
+    r"objects\weapons\support_high\rocket_launcher\rocket_launcher",
+    r"objects\weapons\rifle\shotgun\shotgun",
+    r"objects\weapons\rifle\smg\smg",
+    r"objects\weapons\rifle\sniper_rifle\sniper_rifle",
+    r"objects\weapons\rifle\plasma_rifle\plasma_rifle",
+    r"objects\weapons\rifle\brute_plasma_rifle\brute_plasma_rifle",
+    r"objects\weapons\rifle\covenant_carbine\covenant_carbine",
+    r"objects\weapons\support_low\brute_shot\brute_shot",
+    r"objects\weapons\rifle\beam_rifle\beam_rifle",
+    r"objects\characters\sentinel_aggressor\weapons\beam\sentinel_aggressor_beam",
+    r"objects\weapons\support_high\flak_cannon\flak_cannon",
+    r"objects\weapons\melee\jackal_shield\jackal_shield",
+    r"objects\weapons\melee\energy_blade\energy_blade",
+    r"objects\weapons\multiplayer\flag\flag",
+    r"objects\weapons\multiplayer\ball\ball",
+    r"objects\weapons\multiplayer\assault_bomb\assault_bomb",
+];
 
 pub fn measured_grip(weapon: &str) -> Option<Grip> {
     let (fist_cm, muzzle_cm) = match weapon {
@@ -43,4 +97,17 @@ pub fn measured_grip(weapon: &str) -> Option<Grip> {
         tip: muzzle_cm.map(world),
         ..Grip::default()
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn weapon_paths_each_have_a_measured_grip() {
+        for path in MEASURED_WEAPONS {
+            assert!(measured_grip(path).is_some(), "{path}");
+        }
+        assert!(measured_grip(r"objects\weapons\rifle\nothing").is_none());
+    }
 }

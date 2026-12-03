@@ -17,6 +17,9 @@ gpu = ["dep:mem-watch", "dep:assets", "dep:map", "dep:tags", "dep:wgpu", "dep:sh
 differential = []
 
 [dependencies]
+# The `vr-grip` item (`hand_pose::package`).
+agent-proto = { path = "../../extensions/agent-proto" }
+serde_yaml_ng.workspace = true
 # The one widescreen rule (docs/rewrites/native-render/post/high-resolution.md).
 canvas-fit = { path = "../../platform/canvas-fit" }
 mem-watch = { workspace = true, optional = true }

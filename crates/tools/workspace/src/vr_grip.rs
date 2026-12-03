@@ -111,7 +111,7 @@ mod tests {
         );
         assert!(parse(&SHOTGUN.replace("animation: locked", "animation: loose")).is_err());
         assert!(
-            parse(&SHOTGUN.replace("axis: [1, 0, 0]", "axis: [0, 0, 0]"))
+            parse(&SHOTGUN.replace("  axis:\n  - 1.0\n  - 0.0\n  - 0.0", "  axis:\n  - 0.0\n  - 0.0\n  - 0.0"))
                 .unwrap_err()
                 .contains("axis")
         );

@@ -2,8 +2,9 @@
 
 mod defaults;
 mod edit;
+pub mod package;
 mod placement;
-pub use defaults::measured_grip;
+pub use defaults::{MEASURED_WEAPONS, measured_grip, set_packaged_grips, stock_grip};
 pub use edit::{Applied, Refusal, Request, Status, applied as grip_applied, pin as pin_grip, publish_map as publish_weapons, reset as reset_grip, set as set_grip, status as grip_status};
 pub use placement::{place, Anchors, ArmPolicy, Grip, Kind, LeftGun, Placement, Side};
 

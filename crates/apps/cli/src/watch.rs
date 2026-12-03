@@ -72,7 +72,8 @@ pub enum Kind {
     /// Git's own state (HEAD, refs, the index): it holds the settle timer
     /// open, and builds nothing.
     Git,
-    /// Docs, tests and tooling outside `h2`.
+    /// Docs, tests and tooling outside `h2`; also `content/vr`, which the
+    /// game reads loose at each map load.
     Nothing,
     /// A rules script: `rules.reload` into the running game.
     Rules,
@@ -95,6 +96,11 @@ const BUILTIN_RULES: &[&str] = &["content/core/rules/", "content/modes/rules/"];
 fn builtin_rules(rel: &str) -> bool {
     BUILTIN_RULES.iter().any(|p| rel.starts_with(p))
 }
+
+/// Content the game reads from the checkout at each map load, not baked into
+/// `h2`: an edit changes the next load and builds nothing (`content/vr`, the
+/// grips of `vr_grip_package`).
+const LOOSE_CONTENT: &[&str] = &["content/vr/"];
 
 /// Path components that are never sources.
 const IGNORED_DIRS: &[&str] = &[
@@ -202,7 +208,7 @@ pub fn classify(rel: &str) -> Kind {
             Kind::Web
         };
     }
-    if is_test(&parts, name) {
+    if is_test(&parts, name) || LOOSE_CONTENT.iter().any(|p| rel.starts_with(p)) {
         return Kind::Nothing;
     }
     if IMAGE_PREFIXES.iter().any(|p| rel.starts_with(p)) {

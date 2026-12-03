@@ -1,0 +1,26 @@
+# The beam_rifle's grip, measured in the first-person rig (crates/rewrites/native-render/src/hand_pose/defaults.rs).
+# Root-local, world units: the stock centimetres (2, -4, 5) and muzzle (139, 0, 0) divided by 304.8.
+format: 1
+weapon: objects\weapons\rifle\beam_rifle\beam_rifle
+character: all
+grip:
+  from: root
+  p:
+  - 0.00656168
+  - -0.01312336
+  - 0.0164042
+barrel:
+  from: root
+  axis:
+  - 1.0
+  - 0.0
+  - 0.0
+  roll_deg: 0.0
+  tip:
+  - 0.45603678
+  - 0.0
+  - 0.0
+arms:
+  right: rigid
+  left: rigid
+animation: locked

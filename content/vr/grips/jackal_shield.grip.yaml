@@ -1,0 +1,22 @@
+# The jackal_shield's grip, measured in the first-person rig (crates/rewrites/native-render/src/hand_pose/defaults.rs).
+# Root-local, world units: the stock centimetres (-12, -4, -8) and no muzzle divided by 304.8.
+format: 1
+weapon: objects\weapons\melee\jackal_shield\jackal_shield
+character: all
+grip:
+  from: root
+  p:
+  - -0.03937008
+  - -0.01312336
+  - -0.02624672
+barrel:
+  from: root
+  axis:
+  - 1.0
+  - 0.0
+  - 0.0
+  roll_deg: 0.0
+arms:
+  right: rigid
+  left: rigid
+animation: locked

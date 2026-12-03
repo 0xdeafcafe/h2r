@@ -190,8 +190,9 @@ checkout's top; the first row that matches wins):
 | `web/test/`, `web/bench/`, `web/mock/` | nothing |
 | the rest of `web/` | hot: `bun install --frozen-lockfile`, `bun run build` (with `--live-local`) |
 | a `tests`, `benches` or `examples` component; `tests.rs`, `*_tests.rs`, `*_test.rs` | nothing |
+| `content/vr/` (the game reads it loose at each map load: `vr_grip_package`) | nothing: the edit is the stock grip of the next load |
 | `crates/formats/xbe/src/`, `crates/recompiler/`, `crates/runtime/runtime/include/`, `crates/runtime/recomp/c/`, `crates/runtime/recomp/build.rs`, `crates/runtime/recomp/src/render_entries.rs` | game image: rebuild `h2`, then the game code if its stamp moved |
-| the rest of `crates/`, `assets/`, `.cargo/`; `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml` | host: rebuild `h2` |
+| the rest of `crates/`, `assets/`, `content/`, `.cargo/`; `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml` | host: rebuild `h2` |
 | anything else (`scripts/`, `deploy/`, `editors/`, ...) | nothing |
 
 The game-image rows are the directories `crates/runtime/recomp/build.rs`

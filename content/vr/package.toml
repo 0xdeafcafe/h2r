@@ -10,5 +10,100 @@ notes = "Measured from the retail first-person rig."
 
 [[item]]
 kind = "vr-grip"
+source = "grips/battle_rifle.grip.yaml"
+maps = "all"
+
+[[item]]
+kind = "vr-grip"
+source = "grips/magnum.grip.yaml"
+maps = "all"
+
+[[item]]
+kind = "vr-grip"
+source = "grips/needler.grip.yaml"
+maps = "all"
+
+[[item]]
+kind = "vr-grip"
+source = "grips/plasma_pistol.grip.yaml"
+maps = "all"
+
+[[item]]
+kind = "vr-grip"
+source = "grips/rocket_launcher.grip.yaml"
+maps = "all"
+
+[[item]]
+kind = "vr-grip"
 source = "grips/shotgun.grip.yaml"
+maps = "all"
+
+[[item]]
+kind = "vr-grip"
+source = "grips/smg.grip.yaml"
+maps = "all"
+
+[[item]]
+kind = "vr-grip"
+source = "grips/sniper_rifle.grip.yaml"
+maps = "all"
+
+[[item]]
+kind = "vr-grip"
+source = "grips/plasma_rifle.grip.yaml"
+maps = "all"
+
+[[item]]
+kind = "vr-grip"
+source = "grips/brute_plasma_rifle.grip.yaml"
+maps = "all"
+
+[[item]]
+kind = "vr-grip"
+source = "grips/covenant_carbine.grip.yaml"
+maps = "all"
+
+[[item]]
+kind = "vr-grip"
+source = "grips/brute_shot.grip.yaml"
+maps = "all"
+
+[[item]]
+kind = "vr-grip"
+source = "grips/beam_rifle.grip.yaml"
+maps = "all"
+
+[[item]]
+kind = "vr-grip"
+source = "grips/sentinel_aggressor_beam.grip.yaml"
+maps = "all"
+
+[[item]]
+kind = "vr-grip"
+source = "grips/flak_cannon.grip.yaml"
+maps = "all"
+
+[[item]]
+kind = "vr-grip"
+source = "grips/jackal_shield.grip.yaml"
+maps = "all"
+
+[[item]]
+kind = "vr-grip"
+source = "grips/energy_blade.grip.yaml"
+maps = "all"
+
+[[item]]
+kind = "vr-grip"
+source = "grips/flag.grip.yaml"
+maps = "all"
+
+[[item]]
+kind = "vr-grip"
+source = "grips/ball.grip.yaml"
+maps = "all"
+
+[[item]]
+kind = "vr-grip"
+source = "grips/assault_bomb.grip.yaml"
 maps = "all"
