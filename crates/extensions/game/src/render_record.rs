@@ -12,6 +12,94 @@
 //! like any other. The reader is `platform/quest/app/src/main/cpp/record.c`,
 //! pinned to the same fixture bytes (`render_record_fixture.hex`).
 
+/// The video codec an Annex-B access unit is in: what the NAL header
+/// bytes mean. The immersive stream is HEVC (two-byte headers, the type
+/// in bits 1 to 6 of the first); the preview page's is H.264 (one byte,
+/// the type in its low five bits).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Codec {
+    H264,
+    Hevc,
+}
+
+impl Codec {
+    /// The NAL type of the header whose first byte is `first`.
+    pub fn nal_type(self, first: u8) -> u8 {
+        match self {
+            Codec::H264 => first & 0x1f,
+            Codec::Hevc => (first >> 1) & 0x3f,
+        }
+    }
+
+    /// The NAL header's length in bytes.
+    pub fn header_len(self) -> usize {
+        match self {
+            Codec::H264 => 1,
+            Codec::Hevc => 2,
+        }
+    }
+
+    /// A slice of a picture: H.264 types 1 to 5, HEVC 0 to 9 (trail, TSA,
+    /// STSA, RADL, RASL) and 16 to 21 (the IRAP pictures).
+    pub fn is_slice(self, t: u8) -> bool {
+        match self {
+            Codec::H264 => (1..=5).contains(&t),
+            Codec::Hevc => t <= 9 || (16..=21).contains(&t),
+        }
+    }
+
+    /// The access-unit delimiter: H.264 9, HEVC 35.
+    pub fn is_aud(self, t: u8) -> bool {
+        t == match self {
+            Codec::H264 => 9,
+            Codec::Hevc => 35,
+        }
+    }
+
+    /// A parameter set that heads a new unit when it follows a slice:
+    /// H.264 SPS and PPS (7, 8), HEVC VPS, SPS and PPS (32 to 34).
+    pub fn is_param_set(self, t: u8) -> bool {
+        match self {
+            Codec::H264 => t == 7 || t == 8,
+            Codec::Hevc => (32..=34).contains(&t),
+        }
+    }
+
+    /// An IDR slice (H.264 5; HEVC 16 to 21, the IRAP pictures).
+    pub fn is_idr(self, t: u8) -> bool {
+        match self {
+            Codec::H264 => t == 5,
+            Codec::Hevc => (16..=21).contains(&t),
+        }
+    }
+
+    /// A random access point: an IDR slice or the sequence set that heads
+    /// one (H.264 SPS 7, HEVC VPS 32 and SPS 33).
+    pub fn is_key_nal(self, t: u8) -> bool {
+        self.is_idr(t)
+            || match self {
+                Codec::H264 => t == 7,
+                Codec::Hevc => t == 32 || t == 33,
+            }
+    }
+
+    /// The SEI NAL: H.264 type 6, HEVC prefix SEI 39.
+    pub fn is_sei(self, t: u8) -> bool {
+        t == match self {
+            Codec::H264 => 6,
+            Codec::Hevc => 39,
+        }
+    }
+
+    /// The SEI NAL's header bytes (HEVC: type 39, layer 0, temporal id 0).
+    pub fn sei_header(self) -> &'static [u8] {
+        match self {
+            Codec::H264 => &[0x06],
+            Codec::Hevc => &[0x4e, 0x01],
+        }
+    }
+}
+
 /// The SEI payload's 16-byte UUID: "h2recomp-render" and a version byte
 /// ([`VERSION`]); a reader takes version 1 (flags always 0) as well.
 pub const UUID: [u8; 16] = *b"h2recomp-render\x02";
@@ -207,10 +295,11 @@ pub fn decode_body(body: &[u8]) -> Option<RenderRecord> {
     })
 }
 
-/// The record as one SEI NAL behind a long start code: header 0x06,
+/// The record as one SEI NAL behind a long start code: the codec's SEI header
+/// (H.264 0x06, HEVC 0x4e 0x01),
 /// payload type 5, payload size, [`UUID`], the body, the RBSP stop bit,
 /// with emulation prevention applied after the header.
-pub fn encode_sei(record: &RenderRecord) -> Vec<u8> {
+pub fn encode_sei(record: &RenderRecord, codec: Codec) -> Vec<u8> {
     let mut rbsp = Vec::with_capacity(BODY_LEN + 24);
     rbsp.push(5);
     let mut left = UUID.len() + BODY_LEN;
@@ -222,7 +311,8 @@ pub fn encode_sei(record: &RenderRecord) -> Vec<u8> {
     rbsp.extend_from_slice(&UUID);
     rbsp.extend_from_slice(&encode_body(record));
     rbsp.push(0x80);
-    let mut out = vec![0, 0, 0, 1, 0x06];
+    let mut out = vec![0, 0, 0, 1];
+    out.extend_from_slice(codec.sei_header());
     let mut zeros = 0;
     for b in rbsp {
         if zeros >= 2 && b <= 3 {
@@ -258,14 +348,14 @@ pub(crate) fn nals(au: &[u8]) -> Vec<(usize, usize, usize)> {
 }
 
 /// The access unit with the record's SEI NAL inserted ahead of its
-/// first slice (a NAL of type 1 to 5), so the parameter sets of a key
+/// first slice (a slice NAL), so the parameter sets of a key
 /// unit stay ahead of it. A unit with no slice gets it at the end.
-pub fn insert_sei(au: &[u8], record: &RenderRecord) -> Vec<u8> {
+pub fn insert_sei(au: &[u8], record: &RenderRecord, codec: Codec) -> Vec<u8> {
     let at = nals(au)
         .into_iter()
-        .find(|&(_, header, end)| header < end && (1..=5).contains(&(au[header] & 0x1f)))
+        .find(|&(_, header, end)| header < end && codec.is_slice(codec.nal_type(au[header])))
         .map_or(au.len(), |(begin, _, _)| begin);
-    let sei = encode_sei(record);
+    let sei = encode_sei(record, codec);
     let mut out = Vec::with_capacity(au.len() + sei.len());
     out.extend_from_slice(&au[..at]);
     out.extend_from_slice(&sei);
@@ -275,15 +365,15 @@ pub fn insert_sei(au: &[u8], record: &RenderRecord) -> Vec<u8> {
 
 /// The record in an access unit's SEI NAL, the first one carrying
 /// [`UUID`]; `None` when the unit has none (or it is malformed).
-pub fn parse_sei(au: &[u8]) -> Option<RenderRecord> {
+pub fn parse_sei(au: &[u8], codec: Codec) -> Option<RenderRecord> {
     for (_, header, end) in nals(au) {
-        if header >= end || au[header] & 0x1f != 6 {
+        if header + codec.header_len() > end || !codec.is_sei(codec.nal_type(au[header])) {
             continue;
         }
         // Remove emulation prevention.
         let mut rbsp = Vec::with_capacity(end - header);
         let mut zeros = 0;
-        for &b in &au[header + 1..end] {
+        for &b in &au[header + codec.header_len()..end] {
             if zeros >= 2 && b == 3 {
                 zeros = 0;
                 continue;
@@ -317,7 +407,7 @@ pub fn parse_sei(au: &[u8]) -> Option<RenderRecord> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     fn sample() -> RenderRecord {
@@ -346,38 +436,65 @@ mod tests {
         }
     }
 
-    fn unit(slice: u8, sets: bool) -> Vec<u8> {
-        let mut au = vec![0, 0, 0, 1, 9, 0xf0];
-        if sets {
-            au.extend_from_slice(&[0, 0, 0, 1, 7, 0x64, 0, 0, 0, 1, 8, 0xee]);
+    /// A unit as the sidecar writes it in `codec`: the delimiter, the
+    /// parameter sets of a key unit, then a short-start-code slice (an
+    /// IDR when `key`).
+    pub(crate) fn unit(codec: Codec, key: bool) -> Vec<u8> {
+        let (aud, sets, slice): (&[u8], &[&[u8]], &[u8]) = match (codec, key) {
+            (Codec::H264, true) => (&[9, 0xf0], &[&[7, 0x64], &[8, 0xee]], &[0x65]),
+            (Codec::H264, false) => (&[9, 0xf0], &[], &[0x41]),
+            (Codec::Hevc, true) => (&[0x46, 1], &[&[0x40, 1], &[0x42, 1], &[0x44, 1]], &[0x26, 1]),
+            (Codec::Hevc, false) => (&[0x46, 1], &[], &[0x02, 1]),
+        };
+        let mut au = vec![0, 0, 0, 1];
+        au.extend_from_slice(aud);
+        for set in sets {
+            au.extend_from_slice(&[0, 0, 0, 1]);
+            au.extend_from_slice(set);
         }
-        au.extend_from_slice(&[0, 0, 1, slice, 0x88, 1, 2, 3]);
+        au.extend_from_slice(&[0, 0, 1]);
+        au.extend_from_slice(slice);
+        au.extend_from_slice(&[0x88, 1, 2, 3]);
         au
+    }
+
+    /// The NAL types of a unit's NALs, by `codec`.
+    pub(crate) fn kinds(au: &[u8], codec: Codec) -> Vec<u8> {
+        nals(au).iter().map(|&(_, h, _)| codec.nal_type(au[h])).collect()
     }
 
     #[test]
     fn the_record_round_trips_through_its_sei() {
         let record = sample();
-        assert_eq!(parse_sei(&encode_sei(&record)), Some(record));
-        // A default record is all zeros: every run of them is escaped,
-        // so no start code forms inside the NAL.
-        let zero = encode_sei(&RenderRecord::default());
-        assert!(!zero[5..].windows(3).any(|w| w == [0, 0, 0] || w == [0, 0, 1]));
-        assert_eq!(parse_sei(&zero), Some(RenderRecord::default()));
+        for codec in [Codec::H264, Codec::Hevc] {
+            assert_eq!(parse_sei(&encode_sei(&record, codec), codec), Some(record));
+            // A default record is all zeros: every run of them is escaped,
+            // so no start code forms inside the NAL.
+            let zero = encode_sei(&RenderRecord::default(), codec);
+            assert!(!zero[4 + codec.header_len()..].windows(3).any(|w| w == [0, 0, 0] || w == [0, 0, 1]));
+            assert_eq!(parse_sei(&zero, codec), Some(RenderRecord::default()));
+        }
+        // The HEVC NAL header is the prefix SEI's two bytes.
+        assert_eq!(encode_sei(&record, Codec::Hevc)[4..6], [0x4e, 0x01]);
+        assert_eq!(encode_sei(&record, Codec::H264)[4], 0x06);
     }
 
     #[test]
     fn the_sei_goes_ahead_of_the_slice_and_behind_the_parameter_sets() {
         let record = sample();
-        for (slice, sets) in [(0x65, true), (0x41, false)] {
-            let au = unit(slice, sets);
-            let out = insert_sei(&au, &record);
-            assert_eq!(parse_sei(&out), Some(record), "key {sets}");
-            let kinds: Vec<u8> = nals(&out).iter().map(|&(_, h, _)| out[h] & 0x1f).collect();
-            let want: &[u8] = if sets { &[9, 7, 8, 6, 5] } else { &[9, 6, 1] };
-            assert_eq!(kinds, want);
+        for (codec, sets) in [(Codec::H264, true), (Codec::H264, false), (Codec::Hevc, true), (Codec::Hevc, false)] {
+            let au = unit(codec, sets);
+            let out = insert_sei(&au, &record, codec);
+            assert_eq!(parse_sei(&out, codec), Some(record), "{codec:?} key {sets}");
+            let want: &[u8] = match (codec, sets) {
+                (Codec::H264, true) => &[9, 7, 8, 6, 5],
+                (Codec::H264, false) => &[9, 6, 1],
+                (Codec::Hevc, true) => &[35, 32, 33, 34, 39, 19],
+                (Codec::Hevc, false) => &[35, 39, 1],
+            };
+            assert_eq!(kinds(&out, codec), want, "{codec:?}");
             // Take the SEI back out and the original unit is left.
-            let sei = encode_sei(&record);
+            let sei = encode_sei(&record, codec);
             let at = out.windows(sei.len()).position(|w| w == sei).unwrap();
             let mut back = out.clone();
             back.drain(at..at + sei.len());
@@ -399,18 +516,20 @@ mod tests {
         old[0] = 1;
         old[2] = 1; // a v1 body's flags are not read
         assert_eq!(decode_body(&old).map(|r| r.hud), Some(false));
-        let mut sei = encode_sei(&sample());
-        assert_eq!(sei[5..8], [5, 0xb4, 0x68], "payload type 5, then its size and the UUID");
-        sei[7 + 15] = 1; // a version 1 UUID with a version 2 body: still ours
-        assert_eq!(parse_sei(&sei), Some(sample()));
+        let mut sei = encode_sei(&sample(), Codec::Hevc);
+        assert_eq!(sei[6..9], [5, 0xb4, 0x68], "payload type 5, then its size and the UUID");
+        sei[8 + 15] = 1; // a version 1 UUID with a version 2 body: still ours
+        assert_eq!(parse_sei(&sei, Codec::Hevc), Some(sample()));
     }
 
     #[test]
     fn a_unit_with_no_record_or_a_wrong_one_parses_to_none() {
-        assert_eq!(parse_sei(&unit(0x65, true)), None);
-        let mut sei = encode_sei(&sample());
+        assert_eq!(parse_sei(&unit(Codec::Hevc, true), Codec::Hevc), None);
+        // An H.264 SEI is not an HEVC one: the header means another type.
+        assert_eq!(parse_sei(&encode_sei(&sample(), Codec::H264), Codec::Hevc), None);
+        let mut sei = encode_sei(&sample(), Codec::Hevc);
         sei[8] ^= 0xff; // inside the UUID
-        assert_eq!(parse_sei(&sei), None);
+        assert_eq!(parse_sei(&sei, Codec::Hevc), None);
         let mut body = encode_body(&sample());
         body[0] = 3;
         assert_eq!(decode_body(&body), None);
@@ -423,7 +542,7 @@ mod tests {
 
     #[test]
     fn the_quest_fixture_is_this_encoder() {
-        let hex: String = encode_sei(&sample()).iter().map(|b| format!("{b:02x}")).collect();
+        let hex: String = encode_sei(&sample(), Codec::Hevc).iter().map(|b| format!("{b:02x}")).collect();
         if std::env::var_os("PRINT_FIXTURE").is_some() {
             println!("FIXTURE:{hex}");
         }

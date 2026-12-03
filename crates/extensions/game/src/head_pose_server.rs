@@ -267,11 +267,13 @@ fn local_pose(pose: &ImmersivePose, fovs: ::xr_projection::EyeFovs) -> native_re
 }
 
 /// The largest eye the stream carries, width by height. Two eyes side by
-/// side are 4096x2304: 36864 macroblocks, the most an H.264 level 5.2
-/// frame holds, which the Quest 3's `c2.qti.avc.decoder` takes
-/// (docs/extensions/game/vr-head-look.md, "Resolution"). The headset's
-/// eyes are near square (2064x2208), so the width binds.
-pub const EYE_CAP: [u32; 2] = [2048, 2304];
+/// side are 4128x2304 at most: 9.5 million pixels, the frame size
+/// `hevc_videotoolbox` was benched at (docs/extensions/game/notes/2026-12-02-immersive-encoder-bench.md,
+/// "HEVC at 150 Mbit/s") and under the 8192x8192 the Quest 3's
+/// `c2.qti.hevc.decoder` takes (docs/extensions/game/vr-head-look.md,
+/// "Resolution"). The headset's recommended eye is 2064x2208, which the
+/// width cap admits whole.
+pub const EYE_CAP: [u32; 2] = [2064, 2304];
 
 /// The headset's per-eye extent scaled down, aspect kept, so it fits
 /// [`EYE_CAP`] and both sides are even; zero stays zero (not sent).
@@ -1126,9 +1128,11 @@ pub(crate) mod tests {
     fn the_eye_extent_fits_the_stream() {
         assert_eq!(eye_extent([0, 0]), [0, 0]);
         assert_eq!(eye_extent([1680, 1760]), [1680, 1760]);
-        // Quest 3's recommended 2064x2208 keeps its aspect under 1920.
-        assert_eq!(eye_extent([2064, 2208]), [2048, 2190]);
-        assert_eq!(eye_extent([4000, 2000]), [2048, 1024]);
+        // Quest 3's recommended 2064x2208 fits whole; the overscanned
+        // extent scales down to the width cap with its aspect kept.
+        assert_eq!(eye_extent([2064, 2208]), [2064, 2208]);
+        assert_eq!(eye_extent([3096, 3312]), [2064, 2208]);
+        assert_eq!(eye_extent([4000, 2000]), [2064, 1032]);
         assert_eq!(eye_extent([1000, 4000]), [576, 2304]);
     }
 

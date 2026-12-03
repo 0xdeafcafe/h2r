@@ -1,11 +1,12 @@
-//! The eye stream: the presented frame as Annex-B H.264 for a headset's
+//! The eye stream: the presented frame as Annex-B video (HEVC for the
+//! headset, H.264 for the preview page) for a headset's
 //! page (docs/extensions/game/vr-head-look.md, "The eye stream").
 //!
 //! [`crate::frame_writer`]'s readback is the tap: at each sealed frame
 //! whose present a `/eyes` client waits on ([`wants`], the pose
 //! server's client count), the same readback that serves a capture and
 //! `H2_BOOT_GFX` hands the presented frame here too ([`frame`]), and
-//! the encoder turns its RGBA rows into H.264. Encoded access units
+//! the encoder turns its RGBA rows into video. Encoded access units
 //! collect in a ring ([`drain`]) capped at [`CAP`], oldest dropped
 //! first, and [`crate::head_pose_server`] writes the ring out as HTTP
 //! chunks.
@@ -24,6 +25,8 @@
 
 pub mod hud_tiles;
 pub mod qoi;
+
+use crate::render_record::Codec;
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -147,7 +150,7 @@ pub fn frame(result: ReadbackResult) {
 ///
 /// `Preview` is the page's stream: the frame halved, x264, a key every
 /// 30 frames, no render record. `Immersive` is the headset's: the full
-/// frame (both eye targets side by side), hardware H.264, no B-frames
+/// frame (both eye targets side by side), hardware HEVC, no B-frames
 /// and no lookahead, a render record SEI in every access unit
 /// ([`crate::render_record`]) and a fresh IDR after a gap in the feed
 /// ([`GAP`]). Chosen per `/eyes` connection (`?profile=immersive`).
@@ -163,6 +166,20 @@ static IMMERSIVE: AtomicBool = AtomicBool::new(false);
 /// change.
 pub fn set_profile(profile: Profile) {
     IMMERSIVE.store(profile == Profile::Immersive, Ordering::Relaxed);
+}
+
+/// The codec each profile's stream is in: the preview page's x264 is
+/// H.264, the headset's hardware stream is HEVC.
+pub(crate) fn codec_of(profile: Profile) -> Codec {
+    match profile {
+        Profile::Preview => Codec::H264,
+        Profile::Immersive => Codec::Hevc,
+    }
+}
+
+/// The codec of the profile in force.
+fn stream_codec() -> Codec {
+    codec_of(profile())
 }
 
 /// The profile in force.
@@ -306,24 +323,26 @@ static HUD: Mutex<HudStream> = Mutex::new(HudStream {
 fn stamp(
     units: Vec<Vec<u8>>,
     pending: &mut VecDeque<crate::render_record::RenderRecord>,
+    codec: Codec,
 ) -> Vec<Vec<u8>> {
-    stamp_with(units, pending, &mut HUD.lock().unwrap_or_else(|e| e.into_inner()))
+    stamp_with(units, pending, &mut HUD.lock().unwrap_or_else(|e| e.into_inner()), codec)
 }
 
 fn stamp_with(
     units: Vec<Vec<u8>>,
     pending: &mut VecDeque<crate::render_record::RenderRecord>,
     hud: &mut HudStream,
+    codec: Codec,
 ) -> Vec<Vec<u8>> {
     units
         .into_iter()
         .map(|unit| match pending.pop_front() {
             Some(record) => {
-                let unit = match hud.payload(&record, hud_tiles::is_key(&unit)) {
-                    Some(payload) => hud_tiles::insert_sei(&unit, &payload),
+                let unit = match hud.payload(&record, hud_tiles::is_key(&unit, codec)) {
+                    Some(payload) => hud_tiles::insert_sei(&unit, &payload, codec),
                     None => unit,
                 };
-                crate::render_record::insert_sei(&unit, &record)
+                crate::render_record::insert_sei(&unit, &record, codec)
             }
             None => unit,
         })
@@ -497,12 +516,17 @@ pub fn selftest() -> String {
 /// its newest key unit: a client that cannot keep up gets the live edge
 /// whole, not the old frames first.
 fn push(bytes: Vec<u8>) {
+    push_as(bytes, stream_codec());
+}
+
+/// [`push`] for a stream in `codec`.
+fn push_as(bytes: Vec<u8>, codec: Codec) {
     if bytes.is_empty() {
         return;
     }
     let seq = SEQ.fetch_add(1, Ordering::Relaxed);
-    let key = carries_key(&bytes);
-    let frame_id = crate::render_record::parse_sei(&bytes).map_or(0, |record| record.frame_id);
+    let key = carries_key(&bytes, codec);
+    let frame_id = crate::render_record::parse_sei(&bytes, codec).map_or(0, |record| record.frame_id);
     if frame_id != 0 {
         latency::encoded(frame_id);
     }
@@ -517,7 +541,7 @@ fn push(bytes: Vec<u8>) {
     ring.bytes += bytes.len();
     ring.queue.push_back(Entry { seq, bytes, frame_id });
     if ring.queue.len() > BACKLOG
-        && let Some(at) = ring.queue.iter().rposition(|entry| carries_key(&entry.bytes))
+        && let Some(at) = ring.queue.iter().rposition(|entry| carries_key(&entry.bytes, codec))
         && at > 0
     {
         let skipped: Vec<Entry> = ring.queue.drain(..at).collect();
@@ -536,22 +560,23 @@ fn push(bytes: Vec<u8>) {
 }
 
 /// Whether Annex-B bytes carry a random access point: a sequence
-/// parameter set (7) or an IDR slice (5) behind a start code.
-fn carries_key(bytes: &[u8]) -> bool {
+/// parameter set (H.264 7, HEVC the VPS and SPS 32, 33) or an IDR slice
+/// behind a start code.
+fn carries_key(bytes: &[u8], codec: Codec) -> bool {
     (0..bytes.len().saturating_sub(4)).any(|at| {
-        bytes[at..].starts_with(&START_CODE) && matches!(bytes[at + 4] & 0x1f, 5 | 7)
+        bytes[at..].starts_with(&START_CODE) && codec.is_key_nal(codec.nal_type(bytes[at + 4]))
     })
 }
 
-/// Whether Annex-B bytes carry a slice NAL (types 1 to 5) behind a
+/// Whether Annex-B bytes carry a slice NAL ([`Codec::is_slice`]) behind a
 /// start code of either length: the picture's own data, which a unit
 /// still arriving has not reached while it holds only its delimiter,
 /// parameter sets and SEI. Emulation prevention keeps `00 00 01` out of
 /// a NAL's payload, so a hit is a NAL header.
-fn has_slice(bytes: &[u8]) -> bool {
+fn has_slice(bytes: &[u8], codec: Codec) -> bool {
     bytes
         .windows(4)
-        .any(|w| w[..3] == [0, 0, 1] && matches!(w[3] & 0x1f, 1..=5))
+        .any(|w| w[..3] == [0, 0, 1] && codec.is_slice(codec.nal_type(w[3])))
 }
 
 /// The pinned key access unit: what a client joining between key frames
@@ -584,38 +609,34 @@ pub fn drain(timeout: Duration) -> Vec<Entry> {
     ring.queue.drain(..).collect()
 }
 
-/// The long form of the H.264 start code.
+/// The long form of the Annex-B start code.
 const START_CODE: [u8; 4] = [0, 0, 0, 1];
 
 /// Splits Annex-B bytes into access units at their delimiters: a unit
-/// ends where the next delimiter NAL (type 9, the `aud=1` the sidecar
-/// asks for) or a sequence or picture parameter set (7, 8) after a
-/// slice begins, so
+/// ends where the next delimiter NAL (H.264 type 9, HEVC 35, the AUD the
+/// sidecar's bitstream filter inserts) or a parameter set (H.264 SPS and
+/// PPS, HEVC VPS, SPS and PPS) after a slice begins, so
 /// every ring entry ends a whole frame and a client joining the stream
 /// at any entry has the parameter sets ahead of the frame that needs
 /// them. What is left over is the start of a unit still arriving.
-fn split_units(bytes: &[u8]) -> (Vec<Vec<u8>>, &[u8]) {
+fn split_units(bytes: &[u8], codec: Codec) -> (Vec<Vec<u8>>, &[u8]) {
     let mut units = Vec::new();
     let mut start = 0usize;
     let mut at = 0usize;
     // A parameter set heads a new unit only after a slice: behind a
-    // delimiter (x264's AUD, SPS, PPS, IDR) it stays with its key frame,
+    // delimiter (the AUD, parameter sets, IDR) it stays with its key frame,
     // so the pinned key unit carries the sets its slice needs.
     let mut has_slice = false;
     while at + 4 < bytes.len() {
         if bytes[at..].starts_with(&START_CODE) {
-            let kind = bytes[at + 4] & 0x1f;
-            let ends = match kind {
-                9 => true,
-                7 | 8 => has_slice,
-                _ => false,
-            };
+            let kind = codec.nal_type(bytes[at + 4]);
+            let ends = codec.is_aud(kind) || (codec.is_param_set(kind) && has_slice);
             if ends && at > start {
                 units.push(bytes[start..at].to_vec());
                 start = at;
                 has_slice = false;
             }
-            if (1..=5).contains(&kind) {
+            if codec.is_slice(kind) {
                 has_slice = true;
             }
             at += 4;
@@ -636,7 +657,7 @@ mod encoder {
     use std::thread;
     use std::time::Duration;
 
-    use super::{BROKEN, GAP, Profile, START_CODE, has_slice, push, split_units, stamp};
+    use super::{BROKEN, Codec, GAP, Profile, START_CODE, has_slice, push_as, split_units, stamp};
     use crate::render_record::RenderRecord;
     use std::collections::VecDeque;
     use std::sync::Mutex;
@@ -746,8 +767,9 @@ mod encoder {
     }
 
     /// Spawns the sidecar for frames of `size`: raw RGBA in on stdin,
-    /// Annex-B H.264 out on stdout, x264's headers repeated ahead of
-    /// every key frame and an access-unit delimiter ahead of every
+    /// Annex-B out on stdout (HEVC, or x264's H.264 for the preview), the
+    /// parameter sets repeated ahead of every key frame and an
+    /// access-unit delimiter ahead of every
     /// frame (what [`super::split_units`] cuts on).
     fn spawn(size: (u32, u32), profile: Profile) -> Option<(Sidecar, std::process::ChildStdout)> {
         let args = match profile {
@@ -787,18 +809,19 @@ mod encoder {
     /// writes the VUI's colour description, whatever the encoder wrote:
     /// primaries 1 (BT.709), transfer 13 (sRGB, IEC 61966-2-1), matrix 1
     /// (BT.709), limited range.
-    pub(super) const IMMERSIVE_BSF: &str = "h264_metadata=aud=insert:video_full_range_flag=0:colour_primaries=1:transfer_characteristics=13:matrix_coefficients=1";
+    pub(super) const IMMERSIVE_BSF: &str = "hevc_metadata=aud=insert:video_full_range_flag=0:colour_primaries=1:transfer_characteristics=13:matrix_coefficients=1";
 
-    /// The immersive stream's bitrate: the bigger frame (`EYE_CAP` in head_pose_server,
-    /// 4096x2304 two eyes) at about the bits per pixel the 3840x1920 frame
-    /// had at 40M.
-    pub(super) const IMMERSIVE_BITRATE: &str = "60M";
+    /// The immersive stream's bitrate: 150 Mbit/s, under the 160 Mbit/s the
+    /// Quest's `c2.qti.hevc.decoder` takes (its low-latency variant stops
+    /// at 70), a High tier rate (the Main tier tops out at 60 Mbit/s at
+    /// the levels a frame this size needs).
+    pub(super) const IMMERSIVE_BITRATE: &str = "150M";
 
     /// The immersive sidecar's arguments: the full RGBA frame in, NV12
     /// out of ffmpeg's own scaler (swscale, about 4 ms a 3840x1920 frame
     /// on one core, docs/extensions/game/notes/2026-12-02-immersive-encoder-bench.md;
     /// the conversion moves to the GPU readback when that is the
-    /// limit), VideoToolbox H.264 with `-realtime 0` (which sustains 72
+    /// limit), VideoToolbox HEVC (Main profile) with `-realtime 0` (which sustains 72
     /// fps at 3840x1920 where `-realtime 1` does not), no B-frames, no
     /// lookahead, one key a second, an access-unit delimiter ahead of
     /// every frame and every frame passed through at its own time.
@@ -822,11 +845,7 @@ mod encoder {
             "-vf",
             IMMERSIVE_FILTER,
             "-c:v",
-            "h264_videotoolbox",
-            // The level the frame needs and the Quest's decoder takes:
-            // 5.2 holds 36864 macroblocks a frame (4096x2304).
-            "-level",
-            "5.2",
+            "hevc_videotoolbox",
             "-realtime",
             "0",
             // ffmpeg's low-delay mode: without it the sidecar holds
@@ -838,7 +857,7 @@ mod encoder {
             "+low_delay",
             "-bf",
             "0",
-            // One reference frame: the SPS then says max_dec_frame_buffering
+            // One reference frame: the SPS then says max_dec_pic_buffering
             // 1 (VideoToolbox's default is 5), and a device decoder that
             // sizes its output delay by it shows a frame as it is decoded.
             "-max_ref_frames",
@@ -848,7 +867,7 @@ mod encoder {
             "-b:v",
             IMMERSIVE_BITRATE,
             "-profile:v",
-            "high",
+            "main",
             // The colour the stream means, in the encoder's own tags and
             // in the SPS VUI: BT.709 matrix and primaries, the sRGB
             // transfer, limited range (docs/extensions/game/vr-head-look.md,
@@ -868,7 +887,7 @@ mod encoder {
             "-flush_packets",
             "1",
             "-f",
-            "h264",
+            "hevc",
             "pipe:1",
         ]
         .map(str::to_owned)
@@ -1089,6 +1108,8 @@ mod encoder {
     /// a unit (the guess cut a frame), the sidecar is respawned
     /// ([`RESPAWN`]).
     fn read_units(mut stdout: std::process::ChildStdout) {
+        // The codec of the profile the sidecar was spawned for.
+        let codec = super::stream_codec();
         let mut held: Vec<u8> = Vec::new();
         let mut chunk = [0u8; 64 * 1024];
         let mut released_early = false;
@@ -1097,10 +1118,10 @@ mod encoder {
                 Ok(0) => {
                     // The sidecar ended: a whole frame still held goes
                     // out (the hang-up polled as more to come).
-                    if super::profile() == Profile::Immersive && has_slice(&held) {
+                    if super::profile() == Profile::Immersive && has_slice(&held, codec) {
                         let pending = &mut PENDING.lock().unwrap_or_else(|e| e.into_inner());
-                        for unit in stamp(vec![held], pending) {
-                            push(unit);
+                        for unit in stamp(vec![held], pending, codec) {
+                            push_as(unit, codec);
                         }
                     }
                     return;
@@ -1112,20 +1133,20 @@ mod encoder {
                     }
                     released_early = false;
                     held.extend_from_slice(&chunk[..read]);
-                    let (mut units, rest) = split_units(&held);
+                    let (mut units, rest) = split_units(&held, codec);
                     let mut rest = rest.to_vec();
                     let immersive = super::profile() == Profile::Immersive;
-                    if immersive && has_slice(&rest) && !more_within(&stdout, QUIET) {
+                    if immersive && has_slice(&rest, codec) && !more_within(&stdout, QUIET) {
                         units.push(std::mem::take(&mut rest));
                         released_early = true;
                     }
                     let units = if immersive {
-                        stamp(units, &mut PENDING.lock().unwrap_or_else(|e| e.into_inner()))
+                        stamp(units, &mut PENDING.lock().unwrap_or_else(|e| e.into_inner()), codec)
                     } else {
                         units
                     };
                     for unit in units {
-                        push(unit);
+                        push_as(unit, codec);
                     }
                     held = rest;
                 }
@@ -1193,8 +1214,19 @@ mod encoder {
             ] {
                 assert!(bsf.contains(part), "{bsf} lacks {part}");
             }
-            assert_eq!(arg_after(&args, "-level"), "5.2");
+            assert_eq!(arg_after(&args, "-c:v"), "hevc_videotoolbox");
+            assert_eq!(arg_after(&args, "-profile:v"), "main");
+            assert_eq!(arg_after(&args, "-f"), "rawvideo", "the first -f is the input's");
+            assert_eq!(args[args.len() - 3..], ["-f", "hevc", "pipe:1"], "Annex-B HEVC out");
+            assert!(bsf.starts_with("hevc_metadata="), "{bsf}");
+            assert_eq!(arg_after(&args, "-realtime"), "0");
+            assert_eq!(arg_after(&args, "-bf"), "0");
+            assert_eq!(arg_after(&args, "-max_ref_frames"), "1");
+            assert_eq!(arg_after(&args, "-g"), "72");
+            assert_eq!(arg_after(&args, "-flags"), "+low_delay");
+            assert_eq!(IMMERSIVE_BITRATE, "150M");
             assert_eq!(arg_after(&args, "-b:v"), IMMERSIVE_BITRATE);
+            assert!(!args.contains(&"-level".to_owned()), "VideoToolbox picks the HEVC level");
             assert_eq!(arg_after(&args, "-s"), "4096x2304");
         }
 
@@ -1234,15 +1266,15 @@ mod encoder {
 
         #[test]
         fn a_frame_goes_out_when_the_pipe_goes_quiet_not_at_the_next_delimiter() {
-            // AUD and a delta slice, then 600 ms of nothing: the unit is
+            // An HEVC AUD and a delta slice, then 600 ms of nothing: the unit is
             // out in well under that, before the next frame's delimiter.
             let reader = pipe(
-                r"\000\000\000\001\011\360\000\000\001\001\007",
-                r"\000\000\000\001\011\360\000\000\001\001\010",
+                r"\000\000\000\001\106\001\000\000\001\002\001\007",
+                r"\000\000\000\001\106\001\000\000\001\002\001\010",
             );
             let first = super::super::drain(Duration::from_millis(400));
             assert_eq!(first.len(), 1, "released before the next delimiter");
-            assert!(first[0].bytes.ends_with(&[0, 0, 1, 1, 7]), "{:?}", first[0].bytes);
+            assert!(first[0].bytes.ends_with(&[0, 0, 1, 2, 1, 7]), "{:?}", first[0].bytes);
             reader.join().expect("reader");
             assert_eq!(super::super::drain(Duration::ZERO).len(), 1, "the second frame too");
             assert!(!RESPAWN.load(Ordering::Relaxed), "both cuts were frame ends");
@@ -1252,7 +1284,7 @@ mod encoder {
         fn bytes_that_continue_a_released_unit_restart_the_encoder() {
             // A slice, quiet, then bytes with no start code: the quiet
             // was a stall inside the frame, not its end.
-            let reader = pipe(r"\000\000\000\001\011\360\000\000\001\001\007", r"\011\012\013");
+            let reader = pipe(r"\000\000\000\001\106\001\000\000\001\002\001\007", r"\011\012\013");
             reader.join().expect("reader");
             assert!(RESPAWN.load(Ordering::Relaxed), "the next sidecar starts on a key");
         }
@@ -1307,6 +1339,16 @@ mod tests {
     use super::*;
     use crate::head_pose_server::{chunk, chunk_end};
 
+    fn push_h264(bytes: Vec<u8>) {
+        push_as(bytes, Codec::H264);
+    }
+
+    #[test]
+    fn the_immersive_stream_is_hevc_and_the_preview_h264() {
+        assert_eq!(codec_of(Profile::Immersive), Codec::Hevc);
+        assert_eq!(codec_of(Profile::Preview), Codec::H264);
+    }
+
     #[test]
     fn the_units_split_at_their_delimiters() {
         // An access-unit delimiter, a frame, then the next delimiter:
@@ -1318,7 +1360,7 @@ mod tests {
             &[0, 0, 0, 1, 9, 0xf0][..],
         ]
         .concat();
-        let (units, rest) = split_units(&stream);
+        let (units, rest) = split_units(&stream, Codec::H264);
         assert_eq!(units.len(), 1, "{units:?}");
         assert_eq!(units[0], &[0, 0, 0, 1, 9, 0xf0, 0, 0, 0, 1, 5, 1][..]);
         assert_eq!(rest, &[0, 0, 0, 1, 9, 0xf0][..]);
@@ -1335,7 +1377,7 @@ mod tests {
             &[0, 0, 0, 1, 5, 2][..],
         ]
         .concat();
-        let (units, rest) = split_units(&stream);
+        let (units, rest) = split_units(&stream, Codec::H264);
         assert_eq!(units.len(), 1, "{units:?}");
         assert!(rest.starts_with(&[0, 0, 0, 1, 7]), "the held entry carries the set");
         assert!(rest.ends_with(&[0, 0, 0, 1, 5, 2]), "with the key frame behind it");
@@ -1353,16 +1395,48 @@ mod tests {
             &[0, 0, 0, 1, 9, 0xf0][..],
         ]
         .concat();
-        let (units, rest) = split_units(&stream);
+        let (units, rest) = split_units(&stream, Codec::H264);
         assert_eq!(units.len(), 1, "{units:?}");
         assert_eq!(units[0].len(), 24, "{units:?}");
         assert_eq!(rest, &[0, 0, 0, 1, 9, 0xf0][..]);
     }
 
     #[test]
+    fn an_hevc_key_unit_keeps_its_parameter_sets_and_the_units_split_at_the_aud() {
+        use crate::render_record::tests::unit;
+        // Three units as the HEVC sidecar writes them: a key (AUD, VPS, SPS,
+        // PPS, IDR) and two deltas, then the next frame's AUD.
+        let stream = [
+            unit(Codec::Hevc, true),
+            unit(Codec::Hevc, false),
+            unit(Codec::Hevc, false),
+            vec![0, 0, 0, 1, 0x46, 1],
+        ]
+        .concat();
+        let (units, rest) = split_units(&stream, Codec::Hevc);
+        assert_eq!(units.len(), 3, "{units:?}");
+        assert_eq!(units[0], unit(Codec::Hevc, true), "the sets stay with their IDR");
+        assert_eq!(units[1], unit(Codec::Hevc, false));
+        assert_eq!(rest, &[0, 0, 0, 1, 0x46, 1][..]);
+        // Keys and slices by the HEVC types: an IDR (19) and the VPS (32)
+        // are keys, a trail slice (1) is a picture and not a key.
+        assert!(carries_key(&unit(Codec::Hevc, true), Codec::Hevc));
+        assert!(!carries_key(&unit(Codec::Hevc, false), Codec::Hevc));
+        assert!(has_slice(&unit(Codec::Hevc, false), Codec::Hevc));
+        assert!(!has_slice(&[0, 0, 0, 1, 0x46, 1, 0, 0, 0, 1, 0x4e, 1, 5, 1], Codec::Hevc), "AUD and SEI alone");
+        assert!(!has_slice(&[0, 0, 0, 1, 0x40, 1, 0, 0, 0, 1, 0x42, 1, 0, 0, 0, 1, 0x44, 1], Codec::Hevc), "sets alone");
+        // A stamped unit keeps its record and stays a key.
+        let record = crate::render_record::RenderRecord { frame_id: 21, ..Default::default() };
+        let mut pending = VecDeque::from([record.clone()]);
+        let stamped = stamp(vec![unit(Codec::Hevc, true)], &mut pending, Codec::Hevc);
+        assert_eq!(crate::render_record::parse_sei(&stamped[0], Codec::Hevc).map(|r| r.frame_id), Some(21));
+        assert!(carries_key(&stamped[0], Codec::Hevc));
+    }
+
+    #[test]
     fn an_incomplete_tail_is_held_not_split() {
         let stream = [0, 0, 0, 1, 9, 0xf0, 0, 0, 1, 5, 1];
-        let (units, rest) = split_units(&stream);
+        let (units, rest) = split_units(&stream, Codec::H264);
         assert!(units.is_empty());
         assert_eq!(rest, &stream[..]);
     }
@@ -1372,16 +1446,16 @@ mod tests {
         let _ = drain(Duration::ZERO);
         // A delta frame (a non-IDR slice, type 1), then a key one (an
         // IDR, type 5): the pin takes the key, only the key.
-        push(vec![0, 0, 0, 1, 1, 0]);
+        push_h264(vec![0, 0, 0, 1, 1, 0]);
         assert!(last_key().is_none(), "no key yet");
-        push(vec![0, 0, 0, 1, 5, 0]);
+        push_h264(vec![0, 0, 0, 1, 5, 0]);
         assert_eq!(
             last_key().expect("pinned").bytes,
             vec![0, 0, 0, 1, 5, 0],
             "the newest key entry"
         );
         // A newer delta does not replace it; eviction does not drop it.
-        push(vec![1u8; CAP]);
+        push_h264(vec![1u8; CAP]);
         assert_eq!(
             last_key().expect("still pinned").bytes,
             vec![0, 0, 0, 1, 5, 0],
@@ -1393,9 +1467,9 @@ mod tests {
     #[test]
     fn a_ring_past_its_cap_drops_its_oldest_entries() {
         let _ = drain(Duration::ZERO);
-        push(vec![0u8; 100]);
+        push_h264(vec![0u8; 100]);
         let first_seq = SEQ.load(Ordering::Relaxed) - 1;
-        push(vec![1u8; CAP]);
+        push_h264(vec![1u8; CAP]);
         let second_seq = SEQ.load(Ordering::Relaxed) - 1;
         assert_eq!(second_seq, first_seq + 1, "seqs count pushes");
         // The 8 MiB entry pushed the ring past its cap: the first
@@ -1405,7 +1479,7 @@ mod tests {
         assert_eq!(taken[0].seq, second_seq);
         assert_eq!(taken[0].bytes.len(), CAP);
         // One more entry evicts the 8 MiB one in turn.
-        push(vec![2u8; 1]);
+        push_h264(vec![2u8; 1]);
         let third_seq = SEQ.load(Ordering::Relaxed) - 1;
         let taken = drain(Duration::ZERO);
         assert_eq!(taken.len(), 1);
@@ -1424,19 +1498,19 @@ mod tests {
             &[0, 0, 0, 1, 9, 0xf0][..],
         ]
         .concat();
-        let (units, rest) = split_units(&stream);
+        let (units, rest) = split_units(&stream, Codec::H264);
         assert_eq!(units.len(), 3);
         assert_eq!(rest, &[0, 0, 0, 1, 9, 0xf0][..]);
         let mut pending: VecDeque<RenderRecord> = (10..14)
             .map(|frame_id| RenderRecord { frame_id, ..Default::default() })
             .collect();
-        let stamped = stamp(units, &mut pending);
-        let ids: Vec<u64> = stamped.iter().map(|u| parse_sei(u).expect("stamped").frame_id).collect();
+        let stamped = stamp(units, &mut pending, Codec::H264);
+        let ids: Vec<u64> = stamped.iter().map(|u| parse_sei(u, Codec::H264).expect("stamped").frame_id).collect();
         assert_eq!(ids, [10, 11, 12], "every unit, the key one first, carries its record");
         assert_eq!(pending.len(), 1, "the fourth frame's record waits for its unit");
-        assert!(carries_key(&stamped[0]), "the stamped key unit is still a key");
+        assert!(carries_key(&stamped[0], Codec::H264), "the stamped key unit is still a key");
         // With no record left a unit goes out as it is.
-        let bare = stamp(vec![vec![0, 0, 0, 1, 9, 0xf0]], &mut VecDeque::new());
+        let bare = stamp(vec![vec![0, 0, 0, 1, 9, 0xf0]], &mut VecDeque::new(), Codec::H264);
         assert_eq!(bare, vec![vec![0, 0, 0, 1, 9, 0xf0]]);
     }
 
@@ -1461,13 +1535,13 @@ mod tests {
                 hud.keep(frame_id, frame);
             }
         }
-        let stamped = stamp_with(units, &mut pending, &mut hud);
-        let flags: Vec<bool> = stamped.iter().map(|u| parse_sei(u).unwrap().hud).collect();
+        let stamped = stamp_with(units, &mut pending, &mut hud, Codec::H264);
+        let flags: Vec<bool> = stamped.iter().map(|u| parse_sei(u, Codec::H264).unwrap().hud).collect();
         assert_eq!(flags, [true, true, false, true, true]);
         let sent: Vec<Option<(bool, Vec<(u16, u16)>)>> = stamped
             .iter()
             .map(|u| {
-                let payload = hud_tiles::parse_sei(u)?;
+                let payload = hud_tiles::parse_sei(u, Codec::H264)?;
                 let (full, tiles) = hud_tiles::parse(&payload)?;
                 Some((full, tiles.iter().map(|&(x, y, _)| (x, y)).collect()))
             })
@@ -1477,23 +1551,23 @@ mod tests {
         assert_eq!(sent[2], None, "no layer, no HUD SEI");
         assert_eq!(sent[3], Some((true, vec![(64, 64)])), "whole again after a frame without");
         assert_eq!(sent[4], Some((false, vec![(896, 448)])), "only the tile that changed");
-        assert!(hud_tiles::is_key(&stamped[0]) && !hud_tiles::is_key(&stamped[1]));
+        assert!(hud_tiles::is_key(&stamped[0], Codec::H264) && !hud_tiles::is_key(&stamped[1], Codec::H264));
         // A record that says HUD with no frame held (it was replaced) sends none.
         let mut lost = VecDeque::from([RenderRecord { frame_id: 9, hud: true, ..Default::default() }]);
-        let out = stamp_with(vec![key], &mut lost, &mut HudStream::default());
-        assert_eq!(hud_tiles::parse_sei(&out[0]), None);
+        let out = stamp_with(vec![key], &mut lost, &mut HudStream::default(), Codec::H264);
+        assert_eq!(hud_tiles::parse_sei(&out[0], Codec::H264), None);
     }
 
     #[test]
     fn a_slice_marks_a_unit_with_its_picture_in() {
         // A delimiter and SEI alone: the frame has not arrived.
-        assert!(!has_slice(&[0, 0, 0, 1, 9, 0xf0, 0, 0, 0, 1, 6, 5, 1]));
+        assert!(!has_slice(&[0, 0, 0, 1, 9, 0xf0, 0, 0, 0, 1, 6, 5, 1], Codec::H264));
         // A delta slice behind a short start code, as VideoToolbox writes.
-        assert!(has_slice(&[0, 0, 0, 1, 9, 0xf0, 0, 0, 1, 1, 7, 7]));
+        assert!(has_slice(&[0, 0, 0, 1, 9, 0xf0, 0, 0, 1, 1, 7, 7], Codec::H264));
         // A key unit: parameter sets then the IDR slice.
-        assert!(has_slice(&[0, 0, 0, 1, 9, 0xf0, 0, 0, 0, 1, 7, 0x64, 0, 0, 0, 1, 8, 0xee, 0, 0, 1, 5, 2]));
+        assert!(has_slice(&[0, 0, 0, 1, 9, 0xf0, 0, 0, 0, 1, 7, 0x64, 0, 0, 0, 1, 8, 0xee, 0, 0, 1, 5, 2], Codec::H264));
         // Parameter sets alone are not a picture.
-        assert!(!has_slice(&[0, 0, 0, 1, 7, 0x64, 0, 0, 0, 1, 8, 0xee]));
+        assert!(!has_slice(&[0, 0, 0, 1, 7, 0x64, 0, 0, 0, 1, 8, 0xee], Codec::H264));
     }
 
     #[test]
@@ -1501,21 +1575,21 @@ mod tests {
         let _ = drain(Duration::ZERO);
         let key = || vec![0, 0, 0, 1, 9, 0xf0, 0, 0, 0, 1, 5, 1];
         let delta = |n: u8| vec![0, 0, 0, 1, 9, 0xf0, 0, 0, 1, 1, n];
-        push(key());
+        push_h264(key());
         for n in 0..BACKLOG as u8 {
-            push(delta(n));
+            push_h264(delta(n));
         }
         // Past the backlog with no newer key: everything is kept, since
         // dropping a delta frame breaks the picture until the next key.
         assert_eq!(drain(Duration::ZERO).len(), BACKLOG + 1, "no newer key: all kept");
-        push(key());
+        push_h264(key());
         for n in 0..BACKLOG as u8 {
-            push(delta(n));
+            push_h264(delta(n));
         }
         let mut newer = key();
         newer.push(2);
-        push(newer.clone());
-        push(delta(9));
+        push_h264(newer.clone());
+        push_h264(delta(9));
         let kept = drain(Duration::ZERO);
         assert_eq!(kept.len(), 2, "the newest key and what follows it");
         assert_eq!(kept[0].bytes, newer);

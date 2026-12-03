@@ -41,8 +41,8 @@ bool record_parse(const uint8_t *au, size_t len, struct render_record *out);
 
 // ---- the HUD layer ----
 //
-// The HUD rides in a second SEI NAL of the same access unit (type 6,
-// payload type 5), UUID "h2recomp-hud" 00 00 00 01. The payload after
+// The HUD rides in a second SEI NAL of the same access unit (HEVC prefix
+// SEI, type 39, payload type 5), UUID "h2recomp-hud" 00 00 00 01. The payload after
 // the UUID, little-endian:
 //
 //   u8  flags       bit 0: a full HUD (the canvas is cleared first); set

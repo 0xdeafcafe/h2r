@@ -6,7 +6,7 @@
 //! `record.h`, "the HUD layer"), pinned by the same bytes
 //! (`the_headsets_fixture_is_this_encoder`).
 //!
-//! The NAL is type 6, payload type 5, [`UUID`] then, little-endian:
+//! The NAL is an SEI (H.264 type 6, HEVC prefix SEI 39), payload type 5, [`UUID`] then, little-endian:
 //!
 //! | offset | field |
 //! |---|---|
@@ -22,7 +22,7 @@
 //! (its record's HUD flag is clear and the headset hides the layer).
 
 use super::qoi;
-use crate::render_record::nals;
+use crate::render_record::{Codec, nals};
 
 /// The HUD target's size: the 640 x 480 canvas at 2x (`native_render::hud_layer::SIZE`).
 pub const WIDTH: usize = 1280;
@@ -131,10 +131,10 @@ pub fn parse(payload: &[u8]) -> Option<(bool, Vec<(u16, u16, &[u8])>)> {
     (at == rest.len()).then_some((flags & FULL != 0, tiles))
 }
 
-/// `payload` as one SEI NAL behind a long start code: header 0x06, payload
+/// `payload` as one SEI NAL behind a long start code: the codec's SEI header, payload
 /// type 5, payload size, [`UUID`], the payload, the RBSP stop bit, with
 /// emulation prevention applied after the header.
-pub fn encode_sei(payload: &[u8]) -> Vec<u8> {
+pub fn encode_sei(payload: &[u8], codec: Codec) -> Vec<u8> {
     let mut rbsp = Vec::with_capacity(payload.len() + 32);
     rbsp.push(5);
     let mut left = UUID.len() + payload.len();
@@ -146,7 +146,8 @@ pub fn encode_sei(payload: &[u8]) -> Vec<u8> {
     rbsp.extend_from_slice(&UUID);
     rbsp.extend_from_slice(payload);
     rbsp.push(0x80);
-    let mut out = vec![0, 0, 0, 1, 0x06];
+    let mut out = vec![0, 0, 0, 1];
+    out.extend_from_slice(codec.sei_header());
     let mut zeros = 0;
     for b in rbsp {
         if zeros >= 2 && b <= 3 {
@@ -160,13 +161,13 @@ pub fn encode_sei(payload: &[u8]) -> Vec<u8> {
 }
 
 /// The access unit with the HUD SEI inserted ahead of its first slice (a
-/// NAL of type 1 to 5), as the render record's is.
-pub fn insert_sei(au: &[u8], payload: &[u8]) -> Vec<u8> {
+/// slice NAL), as the render record's is.
+pub fn insert_sei(au: &[u8], payload: &[u8], codec: Codec) -> Vec<u8> {
     let at = nals(au)
         .into_iter()
-        .find(|&(_, header, end)| header < end && (1..=5).contains(&(au[header] & 0x1f)))
+        .find(|&(_, header, end)| header < end && codec.is_slice(codec.nal_type(au[header])))
         .map_or(au.len(), |(begin, _, _)| begin);
-    let sei = encode_sei(payload);
+    let sei = encode_sei(payload, codec);
     let mut out = Vec::with_capacity(au.len() + sei.len());
     out.extend_from_slice(&au[..at]);
     out.extend_from_slice(&sei);
@@ -176,14 +177,14 @@ pub fn insert_sei(au: &[u8], payload: &[u8]) -> Vec<u8> {
 
 /// The HUD payload in an access unit's SEI NAL, un-emulated; `None` when
 /// the unit has none.
-pub fn parse_sei(au: &[u8]) -> Option<Vec<u8>> {
+pub fn parse_sei(au: &[u8], codec: Codec) -> Option<Vec<u8>> {
     for (_, header, end) in nals(au) {
-        if header >= end || au[header] & 0x1f != 6 {
+        if header + codec.header_len() > end || !codec.is_sei(codec.nal_type(au[header])) {
             continue;
         }
         let mut rbsp = Vec::with_capacity(end - header);
         let mut zeros = 0;
-        for &b in &au[header + 1..end] {
+        for &b in &au[header + codec.header_len()..end] {
             if zeros >= 2 && b == 3 {
                 zeros = 0;
                 continue;
@@ -213,8 +214,8 @@ pub fn parse_sei(au: &[u8]) -> Option<Vec<u8>> {
 }
 
 /// Whether an access unit is a key unit: it carries an IDR slice.
-pub fn is_key(au: &[u8]) -> bool {
-    nals(au).into_iter().any(|(_, header, end)| header < end && au[header] & 0x1f == 5)
+pub fn is_key(au: &[u8], codec: Codec) -> bool {
+    nals(au).into_iter().any(|(_, header, end)| header < end && codec.is_idr(codec.nal_type(au[header])))
 }
 
 #[cfg(test)]
@@ -300,23 +301,25 @@ mod tests {
         let mut tiles = Tiles::default();
         let payload = tiles.payload(&hud(&[(1, 1, [0, 0, 0, 7]), (900, 700, [1, 2, 3, 255])]), true).unwrap();
         // The NAL's own bytes never form a start code.
-        let nal = encode_sei(&payload);
-        assert!(!nal[5..].windows(3).any(|w| w == [0, 0, 0] || w == [0, 0, 1] || w == [0, 0, 2]));
-        assert_eq!(parse_sei(&nal), Some(payload.clone()));
-        for (slice, sets, key) in [(0x65u8, true, true), (0x41, false, false)] {
-            let mut au = vec![0, 0, 0, 1, 9, 0xf0];
-            if sets {
-                au.extend_from_slice(&[0, 0, 0, 1, 7, 0x64, 0, 0, 0, 1, 8, 0xee]);
+        for codec in [Codec::H264, Codec::Hevc] {
+            let nal = encode_sei(&payload, codec);
+            assert!(!nal[4 + codec.header_len()..].windows(3).any(|w| w == [0, 0, 0] || w == [0, 0, 1] || w == [0, 0, 2]));
+            assert_eq!(parse_sei(&nal, codec), Some(payload.clone()));
+            for key in [true, false] {
+                let au = crate::render_record::tests::unit(codec, key);
+                let out = insert_sei(&au, &payload, codec);
+                assert_eq!(parse_sei(&out, codec), Some(payload.clone()));
+                assert_eq!(is_key(&out, codec), key);
+                let want: &[u8] = match (codec, key) {
+                    (Codec::H264, true) => &[9, 7, 8, 6, 5],
+                    (Codec::H264, false) => &[9, 6, 1],
+                    (Codec::Hevc, true) => &[35, 32, 33, 34, 39, 19],
+                    (Codec::Hevc, false) => &[35, 39, 1],
+                };
+                assert_eq!(crate::render_record::tests::kinds(&out, codec), want, "{codec:?}");
             }
-            au.extend_from_slice(&[0, 0, 1, slice, 0x88, 1, 2, 3]);
-            let out = insert_sei(&au, &payload);
-            assert_eq!(parse_sei(&out), Some(payload.clone()));
-            assert_eq!(is_key(&out), key);
-            let kinds: Vec<u8> = nals(&out).iter().map(|&(_, h, _)| out[h] & 0x1f).collect();
-            let want: &[u8] = if sets { &[9, 7, 8, 6, 5] } else { &[9, 6, 1] };
-            assert_eq!(kinds, want);
+            assert_eq!(parse_sei(&[0, 0, 0, 1, 9, 0xf0], codec), None);
         }
-        assert_eq!(parse_sei(&[0, 0, 0, 1, 9, 0xf0]), None);
     }
 
     /// The bytes `record_test dump` prints (quest/test/record_test.c, built
@@ -324,7 +327,7 @@ mod tests {
     /// quest/test/record_test.c -lm`): the headset's own builder's key
     /// unit SEI, two 4x2 tiles whose QOI files are all RGBA chunks. This
     /// encoder's wire layout, framing and escaping make the same bytes.
-    const HEADSET_KEY: &str = "000000010605a068327265636f6d702d687564000003000101000200400080003e00000300716f6966000003000400000300020400ffff0000ffff80808080ff0000030000ff005ac800ff00000300ffff00000300ffff00000300ffff00000300ff0000030000030000030001fc04be033e00000300716f6966000003000400000300020400ff00ff00ffff00ff00ffff00ff00ffff00ff00ffff00ff00ffff00ff00ffff00ff00ffff00ff00ff000003000003000003000180";
+    const HEADSET_KEY: &str = "000000014e0105a068327265636f6d702d687564000003000101000200400080003e00000300716f6966000003000400000300020400ffff0000ffff80808080ff0000030000ff005ac800ff00000300ffff00000300ffff00000300ffff00000300ff0000030000030000030001fc04be033e00000300716f6966000003000400000300020400ff00ff00ffff00ff00ffff00ff00ffff00ff00ffff00ff00ffff00ff00ffff00ff00ffff00ff00ff000003000003000003000180";
 
     /// quest/test/record_test.c's `qoi_file`: every pixel an RGBA chunk.
     fn all_rgba_chunks(width: u32, height: u32, rgba: &[u8]) -> Vec<u8> {
@@ -358,7 +361,7 @@ mod tests {
             true,
             &[(64, 128, all_rgba_chunks(4, 2, &t0)), (1276, 958, all_rgba_chunks(4, 2, &t1))],
         );
-        let hex: String = encode_sei(&payload).iter().map(|b| format!("{b:02x}")).collect();
+        let hex: String = encode_sei(&payload, Codec::Hevc).iter().map(|b| format!("{b:02x}")).collect();
         assert_eq!(hex, HEADSET_KEY);
     }
 }

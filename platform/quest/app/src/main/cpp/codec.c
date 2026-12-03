@@ -3,7 +3,7 @@
 // The server's Annex-B access units go in as-is. The first AU the
 // server sends is the pinned key frame, whose SPS/PPS (everything ahead
 // of the IDR slice) become csd-0 - Annex-B is what Android expects for
-// video/avc. The decoder is configured into a Surface wrapped around a
+// video/hevc. The decoder is configured into a Surface wrapped around a
 // SurfaceTexture the GL thread owns; each rendered frame the GL thread
 // drains the codec's output (surface mode still needs the dequeue /
 // release-with-render dance) and pulls the newest image with
@@ -110,20 +110,22 @@ struct au {
     size_t n;
 };
 
+#define MAX_W 4128
+#define MAX_H 2304
+
 #define START_CODE_AT(b, i) \
     ((b)[(i)] == 0 && (b)[(i) + 1] == 0 && (b)[(i) + 2] == 0 && (b)[(i) + 3] == 1)
 
-static int nal_type_at(const uint8_t *p, size_t n, size_t i) {
-    return i + 4 < n ? (int)(p[i + 4] & 0x1f) : -1;
-}
-
 /// Where the IDR slice starts in a key access unit, or 0 (treat the
-/// whole unit as the first buffer when no IDR is found).
+/// whole unit as the first buffer when no IDR is found). HEVC's two-byte
+/// NAL header keeps the type in bits 1 to 6 of the first: 16 to 21 are
+/// the IRAP pictures.
 static size_t idr_offset(const uint8_t *p, size_t n) {
-    // x264 writes slices behind the short start code (00 00 01): only
-    // the delimiter and the parameter sets carry the long one.
+    // VideoToolbox writes slices behind the short start code (00 00 01):
+    // only the delimiter and the parameter sets carry the long one.
     for (size_t i = 0; i + 4 < n; i++) {
-        if (p[i] == 0 && p[i + 1] == 0 && p[i + 2] == 1 && (p[i + 3] & 0x1f) == 5)
+        int t = (p[i + 3] >> 1) & 0x3f;
+        if (p[i] == 0 && p[i + 1] == 0 && p[i + 2] == 1 && t >= 16 && t <= 21)
             return i > 0 && p[i - 1] == 0 ? i - 1 : i;
     }
     return 0;
@@ -184,22 +186,27 @@ static int configure(const uint8_t *csd, size_t csd_len) {
         AMediaFormat_delete(g_format);
         g_format = NULL;
     }
-    g_codec = AMediaCodec_createDecoderByType("video/avc");
+    // The normal HEVC decoder by name: its bitrate ceiling is 160 Mbit/s;
+    // the low-latency variant the type lookup may return stops at 70.
+    // Low latency is asked for by KEY_LOW_LATENCY below instead.
+    g_codec = AMediaCodec_createCodecByName("c2.qti.hevc.decoder");
+    if (!g_codec)
+        g_codec = AMediaCodec_createDecoderByType("video/hevc");
     if (!g_codec) {
-        LOGE("no video/avc decoder on this device");
+        LOGE("no video/hevc decoder on this device");
         return -1;
     }
     g_format = AMediaFormat_new();
-    AMediaFormat_setString(g_format, AMEDIAFORMAT_KEY_MIME, "video/avc");
+    AMediaFormat_setString(g_format, AMEDIAFORMAT_KEY_MIME, "video/hevc");
     // configure refuses a video format without a size (-10000); the
     // stream's SPS carries the real one, this only has to cover it.
     AMediaFormat_setInt32(g_format, AMEDIAFORMAT_KEY_WIDTH, 4096);
     AMediaFormat_setInt32(g_format, AMEDIAFORMAT_KEY_HEIGHT, 2304);
-    // The largest frame the server sends (EYE_CAP, two eyes: 4096x2304);
-    // a smaller one changes the size in place.
-    AMediaFormat_setInt32(g_format, "max-width", 4096);
-    AMediaFormat_setInt32(g_format, "max-height", 2304);
-    // A 4096x2304 key unit runs ~600 KB; the decoder's input buffers take it.
+    // The largest frame the server sends (EYE_CAP, two eyes: MAX_W x
+    // MAX_H); a smaller one changes the size in place.
+    AMediaFormat_setInt32(g_format, "max-width", MAX_W);
+    AMediaFormat_setInt32(g_format, "max-height", MAX_H);
+    // A key unit at 150 Mbit/s runs 1 to 2 MB; the decoder's input buffers take it.
     AMediaFormat_setInt32(g_format, AMEDIAFORMAT_KEY_MAX_INPUT_SIZE, 8 << 20);
     // The colour the stream means (its VUI says the same): BT.709 matrix
     // (color-standard 1), limited range (color-range 2). The decoder
@@ -211,7 +218,7 @@ static int configure(const uint8_t *csd, size_t csd_len) {
     // Low latency: output a frame as soon as it is decoded instead of
     // after the reorder window the SPS allows (KEY_LOW_LATENCY, API 30),
     // realtime priority, an operating rate above the stream's, and the
-    // Qualcomm decoder's own switches (the Quest's c2.qti.avc.decoder
+    // Qualcomm decoder's own switches (the Quest's c2.qti.hevc.decoder
     // reads them; a decoder that does not know a key ignores it).
     AMediaFormat_setInt32(g_format, "low-latency", 1);
     AMediaFormat_setInt32(g_format, "priority", 0);

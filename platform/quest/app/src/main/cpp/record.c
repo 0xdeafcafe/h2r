@@ -82,11 +82,12 @@ static bool sei_find(const uint8_t *au, size_t len, const uint8_t *uuid, size_t 
         if (au[i] != 0 || au[i + 1] != 0 || au[i + 2] != 1)
             continue;
         size_t h = i + 3;
-        if ((au[h] & 0x1f) != 6)
+        // an HEVC prefix SEI (type 39): a two-byte NAL header
+        if (((au[h] >> 1) & 0x3f) != 39)
             continue;
         // the NAL ends at the next start code
         size_t end = len;
-        for (size_t j = h + 1; j + 2 < len; j++) {
+        for (size_t j = h + 2; j + 2 < len; j++) {
             if (au[j] == 0 && au[j + 1] == 0 && au[j + 2] == 1) {
                 end = j > 0 && au[j - 1] == 0 ? j - 1 : j;
                 break;
@@ -95,7 +96,7 @@ static bool sei_find(const uint8_t *au, size_t len, const uint8_t *uuid, size_t 
         // remove emulation prevention
         size_t n = 0;
         int zeros = 0;
-        for (size_t j = h + 1; j < end; j++) {
+        for (size_t j = h + 2; j < end; j++) {
             if (zeros >= 2 && au[j] == 3) {
                 zeros = 0;
                 continue;

@@ -9,7 +9,7 @@ from outside).
 It is a plain client of the game's pose server
 (`crates/extensions/game/src/head_pose_server.rs`, `H2_HEAD_POSE`):
 
-- `GET /eyes` - the Annex-B H.264 stream, read over the headset's own
+- `GET /eyes` - the Annex-B HEVC stream, read over the headset's own
   loopback (`adb reverse tcp:8771 tcp:8771`, which the game sets up with
   `H2_HEAD_POSE_ADB=1`). The reader splits access units at their
   delimiters and MediaCodec decodes them straight into a SurfaceTexture

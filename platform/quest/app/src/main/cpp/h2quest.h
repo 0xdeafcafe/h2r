@@ -1,5 +1,5 @@
 // h2 quest player: a native OpenXR app that plays the game's eye stream
-// (GET /eyes on the pose server, Annex-B H.264) on a floating screen in
+// (GET /eyes on the pose server, Annex-B HEVC) on a floating screen in
 // passthrough, and posts the head's motion to the game (POST /pose,
 // {dyaw, dpitch}) - the same protocol the WebXR page speaks.
 //

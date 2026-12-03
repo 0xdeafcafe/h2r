@@ -414,14 +414,14 @@ position, and the bytes the headset's own builder writes,
 
 ## The eye stream
 
-The pose server serves the presented frame as one Annex-B H.264 stream:
+The pose server serves the presented frame as one Annex-B stream (HEVC for the headset, H.264 for the preview page):
 `GET /eyes` on `H2_HEAD_POSE`
 (`crates/extensions/game/src/head_pose_server.rs`), the encoder and
 ring in `crates/extensions/game/src/head_eyes.rs`. The stream is the
 stereo pair as the window composes it, whether or not `H2_HEAD_STEREO`
 is on. With a headset pose held (`native_render::immersive::present()`)
 the stream is the two eye targets side by side at their own size,
-`2 * eye_w` by `eye_h` (4096x2304 at most, `EYE_CAP`), left
+`2 * eye_w` by `eye_h` (4128x2304 at most, `EYE_CAP`), left
 eye at x = 0 and right at x = `eye_w`, each 1:1 from its target; the
 window keeps showing what it shows. Without a pose it is the window's
 frame.
@@ -745,15 +745,23 @@ own metres and the flat view do not.
 
 `GET /eyes?profile=immersive` (the Quest player) selects the headset's
 encode (`head_eyes::Profile::Immersive`); bare `/eyes` stays the page's
-preview above. The sidecar then takes the full frame, both eye targets
-side by side, cropped to even sizes and not halved, and encodes with
-VideoToolbox H.264 (`h264_videotoolbox`, high profile, level 5.2, 60 Mbps):
+preview above (x264, H.264). The sidecar then takes the full frame, both
+eye targets side by side, cropped to even sizes and not halved, and encodes
+with VideoToolbox HEVC (`hevc_videotoolbox`, Main profile, 150 Mbps; the
+encoder picks the level and tier, 6.2 on the bench's frames):
 `-realtime 0 -bf 0 -flags +low_delay -max_ref_frames 1`, no lookahead, a
-key every 72 frames, an access-unit delimiter ahead of every frame,
-`-fps_mode passthrough`.
-`-realtime 0` is the setting that sustains 72 fps at 3840x1920 (the bench's size), 107 fps
-on the bench against 59 for `-realtime 1`
-([the bench note](notes/2026-12-02-immersive-encoder-bench.md)).
+key every 72 frames, an access-unit delimiter (HEVC type 35) ahead of every
+frame from `hevc_metadata=aud=insert`, `-fps_mode passthrough`, `-f hevc`.
+`-realtime 0` sustained 72 fps at 3840x1920 on the first bench (103 fps for
+HEVC, 107 for H.264, against 59 for H.264 with `-realtime 1`); the numbers
+at the stream's own sizes are in the bench note's "HEVC at 150 Mbit/s"
+section ([the bench note](notes/2026-12-02-immersive-encoder-bench.md)).
+
+The unit splitter, the SEI carriage and the app's NAL parsing read HEVC's
+two-byte NAL headers (`render_record::Codec`): the AUD is type 35, the
+parameter sets 32 to 34, a slice 0 to 9 or 16 to 21, the IDR 16 to 21, and
+the SEI NALs are prefix SEI, type 39 (`0x4e 0x01`).
+
 RGBA to NV12 is ffmpeg's own scaler on the sidecar's CPU, about 4 ms a
 frame at that size; it moves into the GPU readback when it is the
 limit. A feed gap past 250 ms ends the sidecar and the next frame
@@ -763,8 +771,8 @@ starts a new one, so the first unit after a gap is an IDR.
 
 Every access unit, keyframes included, carries the frame's render
 record as a UUID SEI NAL ahead of its first slice
-(`crates/extensions/game/src/render_record.rs`): the NAL is type 6,
-payload type 5, a 16-byte UUID (`h2recomp-render` and a version byte, 2)
+(`crates/extensions/game/src/render_record.rs`): the NAL is an HEVC prefix
+SEI (type 39, header `0x4e 0x01`), payload type 5, a 16-byte UUID (`h2recomp-render` and a version byte, 2)
 and a 164-byte little-endian body (version 2, mode, flags (bit 0: the HUD
 layer), epoch, frame id, pose
 id, XrTime in ns, the head pose, both eyes' poses and four fov angles,
@@ -780,8 +788,10 @@ the picture's record by the SurfaceTexture timestamp
 ### The app's submission
 
 The Quest app asks for `GET /eyes?profile=immersive`
-(`platform/quest/app/src/main/cpp/stream.c`) and configures the decoder for
-4096x2304 with BT.709 limited-range colour keys (`codec.c`). Each frame, after `updateTexImage`, `xr.c` reads
+(`platform/quest/app/src/main/cpp/stream.c`) and configures the decoder
+(`video/hevc`, `c2.qti.hevc.decoder` by name, `KEY_LOW_LATENCY` set; the
+low-latency decoder variant stops at 70 Mbps) for
+4128x2304 at most with BT.709 limited-range colour keys (`codec.c`). Each frame, after `updateTexImage`, `xr.c` reads
 the latched picture's render record (`codec_latched_record`) and submits
 by its mode:
 
@@ -833,7 +843,7 @@ readback carries the exact sample into the frame's render record.
 
 `overscan_extent` grows the recommended eye extent by the stock ratio of
 widened to recommended tangent spans. Then `eye_extent` caps it at
-2048×2304 for the stream. Live projection changes keep that stock extent
+2064×2304 for the stream. Live projection changes keep that stock extent
 so iterating on the projection keeps the encoder's dimensions.
 
 The compositor reprojects the view from the pose the picture was
@@ -892,7 +902,7 @@ Colour is one chain, each link named and tested:
 | Game readback | sRGB-encoded RGBA8 (`Rgba8Unorm` sink, the same values the flat window shows) | `gfx::presenter::SINK_FORMAT` |
 | RGB to YUV | ffmpeg `scale=in_range=full:out_range=tv:out_color_matrix=bt709`, then `format=nv12`: BT.709 matrix, limited range (swscale's default would be BT.601) | `head_eyes::encoder::IMMERSIVE_FILTER` |
 | Encoder tags | `-colorspace bt709 -color_primaries bt709 -color_trc iec61966-2-1 -color_range tv` | `immersive_args` |
-| SPS VUI | `h264_metadata` writes `colour_primaries=1 transfer_characteristics=13 matrix_coefficients=1 video_full_range_flag=0`, whatever the encoder wrote | `IMMERSIVE_BSF` |
+| SPS VUI | `hevc_metadata` writes `colour_primaries=1 transfer_characteristics=13 matrix_coefficients=1 video_full_range_flag=0`, whatever the encoder wrote | `IMMERSIVE_BSF` |
 | Decoder | `color-standard` 1 (BT.709) and `color-range` 2 (limited) in the MediaFormat, so a decoder that ignores the VUI converts the same way | `codec.c` |
 | Sampling | the external texture arrives as RGB; the shader decodes the sRGB curve exactly (`c / 12.92` below 0.04045, `((c + 0.055) / 1.055)^2.4` above), not `pow 2.2` | `gl.c` |
 | Swapchain | `GL_SRGB8_ALPHA8`: the store re-encodes, so the round trip is the identity | `xr.c` |
@@ -921,14 +931,18 @@ h2 agent head.testcard '{"on":false}'
 
 ### Resolution
 
-The stream's size limit is the decoder's. The Quest 3's
-`c2.qti.avc.decoder` takes H.264 level 5.2: 36864 macroblocks a frame,
-which is 4096x2304, so two eyes side by side fit `EYE_CAP` (2048x2304 per
-eye) and the encoder is told `-level 5.2`. The bitrate rises to 60 Mbps for
-the 1.4 times larger frame at the old bits per pixel. The game feeds
-20 to 40 frames a second, below the 72 Hz the level's macroblock rate
-(2,073,600 a second, 4096x2304 holds 63 fps) is sized for; the headset
-reprojects between pictures.
+The stream's size limit is the decoder's and the encoder's. The Quest 3's
+`c2.qti.hevc.decoder` takes up to 8192x8192, 4096x2304 at 210 fps, 160 Mbps
+and level 6.2 (High tier, profile Main); its low-latency variant stops at
+70 Mbps, so the app asks for the normal one by name. `EYE_CAP` (2064x2304
+per eye, 4128x2304 side by side) is the encoder's: `hevc_videotoolbox` on an
+M1 Max encodes about 9.5 million pixels a frame at the rates in the
+[bench note](notes/2026-12-02-immersive-encoder-bench.md) ("HEVC at 150
+Mbit/s"), and the RGBA pipe into the sidecar (about 2.4 GB/s at best, the
+frame at 72 fps is 2.7 GB/s) and swscale are the next limits after it.
+The bitrate is 150 Mbps, a High tier rate under the decoder's 160. The game
+feeds 20 to 40 frames a second, below the 72 Hz the stream is sized for;
+the headset reprojects between pictures.
 
 Pixels per degree at the centre follow from the extent over the tangent
 span of the widened fov. For a 110 degree eye (tangent span 2.86) the
@@ -936,12 +950,8 @@ headset's own recommended 2064 pixels are about 12.6 per degree at the
 centre; the 20 degree overscan under the old 1920 cap (span 7.5) left about
 4.5, and 12 degrees under the new cap (span 4.7) leaves about 7.6. The
 headset panel's quoted 25 per degree is its optical centre, which the
-recommended render does not reach either. Past this H.264 ceiling more
-pixels need HEVC (level 5.1 holds 8.9 million pixels a frame, level 6 more),
-which `hevc_videotoolbox` encodes and the Quest's `c2.qti.hevc.decoder`
-decodes, but the stream's unit splitting (`head_eyes::split_units`),
-the app's NAL handling (`stream.c`, `codec.c`) and the SEI carriage are
-H.264 only; that is a change of its own.
+recommended render does not reach either. Past the cap more pixels need a faster encode (10-bit Main10 is the other
+open step), not another decoder.
 
 The app logs each avc and hevc decoder's limits once at start
 (`platform/quest/app/src/main/cpp/limits.c`, `MediaCodecList` and
@@ -1016,7 +1026,7 @@ built.
 |---|---|---|
 | producer | `render.head`, `render.head.current` ([agent-api-render-checks.md](../agent/agent-api-render-checks.md#framescene-checks-compare-capture-scene-parity-hashes)) | set, recenter, read |
 | producer | the pose server's page, `POST /pose` (`H2_HEAD_POSE`) | add (the head's motion), recenter, clear |
-| producer | `GET /eyes` on the pose server (`H2_HEAD_POSE`) | the presented frame as Annex-B H.264 |
+| producer | `GET /eyes` on the pose server (`H2_HEAD_POSE`) | the presented frame as Annex-B HEVC (the preview profile H.264) |
 | producer | `GET /audio` on the pose server (`H2_HEAD_POSE`) | the game's mixed output as s16le stereo PCM ([Sound](#sound)) |
 | consumer | the page's own transitions, `POST /report` (`H2_HEAD_POSE`) | one line in the game's log |
 | consumer | the `head-look` render row | publishes to `scene_step::set_head_look` |

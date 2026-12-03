@@ -183,14 +183,19 @@ static ssize_t reader_take(struct reader *r, uint8_t *out, size_t n) {
 /// a burst; a tail past it is a broken stream and is dropped.
 #define HELD_MAX (4u << 20)
 
-/// Whether the bytes carry a slice NAL (types 1 to 5) behind a start
-/// code of either length: the picture itself, not only a delimiter and
+/// Whether a HEVC NAL type is a slice of a picture: 0 to 9 (trail, TSA,
+/// STSA, RADL, RASL) and 16 to 21 (the IRAP pictures).
+static bool nal_is_slice(int t) {
+    return t <= 9 || (t >= 16 && t <= 21);
+}
+
+/// Whether the bytes carry a slice NAL behind a start code of either
+/// length (HEVC: a two-byte header, the type in bits 1 to 6 of the first): the picture itself, not only a delimiter and
 /// parameter sets.
 static bool bytes_have_slice(const uint8_t *p, size_t n) {
     for (size_t i = 0; i + 3 < n; i++) {
         if (p[i] == 0 && p[i + 1] == 0 && p[i + 2] == 1) {
-            int t = p[i + 3] & 0x1f;
-            if (t >= 1 && t <= 5)
+            if (nal_is_slice((p[i + 3] >> 1) & 0x3f))
                 return true;
         }
     }
@@ -198,8 +203,8 @@ static bool bytes_have_slice(const uint8_t *p, size_t n) {
 }
 
 /// The access-unit splitter: a unit starts at a long start code ahead of
-/// an AUD (9), or of an SPS (7) after a slice; the tail is the start of a unit still
-/// arriving. `held` carries the bytes between reads.
+/// an AUD (35), or of a parameter set (VPS, SPS, PPS: 32 to 34) after a
+/// slice; the tail is the start of a unit still arriving. `held` carries the bytes between reads.
 static void feed_units(uint8_t *held, size_t *held_len, uint8_t *chunk, size_t n) {
     size_t total = *held_len + n;
     uint8_t *buf = malloc(total);
@@ -208,19 +213,20 @@ static void feed_units(uint8_t *held, size_t *held_len, uint8_t *chunk, size_t n
 
     size_t marks[512];
     unsigned nmarks = 0;
-    // An AUD always starts a unit; an SPS only after a slice, so x264's
-    // AUD, SPS, PPS, IDR stay one unit (the server's split_units rule).
+    // An AUD always starts a unit; a parameter set only after a slice, so
+    // a key frame's AUD, VPS, SPS, PPS, IDR stay one unit (the server's
+    // split_units rule).
     bool has_slice = false;
     for (size_t i = 0; i + 5 < total && nmarks < 512; i++) {
         if (buf[i] == 0 && buf[i + 1] == 0 && buf[i + 2] == 0 &&
             buf[i + 3] == 1) {
-            int t = (int)(buf[i + 4] & 0x1f);
-            bool ends = t == 9 || (t == 7 && has_slice);
+            int t = (int)((buf[i + 4] >> 1) & 0x3f);
+            bool ends = t == 35 || (t >= 32 && t <= 34 && has_slice);
             if (ends && i > 0) {
                 marks[nmarks++] = i;
                 has_slice = false;
             }
-            if (t >= 1 && t <= 5)
+            if (nal_is_slice(t))
                 has_slice = true;
         }
     }

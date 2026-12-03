@@ -17,7 +17,7 @@
 #include <string.h>
 
 static const char *FIXTURE =
-    "000000010605b468327265636f6d702d72656e646572010101000003030000030006050403020100004d00000300000300000300cb04fb711f010000030000803f0000c03f000080bf0000030000030000030000030000030000030000803f00000300400000204000000300c00000030000030000030000030000030000030000803f666666bfcdcc4c3f9a99593f333373bf0000404000006040000040c00000030000030000030000030000030000030000803fcdcc4cbf6666663f9a99593f333373bf000003000080078007800700008007800780";
+    "000000014e0105b468327265636f6d702d72656e646572010101000003030000030006050403020100004d00000300000300000300cb04fb711f010000030000803f0000c03f000080bf0000030000030000030000030000030000030000803f00000300400000204000000300c00000030000030000030000030000030000030000803f666666bfcdcc4c3f9a99593f333373bf0000404000006040000040c00000030000030000030000030000030000030000803fcdcc4cbf6666663f9a99593f333373bf000003000080078007800700008007800780";
 
 static int fail(const char *what) {
     printf("FAIL: %s\n", what);
@@ -39,7 +39,7 @@ static size_t unhex(const char *s, uint8_t *out) {
 /// One SEI NAL: long start code, header, payload type 5, size, the
 /// payload with emulation prevention, the stop bit.
 static size_t put_nal(uint8_t *out, const uint8_t *payload, size_t n) {
-    static const uint8_t sc[] = {0, 0, 0, 1, 6, 5};
+    static const uint8_t sc[] = {0, 0, 0, 1, 0x4e, 0x01, 5};
     size_t o = sizeof sc;
     memcpy(out, sc, sizeof sc);
     size_t sz = n;
@@ -161,8 +161,8 @@ static int hud_tests(int dump) {
     static const unsigned at[2][2] = {{64, 128}, {1276, 958}};
 
     uint8_t key[4096], delta[4096], au[8192];
-    static const uint8_t head[] = {0, 0, 0, 1, 9, 0xf0, 0, 0, 0, 1, 7, 0x64};
-    static const uint8_t slice[] = {0, 0, 1, 0x65, 0x88, 1, 2, 3};
+    static const uint8_t head[] = {0, 0, 0, 1, 0x46, 0x01, 0, 0, 0, 1, 0x42, 0x01};
+    static const uint8_t slice[] = {0, 0, 1, 0x26, 0x01, 0x88, 1, 2, 3};
     size_t kn = hud_nal(key, 1, 2, at, tiles), pn = 0, n = 0;
     if (dump) {
         for (size_t i = 0; i < kn; i++) printf("%02x", key[i]);
@@ -268,8 +268,8 @@ int main(int argc, char **argv) {
     struct render_record r;
 
     // a key unit: AUD, SPS, PPS, the record, the IDR slice
-    static const uint8_t head[] = {0, 0, 0, 1, 9, 0xf0, 0, 0, 0, 1, 7, 0x64, 0, 0, 0, 1, 8, 0xee};
-    static const uint8_t slice[] = {0, 0, 1, 0x65, 0x88, 1, 2, 3};
+    static const uint8_t head[] = {0, 0, 0, 1, 0x46, 0x01, 0, 0, 0, 1, 0x40, 0x01, 0, 0, 0, 1, 0x42, 0x01, 0, 0, 0, 1, 0x44, 0x01};
+    static const uint8_t slice[] = {0, 0, 1, 0x26, 0x01, 0x88, 1, 2, 3};
     size_t n = 0;
     memcpy(au, head, sizeof head), n += sizeof head;
     memcpy(au + n, sei, sn), n += sn;
