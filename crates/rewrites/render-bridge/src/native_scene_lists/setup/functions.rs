@@ -109,6 +109,27 @@ pub(super) fn give(m: &dyn GuestMemory, tags: u32, shaders: &[u32], lighting: &m
     lighting.functions = evaluate(m, lighting.word(0), &wanted);
 }
 
+/// Sets every name the properties of `shaders` read to `parameter`: the
+/// Jackal shield's energy shader reads its charge (raised by a hit flash)
+/// as its object function, so the shield's draw states it instead of the
+/// evaluator's answer. The zero name keeps its value.
+pub(super) fn drive(m: &dyn GuestMemory, tags: u32, shaders: &[u32], lighting: &mut frame_scene::Lighting, parameter: f32) {
+    let mut wanted = Vec::new();
+    for &shader in shaders {
+        names(m, tags, shader, &mut wanted);
+    }
+    lighting.functions = driven(&lighting.functions, &wanted, parameter);
+}
+
+fn driven(old: &FunctionValues, wanted: &[u32], parameter: f32) -> FunctionValues {
+    let mut values = FunctionValues::default();
+    values.insert(0, old.get(0).unwrap_or(0.));
+    for &name in wanted {
+        values.insert(name, parameter);
+    }
+    values
+}
+
 /// `bab40`'s value of `name` for `object` (0 when it answers false), the
 /// scripted override included: the export function of a model's
 /// `function` attachment (`0x0004c043`). `Err` names why the evaluator
@@ -192,6 +213,17 @@ mod tests {
         let mut out = Vec::new();
         names(&memory(), 0x1000, 0x8000_0000, &mut out);
         assert_eq!(out, [7, 9], "each distinct non-zero input or range input, once");
+    }
+
+    #[test]
+    fn a_driven_shield_reads_the_charge_under_every_name_its_shader_asks() {
+        let mut names_read = Vec::new();
+        names(&memory(), 0x1000, 0x8000_0000, &mut names_read);
+        let mut old = FunctionValues::default();
+        old.insert(0, 0.75);
+        old.insert(7, 0.1);
+        let v = driven(&old, &names_read, 0.4);
+        assert_eq!((v.get(0), v.get(7), v.get(9)), (Some(0.75), Some(0.4), Some(0.4)));
     }
 
     #[test]
