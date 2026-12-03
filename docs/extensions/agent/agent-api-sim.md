@@ -513,6 +513,7 @@ one `render_frame_and_present` entry to the next
 | `sim_frame_loop_<item>_ns` | one main-loop item's own time (below) |
 | `sim_frame_hook_<feature>_<label>_ns` | one hook link of the `RENDER_FRAME` chain: its feature and label in snake case (`flare_store_enter_the_render_s_flare_state`) |
 | `sim_frame_thread_<id>_ns` | the slices of guest thread `<id>` that ran on the sim thread, the frame's own thread left out |
+| `sim_frame_kernel_ns` | the frame's thread's kernel calls (`kernel::invoke`) outside any step: the guest's file, event, timer and wait calls |
 | `sim_frame_other_ns` | what no row claims |
 
 The loop items (`game::frame_items`, one observer pair each, the order of
@@ -521,7 +522,11 @@ The loop items (`game::frame_items`, one observer pair each, the order of
 `frame_timing`, `network_receive`, `tick_budget`, `control_prepare`,
 `network_send`, `frame_update`, `director`, `observer`, `rumble` and
 `sound`. An item inside another (the director inside the frame update) is
-not counted in it.
+not counted in it, and neither is a frame step, a kernel call of the
+frame's thread or another thread's slice that ran inside it: each is its
+own row, so an item holds only its own time. The items come with the
+render stream (`game::plan::register_render_stream`), so every played game
+has them.
 
 Hook rows time each link's own call. The befores of one `RENDER_FRAME` run
 before its entry, so they land in the frame before it; the afters land in

@@ -86,6 +86,8 @@ pub enum Key {
     Hook(&'static str),
     /// The slices of a guest thread other than the frame's.
     Thread(u32),
+    /// The frame's thread's kernel calls outside any step.
+    Kernel,
 }
 
 impl Key {
@@ -95,6 +97,7 @@ impl Key {
             Key::Loop(n) => format!("sim_frame_loop_{n}_ns"),
             Key::Hook(n) => format!("sim_frame_hook_{n}_ns"),
             Key::Thread(t) => format!("sim_frame_thread_{t}_ns"),
+            Key::Kernel => "sim_frame_kernel_ns".to_owned(),
         }
     }
 }
@@ -207,6 +210,7 @@ fn ledger() -> std::sync::MutexGuard<'static, Ledger> {
 /// `main`): what the hooks, the loop's items and the other threads' slices
 /// charged since the last frame goes to the frame that closes.
 pub fn begin_frame(main: u32) {
+    timeline::frame_rows::set_main(main);
     let drained = timeline::frame_rows::drain();
     let mut l = ledger();
     for (kind, name, ns) in drained.named {
@@ -221,12 +225,17 @@ pub fn begin_frame(main: u32) {
     for (tid, ns) in drained.slices.into_iter().filter(|&(tid, _)| tid != main) {
         l.add_row(Key::Thread(tid), ns);
     }
+    for (_, ns) in drained.kernel.into_iter().filter(|&(tid, _)| tid == main) {
+        l.add_row(Key::Kernel, ns);
+    }
     l.begin_frame(Instant::now());
 }
 
-/// `ns` in `step`, for a span the caller timed itself.
+/// `ns` in `step`, for a span the caller timed itself. A loop item open
+/// around it does not count it as its own time.
 pub fn add(step: Step, ns: u64) {
     ledger().add(step, ns);
+    timeline::frame_rows::excuse(ns);
 }
 
 /// The closed frames' totals so far.
@@ -243,11 +252,13 @@ pub struct Timer {
 
 /// Starts timing `step`.
 pub fn time(step: Step) -> Timer {
+    timeline::frame_rows::step_open();
     Timer { step, at: Instant::now() }
 }
 
 impl Drop for Timer {
     fn drop(&mut self) {
+        timeline::frame_rows::step_close();
         add(self.step, u64::try_from(self.at.elapsed().as_nanos()).unwrap_or(u64::MAX));
     }
 }
@@ -255,7 +266,8 @@ impl Drop for Timer {
 /// The means per closed frame as counter rows, empty before the first:
 /// `sim_frame_ns`, `sim_frame_<step>_ns` for every step and
 /// the rows beyond the steps (`sim_frame_loop_<item>_ns`,
-/// `sim_frame_hook_<feature>_<label>_ns`, `sim_frame_thread_<id>_ns`) and
+/// `sim_frame_hook_<feature>_<label>_ns`, `sim_frame_thread_<id>_ns`,
+/// `sim_frame_kernel_ns`) and
 /// `sim_frame_other_ns`. All of them sum to `sim_frame_ns`.
 pub fn counts(r: &Rows) -> Vec<(String, f64)> {
     if r.frames == 0 {
@@ -357,6 +369,29 @@ mod tests {
         assert_eq!(get(&c, "sim_frame_other_ns"), 15_800_000.0);
         let sum: f64 = c.iter().filter(|(n, _)| n != "sim_frame_ns").map(|(_, v)| v).sum();
         assert_eq!(sum, get(&c, "sim_frame_ns"));
+    }
+
+    #[test]
+    fn a_synthetic_frame_with_known_spans_leaves_only_the_remainder_as_other() {
+        let t0 = Instant::now();
+        let mut l = Ledger::new();
+        l.begin_frame(t0);
+        l.add(Step::Tick, 6_900_000);
+        l.add(Step::FrameWait, 12_300_000);
+        l.add(Step::DrawView, 900_000);
+        l.add_row(Key::Loop("input_poll"), 400_000);
+        l.add_row(Key::Loop("sound"), 600_000);
+        l.add_row(Key::Hook("head_look_publish"), 200_000);
+        l.add_row(Key::Thread(9), 300_000);
+        l.add_row(Key::Kernel, 1_100_000);
+        l.begin_frame(at(t0, 28));
+        let r = l.rows();
+        let claimed = 6_900_000 + 12_300_000 + 900_000 + 400_000 + 600_000 + 200_000 + 300_000 + 1_100_000;
+        assert_eq!(r.other_ns, 28_000_000 - claimed, "other is the remainder only");
+        let c = counts(&r);
+        assert_eq!(get(&c, "sim_frame_kernel_ns"), 1_100_000.0);
+        let sum: f64 = c.iter().filter(|(n, _)| n != "sim_frame_ns").map(|(_, v)| v).sum();
+        assert_eq!(sum, 28_000_000.0);
     }
 
     #[test]

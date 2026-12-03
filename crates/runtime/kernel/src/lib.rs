@@ -608,6 +608,19 @@ impl Kernel {
         cpu: &mut CpuAbi,
         ctx: &mut ExecCtx,
     ) -> Result<TransferAbi, GuestFault> {
+        // The frame ledger's kernel row (engine::frame_ledger).
+        let began = timeline::host_clock::Instant::now();
+        let tid = ctx.thread_id;
+        let out = self.invoke_call(export, cpu, ctx);
+        timeline::frame_rows::kernel(tid, u64::try_from(began.elapsed().as_nanos()).unwrap_or(u64::MAX));
+        out
+    }
+    fn invoke_call(
+        &self,
+        export: Export,
+        cpu: &mut CpuAbi,
+        ctx: &mut ExecCtx,
+    ) -> Result<TransferAbi, GuestFault> {
         let spent = ctx.take_slice_spent();
         let (args, action) = {
             // Every service takes locks in this order; neither escapes a call.

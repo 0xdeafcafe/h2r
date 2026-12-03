@@ -10,7 +10,7 @@
 
 use crate::host_clock::Instant;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 /// What a row times.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -27,14 +27,26 @@ pub const THREADS: usize = 64;
 /// Slice nanoseconds by guest thread since the last drain.
 static SLICES: [AtomicU64; THREADS] = [const { AtomicU64::new(0) }; THREADS];
 
-/// The loop items still open, innermost last, with the last clock mark.
+/// Kernel-call nanoseconds by guest thread since the last drain.
+static KERNEL: [AtomicU64; THREADS] = [const { AtomicU64::new(0) }; THREADS];
+
+/// The frame's own guest thread ([`set_main`]); none until a frame begins.
+static MAIN: AtomicU32 = AtomicU32::new(u32::MAX);
+
+/// Frame steps open now ([`step_open`]).
+static STEPS_OPEN: AtomicU32 = AtomicU32::new(0);
+
+/// The loop items still open, innermost last, with the last clock mark and
+/// the time inside the innermost that belongs to another row (a step, a
+/// kernel call, another thread's slice).
 struct Items {
     open: Vec<&'static str>,
     mark: Option<Instant>,
+    excused: u64,
 }
 
 static NAMED: Mutex<Vec<(Kind, &'static str, u64)>> = Mutex::new(Vec::new());
-static ITEMS: Mutex<Items> = Mutex::new(Items { open: Vec::new(), mark: None });
+static ITEMS: Mutex<Items> = Mutex::new(Items { open: Vec::new(), mark: None, excused: 0 });
 
 fn lock<T>(m: &'static Mutex<T>) -> std::sync::MutexGuard<'static, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -57,15 +69,57 @@ pub fn hook(name: &'static str, ns: u64) {
 #[inline]
 pub fn slice(tid: u32, ns: u64) {
     SLICES[(tid as usize).min(THREADS - 1)].fetch_add(ns, Ordering::Relaxed);
+    // Another thread's slice that ran inside an open item is its own row,
+    // not the item's.
+    if tid != MAIN.load(Ordering::Relaxed) {
+        excuse(ns);
+    }
+}
+
+/// The frame's own guest thread: its kernel calls get a row, and only
+/// other threads' slices are taken out of the open loop item.
+pub fn set_main(tid: u32) {
+    MAIN.store(tid, Ordering::Relaxed);
+}
+
+/// A frame step (`engine::frame_ledger::time`) opens. A kernel call inside
+/// a step is the step's time, not the kernel row's.
+pub fn step_open() {
+    STEPS_OPEN.fetch_add(1, Ordering::Relaxed);
+}
+
+/// See [`step_open`].
+pub fn step_close() {
+    let _ = STEPS_OPEN.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1));
+}
+
+/// A kernel call of `ns` on guest thread `tid` (the kernel's `invoke`). It
+/// is a row of the frame's thread when no step is open, and not the open
+/// loop item's own time.
+#[inline]
+pub fn kernel(tid: u32, ns: u64) {
+    if tid != MAIN.load(Ordering::Relaxed) || STEPS_OPEN.load(Ordering::Relaxed) != 0 {
+        return;
+    }
+    KERNEL[(tid as usize).min(THREADS - 1)].fetch_add(ns, Ordering::Relaxed);
+    excuse(ns);
+}
+
+/// `ns` of the innermost open loop item's span belong to another row (a
+/// step that ran inside it): they are not the item's own time. With no
+/// item open there is nothing to take it from.
+pub fn excuse(ns: u64) {
+    let mut items = lock(&ITEMS);
+    if !items.open.is_empty() {
+        items.excused = items.excused.saturating_add(ns);
+    }
 }
 
 /// The loop item `name` begins; the item it is inside stops charging.
 pub fn enter(name: &'static str) {
     let now = Instant::now();
     let mut items = lock(&ITEMS);
-    if let (Some(&top), Some(mark)) = (items.open.last(), items.mark) {
-        charge(Kind::Loop, top, ns(now, mark));
-    }
+    settle_top(&mut items, now);
     items.open.push(name);
     items.mark = Some(now);
 }
@@ -79,12 +133,19 @@ pub fn exit(name: &'static str) {
         return;
     };
     while items.open.len() > at {
-        let top = items.open.pop().expect("an open item");
-        if let Some(mark) = items.mark {
-            charge(Kind::Loop, top, ns(now, mark));
-        }
+        settle_top(&mut items, now);
+        items.open.pop();
         items.mark = Some(now);
     }
+}
+
+/// Charges the innermost open item the span since the last mark, less what
+/// other rows took from it.
+fn settle_top(items: &mut Items, now: Instant) {
+    if let (Some(&top), Some(mark)) = (items.open.last(), items.mark) {
+        charge(Kind::Loop, top, ns(now, mark).saturating_sub(items.excused));
+    }
+    items.excused = 0;
 }
 
 fn ns(now: Instant, mark: Instant) -> u64 {
@@ -99,6 +160,8 @@ pub struct Drained {
     /// Slice nanoseconds by guest thread id (the last slot holds every id
     /// from [`THREADS`] up); zero slots are left out.
     pub slices: Vec<(u32, u64)>,
+    /// Kernel-call nanoseconds by guest thread id, outside any step.
+    pub kernel: Vec<(u32, u64)>,
 }
 
 /// Takes what was charged and starts again; open loop items are dropped
@@ -109,13 +172,15 @@ pub fn drain() -> Drained {
         let mut items = lock(&ITEMS);
         items.open.clear();
         items.mark = None;
+        items.excused = 0;
     }
-    let slices = SLICES
-        .iter()
-        .enumerate()
-        .filter_map(|(tid, a)| Some((tid as u32, a.swap(0, Ordering::Relaxed))).filter(|&(_, n)| n != 0))
-        .collect();
-    Drained { named, slices }
+    let take = |rows: &[AtomicU64; THREADS]| -> Vec<(u32, u64)> {
+        rows.iter()
+            .enumerate()
+            .filter_map(|(tid, a)| Some((tid as u32, a.swap(0, Ordering::Relaxed))).filter(|&(_, n)| n != 0))
+            .collect()
+    };
+    Drained { named, slices: take(&SLICES), kernel: take(&KERNEL) }
 }
 
 #[cfg(test)]
@@ -157,6 +222,35 @@ mod tests {
         assert!(get("outer") >= 3_000_000 && get("outer") < get("inner") + 3_000_000, "outer holds only its own time");
         exit("never-opened");
         assert!(drain().named.is_empty());
+    }
+
+    #[test]
+    fn what_other_rows_took_from_an_item_is_not_its_own_time() {
+        let _one = lock(&ONE);
+        drain();
+        set_main(1);
+        enter("outer");
+        std::thread::sleep(std::time::Duration::from_millis(8));
+        excuse(6_000_000); // a step inside it
+        kernel(1, 1_000_000); // the main thread's kernel call
+        kernel(2, 9_000_000); // not the frame's thread: no row, no excuse
+        slice(2, 500_000); // another thread ran inside it
+        exit("outer");
+        let d = drain();
+        let outer = d.named.iter().find(|(_, k, _)| *k == "outer").unwrap().2;
+        assert!(outer >= 500_000 && outer < 8_000_000, "{outer}: the 8 ms less the 7.5 ms others took");
+        assert_eq!(d.kernel, [(1, 1_000_000)]);
+        step_open();
+        kernel(1, 5);
+        step_close();
+        step_close(); // an unmatched close stays at zero
+        assert!(drain().kernel.is_empty(), "a kernel call inside a step is the step's");
+        excuse(1); // nothing open: ignored
+        enter("later");
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        exit("later");
+        let d = drain();
+        assert!(d.named.iter().find(|(_, k, _)| *k == "later").unwrap().2 >= 2_000_000);
     }
 
     #[test]

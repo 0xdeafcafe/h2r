@@ -33,7 +33,10 @@ use crate::registration::{
 pub fn register_render_stream(features: &mut hooks::Registry) -> anyhow::Result<()> {
     crate::render_rng::install(features)?;
     crate::render_scratch::install(features)?;
-    crate::flare_store::install(features)
+    crate::flare_store::install(features)?;
+    // The main loop's items as frame ledger rows (agent-api-sim.md,
+    // "Frame rows"): a played game has them, not only boot's test plans.
+    crate::frame_items::install(features)
 }
 
 /// The Rust simulation every profile runs (the played game, `h2 sim`, the
