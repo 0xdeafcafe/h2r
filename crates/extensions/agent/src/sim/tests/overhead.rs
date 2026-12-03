@@ -39,6 +39,22 @@ impl Cheats {
     }
 }
 
+/// The renderer's `render.toggle` with the one toggle `profile.view`
+/// switches: the first-person model, on.
+fn first_person_toggle(agent: &Agent) -> Arc<Mutex<bool>> {
+    let on = Arc::new(Mutex::new(true));
+    let o = Arc::clone(&on);
+    agent.add_method("render.toggle", Access::Act, move |p| {
+        assert_eq!(p["name"], overhead::FIRST_PERSON, "{p}");
+        let mut on = o.lock().unwrap();
+        if let Some(v) = p.get("on") {
+            *on = v.as_bool().unwrap_or(true);
+        }
+        Ok(json!({"name": overhead::FIRST_PERSON, "on": *on}))
+    });
+    on
+}
+
 fn actor(i: u32, pos: [f64; 3]) -> Object {
     Object {
         id: format!("actor.{i:08x}"),
@@ -125,6 +141,7 @@ fn profile_view_puts_the_player_over_the_fight_with_the_watchers_cheats_and_back
     cheats.on.lock().unwrap().insert("god".into(), json!(true));
     cheats.on.lock().unwrap().insert("noclip".into(), json!(false));
     cheats.install(&h.agent);
+    let first_person = first_person_toggle(&h.agent);
     let mut game = fight_game();
     let handle = super::super::state::player_handle(&game.g, 0).unwrap();
     h.deferred(&mut game, method::PROFILE_VIEW, json!({}));
@@ -132,6 +149,7 @@ fn profile_view_puts_the_player_over_the_fight_with_the_watchers_cheats_and_back
     for name in overhead::CHEATS {
         assert_eq!(cheats.value(name), json!(true), "{name}");
     }
+    assert!(!*first_person.lock().unwrap(), "the first-person model hidden");
     let calls = the_game_makes(&q, |_| Ok(json!({"pos": [100.0, 2.0, 41.0]})));
     let super::super::calls::Call::Teleport { player, .. } = calls[0].clone() else {
         panic!("{calls:?}");
@@ -158,6 +176,8 @@ fn profile_view_puts_the_player_over_the_fight_with_the_watchers_cheats_and_back
     assert_eq!(r["was"]["god"], true);
     assert_eq!(r["was"]["noclip"], false);
     assert_eq!(r["was"]["hidden"], false, "a cheat the list lacks was off");
+    assert_eq!(r["cheats"]["pass.first_person"], false);
+    assert_eq!(r["was"]["pass.first_person"], true);
     // The repeat puts a later run in the same pose.
     let repeat = r["repeat"].clone();
     h.deferred(&mut game, method::PROFILE_VIEW, repeat);
@@ -166,12 +186,14 @@ fn profile_view_puts_the_player_over_the_fight_with_the_watchers_cheats_and_back
     h.agent.on_tick(&mut game);
     let r = h.reply();
     assert_eq!(r["result"]["over"], "pos", "{r}");
+    assert_eq!(r["result"]["was"]["pass.first_person"], true, "the first's record: {r}");
     // Off: the cheats as they were before the first, the player back.
     h.deferred(&mut game, method::PROFILE_VIEW, json!({"off": true}));
     assert_eq!(cheats.value("god"), json!(true));
     for name in ["noclip", "fly", "hidden", "hide_hud"] {
         assert_eq!(cheats.value(name), json!(false), "{name}");
     }
+    assert!(*first_person.lock().unwrap(), "the first-person model back");
     let (back, facing) = teleport(&the_game_makes(&q, |_| Ok(json!({}))));
     assert_eq!(back, [5.0, 6.0, 7.0]);
     assert!((facing[1] - 1.0).abs() < 1e-6, "faced as before: {facing:?}");
@@ -200,6 +222,8 @@ fn profile_view_over_the_map_looks_down_from_under_the_bsps_top() {
     let r = h.reply();
     assert_eq!(r["result"]["bounds"]["max"], json!([300.0, 150.0, 80.0]), "{r}");
     assert_eq!(r["result"]["height"], json!(98.0));
+    // No renderer here: no first-person toggle to switch.
+    assert!(r["result"]["cheats"].get("pass.first_person").is_none(), "{r}");
 }
 
 #[test]

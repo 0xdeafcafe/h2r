@@ -344,7 +344,10 @@ everything at once, and nothing interrupts the run. Game method in
 It sets five cheats with `cheat.set` ([debug-menu.md](../debug-menu/debug-menu.md#cheats)):
 `noclip` (the unit held where it is put, through geometry, never falling),
 `fly`, `god`, `hidden` (the AI disregards the player and keeps fighting
-itself) and `hide_hud`. Then it places the player at the camera point with
+itself) and `hide_hud`. It hides the first-person arms and weapon with the
+renderer's `pass.first_person` toggle
+([`render.toggle`](agent-api-edit.md#pass-toggles)), where the renderer
+declares it (not headless). Then it places the player at the camera point with
 [`sim.state.set`'s teleport](#the-games-own-functions-teleport-give-spawn),
 facing `yaw` and `pitch`.
 
@@ -362,12 +365,13 @@ facing `yaw` and `pitch`.
 
 It answers after the next tick with `sim.state.set`'s teleport result plus
 `over`, `target` (the point looked down on), `height`, `camera`, `yaw`,
-`pitch`, `cheats` (each set, true), `was` (each one's value before),
+`pitch`, `cheats` (each set: the cheats true, `pass.first_person`
+false), `was` (each one's value before),
 `fight` (`{centroid, actors, of, spread, radius}`) or `bounds` (`{min,
 max}`), and `repeat`: `{pos, height, yaw, pitch}`, the params that put a
 later run in the same pose. A second `profile.view` moves the player and
-keeps the first one's `was`. `{"off": true}` sets each cheat back to its
-value before and teleports the player back to where it stood and faced.
+keeps the first one's `was`. `{"off": true}` sets each cheat and the
+toggle back to its value before and teleports the player back to where it stood and faced.
 
 Refusals: no actors for `over: fight` is `GONE`, no active BSP with sane
 bounds for `over: map` is `UNAVAILABLE`, as is a game without the cheats

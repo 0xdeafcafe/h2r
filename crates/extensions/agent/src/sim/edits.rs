@@ -586,6 +586,7 @@ mod tests {
             adopt_editor: None,
             tags: None,
             marks: Default::default(),
+            overhead: None,
         }
     }
 

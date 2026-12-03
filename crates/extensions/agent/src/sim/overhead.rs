@@ -6,7 +6,9 @@
 //! method): `noclip` holds the unit where it is put, through geometry and
 //! without falling, `fly` keeps it flying if noclip goes, `god` keeps it
 //! alive, `hidden` keeps the AI off it (they fight each other) and
-//! `hide_hud` clears the view. Then it places the player with
+//! `hide_hud` clears the view. The first-person arms and weapon go too:
+//! the renderer's `pass.first_person` toggle (`render.toggle`) off, where
+//! a renderer declares it. Then it places the player with
 //! `sim.state.set`'s teleport (the game's own, at the next tick) at the
 //! camera point, facing down.
 //!
@@ -35,6 +37,10 @@ pub const CHEATS: [&str; 5] = ["noclip", "fly", "god", "hidden", "hide_hud"];
 /// The host methods it asks (the game crate's cheats).
 const CHEAT_LIST: &str = "cheat.list";
 const CHEAT_SET: &str = "cheat.set";
+/// The renderer's toggles, and the one it switches off: the first-person
+/// arms and weapon (docs/extensions/agent/agent-api-edit.md, "Pass toggles").
+const RENDER_TOGGLE: &str = "render.toggle";
+pub const FIRST_PERSON: &str = "pass.first_person";
 
 /// The structure BSP the game has active (a pointer to its tag data).
 pub const ACTIVE_STRUCTURE: u32 = sim_collision::layout::ACTIVE_STRUCTURE;
@@ -166,6 +172,8 @@ pub fn bsp_bounds(m: &dyn GuestMemory) -> Option<([f64; 3], [f64; 3])> {
 pub struct Held {
     /// Each cheat it set and its value before.
     pub cheats: Vec<(String, Value)>,
+    /// Each render toggle it switched off and whether it was on before.
+    pub toggles: Vec<(String, bool)>,
     /// The player, and where it stood and faced before.
     pub player: String,
     pub pos: Option<[f64; 3]>,
@@ -277,18 +285,33 @@ impl Sim {
             set.push((name.to_owned(), was));
             cheats.insert(name.into(), Value::Bool(true));
         }
+        // The first-person model: where a renderer declares the toggle
+        // (none headless, or without the gpu feature).
+        let mut toggles = Vec::new();
+        if let Some(Ok(t)) = ctx.host(RENDER_TOGGLE, json!({"name": FIRST_PERSON})) {
+            let was = t["on"].as_bool().unwrap_or(true);
+            host(ctx, RENDER_TOGGLE, json!({"name": FIRST_PERSON, "on": false}))?;
+            toggles.push((FIRST_PERSON.to_owned(), was));
+            cheats.insert(FIRST_PERSON.into(), Value::Bool(false));
+        }
         // A second profile.view keeps the first's record of before.
         let held = match self.overhead.take() {
             Some(h) if h.player == id => h,
             _ => Held {
                 cheats: set,
+                toggles,
                 player: id.clone(),
                 pos: me.and_then(|o| o.pos),
                 yaw: me.and_then(|o| o.yaw),
                 pitch: me.and_then(|o| o.pitch),
             },
         };
-        let was: Map<String, Value> = held.cheats.iter().cloned().collect();
+        let was: Map<String, Value> = held
+            .cheats
+            .iter()
+            .cloned()
+            .chain(held.toggles.iter().map(|(n, on)| (n.clone(), Value::Bool(*on))))
+            .collect();
         self.overhead = Some(held);
         let repeat = json!({"pos": target, "height": height, "yaw": yaw, "pitch": pitch});
         let mut extra = about;
@@ -324,6 +347,10 @@ impl Sim {
         for (name, was) in &h.cheats {
             host(ctx, CHEAT_SET, json!({"name": name, "value": was}))?;
             restored.insert(name.clone(), was.clone());
+        }
+        for (name, was) in &h.toggles {
+            host(ctx, RENDER_TOGGLE, json!({"name": name, "on": was}))?;
+            restored.insert(name.clone(), Value::Bool(*was));
         }
         let mut extra = Map::new();
         extra.insert("off".into(), json!(true));
