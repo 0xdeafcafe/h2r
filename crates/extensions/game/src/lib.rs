@@ -68,6 +68,8 @@ pub mod presents;
 pub mod render_glue;
 #[cfg(feature = "gpu")]
 pub mod frame_writer;
+pub mod vr_capture;
+pub mod vr_rig;
 pub mod debug_readout;
 pub mod debug_views;
 pub mod dsound_glue;

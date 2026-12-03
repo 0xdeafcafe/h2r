@@ -305,6 +305,79 @@ pub fn record_pose(pose: &ImmersivePose) -> crate::render_record::ImmersivePose 
     }
 }
 
+/// The eye separation a bench sample derives its eyes with, metres.
+pub const BENCH_IPD: f32 = 0.064;
+/// The field of view a bench sample's eyes take: `[left, right, up, down]`
+/// radians, a Quest 3's order of size (a guess, not measured).
+pub const BENCH_FOV: [f32; 4] = [-0.92, 0.92, 0.85, -0.85];
+/// The per-eye pixels a bench sample asks for: half a Quest 3 eye.
+pub const BENCH_EXTENT: [u32; 2] = [1032, 1104];
+
+/// A sample an agent posts instead of a headset (`vr.pose.set`).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct BenchSample {
+    pub head: XrPose,
+    /// Both eyes; `None` derives them from `head`, `ipd` and `fov`.
+    pub eyes: Option<[EyePose; 2]>,
+    pub ipd: Option<f32>,
+    pub fov: Option<[f32; 4]>,
+    pub extent: Option<[u32; 2]>,
+    pub hands: Option<[input::hands::Hand; 2]>,
+    pub pad: Option<input::backend::headset::PadSample>,
+}
+
+/// `v` rotated by the quaternion `q` (`[x, y, z, w]`, normalised first).
+fn rotate_by(q: [f32; 4], v: [f32; 3]) -> [f32; 3] {
+    let n = q.iter().map(|x| x * x).sum::<f32>().sqrt();
+    let [x, y, z, w] = if n > 1e-6 { q.map(|c| c / n) } else { [0.0, 0.0, 0.0, 1.0] };
+    let t = [2.0 * (y * v[2] - z * v[1]), 2.0 * (z * v[0] - x * v[2]), 2.0 * (x * v[1] - y * v[0])];
+    [
+        v[0] + w * t[0] + (y * t[2] - z * t[1]),
+        v[1] + w * t[1] + (z * t[0] - x * t[2]),
+        v[2] + w * t[2] + (x * t[1] - y * t[0]),
+    ]
+}
+
+/// The sample as the headset would post it: eyes derived from the head
+/// (each `ipd / 2` off it along its right, the head's orientation, the
+/// fov) unless given, zero recentre origin, the epoch and id given.
+pub fn bench_sample(s: BenchSample, epoch: u32, id: u64) -> ImmersivePose {
+    let eyes = s.eyes.unwrap_or_else(|| {
+        let half = s.ipd.unwrap_or(BENCH_IPD) * 0.5;
+        let right = rotate_by(s.head.q, [1.0, 0.0, 0.0]);
+        let eye = |side: f32| EyePose {
+            q: s.head.q,
+            p: [0, 1, 2].map(|i| s.head.p[i] + side * half * right[i]),
+            fov: s.fov.unwrap_or(BENCH_FOV),
+        };
+        [eye(-1.0), eye(1.0)]
+    });
+    ImmersivePose {
+        head: s.head,
+        eyes,
+        time: 0,
+        id,
+        epoch,
+        origin: Origin::default(),
+        extent: s.extent.unwrap_or(BENCH_EXTENT),
+        hands: s.hands,
+        pad: s.pad,
+    }
+}
+
+static BENCH_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Posts a bench sample through [`apply_immersive`]: its epoch one above
+/// the held sample's, its id rising, so it lands over whatever is held.
+/// Returns the pose posted and whether it was taken.
+pub fn post_bench(s: BenchSample) -> (ImmersivePose, bool) {
+    let epoch = immersive_pose().map_or(1, |p| p.epoch.saturating_add(1));
+    let id = BENCH_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+    let pose = bench_sample(s, epoch, id);
+    let took = apply_immersive(pose);
+    (pose, took)
+}
+
 /// Forgets the latched immersive pose.
 pub fn clear_immersive() {
     *IMMERSIVE.lock().unwrap_or_else(|e| e.into_inner()) = None;
@@ -1101,5 +1174,47 @@ pub(crate) mod tests {
             .expect("decodes");
         let e = &back.pose.eyes[0];
         assert_eq!([e.left, e.right, e.up, e.down], want);
+    }
+    fn bench_head(yaw: f32) -> XrPose {
+        XrPose { q: yaw_quat(yaw), p: [0.0, 0.0, 0.0] }
+    }
+
+    #[test]
+    fn derived_eyes_stand_half_an_ipd_either_side_along_the_heads_right() {
+        let s = BenchSample { head: bench_head(0.0), ipd: Some(0.07), ..BenchSample::default() };
+        let pose = bench_sample(s, 1, 1);
+        assert!(pose.valid());
+        assert_eq!(pose.eyes[0].p, [-0.035, 0.0, 0.0]);
+        assert_eq!(pose.eyes[1].p, [0.035, 0.0, 0.0]);
+        assert_eq!(pose.eyes[0].fov, BENCH_FOV);
+        assert_eq!(pose.extent, BENCH_EXTENT);
+        // Turned 90 degrees left, the head's right is the LOCAL -z axis's side:
+        // the eyes part along the rotated right, not along x.
+        let turned = bench_sample(BenchSample { head: bench_head(std::f32::consts::FRAC_PI_2), ..s }, 1, 1);
+        let gap = [0, 1, 2].map(|i| turned.eyes[1].p[i] - turned.eyes[0].p[i]);
+        assert!(gap[0].abs() < 1e-6 && (gap[2].abs() - 0.07).abs() < 1e-6, "{gap:?}");
+        assert!((gap.iter().map(|v| v * v).sum::<f32>().sqrt() - 0.07).abs() < 1e-6);
+    }
+
+    #[test]
+    fn given_eyes_are_kept_and_a_zero_quaternion_is_not_valid() {
+        let eye = EyePose { q: [0.0, 0.0, 0.0, 1.0], p: [1.0, 2.0, 3.0], fov: [-0.5, 0.5, 0.5, -0.5] };
+        let pose = bench_sample(BenchSample { head: bench_head(0.0), eyes: Some([eye, eye]), ..Default::default() }, 2, 9);
+        assert_eq!((pose.epoch, pose.id, pose.eyes[1].p), (2, 9, [1.0, 2.0, 3.0]));
+        let zero = bench_sample(BenchSample { head: XrPose { q: [0.0; 4], p: [0.0; 3] }, ..Default::default() }, 1, 1);
+        assert!(!zero.valid());
+    }
+
+    #[test]
+    fn a_later_bench_post_lands_over_the_held_pose_and_clear_forgets() {
+        let _g = IMMERSIVE_TEST.lock().unwrap_or_else(|e| e.into_inner());
+        clear_immersive();
+        let (first, took) = post_bench(BenchSample { head: bench_head(0.0), ..Default::default() });
+        assert!(took);
+        let (second, took) = post_bench(BenchSample { head: bench_head(0.5), ..Default::default() });
+        assert!(took && second.epoch > first.epoch && second.id > first.id);
+        assert_eq!(immersive_pose().map(|p| p.id), Some(second.id));
+        clear_immersive();
+        assert!(immersive_pose().is_none());
     }
 }

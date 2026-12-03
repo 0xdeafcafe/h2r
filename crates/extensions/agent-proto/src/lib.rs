@@ -68,7 +68,11 @@ pub use client::{CallError, Client, ConnectionShutdown};
 pub use endpoint::Endpoint;
 pub use load::{LoadParams, LoadRecord, LoadSegment, Loads};
 pub use pad::{AtTick, Now, PAD_BUTTONS, PadParams, PadStep};
-pub use vr::{VrHand, VrHandsReply, VrHandsSetParams, VrPad, VrPose, VrScaleReply, VrScaleSetParams};
+pub use vr::{
+    VrAimPoint, VrAngles, VrCaptureParams, VrCaptureReply, VrEye, VrEyeCamera, VrFrame, VrGates, VrGun, VrHand,
+    VrHandsReply, VrHandsSetParams, VrInstance, VrPad, VrPose, VrPoseSetParams, VrPoseSetReply, VrRigHand,
+    VrRigParams, VrRigReply, VrScaleReply, VrScaleSetParams,
+};
 pub use render_effects::{RenderEffect, RenderEffects, RenderEffectsParams};
 pub use render_flares::{FlareEntry, FlarePass, FlarePassEntry, FlareReflection, FlareSlot, RenderFlares, RenderFlaresParams};
 pub use render::{
@@ -381,6 +385,14 @@ pub mod method {
     /// Inject hands and a pad as if the headset had posted them, or forget
     /// them ([`crate::VrHandsSetParams`]).
     pub const VR_HANDS_SET: &str = "vr.hands.set";
+    /// Post a whole headset sample: head, eyes, hands and pad
+    /// ([`crate::VrPoseSetParams`]).
+    pub const VR_POSE_SET: &str = "vr.pose.set";
+    /// The eye targets as a PNG ([`crate::VrCaptureParams`]).
+    pub const VR_CAPTURE: &str = "vr.capture";
+    /// What hand aim decided and how the eyes and gun were drawn
+    /// ([`crate::VrRigParams`], [`crate::VrRigReply`]).
+    pub const VR_RIG: &str = "vr.rig";
     /// The VR world scale ([`crate::VrScaleReply`]).
     pub const VR_SCALE: &str = "vr.scale";
     /// Set the VR world scale, clamped to 0.5 to 2 ([`crate::VrScaleSetParams`]).

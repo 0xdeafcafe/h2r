@@ -125,6 +125,9 @@ fn extract(
     // (a record without bit 11) stays on the unit.
     let gun = native_render::hand_pose::current(&camera);
     let mut last = None;
+    // `vr.rig {bones: true}` asked for these instances (`native_render::rig_probe`).
+    let probing = native_render::rig_probe::armed();
+    let mut probe = Vec::new();
     let mut candidates = Vec::new();
     // The shaders each object's parts draw with: the names their animated
     // properties read are the object's function values
@@ -173,6 +176,15 @@ fn extract(
                 }
                 if let Some(x) = &at_hand {
                     native_render::hand_pose::apply_nodes(x, &mut object.nodes);
+                }
+                if probing {
+                    probe.push(native_render::rig_probe::Instance {
+                        object: handle,
+                        definition: object.definition,
+                        at_hand: at_hand.is_some(),
+                        sphere: object.sphere,
+                        nodes: object.nodes.clone(),
+                    });
                 }
                 let id = builder.push_instance(InstanceInput {
                     key: InstanceKey(handle), model, definition: object.definition,
@@ -231,6 +243,9 @@ fn extract(
             let level = if layer == SORTED_LAYER { 0 } else { u8::try_from(part.level).map_err(|_| Refusal::Layout)? };
             candidates.push(Candidate { layer, handle, model, key, level, lighting, flags, subparts, rows: rows.clone() });
         }
+    }
+    if probing {
+        native_render::rig_probe::fill(probe);
     }
     let inputs = crate::native_layers::layer_inputs(m);
     for layer in FIRST_PERSON_ITEM_LAYERS {

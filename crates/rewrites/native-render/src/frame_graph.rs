@@ -926,6 +926,18 @@ pub(crate) fn walk_eyes(
         // A zoomed view keeps each eye unzoomed outside the scope's ring;
         // the ring's zoomed image is a second walk composed below.
         scopes = crate::immersive::scopes(&camera, &base, &pair);
+        // What `vr.rig` reads: the cameras this walk drew and where the
+        // reticle stands in each eye.
+        let aim = crate::immersive::aim_point(&base);
+        crate::immersive::note_drawn(crate::immersive::DrawnRig {
+            retail: camera,
+            base: crate::immersive::drawn_base_camera(&camera),
+            sight: base,
+            eyes: pair,
+            aim,
+            aim_from_sim: crate::immersive::has_aim_point(),
+            reticle: pair.map(|eye| crate::immersive::reticle_ndc(&eye, &aim)),
+        });
     }
     // The camera the tick placed the first person's effects from, taken
     // through each eye as the eye is taken from the drawn camera: the

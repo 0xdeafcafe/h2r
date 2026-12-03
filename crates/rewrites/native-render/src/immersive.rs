@@ -107,12 +107,44 @@ struct State {
     rig: Option<f32>,
     /// The retail camera's position the newest [`base_camera`] was given.
     retail_position: Option<[f32; 3]>,
+    /// What the newest immersive walk drew ([`note_drawn`]).
+    drawn_rig: Option<DrawnRig>,
     /// The camera the walk in progress draws with ([`set_walk_camera`]).
     walk_camera: Option<RenderCamera>,
 }
 
+/// What an immersive walk drew from: the retail camera, the base the eyes
+/// stand on, the camera aim marks are seen along, both eyes, the aim point
+/// and where it landed in each eye. For `vr.rig`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DrawnRig {
+    pub retail: RenderCamera,
+    pub base: RenderCamera,
+    pub sight: RenderCamera,
+    pub eyes: [RenderCamera; 2],
+    pub aim: AimPoint,
+    /// The aim point came from the sim (not the stub on the camera's ray).
+    pub aim_from_sim: bool,
+    pub reticle: [Option<[f32; 2]>; 2],
+}
+
+/// Records what the walk in progress drew from.
+pub fn note_drawn(rig: DrawnRig) {
+    lock().drawn_rig = Some(rig);
+}
+
+/// What the newest immersive walk drew from; `None` before one.
+pub fn drawn_rig() -> Option<DrawnRig> {
+    lock().drawn_rig
+}
+
+/// Whether the sim has given an aim point ([`set_aim_point`]).
+pub fn has_aim_point() -> bool {
+    lock().aim.is_some()
+}
+
 static STATE: Mutex<State> =
-    Mutex::new(State { pose: None, drawn: None, drawn_cinematic: false, chase: false, menu: false, cinematic: false, zoomed: false, extent: DEFAULT_EXTENT, aim: None, eye: None, hud: [None; 2], layered: Layered::NONE, drawn_layered: Layered::NONE, rig: None, retail_position: None, walk_camera: None });
+    Mutex::new(State { pose: None, drawn: None, drawn_cinematic: false, chase: false, menu: false, cinematic: false, zoomed: false, extent: DEFAULT_EXTENT, aim: None, eye: None, hud: [None; 2], layered: Layered::NONE, drawn_layered: Layered::NONE, rig: None, retail_position: None, drawn_rig: None, walk_camera: None });
 
 /// Which parts of an immersive frame are drawn on layers of their own
 /// instead of into the eyes (docs/extensions/game/vr-head-look.md, "HUD in
@@ -193,6 +225,7 @@ pub fn set_pose(pose: Option<ImmersivePose>) {
     if pose.is_none() {
         s.hud = [None; 2];
         s.eye = None;
+        s.drawn_rig = None;
     }
 }
 

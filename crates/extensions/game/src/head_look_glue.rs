@@ -22,7 +22,8 @@
 
 use agent_proto::{
     HeadAppliedView, HeadCurrent, HeadParams, HeadRequest, HeadTestcardParams, HeadTestcardReply, RpcError, VrHand,
-    VrHandsReply, VrHandsSetParams, VrPad, VrPose, VrScaleReply, VrScaleSetParams, code, method,
+    VrCaptureParams, VrHandsReply, VrHandsSetParams, VrPad, VrPose, VrPoseSetParams, VrPoseSetReply, VrRigParams,
+    VrScaleReply, VrScaleSetParams, code, method,
 };
 use hooks::{Builder, Feature, Manifest, Registry};
 
@@ -300,9 +301,7 @@ fn vr_hands_set(params: VrHandsSetParams, now: std::time::Instant) -> Result<(),
     if params.hands.is_none() && params.pad.is_none() {
         return Err("give `hands`, `pad` or `clear`".into());
     }
-    let pad = params.pad.map(|p| input::backend::headset::PadSample {
-        b: p.b, edge: p.edge, lx: p.lx, ly: p.ly, rx: p.rx, ry: p.ry, lt: p.lt, rt: p.rt, lg: p.lg, rg: p.rg,
-    });
+    let pad = params.pad.map(pad_from_wire);
     if pad.is_some_and(|p| !p.valid()) {
         return Err("a pad number is not finite".into());
     }
@@ -318,6 +317,95 @@ fn vr_hands_set(params: VrHandsSetParams, now: std::time::Instant) -> Result<(),
         input::backend::headset::Headset::global().push(pad, now, true);
     }
     Ok(())
+}
+
+fn pad_from_wire(p: VrPad) -> input::backend::headset::PadSample {
+    input::backend::headset::PadSample {
+        b: p.b, edge: p.edge, lx: p.lx, ly: p.ly, rx: p.rx, ry: p.ry, lt: p.lt, rt: p.rt, lg: p.lg, rg: p.rg,
+    }
+}
+
+/// `vr.pose.set`: a whole headset sample posted through
+/// [`crate::head_pose_server::apply_immersive`], as the headset's own post
+/// lands. `clear` forgets the pose, the hands and the pad. Checked before
+/// anything lands, so a bad request changes nothing.
+fn vr_pose_set(params: VrPoseSetParams) -> Result<VrPoseSetReply, String> {
+    use crate::head_pose_server::{BenchSample, EyePose, XrPose, bench_sample, clear_immersive, post_bench};
+    if params.clear {
+        let rest = VrPoseSetParams { clear: false, ..params };
+        if rest != VrPoseSetParams::default() {
+            return Err("`clear` takes nothing else".into());
+        }
+        clear_immersive();
+        return Ok(VrPoseSetReply::default());
+    }
+    let head = params.head.ok_or("give `head` or `clear`")?;
+    if params.ipd.is_some_and(|v| !v.is_finite() || v < 0.0) {
+        return Err("`ipd` is not a finite length".into());
+    }
+    let sample = BenchSample {
+        head: XrPose { q: head.q, p: head.p },
+        eyes: params.eyes.map(|e| e.map(|e| EyePose { q: e.q, p: e.p, fov: e.fov })),
+        ipd: params.ipd,
+        fov: params.fov,
+        extent: params.extent,
+        hands: params.hands.map(|h| h.map(from_wire)),
+        pad: params.pad.map(pad_from_wire),
+    };
+    if !bench_sample(sample, 1, 1).valid() {
+        return Err(
+            "a number is not finite, a quaternion is zero, a fov is not left < right and down < up inside a half turn, or a pad value is not finite"
+                .into(),
+        );
+    }
+    let (pose, took) = post_bench(sample);
+    Ok(VrPoseSetReply { took, epoch: pose.epoch, id: pose.id })
+}
+
+/// `vr.capture`: arms the eye read and defers the reply to its answer.
+fn vr_capture_arm(params: VrCaptureParams, ctx: &mut agent::GameCtx<'_>) -> Result<serde_json::Value, RpcError> {
+    use crate::vr_capture::View;
+    let view = View::parse(&params.view).ok_or_else(|| invalid("`view` is eyes, left or right"))?;
+    #[cfg(not(feature = "gpu"))]
+    {
+        let _ = (view, ctx);
+        Err(RpcError::new(code::UNAVAILABLE, "this build has no renderer"))
+    }
+    #[cfg(feature = "gpu")]
+    {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static SEQ: AtomicU64 = AtomicU64::new(0);
+        if !native_render::immersive::present() {
+            return Err(RpcError::new(code::UNAVAILABLE, "no headset pose is held; post one with vr.pose.set"));
+        }
+        let path = match params.out {
+            Some(out) => std::path::PathBuf::from(out),
+            None => agent_proto::cache_dir()
+                .join("frames")
+                .join(format!("vr-{}-{}.png", std::process::id(), SEQ.fetch_add(1, Ordering::Relaxed) + 1)),
+        };
+        let slot = crate::vr_capture::arm(view, path).map_err(|e| RpcError::new(code::UNAVAILABLE, e))?;
+        let waiting = std::sync::Arc::clone(&slot);
+        let started = std::time::Instant::now();
+        ctx.defer_host_wall(std::time::Duration::from_secs(20), move || {
+            let done = slot.lock().unwrap_or_else(|e| e.into_inner()).take();
+            match done {
+                Some(Ok(reply)) => {
+                    Some(serde_json::to_value(reply).map_err(|e| RpcError::new(code::UNAVAILABLE, e.to_string())))
+                }
+                Some(Err(why)) => Some(Err(RpcError::new(code::UNAVAILABLE, why))),
+                None if started.elapsed() > std::time::Duration::from_secs(15) => {
+                    crate::vr_capture::cancel(&waiting);
+                    Some(Err(RpcError::new(
+                        code::UNAVAILABLE,
+                        "no frame was drawn with the eyes in 15 s (is the game drawing, with a pose held?)",
+                    )))
+                }
+                None => None,
+            }
+        });
+        Ok(serde_json::Value::Null)
+    }
 }
 
 /// `vr.scale` and `vr.scale.set`: the world scale in force, after the
@@ -362,6 +450,50 @@ fn install_methods(agent: &agent::Agent) {
         let params = serde_json::from_value::<VrHandsSetParams>(params).map_err(|err| invalid(err.to_string()))?;
         vr_hands_set(params, std::time::Instant::now()).map_err(invalid)?;
         Ok(serde_json::Value::Null)
+    });
+    agent.add_game_method(method::VR_POSE_SET, agent::Access::Act, |params, _| {
+        let params = serde_json::from_value::<VrPoseSetParams>(params).map_err(|err| invalid(err.to_string()))?;
+        let reply = vr_pose_set(params).map_err(invalid)?;
+        serde_json::to_value(reply).map_err(|err| RpcError::new(code::UNAVAILABLE, err.to_string()))
+    });
+    agent.add_game_method(method::VR_RIG, agent::Access::Read, |params, ctx| {
+        let params = if params.is_null() {
+            VrRigParams::default()
+        } else {
+            serde_json::from_value::<VrRigParams>(params).map_err(|err| invalid(err.to_string()))?
+        };
+        let encode = |reply| {
+            serde_json::to_value(reply).map_err(|err| RpcError::new(code::UNAVAILABLE, err.to_string()))
+        };
+        if !params.bones {
+            return encode(crate::vr_rig::reply(None));
+        }
+        // The first person's nodes exist only in the extract: arm the
+        // probe and answer after the next one (without them if none comes).
+        #[cfg(feature = "gpu")]
+        {
+            crate::vr_rig::arm_probe();
+            let from = std::time::Instant::now();
+            ctx.defer_host_wall(std::time::Duration::from_secs(10), move || {
+                let probe = crate::vr_rig::take_probe();
+                (probe.is_some() || from.elapsed() > std::time::Duration::from_secs(3))
+                    .then(|| encode(crate::vr_rig::reply(probe)))
+            });
+            Ok(serde_json::Value::Null)
+        }
+        #[cfg(not(feature = "gpu"))]
+        {
+            let _ = ctx;
+            encode(crate::vr_rig::reply(None))
+        }
+    });
+    agent.add_game_method(method::VR_CAPTURE, agent::Access::Act, |params, ctx| {
+        let params = if params.is_null() {
+            VrCaptureParams::default()
+        } else {
+            serde_json::from_value::<VrCaptureParams>(params).map_err(|err| invalid(err.to_string()))?
+        };
+        vr_capture_arm(params, ctx)
     });
     agent.add_game_method(method::VR_SCALE, agent::Access::Read, |_, _| {
         serde_json::to_value(vr_scale(None).map_err(invalid)?)

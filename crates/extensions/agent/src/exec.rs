@@ -220,7 +220,7 @@ impl GameCtx<'_> {
     /// [`Self::defer_host`] bounded by wall time alone: the work is the
     /// render thread's, which a free-running headless game outpaces by more
     /// than [`DEFER_TICKS_MAX`] ticks before one frame is drawn.
-    pub(crate) fn defer_host_wall(
+    pub fn defer_host_wall(
         &mut self,
         wall: Duration,
         mut poll: impl FnMut() -> Option<Result<Value, RpcError>> + Send + 'static,

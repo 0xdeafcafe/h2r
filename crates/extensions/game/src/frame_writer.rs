@@ -120,10 +120,21 @@ fn readback_for(
     capture.sealed_present(n);
     let write = capture.wanted(n);
     let shot = shots.and_then(|s| s.due(n));
+    // `vr.capture` is a third asker of the eye targets: its ask is taken
+    // by the frame it is read back for, and the stream's client count
+    // still gates the encoder.
+    let ask = crate::vr_capture::take();
+    let eyes = eyes || ask.is_some();
     if write.is_none() && shot.is_none() && !eyes {
         return None;
     }
     ATTACHED.store(n, Ordering::Relaxed);
+    let eye_answer = move |result: native_render::ReadbackResult| {
+        if let Some(ask) = ask {
+            ask.answer(n, &result);
+        }
+        crate::head_eyes::frame(result);
+    };
     // The eye stream is its own asker: with a headset pose it is answered
     // with the two eye targets side by side at their own size, and its
     // encoder re-gates on the live client count
@@ -131,7 +142,7 @@ fn readback_for(
     // frame was read costs nothing. A capture and `H2_BOOT_GFX` keep the
     // window's frame.
     if write.is_none() && shot.is_none() {
-        return Some(native_render::Readback::eyes(|result| crate::head_eyes::frame(result)));
+        return Some(native_render::Readback::eyes(eye_answer));
     }
     let window = native_render::Readback::new(move |result| {
         let png = result.and_then(|((w, h), rgba)| {
@@ -162,7 +173,7 @@ fn readback_for(
             capture.written(n, written);
         }
     });
-    Some(if eyes { window.with_eyes(|result| crate::head_eyes::frame(result)) } else { window })
+    Some(if eyes { window.with_eyes(eye_answer) } else { window })
 }
 
 #[cfg(test)]
@@ -282,5 +293,24 @@ mod tests {
         // stops here: no encode, nothing to clean up.
         let readback = readback_for(&CAPTURE, None, true, 2).expect("the eyes tap wants the frame");
         readback.answer(Ok(((2, 2), PIXELS.to_vec())));
+    }
+    #[test]
+    fn a_vr_capture_reads_the_frame_as_an_eye_asker_alone() {
+        static PROBE: FrameProbe = FrameProbe::new();
+        static HOSTED: Hosted = Hosted::new();
+        static CAPTURE: FrameCapture = FrameCapture::new(&PROBE, &HOSTED);
+        CAPTURE.set_writer();
+        CAPTURE.tick_ended(1);
+        CAPTURE.present(2);
+        assert!(readback_for(&CAPTURE, None, false, 2).is_none(), "nothing armed, nothing read");
+        let path = std::env::temp_dir().join(format!("h2-vr-eyes-{}.png", std::process::id()));
+        let slot = crate::vr_capture::arm(crate::vr_capture::View::Eyes, path.clone()).unwrap();
+        let readback = readback_for(&CAPTURE, None, false, 2).expect("the armed capture wants the frame");
+        assert!(readback.wants_eyes() && !readback.wants_window(), "the eyes asker alone");
+        readback.answer(Ok(((2, 2), PIXELS.to_vec())));
+        let reply = slot.lock().unwrap().take().unwrap().unwrap();
+        assert_eq!((reply.size, reply.present), ([2, 2], 2));
+        assert!(!crate::vr_capture::pending());
+        let _ = std::fs::remove_file(path);
     }
 }

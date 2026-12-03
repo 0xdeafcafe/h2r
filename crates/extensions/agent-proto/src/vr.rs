@@ -107,9 +107,266 @@ pub struct VrScaleReply {
     pub max: f32,
 }
 
+/// One eye's pose and field of view, as `vr.pose.set` takes it: `fov` the
+/// four OpenXR angles in radians `[left, right, up, down]` (left and down
+/// negative).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VrEye {
+    pub q: [f32; 4],
+    pub p: [f32; 3],
+    pub fov: [f32; 4],
+}
+
+/// `vr.pose.set`: post a whole headset sample (head, eyes, hands, pad)
+/// as the headset's own pose post would, in the LOCAL frame (OpenXR: +x
+/// right, +y up, -z forward, metres). `eyes` left out are derived from
+/// `head`, `ipd` (default 0.064) and `fov` (default a Quest 3's guess).
+/// `extent` is the per-eye pixels (default 1032x1104). `clear` forgets
+/// the pose, the hands and the pad, and takes nothing else.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct VrPoseSetParams {
+    pub head: Option<VrPose>,
+    pub eyes: Option<[VrEye; 2]>,
+    pub ipd: Option<f32>,
+    pub fov: Option<[f32; 4]>,
+    pub extent: Option<[u32; 2]>,
+    pub hands: Option<[VrHand; 2]>,
+    pub pad: Option<VrPad>,
+    pub clear: bool,
+}
+
+/// `vr.pose.set`'s reply.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub struct VrPoseSetReply {
+    /// The game took the sample (a stale one is dropped).
+    pub took: bool,
+    /// The epoch and id the sample carried.
+    pub epoch: u32,
+    pub id: u64,
+}
+
+/// `vr.capture`: the eye targets as a PNG. `view` is `eyes` (both side
+/// by side, at their own size), `left` or `right`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct VrCaptureParams {
+    pub view: String,
+    /// Where the PNG goes; default `frames/vr-<pid>-<seq>.png` in the
+    /// agent cache.
+    pub out: Option<String>,
+}
+
+impl Default for VrCaptureParams {
+    fn default() -> Self {
+        Self { view: "eyes".into(), out: None }
+    }
+}
+
+/// `vr.capture`'s reply.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct VrCaptureReply {
+    pub path: String,
+    /// The PNG's size in pixels.
+    pub size: [u32; 2],
+    pub view: String,
+    /// The present the eyes were read from.
+    pub present: u64,
+    /// The epoch and id of the pose the draw used.
+    pub epoch: u32,
+    pub pose_id: u64,
+}
+
+/// `vr.rig`: what hand aim decided on the newest tick, and how the eyes
+/// and the gun were drawn. `bones` also fills `first_person` from the
+/// next first-person extract.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct VrRigParams {
+    pub bones: bool,
+}
+
+/// Hand aim's gates (`hand_aim_glue::Gates`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub struct VrGates {
+    pub headset: bool,
+    pub hand: bool,
+    pub on_foot: bool,
+    pub chase: bool,
+    pub cinematic: bool,
+    pub look_locked: bool,
+}
+
+/// A yaw and pitch, radians, +yaw turns left, +pitch up.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub struct VrAngles {
+    pub yaw: f32,
+    pub pitch: f32,
+}
+
+/// A rigid frame in the world: axes and position.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub struct VrFrame {
+    pub forward: [f32; 3],
+    pub left: [f32; 3],
+    pub up: [f32; 3],
+    pub position: [f32; 3],
+}
+
+/// The right hand, in LOCAL metres as posted and in the world as placed.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub struct VrRigHand {
+    /// The grip's position in LOCAL, metres.
+    pub grip_local_m: [f32; 3],
+    /// The aim pose's position in LOCAL, metres, and its orientation.
+    pub aim_local_m: [f32; 3],
+    pub aim_q: [f32; 4],
+    /// The grip's offset from the retail camera, world units, through the
+    /// rig heading (what the gun is placed by).
+    pub grip_offset: [f32; 3],
+    /// The hand ray's origin and direction in the world (the origin is the
+    /// retail camera plus the aim pose's offset).
+    pub ray_origin: [f32; 3],
+    pub ray_dir: [f32; 3],
+    /// Where the retail camera plus `grip_offset` stands, world units.
+    pub grip_world: [f32; 3],
+    /// `grip_world` minus the unit's eye, in metres (+z up): below the
+    /// player reads negative z.
+    pub grip_from_unit_eye_m: [f32; 3],
+}
+
+/// Where the reticle stands in the world and why there.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct VrAimPoint {
+    pub origin: [f32; 3],
+    pub dir: [f32; 3],
+    /// World units to the point; null for a miss (the direction alone).
+    pub distance: Option<f32>,
+    /// `hit` (the shot's ray hit something), `assist` (the shot assist
+    /// bent the direction), `reach` (a miss: the reticle stands at the
+    /// direction), `stub` (no sim point yet: a fixed distance on the
+    /// camera's ray).
+    pub source: String,
+}
+
+/// The gun at the hand.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub struct VrGun {
+    /// The retail camera the first person's rows were composed in.
+    pub camera: VrFrame,
+    /// `X = W * T(-G) * C^-1`, the transform the extract applied.
+    pub x: VrFrame,
+    /// `GRIP_IN_CAMERA` (forward, left, up, world units).
+    pub grip_in_camera: [f32; 3],
+    /// Where the retail viewmodel's grip stood in the world, and where `x`
+    /// carries it: the second should be the hand (`grip_world`).
+    pub retail_grip_world: [f32; 3],
+    pub placed_grip_world: [f32; 3],
+}
+
+/// One eye's drawn camera.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub struct VrEyeCamera {
+    pub position: [f32; 3],
+    pub forward: [f32; 3],
+    pub up: [f32; 3],
+    /// Vertical field of view, radians.
+    pub fov: f32,
+    pub near: f32,
+    pub far: f32,
+    /// The reticle in this eye's clip space; null when behind the eye.
+    pub reticle_ndc: Option<[f32; 2]>,
+}
+
+/// One first-person instance's nodes (`bones: true`).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct VrInstance {
+    pub object: u32,
+    pub definition: u32,
+    pub at_hand: bool,
+    pub sphere: [f32; 4],
+    pub nodes: Vec<VrFrame>,
+}
+
+/// `vr.rig`'s reply; world units unless named `_m`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct VrRigReply {
+    /// Hand aim's tick count and how long ago the newest ran.
+    pub tick: u64,
+    pub age_ms: Option<f64>,
+    /// Hand aim drove the look on that tick.
+    pub live: bool,
+    pub gates: VrGates,
+    /// The rig heading.
+    pub rig_yaw: Option<f32>,
+    /// What the hand asked, and what was written after the pitch clamp.
+    pub asked: Option<VrAngles>,
+    pub aim: Option<VrAngles>,
+    pub pitch_limits: Option<[f32; 2]>,
+    /// The retail camera and the unit's eye (the shot's origin).
+    pub camera: Option<[f32; 3]>,
+    pub unit_eye: Option<[f32; 3]>,
+    pub hand: Option<VrRigHand>,
+    /// The hand ray's first hit (world units); null for a miss.
+    pub hit_distance: Option<f32>,
+    /// The convergence distance hand aim used.
+    pub converged_distance: Option<f32>,
+    pub aim_point: Option<VrAimPoint>,
+    /// The shot the unit fires next: origin, direction, assist bent it.
+    pub shot_origin: Option<[f32; 3]>,
+    pub shot_dir: Option<[f32; 3]>,
+    pub shot_assisted: Option<bool>,
+    pub gun: Option<VrGun>,
+    /// The eyes of the newest immersive draw, left first.
+    pub eyes: Vec<VrEyeCamera>,
+    pub scale: f32,
+    pub unit_m: f32,
+    /// With `bones`: the first person's instances after `X`.
+    pub first_person: Vec<VrInstance>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pose_set_params_default_and_refuse_unknown_fields() {
+        let p: VrPoseSetParams = serde_json::from_value(serde_json::json!({
+            "head": {"q": [0,0,0,1], "p": [0,0,0]}, "ipd": 0.07
+        }))
+        .unwrap();
+        assert_eq!(p.ipd, Some(0.07));
+        assert!(!p.clear && p.eyes.is_none() && p.hands.is_none());
+        let c: VrPoseSetParams = serde_json::from_value(serde_json::json!({"clear": true})).unwrap();
+        assert!(c.clear && c.head.is_none());
+        assert!(serde_json::from_value::<VrPoseSetParams>(serde_json::json!({"hed": {}})).is_err());
+    }
+
+    #[test]
+    fn capture_and_rig_params_default() {
+        let c: VrCaptureParams = serde_json::from_value(serde_json::json!({})).unwrap();
+        assert_eq!((c.view.as_str(), c.out), ("eyes", None));
+        assert!(serde_json::from_value::<VrCaptureParams>(serde_json::json!({"views": "x"})).is_err());
+        let r: VrRigParams = serde_json::from_value(serde_json::json!({})).unwrap();
+        assert!(!r.bones);
+        assert!(serde_json::from_value::<VrRigParams>(serde_json::json!({"bone": true})).is_err());
+    }
+
+    #[test]
+    fn rig_reply_round_trips() {
+        let r = VrRigReply {
+            tick: 3,
+            live: true,
+            asked: Some(VrAngles { yaw: 1.0, pitch: 2.0 }),
+            aim: Some(VrAngles { yaw: 1.0, pitch: 1.5 }),
+            aim_point: Some(VrAimPoint { distance: None, source: "reach".into(), ..VrAimPoint::default() }),
+            eyes: vec![VrEyeCamera { reticle_ndc: Some([0.1, 0.2]), ..VrEyeCamera::default() }],
+            ..VrRigReply::default()
+        };
+        let back: VrRigReply = serde_json::from_value(serde_json::to_value(&r).unwrap()).unwrap();
+        assert_eq!(back, r);
+    }
 
     #[test]
     fn set_params_default_ok_and_refuse_unknown_fields() {

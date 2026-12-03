@@ -45,9 +45,32 @@ struct State {
     hand: Option<GunHand>,
     /// The transform the newest first-person extract applied.
     last: Option<NodeMatrix>,
+    /// The retail camera that transform was made for (`vr.rig`).
+    camera: Option<Camera>,
 }
 
-static STATE: Mutex<State> = Mutex::new(State { hand: None, last: None });
+static STATE: Mutex<State> = Mutex::new(State { hand: None, last: None, camera: None });
+
+/// What the newest first-person extract applied: the retail camera the rows
+/// were composed in, the transform `X`, and where `X` carries the retail
+/// viewmodel's grip (it should be the hand's grip, `camera + offset`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LastGun {
+    pub camera: Camera,
+    pub hand: GunHand,
+    pub x: NodeMatrix,
+    pub retail_grip_world: [f32; 3],
+    pub placed_grip_world: [f32; 3],
+}
+
+/// The transform the newest extract applied, with its inputs; `None` with
+/// no hand or before an extract.
+pub fn last_gun() -> Option<LastGun> {
+    let s = lock();
+    let (camera, hand, x) = (s.camera?, s.hand?, s.last?);
+    let retail_grip_world = camera_frame(&camera)?.point(GRIP_IN_CAMERA);
+    Some(LastGun { camera, hand, x, retail_grip_world, placed_grip_world: x.point(retail_grip_world) })
+}
 
 fn lock() -> std::sync::MutexGuard<'static, State> {
     STATE.lock().unwrap_or_else(|e| e.into_inner())
@@ -59,6 +82,7 @@ pub fn set_gun_hand(hand: Option<GunHand>) {
     s.hand = hand.filter(|h| h.offset.iter().chain(&h.forward).chain(&h.up).all(|v| v.is_finite()));
     if s.hand.is_none() {
         s.last = None;
+        s.camera = None;
     }
 }
 
@@ -115,6 +139,7 @@ pub fn current(camera: &Camera) -> Option<NodeMatrix> {
     let mut s = lock();
     let x = s.hand.and_then(|h| gun_transform(camera, &h));
     s.last = x;
+    s.camera = x.map(|_| *camera);
     x
 }
 

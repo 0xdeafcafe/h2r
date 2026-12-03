@@ -627,6 +627,11 @@ second, the pad reads neutral. Read and inject through `vr.hands` and
 `vr.hands.set` ([agent-api-input.md](../agent/agent-api-input.md)). What the
 hands and sticks do to the aim is [Hand aim](#hand-aim).
 
+With no headset, `vr.pose.set` posts a whole sample (head, eyes, hands, pad),
+`vr.capture` writes the eye targets as PNGs, and `vr.rig` reads the gates, the
+hand and aim rays, the aim point and its source, the gun's transform and the eye
+cameras ([agent-api-input.md](../agent/agent-api-input.md#vrposeset-vrcapture-and-vrrig-the-rig-without-a-headset)).
+
 ### Hand aim
 
 On foot, with the right controller posted and a headset pose held, the right

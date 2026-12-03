@@ -653,6 +653,66 @@ Types `VrHandsReply`, `VrHandsSetParams` in
 `crates/extensions/agent-proto/src/vr.rs`; the methods in
 `crates/extensions/game/src/head_look_glue.rs`.
 
+#### `vr.pose.set`, `vr.capture` and `vr.rig`: the rig without a headset
+
+An agent poses the headset rig, sees both eyes and reads what hand aim decided,
+with no headset. The game needs a GPU run (`H2_BOOT_GFX`, or a window) so the
+eyes draw; hand aim needs the player on foot with a unit.
+
+`vr.pose.set` posts one whole sample through `head_pose_server::apply_immersive`,
+as the headset's own post lands, in the LOCAL frame (OpenXR: +x right, +y up,
+-z forward, metres, quaternions `[x, y, z, w]`). Params: `head {q, p}`
+(required unless `clear`), `eyes [{q, p, fov} x2]` (else derived: each `ipd / 2`,
+default 0.064 m, off the head along its right, the head's orientation, `fov`),
+`fov [left, right, up, down]` radians (default `[-0.92, 0.92, 0.85, -0.85]`),
+`extent [w, h]` per-eye pixels (default 1032x1104), `hands` and `pad` as in
+`vr.hands.set`. The reply is `{took, epoch, id}`: the sample carries an epoch one
+above the held one and a rising id, so it lands over whatever is held.
+`{clear: true}` forgets the pose, the hands and the pad and takes nothing else.
+A non-finite number, a zero quaternion or a fov that is not left < right and
+down < up gives `INVALID_PARAMS` and changes nothing. A pose and hands go silent
+after a second and the pad adjust after 250 ms, so a bench re-posts before each
+`session.step`.
+
+`vr.capture {view, out?}` writes the eye targets as a PNG at their own size:
+`view` is `eyes` (both side by side, the default), `left` or `right`. `out` is
+the path (default `frames/vr-<pid>-<n>.png` in the agent cache). The reply is
+`{path, size, view, present, epoch, pose_id}`: the present the eyes were read
+from and the pose that draw used. It is `UNAVAILABLE` with no pose held, and
+after 15 s with no eye draw. Unlike `render.capture` it is not the window: the
+two eyes are not squeezed into halves. The read is a third asker of the frame's
+eye read (`frame_writer::readback_for`, `vr_capture`).
+
+`vr.rig {bones?}` (read) answers what hand aim decided on its newest tick and
+how the frame was drawn. World units unless named `_m`.
+
+| Field | Meaning |
+|---|---|
+| `tick`, `age_ms`, `live`, `gates {headset, hand, on_foot, chase, cinematic, look_locked}` | hand aim's tick count (a paused game holds it), its age, whether it drove the look, and each gate; `live` is every gate open |
+| `rig_yaw`, `asked {yaw, pitch}`, `aim {yaw, pitch}`, `pitch_limits` | the rig heading; what the hand asked; what was written after the unit's pitch clamp (`asked` differs from `aim` when clamped) |
+| `camera`, `unit_eye` | the retail camera and the unit's eye (the shot's origin) |
+| `hand` | `grip_local_m` and `aim_local_m` (LOCAL metres as posted), `aim_q`, `grip_offset` (the grip's offset from the retail camera through the rig heading: what the gun is placed by), `ray_origin`, `ray_dir` (the hand ray), `grip_world` (camera plus `grip_offset`), `grip_from_unit_eye_m` (that minus the unit's eye, metres, +z up: a gun below the player reads negative z) |
+| `hit_distance`, `converged_distance` | the hand ray's first hit (null for a miss); the convergence distance hand aim aimed at |
+| `aim_point {origin, dir, distance, source}` | where the reticle stands; `source` is `hit`, `assist` (the shot assist bent the direction), `reach` (a miss) or `stub` (no sim point: a fixed distance on the camera's ray) |
+| `shot_origin`, `shot_dir`, `shot_assisted` | the shot the unit fires next |
+| `gun {camera, x, grip_in_camera, retail_grip_world, placed_grip_world}` | the retail camera frame the first person was composed in, the transform `X` the extract applied, the grip's estimate, and where the retail viewmodel's grip stood and where `X` put it (the second is `grip_world` when the gun lands on the hand) |
+| `eyes [{position, forward, up, fov, near, far, reticle_ndc}]` | the cameras of the newest immersive draw, left first, and the reticle in each eye's clip space |
+| `scale`, `unit_m` | the world scale |
+| `first_person [{object, definition, at_hand, sphere, nodes}]` | with `bones: true`: the first person's instances and node frames after `X`, from the next extract (empty after 3 s if none came) |
+
+The fields before a tick has run, or while a gate is shut, are null. Types
+`VrPoseSetParams`, `VrCaptureParams`, `VrRigReply` in
+`crates/extensions/agent-proto/src/vr.rs`; the methods in
+`crates/extensions/game/src/head_look_glue.rs`, the reply in
+`crates/extensions/game/src/vr_rig.rs`.
+
+```sh
+h2 agent vr.pose.set '{"head":{"q":[0,0,0,1],"p":[0,0,0]},"hands":[{"grip":{"q":[0,0,0,1],"p":[-0.2,-0.25,-0.35]},"aim":{"q":[0,0,0,1],"p":[-0.2,-0.25,-0.35]}},{"grip":{"q":[0,0,0,1],"p":[0.2,-0.25,-0.35]},"aim":{"q":[0,0,0,1],"p":[0.2,-0.25,-0.35]}}]}'
+h2 agent session.step '{"ticks":2}'
+h2 agent vr.rig
+h2 agent vr.capture '{"view":"left","out":"/tmp/left.png"}'
+```
+
 #### `vr.scale` and `vr.scale.set`: the VR world scale
 
 `vr.scale` (read-only, no params) answers `{scale, unit_m, min, max}`: the

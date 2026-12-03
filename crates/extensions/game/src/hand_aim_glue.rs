@@ -65,6 +65,45 @@ impl Gates {
     }
 }
 
+/// What the newest tick saw and decided, for `vr.rig`
+/// (docs/extensions/agent/agent-api-input.md).
+#[derive(Clone, Copy, Debug)]
+pub struct Last {
+    /// Hand aim ticks so far (a paused game holds it).
+    pub ticks: u64,
+    pub at: Instant,
+    pub gates: Gates,
+    pub live: bool,
+    /// The tick's input and decision; `None` when a gate was shut.
+    pub frame: Option<Frame>,
+    pub output: Option<input::hand_aim::Output>,
+    /// The right hand's grip position in LOCAL, metres.
+    pub grip_p: Option<[f32; 3]>,
+    /// The hand ray's origin and direction the tick cast, and its hit
+    /// distance (`None` for a miss or a declined cast).
+    pub ray: Option<([f32; 3], [f32; 3])>,
+    pub hit: Option<f32>,
+    /// The facing written after the pitch clamp, and the clamp's limits.
+    pub written: Option<(f32, f32)>,
+    pub limits: Option<(f32, f32)>,
+    /// The shot the unit fires next, after the facing was written.
+    pub shot: Option<crate::aim_hit::Shot>,
+}
+
+static LAST: Mutex<Option<Last>> = Mutex::new(None);
+#[cfg(feature = "gpu")]
+static TICKS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// The newest tick's record; `None` before the first.
+pub fn last() -> Option<Last> {
+    *LAST.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+#[cfg(feature = "gpu")]
+fn note(last: Last) {
+    *LAST.lock().unwrap_or_else(|e| e.into_inner()) = Some(last);
+}
+
 /// The game's yaw in player control record `pc`.
 fn read_yaw<M: Gm>(m: &M, pc: u32) -> Option<f32> {
     m.u32(pc.wrapping_add(crate::touch_glue::PC_YAW)).map(f32::from_bits).filter(|v| v.is_finite())
@@ -164,7 +203,23 @@ fn tick(c: &hooks::TickCtx, st: &mut State, live: &AtomicBool) {
         cinematic: crate::aim_hit::cinematic(&*m).unwrap_or(false),
         look_locked: !matches!(m.u8(crate::touch_glue::LOOK_LOCKED), Ok(0)),
     };
+    let ticks = TICKS.fetch_add(1, Ordering::Relaxed) + 1;
+    let shut = |live: bool| Last {
+        ticks,
+        at: now,
+        gates,
+        live,
+        frame: None,
+        output: None,
+        grip_p: hand.map(|h| h.grip.p),
+        ray: None,
+        hit: None,
+        written: None,
+        limits: None,
+        shot: None,
+    };
     let (Some(pose), Some(camera), Some(hand), Some(pc), true) = (pose, camera, hand, pc, gates.live()) else {
+        note(shut(false));
         if st.last.is_some() {
             release(st, live);
         }
@@ -172,6 +227,7 @@ fn tick(c: &hooks::TickCtx, st: &mut State, live: &AtomicBool) {
     };
     let unit = guest_layout::DatumHandle(m.u32(pc + crate::touch_glue::PC_UNIT).unwrap_or(u32::MAX));
     let Ok(Some(eye)) = crate::h1_hud_text::weapon::origin::eye(&*m, unit) else {
+        note(shut(false));
         release(st, live);
         return;
     };
@@ -193,25 +249,49 @@ fn tick(c: &hooks::TickCtx, st: &mut State, live: &AtomicBool) {
         rx,
     };
     let yaw = read_yaw(&*m, pc);
+    let cast_ray = std::cell::Cell::new(None);
+    let hit = std::cell::Cell::new(None);
     let trace = |origin: [f32; 3], dir: [f32; 3]| {
+        cast_ray.set(Some((origin, dir)));
         let ray = crate::aim_hit::ray_from(&*m, 0, origin, dir).ok().flatten()?;
-        crate::aim_hit::cast(&mut m, &ray).filter(|d| d.is_finite())
+        let d = crate::aim_hit::cast(&mut m, &ray).filter(|d| d.is_finite());
+        hit.set(d);
+        d
     };
     let out = yaw.map(|yaw| st.aim.step(&Frame { game_yaw: yaw, ..frame }, trace));
+    let limits = crate::touch_glue::pitch_limits(&*m, pc);
     let out = out.filter(|out| crate::touch_glue::face(&mut *m, pc, out.yaw, out.pitch));
+    let record = Last {
+        ticks,
+        at: now,
+        gates,
+        live: out.is_some(),
+        frame: Some(Frame { game_yaw: yaw.unwrap_or(0.0), ..frame }),
+        output: out,
+        grip_p: Some(hand.grip.p),
+        ray: cast_ray.get(),
+        hit: hit.get(),
+        written: out.map(|o| (o.yaw.rem_euclid(std::f32::consts::TAU), o.pitch.clamp(limits.0, limits.1))),
+        limits: Some(limits),
+        shot: None,
+    };
     match out {
         Some(out) => {
             st.last = Some(now);
             // The shot's landing point from the facing just written (the
             // head-look row earlier this tick cast the previous one).
             immersive::set_aim_point(crate::aim_hit::point(&mut m, 0));
+            note(Last { shot: crate::aim_hit::shot(&*m, 0).ok().flatten(), ..record });
             let (offset, forward, up) = input::hand_aim::gun_frame(out.rig, hand.grip.p, hand.aim.q);
             native_render::hand_pose::set_gun_hand(Some(native_render::hand_pose::GunHand { offset, forward, up }));
             live.store(true, Ordering::Relaxed);
             immersive::set_rig(Some(out.rig));
             input::hand_aim::set_pad(Some(input::hand_aim::PadAdjust { rotate: out.rotate }), now);
         }
-        None => release(st, live),
+        None => {
+            note(record);
+            release(st, live)
+        }
     }
 }
 
