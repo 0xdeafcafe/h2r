@@ -1236,6 +1236,10 @@ fn translate_program(
     };
     let mut signed = [[false; 4]; 4];
     for (n, s) in samplers.iter().enumerate() {
+        // Behind the projector needs no sampler state: any bound stage.
+        if BEHIND.get() && p.dims[n].is_some() {
+            options.behind_clip |= 1 << n;
+        }
         let Some(s) = s else { continue };
         let sign = psh::bits::color_sign(s.color_sign);
         if sign != 0 {
@@ -1250,9 +1254,6 @@ fn translate_program(
         options.alpha_kill[n] = s.alpha_kill != 0;
         if BORDER.get() && p.dims[n].is_some() {
             options.border[n] = border_axes(s);
-        }
-        if BEHIND.get() && p.dims[n].is_some() {
-            options.behind_clip |= 1 << n;
         }
     }
     let ps = translate_pixel(&def, &options);
