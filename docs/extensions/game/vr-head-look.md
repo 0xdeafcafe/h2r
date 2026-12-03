@@ -538,6 +538,53 @@ a higher epoch always lands. `{stop: true}` clears it.
 `head_pose_server::immersive_pose() -> Option<ImmersivePose>` is the
 read for the stereo cameras; units stay metres (the renderer applies
 the inverse of `origin` and the metres-to-game-units scale).
+### Hands and pad
+
+The same post carries both controllers and the Touch buttons, one sample, one
+clock with the head (`hand-aim-design.md` section 5):
+
+```json
+ "hands":[{"grip":{"q":[..],"p":[..]}, "aim":{"q":[..],"p":[..]}, "v":[x,y,z], "w":[x,y,z], "ok":3}, {..}],
+ "pad":{"b":<bits>, "edge":<bits>, "lx":f,"ly":f,"rx":f,"ry":f,"lt":f,"rt":f,"lg":f,"rg":f}
+```
+
+Both are optional (an older headset posts neither). `hands[0]` is the left
+hand; poses are LOCAL at `predictedDisplayTime`; `v` is m/s and `w` rad/s in
+LOCAL; `ok` bit 0 is position valid, bit 1 orientation valid. A zero or
+non-finite quaternion or any non-finite number is a 400, as for the head.
+
+| Server step | Code |
+|---|---|
+| Latch | with the head's: a sample the latch drops (older id, earlier epoch) stores no hands and no pad state |
+| Recentre | `head_pose_server::recentred_hands`: the head's `unorigin` on grip and aim, the yaw also on `v` and `w` |
+| Store | `input::hands::set_at`; `input::hands::current()` as posted, `at(instant)` carried on by `p + v dt` and `exp(w dt/2) * q` for at most 50 ms; silent for `HELD_FOR` (1 s) reads `None` |
+| Pad | `input::backend::headset::Headset::push`; the backend `HeadsetPads` is the game's port 0 pad |
+| Answer | the 204 carries `x-h2-rumble: <left u16>,<right u16>`, the motors the game last set, on every immersive answer |
+
+`pad.b` and `pad.edge` use one mask per Touch button (`input::backend::headset::bit`, matching `pose.h` on the headset):
+
+| Mask | Button | Xbox |
+|---|---|---|
+| 1 | right A | A |
+| 2 | right B | B |
+| 4 | left X | X |
+| 8 | left Y | Y |
+| 16 | left grip (press 0.6, release 0.4, on the headset) | White |
+| 32 | right grip (the same) | Black |
+| 64 | Menu tap, one sample on release (in `b` and `edge`) | Start |
+| 128 | left grip held, then Menu | Back |
+| 256 | left stick click | left stick |
+| 512 | right stick click | right stick |
+
+Sticks are -1 to 1 with +y up; triggers are `lt`, `rt` 0 to 1 (analog 0 to 255) with no bits. A lost hand posts `ok` 0 with identity rotations and zeros; `v` and `w` are the aim space's. The headset reads `x-h2-rumble` as two u16s and takes an answer without it as 0,0.
+The poster keeps the newest sample only, so a tap can vanish: `edge` is the OR
+of presses since the last sample actually sent, and the Mac holds an edge
+press on until the game has read the pad once (`state_read`). A stale
+sample's `edge` is still kept even when its state is dropped. Silent for a
+second, the pad reads neutral. Read and inject through `vr.hands` and
+`vr.hands.set` ([agent-api-input.md](../agent/agent-api-input.md)). Nothing here
+changes the aim: hand aim is a later stage.
+
 ### The immersive profile
 
 `GET /eyes?profile=immersive` (the Quest player) selects the headset's

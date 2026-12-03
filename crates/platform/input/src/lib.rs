@@ -35,6 +35,7 @@ pub mod dualsense;
 pub mod forge;
 pub mod gamepad;
 pub mod haptics;
+pub mod hands;
 pub mod head_look;
 pub mod host;
 pub mod layouts;

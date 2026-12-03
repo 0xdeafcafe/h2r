@@ -514,10 +514,12 @@ fn build_input(config: &AppConfig) -> (InputManager, Option<KeyboardMouse>) {
         manager.add_backend(Box::new(scripted.clone()));
         return (manager, None);
     }
-    let physical = config
-        .gamepads
-        .then(|| physical_pads(gamepad_backend(), config.steam_pads.as_ref()))
-        .flatten();
+    // The headset's controllers (`input::backend::headset`) are a pad only
+    // once a headset has posted, whether or not the host has gamepads.
+    let physical = physical_pads(
+        config.gamepads.then(gamepad_backend).flatten(),
+        config.gamepads.then_some(config.steam_pads.as_ref()).flatten(),
+    );
     let keyboard = if config.keyboard {
         let kb = KeyboardMouse::new(config.bindings.clone());
         // The agent API's `input.pad` doesn't come through here: it merges
@@ -542,14 +544,15 @@ fn physical_pads(
     platform: Option<Box<dyn input::HostBackend>>,
     steam: Option<&input::steam_pad::SteamPads>,
 ) -> Option<Box<dyn input::HostBackend>> {
-    let Some(steam) = steam else {
-        return platform;
-    };
-    let steam: Box<dyn input::HostBackend> = Box::new(steam.backend());
-    Some(match platform {
-        Some(p) => Box::new(input::backend::multi::Multi::new(vec![p, steam])),
-        None => steam,
-    })
+    // The headset's controllers come first: once a headset posts they are
+    // port 0's primary pad, ahead of the platform's pads.
+    let mut backends: Vec<Box<dyn input::HostBackend>> =
+        vec![Box::new(input::backend::headset::HeadsetPads::global())];
+    backends.extend(platform);
+    if let Some(steam) = steam {
+        backends.push(Box::new(steam.backend()));
+    }
+    Some(Box::new(input::backend::multi::Multi::new(backends)))
 }
 
 #[cfg(all(feature = "game-controller", target_vendor = "apple"))]

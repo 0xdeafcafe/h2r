@@ -2,6 +2,7 @@
 //! build can swap them out without touching the device model.
 
 pub mod fallback;
+pub mod headset;
 pub mod keyboard;
 pub mod multi;
 pub mod page;

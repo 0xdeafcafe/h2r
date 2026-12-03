@@ -21,7 +21,8 @@
 //! network are all just producers of it.
 
 use agent_proto::{
-    HeadAppliedView, HeadCurrent, HeadParams, HeadRequest, HeadTestcardParams, HeadTestcardReply, RpcError, code, method,
+    HeadAppliedView, HeadCurrent, HeadParams, HeadRequest, HeadTestcardParams, HeadTestcardReply, RpcError, VrHand,
+    VrHandsReply, VrHandsSetParams, VrPad, VrPose, code, method,
 };
 use hooks::{Builder, Feature, Manifest, Registry};
 
@@ -251,6 +252,71 @@ fn current() -> HeadCurrent {
     }
 }
 
+fn to_wire(h: input::hands::Hand) -> VrHand {
+    let pose = |p: input::hands::Pose| VrPose { q: p.q, p: p.p };
+    VrHand { grip: pose(h.grip), aim: pose(h.aim), v: h.v, w: h.w, ok: h.ok }
+}
+
+fn from_wire(h: VrHand) -> input::hands::Hand {
+    let pose = |p: VrPose| input::hands::Pose { q: p.q, p: p.p };
+    input::hands::Hand { grip: pose(h.grip), aim: pose(h.aim), v: h.v, w: h.w, ok: h.ok }
+}
+
+fn pad_to_wire(p: input::backend::headset::PadSample) -> VrPad {
+    VrPad { b: p.b, edge: p.edge, lx: p.lx, ly: p.ly, rx: p.rx, ry: p.ry, lt: p.lt, rt: p.rt, lg: p.lg, rg: p.rg }
+}
+
+/// `vr.hands`: what the game holds of the headset's controllers now.
+fn vr_hands(now: std::time::Instant) -> VrHandsReply {
+    let headset = input::backend::headset::Headset::global();
+    let pad = headset.newest(now);
+    let rumble = headset.rumble();
+    VrHandsReply {
+        live: input::hands::latched(now).is_some(),
+        hands_age_ms: input::hands::age(now).map(|a| a.as_secs_f64() * 1000.0),
+        hands: input::hands::latched(now).map(|l| l.hands.map(to_wire)),
+        extrapolated: input::hands::at(now).map(|h| h.map(to_wire)),
+        pad_age_ms: pad.map(|(_, age)| age.as_secs_f64() * 1000.0),
+        pad: pad.map(|(p, _)| pad_to_wire(p)),
+        pad_live: pad.is_some_and(|(_, age)| age <= input::hands::HELD_FOR),
+        rumble: [rumble.left_motor, rumble.right_motor],
+    }
+}
+
+/// `vr.hands.set`: the injected sample lands as a post would, in the
+/// recentred frame.
+fn vr_hands_set(params: VrHandsSetParams, now: std::time::Instant) -> Result<(), String> {
+    if params.clear {
+        if params.hands.is_some() || params.pad.is_some() {
+            return Err("`clear` takes no hands or pad".into());
+        }
+        input::hands::clear();
+        input::backend::headset::Headset::global().clear();
+        return Ok(());
+    }
+    if params.hands.is_none() && params.pad.is_none() {
+        return Err("give `hands`, `pad` or `clear`".into());
+    }
+    let pad = params.pad.map(|p| input::backend::headset::PadSample {
+        b: p.b, edge: p.edge, lx: p.lx, ly: p.ly, rx: p.rx, ry: p.ry, lt: p.lt, rt: p.rt, lg: p.lg, rg: p.rg,
+    });
+    if pad.is_some_and(|p| !p.valid()) {
+        return Err("a pad number is not finite".into());
+    }
+    // Checked before either lands, so a bad request changes nothing.
+    let hands = params.hands.map(|h| h.map(from_wire));
+    if hands.is_some_and(|h| !h.iter().all(input::hands::Hand::valid)) {
+        return Err("a hand has a non-finite number or a zero quaternion".into());
+    }
+    if let Some(hands) = hands {
+        input::hands::set_at(hands, now);
+    }
+    if let Some(pad) = pad {
+        input::backend::headset::Headset::global().push(pad, now, true);
+    }
+    Ok(())
+}
+
 /// The agent API's two methods, on the tick boundary: setting the offset
 /// between ticks keeps a scene's views agreed on one pose.
 fn install_methods(agent: &agent::Agent) {
@@ -271,6 +337,15 @@ fn install_methods(agent: &agent::Agent) {
         let was = crate::head_testcard::set(params.on);
         serde_json::to_value(HeadTestcardReply { on: params.on, was })
             .map_err(|err| RpcError::new(code::UNAVAILABLE, err.to_string()))
+    });
+    agent.add_game_method(method::VR_HANDS, agent::Access::Read, |_, _| {
+        serde_json::to_value(vr_hands(std::time::Instant::now()))
+            .map_err(|err| RpcError::new(code::UNAVAILABLE, err.to_string()))
+    });
+    agent.add_game_method(method::VR_HANDS_SET, agent::Access::Act, |params, _| {
+        let params = serde_json::from_value::<VrHandsSetParams>(params).map_err(|err| invalid(err.to_string()))?;
+        vr_hands_set(params, std::time::Instant::now()).map_err(invalid)?;
+        Ok(serde_json::Value::Null)
     });
     agent.add_game_method(method::RENDER_HEAD_CURRENT, agent::Access::Read, |_, _| {
         serde_json::to_value(current())
@@ -455,5 +530,40 @@ mod tests {
         assert!(!current.enabled);
         assert_eq!(current.yaw_limit, input::head_look::YAW_LIMIT);
         input::head_look::clear();
+    }
+
+    #[test]
+    fn vr_hands_set_then_read_round_trips_and_clear_forgets() {
+        // The hands and pad slots are shared with the pose server's tests.
+        let _g = crate::head_pose_server::tests::IMMERSIVE_TEST.lock().unwrap_or_else(|e| e.into_inner());
+        let now = std::time::Instant::now();
+        vr_hands_set(VrHandsSetParams { clear: true, ..Default::default() }, now).unwrap();
+        let none = vr_hands(now);
+        assert!(!none.live && none.hands.is_none() && none.pad.is_none() && !none.pad_live);
+        let at = VrPose { q: [0.0, 0.0, 0.0, 1.0], p: [0.1, 1.0, -0.2] };
+        let hand = VrHand { grip: at, aim: at, v: [0.0, 0.0, -2.0], w: [0.0; 3], ok: 3 };
+        vr_hands_set(
+            VrHandsSetParams {
+                hands: Some([hand, hand]),
+                pad: Some(VrPad { b: 1, rt: 1.0, ..Default::default() }),
+                clear: false,
+            },
+            now,
+        )
+        .unwrap();
+        let got = vr_hands(now + std::time::Duration::from_millis(20));
+        assert!(got.live && got.pad_live);
+        assert_eq!(got.hands.unwrap()[1], hand);
+        let moved = got.extrapolated.unwrap()[0].grip.p[2];
+        assert!((moved - (-0.2 - 0.04)).abs() < 1e-4, "{moved}");
+        assert_eq!(got.pad.unwrap().rt, 1.0);
+        assert!(vr_hands(now + std::time::Duration::from_secs(2)).hands.is_none(), "silent");
+        // A bad request changes nothing.
+        let mut bad = hand;
+        bad.aim.q = [0.0; 4];
+        assert!(vr_hands_set(VrHandsSetParams { hands: Some([hand, bad]), ..Default::default() }, now).is_err());
+        assert!(vr_hands_set(VrHandsSetParams::default(), now).is_err());
+        vr_hands_set(VrHandsSetParams { clear: true, ..Default::default() }, now).unwrap();
+        assert!(!vr_hands(now).live);
     }
 }

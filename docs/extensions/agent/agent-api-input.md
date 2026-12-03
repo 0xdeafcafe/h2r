@@ -632,6 +632,27 @@ H2_AGENT=/tmp/h2-play.sock h2 play           # then, holding the touchpad down:
 h2 agent --socket /tmp/h2-play.sock hostpads
 ```
 
+#### `vr.hands` and `vr.hands.set`: the headset's controllers
+
+`vr.hands` (read-only, no params) answers what the game holds of a headset's
+Touch controllers ([vr-head-look.md, "Hands and pad"](../game/vr-head-look.md#hands-and-pad)):
+`live` and `hands_age_ms`; `hands`, the newest grip and aim poses of both
+hands (left first) in the recentred frame, each `{grip:{q,p}, aim:{q,p}, v, w, ok}`,
+null when silent for a second; `extrapolated`, the same carried forward to now
+by `v` and `w` (age capped at 50 ms); `pad` (the newest posted pad: `b`, `edge`,
+`lx ly rx ry`, `lt rt`, `lg rg`), `pad_age_ms`, `pad_live`; and `rumble`, the
+motors `[left, right]` the game last set.
+
+`vr.hands.set` injects `{hands, pad}` as if the headset had posted them, in the
+recentred frame, arriving now: either or both. `{clear: true}` forgets both and
+takes nothing else. A hand with a non-finite number or a zero quaternion, a
+non-finite pad number, an empty request or `clear` with other params gives
+`INVALID_PARAMS` and changes nothing. A hand's `ok` defaults to 3. Injected
+hands go silent after a second like a headset's, so a check re-sends them.
+Types `VrHandsReply`, `VrHandsSetParams` in
+`crates/extensions/agent-proto/src/vr.rs`; the methods in
+`crates/extensions/game/src/head_look_glue.rs`.
+
 #### `input.lightbar`: PlayStation controller colours
 
 The lightbar methods are available in player runs with XAPI input. They

@@ -98,6 +98,13 @@ pub struct ImmersivePose {
     /// eye targets take it (`native_render::immersive::set_eye_extent`).
     #[serde(default)]
     pub extent: [u32; 2],
+    /// Both controllers' poses, left first (docs/extensions/game/vr-head-look.md,
+    /// "Hands and pad"); absent from a headset with no controllers.
+    #[serde(default)]
+    pub hands: Option<[input::hands::Hand; 2]>,
+    /// The Touch buttons, sticks and triggers.
+    #[serde(default)]
+    pub pad: Option<input::backend::headset::PadSample>,
 }
 
 /// The body of `POST /pose {"mode":"immersive", ...}`.
@@ -124,6 +131,8 @@ impl ImmersivePose {
             && self.head.p.iter().all(|v| v.is_finite())
             && self.origin.yaw.is_finite()
             && self.origin.p.iter().all(|v| v.is_finite())
+            && self.hands.is_none_or(|h| h.iter().all(input::hands::Hand::valid))
+            && self.pad.is_none_or(|p| p.valid())
             && self.eyes.iter().all(|e| {
                 quat(&e.q) && e.p.iter().all(|v| v.is_finite()) && fov(&e.fov)
             })
@@ -165,7 +174,7 @@ pub fn immersive_pose() -> Option<ImmersivePose> {
 /// silent this long has gone (the app restarted, or another poster),
 /// and whatever posts next is taken whatever its epoch and id, or a
 /// restarted app's id 0 would lose to the old one's forever.
-pub const HELD_FOR: std::time::Duration = std::time::Duration::from_secs(1);
+pub const HELD_FOR: std::time::Duration = input::hands::HELD_FOR;
 
 static LAST_TAKEN: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
 
@@ -183,6 +192,15 @@ pub fn apply_immersive(next: ImmersivePose) -> bool {
         }
         took
     };
+    if let Some(pad) = next.pad {
+        // A stale sample's taps are still real; its state is not.
+        input::backend::headset::Headset::global().push(pad, now, took);
+    }
+    if took {
+        if let Some(hands) = next.hands {
+            input::hands::set_at(recentred_hands(&next.origin, hands), now);
+        }
+    }
     #[cfg(feature = "gpu")]
     if took {
         let pose = recentred(&next);
@@ -281,6 +299,8 @@ pub fn record_pose(pose: &ImmersivePose) -> crate::render_record::ImmersivePose 
 /// Forgets the latched immersive pose.
 pub fn clear_immersive() {
     *IMMERSIVE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    input::hands::clear();
+    input::backend::headset::Headset::global().clear();
     #[cfg(feature = "gpu")]
     {
         native_render::immersive::set_pose(None);
@@ -357,13 +377,11 @@ fn release_look() {
     set_swing(0.0);
 }
 
-#[cfg(feature = "gpu")]
 /// The quaternion `[x, y, z, w]` turning `a` radians about +Y.
 fn yaw_quat(a: f32) -> [f32; 4] {
     [0.0, (a * 0.5).sin(), 0.0, (a * 0.5).cos()]
 }
 
-#[cfg(feature = "gpu")]
 /// `a * b` for `[x, y, z, w]` quaternions.
 fn quat_mul(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
     let [ax, ay, az, aw] = a;
@@ -376,7 +394,6 @@ fn quat_mul(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
     ]
 }
 
-#[cfg(feature = "gpu")]
 /// One LOCAL-space pose in the recentred frame: the recentre origin's
 /// position taken off, then its yaw undone, so straight ahead at the
 /// recentre is the camera's forward and the head there is the eye point.
@@ -385,6 +402,21 @@ fn unorigin(o: &Origin, q: [f32; 4], p: [f32; 3]) -> ([f32; 4], [f32; 3]) {
     let d = [p[0] - o.p[0], p[1] - o.p[1], p[2] - o.p[2]];
     let p = [d[0] * c + d[2] * s, d[1], -d[0] * s + d[2] * c];
     (quat_mul(yaw_quat(-o.yaw), q), p)
+}
+
+/// Both hands in the recentred frame: positions and orientations through
+/// [`unorigin`], and the velocities turned by the same yaw (they are
+/// directions, so the origin's position does not move them).
+pub fn recentred_hands(o: &Origin, hands: [input::hands::Hand; 2]) -> [input::hands::Hand; 2] {
+    let (s, c) = (-o.yaw).sin_cos();
+    let dir = |v: [f32; 3]| [v[0] * c + v[2] * s, v[1], -v[0] * s + v[2] * c];
+    hands.map(|h| {
+        let pose = |p: input::hands::Pose| {
+            let (q, p) = unorigin(o, p.q, p.p);
+            input::hands::Pose { q, p }
+        };
+        input::hands::Hand { grip: pose(h.grip), aim: pose(h.aim), v: dir(h.v), w: dir(h.w), ok: h.ok }
+    })
 }
 
 #[cfg(feature = "gpu")]
@@ -527,6 +559,13 @@ fn read_request(reader: &mut BufReader<TcpStream>) -> Option<Request> {
     Some(Request { method, path, body })
 }
 
+/// The `x-h2-rumble` answer header line: the game's left and right motors
+/// as `<left u16>,<right u16>`; the headset plays them as haptics. Always
+/// sent on an immersive answer, so the headset learns when they stop.
+pub fn rumble_header(r: input::gamepad::Rumble) -> String {
+    format!("x-h2-rumble: {},{}\r\n", r.left_motor, r.right_motor)
+}
+
 /// Serves one connection: the page, the pose POSTs, and `/eyes`'s
 /// stream, until it closes.
 fn serve(mut stream: TcpStream) {
@@ -582,7 +621,7 @@ fn serve(mut stream: TcpStream) {
                     None => (
                         "HTTP/1.1 400 Bad Request",
                         "text/plain",
-                        b"{mode:\"immersive\", head, eyes[2], time, id, epoch}".to_vec(),
+                        b"{mode:\"immersive\", head, eyes[2], time, id, epoch, hands?[2], pad?}".to_vec(),
                     ),
                 }
             }
@@ -617,8 +656,13 @@ fn serve(mut stream: TcpStream) {
             _ => ("HTTP/1.1 404 Not Found", "text/plain", Vec::new()),
         };
         let (status, kind, body) = answer;
+        let rumble = if request.method == "POST" && request.path == "/pose" && is_immersive(&request.body) {
+            rumble_header(input::backend::headset::Headset::global().rumble())
+        } else {
+            String::new()
+        };
         let head = format!(
-            "{status}\r\ncontent-type: {kind}\r\ncontent-length: {}\r\ncache-control: no-store\r\nconnection: keep-alive\r\n\r\n",
+            "{status}\r\ncontent-type: {kind}\r\ncontent-length: {}\r\ncache-control: no-store\r\n{rumble}connection: keep-alive\r\n\r\n",
             body.len()
         );
         if stream.write_all(head.as_bytes()).is_err()
@@ -779,7 +823,83 @@ pub(crate) mod tests {
             epoch,
             origin: Origin::default(),
             extent: [0, 0],
+            hands: None,
+            pad: None,
         }
+    }
+
+    const HANDS: &str = r#","hands":[
+        {"grip":{"q":[0,0,0,1],"p":[-0.2,1.2,-0.3]},"aim":{"q":[0,0,0,1],"p":[-0.2,1.2,-0.4]},"v":[0,0,-1],"w":[0,0,0],"ok":3},
+        {"grip":{"q":[0,0,0,1],"p":[0.2,1.2,-0.3]},"aim":{"q":[0,0,0,1],"p":[0.2,1.2,-0.4]},"v":[0,0,0],"w":[0,0,0],"ok":3}],
+        "pad":{"b":1,"edge":2,"lx":0.5,"ly":-0.5,"rx":0,"ry":1,"lt":0,"rt":1,"lg":0.1,"rg":0.9}}"#;
+
+    fn body_with_hands() -> String {
+        let mut b = BODY.trim_end().strip_suffix('}').expect("an object").to_owned();
+        b.push_str(HANDS);
+        b
+    }
+
+    #[test]
+    fn hands_and_pad_ride_the_post_and_bad_numbers_are_refused() {
+        let body = body_with_hands();
+        let pose = parse_immersive(body.as_bytes()).expect("parses with hands");
+        let hands = pose.hands.expect("hands");
+        assert_eq!(hands[0].grip.p, [-0.2, 1.2, -0.3]);
+        assert_eq!(hands[0].v, [0.0, 0.0, -1.0]);
+        assert_eq!(hands[1].ok, 3);
+        let pad = pose.pad.expect("pad");
+        assert_eq!((pad.b, pad.edge, pad.rt), (1, 2, 1.0));
+        // Old headsets post neither.
+        let plain = parse_immersive(BODY.as_bytes()).unwrap();
+        assert_eq!((plain.hands, plain.pad), (None, None));
+        // A zero quaternion or a number out of range in a hand: refused (400).
+        let zero = body.replacen(r#""aim":{"q":[0,0,0,1]"#, r#""aim":{"q":[0,0,0,0]"#, 1);
+        assert_eq!(parse_immersive(zero.as_bytes()), None);
+        let one = body.replace(r#""hands":["#, r#""hands":[null,"#);
+        assert_eq!(parse_immersive(one.as_bytes()), None, "two hands or none");
+        let inf = body.replace(r#""v":[0,0,-1]"#, r#""v":[0,0,1e99]"#);
+        assert_eq!(parse_immersive(inf.as_bytes()), None, "a velocity past f32");
+        let bad_pad = body.replace(r#""lx":0.5"#, r#""lx":1e99"#);
+        assert_eq!(parse_immersive(bad_pad.as_bytes()), None, "a stick past f32");
+    }
+
+    #[test]
+    fn a_latched_post_stores_recentred_hands_and_feeds_the_pad() {
+        let _g = IMMERSIVE_TEST.lock().unwrap_or_else(|e| e.into_inner());
+        clear_immersive();
+        let headset = input::backend::headset::Headset::global();
+        let mut pose = sample(1, 0);
+        pose.origin = Origin { yaw: std::f32::consts::FRAC_PI_2, p: [1.0, 0.0, 0.0] };
+        let hand = |p: [f32; 3], v: [f32; 3]| {
+            let at = input::hands::Pose { q: [0.0, 0.0, 0.0, 1.0], p };
+            input::hands::Hand { grip: at, aim: at, v, w: [0.0; 3], ok: 3 }
+        };
+        // A hand at the origin's position, moving along LOCAL -Z.
+        pose.hands = Some([hand([1.0, 0.0, 0.0], [0.0, 0.0, -1.0]); 2]);
+        pose.pad = Some(input::backend::headset::PadSample { b: 1, edge: 2, rt: 1.0, ..Default::default() });
+        assert!(apply_immersive(pose));
+        let stored = input::hands::current().expect("hands stored");
+        let near = |a: &[f32], b: &[f32]| a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-5);
+        assert!(near(&stored[0].grip.p, &[0.0, 0.0, 0.0]), "at the recentre origin: {:?}", stored[0].grip.p);
+        // Undoing a 90 degree yaw about +Y turns -Z to -X or +X: the speed stays, the heading turns.
+        assert!(near(&stored[0].v, &[-1.0, 0.0, 0.0]) || near(&stored[0].v, &[1.0, 0.0, 0.0]), "{:?}", stored[0].v);
+        assert!(stored[0].grip.q[1].abs() > 0.7, "orientation turned by the yaw: {:?}", stored[0].grip.q);
+        assert!(headset.spoken(), "the pad reached the headset backend");
+        // A stale sample (same id) neither moves the hands nor loses its taps.
+        let mut stale = pose;
+        stale.hands = Some([hand([5.0, 5.0, 5.0], [0.0; 3]); 2]);
+        stale.pad = Some(input::backend::headset::PadSample { edge: 4, ..Default::default() });
+        assert!(!apply_immersive(stale));
+        assert_eq!(input::hands::current().unwrap()[0].grip.p, stored[0].grip.p);
+        clear_immersive();
+        assert!(input::hands::current().is_none(), "stopped: hands gone");
+        assert!(!headset.spoken());
+    }
+
+    #[test]
+    fn the_rumble_answer_header_names_both_motors() {
+        let r = input::gamepad::Rumble { left_motor: 65535, right_motor: 0 };
+        assert_eq!(rumble_header(r), "x-h2-rumble: 65535,0\r\n");
     }
 
     const BODY: &str = r#"{"mode":"immersive","head":{"q":[0,0,0,1],"p":[0,1.6,0]},

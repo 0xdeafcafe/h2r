@@ -224,6 +224,21 @@ API, left motor = strong, right = weak. On macOS the app selects
 GameController, which carries rumble and pressure buttons. tvOS has no
 gilrs support (not tested).
 
+### Headset controllers (`backend/headset.rs`, `hands.rs`)
+
+The Touch controllers of a VR headset, from the `pad` and `hands` objects of
+the immersive pose post ([vr-head-look.md](../../extensions/game/vr-head-look.md#hands-and-pad)).
+`Headset` is the shared half: the pose server pushes samples
+(`Headset::global().push`), and `HeadsetPads` is the backend the app puts
+first in its physical `Multi` (`crates/apps/app/src/lib.rs`
+`physical_pads`), so once a headset has posted its pad is port 0's primary.
+No pad exists before the first sample. The pad is not physical (no host
+deadzone) and prefiltered; `supports_rumble` is true and `set_rumble` keeps
+the motors for the pose server's answer. Silent for 1 s it reads neutral.
+A press that fits between two samples arrives in `edge`, and is held until
+the game has read the pad once (`state_read`). `hands.rs` is the controllers'
+grip and aim poses, a process-wide slot with `set`, `current`, `at` and `clear`.
+
 ### Keyboard and mouse (`backend/keyboard.rs`)
 
 A virtual pad, at the front of the port order if added first. `KeyboardMouse`

@@ -53,6 +53,7 @@ pub mod route;
 pub mod rules;
 pub mod raw;
 mod render;
+mod vr;
 pub mod sim_arms;
 pub mod sim;
 pub mod state;
@@ -65,6 +66,7 @@ pub use client::{CallError, Client, ConnectionShutdown};
 pub use endpoint::Endpoint;
 pub use load::{LoadParams, LoadRecord, LoadSegment, Loads};
 pub use pad::{AtTick, Now, PAD_BUTTONS, PadParams, PadStep};
+pub use vr::{VrHand, VrHandsReply, VrHandsSetParams, VrPad, VrPose};
 pub use render::{
     CaptureCamera, CaptureLighting, CaptureOptions, CaptureReply, CaptureSource, CompareParams, CompareReply,
     CurrentView, CurrentViewParams, DisplayRateStats, DrawRecord, EffectFlareStats, EffectParticleStats, EffectStats,
@@ -369,6 +371,12 @@ pub mod method {
     /// Stream a known test card through the eye encoder in place of the
     /// eyes ([`crate::HeadTestcardParams`]).
     pub const HEAD_TESTCARD: &str = "head.testcard";
+    /// The headset's hands and pad as the game holds them
+    /// ([`crate::VrHandsReply`]).
+    pub const VR_HANDS: &str = "vr.hands";
+    /// Inject hands and a pad as if the headset had posted them, or forget
+    /// them ([`crate::VrHandsSetParams`]).
+    pub const VR_HANDS_SET: &str = "vr.hands.set";
     /// Arm a sequence of headless display presents, including in-between frames.
     pub const RENDER_CAPTURE_CLIP: &str = "render.capture_clip";
     /// Read the number of display frames written by a clip capture.
