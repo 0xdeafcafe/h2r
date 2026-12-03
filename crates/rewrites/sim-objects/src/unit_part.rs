@@ -59,8 +59,15 @@ guest_layout::record! {
         /// The value `100430` gets for the first and the second held
         /// weapon (`c58f0`).
         weapon_value @ 0x094: [f32; 2],
-        /// Aim-assist data supplied by the unit-control packet.
-        control_aim_assist @ 0x09c: [u32; 9],
+        /// The shot assist's target object (the packet's aim-assist first
+        /// word, body `+0x1c8`), or none.
+        shot_assist_target @ 0x09c: Datum,
+        /// The rest of the unit-control packet's aim-assist data.
+        control_aim_assist @ 0x0a0: [u32; 6],
+        /// The shot assist's primary score, 0 to 1 (body `+0x1e4`).
+        shot_assist_score @ 0x0b8: f32,
+        /// The aim-assist data's last word.
+        control_aim_assist_tail @ 0x0bc: u32,
         /// A count; while above 0 the held weapons are not ready (`c58f0`).
         weapon_count @ 0x0c0: i32,
         /// Control flag bits ORed in as `weapon_count` falls (`c49b0`);

@@ -426,6 +426,7 @@ impl View {
 /// whose W-buffer row is flat across it
 /// ([`View::w_is_flat_across_facing_quads`]). The axis orientations tilt
 /// the quad, so its W varies over its pixels; they keep the fragment's.
+#[cfg(feature = "gpu")]
 pub fn early_depth(blend: crate::particle_compute::Blend, orientation: u32, view: &View) -> bool {
     !blend.plan().depth_write && orientation == orientation::VIEW && view.w_is_flat_across_facing_quads()
 }
@@ -517,6 +518,7 @@ mod tests {
         depth.is_some_and(|d| d <= stored)
     }
 
+    #[cfg(feature = "gpu")]
     #[test]
     fn the_early_depth_decides_as_the_fragments_per_pixel_depth_does() {
         let step = 1.0 / crate::particle_set::view(&camera([1.0, 0.0, 0.0], [0.0, 0.0, 1.0])).depth[0];
@@ -564,6 +566,7 @@ mod tests {
         assert!(tested > 500, "{tested} decisions compared");
     }
 
+    #[cfg(feature = "gpu")]
     #[test]
     fn only_a_depth_free_camera_facing_system_takes_the_early_depth() {
         let view = crate::particle_set::view(&camera([1.0, 0.0, 0.0], [0.0, 0.0, 1.0]));

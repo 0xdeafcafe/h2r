@@ -165,5 +165,8 @@ pub fn neutral_unit(st: &mut Stores<'_>, handle: u32) {
     unit.set_unit_field(UnitPart::CONTROL_FLAGS, 0);
     unit.set_unit_field(UnitPart::CONTROL_HEADER, 0x0600_0086);
     unit.set_unit_field(UnitPart::CONTROL_GAZE, [0.0; 3]);
-    unit.set_unit_field(UnitPart::CONTROL_AIM_ASSIST, [NONE, NONE, NONE, 0, 0, 0, 0, 0, 0]);
+    unit.set_unit_field(UnitPart::SHOT_ASSIST_TARGET, guest_layout::Datum(NONE));
+    unit.set_unit_field(UnitPart::CONTROL_AIM_ASSIST, [NONE, NONE, 0, 0, 0, 0]);
+    unit.set_unit_field(UnitPart::SHOT_ASSIST_SCORE, 0.0);
+    unit.set_unit_field(UnitPart::CONTROL_AIM_ASSIST_TAIL, 0);
 }
