@@ -636,6 +636,24 @@ Not built here (later stages of the design): the gun drawn at the hand, the
 reticle at the assisted hit point, a VR aim-assist level, smooth turn and
 move-by-hand settings (`input::hand_aim::Turn::Smooth` exists, with no row).
 
+### World scale
+
+One process-wide scale (`frame_types::world_scale`) sets how many metres a
+world unit stands for: `3.048 x scale`, scale 1 by default, 0.5 to 2. Both
+places that turn tracked metres into world units read it: the eyes' offsets,
+the IPD and the head's motion (`immersive::eye_camera`), and the hand's
+position in the aim ray (`input::hand_aim`). Above 1 the world looks bigger
+(a smaller IPD and less head and hand travel in world units); below 1,
+smaller. Retail's scale 1 can read as close and cramped in a headset.
+
+| Control | Rule |
+|---|---|
+| `vr.scale`, `vr.scale.set {scale}` | read and set it live, clamped ([agent-api-input.md](../agent/agent-api-input.md)) |
+| `vr.world_scale` setting | percent, 50 to 200, default 100, no menu row; the setting store applies it at launch and on each change (`render_glue::render_options`), `settings.set` works while playing |
+
+Only the headset's eye and hand mapping changes. Sim distances, the HUD's
+own metres and the flat view do not.
+
 ### The immersive profile
 
 `GET /eyes?profile=immersive` (the Quest player) selects the headset's

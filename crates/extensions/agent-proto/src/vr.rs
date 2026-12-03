@@ -86,6 +86,27 @@ pub struct VrHandsReply {
     pub rumble: [u16; 2],
 }
 
+/// `vr.scale.set`: set the VR world scale. Values outside 0.5 to 2 are
+/// clamped; the reply says what is in force.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VrScaleSetParams {
+    pub scale: f32,
+}
+
+/// `vr.scale`'s and `vr.scale.set`'s reply.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub struct VrScaleReply {
+    /// The scale in force: 1 is retail's 3.048 m a world unit; above 1
+    /// the world looks bigger.
+    pub scale: f32,
+    /// Metres a world unit stands for at this scale.
+    pub unit_m: f32,
+    /// The smallest and largest scale `vr.scale.set` takes.
+    pub min: f32,
+    pub max: f32,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -105,5 +126,16 @@ mod tests {
         assert_eq!(p.pad.unwrap().rt, 1.0);
         assert!(serde_json::from_value::<VrHandsSetParams>(serde_json::json!({"hand": []})).is_err());
         assert!(serde_json::from_value::<VrHandsSetParams>(serde_json::json!({"hands": [null]})).is_err());
+    }
+
+    #[test]
+    fn scale_params_need_a_number_and_refuse_unknown_fields() {
+        let p: VrScaleSetParams = serde_json::from_value(serde_json::json!({"scale": 1.5})).unwrap();
+        assert_eq!(p.scale, 1.5);
+        assert!(serde_json::from_value::<VrScaleSetParams>(serde_json::json!({})).is_err());
+        assert!(serde_json::from_value::<VrScaleSetParams>(serde_json::json!({"scale": 1, "x": 1})).is_err());
+        let r = VrScaleReply { scale: 2.0, unit_m: 6.096, min: 0.5, max: 2.0 };
+        let back: VrScaleReply = serde_json::from_value(serde_json::to_value(r).unwrap()).unwrap();
+        assert_eq!(back, r);
     }
 }

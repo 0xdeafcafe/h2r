@@ -36,8 +36,9 @@ use frame_scene::RenderCamera;
 #[cfg(feature = "gpu")]
 use gfx::renderer::RenderScale;
 
-/// Metres in a world unit (10 ft).
-pub const WORLD_UNIT_M: f32 = 3.048;
+/// Metres in a world unit (10 ft) at scale 1; the scale in force is
+/// `frame_types::world_scale`.
+pub const WORLD_UNIT_M: f32 = frame_types::world_scale::BASE_UNIT_M;
 
 /// Metres from the head to the HUD plane, and the plane's size.
 pub const HUD_DISTANCE_M: f32 = 2.0;
@@ -365,7 +366,7 @@ fn basis(camera: &RenderCamera) -> Option<([f32; 3], [f32; 3], [f32; 3])> {
 
 /// The eye of `base` (the retail aim camera, or the levelled chase camera) at the
 /// tracked `eye`: XR x, y, -z are the base's right, up, forward; the
-/// position is the base's plus the metres over [`WORLD_UNIT_M`]; the
+/// position is the base's plus the metres over [`frame_types::world_scale::unit_m`]; the
 /// lens is [`lens`], the retail near, far and guest viewport kept. A base
 /// or field that does not read keeps `base`.
 pub fn eye_camera(base: &RenderCamera, eye: EyePose) -> RenderCamera {
@@ -373,7 +374,7 @@ pub fn eye_camera(base: &RenderCamera, eye: EyePose) -> RenderCamera {
     let map = |v: [f32; 3]| axpy(-v[2], f, axpy(v[1], u, [r[0] * v[0], r[1] * v[0], r[2] * v[0]]));
     let (q, p, fov) = (eye.0, eye.1, eye.2);
     RenderCamera {
-        position: axpy(1.0 / WORLD_UNIT_M, map(p), base.position),
+        position: axpy(1.0 / frame_types::world_scale::unit_m(), map(p), base.position),
         forward: map(rotate(q, [0.0, 0.0, -1.0])),
         up: map(rotate(q, [0.0, 1.0, 0.0])),
         fov: fov[2] - fov[3],
@@ -893,6 +894,22 @@ mod tests {
         assert!((project(&cam, at(0.0, u))[1] - 1.0).abs() < 1e-4);
         assert!((project(&cam, at(0.0, d))[1] + 1.0).abs() < 1e-4);
         assert_eq!((cam.near, cam.far, cam.viewport), (0.0625, 1000.0, [0, 0, 480, 640]));
+    }
+
+    #[test]
+    fn a_larger_world_scale_puts_the_eyes_fewer_world_units_apart() {
+        use frame_types::world_scale;
+        let _g = world_scale::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let apart = |s: f32| {
+            world_scale::set(s);
+            let [l, r] = eyes(&retail(), &pose());
+            (l.position[1] - r.position[1]).abs()
+        };
+        let (one, two, half) = (apart(1.0), apart(2.0), apart(0.5));
+        world_scale::set(1.0);
+        assert!((one * WORLD_UNIT_M - 0.064).abs() < 1e-5);
+        assert!((two - one / 2.0).abs() < 1e-6, "{two} {one}");
+        assert!((half - one * 2.0).abs() < 1e-6, "{half} {one}");
     }
 
     #[test]

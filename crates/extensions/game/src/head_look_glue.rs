@@ -22,7 +22,7 @@
 
 use agent_proto::{
     HeadAppliedView, HeadCurrent, HeadParams, HeadRequest, HeadTestcardParams, HeadTestcardReply, RpcError, VrHand,
-    VrHandsReply, VrHandsSetParams, VrPad, VrPose, code, method,
+    VrHandsReply, VrHandsSetParams, VrPad, VrPose, VrScaleReply, VrScaleSetParams, code, method,
 };
 use hooks::{Builder, Feature, Manifest, Registry};
 
@@ -320,6 +320,19 @@ fn vr_hands_set(params: VrHandsSetParams, now: std::time::Instant) -> Result<(),
     Ok(())
 }
 
+/// `vr.scale` and `vr.scale.set`: the world scale in force, after the
+/// clamp when it was set.
+fn vr_scale(set: Option<f32>) -> Result<VrScaleReply, String> {
+    use frame_types::world_scale as ws;
+    if let Some(s) = set {
+        if !s.is_finite() {
+            return Err("`scale` is not finite".into());
+        }
+        ws::set(s);
+    }
+    Ok(VrScaleReply { scale: ws::get(), unit_m: ws::unit_m(), min: ws::MIN, max: ws::MAX })
+}
+
 /// The agent API's two methods, on the tick boundary: setting the offset
 /// between ticks keeps a scene's views agreed on one pose.
 fn install_methods(agent: &agent::Agent) {
@@ -349,6 +362,15 @@ fn install_methods(agent: &agent::Agent) {
         let params = serde_json::from_value::<VrHandsSetParams>(params).map_err(|err| invalid(err.to_string()))?;
         vr_hands_set(params, std::time::Instant::now()).map_err(invalid)?;
         Ok(serde_json::Value::Null)
+    });
+    agent.add_game_method(method::VR_SCALE, agent::Access::Read, |_, _| {
+        serde_json::to_value(vr_scale(None).map_err(invalid)?)
+            .map_err(|err| RpcError::new(code::UNAVAILABLE, err.to_string()))
+    });
+    agent.add_game_method(method::VR_SCALE_SET, agent::Access::Act, |params, _| {
+        let params = serde_json::from_value::<VrScaleSetParams>(params).map_err(|err| invalid(err.to_string()))?;
+        serde_json::to_value(vr_scale(Some(params.scale)).map_err(invalid)?)
+            .map_err(|err| RpcError::new(code::UNAVAILABLE, err.to_string()))
     });
     agent.add_game_method(method::RENDER_HEAD_CURRENT, agent::Access::Read, |_, _| {
         serde_json::to_value(current())
@@ -536,6 +558,18 @@ mod tests {
         assert!(!current.enabled);
         assert_eq!(current.yaw_limit, input::head_look::YAW_LIMIT);
         input::head_look::clear();
+    }
+
+    #[test]
+    fn vr_scale_set_clamps_and_reads_back() {
+        let _g = frame_types::world_scale::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        assert_eq!(vr_scale(Some(1.5)).unwrap().scale, 1.5);
+        assert_eq!(vr_scale(None).unwrap().scale, 1.5);
+        assert_eq!(vr_scale(Some(9.0)).unwrap().scale, 2.0);
+        assert_eq!(vr_scale(Some(0.1)).unwrap().scale, 0.5);
+        assert!(vr_scale(Some(f32::NAN)).is_err());
+        let r = vr_scale(Some(1.0)).unwrap();
+        assert!((r.unit_m - 3.048).abs() < 1e-6);
     }
 
     #[test]

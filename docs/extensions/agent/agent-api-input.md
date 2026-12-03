@@ -653,6 +653,19 @@ Types `VrHandsReply`, `VrHandsSetParams` in
 `crates/extensions/agent-proto/src/vr.rs`; the methods in
 `crates/extensions/game/src/head_look_glue.rs`.
 
+#### `vr.scale` and `vr.scale.set`: the VR world scale
+
+`vr.scale` (read-only, no params) answers `{scale, unit_m, min, max}`: the
+world scale in force (1 is the game's own 3.048 m a world unit; above 1 the
+world looks bigger), the metres a world unit stands for now, and the bounds.
+`vr.scale.set {scale}` sets it for the run, clamped to 0.5 to 2, and answers
+the same; a missing, non-numeric or non-finite `scale` gives `INVALID_PARAMS`.
+It takes effect on the next head pose and hand sample, so it can be tuned
+while a headset player plays ([vr-head-look.md, "World scale"](../game/vr-head-look.md#world-scale)).
+Types `VrScaleReply`, `VrScaleSetParams` in
+`crates/extensions/agent-proto/src/vr.rs`; the methods in
+`crates/extensions/game/src/head_look_glue.rs`.
+
 #### `input.lightbar`: PlayStation controller colours
 
 The lightbar methods are available in player runs with XAPI input. They

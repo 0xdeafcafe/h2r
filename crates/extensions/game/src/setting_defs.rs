@@ -402,6 +402,33 @@ pub static LIVE_VISIBILITY: Def = Def {
     menu: None,
 };
 
+/// The VR world scale as a percentage (100 is the game's 3.048 m a world
+/// unit); above 100 the world looks bigger. Applied by
+/// [`crate::render_glue::render_options`]; `vr.scale.set` sets it for
+/// the run.
+pub static VR_WORLD_SCALE: Def = Def {
+    key: "vr.world_scale",
+    label: "VR World Scale",
+    help: "How big the world looks in a headset, in percent. 100 is the game's \
+           own; above 100 the world looks bigger (a smaller eye separation and \
+           less head and hand travel in the world), below it smaller. 50 to 200. \
+           Live; the agent API's vr.scale.set tunes it while you play.",
+    kind: Kind::Int {
+        valid: 50..=200,
+        steps: &[50, 75, 100, 125, 150, 175, 200],
+        unit: Unit::Plain,
+    },
+    default: Value::Int(100),
+    env: None,
+    flag: None,
+    aliases: &[],
+    parse_env: None,
+    apply: Apply::Live,
+    scope: Scope::View,
+    tier: Tier::User,
+    menu: None,
+};
+
 /// The most players a co-op campaign over Live takes, one per console
 /// (`crate::coop_probe`, docs/live/coop/live-coop.md section 12). Only the host's
 /// value counts: it lifts the session's, the lobby's and the start's
@@ -886,6 +913,7 @@ pub static ALL: &[&Def] = &[
     &STEAM_LEFT_PAD,
     &LIVE_VISIBILITY,
     &COOP_MAX_PLAYERS,
+    &VR_WORLD_SCALE,
     &COOP_JOIN_IN_PROGRESS,
     &COOP_LOOK_PREDICTION,
     &AIM_ASSIST,

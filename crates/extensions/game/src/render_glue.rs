@@ -298,8 +298,25 @@ pub fn render_options(settings: Option<&Arc<settings::Store>>) -> Result<LiveOpt
         return Ok(Box::new(move || launch));
     };
     crate::graphics_options::install(store);
+    install_vr_world_scale(store);
     let rows = graphics_rows(store);
     Ok(Box::new(move || rows(launch)))
+}
+
+#[cfg(feature = "gpu")]
+/// The VR world scale row (`crate::setting_defs::VR_WORLD_SCALE`, percent)
+/// into `frame_types::world_scale`, now and on each change.
+fn install_vr_world_scale(store: &Arc<settings::Store>) {
+    use crate::setting_defs::VR_WORLD_SCALE as ROW;
+    let apply = |v: &settings::Value| {
+        if let Some(p) = v.as_int() {
+            frame_types::world_scale::set(p as f32 / 100.0);
+        }
+    };
+    if let Some(v) = store.get(ROW.key) {
+        apply(&v);
+    }
+    store.on_change(ROW.key, move |v| apply(v));
 }
 
 #[cfg(feature = "gpu")]

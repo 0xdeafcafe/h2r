@@ -12,6 +12,7 @@ pub mod camera;
 pub mod carried;
 pub mod display;
 pub mod keys;
+pub mod world_scale;
 
 pub use camera::{Camera, D24_SCALE, Mat4, RenderCamera, mul, transform, w_depth};
 pub use carried::{

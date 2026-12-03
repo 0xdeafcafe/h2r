@@ -30,8 +30,9 @@ use std::f32::consts::{PI, TAU};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-/// World units per metre's reciprocal: one world unit is 3.048 m.
-pub const WORLD_UNIT_M: f32 = 3.048;
+/// Metres in a world unit at scale 1 (3.048 m); the scale in force is
+/// `frame_types::world_scale`.
+pub const WORLD_UNIT_M: f32 = frame_types::world_scale::BASE_UNIT_M;
 
 /// The nearest the convergence point stands, world units.
 pub const MIN_DISTANCE: f32 = 0.5;
@@ -187,7 +188,7 @@ impl HandAim {
             self.dir[2].apply(fwd[2], dt),
         ];
         let dir = norm(to_world(rig, local)).unwrap_or_else(|| norm(to_world(rig, fwd)).unwrap_or([1.0, 0.0, 0.0]));
-        let origin = add(f.camera, scale(to_world(rig, f.aim_p), 1.0 / WORLD_UNIT_M));
+        let origin = add(f.camera, scale(to_world(rig, f.aim_p), 1.0 / frame_types::world_scale::unit_m()));
 
         let hit = trace(origin, dir).filter(|d| d.is_finite() && *d > 0.0);
         let want = 1.0 / hit.unwrap_or(f.reach).clamp(MIN_DISTANCE, f.reach.max(MIN_DISTANCE));
@@ -353,6 +354,30 @@ mod tests {
 
     fn close(a: f32, b: f32) -> bool {
         (a - b).abs() < 1e-3
+    }
+
+    /// The ray's origin is the camera plus the hand's offset in metres over
+    /// the metres a world unit is: a larger world scale moves it less.
+    #[test]
+    fn the_hand_offset_in_world_units_follows_the_world_scale() {
+        use frame_types::world_scale;
+        let _g = world_scale::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let origin_at = |s: f32| {
+            world_scale::set(s);
+            let mut h = HandAim::new();
+            let mut f = frame();
+            let mut origin = [0.0; 3];
+            go(&mut h, &mut f, |o, _| {
+                origin = o;
+                Some(4.0)
+            });
+            origin
+        };
+        let (one, two) = (origin_at(1.0), origin_at(2.0));
+        world_scale::set(1.0);
+        let off = |o: [f32; 3]| (o[0] - 10.0).hypot(o[1] - 20.0).hypot(o[2] - 1.5);
+        assert!(off(one) > 1e-3);
+        assert!(close(off(two) * 2.0, off(one)), "{} {}", off(two), off(one));
     }
 
     #[test]
