@@ -410,27 +410,6 @@ fn blend_affine(a: &Affine, b: &Affine, t: f32, space: Option<&Space>) -> Option
     })
 }
 
-/// `b` held where `B`'s camera holds it, in front of the blended camera:
-/// a first-person value that does not blend. Left in world space it would
-/// draw `B`'s pose under a camera still between the two, the weapon ahead
-/// of and turned past the eye that sees it.
-fn anchored(b: &Affine, s: &Space) -> Affine {
-    s.blended.compose(&s.b.rigid_inverse().compose(b))
-}
-
-fn anchor_rows(rows: &[Row], s: &Space) -> Option<Vec<Row>> {
-    (rows.len() % 3 == 0).then_some(())?;
-    let mut out = Vec::with_capacity(rows.len());
-    for r in rows.chunks_exact(3) {
-        out.extend(anchored(&Affine::from_rows(r)?, s).to_rows());
-    }
-    Some(out)
-}
-
-fn anchor_nodes(nodes: &[NodeMatrix], s: &Space) -> Option<Vec<NodeMatrix>> {
-    nodes.iter().map(|n| anchored(&Affine::from_node(n), s).to_node()).collect()
-}
-
 /// `ib`'s instance in `A`'s view `va`: the `nth` of `A`'s instances with
 /// its key and model, as `ib` is the `nth` of `B`'s. One object can hold
 /// several instances: the first person's owner draws its arms and its
@@ -452,49 +431,46 @@ fn blend_instances(a: &FrameScene, b: &FrameScene, va: &View, vb: &View, camera:
     for ib in b.instances_of(vb) {
         let nth = seen.iter().filter(|&&s| s == (ib.key, ib.model)).count();
         seen.push((ib.key, ib.model));
-        let ia = matching(a, va, ib, nth);
-        let nb = b.nodes_of(ib);
-        let blended: Option<Vec<NodeMatrix>> = ia
-            .filter(|ia| !ib.teleported && ia.model == ib.model && a.nodes_of(ia).len() == nb.len())
-            .and_then(|ia| {
-                a.nodes_of(ia)
-                    .iter()
-                    .zip(nb)
-                    .map(|(x, y)| {
-                        blend_affine(&Affine::from_node(x), &Affine::from_node(y), t, space.as_ref())?
-                            .to_node()
-                    })
-                    .collect()
-            });
-        let start = ib.nodes.start as usize;
+        let Some(ia) = matching(a, va, ib, nth) else {
+            out.counts.instances_snapped += 1;
+            continue;
+        };
+        let (na, nb) = (a.nodes_of(ia), b.nodes_of(ib));
+        let blended: Option<Vec<NodeMatrix>> = (!ib.teleported
+            && ia.model == ib.model
+            && na.len() == nb.len())
+        .then(|| {
+            na.iter()
+                .zip(nb)
+                .map(|(x, y)| {
+                    blend_affine(&Affine::from_node(x), &Affine::from_node(y), t, space.as_ref())?
+                        .to_node()
+                })
+                .collect()
+        })
+        .flatten();
         match blended {
             Some(nodes) => {
+                let start = ib.nodes.start as usize;
                 out.nodes[start..start + nodes.len()].copy_from_slice(&nodes);
                 out.counts.instances_blended += 1;
             }
-            None => {
-                if let Some(nodes) = space.as_ref().and_then(|s| anchor_nodes(nb, s)) {
-                    out.nodes[start..start + nodes.len()].copy_from_slice(&nodes);
-                }
-                out.counts.instances_snapped += 1;
-            }
+            None => out.counts.instances_snapped += 1,
         }
-        let ia = ia.filter(|ia| !ib.teleported && ia.model == ib.model);
+        if ib.teleported || ia.model != ib.model {
+            out.counts.parts_snapped += ib.parts.len() as u32;
+            continue;
+        }
         for pb in b.parts_of(ib) {
-            let pa = ia.and_then(|ia| a.parts_of(ia).iter().find(|p| p.key == pb.key && p.layer == pb.layer));
+            let pa = a.parts_of(ia).iter().find(|p| p.key == pb.key && p.layer == pb.layer);
             let rows = pa.and_then(|pa| blend_rows(a.rows_of(pa), b.rows_of(pb), t, space.as_ref()));
-            let start = pb.rows.start as usize;
             match rows {
                 Some(rows) => {
+                    let start = pb.rows.start as usize;
                     out.rows[start..start + rows.len()].copy_from_slice(&rows);
                     out.counts.parts_blended += 1;
                 }
-                None => {
-                    if let Some(rows) = space.as_ref().and_then(|s| anchor_rows(b.rows_of(pb), s)) {
-                        out.rows[start..start + rows.len()].copy_from_slice(&rows);
-                    }
-                    out.counts.parts_snapped += 1;
-                }
+                None => out.counts.parts_snapped += 1,
             }
         }
     }
@@ -541,18 +517,13 @@ fn blend_layer_items(a: &FrameScene, b: &FrameScene, va: &View, vb: &View, camer
                 .filter(|ib| moved(ib))
                 .and_then(|_| earlier.get(&key).and_then(|v| v.get(nth)))
                 .and_then(|ra| blend_rows(ra, b.rows_of_item(item), t, space.as_ref()));
-            let start = item.rows.start as usize;
             match rows {
                 Some(rows) => {
+                    let start = item.rows.start as usize;
                     out.rows[start..start + rows.len()].copy_from_slice(&rows);
                     out.counts.parts_blended += 1;
                 }
-                None => {
-                    if let Some(rows) = space.as_ref().and_then(|s| anchor_rows(b.rows_of_item(item), s)) {
-                        out.rows[start..start + rows.len()].copy_from_slice(&rows);
-                    }
-                    out.counts.parts_snapped += 1;
-                }
+                None => out.counts.parts_snapped += 1,
             }
         }
     }

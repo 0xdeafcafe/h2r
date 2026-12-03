@@ -291,7 +291,7 @@ One tick of delay, as D. If the next scene is late, hold at `alpha = 1`. Never e
 |---|---|---|---|
 | View camera | `ViewKey` | position linear, orientation slerp, fov linear; projection rebuilt | `View::cut`, no match |
 | Instance palette rows | `InstanceKey`, then part and row index | per row: translation linear, rotation slerp, scale linear | no match, different model or row count, `teleported`, a row moved further than a threshold |
-| First person | the view | nodes and rows blended in camera space, so the weapon stays locked to the blended camera | the instance and row rules above; a value that snaps keeps `B`'s place relative to `B`'s camera, in front of the blended camera (`blend::anchored`), never `B`'s world pose under a camera still between the two |
+| First person | the view | rows blended in camera space, so the weapon stays locked to the blended camera | weapon or mode change |
 | Lights | light datum | position, direction, colour and cone linear | no match |
 | Shadow maps | follow their casters | re-rendered from the blended casters when a caster moved; reused otherwise | |
 | Visible clusters | | the union of `A`'s and `B`'s sets for the view, culled against the blended frustum | |
