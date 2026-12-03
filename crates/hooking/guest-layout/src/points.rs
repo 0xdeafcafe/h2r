@@ -2123,6 +2123,19 @@ points! { ALL;
     MACHINE_IN_GAME @ 0x0006_86e0: [fn(machine: eax) -> al ret 0]; "docs/live/bots/bots.md";
     /// Gather one stored remote action into this tick's simulation update.
     SIMULATION_SLOT_ACTION @ 0x0008_4990: [fn(slot: stack 0, action: stack 1) -> al ret 8]; "docs/live/bots/bots.md";
+    /// The player-control preparation (docs/apps/boot/sim-rig.md, step 3),
+    /// before a frame's ticks: each local user's control update
+    /// ([`PLAYER_CONTROL_UPDATE`]) writes a `0x5c` action, and `0x69040`
+    /// stores them in the world's slots (a synchronous client sends its
+    /// own instead, message `0x28`).
+    PLAYER_CONTROL_PREPARE @ 0x0018_70a0: [fn(dt: stack 0, ticks: stack 1) ret 8]; "docs/live/coop/live-coop-clankers.md";
+    /// Land arriving actions (`0x6a81c`), the actions message's receive
+    /// handler (`0x85f50`) calling: for each user in `mask`, its slot by
+    /// `0x6a3b0` (the machine's 6-byte id at `machine`); a slot of mode 3,
+    /// a remote player's on a synchronous world, takes its `0x5c` action
+    /// (`actions`, `0x5c` a user) at `+0x2c`, stamped `+0x28` with the
+    /// game tick.
+    REMOTE_ACTIONS_LAND @ 0x0006_a7f0: [fn(world: stack 0, machine: stack 1, mask: stack 2, actions: stack 3) ret 16]; "docs/live/coop/live-coop-clankers.md";
     /// Clear and default a game-options block (ESI). The session start
     /// calls it right after its peer and player checks.
     OPTIONS_NEW @ 0x0013_8110: [fn(options: esi) ret 0]; "docs/apps/app/level-boot.md";

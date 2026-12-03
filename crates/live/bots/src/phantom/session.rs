@@ -164,6 +164,16 @@ pub const GAME_DIST_SERVER: u32 = 5;
 /// what [`host_session`] reads). The world numbers its modes otherwise
 /// than the game: see [`world_mode`].
 pub const WORLD_DIST_SERVER: u32 = 4;
+/// A remote player's slot mode on the distributed server (`0x694c0`, game
+/// mode 5): the gather's (`guest_layout::points::SIMULATION_SLOT_ACTION`).
+pub const SLOT_REMOTE_DIST: u32 = 4;
+/// A remote player's slot mode on a synchronous world (`0x694c0`, game
+/// modes 2 and 3), where `0x6a7f0` lands arriving actions
+/// (`guest_layout::points::REMOTE_ACTIONS_LAND`) and
+/// [`super::Phantoms::push_coop`] a phantom's
+/// (docs/live/coop/live-coop-clankers.md, "The pad in a synchronous
+/// world").
+pub const SLOT_REMOTE_SYNC: u32 = 3;
 /// The local mode, 1 in both numberings (Split Screen and campaign alone).
 pub const MODE_LOCAL: u32 = 1;
 

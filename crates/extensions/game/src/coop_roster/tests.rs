@@ -156,7 +156,10 @@ fn put_writes_the_scratch_element_and_restore_puts_it_back() {
 /// them is refused; this is the order.
 #[test]
 fn the_window_sits_inside_the_rules_body_window() {
-    let rt = runtime::Runtime::new(runtime::Guest::new(), runtime::dispatch::Dispatch::default());
+    let rt = runtime::Runtime::new(
+        runtime::Guest::new(),
+        runtime::dispatch::Dispatch::default(),
+    );
     let mut r = hooks::Registry::new(hooks::Switches::defaults());
     crate::coop_probe::install_live(&rt, &mut r, std::path::Path::new("/nonexistent"))
         .unwrap()
