@@ -15,4 +15,9 @@ for yaw in ${@:-0}; do
   $out/questsim $out/frame.ppm $out/eyes-yaw$yaw.ppm $yaw 0 $out/eyes.h264
   ffmpeg -loglevel error -y -i $out/eyes-yaw$yaw.ppm $out/eyes-yaw$yaw.png
   echo $out/eyes-yaw$yaw.png
+  # a stream with the HUD layer: its canvas, written beside the eye images
+  if [ -f $out/eyes-yaw$yaw-hud.pam ]; then
+    ffmpeg -loglevel error -y -i $out/eyes-yaw$yaw-hud.pam $out/eyes-yaw$yaw-hud.png
+    echo $out/eyes-yaw$yaw-hud.png
+  fi
 done

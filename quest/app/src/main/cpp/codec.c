@@ -14,6 +14,8 @@
 #include <android/native_window_jni.h>
 #include <media/NdkMediaCodec.h>
 #include <media/NdkMediaFormat.h>
+#include <pthread.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
@@ -40,6 +42,22 @@ static struct {
     uint64_t t_recv, t_queued, t_out;
 } g_records[RECORDS];
 static struct render_record g_latched; // the last updateTexImage's record
+
+/// The HUD layer. Units' HUD payloads wait by frame id (the stream thread
+/// stores, the GL thread applies); the canvas is the GL thread's. A
+/// picture latched at frame id N shows the canvas with every payload up
+/// to N applied in order, also those of units the decoder dropped, since
+/// the tiles are differences against the one before.
+static pthread_mutex_t g_hud_lock = PTHREAD_MUTEX_INITIALIZER;
+static struct {
+    uint8_t *data;
+    size_t len;
+    uint64_t frame_id;
+} g_hud_pending[RECORDS];
+static struct hud_canvas g_hud;
+static uint64_t g_hud_applied; // the last frame id applied
+static bool g_hud_have_applied;
+static bool g_hud_shown; // the latched picture has a HUD
 static bool g_have_latched;
 /// The immersive stream's clock: one frame at 72 fps per frame id.
 #define FRAME_US 13889
@@ -207,9 +225,30 @@ static int configure(const uint8_t *csd, size_t csd_len) {
     return 0;
 }
 
-void codec_feed(const uint8_t *au, size_t len) {
+void codec_feed(uint8_t *au, size_t len) {
     uint64_t t_recv = now_ns();
     g_stage.rx++;
+
+    // The unit's render record, when the immersive stream stamped one:
+    // the PTS follows its frame id, and the record waits for the
+    // picture that decodes from it. Its HUD SEI is kept for the picture
+    // and cut out of what the decoder gets.
+    struct render_record rec;
+    bool stamped = record_parse(au, len, &rec);
+    if (stamped && (rec.flags & RECORD_FLAG_HUD)) {
+        size_t n = 0;
+        uint8_t *payload = record_hud_payload(au, len, &n);
+        if (payload) {
+            unsigned s = (unsigned)(rec.frame_id % RECORDS);
+            pthread_mutex_lock(&g_hud_lock);
+            free(g_hud_pending[s].data);
+            g_hud_pending[s].data = payload;
+            g_hud_pending[s].len = n;
+            g_hud_pending[s].frame_id = rec.frame_id;
+            pthread_mutex_unlock(&g_hud_lock);
+            len = record_strip_hud(au, len);
+        }
+    }
     if (!g_started) {
         // The first unit must be a key one: its parameter sets configure
         // the decoder and the rest of it is the first input buffer.
@@ -222,12 +261,7 @@ void codec_feed(const uint8_t *au, size_t len) {
             return;
     }
 
-    // The unit's render record, when the immersive stream stamped one:
-    // the PTS follows its frame id, and the record waits for the
-    // picture that decodes from it.
     uint64_t pts_us = g_pts_us;
-    struct render_record rec;
-    bool stamped = record_parse(au, len, &rec);
     if (stamped)
         pts_us = (rec.frame_id + 1) * FRAME_US;
 
@@ -279,6 +313,43 @@ void codec_feed(const uint8_t *au, size_t len) {
         g_pts_us += 33333; // the 30 fps clock the preview stream encodes at
     }
 }
+
+/// On the GL thread: the canvas up to the latched picture's frame id.
+static void hud_latch(const struct render_record *r) {
+    g_hud_shown = (r->flags & RECORD_FLAG_HUD) != 0;
+    if (!g_hud_shown)
+        return;
+    uint64_t id = r->frame_id;
+    pthread_mutex_lock(&g_hud_lock);
+    if (g_hud_have_applied && id + RECORDS < g_hud_applied) {
+        // the ids went back: a new stream; start the canvas over
+        hud_clear(&g_hud);
+        g_hud_have_applied = false;
+    }
+    uint64_t from = g_hud_have_applied ? g_hud_applied + 1 : id;
+    if (id >= from) {
+        if (id - from >= RECORDS)
+            from = id - (RECORDS - 1); // older payloads are gone; a key repairs
+        for (uint64_t f = from; f <= id; f++) {
+            unsigned s = (unsigned)(f % RECORDS);
+            if (!g_hud_pending[s].data || g_hud_pending[s].frame_id != f)
+                continue;
+            if (!hud_apply(&g_hud, g_hud_pending[s].data, g_hud_pending[s].len))
+                LOGW("hud: bad payload in frame %llu", (unsigned long long)f);
+            free(g_hud_pending[s].data);
+            g_hud_pending[s].data = NULL;
+        }
+        g_hud_applied = id;
+        g_hud_have_applied = true;
+    }
+    pthread_mutex_unlock(&g_hud_lock);
+}
+
+const struct hud_canvas *codec_latched_hud(void) {
+    return g_have_latched && g_hud_shown ? &g_hud : NULL;
+}
+
+void codec_hud_clean(void) { g_hud.dirty = false; }
 
 void codec_update_texture(float *matrix16) {
     if (!g_started)
@@ -342,6 +413,7 @@ void codec_update_texture(float *matrix16) {
         if (g_records[slot].used && g_records[slot].pts_us == pts_us) {
             g_latched = g_records[slot].rec;
             g_have_latched = true;
+            hud_latch(&g_latched);
             uint64_t t = now_ns();
             uint64_t recv = g_records[slot].t_recv, queued = g_records[slot].t_queued,
                      out = g_records[slot].t_out;
@@ -401,4 +473,13 @@ void codec_stop(void) {
     g_started = false;
     memset(g_records, 0, sizeof g_records);
     g_have_latched = false;
+    pthread_mutex_lock(&g_hud_lock);
+    for (int i = 0; i < RECORDS; i++) {
+        free(g_hud_pending[i].data);
+        g_hud_pending[i].data = NULL;
+    }
+    pthread_mutex_unlock(&g_hud_lock);
+    hud_clear(&g_hud);
+    g_hud_have_applied = false;
+    g_hud_shown = false;
 }

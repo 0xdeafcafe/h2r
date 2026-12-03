@@ -44,13 +44,21 @@ extern struct app g;
 /// SurfaceTexture JNI. 0 on success.
 int codec_start(JNIEnv *env, GLuint tex);
 void codec_stop(void);
-/// One Annex-B access unit in. Owned by the caller only for the call.
-void codec_feed(const uint8_t *au, size_t len);
+/// One Annex-B access unit in. Owned by the caller only for the call;
+/// the HUD SEI is cut out of it in place before the decoder sees it.
+void codec_feed(uint8_t *au, size_t len);
 /// The render record of the picture the last codec_update_texture
 /// latched (matched by its SurfaceTexture timestamp to the PTS the unit
 /// went in with), filled into `out`. False for a picture with no record
 /// (the preview stream, or a unit the codec dropped): show it floating.
 bool codec_latched_record(struct render_record *out);
+/// The HUD layer of the picture the last codec_update_texture latched:
+/// the canvas with every tile up to that picture's frame id applied, or
+/// NULL when the picture's record has no hud flag. GL thread only; valid
+/// until the next codec_update_texture. `dirty` says it changed since
+/// codec_hud_clean.
+const struct hud_canvas *codec_latched_hud(void);
+void codec_hud_clean(void);
 /// The decoded size so far, for the screen's aspect.
 unsigned codec_width(void);
 unsigned codec_height(void);

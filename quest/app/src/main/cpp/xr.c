@@ -70,6 +70,19 @@ static XrSessionState g_state;
 static GLuint g_image_textures[3];
 static uint32_t g_image_count;
 
+// The HUD layer's swapchain: the 1280x960 canvas of the latched picture
+// (codec_latched_hud), shown as a quad in VIEW space. The swapchain
+// rotates through its images, so each remembers which canvas generation
+// it holds and takes the whole canvas again when it is behind.
+#define HUD_IMAGES 4
+static XrSwapchain g_hud_swapchain;
+static GLuint g_hud_textures[HUD_IMAGES];
+static uint32_t g_hud_image_count;
+static unsigned g_hud_image_gen[HUD_IMAGES]; // 0: never filled
+static unsigned g_hud_gen = 1;               // bumped when the canvas changes
+static uint8_t *g_hud_flipped;               // the canvas bottom-up, for GL
+static const float HUD_DISTANCE_M = 2.0f, HUD_WIDTH_M = 1.6f, HUD_HEIGHT_M = 1.2f;
+
 // passthrough, when the runtime has it
 static bool g_passthrough_on;
 static XrPassthroughFB g_passthrough;
@@ -273,6 +286,61 @@ static int make_swapchain(XrSystemId system) {
     return 0;
 }
 
+static int make_hud_swapchain(void) {
+    XrSwapchainCreateInfo sci = {
+        .type = XR_TYPE_SWAPCHAIN_CREATE_INFO,
+        .usageFlags = XR_SWAPCHAIN_USAGE_SAMPLED_BIT,
+        // the canvas bytes are sRGB, premultiplied in linear (record.c)
+        .format = GL_SRGB8_ALPHA8,
+        .sampleCount = 1,
+        .width = HUD_W,
+        .height = HUD_H,
+        .faceCount = 1,
+        .arraySize = 1,
+        .mipCount = 1,
+    };
+    CHK(xrCreateSwapchain(g_session, &sci, &g_hud_swapchain));
+    XrSwapchainImageOpenGLESKHR images[HUD_IMAGES];
+    for (int i = 0; i < HUD_IMAGES; i++)
+        images[i] = (XrSwapchainImageOpenGLESKHR){.type = XR_TYPE_SWAPCHAIN_IMAGE_OPENGL_ES_KHR};
+    CHK(xrEnumerateSwapchainImages(g_hud_swapchain, HUD_IMAGES, &g_hud_image_count,
+                                   (XrSwapchainImageBaseHeader *)images));
+    for (uint32_t i = 0; i < g_hud_image_count; i++)
+        g_hud_textures[i] = images[i].image;
+    g_hud_flipped = malloc((size_t)HUD_W * HUD_H * 4);
+    if (!g_hud_flipped)
+        return -1;
+    LOGI("xr: hud swapchain %dx%d, %u images", HUD_W, HUD_H, g_hud_image_count);
+    return 0;
+}
+
+/// Brings the HUD swapchain's next image up to the canvas and releases
+/// it; false when there is nothing to show. A GL texture's first row is
+/// its bottom, the canvas's is its top: rows go in flipped.
+static bool hud_upload(const struct hud_canvas *c) {
+    uint32_t index;
+    if (XR_FAILED(xrAcquireSwapchainImage(g_hud_swapchain, NULL, &index)))
+        return false;
+    if (XR_FAILED(xrWaitSwapchainImage(g_hud_swapchain,
+            &(XrSwapchainImageWaitInfo){.type = XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO,
+                                        .timeout = XR_INFINITE_DURATION}))) {
+        xrReleaseSwapchainImage(g_hud_swapchain, NULL);
+        return false;
+    }
+    if (index < HUD_IMAGES && g_hud_image_gen[index] != g_hud_gen) {
+        for (int y = 0; y < HUD_H; y++)
+            memcpy(g_hud_flipped + (size_t)y * HUD_W * 4,
+                   c->px + (size_t)(HUD_H - 1 - y) * HUD_W * 4, (size_t)HUD_W * 4);
+        glBindTexture(GL_TEXTURE_2D, g_hud_textures[index]);
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, HUD_W, HUD_H, GL_RGBA, GL_UNSIGNED_BYTE,
+                        g_hud_flipped);
+        glBindTexture(GL_TEXTURE_2D, 0);
+        g_hud_image_gen[index] = g_hud_gen;
+    }
+    xrReleaseSwapchainImage(g_hud_swapchain, NULL);
+    return true;
+}
+
 static int make_actions(void) {
     XrActionSetCreateInfo asi = {
         .type = XR_TYPE_ACTION_SET_CREATE_INFO,
@@ -409,6 +477,9 @@ void xr_teardown(void) {
     g_local = XR_NULL_HANDLE;
     g_view = XR_NULL_HANDLE;
     g_swapchain = XR_NULL_HANDLE;
+    g_hud_swapchain = XR_NULL_HANDLE;
+    memset(g_hud_image_gen, 0, sizeof g_hud_image_gen);
+    g_hud_gen = 1;
     g_actions = XR_NULL_HANDLE;
     g_trigger = XR_NULL_HANDLE;
     g_passthrough = XR_NULL_HANDLE;
@@ -449,6 +520,8 @@ int xr_run(void) {
     if (make_session(system, has_passthrough == 0) != 0)
         return -1;
     if (make_swapchain(system) != 0)
+        return -1;
+    if (make_hud_swapchain() != 0)
         return -1;
     if (make_actions() != 0)
         return -1;
@@ -738,7 +811,7 @@ int xr_run(void) {
             CHK(xrReleaseSwapchainImage(g_swapchain, NULL));
 
             // layers: passthrough under the projection
-            const XrCompositionLayerBaseHeader *layers[2];
+            const XrCompositionLayerBaseHeader *layers[3];
             uint32_t nlayers = 0;
             // An immersive picture is the whole view: no passthrough under
             // it (the room would show around the picture's edge) and no
@@ -762,6 +835,32 @@ int xr_run(void) {
             };
             layers[nlayers++] =
                 (XrCompositionLayerBaseHeader *)&projection;
+            // The HUD layer, after the projection and only when the
+            // record's hud flag is set: a quad fixed in the head's space,
+            // 2 m ahead, so a head turn never moves it against the face.
+            // The canvas is the one of the picture shown (codec.c).
+            XrCompositionLayerQuad hud_quad;
+            const struct hud_canvas *hud = immersive ? codec_latched_hud() : NULL;
+            if (hud) {
+                if (hud->dirty)
+                    g_hud_gen++;
+                codec_hud_clean();
+                if (hud_upload(hud)) {
+                    hud_quad = (XrCompositionLayerQuad){
+                        .type = XR_TYPE_COMPOSITION_LAYER_QUAD,
+                        // source alpha, premultiplied (OpenXR's default)
+                        .layerFlags = XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT,
+                        .space = g_view,
+                        .eyeVisibility = XR_EYE_VISIBILITY_BOTH,
+                        .subImage = {.swapchain = g_hud_swapchain,
+                                     .imageRect = {{0, 0}, {HUD_W, HUD_H}},
+                                     .imageArrayIndex = 0},
+                        .pose = {{0, 0, 0, 1}, {0, 0, -HUD_DISTANCE_M}},
+                        .size = {HUD_WIDTH_M, HUD_HEIGHT_M},
+                    };
+                    layers[nlayers++] = (XrCompositionLayerBaseHeader *)&hud_quad;
+                }
+            }
             CHK(xrEndFrame(g_session,
                 &(XrFrameEndInfo){
                     .type = XR_TYPE_FRAME_END_INFO,

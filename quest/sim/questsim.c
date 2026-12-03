@@ -148,9 +148,12 @@ int main(int argc, char **argv) {
 
     struct render_record rec;
     bool have_rec = false;
+    unsigned char *stream_bytes = NULL;
+    size_t stream_len = 0;
     if (argc > 5) {
-        size_t n = 0;
-        unsigned char *stream = read_all(argv[5], &n);
+        unsigned char *stream = read_all(argv[5], &stream_len);
+        size_t n = stream_len;
+        stream_bytes = stream;
         have_rec = stream && record_parse(stream, n, &rec);
         if (have_rec)
             fprintf(stderr, "record: mode %u epoch %u frame %llu pose %llu\n", rec.mode, rec.epoch,
@@ -182,6 +185,35 @@ int main(int argc, char **argv) {
         xm_screen_mvp(pos, head, fov, 0.05f, 100.0f, screen_pos, screen_quat, SCREEN_WIDTH,
                       screen_h, mvp);
         draw_eye(out, W, e * EYE_W, mvp, frame, fw, fh, e == 0 ? 0.0f : 0.5f);
+    }
+    // The HUD layer, when the record's flag says the stream carries one:
+    // the first unit's payload (a key unit's is the whole HUD) through the
+    // app's canvas, written beside the eye images as <out>-hud.pam (RGBA,
+    // premultiplied as the headset's swapchain holds it). The quad itself
+    // is the headset's: VIEW space, 1.6 x 1.2 m, 2 m ahead (xr.c).
+    if (have_rec && (rec.flags & RECORD_FLAG_HUD) && stream_bytes) {
+        size_t pn = 0;
+        uint8_t *payload = record_hud_payload(stream_bytes, stream_len, &pn);
+        struct hud_canvas *canvas = calloc(1, sizeof *canvas);
+        if (payload && canvas && hud_apply(canvas, payload, pn)) {
+            char path[1024];
+            size_t base = strlen(argv[2]);
+            if (base > 4 && strcmp(argv[2] + base - 4, ".ppm") == 0)
+                base -= 4;
+            snprintf(path, sizeof path, "%.*s-hud.pam", (int)base, argv[2]);
+            FILE *hf = fopen(path, "wb");
+            if (hf) {
+                fprintf(hf, "P7\nWIDTH %d\nHEIGHT %d\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n",
+                        HUD_W, HUD_H);
+                fwrite(canvas->px, 4, (size_t)HUD_W * HUD_H, hf);
+                fclose(hf);
+                fprintf(stderr, "hud: %s, quad 1.6 x 1.2 m at (0, 0, -2) in VIEW space\n", path);
+            }
+        } else {
+            fprintf(stderr, "hud: flag set but no usable payload in %s\n", argv[5]);
+        }
+        free(payload);
+        free(canvas);
     }
     FILE *f = fopen(argv[2], "wb");
     fprintf(f, "P6 %d %d 255\n", W, EYE_H);

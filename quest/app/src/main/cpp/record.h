@@ -7,6 +7,8 @@
 #include <stdint.h>
 
 #define RECORD_BODY_LEN 164
+/// `render_record.flags` bit 0: the unit also carries the HUD layer's SEI.
+#define RECORD_FLAG_HUD 1
 
 /// A rigid pose in the stream's LOCAL space: metres, unit quaternion x y z w.
 struct record_pose {
@@ -23,6 +25,7 @@ struct record_eye {
 /// `eye[i].pose` and `eye[i].fov`, and discards one of another epoch.
 struct render_record {
     uint8_t mode; // 0 floating screen, 1 immersive
+    uint16_t flags; // record v2: RECORD_FLAG_*; 0 for v1
     uint32_t epoch;
     uint64_t frame_id;
     uint64_t pose_id;
@@ -35,5 +38,49 @@ struct render_record {
 /// Finds the record's SEI NAL in one Annex-B access unit and fills
 /// `out`. False when the unit carries none, or one of another version.
 bool record_parse(const uint8_t *au, size_t len, struct render_record *out);
+
+// ---- the HUD layer ----
+//
+// The HUD rides in a second SEI NAL of the same access unit (type 6,
+// payload type 5), UUID "h2recomp-hud" 00 00 00 01. The payload after
+// the UUID, little-endian:
+//
+//   u8  flags       bit 0: a full HUD (the canvas is cleared first); set
+//                   on every key unit
+//   u8  reserved    0
+//   u16 count       tiles that follow
+//   count x { u16 x, u16 y   pixel origin in the 1280x960 canvas
+//             u32 len        bytes of the QOI file
+//             len bytes      a complete QOI file (header, chunks, end
+//                            marker), RGBA, straight alpha, sRGB bytes,
+//                            up to 64x64 }
+//
+// The NAL is escaped with emulation prevention like any other.
+#define HUD_W 1280
+#define HUD_H 960
+#define HUD_TILE_MAX 64
+
+/// The HUD as the headset shows it: RGBA8 rows from the top, colour
+/// premultiplied in linear light (stored as sRGB bytes, for a
+/// GL_SRGB8_ALPHA8 texture). `dirty` bounds what changed since the
+/// caller last cleared it.
+struct hud_canvas {
+    uint8_t px[HUD_W * HUD_H * 4];
+    bool dirty;
+    unsigned x0, y0, x1, y1; // the dirty rectangle, x1/y1 exclusive
+};
+
+/// The HUD SEI's payload in a unit (un-emulated, after the UUID), in a
+/// malloc'd buffer the caller frees; NULL when the unit has none.
+uint8_t *record_hud_payload(const uint8_t *au, size_t len, size_t *out_len);
+/// Removes the HUD SEI NAL from the unit in place; the new length.
+size_t record_strip_hud(uint8_t *au, size_t len);
+/// Applies one payload to the canvas. False on a malformed payload
+/// (tiles before the fault stay applied).
+bool hud_apply(struct hud_canvas *c, const uint8_t *payload, size_t n);
+void hud_clear(struct hud_canvas *c);
+/// A QOI file to RGBA, at most max_w x max_h.
+bool qoi_decode(const uint8_t *q, size_t n, uint8_t *rgba, unsigned max_w, unsigned max_h,
+                unsigned *w, unsigned *h);
 
 #endif

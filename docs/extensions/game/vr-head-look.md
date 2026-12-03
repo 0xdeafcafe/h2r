@@ -509,6 +509,7 @@ by its mode:
 | mode 1, epoch equal to the app's | `gl_blit_eye` (`gl.c`) draws each eye's record rect over that eye's half of the swapchain image: a full-viewport quad, no screen in the world. The two `XrCompositionLayerProjectionView`s carry that record's eye poses and fovs, in LOCAL space |
 | mode 1, another epoch | the picture is dropped, once-logged; the frame ends with no layer: black |
 | mode 0, or no record | the floating screen: a world-locked quad per eye, with the located poses |
+| mode 1 with the record's `hud` flag (flags bit 0, record v2) | the projection layer as above, then one `XrCompositionLayerQuad` after it: VIEW space (`g_view`), pose (0, 0, -2) m, 1.6 x 1.2 m, both eyes, source alpha (premultiplied). It reads the HUD swapchain, a 1280x960 `GL_SRGB8_ALPHA8` image set. Without the flag, or in a floating or dropped frame, no quad is submitted |
 
 An immersive frame is the whole view: its projection layer carries no
 source-alpha blend flag and no passthrough layer lies under it, and the
@@ -516,6 +517,24 @@ environment blend mode is OPAQUE (chosen from the runtime's list, not its
 first entry). Everything the picture does not cover is therefore black,
 and the swapchain image is cleared black before each blit. The floating
 screen keeps passthrough and the alpha blend.
+
+### The HUD layer in the app
+
+The quad holds the HUD of the picture shown. The unit's HUD SEI (UUID
+`h2recomp-hud` 00 00 00 01, a second SEI NAL beside the record; payload
+layout in `quest/app/src/main/cpp/record.h`) is read in `codec_feed`
+(`record_hud_payload`), kept by frame id and cut out of the bytes the
+decoder gets (`record_strip_hud`). `codec_update_texture` latches the
+picture and applies every payload up to its frame id, in order, to a
+1280x960 canvas (`hud_apply`: a `full` payload clears first, each tile is
+a QOI file at a pixel origin, decoded by `qoi_decode` and premultiplied
+in linear light), so a unit the decoder dropped still lands its tiles.
+`xr.c` uploads the canvas to the HUD swapchain image it acquires,
+whole, when that image is behind the canvas's generation (the swapchain
+rotates its images), rows flipped for GL. A held picture is resubmitted
+with the same canvas. `quest/test/record_test.c` pins the SEI,
+QOI and canvas; `quest/sim/questsim.c` writes the canvas as
+`<out>-hud.pam`.
 
 ### Overscan
 
