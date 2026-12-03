@@ -1388,7 +1388,7 @@ fn a_default_play_fits_the_guest_camera_and_renders_on_its_own_stream() {
 /// (docs/rewrites/sim-bridge/sim-render-split.md, "The scene thread").
 #[cfg(feature = "desktop-runtime")]
 #[test]
-fn the_scene_thread_runs_the_views_and_render_frames_chain_names_what_keeps_it_off() {
+fn the_scene_thread_runs_the_views_and_render_frames_chain_holds_only_the_frame_step() {
     let profile = super::compiled_render_hooks();
     let play = Case { coop_live: true, ..Case::full("") };
     let plan = registry_for_profile(&play, profile).build(&hooks::Base).unwrap();
@@ -1397,32 +1397,35 @@ fn the_scene_thread_runs_the_views_and_render_frames_chain_names_what_keeps_it_o
     let views = chain("RENDER_GAME_VIEWS").override_name();
     assert!(render_bridge::scene_executor::allows(&views), "{views}");
     let frame = chain("RENDER_FRAME");
-    assert!(frame.render_thread().is_err());
-    // Each hook in the chain with what keeps it off: after the body (the
-    // chain then calls the body through its shadow, a Rust continuation),
-    // or not context-only.
-    let line = |slot: &str, h: &hooks::Hook| format!("{slot} {}: {}", h.feature, h.label);
-    let mut blocking: Vec<String> = frame
-        .observe_before
-        .iter()
-        .chain(&frame.before)
-        .chain(&frame.implement)
-        .filter(|h| on(h.feature) && !h.context_only)
-        .map(|h| line("not context-only", h))
-        .chain(frame.after.iter().chain(&frame.observe_after).filter(|h| on(h.feature)).map(|h| line("after the body", h)))
-        .collect();
-    blocking.sort();
-    assert_eq!(
-        blocking,
-        [
-            "after the body frame-scene: frame_scene_seal",
-            "after the body map-slots: drop outdated map slots",
-            "after the body return-to-menu: hand back to the main menu's frames",
-            "not context-only agent-matchmaking: observe matchmaking lifecycle",
-            "not context-only bots: phantom pads",
-            "not context-only render-frame: render: the frame step",
-        ]
+    assert!(
+        !frame.needs_shadow(),
+        "nothing after the body: {:?}",
+        frame.after.iter().chain(&frame.observe_after).map(|h| h.feature).collect::<Vec<_>>()
     );
+    let refused: Vec<_> = frame
+        .render_thread()
+        .err()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|(h, _)| on(h.feature))
+        .map(|(h, _)| format!("{}: {}", h.feature, h.label))
+        .collect();
+    assert_eq!(refused, ["render-frame: render: the frame step"]);
+    // The moved features, each where it was relative to the frame step:
+    // the rumble item runs just before it, the sound service just after.
+    let at = |point: &str, kind: hooks::Kind, feature: &str, label: &str| {
+        plan.chains
+            .values()
+            .filter(|c| c.point.name == point)
+            .any(|c| c.hooks().any(|h| h.kind() == kind && h.feature == feature && h.label == label))
+    };
+    use hooks::Kind::{ObserveAfter, ObserveBefore};
+    assert!(at("LOOP_RUMBLE", ObserveAfter, "bots", "phantom pads"));
+    assert!(at("SOUND_UPDATE", ObserveBefore, "return-to-menu", "hand back to the main menu's frames"));
+    assert!(at("SOUND_UPDATE", ObserveBefore, "map-slots", "drop outdated map slots"));
+    // The seal is the last row at the frame step's exit, after the stores' leave rows.
+    let exit: Vec<_> = plan.render_rows.iter().filter(|r| r.at == hooks::render_rows::At::FrameEnd).collect();
+    assert_eq!(exit.last().map(|r| (r.feature, r.label)), Some(("frame-scene", "frame_scene_seal")));
 }
 
 /// Every rendering session holds the flare state in the render's store,

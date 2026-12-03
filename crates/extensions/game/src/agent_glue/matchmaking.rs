@@ -287,7 +287,10 @@ impl hooks::Feature for Observer {
         b.snapshot(hooks::SnapshotPolicy::Stateless);
         let frame = self.clone();
         b.raw()
-            .observe_before(&points::RENDER_FRAME, "observe matchmaking lifecycle", move |o| {
+            // A main-loop row (the rumble item, run just before the render
+            // with nothing between): the record is the agent's shared trace,
+            // which the scene thread may not write.
+            .observe_after(&points::LOOP_RUMBLE, "observe matchmaking lifecycle", move |o| {
                 let m = o.guest();
                 frame.lock().record(&*m, Event::Frame);
             })

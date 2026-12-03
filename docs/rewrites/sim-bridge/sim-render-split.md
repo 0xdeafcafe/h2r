@@ -210,18 +210,18 @@ Proof: `frame_world_ratchet::the_frame_names_no_table_the_tick_writes` (`render-
 
 The frame step's views can run on a thread of their own, `scene`, against a copy-on-write view of guest RAM: `render_bridge::scene_executor` ([second-executor.md](../../runtime/second-executor.md), "The scene thread"). The views' chain (`RENDER_GAME_VIEWS`, the frame step's alone) is on its allow list; anything else the views reach that is not generated code or a context-only chain is refused by name, the frame is not published, and three refusals in a session turn overlap off. Frames still run serially on the game thread: nothing launches one on `scene` yet.
 
-`RENDER_FRAME`'s own chain stays off it (`Chain::render_thread`). In a default play (`boot` test `the_scene_thread_runs_the_views_and_render_frames_chain_names_what_keeps_it_off`, a ratchet) its hooks are:
+`RENDER_FRAME`'s own chain stays off it (`Chain::render_thread`) for the frame step alone. In a default play (`boot` test `the_scene_thread_runs_the_views_and_render_frames_chain_holds_only_the_frame_step`) the chain holds that one hook; the others moved out of it, each still once a frame and in the place it had (the main loop runs the rumble item, then `RENDER_FRAME`, then the sound service, with nothing between):
 
-| Hook | Slot | What it needs |
+| Hook | Now at | Why it is there |
 |---|---|---|
-| `render-frame`: the frame step | implementation | stays on the game thread: it runs the world skip, the frame wait and the present, and calls the views, which are what move |
-| `frame-scene`: `frame_scene_seal` | observe after | the seal moves to the end of the views on `scene` (a render row at `At::End` or the scene thread's publish) |
-| `map-slots`: drop outdated map slots | observe after | a main-loop row: it reads guest memory and the VFS every few seconds, nothing of the frame |
-| `return-to-menu`: hand back to the main menu's frames | observe after | a main-loop row on the game thread (it counts presents, not the view) |
-| `agent-matchmaking`: observe matchmaking lifecycle | observe before | a main-loop row, or marked context-only: it only reads guest memory |
-| `bots`: phantom pads | before | a main-loop row: it writes the phantoms' pads into live RAM, which the scene thread may never do |
+| `render-frame`: the frame step | `RENDER_FRAME` (implementation) | stays on the game thread: it runs the world skip, the frame wait and the present, and calls the views, which are what move |
+| `frame-scene`: `frame_scene_seal` | render row, `At::FrameEnd`, observe after (last at the exit, after the stores' leave rows) | the frame step's exit: the same moment as after the body, and it also runs for a frame with no views |
+| `map-slots`: drop outdated map slots | `SOUND_UPDATE`, observe before | reads guest memory and the VFS every few seconds, nothing of the frame |
+| `return-to-menu`: hand back to the main menu's frames | `SOUND_UPDATE`, observe before | counts presents, not the view |
+| `agent-matchmaking`: observe matchmaking lifecycle | `LOOP_RUMBLE`, observe after | records into the agent's shared trace |
+| `bots`: phantom pads | `LOOP_RUMBLE`, observe after | writes the phantoms' pads into live RAM, which the scene thread may never do |
 
-Any one after the body refuses the whole chain, since the chain then calls its body through a shadow with a Rust continuation.
+Anything after the body refuses the whole chain, since the chain then calls its body through a shadow with a Rust continuation; a feature that needs a place around the render takes one of these rows rather than a hook on `RENDER_FRAME`.
 
 ## The proof
 

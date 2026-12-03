@@ -113,10 +113,10 @@ impl Feature for ReturnToMenu {
 
         let exit = Arc::clone(&state);
         let show = Arc::clone(&screen);
-        // This is the outer render entry on the game thread. The pipeline
-        // executes the original frame body on its fork.
-        b.raw().observe_after(
-            &points::RENDER_FRAME,
+        // A main-loop row on the game thread: the sound service follows the
+        // render with nothing between, and the render's chain stays free of it.
+        b.raw().observe_before(
+            &points::SOUND_UPDATE,
             "hand back to the main menu's frames",
             move |_| {
                 if exit
@@ -211,7 +211,7 @@ mod tests {
             "OPTIONS_QUEUE: observe_before [return-to-menu:show return-to-menu loading]"
         ));
         assert!(hooks.contains("GAME_ACTIVATE: original -> observe_after [return-to-menu:remember the active game mode]"));
-        assert!(hooks.contains("RENDER_FRAME: original -> observe_after [return-to-menu:hand back to the main menu's frames]"));
+        assert!(hooks.contains("SOUND_UPDATE: observe_before [return-to-menu:hand back to the main menu's frames]"));
     }
 
     #[test]

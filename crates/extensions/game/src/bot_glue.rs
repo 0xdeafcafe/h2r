@@ -1,7 +1,7 @@
 //! Bots (docs/live/bots/bots.md): the hooks around the `bots` crate.
 //!
 //! Every bot is a phantom peer ([`bots::phantom::global`],
-//! docs/live/bots/bots.md §5.1): before each `RENDER_FRAME`, while this console
+//! docs/live/bots/bots.md §5.1): before each `RENDER_FRAME` (after the rumble item), while this console
 //! hosts a pregame lobby (System Link or Xbox Live) or a multiplayer game,
 //! pending phantoms are written into the session as joining peers, so the
 //! lobby lists them and the game makes their players; each joined
@@ -169,8 +169,12 @@ impl hooks::Feature for Bots {
         );
         let reader = MapLoader::new(self.dir.clone());
         let diagnostics = Arc::clone(&self.diagnostics);
-        b.raw().before(
-            &points::RENDER_FRAME,
+        // A main-loop row: it writes live RAM, so it cannot sit in
+        // `RENDER_FRAME`'s chain (the scene thread, docs/rewrites/sim-bridge/
+        // sim-render-split.md, "The scene thread"). The loop runs the
+        // rumble item just before the render with nothing between.
+        b.raw().observe_after(
+            &points::LOOP_RUMBLE,
             "phantom pads",
             move |c| {
                 let _cpu = timeline::host::Subsystem::Bots.span();
@@ -178,7 +182,7 @@ impl hooks::Feature for Bots {
                 // A Live session made after the Clankers page was set gets
                 // its roster (docs/live/bots/bots.md stage 6c), and a
                 // Clankermatch lobby its bots.
-                let rt = Arc::clone(c.ctx.runtime());
+                let rt = Arc::clone(c.runtime);
                 crate::clankers::frame(
                     f,
                     || {
@@ -219,7 +223,7 @@ impl hooks::Feature for Bots {
                     },
                 );
                 if phantoms.is_empty() {
-                    return Ok(Flow::Continue);
+                    return;
                 }
                 let mut mem = rt.memory();
                 load_map_data(&map, &reader, &mem);
@@ -255,7 +259,6 @@ impl hooks::Feature for Bots {
                         said.players = players;
                     }
                 }
-                Ok(Flow::Continue)
             },
         );
 

@@ -1174,8 +1174,16 @@ impl Feature for FrameSceneStep {
             "begin the frame scene",
             move |rt, _| begin(&*rt.memory(), present.as_ref()),
         );
-        b.raw()
-            .observe_after(&points::RENDER_FRAME, "frame_scene_seal", |_| seal());
+        // The frame step's exit, after the present and the render-private
+        // stores' `leave` rows (an observe-after runs last at an `At`), so
+        // `RENDER_FRAME`'s chain has nothing after its body
+        // (docs/rewrites/sim-bridge/sim-render-split.md, "The scene thread").
+        b.render_row(
+            hooks::render_rows::At::FrameEnd,
+            hooks::Kind::ObserveAfter,
+            "frame_scene_seal",
+            |_, _| seal(),
+        );
         Ok(())
     }
 }
