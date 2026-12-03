@@ -285,6 +285,18 @@ pub fn to_world(rig: f32, v: [f32; 3]) -> [f32; 3] {
     [r[0] * v[0] - f[0] * v[2], r[1] * v[0] - f[1] * v[2], v[1]]
 }
 
+/// The right hand's gun frame in the world through the rig heading `rig`:
+/// the grip's offset from the retail camera (world units, the placement
+/// [`HandAim::step`] casts its ray from) and the aim pose's forward and up
+/// axes. What the first-person gun is moved to
+/// (`native_render::hand_pose`).
+pub fn gun_frame(rig: f32, grip_p: [f32; 3], aim_q: [f32; 4]) -> ([f32; 3], [f32; 3], [f32; 3]) {
+    let offset = scale(to_world(rig, grip_p), 1.0 / WORLD_UNIT_M);
+    let forward = to_world(rig, rotate(aim_q, [0.0, 0.0, -1.0]));
+    let up = to_world(rig, rotate(aim_q, [0.0, 1.0, 0.0]));
+    (offset, forward, up)
+}
+
 fn rotate(q: [f32; 4], v: [f32; 3]) -> [f32; 3] {
     let n = q.iter().map(|x| x * x).sum::<f32>().sqrt();
     let q = if n > 1e-6 { q.map(|x| x / n) } else { [0.0, 0.0, 0.0, 1.0] };
@@ -341,6 +353,27 @@ mod tests {
     use super::*;
 
     const ID: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
+
+    #[test]
+    fn the_gun_frame_is_where_the_hand_ray_starts_and_points() {
+        let mut h = HandAim::new();
+        let f = frame();
+        let mut seen = None;
+        let out = h.step(&f, |origin, dir| {
+            seen = Some((origin, dir));
+            None
+        });
+        let (origin, dir) = seen.unwrap();
+        let (offset, forward, up) = gun_frame(out.rig, f.aim_p, f.aim_q);
+        for i in 0..3 {
+            assert!((f.camera[i] + offset[i] - origin[i]).abs() < 1e-5, "the gun is at the ray's start");
+            assert!((forward[i] - dir[i]).abs() < 1e-3, "and points along it");
+        }
+        assert!((up[2] - 1.0).abs() < 1e-5, "an upright hand is upright in the world");
+        // Turned by the rig: the forward axis follows the heading.
+        let (_, turned, _) = gun_frame(std::f32::consts::FRAC_PI_2, f.aim_p, f.aim_q);
+        assert!((turned[1] - 1.0).abs() < 1e-5, "{turned:?}");
+    }
 
     fn frame() -> Frame {
         Frame {

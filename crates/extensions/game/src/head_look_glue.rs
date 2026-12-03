@@ -94,7 +94,7 @@ impl Feature for HeadLookGlue {
             .after("overtake head look past the window's edge", move |c| {
                 overtake(&c.ctx);
                 chase_swing(&c.ctx);
-                aim_distance(&c.ctx);
+                reticle_point(&c.ctx);
                 view_state(&c.ctx);
                 Ok(())
             })
@@ -168,23 +168,23 @@ fn chase_swing(c: &hooks::TickCtx) {
     }
 }
 
-/// One tick's firing-ray distance for the headset's reticle
+/// One tick's landing point of the next shot for the headset's reticle
 /// (docs/extensions/game/vr-head-look.md, "HUD in the headset"): player
-/// 0's aim ray cast through the collision entry the shot aim casts
-/// through ([`crate::aim_hit`]), its hit distance or infinity for a miss
-/// handed to the renderer's reticle. Nothing without a headset pose; with
-/// no unit or a declined cast the reticle stands at its stub distance.
+/// 0's shot ([`crate::aim_hit::shot`]) cast through the collision entry the
+/// shot aim casts through ([`crate::aim_hit::point`]). Nothing without a
+/// headset pose; with no unit or a declined cast the reticle stands at its
+/// stub distance.
 #[cfg(feature = "gpu")]
-fn aim_distance(c: &hooks::TickCtx) {
+fn reticle_point(c: &hooks::TickCtx) {
     if !native_render::immersive::present() {
         return;
     }
-    let distance = crate::aim_hit::distance(&mut c.memory(), 0);
-    native_render::immersive::set_aim_distance(distance);
+    let point = crate::aim_hit::point(&mut c.memory(), 0);
+    native_render::immersive::set_aim_point(point);
 }
 
 #[cfg(not(feature = "gpu"))]
-fn aim_distance(_: &hooks::TickCtx) {}
+fn reticle_point(_: &hooks::TickCtx) {}
 
 /// What the headset's cameras need of the game each tick: whether a
 /// cinematic plays (the eyes ride the game camera, no scope) and whether

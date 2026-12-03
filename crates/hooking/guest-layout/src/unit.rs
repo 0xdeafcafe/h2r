@@ -44,6 +44,13 @@ crate::layout! {
         /// Forward, left and up throttle from the unit control record
         /// (`0x000c6dfc`, filled for actors at `0x001e4403`).
         THROTTLE throttle @ 0x1b0: [f32; 3],
+        /// The shot assist's target object (the action's `+0x34` word, copied
+        /// at `0x187074`; sim-players apply.rs), or none: what the shot aim
+        /// `0x1a4c00` bends toward and the reticle goes red for.
+        SHOT_ASSIST_TARGET shot_assist_target @ 0x1c8: Datum,
+        /// The shot assist's primary score, 0 to 1 (record `+0x1c`): the
+        /// weight the shot aim blends the target direction in with.
+        SHOT_ASSIST_SCORE shot_assist_score @ 0x1e4: f32,
         /// The seat in the vehicle it rides (-1 none). Confirmed: the
         /// enter-vehicle routine (`0x000ea1f0`) stores it (`0x000ea405`).
         SEAT seat @ 0x1fc: i16,

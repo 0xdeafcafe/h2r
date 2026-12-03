@@ -65,13 +65,21 @@ pub struct System {
 /// `p' = Vd⁻¹ Vs p`. Drawing `p` through `P Vd (Vd⁻¹ Vs) = P Vs` is this
 /// camera, with the billboard axes and eye it implies: the system rides with
 /// the gun exactly as the gun does.
-pub fn first_person_camera(sealed: &RenderCamera, drawn: &RenderCamera) -> RenderCamera {
-    RenderCamera {
-        position: sealed.position,
-        forward: sealed.forward,
-        up: sealed.up,
-        ..*drawn
-    }
+///
+/// With the gun at the hand (`gun_inverse`, [`crate::hand_pose`]) the
+/// births ride with the gun's move too: the pose is seen through the
+/// inverse of the transform that moved the gun, `p' = X p` drawn as
+/// `Vs (X⁻¹ p')`.
+pub fn first_person_camera(
+    sealed: &RenderCamera,
+    drawn: &RenderCamera,
+    gun_inverse: Option<&frame_scene::NodeMatrix>,
+) -> RenderCamera {
+    let (position, forward, up) = match gun_inverse {
+        Some(inv) => (inv.point(sealed.position), inv.vector(sealed.forward), inv.vector(sealed.up)),
+        None => (sealed.position, sealed.forward, sealed.up),
+    };
+    RenderCamera { position, forward, up, ..*drawn }
 }
 
 /// What the game published for the frame, in draw order.
@@ -189,7 +197,7 @@ mod tests {
         // A muzzle flash placed once per tick, at the gun's marker under the
         // sealed camera.
         let flash = marker(&sealed);
-        let placed = first_person_camera(&sealed, &drawn);
+        let placed = first_person_camera(&sealed, &drawn, None);
         let (got, gun) = (ndc(&placed, flash), ndc(&drawn, marker(&drawn)));
         for i in 0..3 {
             assert!((got[i] - gun[i]).abs() <= 1e-4 * gun[i].abs().max(1.0), "{i}: {got:?} {gun:?}");
@@ -201,7 +209,7 @@ mod tests {
         let v = view(&placed);
         assert_eq!(v.eye[..3], placed.position);
         // The lens is the drawn one: the same camera gives itself.
-        assert_eq!(first_person_camera(&drawn, &drawn), drawn);
+        assert_eq!(first_person_camera(&drawn, &drawn, None), drawn);
     }
 
     #[test]
@@ -227,13 +235,13 @@ mod tests {
         let (drawn, placed) = (eyes(&base, &pose), eyes(&sealed, &pose));
         let (flash, gun) = (marker(&sealed), marker(&base));
         for n in 0..2 {
-            let got = ndc(&first_person_camera(&placed[n], &drawn[n]), flash);
+            let got = ndc(&first_person_camera(&placed[n], &drawn[n], None), flash);
             let want = ndc(&drawn[n], gun);
             for i in 0..3 {
                 assert!((got[i] - want[i]).abs() <= 1e-4 * want[i].abs().max(1.0), "eye {n} {i}: {got:?} {want:?}");
             }
             // The sealed pose with no eye offset under the eye's lens misses.
-            let off = ndc(&first_person_camera(&sealed, &drawn[n]), flash);
+            let off = ndc(&first_person_camera(&sealed, &drawn[n], None), flash);
             assert!((off[0] - want[0]).abs() > 1e-3 || (off[1] - want[1]).abs() > 1e-3, "eye {n}: {off:?} {want:?}");
         }
     }

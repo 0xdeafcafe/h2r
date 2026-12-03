@@ -324,6 +324,7 @@ impl ParticleStage {
         let first_person_uniform = uniform(&particle_set::first_person_camera(
             self.sealed.as_ref().unwrap_or(&self.camera),
             &self.camera,
+            crate::hand_pose::gun_inverse().as_ref(),
         ));
         let slot = held_for(device);
         let mut held = slot.lock().unwrap_or_else(|e| e.into_inner());

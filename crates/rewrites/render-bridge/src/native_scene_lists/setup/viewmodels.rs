@@ -13,6 +13,11 @@ use scene_extract::GuestRead;
 /// 15 of its sorted pass `0x00040870`, where the shield overlays draw.
 pub const FIRST_PERSON_ITEM_LAYERS: [u8; 5] = [1, 8, 20, 7, SORTED_LAYER];
 
+/// The render record's flag bit 11: the arms' and weapon's records keep the
+/// auxiliary depth (`sections::prepare`, the first-person row's byte `+8`);
+/// the look-down body's record does not. Only the former move to the hand.
+const MOVED_WITH_GUN: u32 = 1 << 11;
+
 /// The transparents' layer, drawn at its template's level 0 (`0x00040fbe`).
 const SORTED_LAYER: u8 = 15;
 
@@ -114,6 +119,11 @@ fn extract(
     let selected = items::mounted_records(&scratch, 0, parts)
         .map_err(|_| Refusal::ObjectModel(ObjectModelRefusal::FirstPersonItems))?;
     let mem = crate::native_world::Mem(&mut scratch);
+    // The gun at the right hand (`native_render::hand_pose`): the arms'
+    // and weapon's nodes and rows move rigidly before any layer item copies
+    // them, so layers 1 and 3 keep their rows bit-equal. The look-down body
+    // (a record without bit 11) stays on the unit.
+    let gun = native_render::hand_pose::current(&camera);
     let mut last = None;
     let mut candidates = Vec::new();
     // The shaders each object's parts draw with: the names their animated
@@ -142,6 +152,8 @@ fn extract(
                 record: part.record,
             }));
         };
+        let flags = mem.read_u32(address).ok_or(Refusal::Layout)?;
+        let at_hand = gun.filter(|_| flags & MOVED_WITH_GUN != 0);
         let (instance, lighting) = match last {
             Some((previous, id, lighting)) if previous == (model, handle) => (id, lighting),
             _ => {
@@ -159,6 +171,9 @@ fn extract(
                 if let (Some(lighting), Some(of)) = (object.lighting.as_mut(), shaders.get(&handle)) {
                     super::functions::give(m, scene.tags, of, lighting);
                 }
+                if let Some(x) = &at_hand {
+                    native_render::hand_pose::apply_nodes(x, &mut object.nodes);
+                }
                 let id = builder.push_instance(InstanceInput {
                     key: InstanceKey(handle), model, definition: object.definition,
                     nodes: &object.nodes, sphere: object.sphere, lighting: object.lighting, defaults: object.defaults,
@@ -167,14 +182,16 @@ fn extract(
                 (id, object.lighting)
             }
         };
-        let flags = mem.read_u32(address).ok_or(Refusal::Layout)?;
         let key = ItemKey { record: part.record, shader: part.shader,
             section: ((mem.read_u32(address + object_nodes::RECORD_KEY).ok_or(Refusal::Layout)? >> 9) & 0x1ff) as u16,
             part: u8::try_from(part.part).map_err(|_| Refusal::Layout)?, implementation: object_nodes::record_implementation(flags) };
         let section = parts.get(&model).and_then(|sections| sections.get(usize::from(key.section)))
             .ok_or(Refusal::ObjectModel(ObjectModelRefusal::FirstPersonItems))?;
-        let rows = object_nodes::node_rows(&mem, address)
+        let mut rows = object_nodes::node_rows(&mem, address)
             .map_err(|_| Refusal::Palette(PaletteRefusal::NodeRows { record: address }))?;
+        if let Some(x) = &at_hand {
+            native_render::hand_pose::apply_rows(x, &mut rows);
+        }
         if part.layers & (1 << 3) != 0 {
             let (flags, subparts) = object_walk::mounted_layer_part(&mem, 3, address, key, section).map_err(|_| {
                 Refusal::ObjectModel(ObjectModelRefusal::FirstPersonLayer {

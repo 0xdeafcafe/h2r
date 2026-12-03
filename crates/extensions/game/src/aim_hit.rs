@@ -1,8 +1,9 @@
-//! The firing ray's hit distance for the headset's reticle
-//! (docs/extensions/game/vr-head-look.md, "HUD in the headset"): each tick
-//! the player unit's aim ray is cast through the collision entry the game
-//! casts its shots through, and its distance goes to
-//! `native_render::immersive::set_aim_distance`; a miss is infinity.
+//! Where the headset's reticle stands (docs/extensions/game/vr-head-look.md,
+//! "HUD in the headset"): each tick the shot the player's unit fires next
+//! ([`shot`]: the unit's eye, the player control's facing, the shot-assist
+//! bend) is cast through the collision entry the game casts its shots
+//! through, and the landing point goes to
+//! `native_render::immersive::set_aim_point`; a miss is the direction alone.
 //!
 //! **What retail casts.** The shot aim `0x001a4c00` (called by the barrel
 //! fire `0x00104150`) casts its obstruction ray at `0x001a4ed7` through
@@ -119,6 +120,73 @@ pub fn ray_from(mem: &dyn GuestMemory, user: u32, start: [f32; 3], dir: [f32; 3]
     Ok(Ray::new(start, dir, mem.f32(RAY_SCALE)?, mem.u32(RAY_MASK)?, root.0))
 }
 
+/// A unit vector for a facing: radians, +yaw turns left from +x, +pitch up.
+/// The player control's `E+0x10/+0x14` are this pair, and the retail
+/// camera and the unit's aim follow them.
+pub fn facing_dir(yaw: f32, pitch: f32) -> [f32; 3] {
+    let (sy, cy) = yaw.sin_cos();
+    let (sp, cp) = pitch.sin_cos();
+    [cp * cy, cp * sy, sp]
+}
+
+fn unit(v: [f32; 3]) -> Option<[f32; 3]> {
+    let len = v.iter().map(|x| x * x).sum::<f32>().sqrt();
+    (len.is_finite() && len > 1e-6).then(|| v.map(|x| x / len))
+}
+
+/// The shot aim's blend (`0x1a4c00`, `sim_players::seats::aim::blend_shot`):
+/// `dir * (1 - weight) + toward * weight`, normalised. The weight is the
+/// shot assist's primary score; a weight of 0 (or a blend that cancels out)
+/// leaves `dir`.
+pub fn blend_toward(dir: [f32; 3], toward: [f32; 3], weight: f32) -> [f32; 3] {
+    let w = if weight.is_finite() { weight.clamp(0.0, 1.0) } else { 0.0 };
+    unit([0, 1, 2].map(|i| dir[i] * (1.0 - w) + toward[i] * w)).unwrap_or(dir)
+}
+
+/// The shot the local `user`'s unit fires at its next simulation step: from
+/// the unit's eye (the shot's origin) along the player control's facing,
+/// the direction the action carries into the unit's aim, bent toward the
+/// shot-assist target by its score. The facing is read from the player
+/// control, not from the unit's aiming vector (`+0x168`), which still holds
+/// the previous step's until the action is applied. `assisted` is true when
+/// a target bent the direction.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Shot {
+    pub origin: [f32; 3],
+    pub dir: [f32; 3],
+    pub assisted: bool,
+}
+
+pub fn shot(mem: &dyn GuestMemory, user: u32) -> Result<Option<Shot>, MemFault> {
+    let base = mem.u32(crate::touch_glue::PLAYER_CONTROL)?;
+    if base == 0 {
+        return Ok(None);
+    }
+    let pc = base.wrapping_add(crate::touch_glue::PC_HEADER + crate::touch_glue::PC_STRIDE * user);
+    let unit_handle = DatumHandle(mem.u32(pc + crate::touch_glue::PC_UNIT)?);
+    let Some((_, body)) = objects::get(mem, unit_handle)? else { return Ok(None) };
+    let Some(origin) = crate::h1_hud_text::weapon::origin::eye(mem, unit_handle)? else { return Ok(None) };
+    let (yaw, pitch) = (mem.f32(pc + crate::touch_glue::PC_YAW)?, mem.f32(pc + crate::touch_glue::PC_PITCH)?);
+    if !(yaw.is_finite() && pitch.is_finite()) {
+        return Ok(None);
+    }
+    let dir = facing_dir(yaw, pitch);
+    let target = DatumHandle(mem.u32(body.addr + Unit::SHOT_ASSIST_TARGET.offset)?);
+    let score = mem.f32(body.addr + Unit::SHOT_ASSIST_SCORE.offset)?;
+    if target.0 != u32::MAX && target.0 != 0 && score.is_finite() && score > 0.0 {
+        if let Some((_, tbody)) = objects::get(mem, target)? {
+            let at = match crate::h1_hud_text::weapon::origin::eye(mem, target)? {
+                Some(p) => p,
+                None => tbody.position(mem)?,
+            };
+            if let Some(to) = unit([0, 1, 2].map(|i| at[i] - origin[i])) {
+                return Ok(Some(Shot { origin, dir: blend_toward(dir, to, score), assisted: true }));
+            }
+        }
+    }
+    Ok(Some(Shot { origin, dir, assisted: false }))
+}
+
 /// The unit body's zoom level byte: `0xff` when the weapon is not zoomed,
 /// 0 for the first zoom (`0xc6e51` writes the level the control asks for;
 /// docs/game/notes/2026-11-26-bots-detail.md).
@@ -150,15 +218,18 @@ pub fn cinematic(mem: &dyn GuestMemory) -> Result<bool, MemFault> {
     Ok(globals != 0 && mem.u8(globals + layout::CINEMATIC_IN_PROGRESS)? != 0)
 }
 
-/// The reticle's distance for local `user` now: `Some(infinity)` for a
-/// miss, `None` when there is no ray or the planner declines it.
+/// Where local `user`'s next shot lands, for the reticle: the [`shot`]
+/// cast read-only through the firing ray's collision entry. `None` when
+/// there is no unit or the planner declines the cast.
 #[cfg(feature = "gpu")]
-pub fn distance(mem: &mut runtime::ffi::MemoryGuard<'_>, user: u32) -> Option<f32> {
+pub fn point(mem: &mut runtime::ffi::MemoryGuard<'_>, user: u32) -> Option<native_render::immersive::AimPoint> {
     if mem.has_trap() {
         return None;
     }
-    let ray = ray(&**mem, user).ok().flatten()?;
-    cast(mem, &ray)
+    let shot = shot(&**mem, user).ok().flatten()?;
+    let ray = ray_from(&**mem, user, shot.origin, shot.dir).ok().flatten()?;
+    let distance = cast(mem, &ray)?;
+    Some(native_render::immersive::AimPoint { origin: shot.origin, dir: unit(shot.dir)?, distance })
 }
 
 /// The hit distance of `ray` (infinity for a miss), cast read-only through
@@ -205,6 +276,40 @@ mod tests {
         assert_eq!(Ray::new([0.0; 3], [f32::NAN, 0.0, 1.0], 50.0, 0, 0), None);
         assert_eq!(Ray::new([0.0; 3], [0.0, 0.0, 1.0], 0.0, 0, 0), None);
         assert_eq!(Ray::new([f32::INFINITY, 0.0, 0.0], [0.0, 0.0, 1.0], 5.0, 0, 0), None);
+    }
+
+    fn near(a: [f32; 3], b: [f32; 3]) -> bool {
+        a.iter().zip(&b).all(|(x, y)| (x - y).abs() < 1e-5)
+    }
+
+    #[test]
+    fn the_facing_hand_aim_writes_is_the_direction_the_reticle_casts() {
+        // Hand aim writes `angles(eye, point)` into the player control; the
+        // reticle reads the facing back as the shot's direction, so the eye
+        // ray passes through the point hand aim chose.
+        let eye = [10.0, -4.0, 1.5];
+        for point in [[30.0, -4.0, 1.5], [2.0, 20.0, 9.0], [-5.0, -30.0, -2.0], [10.0, -4.0, 40.0]] {
+            let (yaw, pitch) = input::hand_aim::angles(eye, point);
+            let want = unit([0, 1, 2].map(|i| point[i] - eye[i])).unwrap();
+            assert!(near(facing_dir(yaw, pitch), want), "{point:?}");
+        }
+    }
+
+    #[test]
+    fn the_assisted_direction_is_the_shot_aims_linear_blend() {
+        let (dir, to) = ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0]);
+        assert!(near(blend_toward(dir, to, 0.0), dir), "no score, no bend");
+        assert!(near(blend_toward(dir, to, 1.0), to), "a full score aims at the target");
+        let half = std::f32::consts::FRAC_1_SQRT_2;
+        assert!(near(blend_toward(dir, to, 0.5), [half, half, 0.0]));
+        // Out-of-range and non-numeric scores clamp or are ignored; a blend
+        // that cancels out keeps the aim.
+        assert!(near(blend_toward(dir, to, 7.0), to));
+        assert!(near(blend_toward(dir, to, f32::NAN), dir));
+        assert!(near(blend_toward(dir, [-1.0, 0.0, 0.0], 0.5), dir));
+        // The bend moves the aim toward the target and never past it.
+        let bent = blend_toward(dir, to, 0.3);
+        assert!(bent[1] > 0.0 && bent[1] < blend_toward(dir, to, 0.6)[1]);
     }
 
     #[test]

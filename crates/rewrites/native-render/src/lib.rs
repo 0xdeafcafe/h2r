@@ -76,6 +76,7 @@ pub mod fog_gpu;
 #[cfg(feature = "gpu")]
 pub mod frame_graph;
 pub mod head_seal;
+pub mod hand_pose;
 pub mod immersive;
 #[cfg(feature = "gpu")]
 pub mod hud_layer;

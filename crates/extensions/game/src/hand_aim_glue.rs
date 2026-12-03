@@ -99,6 +99,8 @@ fn release(st: &mut State, live: &AtomicBool) {
     live.store(false, Ordering::Relaxed);
     #[cfg(feature = "gpu")]
     native_render::immersive::set_rig(None);
+    #[cfg(feature = "gpu")]
+    native_render::hand_pose::set_gun_hand(None);
     input::hand_aim::set_pad(None, Instant::now());
 }
 
@@ -199,6 +201,11 @@ fn tick(c: &hooks::TickCtx, st: &mut State, live: &AtomicBool) {
     match out {
         Some(out) => {
             st.last = Some(now);
+            // The shot's landing point from the facing just written (the
+            // head-look row earlier this tick cast the previous one).
+            immersive::set_aim_point(crate::aim_hit::point(&mut m, 0));
+            let (offset, forward, up) = input::hand_aim::gun_frame(out.rig, hand.grip.p, hand.aim.q);
+            native_render::hand_pose::set_gun_hand(Some(native_render::hand_pose::GunHand { offset, forward, up }));
             live.store(true, Ordering::Relaxed);
             immersive::set_rig(Some(out.rig));
             input::hand_aim::set_pad(Some(input::hand_aim::PadAdjust { rotate: out.rotate }), now);

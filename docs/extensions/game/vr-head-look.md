@@ -253,22 +253,28 @@ zooms only inside its ring while the weapon is zoomed (`native-render/src/immers
 |---|---|
 | Plane | `HUD_WIDTH_M` x `HUD_HEIGHT_M` (1.6 x 1.2 m), `HUD_DISTANCE_M` (2 m) ahead of the head and facing it. `hud_plane` puts its four corners through each eye's pose and field of view into that eye's clip rectangle, so the two eyes see the disparity of a surface at 2 m (64 mm IPD: 0.032 clip units at 45 degrees) |
 | Placement | `walk_eyes` sets both eyes' `HudPlacement` (`set_hud`) and the eye being walked (`set_eye`); the overlay stage reads `hud_placement()` and moves the items of the HUD slot with `place_hud`: the 640x480 canvas lands on the plane's rectangle (`HudPlacement::fit`), composed after the HUD group's own fit, clips moved with their items. The fade and UI slots stay full-eye |
-| Reticle | the widget at the centre anchor is marked (`OverlayItem::reticle`, set in `hud_native::draw_widget`). `reticle_ndc` projects the world point of the firing ray (the retail aim camera's ray, `aim_distance` world units out; a miss, `f32::INFINITY`, is the direction alone) through each eye, and `HudPlacement::reticle_shift` moves the art from the plane's centre to it: the reticles converge at the hit distance, and at infinity they coincide |
+| Reticle | the widget at the centre anchor is marked (`OverlayItem::reticle`, set in `hud_native::draw_widget`). `reticle_ndc` projects the shot's landing point (`immersive::AimPoint`: the shot's origin, its assisted direction and the distance to the first hit; a miss, `f32::INFINITY`, is the direction alone) through each eye, and `HudPlacement::reticle_shift` moves the art from the plane's centre to it: the reticles converge at the hit distance, and at infinity they coincide. The point is not on the retail camera's ray: the shot starts at the unit's eye, not the camera, and the assist bends it |
 | Floating | no pose means no `HudPlacement` (`hud_placement()` is `None`): the overlay pass is the same code path and draws what it drew before |
 | Layered | in a layered frame ([The HUD layer](#the-hud-layer-mac-side)) the plane carries only the reticle and the tracked markers; the panels are on the HUD layer |
 
-Aim hit. `game::aim_hit` casts the player unit's firing ray each tick
-(`head_look_glue`'s tick row, only with a pose held) and hands its hit
-distance to `immersive::set_aim_distance`; a miss is infinity. The ray is
-the one the shot aim `0x001a4c00` casts at `0x001a4ed7` through collision
-entry J `0x001697c0` (`engine::sim_seats::aim::shot`): start the unit's
-sight point (`0x000cafc0`, `h1_hud_text::weapon::origin::eye`), delta the
-unit's aiming vector (`unit +0x168`) times the float at `0x0045dd60`,
-flags the immediate at `0x001a4ece`, and the unit's root handle's low word
-ignored. It runs read-only through `sim_collision::queries::abi::query::trace`
-(the planner `collision.trace` runs), so the simulation sees nothing. With
-no unit, or a cast the planner declines (a logged `aim_hit` error), the
-reticle stands `AIM_STUB` (30 world units) along the aim ray.
+Aim hit. `game::aim_hit::shot` is the shot the player's unit fires at its
+next simulation step, and `aim_hit::point` casts it and hands the landing
+point to `immersive::set_aim_point` (`head_look_glue`'s tick row, only with a
+pose held; hand aim's row sets it again after it writes the facing, so the
+point is never one tick behind). The shot:
+
+| Part | Source |
+|---|---|
+| Origin | the unit's sight point (`0x000cafc0`, `h1_hud_text::weapon::origin::eye`), the shot's own origin, not the camera's position |
+| Direction | the player control's facing (`E+0x10/+0x14`, `aim_hit::facing_dir`): what the action carries into the unit's aiming vector (`unit +0x168`) at the next step. The unit's aim itself still holds the previous step's, which is why the reticle was a tick behind the camera |
+| Assist | with a shot-assist target in the unit (`Unit::SHOT_ASSIST_TARGET`, `+0x1c8`) and a primary score above 0 (`Unit::SHOT_ASSIST_SCORE`, `+0x1e4`), the direction is blended toward the target's point by the score and normalised (`aim_hit::blend_toward`), as the shot aim `0x001a4c00` blends the obstruction ray and the target (`sim_players::seats::aim::blend_shot`). The target's point is its unit eye, else its position |
+| Cast | the ray the shot aim casts at `0x001a4ed7` through collision entry J `0x001697c0`: delta the direction times the float at `0x0045dd60`, flags the immediate at `0x001a4ece`, the unit's root handle's low word ignored; read-only through `sim_collision::queries::abi::query::trace` (the planner `collision.trace` runs), so the simulation sees nothing |
+
+With no unit, or a cast the planner declines (a logged `aim_hit` error), the
+reticle stands `AIM_STUB` (30 world units) along the retail camera's ray. The
+blend is our reading of `0x1a4c00`, not the shot itself: the shot's own
+target point (`0x1a6a80`) and bend clamp are not ported, so a prediction that
+misses the fired shot is a bug in `blend_toward`'s inputs, not a second aim.
 
 Markers. A navpoint's arrow and outline and a waypoint marker are guest
 quads (`OverlayKind::Navpoint`, `Waypoint`); `HudTagQuad::tracked` marks
@@ -292,7 +298,7 @@ unless zoomed and not in a cinematic. The camera's narrowed field alone
 never makes a ring (a narrower field-of-view row narrows it too);
 `zoom_of` only gives the magnification, read against the unzoomed 70
 degree horizontal view. `scopes` is the ring per eye (`SCOPE_RING_RAD`
-about the reticle's world point, `scope_at` at `aim_distance`), so the
+about the reticle's world point, `scope_at` at the `AimPoint`), so the
 reticle stays at each ring's centre, and `Scope::lens` the eye's lens
 magnified by the zoom about that centre: inside the ring the zoomed lens,
 outside the unzoomed eye (`seen`). `walk_eyes` draws each eye unzoomed,
@@ -630,12 +636,48 @@ tick row (after touch_glue and the head-look overtake):
 | Body follows the hand | the hand's heading from the rig (yaw, from the filtered aim direction) inside 30 degrees turns nothing. Past it the rig turns toward the hand at a rate that rises by smoothstep from 0 at the edge to 45 degrees a second 30 degrees beyond it, and a tick never turns more than the hand's excess over the edge, so it never overshoots. The view follows the rig, so the turn is continuous. A hand pointing straight up or down has no heading and turns nothing. The zone, the ease width and the cap are `FOLLOW_ZONE_DEG`, `FOLLOW_EASE_DEG` and `FOLLOW_MAX_DEG_S` in `input::hand_aim` (`follow_turn`) |
 | Left stick | moves along the body: rotated by (rig heading minus aim heading) before the game reads it, so forward is where the body faces, not where the head or hand points |
 | Off | no hands or an unusable right hand, no headset pose, a vehicle seat, a chase camera, a cinematic, or look locked: the rig and the pad adjustment are released and today's behaviour returns; turning on again reseeds |
-| Arms | rigid with the gun in the retail camera frame, as today |
+| Gun | drawn at the right hand ([The gun at the hand](#the-gun-at-the-hand)); the arms are rigid with it |
 | Determinism | the game's input is the pad (centred right stick) and the yaw/pitch write, both ahead of the action; the hand ray's cast is read-only (its own `CollisionWorld`); with no hands posted nothing is written. A snapshot is refused while hand aim is live (host input outside the pad record) |
 
-Not built here (later stages of the design): the gun drawn at the hand, the
-reticle at the assisted hit point, a VR aim-assist level, smooth turn and
-move-by-hand settings (`input::hand_aim::Turn::Smooth` exists, with no row).
+Not built here (later stages of the design): a VR aim-assist level, smooth
+turn and move-by-hand settings (`input::hand_aim::Turn::Smooth` exists, with
+no row).
+
+Why the reticle, the bullet and the gun agree. The bullet leaves the unit's
+eye along the facing hand aim writes, bent by the assist; the reticle is the
+cast of that same shot (`aim_hit::point`), seen from each eye; the gun is
+drawn at the hand whose ray chose the facing. The hand ray and the eye ray
+meet at the hit point `P` (the convergence above), so the muzzle, the reticle
+and the bullet's landing are the one point `P` unless the assist bends the
+shot, and then the reticle shows the bend.
+
+### The gun at the hand
+
+Render only (`native_render::hand_pose`; the guest's first-person pose, the
+sim and the shot are untouched). Each live hand-aim tick publishes the right
+hand (`hand_pose::set_gun_hand`: the grip's offset from the retail camera and
+the aim pose's forward and up axes in the world, `input::hand_aim::gun_frame`).
+The first person's extract (`render_bridge` `viewmodels::extract`) moves every
+node and palette row of the arms' and weapon's records (record flag bit 11)
+by `X = W * T(-G) * C^-1`, before any layer item copies the rows, so layers
+1 and 3 keep their rows bit-equal:
+
+| Term | Meaning |
+|---|---|
+| `C` | the retail camera frame the guest composed the rows with |
+| `G` | `GRIP_IN_CAMERA`, where the retail viewmodel's grip sits in that frame (forward 0.13, left -0.05, up -0.06 world units): the recoil, reload and melee animations stay relative to it |
+| `W` | the hand: its position (the same placement the hand ray starts from) with the aim pose's orientation, roll included |
+
+The grip lands on the hand, so the gun is at the arm's length the controller
+is held at, not at the flat-screen viewmodel's offset.
+
+| Case | Behaviour |
+|---|---|
+| Look-down body | a record without bit 11 stays on the unit |
+| Muzzle flash | its births follow: `particle_set::first_person_camera` sees the pose through the inverse of the newest `X` |
+| Tracers | not at the hand: the projectile starts at the unit's muzzle, up to about 0.3 m from the hand for the first metres |
+| Dual wield | the left gun stays rigid in the right hand's frame |
+| No hand posted | `X` is absent and the retail pose draws |
 
 ### World scale
 

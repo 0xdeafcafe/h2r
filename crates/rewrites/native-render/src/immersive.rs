@@ -23,8 +23,8 @@
 //!   per-eye extent ([`set_eye_extent`], 1920x1920), not the window's.
 //! - **The HUD.** [`hud_plane`]: the retail HUD art on a head-locked plane
 //!   [`HUD_DISTANCE_M`] ahead, each eye projecting it through its own lens
-//!   and pose; [`reticle_ndc`]: the reticle at the firing ray's world hit
-//!   point per eye ([`set_aim_distance`]); [`scope`]: the zoomed lens
+//!   and pose; [`reticle_ndc`]: the reticle at the world point the shot
+//!   lands, assist included ([`AimPoint`], [`set_aim_point`]); [`scope`]: the zoomed lens
 //!   inside the scope ring only. [`HudPlacement`] is what the overlay
 //!   stage reads for the eye being walked ([`hud_placement`]).
 //! - **The gather.** [`cover`] is one camera whose frustum holds both
@@ -46,7 +46,7 @@ pub const HUD_WIDTH_M: f32 = 1.6;
 pub const HUD_HEIGHT_M: f32 = 1.2;
 
 /// Where the reticle stands, in world units along the aim ray, until the
-/// sim gives the firing ray's hit (`set_aim_distance`).
+/// sim gives the shot's landing point (`set_aim_point`).
 pub const AIM_STUB: f32 = 30.0;
 
 /// The unzoomed vertical field of view the zoom level is read against:
@@ -94,8 +94,8 @@ struct State {
     /// The player's weapon is zoomed (the unit's retail zoom level is 0 or more).
     zoomed: bool,
     extent: (u32, u32),
-    /// The firing ray's distance in world units (`f32::INFINITY` on a miss).
-    aim: Option<f32>,
+    /// Where the shot will land ([`set_aim_point`]).
+    aim: Option<AimPoint>,
     /// The eye being walked and both eyes' HUD placements.
     eye: Option<usize>,
     hud: [Option<HudPlacement>; 2],
@@ -551,18 +551,44 @@ pub fn chase_base(retail: &RenderCamera) -> RenderCamera {
     RenderCamera { forward: [heading.cos(), heading.sin(), 0.0], up: [0.0, 0.0, 1.0], ..*retail }
 }
 
-/// The firing ray's distance in world units for the reticle: the sim's hit
-/// (`f32::INFINITY` for a miss), or `None` to stand at [`AIM_STUB`].
-/// The sim read this wants is the player unit's aim-ray collision result
-/// (the distance the firing test returns); until it is wired the reticle
-/// stands [`AIM_STUB`] units along the aim ray.
-pub fn set_aim_distance(distance: Option<f32>) {
-    lock().aim = distance.filter(|d| *d > 0.0);
+/// Where a shot will land, in the world: the ray it flies (the shot's own
+/// origin, the unit's eye, and its direction after the aim assist) and how
+/// far along it the first hit is. The reticle, the scope ring and the HUD's
+/// aim marks stand at this point, not on the retail camera's ray: the camera
+/// is not where the shot starts, and the assisted direction is not where the
+/// camera looks.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AimPoint {
+    pub origin: [f32; 3],
+    /// Unit length.
+    pub dir: [f32; 3],
+    /// World units to the hit; `f32::INFINITY` for a miss (the direction alone).
+    pub distance: f32,
 }
 
-/// The reticle's distance now.
-pub fn aim_distance() -> f32 {
-    lock().aim.unwrap_or(AIM_STUB)
+impl AimPoint {
+    /// The point `distance` along `base`'s forward from its position.
+    pub fn along(base: &RenderCamera, distance: f32) -> AimPoint {
+        AimPoint { origin: base.position, dir: norm(base.forward).unwrap_or(base.forward), distance }
+    }
+
+    /// The world point, or `None` for a miss.
+    pub fn point(&self) -> Option<[f32; 3]> {
+        self.distance.is_finite().then(|| [0, 1, 2].map(|i| self.origin[i] + self.dir[i] * self.distance))
+    }
+}
+
+/// Sets where the shot lands for the reticle (`None`: [`AIM_STUB`] units
+/// along the retail camera's ray until the sim gives a point).
+pub fn set_aim_point(point: Option<AimPoint>) {
+    lock().aim = point.filter(|p| {
+        p.distance > 0.0 && p.origin.iter().chain(p.dir.iter()).all(|v| v.is_finite()) && norm(p.dir).is_some()
+    });
+}
+
+/// The reticle's aim point now: the sim's, or the stub along `base`'s ray.
+pub fn aim_point(base: &RenderCamera) -> AimPoint {
+    lock().aim.unwrap_or_else(|| AimPoint::along(base, AIM_STUB))
 }
 
 /// `q` inverted (a unit quaternion's conjugate).
@@ -597,13 +623,11 @@ pub fn hud_plane(head: &Placed, eye: &EyePose) -> Option<[f32; 4]> {
     Some([x0, x1, y0, y1])
 }
 
-/// Where the firing ray's point at `distance` world units (a miss,
-/// `f32::INFINITY`, is the ray's direction alone) lands in `eye`'s clip
-/// space. The ray starts at the retail aim camera `base`, which the
-/// controller aims; each eye projects the one world point through its own
-/// pose, so the two reticles converge at that distance.
-pub fn reticle_ndc(eye: &RenderCamera, base: &RenderCamera, distance: f32) -> Option<[f32; 2]> {
-    direction_ndc(eye, base.position, norm(base.forward)?, distance)
+/// Where the shot's landing point `aim` (a miss is the direction alone)
+/// lands in `eye`'s clip space; each eye projects the one world point
+/// through its own pose, so the two reticles converge at that distance.
+pub fn reticle_ndc(eye: &RenderCamera, aim: &AimPoint) -> Option<[f32; 2]> {
+    direction_ndc(eye, aim.origin, aim.dir, aim.distance)
 }
 
 /// Where the point `distance` world units from `origin` along the unit
@@ -688,17 +712,17 @@ impl HudPlacement {
 }
 
 /// Both eyes' placements for `pose` on `base`, with `cameras` its eyes
-/// ([`eyes`]) and `distance` the reticle's ([`aim_distance`]).
+/// ([`eyes`]) and `aim` the reticle's point ([`aim_point`]).
 pub fn hud_placements(
     pose: &ImmersivePose,
     base: &RenderCamera,
     cameras: &[RenderCamera; 2],
-    distance: f32,
+    aim: &AimPoint,
 ) -> [Option<HudPlacement>; 2] {
     std::array::from_fn(|i| {
         hud_plane(&pose.head, &pose.eyes[i]).map(|plane| HudPlacement {
             plane,
-            reticle: reticle_ndc(&cameras[i], base, distance),
+            reticle: reticle_ndc(&cameras[i], aim),
             markers: Some(MarkerView { base: *base, eye: cameras[i] }),
         })
     })
@@ -744,17 +768,16 @@ pub struct Scope {
 /// about the aim ray's direction. `None` unzoomed or when the aim is not
 /// in front of the eye.
 pub fn scope(eye: &RenderCamera, base: &RenderCamera, zoom: f32) -> Option<Scope> {
-    scope_at(eye, base, zoom, f32::INFINITY)
+    scope_at(eye, &AimPoint::along(base, f32::INFINITY), zoom)
 }
 
-/// [`scope`] with the ring centred on the reticle's world point
-/// `distance` along the aim ray, so the reticle stays at the ring's
-/// centre in both eyes.
-pub fn scope_at(eye: &RenderCamera, base: &RenderCamera, zoom: f32, distance: f32) -> Option<Scope> {
+/// [`scope`] with the ring centred on the reticle's world point `aim`,
+/// so the reticle stays at the ring's centre in both eyes.
+pub fn scope_at(eye: &RenderCamera, aim: &AimPoint, zoom: f32) -> Option<Scope> {
     if zoom <= 1.0 {
         return None;
     }
-    let centre = reticle_ndc(eye, base, distance)?;
+    let centre = reticle_ndc(eye, aim)?;
     let [xs, ys, ..] = eye.projection_xy?;
     let t = SCOPE_RING_RAD.tan();
     Some(Scope { centre, radius: [xs * t, ys * t], zoom })
@@ -808,25 +831,24 @@ impl Scope {
 /// the zoomed second walk of each eye is masked to. `None` for an eye when
 /// unzoomed or the aim is not in front of it.
 pub fn scopes(retail: &RenderCamera, base: &RenderCamera, cameras: &[RenderCamera; 2]) -> [Option<Scope>; 2] {
-    scopes_in(zoomed(), drawn_cinematic(), retail, base, cameras, aim_distance())
+    scopes_in(zoomed(), drawn_cinematic(), retail, cameras, &aim_point(base))
 }
 
 /// [`scopes`] for an explicit state: no ring unless the weapon is
 /// `zoomed` (retail's zoom level) and no cinematic plays; the ring is
-/// centred on the reticle at `distance`.
+/// centred on the reticle's point `aim`.
 pub fn scopes_in(
     zoomed: bool,
     cinematic: bool,
     retail: &RenderCamera,
-    base: &RenderCamera,
     cameras: &[RenderCamera; 2],
-    distance: f32,
+    aim: &AimPoint,
 ) -> [Option<Scope>; 2] {
     if !zoomed || cinematic {
         return [None; 2];
     }
     let zoom = zoom_of(retail);
-    cameras.map(|eye| scope_at(&eye, base, zoom, distance))
+    cameras.map(|eye| scope_at(&eye, aim, zoom))
 }
 
 /// Where a world direction is seen on `eye` with `scope`: through the
@@ -1074,9 +1096,63 @@ mod tests {
     }
 
     #[test]
+    fn the_reticle_stands_at_the_shots_landing_point_not_on_the_camera_ray() {
+        let _g = base_lock();
+        let cam = retail();
+        let [l, r] = eyes(&cam, &pose());
+        // The shot starts at the unit's eye, 0.1 below the camera, and its
+        // assist bent it to the left of where the camera looks, 10 units out.
+        let dir = norm([1.0, 0.1, -0.01]).unwrap();
+        let shot = AimPoint { origin: [1.0, 2.0, 2.9], dir, distance: 10.0 };
+        let world = shot.point().unwrap();
+        for eye in [&l, &r] {
+            let got = reticle_ndc(eye, &shot).unwrap();
+            let want = project(eye, world);
+            assert!((got[0] - want[0]).abs() < 1e-4 && (got[1] - want[1]).abs() < 1e-4, "{got:?} {want:?}");
+            // On the camera's own ray at that distance it would stand elsewhere.
+            let on_camera = reticle_ndc(eye, &AimPoint::along(&cam, 10.0)).unwrap();
+            assert!((got[0] - on_camera[0]).abs() > 0.05, "{got:?} vs {on_camera:?}");
+        }
+        // The scope ring centres on the same point, so the reticle is at its centre.
+        let narrow = RenderCamera { fov: zoom_reference_fov() / 4.0, ..cam };
+        let rings = scopes_in(true, false, &narrow, &[l, r], &shot);
+        for (eye, ring) in [l, r].iter().zip(rings) {
+            assert_eq!(ring.unwrap().centre, reticle_ndc(eye, &shot).unwrap());
+        }
+        // The placements carry it to the HUD.
+        let placed = hud_placements(&pose(), &cam, &[l, r], &shot);
+        assert_eq!(placed[0].unwrap().reticle, reticle_ndc(&l, &shot));
+    }
+
+    #[test]
+    fn the_aim_point_is_the_sims_or_the_stub_along_the_camera() {
+        let _g = base_lock();
+        let cam = retail();
+        set_aim_point(None);
+        let stub = aim_point(&cam);
+        assert_eq!((stub.origin, stub.dir, stub.distance), (cam.position, [1.0, 0.0, 0.0], AIM_STUB));
+        let shot = AimPoint { origin: [0.0; 3], dir: [0.0, 1.0, 0.0], distance: f32::INFINITY };
+        set_aim_point(Some(shot));
+        assert_eq!(aim_point(&cam), shot, "a miss is the direction alone");
+        assert_eq!(shot.point(), None);
+        for bad in [
+            AimPoint { distance: 0.0, ..shot },
+            AimPoint { dir: [0.0; 3], ..shot },
+            AimPoint { origin: [f32::NAN, 0.0, 0.0], ..shot },
+        ] {
+            set_aim_point(Some(bad));
+            assert_eq!(aim_point(&cam).distance, AIM_STUB, "{bad:?} is not a point");
+        }
+        set_aim_point(None);
+    }
+
+    #[test]
     fn the_reticles_converge_at_the_hit_distance() {
         let [l, r] = eyes(&retail(), &pose());
-        let at = |d: f32| (reticle_ndc(&l, &retail(), d).unwrap(), reticle_ndc(&r, &retail(), d).unwrap());
+        let at = |d: f32| {
+            let p = AimPoint::along(&retail(), d);
+            (reticle_ndc(&l, &p).unwrap(), reticle_ndc(&r, &p).unwrap())
+        };
         // On a hit 10 units (30.48 m) away the two rays cross there: the
         // left eye (32 mm to the left) sees it 32 mm to its right at that
         // depth, through the lens's own scale.
@@ -1156,9 +1232,9 @@ mod tests {
         let pair = eyes(&base, &pose());
         let inf = f32::INFINITY;
         let unzoomed = RenderCamera { fov: zoom_reference_fov(), ..base };
-        assert_eq!(scopes_in(true, false, &unzoomed, &base, &pair, inf), [None, None]);
+        assert_eq!(scopes_in(true, false, &unzoomed, &pair, &AimPoint::along(&base, inf)), [None, None]);
         let narrow = RenderCamera { fov: zoom_reference_fov() / 4.0, ..base };
-        let [l, r] = scopes_in(true, false, &narrow, &base, &pair, inf);
+        let [l, r] = scopes_in(true, false, &narrow, &pair, &AimPoint::along(&base, inf));
         let (l, r) = (l.unwrap(), r.unwrap());
         // Both rings are about the aim ray's direction, which the eyes
         // place alike (it is at infinity), through the same lens.
@@ -1174,9 +1250,9 @@ mod tests {
         let base = retail();
         let pair = eyes(&base, &pose());
         let narrow = RenderCamera { fov: zoom_reference_fov() / 4.0, ..base };
-        assert_eq!(scopes_in(false, false, &narrow, &base, &pair, 30.0), [None, None], "narrow field, not zoomed");
-        assert_eq!(scopes_in(true, true, &narrow, &base, &pair, 30.0), [None, None], "cinematic");
-        assert!(scopes_in(true, false, &narrow, &base, &pair, 30.0).iter().all(Option::is_some));
+        assert_eq!(scopes_in(false, false, &narrow, &pair, &AimPoint::along(&base, 30.0)), [None, None], "narrow field, not zoomed");
+        assert_eq!(scopes_in(true, true, &narrow, &pair, &AimPoint::along(&base, 30.0)), [None, None], "cinematic");
+        assert!(scopes_in(true, false, &narrow, &pair, &AimPoint::along(&base, 30.0)).iter().all(Option::is_some));
     }
 
     /// The ring is centred on the reticle's world point in each eye, so
@@ -1186,13 +1262,13 @@ mod tests {
         let base = retail();
         let pair = eyes(&base, &pose());
         let narrow = RenderCamera { fov: zoom_reference_fov() / 4.0, ..base };
-        let rings = scopes_in(true, false, &narrow, &base, &pair, 30.0);
+        let rings = scopes_in(true, false, &narrow, &pair, &AimPoint::along(&base, 30.0));
         for (eye, ring) in pair.iter().zip(rings) {
             let ring = ring.unwrap();
-            let at = reticle_ndc(eye, &base, 30.0).unwrap();
+            let at = reticle_ndc(eye, &AimPoint::along(&base, 30.0)).unwrap();
             assert_eq!(ring.centre, at);
             let zoomed = ring.camera(eye);
-            let seen = reticle_ndc(&zoomed, &base, 30.0).unwrap();
+            let seen = reticle_ndc(&zoomed, &AimPoint::along(&base, 30.0)).unwrap();
             assert!((seen[0] - at[0]).abs() < 1e-4 && (seen[1] - at[1]).abs() < 1e-4);
         }
         // The two eyes' rings differ by the disparity at that distance.
@@ -1243,7 +1319,7 @@ mod tests {
                 1.0 - (centre[1] * fit[1] + fit[3] + s[1]) / canvas[1] * 2.0,
             ]
         };
-        let placements = hud_placements(&pose(), &base, &pair, 30.0);
+        let placements = hud_placements(&pose(), &base, &pair, &AimPoint::along(&base, 30.0));
         // A marker the game drew 100 canvas pixels right of the centre.
         let centre = [420.0, 240.0];
         let ndc = [centre[0] / 640.0 * 2.0 - 1.0, 0.0];
@@ -1261,12 +1337,12 @@ mod tests {
             eyes: [([0.0, s, 0.0, c], [-0.032, 0.0, 0.0], fov()), ([0.0, s, 0.0, c], [0.032, 0.0, 0.0], fov())],
             ..pose()
         };
-        let after = hud_placements(&turned, &base, &eyes(&base, &turned), 30.0)[0].unwrap();
+        let after = hud_placements(&turned, &base, &eyes(&base, &turned), &AimPoint::along(&base, 30.0))[0].unwrap();
         let before = placements[0].unwrap();
         assert!((place(&after, centre)[0] - place(&before, centre)[0]).abs() > 0.1);
         // A marker at the retail centre is where the aim ray is seen.
         let at_aim = place(&before, [320.0, 240.0]);
-        let aim = reticle_ndc(&pair[0], &base, f32::INFINITY).unwrap();
+        let aim = reticle_ndc(&pair[0], &AimPoint::along(&base, f32::INFINITY)).unwrap();
         assert!((at_aim[0] - aim[0]).abs() < 1e-4 && (at_aim[1] - aim[1]).abs() < 1e-4);
     }
 
@@ -1274,7 +1350,7 @@ mod tests {
     fn a_marker_at_the_views_edge_or_without_a_view_stays_on_the_plane() {
         let base = retail();
         let pair = eyes(&base, &pose());
-        let p = hud_placements(&pose(), &base, &pair, 30.0)[0].unwrap();
+        let p = hud_placements(&pose(), &base, &pair, &AimPoint::along(&base, 30.0))[0].unwrap();
         let canvas = [640.0, 480.0];
         // An arrow the game pinned to the edge: outside `MARKER_INNER`.
         assert_eq!(p.marker_shift(canvas, [636.0, 240.0]), None);
