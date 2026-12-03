@@ -6,6 +6,9 @@
 //! - an orphan, with no worktree whose `target` link or name resolves to it
 //!   and not the main checkout's: removed whole with `scripts/clean-build-dir`,
 //!   which skips anything a process has open;
+//! - a worktree's target that nothing has written for twelve hours and no
+//!   process has open: removed whole too (the next build there starts from
+//!   the cache); the main checkout's target never is;
 //! - a live target: its superseded workspace units go (`superseded.rs`), and
 //!   each `<profile>/incremental.kache-auto` and `<profile>/incremental`
 //!   whose newest file is over six hours old and which no process has open
@@ -27,6 +30,8 @@ const ROOT: &str = "/Volumes/Builds/targets/h2recomp";
 const MAIN: &str = "main";
 /// An incremental directory with a file newer than this is in use.
 const INCREMENTAL_MIN_AGE: Duration = Duration::from_secs(6 * 3600);
+/// A worktree's target with no file newer than this is idle and goes whole.
+const TARGET_MIN_AGE: Duration = Duration::from_secs(12 * 3600);
 /// The incremental directories of a profile directory.
 const INCREMENTAL: [&str; 2] = ["incremental.kache-auto", "incremental"];
 
@@ -94,7 +99,7 @@ fn any_newer(dir: &Path, cutoff: SystemTime) -> bool {
     false
 }
 
-/// Whether an incremental directory goes: it and everything in it is older
+/// Whether a directory (an incremental one, or a whole target) goes: it and everything in it is older
 /// than `min_age`, and nothing has it open. `open` is asked last, since it
 /// is the slow check.
 fn stale_and_idle(dir: &Path, now: SystemTime, min_age: Duration, open: impl FnOnce(&Path) -> bool) -> bool {
@@ -176,6 +181,14 @@ pub(crate) fn cmd(ws: &Workspace, root: Option<&Path>, dry_run: bool) -> Result<
                 println!("{name}: orphan, in use, kept ({} MiB)", mib(freed));
             }
             continue;
+        }
+        if name != MAIN && stale_and_idle(&d, now, TARGET_MIN_AGE, is_open) {
+            let (_, freed) = superseded::sizes(&d);
+            if dry_run || clean(&script, &d) {
+                total += freed;
+                println!("{name}: idle 12 h, {verb} {} MiB", mib(freed));
+                continue;
+            }
         }
         let (mut sup, mut inc, mut busy) = (0u64, 0u64, 0usize);
         for p in superseded::profile_dirs(&d) {

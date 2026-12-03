@@ -547,9 +547,12 @@ them. A target is 17 to 24 GB; its `<profile>/incremental.kache-auto`
    worktree owns the directory its `target` link names, or, with no link,
    the one named for its last path component; `main` is the main
    checkout's and is never an orphan.
-2. Any other directory loses its superseded workspace units (the rule in
+2. A worktree's directory with nothing in it modified in the last
+   twelve hours and nothing open in it is removed whole the same way;
+   its next build starts from the kache store. `main` never is.
+3. Any other directory loses its superseded workspace units (the rule in
    "Older copies of workspace units").
-3. In it, each `<profile>/incremental.kache-auto` and
+4. In it, each `<profile>/incremental.kache-auto` and
    `<profile>/incremental` is removed when nothing in it was modified in
    the last six hours and `lsof +D` shows nothing open in it.
 
