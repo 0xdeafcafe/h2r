@@ -293,6 +293,7 @@ Stage 3, closing the boundary:
 - Every number: [notes/2026-11-30-ai-boundary.md](notes/2026-11-30-ai-boundary.md), with the method.
 - The per-actor call order: `crates/rewrites/sim-ai/src/actors.rs`, `f1e34e0` (**Code**).
 - The windows and the behaviour table: [notes/2026-11-29-ai-census.md](notes/2026-11-29-ai-census.md).
+- What a port's callout costs under AI waves, before and after the storeless and watched callouts: [notes/2026-12-03-ai-waves-callouts.md](notes/2026-12-03-ai-waves-callouts.md).
 
 ## Not verified
 
