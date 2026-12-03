@@ -507,8 +507,36 @@ by its mode:
 | Record | Submission |
 |---|---|
 | mode 1, epoch equal to the app's | `gl_blit_eye` (`gl.c`) draws each eye's record rect over that eye's half of the swapchain image: a full-viewport quad, no screen in the world. The two `XrCompositionLayerProjectionView`s carry that record's eye poses and fovs, in LOCAL space |
-| mode 1, another epoch | the picture is dropped, once-logged; the frame ends with the passthrough layer alone |
+| mode 1, another epoch | the picture is dropped, once-logged; the frame ends with no layer: black |
 | mode 0, or no record | the floating screen: a world-locked quad per eye, with the located poses |
+
+An immersive frame is the whole view: its projection layer carries no
+source-alpha blend flag and no passthrough layer lies under it, and the
+environment blend mode is OPAQUE (chosen from the runtime's list, not its
+first entry). Everything the picture does not cover is therefore black,
+and the swapchain image is cleared black before each blit. The floating
+screen keeps passthrough and the alpha blend.
+
+### Overscan
+
+A picture is shown 150 to 300 ms after the pose it was drawn from, so a
+head turn moves the view past the picture's edge. Each eye is drawn
+with the headset's fov widened by `OVERSCAN` (20 degrees) on every side
+(`head_pose_server::overscan_fov`; 80 to 100 degrees a second, a look
+around, covers 20 to 25 degrees in that time). Each angle stays under 85
+degrees. The renderer's eye cameras take the widened fov
+(`recentred`), and the render record carries it
+(`record_pose`), so the app submits the projection layer with the fov
+the picture was drawn at and the compositor reprojects the centre
+onto the headset's own view.
+
+The eye target's extent grows with the fov: `overscan_extent` scales the
+headset's recommended extent by the ratio of the widened tangent span
+to its own on each axis (pixels are uniform in the tangent, so the
+centre keeps the headset's pixel size), then `eye_extent` caps the
+larger side at `EYE_MAX` (1920) and keeps both sides even. Past the cap
+the pixel size falls with the widening; the pair stays within the
+encoder's 3840x1920.
 
 The compositor reprojects the view from the pose the picture was
 rendered at to the pose at display time, so head motion between the

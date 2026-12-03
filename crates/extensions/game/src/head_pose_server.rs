@@ -182,7 +182,7 @@ pub fn apply_immersive(next: ImmersivePose) -> bool {
     #[cfg(feature = "gpu")]
     if took {
         let pose = recentred(&next);
-        let [w, h] = eye_extent(next.extent);
+        let [w, h] = eye_extent(overscan_extent(next.extent, next.eyes[0].fov));
         native_render::immersive::set_eye_extent(w, h);
         native_render::immersive::set_pose(Some(pose));
         drive_look(&pose);
@@ -209,16 +209,53 @@ pub fn eye_extent([w, h]: [u32; 2]) -> [u32; 2] {
     [fit(w), fit(h)]
 }
 
+/// The overscan margin per side, in radians (20 degrees). A picture is
+/// shown 150 to 300 ms after the pose it was drawn from; a head turning at
+/// 80 to 100 degrees a second (a look around, not a flick) moves 20 to 25
+/// degrees in that time, and the margin covers it, so the picture's edge
+/// stays outside the view. Each eye is drawn, and its render record
+/// carries, the headset's fov widened by this much on every side.
+pub const OVERSCAN: f32 = 20.0 * std::f32::consts::PI / 180.0;
+
+/// The widest half angle an overscanned fov reaches: under the 90 degrees
+/// where a tangent diverges, and past any headset's own.
+const OVERSCAN_LIMIT: f32 = 85.0 * std::f32::consts::PI / 180.0;
+
+/// `fov` (left, right, up, down; left and down negative) widened by
+/// [`OVERSCAN`] on every side, each angle held under [`OVERSCAN_LIMIT`].
+pub fn overscan_fov([l, r, u, d]: [f32; 4]) -> [f32; 4] {
+    [
+        (l - OVERSCAN).max(-OVERSCAN_LIMIT),
+        (r + OVERSCAN).min(OVERSCAN_LIMIT),
+        (u + OVERSCAN).min(OVERSCAN_LIMIT),
+        (d - OVERSCAN).max(-OVERSCAN_LIMIT),
+    ]
+}
+
+/// The eye extent for the widened fov: the headset's `extent` grown by the
+/// ratio of the widened fov's tangent span to its own, per axis, so a
+/// pixel keeps the angular size the headset has at its centre (pixels are
+/// uniform in the tangent). The stream cap ([`eye_extent`]) then scales it
+/// down if it must. Zero stays zero.
+pub fn overscan_extent([w, h]: [u32; 2], fov: [f32; 4]) -> [u32; 2] {
+    let span = |a: f32, b: f32| b.tan() - a.tan();
+    let wide = overscan_fov(fov);
+    let grow = |v: u32, a: (f32, f32), b: (f32, f32)| {
+        (v as f32 * span(b.0, b.1) / span(a.0, a.1)).round() as u32
+    };
+    [
+        grow(w, (fov[0], fov[1]), (wide[0], wide[1])),
+        grow(h, (fov[3], fov[2]), (wide[3], wide[2])),
+    ]
+}
+
 /// The pose a frame's render record carries: the raw LOCAL-space sample
 /// (the headset reprojects against LOCAL, so no recentre is applied).
 pub fn record_pose(pose: &ImmersivePose) -> crate::render_record::ImmersivePose {
     use crate::render_record::{EyeView, Pose};
-    let eye = |e: &EyePose| EyeView {
-        pose: Pose { pos: e.p, quat: e.q },
-        left: e.fov[0],
-        right: e.fov[1],
-        up: e.fov[2],
-        down: e.fov[3],
+    let eye = |e: &EyePose| {
+        let [left, right, up, down] = overscan_fov(e.fov);
+        EyeView { pose: Pose { pos: e.p, quat: e.q }, left, right, up, down }
     };
     crate::render_record::ImmersivePose {
         pose_id: pose.id,
@@ -340,12 +377,12 @@ fn unorigin(o: &Origin, q: [f32; 4], p: [f32; 3]) -> ([f32; 4], [f32; 3]) {
 
 #[cfg(feature = "gpu")]
 /// The pose the renderer draws with: [`unorigin`] on the head and both
-/// eyes, the field of view untouched.
+/// eyes, the field of view widened by [`OVERSCAN`].
 pub fn recentred(pose: &ImmersivePose) -> native_render_pose::ImmersivePose {
     let head = unorigin(&pose.origin, pose.head.q, pose.head.p);
     let eye = |e: &EyePose| {
         let (q, p) = unorigin(&pose.origin, e.q, e.p);
-        (q, p, e.fov)
+        (q, p, overscan_fov(e.fov))
     };
     native_render_pose::ImmersivePose {
         epoch: pose.epoch,
@@ -856,7 +893,7 @@ pub(crate) mod tests {
         assert!(near(&r.head.0, &[0.0, 0.0, 0.0, 1.0]), "{:?}", r.head.0);
         assert!(near(&r.head.1, &[0.0, 0.0, 0.0]), "{:?}", r.head.1);
         assert!(near(&r.eyes[0].1, &[0.0, 0.0, -1.0]), "{:?}", r.eyes[0].1);
-        assert_eq!(r.eyes[0].2, pose.eyes[0].fov);
+        assert_eq!(r.eyes[0].2, overscan_fov(pose.eyes[0].fov));
     }
 
     #[test]
@@ -865,5 +902,51 @@ pub(crate) mod tests {
         assert_eq!(eye_extent([1680, 1760]), [1680, 1760]);
         // Quest 3's recommended 2064x2208 keeps its aspect under 1920.
         assert_eq!(eye_extent([2064, 2208]), [1794, 1920]);
+    }
+
+    #[test]
+    fn the_fov_is_widened_by_the_overscan_on_every_side() {
+        let w = overscan_fov([-0.8, 0.7, 0.75, -0.8]);
+        let near = |a: f32, b: f32| (a - b).abs() < 1e-6;
+        assert!(near(w[0], -0.8 - OVERSCAN) && near(w[1], 0.7 + OVERSCAN));
+        assert!(near(w[2], 0.75 + OVERSCAN) && near(w[3], -0.8 - OVERSCAN));
+        // a huge fov stays where a tangent is finite, and still valid
+        let big = overscan_fov([-1.5, 1.5, 1.5, -1.5]);
+        assert!(big.iter().all(|a| a.abs() <= OVERSCAN_LIMIT));
+        let mut pose = sample(1, 1);
+        pose.eyes[0].fov = big;
+        assert!(pose.valid());
+    }
+
+    #[test]
+    fn the_widened_extent_keeps_the_pixel_size_within_the_cap() {
+        let fov = [-0.8, 0.7, 0.75, -0.8];
+        assert_eq!(overscan_extent([0, 0], fov), [0, 0]);
+        let [w, h] = overscan_extent([1000, 1000], fov);
+        assert!(w > 1000 && h > 1000);
+        // the tangent span grew by the same ratio as the pixels
+        let wide = overscan_fov(fov);
+        let ratio = (wide[1].tan() - wide[0].tan()) / (fov[1].tan() - fov[0].tan());
+        assert!((w as f32 / 1000.0 - ratio).abs() < 1e-3);
+        // and the stream cap still holds
+        let [cw, ch] = eye_extent(overscan_extent([2064, 2208], [-0.9, 0.9, 0.9, -0.9]));
+        assert!(cw.max(ch) <= EYE_MAX && cw % 2 == 0 && ch % 2 == 0);
+    }
+
+    #[test]
+    fn the_record_carries_the_widened_fov_and_round_trips() {
+        let pose = sample(3, 1);
+        let rec = crate::render_record::RenderRecord {
+            pose: record_pose(&pose),
+            mode: crate::render_record::Mode::Immersive,
+            ..Default::default()
+        };
+        let want = overscan_fov(pose.eyes[0].fov);
+        let e = &rec.pose.eyes[0];
+        assert_eq!([e.left, e.right, e.up, e.down], want);
+        let back = crate::render_record::decode_body(&crate::render_record::encode_body(&rec))
+            .expect("decodes");
+        let e = &back.pose.eyes[0];
+        assert_eq!([e.left, e.right, e.up, e.down], want);
     }
 }

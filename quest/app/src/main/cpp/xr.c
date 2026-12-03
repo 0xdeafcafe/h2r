@@ -247,7 +247,13 @@ static int make_swapchain(XrSystemId system) {
         CHK(xrEnumerateEnvironmentBlendModes(g_instance, system,
                                              XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO,
                                              blends, &blends, modes));
+        // OPAQUE explicitly: the list's first entry is not always it, and
+        // an additive or alpha-blend mode shows the room wherever the
+        // picture is black or absent. Black outside the picture needs it.
         g_blend = modes[0];
+        for (uint32_t i = 0; i < blends; i++)
+            if (modes[i] == XR_ENVIRONMENT_BLEND_MODE_OPAQUE)
+                g_blend = XR_ENVIRONMENT_BLEND_MODE_OPAQUE;
     }
     LOGI("xr: blend mode %u", (unsigned)g_blend);
 
@@ -734,7 +740,11 @@ int xr_run(void) {
             // layers: passthrough under the projection
             const XrCompositionLayerBaseHeader *layers[2];
             uint32_t nlayers = 0;
-            if (g_passthrough_on) {
+            // An immersive picture is the whole view: no passthrough under
+            // it (the room would show around the picture's edge) and no
+            // source-alpha blend (the picture's alpha is not coverage).
+            // Outside the layer the OPAQUE blend mode is black.
+            if (g_passthrough_on && !immersive) {
                 layers[nlayers++] = (XrCompositionLayerBaseHeader *)&(
                     XrCompositionLayerPassthroughFB){
                     .type = XR_TYPE_COMPOSITION_LAYER_PASSTHROUGH_FB,
@@ -743,7 +753,9 @@ int xr_run(void) {
             }
             XrCompositionLayerProjection projection = {
                 .type = XR_TYPE_COMPOSITION_LAYER_PROJECTION,
-                .layerFlags = XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT,
+                .layerFlags = immersive
+                                  ? 0
+                                  : XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT,
                 .space = g_local,
                 .viewCount = 2,
                 .views = layer_views,
@@ -759,12 +771,12 @@ int xr_run(void) {
                     .layers = layers}));
             continue;
         empty_frame:
-            // a discarded picture: the frame ends with the passthrough
-            // alone rather than a stale-epoch view
+            // a discarded picture: the frame ends with nothing (black)
+            // rather than a stale-epoch view or the room
             {
                 const XrCompositionLayerBaseHeader *pt[1];
                 uint32_t npt = 0;
-                if (g_passthrough_on)
+                if (g_passthrough_on && !immersive)
                     pt[npt++] = (XrCompositionLayerBaseHeader *)&(
                         XrCompositionLayerPassthroughFB){
                         .type = XR_TYPE_COMPOSITION_LAYER_PASSTHROUGH_FB,
