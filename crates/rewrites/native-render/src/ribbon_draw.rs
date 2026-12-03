@@ -90,6 +90,53 @@ pub fn check(material: &EffectMaterial) -> Result<(), &'static str> {
     blend_state(material.blend).map(|_| ())
 }
 
+/// Why the ribbon stage draws nothing of an item of `material` with
+/// `bytes` vertex bytes at `stride` (a strip of fewer than three vertices
+/// is `too_few_vertices`), before its bitmap is looked up; `None` when it
+/// draws.
+pub fn refused(material: &EffectMaterial, stride: u32, bytes: usize) -> Option<&'static str> {
+    if let Err(cause) = check(material) {
+        return Some(cause);
+    }
+    if !matches!(stride, RIBBON_STRIDE | QUAD_STRIDE) || bytes == 0 || bytes % stride as usize != 0 {
+        return Some("stride");
+    }
+    (bytes / (stride as usize) < 3).then_some("too_few_vertices")
+}
+
+/// The draw uniform (`StripDraw`) of an item of `material`: the blend
+/// mode, the three-stage combiner (`flags` bit 1), and with `flare` the
+/// flare pass's combiner and its register 8.
+pub fn draw_uniform(material: &EffectMaterial, flare: Option<f32>) -> [u32; 8] {
+    [
+        material.blend as u32,
+        u32::from(material.flags >> 1 & 1),
+        u32::from(flare.is_some()),
+        0,
+        flare.unwrap_or(0.0).to_bits(),
+        0,
+        0,
+        0,
+    ]
+}
+
+/// What blend mode `mode` draws as (`0x000142f0`'s tables).
+pub fn blend_name(mode: i16) -> &'static str {
+    match mode {
+        0 => "alpha_blend",
+        1 => "multiply",
+        2 => "double_multiply",
+        3 => "add",
+        4 => "subtract",
+        5 => "component_min",
+        6 => "component_max",
+        7 => "alpha_multiply_add",
+        8 | 9 => "constant",
+        OPAQUE_MODE => "opaque",
+        _ => "unknown",
+    }
+}
+
 /// The sampler `material`'s map flags set on stage 0: bit 1 clamps U, bit
 /// 2 clamps V (wrap otherwise), bit 0 filters by point (linear otherwise).
 pub fn sampler(device: &wgpu::Device, material: &EffectMaterial) -> wgpu::Sampler {

@@ -482,6 +482,16 @@ The native views run neither the sorted dispatch nor the layer draws.
   person's effects), then the first person's (from 0), as the dispatches
   at `0x0002c19a` and `0x00040870` take them, each in the comparator's
   order (`native_scene_lists::dispatch_order`).
+- Views: the draw comes after the game view's late draws, where the
+  first person has opened its own scene view
+  (`native_first_person::frame_draw`), but in the game the main view's
+  rows are drawn before it. The main view's rows are the world's (a
+  projectile's contrail and light volumes): `scene_step::set_world_effects`
+  marks them, and their ribbons and billboards go to the view the first
+  person was opened over (`SceneBuilder::push_world_effect`). The first
+  person's own rows, and the flare pass after them, go to the open view.
+  Tests: `frame_scene::effect::tests::a_world_effect_after_the_first_person_opens_lands_in_the_game_view`,
+  `scene_step::tests::world_effects_drawn_after_the_first_person_opens_go_to_the_game_view`.
 - Each `0x00173c90` row: the definition, singleton and draw as guest
   calls, without the `c[15]` pair. A `PRTM` row (`0x00224d90`) is
   not called (its prologue sets device constants through `0x003f7330`);

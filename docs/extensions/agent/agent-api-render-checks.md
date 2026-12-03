@@ -32,6 +32,8 @@ h2 agent render.object '{"id": "scenery.e591027a"}'   # or a bare "0xe3d00161"
 h2 agent render.particles '{"filter": "ripple"}'       # particle systems held, with ranges
 h2 agent render.pick '{"x": 0.5, "y": 0.5}'            # what is under the crosshair
 h2 agent render.pick '{"x": 640, "y": 300, "unit": "pixels"}'
+h2 agent render.flares '{"lens": "needle"}'            # lens flare entries, tests and reflections
+h2 agent render.effects '{"kind": "ribbon"}'           # contrails, light volumes, plates per view
 h2 agent render.target '{"engine_texture": 17}'        # the scene snapshot the hologram samples
 h2 agent render.target '{"target": "scene_colour", "stage": "layers", "nth": 3}'
 h2 agent sim.hashes '{"from_tick": 3000}'
@@ -53,6 +55,8 @@ h2 agent render.parity '{"arm": true}'
 | `render.particles` | read | `{filter?, limit?}`: a case-insensitive substring of the `prt3` path; at most `limit` systems (default 50) | `{total, systems: [{index, prt3?, datum, template, blend, live, births, drawn, stage?, skipped?, invisible, size, alpha, colour, age, normalized_age, bbox, nearest?}]}` |
 | `render.pick` | read | `{x, y, unit?, view?, limit?, lights?}`: a window point, pixels or `0..1` fractions; `lights: true` also names the dynamic lights that lit it | `{frame, view, window, origin, direction, hits: [{kind, distance, point, cluster?, instance?, bsp?, material?, part?, triangle?, shader?, parts?, id?, handle?, definition?, tested}], lights?: [{n, position, layer, contribution, rgb}], notes?}` |
 | `render.lights.mask` | read | `{n}`: a light's number (`light.skip<N>`) | `{n, position, path, width, height, lit, skipped}`: a PNG, white where light `n` left colour in the next frame that walks |
+| `render.flares` | read | `{view?, lens?}`: a view `0..4`; a substring of the lens tag's name | `{on, frame, array_frame, current_view?, count, query_set, read_set, entries: [{index, view, class, owner, first_person, active, datum, lens?, lens_flags, position, byte, visibility, area, slots: [{set, ended, state, count?}], last_pass?: {frame, stopped?, visibility, own, brightness, reflections: [{index, brightness, radius, colour}], skipped, late_glow}}], passes: [{view, frame, lenses, reflections, late_glows}], dropped?}` |
+| `render.effects` | read | `{view?, kind?, limit?}`: a view's index in the sealed frame; `ribbon`, `quad`, `light_volume`, `reflection` or `weather_plate`; at most `limit` items (default 100) | `{frame?, total, items: [{view, index, kind, owner?, bitmap, bitmap_name?, image, blend, blend_name, flags, map_flags, depth_tested, vertices, position, colour?, bitmap_size?, bitmap_mean?, drawn, refused?}]}` |
 | `render.target` | read | `{target?, engine_texture?, stage?, nth?}`: exactly one of `target` and `engine_texture` | `{path, width, height, format}` |
 | `render.parity` | act | `{arm: true}` | `render.compare`'s fields plus `tick` |
 | `sim.hashes` | read | `{from_tick?, max?}` | `{rows: [{tick, gameplay, arena?}], dropped, resets, truncated?}` |
@@ -407,6 +411,72 @@ h2 agent render.parity '{"arm": true}'
   #   "toggle":"structure.cluster7.part2"}], ...}
   h2 agent render.toggle '{"name": "structure.cluster7.part2", "on": false}'
   ```
+- **`render.flares`.** The lens flare array (`0x0051f40c`,
+  [d3d-visibility.md](../../graphics/d3d-visibility.md)): every in-use
+  entry, with its occlusion test and what its view's last flare pass made
+  of it. Types in `crates/extensions/agent-proto/src/render_flares.rs`;
+  the source is `crates/extensions/game/src/render_flares.rs`
+  (`agent::render::set_flares_source`), over the array as the last frame
+  left it (`scene_extract::flares` on `game::flare_store`'s render copy:
+  between frames the guest's region holds the simulation's bytes, which
+  have no entries), the native query's slots
+  (`render_bridge::native_flare_query::readings`) and the pass's record
+  (`render_bridge::flare_pass::last_walk`).
+
+  An entry is one submitted flare: `lens` the lens tag (`datum` its
+  handle, `lens_flags` its byte at `+0x28`), `view`, `class` (0 to 3 the
+  draw pass walks, 4 the sun's, 5 the water's), `owner` the key's owner
+  field (an object attachment's object index), `position` the point it was
+  submitted at, and `active` whether it was submitted this frame (an
+  inactive one is freed by the next read). `byte` is the visibility the
+  reader carried from a test two frames back (`visibility` the same as
+  `0..1`), `area` the last test quad's expected count in pixels. `slots`
+  holds the entry's test in each of the three sets: `ended` the set's
+  bitmap bit, `state` `none`, `pending` (the GPU count is not back) or
+  `counted` with `count`, the samples that passed the depth test.
+  `query_set` is the set this frame's test writes, `read_set` the set the
+  reader takes. `last_pass` is the entry in its view's last flare pass:
+  `stopped` where the callback drew nothing (`no_lens`, `no_reflections`,
+  `hidden`: its visibility, a linked entry's folded in, was 0), the
+  `visibility` and own visibility it read, the `brightness` its
+  reflections scale, each reflection made (`index` in the lens's list,
+  `brightness`, `radius`, `colour`), the ones passed over (`skipped`) and
+  whether it went on the late glow list. `passes` sums each view's last
+  pass; `dropped` is the query's `scene_dropped_flare_*` counters.
+
+  A flare that should show and does not: no entry (nothing submitted it:
+  the object is not in the gather, or the submit rejected it), `byte` 0
+  with `counted` slots of 0 (the test quad is behind the depth it was
+  counted against), `pending` slots that never count, or `last_pass`
+  stopped, or its reflections at zero brightness.
+
+  ```sh
+  h2 agent render.flares '{"view": 0, "lens": "sentinel"}'
+  ```
+
+- **`render.effects`.** The contrail ribbons, effect quads, billboards
+  (light volume samples, lens flare reflections) and weather plates of
+  the last sealed frame's views, as the ribbon stage draws them. Types in
+  `crates/extensions/agent-proto/src/render_effects.rs`; the source is
+  `crates/extensions/game/src/render_effects.rs`
+  (`agent::render::set_effects_source`). Particles are
+  `render.particles`'.
+
+  Each item names its `view` (its index in the sealed frame, as
+  `render.scene`'s `views` list them), `kind`, `owner` (a ribbon's or
+  quad's effect datum index), the bitmap (`bitmap`, `bitmap_name`,
+  `image`, and `bitmap_size` and `bitmap_mean` once the game registered
+  it), the blend (`blend`, `blend_name`), the material's `flags` and
+  `map_flags`, `depth_tested`, the vertex count, the first vertex's
+  `position` and `colour`, and whether the stage draws it (`drawn`, with
+  the `refused` reason when not). An item in the wrong view draws under
+  that view's camera: a projectile's ribbon or glow belongs to the game
+  view, not the first person's.
+
+  ```sh
+  h2 agent render.effects '{"kind": "light_volume", "limit": 20}'
+  ```
+
 - **`render.scene`.** Map activation or snapshot load clears the last
   scene and any private capture pin immediately. `sealed` stays false
   until a frame on the new timeline seals. The last sealed `FrameScene`

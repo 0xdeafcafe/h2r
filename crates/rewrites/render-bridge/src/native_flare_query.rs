@@ -144,6 +144,31 @@ impl State {
     }
 }
 
+/// What the cut holds for one test slot (`render.flares`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SlotReading {
+    /// The cut ended no test in the slot.
+    None,
+    /// Ended, its count not back from the GPU.
+    Pending,
+    Counted(u32),
+}
+
+impl State {
+    /// Entry `index`'s slot in each set, `0..3`.
+    pub fn readings(&self, index: u32) -> [SlotReading; 3] {
+        std::array::from_fn(|set| match self.slots.get(&fl::slot(set as u32, index)) {
+            None => SlotReading::None,
+            Some(c) => c.get().map_or(SlotReading::Pending, SlotReading::Counted),
+        })
+    }
+}
+
+/// Entry `index`'s slot in each set, as the cut holds it (`render.flares`).
+pub fn readings(index: u32) -> [SlotReading; 3] {
+    with_state(|s| s.readings(index))
+}
+
 static STATE: Mutex<Option<State>> = Mutex::new(None);
 
 fn with_state<R>(f: impl FnOnce(&mut State) -> R) -> R {
@@ -675,7 +700,11 @@ mod tests {
         let passes = gpu.passes.lock().unwrap().len();
         assert_eq!(passes, 1, "one pass for the flare; the water's entry is not the query's");
         assert_eq!(m.u16(fl::entry_addr(0) + 6).unwrap(), 16, "its area stored");
+        let set = fl::query_set(10) as usize;
+        assert_eq!(state.readings(0)[set], SlotReading::Pending, "render.flares sees the count pending");
         gpu.land(16);
+        assert_eq!(state.readings(0)[set], SlotReading::Counted(16));
+        assert_eq!(state.readings(0)[(set + 1) % 3], SlotReading::None);
         assert_eq!(read(&mut m, &gpu, &mut state, 10), 0, "frame 10 reads set 2");
         walk(&mut m, &gpu, &mut state, 11);
         assert_eq!(read(&mut m, &gpu, &mut state, 11), 0, "frame 11 reads set 0");

@@ -271,6 +271,9 @@ pub mod render_object_shaders;
 pub mod render_particles;
 #[cfg(feature = "gpu")]
 pub mod render_lights;
+pub mod render_flares;
+#[cfg(feature = "gpu")]
+pub mod render_effects;
 pub mod render_pick;
 #[cfg(feature = "gpu")]
 pub mod render_target;

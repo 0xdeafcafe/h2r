@@ -13,6 +13,7 @@
 use serde::Serialize;
 
 use crate::builder::{BuildError, SceneBuilder};
+use crate::scene::ViewKind;
 
 /// Vertex registers an item sets (`v0` is the corner stream).
 pub const REGISTERS: usize = 16;
@@ -235,6 +236,29 @@ impl SceneBuilder {
         scene.views[open].effects.push(item);
         Ok(())
     }
+
+    /// Adds an effect item of the world to the view it belongs to: the
+    /// open view, or, when that is a first-person view, the view it was
+    /// opened over (the last earlier view of the same player and guest
+    /// view that is not a first-person one). The first person opens its
+    /// view in the game view's late draws, before the game view's sorted
+    /// effects and flares are drawn; those are the world's, drawn with the
+    /// world's camera and depth, and only the first person's own rows
+    /// ([`Self::push_effect`]) belong to its view.
+    pub fn push_world_effect(&mut self, item: EffectItem) -> Result<(), BuildError> {
+        let (scene, open) = self.open_mut()?;
+        let key = scene.views[open].key;
+        let view = if key.kind == ViewKind::FirstPerson {
+            scene.views[..open]
+                .iter()
+                .rposition(|v| v.key.kind != ViewKind::FirstPerson && v.key.player == key.player && v.key.view == key.view)
+                .unwrap_or(open)
+        } else {
+            open
+        };
+        scene.views[view].effects.push(item);
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -278,6 +302,36 @@ mod tests {
             scale: 1.0,
             limit: 0.0,
         }
+    }
+
+    /// A world effect drawn after the first person opened its view (the
+    /// sorted effects and the flare pass of the game view's late draws)
+    /// goes to the game view the first person was opened over; the first
+    /// person's own rows stay in its view.
+    #[test]
+    fn a_world_effect_after_the_first_person_opens_lands_in_the_game_view() {
+        use crate::scene::{SceneId, Stamp, ViewKey};
+        let mut b = SceneBuilder::default();
+        b.begin(SceneId::default());
+        let other = ViewKey { kind: ViewKind::Game, player: 1, view: 1 };
+        let game = ViewKey { kind: ViewKind::Game, player: 0, view: 0 };
+        b.open_view(game, crate::test_camera::camera()).unwrap();
+        b.open_view(other, crate::test_camera::camera()).unwrap();
+        b.open_view(game, crate::test_camera::camera()).unwrap();
+        b.open_view(ViewKey { kind: ViewKind::FirstPerson, ..game }, crate::test_camera::camera()).unwrap();
+        let bolt = EffectItem::Ribbon(Ribbon { effect: 3, vertices: vec![0; 32], stride: 16, material: MATERIAL });
+        let weapon = particle(7, 0);
+        b.push_world_effect(bolt.clone()).unwrap();
+        b.push_effect(weapon.clone()).unwrap();
+        let s = b.seal(Stamp::default()).unwrap();
+        let effects: Vec<_> = s.views.iter().map(|v| v.effects.items().to_vec()).collect();
+        assert_eq!(effects, [vec![], vec![], vec![bolt.clone()], vec![weapon]], "the game view's last record takes it");
+        // Without a first-person view the open view takes it.
+        let mut b = SceneBuilder::default();
+        b.begin(SceneId::default());
+        b.open_view(game, crate::test_camera::camera()).unwrap();
+        b.push_world_effect(bolt.clone()).unwrap();
+        assert_eq!(b.seal(Stamp::default()).unwrap().views[0].effects.items(), [bolt]);
     }
 
     #[test]

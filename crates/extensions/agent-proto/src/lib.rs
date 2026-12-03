@@ -54,6 +54,8 @@ pub mod rules;
 pub mod raw;
 mod render;
 mod vr;
+mod render_effects;
+mod render_flares;
 pub mod sim_arms;
 pub mod sim;
 pub mod state;
@@ -67,6 +69,8 @@ pub use endpoint::Endpoint;
 pub use load::{LoadParams, LoadRecord, LoadSegment, Loads};
 pub use pad::{AtTick, Now, PAD_BUTTONS, PadParams, PadStep};
 pub use vr::{VrHand, VrHandsReply, VrHandsSetParams, VrPad, VrPose, VrScaleReply, VrScaleSetParams};
+pub use render_effects::{RenderEffect, RenderEffects, RenderEffectsParams};
+pub use render_flares::{FlareEntry, FlarePass, FlarePassEntry, FlareReflection, FlareSlot, RenderFlares, RenderFlaresParams};
 pub use render::{
     CaptureCamera, CaptureLighting, CaptureOptions, CaptureReply, CaptureSource, CompareParams, CompareReply,
     CurrentView, CurrentViewParams, DisplayRateStats, DrawRecord, EffectFlareStats, EffectParticleStats, EffectStats,
@@ -401,6 +405,14 @@ pub mod method {
     /// as a PNG ([`crate::RenderLightsMaskParams`],
     /// [`crate::RenderLightsMaskReply`]).
     pub const RENDER_LIGHTS_MASK: &str = "render.lights.mask";
+    /// The lens flare array: each entry's lens, view, visibility byte, test
+    /// counts and what the view's last flare pass made of it
+    /// ([`crate::RenderFlaresParams`], [`crate::RenderFlares`]).
+    pub const RENDER_FLARES: &str = "render.flares";
+    /// The last sealed frame's contrail ribbons, effect quads, billboards
+    /// and weather plates, each with its material and first vertex
+    /// ([`crate::RenderEffectsParams`], [`crate::RenderEffects`]).
+    pub const RENDER_EFFECTS: &str = "render.effects";
     /// One frame-graph target or engine texture of the next frame that
     /// walks, written to a PNG ([`crate::RenderTargetParams`],
     /// [`crate::RenderTargetReply`]).
