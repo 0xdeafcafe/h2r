@@ -75,3 +75,25 @@ the `ai` row is about 40 ms a tick in both: what is left is the world row's
 callout seam (`sim-world ai` and `world scatter ai`, about 1600 calls and
 17 ms a tick), the guest's own calls into `1e51a0`'s port (`ai_1e51a0`, 25 us
 a call) and the objects' rows, which this change does not touch.
+
+### Arm C: the AI row's callees declare less
+
+`b58bb8c77` (job 0038, the waves again from map tick 7300, the same pose):
+the AI row's level lookups declare no store and its getters (`b9dd0`,
+`badc0`, `1e4f90`, `1e51a0`, `1e5240`) write none, so the seam imports
+nothing after them (`engine/src/ai_update/callees.rs`).
+
+| Wave | Arm | `sim-world ai` calls, ms | `world scatter ai` calls, ms | `ai` row ms | busy p50 ms |
+|---|---|---|---|---|---|
+| 1 | B | 806, 4.0 | 808, 2.2 | 15.0 | 48 |
+| 1 | C | 476, 2.5 | 573, 1.6 | 19.1 | 48 |
+| 2 | B | 1580, 12.7 | 1582, 4.8 | 39.9 | 115 |
+| 2 | C | 919, 6.3 | 1057, 4.3 | 31.2 | 109 |
+| 3 | B | 1826, 12.8 | 1828, 6.2 | 38.9 | 118 |
+| 3 | C | 1318, 9.5 | 1501, 4.4 | 38.0 | 121 |
+
+The row's AI imports fall by a third to a half. A getter still scatters what
+it reads (about 3 us a call), and the imports left are the callees that write
+(the actor and unit functions, `1f38c0`, `1a7cc0`, `1fc7e0`), at about 7 us
+each. Wave 1's `ai` row is a different fight each run (its spike ticks are
+the 30 slowest of 300), so read the seam columns.
