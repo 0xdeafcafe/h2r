@@ -20,7 +20,9 @@
 //! drag, the agent API (`render.head`) and later a headset over the
 //! network are all just producers of it.
 
-use agent_proto::{HeadAppliedView, HeadCurrent, HeadParams, HeadRequest, RpcError, code, method};
+use agent_proto::{
+    HeadAppliedView, HeadCurrent, HeadParams, HeadRequest, HeadTestcardParams, HeadTestcardReply, RpcError, code, method,
+};
 use hooks::{Builder, Feature, Manifest, Registry};
 
 /// The feature's name (`H2_FEATURES=head-look=off` draws the game's own
@@ -262,6 +264,13 @@ fn install_methods(agent: &agent::Agent) {
             HeadRequest::Reset => input::head_look::recenter(),
         }
         Ok(serde_json::Value::Null)
+    });
+    agent.add_game_method(method::HEAD_TESTCARD, agent::Access::Act, |params, _| {
+        let params = serde_json::from_value::<HeadTestcardParams>(params)
+            .map_err(|err| invalid(err.to_string()))?;
+        let was = crate::head_testcard::set(params.on);
+        serde_json::to_value(HeadTestcardReply { on: params.on, was })
+            .map_err(|err| RpcError::new(code::UNAVAILABLE, err.to_string()))
     });
     agent.add_game_method(method::RENDER_HEAD_CURRENT, agent::Access::Read, |_, _| {
         serde_json::to_value(current())

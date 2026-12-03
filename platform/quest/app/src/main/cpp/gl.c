@@ -48,10 +48,15 @@ static const char *FS =
     "void main() {\n"
     "  vec2 t = (uTexMatrix * vec4(vUv, 0.0, 1.0)).xy;\n"
     "  vec4 c = texture(uTex, vec2(mix(uRect.x, uRect.y, t.x), mix(uRect.z, uRect.w, t.y)));\n"
-    // The picture is sRGB-encoded and the swapchain is sRGB: the store
-    // encodes, so the shader hands it linear (or the compositor shows
-    // the encoded values as linear: the washed-out look).
-    "  o = vec4(pow(c.rgb, vec3(2.2)), c.a);\n"
+    // The picture is sRGB-encoded (the stream's VUI says transfer 13) and
+    // the swapchain is GL_SRGB8_ALPHA8: the store encodes, so the shader
+    // hands it linear light by the exact sRGB curve (the piecewise
+    // function, not pow 2.2: they differ by up to 8 codes in the darks).
+    // The decoder has already turned YUV back to RGB with the matrix and
+    // range the stream's VUI and the MediaFormat name (BT.709, limited).
+    "  vec3 lo = c.rgb / 12.92;\n"
+    "  vec3 hi = pow((c.rgb + 0.055) / 1.055, vec3(2.4));\n"
+    "  o = vec4(mix(lo, hi, step(vec3(0.04045), c.rgb)), c.a);\n"
     "}\n";
 
 int gl_init(void) {

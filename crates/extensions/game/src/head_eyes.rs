@@ -120,9 +120,14 @@ pub fn frame(result: ReadbackResult) {
     let fed_at = Instant::now();
     FED.fetch_add(1, Ordering::Relaxed);
     tell();
-    let Ok((size, rgba)) = result else {
+    let Ok((size, mut rgba)) = result else {
         return;
     };
+    // `head.testcard`: the known card goes through the encoder in place
+    // of the eyes, at the size the eyes were read at.
+    if crate::head_testcard::on() {
+        rgba = crate::head_testcard::card(size);
+    }
     let (mut record, pose_at, drawn_at) = next_record(size);
     // A layered frame's HUD rides beside the eyes (the readback hands both
     // over); the record says so and the encoder's output stage turns the
@@ -773,6 +778,25 @@ mod encoder {
         ))
     }
 
+    /// The immersive converter: the RGBA frame (full range, sRGB-encoded)
+    /// to NV12 with the BT.709 matrix and limited range, which is what the
+    /// stream's VUI says ([`IMMERSIVE_BSF`]). swscale's default would be
+    /// BT.601, which the headset's decoder reads back as BT.709 once the
+    /// VUI says so: reds and greens shift.
+    pub(super) const IMMERSIVE_FILTER: &str =
+        "scale=in_range=full:out_range=tv:out_color_matrix=bt709:flags=bilinear+accurate_rnd+full_chroma_int,format=nv12";
+
+    /// The bitstream filter that inserts the access-unit delimiter and
+    /// writes the VUI's colour description, whatever the encoder wrote:
+    /// primaries 1 (BT.709), transfer 13 (sRGB, IEC 61966-2-1), matrix 1
+    /// (BT.709), limited range.
+    pub(super) const IMMERSIVE_BSF: &str = "h264_metadata=aud=insert:video_full_range_flag=0:colour_primaries=1:transfer_characteristics=13:matrix_coefficients=1";
+
+    /// The immersive stream's bitrate: the bigger frame (`EYE_CAP` in head_pose_server,
+    /// 4096x2304 two eyes) at about the bits per pixel the 3840x1920 frame
+    /// had at 40M.
+    pub(super) const IMMERSIVE_BITRATE: &str = "60M";
+
     /// The immersive sidecar's arguments: the full RGBA frame in, NV12
     /// out of ffmpeg's own scaler (swscale, about 4 ms a 3840x1920 frame
     /// on one core, docs/extensions/game/notes/2026-12-02-immersive-encoder-bench.md;
@@ -781,7 +805,7 @@ mod encoder {
     /// fps at 3840x1920 where `-realtime 1` does not), no B-frames, no
     /// lookahead, one key a second, an access-unit delimiter ahead of
     /// every frame and every frame passed through at its own time.
-    fn immersive_args(size: (u32, u32)) -> Vec<String> {
+    pub(super) fn immersive_args(size: (u32, u32)) -> Vec<String> {
         [
             "-hide_banner",
             "-loglevel",
@@ -799,9 +823,13 @@ mod encoder {
             "-i",
             "pipe:0",
             "-vf",
-            "format=nv12",
+            IMMERSIVE_FILTER,
             "-c:v",
             "h264_videotoolbox",
+            // The level the frame needs and the Quest's decoder takes:
+            // 5.2 holds 36864 macroblocks a frame (4096x2304).
+            "-level",
+            "5.2",
             "-realtime",
             "0",
             // ffmpeg's low-delay mode: without it the sidecar holds
@@ -821,11 +849,23 @@ mod encoder {
             "-g",
             "72",
             "-b:v",
-            "40M",
+            IMMERSIVE_BITRATE,
             "-profile:v",
             "high",
+            // The colour the stream means, in the encoder's own tags and
+            // in the SPS VUI: BT.709 matrix and primaries, the sRGB
+            // transfer, limited range (docs/extensions/game/vr-head-look.md,
+            // "Colour and the test card").
+            "-colorspace",
+            "bt709",
+            "-color_primaries",
+            "bt709",
+            "-color_trc",
+            "iec61966-2-1",
+            "-color_range",
+            "tv",
             "-bsf:v",
-            "h264_metadata=aud=insert",
+            IMMERSIVE_BSF,
             "-fps_mode",
             "passthrough",
             "-flush_packets",
@@ -1127,6 +1167,39 @@ mod encoder {
     #[cfg(test)]
     mod tests {
         use super::*;
+
+        fn arg_after<'a>(args: &'a [String], flag: &str) -> &'a str {
+            let at = args.iter().position(|a| a == flag).expect(flag);
+            &args[at + 1]
+        }
+
+        #[test]
+        fn the_immersive_stream_says_its_colour_in_the_vui_and_converts_to_match() {
+            let args = immersive_args((4096, 2304));
+            // The converter and the tags agree: BT.709, limited range.
+            let vf = arg_after(&args, "-vf");
+            assert!(vf.contains("out_color_matrix=bt709") && vf.contains("out_range=tv"), "{vf}");
+            assert!(vf.contains("in_range=full") && vf.ends_with("format=nv12"), "{vf}");
+            assert_eq!(arg_after(&args, "-colorspace"), "bt709");
+            assert_eq!(arg_after(&args, "-color_primaries"), "bt709");
+            assert_eq!(arg_after(&args, "-color_trc"), "iec61966-2-1");
+            assert_eq!(arg_after(&args, "-color_range"), "tv");
+            // The VUI the decoder reads: set explicitly, whatever the
+            // encoder wrote.
+            let bsf = arg_after(&args, "-bsf:v");
+            for part in [
+                "aud=insert",
+                "video_full_range_flag=0",
+                "colour_primaries=1",
+                "transfer_characteristics=13",
+                "matrix_coefficients=1",
+            ] {
+                assert!(bsf.contains(part), "{bsf} lacks {part}");
+            }
+            assert_eq!(arg_after(&args, "-level"), "5.2");
+            assert_eq!(arg_after(&args, "-b:v"), IMMERSIVE_BITRATE);
+            assert_eq!(arg_after(&args, "-s"), "4096x2304");
+        }
 
         #[test]
         fn the_inbox_hands_the_encoder_the_newest_frame() {

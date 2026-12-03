@@ -195,31 +195,39 @@ pub fn apply_immersive(next: ImmersivePose) -> bool {
     took
 }
 
-/// The largest eye side the stream carries: two eyes side by side stay
-/// within 3840x1920, the hardware encoder's measured 72 Hz size
-/// (docs/extensions/game/notes/2026-12-02-immersive-encoder-bench.md).
-pub const EYE_MAX: u32 = 1920;
+/// The largest eye the stream carries, width by height. Two eyes side by
+/// side are 4096x2304: 36864 macroblocks, the most an H.264 level 5.2
+/// frame holds, which the Quest 3's `c2.qti.avc.decoder` takes
+/// (docs/extensions/game/vr-head-look.md, "Resolution"). The headset's
+/// eyes are near square (2064x2208), so the width binds.
+pub const EYE_CAP: [u32; 2] = [2048, 2304];
 
-/// The headset's per-eye extent scaled down, aspect kept, so its larger
-/// side is at most [`EYE_MAX`] and both sides even; zero stays zero
-/// (not sent).
+/// The headset's per-eye extent scaled down, aspect kept, so it fits
+/// [`EYE_CAP`] and both sides are even; zero stays zero (not sent).
 pub fn eye_extent([w, h]: [u32; 2]) -> [u32; 2] {
-    let side = w.max(h);
-    if side <= EYE_MAX {
+    if w <= EYE_CAP[0] && h <= EYE_CAP[1] {
         return [w, h];
     }
+    // The tighter of the two ratios, so both sides fit.
+    let (num, den) = if u64::from(EYE_CAP[0]) * u64::from(h) <= u64::from(EYE_CAP[1]) * u64::from(w) {
+        (u64::from(EYE_CAP[0]), u64::from(w))
+    } else {
+        (u64::from(EYE_CAP[1]), u64::from(h))
+    };
     // Even sides: the encoder's 4:2:0 chroma halves them.
-    let fit = |v: u32| ((u64::from(v) * u64::from(EYE_MAX) / u64::from(side)) as u32) & !1;
+    let fit = |v: u32| ((u64::from(v) * num / den) as u32) & !1;
     [fit(w), fit(h)]
 }
 
-/// The overscan margin per side, in radians (20 degrees). A picture is
-/// shown 150 to 300 ms after the pose it was drawn from; a head turning at
-/// 80 to 100 degrees a second (a look around, not a flick) moves 20 to 25
+/// The overscan margin per side, in radians (12 degrees). A picture is
+/// shown 100 to 150 ms after the pose it was drawn from; a head turning at
+/// 80 to 100 degrees a second (a look around, not a flick) moves 8 to 15
 /// degrees in that time, and the margin covers it, so the picture's edge
-/// stays outside the view. Each eye is drawn, and its render record
+/// stays outside the view. The margin costs resolution: the frame is
+/// capped ([`EYE_CAP`]), so every degree of margin is pixels taken from
+/// the centre. Each eye is drawn, and its render record
 /// carries, the headset's fov widened by this much on every side.
-pub const OVERSCAN: f32 = 20.0 * std::f32::consts::PI / 180.0;
+pub const OVERSCAN: f32 = 12.0 * std::f32::consts::PI / 180.0;
 
 /// The widest half angle an overscanned fov reaches: under the 90 degrees
 /// where a tangent diverges, and past any headset's own.
@@ -909,7 +917,9 @@ pub(crate) mod tests {
         assert_eq!(eye_extent([0, 0]), [0, 0]);
         assert_eq!(eye_extent([1680, 1760]), [1680, 1760]);
         // Quest 3's recommended 2064x2208 keeps its aspect under 1920.
-        assert_eq!(eye_extent([2064, 2208]), [1794, 1920]);
+        assert_eq!(eye_extent([2064, 2208]), [2048, 2190]);
+        assert_eq!(eye_extent([4000, 2000]), [2048, 1024]);
+        assert_eq!(eye_extent([1000, 4000]), [576, 2304]);
     }
 
     #[test]
@@ -938,7 +948,7 @@ pub(crate) mod tests {
         assert!((w as f32 / 1000.0 - ratio).abs() < 1e-3);
         // and the stream cap still holds
         let [cw, ch] = eye_extent(overscan_extent([2064, 2208], [-0.9, 0.9, 0.9, -0.9]));
-        assert!(cw.max(ch) <= EYE_MAX && cw % 2 == 0 && ch % 2 == 0);
+        assert!(cw <= EYE_CAP[0] && ch <= EYE_CAP[1] && cw % 2 == 0 && ch % 2 == 0);
     }
 
     #[test]

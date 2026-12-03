@@ -37,6 +37,11 @@ ANDROID_HOME=~/Library/Android/sdk platform/quest/build.sh
 adb install -r platform/quest/app/build/manual/h2quest.apk
 ```
 
+`platform/quest/shot.sh <dir> [name]` pulls a screenshot of what the
+headset shows (the capture service `com.oculus.metacam`) into `<dir>`;
+with the game's `head.testcard` it is the colour and sharpness ground
+truth (docs/extensions/game/vr-head-look.md, "Colour and the test card").
+
 Gradle works too (`gradle -p quest :app:assembleDebug`), for those who
 want it, and produces the same app with more ceremony.
 

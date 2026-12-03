@@ -131,6 +131,7 @@ static size_t idr_offset(const uint8_t *p, size_t n) {
 
 int codec_start(JNIEnv *env, GLuint tex) {
     g_jni = env;
+    codec_log_limits(env);
 
     // The SurfaceTexture bound to our external texture, and a Surface
     // around it for the decoder. 2048x1024 covers any halved frame the
@@ -192,10 +193,20 @@ static int configure(const uint8_t *csd, size_t csd_len) {
     AMediaFormat_setString(g_format, AMEDIAFORMAT_KEY_MIME, "video/avc");
     // configure refuses a video format without a size (-10000); the
     // stream's SPS carries the real one, this only has to cover it.
-    AMediaFormat_setInt32(g_format, AMEDIAFORMAT_KEY_WIDTH, 3840);
-    AMediaFormat_setInt32(g_format, AMEDIAFORMAT_KEY_HEIGHT, 1920);
-    // A 3840x1920 key unit runs ~350 KB; the decoder's input buffers take it.
-    AMediaFormat_setInt32(g_format, AMEDIAFORMAT_KEY_MAX_INPUT_SIZE, 4 << 20);
+    AMediaFormat_setInt32(g_format, AMEDIAFORMAT_KEY_WIDTH, 4096);
+    AMediaFormat_setInt32(g_format, AMEDIAFORMAT_KEY_HEIGHT, 2304);
+    // The largest frame the server sends (EYE_CAP, two eyes: 4096x2304);
+    // a smaller one changes the size in place.
+    AMediaFormat_setInt32(g_format, "max-width", 4096);
+    AMediaFormat_setInt32(g_format, "max-height", 2304);
+    // A 4096x2304 key unit runs ~600 KB; the decoder's input buffers take it.
+    AMediaFormat_setInt32(g_format, AMEDIAFORMAT_KEY_MAX_INPUT_SIZE, 8 << 20);
+    // The colour the stream means (its VUI says the same): BT.709 matrix
+    // (color-standard 1), limited range (color-range 2). The decoder
+    // converts YUV to RGB by these when it does not read the VUI; a
+    // guess of BT.601 shifts every hue.
+    AMediaFormat_setInt32(g_format, "color-standard", 1);
+    AMediaFormat_setInt32(g_format, "color-range", 2);
     AMediaFormat_setBuffer(g_format, "csd-0", csd, csd_len);
     // Low latency: output a frame as soon as it is decoded instead of
     // after the reorder window the SPS allows (KEY_LOW_LATENCY, API 30),

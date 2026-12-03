@@ -43,6 +43,8 @@ extern struct app g;
 /// allocated by the caller on the GL thread) and the JVM for the
 /// SurfaceTexture JNI. 0 on success.
 int codec_start(JNIEnv *env, GLuint tex);
+/// Logs the device's avc and hevc decoder limits (limits.c), once at start.
+void codec_log_limits(JNIEnv *env);
 void codec_stop(void);
 /// One Annex-B access unit in. Owned by the caller only for the call;
 /// the HUD SEI is cut out of it in place before the decoder sees it.

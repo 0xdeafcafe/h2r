@@ -69,7 +69,7 @@ pub use render::{
     CaptureCamera, CaptureLighting, CaptureOptions, CaptureReply, CaptureSource, CompareParams, CompareReply,
     CurrentView, CurrentViewParams, DisplayRateStats, DrawRecord, EffectFlareStats, EffectParticleStats, EffectStats,
     FRAME_STAGE_PREFIX, FRAME_STAGES_COUNTED, FrameCaptureParams, FrameParams, FrameRecord,
-    FrameReply, FrameTotals, HeadAppliedView, HeadCurrent, HeadParams, HeadRequest, MarkerRow, MarkersParams, OpRecord, ParityParams,
+    FrameReply, FrameTotals, HeadAppliedView, HeadCurrent, HeadParams, HeadRequest, HeadTestcardParams, HeadTestcardReply, MarkerRow, MarkersParams, OpRecord, ParityParams,
     ParityReply, PassRecord, RenderStats, SceneCarried, SceneCarriedCensus, SceneCensusActivation,
     SceneCensusCheckpoint, SceneEntries, SceneEntryRecord, SceneLateRecord, SceneOpCounts,
     RenderParticleSystem, RenderParticles, RenderParticlesParams, ParticleRange,
@@ -362,6 +362,9 @@ pub mod method {
     /// The head-look offset a producer set, and the game views the last
     /// scene turned by it ([`crate::HeadCurrent`]).
     pub const RENDER_HEAD_CURRENT: &str = "render.head.current";
+    /// Stream a known test card through the eye encoder in place of the
+    /// eyes ([`crate::HeadTestcardParams`]).
+    pub const HEAD_TESTCARD: &str = "head.testcard";
     /// Arm a sequence of headless display presents, including in-between frames.
     pub const RENDER_CAPTURE_CLIP: &str = "render.capture_clip";
     /// Read the number of display frames written by a clip capture.

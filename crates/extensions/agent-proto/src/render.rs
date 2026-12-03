@@ -241,6 +241,25 @@ pub struct HeadParams {
     pub reset: bool,
 }
 
+/// `head.testcard`: stream a known colour, grey and resolution card
+/// through the real eye encoder in place of the eyes, or stop
+/// (docs/extensions/game/vr-head-look.md, "Colour and the test card").
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct HeadTestcardParams {
+    /// Card on (true), or the eyes back (false).
+    pub on: bool,
+}
+
+/// `head.testcard`'s reply.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct HeadTestcardReply {
+    /// The card is on now.
+    pub on: bool,
+    /// It was on before this call.
+    pub was: bool,
+}
+
 /// `render.head`'s request, checked ([`HeadParams::check`]).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum HeadRequest {
@@ -1773,6 +1792,15 @@ pub struct ParityReply {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `head.testcard` takes `on` alone.
+    #[test]
+    fn head_testcard_params_take_on_alone() {
+        let on: HeadTestcardParams = serde_json::from_value(serde_json::json!({"on": true})).unwrap();
+        assert!(on.on);
+        assert!(!serde_json::from_value::<HeadTestcardParams>(serde_json::json!({})).unwrap().on);
+        assert!(serde_json::from_value::<HeadTestcardParams>(serde_json::json!({"of": true})).is_err());
+    }
 
     /// `render.head`'s params: both angles or a reset alone; a seat
     /// within 0..4; angles finite.
