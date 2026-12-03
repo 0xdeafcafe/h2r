@@ -178,6 +178,36 @@ pub fn place_hud(overlay: &mut Overlay, fit: Fit, shift: [f32; 2], marker: &dyn 
     }
 }
 
+/// Which pass of a layered immersive frame a HUD overlay is drawn for
+/// (docs/extensions/game/vr-head-look.md, "HUD in the headset").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HudPass {
+    /// An eye's: the reticle and the tracked markers only, on the plane
+    /// ([`place_hud`]); the panels are on the HUD layer.
+    Eye,
+    /// The HUD layer's: the panels (every HUD item but those), at the
+    /// canvas, with no plane.
+    Layer,
+}
+
+/// Leaves `overlay` drawing only what `pass` draws, the rest given an empty
+/// clip so the plan skips it (the item lists keep their ranges). An eye
+/// keeps the HUD slot's reticle and markers and everything outside the
+/// HUD slot; the layer keeps the HUD slot's other items.
+pub fn only_for(overlay: &mut Overlay, pass: HudPass) {
+    for item in &mut overlay.items {
+        let hud = item.slot == frame_scene::ViewSlot::Hud;
+        let tracked = item.reticle || item.marker;
+        let drawn = match pass {
+            HudPass::Eye => !hud || tracked,
+            HudPass::Layer => hud && !tracked,
+        };
+        if !drawn {
+            item.clip = ClipRect { x: item.clip.x, y: item.clip.y, width: 0, height: 0 };
+        }
+    }
+}
+
 /// Whether fill `corners` cover at least [`BACKDROP_COVER`] of the canvas on
 /// both axes.
 fn backdrop(corners: &[frame_scene::OverlayVertex], canvas: [f32; 2]) -> bool {
@@ -222,6 +252,30 @@ mod hud_place_tests {
         assert_eq!(all.items[0].clip, ClipRect { x: 80, y: 60, width: 320, height: 240 });
         assert_eq!(all.vertices_of(&all.items[1]), before.vertices_of(&before.items[1]));
         assert_eq!(all.items[1].clip, before.items[1].clip);
+    }
+
+    /// An eye draws the reticle and markers of the HUD slot and the other
+    /// slots' items; the layer draws the rest of the HUD slot.
+    #[test]
+    fn an_eye_and_the_layer_split_the_hud_slots_items() {
+        let all = ClipRect::full([640, 480]);
+        let mut o = Overlay::new([640, 480]);
+        o.push_fill(all, [10.0, 10.0, 100.0, 30.0], [1.0; 4], OverlayBlend::ALPHA).unwrap();
+        o.push_fill(all, [300.0, 220.0, 340.0, 260.0], [1.0; 4], OverlayBlend::ALPHA).unwrap();
+        o.push_fill(all, [50.0, 50.0, 60.0, 60.0], [1.0; 4], OverlayBlend::ALPHA).unwrap();
+        o.set_slot(ViewSlot::Hud);
+        o.items[1].reticle = true;
+        o.items[2].marker = true;
+        let mut fade = Overlay::new([640, 480]);
+        fade.push_fill(all, [0.0, 0.0, 640.0, 480.0], [0.0; 4], OverlayBlend::ALPHA).unwrap();
+        fade.set_slot(ViewSlot::Fade);
+        o.append(&fade).unwrap();
+        let live = |o: &Overlay| o.items.iter().map(|i| i.clip.width != 0).collect::<Vec<_>>();
+        let (mut eye, mut layer) = (o.clone(), o.clone());
+        only_for(&mut eye, HudPass::Eye);
+        only_for(&mut layer, HudPass::Layer);
+        assert_eq!(live(&eye), [false, true, true, true], "reticle, marker and the fade");
+        assert_eq!(live(&layer), [true, false, false, false], "the panel");
     }
 
     /// A fill over the whole canvas in the HUD slot has alpha 0 on the

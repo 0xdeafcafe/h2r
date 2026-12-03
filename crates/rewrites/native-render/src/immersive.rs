@@ -93,10 +93,82 @@ struct State {
     /// The eye being walked and both eyes' HUD placements.
     eye: Option<usize>,
     hud: [Option<HudPlacement>; 2],
+    /// The layers the walk in progress draws apart ([`set_layered`]).
+    layered: Layered,
+    /// The layers the newest draw used, for its readback ([`last_layered`]).
+    drawn_layered: Layered,
 }
 
 static STATE: Mutex<State> =
-    Mutex::new(State { pose: None, drawn: None, chase: false, cinematic: false, zoomed: false, extent: DEFAULT_EXTENT, aim: None, eye: None, hud: [None; 2] });
+    Mutex::new(State { pose: None, drawn: None, chase: false, cinematic: false, zoomed: false, extent: DEFAULT_EXTENT, aim: None, eye: None, hud: [None; 2], layered: Layered::NONE, drawn_layered: Layered::NONE });
+
+/// Which parts of an immersive frame are drawn on layers of their own
+/// instead of into the eyes (docs/extensions/game/vr-head-look.md, "HUD in
+/// the headset"). The frame's render record carries the same flags.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Layered {
+    /// The HUD's panels go to the mono HUD target ([`crate::hud_layer`]);
+    /// the eyes keep the reticle and the tracked markers.
+    pub hud: bool,
+    /// The first person has its own targets (not built yet).
+    pub fp: bool,
+}
+
+impl Layered {
+    /// Nothing on a layer: the one picture per eye.
+    pub const NONE: Layered = Layered { hud: false, fp: false };
+}
+
+/// What a frame holds that keeps it from being layered.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LayerFacts {
+    /// The frame has a game view (a movie or a menu without a scene has none).
+    pub game_view: bool,
+    /// A fade draws (retail draws the fade over the HUD).
+    pub fade: bool,
+    /// A UI screen draws (the pause menu, a dialog, a movie).
+    pub ui: bool,
+    /// An eye is zoomed through a scope's ring.
+    pub scope: bool,
+}
+
+/// The layers a frame is drawn with: the HUD is its own layer unless a
+/// fade, a UI screen or a scope draws, or there is no game view; in those
+/// frames the HUD draws into the eyes as it did before the layer.
+pub fn layers_for(facts: LayerFacts) -> Layered {
+    Layered { hud: facts.game_view && !facts.fade && !facts.ui && !facts.scope, fp: false }
+}
+
+/// Sets the layers the walk now starting draws, and notes them as the
+/// newest draw's ([`last_layered`]); [`Layered::NONE`] for a draw with
+/// none.
+pub fn set_layered(layered: Layered) {
+    let mut s = lock();
+    s.layered = layered;
+    s.drawn_layered = layered;
+}
+
+/// The walk ended: nothing is layered until the next [`set_layered`].
+pub fn end_layered() {
+    lock().layered = Layered::NONE;
+}
+
+/// The layers of the walk in progress.
+pub fn layered() -> Layered {
+    lock().layered
+}
+
+/// The layers the newest draw used: what its readback holds.
+pub fn last_layered() -> Layered {
+    lock().drawn_layered
+}
+
+/// Whether the overlay stage now recording draws the HUD layer: a layered
+/// walk, on the first eye only (the layer is mono).
+pub fn hud_layer_eye() -> bool {
+    let s = lock();
+    s.layered.hud && s.eye == Some(0)
+}
 
 fn lock() -> std::sync::MutexGuard<'static, State> {
     STATE.lock().unwrap_or_else(|e| e.into_inner())
@@ -150,6 +222,27 @@ pub fn answering<R>(drawn: Option<(u32, u64, std::time::Instant)>, f: impl FnOnc
     let out = f();
     ANSWERING.with(|a| a.set(before));
     out
+}
+
+thread_local! {
+    /// The HUD layer's pixels an asynchronous answer carries, set by
+    /// [`answering_hud`].
+    static ANSWERING_HUD: std::cell::RefCell<Option<Vec<u8>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Runs `f` with the HUD layer's rows (`HUD_LAYER_SIZE`, RGBA8, premultiplied
+/// alpha) of the draw it answers available to [`take_answered_hud`].
+pub fn answering_hud<R>(hud: Option<Vec<u8>>, f: impl FnOnce() -> R) -> R {
+    let before = ANSWERING_HUD.with(|a| a.replace(hud));
+    let out = f();
+    ANSWERING_HUD.with(|a| *a.borrow_mut() = before);
+    out
+}
+
+/// The HUD layer's rows of the draw being answered, once: `None` when the
+/// draw had no HUD layer or its readback failed.
+pub fn take_answered_hud() -> Option<Vec<u8>> {
+    ANSWERING_HUD.with(|a| a.borrow_mut().take())
 }
 
 /// Whether a pose is held.
@@ -1057,5 +1150,45 @@ mod tests {
         assert_eq!(hud_placement(), None);
         set_pose(None);
         assert_eq!(hud_placement(), None);
+    }
+
+    /// The HUD is its own layer unless a fade, a UI screen or a scope draws,
+    /// or the frame has no game view.
+    #[test]
+    fn the_hud_is_a_layer_unless_a_fade_the_ui_a_scope_or_no_view_draws() {
+        let game = LayerFacts { game_view: true, ..Default::default() };
+        assert_eq!(layers_for(game), Layered { hud: true, fp: false });
+        for facts in [
+            LayerFacts { fade: true, ..game },
+            LayerFacts { ui: true, ..game },
+            LayerFacts { scope: true, ..game },
+            LayerFacts::default(),
+        ] {
+            assert_eq!(layers_for(facts), Layered::NONE, "{facts:?}");
+        }
+    }
+
+    /// The layers a walk sets are the newest draw's until the next walk, even
+    /// after the walk ends.
+    #[test]
+    fn the_layers_of_a_draw_outlast_its_walk() {
+        set_layered(Layered { hud: true, fp: false });
+        assert_eq!(layered(), Layered { hud: true, fp: false });
+        end_layered();
+        assert_eq!(layered(), Layered::NONE);
+        assert_eq!(last_layered(), Layered { hud: true, fp: false });
+        set_layered(Layered::NONE);
+        assert_eq!(last_layered(), Layered::NONE);
+    }
+
+    /// A readback's HUD rows are the answer's, once, and only inside it.
+    #[test]
+    fn an_answers_hud_is_taken_once_inside_the_answer() {
+        assert_eq!(take_answered_hud(), None);
+        answering_hud(Some(vec![1, 2, 3]), || {
+            assert_eq!(take_answered_hud(), Some(vec![1, 2, 3]));
+            assert_eq!(take_answered_hud(), None);
+        });
+        assert_eq!(take_answered_hud(), None);
     }
 }

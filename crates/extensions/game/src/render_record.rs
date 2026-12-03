@@ -12,11 +12,18 @@
 //! like any other. The reader is `platform/quest/app/src/main/cpp/record.c`,
 //! pinned to the same fixture bytes (`render_record_fixture.hex`).
 
-/// The SEI payload's 16-byte UUID: "h2recomp-render" and a version byte.
-pub const UUID: [u8; 16] = *b"h2recomp-render\x01";
+/// The SEI payload's 16-byte UUID: "h2recomp-render" and a version byte
+/// ([`VERSION`]); a reader takes version 1 (flags always 0) as well.
+pub const UUID: [u8; 16] = *b"h2recomp-render\x02";
 
-/// The body's version byte.
-pub const VERSION: u8 = 1;
+/// The body's version byte: 2 gives the flags word its meaning
+/// ([`FLAG_HUD`]); a reader accepts 1 (flags 0) too.
+pub const VERSION: u8 = 2;
+
+/// The flags word's bit 0: the HUD is on its own layer in this frame, and
+/// its pixels are the unit's second SEI ([`crate::head_eyes::hud_tiles`]).
+/// The eyes then carry the reticle and tracked markers only.
+pub const FLAG_HUD: u16 = 1;
 
 /// The fixed body's length in bytes.
 pub const BODY_LEN: usize = 164;
@@ -81,6 +88,8 @@ pub struct RenderRecord {
     pub mode: Mode,
     pub pose: ImmersivePose,
     pub rects: [Rect; 2],
+    /// [`FLAG_HUD`]: the HUD is on the layer.
+    pub hud: bool,
 }
 
 fn put_pose(out: &mut Vec<u8>, pose: &Pose) {
@@ -93,7 +102,7 @@ fn put_pose(out: &mut Vec<u8>, pose: &Pose) {
 ///
 /// | offset | field |
 /// |---|---|
-/// | 0 | version u8, mode u8 (0 floating, 1 immersive), flags u16 (0) |
+/// | 0 | version u8 (2), mode u8 (0 floating, 1 immersive), flags u16 (bit 0: HUD layer) |
 /// | 4 | epoch u32 |
 /// | 8 | frame id u64 |
 /// | 16 | pose id u64 |
@@ -105,7 +114,7 @@ pub fn encode_body(record: &RenderRecord) -> Vec<u8> {
     let mut out = Vec::with_capacity(BODY_LEN);
     out.push(VERSION);
     out.push(record.mode as u8);
-    out.extend_from_slice(&0u16.to_le_bytes());
+    out.extend_from_slice(&(if record.hud { FLAG_HUD } else { 0 }).to_le_bytes());
     out.extend_from_slice(&record.pose.epoch.to_le_bytes());
     out.extend_from_slice(&record.frame_id.to_le_bytes());
     out.extend_from_slice(&record.pose.pose_id.to_le_bytes());
@@ -151,9 +160,10 @@ impl Reader<'_> {
 /// The record in a [`encode_body`] body; `None` for another version, a
 /// wrong length or an unknown mode.
 pub fn decode_body(body: &[u8]) -> Option<RenderRecord> {
-    if body.len() != BODY_LEN || body[0] != VERSION {
+    if body.len() != BODY_LEN || !(1..=VERSION).contains(&body[0]) {
         return None;
     }
+    let flags = if body[0] >= 2 { u16::from_le_bytes([body[2], body[3]]) } else { 0 };
     let mode = match body[1] {
         0 => Mode::Floating,
         1 => Mode::Immersive,
@@ -193,6 +203,7 @@ pub fn decode_body(body: &[u8]) -> Option<RenderRecord> {
             eyes,
         },
         rects,
+        hud: flags & FLAG_HUD != 0,
     })
 }
 
@@ -226,7 +237,7 @@ pub fn encode_sei(record: &RenderRecord) -> Vec<u8> {
 
 /// The NALs of an Annex-B access unit: `(start of the start code, start
 /// of the NAL header, end)`, the start code of either length.
-fn nals(au: &[u8]) -> Vec<(usize, usize, usize)> {
+pub(crate) fn nals(au: &[u8]) -> Vec<(usize, usize, usize)> {
     let mut marks = Vec::new();
     let mut at = 0;
     while at + 3 <= au.len() {
@@ -292,7 +303,11 @@ pub fn parse_sei(au: &[u8]) -> Option<RenderRecord> {
             size += *rbsp.get(at)? as usize;
             at += 1;
             let payload = rbsp.get(at..at + size)?;
-            if kind == 5 && payload.len() == UUID.len() + BODY_LEN && payload[..16] == UUID {
+            if kind == 5
+                && payload.len() == UUID.len() + BODY_LEN
+                && payload[..15] == UUID[..15]
+                && (1..=VERSION).contains(&payload[15])
+            {
                 return decode_body(&payload[16..]);
             }
             at += size;
@@ -327,6 +342,7 @@ mod tests {
                 Rect { x: 0, y: 0, w: 1920, h: 1920 },
                 Rect { x: 1920, y: 0, w: 1920, h: 1920 },
             ],
+            hud: true,
         }
     }
 
@@ -369,6 +385,26 @@ mod tests {
         }
     }
 
+    /// The flags word is the HUD bit and nothing else, at body offset 2; a
+    /// version 1 body (flags always 0) still reads.
+    #[test]
+    fn the_hud_flag_is_bit_zero_of_the_flags_word() {
+        let mut record = sample();
+        let body = encode_body(&record);
+        assert_eq!(body[0], 2);
+        assert_eq!(body[2..4], [1, 0]);
+        record.hud = false;
+        assert_eq!(encode_body(&record)[2..4], [0, 0]);
+        let mut old = encode_body(&sample());
+        old[0] = 1;
+        old[2] = 1; // a v1 body's flags are not read
+        assert_eq!(decode_body(&old).map(|r| r.hud), Some(false));
+        let mut sei = encode_sei(&sample());
+        assert_eq!(sei[5..8], [5, 0xb4, 0x68], "payload type 5, then its size and the UUID");
+        sei[7 + 15] = 1; // a version 1 UUID with a version 2 body: still ours
+        assert_eq!(parse_sei(&sei), Some(sample()));
+    }
+
     #[test]
     fn a_unit_with_no_record_or_a_wrong_one_parses_to_none() {
         assert_eq!(parse_sei(&unit(0x65, true)), None);
@@ -376,7 +412,7 @@ mod tests {
         sei[8] ^= 0xff; // inside the UUID
         assert_eq!(parse_sei(&sei), None);
         let mut body = encode_body(&sample());
-        body[0] = 2;
+        body[0] = 3;
         assert_eq!(decode_body(&body), None);
         assert_eq!(decode_body(&body[..10]), None);
     }

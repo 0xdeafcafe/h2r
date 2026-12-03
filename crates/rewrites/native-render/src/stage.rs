@@ -191,6 +191,13 @@ pub trait Stage: Send {
     /// The stage's name, for panics and the frame report.
     fn name(&self) -> &'static str;
 
+    /// The overlay the stage draws, when it is an overlay stage: the
+    /// headset's layered frame reads which slots draw over the game
+    /// ([`crate::immersive::layers_for`]).
+    fn overlay(&self) -> Option<&frame_scene::Overlay> {
+        None
+    }
+
     /// The one lighting mode whose frames draw this stage; `None` for
     /// every mode (docs/rewrites/native-render/lighting/vibey-lighting.md).
     fn lighting_only(&self) -> Option<Lighting> {

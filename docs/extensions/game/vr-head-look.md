@@ -255,6 +255,7 @@ zooms only inside its ring while the weapon is zoomed (`native-render/src/immers
 | Placement | `walk_eyes` sets both eyes' `HudPlacement` (`set_hud`) and the eye being walked (`set_eye`); the overlay stage reads `hud_placement()` and moves the items of the HUD slot with `place_hud`: the 640x480 canvas lands on the plane's rectangle (`HudPlacement::fit`), composed after the HUD group's own fit, clips moved with their items. The fade and UI slots stay full-eye |
 | Reticle | the widget at the centre anchor is marked (`OverlayItem::reticle`, set in `hud_native::draw_widget`). `reticle_ndc` projects the world point of the firing ray (the retail aim camera's ray, `aim_distance` world units out; a miss, `f32::INFINITY`, is the direction alone) through each eye, and `HudPlacement::reticle_shift` moves the art from the plane's centre to it: the reticles converge at the hit distance, and at infinity they coincide |
 | Floating | no pose means no `HudPlacement` (`hud_placement()` is `None`): the overlay pass is the same code path and draws what it drew before |
+| Layered | in a layered frame ([The HUD layer](#the-hud-layer-mac-side)) the plane carries only the reticle and the tracked markers; the panels are on the HUD layer |
 
 Aim hit. `game::aim_hit` casts the player unit's firing ray each tick
 (`head_look_glue`'s tick row, only with a pose held) and hands its hit
@@ -326,6 +327,37 @@ staying on the plane, no placement when floating); `ui_fit::hud_place_tests`
 reach, the zoom level byte, a degenerate aim casts nothing, a hit's fraction and a miss's
 infinity); `render_bridge::native_hud::hud_overlay` (only navpoint and
 waypoint quads are tracked).
+
+### The HUD layer (Mac side)
+
+A layered immersive frame draws the HUD's panels once, mono, into a
+1280 x 960 target of their own (`native_render::hud_layer`, the canvas at
+2x) instead of onto each eye's plane, and the stream carries that target
+beside the eyes as lossless tiles. The headset shows it as a quad in VIEW
+space ([The HUD layer in the app](#the-hud-layer-in-the-app)), so the
+panels follow the head at display rate while the world picture reprojects.
+The reticle and the tracked markers stay in the eyes
+(`OverlayItem::reticle`, `::marker`), placed per eye as above.
+
+| Piece | Rule |
+|---|---|
+| When | `immersive::layers_for(LayerFacts)`: layered unless a fade (any `ViewSlot::Fade` item), a UI screen (any `ViewSlot::Ui` item: the pause menu, a dialog, a movie, the pointer), a scope (`scopes` has a ring) or no game view draws. `walk_eyes` reads the overlay stages (`Stage::overlay`) and the scene's overlay list, sets `immersive::set_layered`, and clears the target (`hud_layer::clear`). In those frames the HUD draws into the eyes on its plane as without the layer, and the record's HUD flag is clear |
+| Drawing | the overlay stage (`hud_overlay::OverlayPass::record`) draws the same list twice on the first eye's walk (`immersive::hud_layer_eye`): the eye's copy keeps the reticle and markers (`ui_fit::only_for(HudPass::Eye)`, the other HUD items given an empty clip), the layer's copy keeps the other HUD items at the canvas (`ui_fit::place_hud` with the identity fit, which also zeroes a full-canvas backdrop fill, then `HudPass::Layer`). The second eye's walk draws only its copy |
+| Alpha | the overlay's blends write the colour as before and the alpha as coverage (`OverlayGpu::set_coverage_alpha`: `coverage_blend` makes the alpha channel source-over, and every item writes alpha), so the target holds colour premultiplied by alpha over a transparent clear |
+| Readback | `Renderer::read_eyes_async` reads the layer's target through a pipelined reader of its own, beside the eyes' read, and answers once with both (`Join`); the answer sees the rows as `immersive::take_answered_hud`. A failed HUD read answers with the eyes and no HUD (the record's flag is then clear) |
+| Record | `render_record` version 2: the flags word at body offset 2, bit 0 `FLAG_HUD`, is set when the frame has the layer. The UUID's last byte is 2; the headset accepts 1 or 2 |
+| Tiles | `head_eyes::hud_tiles`: 64 x 64 tiles (20 x 15), diffed against the last HUD sent. The diff runs where the units are stamped (`head_eyes::stamp`), in the order the headset gets them, so a frame the encoder replaced never leaves a hole. A unit carries the changed tiles (an emptied tile as a transparent one); a key unit, and the first unit after a frame with no layer, carries every non-empty tile with the full flag set, so a client that joins or skips to a key is whole. A unit with nothing changed has no HUD SEI. Each tile is a QOI file (`head_eyes::qoi`) of straight-alpha sRGB bytes (the target's premultiplied colour divided by its alpha) |
+| SEI | a second NAL of the unit, type 6, payload type 5, UUID `h2recomp-hud` 00 00 00 01, inserted ahead of the first slice and emulation-prevented. After the UUID: flags u8 (bit 0 full), reserved u8, tile count u16, then per tile x u16, y u16 (pixel origin in the canvas), length u32, the QOI file; little-endian. `quest/app/src/main/cpp/record.h` ("the HUD layer") is the reader |
+
+Tests: `immersive::tests` (the layer rule, the layers outlast the walk, an
+answer's HUD is taken once), `ui_fit::hud_place_tests` (an eye and the
+layer split the HUD slot's items), `ui_gpu::tests` (the coverage blend),
+`head_eyes::hud_tiles::tests` (only changed tiles, a key is whole, a frame
+with no layer resets, straight alpha in a QOI file, the SEI round trip and
+position, and the bytes the headset's own builder writes,
+`the_headsets_fixture_is_this_encoder`), `head_eyes::qoi::tests`,
+`head_eyes::tests` (units stamped with tiles in order), `render_record::tests`
+(the flag, version 1 bodies still read).
 
 ## The eye stream
 
@@ -484,8 +516,9 @@ starts a new one, so the first unit after a gap is an IDR.
 Every access unit, keyframes included, carries the frame's render
 record as a UUID SEI NAL ahead of its first slice
 (`crates/extensions/game/src/render_record.rs`): the NAL is type 6,
-payload type 5, a 16-byte UUID (`h2recomp-render` and a version byte)
-and a 164-byte little-endian body (version, mode, epoch, frame id, pose
+payload type 5, a 16-byte UUID (`h2recomp-render` and a version byte, 2)
+and a 164-byte little-endian body (version 2, mode, flags (bit 0: the HUD
+layer), epoch, frame id, pose
 id, XrTime in ns, the head pose, both eyes' poses and four fov angles,
 both eye rectangles; the offsets are on `render_record::encode_body`),
 emulation-prevented like any NAL. The sidecar emits one unit per frame

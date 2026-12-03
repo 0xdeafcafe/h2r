@@ -28,6 +28,9 @@ pub struct Renderer {
     stream: Option<wgpu::Texture>,
     /// The pipelined reader of [`Self::stream`] ([`Self::read_eyes_async`]).
     eyes_reader: Option<gfx::readback::PipelinedReader>,
+    /// The pipelined reader of the HUD layer's target, a ring of its own
+    /// (the eyes' buffers are another size).
+    hud_reader: Option<gfx::readback::PipelinedReader>,
     /// The scratch targets a headset scope's zoomed walk draws on
     /// (`frame_graph::walk_eyes`), made when a zoomed view first draws.
     scope: Option<Targets>,
@@ -37,6 +40,39 @@ pub struct Renderer {
     timer: gfx::timing::StageTimer,
     /// The menu pointer's cursor; only the display's renderer has one.
     cursor: Option<crate::cursor::Cursor>,
+}
+
+/// The two reads of one layered frame, answered once when both are in:
+/// the eyes' rows, and the HUD layer's (`None` when its read failed: the
+/// frame then carries no HUD). A failed eyes read answers at once.
+struct Join {
+    answer: Option<crate::stage::EyeAnswer>,
+    drawn: Option<(u32, u64, std::time::Instant)>,
+    want_hud: bool,
+    eyes: Option<Result<((u32, u32), Vec<u8>), String>>,
+    hud: Option<Option<Vec<u8>>>,
+}
+
+impl Join {
+    /// Records one read's result and answers if that completes the frame.
+    fn arrive(join: &std::sync::Mutex<Join>, set: impl FnOnce(&mut Join)) {
+        let done = {
+            let mut j = join.lock().unwrap_or_else(|e| e.into_inner());
+            set(&mut j);
+            let ready = match &j.eyes {
+                Some(Err(_)) => true,
+                Some(Ok(_)) => !j.want_hud || j.hud.is_some(),
+                None => false,
+            };
+            if !ready {
+                return;
+            }
+            let (Some(answer), Some(eyes)) = (j.answer.take(), j.eyes.take()) else { return };
+            (answer, eyes, j.hud.take().flatten(), j.drawn)
+        };
+        let (answer, eyes, hud, drawn) = done;
+        crate::immersive::answering(drawn, || crate::immersive::answering_hud(hud, || answer(eyes)));
+    }
 }
 
 fn scale_for(output: (u32, u32)) -> RenderScale {
@@ -72,6 +108,7 @@ impl Renderer {
             eyes_immersive: false,
             stream: None,
             eyes_reader: None,
+            hud_reader: None,
             scope: None,
             options,
             uploads: gfx::ring::UploadPool::default(),
@@ -298,12 +335,26 @@ impl Renderer {
             return;
         };
         let drawn = crate::immersive::last_drawn();
+        // A frame with the HUD on its layer reads the layer's target too,
+        // and the answer carries both ([`Join`]).
+        let want_hud = crate::immersive::last_layered().hud;
+        let join = std::sync::Arc::new(std::sync::Mutex::new(Join { answer: Some(answer), drawn, want_hud, eyes: None, hud: None }));
+        if want_hud {
+            let hud = crate::hud_layer::texture(&self.ctx.device);
+            let reader = self
+                .hud_reader
+                .get_or_insert_with(|| gfx::readback::PipelinedReader::new(self.ctx.device.clone()));
+            let join = join.clone();
+            reader.start(&self.ctx, &hud, wgpu::TextureAspect::All, 4, crate::hud_layer::SIZE, Box::new(move |rows| {
+                Join::arrive(&join, |j| j.hud = Some(rows.ok()));
+            }));
+        }
         let reader = self
             .eyes_reader
             .get_or_insert_with(|| gfx::readback::PipelinedReader::new(self.ctx.device.clone()));
         let Some(stream) = self.stream.as_ref() else { return };
         reader.start(&self.ctx, stream, wgpu::TextureAspect::All, 4, size, Box::new(move |rows| {
-            crate::immersive::answering(drawn, || answer(rows.map(|rgba| (size, rgba))));
+            Join::arrive(&join, |j| j.eyes = Some(rows.map(|rgba| (size, rgba))));
         }));
     }
 

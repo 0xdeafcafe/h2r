@@ -9,6 +9,8 @@ pub(super) struct HudPipelineKey {
     pub alpha_kill: u8,
     pub alpha_func: Option<u32>,
     pub color_write: u32,
+    /// The target holds coverage in its alpha ([`super::coverage_blend`]).
+    pub coverage: bool,
     pub blend: frame_scene::OverlayBlend,
     pub format: wgpu::TextureFormat,
 }

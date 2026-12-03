@@ -237,6 +237,25 @@ pub fn overlay_blend(blend: frame_scene::OverlayBlend) -> Result<Option<wgpu::Bl
     Ok(Some(wgpu::BlendState { color: component, alpha: component }))
 }
 
+/// The alpha write bit of an Xbox colour-write mask.
+const COVERAGE_ALPHA_WRITE: u32 = 1 << 24;
+
+/// `blend` with its alpha channel made coverage: the source's alpha over
+/// what the target holds, whatever the colour's factors are. A target
+/// cleared to transparent black then ends with the colour premultiplied by
+/// its alpha, which is what a layer composes (the HUD layer,
+/// [`OverlayGpu::set_coverage_alpha`]).
+pub fn coverage_blend(blend: wgpu::BlendState) -> wgpu::BlendState {
+    wgpu::BlendState {
+        color: blend.color,
+        alpha: wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::One,
+            dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+            operation: wgpu::BlendOperation::Add,
+        },
+    }
+}
+
 /// An item's blend constant (`OverlayItem::blend_constant`) as the pass
 /// sets it.
 pub fn blend_color([r, g, b, a]: [f32; 4]) -> wgpu::Color {
@@ -245,6 +264,7 @@ pub fn blend_color([r, g, b, a]: [f32; 4]) -> wgpu::Color {
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 struct OverlayPipelineKey {
+    coverage: bool,
     color_write: u32,
     combiner: frame_scene::Combiner,
     blend: frame_scene::OverlayBlend,
@@ -308,6 +328,9 @@ struct BatchDraw {
 
 /// The overlay stage's programs, pipelines and samplers on one device.
 pub struct OverlayGpu {
+    /// The target being drawn holds coverage in its alpha
+    /// ([`Self::set_coverage_alpha`]).
+    coverage: bool,
     module: wgpu::ShaderModule,
     group_layout: wgpu::BindGroupLayout,
     layout: wgpu::PipelineLayout,
@@ -446,6 +469,14 @@ fn model_view_packets(
 }
 
 impl OverlayGpu {
+    /// Makes the draws prepared from now on write coverage into the
+    /// target's alpha ([`coverage_blend`]) and write alpha at all (an item
+    /// masking it keeps its colour mask otherwise); the HUD layer's target,
+    /// which starts transparent, is drawn so. Set back to `false` after.
+    pub fn set_coverage_alpha(&mut self, coverage: bool) {
+        self.coverage = coverage;
+    }
+
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> OverlayGpu {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("native overlay"),
@@ -535,6 +566,7 @@ impl OverlayGpu {
             immediate_size: 0,
         });
         OverlayGpu {
+            coverage: false,
             module,
             group_layout,
             layout,
@@ -842,6 +874,12 @@ impl OverlayGpu {
                 stats.refused_texture += batch.items;
                 continue;
             };
+            // A coverage target takes the alpha every item writes, as coverage.
+            let (blend, color_write) = if self.coverage {
+                (blend.map(coverage_blend), batch.color_write | COVERAGE_ALPHA_WRITE)
+            } else {
+                (blend, batch.color_write)
+            };
             let sampler = self.sampler(device, batch.material.sampler);
             let (pipeline, group, stages) = match batch.material.program {
                 frame_scene::Program::Fixed(combiner) => {
@@ -869,7 +907,7 @@ impl OverlayGpu {
                             wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&sampler) },
                         ],
                     });
-                    let key = OverlayPipelineKey { combiner, color_write: batch.color_write, blend: batch.material.blend, format };
+                    let key = OverlayPipelineKey { combiner, coverage: self.coverage, color_write, blend: batch.material.blend, format };
                     (self.pipeline(device, key, blend), group, None)
                 }
                 frame_scene::Program::Shader { .. } => {
@@ -885,7 +923,7 @@ impl OverlayGpu {
                     def.final_constant0 = 0;
                     def.final_constant1 = 0;
                     let key = HudPipelineKey {
-                        def, format, glyph: batch.glyph_cache, color_write: batch.color_write,
+                        def, format, glyph: batch.glyph_cache, color_write, coverage: self.coverage,
                         blend: batch.material.blend, alpha_kill: batch.alpha_kill,
                         alpha_func: batch.alpha_test.map(|(func, _)| func),
                     };
@@ -915,7 +953,7 @@ impl OverlayGpu {
                 indices: batch.first_index..batch.first_index + batch.index_count,
                 blend_constant: blend_color(batch.blend_constant),
                 blend,
-                write_mask: gfx::translate::color_writes(gfx::state::ColorWriteMask::from_xbox(batch.color_write)),
+                write_mask: gfx::translate::color_writes(gfx::state::ColorWriteMask::from_xbox(color_write)),
             });
         }
         stats.batches = draws.len() as u32;
@@ -1127,6 +1165,7 @@ impl OverlayGpu {
         plan_indices.extend(crate::overlay::QUAD_INDICES.map(|i| base + i));
         let write_back = (!blurs.is_empty()).then(|| {
             let key = OverlayPipelineKey {
+                coverage: false,
                 color_write: frame_scene::OverlayItem::RGB_WRITE | (1 << 24),
                 combiner: frame_scene::Combiner::Texture,
                 blend: frame_scene::OverlayBlend::Off,
@@ -2372,5 +2411,17 @@ mod tests {
         let (l, r) = draw(0);
         near(l, [0.0, 0.0, 0.5]);
         near(r, [0.0, 0.0, 0.5]);
+    }
+
+    /// A coverage target's alpha is the source's alpha over what is there,
+    /// whatever the colour's factors are; the colour is left as it is.
+    #[test]
+    fn coverage_blend_keeps_the_colour_and_makes_the_alpha_over() {
+        let alpha = overlay_blend(frame_scene::OverlayBlend::ALPHA).unwrap().unwrap();
+        let cover = coverage_blend(alpha);
+        assert_eq!(cover.color, alpha.color);
+        assert_eq!(cover.alpha.src_factor, wgpu::BlendFactor::One);
+        assert_eq!(cover.alpha.dst_factor, wgpu::BlendFactor::OneMinusSrcAlpha);
+        assert_eq!(cover.alpha.operation, wgpu::BlendOperation::Add);
     }
 }

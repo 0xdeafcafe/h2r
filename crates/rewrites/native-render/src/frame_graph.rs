@@ -848,6 +848,7 @@ pub(crate) fn walk_eyes(
     options: RenderOptions,
     immersive: Option<&crate::immersive::ImmersivePose>,
 ) -> FrameReport {
+    crate::immersive::set_layered(crate::immersive::Layered::NONE);
     let Some((view, camera)) = cameras.views.first().copied() else {
         let [left, right] = eyes;
         walk_with(gpu, left, frame, cameras, options);
@@ -873,6 +874,21 @@ pub(crate) fn walk_eyes(
     // through each eye as the eye is taken from the drawn camera: the
     // gun's rows stay in the drawn camera's frame while the eye walks off
     // it, so the births follow (`particle_set::first_person_camera`).
+    // The HUD is its own layer unless a fade, a UI screen or a scope draws
+    // (`crate::immersive::layers_for`): its target is cleared here, the
+    // overlay stage fills it on the first eye's walk, and the eyes keep the
+    // reticle and markers.
+    let layered = crate::immersive::layers_for(crate::immersive::LayerFacts {
+        game_view: true,
+        scope: scopes.iter().any(Option::is_some),
+        ..layer_facts(frame)
+    });
+    if immersive.is_some() {
+        crate::immersive::set_layered(layered);
+        if layered.hud {
+            crate::hud_layer::clear(gpu.device, gpu.queue);
+        }
+    }
     let sealed_pair = cameras.sealed(view).map(|sealed| match immersive {
         Some(pose) => crate::immersive::pose_eyes(&crate::immersive::base_camera(&sealed), pose),
         None => crate::stereo::eyes(&sealed),
@@ -894,7 +910,31 @@ pub(crate) fn walk_eyes(
         }
     }
     crate::immersive::set_eye(None);
+    crate::immersive::end_layered();
     report.unwrap()
+}
+
+/// What `frame` holds above the game that keeps the HUD from being its own
+/// layer: a fade, or anything but HUD items in the overlay (the pause
+/// menu, a dialog, a movie, the pointer), read from the frame's overlay
+/// stages and its scene's overlay list.
+fn layer_facts(frame: &Frame) -> crate::immersive::LayerFacts {
+    use frame_scene::ViewSlot;
+    let stages = frame.ops.iter().filter_map(|op| match op {
+        FrameOp::Stage { stage, .. } => stage.overlay(),
+        _ => None,
+    });
+    let mut facts = crate::immersive::LayerFacts::default();
+    for overlay in stages.chain(std::iter::once(&frame.scene.overlay)) {
+        for item in &overlay.items {
+            match item.slot {
+                ViewSlot::Fade => facts.fade = true,
+                ViewSlot::Ui => facts.ui = true,
+                _ => {}
+            }
+        }
+    }
+    facts
 }
 
 /// The scratch a scope's zoomed walk draws on and the blitter that

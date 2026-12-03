@@ -622,6 +622,10 @@ impl Stage for OverlayPass {
         if self.tail { "frame tail overlay" } else { "overlay" }
     }
 
+    fn overlay(&self) -> Option<&Overlay> {
+        Some(&self.overlay)
+    }
+
     fn record(&mut self, t: &ExternalAttachments, _: &ViewInputs) -> StageWork {
         let mut r = RENDERER.lock().unwrap_or_else(|e| e.into_inner());
         if r.as_ref().is_none_or(|(d, _, _)| *d != t.device) {
@@ -649,19 +653,32 @@ impl Stage for OverlayPass {
         // no placement and the pass is exactly as above.
         let plane = native_render::immersive::hud_placement()
             .filter(|_| self.overlay.items.iter().any(|i| i.slot == frame_scene::ViewSlot::Hud));
-        let fitted = (self.fit.is_some() || plane.is_some()).then(|| {
+        // A layered frame ("HUD in the headset") draws the HUD's panels on
+        // the HUD layer, once, on the first eye; each eye keeps only the
+        // reticle and the tracked markers on its plane.
+        let layered = plane.is_some() && native_render::immersive::layered().hud;
+        let fitted_overlay = |layer: bool| {
             let mut overlay = (*self.overlay).clone();
             if let Some(fit) = self.fit {
                 let strips = if self.widen { widen::extensions(&overlay, fit) } else { Vec::new() };
                 fit_overlay(&mut overlay, Some(fit));
                 widen::splice(&mut overlay, strips);
             }
-            if let Some(plane) = plane {
+            if layer {
+                // The canvas as it is: the layer's target is the plane.
+                native_render::ui_fit::place_hud(&mut overlay, [1.0, 1.0, 0.0, 0.0], [0.0; 2], &|_| None);
+                native_render::ui_fit::only_for(&mut overlay, native_render::ui_fit::HudPass::Layer);
+            } else if let Some(plane) = plane {
                 let canvas = overlay.size.map(|v| v as f32);
                 native_render::ui_fit::place_hud(&mut overlay, plane.fit(canvas), plane.reticle_shift(canvas), &|centre| plane.marker_shift(canvas, centre));
+                if layered {
+                    native_render::ui_fit::only_for(&mut overlay, native_render::ui_fit::HudPass::Eye);
+                }
             }
             overlay
-        });
+        };
+        let fitted = (self.fit.is_some() || plane.is_some()).then(|| fitted_overlay(false));
+        let layer = (layered && native_render::immersive::hud_layer_eye()).then(|| fitted_overlay(true));
         let overlay: &Overlay = fitted.as_ref().unwrap_or(&*self.overlay);
         let size = target.size();
         let plan = match &self.assets {
@@ -708,7 +725,48 @@ impl Stage for OverlayPass {
         if self.tail && stats.refused_texture + stats.refused_material != 0 {
             render_bridge::frame_tail::refused("held");
         }
+        // The HUD layer: the panels drawn into its target with coverage as
+        // alpha, in the same submission.
+        let encoded = match layer {
+            Some(layer) => {
+                let size = native_render::hud_layer::SIZE;
+                let plan = match &self.assets {
+                    Some(assets) => {
+                        let assets = assets.lock().unwrap_or_else(|e| e.into_inner());
+                        OverlayPlan::new(&layer, [size.0, size.1], &assets.glyphs)
+                    }
+                    None => OverlayPlan::new(&layer, [size.0, size.1], &NoGlyphs),
+                };
+                let view = native_render::hud_layer::view(&t.device);
+                let textures = FrameTextures { assets: residency, previous };
+                gpu.set_coverage_alpha(true);
+                let drawn = gpu.prepare_frame(&t.device, &view, &plan, &textures, &mut native_render::ui_gpu::NoObjects, None);
+                gpu.set_coverage_alpha(false);
+                match drawn {
+                    Ok((hud, _)) => merged(encoded, hud),
+                    Err(why) => {
+                        render_bridge::gap::once(format_args!("hud layer: {why}"));
+                        encoded
+                    }
+                }
+            }
+            None => encoded,
+        };
         StageWork::Encoded(encoded)
+    }
+}
+
+/// `a`'s commands, then `b`'s, as one submission's.
+fn merged(a: gfx::external::ExternalEncoded, b: gfx::external::ExternalEncoded) -> gfx::external::ExternalEncoded {
+    let (first, second) = (a.commands, b.commands);
+    gfx::external::ExternalEncoded {
+        ranges: a.ranges + b.ranges,
+        draws: a.draws + b.draws,
+        passes: a.passes + b.passes,
+        commands: Box::new(move |encoder| {
+            first(encoder);
+            second(encoder);
+        }),
     }
 }
 

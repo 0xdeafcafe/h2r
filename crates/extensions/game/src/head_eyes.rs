@@ -22,6 +22,9 @@
 //! encodes on (the `/eyes-selftest` route held that bisect); the
 //! sidecar is the stream's answer until that poisoning is understood.
 
+pub mod hud_tiles;
+pub mod qoi;
+
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Condvar, Mutex};
@@ -120,7 +123,17 @@ pub fn frame(result: ReadbackResult) {
     let Ok((size, rgba)) = result else {
         return;
     };
-    let (record, pose_at, drawn_at) = next_record(size);
+    let (mut record, pose_at, drawn_at) = next_record(size);
+    // A layered frame's HUD rides beside the eyes (the readback hands both
+    // over); the record says so and the encoder's output stage turns the
+    // HUD into the unit's second SEI ([`stamp`]).
+    if let Some(hud) = take_hud().filter(|hud| hud.len() == hud_tiles::WIDTH * hud_tiles::HEIGHT * 4)
+        && record.mode == crate::render_record::Mode::Immersive
+        && profile() == Profile::Immersive
+    {
+        record.hud = true;
+        HUD.lock().unwrap_or_else(|e| e.into_inner()).keep(record.frame_id, hud);
+    }
     latency::fed(record.frame_id, record.pose.pose_id, pose_at, drawn_at, fed_at);
     encoder::encode(size, rgba, record);
 }
@@ -226,21 +239,93 @@ fn next_record(
             Rect { x: 0, y: 0, w: half, h: high },
             Rect { x: half, y: 0, w: half, h: high },
         ],
+        hud: false,
     };
     (record, held.map(|(_, at)| at), drawn.map(|(_, _, at)| at))
 }
 
+/// The HUD layer's rows the readback being answered carries
+/// (`native_render::immersive::answering_hud`); none in a build without the
+/// renderer.
+fn take_hud() -> Option<Vec<u8>> {
+    #[cfg(feature = "gpu")]
+    return native_render::immersive::take_answered_hud();
+    #[cfg(not(feature = "gpu"))]
+    None
+}
+
+/// The HUD layers of the frames fed and not yet stamped, by frame id, and
+/// the tiles the stream has sent ([`hud_tiles::Tiles`]).
+#[derive(Default)]
+struct HudStream {
+    held: VecDeque<(u64, Vec<u8>)>,
+    tiles: hud_tiles::Tiles,
+}
+
+/// Frames' HUDs kept at once (about 5 MB each): the encoder is a frame or
+/// two behind the feed, and a frame the encoder replaced is never stamped.
+const HUD_HELD: usize = 4;
+
+impl HudStream {
+    fn keep(&mut self, frame_id: u64, hud: Vec<u8>) {
+        if self.held.len() >= HUD_HELD {
+            self.held.pop_front();
+        }
+        self.held.push_back((frame_id, hud));
+    }
+
+    /// The HUD SEI payload for the unit of `record`'s frame, if it has one
+    /// to send; a frame with no HUD layer resets the stream's tiles.
+    fn payload(&mut self, record: &crate::render_record::RenderRecord, key: bool) -> Option<Vec<u8>> {
+        if !record.hud {
+            self.tiles.forget();
+            return None;
+        }
+        // The frames before this one were replaced or are done.
+        while self.held.front().is_some_and(|(id, _)| *id < record.frame_id) {
+            self.held.pop_front();
+        }
+        let (id, hud) = self.held.front()?;
+        if *id != record.frame_id {
+            return None;
+        }
+        let payload = self.tiles.payload(hud, key);
+        self.held.pop_front();
+        payload
+    }
+}
+
+static HUD: Mutex<HudStream> = Mutex::new(HudStream {
+    held: VecDeque::new(),
+    tiles: hud_tiles::Tiles::new(),
+});
+
 /// Stamps the access units a sidecar produced with the records of the
 /// frames it was fed, in order (no B-frames: output order is input
-/// order). A unit with no record left goes out as it is.
+/// order), and with the HUD layer's tiles where the frame has them. A
+/// unit with no record left goes out as it is.
 fn stamp(
     units: Vec<Vec<u8>>,
     pending: &mut VecDeque<crate::render_record::RenderRecord>,
 ) -> Vec<Vec<u8>> {
+    stamp_with(units, pending, &mut HUD.lock().unwrap_or_else(|e| e.into_inner()))
+}
+
+fn stamp_with(
+    units: Vec<Vec<u8>>,
+    pending: &mut VecDeque<crate::render_record::RenderRecord>,
+    hud: &mut HudStream,
+) -> Vec<Vec<u8>> {
     units
         .into_iter()
         .map(|unit| match pending.pop_front() {
-            Some(record) => crate::render_record::insert_sei(&unit, &record),
+            Some(record) => {
+                let unit = match hud.payload(&record, hud_tiles::is_key(&unit)) {
+                    Some(payload) => hud_tiles::insert_sei(&unit, &payload),
+                    None => unit,
+                };
+                crate::render_record::insert_sei(&unit, &record)
+            }
             None => unit,
         })
         .collect()
@@ -1283,6 +1368,50 @@ mod tests {
         // With no record left a unit goes out as it is.
         let bare = stamp(vec![vec![0, 0, 0, 1, 9, 0xf0]], &mut VecDeque::new());
         assert_eq!(bare, vec![vec![0, 0, 0, 1, 9, 0xf0]]);
+    }
+
+    #[test]
+    fn a_layered_frames_unit_carries_its_hud_tiles_and_the_stream_keeps_them_whole() {
+        use crate::render_record::{RenderRecord, parse_sei};
+        let key = vec![0, 0, 0, 1, 9, 0xf0, 0, 0, 0, 1, 7, 0x64, 0, 0, 1, 5, 2];
+        let delta = vec![0, 0, 0, 1, 9, 0xf0, 0, 0, 1, 1, 3];
+        let units = vec![key.clone(), delta.clone(), delta.clone(), delta.clone(), delta];
+        let mut rows = vec![0u8; hud_tiles::WIDTH * hud_tiles::HEIGHT * 4];
+        rows[(100 * hud_tiles::WIDTH + 100) * 4..][..4].copy_from_slice(&[10, 20, 30, 255]);
+        let mut hud = HudStream::default();
+        let mut pending = VecDeque::new();
+        // Frames 1, 2, 4 and 5 have the layer; 3 has none.
+        for (frame_id, layered) in [(1, true), (2, true), (3, false), (4, true), (5, true)] {
+            pending.push_back(RenderRecord { frame_id, hud: layered, ..Default::default() });
+            if layered {
+                let mut frame = rows.clone();
+                if frame_id == 5 {
+                    frame[(500 * hud_tiles::WIDTH + 900) * 4 + 3] = 255;
+                }
+                hud.keep(frame_id, frame);
+            }
+        }
+        let stamped = stamp_with(units, &mut pending, &mut hud);
+        let flags: Vec<bool> = stamped.iter().map(|u| parse_sei(u).unwrap().hud).collect();
+        assert_eq!(flags, [true, true, false, true, true]);
+        let sent: Vec<Option<(bool, Vec<(u16, u16)>)>> = stamped
+            .iter()
+            .map(|u| {
+                let payload = hud_tiles::parse_sei(u)?;
+                let (full, tiles) = hud_tiles::parse(&payload)?;
+                Some((full, tiles.iter().map(|&(x, y, _)| (x, y)).collect()))
+            })
+            .collect();
+        assert_eq!(sent[0], Some((true, vec![(64, 64)])), "the key unit is whole");
+        assert_eq!(sent[1], None, "nothing changed");
+        assert_eq!(sent[2], None, "no layer, no HUD SEI");
+        assert_eq!(sent[3], Some((true, vec![(64, 64)])), "whole again after a frame without");
+        assert_eq!(sent[4], Some((false, vec![(896, 448)])), "only the tile that changed");
+        assert!(hud_tiles::is_key(&stamped[0]) && !hud_tiles::is_key(&stamped[1]));
+        // A record that says HUD with no frame held (it was replaced) sends none.
+        let mut lost = VecDeque::from([RenderRecord { frame_id: 9, hud: true, ..Default::default() }]);
+        let out = stamp_with(vec![key], &mut lost, &mut HudStream::default());
+        assert_eq!(hud_tiles::parse_sei(&out[0]), None);
     }
 
     #[test]

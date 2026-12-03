@@ -77,6 +77,8 @@ pub mod fog_gpu;
 pub mod frame_graph;
 pub mod head_seal;
 pub mod immersive;
+#[cfg(feature = "gpu")]
+pub mod hud_layer;
 pub mod stereo;
 #[cfg(feature = "gpu")]
 pub mod head_present;
