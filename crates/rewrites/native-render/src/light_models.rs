@@ -67,48 +67,69 @@ pub struct SectionPart<'a> {
 /// none.
 pub type Semantics<'s> = dyn Fn(TagId, u16, u8) -> Option<(u32, Vec<u16>)> + 's;
 
-/// A buffer the device holds once: its bytes, uploaded at the first
-/// draw on a device and kept for it.
+/// A buffer the device holds once: its bytes until the first draw on a
+/// device uploads them, then that device's buffer alone. The bytes go
+/// with the upload: on unified memory the device's copy is the process's
+/// too, and a map's light models hold hundreds of MB. The game has one
+/// device; a second asking for a buffer another holds panics.
 pub struct DeviceBuffer {
-    bytes: Vec<u8>,
+    len: usize,
     usage: wgpu::BufferUsages,
     label: &'static str,
-    held: Mutex<Option<(wgpu::Device, wgpu::Buffer)>>,
+    held: Mutex<Held>,
+}
+
+enum Held {
+    Bytes(Vec<u8>),
+    Uploaded(wgpu::Device, wgpu::Buffer),
 }
 
 impl DeviceBuffer {
     pub fn new(bytes: Vec<u8>, usage: wgpu::BufferUsages, label: &'static str) -> Self {
         Self {
-            bytes,
+            len: bytes.len(),
             usage,
             label,
-            held: Mutex::new(None),
+            held: Mutex::new(Held::Bytes(bytes)),
         }
     }
 
     pub fn len(&self) -> usize {
-        self.bytes.len()
+        self.len
     }
 
     pub fn is_empty(&self) -> bool {
-        self.bytes.is_empty()
+        self.len == 0
+    }
+
+    /// Whether the bytes are still held (no device has the buffer yet).
+    pub fn holds_bytes(&self) -> bool {
+        matches!(*self.held.lock().unwrap_or_else(|e| e.into_inner()), Held::Bytes(_))
+    }
+
+    /// The bytes while no device has them.
+    #[cfg(test)]
+    fn bytes(&self) -> Vec<u8> {
+        match &*self.held.lock().unwrap() {
+            Held::Bytes(bytes) => bytes.clone(),
+            Held::Uploaded(..) => panic!("uploaded"),
+        }
     }
 
     /// The buffer on `device`, uploaded the first time.
     pub fn get(&self, device: &wgpu::Device) -> wgpu::Buffer {
         use wgpu::util::DeviceExt;
         let mut held = self.held.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((owner, buffer)) = held.as_ref()
-            && owner == device
-        {
-            return buffer.clone();
-        }
-        let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some(self.label),
-            contents: &self.bytes,
-            usage: self.usage,
-        });
-        *held = Some((device.clone(), buffer.clone()));
+        let buffer = match &*held {
+            Held::Uploaded(owner, buffer) if owner == device => return buffer.clone(),
+            Held::Uploaded(..) => panic!("{}: uploaded to another device, and its bytes went with it", self.label),
+            Held::Bytes(bytes) => device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some(self.label),
+                contents: bytes,
+                usage: self.usage,
+            }),
+        };
+        *held = Held::Uploaded(device.clone(), buffer.clone());
         buffer
     }
 }
@@ -119,7 +140,9 @@ pub struct LightBuffer {
     pub classification: u32,
     pub declaration: Vec<Element>,
     pub layout: ModelLayout,
-    pub vertices: DeviceBuffer,
+    /// Shared by the section's buffers with this declaration: their
+    /// vertices are the same bytes.
+    pub vertices: std::sync::Arc<DeviceBuffer>,
 }
 
 impl LightBuffer {
@@ -270,12 +293,20 @@ pub fn light_model(
                 continue;
             }
             let decl = declaration(&sem, &streams);
-            let vertices = match gather(&decl, &data, s.vertex_count) {
-                Ok(v) => v,
-                Err(e) => {
-                    why.push(format!("section {}: {e}", s.index));
-                    continue;
-                }
+            let shared = buffers.iter().find(|b| b.declaration == decl).map(|b| b.vertices.clone());
+            let vertices = match shared {
+                Some(v) => v,
+                None => match gather(&decl, &data, s.vertex_count) {
+                    Ok(v) => std::sync::Arc::new(DeviceBuffer::new(
+                        bytemuck::cast_slice(&v).to_vec(),
+                        wgpu::BufferUsages::VERTEX,
+                        "native light model vertices",
+                    )),
+                    Err(e) => {
+                        why.push(format!("section {}: {e}", s.index));
+                        continue;
+                    }
+                },
             };
             let regs: Vec<u8> = decl.iter().map(|e| e.register).collect();
             let formats: Vec<_> = decl.iter().map(|e| e.format).collect();
@@ -290,11 +321,7 @@ pub fn light_model(
                 classification,
                 declaration: decl,
                 layout,
-                vertices: DeviceBuffer::new(
-                    bytemuck::cast_slice(&vertices).to_vec(),
-                    wgpu::BufferUsages::VERTEX,
-                    "native light model vertices",
-                ),
+                vertices,
             });
         }
         for part in &s.parts {
@@ -491,7 +518,7 @@ mod tests {
         let values = |part, first, count, topology| {
             let (section, ranges) = models.part(&entry(part, first, count, topology))?;
             let [range] = <[_; 1]>::try_from(ranges).ok()?;
-            let bytes = &section.indices.bytes[4 * range.start as usize..4 * range.end as usize];
+            let bytes = &section.indices.bytes()[4 * range.start as usize..4 * range.end as usize];
             Some(bytes.chunks_exact(4).map(|b| u32::from_ne_bytes(b.try_into().unwrap())).collect::<Vec<_>>())
         };
         assert_eq!(values(1, 6, 6, Topology::List).unwrap(), [0, 1, 2, 2, 3, 1]);
@@ -517,7 +544,7 @@ mod tests {
             let mut e = entry(1, 6, raw.len() as u32, topology);
             e.subparts = Some(spans);
             let (section, ranges) = models.part(&e)?;
-            let words: Vec<u32> = section.indices.bytes.chunks_exact(4)
+            let words: Vec<u32> = section.indices.bytes().chunks_exact(4)
                 .map(|b| u32::from_ne_bytes(b.try_into().unwrap())).collect();
             Some(ranges.iter().flat_map(|r| words[r.start as usize..r.end as usize].to_vec()).collect::<Vec<_>>())
         };
@@ -573,6 +600,37 @@ mod tests {
         assert_eq!(section.parts[&1].vertex_class, Some(3));
     }
 
+    /// Programs whose declarations gather the same registers in the same
+    /// formats read the same vertices: one buffer, not a copy each.
+    #[test]
+    fn programs_with_one_declaration_share_the_sections_vertices() {
+        let bytes = [0; 80];
+        let mut s = section(&bytes);
+        s.parts[0].vertex_shaders.push(TagId(0xe000_0012));
+        let semantics = |vs: TagId, _: u16, _: u8| match vs.0 {
+            0xe000_0011 => Some((0, vec![0u16])),
+            _ => Some((0, vec![0u16, 3])),
+        };
+        let (model, why) = light_model(&[s], &formats(), &semantics);
+        assert!(why.is_empty(), "{why:?}");
+        let section = &model.sections[&2];
+        let vertices = |vs| &section.buffer(TagId(vs), 0).expect("built").vertices;
+        assert!(std::sync::Arc::ptr_eq(vertices(0xe000_0010), vertices(0xe000_0012)), "one declaration, two copies");
+        assert!(!std::sync::Arc::ptr_eq(vertices(0xe000_0010), vertices(0xe000_0011)));
+    }
+
+    /// The upload takes the bytes: the device's buffer is the only copy.
+    #[test]
+    fn an_uploaded_buffer_keeps_no_bytes() {
+        let Ok(ctx) = gfx::GfxContext::headless() else { return };
+        let buffer = DeviceBuffer::new(vec![1; 64], wgpu::BufferUsages::VERTEX, "test");
+        assert!(buffer.holds_bytes());
+        let first = buffer.get(&ctx.device);
+        assert!(!buffer.holds_bytes(), "the bytes stayed after the upload");
+        assert_eq!(buffer.len(), 64);
+        assert_eq!(first, buffer.get(&ctx.device), "the device's buffer, not a new upload");
+    }
+
     #[test]
     fn a_sections_parts_share_one_index_list_and_a_buffer_per_program() {
         let mut bytes = Vec::new();
@@ -616,7 +674,7 @@ mod tests {
         let (section, as_list) = models.part(&entry(1, 6, 4, Topology::List)).unwrap();
         assert_eq!(as_list, [12..15]);
         // The list ignores the incomplete last triangle and never reads the adjacent part.
-        let words: Vec<_> = section.indices.bytes.chunks_exact(4)
+        let words: Vec<_> = section.indices.bytes().chunks_exact(4)
             .map(|b| u32::from_ne_bytes(b.try_into().unwrap())).collect();
         assert_eq!(&words[6..12], &[0, 1, 2, 1, 3, 2]);
         assert_eq!(&words[12..15], &[0, 1, 2]);
