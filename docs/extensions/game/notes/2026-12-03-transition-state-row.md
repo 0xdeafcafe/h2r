@@ -61,5 +61,6 @@ wrapper's own. Whether it moves the 1.9 ms is unmeasured.
    top frames under `hooks::install::place` show a wait (lock) or work.
 3. `sim.lock_waits` (agent-api-render.md, "Who held the memory lock?"): a
    `main <- <thread>` entry near 1.9 ms per frame means the lock.
-4. A/B: run with `H2_FEATURES=-agent` (the editor recovery goes with the
-   agent feature) and compare `transition_state`.
+4. A/B: run once with the agent API's editor recovery
+   (`install_reload_recovery`) left out and compare `transition_state`; the
+   feature id to switch off is not checked.
