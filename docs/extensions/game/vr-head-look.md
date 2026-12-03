@@ -1129,8 +1129,8 @@ own metres and the flat view do not.
 encode (`head_eyes::Profile::Immersive`); bare `/eyes` stays the page's
 preview above (x264, H.264). The sidecar then takes the full frame, both
 eye targets side by side, cropped to even sizes and not halved, and encodes
-with VideoToolbox HEVC (`hevc_videotoolbox`, Main profile, 150 Mbps; the
-encoder picks the level and tier, 6.2 on the bench's frames):
+with VideoToolbox HEVC (`hevc_videotoolbox`, Main profile, 60 Mbps, the rate an `adb reverse`
+tunnel carries without queueing; the encoder picks the level and tier):
 `-realtime 0 -bf 0 -flags +low_delay -max_ref_frames 1`, no lookahead, a
 key every 72 frames, an access-unit delimiter (HEVC type 35) ahead of every
 frame from `hevc_metadata=aud=insert`, `-fps_mode passthrough`, `-f hevc`.

@@ -863,11 +863,14 @@ mod encoder {
     /// (BT.709), limited range.
     pub(super) const IMMERSIVE_BSF: &str = "hevc_metadata=aud=insert:video_full_range_flag=0:colour_primaries=1:transfer_characteristics=13:matrix_coefficients=1";
 
-    /// The immersive stream's bitrate: 150 Mbit/s, under the 160 Mbit/s the
-    /// Quest's `c2.qti.hevc.decoder` takes (its low-latency variant stops
-    /// at 70), a High tier rate (the Main tier tops out at 60 Mbit/s at
-    /// the levels a frame this size needs).
-    pub(super) const IMMERSIVE_BITRATE: &str = "150M";
+    /// The immersive stream's bitrate: 60 Mbit/s. The decoder takes up to
+    /// 160 Mbit/s (`c2.qti.hevc.decoder`, High tier), but the link does
+    /// not: over `adb reverse` a 150 Mbit/s stream reached the headset at
+    /// 12 to 22 of 30 frames a second, and the rest queued in adb until
+    /// the frames arrived 4 to 11 s old (the headset's `codec:` log lines,
+    /// "unit age at recv"). 60 Mbit/s is 7.5 MB/s, inside what the tunnel
+    /// moved on a loaded Mac.
+    pub(super) const IMMERSIVE_BITRATE: &str = "60M";
 
     /// The immersive sidecar's arguments: the NV12 frame in as it is (the
     /// renderer's compute pass made it from the full-range, sRGB-encoded
@@ -1285,7 +1288,7 @@ mod encoder {
             assert_eq!(arg_after(&args, "-max_ref_frames"), "1");
             assert_eq!(arg_after(&args, "-g"), "72");
             assert_eq!(arg_after(&args, "-flags"), "+low_delay");
-            assert_eq!(IMMERSIVE_BITRATE, "150M");
+            assert_eq!(IMMERSIVE_BITRATE, "60M");
             assert_eq!(arg_after(&args, "-b:v"), IMMERSIVE_BITRATE);
             assert!(!args.contains(&"-level".to_owned()), "VideoToolbox picks the HEVC level");
             assert_eq!(arg_after(&args, "-s"), "4096x2304");
