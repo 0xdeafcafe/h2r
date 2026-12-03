@@ -280,6 +280,7 @@ fn tick(c: &hooks::TickCtx, st: &mut State, live: &AtomicBool) {
         eye,
         reach,
         rx,
+        zoom: immersive::zoom_now(),
     };
     let yaw = read_yaw(&*m, pc);
     let cast_ray = std::cell::Cell::new(None);
@@ -295,7 +296,7 @@ fn tick(c: &hooks::TickCtx, st: &mut State, live: &AtomicBool) {
     // Soft snap: the written facing leans toward the shot assist's target.
     let out = out.map(|mut o| {
         let target = crate::aim_hit::assist_target(&*m, unit).ok().flatten().map(|p| input::hand_aim::angles(eye, p));
-        let (dy, dp) = st.snap.step(dt, (o.yaw, o.pitch), target);
+        let (dy, dp) = st.snap.step_zoomed(dt, (o.yaw, o.pitch), target, frame.zoom > 1.0);
         o.yaw += dy;
         o.pitch += dp;
         o
@@ -394,6 +395,7 @@ mod tests {
             eye: [0.0; 3],
             reach: 50.0,
             rx: 0.0,
+            zoom: 1.0,
         }
     }
 

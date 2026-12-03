@@ -205,6 +205,14 @@ fn view_state(c: &hooks::TickCtx) {
         crate::level_boot::active_mode(&crate::layout_glue::ReadGm(&*m)) == Some(crate::level_boot::MODE_MAINMENU),
     );
     native_render::immersive::set_zoomed(crate::aim_hit::zoomed(&*m, 0).unwrap_or(false));
+    // The zoom label's colour: the user's HUD text colour, named once when
+    // the guest's cannot be read (the label is then white).
+    let colour = crate::superbounce_font::hud_colour(&*m);
+    if let Err(why) = &colour {
+        static NOTED: std::sync::Once = std::sync::Once::new();
+        NOTED.call_once(|| crate::log::note(&format!("vr zoom: the label is white, not the HUD colour: {why}")));
+    }
+    native_render::immersive::set_hud_colour(colour.ok());
 }
 
 #[cfg(not(feature = "gpu"))]

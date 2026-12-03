@@ -360,6 +360,39 @@ its bounding box in the eye's texels) discards outside it and the rest of
 the eye keeps its unzoomed image. The HUD and reticle are in both walks at
 the eye's own placement, so the ring shows them where the eye does.
 
+The lens and the dimmed world. The ring is a lens `SCOPE_RING_RAD` (9
+degrees, 18 across) about the hand's aim point, in both eyes. While it
+exists the world outside it is drawn dimmed: after the lens is composed,
+`draw_scope` blits the eye again with `BlitOptions::shade` (black over the
+eye outside the ellipse, `Scope::brightness`): the world keeps full
+brightness inside the lens's edge and eases to `SCOPE_DIM` (35 percent)
+over `SCOPE_FEATHER` (0.35) lens radii outside it. No new pipeline: the
+blitter's pipeline for the destination's format has a shaded variant (alpha
+blend), and the shader returns the black with that alpha outside the ring.
+
+The scope's art. Retail draws the scope's picture (a reticle-anchor widget,
+`OverlayItem::reticle`) over the whole view, which in a headset is a screen
+in front of the face. With a scope on the eye being walked
+(`immersive::eye_scope`, set per eye by `set_scopes`),
+`hud_overlay::OverlayPass::record` calls `ui_fit::confine_scope_art` after
+`place_hud`: a reticle item wider or taller than `Scope::art_half` (the lens
+times `SCOPE_ART_SCALE`, 1.25, so its rim stands just around the lens) is
+scaled about its own centre to fit it; a crosshair already smaller stays.
+Layers rule 3a holds: `layers_for` puts no HUD layer in a scoped frame, so
+the single picture is each eye's own, art included.
+
+The zoom label. A text run in the HUD slot names the magnification
+(`immersive::zoom_label`: "2x", "8x", one decimal when not a whole number
+to the tenth) in the lens's lower-right (`Scope::label_box`:
+`SCOPE_LABEL_RIGHT`, `SCOPE_LABEL_BOTTOM`, `SCOPE_LABEL_HEIGHT` of the
+lens's half-extents), inside the rim so the dimming does not reach it. It is
+laid out in engine font `SCOPE_LABEL_FONT` (6, the HUD's message font) from
+the disc's fonts (`hud_overlay::scope_label`, `add_scope_label`: the glyphs
+go into the overlay's glyph pages, the run after the plane's fit) in the
+user's HUD text colour (`head_look_glue::view_state` reads it from the guest
+with `superbounce_font::hud_colour` into `immersive::set_hud_colour`; the
+label is white, with a log line once, when it cannot be read).
+
 Backdrop. A fill in the HUD slot that covers 90 percent or more of the
 canvas on both axes is a backdrop of the flat screen, not HUD art;
 `ui_fit::place_hud` sets its alpha to 0 so the plane shows only the art.
@@ -389,12 +422,15 @@ degrees between two scenes) is drawn at the new camera, never blended
 Tests: `immersive::tests` (the plane's disparity at 2 m, head-locked, the
 canvas fit, reticle convergence at a hit distance and none at infinity,
 the reticle shift, the scope zooms inside its ring only, the ring's
-texels and box, a scope per eye only while zoomed (and none unzoomed or in
+texels and box, the lens (18 degrees across) following the hand's ray in each
+eye with the world dimmed to `SCOPE_DIM` outside it and eased in, the zoom
+label per magnification and standing inside the lens, a scope per eye only while zoomed (and none unzoomed or in
 a cinematic, centred on the reticle in both eyes), cinematic eyes on the
 game camera with the IPD only, a marker at its world
 direction per eye and holding it as the head turns, an edge marker or none
 staying on the plane, no placement when floating); `ui_fit::hud_place_tests`
-(only the HUD slot moves, a full-canvas fill has alpha 0); `aim_hit::tests` (the ray from the aim and
+(only the HUD slot moves, a full-canvas fill has alpha 0, scope art is
+confined to the lens and a small crosshair is left); `aim_hit::tests` (the ray from the aim and
 reach, the zoom level byte, a degenerate aim casts nothing, a hit's fraction and a miss's
 infinity); `render_bridge::native_hud::hud_overlay` (only navpoint and
 waypoint quads are tracked).
@@ -689,7 +725,7 @@ tick row (after touch_glue and the head-look overtake):
 | Topic | Rule |
 |---|---|
 | Convergence | the hit distance is low-passed in 1/d (80 ms) and floored at 0.5 world units, so a gun poked at a wall does not cross the eyes; a miss converges at the shot's reach |
-| Hand filter | One Euro on the aim direction at tick rate (2 Hz cutoff, beta 0.6) |
+| Hand filter | One Euro on the aim direction at tick rate (2 Hz cutoff, beta 0.6; 40 percent of the cutoff while zoomed, [Zoomed aim](#zoomed-aim)) |
 | Rig heading | the heading the eyes face. Seeded from the game's yaw when hand aim turns on; the right stick and the head (below) turn it; a change of the game's yaw that hand aim did not write and that is larger than `ABSORB_EPS` (20 degrees: a teleport, a respawn, a scripted turn) turns it by the same amount (`HandAim::step`); smaller ones (aim assist's pull, turn limits) are overwritten by the next write and never turn the view |
 | Eyes | `immersive::base_camera` takes the retail camera's position at the rig heading, level; the head supplies pitch and roll. The retail camera is then the gun's line, so the reticle, markers and scope are seen along it (`immersive::sight_camera`) |
 | Right stick | snap turn of 30 degrees per push (armed again under 0.3), x only; the game reads a centred right stick (`headset::adjusted`) |
@@ -724,6 +760,7 @@ bend, so the bullet goes where the reticle is.
 | Pull | `hand_snap::pull(angle)`: the angle is between the raw hand aim and the target from the unit's eye; `PULL_GAIN` (1.15) times a smoothstep that falls from 1 at the centre to 0 at `CONE_DEG` (6 degrees), held at 1, 0 beyond. Measured from the raw hand aim, not the leaned one, so leaning does not tighten the pull |
 | Friction | while the raw aim is inside the cone the aim follows only part of the hand's angular motion: `friction_gain(angle)` is `FRICTION_GAIN` (0.55) at the centre, easing by smoothstep to 1 at the edge, so the reticle lingers on a target the hand sweeps over. The motion held back is a lag added to the aim; it relaxes with a 0.3 s time constant (`FRICTION_RELAX`) and is held within the cone, so the aim never parts far from the hand. No target, or outside the cone, gain 1 |
 | Spring | per axis, a critically damped spring on the lean toward `pull * (target - raw)`, `TIME_CONSTANT` 80 ms, integrated exactly per tick: no overshoot from rest, and the lean decays to 0 the same way once the target is gone or the hand leaves the cone |
+| Zoomed | `step_zoomed`: the cone is `ZOOM_CONE_SCALE` (1.5) times wider (6 degrees) and the spring `ZOOM_PULL_SCALE` (1.5) times quicker, a soft lock ([Zoomed aim](#zoomed-aim)) |
 | Per hand | `SoftSnap` is one hand's spring; hand aim holds the right hand's (the left weapon's shot shares the right aim, [Dual wield](#dual-wield)), reset when hand aim releases |
 | Retail's bend | the shot aim's own blend toward the target by the assist score stays on top, and the reticle (`aim_hit::point`) shows both |
 
@@ -749,6 +786,27 @@ unless it points behind the head: past `RAY_MAX_DEG` (90 degrees, knee 10) of
 the head's forward it is turned back the same way. The gun and the ray
 therefore agree except where the gun would be drawn somewhere the hand is
 not.
+
+### Zoomed aim
+
+While the weapon is zoomed (`immersive::zoom_now`, the magnification the
+newest walk drew with, put in `Frame::zoom` by `hand_aim_glue::tick`) the
+hand moves the aim less, so the magnified view is precise and the player
+moves the hand further to move the aim less.
+
+| Topic | Rule |
+|---|---|
+| Gain | `hand_aim::zoom_gain(zoom)`: 1 unzoomed, else `1 / zoom` held to `[ZOOM_GAIN_MIN, ZOOM_GAIN_MAX]` (1/6 to 1/2): 2x gives a half, 4x a quarter, 6x and above a sixth |
+| Applied | in angle space on the smoothed hand direction (`HandAim::zoomed_aim`): each tick's turn of the hand (azimuth, elevation) counts `gain` times, the rest accumulating in an offset between the aim and the hand. The aim is the hand plus that offset, cast and written as before; the gun stays at the hand's own pose |
+| Entering | the offset starts where it was (0 unzoomed), so the aim stays put the tick zoom begins and then moves by the gain |
+| Leaving | the offset decays with `ZOOM_RELEASE_TAU` (0.4 s) while unzoomed, so the aim returns to the hand with no jump |
+| Smoothing | the One Euro slow cutoff is `ZOOM_CUTOFF_SCALE` (0.4) of its value, steadying the narrower view |
+| Soft snap | `hand_snap::step_zoomed`: the cone (for the pull and the friction) `ZOOM_CONE_SCALE` wider and the spring `ZOOM_PULL_SCALE` quicker ([Soft snap](#soft-snap)) |
+
+Tests: `input::hand_aim::tests` (the gain per magnification, the aim moving
+by the gain of the hand's turn at 2x to 12x and by 1 unzoomed, continuity
+entering and leaving, a steadier zoomed aim), `input::hand_snap::tests`
+(the zoomed cone and quicker pull).
 
 ### The gun at the hand
 

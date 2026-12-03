@@ -55,8 +55,36 @@ pub fn zoom_reference_fov() -> f32 {
     2.0 * (35f32.to_radians().tan() * 0.75).atan()
 }
 
-/// The scope ring's angular radius.
-pub const SCOPE_RING_RAD: f32 = 0.2;
+/// The scope lens's angular radius: the lens is 18 degrees across.
+pub const SCOPE_RING_RAD: f32 = 9.0 * std::f32::consts::PI / 180.0;
+
+/// The brightness the world keeps outside the lens while zoomed.
+pub const SCOPE_DIM: f32 = 0.35;
+
+/// The retail scope art is drawn no larger than the lens times this
+/// (the art's black rim stands just around the lens).
+pub const SCOPE_ART_SCALE: f32 = 1.25;
+
+/// How far past the lens's edge (in lens radii) the dimming eases in.
+pub const SCOPE_FEATHER: f32 = 0.35;
+
+/// The zoom label: engine font 6 (the HUD's message font, line 6 of
+/// `font_table.txt`), in the HUD's text colour, its box's bottom-right
+/// corner at [`SCOPE_LABEL_RIGHT`] and [`SCOPE_LABEL_BOTTOM`] of the lens's
+/// half-width and half-height from its centre (lower right, inside the rim
+/// for a box up to about 2.5 heights wide) and [`SCOPE_LABEL_HEIGHT`] of
+/// the half-height tall.
+pub const SCOPE_LABEL_FONT: i16 = 6;
+pub const SCOPE_LABEL_RIGHT: f32 = 0.55;
+pub const SCOPE_LABEL_BOTTOM: f32 = 0.82;
+pub const SCOPE_LABEL_HEIGHT: f32 = 0.2;
+
+/// The label for a zoom magnification: "2x", "8x", or one decimal ("2.5x")
+/// when it is not a whole number to the tenth.
+pub fn zoom_label(zoom: f32) -> String {
+    let tenths = (zoom * 10.0).round() as i64;
+    if tenths % 10 == 0 { format!("{}x", tenths / 10) } else { format!("{}.{}x", tenths / 10, tenths % 10) }
+}
 
 /// The default per-eye extent in pixels.
 pub const DEFAULT_EXTENT: (u32, u32) = (1920, 1920);
@@ -119,6 +147,12 @@ struct State {
     cinematic: bool,
     /// The player's weapon is zoomed (the unit's retail zoom level is 0 or more).
     zoomed: bool,
+    /// The zoom magnification the newest walk drew with; 1 unzoomed.
+    zoom: f32,
+    /// The player's HUD text colour ([`set_hud_colour`]).
+    hud_colour: Option<[f32; 3]>,
+    /// Each eye's scope in the walk in progress ([`set_scopes`]).
+    scopes: [Option<Scope>; 2],
     extent: (u32, u32),
     encoded: (u32, u32),
     /// Where the shot will land ([`set_aim_point`]).
@@ -175,7 +209,7 @@ pub fn has_aim_point() -> bool {
 }
 
 static STATE: Mutex<State> =
-    Mutex::new(State { sample: None, drawn_cinematic: false, chase: false, menu: false, cinematic: false, zoomed: false, extent: DEFAULT_EXTENT, encoded: DEFAULT_EXTENT, aim: None, aim_left: None, eye: None, hud: [None; 2], layered: Layered::NONE, drawn_layered: Layered::NONE, rig: None, retail_position: None, drawn_rig: None, walk_camera: None, walk_cover: None });
+    Mutex::new(State { sample: None, drawn_cinematic: false, chase: false, menu: false, cinematic: false, zoomed: false, zoom: 1.0, hud_colour: None, scopes: [None; 2], extent: DEFAULT_EXTENT, encoded: DEFAULT_EXTENT, aim: None, aim_left: None, eye: None, hud: [None; 2], layered: Layered::NONE, drawn_layered: Layered::NONE, rig: None, retail_position: None, drawn_rig: None, walk_camera: None, walk_cover: None });
 
 /// Which parts of an immersive frame are drawn on layers of their own
 /// instead of into the eyes (docs/extensions/game/vr-head-look.md, "HUD in
@@ -855,6 +889,37 @@ pub fn set_hud(placements: [Option<HudPlacement>; 2]) {
     lock().hud = placements;
 }
 
+/// Both eyes' scopes for the walk now starting ([`scopes`]); `None` for an
+/// eye without one.
+pub fn set_scopes(scopes: [Option<Scope>; 2]) {
+    let mut s = lock();
+    s.scopes = scopes;
+    s.zoom = scopes.iter().flatten().next().map_or(1.0, |c| c.zoom);
+}
+
+/// The player's HUD text colour (RGB, 0 to 1), the zoom label's; `None`
+/// when the guest's cannot be read.
+pub fn set_hud_colour(colour: Option<[f32; 3]>) {
+    lock().hud_colour = colour;
+}
+
+/// The HUD text colour last set.
+pub fn hud_colour() -> Option<[f32; 3]> {
+    lock().hud_colour
+}
+
+/// The scope of the eye being walked, `None` unzoomed or outside a walk.
+pub fn eye_scope() -> Option<Scope> {
+    let s = lock();
+    s.eye.and_then(|i| s.scopes[i])
+}
+
+/// The weapon's zoom magnification as the newest walk drew it; 1 when
+/// unzoomed. Hand aim divides its angular gain by it.
+pub fn zoom_now() -> f32 {
+    lock().zoom
+}
+
 /// The eye being walked, or `None` outside an immersive walk.
 pub fn set_eye(eye: Option<usize>) {
     lock().eye = eye;
@@ -966,6 +1031,33 @@ impl Scope {
     /// The eye's camera with the scope's lens.
     pub fn camera(&self, eye: &RenderCamera) -> RenderCamera {
         RenderCamera { projection_xy: self.lens(eye).or(eye.projection_xy), ..*eye }
+    }
+
+    /// The half-extent in texels of the scope art on an overlay of `size`:
+    /// [`SCOPE_ART_SCALE`] times the lens's.
+    pub fn art_half(&self, size: [f32; 2]) -> [f32; 2] {
+        [self.radius[0] * 0.5 * size[0] * SCOPE_ART_SCALE, self.radius[1] * 0.5 * size[1] * SCOPE_ART_SCALE]
+    }
+
+    /// Where the zoom label stands on an overlay of `size` texels: the
+    /// bottom-right corner of its box and the box's height, inside the
+    /// lens at its lower-right rim ([`SCOPE_LABEL_RIGHT`],
+    /// [`SCOPE_LABEL_BOTTOM`] of the lens's half-extents from its centre,
+    /// [`SCOPE_LABEL_HEIGHT`] of its half-height tall).
+    pub fn label_box(&self, size: [f32; 2]) -> ([f32; 2], f32) {
+        let centre = [(self.centre[0] * 0.5 + 0.5) * size[0], (0.5 - self.centre[1] * 0.5) * size[1]];
+        let half = [self.radius[0] * 0.5 * size[0], self.radius[1] * 0.5 * size[1]];
+        ([centre[0] + SCOPE_LABEL_RIGHT * half[0], centre[1] + SCOPE_LABEL_BOTTOM * half[1]], SCOPE_LABEL_HEIGHT * half[1])
+    }
+
+    /// The brightness kept at a clip point outside the lens: [`SCOPE_DIM`]
+    /// from [`SCOPE_FEATHER`] lens radii out, rising to 1 at the lens's
+    /// edge (1 inside it).
+    pub fn brightness(&self, p: [f32; 2]) -> f32 {
+        let (dx, dy) = ((p[0] - self.centre[0]) / self.radius[0], (p[1] - self.centre[1]) / self.radius[1]);
+        let t = ((dx * dx + dy * dy).sqrt() - 1.0).max(0.0) / SCOPE_FEATHER;
+        let t = t.clamp(0.0, 1.0);
+        1.0 + (SCOPE_DIM - 1.0) * t * t * (3.0 - 2.0 * t)
     }
 
     /// The ring on an eye target of `extent` texels: the ellipse
@@ -1504,6 +1596,97 @@ mod tests {
         // The two eyes' rings differ by the disparity at that distance.
         let [l, r] = rings.map(|s| s.unwrap().centre[0]);
         assert!((l - r).abs() > 1e-4);
+    }
+
+    /// The lens is 18 degrees across, centred on the hand's ray (off the
+    /// camera's own) in each eye: a direction 8 degrees from the ray is in
+    /// it, one 10 degrees out is not, the world stays at full brightness
+    /// inside and falls to `SCOPE_DIM` well outside, and the aim point
+    /// stays where it is through the lens.
+    #[test]
+    fn the_lens_follows_the_hand_ray_in_each_eye() {
+        let base = retail();
+        let pair = eyes(&base, &pose());
+        let narrow = RenderCamera { fov: zoom_reference_fov() / 4.0, ..base };
+        // The hand's ray, 5 degrees off the camera's forward, hit at 20 units.
+        let turn = |deg: f32| {
+            let (s, c) = deg.to_radians().sin_cos();
+            AimPoint { origin: base.position, dir: [c, s, 0.0], distance: 20.0 }
+        };
+        let aim = turn(5.0);
+        let rings = scopes_in(true, false, &narrow, &pair, &aim);
+        for (eye, ring) in pair.iter().zip(rings) {
+            let ring = ring.unwrap();
+            assert_eq!(ring.centre, reticle_ndc(eye, &aim).unwrap(), "centred on the aim point");
+            for deg in [5.0 - 8.0, 5.0 + 8.0] {
+                let p = reticle_ndc(eye, &turn(deg)).unwrap();
+                assert!(ring.contains(p), "{deg} degrees is 8 from the ray: inside");
+                assert_eq!(ring.brightness(p), 1.0);
+            }
+            for deg in [5.0 - 10.0, 5.0 + 10.0] {
+                assert!(!ring.contains(reticle_ndc(eye, &turn(deg)).unwrap()), "{deg} degrees is 10 from the ray: outside");
+            }
+            let far = ring.brightness(reticle_ndc(eye, &turn(5.0 + 40.0)).unwrap());
+            assert!((far - SCOPE_DIM).abs() < 1e-6, "{far}");
+            let through = reticle_ndc(&ring.camera(eye), &aim).unwrap();
+            assert!((through[0] - ring.centre[0]).abs() < 1e-4 && (through[1] - ring.centre[1]).abs() < 1e-4);
+        }
+        // Moving the hand moves the lens with it.
+        let moved = scopes_in(true, false, &narrow, &pair, &turn(-5.0));
+        assert!((moved[0].unwrap().centre[0] - rings[0].unwrap().centre[0]).abs() > 0.1);
+    }
+
+    /// The label names the magnification: a whole number to the tenth is
+    /// shown whole, anything else with one decimal.
+    #[test]
+    fn the_zoom_label_names_the_magnification() {
+        for (zoom, label) in [(2.0, "2x"), (2.03, "2x"), (3.0, "3x"), (4.0, "4x"), (5.96, "6x"), (8.0, "8x"), (10.0, "10x"), (2.5, "2.5x"), (1.66, "1.7x")] {
+            assert_eq!(zoom_label(zoom), label, "x{zoom}");
+        }
+        // What a narrowed retail camera reads as: a quarter field is about 4x.
+        let narrow = RenderCamera { fov: zoom_reference_fov() / 4.0, ..retail() };
+        assert!(["4x", "4.1x", "4.2x", "4.3x", "4.4x"].contains(&zoom_label(zoom_of(&narrow)).as_str()), "{}", zoom_label(zoom_of(&narrow)));
+    }
+
+    /// The label's box is inside the lens at its lower-right rim, in each
+    /// eye, for the widest label (three characters of about 0.55 heights).
+    #[test]
+    fn the_label_stands_inside_the_lens_at_its_rim() {
+        let base = retail();
+        let pair = eyes(&base, &pose());
+        let narrow = RenderCamera { fov: zoom_reference_fov() / 4.0, ..base };
+        let size = [1920.0, 1920.0];
+        for ring in scopes_in(true, false, &narrow, &pair, &AimPoint::along(&base, 30.0)) {
+            let ring = ring.unwrap();
+            let ([right, bottom], height) = ring.label_box(size);
+            let width = 3.0 * 0.55 * height;
+            let centre = [(ring.centre[0] * 0.5 + 0.5) * size[0], (0.5 - ring.centre[1] * 0.5) * size[1]];
+            let half = [ring.radius[0] * 0.5 * size[0], ring.radius[1] * 0.5 * size[1]];
+            for (x, y) in [(right, bottom), (right - width, bottom), (right, bottom - height), (right - width, bottom - height)] {
+                let (dx, dy) = ((x - centre[0]) / half[0], (y - centre[1]) / half[1]);
+                assert!(dx * dx + dy * dy < 1.0, "corner ({dx}, {dy}) is outside the lens");
+            }
+            assert!(right > centre[0] && bottom > centre[1], "lower right of the aim point");
+            assert!(height > 0.0 && (height - SCOPE_LABEL_HEIGHT * half[1]).abs() < 1e-3);
+        }
+    }
+
+    /// The brightness eases from 1 at the lens's edge to the dim level
+    /// without a step, and never goes under it.
+    #[test]
+    fn the_dimming_eases_in_outside_the_lens() {
+        let base = retail();
+        let pair = eyes(&base, &pose());
+        let narrow = RenderCamera { fov: zoom_reference_fov() / 4.0, ..base };
+        let ring = scopes_in(true, false, &narrow, &pair, &AimPoint::along(&base, 30.0))[0].unwrap();
+        let mut prev = 1.0;
+        for i in 0..=400 {
+            let r = 1.0 + i as f32 * 0.005;
+            let b = ring.brightness([ring.centre[0] + ring.radius[0] * r, ring.centre[1]]);
+            assert!(b <= prev + 1e-6 && prev - b < 0.05 && b >= SCOPE_DIM - 1e-6, "{r}: {prev} -> {b}");
+            prev = b;
+        }
+        assert!((prev - SCOPE_DIM).abs() < 1e-6, "{prev}");
     }
 
     /// In a cinematic the eyes ride the game camera: its position and

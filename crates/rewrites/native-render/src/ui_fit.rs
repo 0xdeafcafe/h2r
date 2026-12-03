@@ -178,6 +178,47 @@ pub fn place_hud(overlay: &mut Overlay, fit: Fit, shift: [f32; 2], marker: &dyn 
     }
 }
 
+/// Confines the HUD slot's reticle items to a scope's lens: the retail
+/// scope art is drawn over the whole view, which in a headset is a screen in
+/// front of the face. An item (after [`place_hud`], so about the reticle's
+/// place) wider or taller than `half` (the lens and its rim, canvas pixels
+/// from the item's centre) is scaled about its own centre to fit it, its
+/// clip with it; a smaller one (the crosshair) is left. Call after
+/// `place_hud` and before `add_second_reticle`.
+pub fn confine_scope_art(overlay: &mut Overlay, half: [f32; 2]) {
+    let size = overlay.size.map(|v| v as f32);
+    for item in overlay.items.iter_mut().filter(|i| i.reticle && i.slot == frame_scene::ViewSlot::Hud) {
+        let Some(vertices) = overlay.vertices.get_mut(item.vertices.start as usize..item.vertices.end as usize) else { continue };
+        if vertices.is_empty() {
+            continue;
+        }
+        let lo = vertices.iter().fold([f32::MAX; 2], |a, v| [a[0].min(v.position[0]), a[1].min(v.position[1])]);
+        let hi = vertices.iter().fold([f32::MIN; 2], |a, v| [a[0].max(v.position[0]), a[1].max(v.position[1])]);
+        let (centre, ext) = ([(lo[0] + hi[0]) * 0.5, (lo[1] + hi[1]) * 0.5], [(hi[0] - lo[0]) * 0.5, (hi[1] - lo[1]) * 0.5]);
+        let k = (half[0] / ext[0].max(1e-3)).min(half[1] / ext[1].max(1e-3));
+        if !k.is_finite() || k >= 1.0 {
+            continue;
+        }
+        let at = |p: [f32; 2]| [centre[0] + (p[0] - centre[0]) * k, centre[1] + (p[1] - centre[1]) * k];
+        for v in vertices {
+            v.position = at(v.position);
+        }
+        if let Some(glyphs) = overlay.glyphs.get_mut(item.glyphs.start as usize..item.glyphs.end as usize) {
+            for g in glyphs {
+                let [x0, y0] = at([g.rect[0], g.rect[1]]);
+                let [x1, y1] = at([g.rect[2], g.rect[3]]);
+                g.rect = [x0, y0, x1, y1];
+            }
+        }
+        let c = item.clip;
+        let edge = |v: f32, axis: usize| v.clamp(0.0, size[axis]).round() as u32;
+        let [x0, y0] = at([c.x as f32, c.y as f32]);
+        let [x1, y1] = at([(c.x + c.width) as f32, (c.y + c.height) as f32]);
+        let (x0, y0, x1, y1) = (edge(x0, 0), edge(y0, 1), edge(x1, 0), edge(y1, 1));
+        item.clip = ClipRect { x: x0, y: y0, width: x1.saturating_sub(x0), height: y1.saturating_sub(y0) };
+    }
+}
+
 /// Draws the HUD slot's reticle again, `by` canvas pixels from where
 /// [`place_hud`] stood it: the second weapon's reticle when dual wielding
 /// (docs/extensions/game/vr-head-look.md, "Dual wield"). Call after
@@ -293,6 +334,24 @@ mod hud_place_tests {
         assert_eq!(all.items[0].clip, ClipRect { x: 80, y: 60, width: 320, height: 240 });
         assert_eq!(all.vertices_of(&all.items[1]), before.vertices_of(&before.items[1]));
         assert_eq!(all.items[1].clip, before.items[1].clip);
+    }
+
+    /// A scope's art is confined to the lens; a crosshair inside it stays.
+    #[test]
+    fn scope_art_is_confined_to_the_lens_and_a_small_crosshair_is_left() {
+        let mut o = Overlay::new([640, 480]);
+        quad(&mut o, ViewSlot::Hud);
+        o.items[0].reticle = true;
+        o.push_fill(ClipRect::full(o.size), [310.0, 230.0, 330.0, 250.0], [1.0; 4], OverlayBlend::ALPHA).unwrap();
+        o.set_slot(ViewSlot::Hud);
+        let n = o.items.len() - 1;
+        o.items[n].reticle = true;
+        let small = o.vertices_of(&o.items[n]).to_vec();
+        confine_scope_art(&mut o, [60.0, 60.0]);
+        let v = o.vertices_of(&o.items[0]);
+        assert_eq!(v[0].position, [260.0, 195.0], "the full-canvas art shrinks about its own centre to the lens");
+        assert_eq!(v[2].position, [380.0, 285.0]);
+        assert_eq!(o.vertices_of(&o.items[n]), &small[..], "a crosshair inside the lens is untouched");
     }
 
     /// An eye draws the reticle and markers of the HUD slot and the other

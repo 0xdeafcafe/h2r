@@ -356,6 +356,56 @@ pub fn fill_glyphs(
     Ok(())
 }
 
+/// The zoom label's glyph run, laid out in the HUD font and placed in the
+/// lens's lower-right (`immersive::Scope::label_box`) on an overlay of
+/// `size`: one text run in the HUD slot, in the HUD text colour (white
+/// when the guest's is unread). `None` without the disc's fonts or for a
+/// label the font cannot lay out.
+fn scope_label(scope: &native_render::immersive::Scope, size: [f32; 2]) -> Option<Overlay> {
+    use native_render::immersive as im;
+    let fonts = fonts()?;
+    let text = im::zoom_label(scope.zoom);
+    let (laid, line) = fonts.layout(im::SCOPE_LABEL_FONT, &text)?;
+    let ([right, bottom], height) = scope.label_box(size);
+    let k = height / line.max(1) as f32;
+    let (left, top) = (right - laid.width as f32 * k, bottom - height);
+    let glyphs = laid
+        .glyphs
+        .iter()
+        .filter(|g| g.width != 0 && g.height != 0)
+        .map(|g| frame_scene::OverlayGlyph {
+            index: g.index,
+            rect: [
+                left + g.x as f32 * k,
+                top + g.y as f32 * k,
+                left + (g.x + i64::from(g.width)) as f32 * k,
+                top + (g.y + i64::from(g.height)) as f32 * k,
+            ],
+        })
+        .collect::<Vec<_>>();
+    let [r, g, b] = im::hud_colour().unwrap_or([1.0; 3]);
+    let mut overlay = Overlay::new([size[0] as u32, size[1] as u32]);
+    let all = frame_scene::ClipRect::full(overlay.size);
+    overlay.push_text_run(frame_scene::OverlayMaterial::text(im::SCOPE_LABEL_FONT as u16), all, [r, g, b, 1.0], &glyphs).ok()?;
+    overlay.set_slot(ViewSlot::Hud);
+    Some(overlay)
+}
+
+/// Puts `label`'s glyphs in the pages and its run after `overlay`'s items
+/// (they stand in the eye's pixels, after the plane's fit).
+fn add_scope_label(overlay: &mut Overlay, assets: &Arc<Mutex<OverlayAssets>>, label: Overlay) {
+    let Some(fonts) = fonts() else { return };
+    let (scale, side) = atlas_for(crate::render_aspect::layout_output());
+    {
+        let mut a = assets.lock().unwrap_or_else(|e| e.into_inner());
+        fit_glyph_pages(&mut a, scale, side);
+        if fill_glyphs(&mut a.glyphs, &label, &fonts, scale).is_err() {
+            return;
+        }
+    }
+    let _ = overlay.append(&label);
+}
+
 /// The disc's fonts once read ([`fonts`]).
 static FONTS: Mutex<Option<Arc<Fonts>>> = Mutex::new(None);
 
@@ -671,6 +721,14 @@ impl Stage for OverlayPass {
             } else if let Some(plane) = plane {
                 let canvas = overlay.size.map(|v| v as f32);
                 native_render::ui_fit::place_hud(&mut overlay, plane.fit(canvas), plane.reticle_shift(canvas), &|centre| plane.marker_shift(canvas, centre));
+                // Zoomed: the scope's art stands in and around the lens,
+                // never over the whole view.
+                if let Some(scope) = native_render::immersive::eye_scope() {
+                    native_render::ui_fit::confine_scope_art(&mut overlay, scope.art_half(canvas));
+                    if let (Some(label), Some(assets)) = (scope_label(&scope, canvas), &self.assets) {
+                        add_scope_label(&mut overlay, assets, label);
+                    }
+                }
                 // Dual wield: the left weapon's reticle at its own landing point.
                 if let Some(by) = plane.left_reticle_offset(canvas) {
                     native_render::ui_fit::add_second_reticle(&mut overlay, by);

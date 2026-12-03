@@ -387,6 +387,7 @@ impl FrameSink {
                     src_rect,
                     dst_rect: None,
                     ring: None,
+                    shade: None,
                 },
             );
             ctx.queue.submit([enc.finish()]);

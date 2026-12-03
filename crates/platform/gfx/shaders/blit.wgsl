@@ -3,7 +3,8 @@
 
 struct Params {
     rect: vec4<f32>,   // source rect in normalised coordinates: x, y, w, h
-    opaque: vec4<f32>, // x > 0.5: force alpha to 1 (X8R8G8B8 and friends)
+    opaque: vec4<f32>, // x > 0.5: force alpha to 1 (X8R8G8B8 and friends); z > 0: shade, black of alpha z outside the ring, w ring radii of fall-off
+
     ring: vec4<f32>,   // z > 0: an ellipse (centre x, y, radius x, y in destination pixels); outside it draws nothing
     gamma: array<vec4<f32>, 256>,
 };
@@ -30,6 +31,11 @@ fn vs_main(@builtin(vertex_index) i: u32) -> VsOut {
 
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
+    if (params.opaque.z > 0.0 && params.ring.z > 0.0) {
+        let d = length((in.clip.xy - params.ring.xy) / params.ring.zw);
+        let t = clamp((d - 1.0) / params.opaque.w, 0.0, 1.0);
+        return vec4<f32>(0.0, 0.0, 0.0, params.opaque.z * t * t * (3.0 - 2.0 * t));
+    }
     if (params.ring.z > 0.0) {
         let d = (in.clip.xy - params.ring.xy) / params.ring.zw;
         if (dot(d, d) > 1.0) {

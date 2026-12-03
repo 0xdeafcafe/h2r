@@ -77,7 +77,7 @@ struct OneEuro {
 }
 
 impl OneEuro {
-    const MIN_CUTOFF: f32 = 2.0;
+    pub const MIN_CUTOFF: f32 = 2.0;
     const BETA: f32 = 0.6;
     const D_CUTOFF: f32 = 1.0;
 
@@ -86,7 +86,8 @@ impl OneEuro {
         1.0 / (1.0 + tau / dt)
     }
 
-    fn apply(&mut self, v: f32, dt: f32) -> f32 {
+    /// One sample through the filter with the slow cutoff `min_cutoff` (Hz).
+    fn apply_with(&mut self, v: f32, dt: f32, min_cutoff: f32) -> f32 {
         let Some(prev) = self.x else {
             self.x = Some(v);
             self.dx = 0.0;
@@ -95,11 +96,35 @@ impl OneEuro {
         let dt = dt.max(1e-4);
         let raw = (v - prev) / dt;
         self.dx += Self::alpha(Self::D_CUTOFF, dt) * (raw - self.dx);
-        let cutoff = Self::MIN_CUTOFF + Self::BETA * self.dx.abs();
+        let cutoff = min_cutoff + Self::BETA * self.dx.abs();
         let out = prev + Self::alpha(cutoff, dt) * (v - prev);
         self.x = Some(out);
         out
     }
+}
+
+/// While the weapon is zoomed the hand's angular gain is the reciprocal of
+/// the zoom magnification, held between these (docs/extensions/game/
+/// vr-head-look.md, "Zoomed aim"): 4x moves the aim a quarter as far as the
+/// hand, never more than half and never less than a sixth.
+pub const ZOOM_GAIN_MAX: f32 = 0.5;
+pub const ZOOM_GAIN_MIN: f32 = 1.0 / 6.0;
+/// The One Euro slow cutoff while zoomed, as a fraction of its unzoomed
+/// value: a steadier aim for the narrower view.
+pub const ZOOM_CUTOFF_SCALE: f32 = 0.4;
+/// Seconds the aim's offset from the hand (the gain's leftovers) takes to
+/// fall by 1/e once the weapon is unzoomed: the aim returns to the hand
+/// without a jump.
+pub const ZOOM_RELEASE_TAU: f32 = 0.4;
+
+/// The hand's angular gain at zoom magnification `zoom`: 1 unzoomed (a
+/// magnification of 1 or less, or not a number), else `1 / zoom` held to
+/// `[ZOOM_GAIN_MIN, ZOOM_GAIN_MAX]`.
+pub fn zoom_gain(zoom: f32) -> f32 {
+    if !zoom.is_finite() || zoom <= 1.0 {
+        return 1.0;
+    }
+    (1.0 / zoom).clamp(ZOOM_GAIN_MIN, ZOOM_GAIN_MAX)
 }
 
 /// What a tick reads.
@@ -122,6 +147,8 @@ pub struct Frame {
     pub reach: f32,
     /// The right stick's x, +1 right.
     pub rx: f32,
+    /// The weapon's zoom magnification; 1 (or less) unzoomed.
+    pub zoom: f32,
 }
 
 /// What a tick decides.
@@ -146,6 +173,11 @@ pub struct HandAim {
     written: f32,
     inv: Option<f32>,
     dir: [OneEuro; 3],
+    /// The hand's last (azimuth, elevation) in LOCAL, for the zoom's gain.
+    last: Option<(f32, f32)>,
+    /// The aim minus the hand (azimuth, elevation): what a zoomed gain
+    /// below 1 has left behind, decaying once unzoomed.
+    offset: (f32, f32),
     armed: bool,
     /// The heading the left stick walks along, relative to the rig: the
     /// head's, held inside [`WALK_DEADBAND_DEG`].
@@ -242,11 +274,14 @@ impl HandAim {
         self.rig = Some(rig);
 
         let fwd = rotate(f.aim_q, [0.0, 0.0, -1.0]);
-        let local = [
-            self.dir[0].apply(fwd[0], dt),
-            self.dir[1].apply(fwd[1], dt),
-            self.dir[2].apply(fwd[2], dt),
+        let gain = zoom_gain(f.zoom);
+        let cutoff = OneEuro::MIN_CUTOFF * if gain < 1.0 { ZOOM_CUTOFF_SCALE } else { 1.0 };
+        let hand = [
+            self.dir[0].apply_with(fwd[0], dt, cutoff),
+            self.dir[1].apply_with(fwd[1], dt, cutoff),
+            self.dir[2].apply_with(fwd[2], dt, cutoff),
         ];
+        let local = self.zoomed_aim(hand, gain, dt);
         let dir = norm(to_world(rig, local)).unwrap_or_else(|| norm(to_world(rig, fwd)).unwrap_or([1.0, 0.0, 0.0]));
         let origin = add(f.camera, scale(to_world(rig, f.aim_p), 1.0 / frame_types::world_scale::unit_m()));
 
@@ -271,6 +306,29 @@ impl HandAim {
         Output { yaw, pitch, rig, rotate, distance }
     }
 
+    /// The hand's smoothed direction `hand` (LOCAL) as the aim: the hand's
+    /// own turn since the last tick counts `gain` times, so entering zoom
+    /// keeps the aim where it was and the hand moves it less. Unzoomed the
+    /// leftover offset decays to nothing, so leaving zoom does not jump.
+    fn zoomed_aim(&mut self, hand: [f32; 3], gain: f32, dt: f32) -> [f32; 3] {
+        let Some(at) = local_angles(hand) else { return hand };
+        if let Some(prev) = self.last {
+            if gain < 1.0 {
+                let (da, de) = (wrap(at.0 - prev.0), at.1 - prev.1);
+                self.offset.0 -= (1.0 - gain) * da;
+                self.offset.1 -= (1.0 - gain) * de;
+            } else {
+                let k = (-dt / ZOOM_RELEASE_TAU).exp();
+                self.offset = (self.offset.0 * k, self.offset.1 * k);
+            }
+        }
+        self.last = Some(at);
+        if self.offset == (0.0, 0.0) {
+            return hand;
+        }
+        from_local_angles(at.0 + self.offset.0, (at.1 + self.offset.1).clamp(-1.5, 1.5))
+    }
+
     /// The rig's turn this tick from the right stick.
     fn stick_turn(&mut self, rx: f32, dt: f32) -> f32 {
         let rx = if rx.is_finite() { rx.clamp(-1.0, 1.0) } else { 0.0 };
@@ -291,6 +349,17 @@ impl HandAim {
             }
         }
     }
+}
+
+/// The azimuth (+right) and elevation (+up) of a LOCAL direction
+/// (x right, y up, -z forward); `None` for a degenerate one.
+fn local_angles(d: [f32; 3]) -> Option<(f32, f32)> {
+    let d = norm(d)?;
+    Some((d[0].atan2(-d[2]), d[1].clamp(-1.0, 1.0).asin()))
+}
+
+fn from_local_angles(az: f32, el: f32) -> [f32; 3] {
+    [el.cos() * az.sin(), el.sin(), -el.cos() * az.cos()]
 }
 
 /// `a` wrapped to `[-pi, pi)`.
@@ -439,6 +508,7 @@ mod tests {
             eye: [10.0, 20.0, 1.5],
             reach: 50.0,
             rx: 0.0,
+            zoom: 1.0,
         }
     }
 
@@ -451,6 +521,112 @@ mod tests {
 
     fn close(a: f32, b: f32) -> bool {
         (a - b).abs() < 1e-3
+    }
+
+    /// A hand orientation turned `deg` degrees left about up.
+    fn turned(deg: f32) -> [f32; 4] {
+        let h = deg.to_radians() * 0.5;
+        [0.0, h.sin(), 0.0, h.cos()]
+    }
+
+    /// The hand at the origin of its rig (no parallax), looking `deg` left.
+    fn at(deg: f32, zoom: f32) -> Frame {
+        Frame { aim_q: turned(deg), aim_p: [0.0; 3], zoom, ..frame() }
+    }
+
+    /// Holds the hand `deg` left for a second and gives the yaw it settles at.
+    fn settle(h: &mut HandAim, deg: f32, zoom: f32) -> f32 {
+        let mut f = at(deg, zoom);
+        let mut out = go(h, &mut f, |_, _| None);
+        for _ in 0..120 {
+            out = go(h, &mut f, |_, _| None);
+        }
+        out.yaw
+    }
+
+    #[test]
+    fn the_gain_is_one_over_the_magnification_between_a_half_and_a_sixth() {
+        assert_eq!(zoom_gain(1.0), 1.0);
+        assert_eq!(zoom_gain(0.5), 1.0);
+        assert_eq!(zoom_gain(f32::NAN), 1.0);
+        assert_eq!(zoom_gain(1.5), ZOOM_GAIN_MAX, "a mild zoom still holds at a half");
+        assert_eq!(zoom_gain(2.0), 0.5);
+        assert!(close(zoom_gain(3.0), 1.0 / 3.0));
+        assert!(close(zoom_gain(4.0), 0.25));
+        assert!(close(zoom_gain(6.0), 1.0 / 6.0));
+        assert_eq!(zoom_gain(10.0), ZOOM_GAIN_MIN, "never under a sixth");
+    }
+
+    /// Entering zoom keeps the aim where it was; turning the hand then
+    /// moves it by the gain of the turn.
+    #[test]
+    fn a_zoomed_hand_moves_the_aim_by_the_gain() {
+        for zoom in [2.0, 3.0, 4.0, 6.0, 12.0] {
+            let mut h = HandAim::new();
+            let start = settle(&mut h, 0.0, zoom);
+            let end = settle(&mut h, 6.0, zoom);
+            let moved = wrap(end - start).to_degrees();
+            let want = 6.0 * zoom_gain(zoom);
+            assert!((moved - want).abs() < 0.05, "x{zoom}: moved {moved} want {want}");
+        }
+        let mut h = HandAim::new();
+        let start = settle(&mut h, 0.0, 1.0);
+        let moved = wrap(settle(&mut h, 6.0, 1.0) - start).to_degrees();
+        assert!((moved - 6.0).abs() < 0.05, "unzoomed the aim is the hand: {moved}");
+    }
+
+    /// The hand sweeps steadily through entering and leaving a zoom: the
+    /// aim never steps (the entering tick moves it by the gain of the hand's
+    /// tick, the leaving ones by at most the catch-up rate) and ends on the
+    /// hand.
+    #[test]
+    fn the_aim_is_continuous_entering_and_leaving_zoom() {
+        let mut h = HandAim::new();
+        let mut f = at(0.0, 1.0);
+        let mut yaw = go(&mut h, &mut f, |_, _| None).yaw;
+        let step = 0.5f32;
+        let mut worst = 0.0f32;
+        let mut entering = 0.0;
+        for tick in 1..=300 {
+            let zoom = if (60..160).contains(&tick) { 4.0 } else { 1.0 };
+            let hand = if tick <= 200 { step * tick as f32 } else { step * 200.0 };
+            f = Frame { aim_q: turned(hand), zoom, game_yaw: f.game_yaw, ..f };
+            let out = go(&mut h, &mut f, |_, _| None);
+            let d = wrap(out.yaw - yaw).to_degrees();
+            if tick == 60 {
+                entering = d;
+            }
+            worst = worst.max(d.abs());
+            yaw = out.yaw;
+        }
+        assert!(entering < step * 0.5, "the entering tick moves the aim by the gain, not a jump: {entering}");
+        assert!(worst < 5.0, "no tick steps the aim: {worst}");
+        let hand = step * 200.0;
+        assert!(wrap(yaw).to_degrees() - hand < 0.2 && hand - wrap(yaw).to_degrees() < 0.2, "ends on the hand: {}", yaw.to_degrees());
+    }
+
+    /// The zoomed filter's slow cutoff is lower, so a held jitter passes
+    /// less of itself into the aim.
+    #[test]
+    fn a_zoomed_aim_is_smoother() {
+        let jitter = |zoom: f32| {
+            let mut h = HandAim::new();
+            let mut f = at(0.0, zoom);
+            go(&mut h, &mut f, |_, _| None);
+            let mut lo = f32::MAX;
+            let mut hi = f32::MIN;
+            for tick in 0..120 {
+                let a = if tick % 2 == 0 { 0.4 } else { -0.4 };
+                f = Frame { aim_q: turned(a), zoom, game_yaw: f.game_yaw, ..f };
+                let out = go(&mut h, &mut f, |_, _| None);
+                if tick > 60 {
+                    lo = lo.min(out.yaw);
+                    hi = hi.max(out.yaw);
+                }
+            }
+            hi - lo
+        };
+        assert!(jitter(4.0) < jitter(1.0) * 0.5 * 0.99, "{} vs {}", jitter(4.0), jitter(1.0));
     }
 
     /// The ray's origin is the camera plus the hand's offset in metres over

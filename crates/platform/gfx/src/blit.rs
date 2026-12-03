@@ -29,11 +29,16 @@ pub struct BlitOptions<'a> {
     /// destination kept (set `dst_rect` too, so the pass loads). A
     /// non-positive radius is no ellipse.
     pub ring: Option<[f32; 4]>,
+    /// Darken instead of copy: black drawn over the destination outside
+    /// `ring` (which must be set), with the alpha `shade.0` (0 to 1) from
+    /// `shade.1` ring radii out and rising to 0 at the ring's edge. The
+    /// source is not read. `None` copies.
+    pub shade: Option<(f32, f32)>,
 }
 
 impl Default for BlitOptions<'_> {
     fn default() -> Self {
-        Self { src_rect: [0.0, 0.0, 1.0, 1.0], linear: false, force_opaque: false, gamma: None, dst_rect: None, ring: None }
+        Self { src_rect: [0.0, 0.0, 1.0, 1.0], linear: false, force_opaque: false, gamma: None, dst_rect: None, ring: None, shade: None }
     }
 }
 
@@ -42,7 +47,7 @@ pub struct Blitter {
     module: wgpu::ShaderModule,
     bgl: wgpu::BindGroupLayout,
     layout: wgpu::PipelineLayout,
-    pipelines: HashMap<wgpu::TextureFormat, wgpu::RenderPipeline>,
+    pipelines: HashMap<(wgpu::TextureFormat, bool), wgpu::RenderPipeline>,
     nearest: wgpu::Sampler,
     linear: wgpu::Sampler,
 }
@@ -130,7 +135,8 @@ impl Blitter {
         opts: BlitOptions<'_>,
     ) {
         let (module, layout) = (&self.module, &self.layout);
-        let pipeline = self.pipelines.entry(dst_format).or_insert_with(|| {
+        let shaded = opts.shade.is_some() && opts.ring.is_some();
+        let pipeline = self.pipelines.entry((dst_format, shaded)).or_insert_with(|| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("blit"),
                 layout: Some(layout),
@@ -144,7 +150,7 @@ impl Blitter {
                     compilation_options: Default::default(),
                     targets: &[Some(wgpu::ColorTargetState {
                         format: dst_format,
-                        blend: None,
+                        blend: shaded.then_some(wgpu::BlendState::ALPHA_BLENDING),
                         write_mask: wgpu::ColorWrites::ALL,
                     })],
                 }),
@@ -159,8 +165,8 @@ impl Blitter {
             opts.src_rect[3],
             if opts.force_opaque { 1.0 } else { 0.0 },
             if opts.gamma.is_some() { 1.0 } else { 0.0 },
-            0.0,
-            0.0,
+            opts.shade.filter(|_| shaded).map_or(0.0, |(a, _)| a.clamp(0.0, 1.0)),
+            opts.shade.map_or(0.0, |(_, feather)| feather.max(1e-3)),
         ];
         params.extend_from_slice(&opts.ring.filter(|r| r[2] > 0.0 && r[3] > 0.0).unwrap_or([0.0; 4]));
         for i in 0..256 {

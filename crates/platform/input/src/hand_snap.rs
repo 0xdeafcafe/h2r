@@ -29,11 +29,18 @@ pub const FRICTION_GAIN: f32 = 0.55;
 pub const FRICTION_RELAX: f32 = 0.3;
 /// Time constant of the critically damped spring, seconds.
 pub const TIME_CONSTANT: f32 = 0.08;
+/// While the weapon is zoomed the cone is this many times wider and the
+/// spring this many times quicker (docs/extensions/game/vr-head-look.md,
+/// "Zoomed aim"): more aim assist, a soft lock.
+pub const ZOOM_CONE_SCALE: f32 = 1.5;
+pub const ZOOM_PULL_SCALE: f32 = 1.5;
 /// The longest step integrated at once, seconds.
 const MAX_DT: f32 = 0.25;
 
-fn smooth(angle: f32) -> f32 {
-    let cone = CONE_DEG.to_radians();
+/// The smoothstep weight at `angle` radians off the target in a cone
+/// `cone_scale` times `CONE_DEG`: 1 at the centre, 0 at the edge and beyond.
+fn smooth(angle: f32, cone_scale: f32) -> f32 {
+    let cone = CONE_DEG.to_radians() * cone_scale;
     if !angle.is_finite() || angle >= cone {
         return 0.0;
     }
@@ -45,14 +52,24 @@ fn smooth(angle: f32) -> f32 {
 /// smoothstep that falls from 1 at the centre to 0 at the cone's edge, held
 /// at 1; 0 beyond the edge. Continuous, never above 1.
 pub fn pull(angle: f32) -> f32 {
-    (smooth(angle) * PULL_GAIN).min(1.0)
+    pull_in(angle, 1.0)
+}
+
+/// [`pull`] in a cone `cone_scale` times as wide.
+pub fn pull_in(angle: f32, cone_scale: f32) -> f32 {
+    (smooth(angle, cone_scale) * PULL_GAIN).min(1.0)
 }
 
 /// How much of the hand's motion the aim follows at `angle` radians off the
 /// target: `FRICTION_GAIN` at the centre, rising by smoothstep to 1 at the
 /// cone's edge and beyond. Continuous, in `[FRICTION_GAIN, 1]`.
 pub fn friction_gain(angle: f32) -> f32 {
-    1.0 - (1.0 - FRICTION_GAIN) * smooth(angle)
+    friction_gain_in(angle, 1.0)
+}
+
+/// [`friction_gain`] in a cone `cone_scale` times as wide.
+pub fn friction_gain_in(angle: f32, cone_scale: f32) -> f32 {
+    1.0 - (1.0 - FRICTION_GAIN) * smooth(angle, cone_scale)
 }
 
 /// The angle between two facings `(yaw, pitch)`, radians.
@@ -92,10 +109,16 @@ impl SoftSnap {
     /// candidate's `(yaw, pitch)` from the same eye. Returns the lean to add
     /// to `raw`.
     pub fn step(&mut self, dt: f32, raw: (f32, f32), target: Option<(f32, f32)>) -> (f32, f32) {
+        self.step_zoomed(dt, raw, target, false)
+    }
+
+    /// [`step`](Self::step), with the zoomed cone and pull when `zoomed`.
+    pub fn step_zoomed(&mut self, dt: f32, raw: (f32, f32), target: Option<(f32, f32)>, zoomed: bool) -> (f32, f32) {
+        let (cone_scale, pull_scale) = if zoomed { (ZOOM_CONE_SCALE, ZOOM_PULL_SCALE) } else { (1.0, 1.0) };
         let dt = if dt.is_finite() { dt.clamp(0.0, MAX_DT) } else { 0.0 };
         let want = match target {
             Some(t) if raw.0.is_finite() && raw.1.is_finite() && t.0.is_finite() && t.1.is_finite() => {
-                let w = pull(angle_between(raw, t));
+                let w = pull_in(angle_between(raw, t), cone_scale);
                 [crate::hand_aim::wrap(t.0 - raw.0) * w, (t.1 - raw.1) * w]
             }
             _ => [0.0; 2],
@@ -105,10 +128,10 @@ impl SoftSnap {
         let cur = [raw.0, raw.1];
         let finite = cur.iter().all(|v| v.is_finite());
         let gain = match target {
-            Some(t) if finite && t.0.is_finite() && t.1.is_finite() => friction_gain(angle_between(raw, t)),
+            Some(t) if finite && t.0.is_finite() && t.1.is_finite() => friction_gain_in(angle_between(raw, t), cone_scale),
             _ => 1.0,
         };
-        let cone = CONE_DEG.to_radians();
+        let cone = CONE_DEG.to_radians() * cone_scale;
         let relax = (-dt / FRICTION_RELAX).exp();
         for i in 0..2 {
             let moved = match self.prev {
@@ -124,7 +147,7 @@ impl SoftSnap {
             self.lag[i] = (self.lag[i] * relax - (1.0 - gain) * moved).clamp(-cone, cone);
         }
         self.prev = finite.then_some(cur);
-        let w = 1.0 / TIME_CONSTANT;
+        let w = pull_scale / TIME_CONSTANT;
         let k = (-w * dt).exp();
         for i in 0..2 {
             // Exact critically damped step toward the constant `want[i]`.
@@ -256,6 +279,28 @@ mod tests {
             prev = y;
         }
         assert!(prev < held * 0.01);
+    }
+
+    /// Zoomed, the cone is half again as wide (a target 5 degrees off is
+    /// outside the plain 4 degree cone and inside the zoomed 6) and the
+    /// spring quicker.
+    #[test]
+    fn zoomed_the_cone_is_wider_and_the_pull_quicker() {
+        let off = 5.0f32.to_radians();
+        assert_eq!(pull(off), 0.0);
+        assert!(pull_in(off, ZOOM_CONE_SCALE) > 0.0);
+        let lean = |zoomed: bool, angle: f32| {
+            let mut s = SoftSnap::new();
+            s.step_zoomed(DT, (0.0, 0.0), Some((angle, 0.0)), zoomed).0
+        };
+        assert_eq!(lean(false, off), 0.0);
+        assert!(lean(true, off) > 0.0, "a soft lock where the plain cone has none");
+        let near = 2.0f32.to_radians();
+        assert!(lean(true, near) > lean(false, near), "the first tick leans further");
+        // The pull stays continuous at the wider edge.
+        let edge = CONE_DEG.to_radians() * ZOOM_CONE_SCALE;
+        assert!(pull_in(edge * 0.999, ZOOM_CONE_SCALE) < 1e-3);
+        assert_eq!(pull_in(edge, ZOOM_CONE_SCALE), 0.0);
     }
 
     #[test]

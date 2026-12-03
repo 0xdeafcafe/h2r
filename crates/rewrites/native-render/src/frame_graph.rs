@@ -944,6 +944,9 @@ pub(crate) fn walk_eyes(
     // Every frustum test of both eyes' walks reads one volume, the union
     // of the eyes as drawn (`crate::immersive::cull_camera_or`).
     crate::immersive::set_walk_cover(immersive.map(|_| crate::immersive::cull_cover(&pair)));
+    if immersive.is_none() {
+        crate::immersive::set_scopes(scopes);
+    }
     if let Some(pose) = immersive {
         // Reticle, markers and scope are seen along the retail camera.
         let base = crate::immersive::sight_camera(&camera);
@@ -957,6 +960,7 @@ pub(crate) fn walk_eyes(
         // A zoomed view keeps each eye unzoomed outside the scope's ring;
         // the ring's zoomed image is a second walk composed below.
         scopes = crate::immersive::scopes(&camera, &base, &pair);
+        crate::immersive::set_scopes(scopes);
         // What `vr.rig` reads: the cameras this walk drew and where the
         // reticle stands in each eye.
         let aim = crate::immersive::aim_point(&base);
@@ -1053,7 +1057,8 @@ pub(crate) struct ScopeGear<'a> {
     pub blitter: &'a mut gfx::blit::Blitter,
 }
 
-/// The scope's zoomed image over `eye`: `frame` walked again on the
+/// The scope's zoomed image over `eye` with the rest of the eye dimmed:
+/// `frame` walked again on the
 /// scratch targets through the scope's camera (`cameras`), then its ring
 /// (the ellipse, inside its bounding box) blitted onto the eye's colour,
 /// so only the ring is zoomed and the rest of the eye keeps its unzoomed
@@ -1088,6 +1093,16 @@ fn draw_scope(
     };
     let mut encoder = gpu.device.create_command_encoder(&Default::default());
     gear.blitter.blit_on(gpu.device, &mut encoder, &src.view, &dst.view, dst.format, opts);
+    // The world outside the lens keeps `SCOPE_DIM` of its brightness,
+    // easing back to full at the lens's edge: black over the eye outside
+    // the ellipse, from `SCOPE_FEATHER` lens radii out.
+    let shade = gfx::blit::BlitOptions {
+        dst_rect: Some([0, 0, dst.size.0, dst.size.1]),
+        ring: Some(ellipse),
+        shade: Some((1.0 - crate::immersive::SCOPE_DIM, crate::immersive::SCOPE_FEATHER)),
+        ..Default::default()
+    };
+    gear.blitter.blit_on(gpu.device, &mut encoder, &src.view, &dst.view, dst.format, shade);
     gpu.queue.submit([encoder.finish()]);
 }
 
