@@ -48,3 +48,56 @@ replacement validates the complete pipeline set before swapping.
 The XR review found that extent, pose and stream metadata arrived through separate
 publications, and that delayed readback could fall back to a newer pose after history
 eviction. The plan binds both eyes and the stream record to the same frame snapshot.
+
+## Implementation measurements
+
+Apple Silicon development host, Android NDK `27.0.12077973`, Quest build commit
+`8ad70170b8` and host implementation commit `b6a5c95c95`. Run
+`platform/quest/build.sh` in a checkout with the normal SDK and debug keystore.
+Measure from shell start through verification of the published APK.
+
+| Case | Result |
+|---|---|
+| Clean Quest native build and signed APK | 15.57 s |
+| Warm Quest build and signed APK | 1.39 s, 1.45 s and 2.16 s. Ninja did no compile work. |
+| Signing failure after a warm build | Published APK digest matched the known-good artifact. |
+| Signed XR module after a formula change | 0.23 s, 0.25 s and 0.30 s to publish unique generations. |
+
+For the XR times, change the module's call from `degrees` to `degrees - 2.0`
+and time `scripts/build-xr-projection` with a new generation for each build. A
+standalone harness using `crates/extensions/game/src/xr_projection.rs` loaded the
+changed formula, retained the working module after a corrupt artifact and reverted
+to both the previous and stock policies. A rejected pose only rolled back the
+selected module once accepted. Two concurrent callers kept complete stereo pairs
+through reload and revert.
+
+The timing ends at module publication. Headset save-to-active-frame time and APK
+installation remain unmeasured.
+
+`cargo tree --locked -e normal` resolved 117 distinct package names for
+`scenario-edit --no-default-features` and 163 with its default features. The
+offline `h2-tools` and boot's headless `test-maps` graph omit `native-render`.
+Studio still selects it. The `workspace` edge still brings `game` into the offline
+graph.
+
+The exploratory release build took 12m 54s while the implementation was in
+flight. The paired Rust trial still needs two warm profiles. The Builds volume had
+under 10 GiB free during verification, and this checkout still needs its first
+`play` build.
+
+The final test link hit the Builds quota. The repository cleanup script recovered
+space from idle debug incremental caches in this checkout. The retry rebuilt the
+two incomplete test binaries serially in the same target and ran 120 focused
+tests successfully through `cargo xtask test`.
+
+The feature checks covered the desktop CLI, the headless host, the profiled CLI,
+offline `h2-tools` and `scenario-edit`, and boot's headless `test-maps`. The
+Contact AO validation and revert tests also ran directly on Metal. The
+`scripts/tests/just_test.sh` fixtures covered matching import and play profiles,
+feature flags and paths.
+
+The Buck generator still reports inherited changes in `root_exports.bzl`,
+boot's `BUCK` and lowering's `BUCK`. The crate-layer checker still lists the
+existing `web-runtime` and `workspace` edges. The docs checker found zero
+broken links, code references or new switch names and still reports inherited
+index, switch inventory and editorial findings.
