@@ -396,7 +396,15 @@ impl render_bridge::native_particle_walk::Host for Systems {
             // system the guest emits at zero draws as nothing, and says so.
             if let Some(why) = vanishing(&b.key) {
                 let name = self.tag_name(m, b.key.definition).unwrap_or_default();
-                render_bridge::gap::once(format_args!("particle system {name}: {why} for {} births", b.spawns.len()));
+                // The emitter's inputs 4 to 10 as the first birth holds them
+                // (system age, its two phases, the location's emission, the
+                // game clock, the effect's scales A and B): what the walk's
+                // emitter properties read.
+                if render_bridge::gap::once(format_args!("particle system {name}: {why} for {} births", b.spawns.len())) {
+                    let held = b.spawns.first().map(|s| s.guest[..7].to_vec()).unwrap_or_default();
+                    let life = b.spawns.first().map(|s| (s.age, s.lifetime));
+                    logging::warn!(target: "gap", "particle system {name}: emitter inputs 4..10 {held:?}, first birth (age, lifetime) {life:?}");
+                }
             }
         }
         Ok(())
