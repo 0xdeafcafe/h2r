@@ -323,6 +323,7 @@ dependencies = [
  "anyhow",
  "app-icon",
  "audio",
+ "background",
  "cpal",
  "debug-menu",
  "font8x8",
