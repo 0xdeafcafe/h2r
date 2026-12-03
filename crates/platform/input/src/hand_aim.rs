@@ -40,8 +40,11 @@ pub const MIN_DISTANCE: f32 = 0.5;
 /// Low-pass time of the convergence's 1/d, seconds.
 const CONVERGE_TAU: f32 = 0.08;
 
-/// A game yaw change this large that we did not write is a reseed.
-const ABSORB_EPS: f32 = 2e-3;
+/// A game yaw change this large that we did not write is a reseed (a
+/// teleport, a respawn, a scripted turn); smaller ones (aim assist's pull,
+/// the unit's turn limits) are the game nudging the aim and are overwritten
+/// by the next write, never turned into the rig, or the view would drift.
+pub const ABSORB_EPS: f32 = 0.35;
 
 /// Stick past this turns a snap; back under [`SNAP_REARM`] arms the next.
 const SNAP_PRESS: f32 = 0.7;
@@ -568,6 +571,21 @@ mod tests {
         // Length is kept.
         let (x, y) = rotate_stick(0.6, 0.8, 1.234);
         assert!(close(x.hypot(y), 1.0));
+    }
+
+    #[test]
+    fn a_small_yaw_nudge_from_the_game_never_turns_the_rig() {
+        let mut h = HandAim::new();
+        let f = Frame { game_yaw: 0.0, ..frame() };
+        let first = h.step(&f, |_, _| Some(10.0));
+        // Aim assist pulls the game's yaw 3 degrees off what was written.
+        let nudged = Frame { game_yaw: first.yaw + 3f32.to_radians(), ..frame() };
+        let next = h.step(&nudged, |_, _| Some(10.0));
+        assert!(close(next.rig, first.rig), "rig {} vs {}", next.rig, first.rig);
+        // A teleport's 90 degrees is absorbed.
+        let turned = Frame { game_yaw: next.yaw + 90f32.to_radians(), ..frame() };
+        let after = h.step(&turned, |_, _| Some(10.0));
+        assert!((wrap(after.rig - next.rig) - 90f32.to_radians()).abs() < 1e-3);
     }
 
     #[test]
