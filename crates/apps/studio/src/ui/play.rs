@@ -215,11 +215,11 @@ impl PlayUi {
             ui.same_line();
             if current {
                 ui.text_disabled(if view.paired {
-                    "Paired"
+                    "Connected"
                 } else {
                     "Connecting"
                 });
-            } else if ui.small_button("Pair") {
+            } else if ui.small_button("Connect") {
                 selected = Some(endpoint);
             }
         }
@@ -228,12 +228,10 @@ impl PlayUi {
             ui.close_current_popup();
         }
         ui.separator();
-        if view.paired && ui.button("Unpair") {
+        if view.paired && ui.button("Disconnect") {
             self.play.request(Request::Unpair);
             ui.close_current_popup();
         }
-        ui.checkbox("Auto-pair", &mut app.pairing.auto_pair);
-        ui.set_item_tooltip("Pair in View mode with the only game running, or the only one on the open map");
     }
 
     pub fn edit_switch(&mut self, ui: &Ui, view: &LinkView) {

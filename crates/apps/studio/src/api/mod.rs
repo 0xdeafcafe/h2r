@@ -65,7 +65,7 @@ mod ground;
 mod jobs;
 mod siege;
 mod nav_mesh;
-mod pair;
+mod game_link;
 mod params;
 mod perf;
 pub(crate) mod packages;
@@ -1193,7 +1193,7 @@ impl Api {
 
     /// One turn of `h2-editor --serve`: waits up to `wait` for a request,
     /// answers every one queued, then runs the game link as the window does
-    /// between frames, so `pair.*` and `mirror.*` work with no window.
+    /// between frames, so `game.*` and `mirror.*` work with no window.
     /// False once the socket's queue has closed.
     pub fn serve_once(
         &mut self,
@@ -1224,18 +1224,18 @@ impl Api {
     }
 
     /// Runs the window's preview action through the document form of
-    /// `pair.preview` and keeps its result visible in the Game panel.
+    /// `game.preview` and keeps its result visible in the Game panel.
     pub fn run_preview_asks(&mut self, app: &mut App) {
         if let Some(doc) = app.preview.ask.take() {
             let id = app.doc_id(doc);
-            if let Err(e) = self.call(app, m::PAIR_PREVIEW, json!({"doc": id})) {
+            if let Err(e) = self.call(app, m::GAME_PREVIEW, json!({"doc": id})) {
                 app.error(e.message);
             }
         }
         if let Some(id) = app.preview.last_job
             && app.preview.report.as_ref().is_some_and(|r| matches!(r["state"].as_str(), Some("sending" | "running")))
         {
-            match self.call(app, m::PAIR_RESULT, json!({"id": id})) {
+            match self.call(app, m::GAME_RESULT, json!({"id": id})) {
                 Ok(report) => app.preview.report = Some(report),
                 Err(e) => app.preview.report = Some(json!({"state": "failed", "why": e.message})),
             }

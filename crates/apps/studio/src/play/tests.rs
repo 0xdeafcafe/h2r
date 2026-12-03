@@ -45,7 +45,6 @@ fn in_game_reloads_the_script_on_studios_paired_game() {
     });
     let (params, _) = crate::app::rules_edit::reload_params(&app.rules.text, app.rules.mode).unwrap();
     assert_eq!(game.calls(agent_proto::rules::method::RELOAD), [params]);
-    assert_eq!(app.pairing.panel, pair::PanelMode::Own);
     assert!(app.preview.focus_game);
 }
 
@@ -684,7 +683,6 @@ fn tag_pair(name: &str) -> (Temp, Game, App, Play) {
     let t = Temp::new(name);
     let game = Game::start(name, "example", SessionKind::Local);
     let (mut app, _, _) = crate::app::tag_tests::app(&t.0);
-    app.pairing.auto_pair = false;
     let mut play = Play::new();
     play.pair(&mut app, Endpoint::Unix(game.path.clone()));
     until(&mut play, &mut app, "game identity and journal", |p, a| {
@@ -941,7 +939,6 @@ fn a_running_game_is_offered_with_its_map_and_pairs_on_request() {
     let t = Temp::new("offer");
     let game = Game::start("offer", "example", SessionKind::Local);
     let mut app = editor(&t);
-    app.pairing.auto_pair = false;
     let mut play = Play::new();
     play.finder = finder_for(&[&game]);
     until(&mut play, &mut app, "the game to be found", |p, a| p.notice(a).is_some());
@@ -950,9 +947,8 @@ fn a_running_game_is_offered_with_its_map_and_pairs_on_request() {
     assert!(n.text.contains("example"), "{}", n.text);
     assert_eq!(n.socket, Some(game.path.clone()));
     assert_eq!(play.link_view(&app).text, "Halo 2 is running example");
-    // Auto-pair is off: it waits for the button.
+    // Discovery never connects on its own: it waits for the button.
     assert_eq!(play.conn, Conn::Off);
-    assert_eq!(play.auto_target(false, &app), None);
     play.request(Request::Pair(Endpoint::Unix(game.path.clone())));
     until(&mut play, &mut app, "the pairing", |p, _| {
         p.is_paired() && p.edits.journal_ready
@@ -970,7 +966,6 @@ fn a_game_on_another_map_is_offered_and_says_so() {
     let t = Temp::new("offer-other");
     let game = Game::start("offer-other", "zanzibar", SessionKind::Local);
     let mut app = editor(&t);
-    app.pairing.auto_pair = false;
     let mut play = Play::new();
     play.finder = finder_for(&[&game]);
     until(&mut play, &mut app, "the game to be found", |p, a| p.notice(a).is_some());
@@ -994,19 +989,13 @@ fn a_game_on_another_map_is_offered_and_says_so() {
 }
 
 #[test]
-fn the_one_running_game_is_paired_on_its_own_once() {
+fn the_one_running_game_is_offered_and_never_connected_on_its_own() {
     let t = Temp::new("auto");
     let game = Game::start("auto", "example", SessionKind::Local);
     let mut app = editor(&t);
-    assert!(app.pairing.auto_pair, "on by default");
     let mut play = Play::new();
     play.finder = finder_for(&[&game]);
-    until(&mut play, &mut app, "the automatic pairing", |p, _| {
-        p.is_paired() && p.edits.journal_ready
-    });
-    assert!(!play.live_edits, "auto-pair starts in View mode");
-    // After Unpair it stays unpaired, however often it looks.
-    play.unpair(&mut app);
+    until(&mut play, &mut app, "the game to be found", |p, a| p.notice(a).is_some());
     for _ in 0..3 {
         play.finder.look_again();
         let end = Instant::now() + Duration::from_millis(300);
@@ -1015,9 +1004,18 @@ fn the_one_running_game_is_paired_on_its_own_once() {
             thread::sleep(Duration::from_millis(5));
         }
     }
-    assert_eq!(play.conn, Conn::Off);
-    assert_eq!(play.auto_target(true, &app), None);
-    assert!(play.notice(&app).is_some(), "still offered by hand");
+    assert_eq!(play.conn, Conn::Off, "discovery offers; it does not replace or take a target");
+    assert!(app.pairing.resolver.current().is_none());
+    assert!(play.notice(&app).is_some(), "offered by hand");
+    // By hand: View mode, a connected session.
+    play.request(Request::Pair(Endpoint::Unix(game.path.clone())));
+    until(&mut play, &mut app, "the connection", |p, _| p.is_paired() && p.edits.journal_ready);
+    assert!(!play.live_edits, "a connected game opens in View mode");
+    let session = app.pairing.resolver.current().cloned().unwrap();
+    assert_eq!(session.origin, crate::play::session::Origin::Connected);
+    assert!(!session.rights().stop);
+    play.unpair(&mut app);
+    assert!(app.pairing.resolver.current().is_none(), "disconnect ends the session");
 }
 
 #[test]
@@ -1029,7 +1027,6 @@ fn several_games_are_not_paired_for_the_user() {
     let mut play = Play::new();
     play.finder = finder_for(&[&a, &b]);
     until(&mut play, &mut app, "both to be found", |p, _| p.finder.running().len() == 2);
-    assert_eq!(play.auto_target(true, &app), None);
     let n = play.notice(&app).unwrap();
     assert_eq!(n.socket, None);
     assert!(n.text.starts_with("2 "), "{}", n.text);
@@ -1041,7 +1038,6 @@ fn a_game_that_is_gone_is_no_longer_offered() {
     let t = Temp::new("gone");
     let game = Game::start("gone", "example", SessionKind::Local);
     let mut app = editor(&t);
-    app.pairing.auto_pair = false;
     let mut play = Play::new();
     play.finder = finder_for(&[&game]);
     until(&mut play, &mut app, "the game to be found", |p, a| p.notice(a).is_some());
@@ -1060,41 +1056,41 @@ fn the_agent_api_lists_pairs_and_unpairs() {
     let t = Temp::new("api");
     let game = Game::start("api", "example", SessionKind::Local);
     let mut app = editor(&t);
-    app.pairing.auto_pair = false;
     let mut api = crate::api::Api::new();
     // No window yet: nothing is published.
-    assert!(api.call(&mut app, "pair.status", Value::Null).is_err());
-    assert!(api.call(&mut app, "pair.connect", json!({"socket": "/x"})).is_err());
+    assert!(api.call(&mut app, "game.status", Value::Null).is_err());
+    assert!(api.call(&mut app, "game.connect", json!({"socket": "/x"})).is_err());
     assert_eq!(
-        api.call(&mut app, "pair.auto", json!({"enabled": false})).unwrap(),
-        json!({"auto_pair": false})
+        api.call(&mut app, "pair.auto", json!({"enabled": false})).unwrap_err().code,
+        studio_proto::code::METHOD_NOT_FOUND,
+        "auto-pair is gone: discovery offers, connect chooses"
     );
     let mut play = Play::new();
     play.update(&mut app);
-    let s = api.call(&mut app, "pair.status", Value::Null).unwrap();
+    let s = api.call(&mut app, "game.status", Value::Null).unwrap();
     assert_eq!((s["state"].as_str(), s["open_map"].as_str()), (Some("off"), Some("example")));
     assert_eq!(s["link"]["state"], "no_game");
     let socket = game.path.display().to_string();
     let r = api
-        .call(&mut app, "pair.connect", json!({"socket": socket}))
+        .call(&mut app, "game.connect", json!({"socket": socket}))
         .unwrap();
     assert_eq!(r["requested"], socket);
     until(&mut play, &mut app, "the pairing", |p, _| {
         p.is_paired() && p.edits.journal_ready
     });
-    let s = api.call(&mut app, "pair.status", Value::Null).unwrap();
+    let s = api.call(&mut app, "game.status", Value::Null).unwrap();
     assert_eq!(s["state"], "connected");
     assert_eq!(s["map"], "example");
     assert_eq!(s["matches"], "same");
     assert_eq!(s["socket"], socket);
     assert_eq!(s["link"]["state"], "viewing");
     assert_eq!(s["live_edits"], false);
-    api.call(&mut app, "pair.edit", json!({"enabled": true}))
+    api.call(&mut app, "game.edit", json!({"enabled": true}))
         .unwrap();
     until(&mut play, &mut app, "live edits", |p, a| {
         p.edits_blocked(a).is_none()
     });
-    let s = api.call(&mut app, "pair.status", Value::Null).unwrap();
+    let s = api.call(&mut app, "game.status", Value::Null).unwrap();
     assert_eq!(s["link"]["state"], "editing");
     assert_eq!(s["link"]["text"], "Editing example live");
     assert!(s["link"]["why"].is_null());
@@ -1106,7 +1102,7 @@ fn the_agent_api_lists_pairs_and_unpairs() {
             .any(|reason| reason.as_str().unwrap().contains("world.object.respawn"))
     );
 
-    let control = studio_proto::method::PAIR_CONTROL;
+    let control = studio_proto::method::GAME_CONTROL;
     let refused = api
         .call(&mut app, control, json!({"action": "step"}))
         .unwrap_err();
@@ -1123,12 +1119,12 @@ fn the_agent_api_lists_pairs_and_unpairs() {
         .unwrap();
     until(&mut play, &mut app, "the API resume", |p, _| !p.paused);
 
-    api.call(&mut app, "pair.disconnect", json!({"leave":"keep"}))
+    api.call(&mut app, "game.disconnect", json!({"leave":"keep"}))
         .unwrap();
     until(&mut play, &mut app, "the unpairing", |p, _| {
         p.conn == Conn::Off
     });
-    let s = api.call(&mut app, "pair.status", Value::Null).unwrap();
+    let s = api.call(&mut app, "game.status", Value::Null).unwrap();
     assert_eq!(s["state"], "off");
 }
 
@@ -1137,7 +1133,6 @@ fn the_link_view_names_every_state() {
     let t = Temp::new("link-view");
     let game = Game::start("link-local", "example", SessionKind::Local);
     let mut app = editor(&t);
-    app.pairing.auto_pair = false;
     let mut play = Play::new();
     fn check(play: &Play, app: &App, state: &str, tone: LinkTone) -> LinkView {
         let view = play.link_view(app);
@@ -1196,7 +1191,7 @@ fn the_link_view_names_every_state() {
     play.on_event(&mut app, Event::Lost("socket closed".into()));
     check(&play, &app, "reconnecting", LinkTone::Notice);
     play.publish(&mut app);
-    let status = crate::api::Api::new().call(&mut app, "pair.status", Value::Null).unwrap();
+    let status = crate::api::Api::new().call(&mut app, "game.status", Value::Null).unwrap();
     assert_eq!(status["state"], "reconnecting");
     assert_eq!(status["link"]["state"], "reconnecting");
     assert_eq!(status["socket"], endpoint.to_string());
@@ -1259,24 +1254,10 @@ fn discovery_prefers_the_child_then_the_unique_matching_map() {
         Some(found.path.clone())
     );
     play.unpair(&mut app);
-    play.finder.games = vec![found.clone()];
-    assert_eq!(play.auto_target(true, &app), None);
-    play.finder.look_again();
-    until(&mut play, &mut app, "scan without the socket", |p, _| {
-        p.finder.games.is_empty()
-    });
-    play.finder.games = vec![found.clone()];
-    assert_eq!(play.auto_target(true, &app), None);
     play.request(Request::Pair(found.endpoint()));
-    until(&mut play, &mut app, "pair by hand", |p, _| p.is_paired());
-    assert!(!play.unpaired.contains(&found.path, None));
-    play.finder.look_again();
-    until(&mut play, &mut app, "forget the pairing attempt", |p, _| {
-        !p.auto_tried.contains(&found.path)
-    });
+    until(&mut play, &mut app, "connect by hand", |p, _| p.is_paired());
     play.disconnect(&mut app);
-    play.finder.games = vec![found.clone()];
-    assert_eq!(play.auto_target(true, &app), Some(found.path));
+    assert!(app.pairing.resolver.current().is_none());
 }
 
 #[test]
@@ -1354,7 +1335,7 @@ fn playtest_asks_then_sends_one_batch_resumes_and_focuses() {
     assert!(game.calls("edit.batch").is_empty());
     assert!(game.calls("editor.focus").is_empty());
     let mut api = crate::api::Api::new();
-    let r = api.call(&mut app, "pair.playtest", json!({"confirm": "send"})).unwrap();
+    let r = api.call(&mut app, "game.play", json!({"confirm": "send"})).unwrap();
     assert_eq!(r["step"], "resume");
     until(&mut play, &mut app, "sent, resumed and focused", |p, a| {
         !p.paused && a.pairing.pending.is_empty() && !game.calls("editor.focus").is_empty()
@@ -1425,7 +1406,7 @@ fn foreign_map_confirmation_is_scoped_to_the_pairing() {
     let prompt = app.pairing.prompt.clone().unwrap();
     assert_eq!(prompt.ask, playtest::Ask::Load);
     let mut api = crate::api::Api::new();
-    let method = studio_proto::method::PAIR_PLAYTEST;
+    let method = studio_proto::method::GAME_PLAY;
     let first = api.call(&mut app, method, Value::Null).unwrap();
     let first_id = first["prompt"].as_u64().unwrap();
     assert_eq!(first_id, prompt.id);
@@ -1441,7 +1422,7 @@ fn foreign_map_confirmation_is_scoped_to_the_pairing() {
     let second_ask = api.call(&mut app, method, Value::Null).unwrap();
     let second_id = second_ask["prompt"].as_u64().unwrap();
     assert_ne!(first_id, second_id);
-    let status = api.call(&mut app, studio_proto::method::PAIR_STATUS, Value::Null).unwrap();
+    let status = api.call(&mut app, studio_proto::method::GAME_STATUS, Value::Null).unwrap();
     assert_eq!(status["prompt"], second_id);
     let current = app.pairing.prompt.clone().unwrap();
     assert_eq!(current.ask, playtest::Ask::Load);
@@ -1464,12 +1445,11 @@ fn playtest_pairs_then_resumes_without_an_unlisted_focus_call() {
     let t = Temp::new("playtest-pair");
     let game = Game::start("playtest-pair", "example", SessionKind::Local);
     let mut app = editor(&t);
-    app.pairing.auto_pair = false;
     let mut play = Play::new();
     play.finder = finder_for(&[&game]);
     until(&mut play, &mut app, "one game offered", |p, a| p.notice(a).is_some());
     let mut api = crate::api::Api::new();
-    let step = api.call(&mut app, "pair.playtest", Value::Null).unwrap();
+    let step = api.call(&mut app, "game.play", Value::Null).unwrap();
     assert_eq!(step, json!({"step":"pair"}));
     until(&mut play, &mut app, "paired and focused", |_, _| game.calls("editor.focus").len() == 1);
     assert!(!play.live_edits);
@@ -1479,7 +1459,7 @@ fn playtest_pairs_then_resumes_without_an_unlisted_focus_call() {
     play.on_answer(&mut app, Purpose::Capabilities, method::METHODS, Ok(json!(methods)));
     play.pause();
     until(&mut play, &mut app, "pause", |p, _| p.paused);
-    api.call(&mut app, "pair.play", Value::Null).unwrap();
+    api.call(&mut app, "game.play", Value::Null).unwrap();
     until(&mut play, &mut app, "resume", |p, _| !p.paused);
     assert_eq!(game.calls("editor.focus").len(), 1);
 }
@@ -1493,7 +1473,7 @@ fn playtest_refuses_a_clean_document_with_a_different_checksum() {
     });
     assert!(app.pairing.pending.is_empty());
     let mut api = crate::api::Api::new();
-    for method in [studio_proto::method::PAIR_PLAYTEST, studio_proto::method::PAIR_PLAY] {
+    for method in [studio_proto::method::GAME_PLAY, studio_proto::method::GAME_PLAY] {
         let err = api.call(&mut app, method, Value::Null).unwrap_err();
         assert_eq!(err.code, studio_proto::code::REFUSED);
         assert!(err.message.contains("checksum"));
@@ -1516,7 +1496,7 @@ fn send_confirmation_covers_the_step_and_both_edit_revisions() {
     speed(&mut app);
     let stale = crate::api::Api::new().call(
         &mut app,
-        studio_proto::method::PAIR_PLAYTEST,
+        studio_proto::method::GAME_PLAY,
         json!({"confirm":"send","prompt":before_tag.id}),
     );
     assert_eq!(stale.unwrap_err().code, studio_proto::code::REFUSED);
@@ -1626,36 +1606,76 @@ mod conflict_paths;
 mod shader_override;
 
 #[test]
-fn the_mirror_follows_the_panel_mode_between_two_games() {
-    let (_t, attached, mut app, mut play) = paired("follow-mode", "example", SessionKind::Local);
-    let own = Game::start("follow-mode-own", "example", SessionKind::Local);
-    let (a, o) = (Endpoint::Unix(attached.path.clone()), Endpoint::Unix(own.path.clone()));
-    // The game this editor started, as `run_launch` records it.
+fn a_second_game_never_replaces_the_live_session() {
+    use crate::play::session::Origin;
+    let (_t, first, mut app, mut play) = paired("one-session", "example", SessionKind::Local);
+    let other = Game::start("one-session-other", "example", SessionKind::Local);
+    let (a, o) = (Endpoint::Unix(first.path.clone()), Endpoint::Unix(other.path.clone()));
+    let kept = app.pairing.resolver.current().cloned().unwrap();
+    assert_eq!((kept.origin, &kept.endpoint), (Origin::Connected, &a));
+
+    // Discovery or a click on another game does not take the target.
+    play.request(Request::Pair(o.clone()));
+    play.update(&mut app);
+    assert!(play.is_paired() && play.endpoint() == Some(&a));
+    assert_eq!(app.pairing.resolver.current(), Some(&kept));
+    assert!(!app.pairing.leaving, "no leave prompt was opened for a refused connect");
+
+    // Studio's own game is refused while the connection is live, too.
+    assert!(app.pairing.resolver.may_launch().is_err());
+
+    // After disconnecting, the other game is the session, with its own nonce.
+    play.unpair(&mut app);
+    assert!(app.pairing.resolver.current().is_none());
+    play.request(Request::Pair(o.clone()));
+    until(&mut play, &mut app, "the other game", |p, _| p.is_paired() && p.endpoint() == Some(&o));
+    let next = app.pairing.resolver.current().cloned().unwrap();
+    assert_ne!(next.nonce, kept.nonce);
+    assert!(!app.pairing.resolver.admits(session::Stamp { nonce: kept.nonce }));
+
+    // The game Studio started ending leaves no session behind.
     play.child_endpoint = Some(o.clone());
-    assert_eq!(play.attached_endpoint.as_ref(), Some(&a));
-
-    play.follow(&mut app, pair::PanelMode::Own);
-    assert_eq!(app.pairing.panel, pair::PanelMode::Own);
-    // The switch leaves the attached game: answer its keep-or-restore.
-    assert!(app.pairing.leaving);
-    play.apply_edits(&mut app, Apply::Keep).unwrap();
-    until(&mut play, &mut app, "the mirror on the own game", |p, _| {
-        p.is_paired() && p.endpoint() == Some(&o) && p.session.is_some()
-    });
-    // The own game is not remembered as the attached one.
-    assert_eq!(play.attached_endpoint.as_ref(), Some(&a));
-
-    play.follow(&mut app, pair::PanelMode::Attached);
-    assert_eq!(app.pairing.panel, pair::PanelMode::Attached);
-    // Leaving the own game asks the same answer.
-    assert!(app.pairing.leaving);
-    play.apply_edits(&mut app, Apply::Keep).unwrap();
-    until(&mut play, &mut app, "the mirror back on the attached game", |p, _| {
-        p.is_paired() && p.endpoint() == Some(&a) && p.session.is_some()
-    });
-
-    // The own game ending leaves the panel on the attached game.
-    app.pairing.panel = pair::PanelMode::Own;
     play.child_gone(&mut app);
-    assert_eq!(app.pairing.panel, pair::PanelMode::Attached);
+    assert!(app.pairing.resolver.current().is_none());
+}
+
+#[test]
+fn a_reconnect_to_another_process_ends_the_session_and_its_pending_writes() {
+    let (_t, game, mut app, mut play) = paired("reconnect-pid", "example", SessionKind::Local);
+    let endpoint = Endpoint::Unix(game.path.clone());
+    // The session began on process 41; the socket now answers from 42.
+    app.pairing.resolver.end();
+    app.pairing.resolver.begin(session::Origin::Connected, endpoint.clone(), Some(41)).unwrap();
+    let stamp = app.pairing.resolver.stamp().unwrap();
+    play.finder.games = vec![agent_proto::discover::Found {
+        path: game.path.clone(),
+        pid: Some(42),
+        status: play.status.clone(),
+        note: None,
+    }];
+    play.on_event(&mut app, Event::Lost("dropped".into()));
+    assert!(matches!(play.conn, Conn::Reconnecting { .. }));
+    play.on_event(&mut app, Event::Connected);
+    assert_eq!(play.conn, Conn::Off, "the other process is not the session");
+    assert!(app.pairing.resolver.current().is_none());
+    assert!(!app.pairing.resolver.admits(stamp), "writes queued for the old process are refused");
+}
+
+#[test]
+fn a_reconnect_to_the_same_process_keeps_the_session() {
+    let (_t, game, mut app, mut play) = paired("reconnect-same", "example", SessionKind::Local);
+    let endpoint = Endpoint::Unix(game.path.clone());
+    app.pairing.resolver.end();
+    app.pairing.resolver.begin(session::Origin::Connected, endpoint, Some(41)).unwrap();
+    let stamp = app.pairing.resolver.stamp().unwrap();
+    play.finder.games = vec![agent_proto::discover::Found {
+        path: game.path.clone(),
+        pid: Some(41),
+        status: play.status.clone(),
+        note: None,
+    }];
+    play.on_event(&mut app, Event::Lost("dropped".into()));
+    play.on_event(&mut app, Event::Connected);
+    assert!(matches!(play.conn, Conn::Reconnecting { .. }), "the link is still being retried");
+    assert!(app.pairing.resolver.admits(stamp));
 }

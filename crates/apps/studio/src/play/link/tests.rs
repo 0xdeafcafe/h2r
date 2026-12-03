@@ -170,7 +170,7 @@ fn sparse_control_methods_refuse_before_claiming_or_queueing_a_call() {
         assert_eq!(view.controls.resume.is_none(), claim_available && missing != RESUME);
         assert_eq!(view.controls.step.is_none(), claim_available && missing != STEP);
         let failure = Api::new()
-            .call(&mut app, studio_proto::method::PAIR_CONTROL, json!({"action":action}))
+            .call(&mut app, studio_proto::method::GAME_CONTROL, json!({"action":action}))
             .unwrap_err();
         assert_eq!(failure.code, studio_proto::code::REFUSED);
         assert!(failure.message.contains(missing));

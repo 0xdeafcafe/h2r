@@ -105,7 +105,7 @@ Then:
   UI Screens tool's pictures and `ui.render` (the disc's picture of the
   bitmap, `UiScreens::show_image`), and a paired game through the
   Textures tool's live sync ([realtime-edits.md](../realtime-edits.md)).
-  `pair.preview {what: "ui"}` captures the menu with it. A job without a
+  `game.preview {what: "ui"}` captures the menu with it. A job without a
   slot, or one that failed, is `REFUSED`.
 - `image.accept {id, save?}` keeps it, applying it first if it is not in
   its slot. The picture stays as the bitmap's edit and saves with the
@@ -189,7 +189,7 @@ the bitmap did not have, added first:
 h2 studio image.generate '{"prompt":"a radar dish","references":[{"bitmap":"mp_games2","image":0},{"bitmap":"mp_games2","image":3}],"bitmap":"mp_games2","image":10}'
 h2 studio image.result '{"id":1}'
 h2 studio image.apply '{"id":1}'
-h2 studio pair.preview '{"what":"ui"}'
+h2 studio game.preview '{"what":"ui"}'
 h2 studio image.accept '{"id":1,"save":"art/ui-icons"}'
 h2 studio doc.save '{"doc":"bitmaps"}'
 h2 studio image.generate '{"prompt":"a radar dish","references":[{"bitmap":"mp_games2","image":0}],"size":[40,40]}'
@@ -589,7 +589,7 @@ model is installed it starts the install and is `REFUSED` with
 `data.step: "install"`; without a dataset, or with no line that has text,
 `data.step` is `dataset`. A model failure is `FAILED` with the sidecar's
 message. To hear a committed clip in the game, `voice.commit` it and use
-`pair.audio` as for any announcer clip.
+`game.audio` as for any announcer clip.
 
 **`voice.say_batch {character?, rows?, lines?, file?, append?, wait?,
 backend?}`** says many lines as the Voices window's **Say all** does, each

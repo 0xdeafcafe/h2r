@@ -78,7 +78,6 @@ fn paired(name: &str, own: bool) -> (Temp, Game, App, Play, Calls) {
         });
     }
     let (mut app, _, _) = tag_tests::app_with_registry(&t.0, tag_tests::map(), registry());
-    app.pairing.auto_pair = false;
     let mut play = Play::new();
     play.pair(&mut app, Endpoint::Unix(game.path.clone()));
     until(&mut play, &mut app, "game identity and journal", |p, a| {

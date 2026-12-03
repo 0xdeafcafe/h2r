@@ -44,8 +44,8 @@ Two ways to have an editor to talk to:
   file.map | --disc iso ...]` runs the same API with no window and no GPU
   session. Every start-up flag still applies (`--map`, `--pick`,
   `--hopper`, ...), so a run can begin with a map open. Between requests
-  it runs the game link as the window does between frames, so it pairs,
-  auto-pairs with the one game running, and answers `pair.*` and
+  it runs the game link as the window does between frames, so it holds
+  the one game session, and answers `game.*` and
   `mirror.*`. It runs until killed.
 
 The socket is `--socket`, else `$H2_STUDIO`, else `studio.sock` in the
@@ -124,11 +124,11 @@ What goes through actions, from both sides:
 | Playlist edits | `EditPlaylist(PlaylistEdit)`, `SetEntryVariant` | the title and description fields, the table's row buttons, weights, Add, the unused slot's "Make a … playlist" buttons and "Remove playlist" apply the same `PlaylistEdit`s | `playlist.set`, `playlist.entry`, `playlist.entry_variant` |
 | UI screens | `UiPick`, `UiPress`, `UiBrowse` | the UI Screens tool | `ui.pick`, `ui.press`, `ui.select_folder` |
 | UI screen edits | `UiEdit(EditAction)`, `UndoIn(UiScreens)`, `RedoIn(UiScreens)` | the UI Screens tool's canvas drags, handles, nudges, inline text, Selected section and Save | `ui.select`, `ui.move`, `ui.set_rect`, `ui.set_text`, `ui.hide`, `ui.duplicate`, `ui.set_string`, `ui.revert`, `ui.undo`, `ui.redo`, `ui.save` |
-| Playtest | `play::playtest::decide` | F5, Play button, Game menu and confirmation dialog | `pair.playtest {confirm?, prompt?}` |
-| Playtest settings | `play::pair::Bridge` | Game menu and Game tab spawn picker | `pair.settings {spawn?, pause_while_editing?}` |
+| Playtest | `play::playtest::decide` | F5, Play button, Game menu and confirmation dialog | `game.play {confirm?, prompt?}` |
+| Playtest settings | `play::pair::Bridge` | Game menu and Game tab spawn picker | `game.settings {spawn?, pause_while_editing?}` |
 | Live selection | `play::select` | click a live object, Aim select in the bar or Game menu | `mirror.pick`, `mirror.aim_select` |
 | Shared camera and player moves | `play::presence` | viewport camera menu, T and Shift+T | `mirror.camera`, `mirror.player` |
-| Game link | `play::pair::Request` | game link bar, Game menu and Game panel | `pair.connect`, `pair.disconnect`, `pair.auto`, `pair.play`, `pair.stop`, `pair.control`, `mirror.control`, `pair.edit` |
+| Game link | `play::pair::Request` | game link bar, Game menu and Game panel | `game.list`, `game.connect`, `game.disconnect`, `game.play`, `game.stop`, `game.control`, `mirror.control`, `game.edit` |
 
 The playlist fields apply their `PlaylistEdit`s inside the frame's
 `HopperSession::edit_with`, so a typing run stays one undo step (merged
@@ -330,13 +330,9 @@ Every namespace, its params and results: [agent-api-methods.md](agent-api-method
 
 The Game panel's frames and the picture feed: [agent-api-pairing.md](agent-api-pairing.md) (the **Game picture** entry).
 
-### The preview switch
+### Previewing in the session
 
-Moved to [agent-api-pairing.md](agent-api-pairing.md#the-preview-switch).
-
-### Previewing content in the paired game
-
-Moved to [agent-api-pairing.md](agent-api-pairing.md#previewing-content-in-the-paired-game).
+Moved to [agent-api-pairing.md](agent-api-pairing.md#previewing-in-the-session) and [agent-api-pairing.md](agent-api-pairing.md#previewing-content-in-the-sessions-game).
 
 ### Generating images
 

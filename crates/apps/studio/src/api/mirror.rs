@@ -382,7 +382,7 @@ fn camera(app: &mut App, p: &P) -> Reply {
     Ok(out)
 }
 
-/// `pair.control`'s request, answered with the tick it starts from.
+/// `game.control`'s request, answered with the tick it starts from.
 fn control(app: &mut App, p: &P) -> Reply {
     let req = match (p.str("op")?, p.get("ticks")) {
         ("pause", None) => Request::Pause,
@@ -406,7 +406,7 @@ fn control(app: &mut App, p: &P) -> Reply {
         .mirror
         .as_ref()
         .map(|m| m.status(false)["tick"].clone());
-    super::pair::enqueue(app, req)?;
+    super::game_link::enqueue(app, req)?;
     Ok(json!({"requested":true, "tick":tick.unwrap_or(Value::Null)}))
 }
 

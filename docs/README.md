@@ -561,7 +561,7 @@ Reading and converting Halo 1 data:
 - [variants.md](formats/variants/variants.md): the game variant record, its schema and saved files (`crates/formats/variants`)
 - [hud-editor.md](tools/hud-edit/hud-editor.md): the HUD tool (`nhdt` tags): placement, checks, the save, what is not modelled
 - [web-editor.md](apps/studio-web/web-editor.md): the editor in the browser at live.forbes.red/couch/halo2/edit/: Studio's `web` build on the Dear ImGui wasm provider and WebGPU, how a disc gets in through the site's worker, what is gated, the per-crate wasm32 blockers, the shared agent API methods, the build, the slices, and the tag repository in the browser
-- [agent-api.md](apps/studio/agent-api/agent-api.md): the editor's socket API: JSON methods over maps, tags, placements, variants, playlists and UI screens, and content previews in a paired game (`pair.preview`, `pair.audio`)
+- [agent-api.md](apps/studio/agent-api/agent-api.md): the editor's socket API: JSON methods over maps, tags, placements, variants, playlists and UI screens, and content previews in a paired game (`game.preview`, `game.audio`)
 - [agent-api-methods.md](apps/studio/agent-api/agent-api-methods.md): the editor API, method reference by namespace
 - [agent-api-pairing.md](apps/studio/agent-api/agent-api-pairing.md): the editor API, pairing, mirror, views and previews in a paired game
 - [agent-api-workspace.md](apps/studio/agent-api/agent-api-workspace.md): the editor API, tag workspace, Browser, packages, Forge variants, problems
@@ -584,7 +584,7 @@ Reading and converting Halo 1 data:
 - [voice-cloning.md](apps/studio/voice-cloning.md): new lines in a game character's voice: a dataset of their lines from the user's disc paired with subtitles or a local Whisper, a local clone model (F5-TTS on MLX, Qwen3-TTS) in a managed Python sidecar, the fine-tune, and `voice.clone.*`
 - [content-stage.md](apps/studio/content-stage.md): design for the content stage, the first map built from the tree: a test map of ours from `content/stage`, `stage.*` in Studio (open, shoot, listen, run), the fixed cameras and checks, and its slices
 - [live-editors.md](apps/studio/live-editors.md): design for an editor and a preview for every tag kind: the kind registry, what each kind has and lacks, the subject, and how one write reaches Studio's preview, its own game and an attached game
-- [game-view.md](apps/studio/game-view.md): design for the game's picture inside Studio: the frame ring and stream (`render.picture`), editor mode and Studio's own game, attached mode, input and cameras
+- [game-view.md](apps/studio/game-view.md): design for the game's picture inside Studio: the frame ring and stream (`render.picture`), editor mode, the one game session (launched or connected), input and cameras
 - [Game view cost and latency](apps/studio/notes/game-view.md) records how to measure the Studio frame stream.
 - [studio-redesign.md](apps/studio/studio-redesign.md): design for Studio redone as one window over the tag tree of every map, where opening a tag opens the editor for its kind; packages as the one format for all added content (manifest, item kinds, load order, the game's single rewrite, Live sharing, signing and credit) with each current content path mapped onto one; the animation editor and the sound editor; where the other editors dock; and the build slices
 - [studio-console.md](apps/studio/studio-console.md) covers the interactive shell, job forms, output and Studio job API.

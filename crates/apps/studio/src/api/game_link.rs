@@ -1,11 +1,13 @@
-//! `pair.*`: the editor's pairing with a running game, for agents
-//! ([`super::Provider`], registered in [`super::seams`]).
+//! `game.*`, the link half: finding a game, connecting to it, playing,
+//! edit access and control, for agents ([`super::Provider`], registered in
+//! [`super::seams`]). Launching and the picture are [`super::game`].
 //!
-//! The pairing lives with the window ([`crate::play::Play`]); these methods
-//! leave requests on the app's [`crate::play::pair::Bridge`] and read what
-//! the window published there. The controls answer before the window acts.
-//! Read `pair.status` for the result. `pair.list` looks for games itself
-//! and works headless. docs/apps/studio/agent-api/agent-api.md, docs/apps/studio/guide/editor-guide.md.
+//! The session lives with the window ([`crate::play::Play`], resolved by
+//! [`crate::play::session::Resolver`]); these methods leave requests on the
+//! app's [`crate::play::pair::Bridge`] and read what the window published
+//! there. The controls answer before the window acts. Read `game.status`
+//! for the result. `game.list` looks for games itself and works headless.
+//! docs/apps/studio/agent-api/agent-api-pairing.md, docs/apps/studio/game-view.md.
 
 use agent_proto::discover::{self, MapMatch};
 use agent_proto::{Endpoint, RpcError};
@@ -17,9 +19,9 @@ use crate::App;
 use crate::play::{LinkView, Spawn};
 use crate::play::pair::Request;
 
-/// The pairing provider.
+/// The game session link provider.
 #[derive(Default)]
-pub struct Pair;
+pub struct GameLink;
 
 const fn def(
     name: &'static str,
@@ -40,77 +42,49 @@ const fn def(
 
 const METHODS: &[MethodDef] = &[
     def(
-        m::PAIR_LIST,
-        "The games running now (each one's default socket in the agents directory, and the sockets Play and h2 serve use): map, phase, whether its map is the one open here, and which one the editor is paired with. Leftover sockets nothing answers on are removed",
+        m::GAME_LIST,
+        "The games running now (each one's default socket in the agents directory, and the sockets Play and h2 serve use): map, phase, whether its map is the one open here, and which one is the session. A batch playtest worker is never listed. Leftover sockets nothing answers on are removed",
         "{}",
-        r#"{"open_map":"string|null","games":"[{socket,pid,map,phase,paused,tick,matches:same|different|unknown,paired,note}]","dir":"string"}"#,
+        r#"{"open_map":"string|null","games":"[{socket,pid,map,phase,paused,tick,matches:same|different|unknown,session,note}]","dir":"string"}"#,
         "null",
     ),
     def(
-        m::PAIR_STATUS,
-        "The socket connection, game status, edit permissions and auto-pair setting, with the game link pill's state, label and tooltip. Needs the window or --serve",
-        "{}",
-        r#"{"state":"off|connecting|reconnecting|connected|lost","why":"string|null","socket":"string|null","map":"string|null","phase":"string|null","paused":"boolean|null","tick":"integer|null","matches":"same|different|unknown","open_map":"string|null","live_edits":"boolean","edits_blocked":"string|null","auto_pair":"boolean","games":"integer","ask":"send|load|null","prompt":"integer|null","playtest_busy":"boolean","link":{"state":"no_game|found|connecting|reconnecting|viewing|editing|blocked|other_map|lost","text":"string","why":"string|null","elapsed_ms?":"integer","unavailable?":"[string]","issues":"[{kind,text,target}]"}}"#,
-        "null",
-    ),
-    def(
-        m::PAIR_CONNECT,
-        "Pair with a game in View mode: the socket given (a path or tcp://HOST:PORT), else the one game running. Answers at once; poll pair.status for connected. Needs the window or --serve",
+        m::GAME_CONNECT,
+        "Connect to a game in View mode: the socket given (a path or tcp://HOST:PORT), else the one game running. Studio holds one session: refused while another is live (game.disconnect, or game.stop for Studio's own) and for a batch playtest worker. Answers at once; poll game.status for connected. Needs the window or --serve",
         r#"{"socket?":"string"}"#,
         r#"{"requested":"string"}"#,
         r#"{"socket":"/tmp/h2-pair-example.sock"}"#,
     ),
     def(
-        m::PAIR_DISCONNECT,
-        "Unpair. Choose keep or restore, or open the leave prompt",
+        m::GAME_DISCONNECT,
+        "End the session's link, leaving the game running (game.stop ends a game Studio launched). Choose keep or restore, or open the leave prompt",
         r#"{"leave?":"keep|restore"}"#,
         r#"{"requested":"boolean"}"#,
         "null",
     ),
     def(
-        m::PAIR_AUTO,
-        "Read, or with `enabled` set, the auto-pair setting: prefer its own game, the only game, or the unique matching map. On by default",
-        r#"{"enabled?":"boolean"}"#,
-        r#"{"auto_pair":"boolean"}"#,
-        r#"{"enabled":false}"#,
-    ),
-    def(
-        m::PAIR_PLAY,
-        "Play the open map from the editor. Needs the window or --serve",
-        "{}",
-        r#"{"requested":"boolean"}"#,
-        "null",
-    ),
-    def(
-        m::PAIR_PLAYTEST,
-        "Play the open document in the game. A confirmation answers the current playtest prompt",
+        m::GAME_PLAY,
+        "Play the open document in the game (F5). With a session, focus or resume it; while it is starting or reconnecting the press is absorbed; with none, start this document's game or use the one running. A confirmation answers the current playtest prompt. Needs the window or --serve",
         r#"{"confirm?":"send|cancel|load|open","prompt?":"integer"}"#,
         r#"{"step":"launch|pair|resume|reload|ask","ask?":"send|load","prompt?":"integer","place?":"{pos,yaw,pitch}","why?":"string","answer?":"cancel|open"}"#,
         "null",
     ),
     def(
-        m::PAIR_SETTINGS,
+        m::GAME_SETTINGS,
         "Read or set the playtest spawn and pause on editor focus",
         r#"{"spawn?":"auto|level|resume|camera|selection","pause_while_editing?":"boolean"}"#,
         r#"{"spawn":"auto|level|resume|camera|selection","pause_while_editing":"boolean"}"#,
         r#"{"pause_while_editing":true}"#,
     ),
     def(
-        m::PAIR_STOP,
-        "Stop the game the editor started. Needs the window or --serve",
-        "{}",
-        r#"{"requested":"boolean"}"#,
-        "null",
-    ),
-    def(
-        m::PAIR_EDIT,
-        "Set the Edit switch for the paired game. REFUSED includes the current reason",
+        m::GAME_EDIT,
+        "Grant or release the solo edit lease on the session's game (a connected game opens read-only). REFUSED includes the current reason",
         r#"{"enabled":"boolean"}"#,
         r#"{"requested":"boolean","mode":"edit|view"}"#,
         r#"{"enabled":true}"#,
     ),
     def(
-        m::PAIR_CONTROL,
+        m::GAME_CONTROL,
         "Pause, step or resume through the editor's game link. Needs the window or --serve",
         r#"{"action":"string","ticks?":"integer"}"#,
         r#"{"requested":"boolean"}"#,
@@ -118,7 +92,7 @@ const METHODS: &[MethodDef] = &[
     ),
 ];
 
-impl Provider for Pair {
+impl Provider for GameLink {
     fn methods(&self) -> Vec<MethodDef> {
         METHODS.to_vec()
     }
@@ -142,30 +116,8 @@ fn need_window(app: &App) -> Result<(&Value, &LinkView), RpcError> {
 
 fn call(app: &mut App, method: &str, p: &P) -> Reply {
     match method {
-        m::PAIR_LIST => Ok(list(app)),
-        m::PAIR_STATUS => {
-            let (status, link) = need_window(app)?;
-            let mut status = status.clone();
-            let prompt = app.pairing.playtest.as_ref()
-                .filter(|offer| offer.current_document(app))
-                .and(app.pairing.prompt.as_ref());
-            status["ask"] = json!(prompt.map(|p| p.ask.name()));
-            status["prompt"] = json!(prompt.map(|p| p.id));
-            status["link"] = json!({
-                "state": link.state.name(),
-                "text": link.text,
-                "why": link.why,
-                "issues": link.issues.iter().map(|issue| issue.wire()).collect::<Vec<_>>(),
-            });
-            if !link.unavailable.is_empty() {
-                status["link"]["unavailable"] = json!(link.unavailable);
-            }
-            if let crate::play::LinkState::Reconnecting { since } = &link.state {
-                status["link"]["elapsed_ms"] = json!(since.elapsed().as_millis());
-            }
-            Ok(status)
-        }
-        m::PAIR_CONNECT => {
+        m::GAME_LIST => Ok(list(app)),
+        m::GAME_CONNECT => {
             need_window(app)?;
             let socket = p.opt_str("socket")?;
             let endpoint = match socket {
@@ -177,18 +129,26 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
                         [] => {
                             return Err(err(
                                 code::REFUSED,
-                                "no game is running (pair.list); start one, or name its socket",
+                                "no game is running (game.list); start one, or name its socket",
                             ));
                         }
                         many => {
                             return Err(err(
                                 code::REFUSED,
-                                format!("{} games are running: name one's socket (pair.list)", many.len()),
+                                format!("{} games are running: name one's socket (game.list)", many.len()),
                             ));
                         }
                     }
                 }
             };
+            let pid = match &endpoint {
+                Endpoint::Unix(path) => discover::pid_of(path),
+                _ => None,
+            };
+            app.pairing
+                .resolver
+                .check(crate::play::session::Origin::Connected, &endpoint, pid)
+                .map_err(|why| err(code::REFUSED, why.to_string()))?;
             let requested = endpoint.to_string();
             app.pairing.requests.push(if socket.is_some() {
                 Request::PairSocket(endpoint)
@@ -197,7 +157,7 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
             });
             Ok(json!({ "requested": requested }))
         }
-        m::PAIR_DISCONNECT => {
+        m::GAME_DISCONNECT => {
             need_window(app)?;
             let request = match p.opt_str("leave")? {
                 None => Request::Unpair,
@@ -208,15 +168,7 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
             app.pairing.requests.push(request);
             Ok(json!({ "requested": true }))
         }
-        m::PAIR_AUTO => {
-            if let Some(on) = p.get("enabled") {
-                app.pairing.auto_pair = on
-                    .as_bool()
-                    .ok_or_else(|| err(code::INVALID_PARAMS, "enabled is a boolean"))?;
-            }
-            Ok(json!({ "auto_pair": app.pairing.auto_pair }))
-        }
-        m::PAIR_PLAY | m::PAIR_PLAYTEST => {
+        m::GAME_PLAY => {
             let (_, link) = need_window(app)?;
             if let Some(why) = Request::Play.refusal(link) {
                 return Err(err(code::REFUSED, why));
@@ -228,10 +180,6 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
             }
             let mut report = offer.step.report(offer.place)
                 .map_err(|why| err(code::REFUSED, why))?;
-            if method == m::PAIR_PLAY {
-                app.pairing.requests.push(Request::Play);
-                return Ok(json!({"requested": true}));
-            }
             let prompt_id = p.opt_u64("prompt")?;
             let (request, reply) = match p.opt_str("confirm")? {
                 None => {
@@ -270,7 +218,7 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
             app.pairing.requests.push(request);
             Ok(reply)
         }
-        m::PAIR_SETTINGS => {
+        m::GAME_SETTINGS => {
             let spawn = match p.opt_str("spawn")? {
                 None => app.pairing.spawn,
                 Some("auto") => None,
@@ -293,8 +241,7 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
             };
             Ok(json!({"spawn": name, "pause_while_editing": app.pairing.pause_while_editing}))
         }
-        m::PAIR_STOP => enqueue(app, Request::Stop),
-        m::PAIR_EDIT => {
+        m::GAME_EDIT => {
             let enabled = p.bool("enabled")?;
             if enabled && let Some(why) = need_window(app)?.0["edit_refusal"].as_str() {
                 return Err(err(code::REFUSED, why));
@@ -303,7 +250,7 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
             result["mode"] = json!(if enabled { "edit" } else { "view" });
             Ok(result)
         }
-        m::PAIR_CONTROL => {
+        m::GAME_CONTROL => {
             let req = match (p.str("action")?, p.get("ticks")) {
                 ("pause", None) => Request::Pause,
                 ("resume", None) => Request::Resume,
@@ -327,6 +274,36 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
     }
 }
 
+/// The link half of `game.status`: the published state, edit permissions,
+/// the playtest prompt and the link pill.
+pub(super) fn link_status(app: &App) -> Result<Value, RpcError> {
+    let mut status = app.pairing.published.clone().ok_or_else(|| {
+        err(
+            code::REFUSED,
+            "the session runs in the editor window or h2-editor --serve: this editor has neither (or has not run its game link yet)",
+        )
+    })?;
+    let prompt = app.pairing.playtest.as_ref()
+        .filter(|offer| offer.current_document(app))
+        .and(app.pairing.prompt.as_ref());
+    status["ask"] = json!(prompt.map(|p| p.ask.name()));
+    status["prompt"] = json!(prompt.map(|p| p.id));
+    let Some(link) = app.pairing.link.as_deref() else { return Ok(status) };
+    status["link"] = json!({
+        "state": link.state.name(),
+        "text": link.text,
+        "why": link.why,
+        "issues": link.issues.iter().map(|issue| issue.wire()).collect::<Vec<_>>(),
+    });
+    if !link.unavailable.is_empty() {
+        status["link"]["unavailable"] = json!(link.unavailable);
+    }
+    if let crate::play::LinkState::Reconnecting { since } = &link.state {
+        status["link"]["elapsed_ms"] = json!(since.elapsed().as_millis());
+    }
+    Ok(status)
+}
+
 pub(super) fn enqueue(app: &mut App, req: Request) -> Reply {
     let (_, link) = need_window(app)?;
     if let Some(why) = req.refusal(link) {
@@ -336,7 +313,7 @@ pub(super) fn enqueue(app: &mut App, req: Request) -> Reply {
     Ok(json!({ "requested": true }))
 }
 
-/// The games found now, as `pair.list` lists them.
+/// The games found now, as `game.list` lists them.
 fn games(app: &App) -> Vec<Value> {
     let paired = app
         .pairing
@@ -346,6 +323,7 @@ fn games(app: &App) -> Vec<Value> {
         .and_then(|v| v["socket"].as_str().map(str::to_owned));
     crate::play::pair::default_scan()
         .into_iter()
+        .filter(|g| !app.pairing.resolver.is_worker(&g.endpoint(), g.pid))
         .map(|g| {
             let at = g.status.as_ref().map(|s| &s.at);
             let m = match crate::play::pair::map_match(app, g.map()) {
@@ -355,7 +333,7 @@ fn games(app: &App) -> Vec<Value> {
             };
             let socket = g.path.display().to_string();
             json!({
-                "paired": paired.as_deref() == Some(socket.as_str()),
+                "session": paired.as_deref() == Some(socket.as_str()),
                 "socket": socket,
                 "pid": g.pid,
                 "map": g.map(),

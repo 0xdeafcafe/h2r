@@ -1,7 +1,7 @@
-//! Discovery policy and the clock for recovering a dropped control connection.
+//! Picking among discovered games, and the clock for recovering a dropped
+//! control connection (a reconnect to the same instance).
 
-use std::collections::HashSet;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use agent_proto::Endpoint;
@@ -26,56 +26,6 @@ pub fn choose(
         one
     };
     (!skipped(game)).then(|| game.path.clone())
-}
-
-/// A missed socket probe does not undo a deliberate Unpair.
-#[derive(Default)]
-pub(super) struct Unpaired {
-    processes: HashSet<u32>,
-    sockets: HashSet<PathBuf>,
-}
-
-impl Unpaired {
-    pub fn remember(&mut self, path: PathBuf, pid: Option<u32>) {
-        if let Some(pid) = pid {
-            self.processes.insert(pid);
-        } else {
-            self.sockets.insert(path);
-        }
-    }
-
-    pub fn contains(&self, path: &Path, pid: Option<u32>) -> bool {
-        self.sockets.contains(path) || pid.is_some_and(|pid| self.processes.contains(&pid))
-    }
-
-    pub fn allow(&mut self, path: &Path, pid: Option<u32>) {
-        self.sockets.remove(path);
-        if let Some(pid) = pid {
-            self.processes.remove(&pid);
-        }
-    }
-
-    pub fn retain_processes(&mut self, alive: impl Fn(u32) -> bool) {
-        self.processes.retain(|pid| alive(*pid));
-    }
-}
-
-#[cfg(unix)]
-pub(super) fn process_alive(pid: u32) -> bool {
-    let Ok(pid) = libc::pid_t::try_from(pid) else {
-        return false;
-    };
-    if pid <= 0 {
-        return false;
-    }
-    // SAFETY: signal zero checks one positive PID and sends no signal.
-    let result = unsafe { libc::kill(pid, 0) };
-    result == 0 || std::io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH)
-}
-
-#[cfg(not(unix))]
-pub(super) fn process_alive(_: u32) -> bool {
-    true
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -119,25 +69,6 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn deliberate_unpair_tracks_the_process_across_missing_scans() {
-        let mut unpaired = Unpaired::default();
-        let path = Path::new("4242.sock");
-        let custom = Path::new("custom.sock");
-        unpaired.remember(path.to_owned(), Some(4242));
-        unpaired.remember(custom.to_owned(), None);
-        unpaired.retain_processes(|pid| pid == 4242);
-        assert!(unpaired.contains(path, Some(4242)));
-        assert!(unpaired.contains(custom, None));
-        assert!(!unpaired.contains(path, Some(4243)));
-
-        unpaired.retain_processes(|_| false);
-        assert!(!unpaired.contains(path, Some(4242)));
-        assert!(unpaired.contains(custom, Some(4243)));
-        unpaired.allow(custom, Some(4243));
-        assert!(!unpaired.contains(custom, None));
-    }
-
-    #[test]
     fn typed_sockets_reconnect_outside_discovery_and_keep_pair_again() {
         let game = Game::start("typed-retry", "example", SessionKind::Local);
         let tcp = agent::Server::listen_on(
@@ -154,7 +85,7 @@ mod tests {
             } else {
                 play.publish(&mut app);
                 crate::api::Api::new()
-                    .call(&mut app, "pair.connect", json!({"socket": endpoint.to_string()}))
+                    .call(&mut app, "game.connect", json!({"socket": endpoint.to_string()}))
                     .unwrap();
             }
             until(&mut play, &mut app, "the typed socket", |p, _| {

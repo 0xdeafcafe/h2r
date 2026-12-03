@@ -25,7 +25,7 @@ the machine and the game's tier.
 3. Latency. `picture.tick_lag` is the game's tick at the link's last poll
    (every 250 ms) minus the tick in the newest frame, so it has up to one
    poll interval of noise. For a tighter number, pause the game
-   (`pair.control`), call `game.snapshot`, and compare the frame's `tick`
+   (`game.control`), call `game.snapshot`, and compare the frame's `tick`
    with `session.status`; then step one tick and count the calls until the
    frame's `tick` moves.
 4. Upload. The panel's texture upload is one `write_texture` of the frame

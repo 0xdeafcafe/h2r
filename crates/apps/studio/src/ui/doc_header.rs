@@ -280,10 +280,10 @@ pub(super) struct Strip {
     pub tools_right: f32,
 }
 
-/// The width of the preview switch for a target's label.
-fn preview_width(ui: &Ui, target: &str) -> f32 {
+/// The width of the **In game** button.
+fn preview_width(ui: &Ui) -> f32 {
     let pad = 2.0 * theme::STRIP_PADDING[0];
-    ui.calc_text_size(target)[0] + ui.calc_text_size("In game")[0] + 2.0 * pad
+    ui.calc_text_size("In game")[0] + pad
 }
 
 /// The strip over a document, one row: the state chip and its one button
@@ -377,18 +377,16 @@ pub(super) fn lead(ui: &Ui, app: &App, actions: &mut Vec<Action>, browser: &mut 
             }
         }
     }
-    let tail = preview_width(ui, app.preview_target(doc).label());
+    let tail = preview_width(ui);
     Strip { doc: Some(doc), right, tools_right: right - tail - theme::STRIP_GAP }
 }
 
-/// The strip's right end: the preview switch, two joined segments. The
-/// first names the document's preview target and lists the targets; the
-/// second is **In game**.
+/// The strip's right end: **In game**, which previews the document in the
+/// one session.
 pub(super) fn tail(ui: &Ui, app: &App, actions: &mut Vec<Action>, strip: Strip) {
     let Some(doc) = strip.doc else { return; };
     let _padding = ui.push_style_var(StyleVar::FramePadding(theme::STRIP_PADDING));
-    let target = app.preview_target(doc).label();
-    let width = preview_width(ui, target);
+    let width = preview_width(ui);
     ui.same_line();
     let [x, y] = ui.cursor_screen_pos();
     let x = x.max(strip.right - width);
@@ -399,17 +397,6 @@ pub(super) fn tail(ui: &Ui, app: &App, actions: &mut Vec<Action>, strip: Strip) 
         .rounding(4.0)
         .filled(true)
         .build();
-    {
-        let _tone = ui.push_style_color(StyleColor::Button, theme::ACCENT);
-        if ui.button(format!("{target}###doc-preview")) {
-            ui.open_popup("##doc-preview");
-        }
-    }
-    ui.set_item_tooltip("Preview target: where this document is previewed");
-    if let Some(_popup) = ui.begin_popup("##doc-preview") {
-        super::preview_switch::targets(ui, app, Some(doc), actions);
-    }
-    ui.same_line_with_spacing(0.0, 0.0);
     let ready = super::preview_switch::in_game(app, Some(doc));
     let clicked = {
         let _flat = ui.push_style_color(StyleColor::Button, theme::FLAT_BUTTON);

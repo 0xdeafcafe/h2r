@@ -22,7 +22,7 @@ in a retail map's tag memory) is reported beside it and never implied.
 It is the second layer of the content workbench. The first layer answers
 without a game: `model.render` and `model.check` (Studio's own renderer),
 `sound.measure`, `ui.check`, the `check.run` aggregator, and
-`pair.preview`, which pushes content into whatever map a paired game has
+`game.preview`, which pushes content into whatever map a paired game has
 loaded. The stage replaces none of them ("Where it sits").
 
 ## How it works
@@ -272,7 +272,7 @@ file, `loud` measures against a stand-in of -20 LUFS, 6 dB above and
 | `model.render`, `model.check` | a look in seconds with no game, in CI and headless | the game's renderer, lighting, first person, the HUD over it, and `agrees` between the two |
 | `sound.measure` | a clip's own level and length | the level after the game's mixer, at distances |
 | `ui.check` | layout rules on the YAML | a screen opened over gameplay |
-| `pair.preview` | seeing content on the retail map it is for | a known scene, fixed cameras, checks with bars. `stage.open` uses `pair.preview`'s push for field and raw changes once the stage is loaded |
+| `game.preview` | seeing content on the retail map it is for | a known scene, fixed cameras, checks with bars. `stage.open` uses `game.preview`'s push for field and raw changes once the stage is loaded |
 | `check.run` | the one verdict | a `stage` source in it |
 
 ## Rules and limits
@@ -363,7 +363,7 @@ takes S4 when it is there. S7 needs S5, S6 and W4.
 1. **Screens.** Our screens live in the main menu and shared maps
    ([ui-in-maps.md](../../extensions/game/ui-in-maps.md)), so the stage holds none.
    Is a game method that opens a screen by id over gameplay worth
-   adding for the `screen` shot, or is `ui.check` with `pair.preview`
+   adding for the `screen` shot, or is `ui.check` with `game.preview`
    at the menu enough?
 
 ## Evidence

@@ -18,7 +18,7 @@ flowchart LR
   R[Rust data feeds<br/>settings store, levels,<br/>variants, Live HLE] -->|retail data points| G
   M -->|wgtz, wgit, goof, sily, wigl| G[retail screen classes<br/>in the game]
   S[Studio: ui.*, package.*] --> Y
-  S -->|pair.preview| G
+  S -->|game.preview| G
 ```
 
 ## What goes where
@@ -205,10 +205,10 @@ widgets and does not register a screen.
 | every state on one sheet | `ui.sheet`, `ui.consistency` | the screen's states side by side |
 | one picture | `ui.render {out}` | the screen drawn on the CPU from the disc's tags |
 | package checks | `package.check` | malformed edit files, missing inputs |
-| in a running game | pair, drive with the game's `ui.press`, then `pair.preview {what: "ui", target: "<screen>"}` | `ui.audit`'s active surface, `ui.stack`, a capture |
+| in a running game | pair, drive with the game's `ui.press`, then `game.preview {what: "ui", target: "<screen>"}` | `ui.audit`'s active surface, `ui.stack`, a capture |
 
 A content lane's report attaches the render paths, the `ui.check`
-output and the `pair.preview` result
+output and the `game.preview` result
 ([h2-studio-content skill](../../../.claude/skills/h2-studio-content/SKILL.md)).
 
 ### 7. Art for a new screen
@@ -289,7 +289,7 @@ block lists what it takes.
 | make a screen | no method creates a screen doc in a package | `ui.screen.new {package, name, kind, layout, class}` |
 | add a list's rows | `ui.setting.add` writes one row; nothing writes a `lists:` entry or shows what a list feeds | `ui.setting.list {page, key, source, max, choices}`, `ui.data {source}` |
 | a list's source | rows are fixed in YAML; no preview of fed rows | `ui.pick {screen, source: <sample>}` |
-| open the screen in game | `pair.preview` reads a screen but does not open it | `ui.open {screen}` on the game's API |
+| open the screen in game | `game.preview` reads a screen but does not open it | `ui.open {screen}` on the game's API |
 | see the fed data | no read of what a feed wrote | `ui.data {source}` on the game's API |
 
 ## Migration

@@ -5,7 +5,7 @@
 //!
 //! A mode is only a choice of variant text. [`Mode::variant_text`] is that
 //! text, the one `h2 play --editor --game-variant` takes: the same
-//! `.h2variant` as the variant route of `pair.preview` sends
+//! `.h2variant` as the variant route of `game.preview` sends
 //! (`api::preview`), and for a script the same writer as the script
 //! editor's **Save game variant** ([`rules_edit::game_variant_of`]).
 //! `Play::start_own_variant` writes it (`launch::write_variant`) and

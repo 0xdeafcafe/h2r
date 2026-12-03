@@ -87,7 +87,7 @@ pub fn spawn(plan: Plan, steps: Arc<Mutex<Vec<String>>>) -> mpsc::Receiver<Value
     rx
 }
 
-/// Runs `plan` against the paired game; the report `pair.result` shows.
+/// Runs `plan` against the paired game; the report `game.result` shows.
 pub fn run(plan: &Plan, steps: &Arc<Mutex<Vec<String>>>) -> Value {
     let mut g = Game {
         client: None,
@@ -373,7 +373,7 @@ impl Game {
         });
         if matches == Some(false) {
             self.warnings.push(format!(
-                "the game shows {}, not {}: open it with ui.press (pair.preview reads the menu, it does not open one)",
+                "the game shows {}, not {}: open it with ui.press (game.preview reads the menu, it does not open one)",
                 if names.is_empty() { "no named screen".to_owned() } else { names.join(" / ") },
                 screen.unwrap_or_default()
             ));

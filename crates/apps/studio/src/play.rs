@@ -25,6 +25,7 @@ pub mod pair;
 pub mod objects;
 pub mod overlays;
 pub mod picture;
+pub mod session;
 pub mod playtest;
 pub mod recording_path;
 pub(crate) mod presence;
@@ -152,7 +153,7 @@ pub enum LinkState {
 }
 
 impl LinkState {
-    /// Stable spelling for `pair.status`.
+    /// Stable spelling for `game.status`.
     pub fn name(&self) -> &'static str {
         match self {
             Self::NoGame => "no_game",
@@ -284,9 +285,6 @@ pub struct Play {
     /// The launched game, its log, and the spawn it waits for.
     child: Option<Child>,
     child_endpoint: Option<Endpoint>,
-    /// The game last paired that this editor did not start: where the
-    /// mirror returns when the panel follows `attached`.
-    attached_endpoint: Option<Endpoint>,
     /// The launched game's level and whether it runs in editor mode.
     own_game: Option<(String, bool)>,
     /// The launched game boots in Forge (`h2 play --forge`).
@@ -318,9 +316,6 @@ pub struct Play {
     pub last_command: Option<String>,
     /// Looks for running games ([`Play::discovering`]).
     pub finder: Finder,
-    /// Auto-pair attempts are forgotten when the socket leaves the finder.
-    auto_tried: HashSet<PathBuf>,
-    unpaired: auto::Unpaired,
     feedback: feedback::Feedback,
     /// UI requests taken at the next update.
     queue: Vec<Request>,
@@ -362,7 +357,6 @@ impl Play {
             paused: false,
             child: None,
             child_endpoint: None,
-            attached_endpoint: None,
             own_game: None,
             own_forge: false,
             script_preview: None,
@@ -386,8 +380,6 @@ impl Play {
             // Looks at nothing: tests and anything headless. The window's
             // panel uses `discovering`.
             finder: Finder::with_scan(std::sync::Arc::new(Vec::<agent_proto::discover::Found>::new)),
-            auto_tried: HashSet::new(),
-            unpaired: auto::Unpaired::default(),
             feedback: feedback::Feedback::default(),
             queue: Vec::new(),
             subject: Default::default(),
@@ -430,7 +422,7 @@ impl Play {
         Some(OwnGame { level, socket, editor, forge: self.own_forge, running: paired })
     }
 
-    /// The state shared by the bar, the Game panel and `pair.status`.
+    /// The state shared by the bar, the Game panel and `game.status`.
     pub fn link_view(&self, app: &App) -> LinkView {
         use LinkState as State;
         use LinkTone as Tone;
@@ -623,8 +615,20 @@ impl Play {
 
     fn request_pair(&mut self, app: &mut App, endpoint: Endpoint, source: pair::Source) {
         if self.is_paired() && self.endpoint() != Some(&endpoint) {
-            self.edits.next_pair = Some((endpoint, source));
-            self.request_leave(app);
+            // One session: a live game is left (game.disconnect) before another
+            // is connected, and discovery never replaces it.
+            let origin = if self.child_endpoint.as_ref() == Some(&endpoint) {
+                session::Origin::Launched
+            } else {
+                session::Origin::Connected
+            };
+            match app.pairing.resolver.check(origin, &endpoint, self.pid_for(&endpoint)) {
+                Err(why) => app.error(format!("Game: {why}")),
+                Ok(_) => {
+                    self.edits.next_pair = Some((endpoint, source));
+                    self.request_leave(app);
+                }
+            }
         } else {
             self.pair(app, endpoint);
             self.pair_source = source;
@@ -635,6 +639,11 @@ impl Play {
     /// to hold the map as the editor shows it now.
     pub fn pair(&mut self, app: &mut App, endpoint: Endpoint) {
         let own = self.child_endpoint.as_ref() == Some(&endpoint);
+        let origin = if own { session::Origin::Launched } else { session::Origin::Connected };
+        if let Err(why) = app.pairing.resolver.check(origin, &endpoint, self.pid_for(&endpoint)) {
+            app.error(format!("Game: {why}"));
+            return;
+        }
         let play_after_pair = self.waiting == Waiting::Pick;
         self.start(app, endpoint, Options::default());
         if play_after_pair {
@@ -654,13 +663,15 @@ impl Play {
         self.feedback.clear_moves();
         self.pair_source = pair::Source::Finder;
         self.paired_pid = self.pid_for(&endpoint);
-        if self.child_endpoint.as_ref() != Some(&endpoint) {
-            self.attached_endpoint = Some(endpoint.clone());
-        }
-        if let Endpoint::Unix(path) = &endpoint {
-            self.auto_tried.insert(path.clone());
-            self.unpaired.allow(path, self.paired_pid);
-        }
+        let origin = if self.child_endpoint.as_ref() == Some(&endpoint) {
+            session::Origin::Launched
+        } else {
+            session::Origin::Connected
+        };
+        // Callers checked the resolver (`pair`, `run_launch`). A new link is a
+        // new lifetime: queued work for the old one is refused by its stamp.
+        app.pairing.resolver.end();
+        let _ = app.pairing.resolver.begin(origin, endpoint.clone(), self.paired_pid);
         app.tags.live_datums = None;
         app.pairing.clear_mirror();
         app.pairing.play_copy = self
@@ -696,12 +707,8 @@ impl Play {
 
     /// Drop the pairing (the game keeps running; our control is released).
     pub fn unpair(&mut self, app: &mut App) {
-        if let Some(Endpoint::Unix(path)) = self.endpoint().cloned() {
-            self.auto_tried.remove(&path);
-            self.unpaired.remember(path, self.paired_pid);
-        }
         if self.link.is_some() {
-            app.info("unpaired from the game");
+            app.info("disconnected from the game");
         }
         self.disconnect(app);
     }
@@ -731,7 +738,6 @@ impl Play {
     fn start_own_variant(&mut self, app: &mut App, variant: Option<&str>) -> Result<(), String> {
         let launch = self.prepare_launch(app, true, variant)?;
         self.run_launch(app, launch)?;
-        self.follow(app, pair::PanelMode::Own);
         Ok(())
     }
 
@@ -739,24 +745,6 @@ impl Play {
     /// `game.start`.
     fn launch_copy(&mut self, app: &mut App) -> Result<(), String> {
         self.start_own(app)
-    }
-
-    /// `game.mode`: the panel and the mirror follow `mode`. With one
-    /// link, the other game is left and paired again when the panel
-    /// switches back: the own game by its socket, an attached game by the
-    /// endpoint it was last paired at.
-    fn follow(&mut self, app: &mut App, mode: pair::PanelMode) {
-        app.pairing.panel = mode;
-        let own = self.child_endpoint.clone();
-        let want = match mode {
-            pair::PanelMode::Own => own.clone(),
-            pair::PanelMode::Attached => self.attached_endpoint.clone().filter(|e| Some(e) != own.as_ref()),
-        };
-        if let Some(endpoint) = want
-            && self.endpoint() != Some(&endpoint)
-        {
-            self.request_pair(app, endpoint, pair::Source::Finder);
-        }
     }
 
     /// The launch for the open map: writes the edited map to the scratch
@@ -832,6 +820,12 @@ impl Play {
     }
 
     fn run_launch(&mut self, app: &mut App, l: launch::Launch) -> Result<(), String> {
+        // A launch replaces the game Studio started; it never replaces a
+        // game someone else started that Studio is connected to.
+        app.pairing
+            .resolver
+            .check(session::Origin::Launched, &Endpoint::Unix(l.socket.clone()), None)
+            .map_err(|why| why.to_string())?;
         let spawn = self.destination(app);
         self.stop_game(app);
         if self.spawn_choice(app) != Spawn::Level && spawn.is_none() {
@@ -899,9 +893,6 @@ impl Play {
         self.own_game = None;
         self.own_forge = false;
         app.forge_variants.live = Default::default();
-        if app.pairing.panel == pair::PanelMode::Own {
-            app.pairing.panel = pair::PanelMode::Attached;
-        }
         if let Some(ep) = self.child_endpoint.take() {
             self.finder.forget(&ep);
             if self.launched_copy.as_ref().is_some_and(|(game, _, _)| game == &ep) {
@@ -937,15 +928,11 @@ impl Play {
         if self.waiting != Waiting::Idle && self.play_world != app.session.world_rev() {
             self.cancel_reload();
         }
-        if self.finder.poll() {
-            self.unpaired.retain_processes(auto::process_alive);
+        let resolver = &app.pairing.resolver;
+        if self.finder.poll(|game| resolver.is_worker(&game.endpoint(), game.pid)) {
             if let Some(pid) = self.endpoint().and_then(|ep| self.pid_for(ep)) {
                 self.paired_pid = Some(pid);
             }
-            self.auto_tried.retain(|path| {
-                self.finder.games.iter().any(|g| &g.path == path)
-                    || matches!(&self.child_endpoint, Some(Endpoint::Unix(own)) if own == path)
-            });
         }
         if let Some(c) = &mut self.child
             && let Ok(Some(code)) = c.try_wait()
@@ -997,7 +984,6 @@ impl Play {
         self.drive_camera(app);
         self.drive_overlays(app);
         self.drive_input(app);
-        self.auto_pair(app);
         self.remember_place(app);
         self.maybe_spawn(app);
         self.continue_playtest(app);
@@ -1026,7 +1012,7 @@ impl Play {
         self.update_presence(app, now);
     }
 
-    /// Game-link controls requested by the UI and by `pair.*`.
+    /// Game-link controls requested by the UI and by `game.*`.
     fn take_requests(&mut self, app: &mut App, now: Instant) {
         let mut reqs = std::mem::take(&mut self.queue);
         reqs.append(&mut app.pairing.requests);
@@ -1082,7 +1068,6 @@ impl Play {
                         app.error(why);
                     }
                 }
-                Request::Follow(mode) => self.follow(app, mode),
                 Request::Edit(true) => {
                     if let Err(why) = self.apply_edits(app, Apply::Send) {
                         app.error(why);
@@ -1113,30 +1098,6 @@ impl Play {
         }
     }
 
-    pub fn auto_target(&self, on: bool, app: &App) -> Option<PathBuf> {
-        if !on
-            || !matches!(self.conn, Conn::Off | Conn::Lost(_))
-            || (matches!(self.conn, Conn::Lost(_)) && self.pair_source == pair::Source::Named)
-        {
-            return None;
-        }
-        auto::choose(
-            &self.finder.running(),
-            |game| pair::map_match(app, game.map()) == MapMatch::Same,
-            self.child_endpoint.as_ref(),
-            |game| {
-                self.auto_tried.contains(&game.path)
-                    || self.unpaired.contains(&game.path, self.pid_for(&game.endpoint()))
-            },
-        )
-    }
-
-    fn auto_pair(&mut self, app: &mut App) {
-        if let Some(path) = self.auto_target(app.pairing.auto_pair, app) {
-            self.pair(app, Endpoint::Unix(path));
-        }
-    }
-
     fn pid_for(&self, ep: &Endpoint) -> Option<u32> {
         let Endpoint::Unix(path) = ep else {
             return None;
@@ -1154,6 +1115,12 @@ impl Play {
             .or_else(|| agent_proto::discover::pid_of(path))
     }
 
+    /// Whether the process behind the socket is the one the session began with.
+    fn same_process(&self, app: &App) -> bool {
+        let now = self.endpoint().and_then(|ep| self.pid_for(ep));
+        app.pairing.resolver.same_process(now)
+    }
+
     fn reconnectable(&self) -> bool {
         self.retry.as_ref().is_some_and(|ep| {
             (self.pair_source == pair::Source::Named && self.conn != Conn::Connecting)
@@ -1163,6 +1130,7 @@ impl Play {
     }
 
     fn disconnect(&mut self, app: &mut App) {
+        app.pairing.resolver.end();
         self.close_presence();
         self.presence = Default::default();
         self.feedback.clear_moves();
@@ -1201,6 +1169,7 @@ impl Play {
         if backoff.expired(now) {
             self.link = None;
             app.error(format!("game link: {why}"));
+            app.pairing.resolver.end();
             self.conn = Conn::Lost(why.clone());
             self.enter_view();
             self.cancel_reload();
@@ -1209,7 +1178,7 @@ impl Play {
         }
     }
 
-    /// What `pair.status` and `pair.list` answer, read each frame.
+    /// What `game.status` and `game.list` answer, read each frame.
     fn publish(&self, app: &mut App) {
         let (state, why) = match &self.conn {
             Conn::Off => ("off", None),
@@ -1248,7 +1217,25 @@ impl Play {
             "edits_blocked": edits_blocked,
             "edit_refusal": self.edit_refusal(app),
             "edit_peers": self.edits.peers,
-            "auto_pair": app.pairing.auto_pair,
+            "session": app.pairing.resolver.current().map(|s| {
+                let rights = s.rights();
+                json!({
+                    "instance": s.nonce,
+                    "origin": s.origin.name(),
+                    "endpoint": s.endpoint.to_string(),
+                    "pid": s.pid,
+                    "rights": {
+                        "stop": rights.stop,
+                        "replace_map": rights.replace_map,
+                        "edit_at_start": rights.edit_at_start,
+                    },
+                    "access": if self.live_edits { "edit" } else { "view" },
+                    "state": state,
+                    "map": self.map(),
+                    "tick": at.map(|a| a.tick.unwrap_or(a.ticks)),
+                    "placement": "docked",
+                })
+            }),
             "games": self.finder.running().len(),
             "ask": app.pairing.prompt.as_ref().map(|p| p.ask.name()),
             "prompt": app.pairing.prompt.as_ref().map(|p| p.id),
@@ -1268,6 +1255,12 @@ impl Play {
         let reconnecting = matches!(self.conn, Conn::Reconnecting { .. });
         match e {
             Event::ObjectSkipped(ticket) => self.objects.skipped(ticket, self.live_edits),
+            Event::Connected if reconnecting && !self.same_process(app) => {
+                // The socket answers, but not from the process this session
+                // began with: nothing queued for the old one may reach it.
+                app.error("the game at this socket is a different process: the session ended");
+                self.disconnect(app);
+            }
             Event::Connected => {
                 if !reconnecting {
                     self.conn = Conn::Connected;
@@ -1330,6 +1323,7 @@ impl Play {
                     };
                 } else if self.conn == Conn::Connecting {
                     app.error(format!("game link: {why}"));
+                    app.pairing.resolver.end();
                     self.conn = Conn::Lost(why);
                 } else {
                     app.info("game link closed; the game is no longer listed");
@@ -1457,8 +1451,6 @@ impl Play {
         if self.child_endpoint.is_none() {
             let carrier = carrier.ok_or("Studio's game stopped before the preview. Try In game again.")?;
             self.start_own_variant(app, Some(carrier))?;
-        } else {
-            self.follow(app, pair::PanelMode::Own);
         }
         let endpoint = self.child_endpoint.clone().ok_or("Studio's game has no socket")?;
         self.script_preview = Some(ScriptPreview {
@@ -1476,7 +1468,6 @@ impl Play {
     fn send_script_preview(&mut self, app: &mut App, now: Instant) {
         let Some(preview) = &self.script_preview else { return };
         let failure = if self.child_endpoint.as_ref() != Some(&preview.endpoint)
-            || app.pairing.panel != pair::PanelMode::Own
             || self.endpoint() != Some(&preview.endpoint)
         {
             Some("Studio's game stopped or the pairing changed")

@@ -1,6 +1,6 @@
 //! The Game panel's picture: the paired game's own frames, uploaded from
 //! the picture ring (`play::picture`) to a texture and drawn above the
-//! session controls (docs/apps/studio/game-view.md, "Attached mode").
+//! session controls (docs/apps/studio/game-view.md, "The connected game's picture").
 //!
 //! With a pose Studio sent (Free and Editor cameras), the picture is
 //! edited like the viewport: the viewport's toolbar sits over it, and its

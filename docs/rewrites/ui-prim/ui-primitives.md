@@ -155,7 +155,7 @@ follows the HUD fit and split screen, and `hide_when_d` gates it.
    `kind: primitive`, binding each point to a feature's name.
 9. **Register the names** in the feature: `points::value`, `list`, `point`,
    `setter`; actions in the `act:` table.
-10. **Preview it** on a running game: `pair.preview {what: "ui", screen}`.
+10. **Preview it** on a running game: `game.preview {what: "ui", screen}`.
 
 ```yaml
 # content/ui/primitives/timeline.yaml
@@ -323,7 +323,7 @@ the check compares lists item for item:
 | Check | `ui.check`, `check.run`: the doc checks, `ui.primitive.unbound`, `ui.layout.*` on the shapes at 4:3 and 16:9 | extended |
 | Render | `ui.render {primitive, state}` (alone, on a blank canvas) and `ui.render {screen, state}` (in place); `hud.render` for a HUD use | extended |
 | See it live | `ui.stack` gains `kit.primitive.<id>`: rect, state, values drawn, shapes | extended |
-| Preview on a game | `pair.preview {what: "ui", screen}` and `{what: "hud"}`, with `samples:` or the feature's live values | extended |
+| Preview on a game | `game.preview {what: "ui", screen}` and `{what: "hud"}`, with `samples:` or the feature's live values | extended |
 
 The Studio UI Screens tool shows primitives in its Selected section: parts
 as a tree, points with their bound names, and a state picker that draws

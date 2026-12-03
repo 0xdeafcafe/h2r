@@ -398,9 +398,10 @@ an agent socket of its own (in the `agents` folder of the h2recomp cache;
 - With one game running, the pill says "Halo 2 is running" with the
   map name. Click it to pair. If the game is on another map, click
   the pill and choose **Open** with the game's map name to switch maps.
-- **Auto-pair** in the pill's popover is on by default. It pairs with
-  the only running game or the only game on the open map. To disconnect, click the pill
-  and choose **Unpair**.
+- Nothing connects on its own: discovery offers a game and you choose
+  it. Studio holds one session at a time, so a second game is refused
+  until you click the pill and choose **Disconnect**. A game you connect
+  to opens read-only; one Studio starts opens editable.
 - With several games, open the pill's list and choose **Pair** beside
   the map and phase you want.
 - A game started another way (`h2 serve`, or `H2_AGENT=<path> h2 play`)
@@ -423,9 +424,9 @@ retries for 30 seconds. The same retry window applies to a socket you
 named under **Advanced**. Click **Cancel** to stay unpaired or **Pair again**
 after the retry window ends.
 
-An agent drives the same with `pair.list`, `pair.status`, `pair.connect`,
-`pair.disconnect`, `pair.auto`, `pair.playtest`, `pair.settings`, `pair.stop`, `pair.control`
-and `pair.edit` ([agent-api.md](../agent-api/agent-api.md)).
+An agent drives the same with `game.list`, `game.status`, `game.connect`,
+`game.disconnect`, `game.play`, `game.settings`, `game.stop`, `game.control`
+and `game.edit` ([agent-api.md](../agent-api/agent-api.md)).
 
 ### Edit a map's textures
 

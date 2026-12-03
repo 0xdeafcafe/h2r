@@ -1550,19 +1550,18 @@ fn every_method_in_methods_has_a_test() {
             (None, Err(e))
                 if matches!(
                     d.name,
-                    m::PAIR_STOP
-                        | m::PAIR_EDIT
-                        | m::PAIR_CONTROL
+                    m::GAME_STOP
+                        | m::GAME_EDIT
+                        | m::GAME_CONTROL
                         | m::MIRROR_APPLY
                         | m::MIRROR_PLAYER
                         | m::MIRROR_CONTROL
-                        | m::PAIR_PREVIEW
-                        | m::PAIR_AUDIO
-                        | m::PAIR_RESULT
+                        | m::GAME_PREVIEW
+                        | m::GAME_AUDIO
+                        | m::GAME_RESULT
                         // No game, so no picture to save.
                         | m::GAME_SNAPSHOT
                         | m::GAME_START
-                        | m::GAME_STOP
                         // No game of its own to shoot, and no disc or h2 here.
                         | m::STAGE_SHOOT
                         | m::STAGE_OPEN
@@ -1570,7 +1569,6 @@ fn every_method_in_methods_has_a_test() {
                         | m::STAGE_RUN
                         // No stage.run to accept.
                         | m::STAGE_GOLDEN
-                        | m::GAME_MODE
                         | m::GAME_CAMERA
                         | m::PACKAGE_PLAY
                         | m::PROJECT_PLAY
@@ -1669,15 +1667,15 @@ fn pair_playtest_and_settings_share_the_window_controls() {
     let t = Temp::new("playtest-api");
     let mut app = app(&t);
     let mut api = Api::new();
-    assert_eq!(code_of(api.call(&mut app, m::PAIR_PLAYTEST, Value::Null)), code::REFUSED);
+    assert_eq!(code_of(api.call(&mut app, m::GAME_PLAY, Value::Null)), code::REFUSED);
     crate::play::Play::new().update(&mut app);
-    assert_eq!(call(&mut api, &mut app, m::PAIR_PLAYTEST, Value::Null), json!({"step":"launch"}));
+    assert_eq!(call(&mut api, &mut app, m::GAME_PLAY, Value::Null), json!({"step":"launch"}));
     assert_eq!(app.pairing.requests, [crate::play::pair::Request::Play]);
     assert_eq!(
-        code_of(api.call(&mut app, m::PAIR_PLAYTEST, json!({"confirm":"send"}))),
+        code_of(api.call(&mut app, m::GAME_PLAY, json!({"confirm":"send"}))),
         code::REFUSED,
     );
-    let settings = call(&mut api, &mut app, m::PAIR_SETTINGS, json!({
+    let settings = call(&mut api, &mut app, m::GAME_SETTINGS, json!({
         "pause_while_editing": true, "spawn": "resume"
     }));
     assert_eq!(settings, json!({"pause_while_editing":true, "spawn":"resume"}));
@@ -1694,7 +1692,7 @@ fn pair_playtest_describes_manual_reload_and_prompt_answers() {
     let t = Temp::new("playtest-result");
     let mut app = app(&t);
     let mut api = Api::new();
-    let definition = api.methods().into_iter().find(|d| d.name == m::PAIR_PLAYTEST).unwrap();
+    let definition = api.methods().into_iter().find(|d| d.name == m::GAME_PLAY).unwrap();
     let result: Value = serde_json::from_str(definition.result).unwrap();
     assert_eq!(result["why?"], "string");
     assert_eq!(result["answer?"], "cancel|open");
@@ -1708,15 +1706,15 @@ fn pair_playtest_describes_manual_reload_and_prompt_answers() {
     });
     let mut previous = None;
     for choice in ["cancel", "open"] {
-        let ask = call(&mut api, &mut app, m::PAIR_PLAYTEST, Value::Null);
+        let ask = call(&mut api, &mut app, m::GAME_PLAY, Value::Null);
         assert_eq!(ask["ask"], "load");
         let prompt = ask["prompt"].as_u64().unwrap();
         if let Some(old) = previous.replace(prompt) {
             assert_ne!(old, prompt);
-            let stale = api.call(&mut app, m::PAIR_PLAYTEST, json!({"confirm":choice,"prompt":old}));
+            let stale = api.call(&mut app, m::GAME_PLAY, json!({"confirm":choice,"prompt":old}));
             assert_eq!(code_of(stale), code::REFUSED);
         }
-        let reply = call(&mut api, &mut app, m::PAIR_PLAYTEST, json!({"confirm": choice}));
+        let reply = call(&mut api, &mut app, m::GAME_PLAY, json!({"confirm": choice}));
         assert_eq!(reply, json!({"step":"ask", "answer":choice}));
         play.update(&mut app);
     }
@@ -1737,7 +1735,7 @@ fn pair_status_carries_link_view() {
     let mut play = Play::new();
     let mut api = Api::new();
     play.update(&mut app);
-    let status = call(&mut api, &mut app, m::PAIR_STATUS, Value::Null);
+    let status = call(&mut api, &mut app, m::GAME_STATUS, Value::Null);
     assert_eq!(status["state"], "off");
     assert_eq!(
         status["link"],
@@ -1745,7 +1743,7 @@ fn pair_status_carries_link_view() {
     );
     let game = fake::Game::start("api-link", "example", SessionKind::Local);
     fake::pair_for_view(&mut play, &mut app, &game);
-    let status = call(&mut api, &mut app, m::PAIR_STATUS, Value::Null);
+    let status = call(&mut api, &mut app, m::GAME_STATUS, Value::Null);
     assert_eq!(status["state"], "connected");
     assert_eq!(status["link"]["state"], "viewing");
     assert_eq!(status["link"]["text"], play.link_view(&app).text);
@@ -1898,10 +1896,10 @@ mod paired_socket {
         let (game, mut editor) = Editor::paired(&t, "mir-leave");
         let boundary = game.boundary.lock().unwrap();
         editor.send_speed();
-        editor.call(m::PAIR_DISCONNECT, json!({"leave":"restore"}));
+        editor.call(m::GAME_DISCONNECT, json!({"leave":"restore"}));
         assert_eq!(editor.call(m::MIRROR_PENDING, Value::Null)["leaving"], true);
         assert_eq!(
-            editor.call(m::PAIR_STATUS, Value::Null)["state"],
+            editor.call(m::GAME_STATUS, Value::Null)["state"],
             "connected"
         );
         drop(boundary);
@@ -3833,7 +3831,7 @@ mod mirror_presence {
 
     fn connect(api: &mut Api, app: &mut App, play: &mut Play, game: &fake::Game) {
         play.update(app);
-        call(api, app, m::PAIR_CONNECT, json!({"socket": game.path}));
+        call(api, app, m::GAME_CONNECT, json!({"socket": game.path}));
         fake::until(
             play,
             app,
@@ -3948,7 +3946,7 @@ mod mirror_presence {
         assert_eq!(select::selected_object(&app), Some(WEAPON));
         assert_eq!(app.selection(), Some(Selection::Tag(fixture::id(2))));
 
-        let status = call(&mut api, &mut app, m::PAIR_STATUS, Value::Null);
+        let status = call(&mut api, &mut app, m::GAME_STATUS, Value::Null);
         let issue = status["link"]["issues"].as_array().unwrap().iter()
             .find(|issue| issue["target"] == row).unwrap();
         let nav = call(&mut api, &mut app, m::NAV_GO, issue["target"].clone());
@@ -3981,13 +3979,13 @@ mod mirror_presence {
         fake::presence_at(&mut play, &mut app, deadline);
         assert_eq!(game.calls(editor::method::MARKS), [first[0].clone(), first[0].clone()]);
         // View mode keeps presentation after the edit switch is turned off.
-        call(&mut api, &mut app, m::PAIR_EDIT, json!({"enabled":true}));
+        call(&mut api, &mut app, m::GAME_EDIT, json!({"enabled":true}));
         fake::until(&mut play, &mut app, "edit indicator", |_, _| {
             game.calls(editor::method::LINK)
                 .last()
                 .is_some_and(|p| p["mode"] == "edit")
         });
-        call(&mut api, &mut app, m::PAIR_EDIT, json!({"enabled":false}));
+        call(&mut api, &mut app, m::GAME_EDIT, json!({"enabled":false}));
         fake::until(&mut play, &mut app, "view indicator", |_, _| {
             game.calls(editor::method::LINK)
                 .last()
@@ -4009,7 +4007,7 @@ mod mirror_presence {
         call(
             &mut api,
             &mut app,
-            m::PAIR_DISCONNECT,
+            m::GAME_DISCONNECT,
             json!({"leave":"keep"}),
         );
         fake::until(&mut play, &mut app, "release of both leases", |p, _| {
@@ -4134,7 +4132,7 @@ mod mirror_presence {
         play.update(&mut app);
         assert_eq!(reports(&app), 1);
         assert_eq!(
-            call(&mut api, &mut app, m::PAIR_STATUS, Value::Null)["link"]["issues"],
+            call(&mut api, &mut app, m::GAME_STATUS, Value::Null)["link"]["issues"],
             json!([{"kind":"refused", "text":"View mode", "target":{"panel":"pending"}}])
         );
         assert!(app.pairing.pending.is_empty());
@@ -4151,7 +4149,7 @@ mod mirror_presence {
         camera.pitch = -0.32;
         let forward = camera.forward().map(f64::from);
         let (yaw, pitch) = sim::yaw_pitch(forward).unwrap();
-        call(&mut api, &mut app, m::PAIR_EDIT, json!({"enabled":true}));
+        call(&mut api, &mut app, m::GAME_EDIT, json!({"enabled":true}));
         fake::until(&mut play, &mut app, "Edit", |p, a| {
             p.edits_blocked(a).is_none()
         });
@@ -4171,7 +4169,7 @@ mod mirror_presence {
 
         // The last published status is still Edit when the two socket calls arrive.
         // The ordered window requests turn off Edit before the move reaches the game.
-        call(&mut api, &mut app, m::PAIR_EDIT, json!({"enabled":false}));
+        call(&mut api, &mut app, m::GAME_EDIT, json!({"enabled":false}));
         call(
             &mut api,
             &mut app,
@@ -4193,7 +4191,7 @@ mod mirror_presence {
         let game = game("presence-methods", WEAPON, None);
         let (mut api, mut app, mut play) = (Api::new(), app(&t), Play::new());
         connect(&mut api, &mut app, &mut play, &game);
-        let status = call(&mut api, &mut app, m::PAIR_STATUS, Value::Null);
+        let status = call(&mut api, &mut app, m::GAME_STATUS, Value::Null);
         let reasons = status["link"]["unavailable"].as_array().unwrap();
         for method in [editor::method::LINK, editor::method::MARKS] {
             assert!(reasons.iter().any(|r| r.as_str().unwrap().contains(method)));
@@ -4207,7 +4205,7 @@ mod mirror_presence {
             m::SCENARIO_SELECT,
             json!({"block":"weapons","index":0}),
         );
-        call(&mut api, &mut app, m::PAIR_EDIT, json!({"enabled":true}));
+        call(&mut api, &mut app, m::GAME_EDIT, json!({"enabled":true}));
         fake::until(&mut play, &mut app, "edit switch", |p, a| {
             p.edits_blocked(a).is_none()
         });
@@ -4248,7 +4246,7 @@ mod mirror_presence {
                     >= 2
             },
         );
-        let status = call(&mut api, &mut app, m::PAIR_STATUS, Value::Null);
+        let status = call(&mut api, &mut app, m::GAME_STATUS, Value::Null);
         let reasons = status["link"]["unavailable"].as_array().unwrap();
         for method in [editor::method::LINK, editor::method::MARKS] {
             let reason = format!("{method}: this host has no window");
@@ -4367,7 +4365,7 @@ mod mirror_presence {
         );
         let camera = editor.call(m::MIRROR_CAMERA, json!({"mode":"eyes","target":"player.0"}));
         assert_eq!(camera, json!({"mode":"eyes","target":"player.0"}));
-        editor.call(m::PAIR_EDIT, json!({"enabled":true}));
+        editor.call(m::GAME_EDIT, json!({"enabled":true}));
         editor.wait("Edit", |p, a| p.edits_blocked(a).is_none());
         let moved = editor.call(m::MIRROR_PLAYER, json!({"to":[2.,3.,4.]}));
         assert_eq!(moved, json!({"requested":true}));
@@ -4422,7 +4420,6 @@ mod windowless_serve {
         let t = Temp::new("serve-pair");
         let game = Game::start("serve-pair", "example", SessionKind::Local);
         let (mut app, ..) = tag_tests::app(&t.0);
-        app.pairing.auto_pair = false;
         let sock = t.path("serve.sock");
         let (_listener, rx) = server::listen(&sock).unwrap();
         let client = studio_proto::cli::connect(&sock).unwrap();
@@ -4439,7 +4436,7 @@ mod windowless_serve {
         };
         assert!(!served.api.window);
         let socket = game.path.display().to_string();
-        served.call(m::PAIR_CONNECT, json!({"socket": socket}));
+        served.call(m::GAME_CONNECT, json!({"socket": socket}));
         let end = Instant::now() + Duration::from_secs(25);
         loop {
             let objects = served.call(m::MIRROR_OBJECTS, json!({}));
@@ -4449,7 +4446,7 @@ mod windowless_serve {
             assert!(Instant::now() < end, "no streamed objects: {objects}");
         }
         assert_eq!(
-            served.call(m::PAIR_STATUS, Value::Null)["state"],
+            served.call(m::GAME_STATUS, Value::Null)["state"],
             "connected"
         );
         let status = served.call(m::MIRROR_STATUS, json!({}));

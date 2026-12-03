@@ -35,7 +35,7 @@ before its slice starts.
 | Forge map variants as documents saved as `map-variant` items, and the Forge palette as a Browser kind (FL14, FL18) | built | `app/forge_variants.rs`, `app/assets/forge.rs`, `ui/forge_variant.rs`, `api/forge_variants.rs` ([studio-flow.md](studio-flow.md), "Forge variants and items") |
 | The kind registry: which editor and preview a tag group gets | built | `app/kinds.rs`, `tag.kinds` |
 | The field panel and its row model | built | `fields.rs`, `fields/row.rs` |
-| Pairing, the live mirror, `pair.preview`, `pair.audio` | built | `play/`, `api/preview.rs`, `api/pair.rs` |
+| Pairing, the live mirror, `game.preview`, `game.audio` | built | `play/`, `api/preview.rs`, `api/game_link.rs` |
 | Map packages: a base plus patch layers, `MapId`, the resolver, Live sharing, mod packs | built | `crates/formats/content`, `crates/runtime/vfs/src/packages.rs`, [maps.md](../../formats/content/maps.md) |
 | Sound audition (A1), mouth curves read (A2), sound measurement | built | `app/audition.rs`, `ui/sound.rs`, `api/sound.rs`, `api/sound_measure.rs`, `tags::sound::Gestalt::mouth_curve` |
 | Announcer lines and voice cloning | built | [announcer.md](announcer.md), [voice-cloning.md](voice-cloning.md) |
@@ -165,7 +165,7 @@ have no right column and no Game):
   | Snap | one button, lit while grid or angle snapping is on, and the tool options | a popover with both switches and their steps |
   | Place | Place, trigger volume, Delete, Duplicate | Place lists what can be placed |
   | View | Show, frame map, frame selection, camera speed, camera mode, shading, Build AI ground | Show, speed, mode and shading open a popover |
-  | Preview switch | two joined segments at the right end: the preview target, and **In game** | the first lists the targets, the second runs Cmd+Enter |
+  | In game | one button at the right end | runs Cmd+Enter |
 
   Every tool is an icon with a one-line tooltip. The row never wraps:
   `toolbar::fit` counts the tools that fit before the preview switch and
@@ -358,19 +358,20 @@ target is `<data>/packages/target.txt`. Studio sets
 `App::edits_to_target`; a document held by a test does not write into
 `<data>/packages/`.
 
-### Preview and the paired game
+### Preview and the game session
 
-Every document's preview has one target switch, the three views of
-[live-editors.md](live-editors.md): **Studio** (the native view or the
-kind's own renderer), **My game** (a game Studio started) and
-**Attached** (a game someone else started). The link pill, pairing and
-Pending are the built ones ([live-mirror.md](../live-mirror/live-mirror.md)). The
+Studio holds one game session ([game-view.md](game-view.md), "The one
+session"): a game Studio launched, or one it connected to. A document's
+preview shows in **Studio** (the native view or the kind's own renderer)
+beside it; there is no per-document destination to choose. The link pill,
+connecting and Pending are the built ones ([live-mirror.md](../live-mirror/live-mirror.md)). The
 [Game panel](game-view.md) shows the game's frames and the preview
 result. **In game** (Cmd/Ctrl+Enter) in the header and **Preview** menu
-runs the document form of `pair.preview`. On a variant it starts
+runs the document form of `game.preview` against the session, or says why
+there is none. On a variant it starts
 Studio's own game with the open record. On a script it reloads into
 Studio's own game, starting it if needed. The
-[agent API](agent-api/agent-api.md#the-preview-switch) lists the paired kinds.
+[agent API](agent-api/agent-api-pairing.md#previewing-in-the-session) lists the kinds.
 
 ### The editor follows the tag
 
@@ -494,11 +495,10 @@ Every row above is a method. The shell's own, in
 | `problems.list {source?}` | the Problems panel |
 | `shell.state` | each panel's state, as above in "States" |
 | `review.*` | the Review panel |
-| `preview.target {doc?, target?}` | the preview switch |
 | `package.*` | below, "Studio's side" |
 
 `doc.open` loses its per-tool forms and takes an asset. `tag.*`,
-`scenario.*`, `variant.*`, `playlist.*`, `ui.*`, `hud.*`, `pair.*` and
+`scenario.*`, `variant.*`, `playlist.*`, `ui.*`, `hud.*`, `game.*` and
 `mirror.*` keep their params; where they took `doc: "map"` they take a
 document id.
 
@@ -1270,7 +1270,7 @@ For live metadata edits, `hot_glue::tag_written` flushes the decoded
 clips whose keys belong to the graph's current animation block and
 any block it displaces. See [realtime-edits.md](realtime-edits.md),
 "Tag-write notices".
-`pair.preview {what: "animation", target, animation}` spawns the
+`game.preview {what: "animation", target, animation}` spawns the
 object (`sim.spawn`), plays the animation on it through the game's
 `world.object.animate` ([agent-api.md](../../extensions/agent/agent-api-input.md#worldobjectanimate))
 and captures the frame after `ticks`
@@ -1387,10 +1387,10 @@ copying into `art/announcer`. A cloned line
 in a package; the dataset and the weights stay under the data root and
 `package.check` refuses them.
 
-**In the running game.** `pair.audio` measures what the game's mixer
+**In the running game.** `game.audio` measures what the game's mixer
 does while a call makes the sound. **In game** on a sound document runs
-`pair.preview {what: "sound", target}`: the package builds, the edit
-reaches the game, the sound plays at the player and `pair.audio`'s
+`game.preview {what: "sound", target}`: the package builds, the edit
+reaches the game, the sound plays at the player and `game.audio`'s
 readings come back with the editor's own measure beside them. The
 game's `audio.play` starts a sound tag at a player's unit through the
 engine's own sound start ([agent-api.md](../../extensions/agent/agent-api-input.md#audioplay)).
@@ -1611,7 +1611,7 @@ Rows are in build order.
 | PK6 (built: `app/package_doc.rs`, `api/packages.rs`) | **The package document and `package.*`**: list, read, new, set, items, target, enable, order, check, build, play, over the always-on rule `content::package::Set` keeps | M | PK2, SH1 | every method's example runs; a `set.toml` or a call that turns `core` off is refused by name; a reorder that breaks `requires` is refused; `package.check` names a cache map, a bundle and a dataset folder put in an invented package |
 | PK7 (built: `app/edit_target.rs`, `app/edit_lines.rs`; the game's and Live's readers of `active.toml` stand) | **Edits go to the edit target**: the journal as edit lines, the first-edit picker, **Export map...**; the package form and `active.toml` deleted | M | PK6 | a field set in the window and by `tag.set` write the same line; undo across a save removes it; with no target the API answers `NO_TARGET` |
 | SH3 | **Problems** (built: `app/problems.rs`, `ui/problems.rs`, `problems.list`): one panel and `problems.list` over `check.run`, `ui.check`, `hud.check`, `package.check` and build errors, each row opening its asset | S | SH1 | findings from two invented sources list together; opening a row focuses the document and the field |
-| SH4 | **The preview switch** (built: `app/preview_switch.rs`, `ui/preview_switch.rs`, `api/preview.rs`; the Game panel shows the preview state and warnings): `preview.target`, **Preview in game** by kind over `pair.preview` | S | SH1 | on the fake game each kind sends the calls its `what` lists; a paused game refuses with the built message |
+| SH4 | **In game** (built: `app/preview_switch.rs`, `ui/preview_switch.rs`, `api/preview.rs`; the Game panel shows the preview state and warnings): **Preview in game** by kind over `game.preview` | S | SH1 | on the fake game each kind sends the calls its `what` lists; a paused game refuses with the built message |
 | GT0 to GT7, GE0 to GE5, GM1 to GM4 | **Game types without carriers**, no retail engine object, and maps for scripted games ([game-types-without-carriers.md](../../formats/rules/game-types-without-carriers.md)) | S to L | GT6 needs PK11; GM2 needs PK9 | as there |
 | PK8 (built: the items, `Registry`, `community_variants`' list from the set and the fragment's parse and tests; the default hopper in `live-proto` still builds its lineup in Rust) | **Rules, variants and playlists as items**: `content/core/` and `content/modes/`; the registry from the set; `community_variants` and the default hopper read it | M | PK3 | `crates/formats/rules/tests/modes.rs` pass with scripts from the set; a package off removes its list entries; the hopper built from fragments equals `hopper/defaults.rs`'s |
 | PK9 (built) | **Whole maps** (`workspace::prepare`, `workspace::stage::fresh::StageFresh`, `workspace::scenario_edits`, boot's `packages::prepare_maps`): `map` and `map-patch` items to map packages at prepare; the stage and the test-map recipes as packages | M | PK2 | an invented `fresh` and an invented `onto` item build; the `MapId` of a `map-patch` item equals the id of the map package the importer writes for the same patch |
@@ -1625,13 +1625,13 @@ Rows are in build order.
 | AN3 (built) | **Keys and curves**: `crates/tools/anim-edit`, `AnimDoc`, `anim.key`, gizmo keying, the Curves tab, `anim.new`, `anim.duplicate`, `anim.check` | M | AN1 | a key set by the gizmo and by `anim.key` make the same document, a drag is one undo step, and a rotation survives the angle view unchanged. `api/anim/read_tests.rs`, `ui/anim/edit.rs` and `crates/tools/anim-edit/src/tests.rs` |
 | AN4 (built) | **Write back**: `anim.save`, the `animation` builder, replace and add in a `jmad`, the refusals, the live metadata flush | M | AN2, AN3, X2, PK2 | an invented graph with one animation replaced keeps its other records and streams, an added one is reachable by its action, and an inheriting graph is refused by name. `crates/tools/workspace/src/animation/tests.rs` |
 | AN5 (built) | **Retarget and glTF**: `anim.retarget`, `anim.import`, the node table | M | AN3 | a clip retargeted to a skeleton with one renamed and one longer bone keeps the end position within a bound; unmatched nodes are listed. `crates/tools/anim-edit/src/retarget/tests.rs`, `gltf/tests.rs` and `api/anim/transfer_tests.rs` |
-| AN6 | **Animation in the game** (built: `world.object.animate`, `pair.preview {what: "animation"}`; the channel start is unconfirmed on a running game): the game's `world.object.animate`, `pair.preview {what: "animation"}` | S | AN4 | on the fake game the preview sends spawn, animate, wait and capture in order |
+| AN6 | **Animation in the game** (built: `world.object.animate`, `game.preview {what: "animation"}`; the channel start is unconfirmed on a running game): the game's `world.object.animate`, `game.preview {what: "animation"}` | S | AN4 | on the fake game the preview sends spawn, animate, wait and capture in order |
 | A2, A3, A4 | **Mouth curves** (rich-editors) | S, S, M | A1; M1 for A3 | as there |
 | SN1 (built) | **The sound editor as a document** (built: `ui/sound.rs` draws the front sound tab, `App::sound_rows`, `App::front_tag_doc`): the audition as a document, permutations with loudness, the mouth track row | S | SH1 | an invented sound opens as a tab; each permutation row carries `sound.measure`'s numbers |
 | SN2 | **Import and encode** (built): `import.sound`, the `sound` builder, resample, ADPCM, the gestalt merge moved to `workspace::import` | M | PK2 | an invented WAV builds to a `snd!` that `app/audition.rs` decodes to the same samples within the codec's error; the gestalt of an invented map gains its rows and keeps the others |
 | SN3 (built) | **Waveform edits** (built: `crates/tools/sound-edit`, `app/sound_edit.rs`, `api/sound_edit.rs`): the edit list, `sound.edit`, `sound.render`, permutations as files | M | SN1, SN2 | each op on an invented wave gives the expected samples; the source file's bytes never change; reorder and undo give the earlier render |
 | SN4 (built: `App::voice_commit_sound`, `api/voice.rs`) | **Voices into packages**: `voice.commit` and cloned lines to the edit target | S | PK7 | a committed line is a `sound` item; a dataset or weights path is refused |
-| SN5 | **Sound in the game** (built: the game's `audio.play`, `pair.preview {what: "sound"}`): the game's `audio.play` (**E first**), `pair.preview {what: "sound"}` | S | SN2, SH4 | on the fake game the preview plays, samples `audio.voices` and returns both measures |
+| SN5 | **Sound in the game** (built: the game's `audio.play`, `game.preview {what: "sound"}`): the game's `audio.play` (**E first**), `game.preview {what: "sound"}` | S | SN2, SH4 | on the fake game the preview plays, samples `audio.voices` and returns both measures |
 | SH5 (built: no tool tabs; `ui.rs` and `ui/bar.rs` draw by `app::Surface`; `Doc::Rules`; the docs. `ToolKind` stands in `app` and the API; the screenshots list is not yet from documents) | **Old tools removed**: the tool tabs and floating windows; the script editor as the `.rules` document; [editor.md](editor.md) and [editor-guide.md](guide/editor-guide.md) describe the tree and the editors | M | SH2, PK7, SN1 | `headless.rs`' screenshots list regenerates from documents; no `ToolKind` match is left in `ui.rs` |
 
 SH1, W3, M1, PK2, GT0 and GT1 need nothing unbuilt and run together; SH2 follows SH1, PK1 and W3; PK3 follows PK2, and PK11,

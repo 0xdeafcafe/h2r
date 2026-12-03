@@ -1769,7 +1769,7 @@ mod tests {
         h.frames(&mut app, 3).unwrap();
         assert_eq!(chip(&h, "speed"), Some("Waiting"));
 
-        api.call(&mut app, m::PAIR_EDIT, serde_json::json!({"enabled": true}))
+        api.call(&mut app, m::GAME_EDIT, serde_json::json!({"enabled": true}))
             .unwrap();
         fake::until(&mut h.studio.play.play, &mut app, "Edit on", |_, a| {
             Link::of(a) == Link::Editing

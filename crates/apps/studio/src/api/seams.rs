@@ -168,12 +168,12 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::review::ReviewApi));
     // The Scripts tool: the open map's scripts read, links and builtins.
     api.register(Box::new(super::scripts::Scripts));
-    // pair.*: the window's pairing with a running game (play::pair).
-    api.register(Box::new(super::pair::Pair));
+    // game.*, the link half: the one session's find, connect, play, edit and control (play::session).
+    api.register(Box::new(super::game_link::GameLink));
     api.register(Box::new(super::mirror::Mirror));
     // game.*: the Game panel's picture of the paired game (play::picture).
     api.register(Box::new(super::game::Game));
-    // pair.preview, pair.audio, pair.result: content shown in the paired
+    // game.preview, game.audio, game.result: content shown in the paired
     // game and read back (api::preview).
     api.register(Box::new(super::preview::Preview::default()));
     // The game type script editor: open, check, save and reload a .rules

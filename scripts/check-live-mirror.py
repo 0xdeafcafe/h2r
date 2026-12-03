@@ -118,7 +118,7 @@ def compare_objects(game, editor, tick):
 
 
 def check(game, editor, args):
-    pair = editor("pair.status")
+    pair = editor("game.status")
     original = pair.get("socket") if pair["state"] == "connected" else None
     require(pair["state"] == "off" or original == args.game,
             "use an idle editor window or one paired to the game under test")
@@ -127,20 +127,18 @@ def check(game, editor, args):
     with contextlib.ExitStack() as cleanup:
         cleanup.callback(game, "session.release")
         game("session.pause", max_ms=600000)
-        editor("pair.auto", enabled=False)
-        cleanup.callback(editor, "pair.auto", enabled=pair["auto_pair"])
         if original:
-            cleanup.callback(editor, "pair.connect", socket=original)
-            editor("pair.disconnect")
-            wait(lambda: editor("pair.status"), lambda p: p["state"] == "off", "unpair")
+            cleanup.callback(editor, "game.connect", socket=original)
+            editor("game.disconnect")
+            wait(lambda: editor("game.status"), lambda p: p["state"] == "off", "unpair")
         wait(lambda: game("live.status"), lambda s: not s["streams"], "zero subscribers")
         start = load_paused(game, args.snapshot)
         off, reads, _ = replay(game, args.replay, start, args.ticks)
         require(not game("live.status")["streams"], "subscriber appeared during the baseline")
 
         require(load_paused(game, args.snapshot) == start, "snapshot start tick changed")
-        editor("pair.connect", socket=args.game)
-        cleanup.callback(editor, "pair.disconnect")
+        editor("game.connect", socket=args.game)
+        cleanup.callback(editor, "game.disconnect")
         status = wait(lambda: game("live.status"), lambda s: len(s["streams"]) == 1,
                       "the editor subscription")
         stream_id = status["streams"][0]["stream"]

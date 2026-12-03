@@ -33,7 +33,7 @@ fn a_refused_batch_marks_the_placement_and_navigates_to_its_row() {
     assert_eq!(mark, Some(issue));
 
     let mut api = Api::new();
-    let status = api.call(&mut app, m::PAIR_STATUS, Value::Null).unwrap();
+    let status = api.call(&mut app, m::GAME_STATUS, Value::Null).unwrap();
     let reported = status["link"]["issues"].as_array().unwrap().iter()
         .find(|r| r["kind"] == "refused").unwrap();
     assert_eq!(reported, &issue.wire());
@@ -80,7 +80,7 @@ fn a_mismatch_marks_the_nested_tag_field_and_navigates_to_it() {
     assert_eq!(mark, Some(issue));
 
     let mut api = Api::new();
-    let status = api.call(&mut app, m::PAIR_STATUS, Value::Null).unwrap();
+    let status = api.call(&mut app, m::GAME_STATUS, Value::Null).unwrap();
     let reported = status["link"]["issues"].as_array().unwrap().iter()
         .find(|r| r["kind"] == "mismatch").unwrap();
     assert_eq!(reported, &issue.wire());

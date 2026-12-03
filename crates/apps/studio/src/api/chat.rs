@@ -202,7 +202,7 @@ impl Api {
             .selection()
             .map(|s| format!("{s:?}"))
             .unwrap_or_else(|| "none".to_owned());
-        let pairing = match self.call(app, m::PAIR_STATUS, json!({})) {
+        let pairing = match self.call(app, m::GAME_STATUS, json!({})) {
             Ok(v) => {
                 let mut s = v["state"].as_str().unwrap_or("off").to_owned();
                 if let Some(map) = v["map"].as_str() {

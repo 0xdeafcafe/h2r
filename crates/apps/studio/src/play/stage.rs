@@ -540,7 +540,6 @@ impl Play {
     pub(super) fn start_stage(&mut self, app: &mut App) -> Result<(), String> {
         let launch = self.stage_launch(app)?;
         self.run_launch(app, launch)?;
-        self.follow(app, super::pair::PanelMode::Own);
         Ok(())
     }
 

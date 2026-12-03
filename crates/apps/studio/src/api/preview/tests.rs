@@ -1,4 +1,4 @@
-//! `pair.preview`, `pair.audio` and `pair.result` against an invented game:
+//! `game.preview`, `game.audio` and `game.result` against an invented game:
 //! the agent's real server and executor with invented host methods (no game
 //! data), paired as the window publishes a pairing.
 
@@ -231,11 +231,11 @@ fn write_png(path: &Path, grey: u8) {
     w.write_image_data(&[grey; 8 * 4 * 3]).unwrap();
 }
 
-/// Polls `pair.result` until the job is done (or failed).
+/// Polls `game.result` until the job is done (or failed).
 fn finish(api: &mut Api, app: &mut App, id: u64) -> Value {
     let end = Instant::now() + Duration::from_secs(25);
     loop {
-        let r = api.call(app, m::PAIR_RESULT, json!({"id": id})).unwrap();
+        let r = api.call(app, m::GAME_RESULT, json!({"id": id})).unwrap();
         if r["state"] == "done" || r["state"] == "failed" {
             return r;
         }
@@ -260,7 +260,7 @@ fn a_weapon_preview_gives_it_waits_and_reads_what_the_player_sees() {
     let mut api = Api::new();
     let out = game.dir.join("shots/weapon.png");
     let started = api
-        .call(&mut app, m::PAIR_PREVIEW, json!({
+        .call(&mut app, m::GAME_PREVIEW, json!({
             "what": "weapon", "target": "pogo_unsc", "ticks": 5, "out": out.display().to_string(),
         }))
         .unwrap();
@@ -294,7 +294,7 @@ fn an_object_preview_spawns_it_in_front_of_the_player_facing_them() {
     let mut app = game.app();
     let mut api = Api::new();
     let id = api
-        .call(&mut app, m::PAIR_PREVIEW, json!({"what": "object", "target": "scen:crate", "ticks": 2}))
+        .call(&mut app, m::GAME_PREVIEW, json!({"what": "object", "target": "scen:crate", "ticks": 2}))
         .unwrap()["id"]
         .as_u64()
         .unwrap();
@@ -315,7 +315,7 @@ fn an_animation_preview_spawns_animates_waits_and_captures_in_that_order() {
     let mut app = game.app();
     let mut api = Api::new();
     let id = api
-        .call(&mut app, m::PAIR_PREVIEW, json!({
+        .call(&mut app, m::GAME_PREVIEW, json!({
             "what": "animation", "target": "scen:crate", "animation": "idle", "ticks": 2,
         }))
         .unwrap()["id"]
@@ -339,12 +339,12 @@ fn an_animation_preview_spawns_animates_waits_and_captures_in_that_order() {
         (json!({"what": "animation", "animation": "idle"}), code::INVALID_PARAMS),
         (json!({"what": "animation", "target": "scen:crate", "animation": ""}), code::INVALID_PARAMS),
     ] {
-        assert_eq!(api.call(&mut app, m::PAIR_PREVIEW, p.clone()).unwrap_err().code, want, "{p}");
+        assert_eq!(api.call(&mut app, m::GAME_PREVIEW, p.clone()).unwrap_err().code, want, "{p}");
     }
     // An object tag with no group names no kind: nothing is spawned.
     let before = game.calls("sim.spawn").len();
     let id = api
-        .call(&mut app, m::PAIR_PREVIEW, json!({"what": "animation", "target": "crate", "animation": "idle"}))
+        .call(&mut app, m::GAME_PREVIEW, json!({"what": "animation", "target": "crate", "animation": "idle"}))
         .unwrap()["id"]
         .as_u64()
         .unwrap();
@@ -360,7 +360,7 @@ fn an_animation_preview_needs_the_games_animate_before_it_spawns_anything() {
     let mut app = game.app();
     let mut api = Api::new();
     let id = api
-        .call(&mut app, m::PAIR_PREVIEW, json!({"what": "animation", "target": "scen:crate", "animation": "idle"}))
+        .call(&mut app, m::GAME_PREVIEW, json!({"what": "animation", "target": "scen:crate", "animation": "idle"}))
         .unwrap()["id"]
         .as_u64()
         .unwrap();
@@ -378,13 +378,13 @@ fn pending_edits_are_sent_through_the_pairing_before_the_preview_runs() {
     app.pairing.pending.push(json!({"at": 64, "tag": 1, "why": "edit waiting for the game"}));
     app.pairing.pending.push(json!({"at": 96, "tag": 1, "refused": true, "why": "read-only"}));
     let started = api
-        .call(&mut app, m::PAIR_PREVIEW, json!({"what": "hud", "ticks": 1}))
+        .call(&mut app, m::GAME_PREVIEW, json!({"what": "hud", "ticks": 1}))
         .unwrap();
     assert_eq!(started["state"], "sending");
     // The window's own Send, as mirror.apply asks for it.
     assert_eq!(app.pairing.requests, [Request::Apply(crate::play::Apply::Send)]);
     let id = started["id"].as_u64().unwrap();
-    assert_eq!(api.call(&mut app, m::PAIR_RESULT, json!({"id": id})).unwrap()["state"], "sending");
+    assert_eq!(api.call(&mut app, m::GAME_RESULT, json!({"id": id})).unwrap()["state"], "sending");
     assert!(game.calls("cheat.list").is_empty());
     // The window takes the request and the game takes the waiting edit.
     app.pairing.requests.clear();
@@ -403,7 +403,7 @@ fn a_hud_preview_shows_the_hud_and_puts_the_cheat_back() {
     let mut app = game.app();
     let mut api = Api::new();
     let id = api
-        .call(&mut app, m::PAIR_PREVIEW, json!({"what": "hud", "target": "pogo", "ticks": 1}))
+        .call(&mut app, m::GAME_PREVIEW, json!({"what": "hud", "target": "pogo", "ticks": 1}))
         .unwrap()["id"]
         .as_u64()
         .unwrap();
@@ -423,7 +423,7 @@ fn a_ui_preview_reads_the_screen_shown_and_says_when_it_is_not_the_one_asked() {
     let mut api = Api::new();
     for (screen, matches) in [("settings", true), ("theater", false)] {
         let id = api
-            .call(&mut app, m::PAIR_PREVIEW, json!({"what": "ui", "target": screen}))
+            .call(&mut app, m::GAME_PREVIEW, json!({"what": "ui", "target": screen}))
             .unwrap()["id"]
             .as_u64()
             .unwrap();
@@ -440,7 +440,7 @@ fn pair_audio_makes_the_call_and_reports_the_loudest_voice() {
     let mut app = game.app();
     let mut api = Api::new();
     let id = api
-        .call(&mut app, m::PAIR_AUDIO, json!({
+        .call(&mut app, m::GAME_AUDIO, json!({
             "seconds": 0.2, "every_ms": 20, "call": {"method": "pogo.test", "params": {"trick": "backflip"}},
         }))
         .unwrap()["id"]
@@ -466,30 +466,30 @@ fn previews_are_refused_without_a_pairing_a_target_or_a_running_game() {
     let mut api = Api::new();
     let mut unpaired = App::new();
     let refused = |r: crate::api::Reply| r.unwrap_err().code;
-    assert_eq!(refused(api.call(&mut unpaired, m::PAIR_PREVIEW, json!({"what": "hud"}))), code::REFUSED);
-    assert_eq!(refused(api.call(&mut unpaired, m::PAIR_RESULT, json!({}))), code::REFUSED);
+    assert_eq!(refused(api.call(&mut unpaired, m::GAME_PREVIEW, json!({"what": "hud"}))), code::REFUSED);
+    assert_eq!(refused(api.call(&mut unpaired, m::GAME_RESULT, json!({}))), code::REFUSED);
     let mut app = game.app();
-    assert_eq!(refused(api.call(&mut app, m::PAIR_PREVIEW, json!({"what": "weapon"}))), code::INVALID_PARAMS);
-    assert_eq!(refused(api.call(&mut app, m::PAIR_PREVIEW, json!({"what": "sound"}))), code::INVALID_PARAMS);
+    assert_eq!(refused(api.call(&mut app, m::GAME_PREVIEW, json!({"what": "weapon"}))), code::INVALID_PARAMS);
+    assert_eq!(refused(api.call(&mut app, m::GAME_PREVIEW, json!({"what": "sound"}))), code::INVALID_PARAMS);
     assert_eq!(
-        refused(api.call(&mut app, m::PAIR_PREVIEW, json!({"what": "hud", "view": "eyes"}))),
+        refused(api.call(&mut app, m::GAME_PREVIEW, json!({"what": "hud", "view": "eyes"}))),
         code::INVALID_PARAMS
     );
     app.pairing.published.as_mut().unwrap()["paused"] = json!(true);
-    assert_eq!(refused(api.call(&mut app, m::PAIR_PREVIEW, json!({"what": "hud"}))), code::REFUSED);
-    assert_eq!(refused(api.call(&mut app, m::PAIR_AUDIO, json!({}))), code::REFUSED);
+    assert_eq!(refused(api.call(&mut app, m::GAME_PREVIEW, json!({"what": "hud"}))), code::REFUSED);
+    assert_eq!(refused(api.call(&mut app, m::GAME_AUDIO, json!({}))), code::REFUSED);
     // A game method the game refuses fails the job with its reason.
     app.pairing.published.as_mut().unwrap()["paused"] = json!(false);
     game.agent.add_method("sim.give", Access::Act, |_| {
         Err(RpcError::new(game_code::INVALID_PARAMS, "no weap tag named nothing"))
     });
     let id = api
-        .call(&mut app, m::PAIR_PREVIEW, json!({"what": "weapon", "target": "nothing"}))
+        .call(&mut app, m::GAME_PREVIEW, json!({"what": "weapon", "target": "nothing"}))
         .unwrap()["id"]
         .as_u64()
         .unwrap();
     // One job at a time.
-    assert_eq!(refused(api.call(&mut app, m::PAIR_PREVIEW, json!({"what": "hud"}))), code::REFUSED);
+    assert_eq!(refused(api.call(&mut app, m::GAME_PREVIEW, json!({"what": "hud"}))), code::REFUSED);
     let r = finish(&mut api, &mut app, id);
     assert_eq!(r["state"], "failed");
     assert!(r["why"].as_str().unwrap().contains("no weap tag named nothing"), "{r}");
@@ -572,46 +572,26 @@ mod switch {
     }
 
     #[test]
-    fn the_target_switch_follows_the_pairing_and_names_the_game_call() {
+    fn there_is_no_preview_destination_and_in_game_follows_the_one_session() {
         let game = Game::start("switch");
         let t = Temp::new("pv-switch");
         let mut app = app_with_tags(&game, &t);
         let mut api = Api::new();
-        // Nothing open but the map: the map has no game preview.
-        let r = api.call(&mut app, m::PREVIEW_TARGET, json!({})).unwrap();
-        assert_eq!((r["doc"].as_str(), r["target"].as_str()), (Some("map"), Some("studio")));
-        assert!(r["why"].as_str().unwrap().contains("Playtest"), "{r}");
-
-        app.dispatch(Action::OpenDoc(Doc::Tag(weap_id())));
+        // The per-document destination is gone: a preview goes to the session.
+        assert_eq!(
+            api.call(&mut app, "preview.target", json!({})).unwrap_err().code,
+            code::METHOD_NOT_FOUND
+        );
+        // The map has no game preview; a weapon tag names the call it makes.
+        assert!(app.game_preview(Doc::Map).unwrap_err().contains("Playtest"));
         let name = weap_name(&app);
-        let r = api.call(&mut app, m::PREVIEW_TARGET, json!({})).unwrap();
-        assert_eq!(r["game"], json!({"what": "weapon", "target": name}));
-        let ids: Vec<(&str, bool)> = r["targets"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|t| (t["id"].as_str().unwrap(), t["available"].as_bool().unwrap()))
-            .collect();
-        // A game someone else started is paired.
-        assert_eq!(ids, [("studio", true), ("game", false), ("attached", true)]);
-        assert_eq!(refused(api.call(&mut app, m::PREVIEW_TARGET, json!({"target": "game"}))), code::REFUSED);
-        assert_eq!(
-            refused(api.call(&mut app, m::PREVIEW_TARGET, json!({"target": "moon"}))),
-            code::INVALID_PARAMS
-        );
-        let r = api.call(&mut app, m::PREVIEW_TARGET, json!({"target": "attached"})).unwrap();
-        assert_eq!(r["target"], "attached");
-        assert_eq!(app.preview_target(Doc::Tag(weap_id())), crate::app::preview_switch::PreviewTarget::Attached);
-        // The switch is per document.
-        let r = api.call(&mut app, m::PREVIEW_TARGET, json!({"doc": "map"})).unwrap();
-        assert_eq!(r["target"], "studio");
+        let plan = app.game_preview(Doc::Tag(weap_id())).unwrap();
+        assert_eq!(plan.params(), json!({"what": "weapon", "target": name}));
 
-        // Unpaired, a game target is refused and studio stays.
-        let mut alone = tabbed::app(&Temp::new("pv-alone").0);
-        assert_eq!(
-            refused(api.call(&mut alone, m::PREVIEW_TARGET, json!({"target": "attached"}))),
-            code::REFUSED
-        );
+        // With no session, In game is refused and says how to get one.
+        let alone = tabbed::app(&Temp::new("pv-alone").0);
+        let why = alone.in_game_available(Doc::Tag(weap_id())).unwrap_err();
+        assert!(why.contains("game.connect"), "{why}");
     }
 
     #[test]
@@ -631,7 +611,7 @@ mod switch {
 
         // The HUD tool's plan is also the explicit paired form.
         let plan = app.game_preview(Doc::Hud).unwrap().params();
-        let id = api.call(&mut app, m::PAIR_PREVIEW, plan).unwrap()["id"].as_u64().unwrap();
+        let id = api.call(&mut app, m::GAME_PREVIEW, plan).unwrap()["id"].as_u64().unwrap();
         let r = finish(&mut api, &mut app, id);
         assert_eq!(r["what"], "hud");
         assert!(!game.calls("cheat.list").is_empty());
@@ -647,9 +627,9 @@ mod switch {
         assert_eq!(r["what"], "ui");
         assert!(!game.calls("ui.audit").is_empty());
 
-        // An object kind's params are the ones pair.preview takes for it.
+        // An object kind's params are the ones game.preview takes for it.
         let p = plan_for_tag(map::FourCC(*b"scen"), "scen:crate").unwrap().params();
-        let id = api.call(&mut app, m::PAIR_PREVIEW, p).unwrap()["id"].as_u64().unwrap();
+        let id = api.call(&mut app, m::GAME_PREVIEW, p).unwrap()["id"].as_u64().unwrap();
         let r = finish(&mut api, &mut app, id);
         assert_eq!(r["what"], "object");
         assert_eq!(game.calls("sim.spawn").len(), 1);
@@ -688,7 +668,7 @@ mod switch {
         app.preview.focus_game = false;
 
         assert_eq!(
-            api.call(&mut app, m::PAIR_PREVIEW, json!({})).unwrap(),
+            api.call(&mut app, m::GAME_PREVIEW, json!({})).unwrap(),
             json!({"requested": true}),
         );
         assert_eq!(app.pairing.requests, [header_request]);
@@ -733,7 +713,7 @@ mod switch {
         let mut api = Api::new();
         let sound = "sound\\pogo\\spring";
         let started = api
-            .call(&mut app, m::PAIR_PREVIEW, json!({"what": "sound", "target": sound, "seconds": 0.3}))
+            .call(&mut app, m::GAME_PREVIEW, json!({"what": "sound", "target": sound, "seconds": 0.3}))
             .unwrap();
         assert_eq!(started["state"], "running");
         let r = finish(&mut api, &mut app, started["id"].as_u64().unwrap());
@@ -759,7 +739,7 @@ mod switch {
             (json!({"what": "sound"}), code::INVALID_PARAMS),
             (json!({"what": "sound", "target": sound, "seconds": 0}), code::INVALID_PARAMS),
         ] {
-            assert_eq!(refused(api.call(&mut app, m::PAIR_PREVIEW, p.clone())), want, "{p}");
+            assert_eq!(refused(api.call(&mut app, m::GAME_PREVIEW, p.clone())), want, "{p}");
         }
     }
 
@@ -770,7 +750,7 @@ mod switch {
         let mut app = app_with_tags(&game, &t);
         let mut api = Api::new();
         let id = api
-            .call(&mut app, m::PAIR_PREVIEW, json!({"what": "sound", "target": "x"}))
+            .call(&mut app, m::GAME_PREVIEW, json!({"what": "sound", "target": "x"}))
             .unwrap()["id"]
             .as_u64()
             .unwrap();
@@ -794,7 +774,7 @@ mod switch {
         app.dispatch(Action::OpenDoc(Doc::Tag(weap_id())));
         app.pairing.published.as_mut().unwrap()["paused"] = json!(true);
         assert_eq!(click(&mut api, &mut app, None), None);
-        assert!(logged(&app, "the paired game is paused: resume it (pair.control) to preview"));
+        assert!(logged(&app, "the paired game is paused: resume it (game.control) to preview"));
         assert!(game.calls("sim.give").is_empty());
 
         // Not paired at all.

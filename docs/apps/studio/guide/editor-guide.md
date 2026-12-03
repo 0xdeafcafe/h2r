@@ -80,8 +80,7 @@ full resolution so their text reads. Section 13 says how they are made.
 ### Preview, check, apply and undo
 
 - **Preview.** Work in the editor's own view with **Studio**. For
-  supported tags, pair a game, choose **My game** for a game Studio starts
-  or **Attached** for one you connect, and click **In game**
+  supported tags, start or connect one game session and click **In game**
   (Cmd/Ctrl+Enter). The Game panel comes forward with the result.
   Variants launch Studio's own game, and scripts reload into it.
   [Code](../../../../crates/apps/studio/src/app/preview_switch.rs)

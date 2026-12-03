@@ -10,7 +10,7 @@ use agent_proto::forge::method;
 use serde_json::Value;
 
 use super::link::Purpose;
-use super::{Play, launch, pair};
+use super::{Play, launch};
 use crate::app::App;
 
 impl Play {
@@ -22,7 +22,6 @@ impl Play {
         launch.forge = true;
         launch.map_variant_file = map_variant_file(app, &launch.level)?;
         self.run_launch(app, launch)?;
-        self.follow(app, pair::PanelMode::Own);
         Ok(())
     }
 
@@ -31,7 +30,7 @@ impl Play {
         if self.endpoint().is_some() && self.endpoint() == self.child_endpoint.as_ref() {
             return true;
         }
-        app.error("Forge: the Game panel follows another game: switch it to the own game (game.mode own)");
+        app.error("Forge: the session is not a game Studio launched (game.start {forge: true} starts one)");
         false
     }
 

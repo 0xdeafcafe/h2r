@@ -1,31 +1,46 @@
-# The editor's agent API: pairing and previews
+# The editor's agent API: the game session and previews
 
 Status: Built. Code: `crates/apps/studio/src/api`, `crates/apps/studio-proto/src`. Tests: in-source unit tests.
 Switch: `H2_STUDIO` (the socket path).
 
-Pairing with a running game: playtest, live tag editing, the mirror, viewport layers, volumes, collision, navigation, renders, and content previews in the paired game. The index is [agent-api.md](agent-api.md).
+One game session per Studio instance, launched or connected ([game-view.md](../game-view.md), "The one session"): playtest, live tag editing, the mirror, viewport layers, volumes, collision, navigation, renders, and content previews in the session's game. The index is [agent-api.md](agent-api.md).
 
   is full and the map editor can't grow it safely (the same
   `GROWTH_REFUSAL` the window shows; `data` has the count and capacity);
   `.delete` where something refers to entries by index. A new entry goes
   to `position`, else the camera focus, in one undo step.
-- **Pairing.** The editor pairs with a running game through the game
-  link in the bar. [Editor guide](../guide/editor-guide.md#play-from-the-editor)
-  `pair.list` looks at the games now: the sockets in the agents directory
+- **Session.** Studio holds one game session. It is obtained by launching
+  (`game.start`, F5) or by connecting (`game.list`, `game.connect`,
+  `game.disconnect`); there is no panel mode, no second game and no
+  auto-pairing. [Editor guide](../guide/editor-guide.md#play-from-the-editor)
+  `game.list` looks at the games now: the sockets in the agents directory
   where `h2 play` listens by default (`agent_proto::discover`), plus the
-  default and `$H2_AGENT` sockets and Play's own. Each entry has its
-  `socket`, `pid`, `map`, `phase`, `paused`, `tick`, whether its map is the
-  open one (`matches`: `same`, `different`, `unknown`) and whether the
-  editor is `paired` with it; a socket nothing answers on is removed from
-  the agents directory. It works headless. `pair.status`, `pair.connect`
-  and `pair.disconnect` act on the editor's pairing (`api/pair.rs`, through
-  `play::pair::Bridge` on the app). The window runs it each frame and
-  `h2-editor --serve` between requests (`Api::serve_once`); an `Api` with
-  neither answers REFUSED. `pair.connect` answers before the editor has
-  paired: poll `pair.status` for `state: "connected"`. `pair.connect` with no `socket`
-  takes the one game running, and is refused with none or several.
-  `pair.auto {enabled}` reads or sets auto-pair, on by default.
-  The `link` object in `pair.status` contains `state`, the pill's
+  default and `$H2_AGENT` sockets and Play's own, and never a batch
+  playtest worker. Each entry has its `socket`, `pid`, `map`, `phase`,
+  `paused`, `tick`, whether its map is the open one (`matches`: `same`,
+  `different`, `unknown`) and whether it is the `session`; a socket nothing
+  answers on is removed from the agents directory. It works headless.
+  `game.connect {socket?}` takes the one game running (or the socket
+  given) in View mode, and `game.disconnect` releases it, leaving the game
+  running (`api/game_link.rs`, through `play::pair::Bridge` on the app).
+  `game.connect` is `REFUSED` while another session is live (disconnect it,
+  or `game.stop` Studio's own, first), for a batch playtest worker, and
+  with none or several games running when no `socket` is given.
+  The window runs it each frame and `h2-editor --serve` between requests
+  (`Api::serve_once`); an `Api` with neither answers REFUSED.
+  `game.connect` answers before the editor has connected: poll
+  `game.status` for `state: "connected"`.
+  `game.status.session` is `null`, or `{instance, origin, endpoint, pid,
+  rights, access, state, map, tick, placement}`: `instance` names one
+  process lifetime (a reconnect to the same process keeps it, another
+  process at the same socket gets a new one), `origin` is `launched` (Studio
+  started it) or `connected`, `rights` is `{stop, replace_map,
+  edit_at_start}` (all true for `launched`, all false for `connected`),
+  `access` is `edit` or `view`, and `placement` is `docked`. Process origin
+  decides what Studio may do to the game: `game.stop` is `REFUSED` for a
+  connected game, and Stage and `game.start` are `REFUSED` while Studio is
+  connected to a game it did not start.
+  The `link` object in `game.status` contains `state`, the pill's
   `text` and its `why` tooltip (string or null). Its states are
   `no_game`, `found`, `connecting`, `reconnecting`, `viewing`, `editing`, `blocked`,
   `other_map` and `lost`. The top-level `state` continues to report the
@@ -38,9 +53,11 @@ Pairing with a running game: playtest, live tag editing, the mirror, viewport la
   A successful move or a change of scope clears the issue.
   A clear link reports
   an empty array. The pill shows the largest count. During reconnect, `link.elapsed_ms` counts from the drop.
-- **Playtest.** `pair.playtest {}` queues F5 and reports the step for the
-  window's published state: `launch`, `pair`, `resume`, `reload` or
-  `ask`. A reload or launch using the saved player place includes
+- **Playtest.** `game.play {}` queues F5 and reports the step for the
+  window's published state: `launch`, `pair` (use the game running),
+  `resume`, `reload` or `ask`. With a connected or reconnecting session F5
+  never opens a second one: a press while the link is starting is
+  `REFUSED`, and a connected session is resumed. A reload or launch using the saved player place includes
   `place: {pos, yaw, pitch}` (angles in degrees). An unavailable reload
   reports the manual-load instruction in `why`. An `ask` includes its
   integer `prompt` ID. Echo that ID with `confirm` to answer the same
@@ -49,24 +66,24 @@ Pairing with a running game: playtest, live tag editing, the mirror, viewport la
   of the call. For `ask: "send"` choose `"send"` or `"cancel"`. For
   `ask: "load"` choose `"load"`, `"open"` (open the game's map here)
   or `"cancel"`. An open or cancel reply carries the choice in `answer`.
-  After automatic pairing, poll `pair.status.ask` and `pair.status.prompt`
+  After connecting, poll `game.status.ask` and `game.status.prompt`
   for the follow-up prompt. A stale offer or mismatched map identity
   returns `REFUSED` with the reason.
-  `pair.settings` reads or sets `pause_while_editing` (default false)
+  `game.settings` reads or sets `pause_while_editing` (default false)
   and `spawn` (`auto`, `level`, `resume`, `camera` or `selection`).
-- **Game controls.** `pair.play` queues the same action as F5. `pair.stop` stops
-  the editor's own game. `pair.control` accepts `pause`, `resume` or
+- **Game controls.** `game.play` queues the same action as F5. `game.stop` stops
+  the game this editor launched. `game.control` accepts `pause`, `resume` or
   `step` as `action`. Step requires a paused game and accepts `ticks`
-  from 1 to 600 (default 1). `pair.edit {enabled}` sets the Edit switch
-  on the pairing. A game that is already running pairs in View mode.
-  Play starts its own game in Edit mode. The four calls need the window
-  or `--serve`, queue a request on the pairing and return `{"requested":true}`. Read
-  `pair.status` for the result in a later frame. A call that needs a
+  from 1 to 600 (default 1). `game.edit {enabled}` grants or releases the solo edit
+  lease on the session. A connected game opens read-only (View); Play
+  starts its own game in Edit. The calls need the window
+  or `--serve`, queue a request on the session and return `{"requested":true}`. Read
+  `game.status` for the result in a later frame. A call that needs a
   game, an open map or a pause returns `REFUSED` when that requirement
   is missing. The pill's **Open** action uses the normal map selection
   path (`doc.open {map}` for a map in the source).
 - **Live tag editing.** Pairing starts in View. Play starts the editor's own
-  copy in Edit. `pair.edit` returns the requested `mode` or `REFUSED` with
+  copy in Edit. `game.edit` returns the requested `mode` or `REFUSED` with
   the reason. The editor checks the loaded file checksum, epoch and session
   from the game's `edit.map`. In Edit, tag fields and placement fields travel
   together in one `edit.batch`, each with its expected `was` value. Tags use
@@ -116,21 +133,22 @@ Pairing with a running game: playtest, live tag editing, the mirror, viewport la
   game link calls the advertised object methods with the current host
   confirmation. Object rows in `mirror.pending` explain changes that
   need a reload or cannot reach a live object.
-  `pair.disconnect {leave:"keep"|"restore"}` makes the leave choice over the
+  `game.disconnect {leave:"keep"|"restore"}` makes the leave choice over the
   API. During restore, `mirror.pending.leaving` stays true while the editor
   waits for an outstanding batch, reverts the journal, and disconnects on
   acknowledgement. Omitting `leave` opens the prompt in the window. Both `edit.set` and
   `edit.revert` enforce the same game-side session check as `edit.batch`.
 - **Game picture.** The Game panel shows the paired game's own frames,
   read from the game's `render.picture` ring ([game-view.md](../game-view.md),
-  `play/picture.rs`). `game.status` answers `{mode, camera, own, attached,
-  picture}`: `mode` is `own` or `attached` (which game the panel follows,
-  `game.mode`) and `camera` is `player`, `free` or `editor` (`game.camera`); `own`
+  `play/picture.rs`). `game.status` answers the session (above) with the link fields of
+  the published state (`state`, `why`, `socket`, `map`, `phase`, `paused`,
+  `tick`, `matches`, `open_map`, `live_edits`, `edits_blocked`, `games`,
+  `ask`, `prompt`, `playtest_busy`, `link`), `camera` (`player`, `free` or
+  `editor`, `game.camera`), `launched` and `picture`. `launched`
   is `{state: "none"}`, or `{state: "starting" | "running", map, socket,
-  editor}` for the game this editor started (`running` once its link is up;
-  `editor` is whether it was started with `--editor`); `attached` repeats `pair.status`'s socket, map, phase
-  and tick with the link plate's state and text, and is null before the
-  window has run its game link; `picture` is null with no pairing. Its
+  editor, forge}` for the game this editor started (`running` once its link
+  is up; `editor` is whether it was started with `--editor`). `picture` is
+  null with no session. Its
   `state` is `connecting`, `open`, `stalled` (no new frame for two
   seconds; `age_ms` says how long), `closed` (the game closed the picture)
   or `failed` (`why`: a game over `tcp://`, whose JPEG stream Studio does
@@ -146,12 +164,12 @@ Pairing with a running game: playtest, live tag editing, the mirror, viewport la
   `game/<map>.png`), answering `{path, width, height, frame, tick}`. It is
   `REFUSED` with no picture, with no frame yet, after a failed or closed
   picture, and for a path inside a Git checkout. The picture is opened when
-  the pairing learns the game offers `render.picture.open`, and again when
-  the game closed it; it ends with the pairing.
+  the session learns the game offers `render.picture.open`, and again when
+  the game closed it; it ends with the session.
   `game.start` leaves a request for the window (or `h2-editor --serve`) to
   start the editor's own game on the open document, as `h2 play --editor`,
   and answers `{requested: true}`; it replaces a game this editor started
-  before, and sets the panel to `own` when it starts. It is `REFUSED` with
+  before and is `REFUSED` while Studio is connected to another one. It is `REFUSED` with
   no game link yet, with no map open, or while the link is connecting or a
   playtest runs. `game.start {variant?, script?, mode?}` starts in a
   mode (`play/mode.rs`): `variant` is a `.h2variant` path, `script` a
@@ -162,12 +180,8 @@ Pairing with a running game: playtest, live tag editing, the mirror, viewport la
   or an unknown mode is `INVALID_PARAMS`; a script or variant that does
   not build, a missing file, and `forge` or `bots` (hooks, not built) are
   `REFUSED`. Example: `{"script": "siege"}`. `game.stop` asks the same for the end of that game
-  (`REFUSED` when the editor started none). `game.mode {mode}` is `own` or
-  `attached`; `own` is `REFUSED` while there is no own game. The window
-  follows it with the mirror and the picture: `own` pairs the game this
-  editor started, `attached` pairs the game last paired that it did not
-  start (one link, so the other is left). F5 and the Play button go
-  through the same start as `game.start`, and set the panel to `own`.
+  (`REFUSED` when the session is not a game this editor started). F5 and
+  the Play button (`game.play`) go through the same start as `game.start`.
   `game.camera {mode, eye?, yaw?, pitch?}` picks the own game's camera on
   `render.view` (`play/camera.rs`): `player` resets it, `free` places a
   private view once at the viewport's eye (or at `eye`, with `yaw` and
@@ -211,7 +225,7 @@ Pairing with a running game: playtest, live tag editing, the mirror, viewport la
   marks once a second on the game's display. Unpairing clears the link
   plate and marks. Pairing again to the same endpoint waits for the old
   connection's clear before sending either lease. A dropped connection
-  lets the three-second leases expire. `pair.status.link.unavailable` reports
+  lets the three-second leases expire. `game.status.link.unavailable` reports
   missing presentation methods and the host's display refusal. While the
   game waits for a genuine frame, a `drawn: false` reply keeps the marks
   pending without a warning. Individual refused marks still report their
@@ -242,7 +256,7 @@ Pairing with a running game: playtest, live tag editing, the mirror, viewport la
   a playtest transition. The control worker checks the latest exact sample
   for the expected epoch and salted unit immediately before the game call.
 - **Mirror controls.** `mirror.control {op, ticks?}` pauses, steps or
-  resumes the paired game as `pair.control` does (`op` is `pause`,
+  resumes the paired game as `game.control` does (`op` is `pause`,
   `resume` or `step`; `ticks` 1 to 600) and returns
   `{requested, tick}`, `tick` being the store's latest game tick before
   the request. Each step sends one frame per tick, so after a step of `n`
@@ -497,37 +511,29 @@ Pairing with a running game: playtest, live tag editing, the mirror, viewport la
   map: `h2 studio open mainmenu`, `h2 studio render-stats`, then
   `h2 studio snapshot` and look at the PNG.
 
-## The preview switch
+## Previewing in the session
 
-`preview.target {doc?, target?}` reads or sets where a document's preview
-shows (docs/apps/studio/studio-redesign.md, "Preview and the paired game";
-`app/preview_switch.rs`, `api/preview.rs`). `doc` is a `shell.tabs` id
-(the front tab without it). `target` is `studio` (the native view or the
-kind's own renderer, the default), `game` (a game Studio started) or
-`attached` (a game someone else started). A game target needs a paired
-game of that kind, else it is `REFUSED` with the reason. The answer is
-`{doc, target, targets: [{id, label, available, why?}], game, why?, in_game: {available, why?}}`.
-`game` is the `pair.preview` params the document's kind takes, or null
-with `why`:
+There is no per-document destination: **In game** (the document header and
+the **Preview** menu, Cmd/Ctrl+Enter) previews the front tab in the one
+session, or is refused with the reason (`app/preview_switch.rs`,
+`api/preview.rs`). `game.preview {doc?}` runs that action on a tab from
+`shell.tabs`, or the front tab without `doc`. The document form takes only
+`doc`; use the explicit `{what, ...}` form to customize a preview. The
+document form maps a kind to its explicit call:
 
-| Document | `game` |
+| Document | Call |
 |---|---|
 | a `weap` tag | `{what: "weapon", target: <tag name>}` |
 | a `vehi`, `bipd`, `scen` or `eqip` tag | `{what: "object", target: "<group>:<tag name>"}` |
 | a `wgit` or `wgtz` tag, or the screen in the UI Screens tool | `{what: "ui", target: <screen name>}` |
 | a `nhdt` tag, or the HUD tool's document | `{what: "hud"}` |
 | a `snd!` tag | `{what: "sound", target: <tag name>}` |
-| any other tag (`lsnd` and `ugh!` too), the map, a script, a variant or a playlist file | null, with why |
+| any other tag (`lsnd` and `ugh!` too), the map, a script, a variant or a playlist file | refused, with why |
 
-The header and **Preview** menu both hold the three targets and **In
-game** (Cmd/Ctrl+Enter). `pair.preview {doc?}` runs that action on a tab
-from `shell.tabs`, or the front tab without `doc`. The document form
-takes only `doc`; use the explicit `{what, ...}` form to customize a
-paired preview. `preview.target` gives its paired params in `game` and
-the availability of **In game** in `in_game`.
-
-- A paired preview answers with its job id. The Game panel shows the
-  state and any refusal or warning from `pair.result`.
+- A preview answers with its job id and is bound to the session it was
+  asked of: if the session changes before its pending edits land, the job
+  fails instead of reaching another game. The Game panel shows the state
+  and any refusal or warning from `game.result`.
 - A variant queues the same own-game launch as `game.start`, on the open
   multiplayer map with the variant's unsaved record. A named rules
   script travels with the record when Studio has its IR.
@@ -540,19 +546,17 @@ The variant and script forms answer `{requested: true}`. The Game
 panel, `game.status` and `rules.get` show the launch or reload outcome.
 
 ```sh
-h2 studio preview.target '{"target":"attached"}'
-h2 studio pair.preview '{}'
+h2 studio game.preview '{}'
 ```
 
-The tests are `api/preview/tests.rs`' `switch` module, on the invented
-game.
+The tests are `api/preview/tests.rs` on the invented game.
 
-## Previewing content in the paired game
+## Previewing content in the session's game
 
-`pair.preview` puts content into the paired game and reads it back, so a
+`game.preview` puts content into the paired game and reads it back, so a
 weapon, an object, a menu screen or the HUD is checked in the running game
 rather than found in play (`crates/apps/studio/src/api/preview.rs`). It
-answers at once with `{id, state}`. `pair.result {id?}` reads the job
+answers at once with `{id, state}`. `game.result {id?}` reads the job
 (the latest one without `id`). One job runs at a time and the last eight
 are kept.
 
@@ -573,7 +577,7 @@ the object's `world.query` row and the animation's start
 ([`world.object.animate`](../../../extensions/agent/agent-api-input.md#worldobjectanimate)).
 
 A `sound` preview has no picture. Beside the game's readings (`applied`,
-the answer of `audio.play`, and `audio`, as `pair.audio` gives it) the
+the answer of `audio.play`, and `audio`, as `game.audio` gives it) the
 result has `editor`: Studio's own `sound.measure` of the tag (levels and
 verdict against the open map's sounds), or `{why}` when the tag is not in
 the map the Tags tool shows. A game that does not list `audio.play` fails
@@ -600,7 +604,7 @@ A missing method the preview needs (`sim.give`, `sim.spawn`, `ui.audit`
 or `ui.stack`) fails the job, and so does a game refusal, with the game's
 message in `why`.
 
-`pair.result` gives `state` (`sending`, `running`, `done`, `failed`),
+`game.result` gives `state` (`sending`, `running`, `done`, `failed`),
 `why`, `elapsed_ms`, `steps` (the game calls made so far) and `edits
 {pending, sent, left}`. Once the job is done it also gives:
 
@@ -626,17 +630,17 @@ message in `why`.
   stick, a chase camera asked for and not drawn, a spawned object not
   found, another screen shown, `ui.audit` issues, edits left in Pending.
 
-`pair.preview` does not open a menu screen. The game API has no call that
+`game.preview` does not open a menu screen. The game API has no call that
 opens a screen by name: the guest opens screens from its own UI code
 (`game::ui_kit::dialog_tag::open_over`), and a host call into it would
 need a guest call queue like `sim.give`'s. Drive the menu to the screen
 with the game's `ui.press`, then preview `ui`.
 
-`pair.audio {seconds?, every_ms?, call?}` makes `call` (`{method,
+`game.audio {seconds?, every_ms?, call?}` makes `call` (`{method,
 params?}`, a game method that makes the sound, such as `pogo.test`),
 samples the game's `audio.voices` every `every_ms` (20 to 1000, default
 100) for `seconds` (0.1 to 30, default 3), then reads `audio.loops`.
-`pair.result` gives `audio`:
+`game.result` gives `audio`:
 
 - `samples`, `voices` (distinct voice ids) and `most_at_once`.
 - `peak_gain` and `peak_db`: the largest `applied_gain`, the level a
@@ -652,8 +656,8 @@ that is too loud at full gain shows here only as a voice at 0 dB. A
 sound's own level is read in the editor from its tag.
 
 ```sh
-h2 studio pair.preview '{"what":"weapon","target":"objects\\weapons\\multiplayer\\pogo\\unsc\\pogo_unsc","out":"/tmp/pogo.png"}'
-h2 studio pair.result '{"id":1}'
-h2 studio pair.audio '{"seconds":3,"call":{"method":"pogo.test","params":{"trick":"backflip"}}}'
-h2 studio pair.result
+h2 studio game.preview '{"what":"weapon","target":"objects\\weapons\\multiplayer\\pogo\\unsc\\pogo_unsc","out":"/tmp/pogo.png"}'
+h2 studio game.result '{"id":1}'
+h2 studio game.audio '{"seconds":3,"call":{"method":"pogo.test","params":{"trick":"backflip"}}}'
+h2 studio game.result
 ```

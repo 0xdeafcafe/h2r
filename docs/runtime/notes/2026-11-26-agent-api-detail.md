@@ -4223,7 +4223,7 @@ Single lines whose names or values the page no longer carries.
 - `held` counts accepted entries. Stale object handles and object entries
 - `refused: [{index, why}]`. The tick observer retires handles when their
 - (`crates/extensions/agent/src/editor/scene.rs`,
-- A paired editor's `pair.preview` and `pair.audio` are clients of this API
+- A paired editor's `game.preview` and `game.audio` are clients of this API
 - `crates/apps/studio/src/api/preview/run.rs`). They add no game method. A
 - preview calls `session.methods`, then `sim.give` or `sim.spawn` (or
 - `cheat.set hide_hud`), `session.wait`, `world.object`, `world.query`,

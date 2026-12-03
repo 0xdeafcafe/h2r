@@ -185,7 +185,7 @@ mod tests {
         assert_eq!(play.refused_move_at(expiry), None);
 
         let mut api = crate::api::Api::new();
-        let status = api.call(&mut app, studio_proto::method::PAIR_STATUS, Value::Null).unwrap();
+        let status = api.call(&mut app, studio_proto::method::GAME_STATUS, Value::Null).unwrap();
         let target = serde_json::json!({"panel": "pending"});
         assert_eq!(status["link"]["issues"], serde_json::json!([{
             "kind": "refused", "text": "the fixture player is seated", "target": target
@@ -197,7 +197,7 @@ mod tests {
 
         play.feedback.refused_move.as_mut().unwrap().expires = Instant::now();
         play.publish(&mut app);
-        let status = api.call(&mut app, studio_proto::method::PAIR_STATUS, Value::Null).unwrap();
+        let status = api.call(&mut app, studio_proto::method::GAME_STATUS, Value::Null).unwrap();
         assert_eq!(status["link"]["issues"], serde_json::json!([]));
     }
 

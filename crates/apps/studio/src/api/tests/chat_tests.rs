@@ -282,12 +282,12 @@ fn the_tools_are_the_method_table_cut_to_the_limit() {
 fn what_writes_files_or_starts_a_game_asks_first() {
     for m in [
         "doc.save", "ai.generate", "image.generate", "bitmap.export", "package.build",
-        "game.start", "pair.connect", "pair.play", "pair.preview", "pair.audio", "project.play",
+        "game.start", "game.connect", "game.play", "game.preview", "game.audio", "project.play",
     ] {
         assert!(approval_reason(m).is_some(), "{m}");
     }
     for m in [
-        "tag.read", "review.list", "ui.render", "model.render", "session.methods", "pair.status",
+        "tag.read", "review.list", "ui.render", "model.render", "session.methods", "game.status",
         "doc.undo", "chat.send", "doc.open",
     ] {
         assert_eq!(approval_reason(m), None, "{m}");

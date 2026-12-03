@@ -138,8 +138,6 @@ pub mod method {
     pub const PACKAGE_DIFF: &str = "package.diff";
     // The Problems panel (docs/apps/studio/studio-redesign.md; api/problems.rs).
     pub const PROBLEMS_LIST: &str = "problems.list";
-    // The preview switch (docs/apps/studio/studio-redesign.md; api/preview.rs).
-    pub const PREVIEW_TARGET: &str = "preview.target";
     // The tag workspace (docs/tools/workspace/tag-workspace.md, "Interfaces";
     // api/workspace.rs).
     pub const WORKSPACE_STATUS: &str = "workspace.status";
@@ -353,26 +351,22 @@ pub mod method {
     pub const UI_SET_STRING: &str = "ui.set_string";
     pub const UI_SET_SKIN: &str = "ui.set_skin";
 
-    pub const PAIR_LIST: &str = "pair.list";
-    pub const PAIR_STATUS: &str = "pair.status";
-    pub const PAIR_CONNECT: &str = "pair.connect";
-    pub const PAIR_DISCONNECT: &str = "pair.disconnect";
-    pub const PAIR_AUTO: &str = "pair.auto";
-    pub const PAIR_PLAY: &str = "pair.play";
-    pub const PAIR_PLAYTEST: &str = "pair.playtest";
-    pub const PAIR_SETTINGS: &str = "pair.settings";
-    pub const PAIR_STOP: &str = "pair.stop";
-    pub const PAIR_EDIT: &str = "pair.edit";
-    pub const PAIR_CONTROL: &str = "pair.control";
-    pub const PAIR_PREVIEW: &str = "pair.preview";
-    pub const PAIR_AUDIO: &str = "pair.audio";
-    pub const PAIR_RESULT: &str = "pair.result";
-
+    // The one game session (docs/apps/studio/game-view.md; api/game.rs,
+    // api/game_link.rs, api/preview.rs).
     pub const GAME_STATUS: &str = "game.status";
-    pub const GAME_SNAPSHOT: &str = "game.snapshot";
+    pub const GAME_LIST: &str = "game.list";
+    pub const GAME_CONNECT: &str = "game.connect";
+    pub const GAME_DISCONNECT: &str = "game.disconnect";
     pub const GAME_START: &str = "game.start";
     pub const GAME_STOP: &str = "game.stop";
-    pub const GAME_MODE: &str = "game.mode";
+    pub const GAME_PLAY: &str = "game.play";
+    pub const GAME_EDIT: &str = "game.edit";
+    pub const GAME_CONTROL: &str = "game.control";
+    pub const GAME_SETTINGS: &str = "game.settings";
+    pub const GAME_PREVIEW: &str = "game.preview";
+    pub const GAME_AUDIO: &str = "game.audio";
+    pub const GAME_RESULT: &str = "game.result";
+    pub const GAME_SNAPSHOT: &str = "game.snapshot";
     pub const GAME_CAMERA: &str = "game.camera";
 
     pub const MIRROR_STATUS: &str = "mirror.status";

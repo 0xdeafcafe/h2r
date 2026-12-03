@@ -91,7 +91,7 @@ pub fn approval_reason(method: &str) -> Option<&'static str> {
     if method.starts_with("chat.") {
         return None;
     }
-    // pair.edit and pair.control act on a game already paired.
+    // game.edit and game.control act on a game already paired.
     let game = GAME.contains(&last) || (method.starts_with("pair.") && last == "spawn");
     if game {
         Some("starts or pairs a game")

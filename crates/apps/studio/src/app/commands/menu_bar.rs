@@ -6,7 +6,6 @@ use studio_proto::{code, method as m};
 
 use super::{BarEntry, BarTarget};
 use crate::api::{P, Reply, err};
-use crate::app::preview_switch::PreviewTarget;
 use crate::app::{Action, App};
 
 macro_rules! menu_items {
@@ -120,18 +119,6 @@ pub(crate) fn entries(app: &App) -> Vec<BarEntry> {
         add(id, label, menu, item.shortcut(app), target);
     }
     let front = app.front_doc();
-    for target in PreviewTarget::ALL {
-        let action = front
-            .filter(|_| app.preview_target_available(target).is_ok())
-            .map(|doc| Action::SetPreviewTarget(doc, target));
-        add(
-            &format!("preview-{}", target.id()),
-            target.label(),
-            "View / Preview",
-            "",
-            action.map(BarTarget::Action).unwrap_or(BarTarget::Disabled),
-        );
-    }
     let action = front
         .filter(|doc| app.in_game_available(*doc).is_ok())
         .map(|doc| Action::PreviewInGame(Some(doc)));

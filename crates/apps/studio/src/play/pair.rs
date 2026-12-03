@@ -5,7 +5,7 @@
 //!   the other sockets `launch::discover` lists) and keeps the last answer.
 //! * [`Notice`]: what the editor says when it sees a game it is not paired
 //!   with, and whether that game's map is the one open here.
-//! * [`Bridge`]: on [`crate::App`], where `pair.*` (`crate::api::pair`)
+//! * [`Bridge`]: on [`crate::App`], where `game.*` (`crate::api::game_link`)
 //!   leaves requests for [`super::Play`] and reads what it published, since
 //!   the pairing itself lives with the window.
 
@@ -70,13 +70,16 @@ impl Finder {
     }
 
     /// Once a frame: takes a finished scan, starts the next when due.
-    pub fn poll(&mut self) -> bool {
+    ///
+    /// `skip` names games that are never offered (a batch playtest worker,
+    /// [`super::session::Resolver::is_worker`]).
+    pub fn poll(&mut self, skip: impl Fn(&Found) -> bool) -> bool {
         let mut refreshed = false;
         if let Some(rx) = &self.pending {
             match rx.try_recv() {
                 Ok(found) => {
                     refreshed = true;
-                    self.games = found;
+                    self.games = found.into_iter().filter(|g| !skip(g)).collect();
                     self.scanned = true;
                     self.pending = None;
                 }
@@ -196,25 +199,6 @@ pub fn notice(games: &[&Found], app: &crate::App) -> Option<Notice> {
     }
 }
 
-/// Which game the Game panel shows (docs/apps/studio/game-view.md).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum PanelMode {
-    /// The game Studio started.
-    Own,
-    /// A game someone else started.
-    #[default]
-    Attached,
-}
-
-impl PanelMode {
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Own => "own",
-            Self::Attached => "attached",
-        }
-    }
-}
-
 /// A request left for [`super::Play`].
 #[derive(Clone, Debug, PartialEq)]
 pub enum Request {
@@ -246,8 +230,6 @@ pub enum Request {
         hash: String,
         carrier: Option<String>,
     },
-    /// `game.mode`: the panel and the mirror follow this game.
-    Follow(PanelMode),
     Edit(bool),
     Pause,
     Resume,
@@ -307,8 +289,8 @@ pub struct PeerConfirmation {
 /// they both see.
 #[derive(Debug)]
 pub struct Bridge {
-    /// Pair on its own with the one game running, once per game. On by default.
-    pub auto_pair: bool,
+    /// The one game session (`play::session`).
+    pub resolver: super::session::Resolver,
     pub pause_while_editing: bool,
     pub open_pending: bool,
     pub spawn: Option<super::Spawn>,
@@ -316,7 +298,7 @@ pub struct Bridge {
     pub prompt: Option<super::playtest::Prompt>,
     pub(super) next_prompt: u64,
     pub peer_confirmation: Option<PeerConfirmation>,
-    /// Left by `pair.*`, taken once a frame.
+    /// Left by `game.*`, taken once a frame.
     pub requests: Vec<Request>,
     /// What `Play` last published: `None` until a window has drawn a
     /// frame (headless, there is no pairing).
@@ -330,8 +312,6 @@ pub struct Bridge {
     pub mirror: Option<Arc<super::stream::Stream>>,
     /// The paired game's picture for the Game panel (`play::picture`).
     pub picture: Option<super::picture::Picture>,
-    /// Which game the Game panel and the mirror follow (`game.mode`).
-    pub panel: PanelMode,
     /// The own game's camera (`game.camera`, `play::camera`).
     pub view: super::camera::Sync,
     /// The mode the own game starts in, per document (`play::mode`).
@@ -374,7 +354,7 @@ pub struct Bridge {
 impl Default for Bridge {
     fn default() -> Self {
         Bridge {
-            auto_pair: true,
+            resolver: Default::default(),
             pause_while_editing: false,
             open_pending: false,
             spawn: None,
@@ -390,7 +370,6 @@ impl Default for Bridge {
             leaving: false,
             mirror: None,
             picture: None,
-            panel: PanelMode::default(),
             view: Default::default(),
             modes: Default::default(),
             overlays: Default::default(),

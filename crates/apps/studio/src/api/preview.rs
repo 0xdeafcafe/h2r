@@ -1,13 +1,13 @@
-//! `pair.preview`, `pair.audio` and `pair.result`: content put into the
+//! `game.preview`, `game.audio` and `game.result`: content put into the
 //! paired game and read back from it (docs/apps/studio/agent-api/agent-api.md, "Previewing
 //! content in the paired game").
 //!
-//! A preview is a job. `pair.preview` and `pair.audio` check their params,
-//! start the job and answer with its id at once; `pair.result` reads it.
+//! A preview is a job. `game.preview` and `game.audio` check their params,
+//! start the job and answer with its id at once; `game.result` reads it.
 //! A job first lets the document's pending edits reach the game through
 //! the pairing's own edit path (`mirror.apply send`, [`crate::play::Apply`]):
 //! the window sends them between frames, so the job waits on the
-//! [`crate::play::pair::Bridge`]'s pending rows, polled when `pair.result`
+//! [`crate::play::pair::Bridge`]'s pending rows, polled when `game.result`
 //! is asked. Then a thread of its own ([`run`]) opens a second connection
 //! to the paired game's agent socket and makes the game calls in order:
 //! `sim.give`, `sim.spawn`, `cheat.set`, `session.wait`, the reads and
@@ -36,7 +36,7 @@ pub use run::{Capture, Task};
 
 /// How long pending edits may take to reach the game.
 const SEND_WAIT: Duration = Duration::from_secs(15);
-/// Jobs kept for `pair.result`.
+/// Jobs kept for `game.result`.
 const KEEP: usize = 8;
 
 /// The preview provider: its jobs, newest last.
@@ -59,7 +59,7 @@ struct Job {
 
 enum State {
     /// Waiting for the document's pending edits to reach the game.
-    Sending { plan: run::Plan, deadline: Instant },
+    Sending { plan: run::Plan, deadline: Instant, stamp: crate::play::session::Stamp },
     Running { rx: mpsc::Receiver<Value> },
     Done(Value),
 }
@@ -68,29 +68,22 @@ const RESULT_SHAPE: &str = r#"{"id":"integer","what":"weapon|object|animation|ui
 
 const METHODS: &[MethodDef] = &[
     def(
-        m::PAIR_PREVIEW,
-        "Preview the front document (or doc) in game. A variant boots Studio's own game with its current record; a script reloads into Studio's own game, starting it if needed. With what, run an explicit paired preview: give a weapon, spawn an object, play an animation, check the menu or HUD, or play and sample a sound. Paired jobs send pending edits first and answer with a pair.result job id",
+        m::GAME_PREVIEW,
+        "Preview the front document (or doc) in game. A variant boots Studio's own game with its current record; a script reloads into Studio's own game, starting it if needed. With what, run an explicit paired preview: give a weapon, spawn an object, play an animation, check the menu or HUD, or play and sample a sound. Paired jobs send pending edits first and answer with a game.result job id",
         r#"{"doc?":"string (tab id, without what)","what?":"weapon|object|animation|ui|hud|sound","target?":"string","animation?":"string","player?":"integer","seconds?":"number","pos?":"[x,y,z]","distance?":"number","keep?":"boolean","ticks?":"integer","view?":"render|screen","out?":"string","edits?":"send|skip"}"#,
         r#"{"id?":"integer","state?":"sending|running","requested?":"boolean"}"#,
         r#"{"what":"weapon","target":"objects\\weapons\\rifle\\battle_rifle\\battle_rifle"}"#,
     ),
     def(
-        m::PREVIEW_TARGET,
-        "A document's preview switch: where its preview shows (studio, game for a game Studio started, attached for one someone else started), and what Preview in game asks of the paired game for its kind (`game`: the pair.preview params, or `why` it has none). With `target` the switch is set; a game target needs a paired game of that kind. The document is `doc` (a shell.tabs id) or the front one",
-        r#"{"doc?":"string (a tab id from shell.tabs)","target?":"studio|game|attached"}"#,
-        r#"{"doc":"string|null","target":"studio|game|attached","targets":"[{id,label,available,why?}]","game":"{what,target?}|null","why?":"string","in_game":"{available,why?}"}"#,
-        "{}",
-    ),
-    def(
-        m::PAIR_AUDIO,
-        "Sample the paired game's mixer voices (audio.voices) for some seconds, after an optional game call that makes the sound: each voice's peak applied gain, the loudest, and the looping sounds playing. Answers with a job id at once; pair.result has the outcome",
+        m::GAME_AUDIO,
+        "Sample the paired game's mixer voices (audio.voices) for some seconds, after an optional game call that makes the sound: each voice's peak applied gain, the loudest, and the looping sounds playing. Answers with a job id at once; game.result has the outcome",
         r#"{"seconds?":"number","every_ms?":"integer","call?":{"method":"string","params?":"any"}}"#,
         r#"{"id":"integer","state":"running"}"#,
         r#"{"seconds":3,"call":{"method":"pogo.test","params":{"trick":"backflip"}}}"#,
     ),
     def(
-        m::PAIR_RESULT,
-        "A pair.preview or pair.audio job: its state, the calls made so far and, once done, the game's answers, the capture and its brightness, and warnings",
+        m::GAME_RESULT,
+        "A game.preview or game.audio job: its state, the calls made so far and, once done, the game's answers, the capture and its brightness, and warnings",
         r#"{"id?":"integer"}"#,
         RESULT_SHAPE,
         "null",
@@ -105,12 +98,11 @@ impl Provider for Preview {
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
         let p = P(params);
         Some(match method {
-            m::PAIR_PREVIEW if !p.has("what") => self.document(app, &p),
-            m::PAIR_PREVIEW if p.has("doc") => Err(err(code::INVALID_PARAMS, "use doc or what")),
-            m::PAIR_PREVIEW => self.preview(app, &p),
-            m::PREVIEW_TARGET => self.target(app, &p),
-            m::PAIR_AUDIO => self.audio(app, &p),
-            m::PAIR_RESULT => self.result(app, &p),
+            m::GAME_PREVIEW if !p.has("what") => self.document(app, &p),
+            m::GAME_PREVIEW if p.has("doc") => Err(err(code::INVALID_PARAMS, "use doc or what")),
+            m::GAME_PREVIEW => self.preview(app, &p),
+            m::GAME_AUDIO => self.audio(app, &p),
+            m::GAME_RESULT => self.result(app, &p),
             _ => return None,
         })
     }
@@ -127,7 +119,7 @@ pub(super) fn paired(app: &App) -> Result<(Endpoint, bool), RpcError> {
     if s["state"] != "connected" {
         return Err(err(
             code::REFUSED,
-            "not paired with a game (pair.list, pair.connect)",
+            "not paired with a game (game.list, game.connect)",
         ));
     }
     let socket = s["socket"]
@@ -166,48 +158,6 @@ fn waiting(app: &App) -> usize {
 }
 
 impl Preview {
-    /// `preview.target`: read or set a document's preview switch.
-    fn target(&mut self, app: &mut App, p: &P) -> Reply {
-        use crate::app::preview_switch::PreviewTarget;
-        let doc = if p.has("doc") {
-            Some(super::shell::doc_param(app, p)?)
-        } else {
-            app.sync_tabs();
-            app.front_doc()
-        };
-        if let Some(t) = p.opt_str("target")? {
-            let target = PreviewTarget::parse(t)
-                .ok_or_else(|| err(code::INVALID_PARAMS, "target is studio, game or attached"))?;
-            let doc = doc.ok_or_else(|| err(code::INVALID_PARAMS, "no document is open"))?;
-            app.set_preview_target(doc, target)
-                .map_err(|why| err(code::REFUSED, why))?;
-        }
-        let targets: Vec<Value> = PreviewTarget::ALL
-            .iter()
-            .map(|t| match app.preview_target_available(*t) {
-                Ok(()) => json!({"id": t.id(), "label": t.label(), "available": true}),
-                Err(why) => json!({"id": t.id(), "label": t.label(), "available": false, "why": why}),
-            })
-            .collect();
-        let mut out = json!({
-            "doc": doc.map(|d| app.doc_id(d)),
-            "target": doc.map_or(PreviewTarget::Studio, |d| app.preview_target(d)).id(),
-            "targets": targets,
-            "game": null,
-            "in_game": match doc.map(|d| app.in_game_available(d)) {
-                Some(Ok(())) => json!({"available": true}),
-                Some(Err(why)) => json!({"available": false, "why": why}),
-                None => json!({"available": false, "why": "no document is open"}),
-            },
-        });
-        match doc.map(|d| app.game_preview(d)) {
-            None => out["why"] = json!("no document is open"),
-            Some(Ok(g)) => out["game"] = g.params(),
-            Some(Err(why)) => out["why"] = json!(why),
-        }
-        Ok(out)
-    }
-
     fn document(&mut self, app: &mut App, p: &P) -> Reply {
         if p.0.as_object().is_some_and(|p| p.keys().any(|key| key != "doc")) {
             return Err(err(code::INVALID_PARAMS, "explicit preview options need what"));
@@ -224,7 +174,7 @@ impl Preview {
             Route::Paired(plan) => self.preview(app, &P(&plan.params())),
             Route::Variant => {
                 let variant = app.preview_variant().map_err(|why| err(code::REFUSED, why))?;
-                super::pair::enqueue(app, Request::StartOwnVariant(variant))
+                super::game_link::enqueue(app, Request::StartOwnVariant(variant))
             }
             Route::Rules => {
                 let (params, hash) = reload_params(&app.rules.text, app.rules.mode)
@@ -238,7 +188,7 @@ impl Preview {
                         .map_err(|e| err(code::REFUSED, e.to_string()))?;
                     Some(variants::portable::export(&variant))
                 };
-                super::pair::enqueue(app, Request::PreviewRules { params, hash, carrier })
+                super::game_link::enqueue(app, Request::PreviewRules { params, hash, carrier })
             }
         }?;
         app.preview.focus_game = true;
@@ -363,7 +313,7 @@ impl Preview {
         if paused && what != "ui" {
             return Err(err(
                 code::REFUSED,
-                "the paired game is paused: resume it (pair.control) to preview",
+                "the paired game is paused: resume it (game.control) to preview",
             ));
         }
         let plan = run::Plan {
@@ -401,7 +351,7 @@ impl Preview {
         if paused {
             return Err(err(
                 code::REFUSED,
-                "the paired game is paused: resume it (pair.control) to hear it",
+                "the paired game is paused: resume it (game.control) to hear it",
             ));
         }
         let plan = run::Plan {
@@ -436,7 +386,7 @@ impl Preview {
             return Err(err(
                 code::REFUSED,
                 format!(
-                    "preview {} is still {}: read it with pair.result first",
+                    "preview {} is still {}: read it with game.result first",
                     busy.id,
                     busy.state_name()
                 ),
@@ -467,6 +417,11 @@ impl Preview {
             State::Sending {
                 plan,
                 deadline: Instant::now() + SEND_WAIT,
+                stamp: app
+                    .pairing
+                    .resolver
+                    .stamp()
+                    .ok_or_else(|| err(code::REFUSED, "there is no game session (game.start, game.connect)"))?,
             }
         } else {
             State::Running {
@@ -501,7 +456,7 @@ impl Preview {
             None => self
                 .jobs
                 .last()
-                .ok_or_else(|| err(code::REFUSED, "no preview has run: pair.preview or pair.audio starts one"))?,
+                .ok_or_else(|| err(code::REFUSED, "no preview has run: game.preview or game.audio starts one"))?,
         };
         Ok(job.report())
     }
@@ -524,6 +479,15 @@ impl Preview {
                     if let Some(report) = done {
                         job.state = State::Done(report);
                     }
+                }
+                State::Sending { stamp, .. } if !app.pairing.resolver.admits(*stamp) => {
+                    // A preview belongs to the session it was asked of: a
+                    // reconnect to another process cannot receive it.
+                    job.edits["left"] = json!(app.pairing.pending.as_slice());
+                    job.state = State::Done(json!({
+                        "state": "failed",
+                        "why": "the game session changed before the pending edits landed; ask again",
+                    }));
                 }
                 State::Sending { deadline, .. } => {
                     let left = waiting(app);

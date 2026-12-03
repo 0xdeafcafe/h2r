@@ -1,18 +1,39 @@
 # The game view: the game's picture inside Studio
 
-Status: Partly built. The frame feed (`render.picture`, GV1), the Game panel in attached mode (GV2: the ring's picture of the paired game, `game.status`, `game.snapshot`) and the editor-mode game (GV3, below: the flag, the hidden-window picture, the suppressed pause menu, `game.start`, `game.stop`, `game.mode`, F5 through `game.start`) the cameras (GV5, `game.camera`: Player, Free and Editor on `render.view`) and the editor-mode overlays (`debug.view` and the selection's `editor.marks`, below) are built; input is not. F5 and `game.start` start the editor-mode game, paired, and the panel shows its picture. A game over `tcp://` has no picture in Studio yet: the JPEG stream is not decoded. Editing in the panel is built (PM5: click to select, the gizmo over the picture; "Editing in the panel"). Input capture is built (GV4: Play captures keyboard, mouse and gamepad as `input.pad`; Escape releases; "Input"). Bots are built (PM3: `--bots N`, `bots.add`, `bots.remove`; "Bots"). The editor's tools work in the panel too, and the panel docks beside the viewport when the own game starts (PM6, "Editing in the panel").
-Code: built in `crates/extensions/agent/src/render/picture.rs` and `crates/extensions/agent-proto/src/picture.rs` (the frame feed, `render.picture`) and in Studio's `crates/apps/studio/src/play/picture.rs` (the ring reader), `src/ui/game_view.rs` (the panel's texture) and `src/api/game.rs` (`game.status`, `game.snapshot`); and, for GV3, `crates/apps/cli/src/play_cmd/editor.rs` (the flag, its refusals and `NoStart`), `crates/apps/app` (`AppConfig::hidden`), Studio's `play/launch.rs` (`Launch::editor`), `play.rs` (`start_own`, `follow`, `OwnGame`), `play/pair.rs` (`Request::StartOwn`, `Request::Follow`, `PanelMode`) and `api/game.rs`; for GV5, Studio's `play/camera.rs` (`Sync`, the policy; `Play::drive_camera`, once a frame), the Game panel's camera picker in `ui/play.rs` and `game.camera` in `api/game.rs`; for the overlays, Studio's `play/overlays.rs` (`Sync`; `Play::drive_overlays`, once a frame), the panel's overlay menu in `ui/play.rs`, and the game's views in `crates/extensions/agent/src/debug_views/debug_static.rs`; input (GV4) is planned in Studio's `play` and `ui` modules. Tests: `studio::play::camera::tests`, `studio::play::overlays::tests`, `agent::debug_views::debug_static::tests` (spawn points, netgame flags, nav), `studio::api::tests::game_tests::camera_is_refused_with_no_game_and_follows_the_choice_with_one`, `cli::play_cmd::editor::tests` (the Start gate), `studio::play::tests::the_mirror_follows_the_panel_mode_between_two_games`, `cli::play_cmd::tests::play_parses_the_editor_flags`, `studio::play::launch::tests`, `agent::render::picture::tests`, `studio::play::picture::tests`, `studio::api::tests::game_tests` (own status, mode, start and stop), `headless::tests::the_game_panel_shows_the_picture_and_its_stall`; editing in the panel in `ui/game_view.rs` (`click_picture`, the picture gizmo) and `viewport.rs` (`pick_click`, `gizmo_action`, `ViewportView::picture_gizmo`).
+Status: Partly built. The frame feed (`render.picture`, GV1), the Game panel (GV2: the ring's picture of the session's game, `game.status`, `game.snapshot`), the editor-mode game (GV3, below: the flag, the hidden-window picture, the suppressed pause menu, `game.start`, `game.stop`, F5 through `game.play`), the one session resolver ("The one session"), the cameras (GV5, `game.camera`: Player, Free and Editor on `render.view`) and the editor-mode overlays (`debug.view` and the selection's `editor.marks`, below) are built; input is not. F5 and `game.start` start the editor-mode game and the panel shows its picture. A game over `tcp://` has no picture in Studio yet: the JPEG stream is not decoded. Editing in the panel is built (PM5: click to select, the gizmo over the picture; "Editing in the panel"). Input capture is built (GV4: Play captures keyboard, mouse and gamepad as `input.pad`; Escape releases; "Input"). Bots are built (PM3: `--bots N`, `bots.add`, `bots.remove`; "Bots"). Pop out of the panel into its own window is not built: Dear ImGui viewports are off in this build (`ui/play.rs`, `POP_OUT_WHY`), and the session reports `placement: "docked"`.
+Code: built in `crates/extensions/agent/src/render/picture.rs` and `crates/extensions/agent-proto/src/picture.rs` (the frame feed, `render.picture`) and in Studio's `crates/apps/studio/src/play/picture.rs` (the ring reader), `src/ui/game_view.rs` (the panel's texture), `src/play/session.rs` (the session resolver), `src/api/game.rs` (`game.status`, `game.snapshot`, `game.start`, `game.stop`, `game.camera`) and `src/api/game_link.rs` (`game.list`, `game.connect`, `game.disconnect`, `game.play`, `game.edit`, `game.control`, `game.settings`); and, for GV3, `crates/apps/cli/src/play_cmd/editor.rs` (the flag, its refusals and `NoStart`), `crates/apps/app` (`AppConfig::hidden`), Studio's `play/launch.rs` (`Launch::editor`), `play.rs` (`start_own`, `OwnGame`) and `play/pair.rs` (`Request::StartOwn`); for GV5, Studio's `play/camera.rs` (`Sync`, the policy; `Play::drive_camera`, once a frame), the Game panel's camera picker in `ui/play.rs` and `game.camera` in `api/game.rs`; for the overlays, Studio's `play/overlays.rs` (`Sync`; `Play::drive_overlays`, once a frame), the panel's overlay menu in `ui/play.rs`, and the game's views in `crates/extensions/agent/src/debug_views/debug_static.rs`; input (GV4) is planned in Studio's `play` and `ui` modules. Tests: `studio::play::session::tests` (the resolver), `studio::play::tests::a_second_game_never_replaces_the_live_session`, `studio::play::tests::a_reconnect_to_another_process_ends_the_session_and_its_pending_writes`, `studio::play::tests::the_one_running_game_is_offered_and_never_connected_on_its_own`, `studio::api::tests::game_tests` (session status, stop refused when not owned, start and stop), `studio::play::camera::tests`, `studio::play::overlays::tests`, `agent::debug_views::debug_static::tests` (spawn points, netgame flags, nav), `cli::play_cmd::editor::tests` (the Start gate), `cli::play_cmd::tests::play_parses_the_editor_flags`, `studio::play::launch::tests`, `agent::render::picture::tests`, `studio::play::picture::tests`, `headless::tests::the_game_panel_shows_the_picture_and_its_stall`; editing in the panel in `ui/game_view.rs` (`click_picture`, the picture gizmo) and `viewport.rs` (`pick_click`, `gizmo_action`, `ViewportView::picture_gizmo`).
 Switch: none.
 
 Studio has a **Game** panel that shows a running game's own frames, live.
-It has two modes. **Own**: Studio starts a game of its own in editor mode
-on the map open in Studio, and the panel is where that game is seen and
-played. **Attached**: Studio is paired with a game someone else started,
-and the panel shows what that game shows. The game is always another
-process; only its frames and Studio's input cross. The rule that must
-hold: Studio's own game is the only game Studio's tools and agents ever
-change the map of. An attached game is watched, and edited only under the
-pairing's existing consent ([live-mirror.md](../live-mirror/live-mirror.md)).
+Studio holds **one game session** at a time. A session is a game process
+Studio acts on, obtained one of two ways: **launched** (Studio starts a
+game of its own in editor mode on the map open in Studio) or **connected**
+(Studio attaches to a game someone else started). Either way the panel,
+F5, edits, the camera, Stage, the mirror and `vr.*` all resolve the same
+session. The game is always another process; only its frames and Studio's
+input cross. The rule that must hold: process origin decides what Studio
+may do to a game. Studio launched it, so Studio may stop it, replace its
+map and edit it from the first frame. Someone else started it, so Studio
+watches it, edits it only under the pairing's existing consent
+([live-mirror.md](../live-mirror/live-mirror.md)) and never ends it.
+
+### The one session
+
+| Part | Contract |
+|---|---|
+| Resolver | `play::session::Resolver`, on the app's bridge. One `Session {origin, endpoint, pid, nonce}` or none. `game.start`, `game.connect` and F5 begin it; a disconnect, a lost link that cannot reconnect or the game's exit end it. Everything that acts on "the game" reads it from here |
+| Launch or connect | `game.start` and F5 launch (`Origin::Launched`). `game.list` and `game.connect` connect (`Origin::Connected`). A launch replaces a game Studio launched before. Nothing replaces a live session otherwise: `game.connect` while any session is live, and `game.start` while connected to another's game, are `REFUSED` with the method that releases it (`game.disconnect`, `game.stop`). Discovery lists and offers; it never takes a target |
+| Lifecycle rights | `Rights {stop, replace_map, edit_at_start}`: all true for a launched game, all false for a connected one. `game.stop` ends only a launched game. Stage and a map switch use the map authority of a launched game; a connected game keeps its map, and the user opens its map in Studio or ends the connection and starts a managed game. Closing Studio follows the same rule: it stops what it launched and releases what it connected to |
+| Instance | the `nonce` names one process lifetime in this Studio. A new link is a new nonce; a reconnect of the dropped link keeps it only when the process behind the socket is the same (`Resolver::same_process`: the pid from `<pid>.sock` or the child Studio holds). A socket answering from another process ends the session |
+| Stamps | work queued for a session (a preview job, pending writes) carries a `Stamp {nonce}`; `Resolver::admits` refuses it once the session ended or became another. A reconnect to a different process therefore cannot retarget what was queued for the old one |
+| F5 | `Resolver::play_route`: a connected session is focused or resumed; a starting or reconnecting one absorbs the press (a second F5 is refused as "wait for the game link"); with none, a running game is offered (the notice and `game.connect`) or this document's game starts |
+| Access | a launched game opens in Edit; a connected game opens read-only (View). `game.edit {enabled: true}` grants the solo edit lease once; the document can change locally in View and nothing is sent. Edit starts with the selected draft operation and never drains unrelated pending edits ([realtime-edits.md](realtime-edits.md)) |
+| Batch workers | a `playtest.*` worker (`h2 sim batch`) is never the interactive game: `Resolver::mark_worker` names its pid or socket and the finder, `game.list`, F5's pairing step and `game.connect` skip it |
+| One picture | the Game panel, `game.snapshot` and a later pop-out read one `render.picture` ring subscription (`Bridge.picture`). Moving the panel between the dock and a window keeps the session, its camera, pause and stream; only the surface changes |
+
+`game.status` returns the session with its origin, rights, access, endpoint,
+map, tick and placement beside the link and the picture
+([agent-api-pairing.md](agent-api/agent-api-pairing.md)).
 
 ## How it works
 
@@ -164,15 +185,15 @@ Forge document edit ──► the document's op ──► forge.propose {op} ─
 | Variant | the open Forge document, when its map is the level's, is written as `forge.h2mapvariant` in the launch scratch and passed as `--map-variant`; another map's is left out and the log says so ([forge-editing.md](../../extensions/forge/forge-editing.md#starting-in-forge)) |
 | Edits | **Place** (an add op: palette index and position), **Move** (an entry op setting the position; the position box in the window while the game is in Forge) and **Delete** (an entry op removing the entry) append one op each to the document and send that op as `forge.propose`. A base entry is named with its print, from the document's own entry ops or the game's `forge.things` |
 | List | each `forge.propose` answer, accepted or refused, asks `forge.things` again; the window's line shows its things and how many the session changes (`LiveThings`). A refusal's sentence stays under it |
-| Without a game | the edits stay in the document and nothing is sent; `forge.propose` and `forge.things` are refused while the own game is not running in Forge, or when the panel follows another game |
+| Without a game | the edits stay in the document and nothing is sent; `forge.propose` and `forge.things` are refused while the launched game is not running in Forge, or when the session is a connected game |
 
 A field edit (`forge.variant.set`), an undo and a redo change the
 document only: they are not sent.
 
-### Attached mode
+### The connected game's picture
 
-The pairing is the existing one (`pair.*`, auto-pair, View by default).
-When the paired game offers `render.picture.open`, the pairing opens its
+A connected game is the session like any other. When it offers
+`render.picture.open`, the session opens its
 picture (`Bridge.picture`, `play::picture::Picture`): a connection of its
 own asks for the ring, and the panel maps it. The panel polls the ring once
 a frame while it is drawn, takes the newest frame, uploads it to a texture
@@ -183,17 +204,18 @@ two seconds says how long, and keeps the last frame. A hidden panel does
 not poll, and the game stops reading frames back a second after the newest
 one went unread. A game over `tcp://` has no ring and the panel says why
 (the stream's JPEG frames are not decoded yet). The picture ends with the
-pairing and is opened again after the game closed it. The game keeps its
-own window and its own input. Studio does not load maps into it; what F5
-may do to a foreign game is unchanged ([editor.md](editor.md#play-and-pair)).
+session and is opened again after the game closed it. An independently
+launched game keeps its own window and its own input. Studio does not load
+maps into it; what F5 may do to a foreign game is unchanged
+([editor.md](editor.md#play-and-pair)).
 
-The panel has a switch between the two when both exist. Studio holds one link, so starting the own
-game leaves the attached one, and the mirror and the picture follow the
-panel's mode: switching to `attached` pairs the game last attached again.
+Studio holds one link. A launch while connected, and a connect while
+launched, are refused rather than switching: the user ends the session
+first.
 
 ### Input
 
-Input goes to the own game only, and only while the panel holds it.
+Input goes to a launched game only, and only while the panel holds it.
 
 - The **Play** button in the panel's toolbar (or a click on the picture
   while the camera is Player, which has no pose to edit from) captures the
@@ -219,11 +241,11 @@ Input goes to the own game only, and only while the panel holds it.
   have been up.
 - Release sends one neutral pad, so no key is left held in the game.
   While released nothing is sent. Capture is refused, with a message in
-  the status line, when there is no own game (or it does not offer
+  the status line, when the session is not a launched game (or it does not offer
   `input.pad`).
 - Escape is Studio's: it releases and never reaches the game's pad, where
   it would be Start.
-- An attached game takes no input from Studio. A user who wants to
+- A connected game takes no input from Studio. A user who wants to
   drive it uses its window.
 
 ### Editing in the panel
@@ -255,7 +277,7 @@ picture's presses through the viewport's own code.
 | Edits | every tool dispatches the viewport's actions, so it is the same document edit and `play::sync` carries it to the game. There is no game method of its own |
 | Input | captured play keeps priority: while the game holds the input the toolbar is off and no press reaches the tools (`game_view::editable`) |
 
-In Player, and for an attached game, Studio sends no pose, so the
+In Player, and for a connected game, Studio sends no pose, so the
 picture is only shown and its toolbar is off.
 
 ## Interfaces
@@ -271,21 +293,24 @@ Studio ([agent-api.md](agent-api/agent-api.md)):
 
 | Method | Access | Does |
 |---|---|---|
-| `game.status` | read | the own game (`none`, `starting`, `running`, its map, tier and socket), the attached game, the panel's mode and camera, the picture's state, rate, age, drops and tick lag (built; `own` is `none`, `starting` or `running`, with its level and socket) |
-| `game.start {variant?, script?, mode?, forge?}`, `game.stop` | act | start the own game on the open document, or stop it. Both leave a request for the window and answer `{requested}` (built). `variant` (a `.h2variant` path), `script` (a built-in script or game type key, or a `.rules` path) or `mode` (`default`, `firefight`) start in that mode and the document keeps it; with none, the Game panel's mode picker decides ([editor-play.md](editor-play.md), "Game variants"); `forge: true` starts it in Forge ("Forge in the own game") |
-| `forge.variant.place`, `forge.variant.move`, `forge.variant.delete` | act | a Forge document edit, sent to the own game in Forge as `forge.propose` ([agent-api-workspace.md](agent-api/agent-api-workspace.md)) (built) |
-| `game.mode {own \| attached}` | act | which game the panel follows; `own` is refused with no own game. The window pairs the mirror and the picture with that game (`Play::follow`) (built) |
-| `game.camera {mode: player \| free \| editor, eye?, yaw?, pitch?}` | act | the own game's camera; `eye` (with optional `yaw`, `pitch`) places a free view; refused with no own game (built) |
-| `game.snapshot {out}` | act | the panel's newest frame as a PNG, refused in a Git checkout (built for the attached game's picture) |
+| `game.status` | read | the one session (`null`, or instance, origin, rights, access, endpoint, map, tick, placement), the link's state and edit permissions, the launched game (`none`, `starting`, `running`), the camera, the picture's state, rate, age, drops and tick lag (built) |
+| `game.list`, `game.connect {socket?}`, `game.disconnect {leave?}` | read, act | find games (never a batch worker), connect to one in View mode, release the link leaving the game running (built) |
+| `game.start {variant?, script?, mode?, forge?}`, `game.stop` | act | launch the game on the open document, or stop a launched game (`REFUSED` for a connected one). Both leave a request for the window and answer `{requested}` (built). `variant` (a `.h2variant` path), `script` (a built-in script or game type key, or a `.rules` path) or `mode` (`default`, `firefight`) start in that mode and the document keeps it; with none, the Game panel's mode picker decides ([editor-play.md](editor-play.md), "Game variants"); `forge: true` starts it in Forge ("Forge in the own game") |
+| `game.play`, `game.edit`, `game.control`, `game.settings` | act | F5 and its prompt answers, the edit lease, pause, step and resume, spawn and pause-on-focus (built) |
+| `game.preview`, `game.audio`, `game.result` | act, read | content shown in the session's game, bound to its instance ([agent-api-pairing.md](agent-api/agent-api-pairing.md), "Previewing in the session") |
+| `forge.variant.place`, `forge.variant.move`, `forge.variant.delete` | act | a Forge document edit, sent to the launched game in Forge as `forge.propose` ([agent-api-workspace.md](agent-api/agent-api-workspace.md)) (built) |
+| `game.camera {mode: player \| free \| editor, eye?, yaw?, pitch?}` | act | the launched game's camera; `eye` (with optional `yaw`, `pitch`) places a free view; refused unless the session is a launched game (built) |
+| `game.snapshot {out}` | act | the panel's newest frame as a PNG, refused in a Git checkout (built) |
 
-`pair.play` and F5 start the own game as `game.start` does (`Play::start_own`).
+`game.play` and F5 start the launched game as `game.start` does (`Play::start_own`) when there is no session.
 
 ## Rules and limits
 
-- One own game per Studio. A headless Studio (`h2-editor --serve`) has
+- One session per Studio. A headless Studio (`h2-editor --serve`) has
   one too, with no panel: `stage.*` and `game.snapshot` use it.
-- Studio's tools and agents load maps only into the own game. The
-  shared `h2 serve` a user started is never taken over.
+- Studio's tools and agents load maps only into a launched game. The
+  shared `h2 serve` a user started is never taken over, stopped or given
+  a new map.
 - Studio never builds a game image. With none current, `game.start`
   refuses with the command that builds one.
 - The ring's file holds frames of the user's game and lives under the
@@ -330,7 +355,7 @@ Studio ([agent-api.md](agent-api/agent-api.md)):
 | # | Slice | Owns | Tests | Accepted when |
 |---|---|---|---|---|
 | GV1 | `render.picture`: the ring, the stream, the events, the idle skip | `crates/extensions/agent/src/render/picture.rs`, `agent-proto/src/picture.rs`, boot's frame glue, [agent-api.md](../../extensions/agent/agent-api.md) | a synthetic frame source: a reader never sees a torn slot; an unread ring stops readbacks; close and drop free the file; the stream's frames decode | a client program shows a running game's picture |
-| GV2 | The Game panel in attached mode: map the ring, upload, mode and status, `game.status`, `game.snapshot`, the measured cost | `studio/src/play/picture.rs`, `studio/src/ui/game_view.rs`, `studio/src/api/game.rs`, `docs/apps/studio/notes/game-view.md` | a fake ring drives the panel in the headless window; a stalled ring shows its age | the panel shows the paired game; the note has the cost and latency |
+| GV2 | The Game panel on the session's game: map the ring, upload, mode and status, `game.status`, `game.snapshot`, the measured cost | `studio/src/play/picture.rs`, `studio/src/ui/game_view.rs`, `studio/src/api/game.rs`, `docs/apps/studio/notes/game-view.md` | a fake ring drives the panel in the headless window; a stalled ring shows its age | the panel shows the paired game; the note has the cost and latency |
 | GV3 | Editor mode and the own game: the flag, the headless picture, the level boot of a package, `game.start` and `game.stop`, F5 through them | `crates/apps/cli/src/play_cmd.rs`, `crates/apps/boot` (the mode), `crates/extensions/game/src/level_boot`, `studio/src/play/launch.rs`, [switches.md](../../runtime/switches.md), [editor.md](editor.md) | the launch line; the mode's refusals (Live, recording); a package level resolves | `game.start` on the stage shows it in the panel with no menu on the way |
 | GV4 | Input: capture and release, the shared bindings, `input.pad` at tick rate | `studio/src/play/input.rs`, `studio/src/ui/game_view.rs`, `studio/src/ui/play.rs`; the bindings are `crates/platform/input`'s, which the game window already uses | captured keys make the pad states the window makes; release sends a neutral pad; nothing is sent while released; capture is refused with no own game (built, `play::input::tests`) | the own game is played from the panel |
 | GV5 | Cameras: free and editor-synced, on `render.view` | `studio/src/play/camera.rs`, the panel's toolbar, `game.camera` | the viewport's eye reaches the game each frame it changes and not otherwise; switching to Player resets the view (built, `play::camera::tests`) | the viewport and the panel show the same eye |

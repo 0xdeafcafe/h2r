@@ -123,7 +123,13 @@ pub(super) fn ensure_game(app: &mut App) -> Result<Option<Endpoint>, agent_proto
         return Ok(Some(endpoint));
     }
     if own(app).0 == "none" {
-        super::pair::enqueue(app, Request::StartStage)?;
+        // A map switch is the launched game's authority: a game someone else
+        // started keeps its map (docs/apps/studio/game-view.md, "The one session").
+        app.pairing
+            .resolver
+            .may_replace_map()
+            .map_err(|why| err(code::REFUSED, why))?;
+        super::game_link::enqueue(app, Request::StartStage)?;
     }
     Ok(None)
 }

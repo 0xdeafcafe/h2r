@@ -1412,7 +1412,6 @@ mod fan_out_tests {
             },
         );
         let (mut app, _, _) = tag_tests::app(&t.0);
-        app.pairing.auto_pair = false;
         let mut play = Play::new();
         play.pair(&mut app, Endpoint::Unix(game.path.clone()));
         until(&mut play, &mut app, "game identity and journal", |p, a| {

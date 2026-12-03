@@ -537,7 +537,7 @@ The window still expires the plate and marks on wall time
 
 ### Content previews from the editor
 
-A paired editor's `pair.preview` and `pair.audio` are clients of this API
+A paired editor's `game.preview` and `game.audio` are clients of this API
 on a second connection to the paired game's socket
 ([editor agent API](../../apps/studio/agent-api/agent-api.md#previewing-content-in-the-paired-game);
 `crates/apps/studio/src/api/preview/run.rs`). They add no game method. A

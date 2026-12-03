@@ -1,6 +1,6 @@
 ---
 name: h2-studio-content
-description: Use when building or changing game content (a model, a weapon such as the Pogo Stick from content/pogo, an object, a sound, a UI screen or a HUD piece) so it is seen before the user plays it. Covers Studio (h2-editor) as the content workbench, its renders (model.render, ui.render, hud.render), check.run, and pair.preview and pair.audio on a running game, and what a content lane's report attaches.
+description: Use when building or changing game content (a model, a weapon such as the Pogo Stick from content/pogo, an object, a sound, a UI screen or a HUD piece) so it is seen before the user plays it. Covers Studio (h2-editor) as the content workbench, its renders (model.render, ui.render, hud.render), check.run, and game.preview and game.audio on a running game, and what a content lane's report attaches.
 ---
 
 # Build content through Studio
@@ -74,20 +74,20 @@ Pair Studio with the game first, then preview. Pending edits reach the
 game through the pairing's own edit path before the preview runs.
 
 ```sh
-h2 studio pair.list
-h2 studio pair.connect '{"socket":"<socket from pair.list>"}'
-h2 studio pair.status
+h2 studio game.list
+h2 studio game.connect '{"socket":"<socket from game.list>"}'
+h2 studio game.status
 ```
 
-`pair.preview` answers at once with a job id. Poll `pair.result` until
+`game.preview` answers at once with a job id. Poll `game.result` until
 `state` is `done` or `failed`.
 
 ```sh
-h2 studio pair.preview '{"what":"weapon","target":"objects\\weapons\\multiplayer\\pogo\\unsc\\pogo_unsc","out":"/tmp/pogo-game.png"}'
-h2 studio pair.result '{"id":1}'
-h2 studio pair.preview '{"what":"object","target":"<tag name>","distance":3}'
-h2 studio pair.preview '{"what":"hud","target":"superbounce"}'
-h2 studio pair.preview '{"what":"ui","target":"<screen name>"}'
+h2 studio game.preview '{"what":"weapon","target":"objects\\weapons\\multiplayer\\pogo\\unsc\\pogo_unsc","out":"/tmp/pogo-game.png"}'
+h2 studio game.result '{"id":1}'
+h2 studio game.preview '{"what":"object","target":"<tag name>","distance":3}'
+h2 studio game.preview '{"what":"hud","target":"superbounce"}'
+h2 studio game.preview '{"what":"ui","target":"<screen name>"}'
 ```
 
 Read the result, not only its state. `warnings` names what a player
@@ -97,14 +97,14 @@ drawn, a spawned object that is gone, another screen shown, or edits
 still waiting in Pending. Open `capture.path`. `capture.black` is true
 when nearly every pixel is dark.
 
-`pair.preview` reads a menu screen but does not open one. Drive the menu
+`game.preview` reads a menu screen but does not open one. Drive the menu
 with the game's `ui.press` (see the agent API skill), then preview `ui`.
 
 For a sound in the game, make the sound and sample the mixer:
 
 ```sh
-h2 studio pair.audio '{"seconds":3,"call":{"method":"pogo.test","params":{"trick":"backflip"}}}'
-h2 studio pair.result
+h2 studio game.audio '{"seconds":3,"call":{"method":"pogo.test","params":{"trick":"backflip"}}}'
+h2 studio game.result
 ```
 
 `audio.peak_db` and `audio.loudest` are mixer gains. A voice at 0 dB is
@@ -117,7 +117,7 @@ A content lane's report attaches the evidence:
 - the render paths (`model.render`, `ui.render`, `hud.render`) and what
   each shows;
 - the `check.run` output, with each finding fixed or explained;
-- each `pair.preview` and `pair.audio` result: the job id, `capture.path`,
+- each `game.preview` and `game.audio` result: the job id, `capture.path`,
   the reads that matter (`held`, `first_person.drawn`, `pogo.camera`,
   `audio.peak_db`) and every warning;
 - or, where no game was running, that the in-game preview did not run.

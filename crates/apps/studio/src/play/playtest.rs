@@ -399,7 +399,7 @@ impl Play {
                     &games,
                     |game| pair::map_match(app, game.map()) == MapMatch::Same,
                     self.child_endpoint.as_ref(),
-                    |_| false,
+                    |game| app.pairing.resolver.is_worker(&game.endpoint(), game.pid),
                 ) {
                     self.pair(app, Endpoint::Unix(path));
                     self.waiting = Waiting::Pair;

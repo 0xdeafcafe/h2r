@@ -1,12 +1,16 @@
-//! `game.*`: the Game panel's picture of the paired game, for agents
-//! ([`super::Provider`], registered in [`super::seams`]).
+//! `game.*`, the session half: the one game Studio acts on and the Game
+//! panel's picture of it, for agents ([`super::Provider`], registered in
+//! [`super::seams`]).
 //!
 //! The picture is `render.picture` read through the ring (`play::picture`).
-//! `game.status` and `game.snapshot` look at it. `game.start` and
-//! `game.stop` start and end the editor's own game (`h2 play --editor`) as
-//! a request the window or `h2-editor --serve` takes once a frame, and
-//! `game.mode` picks which game the panel follows, and `game.camera` the
-//! own game's camera (`play::camera`). docs/apps/studio/game-view.md, docs/apps/studio/agent-api/agent-api.md.
+//! `game.status` and `game.snapshot` look at it; `game.status` answers the
+//! one session (`play::session`). `game.start` and `game.stop` start and
+//! end the game Studio launched (`h2 play --editor`) as a request the
+//! window or `h2-editor --serve` takes once a frame; `game.stop` is refused
+//! for a game Studio did not start. `game.camera` places the launched
+//! game's camera (`play::camera`). The link half (list, connect, play, edit,
+//! control, settings) is [`super::game_link`].
+//! docs/apps/studio/game-view.md, docs/apps/studio/agent-api/agent-api.md.
 
 use std::path::PathBuf;
 use std::time::Instant;
@@ -20,19 +24,19 @@ use agent_proto::ViewParams;
 
 use crate::play::camera::{self, Mode, Pose};
 use crate::play::mode::Mode as StartMode;
-use crate::play::pair::{PanelMode, Request};
+use crate::play::pair::Request;
 use crate::play::picture::State;
 
 /// The game picture provider.
 #[derive(Default)]
 pub struct Game;
 
-const METHODS_DEFS: [(&str, &str, &str, &str, &str); 6] = [
+const METHODS_DEFS: [(&str, &str, &str, &str, &str); 5] = [
     (
         m::GAME_STATUS,
-        "The Game panel: its mode (own or attached), the own game (none, starting or running, its level and socket), the paired game's map, phase and link, and the picture's state, size, rate, age, dropped frames and tick lag. Reading it takes the newest frame",
+        "The one game session: instance, origin (launched by Studio, or connected), lifecycle rights, access (edit or view), endpoint, map, tick and placement, with the link's state, edit permissions and issues, and the picture's state, size, rate, age, dropped frames and tick lag. Reading it takes the newest frame. Needs the window or --serve for the link fields",
         "{}",
-        r#"{"mode":"own|attached","camera":"player","own":"{state,map?,socket?,editor?,forge?}","attached":"{state,socket,map,phase,tick,link}|null","picture":"{state,why?,transport,size,asked_fps,frames,dropped,fps,age_ms,tick,tick_lag,events}|null"}"#,
+        r#"{"session":"{instance,origin:launched|connected,endpoint,pid,rights:{stop,replace_map,edit_at_start},access:edit|view,state,map,tick,placement}|null","state":"off|connecting|reconnecting|connected|lost","why":"string|null","socket":"string|null","map":"string|null","phase":"string|null","paused":"boolean|null","tick":"integer|null","matches":"same|different|unknown","open_map":"string|null","live_edits":"boolean","edits_blocked":"string|null","games":"integer","ask":"send|load|null","prompt":"integer|null","playtest_busy":"boolean","link":"{state,text,why,issues,unavailable?,elapsed_ms?}|null","camera":"player|free|editor","launched":"{state,map?,socket?,editor?,forge?}","picture":"{state,why?,transport,size,asked_fps,frames,dropped,fps,age_ms,tick,tick_lag,events}|null"}"#,
         "null",
     ),
     (
@@ -44,28 +48,21 @@ const METHODS_DEFS: [(&str, &str, &str, &str, &str); 6] = [
     ),
     (
         m::GAME_START,
-        "Start the editor's own game on the open document: h2 play --editor, no window, no menu, paired and shown in the Game panel. Replaces the game this editor started before. With no params it starts in the mode the Game panel's picker holds for the document (the game's default until one is chosen). variant (a .h2variant file path), script (a built-in script's key such as siege, a game type's key such as slayer, or a .rules file path) or mode (default or firefight; forge and bots are not built and are refused) start in that mode instead, and the document keeps it: give one of them, or none. Refused with no map open, with no h2 or disc to start, with a script or variant that does not build, and in a window-less editor with no game link. The game is up once game.status says own.state running",
+        "Start the editor's own game on the open document: h2 play --editor, no window, no menu, the session shown in the Game panel. Replaces the game this editor started before; refused while Studio is connected to a game it did not start (game.disconnect first). With no params it starts in the mode the Game panel's picker holds for the document (the game's default until one is chosen). variant (a .h2variant file path), script (a built-in script's key such as siege, a game type's key such as slayer, or a .rules file path) or mode (default or firefight; forge and bots are not built and are refused) start in that mode instead, and the document keeps it: give one of them, or none. Refused with no map open, with no h2 or disc to start, with a script or variant that does not build, and in a window-less editor with no game link. The game is up once game.status says launched.state running",
         r#"{"variant?":"path of a .h2variant file","script?":"script key, game type key or .rules path","mode?":"default|firefight|forge|bots","forge?":"boolean"}"#,
         r#"{"requested":"boolean"}"#,
         r#"{"script":"siege"}"#,
     ),
     (
         m::GAME_STOP,
-        "Stop the editor's own game. Refused when this editor started none",
+        "Stop the game this editor launched. Refused when this editor started none: a connected game is left running (game.disconnect)",
         "{}",
         r#"{"requested":"boolean"}"#,
         "null",
     ),
     (
-        m::GAME_MODE,
-        "Which game the Game panel follows: the editor's own, or the attached one. Own is refused while there is no own game",
-        r#"{"mode":"own|attached"}"#,
-        r#"{"mode":"own|attached"}"#,
-        r#"{"mode":"attached"}"#,
-    ),
-    (
         m::GAME_CAMERA,
-        "The own game's camera in the Game panel: player (the game's own first-person view, render.view reset), free (a private world view placed once, at the viewport's eye or at eye with yaw and pitch, then left) or editor (the free view driven by the viewport's eye, sent when it changes, at most once a frame). Refused while the editor has no game of its own",
+        "The launched game's camera in the Game panel: player (the game's own first-person view, render.view reset), free (a private world view placed once, at the viewport's eye or at eye with yaw and pitch, then left) or editor (the free view driven by the viewport's eye, sent when it changes, at most once a frame). Refused while the session is not a game Studio launched",
         r#"{"mode":"player|free|editor","eye?":"[x, y, z], free only","yaw?":"radians","pitch?":"radians"}"#,
         r#"{"mode":"player|free|editor"}"#,
         r#"{"mode":"player"}"#,
@@ -85,8 +82,7 @@ impl Provider for Game {
             m::GAME_STATUS => Some(Ok(status(app))),
             m::GAME_SNAPSHOT => Some(snapshot(app, &P(params))),
             m::GAME_START => Some(start(app, &P(params))),
-            m::GAME_STOP => Some(super::pair::enqueue(app, Request::Stop)),
-            m::GAME_MODE => Some(mode(app, &P(params))),
+            m::GAME_STOP => Some(stop(app)),
             m::GAME_CAMERA => Some(camera(app, &P(params))),
             _ => None,
         }
@@ -97,42 +93,38 @@ impl Provider for Game {
 /// variant it makes is the request's, and the document keeps the mode
 /// (`play::mode`); with none, the request starts the mode the document holds.
 fn start(app: &mut App, p: &P) -> Reply {
+    app.pairing.resolver.may_launch().map_err(|why| err(code::REFUSED, why.to_string()))?;
     if p.bool("forge")? {
-        return super::pair::enqueue(app, Request::StartOwnForge);
+        return super::game_link::enqueue(app, Request::StartOwnForge);
     }
     let asked = StartMode::from_params(p.opt_str("variant")?, p.opt_str("script")?, p.opt_str("mode")?)
         .map_err(|why| err(code::INVALID_PARAMS, why))?;
     let Some(mode) = asked else {
-        return super::pair::enqueue(app, Request::StartOwn);
+        return super::game_link::enqueue(app, Request::StartOwn);
     };
     let request = match mode.variant_text().map_err(|why| err(code::REFUSED, why))? {
         Some(text) => Request::StartOwnVariant(text),
         None => Request::StartOwn,
     };
     let document = app.session.map_name().map(str::to_owned);
-    let reply = super::pair::enqueue(app, request)?;
+    let reply = super::game_link::enqueue(app, request)?;
     if let Some(document) = document {
         app.pairing.modes.set(&document, mode);
     }
     Ok(reply)
 }
 
+/// `game.stop`: ends the game Studio launched; a connected game is not
+/// Studio's to stop.
+fn stop(app: &mut App) -> Reply {
+    app.pairing.resolver.may_stop().map_err(|why| err(code::REFUSED, why))?;
+    super::game_link::enqueue(app, Request::Stop)
+}
+
 /// `game.status`.
 fn status(app: &mut App) -> Value {
     let now = Instant::now();
     let published = app.pairing.published.clone();
-    let link = app.pairing.link.clone();
-    let attached = published.as_ref().map(|p| {
-        json!({
-            "state": p["state"],
-            "socket": p["socket"],
-            "map": p["map"],
-            "phase": p["phase"],
-            "paused": p["paused"],
-            "tick": p["tick"],
-            "link": link.as_deref().map(|l| json!({"state": l.state.name(), "text": l.text})),
-        })
-    });
     let game_tick = published.as_ref().and_then(|p| p["tick"].as_u64());
     let picture = app.pairing.picture.as_mut().map(|picture| {
         picture.poll(now);
@@ -157,17 +149,15 @@ fn status(app: &mut App) -> Value {
             "events": s.events,
         })
     });
-    json!({
-        "mode": app.pairing.panel.name(),
-        "camera": app.pairing.view.mode().name(),
-        "own": own(app),
-        "attached": attached,
-        "picture": picture,
-    })
+    let mut out = super::game_link::link_status(app).unwrap_or_else(|_| json!({"session": null}));
+    out["camera"] = json!(app.pairing.view.mode().name());
+    out["launched"] = launched(app);
+    out["picture"] = json!(picture);
+    out
 }
 
-/// `status`'s `own`: the game this editor started.
-fn own(app: &App) -> Value {
+/// `status`'s `launched`: the game this editor started.
+fn launched(app: &App) -> Value {
     match app.pairing.link.as_deref().and_then(|l| l.own.as_ref()) {
         None => json!({"state": "none"}),
         Some(o) => json!({
@@ -178,23 +168,6 @@ fn own(app: &App) -> Value {
             "forge": o.forge,
         }),
     }
-}
-
-/// `game.mode`.
-fn mode(app: &mut App, p: &P) -> Reply {
-    let want = match p.str("mode")? {
-        "own" => PanelMode::Own,
-        "attached" => PanelMode::Attached,
-        _ => return Err(err(code::INVALID_PARAMS, "mode is own or attached")),
-    };
-    if want == PanelMode::Own && app.pairing.link.as_deref().is_none_or(|l| l.own.is_none()) {
-        return Err(err(code::REFUSED, "this editor has no game of its own: game.start starts one"));
-    }
-    // The window re-pairs the mirror and the picture at its next frame;
-    // the panel's mode reads at once.
-    app.pairing.panel = want;
-    app.pairing.requests.push(Request::Follow(want));
-    Ok(json!({"mode": want.name()}))
 }
 
 /// `game.camera`: the choice is read at once; the window sends it to the
@@ -214,7 +187,10 @@ fn camera(app: &mut App, p: &P) -> Reply {
         ));
     }
     if app.pairing.link.as_deref().is_none_or(|l| l.own.is_none()) {
-        return Err(err(code::REFUSED, "this editor has no game of its own: game.start starts one"));
+        return Err(err(
+            code::REFUSED,
+            "the session is not a game Studio launched: game.start starts one",
+        ));
     }
     let place = eye.map(|eye| {
         let seen = Pose::of(app.session.camera(), camera::picture_aspect(app));
@@ -241,7 +217,7 @@ fn snapshot(app: &mut App, p: &P) -> Reply {
     let picture = app.pairing.picture.as_mut().ok_or_else(|| {
         err(
             code::REFUSED,
-            "no picture: pair with a game (pair.connect) that offers render.picture",
+            "no picture: start or connect a game (game.start, game.connect) that offers render.picture",
         )
     })?;
     let now = Instant::now();

@@ -44,10 +44,10 @@ fn status_with_no_game_has_no_picture() {
     let mut app = app(&t);
     let mut api = Api::new();
     let s = call(&mut api, &mut app, m::GAME_STATUS, Value::Null);
-    assert_eq!(s["mode"], "attached");
-    assert_eq!(s["own"]["state"], "none");
+    assert_eq!(s["launched"]["state"], "none");
     assert!(s["picture"].is_null());
-    assert!(s["attached"].is_null());
+    assert!(s["session"].is_null());
+    assert!(s.get("mode").is_none() && s.get("own").is_none() && s.get("attached").is_none());
 }
 
 #[test]
@@ -66,7 +66,7 @@ fn status_reads_the_newest_frame_and_its_lag() {
     assert_eq!(p["tick"], 102);
     assert_eq!(p["tick_lag"], 8);
     assert_eq!(p["asked_fps"], 60);
-    assert_eq!(s["attached"]["map"], "example");
+    assert_eq!(s["map"], "example");
 }
 
 #[test]
@@ -135,43 +135,70 @@ fn own(running: bool) -> crate::play::OwnGame {
 }
 
 #[test]
-fn status_names_the_own_game_and_the_mode_follows_it() {
+fn status_names_the_launched_game_and_the_session() {
     let t = Temp::new("game-own-status");
     let mut app = app(&t);
     let mut api = Api::new();
-    // No own game: the panel cannot be switched to it.
+    // The panel follows the one session: there is nothing to switch.
     assert_eq!(
-        code_of(api.call(&mut app, m::GAME_MODE, json!({"mode": "own"}))),
-        code::REFUSED
-    );
-    assert_eq!(
-        code_of(api.call(&mut app, m::GAME_MODE, json!({"mode": "both"}))),
-        code::INVALID_PARAMS
+        code_of(api.call(&mut app, "game.mode", json!({"mode": "own"}))),
+        code::METHOD_NOT_FOUND
     );
     let view = {
         let mut v = crate::play::Play::new().link_view(&app);
         v.own = Some(own(false));
         v
     };
+    app.pairing.published = Some(json!({"state": "connecting"}));
     app.pairing.link = Some(std::sync::Arc::new(view.clone()));
     let s = call(&mut api, &mut app, m::GAME_STATUS, Value::Null);
-    assert_eq!(s["own"]["state"], "starting");
-    assert_eq!(s["own"]["map"], "example");
-    assert_eq!(s["own"]["editor"], true);
-    assert_eq!(s["mode"], "attached");
+    assert_eq!(s["launched"]["state"], "starting");
+    assert_eq!(s["launched"]["map"], "example");
+    assert_eq!(s["launched"]["editor"], true);
 
     app.pairing.link = Some(std::sync::Arc::new(crate::play::LinkView { own: Some(own(true)), ..view }));
-    assert_eq!(call(&mut api, &mut app, m::GAME_STATUS, Value::Null)["own"]["state"], "running");
-    assert_eq!(call(&mut api, &mut app, m::GAME_MODE, json!({"mode": "own"}))["mode"], "own");
-    assert_eq!(call(&mut api, &mut app, m::GAME_STATUS, Value::Null)["mode"], "own");
-    call(&mut api, &mut app, m::GAME_MODE, json!({"mode": "attached"}));
-    assert_eq!(app.pairing.panel, crate::play::pair::PanelMode::Attached);
-    // Each switch leaves the window a request to re-pair the mirror.
-    use crate::play::pair::{PanelMode, Request};
-    assert_eq!(
-        app.pairing.requests,
-        [Request::Follow(PanelMode::Own), Request::Follow(PanelMode::Attached)]
-    );
+    assert_eq!(call(&mut api, &mut app, m::GAME_STATUS, Value::Null)["launched"]["state"], "running");
+}
+
+#[test]
+fn status_gives_one_session_with_origin_and_rights() {
+    use crate::play::session::Origin;
+    let t = Temp::new("game-session-status");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let sock = agent_proto::Endpoint::Unix("/cache/other.sock".into());
+    let (session, _) = app.pairing.resolver.begin(Origin::Connected, sock, Some(7)).unwrap();
+    app.pairing.published = Some(json!({
+        "state": "connected",
+        "session": {"instance": session.nonce, "origin": "connected", "rights": {"stop": false}},
+    }));
+    app.pairing.link = Some(std::sync::Arc::new(crate::play::Play::new().link_view(&app)));
+    let s = call(&mut api, &mut app, m::GAME_STATUS, Value::Null);
+    assert_eq!(s["session"]["origin"], "connected");
+    assert_eq!(s["session"]["rights"]["stop"], false);
+    assert!(s["link"]["state"].is_string(), "the link rides the same answer: {s}");
+}
+
+#[test]
+fn stop_is_refused_for_a_game_studio_did_not_start() {
+    use crate::play::session::Origin;
+    let t = Temp::new("game-stop-not-owned");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    app.pairing.published = Some(json!({"state": "connected"}));
+    let mut view = crate::play::Play::new().link_view(&app);
+    view.can_stop = true;
+    app.pairing.link = Some(std::sync::Arc::new(view));
+    let sock = agent_proto::Endpoint::Unix("/cache/other.sock".into());
+    app.pairing.resolver.begin(Origin::Connected, sock, Some(7)).unwrap();
+    let e = api.call(&mut app, m::GAME_STOP, Value::Null).unwrap_err();
+    assert_eq!(e.code, code::REFUSED);
+    assert!(e.message.contains("did not start"), "{}", e.message);
+    assert!(app.pairing.requests.is_empty());
+    // Starting a game is refused too while the connection is live.
+    let e = api.call(&mut app, m::GAME_START, Value::Null).unwrap_err();
+    assert_eq!(e.code, code::REFUSED);
+    assert!(e.message.contains("game.disconnect"), "{}", e.message);
 }
 
 #[test]
@@ -196,6 +223,8 @@ fn start_and_stop_leave_requests_for_the_window() {
     view.can_play = true;
     view.can_stop = true;
     app.pairing.link = Some(std::sync::Arc::new(view));
+    let mine = agent_proto::Endpoint::Unix("/cache/editor-1-1.sock".into());
+    app.pairing.resolver.begin(crate::play::session::Origin::Launched, mine, Some(5)).unwrap();
     assert_eq!(call(&mut api, &mut app, m::GAME_START, Value::Null)["requested"], true);
     assert_eq!(call(&mut api, &mut app, m::GAME_STOP, Value::Null)["requested"], true);
     assert_eq!(app.pairing.requests, [Request::StartOwn, Request::Stop]);

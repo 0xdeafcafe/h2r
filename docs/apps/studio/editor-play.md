@@ -8,18 +8,22 @@ Play and pair, embedded play, game variants and playlists. The index is [editor.
 ## Play and pair
 
 The **Game** panel (a tab beside the log, scenario tool) starts the game
-on the map being edited, or attaches to a game already running, through
+on the map being edited, or connects to a game already running, through
 the game's agent socket ([agent-api.md](../../extensions/agent/agent-api.md)). The
 code is `studio::play` (`play.rs`, `play/{launch,link,sync}.rs`) and
 `ui/play.rs`; nothing of it runs the game in the editor's process.
 
-**Play** (F5) takes the open document into the game. With a matching map
+**Play** (F5) takes the open document into the game, through the one session
+(`play::session::Resolver::play_route`, [game-view.md](game-view.md), "The one session").
+With a connected session it focuses or resumes it; while the session is
+starting or reconnecting a repeated F5 is absorbed; with none it uses the one
+running game when you choose it or starts this document's game. With a matching map
 it sends pending pokes, resumes a paused game and raises its window if
 the game lists `editor.focus`. Structural edits require a freshly written
 play copy. The editor calls `map.reload {file}` when available, relaunches
 its own game otherwise, or leaves the edits pending for a manual load in
-a foreign game. F5 leaves the Edit switch as set. A foreign game asks before receiving edits or switching
-maps. The other choice in the map prompt opens the game's map here.
+a foreign game. F5 leaves the Edit switch as set. A game someone else started asks before receiving edits or switching
+maps, and Studio never ends it or loads another map into it. The other choice in the map prompt opens the game's map here.
 `play::playtest::decide` supplies the bar, Game menu and socket API.
 
 `game.start` ([agent-api.md](agent-api/agent-api.md)) and a launching F5 are the same
@@ -27,7 +31,8 @@ start (`Play::start_own`): the game runs with `--editor`, no window of its
 own, and is shown in the Game panel ([game-view.md](game-view.md), "Own
 mode").
 
-**Stop** (Shift+F5) closes the game the editor started. With no game,
+**Stop** (Shift+F5) closes the game the editor started; it is refused for a
+connected game, which **Disconnect** releases. With no game,
 Play launches the copy in editor mode, with no window of its own:
 
 ```
@@ -79,16 +84,16 @@ opens `<pid>.sock` unless `H2_AGENT` is set; leftover sockets nothing
 answers on are removed) and the sockets **Find** lists (`$H2_AGENT`, the
 default socket, and every socket in the agent's cache directory, where
 Play puts its own). Each is asked `session.status`. Click the game link
-pill to pair with the single discovered game or choose from the list
+pill to connect to the single discovered game or choose from the list
 when several are running. The list shows each game's map and phase.
-It also offers **Unpair** and **Auto-pair**. Auto-pair defaults to on and
-chooses the editor's own game, the sole game, or the only game on the open
-map (`play::auto::choose`). A deliberate Unpair skips the process across finder scans until it exits.
-If no PID is known, the socket stays unpaired until the user pairs it again. An empty path in Game > Advanced pairs with the default socket.
+It also offers **Disconnect**. Discovery only offers: nothing connects on
+its own, and nothing replaces a live session (Studio holds one,
+[game-view.md](game-view.md), "The one session"). A batch playtest worker is never
+listed. An empty path in Game > Advanced connects to the default socket.
 The game is taken to hold the map as the editor shows it at that moment.
 
 `Play::link_view` supplies the pill in the bar and the Game panel, and
-the `link` in `pair.status`.
+the `link` in `game.status`.
 
 | Pill | Meaning |
 |---|---|
@@ -100,9 +105,9 @@ the `link` in `pair.status`.
 | `Editing <map> live` | The Edit switch is on and tag and placement edits can reach the game. The viewport frame and the inspector's Live pill are green. |
 | Edits stay here | The Edit switch is on and the game is blocking writes. Hover for the reason. The frame and Live pill are amber. |
 | `Game runs <map>` | The game is on another map. Click for `Open <map>`. |
-| Game lost | Hover for the reason or click for **Pair again**. |
+| Game lost | Hover for the reason or click for **Connect again**. |
 
-Pairing with an already-running game starts in View. Play starts its own
+Connecting to an already-running game starts in View. Play starts its own
 game in Edit. Use the **Edit** switch in the bar or Game panel to change
 mode. The Game panel's Session section shows the map, phase, tick,
 session kind, stream rate, delay and counters. Player holds the camera,
@@ -163,7 +168,7 @@ Not yet:
 
 The game's picture inside Studio is designed in
 [game-view.md](game-view.md): a Game panel fed by a shared-memory ring
-of the game's frames, an own game in editor mode and an attached mode,
+of the game's frames, one game session, launched in editor mode or connected,
 with the game always a separate process.
 
 ## Game variants
