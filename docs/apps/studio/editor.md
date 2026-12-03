@@ -1,7 +1,7 @@
 # h2-editor
 
 Status: Built.
-Code: `crates/apps/studio/src/ui.rs`, `crates/apps/studio/src/app.rs`.
+Code: `crates/apps/studio/src/main.rs`, `crates/apps/studio/src/release_notice.rs`, `crates/apps/studio/src/ui.rs`, `crates/apps/studio/src/app.rs`.
 Switch: none.
 
 Studio is the native Rust editor for maps, tags, voices, scripts, game
@@ -74,6 +74,12 @@ with the same `--data` finds them. The dock layout persists in
 layout restores the default). The file's `[Studio][Tags]` section, after
 Dear ImGui's own, keeps the field panel's **Show unnamed fields** and
 **Show as** choices (`fields::Settings`, written on quit by `main.rs`).
+
+A running release checks its executable path for a newer build and reports
+**Studio update ready: save your work and reopen Studio to use it** in the
+status bar and Log. Save and reopen Studio when convenient; Studio does not
+save or restart automatically. Debug builds and headless or `--serve` runs
+do not check.
 
 ## The window
 

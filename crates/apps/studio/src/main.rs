@@ -15,6 +15,9 @@ use winit::event::{ElementState, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::window::{Window, WindowId};
 
+#[cfg(any(not(debug_assertions), test))]
+mod release_notice;
+
 // Counted for `studio.perf`'s allocations per frame (studio::perf).
 #[global_allocator]
 static ALLOCATOR: studio::perf::Counting<mem_watch::TaggedAllocator> =
@@ -304,6 +307,8 @@ fn main() -> Result<()> {
     if std::env::args().nth(1).as_deref() == Some("call") {
         return studio_proto::cli::run("h2-editor call", std::env::args().skip(2).collect());
     }
+    #[cfg(not(debug_assertions))]
+    let release_notice = release_notice::Watcher::from_current_exe();
     let args = args()?;
     let data = args
         .data
@@ -537,6 +542,8 @@ fn main() -> Result<()> {
         api,
         listening,
         redraw,
+        #[cfg(not(debug_assertions))]
+        release_notice,
         keys: Default::default(),
         buttons: Default::default(),
     };
@@ -564,6 +571,9 @@ struct Runner {
     app: App,
     win: Option<Win>,
     api: studio::api::Api,
+    /// Watches the running release's executable path for a newer build.
+    #[cfg(not(debug_assertions))]
+    release_notice: Option<release_notice::Watcher>,
     /// The agent API's socket and its queue (none when it could not bind).
     listening: Option<(
         studio::api::server::Listener,
@@ -866,6 +876,17 @@ impl ApplicationHandler for Runner {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        #[cfg(not(debug_assertions))]
+        if self
+            .release_notice
+            .as_mut()
+            .is_some_and(release_notice::Watcher::updated)
+        {
+            self.app
+                .info("Studio update ready. Save your work and reopen Studio to use it.");
+            self.redraw
+                .wake(std::time::Instant::now(), "release update");
+        }
         // Agent calls run between frames, on the app the window draws.
         let served = {
             let _t = studio::perf::span("agent.pump");
