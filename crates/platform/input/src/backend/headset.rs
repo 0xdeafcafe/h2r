@@ -387,14 +387,14 @@ mod tests {
     }
 
     #[test]
-    fn hand_aim_centres_the_right_stick_and_moves_the_left_along_the_head() {
+    fn hand_aim_centres_the_right_stick_and_moves_the_left_along_the_body() {
         use crate::hand_aim::PadAdjust;
         let sample = PadSample { lx: 0.0, ly: 1.0, rx: 0.9, ry: -0.4, ..PadSample::default() };
         let plain = state_of(&sample, 0);
         assert_eq!(adjusted(plain, None).right_stick, (0.9, -0.4), "off: the pad as posted");
         let on = adjusted(plain, Some(PadAdjust { rotate: std::f32::consts::FRAC_PI_2 }));
         assert_eq!(on.right_stick, (0.0, 0.0), "the game sees a centred right stick");
-        // Head 90 degrees left of the aim: forward is left of the aim.
+        // Body 90 degrees left of the aim: forward is left of the aim.
         assert!((on.left_stick.0 + 1.0).abs() < 1e-5 && on.left_stick.1.abs() < 1e-5, "{:?}", on.left_stick);
         assert_eq!(on.buttons, plain.buttons, "buttons are untouched");
     }
