@@ -268,6 +268,9 @@ pub struct VrGun {
     /// the second should be the hand (`grip_world`).
     pub retail_grip_world: [f32; 3],
     pub placed_grip_world: [f32; 3],
+    /// The grip table's generation the extract drew with (`vr.grip`); 0 before one.
+    #[serde(default)]
+    pub grip_generation: u64,
 }
 
 /// One eye's drawn camera.

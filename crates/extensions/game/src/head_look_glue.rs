@@ -531,6 +531,8 @@ fn install_methods(agent: &agent::Agent) {
     });
     #[cfg(feature = "gpu")]
     install_projection_methods(agent);
+    #[cfg(feature = "gpu")]
+    crate::vr_grip::install(agent);
     agent.add_game_method(method::RENDER_HEAD_CURRENT, agent::Access::Read, |_, _| {
         serde_json::to_value(current())
             .map_err(|err| RpcError::new(code::UNAVAILABLE, err.to_string()))

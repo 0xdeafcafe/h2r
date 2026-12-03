@@ -39,6 +39,7 @@ mod capabilities;
 mod edits;
 mod feedback;
 mod forge;
+pub mod grip;
 pub mod stage;
 mod subject;
 pub use edits::Apply;
@@ -46,6 +47,8 @@ pub use edits::Apply;
 pub(crate) mod testing;
 #[cfg(all(test, unix))]
 mod reload_tests;
+#[cfg(all(test, unix))]
+mod grip_tests;
 #[cfg(test)]
 mod tests;
 
@@ -321,6 +324,8 @@ pub struct Play {
     queue: Vec<Request>,
     /// The object standing for the tag being edited, in the own game.
     subject: subject::State,
+    /// The grip inspector's state (`play::grip`).
+    pub grip: grip::State,
 }
 
 impl Default for Play {
@@ -383,6 +388,7 @@ impl Play {
             feedback: feedback::Feedback::default(),
             queue: Vec::new(),
             subject: Default::default(),
+            grip: Default::default(),
         }
     }
 
@@ -1081,6 +1087,7 @@ impl Play {
                     self.edits.own_start = false;
                     self.playtest_consent = false;
                 }
+                Request::Grip(op) => self.grip_request(app, op),
                 Request::Pause => self.pause(),
                 Request::Resume => self.resume(),
                 Request::Step(ticks) => self.step(ticks),
@@ -1240,6 +1247,7 @@ impl Play {
             "ask": app.pairing.prompt.as_ref().map(|p| p.ask.name()),
             "prompt": app.pairing.prompt.as_ref().map(|p| p.id),
             "playtest_busy": link.playtest_busy,
+            "grip": self.grip.view(),
         });
         app.pairing.published = Some(published);
         app.pairing.link = Some(link.into());
@@ -1432,6 +1440,7 @@ impl Play {
                 }
             }
             (Purpose::Subject(ticket), result) => self.subject_answer(app, ticket, result),
+            (Purpose::Grip(id), result) => self.grip_answer(app, id, result),
             (Purpose::Forge, result) => self.forge_propose_answer(app, result),
             (Purpose::ForgeThings, result) => self.forge_things_answer(app, result),
             (Purpose::Other, _) if method == agent_proto::editor::method::MARKS => {}

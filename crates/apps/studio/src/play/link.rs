@@ -59,6 +59,8 @@ pub enum Purpose {
     Forge,
     /// The own game in Forge's `forge.things` (`play::forge`).
     ForgeThings,
+    /// One `vr.grip.set` or `vr.grip.reset` of the grip inspector (`play::grip`).
+    Grip(u64),
     /// A call the user asked for by hand.
     Other,
 }

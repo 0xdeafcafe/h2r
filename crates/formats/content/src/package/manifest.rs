@@ -157,6 +157,10 @@ pub enum Kind {
     /// one YAML file per item (docs/rewrites/ui-prim/ui-primitives.md, "How to add a
     /// UI primitive").
     Primitives,
+    /// How the right hand holds one weapon in VR: a `vr-grip` YAML, one
+    /// weapon per item (docs/extensions/game/vr-head-look.md, "Editing the
+    /// grip live"). Changes no map; the game reads the doc.
+    VrGrip,
 }
 
 /// Who needs an item: the builder's choice, not the author's.
@@ -178,7 +182,7 @@ impl Kind {
         match self {
             Tag | Edits | Model | Animation | Rules | Variant | MapVariant | Map | MapPatch
             | Convert | TagDelta => ItemScope::Sim,
-            Bitmap | BitmapImages | Sound | Screens | ScreenEdits | Skin | Settings | Hud | Strings | Primitives => ItemScope::Client,
+            Bitmap | BitmapImages | Sound | Screens | ScreenEdits | Skin | Settings | Hud | Strings | Primitives | VrGrip => ItemScope::Client,
             Playlist => ItemScope::Live,
             Data | Kit => ItemScope::PerFeature,
         }

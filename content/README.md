@@ -19,6 +19,10 @@ matchmaking scripts (`rules` items) and the default hopper's playlists
 `rules::builtin` compiles in, so editing one changes the constants and the
 package together.
 
+`vr` holds how the right hand holds a weapon in VR (`vr-grip` items, one YAML a
+weapon; docs/extensions/game/vr-head-look.md, "Editing the grip live"). It
+changes no map.
+
 `halo1` and `map-pack` hold recipes (`convert` items), not maps: the
 converters read the user's own Halo 1 and Map Pack discs at prepare time
 and write under the data root (`h2 package prepare`;

@@ -721,7 +721,8 @@ const PLAYER_ACT_METHODS: &[&str] = &[
     "guest.watch", "cheat.set", "ui.input", "ui.press", "ui.attract", "ui.audit", "ui.campaign",
     "ui.lobby_options", "live.close", "live.join.open", "profile.sample.start", "profile.sample.stop",
     agent_proto::method::VR_PROJECTION_SET, agent_proto::method::VR_PROJECTION_RELOAD,
-    agent_proto::method::VR_PROJECTION_REVERT,
+    agent_proto::method::VR_PROJECTION_REVERT, agent_proto::method::VR_GRIP_SET,
+    agent_proto::method::VR_GRIP_RESET,
     "profile.view",
 ];
 
@@ -1219,6 +1220,8 @@ mod tests {
             ("vr.projection.set", r#"{"overscan_degrees":20}"#),
             ("vr.projection.reload", r#"{"generation":1}"#),
             ("vr.projection.revert", r#"{"generation":0}"#),
+            ("vr.grip.set", r#"{"map":"a30","weapon":"w","contact":[0,0,0]}"#),
+            ("vr.grip.reset", r#"{"map":"a30","weapon":"w"}"#),
         ] {
             let mut request = serde_json::json!({"cmd": "player_agent", "args": [method, params]});
             let error = act(&request.to_string()).unwrap_err().to_string();

@@ -31,7 +31,7 @@ pub struct Builder {
     pub check: fn(&Job<'_>) -> Result<(), Failure>,
 }
 
-static REGISTRY: [Builder; 23] = [
+static REGISTRY: [Builder; 24] = [
     Builder {
         kind: Kind::Tag,
         name: "tag",
@@ -170,6 +170,12 @@ static REGISTRY: [Builder; 23] = [
         apply: crate::primitives::apply,
         check: crate::primitives::check,
     },
+    Builder {
+        kind: Kind::VrGrip,
+        name: "vr-grip",
+        apply: crate::vr_grip::apply,
+        check: crate::vr_grip::check,
+    },
 ];
 
 /// Every builder this build has. The other kinds of "Contents" are named
@@ -216,6 +222,7 @@ pub fn changes_map(item: &Item) -> bool {
         | Kind::MapPatch
         | Kind::Convert
         | Kind::Primitives
+        | Kind::VrGrip
         | Kind::Kit => false,
         Kind::Sound => item.tag.as_deref().is_some_and(|t| !t.is_empty()),
         _ => true,

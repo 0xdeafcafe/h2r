@@ -172,6 +172,15 @@ pub fn spawn_worker(
                     .filter(|t| t.group.0 == *b"weap")
                     .filter_map(|t| Some((t.id.0 as u16, native_render::hand_pose::measured_grip(t.name.as_deref()?)?)))
                     .collect();
+                // The weapons this load names, for the live grip edit
+                // (`vr.grip.set`): the path resolves to the datum here.
+                native_render::hand_pose::publish_weapons(
+                    &name,
+                    worker_generation,
+                    opened.map.tags().iter()
+                        .filter(|t| t.group.0 == *b"weap")
+                        .filter_map(|t| Some((t.name.as_deref()?.to_owned(), t.id.0 as u16))),
+                );
                 read_grips = true;
             }
             let mut uploads = models.uploads.lock().unwrap_or_else(|e| e.into_inner());

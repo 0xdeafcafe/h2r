@@ -940,6 +940,7 @@ entering and leaving, a steadier zoomed aim), `input::hand_snap::tests`
 |---|---|
 | Right weapon | Slot 0 is the weapon object at the unit’s held inventory index (`Unit::held_weapon`). The first-person row with that owner and flag bit 0 supplies posed node 0. Crossing the two weapons preserves their identities. |
 | Retail grip | `hand_pose::measured_grip` resolves the full weapon tag path. Each of the 20 disc defaults supplies the idle fist in root-local world units. The physical muzzle is a separate point where a marker exists. The authored node scale applies to both points. Unknown definitions use an identity grip. With no weapon row, the camera frame at `GRIP_IN_CAMERA` supplies the grip. |
+| Live grip | `vr.grip.set` pins one contact for the weapon in the right hand ([Editing the grip live](#editing-the-grip-live)). |
 | Controller | `input::hand_limits::gun_frame` applies the [head-relative limits](#limits-on-the-gun), then converts the grip position from LOCAL metres using rig yaw and world scale. The retail camera origin is added once. Aim orientation supplies forward and roll. |
 | Eyes | Each LOCAL eye already contains the head pose. `immersive::eyes_at_scale` maps each eye through the rig base once. The present uses the same latched headset sample to suppress the flat head-look turn. |
 
@@ -977,6 +978,31 @@ The contact measurements, marker directions, arm weights and dual-slot
 evidence come from the [retail XBE and disc tags](notes/2026-12-03-first-person-rig-facts.md).
 The retail facts the hand interactions rest on (a plasma stuck to a biped, the AI grenade throw, moving a living biped, the Jackal shield) are in the [VR hands note](notes/2026-12-03-vr-hands-retail-facts.md).
 
+### Editing the grip live
+
+The stock grip is a `vr-grip` item, `content/vr/grips/shotgun.grip.yaml`
+(`agent_proto::VrGripDoc`, `workspace::vr_grip`): the contact (`grip.p`), the
+muzzle (`barrel.tip`), the barrel axis and roll, and the arm policies, in
+root-local world units. Its values are the L1 conversion of the measured
+centimetres (`defaults.rs`), and the item converts to
+`hand_pose::measured_grip` bit for bit (`game::vr_grip` test). The item changes
+no map; the game still draws with the measured table at stock.
+
+`vr.grip.set` pins a different contact for the weapon in the right hand while
+the game runs, with no rebuild, restart or map change. The table lives in
+`native_render::hand_pose` (`edit.rs`):
+
+| Part | Rule |
+|---|---|
+| Resolve | The map loader publishes each `weap` tag path with its datum once per load (`hand_pose::publish_weapons`). A call names the map, the full path and optionally the datum; each must match what the load holds. |
+| Pin | A first-person extract reads the table once (`hand_pose::pin_grip`), before both eyes walk its rows. The edit draws only for its map, its load and its datum; another load or weapon draws the measured grip. |
+| Generation | Each accepted set or reset takes the next generation; 0 is stock. A call's `base` must be the generation in force, or it is `stale_generation` and the last good grip stands. A new load drops the edit and takes a generation. The extract notes the generation it drew (`vr.grip` `applied`, `vr.rig` `gun.grip_generation`). |
+| Lease | The session must be a solo game (`SessionKind::Local`) that no Live rule refuses. The weapon must already be in the right hand: the call never equips. |
+| Shot | The grip is presentation. The shot's ray is the controller's aim through hand aim and reads nothing from the table (`game::vr_grip` test). |
+
+Studio drags the contact through the one game session
+([the grip edit](../../apps/studio/game-view.md#the-grip-edit)).
+
 ### World scale
 
 One process-wide scale (`frame_types::world_scale`) sets how many metres a
@@ -990,6 +1016,7 @@ smaller. Retail's scale 1 can read as close and cramped in a headset.
 | Control | Rule |
 |---|---|
 | `vr.scale`, `vr.scale.set {scale}` | read and set it live, clamped ([agent-api-input.md](../agent/agent-api-input.md)) |
+| `vr.grip`, `vr.grip.set`, `vr.grip.reset` | read the grip table, pin or drop the right weapon's grip contact live ([Editing the grip live](#editing-the-grip-live)) |
 | `vr.world_scale` setting | percent, 50 to 200, default 100, no menu row; the setting store applies it at launch and on each change (`render_glue::render_options`), `settings.set` works while playing |
 
 Only the headset's eye and hand mapping changes. Sim distances, the HUD's

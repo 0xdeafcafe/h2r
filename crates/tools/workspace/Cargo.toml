@@ -70,6 +70,9 @@ firefight = { path = "../../formats/firefight" }
 # The UI screen tag generator and retail edit format.
 game = { path = "../../extensions/game", default-features = false, features = ["rules"] }
 
+# The `vr-grip` builder's document (`agent_proto::VrGripDoc`).
+agent-proto = { path = "../../extensions/agent-proto" }
+
 # Validate the playlist editor's hopper images and download envelopes.
 live-proto.workspace = true
 

@@ -597,6 +597,7 @@ maps = "multiplayer"
 | `settings` | one page file, `settings/<page>.yaml` | a `sily` per setting and a `goof` page ([adding-ui.md](../../extensions/game/adding-ui.md)) | client |
 | `hud` | HUD kit YAML (a `hud_kit_core::model::Hud` as data) | HUD kit records | client |
 | `primitives` | one UI primitive YAML ([ui-primitives.md](../../rewrites/ui-prim/ui-primitives.md)); no `tag` | no tag: the game draws the doc on the overlay (built: checked by YAML path, `workspace::primitives`) | client |
+| `vr-grip` | one weapon's VR grip YAML (`content/vr/grips/*.grip.yaml`; [vr-head-look.md](../../extensions/game/vr-head-look.md#editing-the-grip-live)); no `tag` | no tag: the game draws with the doc; changes no map (built: checked by YAML path, `workspace::vr_grip`, saved by the grip inspector) | client |
 | `strings` | YAML by name and language | `unic` rows | client |
 | `rules` | `.rules`; `inputs` are joined after the source (CTF and Assault are a header then the shared body) | a compiled script in the rules registry (built: checked at build, read by `workspace::script_registry`; a `rules` item of `core` is a retail type's game) | sim |
 | `variant` | a settings or scripted `.rules` file or a portable `.h2variant` record | the boot list reads script-based entries in manifest order | sim |
@@ -663,7 +664,7 @@ its builder comes from the closed registry (`workspace::registry`: `tag`,
 `edits`, `bitmap`, `model`, `sound`, `data`, `hud`, `screens`,
 `screen-edits`, `skin`, `settings`, `rules`, `variant`,
 `playlist`, `map-variant`, `map`,
-`map-patch`, `convert`, `kit`, `tag-delta`, `primitives`; the other kinds stop the build with "no
+`map-patch`, `convert`, `kit`, `tag-delta`, `primitives`, `vr-grip`; the other kinds stop the build with "no
 builder"). The `map` and
 `map-patch` builders change no map: they build map packages at prepare (below). The
 base is what is built onto: the result differs from it only in the tags

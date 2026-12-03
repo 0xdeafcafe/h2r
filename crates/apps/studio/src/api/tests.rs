@@ -731,7 +731,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             call(api, app, m::UI_PICK, json!({"screen": UI_EDIT_SCREEN}));
         }
         // The window's pairing, as its first frame publishes it.
-        m::GAME_LIST | m::GAME_CONNECT | m::GAME_DISCONNECT | m::GAME_PLAY | m::GAME_EDIT | m::GAME_CONTROL | m::GAME_SETTINGS
+        m::GAME_LIST | m::GAME_CONNECT | m::GAME_DISCONNECT | m::GAME_PLAY | m::GAME_EDIT | m::GAME_CONTROL | m::GAME_SETTINGS | m::GAME_GRIP
         | m::GAME_PREVIEW | m::GAME_AUDIO | m::GAME_RESULT | m::GAME_STATUS => {
             crate::play::Play::new().update(app);
         }

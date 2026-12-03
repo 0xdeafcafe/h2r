@@ -199,6 +199,19 @@ pub fn notice(games: &[&Found], app: &crate::App) -> Option<Notice> {
     }
 }
 
+/// What the grip inspector is asked to do (`play::grip`).
+#[derive(Clone, Debug, PartialEq)]
+pub enum GripOp {
+    /// Read a `vr-grip` file; none names the packaged shotgun's.
+    Open(Option<std::path::PathBuf>),
+    Begin,
+    /// The drag's newest contact, world units.
+    Drag([f32; 3]),
+    End,
+    Undo,
+    Save,
+}
+
 /// A request left for [`super::Play`].
 #[derive(Clone, Debug, PartialEq)]
 pub enum Request {
@@ -231,6 +244,8 @@ pub enum Request {
         carrier: Option<String>,
     },
     Edit(bool),
+    /// The grip inspector (`game.grip`).
+    Grip(GripOp),
     Pause,
     Resume,
     Step(u64),

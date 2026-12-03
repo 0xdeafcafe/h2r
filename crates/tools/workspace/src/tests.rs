@@ -418,6 +418,7 @@ fn a_kind_with_no_builder_stops_by_name() {
             Kind::Kit,
             Kind::TagDelta,
             Kind::Primitives,
+            Kind::VrGrip,
         ]
     );
 }

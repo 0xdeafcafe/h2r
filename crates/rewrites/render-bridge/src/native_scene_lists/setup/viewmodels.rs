@@ -172,7 +172,17 @@ fn extract(
             .and_then(|b| m.u32(b).ok())
             .and_then(|def| set?.weapon_grips.get(&(def as u16)).copied())
     };
-    let grip = measured(right).filter(|_| weapon_root.is_some()).unwrap_or_default();
+    let held = right.and_then(|h| objects.body(m, h).ok())
+        .and_then(|b| m.u32(b).ok())
+        .map(|def| def as u16)
+        .filter(|_| weapon_root.is_some());
+    let stock = held.and_then(|def| set?.weapon_grips.get(&def));
+    // The live edit (`vr.grip.set`) is pinned here, once for the frame's
+    // scene: both eyes walk the rows this extract makes.
+    let grip = match set {
+        Some(set) => hand_pose::pin_grip(&set.map, set.generation, held, stock),
+        None => stock.copied().unwrap_or_default(),
+    };
     let gun = hand_pose::current_grip(&camera, weapon_root.as_ref(), &grip);
     // Slot 1 follows the left controller with its own mirrored grip while the
     // left hand is tracked; otherwise it keeps the right gun's transform.

@@ -1,0 +1,14 @@
+[package]
+format = 1
+id = "vr"
+name = "VR"
+description = "How the right hand holds a weapon in VR."
+
+[credit]
+authors = ["Alexander Forbes-Reed"]
+notes = "Measured from the retail first-person rig."
+
+[[item]]
+kind = "vr-grip"
+source = "grips/shotgun.grip.yaml"
+maps = "all"

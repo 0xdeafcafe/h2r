@@ -35,6 +35,24 @@ watches it, edits it only under the pairing's existing consent
 map, tick and placement beside the link and the picture
 ([agent-api-pairing.md](agent-api/agent-api-pairing.md)).
 
+### The grip edit
+
+The Game panel's **Grip** section edits the contact of the weapon in the right
+hand in a running game, with no rebuild (`play::grip`, `game.grip`). It opens
+`content/vr/grips/shotgun.grip.yaml`, a `vr-grip` item
+([vr-head-look.md](../../extensions/game/vr-head-look.md#editing-the-grip-live)).
+
+| Part | Contract |
+|---|---|
+| Lease | A drag sends `vr.grip.set` through the one session only in Edit (`game.edit {enabled: true}`). In View it moves the shown value and sends nothing. It never equips, never flushes Pending and never turns View into Edit |
+| Drag | One call in flight. Further motion replaces the queued value; the newest is sent on the answer, and the release sends the final value. The calls name the map, the weapon's full path and the generation the last answer gave (`base`) |
+| Undo | One drag is one step. Returning to the item's stock contact sends `vr.grip.reset`; any other step sends `vr.grip.set`. Undo is local in View |
+| Refusal | `stale_generation` adopts the game's generation and sends the newest value once more. Any other refusal stops the queue and shows its reason; the game keeps its last good grip |
+| Save | Writes the package file, keeping its leading comment. It never touches the game; the game's stock stays the measured table until the packaged table is read in a later change |
+
+`game.grip {op}` drives it for agents: `open {path?}`, `begin`, `drag
+{contact_cm: [x, y, z]}`, `end`, `undo`, `save` and `status` ([agent-api-pairing.md](agent-api/agent-api-pairing.md)).
+
 ## How it works
 
 ### Frames

@@ -1961,6 +1961,43 @@ mod setup_tests {
         };
         assert_eq!(extract_rows(None), extract_rows(Some(&measured)));
 
+        // The live grip edit (`vr.grip.set`) is pinned at this extract, for
+        // its map, load and weapon datum alone; reset draws the stock grip.
+        {
+            use native_render::hand_pose::{self, GunHand, Request};
+            let shotgun = r"objects\weapons\rifle\shotgun\shotgun";
+            let datum = equipped.u32(CHILD).unwrap() as u16;
+            let mut here = measured.clone();
+            (here.map, here.generation) = ("a30".into(), 7);
+            hand_pose::publish_weapons("a30", 7, [(shotgun.to_owned(), datum)]);
+            hand_pose::set_gun_hand(Some(GunHand { offset: [0.1, -0.05, 0.0], forward: [1., 0., 0.], up: [0., 0., 1.] }));
+            // The placed gun sets the part's `at_hand` flag, which the retail-rows check above rules out.
+            let rows_at = |set: Option<&crate::native_objects::NativeSet>| {
+                let mut builder = SceneBuilder::default();
+                builder.begin(SceneId::default());
+                builder.open_view(view.key, camera).unwrap();
+                builder.set_aux_depth(toggle).unwrap();
+                append_viewmodels(&equipped, camera, TEST_MOUNTED, &parts, set, &|_, _, _, _, _, _| None, &mut builder).unwrap();
+                let (s, _) = builder.open().unwrap();
+                s.rows.iter().map(|r| r.map(f32::to_bits)).collect::<Vec<_>>()
+            };
+            let request = Request { map: "a30", weapon: shotgun, datum: None, base: None };
+            let stock = rows_at(Some(&here));
+            let applied = hand_pose::set_grip(&request, [-0.2, -0.01, -0.05]).unwrap();
+            let moved = rows_at(Some(&here));
+            assert_ne!(moved, stock, "the pinned contact moves the placed gun");
+            assert_eq!(hand_pose::grip_applied(), applied.generation, "the extract drew the generation set");
+            let mut other_load = here.clone();
+            other_load.generation = 8;
+            assert_eq!(rows_at(Some(&other_load)), stock, "another load draws the measured grip");
+            let mut other_map = here.clone();
+            other_map.map = "b30".into();
+            assert_eq!(rows_at(Some(&other_map)), stock, "another map draws the measured grip");
+            hand_pose::reset_grip(&request).unwrap();
+            assert_eq!(rows_at(Some(&here)), stock, "reset restores the stock rows bit for bit");
+            hand_pose::set_gun_hand(None);
+        }
+
         // Hit on the shield, the arms draw again with the row's first-person
         // impact shader (`+0x80`), in layer 15 at level 0 alone: an item of
         // the view's last layer pass, the base part still in layer 3.

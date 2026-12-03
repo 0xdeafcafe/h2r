@@ -728,6 +728,43 @@ Types `VrScaleReply`, `VrScaleSetParams` in
 `crates/extensions/agent-proto/src/vr.rs`; the methods in
 `crates/extensions/game/src/head_look_glue.rs`.
 
+#### `vr.grip`, `vr.grip.set` and `vr.grip.reset`: the grip contact, live
+
+| Method | Access | Params |
+|---|---|---|
+| `vr.grip` | Read | none |
+| `vr.grip.set` | Act | `{map, weapon, contact: [x, y, z], datum?, base?}` |
+| `vr.grip.reset` | Act | `{map, weapon, datum?, base?}` |
+
+`weapon` is the full `weap` tag path of the weapon in the right hand
+(`objects\weapons\rifle\shotgun\shotgun`), `map` the name `session.status`
+gives, `contact` the contact point in the weapon root's frame in world units
+(centimetres divided by 304.8), `datum` the weapon's tag datum when the caller
+knows it and `base` the generation the caller last saw. `set` and `reset`
+answer `{generation, map, weapon, datum, contact, stock}`: the generation in
+force and the contact the next extract draws (`stock` when it is the measured
+grip). `vr.grip` answers `{generation, applied, map, equipped,
+equipped_weapon, edit}`: `applied` is the generation the newest first-person
+extract drew with, so a change is confirmed by `applied` reaching the reply's
+`generation`. `vr.rig`'s `gun.grip_generation` is the same number for the
+frame the rig read.
+
+A refusal is `REFUSED` (11) with `data.reason`: `lease` (not a solo game, or a
+Live session), `map`, `weapon` (no such weapon in the map, or no stock grip),
+`datum`, `not_equipped` (the call never equips), `stale_generation` (`data.generation`
+is the one in force) or, as `INVALID_PARAMS`, a contact that is not three finite
+numbers. A refused call changes nothing. The edit is presentation only: the
+shot's ray does not read it ([vr-head-look.md, "Editing the grip live"](../game/vr-head-look.md#editing-the-grip-live)).
+Types in `crates/extensions/agent-proto/src/vr_grip.rs`, the methods in
+`crates/extensions/game/src/vr_grip.rs`, the table in
+`crates/rewrites/native-render/src/hand_pose/edit.rs`.
+
+```sh
+h2 agent vr.grip
+h2 agent vr.grip.set '{"map":"a30","weapon":"objects\\weapons\\rifle\\shotgun\\shotgun","contact":[-0.12,-0.013,-0.036]}'
+h2 agent vr.grip.reset '{"map":"a30","weapon":"objects\\weapons\\rifle\\shotgun\\shotgun"}'
+```
+
 #### `vr.projection` live headset projection
 
 | Method | Access | Params |

@@ -430,10 +430,63 @@ impl PlayUi {
             if !p.reload.is_empty() {
                 ui.text_colored(theme::WARN, format!("Needs Play again: {:?}", p.reload));
             }
+            self.grip(ui, app);
         }
         // The script editor's last reload into this game (ui::rules).
         if let Some((tone, line)) = app.rules.reload_line() {
             ui.text_colored(theme::reload_colour(tone), line);
+        }
+    }
+
+    /// The grip inspector: the equipped weapon's contact, root-local
+    /// centimetres, drawn in the game as it is dragged
+    /// (docs/apps/studio/game-view.md, "The grip edit").
+    fn grip(&mut self, ui: &Ui, app: &mut App) {
+        use play::grip::{CM_PER_UNIT, Outcome};
+        ui.separator();
+        ui.text("Grip");
+        if !self.play.grip.is_open() {
+            if ui.button("Open the shotgun grip") {
+                self.play.request(Request::Grip(play::pair::GripOp::Open(None)));
+            }
+            return;
+        }
+        ui.text_disabled(self.play.grip.weapon().unwrap_or_default());
+        let mut cm = self.play.grip.contact_cm();
+        let (mut changed, mut active, mut done) = (false, false, false);
+        for (i, axis) in ["Forward", "Left", "Up"].into_iter().enumerate() {
+            ui.set_next_item_width(220.0);
+            changed |= ui.slider_config(format!("{axis} (cm)##grip-{i}"), -80.0, 80.0).build(&mut cm[i]);
+            active |= ui.is_item_active();
+            done |= ui.is_item_deactivated_after_edit();
+        }
+        if active {
+            self.play.grip_begin_drag();
+        }
+        if changed {
+            self.play.grip_drag(app, cm.map(|c| c / CM_PER_UNIT));
+        }
+        if done {
+            self.play.grip_end_drag(app);
+        }
+        {
+            let _disabled = ui.begin_disabled_with_cond(!self.play.grip.can_undo());
+            if ui.button("Undo##grip") {
+                self.play.grip_undo(app);
+            }
+        }
+        ui.same_line();
+        {
+            let _disabled = ui.begin_disabled_with_cond(!self.play.grip.dirty());
+            if ui.button("Save##grip") {
+                self.play.request(Request::Grip(play::pair::GripOp::Save));
+            }
+        }
+        match self.play.grip.outcome() {
+            Outcome::Local(why) => ui.text_disabled(format!("Not sent: {why}")),
+            Outcome::Sent => ui.text_disabled("Sent"),
+            Outcome::Applied(generation) => ui.text(format!("In the game: generation {generation}")),
+            Outcome::Refused(why) => ui.text_colored(theme::WARN, why),
         }
     }
 

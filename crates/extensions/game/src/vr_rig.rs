@@ -132,6 +132,7 @@ fn from_renderer(r: &mut VrRigReply, assisted: bool) {
             from_weapon: g.from_weapon,
             retail_grip_world: g.retail_grip_world,
             placed_grip_world: g.placed_grip_world,
+            grip_generation: g.grip_generation,
         });
     }
 }

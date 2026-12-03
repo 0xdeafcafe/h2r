@@ -1,8 +1,10 @@
 //! The retail first-person rig placed at the controller grip, with the physical muzzle offset preserved.
 
 mod defaults;
+mod edit;
 mod placement;
 pub use defaults::measured_grip;
+pub use edit::{Applied, Refusal, Request, Status, applied as grip_applied, pin as pin_grip, publish_map as publish_weapons, reset as reset_grip, set as set_grip, status as grip_status};
 pub use placement::{place, Anchors, ArmPolicy, Grip, Kind, LeftGun, Placement, Side};
 
 use std::sync::Mutex;
@@ -69,6 +71,8 @@ pub struct LastGun {
     pub from_weapon: bool,
     pub retail_grip_world: [f32; 3],
     pub placed_grip_world: [f32; 3],
+    /// The grip table's generation the extract drew with ([`grip_applied`]); 0 before one.
+    pub grip_generation: u64,
 }
 
 /// The transform the newest extract applied, with its inputs; `None` with
@@ -85,6 +89,7 @@ pub fn last_gun() -> Option<LastGun> {
         from_weapon,
         retail_grip_world: grip.position,
         placed_grip_world: x.point(grip.position),
+        grip_generation: grip_applied(),
     })
 }
 

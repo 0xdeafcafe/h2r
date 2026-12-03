@@ -84,6 +84,13 @@ const METHODS: &[MethodDef] = &[
         r#"{"enabled":true}"#,
     ),
     def(
+        m::GAME_GRIP,
+        "The grip inspector: open a `vr-grip` file, drag its contact through the one game session (vr.grip.set; only in Edit, never equips, never flushes Pending), undo (vr.grip.reset at the stock contact), save the package file. `status` answers the inspector's state: contact, generation and what the game last answered",
+        r#"{"op":"open|begin|drag|end|undo|save|status","path?":"string","contact_cm?":"[number, number, number]"}"#,
+        r#"{"requested":"boolean"} or the inspector's state for status"#,
+        r#"{"op":"status"}"#,
+    ),
+    def(
         m::GAME_CONTROL,
         "Pause, step or resume through the editor's game link. Needs the window or --serve",
         r#"{"action":"string","ticks?":"integer"}"#,
@@ -249,6 +256,32 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
             let mut result = enqueue(app, Request::Edit(enabled))?;
             result["mode"] = json!(if enabled { "edit" } else { "view" });
             Ok(result)
+        }
+        m::GAME_GRIP => {
+            use crate::play::grip::CM_PER_UNIT;
+            use crate::play::pair::GripOp;
+            let op = match p.str("op")? {
+                "status" => {
+                    return Ok(need_window(app)?.0["grip"].clone());
+                }
+                "open" => GripOp::Open(p.opt_str("path")?.map(std::path::PathBuf::from)),
+                "begin" => GripOp::Begin,
+                "drag" => {
+                    let cm = p
+                        .get("contact_cm")
+                        .and_then(Value::as_array)
+                        .filter(|a| a.len() == 3)
+                        .and_then(|a| a.iter().map(Value::as_f64).collect::<Option<Vec<_>>>())
+                        .filter(|a| a.iter().all(|c| c.is_finite()))
+                        .ok_or_else(|| err(code::INVALID_PARAMS, "contact_cm must be three finite numbers"))?;
+                    GripOp::Drag([0, 1, 2].map(|i| cm[i] as f32 / CM_PER_UNIT))
+                }
+                "end" => GripOp::End,
+                "undo" => GripOp::Undo,
+                "save" => GripOp::Save,
+                _ => return Err(err(code::INVALID_PARAMS, "op must be open, begin, drag, end, undo, save or status")),
+            };
+            enqueue(app, Request::Grip(op))
         }
         m::GAME_CONTROL => {
             let req = match (p.str("action")?, p.get("ticks")) {

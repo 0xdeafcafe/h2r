@@ -82,6 +82,17 @@ One game session per Studio instance, launched or connected ([game-view.md](../g
   game, an open map or a pause returns `REFUSED` when that requirement
   is missing. The pill's **Open** action uses the normal map selection
   path (`doc.open {map}` for a map in the source).
+- **Grip inspector.** `game.grip {op}` queues one step of the Game panel's
+  Grip section ([game-view.md](../game-view.md#the-grip-edit)): `open {path?}`
+  reads a `vr-grip` file (default `content/vr/grips/shotgun.grip.yaml` found
+  upward from the working directory), `begin` and `end` bracket a drag (one undo
+  step), `drag {contact_cm: [x, y, z]}` shows and sends the newest value
+  (`vr.grip.set`, in Edit only), `undo` steps back (`vr.grip.reset` at the stock
+  contact), `save` writes the file and `status` reads `{open, path, weapon,
+  contact_cm, stock_cm, dirty, generation, undo, sending, outcome}` where
+  `outcome.state` is `local` (nothing sent, with `why`), `sent`, `applied`
+  (with `generation`) or `refused` (with `why`). Steps answer `{"requested":true}`
+  and take effect on the next editor frame.
 - **Live tag editing.** Pairing starts in View. Play starts the editor's own
   copy in Edit. `game.edit` returns the requested `mode` or `REFUSED` with
   the reason. The editor checks the loaded file checksum, epoch and session
