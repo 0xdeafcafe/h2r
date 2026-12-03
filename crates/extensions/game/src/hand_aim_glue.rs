@@ -129,11 +129,14 @@ fn apply<M: Gm>(
 #[derive(Default)]
 struct State {
     aim: HandAim,
+    /// The right hand's soft snap (one per aiming hand).
+    snap: input::hand_snap::SoftSnap,
     last: Option<Instant>,
 }
 
 fn release(st: &mut State, live: &AtomicBool) {
     st.aim.stop();
+    st.snap.reset();
     st.last = None;
     live.store(false, Ordering::Relaxed);
     #[cfg(feature = "gpu")]
@@ -281,6 +284,14 @@ fn tick(c: &hooks::TickCtx, st: &mut State, live: &AtomicBool) {
         d
     };
     let out = yaw.map(|yaw| st.aim.step(&Frame { game_yaw: yaw, ..frame }, trace));
+    // Soft snap: the written facing leans toward the shot assist's target.
+    let out = out.map(|mut o| {
+        let target = crate::aim_hit::assist_target(&*m, unit).ok().flatten().map(|p| input::hand_aim::angles(eye, p));
+        let (dy, dp) = st.snap.step(dt, (o.yaw, o.pitch), target);
+        o.yaw += dy;
+        o.pitch += dp;
+        o
+    });
     let limits = crate::touch_glue::pitch_limits(&*m, pc);
     let out = out.filter(|out| crate::touch_glue::face(&mut *m, pc, out.yaw, out.pitch));
     let record = Last {

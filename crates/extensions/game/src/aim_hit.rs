@@ -172,6 +172,23 @@ pub struct Shot {
     pub assisted: bool,
 }
 
+/// Where the shot assist's target stands (its eye, or its position), world
+/// units: the candidate hand aim's soft snap leans toward. `None` when the
+/// unit has no target or its score is 0.
+pub fn assist_target(mem: &dyn GuestMemory, unit_handle: DatumHandle) -> Result<Option<[f32; 3]>, MemFault> {
+    let Some((_, body)) = objects::get(mem, unit_handle)? else { return Ok(None) };
+    let target = DatumHandle(mem.u32(body.addr + Unit::SHOT_ASSIST_TARGET.offset)?);
+    let score = mem.f32(body.addr + Unit::SHOT_ASSIST_SCORE.offset)?;
+    if target.0 == u32::MAX || target.0 == 0 || !score.is_finite() || score <= 0.0 {
+        return Ok(None);
+    }
+    let Some((_, tbody)) = objects::get(mem, target)? else { return Ok(None) };
+    Ok(Some(match crate::h1_hud_text::weapon::origin::eye(mem, target)? {
+        Some(p) => p,
+        None => tbody.position(mem)?,
+    }))
+}
+
 pub fn shot(mem: &dyn GuestMemory, user: u32) -> Result<Option<Shot>, MemFault> {
     let base = mem.u32(crate::touch_glue::PLAYER_CONTROL)?;
     if base == 0 {

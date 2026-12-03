@@ -689,6 +689,21 @@ meet at the hit point `P` (the convergence above), so the muzzle, the reticle
 and the bullet's landing are the one point `P` unless the assist bends the
 shot, and then the reticle shows the bend.
 
+### Soft snap
+
+Near an enemy the aim the game uses leans toward it, as a spring, and lets
+go smoothly when the hand moves away (`input::hand_snap`, called from
+`hand_aim_glue::tick` after `HandAim::step`). The written yaw and pitch
+bend, so the bullet goes where the reticle is.
+
+| Topic | Rule |
+|---|---|
+| Candidate | the unit's shot-assist target (`aim_hit::assist_target`: `Unit::SHOT_ASSIST_TARGET` with a score above 0), which retail picks by the weapon's autoaim angle and range; no target, no lean. Its eye (or position) is the point |
+| Pull | `hand_snap::pull(angle)`: the angle is between the raw hand aim and the target from the unit's eye; smoothstep from 1 at the centre to 0 at `CONE_DEG` (4 degrees), 0 beyond. Measured from the raw hand aim, not the leaned one, so leaning does not tighten the pull |
+| Spring | per axis, a critically damped spring on the lean toward `pull * (target - raw)`, `TIME_CONSTANT` 80 ms, integrated exactly per tick: no overshoot from rest, and the lean decays to 0 the same way once the target is gone or the hand leaves the cone |
+| Per hand | `SoftSnap` is one hand's spring; hand aim holds the right hand's (the left weapon's shot shares the right aim, [Dual wield](#dual-wield)), reset when hand aim releases |
+| Retail's bend | the shot aim's own blend toward the target by the assist score stays on top, and the reticle (`aim_hit::point`) shows both |
+
 ### The gun at the hand
 
 Render only (`native_render::hand_pose`; the guest's first-person pose, the

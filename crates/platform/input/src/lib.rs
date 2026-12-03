@@ -36,6 +36,7 @@ pub mod forge;
 pub mod gamepad;
 pub mod haptics;
 pub mod hand_aim;
+pub mod hand_snap;
 pub mod hands;
 pub mod head_look;
 pub mod host;
