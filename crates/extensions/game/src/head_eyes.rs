@@ -749,7 +749,10 @@ mod encoder {
     use std::thread;
     use std::time::Duration;
 
-    use super::{BROKEN, Codec, GAP, Profile, START_CODE, has_slice, push_as, split_units, stamp};
+    use super::{
+        BROKEN, Codec, GAP, IMMERSIVE_SETTINGS, ImmersiveSettings, Profile, START_CODE, has_slice,
+        push_as, split_units, stamp,
+    };
     use crate::render_record::RenderRecord;
     use std::collections::VecDeque;
     use std::sync::Mutex;
@@ -1284,7 +1287,7 @@ mod encoder {
 
         #[test]
         fn the_immersive_stream_says_its_colour_in_the_vui_and_takes_nv12_as_it_is() {
-            let args = immersive_args((4096, 2304), DEFAULT_IMMERSIVE_MBPS);
+            let args = immersive_args((4096, 2304), crate::head_eyes::DEFAULT_IMMERSIVE_MBPS);
             // The renderer's pass converts (BT.709, limited range, the
             // tags below): the sidecar takes NV12 and runs no filter.
             assert_eq!(arg_after(&args, "-pix_fmt"), "nv12", "1.5 bytes a pixel down the pipe");
