@@ -135,9 +135,9 @@ seconds enough room for the RPC timeout, which is in milliseconds.
 lab_id=0007
 h2 lab status --host "$lab_host"
 h2 lab agent --host "$lab_host" "$lab_id" session.methods
-h2 lab agent --host "$lab_host" "$lab_id" wait \
+h2 lab agent --host "$lab_host" "$lab_id" when \
   '{"phase":"gameplay","map_ticks":30}' 120000 --timeout 130
-h2 lab agent --host "$lab_host" "$lab_id" session.status
+h2 lab agent --host "$lab_host" "$lab_id" session.status   # once; never in a loop
 h2 lab agent --host "$lab_host" "$lab_id" render.stats
 ```
 

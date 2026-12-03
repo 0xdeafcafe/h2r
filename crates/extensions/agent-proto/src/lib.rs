@@ -140,6 +140,9 @@ pub mod method {
     pub const RESUME: &str = "session.resume";
     pub const STEP: &str = "session.step";
     pub const WAIT: &str = "session.wait";
+    /// `session.wait` under another name, with the timeout required
+    /// (`timeout_ms` or `timeout_ticks`).
+    pub const WHEN: &str = "session.when";
     pub const SUBSCRIBE: &str = "session.subscribe";
     pub const WORLD_COUNT: &str = "world.count";
     pub const WORLD_QUERY: &str = "world.query";
@@ -165,6 +168,7 @@ pub mod method {
         RESUME,
         STEP,
         WAIT,
+        WHEN,
         SUBSCRIBE,
         WORLD_COUNT,
         WORLD_QUERY,

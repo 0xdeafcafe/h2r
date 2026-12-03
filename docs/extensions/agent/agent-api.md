@@ -24,7 +24,7 @@ connection to hold `session.claim`.
 
 | Method | Access | Section |
 |---|---|---|
-| `session.status`, `methods`, `claim`, `release`, `wait`, `subscribe` | read | [`session`](agent-api-session.md#session-what-is-running-and-its-clock) |
+| `session.status`, `methods`, `claim`, `release`, `wait`, `when`, `subscribe` | read | [`session`](agent-api-session.md#session-what-is-running-and-its-clock) |
 | `session.takeover_info`, `takeover_status` | read | [Lab consent](agent-api-session.md#lab-consent) |
 | `session.request_takeover` | act | [Lab consent](agent-api-session.md#lab-consent) |
 | `live.subscribe`, `live.status`, `live.close` | read | [Live mirror](agent-api-session.md#live-mirror) |
@@ -265,7 +265,7 @@ answers.
 
 | Answers | Refuses |
 |---|---|
-| `session.status`, `methods`, `claim`, `release`, `resume`, `wait`, `subscribe` | `session.pause`, `session.step`: the page's step loop can't hold the game inside a tick; read at ticks with `session.wait` |
+| `session.status`, `methods`, `claim`, `release`, `resume`, `wait`, `when`, `subscribe` | `session.pause`, `session.step`: the page's step loop can't hold the game inside a tick; read at ticks with `session.wait` |
 | `world.count`, `query`, `object`, `breakable` | `render.*`, `frame.*`: captures and frame records are files or GPU readbacks; no screenshot yet |
 | `input.pad`, `release`, `state`, `route`, `route.status`, `route.stop` | `input.record`, `replay`, `stop`, `list`, `log.read`, `trace.*`, `flight.*`, and `profile.*` but `profile.trips`, `profile.faults` and `profile.stores`: files |
 | `sim.*`, `hs.*`, `ui.*`, `ai.*`, `pools.*`, `havok.*`, `collision.*`, `anim.*`, `actors.*`, `net.*`, `firefight.*`, `cheat.*`, `player.*` | `state.*`: machine snapshots are boot's |

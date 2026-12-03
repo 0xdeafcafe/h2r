@@ -67,6 +67,7 @@ object count, byte rate and capture timings.
 | `session.methods` | none | every method this process answers |
 | `session.claim`, `session.release` | none | take or give up control; closing the connection releases it |
 | `session.wait` | `{until, timeout_ticks?, timeout_ms?}` | `{at, ticks}` once every field of `until` holds |
+| `session.when` | `{until, timeout_ticks?, timeout_ms?}`, one timeout required | `session.wait` under another name; refused with `INVALID_PARAMS` without a timeout |
 | `session.subscribe` | `{events: ["phase","map","bsp","pause"]}` | then `event` notifications: `phase {from,to}`, `map {from,to}`, `bsp {from,to}`, `paused`, `resumed {why: request, timeout or released}` |
 | `session.takeover_info` | none | `{window, pid}`, whether the game has a window and its process id |
 | `session.request_takeover` | `{ask?, requester, name, operation, builds_image, source, level, own_data, estimate_seconds, timeout_seconds}` | `{id}` for the consent prompt, or for the running job's question with `"ask": "running"` |
@@ -87,7 +88,10 @@ h2 agent wait '{"phase":"gameplay","map_ticks":30}' 5000
 h2 agent watch phase map          # events until interrupted
 ```
 
-`session.wait` replaces every "sleep and screenshot" loop. Switches do not
+`session.wait` replaces every "sleep and screenshot" loop. Never poll
+`session.status` until something changes: ask once with `session.when`
+(`h2 agent when '<until>' <timeout_ms>`), which is `session.wait` with the
+timeout required (`crates/extensions/agent/src/exec.rs`). Switches do not
 change through `features.list`; live changes go through [`render.toggle`](agent-api-edit.md#edit-and-hot-render-live-tag-and-shader-changes)
 and [`cheat.set`](agent-api-edit.md#menu-methods-settings-perf-overlay-cheats).
 

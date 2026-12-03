@@ -906,6 +906,15 @@ fn parse_call(words: &[String]) -> Result<(String, Value)> {
             extra(3)?;
             return Ok((method::WAIT.into(), p));
         }
+        "when" => {
+            let until = json_arg(arg)?;
+            if until.is_null() || words.len() < 3 {
+                bail!("when needs a JSON condition and a timeout in ms, e.g. when '{{\"phase\":\"gameplay\"}}' 60000");
+            }
+            let p = json!({ "until": until, "timeout_ms": number(words.get(2), "when's timeout")? });
+            extra(3)?;
+            return Ok((method::WHEN.into(), p));
+        }
         m if m.contains('.') => {
             extra(2)?;
             return Ok((m.into(), json_arg(arg)?));
@@ -975,6 +984,14 @@ mod tests {
                 json!({"until": {"phase": "gameplay"}, "timeout_ms": 9000})
             )
         );
+        assert_eq!(
+            c(r#"when {"phase": "gameplay"} 9000"#),
+            (
+                "session.when".into(),
+                json!({"until": {"phase": "gameplay"}, "timeout_ms": 9000})
+            )
+        );
+        assert!(parse_call(&words(r#"when {"phase": "gameplay"}"#)).is_err());
         assert_eq!(
             c(r#"world.query {"limit": 1}"#),
             ("world.query".into(), json!({"limit": 1}))

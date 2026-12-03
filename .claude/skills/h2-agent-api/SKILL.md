@@ -64,11 +64,14 @@ h2 agent session.status
 h2 agent --timeout 65 session.wait \
   '{"until":{"phase":"gameplay","map_ticks":30},"timeout_ms":60000}'
 h2 agent wait '{"ticks":30}' 5000
+h2 agent when '{"phase":"gameplay"}' 60000   # wait, timeout required
 h2 agent watch phase map
 ```
 
 Use `session.wait` for the phase or tick you need before reading state or
-acting. All fields under `until` must hold. `tick` is a target tick,
+acting. Never poll `session.status` in a loop: ask once with `when`
+(`session.when`, `session.wait` with the timeout required), which the lane
+hook allows where it refuses the word `wait`. All fields under `until` must hold. `tick` is a target tick,
 `ticks` counts forward from when the wait begins, and `map_ticks` counts
 from map activation. Add `map` when a transition to a specific map
 matters. Use `present` to wait on rendered frames. Use `timeout_ms` to

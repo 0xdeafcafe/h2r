@@ -622,6 +622,26 @@ fn waits_settle_on_ticks_conditions_and_limits() {
 }
 
 #[test]
+fn when_is_wait_with_the_timeout_required() {
+    let a = Agent::new();
+    let (c, rx) = client(&a);
+    let mut g = level();
+    ask(&a, c, 1, method::WHEN, json!({"until": {"ticks": 2}}));
+    ask(&a, c, 2, method::WHEN, json!({"until": {"ticks": 2}, "timeout_ticks": 9}));
+    ask(&a, c, 3, method::WHEN, json!({"until": {"map": "nowhere"}, "timeout_ticks": 1}));
+    for _ in 0..5 {
+        a.on_tick(&mut g);
+    }
+    let mut got: Vec<Value> = rx.try_iter().map(|l| serde_json::from_str(&l).unwrap()).collect();
+    got.sort_by_key(|v| v["id"].as_i64());
+    assert_eq!(got.len(), 3, "{got:?}");
+    // Without a timeout it is refused.
+    assert_eq!((got[0]["id"].clone(), got[0]["error"]["code"].clone()), (json!(1), json!(code::INVALID_PARAMS)));
+    assert_eq!((got[1]["id"].clone(), got[1]["result"]["ticks"].clone()), (json!(2), json!(2)));
+    assert_eq!((got[2]["id"].clone(), got[2]["error"]["code"].clone()), (json!(3), json!(code::TIMEOUT)));
+}
+
+#[test]
 fn a_wall_clock_timeout_fires_between_slices() {
     let a = Agent::new();
     let (c, rx) = client(&a);

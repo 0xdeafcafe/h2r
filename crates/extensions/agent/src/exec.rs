@@ -1728,11 +1728,17 @@ impl State {
                 }
                 return None;
             }
-            method::WAIT => {
+            method::WAIT | method::WHEN => {
                 let wp = match params::<WaitParams>(p) {
                     Ok(wp) => wp,
                     Err(e) => return Some(Err(e)),
                 };
+                if req.method == method::WHEN && wp.timeout_ms.is_none() && wp.timeout_ticks.is_none() {
+                    return Some(Err(RpcError::new(
+                        code::INVALID_PARAMS,
+                        "session.when needs timeout_ms or timeout_ticks",
+                    )));
+                }
                 if wp.until.is_empty() {
                     return Some(Err(RpcError::new(
                         code::INVALID_PARAMS,
