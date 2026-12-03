@@ -177,7 +177,10 @@ fn chase_swing(c: &hooks::TickCtx) {
 /// stub distance.
 #[cfg(feature = "gpu")]
 fn reticle_point(c: &hooks::TickCtx) {
-    if !native_render::immersive::present() {
+    // With hand aim live its row writes the point after it sets the facing;
+    // a second write here, cast along the previous facing, made the reticle
+    // alternate between two points while the hand moved.
+    if !native_render::immersive::present() || native_render::immersive::rig_active() {
         return;
     }
     let point = crate::aim_hit::point(&mut c.memory(), 0);
