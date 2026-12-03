@@ -1470,13 +1470,19 @@ pub struct GpuStageRow {
     pub mirrored: bool,
     /// Frames it was measured in.
     pub frames: usize,
-    /// Its time summed over the window divided by every frame of the
+    /// Its own time (what it adds to the frame after the passes ahead of
+    /// it end) summed over the window and divided by every frame of the
     /// window: what it costs a frame on average. Rows are sorted by it.
     pub per_frame_us: f64,
     /// `per_frame_us` as a percentage of the mean frame span.
     pub share_pct: f64,
-    /// Per frame it ran in (a stage that runs twice in a frame sums).
+    /// Its own time per frame it ran in (a stage that runs twice in a
+    /// frame sums).
     pub us: UsStats,
+    /// Its first pass's start to its last pass's end per frame it ran in.
+    /// A tile GPU starts a pass's vertex work while the passes ahead of it
+    /// still run, so this overlaps other stages.
+    pub span_us: UsStats,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub passes: Vec<GpuPassRow>,
 }
@@ -1487,9 +1493,12 @@ pub struct GpuPassRow {
     pub label: String,
     /// Passes with this label per frame the stage ran in.
     pub count: f64,
+    /// Own time, as the stage's.
     pub per_frame_us: f64,
-    /// Per frame it ran in, its passes summed.
+    /// Per frame it ran in, its passes' own time summed.
     pub us: UsStats,
+    /// Start to end, summed over its passes, over every frame of the window.
+    pub span_per_frame_us: f64,
 }
 
 /// Work that was recorded but has no time, and why.
@@ -1531,8 +1540,9 @@ pub struct GpuProfileStats {
     pub frames: usize,
     /// The frame's first timestamp to its last.
     pub frame_gpu_us: UsStats,
-    /// Of the span, the time some measured stage covers, and the rest:
-    /// work no pass stamped (copies, clears on Metal) or the GPU waiting.
+    /// Of the span, the time stamped passes account for (the stages' own
+    /// times summed), and the rest: work no pass stamped (copies, clears on
+    /// Metal) or the GPU idle, waiting for the next submit.
     pub covered_us: UsStats,
     pub uncovered_us: UsStats,
     pub stages: Vec<GpuStageRow>,
@@ -1757,6 +1767,7 @@ mod tests {
             per_frame_us: 900.0,
             share_pct: 45.0,
             us: UsStats { mean: 900.0, p50: 880.0, p95: 990.0, p99: 990.0, max: 990.0 },
+            span_us: UsStats { mean: 1200.0, p50: 1100.0, p95: 1300.0, p99: 1300.0, max: 1300.0 },
             passes: Vec::new(),
         };
         let g = GpuProfile {

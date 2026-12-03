@@ -225,7 +225,7 @@ impl Smaa {
                 ],
             })
         };
-        let mut pass = |label: &str, pipeline: &wgpu::RenderPipeline, group: &wgpu::BindGroup, to: &wgpu::TextureView, clear: bool| {
+        let mut pass = |label: &'static str, pipeline: &wgpu::RenderPipeline, group: &wgpu::BindGroup, to: &wgpu::TextureView, clear: bool| {
             let load = if clear { wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT) } else { wgpu::LoadOp::Load };
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some(label),
@@ -236,7 +236,7 @@ impl Smaa {
                     ops: wgpu::Operations { load, store: wgpu::StoreOp::Store },
                 })],
                 depth_stencil_attachment: None,
-                timestamp_writes: gfx::timing::pass_stamps("smaa").render(),
+                timestamp_writes: gfx::timing::pass_stamps(label).render(),
                 occlusion_query_set: None,
                 multiview_mask: None,
             });

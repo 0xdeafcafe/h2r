@@ -3,7 +3,7 @@
 //! (`gfx::timing`), armed for the window and read back as the agent's
 //! plain frames.
 
-use agent::gpu::{GpuDrain, GpuFrame, GpuSource, GpuStage};
+use agent::gpu::{GpuDrain, GpuFrame, GpuPass, GpuSource, GpuStage};
 use gfx::timing::{self, Source, StageTimes};
 
 /// The process's renderers, through `gfx::timing`'s arming and history.
@@ -35,13 +35,13 @@ impl GpuSource for RendererGpu {
     }
 }
 
-/// A timed frame as the agent reads it.
+/// A timed frame as the agent reads it: covered is the stages' own time.
 pub fn frame(t: &StageTimes) -> GpuFrame {
     GpuFrame {
         frame: t.frame,
         private: t.source == Source::Private,
         span_ns: t.span_ns,
-        covered_ns: t.covered_nanos(),
+        covered_ns: t.own_nanos(),
         stages: t
             .stages
             .iter()
@@ -51,7 +51,8 @@ pub fn frame(t: &StageTimes) -> GpuFrame {
                 stage: s.key.stage,
                 mirrored: s.key.mirrored,
                 nanos: s.nanos.clone(),
-                passes: s.passes.iter().map(|p| (p.label, p.nanos)).collect(),
+                own_ns: s.own_ns,
+                passes: s.passes.iter().map(|p| GpuPass { label: p.label, nanos: p.nanos, own_ns: p.own_ns }).collect(),
             })
             .collect(),
     }
@@ -63,7 +64,7 @@ mod tests {
     use gfx::timing::{PassTime, StageKey, StageTime};
 
     #[test]
-    fn a_timed_frame_keeps_its_source_span_cover_and_passes() {
+    fn a_timed_frame_keeps_its_source_span_own_time_and_passes() {
         let key = StageKey { stage: "water", view: 0, slot: "transparents", mirrored: true };
         let t = StageTimes {
             frame: 4,
@@ -75,14 +76,22 @@ mod tests {
                     key,
                     nanos: Ok(300),
                     start_ns: Some(100),
-                    passes: vec![PassTime { label: "water", start_ns: 100, nanos: 300 }],
+                    passes: vec![PassTime { label: "water", start_ns: 100, nanos: 300, own_ns: 250 }],
+                    own_ns: Some(250),
                 },
-                StageTime { key: StageKey::frame("copy"), nanos: Err("a copy".into()), start_ns: None, passes: vec![] },
+                StageTime {
+                    key: StageKey::frame("copy"),
+                    nanos: Err("a copy".into()),
+                    start_ns: None,
+                    passes: vec![],
+                    own_ns: None,
+                },
             ],
         };
         let f = frame(&t);
-        assert_eq!((f.frame, f.private, f.span_ns, f.covered_ns), (4, true, Some(900), 300));
-        assert_eq!(f.stages[0].passes, [("water", 300)]);
+        assert_eq!((f.frame, f.private, f.span_ns, f.covered_ns), (4, true, Some(900), 250));
+        assert_eq!(f.stages[0].passes, [GpuPass { label: "water", nanos: 300, own_ns: 250 }]);
+        assert_eq!(f.stages[0].own_ns, Some(250));
         assert!(f.stages[0].mirrored);
         assert_eq!(f.stages[1].slot, "frame");
         assert_eq!(f.stages[1].nanos, Err("a copy".into()));

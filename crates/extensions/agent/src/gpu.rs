@@ -22,8 +22,22 @@ pub struct GpuStage {
     pub mirrored: bool,
     /// Its first pass's start to its last pass's end, or why it has none.
     pub nanos: Result<u64, String>,
-    /// Each pass that wrote both timestamps: its label and length.
-    pub passes: Vec<(&'static str, u64)>,
+    /// What it adds to the frame: its passes after the passes ahead of
+    /// them ended (`gfx::timing::StageTime::own_ns`).
+    pub own_ns: Option<u64>,
+    /// Each pass that wrote both timestamps: its label, start to end, and
+    /// own time.
+    pub passes: Vec<GpuPass>,
+}
+
+/// One pass of a timed stage.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GpuPass {
+    pub label: &'static str,
+    /// Its start to its end.
+    pub nanos: u64,
+    /// The part of it after every pass begun before it had ended.
+    pub own_ns: u64,
 }
 
 /// A timed frame, as the renderer read it back.
@@ -35,7 +49,8 @@ pub struct GpuFrame {
     pub private: bool,
     /// First timestamp to last.
     pub span_ns: Option<u64>,
-    /// Of the span, the time some measured stage covers.
+    /// Of the span, the time stamped passes account for: the sum of the
+    /// stages' own times.
     pub covered_ns: u64,
     pub stages: Vec<GpuStage>,
 }
@@ -109,10 +124,26 @@ fn name(k: &Key) -> String {
 
 #[derive(Default)]
 struct StageSum {
-    /// Per frame it ran in: its time (a key twice in a frame sums).
+    /// Per frame it ran in: its own time (a key twice in a frame sums).
     per_frame: Vec<u64>,
-    /// Per pass label: per frame it ran in, its count and time.
-    passes: BTreeMap<&'static str, Vec<(u64, u64)>>,
+    /// Per frame it ran in: its start to end.
+    spans: Vec<u64>,
+    /// Per pass label: per frame it ran in, its count, own time and span.
+    passes: BTreeMap<&'static str, Vec<PassSum>>,
+}
+
+#[derive(Clone, Copy, Default)]
+struct PassSum {
+    count: u64,
+    own: u64,
+    span: u64,
+}
+
+#[derive(Default)]
+struct FrameStage {
+    own: u64,
+    span: u64,
+    passes: BTreeMap<&'static str, PassSum>,
 }
 
 /// The window's frames of `p.source`, summed per stage (sorted by what
@@ -131,17 +162,19 @@ pub fn summarise(frames: &[GpuFrame], p: &Summary) -> GpuProfileStats {
     let mut sums: BTreeMap<Key, StageSum> = BTreeMap::new();
     let mut unmeasured: BTreeMap<(Key, String), usize> = BTreeMap::new();
     for f in &frames {
-        let mut this: BTreeMap<Key, (u64, BTreeMap<&'static str, (u64, u64)>)> = BTreeMap::new();
+        let mut this: BTreeMap<Key, FrameStage> = BTreeMap::new();
         let mut missing: BTreeMap<(Key, String), ()> = BTreeMap::new();
         for s in &f.stages {
             match &s.nanos {
                 Ok(ns) => {
                     let e = this.entry(key(s)).or_default();
-                    e.0 += ns;
-                    for (label, ns) in &s.passes {
-                        let pe = e.1.entry(label).or_default();
-                        pe.0 += 1;
-                        pe.1 += ns;
+                    e.own += s.own_ns.unwrap_or(0);
+                    e.span += ns;
+                    for pass in &s.passes {
+                        let pe = e.passes.entry(pass.label).or_default();
+                        pe.count += 1;
+                        pe.own += pass.own_ns;
+                        pe.span += pass.nanos;
                     }
                 }
                 Err(why) => {
@@ -149,10 +182,11 @@ pub fn summarise(frames: &[GpuFrame], p: &Summary) -> GpuProfileStats {
                 }
             }
         }
-        for (k, (ns, passes)) in this {
+        for (k, fs) in this {
             let sum = sums.entry(k).or_default();
-            sum.per_frame.push(ns);
-            for (label, v) in passes {
+            sum.per_frame.push(fs.own);
+            sum.spans.push(fs.span);
+            for (label, v) in fs.passes {
                 sum.passes.entry(label).or_default().push(v);
             }
         }
@@ -177,15 +211,17 @@ pub fn summarise(frames: &[GpuFrame], p: &Summary) -> GpuProfileStats {
                 per_frame_us: per_window(total),
                 share_pct: if mean_span > 0.0 { (total as f64 / n as f64 / mean_span * 1000.0).round() / 10.0 } else { 0.0 },
                 us: stats(sum.per_frame),
+                span_us: stats(sum.spans),
                 passes: if p.passes {
                     let mut rows: Vec<GpuPassRow> = sum
                         .passes
                         .into_iter()
                         .map(|(label, v)| GpuPassRow {
                             label: label.into(),
-                            count: ((v.iter().map(|(c, _)| c).sum::<u64>() as f64 / ran.max(1) as f64) * 100.0).round() / 100.0,
-                            per_frame_us: per_window(v.iter().map(|(_, ns)| ns).sum()),
-                            us: stats(v.into_iter().map(|(_, ns)| ns).collect()),
+                            count: ((v.iter().map(|s| s.count).sum::<u64>() as f64 / ran.max(1) as f64) * 100.0).round() / 100.0,
+                            per_frame_us: per_window(v.iter().map(|s| s.own).sum()),
+                            span_per_frame_us: per_window(v.iter().map(|s| s.span).sum()),
+                            us: stats(v.iter().map(|s| s.own).collect()),
                         })
                         .collect();
                     rows.sort_by(|a, b| b.per_frame_us.total_cmp(&a.per_frame_us));
@@ -217,7 +253,7 @@ pub fn summarise(frames: &[GpuFrame], p: &Summary) -> GpuProfileStats {
         .map(|f| {
             let mut by: BTreeMap<Key, u64> = BTreeMap::new();
             for s in &f.stages {
-                if let Ok(ns) = s.nanos {
+                if let (Ok(_), Some(ns)) = (&s.nanos, s.own_ns) {
                     *by.entry(key(s)).or_default() += ns;
                 }
             }
@@ -247,29 +283,42 @@ pub fn summarise(frames: &[GpuFrame], p: &Summary) -> GpuProfileStats {
 }
 
 /// One row per frame (`pass` empty, the stage `span`), per stage and per
-/// pass: `frame,source,view,slot,stage,mirrored,pass,us,reason`.
+/// pass: `frame,source,view,slot,stage,mirrored,pass,us,own_us,reason`.
 pub fn write_csv(path: &Path, frames: &[GpuFrame]) -> std::io::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
     let mut w = std::io::BufWriter::new(std::fs::File::create(path)?);
-    writeln!(w, "frame,source,view,slot,stage,mirrored,pass,us,reason")?;
+    writeln!(w, "frame,source,view,slot,stage,mirrored,pass,us,own_us,reason")?;
     for f in frames {
         let src = if f.private { "private" } else { "display" };
         let span = f.span_ns.map_or(String::new(), |ns| us(ns).to_string());
-        writeln!(w, "{},{src},,frame,span,,,{span},", f.frame)?;
-        writeln!(w, "{},{src},,frame,covered,,,{},", f.frame, us(f.covered_ns))?;
+        writeln!(w, "{},{src},,frame,span,,,{span},,", f.frame)?;
+        writeln!(w, "{},{src},,frame,covered,,,{},,", f.frame, us(f.covered_ns))?;
         for s in &f.stages {
             let m = u8::from(s.mirrored);
             match &s.nanos {
-                Ok(ns) => writeln!(w, "{},{src},{},{},{},{m},,{},", f.frame, s.view, s.slot, s.stage, us(*ns))?,
+                Ok(ns) => {
+                    let own = s.own_ns.map_or(String::new(), |ns| us(ns).to_string());
+                    writeln!(w, "{},{src},{},{},{},{m},,{},{own},", f.frame, s.view, s.slot, s.stage, us(*ns))?
+                }
                 Err(why) => {
                     let why = why.replace('"', "'");
-                    writeln!(w, "{},{src},{},{},{},{m},,,\"{why}\"", f.frame, s.view, s.slot, s.stage)?
+                    writeln!(w, "{},{src},{},{},{},{m},,,,\"{why}\"", f.frame, s.view, s.slot, s.stage)?
                 }
             }
-            for (label, ns) in &s.passes {
-                writeln!(w, "{},{src},{},{},{},{m},{label},{},", f.frame, s.view, s.slot, s.stage, us(*ns))?;
+            for pass in &s.passes {
+                writeln!(
+                    w,
+                    "{},{src},{},{},{},{m},{},{},{},",
+                    f.frame,
+                    s.view,
+                    s.slot,
+                    s.stage,
+                    pass.label,
+                    us(pass.nanos),
+                    us(pass.own_ns)
+                )?;
             }
         }
     }
@@ -286,8 +335,9 @@ mod tests {
             slot,
             stage: name,
             mirrored: false,
+            own_ns: ns.ok(),
             nanos: ns.map_err(Into::into),
-            passes: passes.to_vec(),
+            passes: passes.iter().map(|&(label, ns)| GpuPass { label, nanos: ns, own_ns: ns }).collect(),
         }
     }
 
@@ -339,6 +389,27 @@ mod tests {
     }
 
     #[test]
+    fn stages_rank_by_their_own_time_not_their_overlapping_span() {
+        // The HUD's passes start while the world still runs: a long span,
+        // little of its own.
+        let hud = GpuStage {
+            own_ns: Some(300_000),
+            passes: vec![
+                GpuPass { label: "hud", nanos: 4_000_000, own_ns: 100_000 },
+                GpuPass { label: "hud", nanos: 4_100_000, own_ns: 200_000 },
+            ],
+            ..stage("overlay", "hud", Ok(4_100_000), &[])
+        };
+        let world = stage("opaque", "world", Ok(3_000_000), &[("world", 3_000_000)]);
+        let g = summarise(&[frame(1, 3300, vec![world, hud])], &summary());
+        let names: Vec<_> = g.stages.iter().map(|s| s.stage.as_str()).collect();
+        assert_eq!(names, ["world", "hud"]);
+        let hud = &g.stages[1];
+        assert_eq!((hud.per_frame_us, hud.span_us.max), (300.0, 4100.0));
+        assert_eq!((hud.passes[0].per_frame_us, hud.passes[0].span_per_frame_us, hud.passes[0].count), (300.0, 8100.0, 2.0));
+    }
+
+    #[test]
     fn a_frame_over_the_budget_is_a_spike_with_its_top_stages() {
         let g = summarise(&window(), &summary());
         assert_eq!(g.over_budget, 1);
@@ -369,10 +440,11 @@ mod tests {
         write_csv(&path, &window()[..1]).unwrap();
         let csv = std::fs::read_to_string(&path).unwrap();
         let lines: Vec<&str> = csv.lines().collect();
-        assert_eq!(lines[0], "frame,source,view,slot,stage,mirrored,pass,us,reason");
-        assert_eq!(lines[1], "1,display,,frame,span,,,6000,");
-        assert!(lines.contains(&"1,display,0,frame,clear,0,,,\"no draws\""));
-        assert!(lines.contains(&"1,display,0,after_post,post,0,bloom,500,"));
+        assert_eq!(lines[0], "frame,source,view,slot,stage,mirrored,pass,us,own_us,reason");
+        assert_eq!(lines[1], "1,display,,frame,span,,,6000,,");
+        assert!(lines.contains(&"1,display,0,frame,clear,0,,,,\"no draws\""));
+        assert!(lines.contains(&"1,display,0,opaque,world,0,,4000,4000,"));
+        assert!(lines.contains(&"1,display,0,after_post,post,0,bloom,500,500,"));
         assert_eq!(lines.len(), 1 + 2 + 1 + 2 + 3);
         let _ = std::fs::remove_dir_all(dir);
     }

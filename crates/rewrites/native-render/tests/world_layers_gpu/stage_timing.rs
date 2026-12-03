@@ -184,6 +184,14 @@ fn encoded_stages_get_ordered_nonzero_times_from_their_passes() {
     let span = t.span_ns.expect("a span");
     assert!(span >= second.start_ns.unwrap() + second.nanos.clone().unwrap(), "the span holds every stage");
     assert!(t.covered_nanos() <= span);
+    // Own times never overlap: each spin adds its own work, and together
+    // they fit in the span.
+    for s in [first, second] {
+        let own = s.own_ns.expect("a timed stage has an own time");
+        assert!(own > 0 && own <= *s.nanos.as_ref().unwrap(), "{}: own {own}", s.key.stage);
+    }
+    assert_eq!(stage("unstamped").own_ns, None);
+    assert!(t.own_nanos() <= span, "own {} span {span}", t.own_nanos());
     assert!(t.late <= RING as u64 + 1, "read a few frames late: {}", t.late);
     // The process's history has the frames too, for profile.gpu.
     let drained = gfx::timing::drain();

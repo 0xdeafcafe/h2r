@@ -417,11 +417,22 @@ So a stage
 that encodes its own passes (post, water, shadows, particles,
 reflections, contact AO, the HUD) is timed with pass-boundary
 timestamps alone (`TIMESTAMP_QUERY`), which is all Apple silicon has: a
-stage's time is its first pass's start to its last pass's end, and each
+stage's span is its first pass's start to its last pass's end, and each
 pass is kept by its label. Where the adapter also has
 `TIMESTAMP_QUERY_INSIDE_ENCODERS`, timestamps between commands bound the
 stage as well. A stage whose commands begin passes and stamp none says
 so by name.
+
+A span overlaps the stages before it: Apple's GPU begins a pass's vertex
+work while the passes ahead of it still run their fragments, and samples
+the pass's start there, so a small HUD pass's span can cover most of the
+frame. A stage's own time is what it adds to the frame
+(`gfx::timing::read_frame`): each of its passes, taken in the order they
+were encoded (the order the queue runs them), from the later of its start
+and the latest end of every pass before it, to its end. Own times do not
+overlap; they sum to the part of the frame's span that stamped passes
+account for, and the rest is untimed work (clears, copies) or the GPU idle
+between submits. Ranking and budgets use own time.
 
 The frame's own work is timed in slot `frame`: its clears (`clear`, and
 the mirror's depth clear, `mirrored`), edge anti-aliasing (`smaa`) and the
@@ -451,7 +462,7 @@ it. Each frame read back goes to the process's history, 256 frames
   "measured_frame": 412, "frames_late": 3,
   "total_us": 5210, "skipped_frames": 0,
   "stages": [
-    {"view": 0, "slot": "opaque", "stage": "world", "us": 3120},
+    {"view": 0, "slot": "opaque", "stage": "world", "us": 3120, "own_us": 2980},
     {"view": 0, "slot": "frame", "stage": "copy",
      "reason": "a texture copy is no pass: only TIMESTAMP_QUERY_INSIDE_ENCODERS times it"}
   ]
@@ -467,9 +478,9 @@ it. Each frame read back goes to the process's history, 256 frames
   capture is one). `skipped_frames` counts draws that went untimed because
   all eight query sets were still in flight. At most 1024 passes are
   timed per frame.
-- `us` is the time from the stage's first GPU work to its last, so
-  stages that overlap on the GPU can sum to more than the frame.
-  `total_us` sums the measured stages.
+- `us` is the stage's span, its first GPU work to its last, so stages
+  that overlap on the GPU can sum to more than the frame; `own_us` is its
+  own time. `total_us` sums the measured stages' spans.
 
 ### `profile.gpu`
 
@@ -491,17 +502,18 @@ h2 agent profile.gpu '{"ms":2000,"source":"private"}'
 | `adapter` | `name`, `backend`, `pass_timestamps` (`TIMESTAMP_QUERY`), `encoder_timestamps` (`TIMESTAMP_QUERY_INSIDE_ENCODERS`), `period_ns` |
 | `source`, `frames` | whose frames (`display`, the default; `private`; `all`) and how many were timed |
 | `frame_gpu_us` | each frame's first timestamp to its last (the present's blit included): mean, p50, p95, p99, max |
-| `covered_us`, `uncovered_us` | of that span, the time some measured stage covers (the union of their intervals), and the rest: untimed work (copies, clears on Metal) or the GPU waiting on the CPU between submits |
-| `stages` | per `view`/`slot`/`stage` (`mirrored` when under a reflection), most costly first: `frames` it was timed in, `per_frame_us` (its window total over every frame), `share_pct` (of the mean span), `us` (per frame it ran in), and with `passes` its passes by label (`count` per frame, `per_frame_us`, `us`) |
+| `covered_us`, `uncovered_us` | of that span, the time stamped passes account for (the stages' own times summed), and the rest: untimed work (copies, clears on Metal) or the GPU idle, waiting on the CPU between submits or for the next drawable |
+| `stages` | per `view`/`slot`/`stage` (`mirrored` when under a reflection), most own time first: `frames` it was timed in, `per_frame_us` (its own time over the window, divided by every frame), `share_pct` (of the mean span), `us` (own time per frame it ran in), `span_us` (first start to last end per frame it ran in), and with `passes` its passes by label (`count` per frame, `per_frame_us` and `us` as the stage's, `span_per_frame_us`) |
 | `unmeasured` | work recorded with no time: key, `reason`, `frames` |
-| `budget_ms`, `over_budget`, `spikes` | frames whose span is over the budget (default 16.7), the worst (10 by default, at most 500) with `frame`, `gpu_us`, `covered_us` and their five costliest stages |
+| `budget_ms`, `over_budget`, `spikes` | frames whose span is over the budget (default 16.7), the worst (10 by default, at most 500) with `frame`, `gpu_us`, `covered_us` and their five stages with the most own time |
 | `dropped`, `skipped` | frames the history dropped before the agent read them; draws not timed because every query set was in flight |
-| `csv` | every frame under the cache directory's `captures/`: `frame,source,view,slot,stage,mirrored,pass,us,reason`, a `span` and a `covered` row per frame, then each stage and pass |
+| `csv` | every frame under the cache directory's `captures/`: `frame,source,view,slot,stage,mirrored,pass,us,own_us,reason` (`us` the span, `own_us` the own time), a `span` and a `covered` row per frame, then each stage and pass |
 
-Stage intervals on a tile GPU overlap (a pass's vertex work can start
-while the one before finishes its fragments), so `per_frame_us` can sum
-to more than `frame_gpu_us`. Timing adds a pair of counter samples per
-pass and a resolve per frame; measured numbers are in
+The frame's span runs to the present's blit, which waits for the
+window's next drawable, so a game held to the display's rate has a span
+near the refresh interval whatever its GPU work: `covered_us` is the GPU
+time. Timing adds a pair of counter samples per pass and a resolve per
+frame; measured numbers are in
 [2026-12-03-gpu-stage-times.md](../../rewrites/native-render/notes/2026-12-03-gpu-stage-times.md).
 
 ### `render.stats`

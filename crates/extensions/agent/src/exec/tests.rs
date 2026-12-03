@@ -1522,7 +1522,8 @@ impl Gpu {
             stage: "world",
             mirrored: false,
             nanos: Ok(span_us * 800),
-            passes: vec![("world", span_us * 800)],
+            own_ns: Some(span_us * 800),
+            passes: vec![crate::gpu::GpuPass { label: "world", nanos: span_us * 800, own_ns: span_us * 800 }],
         };
         let f = crate::gpu::GpuFrame { frame, private: false, span_ns: Some(span_us * 1000), covered_ns: span_us * 800, stages: vec![stage] };
         self.frames.lock().unwrap().push(f);
@@ -1579,7 +1580,7 @@ fn profile_gpu_arms_for_its_ticks_and_answers_stage_times_and_a_csv() {
     assert_eq!(r["over_budget"], 1);
     assert_eq!(r["spikes"][0]["frame"], 2);
     let csv = std::fs::read_to_string(r["csv"].as_str().unwrap()).unwrap();
-    assert!(csv.lines().any(|l| l == "2,display,,frame,span,,,12000,"), "{csv}");
+    assert!(csv.lines().any(|l| l == "2,display,,frame,span,,,12000,,"), "{csv}");
     ask(&a, c, 3, method::PROFILE_GPU, json!({"ticks": 0}));
     a.on_tick(&mut g);
     assert_eq!(next(&rx)["error"]["code"], code::INVALID_PARAMS);

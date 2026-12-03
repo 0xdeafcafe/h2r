@@ -128,6 +128,7 @@ fn gpu_times(timing: &Timing, skipped: u64) -> GpuTimes {
                     slot: s.key.slot.to_owned(),
                     stage: s.key.stage.to_owned(),
                     us: s.nanos.as_ref().ok().map(|n| n / 1000),
+                    own_us: s.own_ns.map(|n| n / 1000),
                     reason: s.nanos.as_ref().err().cloned(),
                 })
                 .collect(),
@@ -347,8 +348,14 @@ mod tests {
             source: gfx::timing::Source::Display,
             span_ns: Some(2_600_000),
             stages: vec![
-                StageTime { key: key("world"), nanos: Ok(2_500_000), start_ns: Some(0), passes: Vec::new() },
-                StageTime { key: key("fog"), nanos: Err("no encoder timestamps".into()), start_ns: None, passes: Vec::new() },
+                StageTime { key: key("world"), nanos: Ok(2_500_000), start_ns: Some(0), passes: Vec::new(), own_ns: Some(2_500_000) },
+                StageTime {
+                    key: key("fog"),
+                    nanos: Err("no encoder timestamps".into()),
+                    start_ns: None,
+                    passes: Vec::new(),
+                    own_ns: None,
+                },
             ],
         });
         let g = gpu_times(&t, 2);

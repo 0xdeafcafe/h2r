@@ -166,12 +166,14 @@ fn written(t: u64) -> bool {
 }
 
 /// One pass of a stage: its label, its start after the frame's first
-/// timestamp, and its length.
+/// timestamp, its length, and its own time (see [`StageTime::own_ns`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PassTime {
     pub label: &'static str,
     pub start_ns: u64,
     pub nanos: u64,
+    /// The part of it after every pass begun before it had ended.
+    pub own_ns: u64,
 }
 
 /// One stage's measured time, or why it has none.
@@ -184,6 +186,12 @@ pub struct StageTime {
     pub start_ns: Option<u64>,
     /// Its passes that wrote both timestamps, in the order they were begun.
     pub passes: Vec<PassTime>,
+    /// What it adds to the frame: each of its passes from the later of its
+    /// start and the end of every pass begun before it, to its end. A tile
+    /// GPU samples a pass's start when its vertex work begins, which can be
+    /// long before the passes ahead of it finish, so `nanos` overlaps them;
+    /// the frame's own times do not overlap and sum to at most its span.
+    pub own_ns: Option<u64>,
 }
 
 /// One frame's stage times, read `late` frames after the frame.
@@ -203,6 +211,12 @@ impl StageTimes {
     /// Sum of the stages that were measured.
     pub fn total_nanos(&self) -> u64 {
         self.stages.iter().filter_map(|s| s.nanos.as_ref().ok()).sum()
+    }
+
+    /// Sum of the stages' own times: the part of the span some stamped
+    /// pass accounts for.
+    pub fn own_nanos(&self) -> u64 {
+        self.stages.iter().filter_map(|s| s.own_ns).sum()
     }
 
     /// The span's time some measured stage covers (the union of their
@@ -543,13 +557,51 @@ fn read_frame(stages: &[StageRec], ticks: &[u64], period_ns: f32, frame: u64, so
         }
     }
     let ns = |ticks: u64| (ticks as f64 * f64::from(period_ns)).round() as u64;
+    // Own times: every stamped interval in the order its pair was handed
+    // out (the order its pass was encoded, so the order the queue runs it),
+    // each counted from the later of its start and the latest end before it.
+    // A stage with passes sweeps them; one with only encoder stamps, those.
+    let mut order: Vec<(u32, usize, Option<usize>)> = Vec::new();
+    for (i, s) in stages.iter().enumerate() {
+        let mut any = false;
+        for (j, (_, p)) in s.passes.iter().enumerate() {
+            if at(*p).is_some() {
+                order.push((p.begin, i, Some(j)));
+                any = true;
+            }
+        }
+        if let (false, Some(p)) = (any, s.outer.filter(|p| at(*p).is_some())) {
+            order.push((p.begin, i, None));
+        }
+    }
+    order.sort_unstable();
+    let mut own_pass = vec![Vec::<u64>::new(); stages.len()];
+    let mut own_stage = vec![None::<u64>; stages.len()];
+    for (i, s) in stages.iter().enumerate() {
+        own_pass[i] = vec![0; s.passes.len()];
+    }
+    let mut done = 0u64;
+    for (_, i, j) in order {
+        let p = j.map_or_else(|| stages[i].outer.expect("pushed with its outer pair"), |j| stages[i].passes[j].1);
+        let (b, e) = at(p).expect("pushed only when written");
+        let own = ns(e.saturating_sub(b.max(done)));
+        done = done.max(e);
+        if let Some(j) = j {
+            own_pass[i][j] = own;
+        }
+        *own_stage[i].get_or_insert(0) += own;
+    }
     let stages = stages
         .iter()
-        .map(|s| {
+        .enumerate()
+        .map(|(i, s)| {
             let passes: Vec<PassTime> = s
                 .passes
                 .iter()
-                .filter_map(|(label, p)| at(*p).map(|(b, e)| PassTime { label, start_ns: ns(b - origin), nanos: ns(e - b) }))
+                .enumerate()
+                .filter_map(|(j, (label, p))| {
+                    at(*p).map(|(b, e)| PassTime { label, start_ns: ns(b - origin), nanos: ns(e - b), own_ns: own_pass[i][j] })
+                })
                 .collect();
             let bounds = s.outer.and_then(at).or_else(|| {
                 let b = s.passes.iter().filter_map(|(_, p)| at(*p)).map(|(b, _)| b).min()?;
@@ -561,7 +613,8 @@ fn read_frame(stages: &[StageRec], ticks: &[u64], period_ns: f32, frame: u64, so
                 (None, Some((b, e))) => (Ok(ns(e - b)), Some(ns(b - origin))),
                 (None, None) => (Err(NO_STAMPS.to_owned()), None),
             };
-            StageTime { key: s.key, nanos, start_ns, passes }
+            let own_ns = nanos.is_ok().then_some(own_stage[i]).flatten();
+            StageTime { key: s.key, nanos, start_ns, passes, own_ns }
         })
         .collect();
     StageTimes { frame, late: 0, source, span_ns: (origin <= last).then(|| ns(last - origin)), stages }
@@ -844,7 +897,7 @@ mod tests {
     }
 
     fn time(stage: &'static str, start: u64, nanos: u64) -> StageTime {
-        StageTime { key: key(stage), nanos: Ok(nanos), start_ns: Some(start), passes: Vec::new() }
+        StageTime { key: key(stage), nanos: Ok(nanos), start_ns: Some(start), passes: Vec::new(), own_ns: Some(nanos) }
     }
 
     #[test]
@@ -856,7 +909,7 @@ mod tests {
             span_ns: Some(20),
             stages: vec![
                 time("a", 0, 5),
-                StageTime { key: key("b"), nanos: Err("why".into()), start_ns: None, passes: Vec::new() },
+                StageTime { key: key("b"), nanos: Err("why".into()), start_ns: None, passes: Vec::new(), own_ns: None },
                 time("c", 10, 7),
             ],
         };
@@ -899,10 +952,41 @@ mod tests {
         assert_eq!(t.stages[1].start_ns, Some(20));
         assert_eq!(
             t.stages[1].passes,
-            [PassTime { label: "bloom down", start_ns: 20, nanos: 40 }, PassTime { label: "bloom up", start_ns: 50, nanos: 70 }]
+            [
+                PassTime { label: "bloom down", start_ns: 20, nanos: 40, own_ns: 40 },
+                PassTime { label: "bloom up", start_ns: 50, nanos: 70, own_ns: 60 }
+            ]
         );
+        assert_eq!((t.stages[0].own_ns, t.stages[1].own_ns), (Some(20), Some(100)));
+        assert_eq!(t.stages[2].own_ns, None);
+        assert_eq!(t.own_nanos(), 120, "the own times tile the span");
         assert!(t.stages[2].nanos.as_ref().unwrap_err().contains("no timestamps"), "unwritten: never a zero");
         assert_eq!(t.stages[3].nanos, Err("a copy is no pass".into()));
+    }
+
+    #[test]
+    fn a_pass_sampled_early_owns_only_what_it_adds_after_the_passes_ahead() {
+        let p = |i: u32| Pair { begin: 2 * i, end: 2 * i + 1 };
+        // A tile GPU starts the HUD's and the blit's vertex work while the
+        // world's fragments still run: their intervals overlap the world's.
+        let stages = [
+            rec(key("world"), None, None, &[("world", p(0))]),
+            rec(key("hud"), None, None, &[("hud a", p(1)), ("hud b", p(2))]),
+            rec(StageKey::frame("present"), None, None, &[("blit", p(3))]),
+        ];
+        // world 0..100; hud a 5..104, hud b 6..110; blit 7..112.
+        let ticks = [1000, 1100, 1005, 1104, 1006, 1110, 1007, 1112];
+        let t = read_frame(&stages, &ticks, 1.0, 1, Source::Display);
+        assert_eq!(t.stages[1].nanos, Ok(105), "first start to last end overlaps the world");
+        let own: Vec<_> = t.stages.iter().map(|s| s.own_ns).collect();
+        assert_eq!(own, [Some(100), Some(10), Some(2)]);
+        assert_eq!(t.stages[1].passes.iter().map(|p| p.own_ns).collect::<Vec<_>>(), [4, 6]);
+        assert_eq!(Some(t.own_nanos()), t.span_ns);
+        // A gap where the GPU idled is no pass's.
+        let gap = [1000, 1010, 1030, 1040, 1035, 1050, 1060, 1061];
+        let t = read_frame(&stages, &gap, 1.0, 2, Source::Display);
+        assert_eq!(t.stages.iter().map(|s| s.own_ns).collect::<Vec<_>>(), [Some(10), Some(20), Some(1)]);
+        assert_eq!((t.own_nanos(), t.span_ns), (31, Some(61)));
     }
 
     #[test]

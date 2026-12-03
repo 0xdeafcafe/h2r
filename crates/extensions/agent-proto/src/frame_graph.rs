@@ -126,6 +126,10 @@ pub struct StageGpuTime {
     /// `reason` says it could not be timed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub us: Option<u64>,
+    /// Microseconds it adds to the frame: its passes after the passes ahead
+    /// of them ended (a tile GPU overlaps `us` with the stages before it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub own_us: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
 }
