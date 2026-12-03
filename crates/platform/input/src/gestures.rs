@@ -4,8 +4,9 @@
 //!
 //! Poses are in the recentred frame (`y` up, yaw undone), as
 //! [`hands::Hand`](crate::hands::Hand) carries them. [`Gestures::step`] is
-//! fed each accepted pose sample and says which gesture just fired; the
-//! pad backend holds the matching retail button for [`PULSE`].
+//! fed each admitted pose sample ([`crate::hand_admit`]) and says which gesture
+//! just fired; the pad backend holds the matching retail button for
+//! [`PULSE_TICKS`] game ticks.
 //!
 //! * Melee (Xbox B): either hand moves horizontally (a swing or thrust,
 //!   forward or sideways) faster than [`MELEE_SPEED`] and covers
@@ -17,7 +18,7 @@
 //!   * the right hand's aim pointing down past [`FLICK_DOWN_DEG`] and back
 //!     above [`FLICK_UP_DEG`] below the horizon within [`FLICK_WITHIN`].
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use crate::hands::{Hand, OK_ORIENTATION, OK_POSITION};
 
@@ -35,8 +36,9 @@ pub const FLICK_DOWN_DEG: f32 = 60.0;
 pub const FLICK_UP_DEG: f32 = 30.0;
 /// The longest down-and-up of a flick.
 pub const FLICK_WITHIN: Duration = Duration::from_millis(400);
-/// How long the game's button is held for a fired gesture: two ticks at 30 Hz.
-pub const PULSE: Duration = Duration::from_millis(70);
+/// How many game ticks the button is held for a fired gesture: the two
+/// pad reads after the tick it fired on.
+pub const PULSE_TICKS: u64 = 2;
 
 /// What fired on one step.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -50,10 +52,10 @@ pub struct Fired {
 pub struct Gestures {
     /// Each hand's position where its current fast run began.
     run: [Option<[f32; 3]>; 2],
-    last_melee: Option<Instant>,
+    last_melee: Option<Duration>,
     grabbing: bool,
     /// When the right aim crossed down, while it is down.
-    flick_down: Option<Instant>,
+    flick_down: Option<Duration>,
 }
 
 impl Gestures {
@@ -62,11 +64,13 @@ impl Gestures {
         *self = Self::default();
     }
 
-    /// One pose sample at `now`; `left_grip` is the left grip's pressed state.
-    pub fn step(&mut self, hands: &[Hand; 2], left_grip: bool, now: Instant) -> Fired {
+    /// One pose sample at `now`, the time since the session's tick 0 (tick
+    /// time, never a clock: [`crate::hand_admit`]); `left_grip` is the left
+    /// grip's pressed state.
+    pub fn step(&mut self, hands: &[Hand; 2], left_grip: bool, now: Duration) -> Fired {
         let mut fired = Fired::default();
 
-        let quiet = self.last_melee.is_none_or(|t| now.saturating_duration_since(t) >= MELEE_REFRACTORY);
+        let quiet = self.last_melee.is_none_or(|t| now.saturating_sub(t) >= MELEE_REFRACTORY);
         for (i, h) in hands.iter().enumerate() {
             let speed = (h.v[0] * h.v[0] + h.v[2] * h.v[2]).sqrt();
             if h.ok & OK_POSITION == 0 || speed < MELEE_SPEED {
@@ -97,7 +101,7 @@ impl Gestures {
                 self.flick_down.get_or_insert(now);
             } else if pitch >= -FLICK_UP_DEG {
                 if let Some(t) = self.flick_down.take() {
-                    fired.reload |= now.saturating_duration_since(t) <= FLICK_WITHIN;
+                    fired.reload |= now.saturating_sub(t) <= FLICK_WITHIN;
                 }
             }
         } else {
@@ -144,7 +148,7 @@ mod tests {
     }
 
     /// The right hand moving along `dir` at `speed` for `secs`, from `t0`.
-    fn sweep(g: &mut Gestures, t0: Instant, dir: [f32; 3], speed: f32, secs: f32) -> Fired {
+    fn sweep(g: &mut Gestures, t0: Duration, dir: [f32; 3], speed: f32, secs: f32) -> Fired {
         let mut any = Fired::default();
         let n = (secs / DT).ceil() as usize;
         for i in 0..=n {
@@ -161,7 +165,7 @@ mod tests {
 
     #[test]
     fn a_thrust_forward_or_a_swing_sideways_is_melee() {
-        let t0 = Instant::now();
+        let t0 = Duration::ZERO;
         assert!(sweep(&mut Gestures::default(), t0, [0.0, 0.0, -1.0], 3.0, 0.3).melee);
         assert!(sweep(&mut Gestures::default(), t0, [1.0, 0.0, 0.0], 3.0, 0.3).melee);
         // The left hand too.
@@ -178,7 +182,7 @@ mod tests {
 
     #[test]
     fn slow_motion_and_short_or_vertical_moves_are_not_melee() {
-        let t0 = Instant::now();
+        let t0 = Duration::ZERO;
         assert!(!sweep(&mut Gestures::default(), t0, [0.0, 0.0, -1.0], 1.5, 1.0).melee, "slow");
         assert!(!sweep(&mut Gestures::default(), t0, [0.0, 0.0, -1.0], 3.0, 0.02).melee, "under 0.12 m");
         assert!(!sweep(&mut Gestures::default(), t0, [0.0, 1.0, 0.0], 3.0, 0.3).melee, "vertical");
@@ -187,13 +191,13 @@ mod tests {
     #[test]
     fn an_ordinary_aiming_sweep_is_not_melee() {
         // Swinging the gun across the view at 1.2 m/s over half a metre.
-        let t0 = Instant::now();
+        let t0 = Duration::ZERO;
         assert!(!sweep(&mut Gestures::default(), t0, [1.0, 0.0, 0.0], 1.2, 0.5).melee);
     }
 
     #[test]
     fn melee_waits_out_its_refractory_period() {
-        let t0 = Instant::now();
+        let t0 = Duration::ZERO;
         let mut g = Gestures::default();
         assert!(sweep(&mut g, t0, [0.0, 0.0, -1.0], 3.0, 0.3).melee);
         assert!(!sweep(&mut g, t0 + Duration::from_millis(200), [0.0, 0.0, -1.0], 3.0, 0.2).melee, "within 0.5 s");
@@ -202,7 +206,7 @@ mod tests {
 
     #[test]
     fn pressing_the_left_grip_at_the_gun_reloads_once() {
-        let t0 = Instant::now();
+        let t0 = Duration::ZERO;
         let mut g = Gestures::default();
         let near = [hand([0.25, -0.3, -0.3], [0.0; 3]), hand([0.3, -0.3, -0.3], [0.0; 3])];
         assert!(!g.step(&near, false, t0).reload, "near without the grip");
@@ -213,7 +217,7 @@ mod tests {
         assert!(!g.step(&rest(), true, t0).reload);
     }
 
-    fn flick(g: &mut Gestures, t0: Instant, down_ms: u64, back_ms: u64) -> bool {
+    fn flick(g: &mut Gestures, t0: Duration, down_ms: u64, back_ms: u64) -> bool {
         let mut hit = false;
         for (ms, deg) in [(0, 0.0), (down_ms, -70.0), (back_ms, 0.0)] {
             let mut hands = rest();
@@ -225,7 +229,7 @@ mod tests {
 
     #[test]
     fn a_quick_flick_down_and_up_reloads_a_slow_one_does_not() {
-        let t0 = Instant::now();
+        let t0 = Duration::ZERO;
         assert!(flick(&mut Gestures::default(), t0, 100, 300));
         assert!(!flick(&mut Gestures::default(), t0, 100, 700), "back after 0.6 s");
         // Aiming down to 45 degrees and up is ordinary.

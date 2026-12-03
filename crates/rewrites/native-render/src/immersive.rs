@@ -147,8 +147,6 @@ struct State {
     cinematic: bool,
     /// The player's weapon is zoomed (the unit's retail zoom level is 0 or more).
     zoomed: bool,
-    /// The zoom magnification the newest walk drew with; 1 unzoomed.
-    zoom: f32,
     /// The player's HUD text colour ([`set_hud_colour`]).
     hud_colour: Option<[f32; 3]>,
     /// Each eye's scope in the walk in progress ([`set_scopes`]).
@@ -335,7 +333,7 @@ pub fn has_aim_point() -> bool {
 }
 
 static STATE: Mutex<State> =
-    Mutex::new(State { sample: None, drawn_cinematic: false, chase: false, menu: false, cinematic: false, zoomed: false, zoom: 1.0, hud_colour: None, scopes: [None; 2], extent: DEFAULT_EXTENT, encoded: DEFAULT_EXTENT, aim: None, aim_left: None, eye: None, hud: [None; 2], layered: Layered::NONE, drawn_layered: Layered::NONE, rig: None, retail_position: None, drawn_rig: None, walk_camera: None, walk_eyes: None, eye_draws: 0, pickup: None, pickup_drawn: PickupDrawn::NONE });
+    Mutex::new(State { sample: None, drawn_cinematic: false, chase: false, menu: false, cinematic: false, zoomed: false, hud_colour: None, scopes: [None; 2], extent: DEFAULT_EXTENT, encoded: DEFAULT_EXTENT, aim: None, aim_left: None, eye: None, hud: [None; 2], layered: Layered::NONE, drawn_layered: Layered::NONE, rig: None, retail_position: None, drawn_rig: None, walk_camera: None, walk_eyes: None, eye_draws: 0, pickup: None, pickup_drawn: PickupDrawn::NONE });
 
 /// Which parts of an immersive frame are drawn on layers of their own
 /// instead of into the eyes (docs/extensions/game/vr-head-look.md, "HUD in
@@ -1039,9 +1037,7 @@ pub fn set_hud(placements: [Option<HudPlacement>; 2]) {
 /// Both eyes' scopes for the walk now starting ([`scopes`]); `None` for an
 /// eye without one.
 pub fn set_scopes(scopes: [Option<Scope>; 2]) {
-    let mut s = lock();
-    s.scopes = scopes;
-    s.zoom = scopes.iter().flatten().next().map_or(1.0, |c| c.zoom);
+    lock().scopes = scopes;
 }
 
 /// The player's HUD text colour (RGB, 0 to 1), the zoom label's; `None`
@@ -1059,12 +1055,6 @@ pub fn hud_colour() -> Option<[f32; 3]> {
 pub fn eye_scope() -> Option<Scope> {
     let s = lock();
     s.eye.and_then(|i| s.scopes[i])
-}
-
-/// The weapon's zoom magnification as the newest walk drew it; 1 when
-/// unzoomed. Hand aim divides its angular gain by it.
-pub fn zoom_now() -> f32 {
-    lock().zoom
 }
 
 /// The eye being walked, or `None` outside an immersive walk.

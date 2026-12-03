@@ -15,7 +15,8 @@
 //!   action button (Xbox X, so a tap reloads and a hold picks up) and the
 //!   trigger fires. The left trigger is the Xbox left trigger: a grenade,
 //!   or the left weapon when dual wielding, as retail. Melee (Xbox B) and a reload tap (Xbox X) are
-//!   gestures ([`crate::gestures`]) held for [`PULSE`] on the pad.
+//!   gestures ([`crate::gestures`], run on the admitted samples of
+//!   [`crate::hand_admit`]) held for [`PULSE_TICKS`] game ticks on the pad.
 //!   Left X is Black (switch grenades); the left grip is a button for
 //!   nothing but Back (with Menu) and the grab gesture.
 //! * Haptics: [`HostBackend::set_rumble`] keeps the motors for the pose
@@ -28,8 +29,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::HostBackend;
 use crate::gamepad::Rumble;
-use crate::gestures::{Fired, Gestures, PULSE};
-use crate::hands::{HELD_FOR, Hand};
+use crate::gestures::{Fired, PULSE_TICKS};
+use crate::hands::HELD_FOR;
 use crate::host::{HostButton, HostPad, HostPadId, HostPadState};
 
 /// The bit layout of `pad.b` and `pad.edge` (one bit per Touch button;
@@ -92,10 +93,11 @@ struct Inner {
     /// The part of `pending` the last poll reported; a read clears only it.
     reported: u16,
     rumble: Rumble,
-    gestures: Gestures,
-    /// Until when a fired gesture's button is held.
-    melee_until: Option<Instant>,
-    reload_until: Option<Instant>,
+    /// The game tick the sim last admitted inputs on ([`Headset::hold_pulses`]).
+    tick: u64,
+    /// Before which tick a fired gesture's button is held.
+    melee_until: u64,
+    reload_until: u64,
 }
 
 /// The shared half: the producer ([`Headset::push`]) and the backend
@@ -134,18 +136,19 @@ impl Headset {
         }
     }
 
-    /// One accepted pose sample's hands at `now`, with the left grip's
-    /// state: a gesture that fires holds its button for [`PULSE`].
-    pub fn gesture_step(&self, hands: &[Hand; 2], left_grip: bool, now: Instant) -> Fired {
+    /// The sim's tick `tick` admitted its inputs, and the gestures in
+    /// `fired` fired on it: a fired gesture's button is held for the next
+    /// [`PULSE_TICKS`] ticks. Counted in game ticks, not time, so the same
+    /// admitted inputs hold the same pad however fast the host runs.
+    pub fn hold_pulses(&self, tick: u64, fired: Fired) {
         let mut s = self.inner();
-        let fired = s.gestures.step(hands, left_grip, now);
+        s.tick = tick;
         if fired.melee {
-            s.melee_until = Some(now + PULSE);
+            s.melee_until = tick + PULSE_TICKS;
         }
         if fired.reload {
-            s.reload_until = Some(now + PULSE);
+            s.reload_until = tick + PULSE_TICKS;
         }
-        fired
     }
 
     /// Whether any sample has arrived.
@@ -175,8 +178,7 @@ impl Headset {
             return neutral();
         };
         s.reported = s.pending;
-        let held = |until: Option<Instant>| until.is_some_and(|u| now < u);
-        let pulses = Pulses { melee: held(s.melee_until), reload: held(s.reload_until) };
+        let pulses = Pulses { melee: s.tick < s.melee_until, reload: s.tick < s.reload_until };
         let state = state_with(&sample, s.pending, pulses);
         adjusted(state, crate::hand_aim::pad_adjust(now))
     }
@@ -187,9 +189,8 @@ impl Headset {
         s.sample = None;
         s.pending = 0;
         s.reported = 0;
-        s.gestures.clear();
-        s.melee_until = None;
-        s.reload_until = None;
+        s.melee_until = 0;
+        s.reload_until = 0;
     }
 }
 
@@ -487,21 +488,19 @@ mod tests {
         let mut h = HeadsetPads::new(shared.clone());
         let t = Instant::now();
         shared.push(PadSample::default(), t, true);
-        let at = |p: [f32; 3], v: [f32; 3]| {
-            let pose = crate::hands::Pose { q: [0.0, 0.0, 0.0, 1.0], p };
-            Hand { grip: pose, aim: pose, v, w: [0.0; 3], ok: 3 }
-        };
-        let still = at([-0.3, -0.3, -0.3], [0.0; 3]);
-        let dt = Duration::from_millis(14);
-        let step = |i: u32| {
-            let z = -0.3 - 3.0 * 0.014 * i as f32;
-            shared.gesture_step(&[still, at([0.3, -0.3, z], [0.0, 0.0, -3.0])], false, t + dt * i);
-        };
-        (0..2).for_each(step);
-        assert_eq!(pad(&mut h, t + dt).analog(AnalogButton::B), 0, "not fired yet");
-        (2..8).for_each(step);
-        let fired = t + dt * 7;
-        assert_eq!(pad(&mut h, fired).analog(AnalogButton::B), 255);
-        assert_eq!(pad(&mut h, fired + PULSE + Duration::from_millis(1)).analog(AnalogButton::B), 0);
+        let melee = Fired { melee: true, reload: false };
+        shared.hold_pulses(9, Fired::default());
+        assert_eq!(pad(&mut h, t).analog(AnalogButton::B), 0, "not fired yet");
+        // Fired on tick 10: the pad reads before ticks 11 and 12 see it.
+        shared.hold_pulses(10, melee);
+        assert_eq!(pad(&mut h, t).analog(AnalogButton::B), 255, "the read after tick 10");
+        shared.hold_pulses(11, Fired::default());
+        assert_eq!(pad(&mut h, t).analog(AnalogButton::B), 255, "the read after tick 11");
+        shared.hold_pulses(12, Fired::default());
+        assert_eq!(pad(&mut h, t).analog(AnalogButton::B), 0, "let go");
+        // Wall time changes nothing: the same ticks hold it however late the read is.
+        shared.hold_pulses(20, melee);
+        let late = t + Duration::from_millis(500);
+        assert_eq!(pad(&mut h, late).analog(AnalogButton::B), 255);
     }
 }

@@ -711,7 +711,8 @@ dead connection cannot freeze the head.
 |---|---|
 | Latch | with the head's: a sample the latch drops (older id, earlier epoch) stores no hands and no pad state |
 | Recentre | `head_pose_server::recentred_hands`: the head's `unorigin` on grip and aim, the yaw also on `v` and `w` |
-| Store | `input::hands::set_at`; `input::hands::current()` as posted, `at(instant)` carried on by `p + v dt` and `exp(w dt/2) * q` for at most 50 ms; silent for `HELD_FOR` (1 s) reads `None` |
+| Store (drawing) | `input::hands::set_at`; `input::hands::current()` as posted, `at(instant)` carried on by `p + v dt` and `exp(w dt/2) * q` for at most 50 ms; silent for `HELD_FOR` (1 s) reads `None`. The gun's per-draw placement and `vr.hands` read it; nothing in the sim does |
+| Admit (sim) | `input::hand_admit::submit(0, Sample)`: head, hands, left grip and right stick as one sample keyed `(epoch, id)`, read only by the tick ([Admitted inputs](#admitted-inputs)) |
 | Pad | `input::backend::headset::Headset::push`; the backend `HeadsetPads` is the game's port 0 pad |
 | Answer | the 204 carries `x-h2-rumble: <left u16>,<right u16>`, the motors the game last set, on every immersive answer |
 
@@ -771,7 +772,7 @@ tick row (after touch_glue and the head-look overtake):
 | Head | turns the rig for seated play (`head_turn`): once the head is more than 30 degrees off the rig's forward (`HEAD_TURN_START_DEG`), the rig turns toward it at 1.5 times the offset a second, at most 90 degrees a second, until the head is back within 5 degrees (`HEAD_TURN_STOP_DEG`). A player who looks down a side hall and keeps it in view ends facing their real-world forward and, in game, down the hall. The walk heading keeps its world direction while the rig turns |
 | Off | no hands or an unusable right hand, no headset pose, a vehicle seat, a chase camera, a cinematic, or look locked: the rig and the pad adjustment are released and today's behaviour returns; turning on again reseeds |
 | Gun | drawn at the right hand ([The gun at the hand](#the-gun-at-the-hand)); the arms are rigid with it |
-| Determinism | the game's input is the pad (centred right stick) and the yaw/pitch write, both ahead of the action; the hand ray's cast is read-only (its own `CollisionWorld`); with no hands posted nothing is written. A snapshot is refused while hand aim is live (host input outside the pad record) |
+| Determinism | the game's input is the pad (centred right stick) and the yaw/pitch write, both ahead of the action, from the admitted inputs ([Admitted inputs](#admitted-inputs)); the hand ray's cast is read-only (its own `CollisionWorld`); with no hands posted nothing is written. A snapshot is refused while hand aim is live (the admission state is outside the pad record) |
 
 Not built here (later stages of the design): a VR aim-assist level, smooth
 turn and move-by-hand settings (`input::hand_aim::Turn::Smooth` exists, with
@@ -784,6 +785,33 @@ drawn at the hand whose ray chose the facing. The hand ray and the eye ray
 meet at the hit point `P` (the convergence above), so the muzzle, the reticle
 and the bullet's landing are the one point `P` unless the assist bends the
 shot, and then the reticle shows the bend.
+
+### Admitted inputs
+
+The tick reads no renderer state and no clock. Hand aim's facing, shot and
+gestures are a function of the inputs admitted for the tick and the sim's
+own state (`input::hand_admit`, `hand_aim_glue::tick`):
+
+| Input | Source |
+|---|---|
+| Head, hands, left grip, right stick | `hand_admit::Sample`s posted by the pose server (`apply_immersive`, one per latched post) and `vr.hands.set` (`submit_next`, after everything posted); `Admission::step(tick, drain(0))` per seat |
+| Order | samples sort by `(epoch, id)`; a key at or below the newest admitted (a duplicate, or a late arrival) is dropped; the rest are admitted in key order. Silent for `HELD_TICKS` (30 ticks) the producer has gone: the held head and hands read `None` and the next sample is admitted whatever its key |
+| Hands and head | the newest admitted, as posted: no extrapolation (`hands::at` is for drawing only) |
+| Gestures | `Gestures::step` on every admitted sample at the tick's own time (`hand_admit::tick_time`, 30 ticks a second); the pad holds a fired button for `PULSE_TICKS` (2) game ticks (`Headset::hold_pulses`) |
+| Time | the game tick (`[GAME_TIME]+8`); `dt` is the ticks since the last live step over 30. A tick that goes back (undo, restore) or a change between in-game and menu forgets the latched admission and releases the aim; a second run on one tick does nothing. Outside a game the row counts its own runs |
+| Camera position | the retail view record of seat 0 in guest memory (`spectator_view::drawn_view`) |
+| Zoom | the unit's zoom level byte (`aim_hit::zoomed`) with retail's camera ratio (`input::touch_look::zoom`, set by the `0x187130` hook before the field of view setting applies): 1 unzoomed. The eye walk's scope ring is not read, so a restyled or suppressed ring cannot change the aim |
+| Chase camera | player 0's director callback is the following camera (`CAMERAS + 0xc`), read from guest memory |
+| Cinematic, look lock, seat, eye, reach, assist target | guest memory, as before |
+
+What stays outside the sim: the headset pad's analog state still reads the
+newest posted sample with a wall-clock staleness guard (`HELD_FOR`), and
+hand aim's pad adjustment expires on a wall-clock guard (`PAD_HELD_FOR`);
+both only neutralise a producer that has gone. Pinned by
+`crates/platform/input/tests/hand_aim_stock.rs` (the stock facing and
+gesture ticks for one trace) and `hand_aim_glue::tests` (equal facing,
+gestures and pulses for reordered, duplicated and thinned posts, with the
+renderer's scope state changed).
 
 ### Soft snap
 
@@ -827,8 +855,8 @@ not.
 
 ### Zoomed aim
 
-While the weapon is zoomed (`immersive::zoom_now`, the magnification the
-newest walk drew with, put in `Frame::zoom` by `hand_aim_glue::tick`) the
+While the weapon is zoomed (the sim's magnification, [Admitted inputs](#admitted-inputs),
+put in `Frame::zoom` by `hand_aim_glue::tick`) the
 hand moves the aim less, so the magnified view is precise and the player
 moves the hand further to move the aim less.
 

@@ -239,9 +239,11 @@ deadzone) and prefiltered; `supports_rumble` is true and `set_rumble` keeps
 the motors for the pose server's answer. Silent for 1 s it reads neutral.
 
 The right controller's buttons are for combat, so melee and reload are
-gestures (`gestures.rs`, stepped by the pose server on each accepted sample
-with the recentred hands, `Headset::gesture_step`). A fired gesture holds
-its retail button for `PULSE` (70 ms, two ticks at 30 Hz):
+gestures (`gestures.rs`, stepped by the game tick on each admitted sample
+with the recentred hands at the tick's own time, `hand_admit::Admission`;
+[Admitted inputs](../../extensions/game/vr-head-look.md#admitted-inputs)). A
+fired gesture holds its retail button for `PULSE_TICKS` (two game ticks,
+`Headset::hold_pulses`), the same ticks however fast the host runs:
 
 | Gesture | Fires when | Button |
 |---|---|---|

@@ -648,7 +648,7 @@ recentred frame, arriving now: either or both. `{clear: true}` forgets both and
 takes nothing else. A hand with a non-finite number or a zero quaternion, a
 non-finite pad number, an empty request or `clear` with other params gives
 `INVALID_PARAMS` and changes nothing. A hand's `ok` defaults to 3. Injected
-hands go silent after a second like a headset's, so a check re-sends them.
+hands go silent after a second like a headset's, so a check re-sends them. The sim admits an injected sample on its next tick, keyed after everything posted so far (`input::hand_admit::submit_next`); `hands::at` and the gun's drawn placement read the latch as before, and `clear` also empties the admission inbox. Hands silent for 30 ticks read gone to the aim.
 Types `VrHandsReply`, `VrHandsSetParams` in
 `crates/extensions/agent-proto/src/vr.rs`; the methods in
 `crates/extensions/game/src/head_look_glue.rs`.

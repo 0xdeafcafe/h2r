@@ -2,7 +2,13 @@
 //! aim"; the pure part is `input::hand_aim`): on foot, with the headset's
 //! controllers posted, the right hand's aim ray sets the player's look.
 //!
-//! One tick row, after the touch turn and the head-look overtake:
+//! One tick row, after the touch turn and the head-look overtake, reads
+//! only the sim's own state and the inputs admitted for the tick
+//! (`input::hand_admit`; docs/extensions/game/vr-head-look.md, "Admitted
+//! inputs"): the head and hand poses and the right stick as posted (no
+//! extrapolation), the retail view record's position, the unit's zoom,
+//! the director's kind and the cinematic byte from guest memory, the game
+//! tick for time. Nothing the renderer holds, no clock.
 //!
 //! 1. the hand ray is cast read-only from the hand ([`crate::aim_hit`],
 //!    the planner and flags the shot's own obstruction ray uses);
@@ -27,6 +33,8 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
+
+use input::hand_admit::{Admission, Admitted};
 
 use hooks::{Builder, Feature, Manifest, Registry};
 use input::hand_aim::{Frame, HandAim};
@@ -131,7 +139,84 @@ struct State {
     aim: HandAim,
     /// The right hand's soft snap (one per aiming hand).
     snap: input::hand_snap::SoftSnap,
-    last: Option<Instant>,
+    /// The tick of the last live step, for the step's `dt`.
+    last: Option<u64>,
+    /// The headset's admitted inputs for seat 0.
+    admit: Admission,
+    /// The timeline and tick the row last ran on: a second run on one tick
+    /// does nothing, and a tick that goes back (an undo, a restore) or a
+    /// change of timeline forgets what was latched.
+    ran: Option<(bool, u64)>,
+    /// Row runs outside a game (no game time to count).
+    rows: u64,
+}
+
+/// The game ticks a second the step's `dt` counts in.
+const TICKS_PER_SECOND: f32 = input::hand_admit::TICKS_PER_SECOND as f32;
+
+/// What one aim step reads: the admitted inputs and the sim's state at the
+/// tick, nothing from the renderer.
+#[derive(Clone, Copy, Debug)]
+pub struct Inputs {
+    pub tick: u64,
+    /// The admitted head's orientation and the right hand.
+    pub head_q: [f32; 4],
+    pub hand: input::hands::Hand,
+    pub rx: f32,
+    /// The retail view's position and the shot's origin, world units.
+    pub camera: [f32; 3],
+    pub eye: [f32; 3],
+    pub reach: f32,
+    /// The unit's weapon zoom magnification (1 unzoomed).
+    pub zoom: f32,
+    pub yaw: f32,
+    /// The shot assist's target, for the soft snap.
+    pub assist: Option<[f32; 3]>,
+}
+
+/// One step of the aim over `inputs`: the frame it read and what it
+/// decided, the soft snap applied. Time is the game tick's.
+fn aim_step(
+    st: &mut State,
+    i: &Inputs,
+    trace: impl FnOnce([f32; 3], [f32; 3]) -> Option<f32>,
+) -> (Frame, input::hand_aim::Output) {
+    let dt = st.last.map_or(TICK, |t| i.tick.saturating_sub(t).max(1) as f32 / TICKS_PER_SECOND);
+    let frame = Frame {
+        dt,
+        game_yaw: i.yaw,
+        // The shot's ray stays the hand's unless it points behind the head.
+        aim_q: input::hand_limits::limit_ray(i.head_q, i.hand.aim.q),
+        aim_p: i.hand.aim.p,
+        head_q: i.head_q,
+        camera: i.camera,
+        eye: i.eye,
+        reach: i.reach,
+        rx: i.rx,
+        zoom: i.zoom,
+    };
+    let mut out = st.aim.step(&frame, trace);
+    // Soft snap: the written facing leans toward the shot assist's target.
+    let target = i.assist.map(|p| input::hand_aim::angles(i.eye, p));
+    let (dy, dp) = st.snap.step_zoomed(dt, (out.yaw, out.pitch), target, frame.zoom > 1.0);
+    out.yaw += dy;
+    out.pitch += dp;
+    (frame, out)
+}
+
+/// The weapon's zoom magnification from the sim: retail's own camera
+/// function's ratio (`fov_row`, set each camera update) while the unit's
+/// zoom level says it is zoomed, else 1. Not the scope ring the eyes draw.
+fn sim_zoom(m: &dyn guest_layout::GuestMemory) -> f32 {
+    if crate::aim_hit::zoomed(m, 0).unwrap_or(false) { input::touch_look::zoom().max(1.0) } else { 1.0 }
+}
+
+/// Whether player 0's director is the vehicle chase camera
+/// (`render_bridge::scene_step`'s test, read from the sim's own record).
+fn sim_chase(m: &dyn guest_layout::GuestMemory) -> bool {
+    /// `engine::camera_mode::director_kind`'s `Following` callback.
+    const FOLLOWING: u32 = 0x0023_cbb0;
+    m.u32(engine::camera_mode::CAMERAS + 0xc) == Ok(FOLLOWING)
 }
 
 fn release(st: &mut State, live: &AtomicBool) {
@@ -227,16 +312,37 @@ fn tick(c: &hooks::TickCtx, st: &mut State, live: &AtomicBool) {
     use native_render::immersive;
 
     let now = Instant::now();
-    let hand = right_hand_usable(input::hands::at(now));
-    let pose = immersive::latch();
-    let camera = immersive::retail_position();
     let mut m = c.memory();
+    let game = crate::coop_players::game_tick(&*m).map(u64::from);
+    let (in_game, tick) = match game {
+        Some(t) => (true, t),
+        None => {
+            st.rows += 1;
+            (false, st.rows)
+        }
+    };
+    match st.ran {
+        Some((g, t)) if g == in_game && t == tick => return,
+        Some((g, t)) if g != in_game || tick < t => {
+            st.admit.clear();
+            release(st, live);
+        }
+        _ => {}
+    }
+    st.ran = Some((in_game, tick));
+    // The tick's admitted inputs; the gestures that fired hold their pad
+    // button for the next ticks, live aim or not.
+    let adm: Admitted = st.admit.step(tick, input::hand_admit::drain(0));
+    input::backend::headset::Headset::global().hold_pulses(tick, adm.fired);
+    let hand = right_hand_usable(adm.hands);
+    let head = adm.head;
+    let camera = crate::spectator_view::drawn_view(&*m, 0).map(|v| v.eye);
     let pc = crate::touch_glue::record(&*m, 0);
     let gates = Gates {
-        headset: pose.is_some() && camera.is_some(),
+        headset: head.is_some() && camera.is_some(),
         hand: hand.is_some(),
         on_foot: pc.is_some() && crate::touch_glue::context(&*m, 0).seat == input::touch_layout::Seat::OnFoot,
-        chase: immersive::chase(),
+        chase: sim_chase(&*m),
         cinematic: crate::aim_hit::cinematic(&*m).unwrap_or(false),
         look_locked: !matches!(m.u8(crate::touch_glue::LOOK_LOCKED), Ok(0)),
     };
@@ -255,7 +361,7 @@ fn tick(c: &hooks::TickCtx, st: &mut State, live: &AtomicBool) {
         limits: None,
         shot: None,
     };
-    let (Some(pose), Some(camera), Some(hand), Some(pc), true) = (pose, camera, hand, pc, gates.live()) else {
+    let (Some(head), Some(camera), Some(hand), Some(pc), true) = (head, camera, hand, pc, gates.live()) else {
         note(shut(false));
         if st.last.is_some() {
             release(st, live);
@@ -268,26 +374,20 @@ fn tick(c: &hooks::TickCtx, st: &mut State, live: &AtomicBool) {
         release(st, live);
         return;
     };
-    let dt = st.last.map_or(TICK, |t| now.saturating_duration_since(t).as_secs_f32());
-    let rx = input::backend::headset::Headset::global()
-        .newest(now)
-        .filter(|(_, age)| *age <= input::hands::HELD_FOR)
-        .map_or(0.0, |(s, _)| s.rx);
     let reach = m.f32(crate::aim_hit::RAY_SCALE).ok().filter(|r| r.is_finite() && *r > 0.0).unwrap_or(50.0);
-    let frame = Frame {
-        dt,
-        game_yaw: 0.0,
-        // The shot's ray stays the hand's unless it points behind the head.
-        aim_q: input::hand_limits::limit_ray(pose.head.0, hand.aim.q),
-        aim_p: hand.aim.p,
-        head_q: pose.head.0,
+    let yaw = read_yaw(&*m, pc);
+    let inputs = Inputs {
+        tick,
+        head_q: head.0,
+        hand,
+        rx: adm.rx,
         camera,
         eye,
         reach,
-        rx,
-        zoom: immersive::zoom_now(),
+        zoom: sim_zoom(&*m),
+        yaw: yaw.unwrap_or(0.0),
+        assist: crate::aim_hit::assist_target(&*m, unit).ok().flatten(),
     };
-    let yaw = read_yaw(&*m, pc);
     let cast_ray = std::cell::Cell::new(None);
     let hit = std::cell::Cell::new(None);
     let trace = |origin: [f32; 3], dir: [f32; 3]| {
@@ -297,15 +397,9 @@ fn tick(c: &hooks::TickCtx, st: &mut State, live: &AtomicBool) {
         hit.set(d);
         d
     };
-    let out = yaw.map(|yaw| st.aim.step(&Frame { game_yaw: yaw, ..frame }, trace));
-    // Soft snap: the written facing leans toward the shot assist's target.
-    let out = out.map(|mut o| {
-        let target = crate::aim_hit::assist_target(&*m, unit).ok().flatten().map(|p| input::hand_aim::angles(eye, p));
-        let (dy, dp) = st.snap.step_zoomed(dt, (o.yaw, o.pitch), target, frame.zoom > 1.0);
-        o.yaw += dy;
-        o.pitch += dp;
-        o
-    });
+    let stepped = yaw.map(|_| aim_step(st, &inputs, trace));
+    let frame = stepped.map(|(f, _)| f);
+    let out = stepped.map(|(_, o)| o);
     let limits = crate::touch_glue::pitch_limits(&*m, pc);
     let out = out.filter(|out| crate::touch_glue::face(&mut *m, pc, out.yaw, out.pitch));
     let record = Last {
@@ -313,7 +407,7 @@ fn tick(c: &hooks::TickCtx, st: &mut State, live: &AtomicBool) {
         at: now,
         gates,
         live: out.is_some(),
-        frame: Some(Frame { game_yaw: yaw.unwrap_or(0.0), ..frame }),
+        frame: frame.map(|f| Frame { game_yaw: yaw.unwrap_or(0.0), ..f }),
         output: out,
         grip_p: Some(hand.grip.p),
         ray: cast_ray.get(),
@@ -324,14 +418,13 @@ fn tick(c: &hooks::TickCtx, st: &mut State, live: &AtomicBool) {
     };
     match out {
         Some(out) => {
-            st.last = Some(now);
+            st.last = Some(tick);
             // The shot's landing point from the facing just written (the
             // head-look row earlier this tick cast the previous one).
             immersive::set_aim_point(crate::aim_hit::point(&mut m, 0));
             immersive::set_aim_point_left(crate::aim_hit::left_point(&mut m, 0));
             note(Last { shot: crate::aim_hit::shot(&*m, 0).ok().flatten(), ..record });
-            let (offset, forward, up) =
-                input::hand_limits::gun_frame(out.rig, Some(pose.head), hand.grip.p, hand.aim.q);
+            let (offset, forward, up) = input::hand_limits::gun_frame(out.rig, Some(head), hand.grip.p, hand.aim.q);
             native_render::hand_pose::set_gun_hand(Some(native_render::hand_pose::GunHand { offset, forward, up }));
             live.store(true, Ordering::Relaxed);
             immersive::set_rig(Some(out.rig));
@@ -574,5 +667,161 @@ mod tests {
         release(&mut st, &live);
         assert!(!live.load(Ordering::Relaxed));
         assert!(st.aim.rig().is_none(), "released: reseeds next time");
+    }
+
+    // The admitted-inputs tests: the tick reads the admitted samples and the
+    // sim's state, so the same admitted inputs give the same facing, the
+    // same gesture ticks and the same pulses however they were posted.
+
+    use input::hand_admit::{Sample, TICKS_PER_SECOND as RATE};
+
+    /// A hand sweeping its aim about the vertical axis, `a` radians.
+    fn swept(a: f32) -> [Hand; 2] {
+        let (s, c) = (a / 2.0).sin_cos();
+        let pose = |p: [f32; 3]| Pose { q: [0.0, s, 0.0, c], p };
+        let mut right = Hand { grip: pose([0.3, -0.3, -0.3]), aim: pose([0.3, -0.3, -0.35]), ok: 3, ..Hand::default() };
+        right.v = [0.0; 3];
+        let left = Hand { grip: pose([-0.3, -0.3, -0.3]), aim: pose([-0.3, -0.3, -0.3]), ok: 3, ..Hand::default() };
+        [left, right]
+    }
+
+    /// Sample `id` of a 72 Hz post stream: the hand's angle follows the
+    /// stream's time, the right stick pushes on samples 40 to 44.
+    fn posted(id: u64) -> Sample {
+        let a = 0.004 * id as f32;
+        Sample {
+            epoch: 0,
+            id,
+            head: Some(([0.0, 0.0, 0.0, 1.0], [0.0, 1.6, 0.0])),
+            hands: Some(swept(a)),
+            left_grip: false,
+            rx: Some(if (40..45).contains(&id) { 1.0 } else { 0.0 }),
+        }
+    }
+
+    /// The facing written and the gesture ticks over ticks `100..150`, for
+    /// the batch each tick admits; the zoom is the sim's (4x on 120..135).
+    fn run_ticks(batches: &[Vec<Sample>]) -> (Vec<(f32, f32, f32)>, Vec<u64>) {
+        let mut st = State::default();
+        let mut mem = record(0.3, 0.0);
+        let (mut facing, mut fired) = (Vec::new(), Vec::new());
+        for (n, batch) in batches.iter().enumerate() {
+            let tick = 100 + n as u64;
+            let adm = st.admit.step(tick, batch.clone());
+            if adm.fired.melee || adm.fired.reload {
+                fired.push(tick);
+            }
+            let (Some(head), Some(hand)) = (adm.head, right_hand_usable(adm.hands)) else { continue };
+            let inputs = Inputs {
+                tick,
+                head_q: head.0,
+                hand,
+                rx: adm.rx,
+                camera: [10.0, 4.0, 1.0],
+                eye: [10.0, 4.0, 1.6],
+                reach: 50.0,
+                zoom: if (120..135).contains(&tick) { 4.0 } else { 1.0 },
+                yaw: read_yaw(&mem, PC).unwrap(),
+                assist: None,
+            };
+            let (_, out) = aim_step(&mut st, &inputs, |_, _| Some(20.0));
+            assert!(crate::touch_glue::face(&mut mem, PC, out.yaw, out.pitch));
+            st.last = Some(tick);
+            facing.push((f32_at(&mem, crate::touch_glue::PC_YAW), f32_at(&mem, crate::touch_glue::PC_PITCH), out.rig));
+        }
+        (facing, fired)
+    }
+
+    /// The 72 Hz stream cut into 30 Hz ticks.
+    fn stream(ids: std::ops::Range<u64>) -> Vec<Vec<Sample>> {
+        let mut out = vec![Vec::new(); 50];
+        for id in ids {
+            out[(id as usize * 30) / 72].push(posted(id));
+        }
+        out
+    }
+
+    #[test]
+    fn identical_admitted_inputs_give_equal_facing_and_gestures_however_they_were_posted() {
+        let clean = stream(0..120);
+        let want = run_ticks(&clean);
+        assert!(want.0.len() > 40, "aimed on most ticks");
+        // Out of order, every sample twice, and each tick's last sample
+        // posted again a tick later.
+        let mut messy: Vec<Vec<Sample>> =
+            clean.iter().map(|b| b.iter().rev().chain(b.iter()).copied().collect()).collect();
+        for t in 1..messy.len() {
+            if let Some(&late) = clean[t - 1].last() {
+                messy[t].push(late);
+            }
+        }
+        assert_eq!(run_ticks(&messy), want);
+        // A different post cadence that leaves each tick's newest sample as
+        // it was: the earlier samples of a tick were not what aimed.
+        let thinned: Vec<Vec<Sample>> = clean.iter().map(|b| b.last().copied().into_iter().collect()).collect();
+        assert_eq!(run_ticks(&thinned), want);
+    }
+
+    #[test]
+    fn the_same_inputs_aim_the_same_with_the_renderers_scope_state_changed() {
+        let want = run_ticks(&stream(0..120));
+        #[cfg(feature = "gpu")]
+        {
+            use native_render::immersive::{Scope, set_scopes};
+            let ring = Scope { centre: [0.0, 0.0], radius: [0.2, 0.2], zoom: 8.0 };
+            set_scopes([Some(ring), Some(ring)]);
+            assert_eq!(run_ticks(&stream(0..120)), want, "a drawn scope ring at 8x changes nothing");
+            set_scopes([None; 2]);
+            assert_eq!(run_ticks(&stream(0..120)), want, "no ring (suppressed or restyled) changes nothing");
+        }
+        // The sim's zoom is what slows the aim: the same hand with the weapon
+        // unzoomed on every tick lands elsewhere.
+        let unzoomed = {
+            let mut st = State::default();
+            let mut mem = record(0.3, 0.0);
+            for (n, batch) in stream(0..120).iter().enumerate() {
+                let tick = 100 + n as u64;
+                let adm = st.admit.step(tick, batch.clone());
+                let (Some(head), Some(hand)) = (adm.head, right_hand_usable(adm.hands)) else { continue };
+                let inputs = Inputs {
+                    tick,
+                    head_q: head.0,
+                    hand,
+                    rx: adm.rx,
+                    camera: [10.0, 4.0, 1.0],
+                    eye: [10.0, 4.0, 1.6],
+                    reach: 50.0,
+                    zoom: 1.0,
+                    yaw: read_yaw(&mem, PC).unwrap(),
+                    assist: None,
+                };
+                let (_, out) = aim_step(&mut st, &inputs, |_, _| Some(20.0));
+                crate::touch_glue::face(&mut mem, PC, out.yaw, out.pitch);
+                st.last = Some(tick);
+            }
+            f32_at(&mem, crate::touch_glue::PC_YAW)
+        };
+        assert!((unzoomed - want.0.last().unwrap().0).abs() > 1e-3, "zoom comes from the sim's state");
+    }
+
+    #[test]
+    fn a_step_counts_game_ticks_not_a_clock() {
+        let mut st = State::default();
+        let i = |tick| Inputs {
+            tick,
+            head_q: [0.0, 0.0, 0.0, 1.0],
+            hand: hand(3),
+            rx: 0.0,
+            camera: [0.0; 3],
+            eye: [0.0; 3],
+            reach: 50.0,
+            zoom: 1.0,
+            yaw: 0.0,
+            assist: None,
+        };
+        assert_eq!(aim_step(&mut st, &i(10), |_, _| None).0.dt, TICK, "the first step: one tick");
+        st.last = Some(10);
+        assert_eq!(aim_step(&mut st, &i(11), |_, _| None).0.dt, 1.0 / RATE as f32);
+        assert_eq!(aim_step(&mut st, &i(13), |_, _| None).0.dt, 3.0 / RATE as f32, "a skipped tick counts");
     }
 }

@@ -217,12 +217,26 @@ pub fn apply_immersive(next: ImmersivePose) -> bool {
     }
     if took {
         state.last_taken = Some(state.last_taken.map_or(now, |last| last.max(now)));
-        if let Some(hands) = next.hands {
-            let hands = recentred_hands(&next.origin, hands);
+        // Hands, head and right stick go to the sim as one admitted sample
+        // (`input::hand_admit`); the hands latch below is the renderer's
+        // (the gun's drawn prediction) and the agent's read, nothing aims
+        // from it.
+        let head = unorigin(&next.origin, next.head.q, next.head.p);
+        let hands = next.hands.map(|h| recentred_hands(&next.origin, h));
+        if let Some(hands) = hands {
             input::hands::set_at(hands, now);
-            let left_grip = next.pad.is_some_and(|p| p.b & input::backend::headset::bit::LEFT_GRIP != 0);
-            input::backend::headset::Headset::global().gesture_step(&hands, left_grip, now);
         }
+        input::hand_admit::submit(
+            0,
+            input::hand_admit::Sample {
+                epoch: next.epoch,
+                id: next.id,
+                head: Some(head),
+                hands,
+                left_grip: next.pad.is_some_and(|p| p.b & input::backend::headset::bit::LEFT_GRIP != 0),
+                rx: next.pad.map(|p| p.rx),
+            },
+        );
         #[cfg(feature = "gpu")]
         {
             projection.accept();
@@ -410,6 +424,7 @@ pub fn clear_immersive() {
     state.last_taken = None;
     state.cleared_at = Some(std::time::Instant::now());
     input::hands::clear();
+    input::hand_admit::clear();
     input::backend::headset::Headset::global().clear();
     #[cfg(feature = "gpu")]
     {

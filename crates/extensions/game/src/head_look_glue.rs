@@ -308,6 +308,7 @@ fn vr_hands_set(params: VrHandsSetParams, now: std::time::Instant) -> Result<(),
             return Err("`clear` takes no hands or pad".into());
         }
         input::hands::clear();
+        input::hand_admit::clear();
         input::backend::headset::Headset::global().clear();
         return Ok(());
     }
@@ -329,6 +330,13 @@ fn vr_hands_set(params: VrHandsSetParams, now: std::time::Instant) -> Result<(),
     if let Some(pad) = pad {
         input::backend::headset::Headset::global().push(pad, now, true);
     }
+    // The sim takes the injected sample in like a posted one, after
+    // everything posted so far (`input::hand_admit`).
+    let left_grip = pad.is_some_and(|p| p.b & input::backend::headset::bit::LEFT_GRIP != 0);
+    input::hand_admit::submit_next(
+        0,
+        input::hand_admit::Sample { epoch: 0, id: 0, head: None, hands, left_grip, rx: pad.map(|p| p.rx) },
+    );
     Ok(())
 }
 
