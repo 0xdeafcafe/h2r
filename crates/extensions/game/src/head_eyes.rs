@@ -968,7 +968,17 @@ mod encoder {
         let mut released_early = false;
         loop {
             match stdout.read(&mut chunk) {
-                Ok(0) => return,
+                Ok(0) => {
+                    // The sidecar ended: a whole frame still held goes
+                    // out (the hang-up polled as more to come).
+                    if super::profile() == Profile::Immersive && has_slice(&held) {
+                        let pending = &mut PENDING.lock().unwrap_or_else(|e| e.into_inner());
+                        for unit in stamp(vec![held], pending) {
+                            push(unit);
+                        }
+                    }
+                    return;
+                }
                 Ok(read) => {
                     if released_early && !chunk[..read].starts_with(&START_CODE) {
                         eprintln!("head eyes: a unit was released mid-frame; restarting the encoder");
