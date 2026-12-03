@@ -867,6 +867,9 @@ pub(crate) fn walk(
     // A frame that shadows cones makes it at least the flashlight's tile.
     let floor = crate::lighting::shadow_scale(1, options.shadows);
     targets.set_shadow_floor(if options.cones_shadowed() { floor.max(crate::cone_shadows::FLASHLIGHT_FACTOR) } else { floor });
+    // Every stage draws by the projection factor its frame was sealed
+    // with, however long after the seal, and however often, it is drawn.
+    let _drawing = crate::stage::Drawing::enter(frame);
     let Frame { scene, ops, observe, .. } = frame;
     let observer = observe.take().map(|make| make(scene.id, options));
     let mut extra = graph_stages(ops, cameras, scene, &options);

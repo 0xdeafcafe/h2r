@@ -108,6 +108,7 @@ fn host_frame(builder: &mut SceneBuilder, n: u64, overlay: Overlay, assets: Arc<
         present: gfx::present_camera::Present::Guest { image: None, reference: false },
         readback: None,
         observe: None,
+        projection_factor: None,
     })
 }
 

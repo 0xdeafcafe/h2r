@@ -191,6 +191,9 @@ fn sealed(_: u64, scene: Arc<frame_scene::FrameScene>) {
         reference: false,
     };
     let mut frame = native_render::frame_builder().seal(scene, present);
+    // The lens the frame's stages draw by, as this frame's views left it:
+    // the next tick's views set it again while this frame is drawn.
+    frame.projection_factor = Some(ui_state().projection_factor);
     crate::scene_glue::note_sealed(
         frame.scene.id,
         frame.ops.iter().filter_map(|op| match op {

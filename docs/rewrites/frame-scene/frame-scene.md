@@ -292,6 +292,7 @@ One tick of delay, as D. If the next scene is late, hold at `alpha = 1`. Never e
 | View camera | `ViewKey` | position linear, orientation slerp, fov linear; projection rebuilt | `View::cut`, no match |
 | Instance palette rows | `InstanceKey`, then part and row index | per row: translation linear, rotation slerp, scale linear | no match, different model or row count, `teleported`, a row moved further than a threshold |
 | First person | the view | rows blended in camera space, so the weapon stays locked to the blended camera | weapon or mode change |
+| A view's auxiliary rows (`View::aux_depth`, `B`'s view-projection the first person's parts draw through) | the view | `B`'s rows re-based onto the blended camera, `rows · F_B · F_blend⁻¹` with `F` a camera's frame (`blend::rebase_aux`): a point placed relative to the blended camera projects where `B` draws it relative to its own | the view's camera snaps |
 | Lights | light datum | position, direction, colour and cone linear | no match |
 | Shadow maps | follow their casters | re-rendered from the blended casters when a caster moved; reused otherwise | |
 | Visible clusters | | the union of `A`'s and `B`'s sets for the view, culled against the blended frustum | |

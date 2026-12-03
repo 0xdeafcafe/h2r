@@ -101,6 +101,8 @@ Tests in `render_scale.rs`: `the_scale_changes_at_a_frame_boundary_with_no_fallb
 
 `crates/platform/canvas-fit` holds the one rule that turns a window's shape into a lens and a uniform fit. The device (`UiFit::about`, `ScaledBackend::anamorphic_guest_frame`) and the hooks (`render_bridge::ui_layout`, `render_aspect::projection_factor`) all call it.
 
+A frame carries the display's projection factor its frame step had at the seal (`Frame::projection_factor`, set in `render_glue::sealed`). Every walk of the frame answers it to the stages it records (`native_render::stage::drawing_projection_factor`, read by `native_world_glue::projection_factor`): the first person's auxiliary rows, the world's occlusion lens, the lights' scissors. Each view of the next tick sets the factor to the retail lens and then, once its camera is fitted, to 1 (`render_aspect`), and the display frames ([high-framerate.md](../../../extensions/game/high-framerate.md), "What a display frame blends") are drawn while it does, so a stage that read the live value would draw some of them through the lens twice.
+
 It depends on the aspect alone: a render scale of 0.5, 1 or 2 multiplies the raster, not its shape, so `(w, h)` and `(w*k, h*k)` give the same lens and fit (tests `the_lens_follows_the_aspect_at_every_render_scale` and `the_uniform_fit_is_the_largest_centred_4_by_3_box_at_every_render_scale`).
 
 A wider window grows the horizontal lens; a narrower one grows the vertical lens. The frame is anamorphic only while the guest raster is the 640x480 canvas (render scale 1) and the presentation is not 4:3 (`canvas_fit::anamorphic_guest_frame`).

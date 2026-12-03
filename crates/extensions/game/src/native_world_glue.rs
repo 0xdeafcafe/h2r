@@ -1018,10 +1018,13 @@ fn configure_world(
 }
 
 /// The display lens over the retail one, for the one copy drawn: the
-/// horizontal factor the present camera's views carry
-/// (`render_glue::ui_state`, as the retail callbacks last set it).
+/// horizontal factor the present camera's views carry. A stage recorded
+/// on the render thread takes its frame's, sealed with it
+/// (`native_render::stage::drawing_projection_factor`); the frame step
+/// takes what the retail callbacks last set (`render_glue::ui_state`),
+/// which the next tick's views set again while a frame is drawn.
 pub(crate) fn projection_factor() -> f32 {
-    crate::render_glue::ui_state().projection_factor
+    native_render::stage::drawing_projection_factor().unwrap_or_else(|| crate::render_glue::ui_state().projection_factor)
 }
 
 /// Recover the view rectangle from the clip-to-pixel scale and translation.

@@ -4,6 +4,7 @@
 //! [`frame_builder`]; the frame step seals the frame at the present and
 //! publishes it to the render thread.
 
+use std::cell::Cell;
 use std::sync::{Arc, Mutex};
 
 use frame_scene::FrameScene;
@@ -27,6 +28,37 @@ pub struct Frame {
     /// Who watches this frame's walk (`render.frame`, `render.stats`);
     /// taken by the first draw of the frame.
     pub observe: Option<crate::frame_graph::Observe>,
+    /// The display's projection factor as the frame step had it at the
+    /// seal: what the frame's stages draw and cull by on every walk of it
+    /// ([`drawing_projection_factor`]), the display frames drawn from it
+    /// too, while the frame step goes on to set the next frame's.
+    pub projection_factor: Option<f32>,
+}
+
+thread_local! {
+    static DRAWING: Cell<Option<f32>> = const { Cell::new(None) };
+}
+
+/// The [`Frame::projection_factor`] of the frame this thread is walking;
+/// `None` outside a walk or for a frame sealed without one.
+pub fn drawing_projection_factor() -> Option<f32> {
+    DRAWING.with(Cell::get)
+}
+
+/// A walk of a frame: [`drawing_projection_factor`] answers its factor
+/// until the walk ends.
+pub(crate) struct Drawing(Option<f32>);
+
+impl Drawing {
+    pub(crate) fn enter(frame: &Frame) -> Self {
+        Self(DRAWING.with(|d| d.replace(frame.projection_factor)))
+    }
+}
+
+impl Drop for Drawing {
+    fn drop(&mut self) {
+        DRAWING.with(|d| d.set(self.0));
+    }
 }
 
 impl Frame {
@@ -225,7 +257,7 @@ impl FrameBuilder {
     /// with `present`. The next push starts the next frame.
     pub fn seal(&self, scene: Arc<FrameScene>, present: Present) -> Frame {
         let ops = std::mem::take(&mut *self.lock());
-        Frame { scene, ops, present, readback: None, observe: None }
+        Frame { scene, ops, present, readback: None, observe: None, projection_factor: None }
     }
 
     /// Drops the open frame's ops (a map load or a revert).
@@ -256,6 +288,29 @@ mod tests {
         fn record(&mut self, _: &ExternalAttachments, _: &ViewInputs) -> StageWork {
             unimplemented!("test: record")
         }
+    }
+
+    #[test]
+    fn a_walk_answers_its_frames_projection_factor_until_it_ends() {
+        let frame = |f| Frame {
+            scene: Arc::new(FrameScene::default()),
+            ops: Vec::new(),
+            present: Present::Guest { image: None, reference: false },
+            readback: None,
+            observe: None,
+            projection_factor: f,
+        };
+        assert_eq!(drawing_projection_factor(), None);
+        {
+            let _outer = Drawing::enter(&frame(Some(0.75)));
+            assert_eq!(drawing_projection_factor(), Some(0.75));
+            {
+                let _inner = Drawing::enter(&frame(None));
+                assert_eq!(drawing_projection_factor(), None);
+            }
+            assert_eq!(drawing_projection_factor(), Some(0.75));
+        }
+        assert_eq!(drawing_projection_factor(), None);
     }
 
     #[test]
