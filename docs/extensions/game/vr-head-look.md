@@ -782,6 +782,9 @@ barrel along its aim),
 turned with the hand: under the eye's rows the barrel tip goes down, then
 left, on the eye's screen; under the guest's rows it goes up, then right).
 
+Retail's grip, barrel, arm and dual-wield facts per weapon, from the XBE and
+the disc's tags: [notes/2026-12-03-first-person-rig-facts.md](notes/2026-12-03-first-person-rig-facts.md).
+
 ### World scale
 
 One process-wide scale (`frame_types::world_scale`) sets how many metres a
