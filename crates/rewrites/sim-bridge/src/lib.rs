@@ -18,6 +18,7 @@ pub mod sim_ai_host;
 mod sim_ai_entries;
 pub mod object_writes;
 pub mod effect_writes;
+pub mod light_writes;
 pub mod player_reads;
 pub mod ai_reads;
 pub mod sim_frame;

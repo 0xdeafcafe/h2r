@@ -272,7 +272,7 @@ h2 agent profile.entries '{"ranges":[["0x337000","0x388000"]]}'   # the network 
   ("Reading the guest again") or
   [ai-boundary.md](../../rewrites/sim-ai/ai-boundary.md) ("Two copies, one
   state"), named by its watch's owner (`sim-world objects`, `sim-world ai`,
-  `sim-world effects`, `sim-ai entry objects`, `sim-ai entry pools`,
+  `sim-world effects`, `sim-world lights`, `sim-ai entry objects`, `sim-ai entry pools`,
   `sim-ai entry players`). It adds `vouched`, the crossings the watch
   vouched for (for the players, the crossings that kept the held store),
   `whole`, the rest, and `pages_written`, the pages the watch found

@@ -233,6 +233,30 @@ import; `the_in_place_import_is_a_whole_import_after_every_step`
 whole import over seeded runs of Rust writes, lifted stores, the guest's
 allocations and frees, and reverts.
 
+### The lights import
+
+After a callout that declares the lights (the effect event clock, whose
+light parts are rare) and after a row that writes the objects or lights,
+the lights array is read over a write watch of its own
+(`sim-bridge/src/light_writes.rs`, `LightReads`, `sim-world lights` in
+`profile.stores`) rather than imported whole each time. The subscription
+covers the array's header, elements and bitmap (`LightTable::read_span`).
+The held table is kept, with no read, when all of these hold
+(`LightTable::agrees_with`, `sim_objects::store::import_lights_with`):
+
+- it was imported from the array now at `[4e030c]` and was read at or after
+  this watch's previous drain (`LightTable::read_at`);
+- it is clean: no dirty slot and no freed body waiting for a scatter;
+- the watch saw no store to the header, any element or the bitmap since.
+
+Otherwise the array is imported whole, as before. A Rust scatter writes the
+pages, so the next read is whole. Debug builds check a kept table against a
+whole import, and `light_writes_tests.rs` runs the watched read against a
+whole import after every step of seeded runs of Rust writes, scatters and
+guest stores, allocations and frees. A tick leaves guest memory and the
+table byte-identical; the saving is the whole import (about 0.47 ms a tick
+measured as `callout import lights`) on each callout that wrote no light.
+
 ### The effects import
 
 After a callout (`sim_bridge::world::import_callout`) the effects array is

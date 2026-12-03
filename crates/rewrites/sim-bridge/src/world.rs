@@ -527,11 +527,11 @@ pub fn import_stores(stores: StoreSet, world: &mut World, m: &mut dyn guest_layo
     if stores.contains(StoreId::Objects) || stores.contains(StoreId::Effects) {
         crate::effect_writes::import_watched(&mut *m, &EFFECT_TABLE);
     }
-    let m: &dyn guest_layout::memory::GuestMemory = &*m;
     if stores.contains(StoreId::Objects) || stores.contains(StoreId::Lights) {
         let _t = engine::seam_static!("world import lights", "read", "").time();
-        import_lights(m, &LIGHTS);
+        crate::light_writes::import_watched(&mut *m, &LIGHTS);
     }
+    let m: &dyn guest_layout::memory::GuestMemory = &*m;
     if stores.contains(StoreId::Players) {
         let _t = engine::seam_static!("world import players", "read", "").time();
         engine::players_seam::refresh_players(world, m);
@@ -596,11 +596,11 @@ pub fn import_callout(stores: StoreSet, world: &mut World, m: &mut dyn guest_lay
     if stores.contains(StoreId::Ai) {
         import_ai_watched(&mut *m);
     }
-    let m: &dyn guest_layout::memory::GuestMemory = &*m;
     if stores.contains(StoreId::Lights) {
         let _t = engine::seam_static!("callout import lights", "read", "").time();
-        import_lights(m, &LIGHTS);
+        crate::light_writes::import_watched(&mut *m, &LIGHTS);
     }
+    let m: &dyn guest_layout::memory::GuestMemory = &*m;
     if stores.contains(StoreId::Players) {
         let _t = engine::seam_static!("callout import players", "read", "").time();
         engine::players_seam::refresh_players(world, m);

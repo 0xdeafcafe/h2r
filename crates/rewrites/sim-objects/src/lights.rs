@@ -105,6 +105,31 @@ pub struct LightTable {
     /// retail's `datum_delete` clears only the salt word, so the body stays
     /// in the guest's array with the flags and list cell the expiry left.
     graves: RefCell<Vec<(u16, [u8; STRIDE as usize])>>,
+    /// Where the guest's array lay at the last import, `None` before one.
+    place: Option<Place>,
+    /// The write watch's drain the table last agreed with the guest at
+    /// (`sim_bridge::object_writes::vouches`), `None` when no watch read it.
+    read_at: Option<u64>,
+}
+
+/// The guest's lights array as an import found it: the header, the
+/// elements and the bitmap, which a write watch covers.
+#[derive(Clone, Copy)]
+struct Place {
+    header: u32,
+    data: u32,
+    bitmap: u32,
+    capacity: u32,
+}
+
+impl Place {
+    fn ranges(&self) -> [(u32, u32); 3] {
+        [
+            (self.header, DatumArray::SIZE),
+            (self.data, self.capacity.saturating_mul(STRIDE)),
+            (self.bitmap, self.capacity.div_ceil(32) * 4),
+        ]
+    }
 }
 
 impl Default for LightTable {
@@ -121,7 +146,7 @@ impl LightTable {
     /// array header's name string (the first two bytes, as
     /// `data_initialize` ORs them into `next_salt`).
     pub fn new(capacity: u32, name: u16) -> Self {
-        Self { pool: Pool::new(capacity, name), name, graves: RefCell::default() }
+        Self { pool: Pool::new(capacity, name), name, graves: RefCell::default(), place: None, read_at: None }
     }
 
     pub fn capacity(&self) -> u32 {
@@ -205,6 +230,8 @@ impl LightTable {
             pool: Pool::decode(KIND, self.pool.capacity(), self.name, version, body)?,
             name: self.name,
             graves: RefCell::default(),
+            place: None,
+            read_at: None,
         })
     }
 
@@ -235,7 +262,43 @@ impl LightTable {
             });
         })?;
         let pool = Pool::from_parts(capacity, next_salt, scan, parts).map_err(ImportError::Corrupt)?;
-        Ok(Some(Self { pool, name, graves: RefCell::default() }))
+        let place = Place { header: addr, data, bitmap, capacity };
+        Ok(Some(Self { pool, name, graves: RefCell::default(), place: Some(place), read_at: None }))
+    }
+
+    /// The write watch's drain the table last agreed with the guest at.
+    pub fn read_at(&self) -> Option<u64> {
+        self.read_at
+    }
+    /// Note the drain the table agrees with the guest at: the watch's
+    /// reader sets it right after it read the table.
+    pub fn set_read_at(&mut self, at: Option<u64>) {
+        self.read_at = at;
+    }
+    /// The span the guest's header, elements and bitmap lay in at the last
+    /// import: what a write watch covers for [`Self::agrees_with`].
+    pub fn read_span(&self) -> Option<(u32, u32)> {
+        self.place?
+            .ranges()
+            .into_iter()
+            .filter(|&(_, len)| len != 0)
+            .map(|(a, len)| (a, a.saturating_add(len)))
+            .reduce(|(a, b), (c, d)| (a.min(c), b.max(d)))
+    }
+    /// Whether the table is what a whole import of the guest's array would
+    /// make now: it was imported from the array at the same address, no
+    /// slot changed since (nothing dirty, no freed body held), and
+    /// `unwritten` vouches for the header, the elements and the bitmap.
+    pub fn agrees_with<M: Mem + ?Sized>(&self, m: &M, unwritten: &dyn crate::Unwritten) -> bool {
+        let Some(place) = self.place else { return false };
+        if self.is_dirty() || !self.graves.borrow().is_empty() {
+            return false;
+        }
+        match guest_layout::global::LIGHTS.pointer(m) {
+            Ok(Some(addr)) if addr == place.header => {}
+            _ => return false,
+        }
+        place.ranges().iter().all(|&(a, len)| len == 0 || unwritten.unwritten(a, len))
     }
 
     /// Write the pool to the guest's lights array: the allocation state,

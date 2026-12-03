@@ -130,6 +130,26 @@ pub fn import_lights(m: &(impl guest_layout::Mem + ?Sized), lights: &Mutex<Light
     *lock_lights(lights) = table;
 }
 
+/// [`import_lights`] into `held`, kept as it is when `unwritten` vouches that
+/// the guest's array is unchanged since the table was read from it
+/// ([`LightTable::agrees_with`]). `true` when the table was replaced by a
+/// whole import. A debug build checks a kept table against a whole import.
+pub fn import_lights_with(m: &(impl guest_layout::Mem + ?Sized), held: &mut LightTable, unwritten: &dyn crate::Unwritten) -> bool {
+    if held.agrees_with(m, unwritten) {
+        if cfg!(debug_assertions) {
+            let full = LightTable::import(m).ok().flatten().expect("lights: the arena imports after a kept read");
+            assert!(held.encode() == full.encode(), "lights: a kept table differs from a whole import");
+        }
+        return false;
+    }
+    *held = match LightTable::import(m) {
+        Ok(Some(t)) => t,
+        Ok(None) | Err(ImportError::Fault(_)) => LightTable::default(),
+        Err(e) => panic!("lights: the guest's lights array is corrupt: {e:?}"),
+    };
+    true
+}
+
 /// The table's dirty slots into the guest's array, and the table clean. A
 /// table nothing changed since the array was written costs a check. A
 /// fault leaves the slots dirty.
