@@ -720,6 +720,7 @@ const PLAYER_ACT_METHODS: &[&str] = &[
     "flight.start", "flight.stop", "trace.start", "trace.stop", "collision.sources.clear",
     "guest.watch", "cheat.set", "ui.input", "ui.press", "ui.attract", "ui.audit", "ui.campaign",
     "ui.lobby_options", "live.close", "live.join.open", "profile.sample.start", "profile.sample.stop",
+    "profile.view",
 ];
 
 /// Why a call is not made on the player's game without `--act`; `None` when

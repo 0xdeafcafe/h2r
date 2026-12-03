@@ -18,6 +18,7 @@ use super::bots::{Bot, FakeBots, NotLanded, PadSource};
 use crate::{Agent, GameStatus, Reader};
 
 mod authorization;
+mod overhead;
 
 const PLAYERS_HDR: u32 = 0x8000_0000;
 const OBJECTS_HDR: u32 = 0x8010_0000;

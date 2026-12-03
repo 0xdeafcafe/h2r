@@ -291,7 +291,8 @@ fn the_list_is_what_the_menu_reads() {
             "fly",
             "noclip",
             "hide_hud",
-            "ai_off"
+            "ai_off",
+            "hidden"
         ]
     );
     assert_eq!(l["refused"], Value::Null);
@@ -574,6 +575,24 @@ fn close(a: [f32; 3], b: [f32; 3]) -> bool {
     (0..3).all(|i| (a[i] - b[i]).abs() < 1e-4)
 }
 
+/// Before a tick: the noclip row's moves, made as the game's move makes
+/// them (the body's position; its physics and pose follow in the game).
+fn moved(c: &mut Cheats, g: &mut FakeGuest) -> Vec<Hold> {
+    let holds = c.holds(&*g).unwrap();
+    for h in &holds {
+        assert_eq!(h.unit, UNIT);
+        put3(g, BODY + BODY_POSITION, h.at);
+    }
+    holds
+}
+
+/// One tick of a game with the cheats: the noclip row's moves, the tick
+/// (whose physics the test plays itself), then the cheats after it.
+fn tick(c: &mut Cheats, g: &mut FakeGuest) -> Vec<String> {
+    moved(c, g);
+    c.tick(g, &OK).unwrap()
+}
+
 /// A biped standing at (10, 20, 5), looking along +x.
 fn standing() -> FakeGuest {
     let mut g = game();
@@ -620,38 +639,68 @@ fn flight_flies_where_you_look() {
 }
 
 #[test]
-fn noclip_holds_its_own_position_through_the_physics() {
+fn noclip_moves_the_unit_with_the_games_own_move() {
     let mut g = standing();
     let mut c = Cheats::default();
     set(&mut c, "noclip", json!(true));
+    // Nothing to move before the first tick it is on.
+    assert!(c.holds(&g).unwrap().is_empty());
     // On: hovers where it was, the velocity gone, shielded.
     put3(&mut g, BODY + BODY_VELOCITY, [0.0, 0.0, -1.0]);
     c.tick(&mut g, &OK).unwrap();
-    assert!(close(pos(&g), [10.0, 20.0, 5.0]));
     assert!(close(vel(&g), [0.0; 3]));
     assert_eq!(flags(&g) & CANNOT_TAKE_DAMAGE, CANNOT_TAKE_DAMAGE);
-    // Forward: moves along the view.
+    // The next tick's move holds it there.
+    let h = moved(&mut c, &mut g);
+    assert_eq!(h, [Hold { unit: UNIT, at: [10.0, 20.0, 5.0] }]);
+    // Forward: the cheats never write the position after a tick (that
+    // moved only the view); the move before the next one goes along it.
     hands(&mut g, [1.0, 0.0], [1.0, 0.0, 0.0], false, false);
     c.tick(&mut g, &OK).unwrap();
-    assert!(
-        close(pos(&g), [10.0 + CRUISE * DT, 20.0, 5.0]),
-        "{:?}",
-        pos(&g)
-    );
-    // A wall: the physics put the body back. Ours wins; on we go.
+    assert!(close(pos(&g), [10.0, 20.0, 5.0]), "{:?}", pos(&g));
+    moved(&mut c, &mut g);
+    assert!(close(pos(&g), [10.0 + CRUISE * DT, 20.0, 5.0]), "{:?}", pos(&g));
+    // A wall: the physics push the body back in the tick. The next move
+    // puts it on along the view: walls never stop it.
     put3(&mut g, BODY + BODY_POSITION, [10.0, 20.0, 5.0]);
     put3(&mut g, BODY + BODY_VELOCITY, [-3.0, 0.0, 0.0]);
     c.tick(&mut g, &OK).unwrap();
-    assert!(close(pos(&g), [10.0 + 2.0 * CRUISE * DT, 20.0, 5.0]));
     assert!(close(vel(&g), [0.0; 3]));
+    moved(&mut c, &mut g);
+    assert!(close(pos(&g), [10.0 + 2.0 * CRUISE * DT, 20.0, 5.0]));
     // Jump climbs, crouch sinks, without taking off first.
     hands(&mut g, [0.0, 0.0], [1.0, 0.0, 0.0], false, true);
-    c.tick(&mut g, &OK).unwrap();
+    tick(&mut c, &mut g);
+    moved(&mut c, &mut g);
     assert!((pos(&g)[2] - (5.0 + VERTICAL * DT)).abs() < 1e-4);
     hands(&mut g, [0.0, 0.0], [1.0, 0.0, 0.0], true, false);
-    c.tick(&mut g, &OK).unwrap();
-    c.tick(&mut g, &OK).unwrap();
+    tick(&mut c, &mut g);
+    tick(&mut c, &mut g);
+    moved(&mut c, &mut g);
     assert!((pos(&g)[2] - (5.0 - VERTICAL * DT)).abs() < 1e-4);
+}
+
+#[test]
+fn noclip_holds_a_teleported_body_where_it_lands() {
+    let mut g = standing();
+    let mut c = Cheats::default();
+    set(&mut c, "noclip", json!(true));
+    tick(&mut c, &mut g);
+    tick(&mut c, &mut g);
+    // Between ticks something else moves the body (sim.state.set's
+    // teleport, made by the agent's calls before this row): no move back.
+    put3(&mut g, BODY + BODY_POSITION, [100.0, -50.0, 80.0]);
+    assert!(moved(&mut c, &mut g).is_empty());
+    assert!(close(pos(&g), [100.0, -50.0, 80.0]));
+    // Held there from now on, gravity and all.
+    put3(&mut g, BODY + BODY_POSITION, [100.0, -50.0, 79.9]);
+    c.tick(&mut g, &OK).unwrap();
+    moved(&mut c, &mut g);
+    assert!(close(pos(&g), [100.0, -50.0, 80.0]), "{:?}", pos(&g));
+    // Off: nothing more to move.
+    set(&mut c, "noclip", json!(false));
+    c.tick(&mut g, &OK).unwrap();
+    assert!(c.holds(&g).unwrap().is_empty());
 }
 
 #[test]
@@ -664,8 +713,9 @@ fn noclip_off_drops_you_here_and_rescues_a_stuck_body() {
     g.put_u8(BODY + BIPED_MODE, MODE_AIRBORNE);
     hands(&mut g, [0.0, 0.0], [1.0, 0.0, 0.0], false, true);
     for _ in 0..30 {
-        c.tick(&mut g, &OK).unwrap();
+        tick(&mut c, &mut g);
     }
+    moved(&mut c, &mut g);
     let inside = pos(&g);
     assert!((inside[2] - (5.0 + VERTICAL)).abs() < 1e-3, "{inside:?}");
     hands(&mut g, [0.0, 0.0], [1.0, 0.0, 0.0], false, false);
@@ -679,10 +729,10 @@ fn noclip_off_drops_you_here_and_rescues_a_stuck_body() {
     assert!(close(pos(&g), inside));
     assert_eq!(flags(&g) & CANNOT_TAKE_DAMAGE, CANNOT_TAKE_DAMAGE);
     // The physics can't move it (inside the wall): put back on the floor
-    // it took off from after half a second.
+    // it took off from after half a second, with the game's move.
     let mut rescued = None;
     for i in 0..30 {
-        let said = c.tick(&mut g, &OK).unwrap();
+        let said = tick(&mut c, &mut g);
         if !said.is_empty() {
             rescued = Some((i, said));
             break;
@@ -694,13 +744,16 @@ fn noclip_off_drops_you_here_and_rescues_a_stuck_body() {
         said[0].contains("put back at (10.00, 20.00, 5.00)"),
         "{said:?}"
     );
+    assert!(close(pos(&g), inside), "moved before the next tick, not after");
+    assert_eq!(moved(&mut c, &mut g).len(), 1);
     assert!(close(pos(&g), [10.0, 20.0, 5.0]));
     assert!(close(vel(&g), [0.0; 3]));
     // Once only, and the shield goes when the watch ends.
     g.put_u8(BODY + BIPED_MODE, MODE_GROUND);
     for _ in 0..100 {
-        assert!(c.tick(&mut g, &OK).unwrap().is_empty());
+        assert!(tick(&mut c, &mut g).is_empty());
     }
+    assert!(c.holds(&g).unwrap().is_empty());
     assert_eq!(flags(&g) & CANNOT_TAKE_DAMAGE, 0);
     assert!(!c.busy());
 }
@@ -733,6 +786,7 @@ fn noclip_off_in_the_open_falls_and_a_long_fall_is_caught() {
     }
     assert!(caught);
     assert!(z < 5.0 - flight::FALL_RESCUE && z > 5.0 - flight::FALL_RESCUE - 1.5);
+    moved(&mut c, &mut g);
     assert!(close(pos(&g), [10.0, 20.0, 5.0]));
 }
 
@@ -858,6 +912,51 @@ fn the_noclip_shield_and_god_share_the_flag() {
         c.tick(&mut g, &OK).unwrap();
     }
     assert_eq!(flags(&g) & CANNOT_TAKE_DAMAGE, 0);
+}
+
+// ---- hidden from the AI ----
+
+fn unit_flags(g: &FakeGuest) -> u32 {
+    g.u32(BODY + UNIT_FLAGS).unwrap()
+}
+
+#[test]
+fn hidden_sets_the_ai_disregard_flag_and_undoes_only_what_it_set() {
+    let mut g = standing();
+    g.put_u32(BODY + UNIT_FLAGS, 0x41);
+    let mut c = Cheats::default();
+    set(&mut c, "hidden", json!(true));
+    c.tick(&mut g, &OK).unwrap();
+    // The bit ai_disregard sets (0x275160), beside the unit's own flags.
+    assert_eq!(unit_flags(&g), 0x41 | AI_DISREGARD);
+    // A script clears it (ai_disregard false): set again next tick.
+    g.put_u32(BODY + UNIT_FLAGS, 0x41);
+    c.tick(&mut g, &OK).unwrap();
+    assert_eq!(unit_flags(&g), 0xc1);
+    assert!(snapshot_live(&Mutex::new(std::mem::take(&mut c))).is_some());
+    let mut c = Cheats::default();
+    set(&mut c, "hidden", json!(true));
+    g.put_u32(BODY + UNIT_FLAGS, 0x41);
+    c.tick(&mut g, &OK).unwrap();
+    set(&mut c, "hidden", json!(false));
+    c.tick(&mut g, &OK).unwrap();
+    assert_eq!(unit_flags(&g), 0x41);
+    assert!(!c.busy());
+    // A unit a script disregarded already is left disregarded.
+    g.put_u32(BODY + UNIT_FLAGS, AI_DISREGARD);
+    let mut c = Cheats::default();
+    set(&mut c, "hidden", json!(true));
+    c.tick(&mut g, &OK).unwrap();
+    set(&mut c, "hidden", json!(false));
+    c.tick(&mut g, &OK).unwrap();
+    assert_eq!(unit_flags(&g), AI_DISREGARD);
+    // It changes the simulation: a co-op session refuses it.
+    assert_eq!(
+        c.set(&json!({"name": "hidden", "value": true}), &co_op(), true)
+            .unwrap_err()
+            .code,
+        code::UNAVAILABLE
+    );
 }
 
 #[test]

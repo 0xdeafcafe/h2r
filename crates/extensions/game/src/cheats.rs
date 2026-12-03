@@ -22,8 +22,13 @@
 //!   Coming down onto a floor with crouch held lands; switching fly off in
 //!   the air drops you, shielded from the fall;
 //! * `noclip` ([`flight`]): the same controls, flying from the moment it
-//!   is on, through walls: we hold the body's position ourselves and write
-//!   it over the physics' each tick. The body takes no damage meanwhile.
+//!   is on, through walls: we hold the body's position ourselves and, before
+//!   each tick, move the unit there with the game's own move
+//!   (`object_set_position`, `0xb75a0`, as `sim.state.set`'s facing and the
+//!   Forge body's flight call it), which tells its physics, pose and
+//!   partition, so the unit itself goes through geometry, not only the view.
+//!   A body moved between ticks by someone else (a teleport) is held where
+//!   it lands. The body takes no damage meanwhile.
 //!   Off hands the body back to the physics where it is; for three seconds
 //!   it is shielded and watched, and put back on the last floor the
 //!   physics stood it on if it is stuck (not moving while airborne or
@@ -35,7 +40,13 @@
 //! * `ai_off`: the AI globals' on byte, which `ai_update` (`0x1c83c0`)
 //!   gates every actor on and the script's `ai` switch writes, held at 0
 //!   (the actors stand still); the value the game last set is put back
-//!   when off.
+//!   when off;
+//! * `hidden`: the AI disregards the local players' units while the actors
+//!   keep fighting each other: the unit flag HaloScript's `ai_disregard`
+//!   sets (`0x2a5640` calls `0x275160`, which, for each unit of the list,
+//!   ors `0x80` into the long at `+0x134`, or clears it for false), set while
+//!   on and cleared when off on the units we set it on, never on a unit the
+//!   game (a script) had flagged itself.
 //!
 //! The host methods: `cheat.list` (each cheat, its value, why it is
 //! refused if it is, and why it waits if no game is running) and
@@ -69,6 +80,8 @@
 //!   `0xb75a0`, stores it at `0xb74c4`);
 //! * the HUD globals at `[0x510c4c]`: `+0x1d2` the shown flag (byte; set
 //!   to 1 at `0x1391a1`);
+//! * the unit flags at `+0x134`: bit 7 the AI's disregard (`0x27520b`,
+//!   `0x275213`);
 //! * the AI globals at `[0x4f55d0]` (`guest_layout::points::AI_GLOBALS`): `+0`
 //!   the on byte. `ai_update` checks it at `0x1c83d8` before running any
 //!   actor (docs/live/bots/bots.md 2.4, docs/retail/engine-map/README.md), and the
@@ -80,10 +93,12 @@ pub mod flight;
 pub mod policy;
 
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use agent::Access;
 use agent_proto::{RpcError, code};
+use guest_layout::entry::{Cx, EntryError, EntryFuture, GuestCall, Ret};
 use guest_layout::memory::{GuestMemory, MemFault};
 use serde_json::{Value, json};
 
@@ -115,6 +130,15 @@ pub const HUD_GLOBALS: u32 = 0x0051_0c4c;
 pub const HUD_SHOWN: u32 = 0x1d2;
 /// The AI globals' on byte (the pointer is `guest_layout::points::AI_GLOBALS`).
 pub const AI_ON: u32 = 0x0;
+/// The unit flags (u32), and the bit `ai_disregard` sets in them.
+pub const UNIT_FLAGS: u32 = 0x134;
+pub const AI_DISREGARD: u32 = 0x80;
+/// `object_set_position`: EAX the position (or 0), ECX the forward, EDX the
+/// up (or 0), stdcall `(object, 0, 0)`, `ret 0xc`.
+pub const OBJECT_SET_POSITION: u32 = 0x000b_75a0;
+
+/// What the noclip row calls: the game's move, then the tick itself.
+pub const GUEST_CALLS: &[u32] = &[OBJECT_SET_POSITION, guest_layout::points::GAME_TICK.base];
 
 /// The game modes cheats act in (the game globals' mode): campaign and
 /// multiplayer, not the main menu.
@@ -192,8 +216,11 @@ pub struct Cheats {
     pub noclip: bool,
     pub hide_hud: bool,
     pub ai_off: bool,
+    pub hidden: bool,
     /// Units whose damage flag we set (datums).
     flagged: HashSet<u32>,
+    /// Units whose AI-disregard flag we set (datums).
+    disregarded: HashSet<u32>,
     /// Game time is at a speed we set.
     sped: bool,
     /// Each local unit's flight (datums).
@@ -217,7 +244,9 @@ impl Default for Cheats {
             noclip: false,
             hide_hud: false,
             ai_off: false,
+            hidden: false,
             flagged: HashSet::new(),
+            disregarded: HashSet::new(),
             sped: false,
             pilots: HashMap::new(),
             hud: Held::default(),
@@ -283,8 +312,14 @@ const AI_OFF: Info = Info {
     about: "the actors stand still, as the script's ai switch stops them",
     reach: Reach::Simulation,
 };
+const HIDDEN: Info = Info {
+    name: "hidden",
+    label: "Hidden from AI",
+    about: "the AI ignores you, as a script's ai_disregard does; the actors still fight each other",
+    reach: Reach::Simulation,
+};
 
-const ALL: [&Info; 8] = [&GOD, &AMMO, &BOTTOMLESS, &SPEED, &FLY, &NOCLIP, &HUD, &AI_OFF];
+const ALL: [&Info; 9] = [&GOD, &AMMO, &BOTTOMLESS, &SPEED, &FLY, &NOCLIP, &HUD, &AI_OFF, &HIDDEN];
 
 impl Cheats {
     pub fn any(&self) -> bool {
@@ -302,6 +337,7 @@ impl Cheats {
             "noclip" => self.noclip,
             "hide_hud" => self.hide_hud,
             "ai_off" => self.ai_off,
+            "hidden" => self.hidden,
             _ => false,
         }
     }
@@ -317,6 +353,7 @@ impl Cheats {
             "noclip" => self.noclip = false,
             "hide_hud" => self.hide_hud = false,
             "ai_off" => self.ai_off = false,
+            "hidden" => self.hidden = false,
             _ => {}
         }
     }
@@ -325,6 +362,7 @@ impl Cheats {
     pub fn busy(&self) -> bool {
         self.any()
             || !self.flagged.is_empty()
+            || !self.disregarded.is_empty()
             || self.sped
             || self.hud.game.is_some()
             || self.ai.game.is_some()
@@ -393,6 +431,7 @@ impl Cheats {
             "noclip" => self.noclip = flag(v)?,
             "hide_hud" => self.hide_hud = flag(v)?,
             "ai_off" => self.ai_off = flag(v)?,
+            "hidden" => self.hidden = flag(v)?,
             _ => {
                 let s = v
                     .as_f64()
@@ -433,6 +472,7 @@ impl Cheats {
             // The menus: a new map resets the speed, the HUD and the AI,
             // and the units go. What is on waits for the next game.
             self.flagged.clear();
+            self.disregarded.clear();
             self.sped = false;
             self.pilots.clear();
             self.hud = Held::default();
@@ -543,6 +583,18 @@ impl Cheats {
             } else if self.flagged.remove(&u.unit) && f & CANNOT_TAKE_DAMAGE != 0 {
                 m.set_u16(at, f & !CANNOT_TAKE_DAMAGE)?;
             }
+            if self.hidden || self.disregarded.contains(&u.unit) {
+                let at = b.wrapping_add(UNIT_FLAGS);
+                let f = m.u32(at)?;
+                if self.hidden {
+                    if f & AI_DISREGARD == 0 {
+                        m.set_u32(at, f | AI_DISREGARD)?;
+                        self.disregarded.insert(u.unit);
+                    }
+                } else if self.disregarded.remove(&u.unit) && f & AI_DISREGARD != 0 {
+                    m.set_u32(at, f & !AI_DISREGARD)?;
+                }
+            }
             if self.ammo {
                 let now = [
                     m.u8(b.wrapping_add(UNIT_GRENADES))? as i8,
@@ -570,8 +622,74 @@ impl Cheats {
         }
         // Units gone (dead, a new map): nothing left to undo on them.
         self.flagged.retain(|d| units.iter().any(|u| u.unit == *d));
+        self.disregarded.retain(|d| units.iter().any(|u| u.unit == *d));
         Ok(())
     }
+
+    /// Before a tick: the units to move with the game's move
+    /// (`object_set_position`), and where, for the noclip row: those noclip
+    /// holds, and a body a rescue puts back on its floor. A body moved since
+    /// the last tick by someone else is held where it is instead
+    /// ([`flight::hold`]). Nothing when no game runs.
+    pub fn holds(&mut self, m: &dyn GuestMemory) -> Result<Vec<Hold>, MemFault> {
+        if self.pilots.values().all(|p| p.at.is_none() && p.put.is_none()) || !playing(m) {
+            return Ok(Vec::new());
+        }
+        let mut out = Vec::new();
+        for u in local_units(m)? {
+            if !flight::on_foot(m, &u)? {
+                continue;
+            }
+            if let Some(p) = self.pilots.get_mut(&u.unit)
+                && let Some(at) = flight::hold(m, u.body, p)?
+            {
+                out.push(Hold { unit: u.unit, at });
+            }
+        }
+        Ok(out)
+    }
+}
+
+/// A unit noclip moves before the tick, and where.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Hold {
+    pub unit: u32,
+    pub at: [f32; 3],
+}
+
+/// The noclip row's body: each held unit moved with the game's own move
+/// (`object_set_position` with the position alone, as the Forge body's
+/// flight calls it), then the tick itself, its chain run again with this
+/// row standing aside.
+async fn hold_and_tick(
+    cx: Cx,
+    holds: Vec<Hold>,
+    scratch: u32,
+    reentry: Arc<AtomicBool>,
+) -> Result<Ret, EntryError> {
+    for h in holds {
+        cx.write(|m| {
+            for (i, c) in h.at.iter().enumerate() {
+                m.set_f32(scratch + 4 * i as u32, *c)?;
+            }
+            Ok::<_, MemFault>(())
+        })?;
+        cx.call(
+            GuestCall::new(OBJECT_SET_POSITION)
+                .eax(scratch)
+                .ecx(0)
+                .edx(0)
+                .args([h.unit, 0, 0]),
+        )
+        .await?;
+    }
+    reentry.store(true, Ordering::SeqCst);
+    let r = cx
+        .call(GuestCall::new(guest_layout::points::GAME_TICK.base))
+        .await;
+    reentry.store(false, Ordering::SeqCst);
+    r?;
+    Ok(Ret::new(0, 0))
 }
 
 /// A byte at `[pointer] + field` held at 0 while `on`: the value the game
@@ -703,11 +821,43 @@ impl hooks::Feature for CheatsFeature {
     fn manifest(&self) -> hooks::Manifest {
         hooks::Manifest::new(
             FEATURE,
-            "Our cheats: god mode, ammo, game speed, fly, noclip, HUD, AI (debug menu)",
+            "Our cheats: god mode, ammo, game speed, fly, noclip, HUD, AI, hidden (debug menu)",
         )
         .doc("docs/extensions/debug-menu/debug-menu.md")
     }
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
+        b.calls_guest_slice(GUEST_CALLS);
+        let scratch = b.guest_alloc(0x10, runtime::guest::Permissions::RW)?;
+        let reentry = Arc::new(AtomicBool::new(false));
+        let c = Arc::clone(&self.0);
+        b.tick()
+            .before("noclip: the game's move", move |call| {
+                if reentry.load(Ordering::SeqCst) {
+                    return Ok(hooks::TickFlow::Continue);
+                }
+                let holds = {
+                    let mut c = lock(&c);
+                    let mem = call.ctx.memory();
+                    match c.holds(&*mem) {
+                        Ok(h) => h,
+                        Err(e) => {
+                            logging::info!(target: "cheats", "noclip: {e:?}");
+                            Vec::new()
+                        }
+                    }
+                };
+                if holds.is_empty() {
+                    return Ok(hooks::TickFlow::Continue);
+                }
+                let reentry = Arc::clone(&reentry);
+                call.answer_async(move |cx| -> EntryFuture {
+                    Box::pin(hold_and_tick(cx, holds, scratch, reentry))
+                })
+            })
+            // Inside every other `before` that answers the tick: a teleport
+            // the agent's calls make lands first, and is held where it lands.
+            .last()
+            .after_feature(crate::editor_bots::host::FEATURE);
         let c = Arc::clone(&self.0);
         let policy = Arc::clone(&self.1);
         b.tick()

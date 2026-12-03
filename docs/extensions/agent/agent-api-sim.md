@@ -333,6 +333,55 @@ h2 agent player.mark '{"slot":"ledge"}'
 h2 agent player.recall '{"slot":"ledge"}'
 ```
 
+### `profile.view`: the player overhead, for profiling
+
+`profile.view {over?, pos?, height?, yaw?, pitch?, radius?, player?}` puts
+the local player high above a whole fight or the whole map, looking down,
+so a profile (`profile.gpu`, `profile.capture`, `profile.sample.*`) sees
+everything at once, and nothing interrupts the run. Game method in
+`crates/extensions/agent/src/sim/overhead.rs`.
+
+It sets five cheats with `cheat.set` ([debug-menu.md](../debug-menu/debug-menu.md#cheats)):
+`noclip` (the unit held where it is put, through geometry, never falling),
+`fly`, `god`, `hidden` (the AI disregards the player and keeps fighting
+itself) and `hide_hud`. Then it places the player at the camera point with
+[`sim.state.set`'s teleport](#the-games-own-functions-teleport-give-spawn),
+facing `yaw` and `pitch`.
+
+- `over`: `fight` (default) looks down on the densest group of actors: the
+  actor with the most others within `radius` (default 30 world units; a
+  tie goes to the one nearest the player) and the centroid of that group.
+  `map` looks down on the middle of the active structure BSP's world bounds
+  (the sbsp's `+0x34`).
+- `pos`: the point looked down on, in place of `over`.
+- `height`: world units above that point. Default: 30 over a fight, or
+  twice the group's level spread if more; over the map, from the bottom of
+  the bounds to 2 under their top (inside the BSP's box).
+- `yaw` (default 0) and `pitch` (default -89, straight down as near as
+  `sim.state.set` takes).
+
+It answers after the next tick with `sim.state.set`'s teleport result plus
+`over`, `target` (the point looked down on), `height`, `camera`, `yaw`,
+`pitch`, `cheats` (each set, true), `was` (each one's value before),
+`fight` (`{centroid, actors, of, spread, radius}`) or `bounds` (`{min,
+max}`), and `repeat`: `{pos, height, yaw, pitch}`, the params that put a
+later run in the same pose. A second `profile.view` moves the player and
+keeps the first one's `was`. `{"off": true}` sets each cheat back to its
+value before and teleports the player back to where it stood and faced.
+
+Refusals: no actors for `over: fight` is `GONE`, no active BSP with sane
+bounds for `over: map` is `UNAVAILABLE`, as is a game without the cheats
+feature; `pos` with `over`, a negative `height` or a non-positive `radius`
+is `INVALID_PARAMS`; `off` with nothing to undo is `GONE`. It is a host
+write: a co-op or client session refuses it as `sim.state.set` does.
+
+```sh
+h2 agent profile.view '{"over":"fight"}'
+h2 agent profile.view '{"over":"map"}'
+h2 agent profile.view '{"pos":[12.5,-40,3],"height":45,"yaw":0,"pitch":-89}'
+h2 agent profile.view '{"off":true}'
+```
+
 ## `sim`: simulated players and direct state
 
 `sim.*` lets an agent test co-op, multiplayer and Live flows from one

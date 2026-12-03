@@ -92,6 +92,9 @@ pub mod method {
     /// Put a player back at a slot's mark through the game's own teleport
     /// ([`super::MarkParams`]).
     pub const PLAYER_RECALL: &str = "player.recall";
+    /// Put the local player overhead, looking down on a fight or the map,
+    /// with the cheats a watcher needs (`agent::sim::overhead`).
+    pub const PROFILE_VIEW: &str = "profile.view";
 
     /// The running game's `state_hashes_v1` rows ([`super::hashes`]). Not
     /// in [`ALL`]: boot's agent glue registers it, not `agent::sim::install`.
@@ -139,6 +142,7 @@ pub mod method {
         RENDER_WRITES,
         PLAYER_MARK,
         PLAYER_RECALL,
+        PROFILE_VIEW,
         OBJECT_SET,
         OBJECT_DELETE,
         OBJECT_RESPAWN,

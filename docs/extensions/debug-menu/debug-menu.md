@@ -267,9 +267,10 @@ local players' units, with the helpers our custom skulls use:
 | `bottomless_clip` | each magazine's loaded rounds to its maximum, so no reloads (plasma heat still builds) |
 | `game_speed` | 0.1x, 0.25x, 0.5x, 1x, 1.5x, 2x or 4x game time, set the way the game's own set-speed helper sets it; a new map puts it back to 1 |
 | `fly` | flight through the game's own physics (walls still stop you); controls below |
-| `noclip` | the same flight through walls; the body takes no damage while it is on |
+| `noclip` | the same flight through walls: the unit itself moves through geometry, by the game's own move before each tick; the body takes no damage while it is on |
 | `hide_hud` | the HUD hidden through the game's own HUD switch (the flag a script's HUD builtin sets); the game's last value goes back when off |
 | `ai_off` | the actors stand still: the AI globals' on byte (`[0x4f55d0]+0`, which `ai_update` checks and the script's `ai` switch writes) held at 0; the game's last value goes back when off |
+| `hidden` (Hidden from AI) | the AI disregards the local players while the actors keep fighting each other: the unit flag HaloScript's `ai_disregard` sets (bit `0x80` of the unit's long at `+0x134`, as `0x275160` sets it), held while on; switching off clears it only on the units we set it on |
 
 A cheat switched on at the main menu is kept and takes hold when a
 campaign or multiplayer game starts; until then `cheat.list` gives it a
@@ -295,17 +296,25 @@ vector. With either on:
   crouch-walk.
 - **Fly off in the air**: you drop, shielded from damage for three seconds.
 
-Noclip flies from the moment it is on, with no take-off. It holds the
-body's position itself and writes it over the physics' each tick, so
-nothing stops it. Turning it off hands the body back to the physics where
-it is. For three seconds after, the body is shielded and watched. If it
-does not move for half a second while airborne or while you push the stick
-(stuck in a wall), or falls 20 units, it is put back on the last floor the
-physics stood it on (where noclip began, if none since). With fly on too,
-turning noclip off leaves you flying, with walls again.
+Noclip flies from the moment it is on, with no take-off. It holds a
+position of its own and, before each tick, moves the unit there with the
+game's own move (`object_set_position`, `0xb75a0`, its position alone), so
+the body, its physics, its pose and its place in the world go there, not
+only the view: nothing stops it. (A write of the body's position alone is
+undone by its physics at the next tick, and moves only the view.) A body
+something else moves between ticks (`sim.state.set`'s teleport,
+`profile.view`) is held where it lands.
+
+Turning noclip off hands the body back to the physics where it is. For
+three seconds after, the body is shielded and watched. If it does not
+move for half a second while airborne or while you push the stick (stuck
+in a wall), or falls 20 units, it is put back on the last floor the
+physics stood it on (where noclip began, if none since), with the same
+move before the next tick. With fly on too, turning noclip off leaves you
+flying, with walls again.
 
 Fly sets the body's velocity, the way our Acrophobia skull does. Noclip
-writes the position. Both act only on a biped on foot: in a vehicle, the
+moves the unit with the game's move. Both act only on a biped on foot: in a vehicle, the
 vehicle moves you. The research points are in the module doc.
 
 ### Who may cheat
@@ -325,7 +334,7 @@ vehicle moves you. The research points are in the module doc.
 | lockstep run (`H2_LOCKSTEP`, input record or replay) | every cheat | none |
 | synchronous co-op (simulation world modes 2, 3) | all but `hide_hud`: only this machine's simulation would change, and the players would desync | `hide_hud` |
 | a networked game's guest (world mode 5) | all but `hide_hud`: the host's simulation decides | `hide_hud` |
-| a networked game's host (world mode 4) | `game_speed`: the guests' clocks would not follow | god, ammo, clip, fly and noclip on the host's own players; `hide_hud` |
+| a networked game's host (world mode 4) | `game_speed`: the guests' clocks would not follow | god, ammo, clip, fly, noclip and hidden on the host's own players; `hide_hud` |
 
 They act only in a campaign or multiplayer game, not on the main menu,
 where the menu says so on each row. When every cheat is refused, the menu
@@ -342,9 +351,9 @@ menu.
 Not built:
 
 - infinite plasma heat: the heat fields are not researched;
-- AI ignores the player, active camouflage, one-hit kills, teleport to the
-  crosshair, a free camera: each needs more research, or calls into the
-  game (ray casts) that these cheats do not make yet;
+- active camouflage, one-hit kills, teleport to the crosshair, a free
+  camera: each needs more research, or calls into the game (ray casts)
+  that these cheats do not make yet;
 - kill all enemies: the only delete, `world.object.delete`, is an editor
   edit that frees the object without telling the AI that owns it, so it is
   not offered for an actor;
@@ -444,6 +453,7 @@ controller three ways. Run it while the buttons are held:
 - Noclip: through a wall and out the other side; off in the open falls;
   off inside a wall puts you back on the last floor after half a second;
   no damage meanwhile.
+- Hidden: actors stop shooting at the player and keep fighting each other.
 - Hide HUD, and that a cutscene's own HUD switch is kept after it is off.
 - The cheats are refused in a co-op session, and on Live for any gamertag
   but afr.
