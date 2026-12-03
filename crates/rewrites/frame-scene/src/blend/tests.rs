@@ -180,6 +180,25 @@ fn the_camera_blends_position_and_fov_linearly_and_orientation_by_slerp() {
 }
 
 #[test]
+fn a_camera_that_jumped_between_scenes_is_not_blended() {
+    let (mut a, mut b) = world(node([0.0; 3], 0.0), node([1.0, 0.0, 0.0], 0.0));
+    // A cutscene's next shot: far away and facing another way.
+    a.views[0].camera = looking(0.0, [0.0; 3]);
+    b.views[0].camera = looking(std::f32::consts::PI, [40.0, 0.0, 0.0]);
+    let out = blend(&a, &b, 0.5);
+    assert_eq!(out.cameras[0], b.views[0].camera);
+    assert_eq!((out.counts.cameras_blended, out.counts.cameras_snapped), (0, 1));
+    // The same place, a turn past the limit.
+    b.views[0].camera = looking(std::f32::consts::FRAC_PI_2 * 1.5, [0.0; 3]);
+    assert_eq!(blend(&a, &b, 0.5).cameras[0], b.views[0].camera);
+    // A turn and a move inside the limits still blend.
+    b.views[0].camera = looking(0.3, [1.0, 0.0, 0.0]);
+    let out = blend(&a, &b, 0.5);
+    assert_eq!(out.counts.cameras_blended, 1);
+    assert!(close(out.cameras[0].position, [0.5, 0.0, 0.0]));
+}
+
+#[test]
 fn views_blend_unless_cut_or_new_and_the_rest_is_b() {
     let (mut a, mut b) = world(node([0.0; 3], 0.0), node([1.0, 0.0, 0.0], 0.0));
     a.views[0].camera = looking(0.0, [0.0; 3]);

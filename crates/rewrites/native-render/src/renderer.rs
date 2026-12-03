@@ -50,7 +50,7 @@ pub struct Renderer {
 /// frame then carries no HUD). A failed eyes read answers at once.
 struct Join {
     answer: Option<crate::stage::EyeAnswer>,
-    drawn: Option<(u32, u64, std::time::Instant)>,
+    drawn: Option<(u32, u64, std::time::Instant, bool)>,
     want_hud: bool,
     eyes: Option<Result<((u32, u32), Vec<u8>), String>>,
     hud: Option<Option<Vec<u8>>>,

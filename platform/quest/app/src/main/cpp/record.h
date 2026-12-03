@@ -9,6 +9,9 @@
 #define RECORD_BODY_LEN 164
 /// `render_record.flags` bit 0: the unit also carries the HUD layer's SEI.
 #define RECORD_FLAG_HUD 1
+/// `render_record.flags` bit 1: the picture is head-locked (a cinematic,
+/// drawn with the director's camera and no head rotation).
+#define RECORD_FLAG_HEAD_LOCKED 2
 
 /// A rigid pose in the stream's LOCAL space: metres, unit quaternion x y z w.
 struct record_pose {
@@ -34,6 +37,13 @@ struct render_record {
     struct record_eye eye[2];
     uint16_t rect[2][4]; // each eye's x, y, w, h in the picture
 };
+
+/// The pose eye `e` of the picture is submitted with: the one it was drawn
+/// from (the compositor timewarps from it to the display pose), or for a
+/// head-locked picture the display pose itself, so the picture rides the
+/// head and a newer picture does not snap it back.
+struct record_pose record_submit_pose(const struct render_record *rec, int e,
+                                      const struct record_pose *display);
 
 /// Finds the record's SEI NAL in one Annex-B access unit and fills
 /// `out`. False when the unit carries none, or one of another version.

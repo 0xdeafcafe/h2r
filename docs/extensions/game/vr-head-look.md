@@ -315,6 +315,19 @@ of view. The head's position and rotation are ignored, so the director's
 shot is what the headset shows; `base_camera` is the retail camera as is
 (no chase base), and no scope draws.
 
+The cinematic state is latched once per draw (`latch_for_draw`,
+`drawn_cinematic`): both eyes, the sealed pair, the scope and the render
+record read that one value, so a tick flipping the byte mid-draw cannot put
+the eyes in different states. The record's flags word carries bit 1
+(`FLAG_HEAD_LOCKED`) for a cinematic's picture. The picture holds no head
+rotation, so the headset submits it at its display-time eye poses
+(`record_submit_pose`, record.c) instead of the poses it was drawn from;
+submitted at the drawn pose the compositor would hold the shot fixed in the
+room, slide it as the head turned, and snap it back with each new picture.
+A shot cut (a camera that moves further than `MAX_MOVE` or turns past 120
+degrees between two scenes) is drawn at the new camera, never blended
+(`frame_scene::blend::camera_jumped`).
+
 Tests: `immersive::tests` (the plane's disparity at 2 m, head-locked, the
 canvas fit, reticle convergence at a hit distance and none at infinity,
 the reticle shift, the scope zooms inside its ring only, the ring's

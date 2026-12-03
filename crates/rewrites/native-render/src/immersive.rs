@@ -80,8 +80,11 @@ pub struct ImmersivePose {
 
 struct State {
     pose: Option<ImmersivePose>,
-    /// The epoch, id and time of the pose the last [`latch_for_draw`] returned.
-    drawn: Option<(u32, u64, std::time::Instant)>,
+    /// The cinematic state the last [`latch_for_draw`] drew with.
+    drawn_cinematic: bool,
+    /// The epoch, id and time of the pose the last [`latch_for_draw`] returned,
+    /// and whether that draw was a cinematic (head-locked).
+    drawn: Option<(u32, u64, std::time::Instant, bool)>,
     chase: bool,
     /// A cinematic is playing (retail's cinematic byte).
     cinematic: bool,
@@ -100,7 +103,7 @@ struct State {
 }
 
 static STATE: Mutex<State> =
-    Mutex::new(State { pose: None, drawn: None, chase: false, cinematic: false, zoomed: false, extent: DEFAULT_EXTENT, aim: None, eye: None, hud: [None; 2], layered: Layered::NONE, drawn_layered: Layered::NONE });
+    Mutex::new(State { pose: None, drawn: None, drawn_cinematic: false, chase: false, cinematic: false, zoomed: false, extent: DEFAULT_EXTENT, aim: None, eye: None, hud: [None; 2], layered: Layered::NONE, drawn_layered: Layered::NONE });
 
 /// Which parts of an immersive frame are drawn on layers of their own
 /// instead of into the eyes (docs/extensions/game/vr-head-look.md, "HUD in
@@ -193,14 +196,16 @@ pub fn latch() -> Option<ImmersivePose> {
 /// being drawn uses ([`last_drawn`]).
 pub fn latch_for_draw() -> Option<ImmersivePose> {
     let mut s = lock();
-    s.drawn = s.pose.map(|p| (p.epoch, p.id, std::time::Instant::now()));
+    let cinematic = s.cinematic;
+    s.drawn_cinematic = cinematic;
+    s.drawn = s.pose.map(|p| (p.epoch, p.id, std::time::Instant::now(), cinematic));
     s.pose
 }
 
 /// The epoch and id of the pose the newest [`latch_for_draw`] copied, and when:
 /// what the frame just drawn used, for the eye stream's render record
 /// and its latency line (a later pose may have arrived since).
-pub fn last_drawn() -> Option<(u32, u64, std::time::Instant)> {
+pub fn last_drawn() -> Option<(u32, u64, std::time::Instant, bool)> {
     if let Some(answering) = ANSWERING.with(std::cell::Cell::get) {
         return answering;
     }
@@ -210,14 +215,14 @@ pub fn last_drawn() -> Option<(u32, u64, std::time::Instant)> {
 thread_local! {
     /// The draw an asynchronous answer is for, set by [`answering`] on the
     /// thread that delivers it.
-    static ANSWERING: std::cell::Cell<Option<Option<(u32, u64, std::time::Instant)>>> =
+    static ANSWERING: std::cell::Cell<Option<Option<(u32, u64, std::time::Instant, bool)>>> =
         const { std::cell::Cell::new(None) };
 }
 
 /// Runs `f` with [`last_drawn`] answering `drawn`: the draw a readback was
 /// queued for, which the renderer has since moved past when the readback
 /// completes on another thread.
-pub fn answering<R>(drawn: Option<(u32, u64, std::time::Instant)>, f: impl FnOnce() -> R) -> R {
+pub fn answering<R>(drawn: Option<(u32, u64, std::time::Instant, bool)>, f: impl FnOnce() -> R) -> R {
     let before = ANSWERING.with(|a| a.replace(Some(drawn)));
     let out = f();
     ANSWERING.with(|a| a.set(before));
@@ -389,6 +394,14 @@ pub fn eyes_in(base: &RenderCamera, pose: &ImmersivePose, cinematic: bool) -> [R
     if cinematic { cinematic_eyes(base, pose) } else { eyes(base, pose) }
 }
 
+/// Whether the draw [`latch_for_draw`] last began is a cinematic: the state
+/// the whole draw (both eyes, the sealed pair, the scope and HUD placement)
+/// and its render record use, so a tick's [`set_cinematic`] mid-draw cannot
+/// put the two eyes, or the eyes and the record, in different states.
+pub fn drawn_cinematic() -> bool {
+    lock().drawn_cinematic
+}
+
 /// [`eyes_in`] for the cinematic state now ([`set_cinematic`]).
 pub fn pose_eyes(base: &RenderCamera, pose: &ImmersivePose) -> [RenderCamera; 2] {
     eyes_in(base, pose, cinematic())
@@ -440,7 +453,24 @@ pub fn cover(eyes: &[RenderCamera; 2]) -> RenderCamera {
 /// chase camera its levelled heading ([`chase_base`]).
 pub fn base_camera(retail: &RenderCamera) -> RenderCamera {
     let s = lock();
-    if s.chase && !s.cinematic { chase_base(retail) } else { *retail }
+    base_camera_in(retail, s.cinematic, s.chase)
+}
+
+/// [`base_camera`] for a given cinematic and chase state: the retail camera
+/// as is in a cinematic (never the levelled chase base).
+pub fn base_camera_in(retail: &RenderCamera, cinematic: bool, chase: bool) -> RenderCamera {
+    if chase && !cinematic { chase_base(retail) } else { *retail }
+}
+
+/// [`base_camera`] for the draw in progress ([`drawn_cinematic`]).
+pub fn drawn_base_camera(retail: &RenderCamera) -> RenderCamera {
+    let s = lock();
+    base_camera_in(retail, s.drawn_cinematic, s.chase)
+}
+
+/// [`eyes_in`] for the draw in progress ([`drawn_cinematic`]).
+pub fn drawn_eyes(base: &RenderCamera, pose: &ImmersivePose) -> [RenderCamera; 2] {
+    eyes_in(base, pose, drawn_cinematic())
 }
 
 /// The chase camera `retail` at its own position, levelled: its heading
@@ -711,7 +741,7 @@ impl Scope {
 /// the zoomed second walk of each eye is masked to. `None` for an eye when
 /// unzoomed or the aim is not in front of it.
 pub fn scopes(retail: &RenderCamera, base: &RenderCamera, cameras: &[RenderCamera; 2]) -> [Option<Scope>; 2] {
-    scopes_in(zoomed(), cinematic(), retail, base, cameras, aim_distance())
+    scopes_in(zoomed(), drawn_cinematic(), retail, base, cameras, aim_distance())
 }
 
 /// [`scopes`] for an explicit state: no ring unless the weapon is

@@ -132,6 +132,11 @@ static bool sei_find(const uint8_t *au, size_t len, const uint8_t *uuid, size_t 
     return false;
 }
 
+struct record_pose record_submit_pose(const struct render_record *rec, int e,
+                                      const struct record_pose *display) {
+    return (rec->flags & RECORD_FLAG_HEAD_LOCKED) ? *display : rec->eye[e].pose;
+}
+
 bool record_parse(const uint8_t *au, size_t len, struct render_record *out) {
     uint8_t rbsp[RECORD_BODY_LEN + 64];
     struct sei_hit hit;

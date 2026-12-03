@@ -912,7 +912,7 @@ pub(crate) fn walk_eyes(
     };
     let mut report = None;
     let pair = match immersive {
-        Some(pose) => crate::immersive::pose_eyes(&crate::immersive::base_camera(&camera), pose),
+        Some(pose) => crate::immersive::drawn_eyes(&crate::immersive::drawn_base_camera(&camera), pose),
         None => crate::stereo::eyes(&camera),
     };
     // The HUD stands on a plane ahead of the head and the reticle at the
@@ -920,7 +920,7 @@ pub(crate) fn walk_eyes(
     // (`crate::immersive::hud_placement`, read by the overlay stage).
     let mut scopes = [None; 2];
     if let Some(pose) = immersive {
-        let base = crate::immersive::base_camera(&camera);
+        let base = crate::immersive::drawn_base_camera(&camera);
         crate::immersive::set_hud(crate::immersive::hud_placements(pose, &base, &pair, crate::immersive::aim_distance()));
         // A zoomed view keeps each eye unzoomed outside the scope's ring;
         // the ring's zoomed image is a second walk composed below.
@@ -946,7 +946,7 @@ pub(crate) fn walk_eyes(
         }
     }
     let sealed_pair = cameras.sealed(view).map(|sealed| match immersive {
-        Some(pose) => crate::immersive::pose_eyes(&crate::immersive::base_camera(&sealed), pose),
+        Some(pose) => crate::immersive::drawn_eyes(&crate::immersive::drawn_base_camera(&sealed), pose),
         None => crate::stereo::eyes(&sealed),
     });
     for (n, (eye, targets)) in pair.into_iter().zip(eyes.iter_mut()).enumerate() {

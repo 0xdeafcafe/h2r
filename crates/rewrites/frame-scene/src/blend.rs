@@ -334,6 +334,20 @@ fn blend_light(a: &LightCandidate, b: &LightCandidate, t: f32) -> LightCandidate
     }
 }
 
+/// A camera that moved further than [`MAX_MOVE`], or turned further than
+/// [`MAX_TURN_COS`] allows, between two scenes one tick apart did not move:
+/// a scripted cut (a cutscene's next shot), a respawn or a teleport. A
+/// blend across it would swoop through the space between the shots, and in a
+/// headset that is the view jumping.
+fn camera_jumped(a: &Camera, b: &Camera) -> bool {
+    let (Some(fa), Some(fb)) = (normalize(a.forward), normalize(b.forward)) else { return false };
+    dist(a.position, b.position) > MAX_MOVE || dot(fa, fb) < MAX_TURN_COS
+}
+
+/// The cosine of the largest turn of a camera's forward between two scenes
+/// that still blends (120 degrees; a head turning at 10 rad/s is 20 per tick).
+pub const MAX_TURN_COS: f32 = -0.5;
+
 /// Blends `a` toward `b` by `alpha` (from [`Plan::Blend`]).
 ///
 /// With `B` as the base: a view blends with the same-keyed view of `A`
@@ -357,7 +371,7 @@ pub fn blend(a: &FrameScene, b: &FrameScene, alpha: f32) -> Blended {
         counts: BlendCounts::default(),
     };
     for (vi, vb) in b.views.iter().enumerate() {
-        let Some(va) = a.view(vb.key).filter(|_| !vb.cut) else {
+        let Some(va) = a.view(vb.key).filter(|va| !vb.cut && !camera_jumped(&va.camera, &vb.camera)) else {
             out.counts.cameras_snapped += 1;
             continue;
         };

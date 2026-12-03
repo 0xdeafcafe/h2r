@@ -228,8 +228,8 @@ fn next_record(
     #[cfg(feature = "gpu")]
     let drawn = native_render::immersive::last_drawn();
     #[cfg(not(feature = "gpu"))]
-    let drawn: Option<(u32, u64, Instant)> = None;
-    let held = pose_drawn(drawn.map(|(epoch, id, _)| (epoch, id)));
+    let drawn: Option<(u32, u64, Instant, bool)> = None;
+    let held = pose_drawn(drawn.map(|(epoch, id, _, _)| (epoch, id)));
     let half = (size.0 / 2) as u16;
     let high = size.1 as u16;
     let record = RenderRecord {
@@ -245,8 +245,9 @@ fn next_record(
             Rect { x: half, y: 0, w: half, h: high },
         ],
         hud: false,
+        head_locked: drawn.is_some_and(|(_, _, _, cinematic)| cinematic),
     };
-    (record, held.map(|(_, at)| at), drawn.map(|(_, _, at)| at))
+    (record, held.map(|(_, at)| at), drawn.map(|(_, _, at, _)| at))
 }
 
 /// The HUD layer's rows the readback being answered carries
