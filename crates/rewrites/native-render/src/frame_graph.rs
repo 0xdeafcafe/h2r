@@ -969,15 +969,14 @@ pub(crate) fn walk_eyes(
         None => crate::stereo::eyes(&camera),
     };
     // Both eyes' walks (and a scope's ring) share what is planned once per
-    // draw from the two eyes: the sun tiles, the cascades.
-    crate::immersive::begin_eye_draw(pair);
+    // draw from the two eyes: the sun tiles, the cascades, and in an
+    // immersive draw every frustum test's one volume, the union of the
+    // eyes as drawn (`crate::immersive::cull_camera_or`).
+    crate::immersive::begin_eye_draw(pair, immersive.is_some());
     // The HUD stands on a plane ahead of the head and the reticle at the
     // firing ray's hit, each eye placing them through its own pose
     // (`crate::immersive::hud_placement`, read by the overlay stage).
     let mut scopes = [None; 2];
-    // Every frustum test of both eyes' walks reads one volume, the union
-    // of the eyes as drawn (`crate::immersive::cull_camera_or`).
-    crate::immersive::set_walk_cover(immersive.map(|_| crate::immersive::cull_cover(&pair)));
     if immersive.is_none() {
         crate::immersive::set_scopes(scopes);
     }
@@ -1056,7 +1055,6 @@ pub(crate) fn walk_eyes(
         }
     }
     crate::immersive::set_walk_camera(None);
-    crate::immersive::set_walk_cover(None);
     crate::immersive::set_eye(None);
     crate::immersive::end_eye_draw();
     crate::immersive::end_layered();

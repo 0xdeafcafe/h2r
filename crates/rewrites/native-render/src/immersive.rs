@@ -174,8 +174,6 @@ struct State {
     drawn_rig: Option<DrawnRig>,
     /// The camera the walk in progress draws with ([`set_walk_camera`]).
     walk_camera: Option<RenderCamera>,
-    /// The drawn eyes' cull cover for the walk in progress ([`set_walk_cover`]).
-    walk_cover: Option<RenderCamera>,
     /// Both eyes of the two-eye draw in progress ([`begin_eye_draw`]).
     walk_eyes: Option<WalkEyes>,
     /// Two-eye draws begun, the [`WalkEyes::draw`] of the newest.
@@ -192,13 +190,14 @@ pub struct WalkEyes {
     /// Which draw: a new number for every [`begin_eye_draw`], so a plan
     /// keyed by it is shared by that draw's walks and no other.
     pub draw: u64,
-}
-
-impl WalkEyes {
-    /// One camera whose frustum holds both eyes' ([`cover`]).
-    pub fn cover(&self) -> RenderCamera {
-        cover(&self.eyes)
-    }
+    /// One camera whose frustum holds both eyes' ([`cover`]), made once
+    /// per draw: the fit for the cascades ([`walk_cover_or`]).
+    pub cover: RenderCamera,
+    /// In an immersive draw, the [`cover`] widened by [`CULL_MARGIN`]
+    /// ([`cull_cover`]): every frustum test of the draw's walks
+    /// ([`cull_camera_or`]). `None` in a stereo draw, which culls by the
+    /// planned camera.
+    pub cull: Option<RenderCamera>,
 }
 
 /// What an immersive walk drew from: the retail camera, the base the eyes
@@ -232,7 +231,7 @@ pub fn has_aim_point() -> bool {
 }
 
 static STATE: Mutex<State> =
-    Mutex::new(State { sample: None, drawn_cinematic: false, chase: false, menu: false, cinematic: false, zoomed: false, zoom: 1.0, hud_colour: None, scopes: [None; 2], extent: DEFAULT_EXTENT, encoded: DEFAULT_EXTENT, aim: None, aim_left: None, eye: None, hud: [None; 2], layered: Layered::NONE, drawn_layered: Layered::NONE, rig: None, retail_position: None, drawn_rig: None, walk_camera: None, walk_cover: None, walk_eyes: None, eye_draws: 0 });
+    Mutex::new(State { sample: None, drawn_cinematic: false, chase: false, menu: false, cinematic: false, zoomed: false, zoom: 1.0, hud_colour: None, scopes: [None; 2], extent: DEFAULT_EXTENT, encoded: DEFAULT_EXTENT, aim: None, aim_left: None, eye: None, hud: [None; 2], layered: Layered::NONE, drawn_layered: Layered::NONE, rig: None, retail_position: None, drawn_rig: None, walk_camera: None, walk_eyes: None, eye_draws: 0 });
 
 /// Which parts of an immersive frame are drawn on layers of their own
 /// instead of into the eyes (docs/extensions/game/vr-head-look.md, "HUD in
@@ -980,29 +979,28 @@ pub fn walking_camera() -> Option<RenderCamera> {
     lock().walk_camera
 }
 
-/// The drawn eyes' [`cull_cover`] for the walk in progress, `None`
-/// outside an immersive walk.
-pub fn set_walk_cover(cover: Option<RenderCamera>) {
-    lock().walk_cover = cover;
-}
-
 /// `planned` for a frustum test a stage makes from a camera the scene
-/// carried: while an eye walks, the drawn eyes' [`cull_cover`] instead,
+/// carried: in an immersive two-eye draw, the drawn eyes' cull cover
+/// ([`WalkEyes::cull`]) instead,
 /// so a box either eye (or its scope ring) can see is kept. An occlusion
 /// test reads the walking eye's own camera ([`walk_camera_or`]): the
 /// pyramid it reads is that eye's depth.
 pub fn cull_camera_or(planned: RenderCamera) -> RenderCamera {
-    lock().walk_cover.unwrap_or(planned)
+    lock().walk_eyes.and_then(|w| w.cull).unwrap_or(planned)
 }
 
 /// Begins a two-eye draw of `eyes`: until [`end_eye_draw`], every walk
 /// of the draw plans its eye-independent work from both eyes
-/// ([`walk_eyes`]). Returns the draw's number.
-pub fn begin_eye_draw(eyes: [RenderCamera; 2]) -> u64 {
+/// ([`walk_eyes`]); an `immersive` draw's frustum tests read its cull
+/// cover ([`cull_camera_or`]). The covers are made here, once per draw.
+/// Returns the draw's number.
+pub fn begin_eye_draw(eyes: [RenderCamera; 2], immersive: bool) -> u64 {
+    let cover = cover(&eyes);
+    let cull = immersive.then(|| crate::camera::margin_camera(cover, CULL_MARGIN));
     let mut s = lock();
     s.eye_draws += 1;
     let draw = s.eye_draws;
-    s.walk_eyes = Some(WalkEyes { eyes, draw });
+    s.walk_eyes = Some(WalkEyes { eyes, draw, cover, cull });
     draw
 }
 
@@ -1029,7 +1027,7 @@ pub fn sights_or(planned: RenderCamera) -> Vec<RenderCamera> {
 /// `planned`, or in a two-eye draw the one camera that holds both eyes'
 /// frusta ([`cover`]): for a fit that must reach whatever either eye sees.
 pub fn walk_cover_or(planned: RenderCamera) -> RenderCamera {
-    walk_eyes().map_or(planned, |w| w.cover())
+    walk_eyes().map_or(planned, |w| w.cover)
 }
 
 /// The HUD placement of the eye being walked; `None` in the floating
@@ -1366,11 +1364,14 @@ mod tests {
         assert!(aside[0] > 0 && aside[1] > 0, "each eye sees past the retail camera: {aside:?}");
         // Nearer the eyes than the retail near (0.0625), straight ahead.
         let near = tiny(axpy(0.02, pair[0].forward, pair[0].position));
-        set_walk_cover(None);
         assert!(boxes.iter().all(|b| !sides(&cull_camera_or(retail), b)), "the retail camera culls them");
-        set_walk_cover(Some(cull_cover(&pair)));
+        begin_eye_draw(pair, false);
+        assert_eq!(cull_camera_or(retail), retail, "a stereo draw culls by the planned camera");
+        end_eye_draw();
+        begin_eye_draw(pair, true);
         let cull = cull_camera_or(retail);
-        set_walk_cover(None);
+        end_eye_draw();
+        assert_eq!(cull, cull_cover(&pair));
         for b in &boxes {
             assert!(sides(&cull, b) && whole(&cull, b), "kept: {b:?}");
         }
@@ -1954,15 +1955,15 @@ mod tests {
     fn a_two_eye_draw_plans_from_both_eyes_under_one_number() {
         let planned = eyes_test_camera();
         let eyes = [RenderCamera { position: [0.0, 0.03, 0.0], ..planned }, RenderCamera { position: [0.0, -0.03, 0.0], ..planned }];
-        let first = begin_eye_draw(eyes);
-        assert_eq!(walk_eyes(), Some(WalkEyes { eyes, draw: first }));
+        let first = begin_eye_draw(eyes, true);
+        assert_eq!(walk_eyes(), Some(WalkEyes { eyes, draw: first, cover: cover(&eyes), cull: Some(cull_cover(&eyes)) }));
         assert_eq!(sights_or(planned), eyes.to_vec());
         assert_eq!(walk_cover_or(planned), cover(&eyes));
         end_eye_draw();
         assert_eq!(walk_eyes(), None);
         assert_eq!(sights_or(planned), vec![planned]);
         assert_eq!(walk_cover_or(planned), planned);
-        let second = begin_eye_draw(eyes);
+        let second = begin_eye_draw(eyes, true);
         end_eye_draw();
         assert!(second > first, "every draw is numbered anew");
     }

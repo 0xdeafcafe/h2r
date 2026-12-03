@@ -211,8 +211,9 @@ Every decision a frame makes about what is in view, and the camera it
 reads while a headset pose is held. Two volumes serve them: the gather's
 cover, taken when the scene is built from the pose latched then and
 widened by the head margin (`HEAD_MARGIN`, 10 degrees) for the turn
-until the present; and the walk's cover (`immersive::cull_cover`, set by
-`frame_graph::walk_eyes` for both eyes' walks and read through
+until the present; and the walk's cover (`immersive::WalkEyes::cull`, made once a draw by
+`immersive::begin_eye_draw` in `frame_graph::walk_eyes`, beside the
+unwidened cover the cascades fit, and read through
 `immersive::cull_camera_or`), the cover of the eyes as drawn (their
 tracked poses and overscanned fields) widened by `CULL_MARGIN` (2
 degrees). Each cover's near plane goes through the nearer eye
