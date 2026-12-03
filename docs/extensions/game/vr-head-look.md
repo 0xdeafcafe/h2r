@@ -850,6 +850,7 @@ model lights read both flags from the draw.
 
 The contact measurements, marker directions, arm weights and dual-slot
 evidence come from the [retail XBE and disc tags](notes/2026-12-03-first-person-rig-facts.md).
+The retail facts the hand interactions rest on (a plasma stuck to a biped, the AI grenade throw, moving a living biped, the Jackal shield) are in the [VR hands note](notes/2026-12-03-vr-hands-retail-facts.md).
 
 ### World scale
 
