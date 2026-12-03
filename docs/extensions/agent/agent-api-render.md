@@ -8,6 +8,7 @@ Status: Built. Part of the [agent API](agent-api.md), which holds the wire, the 
 |---|---|---|
 | `profile.counters` | none | the frame-stats rolling window (`timeline::phase`), the numbers `H2_FRAME_STATS` prints: `frames`, `fps`, frame ms, `phase_ms`, `counts`. When nothing else collects them the glue starts a quiet 5 s window |
 | `profile.capture` | `{ticks \| ms, budget_ms?, spikes?, sample?}` | percentiles, phases, counters and spikes over a window (below) |
+| `profile.gpu` | `{ticks \| ms, budget_ms?, spikes?, passes?, source?}` | GPU time of the frame and of each frame-graph stage and pass over a window, from timestamp queries ([below](#profilegpu)) |
 | `profile.fallbacks` | `{top?}` | where the fallback interpreter runs |
 | `profile.memory` | none | the flat RAM window's counters (below) |
 | `profile.memory.pages` | `{top?, census?}` | the pages outside the window by reason and owner, and the slow-access census (below) |
@@ -21,6 +22,7 @@ Status: Built. Part of the [agent API](agent-api.md), which holds the wire, the 
 h2 agent counters
 h2 agent capture 900                 # 900 game ticks, about 30 s
 h2 agent capture 10000ms sample      # h2 built --features perf
+h2 agent profile.gpu '{"ticks":900,"spikes":20,"passes":true}'
 h2 agent fallbacks 20
 h2 agent flatmem
 h2 agent slowpages on              # start the slow-access census
@@ -397,15 +399,51 @@ when the host has no private scene renderer.
 
 ### GPU time per stage
 
+GPU timing is off until something arms it: `profile.gpu` does, for its
+window (`crates/platform/gfx/src/timing.rs`, `arm`). Off, a walk takes no
+query set and every pass's stamp request is one atomic load that answers
+none, so an unprofiled game pays nothing.
+
+Armed, each walk takes one of eight query sets (made at the first armed
+walk). Each piece of work it times opens a scope under its key, the
+graph's view, slot and stage name and whether it drew under a water
+reflection's mirrored view (`mirrored`). Every render and compute pass a
+stage can reach asks for its pass's stamps as
+`timestamp_writes: gfx::timing::pass_stamps("label").render()` (or
+`.compute()`); inside a scope that gives the pass a pair of timestamps
+at its first and last GPU work, outside one it gives none.
+
+So a stage
+that encodes its own passes (post, water, shadows, particles,
+reflections, contact AO, the HUD) is timed with pass-boundary
+timestamps alone (`TIMESTAMP_QUERY`), which is all Apple silicon has: a
+stage's time is its first pass's start to its last pass's end, and each
+pass is kept by its label. Where the adapter also has
+`TIMESTAMP_QUERY_INSIDE_ENCODERS`, timestamps between commands bound the
+stage as well. A stage whose commands begin passes and stamp none says
+so by name.
+
+The frame's own work is timed in slot `frame`: its clears (`clear`, and
+the mirror's depth clear, `mirrored`), edge anti-aliasing (`smaa`) and the
+present's blit to the window (`present`, the frame's last GPU work).
+A texture copy is no pass, so `copy` has time only with encoder
+timestamps; without them it is listed with its reason. On Metal a render
+pass is sampled where its vertex and fragment stages begin and end, so a
+pass with no draws (a clear) writes no timestamps and is listed with that
+reason. The app window's copy of the presented frame and its overlays
+(`crates/apps/app`) are drawn on the app's own encoder, outside the
+renderer's frame, and are not timed.
+
+A display walk's timestamps resolve on the present's encoder, after its
+blit; a private capture's (`render.capture`, screenshots) on its own last
+encoder, and its frames are tagged `private` and kept apart. The
+readback buffer is mapped without waiting and a later walk collects what
+has completed, so a frame is read a few frames late and never waits on
+it. Each frame read back goes to the process's history, 256 frames
+(about 2 s at 120 fps), which `profile.gpu` drains as it goes.
+
 `render.frame`'s `display_frame` and `private_frame`, and `render.stats`'
-`display_frame`, carry `gpu`: the GPU time of each graph stage, from
-timestamp queries (`crates/platform/gfx/src/timing.rs`). Each walk takes
-one of four query sets, writes a pair of timestamps per stage, resolves
-them on its last encoder and maps the readback buffer without waiting.
-A later walk collects what has completed, so `gpu` describes an earlier
-frame and says which: no frame ever waits on it. A stage that draws takes
-its pass's first and last timestamp; a stage that encodes its own passes
-takes timestamps between its commands (needs `TIMESTAMP_QUERY_INSIDE_ENCODERS`).
+`display_frame`, carry `gpu`: the newest timed frame's stages.
 
 ```json
 "gpu": {
@@ -414,23 +452,57 @@ takes timestamps between its commands (needs `TIMESTAMP_QUERY_INSIDE_ENCODERS`).
   "total_us": 5210, "skipped_frames": 0,
   "stages": [
     {"view": 0, "slot": "opaque", "stage": "world", "us": 3120},
-    {"view": 0, "slot": "opaque", "stage": "fog",
-     "reason": "the stage encodes its own passes and the adapter lacks TIMESTAMP_QUERY_INSIDE_ENCODERS"}
+    {"view": 0, "slot": "frame", "stage": "copy",
+     "reason": "a texture copy is no pass: only TIMESTAMP_QUERY_INSIDE_ENCODERS times it"}
   ]
 }
 ```
 
-- `status` is `timed`, `pending` (no timed frame read back yet, `reason`
-  says so) or `no timestamps` (the adapter lacks `TIMESTAMP_QUERY`;
-  `reason` names it). A stage that could not be timed has `reason` and no
-  `us`; a missing time is never a zero.
+- `status` is `timed`, `unarmed` (timing is off; `profile.gpu` arms it),
+  `pending` (no timed frame read back yet, `reason` says so) or
+  `no timestamps` (the adapter lacks `TIMESTAMP_QUERY`; `reason` names
+  it). A stage that could not be timed has `reason` and no `us`; a missing
+  time is never a zero.
 - `measured_frame` and `frames_late` count the renderer's draws (a private
   capture is one). `skipped_frames` counts draws that went untimed because
-  all four query sets were still in flight. At most 192 stages are timed
-  per frame.
+  all eight query sets were still in flight. At most 1024 passes are
+  timed per frame.
 - `us` is the time from the stage's first GPU work to its last, so
   stages that overlap on the GPU can sum to more than the frame.
   `total_us` sums the measured stages.
+
+### `profile.gpu`
+
+`profile.gpu {ticks | ms, budget_ms?, spikes?, passes?, source?}` arms GPU
+timing for a window of game ticks (1 to 36000; it gives up after 600 s
+with `complete: false`) or milliseconds (1 to 600000), reads every frame
+the renderer times in it, disarms, and answers
+(`crates/extensions/agent/src/gpu.rs`, `summarise`; the game's source is
+`game::render_probe::gpu`). One at a time. Without a native renderer, or
+on an adapter with no `TIMESTAMP_QUERY`, it answers `UNAVAILABLE`.
+
+```sh
+h2 agent profile.gpu '{"ticks":900,"spikes":20,"passes":true}'
+h2 agent profile.gpu '{"ms":2000,"source":"private"}'
+```
+
+| Field | Meaning |
+|---|---|
+| `adapter` | `name`, `backend`, `pass_timestamps` (`TIMESTAMP_QUERY`), `encoder_timestamps` (`TIMESTAMP_QUERY_INSIDE_ENCODERS`), `period_ns` |
+| `source`, `frames` | whose frames (`display`, the default; `private`; `all`) and how many were timed |
+| `frame_gpu_us` | each frame's first timestamp to its last (the present's blit included): mean, p50, p95, p99, max |
+| `covered_us`, `uncovered_us` | of that span, the time some measured stage covers (the union of their intervals), and the rest: untimed work (copies, clears on Metal) or the GPU waiting on the CPU between submits |
+| `stages` | per `view`/`slot`/`stage` (`mirrored` when under a reflection), most costly first: `frames` it was timed in, `per_frame_us` (its window total over every frame), `share_pct` (of the mean span), `us` (per frame it ran in), and with `passes` its passes by label (`count` per frame, `per_frame_us`, `us`) |
+| `unmeasured` | work recorded with no time: key, `reason`, `frames` |
+| `budget_ms`, `over_budget`, `spikes` | frames whose span is over the budget (default 16.7), the worst (10 by default, at most 500) with `frame`, `gpu_us`, `covered_us` and their five costliest stages |
+| `dropped`, `skipped` | frames the history dropped before the agent read them; draws not timed because every query set was in flight |
+| `csv` | every frame under the cache directory's `captures/`: `frame,source,view,slot,stage,mirrored,pass,us,reason`, a `span` and a `covered` row per frame, then each stage and pass |
+
+Stage intervals on a tile GPU overlap (a pass's vertex work can start
+while the one before finishes its fragments), so `per_frame_us` can sum
+to more than `frame_gpu_us`. Timing adds a pair of counter samples per
+pass and a resolve per frame; measured numbers are in
+[2026-12-03-gpu-stage-times.md](../../rewrites/native-render/notes/2026-12-03-gpu-stage-times.md).
 
 ### `render.stats`
 

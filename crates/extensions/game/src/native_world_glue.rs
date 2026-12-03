@@ -1200,7 +1200,7 @@ fn encoded_world(
                 depth_ops: Some(keep()),
                 stencil_ops: has_stencil.then(keep),
             }),
-            timestamp_writes: None,
+            timestamp_writes: gfx::timing::pass_stamps("native world culled").render(),
             occlusion_query_set: None,
             multiview_mask: None,
         });

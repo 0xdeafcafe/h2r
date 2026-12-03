@@ -1974,7 +1974,7 @@ pub(crate) mod tests {
                 view: &dv, stencil_ops: None,
                 depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
             }),
-            timestamp_writes: None, occlusion_query_set: None, multiview_mask: None,
+            timestamp_writes: gfx::timing::pass_stamps("fog gpu").render(), occlusion_query_set: None, multiview_mask: None,
         }));
         draw(&mut enc, &arena, &target);
         let front = arena.upload_commands(&ctx.queue);

@@ -571,6 +571,7 @@ impl OceanSet {
                 depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store }),
                 stencil_ops: stencil.then_some(wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store }),
             }),
+            timestamp_writes: gfx::timing::pass_stamps("native ocean").render(),
             ..Default::default()
         });
         let [x, y, w, h] = t.viewport;

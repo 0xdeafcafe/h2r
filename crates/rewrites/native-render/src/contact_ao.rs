@@ -299,7 +299,7 @@ impl ContactAo {
                         },
                     })],
                     depth_stencil_attachment: None,
-                    timestamp_writes: None,
+                    timestamp_writes: gfx::timing::pass_stamps("contact occlusion").render(),
                     occlusion_query_set: None,
                     multiview_mask: None,
                 });
@@ -317,7 +317,7 @@ impl ContactAo {
                     ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
                 })],
                 depth_stencil_attachment: None,
-                timestamp_writes: None,
+                timestamp_writes: gfx::timing::pass_stamps("contact apply").render(),
                 occlusion_query_set: None,
                 multiview_mask: None,
             });

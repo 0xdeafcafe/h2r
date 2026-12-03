@@ -1108,6 +1108,9 @@ pub fn add_host_methods(agent: &agent::Agent) {
     agent::render::add_frame_methods(agent, &agent::render::CAPTURE, &agent::render::HOSTED);
     #[cfg(feature = "gpu")]
     agent::render::clip::add_methods(agent);
+    // profile.gpu: the native renderer's timestamp queries (gfx::timing).
+    #[cfg(feature = "gpu")]
+    agent.set_gpu_source(Box::new(crate::render_probe::gpu::RendererGpu));
     agent.add_method(method::PROFILE_FALLBACKS, Access::Read, |v| {
         let top = match v.get("top") {
             None => 20,

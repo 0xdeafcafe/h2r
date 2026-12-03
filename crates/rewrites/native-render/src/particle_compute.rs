@@ -283,7 +283,7 @@ impl GpuParticles {
         // One pass: each dispatch is its own usage scope, so the scatter's
         // indirect read follows the offsets kernel's write.
         {
-            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("particle update"), timestamp_writes: None });
+            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("particle update"), timestamp_writes: gfx::timing::pass_stamps("particle update").compute() });
             pass.set_pipeline(&compute.update);
             pass.set_bind_group(0, &self.update[from], &[]);
             pass.dispatch_workgroups_indirect(&self.args, args::UPDATE);

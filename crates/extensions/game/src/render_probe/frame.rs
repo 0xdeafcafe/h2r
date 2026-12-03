@@ -111,6 +111,7 @@ fn gpu_times(timing: &Timing, skipped: u64) -> GpuTimes {
     };
     match timing {
         Timing::NoTimestamps(why) => empty(GpuTimingStatus::NoTimestamps, why),
+        Timing::Unarmed => empty(GpuTimingStatus::Unarmed, "GPU timing is off; profile.gpu arms it for its window"),
         Timing::Pending => empty(GpuTimingStatus::Pending, "no timed frame has been read back yet"),
         Timing::Measured(t) => GpuTimes {
             status: GpuTimingStatus::Timed,
@@ -339,13 +340,15 @@ mod tests {
     #[test]
     fn stage_times_become_microseconds_and_a_failed_stage_keeps_its_reason() {
         use gfx::timing::{StageKey, StageTime, StageTimes};
-        let key = |stage| StageKey { stage, view: 1, slot: "opaque" };
+        let key = |stage| StageKey { stage, view: 1, slot: "opaque", mirrored: false };
         let t = Timing::Measured(StageTimes {
             frame: 7,
             late: 3,
+            source: gfx::timing::Source::Display,
+            span_ns: Some(2_600_000),
             stages: vec![
-                StageTime { key: key("world"), nanos: Ok(2_500_000) },
-                StageTime { key: key("fog"), nanos: Err("no encoder timestamps".into()) },
+                StageTime { key: key("world"), nanos: Ok(2_500_000), start_ns: Some(0), passes: Vec::new() },
+                StageTime { key: key("fog"), nanos: Err("no encoder timestamps".into()), start_ns: None, passes: Vec::new() },
             ],
         });
         let g = gpu_times(&t, 2);
@@ -364,6 +367,9 @@ mod tests {
         let pending = gpu_times(&Timing::Pending, 0);
         assert_eq!(pending.status, GpuTimingStatus::Pending);
         assert!(pending.reason.is_some());
+        let off = gpu_times(&Timing::Unarmed, 0);
+        assert_eq!(off.status, GpuTimingStatus::Unarmed);
+        assert!(off.reason.as_deref().is_some_and(|r| r.contains("profile.gpu")));
     }
 
     #[test]

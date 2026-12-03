@@ -1382,7 +1382,7 @@ impl GpuWorld {
                     store: wgpu::StoreOp::Store,
                 }),
             }),
-            timestamp_writes: None,
+            timestamp_writes: gfx::timing::pass_stamps("native water").render(),
             occlusion_query_set: None,
             multiview_mask: None,
         });
@@ -1496,7 +1496,7 @@ impl GpuWorld {
                     stencil_ops: has_stencil
                         .then_some(wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store }),
                 }),
-                timestamp_writes: None,
+                timestamp_writes: gfx::timing::pass_stamps("native water").render(),
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
@@ -2356,7 +2356,7 @@ impl GpuWorld {
                     store: wgpu::StoreOp::Store,
                 }),
             }),
-            timestamp_writes: None,
+            timestamp_writes: gfx::timing::pass_stamps("native world").render(),
             occlusion_query_set: None,
             multiview_mask: None,
         });
@@ -2536,7 +2536,7 @@ fn encode_set(
                 store: wgpu::StoreOp::Store,
             }),
         }),
-        timestamp_writes: None,
+        timestamp_writes: gfx::timing::pass_stamps("native world set").render(),
         occlusion_query_set: None,
         multiview_mask: None,
     });

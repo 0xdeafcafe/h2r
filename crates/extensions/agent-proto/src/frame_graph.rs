@@ -80,7 +80,7 @@ pub struct DisplayStats {
 pub struct GpuTimes {
     /// `timed`: `stages` are measurements. `no timestamps`: the adapter has
     /// none, `reason` says which feature is missing. `pending`: no timed
-    /// frame has been read back yet.
+    /// frame has been read back yet. `unarmed`: timing is off.
     pub status: GpuTimingStatus,
     /// Why there is nothing to report, for `no timestamps` and `pending`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -111,6 +111,9 @@ pub enum GpuTimingStatus {
     NoTimestamps,
     #[serde(rename = "pending")]
     Pending,
+    /// Timing is off: `profile.gpu` arms it for its window.
+    #[serde(rename = "unarmed")]
+    Unarmed,
 }
 
 /// One stage's GPU time.

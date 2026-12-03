@@ -102,6 +102,7 @@ impl super::Walk<'_, '_> {
     /// Clears `depth` to the far plane and the stencil to 0, leaving the
     /// colour.
     fn clear_depth(&mut self, depth: &super::Target) {
+        let scope = self.open(gfx::timing::StageKey { mirrored: true, ..gfx::timing::StageKey::frame("clear") });
         let stencil = depth.format.has_stencil_aspect().then_some(wgpu::Operations {
             load: wgpu::LoadOp::Clear(0),
             store: wgpu::StoreOp::Store,
@@ -114,10 +115,13 @@ impl super::Walk<'_, '_> {
                 depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
                 stencil_ops: stencil,
             }),
-            timestamp_writes: None,
+            timestamp_writes: gfx::timing::pass_stamps("mirror depth clear").render(),
             occlusion_query_set: None,
             multiview_mask: None,
         });
+        if let Some(scope) = scope {
+            scope.close(None);
+        }
         self.report.render_passes += 1;
     }
 }

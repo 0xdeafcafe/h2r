@@ -444,7 +444,7 @@ fn load_pass<'a>(
             depth_ops: Some(keep()),
             stencil_ops: stencil.then(keep),
         }),
-        timestamp_writes: None,
+        timestamp_writes: gfx::timing::pass_stamps("native layer segment").render(),
         occlusion_query_set: None,
         multiview_mask: None,
     })

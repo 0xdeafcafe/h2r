@@ -265,7 +265,7 @@ impl Cache {
                     },
                 })],
                 depth_stencil_attachment: None,
-                timestamp_writes: None,
+                timestamp_writes: gfx::timing::pass_stamps("cinematic screen pass").render(),
                 occlusion_query_set: None,
                 multiview_mask: None,
             });

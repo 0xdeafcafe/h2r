@@ -299,6 +299,7 @@ fn fs_main(@builtin(position) at: vec4f) -> @location(0) vec4f {
                     resolve_target: None,
                     ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store },
                 })],
+                timestamp_writes: gfx::timing::pass_stamps("fog other depth words").render(),
                 ..Default::default()
             });
             pass.set_pipeline(pipeline);

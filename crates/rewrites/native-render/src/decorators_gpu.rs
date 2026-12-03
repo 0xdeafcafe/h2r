@@ -140,7 +140,7 @@ pub fn encode(
             depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store }),
             stencil_ops: target.stencil.then_some(wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store }),
         }),
-        timestamp_writes: None,
+        timestamp_writes: gfx::timing::pass_stamps("native decorators").render(),
         occlusion_query_set: None,
         multiview_mask: None,
     });

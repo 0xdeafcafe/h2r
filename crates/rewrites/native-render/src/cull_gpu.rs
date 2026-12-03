@@ -285,7 +285,7 @@ impl PyramidBuild {
     fn record(&self, encoder: &mut wgpu::CommandEncoder) {
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some("native world depth pyramid"),
-            timestamp_writes: None,
+            timestamp_writes: gfx::timing::pass_stamps("native world depth pyramid").compute(),
         });
         pass.set_pipeline(&self.seed_pipeline);
         pass.set_bind_group(0, &self.seed, &[]);
@@ -562,7 +562,7 @@ impl GpuCull {
         }
         let mut pass = uploads.encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some("native world early cull"),
-            timestamp_writes: None,
+            timestamp_writes: gfx::timing::pass_stamps("native world early cull").compute(),
         });
         pass.set_pipeline(if occlusion { &self.early_history } else { &self.early_frustum });
         pass.set_bind_group(0, &self.group, &[]);
@@ -594,7 +594,7 @@ impl GpuCull {
         }
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some("native world late cull"),
-            timestamp_writes: None,
+            timestamp_writes: gfx::timing::pass_stamps("native world late cull").compute(),
         });
         pass.set_bind_group(0, &self.group, &[]);
         if served {
@@ -900,7 +900,7 @@ impl GuestDispatch {
         }
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some("native world guest cull"),
-            timestamp_writes: None,
+            timestamp_writes: gfx::timing::pass_stamps("native world guest cull").compute(),
         });
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &self.group, &[]);
@@ -925,7 +925,7 @@ impl GuestDispatch {
         build.record(encoder);
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some("native world guest late cull"),
-            timestamp_writes: None,
+            timestamp_writes: gfx::timing::pass_stamps("native world guest late cull").compute(),
         });
         pass.set_pipeline(pipeline);
         pass.set_bind_group(0, &self.group, &[]);
@@ -1211,7 +1211,7 @@ impl DecoratorDispatch {
         }
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some("native decorator cull"),
-            timestamp_writes: None,
+            timestamp_writes: gfx::timing::pass_stamps("native decorator cull").compute(),
         });
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &self.view_group, &[]);

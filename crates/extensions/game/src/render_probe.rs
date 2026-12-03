@@ -7,6 +7,8 @@ use serde_json::{Value, json};
 
 #[cfg(feature = "gpu")]
 pub mod frame;
+#[cfg(feature = "gpu")]
+pub mod gpu;
 
 #[cfg(feature = "gpu")]
 /// The frame owner's display-rate loop

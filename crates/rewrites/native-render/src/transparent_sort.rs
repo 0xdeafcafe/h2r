@@ -176,7 +176,10 @@ impl GpuSort {
                 wgpu::BindGroupEntry { binding: 3, resource: order.as_entire_binding() },
             ],
         });
-        let mut pass = enc.begin_compute_pass(&Default::default());
+        let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
+            label: Some("transparent sort"),
+            timestamp_writes: gfx::timing::pass_stamps("transparent sort").compute(),
+        });
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &group, &[]);
         pass.dispatch_workgroups(1, 1, 1);

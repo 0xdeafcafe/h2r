@@ -97,6 +97,7 @@ pub fn encode(device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder, view: &
             resolve_target: None,
             ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
         })],
+        timestamp_writes: gfx::timing::pass_stamps("masked clear").render(),
         ..Default::default()
     });
     pass.set_pipeline(&pipeline);

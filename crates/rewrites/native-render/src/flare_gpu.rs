@@ -251,7 +251,7 @@ fn count(@builtin(workgroup_id) tile: vec3<u32>, @builtin(local_invocation_id) a
             {
                 let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                     label: Some("native flare query"),
-                    timestamp_writes: None,
+                    timestamp_writes: gfx::timing::pass_stamps("native flare query").compute(),
                 });
                 pass.set_pipeline(&self.pipeline);
                 pass.set_bind_group(0, &bind, &[]);
