@@ -285,7 +285,9 @@ pub fn step(
         return Ok(None);
     }
     p.seen = None;
-    if let Some(at) = p.at.take() {
+    if p.at.take().is_some() {
+        // Where the last move and tick left the body.
+        let at = if pos.iter().all(|c| c.is_finite()) { pos } else { p.safe.unwrap_or(pos) };
         p.watch = Some(Watch::new(at, true));
         said = Some(format!(
             "cheats: noclip off for player {}: back to the physics at ({:.2}, {:.2}, {:.2})",
