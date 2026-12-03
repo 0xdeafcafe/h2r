@@ -358,7 +358,8 @@ ask.
 Programs whose declarations are equal share one vertex buffer. The load
 uploads every buffer, and a `DeviceBuffer` drops its bytes at the upload:
 the device's copy, which unified memory counts in the process, is the
-only one.
+only one. The numbers are in
+[2026-12-03-05a-opening.md](../notes/2026-12-03-05a-opening.md).
 
 A utility worker resolves the pass with the light's inputs and
 compiles it for the buffer of the program the look names at the entry's
