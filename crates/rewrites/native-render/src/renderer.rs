@@ -31,6 +31,8 @@ pub struct Renderer {
     stream: Option<wgpu::Texture>,
     /// The pipelined reader of [`Self::stream`] ([`Self::read_eyes_async`]).
     eyes_reader: Option<gfx::readback::PipelinedReader>,
+    /// The compute pass of an NV12 eye read ([`crate::stage::EyeFormat::Nv12`]).
+    nv12: Option<gfx::nv12::Nv12Pass>,
     /// The pipelined reader of the HUD layer's target, a ring of its own
     /// (the eyes' buffers are another size).
     hud_reader: Option<gfx::readback::PipelinedReader>,
@@ -53,6 +55,7 @@ pub struct Renderer {
 /// frame then carries no HUD). A failed eyes read answers at once.
 struct Join {
     answer: Option<crate::stage::EyeAnswer>,
+    format: crate::stage::EyeFormat,
     drawn: Option<crate::immersive::Drawn>,
     want_hud: bool,
     eyes: Option<Result<((u32, u32), Vec<u8>), String>>,
@@ -74,10 +77,10 @@ impl Join {
                 return;
             }
             let (Some(answer), Some(eyes)) = (j.answer.take(), j.eyes.take()) else { return };
-            (answer, eyes, j.hud.take().flatten(), j.drawn)
+            (answer, eyes, j.hud.take().flatten(), j.drawn, j.format)
         };
-        let (answer, eyes, hud, drawn) = done;
-        crate::immersive::answering(drawn, || crate::immersive::answering_hud(hud, || answer(eyes)));
+        let (answer, eyes, hud, drawn, format) = done;
+        crate::immersive::answering(drawn, || crate::immersive::answering_hud(hud, || answer(eyes, format)));
     }
 }
 
@@ -117,6 +120,7 @@ impl Renderer {
             eye_hud: false,
             stream: None,
             eyes_reader: None,
+            nv12: None,
             hud_reader: None,
             scope: None,
             options,
@@ -372,16 +376,25 @@ impl Renderer {
     /// the ring of staging buffers is full (the encoder is behind: the
     /// newest frame wins). The answer sees the draw it was queued for as
     /// [`crate::immersive::answered_draw`].
-    pub fn read_eyes_async(&mut self, answer: crate::stage::EyeAnswer) {
+    ///
+    /// `want` is the format of the rows: [`crate::stage::EyeFormat::Nv12`]
+    /// runs the stream texture through the compute pass
+    /// ([`gfx::nv12::Nv12Pass`]) and reads its buffer (1.5 bytes a pixel
+    /// over the worker's copy and the sidecar's pipe, no conversion on
+    /// the CPU); a size the pass cannot take is read as RGBA. The answer
+    /// is told which it got.
+    pub fn read_eyes_async(&mut self, answer: crate::stage::EyeAnswer, want: crate::stage::EyeFormat) {
+        use crate::stage::EyeFormat;
         let Some(size) = self.compose_eyes() else {
-            answer(Err("the last draw was not the immersive one".into()));
+            answer(Err("the last draw was not the immersive one".into()), EyeFormat::Rgba);
             return;
         };
+        let format = if want == EyeFormat::Nv12 && gfx::nv12::Nv12Pass::supports(size) { EyeFormat::Nv12 } else { EyeFormat::Rgba };
         let drawn = self.eye_draw;
         // A frame with the HUD on its layer reads the layer's target too,
         // and the answer carries both ([`Join`]).
         let want_hud = self.eye_hud;
-        let join = std::sync::Arc::new(std::sync::Mutex::new(Join { answer: Some(answer), drawn, want_hud, eyes: None, hud: None }));
+        let join = std::sync::Arc::new(std::sync::Mutex::new(Join { answer: Some(answer), format, drawn, want_hud, eyes: None, hud: None }));
         if want_hud {
             let hud = crate::hud_layer::texture(&self.ctx.device);
             let reader = self
@@ -396,9 +409,18 @@ impl Renderer {
             .eyes_reader
             .get_or_insert_with(|| gfx::readback::PipelinedReader::new(self.ctx.device.clone()));
         let Some(stream) = self.stream.as_ref() else { return };
-        reader.start(&self.ctx, stream, wgpu::TextureAspect::All, 4, size, Box::new(move |rows| {
-            Join::arrive(&join, |j| j.eyes = Some(rows.map(|rgba| (size, rgba))));
-        }));
+        let arrive = Box::new(move |rows: Result<Vec<u8>, String>| {
+            Join::arrive(&join, |j| j.eyes = Some(rows.map(|bytes| (size, bytes))));
+        });
+        if format == EyeFormat::Nv12 {
+            let pass = self.nv12.get_or_insert_with(|| gfx::nv12::Nv12Pass::new(&self.ctx.device));
+            match pass.convert(&self.ctx, stream, size) {
+                Ok((buffer, bytes)) => reader.start_buffer(&self.ctx, buffer, bytes, arrive),
+                Err(e) => arrive(Err(e)),
+            }
+        } else {
+            reader.start(&self.ctx, stream, wgpu::TextureAspect::All, 4, size, arrive);
+        }
     }
 
     /// `f` drawn privately at `size` and read back (screenshots, film
@@ -431,6 +453,7 @@ impl Renderer {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::stage::EyeFormat;
 
     /// The eye stream reads `(2 * eye_w, eye_h)` while the headset's eyes
     /// are drawn, and nothing (the window is read instead) otherwise.
@@ -480,7 +503,8 @@ mod tests {
         };
         let (send, receive) = std::sync::mpsc::channel();
         let join = std::sync::Mutex::new(Join {
-            answer: Some(Box::new(move |_| send.send(answered_draw().unwrap()).unwrap())),
+            answer: Some(Box::new(move |_, _| send.send(answered_draw().unwrap()).unwrap())),
+            format: EyeFormat::Rgba,
             drawn: Some(queued),
             want_hud: true,
             eyes: None,
@@ -521,21 +545,36 @@ mod tests {
         renderer.eyes = Some([Targets::new(scale), Targets::new(scale)]);
         let (tx, rx) = std::sync::mpsc::channel();
         let again = tx.clone();
-        renderer.read_eyes_async(Box::new(move |r| tx.send(("floating", r)).unwrap()));
+        renderer.read_eyes_async(Box::new(move |r, _| tx.send(("floating", r)).unwrap()), EyeFormat::Rgba);
         let (_, refused) = rx.recv().unwrap();
         assert!(refused.is_err(), "no immersive draw: an error, at once");
 
         renderer.eyes_immersive = true;
         let blocking = renderer.read_eyes().unwrap().unwrap();
         let caller = std::thread::current().id();
-        renderer.read_eyes_async(Box::new(move |r| {
+        let asked_again = again.clone();
+        renderer.read_eyes_async(Box::new(move |r, format| {
             assert_ne!(std::thread::current().id(), caller);
             assert!(crate::immersive::answered_draw().is_none(), "answering the draw it was queued for");
+            assert_eq!(format, EyeFormat::Rgba);
             again.send(("immersive", r)).unwrap();
-        }));
+        }), EyeFormat::Rgba);
         let (_, rows) = rx.recv_timeout(std::time::Duration::from_secs(10)).expect("answered");
         let (size, rgba) = rows.expect("read");
         assert_eq!(size, blocking.0);
         assert_eq!(rgba, blocking.1);
+
+        // The same frame asked as NV12: the compute pass's rows, within a
+        // code value of the CPU reference over the RGBA read.
+        renderer.read_eyes_async(Box::new(move |r, format| {
+            assert_eq!(format, EyeFormat::Nv12);
+            asked_again.send(("nv12", r)).unwrap();
+        }), EyeFormat::Nv12);
+        let (_, rows) = rx.recv_timeout(std::time::Duration::from_secs(10)).expect("answered");
+        let (nv_size, nv12) = rows.expect("read");
+        assert_eq!(nv_size, size);
+        let want = gfx::nv12::reference(size, &rgba);
+        assert_eq!(nv12.len(), want.len());
+        assert!(nv12.iter().zip(&want).all(|(a, b)| a.abs_diff(*b) <= 1), "NV12 differs from the reference");
     }
 }

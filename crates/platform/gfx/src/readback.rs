@@ -159,20 +159,7 @@ impl PipelinedReader {
         let unpadded = w * bytes_per_pixel;
         let padded = unpadded.next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
         let bytes = u64::from(padded) * u64::from(h);
-        let reused = {
-            let mut free = self.free.lock().unwrap_or_else(|e| e.into_inner());
-            free.iter().position(|b| b.size() == bytes).map(|at| free.swap_remove(at))
-        };
-        // A size change leaves the old buffers behind: drop them.
-        self.free.lock().unwrap_or_else(|e| e.into_inner()).retain(|b| b.size() == bytes);
-        let buffer = reused.unwrap_or_else(|| {
-            crate::churn::create_buffer(&ctx.device, &wgpu::BufferDescriptor {
-                label: Some("gfx pipelined readback"),
-                size: bytes,
-                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-                mapped_at_creation: false,
-            })
-        });
+        let buffer = self.staging(ctx, bytes);
         let mut enc = ctx.device.create_command_encoder(&Default::default());
         enc.copy_texture_to_buffer(
             wgpu::TexelCopyTextureInfo { texture, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect },
@@ -183,19 +170,51 @@ impl PipelinedReader {
             wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
         );
         let index = ctx.queue.submit([enc.finish()]);
+        self.queue(buffer, index, padded as usize, unpadded as usize, h as usize, answer);
+    }
+
+    /// [`Self::start`] for a buffer (`COPY_SRC`) the caller's own pass
+    /// wrote, `bytes` of it (a multiple of 4): the eye stream's NV12
+    /// ([`crate::nv12::Nv12Pass`]) is read this way.
+    pub fn start_buffer(&self, ctx: &crate::context::GfxContext, source: &wgpu::Buffer, bytes: u64, answer: PipelinedAnswer) {
+        use std::sync::atomic::Ordering;
+        if self.in_flight.fetch_add(1, Ordering::AcqRel) >= Self::RING {
+            self.in_flight.fetch_sub(1, Ordering::AcqRel);
+            answer(Err("the readback ring is full".into()));
+            return;
+        }
+        let buffer = self.staging(ctx, bytes);
+        let mut enc = ctx.device.create_command_encoder(&Default::default());
+        enc.copy_buffer_to_buffer(source, 0, &buffer, 0, bytes);
+        let index = ctx.queue.submit([enc.finish()]);
+        self.queue(buffer, index, bytes as usize, bytes as usize, 1, answer);
+    }
+
+    /// A staging buffer of `bytes`, reused when one is free; buffers of
+    /// another size (a size change) are dropped.
+    fn staging(&self, ctx: &crate::context::GfxContext, bytes: u64) -> wgpu::Buffer {
+        let mut free = self.free.lock().unwrap_or_else(|e| e.into_inner());
+        let reused = free.iter().position(|b| b.size() == bytes).map(|at| free.swap_remove(at));
+        free.retain(|b| b.size() == bytes);
+        drop(free);
+        reused.unwrap_or_else(|| {
+            crate::churn::create_buffer(&ctx.device, &wgpu::BufferDescriptor {
+                label: Some("gfx pipelined readback"),
+                size: bytes,
+                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                mapped_at_creation: false,
+            })
+        })
+    }
+
+    /// Hands a submitted copy into `buffer` to the worker.
+    fn queue(&self, buffer: wgpu::Buffer, index: wgpu::SubmissionIndex, padded: usize, unpadded: usize, rows: usize, answer: PipelinedAnswer) {
+        use std::sync::atomic::Ordering;
         let (tx, mapped) = std::sync::mpsc::channel();
         buffer.slice(..).map_async(wgpu::MapMode::Read, move |r| {
             let _ = tx.send(r);
         });
-        let job = PipelinedJob {
-            buffer,
-            index,
-            mapped,
-            padded: padded as usize,
-            unpadded: unpadded as usize,
-            rows: h as usize,
-            answer,
-        };
+        let job = PipelinedJob { buffer, index, mapped, padded, unpadded, rows, answer };
         if let Err(gone) = self.jobs.send(job) {
             self.in_flight.fetch_sub(1, Ordering::AcqRel);
             (gone.0.answer)(Err("the readback worker is gone".into()));

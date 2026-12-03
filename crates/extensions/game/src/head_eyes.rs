@@ -6,14 +6,17 @@
 //! whose present a `/eyes` client waits on ([`wants`], the pose
 //! server's client count), the same readback that serves a capture and
 //! `H2_BOOT_GFX` hands the presented frame here too ([`frame`]), and
-//! the encoder turns its RGBA rows into video. Encoded access units
+//! the encoder turns its rows into video. The immersive stream's rows
+//! arrive as NV12 from the renderer's compute pass
+//! (`native_render::EyeFormat::Nv12`); the preview's, and any frame the
+//! pass did not convert, arrive as RGBA. Encoded access units
 //! collect in a ring ([`drain`]) capped at [`CAP`], oldest dropped
 //! first, and [`crate::head_pose_server`] writes the ring out as HTTP
 //! chunks.
 //!
 //! The encoder is a sidecar `ffmpeg` (`crates/formats/movies`, the
 //! movie transcode's own precedent for a user-owned encoder): the
-//! frames go in as raw RGBA on its stdin and Annex-B comes back on its
+//! frames go in as raw NV12 (the preview's as RGBA) on its stdin and Annex-B comes back on its
 //! stdout, split into access units by their delimiters
 //! ([`split_units`]). An in-process VideoToolbox session was tried
 //! first and every session in the game's process encodes exactly its
@@ -38,6 +41,22 @@ use std::time::{Duration, Instant};
 /// `native_render::ReadbackResult`, spelled here so this module
 /// compiles without the renderer).
 pub type ReadbackResult = Result<((u32, u32), Vec<u8>), String>;
+
+/// The rows of a frame handed to the encoder, and what they are.
+pub enum Pixels {
+    /// Tightly packed RGBA8, `size` pixels.
+    Rgba(Vec<u8>),
+    /// NV12 of the even top-left part of `size` (the luma plane, then the
+    /// interleaved chroma), as `gfx::nv12` writes it.
+    Nv12(Vec<u8>),
+}
+
+/// Whether the next frame's readback should ask for NV12: the
+/// immersive sidecar takes it as it is, the preview's takes RGBA. A
+/// readback `vr.capture` also asks of stays RGBA ([`crate::frame_writer`]).
+pub fn wants_nv12() -> bool {
+    profile() == Profile::Immersive
+}
 
 /// One encoded access unit in the ring: the entry's place in the
 /// stream, and its Annex-B bytes. `seq` counts pushes, so a client can
@@ -116,21 +135,25 @@ pub fn available() -> bool {
 /// `immersive::answered_draw` for the duration. A frame nobody waits on stops
 /// here; a failed readback (including a full ring: the encoder is behind)
 /// is dropped.
-pub fn frame(result: ReadbackResult) {
+pub fn frame(result: ReadbackResult, nv12: bool) {
     if !wants() {
         return;
     }
     let fed_at = Instant::now();
     FED.fetch_add(1, Ordering::Relaxed);
     tell();
-    let Ok((size, mut rgba)) = result else {
+    let Ok((size, bytes)) = result else {
         return;
     };
     // `head.testcard`: the known card goes through the encoder in place
     // of the eyes, at the size the eyes were read at.
-    if crate::head_testcard::on() {
-        rgba = crate::head_testcard::card(size);
-    }
+    let pixels = if crate::head_testcard::on() {
+        Pixels::Rgba(crate::head_testcard::card(size))
+    } else if nv12 {
+        Pixels::Nv12(bytes)
+    } else {
+        Pixels::Rgba(bytes)
+    };
     let (mut record, pose_at, drawn_at) = next_record(size);
     // A layered frame's HUD rides beside the eyes (the readback hands both
     // over); the record says so and the encoder's output stage turns the
@@ -143,7 +166,7 @@ pub fn frame(result: ReadbackResult) {
         HUD.lock().unwrap_or_else(|e| e.into_inner()).keep(record.frame_id, hud);
     }
     latency::fed(record.frame_id, record.pose.pose_id, pose_at, drawn_at, fed_at);
-    encoder::encode(size, rgba, record);
+    encoder::encode(size, pixels, record);
 }
 
 /// How the stream encodes.
@@ -727,7 +750,9 @@ mod encoder {
         size: (u32, u32),
         profile: Profile,
         record: RenderRecord,
-        rgba: Vec<u8>,
+        /// The sidecar's input rows: NV12 under the immersive profile,
+        /// RGBA under the preview's.
+        pixels: Vec<u8>,
         /// The time since the render thread offered the frame before
         /// this one: the feed's own gap, whatever the encoder thread was
         /// doing (a new sidecar's first write blocks while VideoToolbox
@@ -766,7 +791,8 @@ mod encoder {
         found()
     }
 
-    /// Spawns the sidecar for frames of `size`: raw RGBA in on stdin,
+    /// Spawns the sidecar for frames of `size`: raw NV12 (the preview's
+    /// RGBA) in on stdin,
     /// Annex-B out on stdout (HEVC, or x264's H.264 for the preview), the
     /// parameter sets repeated ahead of every key frame and an
     /// access-unit delimiter ahead of every
@@ -797,14 +823,6 @@ mod encoder {
         ))
     }
 
-    /// The immersive converter: the RGBA frame (full range, sRGB-encoded)
-    /// to NV12 with the BT.709 matrix and limited range, which is what the
-    /// stream's VUI says ([`IMMERSIVE_BSF`]). swscale's default would be
-    /// BT.601, which the headset's decoder reads back as BT.709 once the
-    /// VUI says so: reds and greens shift.
-    pub(super) const IMMERSIVE_FILTER: &str =
-        "scale=in_range=full:out_range=tv:out_color_matrix=bt709:flags=bilinear+accurate_rnd+full_chroma_int,format=nv12";
-
     /// The bitstream filter that inserts the access-unit delimiter and
     /// writes the VUI's colour description, whatever the encoder wrote:
     /// primaries 1 (BT.709), transfer 13 (sRGB, IEC 61966-2-1), matrix 1
@@ -817,11 +835,11 @@ mod encoder {
     /// the levels a frame this size needs).
     pub(super) const IMMERSIVE_BITRATE: &str = "150M";
 
-    /// The immersive sidecar's arguments: the full RGBA frame in, NV12
-    /// out of ffmpeg's own scaler (swscale, about 4 ms a 3840x1920 frame
-    /// on one core, docs/extensions/game/notes/2026-12-02-immersive-encoder-bench.md;
-    /// the conversion moves to the GPU readback when that is the
-    /// limit), VideoToolbox HEVC (Main profile) with `-realtime 0` (which sustains 72
+    /// The immersive sidecar's arguments: the NV12 frame in as it is (the
+    /// renderer's compute pass made it from the full-range, sRGB-encoded
+    /// RGBA with the BT.709 matrix and limited range, which is what the
+    /// stream's VUI says ([`IMMERSIVE_BSF`]); `gfx::nv12`), so no filter
+    /// runs and the pipe carries 1.5 bytes a pixel, VideoToolbox HEVC (Main profile) with `-realtime 0` (which sustains 72
     /// fps at 3840x1920 where `-realtime 1` does not), no B-frames, no
     /// lookahead, one key a second, an access-unit delimiter ahead of
     /// every frame and every frame passed through at its own time.
@@ -835,15 +853,13 @@ mod encoder {
             "-f",
             "rawvideo",
             "-pix_fmt",
-            "rgba",
+            "nv12",
             "-s",
             &format!("{}x{}", size.0, size.1),
             "-framerate",
             "72",
             "-i",
             "pipe:0",
-            "-vf",
-            IMMERSIVE_FILTER,
             "-c:v",
             "hevc_videotoolbox",
             "-realtime",
@@ -963,9 +979,15 @@ mod encoder {
     /// bytes and the encoder a quarter of the pixels, worth several
     /// frames a second on a busy machine where the whole frame was
     /// worth one.
-    pub(super) fn encode(size: (u32, u32), rgba: Vec<u8>, record: RenderRecord) {
+    pub(super) fn encode(size: (u32, u32), pixels: super::Pixels, record: RenderRecord) {
+        use super::Pixels;
         let (width, height) = (size.0 as usize, size.1 as usize);
-        if width == 0 || height == 0 || rgba.len() < width * height * 4 {
+        let nv12_bytes = gfx::nv12::nv12_len((size.0 & !1, size.1 & !1));
+        let short = match &pixels {
+            Pixels::Rgba(rgba) => rgba.len() < width * height * 4,
+            Pixels::Nv12(nv12) => nv12.len() < nv12_bytes,
+        };
+        if width == 0 || height == 0 || short {
             return;
         }
         THREAD.call_once(|| {
@@ -981,40 +1003,44 @@ mod encoder {
             .unwrap_or_else(|e| e.into_inner())
             .replace(now)
             .map_or(Duration::ZERO, |was| now - was);
-        let job = match super::profile() {
-            Profile::Immersive => Job {
-                size: (size.0 & !1, size.1 & !1),
-                profile: Profile::Immersive,
-                record,
-                rgba: cropped(width, height, rgba),
-                gap,
-            },
-            Profile::Preview => Job {
-                size: (size.0 / 2 & !1, size.1 / 2 & !1),
-                profile: Profile::Preview,
-                record,
-                rgba: halved(width, height, &rgba),
-                gap,
-            },
-        };
+        let Some(job) = job_for(super::profile(), size, pixels, record, gap) else { return };
         INBOX.put(job);
     }
 
-    /// `rgba` cropped to even width and height, which are what 4:2:0
-    /// needs; a frame that is already even is passed on as it is (the
-    /// readback's rows are the encoder's input, no copy on the render
-    /// thread).
-    fn cropped(width: usize, height: usize, mut rgba: Vec<u8>) -> Vec<u8> {
-        let (out_w, out_h) = (width & !1, height & !1);
-        if (out_w, out_h) == (width, height) {
-            rgba.truncate(width * height * 4);
-            return rgba;
-        }
-        let mut out = Vec::with_capacity(out_w * out_h * 4);
-        for y in 0..out_h {
-            out.extend_from_slice(&rgba[y * width * 4..][..out_w * 4]);
-        }
-        out
+    /// The encoder's job for a frame of `size` read as `pixels` under
+    /// `profile`; none when the frame is of no use to that profile.
+    fn job_for(profile: Profile, size: (u32, u32), pixels: super::Pixels, record: RenderRecord, gap: Duration) -> Option<Job> {
+        use super::Pixels;
+        let (width, height) = (size.0 as usize, size.1 as usize);
+        let nv12_bytes = gfx::nv12::nv12_len((size.0 & !1, size.1 & !1));
+        Some(match (profile, pixels) {
+            // The renderer's NV12, whole.
+            (Profile::Immersive, Pixels::Nv12(mut nv12)) => {
+                nv12.truncate(nv12_bytes);
+                Job { size: (size.0 & !1, size.1 & !1), profile: Profile::Immersive, record, pixels: nv12, gap }
+            }
+            // An RGBA frame under the immersive profile (`vr.capture`'s
+            // readback, `head.testcard`, a size the compute pass cannot
+            // take): converted here by the reference, which the pass is
+            // tested against, so the sidecar's input stays NV12.
+            (Profile::Immersive, Pixels::Rgba(rgba)) => Job {
+                size: (size.0 & !1, size.1 & !1),
+                profile: Profile::Immersive,
+                record,
+                pixels: gfx::nv12::reference(size, &rgba),
+                gap,
+            },
+            (Profile::Preview, Pixels::Rgba(rgba)) => Job {
+                size: (size.0 / 2 & !1, size.1 / 2 & !1),
+                profile: Profile::Preview,
+                record,
+                pixels: halved(width, height, &rgba),
+                gap,
+            },
+            // NV12 for a preview the profile changed to after the read
+            // was asked: the next frame is asked in RGBA.
+            (Profile::Preview, Pixels::Nv12(_)) => return None,
+        })
     }
 
     /// `rgba`'s rows halved in both directions, each kept pixel the
@@ -1045,7 +1071,7 @@ mod encoder {
     fn run() {
         let mut sidecar = None;
         loop {
-            let Job { size, profile, record, rgba, gap } = INBOX.take();
+            let Job { size, profile, record, pixels, gap } = INBOX.take();
             // A new size or profile, or (immersive) a feed that went
             // quiet for [`GAP`], ends the sidecar: the next one's first
             // unit is an IDR. The gap is the render thread's, not the
@@ -1085,7 +1111,7 @@ mod encoder {
                     .unwrap_or_else(|e| e.into_inner())
                     .push_back(record);
             }
-            if live.stdin.write_all(&rgba).is_err() || live.stdin.flush().is_err() {
+            if live.stdin.write_all(&pixels).is_err() || live.stdin.flush().is_err() {
                 eprintln!("head eyes: the encoder went away mid-stream");
                 BROKEN.store(true, Ordering::Relaxed);
                 let _ = live.child.kill();
@@ -1192,12 +1218,13 @@ mod encoder {
         }
 
         #[test]
-        fn the_immersive_stream_says_its_colour_in_the_vui_and_converts_to_match() {
+        fn the_immersive_stream_says_its_colour_in_the_vui_and_takes_nv12_as_it_is() {
             let args = immersive_args((4096, 2304));
-            // The converter and the tags agree: BT.709, limited range.
-            let vf = arg_after(&args, "-vf");
-            assert!(vf.contains("out_color_matrix=bt709") && vf.contains("out_range=tv"), "{vf}");
-            assert!(vf.contains("in_range=full") && vf.ends_with("format=nv12"), "{vf}");
+            // The renderer's pass converts (BT.709, limited range, the
+            // tags below): the sidecar takes NV12 and runs no filter.
+            assert_eq!(arg_after(&args, "-pix_fmt"), "nv12", "1.5 bytes a pixel down the pipe");
+            assert!(!args.contains(&"-vf".to_owned()), "no scale filter: {args:?}");
+            assert!(!args.iter().any(|a| a.contains("scale=")), "{args:?}");
             assert_eq!(arg_after(&args, "-colorspace"), "bt709");
             assert_eq!(arg_after(&args, "-color_primaries"), "bt709");
             assert_eq!(arg_after(&args, "-color_trc"), "iec61966-2-1");
@@ -1231,12 +1258,31 @@ mod encoder {
         }
 
         #[test]
+        fn an_immersive_frame_reaches_the_sidecar_as_nv12_whichever_way_it_was_read() {
+            let size = (8u32, 4u32);
+            let rgba: Vec<u8> = (0..size.0 * size.1).flat_map(|i| [i as u8 * 7, 200, 255 - i as u8, 255]).collect();
+            let want = gfx::nv12::reference(size, &rgba);
+            assert_eq!(want.len(), size.0 as usize * size.1 as usize * 3 / 2);
+            let job = |profile, pixels| job_for(profile, size, pixels, Default::default(), Duration::ZERO);
+            // The renderer's NV12 goes through untouched.
+            let from_gpu = job(Profile::Immersive, crate::head_eyes::Pixels::Nv12(want.clone())).expect("a job");
+            assert_eq!((from_gpu.size, from_gpu.pixels.as_slice()), (size, want.as_slice()));
+            // An RGBA read (vr.capture, the test card) is converted by the reference.
+            let from_rgba = job(Profile::Immersive, crate::head_eyes::Pixels::Rgba(rgba.clone())).expect("a job");
+            assert_eq!(from_rgba.pixels, want);
+            // The preview stays RGBA, halved; NV12 is no use to it.
+            let preview = job(Profile::Preview, crate::head_eyes::Pixels::Rgba(rgba)).expect("a job");
+            assert_eq!((preview.size, preview.pixels.len()), ((4, 2), 4 * 2 * 4));
+            assert!(job(Profile::Preview, crate::head_eyes::Pixels::Nv12(want)).is_none());
+        }
+
+        #[test]
         fn the_inbox_hands_the_encoder_the_newest_frame() {
             let job = |n: u32| Job {
                 size: (n, n),
                 profile: Profile::Immersive,
                 record: Default::default(),
-                rgba: Vec::new(),
+                pixels: Vec::new(),
                 gap: Duration::ZERO,
             };
             INBOX.put(job(2));
@@ -1296,7 +1342,7 @@ mod encoder {
         let size = (320u32, 240u32);
         let rgba = vec![128u8; size.0 as usize * size.1 as usize * 4];
         for _ in 0..3 {
-            encode(size, rgba.clone(), Default::default());
+            encode(size, crate::head_eyes::Pixels::Rgba(rgba.clone()), Default::default());
         }
         thread::sleep(Duration::from_secs(2));
         let bytes: usize = super::drain(Duration::ZERO)
@@ -1324,7 +1370,7 @@ mod encoder {
 
     pub(super) fn encode(
         _size: (u32, u32),
-        _rgba: Vec<u8>,
+        _pixels: super::Pixels,
         _record: crate::render_record::RenderRecord,
     ) {
     }
@@ -1656,8 +1702,8 @@ mod tests {
         // No client: nothing reaches the encoder. A zero-sized frame
         // keeps this true even if a parallel test's client lands in
         // between (the encoder refuses it).
-        frame(Err("no frame".to_owned()));
-        frame(Ok(((0, 0), Vec::new())));
+        frame(Err("no frame".to_owned()), false);
+        frame(Ok(((0, 0), Vec::new())), false);
     }
 
     #[test]

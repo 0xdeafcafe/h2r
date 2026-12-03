@@ -53,29 +53,60 @@ pub type ReadbackResult = Result<((u32, u32), Vec<u8>), String>;
 /// window's frame like the other.
 pub struct Readback {
     window: Option<Answer>,
-    eyes: Option<Answer>,
+    eyes: Option<EyeAnswer>,
+    /// What the eye stream asks its answer in ([`EyeFormat`]).
+    eyes_want: EyeFormat,
 }
 
 type Answer = Box<dyn FnOnce(ReadbackResult) + Send>;
 
+/// The bytes the eye stream's answer carries.
+///
+/// `Rgba` is tightly packed RGBA8 rows (what the window's frame is too,
+/// and what `vr.capture` and the preview stream need). `Nv12` is the
+/// same pixels converted on the GPU ([`gfx::nv12::Nv12Pass`]) to the
+/// planar-luma, interleaved-chroma frame the immersive sidecar encodes:
+/// 1.5 bytes a pixel for `(w, h & !1)`, the size in the answer still the
+/// stream texture's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum EyeFormat {
+    #[default]
+    Rgba,
+    Nv12,
+}
+
 /// The eye stream's answer, taken off a [`Readback`] to be given to the
 /// renderer's pipelined eye read
-/// ([`crate::renderer::Renderer::read_eyes_async`]).
-pub type EyeAnswer = Box<dyn FnOnce(ReadbackResult) + Send>;
+/// ([`crate::renderer::Renderer::read_eyes_async`]). It is told the
+/// format the bytes are in, which is the one asked for unless the pass
+/// could not take the size or the window's frame stood in (no pose held).
+pub type EyeAnswer = Box<dyn FnOnce(ReadbackResult, EyeFormat) + Send>;
 
 impl Readback {
     pub fn new(answer: impl FnOnce(ReadbackResult) + Send + 'static) -> Self {
-        Self { window: Some(Box::new(answer)), eyes: None }
+        Self { window: Some(Box::new(answer)), eyes: None, eyes_want: EyeFormat::Rgba }
     }
 
     /// A readback only the eye stream asks.
     pub fn eyes(answer: impl FnOnce(ReadbackResult) + Send + 'static) -> Self {
-        Self { window: None, eyes: Some(Box::new(answer)) }
+        Self { window: None, eyes: Some(Box::new(move |r, _| answer(r))), eyes_want: EyeFormat::Rgba }
+    }
+
+    /// A readback only the eye stream asks, in `want`: the answer is told
+    /// the format it got.
+    pub fn eyes_in(want: EyeFormat, answer: impl FnOnce(ReadbackResult, EyeFormat) + Send + 'static) -> Self {
+        Self { window: None, eyes: Some(Box::new(answer)), eyes_want: want }
+    }
+
+    /// The format the eye stream asks for.
+    pub fn eyes_want(&self) -> EyeFormat {
+        self.eyes_want
     }
 
     /// Adds the eye stream as an asker.
     pub fn with_eyes(mut self, answer: impl FnOnce(ReadbackResult) + Send + 'static) -> Self {
-        self.eyes = Some(Box::new(answer));
+        self.eyes = Some(Box::new(move |r, _| answer(r)));
+        self.eyes_want = EyeFormat::Rgba;
         self
     }
 
@@ -97,7 +128,7 @@ impl Readback {
     /// Answers the eye stream's asker, if any.
     pub fn answer_eyes(&mut self, result: ReadbackResult) {
         if let Some(f) = self.eyes.take() {
-            f(result);
+            f(result, EyeFormat::Rgba);
         }
     }
 
@@ -105,10 +136,11 @@ impl Readback {
     pub fn answer(mut self, result: ReadbackResult) {
         match (self.window.take(), self.eyes.take()) {
             (Some(w), Some(e)) => {
-                e(result.clone());
+                e(result.clone(), EyeFormat::Rgba);
                 w(result);
             }
-            (Some(f), None) | (None, Some(f)) => f(result),
+            (Some(f), None) => f(result),
+            (None, Some(f)) => f(result, EyeFormat::Rgba),
             (None, None) => {}
         }
     }
@@ -116,8 +148,12 @@ impl Readback {
 
 impl Drop for Readback {
     fn drop(&mut self) {
-        for f in [self.window.take(), self.eyes.take()].into_iter().flatten() {
-            f(Err("the frame was replaced by a newer one before it was presented".into()));
+        const GONE: &str = "the frame was replaced by a newer one before it was presented";
+        if let Some(f) = self.window.take() {
+            f(Err(GONE.into()));
+        }
+        if let Some(f) = self.eyes.take() {
+            f(Err(GONE.into()), EyeFormat::Rgba);
         }
     }
 }

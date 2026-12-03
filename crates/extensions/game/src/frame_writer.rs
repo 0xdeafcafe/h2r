@@ -129,11 +129,19 @@ fn readback_for(
         return None;
     }
     ATTACHED.store(n, Ordering::Relaxed);
-    let eye_answer = move |result: native_render::ReadbackResult| {
+    // The immersive sidecar takes NV12, which the renderer's compute
+    // pass makes on the GPU; `vr.capture` asks the same frame in RGBA, so
+    // a frame it asked of stays RGBA (and the encoder converts it).
+    let want = if ask.is_none() && crate::head_eyes::wants_nv12() {
+        native_render::EyeFormat::Nv12
+    } else {
+        native_render::EyeFormat::Rgba
+    };
+    let eye_answer = move |result: native_render::ReadbackResult, format: native_render::EyeFormat| {
         if let Some(ask) = ask {
             ask.answer(n, &result);
         }
-        crate::head_eyes::frame(result);
+        crate::head_eyes::frame(result, format == native_render::EyeFormat::Nv12);
     };
     // The eye stream is its own asker: with a headset pose it is answered
     // with the two eye targets side by side at their own size, and its
@@ -142,7 +150,7 @@ fn readback_for(
     // frame was read costs nothing. A capture and `H2_BOOT_GFX` keep the
     // window's frame.
     if write.is_none() && shot.is_none() {
-        return Some(native_render::Readback::eyes(eye_answer));
+        return Some(native_render::Readback::eyes_in(want, eye_answer));
     }
     let window = native_render::Readback::new(move |result| {
         let png = result.and_then(|((w, h), rgba)| {
@@ -173,7 +181,7 @@ fn readback_for(
             capture.written(n, written);
         }
     });
-    Some(if eyes { window.with_eyes(eye_answer) } else { window })
+    Some(if eyes { window.with_eyes(move |r| eye_answer(r, native_render::EyeFormat::Rgba)) } else { window })
 }
 
 #[cfg(test)]

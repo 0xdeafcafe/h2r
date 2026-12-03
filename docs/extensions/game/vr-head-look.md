@@ -438,8 +438,9 @@ always read the window. With no client the tap is one relaxed load
 per sealed frame, and the stream starts when the client connects.
 
 A sidecar `ffmpeg` encodes, the movie transcode's own precedent for a
-user-owned encoder (`crates/formats/movies`): raw RGBA rows on its
-stdin, halved on the way in, and Annex-B back on its stdout, libx264
+user-owned encoder (`crates/formats/movies`): raw rows on its stdin
+(the preview's RGBA, halved on the way in; the immersive stream's NV12,
+below) and Annex-B back on its stdout, libx264
 ultrafast at 6 Mbps, high profile, a key frame every 30 and the
 headers repeated ahead of each one, split into access units by their
 delimiters. The module sits behind the `head-eyes` feature (on with
@@ -762,9 +763,23 @@ two-byte NAL headers (`render_record::Codec`): the AUD is type 35, the
 parameter sets 32 to 34, a slice 0 to 9 or 16 to 21, the IDR 16 to 21, and
 the SEI NALs are prefix SEI, type 39 (`0x4e 0x01`).
 
-RGBA to NV12 is ffmpeg's own scaler on the sidecar's CPU, about 4 ms a
-frame at that size; it moves into the GPU readback when it is the
-limit. A feed gap past 250 ms ends the sidecar and the next frame
+The immersive sidecar takes NV12 (`-pix_fmt nv12`, no scale filter), 1.5
+bytes a pixel against RGBA's 4: a 4128x2304 frame at 72 fps is 1.0 GB/s down the
+pipe, where RGBA is 2.7. The renderer converts on the GPU: a readback asks
+for `native_render::EyeFormat::Nv12`, and `Renderer::read_eyes_async` runs
+the side-by-side stream texture through the compute pass `gfx::nv12::Nv12Pass`
+(`crates/platform/gfx/src/nv12.rs`, `nv12.wgsl`: one invocation per 4x2
+pixels, luma bytes packed in words, chroma from each 2x2 block's mean
+colour), and reads its storage buffer through the same pipelined reader as
+the RGBA read (`PipelinedReader::start_buffer`). The answer is told the
+format it got. The pass takes a width that is a multiple of four and crops an
+odd last row; any other size, a readback `vr.capture` also asks of, the
+test card and the window's frame all come as RGBA, and the encoder converts
+those on the CPU with `gfx::nv12::reference`, the version the pass is
+tested against (within one code value), so the sidecar's input stays NV12.
+The preview stream stays RGBA.
+
+A feed gap past 250 ms ends the sidecar and the next frame
 starts a new one, so the first unit after a gap is an IDR.
 
 ### Frame identity
@@ -900,7 +915,7 @@ Colour is one chain, each link named and tested:
 | Link | Value | Where |
 |---|---|---|
 | Game readback | sRGB-encoded RGBA8 (`Rgba8Unorm` sink, the same values the flat window shows) | `gfx::presenter::SINK_FORMAT` |
-| RGB to YUV | ffmpeg `scale=in_range=full:out_range=tv:out_color_matrix=bt709`, then `format=nv12`: BT.709 matrix, limited range (swscale's default would be BT.601) | `head_eyes::encoder::IMMERSIVE_FILTER` |
+| RGB to YUV | the compute pass: full-range input used as it is, BT.709 matrix (Kr 0.2126, Kb 0.0722), limited range (Y 16 to 235, Cb and Cr 16 to 240), chroma from each 2x2 block's mean; the sidecar's `-pix_fmt nv12` runs no filter | `gfx::nv12` (`Nv12Pass`, `reference`) |
 | Encoder tags | `-colorspace bt709 -color_primaries bt709 -color_trc iec61966-2-1 -color_range tv` | `immersive_args` |
 | SPS VUI | `hevc_metadata` writes `colour_primaries=1 transfer_characteristics=13 matrix_coefficients=1 video_full_range_flag=0`, whatever the encoder wrote | `IMMERSIVE_BSF` |
 | Decoder | `color-standard` 1 (BT.709) and `color-range` 2 (limited) in the MediaFormat, so a decoder that ignores the VUI converts the same way | `codec.c` |
@@ -938,8 +953,9 @@ and level 6.2 (High tier, profile Main); its low-latency variant stops at
 per eye, 4128x2304 side by side) is the encoder's: `hevc_videotoolbox` on an
 M1 Max encodes about 9.5 million pixels a frame at the rates in the
 [bench note](notes/2026-12-02-immersive-encoder-bench.md) ("HEVC at 150
-Mbit/s"), and the RGBA pipe into the sidecar (about 2.4 GB/s at best, the
-frame at 72 fps is 2.7 GB/s) and swscale are the next limits after it.
+Mbit/s"), and the sidecar's pipe, which carries NV12 (1.0 GB/s at 72 fps, where
+RGBA's 2.7 GB/s was past the 2.4 GB/s the pipe moved) and no longer runs
+swscale, is not a limit ahead of it.
 The bitrate is 150 Mbps, a High tier rate under the decoder's 160. The game
 feeds 20 to 40 frames a second, below the 72 Hz the stream is sized for;
 the headset reprojects between pictures.

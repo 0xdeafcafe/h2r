@@ -262,5 +262,5 @@ pub use page::PageFrames;
 pub use renderer::Renderer;
 #[cfg(feature = "gpu")]
 pub use stage::{
-    Frame, FrameBuilder, FrameOp, Readback, ReadbackResult, Stage, StageWork, frame_builder,
+    EyeFormat, Frame, FrameBuilder, FrameOp, Readback, ReadbackResult, Stage, StageWork, frame_builder,
 };

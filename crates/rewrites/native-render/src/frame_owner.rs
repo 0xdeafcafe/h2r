@@ -168,9 +168,10 @@ impl FrameOwner {
             // does not wait for the GPU.
             if readback.wants_eyes()
                 && self.renderer.eyes_ready()
+                && let want = readback.eyes_want()
                 && let Some(answer) = readback.take_eyes()
             {
-                self.renderer.read_eyes_async(answer);
+                self.renderer.read_eyes_async(answer, want);
             }
             if readback.wants_window() || readback.wants_eyes() {
                 let result = if shown {
