@@ -432,7 +432,7 @@ pub(crate) fn game_record(mem: &dyn GuestMemory, key: ViewKey, camera: Camera,
         // retail aim camera, or the levelled chase camera, times each tracked eye.
         let cover = pose.filter(|_| player_view).map(|pose| {
             let base = native_render::immersive::base_camera(&camera);
-            native_render::immersive::cover(&native_render::immersive::eyes(&base, &pose))
+            native_render::immersive::cover(&native_render::immersive::pose_eyes(&base, &pose))
         });
         let gather_camera = match step.visibility_lens {
             _ if cover.is_some() => cover.unwrap_or(camera),

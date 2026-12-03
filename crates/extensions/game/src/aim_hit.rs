@@ -102,6 +102,37 @@ pub fn ray(mem: &dyn GuestMemory, user: u32) -> Result<Option<Ray>, MemFault> {
     Ok(Ray::new(start, aim, mem.f32(RAY_SCALE)?, mem.u32(RAY_MASK)?, root.0))
 }
 
+/// The unit body's zoom level byte: `0xff` when the weapon is not zoomed,
+/// 0 for the first zoom (`0xc6e51` writes the level the control asks for;
+/// docs/game/notes/2026-11-26-bots-detail.md).
+pub const UNIT_ZOOM_LEVEL: u32 = 0x241;
+
+/// Whether the zoom level byte `level` is a zoom (0 or more as a signed byte).
+pub fn is_zoomed(level: u8) -> bool {
+    (level as i8) >= 0
+}
+
+/// Whether local `user`'s unit is zoomed: retail's zoom level, not the
+/// camera's field of view (a narrower field-of-view row narrows it too).
+pub fn zoomed(mem: &dyn GuestMemory, user: u32) -> Result<bool, MemFault> {
+    let base = mem.u32(crate::touch_glue::PLAYER_CONTROL)?;
+    if base == 0 {
+        return Ok(false);
+    }
+    let pc = base.wrapping_add(crate::touch_glue::PC_HEADER + crate::touch_glue::PC_STRIDE * user);
+    let unit = DatumHandle(mem.u32(pc + crate::touch_glue::PC_UNIT)?);
+    let Some((_, body)) = objects::get(mem, unit)? else { return Ok(false) };
+    Ok(is_zoomed(mem.u8(body.addr + UNIT_ZOOM_LEVEL)?))
+}
+
+/// Whether a cinematic is playing: the cinematic globals' byte `+5`, the
+/// byte the game itself asks (`0x0013cb40`).
+pub fn cinematic(mem: &dyn GuestMemory) -> Result<bool, MemFault> {
+    use live_telemetry::layout;
+    let globals = mem.u32(layout::CINEMATIC_GLOBALS_PTR)?;
+    Ok(globals != 0 && mem.u8(globals + layout::CINEMATIC_IN_PROGRESS)? != 0)
+}
+
 /// The reticle's distance for local `user` now: `Some(infinity)` for a
 /// miss, `None` when there is no ray or the planner declines it.
 #[cfg(feature = "gpu")]
@@ -147,6 +178,12 @@ mod tests {
         assert_eq!(Ray::new([0.0; 3], [f32::NAN, 0.0, 1.0], 50.0, 0, 0), None);
         assert_eq!(Ray::new([0.0; 3], [0.0, 0.0, 1.0], 0.0, 0, 0), None);
         assert_eq!(Ray::new([f32::INFINITY, 0.0, 0.0], [0.0, 0.0, 1.0], 5.0, 0, 0), None);
+    }
+
+    #[test]
+    fn a_zoom_level_byte_is_a_zoom_from_zero_up() {
+        assert!(!is_zoomed(0xff), "-1 is not zoomed");
+        assert!(is_zoomed(0) && is_zoomed(1));
     }
 
     #[test]

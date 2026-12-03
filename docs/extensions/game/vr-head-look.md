@@ -245,7 +245,7 @@ beyond it, spent once per change, turned back on leaving).
 
 With a pose held, the retail HUD art is kept and drawn on a head-locked
 plane, the reticle stands at the firing ray's world point, and a scope
-zooms only inside its ring (`native-render/src/immersive.rs`,
+zooms only inside its ring while the weapon is zoomed (`native-render/src/immersive.rs`,
 `ui_fit::place_hud`, `game::hud_overlay::OverlayPass::record`,
 `game::aim_hit`).
 
@@ -282,27 +282,48 @@ its view (0.9 clip) is an arrow pinned to the screen's edge for a target
 off the view, and stays on the plane. The depth of the point is not in
 what the HUD draws, so a near marker's disparity is the infinite one.
 
-Scope. `zoom_of` reads the zoom from the retail camera's narrowed field
-against the unzoomed 70 degree horizontal view (the weapon's zoom level
-is the exact read). `scopes` is the ring per eye (`SCOPE_RING_RAD` about
-the aim ray's direction), and `Scope::lens` the eye's lens magnified by
-the zoom about the ring's centre: inside the ring the zoomed lens, outside
-the unzoomed eye (`seen`). `walk_eyes` draws each eye unzoomed, then, for a
-zoomed view, walks the frame again on scratch targets through
+Scope. A ring exists only while the weapon is zoomed by retail's zoom
+level and no cinematic plays. `head_look_glue`'s tick row reads the unit's
+zoom byte (`aim_hit::zoomed`: `unit +0x241`, `0xff` off, 0 or more zoomed)
+and the cinematic byte (`aim_hit::cinematic`) into
+`immersive::set_zoomed` and `set_cinematic`; `scopes_in` returns no ring
+unless zoomed and not in a cinematic. The camera's narrowed field alone
+never makes a ring (a narrower field-of-view row narrows it too);
+`zoom_of` only gives the magnification, read against the unzoomed 70
+degree horizontal view. `scopes` is the ring per eye (`SCOPE_RING_RAD`
+about the reticle's world point, `scope_at` at `aim_distance`), so the
+reticle stays at each ring's centre, and `Scope::lens` the eye's lens
+magnified by the zoom about that centre: inside the ring the zoomed lens,
+outside the unzoomed eye (`seen`). `walk_eyes` draws each eye unzoomed,
+then, for a zoomed view, walks the frame again on scratch targets through
 `Scope::camera` and composes that walk over the eye inside the ring only:
 the blit's `BlitOptions::ring` ellipse (`Scope::texels`: the ellipse and
 its bounding box in the eye's texels) discards outside it and the rest of
 the eye keeps its unzoomed image. The HUD and reticle are in both walks at
 the eye's own placement, so the ring shows them where the eye does.
 
+Backdrop. A fill in the HUD slot that covers 90 percent or more of the
+canvas on both axes is a backdrop of the flat screen, not HUD art;
+`ui_fit::place_hud` sets its alpha to 0 so the plane shows only the art.
+
+Cinematics. While the cinematic byte is set (`immersive::cinematic`) the
+eyes are `cinematic_eyes` on the game camera (`pose_eyes` picks): the
+retail camera's position and orientation, each eye offset only by the
+head-frame IPD along the eye axis and drawn through the headset's field
+of view. The head's position and rotation are ignored, so the director's
+shot is what the headset shows; `base_camera` is the retail camera as is
+(no chase base), and no scope draws.
+
 Tests: `immersive::tests` (the plane's disparity at 2 m, head-locked, the
 canvas fit, reticle convergence at a hit distance and none at infinity,
 the reticle shift, the scope zooms inside its ring only, the ring's
-texels and box, a scope per eye only while zoomed, a marker at its world
+texels and box, a scope per eye only while zoomed (and none unzoomed or in
+a cinematic, centred on the reticle in both eyes), cinematic eyes on the
+game camera with the IPD only, a marker at its world
 direction per eye and holding it as the head turns, an edge marker or none
 staying on the plane, no placement when floating); `ui_fit::hud_place_tests`
-(only the HUD slot moves); `aim_hit::tests` (the ray from the aim and
-reach, a degenerate aim casts nothing, a hit's fraction and a miss's
+(only the HUD slot moves, a full-canvas fill has alpha 0); `aim_hit::tests` (the ray from the aim and
+reach, the zoom level byte, a degenerate aim casts nothing, a hit's fraction and a miss's
 infinity); `render_bridge::native_hud::hud_overlay` (only navpoint and
 waypoint quads are tracked).
 

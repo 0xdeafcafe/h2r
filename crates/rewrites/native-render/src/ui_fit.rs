@@ -133,6 +133,19 @@ pub fn fit_overlay(overlay: &mut Overlay, fit: Fit) {
 pub fn place_hud(overlay: &mut Overlay, fit: Fit, shift: [f32; 2], marker: &dyn Fn([f32; 2]) -> Option<[f32; 2]>) {
     let size = overlay.size.map(|v| v as f32);
     for item in overlay.items.iter_mut().filter(|i| i.slot == frame_scene::ViewSlot::Hud) {
+        // A fill over the whole canvas is a backdrop of the flat screen, not
+        // HUD art: on the plane it would be a dark box over a third of the
+        // eye. It is made fully transparent, so only the art shows.
+        if item.kind == frame_scene::OverlayKind::Fill
+            && overlay.vertices.get(item.vertices.start as usize..item.vertices.end as usize).is_some_and(|v| backdrop(v, size))
+        {
+            item.color[3] = 0.0;
+            if let Some(vertices) = overlay.vertices.get_mut(item.vertices.start as usize..item.vertices.end as usize) {
+                for v in vertices {
+                    v.color[3] = 0.0;
+                }
+            }
+        }
         let by = if item.reticle {
             shift
         } else if item.marker {
@@ -165,6 +178,22 @@ pub fn place_hud(overlay: &mut Overlay, fit: Fit, shift: [f32; 2], marker: &dyn 
     }
 }
 
+/// Whether fill `corners` cover at least [`BACKDROP_COVER`] of the canvas on
+/// both axes.
+fn backdrop(corners: &[frame_scene::OverlayVertex], canvas: [f32; 2]) -> bool {
+    let (mut lo, mut hi) = ([f32::MAX; 2], [f32::MIN; 2]);
+    for v in corners {
+        for a in 0..2 {
+            lo[a] = lo[a].min(v.position[a]);
+            hi[a] = hi[a].max(v.position[a]);
+        }
+    }
+    !corners.is_empty() && (0..2).all(|a| canvas[a] > 0.0 && (hi[a] - lo[a]) >= canvas[a] * BACKDROP_COVER)
+}
+
+/// The share of the canvas, on each axis, a fill covers to be a backdrop.
+const BACKDROP_COVER: f32 = 0.9;
+
 #[cfg(test)]
 mod hud_place_tests {
     use super::*;
@@ -193,5 +222,25 @@ mod hud_place_tests {
         assert_eq!(all.items[0].clip, ClipRect { x: 80, y: 60, width: 320, height: 240 });
         assert_eq!(all.vertices_of(&all.items[1]), before.vertices_of(&before.items[1]));
         assert_eq!(all.items[1].clip, before.items[1].clip);
+    }
+
+    /// A fill over the whole canvas in the HUD slot has alpha 0 on the
+    /// plane; a small fill (a meter's bar) and the fade slot's keep theirs.
+    #[test]
+    fn a_full_canvas_fill_is_transparent_on_the_plane() {
+        let mut o = Overlay::new([640, 480]);
+        let all = ClipRect::full([640, 480]);
+        o.push_fill(all, [0.0, 0.0, 640.0, 480.0], [0.0, 0.0, 0.0, 0.5], OverlayBlend::ALPHA).unwrap();
+        o.push_fill(all, [10.0, 10.0, 100.0, 30.0], [0.0, 1.0, 0.0, 0.5], OverlayBlend::ALPHA).unwrap();
+        o.set_slot(ViewSlot::Hud);
+        let mut fade = Overlay::new([640, 480]);
+        fade.push_fill(all, [0.0, 0.0, 640.0, 480.0], [0.0, 0.0, 0.0, 0.5], OverlayBlend::ALPHA).unwrap();
+        fade.set_slot(ViewSlot::Fade);
+        o.append(&fade).unwrap();
+        place_hud(&mut o, [0.5, 0.5, 80.0, 60.0], [0.0; 2], &|_| None);
+        let alpha = |i: usize| (o.items[i].color[3], o.vertices_of(&o.items[i]).iter().map(|v| v.color[3]).collect::<Vec<_>>());
+        assert_eq!(alpha(0), (0.0, vec![0.0; 4]), "the backdrop");
+        assert_eq!(alpha(1).1, vec![0.5; 4], "a meter keeps its alpha");
+        assert_eq!(alpha(2).1, vec![0.5; 4], "the fade slot is not touched");
     }
 }

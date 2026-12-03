@@ -83,6 +83,10 @@ struct State {
     /// The epoch, id and time of the pose the last [`latch_for_draw`] returned.
     drawn: Option<(u32, u64, std::time::Instant)>,
     chase: bool,
+    /// A cinematic is playing (retail's cinematic byte).
+    cinematic: bool,
+    /// The player's weapon is zoomed (the unit's retail zoom level is 0 or more).
+    zoomed: bool,
     extent: (u32, u32),
     /// The firing ray's distance in world units (`f32::INFINITY` on a miss).
     aim: Option<f32>,
@@ -92,7 +96,7 @@ struct State {
 }
 
 static STATE: Mutex<State> =
-    Mutex::new(State { pose: None, drawn: None, chase: false, extent: DEFAULT_EXTENT, aim: None, eye: None, hud: [None; 2] });
+    Mutex::new(State { pose: None, drawn: None, chase: false, cinematic: false, zoomed: false, extent: DEFAULT_EXTENT, aim: None, eye: None, hud: [None; 2] });
 
 fn lock() -> std::sync::MutexGuard<'static, State> {
     STATE.lock().unwrap_or_else(|e| e.into_inner())
@@ -163,6 +167,29 @@ pub fn chase() -> bool {
     lock().chase
 }
 
+/// Records whether a cinematic is playing (the game side reads retail's
+/// cinematic byte each tick): the eyes then ride the game camera
+/// ([`cinematic_eyes`]) and no scope is drawn.
+pub fn set_cinematic(cinematic: bool) {
+    lock().cinematic = cinematic;
+}
+
+/// Whether a cinematic is playing.
+pub fn cinematic() -> bool {
+    lock().cinematic
+}
+
+/// Records whether the player's weapon is zoomed (the unit's retail zoom
+/// level, 0 or more; 0xff is off).
+pub fn set_zoomed(zoomed: bool) {
+    lock().zoomed = zoomed;
+}
+
+/// Whether the player's weapon is zoomed.
+pub fn zoomed() -> bool {
+    lock().zoomed
+}
+
 fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
@@ -228,6 +255,32 @@ pub fn eyes(base: &RenderCamera, pose: &ImmersivePose) -> [RenderCamera; 2] {
     pose.eyes.map(|e| eye_camera(base, e))
 }
 
+/// The eyes of `pose` around the game camera `game` for a cinematic: the
+/// camera's own position and orientation, each eye only the head-frame
+/// offset along the eye axis (the IPD) and the headset's field of view.
+/// The head's position and rotation are ignored, so the cutscene's shot
+/// is the director's.
+pub fn cinematic_eyes(game: &RenderCamera, pose: &ImmersivePose) -> [RenderCamera; 2] {
+    pose.eyes.map(|e| {
+        let off = rotate(conjugate(pose.head.0), [0, 1, 2].map(|i| e.1[i] - pose.head.1[i]));
+        eye_camera(game, (ID_Q, [off[0], 0.0, 0.0], e.2))
+    })
+}
+
+/// The identity orientation.
+const ID_Q: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
+
+/// The eyes of `pose` on `base` for a cinematic state: the tracked eyes
+/// ([`eyes`]) in play, [`cinematic_eyes`] on the game camera in a cutscene.
+pub fn eyes_in(base: &RenderCamera, pose: &ImmersivePose, cinematic: bool) -> [RenderCamera; 2] {
+    if cinematic { cinematic_eyes(base, pose) } else { eyes(base, pose) }
+}
+
+/// [`eyes_in`] for the cinematic state now ([`set_cinematic`]).
+pub fn pose_eyes(base: &RenderCamera, pose: &ImmersivePose) -> [RenderCamera; 2] {
+    eyes_in(base, pose, cinematic())
+}
+
 /// One camera whose frustum holds both eyes' frusta: looking along the
 /// eyes' mean forward, symmetric, with the tangents that bound every
 /// corner ray of both eyes, set back until both origins sit inside. The
@@ -273,7 +326,8 @@ pub fn cover(eyes: &[RenderCamera; 2]) -> RenderCamera {
 /// The base camera for this present: `retail`, or while the director is a
 /// chase camera its levelled heading ([`chase_base`]).
 pub fn base_camera(retail: &RenderCamera) -> RenderCamera {
-    if lock().chase { chase_base(retail) } else { *retail }
+    let s = lock();
+    if s.chase && !s.cinematic { chase_base(retail) } else { *retail }
 }
 
 /// The chase camera `retail` at its own position, levelled: its heading
@@ -480,10 +534,17 @@ pub struct Scope {
 /// about the aim ray's direction. `None` unzoomed or when the aim is not
 /// in front of the eye.
 pub fn scope(eye: &RenderCamera, base: &RenderCamera, zoom: f32) -> Option<Scope> {
+    scope_at(eye, base, zoom, f32::INFINITY)
+}
+
+/// [`scope`] with the ring centred on the reticle's world point
+/// `distance` along the aim ray, so the reticle stays at the ring's
+/// centre in both eyes.
+pub fn scope_at(eye: &RenderCamera, base: &RenderCamera, zoom: f32, distance: f32) -> Option<Scope> {
     if zoom <= 1.0 {
         return None;
     }
-    let centre = reticle_ndc(eye, base, f32::INFINITY)?;
+    let centre = reticle_ndc(eye, base, distance)?;
     let [xs, ys, ..] = eye.projection_xy?;
     let t = SCOPE_RING_RAD.tan();
     Some(Scope { centre, radius: [xs * t, ys * t], zoom })
@@ -537,8 +598,25 @@ impl Scope {
 /// the zoomed second walk of each eye is masked to. `None` for an eye when
 /// unzoomed or the aim is not in front of it.
 pub fn scopes(retail: &RenderCamera, base: &RenderCamera, cameras: &[RenderCamera; 2]) -> [Option<Scope>; 2] {
+    scopes_in(zoomed(), cinematic(), retail, base, cameras, aim_distance())
+}
+
+/// [`scopes`] for an explicit state: no ring unless the weapon is
+/// `zoomed` (retail's zoom level) and no cinematic plays; the ring is
+/// centred on the reticle at `distance`.
+pub fn scopes_in(
+    zoomed: bool,
+    cinematic: bool,
+    retail: &RenderCamera,
+    base: &RenderCamera,
+    cameras: &[RenderCamera; 2],
+    distance: f32,
+) -> [Option<Scope>; 2] {
+    if !zoomed || cinematic {
+        return [None; 2];
+    }
     let zoom = zoom_of(retail);
-    cameras.map(|eye| scope(&eye, base, zoom))
+    cameras.map(|eye| scope_at(&eye, base, zoom, distance))
 }
 
 /// Where a world direction is seen on `eye` with `scope`: through the
@@ -818,14 +896,79 @@ mod tests {
     fn each_eye_has_a_scope_only_while_zoomed() {
         let base = retail();
         let pair = eyes(&base, &pose());
-        assert_eq!(scopes(&RenderCamera { fov: zoom_reference_fov(), ..base }, &base, &pair), [None, None]);
-        let zoomed = RenderCamera { fov: zoom_reference_fov() / 4.0, ..base };
-        let [l, r] = scopes(&zoomed, &base, &pair);
+        let inf = f32::INFINITY;
+        let unzoomed = RenderCamera { fov: zoom_reference_fov(), ..base };
+        assert_eq!(scopes_in(true, false, &unzoomed, &base, &pair, inf), [None, None]);
+        let narrow = RenderCamera { fov: zoom_reference_fov() / 4.0, ..base };
+        let [l, r] = scopes_in(true, false, &narrow, &base, &pair, inf);
         let (l, r) = (l.unwrap(), r.unwrap());
         // Both rings are about the aim ray's direction, which the eyes
         // place alike (it is at infinity), through the same lens.
         assert!((l.centre[0] - r.centre[0]).abs() < 1e-5 && (l.zoom - r.zoom).abs() < 1e-6);
         assert!(l.zoom > 4.0 && l.zoom < 4.5);
+    }
+
+    /// A narrowed camera (a narrower field-of-view row, a vehicle) draws
+    /// no ring unless retail's zoom level says the weapon is zoomed, and a
+    /// cinematic draws none either.
+    #[test]
+    fn no_scope_when_unzoomed_or_in_a_cinematic() {
+        let base = retail();
+        let pair = eyes(&base, &pose());
+        let narrow = RenderCamera { fov: zoom_reference_fov() / 4.0, ..base };
+        assert_eq!(scopes_in(false, false, &narrow, &base, &pair, 30.0), [None, None], "narrow field, not zoomed");
+        assert_eq!(scopes_in(true, true, &narrow, &base, &pair, 30.0), [None, None], "cinematic");
+        assert!(scopes_in(true, false, &narrow, &base, &pair, 30.0).iter().all(Option::is_some));
+    }
+
+    /// The ring is centred on the reticle's world point in each eye, so
+    /// the reticle sits at its centre and the zoom does not move it.
+    #[test]
+    fn the_ring_centres_on_the_reticle_in_both_eyes() {
+        let base = retail();
+        let pair = eyes(&base, &pose());
+        let narrow = RenderCamera { fov: zoom_reference_fov() / 4.0, ..base };
+        let rings = scopes_in(true, false, &narrow, &base, &pair, 30.0);
+        for (eye, ring) in pair.iter().zip(rings) {
+            let ring = ring.unwrap();
+            let at = reticle_ndc(eye, &base, 30.0).unwrap();
+            assert_eq!(ring.centre, at);
+            let zoomed = ring.camera(eye);
+            let seen = reticle_ndc(&zoomed, &base, 30.0).unwrap();
+            assert!((seen[0] - at[0]).abs() < 1e-4 && (seen[1] - at[1]).abs() < 1e-4);
+        }
+        // The two eyes' rings differ by the disparity at that distance.
+        let [l, r] = rings.map(|s| s.unwrap().centre[0]);
+        assert!((l - r).abs() > 1e-4);
+    }
+
+    /// In a cinematic the eyes ride the game camera: its position and
+    /// orientation, offset by the IPD only, whatever the head does.
+    #[test]
+    fn a_cinematic_draws_the_game_camera_for_both_eyes() {
+        let game = retail();
+        // The head turned 90 degrees about +Y and moved 1 m up: ignored.
+        let h = std::f32::consts::FRAC_1_SQRT_2;
+        let mut p = pose();
+        p.head = ([0.0, h, 0.0, h], [0.0, 1.0, 0.0]);
+        p.eyes = [(p.head.0, [0.0, 1.0, 0.032], fov()), (p.head.0, [0.0, 1.0, -0.032], fov())];
+        let pair = eyes_in(&game, &p, true);
+        let [l, r] = pair;
+        for e in &pair {
+            assert_eq!((e.forward, e.up), (game.forward, game.up), "the game camera's orientation");
+            assert!((e.position[2] - game.position[2]).abs() < 1e-6 && (e.position[0] - game.position[0]).abs() < 1e-6);
+            assert!(e.projection_xy.is_some() && e.projection_xy != game.projection_xy, "the headset's field of view");
+        }
+        // 64 mm apart along the game camera's right axis (-y).
+        assert!(((l.position[1] - r.position[1]).abs() * WORLD_UNIT_M - 0.064).abs() < 1e-5);
+        // Outside a cinematic the tracked eyes carry the head.
+        assert_ne!(eyes_in(&game, &p, false)[0].forward, game.forward);
+        // An unturned head with the same eye separation gives the same pair.
+        let mut q = p;
+        q.head = (ID, [0.0; 3]);
+        q.eyes = pose().eyes;
+        let alike = eyes_in(&game, &q, true);
+        assert_eq!((alike[0].position, alike[1].position), (pair[0].position, pair[1].position));
     }
 
     #[test]

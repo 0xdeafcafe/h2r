@@ -855,7 +855,7 @@ pub(crate) fn walk_eyes(
     };
     let mut report = None;
     let pair = match immersive {
-        Some(pose) => crate::immersive::eyes(&crate::immersive::base_camera(&camera), pose),
+        Some(pose) => crate::immersive::pose_eyes(&crate::immersive::base_camera(&camera), pose),
         None => crate::stereo::eyes(&camera),
     };
     // The HUD stands on a plane ahead of the head and the reticle at the
@@ -874,7 +874,7 @@ pub(crate) fn walk_eyes(
     // gun's rows stay in the drawn camera's frame while the eye walks off
     // it, so the births follow (`particle_set::first_person_camera`).
     let sealed_pair = cameras.sealed(view).map(|sealed| match immersive {
-        Some(pose) => crate::immersive::eyes(&crate::immersive::base_camera(&sealed), pose),
+        Some(pose) => crate::immersive::pose_eyes(&crate::immersive::base_camera(&sealed), pose),
         None => crate::stereo::eyes(&sealed),
     });
     for (n, (eye, targets)) in pair.into_iter().zip(eyes.iter_mut()).enumerate() {

@@ -92,6 +92,7 @@ impl Feature for HeadLookGlue {
                 overtake(&c.ctx);
                 chase_swing(&c.ctx);
                 aim_distance(&c.ctx);
+                view_state(&c.ctx);
                 Ok(())
             })
             // Both rows write the player's facing; the touch turn lands
@@ -181,6 +182,22 @@ fn aim_distance(c: &hooks::TickCtx) {
 
 #[cfg(not(feature = "gpu"))]
 fn aim_distance(_: &hooks::TickCtx) {}
+
+/// What the headset's cameras need of the game each tick: whether a
+/// cinematic plays (the eyes ride the game camera, no scope) and whether
+/// player 0's weapon is zoomed by retail's zoom level (the scope ring).
+#[cfg(feature = "gpu")]
+fn view_state(c: &hooks::TickCtx) {
+    if !native_render::immersive::present() {
+        return;
+    }
+    let m = c.memory();
+    native_render::immersive::set_cinematic(crate::aim_hit::cinematic(&*m).unwrap_or(false));
+    native_render::immersive::set_zoomed(crate::aim_hit::zoomed(&*m, 0).unwrap_or(false));
+}
+
+#[cfg(not(feature = "gpu"))]
+fn view_state(_: &hooks::TickCtx) {}
 
 /// The game views the last scene turned by the offset, as the agent
 /// reads them; none without a frame step.
