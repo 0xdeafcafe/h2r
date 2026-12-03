@@ -467,6 +467,11 @@ pub fn build_string(run: &StringRun, size: [u32; 2], clip: ClipRect) -> Option<O
     for (colour, glyphs) in runs(&run.quads, run.origin) {
         overlay.push_text_run(material, clip, colour, &glyphs).ok()?;
     }
+    // The prompt's runs (and their shadows) are one line: the headset
+    // stands them where they are read (`native_render::ui_fit::place_hud`).
+    for item in overlay.items.iter_mut().filter(|_| run.prompt) {
+        item.prompt = true;
+    }
     Some(overlay)
 }
 
@@ -668,7 +673,7 @@ mod text_tests {
     #[test]
     fn a_plain_strings_runs_are_its_glyph_quads_place_glyph_and_colour() {
         let t = text();
-        let run = StringRun { font: 8, quads: t.quads.clone(), origin: t.origin, blend: frame_scene::OverlayBlend::ALPHA };
+        let run = StringRun { font: 8, quads: t.quads.clone(), origin: t.origin, blend: frame_scene::OverlayBlend::ALPHA, prompt: false };
         let clip = ClipRect { x: 0, y: 0, width: 640, height: 480 };
         let overlay = build_string(&run, [640, 480], clip).unwrap();
         let mut drawn = Vec::new();
@@ -685,6 +690,11 @@ mod text_tests {
             (q.index, [x0 + 100.0, y0, x1 + 100.0, y1], q.colour)
         }).collect();
         assert_eq!(drawn, expected);
+        // The prompt's runs carry it to the headset's placement; another
+        // line's do not.
+        assert!(overlay.items.iter().all(|i| !i.prompt));
+        let prompt = StringRun { prompt: true, ..run.clone() };
+        assert!(build_string(&prompt, [640, 480], clip).unwrap().items.iter().all(|i| i.prompt));
         let blended = StringRun { blend: frame_scene::OverlayBlend::Off, ..run };
         assert_eq!(build_string(&blended, [640, 480], clip).unwrap().items[0].material.blend, frame_scene::OverlayBlend::Off);
     }

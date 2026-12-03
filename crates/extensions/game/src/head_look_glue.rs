@@ -96,6 +96,7 @@ impl Feature for HeadLookGlue {
                 overtake(&c.ctx);
                 chase_swing(&c.ctx);
                 reticle_point(&c.ctx);
+                crate::pickup_cue::tick(&c.ctx);
                 view_state(&c.ctx);
                 Ok(())
             })

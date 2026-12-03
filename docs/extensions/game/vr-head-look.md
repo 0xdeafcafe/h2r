@@ -314,6 +314,43 @@ misses the fired shot is a bug in `blend_toward`'s inputs, not a second aim.
 
 #The aim casts (`aim_hit::cast`) look past a hit nearer than `NEAR` (0.25 world units): the unit's held weapon is not in the cast's ignore list and sways in and out of a ray from the hand or eye, which made one held ray alternate between a 0.03 and a 9 unit hit.
 
+### The pickup cue
+
+Code: `crates/extensions/game/src/pickup_cue.rs` (the candidate, the
+occlusion cast), `strings::is_prompt` in
+`crates/rewrites/render-bridge/src/native_hud/strings.rs`,
+`ui_fit::prompt_lift`, `immersive::place_pickup`,
+`game::hud_overlay::pickup_bracket`. Agent API: `pickup` in
+[`vr.rig`](../agent/agent-api-input.md).
+
+Retail writes the weapon prompt ("Hold X to pick up ...") as the
+messages routine's first line (`0x0024cf66`; `0x00191e42` picks it,
+`0x0024ca1d` writes it, `0x00191976` -> `0x0024c98c` shows it). Its place
+is the canvas's top left, (48, 96) of 640 by 480. On the headset's plane
+or the HUD layer that is 19 degrees left of and 10 above where the head
+faces, in glyphs 1.3 degrees tall: drawn, and not read.
+
+| Piece | Rule |
+|---|---|
+| Which line | `strings::is_prompt`: the string draw's caller is the messages routine's first-line draw (`0x0024d2f8`, the wrapper `0x0001fa30` called from `0x0024d2f3`) and the routine's own tests (`0x0024d085`..`0x0024d0a0`) fall through the objective (`+0x1390`, its time `+0x1394`) and the help text (`+0x138c`, gated by the byte at `+1` of `[0x00510c98]`) to the user's prompt (`+0x444` shown, text `+0x220`). `StringRun::prompt` marks it and `hud_native::build_string` sets `OverlayItem::prompt` on its runs and shadows |
+| Where it is read | `ui_fit::place_hud` lifts the HUD slot's prompt items as one block ([`prompt_lift`](#the-pickup-cue)): `PROMPT_SCALE` (1.6) larger, centred across the canvas, top at `PROMPT_TOP` (0.6 of the height, under the reticle at 0.5), never wider than 0.9 of the canvas, its clip the whole canvas. It runs before the plane's fit, so the layer (identity fit) and an unlayered eye plane both get it; a layered eye draws none of it (the layer holds the panels) |
+| Never dropped | a prompt the string layout refuses (`lay_out`'s named causes) draws nothing: `native_ui_overlay_string_prompt_refused` counts it beside the gap's log line, and `..._prompt_drawn` counts the draws (`render.stats`) |
+| The bracket | one `[ ]` of the HUD font (`PICKUP_BRACKET_HEIGHT` by `PICKUP_BRACKET_GAP` canvas pixels) in the HUD text colour at the item's point in each eye (`immersive::place_pickup`: the one world point through each eye's pose, so the eyes part by the item's disparity; `HudPlacement::pickup_at` in canvas pixels). It is a tracked marker (`OverlayItem::marker`), so a layered eye keeps it and the layer has none. The prompt line is its label: no second string |
+| The item | `pickup_cue::candidate`: the weapon named by the user's interaction record (`[0x004ed284] + user * 0x94 + 0x80`: kind word, object datum at `+4`; kinds 1 and 7 are the held-X primary pickup, E `0x00151961`..`0x00151971`) while the prompt shows. It is the record the prompt's picker reads (`0x00191d9a`), so the bracket and the prompt name one item. Run each tick by the head-look row |
+| Hidden | `immersive::cue_hidden`, in this order: a UI screen, a fade, a zoom (a scope's ring or the weapon's zoom), then an occluded item: `pickup_cue::occluded` is a cast from the unit's sight point to the item that hits a wall more than `OCCLUSION_MARGIN` (0.4) short of it. A point behind both eyes or past the clip box is `behind`. Hidden at once, restored from the current candidate |
+
+Not done: the bracket is not depth-tested per pixel against the scene; a
+wall hides it through the tick's cast, so a thin occluder that covers part
+of the item shows the whole bracket. The design's focus hold over two ticks,
+the direct hand grab and the labels `Take X` / `Swap X for Y` are not built:
+the label is retail's prompt.
+
+Tests: `ui_fit::hud_place_tests` (the prompt is lifted on the layer and a
+plane, another line is not, a wide line is held to the canvas),
+`strings::tests::the_messages_first_line_is_the_prompt_only_when_the_routine_picked_it`,
+`immersive::tests` (the bracket per eye, the hide rules),
+`pickup_cue::tests`, `hud_native` `a_plain_strings_runs_...`.
+
 ### Dual wield
 
 With a left weapon (`Unit::LEFT_WEAPON_INDEX` names a weapon in the unit's

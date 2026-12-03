@@ -1015,12 +1015,23 @@ pub(crate) fn walk_eyes(
     // (`crate::immersive::layers_for`): its target is cleared here, the
     // overlay stage fills it on the first eye's walk, and the eyes keep the
     // reticle and markers.
+    let facts = layer_facts(frame);
     let layered = crate::immersive::layers_for(crate::immersive::LayerFacts {
         game_view: true,
         scope: scopes.iter().any(Option::is_some),
-        ..layer_facts(frame)
+        ..facts
     });
     if immersive.is_some() {
+        // The pickup's bracket stands in each eye unless a UI screen, a
+        // fade or a zoom draws (`immersive::cue_hidden`).
+        crate::immersive::place_pickup(
+            &pair,
+            crate::immersive::CueFacts {
+                ui: facts.ui,
+                fade: facts.fade,
+                zoom: scopes.iter().any(Option::is_some) || crate::immersive::zoomed(),
+            },
+        );
         crate::immersive::set_layered(layered);
         if layered.hud {
             crate::hud_layer::clear(gpu.device, gpu.queue);

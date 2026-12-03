@@ -132,6 +132,7 @@ pub fn fit_overlay(overlay: &mut Overlay, fit: Fit) {
 /// moved with its item and kept inside the canvas.
 pub fn place_hud(overlay: &mut Overlay, fit: Fit, shift: [f32; 2], marker: &dyn Fn([f32; 2]) -> Option<[f32; 2]>) {
     let size = overlay.size.map(|v| v as f32);
+    let lift = prompt_lift(overlay);
     for item in overlay.items.iter_mut().filter(|i| i.slot == frame_scene::ViewSlot::Hud) {
         // A fill over the whole canvas is a backdrop of the flat screen, not
         // HUD art: on the plane it would be a dark box over a third of the
@@ -156,7 +157,13 @@ pub fn place_hud(overlay: &mut Overlay, fit: Fit, shift: [f32; 2], marker: &dyn 
         } else {
             [0.0; 2]
         };
-        let at = |p: [f32; 2]| [p[0] * fit[0] + fit[2] + by[0], p[1] * fit[1] + fit[3] + by[1]];
+        // The prompt line is lifted to where it is read first, then placed
+        // like the rest.
+        let pre = if item.prompt { lift.unwrap_or([1.0, 1.0, 0.0, 0.0]) } else { [1.0, 1.0, 0.0, 0.0] };
+        let at = |p: [f32; 2]| {
+            let q = [p[0] * pre[0] + pre[2], p[1] * pre[1] + pre[3]];
+            [q[0] * fit[0] + fit[2] + by[0], q[1] * fit[1] + fit[3] + by[1]]
+        };
         if let Some(vertices) = overlay.vertices.get_mut(item.vertices.start as usize..item.vertices.end as usize) {
             for v in vertices {
                 v.position = at(v.position);
@@ -169,13 +176,55 @@ pub fn place_hud(overlay: &mut Overlay, fit: Fit, shift: [f32; 2], marker: &dyn 
                 g.rect = [x0, y0, x1, y1];
             }
         }
-        let c = item.clip;
+        // A lifted line is no longer inside its retail clip: it keeps the
+        // canvas's.
+        let c = if item.prompt && lift.is_some() { ClipRect::full(overlay.size) } else { item.clip };
         let edge = |v: f32, axis: usize| v.clamp(0.0, size[axis]).round() as u32;
         let (x0, y0) = (edge(c.x as f32 * fit[0] + fit[2] + by[0], 0), edge(c.y as f32 * fit[1] + fit[3] + by[1], 1));
         let x1 = edge((c.x + c.width) as f32 * fit[0] + fit[2] + by[0], 0);
         let y1 = edge((c.y + c.height) as f32 * fit[1] + fit[3] + by[1], 1);
         item.clip = ClipRect { x: x0, y: y0, width: x1.saturating_sub(x0), height: y1.saturating_sub(y0) };
     }
+}
+
+/// The prompt line's size in the headset, over the retail line's.
+pub const PROMPT_SCALE: f32 = 1.6;
+/// Where the prompt line stands in the canvas, from its top, as a share of
+/// the canvas's height: under the reticle, which stands at the middle.
+pub const PROMPT_TOP: f32 = 0.6;
+/// The widest the prompt line stands, as a share of the canvas's width.
+const PROMPT_WIDEST: f32 = 0.9;
+
+/// The retail prompt line is the messages' first, at the canvas's top left
+/// (48, 96 of 640 by 480): on the headset's plane or layer that is 19
+/// degrees left of and 10 above where the head faces, in glyphs 1.3
+/// degrees tall. This is the placement that stands the HUD slot's prompt
+/// items (`OverlayItem::prompt`: the line and its shadow) as one block,
+/// [`PROMPT_SCALE`] larger, centred across the canvas with its top at
+/// [`PROMPT_TOP`]; `x' = x * sx + ox` as [`Fit`]. `None` with no prompt
+/// item or a degenerate block.
+pub fn prompt_lift(overlay: &Overlay) -> Option<Fit> {
+    let (mut lo, mut hi) = ([f32::MAX; 2], [f32::MIN; 2]);
+    let mut note = |x: f32, y: f32| {
+        lo = [lo[0].min(x), lo[1].min(y)];
+        hi = [hi[0].max(x), hi[1].max(y)];
+    };
+    for item in overlay.items.iter().filter(|i| i.prompt && i.slot == frame_scene::ViewSlot::Hud) {
+        for g in overlay.glyphs.get(item.glyphs.start as usize..item.glyphs.end as usize).unwrap_or(&[]) {
+            note(g.rect[0], g.rect[1]);
+            note(g.rect[2], g.rect[3]);
+        }
+        for v in overlay.vertices.get(item.vertices.start as usize..item.vertices.end as usize).unwrap_or(&[]) {
+            note(v.position[0], v.position[1]);
+        }
+    }
+    let (w, h) = (hi[0] - lo[0], hi[1] - lo[1]);
+    let size = overlay.size.map(|v| v as f32);
+    if !(w > 0.0 && h > 0.0 && w.is_finite() && h.is_finite() && size[0] > 0.0 && size[1] > 0.0) {
+        return None;
+    }
+    let s = PROMPT_SCALE.min(size[0] * PROMPT_WIDEST / w);
+    Some([s, s, size[0] * 0.5 - (lo[0] + w * 0.5) * s, size[1] * PROMPT_TOP - lo[1] * s])
 }
 
 /// Confines the HUD slot's reticle items to a scope's lens: the retail
@@ -408,6 +457,87 @@ mod hud_place_tests {
             p.items.len()
         };
         assert_eq!(none, 1, "no reticle, no copy");
+    }
+
+    /// The prompt line as the messages routine draws it: a shadow run and
+    /// a glyph run at the canvas's top left (48, 96), 300 by 18.
+    fn prompt_overlay(flagged: bool) -> Overlay {
+        let all = ClipRect::full([640, 480]);
+        let mut o = Overlay::new([640, 480]);
+        let run = |dx: f32| {
+            vec![
+                frame_scene::OverlayGlyph { index: 1, rect: [48.0 + dx, 96.0 + dx, 60.0 + dx, 114.0 + dx] },
+                frame_scene::OverlayGlyph { index: 2, rect: [330.0 + dx, 96.0 + dx, 348.0 + dx, 114.0 + dx] },
+            ]
+        };
+        for (dx, colour) in [(1.0, [0.0, 0.0, 0.0, 1.0]), (0.0, [1.0; 4])] {
+            o.push_text_run(frame_scene::OverlayMaterial::text(6), all, colour, &run(dx)).unwrap();
+        }
+        o.set_slot(ViewSlot::Hud);
+        for item in &mut o.items {
+            item.prompt = flagged;
+        }
+        o
+    }
+
+    fn glyph_bounds(o: &Overlay) -> [f32; 4] {
+        o.glyphs.iter().fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |b, g| {
+            [b[0].min(g.rect[0]), b[1].min(g.rect[1]), b[2].max(g.rect[2]), b[3].max(g.rect[3])]
+        })
+    }
+
+    /// The retail prompt stands in the canvas's top left corner, 19 degrees
+    /// off the head's heading: the headset reads it, as one block (shadow
+    /// with line), larger, centred under the reticle, on the layer
+    /// (identity fit) and on a plane.
+    #[test]
+    fn the_prompt_line_is_lifted_to_where_it_is_read_on_the_layer_and_the_plane() {
+        let mut layer = prompt_overlay(true);
+        let before = glyph_bounds(&layer);
+        place_hud(&mut layer, [1.0, 1.0, 0.0, 0.0], [0.0; 2], &|_| None);
+        let at = glyph_bounds(&layer);
+        let (w, h) = (at[2] - at[0], at[3] - at[1]);
+        assert!(w > (before[2] - before[0]) * 1.5, "larger: {w}");
+        assert!(((at[0] + at[2]) * 0.5 - 320.0).abs() < 0.01, "centred across the canvas: {at:?}");
+        assert!((at[1] - 480.0 * PROMPT_TOP).abs() < 0.01, "top under the reticle: {at:?}");
+        assert!(h > 0.0 && at[3] < 480.0, "inside the canvas");
+        for item in &layer.items {
+            assert_eq!(item.clip, ClipRect::full([640, 480]), "kept whole: the retail clip no longer holds the line");
+        }
+        // On a plane the lift is the canvas's, then the plane's fit.
+        let mut plane = prompt_overlay(true);
+        place_hud(&mut plane, [0.5, 0.5, 80.0, 60.0], [0.0; 2], &|_| None);
+        let on = glyph_bounds(&plane);
+        assert!((on[0] - (at[0] * 0.5 + 80.0)).abs() < 0.01 && (on[1] - (at[1] * 0.5 + 60.0)).abs() < 0.01, "{on:?}");
+        // The layered eye draws none of it; the layer draws all.
+        let mut eye = prompt_overlay(true);
+        let mut lay = eye.clone();
+        only_for(&mut eye, HudPass::Eye);
+        only_for(&mut lay, HudPass::Layer);
+        assert!(eye.items.iter().all(|i| i.clip.width == 0), "not on the eyes' planes");
+        assert!(lay.items.iter().all(|i| i.clip.width != 0), "on the layer");
+    }
+
+    /// Another HUD line (the objective, the help text) stays at its place.
+    #[test]
+    fn a_line_that_is_not_the_prompt_stays_where_the_retail_draw_put_it() {
+        let mut o = prompt_overlay(false);
+        let before = glyph_bounds(&o);
+        place_hud(&mut o, [1.0, 1.0, 0.0, 0.0], [0.0; 2], &|_| None);
+        assert_eq!(glyph_bounds(&o), before);
+        assert_eq!(prompt_lift(&o), None, "nothing is flagged");
+    }
+
+    /// A line as wide as the canvas is not scaled past it.
+    #[test]
+    fn the_prompt_is_never_wider_than_the_canvas_allows() {
+        let mut o = Overlay::new([640, 480]);
+        let g = [frame_scene::OverlayGlyph { index: 1, rect: [10.0, 96.0, 630.0, 114.0] }];
+        o.push_text_run(frame_scene::OverlayMaterial::text(6), ClipRect::full([640, 480]), [1.0; 4], &g).unwrap();
+        o.set_slot(ViewSlot::Hud);
+        o.items[0].prompt = true;
+        let [s, ..] = prompt_lift(&o).unwrap();
+        assert!(s * 620.0 <= 640.0 * 0.9 + 0.01 && s < PROMPT_SCALE, "{s}");
     }
 
     /// A fill over the whole canvas in the HUD slot has alpha 0 on the

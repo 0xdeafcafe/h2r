@@ -357,6 +357,10 @@ pub struct OverlayItem {
     /// the headset draw stands it where the eye sees its world direction
     /// (docs/extensions/game/vr-head-look.md, "HUD in the headset").
     pub marker: bool,
+    /// The user's prompt line ("Hold X to pick up ..."): the headset draw
+    /// stands it where it is read, not at the retail line's corner
+    /// (docs/extensions/game/vr-head-look.md, "The pickup cue").
+    pub prompt: bool,
     /// The overlay slot the item draws in: [`ViewSlot::Hud`],
     /// [`ViewSlot::Fade`] or [`ViewSlot::Ui`] (the default).
     pub slot: ViewSlot,
@@ -512,6 +516,7 @@ impl Overlay {
             detail: None,
             reticle: false,
             marker: false,
+            prompt: false,
             slot: ViewSlot::Ui,
         });
         Ok(self.items.len() as u32 - 1)
@@ -580,6 +585,7 @@ impl Overlay {
             detail: None,
             reticle: false,
             marker: false,
+            prompt: false,
             slot: ViewSlot::Ui,
         });
         Ok(self.items.len() as u32 - 1)
@@ -608,6 +614,7 @@ impl Overlay {
             detail: Some(detail),
             reticle: false,
             marker: false,
+            prompt: false,
             slot: ViewSlot::Ui,
         });
         self.items.len() as u32 - 1

@@ -178,6 +178,110 @@ struct State {
     walk_eyes: Option<WalkEyes>,
     /// Two-eye draws begun, the [`WalkEyes::draw`] of the newest.
     eye_draws: u64,
+    /// The pickup the retail action chose ([`set_pickup`]).
+    pickup: Option<PickupCue>,
+    /// What the newest walk did with it ([`place_pickup`]).
+    pickup_drawn: PickupDrawn,
+}
+
+/// The pickup the retail interaction chose, the one its prompt names
+/// (docs/extensions/game/vr-head-look.md, "The pickup cue").
+#[derive(Clone, Debug, PartialEq)]
+pub struct PickupCue {
+    /// The object's datum handle.
+    pub object: u32,
+    /// The interaction record's kind (1 or 7, the weapon actions).
+    pub kind: u16,
+    /// Where the object stands, world units.
+    pub world: [f32; 3],
+    /// A cast from the unit's eye to it hits something nearer.
+    pub occluded: bool,
+    /// The prompt's text as retail wrote it.
+    pub prompt: String,
+}
+
+/// What hides the bracket besides an occluded item.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CueFacts {
+    /// A UI screen draws (the pause menu, a dialog, a movie).
+    pub ui: bool,
+    /// A fade draws.
+    pub fade: bool,
+    /// A scope zooms an eye, or the weapon is zoomed.
+    pub zoom: bool,
+}
+
+/// What the newest walk did with the cue: why it drew none (`ui`, `fade`,
+/// `zoom`, `occluded`, `behind` the eyes) and where each eye stood it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PickupDrawn {
+    pub hidden: Option<&'static str>,
+    pub ndc: [Option<[f32; 2]>; 2],
+}
+
+impl PickupDrawn {
+    pub const NONE: PickupDrawn = PickupDrawn { hidden: None, ndc: [None; 2] };
+}
+
+/// Why the cue is not drawn, in the order the rules apply: a UI screen, a
+/// fade, a zoom, then an occluded item. `None`: it is drawn.
+pub fn cue_hidden(cue: &PickupCue, facts: CueFacts) -> Option<&'static str> {
+    if facts.ui {
+        Some("ui")
+    } else if facts.fade {
+        Some("fade")
+    } else if facts.zoom {
+        Some("zoom")
+    } else if cue.occluded {
+        Some("occluded")
+    } else {
+        None
+    }
+}
+
+/// How far outside the eye's view (clip units) the bracket still stands.
+const CUE_INNER: f32 = 1.0;
+
+/// Sets the pickup the retail action chose, or `None` for none.
+pub fn set_pickup(cue: Option<PickupCue>) {
+    lock().pickup = cue.filter(|c| c.world.iter().all(|v| v.is_finite()));
+}
+
+/// The pickup the sim last set.
+pub fn pickup() -> Option<PickupCue> {
+    lock().pickup.clone()
+}
+
+/// What the newest walk did with the cue.
+pub fn pickup_drawn() -> PickupDrawn {
+    lock().pickup_drawn
+}
+
+/// Where `world` lands in `eye`'s clip space; `None` behind the eye or past
+/// [`CUE_INNER`].
+pub fn pickup_ndc(eye: &RenderCamera, world: [f32; 3]) -> Option<[f32; 2]> {
+    direction_ndc(eye, world, [0.0; 3], 0.0).filter(|n| n.iter().all(|v| v.abs() <= CUE_INNER))
+}
+
+/// Stands the bracket in each eye's placement for the walk now starting:
+/// each eye projects the one world point through its own pose, so the two
+/// brackets part by the item's disparity. `facts` and an occluded item hide
+/// it ([`cue_hidden`]).
+pub fn place_pickup(eyes: &[RenderCamera; 2], facts: CueFacts) {
+    let mut s = lock();
+    let cue = s.pickup.clone();
+    let hidden = cue.as_ref().and_then(|c| cue_hidden(c, facts));
+    let ndc: [Option<[f32; 2]>; 2] = std::array::from_fn(|i| match (&cue, hidden) {
+        (Some(c), None) => pickup_ndc(&eyes[i], c.world),
+        _ => None,
+    });
+    let hidden = hidden.or_else(|| (cue.is_some() && ndc.iter().all(Option::is_none)).then_some("behind"));
+    for (placement, at) in s.hud.iter_mut().zip(ndc) {
+        if let Some(p) = placement {
+            p.pickup = at;
+        }
+    }
+    s.pickup_drawn = PickupDrawn { hidden, ndc };
 }
 
 /// The two eyes one stereo or immersive draw walks, for the decisions
@@ -231,7 +335,7 @@ pub fn has_aim_point() -> bool {
 }
 
 static STATE: Mutex<State> =
-    Mutex::new(State { sample: None, drawn_cinematic: false, chase: false, menu: false, cinematic: false, zoomed: false, zoom: 1.0, hud_colour: None, scopes: [None; 2], extent: DEFAULT_EXTENT, encoded: DEFAULT_EXTENT, aim: None, aim_left: None, eye: None, hud: [None; 2], layered: Layered::NONE, drawn_layered: Layered::NONE, rig: None, retail_position: None, drawn_rig: None, walk_camera: None, walk_eyes: None, eye_draws: 0 });
+    Mutex::new(State { sample: None, drawn_cinematic: false, chase: false, menu: false, cinematic: false, zoomed: false, zoom: 1.0, hud_colour: None, scopes: [None; 2], extent: DEFAULT_EXTENT, encoded: DEFAULT_EXTENT, aim: None, aim_left: None, eye: None, hud: [None; 2], layered: Layered::NONE, drawn_layered: Layered::NONE, rig: None, retail_position: None, drawn_rig: None, walk_camera: None, walk_eyes: None, eye_draws: 0, pickup: None, pickup_drawn: PickupDrawn::NONE });
 
 /// Which parts of an immersive frame are drawn on layers of their own
 /// instead of into the eyes (docs/extensions/game/vr-head-look.md, "HUD in
@@ -834,6 +938,9 @@ pub struct HudPlacement {
     pub reticle_left: Option<[f32; 2]>,
     /// What the tracked markers are placed from ([`Self::marker_shift`]).
     pub markers: Option<MarkerView>,
+    /// Where the pickup's bracket stands in this eye's clip space
+    /// ([`place_pickup`]); `None`: none is drawn.
+    pub pickup: Option<[f32; 2]>,
 }
 
 impl HudPlacement {
@@ -853,6 +960,13 @@ impl HudPlacement {
         let [xl, xr, yb, yt] = self.plane;
         let c = [(xl + xr) * 0.5, (yb + yt) * 0.5];
         [(r[0] - c[0]) * canvas[0] * 0.5, -(r[1] - c[1]) * canvas[1] * 0.5]
+    }
+
+    /// The pickup bracket's centre in canvas pixels (the canvas is drawn
+    /// stretched over the eye's target, so clip space maps straight on).
+    pub fn pickup_at(&self, canvas: [f32; 2]) -> Option<[f32; 2]> {
+        let n = self.pickup?;
+        Some([(n[0] + 1.0) * 0.5 * canvas[0], (1.0 - n[1]) * 0.5 * canvas[1]])
     }
 
     /// The canvas pixels the second reticle stands from the first, when
@@ -911,6 +1025,7 @@ pub fn hud_placements_dual(
             reticle: reticle_ndc(&cameras[i], aim),
             reticle_left: left.and_then(|l| reticle_ndc(&cameras[i], l)),
             markers: Some(MarkerView { base: *base, eye: cameras[i] }),
+            pickup: None,
         })
     })
 }
@@ -1480,7 +1595,7 @@ mod tests {
 
     #[test]
     fn the_fit_puts_the_canvas_on_the_plane() {
-        let p = HudPlacement { plane: [-0.2, 0.6, -0.3, 0.5], reticle: None, reticle_left: None, markers: None };
+        let p = HudPlacement { plane: [-0.2, 0.6, -0.3, 0.5], reticle: None, reticle_left: None, markers: None, pickup: None };
         let fit = p.fit([640.0, 480.0]);
         let to_clip = |x: f32, y: f32| [(x * fit[0] + fit[2]) / 320.0 - 1.0, 1.0 - (y * fit[1] + fit[3]) / 240.0];
         let tl = to_clip(0.0, 0.0);
@@ -1566,7 +1681,7 @@ mod tests {
 
     #[test]
     fn a_left_weapon_gets_its_own_reticle_and_one_weapon_none() {
-        let p = HudPlacement { plane: [-0.2, 0.2, -0.1, 0.1], reticle: Some([0.1, -0.05]), reticle_left: Some([0.0, -0.05]), markers: None };
+        let p = HudPlacement { plane: [-0.2, 0.2, -0.1, 0.1], reticle: Some([0.1, -0.05]), reticle_left: Some([0.0, -0.05]), markers: None, pickup: None };
         // Left of the first by 0.1 clip: 32 canvas px; same height.
         let by = p.left_reticle_offset([640.0, 480.0]).unwrap();
         assert!((by[0] + 32.0).abs() < 1e-4 && by[1].abs() < 1e-4, "{by:?}");
@@ -1582,7 +1697,7 @@ mod tests {
 
     #[test]
     fn the_reticle_shift_lands_the_art_on_the_world_point() {
-        let p = HudPlacement { plane: [-0.2, 0.2, -0.1, 0.1], reticle: Some([0.1, -0.05]), reticle_left: None, markers: None };
+        let p = HudPlacement { plane: [-0.2, 0.2, -0.1, 0.1], reticle: Some([0.1, -0.05]), reticle_left: None, markers: None, pickup: None };
         // Right 0.1 clip is 32 canvas px; down 0.05 clip is 12 canvas px.
         let s = p.reticle_shift([640.0, 480.0]);
         assert!((s[0] - 32.0).abs() < 1e-4 && (s[1] - 12.0).abs() < 1e-4, "{s:?}");
@@ -1806,6 +1921,68 @@ mod tests {
         assert_eq!((alike[0].position, alike[1].position), (pair[0].position, pair[1].position));
     }
 
+    fn cue(world: [f32; 3], occluded: bool) -> PickupCue {
+        PickupCue { object: 0xe0a1_0042, kind: 1, world, occluded, prompt: "Hold X to pick up SMG".into() }
+    }
+
+    /// The bracket stands where each eye sees the item's world point: the
+    /// eyes part by the disparity of an item 3 units ahead, and a pixel
+    /// of the canvas maps back to the clip position.
+    #[test]
+    fn the_pickup_bracket_stands_at_the_items_point_in_each_eye() {
+        let base = retail();
+        let pair = eyes(&base, &pose());
+        let world = AimPoint::along(&base, 3.0).point().unwrap();
+        set_hud(hud_placements(&pose(), &base, &pair, &AimPoint::along(&base, 30.0)));
+        set_pickup(Some(cue(world, false)));
+        place_pickup(&pair, CueFacts::default());
+        let drawn = pickup_drawn();
+        assert_eq!(drawn.hidden, None);
+        let [l, r] = drawn.ndc.map(|n| n.expect("in front of both eyes"));
+        assert_eq!(Some(l), direction_ndc(&pair[0], world, [0.0; 3], 0.0));
+        assert_eq!(Some(r), direction_ndc(&pair[1], world, [0.0; 3], 0.0));
+        assert!(l[0] > r[0], "the left eye sees a near item right of where the right eye does: {l:?} {r:?}");
+        let canvas = [640.0, 480.0];
+        for (i, want) in [l, r].into_iter().enumerate() {
+            let p = lock().hud[i].unwrap();
+            let at = p.pickup_at(canvas).unwrap();
+            assert!((at[0] / 640.0 * 2.0 - 1.0 - want[0]).abs() < 1e-5 && (1.0 - at[1] / 480.0 * 2.0 - want[1]).abs() < 1e-5);
+        }
+        // Behind the eyes: no bracket, and it says why.
+        set_pickup(Some(cue([-50.0, 0.0, 0.0], false)));
+        place_pickup(&pair, CueFacts::default());
+        assert_eq!(pickup_drawn().hidden, Some("behind"));
+        assert!(lock().hud.iter().flatten().all(|p| p.pickup.is_none()));
+    }
+
+    /// A UI screen, a fade, a zoom and a wall each hide the bracket at
+    /// once; nothing set draws none; the cue comes back with the facts.
+    #[test]
+    fn the_pickup_bracket_hides_under_ui_fade_zoom_and_a_wall() {
+        let base = retail();
+        let pair = eyes(&base, &pose());
+        let world = AimPoint::along(&base, 3.0).point().unwrap();
+        let hidden = |c: Option<PickupCue>, facts: CueFacts| {
+            set_hud(hud_placements(&pose(), &base, &pair, &AimPoint::along(&base, 30.0)));
+            set_pickup(c);
+            place_pickup(&pair, facts);
+            let shown = lock().hud.iter().flatten().any(|p| p.pickup.is_some());
+            (pickup_drawn().hidden, shown)
+        };
+        let on = CueFacts::default();
+        assert_eq!(hidden(Some(cue(world, false)), on), (None, true));
+        assert_eq!(hidden(Some(cue(world, false)), CueFacts { ui: true, ..on }), (Some("ui"), false));
+        assert_eq!(hidden(Some(cue(world, false)), CueFacts { fade: true, ..on }), (Some("fade"), false));
+        assert_eq!(hidden(Some(cue(world, false)), CueFacts { zoom: true, ..on }), (Some("zoom"), false));
+        assert_eq!(hidden(Some(cue(world, true)), on), (Some("occluded"), false));
+        assert_eq!(hidden(None, on), (None, false), "no candidate, no bracket");
+        // A UI screen over a zoom says ui: the first rule.
+        assert_eq!(hidden(Some(cue(world, true)), CueFacts { ui: true, fade: true, zoom: true }).0, Some("ui"));
+        // Non-finite points are not kept.
+        set_pickup(Some(cue([f32::NAN, 0.0, 0.0], false)));
+        assert_eq!(pickup(), None);
+    }
+
     #[test]
     fn a_marker_stands_at_its_world_direction_per_eye() {
         let base = retail();
@@ -1886,7 +2063,7 @@ mod tests {
     fn a_floating_draw_has_no_hud_placement() {
         set_sample(None);
         assert_eq!(hud_placement(), None);
-        let p = HudPlacement { plane: [-0.2, 0.2, -0.1, 0.1], reticle: None, reticle_left: None, markers: None };
+        let p = HudPlacement { plane: [-0.2, 0.2, -0.1, 0.1], reticle: None, reticle_left: None, markers: None, pickup: None };
         set_hud([Some(p), None]);
         set_eye(Some(0));
         assert_eq!(hud_placement(), Some(p));

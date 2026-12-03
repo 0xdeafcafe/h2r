@@ -393,17 +393,65 @@ fn scope_label(scope: &native_render::immersive::Scope, size: [f32; 2]) -> Optio
 
 /// Puts `label`'s glyphs in the pages and its run after `overlay`'s items
 /// (they stand in the eye's pixels, after the plane's fit).
-fn add_scope_label(overlay: &mut Overlay, assets: &Arc<Mutex<OverlayAssets>>, label: Overlay) {
-    let Some(fonts) = fonts() else { return };
+fn add_scope_label(overlay: &mut Overlay, assets: &Arc<Mutex<OverlayAssets>>, label: Overlay) -> Option<usize> {
+    let fonts = fonts()?;
     let (scale, side) = atlas_for(crate::render_aspect::layout_output());
     {
         let mut a = assets.lock().unwrap_or_else(|e| e.into_inner());
         fit_glyph_pages(&mut a, scale, side);
         if fill_glyphs(&mut a.glyphs, &label, &fonts, scale).is_err() {
-            return;
+            return None;
         }
     }
-    let _ = overlay.append(&label);
+    let first = overlay.items.len();
+    overlay.append(&label).ok().map(|_| first)
+}
+
+/// The pickup bracket's height and the gap between its halves, canvas
+/// pixels (the 640 by 480 canvas): a pair of the HUD font's brackets
+/// around the item's centre.
+pub const PICKUP_BRACKET_HEIGHT: f32 = 36.0;
+pub const PICKUP_BRACKET_GAP: f32 = 44.0;
+
+/// The pickup's bracket, `[` and `]` of the HUD font about `at` (canvas
+/// pixels), in the HUD text colour: one text run in the HUD slot on an
+/// overlay of `size`. `None` without the disc's fonts.
+fn pickup_bracket(at: [f32; 2], size: [f32; 2]) -> Option<Overlay> {
+    use native_render::immersive as im;
+    let fonts = fonts()?;
+    let (open, line) = fonts.layout(im::SCOPE_LABEL_FONT, "[")?;
+    let (close, _) = fonts.layout(im::SCOPE_LABEL_FONT, "]")?;
+    let k = PICKUP_BRACKET_HEIGHT / line.max(1) as f32;
+    let half = PICKUP_BRACKET_GAP * 0.5;
+    let top = at[1] - PICKUP_BRACKET_HEIGHT * 0.5;
+    let mut glyphs = Vec::new();
+    for (laid, left) in [(&open, at[0] - half - open.width as f32 * k), (&close, at[0] + half)] {
+        glyphs.extend(laid.glyphs.iter().filter(|g| g.width != 0 && g.height != 0).map(|g| frame_scene::OverlayGlyph {
+            index: g.index,
+            rect: [
+                left + g.x as f32 * k,
+                top + g.y as f32 * k,
+                left + (g.x + i64::from(g.width)) as f32 * k,
+                top + (g.y + i64::from(g.height)) as f32 * k,
+            ],
+        }));
+    }
+    let [r, g, b] = im::hud_colour().unwrap_or([1.0; 3]);
+    let mut overlay = Overlay::new([size[0] as u32, size[1] as u32]);
+    let all = frame_scene::ClipRect::full(overlay.size);
+    overlay.push_text_run(frame_scene::OverlayMaterial::text(im::SCOPE_LABEL_FONT as u16), all, [r, g, b, 1.0], &glyphs).ok()?;
+    overlay.set_slot(ViewSlot::Hud);
+    Some(overlay)
+}
+
+/// Puts the pickup's bracket after `overlay`'s items, marked as a tracked
+/// marker so a layered frame's eye pass keeps it (the HUD layer has none).
+fn add_pickup_bracket(overlay: &mut Overlay, assets: &Arc<Mutex<OverlayAssets>>, bracket: Overlay) {
+    if let Some(first) = add_scope_label(overlay, assets, bracket) {
+        for item in &mut overlay.items[first..] {
+            item.marker = true;
+        }
+    }
 }
 
 /// The disc's fonts once read ([`fonts`]).
@@ -732,6 +780,12 @@ impl Stage for OverlayPass {
                 // Dual wield: the left weapon's reticle at its own landing point.
                 if let Some(by) = plane.left_reticle_offset(canvas) {
                     native_render::ui_fit::add_second_reticle(&mut overlay, by);
+                }
+                // The retail action's pickup: a bracket where this eye sees it.
+                if let (Some(at), Some(assets)) = (plane.pickup_at(canvas), &self.assets)
+                    && let Some(bracket) = pickup_bracket(at, canvas)
+                {
+                    add_pickup_bracket(&mut overlay, assets, bracket);
                 }
                 if layered {
                     native_render::ui_fit::only_for(&mut overlay, native_render::ui_fit::HudPass::Eye);

@@ -130,6 +130,7 @@ pub mod head_audio;
 pub mod head_eyes;
 pub mod render_record;
 pub mod aim_hit;
+pub mod pickup_cue;
 pub mod hand_aim_glue;
 pub mod head_look_glue;
 pub mod head_pose_adb;

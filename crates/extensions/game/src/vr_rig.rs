@@ -120,6 +120,10 @@ fn from_renderer(r: &mut VrRigReply, assisted: bool) {
             source: aim_source(d.aim_from_sim, assisted, distance).to_owned(),
         });
     }
+    if let Some(cue) = immersive::pickup() {
+        let drawn = immersive::pickup_drawn();
+        r.pickup = Some(pickup_reply(&cue, drawn));
+    }
     if let Some(g) = hand_pose::last_gun() {
         r.gun = Some(agent_proto::VrGun {
             camera: hand_pose::camera_frame(&g.camera).map(|c| wire_frame(&c)).unwrap_or_default(),
@@ -129,6 +133,20 @@ fn from_renderer(r: &mut VrRigReply, assisted: bool) {
             retail_grip_world: g.retail_grip_world,
             placed_grip_world: g.placed_grip_world,
         });
+    }
+}
+
+/// The cue and what the newest walk did with it, as `vr.rig` tells it.
+#[cfg(feature = "gpu")]
+fn pickup_reply(cue: &native_render::immersive::PickupCue, drawn: native_render::immersive::PickupDrawn) -> agent_proto::VrPickup {
+    agent_proto::VrPickup {
+        object: cue.object,
+        kind: cue.kind,
+        world: cue.world,
+        prompt: cue.prompt.clone(),
+        occluded: cue.occluded,
+        hidden: drawn.hidden.map(str::to_owned),
+        bracket_ndc: drawn.ndc,
     }
 }
 

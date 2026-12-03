@@ -120,6 +120,7 @@ pub(super) fn prepare(
         scale: 1.0,
         extra: [0; 2],
         keep: 0,
+        caller: 0,
     }))
 }
 

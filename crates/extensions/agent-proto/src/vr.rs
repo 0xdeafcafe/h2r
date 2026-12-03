@@ -294,6 +294,26 @@ pub struct VrInstance {
     pub nodes: Vec<VrFrame>,
 }
 
+/// The pickup the retail action chose and what the headset did with it
+/// (`vr.rig`).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct VrPickup {
+    /// The item's datum handle and the interaction record's kind (1 or 7).
+    pub object: u32,
+    pub kind: u16,
+    /// Where it stands, world units.
+    pub world: [f32; 3],
+    /// The prompt's text as retail wrote it ("Hold X to pick up ...").
+    pub prompt: String,
+    /// A cast from the unit's eye hits something nearer.
+    pub occluded: bool,
+    /// Why the newest walk drew no bracket: `ui`, `fade`, `zoom`,
+    /// `occluded` or `behind`; null: drawn.
+    pub hidden: Option<String>,
+    /// Where each eye stood the bracket, in its clip space (left first).
+    pub bracket_ndc: [Option<[f32; 2]>; 2],
+}
+
 /// `vr.rig`'s reply; world units unless named `_m`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct VrRigReply {
@@ -329,6 +349,9 @@ pub struct VrRigReply {
     pub unit_m: f32,
     /// With `bones`: the first person's instances after `X`.
     pub first_person: Vec<VrInstance>,
+    /// The pickup the retail interaction names while its prompt shows;
+    /// null with none.
+    pub pickup: Option<VrPickup>,
 }
 
 #[cfg(test)]
@@ -367,6 +390,14 @@ mod tests {
             aim: Some(VrAngles { yaw: 1.0, pitch: 1.5 }),
             aim_point: Some(VrAimPoint { distance: None, source: "reach".into(), ..VrAimPoint::default() }),
             eyes: vec![VrEyeCamera { reticle_ndc: Some([0.1, 0.2]), ..VrEyeCamera::default() }],
+            pickup: Some(VrPickup {
+                object: 7,
+                kind: 1,
+                prompt: "Hold X to pick up SMG".into(),
+                hidden: Some("zoom".into()),
+                bracket_ndc: [Some([0.1, -0.2]), None],
+                ..VrPickup::default()
+            }),
             ..VrRigReply::default()
         };
         let back: VrRigReply = serde_json::from_value(serde_json::to_value(&r).unwrap()).unwrap();

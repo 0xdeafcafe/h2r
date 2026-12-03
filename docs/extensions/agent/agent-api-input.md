@@ -697,6 +697,7 @@ how the frame was drawn. World units unless named `_m`.
 | `shot_origin`, `shot_dir`, `shot_assisted` | the shot the unit fires next |
 | `gun {camera, x, grip_in_camera, from_weapon, retail_grip_world, placed_grip_world}` | the retail camera frame the first person was composed in, the transform `X` the extract applied, the retail grip `R` in that camera frame, whether the grip comes from the right weapon’s posed root and contact offset (false uses `GRIP_IN_CAMERA`), and where the retail grip stood and where `X` put it (the second is `grip_world` when the gun lands on the hand) |
 | `eyes [{position, forward, up, fov, near, far, reticle_ndc}]` | the cameras of the newest immersive draw, left first, and the reticle in each eye's clip space |
+| `pickup {object, kind, world, prompt, occluded, hidden, bracket_ndc}` | the item the retail interaction names while its prompt shows ([the pickup cue](../game/vr-head-look.md#the-pickup-cue)): its datum, the record's kind (1 or 7), its world point, the prompt's text, whether a cast from the unit's eye hits a wall first, why the newest walk drew no bracket (`ui`, `fade`, `zoom`, `occluded`, `behind`; null: drawn) and where each eye stood it in clip space. Null with no candidate |
 | `scale`, `unit_m` | the world scale |
 | `first_person [{object, definition, at_hand, sphere, nodes}]` | with `bones: true`: the first person's instances and node frames after `X`, from the next extract (empty after 3 s if none came) |
 

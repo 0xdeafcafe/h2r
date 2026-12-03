@@ -71,7 +71,7 @@ pub use pad::{AtTick, Now, PAD_BUTTONS, PadParams, PadStep};
 pub use vr::{
     VrAimPoint, VrAngles, VrCaptureParams, VrCaptureReply, VrEye, VrEyeCamera, VrFrame, VrGates, VrGun, VrHand,
     VrHandsReply, VrHandsSetParams, VrInstance, VrPad, VrPose, VrPoseSetParams, VrPoseSetReply, VrRigHand,
-    VrProjectionGeneration, VrProjectionReply, VrProjectionSetParams,
+    VrPickup, VrProjectionGeneration, VrProjectionReply, VrProjectionSetParams,
     VrRigParams, VrRigReply, VrScaleReply, VrScaleSetParams,
 };
 pub use render_effects::{RenderEffect, RenderEffects, RenderEffectsParams};

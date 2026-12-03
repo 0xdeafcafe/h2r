@@ -93,6 +93,10 @@ pub struct StringCall {
     pub extra: [u32; 2],
     /// The batch keeps the caller's shader (the HUD's text widget).
     pub keep: u8,
+    /// Who called the plain wrapper `0x0001fa30` that called the draw's
+    /// `0x0001fa50` (the word above the wrapper's seven arguments), or 0
+    /// for a call that did not come through it.
+    pub caller: u32,
 }
 
 impl StringCall {
@@ -101,6 +105,11 @@ impl StringCall {
         let arg = |n: u32| mem.u32(esp.checked_add(4 + 4 * n)?).ok();
         let ret = mem.u32(esp).ok()?;
         let site = if ret == FROM_PLAIN { mem.u32(esp.checked_add(PLAIN_RETURN_FROM_ESP)?).ok()? } else { ret };
+        let caller = if ret == FROM_PLAIN && site == WRAPPER_RETURN {
+            esp.checked_add(PLAIN_RETURN_FROM_ESP + 4 + WRAPPER_ARGUMENTS).and_then(|at| mem.u32(at).ok()).unwrap_or(0)
+        } else {
+            0
+        };
         Some(StringCall {
             site,
             clip: eax,
@@ -111,6 +120,7 @@ impl StringCall {
             scale: f32::from_bits(arg(3)?),
             extra: [arg(4)?, arg(5)?],
             keep: arg(6)? as u8,
+            caller,
         })
     }
 }
@@ -126,6 +136,9 @@ pub struct StringRun {
     pub origin: [f32; 2],
     /// The batch's blend.
     pub blend: OverlayBlend,
+    /// The line is the user's prompt ("Hold X to pick up ...", [`is_prompt`]):
+    /// the headset draw stands it where it is read.
+    pub prompt: bool,
 }
 
 fn four(mem: &dyn GuestMemory, at: u32) -> Option<[f32; 4]> {
@@ -255,7 +268,52 @@ pub fn lay_out(mem: &dyn GuestMemory, call: &StringCall, fonts: &dyn UiText) -> 
         dest: read(mem.u32(BLEND_DEST).ok())?,
         equation: read(mem.u32(BLEND_EQUATION).ok())?,
     };
-    Ok(StringRun { font, quads, origin: [f32::from(wl), f32::from(wt)], blend })
+    Ok(StringRun { font, quads, origin: [f32::from(wl), f32::from(wt)], blend, prompt: is_prompt(mem, call) })
+}
+
+/// The wrapper `0x0001fa30` (a plain string at the default scale) and its
+/// return from `0x0001fa50`, `0x0001fa45`, with the seven words it pushes.
+const WRAPPER_RETURN: u32 = 0x0001_fa45;
+const WRAPPER_ARGUMENTS: u32 = 0x1c;
+/// The messages routine `0x0024cf66`'s first-line draw: `0x0024d2f3` calls
+/// the wrapper for the objective, the help text or the prompt, whichever
+/// the routine picked, and returns to `0x0024d2f8`.
+pub const FIRST_LINE: u32 = 0x0024_d2f8;
+/// The users' HUD states (`[0x005023f4] + user * 0x4e0`) and the user whose
+/// HUD draws; the prompt's text `+0x220`, id `+0x440`, shown `+0x444`; the
+/// objective's `+0x1390` and time `+0x1394` and the help text's `+0x138c`
+/// (E `0x0024d02c`..`0x0024d0a0`, which pick the first line in that order);
+/// the help's flag is the byte at `+1` of the record `[0x00510c98]` names.
+const USER_HUDS: u32 = 0x0050_23f4;
+const USER_HUD_LEN: u32 = 0x4e0;
+const DRAW_USER: u32 = 0x004b_9ed8;
+const PROMPT_TEXT: u32 = 0x220;
+const PROMPT_ID: u32 = 0x440;
+const PROMPT_SHOWN: u32 = 0x444;
+const OBJECTIVE: u32 = 0x1390;
+const OBJECTIVE_TIME: u32 = 0x1394;
+const HELP: u32 = 0x138c;
+const HUD_GATE: u32 = 0x0051_0c98;
+const HELP_GATE: u32 = 1;
+
+/// Whether the messages routine's first line is the prompt: the draw is
+/// its first-line call and the routine's own tests (E `0x0024d085`..
+/// `0x0024d0a0`) fall through the objective and the help text to the
+/// prompt.
+pub fn is_prompt(mem: &dyn GuestMemory, call: &StringCall) -> bool {
+    call.caller == FIRST_LINE && prompt_is_first(mem).unwrap_or(false)
+}
+
+fn prompt_is_first(mem: &dyn GuestMemory) -> Option<bool> {
+    let all = mem.u32(USER_HUDS).ok()?;
+    let user = mem.u32(DRAW_USER).ok()?;
+    let mine = all.checked_add(user.checked_mul(USER_HUD_LEN)?)?;
+    let objective = mem.u32(all.checked_add(OBJECTIVE)?).ok()? != 0 && mem.u16(all.checked_add(OBJECTIVE_TIME)?).ok()? != 0;
+    let gate = mem.u32(HUD_GATE).ok()?;
+    let help = mem.u8(gate.checked_add(HELP_GATE)?).ok()? != 0 && mem.u32(all.checked_add(HELP)?).ok()? != 0;
+    let prompt = mem.u8(mine.checked_add(PROMPT_SHOWN)?).ok()? != 0
+        && (mem.u32(mine.checked_add(PROMPT_ID)?).ok()? != 0 || mem.u16(mine.checked_add(PROMPT_TEXT)?).ok()? != 0);
+    Some(!objective && !help && prompt)
 }
 
 /// What the draw's entry does before its layout.
@@ -305,9 +363,19 @@ fn enter_call(
     match lay_out(&*mem, &call, fonts) {
         Ok(run) => {
             count("drawn");
+            if run.prompt {
+                count("prompt_drawn");
+            }
             Ok(Entry::Draw(run))
         }
-        Err(why) => Err(format!("{why} (from {site:#x})")),
+        Err(why) => {
+            // A prompt the layout refuses is drawn by no one: counted, so
+            // `render.stats` shows the refusal beside the gap's log line.
+            if is_prompt(&*mem, &call) {
+                count("prompt_refused");
+            }
+            Err(format!("{why} (from {site:#x})"))
+        }
     }
 }
 
@@ -446,6 +514,50 @@ mod tests {
         assert_eq!(run.quads[0].colour, 0x7f00_0000);
         assert_eq!(run.quads[1].colour, 0xffbf_bfbf);
         assert_eq!(run.quads[1].rect, [295.0, 208.0, 303.0, 218.0]);
+    }
+
+    const ALL: u32 = 0x5000;
+    const GATE: u32 = 0x5800;
+
+    /// The messages routine's first-line draw with the prompt up: the call
+    /// through the wrapper `0x0001fa30` from `0x0024d2f3`, user 0's
+    /// prompt shown with its text, no objective and no help.
+    fn prompt_up() -> FakeGuest {
+        let mut m = plain();
+        m.put_u32(ESP + PLAIN_RETURN_FROM_ESP, WRAPPER_RETURN);
+        m.put_u32(ESP + PLAIN_RETURN_FROM_ESP + 4 + WRAPPER_ARGUMENTS, FIRST_LINE);
+        m.map(ALL, 0x2000);
+        m.put_u32(USER_HUDS, ALL).put_u32(DRAW_USER, 0).put_u32(HUD_GATE, GATE).put_u8(GATE + HELP_GATE, 1);
+        m.put_u8(ALL + PROMPT_SHOWN, 1).put_u32(ALL + PROMPT_ID, 0).put_u16(ALL + PROMPT_TEXT, u16::from(b'H'));
+        m
+    }
+
+    /// The first-line draw is the prompt only when the routine fell through
+    /// the objective and the help text to it, and only at that call.
+    #[test]
+    fn the_messages_first_line_is_the_prompt_only_when_the_routine_picked_it() {
+        let m = prompt_up();
+        let call = call(&m);
+        assert_eq!(call.caller, FIRST_LINE);
+        assert!(is_prompt(&m, &call));
+        assert!(lay_out(&m, &call, &Cells).unwrap().prompt, "the run carries it to the host");
+        // Another caller of the wrapper (a notification, a widget) is not.
+        assert!(!is_prompt(&m, &StringCall { caller: 0x0024_d4a1, ..call }));
+        assert!(!is_prompt(&plain(), &StringCall { caller: FIRST_LINE, ..call }), "no prompt state");
+        let mut hidden = prompt_up();
+        hidden.put_u8(ALL + PROMPT_SHOWN, 0);
+        assert!(!is_prompt(&hidden, &call), "not shown");
+        let mut objective = prompt_up();
+        objective.put_u32(ALL + OBJECTIVE, 7).put_u16(ALL + OBJECTIVE_TIME, 30);
+        assert!(!is_prompt(&objective, &call), "the objective is the first line");
+        let mut help = prompt_up();
+        help.put_u32(ALL + HELP, 5);
+        assert!(!is_prompt(&help, &call), "the help text is the first line");
+        let mut off = prompt_up();
+        off.put_u8(GATE + HELP_GATE, 0).put_u32(ALL + HELP, 5);
+        assert!(is_prompt(&off, &call), "help text is off: the prompt");
+        // A plain string from anywhere else is no prompt.
+        assert!(!lay_out(&plain(), &StringCall::read(&plain(), ESP, 0, RECT).unwrap(), &Cells).unwrap().prompt);
     }
 
     #[test]
