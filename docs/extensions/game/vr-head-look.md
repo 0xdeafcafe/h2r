@@ -343,17 +343,17 @@ The reticle and the tracked markers stay in the eyes
 |---|---|
 | When | `immersive::layers_for(LayerFacts)`: layered unless a fade (any `ViewSlot::Fade` item), a UI screen (any `ViewSlot::Ui` item: the pause menu, a dialog, a movie, the pointer), a scope (`scopes` has a ring) or no game view draws. `walk_eyes` reads the overlay stages (`Stage::overlay`) and the scene's overlay list, sets `immersive::set_layered`, and clears the target (`hud_layer::clear`). In those frames the HUD draws into the eyes on its plane as without the layer, and the record's HUD flag is clear |
 | Drawing | the overlay stage (`hud_overlay::OverlayPass::record`) draws the same list twice on the first eye's walk (`immersive::hud_layer_eye`): the eye's copy keeps the reticle and markers (`ui_fit::only_for(HudPass::Eye)`, the other HUD items given an empty clip), the layer's copy keeps the other HUD items at the canvas (`ui_fit::place_hud` with the identity fit, which also zeroes a full-canvas backdrop fill, then `HudPass::Layer`). The second eye's walk draws only its copy |
-| Alpha | the overlay's blends write the colour as before and the alpha as coverage (`OverlayGpu::set_coverage_alpha`: `coverage_blend` makes the alpha channel source-over, and every item writes alpha), so the target holds colour premultiplied by alpha over a transparent clear |
+| Alpha | the overlay's blends write the colour as before and the alpha as coverage (`OverlayGpu::set_coverage_alpha`: `coverage_blend` makes the alpha channel source-over, and every item writes alpha), so the target holds colour premultiplied by alpha over a transparent clear. Only the layer's own target takes it: an offscreen pass of the list (the motion sensor's blips, filter and mask, `prepare_offscreens`) keeps the blends and colour masks the game gave it, because the alpha written there would be read back as coverage by the sensor's composite and cover its whole 64 x 64 window with a black box. The composite's alpha is the offscreen's, zero, so its light lands with alpha 0 (colour above alpha) and the compositor adds it, as the flat HUD's `ONE, INVSRCALPHA` pass does |
 | Readback | `Renderer::read_eyes_async` reads the layer's target through a pipelined reader of its own, beside the eyes' read, and answers once with both (`Join`); the answer sees the rows as `immersive::take_answered_hud`. A failed HUD read answers with the eyes and no HUD (the record's flag is then clear) |
 | Record | `render_record` version 2: the flags word at body offset 2, bit 0 `FLAG_HUD`, is set when the frame has the layer. The UUID's last byte is 2; the headset accepts 1 or 2 |
-| Tiles | `head_eyes::hud_tiles`: 64 x 64 tiles (20 x 15), diffed against the last HUD sent. The diff runs where the units are stamped (`head_eyes::stamp`), in the order the headset gets them, so a frame the encoder replaced never leaves a hole. A unit carries the changed tiles (an emptied tile as a transparent one); a key unit, and the first unit after a frame with no layer, carries every non-empty tile with the full flag set, so a client that joins or skips to a key is whole. A unit with nothing changed has no HUD SEI. Each tile is a QOI file (`head_eyes::qoi`) of straight-alpha sRGB bytes (the target's premultiplied colour divided by its alpha) |
+| Tiles | `head_eyes::hud_tiles`: 64 x 64 tiles (20 x 15), diffed against the last HUD sent. The diff runs where the units are stamped (`head_eyes::stamp`), in the order the headset gets them, so a frame the encoder replaced never leaves a hole. A unit carries the changed tiles (an emptied tile as a transparent one); a key unit, and the first unit after a frame with no layer, carries every non-empty tile with the full flag set, so a client that joins or skips to a key is whole. A unit with nothing changed has no HUD SEI. Each tile is a QOI file (`head_eyes::qoi`) of the target's own pixels, colour premultiplied by alpha in sRGB-encoded bytes (the flat HUD's blend space), unchanged: a pixel with alpha 0 and colour is added light and survives |
 | SEI | a second NAL of the unit, type 6, payload type 5, UUID `h2recomp-hud` 00 00 00 01, inserted ahead of the first slice and emulation-prevented. After the UUID: flags u8 (bit 0 full), reserved u8, tile count u16, then per tile x u16, y u16 (pixel origin in the canvas), length u32, the QOI file; little-endian. `quest/app/src/main/cpp/record.h` ("the HUD layer") is the reader |
 
 Tests: `immersive::tests` (the layer rule, the layers outlast the walk, an
 answer's HUD is taken once), `ui_fit::hud_place_tests` (an eye and the
 layer split the HUD slot's items), `ui_gpu::tests` (the coverage blend),
 `head_eyes::hud_tiles::tests` (only changed tiles, a key is whole, a frame
-with no layer resets, straight alpha in a QOI file, the SEI round trip and
+with no layer resets, premultiplied pixels (and added light) in a QOI file, the SEI round trip and
 position, and the bytes the headset's own builder writes,
 `the_headsets_fixture_is_this_encoder`), `head_eyes::qoi::tests`,
 `head_eyes::tests` (units stamped with tiles in order), `render_record::tests`
@@ -542,7 +542,7 @@ by its mode:
 | mode 1, epoch equal to the app's | `gl_blit_eye` (`gl.c`) draws each eye's record rect over that eye's half of the swapchain image: a full-viewport quad, no screen in the world. The two `XrCompositionLayerProjectionView`s carry that record's eye poses and fovs, in LOCAL space |
 | mode 1, another epoch | the picture is dropped, once-logged; the frame ends with no layer: black |
 | mode 0, or no record | the floating screen: a world-locked quad per eye, with the located poses |
-| mode 1 with the record's `hud` flag (flags bit 0, record v2) | the projection layer as above, then one `XrCompositionLayerQuad` after it: VIEW space (`g_view`), pose (0, 0, -2) m, 1.6 x 1.2 m, both eyes, source alpha (premultiplied). It reads the HUD swapchain, a 1280x960 `GL_SRGB8_ALPHA8` image set. Without the flag, or in a floating or dropped frame, no quad is submitted |
+| mode 1 with the record's `hud` flag (flags bit 0, record v2) | the projection layer as above, then one `XrCompositionLayerQuad` after it: VIEW space (`g_view`), pose (0, 0, -`HUD_DISTANCE_M`) m (2 m), `hud_width_m()` x `hud_height_m()` (`hud_layer.h`: the width that spans `HUD_FOV_DEG`, the game camera's 70 degrees horizontal, at that distance, 2.80 x 2.10 m, the canvas's 4:3; the headset's field is about 100 degrees, so the corners stay in view), both eyes, flags `HUD_LAYER_FLAGS` (`BLEND_TEXTURE_SOURCE_ALPHA`, not `UNPREMULTIPLIED_ALPHA`: the compositor makes `src + dst * (1 - alpha)`). It reads the HUD swapchain, a 1280x960 `GL_SRGB8_ALPHA8` image set. Without the flag, or in a floating or dropped frame, no quad is submitted |
 
 An immersive frame is the whole view: its projection layer carries no
 source-alpha blend flag and no passthrough layer lies under it, and the
@@ -560,13 +560,15 @@ layout in `platform/quest/app/src/main/cpp/record.h`) is read in `codec_feed`
 decoder gets (`record_strip_hud`). `codec_update_texture` latches the
 picture and applies every payload up to its frame id, in order, to a
 1280x960 canvas (`hud_apply`: a `full` payload clears first, each tile is
-a QOI file at a pixel origin, decoded by `qoi_decode` and premultiplied
-in linear light), so a unit the decoder dropped still lands its tiles.
+a QOI file at a pixel origin, decoded by `qoi_decode`, each pixel through `hud_layer_pixel`: colour
+premultiplied in linear light for the sRGB swapchain, which decodes it to linear
+before it blends; opaque, clear and added light, colour above alpha, are kept
+as drawn), so a unit the decoder dropped still lands its tiles.
 `xr.c` uploads the canvas to the HUD swapchain image it acquires,
 whole, when that image is behind the canvas's generation (the swapchain
 rotates its images), rows flipped for GL. A held picture is resubmitted
 with the same canvas. `platform/quest/test/record_test.c` pins the SEI,
-QOI and canvas; `platform/quest/sim/questsim.c` writes the canvas as
+QOI, canvas, the quad's angle, the layer flags, the swapchain format and the pixel rule; `platform/quest/sim/questsim.c` writes the canvas as
 `<out>-hud.pam`.
 
 ### Overscan

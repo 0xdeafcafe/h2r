@@ -52,7 +52,7 @@ bool record_parse(const uint8_t *au, size_t len, struct render_record *out);
 //   count x { u16 x, u16 y   pixel origin in the 1280x960 canvas
 //             u32 len        bytes of the QOI file
 //             len bytes      a complete QOI file (header, chunks, end
-//                            marker), RGBA, straight alpha, sRGB bytes,
+//                            marker), RGBA, colour premultiplied by alpha, sRGB bytes,
 //                            up to 64x64 }
 //
 // The NAL is escaped with emulation prevention like any other.
@@ -79,6 +79,10 @@ size_t record_strip_hud(uint8_t *au, size_t len);
 /// (tiles before the fault stay applied).
 bool hud_apply(struct hud_canvas *c, const uint8_t *payload, size_t n);
 void hud_clear(struct hud_canvas *c);
+/// One tile pixel (premultiplied, sRGB bytes) as the canvas holds it:
+/// colour premultiplied in linear light. Alpha 0 and colour above alpha
+/// (light the flat HUD adds) are kept as drawn.
+void hud_layer_pixel(uint8_t *px);
 /// A QOI file to RGBA, at most max_w x max_h.
 bool qoi_decode(const uint8_t *q, size_t n, uint8_t *rgba, unsigned max_w, unsigned max_h,
                 unsigned *w, unsigned *h);

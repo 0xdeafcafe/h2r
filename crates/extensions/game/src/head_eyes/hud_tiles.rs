@@ -13,7 +13,7 @@
 //! | 0 | flags u8: bit 0 [`FULL`] (the canvas is cleared first) |
 //! | 1 | reserved u8 (0) |
 //! | 2 | tile count u16 |
-//! | 4 | per tile: x u16, y u16 (pixel origin in the canvas), len u32, then a QOI file ([`super::qoi`]) of `len` bytes, RGBA, straight alpha, sRGB bytes, at most 64 x 64 |
+//! | 4 | per tile: x u16, y u16 (pixel origin in the canvas), len u32, then a QOI file ([`super::qoi`]) of `len` bytes, RGBA, colour premultiplied by alpha, sRGB bytes, at most 64 x 64 |
 //!
 //! A unit carries the tiles that changed since the last unit sent; a key
 //! unit, and the first unit after frames with no HUD layer, carries every
@@ -79,7 +79,7 @@ impl Tiles {
                     (None, false) => unreachable!("no HUD sent is a full one"),
                 };
                 if send {
-                    tiles.push(((tx * TILE) as u16, (ty * TILE) as u16, qoi::encode(TILE as u32, TILE as u32, &straight(&tile))));
+                    tiles.push(((tx * TILE) as u16, (ty * TILE) as u16, qoi::encode(TILE as u32, TILE as u32, &tile)));
                 }
             }
         }
@@ -99,23 +99,6 @@ fn read_tile(rows: &[u8], tx: usize, ty: usize) -> Vec<u8> {
         tile.extend_from_slice(&rows[at..at + TILE * 4]);
     }
     tile
-}
-
-/// `premultiplied` RGBA8 with the colour divided by its alpha again
-/// (straight alpha, as the headset takes it); nothing under no alpha.
-fn straight(premultiplied: &[u8]) -> Vec<u8> {
-    premultiplied
-        .chunks_exact(4)
-        .flat_map(|px| {
-            let a = u32::from(px[3]);
-            if a == 0 {
-                [0, 0, 0, 0]
-            } else {
-                let un = |c: u8| ((u32::from(c) * 255 + a / 2) / a).min(255) as u8;
-                [un(px[0]), un(px[1]), un(px[2]), px[3]]
-            }
-        })
-        .collect()
 }
 
 /// The SEI payload after the UUID for `tiles` (origin x, origin y, QOI file).
@@ -298,15 +281,17 @@ mod tests {
     }
 
     #[test]
-    fn a_tile_is_straight_alpha_in_a_qoi_file() {
+    fn a_tile_keeps_the_targets_premultiplied_pixels_in_a_qoi_file() {
         let mut tiles = Tiles::default();
-        // Premultiplied half-alpha white: straight is white at half alpha.
-        let payload = tiles.payload(&hud(&[(2, 3, [128, 128, 128, 128])]), true).unwrap();
+        // Half-alpha white (premultiplied) and added light (colour, no alpha)
+        // go through as drawn: the headset's compositor adds the second.
+        let payload = tiles.payload(&hud(&[(2, 3, [128, 128, 128, 128]), (4, 3, [0, 90, 200, 0])]), true).unwrap();
         let (_, sent) = parse(&payload).unwrap();
         let ((w, h), rows) = qoi::decode(sent[0].2).unwrap();
         assert_eq!((w, h), (64, 64));
         let at = (3 * 64 + 2) * 4;
-        assert_eq!(rows[at..at + 4], [255, 255, 255, 128]);
+        assert_eq!(rows[at..at + 4], [128, 128, 128, 128]);
+        assert_eq!(rows[at + 8..at + 12], [0, 90, 200, 0]);
         assert_eq!(rows[..4], [0, 0, 0, 0]);
     }
 
@@ -339,7 +324,7 @@ mod tests {
     /// quest/test/record_test.c -lm`): the headset's own builder's key
     /// unit SEI, two 4x2 tiles whose QOI files are all RGBA chunks. This
     /// encoder's wire layout, framing and escaping make the same bytes.
-    const HEADSET_KEY: &str = "000000010605a068327265636f6d702d687564000003000101000200400080003e00000300716f6966000003000400000300020400ffff0000ffffffffff80ff0000030000ff00000300ffff00000300ffff00000300ffff00000300ffff00000300ff0000030000030000030001fc04be033e00000300716f6966000003000400000300020400ff00ff00ffff00ff00ffff00ff00ffff00ff00ffff00ff00ffff00ff00ffff00ff00ffff00ff00ff000003000003000003000180";
+    const HEADSET_KEY: &str = "000000010605a068327265636f6d702d687564000003000101000200400080003e00000300716f6966000003000400000300020400ffff0000ffff80808080ff0000030000ff005ac800ff00000300ffff00000300ffff00000300ffff00000300ff0000030000030000030001fc04be033e00000300716f6966000003000400000300020400ff00ff00ffff00ff00ffff00ff00ffff00ff00ffff00ff00ffff00ff00ffff00ff00ffff00ff00ff000003000003000003000180";
 
     /// quest/test/record_test.c's `qoi_file`: every pixel an RGBA chunk.
     fn all_rgba_chunks(width: u32, height: u32, rgba: &[u8]) -> Vec<u8> {
@@ -357,15 +342,17 @@ mod tests {
 
     #[test]
     fn the_headsets_fixture_is_this_encoder() {
-        // Tile 0: opaque red, half-alpha white, clear, then opaque black;
+        // Tile 0: opaque red, half-alpha white (premultiplied), clear, added
+        // light (colour, no alpha), then opaque black;
         // tile 1: opaque green.
         let mut t0 = [0u8; 32];
         for i in 0..8 {
             t0[4 * i + 3] = 255;
         }
         t0[..3].copy_from_slice(&[255, 0, 0]);
-        t0[4..8].copy_from_slice(&[255, 255, 255, 128]);
+        t0[4..8].copy_from_slice(&[128, 128, 128, 128]);
         t0[8..12].copy_from_slice(&[0, 0, 0, 0]);
+        t0[12..16].copy_from_slice(&[0, 90, 200, 0]);
         let t1: Vec<u8> = (0..8).flat_map(|_| [0, 255, 0, 255]).collect();
         let payload = build(
             true,

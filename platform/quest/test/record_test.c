@@ -8,8 +8,10 @@
 // unit's SEI as hex, the fixture the Mac side's tests can pin.
 //
 //   cc -Wall -Wextra -I platform/quest/app/src/main/cpp platform/quest/app/src/main/cpp/record.c platform/quest/test/record_test.c -lm -o /tmp/record_test && /tmp/record_test
+#include "hud_layer.h"
 #include "record.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -102,13 +104,56 @@ static size_t hud_nal(uint8_t *out, uint8_t flags, unsigned ntiles, const unsign
     return put_nal(out, pl, o);
 }
 
+// The quad's size, the layer's flags and the swapchain format, and the
+// pixel rule against the compositor's own blend (premultiplied source over
+// in linear light, SRGB8_ALPHA8 decoding).
+static float lin(uint8_t c) {
+    float f = (float)c / 255.0f;
+    return f <= 0.04045f ? f / 12.92f : powf((f + 0.055f) / 1.055f, 2.4f);
+}
+
+static int layer_tests(void) {
+    // the canvas spans the game's 70 degrees at the quad's distance, 4:3
+    float half = atanf(0.5f * hud_width_m() / HUD_DISTANCE_M) * 180.0f / 3.14159265f;
+    if (fabsf(2 * half - HUD_FOV_DEG) > 0.01f) return fail("quad spans the game's field of view");
+    if (fabsf(hud_height_m() * 4.0f - hud_width_m() * 3.0f) > 1e-4f) return fail("quad keeps 4:3");
+    // premultiplied source alpha: the blend bit set, the unpremultiplied bit not
+    if (!(HUD_LAYER_FLAGS & HUD_LAYER_BLEND_SOURCE_ALPHA) || (HUD_LAYER_FLAGS & HUD_LAYER_UNPREMULTIPLIED))
+        return fail("layer flags are premultiplied source alpha");
+    if (HUD_SWAPCHAIN_GL_FORMAT != 0x8C43) return fail("swapchain is SRGB8_ALPHA8");
+
+    // for every alpha, the layer's premultiplied colour in linear equals
+    // the straight colour times alpha in linear, for a straight colour the
+    // Mac premultiplied in sRGB bytes (colour * a / 255)
+    for (unsigned a = 1; a < 255; a += 7) {
+        for (unsigned c = 0; c < 256; c += 15) {
+            uint8_t px[4] = {(uint8_t)((c * a + 127) / 255), 0, 0, (uint8_t)a};
+            hud_layer_pixel(px);
+            float want = lin((uint8_t)c) * (float)a / 255.0f;
+            if (fabsf(lin(px[0]) - want) > 0.012f) return fail("premultiplied in linear");
+            if (px[3] != a) return fail("alpha untouched");
+        }
+    }
+    // opaque and clear are exact; added light is kept
+    uint8_t o[4] = {12, 200, 77, 255}, z[4] = {0, 0, 0, 0}, l[4] = {10, 60, 90, 0}, m[4] = {200, 10, 0, 100};
+    hud_layer_pixel(o), hud_layer_pixel(z), hud_layer_pixel(l), hud_layer_pixel(m);
+    if (o[0] != 12 || o[1] != 200 || o[2] != 77) return fail("opaque exact");
+    if (z[0] | z[1] | z[2] | z[3]) return fail("clear exact");
+    if (l[0] != 10 || l[1] != 60 || l[2] != 90 || l[3] != 0) return fail("alpha-0 colour kept");
+    if (m[0] != 200 || m[3] != 100) return fail("colour above alpha kept");
+    return 0;
+}
+
 static int hud_tests(int dump) {
     // tile 0: an opaque red pixel, a half-alpha white one, a clear one, the rest opaque black
     uint8_t tiles[2][TILE_BYTES] = {{0}};
     for (int i = 0; i < 8; i++) tiles[0][4 * i + 3] = 255;
     tiles[0][0] = 255, tiles[0][1] = 0, tiles[0][2] = 0;
-    tiles[0][4] = tiles[0][5] = tiles[0][6] = 255, tiles[0][7] = 128;
+    // half-alpha white, premultiplied: colour 128 at alpha 128
+    tiles[0][4] = tiles[0][5] = tiles[0][6] = 128, tiles[0][7] = 128;
     tiles[0][8] = tiles[0][9] = tiles[0][10] = tiles[0][11] = 0;
+    // added light: colour with no alpha (the sensor's composite)
+    tiles[0][12] = 0, tiles[0][13] = 90, tiles[0][14] = 200, tiles[0][15] = 0;
     // tile 1: opaque green
     for (int i = 0; i < 8; i++)
         tiles[1][4 * i] = 0, tiles[1][4 * i + 1] = 255, tiles[1][4 * i + 2] = 0, tiles[1][4 * i + 3] = 255;
@@ -148,6 +193,7 @@ static int hud_tests(int dump) {
     // half alpha white: linear 0.5 encodes to sRGB 188
     if (px[4] < 186 || px[4] > 190 || px[7] != 128) return fail("half-alpha white premultiplied in linear");
     if (px[8] != 0 || px[11] != 0) return fail("clear pixel");
+    if (px[12] != 0 || px[13] != 90 || px[14] != 200 || px[15] != 0) return fail("added light kept, alpha 0");
     const uint8_t *corner = c->px + ((size_t)959 * HUD_W + 1279) * 4;
     if (corner[1] != 255 || corner[3] != 255) return fail("bottom right corner tile");
     if (c->px[3] != 0) return fail("outside the tiles is empty");
@@ -257,6 +303,7 @@ int main(int argc, char **argv) {
     if (record_parse(au, sizeof head + 40, &r)) return fail("truncated");
 
     if (hud_tests(0)) return 1;
+    if (layer_tests()) return 1;
 
     printf("record_test: ok\n");
     return 0;

@@ -20,6 +20,7 @@
 #include <GLES2/gl2ext.h>
 #include <math.h>
 #include <openxr/openxr.h>
+#include "hud_layer.h"
 #include <openxr/openxr_platform.h>
 #include <stdlib.h>
 #include <string.h>
@@ -81,7 +82,12 @@ static uint32_t g_hud_image_count;
 static unsigned g_hud_image_gen[HUD_IMAGES]; // 0: never filled
 static unsigned g_hud_gen = 1;               // bumped when the canvas changes
 static uint8_t *g_hud_flipped;               // the canvas bottom-up, for GL
-static const float HUD_DISTANCE_M = 2.0f, HUD_WIDTH_M = 1.6f, HUD_HEIGHT_M = 1.2f;
+
+_Static_assert(HUD_LAYER_BLEND_SOURCE_ALPHA == XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT,
+               "hud_layer.h flag");
+_Static_assert(HUD_LAYER_UNPREMULTIPLIED == XR_COMPOSITION_LAYER_UNPREMULTIPLIED_ALPHA_BIT,
+               "hud_layer.h flag");
+_Static_assert(HUD_SWAPCHAIN_GL_FORMAT == GL_SRGB8_ALPHA8, "hud_layer.h format");
 
 // passthrough, when the runtime has it
 static bool g_passthrough_on;
@@ -291,7 +297,7 @@ static int make_hud_swapchain(void) {
         .type = XR_TYPE_SWAPCHAIN_CREATE_INFO,
         .usageFlags = XR_SWAPCHAIN_USAGE_SAMPLED_BIT,
         // the canvas bytes are sRGB, premultiplied in linear (record.c)
-        .format = GL_SRGB8_ALPHA8,
+        .format = HUD_SWAPCHAIN_GL_FORMAT,
         .sampleCount = 1,
         .width = HUD_W,
         .height = HUD_H,
@@ -849,14 +855,14 @@ int xr_run(void) {
                     hud_quad = (XrCompositionLayerQuad){
                         .type = XR_TYPE_COMPOSITION_LAYER_QUAD,
                         // source alpha, premultiplied (OpenXR's default)
-                        .layerFlags = XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT,
+                        .layerFlags = HUD_LAYER_FLAGS,
                         .space = g_view,
                         .eyeVisibility = XR_EYE_VISIBILITY_BOTH,
                         .subImage = {.swapchain = g_hud_swapchain,
                                      .imageRect = {{0, 0}, {HUD_W, HUD_H}},
                                      .imageArrayIndex = 0},
                         .pose = {{0, 0, 0, 1}, {0, 0, -HUD_DISTANCE_M}},
-                        .size = {HUD_WIDTH_M, HUD_HEIGHT_M},
+                        .size = {hud_width_m(), hud_height_m()},
                     };
                     layers[nlayers++] = (XrCompositionLayerBaseHeader *)&hud_quad;
                 }

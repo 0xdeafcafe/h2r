@@ -236,9 +236,11 @@ bool qoi_decode(const uint8_t *q, size_t n, uint8_t *rgba, unsigned max_w, unsig
 
 // ---- the HUD canvas ----
 
-// sRGB <-> linear, as tables: tiles arrive straight-alpha sRGB bytes and
-// the swapchain is SRGB8_ALPHA8, which decodes RGB to linear and blends
-// premultiplied; so the colour is premultiplied in linear here, then encoded.
+// sRGB <-> linear, as tables: tiles arrive as the Mac's HUD target holds
+// them, colour premultiplied by alpha in sRGB-encoded bytes (blended as the
+// flat HUD blends). The swapchain is SRGB8_ALPHA8, which decodes RGB to
+// linear and blends premultiplied, so a partly covered pixel is
+// premultiplied again in linear (hud_layer_pixel).
 static float g_lin[256];
 static uint8_t g_enc[4096];
 static bool g_tables;
@@ -256,12 +258,19 @@ static void make_tables(void) {
     g_tables = true;
 }
 
-static void premultiply(uint8_t *px) {
+void hud_layer_pixel(uint8_t *px) {
+    if (!g_tables)
+        make_tables();
     unsigned a = px[3];
-    if (a == 255)
-        return;
+    if (a == 255 || a == 0)
+        return; // opaque is exact; alpha 0 keeps its colour (light added)
     for (int c = 0; c < 3; c++) {
-        float l = g_lin[px[c]] * (float)a / 255.0f;
+        unsigned p = px[c];
+        if (p > a)
+            continue; // more colour than alpha: added light, kept as drawn
+        // p = straight * a / 255 in sRGB bytes; premultiply in linear
+        unsigned straight = (p * 255 + a / 2) / a;
+        float l = g_lin[straight > 255 ? 255 : straight] * (float)a / 255.0f;
         px[c] = g_enc[(int)(l * 4095.0f + 0.5f)];
     }
 }
@@ -312,7 +321,7 @@ bool hud_apply(struct hud_canvas *c, const uint8_t *p, size_t n) {
             uint8_t *dst = c->px + ((size_t)(y + r) * HUD_W + x) * 4;
             memcpy(dst, tile + (size_t)r * w * 4, (size_t)w * 4);
             for (unsigned k = 0; k < w; k++)
-                premultiply(dst + 4 * k);
+                hud_layer_pixel(dst + 4 * k);
         }
         mark(c, x, y, x + w, y + h);
     }

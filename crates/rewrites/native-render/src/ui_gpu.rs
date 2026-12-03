@@ -643,7 +643,7 @@ impl OverlayGpu {
             // A pass can sample an earlier target, never its own attachment.
             textures.offscreen.remove(&off.target);
             let mut own = off.plan.stats;
-            let draws = self.batch_draws(device, format, &off.plan, textures, &mut own);
+            let draws = self.batch_draws(device, format, &off.plan, textures, &mut own, false);
             stats.items += own.items;
             stats.quads += own.quads;
             stats.fills += own.fills;
@@ -867,6 +867,7 @@ impl OverlayGpu {
         plan: &crate::overlay::OverlayPlan,
         textures: &dyn OverlayTextures,
         stats: &mut crate::overlay::OverlayStats,
+        coverage: bool,
     ) -> Vec<BatchDraw> {
         let mut draws = Vec::with_capacity(plan.batches.len());
         for (index, batch) in plan.batches.iter().enumerate() {
@@ -875,7 +876,10 @@ impl OverlayGpu {
                 continue;
             };
             // A coverage target takes the alpha every item writes, as coverage.
-            let (blend, color_write) = if self.coverage {
+            // Only the target the layer is: an offscreen's passes (the motion
+            // sensor's) keep their blends and masks, or the alpha they would
+            // write there reads back as coverage in the composite.
+            let (blend, color_write) = if coverage {
                 (blend.map(coverage_blend), batch.color_write | COVERAGE_ALPHA_WRITE)
             } else {
                 (blend, batch.color_write)
@@ -907,7 +911,7 @@ impl OverlayGpu {
                             wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&sampler) },
                         ],
                     });
-                    let key = OverlayPipelineKey { combiner, coverage: self.coverage, color_write, blend: batch.material.blend, format };
+                    let key = OverlayPipelineKey { combiner, coverage, color_write, blend: batch.material.blend, format };
                     (self.pipeline(device, key, blend), group, None)
                 }
                 frame_scene::Program::Shader { .. } => {
@@ -923,7 +927,7 @@ impl OverlayGpu {
                     def.final_constant0 = 0;
                     def.final_constant1 = 0;
                     let key = HudPipelineKey {
-                        def, format, glyph: batch.glyph_cache, color_write, coverage: self.coverage,
+                        def, format, glyph: batch.glyph_cache, color_write, coverage,
                         blend: batch.material.blend, alpha_kill: batch.alpha_kill,
                         alpha_func: batch.alpha_test.map(|(func, _)| func),
                     };
@@ -995,7 +999,7 @@ impl OverlayGpu {
             return Err("overlay model view needs the overlay's depth pass");
         }
         let mut stats = plan.stats;
-        let draws = self.batch_draws(device, format, plan, textures, &mut stats);
+        let draws = self.batch_draws(device, format, plan, textures, &mut stats, self.coverage);
         if draws.is_empty() {
             return Ok((Vec::new(), stats));
         }
@@ -1088,7 +1092,7 @@ impl OverlayGpu {
         let history = history.filter(|_| plan.offscreens.iter().any(|pass| pass.clear.is_none()));
         let offscreens = self.prepare_offscreens(device, format, plan, &mut textures, history, &mut stats);
         let mut own = stats;
-        let draws = self.batch_draws(device, format, plan, &textures, &mut own);
+        let draws = self.batch_draws(device, format, plan, &textures, &mut own, self.coverage);
         own.batches += stats.batches;
         stats = own;
         // A hold copies the whole target into its texture of the target's
@@ -2374,23 +2378,43 @@ mod tests {
         });
         let view = target.create_view(&Default::default());
         let mut gpu = OverlayGpu::new(&ctx.device, &ctx.queue);
-        let mut draw = |alpha: u8| {
+        let mut draw_in = |alpha: u8, coverage: bool| {
+            // The window is transparent black first, as the HUD layer's is.
+            let mut clear = ctx.device.create_command_encoder(&Default::default());
+            drop(clear.begin_render_pass(&wgpu::RenderPassDescriptor {
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store },
+                })],
+                ..Default::default()
+            }));
+            ctx.queue.submit([clear.finish()]);
+            gpu.set_coverage_alpha(coverage);
             let mut all = Overlay::new(FRAME);
-            all.push_fill(ClipRect::full(FRAME), [0.0, 0.0, 640.0, 480.0], [0.0, 0.0, 0.5, 1.0], OverlayBlend::Off).unwrap();
+            // The backdrop is the window's art; a coverage run draws none.
+            if !coverage {
+                all.push_fill(ClipRect::full(FRAME), [0.0, 0.0, 640.0, 480.0], [0.0, 0.0, 0.5, 1.0], OverlayBlend::Off).unwrap();
+            }
             all.append(&list(&sensor(alpha)).unwrap()).unwrap();
             let plan = OverlayPlan::new(&all, [width, height], &NoGlyphs);
             let (encoded, stats) = gpu.prepare(&ctx.device, &view, &plan, &textures).unwrap();
             assert_eq!((stats.refused_material, stats.refused_texture), (0, 0));
-            assert_eq!(stats.batches, 5, "the blip, filter and mask in the target, the fill and the composite");
+            assert_eq!(stats.batches, if coverage { 4 } else { 5 }, "the blip, filter and mask in the target, the fill and the composite");
             let mut encoder = ctx.device.create_command_encoder(&Default::default());
             (encoded.commands)(&mut encoder);
             ctx.queue.submit([encoder.finish()]);
             let pixels = gfx::readback::read_texture(&ctx, &target, wgpu::TextureAspect::All, 4, (width, height));
             let at = |x: u32, y: u32| {
                 let i = 4 * (y * width + x) as usize;
-                [pixels[i], pixels[i + 1], pixels[i + 2]]
+                [pixels[i], pixels[i + 1], pixels[i + 2], pixels[i + 3]]
             };
             (at(8, 24), at(56, 24))
+        };
+        let mut draw = |alpha: u8| {
+            let (l, r) = draw_in(alpha, false);
+            ([l[0], l[1], l[2]], [r[0], r[1], r[2]])
         };
         let near = |got: [u8; 3], want: [f32; 3]| {
             let ok = got.iter().zip(want).all(|(&g, w)| (f32::from(g) - w * 255.0).abs() <= 3.0);
@@ -2411,6 +2435,14 @@ mod tests {
         let (l, r) = draw(0);
         near(l, [0.0, 0.0, 0.5]);
         near(r, [0.0, 0.0, 0.5]);
+        // Into a coverage target (the HUD layer), the sensor's offscreen
+        // passes keep their blends and masks: the target's alpha stays zero,
+        // so the composite adds its light with alpha 0 and nothing outside
+        // the art is covered (a black box otherwise).
+        let (l, r) = draw_in(255, true);
+        near([l[0], l[1], l[2]], left);
+        near([r[0], r[1], r[2]], right);
+        assert_eq!((l[3], r[3]), (0, 0), "the composite adds light, covering nothing");
     }
 
     /// A coverage target's alpha is the source's alpha over what is there,
