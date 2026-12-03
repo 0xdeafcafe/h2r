@@ -178,6 +178,25 @@ static ssize_t reader_take(struct reader *r, uint8_t *out, size_t n) {
     return (ssize_t)done;
 }
 
+/// Read chunk framing from the same buffer as chunk bodies. A socket read
+/// for a body can already contain the next chunk's header.
+static ssize_t reader_line(struct reader *r, char *out, size_t cap) {
+    size_t n = 0;
+    while (n + 1 < cap) {
+        uint8_t c;
+        if (reader_take(r, &c, 1) != 1)
+            return 0;
+        if (c == '\n') {
+            out[n] = 0;
+            return (ssize_t)n;
+        }
+        if (c != '\r')
+            out[n++] = (char)c;
+    }
+    g_why = "chunk header too long";
+    return 0;
+}
+
 /// The most a unit still arriving may hold: a 3840x1920 key unit at the
 /// immersive profile's 40 Mbit/s is ~350 KB, so a few MB leaves room for
 /// a burst; a tail past it is a broken stream and is dropped.
@@ -310,7 +329,7 @@ static void *eyes_loop(void *unused) {
         bool open = true;
         while (open && g_running) {
             char size_line[32];
-            if (read_line(fd, size_line, sizeof(size_line)) <= 0)
+            if (reader_line(&r, size_line, sizeof(size_line)) <= 0)
                 break;
             unsigned long long sz = strtoull(size_line, NULL, 16);
             if (sz == 0) {
@@ -326,7 +345,11 @@ static void *eyes_loop(void *unused) {
             if (reader_take(&r, chunk, sz) != (ssize_t)sz)
                 break;
             char crlf[2];
-            reader_take(&r, (uint8_t *)crlf, 2);
+            if (reader_take(&r, (uint8_t *)crlf, 2) != 2 ||
+                crlf[0] != '\r' || crlf[1] != '\n') {
+                g_why = "invalid chunk terminator";
+                break;
+            }
             feed_units(held, &held_len, chunk, sz);
             got_bytes += sz;
             got_chunks++;
