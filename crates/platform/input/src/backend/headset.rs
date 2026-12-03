@@ -12,9 +12,9 @@
 //!   actually sent; an edge bit is held on until the game has read the pad
 //!   once ([`HostBackend::state_read`], called after `XInputGetState`).
 //! * The right controller's buttons are for combat: A jumps, B is the
-//!   action button (Xbox X, so a tap reloads and a hold picks up), the
-//!   trigger fires and the grip fires the left weapon when dual wielding
-//!   (Xbox left trigger). Melee (Xbox B) and a reload tap (Xbox X) are
+//!   action button (Xbox X, so a tap reloads and a hold picks up) and the
+//!   trigger fires. The left trigger is the Xbox left trigger: a grenade,
+//!   or the left weapon when dual wielding, as retail. Melee (Xbox B) and a reload tap (Xbox X) are
 //!   gestures ([`crate::gestures`]) held for [`PULSE`] on the pad.
 //!   Left X is Black (switch grenades); the left grip is a button for
 //!   nothing but Back (with Menu) and the grab gesture.
@@ -54,7 +54,7 @@ pub mod bit {
     /// Left grip, pressed at 0.6 and released at 0.4 by the headset: the
     /// grab gesture (no button).
     pub const LEFT_GRIP: u16 = 16;
-    /// Right grip, the same hysteresis: the left weapon's fire.
+    /// Right grip, the same hysteresis: free (no button).
     pub const RIGHT_GRIP: u16 = 32;
 }
 
@@ -257,9 +257,8 @@ pub fn state_with(sample: &PadSample, edge: u16, pulses: Pulses) -> HostPadState
     state.analog_buttons = Some([on(a), on(b), on(x), on(y), on(black), 0.0]);
     state.left_stick = (sample.lx.clamp(-1.0, 1.0), sample.ly.clamp(-1.0, 1.0));
     state.right_stick = (sample.rx.clamp(-1.0, 1.0), sample.ry.clamp(-1.0, 1.0));
-    // The right grip fires the left weapon: the left trigger.
-    let left = if down(bit::RIGHT_GRIP) { 1.0 } else { sample.lt.clamp(0.0, 1.0) };
-    state.left_trigger = left;
+    // The left trigger: a grenade, or the left weapon when dual wielding.
+    state.left_trigger = sample.lt.clamp(0.0, 1.0);
     state.right_trigger = sample.rt.clamp(0.0, 1.0);
     state
 }
@@ -469,8 +468,8 @@ mod tests {
         assert_eq!(lit(&bits_of(bit::Y, none)), [Y], "left Y: swap weapon");
         assert_eq!(lit(&bits_of(bit::X, none)), [Black], "left X: switch grenades");
         assert_eq!(lit(&bits_of(bit::LEFT_GRIP, none)), [], "left grip: no button");
-        assert_eq!(lit(&bits_of(bit::RIGHT_GRIP, none)), [], "right grip: a trigger");
-        assert_eq!(bits_of(bit::RIGHT_GRIP, none).analog(LeftTrigger), 255, "right grip: left weapon fire");
+        assert_eq!(lit(&bits_of(bit::RIGHT_GRIP, none)), [], "right grip: no button");
+        assert_eq!(bits_of(bit::RIGHT_GRIP, none).analog(LeftTrigger), 0, "right grip: not the left trigger");
         let g = bits_of(bit::LEFT_STICK | bit::RIGHT_STICK | bit::START, none);
         assert!(g.buttons.contains(Buttons::LEFT_THUMB), "left stick click: crouch");
         assert!(g.buttons.contains(Buttons::RIGHT_THUMB), "right stick click: zoom");

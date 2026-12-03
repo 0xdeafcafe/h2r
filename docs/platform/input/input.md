@@ -256,8 +256,8 @@ The Touch buttons onto the Xbox pad (`headset::state_with`):
 | right A | A | jump |
 | right B | X | action: tap reloads, hold picks up |
 | right trigger | right trigger | fire |
-| right grip | left trigger | fire the left weapon when dual wielding |
-| left trigger | left trigger | grenade |
+| right grip | none | free |
+| left trigger | left trigger | grenade; the left weapon when dual wielding (retail) |
 | left Y | Y | switch weapon |
 | left X | Black | switch grenades |
 | left stick click | left stick click | crouch |

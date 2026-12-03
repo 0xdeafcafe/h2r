@@ -563,7 +563,7 @@ vanish in the newest-sample-only slot (`pose.c`, `pose_slot_put`).
 | 2 | 4 | left X | Black |
 | 3 | 8 | left Y | Y |
 | 4 | 16 | left grip | none (the grab gesture) |
-| 5 | 32 | right grip | left trigger |
+| 5 | 32 | right grip | none (free) |
 | 6 | 64 | Menu tap | Start |
 | 7 | 128 | left grip + Menu | Back |
 | 8 | 256 | left stick click | left click |
@@ -632,7 +632,7 @@ dead connection cannot freeze the head.
 | 4 | left X | Black |
 | 8 | left Y | Y |
 | 16 | left grip (press 0.6, release 0.4, on the headset) | none (the grab gesture) |
-| 32 | right grip (the same) | left trigger |
+| 32 | right grip (the same) | none (free) |
 | 64 | Menu tap, one sample on release (in `b` and `edge`) | Start |
 | 128 | left grip held, then Menu | Back |
 | 256 | left stick click | left stick |
