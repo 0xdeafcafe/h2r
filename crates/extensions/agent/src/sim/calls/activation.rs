@@ -66,6 +66,23 @@ impl Queue {
         }
     }
 
+    /// [`Self::begin_transition`] for the frame loop's call of
+    /// `PROCESS_TRANSITION`, which runs every frame: the guest memory is
+    /// asked for (`with_memory` hands it to the closure it is given) only
+    /// while a reload is queued, so a frame with none takes no lock on it
+    /// (docs/extensions/game/notes/2026-12-03-transition-state-row.md).
+    fn begin_transition_lazily(
+        &mut self,
+        thread: u32,
+        esp: u32,
+        with_memory: impl FnOnce(&mut dyn FnMut(&dyn GuestMemory)),
+    ) {
+        if self.transition.is_none() {
+            return;
+        }
+        with_memory(&mut |m| self.begin_transition(m, thread, esp));
+    }
+
     fn entering_start(&mut self, m: &dyn GuestMemory, thread: u32, esp: u32) {
         let Some(t) = &mut self.transition else { return };
         let Some((owner, frame)) = t.process else { return };
@@ -130,8 +147,8 @@ pub(crate) fn install_reload_recovery(
     let process = queue.clone();
     b.raw().before(&PROCESS_TRANSITION, "reconcile editor reload", move |c| {
         recover_before(c.ctx.runtime(), &process)?;
-        let guest = c.ctx.runtime().memory();
-        lock(&process).begin_transition(&*guest, c.ctx.thread_id, c.cpu.esp);
+        let rt = c.ctx.runtime();
+        lock(&process).begin_transition_lazily(c.ctx.thread_id, c.cpu.esp, |f| f(&*rt.memory()));
         Ok(hooks::Flow::Continue)
     }).first();
     let end = queue.clone();
@@ -193,6 +210,18 @@ mod tests {
         q.begin_transition(&guest, 1, FRAME);
         assert!(!q.reload_transition_pending());
         assert_ne!(q.finished_start(1, START + 8, true), Some(11));
+    }
+
+    #[test]
+    fn a_frame_with_no_queued_reload_does_not_ask_for_the_guest_memory() {
+        let mut q = Queue::default();
+        q.begin_transition_lazily(1, 0x9000, |_| panic!("took the guest memory with no reload queued"));
+        let mut guest = FakeGuest::new();
+        guest.put_u8(OPTIONS_PENDING, 1);
+        guest.map(0x6000, OPTIONS_SIZE).map(PENDING_OPTIONS, OPTIONS_SIZE);
+        q.transition = Some(Transition::queued(3, 0x6000));
+        q.begin_transition_lazily(1, 0x9000, |f| f(&guest));
+        assert!(q.reload_transition_pending());
     }
 
     #[test]
