@@ -14,6 +14,7 @@
 //! | `0x0022d52e`, `0x0022d566` | `0xe43a`, `0xe43b` | the squad hopper's localized title and description |
 //! | `0x0022d775` | `0xe45b` (`matchmaking_countdown`) | the target session's remaining seconds |
 //! | `0x0022d5a7` | `0xe408` (`mapname`) | a localized name from the UI level lists, or the last name |
+//! | `0x0022db96`, `0x0022dbe0` | `0xe426`, `0xe427` (`coop_level_name`, `coop_level_description`) | the campaign level the active session holds, its localized name or description from the UI level list's campaign rows, nothing for a multiplayer map or no row |
 //! | `0x0022d93b` | `0xe41f` (`active_multiplayer_protocol`) | the UI string for the protocol and lobby kind, or the last string ID |
 //! | `0x0022d62b`, `0x0022d655`, `0x0022d67c` | `0xe40b` (`motion_sensor_enabled`), `0xe40c` (`teams_enabled`), `0xe40e` (`weapon_set`) | a string of the UI tag's `unic` (`+0x11c`), by the variant's flags |
 //! | `0x0022d6ee` | `0xe429` to `0xe42c` (`player_gamertag`) | the player's gamertag (`0x0054e8e0`, `0xc70` each) |
@@ -31,21 +32,20 @@
 //! | `0x0022daa5` | `0xe424` (`target_player_gamertag`) | the target player's gamertag (`0x0054dc6c`) |
 //! | `0x0022d9b4` | `0xe421` (`live_ui_driver_clan_name`) | the Live driver's clan name (`0x0046e820`) while its record is set (`0x0046eeb6`) |
 //! | `0x0022dfa9` | `0xe437` (`target_player_clan_name`) | the target player's clan name (`0x0054dcf8`) |
+//! | `0x0022dc2a` | `0xe428` (`coop_difficulty`) | the active session's difficulty (`+0x5dd0`) as a UI string: Easy, Normal, Heroic or Legendary, Normal for any other value |
 //! | `0x0022e148`, `0x0022e179`, `0x0022e196`, `0x0022e1b3`, `0x0022e1d0` | `hour_12`, `hour_24`, `minute`, `day`, `month`, `year` | the clock's field (`0x0054e7ce`..) |
 //!
 //! Any other body draws as nothing and logs its token once (`ui text: token <name> is not ported`).
 //! Not ported, each reading a subsystem with no native model: `map_load_percent`
-//! (`0x0022d7ce`), `network_quality` (`0x0022d85f`),
-//! the coop names
-//! (`0x0022db96`, `0x0022dbe0`, `0x0022dc2a`), `storage_blocks`
+//! (`0x0022d7ce`), `network_quality` (`0x0022d85f`), `storage_blocks`
 //! (`0x0022dc68`), the target player's title and level (`0x0022e001`,
 //! `0x0022e06c`) and `live_ui_driver_clan_level` (`0x0022e0df`).
 use guest_layout::memory::GuestMemory;
 use scene_extract::GuestRead;
 use scene_extract::ui::Unread;
 use tags::ui_levels::{
-    CAMPAIGN_LEVEL_SIZE, CAMPAIGN_NAME, LEVEL_DATA_CAMPAIGN, LEVEL_DATA_MP, MATG_LEVELS,
-    MP_LEVEL_SIZE, MP_NAME, NAME_UNITS,
+    CAMPAIGN_DESC, CAMPAIGN_LEVEL_SIZE, CAMPAIGN_NAME, DESC_UNITS, LEVEL_DATA_CAMPAIGN,
+    LEVEL_DATA_MP, MATG_LEVELS, MP_LEVEL_SIZE, MP_NAME, NAME_UNITS,
 };
 
 use super::super::Gap;
@@ -88,6 +88,9 @@ const SESSION_VARIANT: u32 = 0x4db0;
 const SESSION_CAMPAIGN_ID: u32 = 0x4d08;
 const SESSION_MAP_ID: u32 = 0x4d0c;
 const SESSION_MAP_PATH: u32 = 0x4d10;
+/// `0x00064a10`: the difficulty the active game session holds, an `i16`
+/// (0 Easy, 1 Normal, 2 Heroic, 3 Legendary; -1 with no session).
+const SESSION_DIFFICULTY: u32 = 0x5dd0;
 const SQUAD_PROTOCOL: u32 = 0x18;
 const SQUAD_MODE: u32 = 0x49a4;
 const SESSION_HOPPER: u32 = 0x49c8;
@@ -309,6 +312,9 @@ fn try_write_with_state(
             Vec::new()
         }),
         0x0022_dfa9 => target_clan_name(mem),
+        0x0022_db96 => coop_level_text(mem, CAMPAIGN_NAME as u32, NAME_UNITS as u32),
+        0x0022_dbe0 => coop_level_description(mem),
+        0x0022_dc2a => coop_difficulty(mem),
         _ => return Ok(None),
     };
     text.map(Some)
@@ -871,7 +877,7 @@ fn map_in(mem: &dyn GuestRead, active: u32) -> Result<Option<(u32, u32)>, Unread
 /// Look up a map ID in the first UI level-data block. Campaign
 /// (`0x0019c1f0`) and multiplayer (`0x0019c5f0`) use distinct lists
 /// and field offsets. Both take the first row with the matching map ID.
-fn level_name(mem: &dyn GuestRead, map: u32, campaign: bool) -> Result<Option<Vec<u16>>, Unread> {
+fn level_row(mem: &dyn GuestRead, map: u32, campaign: bool) -> Result<Option<u32>, Unread> {
     let globals = word(mem, GLOBALS, 0)?;
     if globals == 0 || word(mem, globals, MATG_LEVELS as u32)? == 0 {
         return Ok(None);
@@ -880,10 +886,10 @@ fn level_name(mem: &dyn GuestRead, map: u32, campaign: bool) -> Result<Option<Ve
     if levels == 0 {
         return Ok(None);
     }
-    let (block, stride, id, name) = if campaign {
-        (LEVEL_DATA_CAMPAIGN, CAMPAIGN_LEVEL_SIZE, 4, CAMPAIGN_NAME)
+    let (block, stride, id) = if campaign {
+        (LEVEL_DATA_CAMPAIGN, CAMPAIGN_LEVEL_SIZE, 4)
     } else {
-        (LEVEL_DATA_MP, MP_LEVEL_SIZE, 0, MP_NAME)
+        (LEVEL_DATA_MP, MP_LEVEL_SIZE, 0)
     };
     let count = word(mem, levels, block as u32)? as i32;
     if count <= 0 {
@@ -892,17 +898,31 @@ fn level_name(mem: &dyn GuestRead, map: u32, campaign: bool) -> Result<Option<Ve
     let mut row = word(mem, levels, block as u32 + 4)?;
     for _ in 0..count {
         if word(mem, row, id)? == map {
-            let language = word(mem, LANGUAGE, 0)?;
-            if language >= 9 {
-                // The UI initializes its language before drawing menu text.
-                return Err(Unread::Unreadable);
-            }
-            let at = row.wrapping_add(name as u32 + language * (NAME_UNITS as u32 * 2));
-            return wide(mem, at).map(Some);
+            return Ok(Some(row));
         }
         row = row.checked_add(stride as u32).ok_or(Unread::Unreadable)?;
     }
     Ok(None)
+}
+
+/// A level row's localized text at `field`, one slot of `units` UTF-16
+/// units per language (`0x002afd10` a name, `0x002afd40` a description),
+/// cut at the copy's `0xff` units (`0x0008cc20`).
+fn level_text(mem: &dyn GuestRead, row: u32, field: u32, units: u32) -> Result<Vec<u16>, Unread> {
+    let language = word(mem, LANGUAGE, 0)?;
+    if language >= 9 {
+        // The UI initializes its language before drawing menu text.
+        return Err(Unread::Unreadable);
+    }
+    wide(mem, row.wrapping_add(field.wrapping_add(language.wrapping_mul(units * 2))))
+}
+
+fn level_name(mem: &dyn GuestRead, map: u32, campaign: bool) -> Result<Option<Vec<u16>>, Unread> {
+    let name = if campaign { CAMPAIGN_NAME } else { MP_NAME };
+    Ok(match level_row(mem, map, campaign)? {
+        Some(row) => Some(level_text(mem, row, name as u32, NAME_UNITS as u32)?),
+        None => None,
+    })
 }
 
 /// `0x0022d5a7`: try the session's map, then the menu's campaign
@@ -925,6 +945,54 @@ fn map_name(mem: &dyn GuestRead, remember: &mut impl FnMut(TokenState)) -> Resul
         }
         None => Ok(wide(mem, MAP_NAME_BUFFER)?),
     }
+}
+
+/// `0x0022db96` and `0x0022dbe0`: the campaign level the active session
+/// holds, named as the level select names it. Both bodies ask the session
+/// for its campaign and map (`0x0019a84e`, `0x0005b0d0`: a game session
+/// whose map ID and scenario path are set), write nothing while either is
+/// -1 (so a multiplayer map draws nothing here, where `mapname` falls back
+/// to the multiplayer list), then take the campaign list's first row whose
+/// map ID is the session's map (`0x0019c1f0`) and copy its localized field
+/// (`0x002afd10` the name at `+0x10`, `0x002afd40` the description at
+/// `+0x250`, both of the row of `0xb50`, one language's slot per field). A
+/// map no row names writes nothing too.
+fn coop_level_text(mem: &dyn GuestRead, field: u32, units: u32) -> Result<Vec<u16>, Gap> {
+    let Some((campaign, map)) = session_map(mem)? else {
+        return Ok(Vec::new());
+    };
+    if campaign == u32::MAX {
+        return Ok(Vec::new());
+    }
+    Ok(match level_row(mem, map, true)? {
+        Some(row) => level_text(mem, row, field, units)?,
+        None => Vec::new(),
+    })
+}
+
+/// The co-op panel's description of the level the session holds. A later
+/// change appends the active skulls to this text.
+fn coop_level_description(mem: &dyn GuestRead) -> Result<Vec<u16>, Gap> {
+    coop_level_text(mem, CAMPAIGN_DESC as u32, DESC_UNITS as u32)
+}
+
+/// `0x0022dc2a`: the difficulty the active session holds (`0x00064a10`,
+/// the `i16` at `+0x5dd0`) as a UI string (`0x0023620d`): 0 Easy
+/// (`0x0400028e`), 1 Normal (`0x060000b8`), 2 Heroic (`0x0600028f`) and 3
+/// Legendary (`0x09000290`); any other value, the -1 of no session
+/// included, is Normal, as the body's switch falls through to it.
+fn coop_difficulty(mem: &dyn GuestRead) -> Result<Vec<u16>, Gap> {
+    let difficulty = match game_session(mem)? {
+        Some(session) => half(mem, session, SESSION_DIFFICULTY)? as i16,
+        None => -1,
+    };
+    let id = match difficulty {
+        0 => 0x0400_028e,
+        2 => 0x0600_028f,
+        3 => 0x0900_0290,
+        _ => 0x0600_00b8,
+    };
+    Ok(ui_string(mem, id)?)
 }
 
 /// `0x0019989d`: the squad session's protocol (`0x00064c40`), combined
@@ -1411,6 +1479,84 @@ mod tests {
         assert_eq!(resolve(&m), Ok(text("Sélection")), "session map has no row");
         m.0.insert(SELECTED_MAP, u32::MAX);
         assert_eq!(resolve(&m), Ok(text("Last name")));
+    }
+
+    /// A globals tag whose campaign list holds the retail rows around Cairo
+    /// Station (campaign 1, map 105, `01b_spacestation`): the session holds
+    /// `campaign` and `map`.
+    fn coop_panel(campaign: u32, map: u32) -> Mem {
+        let mut m = Mem(BTreeMap::new());
+        let (globals, levels, rows) = (0x1_0000, 0x1_1000, 0x2_0000);
+        m.0.insert(GLOBALS, globals);
+        m.0.insert(globals + MATG_LEVELS as u32, 1);
+        m.0.insert(globals + MATG_LEVELS as u32 + 4, levels);
+        m.0.insert(levels + LEVEL_DATA_CAMPAIGN as u32, 2);
+        m.0.insert(levels + LEVEL_DATA_CAMPAIGN as u32 + 4, rows);
+        m.0.insert(LANGUAGE, 0);
+        for (n, (campaign_of_row, map_of_row, name, description)) in [
+            (1u32, 101u32, "Armory", "Suit up, prepare for battle."),
+            (1, 105, "Cairo Station", "Defend the station's MAC-gun from Covenant boarders."),
+        ]
+        .iter()
+        .enumerate()
+        {
+            let (campaign_of_row, map_of_row) = (*campaign_of_row, *map_of_row);
+            let row = rows + n as u32 * CAMPAIGN_LEVEL_SIZE as u32;
+            m.0.insert(row, campaign_of_row);
+            m.0.insert(row + 4, map_of_row);
+            put_wide(&mut m, row + CAMPAIGN_NAME as u32, name);
+            put_wide(&mut m, row + CAMPAIGN_DESC as u32, description);
+        }
+        in_game(&mut m, 0);
+        m.0.insert(0x4_0000 + SESSION_CAMPAIGN_ID, campaign);
+        m.0.insert(0x4_0000 + SESSION_MAP_ID, map);
+        m.0.insert(0x4_0000 + SESSION_MAP_PATH, u32::from(b'm'));
+        m
+    }
+
+    #[test]
+    fn the_coop_level_tokens_name_the_sessions_campaign_level() {
+        let cairo = coop_panel(1, 105);
+        assert_eq!(write(&cairo, 0xe426, 0x0022_db96), Ok(text("Cairo Station")));
+        assert_eq!(
+            write(&cairo, 0xe427, 0x0022_dbe0),
+            Ok(text("Defend the station's MAC-gun from Covenant boarders."))
+        );
+        let armory = coop_panel(1, 101);
+        assert_eq!(write(&armory, 0xe426, 0x0022_db96), Ok(text("Armory")));
+
+        // A multiplayer map (no campaign) and a map with no row write nothing,
+        // where `mapname` would fall back to the multiplayer list.
+        for m in [coop_panel(u32::MAX, 20), coop_panel(1, 40)] {
+            assert_eq!(write(&m, 0xe426, 0x0022_db96), Ok(Vec::new()));
+            assert_eq!(write(&m, 0xe427, 0x0022_dbe0), Ok(Vec::new()));
+        }
+        // No session at all, and an unreadable language, draw nothing.
+        let mut none = coop_panel(1, 105);
+        none.0.insert(SESSION_ON & !3, 0);
+        assert_eq!(write(&none, 0xe426, 0x0022_db96), Ok(Vec::new()));
+        let mut language = coop_panel(1, 105);
+        language.0.insert(LANGUAGE, 9);
+        assert!(write(&language, 0xe426, 0x0022_db96).is_err(), "language 9 is not read");
+    }
+
+    #[test]
+    fn the_coop_difficulty_names_the_sessions_difficulty() {
+        let ids = [0x0400_028e, 0x0600_00b8, 0x0600_028f, 0x0900_0290];
+        let labels = ["Easy", "Normal", "Heroic", "Legendary"];
+        let mut m = locale(&ids, &labels);
+        in_game(&mut m, 0);
+        for (difficulty, label) in labels.iter().enumerate() {
+            m.0.insert(0x4_0000 + SESSION_DIFFICULTY, difficulty as u32);
+            assert_eq!(write(&m, 0xe428, 0x0022_dc2a), Ok(text(label)), "difficulty {difficulty}");
+        }
+        // Any other value, and no session, are Normal.
+        for difficulty in [4u32, 0xffff] {
+            m.0.insert(0x4_0000 + SESSION_DIFFICULTY, difficulty);
+            assert_eq!(write(&m, 0xe428, 0x0022_dc2a), Ok(text("Normal")));
+        }
+        m.0.insert(SESSION_ON & !3, 0);
+        assert_eq!(write(&m, 0xe428, 0x0022_dc2a), Ok(text("Normal")), "no session");
     }
 
     #[test]
