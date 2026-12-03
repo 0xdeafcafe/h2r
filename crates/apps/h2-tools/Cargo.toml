@@ -1,6 +1,6 @@
 [package]
 name = "h2-tools"
-description = "The h2-tools binary: the offline map, tag and script tools `h2 <tool>` runs, linked without the game (docs/apps/h2-tools/cli-tools.md)"
+description = "Offline map, tag and script commands forwarded by h2 (docs/apps/h2-tools/cli-tools.md)"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
@@ -10,8 +10,7 @@ publish = false
 name = "h2-tools"
 path = "src/main.rs"
 
-# Only crates that read or write map, tag, script and disc files: no
-# runtime, renderer, audio or agent server (docs/apps/h2-tools/cli-tools.md).
+# Map, tag, script and disc tools. See docs/apps/h2-tools/cli-tools.md.
 [dependencies]
 anyhow.workspace = true
 # The default disc, disc maps and no-clobber output, shared with h2.
@@ -26,6 +25,11 @@ tags.workspace = true
 xiso.workspace = true
 xbe.workspace = true
 hs.workspace = true
+# `h2 sound`: codecs for extracted snd! permutations, with no host device.
+asf = { path = "../../formats/asf" }
+audio = { path = "../../platform/audio", default-features = false }
+sound-clips = { path = "../../platform/sound-clips" }
+wma = { path = "../../platform/wma" }
 shaders = { path = "../../formats/shaders" }
 # `h2 extract-shaders`: the corpus's content hashes.
 sha2.workspace = true
@@ -33,7 +37,7 @@ serde_json.workspace = true
 # `h2 firefight kit` (docs/formats/firefight/firefight.md).
 firefight-kit = { path = "../../tools/firefight-kit" }
 # `h2 testmap`, `h2 firefight kit --probe`, `h2 forge build|check`.
-scenario-edit = { path = "../../tools/scenario-edit" }
+scenario-edit = { path = "../../tools/scenario-edit", default-features = false }
 forge-doc.workspace = true
 forge-build.workspace = true
 # `h2 hud preview` and `h2 hud sheet` (docs/tools/hud-kit/hud-kit.md).

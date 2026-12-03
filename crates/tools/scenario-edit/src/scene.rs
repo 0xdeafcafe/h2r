@@ -1,7 +1,7 @@
 //! What the viewport draws when the map's art is at hand: the structure
 //! BSP textured with each shader's base map, and the placed objects' render
 //! models, read from the user's own map at run time. UI-free and GPU-free;
-//! [`crate::render::Viewport::set_scene`] uploads it.
+//! `crate::render::Viewport::set_scene` uploads it.
 //!
 //! - The base map of a shader is the first bitmap of its compiled
 //!   postprocess whose tag name reads as diffuse ([`bitmap_role`]), the
@@ -193,7 +193,7 @@ pub fn template_emits(template: &str) -> bool {
     lower.rsplit('\\').next() == Some("illum")
 }
 
-/// A blend state (`native_render::pass_state`, the pass's own
+/// A blend state (`gfx::pass_state`, the pass's own
 /// `ALPHABLENDENABLE`, `SRCBLEND` and `DESTBLEND` as the native renderer
 /// reads them) as the viewport's [`Blend`]; `None` for factors it does not
 /// draw. The pairs are the Live site's (`cli::live_models::blend_of_pass`).
@@ -214,8 +214,8 @@ pub fn blend_of_state(state: &wgpu::BlendState) -> Option<Blend> {
 
 /// How a resolved material composites: the first pass of its first level
 /// of detail that blends in a way [`blend_of_state`] knows, read through
-/// the native renderer's render-state decoder
-/// (`native_render::pass_state::pass_state`, each pass's first
+/// the renderer's shared render-state decoder
+/// (`gfx::pass_state::decode`, each pass's first
 /// implementation). `None` when no pass says.
 pub fn material_blend(material: &tags::material::Material) -> Option<Blend> {
     material
@@ -224,8 +224,15 @@ pub fn material_blend(material: &tags::material::Material) -> Option<Blend> {
         .filter(|l| l.lod == 0)
         .flat_map(|l| &l.passes)
         .filter_map(|p| p.implementations.first())
-        .filter_map(|imp| native_render::pass_state::pass_state(&imp.render_states).ok())
-        .find_map(|state| state.blend.as_ref().and_then(blend_of_state))
+        .filter_map(|imp| {
+            let words = imp.render_states.iter().map(|s| (s.state, s.value));
+            gfx::pass_state::decode(words, gfx::pass_state::Source::Implementation).ok()
+        })
+        .find_map(|state| {
+            gfx::translate::blend_state(&state.render)
+                .as_ref()
+                .and_then(blend_of_state)
+        })
 }
 
 /// Whether a bitmap is an engine one (the `rasterizer` and
@@ -1136,12 +1143,22 @@ impl Image {
     }
 }
 
+/// How much brighter than its stored value a lightmap texel lights. The
+/// game modulates the base map by the lightmap doubled, in gamma space
+/// (D3D8, no sRGB); in linear light that is a factor of 2^2.2.
+pub const LIGHTMAP_SCALE: f32 = 4.595;
+/// Light added to every lightmapped surface, so none is pure black in the
+/// editor. Small: lightmaps are not dark once the viewport reaches the
+/// window intact (`Viewport::ui_view`); 0.22 had been compensating for
+/// a window that showed linear values as encoded ones.
+pub const LIGHTMAP_FILL: f32 = 0.05;
+
 /// The light a lightmap texel (linear) gives, as the scene shader applies
 /// it to a lightmapped surface: doubled in gamma space
-/// ([`crate::render::LIGHTMAP_SCALE`]) plus the faint fill
-/// ([`crate::render::LIGHTMAP_FILL`]).
+/// ([`LIGHTMAP_SCALE`]) plus the faint fill
+/// ([`LIGHTMAP_FILL`]).
 pub fn lightmap_light(texel: [f32; 3]) -> [f32; 3] {
-    texel.map(|c| c * crate::render::LIGHTMAP_SCALE + crate::render::LIGHTMAP_FILL)
+    texel.map(|c| c * LIGHTMAP_SCALE + LIGHTMAP_FILL)
 }
 
 /// The scenario's sky as the viewport draws it: its render model in
@@ -2613,14 +2630,17 @@ mod tests {
         assert!(close3(a.direction, sun_direction(std::f32::consts::FRAC_PI_2, std::f32::consts::FRAC_PI_4)));
         assert!(!close3(b.direction, a.direction));
         assert_eq!((before.fog.unwrap().density, after.fog.unwrap().density), (0.25, 0.75));
-        // The viewport's words follow: the sun's xy turns from +x to +y.
-        let (ub, ua) = (
-            crate::render::AtmosphereUniforms::of(&before),
-            crate::render::AtmosphereUniforms::of(&after),
-        );
-        assert!(ub.sun[0] > 0.5 && ub.sun[1].abs() < 1e-4, "{:?}", ub.sun);
-        assert!(ua.sun[1] > 0.5 && ua.sun[0].abs() < 1e-4, "{:?}", ua.sun);
-        assert_eq!(ua.fog_color[3], 0.75);
+        #[cfg(feature = "native-preview")]
+        {
+            // The viewport's words follow: the sun's xy turns from +x to +y.
+            let (ub, ua) = (
+                crate::render::AtmosphereUniforms::of(&before),
+                crate::render::AtmosphereUniforms::of(&after),
+            );
+            assert!(ub.sun[0] > 0.5 && ub.sun[1].abs() < 1e-4, "{:?}", ub.sun);
+            assert!(ua.sun[1] > 0.5 && ua.sun[0].abs() < 1e-4, "{:?}", ua.sun);
+            assert_eq!(ua.fog_color[3], 0.75);
+        }
     }
 
     /// No sky that decodes: the caller keeps the scene's atmosphere.
@@ -2673,7 +2693,7 @@ mod tests {
         // Clamped at the edges.
         assert!(close3(img.sample_linear([-3.0, 9.0]), [0.0; 3]));
         let lit = lightmap_light([0.5; 3]);
-        let want = 0.5 * crate::render::LIGHTMAP_SCALE + crate::render::LIGHTMAP_FILL;
+        let want = 0.5 * LIGHTMAP_SCALE + LIGHTMAP_FILL;
         assert!(close3(lit, [want; 3]));
     }
 

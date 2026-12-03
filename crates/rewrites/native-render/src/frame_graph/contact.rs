@@ -14,7 +14,7 @@ use frame_types::{Slot, SlotAt};
 use gfx::external::{ExternalAttachments, ExternalEncoded};
 
 use super::{Cameras, guest_rect, nothing, texel_viewport};
-use crate::contact_ao::{ContactAo, ContactView, PASSES};
+use crate::contact_ao::{ContactAo, ContactView, PASSES, Pipes};
 use crate::program::ViewInputs;
 use crate::stage::{FrameOp, Stage, StageWork};
 
@@ -55,7 +55,12 @@ pub(crate) fn anchors(ops: &[FrameOp]) -> Vec<(usize, u8)> {
 
 /// The occlusion stage of each game view that has a base layer and an
 /// object, by the index of the op it follows.
-pub(crate) fn plan(ops: &[FrameOp], cameras: &Cameras, scene: &Arc<FrameScene>) -> Vec<(usize, SlotAt, Box<dyn Stage>)> {
+pub(crate) fn plan(
+    ops: &[FrameOp],
+    cameras: &Cameras,
+    scene: &Arc<FrameScene>,
+    pipes: Option<&Arc<Pipes>>,
+) -> Vec<(usize, SlotAt, Box<dyn Stage>)> {
     let mut out: Vec<(usize, SlotAt, Box<dyn Stage>)> = Vec::new();
     for (index, view) in anchors(ops) {
         let Some(v) = scene.views.iter().find(|v| v.key.kind == frame_scene::ViewKind::Game && v.key.view == view) else {
@@ -67,7 +72,11 @@ pub(crate) fn plan(ops: &[FrameOp], cameras: &Cameras, scene: &Arc<FrameScene>) 
         if contact.spheres.is_empty() {
             continue;
         }
-        out.push((index, SlotAt { slot: Slot::Opaque, view }, Box::new(ContactStage { view: contact, rect })));
+        out.push((
+            index,
+            SlotAt { slot: Slot::Opaque, view },
+            Box::new(ContactStage { view: contact, rect, pipes: pipes.cloned() }),
+        ));
     }
     out
 }
@@ -85,11 +94,20 @@ fn shared_for(device: &wgpu::Device) -> Arc<Mutex<ContactAo>> {
     made
 }
 
+/// Both passes use the frame graph's colour format. The pair is pinned
+/// across both stereo eyes and their scope walks.
+pub(super) fn frame_override(device: &wgpu::Device) -> Option<Arc<Pipes>> {
+    let ao = shared_for(device);
+    let mut ao = ao.lock().unwrap_or_else(|e| e.into_inner());
+    ao.frame_override(device, super::targets::COLOUR_FORMAT)
+}
+
 /// One view's occlusion.
 struct ContactStage {
     view: ContactView,
     /// The view's rectangle in the game's pixels.
     rect: (u32, u32, u32, u32),
+    pipes: Option<Arc<Pipes>>,
 }
 
 impl Stage for ContactStage {
@@ -101,7 +119,16 @@ impl Stage for ContactStage {
         let rect = texel_viewport(self.rect, t.size);
         let ao = shared_for(&t.device);
         let mut ao = ao.lock().unwrap_or_else(|e| e.into_inner());
-        let Some(commands) = ao.encode(&t.device, &t.color, t.color_format, &t.depth, t.size, rect, &self.view) else {
+        let Some(commands) = ao.encode_with(
+            &t.device,
+            &t.color,
+            t.color_format,
+            &t.depth,
+            t.size,
+            rect,
+            &self.view,
+            self.pipes.as_deref(),
+        ) else {
             return StageWork::Encoded(nothing());
         };
         StageWork::Encoded(ExternalEncoded { ranges: 0, draws: PASSES, passes: PASSES, commands })

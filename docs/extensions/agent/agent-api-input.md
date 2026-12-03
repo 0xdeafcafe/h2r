@@ -726,6 +726,23 @@ Types `VrScaleReply`, `VrScaleSetParams` in
 `crates/extensions/agent-proto/src/vr.rs`; the methods in
 `crates/extensions/game/src/head_look_glue.rs`.
 
+#### `vr.projection` live headset projection
+
+| Method | Access | Params |
+|---|---|---|
+| `vr.projection` | Read | none |
+| `vr.projection.set` | Act | `{overscan_degrees}` in the range 0 to 30 or `{reset: true}` |
+| `vr.projection.reload` | Act | `{generation}`, a positive local development module generation, on macOS |
+| `vr.projection.revert` | Act | `{generation}`, the previous generation or 0 for stock |
+
+All four methods return `overscan_degrees`, `active_generation`,
+`previous_generation`, `applied_generation`, `applied_overscan_degrees`,
+`last_error` and `reload_enabled`. The applied fields come from the latest
+accepted immersive pose and are null before the producer posts a pose.
+
+Use [Live projection](../game/vr-head-look.md#live-projection) to build
+and reload a development artifact.
+
 #### `input.lightbar`: PlayStation controller colours
 
 The lightbar methods are available in player runs with XAPI input. They

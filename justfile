@@ -46,21 +46,25 @@ mac *args:
     h2_iso
     cargo h2 build "$iso"
 
-# Play on this Mac (h2 play), installing the map pack if given [iso= mappack=]
+# Play on this Mac, reusing the image and Cargo target [iso= mappack= out= profile= perf= timings=]
 [group('mac')]
 mac-play *args:
     #!/usr/bin/env bash
     set -euo pipefail
     . scripts/just.sh
-    h2_args "iso mappack" "$@"
+    h2_args "iso mappack out profile perf timings" "$@"
+    h2_mac_play_args
     h2_iso
     h2_mappack
     # h2 play installs mappack.iso from beside the disc by itself; one kept
     # elsewhere is imported into the same data root first.
     if [ -n "$mappack" ] && [ "$(dirname "$mappack")" != "$(dirname "$iso")" ]; then
-      cargo h2 import-mappack "$mappack" --disc "$iso"
+      "${play_cargo[@]}" -- import-mappack "$mappack" --disc "$iso"
     fi
-    cargo h2 play "$iso"
+    if [ -n "${out:-}" ]; then
+      exec "${play_cargo[@]}" -- play "$iso" --out "$out"
+    fi
+    exec "${play_cargo[@]}" -- play "$iso"
 
 # Install the macOS app and register the Live website's join links [iso=]
 [group('mac')]

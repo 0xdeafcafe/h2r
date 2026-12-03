@@ -25,7 +25,7 @@ pathfind = { path = "../../formats/pathfind" }
 
 [dev-dependencies]
 # The invented textured map (one cluster, a local raw block).
-scenario-edit = { path = "../scenario-edit" }
+scenario-edit = { path = "../scenario-edit", default-features = false }
 # The converter's visibility check, the oracle for a grown section's code
 # and table.
 h1convert = { path = "../h1convert" }

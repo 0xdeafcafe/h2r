@@ -720,6 +720,8 @@ const PLAYER_ACT_METHODS: &[&str] = &[
     "flight.start", "flight.stop", "trace.start", "trace.stop", "collision.sources.clear",
     "guest.watch", "cheat.set", "ui.input", "ui.press", "ui.attract", "ui.audit", "ui.campaign",
     "ui.lobby_options", "live.close", "live.join.open", "profile.sample.start", "profile.sample.stop",
+    agent_proto::method::VR_PROJECTION_SET, agent_proto::method::VR_PROJECTION_RELOAD,
+    agent_proto::method::VR_PROJECTION_REVERT,
 ];
 
 /// Why a call is not made on the player's game without `--act`; `None` when
@@ -1205,13 +1207,24 @@ mod tests {
         }
         for call in [
             "status", "methods", "count team", "query {}", "session.wait {}", "render.stats",
-            "world.object x", "counters", "ui", "frame draws", "watch", "capture 30",
+            "world.object x", "counters", "ui", "frame draws", "watch", "capture 30", "vr.projection",
         ] {
             assert!(player_refusal(&w(call)).is_none(), "{call}");
         }
         let act = |json: &str| parse(json).map(|_| ());
         assert!(act(r#"{"cmd":"player_agent","args":["pause"]}"#).is_err());
         assert!(act(r#"{"cmd":"player_agent","args":["pause"],"act":true}"#).is_ok());
+        for (method, params) in [
+            ("vr.projection.set", r#"{"overscan_degrees":20}"#),
+            ("vr.projection.reload", r#"{"generation":1}"#),
+            ("vr.projection.revert", r#"{"generation":0}"#),
+        ] {
+            let mut request = serde_json::json!({"cmd": "player_agent", "args": [method, params]});
+            let error = act(&request.to_string()).unwrap_err().to_string();
+            assert!(error.contains("add --act"), "{method}: {error}");
+            request["act"] = true.into();
+            assert!(act(&request.to_string()).is_ok(), "{method}");
+        }
         assert!(act(r#"{"cmd":"player_agent","args":["status"],"pid":4001}"#).is_ok());
         assert!(act(r#"{"cmd":"games"}"#).is_ok());
     }

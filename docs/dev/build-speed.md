@@ -29,6 +29,9 @@ further down.
 
 `cargo run --profile play -p cli -- play <iso>` builds an optimised `h2` that is incremental and split into 256 codegen units (`[profile.play]` in `Cargo.toml`). A one-line change in a large crate such as `game` recompiles only the units it touches. Frame-time numbers still come from release builds on the lab.
 
+The [build iteration plan](build-iteration-plan.md) covers matched edit timings,
+crate dependency changes and live reload.
+
 ### Boot check
 
 `scripts/boot-check [seconds] [level]` boots the windowed game (at the main menu, or straight into `level`, e.g. `05b_deltatowers`) on the fast tier and reports the first crash:

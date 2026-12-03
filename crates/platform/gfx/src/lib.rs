@@ -47,6 +47,7 @@ pub mod external;
 pub mod format;
 pub mod guest_program;
 pub mod guest_projection;
+pub mod pass_state;
 #[cfg(feature = "gpu")]
 pub mod options;
 #[cfg(feature = "gpu")]

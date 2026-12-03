@@ -110,7 +110,7 @@ pub fn available() -> bool {
 /// immersive eye read is pipelined (`native_render::Renderer::read_eyes_async`),
 /// so this runs on the `gfx-readback` worker a frame or so after the
 /// draw, never on the render thread; the draw it answers is
-/// `immersive::last_drawn` for the duration. A frame nobody waits on stops
+/// `immersive::answered_draw` for the duration. A frame nobody waits on stops
 /// here; a failed readback (including a full ring: the encoder is behind)
 /// is dropped.
 pub fn frame(result: ReadbackResult) {
@@ -179,41 +179,25 @@ pub fn profile() -> Profile {
 /// frames across the gap recovers at once.
 const GAP: Duration = Duration::from_millis(250);
 
-/// The poses the headset posted lately, newest last, each with the time
-/// the game received it. A frame's record carries the pose the frame
-/// was drawn from, found by id ([`next_record`]): the newest one at the
-/// time the readback returns is a later pose than the draw used when a
-/// post landed in between, and the headset reprojects from the record.
-static POSES: Mutex<VecDeque<(crate::render_record::ImmersivePose, Instant)>> =
-    Mutex::new(VecDeque::new());
 static FRAME_ID: AtomicU64 = AtomicU64::new(1);
-/// The poses kept: about a second at the headset's 72 Hz sample.
-const POSE_HISTORY: usize = 96;
 
-/// Latches the pose the frames from now on are drawn from.
-pub fn latch_pose(pose: crate::render_record::ImmersivePose) {
-    let mut poses = POSES.lock().unwrap_or_else(|e| e.into_inner());
-    if poses.len() >= POSE_HISTORY {
-        poses.pop_front();
+/// Convert the draw's immutable LOCAL-space sample to the headset's wire record.
+#[cfg(feature = "gpu")]
+pub(crate) fn record_pose(pose: native_render::immersive::ImmersivePose) -> crate::render_record::ImmersivePose {
+    use crate::render_record::{EyeView, ImmersivePose, Pose};
+    ImmersivePose {
+        pose_id: pose.id,
+        epoch: pose.epoch,
+        time_ns: pose.time,
+        head: Pose { pos: pose.head.1, quat: pose.head.0 },
+        eyes: pose.eyes.map(|(quat, pos, [left, right, up, down])| EyeView {
+            pose: Pose { quat, pos },
+            left,
+            right,
+            up,
+            down,
+        }),
     }
-    poses.push_back((pose, Instant::now()));
-}
-
-/// The pose the draw behind the frame being fed used: the held one with
-/// the id and epoch the renderer latched, else the newest (a build with
-/// no renderer, or a pose older than the history). With when the game
-/// received it.
-fn pose_drawn(drawn: Option<(u32, u64)>) -> Option<(crate::render_record::ImmersivePose, Instant)> {
-    let poses = POSES.lock().unwrap_or_else(|e| e.into_inner());
-    drawn
-        .and_then(|(epoch, id)| {
-            poses
-                .iter()
-                .rev()
-                .find(|(p, _)| p.epoch == epoch && p.pose_id == id)
-        })
-        .or(poses.back())
-        .copied()
 }
 
 /// The render record for the frame being fed: a fresh frame id, the
@@ -226,10 +210,17 @@ fn next_record(
 ) -> (crate::render_record::RenderRecord, Option<Instant>, Option<Instant>) {
     use crate::render_record::{Mode, Rect, RenderRecord};
     #[cfg(feature = "gpu")]
-    let drawn = native_render::immersive::last_drawn();
+    let (pose, pose_at, drawn_at, flat) = native_render::immersive::answered_draw().map_or(
+        (None, None, None, false),
+        |draw| (
+            Some(record_pose(draw.sample.local_pose)),
+            Some(draw.sample.received_at),
+            Some(draw.at),
+            draw.cinematic,
+        ),
+    );
     #[cfg(not(feature = "gpu"))]
-    let drawn: Option<(u32, u64, Instant, bool)> = None;
-    let held = pose_drawn(drawn.map(|(epoch, id, _, _)| (epoch, id)));
+    let (pose, pose_at, drawn_at, flat) = (None, None, None, false);
     let half = (size.0 / 2) as u16;
     let high = size.1 as u16;
     let record = RenderRecord {
@@ -237,22 +228,19 @@ fn next_record(
         // A cinematic or the main menu (drawn flat, the game's camera)
         // goes on the floating screen: a world-locked stereo screen, not
         // a picture fixed to the face.
-        mode: if held.is_some()
-            && profile() == Profile::Immersive
-            && !drawn.is_some_and(|(_, _, _, flat)| flat)
-        {
+        mode: if pose.is_some() && profile() == Profile::Immersive && !flat {
             Mode::Immersive
         } else {
             Mode::Floating
         },
-        pose: held.map(|(pose, _)| pose).unwrap_or_default(),
+        pose: pose.unwrap_or_default(),
         rects: [
             Rect { x: 0, y: 0, w: half, h: high },
             Rect { x: half, y: 0, w: half, h: high },
         ],
         hud: false,
     };
-    (record, held.map(|(_, at)| at), drawn.map(|(_, _, at, _)| at))
+    (record, pose_at, drawn_at)
 }
 
 /// The HUD layer's rows the readback being answered carries
@@ -1533,20 +1521,24 @@ mod tests {
         assert_eq!(kept[0].bytes, newer);
     }
 
+    #[cfg(feature = "gpu")]
     #[test]
-    fn a_frame_is_drawn_from_the_pose_its_draw_latched() {
-        use crate::render_record::ImmersivePose;
-        let pose = |id| ImmersivePose { pose_id: id, epoch: 1, ..Default::default() };
-        latch_pose(pose(10));
-        latch_pose(pose(11));
-        latch_pose(pose(12));
-        // The draw latched 11; 12 arrived while the readback ran.
-        assert_eq!(pose_drawn(Some((1, 11))).expect("held").0.pose_id, 11);
-        // One the history never had, or none: the newest.
-        assert_eq!(pose_drawn(Some((1, 3))).expect("held").0.pose_id, 12);
-        assert_eq!(pose_drawn(None).expect("held").0.pose_id, 12);
-        // Another epoch's id 11 is not this one.
-        assert_eq!(pose_drawn(Some((2, 11))).expect("held").0.pose_id, 12);
+    fn a_stream_record_uses_the_draws_local_space_and_asymmetric_fovs() {
+        let local = native_render::immersive::ImmersivePose {
+            epoch: 7,
+            id: 6,
+            time: 5,
+            head: ([0.0, 0.0, 0.0, 1.0], [1.0, 2.0, 3.0]),
+            eyes: [
+                ([0.0, 0.0, 0.0, 1.0], [1.01, 2.0, 3.0], [-0.8, 0.7, 0.6, -0.9]),
+                ([0.0, 0.0, 0.0, 1.0], [1.04, 2.0, 3.0], [-0.7, 0.9, 0.4, -0.6]),
+            ],
+        };
+        let record = record_pose(local);
+        assert_eq!((record.epoch, record.pose_id, record.time_ns), (7, 6, 5));
+        assert_eq!(record.head.pos, [1.0, 2.0, 3.0]);
+        assert_eq!((record.eyes[0].left, record.eyes[1].left), (-0.8, -0.7));
+        assert_eq!((record.eyes[0].down, record.eyes[1].down), (-0.9, -0.6));
     }
 
     #[test]

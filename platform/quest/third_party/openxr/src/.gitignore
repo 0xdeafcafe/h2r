@@ -7,3 +7,10 @@ xr_generated_dispatch_table.*
 xr_generated_utilities.*
 loader/xr_generated_loader.*
 doc/
+
+# h2quest carries the release's generated loader sources and linker script.
+!xr_generated_dispatch_table.c
+!xr_generated_dispatch_table.h
+!loader/xr_generated_loader.cpp
+!loader/xr_generated_loader.hpp
+!loader/openxr-loader.map

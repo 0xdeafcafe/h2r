@@ -27,15 +27,23 @@ under it puts the screen in the room rather than in a void.
 
 ## Building
 
-The app has no Java code, so neither has its build: `build.sh` compiles
-with the NDK's clang through CMake and packages with aapt2, zipalign
-and apksigner - no Gradle, no JVM (the one Java-shaped thing is the
-debug keystore at `~/.android/debug.keystore`):
+`build.sh` compiles with the NDK's clang through CMake and Ninja. The
+Android SDK packages the app and signs it with `~/.android/debug.keystore`.
 
 ```sh
 ANDROID_HOME=~/Library/Android/sdk platform/quest/build.sh
 adb install -r platform/quest/app/build/manual/h2quest.apk
 ```
+
+The native build keeps its CMake and Ninja outputs under `app/build/manual`
+for each toolchain configuration. Packaging stages a candidate beside the
+published APK and replaces it only after signature verification. The last
+published APK stays available when a build or signing step fails.
+
+The vendored OpenXR loader uses the generated headers and sources from
+Khronos OpenXR SDK `release-1.0.34`. The Android linker map also exports
+`xrInitializeLoaderKHR` for the app's native activity bootstrap.
+[Khronos SDK release](https://github.com/KhronosGroup/OpenXR-SDK/tree/release-1.0.34)
 
 `platform/quest/shot.sh <dir> [name]` pulls a screenshot of what the
 headset shows (the capture service `com.oculus.metacam`) into `<dir>`;

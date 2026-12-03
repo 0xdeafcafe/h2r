@@ -10,7 +10,7 @@
 //! the hands read `None`, so nothing aims from a hand that is not there.
 //!
 //! Poses are in the recentred frame (the same `unorigin` the head takes,
-//! `head_pose_server::recentred`); the producer applies it before [`set`].
+//! `head_pose_server::recentred_hands`); the producer applies it before [`set`].
 //! Quaternions are `[x, y, z, w]`, positions metres, `hands[0]` left.
 
 use serde::{Deserialize, Serialize};

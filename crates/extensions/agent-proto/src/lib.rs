@@ -71,6 +71,7 @@ pub use pad::{AtTick, Now, PAD_BUTTONS, PadParams, PadStep};
 pub use vr::{
     VrAimPoint, VrAngles, VrCaptureParams, VrCaptureReply, VrEye, VrEyeCamera, VrFrame, VrGates, VrGun, VrHand,
     VrHandsReply, VrHandsSetParams, VrInstance, VrPad, VrPose, VrPoseSetParams, VrPoseSetReply, VrRigHand,
+    VrProjectionGeneration, VrProjectionReply, VrProjectionSetParams,
     VrRigParams, VrRigReply, VrScaleReply, VrScaleSetParams,
 };
 pub use render_effects::{RenderEffect, RenderEffects, RenderEffectsParams};
@@ -397,6 +398,10 @@ pub mod method {
     pub const VR_SCALE: &str = "vr.scale";
     /// Set the VR world scale, clamped to 0.5 to 2 ([`crate::VrScaleSetParams`]).
     pub const VR_SCALE_SET: &str = "vr.scale.set";
+    pub const VR_PROJECTION: &str = "vr.projection";
+    pub const VR_PROJECTION_SET: &str = "vr.projection.set";
+    pub const VR_PROJECTION_RELOAD: &str = "vr.projection.reload";
+    pub const VR_PROJECTION_REVERT: &str = "vr.projection.revert";
     /// Arm a sequence of headless display presents, including in-between frames.
     pub const RENDER_CAPTURE_CLIP: &str = "render.capture_clip";
     /// Read the number of display frames written by a clip capture.

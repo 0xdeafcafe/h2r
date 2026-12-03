@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# Build and publish one immutable generation of the development XR module.
+set -euo pipefail
+
+generation=${1:-}
+if [[ $# != 1 || ! "$generation" =~ ^[1-9][0-9]{0,9}$ ]] || (( generation > 4294967295 )); then
+    echo "usage: scripts/build-xr-projection <generation 1..4294967295>" >&2
+    exit 2
+fi
+case "${H2_XR_PROJECTION_DIR:-}" in
+    /*) output="$H2_XR_PROJECTION_DIR" ;;
+    *) echo "H2_XR_PROJECTION_DIR must be an absolute local directory" >&2; exit 2 ;;
+esac
+if [[ "$(uname -s)" != Darwin ]]; then
+    echo "The development XR module builds on macOS." >&2
+    exit 2
+fi
+
+root="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$root"
+mkdir -p "$output"
+published="$output/xr-projection-$generation.dylib"
+if [[ -e "$published" ]]; then
+    echo "Generation $generation already exists. Use a new generation." >&2
+    exit 2
+fi
+candidate="$(mktemp "$output/.xr-projection.XXXXXXXX")"
+trap 'rm -f "$candidate"' EXIT
+# Build this dependency-free module with the workspace's rustc version.
+channel="$(sed -n 's/^channel = "\([^"]*\)".*/\1/p' rust-toolchain.toml)"
+if command -v rustc >/dev/null && [[ "$(rustc --version | awk '{print $2}')" == "$channel" ]]; then
+    compiler=(rustc)
+elif command -v rustup >/dev/null; then
+    compiler=(rustup run "$channel" rustc)
+else
+    echo "The XR module needs rustc $channel from rust-toolchain.toml." >&2
+    exit 2
+fi
+"${compiler[@]}" --edition=2024 --crate-name h2_xr_projection --crate-type=cdylib -C opt-level=2 \
+    crates/platform/xr-projection/src/module.rs -o "$candidate"
+codesign --force --sign - "$candidate"
+codesign --verify "$candidate"
+# A hard link publishes on the same filesystem and fails if another
+# builder has already published this generation.
+ln "$candidate" "$published"
+printf '%s\n' "$published"

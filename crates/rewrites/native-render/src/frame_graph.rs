@@ -270,6 +270,7 @@ fn graph_stages(
     cameras: &Cameras,
     scene: &std::sync::Arc<FrameScene>,
     options: &RenderOptions,
+    contact_pipes: Option<&std::sync::Arc<crate::contact_ao::Pipes>>,
 ) -> HashMap<usize, Vec<(SlotAt, Box<dyn Stage>)>> {
     let mut after: HashMap<usize, Vec<(SlotAt, Box<dyn Stage>)>> = HashMap::new();
     let mut add = |stages: Vec<(usize, SlotAt, Box<dyn Stage>)>| {
@@ -279,7 +280,7 @@ fn graph_stages(
     };
     // Contact occlusion follows the base layers, before the additive ones.
     if options.ambient_occlusion == AmbientOcclusion::Contact {
-        add(contact::plan(ops, cameras, scene));
+        add(contact::plan(ops, cameras, scene, contact_pipes));
     }
     add(reflections::plan(ops, cameras, *options, reflections::march()));
     add(shadows::plan(ops, cameras, scene, options.shadows));
@@ -873,7 +874,9 @@ pub(crate) fn walk(
     options: RenderOptions,
     source: gfx::timing::Source,
 ) -> (FrameReport, Option<gfx::timing::ActiveFrame>) {
-    walk_with(gpu, targets, frame, cameras, options, source)
+    let contact_pipes = (options.ambient_occlusion == AmbientOcclusion::Contact)
+        .then(|| contact::frame_override(gpu.device)).flatten();
+    walk_with(gpu, targets, frame, cameras, options, source, contact_pipes.as_ref())
 }
 
 /// Draws `frame` once per eye (the stereo draw, [`crate::stereo`]): the
@@ -904,11 +907,14 @@ pub(crate) fn walk_eyes(
     immersive: Option<&crate::immersive::ImmersivePose>,
     source: gfx::timing::Source,
 ) -> (FrameReport, Option<gfx::timing::ActiveFrame>) {
+    let contact_pipes = (options.ambient_occlusion == AmbientOcclusion::Contact)
+        .then(|| contact::frame_override(gpu.device)).flatten();
+    let contact_pipes = contact_pipes.as_ref();
     crate::immersive::set_layered(crate::immersive::Layered::NONE);
     let Some((view, camera)) = cameras.views.first().copied() else {
         let [left, right] = eyes;
-        walk_with(gpu, left, frame, cameras, options, gfx::timing::Source::Private);
-        return walk_with(gpu, right, frame, cameras, options, source);
+        walk_with(gpu, left, frame, cameras, options, gfx::timing::Source::Private, contact_pipes);
+        return walk_with(gpu, right, frame, cameras, options, source, contact_pipes);
     };
     let mut report = None;
     let pair = match immersive {
@@ -977,11 +983,11 @@ pub(crate) fn walk_eyes(
         // the caller's source, so the frame's timing is the last eye's.
         let eye_source = if n == 0 { gfx::timing::Source::Private } else { source };
         crate::immersive::set_walk_camera(Some(eye));
-        report = Some(walk_with(gpu, targets, frame, &table_of(eye), options, eye_source));
+        report = Some(walk_with(gpu, targets, frame, &table_of(eye), options, eye_source, contact_pipes));
         if let Some(ring) = scopes[n] {
             let zoomed = ring.camera(&eye);
             crate::immersive::set_walk_camera(Some(zoomed));
-            draw_scope(gpu, targets, scope, frame, &table_of(zoomed), options, &ring);
+            draw_scope(gpu, targets, scope, frame, &table_of(zoomed), options, &ring, contact_pipes);
         }
     }
     crate::immersive::set_walk_camera(None);
@@ -1035,11 +1041,12 @@ fn draw_scope(
     cameras: &Cameras,
     options: RenderOptions,
     ring: &crate::immersive::Scope,
+    contact_pipes: Option<&std::sync::Arc<crate::contact_ao::Pipes>>,
 ) {
     let scale = eye.scale();
     let scratch = gear.targets.get_or_insert_with(|| Targets::new(scale));
     scratch.set_scale(scale);
-    walk_with(gpu, scratch, frame, cameras, options, gfx::timing::Source::Private);
+    walk_with(gpu, scratch, frame, cameras, options, gfx::timing::Source::Private, contact_pipes);
     let (Some(src), Some(dst)) = (scratch.get(gpu.device, TargetRef::SceneColour), eye.get(gpu.device, TargetRef::SceneColour)) else {
         return;
     };
@@ -1065,6 +1072,7 @@ fn walk_with(
     cameras: &Cameras,
     options: RenderOptions,
     source: gfx::timing::Source,
+    contact_pipes: Option<&std::sync::Arc<crate::contact_ao::Pipes>>,
 ) -> (FrameReport, Option<gfx::timing::ActiveFrame>) {
     // A value whose stage is not built is named, never drawn as retail.
     if let Some(what) = options.unbuilt() {
@@ -1078,7 +1086,7 @@ fn walk_with(
     targets.set_shadow_floor(if options.cones_shadowed() { floor.max(crate::cone_shadows::FLASHLIGHT_FACTOR) } else { floor });
     let Frame { scene, ops, observe, .. } = frame;
     let observer = observe.take().map(|make| make(scene.id, options));
-    let mut extra = graph_stages(ops, cameras, scene, &options);
+    let mut extra = graph_stages(ops, cameras, scene, &options, contact_pipes);
     let view = |slot: SlotAt, size: (u32, u32)| view_inputs(cameras, slot, size);
     let mut walk = Walk::new(gpu, targets, options, scene.id, observer, source);
     // Vibey chooses its lights from every view's candidates, as the stages

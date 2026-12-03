@@ -18,7 +18,7 @@ serde_json.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
-scenario-edit = { path = "../../tools/scenario-edit" }
+scenario-edit = { path = "../../tools/scenario-edit", default-features = false }
 
 [lints]
 workspace = true

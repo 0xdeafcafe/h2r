@@ -66,6 +66,15 @@ fn install_overrides(agent: &agent::Agent, watch: bool) {
     declare_pass_toggles(hub);
     declare_structure_toggles(hub);
     declare_light_toggles(hub);
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        use native_render::contact_ao::{OVERRIDE_FILE, install_reload};
+        hub.declare_native_shader(OVERRIDE_FILE);
+        install_reload(
+            |seen| hot_render::global().native_candidate(OVERRIDE_FILE, seen),
+            |request, result| hot_render::global().report_native(OVERRIDE_FILE, request, result),
+        );
+    }
     agent::hot::add_render_methods(agent, hub);
     if !watch {
         hub.set_dir(Some(agent_proto::hot::default_override_dir()));

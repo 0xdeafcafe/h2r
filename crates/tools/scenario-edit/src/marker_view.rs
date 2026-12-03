@@ -3,7 +3,7 @@
 //! turned into the shared `game_markers` shapes, placed in the world, and
 //! into the triangle and line lists of the layer each belongs to
 //! ([`LayerId::SpawnPoints`], [`LayerId::Flags`], [`LayerId::NetgameItems`],
-//! [`LayerId::Volume`]) for [`crate::render::Viewport::set_layer_overlay`].
+//! [`LayerId::Volume`]) for `crate::render::Viewport::set_layer_overlay`.
 //!
 //! A flag of an unread type keeps its glyph. A modelled item spawner
 //! keeps its model and draws its pad underneath.
@@ -15,10 +15,23 @@ use game_markers::{Area, Form, Item, Kind, Mesh, Palette, Part, Place, Solid, Sp
 use crate::BlockKind;
 use crate::geometry::{Gameplay, Marker, Vec3, cross, normalize, scale, sub};
 use crate::layers::LayerId;
-use crate::render::Vertex;
 use crate::volumes::{VolumeKind, Volumes};
 
 pub use game_markers;
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct Vertex {
+    pub position: [f32; 3],
+    pub normal: [f32; 3],
+    pub color: [f32; 3],
+    /// Straight alpha, interpolated across overlay faces.
+    pub alpha: f32,
+    /// The glyph's centre: the vertex is pushed out from it as the glyph
+    /// grows with distance ([`crate::geometry::glyph_scale`]). Equal to
+    /// `position` for geometry that keeps its size.
+    pub center: [f32; 3],
+}
 
 /// The colour of a selected marker.
 pub const SELECTED: [f32; 3] = [1.0, 1.0, 1.0];

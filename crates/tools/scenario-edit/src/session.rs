@@ -62,11 +62,14 @@ struct Doc {
     /// could be read.
     scene: Option<Arc<Scene>>,
     /// Each BSP's world for the native renderer, read with the scene
-    /// ([`crate::native_view`]), and why any BSP did not load.
+    /// (`crate::native_view`), and why any BSP did not load.
+    #[cfg(feature = "native-preview")]
     native: Arc<Vec<crate::native_view::NativeLoad>>,
+    #[cfg(feature = "native-preview")]
     native_errors: Vec<(usize, String)>,
     /// The placed objects' models for the native renderer: every palette
     /// entry's and every placement's own tag, read with the native world.
+    #[cfg(feature = "native-preview")]
     native_models: Arc<crate::native_view::NativeModels>,
     /// A new map (no disc base): `source.bytes` is its whole unedited file,
     /// and a package saved from it carries that file as its first layer.
@@ -493,6 +496,7 @@ impl Session {
                 &source, name, cache_key, &scenario, &markers, &lit, &mut map, &mut raw,
             )
         });
+        #[cfg(feature = "native-preview")]
         let (native, native_errors, native_models) = if self.build_scenes {
             let mut files = crate::scene::resource_files(&source);
             let (native, errors) = crate::native_view::read_all(&mut map, &mut files);
@@ -547,8 +551,11 @@ impl Session {
             ground_pathfinding: None,
             bot_nav: None,
             scene,
+            #[cfg(feature = "native-preview")]
             native: Arc::new(native),
+            #[cfg(feature = "native-preview")]
             native_errors,
+            #[cfg(feature = "native-preview")]
             native_models: Arc::new(native_models),
             derived: false,
         });
@@ -632,11 +639,13 @@ impl Session {
 
     /// The open map's BSPs for the native renderer (none for a reference
     /// map, or when scenes are not built), shared with the viewport.
+    #[cfg(feature = "native-preview")]
     pub fn native_world(&self) -> Option<&Arc<Vec<crate::native_view::NativeLoad>>> {
         self.doc.as_ref().map(|d| &d.native)
     }
 
     /// The BSPs whose native world did not load, by index, and why.
+    #[cfg(feature = "native-preview")]
     pub fn native_errors(&self) -> &[(usize, String)] {
         self.doc.as_ref().map_or(&[], |d| &d.native_errors)
     }
@@ -644,15 +653,19 @@ impl Session {
     /// The placed objects' models for the native renderer, shared with
     /// the viewport (none for a reference map, or when scenes are not
     /// built).
+    #[cfg(feature = "native-preview")]
     pub fn native_models(&self) -> Option<&Arc<crate::native_view::NativeModels>> {
         self.doc.as_ref().map(|d| &d.native_models)
     }
 
     /// Whether a placement has a drawable model in this map.
     pub fn has_placement_model(&self, marker: &Marker) -> bool {
-        self.scene().is_some_and(|s| s.model_of(marker).is_some())
+        let has_model = self.scene().is_some_and(|s| s.model_of(marker).is_some());
+        #[cfg(feature = "native-preview")]
+        let has_model = has_model
             || (self.native_world().is_some_and(|w| !w.is_empty())
-                && marker.object.is_some_and(|o| self.native_models().is_some_and(|n| n.of(o).is_some())))
+                && marker.object.is_some_and(|o| self.native_models().is_some_and(|n| n.of(o).is_some())));
+        has_model
     }
 
     /// The cached scene of a map, else a new one (cached).
@@ -707,6 +720,7 @@ impl Session {
             (None, None) => Vec::new(),
         };
         self.read_new_objects();
+        #[cfg(feature = "native-preview")]
         self.read_new_models();
         self.markers_rev += 1;
     }
@@ -742,6 +756,7 @@ impl Session {
     /// [`Self::read_new_objects`] reads their collision. Only a map with a
     /// native world reads them; the viewport sees a new
     /// [`Self::native_models`] and uploads it.
+    #[cfg(feature = "native-preview")]
     fn read_new_models(&mut self) {
         let Some(doc) = self.doc.as_mut() else {
             return;

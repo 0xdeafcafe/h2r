@@ -44,7 +44,7 @@ user=${H2_XBOX_USER:-afr}
 symbols=${H2_XBOX_SYMBOLS:-$here/build/symbols}
 # `h2 agent` and the symboliser; tests stand them in.
 agent_cmd=${H2_XBOX_AGENT_CMD:-cargo run -q --release -p cli -- agent}
-symbolize_cmd=${H2_XBOX_SYMBOLIZE_CMD:-cargo run -q --release -p perf --example remote_profile --}
+symbolize_cmd=${H2_XBOX_SYMBOLIZE_CMD:-cargo run -q --release -p perf-cli --example remote_profile --}
 
 agent() {
   # shellcheck disable=SC2086 # the command is words on purpose

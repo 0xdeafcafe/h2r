@@ -4,7 +4,7 @@ Status: Built. Code: `crates/formats/tags/src/sound.rs`. Tests: `crates/formats/
 
 Implementation: `crates/formats/tags/src/sound.rs` (self-contained, hand-written fixed
 codecs; not in `schema.rs`). Export and validation: `h2 sound` in
-`crates/apps/cli/src/sound.rs`. Evidence labels as in [map-format.md](../map/map-format.md):
+`crates/apps/h2-tools/src/sound.rs`. Evidence labels as in [map-format.md](../map/map-format.md):
 **V** verified on the owner's retail disc, **E** corroborated by the engine's
 own code (XBE disassembly), **S** unverified.
 No map bytes, tag names or audio are committed; tests are synthetic.

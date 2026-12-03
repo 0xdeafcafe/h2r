@@ -615,6 +615,7 @@ fn camera_rays_projection_picking_and_planes() {
     assert_eq!(geometry::marker_triangles(&markers[0]).len(), 8);
 }
 
+#[cfg(feature = "native-preview")]
 fn viewport_device() -> Option<(wgpu::Device, wgpu::Queue)> {
     // The process's one headless instance: `cargo test` runs these on
     // threads of one process, and devices of separate instances can compare
@@ -630,6 +631,7 @@ fn viewport_device() -> Option<(wgpu::Device, wgpu::Queue)> {
 }
 
 /// Read the centre pixel of a 64 by 64 test viewport (one aligned row).
+#[cfg(feature = "native-preview")]
 fn viewport_pixel(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
@@ -671,6 +673,7 @@ fn viewport_pixel(
 /// Renders a marker offscreen and reads the centre pixel back. Skipped when
 /// the machine has no wgpu adapter.
 #[test]
+#[cfg(feature = "native-preview")]
 fn viewport_renders_markers_offscreen() {
     let Some((device, queue)) = viewport_device() else {
         return;
@@ -703,6 +706,7 @@ fn viewport_renders_markers_offscreen() {
 /// The two faces of an invented box along the view ray each blend at
 /// quarter opacity when occluded, and at normal opacity in front.
 #[test]
+#[cfg(feature = "native-preview")]
 fn xray_draws_a_box_behind_a_wall_at_quarter_strength() {
     use crate::layers::{LayerId, Layers};
     use crate::render::{OVERLAY_ALPHA, Vertex, Viewport};
@@ -2397,16 +2401,19 @@ fn the_sky_turns_with_the_camera_and_never_comes_nearer() {
 }
 
 /// A box of `half` round the origin, in one batch with texture 0.
+#[cfg(feature = "native-preview")]
 fn sky_box(half: f32) -> crate::scene::Mesh {
     sky_box_at(half, [0.5, 0.5])
 }
 
 /// [`sky_box`] with every vertex at texture coordinates `uv`.
+#[cfg(feature = "native-preview")]
 fn sky_box_at(half: f32, uv: [f32; 2]) -> crate::scene::Mesh {
     sky_box_look(half, uv, &crate::scene::Look::plain(Some(0)))
 }
 
 /// [`sky_box_at`] drawn with `look`.
+#[cfg(feature = "native-preview")]
 fn sky_box_look(half: f32, uv: [f32; 2], look: &crate::scene::Look) -> crate::scene::Mesh {
     let mut mesh = crate::scene::Mesh::default();
     push_sky_box(&mut mesh, half, uv, look, crate::scene::Blend::Opaque);
@@ -2414,6 +2421,7 @@ fn sky_box_look(half: f32, uv: [f32; 2], look: &crate::scene::Look) -> crate::sc
 }
 
 /// Adds a box around the eye to `mesh`, drawn with `look` and `blend`.
+#[cfg(feature = "native-preview")]
 fn push_sky_box(
     mesh: &mut crate::scene::Mesh,
     half: f32,
@@ -2447,6 +2455,7 @@ fn push_sky_box(
 }
 
 /// A 64x64 viewport's centre pixel after [`crate::render::Viewport::render`].
+#[cfg(feature = "native-preview")]
 fn center_pixel(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
@@ -2490,6 +2499,7 @@ fn center_pixel(
 /// coordinates all lie past the picture's bottom edge (`v` 1.25) takes
 /// the bottom row (blue), where repeating would take the top (red).
 #[test]
+#[cfg(feature = "native-preview")]
 fn a_clamped_sky_texture_is_not_repeated() {
     use crate::scene::{Image, Scene, SceneSky};
     let Some((device, queue)) = viewport_device() else { return };
@@ -2532,6 +2542,7 @@ fn a_clamped_sky_texture_is_not_repeated() {
 /// (`u` 0.25) sit on the centre of the detail map's left (white) texel;
 /// at scale 3 (`u` 0.75) on its right (black) one.
 #[test]
+#[cfg(feature = "native-preview")]
 fn a_detail_map_multiplies_the_base_map_at_its_scale() {
     use crate::scene::{Image, Layer, Look, MAX_DETAILS, Scene, SceneSky};
     let Some((device, queue)) = viewport_device() else { return };
@@ -2585,6 +2596,7 @@ fn a_detail_map_multiplies_the_base_map_at_its_scale() {
 }
 
 #[test]
+#[cfg(feature = "native-preview")]
 fn the_sky_model_is_drawn_behind_the_level_wherever_the_eye_is() {
     use crate::scene::{Image, Scene, SceneSky};
     let Some((device, queue)) = viewport_device() else { return };
@@ -2661,6 +2673,7 @@ fn the_sky_model_is_drawn_behind_the_level_wherever_the_eye_is() {
 /// planets). Drawn alpha-blended, the galaxy's black covered the dome.
 /// Behind the model is its clear colour (black), not the gradient.
 #[test]
+#[cfg(feature = "native-preview")]
 fn added_sky_layers_add_over_the_dome_and_black_adds_nothing() {
     use crate::scene::{Blend, Image, Look, Scene, SceneSky};
     let Some((device, queue)) = viewport_device() else { return };
@@ -2729,6 +2742,7 @@ fn added_sky_layers_add_over_the_dome_and_black_adds_nothing() {
 /// coordinates (`u` 0.25) sit on the mask's left (clear) texel; at scale 3
 /// (`u` 0.75) on its right (solid white) one.
 #[test]
+#[cfg(feature = "native-preview")]
 fn a_cloud_layer_is_covered_by_its_mask() {
     use crate::scene::{Blend, Image, Layer, Look, Scene, SceneSky};
     let Some((device, queue)) = viewport_device() else { return };
@@ -2814,6 +2828,7 @@ fn a_cloud_layer_is_covered_by_its_mask() {
 /// game writes its plain surface. `encode_srgb` (the native clear
 /// colour) inverts `scene::srgb_to_linear`.
 #[test]
+#[cfg(feature = "native-preview")]
 fn each_shading_space_writes_its_own_view_of_the_target() {
     use crate::render::{COLOR_FORMAT, Shading, UI_FORMAT, encode_srgb};
     use wgpu::TextureFormat as F;
@@ -2932,6 +2947,7 @@ fn the_first_lightmap_group_lights_a_bsp_with_its_checksum() {
 /// fog. An object on a lightmapped floor takes the floor's light, kept in
 /// range.
 #[test]
+#[cfg(feature = "native-preview")]
 fn the_maps_sun_and_fog_reach_the_shader_and_objects_take_the_floors_light() {
     use crate::render::{AtmosphereUniforms, object_light};
     use crate::scene::{Atmosphere, Fog, Sun};

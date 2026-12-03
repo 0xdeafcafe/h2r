@@ -593,6 +593,8 @@ Reading and converting Halo 1 data:
 ## Working on the repository (`dev/`)
 
 - [crate-structure.md](dev/crate-structure.md): crate domains, dependency checks, composition and the crate table
+- [build-iteration-plan.md](dev/build-iteration-plan.md) covers warm desktop builds, crate dependencies and live shader and Rust reload.
+- [2026-12-03-build-iteration.md](dev/notes/2026-12-03-build-iteration.md) records the two-day desktop build audit and the plan review.
 
 ## Tools (`tools/`)
 

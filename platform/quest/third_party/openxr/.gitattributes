@@ -37,3 +37,9 @@ specification/makeReleaseArtifacts  eol=lf
 specification/makeSpec              eol=lf
 specification/checkMarkup           eol=lf
 specification/checkSpecLinks        eol=lf
+
+# Preserve the Khronos release blobs byte for byte.
+include/openxr/openxr.h             whitespace=-blank-at-eol,-blank-at-eof
+include/openxr/openxr_reflection*.h whitespace=-blank-at-eol,-blank-at-eof
+src/xr_generated_dispatch_table*   whitespace=-blank-at-eol,-blank-at-eof
+src/loader/xr_generated_loader.*    whitespace=-blank-at-eol,-blank-at-eof

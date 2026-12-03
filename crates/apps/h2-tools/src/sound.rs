@@ -1,5 +1,5 @@
 //! `h2 sound`: export Halo 2 sound tags to WAV and validate them in bulk.
-//! Self-contained so it merges independently of the other map commands.
+use crate::sound_usage::USAGE;
 use crate::safe_out::OutDir;
 use std::collections::BTreeMap;
 use std::fs::{self, File};
@@ -10,8 +10,6 @@ use anyhow::{Context, Result, bail};
 use audio::adpcm::{self, SamplesPerBlock};
 use map::{FourCC, Map, RawPointer, ResourceFile};
 use tags::sound::{Compression, Encoding, Gestalt, ResourceReader, Sound};
-
-const USAGE: &str = "usage: h2 sound <map-name-or-file> <tag name> [--out DIR] [--force] [--disc disc.iso]\n       h2 sound --all <map-name-or-file> [--out DIR] [--force] [--check-durations] [--disc disc.iso]\n\nWrites 16-bit PCM WAV files (--out defaults to ./h2-sounds) named\n<tag path>.r<range>p<permutation>.wav. Existing files are never overwritten\nunless --force, and output cannot leave DIR through symlinks. With --all and\nno --out nothing is written: it validates every snd! tag and prints counts;\n--check-durations adds the max_play_time and block-size evidence. Exit status is\nnon-zero if any sound fails. Retail WMAv2 streams export as WAV; their decoder\ntables are loaded from the verified default.xbe on --disc.";
 
 /// The four raw-resource files, as byte windows in the disc image or local files.
 pub(super) struct Resources {

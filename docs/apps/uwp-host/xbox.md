@@ -481,7 +481,7 @@ cargo h2 agent --xbox sample-stop
 `xbox.sh profile` prints the top table (guest names where known) and
 writes `profile.folded` (for a flame graph), `profile.txt` and
 `profile.json` next to the dump (`$TMPDIR`, or `H2_XBOX_PROFILE_DIR`). The
-symboliser is `cargo run -p perf --example remote_profile -- DUMP --image
+symboliser is `cargo run -p perf-cli --example remote_profile -- DUMP --image
 h2game.dll --image h2uwp.exe --map h2uwp.map --names TSV [--top N --cpu
 --by-category --full-stacks]`. A dump only resolves against the exact
 build that made it: rebuild, redeploy, profile again.

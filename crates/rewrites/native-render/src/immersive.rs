@@ -20,7 +20,7 @@
 //!   like the right stick (the game side turns the aim), so the view is
 //!   the chase camera's plus the head's.
 //! - **The size.** [`eye_scale`] makes the eye targets the headset's
-//!   per-eye extent ([`set_eye_extent`], 1920x1920), not the window's.
+//!   per-eye extent ([`set_sample`], 1920x1920), not the window's.
 //! - **The HUD.** [`hud_plane`]: the retail HUD art on a head-locked plane
 //!   [`HUD_DISTANCE_M`] ahead, each eye projecting it through its own lens
 //!   and pose; [`reticle_ndc`]: the reticle at the world point the shot
@@ -69,7 +69,8 @@ pub type Placed = ([f32; 4], [f32; 3]);
 /// down are negative for a symmetric view).
 pub type EyePose = ([f32; 4], [f32; 3], [f32; 4]);
 
-/// A headset pose (the input lane's `ImmersivePose`), LOCAL space.
+/// A stereo pose. Its position and orientation use the coordinate space
+/// of the field that carries it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ImmersivePose {
     pub epoch: u32,
@@ -79,13 +80,29 @@ pub struct ImmersivePose {
     pub eyes: [EyePose; 2],
 }
 
+/// One published headset sample. The eye projections agree across spaces.
+#[derive(Clone, Copy, Debug)]
+pub struct Sample {
+    pub draw_pose: ImmersivePose,
+    pub local_pose: ImmersivePose,
+    pub extent: (u32, u32),
+    pub generation: u32,
+    pub overscan_degrees: f32,
+    pub received_at: std::time::Instant,
+}
+
+/// The sample and mode used for one draw and its asynchronous readback.
+#[derive(Clone, Copy, Debug)]
+pub struct Drawn {
+    pub sample: Sample,
+    pub at: std::time::Instant,
+    pub cinematic: bool,
+}
+
 struct State {
-    pose: Option<ImmersivePose>,
-    /// The cinematic state the last [`latch_for_draw`] drew with.
+    sample: Option<Sample>,
+    /// The cinematic state the last draw latched.
     drawn_cinematic: bool,
-    /// The epoch, id and time of the pose the last [`latch_for_draw`] returned,
-    /// and whether that draw was a cinematic (head-locked).
-    drawn: Option<(u32, u64, std::time::Instant, bool)>,
     chase: bool,
     /// The main menu is up: drawn like a cinematic, on the floating screen.
     menu: bool,
@@ -144,7 +161,7 @@ pub fn has_aim_point() -> bool {
 }
 
 static STATE: Mutex<State> =
-    Mutex::new(State { pose: None, drawn: None, drawn_cinematic: false, chase: false, menu: false, cinematic: false, zoomed: false, extent: DEFAULT_EXTENT, aim: None, eye: None, hud: [None; 2], layered: Layered::NONE, drawn_layered: Layered::NONE, rig: None, retail_position: None, drawn_rig: None, walk_camera: None });
+    Mutex::new(State { sample: None, drawn_cinematic: false, chase: false, menu: false, cinematic: false, zoomed: false, extent: DEFAULT_EXTENT, aim: None, eye: None, hud: [None; 2], layered: Layered::NONE, drawn_layered: Layered::NONE, rig: None, retail_position: None, drawn_rig: None, walk_camera: None });
 
 /// Which parts of an immersive frame are drawn on layers of their own
 /// instead of into the eyes (docs/extensions/game/vr-head-look.md, "HUD in
@@ -218,59 +235,56 @@ fn lock() -> std::sync::MutexGuard<'static, State> {
     STATE.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Stores the newest pose; `None` ends the immersive draw.
-pub fn set_pose(pose: Option<ImmersivePose>) {
-    let mut s = lock();
-    s.pose = pose;
-    if pose.is_none() {
-        s.hud = [None; 2];
-        s.eye = None;
-        s.drawn_rig = None;
+/// Publishes the newest complete sample. A producer that omits its extent
+/// keeps the last valid size. A missing sample ends the immersive draw.
+pub fn set_sample(sample: Option<Sample>) {
+    let mut state = lock();
+    state.sample = sample.map(|mut sample| {
+        if sample.extent.0 > 0 && sample.extent.1 > 0 {
+            state.extent = sample.extent;
+        }
+        sample.extent = state.extent;
+        sample
+    });
+    if sample.is_none() {
+        state.hud = [None; 2];
+        state.eye = None;
+        state.drawn_rig = None;
     }
 }
 
-/// The pose to draw this present with: copied once, so both eyes agree.
+pub fn sample_projection() -> Option<(u32, f32)> {
+    lock().sample.map(|sample| (sample.generation, sample.overscan_degrees))
+}
+
+/// The recentred pose for the scene step.
 pub fn latch() -> Option<ImmersivePose> {
-    lock().pose
+    lock().sample.map(|sample| sample.draw_pose)
 }
 
-/// [`latch`] for a draw: the same pose, noted as the one the frame now
-/// being drawn uses ([`last_drawn`]).
-pub fn latch_for_draw() -> Option<ImmersivePose> {
-    let mut s = lock();
-    // The main menu draws as a cinematic does: the game's camera, the eyes
-    // apart by the IPD only, shown on the floating screen.
-    let cinematic = s.cinematic || s.menu;
-    s.drawn_cinematic = cinematic;
-    s.drawn = s.pose.map(|p| (p.epoch, p.id, std::time::Instant::now(), cinematic));
-    s.pose
+/// Copy one sample, extent and draw mode for both eyes and their readback.
+pub fn latch_for_draw() -> Option<Drawn> {
+    let mut state = lock();
+    // The main menu uses the cinematic camera and the floating screen.
+    let cinematic = state.cinematic || state.menu;
+    state.drawn_cinematic = cinematic;
+    state.sample.map(|sample| Drawn { sample, at: std::time::Instant::now(), cinematic })
 }
 
-/// The epoch and id of the pose the newest [`latch_for_draw`] copied, and when:
-/// what the frame just drawn used, for the eye stream's render record
-/// and its latency line (a later pose may have arrived since).
-pub fn last_drawn() -> Option<(u32, u64, std::time::Instant, bool)> {
-    if let Some(answering) = ANSWERING.with(std::cell::Cell::get) {
-        return answering;
-    }
-    lock().drawn
+/// The exact draw a readback is answering on this worker.
+pub fn answered_draw() -> Option<Drawn> {
+    ANSWERING.with(std::cell::Cell::get)
 }
 
 thread_local! {
-    /// The draw an asynchronous answer is for, set by [`answering`] on the
-    /// thread that delivers it.
-    static ANSWERING: std::cell::Cell<Option<Option<(u32, u64, std::time::Instant, bool)>>> =
-        const { std::cell::Cell::new(None) };
+    static ANSWERING: std::cell::Cell<Option<Drawn>> = const { std::cell::Cell::new(None) };
 }
 
-/// Runs `f` with [`last_drawn`] answering `drawn`: the draw a readback was
-/// queued for, which the renderer has since moved past when the readback
-/// completes on another thread.
-pub fn answering<R>(drawn: Option<(u32, u64, std::time::Instant, bool)>, f: impl FnOnce() -> R) -> R {
-    let before = ANSWERING.with(|a| a.replace(Some(drawn)));
-    let out = f();
+pub(crate) fn answering<R>(drawn: Option<Drawn>, f: impl FnOnce() -> R) -> R {
+    let before = ANSWERING.with(|a| a.replace(drawn));
+    let result = f();
     ANSWERING.with(|a| a.set(before));
-    out
+    result
 }
 
 thread_local! {
@@ -296,26 +310,13 @@ pub fn take_answered_hud() -> Option<Vec<u8>> {
 
 /// Whether a pose is held.
 pub fn present() -> bool {
-    lock().pose.is_some()
-}
-
-/// The headset's per-eye extent (zero is ignored).
-pub fn set_eye_extent(width: u32, height: u32) {
-    if width > 0 && height > 0 {
-        lock().extent = (width, height);
-    }
-}
-
-/// The per-eye extent.
-pub fn eye_extent() -> (u32, u32) {
-    lock().extent
+    lock().sample.is_some()
 }
 
 #[cfg(feature = "gpu")]
-/// The scale that makes a 640x480 guest canvas the eye extent.
-pub fn eye_scale() -> RenderScale {
-    let (w, h) = eye_extent();
-    RenderScale::between((640, 480), (w, h)).unwrap_or(RenderScale::ONE)
+/// The scale that makes a 640x480 guest canvas the latched eye extent.
+pub fn eye_scale(extent: (u32, u32)) -> RenderScale {
+    RenderScale::between((640, 480), extent).unwrap_or(RenderScale::ONE)
 }
 
 /// Records whether the player's view is a vehicle chase camera
@@ -1061,7 +1062,7 @@ mod tests {
     #[test]
     fn only_a_chase_camera_changes_the_base() {
         let _g = base_lock();
-        set_pose(None);
+        set_sample(None);
         set_chase(false);
         assert_eq!(base_camera(&retail()), retail());
         set_chase(true);
@@ -1072,7 +1073,7 @@ mod tests {
     #[test]
     fn hand_aims_rig_turns_the_base_but_not_in_a_chase_camera_or_a_cinematic() {
         let _g = base_lock();
-        set_pose(None);
+        set_sample(None);
         set_chase(false);
         set_cinematic(false);
         let tilted = RenderCamera { forward: [0.0, 0.6, 0.8], ..retail() };
@@ -1097,9 +1098,7 @@ mod tests {
     #[cfg(feature = "gpu")]
     #[test]
     fn the_eye_extent_is_its_own_size() {
-        set_eye_extent(0, 5);
-        assert_eq!(eye_extent(), DEFAULT_EXTENT);
-        assert_eq!(eye_scale(), RenderScale::between((640, 480), (1920, 1920)).unwrap());
+        assert_eq!(eye_scale(DEFAULT_EXTENT), RenderScale::between((640, 480), (1920, 1920)).unwrap());
     }
 
     fn centre(p: [f32; 4]) -> [f32; 2] {
@@ -1411,20 +1410,27 @@ mod tests {
     #[test]
     fn the_main_menu_draws_as_a_cinematic_for_the_floating_screen() {
         set_cinematic(false);
-        set_pose(Some(pose()));
+        set_sample(Some(Sample {
+            draw_pose: pose(),
+            local_pose: pose(),
+            extent: DEFAULT_EXTENT,
+            generation: 0,
+            overscan_degrees: 12.0,
+            received_at: std::time::Instant::now(),
+        }));
         set_menu(true);
-        latch_for_draw();
+        let drawn = latch_for_draw().unwrap();
         assert!(drawn_cinematic());
-        assert!(last_drawn().is_some_and(|(_, _, _, flat)| flat), "the record goes floating");
+        assert!(drawn.cinematic, "the record goes floating");
         set_menu(false);
         latch_for_draw();
         assert!(!drawn_cinematic());
-        set_pose(None);
+        set_sample(None);
     }
 
     #[test]
     fn a_floating_draw_has_no_hud_placement() {
-        set_pose(None);
+        set_sample(None);
         assert_eq!(hud_placement(), None);
         let p = HudPlacement { plane: [-0.2, 0.2, -0.1, 0.1], reticle: None, markers: None };
         set_hud([Some(p), None]);
@@ -1432,7 +1438,7 @@ mod tests {
         assert_eq!(hud_placement(), Some(p));
         set_eye(Some(1));
         assert_eq!(hud_placement(), None);
-        set_pose(None);
+        set_sample(None);
         assert_eq!(hud_placement(), None);
     }
 

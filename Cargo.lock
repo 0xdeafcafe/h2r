@@ -1191,7 +1191,6 @@ dependencies = [
  "analyze",
  "anyhow",
  "app",
- "asf",
  "assets",
  "audio",
  "boot",
@@ -1242,7 +1241,7 @@ dependencies = [
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
- "perf",
+ "perf-cli",
  "png",
  "proc-macro2",
  "quote",
@@ -1256,7 +1255,6 @@ dependencies = [
  "sha2 0.10.9",
  "shaders",
  "sim-bench",
- "sound-clips",
  "studio-proto",
  "subtle",
  "symbols",
@@ -1271,7 +1269,6 @@ dependencies = [
  "vfs",
  "voice",
  "windows-sys 0.61.2",
- "wma",
  "workspace",
  "xbe",
  "xiso",
@@ -2947,6 +2944,7 @@ dependencies = [
  "input",
  "kernel",
  "libc",
+ "libloading",
  "live-hle",
  "live-proto",
  "live-telemetry",
@@ -2995,6 +2993,7 @@ dependencies = [
  "xapi",
  "xbe",
  "xiso",
+ "xr-projection",
  "zstd",
 ]
 
@@ -3424,6 +3423,8 @@ version = "0.1.0"
 dependencies = [
  "agent-proto",
  "anyhow",
+ "asf",
+ "audio",
  "cli-common",
  "content",
  "content-kit",
@@ -3442,12 +3443,14 @@ dependencies = [
  "settings",
  "sha2 0.10.9",
  "shaders",
+ "sound-clips",
  "studio-proto",
  "superbounce",
  "tags",
  "ureq",
  "variants",
  "vfs",
+ "wma",
  "workspace",
  "xbe",
  "xiso",
@@ -6054,6 +6057,16 @@ dependencies = [
  "runtime",
  "rustc-demangle",
  "serde",
+ "serde_json",
+ "timeline",
+]
+
+[[package]]
+name = "perf-cli"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "perf",
  "serde_json",
  "timeline",
 ]
@@ -10630,6 +10643,10 @@ name = "xml-rs"
 version = "0.8.29"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e450f9b2ed1dff33c94c12589a87338689467b9c4f5d8a5710bd09a847d2c8a7"
+
+[[package]]
+name = "xr-projection"
+version = "0.1.0"
 
 [[package]]
 name = "xtask"

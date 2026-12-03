@@ -1,7 +1,7 @@
 # Hot iteration: live tag edits and a hot host renderer
 
-Status: Partly built. Built and tested without the game: WGSL overrides of translated programs with a watched directory, override parameters, toggles, program listing and dumps (`render.*`); field reads, writes, journal and revert of loaded tags (`edit.*`). Not built: live object placement, runtime `impl.render.*` switches, a reloadable renderer dylib ([What is left](#what-is-left)).
-Code: `crates/extensions/agent/src/hot.rs`, `crates/extensions/agent-proto/src/hot.rs`. Tests: `crates/extensions/agent/src/hot/tests.rs`.
+Status: Partly built. The watched directory supports translated WGSL programs and Contact AO. The agent API also provides shader parameters, pass toggles, program dumps and journalled tag edits. See [What is left](#what-is-left).
+Code: `crates/extensions/agent/src/hot.rs`, `crates/extensions/agent-proto/src/hot.rs`, `crates/platform/hot-render/src/lib.rs`, `crates/rewrites/native-render/src/contact_ao.rs`. Tests: `crates/extensions/agent/src/hot/tests.rs`, `crates/platform/hot-render/src/tests.rs`, `contact_ao::tests`.
 Switch: none.
 
 Nothing here was established by running the game.
@@ -9,6 +9,7 @@ Nothing here was established by running the game.
 | What you edit | Loop | Mechanism |
 |---|---|---|
 | how a translated program shades | save a WGSL file, seen next frame | `render.*` overrides, parameters, toggles |
+| how Contact AO shades | save `contact_ao.wgsl`, applied after validation | `render.*` native shader override |
 | the values a tag feeds the renderer | `edit.set`, seen next frame | `edit.*` writes guest memory under a journal |
 
 ## Why
@@ -17,7 +18,7 @@ A rendering change otherwise needs a game image rebuild (host renderer) or a `.m
 
 ## Choices
 
-**Shader overrides, not a renderer dylib.** The renderer already has the
+**Translated shader overrides.** The renderer already has the
 seam: every draw that is not the built-in shader runs a translated
 program registered under a shader id, and re-registering an id drops the
 cached pipelines (`gfx::Renderer::register_shader`). An override is a
@@ -36,10 +37,22 @@ reloading host render code as a dylib:
   ends the run on a validation error; a failed check is a rejected
   override and the last good module keeps running.
 
-What overrides can't reach: the native passes written in Rust (scaling,
-interpolation, clears). For those the hub has parameters and toggles that
-the pass reads each frame, so a knob can be turned without a rebuild. A
-change to their code still needs a rebuild.
+### Contact AO
+
+On a native host, enable Ambient Occlusion → Contact. Copy
+`crates/rewrites/native-render/src/contact_ao.wgsl` into the root of the
+override directory with the same name. Saving it requests both Contact AO
+pipelines. The renderer validates them on a background worker for its game
+colour target and publishes the pair at a frame boundary.
+
+Both stereo eyes and their scope passes use the same pipeline pair. A
+validation error keeps the active pair, and a newer request supersedes
+any older candidate still compiling. Remove the override file or turn
+`overrides` off to restore the stock shader. `render.overrides` reports
+the requested and active generations.
+
+Native passes also read live parameters and toggles where they expose
+them. Rust code changes to a pass require a host rebuild.
 
 **Keyed by the pipeline cache's program id.** `d3d::pipeline_store::
 program_id` (an FNV hash of the program key: vertex microcode or the
@@ -87,6 +100,7 @@ by re-registering (pipelines); nothing else on the host caches tag data.
 | a shader bitmap slot's image and LOD offset (`postprocess[0].bitmaps[n].image`, `.lod_offset`) | next frame | read at each draw with the datum (E `0x00016f60`, `0x0001b15c`); `shad.txt` marks them `applies=frame` |
 | bytes the D3D device made a host copy of | next draw that samples them | the write barrier (above) |
 | an override file, a parameter, the `overrides` toggle | next frame | the provider's once-a-frame look at the hub |
+| the `contact_ao.wgsl` override | the first frame after both pipelines validate | the frame graph pins the active Contact AO pair |
 | a `pass.*` toggle | next stage drawn | its setter switches a bit the frame graph reads at each stage (`native_render::passes`) |
 | the shader `parameters` block | never by itself | the draw path does not read it (shad.txt): edit the postprocess |
 | a bitmap's own header or LOD pointers | when the game reloads it | its texture cache already holds the pixels |
@@ -139,12 +153,17 @@ Host methods (`agent_proto::hot::method`, `crates/extensions/agent/src/hot.rs`):
 | `edit.set` | act | `{tag, group?, path, value}` → the change `{id, old, new, ...}` |
 | `edit.changes` | read | → `{changes: [{id, path, old, new, now, live, stale}]}` |
 | `edit.revert` | act | `{id?}` → `{reverted, dropped}` |
-| `render.overrides` | read | → `{dir, watching, enabled, overrides: [{program, file, params, state, error?}], problems, programs, last_dump}` |
-| `render.reload` | act | `{dir?}` → `{loaded, changed, problems, generation}` |
+| `render.overrides` | read | → `{dir, watching, enabled, overrides: [{program, file, params, state, error?}], native_shaders?, problems, programs, last_dump}` |
+| `render.reload` | act | `{dir?}` → `{loaded, changed, native_shaders?, problems, generation}` |
 | `render.programs` | read | `{vertex?, limit?}` → `{total, programs: [{program, shader, vertex, textures, discards, warnings, override}]}` |
 | `render.dump` | act | `{program?, to?}` → queued; written at the next frame |
 | `render.param` | act | `{}` list, `{name}` read, `{name, value}` set, `{name, value: null}` reset |
 | `render.toggle` | act | `{}` list, `{name}` read, `{name, on}` set, `{name, on: null}` reset |
+
+Native shader status rows carry `file`, the `requested` and `active`
+generations, and `stock` for the active generation. The request's `state`
+is `pending`, `applied` or `rejected`, with `error` on rejection.
+The active generation stays available after rejection.
 
 Values: numbers or hex strings for integers; arrays for several values
 (`f32[3]`); enum names; flag names as an array; datums as `"0x…"` or null;

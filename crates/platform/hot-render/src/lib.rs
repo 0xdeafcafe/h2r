@@ -37,7 +37,7 @@ pub use watch::{signature, watch};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Mutex, MutexGuard, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use serde::Serialize;
 
@@ -187,6 +187,34 @@ pub struct ReloadReport {
     pub problems: Vec<Problem>,
     /// [`Hub::generation`] after it.
     pub generation: u64,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub native_shaders: Vec<NativeShaderStatus>,
+}
+
+/// The last request and the last pipeline pair accepted by a native pass.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct NativeShaderStatus {
+    pub file: String,
+    pub requested: u64,
+    pub active: u64,
+    pub stock: bool,
+    #[serde(flatten)]
+    pub applied: Applied,
+}
+
+struct NativeShader {
+    source: Result<Option<Arc<str>>, String>,
+    status: NativeShaderStatus,
+}
+
+impl NativeShader {
+    fn request(&mut self, generation: u64, enabled: bool) {
+        self.status.requested = generation;
+        self.status.applied = match &self.source {
+            Err(error) if enabled => Applied::Rejected { error: error.clone() },
+            _ => Applied::Pending,
+        };
+    }
 }
 
 /// One override in [`Status`].
@@ -211,6 +239,8 @@ pub struct Status {
     /// Programs the renderer has translated.
     pub programs: usize,
     pub last_dump: Option<DumpReport>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub native_shaders: Vec<NativeShaderStatus>,
 }
 
 #[derive(Default)]
@@ -225,6 +255,7 @@ struct Inner {
     programs: BTreeMap<u64, ProgramInfo>,
     dumps: Vec<DumpRequest>,
     last_dump: Option<DumpReport>,
+    native_shaders: BTreeMap<&'static str, NativeShader>,
 }
 
 /// Hot-iteration state shared by the API and the renderer (crate docs).
@@ -234,6 +265,7 @@ pub struct Hub {
     active: AtomicBool,
     dumps: AtomicBool,
     watching: AtomicBool,
+    reload_lock: Mutex<()>,
     inner: Mutex<Inner>,
 }
 
@@ -253,7 +285,7 @@ impl Hub {
                 name: OVERRIDES.into(),
                 on: true,
                 default: true,
-                about: "use the WGSL overrides (off: every program runs its translation)".into(),
+                about: "use the WGSL overrides (off: translated programs and stock native shaders)".into(),
             },
         );
         Hub {
@@ -261,6 +293,7 @@ impl Hub {
             active: AtomicBool::new(false),
             dumps: AtomicBool::new(false),
             watching: AtomicBool::new(false),
+            reload_lock: Mutex::new(()),
             inner: Mutex::new(inner),
         }
     }
@@ -307,7 +340,14 @@ impl Hub {
     /// problem, not an override; one that doesn't parse as WGSL too (the
     /// provider checks the rest against the program).
     pub fn reload(&self) -> ReloadReport {
-        let dir = self.dir();
+        let _reload = self.reload_lock.lock().unwrap_or_else(|e| e.into_inner());
+        let (dir, names) = {
+            let inner = self.lock();
+            (
+                inner.dir.clone(),
+                inner.native_shaders.keys().copied().collect::<Vec<_>>(),
+            )
+        };
         let mut found: BTreeMap<u64, Override> = BTreeMap::new();
         let mut problems = Vec::new();
         if let Some(dir) = &dir {
@@ -315,7 +355,10 @@ impl Hub {
                 Ok(entries) => {
                     let mut files: Vec<PathBuf> = entries
                         .filter_map(|e| e.ok().map(|e| e.path()))
-                        .filter(|p| p.extension().is_some_and(|x| x == "wgsl"))
+                        .filter(|p| {
+                            p.extension().is_some_and(|x| x == "wgsl")
+                                && !p.file_name().and_then(|n| n.to_str()).is_some_and(|n| names.contains(&n))
+                        })
                         .collect();
                     files.sort();
                     for path in files {
@@ -329,6 +372,13 @@ impl Hub {
                 }),
             }
         }
+        let native_sources = names
+            .into_iter()
+            .map(|name| {
+                let source = dir.as_ref().map_or(Ok(None), |dir| read_native_shader(&dir.join(name)));
+                (name, source)
+            })
+            .collect::<Vec<_>>();
         let mut inner = self.lock();
         let mut changed = Vec::new();
         for (id, o) in &found {
@@ -386,12 +436,77 @@ impl Hub {
         // Always bumped: a provider that rejected an override retries it
         // (the file may be the same but the fault was elsewhere).
         let generation = self.bump(&inner);
+        let enabled = inner.toggles[OVERRIDES].on;
+        for (name, source) in native_sources {
+            let shader = inner.native_shaders.get_mut(name).expect("declared native shader");
+            if shader.source == source && !matches!(shader.status.applied, Applied::Rejected { .. }) {
+                continue;
+            }
+            shader.source = source;
+            shader.request(generation, enabled);
+        }
         ReloadReport {
             dir: dir.map(|d| d.display().to_string()),
             loaded: inner.overrides.keys().map(|id| program_text(*id)).collect(),
             changed,
             problems,
             generation,
+            native_shaders: inner.native_shaders.values().map(|s| s.status.clone()).collect(),
+        }
+    }
+
+    /// Adds a pass's exact WGSL filename to the watched directory. The
+    /// renderer validates and applies its own complete pipeline set.
+    pub fn declare_native_shader(&self, file: &'static str) {
+        self.lock().native_shaders.entry(file).or_insert_with(|| NativeShader {
+            source: Ok(None),
+            status: NativeShaderStatus {
+                file: file.into(),
+                requested: 0,
+                active: 0,
+                stock: true,
+                applied: Applied::Applied,
+            },
+        });
+    }
+
+    /// The newest readable request after `seen`. `None` source asks for stock.
+    pub fn native_candidate(&self, file: &str, seen: u64) -> Option<(u64, Option<Arc<str>>)> {
+        let inner = self.lock();
+        let shader = inner.native_shaders.get(file)?;
+        if shader.status.requested <= seen {
+            return None;
+        }
+        let source = if inner.toggles[OVERRIDES].on {
+            shader.source.as_ref().ok()?.clone()
+        } else {
+            None
+        };
+        Some((shader.status.requested, source))
+    }
+
+    /// Records validation at the frame boundary. A successful candidate
+    /// may be installed only if its request is still current.
+    pub fn report_native(&self, file: &str, request: u64, result: Result<(), String>) -> bool {
+        let mut inner = self.lock();
+        let enabled = inner.toggles[OVERRIDES].on;
+        let Some(shader) = inner.native_shaders.get_mut(file) else {
+            return false;
+        };
+        if shader.status.requested != request {
+            return false;
+        }
+        match result {
+            Ok(()) => {
+                shader.status.active = request;
+                shader.status.stock = !enabled || matches!(shader.source, Ok(None));
+                shader.status.applied = Applied::Applied;
+                true
+            }
+            Err(error) => {
+                shader.status.applied = Applied::Rejected { error };
+                false
+            }
         }
     }
 
@@ -459,6 +574,7 @@ impl Hub {
             problems: inner.problems.clone(),
             programs: inner.programs.len(),
             last_dump: inner.last_dump.clone(),
+            native_shaders: inner.native_shaders.values().map(|s| s.status.clone()).collect(),
         }
     }
 
@@ -616,10 +732,16 @@ impl Hub {
             .toggles
             .get_mut(name)
             .ok_or_else(|| format!("no toggle {name:?} (render.toggle lists them)"))?;
+        let was = t.on;
         t.on = on.unwrap_or(t.default);
         let t = t.clone();
         let setter = inner.setters.get(name).cloned();
-        self.bump(&inner);
+        let generation = self.bump(&inner);
+        if name == OVERRIDES && was != t.on {
+            for shader in inner.native_shaders.values_mut() {
+                shader.request(generation, t.on);
+            }
+        }
         drop(inner);
         // Outside the lock: a setter may read the hub.
         if let Some(set) = setter {
@@ -658,6 +780,22 @@ fn file_name(p: &Path) -> String {
     p.file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| p.display().to_string())
+}
+
+/// A missing override requests stock. An existing but unreadable file,
+/// including a dangling symlink, is a rejection of the attempted update.
+fn read_native_shader(path: &Path) -> Result<Option<Arc<str>>, String> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => Ok(Some(Arc::from(text))),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            match std::fs::symlink_metadata(path) {
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+                Err(e) => Err(e.to_string()),
+                Ok(_) => Err(error.to_string()),
+            }
+        }
+        Err(error) => Err(error.to_string()),
+    }
 }
 
 fn load_file(path: &Path, found: &mut BTreeMap<u64, Override>, problems: &mut Vec<Problem>) {

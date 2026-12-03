@@ -110,6 +110,85 @@ fn two_files_for_one_program_keep_the_first() {
 }
 
 #[test]
+fn native_shader_rejects_stale_results_and_reverts_to_stock() {
+    const FILE: &str = "contact_ao.wgsl";
+    let dir = scratch("native-shader");
+    let path = dir.join(FILE);
+    let hub = Hub::new();
+    hub.declare_native_shader(FILE);
+    hub.set_dir(Some(dir.clone()));
+    assert!(hub.native_candidate(FILE, 0).is_none());
+
+    std::fs::write(&path, "candidate A").unwrap();
+    let first = hub.reload();
+    assert!(first.problems.is_empty());
+    let (a, source) = hub.native_candidate(FILE, 0).unwrap();
+    assert_eq!(source.as_deref(), Some("candidate A"));
+    assert_eq!(first.native_shaders[0].applied, Applied::Pending);
+    assert!(hub.report_native(FILE, a, Ok(())));
+    assert_eq!(hub.reload().native_shaders[0].requested, a);
+
+    std::fs::write(&path, "candidate B").unwrap();
+    let b = hub.reload().generation;
+    std::fs::write(&path, "candidate C").unwrap();
+    let c = hub.reload().generation;
+    assert!(!hub.report_native(FILE, b, Ok(())));
+    assert_eq!(hub.native_candidate(FILE, a).unwrap().0, c);
+    assert!(!hub.report_native(FILE, c, Err("invalid layout".into())));
+    let status = hub.status();
+    let rejected = &status.native_shaders[0];
+    assert_eq!(rejected.requested, c);
+    assert_eq!(rejected.active, a);
+    assert!(!rejected.stock);
+    assert_eq!(rejected.applied, Applied::Rejected { error: "invalid layout".into() });
+
+    hub.set_toggle(OVERRIDES, Some(false)).unwrap();
+    let (stock, source) = hub.native_candidate(FILE, c).unwrap();
+    assert!(source.is_none());
+    assert!(hub.report_native(FILE, stock, Ok(())));
+    assert!(hub.status().native_shaders[0].stock);
+
+    hub.set_toggle(OVERRIDES, Some(true)).unwrap();
+    let (_, source) = hub.native_candidate(FILE, stock).unwrap();
+    assert_eq!(source.as_deref(), Some("candidate C"));
+    std::fs::remove_file(path).unwrap();
+    let removed = hub.reload().generation;
+    assert_eq!(hub.native_candidate(FILE, stock), Some((removed, None)));
+    assert!(hub.report_native(FILE, removed, Ok(())));
+    assert!(hub.status().native_shaders[0].stock);
+    std::fs::remove_dir(dir).unwrap();
+}
+
+#[test]
+#[cfg(unix)]
+fn native_shader_rejects_dangling_symlink_without_reverting() {
+    const FILE: &str = "contact_ao.wgsl";
+    let dir = scratch("native-symlink");
+    let path = dir.join(FILE);
+    let hub = Hub::new();
+    hub.declare_native_shader(FILE);
+    hub.set_dir(Some(dir.clone()));
+    std::fs::write(&path, "candidate").unwrap();
+    let accepted = hub.reload().generation;
+    assert!(hub.report_native(FILE, accepted, Ok(())));
+
+    std::fs::remove_file(&path).unwrap();
+    std::os::unix::fs::symlink(dir.join("missing.wgsl"), &path).unwrap();
+    let reload = hub.reload();
+    let status = &reload.native_shaders[0];
+    assert_eq!(status.requested, reload.generation);
+    assert_eq!(status.active, accepted);
+    assert!(!status.stock);
+    assert!(matches!(status.applied, Applied::Rejected { .. }));
+    assert!(hub.native_candidate(FILE, accepted).is_none());
+
+    std::fs::remove_file(path).unwrap();
+    let stock = hub.reload().generation;
+    assert_eq!(hub.native_candidate(FILE, accepted), Some((stock, None)));
+    std::fs::remove_dir(dir).unwrap();
+}
+
+#[test]
 fn the_overrides_toggle_switches_them_all_off() {
     let dir = scratch("toggle");
     let hub = Hub::new();

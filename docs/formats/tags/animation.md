@@ -3,7 +3,7 @@
 Status: Built. Code: `crates/formats/tags/src/anim.rs`, `crates/formats/tags/src/anim_sample.rs`, encoder `crates/formats/tags/src/anim_write.rs`. Tests: `crates/formats/tags/src/anim_tests.rs`, `anim_write_tests.rs`. Switch: none.
 
 This describes `crates/formats/tags/src/anim.rs` (the `jmad` tag), `crates/formats/tags/src/anim_sample.rs`
-(decompression and sampling) and `h2 anim` in `crates/apps/cli`. Like
+(decompression and sampling) and `h2 anim` in `crates/apps/h2-tools`. Like
 [sound.md](sound.md) it is hand-written and self-contained: it does not use the
 schema generator in `crates/formats/tags`.
 
@@ -283,7 +283,7 @@ converter's disc round-trip, [models.md](../../tools/h1/objects/models.md)):
 
 ```rust
 use tags::anim::AnimationGraph;
-use tags::sound::ResourceReader; // supplies raw resource bytes; see crates/apps/cli/src/sound.rs
+use tags::sound::ResourceReader; // supplies raw resource bytes; see crates/apps/h2-tools/src/sound.rs
 
 let graph = AnimationGraph::read(&mut map, tag_id)?;
 let idx = graph.find_animation(map.strings(), "<mode>:<action>").unwrap();

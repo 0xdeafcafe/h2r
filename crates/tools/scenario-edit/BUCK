@@ -33,7 +33,10 @@ workspace_library(
     crate = "scenario_edit",
     crate_root = "crates/tools/scenario-edit/src/lib.rs",
     description = "Sapien-style scenario placement editor: typed scnr placement blocks, undoable edits written as patched .map files, a UI-free session and an offscreen wgpu viewport",
-    features = [],
+    features = [
+        "default",
+        "native-preview",
+    ],
     manifest = "crates/tools/scenario-edit",
     package = "scenario-edit",
     tree = ":lib-tree",
@@ -66,7 +69,10 @@ workspace_test(
     crate = "scenario_edit",
     crate_root = "crates/tools/scenario-edit/src/lib.rs",
     description = "Sapien-style scenario placement editor: typed scnr placement blocks, undoable edits written as patched .map files, a UI-free session and an offscreen wgpu viewport",
-    features = [],
+    features = [
+        "default",
+        "native-preview",
+    ],
     manifest = "crates/tools/scenario-edit",
     package = "scenario-edit",
     tree = ":test-tree",

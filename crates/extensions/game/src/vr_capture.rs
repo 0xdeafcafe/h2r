@@ -124,7 +124,8 @@ impl Ask {
             }
             std::fs::write(&self.path, &png).map_err(|e| format!("{}: {e}", self.path.display()))?;
             #[cfg(feature = "gpu")]
-            let (epoch, pose_id) = native_render::immersive::last_drawn().map_or((0, 0), |(e, id, _, _)| (e, id));
+            let (epoch, pose_id) = native_render::immersive::answered_draw()
+                .map_or((0, 0), |draw| (draw.sample.draw_pose.epoch, draw.sample.draw_pose.id));
             #[cfg(not(feature = "gpu"))]
             let (epoch, pose_id) = (0, 0);
             Ok(VrCaptureReply {
