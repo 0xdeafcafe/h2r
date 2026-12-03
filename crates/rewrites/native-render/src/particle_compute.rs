@@ -35,11 +35,13 @@ pub(crate) fn draw_module(device: &wgpu::Device, label: &str) -> wgpu::ShaderMod
     module(device, label, include_str!("particle_draw.wgsl"))
 }
 
-/// The three update kernels, shared by every system on a device.
+/// The three update kernels and the mirror's one, shared by every system
+/// on a device.
 pub struct ParticleCompute {
     update: wgpu::ComputePipeline,
     offsets: wgpu::ComputePipeline,
     scatter: wgpu::ComputePipeline,
+    mirror: wgpu::ComputePipeline,
 }
 
 impl ParticleCompute {
@@ -59,6 +61,7 @@ impl ParticleCompute {
             update: pipeline("update"),
             offsets: pipeline("offsets"),
             scatter: pipeline("scatter"),
+            mirror: pipeline("mirror"),
         }
     }
 }
@@ -86,6 +89,13 @@ pub struct GpuParticles {
     update: [wgpu::BindGroup; 2],
     offsets: wgpu::BindGroup,
     scatter: [wgpu::BindGroup; 2],
+    /// `[from]`: the mirror writing `particles[1 - from]`.
+    mirror: [wgpu::BindGroup; 2],
+    /// The births of a staged mirror step, for the next dispatch: a mirror
+    /// is one kernel sized for them, not the update's three.
+    mirroring: Option<u32>,
+    /// The kernels the last dispatch recorded.
+    kernels: u32,
     /// The buffer holding the current particles.
     current: usize,
     pending: Vec<Spawn>,
@@ -192,6 +202,20 @@ impl GpuParticles {
                 ],
             )
         });
+        let mirror = [0, 1].map(|from: usize| {
+            group(
+                &compute.mirror,
+                &[
+                    (1, &particles[1 - from]),
+                    (4, &state),
+                    (5, &args),
+                    (6, &spawns),
+                    (7, &definition_buffer),
+                    (8, &sprites),
+                    (9, &step),
+                ],
+            )
+        });
         Ok(Self {
             capacity,
             particles,
@@ -203,6 +227,9 @@ impl GpuParticles {
             update,
             offsets,
             scatter,
+            mirror,
+            mirroring: None,
+            kernels: 0,
             current: 0,
             pending: Vec::new(),
         })
@@ -265,6 +292,7 @@ impl GpuParticles {
     /// GPU time (docs/rewrites/native-render/notes/2026-12-03-gpu-stage-times.md).
     pub fn stage_mirror(&mut self, uploads: &mut gfx::ring::EncoderUploads<'_>) {
         let step = self.step_for(0.0, 1);
+        self.mirroring = Some(step.spawns);
         uploads.write(&self.step, 0, bytemuck::bytes_of(&step));
         if !self.pending.is_empty() {
             uploads.write(&self.spawns, 0, bytemuck::cast_slice(&self.pending));
@@ -278,6 +306,7 @@ impl GpuParticles {
 
     fn record(&mut self, compute: &ParticleCompute, queue: &wgpu::Queue, encoder: &mut wgpu::CommandEncoder, dt: f32, mirror: u32) {
         let step = self.step_for(dt, mirror);
+        self.mirroring = (mirror != 0).then_some(step.spawns);
         gfx::churn::queue_write();
         queue.write_buffer(&self.step, 0, bytemuck::bytes_of(&step));
         if !self.pending.is_empty() {
@@ -296,13 +325,28 @@ impl GpuParticles {
         self.dispatch_in(compute, &mut pass);
     }
 
-    /// The step's kernels, recorded into `pass`: update, offsets, scatter.
-    /// Each dispatch is its own usage scope and a pass runs its dispatches
-    /// in order, so the scatter's indirect read follows the offsets
-    /// kernel's write, and another system's kernels in the same pass touch
-    /// none of this one's buffers.
+    /// The step's kernels, recorded into `pass`: update, offsets, scatter;
+    /// or for a mirror step the mirror kernel alone, dispatched for its
+    /// births (at least one workgroup, which writes the count and the
+    /// draw's arguments). Each dispatch is its own usage scope and a pass
+    /// runs its dispatches in order, so the scatter's indirect read follows
+    /// the offsets kernel's write, and another system's kernels in the same
+    /// pass touch none of this one's buffers. On Metal a pass's dispatches
+    /// run one after another, so a mirror's one kernel in place of three
+    /// is most of a heavy frame's particle stage
+    /// (docs/rewrites/native-render/objects/native-particles.md, "The frame graph's particle stage").
     pub fn dispatch_in(&mut self, compute: &ParticleCompute, pass: &mut wgpu::ComputePass<'_>) {
         let from = self.current;
+        if let Some(births) = self.mirroring.take() {
+            let n = births.min(self.capacity);
+            pass.set_pipeline(&compute.mirror);
+            pass.set_bind_group(0, &self.mirror[from], &[]);
+            pass.dispatch_workgroups(n.div_ceil(WORKGROUP).max(1), 1, 1);
+            self.kernels = 1;
+            self.current = 1 - from;
+            return;
+        }
+        self.kernels = 3;
         pass.set_pipeline(&compute.update);
         pass.set_bind_group(0, &self.update[from], &[]);
         pass.dispatch_workgroups_indirect(&self.args, args::UPDATE);
@@ -313,6 +357,12 @@ impl GpuParticles {
         pass.set_bind_group(0, &self.scatter[from], &[]);
         pass.dispatch_workgroups_indirect(&self.args, args::SCATTER);
         self.current = 1 - from;
+    }
+
+    /// The kernels the last dispatch recorded: 1 for a mirror, 3 for an
+    /// update.
+    pub fn kernels(&self) -> u32 {
+        self.kernels
     }
 
     /// The current particles, `capacity` records of which the first

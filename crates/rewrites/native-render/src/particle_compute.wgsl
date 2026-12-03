@@ -11,6 +11,13 @@
 // scatter  survivors to `dst` in their order, then the births after
 //          them, born and evaluated.
 //
+// A mirror (`Step::mirror`: the births are the whole system, another
+// simulation's particles as they are) has no survivors to age or compact,
+// so it is one kernel instead, dispatched directly for the births:
+//
+// mirror   the births to `dst`, born and evaluated; the count and the
+//          indirect arguments, as `offsets` writes them with nothing alive.
+//
 // The structs are particle_common.wgsl's, prepended by particle_compute.rs.
 
 struct State {
@@ -335,6 +342,29 @@ fn guest_of(i: u32, lane: u32) -> f32 {
     return spawns[i].guest[lane];
 }
 
+// Birth `i`, born and evaluated.
+fn born(i: u32) -> Particle {
+    let s = spawns[i];
+    var p: Particle;
+    p.position = s.position;
+    p.age = s.age;
+    p.velocity = s.velocity;
+    p.lifetime = s.lifetime;
+    p.random = s.random;
+    p.id = s.id;
+    p.words = s.words;
+    p.tint = s.tint;
+    p.spin = s.spin;
+    p.spin_rate = s.spin_rate;
+    p.axis_x = s.axis_x;
+    p.axis_y = s.axis_y;
+    p.axis_z = s.axis_z;
+    let lanes = definition.held.lanes;
+    p.held = vec4<f32>(guest_of(i, lanes.x), guest_of(i, lanes.y), guest_of(i, lanes.z), guest_of(i, lanes.w));
+    evaluate(&p);
+    return p;
+}
+
 @compute @workgroup_size(256)
 fn scatter(@builtin(global_invocation_id) gid: vec3<u32>) {
     let i = gid.x;
@@ -345,24 +375,31 @@ fn scatter(@builtin(global_invocation_id) gid: vec3<u32>) {
         }
     }
     if i < state.spawned {
-        let s = spawns[i];
-        var p: Particle;
-        p.position = s.position;
-        p.age = s.age;
-        p.velocity = s.velocity;
-        p.lifetime = s.lifetime;
-        p.random = s.random;
-        p.id = s.id;
-        p.words = s.words;
-        p.tint = s.tint;
-        p.spin = s.spin;
-        p.spin_rate = s.spin_rate;
-        p.axis_x = s.axis_x;
-        p.axis_y = s.axis_y;
-        p.axis_z = s.axis_z;
-        let lanes = definition.held.lanes;
-        p.held = vec4<f32>(guest_of(i, lanes.x), guest_of(i, lanes.y), guest_of(i, lanes.z), guest_of(i, lanes.w));
-        evaluate(&p);
-        dst[state.alive + i] = p;
+        dst[state.alive + i] = born(i);
+    }
+}
+
+@compute @workgroup_size(256)
+fn mirror(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let i = gid.x;
+    let spawned = min(step.spawns, step.capacity);
+    if i == 0u {
+        state.old = 0u;
+        state.alive = 0u;
+        state.spawned = spawned;
+        state.count = spawned;
+        args[0] = groups(spawned);
+        args[1] = 1u;
+        args[2] = 1u;
+        args[4] = groups(spawned);
+        args[5] = 1u;
+        args[6] = 1u;
+        args[8] = 6u;
+        args[9] = spawned;
+        args[10] = 0u;
+        args[11] = 0u;
+    }
+    if i < spawned {
+        dst[i] = born(i);
     }
 }

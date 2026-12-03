@@ -297,7 +297,8 @@ reads the completed stream.
 ### GPU particle systems
 
 A system's particles live in GPU buffers for their whole life. The CPU
-stages births and records three dispatches and one draw a frame; it never
+stages births and records three dispatches (an update) or one (a mirror)
+and one draw a frame; it never
 reads a count back or writes a vertex
 (`native_render::particle_compute`, records in `particle_system`).
 
@@ -328,7 +329,11 @@ flowchart LR
   then `position += velocity * dt` and `spin += spin_rate * dt`. Births are evaluated, not aged, on the
   frame they arrive, at their `Spawn::age` (0 for a new particle).
 - **Mirror.** `GpuParticles::mirror` keeps no survivor: the system is the
-  staged births alone, a mirror of particles the guest owns. Its births
+  staged births alone, a mirror of particles the guest owns. With nothing
+  to age or compact it is one kernel, `mirror`, dispatched directly for
+  the births: each birth evaluated into the other particle buffer, and the
+  counts and indirect arguments as `offsets` writes them with none alive.
+  An update after it ages the mirrored particles as survivors. Its births
   come from the guest's walk, answered in Rust ("Walking a system's
   particles" below).
 - **Evaluation** is `0x00224550`'s, as `engine::particle_emission` models
@@ -885,7 +890,7 @@ Rust, published at the scene's seal (`native_particle_walk`,
 |---|---|
 | place | after the view's last op of carried `Opaque`, `AfterOpaque` or `AfterLights` (`AfterLights` spans slots 5 to 9), so before the sorted transparents `0x0001e370`; after the op's sun stages, before the bodies and markers at the same op |
 | view | `particle_set::view`: clip from the camera's view-projection, the billboard on its right and up, the W-buffer row `w * 16777215 / far`, floored, culled outside `[0, full scale]` |
-| record | per system: a pooled `GpuParticles` (one per view and system, its room the births rounded up to a power of two from 64, made again only when the room or the sprite table differs; its definition, view uniform, step and births are staged each frame in the submission's upload arena, the view's bytes once for all its systems, and copied in encoder order ahead of the kernels: no queue write of their own, `GpuParticles::{set_definition_staged, stage_mirror}`), `mirror` (no survivor, each birth at its own age) with every system's kernels in one compute pass after all the copies (`GpuParticles::dispatch_in`; the systems share no buffer, and a compute pass per system cost Apple's GPU about 28 us each, [2026-12-03-gpu-stage-times.md](../notes/2026-12-03-gpu-stage-times.md)), then one `ParticleDraw::w_buffered` per system into one render pass on the scene's colour and depth, inside the view's viewport, sampling the system's bitmap with a linear sampler |
+| record | per system: a pooled `GpuParticles` (one per view and system, its room the births rounded up to a power of two from 64, made again only when the room or the sprite table differs; its definition, view uniform, step and births are staged each frame in the submission's upload arena, the view's bytes once for all its systems, and copied in encoder order ahead of the kernels: no queue write of their own, `GpuParticles::{set_definition_staged, stage_mirror}`), `mirror` (no survivor, each birth at its own age: the one `mirror` kernel, dispatched directly for the births, in place of the update's three; `GpuParticles::kernels`) with every system's kernels in one compute pass after all the copies (`GpuParticles::dispatch_in`; the systems share no buffer, and a compute pass per system cost Apple's GPU about 28 us each, [2026-12-03-gpu-stage-times.md](../notes/2026-12-03-gpu-stage-times.md)), then one `ParticleDraw::w_buffered` per system into one render pass on the scene's colour and depth, inside the view's viewport, sampling the system's bitmap with a linear sampler |
 | skip | no published set or none with a birth, no D24 depth, a view with no op before its sorted transparents; a view whose camera has no viewport (counted `no_camera`); a system `GpuParticles::new` refuses (`Capacity`, `Sprites`) is a gap, `particle stage: the system of bitmap <tag> is not made: <cause>`, counted `capacity` or `sprites` (`render.stats`' `effects.particles.skipped`) |
 
 A first-person system's births are in the world of the camera the view was
