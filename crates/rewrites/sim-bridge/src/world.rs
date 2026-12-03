@@ -710,6 +710,55 @@ mod tests {
         assert_eq!(world.save(), saved);
     }
 
+    /// A light the effect update makes (an effect's light part:
+    /// `LIGHT_CREATE` `0xc0350` inside the callout `0x1792b0`) is in the
+    /// sim's table after the callout's seam, so the light walk's next
+    /// scatter keeps it. Read without the lights, the table did not hold
+    /// it, and the walk's scatter (every live light of the table, the
+    /// bitmap rebuilt from them) freed the slot the guest had just filled.
+    #[test]
+    fn a_light_the_effect_update_makes_survives_the_light_walks_scatter() {
+        use guest_layout::datum::DatumArray;
+        use guest_layout::memory::{FlatMemory, GuestMemory};
+
+        const ARRAY: u32 = 0x0058_0000;
+        const SEED: u32 = 0x0057_0000;
+        let mut m = FlatMemory::new(0x0040_0000, 0x0020_0000);
+        m.set_u32(guest_layout::global::LIGHTS.base, ARRAY).unwrap();
+        m.set_u32(guest_layout::points::RANDOM_SEEDS.base, SEED).unwrap();
+        m.write(ARRAY - 0x100, b"lights\0").unwrap();
+        let array = DatumArray::at(ARRAY);
+        array.initialize_contiguous(&mut m, ARRAY - 0x100, 16, sim_objects::lights::STRIDE as i32, 0, 0).unwrap();
+        array.make_valid(&mut m).unwrap();
+        // A light the table already holds (the tick's first import).
+        let lamp = array.new_datum(&mut m).unwrap().unwrap();
+        let at = array.try_get(&m, lamp).unwrap().unwrap();
+        m.set_u16(at + 2, 1).unwrap();
+        import_lights(&m, &LIGHTS);
+
+        // The callout: the update's light part makes a light in the array.
+        let made = array.new_datum(&mut m).unwrap().unwrap();
+        let callee = engine::effects_seam::rows::UPDATE;
+        import_callout(callee.writes, &mut World::new(1), &mut m).unwrap();
+
+        // The light walk updates the lamp (the table is dirty), and the next
+        // seam scatters the table.
+        {
+            let mut t = lock_lights(&LIGHTS);
+            let h = t.handle_at(lamp.index()).unwrap();
+            t.get_mut(h).unwrap().set_u32(sim_objects::lights::field::CREATED, 7);
+        }
+        scatter_lights(&mut m, &LIGHTS).unwrap();
+
+        assert!(
+            array.try_get(&m, made).unwrap().is_some(),
+            "the light the effect update made was freed by the scatter (callee writes {:?})",
+            callee.writes
+        );
+        assert!(array.try_get(&m, lamp).unwrap().is_some());
+        assert_eq!(lock_lights(&LIGHTS).len(), 2);
+    }
+
     /// The players state is the world's players section: a save carries it,
     /// a restore into another world puts it in that world's state, and the
     /// next handle after the restore is the one the saved state would hand

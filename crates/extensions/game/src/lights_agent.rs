@@ -23,6 +23,10 @@ pub const METHOD: &str = agent_proto::method::SIM_LIGHTS;
 const INTENSITY: usize = 0xc4;
 const WEIGHT: usize = 0xd0;
 const RADIUS: usize = 0xec;
+/// The visible-light gather's inputs (`0x00132a30`, `0x000c3140`): the
+/// pass stamp, the first cluster reference word.
+const STAMP: usize = 0x0c;
+const CLUSTER: usize = 0x48;
 /// Flag bits (`sim_objects::lights::flag`).
 const ACTIVE: u16 = 2;
 const LINKED: u16 = 8;
@@ -58,6 +62,10 @@ fn light_json(h: u32, r: &LightRecord, in_store: Option<bool>) -> Value {
         "weight": f(b, WEIGHT),
         "colour_a": r.colour_a,
         "colour_b": r.colour_b,
+        "shadow": r.shadow_scalar,
+        "visible_weight": r.visible_weight,
+        "stamp": u32::from_le_bytes(b[STAMP..STAMP + 4].try_into().expect("four bytes")),
+        "cluster": u16::from_le_bytes(b[CLUSTER..CLUSTER + 2].try_into().expect("two bytes")),
         "in_store": in_store,
     })
 }
@@ -77,6 +85,10 @@ pub fn guest_lights(m: &dyn GuestMemory) -> Option<Vec<(u32, LightRecord)>> {
         let Ok(addr) = array.element_addr(m, index) else { continue };
         let mut bytes = [0u8; RECORD_SIZE];
         if m.read(addr, &mut bytes).is_err() {
+            continue;
+        }
+        // A free slot keeps its bytes; its salt word is zero.
+        if h.0 >> 16 == 0 {
             continue;
         }
         out.push((h.0, LightRecord::parse(&bytes)));
@@ -128,6 +140,7 @@ mod tests {
         b[at::DRIVER_OBJECT..at::DRIVER_OBJECT + 4].copy_from_slice(&u32::MAX.to_le_bytes());
         b[at::POSITION..at::POSITION + 4].copy_from_slice(&x.to_le_bytes());
         b[RADIUS..RADIUS + 4].copy_from_slice(&2.5f32.to_le_bytes());
+        b[at::VISIBLE_WEIGHT..at::VISIBLE_WEIGHT + 4].copy_from_slice(&0.75f32.to_le_bytes());
         LightRecord::parse(&b)
     }
 
@@ -143,6 +156,7 @@ mod tests {
         assert_eq!(v["lights"][0]["position"][0], 3.0);
         assert_eq!(v["lights"][0]["radius"], 2.5);
         assert_eq!(v["lights"][0]["in_store"], true);
+        assert_eq!(v["lights"][0]["visible_weight"], 0.75);
         assert_eq!(v["lights"][1]["in_store"], false);
         assert_eq!(v["store_only"], json!(["0xe9800005"]));
         assert!(answer(&json!({"x": 1}), None, None, None).is_err());

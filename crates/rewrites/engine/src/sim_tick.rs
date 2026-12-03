@@ -436,7 +436,8 @@ pub const SYSTEMS: &[System] = &[
     // The effect walk, a World row (crate::effects_seam, docs/rewrites/sim-effects/effects-parts.md):
     // the alive test, the cull and the delete are Rust; the guest functions
     // they call and the event clock (0x1792b0) are its callees.
-    world(0x0017_6e40, "effects", set(&[S::Objects]), set(&[S::Effects, S::Objects, S::Rng]), crate::effects_seam::rows::EFFECTS_ROW),
+    // The event clock's light parts make lights, so the row writes them too.
+    world(0x0017_6e40, "effects", set(&[S::Objects]), set(&[S::Effects, S::Objects, S::Rng, S::Lights]), crate::effects_seam::rows::EFFECTS_ROW),
     // The light walk, a World row (crate::lights_seam): the record update,
     // the link and the list removal are its callouts.
     world(0x000c_1400, "lights", set(&[S::Objects]), set(&[S::Objects, S::Lights]), crate::lights_seam::rows::WALK),

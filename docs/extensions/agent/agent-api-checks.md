@@ -116,7 +116,17 @@ definition's lifetime), `definition` (the `ligh` datum), `created_tick`,
 `owner` (`+0x4c`) and `parent` (`+0x58`, the marker parent) with
 `marker`, `position` (`+0x84`), `bounds_centre` and `bounds_radius`,
 `radius` (`+0xec`), `intensity` (`+0xc4`), `weight` (`+0xd0`), the two
-colours, and `in_store`: whether the sim's table holds the handle. The
+colours, `shadow` (`+0xf8`), `visible_weight` (`+0x100`), `stamp`
+(`+0x0c`, the gather pass that last listed it), `cluster` (`+0x48`, the
+first cluster reference word), and `in_store`: whether the sim's table
+holds the handle. Free slots are left out.
+
+The names are the record
+update's (`sim_objects::lights::record::at`); the frame's light pass
+reads `+0xec` as the colour scale (`light_constants`, frame block
+`+0x68`) and `+0xc4` as the scale on the definition's sphere radius
+(`light_gather::volume::pose`). The visible-light test `0x000c3140`
+needs `bounds_radius` and `visible_weight` above its epsilon. The
 two copies agree at a tick boundary; a light in one and not the other is
 a seam that lost a write ([object-update.md](../../rewrites/sim-objects/object-update.md),
 "Slice 5 bodies").

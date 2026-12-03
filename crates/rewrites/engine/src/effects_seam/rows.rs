@@ -23,6 +23,7 @@ use crate::sim_tick::{Callee, Callouts, RowFuture, WorldRow};
 const OBJECTS: StoreId = StoreId::Objects;
 const EFFECTS: StoreId = StoreId::Effects;
 const RNG: StoreId = StoreId::Rng;
+const LIGHTS: StoreId = StoreId::Lights;
 
 const fn callee(entry: u32, name: &'static str, reads: &[StoreId], writes: &[StoreId]) -> Callee {
     Callee { entry, name, reads: StoreSet::of(reads), writes: StoreSet::of(writes) }
@@ -47,8 +48,12 @@ pub const SEEN_A: Callee = callee(0x0011_c050, "seen_test_a", &[EFFECTS], &[]);
 /// the guest-entry delete.
 pub const SALT_CHECK: Callee = callee(0x0017_7590, "effect_salt_check", &[EFFECTS], &[EFFECTS]);
 /// `1792b0(handle, dt)`: the event clock (`engine::sim_effects::events`).
-/// It makes parts: damage, objects, sounds, lights, draws.
-pub const UPDATE: Callee = callee(0x0017_92b0, "effect_update", &[EFFECTS, OBJECTS], &[EFFECTS, OBJECTS, RNG]);
+/// It makes parts: damage, objects, sounds, lights, draws. A light part is
+/// `LIGHT_CREATE` (`0xc0350`), a new element of the guest's lights array, so
+/// the callee writes the lights: the seam reads the array back after it, and
+/// the light walk's next scatter keeps the light rather than freeing a slot
+/// the sim's table never held.
+pub const UPDATE: Callee = callee(0x0017_92b0, "effect_update", &[EFFECTS, OBJECTS], &[EFFECTS, OBJECTS, RNG, LIGHTS]);
 /// `16ba40`, the datum free: the pool's `delete`; the lifted callers of
 /// the typed delete entry still call it.
 pub const FREE: u32 = 0x0016_ba40;
